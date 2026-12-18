@@ -229,8 +229,9 @@ export class CityStageSkyline {
   /**
    * The quality in force, now and whenever it changes. The low tier keeps the drawing. A stage that opens on
    * it gets the models when the quality rises. Once they stand they stay until the stage ends, whatever the
-   * quality does, and so does the choice of full or light copies (as on Apple): a city that changes shape in
-   * the middle of play would look like a fault.
+   * quality does: a city that changes shape in the middle of play would look like a fault. Medium also gets the
+   * full copies (about 60,000 triangles for a whole city): every player starts on medium, and a phone shows the
+   * buildings large enough for the light ones' dents to be seen. Only the top tier gets the street landmarks.
    */
   setTier(tier: QualityTier): void {
     if (!this.hands || !this.art || !this.plan || this.standing) return;
@@ -242,7 +243,7 @@ export class CityStageSkyline {
     }
   }
 
-  private async make(hands: CityStageHands, plan: SkylineModelPlan, art: CityArt, full: boolean): Promise<void> {
+  private async make(hands: CityStageHands, plan: SkylineModelPlan, art: CityArt, landmarks: boolean): Promise<void> {
     const mine = ++this.attempt;
     const wanted = (): boolean => mine === this.attempt;
     this.making = true;
@@ -252,14 +253,14 @@ export class CityStageSkyline {
     try {
       const [kit, files] = await Promise.all([
         hands.loadKit(plan.kit).catch(() => null),
-        hands.loadProps(this.cartridge.hostId, full, wanted).catch(() => null),
+        hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
       ]);
       // Built in any case: whoever builds them also frees the landmark's picture.
       if (files) props = new StreetProps(this.cartridge, files);
       if (!wanted()) return;
       if (kit) {
         letKitGo = holdCityKit(kit);
-        const job = stageCityModelsSteps(this.cartridge, plan, art, kit, full, this.windowSteps);
+        const job = stageCityModelsSteps(this.cartridge, plan, art, kit, true, this.windowSteps);
         models = await runInSteps(job, wanted, hands.nextFrame);
       }
       const made = new THREE.Group();

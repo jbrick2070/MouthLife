@@ -99,7 +99,9 @@ const GINGIVA_FRAG = /* glsl */ `
     }
     vec3 col = albedo * (0.4 + 0.58 * wrap + fill + underBounce) * clamp(vColor.r, 0.35, 1.0);
     // Healthy coral-pink mucosa: lift toward a softer, less saturated pink
-    col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.22, 0.86, 0.9), 0.3);
+    // (not on the city stage, whose gum is the palette's own deeper colour, as in the app)
+    float stageGum = uDiveLook > 0.5 ? uBackGum : 0.0;
+    col = mix(col, vec3(dot(col, vec3(0.3, 0.55, 0.15))) * vec3(1.22, 0.86, 0.9), 0.3 * (1.0 - stageGum));
 
     // Warm subsurface scattering bleeding through thin papillae
     float back = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.0);
@@ -113,8 +115,9 @@ const GINGIVA_FRAG = /* glsl */ `
     float broad = pow(max(dot(N, H), 0.0), 24.0) * 0.22;
     float glint = uDetail > 0 ? pow(max(dot(N, H), 0.0), 140.0) : 0.0;
     float sparkle = smoothstep(0.62, 0.9, s2) * (0.6 + 0.4 * sin(uMotionTime * 2.3 + s1 * 18.0));
-    col += vec3(1.0, 0.9, 0.92) * (broad + glint * (0.55 + 1.6 * sparkle));
-    col += vec3(1.0, 0.88, 0.9) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * 0.18;
+    float wetness = 1.0 - 0.68 * stageGum;
+    col += vec3(1.0, 0.9, 0.92) * (broad + glint * (0.55 + 1.6 * sparkle)) * wetness;
+    col += vec3(1.0, 0.88, 0.9) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * 0.18 * wetness;
     // A wet sheen on the back gum.
     col += vec3(1.0, 0.93, 0.96) * backGum * (pow(max(dot(N, H), 0.0), 12.0) * 0.70 + smoothstep(0.70, 0.95, s1) * 0.10) * 0.4;
 

@@ -26,7 +26,7 @@ import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
 import type { SpriteModels } from './models/spriteModels';
 import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
-import { SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
+import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
 
 interface ParticleSlot {
   active: boolean;
@@ -852,6 +852,9 @@ export class EntityBatchRenderer {
     if (this.siteRingInst) return;
     this.siteInst.geometry.dispose();
     this.siteInst.geometry = new THREE.OctahedronGeometry(0.56, 0);
+    const gem = (this.siteInst.material as THREE.ShaderMaterial).uniforms;
+    gem.uIridescence.value = 0;
+    gem.uEmissive.value = 0.35;
     const ring = new THREE.TorusGeometry(0.96, 0.055, 8, 40);
     ring.rotateX(Math.PI / 2);
     this.siteRingInst = this.makeInst(ring, createCrystalLitMaterial(0xffffff, 1, { emissive: 0.1 }), 16);
@@ -861,6 +864,8 @@ export class EntityBatchRenderer {
       8
     );
     (this.siteRingInst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
+    // The soft patch under them is their shadow; a ring's own shadow only muddies the plaque.
+    for (const inst of [this.siteInst, this.siteRingInst, this.springInst, this.beaconInst]) inst.userData[NO_SUN_SHADOW] = true;
     for (const inst of [this.bridgeInst, this.siteInst, this.siteHaloInst, this.springInst, this.beaconInst]) {
       (inst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     }
@@ -1105,7 +1110,7 @@ export class EntityBatchRenderer {
       1,
       overdriveScale * arcScale * (scrubbingActive ? 1.08 + Math.sin(motionTime * 36) * 0.08 : 0.92)
     );
-    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : scrubbingActive ? 0.62 : 0.22;
+    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : this.sprites ? (scrubbingActive ? 0.35 : 0.07) : scrubbingActive ? 0.62 : 0.22;
 
     // Hover wake rings expanding beneath the craft
     const hydroSonic = scrubbingActive && !zipping && session.hasHydroSonicUpgrade;

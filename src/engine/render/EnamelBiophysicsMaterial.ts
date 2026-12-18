@@ -293,7 +293,9 @@ const FRAGMENT_SHADER = /* glsl */ `
       float acidCore = smoothstep(0.38, 0.64, unsealedAcid);
       float acidRim = smoothstep(0.36, 0.50, unsealedAcid) * (1.0 - smoothstep(0.52, 0.69, unsealedAcid));
       float wave = 0.5 + 0.5 * sin(vWorldPos.x * 3.4 + cos(vWorldPos.z * 3.1) * 1.8 - uMotionTime * 4.2);
-      vec3 acidCol = mix(uAcidWashTint * 0.88, uAcidWashTint * 1.38 + vec3(0.24, 0.05, 0.18), wave);
+      // the city stage warms to amber at the crest, as in the app
+      vec3 acidCrest = mix(uAcidWashTint * 1.38 + vec3(0.24, 0.05, 0.18), uAcidWashTint * 1.25 + vec3(0.32, 0.18, 0.06), stageSolid);
+      vec3 acidCol = mix(uAcidWashTint * 0.88, acidCrest, wave);
       baseColor = mix(baseColor, acidCol, clamp(acidCore * (0.76 + 0.12 * wave) * pulse, 0.0, 0.88));
       baseColor = mix(baseColor, mix(uAcidWashTint, vec3(1.0, 0.82, 0.96), 0.62), acidRim * 0.92);
       baseColor += vec3(0.12, 0.62, 0.56) * (bVal * fluorideSeal * 0.38 * pulse);

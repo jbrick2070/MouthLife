@@ -79,6 +79,8 @@ export type HubCameraFocus = 'companion' | 'globe';
 
 /** Half the width of the square of ground, centred ahead of the ship, that gets real shadows. */
 const SUN_SHADOW_HALF_EXTENT = 26;
+/** How dark the sun's shadows are on the city stage (the app's are 0.72 of a dark blue). */
+const STAGE_SHADOW_DARKNESS = 0.62;
 /** Shadow map width in texels, by quality tier (the low tier draws no shadow map). */
 const SUN_SHADOW_MAP_SIZE = { medium: 1024, ultra: 2048 } as const;
 
@@ -1128,7 +1130,7 @@ export class SceneManager {
         this.sunFocus,
         SUN_SHADOW_HALF_EXTENT,
         SUN_SHADOW_MAP_SIZE[tier],
-        1,
+        STAGE_SHADOW_DARKNESS,
         tier === 'ultra' ? 1.8 : 1.6
       );
     } else {
