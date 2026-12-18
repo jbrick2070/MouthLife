@@ -31,7 +31,6 @@ import { CityWayfinder, createRouteResultScratch } from './nav/wayfinding';
 import { zoneIndexAt } from '../ui/hudHelpers';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import {
-  cycleTurnMode,
   loadComfortPrefs,
   saveComfortPrefs,
   SMOOTH_TURN_DEG_PER_SEC,
@@ -49,17 +48,11 @@ import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
 import { OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
+import { OverlayController, type OverlayCityInfo, type OverlayStepInput } from './panel/overlayController';
 import { gaugeModel, panelModel, type GaugeModel, type PanelAccent } from './panel/panelModel';
 import {
-  buildCityPickerItems,
-  buildSettingsRows,
   buildVictoryViewModel,
   CityTransition,
-  OverlayInputGuard,
-  reportCountUp,
-  VICTORY_ARM_SEC,
-  type OverlayButtonPresses,
-  type VictoryAction,
   type VictoryViewModel,
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest } from './finale/finaleSession';
@@ -871,20 +864,20 @@ input.turnMode = comfortPrefs.turnMode;
 /** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
 const life = new SessionLife();
 const recenterFade = new RecenterFade();
-/** Interactive Victory + in-VR Settings / All-Cities state (one reusable OverlayCard mesh). */
-let overlayMode: 'none' | 'victory' | 'settings' | 'cities' = 'none';
-let citiesReturnMode: 'settings' | 'victory' = 'settings';
-let victoryRevealSec = 0;
-let victoryVm: VictoryViewModel | null = null;
-let overlaySelected = 0;
-const overlayGuard = new OverlayInputGuard();
-const NO_OVERLAY_PRESSES: OverlayButtonPresses = { a: false, b: false, x: false, y: false, trigger: false, navDir: 0 };
 const cityTransition = new CityTransition();
 let finaleKeyB = false;
 let finaleKeyX = false;
 let finaleNeedsRecenter = false;
-/** The card button the right controller points at, or -1. */
-let overlayPointed = -1;
+const overlayCityInfoScratch: { id: string; title?: string; museumMode: boolean } = { id: '', title: undefined, museumMode: false };
+const overlayStepLevelsScratch = { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 };
+const overlayStepInputScratch: OverlayStepInput = {
+  dt: 0,
+  presenting: false,
+  away: false,
+  reducedMotion: false,
+  ray: null,
+  levels: overlayStepLevelsScratch,
+};
 let recenterCount = 0;
 let activeSession: XRSession | null = null;
 let attachedRefSpace: XRReferenceSpace | null = null;
@@ -892,7 +885,7 @@ let attachedRefSpace: XRReferenceSpace | null = null;
 function syncPause(): void {
   // An ending is watched, not played: it runs on while the controllers are down.
   const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
-  const settingsPaused = overlayMode === 'settings' || (overlayMode === 'cities' && citiesReturnMode === 'settings');
+  const settingsPaused = overlay.isSettingsPaused;
   const paused = systemPaused || settingsPaused;
   clock.setPaused(paused);
   finaleSession.setPaused(paused);
@@ -972,26 +965,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyG') cab.graphics.detail = nextDetail(cab.graphics.detail);
   else if (e.code === 'KeyV') cab.graphics.framebufferScale = nextFramebufferScale(cab.graphics.framebufferScale);
   else if (e.code === 'KeyN') toggleMute();
-  else if (e.code === 'Escape' && overlayMode !== 'victory' && !finaleSession.isPlayingShow && !cityTransition.isActive) {
-    if (overlayMode === 'cities') {
-      overlayMode = citiesReturnMode;
-      overlaySelected = 0;
-      overlayGuard.open(0.2);
-    } else {
-      overlayMode = overlayMode === 'settings' ? 'none' : 'settings';
-      overlaySelected = 0;
-      if (overlayMode === 'settings') {
-        overlayGuard.open(0.2);
-        attachOverlayToActiveView();
-      } else {
-        overlayCard.hide();
-      }
-    }
-    syncPause();
-    panelClock = PANEL_REFRESH_SEC;
-  } else if (e.code === 'Enter' && overlayMode === 'victory' && victoryVm && overlayGuard.isArmed) {
-    const primaryBtn = victoryVm.buttons.find((b) => b.id === 'primary') ?? victoryVm.buttons[0];
-    if (primaryBtn) executeVictoryAction(primaryBtn.action);
+  else if (e.code === 'Escape' && overlay.mode !== 'victory' && !finaleSession.isPlayingShow && !cityTransition.isActive) {
+    overlay.handleEscape();
+  } else if (e.code === 'Enter') {
+    overlay.handleEnter();
   }
 });
 window.addEventListener('keyup', (e) => {
@@ -1067,6 +1044,68 @@ const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
 const overlayCard = new OverlayCard(renderer.capabilities.getMaxAnisotropy());
 overlayCard.attachToCab(cabFrame);
+const overlay = new OverlayController({
+  card: overlayCard,
+  getPlayableCities: () => PLAYABLE_CITIES,
+  getFallbackCityId: () => CITIES[0].id,
+  getCurrentCity: (): OverlayCityInfo | null => {
+    const c = stage.city;
+    if (!c) return null;
+    overlayCityInfoScratch.id = c.cartridge.id;
+    overlayCityInfoScratch.title = c.cartridge.title;
+    overlayCityInfoScratch.museumMode = c.museumMode;
+    return overlayCityInfoScratch;
+  },
+  getComfortPrefs: () => comfortPrefs,
+  applyComfortPrefs: (next) => applyComfortPrefs(next),
+  getStageLook: () => stageLook,
+  toggleAndSaveStageLook: (currentCityId) => {
+    stageLook = toggleStageLook(stageLook);
+    saveStageLook(stageLook);
+    syncLookControl(currentCityId);
+  },
+  isMuted: () => soundEngine.isMuted(),
+  setMuted: (muted) => soundEngine.setMuted(muted),
+  getSave: () => saves.getSave(),
+  getMolarFinishes: (save) => questMolarFinishes(save),
+  rebuildVictoryModel: () => rebuildVictoryModel(),
+  isInSanctuary: () => finaleSession.isInSanctuary,
+  attachOverlayToActiveView: () => attachOverlayToActiveView(),
+  startCityTransition: (cityId) => {
+    if (renderer.xr.isPresenting) {
+      return cityTransition.start(cityId);
+    }
+    showCity(cityId);
+    return false;
+  },
+  beginReplayFinale: (ending) => {
+    if (!run.report) return false;
+    finaleSession.begin({
+      report: run.report,
+      finishes: questMolarFinishes(saves.getSave()),
+      forceKind: ending ? 'ending' : 'city',
+    });
+    return true;
+  },
+  exitFinaleKeepVictory: () => {
+    if (!finaleSession.isActive) return false;
+    // Keep the Victory card alive when switching to Map Room / Cab so the player never loses Victory actions.
+    finaleSession.exit(true);
+    applyRig();
+    return true;
+  },
+  pressViewToggle: () => {
+    if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
+      input.holdUntilNeutral();
+    }
+  },
+  holdInputNeutral: () => input.holdUntilNeutral(),
+  pulseUiTap: () => haptics.pulseUiTap(),
+  onStateChange: () => {
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  },
+});
 let testFrameTimer: FrameTimer | null = null;
 let testTimerStrip: FrameTimerStrip | null = null;
 let testTimerPage: FrameTimerPageView | null = null;
@@ -1106,22 +1145,11 @@ const finaleSession = new FinaleSession({
   isReducedMotion: () => reducedMotionQuery.matches,
   isPassthrough: () => state.mode === 'immersive-ar',
   onEnterSanctuary: () => {
-    victoryVm = rebuildVictoryModel();
-    if (victoryVm) {
-      overlayMode = 'victory';
-      victoryRevealSec = 0;
-      overlaySelected = 0;
-      overlayGuard.open(VICTORY_ARM_SEC);
-      if (!finaleSession.isInSanctuary) attachOverlayToActiveView();
-    }
-    syncPause();
+    overlay.enterSanctuary();
     syncVictoryBar();
-    panelClock = PANEL_REFRESH_SEC;
   },
   onExitSanctuary: () => {
-    if (overlayMode === 'victory' || (overlayMode === 'cities' && citiesReturnMode === 'victory')) overlayMode = 'none';
-    syncPause();
-    panelClock = PANEL_REFRESH_SEC;
+    overlay.exitSanctuary();
   },
 });
 const cab = {
@@ -1367,72 +1395,15 @@ function syncVictoryBar(): void {
   }
 }
 
-function startCityTransition(cityId: string): void {
-  if (renderer.xr.isPresenting) {
-    if (cityTransition.start(cityId)) {
-      overlayMode = 'none';
-      overlayCard.hide();
-      syncPause();
-    }
-  } else {
-    showCity(cityId);
-  }
-}
-
-function openCitySelector(returnTo: 'settings' | 'victory'): void {
-  citiesReturnMode = returnTo;
-  overlayMode = 'cities';
-  const currentId = stage.city?.cartridge.id ?? null;
-  const idx = PLAYABLE_CITIES.findIndex((c) => c.id === currentId);
-  overlaySelected = idx >= 0 ? idx : 0;
-  overlayGuard.open(0.25);
-  syncPause();
-  panelClock = PANEL_REFRESH_SEC;
-}
-
-function executeVictoryAction(action: VictoryAction): void {
-  if (action.kind === 'city') {
-    startCityTransition(action.cityId);
-  } else if (action.kind === 'replay') {
-    const id = stage.city?.cartridge.id ?? CITIES[0].id;
-    startCityTransition(id);
-  } else if (action.kind === 'openCities') {
-    openCitySelector('victory');
-  } else if (action.kind === 'watchFinale') {
-    if (run.report) {
-      overlayMode = 'none';
-      overlayCard.hide();
-      finaleSession.begin({
-        report: run.report,
-        finishes: questMolarFinishes(saves.getSave()),
-        forceKind: action.ending ? 'ending' : 'city',
-      });
-      syncPause();
-    }
-  } else if (action.kind === 'toggleView') {
-    if (finaleSession.isActive) {
-      // Keep the Victory card alive when switching to Map Room / Cab so the player never loses Victory actions.
-      finaleSession.exit(true);
-      applyRig();
-      attachOverlayToActiveView();
-      overlayGuard.open(0.35);
-      syncPause();
-    }
-    if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
-      input.holdUntilNeutral();
-    }
-  }
-}
-
 victoryPrimaryBtn?.addEventListener('click', () => {
   const vm = rebuildVictoryModel();
   const btn = vm?.buttons.find((b) => b.id === 'primary');
-  if (btn) executeVictoryAction(btn.action);
+  if (btn) overlay.executeVictoryAction(btn.action);
 });
 victorySecondaryBtn?.addEventListener('click', () => {
   const vm = rebuildVictoryModel();
   const btn = vm?.buttons.find((b) => b.id === 'secondary');
-  if (btn) executeVictoryAction(btn.action);
+  if (btn) overlay.executeVictoryAction(btn.action);
 });
 
 function applyView(view: View, fromSwitch: boolean): void {
@@ -1445,8 +1416,8 @@ function putView(view: View, fromSwitch: boolean): void {
   if (fromSwitch) input.holdUntilNeutral();
   stage.setCabView(inCab, cabCulls());
   world.table.visible = !inCab;
-  panel.mesh.visible = !inCab && panel.model !== null && overlayMode === 'none';
-  dash.group.visible = inCab && dash.model !== null && overlayMode === 'none';
+  panel.mesh.visible = !inCab && panel.model !== null && !overlay.isOpen;
+  dash.group.visible = inCab && dash.model !== null && !overlay.isOpen;
   cabFrame.visible = inCab;
   const museum = stage.city?.museumMode === true;
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
@@ -1478,10 +1449,7 @@ function putView(view: View, fromSwitch: boolean): void {
     }
     applyRig();
   }
-  if (overlayMode !== 'none') {
-    if (overlayMode === 'victory') victoryVm = rebuildVictoryModel();
-    attachOverlayToActiveView();
-  }
+  overlay.onViewPut();
 }
 
 // The preview camera lives in the room too (metres; its near and far planes are in metres).
@@ -1729,24 +1697,12 @@ function onSessionEnd(ended?: XRSession): void {
   clock.restart();
   rigHeight = 0;
   // Back in the preview, the cab's and table's calibration return to preview defaults (cab.heading kept).
-  if (overlayMode === 'settings' || (overlayMode === 'cities' && citiesReturnMode === 'settings')) {
-    overlayMode = 'none';
-    overlayCard.hide();
-  }
   if (finaleSession.isActive) {
     finaleSession.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
   }
   const abortedTransition = cityTransition.isActive;
   cityTransition.reset();
-  if (abortedTransition && finaleSession.isInSanctuary && overlayMode === 'none') {
-    victoryVm = rebuildVictoryModel();
-    if (victoryVm) {
-      overlayMode = 'victory';
-      overlaySelected = 0;
-      overlayGuard.open(0.35);
-    }
-    syncPause();
-  }
+  overlay.onSessionEnd(abortedTransition);
   cab.calib = { ...PREVIEW_CALIB };
   cab.needsCalib = false;
   cab.eyeY = null;
@@ -1831,12 +1787,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   lastDistrictIdx = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
   gateBeaconSuppressedUntilMs = 0;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
-  overlayMode = 'none';
-  citiesReturnMode = 'settings';
-  victoryRevealSec = 0;
-  victoryVm = null;
-  overlaySelected = 0;
-  overlayCard.hide();
+  overlay.reset();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
   crossingNoticeText = null;
@@ -2289,7 +2240,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, pads.left as HapticPadLike | null, pads.right as HapticPadLike | null);
-      if (overlayMode === 'none' && !finaleSession.isActive) {
+      if (!overlay.isOpen && !finaleSession.isActive) {
         clock.sample({
           left: pads.left,
           right: pads.right,
@@ -2311,17 +2262,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const acts = input.takeViewActions();
     cab.smoothTurnRate = 0;
     // (While a card is open the sticks are not read, so this only ever opens one; B closes it.)
-    if (!presentingAway && acts.menu && !cityTransition.isActive && !finaleSession.isActive && overlayMode === 'none') {
-      overlayMode = 'settings';
-      overlaySelected = 0;
-      overlayGuard.open(0.25);
-      attachOverlayToActiveView();
-      if (presenting) haptics.pulseUiTap();
-      syncPause();
-      panelClock = PANEL_REFRESH_SEC;
+    if (!presentingAway && acts.menu && !cityTransition.isActive && !finaleSession.isActive && !overlay.isOpen) {
+      overlay.openSettings(0.25, presenting);
     }
     // Turning and the map: not under a card, nor behind a finale (it has the stage, and the cab stays put).
-    const steering = overlayMode === 'none' && !finaleSession.isActive;
+    const steering = !overlay.isOpen && !finaleSession.isActive;
     if (acts.snap !== 0 && inCab && !viewSwitch.switching && steering) {
       cab.heading = wrapAngle(cab.heading + acts.snap * THREE.MathUtils.degToRad(cab.snapDeg));
       input.setCabHeading(cab.heading);
@@ -2357,7 +2302,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         });
         let cmd = step.command;
         // The help at the gaps between teeth (cabAssists.ts): it only shapes the player's own command.
-        if (viewSwitch.view === 'cab' && session.isRunning() && overlayMode === 'none') {
+        if (viewSwitch.view === 'cab' && session.isRunning() && !overlay.isOpen) {
           assistStep.session = session;
           assistStep.headingRad = cab.heading;
           assistStep.aim = cab.reticle?.aim ?? null;
@@ -2486,7 +2431,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
     // Clear contextual Floss Zip guidance immediately if leaving cab, paused, finished, or overlay opens.
-    if (!inCab || !session.isRunning() || overlayMode !== 'none') {
+    if (!inCab || !session.isRunning() || overlay.isOpen) {
       cab.assists.guidance = null;
       zipReadyWasShown = false;
     }
@@ -2529,184 +2474,21 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
-    if (overlayMode !== 'none') {
-      let hit: ReturnType<typeof overlayCard.hitTest> = null;
-      let pointer: { u: number; v: number } | null = null;
-      let presses: OverlayButtonPresses = NO_OVERLAY_PRESSES;
-      if (presentingAway) {
-        overlayGuard.suspend();
-        overlayPointed = -1;
-      } else {
-        hit = overlayCard.hitTest(pads.ray);
-        pointer = hit ? { u: hit.u, v: hit.v } : null;
-        // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
-        const pointed = hit && hit.buttonIndex >= 0 ? hit.buttonIndex : -1;
-        if (pointed !== overlayPointed && pointed >= 0) overlaySelected = pointed;
-        overlayPointed = pointed;
-        presses = overlayGuard.update(rawDt, {
-          a: buttonDown(pads.right, XR_BUTTON.primary),
-          b: buttonDown(pads.right, XR_BUTTON.secondary),
-          x: buttonDown(pads.left, XR_BUTTON.primary),
-          y: buttonDown(pads.left, XR_BUTTON.secondary),
-          trigger: buttonDown(pads.right, XR_BUTTON.trigger),
-          stickY: Math.abs(pads.left?.axes[3] ?? 0) >= Math.abs(pads.right?.axes[3] ?? 0) ? (pads.left?.axes[3] ?? 0) : (pads.right?.axes[3] ?? 0),
-        });
-      }
-
-      if (overlayMode === 'victory' && victoryVm) {
-        if (!presentingAway) victoryRevealSec += rawDt;
-        const btns = victoryVm.buttons;
-        if (presses.navDir !== 0 && btns.length > 0) {
-          overlaySelected = (overlaySelected + presses.navDir + btns.length) % btns.length;
-        }
-        let chosen: VictoryAction | null = null;
-        if (presses.trigger && hit && hit.buttonIndex >= 0 && btns[hit.buttonIndex]) {
-          chosen = btns[hit.buttonIndex].action;
-        } else if (presses.a) {
-          // A picks what is highlighted (the first button, until the stick or the pointer moves it).
-          const picked = btns[overlaySelected] ?? btns[0];
-          if (picked) chosen = picked.action;
-        } else if (presses.b) {
-          const secondaryBtn = btns.find((b) => b.id === 'secondary');
-          if (secondaryBtn) chosen = secondaryBtn.action;
-        } else if (presses.x) {
-          const finaleBtn = btns.find((b) => b.id === 'finale');
-          if (finaleBtn) chosen = finaleBtn.action;
-        } else if (presses.y) {
-          const viewBtn = btns.find((b) => b.id === 'view');
-          if (viewBtn) chosen = viewBtn.action;
-        }
-        if (chosen) {
-          if (presenting) haptics.pulseUiTap();
-          executeVictoryAction(chosen);
-        }
-        if (overlayMode === 'victory' && victoryVm) {
-          const reveal01 = reportCountUp(victoryRevealSec, reducedMotionQuery.matches);
-          overlayCard.showVictory(
-            victoryVm,
-            overlayGuard.armProgress,
-            overlaySelected,
-            pointer,
-            reveal01,
-            finaleSession.isInSanctuary,
-          );
-        }
-      } else if (overlayMode === 'settings') {
-        const currentCityLabel =
-          PLAYABLE_CITIES.find((c) => c.id === city.cartridge.id)?.label ?? city.cartridge.title ?? 'All Cities';
-        // A new look is for the city's next visit: choosing one never throws the run away.
-        const lookLabel = () =>
-          supportsMuseumArch(city.cartridge.id)
-            ? `${stageLookLabel(stageLook)}${(stageLook === 'museum') === city.museumMode ? '' : ' (next visit)'}`
-            : undefined;
-        const rows = buildSettingsRows(comfortPrefs, soundEngine.isMuted(), currentCityLabel, lookLabel());
-        if (presses.navDir !== 0) {
-          overlaySelected = (overlaySelected + presses.navDir + rows.length) % rows.length;
-        }
-        let rowsDirty = false;
-        const activateRow = (idx: number) => {
-          const row = rows[idx];
-          if (!row) return;
-          if (presenting) haptics.pulseUiTap();
-          if (row.id === 'cities') {
-            openCitySelector('settings');
-          } else if (row.id === 'look') {
-            stageLook = toggleStageLook(stageLook);
-            saveStageLook(stageLook);
-            syncLookControl(city.cartridge.id);
-            rowsDirty = true;
-          } else if (row.id === 'turn') {
-            applyComfortPrefs({ ...comfortPrefs, turnMode: cycleTurnMode(comfortPrefs.turnMode) });
-            rowsDirty = true;
-          } else if (row.id === 'speed') {
-            applyComfortPrefs({ ...comfortPrefs, speed: comfortPrefs.speed === 'gentle' ? 'cruise' : 'gentle' });
-            rowsDirty = true;
-          } else if (row.id === 'sound') {
-            soundEngine.setMuted(!soundEngine.isMuted());
-            rowsDirty = true;
-          } else if (row.id === 'haptics') {
-            applyComfortPrefs({ ...comfortPrefs, haptics: !comfortPrefs.haptics });
-            rowsDirty = true;
-          } else if (row.id === 'resume') {
-            overlayMode = 'none';
-            overlayCard.hide();
-            input.holdUntilNeutral();
-            syncPause();
-            panelClock = PANEL_REFRESH_SEC;
-          }
-        };
-        if (presses.b) {
-          if (presenting) haptics.pulseUiTap();
-          overlayMode = 'none';
-          overlayCard.hide();
-          input.holdUntilNeutral();
-          syncPause();
-          panelClock = PANEL_REFRESH_SEC;
-        } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
-          activateRow(hit.buttonIndex);
-        } else if (presses.a) {
-          activateRow(overlaySelected);
-        }
-        if (overlayMode === 'settings') {
-          const displayRows = rowsDirty
-            ? buildSettingsRows(comfortPrefs, soundEngine.isMuted(), currentCityLabel, lookLabel())
-            : rows;
-          overlayCard.showSettings(displayRows, overlaySelected, pointer);
-        }
-      } else if (overlayMode === 'cities') {
-        const items = buildCityPickerItems(PLAYABLE_CITIES, saves.getSave(), city.cartridge.id);
-        const slotCount = items.length + 1;
-        if (presses.navDir !== 0) {
-          overlaySelected = (overlaySelected + presses.navDir + slotCount) % slotCount;
-        }
-        const leaveCities = () => {
-          overlayMode = citiesReturnMode;
-          overlaySelected = 0;
-          overlayGuard.open(0.25);
-          syncPause();
-          panelClock = PANEL_REFRESH_SEC;
-        };
-        const activateSlot = (idx: number) => {
-          if (idx === items.length) {
-            if (presenting) haptics.pulseUiTap();
-            leaveCities();
-            return;
-          }
-          const picked = items[idx];
-          if (!picked) return;
-          if (presenting) haptics.pulseUiTap();
-          if (picked.isCurrent && citiesReturnMode === 'settings') {
-            overlayMode = 'none';
-            overlayCard.hide();
-            input.holdUntilNeutral();
-            syncPause();
-            panelClock = PANEL_REFRESH_SEC;
-          } else {
-            startCityTransition(picked.id);
-          }
-        };
-        if (presses.b) {
-          if (presenting) haptics.pulseUiTap();
-          leaveCities();
-        } else if (presses.trigger && hit && hit.buttonIndex >= 0) {
-          activateSlot(hit.buttonIndex);
-        } else if (presses.a) {
-          activateSlot(overlaySelected);
-        }
-        if (overlayMode === 'cities') {
-          const finishes = questMolarFinishes(saves.getSave());
-          const earned = finishes.filter((f) => f !== 'empty').length;
-          const pristine = finishes.filter((f) => f === 'pristine').length;
-          const summary =
-            earned > 0
-              ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps${pristine > 0 ? ` (${pristine} Pristine)` : ''}`
-              : 'All 5 Campaign Cities + Emergency Pulp Rescue';
-          overlayCard.showCities(items, summary, overlaySelected, pointer);
-        }
-      }
-    } else {
-      overlayCard.hide();
-    }
+    overlayStepLevelsScratch.a = buttonDown(pads.right, XR_BUTTON.primary);
+    overlayStepLevelsScratch.b = buttonDown(pads.right, XR_BUTTON.secondary);
+    overlayStepLevelsScratch.x = buttonDown(pads.left, XR_BUTTON.primary);
+    overlayStepLevelsScratch.y = buttonDown(pads.left, XR_BUTTON.secondary);
+    overlayStepLevelsScratch.trigger = buttonDown(pads.right, XR_BUTTON.trigger);
+    overlayStepLevelsScratch.stickY =
+      Math.abs(pads.left?.axes[3] ?? 0) >= Math.abs(pads.right?.axes[3] ?? 0)
+        ? (pads.left?.axes[3] ?? 0)
+        : (pads.right?.axes[3] ?? 0);
+    overlayStepInputScratch.dt = rawDt;
+    overlayStepInputScratch.presenting = presenting;
+    overlayStepInputScratch.away = presentingAway;
+    overlayStepInputScratch.reducedMotion = reducedMotionQuery.matches;
+    overlayStepInputScratch.ray = pads.ray;
+    overlay.step(overlayStepInputScratch);
   }
   let visualsHeld = false;
   if (TEST_HOOKS) {
@@ -2768,7 +2550,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (held.forceBite !== null) biteForStage = held.forceBite;
       }
       if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotionQuery.matches);
-      haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && overlayMode === 'none' && scrubForStage, biteForStage);
+      haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && !overlay.isOpen && scrubForStage, biteForStage);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
       const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
@@ -2793,7 +2575,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (panelClock >= PANEL_REFRESH_SEC) {
         panelClock = 0;
         // Refresh contextual Quest cab Floss Zip guidance at 10 Hz (far-mouth reticle + dash prompt + tap).
-        if (inCab && city.session.isRunning() && overlayMode === 'none') {
+        if (inCab && city.session.isRunning() && !overlay.isOpen) {
           const knockedNow = city.session.getElapsedSec() < cab.knockUntilSec - 1e-9;
           const guidance = cab.assists.refreshGuidance(city.session, cab.heading, knockedNow);
           const nowReady = guidance?.kind === 'ready';
@@ -2824,13 +2606,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           // Always show the 2.0 s landing confirmation ahead of the reverse mouth's prompt right at the exit.
           notice = crossingNoticeText;
           accent = 'zip';
-        } else if (inCab && cab.assists.guidance && overlayMode === 'none') {
+        } else if (inCab && cab.assists.guidance && !overlay.isOpen) {
           notice = cab.assists.guidance.prompt;
           accent = 'zip';
         } else if (crossingNoticeText) {
           notice = crossingNoticeText;
           accent = crossingNoticeAccent;
-        } else if (inCab && overlayMode === 'none' && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
+        } else if (inCab && !overlay.isOpen && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
           const gate = routeScratch.gate;
           const distToGate = Math.hypot(
             gate.entry.x - city.session.probePos.x,
@@ -2856,10 +2638,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (inCab) {
           // The gauges the dash draws, and the jewels that mirror them (G1.4 + G4.2 synergy): one read of the sim.
           const gauges = gaugeModel(city.session, city.mode);
-          dash.show(overlayMode === 'none' ? model : null, gauges);
+          dash.show(!overlay.isOpen ? model : null, gauges);
           shell.lamps.setGauges(gauges, renderNowSec);
           shell.lamps.setSynergy(city.session.scoring.getSynergyMultiplier());
-        } else panel.show(overlayMode === 'none' ? model : null);
+        } else panel.show(!overlay.isOpen ? model : null);
       }
       // The XR camera holds last frame's head pose; a frame late is well inside the depth cue's margin.
       camera.getWorldPosition(eye);
@@ -2870,14 +2652,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         room.updateWorldMatrix(true, false);
         const headLocal = room.worldToLocal(headInRoom.copy(eye));
         panel.faceToward(headLocal, rawDt);
-        if (overlayMode !== 'none') overlayCard.faceToward(headLocal, rawDt);
+        if (overlay.isOpen) overlayCard.faceToward(headLocal, rawDt);
       }
       let activeGateBeacon: { readonly x: number; readonly z: number } | null = null;
       if (
         inCab &&
         city.session.isRunning() &&
         city.session.probeZip === null &&
-        overlayMode === 'none' &&
+        !overlay.isOpen &&
         timeMs >= gateBeaconSuppressedUntilMs
       ) {
         if (lastRouteValid && routeScratch.gate) {
@@ -2982,8 +2764,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           : TUNING.targetFrameRateHz.value;
       const timerPaused =
         (presenting && life.isPaused) ||
-        overlayMode === 'settings' ||
-        overlayMode === 'cities' ||
+        overlay.mode === 'settings' ||
+        overlay.mode === 'cities' ||
         (!presenting && testFrameTimer.isInXrRun);
       const cityKey = stage.city?.cartridge.id ?? 'city';
       const sceneName = finaleOwnsRender
@@ -3004,11 +2786,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           timeMs,
           testFrameTimer,
           sceneName,
-          testTimerQueryOn && viewSwitch.view === 'cab' && overlayMode === 'none' && !finaleOwnsRender,
+          testTimerQueryOn && viewSwitch.view === 'cab' && !overlay.isOpen && !finaleOwnsRender,
         );
       }
       if (testTimerQueryOn) {
-        const onVictory = overlayMode === 'victory';
+        const onVictory = overlay.mode === 'victory';
         if (!onVictory) {
           if (lastTimerFooterWasVictory) {
             setOverlayTimerLine(null);
@@ -3076,7 +2858,7 @@ function seatCab(city: MountedCity, dt: number): void {
   shell.setBoom(cabFrame.worldToLocal(collar));
   const r = cab.reticle;
   // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
-  const reticleTarget = overlayMode === 'none' ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
+  const reticleTarget = !overlay.isOpen ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
   shell.showReticle(
     reticleTarget ? { x: reticleTarget.x, y: sampleTerrainHeight(city.cartridge, reticleTarget.x, reticleTarget.z), z: reticleTarget.z } : null,
     cabFrame.getWorldPosition(seatEye),
@@ -3611,9 +3393,9 @@ if (TEST_HOOKS) {
         waiting: finaleSession.isWaitingForLaunch,
         speed: finaleSession.rideSpeedMps,
         paused: clock.isPaused,
-        card: overlayMode,
-        selected: overlaySelected,
-        buttons: victoryVm?.buttons.map((b) => b.id) ?? [],
+        card: overlay.mode,
+        selected: overlay.selected,
+        buttons: overlay.victoryVm?.buttons.map((b) => b.id) ?? [],
       };
     },
     async setLanguage(lang: string) {
