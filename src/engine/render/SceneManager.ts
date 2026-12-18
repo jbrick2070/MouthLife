@@ -610,6 +610,9 @@ export class SceneManager {
     this.citySkyline = null;
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+    // The app's stage colours: the palette as written (the VR edition keeps its own look).
+    this.enamelMat.paletteAsWritten = true;
+    this.entityBatch.showPaletteAsWritten();
     this.enamelMat.bindGridBuffer(
       session.grid.rgbaBuffer,
       session.grid.gridW,
@@ -627,7 +630,10 @@ export class SceneManager {
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
     // materials, so the VR edition, which builds the same stage, is unchanged.
     this.enamelMat.material.uniforms.uStageLook.value = 1;
-    for (const material of this.cartridgeStage.gingivaMaterials) material.uniforms.uBackGum.value = 1;
+    for (const material of this.cartridgeStage.gingivaMaterials) {
+      material.uniforms.uBackGum.value = 1;
+      (material.uniforms.uGingivaColor.value as THREE.Color).setHex(cartridge.palette.gingivaHex, THREE.LinearSRGBColorSpace);
+    }
     this.citySkyline = new CitySkylineBackdrop(cartridge);
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;

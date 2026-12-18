@@ -126,7 +126,9 @@ const GINGIVA_FRAG = /* glsl */ `
       col = mix(vec3(0.025, 0.08, 0.14), col * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
     // The back gum is the city's ground: kept mostly out of the far haze, so its colour reads.
-    gl_FragColor = vec4(filmTone(mix(attenuateOralLight(col, vWorldPos), col, backGum * 0.75)), 1.0);
+    vec3 hazed = mix(attenuateOralLight(col, vWorldPos), col, backGum * 0.75);
+    // The city stage's gum rolls off as the app's does (its colour arrives as written in the palette).
+    gl_FragColor = vec4(uDiveLook > 0.5 && uBackGum > 0.5 ? hazed / (1.0 + hazed * 0.36) : filmTone(hazed), 1.0);
   }
 `;
 

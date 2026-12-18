@@ -142,6 +142,7 @@ const LIT_PROP_FRAG = /* glsl */ `
   uniform float uOpacity;
   uniform float uIridescence;
   uniform float uEmissive;
+  uniform float uAsWritten;
   uniform float uTime;
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
@@ -163,6 +164,9 @@ const LIT_PROP_FRAG = /* glsl */ `
     float spec = pow(max(dot(N, H), 0.0), 46.0) * 0.65;
     float rim = pow(1.0 - NdotV, 2.5) * 0.38;
     vec3 albedo = uBaseColor * vInstColor;
+    // the flat game's stages: the city's colours as written in its palette, as the app has them (this shader's
+    // output is not converted, and the colours reach it as linear light: dark and over-vivid)
+    if (uAsWritten > 0.5) albedo = pow(max(albedo, vec3(0.0)), vec3(1.0 / 2.2));
     vec3 col = albedo * (0.38 + 0.72 * wrap) + vec3(0.88, 0.98, 1.0) * (spec + rim);
     if (uIridescence > 0.0) {
       float f = 1.0 - NdotV;
@@ -187,6 +191,7 @@ export function createCrystalLitMaterial(
       uOpacity: { value: opacity },
       uIridescence: { value: opts.iridescence ?? 0 },
       uEmissive: { value: opts.emissive ?? 0 },
+      uAsWritten: { value: 0 },
       uTime: { value: 0 },
     },
     vertexShader: LIT_PROP_VERT,
@@ -834,6 +839,13 @@ export class EntityBatchRenderer {
     this.qualityTier = tier;
     this.activeParticleCap = QUALITY_TIER_SPECS[tier].particleCap;
     this.particleInst.count = this.activeParticleCap;
+  }
+
+  /** The flat game's stages: beacons, springs, colonies and bridges in their colours as written (`uAsWritten`). */
+  showPaletteAsWritten(): void {
+    for (const inst of [this.bridgeInst, this.siteInst, this.siteHaloInst, this.springInst, this.beaconInst]) {
+      (inst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
+    }
   }
 
   /**
