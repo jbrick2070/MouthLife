@@ -72,6 +72,8 @@ public enum CitySkylineModels {
     public static func plan(forHost hostId: String) -> SkylineModelPlan? {
         switch hostId {
         case "toronto": return toronto
+        case "new_orleans": return newOrleans
+        case "tokyo": return tokyo
         default: return nil
         }
     }
