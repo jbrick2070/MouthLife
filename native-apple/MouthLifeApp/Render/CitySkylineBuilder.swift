@@ -315,7 +315,7 @@ public enum CitySkylineBuilder {
             let lean = Float(testLeanDeg ?? plan.leanDeg)
             for placement in plan.placements {
                 guard let model = models.kit.models[placement.model] else { continue }
-                let mesh = fine ? model.near : model.far
+                let mesh = fine || placement.fullCopyOnly ? model.near : model.far
                 let world = CitySkylineModels.worldPosition(placement, worldWidth: cartridge.worldWidth)
                 let district = districts.isEmpty ? 0 : CitySkyline.districtIndex(districts: districts, worldX: world.x)
                 let at = SIMD3<Float>(Float(world.x), Float(world.y), Float(world.z))

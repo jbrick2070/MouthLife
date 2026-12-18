@@ -19,6 +19,9 @@ public struct SkylineModelPlacement: Equatable, Sendable {
     public let group: Int
     /// Whether its picture has windows or signs that light up.
     public let hasWindows: Bool
+    /// Shown with its full copy on every tier: for a model whose light far copy is broken in the kit
+    /// (New Orleans' riverboat, seen 2026-12-18).
+    public var fullCopyOnly: Bool = false
 
     public init(
         _ model: String, x: Double, y: Double, z: Double, size: Double,
@@ -74,6 +77,8 @@ public enum CitySkylineModels {
     public static func plan(forHost hostId: String) -> SkylineModelPlan? {
         switch hostId {
         case "toronto": return toronto
+        case "new_orleans": return newOrleans
+        case "tokyo": return tokyo
         case "accra": return accra
         case "orbit_aurora": return orbitAurora
         default: return nil

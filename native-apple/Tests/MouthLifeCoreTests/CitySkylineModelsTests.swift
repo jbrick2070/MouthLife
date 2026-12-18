@@ -8,9 +8,11 @@ final class CitySkylineModelsTests: XCTestCase {
         try ModelFile.decodeKit(Data(contentsOf: ModelFileTests.assets.appendingPathComponent("ride/toronto.mlk")))
     }
 
-    func testOnlyTorontoHasAPlanSoFar() {
-        XCTAssertNotNil(CitySkylineModels.plan(forHost: "toronto"))
-        for host in ["new_orleans", "tokyo", "nowhere"] {
+    func testEveryStageCityHasAPlan() {
+        for host in ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"] {
+            XCTAssertNotNil(CitySkylineModels.plan(forHost: host), host)
+        }
+        for host in ["nowhere"] {
             XCTAssertNil(CitySkylineModels.plan(forHost: host), host)
         }
     }
