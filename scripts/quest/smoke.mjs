@@ -9924,6 +9924,107 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
     checkClean(`${label} (baseline)`, errors, offDevice);
     await ctx.close();
   }
+
+  // 7. A4: While visible-blurred on a card, A / trigger / stick do nothing (even if held across unblur);
+  //    and leaving VR during the report still opens the report's black veil on the desktop page.
+  {
+    const { ctx, page, errors, offDevice } = await openPage(browser, vrUrl, { injectIwer });
+    if (await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} (A4): page ready`)) {
+      if (await enterCabVr(page, `${label} (A4)`)) {
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+          window.__MOUTHLIFE_QUEST__.winRun();
+        });
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (A4): flight opens`, 30000);
+        // Skip to the report card (Sanctuary), wait for VICTORY_ARM_SEC (1.0 s) so buttons are armed.
+        await page.waitForTimeout(1600);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary' && window.__MOUTHLIFE_QUEST__.finale.card === 'victory', null, `${label} (A4): report card up`, 15000);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
+        await page.waitForTimeout(1200);
+        await xrFrames(page, 6);
+
+        const beforeBlur = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible-blurred'));
+        await xrFrames(page, 4);
+
+        // Press & release A, trigger, and stick while blurred, then hold A + trigger + stick across unblur.
+        await dev(page, () => {
+          const c = window.__MOUTHLIFE_IWER__.controllers;
+          c.left.updateAxes('thumbstick', 0, 1);
+          c.right.updateButtonValue('a-button', 1);
+          c.right.updateButtonValue('trigger', 1);
+        });
+        await xrFrames(page, 6);
+        await dev(page, () => {
+          const c = window.__MOUTHLIFE_IWER__.controllers;
+          c.right.updateButtonValue('a-button', 0);
+          c.right.updateButtonValue('trigger', 0);
+          c.left.updateAxes('thumbstick', 0, 0);
+        });
+        await xrFrames(page, 4);
+        await dev(page, () => {
+          const c = window.__MOUTHLIFE_IWER__.controllers;
+          c.right.updateButtonValue('a-button', 1);
+          c.right.updateButtonValue('trigger', 1);
+          c.left.updateAxes('thumbstick', 0, 1);
+        });
+        await xrFrames(page, 4);
+        const duringBlur = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale);
+
+        // Unblur with A, trigger, and stick still held -> card still does not move or activate!
+        await dev(page, () => window.__MOUTHLIFE_IWER__.updateVisibilityState('visible'));
+        await xrFrames(page, 10);
+        const afterUnblurHeld = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale);
+
+        await dev(page, () => {
+          const c = window.__MOUTHLIFE_IWER__.controllers;
+          c.right.updateButtonValue('a-button', 0);
+          c.right.updateButtonValue('trigger', 0);
+          c.left.updateAxes('thumbstick', 0, 0);
+        });
+        await xrFrames(page, 4);
+
+        check(
+          `${label}: while visible-blurred (and across unblur while held), A, trigger and stick leave the card untouched`,
+          beforeBlur.card === 'victory' &&
+            duringBlur.card === 'victory' &&
+            afterUnblurHeld.card === 'victory' &&
+            duringBlur.selected === beforeBlur.selected &&
+            afterUnblurHeld.selected === beforeBlur.selected &&
+            duringBlur.stage === 'sanctuary' &&
+            afterUnblurHeld.stage === 'sanctuary',
+          `before=${JSON.stringify(beforeBlur)}, during=${JSON.stringify(duringBlur)}, afterHeld=${JSON.stringify(afterUnblurHeld)}`,
+        );
+
+        // Now start a fresh report and leave VR immediately while the report's veil is still closed -> veil opens on desktop!
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.restartRun();
+          window.__MOUTHLIFE_QUEST__.holdSim(false);
+          window.__MOUTHLIFE_QUEST__.winRun();
+        });
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (A4): second flight opens`, 30000);
+        await page.waitForTimeout(1600);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label} (A4): second sanctuary entered`, 15000);
+        await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
+        // Leave VR immediately at the start of the report.
+        await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
+        await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} (A4): left VR during report`);
+        await page.waitForTimeout(1000);
+        const deskReportPng = await shoot(page, 'q3c-a4-desktop-report-veil-open');
+        const [deskWhole] = await measure(page, deskReportPng, [{ x0: 80, y0: 60, x1: VIEWPORT.width - 80, y1: VIEWPORT.height - 60 }]);
+        const deskLum = 0.3 * deskWhole.mean[0] + 0.55 * deskWhole.mean[1] + 0.15 * deskWhole.mean[2];
+        check(
+          `${label}: leaving VR during the report still opens its black veil on the desktop page`,
+          deskWhole.colours >= 20 && deskLum >= 16,
+          `colours=${deskWhole.colours}, mean=rgb(${deskWhole.mean}) lum=${deskLum.toFixed(1)}`,
+        );
+      }
+    }
+    checkClean(`${label} (A4)`, errors, offDevice);
+    await ctx.close();
+  }
 }
 
 /** Paints a rectangle of plaque using G4's paintPlaqueRect when present, or pre-G4 densityGrid+setPlaqueCell for before shots. */

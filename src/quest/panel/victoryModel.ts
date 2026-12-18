@@ -445,6 +445,11 @@ export class OverlayInputGuard {
   open(armDurationSec: number): void {
     this.elapsedSec = 0;
     this.armDurationSec = Math.max(0, armDurationSec);
+    this.suspend();
+  }
+
+  /** Keeps arming progress while marking every button and stick direction held & unreleased during system overlays. */
+  suspend(): void {
     this.released = { a: false, b: false, x: false, y: false, trigger: false };
     this.prev = { a: true, b: true, x: true, y: true, trigger: true };
     this.navArmed = false;

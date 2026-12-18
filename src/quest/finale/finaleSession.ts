@@ -70,6 +70,8 @@ export interface FinaleBeginOptions {
 export interface FinaleStepContext {
   dt: number;
   presenting: boolean;
+  /** True only when presenting in XR and SessionLife.isAway (e.g. visible-blurred / hidden / awaiting pose). */
+  away?: boolean;
   viewer: { x: number; y: number; z: number; yaw: number } | null;
   bHeld: boolean;
   xHeld: boolean;
@@ -480,24 +482,36 @@ export class FinaleSession {
       }
     }
 
+    const away = Boolean(ctx.presenting && ctx.away);
+
     // 2. Act A — Playing the 30 s City Finale or 72 s Grand Ending.
     if (this.stage === 'playing' && this.director) {
-      const stepDt = this.pinnedFlightSec !== null ? 0 : ctx.dt;
+      if (away) this.director.suspend();
+      const stepDt = away || this.pinnedFlightSec !== null ? 0 : ctx.dt;
       const f = this.director.step(
         stepDt,
-        this.pinnedFlightSec !== null ? { bHeld: false, xHeld: false, aHeld: false } : { bHeld: ctx.bHeld, xHeld: ctx.xHeld, aHeld: ctx.aHeld },
+        away
+          ? { bHeld: true, xHeld: true, aHeld: true }
+          : this.pinnedFlightSec !== null
+            ? { bHeld: false, xHeld: false, aHeld: false }
+            : { bHeld: ctx.bHeld, xHeld: ctx.xHeld, aHeld: ctx.aHeld },
         this.notesOut,
         this.hapticsOut,
       );
+      if (away) {
+        this.director.suspend();
+        this.notesOut.length = 0;
+        this.hapticsOut.length = 0;
+      }
 
       if (f.viewModeChanged) {
         saveFinaleViewMode(f.viewMode);
-        if (ctx.presenting) this.deps.haptics.pulseUiTap();
+        if (ctx.presenting && !away) this.deps.haptics.pulseUiTap();
       }
       if (this.notesOut.length > 0) {
         this.deps.soundEngine.playFinaleNotes(this.notesOut);
       }
-      if (ctx.presenting && this.hapticsOut.length > 0) {
+      if (ctx.presenting && !away && this.hapticsOut.length > 0) {
         for (let i = 0; i < this.hapticsOut.length; i++) {
           const cue = this.hapticsOut[i];
           if (cue === 'ring') this.deps.haptics.pulseStardustTick();
@@ -532,13 +546,13 @@ export class FinaleSession {
       if (!ctx.presenting) this.placeRidePreview();
       this.plaques.hideHud();
       const eye = ctx.presenting && ctx.viewer ? ctx.viewer : this.previewCam.position;
-      this.reportSec += Math.max(0, ctx.dt);
+      if (!away) this.reportSec += Math.max(0, ctx.dt);
       this.plaques.setVeil(eye.x, eye.y, eye.z, Math.max(this.extraFade, 1 - this.reportSec / PART_OPEN_SEC));
 
-      // Pointing at the tooth (not at a button on the report) makes it twirl.
-      const pointed = ride !== null && ctx.ray !== null && this.deps.overlayCard.hitTest(ctx.ray) === null && ride.poke(ctx.ray, this.rideClock);
-      if (pointed && !this.poked && ctx.presenting) this.deps.haptics.pulseStardustTick();
-      this.poked = pointed;
+      // Pointing at the tooth (not at a button on the report) makes it twirl (disabled while away in a system menu).
+      const pointed = !away && ride !== null && ctx.ray !== null && this.deps.overlayCard.hitTest(ctx.ray) === null && ride.poke(ctx.ray, this.rideClock);
+      if (pointed && !this.poked && ctx.presenting && !away) this.deps.haptics.pulseStardustTick();
+      this.poked = away ? false : pointed;
       return true;
     }
 

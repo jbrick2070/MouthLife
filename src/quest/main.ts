@@ -58,6 +58,7 @@ import {
   OverlayInputGuard,
   reportCountUp,
   VICTORY_ARM_SEC,
+  type OverlayButtonPresses,
   type VictoryAction,
   type VictoryViewModel,
 } from './panel/victoryModel';
@@ -869,6 +870,7 @@ let victoryRevealSec = 0;
 let victoryVm: VictoryViewModel | null = null;
 let overlaySelected = 0;
 const overlayGuard = new OverlayInputGuard();
+const NO_OVERLAY_PRESSES: OverlayButtonPresses = { a: false, b: false, x: false, y: false, trigger: false, navDir: 0 };
 const cityTransition = new CityTransition();
 let finaleKeyB = false;
 let finaleKeyX = false;
@@ -952,6 +954,7 @@ function toggleMute(): void {
 // The graphics settings' keyboard preview (no menu yet): G cycles the cab's shader detail (now), V the
 // framebuffer scale (from the next session).
 window.addEventListener('keydown', (e) => {
+  if (renderer.xr.isPresenting && life.isAway) return;
   if (e.code === 'KeyB') finaleKeyB = true;
   if (e.code === 'KeyX') finaleKeyX = true;
   if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -2241,7 +2244,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     } else {
       headRight = worldRightOf(cam.matrixWorld.elements, headRightScratch);
     }
-    if (!calibPending) {
+    const presentingAway = presenting && life.isAway;
+    if (presentingAway) {
+      finaleKeyB = false;
+      finaleKeyX = false;
+      haptics.frame(0, null, null);
+      haptics.reset();
+    }
+    if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, pads.left as HapticPadLike | null, pads.right as HapticPadLike | null);
       if (overlayMode === 'none' && !finaleSession.isActive) {
         clock.sample({
@@ -2265,7 +2275,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const acts = input.takeViewActions();
     cab.smoothTurnRate = 0;
     // (While a card is open the sticks are not read, so this only ever opens one; B closes it.)
-    if (acts.menu && !cityTransition.isActive && !finaleSession.isActive && overlayMode === 'none') {
+    if (!presentingAway && acts.menu && !cityTransition.isActive && !finaleSession.isActive && overlayMode === 'none') {
       overlayMode = 'settings';
       overlaySelected = 0;
       overlayGuard.open(0.25);
@@ -2458,6 +2468,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleOwnsRender = finaleSession.step({
         dt: rawDt,
         presenting,
+        away: presentingAway,
         viewer: pads.viewer,
         bHeld: buttonDown(pads.right, XR_BUTTON.secondary) || finaleKeyB,
         xHeld: buttonDown(pads.left, XR_BUTTON.primary) || finaleKeyX,
@@ -2483,23 +2494,31 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
 
     if (overlayMode !== 'none') {
-      const hit = overlayCard.hitTest(pads.ray);
-      const pointer = hit ? { u: hit.u, v: hit.v } : null;
-      // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
-      const pointed = hit && hit.buttonIndex >= 0 ? hit.buttonIndex : -1;
-      if (pointed !== overlayPointed && pointed >= 0) overlaySelected = pointed;
-      overlayPointed = pointed;
-      const presses = overlayGuard.update(rawDt, {
-        a: buttonDown(pads.right, XR_BUTTON.primary),
-        b: buttonDown(pads.right, XR_BUTTON.secondary),
-        x: buttonDown(pads.left, XR_BUTTON.primary),
-        y: buttonDown(pads.left, XR_BUTTON.secondary),
-        trigger: buttonDown(pads.right, XR_BUTTON.trigger),
-        stickY: Math.abs(pads.left?.axes[3] ?? 0) >= Math.abs(pads.right?.axes[3] ?? 0) ? (pads.left?.axes[3] ?? 0) : (pads.right?.axes[3] ?? 0),
-      });
+      let hit: ReturnType<typeof overlayCard.hitTest> = null;
+      let pointer: { u: number; v: number } | null = null;
+      let presses: OverlayButtonPresses = NO_OVERLAY_PRESSES;
+      if (presentingAway) {
+        overlayGuard.suspend();
+        overlayPointed = -1;
+      } else {
+        hit = overlayCard.hitTest(pads.ray);
+        pointer = hit ? { u: hit.u, v: hit.v } : null;
+        // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
+        const pointed = hit && hit.buttonIndex >= 0 ? hit.buttonIndex : -1;
+        if (pointed !== overlayPointed && pointed >= 0) overlaySelected = pointed;
+        overlayPointed = pointed;
+        presses = overlayGuard.update(rawDt, {
+          a: buttonDown(pads.right, XR_BUTTON.primary),
+          b: buttonDown(pads.right, XR_BUTTON.secondary),
+          x: buttonDown(pads.left, XR_BUTTON.primary),
+          y: buttonDown(pads.left, XR_BUTTON.secondary),
+          trigger: buttonDown(pads.right, XR_BUTTON.trigger),
+          stickY: Math.abs(pads.left?.axes[3] ?? 0) >= Math.abs(pads.right?.axes[3] ?? 0) ? (pads.left?.axes[3] ?? 0) : (pads.right?.axes[3] ?? 0),
+        });
+      }
 
       if (overlayMode === 'victory' && victoryVm) {
-        victoryRevealSec += rawDt;
+        if (!presentingAway) victoryRevealSec += rawDt;
         const btns = victoryVm.buttons;
         if (presses.navDir !== 0 && btns.length > 0) {
           overlaySelected = (overlaySelected + presses.navDir + btns.length) % btns.length;
@@ -2712,7 +2731,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (held.forceBite !== null) biteForStage = held.forceBite;
       }
       if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotionQuery.matches);
-      haptics.updateScrub(rawDt, presenting && overlayMode === 'none' && scrubForStage, biteForStage);
+      haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && overlayMode === 'none' && scrubForStage, biteForStage);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
       const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
@@ -2729,7 +2748,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           const knockedNow = city.session.getElapsedSec() < cab.knockUntilSec - 1e-9;
           const guidance = cab.assists.refreshGuidance(city.session, cab.heading, knockedNow);
           const nowReady = guidance?.kind === 'ready';
-          if (nowReady && !zipReadyWasShown && presenting && timeMs >= gateBeaconSuppressedUntilMs) {
+          if (nowReady && !zipReadyWasShown && presenting && !(presenting && life.isAway) && timeMs >= gateBeaconSuppressedUntilMs) {
             haptics.pulseZipReady();
           }
           zipReadyWasShown = nowReady;

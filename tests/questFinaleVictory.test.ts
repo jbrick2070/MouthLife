@@ -700,3 +700,227 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     errSpy.mockRestore();
   });
 });
+
+describe('A4: OverlayInputGuard.suspend, FinaleDirector.suspend, and away gating', () => {
+  const savedDoc = globalThis.document;
+  const savedWin = (globalThis as unknown as { window: unknown }).window;
+
+  beforeEach(() => {
+    (globalThis as unknown as { window: unknown }).window = { innerWidth: 1280, innerHeight: 720 };
+    rideKitMock.failNext = false;
+    rideKitMock.deferred = null;
+    const noopCtx = {
+      clearRect() {},
+      fillRect() {},
+      beginPath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      arc() {},
+      arcTo() {},
+      strokeRect() {},
+      measureText: () => ({ width: 0 }),
+      ellipse() {},
+      closePath() {},
+      fill() {},
+      stroke() {},
+      clip() {},
+      save() {},
+      restore() {},
+      fillText() {},
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    };
+    (globalThis as unknown as { document: unknown }).document = {
+      createElement: (tag: string) =>
+        tag === 'canvas'
+          ? { width: 0, height: 0, getContext: () => noopCtx }
+          : {},
+    };
+  });
+
+  afterEach(() => {
+    (globalThis as unknown as { document: unknown }).document = savedDoc;
+    (globalThis as unknown as { window: unknown }).window = savedWin;
+  });
+
+  it('OverlayInputGuard.suspend preserves arming time and blocks buttons and stick held through suspend until released', () => {
+    const g = new OverlayInputGuard();
+    g.open(1.0);
+    g.update(0.6, { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 });
+    expect(g.armProgress).toBeCloseTo(0.6, 5);
+    expect(g.isArmed).toBe(false);
+
+    // Suspend preserves arming progress.
+    g.suspend();
+    expect(g.armProgress).toBeCloseTo(0.6, 5);
+
+    // Finish arming while all buttons + stick are already held from the system menu -> nothing fires!
+    const heldAll = { a: true, b: true, x: true, y: true, trigger: true, stickY: 0.9 };
+    for (let i = 0; i < 10; i++) {
+      const p = g.update(0.1, heldAll);
+      expect(p).toEqual({ a: false, b: false, x: false, y: false, trigger: false, navDir: 0 });
+    }
+    expect(g.isArmed).toBe(true);
+
+    // Suspend again when already armed; keep holding -> still nothing fires on resume.
+    g.suspend();
+    expect(g.isArmed).toBe(true);
+    expect(g.update(0.05, heldAll)).toEqual({ a: false, b: false, x: false, y: false, trigger: false, navDir: 0 });
+
+    // Once released to neutral, the next press / stick push acts cleanly.
+    expect(g.update(0.05, { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 })).toEqual({
+      a: false,
+      b: false,
+      x: false,
+      y: false,
+      trigger: false,
+      navDir: 0,
+    });
+    const fired = g.update(0.05, { a: true, b: true, x: true, y: true, trigger: true, stickY: -0.85 });
+    expect(fired).toEqual({ a: true, b: true, x: true, y: true, trigger: true, navDir: -1 });
+  });
+
+  it('FinaleDirector.suspend keeps A, B and X inert on return until let go', () => {
+    const torontoPlan = cityArtForHost(FINALE_HOST_IDS[0])!.finale;
+    const finishes: MolarFinish[] = ['pristine', 'empty', 'empty', 'empty', 'empty'];
+    const dir = new FinaleDirector({
+      kind: 'city',
+      worldIndex: 0,
+      plan: torontoPlan,
+      finishes,
+      reducedMotion: false,
+      viewMode: 'ride',
+      atTop: false,
+      waitForLaunch: true,
+    });
+    const n: FinaleNote[] = [];
+    const h: FinaleHapticCue[] = [];
+
+    // Release A at start, then suspend while A is pulled in system menu -> must NOT launch on resume while A stays held.
+    dir.step(0.02, { aHeld: false, bHeld: false, xHeld: false }, n, h);
+    dir.suspend();
+    for (let i = 0; i < 10; i++) {
+      const f = dir.step(0.02, { aHeld: true, bHeld: false, xHeld: false }, n, h);
+      expect(f.waiting).toBe(true);
+    }
+    // Let go of A, then press A -> launches!
+    dir.step(0.02, { aHeld: false, bHeld: false, xHeld: false }, n, h);
+    expect(dir.step(0.02, { aHeld: true, bHeld: false, xHeld: false }, n, h).waiting).toBe(false);
+
+    // Fly past skipAfter (1.5 s) with B and X released.
+    for (let i = 0; i < 40; i++) dir.step(0.05, { aHeld: false, bHeld: false, xHeld: false }, n, h);
+    // Suspend while B and X are held in system menu -> neither toggles viewMode nor skips on return!
+    dir.suspend();
+    for (let i = 0; i < 20; i++) {
+      const f = dir.step(0.05, { aHeld: false, bHeld: true, xHeld: true }, n, h);
+      expect(f.viewModeChanged).toBe(false);
+      expect(f.viewMode).toBe('ride');
+      expect(f.skipProgress).toBe(0);
+      expect(f.justCompleted).toBe(false);
+    }
+    // Release B and X, then hold B for SKIP_HOLD_SEC -> skips cleanly.
+    dir.step(0.02, { aHeld: false, bHeld: false, xHeld: false }, n, h);
+    let completed = false;
+    for (let i = 0; i < 15; i++) {
+      if (dir.step(0.05, { aHeld: false, bHeld: true, xHeld: false }, n, h).justCompleted) completed = true;
+    }
+    expect(completed).toBe(true);
+  });
+
+  it('freezes reportSec and blocks poke/haptics while presenting & away, but opens the report veil after leaving VR', async () => {
+    const gameplayScene = new THREE.Scene();
+    const rig = new THREE.Group();
+    const room = new THREE.Group();
+    const cabFrame = new THREE.Group();
+    const comfortOverlay = new THREE.Object3D();
+    gameplayScene.add(rig, comfortOverlay);
+    const xrCamera = new THREE.PerspectiveCamera();
+    let stardustTicks = 0;
+    const session = new FinaleSession({
+      renderer: {
+        capabilities: { getMaxAnisotropy: () => 8 },
+        compile: () => new Set(),
+        xr: { isPresenting: true, getCamera: () => xrCamera },
+      } as unknown as THREE.WebGLRenderer,
+      gameplayScene,
+      rig,
+      room,
+      cabFrame,
+      comfortOverlay,
+      xrCamera,
+      overlayCard: { hide: () => undefined, attachToSanctuary: () => undefined, hitTest: () => null } as never,
+      soundEngine: { setFinaleDucked: () => undefined, playFinaleNotes: () => undefined } as never,
+      cabAudio: {} as never,
+      haptics: {
+        pulseUiTap: () => undefined,
+        pulseStardustTick: () => {
+          stardustTicks++;
+        },
+        pulseHugSqueeze: () => undefined,
+        pulseVictory: () => undefined,
+        pulseZoneSeal: () => undefined,
+        pulseSiteRestored: () => undefined,
+      } as never,
+      isReducedMotion: () => false,
+      isPassthrough: () => false,
+      onEnterSanctuary: () => undefined,
+      onExitSanctuary: () => undefined,
+    });
+    const pulpReport: QuestMissionReport = {
+      ...makeDone('pulp_rescue', 'A', 'PULP_RESCUE'),
+      bonusRescueIons: 25,
+      newBest: true,
+      nextWorldId: null,
+      campaignMastered: false,
+      justMastered: false,
+      unlockedUpgradeNames: [],
+    };
+    session.begin({ report: pulpReport, finishes: ['pristine', 'empty', 'empty', 'empty', 'empty'] });
+    for (let i = 0; i < 16; i++) await Promise.resolve();
+    // Finish curtain in small frames -> enters sanctuary directly (pulp kind) with veil still 2/3 closed (reportSec = 0.2 / 0.6).
+    while (session.stage === 'curtain') {
+      session.step({ dt: 0.2, presenting: true, away: false, viewer: { x: 0, y: 1.4, z: 0, yaw: 0 }, bHeld: false, xHeld: false, aHeld: false, ray: null });
+    }
+    expect(session.stage).toBe('sanctuary');
+
+    const veil = session.activeScene!.getObjectByName('quest-finale-veil') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    expect(veil).toBeTruthy();
+    const frozenOpacity = veil.material.opacity;
+    expect(frozenOpacity).toBeGreaterThan(0.6);
+
+    // While presenting and away: reportSec stands still (veil stays at 1) and ray poke triggers 0 haptics.
+    for (let i = 0; i < 10; i++) {
+      session.step({
+        dt: 0.2,
+        presenting: true,
+        away: true,
+        viewer: { x: 0, y: 1.4, z: 0, yaw: 0 },
+        bHeld: false,
+        xHeld: false,
+        aHeld: false,
+        ray: { origin: { x: 0, y: 1.4, z: 0 }, direction: { x: 0, y: 0, z: -1 } },
+      });
+    }
+    expect(veil.material.opacity).toBeCloseTo(frozenOpacity, 5);
+    expect(stardustTicks).toBe(0);
+
+    // After leaving VR (presenting = false): even though SessionLife.isAway is true when exited, away rule
+    // applies ONLY while presenting, so the report's veil opens completely on the desktop page!
+    for (let i = 0; i < 10; i++) {
+      session.step({
+        dt: 0.15,
+        presenting: false,
+        away: false,
+        viewer: null,
+        bHeld: false,
+        xHeld: false,
+        aHeld: false,
+        ray: null,
+      });
+    }
+    expect(veil.material.opacity).toBe(0);
+    expect(veil.visible).toBe(false);
+    session.exit();
+  });
+});

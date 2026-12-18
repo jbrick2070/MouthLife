@@ -281,6 +281,14 @@ export class FinaleDirector {
     }
   }
 
+  /** Marks A, B and X as held and not yet released while a headset system menu is up (A4). */
+  suspend(): void {
+    this.aSeenReleased = false;
+    this.bSeenReleased = false;
+    this.skipHoldSec = 0;
+    this.prevXHeld = true;
+  }
+
   setReducedMotion(reduced: boolean): void {
     this.reducedMotion = reduced;
     if (reduced) {
