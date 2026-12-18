@@ -891,7 +891,7 @@ let finaleKeyB = false;
 let finaleKeyX = false;
 let finaleNeedsRecenter = false;
 const overlayCityInfoScratch: { id: string; title?: string; museumMode: boolean } = { id: '', title: undefined, museumMode: false };
-const overlayStepLevelsScratch = { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 };
+const overlayStepLevelsScratch = { a: false, b: false, x: false, y: false, trigger: false, stickY: 0, stickX: 0 };
 const overlayStepInputScratch: OverlayStepInput = {
   dt: 0,
   presenting: false,
@@ -1083,7 +1083,7 @@ const inspectPointerRay = (ray: UiRay, out: PointerRayTargetHit): void => {
     );
     out.targetScope =
       overlay.mode === 'victory'
-        ? 1
+        ? (overlay.victoryMoreOpen ? 11 : 1)
         : overlay.mode === 'settings'
           ? 2
           : overlay.mode === 'cities'
@@ -1171,6 +1171,12 @@ const overlay = new OverlayController({
   },
   holdInputNeutral: () => input.holdUntilNeutral(),
   pulseUiTap: () => haptics.pulseUiTap(),
+  onVictoryStarLand: () => {
+    if (renderer.xr.isPresenting && !life.isAway) {
+      soundEngine.playSmoothBaskSparkle();
+      haptics.pulseStardustTick();
+    }
+  },
   onStateChange: () => {
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
@@ -2602,6 +2608,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       Math.abs(routed.drive?.axes[3] ?? 0) >= Math.abs(routed.tool?.axes[3] ?? 0)
         ? (routed.drive?.axes[3] ?? 0)
         : (routed.tool?.axes[3] ?? 0);
+    overlayStepLevelsScratch.stickX =
+      Math.abs(routed.drive?.axes[2] ?? 0) >= Math.abs(routed.tool?.axes[2] ?? 0)
+        ? (routed.drive?.axes[2] ?? 0)
+        : (routed.tool?.axes[2] ?? 0);
     overlayStepInputScratch.dt = rawDt;
     overlayStepInputScratch.presenting = presenting;
     overlayStepInputScratch.away = presentingAway;
@@ -3529,8 +3539,11 @@ if (TEST_HOOKS) {
         speed: finaleSession.rideSpeedMps,
         paused: clock.isPaused,
         card: overlay.mode,
+        view: overlay.victoryView,
+        moreOpen: overlay.victoryMoreOpen,
+        litStars: overlay.victoryLitStars,
         selected: overlay.selected,
-        buttons: overlay.victoryVm?.buttons.map((b) => b.id) ?? [],
+        buttons: overlay.activeVictoryButtons.map((b) => b.id),
       };
     },
     async setLanguage(lang: string) {

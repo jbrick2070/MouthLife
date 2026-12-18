@@ -62,12 +62,15 @@ import {
   pickFinaleKind,
   type FinaleHapticCue,
 } from '../src/quest/finale/finaleDirector';
+import { computeVictoryHitRects } from '../src/quest/panel/cards/victoryCard';
+import { validateButtonRects } from '../src/quest/panel/uiKit';
 import {
   OverlayInputGuard,
   REPORT_COUNTUP_SEC,
   VICTORY_ARM_SEC,
   buildVictoryViewModel,
   reportCountUp,
+  revealedStarCount,
 } from '../src/quest/panel/victoryModel';
 import { QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, recordQuestMission, type QuestMissionReport } from '../src/quest/run';
 import { loadQuestSave, memoryStorage } from '../src/quest/save';
@@ -426,13 +429,32 @@ describe('Mobile-parity Victory Report model, 4 score pillars, count-up, lessons
     expect(withNote.lesson.badge).toBe('FIELD NOTE UNLOCKED');
     expect(withNote.lesson.title).toContain('Bristle Brush');
     expect(withNote.sparkleSummary).toBe('Starlight Sparkle: 2/5 Cusps • 1 Pristine');
-    expect(withNote.buttons.find((b) => b.id === 'finale')).toMatchObject({
-      label: 'Watch Finale',
+    expect(withNote.buttons.map((b) => b.id)).toEqual(['primary', 'secondary', 'more']);
+    expect(withNote.buttons[0]).toMatchObject({ label: 'Next city', action: { kind: 'city', cityId: 'world_2' } });
+    expect(withNote.upgradesText).toBe('New Lab Upgrade: Angled Bass Array');
+    expect(withNote.moreButtons?.find((b) => b.id === 'finale')).toMatchObject({
+      label: 'Watch the flight again',
       hint: 'X',
       action: { kind: 'watchFinale', ending: false },
     });
+    expect(withNote.moreButtons?.find((b) => b.id === 'cities')).toMatchObject({
+      label: 'All cities',
+      action: { kind: 'openCities' },
+    });
+    expect(withNote.moreButtons?.find((b) => b.id === 'view')).toMatchObject({
+      label: 'Map Room',
+      action: { kind: 'toggleView' },
+    });
+    expect(withNote.moreButtons?.find((b) => b.id === 'back')).toMatchObject({
+      label: 'Back',
+      action: { kind: 'closeMore' },
+    });
 
-    // Without newly unlocked history note -> falls back to Dental Pearl; mastered -> Watch Ending!
+    // Opened in the Map Room (inCab = false) -> More view toggle offers 'Back to Cab'
+    const inMapRoom = buildVictoryViewModel(baseReport(), cities[0], cities, false, true, ['pristine', 'empty', 'empty', 'empty', 'empty'], true);
+    expect(inMapRoom.moreButtons?.find((b) => b.id === 'view')?.label).toBe('Back to Cab');
+
+    // Without newly unlocked history note -> falls back to Dental Pearl; mastered -> Try Pulp Rescue + ending flight!
     const mastered = buildVictoryViewModel(
       baseReport({ worldId: 'world_5', nextWorldId: null, campaignMastered: true, unlockedHistoryNoteId: null }),
       cities[2],
@@ -444,14 +466,15 @@ describe('Mobile-parity Victory Report model, 4 score pillars, count-up, lessons
     );
     expect(mastered.lesson.kind).toBe('pearl');
     expect(mastered.lesson.badge).toBe('DENTAL PEARL');
-    expect(mastered.buttons.find((b) => b.id === 'finale')).toMatchObject({
-      label: 'Watch Ending',
+    expect(mastered.buttons[0]).toMatchObject({ label: 'Try Pulp Rescue', action: { kind: 'city', cityId: 'pulp_rescue' } });
+    expect(mastered.moreButtons?.find((b) => b.id === 'finale')).toMatchObject({
+      label: 'Watch the flight again',
       action: { kind: 'watchFinale', ending: true },
     });
 
-    // Pulp Rescue never shows Watch Finale, keeps non-punitive stabilization copy.
+    // Lost Pulp Rescue: primary is 'Try again', never shows Watch the flight again, keeps non-punitive stabilization copy.
     const pulpLost = buildVictoryViewModel(
-      baseReport({ mode: 'PULP_RESCUE', worldId: 'pulp_rescue', won: false, nextWorldId: null, bonusRescueIons: 35 }),
+      baseReport({ mode: 'PULP_RESCUE', worldId: 'pulp_rescue', won: false, nextWorldId: null, bonusRescueIons: 35, unlockedUpgradeNames: [] }),
       cities[3],
       cities,
       true,
@@ -460,7 +483,23 @@ describe('Mobile-parity Victory Report model, 4 score pillars, count-up, lessons
       true,
     );
     expect(pulpLost.heroBadge).toBe('SAFE PATCH APPLIED');
-    expect(pulpLost.buttons.find((b) => b.id === 'finale')).toBeUndefined();
+    expect(pulpLost.upgradesText).toBeNull();
+    expect(pulpLost.buttons[0]).toMatchObject({ label: 'Try again', action: { kind: 'replay' } });
+    expect(pulpLost.moreButtons?.find((b) => b.id === 'finale')).toBeUndefined();
+
+    // Every edge-case view model produces non-overlapping >= 96 px hit boxes in both main and More views.
+    for (const vm of [withNote, inMapRoom, mastered, pulpLost]) {
+      expect(validateButtonRects(computeVictoryHitRects(vm, false))).toEqual({ ok: true, errors: [] });
+      expect(validateButtonRects(computeVictoryHitRects(vm, true))).toEqual({ ok: true, errors: [] });
+    }
+  });
+
+  it('revealedStarCount lands stars one by one below 3 Hz and shows all immediately under Reduce Motion', () => {
+    expect(revealedStarCount(0, 5, true)).toBe(5);
+    expect(revealedStarCount(0, 5, false)).toBe(0);
+    expect(revealedStarCount(0.2, 5, false)).toBe(1);
+    expect(revealedStarCount(0.56, 5, false)).toBe(2);
+    expect(revealedStarCount(2.0, 5, false)).toBe(5);
   });
 
   it('reportCountUp eases smoothly to 1 at 1.6 s and jumps immediately to 1 under Reduce Motion', () => {
@@ -756,17 +795,17 @@ describe('A4: OverlayInputGuard.suspend, FinaleDirector.suspend, and away gating
     expect(g.armProgress).toBeCloseTo(0.6, 5);
 
     // Finish arming while all buttons + stick are already held from the system menu -> nothing fires!
-    const heldAll = { a: true, b: true, x: true, y: true, trigger: true, stickY: 0.9 };
+    const heldAll = { a: true, b: true, x: true, y: true, trigger: true, stickY: 0.9, stickX: 0.9 };
     for (let i = 0; i < 10; i++) {
       const p = g.update(0.1, heldAll);
-      expect(p).toEqual({ a: false, b: false, x: false, y: false, trigger: false, navDir: 0 });
+      expect(p).toEqual({ a: false, b: false, x: false, y: false, trigger: false, navDir: 0, horizDir: 0 });
     }
     expect(g.isArmed).toBe(true);
 
     // Suspend again when already armed; keep holding -> still nothing fires on resume.
     g.suspend();
     expect(g.isArmed).toBe(true);
-    expect(g.update(0.05, heldAll)).toEqual({ a: false, b: false, x: false, y: false, trigger: false, navDir: 0 });
+    expect(g.update(0.05, heldAll)).toEqual({ a: false, b: false, x: false, y: false, trigger: false, navDir: 0, horizDir: 0 });
 
     // Once released to neutral, the next press / stick push acts cleanly.
     expect(g.update(0.05, { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 })).toEqual({
@@ -776,9 +815,10 @@ describe('A4: OverlayInputGuard.suspend, FinaleDirector.suspend, and away gating
       y: false,
       trigger: false,
       navDir: 0,
+      horizDir: 0,
     });
-    const fired = g.update(0.05, { a: true, b: true, x: true, y: true, trigger: true, stickY: -0.85 });
-    expect(fired).toEqual({ a: true, b: true, x: true, y: true, trigger: true, navDir: -1 });
+    const fired = g.update(0.05, { a: true, b: true, x: true, y: true, trigger: true, stickY: -0.85, stickX: 0.85 });
+    expect(fired).toEqual({ a: true, b: true, x: true, y: true, trigger: true, navDir: -1, horizDir: 1 });
   });
 
   it('FinaleDirector.suspend keeps A, B and X inert on return until let go', () => {

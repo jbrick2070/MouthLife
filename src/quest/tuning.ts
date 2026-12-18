@@ -89,6 +89,19 @@ export const TUNING = defineTuning({
     unit: 'ms',
     reason: 'Haptic actuator pulse duration for the light hover tick on target change.',
   },
+  // C2: score-card star reveal cadence (< 3 Hz flash ceiling)
+  victoryFirstStarSec: {
+    default: 0.18,
+    range: [0.05, 0.6],
+    unit: 's',
+    reason: 'Delay after the Victory score card opens before the first earned star lands.',
+  },
+  victoryStarStepSec: {
+    default: 0.36,
+    range: [0.34, 0.8],
+    unit: 's',
+    reason: 'Interval between earned stars landing on the Victory card (>= 0.34 s stays under 3 Hz).',
+  },
   // C4: graphics quality scales
   standardScale: {
     default: 1.0,

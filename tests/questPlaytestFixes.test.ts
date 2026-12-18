@@ -353,22 +353,23 @@ describe('Victory screen model, input guard, and CityTransition', () => {
     ...overrides,
   });
 
-  it('offers Next City when nextWorldId exists, Try Pulp Rescue when campaign mastered, and Play Again when no next city exists', () => {
+  it('offers Next city when nextWorldId exists, Try Pulp Rescue when campaign mastered, Try again on lost rescue, and Play Again when no next city exists', () => {
     const toronto = buildVictoryViewModel(makeReport(), cities[0], cities, true, true);
     expect(toronto.title).toBe('Plaque City Clear!');
     expect(toronto.gradeLabel).toBe('Fluoride Gold');
     expect(toronto.starCount).toBe(5);
-    expect(toronto.buttons[0]).toMatchObject({ label: 'Next: Gumline Crescent', action: { kind: 'city', cityId: 'world_2' } });
+    expect(toronto.buttons.map((b) => b.id)).toEqual(['primary', 'secondary', 'more']);
+    expect(toronto.buttons[0]).toMatchObject({ label: 'Next city', action: { kind: 'city', cityId: 'world_2' } });
     expect(toronto.buttons[1]).toMatchObject({ label: 'Replay', action: { kind: 'replay' } });
+    expect(toronto.buttons[2]).toMatchObject({ label: 'More', action: { kind: 'openMore' } });
 
-    // Never assumes a next city exists when the list only has the current city; even with canSwitchView,
-    // no 'secondary' button exists so B-button lookup by id cannot accidentally trigger Map Room.
+    // Never assumes a next city exists when the list only has the current city; All cities is omitted from More.
     const solo = buildVictoryViewModel(makeReport({ nextWorldId: 'world_99' }), cities[0], [cities[0]], true, true);
     expect(solo.buttons.find((b) => b.id === 'primary')).toMatchObject({ label: 'Play Again', action: { kind: 'replay' } });
-    expect(solo.buttons.find((b) => b.id === 'secondary')).toBeUndefined();
-    expect(solo.buttons.find((b) => b.id === 'view')).toMatchObject({ label: 'Map Room', action: { kind: 'toggleView' } });
+    expect(solo.moreButtons?.find((b) => b.id === 'cities')).toBeUndefined();
+    expect(solo.moreButtons?.find((b) => b.id === 'view')).toMatchObject({ label: 'Map Room', action: { kind: 'toggleView' } });
 
-    // Campaign mastered on world_5 -> offers Try: Pulp Rescue.
+    // Campaign mastered on world_5 -> offers Try Pulp Rescue.
     const mastered = buildVictoryViewModel(
       makeReport({ worldId: 'world_5', nextWorldId: null, campaignMastered: true }),
       cities[2],
@@ -377,9 +378,9 @@ describe('Victory screen model, input guard, and CityTransition', () => {
       true,
     );
     expect(mastered.title).toBe('All 5 Cities Cleared!');
-    expect(mastered.buttons[0]).toMatchObject({ label: 'Try: Pulp Rescue', action: { kind: 'city', cityId: 'pulp_rescue' } });
+    expect(mastered.buttons[0]).toMatchObject({ label: 'Try Pulp Rescue', action: { kind: 'city', cityId: 'pulp_rescue' } });
 
-    // Non-punitive Pulp Rescue timeout stabilization copy.
+    // Non-punitive Pulp Rescue timeout stabilization copy + Try again primary button.
     const rescuedTimeout = buildVictoryViewModel(
       makeReport({ mode: 'PULP_RESCUE', worldId: 'pulp_rescue', won: false, nextWorldId: null, bonusRescueIons: 35 }),
       cities[3],
@@ -390,6 +391,7 @@ describe('Victory screen model, input guard, and CityTransition', () => {
     expect(rescuedTimeout.title).toBe('Pulp Stabilized!');
     expect(rescuedTimeout.gradeLabel).toBe('Stabilized');
     expect(rescuedTimeout.ionsText).toBe('+35 F⁻');
+    expect(rescuedTimeout.buttons[0]).toMatchObject({ label: 'Try again', action: { kind: 'replay' } });
 
     const rows = buildSettingsRows(DEFAULT_COMFORT_PREFS, true, 'Plaque City');
     expect(rows.map((r) => r.id)).toEqual(['cities', 'turn', 'speed', 'sound', 'haptics', 'resume']);

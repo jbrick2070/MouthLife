@@ -141,8 +141,12 @@ describe('All 5 Quest VR campaign cities + Pulp Rescue themes & registry', () =>
       expect(vm.themeSecondary).toBe(theme.accentSecondaryCss);
       expect(vm.themeTagline).toBe(theme.tagline);
       seenTaglines.add(vm.themeTagline);
-      expect(vm.buttons.find((b) => b.id === 'cities')).toMatchObject({
-        label: 'All Cities',
+      expect(vm.buttons.find((b) => b.id === 'more')).toMatchObject({
+        label: 'More',
+        action: { kind: 'openMore' },
+      });
+      expect(vm.moreButtons?.find((b) => b.id === 'cities')).toMatchObject({
+        label: 'All cities',
         action: { kind: 'openCities' },
       });
     }
@@ -150,7 +154,7 @@ describe('All 5 Quest VR campaign cities + Pulp Rescue themes & registry', () =>
 
     // Single-city list omits All Cities button.
     const soloVm = buildVictoryViewModel(makeReport('world_1'), summaries[0], [summaries[0]], true, true);
-    expect(soloVm.buttons.find((b) => b.id === 'cities')).toBeUndefined();
+    expect(soloVm.moreButtons?.find((b) => b.id === 'cities')).toBeUndefined();
 
     // All-Cities selector reflects earned finishes from the Quest save and highlights current city.
     const save = createDefaultSave();

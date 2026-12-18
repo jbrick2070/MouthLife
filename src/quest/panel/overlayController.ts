@@ -1,27 +1,32 @@
 // Card state and per-frame input controller for the Quest VR overlay card
-// (Victory report, in-VR Settings, and All-Cities picker).
+// (3-view Victory Score Card + More list, in-VR Settings, and All-Cities picker).
 // Pure state + injected dependencies: no three.js, no DOM, no WebXR globals.
 
 import type { MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import type { AimRay } from '../cockpit/reticle';
-import type { QuestComfortPrefs } from '../comfortPrefs';
+import type { QuestComfortPrefs, TextSizePref } from '../comfortPrefs';
 import { supportsMuseumArch } from '../stage/museumArch';
 import { stageLookLabel, type StageLook } from '../stageLook';
-import type { OverlayHit } from './OverlayCard';
+import type { OverlayHit, ShowVictoryCardOptions } from './OverlayCard';
 import {
   applySettingsRow,
   buildCityPickerItems,
   buildSettingsRows,
+  cycleVictoryView,
   OverlayInputGuard,
   reportCountUp,
+  revealedStarCount,
   VICTORY_ARM_SEC,
+  VICTORY_VIEWS,
   type CityPickerItem,
   type CitySummary,
   type OverlayButtonLevels,
   type OverlayButtonPresses,
   type SettingsRowSpec,
   type VictoryAction,
+  type VictoryButtonSpec,
+  type VictoryViewId,
   type VictoryViewModel,
 } from './victoryModel';
 
@@ -37,17 +42,22 @@ export interface OverlayCardPort {
     pointer: { u: number; v: number } | null,
     reveal01?: number,
     hasTrophyBeside?: boolean,
+    opts?: ShowVictoryCardOptions,
   ): void;
   showSettings(
     rows: readonly SettingsRowSpec[],
     selectedIndex: number,
     pointer: { u: number; v: number } | null,
+    textSize?: TextSizePref,
+    highContrast?: boolean,
   ): void;
   showCities(
     items: readonly CityPickerItem[],
     sparkleSummary: string,
     selectedIndex: number,
     pointer: { u: number; v: number } | null,
+    textSize?: TextSizePref,
+    highContrast?: boolean,
   ): void;
 }
 
@@ -73,16 +83,14 @@ export interface OverlayControllerDeps {
   rebuildVictoryModel(): VictoryViewModel | null;
   isInSanctuary(): boolean;
   attachOverlayToActiveView(): void;
-  /** Starts a city transition or mounts immediately; returns true when an async transition started and the card should close. */
   startCityTransition(cityId: string): boolean;
-  /** Starts replaying the city flight or grand ending; returns true if started. */
   beginReplayFinale(ending: boolean): boolean;
-  /** Exits Sanctuary while keeping the Victory card alive; returns true if exited from active finale. */
   exitFinaleKeepVictory(): boolean;
   pressViewToggle(): void;
   holdInputNeutral(): void;
   pulseUiTap(): void;
-  /** Called whenever card mode or pause state changes (e.g. syncPause + panel refresh). */
+  /** Fired once for each earned star as it lands on the Victory card (never under Reduce Motion). */
+  onVictoryStarLand?(starNumber: number, totalStars: number): void;
   onStateChange(): void;
 }
 
@@ -103,6 +111,7 @@ const NO_OVERLAY_PRESSES: OverlayButtonPresses = {
   y: false,
   trigger: false,
   navDir: 0,
+  horizDir: 0,
 };
 
 export class OverlayController {
@@ -110,18 +119,35 @@ export class OverlayController {
   citiesReturnMode: 'settings' | 'victory' = 'settings';
   selected = 0;
   pointed = -1;
+  victoryView: VictoryViewId = 'result';
+  victoryMoreOpen = false;
+  victoryLitStars = 0;
   victoryRevealSec = 0;
   victoryVm: VictoryViewModel | null = null;
   readonly guard = new OverlayInputGuard();
 
   private readonly deps: OverlayControllerDeps;
   private readonly pointerScratch = { u: 0, v: 0 };
+  private readonly victoryOptsScratch: {
+    view: VictoryViewId;
+    moreOpen: boolean;
+    litStars: number;
+    textSize: TextSizePref;
+    highContrast: boolean;
+  } = {
+    view: 'result',
+    moreOpen: false,
+    litStars: 0,
+    textSize: 1,
+    highContrast: false,
+  };
   private cachedSettingsRows: SettingsRowSpec[] | null = null;
   private cachedSettingsKey = '';
   private cachedCityItems: CityPickerItem[] | null = null;
   private cachedCitiesSummary = '';
   private cachedCitiesCityId: string | null = null;
   private cachedCitiesSaveRef: MouthLifeSaveV2 | null = null;
+  private victoryStarsSeeded = false;
 
   constructor(deps: OverlayControllerDeps) {
     this.deps = deps;
@@ -143,6 +169,12 @@ export class OverlayController {
     return this.guard.armProgress;
   }
 
+  /** Active selectable buttons on the Victory card (main 3 buttons, or More list when `victoryMoreOpen`). */
+  get activeVictoryButtons(): readonly VictoryButtonSpec[] {
+    if (!this.victoryVm) return [];
+    return this.victoryMoreOpen ? (this.victoryVm.moreButtons ?? []) : this.victoryVm.buttons;
+  }
+
   private invalidateCaches(): void {
     this.cachedSettingsRows = null;
     this.cachedSettingsKey = '';
@@ -152,10 +184,13 @@ export class OverlayController {
     this.cachedCitiesSaveRef = null;
   }
 
-  /** Resets all card state when mounting a fresh city run (caller calls syncPause). */
   reset(): void {
     this.mode = 'none';
     this.citiesReturnMode = 'settings';
+    this.victoryView = 'result';
+    this.victoryMoreOpen = false;
+    this.victoryLitStars = 0;
+    this.victoryStarsSeeded = false;
     this.victoryRevealSec = 0;
     this.victoryVm = null;
     this.selected = 0;
@@ -166,6 +201,7 @@ export class OverlayController {
 
   close(holdNeutral = false): void {
     this.mode = 'none';
+    this.victoryMoreOpen = false;
     this.pointed = -1;
     this.invalidateCaches();
     this.deps.card.hide();
@@ -201,6 +237,10 @@ export class OverlayController {
     this.invalidateCaches();
     if (this.victoryVm) {
       this.mode = 'victory';
+      this.victoryView = 'result';
+      this.victoryMoreOpen = false;
+      this.victoryLitStars = 0;
+      this.victoryStarsSeeded = false;
       this.victoryRevealSec = 0;
       this.selected = 0;
       this.pointed = -1;
@@ -213,6 +253,7 @@ export class OverlayController {
   exitSanctuary(): void {
     if (this.mode === 'victory' || (this.mode === 'cities' && this.citiesReturnMode === 'victory')) {
       this.mode = 'none';
+      this.victoryMoreOpen = false;
       this.pointed = -1;
       this.invalidateCaches();
     }
@@ -238,6 +279,7 @@ export class OverlayController {
       this.victoryVm = this.deps.rebuildVictoryModel();
       if (this.victoryVm) {
         this.mode = 'victory';
+        this.victoryMoreOpen = false;
         this.selected = 0;
         this.pointed = -1;
         this.guard.open(0.35);
@@ -247,7 +289,12 @@ export class OverlayController {
   }
 
   handleEscape(): void {
-    if (this.mode === 'victory') return;
+    if (this.mode === 'victory') {
+      if (this.victoryMoreOpen) {
+        this.executeVictoryAction({ kind: 'closeMore' });
+      }
+      return;
+    }
     this.invalidateCaches();
     if (this.mode === 'cities') {
       this.mode = this.citiesReturnMode;
@@ -270,36 +317,68 @@ export class OverlayController {
 
   handleEnter(): void {
     if (this.mode === 'victory' && this.victoryVm && this.guard.isArmed) {
-      const primaryBtn = this.victoryVm.buttons.find((b) => b.id === 'primary') ?? this.victoryVm.buttons[0];
-      if (primaryBtn) this.executeVictoryAction(primaryBtn.action);
+      const btns = this.activeVictoryButtons;
+      const picked = btns[this.selected] ?? btns[0];
+      if (picked) this.executeVictoryAction(picked.action);
     }
   }
 
   executeVictoryAction(action: VictoryAction): void {
+    if (action.kind === 'openMore') {
+      this.victoryMoreOpen = true;
+      this.selected = 0;
+      this.pointed = -1;
+      this.guard.open(0.15);
+      this.deps.onStateChange();
+      return;
+    }
+    if (action.kind === 'closeMore') {
+      this.victoryMoreOpen = false;
+      const moreIdx = this.victoryVm?.buttons.findIndex((b) => b.id === 'more') ?? 2;
+      this.selected = moreIdx >= 0 ? moreIdx : 0;
+      this.pointed = -1;
+      this.guard.open(0.15);
+      this.deps.onStateChange();
+      return;
+    }
+    if (action.kind === 'selectView') {
+      this.victoryView = action.view;
+      this.deps.onStateChange();
+      return;
+    }
     if (action.kind === 'city') {
+      this.victoryMoreOpen = false;
       if (this.deps.startCityTransition(action.cityId)) {
         this.close(false);
       }
     } else if (action.kind === 'replay') {
+      this.victoryMoreOpen = false;
       const id = this.deps.getCurrentCity()?.id ?? this.deps.getFallbackCityId();
       if (this.deps.startCityTransition(id)) {
         this.close(false);
       }
     } else if (action.kind === 'openCities') {
+      this.victoryMoreOpen = false;
       this.openCitySelector('victory');
     } else if (action.kind === 'watchFinale') {
       const prevMode = this.mode;
+      const prevMore = this.victoryMoreOpen;
       const prevPointed = this.pointed;
       this.mode = 'none';
+      this.victoryMoreOpen = false;
       this.pointed = -1;
       this.deps.card.hide();
       if (this.deps.beginReplayFinale(action.ending)) {
         this.deps.onStateChange();
       } else {
         this.mode = prevMode;
+        this.victoryMoreOpen = prevMore;
         this.pointed = prevPointed;
       }
     } else if (action.kind === 'toggleView') {
+      this.victoryMoreOpen = false;
+      this.selected = 0;
+      this.pointed = -1;
       if (this.deps.exitFinaleKeepVictory()) {
         this.deps.attachOverlayToActiveView();
         this.guard.open(0.35);
@@ -319,7 +398,6 @@ export class OverlayController {
     }
     const currentCityLabel =
       this.deps.getPlayableCities().find((x) => x.id === city.id)?.label ?? city.title ?? 'All Cities';
-    // A new look is for the city's next visit: choosing one never throws the run away.
     let lookText: string | undefined;
     if (supportsMuseumArch(city.id)) {
       const curLook = this.deps.getStageLook();
@@ -360,7 +438,6 @@ export class OverlayController {
   private updatePointedSelection(away: boolean, hit: OverlayHit | null, slotCount: number): void {
     if (away) return;
     const pointed = hit && hit.buttonIndex >= 0 && hit.buttonIndex < slotCount ? hit.buttonIndex : -1;
-    // Pointing moves the highlight when it reaches another button; resting on one leaves it to the stick.
     if (pointed !== this.pointed && pointed >= 0) this.selected = pointed;
     this.pointed = pointed;
   }
@@ -420,6 +497,27 @@ export class OverlayController {
     }
   }
 
+  private stepVictoryStars(dt: number, away: boolean, reducedMotion: boolean, vm: VictoryViewModel): void {
+    if (!this.victoryStarsSeeded) {
+      this.victoryStarsSeeded = true;
+      if (reducedMotion) {
+        this.victoryLitStars = vm.starCount;
+        return;
+      }
+    }
+    if (away) return;
+    this.victoryRevealSec += dt;
+    const targetStars = revealedStarCount(this.victoryRevealSec, vm.starCount, reducedMotion);
+    if (reducedMotion) {
+      this.victoryLitStars = targetStars;
+      return;
+    }
+    while (this.victoryLitStars < targetStars) {
+      this.victoryLitStars++;
+      this.deps.onVictoryStarLand?.(this.victoryLitStars, vm.starCount);
+    }
+  }
+
   step(input: OverlayStepInput): void {
     if (this.mode === 'none') {
       this.deps.card.hide();
@@ -432,7 +530,6 @@ export class OverlayController {
     let presses: OverlayButtonPresses = NO_OVERLAY_PRESSES;
 
     if (input.away) {
-      // A4: suspend release-gating and hide pointer while headset system menu / blur is active.
       this.guard.suspend();
       this.pointed = -1;
     } else {
@@ -448,32 +545,81 @@ export class OverlayController {
     const modeAtStart = this.mode;
 
     if (modeAtStart === 'victory' && this.victoryVm) {
-      const btns = this.victoryVm.buttons;
-      this.updatePointedSelection(input.away, hit, btns.length);
-      if (!input.away) this.victoryRevealSec += input.dt;
-      if (presses.navDir !== 0 && btns.length > 0) {
-        this.selected = (this.selected + presses.navDir + btns.length) % btns.length;
-      }
-      let chosen: VictoryAction | null = null;
-      if (presses.trigger && hit && hit.buttonIndex >= 0 && btns[hit.buttonIndex]) {
-        chosen = btns[hit.buttonIndex].action;
-      } else if (presses.a) {
-        // A picks what is highlighted (the first button, until the stick or the pointer moves it).
-        const picked = btns[this.selected] ?? btns[0];
-        if (picked) chosen = picked.action;
-      } else if (presses.b) {
-        const secondaryBtn = btns.find((b) => b.id === 'secondary');
-        if (secondaryBtn) chosen = secondaryBtn.action;
-      } else if (presses.x) {
-        const finaleBtn = btns.find((b) => b.id === 'finale');
-        if (finaleBtn) chosen = finaleBtn.action;
-      } else if (presses.y) {
-        const viewBtn = btns.find((b) => b.id === 'view');
-        if (viewBtn) chosen = viewBtn.action;
-      }
-      if (chosen) {
-        if (input.presenting) this.deps.pulseUiTap();
-        this.executeVictoryAction(chosen);
+      const vm = this.victoryVm;
+      const moreBtns = vm.moreButtons ?? [];
+      this.stepVictoryStars(input.dt, input.away, input.reducedMotion, vm);
+      const finaleShortcut = moreBtns.find((b) => b.id === 'finale');
+      const viewShortcut = moreBtns.find((b) => b.id === 'view');
+
+      if (this.victoryMoreOpen) {
+        this.updatePointedSelection(input.away, hit, moreBtns.length);
+        if (presses.navDir !== 0 && moreBtns.length > 0) {
+          this.selected = (this.selected + presses.navDir + moreBtns.length) % moreBtns.length;
+        }
+        let chosen: VictoryAction | null = null;
+        if (presses.b) {
+          chosen = { kind: 'closeMore' };
+        } else if (presses.trigger && hit && hit.buttonIndex >= 0 && moreBtns[hit.buttonIndex]) {
+          chosen = moreBtns[hit.buttonIndex].action;
+        } else if (presses.a) {
+          const picked = moreBtns[this.selected] ?? moreBtns[0];
+          if (picked) chosen = picked.action;
+        } else if (presses.x && finaleShortcut) {
+          chosen = finaleShortcut.action;
+        } else if (presses.y && viewShortcut) {
+          chosen = viewShortcut.action;
+        }
+        if (chosen) {
+          if (input.presenting) this.deps.pulseUiTap();
+          this.executeVictoryAction(chosen);
+        }
+      } else {
+        const mainBtns = vm.buttons;
+        const actionCount = mainBtns.length;
+        const totalSlots = actionCount + VICTORY_VIEWS.length;
+        this.updatePointedSelection(input.away, hit, totalSlots);
+
+        if (presses.horizDir !== 0) {
+          this.victoryView = cycleVictoryView(this.victoryView, presses.horizDir);
+          if (input.presenting) this.deps.pulseUiTap();
+          this.deps.onStateChange();
+        }
+        if (presses.navDir !== 0 && actionCount > 0) {
+          if (this.selected >= actionCount) {
+            this.selected = presses.navDir > 0 ? 0 : actionCount - 1;
+          } else {
+            this.selected = (this.selected + presses.navDir + actionCount) % actionCount;
+          }
+        }
+
+        let chosen: VictoryAction | null = null;
+        if (presses.trigger && hit && hit.buttonIndex >= 0 && hit.buttonIndex < totalSlots) {
+          if (hit.buttonIndex < actionCount) {
+            chosen = mainBtns[hit.buttonIndex].action;
+          } else {
+            chosen = { kind: 'selectView', view: VICTORY_VIEWS[hit.buttonIndex - actionCount] };
+          }
+        } else if (presses.a) {
+          if (this.selected >= actionCount && this.selected < totalSlots) {
+            chosen = { kind: 'selectView', view: VICTORY_VIEWS[this.selected - actionCount] };
+          } else {
+            const picked = mainBtns[this.selected] ?? mainBtns[0];
+            if (picked) chosen = picked.action;
+          }
+        } else if (presses.b) {
+          if (this.victoryView !== 'result') {
+            chosen = { kind: 'selectView', view: 'result' };
+          }
+        } else if (presses.x && finaleShortcut) {
+          chosen = finaleShortcut.action;
+        } else if (presses.y && viewShortcut) {
+          chosen = viewShortcut.action;
+        }
+
+        if (chosen) {
+          if (input.presenting) this.deps.pulseUiTap();
+          this.executeVictoryAction(chosen);
+        }
       }
     } else if (modeAtStart === 'settings' && city) {
       const rows = this.getSettingsRows(city);
@@ -508,8 +654,14 @@ export class OverlayController {
 
     // Paint whichever card is now active (immediately refreshes hitRects on sub-card transitions).
     const activeCity = this.deps.getCurrentCity();
+    const comfort = this.deps.getComfortPrefs();
     if (this.mode === 'victory' && this.victoryVm) {
       const reveal01 = reportCountUp(this.victoryRevealSec, input.reducedMotion);
+      this.victoryOptsScratch.view = this.victoryView;
+      this.victoryOptsScratch.moreOpen = this.victoryMoreOpen;
+      this.victoryOptsScratch.litStars = this.victoryLitStars;
+      this.victoryOptsScratch.textSize = comfort.textSize;
+      this.victoryOptsScratch.highContrast = comfort.highContrast;
       this.deps.card.showVictory(
         this.victoryVm,
         this.guard.armProgress,
@@ -517,12 +669,26 @@ export class OverlayController {
         pointer,
         reveal01,
         this.deps.isInSanctuary(),
+        this.victoryOptsScratch,
       );
     } else if (this.mode === 'settings' && activeCity) {
-      this.deps.card.showSettings(this.getSettingsRows(activeCity), this.selected, pointer);
+      this.deps.card.showSettings(
+        this.getSettingsRows(activeCity),
+        this.selected,
+        pointer,
+        comfort.textSize,
+        comfort.highContrast,
+      );
     } else if (this.mode === 'cities' && activeCity) {
       const { items, summary } = this.getCityPickerState(activeCity);
-      this.deps.card.showCities(items, summary, this.selected, pointer);
+      this.deps.card.showCities(
+        items,
+        summary,
+        this.selected,
+        pointer,
+        comfort.textSize,
+        comfort.highContrast,
+      );
     }
   }
 }

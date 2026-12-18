@@ -1,5 +1,5 @@
-// Pure state & view models for the Quest VR Victory screen (full mobile Mission Report parity),
-// in-VR Settings card, release-gated input guard, and smooth city transitions.
+// Pure state & view models for the Quest VR 3-view Victory Score Card (Result / Details / Did you know + More),
+// in-VR Settings card, All-Cities selector, release-gated input guard, and smooth city transitions.
 // No DOM, no three.js, no WebXR — fully unit-testable in vitest.
 
 import { getWorldDentalLesson } from '../../config/dentalChart';
@@ -8,6 +8,7 @@ import { molarFinishForGrade, type MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { cityThemeForWorld } from '../finale/cityThemes';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
+import { TUNING } from '../tuning';
 import {
   cycleFullSpeedPref,
   cycleGlassPref,
@@ -37,14 +38,33 @@ export interface CitySummary {
   readonly label: string;
 }
 
-export type VictoryButtonId = 'primary' | 'secondary' | 'finale' | 'cities' | 'view';
+export type VictoryViewId = 'result' | 'details' | 'fact';
+export const VICTORY_VIEWS: readonly VictoryViewId[] = ['result', 'details', 'fact'];
+
+export function cycleVictoryView(current: VictoryViewId, dir: -1 | 1): VictoryViewId {
+  const idx = VICTORY_VIEWS.indexOf(current);
+  const base = idx >= 0 ? idx : 0;
+  return VICTORY_VIEWS[(base + dir + VICTORY_VIEWS.length) % VICTORY_VIEWS.length];
+}
+
+export type VictoryButtonId =
+  | 'primary'
+  | 'secondary'
+  | 'more'
+  | 'finale'
+  | 'cities'
+  | 'view'
+  | 'back';
 
 export type VictoryAction =
   | { kind: 'city'; cityId: string }
   | { kind: 'replay' }
+  | { kind: 'openMore' }
+  | { kind: 'closeMore' }
   | { kind: 'watchFinale'; ending: boolean }
   | { kind: 'openCities' }
-  | { kind: 'toggleView' };
+  | { kind: 'toggleView' }
+  | { kind: 'selectView'; view: VictoryViewId };
 
 export interface VictoryButtonSpec {
   id: VictoryButtonId;
@@ -91,7 +111,10 @@ export interface VictoryViewModel {
   sparkleSummary: string | null;
   newBest: boolean;
   upgradesText: string | null;
+  /** The 3 bottom buttons shown on every view: Main (Next city / Try Pulp Rescue / Try again), Replay, More. */
   buttons: VictoryButtonSpec[];
+  /** The short list opened by More: Watch the flight again, All cities, Map Room / Back to Cab, Back. */
+  moreButtons?: VictoryButtonSpec[];
 }
 
 export type SettingsGroupId = 'session' | 'comfort' | 'sound' | 'controls' | 'display';
@@ -189,6 +212,26 @@ export function reportCountUp(elapsedSec: number, reducedMotion: boolean): numbe
   return 1 - Math.pow(1 - u, 3);
 }
 
+/**
+ * Number of earned stars landed so far (`0..starCount`).
+ * Under Reduce Motion every earned star is present immediately; otherwise stars land one by one
+ * at `TUNING.victoryStarStepSec` (>= 0.34 s apart, strictly below the 3 Hz flash ceiling).
+ */
+export function revealedStarCount(
+  elapsedSec: number,
+  starCount: number,
+  reducedMotion: boolean,
+): number {
+  const total = Math.max(0, Math.min(5, Math.floor(starCount)));
+  if (total === 0) return 0;
+  if (reducedMotion) return total;
+  const firstAt = TUNING.victoryFirstStarSec.value;
+  const stepSec = Math.max(0.34, TUNING.victoryStarStepSec.value);
+  if (elapsedSec < firstAt - 1e-6) return 0;
+  const landed = 1 + Math.floor((elapsedSec - firstAt + 1e-6) / stepSec);
+  return Math.max(0, Math.min(total, landed));
+}
+
 export function gradeDisplay(
   grade: QuestMissionReport['breakdown']['grade'],
   won: boolean,
@@ -212,9 +255,8 @@ export function gradeDisplay(
 }
 
 /**
- * Builds the full Quest VR Victory view model (matching mobile MissionReportOverlay's hero,
- * 4 score pillars, Field Note / Dental Pearl, Starlight Sparkle summary, and Watch Finale option)
- * from a real `QuestMissionReport` and the actual `availableCities` list.
+ * Builds the 3-view Quest VR Victory view model (Sprint C2: Result, Details, Did you know,
+ * consistent [Main, Replay, More] button bar, and More short list) from a `QuestMissionReport`.
  */
 export function buildVictoryViewModel(
   report: QuestMissionReport,
@@ -227,11 +269,9 @@ export function buildVictoryViewModel(
 ): VictoryViewModel {
   const { breakdown, mode, won } = report;
   const g = gradeDisplay(breakdown.grade, won, mode);
-  // What was saved: a rescue pays its own reward, not the run's (run.ts), as the flat report says.
   const totalIons = mode === 'PULP_RESCUE' ? report.bonusRescueIons : breakdown.ionsEarned;
   const nextCity = report.nextWorldId ? availableCities.find((c) => c.id === report.nextWorldId) ?? null : null;
   const pulpCity = availableCities.find((c) => c.id === 'pulp_rescue') ?? null;
-  const firstCity = availableCities[0] ?? null;
 
   const host = HOST_CITIES.find((h) => h.worldId === report.worldId) ?? null;
   const rawHostLabel = host ? `${host.city}, ${host.country}` : null;
@@ -308,79 +348,81 @@ export function buildVictoryViewModel(
     }
   }
 
-  const buttons: VictoryButtonSpec[] = [];
+  let primaryButton: VictoryButtonSpec;
   if (nextCity) {
-    buttons.push({
+    primaryButton = {
       id: 'primary',
-      label: `Next: ${nextCity.label}`,
+      label: 'Next city',
       hint: 'A',
       primary: true,
       action: { kind: 'city', cityId: nextCity.id },
-    });
-    buttons.push({
-      id: 'secondary',
-      label: 'Replay',
-      hint: 'B',
-      primary: false,
-      action: { kind: 'replay' },
-    });
+    };
   } else if (report.campaignMastered && pulpCity && pulpCity.id !== currentCity.id) {
-    buttons.push({
+    primaryButton = {
       id: 'primary',
-      label: `Try: ${pulpCity.label}`,
+      label: 'Try Pulp Rescue',
       hint: 'A',
       primary: true,
       action: { kind: 'city', cityId: pulpCity.id },
-    });
-    buttons.push({
-      id: 'secondary',
-      label: 'Replay',
-      hint: 'B',
-      primary: false,
+    };
+  } else if (mode === 'PULP_RESCUE' && !won) {
+    primaryButton = {
+      id: 'primary',
+      label: 'Try again',
+      hint: 'A',
+      primary: true,
       action: { kind: 'replay' },
-    });
+    };
   } else {
-    buttons.push({
+    primaryButton = {
       id: 'primary',
       label: 'Play Again',
       hint: 'A',
       primary: true,
       action: { kind: 'replay' },
-    });
-    if (firstCity && firstCity.id !== currentCity.id) {
-      buttons.push({
-        id: 'secondary',
-        label: firstCity.label,
-        hint: 'B',
-        primary: false,
-        action: { kind: 'city', cityId: firstCity.id },
-      });
-    }
+    };
   }
 
+  const buttons: VictoryButtonSpec[] = [
+    primaryButton,
+    {
+      id: 'secondary',
+      label: 'Replay',
+      hint: 'A',
+      primary: false,
+      action: { kind: 'replay' },
+    },
+    {
+      id: 'more',
+      label: 'More',
+      hint: 'A',
+      primary: false,
+      action: { kind: 'openMore' },
+    },
+  ];
+
+  const moreButtons: VictoryButtonSpec[] = [];
   const isCampaignWin = mode === 'ARCADE' && won && QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId);
   if (canWatchFinale && isCampaignWin) {
-    buttons.push({
+    moreButtons.push({
       id: 'finale',
-      label: report.campaignMastered ? 'Watch Ending' : 'Watch Finale',
+      label: 'Watch the flight again',
       hint: 'X',
       primary: false,
       action: { kind: 'watchFinale', ending: report.campaignMastered },
     });
   }
-
   if (availableCities.length > 1) {
-    buttons.push({
+    moreButtons.push({
       id: 'cities',
-      label: 'All Cities',
-      hint: 'Trigger',
+      label: 'All cities',
+      hint: 'A',
       primary: false,
       action: { kind: 'openCities' },
     });
   }
-
   if (allowViewToggle) {
-    buttons.push({
+    moreButtons.push({
       id: 'view',
       label: inCab ? 'Map Room' : 'Back to Cab',
       hint: 'Y',
@@ -388,6 +430,13 @@ export function buildVictoryViewModel(
       action: { kind: 'toggleView' },
     });
   }
+  moreButtons.push({
+    id: 'back',
+    label: 'Back',
+    hint: 'B',
+    primary: false,
+    action: { kind: 'closeMore' },
+  });
 
   const upgradesText =
     report.unlockedUpgradeNames.length > 0
@@ -417,6 +466,7 @@ export function buildVictoryViewModel(
     newBest: report.newBest,
     upgradesText,
     buttons,
+    moreButtons,
   };
 }
 
@@ -436,11 +486,6 @@ interface SettingsGroupDefinition {
   readonly rows: readonly SettingsRowDefinition[];
 }
 
-/**
- * Declarative grouped Settings definition table (Sprint B4).
- * Each row carries its group, wiring flag (false until the task that wires its runtime effect lands),
- * display formatter, and isolated field updater so no row can ever mutate another row's field.
- */
 export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
   {
     id: 'session',
@@ -723,10 +768,6 @@ export function buildSettingsRows(
   }).flatMap((g) => g.rows);
 }
 
-/**
- * Builds the in-VR All-Cities selector entries (all 5 campaign cities + Pulp Rescue) with each
- * city's signature theme accent, tagline, current badge, and earned Starlight Sparkle finish.
- */
 export function buildCityPickerItems(
   availableCities: readonly CitySummary[],
   save: MouthLifeSaveV2,
@@ -773,6 +814,7 @@ export interface OverlayButtonLevels {
   y: boolean;
   trigger: boolean;
   stickY: number;
+  stickX?: number;
 }
 
 export interface OverlayButtonPresses {
@@ -782,13 +824,13 @@ export interface OverlayButtonPresses {
   y: boolean;
   trigger: boolean;
   navDir: -1 | 0 | 1;
+  horizDir: -1 | 0 | 1;
 }
 
 /**
- * Release-gated input guard for interactive Quest overlay cards (Victory and Settings):
+ * Release-gated input guard for interactive Quest overlay cards:
  * - Suppresses all confirmations for `armDurationSec` after opening (1.0 s for Victory).
- * - Requires each button to have been observed RELEASED since opening before a fresh press counts,
- *   so buttons still held from scrubbing/flossing when a level finishes can never accidentally confirm.
+ * - Requires each button and stick axis to have been observed RELEASED since opening before a fresh press counts.
  */
 export class OverlayInputGuard {
   private elapsedSec = 0;
@@ -796,6 +838,7 @@ export class OverlayInputGuard {
   private released = { a: false, b: false, x: false, y: false, trigger: false };
   private prev = { a: true, b: true, x: true, y: true, trigger: true };
   private navArmed = false;
+  private horizArmed = false;
 
   open(armDurationSec: number): void {
     this.elapsedSec = 0;
@@ -808,6 +851,7 @@ export class OverlayInputGuard {
     this.released = { a: false, b: false, x: false, y: false, trigger: false };
     this.prev = { a: true, b: true, x: true, y: true, trigger: true };
     this.navArmed = false;
+    this.horizArmed = false;
   }
 
   get isArmed(): boolean {
@@ -823,14 +867,15 @@ export class OverlayInputGuard {
   update(dt: number, levels: OverlayButtonLevels): OverlayButtonPresses {
     this.elapsedSec += Math.max(0, dt);
     const xDown = Boolean(levels.x);
+    const sx = levels.stickX ?? 0;
 
-    // Track releases continuously from the moment the card opens.
     if (!levels.a) this.released.a = true;
     if (!levels.b) this.released.b = true;
     if (!xDown) this.released.x = true;
     if (!levels.y) this.released.y = true;
     if (!levels.trigger) this.released.trigger = true;
     if (Math.abs(levels.stickY) < 0.25) this.navArmed = true;
+    if (Math.abs(sx) < 0.25) this.horizArmed = true;
 
     const armed = this.isArmed;
     const out: OverlayButtonPresses = {
@@ -840,11 +885,16 @@ export class OverlayInputGuard {
       y: armed && this.released.y && levels.y && !this.prev.y,
       trigger: armed && this.released.trigger && levels.trigger && !this.prev.trigger,
       navDir: 0,
+      horizDir: 0,
     };
 
     if (armed && this.navArmed && Math.abs(levels.stickY) >= 0.6) {
       out.navDir = levels.stickY > 0 ? 1 : -1;
       this.navArmed = false;
+    }
+    if (armed && this.horizArmed && Math.abs(sx) >= 0.6) {
+      out.horizDir = sx > 0 ? 1 : -1;
+      this.horizArmed = false;
     }
 
     this.prev.a = levels.a;
@@ -858,11 +908,6 @@ export class OverlayInputGuard {
 
 export type TransitionPhase = 'idle' | 'closing' | 'closed' | 'opening';
 
-/**
- * Smooth comfort fade controller for switching cities or replaying inside VR:
- * fades to black over CITY_TRANSITION_FADE_SEC, triggers mount on the first fully black frame,
- * then fades back in over CITY_TRANSITION_FADE_SEC.
- */
 export class CityTransition {
   phase: TransitionPhase = 'idle';
   level = 0;
@@ -889,7 +934,6 @@ export class CityTransition {
     this.closedShown = false;
   }
 
-  /** Advances one render frame. Returns the city ID to mount on the frame after a fully closed frame. */
   frame(dt: number): string | null {
     const step = Math.max(0, dt) / CITY_TRANSITION_FADE_SEC;
     if (this.phase === 'closing') {

@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import type { MolarFinish } from '../src/config/cityFinale';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import type { AimRay } from '../src/quest/cockpit/reticle';
 import { DEFAULT_COMFORT_PREFS, type QuestComfortPrefs } from '../src/quest/comfortPrefs';
-import type { OverlayHit } from '../src/quest/panel/OverlayCard';
+import { computeCitiesHitRects } from '../src/quest/panel/cards/citiesCard';
+import { computeSettingsHitRects } from '../src/quest/panel/cards/settingsCard';
+import { computeVictoryHitRects } from '../src/quest/panel/cards/victoryCard';
+import type { OverlayHit, ShowVictoryCardOptions } from '../src/quest/panel/OverlayCard';
 import {
   OverlayController,
   type OverlayCardPort,
   type OverlayCityInfo,
   type OverlayStepInput,
 } from '../src/quest/panel/overlayController';
+import { validateButtonRects } from '../src/quest/panel/uiKit';
 import {
   buildVictoryViewModel,
   type CityPickerItem,
@@ -36,7 +40,7 @@ const TEST_RAY: AimRay = {
 };
 
 function restLevels(): OverlayButtonLevels {
-  return { a: false, b: false, x: false, y: false, trigger: false, stickY: 0 };
+  return { a: false, b: false, x: false, y: false, trigger: false, stickY: 0, stickX: 0 };
 }
 
 function makeReport(worldId = 'world_1'): QuestMissionReport {
@@ -107,6 +111,7 @@ function createHarness(opts?: {
       pointer: { u: number; v: number } | null;
       reveal01: number;
       hasTrophyBeside: boolean;
+      opts?: ShowVictoryCardOptions;
     } | null,
     settings: null as {
       rows: readonly SettingsRowSpec[];
@@ -128,7 +133,7 @@ function createHarness(opts?: {
     hitTest(ray) {
       return ray ? nextHit : null;
     },
-    showVictory(vm, armProgress, selectedIndex, pointer, reveal01 = 1, hasTrophyBeside = false) {
+    showVictory(vm, armProgress, selectedIndex, pointer, reveal01 = 1, hasTrophyBeside = false, vOpts) {
       drawn.victory = {
         vm,
         armProgress,
@@ -136,6 +141,7 @@ function createHarness(opts?: {
         pointer: pointer ? { ...pointer } : null,
         reveal01,
         hasTrophyBeside,
+        opts: vOpts ? { ...vOpts } : undefined,
       };
     },
     showSettings(rows, selectedIndex, pointer) {
@@ -162,6 +168,7 @@ function createHarness(opts?: {
     viewToggles: 0,
     heldNeutral: 0,
     uiTaps: 0,
+    starLands: [] as number[],
     attached: 0,
     stateChanges: 0,
     savedStageLooks: [] as { look: StageLook; cityId: string }[],
@@ -241,6 +248,9 @@ function createHarness(opts?: {
     pulseUiTap: () => {
       events.uiTaps++;
     },
+    onVictoryStarLand: (starNum) => {
+      events.starLands.push(starNum);
+    },
     onStateChange: () => {
       events.stateChanges++;
     },
@@ -260,8 +270,10 @@ function createHarness(opts?: {
     });
   }
 
-  function arm() {
-    step({ dt: 1.05, levels: restLevels() });
+  function arm(reducedMotion = false) {
+    for (let i = 0; i < 22; i++) {
+      step({ dt: 0.05, reducedMotion, levels: restLevels() });
+    }
   }
 
   function pressButton(key: 'a' | 'b' | 'x' | 'y' | 'trigger', ray: AimRay | null = null) {
@@ -272,6 +284,11 @@ function createHarness(opts?: {
   function flickStick(dir: -1 | 1, ray: AimRay | null = null) {
     step({ dt: 0.02, ray, levels: { stickY: dir * 0.9 } });
     step({ dt: 0.02, ray, levels: { stickY: 0 } });
+  }
+
+  function flickHoriz(dir: -1 | 1, ray: AimRay | null = null) {
+    step({ dt: 0.02, ray, levels: { stickX: dir * 0.9 } });
+    step({ dt: 0.02, ray, levels: { stickX: 0 } });
   }
 
   return {
@@ -298,34 +315,43 @@ function createHarness(opts?: {
     arm,
     pressButton,
     flickStick,
+    flickHoriz,
   };
 }
 
-describe('B1: OverlayController — Victory card', () => {
-  it('activates every Victory button (primary, secondary, finale, cities, view) via stick navigation + A', () => {
-    const expectations: Array<{
+describe('B1 + C2: OverlayController — 3-view Victory card, More list, star reveal & non-overlapping hit boxes', () => {
+  it('activates main 3 Victory buttons (primary, secondary, more) and every More list item (finale, cities, view, back) via stick + A', () => {
+    // 1. Primary -> Next city (world_2)
+    {
+      const h = createHarness();
+      h.ctrl.enterSanctuary();
+      h.arm();
+      expect(h.ctrl.activeVictoryButtons.map((b) => b.id)).toEqual(['primary', 'secondary', 'more']);
+      h.pressButton('a');
+      expect(h.events.transitions).toEqual(['world_2']);
+      expect(h.ctrl.mode).toBe('none');
+    }
+
+    // 2. Secondary -> Replay (world_1)
+    {
+      const h = createHarness();
+      h.ctrl.enterSanctuary();
+      h.arm();
+      h.flickStick(1);
+      expect(h.ctrl.selected).toBe(1);
+      h.pressButton('a');
+      expect(h.events.transitions).toEqual(['world_1']);
+      expect(h.ctrl.mode).toBe('none');
+    }
+
+    // 3. More -> opens [finale, cities, view, back], then activates each option via stick + A
+    const moreExpectations: Array<{
       index: number;
       id: string;
       verify: (h: ReturnType<typeof createHarness>) => void;
     }> = [
       {
         index: 0,
-        id: 'primary',
-        verify: (h) => {
-          expect(h.events.transitions).toEqual(['world_2']);
-          expect(h.ctrl.mode).toBe('none');
-        },
-      },
-      {
-        index: 1,
-        id: 'secondary',
-        verify: (h) => {
-          expect(h.events.transitions).toEqual(['world_1']);
-          expect(h.ctrl.mode).toBe('none');
-        },
-      },
-      {
-        index: 2,
         id: 'finale',
         verify: (h) => {
           expect(h.events.replayedFinales).toEqual([false]);
@@ -333,7 +359,7 @@ describe('B1: OverlayController — Victory card', () => {
         },
       },
       {
-        index: 3,
+        index: 1,
         id: 'cities',
         verify: (h) => {
           expect(h.ctrl.mode).toBe('cities');
@@ -341,69 +367,112 @@ describe('B1: OverlayController — Victory card', () => {
         },
       },
       {
-        index: 4,
+        index: 2,
         id: 'view',
         verify: (h) => {
           expect(h.events.exitedFinaleKeepVictory).toBe(1);
           expect(h.events.viewToggles).toBe(1);
           expect(h.ctrl.mode).toBe('victory');
+          expect(h.ctrl.victoryMoreOpen).toBe(false);
           expect(h.ctrl.isArmed).toBe(false);
+        },
+      },
+      {
+        index: 3,
+        id: 'back',
+        verify: (h) => {
+          expect(h.ctrl.mode).toBe('victory');
+          expect(h.ctrl.victoryMoreOpen).toBe(false);
+          expect(h.ctrl.selected).toBe(2);
         },
       },
     ];
 
-    for (const exp of expectations) {
+    for (const exp of moreExpectations) {
       const h = createHarness();
       h.ctrl.enterSanctuary();
       h.arm();
-      expect(h.ctrl.victoryVm?.buttons[exp.index]?.id).toBe(exp.id);
-      for (let i = 0; i < exp.index; i++) h.flickStick(1);
-      expect(h.ctrl.selected).toBe(exp.index);
+      h.flickStick(-1); // wraps to index 2 ('more')
+      expect(h.ctrl.selected).toBe(2);
       h.pressButton('a');
-      expect(h.events.uiTaps).toBe(1);
+      expect(h.ctrl.victoryMoreOpen).toBe(true);
+      expect(h.ctrl.activeVictoryButtons.map((b) => b.id)).toEqual(['finale', 'cities', 'view', 'back']);
+      h.step({ dt: 0.2 }); // clear 0.15s sub-menu guard
+      for (let i = 0; i < exp.index; i++) h.flickStick(1);
+      expect(h.ctrl.activeVictoryButtons[h.ctrl.selected]?.id).toBe(exp.id);
+      h.pressButton('a');
       exp.verify(h);
     }
-
-    const hWrap = createHarness();
-    hWrap.ctrl.enterSanctuary();
-    hWrap.arm();
-    hWrap.flickStick(-1);
-    expect(hWrap.ctrl.selected).toBe(4);
   });
 
-  it('activates every Victory button via pointer ray + trigger, and updates selection only on entering a new button', () => {
-    for (let idx = 0; idx < 5; idx++) {
-      const h = createHarness();
-      h.ctrl.enterSanctuary();
-      h.arm();
-      h.setHit({ u: 0.4, v: 0.8, buttonIndex: idx });
-      h.step({ dt: 0.02, ray: TEST_RAY });
-      expect(h.ctrl.selected).toBe(idx);
-      if (idx === 0) {
-        h.flickStick(1, TEST_RAY);
-        h.step({ dt: 0.02, ray: TEST_RAY });
-        expect(h.ctrl.selected).toBe(1);
-      }
-      h.pressButton('trigger', TEST_RAY);
-      expect(h.events.uiTaps).toBe(1);
+  it('switches between Result, Details, and Did you know via stick left/right, page-dot tabs, and B back', () => {
+    const h = createHarness();
+    h.ctrl.enterSanctuary();
+    h.arm();
+    expect(h.ctrl.victoryView).toBe('result');
+
+    // Stick right -> details -> fact -> result; stick left -> fact
+    h.flickHoriz(1);
+    expect(h.ctrl.victoryView).toBe('details');
+    h.flickHoriz(1);
+    expect(h.ctrl.victoryView).toBe('fact');
+    h.flickHoriz(1);
+    expect(h.ctrl.victoryView).toBe('result');
+    h.flickHoriz(-1);
+    expect(h.ctrl.victoryView).toBe('fact');
+
+    // B on a sub-view returns to 'result'
+    h.pressButton('b');
+    expect(h.ctrl.victoryView).toBe('result');
+
+    // Pointing at page-dot tabs (indices 3, 4, 5) + Trigger switches directly to each view
+    h.setHit({ u: 0.5, v: 0.2, buttonIndex: 4 });
+    h.pressButton('trigger', TEST_RAY);
+    expect(h.ctrl.victoryView).toBe('details');
+
+    h.setHit({ u: 0.8, v: 0.2, buttonIndex: 5 });
+    h.step({ dt: 0.02, ray: TEST_RAY });
+    expect(h.ctrl.selected).toBe(5);
+    h.pressButton('a', TEST_RAY);
+    expect(h.ctrl.victoryView).toBe('fact');
+
+    // Opening More and pressing B closes More back to the main card
+    h.setHit({ u: 0.8, v: 0.85, buttonIndex: 2 });
+    h.pressButton('trigger', TEST_RAY);
+    expect(h.ctrl.victoryMoreOpen).toBe(true);
+    h.step({ dt: 0.2 });
+    h.pressButton('b');
+    expect(h.ctrl.victoryMoreOpen).toBe(false);
+    expect(h.ctrl.selected).toBe(2);
+  });
+
+  it('lands stars one by one with sound/haptics normally and shows all stars immediately under Reduce Motion', () => {
+    const hNormal = createHarness();
+    hNormal.ctrl.enterSanctuary();
+    for (let i = 0; i < 60; i++) {
+      hNormal.step({ dt: 0.05, reducedMotion: false });
     }
+    expect(hNormal.ctrl.victoryLitStars).toBe(5);
+    expect(hNormal.events.starLands).toEqual([1, 2, 3, 4, 5]);
 
-    const hMiss = createHarness();
-    hMiss.ctrl.enterSanctuary();
-    hMiss.arm();
-    hMiss.setHit({ u: 0.1, v: 0.1, buttonIndex: -1 });
-    hMiss.pressButton('trigger', TEST_RAY);
-    expect(hMiss.ctrl.mode).toBe('victory');
-    expect(hMiss.events.uiTaps).toBe(0);
+    const hReduced = createHarness();
+    hReduced.ctrl.enterSanctuary();
+    hReduced.step({ dt: 0.016, reducedMotion: true });
+    expect(hReduced.ctrl.victoryLitStars).toBe(5);
+    expect(hReduced.events.starLands).toEqual([]);
   });
 
-  it('activates Victory face shortcuts B (secondary), X (finale, including 5-city ending), Y (view), and Enter', () => {
-    const hB = createHarness();
-    hB.ctrl.enterSanctuary();
-    hB.arm();
-    hB.pressButton('b');
-    expect(hB.events.transitions).toEqual(['world_1']);
+  it('keeps non-overlapping >= 96 px hit boxes with >= 16 px gaps across Victory, More, Cities, and Settings', () => {
+    const h = createHarness();
+    h.ctrl.enterSanctuary();
+    const vm = h.ctrl.victoryVm!;
+    expect(validateButtonRects(computeVictoryHitRects(vm, false))).toEqual({ ok: true, errors: [] });
+    expect(validateButtonRects(computeVictoryHitRects(vm, true))).toEqual({ ok: true, errors: [] });
+    expect(validateButtonRects(computeCitiesHitRects(PLAYABLE.length))).toEqual({ ok: true, errors: [] });
+    expect(validateButtonRects(computeSettingsHitRects(7))).toEqual({ ok: true, errors: [] });
+  });
 
+  it('activates Victory shortcuts X (flight, including 5-city ending), Y (Map Room), pointer + trigger, and Enter', () => {
     const hX = createHarness({ finishes: ['pristine', 'clean', 'polished', 'clean', 'pristine'] });
     hX.ctrl.enterSanctuary();
     hX.arm();
@@ -414,63 +483,63 @@ describe('B1: OverlayController — Victory card', () => {
     hY.ctrl.enterSanctuary();
     hY.arm();
     hY.pressButton('y');
+    expect(hY.events.exitedFinaleKeepVictory).toBe(1);
     expect(hY.events.viewToggles).toBe(1);
-    expect(hY.ctrl.mode).toBe('victory');
 
     const hEnter = createHarness();
     hEnter.ctrl.enterSanctuary();
-    hEnter.ctrl.handleEnter();
+    hEnter.ctrl.handleEnter(); // ignored while unarmed
     expect(hEnter.events.transitions).toEqual([]);
     hEnter.arm();
     hEnter.ctrl.handleEnter();
     expect(hEnter.events.transitions).toEqual(['world_2']);
+
+    const hMiss = createHarness();
+    hMiss.ctrl.enterSanctuary();
+    hMiss.arm();
+    hMiss.setHit({ u: 0.1, v: 0.1, buttonIndex: -1 });
+    hMiss.pressButton('trigger', TEST_RAY);
+    expect(hMiss.ctrl.mode).toBe('victory');
+    expect(hMiss.events.uiTaps).toBe(0);
   });
 
-  it('enforces A4 system-menu rules: while away (and while held across return), buttons, ray, stick and reveal freeze', () => {
-    const h = createHarness();
+  it('enforces 1 s arming guard, A4 away suspension, and passthrough view-button exclusion', () => {
+    const h = createHarness({ allowPassthrough: false });
     h.ctrl.enterSanctuary();
-    h.arm();
-    const revealBefore = h.ctrl.victoryRevealSec;
+    expect(h.ctrl.victoryVm?.moreButtons?.find((b) => b.id === 'view')).toBeUndefined();
 
-    h.setHit({ u: 0.5, v: 0.5, buttonIndex: 3 });
-    h.step({
-      dt: 0.25,
-      away: true,
-      ray: TEST_RAY,
-      levels: { a: true, b: true, x: true, y: true, trigger: true, stickY: 1 },
-    });
-    expect(h.ctrl.victoryRevealSec).toBe(revealBefore);
+    // Held buttons across 1.0 s arming window must never fire
+    for (let i = 0; i < 25; i++) {
+      h.step({ dt: 0.05, levels: { a: true, b: true, x: true, trigger: true, stickY: 0.9, stickX: 0.9 } });
+    }
+    expect(h.ctrl.isArmed).toBe(true);
+    expect(h.events.transitions).toEqual([]);
+    expect(h.ctrl.victoryView).toBe('result');
+
+    // Away suspends pointer, timers, and held inputs
+    const revBefore = h.ctrl.victoryRevealSec;
+    h.setHit({ u: 0.5, v: 0.85, buttonIndex: 0 });
+    h.step({ dt: 0.5, away: true, ray: TEST_RAY, levels: { a: false, trigger: false } });
+    expect(h.ctrl.victoryRevealSec).toBe(revBefore);
     expect(h.drawn.victory?.pointer).toBeNull();
-    expect(h.ctrl.selected).toBe(0);
-    expect(h.ctrl.mode).toBe('victory');
-
-    h.step({
-      dt: 0.1,
-      away: false,
-      ray: null,
-      levels: { a: true, b: true, x: true, y: true, trigger: true, stickY: 1 },
-    });
-    expect(h.ctrl.mode).toBe('victory');
-    expect(h.ctrl.selected).toBe(0);
+    h.step({ dt: 0.05, away: false, ray: TEST_RAY, levels: { a: true, trigger: true } });
     expect(h.events.transitions).toEqual([]);
 
-    h.step({ dt: 0.05, away: false, levels: restLevels() });
+    // Release, then press -> confirms!
+    h.step({ dt: 0.02, away: false, levels: {} });
     h.pressButton('a');
     expect(h.events.transitions).toEqual(['world_2']);
   });
 });
 
 describe('B1: OverlayController — Settings card', () => {
-  it('activates every Settings row (cities, look, turn, speed, sound, haptics, resume) via stick + A and via ray + trigger', () => {
+  it('toggles every Settings row via stick + A and pointer + trigger without cross-field bleed', () => {
     for (const via of ['a', 'trigger'] as const) {
-      const h = createHarness({ cityId: 'world_1', inSanctuary: false });
+      const h = createHarness({ cityId: 'world_1', museumMode: false, inSanctuary: false });
       h.ctrl.openSettings(0.25, true);
       expect(h.ctrl.isSettingsPaused).toBe(true);
       expect(h.events.uiTaps).toBe(1);
       h.step({ dt: 0.3 });
-
-      const rowIds = h.drawn.settings!.rows.map((r) => r.id);
-      expect(rowIds).toEqual(['cities', 'look', 'turn', 'speed', 'sound', 'haptics', 'resume']);
 
       const activateAt = (idx: number) => {
         if (via === 'a') {
@@ -482,33 +551,26 @@ describe('B1: OverlayController — Settings card', () => {
         }
       };
 
-      // 1: look
       activateAt(1);
       expect(h.getStageLook()).toBe('museum');
       expect(h.drawn.settings?.rows[1]?.value).toContain('(next visit)');
 
-      // 2: turn (snap30 -> snap45)
       activateAt(2);
       expect(h.getPrefs().turnMode).toBe('snap45');
 
-      // 3: speed (gentle -> cruise)
       activateAt(3);
       expect(h.getPrefs().speed).toBe('cruise');
 
-      // 4: sound (false -> true)
       activateAt(4);
       expect(h.isMuted()).toBe(true);
 
-      // 5: haptics (true -> false)
       activateAt(5);
       expect(h.getPrefs().haptics).toBe(false);
 
-      // X and Y do nothing on Settings
       h.pressButton('x');
       h.pressButton('y');
       expect(h.ctrl.mode).toBe('settings');
 
-      // 0: cities -> opens cities picker with returnTo='settings', then B returns to settings
       activateAt(0);
       expect(h.ctrl.mode).toBe('cities');
       expect(h.ctrl.citiesReturnMode).toBe('settings');
@@ -518,7 +580,6 @@ describe('B1: OverlayController — Settings card', () => {
       expect(h.ctrl.mode).toBe('settings');
       h.step({ dt: 0.3 });
 
-      // 6: resume -> closes card and holds input neutral
       const neutralBefore = h.events.heldNeutral;
       activateAt(6);
       expect(h.ctrl.mode).toBe('none');
@@ -603,7 +664,7 @@ describe('B1: OverlayController — All-Cities card', () => {
     h.setTransitionAsync(false);
     h.ctrl.enterSanctuary();
     h.arm();
-    h.pressButton('a'); // primary -> world_2 mounts synchronously and calls ctrl.reset()
+    h.pressButton('a');
     expect(h.events.transitions).toEqual(['world_2']);
     expect(h.ctrl.mode).toBe('none');
     expect(h.ctrl.victoryVm).toBeNull();

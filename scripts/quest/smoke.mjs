@@ -1617,8 +1617,8 @@ function buildUiKitBrowserSlots() {
     { id: 'victory.title', w: 940, h: 164, sizePx: 64, weight: 800, keys: ['All 5 Cities Cleared!', 'Pulp Stabilized!', 'Pulp Rescued!', '{0} Clear!'] },
     { id: 'victory.praiseLine', w: 1360, h: 144, sizePx: 38, weight: 600, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)'] },
     { id: 'victory.pillarLabel', w: 620, h: 116, sizePx: 34, weight: 700, keys: ['Surface Restoration', 'Gentle Brushing & Combos', 'Helper Germs ({0}/{1})', 'Par Time ({0})'] },
-    { id: 'victory.actionButton', w: 410, h: 108, sizePx: 38, weight: 800, keys: ['Next: {0}', 'Try: {0}', 'Play Again', 'Replay', 'All Cities', 'Watch Finale', 'Watch Ending', 'Map Room', 'Back to Cab'] },
-    { id: 'pause.menuButton', w: 1040, h: 96, sizePx: 40, weight: 800, keys: ['Resume', 'Switch City', 'Cities, Comfort & Sound', 'Play Again'] },
+    { id: 'victory.actionButton', w: 410, h: 108, sizePx: 38, weight: 800, keys: ['Next city', 'Try Pulp Rescue', 'Try again', 'Play Again', 'Replay', 'More', 'Result', 'Details', 'Did you know', 'Map Room', 'Back to Cab'] },
+    { id: 'pause.menuButton', w: 1040, h: 96, sizePx: 40, weight: 800, keys: ['Resume', 'Switch City', 'Cities, Comfort & Sound', 'Play Again', 'Watch the flight again', 'All cities', 'Back'] },
     { id: 'settings.tabButton', w: 304, h: 88, sizePx: 36, weight: 800, keys: ['Comfort', 'Sound', 'Hands & Controls', 'Display & Reading'] },
     { id: 'settings.rowLabel', w: 650, h: 88, sizePx: 36, weight: 700, keys: ['Turning', 'Comfort Edge', 'Cockpit Glass', 'Seat Height', 'Mono Audio', 'Tool Hand', 'One-Handed', 'Full Speed', 'High Contrast', 'Text Size', 'Captions', 'Language', 'Graphics'] },
     { id: 'settings.rowValue', w: 600, h: 88, sizePx: 36, weight: 800, keys: ['Off (Muted)', 'Canopy (Open)', 'Porthole (Calm)', 'Standard (100%)', 'Large (120%)', 'Extra Large (140%)', 'Gentle', 'Cruise'] },
@@ -11409,10 +11409,33 @@ async function endingRound(page, label) {
   if (!reported) return;
   await page.waitForTimeout(1500);
   const report = await finale();
-  check(`${label}: the report is open, round the player`, report.card === 'victory' && report.buttons.length >= 3 && (await seatOff(report)) < 0.3, JSON.stringify(report));
-  // The stick walks the buttons; A presses the one it stopped on.
-  const want = report.buttons.indexOf('cities');
-  for (let i = 0; i < report.buttons.length && (await finale()).selected !== want; i++) {
+  check(`${label}: the report is open, round the player`, report.card === 'victory' && report.view === 'result' && report.buttons.join(',') === 'primary,secondary,more' && (await seatOff(report)) < 0.3, JSON.stringify(report));
+  // Stick left/right cycles the 3 short views (Result -> Details -> Did you know).
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 1, 0));
+  await xrFrames(page, 4);
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+  await xrFrames(page, 4);
+  const view1 = (await finale()).view;
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 1, 0));
+  await xrFrames(page, 4);
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+  await xrFrames(page, 4);
+  const view2 = (await finale()).view;
+  check(`${label}: stick left/right changes view (Result -> Details -> Did you know)`, view1 === 'details' && view2 === 'fact', `${view1} -> ${view2}`);
+  // Walk stick to More, press A to open More list, then walk stick to All cities ('cities') and press A.
+  const wantMore = report.buttons.indexOf('more');
+  for (let i = 0; i < report.buttons.length && (await finale()).selected !== wantMore; i++) {
+    await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 1));
+    await xrFrames(page, 4);
+    await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
+    await xrFrames(page, 4);
+  }
+  await press(page, 'right', 'a-button');
+  await page.waitForTimeout(300);
+  const moreState = await finale();
+  check(`${label}: More opens the short list with Watch the flight again, All cities, Map Room, and Back`, moreState.card === 'victory' && moreState.moreOpen === true && moreState.buttons.includes('cities') && moreState.buttons.includes('finale') && moreState.buttons.includes('back'), JSON.stringify(moreState));
+  const want = moreState.buttons.indexOf('cities');
+  for (let i = 0; i < moreState.buttons.length && (await finale()).selected !== want; i++) {
     await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 1));
     await xrFrames(page, 4);
     await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0));
