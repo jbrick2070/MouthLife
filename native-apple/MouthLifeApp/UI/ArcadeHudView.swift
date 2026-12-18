@@ -644,6 +644,7 @@ public struct ArcadeHudView: View {
         HStack(spacing: 6) {
             homeButton
             pauseButton
+            zoomButton
             cleanGauge
                 .frame(maxWidth: 165)
             if goalInStrip {
@@ -664,6 +665,7 @@ public struct ArcadeHudView: View {
         HStack(spacing: 6) {
             homeButton
             pauseButton
+            zoomButton
         }
         .modifier(StripBackground())
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -697,6 +699,37 @@ public struct ArcadeHudView: View {
         .buttonStyle(.plain)
         // A37: the Controls screen's Touch section calls it the pause button.
         .accessibilityLabel(L10n.t("Pause"))
+    }
+
+    /// The city camera's zoom: each tap switches between 1x and 2x (owner, 2026-12-17); kept between launches.
+    @AppStorage(MouthLifeSceneController.stageZoomKey) private var stageZoom: Double = 1
+
+    private var zoomButton: some View {
+        Button {
+            let levels = BrushCamera.stageZoomLevels
+            let next = levels[((levels.firstIndex(of: stageZoom) ?? 0) + 1) % levels.count]
+            stageZoom = next
+            MouthLifeSceneController.stageZoomChoice = next
+        } label: {
+            HStack(spacing: 2) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .bold))
+                Text(verbatim: "\(Int(stageZoom))×")
+                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(MLTheme.textPrimary)
+            .padding(.horizontal, 7)
+            .frame(height: 26)
+            .background(Capsule().fill(Color.white.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L10n.t("Camera zoom"))
+        .accessibilityValue(Text(verbatim: "\(Int(stageZoom))×"))
+        .onAppear {
+            if !BrushCamera.stageZoomLevels.contains(stageZoom) { stageZoom = 1 }
+            MouthLifeSceneController.stageZoomChoice = stageZoom
+        }
     }
 
     /// How clean the city is, over the zone bar (one segment per zone).

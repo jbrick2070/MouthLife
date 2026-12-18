@@ -1097,6 +1097,18 @@ public final class AppCoordinator {
                let degrees = Double(arg.dropFirst("--skyline-lean=".count)) {
                 CitySkylineBuilder.testLeanDeg = max(0, min(40, degrees))
             }
+            if args.contains("--gum=old") { CitySkylineBuilder.testOldGum = true }
+            if let arg = args.first(where: { $0.hasPrefix("--sealed=") }) {
+                CitySkylineBuilder.testSealDistrict = Int(arg.dropFirst("--sealed=".count))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--camera-pitch=") }),
+               let degrees = Double(arg.dropFirst("--camera-pitch=".count)) {
+                CitySkylineBuilder.testCameraPitchDeg = max(15, min(85, degrees))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--camera-zoom=") }),
+               let factor = Double(arg.dropFirst("--camera-zoom=".count)) {
+                CitySkylineBuilder.testCameraZoom = max(0.5, min(1.5, factor))
+            }
             if let arg = args.first(where: { $0.hasPrefix("--camera-at=") }) {
                 let parts = arg.dropFirst("--camera-at=".count).split(separator: ",").compactMap { Double($0) }
                 if parts.count == 2 { CitySkylineBuilder.testCameraAt = SIMD2<Double>(parts[0], parts[1]) }

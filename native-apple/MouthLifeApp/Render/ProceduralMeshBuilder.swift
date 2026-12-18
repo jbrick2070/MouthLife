@@ -870,6 +870,7 @@ public final class CartridgeStageNodes {
         audioBands: SIMD4<Float> = .zero
     ) {
         guard var entry = colonyCache[id] else { return }
+        let restored = restored || SpriteModels.testShowRestored
         if entry.wasRestored != restored {
             entry.wasRestored = restored
             if let mat = entry.material {
@@ -2806,6 +2807,7 @@ public enum ProceduralMeshBuilder {
             haloNode.name = "colony_halo"
             haloNode.simdPosition = SIMD3<Float>(0, -0.34, 0)
             haloNode.isHidden = true
+            SpriteModels.dressColony(haloNode, lift: 0.18, tintHex: colors.colonyRestoredHex)
             siteRoot.addChildNode(haloNode)
 
             let guideRing = SCNTorus(ringRadius: 0.96, pipeRadius: 0.055)
@@ -3294,6 +3296,7 @@ public enum ProceduralMeshBuilder {
         }
         root.addChildNode(ringPivot)
 
+        SpriteModels.dressSugar(root, rootLift: 0.58, tintHex: gemHex)
         return root
     }
 
@@ -3504,7 +3507,7 @@ public enum ProceduralMeshBuilder {
         flossBeamNode.isHidden = true
         flossBeamNode.renderingOrder = 12
 
-        return HydraProbeRig(
+        let rig = HydraProbeRig(
             rootNode: root,
             hullNode: hullContainer,
             outerEmitterRingNode: outerEmitterRingNode,
@@ -3514,6 +3517,8 @@ public enum ProceduralMeshBuilder {
             sweepConeNode: sweepConeNode,
             flossBeamNode: flossBeamNode
         )
+        HydraModel.dress(rig)
+        return rig
     }
 
     /// Convenience factory returning HYDRA-1's root `SCNNode` directly (with `flossBeamNode` attached under `"hydra_floss_beam"`).
@@ -3609,6 +3614,7 @@ public enum ProceduralMeshBuilder {
         auraNode.simdPosition = SIMD3<Float>(0, 0.04, 0)
         root.addChildNode(auraNode)
 
+        SpriteModels.dressGerm(root, rootLift: 0.34)
         return root
     }
 

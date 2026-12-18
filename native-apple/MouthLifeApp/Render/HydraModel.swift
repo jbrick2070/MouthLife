@@ -1,0 +1,129 @@
+import Foundation
+import SceneKit
+
+/// HYDRA-1 as a 3D model (docs/apple-models-plan.md): a Meshy model, cut to about 8,000 triangles in
+/// Blender, takes the place of the ship's built-up hull, pods, spools, brush and rings. The parts that
+/// show game state stay as they were: the Surge Core's pulse, the sweep fan and the floss beam.
+/// Without the file, or in a test build with `--hydra=old`, the ship is built the old way.
+enum HydraModel {
+    /// Test builds only (`--hydra=old`): keep the built-up ship, to compare. Read straight from the
+    /// launch arguments, since the stage's ship is built before the coordinator reads its switches.
+    static let testUseOld = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--hydra=old")
+
+    /// A cool rim light so the dark hull stands out on yellow plaque and on white enamel alike.
+    private static let rimModifier = """
+    // Lifts the deep body blue a little (darks more than lights), so its panel detail reads on the stage.
+    _surface.diffuse.rgb = pow(max(_surface.diffuse.rgb, float3(0.0)), float3(0.82));
+    float hydraRim = pow(1.0 - saturate(dot(_surface.normal, _surface.view)), 2.6);
+    _surface.emission.rgb += float3(0.30, 0.82, 1.0) * hydraRim * 0.75;
+    """
+
+    /// Where the model sits in the ship's own space (+X forward, +Y up): the old ship's footprint.
+    static let length: Float = 2.15
+    static let centreX: Float = 0.16
+    static let bottomY: Float = -0.62
+
+    private static let template: SCNNode? = {
+        guard let url = Bundle.main.url(forResource: "hydra1", withExtension: "usdz", subdirectory: "AppleModels"),
+              let scene = try? SCNScene(url: url, options: [.checkConsistency: false]) else { return nil }
+        let model = SCNNode()
+        for child in scene.rootNode.childNodes { model.addChildNode(child) }
+        model.enumerateHierarchy { node, _ in
+            node.castsShadow = true
+            for material in node.geometry?.materials ?? [] { gloss(material) }
+        }
+        // The USDZ comes out of Blender with the brush toward -X and its foot at y 0; the ship faces +X.
+        let turned = SCNNode()
+        turned.addChildNode(model)
+        model.simdEulerAngles = SIMD3<Float>(0, .pi, 0)
+        let (lo, hi) = turned.boundingBox
+        let size = SIMD3<Float>(Float(hi.x - lo.x), Float(hi.y - lo.y), Float(hi.z - lo.z))
+        guard size.x > 0.0001 else { return nil }
+        let scale = length / size.x
+        let holder = SCNNode()
+        holder.name = "hydra_model"
+        holder.addChildNode(turned)
+        turned.simdScale = SIMD3<Float>(repeating: scale)
+        turned.simdPosition = SIMD3<Float>(
+            centreX - Float(lo.x + hi.x) * 0.5 * scale,
+            bottomY - Float(lo.y) * scale,
+            -Float(lo.z + hi.z) * 0.5 * scale
+        )
+        return holder
+    }()
+
+    /// The baked colour is the whole look; SceneKit's own light adds the gloss.
+    private static func gloss(_ material: SCNMaterial) {
+        if material.diffuse.contents == nil || material.diffuse.contents is NSNumber,
+           let baked = material.emission.contents, !(baked is NSNumber) {
+            material.diffuse.contents = baked
+        }
+        // A little of the baked colour glows to keep it out of the stage's shade; more than this flattens
+        // the shading into one blue shape (owner, 2026-12-17: "not just a blue blob").
+        material.emission.contents = material.diffuse.contents
+        material.emission.intensity = 0.24
+        // The baked normal map carries the raw model's panel lines, vents and bolts.
+        if material.normal.contents != nil { material.normal.intensity = 1.25 }
+        material.lightingModel = .physicallyBased
+        material.roughness.contents = NSNumber(value: 0.16)
+        material.metalness.contents = NSNumber(value: 0.04)
+        material.isDoubleSided = false
+        // A car-paint clear coat: sharp highlights over the colour.
+        material.clearCoat.contents = NSNumber(value: 0.85)
+        material.clearCoatRoughness.contents = NSNumber(value: 0.06)
+        material.shaderModifiers = [.surface: rimModifier]
+    }
+
+    /// Puts the model on `rig` in place of the built-up shapes; leaves the rig as it was if the file is missing.
+    static func dress(_ rig: HydraProbeRig) {
+        guard !testUseOld, let model = template?.clone() else { return }
+        for part in rig.hullNode.childNodes { part.removeFromParentNode() }
+        for part in [rig.outerEmitterRingNode, rig.innerEmitterRingNode, rig.bristleGroupNode] {
+            part.enumerateHierarchy { node, _ in node.geometry = nil }
+        }
+        model.enumerateHierarchy { node, _ in if node.geometry != nil { node.renderingOrder = 41 } }
+        rig.hullNode.addChildNode(model)
+        rig.hullNode.addChildNode(groundShadow())
+    }
+
+    /// The shadow's node name; it starts hidden, and the stage shows it.
+    static let groundShadowName = "hydra_ground_shadow"
+
+    /// A soft dark oval under the ship, so it sits on the tooth instead of floating over it.
+    private static func groundShadow() -> SCNNode {
+        let plane = SCNPlane(width: CGFloat(length * 1.15), height: CGFloat(length * 0.86))
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = shadowPicture
+        material.writesToDepthBuffer = false
+        material.readsFromDepthBuffer = false
+        material.blendMode = .multiply
+        plane.materials = [material]
+        let node = SCNNode(geometry: plane)
+        node.name = groundShadowName
+        node.isHidden = true
+        node.castsShadow = false
+        node.simdEulerAngles = SIMD3<Float>(-.pi / 2, 0, 0)
+        node.simdPosition = SIMD3<Float>(centreX, bottomY + 0.02, 0)
+        // Drawn after the tooth and its plaque film and before the ship (see `dress`), without depth, so plaque bumps never cut it.
+        node.renderingOrder = 40
+        return node
+    }
+
+    private static let shadowPicture: CGImage? = {
+        let side = 128
+        guard let context = CGContext(
+            data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ) else { return nil }
+        // Multiplied over the tooth: white leaves it as it is, the blue-grey middle darkens it.
+        context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+        let colours = [CGColor(srgbRed: 0.26, green: 0.28, blue: 0.40, alpha: 1),
+                       CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)] as CFArray
+        guard let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colours, locations: [0, 1]) else { return nil }
+        let middle = CGPoint(x: side / 2, y: side / 2)
+        context.drawRadialGradient(gradient, startCenter: middle, startRadius: 0, endCenter: middle, endRadius: CGFloat(side) / 2, options: [])
+        return context.makeImage()
+    }()
+}

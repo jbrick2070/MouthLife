@@ -196,19 +196,22 @@ public enum BrushCamera {
 
     // MARK: A city stage (upright and sideways): looks down from the south, never turns
 
-    public static let stageHeightPortrait: Double = 20.0
-    public static let stageBackPortrait: Double = 12.0
-    public static let stageHeightLandscape: Double = 18.0
-    public static let stageBackLandscape: Double = 12.2
+    // 40 degrees down and 40% nearer than the first 56 (upright) and 53 (sideways), so the ship is
+    // big and the city's street stays in view above the tooth (owner, 2026-12-17).
+    public static let stageHeightPortrait: Double = 9.61
+    public static let stageBackPortrait: Double = 9.73
+    public static let stageHeightLandscape: Double = 9.02
+    public static let stageBackLandscape: Double = 9.04
     public static let stageLookY: Double = 0.6
     public static let stageLookAhead: Double = -1.0
     /// Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the
     /// skyline), south edge (z = its depth) and sides, so the tall picture stays on the tooth. The
     /// tooth is smaller than the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the
-    /// rest. At the south limit the gum shows only behind the thumb controls, with the ship above them.
+    /// rest. The camera came 40% nearer (2026-12-17), so it follows further south and sideways than
+    /// before: at the south limit the ship stays above the thumb controls, at the sides on screen.
     public static let stageFollowNorthMargin: Double = 13.0
-    public static let stageFollowSouthMargin: Double = 12.5
-    public static let stageFollowSideMargin: Double = 6.5
+    public static let stageFollowSouthMargin: Double = 9.0
+    public static let stageFollowSideMargin: Double = 4.0
 
     // MARK: The score screen: circles the city stage
 
@@ -356,22 +359,24 @@ public enum BrushCamera {
     }
 
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
-    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0) -> CameraPose {
-        // Upright, what the camera follows is clamped (see `stageFollowNorthMargin`).
-        let x = portrait
-            ? clamp(probeX, stageFollowSideMargin, max(stageFollowSideMargin, stageWidth - stageFollowSideMargin))
-            : probeX
-        let z = portrait
-            ? clamp(probeZ, stageFollowNorthMargin, max(stageFollowNorthMargin, stageDepth - stageFollowSouthMargin))
-            : probeZ
-        return CameraPose(
-            pos: SIMD3<Double>(
-                x,
-                portrait ? stageHeightPortrait : stageHeightLandscape,
-                z + (portrait ? stageBackPortrait : stageBackLandscape)
-            ),
-            look: SIMD3<Double>(x, stageLookY, z + stageLookAhead)
+    /// The player's zoom choices for a city stage: 1x is the camera above; 2x comes twice as near, so
+    /// the ship looks twice as big (owner, 2026-12-17; 3x was tried and was too close).
+    public static let stageZoomLevels: [Double] = [1, 2]
+
+    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1) -> CameraPose {
+        // Upright, what the camera follows is clamped (see `stageFollowNorthMargin`); zoomed in, it
+        // sees less, so it follows the ship that much nearer the edges.
+        let z1 = max(1, zoom)
+        let side = stageFollowSideMargin / z1, north = stageFollowNorthMargin / z1, south = stageFollowSouthMargin / z1
+        let x = portrait ? clamp(probeX, side, max(side, stageWidth - side)) : probeX
+        let z = portrait ? clamp(probeZ, north, max(north, stageDepth - south)) : probeZ
+        let look = SIMD3<Double>(x, stageLookY, z + stageLookAhead)
+        let away = SIMD3<Double>(
+            0,
+            (portrait ? stageHeightPortrait : stageHeightLandscape) - stageLookY,
+            (portrait ? stageBackPortrait : stageBackLandscape) - stageLookAhead
         )
+        return CameraPose(pos: look + away / z1, look: look)
     }
 
     /// The score screen circles the city stage just played (`stageWidth` x `stageDepth`, 64 x 32).

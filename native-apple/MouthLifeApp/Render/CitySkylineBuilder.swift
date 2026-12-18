@@ -133,6 +133,14 @@ public enum CitySkylineBuilder {
     nonisolated(unsafe) static var testCityLights: Double?
     /// Test builds only (`--skyline-lean=degrees`): lean the models this far back, to compare looks.
     nonisolated(unsafe) static var testLeanDeg: Double?
+    /// Test builds only (`--gum=old`): the back gum without its gradient and blotches, to compare.
+    nonisolated(unsafe) static var testOldGum = false
+    /// Test builds only (`--sealed=<district>`): play that district's gold seal soon after the stage opens.
+    nonisolated(unsafe) static var testSealDistrict: Int?
+    /// Test builds only (`--camera-zoom=factor`): the stage camera's distance times this.
+    nonisolated(unsafe) static var testCameraZoom: Double?
+    /// Test builds only (`--camera-pitch=degrees`): the stage camera looks down at this angle instead.
+    nonisolated(unsafe) static var testCameraPitchDeg: Double?
     /// Test builds only (`--camera-at=x,z`): the stage camera holds over this spot.
     nonisolated(unsafe) static var testCameraAt: SIMD2<Double>?
 

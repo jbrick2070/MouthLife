@@ -550,6 +550,11 @@ public enum EnamelShaders {
     _geometry.color = float4(1.0);
     """#
 
+    /// 1 makes cleared stage enamel solid pearl instead of the see-through tooth-tip opal (owner, Dec 2026: the
+    /// cleared part of a tooth is the reward, so it should look solid). Test builds: `--enamel=old` gives 0, to compare.
+    static let stageSolidEnamel: String =
+        AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--enamel=old") ? "0.0" : "1.0"
+
     public static let enamelSurfaceModifierMSL: String = #"""
     #pragma arguments
     texture2d<float> surfaceMap;
@@ -767,8 +772,10 @@ public enum EnamelShaders {
     float3 opalBlue = cleanEnamel * float3(0.55, 0.72, 0.94)
                     + float3(0.04, 0.11, 0.22) * (0.45 + fresnel * 1.6)
                     + float3(0.10, 0.05, 0.02) * backScatter * 0.45;
-    cleanEnamel = mix(cleanEnamel, opalBlue, incisal * (0.58 + 0.32 * fresnel) * cleanFactor);
-    cleanEnamel += float3(0.06, 0.14, 0.22) * fresnel * (1.0 - plaqueMask) * (1.0 + audioMid * 0.24);
+    // On the stage the flat tooth tops count as "incisal", which made cleared enamel look like frosted glass.
+    float stageSolid = diveLook ? \#(stageSolidEnamel) : 0.0;
+    cleanEnamel = mix(cleanEnamel, opalBlue, incisal * (0.58 + 0.32 * fresnel) * cleanFactor * (1.0 - 0.8 * stageSolid));
+    cleanEnamel += float3(0.06, 0.14, 0.22) * fresnel * (1.0 - plaqueMask) * (1.0 + audioMid * 0.24) * (1.0 - 0.55 * stageSolid);
 
     // Hunter-Schreger & perikymata horizontal micro-ridges subtle optical banding
     cleanEnamel *= 1.0 - (0.036 * perikymataWave + 0.022 * (0.5 + 0.5 * hunterSchreger)) * perikFade * cleanFactor;
@@ -778,10 +785,12 @@ public enum EnamelShaders {
     cleanEnamel = mix(
         cleanEnamel,
         cleanEnamel * float3(0.72, 0.84, 0.98) + float3(0.02, 0.05, 0.11) * (0.4 + fresnel * 1.4),
-        tip * 0.34 * cleanFactor
+        tip * 0.34 * cleanFactor * (1.0 - 0.85 * stageSolid)
     );
     float neckGlow = 1.0 - smoothstep(0.14, 0.34, hFrac);
     cleanEnamel += float3(0.11, 0.05, 0.01) * neckGlow * (0.35 + 0.55 * backScatter) * cleanFactor;
+    // Solid pearl: a touch brighter and warmer, with firmer light-and-shade, so the cleaned part reads as hard enamel.
+    cleanEnamel = mix(cleanEnamel, cleanEnamel * float3(1.10, 1.07, 1.02) * (0.86 + 0.20 * wrapDiff) + float3(0.025, 0.022, 0.016), stageSolid * cleanFactor);
 
     // Fluorapatite crystalline iridescent mint-cyan sheen (G channel, subtly harmonic with high/bass)
     float3 emissionGlow = float3(0.0);
@@ -999,9 +1008,15 @@ public enum EnamelShaders {
         emissionGlow += float3(1.0, 0.82, 0.22) * core * 0.35 * goldGlint;
         goldMetalBoost = max(goldMetalBoost, core * 0.82 + bevel * 0.35);
 
-        float sweepX = mix(bx.x, bx.z, clamp(age / 1.3, 0.0, 1.0));
-        float sweep = (1.0 - smoothstep(0.0, 2.3, abs(q.x - sweepX))) * (1.0 - step(1.5, age));
+        // The reward: the light sweeps across and the gold frame flares four times (owner, Dec 2026), then holds.
+        const float sealPeriod = 1.3;
+        float sealPlaying = 1.0 - step(4.0 * sealPeriod, age);
+        float sealPhase = fract(age / sealPeriod);
+        float sweepX = mix(bx.x, bx.z, sealPhase);
+        float sweep = (1.0 - smoothstep(0.0, 2.3, abs(q.x - sweepX))) * sealPlaying;
         emissionGlow += float3(0.78, 1.0, 0.93) * sweep * 0.68;
+        float flare = sealPlaying * (1.0 - smoothstep(0.0, 0.6, sealPhase));
+        emissionGlow += float3(1.0, 0.84, 0.28) * (core * 1.1 + bevel * 0.45) * flare;
     }
 
     // 2-Minute Sink Brush-Along "Enamel Awakening":
@@ -1198,6 +1213,21 @@ public enum EnamelShaders {
     ) * breathTint;
     albedo *= 0.90 + 0.18 * stipple;
 
+    // The stage's back gum, where the city stands (depthCueVec.w = 1): coral pink by the teeth deepening
+    // to berry at the back, with soft blotches and faint vessels, so it reads as gum and not as a flat floor.
+    float backGum = (diveLook ? depthCueVec.w : 0.0) * smoothstep(7.0, 2.0, worldPos.z);
+    if (backGum > 0.0) {
+        float grad = smoothstep(5.5, -1.0, worldPos.z);
+        float mottle = gingivaNoise3(worldPos * float3(0.85, 0.85, 1.6) + 4.2);
+        float vessel = gingivaNoise3(worldPos * float3(2.6, 2.6, 5.5) + 11.0);
+        // From each city's own gum colour: lighter and warmer by the teeth, deeper and cooler at the back.
+        float3 coral = min(gingivaBaseColor * float3(1.45, 1.25, 1.20) + float3(0.06, 0.03, 0.03), float3(1.0));
+        float3 berry = gingivaBaseColor * float3(1.00, 0.66, 0.84);
+        float3 gummy = mix(coral, berry, grad) * (0.78 + 0.44 * mottle);
+        gummy *= 1.0 - 0.18 * smoothstep(0.58, 0.76, vessel) * (1.0 - smoothstep(0.76, 0.90, vessel));
+        albedo = mix(albedo, gummy * breathTint * (0.88 + 0.22 * stipple), backGum);
+    }
+
     float3 col = albedo * (0.36 + 0.62 * wrap + fill) * pow(ao, 1.35);
 
     // Warm vascular capillary scattering through interdental papillae
@@ -1213,6 +1243,8 @@ public enum EnamelShaders {
     float sharpGlint = (detailTier > 0) ? pow(max(dot(N, H), 0.0), 140.0) : 0.0;
     float sparkle = smoothstep(0.66, 0.92, s2) * (0.60 + 0.40 * sin(motionTime * 2.3 + s1 * 18.0)) * (1.0 + audioHigh * 0.55);
     specGlow += float3(1.0, 0.88, 0.90) * (broadSpec + sharpGlint * (0.35 + 0.95 * sparkle));
+    // A wet sheen on the back gum.
+    specGlow += float3(1.0, 0.93, 0.96) * backGum * (pow(max(dot(N, H), 0.0), 12.0) * 0.70 + smoothstep(0.70, 0.95, s1) * 0.10);
 
     float sulcusShadow = smoothstep(0.28, 0.72, marginal) * (1.0 - smoothstep(0.64, 0.96, marginal));
     col *= (1.0 - 0.42 * sulcusShadow);
@@ -1225,7 +1257,8 @@ public enum EnamelShaders {
     col *= 1.0 + mix(float3(0.14, 0.34, 0.50), float3(0.85, 0.60, 0.38), falloff) * falloff * (0.08 + 0.32 * facing);
 
     float beyond = max(0.0, distance(camPos, worldPos) - depthCueVec.x);
-    float transmission = exp2(-beyond * depthCueVec.y);
+    // The back gum is the city's ground: keep it out of the far haze so its colour reads.
+    float transmission = mix(exp2(-beyond * depthCueVec.y), 1.0, backGum * 0.75);
     col = mix(float3(0.025, 0.055, 0.095), col, transmission);
 
     float3 totalGumSrgb = col + sssGlow * 0.42 + specGlow * 0.36;

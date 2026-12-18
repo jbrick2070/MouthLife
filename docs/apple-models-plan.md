@@ -164,6 +164,16 @@ flat game. Two conditions: the result must look
 striking in 3D, and every re-rendered model is shown before and after, side by side in the real view,
 before it replaces anything. A model that does not clearly win is not used.
 
+### Built 2026-12-17, after S1
+
+- **HYDRA-1:** a new Meshy model, `AppleModels/hydra1.usdz`: floss pick and purple rinse tank, 16,000 triangles with colour and normal maps (2048) baked from Meshy's raw model, glossy paint with a cyan rim. Paint job 46 of 50 tried (owner's pick): navy top, teal body, azure side flash, orange pinstripe. The soft ground shadow shows on the stage only. Three Meshy runs (v1 to v3) cost 90 credits, the most that was approved. Licence and originals: `AppleModels/LICENSES.md`. Old ship for comparison: `--hydra=old`.
+- **Gum behind the teeth:** made from each city's own gum colour, coral by the teeth deepening to berry at the back, with blotches and a wet sheen, kept clear of the far haze. Old look: `--gum=old`.
+- **Cleared enamel:** solid pearl white instead of icy see-through glass. Old look: `--enamel=old`.
+- **Gold seal:** sweeps and flares four times (about 5 s), then holds. Reduce Motion skips the flashing. Test: `--sealed=<district>`.
+- **Camera:** the stage camera is 40° down and 40% nearer than the first camera (owner's pick), upright and sideways. Test switches `--camera-pitch=<deg>` and `--camera-zoom=<factor>` adjust it from there. Open: sideways, the skyline tops tuck under the top bar and the world's edge shows as a dark gap at the top left; iPhone not checked yet.
+- **Zoom button:** a 🔍 1×/2× button beside pause on the city stage; 2× brings the camera twice as near. It eases between the two (straight jump with Reduce Motion) and is remembered between launches. 3× was tried and was too close (owner).
+- **Stage sprites:** three Meshy models, 90 credits (owner approved): the germ is a wheel with a face that rolls as far as it travels, face toward the camera, instead of a hopping bead chain; the sugar crystal is a lilac cluster inside the same orbit ring; a restored colony is a mint and pearl crystal flower under the colony core. Old shapes: `--sprites=old`. Test switch `--colonies=restored` shows every colony restored. Captures: `docs/models-captures/s7-*`.
+
 ## 6. Budgets (targets, confirmed or changed by S1's measurements)
 
 | Thing | Target |
