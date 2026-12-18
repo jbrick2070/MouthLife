@@ -1260,24 +1260,32 @@ describe('offline copy of the game: what the worker answers with is unchanged', 
 
 describe('offline copy of the game: the VR edition next door', () => {
   for (const base of ['https://kids.example/MouthLife/', 'https://kids.example/']) {
-    it(`leaves everything under vr/ to the VR edition's own worker (${new URL(base).pathname})`, async () => {
+    it(`leaves /vr and everything under vr/ to the VR edition, while /vrsomething stays with the flat worker (${new URL(base).pathname})`, async () => {
       const phone = await phoneWithV1(new Site(base));
       const worker = phone.worker!;
       const { site } = phone;
+      site.files.set('vr', { body: pageWith('VR1_BARE', '<script type="module" src="./vr/assets/quest-VR1.js"></script>'), type: 'text/html; charset=utf-8' });
       site.files.set('vr/', { body: pageWith('VR1', '<script type="module" src="./assets/quest-VR1.js"></script>'), type: 'text/html; charset=utf-8' });
       site.files.set('vr/assets/quest-VR1.js', { body: '/* app VR1 */', type: 'application/javascript' });
       const stored = phone.storedFiles();
 
       const aside = worker.stoodAside;
+      expect(versionOf(await (await worker.fetch(navigation(`${base}vr`))).text())).toBe('VR1_BARE');
       expect(versionOf(await (await worker.fetch(navigation(`${base}vr/`))).text())).toBe('VR1');
       expect(await (await worker.fetch(subresource(`${base}vr/assets/quest-VR1.js`))).text()).toBe('/* app VR1 */');
       await settle(site);
-      expect(worker.stoodAside).toBe(aside + 2);
+      expect(worker.stoodAside).toBe(aside + 3);
       expect(phone.storedFiles()).toEqual(stored);
 
-      // With no connection the browser says so itself; the flat game's page under this address is blank.
+      // With no connection, both /vr and /vr/ pass untouched (browser offline page rather than wrong flat page),
+      // while /vrsomething is not VR and receives the flat game's stored index.html ('V1').
       site.online = false;
+      const asideOffline = worker.stoodAside;
+      await expect(worker.fetch(navigation(`${base}vr`))).rejects.toThrow();
       await expect(worker.fetch(navigation(`${base}vr/`))).rejects.toThrow();
+      expect(worker.stoodAside).toBe(asideOffline + 2);
+      expect(versionOf(await (await worker.fetch(navigation(`${base}vrsomething`))).text())).toBe('V1');
+      expect(worker.stoodAside).toBe(asideOffline + 2);
       expect(versionOf(await (await worker.fetch(navigation(base))).text())).toBe('V1');
     });
   }

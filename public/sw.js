@@ -211,7 +211,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith(VR_PATH)) return;
+  if (url.pathname.startsWith(VR_PATH) || url.pathname + '/' === VR_PATH) return;
 
   // Bundled soundtrack (/music/*): streamed with Range requests straight from the network; 70 MB of
   // audio never belongs in the shell cache.

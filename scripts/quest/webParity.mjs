@@ -32,7 +32,9 @@ const INDEX_BASE = arg('--index-base', '8d78c3d');
  * row: `{ file: '<repo path>', built: ['sw.js' | 'assets/index-*.js'] }`. Empty until such a task lands.
  * @type {readonly { file: string; built: readonly string[] }[]}
  */
-const SHARED_EDITS = [];
+const SHARED_EDITS = [
+  { file: 'public/sw.js', built: ['sw.js'] },
+];
 
 const SHOTS = arg('--shots');
 const KEEP = process.argv.includes('--keep');

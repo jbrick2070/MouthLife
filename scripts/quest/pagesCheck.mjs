@@ -141,6 +141,18 @@ try {
 
     await context.setOffline(true);
     problems.length = 0;
+    const bareVrUrl = VR.replace(/\/$/, '');
+    const bareTab = await context.newPage();
+    const bareAnswer = await open(bareTab, bareVrUrl);
+    const bareTitle = bareAnswer === 'opened' ? await bareTab.title() : '';
+    console.log(`      (A9 offline ${bareVrUrl} without slash -> ${bareAnswer}${bareTitle ? `, title=${JSON.stringify(bareTitle)}` : ''})`);
+    check(
+      'offline, /vr without the slash is never answered with the flat game',
+      bareAnswer.includes('ERR_INTERNET_DISCONNECTED') || bareAnswer.includes('ERR_FAILED') || bareTitle === 'MouthLife VR',
+      `${bareAnswer} ${bareTitle}`.trim(),
+    );
+    await bareTab.close();
+    problems.length = 0;
     check('offline, the VR page opens', (await open(page, VR)) === 'opened' && (await page.title()) === 'MouthLife VR');
     await settle(page, 5000);
     check('offline, it draws its city', (await coloursDrawn(page, '#quest-canvas')) > 40);
