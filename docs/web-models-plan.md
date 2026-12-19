@@ -116,8 +116,11 @@ fireworks, on every platform. Web, Android, Windows and the Apple apps share the
 - **The drifting leaves, beads, petals and kente** were far darker than on an iPhone: a browser mixes half-seen pictures in
   screen colours, the Apple app in light. They now match, and a piece fades before it reaches the lens.
 - **Measured** on the Pixel 8a at top quality, from 8 to 20 s: 111 to 118 frames a second in Toronto, 108 to 118 in Accra,
-  119 at the station. The pause as an ending starts (0.7 to 1.2 s) is as long as before. Toronto's trees are 34,000
-  triangles, Accra's 30,000.
+  119 at the station. The pause as an ending starts (0.7 to 1.2 s) is as long as before. From 20 s to the end Accra runs at
+  98 to 112 on a phone at 32 °C, with or without the mountains and balloons (the two builds in turn: 108 and 109 over the
+  whole show); at 33 °C the phone slows down and the same build drops to 86.
+- The trees are full models on the top tier only (34,000 triangles in Toronto, 30,000 in Accra, with their reflection);
+  below it they are the light copies (15,000), as in the Apple app.
 - Still flat drawings: some low houses in New Orleans and some office blocks in Tokyo.
 
 ## 4. Limits

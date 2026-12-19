@@ -273,6 +273,17 @@ describe('the triangles stay in budget', () => {
     });
   });
 
+  it('the trees are light copies below the top tier', () => {
+    for (const i of [0, 3]) {
+      const [medium, ultra] = [build(i, 'medium').models, build(i).models];
+      expect(ultra.triangles.land - medium.triangles.land, FINALE_HOST_IDS[i]).toBeGreaterThan(14_000);
+      expect(medium.triangles.land + medium.triangles.reflection, FINALE_HOST_IDS[i]).toBeLessThan(90_000);
+      expect(medium.triangles.reflection).toBe(ultra.triangles.reflection);
+      medium.dispose();
+      ultra.dispose();
+    }
+  });
+
   it('full copies on the land, light ones in the water; the riverboat has only the full one, the round trees the light one', () => {
     const copiesOf = (host: string, name: string) => {
       const plan = CITY_SKYLINE_MODELS[host];

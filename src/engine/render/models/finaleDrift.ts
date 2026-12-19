@@ -226,8 +226,7 @@ const PIECE_FRAG = /* glsl */ `
   varying float vAlpha;
   void main() {
     vec4 tex = texture2D(uSheet, vUv);
-    // The Apple app mixes a half-seen piece with the night sky in light, a browser in screen colours, which is far darker.
-    float a = tex.a * pow(vAlpha, 0.4545);
+    float a = tex.a * vAlpha;
     if (a < 0.004) discard;
     #ifdef ON_WATER
       // lying in the dusk, a little darker than the ones in the air
@@ -471,8 +470,10 @@ export class FinaleDrift {
       for (let k = 0; k < n; k++) {
         if (reducedMotion) stillPiece(boxes[b], seed + b, k, p);
         else fallingPiece(boxes[b], seed + b, k, t, p);
+        // The Apple app mixes a half-seen piece with the night sky in light, a browser in screen colours, which is far darker.
+        p.alpha = Math.pow(p.alpha * alpha, 1 / 2.2);
         // the hero shot flies through them: one right at the lens would cover the fireworks
-        this.air.add(p, alpha * nearFade(p, camera, 5, 5));
+        this.air.add(p, nearFade(p, camera, 5, 5));
       }
     }
   }

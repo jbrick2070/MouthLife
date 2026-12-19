@@ -39,6 +39,8 @@ export interface FinaleModelSource {
   readonly kit: CityKit;
   /** The Earth's picture, for the city that has the Earth under it (finaleEarth.ts). */
   readonly earth?: THREE.Texture | null;
+  /** The waterfront's trees in full: the top tier only, as in the Apple app (15 of them, 27,000 triangles in Toronto). */
+  readonly fullTrees?: boolean;
 }
 
 /**
@@ -56,7 +58,7 @@ export function finaleModelSource(
   if (tier === 'low' || withEnding) return null;
   const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
   const kit = plan ? kitNow(plan.kit) : null;
-  return plan && kit ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null } : null;
+  return plan && kit ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra' } : null;
 }
 
 /** The drawing without the pieces a model stands in for. */
@@ -358,7 +360,7 @@ export class FinaleCityModels {
       if (!plan.floats) water.push(place(copies.water));
     }
 
-    this.addRoadside(plan, kit, land, water);
+    this.addRoadside(source, land, water);
 
     const same = (a: ModelInstance[], b: ModelInstance[]): boolean => a.length === b.length && a.every((m, i) => m.mesh === b[i].mesh);
     const merge = (list: ModelInstance[]): THREE.BufferGeometry | null => this.keep(mergeModels(list));
@@ -373,7 +375,7 @@ export class FinaleCityModels {
   }
 
   /** The trees along the waterfront, each turned its own way. */
-  private addRoadside(plan: SkylineModelPlan, kit: CityKit, land: ModelInstance[], water: ModelInstance[]): void {
+  private addRoadside({ plan, kit, fullTrees }: FinaleModelSource, land: ModelInstance[], water: ModelInstance[]): void {
     const road = plan.finaleRoadside;
     const model = road?.model ? kit.models.get(road.model) : undefined;
     if (!road || !model) return;
@@ -383,9 +385,10 @@ export class FinaleCityModels {
         const at = skylineWorld(x + (road.x ?? 0) * FINALE_ROADSIDE_SCALE, -FINALE_STAND.footSink - Math.max(0, mesh.min[1]) * size, 0, -row);
         return { mesh, transform: modelTransform({ x: at[0], y: at[1], z: at[2], size, turnDeg: (i * 73) % 360 }) };
       };
-      land.push(place(model.near));
+      const tree = fullTrees ? model.near : model.far;
+      land.push(place(tree));
       water.push(place(model.far));
-      this.triangles.land += trianglesOf(model.near);
+      this.triangles.land += trianglesOf(tree);
       this.triangles.reflection += trianglesOf(model.far);
     });
   }
