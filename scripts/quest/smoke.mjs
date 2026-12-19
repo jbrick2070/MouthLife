@@ -11741,7 +11741,7 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
   const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer });
   try {
     await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, `${label}: preview draws`);
-    await page.locator('#quest-vr').click();
+    await page.locator('#quest-enter-vr').click();
     await waitFor(
       page,
       () => window.__MOUTHLIFE_QUEST__?.mode === 'immersive-vr' && window.__MOUTHLIFE_QUEST__?.view === 'cab' && window.__MOUTHLIFE_QUEST__?.xrFrames >= 6,
@@ -11750,34 +11750,35 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     );
     await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prewarmState.state === 'done', null, `${label}: prewarm done`);
 
-    // Head straight at y=1.2, switch IWER completely to tracked hands (zero controller input from here on).
+    // Head straight at default calibration height (y=1.6, zero lean), switch IWER completely to tracked hands.
     await q2(page, () => {
       const d = window.__MOUTHLIFE_IWER__;
-      d.position.set(0, 1.2, 0);
+      d.position.set(0, 1.6, 0);
       d.quaternion.set(0, 0, 0, 1);
       d.primaryInputMode = 'hand';
       d.hands.left.poseId = 'open';
       d.hands.right.poseId = 'point';
       d.hands.left.setPinchValueImmediate(0);
       d.hands.right.setPinchValueImmediate(0);
-      d.hands.left.position.set(-0.2, 0.95, -0.35);
+      d.hands.left.position.set(-0.2, 1.35, -0.35);
       d.hands.left.quaternion.set(0, 0, 0, 1);
-      d.hands.right.position.set(0.25, 0.95, -0.35);
+      d.hands.right.position.set(0.25, 1.35, -0.35);
       d.hands.right.quaternion.set(0, 0, 0, 1);
     });
     await xrFrames(page, 10);
 
-    // 1) Wrist panel: turn left inner wrist toward eyes (180 deg around X flips -mm_up toward eyes above/behind).
+    // 1) Wrist panel: raise left inner wrist above dash facing eyes (180 deg around X flips -mm_up toward eyes).
     await q2(page, () => {
       const d = window.__MOUTHLIFE_IWER__;
-      d.hands.left.position.set(-0.2, 0.92, -0.35);
+      d.hands.left.position.set(-0.18, 1.36, -0.36);
       d.hands.left.quaternion.set(1, 0, 0, 0);
     });
     const wristOpened = await waitFor(
       page,
       () => window.__MOUTHLIFE_QUEST__?.wristState.shown && window.__MOUTHLIFE_QUEST__?.wristState.visible,
-      5000,
+      null,
       `${label}: wrist panel opens after 0.3 s facing eyes`,
+      5000,
     );
     const wristOpenSnap = await q2(page, () => ({
       wrist: window.__MOUTHLIFE_QUEST__.wristState,
@@ -11826,7 +11827,7 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     await xrFrames(page, 18);
     await q2(page, () => {
       const d = window.__MOUTHLIFE_IWER__;
-      d.hands.right.position.set(0.25, 0.95, -0.35);
+      d.hands.right.position.set(0.25, 1.35, -0.35);
     });
     await xrFrames(page, 8);
     const scanAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.input.taken.scan);
@@ -11844,8 +11845,9 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     const wristClosed = await waitFor(
       page,
       () => !window.__MOUTHLIFE_QUEST__?.wristState.shown && !window.__MOUTHLIFE_QUEST__?.wristState.visible,
-      3000,
+      null,
       `${label}: wrist panel closes when turned away`,
+      3000,
     );
     check(`${label}: turning wrist away past 60 deg closes WristPanel`, wristClosed);
 
@@ -11867,22 +11869,34 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.hands.left.poseId = 'fist';
     });
-    const grabbed = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.handState.stickHeld === true, 3000, `${label}: left hand grabs virtual stick`);
+    const grabbed = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.handState.stickHeld === true,
+      null,
+      `${label}: left hand grabs virtual stick`,
+      3000,
+    );
     const headingBefore = await q2(page, () => window.__MOUTHLIFE_QUEST__.cab.heading);
-    // Roll left hand +42 deg clockwise around forward (-Z => qz = -sin(21 deg), qw = cos(21 deg)).
+    // Roll left hand +42 deg clockwise around forward (-Z => qz = -sin(21 deg), qw = cos(21 deg)) -> turn right.
     await q2(page, () => {
       const half = (42 * Math.PI) / 360;
       window.__MOUTHLIFE_IWER__.hands.left.quaternion.set(0, 0, -Math.sin(half), Math.cos(half));
     });
-    await xrFrames(page, 16);
+    await xrFrames(page, 6);
     const twistSnap = await q2(page, () => ({
       twistAxis: window.__MOUTHLIFE_QUEST__.handState.twistAxis,
       headingAfter: window.__MOUTHLIFE_QUEST__.cab.heading,
     }));
+    // Roll back counter-clockwise briefly so cab returns near east-facing (heading ~ 0) for fast east-west sweep rows.
+    await q2(page, () => {
+      const half = (42 * Math.PI) / 360;
+      window.__MOUTHLIFE_IWER__.hands.left.quaternion.set(0, 0, Math.sin(half), Math.cos(half));
+    });
+    await xrFrames(page, 6);
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.hands.left.quaternion.set(0, 0, 0, 1);
     });
-    await xrFrames(page, 8);
+    await xrFrames(page, 6);
     const headingDelta = Math.abs(twistSnap.headingAfter - headingBefore);
     check(
       `${label}: grabbing virtual stick ('fist') and twisting sideways past 30 deg turns the cab`,
@@ -11890,36 +11904,109 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       `grabbed=${grabbed}, twistAxis=${twistSnap.twistAxis}, headingDelta=${headingDelta.toFixed(3)}`,
     );
 
-    // 3) Play Toronto District 1 using ONLY real IWER tracked hands (held stick drives, right pinch scrubs) until zone 1 seals!
+    // 3) Play a fresh Toronto run using ONLY real IWER tracked hands (held stick drives, right pinch scrubs,
+    //    and right fingertip pokes the dash Surge button when full) until District 1 seals!
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.holdSim(true);
+      window.__MOUTHLIFE_QUEST__.restartRun();
+      const d = window.__MOUTHLIFE_IWER__;
+      const origin = window.__d5StickOrigin;
+      d.hands.left.poseId = 'open';
+      d.hands.left.position.set(origin.x, origin.y, origin.z);
+      d.hands.left.quaternion.set(0, 0, 0, 1);
+      d.hands.right.poseId = 'point';
+      d.hands.right.position.set(0.24, 1.32, -0.34);
+      d.hands.right.quaternion.set(0, 0, 0, 1);
+      d.hands.right.setPinchValueImmediate(0);
+    });
+    await xrFrames(page, 14);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.hands.left.poseId = 'fist';
+    });
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.handState.stickHeld === true, null, `${label}: re-grab stick for fresh run`, 4000);
     const cart = await autopilotCartridge(page);
     await page.evaluate(
       ({ src, cartridge }) => {
         // Re-use ZoneSweeper from autopilot.mjs, translating its desired stick vector into real left-hand
-        // position offsets (+-6.5 cm around stick origin) and right-hand pinch for scrubbing.
+        // position offsets (+-7.5 cm around stick origin) and right-hand pinch for scrubbing.
         const fn = new Function(`${src}; return { ZoneSweeper, stickToward };`);
         const { ZoneSweeper } = fn();
         const q = () => window.__MOUTHLIFE_QUEST__;
         const d = () => window.__MOUTHLIFE_IWER__;
-        const sweeper = new ZoneSweeper(cartridge, 0, () => q().densityGrid(), { spacing: 1.2, margin: 0.6 });
+        const sweeper = new ZoneSweeper(cartridge, 0, () => q().densityGrid(), { spacing: 1.6, margin: 0.55 });
         const origin = window.__d5StickOrigin;
-        d().hands.right.poseId = 'default';
-        d().hands.right.position.set(0.24, 0.96, -0.34);
+        // Ensure left hand stays cleanly grabbed on the virtual stick at origin before releasing sim hold.
+        d().hands.left.position.set(origin.x, origin.y, origin.z);
+        d().hands.left.quaternion.set(0, 0, 0, 1);
+        d().hands.left.poseId = 'fist';
+        d().hands.right.poseId = 'point';
+        d().hands.right.position.set(0.24, 1.32, -0.34);
         d().hands.right.quaternion.set(0, 0, 0, 1);
-        d().hands.right.setPinchValueImmediate(1);
+        d().hands.right.setPinchValueImmediate(0);
         window.__d5HandDriverStop = false;
+        window.__d5HandSurgePokes = 0;
+        let lastXr = -1;
+        let surgePhase = 0; // 0 = pinching scrub, 1..14 = approach Surge cap, 15..28 = push through Surge cap, 29..34 = pull back
+        let tipOff = { x: 0, y: 0, z: 0 };
+        let started = false;
         const step = () => {
           if (window.__d5HandDriverStop) return;
-          const s = q().sim;
-          if (s && s.running && !s.sealed?.[0]) {
-            const fwd = q().cab?.forward ?? { x: 1, z: 0 };
-            const raw = sweeper.stick(s.probe, fwd);
-            const sx = raw.x / 0.6;
-            const len = Math.hypot(sx, raw.y);
-            const k = len > 1 ? 1 / len : 1;
-            const cx = sx * k;
-            const cy = raw.y * k;
-            // Push left hand +-6.5 cm in cab XZ around the grab origin (calib.yaw === 0 here).
-            d().hands.left.position.set(origin.x + cx * 0.065, origin.y, origin.z + cy * 0.065);
+          const xr = q().xrFrames;
+          if (xr !== lastXr) {
+            lastXr = xr;
+            if (!started) {
+              // Capture right index-tip offset in 'point' pose once, then switch to scrubbing pinch and start sim!
+              const tip = q().handState.rightIndexTipRef;
+              tipOff = {
+                x: d().hands.right.position.x - tip.x,
+                y: d().hands.right.position.y - tip.y,
+                z: d().hands.right.position.z - tip.z,
+              };
+              d().hands.right.poseId = 'default';
+              d().hands.right.setPinchValueImmediate(1);
+              q().holdOn('district:sealed');
+              q().holdSim(false);
+              started = true;
+            }
+            const s = q().sim;
+            if (s && s.running && !s.sealed?.[0]) {
+              const fwd = q().cab?.forward ?? { x: 1, z: 0 };
+              const raw = sweeper.stick(s.probe, fwd);
+              const sx = raw.x / 0.6;
+              const len = Math.hypot(sx, raw.y);
+              const k = len > 1 ? 1 / len : 1;
+              const cx = sx * k;
+              const cy = raw.y * k;
+              // Push left hand +-7.5 cm in cab XZ around the grab origin so One-Euro reaches full tilt cleanly.
+              d().hands.left.position.set(origin.x + cx * 0.075, origin.y, origin.z + cy * 0.075);
+
+              // When Surge fills to 100%, poke the physical dash Surge button (+0.14, 1.6-0.488, -0.31) with the right fingertip!
+              if (surgePhase === 0 && s.surgeMeter >= 100) {
+                surgePhase = 1;
+                d().hands.right.setPinchValueImmediate(0);
+                d().hands.right.poseId = 'point';
+              }
+              if (surgePhase > 0) {
+                // Dash Surge cap centre in XR ref metres (calib = (0, 1.6, 0), normal ~(0, 0.927, 0.375)).
+                const sxC = 0.14;
+                const syC = 1.6 - 0.488;
+                const szC = -0.31;
+                if (surgePhase <= 14) {
+                  d().hands.right.position.set(sxC + tipOff.x, syC + 0.045 + tipOff.y, szC + 0.018 + tipOff.z);
+                } else if (surgePhase <= 28) {
+                  d().hands.right.position.set(sxC + tipOff.x, syC - 0.008 + tipOff.y, szC - 0.004 + tipOff.z);
+                } else if (surgePhase <= 34) {
+                  d().hands.right.position.set(sxC + tipOff.x, syC + 0.045 + tipOff.y, szC + 0.018 + tipOff.z);
+                } else {
+                  surgePhase = 0;
+                  window.__d5HandSurgePokes++;
+                  d().hands.right.poseId = 'default';
+                  d().hands.right.position.set(0.24, 1.32, -0.34);
+                  d().hands.right.setPinchValueImmediate(1);
+                }
+                if (surgePhase > 0) surgePhase++;
+              }
+            }
           }
           requestAnimationFrame(step);
         };
@@ -11931,8 +12018,9 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     const sealed = await waitFor(
       page,
       () => Boolean(window.__MOUTHLIFE_QUEST__?.sim?.sealed?.[0]),
-      75000,
+      null,
       `${label}: District 1 seals via tracked hands`,
+      200000,
     );
     await q2(page, () => {
       window.__d5HandDriverStop = true;
@@ -11944,6 +12032,8 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       clean: window.__MOUTHLIFE_QUEST__.sim?.districtClean?.[0] ?? 0,
       simSec: window.__MOUTHLIFE_QUEST__.sim?.simSec ?? 0,
       stickHeld: window.__MOUTHLIFE_QUEST__.handState.stickHeld,
+      surgesTaken: window.__MOUTHLIFE_QUEST__.input.taken.surge,
+      surgePokes: window.__d5HandSurgePokes ?? 0,
     }));
     await shoot(page, 'd5-hands-sealed');
     check(

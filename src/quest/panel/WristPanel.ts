@@ -218,6 +218,16 @@ export class WristPanel {
   private readonly g: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
   private lastKey = '';
+  private lastTextKey = '';
+  private lastSurgePct = -1;
+  private lastSurgeReady = false;
+  private lastPaused = false;
+  private lastHighContrast = false;
+  private lastBtnMask = -1;
+  private lastZoneCount = -1;
+  private readonly lastZoneClean = new Int8Array(8);
+  private lastZoneSealedMask = -1;
+  private lastZoneActiveIdx = -2;
   private drawCount = 0;
   private disposed = false;
 
@@ -352,11 +362,67 @@ export class WristPanel {
     return out;
   }
 
-  /** Redraws the wrist canvas ONLY when its state key has changed. Returns true if redrawn. */
+  /** Zero-allocation primitive dirty check against the last rendered state. */
+  private isDirty(model: WristPanelModel): boolean {
+    const tk = vrTextKey();
+    if (tk !== this.lastTextKey) return true;
+    const surgePct = Math.max(0, Math.min(100, Math.round(model.surgeRatio * 100)));
+    if (surgePct !== this.lastSurgePct) return true;
+    if (model.surgeReady !== this.lastSurgeReady) return true;
+    if (model.paused !== this.lastPaused) return true;
+    if (model.highContrast !== this.lastHighContrast) return true;
+
+    let btnMask = 0;
+    for (let i = 0; i < WRIST_BUTTON_SPECS.length; i++) {
+      const b = model.buttons[i];
+      const code = b?.pressed ? 2 : b?.near ? 1 : 0;
+      btnMask |= code << (i * 2);
+    }
+    if (btnMask !== this.lastBtnMask) return true;
+
+    const zCount = Math.min(this.lastZoneClean.length, model.zones.length);
+    if (zCount !== this.lastZoneCount) return true;
+    let sealedMask = 0;
+    let activeIdx = -1;
+    for (let i = 0; i < zCount; i++) {
+      const z = model.zones[i];
+      const pct = Math.max(0, Math.min(20, Math.round(z.clean * 20)));
+      if (pct !== this.lastZoneClean[i]) return true;
+      if (z.sealed) sealedMask |= 1 << i;
+      if (z.active) activeIdx = i;
+    }
+    if (sealedMask !== this.lastZoneSealedMask || activeIdx !== this.lastZoneActiveIdx) return true;
+    return false;
+  }
+
+  /** Redraws the wrist canvas ONLY when its state has changed (zero allocations when unchanged). */
   paint(model: WristPanelModel): boolean {
-    const key = wristPanelKey(model);
-    if (key === this.lastKey) return false;
-    this.lastKey = key;
+    if (!this.isDirty(model)) return false;
+
+    this.lastTextKey = vrTextKey();
+    this.lastSurgePct = Math.max(0, Math.min(100, Math.round(model.surgeRatio * 100)));
+    this.lastSurgeReady = model.surgeReady;
+    this.lastPaused = model.paused;
+    this.lastHighContrast = model.highContrast;
+    let btnMask = 0;
+    for (let i = 0; i < WRIST_BUTTON_SPECS.length; i++) {
+      const b = model.buttons[i];
+      btnMask |= (b?.pressed ? 2 : b?.near ? 1 : 0) << (i * 2);
+    }
+    this.lastBtnMask = btnMask;
+    const zCount = Math.min(this.lastZoneClean.length, model.zones.length);
+    this.lastZoneCount = zCount;
+    let sealedMask = 0;
+    let activeIdx = -1;
+    for (let i = 0; i < zCount; i++) {
+      const z = model.zones[i];
+      this.lastZoneClean[i] = Math.max(0, Math.min(20, Math.round(z.clean * 20)));
+      if (z.sealed) sealedMask |= 1 << i;
+      if (z.active) activeIdx = i;
+    }
+    this.lastZoneSealedMask = sealedMask;
+    this.lastZoneActiveIdx = activeIdx;
+    this.lastKey = wristPanelKey(model);
     this.drawCount++;
 
     const g = this.g;

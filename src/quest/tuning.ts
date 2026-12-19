@@ -327,10 +327,10 @@ export const TUNING = defineTuning({
     reason: 'Roll angle of the held stick hand past which twisting the stick turns the cab.',
   },
   wristPanelLiftM: {
-    default: 0.045,
-    range: [0.02, 0.1],
+    default: 0.075,
+    range: [0.02, 0.12],
     unit: 'm',
-    reason: 'Offset of the wrist panel along the inner-wrist normal in metres so it clears the pilot glove.',
+    reason: 'Offset of the wrist panel along the inner-wrist normal in metres so it clears the pilot glove fingertips.',
   },
   // F2: hand brush strokes
   strokeCm: {

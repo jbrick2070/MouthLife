@@ -9,7 +9,12 @@ import {
 } from '../src/quest/input/grabStick';
 import { HAND_JOINT_NAMES, HAND_JOINTS } from '../src/quest/input/hands';
 import { createFingerOwnership, createPokeResult, createPokeState, stepOwnedPoke } from '../src/quest/input/poke';
-import { XR_BUTTON } from '../src/quest/input/QuestInput';
+import { ZoneSweeper } from '../scripts/quest/autopilot.mjs';
+import { CELL_SIZE } from '../src/config/gameConfig';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { QuestStage } from '../src/quest/stage/QuestStage';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { QuestInput, XR_BUTTON } from '../src/quest/input/QuestInput';
 import { InputRouter, type RouterFrameLike, type RouterInputSourceLike } from '../src/quest/input/router';
 import {
   createWristFacingState,
@@ -279,9 +284,9 @@ describe('D5: Stick roll twist and tool-hand quick-pinch floss vs hold-pinch scr
     const st = createToolPinchState();
     const out = createToolPinchResult();
 
-    // Quick pinch (0.12 s) with gap offered -> scrubs while held, fires floss on release!
+    // Quick pinch (0.12 s) with gap offered -> holds back scrub blip while under 0.25 s, fires floss on release!
     stepToolHandPinch(st, true, true, 0.12, out);
-    expect(out.scrub).toBe(true);
+    expect(out.scrub).toBe(false);
     expect(out.floss).toBe(false);
     stepToolHandPinch(st, false, true, 1 / 72, out);
     expect(out.scrub).toBe(false);
@@ -291,8 +296,9 @@ describe('D5: Stick roll twist and tool-hand quick-pinch floss vs hold-pinch scr
     stepToolHandPinch(st, false, true, 1 / 72, out);
     expect(out.floss).toBe(false);
 
-    // Quick pinch (0.10 s) WITHOUT gap offered -> NO floss on release.
+    // Quick pinch (0.10 s) WITHOUT gap offered -> scrubs immediately on frame 1, NO floss on release.
     stepToolHandPinch(st, true, false, 0.1, out);
+    expect(out.scrub).toBe(true);
     stepToolHandPinch(st, false, false, 1 / 72, out);
     expect(out.floss).toBe(false);
 
@@ -381,9 +387,10 @@ describe('D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, q
     expect(out.drive?.axes[3]).toBeLessThan(-0.85);
     expect(out.grab.twistAxis).toBe(1);
     expect(out.tool?.axes[2]).toBe(1);
-    expect(out.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+    // While gapOffered=true and under quickPinchSec, scrub is held back so quick pinch is pure floss on release.
+    expect(out.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(false);
 
-    // Release right-hand quick pinch (after ~4 frames = 0.056 s < 0.25 s) while gapOffered=true -> fires Floss once!
+    // Release right-hand quick pinch (after ~10 frames ~ 0.14 s < 0.25 s) while gapOffered=true -> fires Floss once!
     let flossFired = false;
     for (let i = 0; i < 16; i++) {
       const l = makeHandMock('left', { palmPos: stickRef, grabbing: true, rollRad: 0 });
@@ -404,10 +411,108 @@ describe('D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, q
     }
     expect(flossFired).toBe(true);
 
+    // Pinching with gapOffered=false scrubs immediately!
+    for (let i = 0; i < 16; i++) {
+      const l = makeHandMock('left', { palmPos: stickRef, grabbing: true, rollRad: 0 });
+      const r = makeHandMock('right', { palmPos: rightRef, pinching: true });
+      const comboFrame: RouterFrameLike = {
+        getPose: (sp, b) => l.fillFrame.getPose(sp, b) ?? r.fillFrame.getPose(sp, b),
+        fillPoses: (spaces, b, outBuf) => {
+          const first = spaces[0] as { name?: string };
+          return (l.source.hand as { get(k: string): unknown }).get(first?.name ?? '') === first
+            ? l.fillFrame.fillPoses!(spaces, b, outBuf)
+            : r.fillFrame.fillPoses!(spaces, b, outBuf);
+        },
+      };
+      router.beginFrame(1 / 72, true, calib);
+      router.setCabGrab(true, calib, stickPivot, leverPivot, false);
+      out = router.sample([l.source, r.source], comboFrame, {}, IDENTITY_MAT);
+    }
+    expect(out.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+
     // Confirm TUNING defaults for D5.
     expect(TUNING.wristShowSec.default).toBeCloseTo(0.3, 4);
     expect(TUNING.wristOffDeg.default).toBeCloseTo(60, 4);
     expect(TUNING.quickPinchSec.default).toBeCloseTo(0.25, 4);
     expect(TUNING.stickTwistDeg.default).toBeCloseTo(30, 4);
+  });
+
+  it('unlocks QuestInput.holdUntilNeutral on open tracked hands and seals Toronto District 1 at cab Cruise speed', () => {
+    const router = new InputRouter();
+    const input = new QuestInput();
+    input.setView('cab');
+    input.setCabHeading(0);
+    input.holdUntilNeutral();
+
+    // Open tracked hands during city play expose neutral pads -> QuestInput.holdUntilNeutral() clears immediately!
+    const lOpen = makeHandMock('left', { palmPos: { x: -0.4, y: 1.1, z: -0.34 }, grabbing: false });
+    const rOpen = makeHandMock('right', { palmPos: { x: 0.24, y: 1.3, z: -0.34 }, pinching: false });
+    const openFrame: RouterFrameLike = {
+      getPose: (sp, b) => lOpen.fillFrame.getPose(sp, b) ?? rOpen.fillFrame.getPose(sp, b),
+      fillPoses: (spaces, b, outBuf) => {
+        const first = spaces[0] as { name?: string };
+        return (lOpen.source.hand as { get(k: string): unknown }).get(first?.name ?? '') === first
+          ? lOpen.fillFrame.fillPoses!(spaces, b, outBuf)
+          : rOpen.fillFrame.fillPoses!(spaces, b, outBuf);
+      },
+    };
+    router.beginFrame(1 / 72, true, calib);
+    router.setCabGrab(true, calib, stickPivot, leverPivot, false);
+    const neutralOut = router.sample([lOpen.source, rOpen.source], openFrame, {}, IDENTITY_MAT);
+    expect(neutralOut.drive).not.toBeNull();
+    expect(neutralOut.tool).not.toBeNull();
+    input.sampleFrame({
+      drive: neutralOut.drive,
+      tool: neutralOut.tool,
+      keys: null,
+      head: null,
+      boardCentre: { x: 0, y: 0, z: 0 },
+      aim: null,
+      cabHeading: 0,
+      dt: 1 / 72,
+    });
+    expect(input.neutralWait).toEqual([]);
+
+    // Verify cab Cruise-speed sweep + Surge seals Toronto District 1 quickly (matches handsRound in smoke.mjs).
+    const stage = new QuestStage();
+    const city = stage.mount(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    const s = city.session;
+    const sweeper = new ZoneSweeper(
+      city.cartridge,
+      0,
+      () => ({ density: s.grid.density, gridW: s.grid.gridW, gridH: s.grid.gridH, cellSize: CELL_SIZE }),
+      { spacing: 1.6, margin: 0.55 },
+    );
+    let simSec = 0;
+    for (let f = 0; f < 60 * 140 && !s.sealedDistricts[0]; f++) {
+      const raw = sweeper.stick(s.probePos, { x: 1, z: 0 });
+      const sx = raw.x / 0.6;
+      const len = Math.hypot(sx, raw.y);
+      const k = len > 1 ? 1 / len : 1;
+      const fireSurge = s.surgeMeter >= 100;
+      input.sampleFrame({
+        drive: {
+          axes: [0, 0, sx * k, raw.y * k],
+          buttons: Array.from({ length: 6 }, () => ({ pressed: false, value: 0 })),
+        },
+        tool: {
+          axes: [0, 0, 0, 0],
+          buttons: Array.from({ length: 6 }, (_, i) => ({
+            pressed: i === 0 || (i === 5 && fireSurge),
+            value: i === 0 || (i === 5 && fireSurge) ? 1 : 0,
+          })),
+        },
+        keys: null,
+        head: null,
+        boardCentre: { x: 0, y: 0, z: 0 },
+        aim: null,
+        cabHeading: 0,
+        dt: 1 / 60,
+      });
+      s.step(1 / 60, input.command());
+      simSec += 1 / 60;
+    }
+    stage.dispose();
+    expect(s.sealedDistricts[0], `clean=${s.grid.getDistrictCleanRatio(0).toFixed(3)} at simSec=${simSec.toFixed(1)}`).toBe(true);
   });
 });

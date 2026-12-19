@@ -309,8 +309,9 @@ export function resetToolPinchState(state: ToolPinchState): void {
 
 /**
  * Tool-hand pinch mapper (D5):
- * - Holding pinch scrubs (`scrub = true`).
- * - Releasing a quick pinch (< `quickPinchSec`, 0.25 s) while a gap is offered fires Floss once (`floss = true`).
+ * - Holding pinch scrubs (`scrub = true`); when a gap is offered, holds back `scrub` until
+ *   `holdSec` exceeds `quickPinchSec` (0.25 s) so a quick pinch fires Floss cleanly without a scrub blip.
+ * - Releasing a quick pinch (<= `quickPinchSec`, 0.25 s) while a gap is offered fires Floss once (`floss = true`).
  */
 export function stepToolHandPinch(
   state: ToolPinchState,
@@ -329,7 +330,7 @@ export function stepToolHandPinch(
       state.holdSec = 0;
     }
     state.holdSec += safeDt;
-    out.scrub = true;
+    out.scrub = !gapOffered || state.holdSec > TUNING.quickPinchSec.value + 1e-9;
     return out;
   }
 

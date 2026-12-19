@@ -756,8 +756,22 @@ export class InputRouter {
     inOneHandedMode: boolean,
   ): void {
     const driveIsLeft = this.prefs.hand !== 'left';
+    const driveHasCtrl = driveIsLeft ? leftCtrlMat !== null : rightCtrlMat !== null;
     const toolHasCtrl = driveIsLeft ? rightCtrlMat !== null : leftCtrlMat !== null;
+    const driveHandState = driveIsLeft ? leftHandState : rightHandState;
     const toolHandState = driveIsLeft ? rightHandState : leftHandState;
+
+    // D5: When tracked hands are active during city play, expose neutral virtual pads even while
+    // open/relaxed so QuestInput.holdUntilNeutral() unlocks cleanly instead of locking out the
+    // player's first pinch or stick grab after resume/remount.
+    if (this.inCityPlay && !driveHasCtrl && driveHandState.tracked && !this.out.drive) {
+      this.drivePad.reset();
+      this.out.drive = this.drivePad;
+    }
+    if (this.inCityPlay && !toolHasCtrl && toolHandState.tracked && !this.out.tool) {
+      this.toolPad.reset();
+      this.out.tool = this.toolPad;
+    }
 
     // D5: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
     // during city play whenever no controller occupies the tool hand and palm isn't yielding to Quest's system gesture.
