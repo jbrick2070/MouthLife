@@ -328,7 +328,7 @@ describe('D2: HandTracker joints, pinch, grab, palm-to-head yield, One-Euro, and
     expect(rYield.rays).toHaveLength(1);
     expect(rYield.rays[0].selecting).toBe(false);
 
-    // Turn palm downward (> 45 deg from head) while still pinching -> palmYield false, handSelect true!
+    // Turning palm away while STILL holding a pinch that started under palmYield stays blocked until release!
     handPoses.set(
       wristSpace,
       buildHandTransforms({
@@ -339,9 +339,43 @@ describe('D2: HandTracker joints, pinch, grab, palm-to-head yield, One-Euro, and
       }),
     );
     router.beginFrame(1 / 72, true, head);
-    const rActive = router.sample([source], fake.frame, space, SCALED_RIG_MAT);
+    const rStillBlocked = router.sample([source], fake.frame, space, SCALED_RIG_MAT);
+    expect(rStillBlocked.hands.right.pinching).toBe(true);
+    expect(rStillBlocked.hands.right.palmYield).toBe(false);
+    expect(rStillBlocked.hands.right.pinchBlockedByYield).toBe(true);
+    expect(rStillBlocked.handSelect).toBe(false);
+
+    // Release pinch, then start a fresh pinch with palm facing away -> handSelect true!
+    handPoses.set(
+      wristSpace,
+      buildHandTransforms({
+        wrist: [0, 1.3, -0.3],
+        thumbTip: [0, 1.3, -0.4],
+        indexTip: [0, 1.35, -0.4],
+        palmNormal: palmFacingAway,
+      }),
+    );
+    for (let i = 0; i < 18; i++) {
+      router.beginFrame(1 / 72, true, head);
+      router.sample([source], fake.frame, space, SCALED_RIG_MAT);
+    }
+    handPoses.set(
+      wristSpace,
+      buildHandTransforms({
+        wrist: [0, 1.3, -0.3],
+        thumbTip: [0, 1.3, -0.4],
+        indexTip: [0, 1.308, -0.4],
+        palmNormal: palmFacingAway,
+      }),
+    );
+    let rActive = router.clear();
+    for (let i = 0; i < 18; i++) {
+      router.beginFrame(1 / 72, true, head);
+      rActive = router.sample([source], fake.frame, space, SCALED_RIG_MAT);
+    }
     expect(rActive.hands.right.pinching).toBe(true);
     expect(rActive.hands.right.palmYield).toBe(false);
+    expect(rActive.hands.right.pinchBlockedByYield).toBe(false);
     expect(rActive.handSelect).toBe(true);
     expect(rActive.rays[0].selecting).toBe(true);
     // Pads stay empty for hands until D5.

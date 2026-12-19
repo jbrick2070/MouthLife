@@ -86,6 +86,8 @@ export interface HandState {
   grabbing: boolean;
   /** True while the palm faces the player's head within `palmToHeadDeg` (Quest system gesture). */
   palmYield: boolean;
+  /** True when the current pinch began while `palmYield` was active; clears on pinch release. */
+  pinchBlockedByYield: boolean;
   /** 0..1 visual fade for the hand glove (fades out over `handLostLetGoSec` on tracking loss). */
   gloveAlpha: number;
   /** True for one frame when a hand returns after having lost tracking past `handLostLetGoSec`. */
@@ -261,6 +263,7 @@ function createPerHandSlot(hand: 'left' | 'right'): PerHandSlot {
       pinching: false,
       grabbing: false,
       palmYield: false,
+      pinchBlockedByYield: false,
       gloveAlpha: 0,
       justReturned: false,
       indexTip: createJointPose(),
@@ -340,6 +343,7 @@ export class HandTracker {
     st.pinching = false;
     st.grabbing = false;
     st.palmYield = false;
+    st.pinchBlockedByYield = false;
     st.gloveAlpha = 0;
     st.justReturned = false;
     clearSlotPoses(st);
@@ -391,20 +395,16 @@ export class HandTracker {
       return jointValid(t, JOINT_WRIST) && jointValid(t, JOINT_THUMB_TIP) && jointValid(t, JOINT_INDEX_TIP);
     }
 
-    // Fallback when a partial mock/frame lacks fillPoses: read only the 7 key joints into `transforms`.
+    // Fallback when a partial mock/frame lacks fillPoses: read only the 7 key joints into `transforms` (zero closures).
     t.fill(NaN);
-    const readOne =
-      typeof frame.getJointPose === 'function'
-        ? (sp: unknown) => frame.getJointPose!(sp, space)
-        : typeof frame.getPose === 'function'
-          ? (sp: unknown) => frame.getPose!(sp, space)
-          : null;
-    if (!readOne) return false;
+    const hasGetJointPose = typeof frame.getJointPose === 'function';
+    const hasGetPose = !hasGetJointPose && typeof frame.getPose === 'function';
+    if (!hasGetJointPose && !hasGetPose) return false;
     for (let k = 0; k < KEY_JOINTS.length; k++) {
       const idx = KEY_JOINTS[k];
       const sp = slot.jointSpaces[idx];
       if (!sp) continue;
-      const pose = readOne(sp);
+      const pose = hasGetJointPose ? frame.getJointPose!(sp, space) : frame.getPose!(sp, space);
       const mat = pose?.transform?.matrix;
       if (!mat) continue;
       const o = idx * 16;
@@ -442,6 +442,7 @@ export class HandTracker {
         st.pinching = false;
         st.grabbing = false;
         st.palmYield = false;
+        st.pinchBlockedByYield = false;
         st.gloveAlpha = 0;
         clearSlotPoses(st);
         return st;
@@ -452,6 +453,7 @@ export class HandTracker {
         st.pinching = false;
         st.grabbing = false;
         st.palmYield = false;
+        st.pinchBlockedByYield = false;
         st.gloveAlpha = 0;
         slot.wasLost = true;
         clearSlotPoses(st);
@@ -523,6 +525,7 @@ export class HandTracker {
     st.palm.valid = true;
 
     // Pinch hysteresis: thumb tip (joint 4) to index tip (joint 9), metres.
+    const prevPinching = st.pinching;
     const pinchDistM = dist3(st.thumbTip.position, st.indexTip.position);
     const pinchCloseM = TUNING.pinchCloseCm.value * 0.01;
     const pinchOpenM = TUNING.pinchOpenCm.value * 0.01;
@@ -575,6 +578,13 @@ export class HandTracker {
       }
     } else {
       st.palmYield = false;
+    }
+
+    // If a pinch starts under Quest's palm-to-head system gesture, keep it suppressed until released.
+    if (!st.pinching) {
+      st.pinchBlockedByYield = false;
+    } else if (!prevPinching && st.palmYield) {
+      st.pinchBlockedByYield = true;
     }
 
     return st;

@@ -530,6 +530,8 @@ export class InputRouter {
     this.out.controllerCount = 0;
     this.out.soloHand = null;
     this.out.handSelect = false;
+    this.handsOut.left.justReturned = false;
+    this.handsOut.right.justReturned = false;
     this.currentToolRay = null;
     return this.out;
   }
@@ -708,8 +710,10 @@ export class InputRouter {
     const headRef = this.hasHeadRef ? this.headRefScratch : null;
     const leftHandState = this.handTracker.update('left', leftHandSource, frame, space, headRef, this.frameDt);
     const rightHandState = this.handTracker.update('right', rightHandSource, frame, space, headRef, this.frameDt);
-    const leftHandSelecting = leftHandState.pinching && !leftHandState.palmYield;
-    const rightHandSelecting = rightHandState.pinching && !rightHandState.palmYield;
+    const leftHandSelecting =
+      leftHandState.pinching && !leftHandState.palmYield && !leftHandState.pinchBlockedByYield;
+    const rightHandSelecting =
+      rightHandState.pinching && !rightHandState.palmYield && !rightHandState.pinchBlockedByYield;
     this.out.handSelect = leftHandSelecting || rightHandSelecting;
 
     let leftHandRec: SourceRecord | null = null;
