@@ -7,6 +7,7 @@ import { FUTURE_CITY } from '../src/quest/testCity';
 import { buildMadeWorld, TABLE } from '../src/quest/madeWorld';
 import {
   applyRigPose,
+  cabLeanFromRaw,
   cabRigPose,
   cabToCartridge,
   cartridgeToRoom,
@@ -275,15 +276,19 @@ describe('D6: seatCalibration, standing/seated eye heights (1.1 m, 1.6 m, 1.9 m)
         expect(worldEye.y).toBeCloseTo(seatEye.y + offset, 6);
         expect(worldEye.z).toBeCloseTo(seatEye.z, 6);
 
-        // Lean is measured from raw (not offset calib): standing/sitting still gives 0 lean & 0 fade even at +-25 cm!
-        const lean = Math.hypot(raw.x - raw.x, raw.y - raw.y, raw.z - raw.z);
-        expect(lean).toBe(0);
-        expect(leanFade(lean)).toBe(0);
+        // Lean is measured from raw via cabLeanFromRaw (never from offset calib): staying at raw gives 0 lean & 0 fade even at +-25 cm!
+        const leanStill = cabLeanFromRaw({ x: raw.x, y: raw.y, z: raw.z }, raw);
+        expect(leanStill).toBe(0);
+        expect(leanFade(leanStill)).toBe(0);
+        // Contrast: had lean been measured from offset calib, +-0.25 m would already eat 0.25 m of margin.
+        expect(Math.abs(raw.y - c.y)).toBeCloseTo(Math.abs(offset), 6);
+        const leanForward = cabLeanFromRaw({ x: raw.x, y: raw.y, z: raw.z - LEAN_FADE_FULL_M }, raw);
+        expect(leanFade(leanForward)).toBe(1);
       }
 
       // Leaning past LEAN_FADE_START_M from raw still triggers leanFade cleanly.
-      expect(leanFade(LEAN_FADE_START_M - 0.01)).toBe(0);
-      expect(leanFade(LEAN_FADE_FULL_M)).toBe(1);
+      expect(leanFade(cabLeanFromRaw({ x: raw.x, y: raw.y, z: raw.z - (LEAN_FADE_START_M - 0.01) }, raw))).toBe(0);
+      expect(leanFade(cabLeanFromRaw({ x: raw.x, y: raw.y, z: raw.z - LEAN_FADE_FULL_M }, raw))).toBe(1);
     }
   });
 

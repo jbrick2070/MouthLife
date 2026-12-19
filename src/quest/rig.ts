@@ -301,6 +301,14 @@ export function seatCalibration(raw: Readonly<CabCalibration>, seatHeightM: numb
 }
 
 /**
+ * Pure D6 lean distance (metres) measured from the player's raw calibrated head pose (`calibRaw`),
+ * never from the seat-height-offset calibration, so adjusting seat height never eats lean margin.
+ */
+export function cabLeanFromRaw(viewer: Readonly<Vec3>, calibRaw: Readonly<CabCalibration>): number {
+  return Math.hypot(viewer.x - calibRaw.x, viewer.y - calibRaw.y, viewer.z - calibRaw.z);
+}
+
+/**
  * A heading in the sim's convention (radians; the direction is (cos h, sin h) in x/z, 0 = east, as
  * `probeFacingRad`) as a three.js yaw (rotation about +y; 0 faces −z, north).
  */

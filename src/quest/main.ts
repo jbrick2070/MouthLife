@@ -138,6 +138,7 @@ import {
   applyRigPose,
   CAB_METRES_PER_UNIT,
   cabEyeY,
+  cabLeanFromRaw,
   cabRigPose,
   cabSeatEyeXZ,
   cartridgeToRoom,
@@ -1655,7 +1656,14 @@ const overlay = new OverlayController({
     input.holdUntilNeutral();
     inputRouter.releaseLatches();
   },
-  resetSeat: () => onReferenceSpaceReset(),
+  resetSeat: () => {
+    if (renderer.xr.isPresenting) {
+      onReferenceSpaceReset();
+    } else {
+      cab.calibRaw = { ...PREVIEW_CALIB };
+      cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
+    }
+  },
   pulseUiTap: () => haptics.pulseUiTap(),
   shouldOfferOneHanded: () => !comfortPrefs.oneHanded && lastControllerCount === 1,
   getControlNames: () => activeControlNames(),
@@ -1908,9 +1916,6 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
     cab.graphics.framebufferScale = g.framebufferScale;
   }
   cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
-  if (viewSwitch.view === 'cab' && stage.city && !cab.needsCalib) {
-    syncCabRigForCalib(stage.city);
-  }
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
   panelClock = PANEL_REFRESH_SEC;
@@ -3123,7 +3128,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       panelClock = PANEL_REFRESH_SEC;
     }
     const v = pads.viewer;
-    cab.lean = inCab && v && !calibPending ? Math.hypot(v.x - cab.calibRaw.x, v.y - cab.calibRaw.y, v.z - cab.calibRaw.z) : 0;
+    cab.lean = inCab && v && !calibPending ? cabLeanFromRaw(v, cab.calibRaw) : 0;
     // The cab aims with the right controller's ray on the street; a floss press carries that aim only
     // when the reticle showed where it zips (else none, and the sim's smart aim decides).
     let aim = pads.aim;
