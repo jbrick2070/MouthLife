@@ -33,7 +33,15 @@ export const SUN_DEPTH_MATERIAL_OPTIONS = {
 export class SunShadowPass {
   private target: THREE.WebGLRenderTarget | null = null;
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, SUN_DEPTH_RANGE);
-  private readonly depthMat = new THREE.MeshBasicMaterial(SUN_DEPTH_MATERIAL_OPTIONS);
+  /**
+   * The same plain depth material once for each kind of mesh. Worn by unlike meshes in turn, a single one makes
+   * three.js look its shader up again at every change, several times a frame.
+   */
+  private readonly depthMats = {
+    single: new THREE.MeshBasicMaterial(SUN_DEPTH_MATERIAL_OPTIONS),
+    many: new THREE.MeshBasicMaterial(SUN_DEPTH_MATERIAL_OPTIONS),
+    manyColoured: new THREE.MeshBasicMaterial(SUN_DEPTH_MATERIAL_OPTIONS),
+  };
   private readonly snapped = new THREE.Vector3();
   /** The sun never turns, so its view's rotation and the inverse are worked out once. */
   private readonly toSunView = new THREE.Quaternion();
@@ -99,11 +107,17 @@ export class SunShadowPass {
       if (solid) {
         mesh.layers.enable(CASTER_LAYER);
         this.casters.push(mesh);
-      } else {
-        mesh.layers.disable(CASTER_LAYER);
       }
     }
     for (const child of node.children) this.tagCasters(child);
+  }
+
+  private depthMaterialFor(mesh: THREE.Mesh): THREE.Material {
+    const own = mesh.userData[SUN_DEPTH_MATERIAL] as THREE.Material | undefined;
+    if (own) return own;
+    const { instanceColor, isInstancedMesh } = mesh as THREE.InstancedMesh;
+    if (!isInstancedMesh) return this.depthMats.single;
+    return instanceColor ? this.depthMats.manyColoured : this.depthMats.many;
   }
 
   /**
@@ -144,7 +158,7 @@ export class SunShadowPass {
     // Each caster wears a depth-only material for this one draw, then gets its own back.
     for (const mesh of this.casters) {
       this.ownMaterials.push(mesh.material);
-      mesh.material = (mesh.userData[SUN_DEPTH_MATERIAL] as THREE.Material | undefined) ?? this.depthMat;
+      mesh.material = this.depthMaterialFor(mesh);
     }
     const prevTarget = renderer.getRenderTarget();
     try {
@@ -152,7 +166,11 @@ export class SunShadowPass {
       renderer.clear();
       renderer.render(scene, cam);
     } finally {
-      this.casters.forEach((mesh, i) => (mesh.material = this.ownMaterials[i]));
+      // Off the layer again too: one that is told to stop casting must not be left on it.
+      this.casters.forEach((mesh, i) => {
+        mesh.material = this.ownMaterials[i];
+        mesh.layers.disable(CASTER_LAYER);
+      });
       renderer.setRenderTarget(prevTarget);
     }
 
@@ -168,6 +186,6 @@ export class SunShadowPass {
 
   dispose(): void {
     this.disposeTarget();
-    this.depthMat.dispose();
+    for (const material of Object.values(this.depthMats)) material.dispose();
   }
 }

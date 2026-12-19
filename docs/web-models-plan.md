@@ -84,6 +84,23 @@ That first wait, once per install, has got about a second longer, so every endin
 city's name on the night sky (the grand ending: "Starlight Sparkle"), there in a quarter of a second, with the show
 fading in over it. Before, the last picture of the game stood still for as long as the set-up took.
 
+**Also for the next update: cooler, smoother stages.** Measured properly on the Pixel 8a (top quality, full clock, every
+frame forced to finish), a frame took the GPU 9.5 to 10.7 ms: 5.4 to 6.1 ms for the tooth and gum surface, 1.2 to
+1.7 ms for the sun shadows, about 1.7 ms for the ship, germs and crystals, and at most 0.5 ms for the city models.
+
+- The stage now draws its surface with a text of its own, made from the shared shader (`stageSurface.ts`): settings that
+  never change on a stage are built in, empty lists are skipped, and only the soft shadows on screen are sent (two to
+  eight of 16). That saves 1.9 and 0.8 ms. Compared pixel by pixel with the old one in five cities, three quality levels
+  and two zooms, the picture is the same: at most three colour values in a whole picture differ visibly. The shared
+  shader, which VR patches by its exact text, is untouched. If a line the new text needs is ever missing, the stage falls
+  back to the shared shader, and a test fails.
+- In play the frame rate is the same on a cool phone, but the GPU runs at 698 instead of about 800 MHz for it. On a hot
+  phone (38 to 39 °C) the gain was 1 to 6 frames a second, within what one run can tell.
+- Colony gems, springs and pickups cast a muddy sun shadow they were told not to: they were on the shadow's list from
+  the warm-up, before they were told. Fixed, with a test. The soft patch under them stays.
+- The script needs 2.6 instead of 2.8 ms a frame: no shader look-ups for unlike things sharing a depth material, and
+  each world's landmark colours are worked out once instead of every frame.
+
 ## 4. Limits
 
 - The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB
