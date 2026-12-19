@@ -1,5 +1,8 @@
 # MouthLife VR: full sprint plan
 
+**Version 7, 19 December 2026: section 16 is the plan for everything from G1 on.** Where it differs from the sections
+before it, section 16 wins. `docs/vr-patches/APPLY-V7.md` has the start message, the patches and the commands.
+
 Version 5, 17 December 2026, checked against `8d78c3d`; reviewed and rehearsed by the agent that will code it. It
 replaces the build order in `docs/vr-plan.md` §7. The budgets (§5), standards (§6) and look (§4) there still hold
 unless this plan says otherwise.
@@ -1786,3 +1789,361 @@ Standard, and whether wider rings in the flight feel better.
 | Unity or Unreal | The web reaches every headset with no install and shares the game's rules |
 | A store package | Web first; a later plan |
 | Voice control, screen reader in VR | WebXR offers neither today; recorded as not met in J2 |
+
+## 16. Version 7: the rest of the run in four batches
+
+Version 7, 19 December 2026. Claude and Codex Astra each planned it alone, then agreed on one; Astra and Fable
+reviewed the result. This section is the newest: where it differs from sections 1, 2, 12 to 15 or `docs/vr-patches/NOTE-models.md`, it wins. It starts
+at the first task that is not in the log (G1). Nothing before that is done again. The task texts and code notes in
+sections 11 to 13 still stand, with the changes in 16.5.
+
+**The idea.** Code task by task, as before: one commit and one Sonnet review each. Run the long browser checks four
+times in all instead of at every sprint end, from a copy of the repo, while the next task is being written.
+
+**Measured on this Mac, 19 December** (the code of sprint F with the two patches of step 0):
+
+| Check | Before | Now |
+| --- | --- | --- |
+| `smoke.mjs --dist-test`, whole | 48 to 53 min | **20 to 22 min** with `--jobs 2`: the same 480 named checks |
+| `smoke.mjs` on the dev server, whole | 50 min | **21 min** with `--jobs 2` |
+| All unit tests | | 23 s |
+| A whole gate (16.4) | about 70 min of parts by hand | **26 min** in one command |
+
+The G to J code notes were written from reading the code. Nobody has built or run them, nor the changes in 16.5.
+
+### 16.1 Older rules that change
+
+| Older text | Now |
+| --- | --- |
+| Rule 2, "Never push" | One push, at the very end (step 11). **None before it**: every push to `master` puts the public website live. Tag, rebase and force stay forbidden |
+| Rule 2, "in the order given" | The order of 16.3 |
+| Rule 3, the flat apps do not change | Stands until gate 3 has passed. Then step 8 may change the flat web game's files that 16.8 names. `native-apple/`, Android and Windows stay closed |
+| Rule 8, never make paid assets | As `NOTE-models.md` changed it (Meshy, through its script). Tatami on iDream is free and allowed too (16.7) |
+| Section 2, "After each sprint" and "Browser checks by task" | 16.2 to 16.4 |
+| Section 2, "Edit no file … while either runs" | Reviews, gates and the soak work in copies of their own. What you may do meanwhile is in 16.4 |
+| Section 2, "Never pull, fetch into, or merge `origin/master`"; J4's "For the owner, after the run" | That merge is done (`8a42f20`). Step 11 fetches once. Leave J4's merge steps out of the owner's file |
+| `NOTE-models.md`, "Don't add `src/assets/models/`" | Those files came with the merge. Read them there; never change them. Step 8 adds new files beside them |
+| G2, "no extra texture reads beyond A0's" and "One film read" | 16.5, G2: the plaque still reads its film once; enamel, gum and cab paint get one read each |
+| `AGENTS.md` rules on both editions and its Apple builds, for step 8 | The flat change is web only; log that the Apple app does not have it |
+
+**Every hard limit stays:** no check weakened, skipped or removed; at most 120 calls, 400,000 triangles and 56 programs;
+nothing compiled or uploaded in play; no memory made per frame; hand and head positions at most 1 s and never sent; no
+request off the device beyond the songs; under 3 flashes a second. Never touch `.claude/worktrees/apple-models`,
+`native-apple/`, `src/quest/assets/ride/`, `src/quest/assets/props/` or `FINALE_TIMES`.
+
+### 16.2 Each task
+
+1. Build it, with the tests it names and every note under it in sections 11 to 13 and 16.5.
+2. Quick checks, about two minutes: `node scripts/i18n-extract.mjs --set vr`, `npx tsc --noEmit`,
+   `npm run build:quest:test`, `npm run build:quest`, `npx vitest run`.
+3. Only if the task adds a browser round: run that round now,
+   `node scripts/quest/smoke.mjs --dist-test --only <round> --jobs 2`. The table in 16.3 says when the others run.
+4. Commit. Then start the review in the background and begin the next task **at once**:
+   `scripts/quest/sonnetQa.sh <task> <commit before the task> > /tmp/qa-<task>.log 2>&1 &`.
+   It reviews a copy, so you may edit, build and commit meanwhile. At most two reviews at a time.
+5. When it ends, check each finding in the code. Fix every real BLOCKER and MAJOR, and quick MINORs, as
+   `VR <task> QA: …`. After a BLOCKER or MAJOR, review again from the same base; at most three rounds. Exit 2 means no
+   review happened: run it once more, then log `QA NOT RUN` and name the task to the batch review.
+6. Log line, as before. A step of 16.3 is done only when every review in it has ended and its findings are answered.
+
+**A fix counts only when the check that failed has passed again.** In sprint F two checks failed, the glints were
+blamed and changed, and the log said "fixed" without running them. They still failed: the cause was the brush boom.
+
+**New browser rounds** go in as `await unit('<id>', …)` in both `runDev` and `runDistTest`; cab steps go into `CAB_STEPS`.
+In the built run `--only` takes round ids, `cab` for all of the cab's, and a cab step by its own name (`street`, `haze`,
+`life`); a name that picks nothing is an error. A new round runs in software until it has passed three times on the GPU
+and once in software on one commit; then its id may join `GPU_ROUNDS`. Never move a round to make it pass.
+
+### 16.3 The order
+
+Both reviewers asked for this: the taught first city (H4) and the first view of each city (G6) come early, and the small
+extras (G5, G7, I3) late. If the run stops after gate 2, the whole first visit is there.
+
+"Rounds" are run once, after the step's last commit, with `scripts/quest/gate.sh rounds <list>`: in a copy with its own
+build, so you can go on with the next task, its tests and builds included, unless the table says stop. They are an early
+look, so a busy Mac does little harm: a round that fails is run again by itself, and the gate decides. `ending` exists on
+the dev server alone: `node scripts/quest/smoke.mjs --only ending`. Minutes are estimates, except the measured checks.
+
+| Step | Work | At its end | Beside it | Min |
+| --- | --- | --- | --- | --- |
+| 0 | The two patches, then **F-close** (16.5) | Rounds `hands,q3c,iwer`; log entry: sprint F closed | Start every order of 16.7 on iDream | 40 |
+| 1 | **G1** | Rounds `vg1,citybudget,haze,life,street,prewarm`. Stop until they pass: the rest of G stands on this | Assets | 55 |
+| 2 | **G6, G2, H4, G3, G4** | After G2: rounds `gum,paint,street,prewarm`. At the end: translate, then **gate 1** | Write H1 during the gate | 150 |
+| 3 | **H1** | Rounds `flight,hands`, then `ending`. Stop until they pass | `sonnetQa.sh batch-1` | 45 |
+| 4 | **H2** | Rounds `home,hands,iwer,prewarm,uikit`, then `gate.sh gate dist parity`. Stop until they pass: H2 changes how every round starts | Review | 85 |
+| 5 | **H3, I1** | Translate, then **gate 2** | Write I2 during the gate | 80 |
+| 6 | **I2, I3, G5, G7** | Rounds `home,vg5,g4,budget,prewarm,iwer` | `sonnetQa.sh batch-2` | 95 |
+| 7 | **J1, J2, J3's code** | Translate, then **gate 3**: the flat game is still untouched here | Write J4 during the gate | 95 |
+| 8 | **J3's hour** (`gate.sh long`), from a copy | 3,600 s or more, every lap clean | `sonnetQa.sh batch-3`, the **2D true-up** (16.8) and its review. When the hour has ended: frame times, then **J4** with its result | 65 |
+| 9 | **Astra's QA** of the whole repo (16.9) | Its findings in a file | `gate.sh reference`: one browser, all software, nothing split | 55 |
+| 10 | Fix what is real, each with a test | `sonnetQa.sh batch-4`; the hour again if 16.5's J3 says so | | 45 |
+| 11 | Translate, `gate.sh final`, then push (16.10) | The website's own checks on GitHub pass | | 60 |
+
+**Batch reviews** use the commit before the batch as base: batch-1 the one before G1, batch-2 the one before H1, batch-3
+the one before I2, batch-4 the one before the true-up; name the last commit too when later work is already in:
+`sonnetQa.sh batch-1 <base>..<last>`. They run tests, so they start when the gate has ended, beside the next task.
+
+**Beside the hour** one build, one test run or one browser at a time is fine; no sweep. Time frames on the GPU only
+after it has ended.
+
+**Nothing is dropped unless the owner says so.** If they ask for a shorter run, leave out in this order, because players
+lose least that way: J1, G7, I3, then the 2D true-up.
+
+### 16.4 A gate
+
+```
+export PLAYWRIGHT_DIR=/Users/jab/stageforge-agents
+scripts/quest/gate.sh gate
+```
+
+It copies HEAD to a folder of its own, builds there, and runs: unit tests on this Node and on Node 20; `--dist`; the dev
+server's `ending` and `uikit`; the whole `--dist-test --jobs 2`; the web pages and `pagesCheck.mjs`;
+`webParity.mjs`. It ends in `GATE PASS` or names what failed. Logs are in `reports/vr-gate/`.
+
+- **While a gate runs** (`gate`, `final`, or parts of them) you may read, write code and write documents here. No `tsc`, unit tests, builds, browsers,
+  reviews or commits until it ends: the rounds, and `--dist` too, fail on a busy Mac. iDream's work goes on.
+- **Translate first** (section 2's Translate), and commit it, so the gate checks the final words.
+- **Rounds that fail are run once more alone by the sweep itself.** The last line then says "passed only alone in
+  software". The same round named there in two gates running is looked at, not waved through.
+- **A failure.** Find the commit: in a worktree of each task's commit, run
+  `smoke.mjs --dist-test --only <id> --jobs 2`. Fix it at HEAD as `VR batch-<n> QA: …`, pass that check, then run the
+  failed part whole again, by the name the gate printed: `scripts/quest/gate.sh gate sweep`, `… gate dist`. Log both. The next gate runs everything.
+- **`scripts/quest/smokeChecks.json`** holds the name of every check. One that stops running is a failure. The gate adds
+  new names after a pass: commit the file with the log. A check's name never changes: add a new check beside it. If one
+  really must go, take it out by hand with the reason in the commit message.
+- **`--only` and `--rounds` print PARTIAL.** They never stand in for a gate.
+
+### 16.5 Changes to the tasks
+
+**F-close** (new, small; its own commit and review). The open findings of sprint F, as the log's sprint-F row lists
+them, plus privacy and sprint D:
+- `gestures.ts`: `FlossPull` zeroes its `startDist` and `startDir*` when it fires or is cancelled; the one-handed pull is
+  measured relative to the head, with the same two-frame rule the strokes have since step 0's first patch; the
+  one-handed Full speed and a gap offer cannot both take the same squeeze; the start values still in the code move to
+  `tuning.ts`; the glints' `dirtyBins` start index moves on past slot 16.
+- **Rule 6.** `HandTrail` keeps old numbers in its arrays after a sample expires or `clear()` is called: zero the slot in
+  `prune` and the arrays in `clear` (only when there is something to clear). `grabStick.ts` keeps the place where a grip
+  began for as long as it is held: keep the stick's angle instead, or refresh the place so nothing is older than 1 s.
+  `hands.ts` keeps the joints, the fingertip places and the filters of a hand that was lost: zero them once it has been
+  gone for `handLostLetGoSec`, also when the player has changed to controllers. One finger can go unseen while the hand is
+tracked: zero its kept place and filter after 1 s too. Test all of it by reading the arrays.
+
+- **From sprint D's review**, which had never run (Claude ran it on 19 December: PASS, 0 BLOCKER, 0 MAJOR; log that too).
+  Check both, then fix: a card jumps between 0.65 m and 1.56 m each time hand tracking flickers (`handsActiveIn` in
+  `main.ts`), so wait a moment before leaving reach; `OverlayCard.hitTest` makes a new object every frame while a card is
+  open, so return the scratch one. Also show in a test that holding B for the one-handed pause does not close the pause
+  card it opens.
+
+**G1.** Adds one program (`quest-cab-city`). Do it alone, with ownership, cancelling, fallback, context loss and ten city
+changes in its tests, before any later task. Two notes there are wrong:
+- *Hiding does not save a program.* three.js compiles hidden meshes too. When a city is attached, take the drawn blocks'
+  batch out of the scene before the prewarm, and put it back only for the fallback.
+- *Do not add `'quest-cab-city'` to `G2_PROGRAM_MATERIALS`.* That list is part of a check's name. Add a check of its own.
+
+**G6** comes right after G1. New browser rounds written later then meet the final starting headings.
+
+**G2, with Tatami's relief** (tiles from 16.7). Order: thin, crack, lift and wet first, as written; relief second.
+- *Street.* The plaque branch and its single `textureGrad(uQuestFilm…)` stay exactly as they are; its `qfHeight` drives
+  cracks and lift. Clean enamel gets one read of `uQuestEnamelRelief` in the existing 'fine normal' block, on near,
+  level ground only, not in the museum look. Work out the gradients before the branch and use `textureGrad`. Add its own
+  count to `tests/questStreet.test.ts`; the film's count stays 1.
+- *Gum.* In `gumShader.ts`, one wall-projected read of `uQuestGumRelief` replaces the near fold's low `gnoise`; the noise
+  stays as the fallback when the tile did not load. The three stipple reads, the far skip and the glint fade stay.
+- *Cab paint.* In `patchMatcap`: pass the object-space position from the vertex shader, taken before any instance
+  transform; pick one plane by the larger part of the object normal; read `uQuestCabRelief` once; tilt the view-space
+  normal **after** `#include <normal_fragment_maps>` and before the matcap is looked up. `MATCAP_ANCHOR` is too late for
+  that. No `normalMap`, no new UVs (the livery has them), the same patched source on every paint material, and one new
+  cache key in place of `quest-cab-paint-1`. A uniform strength, 0 for the calibration pictures and gloves, keeps it one
+  program family. *Start values:* tile 0.12 m, strength 0.35 on gloss, 0.5 on satin, 0.6 on rubber;
+  enamel 0.5 tiles a unit at 0.5, gum 0.6 at 0.5. All in `tuning.ts`.
+- *All three.* 512 × 512, linear, repeating, mipmapped, under 60 KB each, in `src/quest/assets/street/` with their names
+  in `allowedFiles.mjs`, loaded and uploaded before the prewarm ends. Name the cab's tile in `main.ts`'s list of prewarm
+  textures: `prewarm.ts` cannot see a texture that only `onBeforeCompile` knows. Dispose each once. Offline they come
+  from the cache like the rest.
+- *Done when* programs are the same as before G2, calls the same, 0 uploads after the prewarm, the same spot looks
+  better with relief than without in two cities and in the cab (pictures kept), and a tile that fails to load leaves
+  today's look.
+
+**G3.** `mouthModels.ts` tells enamel from gum by `vTint.g > 0.5`. Multiply the new darkening in **after** that test, or
+dark teeth turn into gum.
+
+**G4.** As `NOTE-models.md` section 3: the germ model replaces the plain balls and the drawn eyes. One normal-mapped,
+instanced program serves both germ copies, sugar and colonies: one new program in all. The rim, the blink and the
+stunned look are inputs of that program.
+
+**H1 also: bare hands in a flight** (about 25 minutes). A pinch starts the flight, but Skip and Still views answer only
+to controllers: in `main.ts`, `bHeld` and `xHeld` have no hand beside them. Make the two words on the plaque targets
+that a hand can point at and pinch (the plaque is 2.4 m away, too far to touch). Only a pinch that began after the plaque appeared counts, so the launch pinch
+cannot skip. Test in `hands`: start, Still views and Skip with no controller.
+
+**H4 also: the hands' own words** (10 minutes). `controlLabels.ts` knows only controllers, so a player with bare hands is
+told to press A to zip. Give it the input type, and say "Quick pinch" for hands, everywhere `activeControlNames` is
+used. Test that the words change when the input does.
+
+**G5.** The seal's light uses G1's own `step` and `district`. No new program.
+
+**H2.** Pins use the instanced basic material the table's particles have; cards use `WorldPanel`'s. The release check
+(`--dist`) must go in once the player's way, with no test hook: IWER from the outside, Enter VR, Home, a city, back to
+Home. The prologue does not exist yet: H3 adds it and its Skip to that check. Three additions, about 55 minutes:
+- *Bare hands outside the cab.* The wrist panel and the dash buttons work only in the cab (`inCab` in `main.ts`), so at
+  the table, where Reduce Motion starts, bare hands have no Pause and no way back. Give the table Pause and Back to the
+  cab as two `WorldPanel` buttons, shown while hands are in use. Test both in `hands`.
+- *Pins far enough apart.* New Orleans and Houston are 2.6 cm apart on a 0.32 m globe, inside one hit radius. Station
+  Aurora is in orbit: show it as a small station above the globe. Test that every target is at least 7 cm from the next.
+- *Reach.* A comfort setting, Normal or Near. Near brings cards, globe and crystal to 0.5 m for shorter arms or a tight
+  seat (`cardReachM` is 0.65). The dash does not move; its buttons are on the wrist panel too.
+
+Log the script size of `build:quest` for H1, H2 and H3 each.
+
+**H3** also extends H2's release check: the first Enter VR opens the prologue, Skip leads Home.
+
+**H3, I1, H4.** Samples and shelf stars use the cab's satin paint; the ghost glove uses D4's see-through glove material.
+No new programs.
+
+**I2.** Move the test bot first, in its own commit, and see `tests/questCityRoutes.test.ts` pass unchanged.
+
+**J2.** The gesture test also reads `HandTrail`'s arrays after a second without pushes, and `grabStick.ts`'s kept values.
+
+**J3.** Round id `long`, added with `await askedUnit('long', …)` in `runDistTest` only, so that no whole run makes it. The
+runner gives it the GPU and 110 minutes and fails it under 3,600 s. Run **one lap first** by itself
+(a `LONG_LAPS=1` setting read by the round): `QuestStage.unmount()` frees materials, so program ids may change for good
+reasons, and that must be settled before the hour. Compare program names and counts, not ids, if so, and say it in the
+log. Then `scripts/quest/gate.sh long`. **Run the hour again** if any commit after it changes: mounting, disposal,
+loading or cancelling; geometry, materials, textures, shaders, the prewarm or pools; sounds, listeners or timers; VR
+session, rig or input lifetimes; shared code, build settings or assets those use; or the round itself. Documents, tests
+of other things and flat-only files need no second hour. If unsure, run it.
+
+**J4.** Without its "For the owner, after the run" merge. Write it during gate 3 and commit it after J3.
+
+### 16.6 Shader programs: 52 of 56 today
+
+| Task | New | Because |
+| --- | --- | --- |
+| G1 | 1 | The buildings. The drawn blocks stay as the fallback and do not compile beside them |
+| G4 | 1 | One program for germs, sugar and colonies |
+| G2, G3, G5, G6, H1 to H4, I1 to I3, J1 | 0 | They change shaders that exist, or reuse materials named in 16.5 |
+| **Planned** | **54** | Two to spare |
+
+Log `drawBudget.programs` after every task that touches a material. At 55, stop and find what can be shared before going
+on. A material counts as shared only if three.js gives it the same key: instancing, vertex colours, maps, transparency
+and fog all change the key.
+
+### 16.7 Assets: order them all in step 0
+
+They are made on iDream (`ssh jeffr@10.55.0.1`) while you code, so no task waits for one. If something is not ready when
+its task comes, build the task with a plain stand-in and swap it before the next gate.
+
+| For | What | Made with | Size |
+| --- | --- | --- | --- |
+| G2 | `enamel_relief`, `gum_relief`, `cab_relief` tiles | Tatami, free | 512 px, under 60 KB each |
+| G4 | `vr_germ_light`, `vr_sugar_light`, `vr_colony_light` with 512 maps | Blender, from the originals in `meshy-raw-2026-12-17`, free | 900, 600, 500 triangles |
+| H2 | `vr_home_window`, `vr_home_bench`, `vr_home_lamp`, `vr_home_plant` | Meshy 7.5, 4 × 30 credits | 30,000 together with the shelf |
+| H3 | `vr_sample_gold`, `vr_sample_iron`, `vr_sample_quartz` | Meshy 7.5, 3 × 30 | 3,000 each |
+| I1 | `vr_trophy_shelf` | Meshy 7.5, 30 | in H2's 30,000 |
+| True-up | `toothbrush`, `floss_pick` for Brush-Along in the flat game | Meshy 7.5, 2 × 30 | 5,000 each |
+
+- **Meshy:** `NOTE-models.md` section 2 word for word: its script only, never the key, originals to a new dated folder on
+  iDream at once, checksums checked before anything is deleted here, each model logged with its task number, credits and
+  pictures. The ten models come to 300 credits. A second try for each still leaves about 1,900. Stop and tell the owner
+  under 150. Keep none that does not clearly win.
+  Start it with `zsh /Users/jab/stageforge-agents/meshy-pilot/scripts/meshy-prop.sh <id> 0`; the file is not executable.
+- **Converting.** The command line of `convertProps.mjs` knows only the old props and writes into
+  `src/quest/assets/props/`, which is closed. Use its exported `convert()` and `webpOf()`, as for the `vr_cab_*` files,
+  and write to `src/quest/assets/vr/` (the true-up's to `src/assets/models/props/`).
+- **Normal pictures.** No script makes them yet: `finish_prop.py` bakes colour only. Write one small Blender script,
+  `scripts/quest/bakeNormals.py`: Cycles, bake type NORMAL in tangent space, from the original onto the light copy, a
+  small cage, 512 pixels, no colour space. Try it on the germ first and hold it beside `germ_normal.webp`: if bumps look
+  like dents, the green channel is upside down.
+- **Tatami:** `scripts/quest/relief/relief.sh <picture> <name>` does all of it in about two minutes a tile: it
+  sends the picture to iDream, runs Tatami, packs tilt and height as `plaque_film.webp` is packed, and writes
+  `assets-src/vr/street/<name>.png` and `src/quest/assets/street/<name>.webp`. Tried on 19 December with
+  `plaque_reference.jpg`: it gives the shipped plaque tile again. Make each reference picture first with your image tool:
+  1024 × 1024, seen straight from above, even light, no shadow from one side, no text, nothing in the middle that the eye
+  would see repeat. *Enamel:* smooth pearl with fine ripples along one direction and a few shallow pits. *Gum:* wet pink
+  with soft orange-peel dimples. *Cab:* sprayed toy paint with fine orange peel and a few hairline scratches. The script
+  prints how well the tile meets itself ("seams": under 1.5 is clean) and that tilt and height agree (red near −0.9, green
+  near +0.9; other signs mean the shader's signs must be turned). Look at each tile laid 3 × 3 before using it.
+- Add every file kept to `docs/vr-assets.md` with its source and licence. Files of the Quest edition also go into
+  `allowedFiles.mjs`; files of the flat game alone do not.
+
+### 16.8 The 2D true-up (step 8, after gate 3 has passed)
+
+The flat **web** game gets the new relief and the missing models. Its rules, scores, text, saves and Sync Codes do not
+change.
+
+**What is missing there** (checked on 19 December): HYDRA-1, the germs, sugar, colonies, cities and street props are
+already Meshy models. The **toothbrush and the floss pick of Brush-Along** are still boxes and capsules
+(`src/engine/render/PacerPropRig.ts`), and the enamel and gums have no relief.
+
+1. **Toothbrush and floss pick.** Two Meshy models in the toy style of the others, up to 5,000 triangles each, with a 1024
+   colour and a 512 normal picture, as `.mlp` and `.webp` in `src/assets/models/props/`, loaded as `SpriteModels` loads its
+   own. They fill the boxes of the drawn parts: the same axes (brush: bristles down −Y, handle along +Z; floss: strand along
+   X, +Y out of the gap), the bristles' lower edge and the strand exactly where they are now, the same scales. `update`,
+   the poses, `contactWorldPos` and `cameraContactLocal` do not change; `tests/pacerProps.test.ts` passes as it is. The
+   bristles stay a separate part or a vertex colour, so they read as bristles close up.
+2. **Relief on enamel and gums.** The two G2 tiles, copied into `src/assets/models/relief/`. The text of
+   `EnamelBiophysicsMaterial.ts` belongs to both editions and VR patches it by its exact lines, so leave it alone. The same holds for every file both editions use. Put the
+   two reads in as edits of the same kind as `STAGE_SURFACE_EDITS` in `stageSurface.ts`, which makes the flat stage's own
+   text and falls back to the shared one when a line is not found. The gums have a shader of their own, in
+   `CartridgeMeshBuilder.ts`, which VR patches too (`gumShader.ts`): leave that text alone as well, and make the flat stage's gum text from it with
+   edits of the same kind, applied where `SceneManager` applies the others. Two reads at most, on near ground only, none on the low
+   quality level (`uDetail` 0). The big mouth of Brush-Along gets the same only if it clearly looks better.
+3. **Both** load after the stage shows, never hold up a start, and leave today's look if a file fails or on the low level.
+   New files together at most 1.5 MB. They go through the precache as the other models do.
+4. **Show it.** Pictures before and after, side by side, in the real view: all five cities, Brush-Along on upper and lower
+   teeth, floss, phone and wide window. What does not clearly win is not used.
+5. **Checks.** Unit tests; `npm run build`; `npm run build:pages` and `pagesCheck.mjs`; the flat
+   game's own browser look at 390 × 844 and 1280 × 800 with no console error. No script
+   does that yet: write `scripts/web-models/trueupShots.mjs` with Playwright for the pictures of point 4, the console and, once
+   the hour has ended, the frame time on this Mac's GPU before and after. Over 1 ms slower: make it lighter.
+6. **The VR edition must not change,** or the hour has to run again. Proof: `npm run build:quest` just
+   before the first edit and again just before the commit (the same HEAD, so the same revision stamp) gives the same file
+   names in `dist-quest/assets/`, which carry their hashes.
+7. **Parity starts again here.** In a commit after the true-up's, set `BASE` and `INDEX_BASE` in `webParity.mjs` to the
+   true-up's commit and empty no list. The log says: "before <hash>: the flat game was unchanged since 992085f (gate 3);
+   the true-up is the one intended change". If step 10 has to change the flat game too, set them again the same way.
+   `tests/questVrText.test.ts` keeps its 992085f: the words have not changed.
+
+### 16.9 Astra's QA and the fixes (steps 9 and 10)
+
+`docs/vr-patches/APPLY-V7.md` has the command and the question. Astra reads a copy, changes nothing, and returns
+findings with the exact fix for each. For every finding: check it in the code; if it is real, fix it with a test that
+fails without the fix; if not, answer it in the log with file and line. BLOCKER and MAJOR must all be closed. Then send
+Astra the fixes alone, once, and close what it still holds against them.
+
+### 16.10 The push (step 11)
+
+Only after `GATE PASS: final`. After the gate only the log and `smokeChecks.json` may change:
+`git diff --name-only <gate commit>..HEAD` names nothing but `docs/vr-build-log.md` and `scripts/quest/smokeChecks.json`.
+
+1. `git status` is clean; no `mouthlife-*` worktree is left over; `git log origin/master..HEAD` shows only this run's
+   commits; `git diff --stat origin/master..HEAD` names no closed folder, key or file over 5 MB.
+2. `git fetch origin master`, then `git merge-base --is-ancestor origin/master HEAD`. If that fails, someone has pushed:
+   `git merge origin/master` (never rebase), then the final gate again.
+3. `git push origin master`. One branch, one push, no force.
+4. `git ls-remote origin master` equals HEAD. Then watch the website's run:
+   `gh run watch --exit-status "$(gh run list --workflow deploy-pages.yml --commit "$(git rev-parse HEAD)" --limit 1 --json databaseId --jq '.[0].databaseId')"`
+   (it takes a few seconds to appear).
+   If it fails, the site keeps its old version. Fix only what failed, run the final gate again and push that once. If it
+   fails again, stop and tell the owner.
+5. Delete nothing on GitHub. Send nothing to any store.
+
+### 16.11 What version 7 gives up, and what it does not
+
+| Before | Now | Given up |
+| --- | --- | --- |
+| Each task's browser groups | The rounds in 16.3, once per step | A break shows up to five tasks later; `--only` on each commit finds it |
+| A sprint-end sweep for G, H, I and J, plus a full dev run | Four gates, a final dev run, one unsplit reference run | Nothing: every check runs at every gate |
+| All software, one browser | The GPU for 24 of the 38 rounds, which give the same answers there; software for the rest | Small differences between a Mac GPU and software are caught by the reference run in step 9 |
+| Coding stops during reviews and sweeps | It goes on, from copies | A fix may land one commit later |
+
+**Time.** 18 tasks at the pace sprints D to F really had (15 to 25 minutes, more for G1, H2, H3 and I2), four gates, the
+hour, the QA and the fixes add up to **about 14 hours**, 90 minutes of them for the
+additions in 16.5. Eleven is possible if the reviews send little back. Six is not, with one coder and every check kept.
+
+### 16.12 To resume after a stop
+
+As section 2 says, with these additions: the log says which step of 16.3 you are in; a gate, soak or review that was
+running counts as not run; remove left-over `mouthlife-qa-*`, `mouthlife-gate-*` and `mouthlife-parity-*` worktrees with
+`git worktree remove --force`, never `apple-models`. At each step's end, write `VR log: step <n>` with the gate's last
+line, so the next run can start from it.

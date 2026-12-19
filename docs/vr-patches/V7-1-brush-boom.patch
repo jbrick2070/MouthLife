@@ -1,0 +1,298 @@
+From 1c4eff4e0807304f373dbbef74d494c2845664d4 Mon Sep 17 00:00:00 2001
+From: Jeffrey Brick <jbrick2070@gmail.com>
+Date: Sat, 19 Dec 2026 13:35:20 -0800
+Subject: [PATCH 1/2] VR F2 QA: turning or leaning only the head is no brush
+ stroke and does not swing the boom; a frozen test picture freezes the brush
+ too
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/quest/input/gestures.ts | 82 +++++++++++++++++++++++++++----------
+ src/quest/main.ts           |  3 +-
+ tests/questGestures.test.ts | 61 ++++++++++++++++++++++++++-
+ 3 files changed, 122 insertions(+), 24 deletions(-)
+
+diff --git a/src/quest/input/gestures.ts b/src/quest/input/gestures.ts
+index 6451aa7d..d0372179 100644
+--- a/src/quest/input/gestures.ts
++++ b/src/quest/input/gestures.ts
+@@ -172,7 +172,8 @@ export function writeGestureHand(
+ }
+ 
+ /**
+- * Fixed ring of 128 cab-frame hand positions over arrays allocated once.
++ * Fixed ring of 128 hand positions over arrays allocated once: each sample as the stroke rules read it
++ * (relative to the head when there is one) and where the hand was in the cab's own frame.
+  * Drops every sample older than `HAND_MEMORY_SEC` (1 s) on every push and prune (Rule 6).
+  */
+ export class HandTrail {
+@@ -180,6 +181,9 @@ export class HandTrail {
+   private readonly xs = new Float64Array(TRAIL_CAP);
+   private readonly ys = new Float64Array(TRAIL_CAP);
+   private readonly zs = new Float64Array(TRAIL_CAP);
++  private readonly cabXs = new Float64Array(TRAIL_CAP);
++  private readonly cabYs = new Float64Array(TRAIL_CAP);
++  private readonly cabZs = new Float64Array(TRAIL_CAP);
+   private head = 0;
+   private tail = 0;
+   private count = 0;
+@@ -204,7 +208,7 @@ export class HandTrail {
+     }
+   }
+ 
+-  push(nowSec: number, x: number, y: number, z: number): void {
++  push(nowSec: number, x: number, y: number, z: number, cabX = x, cabY = y, cabZ = z): void {
+     this.prune(nowSec);
+     if (this.count === TRAIL_CAP) {
+       this.tail = (this.tail + 1) % TRAIL_CAP;
+@@ -214,6 +218,9 @@ export class HandTrail {
+     this.xs[this.head] = x;
+     this.ys[this.head] = y;
+     this.zs[this.head] = z;
++    this.cabXs[this.head] = cabX;
++    this.cabYs[this.head] = cabY;
++    this.cabZs[this.head] = cabZ;
+     this.head = (this.head + 1) % TRAIL_CAP;
+     this.count++;
+   }
+@@ -235,6 +242,18 @@ export class HandTrail {
+     return this.zs[(this.tail + index) % TRAIL_CAP];
+   }
+ 
++  cabXAt(index: number): number {
++    return this.cabXs[(this.tail + index) % TRAIL_CAP];
++  }
++
++  cabYAt(index: number): number {
++    return this.cabYs[(this.tail + index) % TRAIL_CAP];
++  }
++
++  cabZAt(index: number): number {
++    return this.cabZs[(this.tail + index) % TRAIL_CAP];
++  }
++
+   oldestAge(nowSec: number): number {
+     return this.count > 0 ? nowSec - this.ts[this.tail] : 0;
+   }
+@@ -301,7 +320,8 @@ export class StrokeBrush implements ResettableGesture {
+     }
+ 
+     // Express the tool hand relative to the live head pose (position & yaw) when available so
+-    // rocking, leaning, or turning the body never fabricates brush strokes.
++    // rocking, leaning, or turning the body never fabricates brush strokes. The cab-frame place goes in
++    // beside it: a stroke has to move the hand in both, so turning only the head is no stroke either.
+     let sx = tool.x;
+     let sy = tool.y;
+     let sz = tool.z;
+@@ -316,7 +336,7 @@ export class StrokeBrush implements ResettableGesture {
+       sz = s * dx + c * dz;
+     }
+ 
+-    this.trail.push(nowSec, sx, sy, sz);
++    this.trail.push(nowSec, sx, sy, sz, tool.x, tool.y, tool.z);
+     if (this.strokeEpochSec < nowSec - HAND_MEMORY_SEC || this.strokeEpochSec > nowSec) {
+       this.strokeEpochSec = this.trail.timeAt(0);
+     }
+@@ -355,31 +375,35 @@ export class StrokeBrush implements ResettableGesture {
+     const targetSpeed = active ? Math.min(fullSpeed, (this.cadenceHz / fullRate) * fullSpeed) : 0;
+     this.easeSpeedTo(targetSpeed, safeDt, fullSpeed, easeOutSec);
+ 
+-    // Boom sway follows the hand's relative motion (clamped to boomSwayMaxM),
+-    // keeping zero positions outside HandTrail and gently re-centring when the hand holds still.
++    // Boom sway follows the hand's motion in the cab (clamped to boomSwayMaxM), never more than it moved
++    // relative to the head: neither a turned head nor a leaning body swings the boom. It keeps zero
++    // positions outside HandTrail and gently re-centres when the hand holds still.
+     const n = this.trail.length;
+     if (n > 0 && swayMax > 0) {
+       let mx = 0;
+       let my = 0;
+       let mz = 0;
++      let cabMx = 0;
++      let cabMy = 0;
++      let cabMz = 0;
+       for (let i = 0; i < n; i++) {
+         mx += this.trail.xAt(i);
+         my += this.trail.yAt(i);
+         mz += this.trail.zAt(i);
++        cabMx += this.trail.cabXAt(i);
++        cabMy += this.trail.cabYAt(i);
++        cabMz += this.trail.cabZAt(i);
+       }
+       const inv = 1 / n;
+-      let ox = (sx - mx * inv) * SWAY_GAIN;
+-      let oy = (sy - my * inv) * SWAY_GAIN;
+-      let oz = (sz - mz * inv) * SWAY_GAIN;
+-      if (head && Math.abs(head.yaw) > 1e-6) {
+-        // Rotate head-stabilised sway back by +head.yaw into the cab's own frame.
+-        const c = Math.cos(head.yaw);
+-        const s = Math.sin(head.yaw);
+-        const rx = c * ox + s * oz;
+-        const rz = -s * ox + c * oz;
+-        ox = rx;
+-        oz = rz;
+-      }
++      let ox = tool.x - cabMx * inv;
++      let oy = tool.y - cabMy * inv;
++      let oz = tool.z - cabMz * inv;
++      const cabLen = Math.hypot(ox, oy, oz);
++      const headLen = Math.hypot(sx - mx * inv, sy - my * inv, sz - mz * inv);
++      const gain = SWAY_GAIN * (cabLen > headLen ? headLen / cabLen : 1);
++      ox *= gain;
++      oy *= gain;
++      oz *= gain;
+       const len = Math.hypot(ox, oy, oz);
+       if (len > swayMax) {
+         const s = swayMax / len;
+@@ -406,6 +430,12 @@ export class StrokeBrush implements ResettableGesture {
+     this.sway.z = 0;
+   }
+ 
++  /** How far the hand got in the cab's own frame between two samples, metres. */
++  private cabMove(from: number, to: number): number {
++    const t = this.trail;
++    return Math.hypot(t.cabXAt(to) - t.cabXAt(from), t.cabYAt(to) - t.cabYAt(from), t.cabZAt(to) - t.cabZAt(from));
++  }
++
+   private recentHandSpeed(nowSec: number): number {
+     const n = this.trail.length;
+     if (n < 2) return 0;
+@@ -417,7 +447,7 @@ export class StrokeBrush implements ResettableGesture {
+       const dt = nowSec - this.trail.timeAt(i);
+       if (dt >= 0.06 || i === 0) {
+         if (dt < 1e-4) return 0;
+-        return Math.hypot(lx - this.trail.xAt(i), ly - this.trail.yAt(i), lz - this.trail.zAt(i)) / dt;
++        return Math.min(Math.hypot(lx - this.trail.xAt(i), ly - this.trail.yAt(i), lz - this.trail.zAt(i)), this.cabMove(i, lastIdx)) / dt;
+       }
+     }
+     return 0;
+@@ -468,8 +498,12 @@ export class StrokeBrush implements ResettableGesture {
+         const lz = pz - az;
+         const dot = (lx * bx + ly * by + lz * bz) / (peakDist * backDist);
+         if (dot < reverseDot) {
+-          this.strokeEpochSec = this.trail.timeAt(peakIdx);
+-          return true;
++          // The head turned or leaned and the hand did not: start afresh from that turn, with no stroke.
++          const moved = this.cabMove(startIdx, peakIdx) >= strokeMinM;
++          if (!moved || this.cabMove(peakIdx, n - 1) >= revConfirmM * 0.5) {
++            this.strokeEpochSec = this.trail.timeAt(peakIdx);
++            return moved;
++          }
+         }
+       }
+     }
+@@ -494,6 +528,8 @@ export class StrokeBrush implements ResettableGesture {
+     let prevUy = 0;
+     let prevUz = 0;
+     let pathLen = 0;
++    let cabPathLen = 0;
++    let vertex = cStart;
+     let turnX = 0;
+     let turnY = 0;
+     let turnZ = 0;
+@@ -510,6 +546,8 @@ export class StrokeBrush implements ResettableGesture {
+       const uy = sy * inv;
+       const uz = sz * inv;
+       pathLen += segLen;
++      cabPathLen += this.cabMove(vertex, i);
++      vertex = i;
+       if (hasPrevDir) {
+         const cx = prevUy * uz - prevUz * uy;
+         const cy = prevUz * ux - prevUx * uz;
+@@ -533,7 +571,7 @@ export class StrokeBrush implements ResettableGesture {
+       vz = this.trail.zAt(i);
+     }
+ 
+-    if (pathLen >= circleMinM && Math.hypot(turnX, turnY, turnZ) >= circleTurnRad) {
++    if (pathLen >= circleMinM && cabPathLen >= circleMinM * 0.5 && Math.hypot(turnX, turnY, turnZ) >= circleTurnRad) {
+       this.strokeEpochSec = nowSec;
+       return true;
+     }
+diff --git a/src/quest/main.ts b/src/quest/main.ts
+index 641e3958..e75dba9c 100644
+--- a/src/quest/main.ts
++++ b/src/quest/main.ts
+@@ -3354,7 +3354,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
+       finaleSession.isActive ||
+       session.probeZip !== null ||
+       cab.lean >= LEAN_FADE_START_M;
+-    gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked, gestureHead);
++    // The stroke's clock is renderNowSec: in a picture a test has frozen, neither strokes nor the boom's sway go on.
++    if (!visualsHeld) gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked, gestureHead);
+ 
+     const gapOfferedNow =
+       inCab &&
+diff --git a/tests/questGestures.test.ts b/tests/questGestures.test.ts
+index 1769c514..fd3dbbbf 100644
+--- a/tests/questGestures.test.ts
++++ b/tests/questGestures.test.ts
+@@ -387,7 +387,66 @@ describe('F2: StrokeBrush six traces at 72 Hz and 90 Hz', () => {
+     expect(turnBrush.brushSpeed).toBe(0);
+   });
+ 
+-  it('rotates head-stabilised boom sway back into the cab frame when the head is turned', () => {
++  it('turning or leaning only the head, with the hand held still, is no stroke and does not swing the boom', () => {
++    for (const hz of [72, 90]) {
++      const heads: Record<string, (t: number) => { x: number; y: number; z: number; yaw: number }> = {
++        'looks left and right': (t) => ({ x: 0, y: 0, z: 0, yaw: (Math.PI / 6) * Math.sin(2 * Math.PI * t) }),
++        'leans in and out': (t) => ({ x: 0, y: 0, z: 0.15 * Math.sin(2 * Math.PI * t), yaw: 0 }),
++        'rolls round': (t) => ({ x: 0.06 * Math.cos(7.2 * t), y: 0.06 * Math.sin(7.2 * t), z: 0, yaw: 0 }),
++      };
++      for (const [what, headAt] of Object.entries(heads)) {
++        const brush = new StrokeBrush();
++        const hand = handAt(0.1, -0.35, -0.35, false);
++        let strokes = 0;
++        let sway = 0;
++        let speed = 0;
++        for (let i = 0; i <= 3 * hz; i++) {
++          brush.step(1 / hz, i / hz, hand, true, false, headAt(i / hz));
++          while (brush.takeStroke()) strokes++;
++          sway = Math.max(sway, Math.hypot(brush.sway.x, brush.sway.y, brush.sway.z));
++          speed = Math.max(speed, brush.brushSpeed);
++        }
++        expect({ what, hz, strokes, speed, still: sway < 1e-9 }).toEqual({ what, hz, strokes: 0, speed: 0, still: true });
++      }
++    }
++  });
++
++  it('brushing while looking round counts the same strokes as brushing while looking ahead', () => {
++    const count = (hz: number, yawAt: (t: number) => number): number => {
++      const brush = new StrokeBrush();
++      const hand = handAt(0, -0.35, -0.35, false);
++      let strokes = 0;
++      for (let i = 0; i <= 4 * hz; i++) {
++        const t = i / hz;
++        hand.x = 0.07 * Math.sin(2 * Math.PI * t);
++        brush.step(1 / hz, t, hand, true, false, { x: 0, y: 0, z: 0, yaw: yawAt(t) });
++        while (brush.takeStroke()) strokes++;
++      }
++      return strokes;
++    };
++    for (const hz of [72, 90]) {
++      const ahead = count(hz, () => 0);
++      expect(ahead).toBe(8);
++      expect(Math.abs(count(hz, (t) => 0.35 * Math.sin(2 * Math.PI * 0.2 * t)) - ahead)).toBeLessThanOrEqual(1);
++    }
++  });
++
++  it('a hand that brushes after a look to the side is heard from its first strokes', () => {
++    const brush = new StrokeBrush();
++    const hand = handAt(0, -0.35, -0.35, false);
++    let strokes = 0;
++    for (let i = 0; i <= 72 * 2.5; i++) {
++      const t = i / 72;
++      // Half a second of looking left and back, then brushing at two reversals a second.
++      const yaw = t < 0.5 ? 0.4 * Math.sin(2 * Math.PI * t) : 0;
++      hand.x = t < 0.5 ? 0 : 0.06 * Math.sin(2 * Math.PI * (t - 0.5));
++      brush.step(1 / 72, t, hand, true, false, { x: 0, y: 0, z: 0, yaw });
++      while (brush.takeStroke()) strokes++;
++    }
++    expect(strokes).toBeGreaterThanOrEqual(3);
++  });
++
++  it('keeps the boom sway in the cab frame when the head is turned', () => {
+     const brush = new StrokeBrush();
+     const head = { x: 0, y: 0, z: 0, yaw: Math.PI / 2 }; // looking 90 deg left (-X)
+     const hand = createGestureHand();
+-- 
+2.54.0 (Apple Git-157)
+
