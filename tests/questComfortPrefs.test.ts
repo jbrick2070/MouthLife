@@ -151,6 +151,8 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'vignette',
       'glass',
       'ending',
+      'seatHeight',
+      'resetSeat',
       'musicVolume',
       'sfxVolume',
       'sound',
@@ -162,8 +164,6 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
     ]);
 
     const unwiredIds: SettingsRowId[] = [
-      'seatHeight',
-      'resetSeat',
       'mono',
     ];
     for (const id of unwiredIds) {
@@ -209,6 +209,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       | { target: 'sfxVolume' }
       | { target: 'finaleMode' }
       | { target: 'look' }
+      | { target: 'resetSeat' }
     > = {
       hand: { target: 'comfort', key: 'hand' },
       oneHanded: { target: 'comfort', key: 'oneHanded' },
@@ -220,6 +221,8 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       vignette: { target: 'comfort', key: 'vignette' },
       glass: { target: 'comfort', key: 'glass' },
       ending: { target: 'finaleMode' },
+      seatHeight: { target: 'comfort', key: 'seatHeightM' },
+      resetSeat: { target: 'resetSeat' },
       musicVolume: { target: 'musicVolume' },
       sfxVolume: { target: 'sfxVolume' },
       sound: { target: 'muted' },
@@ -239,6 +242,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
         let sfxVolume = 0.64;
         let finaleMode: FinaleViewMode = 'ride';
         let look: StageLook = 'classic';
+        let seatResets = 0;
 
         const ctrl = new OverlayController({
           card: {
@@ -285,6 +289,9 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
           exitFinaleKeepVictory: () => false,
           pressViewToggle: () => undefined,
           holdInputNeutral: () => undefined,
+          resetSeat: () => {
+            seatResets++;
+          },
           pulseUiTap: () => undefined,
           onStateChange: () => undefined,
         });
@@ -349,6 +356,14 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
           expect(muted).toBe(false);
           expect(musicVolume).toBe(0.35);
           expect(sfxVolume).toBe(0.64);
+          expect(look).toBe('classic');
+        } else if (spec.target === 'resetSeat') {
+          expect(seatResets).toBe(1);
+          expect(comfort.seatHeightM).toBe(0);
+          expect(muted).toBe(false);
+          expect(musicVolume).toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
+          expect(finaleMode).toBe('ride');
           expect(look).toBe('classic');
         } else {
           expect(look).toBe('museum');

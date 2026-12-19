@@ -404,6 +404,8 @@ describe('Victory screen model, input guard, and CityTransition', () => {
       'vignette',
       'glass',
       'ending',
+      'seatHeight',
+      'resetSeat',
       'musicVolume',
       'sfxVolume',
       'sound',

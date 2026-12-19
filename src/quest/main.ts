@@ -54,8 +54,10 @@ import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import {
   loadComfortPrefs,
   loadFinaleViewMode,
+  sanitizeSeatHeightM,
   saveComfortPrefs,
   saveFinaleViewMode,
+  seatHeightPrefLabel,
   SMOOTH_TURN_DEG_PER_SEC,
   snapDegreesFor,
   type FinaleViewMode,
@@ -144,6 +146,7 @@ import {
   fitTable,
   headingVector,
   previewFraming,
+  seatCalibration,
   standFor,
   wrapAngle,
   yawOf,
@@ -1009,6 +1012,8 @@ const qualitySelect = document.getElementById('quest-quality') as HTMLSelectElem
 const vignetteSelect = document.getElementById('quest-vignette') as HTMLSelectElement | null;
 const glassSelect = document.getElementById('quest-glass') as HTMLSelectElement | null;
 const endingSelect = document.getElementById('quest-ending') as HTMLSelectElement | null;
+const seatHeightInput = document.getElementById('quest-seat-height') as HTMLInputElement | null;
+const seatHeightValEl = document.getElementById('quest-seat-height-val') as HTMLElement | null;
 const textSizeSelect = document.getElementById('quest-text-size') as HTMLSelectElement | null;
 const highContrastBtn = document.getElementById('quest-high-contrast') as HTMLButtonElement | null;
 const captionsBtn = document.getElementById('quest-captions') as HTMLButtonElement | null;
@@ -1065,6 +1070,8 @@ function syncComfortControls(): void {
   if (qualitySelect) qualitySelect.value = comfortPrefs.quality;
   if (vignetteSelect) vignetteSelect.value = comfortPrefs.vignette;
   if (glassSelect) glassSelect.value = comfortPrefs.glass;
+  if (seatHeightInput) seatHeightInput.value = String(Math.round(comfortPrefs.seatHeightM * 100));
+  if (seatHeightValEl) seatHeightValEl.textContent = seatHeightPrefLabel(comfortPrefs.seatHeightM);
   if (textSizeSelect) textSizeSelect.value = String(comfortPrefs.textSize);
   if (languageSelect) languageSelect.value = comfortPrefs.language;
   if (hapticsBtn) {
@@ -1648,6 +1655,7 @@ const overlay = new OverlayController({
     input.holdUntilNeutral();
     inputRouter.releaseLatches();
   },
+  resetSeat: () => onReferenceSpaceReset(),
   pulseUiTap: () => haptics.pulseUiTap(),
   shouldOfferOneHanded: () => !comfortPrefs.oneHanded && lastControllerCount === 1,
   getControlNames: () => activeControlNames(),
@@ -1718,7 +1726,8 @@ const finaleSession = new FinaleSession({
 shell.setGlass(comfortPrefs.glass);
 const cab = {
   metresPerUnit: CAB_METRES_PER_UNIT,
-  calib: { ...PREVIEW_CALIB } as CabCalibration,
+  calibRaw: { ...PREVIEW_CALIB } as CabCalibration,
+  calib: seatCalibration(PREVIEW_CALIB, comfortPrefs.seatHeightM) as CabCalibration,
   /** A session's first cab frame takes the head's pose as the seat (Q3c adds a recenter). */
   needsCalib: false,
   heading: 0,
@@ -1898,6 +1907,10 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
     cab.graphics.detail = g.detail;
     cab.graphics.framebufferScale = g.framebufferScale;
   }
+  cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
+  if (viewSwitch.view === 'cab' && stage.city && !cab.needsCalib) {
+    syncCabRigForCalib(stage.city);
+  }
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
   panelClock = PANEL_REFRESH_SEC;
@@ -1929,6 +1942,10 @@ fullSpeedSelect?.addEventListener('change', () => {
 qualitySelect?.addEventListener('change', () => {
   const v = qualitySelect.value as QualityPref;
   if (v === 'standard' || v === 'high') applyComfortPrefs({ ...comfortPrefs, quality: v });
+});
+seatHeightInput?.addEventListener('input', () => {
+  const nextM = sanitizeSeatHeightM(Number(seatHeightInput.value) / 100);
+  applyComfortPrefs({ ...comfortPrefs, seatHeightM: nextM });
 });
 vignetteSelect?.addEventListener('change', () => {
   const v = vignetteSelect.value as VignettePref;
@@ -2077,7 +2094,10 @@ function putView(view: View, fromSwitch: boolean): void {
     cab.eyeY = null;
     cab.lastSeat = null;
     cab.needsCalib = renderer.xr.isPresenting;
-    if (!renderer.xr.isPresenting) cab.calib = { ...PREVIEW_CALIB };
+    if (!renderer.xr.isPresenting) {
+      cab.calibRaw = { ...PREVIEW_CALIB };
+      cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
+    }
     const city = stage.city;
     if (city) cab.motion.enter(city.session.probePos, city.session.probeZip !== null);
     input.setCabHeading(cab.heading);
@@ -2354,7 +2374,8 @@ function onSessionEnd(ended?: XRSession): void {
   const abortedTransition = cityTransition.isActive;
   cityTransition.reset();
   overlay.onSessionEnd(abortedTransition);
-  cab.calib = { ...PREVIEW_CALIB };
+  cab.calibRaw = { ...PREVIEW_CALIB };
+  cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
   cab.needsCalib = false;
   cab.eyeY = null;
   cab.lastSeat = null;
@@ -3039,7 +3060,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // blurred frame or tracking gap never consumes calibration early.
     if (presenting && viewer && !life.isStarting && life.visibilityState === 'visible') {
       if (inCab && cab.needsCalib) {
-        cab.calib = { ...viewer.calib };
+        cab.calibRaw = { ...viewer.calib };
+        cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
         cab.needsCalib = false;
         syncCabRigForCalib(city);
       } else if (!inCab && tablePose.needsCalib) {
@@ -3101,7 +3123,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       panelClock = PANEL_REFRESH_SEC;
     }
     const v = pads.viewer;
-    cab.lean = inCab && v && !calibPending ? Math.hypot(v.x - cab.calib.x, v.y - cab.calib.y, v.z - cab.calib.z) : 0;
+    cab.lean = inCab && v && !calibPending ? Math.hypot(v.x - cab.calibRaw.x, v.y - cab.calibRaw.y, v.z - cab.calibRaw.z) : 0;
     // The cab aims with the right controller's ray on the street; a floss press carries that aim only
     // when the reticle showed where it zips (else none, and the sim's smart aim decides).
     let aim = pads.aim;

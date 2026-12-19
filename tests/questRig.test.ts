@@ -7,19 +7,24 @@ import { FUTURE_CITY } from '../src/quest/testCity';
 import { buildMadeWorld, TABLE } from '../src/quest/madeWorld';
 import {
   applyRigPose,
+  cabRigPose,
+  cabToCartridge,
   cartridgeToRoom,
   cellAt,
   DRAWN_ACROSS_M,
   fitTable,
   previewFraming,
   roomToCartridge,
+  seatCalibration,
   standFor,
   TABLE_CLEARANCE_M,
   TABLE_RIM_M,
   tableCell,
+  type CabCalibration,
   type RigFit,
   type Vec3,
 } from '../src/quest/rig';
+import { LEAN_FADE_FULL_M, LEAN_FADE_START_M, leanFade } from '../src/quest/cockpit/comfort';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -237,5 +242,68 @@ describe('Toronto’s table', () => {
     expect(fit.table.width).toBeCloseTo(1.2, 9);
     expect(fit.table.depth).toBeCloseTo((1.1 * 46) / 78 + 0.1, 9);
     expect(standFor(fit, 1.6)).toEqual({ x: 0, y: 1.6, z: fit.table.depth / 2 + 0.45 });
+  });
+});
+
+describe('D6: seatCalibration, standing/seated eye heights (1.1 m, 1.6 m, 1.9 m), lean margin, and recentre persistence', () => {
+  const seatEye = { x: 7.22, y: 1.3, z: 16.0 };
+
+  it('frames 1.1 m, 1.6 m, and 1.9 m eye heights identically at offset 0 and shifts eye height by seatHeightM without eating lean margin', () => {
+    for (const rawEyeY of [1.1, 1.6, 1.9]) {
+      const raw: CabCalibration = { x: 0.12, y: rawEyeY, z: -0.08, yaw: 0.35 };
+
+      // Offset 0: exact match with raw calibration; real head lands on seatEye regardless of player height!
+      const c0 = seatCalibration(raw, 0);
+      expect(c0).toEqual(raw);
+      const pose0 = cabRigPose(seatEye, 0.2, c0, 1.0);
+      const worldEye0 = cabToCartridge(pose0, { x: raw.x, y: raw.y, z: raw.z });
+      expect(worldEye0.x).toBeCloseTo(seatEye.x, 6);
+      expect(worldEye0.y).toBeCloseTo(seatEye.y, 6);
+      expect(worldEye0.z).toBeCloseTo(seatEye.z, 6);
+
+      // With +0.15 m and -0.20 m seat height offsets: eye lands at seatEye.y + offset while lean from raw stays 0!
+      for (const offset of [0.15, -0.2, 0.25, -0.25]) {
+        const c = seatCalibration(raw, offset);
+        expect(c.x).toBe(raw.x);
+        expect(c.y).toBeCloseTo(raw.y - offset, 9);
+        expect(c.z).toBe(raw.z);
+        expect(c.yaw).toBe(raw.yaw);
+
+        const pose = cabRigPose(seatEye, 0.2, c, 1.0);
+        const worldEye = cabToCartridge(pose, { x: raw.x, y: raw.y, z: raw.z });
+        expect(worldEye.x).toBeCloseTo(seatEye.x, 6);
+        expect(worldEye.y).toBeCloseTo(seatEye.y + offset, 6);
+        expect(worldEye.z).toBeCloseTo(seatEye.z, 6);
+
+        // Lean is measured from raw (not offset calib): standing/sitting still gives 0 lean & 0 fade even at +-25 cm!
+        const lean = Math.hypot(raw.x - raw.x, raw.y - raw.y, raw.z - raw.z);
+        expect(lean).toBe(0);
+        expect(leanFade(lean)).toBe(0);
+      }
+
+      // Leaning past LEAN_FADE_START_M from raw still triggers leanFade cleanly.
+      expect(leanFade(LEAN_FADE_START_M - 0.01)).toBe(0);
+      expect(leanFade(LEAN_FADE_FULL_M)).toBe(1);
+    }
+  });
+
+  it('clamps extreme/non-finite offsets and preserves chosen height across a headset reference-space reset', () => {
+    const chosenOffset = 0.15;
+    // Before reset: seated at 1.1 m.
+    const before = seatCalibration({ x: 0, y: 1.1, z: 0, yaw: 0 }, chosenOffset);
+    expect(before.y).toBeCloseTo(0.95, 6);
+
+    // Player stands up to 1.9 m and triggers headset recentre (reset keeps chosenOffset!).
+    const afterRaw: CabCalibration = { x: 0.2, y: 1.9, z: -0.1, yaw: 0.5 };
+    const after = seatCalibration(afterRaw, chosenOffset);
+    expect(after.y).toBeCloseTo(1.75, 6);
+    const pose = cabRigPose(seatEye, 0, after, 1.0);
+    const worldEye = cabToCartridge(pose, { x: afterRaw.x, y: afterRaw.y, z: afterRaw.z });
+    expect(worldEye.y).toBeCloseTo(seatEye.y + chosenOffset, 6);
+
+    // Clamping & NaN safety.
+    expect(seatCalibration(afterRaw, 0.9).y).toBeCloseTo(afterRaw.y - 0.25, 6);
+    expect(seatCalibration(afterRaw, -0.9).y).toBeCloseTo(afterRaw.y + 0.25, 6);
+    expect(seatCalibration(afterRaw, NaN).y).toBeCloseTo(afterRaw.y, 6);
   });
 });

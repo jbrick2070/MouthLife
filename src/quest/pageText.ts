@@ -54,6 +54,7 @@ export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: '#quest-ending-label', kind: 'leadingText', english: 'Ending' },
   { selector: '#quest-ending option[value="ride"]', kind: 'text', english: 'Flight' },
   { selector: '#quest-ending option[value="lookouts"]', kind: 'text', english: 'Still views' },
+  { selector: '#quest-seat-height-label', kind: 'leadingText', english: 'Seat height' },
   // Sound
   { selector: '#quest-sound', kind: 'aria-label', english: 'Sound settings' },
   { selector: '#quest-sound-mute', kind: 'text', english: 'Sound: On' },

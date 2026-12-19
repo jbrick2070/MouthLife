@@ -281,6 +281,25 @@ export interface CabCalibration {
   yaw: number;
 }
 
+const SEAT_HEIGHT_LIMIT_M = 0.25;
+
+/**
+ * Pure D6 seat-height calibration: derives the effective cab calibration from the player's raw
+ * seated/standing eye pose (`raw`) and their chosen `seatHeightM` offset (metres, clamped to +-0.25 m).
+ * Lowering `calib.y` by `seatHeightM` raises the player's eye in the cockpit by `+seatHeightM` while
+ * keeping standing heights (1.1 m, 1.6 m, 1.9 m) identically framed; lean stays measured from `raw`.
+ */
+export function seatCalibration(raw: Readonly<CabCalibration>, seatHeightM: number): CabCalibration {
+  const rawOff = Number.isFinite(seatHeightM) ? seatHeightM : 0;
+  const clamped = Math.max(-SEAT_HEIGHT_LIMIT_M, Math.min(SEAT_HEIGHT_LIMIT_M, rawOff));
+  return {
+    x: raw.x,
+    y: raw.y - clamped,
+    z: raw.z,
+    yaw: raw.yaw,
+  };
+}
+
 /**
  * A heading in the sim's convention (radians; the direction is (cos h, sin h) in x/z, 0 = east, as
  * `probeFacingRad`) as a three.js yaw (rotation about +y; 0 faces −z, north).

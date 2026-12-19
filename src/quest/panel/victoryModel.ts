@@ -663,7 +663,7 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
       {
         id: 'seatHeight',
         label: 'Seat height',
-        wired: false, // wired in D6
+        wired: true,
         value: (ctx) => seatHeightPrefLabel(ctx.comfort.seatHeightM),
         apply: (s) => ({
           ...normalizeMutationBase(s),
@@ -674,7 +674,7 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
       {
         id: 'resetSeat',
         label: 'Reset my seat',
-        wired: false, // wired in D6
+        wired: true,
         value: () => 'Calibrate',
         apply: (s) => ({
           ...normalizeMutationBase(s),
