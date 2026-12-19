@@ -236,7 +236,9 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
     for (const group of visibleGroups) {
       for (let idx = 0; idx < group.rows.length; idx++) {
         const row = group.rows[idx];
-        let comfort: QuestComfortPrefs = { ...baseComfort };
+        const rowBaseComfort: QuestComfortPrefs =
+          row.id === 'resetSeat' ? { ...baseComfort, seatHeightM: 0.15 } : { ...baseComfort };
+        let comfort: QuestComfortPrefs = { ...rowBaseComfort };
         let muted = false;
         let musicVolume = 0.35;
         let sfxVolume = 0.64;
@@ -359,7 +361,8 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
           expect(look).toBe('classic');
         } else if (spec.target === 'resetSeat') {
           expect(seatResets).toBe(1);
-          expect(comfort.seatHeightM).toBe(0);
+          expect(comfort).toEqual(rowBaseComfort);
+          expect(comfort.seatHeightM).toBe(0.15);
           expect(muted).toBe(false);
           expect(musicVolume).toBe(0.35);
           expect(sfxVolume).toBe(0.64);

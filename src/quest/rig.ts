@@ -13,6 +13,7 @@
 
 import { CELL_SIZE } from '../config/gameConfig';
 import { countAlloc } from './allocCount';
+import { SEAT_HEIGHT_MAX_M, SEAT_HEIGHT_MIN_M } from './comfortPrefs';
 
 const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
@@ -281,17 +282,16 @@ export interface CabCalibration {
   yaw: number;
 }
 
-const SEAT_HEIGHT_LIMIT_M = 0.25;
-
 /**
  * Pure D6 seat-height calibration: derives the effective cab calibration from the player's raw
- * seated/standing eye pose (`raw`) and their chosen `seatHeightM` offset (metres, clamped to +-0.25 m).
- * Lowering `calib.y` by `seatHeightM` raises the player's eye in the cockpit by `+seatHeightM` while
- * keeping standing heights (1.1 m, 1.6 m, 1.9 m) identically framed; lean stays measured from `raw`.
+ * seated/standing eye pose (`raw`) and their chosen `seatHeightM` offset (metres, clamped to
+ * [SEAT_HEIGHT_MIN_M, SEAT_HEIGHT_MAX_M]). Lowering `calib.y` by `seatHeightM` raises the player's
+ * eye in the cockpit by `+seatHeightM` while keeping standing heights (1.1 m, 1.6 m, 1.9 m)
+ * identically framed; lean stays measured from `raw`.
  */
 export function seatCalibration(raw: Readonly<CabCalibration>, seatHeightM: number): CabCalibration {
   const rawOff = Number.isFinite(seatHeightM) ? seatHeightM : 0;
-  const clamped = Math.max(-SEAT_HEIGHT_LIMIT_M, Math.min(SEAT_HEIGHT_LIMIT_M, rawOff));
+  const clamped = Math.max(SEAT_HEIGHT_MIN_M, Math.min(SEAT_HEIGHT_MAX_M, rawOff));
   return {
     x: raw.x,
     y: raw.y - clamped,

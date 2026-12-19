@@ -678,7 +678,6 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
         value: () => 'Calibrate',
         apply: (s) => ({
           ...normalizeMutationBase(s),
-          comfort: { ...s.comfort, seatHeightM: 0 },
           command: 'resetSeat',
         }),
       },
