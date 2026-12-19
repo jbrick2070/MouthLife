@@ -165,6 +165,7 @@ import {
   type Vec3,
 } from './rig';
 import { CabAudioController, createQuestSoundEngine, type CabAudioStepInput } from './cabAudio';
+import { CockpitSound } from './cockpitSound';
 import { PlacedSoundPool } from './placedSound';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
 import { ScrubFeel } from './scrubFeel';
@@ -853,6 +854,7 @@ const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
 const streamMusic = readStreamMusic(import.meta.env.QUEST_STREAM_MUSIC);
 const soundEngine = createQuestSoundEngine(undefined, streamMusic, isBrowserOnline);
 const placedSound = new PlacedSoundPool(soundEngine);
+const cockpitSound = new CockpitSound(soundEngine);
 const cabAudio = new CabAudioController(soundEngine);
 cabAudio.setPlacement(placedSound, (p, out) => {
   const invScale = 1 / Math.max(1e-4, rig.scale.x);
@@ -1400,6 +1402,10 @@ function syncPause(): void {
   // The ending's own score plays through the same gate; the session ducks the city's music under it.
   const live = life.isPresenting && !systemPaused;
   cabAudio.setLive(live);
+  cockpitSound.setLive(live);
+  if (!live || settingsPaused || finaleSession.isActive) {
+    cockpitSound.setHumAllowed(false);
+  }
   if (live) {
     soundEngine.setPaused(settingsPaused);
     if (settingsPaused) soundEngine.stopScrub();
@@ -1703,7 +1709,10 @@ const overlay = new OverlayController({
       cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
     }
   },
-  pulseUiTap: () => haptics.pulseUiTap(),
+  pulseUiTap: () => {
+    haptics.pulseUiTap();
+    cockpitSound.tick();
+  },
   shouldOfferOneHanded: () => !comfortPrefs.oneHanded && lastControllerCount === 1,
   getControlNames: () => activeControlNames(),
   onPauseOpened: () => {
@@ -3045,6 +3054,7 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
   audioStepScratch.brushEligible = brushEligible;
   audioStepScratch.listenerPos = stepCtx.head ?? session.probePos;
   audioStepScratch.headRight = stepCtx.headRight;
+  audioStepScratch.bite = scrubFeel.bite;
   const newlyCleaned = cabAudio.afterStep(audioStepScratch);
   // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
   if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotion)) {
@@ -3328,15 +3338,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           if (id === 'pause') {
             dashPokePause = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           } else if (id === 'dye') {
             pendingPokeDye = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           } else if (id === 'surge' && surgeReady) {
             pendingPokeSurge = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           } else if (id === 'map') {
             dashPokeMap = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           }
         }
       }
@@ -3404,15 +3418,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           if (spec.id === 'dye') {
             pendingPokeDye = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           } else if (spec.id === 'surge' && surgeReadyWrist) {
             pendingPokeSurge = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           } else if (spec.id === 'map') {
             dashPokeMap = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           } else if (spec.id === 'pause') {
             dashPokePause = true;
             haptics.pulseUiTap();
+            cockpitSound.tick();
           }
         }
       }
@@ -3627,6 +3645,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (sharedCardPoke.justPressed && pokeCardRay) {
         cardPokeJustPressed = true;
         haptics.pulseUiTap();
+        cockpitSound.tick();
       }
     } else {
       resetPokeState(cardPokeLeft);
@@ -3703,6 +3722,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (extraBudgetGroup.parent !== hostScene) hostScene.add(extraBudgetGroup);
     }
     if (finaleScene) {
+      cockpitSound.setHumAllowed(false);
       if (TEST_HOOKS) {
         if (held.hideOverlay) shell.overlay.visible = false;
       }
@@ -3760,6 +3780,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         );
       }
       haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && !overlay.isOpen && scrubForStage, biteForStage);
+      const humLive =
+        inCab &&
+        presenting &&
+        !life.isPaused &&
+        !overlay.isOpen &&
+        !finaleSession.isActive &&
+        !simHeld &&
+        city.session.isRunning();
+      cockpitSound.setHumAllowed(humLive);
+      cockpitSound.setSpeed(humLive ? cab.lastSpeedMps : 0);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
       const recenterLevel = recenterFade.frame(frameDt, calibReady);

@@ -370,6 +370,55 @@ export const TUNING = defineTuning({
     unit: 's',
     reason: 'Duration in seconds to duck music under a captioned gameplay event so cues read clearly over songs.',
   },
+  // E4: cockpit engine hum, button tick, and brush bite pitch
+  cockpitHumBaseHz: {
+    default: 55,
+    range: [30, 120],
+    unit: 'Hz',
+    reason: 'Idle cockpit engine hum fundamental frequency in Hz.',
+  },
+  cockpitHumSpanHz: {
+    default: 40,
+    range: [0, 100],
+    unit: 'Hz',
+    reason: 'Additional cockpit hum pitch rise in Hz at full cab drive speed.',
+  },
+  cockpitHumMinGain: {
+    default: 0.012,
+    range: [0, 0.08],
+    unit: 'gain',
+    reason: 'Quiet cockpit engine hum gain at idle.',
+  },
+  cockpitHumMaxGain: {
+    default: 0.03,
+    range: [0, 0.12],
+    unit: 'gain',
+    reason: 'Cockpit engine hum gain at full cab drive speed.',
+  },
+  cockpitTickHz: {
+    default: 1800,
+    range: [600, 4000],
+    unit: 'Hz',
+    reason: 'Short tactile UI and dash button click tone frequency in Hz.',
+  },
+  cockpitTickMs: {
+    default: 25,
+    range: [8, 80],
+    unit: 'ms',
+    reason: 'Duration of the short tactile UI and dash button click in milliseconds.',
+  },
+  cockpitTickGain: {
+    default: 0.05,
+    range: [0, 0.2],
+    unit: 'gain',
+    reason: 'Peak gain of the tactile UI and dash button click into the effects bus.',
+  },
+  brushBiteDepth: {
+    default: 1.0,
+    range: [0, 2.0],
+    unit: 'scale',
+    reason: 'Scale on the up-to-300 Hz brush filter rise driven by active plaque removal bite.',
+  },
   // F2: hand brush strokes
   strokeCm: {
     default: 4,

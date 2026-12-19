@@ -210,6 +210,8 @@ export interface CabAudioStepInput {
   listenerPos: { readonly x: number; readonly z: number };
   /** Viewer's right axis in cartridge space (for head-relative germ pan). */
   headRight: Vec3;
+  /** Optional plaque-removal bite in [0, 1] from ScrubFeel (E4 brush pitch depth). */
+  bite?: number;
 }
 
 /**
@@ -239,6 +241,7 @@ export class CabAudioController {
     newlyCleaned: 0,
     cleanRatio: 0,
     brush: undefined,
+    bite: undefined,
   };
   readonly counters: CabAudioCounters = emptyCounters();
   /** Optional caption callback fired beside the six meaningful sound cues while live (C6). */
@@ -528,6 +531,7 @@ export class CabAudioController {
     scrub.newlyCleaned = newlyCleaned;
     scrub.cleanRatio = s.session.grid.getWorldCleanRatio();
     scrub.brush = s.session.hasHydroSonicUpgrade ? 'hydro-sonic' : s.session.hasBassUpgrade ? 'bass' : undefined;
+    scrub.bite = s.bite !== undefined ? s.bite * TUNING.brushBiteDepth.value : undefined;
     this.sound.updateScrub(scrub);
     if (active) {
       this.counters.scrubSteps++;

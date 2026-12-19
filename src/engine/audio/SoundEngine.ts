@@ -68,6 +68,8 @@ export interface ScrubState {
   newlyCleaned: number;
   cleanRatio: number;
   brush?: 'bass' | 'hydro-sonic';
+  /** Optional VR plaque-removal bite in [0, 1] (scaled by brushBiteDepth), raising scrub filter up to 300 Hz (E4). */
+  bite?: number;
 }
 
 export interface SoundEngineOptions {
@@ -136,6 +138,7 @@ export class SoundEngine {
   private lastScrubParamTime = -1;
   private lastScrubSpeed = -1;
   private lastScrubClean = -1;
+  private lastScrubBite = -1;
   private scrubDuckUntil = 0;
   onPrefsChanged: ((prefs: AudioPrefs) => void) | null = null;
 
@@ -1683,6 +1686,8 @@ export class SoundEngine {
     const wasActive = this.scrubWasActive;
     this.scrubWasActive = true;
     const speed01 = Math.max(0, Math.min(1, state.probeSpeed / 7));
+    const biteVal =
+      state.bite !== undefined && Number.isFinite(state.bite) ? Math.max(0, Math.min(2, state.bite)) : 0;
     const duckMult = now < this.scrubDuckUntil ? 0.24 : 1;
     // Cap scrub AudioParam writes to ~30 Hz (or immediate on start / meaningful change / seal duck)
     // to prevent piling up setTargetAtTime events across multi-step XR frames.
@@ -1692,15 +1697,21 @@ export class SoundEngine {
       now < this.scrubDuckUntil + 0.12 ||
       now - this.lastScrubParamTime >= 0.032 ||
       Math.abs(speed01 - this.lastScrubSpeed) >= 0.025 ||
-      Math.abs(state.cleanRatio - this.lastScrubClean) >= 0.025;
+      Math.abs(state.cleanRatio - this.lastScrubClean) >= 0.025 ||
+      Math.abs(biteVal - this.lastScrubBite) >= 0.025;
     if (needsParamWrite) {
       this.lastScrubParamTime = now;
       this.lastScrubSpeed = speed01;
       this.lastScrubClean = state.cleanRatio;
+      this.lastScrubBite = biteVal;
       const hydroSonic = state.brush === 'hydro-sonic';
       const brushTone = state.brush === 'bass' ? 720 : hydroSonic ? 1550 : 1000;
       this.scrubLfo.frequency.setTargetAtTime((hydroSonic ? 4.2 : 1.6) + speed01 * 5.5, now, 0.08);
-      this.scrubBp.frequency.setTargetAtTime(brushTone + speed01 * 800 + state.cleanRatio * 500, now, 0.08);
+      this.scrubBp.frequency.setTargetAtTime(
+        brushTone + speed01 * 800 + state.cleanRatio * 500 + biteVal * 300,
+        now,
+        0.08,
+      );
       this.scrubShimGain.gain.setTargetAtTime(0.06 + speed01 * 0.18, now, 0.08);
       this.scrubGain.gain.setTargetAtTime((0.32 + speed01 * 0.38) * duckMult, now, 0.05);
     }
