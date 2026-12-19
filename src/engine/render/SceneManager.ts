@@ -38,10 +38,11 @@ import {
   type CompanionToothFrame,
 } from './CartridgeMeshBuilder';
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
-import { EntityBatchRenderer } from './EntityBatchRenderer';
+import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from './EntityBatchRenderer';
 import { GlowPass } from './GlowPass';
 import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
+import { createStageSurface, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
@@ -90,6 +91,9 @@ export interface CompanionRayHit {
   normal: THREE.Vector3;
   toothIndex: number;
 }
+
+/** How long a fleck of foam shows, in seconds (the enamel shader's own number). */
+const FOAM_LIFE_SEC = 2.4;
 
 interface FoamSample {
   x: number;
@@ -221,6 +225,11 @@ export class SceneManager {
 
   // Bubbling foam trail samples behind recently scrubbed boundaries
   private foamSamples: FoamSample[] = [];
+  /** The foam that still shows, for the shader (which stops at the first empty place). */
+  private readonly liveFoam: FoamSample[] = [];
+  /** The enamel's cheaper twin for the city stage (stageSurface.ts), once this device has run it; null until then. */
+  private stageSurface: THREE.ShaderMaterial | null = null;
+  private readonly shadowsShown = Array.from({ length: MAX_CONTACT_SHADOWS }, () => new THREE.Vector3());
   private foamCursor = 0;
   private foamEmitTimer = 0;
 
@@ -486,6 +495,18 @@ export class SceneManager {
     this.applyQualityTier('medium');
     this.handleResize();
     this.prewarmShaders();
+    // After the first screen is up, so its shader takes nothing from the start.
+    window.setTimeout(() => void this.warmStageSurface(), 1200);
+  }
+
+  /** Compiles the stage's own surface shader in the background; a stage mounted before it is ready uses the shared one. */
+  private async warmStageSurface(): Promise<void> {
+    if (!this.webglAvailable || this.graphicsState !== 'ready') return;
+    const material = createStageSurface(this.enamelMat.material);
+    if (!material) return;
+    const stand = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    if (await warmObject(this.renderer, this.scene, this.camera, stand)) this.stageSurface = material;
+    else material.dispose();
   }
 
   /**
@@ -631,7 +652,7 @@ export class SceneManager {
 
     this.foamSamples = [];
     this.foamCursor = 0;
-    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
+    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material);
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
     // materials, so the VR edition, which builds the same stage, is unchanged.
@@ -889,7 +910,9 @@ export class SceneManager {
         this.foamSamples[this.foamCursor] = sample;
         this.foamCursor = (this.foamCursor + 1) % 12;
       }
-      this.enamelMat.setFoamSamples(this.foamSamples);
+      this.liveFoam.length = 0;
+      for (const foam of this.foamSamples) if (nowSec - foam.t <= FOAM_LIFE_SEC) this.liveFoam.push(foam);
+      this.enamelMat.setFoamSamples(this.liveFoam);
       this.enamelMat.setRipples([]);
       this.enamelMat.setSplats([]);
 
@@ -973,11 +996,6 @@ export class SceneManager {
       reducedMotion: this.reducedMotion,
       companionVisible: this.companionArch.group.visible || this.companionArch.upperGroup.visible,
     });
-    this.enamelMat.setContactShadows(
-      this.entityBatch.contactShadows,
-      isArcade ? this.entityBatch.contactShadowCount : 0
-    );
-
     this.updateCameraRig(
       frameDt,
       nowSec,
@@ -995,6 +1013,13 @@ export class SceneManager {
     const washTarget = pacer?.stage === 'mouthwashBonus' ? 1 : 0;
     this.rinseWash01 += (washTarget - this.rinseWash01) * (1 - Math.exp(-4 * frameDt));
     this.enamelMat.setRinseWash(this.rinseWash01, pacer?.mouthwashProgress01 ?? 0);
+    // once the camera stands where this frame is drawn from
+    this.enamelMat.setContactShadows(
+      this.shadowsShown,
+      isArcade
+        ? shadowsInView(this.entityBatch.contactShadows, this.entityBatch.contactShadowCount, this.camera, this.shadowsShown)
+        : 0
+    );
     this.updateSunShadow(stageShown);
     this.glow.strength = GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
     this.glow.prepare(this.renderer, this.scene, this.camera);
