@@ -18,6 +18,13 @@ export const GAUGES = { width: 0.21, height: 0.0788, px: 512, py: 192, azimuthDe
 export const DASH_TEXT_PX = { startPx: 68, minPx: 46, maxLines: 3 } as const;
 
 const BAR = { x: 22, y: 22, w: 980, h: 52, gap: 8 };
+/** Bar layout when the zone clean percentage (`{0}% clean` at >= 46 px) sits to the right on the bar row. */
+const BAR_WITH_PCT = { x: 22, y: 22, w: 636, h: 52, gap: 8 };
+/** Minimum font size for the F5 zone clean percentage line (keeps >= 14 mm cap height on dash). */
+export const DASH_ZONE_PCT_PX = 46;
+const DASH_ZONE_PCT_RIGHT_X = 1000;
+const DASH_ZONE_PCT_MID_Y = BAR.y + BAR.h / 2;
+const DASH_ZONE_PCT_MAX_W = DASH_ZONE_PCT_RIGHT_X - (BAR_WITH_PCT.x + BAR_WITH_PCT.w + 16);
 /** The goal line's box on the dash canvas, pixels. */
 export const DASH_TEXT_BOX = { x: 22, y: 92, w: 980, h: 248 } as const;
 const TEXT = DASH_TEXT_BOX;
@@ -109,7 +116,8 @@ export class DashPanel {
   /** Paints a model and gauges onto the canvases where they changed, shown or not (the prewarm paints before the first show). */
   paint(model: PanelModel, gauges: GaugeModel): void {
     const accent = model.accent ?? 'default';
-    const key = JSON.stringify([vrTextKey(), model.goal, model.goalEnglish, accent, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
+    const pct = model.zoneClean ? model.zoneClean.pct : -1;
+    const key = JSON.stringify([vrTextKey(), model.goal, model.goalEnglish, accent, pct, model.segments.map((s) => [Math.round(s.fill * 100), s.sealed, s.here, s.width.toFixed(3)])]);
     if (key !== this.drawnKey) {
       this.drawnKey = key;
       this.drawText(model);
@@ -132,7 +140,18 @@ export class DashPanel {
     const g = this.text.g;
     g.clearRect(0, 0, DASH.px, DASH.py);
     drawCard(g, DASH.px, DASH.py, model.accent);
-    drawZoneBar(g, model.segments, BAR);
+    const barRect = model.zoneClean ? BAR_WITH_PCT : BAR;
+    drawZoneBar(g, model.segments, barRect);
+    if (model.zoneClean) {
+      const label = vrT('{0}% clean', model.zoneClean.pct);
+      g.save();
+      g.font = `700 ${DASH_ZONE_PCT_PX}px ${PANEL_FONT}`;
+      g.fillStyle = '#99f6e4';
+      g.textAlign = 'right';
+      g.textBaseline = 'middle';
+      g.fillText(label, DASH_ZONE_PCT_RIGHT_X, DASH_ZONE_PCT_MID_Y, DASH_ZONE_PCT_MAX_W);
+      g.restore();
+    }
     const goalText = model.goal === model.goalEnglish ? vrT(model.goalEnglish) : model.goal;
     this.fit = fitDashText(panelText(goalText), TEXT.w, (text, px) => {
       g.font = `600 ${px}px ${PANEL_FONT}`;
@@ -190,7 +209,8 @@ export class DashPanel {
 
   /** Where the zone bar's segments, the goal line and the dials sit, as fractions of their panels (for the test hook). */
   boxes(): { segments: PanelBox[]; goal: PanelBox; dials: PanelBox[] } {
-    return { segments: barBoxes(this.model?.segments ?? [], BAR, DASH.px, DASH.py), goal: rectBox(TEXT, DASH.px, DASH.py), dials: DIALS.map((_d, i) => dialBox(i)) };
+    const barRect = this.model?.zoneClean ? BAR_WITH_PCT : BAR;
+    return { segments: barBoxes(this.model?.segments ?? [], barRect, DASH.px, DASH.py), goal: rectBox(TEXT, DASH.px, DASH.py), dials: DIALS.map((_d, i) => dialBox(i)) };
   }
 
   /** The goal line's drawn width at its fitted size (widest line), pixels, and the line's room. */

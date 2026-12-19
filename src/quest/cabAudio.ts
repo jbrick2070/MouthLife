@@ -69,6 +69,7 @@ export interface CabSound {
   playErosionWash(): void;
   playSynergyRankUp(rankIdx: number): void;
   playSmoothBaskSparkle(): void;
+  playGlassHarpNote?(step: number): void;
   playMissionEnd(won: boolean): void;
   isMuted(): boolean;
   setMuted(muted: boolean): void;
@@ -235,6 +236,7 @@ export class CabAudioController {
     | null = null;
   private captionDuckRemaining = 0;
   private captionDuckActive = false;
+  private patchNoteStep = 0;
   private readonly placedPosScratch = { x: 0, y: 0, z: 0 };
   private readonly districtCenterScratch = { x: 0, z: 0 };
   private readonly scrubScratch: ScrubState = {
@@ -572,7 +574,21 @@ export class CabAudioController {
     return newlyCleaned;
   }
 
+  /** F5: Plays one distinct rising glass-harp chime when a dirty plaque patch finishes cleaning. */
+  playPatchDone(pos?: { readonly x: number; readonly z: number }): void {
+    if (!this.live || !this.sound.playGlassHarpNote) return;
+    const step = this.patchNoteStep;
+    this.patchNoteStep = (this.patchNoteStep + 1) % 8;
+    const play = () => this.sound.playGlassHarpNote?.(step);
+    if (pos) {
+      this.playPlaced(pos, 0.55, 0.45, play);
+    } else {
+      play();
+    }
+  }
+
   resetCounters(): void {
     Object.assign(this.counters, emptyCounters());
+    this.patchNoteStep = 0;
   }
 }

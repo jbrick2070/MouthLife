@@ -24,6 +24,8 @@ export interface PanelModel {
   goalEnglish: string;
   /** Optional card border accent: gold during zone-seal celebrations, zip teal near interdental gaps. */
   accent?: PanelAccent;
+  /** F5: rounded clean percentage (0..100) for the zone HYDRA-1 is currently in. */
+  zoneClean?: { pct: number };
 }
 
 /** The goal line's input, as TelemetryHudOverlay builds it. */
@@ -55,11 +57,17 @@ export function panelModel(session: WorldSession, mode: 'ARCADE' | 'PULP_RESCUE'
   const spans = districts.map((d) => Math.max(0, d.bounds.maxX - d.bounds.minX));
   const total = spans.reduce((a, b) => a + b, 0) || 1;
   const goalEnglish = computeObjectiveBreadcrumb(objectiveInput(session, mode), false);
-  return {
+  const model: PanelModel = {
     segments: bar.map((seg, i) => ({ ...seg, width: spans[i] / total })),
     goal: t(goalEnglish),
     goalEnglish,
   };
+  if (here >= 0 && here < districts.length) {
+    model.zoneClean = {
+      pct: Math.min(100, Math.max(0, Math.round(session.grid.getDistrictCleanRatio(here) * 100))),
+    };
+  }
+  return model;
 }
 
 export interface TextFit {

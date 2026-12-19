@@ -37,6 +37,7 @@ interface CoarseBin {
   readonly cz: number;
   readonly cells: Int32Array;
   dirtyCount: number;
+  justFinished: boolean;
 }
 
 export interface DirtyPatchTarget {
@@ -122,6 +123,7 @@ export class DirtyPatchCache {
           cz: entry.sz / count,
           cells: Int32Array.from(entry.cells),
           dirtyCount: 0,
+          justFinished: false,
         });
       }
       this.binsByDistrict[di] = list;
@@ -134,21 +136,68 @@ export class DirtyPatchCache {
     return this.ready[districtIdx] === true;
   }
 
-  /** Recomputes dirty cell counts for every coarse bin in `districtIdx`. */
+  /** Recomputes dirty cell counts for every coarse bin in `districtIdx`, flagging newly cleaned bins (F5). */
   refreshDistrict(grid: DirtySearchGrid, districtIdx: number): void {
     const bins = this.binsByDistrict[districtIdx];
     if (!bins) return;
+    const wasReady = this.ready[districtIdx] === true;
     const cleanThresh = Math.fround(CLEAN_THRESHOLD);
     for (let i = 0; i < bins.length; i++) {
       const b = bins[i];
+      const prevDirty = b.dirtyCount;
       let dirty = 0;
       const cells = b.cells;
       for (let k = 0; k < cells.length; k++) {
         if (grid.density[cells[k]] > cleanThresh) dirty++;
       }
+      if (wasReady && prevDirty > 0 && dirty === 0) {
+        b.justFinished = true;
+      }
       b.dirtyCount = dirty;
     }
     this.ready[districtIdx] = true;
+  }
+
+  /**
+   * F5: Drains up to `max` coarse bins in `districtIdx` that transitioned from dirty to clean since
+   * the previous drain, writing their centroids into pre-allocated `out` slots. Returns count written.
+   */
+  drainFinished(districtIdx: number, out: Array<{ x: number; z: number }>, max: number): number {
+    const bins = this.binsByDistrict[districtIdx];
+    if (!bins || max <= 0) return 0;
+    const limit = Math.min(max, out.length);
+    let written = 0;
+    for (let i = 0; i < bins.length; i++) {
+      const b = bins[i];
+      if (!b.justFinished) continue;
+      b.justFinished = false;
+      if (written < limit) {
+        out[written].x = b.cx;
+        out[written].z = b.cz;
+        written++;
+      }
+    }
+    return written;
+  }
+
+  /**
+   * F5: Writes up to `max` currently dirty coarse-bin centroids in `districtIdx` into pre-allocated
+   * `out` slots (for last-bit soft glints). Returns count written.
+   */
+  dirtyBins(districtIdx: number, out: Array<{ x: number; z: number }>, max: number): number {
+    if (!this.isReady(districtIdx) || max <= 0) return 0;
+    const bins = this.binsByDistrict[districtIdx];
+    if (!bins) return 0;
+    const limit = Math.min(max, out.length);
+    let written = 0;
+    for (let i = 0; i < bins.length && written < limit; i++) {
+      const b = bins[i];
+      if (b.dirtyCount <= 0) continue;
+      out[written].x = b.cx;
+      out[written].z = b.cz;
+      written++;
+    }
+    return written;
   }
 
   /**

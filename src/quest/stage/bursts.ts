@@ -90,6 +90,98 @@ export function scrubFleckBurst(
   slot.b = fleckColor.b;
 }
 
+interface InternalParticlePool {
+  particles?: FleckSlot[];
+  particleCursor?: number;
+  activeParticleCap?: number;
+  reducedMotion?: boolean;
+}
+
+function takeParticleSlot(fx: EntityBatchRenderer): FleckSlot | null {
+  const internal = fx as unknown as InternalParticlePool;
+  if (!internal.particles || internal.particleCursor === undefined || !internal.activeParticleCap) return null;
+  if (internal.reducedMotion) return null;
+  const cap = Math.max(1, internal.activeParticleCap);
+  const idx = internal.particleCursor % cap;
+  internal.particleCursor = (internal.particleCursor + 1) % cap;
+  return internal.particles[idx] ?? null;
+}
+
+/**
+ * F5: 2 or 3 pale foam bubbles rising softly off the brush head on a good brush stroke.
+ * Writes directly into the existing `particles` pool (0 extra draw calls; pool never grows).
+ */
+export function foamStrokeBurst(
+  fx: EntityBatchRenderer,
+  probeX: number,
+  groundY: number,
+  probeZ: number,
+  facingRad: number,
+  phaseIndex: number,
+): void {
+  const cos = Math.cos(facingRad);
+  const sin = Math.sin(facingRad);
+  const count = (phaseIndex & 1) === 0 ? 3 : 2;
+  fleckColor.setHex(0xe0f7fa);
+  for (let i = 0; i < count; i++) {
+    const slot = takeParticleSlot(fx);
+    if (!slot) return;
+    const spread = (i - (count - 1) * 0.5) * 0.28 + (((phaseIndex + i * 5) % 5) - 2) * 0.04;
+    const ahead = 1.05 + (i % 2) * 0.14;
+    slot.active = true;
+    slot.ambient = false;
+    slot.still = false;
+    slot.x = probeX + cos * ahead - sin * spread;
+    slot.y = groundY + 0.18 + i * 0.04;
+    slot.z = probeZ + sin * ahead + cos * spread;
+    slot.vx = -sin * spread * 0.45;
+    slot.vy = 0.85 + i * 0.22;
+    slot.vz = cos * spread * 0.45;
+    slot.age = 0;
+    slot.life = 0.52 + i * 0.08;
+    slot.size = 0.19;
+    slot.r = fleckColor.r;
+    slot.g = fleckColor.g;
+    slot.b = fleckColor.b;
+  }
+}
+
+/**
+ * F5: A clean-patch completion glint (`soft = false`) or soft remaining-patch hint glint
+ * (`soft = true`) when a zone is within 5% of sealing. Writes directly into `particles` (0 extra calls).
+ */
+export function patchGlintBurst(
+  fx: EntityBatchRenderer,
+  x: number,
+  groundY: number,
+  z: number,
+  soft = false,
+): void {
+  const count = soft ? 2 : 4;
+  fleckColor.setHex(soft ? 0xfef08a : 0x99f6e4);
+  for (let i = 0; i < count; i++) {
+    const slot = takeParticleSlot(fx);
+    if (!slot) return;
+    const ang = (i / count) * Math.PI * 2;
+    const rad = soft ? 0.14 : 0.22;
+    slot.active = true;
+    slot.ambient = false;
+    slot.still = false;
+    slot.x = x + Math.cos(ang) * rad;
+    slot.y = groundY + (soft ? 0.28 : 0.22);
+    slot.z = z + Math.sin(ang) * rad;
+    slot.vx = Math.cos(ang) * (soft ? 0.18 : 0.65);
+    slot.vy = soft ? 0.55 + i * 0.12 : 1.05 + (i % 2) * 0.25;
+    slot.vz = Math.sin(ang) * (soft ? 0.18 : 0.65);
+    slot.age = 0;
+    slot.life = soft ? 0.72 : 0.55;
+    slot.size = soft ? 0.24 : 0.26;
+    slot.r = fleckColor.r;
+    slot.g = fleckColor.g;
+    slot.b = fleckColor.b;
+  }
+}
+
 /** Optional cab view hint for bursts that should land clearly in forward VR sightlines. */
 export interface BurstViewHint {
   inCab(): boolean;

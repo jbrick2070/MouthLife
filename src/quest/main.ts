@@ -8,7 +8,7 @@
 // table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, DISCLOSE_DURATION_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
+import { CELL_SIZE, DISCLOSE_DURATION_SEC, DISTRICT_SEAL_CLEAN_RATIO, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
 import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage } from '../config/brushCoach';
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
@@ -178,8 +178,8 @@ import { CabAudioController, createQuestSoundEngine, type CabAudioStepInput } fr
 import { CockpitSound } from './cockpitSound';
 import { PlacedSoundPool } from './placedSound';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
-import { ScrubFeel } from './scrubFeel';
-import { scrubFleckBurst } from './stage/bursts';
+import { FOAM_STROKE_INTERVAL_SEC, LastBitGlints, ScrubFeel, type PatchSpot } from './scrubFeel';
+import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
@@ -875,6 +875,13 @@ cabAudio.setPlacement(placedSound, (p, out) => {
 });
 /** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
 const scrubFeel = new ScrubFeel();
+/** F5: last-bit remaining-patch glints and throttled brush-stroke foam emitter (zero allocations). */
+const lastBitGlints = new LastBitGlints();
+let lastFoamStrokeSec = -Infinity;
+let foamStrokePhase = 0;
+const finishedPatchesScratch: PatchSpot[] = Array.from({ length: 4 }, () => ({ x: 0, z: 0 }));
+const dirtyBinsScratch: PatchSpot[] = Array.from({ length: 16 }, () => ({ x: 0, z: 0 }));
+const lastBitGlintScratch: PatchSpot = { x: 0, z: 0 };
 /** F2–F4: hand gestures (brush strokes, floss pull, rinse pour), zero per-frame allocations. */
 const gestures = new HandGestures();
 const driveGestureHand = createGestureHand();
@@ -1412,6 +1419,8 @@ function syncPause(): void {
     input.releaseAll();
     inputRouter.releaseLatches();
     scrubFeel.reset();
+    lastBitGlints.reset();
+    lastFoamStrokeSec = -Infinity;
     gestures.reset();
     flossStrand.hide();
     cab.assists.cancelGlide();
@@ -2547,6 +2556,9 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     }
   }
   scrubFeel.reset();
+  lastBitGlints.reset();
+  lastFoamStrokeSec = -Infinity;
+  foamStrokePhase = 0;
   gestures.reset();
   flossStrand.hide();
   wayfinder = new CityWayfinder(city.cartridge);
@@ -3397,7 +3409,26 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       while (gestures.brush.takeStroke()) {
-        if (!overlay.isOpen && !finaleSession.isActive) haptics.pulseStroke();
+        if (!overlay.isOpen && !finaleSession.isActive) {
+          haptics.pulseStroke();
+          if (
+            inCab &&
+            session.isRunning() &&
+            session.probeZip === null &&
+            renderNowSec - lastFoamStrokeSec >= FOAM_STROKE_INTERVAL_SEC - 1e-6
+          ) {
+            lastFoamStrokeSec = renderNowSec;
+            const gY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
+            foamStrokeBurst(
+              stage.entities,
+              session.probePos.x,
+              gY,
+              session.probePos.z,
+              session.probeFacingRad,
+              foamStrokePhase++,
+            );
+          }
+        }
       }
       if (!overlay.isOpen && !finaleSession.isActive) {
         inputSampleScratch.drive = routed.drive;
@@ -3977,11 +4008,42 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           }
           zipReadyWasShown = nowReady;
         }
-        // G4.3: refresh one district's coarse dirty bins per 10 Hz tick (bounded work).
+        // G4.3 + F5: refresh one district's coarse dirty bins per 10 Hz tick, fire patch-done payoffs,
+        // and gently glint remaining dirty patches when the current unsealed zone has < 5% left.
         const nDist = city.cartridge.districts.length;
         if (nDist > 0) {
-          dirtyCache.refreshDistrict(city.session.grid, dirtyCacheDistrictCursor % nDist);
+          const refreshedIdx = dirtyCacheDistrictCursor % nDist;
+          dirtyCache.refreshDistrict(city.session.grid, refreshedIdx);
           dirtyCacheDistrictCursor = (dirtyCacheDistrictCursor + 1) % nDist;
+          if (inCab && city.session.isRunning() && !overlay.isOpen && !finaleSession.isActive) {
+            const doneCount = dirtyCache.drainFinished(refreshedIdx, finishedPatchesScratch, finishedPatchesScratch.length);
+            if (doneCount > 0) {
+              for (let i = 0; i < doneCount; i++) {
+                const spot = finishedPatchesScratch[i];
+                const gy = sampleTerrainHeight(city.cartridge, spot.x, spot.z);
+                patchGlintBurst(stage.entities, spot.x, gy, spot.z, false);
+              }
+              cabAudio.playPatchDone(finishedPatchesScratch[0]);
+              if (presenting && !(presenting && life.isAway)) haptics.pulsePatch();
+            }
+            const curZone = zoneIndexAt(city.session.probePos.x, city.session.probePos.z, city.cartridge.districts);
+            if (curZone >= 0 && curZone < nDist) {
+              const sealProgress = city.session.grid.getDistrictCleanRatio(curZone) / DISTRICT_SEAL_CLEAN_RATIO;
+              const dirtyCount = dirtyCache.dirtyBins(curZone, dirtyBinsScratch, dirtyBinsScratch.length);
+              const glint = lastBitGlints.step(
+                renderNowSec,
+                sealProgress,
+                Boolean(city.session.sealedDistricts[curZone]),
+                dirtyBinsScratch,
+                dirtyCount,
+                lastBitGlintScratch,
+              );
+              if (glint) {
+                const gy = sampleTerrainHeight(city.cartridge, glint.x, glint.z);
+                patchGlintBurst(stage.entities, glint.x, gy, glint.z, true);
+              }
+            }
+          }
         }
         const rawModel = panelModel(city.session, city.mode, t);
         let notice: string | null = null;

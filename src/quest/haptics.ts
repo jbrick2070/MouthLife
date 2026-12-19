@@ -183,6 +183,12 @@ export class QuestHaptics {
     this.emitNow('right', 0.18, 18);
   }
 
+  /** F5: crisp single tactile pop when a dirty patch finishes cleaning. */
+  pulsePatch(): void {
+    if (!this.enabled) return;
+    this.emitNow('right', 0.28, 28);
+  }
+
   /** Clears queued pulses and resets timers on pause, exit, or city remount. */
   reset(): void {
     this.clearQueue();

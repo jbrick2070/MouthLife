@@ -25,6 +25,9 @@ import {
   SYNERGY_LAMP_NAMES,
 } from '../src/quest/cockpit/cabLamps';
 import {
+  LAST_BIT_FRACTION,
+  LAST_BIT_GLINT_INTERVAL_SEC,
+  LastBitGlints,
   LEVER_RATTLE_DEG,
   sampleTuftLoads,
   ScrubFeel,
@@ -36,7 +39,12 @@ import {
   tuftLocalOffset,
   type TuftSampleGrid,
 } from '../src/quest/scrubFeel';
-import { scrubFleckBurst } from '../src/quest/stage/bursts';
+import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from '../src/quest/stage/bursts';
+import { CabAudioController, type CabSound } from '../src/quest/cabAudio';
+import { DirtyPatchCache } from '../src/quest/guide';
+import { QuestHaptics } from '../src/quest/haptics';
+import { DASH_ZONE_PCT_PX } from '../src/quest/panel/DashPanel';
+import { panelModel } from '../src/quest/panel/panelModel';
 import { CabCloseUp, readTuftPoseWorld, TUFT_FEEDBACK_VERT_PATCH, tuftFeedbackAnchorCounts } from '../src/quest/stage/closeUp';
 import { patchShaderSource } from '../src/quest/stage/streetShader';
 
@@ -384,5 +392,116 @@ describe('G4.2 Synergy hood lights (ScoringEngine + CabLamps)', () => {
     for (const n of SYNERGY_LAMP_NAMES) expect(lamps.state().colors[n]).toBe(LAMP_COLORS.synMax);
 
     lamps.dispose();
+  });
+});
+
+describe('F5: Feel pass (patch payoff, zone % clean, rising foam, last-bit glints)', () => {
+  it('DirtyPatchCache drains newly finished bins once and lists remaining dirty bins without allocation', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(plaqueCityCartridge, createDefaultSave(), 'ARCADE');
+    const cache = DirtyPatchCache.build(session.grid, plaqueCityCartridge.districts, true);
+
+    const out = Array.from({ length: 8 }, () => ({ x: 0, z: 0 }));
+    // Initial mount never reports bins as "just finished".
+    expect(cache.drainFinished(0, out, out.length)).toBe(0);
+    const dirtyBefore = cache.dirtyBins(0, out, out.length);
+    expect(dirtyBefore).toBeGreaterThan(0);
+
+    // Scrub every paintable cell inside District 0 clean -> bins transition from dirty to finished once.
+    const g = session.grid;
+    for (let i = 0; i < g.density.length; i++) {
+      if (g.districtIdxMap[i] === 0 && (g.flags[i] & CellFlag.PAINTABLE) !== 0) g.density[i] = 0;
+    }
+    cache.refreshDistrict(g, 0);
+    const done1 = cache.drainFinished(0, out, out.length);
+    expect(done1).toBeGreaterThan(0);
+    // Draining a second time yields 0 (each finished patch triggers once).
+    expect(cache.drainFinished(0, out, out.length)).toBe(0);
+    expect(cache.dirtyBins(0, out, out.length)).toBe(0);
+  });
+
+  it('LastBitGlints names remaining dirty patches in turn at most once per 0.5 s only below 5% left', () => {
+    const glints = new LastBitGlints();
+    const spots = [
+      { x: 5, z: 10 },
+      { x: 9, z: 14 },
+    ];
+    const out = { x: 0, z: 0 };
+
+    expect(LAST_BIT_FRACTION).toBe(0.05);
+    expect(LAST_BIT_GLINT_INTERVAL_SEC).toBe(0.5);
+    // Above 5% left (< 95% of seal bar): silent.
+    expect(glints.step(1.0, 0.9, false, spots, spots.length, out)).toBeNull();
+    // Already sealed: silent.
+    expect(glints.step(1.0, 1.0, true, spots, spots.length, out)).toBeNull();
+    // Below 5% left (>= 95% of seal bar, unsealed): cycles patches every >= 0.5 s.
+    expect(glints.step(1.0, 0.96, false, spots, spots.length, out)).toEqual({ x: 5, z: 10 });
+    expect(glints.step(1.3, 0.96, false, spots, spots.length, out)).toBeNull();
+    expect(glints.step(1.5, 0.96, false, spots, spots.length, out)).toEqual({ x: 9, z: 14 });
+    expect(glints.step(2.0, 0.96, false, spots, spots.length, out)).toEqual({ x: 5, z: 10 });
+  });
+
+  it('foamStrokeBurst and patchGlintBurst reuse the existing particle pool cleanly without growing it', () => {
+    const fx = new EntityBatchRenderer();
+    const internal = fx as unknown as { particles: Array<{ active: boolean; vy: number }>; particleCursor: number; reducedMotion: boolean };
+    const poolLen = internal.particles.length;
+
+    const c0 = internal.particleCursor;
+    foamStrokeBurst(fx, 10, 0.2, 16, 0, 0);
+    const c1 = internal.particleCursor;
+    expect((c1 - c0 + poolLen) % poolLen).toBe(3);
+    expect(internal.particles[c0].active).toBe(true);
+    expect(internal.particles[c0].vy).toBeGreaterThan(0.5);
+
+    patchGlintBurst(fx, 12, 0.2, 15, false);
+    const c2 = internal.particleCursor;
+    expect((c2 - c1 + poolLen) % poolLen).toBe(4);
+
+    patchGlintBurst(fx, 12, 0.2, 15, true);
+    const c3 = internal.particleCursor;
+    expect((c3 - c2 + poolLen) % poolLen).toBe(2);
+
+    // Reduce Motion skips particle emission cleanly.
+    internal.reducedMotion = true;
+    foamStrokeBurst(fx, 10, 0.2, 16, 0, 1);
+    patchGlintBurst(fx, 12, 0.2, 15, false);
+    expect(internal.particleCursor).toBe(c3);
+    expect(internal.particles.length).toBe(poolLen);
+    fx.dispose();
+  });
+
+  it('reports zoneClean pct in panelModel, keeps dash pct font >= 46 px, and fires patch audio & haptic', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(plaqueCityCartridge, createDefaultSave(), 'ARCADE');
+    const model = panelModel(session, 'ARCADE', (s) => s);
+    expect(model.zoneClean).toBeDefined();
+    expect(model.zoneClean!.pct).toBeGreaterThanOrEqual(0);
+    expect(model.zoneClean!.pct).toBeLessThanOrEqual(100);
+    expect(DASH_ZONE_PCT_PX).toBeGreaterThanOrEqual(46);
+
+    const pulses: Array<[number, number]> = [];
+    const haptics = new QuestHaptics();
+    haptics.frame(0.016, null, { hapticActuators: [{ pulse: (v, d) => void pulses.push([v, d]) }] });
+    haptics.pulsePatch();
+    expect(pulses).toEqual([[0.28, 28]]);
+
+    const notes: number[] = [];
+    const sound = {
+      playGlassHarpNote: (step: number) => void notes.push(step),
+      setPaused: () => undefined,
+      stopScrub: () => undefined,
+      setAppBackgrounded: () => undefined,
+      isMuted: () => false,
+    } as unknown as CabSound;
+    const audio = new CabAudioController(sound);
+    audio.setLive(false);
+    audio.playPatchDone();
+    expect(notes).toEqual([]);
+    audio.setLive(true);
+    audio.playPatchDone();
+    audio.playPatchDone();
+    expect(notes).toEqual([0, 1]);
   });
 });

@@ -228,3 +228,59 @@ export class ScrubFeel {
     return false;
   }
 }
+
+/** F5: Remaining fraction of a zone's seal bar (5% left => >= 95% of way to seal) that triggers soft glints. */
+export const LAST_BIT_FRACTION = 0.05;
+/** F5: Minimum interval (seconds) between consecutive last-bit patch glints. */
+export const LAST_BIT_GLINT_INTERVAL_SEC = 0.5;
+/** F5: Maximum rising foam bursts per second emitted by brush strokes. */
+export const FOAM_STROKE_MAX_PER_SEC = 6;
+export const FOAM_STROKE_INTERVAL_SEC = 1 / FOAM_STROKE_MAX_PER_SEC;
+
+export interface PatchSpot {
+  x: number;
+  z: number;
+}
+
+/**
+ * F5: Cycles gently through remaining dirty patches in an unsealed zone once its bar reaches
+ * `1 - LAST_BIT_FRACTION` (95% of seal threshold), naming at most one patch every
+ * `LAST_BIT_GLINT_INTERVAL_SEC` (0.5 s). Pure and zero-allocation when `out` is provided.
+ */
+export class LastBitGlints {
+  private cursor = 0;
+  private lastEmitSec = -Infinity;
+
+  step(
+    nowSec: number,
+    zoneSealProgress: number,
+    sealed: boolean,
+    dirtyBins: readonly PatchSpot[],
+    dirtyCount = dirtyBins.length,
+    out?: PatchSpot,
+  ): PatchSpot | null {
+    const count = Math.min(dirtyCount, dirtyBins.length);
+    if (sealed || count <= 0 || zoneSealProgress < 1 - LAST_BIT_FRACTION - 1e-6) {
+      this.cursor = 0;
+      return null;
+    }
+    if (nowSec - this.lastEmitSec < LAST_BIT_GLINT_INTERVAL_SEC - 1e-9) {
+      return null;
+    }
+    const idx = this.cursor % count;
+    this.cursor = (idx + 1) % count;
+    this.lastEmitSec = nowSec;
+    const src = dirtyBins[idx];
+    if (out) {
+      out.x = src.x;
+      out.z = src.z;
+      return out;
+    }
+    return { x: src.x, z: src.z };
+  }
+
+  reset(): void {
+    this.cursor = 0;
+    this.lastEmitSec = -Infinity;
+  }
+}
