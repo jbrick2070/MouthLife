@@ -157,6 +157,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'sfxVolume',
       'sound',
       'haptics',
+      'musicSource',
       'textSize',
       'highContrast',
       'captions',
@@ -207,6 +208,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       | { target: 'muted' }
       | { target: 'musicVolume' }
       | { target: 'sfxVolume' }
+      | { target: 'readOnly' }
       | { target: 'finaleMode' }
       | { target: 'look' }
       | { target: 'resetSeat' }
@@ -225,6 +227,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       resetSeat: { target: 'resetSeat' },
       musicVolume: { target: 'musicVolume' },
       sfxVolume: { target: 'sfxVolume' },
+      musicSource: { target: 'readOnly' },
       sound: { target: 'muted' },
       haptics: { target: 'comfort', key: 'haptics' },
       textSize: { target: 'comfort', key: 'textSize' },
@@ -350,6 +353,13 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
           expect(musicVolume).toBe(0.35);
           expect(muted).toBe(false);
           expect(comfort).toEqual(baseComfort);
+          expect(finaleMode).toBe('ride');
+          expect(look).toBe('classic');
+        } else if (spec.target === 'readOnly') {
+          expect(comfort).toEqual(baseComfort);
+          expect(muted).toBe(false);
+          expect(musicVolume).toBe(0.35);
+          expect(sfxVolume).toBe(0.64);
           expect(finaleMode).toBe('ride');
           expect(look).toBe('classic');
         } else if (spec.target === 'finaleMode') {

@@ -178,6 +178,13 @@ export default defineConfig(({ mode }) => ({
     // '1' only when the VR edition is published beside this build (scripts/build-pages.mjs). The
     // Windows and Android packages have no VR page, so they get no link to one.
     'import.meta.env.VITE_VR_PAGE': JSON.stringify(process.env.MOUTHLIFE_VR_PAGE === '1' ? '1' : ''),
+    // E1: Website VR build streams the shared recordings from `../music/` without copying audio into `vr/`.
+    // Empty in every other build (standalone Quest, dev, and flat web builds).
+    'import.meta.env.QUEST_STREAM_MUSIC': JSON.stringify(
+      process.env.MOUTHLIFE_VR_PAGE === '1' && questOutDir(mode) !== null
+        ? JSON.stringify({ baseUrl: '../music/', files: listMusicFiles() })
+        : '',
+    ),
   },
   server: {
     port: 5173,

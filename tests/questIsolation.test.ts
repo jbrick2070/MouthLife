@@ -236,6 +236,43 @@ describe('vite.config.ts', () => {
     expect(configFor('quest', 'serve').publicDir).toBe('public-quest');
   });
 
+  it('fills QUEST_STREAM_MUSIC only when MOUTHLIFE_VR_PAGE=1 in Quest mode, keeping bundledMusic(false) empty', () => {
+    const prev = process.env.MOUTHLIFE_VR_PAGE;
+    try {
+      delete process.env.MOUTHLIFE_VR_PAGE;
+      const standalone = configFor('quest');
+      expect(standalone.define?.['import.meta.env.QUEST_STREAM_MUSIC']).toBe(JSON.stringify(''));
+
+      process.env.MOUTHLIFE_VR_PAGE = '1';
+      const pagesQuest = configFor('quest');
+      const rawDefine = pagesQuest.define?.['import.meta.env.QUEST_STREAM_MUSIC'];
+      expect(typeof rawDefine).toBe('string');
+      const decodedStr = JSON.parse(rawDefine as string) as string;
+      const payload = JSON.parse(decodedStr) as { baseUrl: string; files: string[] };
+      expect(payload.baseUrl).toBe('../music/');
+      expect(payload.files.length).toBeGreaterThan(0);
+      expect(payload.files.some((f) => f.startsWith('toronto.'))).toBe(true);
+      expect(payload.files.some((f) => f.startsWith('finale_toronto.'))).toBe(true);
+      // bundledMusic(false) still returns an empty list and emits zero audio into dist-quest/.
+      const musicPlugin = pagesQuest.plugins?.find(
+        (p): p is Plugin => Boolean(p && typeof p === 'object' && 'name' in p && p.name === 'mouthlife-bundled-music'),
+      );
+      const load = typeof musicPlugin?.load === 'function' ? musicPlugin.load : null;
+      expect(load?.call({} as never, '\0virtual:bundled-music')).toBe('export const BUNDLED_MUSIC_FILES = [];');
+      const emitted: unknown[] = [];
+      const gen = typeof musicPlugin?.generateBundle === 'function' ? musicPlugin.generateBundle : null;
+      gen?.call({ emitFile: (f: unknown) => emitted.push(f) } as never, {} as never, {} as never, false);
+      expect(emitted).toEqual([]);
+
+      // Flat production build never embeds QUEST_STREAM_MUSIC even when MOUTHLIFE_VR_PAGE=1.
+      const pagesFlat = configFor('production');
+      expect(pagesFlat.define?.['import.meta.env.QUEST_STREAM_MUSIC']).toBe(JSON.stringify(''));
+    } finally {
+      if (prev === undefined) delete process.env.MOUTHLIFE_VR_PAGE;
+      else process.env.MOUTHLIFE_VR_PAGE = prev;
+    }
+  });
+
   for (const mode of ['production', 'development', 'test-build']) {
     it(`leaves the web build unchanged in ${mode} mode`, () => {
       const config = configFor(mode);

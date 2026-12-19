@@ -10,6 +10,7 @@ import type { FinaleViewMode, QuestComfortPrefs, TextSizePref } from '../comfort
 import { controlNames, type ControlNames } from '../input/controlLabels';
 import { supportsMuseumArch } from '../stage/museumArch';
 import { stageLookLabel, type StageLook } from '../stageLook';
+import type { MusicSourceKind } from '../streamMusic';
 import { buildPauseButtons, type PauseActionId, type PauseButtonSpec } from './cards/pauseCard';
 import type { OverlayHit, ShowPauseCardOptions, ShowVictoryCardOptions } from './OverlayCard';
 import {
@@ -92,6 +93,7 @@ export interface OverlayControllerDeps {
   setMusicVolume?(volume01: number): void;
   getSfxVolume?(): number;
   setSfxVolume?(volume01: number): void;
+  getMusicSource?(): MusicSourceKind;
   getFinaleViewMode?(): FinaleViewMode;
   setFinaleViewMode?(mode: FinaleViewMode): void;
   isReducedMotion?(): boolean;
@@ -614,10 +616,11 @@ export class OverlayController {
     const muted = this.deps.isMuted();
     const musicVol = this.deps.getMusicVolume?.() ?? 0.35;
     const sfxVol = this.deps.getSfxVolume?.() ?? 0.64;
+    const musicSource = this.deps.getMusicSource?.() ?? 'offline';
     const finaleMode = this.deps.getFinaleViewMode?.() ?? 'ride';
     const rm = this.deps.isReducedMotion ? this.deps.isReducedMotion() : reducedMotion;
     const look = supportsMuseumArch(city.id) ? this.deps.getStageLook() : '';
-    const key = `${this.settingsTab}:${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${Math.round(musicVol * 100)}:${Math.round(sfxVol * 100)}:${finaleMode}:${rm ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
+    const key = `${this.settingsTab}:${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${Math.round(musicVol * 100)}:${Math.round(sfxVol * 100)}:${musicSource}:${finaleMode}:${rm ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
     if (this.cachedSettingsRows && this.cachedSettingsKey === key) {
       return this.cachedSettingsRows;
     }
@@ -634,6 +637,7 @@ export class OverlayController {
       muted,
       musicVolume: musicVol,
       sfxVolume: sfxVol,
+      musicSource,
       finaleMode,
       reducedMotion: rm,
       currentCityLabel,
@@ -703,7 +707,7 @@ export class OverlayController {
       return;
     }
     const row = rows[idx];
-    if (!row) return;
+    if (!row || row.readOnly) return;
     if (presenting) this.deps.pulseUiTap();
     const prevComfort = this.deps.getComfortPrefs();
     const prevMuted = this.deps.isMuted();

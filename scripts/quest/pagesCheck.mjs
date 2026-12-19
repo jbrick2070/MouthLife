@@ -125,6 +125,14 @@ try {
     const link = page.locator('#link-play-vr');
     const shown = await link.waitFor({ state: 'visible', timeout: 15000 }).then(() => true, () => false);
     check('with a headset, Home links to the VR edition', shown);
+    const musicResponses = [];
+    const musicRequests = [];
+    page.on('request', (req) => {
+      if (req.url().includes('/music/')) musicRequests.push(req.url());
+    });
+    page.on('response', (res) => {
+      if (res.url().includes('/music/')) musicResponses.push({ url: res.url(), status: res.status() });
+    });
     if (shown) {
       await link.click();
       await page.waitForURL(VR, { timeout: 15000 }).catch(() => undefined);
@@ -135,9 +143,24 @@ try {
     check("the VR page has its own worker", await workerReady(page, VR));
     const said = await page.locator('#quest-offline').filter({ hasText: 'Ready to play offline.' }).waitFor({ timeout: 20000 }).then(() => true, () => false);
     check('the VR page says it can be played offline', said, await page.locator('#quest-offline').textContent());
+    // E1: Online, the VR page streams a song from ../music/ (HTTP 200) without caching audio in the VR worker.
+    for (let i = 0; i < 40 && !musicResponses.some((r) => r.status === 200); i++) {
+      await settle(page, 100);
+    }
+    check(
+      'online, the VR page streams a song from ../music/ (HTTP 200)',
+      musicResponses.some((r) => r.url.includes('/MouthLife/music/') && r.status === 200),
+      JSON.stringify(musicResponses),
+    );
     const stores = await page.evaluate(async () => Object.fromEntries(await Promise.all((await caches.keys()).map(async (k) => [k, (await (await caches.open(k)).keys()).map((r) => new URL(r.url).pathname)]))));
     const flatStore = Object.entries(stores).find(([name]) => name.startsWith('mouthlife-shell-'))?.[1] ?? [];
+    const vrStore = Object.entries(stores).find(([name]) => name.startsWith('mouthlife-vr-'))?.[1] ?? [];
     check("nothing of the VR edition is in the web game's store", flatStore.length > 0 && !flatStore.some((p) => p.includes('/vr/')), flatStore.join(' '));
+    check(
+      'the VR worker never stores songs',
+      vrStore.length > 0 && !vrStore.some((p) => p.includes('/music/') || /\.(m4a|mp3|aac|wav|ogg)$/i.test(p)),
+      vrStore.filter((p) => p.includes('/music/') || /\.(m4a|mp3|aac|wav|ogg)$/i.test(p)).join(' '),
+    );
 
     await context.setOffline(true);
     problems.length = 0;
@@ -153,10 +176,12 @@ try {
     );
     await bareTab.close();
     problems.length = 0;
+    musicRequests.length = 0;
     check('offline, the VR page opens', (await open(page, VR)) === 'opened' && (await page.title()) === 'MouthLife VR');
     await settle(page, 5000);
     check('offline, it draws its city', (await coloursDrawn(page, '#quest-canvas')) > 40);
     check('offline, Enter VR is offered', await page.locator('#quest-enter-vr').isVisible());
+    check('offline, the VR page requests no songs', musicRequests.length === 0, musicRequests.join(' '));
     check('offline, the VR page shows no errors', problems.length === 0, problems.join(' | '));
     if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
     await context.close();

@@ -37,6 +37,8 @@ const SHARED_EDITS = [
   { file: 'public/sw.js', built: ['sw.js'] },
   { file: 'scripts/i18n-extract.mjs', built: [] },
   { file: 'scripts/i18n-translate.mjs', built: [] },
+  { file: 'src/engine/audio/SoundEngine.ts', built: ['assets/index-*.js'] },
+  { file: 'vite.config.ts', built: [] },
 ];
 
 const SHOTS = arg('--shots');

@@ -73,6 +73,16 @@ export interface ScrubState {
 export interface SoundEngineOptions {
   /** Skip bundled recordings (synth music only). Defaults to false (web behavior). */
   disableRecordings?: boolean;
+  /**
+   * Optional external recording source (e.g. VR streaming from `../music/`).
+   * When omitted, uses `${import.meta.env.BASE_URL}music/` and `BUNDLED_MUSIC_FILES` as before.
+   */
+  recordings?: {
+    baseUrl: string;
+    files: readonly string[];
+    /** Optional online check: while false, no song is requested and no failure is remembered. */
+    isOnline?: () => boolean;
+  };
   /** Ignore `document.visibilityState === 'hidden'` when deciding hidden mute (for visible XR sessions). */
   ignoreDocumentHidden?: boolean;
   /** Override master bus gain ceiling (0..1). Defaults to MASTER_GAIN (0.85). */
@@ -111,7 +121,9 @@ export class SoundEngine {
   private firstUnlockGestureMs = Number.NEGATIVE_INFINITY;
   private prefs: AudioPrefs;
   private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined;
+  private readonly musicBase: string;
   private readonly bundledFiles: readonly string[];
+  private readonly recordingsOnline: (() => boolean) | null;
   private readonly ignoreDocumentHidden: boolean;
   private readonly masterCeiling: number;
   private readonly latencyHint: AudioContextLatencyCategory | number | undefined;
@@ -192,7 +204,15 @@ export class SoundEngine {
 
   constructor(storage?: Pick<Storage, 'getItem' | 'setItem'> | null, options?: SoundEngineOptions) {
     this.storage = storage;
-    this.bundledFiles = options?.disableRecordings ? [] : BUNDLED_MUSIC_FILES;
+    if (options?.recordings) {
+      this.musicBase = options.recordings.baseUrl;
+      this.bundledFiles = options.disableRecordings ? [] : options.recordings.files;
+      this.recordingsOnline = options.recordings.isOnline ?? null;
+    } else {
+      this.musicBase = `${import.meta.env.BASE_URL}music/`;
+      this.bundledFiles = options?.disableRecordings ? [] : BUNDLED_MUSIC_FILES;
+      this.recordingsOnline = null;
+    }
     this.ignoreDocumentHidden = options?.ignoreDocumentHidden === true;
     this.masterCeiling =
       options?.masterGain !== undefined && Number.isFinite(options.masterGain)
@@ -233,6 +253,11 @@ export class SoundEngine {
         this.syncHiddenState();
       });
     }
+  }
+
+  /** True unless a recording source reports offline (`recordings.isOnline() === false`). */
+  private isRecordingsOnline(): boolean {
+    return this.recordingsOnline ? this.recordingsOnline() : true;
   }
 
   /** Quest-only live-run hidden gate (default web instances keep pre-G4 behavior). */
@@ -402,7 +427,7 @@ export class SoundEngine {
     this.trackDeck = new MusicTrackDeck(
       ctx,
       this.trackBus,
-      `${import.meta.env.BASE_URL}music/`,
+      this.musicBase,
       this.bundledFiles,
       this.openingTrack
     );
@@ -709,7 +734,7 @@ export class SoundEngine {
    */
   preloadFinaleTrack(index: number): void {
     const file = resolveFinaleTrack(index, this.bundledFiles);
-    if (!file) return;
+    if (!file || !this.isRecordingsOnline()) return;
     if (this.ctx) void this.loadFinaleBuffer(file);
     else this.finaleWanted.add(file);
   }
@@ -723,6 +748,7 @@ export class SoundEngine {
     const file = resolveFinaleTrack(index, this.bundledFiles);
     if (!file || this.prefs.muted) return Promise.resolve(false);
     if (this.finaleDecoded.has(file)) return Promise.resolve(true);
+    if (!this.isRecordingsOnline()) return Promise.resolve(false);
     if (!this.ctx) {
       this.finaleWanted.add(file);
       return Promise.resolve(false);
@@ -740,9 +766,10 @@ export class SoundEngine {
   private loadFinaleBuffer(file: string): Promise<AudioBuffer | null> {
     let pending = this.finaleBuffers.get(file);
     if (!pending) {
+      if (!this.isRecordingsOnline()) return Promise.resolve(null);
       const ctx = this.ctx;
       pending = ctx
-        ? fetch(`${import.meta.env.BASE_URL}music/${file}`)
+        ? fetch(`${this.musicBase}${file}`)
             .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
             .then((data) => ctx.decodeAudioData(data))
             .then((buf) => {
@@ -823,7 +850,10 @@ export class SoundEngine {
     const themeMix = this.seq.theme.mixGain ?? 1;
     const silent = this.prefs.musicVolume <= 0.001;
     const themeId = this.seq.theme.id;
-    const track = silent ? null : (this.trackDeck?.resolve(themeId, this.brushMusicStage) ?? null);
+    const track =
+      silent || !this.isRecordingsOnline()
+        ? null
+        : (this.trackDeck?.resolve(themeId, this.brushMusicStage) ?? null);
     const base = silent ? 0 : this.prefs.musicVolume * MUSIC_SCALE * themeMix;
     const wetBase = silent ? 0 : (this.prefs.musicVolume / DEFAULT_AUDIO_PREFS.musicVolume) * themeMix;
     if (this.hidden) {
@@ -906,11 +936,12 @@ export class SoundEngine {
    */
   private preloadOpeningMusic(): void {
     if (this.ctx || this.openingPreloadTried || typeof window === 'undefined') return;
+    if (!this.isRecordingsOnline()) return;
     this.openingPreloadTried = true;
     if (this.prefs.muted || this.prefs.musicVolume <= 0.001) return;
     const theme = selectTheme({ mode: this.currentMode, worldId: this.worldId, hubGlobe: this.hubGlobe, pulpZero: this.pulpZero });
     const file = resolveMusicTrack(theme, this.bundledFiles);
-    if (file) this.openingTrack = preloadOpeningTrack(`${import.meta.env.BASE_URL}music/`, file);
+    if (file) this.openingTrack = preloadOpeningTrack(this.musicBase, file);
   }
 
   setWorldContext(worldId: string): void {

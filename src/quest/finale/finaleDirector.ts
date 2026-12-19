@@ -6,7 +6,9 @@
 import {
   ENDING_SQUEEZES,
   ENDING_TIMES,
+  FINALE_EFFECT_VOICES,
   FINALE_TIMES,
+  endingNotePlaysOverSong,
   endingNotes,
   finaleNotes,
   type FinaleNote,
@@ -194,8 +196,11 @@ export class FinaleDirector {
   private prevXHeld = true;
 
   // Precomputed procedural note scores & cursors (zero per-frame allocations).
-  private readonly cityScore: readonly FinaleNote[];
-  private readonly endingScore: readonly FinaleNote[];
+  private readonly cityBaseNotes: readonly FinaleNote[];
+  private readonly cityRingNotes: readonly FinaleNote[];
+  private readonly endingBaseNotes: readonly FinaleNote[];
+  private cityScore: readonly FinaleNote[];
+  private endingScore: readonly FinaleNote[];
   private cityNoteIdx = 0;
   private endingNoteIdx = 0;
   private cityHapticIdx = 0;
@@ -228,15 +233,15 @@ export class FinaleDirector {
     const hasEnding = cfg.kind === 'ending' || cfg.kind === 'city+ending';
     const allGold = cfg.finishes.length >= 5 && cfg.finishes.every((f) => f === 'pristine');
     this.waiting = (hasCity || hasEnding) && this.viewMode === 'ride' && cfg.waitForLaunch === true;
+    this.cityBaseNotes = hasCity && cfg.plan ? finaleNotes(cfg.plan, cfg.finishes, cfg.worldIndex, cfg.reducedMotion) : [];
+    this.cityRingNotes = hasCity && cfg.plan ? ringNotes(cfg.plan.tonic) : [];
     this.cityScore =
       hasCity && cfg.plan
-        ? [...finaleNotes(cfg.plan, cfg.finishes, cfg.worldIndex, cfg.reducedMotion), ...ringNotes(cfg.plan.tonic)].sort((a, b) => a.t - b.t)
+        ? [...this.cityBaseNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t)
         : [];
     const endingPlans = cfg.allPlans && cfg.allPlans.length > 0 ? cfg.allPlans : cfg.plan ? [cfg.plan] : [];
-    this.endingScore =
-      hasEnding && endingPlans.length > 0
-        ? [...endingNotes(endingPlans, allGold)].sort((a, b) => a.t - b.t)
-        : [];
+    this.endingBaseNotes = hasEnding && endingPlans.length > 0 ? endingNotes(endingPlans, allGold) : [];
+    this.endingScore = [...this.endingBaseNotes].sort((a, b) => a.t - b.t);
 
     if (cfg.kind === 'city' || cfg.kind === 'city+ending') {
       this.part = 'city';
@@ -295,6 +300,42 @@ export class FinaleDirector {
       this.viewMode = 'lookouts';
       this.waiting = false;
     }
+  }
+
+  /**
+   * E1: Switches the procedural score when recorded songs carry the city and/or ending parts.
+   * With a song: drops synth instrument notes while keeping sound effects, ring chimes, and
+   * whatever `endingNotePlaysOverSong` allows (effects + the 60..72 s music-box lullaby).
+   */
+  useSongs(songs: { readonly city: boolean; readonly ending: boolean }): void {
+    const cityNotes = songs.city
+      ? this.cityBaseNotes.filter((n) => FINALE_EFFECT_VOICES.includes(n.voice))
+      : this.cityBaseNotes;
+    this.cityScore = [...cityNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t);
+    this.endingScore = (
+      songs.ending
+        ? this.endingBaseNotes.filter((n) => endingNotePlaysOverSong(n))
+        : [...this.endingBaseNotes]
+    ).sort((a, b) => a.t - b.t);
+    this.cityNoteIdx =
+      this.part === 'city'
+        ? this.firstNoteIndex(this.cityScore, this.partT)
+        : this.part === 'ending' || this.part === 'done'
+          ? this.cityScore.length
+          : 0;
+    this.endingNoteIdx =
+      this.part === 'ending'
+        ? this.firstNoteIndex(this.endingScore, this.partT)
+        : this.part === 'done'
+          ? this.endingScore.length
+          : 0;
+  }
+
+  private firstNoteIndex(score: readonly FinaleNote[], t: number): number {
+    if (t <= 0) return 0;
+    let idx = 0;
+    while (idx < score.length && score[idx].t <= t) idx++;
+    return idx;
   }
 
   private snapEye(vp: FinaleViewpoint): void {

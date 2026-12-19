@@ -162,7 +162,8 @@ import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } f
 import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
-import { firstQuestStartCityId, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
+import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
+import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
 import { loadQuestSave, pageStorage } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
@@ -839,8 +840,10 @@ function refreshSaveNotice(): void {
 saveBus.on('save:updated', refreshSaveNotice);
 refreshSaveNotice();
 const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
-// G4.1: One SoundEngine for the Quest page, synth-only, Quest-prefixed storage, gated by SessionLife.
-const soundEngine = createQuestSoundEngine();
+// G4.1 + E1: One SoundEngine for the Quest page, Quest-prefixed storage, gated by SessionLife,
+// streaming from `../music/` when built for the website (`QUEST_STREAM_MUSIC`) and synth-only otherwise.
+const streamMusic = readStreamMusic(import.meta.env.QUEST_STREAM_MUSIC);
+const soundEngine = createQuestSoundEngine(undefined, streamMusic, isBrowserOnline);
 const cabAudio = new CabAudioController(soundEngine);
 /** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
 const scrubFeel = new ScrubFeel();
@@ -1019,6 +1022,7 @@ const textSizeSelect = document.getElementById('quest-text-size') as HTMLSelectE
 const highContrastBtn = document.getElementById('quest-high-contrast') as HTMLButtonElement | null;
 const captionsBtn = document.getElementById('quest-captions') as HTMLButtonElement | null;
 const languageSelect = document.getElementById('quest-language') as HTMLSelectElement | null;
+const musicSourceEl = document.getElementById('quest-music-source') as HTMLElement | null;
 const hapticsBtn = document.getElementById('quest-haptics') as HTMLButtonElement | null;
 const victoryBar = document.getElementById('quest-victory') as HTMLElement | null;
 const victorySummaryEl = document.getElementById('quest-victory-summary') as HTMLElement | null;
@@ -1045,9 +1049,20 @@ function syncAudioControls(): void {
   }
   if (musicVolInput) musicVolInput.value = String(Math.round(prefs.musicVolume * 100));
   if (sfxVolInput) sfxVolInput.value = String(Math.round(prefs.sfxVolume * 100));
+  if (musicSourceEl) {
+    musicSourceEl.textContent = vrT(musicSourcePageLabel(musicSource(streamMusic, isBrowserOnline())));
+  }
 }
 soundEngine.onPrefsChanged = () => syncAudioControls();
 syncAudioControls();
+window.addEventListener('online', () => {
+  syncAudioControls();
+  panelClock = PANEL_REFRESH_SEC;
+});
+window.addEventListener('offline', () => {
+  syncAudioControls();
+  panelClock = PANEL_REFRESH_SEC;
+});
 soundMuteBtn?.addEventListener('click', () => soundEngine.setMuted(!soundEngine.isMuted()));
 musicVolInput?.addEventListener('input', () => soundEngine.setMusicVolume(Number(musicVolInput.value) / 100));
 sfxVolInput?.addEventListener('input', () => soundEngine.setSfxVolume(Number(sfxVolInput.value) / 100));
@@ -1612,6 +1627,7 @@ const overlay = new OverlayController({
   setMusicVolume: (vol) => soundEngine.setMusicVolume(vol),
   getSfxVolume: () => soundEngine.getPrefs().sfxVolume,
   setSfxVolume: (vol) => soundEngine.setSfxVolume(vol),
+  getMusicSource: () => musicSource(streamMusic, isBrowserOnline()),
   getFinaleViewMode: () => loadFinaleViewMode(reducedMotion),
   setFinaleViewMode: (mode) => {
     saveFinaleViewMode(mode);
@@ -2459,6 +2475,14 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
+  // E1: Preload this city's finale recording (and the Grand Ending when at most one city remains).
+  const campaignIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(city.cartridge.id);
+  if (campaignIndex >= 0) {
+    soundEngine.preloadFinaleTrack(campaignIndex);
+    if (questMolarFinishes(saves.getSave()).filter((f) => f === 'empty').length <= 1) {
+      soundEngine.preloadFinaleTrack(-1);
+    }
+  }
   scrubFeel.reset();
   wayfinder = new CityWayfinder(city.cartridge);
   wayfinder.updateFrom(session.probePos.x, session.probePos.z, true);
@@ -5787,6 +5811,7 @@ onVrLanguageChange(() => {
 });
 
 applyPageText(document, vrT);
+syncAudioControls();
 syncEraseControl();
 refreshButtons();
 setStatus('Looking for a headset…');

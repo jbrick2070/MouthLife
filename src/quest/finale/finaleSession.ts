@@ -31,6 +31,7 @@ import {
   type FinaleKind,
 } from './finaleDirector';
 import { FinalePlaques } from './FinalePlaques';
+import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
 import { GRAND_RIDE, loadRideKit } from './rideKit';
 import { RideWorld } from './RideWorld';
@@ -38,6 +39,9 @@ import { RideWorld } from './RideWorld';
 /** Far enough for the ride's sky and the water's horizon. */
 const RIDE_FAR_M = 900;
 const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
+
+/** Bounded wait for a finale recording during the curtain (matches flat src/main.ts). */
+const FINALE_TRACK_WAIT_MS = 1500;
 
 export type FinaleSessionStage = 'idle' | 'curtain' | 'playing' | 'sanctuary';
 
@@ -104,6 +108,14 @@ export class FinaleSession {
   private savedFar = 100;
   private plaques: FinalePlaques | null = null;
   private director: FinaleDirector | null = null;
+  private readonly song: FinaleSong;
+  private readonly songSyncScratch = {
+    part: 'done' as 'city' | 'ending' | 'done',
+    partT: 0,
+    waiting: false,
+    paused: false,
+    away: false,
+  };
 
   // Dedicated desktop-preview camera looking out of the cockpit.
   private readonly previewCam = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 900);
@@ -140,7 +152,9 @@ export class FinaleSession {
   /** How long the report has been up: it opens from black, as the flight closed to it. */
   private reportSec = 0;
 
-  constructor(private readonly deps: FinaleSessionDeps) {}
+  constructor(private readonly deps: FinaleSessionDeps) {
+    this.song = new FinaleSong(deps.soundEngine);
+  }
 
   get isActive(): boolean {
     return this.stage === 'playing' || this.stage === 'sanctuary';
@@ -195,16 +209,48 @@ export class FinaleSession {
       this.pinnedFlightSec = opts.testRide ? 0 : null;
     }
     const wantsEnding = this.kind === 'ending' || this.kind === 'city+ending';
+    const wantsCity = this.kind === 'city' || this.kind === 'city+ending';
+    const prepareWaitMs = TEST_HOOKS && opts.testRide ? 0 : FINALE_TRACK_WAIT_MS;
+    const prepareTracks = (): Promise<unknown> => {
+      const sound = this.deps.soundEngine;
+      if (typeof sound.prepareFinaleTrack !== 'function') return Promise.resolve();
+      const tasks: Promise<boolean>[] = [];
+      if (wantsCity && this.worldIndex >= 0) {
+        tasks.push(sound.prepareFinaleTrack(this.worldIndex, prepareWaitMs).catch(() => false));
+      }
+      if (wantsEnding) {
+        tasks.push(sound.prepareFinaleTrack(-1, prepareWaitMs).catch(() => false));
+      }
+      return tasks.length > 0 ? Promise.all(tasks) : Promise.resolve();
+    };
 
     // Watching again from the report: what is needed is already built.
-    const wantsCity = this.kind === 'city' || this.kind === 'city+ending';
     if (opts.forceKind && this.plaques && (!wantsEnding || this.grand) && (!wantsCity || this.ride)) {
+      const sound = this.deps.soundEngine;
+      const bundled = Number(sound.getDebugInfo?.().bundledTracks ?? 0);
+      const cityNeedsPrep = wantsCity && this.worldIndex >= 0 && !sound.hasFinaleTrack?.(this.worldIndex);
+      const endingNeedsPrep = wantsEnding && !sound.hasFinaleTrack?.(-1);
+      const needsAsyncTrack =
+        prepareWaitMs > 0 && bundled > 0 && typeof sound.prepareFinaleTrack === 'function' && (cityNeedsPrep || endingNeedsPrep);
       this.startDirector(this.kind);
-      this.enterPlayingStage();
+      if (!needsAsyncTrack) {
+        this.enterPlayingStage();
+        return;
+      }
+      this.deps.overlayCard.hide();
+      this.stage = 'curtain';
+      this.curtainLeftSec = 0.15;
+      this.compileDone = false;
+      this.compileFailed = false;
+      void prepareTracks().then(() => {
+        if (gen !== this.gen) return;
+        this.compileDone = true;
+      });
       return;
     }
 
     // Restore rig to gameplay BEFORE disposing the old scene so `scene.clear()` never orphans `rig`.
+    this.song.stop(0.2);
     this.deps.overlayCard.hide();
     this.restoreRigToGameplay();
     this.disposeWorldOnly();
@@ -213,6 +259,7 @@ export class FinaleSession {
     this.curtainLeftSec = TEST_HOOKS && opts.testRide ? 0 : opts.forceKind ? 0.15 : VICTORY_SHOW_DELAY_SEC;
     this.compileDone = false;
     this.compileFailed = false;
+    const trackReady = prepareTracks();
 
     try {
       const scene = new THREE.Scene();
@@ -274,7 +321,7 @@ export class FinaleSession {
         });
       });
 
-      compilePromise.then(
+      Promise.all([compilePromise, trackReady]).then(
         () => {
           if (gen !== this.gen) return;
           this.compileDone = true;
@@ -322,6 +369,10 @@ export class FinaleSession {
   setPaused(paused: boolean): void {
     this.paused = paused;
     this.director?.setPaused(paused);
+    if (paused) {
+      // Stop immediately so taking the headset off (when rAF pauses) never lets the song run on.
+      this.song.stop(0.15);
+    }
   }
 
   /** Applies an external transition or recenter veil opacity on top of the finale's own fade. */
@@ -413,12 +464,15 @@ export class FinaleSession {
     this.deps.overlayCard.hide();
     this.moveRigToFinale();
     this.anchorCaptured = false;
+    const decided = this.song.decide(this.worldIndex, this.kind);
+    this.director?.useSongs(decided);
     this.deps.soundEngine.setFinaleDucked(true);
     this.stage = 'playing';
   }
 
   private enterSanctuaryStage(): void {
     this.show(null, false);
+    this.song.stop(0.35);
     this.deps.soundEngine.setFinaleDucked(false);
     if (this.scene && !this.compileFailed) {
       this.moveRigToFinale();
@@ -536,6 +590,14 @@ export class FinaleSession {
         return this.isActive;
       }
 
+      const syncState = this.songSyncScratch;
+      syncState.part = f.part;
+      syncState.partT = f.partT;
+      syncState.waiting = f.waiting;
+      syncState.paused = this.paused;
+      syncState.away = away;
+      this.song.sync(syncState);
+
       const ride = f.part === 'ending' ? this.grand : this.ride;
       if (!ride) throw new Error(`finale: no flight was built for the ${f.part}`);
       this.flying = f.viewMode === 'ride' && !f.waiting;
@@ -647,6 +709,7 @@ export class FinaleSession {
     const wasActive = this.isActive;
     this.stage = 'idle';
     this.kind = 'none';
+    this.song.stop(0.25);
     this.deps.soundEngine.setFinaleDucked(false);
     if (!keepOverlay) this.deps.overlayCard.hide();
     this.restoreRigToGameplay();
@@ -702,6 +765,7 @@ export function jumpFinaleFlightTimeForTest(session: FinaleSession, sec: number 
     kind: FinaleKind;
     rideClock: number;
     director: FinaleDirector | null;
+    song: FinaleSong;
     notesOut: FinaleNote[];
     hapticsOut: FinaleHapticCue[];
     startDirector(kind: FinaleKind): void;
@@ -712,6 +776,7 @@ export function jumpFinaleFlightTimeForTest(session: FinaleSession, sec: number 
   priv.startDirector(priv.kind);
   const dir = priv.director;
   if (!dir) return;
+  dir.useSongs(priv.song.decision);
   let remaining = Math.max(0, sec);
   const neutral = { bHeld: false, xHeld: false, aHeld: false };
   while (remaining > 1e-6) {

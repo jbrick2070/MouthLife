@@ -26,6 +26,7 @@ import { GermApproachTracker, type GermApproachConfig } from './germApproach';
 import type { CaptionKind } from './panel/captions';
 import type { Vec3 } from './rig';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
+import { isBrowserOnline, readStreamMusic, type StreamMusicConfig } from './streamMusic';
 
 /** Starting Quest levels (g4-brief.md §8): master 0.6, music 0.35, SFX 0.64 (engine default, already below the 0.7 cap). */
 export const QUEST_AUDIO_DEFAULTS = {
@@ -100,10 +101,28 @@ export function questAudioStorage(base: StorageLike | null = pageStorage()): Sto
   };
 }
 
-/** Builds the Quest page's single SoundEngine: synth-only, Quest-prefixed storage, XR-pumped sequencer. */
-export function createQuestSoundEngine(baseStorage: StorageLike | null = pageStorage()): SoundEngine {
+/**
+ * Builds the Quest page's single SoundEngine: Quest-prefixed storage, XR-pumped sequencer, and
+ * optional online recording streaming when built for the website (`QUEST_STREAM_MUSIC`).
+ * Every other VR build stays synth-only (`disableRecordings: true`).
+ */
+export function createQuestSoundEngine(
+  baseStorage: StorageLike | null = pageStorage(),
+  recordings: StreamMusicConfig | null = readStreamMusic(import.meta.env.QUEST_STREAM_MUSIC),
+  isOnline: () => boolean = isBrowserOnline,
+): SoundEngine {
+  const hasRecordings = recordings !== null && recordings.files.length > 0;
   const engine = new SoundEngine(questAudioStorage(baseStorage), {
-    disableRecordings: true,
+    disableRecordings: !hasRecordings,
+    ...(hasRecordings
+      ? {
+          recordings: {
+            baseUrl: recordings.baseUrl,
+            files: recordings.files,
+            isOnline,
+          },
+        }
+      : {}),
     ignoreDocumentHidden: true,
     masterGain: QUEST_AUDIO_DEFAULTS.masterGain,
     latencyHint: 'playback',
@@ -294,8 +313,9 @@ export class CabAudioController {
    */
   attach(bus: EventBus, session: WorldSession, mode: AppMode, worldId: string): void {
     this.detach();
-    this.sound.setAmbientMode(mode);
+    // Set world context before ambient mode so preloadOpeningMusic() picks this city's recording.
     this.sound.setWorldContext(worldId);
+    this.sound.setAmbientMode(mode);
     this.lastSynergyRank = synergyRankIndex(session.scoring.getSynergyMultiplier());
 
     this.unsubs.push(

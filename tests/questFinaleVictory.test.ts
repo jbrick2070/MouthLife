@@ -588,6 +588,10 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     const soundEngine = {
       setFinaleDucked: () => undefined,
       playFinaleNotes: () => undefined,
+      hasFinaleTrack: () => false,
+      prepareFinaleTrack: () => Promise.resolve(false),
+      playFinaleTrack: () => undefined,
+      stopFinaleTrack: () => undefined,
     };
     const haptics = {
       pulseUiTap: () => undefined,
@@ -890,7 +894,14 @@ describe('A4: OverlayInputGuard.suspend, FinaleDirector.suspend, and away gating
       comfortOverlay,
       xrCamera,
       overlayCard: { hide: () => undefined, attachToSanctuary: () => undefined, hitTest: () => null } as never,
-      soundEngine: { setFinaleDucked: () => undefined, playFinaleNotes: () => undefined } as never,
+      soundEngine: {
+        setFinaleDucked: () => undefined,
+        playFinaleNotes: () => undefined,
+        hasFinaleTrack: () => false,
+        prepareFinaleTrack: () => Promise.resolve(false),
+        playFinaleTrack: () => undefined,
+        stopFinaleTrack: () => undefined,
+      } as never,
       cabAudio: {} as never,
       haptics: {
         pulseUiTap: () => undefined,

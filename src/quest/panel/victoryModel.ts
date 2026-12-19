@@ -9,6 +9,7 @@ import type { MouthLifeSaveV2 } from '../../engine/types';
 import { cityThemeForWorld } from '../finale/cityThemes';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
+import { musicSourceRowValue, type MusicSourceKind } from '../streamMusic';
 import { TUNING } from '../tuning';
 import {
   cycleFinaleViewMode,
@@ -149,6 +150,7 @@ export type SettingsRowId =
   | 'resetSeat'
   | 'musicVolume'
   | 'sfxVolume'
+  | 'musicSource'
   | 'mono'
   | 'sound'
   | 'haptics'
@@ -163,6 +165,7 @@ export interface SettingsRowSpec {
   label: string;
   value: string;
   primary?: boolean;
+  readOnly?: boolean;
 }
 
 export interface SettingsGroupSpec {
@@ -176,6 +179,7 @@ export interface SettingsBuildContext {
   readonly muted: boolean;
   readonly musicVolume?: number;
   readonly sfxVolume?: number;
+  readonly musicSource?: MusicSourceKind;
   readonly finaleMode?: FinaleViewMode;
   readonly reducedMotion?: boolean;
   readonly currentCityLabel?: string;
@@ -191,6 +195,7 @@ export interface SettingsMutationState {
   readonly muted: boolean;
   readonly musicVolume?: number;
   readonly sfxVolume?: number;
+  readonly musicSource?: MusicSourceKind;
   readonly finaleMode?: FinaleViewMode;
   readonly reducedMotion?: boolean;
 }
@@ -512,6 +517,7 @@ interface SettingsRowDefinition {
   readonly label: string;
   readonly wired: boolean;
   readonly primary?: boolean;
+  readonly readOnly?: boolean;
   readonly visible?: (ctx: SettingsBuildContext) => boolean;
   readonly value: (ctx: SettingsBuildContext) => string;
   readonly apply: (state: SettingsMutationState) => SettingsMutationResult;
@@ -748,6 +754,17 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
           command: 'none',
         }),
       },
+      {
+        id: 'musicSource',
+        label: 'Music',
+        wired: true,
+        readOnly: true,
+        value: (ctx) => musicSourceRowValue(ctx.musicSource ?? 'offline'),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          command: 'none',
+        }),
+      },
     ],
   },
   {
@@ -833,6 +850,7 @@ export function buildSettingsGroups(ctx: SettingsBuildContext): SettingsGroupSpe
         value: rowDef.value(ctx),
       };
       if (rowDef.primary) spec.primary = true;
+      if (rowDef.readOnly) spec.readOnly = true;
       rows.push(spec);
     }
     if (rows.length > 0) {
