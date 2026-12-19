@@ -57,7 +57,14 @@ the 8.3 ms of a 120 Hz frame. The pause as an ending starts varies more from run
 the models are not its cause.
 
 Also in: the stage camera shows less gum at the near edge (owner: "too much"), in both editions, and the plaque no
-longer breaks into squares on phones. Left of W5: the Windows package, which has to be rebuilt before its next upload.
+longer breaks into squares on phones.
+
+**Windows (2026-12-18).** The Windows app's own file server and rules were run with the test build in the Electron
+version it ships (45.6.1), on the Mac in a hidden window: all five stages and the endings of Tokyo, Accra and Aurora. That
+found a fault no browser shows: the street lamps' bulbs are 2 KB, so the build put them into the code as a data:
+address, the app's rules refused it, and all the street props were dropped. Every model now stays a file of its own
+(`?url&no-inline`, with a test). The Store package stages cleanly (`stage.cjs --profile store --version 1.0.6.0`: 113
+files, 65.7 MB). Still to do before its next upload: the .msix itself, built on a Windows PC, and a pass on real Windows.
 
 **Android 1.2.0 (version code 14, from `ff90449`)** was signed by the owner and sent to Google for production review on
 2026-12-18: full rollout, 177 countries and "Rest of World". It goes public by itself once approved.
