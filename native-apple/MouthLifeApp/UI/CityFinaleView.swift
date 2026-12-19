@@ -177,10 +177,11 @@ final class FinaleClock {
     private var lastT = -1.0
     private var noteIdx = 0
     private var finished = false
-    let notes: [FinaleNote]
+    private var notes: [FinaleNote]
     let cityLength: Double
     let total: Double
     let worldIndex: Int
+    private let reducedMotion: Bool
     /// Whose song is playing: the city's campaign index, -1 for the ending, nil for none.
     private var trackPart: Int?
     /// The same clock for the 3D scene's render thread.
@@ -191,6 +192,7 @@ final class FinaleClock {
         let hasCity = request.kind != .ending
         let hasEnding = request.kind != .city
         worldIndex = request.worldIndex
+        reducedMotion = request.reducedMotion
         cityLength = hasCity ? CityFinale.end : 0
         total = cityLength + (hasEnding ? CityFinale.Ending.end : 0)
         show = FinaleShowTime(cityLength: cityLength, total: total)
@@ -212,6 +214,17 @@ final class FinaleClock {
                 .map { FinaleNote(t: $0.t + offset, voice: $0.voice, midi: $0.midi, dur: $0.dur, vel: $0.vel, pan: $0.pan) }
         }
         notes = all.enumerated().sorted { a, b in a.element.t == b.element.t ? a.offset < b.offset : a.element.t < b.element.t }.map(\.element)
+    }
+
+    /// How long before time 0 the show begins, with its opening flight (0: there is none).
+    var lead: Double { show.lead }
+
+    /// The stage is built: the show begins with its opening flight, `lead` seconds before time 0, which has notes of its own.
+    func setLead(_ lead: Double) {
+        guard !show.started, lead > 0, show.lead == 0, let city = FinaleModels.city(worldIndex) else { return }
+        show.lead = lead
+        notes = FinaleTour.notes(tonic: city.plan.tonic, lead: lead, reducedMotion: reducedMotion) + notes
+        sceneClock.wait(at: -lead)
     }
 
     /// Whether the show has begun (its clock runs, its notes and song play).
@@ -267,8 +280,8 @@ final class FinaleClock {
     func begin() {
         let now = Date()
         show.begin(at: now)
-        sceneClock.setStart(now)
-        lastT = -1
+        if let start = show.start { sceneClock.setStart(start) }
+        lastT = -lead - 1
         if let hold = Self.testHoldAt {
             show.jump(toTime: hold, at: now)
             if let start = show.start { sceneClock.setStart(start) }
@@ -276,7 +289,8 @@ final class FinaleClock {
             sceneClock.freeze(at: hold)
             return
         }
-        startTrack(cityLength > 0 ? worldIndex : -1, offset: 0, at: 0)
+        // after an opening flight `advance` starts the song, at time 0
+        if lead == 0 { startTrack(cityLength > 0 ? worldIndex : -1, offset: 0, at: 0) }
     }
 
     /// Starts a part's song. A song that could not start yet (muted, or the sound still interrupted
@@ -293,7 +307,7 @@ final class FinaleClock {
     }
 
     func skipAfter(at t: Double) -> Double {
-        t < cityLength ? CityFinale.skipAfter : cityLength + CityFinale.Ending.skipAfter
+        t < cityLength ? CityFinale.skipAfter - lead : cityLength + CityFinale.Ending.skipAfter
     }
 
     func advance(to date: Date) {
@@ -314,7 +328,8 @@ final class FinaleClock {
             NativeSoundEngine.shared.playFinaleNotes(due)
             for n in due {
                 if n.voice == .boom { HapticsEngine.shared.playFinaleTap(intensity: Float(0.4 + n.vel * 0.6), sharpness: 0.25) }
-                if n.voice == .marimba { HapticsEngine.shared.playFinaleTap(intensity: 0.85, sharpness: 0.85) }
+                // (the opening flight's little bells are only heard)
+                if n.voice == .marimba, n.t >= 0 { HapticsEngine.shared.playFinaleTap(intensity: 0.85, sharpness: 0.85) }
             }
         }
         // the last city's song hands over to the ending's
@@ -454,6 +469,7 @@ public struct CityFinaleView: View {
                 Task.detached(priority: .userInitiated) {
                     let built = FinaleScene3D(request: request, clock: sceneClock)
                     await MainActor.run {
+                        clock.setLead(built.tourLead)
                         stage = built
                         crumb(built.stardustDiary)
                         if !built.modelDiary.isEmpty { crumb(built.modelDiary) }
@@ -827,7 +843,7 @@ struct FinalePainter {
     func sy(_ y: Double) -> Double { h / 2 - y * unit }
 
     func coverAlpha(_ t: Double) -> Double {
-        CityFinale.smooth01(t / (request.kind == .ending ? CityFinale.Ending.fadeEnd : CityFinale.hushEnd - 0.2))
+        CityFinale.smooth01((t + clock.lead) / (request.kind == .ending ? CityFinale.Ending.fadeEnd : CityFinale.hushEnd - 0.2))
     }
 
     struct CityView {

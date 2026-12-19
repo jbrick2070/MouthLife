@@ -41,6 +41,20 @@ final class FinaleShowTimeTests: XCTestCase {
         XCTAssertEqual(FinaleShowTime(cityLength: 0, total: 72).dueTrack(at: 4, worldIndex: 0)?.part, -1)
     }
 
+    func testAnOpeningFlightComesBeforeTimeZeroAndTheSongWaitsForIt() {
+        var show = FinaleShowTime(cityLength: 30, total: 102)
+        show.lead = 12.5
+        XCTAssertEqual(show.time(at: t0), -12.5, "it holds where the flight starts")
+        show.begin(at: t0)
+        XCTAssertEqual(show.time(at: t0), -12.5, accuracy: 1e-6)
+        XCTAssertNil(show.dueTrack(at: -0.1, worldIndex: 2))
+        XCTAssertEqual(show.dueTrack(at: 0.02, worldIndex: 2)?.part, 2)
+        show.pause(at: t0 + 5); show.resume(at: t0 + 25)
+        XCTAssertEqual(show.time(at: t0 + 32.5), 0, accuracy: 1e-6)
+        // the first moment at time 0 starts it: none was tried in the flight
+        XCTAssertTrue(FinaleShowTime.shouldRetry(playingPart: nil, at: 0.01, lastTryAt: -.infinity))
+    }
+
     func testSkipJumpsTheClockToTheEnding() {
         var show = FinaleShowTime(cityLength: 30, total: 102)
         show.begin(at: t0)

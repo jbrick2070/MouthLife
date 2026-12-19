@@ -433,18 +433,33 @@ const ARRIVAL_SUBJECTS = [
   { lift: 0, tall: 2 * EARTH_BACKDROP_RADIUS, near: 0.86 },
 ] as const;
 
+/** The phone held upright that `near` was set on. */
+const ARRIVAL_PHONE_ASPECT = 0.46;
+
 /**
- * Arrival in the browser, where the story card and bar leave a free band across the picture `band01` of its height:
+ * Arrival on a real screen, where the story card and bar leave a free band across the picture `band01` of its height:
  * `arrivalCamera` seen from the same side, but aimed at the subject itself (the caller moves the picture to the middle
  * of the band) and as near as lets it fill the band.
  */
-export function arrivalCameraInBand(beat: number, yaw: number, portrait: boolean, band01: number, verticalFovDeg: number): CameraPose {
-  const { pos, look } = arrivalCamera(beat, yaw, portrait);
+export function arrivalCameraInBand(
+  beat: number,
+  yaw: number,
+  portrait: boolean,
+  band01: number,
+  verticalFovDeg: number,
+  aspect = ARRIVAL_PHONE_ASPECT,
+  parallaxX = 0,
+  parallaxY = 0
+): CameraPose {
+  const { pos, look } = arrivalCamera(beat, yaw, portrait, parallaxX, parallaxY);
   const subject = ARRIVAL_SUBJECTS[clamp(beat, 0, ARRIVAL_SUBJECTS.length - 1)];
   const at = vec3(look.x, EARTH_BACKDROP_POS.y + subject.lift, EARTH_BACKDROP_POS.z);
   const away = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z);
   const fits = subject.tall / (0.9 * Math.max(0.2, band01) * 2 * Math.tan((verticalFovDeg * Math.PI) / 360));
-  const near = Math.max(portrait ? subject.near : 1, fits / away);
+  // a tablet held upright is wider than a phone: it may come nearer still, until the subject is as wide in the picture
+  const halfWide = (fov: number, a: number): number => Math.tan((fov * Math.PI) / 360) * a;
+  const wider = Math.min(1, halfWide(fovDeg(ARRIVAL_PHONE_ASPECT), ARRIVAL_PHONE_ASPECT) / halfWide(verticalFovDeg, aspect));
+  const near = Math.max(portrait ? subject.near * wider : 1, fits / away);
   return {
     pos: vec3(at.x + (pos.x - at.x) * near, at.y + (pos.y - at.y) * near, at.z + (pos.z - at.z) * near),
     look: at,

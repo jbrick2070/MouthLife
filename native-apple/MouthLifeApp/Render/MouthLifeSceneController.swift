@@ -92,6 +92,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             cosmicNodes.setCosmicIntroState(visible: appMode == .cosmicIntro, beatIndex: cosmicBeatIndex)
         }
     }
+    /// The part of the arrival's picture its bar and story card leave free, from the top (shares of its height). The
+    /// screen measures it; the render thread reads it.
+    public let cosmicFreeBand = OSAllocatedUnfairLock(initialState: 0.1...0.62)
     public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
@@ -1616,12 +1619,32 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         case .cosmicIntro:
             // The crystal, the hardness line-up, fluorapatite, then the Earth; a held phone's tilt
             // turns and lifts it a little.
-            let pose = BrushCamera.arrivalCamera(
-                beat: cosmicBeatIndex,
-                yaw: Double(cosmicOrbitYaw),
-                portrait: isPortrait,
-                parallaxX: Double(latestGyroSnapshot.parallaxX),
-                parallaxY: Double(latestGyroSnapshot.parallaxY)
+            let free = cosmicFreeBand.withLock { $0 }
+            // A phone held sideways has too low a band over its card: it keeps the framing made for it.
+            guard free.upperBound - free.lowerBound >= 0.42 else {
+                let pose = BrushCamera.arrivalCamera(
+                    beat: cosmicBeatIndex,
+                    yaw: Double(cosmicOrbitYaw),
+                    portrait: isPortrait,
+                    parallaxX: Double(latestGyroSnapshot.parallaxX),
+                    parallaxY: Double(latestGyroSnapshot.parallaxY)
+                )
+                return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
+            }
+            let fov = BrushCamera.fovDeg(aspect: Double(viewportAspect))
+            let pose = BrushCamera.movedInPicture(
+                BrushCamera.arrivalCameraInBand(
+                    beat: cosmicBeatIndex,
+                    yaw: Double(cosmicOrbitYaw),
+                    portrait: isPortrait,
+                    band01: free.upperBound - free.lowerBound,
+                    verticalFovDeg: fov,
+                    aspect: Double(viewportAspect),
+                    parallaxX: Double(latestGyroSnapshot.parallaxX),
+                    parallaxY: Double(latestGyroSnapshot.parallaxY)
+                ),
+                up: 0.5 - (free.lowerBound + free.upperBound) / 2,
+                verticalFovDeg: fov
             )
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 

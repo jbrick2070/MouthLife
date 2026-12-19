@@ -453,6 +453,35 @@ final class BrushCameraTests: XCTestCase {
         assertVec(turned.pos, SIMD3(36.6384, 141.6, 37.0680))
     }
 
+    /// Aimed at the subject itself, filling the free band and no wider in the picture on a tablet than on a phone.
+    func testArrivalInTheFreeBand() {
+        // aspect, beat, distance: the same rows as tests/brushCamera.test.ts
+        let rows: [(Double, Int, Double)] = [
+            (0.46, 0, 14.3054),
+            (0.46, 1, 24.2854),
+            (0.46, 2, 12.1492),
+            (0.46, 3, 64.4039),
+            (0.625, 0, 12.2685),
+            (0.625, 1, 20.8275),
+            (0.625, 2, 10.4193),
+            (0.625, 3, 55.2338),
+            (0.75, 0, 11.585),
+            (0.75, 1, 19.6671),
+            (0.75, 2, 10.6559),
+            (0.75, 3, 56.4138),
+        ]
+        for (aspect, beat, away) in rows {
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            let pose = BrushCamera.arrivalCameraInBand(beat: beat, yaw: 0, portrait: true, band01: 0.75, verticalFovDeg: fov, aspect: aspect)
+            let d = pose.pos - pose.look
+            XCTAssertEqual((d.x * d.x + d.y * d.y + d.z * d.z).squareRoot(), away, accuracy: 0.001)
+            // moved up the picture, it is seen from the same distance and the same side
+            let moved = BrushCamera.movedInPicture(pose, up: 0.2, verticalFovDeg: fov)
+            assertVec(moved.pos - moved.look, d)
+            XCTAssertEqual(pose.look.y - moved.look.y, 0.4 * tan(fov * .pi / 360) * away, accuracy: 0.001)
+        }
+    }
+
     func testStageAndScoreScreen() {
         let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true)
         assertVec(upright.pos, SIMD3(10, 7.03, 24.18))

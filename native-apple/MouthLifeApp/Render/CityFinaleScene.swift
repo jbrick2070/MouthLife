@@ -28,8 +28,9 @@ import AppKit
 /// The show's clock and the screen size, shared with SceneKit's render thread.
 final class FinaleSceneClock: @unchecked Sendable {
     private let lock = NSLock()
-    /// When the show began, or nil until it does: the scene holds at time 0 while SceneKit warms up.
+    /// When the show's time is 0, or nil until it begins: the scene holds at `waiting` while SceneKit warms up.
     private var start: Date?
+    private var waiting = 0.0
     private var size = CGSize(width: 16, height: 9)
 
     /// Ending time of the last tap on the finished tooth (its stardust scatters, then swims back).
@@ -38,6 +39,8 @@ final class FinaleSceneClock: @unchecked Sendable {
     /// The show's time while it is paused (the app went away), or nil while it runs.
     private var frozen: Double?
 
+    /// Until the show begins it holds at time `t`, where its opening flight starts.
+    func wait(at t: Double) { lock.withLock { waiting = t } }
     /// The show runs from `date` (clears a pause).
     func setStart(_ date: Date) { lock.withLock { start = date; frozen = nil } }
     /// The show holds still at time `t` until the next `setStart`.
@@ -48,7 +51,7 @@ final class FinaleSceneClock: @unchecked Sendable {
     /// takes this lock once a frame).
     func now() -> (t: Double, size: CGSize, scatter: Double, running: Bool) {
         lock.withLock {
-            guard let start else { return (0, size, scatter, false) }
+            guard let start else { return (waiting, size, scatter, false) }
             return (frozen ?? Date().timeIntervalSince(start), size, scatter, frozen == nil)
         }
     }
@@ -104,6 +107,22 @@ struct FinaleLens {
         forward = simd_normalize(aim - pos)
         right = simd_normalize(simd_cross(forward, SIMD3<Double>(0, 1, 0)))
         up = simd_cross(right, forward)
+    }
+
+    /// A shot as it is: the opening flight's, which has its own lens for each screen and leans into its turns.
+    init(_ shot: FinaleTour.Shot, width: Double, height: Double) {
+        w = max(1, width)
+        h = max(1, height)
+        pos = shot.pos
+        target = shot.target
+        vFovDegrees = shot.fov
+        tanHalf = tan(shot.fov * Double.pi / 360)
+        forward = simd_normalize(target - pos)
+        let level = simd_normalize(simd_cross(forward, SIMD3<Double>(0, 1, 0)))
+        let above = simd_cross(level, forward)
+        let a = shot.roll * Double.pi / 180
+        right = level * cos(a) + above * sin(a)
+        up = above * cos(a) - level * sin(a)
     }
 
     /// The widest vertical angle on tall screens (degrees); beyond it the camera steps back.
@@ -636,6 +655,8 @@ enum FinaleShaders {
     float3 d = normalize(in.skyDir);
     float h = clamp(d.y, -0.2, 1.0);
     float xd = 32.0 + atan2(d.x, -d.z) * 74.0;
+    // behind the viewer (the opening flight looks all round) the two ends of the panorama meet half way
+    xd = mix(xd, 32.0, finaleSm((abs(atan2(d.x, -d.z)) - 1.2) / 1.6));
     float f = clamp(xd / 16.0, 0.0, 3.999);
     float w = finaleSm(fract(f));
     float3 sa[5] = { skyA0.rgb, skyA1.rgb, skyA2.rgb, skyA3.rgb, skyA4.rgb };
@@ -698,7 +719,8 @@ enum FinaleShaders {
         float base = 0.28 + 0.06 * sin(az * 3.0 + warp * 2.0);
         float band = smoothstep(base - 0.04, base + 0.02, d.y) * (1.0 - smoothstep(base + 0.04, base + 0.26, d.y));
         float3 ac = mix(auroraA.rgb, auroraB.rgb, smoothstep(base, base + 0.22, d.y));
-        col += ac * ribbon * rays * band * uAurora * 0.55;
+        // folded away before the line behind the viewer where its two ends meet
+        col += ac * ribbon * rays * band * uAurora * 0.55 * (1.0 - smoothstep(2.4, 3.0, abs(az)));
     }
     _output.color = float4(col, 1.0);
     """
@@ -1074,6 +1096,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     /// A city's 3D models, where its ending stands them in place of the pushed-out drawing (sprint S4:
     /// Toronto's city finale at the medium and top tiers). Loaded in init, off the render thread.
     private let modelLibrary: CityModelLibrary?
+    /// The flight round the landmarks that opens a city's ending (nil: no models, so no flight).
+    private let tour: FinaleTour.Plan?
+    /// How long before the show's clock it starts.
+    var tourLead: Double { tour?.lead ?? 0 }
     /// What the models add, for the test diary, and what SceneKit should prepare for them before the show.
     private(set) var modelDiary = ""
     private var modelPreparables: [Any] = []
@@ -1239,6 +1265,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         modelLibrary = request.kind != .ending
             ? CitySkylineBuilder.models(forHost: CityFinale.hostIds[max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))], tier: request.qualityTier, ending: true)
             : nil
+        tour = modelLibrary.flatMap { FinaleCityModels.tourPlan(worldIndex: request.worldIndex, library: $0) }
         glowContents = glowImage()
         coinGlow = SCNNode()
         prizeSchool = (request.kind == .ending ? nil : schoolKind(request.finishes.indices.contains(request.worldIndex) ? request.finishes[request.worldIndex] : .empty))
@@ -1485,6 +1512,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         return node
     }
 
+    private static let haloOpacity: CGFloat = 0.45
+    private var probeHalo: SCNNode?
+
     private func buildProbe() {
         let rig = ProceduralMeshBuilder.buildHydraProbe()
         probeRig = rig
@@ -1492,8 +1522,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         craft.name = "craft"
         probe.addChildNode(craft)
         let halo = glowNode(0x5EEAD4, size: 3.4)
-        halo.opacity = 0.45
+        halo.opacity = Self.haloOpacity
         probe.addChildNode(halo)
+        probeHalo = halo
         probe.isHidden = true
         scene.rootNode.addChildNode(probe)
     }
@@ -2118,7 +2149,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var modelShowing: FinaleCityModels.Showing?
         if let modelPlan, let library = modelLibrary,
            let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec,
-                                              footCount: request.qualityTier != .low ? 2 : 0) {
+                                              footCount: request.qualityTier != .low ? 2 : 0, tour: tour) {
             for node in built.footLandmarks {
                 root.addChildNode(node)
                 if let geometry = node.geometry { modelPreparables.append(geometry) }
@@ -2137,6 +2168,15 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 if let geometry = node.geometry { modelPreparables.append(geometry) }
             }
             mirrors.append((built.standingMaterial, built.standingTwin))
+            if let flight = built.tour {
+                root.addChildNode(flight.city)
+                if let water = flight.water { mirrorRoot.addChildNode(water) }
+                for geometry in [flight.city.geometry, flight.water?.geometry].compactMap({ $0 }) { modelPreparables.append(geometry) }
+                for m in flight.materials {
+                    mirrors.append((built.standingMaterial, m))
+                    modelPreparables.append(m)
+                }
+            }
             modelMaterial = built.standingMaterial
             modelShowing = built.showing
             for m in built.movers {
@@ -2158,7 +2198,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                     modelPreparables.append(m)
                 }
             }
-            modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")"
+            modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.tour.map { ", \($0.triangles) in the opening flight" } ?? "")\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")"
         }
         if models && modelMaterial == nil { return nil }
         root.isHidden = true
@@ -2283,6 +2323,46 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return
         }
         part.encode(queue)
+    }
+
+    /// The opening flight's camera in place of the hero shot's, and handing over to it (FinaleTour).
+    private func flyTour(_ t: Double, from lens: FinaleLens, aspect: Double) -> FinaleLens {
+        guard let tour else { return lens }
+        let k = FinaleTour.share(t, reducedMotion: reducedMotion)
+        guard k > 0 else { return lens }
+        let shot = FinaleTour.handOver(
+            FinaleTour.shot(tour, t, aspect: aspect, reducedMotion: reducedMotion),
+            pos: lens.pos, target: lens.target, fov: lens.vFovDegrees, k
+        )
+        let flown = FinaleLens(shot, width: lens.w, height: lens.h)
+        camera.fieldOfView = CGFloat(flown.vFovDegrees)
+        func column(_ v: SIMD3<Double>) -> SIMD3<Float> { SIMD3<Float>(Float(v.x), Float(v.y), Float(v.z)) }
+        cameraNode.simdPosition = column(flown.pos)
+        cameraNode.simdOrientation = simd_quatf(simd_float3x3(column(flown.right), column(flown.up), column(-flown.forward)))
+        return flown
+    }
+
+    /// The ship leads the opening flight, ahead of the camera, and then flies on to its place over the skyline.
+    private func leadWithShip(_ t: Double) {
+        guard let tour else { return }
+        let k = FinaleTour.share(t, reducedMotion: reducedMotion)
+        guard k > 0 else { return }
+        if reducedMotion {
+            // still pictures, of the landmarks alone
+            probe.isHidden = true
+            return
+        }
+        let ship = FinaleTour.shipAt(tour, t)
+        let at = SIMD3<Float>(Float(ship.pos.x), Float(ship.pos.y), Float(ship.pos.z))
+        // its nose is along +x
+        let turn = simd_quatf(angle: Float((ship.heading - 90) * Double.pi / 180), axis: SIMD3<Float>(0, 1, 0))
+        let j = probe.isHidden ? 1 : Float(k)
+        probe.simdPosition += (at - probe.simdPosition) * j
+        probe.simdScale += (SIMD3<Float>(repeating: Float(FinaleTour.ship.scale)) - probe.simdScale) * j
+        if let craft = probeRig?.rootNode { craft.simdOrientation = simd_slerp(craft.simdOrientation, turn, j) }
+        // this close its glow is only a hint
+        probeHalo?.opacity = Self.haloOpacity * (1 - 0.8 * CGFloat(j))
+        probe.isHidden = false
     }
 
     private func setCamera(_ shot: Finale3D.CameraShot, w: Double, h: Double, framing: FinaleFraming.Adjust = .none) -> FinaleLens {
@@ -2585,6 +2665,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return
         }
         probe.isHidden = false
+        probeHalo?.opacity = Self.haloOpacity
         let now = Self.probeWorld(p, at: t, mountainDy: mountainDy)
         probe.simdPosition = SIMD3<Float>(Float(now.x), Float(now.y), Float(now.z))
         probe.simdScale = SIMD3<Float>(repeating: p.space == .city ? 1.5 : 0.62)
@@ -2681,7 +2762,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         guard let relief = showOnly(worldIndex, show: true), let art = arts[worldIndex] else { return }
         hideStage()
         let aspect = w / max(1, h)
-        lastLens = setCamera(FinaleFraming.camera(t, aspect: aspect, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.city(t: t, aspect: aspect, reducedMotion: reducedMotion))
+        let lens = setCamera(FinaleFraming.camera(t, aspect: aspect, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.city(t: t, aspect: aspect, reducedMotion: reducedMotion))
+        lastLens = flyTour(t, from: lens, aspect: aspect)
         let dim = 1 - 0.35 * CityFinale.smooth01((t - 14.0) / 1.0)
         let flash = computeBurstFlash(art.finale, showT: t - CityFinale.blazeEnd, dim: dim, hero: FinaleFraming.tallness(aspect))
         updateRelief(relief, t: t, override: -1, motionAll: nil, burstA: flash.0, burstB: flash.1)
@@ -2690,7 +2772,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let auroraHere = FinaleFraming.hasAurora(worldIndex)
         let climbGlow = 0.45 * CityFinale.smooth01((t - CityFinale.molarEnd) / 1.0)
         let aurora = auroraHere ? (CityFinale.smooth01((t - CityFinale.waveEnd) / 1.2) * (t < CityFinale.showEnd ? 1.3 : 0.7) + climbGlow) : 0
-        setSky(worldIndex, aurora: reducedMotion ? aurora * 0.6 : aurora, t: t, override: -1)
+        // and over them from the start of the opening flight
+        let early = auroraHere && tour != nil ? 1 - CityFinale.smooth01((t - CityFinale.waveEnd) / 1.2) : 0
+        setSky(worldIndex, aurora: max(aurora, early) * (reducedMotion ? 0.6 : 1), t: t, override: tour.map { FinaleTour.sky($0, t) } ?? -1)
         placeShowProps(art, showT: t - CityFinale.blazeEnd)
         // the city's sign: its emblem alone and large (the shared fractal of copies read as a blocky column)
         let sign = Finale3D.signEmblem(t, reducedMotion: reducedMotion, boost: FinaleFraming.signBoost)
@@ -2773,6 +2857,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             endingSeats: false, schools: 1, scatter: 1
         )
         placeProbe(t, mountainDy: dy)
+        leadWithShip(t)
         placeWormhole(t)
     }
 
@@ -3166,7 +3251,9 @@ extension FinalePainter {
         if !rm {
             let m = CityFinale.mountain(t, reducedMotion: rm)
             let dy = m.dy
-            for k in 1...7 {
+            // (in the opening flight the ship is close by, with no trail)
+            let flying = clock.lead > 0 && FinaleTour.share(t, reducedMotion: false) > 0
+            for k in 1...7 where !flying {
                 let past = CityFinale.probe(t - Double(k) * 0.04, reducedMotion: false, climbTo: request.worldIndex, summit: atTop)
                 if past.space == .hidden { continue }
                 let wp = FinaleScene3D.probeWorld(past, at: t, mountainDy: dy)
@@ -3705,7 +3792,8 @@ final class StardustMetalPart {
             }
         }
         // the first half second draws invisibly, so SceneKit has set the swarm up long before it shows
-        let warming = t < 0.5
+        // (the opening flight before it is far longer than that takes)
+        let warming = t < 0.5 && frame < 90
         visible = any > 0.004 && written >= 0
         wantsEncode = warming || (steps > 0 && (any > 0.004 || soon > 0.004))
         if written >= 0, node.geometry !== geoms[written] { node.geometry = geoms[written] }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FINALE_HOST_IDS } from '../../../config/cityFinale';
 import type { CityArt, SkylineMotion, SkylinePiece } from '../../../config/citySkylineGeometry';
 import { tallness } from '../../../config/finaleFraming';
+import { FINALE_TOURS, TOUR, tourPlan, tourStopTurn, type TourPlan } from '../../../config/finaleTour';
 import { MOUNTAIN_3D, skylineAngle, skylineWorld, stageWorld } from '../../../config/finale3d';
 import type { QualityTier } from '../../types';
 import { cityKitNow, holdCityKit, type CityKit } from './cityKits';
@@ -41,6 +42,8 @@ export interface FinaleModelSource {
   readonly earth?: THREE.Texture | null;
   /** The waterfront's trees in full: the top tier only, as in the Apple app (15 of them, 27,000 triangles in Toronto). */
   readonly fullTrees?: boolean;
+  /** The flight round the landmarks that opens the ending (finaleTour.ts). */
+  readonly tour?: TourPlan | null;
 }
 
 /**
@@ -56,7 +59,15 @@ export function finaleModelSource(
   if (tier === 'low') return null;
   const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
   const kit = plan ? kitNow(plan.kit) : null;
-  return plan && kit ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra' } : null;
+  return plan && kit
+    ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra', tour: finaleTourPlan(worldIndex, kit) }
+    : null;
+}
+
+/** A city's opening flight; none when the kit lacks one of its landmarks. */
+export function finaleTourPlan(worldIndex: number, kit: CityKit): TourPlan | null {
+  const city = FINALE_TOURS[worldIndex];
+  return city?.stops.every((stop) => kit.models.has(stop.model)) ? tourPlan(city) : null;
 }
 
 /** The drawing without the pieces a model stands in for. */
@@ -159,6 +170,9 @@ const VERT = /* glsl */ `
   uniform vec4 uHaze;
   uniform vec4 uBurstA;
   uniform vec4 uBurstB;
+  #ifdef CITY_TOUR
+    uniform vec3 uTour;
+  #endif
   varying vec3 vLocal;
   varying vec3 vWorld;
   varying vec3 vNormal;
@@ -190,6 +204,10 @@ const VERT = /* glsl */ `
     // the drawing's x of this spot: the inverse of skylineWorld's curve
     float cx = 32.0 + atan(wp.x, wp.z + 70.0) * 70.0;
     float pass = uRm > 0.5 ? uRiseEnd + 1.0 : uRiseEnd + (clamp(cx, -3.0, 67.0) + 3.0) / 70.0 * (uWaveEnd - uRiseEnd);
+    #ifdef CITY_TOUR
+      // the flight's own city: lit just before the camera comes to it
+      pass = uRm > 0.5 ? -1000.0 : uTour.x * wp.x + uTour.y * wp.z + uTour.z;
+    #endif
     float age = uT - pass;
     float level = age <= 0.0 ? 0.34 : 0.34 + 0.66 * sm(age / (uRm > 0.5 ? 2.1 : 0.7));
     float dim = 1.0 - 0.35 * sm(uT - 14.0);
@@ -297,6 +315,7 @@ export interface FinaleModelTriangles {
   land: number;
   reflection: number;
   foot: number;
+  tour: number;
 }
 
 export class FinaleCityModels {
@@ -304,8 +323,11 @@ export class FinaleCityModels {
   readonly root = new THREE.Group();
   /** The same in the water; joins the relief's mirrored group. */
   readonly water = new THREE.Group();
+  /** The city the opening flight goes round, and the same in the water; they join the scene and a mirrored group. */
+  readonly tour = new THREE.Group();
+  readonly tourWater = new THREE.Group();
   readonly movers: FinaleMover[] = [];
-  readonly triangles: FinaleModelTriangles = { land: 0, reflection: 0, foot: 0 };
+  readonly triangles: FinaleModelTriangles = { land: 0, reflection: 0, foot: 0, tour: 0 };
 
   private readonly plan: SkylineModelPlan;
   private readonly picture: THREE.Texture;
@@ -369,7 +391,46 @@ export class FinaleCityModels {
     if (water.length) this.addWater(waterGeo, still, this.water);
     this.addFoot(source);
     if (source.earth) this.addEarth(source.earth);
+    if (source.tour) this.addTour(source, source.tour);
     this.update(0, false);
+  }
+
+  /** The landmarks of the opening flight in full, and the rest of their city round about. */
+  private addTour({ kit, plan }: FinaleModelSource, tour: TourPlan): void {
+    const land: ModelInstance[] = [];
+    const water: ModelInstance[] = [];
+    const fullOnly = new Set(plan.placements.filter((p) => p.fullCopyOnly).map((p) => p.model));
+    const stand = (name: string, x: number, z: number, size: number, turnDeg: number, full: boolean, foot: number): void => {
+      const model = kit.models.get(name);
+      if (!model) return;
+      const place = (mesh: ModelMesh): ModelInstance => ({
+        mesh,
+        transform: modelTransform({
+          x,
+          y: foot - FINALE_STAND.footSink - Math.max(0, mesh.min[1]) * size,
+          z,
+          size,
+          turnDeg,
+        }),
+      });
+      land.push(place(full ? model.near : model.far));
+      // a model whose light copy is broken keeps its full one in the water too
+      if (!plan.floats) water.push(place(fullOnly.has(name) ? model.near : model.far));
+      this.triangles.tour += trianglesOf(full ? model.near : model.far);
+    };
+    tour.circles.forEach((circle, i) => {
+      const stop = tour.city.stops[i];
+      stand(stop.model, circle.x, circle.z, stop.size, tourStopTurn(tour, i), true, stop.y ?? 0);
+    });
+    for (const [name, x, z, size, turn, full, foot] of tour.city.scenery) stand(name, x, z, size, turn, full === 1, foot);
+    const light = new THREE.Vector3(...tour.light);
+    const glow = { value: 1 };
+    this.mesh(this.keep(mergeModels(land)), this.material(glow, 'standing', light), this.tour, 2);
+    if (water.length) {
+      const geometry = this.keep(mergeModels(water));
+      this.mesh(geometry, this.material(glow, 'waterDepth', light), this.tourWater, -1);
+      this.mesh(geometry, this.material(glow, 'water', light), this.tourWater, 0);
+    }
   }
 
   /** The trees along the waterfront, each turned its own way. */
@@ -417,7 +478,8 @@ export class FinaleCityModels {
     return d;
   }
 
-  private material(glow: THREE.IUniform<number>, kind: 'standing' | 'water' | 'waterDepth' | 'foot' = 'standing'): THREE.ShaderMaterial {
+  /** `tour`: the opening flight's lights (TourPlan.light). */
+  private material(glow: THREE.IUniform<number>, kind: 'standing' | 'water' | 'waterDepth' | 'foot' = 'standing', tour?: THREE.Vector3): THREE.ShaderMaterial {
     const inWater = kind === 'water' || kind === 'waterDepth';
     const m = new THREE.ShaderMaterial({
       uniforms: {
@@ -425,8 +487,9 @@ export class FinaleCityModels {
         uPicture: { value: this.picture },
         uGlow: glow,
         uAlpha: kind === 'foot' ? this.footAlpha : { value: 1 },
+        ...(tour ? { uTour: { value: tour } } : {}),
       },
-      defines: inWater ? { CITY_WATER: 1 } : {},
+      defines: { ...(inWater ? { CITY_WATER: 1 } : {}), ...(tour ? { CITY_TOUR: 1 } : {}) },
       vertexShader: VERT,
       fragmentShader: kind === 'waterDepth' ? WATER_DEPTH_FRAG : FRAG,
       transparent: kind !== 'standing',
@@ -497,6 +560,8 @@ export class FinaleCityModels {
     if (this.still) this.still.visible = s.still;
     for (const m of this.movers) m.nodes[0].visible = s.movers;
     this.water.visible = s.reflection;
+    // behind the camera once it has handed over to the show
+    this.tour.visible = this.tourWater.visible = t < TOUR.handOver[1];
   }
 
   /** The small landmarks at the mountain's foot, on a screen `aspect` (width / height) wide. */

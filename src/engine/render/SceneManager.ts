@@ -1372,7 +1372,7 @@ export class SceneManager {
       this.measureHubBand(dt);
       // The app's framing per beat (the crystal, the hardness line-up, fluorapatite, the Earth).
       // Dragging turns it as in the app; there is no gyroscope on the browser's camera, so no tilt.
-      const pose = arrivalCameraInBand(this.cosmicBeat, this.cosmicYaw, portraitView, this.hubBandFrac, this.baseFov);
+      const pose = arrivalCameraInBand(this.cosmicBeat, this.cosmicYaw, portraitView, this.hubBandFrac, this.baseFov, this.camera.aspect);
       // The browser's side column beside the hardness line-up: back off to fit (its own panels).
       const dolly = this.cosmicBeat === 1 && this.hubSideFrac > 0 ? ARRIVAL_SIDE_COLUMN_DOLLY : 1;
       dollyPose(pose, dolly, desiredPos, desiredLook);

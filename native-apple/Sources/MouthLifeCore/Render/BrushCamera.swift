@@ -368,6 +368,52 @@ public enum BrushCamera {
         }
     }
 
+    /// What each arrival beat shows: how far its middle floats above the Earth's, how tall it is (world units), and how
+    /// near an upright phone may come, as a share of `arrivalCamera`'s distance: the crystal with its atoms, the crystal
+    /// over the specimens (as wide as the screen already), fluorapatite, and the Earth, its sides just past the screen's.
+    static let arrivalSubjects: [(lift: Double, tall: Double, near: Double)] = [
+        (lift: arrivalShowcaseLift, tall: 5.4, near: 0.7),
+        (lift: arrivalShowcaseLift - 1.1, tall: 8, near: 1),
+        (lift: arrivalShowcaseLift, tall: 6.8, near: 0.68),
+        (lift: 0, tall: 2 * GameConfig.earthBackdropRadius, near: 0.86),
+    ]
+    /// The phone held upright that `near` was set on.
+    public static let arrivalPhoneAspect: Double = 0.46
+
+    /// Arrival on a real screen, where the story card and bar leave a free band across the picture `band01` of its
+    /// height: `arrivalCamera` seen from the same side, but aimed at the subject itself (`movedInPicture` then puts the
+    /// picture in the middle of the band) and as near as lets it fill the band.
+    public static func arrivalCameraInBand(
+        beat: Int,
+        yaw: Double,
+        portrait: Bool,
+        band01: Double,
+        verticalFovDeg: Double,
+        aspect: Double = arrivalPhoneAspect,
+        parallaxX: Double = 0,
+        parallaxY: Double = 0
+    ) -> CameraPose {
+        let pose = arrivalCamera(beat: beat, yaw: yaw, portrait: portrait, parallaxX: parallaxX, parallaxY: parallaxY)
+        let subject = arrivalSubjects[min(max(0, beat), arrivalSubjects.count - 1)]
+        let at = SIMD3<Double>(pose.look.x, GameConfig.earthBackdropPos.y + subject.lift, GameConfig.earthBackdropPos.z)
+        let offset = pose.pos - at
+        let away = (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z).squareRoot()
+        let fits = subject.tall / (0.9 * max(0.2, band01) * 2 * tan(verticalFovDeg * .pi / 360))
+        // a tablet held upright is wider than a phone: it may come nearer still, until the subject is as wide in the picture
+        func halfWide(_ fov: Double, _ a: Double) -> Double { tan(fov * .pi / 360) * a }
+        let wider = min(1, halfWide(fovDeg(aspect: arrivalPhoneAspect), arrivalPhoneAspect) / halfWide(verticalFovDeg, aspect))
+        let near = max(portrait ? subject.near * wider : 1, fits / away)
+        return CameraPose(pos: at + offset * near, look: at)
+    }
+
+    /// The pose moved so that what it looks at stands `up` picture heights above the middle of the picture.
+    public static func movedInPicture(_ pose: CameraPose, up: Double, verticalFovDeg: Double) -> CameraPose {
+        let d = pose.look - pose.pos
+        let away = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+        let drop = SIMD3<Double>(0, up * 2 * tan(verticalFovDeg * .pi / 360) * away, 0)
+        return CameraPose(pos: pose.pos - drop, look: pose.look - drop)
+    }
+
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
     /// The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x
     /// is the close-up (owner, 2026-12-17; 3x was tried and was too close).

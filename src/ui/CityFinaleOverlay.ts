@@ -86,6 +86,7 @@ import {
   type FinaleNote,
   type MolarFinish,
 } from '../config/cityFinale';
+import { tourNotes } from '../config/finaleTour';
 import { HOST_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
@@ -299,6 +300,7 @@ export function finaleScore(
 export class FinaleSoundtrack {
   private part: FinalePart | null = null;
   private endingBegun = false;
+  private started = false;
 
   constructor(
     /** Where the ending begins on the show's clock (0 when there is no city part). */
@@ -308,6 +310,11 @@ export class FinaleSoundtrack {
     private readonly onTrack?: (part: FinalePart | null, offsetSec: number) => void
   ) {}
 
+  /** Whether a part has started (its song plays, or the synth carries it). */
+  get begun(): boolean {
+    return this.started;
+  }
+
   /** The song whose recording is playing, or null while the synth carries the show. */
   playing(): FinalePart | null {
     return this.part;
@@ -315,6 +322,7 @@ export class FinaleSoundtrack {
 
   /** The show starts: the opening part's song. */
   begin(): void {
+    this.started = true;
     if (this.cityLength > 0) this.start('city', 0);
     else this.beginEnding(0);
   }
@@ -326,6 +334,7 @@ export class FinaleSoundtrack {
 
   /** The ending starts (on time, or by Skip), `offsetSec` into it; only the first call counts. */
   beginEnding(offsetSec: number): void {
+    this.started = true;
     if (this.endingBegun || this.total <= this.cityLength) return;
     this.endingBegun = true;
     this.start('ending', Math.max(0, offsetSec));
@@ -384,6 +393,8 @@ export class CityFinaleOverlay implements OverlayView {
   private finished = false;
   private controllerSkipTarget: HTMLButtonElement | null = null;
   private controllerSkipOwned = false;
+  /** How long before the show's own clock its opening flight round the landmarks starts (0: there is none). */
+  private lead = 0;
   /** Time of the city part's end, where the ending (if any) begins. */
   private readonly cityLength: number;
   private readonly total: number;
@@ -753,17 +764,20 @@ export class CityFinaleOverlay implements OverlayView {
       this.resize();
       this.canvas3d.style.opacity = '0';
       try {
-        if (this.city) this.stage3d.renderCity(0, this.w, this.h);
+        if (this.city) this.stage3d.renderCity(-this.stage3d.tourLead, this.w, this.h);
         else this.stage3d.renderEnding(0, this.w, this.h, this.allGold);
       } catch {
         // the first visible frame will do it instead
       }
     }
-    this.startMs = performance.now();
+    this.lead = this.city ? this.stage3d?.tourLead ?? 0 : 0;
+    if (this.lead > 0 && this.city) this.notes.unshift(...tourNotes(this.city.plan.tonic, this.lead, this.opts.reducedMotion));
+    this.startMs = performance.now() + this.lead * 1000;
+    this.lastT = -this.lead - 1;
     this.pausedAtMs = null;
     this.pageHidden = document.visibilityState === 'hidden';
     this.syncAway();
-    this.soundtrack.begin();
+    if (this.lead === 0) this.soundtrack.begin();
     const frame = (): void => {
       this.raf = requestAnimationFrame(frame);
       this.tick();
@@ -772,6 +786,9 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private drop3DStage(): void {
+    // without the 3D there is no opening flight: the flat show starts at its own beginning
+    const left = -this.elapsed();
+    if (left > 0) this.startMs -= left * 1000;
     this.releaseStardust();
     this.stage3d?.dispose();
     this.stage3d = null;
@@ -834,7 +851,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   private skipAfter(): number {
     const t = this.elapsed();
-    return t < this.cityLength ? FINALE_TIMES.skipAfter : this.cityLength + ENDING_TIMES.skipAfter;
+    return t < this.cityLength ? FINALE_TIMES.skipAfter - this.lead : this.cityLength + ENDING_TIMES.skipAfter;
   }
 
   /** Skip jumps over the city's show to the ending, if there is one; otherwise ends. */
@@ -878,7 +895,9 @@ export class CityFinaleOverlay implements OverlayView {
       this.noteIdx++;
     }
     if (due.length) this.opts.onNotes(due);
-    // the city's song hands over to the ending's by the show's clock, whichever songs are ready
+    // the city's song starts with the show's own clock, after the opening flight's first part
+    if (this.lead > 0 && !this.soundtrack.begun && t >= 0) this.soundtrack.begin();
+    // it hands over to the ending's by the same clock, whichever songs are ready
     this.soundtrack.update(t);
     this.lastT = t;
 
@@ -964,7 +983,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   /** How much the show covers the game: fades in at the start, out at the very end. */
   private coverAlpha(t: number): number {
-    return smooth01(t / (this.city ? FINALE_TIMES.hushEnd - 0.2 : ENDING_TIMES.fadeEnd));
+    return smooth01((t + this.lead) / (this.city ? FINALE_TIMES.hushEnd - 0.2 : ENDING_TIMES.fadeEnd));
   }
 
   private resize(): void {

@@ -81,7 +81,8 @@ final class FinaleFramingTests: XCTestCase {
                 let x = FinaleFraming.heroLooksAt(t, reducedMotion: false)
                 let city = Finale3D.skylineWorld(x, shot.pos.y, 0)
                 let away = hypot(shot.pos.x - city.x, shot.pos.z - city.z)
-                XCTAssertLessThan(away, 20.2, "too far at \(t)")
+                // (a little further off around 7 s, where the opening flight hands over to it)
+                XCTAssertLessThan(away, t > 5.5 && t < 8.5 ? 22.1 : 20.2, "too far at \(t)")
                 XCTAssertGreaterThan(away, 16, "too close at \(t)")
                 // straight on: the camera, the building and the middle of the skyline's bend are in one line
                 let bend = SIMD2(city.x, city.z + Finale3D.skylineBendRadius)

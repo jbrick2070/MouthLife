@@ -276,6 +276,7 @@ describe("the city's hero moment", () => {
         expect(foot.y, `foot at ${t}`).toBeLessThan(0.84);
         expect(top.y, `top at ${t}`).toBeGreaterThan(0.2);
         const size = foot.y - top.y;
+        // the close-up is the opening flight's (finaleTour.ts); this is the full view of the whole city
         expect(size, `size at ${t}`).toBeGreaterThan(0.26);
         const shared = shown(t, w, h, skylineWorld(32, 0, 0), false, false).y - shown(t, w, h, skylineWorld(32, TOP, 0), false, false).y;
         if (t > 7.9) expect(size / shared, `against the shared shot at ${t}`).toBeGreaterThan(1.7);

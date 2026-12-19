@@ -11,6 +11,10 @@ public struct CosmicIntroView: View {
     /// The specimen picked on the hardness scale (part 2); tapping a chip or a 3D crystal sets it.
     public let mohsIndex: Int
     public let onSelectMohs: (Int) -> Void
+    /// The part of the screen's height that the bar and the story card leave free (0 the top, 1 the bottom).
+    public let onFreeBand: (ClosedRange<Double>) -> Void
+    @State private var barBottom: CGFloat = 0
+    @State private var cardTop: CGFloat = 0
 
     private struct BeatContent {
         let kicker: String
@@ -52,7 +56,8 @@ public struct CosmicIntroView: View {
         onComplete: @escaping () -> Void,
         onRestoreCode: (() -> Void)? = nil,
         mohsIndex: Int = MohsSpecimens.enamelIndex,
-        onSelectMohs: @escaping (Int) -> Void = { _ in }
+        onSelectMohs: @escaping (Int) -> Void = { _ in },
+        onFreeBand: @escaping (ClosedRange<Double>) -> Void = { _ in }
     ) {
         self._beatIndex = beatIndex
         self.hasSeenBefore = hasSeenBefore
@@ -60,6 +65,15 @@ public struct CosmicIntroView: View {
         self.onRestoreCode = onRestoreCode
         self.mohsIndex = mohsIndex
         self.onSelectMohs = onSelectMohs
+        self.onFreeBand = onFreeBand
+    }
+
+    /// The 3D scene fills the whole screen behind this view, past the safe areas.
+    private func reportFreeBand(_ screen: CGRect) {
+        guard screen.height > 1, cardTop > barBottom else { return }
+        let top = Double((barBottom - screen.minY) / screen.height)
+        let bottom = Double((cardTop - screen.minY) / screen.height)
+        onFreeBand(min(max(0, top), 1)...min(max(0, top, bottom), 1))
     }
 
     public var body: some View {
@@ -90,6 +104,7 @@ public struct CosmicIntroView: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { barBottom = $0 }
 
             Spacer()
 
@@ -160,8 +175,18 @@ public struct CosmicIntroView: View {
                 .padding(.top, 2)
             }
             .mlGlassCard(cornerRadius: 24, borderColor: MLTheme.cyanAccent.opacity(0.45), padding: 18)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { cardTop = $0 }
             .padding(.horizontal, 16)
             .padding(.bottom, 14)
+        }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onChange(of: [geo.frame(in: .global), CGRect(x: 0, y: barBottom, width: 0, height: cardTop)], initial: true) { _, now in
+                        reportFreeBand(now[0])
+                    }
+            }
+            .ignoresSafeArea()
         }
     }
 

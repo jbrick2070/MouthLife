@@ -153,6 +153,30 @@ fireworks, on every platform. Web, Android, Windows and the Apple apps share the
 - Getting an ending ready draws only the models, the ship and the drift. Any other shader that cannot run is again
   reported for what it is, and the 2D show takes over.
 
+### The flight that opens each ending (owner 2026-12-18)
+
+The owner: the victory scenes should "start with a real close-up of the cities", the camera "snaking through them, zig-zag",
+"like a bird", "somewhat of a 360 for each building, maybe 270", up and down too, on all platforms.
+
+- **The flight** (`src/config/finaleTour.ts`): 12.5 seconds before the show's own clock the camera starts round the first
+  of four landmarks, goes 250 degrees round each, every one the other way round, climbing past the roofs and diving to the
+  water, and then hands over to the skyline pass. The show's times do not move, so the VR edition is untouched.
+- **Its city** (`finaleTourCities.ts`): the landmarks and 18 to 33 more models round about, placed by
+  `scripts/finale-tour-place.ts` clear of the camera on every screen shape. It stands in front of the skyline and is gone
+  once the camera has passed it. 60,000 to 111,000 triangles, and 13,000 to 26,000 more in the water.
+- **Sound**: a soft chord and a run of bells for each landmark; the city's song starts at the show's own time 0. Skip
+  appears 1.5 seconds in.
+- **Reduce Motion**: two still views of each landmark, with cuts. **Low quality**, or models that did not arrive: no flight,
+  the show starts at 0 as before.
+- **The Apple app** has the same: `FinaleTour.swift`, and `FinaleTourCities.swift` written by `scripts/finale-tour-native.ts`.
+  Tests compare the numbers and 40 moments of the flight.
+- **The standard** for every scene's subject and where it sits: `docs/scene-standard.md`.
+
+### The opening on tall and wide screens (owner 2026-12-18)
+
+The cosmic opening's subject sits in the middle of the free space above the card and fills it, on any screen shape
+(`arrivalCameraInBand` in `brushCamera.ts` and `BrushCamera.swift`). The Apple app had it too high on an iPad.
+
 ## 4. Limits
 
 - The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB

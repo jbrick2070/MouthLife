@@ -645,3 +645,15 @@ of the buildings, the fireworks" and the other graphics "big and improved", on a
 - **Frame times** (same phone, `--frame-log`, whole endings of Toronto, Accra and Station Aurora): 60 fps, late frames only as the show starts and at the hand-back at 30.2 s, as before. The first Toronto
   run after the install had one more, 133 ms at 22.2 s; the second did not.
 - **Not measured**: a medium-tier phone, an iPad, the Mac.
+
+## 15. The flight that opens each ending, and the opening on an iPad (owner 2026-12-18)
+
+The same as the web edition's, described in `docs/web-models-plan.md` ("The flight that opens each ending"); the rules for
+every scene's subject are in `docs/scene-standard.md`.
+
+- `FinaleTour.swift` (the flight) and `FinaleTourCities.swift` (written by `scripts/finale-tour-native.ts`, never by hand).
+  `FinaleCityModels.buildTour` stands its city; `FinaleScene3D.flyTour` and `leadWithShip` move the camera and the ship.
+- `FinaleShowTime.lead`: the show begins that long before its time 0, where the song starts.
+- `--finale-hold=` takes times below 0, for pictures of the flight.
+- The cosmic opening measures the free space above its card (`cosmicFreeBand`) and centres its subject there, filling it.
+  On an iPad it stood too high before.

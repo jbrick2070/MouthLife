@@ -109,6 +109,7 @@ import {
   type FramingAdjust,
   type ShapedBurstState,
 } from '../../config/finaleFraming';
+import { TOUR, tourHandOver, tourShare, tourShip, tourShot, tourSky, type TourShot } from '../../config/finaleTour';
 import {
   skylineMotionPivot,
   skylineMotionState,
@@ -461,6 +462,8 @@ class CityRelief {
       this.models = new FinaleCityModels(stand, art, this.uniforms);
       this.group.add(this.models.root);
       mirrorRoot.add(this.models.water);
+      this.group.add(this.models.tour);
+      mirrorRoot.add(this.models.tourWater);
       this.movers.push(...this.models.movers);
     }
   }
@@ -653,6 +656,9 @@ const SKY_FRAG = /* glsl */ `
     float h = clamp(d.y, -0.2, 1.0);
     // which part of the panorama this direction is over (drawing units, 0..64)
     float xd = 32.0 + atan(d.x, -d.z) * 74.0;
+    // behind the viewer (the opening flight looks all round) the two ends of the panorama meet half way
+    float behind = abs(atan(d.x, -d.z));
+    xd = mix(xd, 32.0, sm((behind - 1.2) / 1.6));
     float f = clamp(xd / 16.0, 0.0, 3.999);
     float w = sm(fract(f));
     vec3 c0 = uSkyC0[0];
@@ -719,7 +725,8 @@ const SKY_FRAG = /* glsl */ `
       float base = 0.28 + 0.06 * sin(az * 3.0 + warp * 2.0);
       float band = smoothstep(base - 0.04, base + 0.02, d.y) * (1.0 - smoothstep(base + 0.04, base + 0.26, d.y));
       vec3 ac = mix(uAuroraA, uAuroraB, smoothstep(base, base + 0.22, d.y));
-      col += ac * ribbon * rays * band * uAurora * 0.55;
+      // folded away before the line behind the viewer where its two ends meet
+      col += ac * ribbon * rays * band * uAurora * 0.55 * (1.0 - smoothstep(2.4, 3.0, abs(az)));
     }
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
@@ -1482,6 +1489,10 @@ export class FinaleStage3D {
   private lastH = 1;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 900);
+  private readonly shipAt = new THREE.Vector3();
+  private readonly shipTurn = new THREE.Quaternion();
+  private readonly shipUp = new THREE.Vector3(0, 1, 0);
+  private readonly tourNow: TourShot = { pos: [0, 0, 0], target: [0, 0, 0], roll: 0, fov: 0 };
   private readonly glow = new GlowPass();
   private env: THREE.Texture | null = null;
   private envTarget: THREE.WebGLRenderTarget | null = null;
@@ -2283,7 +2294,7 @@ export class FinaleStage3D {
   /** The models, the ship and the drift drawn once, unseen, so nothing of theirs is first sent or compiled in mid show. */
   private warmModels(r: THREE.WebGLRenderer): void {
     const relief = this.standing;
-    const parts = [relief?.models?.root, relief?.models?.water, this.drift?.root, this.ship?.root].filter((o) => !!o);
+    const parts = [relief?.models?.root, relief?.models?.water, relief?.models?.tour, relief?.models?.tourWater, this.drift?.root, this.ship?.root].filter((o) => !!o);
     if (!parts.length) return;
     this.modelsWarming = true;
     if (relief) relief.group.visible = true;
@@ -2572,6 +2583,28 @@ export class FinaleStage3D {
     // wider and stronger than the Apple app's 2.6 and 0.5: this light fades out sooner from its middle
     this.signGlow.scale.setScalar(e.scale * 3.6);
     this.signGlow.material.opacity = e.alpha * 0.8;
+  }
+
+  /** The ship leads the opening flight, ahead of the camera, and then flies on to its place over the skyline. */
+  private leadWithShip(t: number): void {
+    const plan = this.modelSource?.tour;
+    const k = plan ? tourShare(t, this.reducedMotion) : 0;
+    if (!plan || k <= 0) return;
+    if (this.reducedMotion) {
+      // still pictures, of the landmarks alone
+      this.probe.visible = false;
+      return;
+    }
+    const { pos, heading } = tourShip(plan, t);
+    const craft = this.probe.getObjectByName('craft');
+    // its nose is along +x
+    this.shipAt.set(...pos);
+    this.shipTurn.setFromAxisAngle(this.shipUp, ((heading - 90) * Math.PI) / 180);
+    const j = this.probe.visible ? k : 1;
+    this.probe.position.lerp(this.shipAt, j);
+    this.probe.scale.setScalar(this.probe.scale.x + (TOUR.ship.scale - this.probe.scale.x) * j);
+    craft?.quaternion.slerp(this.shipTurn, j);
+    this.probe.visible = true;
   }
 
   private placeProbe(t: number, mountainDy: number): void {
@@ -2923,7 +2956,27 @@ export class FinaleStage3D {
     return { x, y, r: Math.min(r, cover * 4), alpha: win.alpha, fill: win.fill };
   }
 
-  /** One frame of a city's finale, `t` seconds in. */
+  /** How long before the show's clock its opening flight starts (0: there is none). */
+  get tourLead(): number {
+    return this.modelSource?.tour ? -this.modelSource.tour.start : 0;
+  }
+
+  /** The opening flight's camera in place of the hero shot's, and handing over to it (finaleTour.ts). */
+  private flyTour(t: number, aspect: number): void {
+    const plan = this.modelSource?.tour;
+    const k = plan ? tourShare(t, this.reducedMotion) : 0;
+    if (!plan || k <= 0) return;
+    const shot = tourHandOver(tourShot(plan, t, aspect, this.reducedMotion, this.tourNow), this.lensNow, k);
+    const cam = this.camera;
+    cam.position.set(...shot.pos);
+    cam.fov = shot.fov;
+    cam.lookAt(...shot.target);
+    cam.rotateZ((shot.roll * Math.PI) / 180);
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+  }
+
+  /** One frame of a city's finale, `t` seconds in (below 0: its opening flight). */
   renderCity(t: number, w: number, h: number): void {
     if (!this.renderer) return;
     this.resize(w, h);
@@ -2935,11 +2988,16 @@ export class FinaleStage3D {
     this.faceTilt = 0;
     const aspect = w / Math.max(1, h);
     this.setCamera(heroShot(finaleCamera3D(t, this.reducedMotion), t, aspect, this.reducedMotion), w, h, cityFraming(t, aspect, this.reducedMotion, this.framingNow));
+    this.flyTour(t, aspect);
     const dim = 1 - 0.35 * smooth01((t - 14.0) / 1.0);
     this.computeBurstFlash(city.plan, t - T.blazeEnd, dim, tallness(aspect));
     relief.update(t, this.reducedMotion, -1, null, this.burstA, this.burstB);
     // over Toronto and Orbit Aurora only: over the other cities' sunsets it was faint blobs
-    this.setSky(this.worldIndex, cityAurora(this.worldIndex, t, this.reducedMotion), t, -1);
+    const tour = this.modelSource?.tour;
+    const aurora = cityAurora(this.worldIndex, t, this.reducedMotion);
+    // and over them from the start of the opening flight
+    const early = tour && hasAurora(this.worldIndex) ? (this.reducedMotion ? 0.6 : 1) * (1 - smooth01((t - T.waveEnd) / 1.2)) : 0;
+    this.setSky(this.worldIndex, Math.max(aurora, early), t, tour ? tourSky(tour, t) : -1);
 
     // the show
     this.sparks.begin();
@@ -3030,11 +3088,12 @@ export class FinaleStage3D {
       1
     );
     this.placeProbe(t, dy);
+    this.leadWithShip(t);
     this.placeWormhole(t);
     relief.models?.placeFoot(t, w / Math.max(1, h), this.reducedMotion);
     this.drift?.update(t, this.reducedMotion, this.camera.position);
     // the probe's trail
-    if (this.probe.visible && !this.reducedMotion) {
+    if (this.probe.visible && !this.reducedMotion && !(tour && tourShare(t, false) > 0)) {
       for (let k = 1; k <= 7; k++) {
         const past = finaleProbe(t - k * 0.04, false, this.worldIndex, finaleClimbStatus(this.finishes).left === 0);
         if (past.space === 'hidden') continue;

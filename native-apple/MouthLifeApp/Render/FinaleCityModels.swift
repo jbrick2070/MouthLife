@@ -44,6 +44,61 @@ enum FinaleCityModels {
         /// their triangles.
         let footLandmarks: [SCNNode]
         let footTriangles: Int
+        /// The city the opening flight goes round.
+        let tour: Tour?
+    }
+
+    /// The opening flight's city (FinaleTour), the same in the water, and their materials.
+    struct Tour {
+        let city: SCNNode
+        let water: SCNNode?
+        let materials: [SCNMaterial]
+        let triangles: Int
+    }
+
+    /// A city's opening flight; nil when the kit lacks one of its landmarks.
+    static func tourPlan(worldIndex: Int, library: CityModelLibrary) -> FinaleTour.Plan? {
+        guard FinaleTour.cities.indices.contains(worldIndex) else { return nil }
+        let city = FinaleTour.cities[worldIndex]
+        return city.stops.allSatisfy { library.kit.models[$0.model] != nil } ? FinaleTour.plan(city) : nil
+    }
+
+    /// The landmarks of the opening flight in full, and the rest of their city round about.
+    private static func buildTour(_ tour: FinaleTour.Plan, plan: SkylineModelPlan, library: CityModelLibrary, haze: NSValue) -> Tour? {
+        var land: [CityModelLibrary.Instance] = []
+        var water: [CityModelLibrary.Instance] = []
+        var triangles = 0
+        let fullOnly = Set(plan.placements.filter(\.fullCopyOnly).map(\.model))
+        func stand(_ name: String, x: Double, z: Double, size: Double, turnDeg: Double, full: Bool, y: Double) {
+            guard let model = library.kit.models[name] else { return }
+            func place(_ mesh: ModelMesh) -> CityModelLibrary.Instance {
+                let foot = y - CitySkylineModels.finaleFootSink - max(0, Double(mesh.boundsMin.y)) * size
+                return CityModelLibrary.Instance(mesh: mesh, transform: CityModelLibrary.transform(
+                    position: SIMD3<Float>(Float(x), Float(foot), Float(z)), size: Float(size), turnDeg: Float(turnDeg)
+                ))
+            }
+            let copy = full ? model.near : model.far
+            land.append(place(copy))
+            // a model whose light copy is broken keeps its full one in the water too
+            if !plan.floats { water.append(place(fullOnly.contains(name) ? model.near : model.far)) }
+            triangles += copy.triangleCount
+        }
+        for (i, circle) in tour.circles.enumerated() {
+            let stop = tour.city.stops[i]
+            stand(stop.model, x: circle.x, z: circle.z, size: stop.size, turnDeg: FinaleTour.stopTurn(tour, i), full: true, y: stop.y)
+        }
+        for s in tour.city.scenery { stand(s.model, x: s.x, z: s.z, size: s.size, turnDeg: s.turnDeg, full: s.full, y: s.y) }
+        func node(_ instances: [CityModelLibrary.Instance], mirror: Bool, name: String) -> SCNNode? {
+            guard let geometry = CityModelLibrary.mergedGeometry(instances) else { return nil }
+            geometry.materials = [library.finaleMaterial(mirror: mirror, haze: haze, tourLight: tour.light)]
+            let node = SCNNode(geometry: geometry)
+            node.name = name
+            node.castsShadow = false
+            return node
+        }
+        guard let city = node(land, mirror: false, name: "finale_tour") else { return nil }
+        let reflection = node(water, mirror: true, name: "finale_tour_reflection")
+        return Tour(city: city, water: reflection, materials: [city, reflection].compactMap { $0?.geometry?.firstMaterial }, triangles: triangles)
     }
 
     // When the models change over (handover to the light copies, the reflection off, the models off) is
@@ -60,27 +115,32 @@ enum FinaleCityModels {
         private let upright: [SCNNode]
         private let reflected: [SCNNode]
         private let reflectionAtBurst: Bool
+        private let tour: [SCNNode]
         private var phase = -1
 
-        init(standing: SCNNode?, light: SCNNode?, upright: [SCNNode], reflected: [SCNNode], reflectionAtBurst: Bool = false) {
+        init(standing: SCNNode?, light: SCNNode?, upright: [SCNNode], reflected: [SCNNode], reflectionAtBurst: Bool = false, tour: [SCNNode] = []) {
             self.standing = standing
             self.light = light
             self.upright = upright
             self.reflected = reflected
             self.reflectionAtBurst = reflectionAtBurst
+            self.tour = tour
         }
 
         func update(t: Double, reducedMotion: Bool) {
             let gone = t >= CitySkylineModels.finaleGoneTime(reducedMotion: reducedMotion)
             let handedOver = light != nil && t >= CitySkylineModels.finaleHandoverTime(reducedMotion: reducedMotion)
             let noReflection = t >= CitySkylineModels.finaleReflectionGoneTime(reducedMotion: reducedMotion, atBurst: reflectionAtBurst)
-            let next = (gone ? 1 : 0) | (handedOver ? 2 : 0) | (noReflection ? 4 : 0)
+            // behind the camera once the opening flight has handed over to the show
+            let flown = t >= FinaleTour.handOver.to
+            let next = (gone ? 1 : 0) | (handedOver ? 2 : 0) | (noReflection ? 4 : 0) | (flown ? 8 : 0)
             guard next != phase else { return }
             phase = next
             standing?.isHidden = gone || handedOver
             light?.isHidden = gone || !handedOver
             for node in upright { node.isHidden = gone }
             for node in reflected { node.isHidden = gone || noReflection }
+            for node in tour { node.isHidden = flown }
         }
     }
 
@@ -97,7 +157,7 @@ enum FinaleCityModels {
     /// each `footHeight` tall (none for a city in orbit, which has no water to stand them on).
     static func build(
         plan: SkylineModelPlan, library: CityModelLibrary, art: CityArt, tier: QualityTier, haze: NSValue,
-        footCount: Int = 0, footHeight: Float = 3.2
+        footCount: Int = 0, footHeight: Float = 3.2, tour: FinaleTour.Plan? = nil
     ) -> Built? {
         let full = usesFullCopies(tier)
         var standing: [CityModelLibrary.Instance] = []
@@ -286,15 +346,16 @@ enum FinaleCityModels {
             }
         }
         guard standingNode != nil || !movers.isEmpty else { return nil }
+        let flight = tour.flatMap { buildTour($0, plan: plan, library: library, haze: haze) }
         let showing = Showing(
             standing: standingNode, light: lightNode,
             upright: movers.map(\.node), reflected: [reflectionNode].compactMap { $0 } + movers.map(\.mirror),
-            reflectionAtBurst: plan.finaleReflectionEndsAtBurst
+            reflectionAtBurst: plan.finaleReflectionEndsAtBurst, tour: [flight?.city, flight?.water].compactMap { $0 }
         )
         return Built(
             standing: standingNode, standingLight: lightNode, showing: showing, standingReflection: reflectionNode,
             standingMaterial: main, standingTwin: twin,
-            movers: movers, triangles: (shown, mirrored, light), footLandmarks: footNodes, footTriangles: footTriangles
+            movers: movers, triangles: (shown, mirrored, light), footLandmarks: footNodes, footTriangles: footTriangles, tour: flight
         )
     }
 }
@@ -305,7 +366,8 @@ extension CityModelLibrary {
     /// A material for this city's models in its ending. Fed the relief's own values (`showTime`,
     /// `cityLook`, `cityHaze`, `burstA`, `burstB`) each frame, as the drawn relief's materials are. The
     /// reflection twin (`mirror`) is drawn double-sided (the water flips it inside out) and rippled.
-    func finaleMaterial(mirror: Bool, haze: NSValue) -> SCNMaterial {
+    /// `tourLight`: when the lights of the opening flight's city come on (FinaleTour.Plan.light).
+    func finaleMaterial(mirror: Bool, haze: NSValue, tourLight: SIMD3<Double>? = nil) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .constant
         material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
@@ -313,8 +375,8 @@ extension CityModelLibrary {
         material.ambient.contents = RenderBridge.color(hex: 0x000000)
         material.isDoubleSided = mirror
         material.shaderModifiers = mirror
-            ? [.geometry: FinaleCityShaders.geometry(mirror: true), .surface: FinaleCityShaders.surface, .fragment: FinaleShaders.mirror]
-            : [.geometry: FinaleCityShaders.geometry(mirror: false), .surface: FinaleCityShaders.surface]
+            ? [.geometry: FinaleCityShaders.geometry(mirror: true, tour: tourLight != nil), .surface: FinaleCityShaders.surface, .fragment: FinaleShaders.mirror]
+            : [.geometry: FinaleCityShaders.geometry(mirror: false, tour: tourLight != nil), .surface: FinaleCityShaders.surface]
         let zero = NSValue(scnVector4: SCNVector4(0, 0, 0, 0))
         material.setValue(picture, forKey: Self.pictureKey)
         material.setValue(NSValue(scnVector4: SCNVector4(0, 0, -1, 0)), forKey: "showTime")
@@ -322,6 +384,7 @@ extension CityModelLibrary {
         material.setValue(haze, forKey: "cityHaze")
         material.setValue(zero, forKey: "burstA")
         material.setValue(zero, forKey: "burstB")
+        if let l = tourLight { material.setValue(NSValue(scnVector4: SCNVector4(Float(l.x), Float(l.y), Float(l.z), 0)), forKey: "cityTour") }
         return material
     }
 }
@@ -329,7 +392,8 @@ extension CityModelLibrary {
 private enum FinaleCityShaders {
     /// Per vertex: where the wave of light is (the drawing's x of this spot, from the relief's curve),
     /// the walls' level, the dimming and haze, and the firework wash. The surface shader below reads them.
-    static func geometry(mirror: Bool) -> String {
+    /// `tour`: for the opening flight's own city, lit just before the camera comes to each place.
+    static func geometry(mirror: Bool, tour: Bool = false) -> String {
         let vary = mirror ? "float4 reliefInfo;\n" : ""
         let ripple = mirror
             ? """
@@ -349,6 +413,7 @@ private enum FinaleCityShaders {
         float4 cityHaze;
         float4 burstA;
         float4 burstB;
+        \(tour ? "float4 cityTour;" : "")
 
         #pragma varyings
         float3 cityLocalPos;
@@ -367,6 +432,7 @@ private enum FinaleCityShaders {
         // the drawing's x of this spot: the inverse of Finale3D.skylineWorld's curve
         float cx = 32.0 + atan2(wp.x, wp.z + 70.0) * 70.0;
         float pass = uRm > 0.5 ? \(CityFinale.riseEnd + 1) : \(CityFinale.riseEnd) + (clamp(cx, -3.0, 67.0) + 3.0) / 70.0 * \(CityFinale.waveEnd - CityFinale.riseEnd);
+        \(tour ? "pass = uRm > 0.5 ? -1000.0 : cityTour.x * wp.x + cityTour.y * wp.z + cityTour.z;" : "")
         float age = uT - pass;
         float night = 0.34;
         float ramp = 0.7 * (uRm > 0.5 ? 3.0 : 1.0);

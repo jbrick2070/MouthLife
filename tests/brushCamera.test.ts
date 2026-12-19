@@ -531,6 +531,28 @@ describe('the other screens', () => {
     }
   });
 
+  it('comes nearer on a tablet, until the subject is as wide in the picture as on a phone', () => {
+    // [aspect, beat, distance], the same rows as BrushCameraTests.swift
+    const rows: [number, number, number][] = [
+      [0.46, 0, 14.3054],
+      [0.46, 1, 24.2854],
+      [0.46, 2, 12.1492],
+      [0.46, 3, 64.4039],
+      [0.625, 0, 12.2685],
+      [0.625, 1, 20.8275],
+      [0.625, 2, 10.4193],
+      [0.625, 3, 55.2338],
+      [0.75, 0, 11.585],
+      [0.75, 1, 19.6671],
+      [0.75, 2, 10.6559],
+      [0.75, 3, 56.4138],
+    ];
+    for (const [aspect, beat, away] of rows) {
+      const { pos, look } = arrivalCameraInBand(beat, 0, true, 0.75, fovDeg(aspect), aspect);
+      expect(Math.hypot(pos.x - look.x, pos.y - look.y, pos.z - look.z)).toBeCloseTo(away, 3);
+    }
+  });
+
   it('frames a city stage and circles it on the score screen', () => {
     const upright = stageCamera(10, 16, true);
     closeVec(upright.pos, v(10, 7.03, 24.18));

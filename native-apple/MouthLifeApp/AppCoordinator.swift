@@ -1114,7 +1114,8 @@ public final class AppCoordinator {
             if args.contains("--gum=old") { CitySkylineBuilder.testOldGum = true }
             if let arg = args.first(where: { $0.hasPrefix("--finale-hold=") }), let seconds = Double(arg.dropFirst("--finale-hold=".count)) {
                 // the finale stands still at this moment of its timeline (for screenshots)
-                FinaleClock.testHoldAt = max(0, seconds)
+                // (below 0: in its opening flight)
+                FinaleClock.testHoldAt = max(-60, seconds)
             }
             if args.contains("--finale-stats") { FinaleClock.testShowsStatistics = true }
             if args.contains("--finale-copies=light") { FinaleCityModels.testLightCopies = true }
