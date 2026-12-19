@@ -2289,7 +2289,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         return r
     }
 
-    private func computeBurstFlash(_ plan: CityFinalePlan?, showT: Double, dim: Double) -> (SCNVector4, SCNVector4) {
+    /// `hero`: how tall the screen is (FinaleFraming.tallness) when the bursts are in the hero shot's sky, nil in the credits.
+    private func computeBurstFlash(_ plan: CityFinalePlan?, showT: Double, dim: Double, hero: Double? = nil) -> (SCNVector4, SCNVector4) {
         let zero = SCNVector4(0, 0, 0, 0)
         guard let plan, !reducedMotion, showT >= 0, dim > 0.004 else { return (zero, zero) }
         let delay = plan.show == .meteors ? 0.0 : 0.9
@@ -2304,7 +2305,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             if str <= bestB { continue }
             let c = FinaleLook.linear(burst.colorHex)
             let s = Float(str)
-            let v = SCNVector4(c.x * s, c.y * s, c.z * s, Float(burst.x))
+            let x = hero.map { FinaleFraming.heroSkyX(burst.x, at: CityFinale.blazeEnd + burst.t + delay, tall: $0, reducedMotion: false) } ?? burst.x
+            let v = SCNVector4(c.x * s, c.y * s, c.z * s, Float(x))
             if str > bestA {
                 bestB = bestA
                 outB = outA
@@ -2637,9 +2639,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func renderCity(_ t: Double, w: Double, h: Double) {
         guard let relief = showOnly(worldIndex), let art = arts[worldIndex] else { return }
         hideStage()
-        lastLens = setCamera(Finale3D.finaleCamera(t, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.city(t: t, aspect: w / max(1, h), reducedMotion: reducedMotion))
+        let aspect = w / max(1, h)
+        lastLens = setCamera(FinaleFraming.camera(t, aspect: aspect, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.city(t: t, aspect: aspect, reducedMotion: reducedMotion))
         let dim = 1 - 0.35 * CityFinale.smooth01((t - 14.0) / 1.0)
-        let flash = computeBurstFlash(art.finale, showT: t - CityFinale.blazeEnd, dim: dim)
+        let flash = computeBurstFlash(art.finale, showT: t - CityFinale.blazeEnd, dim: dim, hero: FinaleFraming.tallness(aspect))
         updateRelief(relief, t: t, override: -1, motionAll: nil, burstA: flash.0, burstB: flash.1)
         // The aurora belongs over Toronto and Orbit Aurora only; there it is brighter and rises again behind
         // the summit for the climb. Over New Orleans, Tokyo and Accra it was faint blobs against the sunset.
@@ -2649,8 +2652,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         setSky(worldIndex, aurora: reducedMotion ? aurora * 0.6 : aurora, t: t, override: -1)
         placeShowProps(art, showT: t - CityFinale.blazeEnd)
         // the city's sign: its emblem alone and large (the shared fractal of copies read as a blocky column)
-        let aspect = w / max(1, h)
-        let sign = Finale3D.signEmblem(t, reducedMotion: reducedMotion, boost: FinaleFraming.signBoost(aspect))
+        let sign = Finale3D.signEmblem(t, reducedMotion: reducedMotion, boost: FinaleFraming.signBoost)
         placeFractal(worldIndex, t: t, only: sign.map { [$0] } ?? [], fadeByOpacity: reducedMotion)
         if let glow = signGlow {
             glow.isHidden = sign == nil
@@ -2671,7 +2673,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             coinRoot.isHidden = false
             let p = Finale3D.stageWorld(piece.x, piece.y, 0.8)
             coinRoot.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z))
-            let coinBoost = FinaleFraming.coinBoost(aspect)
+            let coinBoost = FinaleFraming.coinBoost
             coinRoot.simdScale = SIMD3<Float>(repeating: Float(CityFinale.pieceRadius * piece.scale * Finale3D.stageUnit * coinBoost))
             coinRoot.opacity = CGFloat(piece.alpha)
             coinRoot.simdEulerAngles = SIMD3<Float>(0, Float(piece.spin), 0)
@@ -3045,56 +3047,58 @@ extension FinalePainter {
     private func drawCity3DOverlay(_ ctx: inout GraphicsContext, t: Double) {
         guard let city else { return }
         let plan = city.plan
-        let lens = FinaleLens(Finale3D.finaleCamera(t, reducedMotion: rm), width: w, height: h, framing: FinaleFraming.city(t: t, aspect: w / max(1, h), reducedMotion: rm))
+        let aspect = w / max(1, h)
+        let lens = FinaleLens(FinaleFraming.camera(t, aspect: aspect, reducedMotion: rm), width: w, height: h, framing: FinaleFraming.city(t: t, aspect: aspect, reducedMotion: rm))
         var glow = ctx
         glow.blendMode = .plusLighter
         let showT = t - CityFinale.blazeEnd
         let dim = 1 - 0.35 * CityFinale.smooth01((t - 14.0) / 1.0)
-        // on a tall screen the bursts are larger and higher, in the sky the city leaves empty (FinaleFraming)
-        let aspect = w / max(1, h)
+        // the bursts are large, in the hero shot's sky behind the city (FinaleFraming)
         let tall = FinaleFraming.tallness(aspect)
+        let scale = FinaleFraming.heroSky(FinaleFraming.HeroSky.burst, tall)
+        let shapeRadius = 2.1 * scale * FinaleFraming.heroSky(FinaleFraming.HeroSky.shape, tall)
+        let thick = FinaleFraming.heroSky(FinaleFraming.HeroSky.spark, tall)
+        let delay = CityFinale.burstDelay(plan.show)
         // every third shell blooms into the city's emblem, in its colour
         let outline = FinaleEmblemOutline.points(request.worldIndex, art: city.art)
         let emblemColor = finaleRGB(city.art.emblem.first?.colorHex ?? CityFinale.Look.starlight)
         if showT >= 0 {
             for (b, burst) in plan.bursts.enumerated() {
                 let shared = Finale3D.burstWorld(burst, b)
-                let placed = FinaleFraming.burst(shared, aspect: aspect)
-                let center = placed.center
                 // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
                 let shaped = FinaleShapedBursts.isShaped(b) && !outline.isEmpty
-                let bloom = shaped ? SIMD3(center.x * 0.5, center.y, center.z) : center
+                let from = shaped ? 32 + (burst.x - 32) * 0.5 : burst.x
+                let center = FinaleFraming.heroSkyAt(from, burst.y, at: CityFinale.blazeEnd + burst.t + delay, tall: tall, reducedMotion: rm)
                 if rm {
                     if shaped {
                         // under Reduce Motion the shape fades in fully formed and out again
-                        paintShapedBurst(&glow, lens: lens, outline: outline, center: bloom, radius: 2.1 * placed.scale, age: showT - burst.t - CityFinale.burstDelay(plan.show), colors: (emblemColor, finaleRGB(burst.color2Hex)), size: 0.15 * (1 + 0.35 * tall), dim: dim, still: true)
+                        paintShapedBurst(&glow, lens: lens, outline: outline, center: center, radius: shapeRadius, age: showT - burst.t - delay, colors: (emblemColor, finaleRGB(burst.color2Hex)), size: 0.15 * thick, dim: dim, still: true)
                     } else {
-                        stillBurstLight(&glow, lens: lens, burst: burst, center: center, showT: showT, show: plan.show, dim: dim, scale: placed.scale)
+                        stillBurstLight(&glow, lens: lens, burst: burst, center: center, showT: showT, show: plan.show, dim: dim, scale: scale)
                     }
                     continue
                 }
                 if let r = CityFinale.rocket(burst, showT: showT, show: plan.show) {
-                    let ground = Finale3D.skylineWorld(burst.x, 0, 0).y
-                    let p = FinaleFraming.rocket(Finale3D.skylineWorld(r.x, r.y, 0), ground: ground, center: shared, aspect: aspect)
-                    let tail = FinaleFraming.rocket(Finale3D.skylineWorld(r.x, max(0, r.y - 1.35), 0), ground: ground, center: shared, aspect: aspect)
-                    let head = SIMD3(bloom.x, p.y, center.z)
-                    sparkStroke(&glow, lens: lens, head: head, tail: SIMD3(bloom.x, tail.y, center.z), color: Color(red: 1, green: 0.95, blue: 0.78), size: 0.14 * (1 + 0.3 * tall), alpha: 0.95 * dim)
+                    let y = FinaleFraming.rocketTo(r.y, ground: 0, burstY: shared.y, toY: center.y)
+                    let tail = FinaleFraming.rocketTo(max(0, r.y - 1.35), ground: 0, burstY: shared.y, toY: center.y)
+                    let head = SIMD3(center.x, y, center.z)
+                    sparkStroke(&glow, lens: lens, head: head, tail: SIMD3(center.x, tail, center.z), color: Color(red: 1, green: 0.95, blue: 0.78), size: 0.14 * thick, alpha: 0.95 * dim)
                     if let s = lens.project(head) {
-                        paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.75, depth: s.depth), color: Color(red: 1, green: 0.95, blue: 0.78), alpha: 0.9 * dim)
+                        paintGlow(&glow, x: s.x, y: s.y, radius: lens.pixels(0.75 * thick, depth: s.depth), color: Color(red: 1, green: 0.95, blue: 0.78), alpha: 0.9 * dim)
                     }
                 }
                 if !rm {
                     if shaped {
-                        paintShapedBurst(&glow, lens: lens, outline: outline, center: bloom, radius: 2.1 * placed.scale, age: showT - burst.t - CityFinale.burstDelay(plan.show), colors: (emblemColor, finaleRGB(burst.color2Hex)), size: 0.15 * (1 + 0.35 * tall), dim: dim, still: false)
+                        paintShapedBurst(&glow, lens: lens, outline: outline, center: center, radius: shapeRadius, age: showT - burst.t - delay, colors: (emblemColor, finaleRGB(burst.color2Hex)), size: 0.15 * thick, dim: dim, still: false)
                     } else {
-                        paintBurst3D(&glow, lens: lens, burst: burst, index: b, showT: showT, show: plan.show, center: center, scale: placed.scale, size: (0.16 * (1 + 0.35 * tall), 0.11 * (1 + 0.35 * tall)), dim: dim)
+                        paintBurst3D(&glow, lens: lens, burst: burst, index: b, showT: showT, show: plan.show, center: center, scale: scale, size: (0.16 * thick, 0.11 * thick), dim: dim)
                     }
                 }
             }
             if plan.show == .meteors && !rm {
                 for m in CityFinale.meteors(showT) {
-                    let a = FinaleFraming.burst(Finale3D.skylineWorld(m.x, m.y, 0), aspect: aspect).center
-                    let b = FinaleFraming.burst(Finale3D.skylineWorld(m.tailX, m.tailY, 0), aspect: aspect).center
+                    let a = FinaleFraming.heroSkyAt(m.x, m.y, at: t, tall: tall, reducedMotion: false)
+                    let b = FinaleFraming.heroSkyAt(m.tailX, m.tailY, at: t, tall: tall, reducedMotion: false)
                     guard let pa = lens.project(SIMD3(a.x, a.y, a.z - 4)), let pb = lens.project(SIMD3(b.x, b.y, b.z - 4)) else { continue }
                     var line = Path()
                     line.move(to: CGPoint(x: pa.x, y: pa.y))
@@ -3102,7 +3106,7 @@ extension FinalePainter {
                     glow.stroke(line, with: .linearGradient(
                         Gradient(colors: [Color.white.opacity(m.alpha), Color.white.opacity(0)]),
                         startPoint: CGPoint(x: pa.x, y: pa.y), endPoint: CGPoint(x: pb.x, y: pb.y)
-                    ), style: StrokeStyle(lineWidth: 2 + 1.5 * tall, lineCap: .round))
+                    ), style: StrokeStyle(lineWidth: 2.5 + tall, lineCap: .round))
                 }
             }
         }

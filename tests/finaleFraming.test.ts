@@ -3,28 +3,36 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_PIECES, FINALE_HOST_IDS, FINALE_TIMES, PRIZE_MOLAR, finaleMountain } from '../src/config/cityFinale';
 import { cityArtForHost } from '../src/config/citySkylines';
-import { EMBLEM_WORLD, STAGE, burstWorld, finaleCamera3D, ledge3D, stageWorld, wormholeWindow, type Vec3 } from '../src/config/finale3d';
+import { EMBLEM_WORLD, STAGE, finaleCamera3D, ledge3D, skylineWorld, stageWorld, wormholeWindow, type Vec3 } from '../src/config/finale3d';
 import {
-  BURST_LIFT,
+  COIN_BOOST,
   FRAMING,
   FRAMING_EASE,
+  HERO_KEYS,
+  HERO_OUT,
+  HERO_SKY,
+  HERO_STILLS,
+  HERO_STILL_AT,
   MAX_VFOV,
   SHAPED_BURST_DRAW_IN,
   SHAPED_BURST_LIFE,
+  SIGN_BOOST,
   cityAurora,
   cityFraming,
-  coinBoost,
   emblemOutline,
   finaleLens,
   hasAurora,
+  heroLooksAt,
+  heroShare,
+  heroShot,
+  heroSky,
+  heroSkyAt,
+  heroSkyX,
   isShapedBurst,
   ledgeBoost,
+  rocketTo,
   shapedBurst,
-  signBoost,
   signEmblem,
-  tallBurst,
-  tallBurstScale,
-  tallRocketY,
   tallness,
   type FramingAdjust,
 } from '../src/config/finaleFraming';
@@ -69,20 +77,30 @@ describe("the endings' framing has the Apple app's numbers", () => {
   it('for the show on a tall screen', () => {
     const [span] = swift(CORE, /\(1 - aspect\) \/ ([\d.]+)\)/);
     expect(tallness(1 - span / 2)).toBeCloseTo(0.5, 12);
-    expect([BURST_LIFT]).toEqual(swift(CORE, /static let burstLift = ([\d.]+)/));
-    const [drawIn] = swift(CORE, /center\.x \* \(1 - ([\d.]+) \* k\)/);
-    expect(tallBurst([1, 0, 0], 1)[0]).toBeCloseTo(1 - drawIn, 12);
-    expect([signBoost(0) - 1]).toEqual(swift(CORE, /func signBoost.*1 \+ ([\d.]+) \* tallness/));
-    expect(coinBoost(0) - 1).toBeCloseTo(swift(CORE, /func coinBoost.*1 \+ ([\d.]+) \* tallness/)[0], 12);
+    expect([SIGN_BOOST]).toEqual(swift(CORE, /static let signBoost = ([\d.]+)/));
+    expect([COIN_BOOST]).toEqual(swift(CORE, /static let coinBoost = ([\d.]+)/));
     expect([ledgeBoost(0) - 1]).toEqual(swift(SCENE, /let ledgeBoost = Float\(1 \+ ([\d.]+) \* FinaleFraming\.tallness/));
     expect([0, 1, 2, 3, 4].filter(hasAurora)).toEqual(swift(CORE, /index == (\d) \|\| index == (\d)/));
+  });
+
+  it("for the city's hero shot and the fireworks in its sky", () => {
+    const table = CORE.slice(CORE.indexOf('static let heroKeys'), CORE.indexOf('static let heroOut'));
+    const keys = [...table.matchAll(/^\s*\[([-\d., ]+)\],$/gm)].map((m) => m[1].split(',').map(Number));
+    expect(keys).toEqual(HERO_KEYS);
+    expect(HERO_OUT).toEqual(swift(CORE, /static let heroOut = \(from: ([\d.]+), to: ([\d.]+)\)/));
+    const stills = CORE.match(/static let heroStills:.* = \[(.*)\]/)![1];
+    expect([...stills.matchAll(/\(([\d.]+), ([\d.]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])])).toEqual(HERO_STILLS);
+    expect([HERO_STILL_AT]).toEqual(swift(CORE, /static let heroStillAt = ([\d.]+)/));
+    expect([HERO_SKY.back]).toEqual(swift(CORE, /static let back = ([\d.]+)/));
+    for (const name of ['rise', 'spread', 'burst', 'shape', 'spark'] as const)
+      expect(HERO_SKY[name], name).toEqual(swift(CORE, new RegExp(`static let ${name} = \\(wide: ([\\d.]+), upright: ([\\d.]+)\\)`)));
   });
 
   it('for the shells that bloom into the emblem', () => {
     const [every, which] = swift(DRIFT, /static func isShaped\(_ index: Int\) -> Bool \{ index % (\d) == (\d) \}/);
     expect([...Array(12).keys()].filter(isShapedBurst)).toEqual([...Array(12).keys()].filter((i) => i % every === which));
     expect([SHAPED_BURST_LIFE]).toEqual(swift(DRIFT, /static let life = ([\d.]+)/));
-    expect([SHAPED_BURST_DRAW_IN]).toEqual(swift(SCENE, /let bloom = shaped \? SIMD3\(center\.x \* ([\d.]+)/));
+    expect([SHAPED_BURST_DRAW_IN]).toEqual(swift(SCENE, /let from = shaped \? 32 \+ \(burst\.x - 32\) \* ([\d.]+)/));
   });
 
   it('for the aurora', () => {
@@ -145,22 +163,10 @@ describe('the framing through the show', () => {
       expect([FRAMING.none, FRAMING.climbUpright, FRAMING.ringUpright], `in-between framing at ${t}`).toContainEqual(cityFraming(t, UPRIGHT, true));
   });
 
-  it('makes tall bursts larger and higher, and leaves wide screens the shared show', () => {
-    const shared: Vec3 = [10, 12, -2];
-    expect(tallBurst(shared, tallness(PHONE_SIDEWAYS))).toEqual(shared);
-    expect(tallBurstScale(tallness(PHONE_SIDEWAYS))).toBe(1);
-    const tall = tallness(UPRIGHT);
-    expect(tallBurstScale(tall)).toBeGreaterThan(1.95);
-    const [x, y, z] = tallBurst(shared, tall);
-    expect(y).toBeGreaterThan(shared[1] + 10);
-    expect(Math.abs(x)).toBeLessThan(shared[0]);
-    expect(z).toBe(shared[2]);
-  });
-
   it('still climbs a rocket from its start to its burst', () => {
-    const tall = tallness(UPRIGHT);
-    expect(tallRocketY(2, 2, 14, tall)).toBeCloseTo(2, 9);
-    expect(tallRocketY(14, 2, 14, tall)).toBeCloseTo(tallBurst([-6, 14, 1], tall)[1], 9);
+    expect(rocketTo(2, 2, 14, 27)).toBeCloseTo(2, 9);
+    expect(rocketTo(8, 2, 14, 27)).toBeCloseTo(14.5, 9);
+    expect(rocketTo(14, 2, 14, 27)).toBeCloseTo(27, 9);
   });
 
   it('shows the sign as one large emblem that folds into the coin', () => {
@@ -222,8 +228,8 @@ function stageAt(t: number, w: number, h: number, framing: FramingAdjust): Final
 }
 
 /** Where a world point lands on a screen through the lens alone, worked out without three.js (CSS pixels). */
-function through(t: number, w: number, h: number, framing: FramingAdjust, p: Readonly<Vec3>): { x: number; y: number } {
-  const lens = finaleLens(finaleCamera3D(t, false), w, h, framing);
+function through(t: number, w: number, h: number, framing: FramingAdjust, p: Readonly<Vec3>, shot = finaleCamera3D(t, false)): { x: number; y: number } {
+  const lens = finaleLens(shot, w, h, framing);
   const sub = (a: Readonly<Vec3>, b: Readonly<Vec3>): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -239,9 +245,103 @@ function through(t: number, w: number, h: number, framing: FramingAdjust, p: Rea
   return { x: w / 2 + dot(d, r) * k, y: h / 2 - dot(d, u) * k };
 }
 
+/** Where a world point lands (shares of the screen) as the city's ending is really shot at show time `t`. */
+function shown(t: number, w: number, h: number, p: Readonly<Vec3>, reducedMotion = false, hero = true): { x: number; y: number } {
+  const path = finaleCamera3D(t, reducedMotion);
+  const at = through(t, w, h, cityFraming(t, w / h, reducedMotion), p, hero ? heroShot(path, t, w / h, reducedMotion) : path);
+  return { x: at.x / w, y: at.y / h };
+}
+
 const PHONE: [number, number] = [390, 844];
 const PHONE_WIDE: [number, number] = [844, 390];
 const TABLET: [number, number] = [1024, 1366];
+
+// The cases of FinaleFramingTests.swift, "the city's hero moment".
+describe("the city's hero moment", () => {
+  const SIZES: [string, [number, number]][] = [['a phone upright', PHONE], ['a phone sideways', PHONE_WIDE], ['a tablet', TABLET], ['a computer', [1920, 1080]]];
+  /** The tallest landmark of every city stands about this high (drawing units). */
+  const TOP = 7.6;
+
+  for (const [name, [w, h]] of SIZES) {
+    it(`${name}: the lit buildings stand large and whole in the picture, and every one of them passes`, () => {
+      let from = 64;
+      let to = 0;
+      for (let t = 7.2; t <= 12.1; t += 0.1) {
+        const x = heroLooksAt(t, false);
+        const foot = shown(t, w, h, skylineWorld(x, 0, 0));
+        const top = shown(t, w, h, skylineWorld(x, TOP, 0));
+        expect(foot.x).toBeCloseTo(0.5, 6);
+        // clear of the host's bubble at the bottom, with the sky over the roofs for the fireworks
+        expect(foot.y, `foot at ${t}`).toBeLessThan(0.84);
+        expect(top.y, `top at ${t}`).toBeGreaterThan(0.2);
+        const size = foot.y - top.y;
+        expect(size, `size at ${t}`).toBeGreaterThan(0.26);
+        const shared = shown(t, w, h, skylineWorld(32, 0, 0), false, false).y - shown(t, w, h, skylineWorld(32, TOP, 0), false, false).y;
+        if (t > 7.9) expect(size / shared, `against the shared shot at ${t}`).toBeGreaterThan(1.7);
+        for (let k = 0; k <= 64; k++) {
+          const at = shown(t, w, h, skylineWorld(k, 0, 0)).x;
+          if (at > 0.02 && at < 0.98) {
+            from = Math.min(from, k);
+            to = Math.max(to, k);
+          }
+        }
+      }
+      expect(from).toBeLessThanOrEqual(10);
+      expect(to).toBeGreaterThanOrEqual(57);
+    });
+
+    it(`${name}: every shell bursts in the picture, large`, () => {
+      const tall = tallness(w / h);
+      FINALE_HOST_IDS.forEach((host) => {
+        const plan = cityArtForHost(host)!.finale!;
+        plan.bursts.forEach((burst, b) => {
+          const at = T.blazeEnd + burst.t + (plan.show === 'meteors' ? 0 : 0.9);
+          if (at > 12.5) return;
+          for (const rm of [false, true]) {
+            const x = isShapedBurst(b) ? 32 + (burst.x - 32) * SHAPED_BURST_DRAW_IN : burst.x;
+            for (const later of rm ? [0] : [0, 0.5]) {
+              const p = shown(at + later, w, h, heroSkyAt(x, burst.y, at, tall, rm), rm);
+              expect(p.x, `${host} shell ${b}`).toBeGreaterThan(0.05);
+              expect(p.x, `${host} shell ${b}`).toBeLessThan(0.95);
+              expect(p.y, `${host} shell ${b}`).toBeGreaterThan(0.04);
+              expect(p.y, `${host} shell ${b}`).toBeLessThan(0.5);
+            }
+          }
+        });
+      });
+      expect(heroSky('burst', tall)).toBeGreaterThanOrEqual(2);
+    });
+
+    it(`${name}: the camera flies with no jump, and hands over to the shared path for the sign`, () => {
+      const lens = (t: number, hero = true): number[] => {
+        const path = finaleCamera3D(t, false);
+        const l = finaleLens(hero ? heroShot(path, t, w / h, false) : path, w, h);
+        return [...l.pos, ...l.target, l.fov];
+      };
+      let last = lens(0);
+      for (let t = 0; t <= 16; t += 1 / 60) {
+        const now = lens(t);
+        now.forEach((v, i) => expect(Math.abs(v - last[i]), `jump at ${t}`).toBeLessThan(0.75));
+        last = now;
+      }
+      expect(lens(HERO_OUT[1])).toEqual(lens(HERO_OUT[1], false));
+      expect(lens(20)).toEqual(lens(20, false));
+    });
+  }
+
+  it('under Reduce Motion it stands still and cuts along the city', () => {
+    const at = (t: number): string => JSON.stringify(heroShot(finaleCamera3D(t, true), t, UPRIGHT, true));
+    const shots = new Set<string>();
+    for (let t = 0; t < T.showEnd; t += 0.05) shots.add(at(t));
+    expect(shots.size).toBe(3);
+    expect(at(T.blazeEnd + 0.1)).toBe(at(T.blazeEnd + 1.8));
+    expect(heroShare(T.showEnd, true)).toBe(0);
+  });
+
+  it("throws the fireworks' light on the buildings in the picture", () => {
+    for (const at of [8.5, 10, 12]) expect(Math.abs(heroSkyX(60, at, 1, false) - heroLooksAt(at, false))).toBeLessThan(HERO_SKY.spread[1]);
+  });
+});
 
 describe('the lens', () => {
   it('is the shared one wherever there is no framing', () => {
@@ -348,17 +448,19 @@ describe('what is drawn or touched over the 3D show takes the same framing', () 
     for (const host of FINALE_HOST_IDS) {
       cityArtForHost(host)!.finale!.bursts.forEach((burst, b) => {
         if (!isShapedBurst(b)) return;
-        const c = tallBurst(burstWorld(burst, b), tall);
-        const t = Math.min(T.emblemBurst, T.blazeEnd + burst.t + 1.2);
-        const reach = 2.1 * tallBurstScale(tall);
-        const left = through(t, w, h, FRAMING.none, [c[0] * SHAPED_BURST_DRAW_IN - reach, c[1], c[2]]);
-        const right = through(t, w, h, FRAMING.none, [c[0] * SHAPED_BURST_DRAW_IN + reach, c[1] + reach, c[2]]);
+        const at = T.blazeEnd + burst.t + (cityArtForHost(host)!.finale!.show === 'meteors' ? 0 : 0.9);
+        const c = heroSkyAt(32 + (burst.x - 32) * SHAPED_BURST_DRAW_IN, burst.y, at, tall, false);
+        const t = Math.min(T.emblemBurst, at + 0.4);
+        const reach = 2.1 * heroSky('burst', tall) * heroSky('shape', tall);
+        const shot = (): ReturnType<typeof finaleCamera3D> => heroShot(finaleCamera3D(t, false), t, w / h, false);
+        const left = through(t, w, h, FRAMING.none, [c[0] - reach, c[1], c[2]], shot());
+        const right = through(t, w, h, FRAMING.none, [c[0] + reach, c[1] + reach, c[2]], shot());
         expect(left.x, `${host} shell ${b}`).toBeGreaterThan(0);
         expect(right.x, `${host} shell ${b}`).toBeLessThan(w);
         expect(right.y, `${host} shell ${b}`).toBeGreaterThan(0);
       });
     }
-    const sign = signEmblem(15, false, signBoost(w / h))!;
+    const sign = signEmblem(15, false, SIGN_BOOST)!;
     const span = through(15, w, h, FRAMING.none, [sign.scale, sign.y, sign.z]).x - through(15, w, h, FRAMING.none, [-sign.scale, sign.y, sign.z]).x;
     expect(span / w).toBeGreaterThan(0.5);
     expect(span / w).toBeLessThan(0.75);

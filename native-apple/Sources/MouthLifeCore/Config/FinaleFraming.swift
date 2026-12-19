@@ -78,31 +78,131 @@ extension FinaleFraming {
         min(1, max(0, (1 - aspect) / 0.55))
     }
 
-    /// Where a firework bursts on a tall screen, and how far its sparks reach (owner 2026-12-18): upright
-    /// the shared bursts were 3-4 units across in a view about 66 tall and hugged the horizon, so they
-    /// are drawn twice the size, drawn in towards the middle and lifted into the empty sky.
-    public static func burst(_ center: SIMD3<Double>, aspect: Double) -> (center: SIMD3<Double>, scale: Double) {
-        let k = tallness(aspect)
-        if k <= 0 { return (center, 1) }
-        return (SIMD3(center.x * (1 - 0.4 * k), center.y + burstLift * k, center.z), 1 + k)
+    /// The city's sign is drawn this much larger than the shared one (55-60% of the width upright), the prize
+    /// coin this much.
+    public static let signBoost = 1.8
+    public static let coinBoost = 1.6
+}
+
+// MARK: - The city's hero shot
+
+/// From the shared path a whole skyline is a thin strip under an empty sky, most of all on a phone held upright.
+/// So until the sign goes up the camera flies close along the city instead: beside the ship as it lights the
+/// buildings, then slowly back past them all, lit, with the fireworks over them, and on to the middle for the sign
+/// (owner 2026-12-18: "give them their hero moment", "a full view of the buildings", on every platform). It circles
+/// the point the skyline bends round, so each building is seen straight on and whatever burns behind the city stays
+/// in the picture. The browser's twin is finaleFraming.ts; tests/finaleFraming.test.ts compares the numbers.
+extension FinaleFraming {
+    /// Each key: show time; where along the skyline it looks (0...64); the lens, as in the shared path; then how far in
+    /// front of the city the camera stands, its height and the height it looks at, on a phone held upright and on a
+    /// wide screen.
+    public static let heroKeys: [[Double]] = [
+        [0.0, 42, 46, 27, 5, 6.6, 30, 5, 6],
+        [1.2, 20, 46, 22, 3, 5.6, 24, 3.4, 5.2],
+        [2.5, 2.5, 45, 18, 2.2, 5, 18.5, 2.2, 4.6],
+        [4.75, 30.5, 45, 17, 2.2, 4.6, 18, 2.2, 4.6],
+        [7.0, 55, 45, 17, 2.2, 5.2, 19, 2.2, 4.8],
+        [7.7, 52, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
+        [12.0, 15, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
+        [14.0, 32, 50, 32, 10, 15, 32, 10, 15],
+    ]
+    /// The hero shot hands over to the shared path between these times.
+    public static let heroOut = (from: 13.7, to: 14.0)
+    /// Under Reduce Motion the camera holds still and cuts along the city instead: from when, and where it looks.
+    public static let heroStills: [(at: Double, x: Double)] = [(0, 32), (8, 12), (9.9, 32), (11.8, 52)]
+    /// ...standing as the keys have it at this time.
+    public static let heroStillAt = 10.0
+
+    /// Column `c` of the hero shot's keys at show time `t`: a smooth curve through them (as the shared camera's).
+    static func heroKey(_ t: Double, _ c: Int) -> Double {
+        let keys = heroKeys
+        let last = keys.count - 1
+        if t <= keys[0][0] { return keys[0][c] }
+        if t >= keys[last][0] { return keys[last][c] }
+        var i = 0
+        while i < last - 1 && t >= keys[i + 1][0] { i += 1 }
+        let k1 = keys[i]
+        let k2 = keys[i + 1]
+        let dt = k2[0] - k1[0]
+        let s = (t - k1[0]) / dt
+        let m1 = i == 0 ? 0 : (k2[c] - keys[i - 1][c]) / (k2[0] - keys[i - 1][0]) * dt
+        let m2 = i + 1 == last ? 0 : (keys[i + 2][c] - k1[c]) / (keys[i + 2][0] - k1[0]) * dt
+        let s2 = s * s
+        let s3 = s2 * s
+        let from = (2 * s3 - 3 * s2 + 1) * k1[c] + (s3 - 2 * s2 + s) * m1
+        return from + (3 * s2 - 2 * s3) * k2[c] + (s3 - s2) * m2
     }
 
-    /// How far up the bursts move on a phone held upright (world units).
-    public static let burstLift = 11.0
-
-    /// A point on a rocket's climb to burst `center`, moved to climb to the tall screen's burst instead:
-    /// the same share of the way up from where it starts (`ground`).
-    public static func rocket(_ p: SIMD3<Double>, ground: Double, center: SIMD3<Double>, aspect: Double) -> SIMD3<Double> {
-        let moved = burst(center, aspect: aspect).center
-        let rise = center.y - ground
-        let share = rise > 0.01 ? (p.y - ground) / rise : 1
-        return SIMD3(moved.x, ground + (moved.y - ground) * share, p.z)
+    /// Where along the skyline (0...64) the hero shot looks at show time `t`.
+    public static func heroLooksAt(_ t: Double, reducedMotion: Bool) -> Double {
+        if !reducedMotion { return heroKey(t, 1) }
+        return (heroStills.last { t >= $0.at } ?? heroStills[0]).x
     }
 
-    /// The city's sign on a tall screen is drawn this much larger than the shared one (55-60% of the
-    /// width upright instead of about a third), and the prize coin `coinBoost` times larger.
-    public static func signBoost(_ aspect: Double) -> Double { 1 + 0.8 * tallness(aspect) }
-    public static func coinBoost(_ aspect: Double) -> Double { 1 + 0.6 * tallness(aspect) }
+    /// How much of the hero shot there is: all of it until the sign.
+    public static func heroShare(_ t: Double, reducedMotion: Bool) -> Double {
+        if reducedMotion { return t >= CityFinale.showEnd ? 0 : 1 }
+        return 1 - CityFinale.smooth01((t - heroOut.from) / (heroOut.to - heroOut.from))
+    }
+
+    /// The shared path's `shot` moved to the hero shot, by its share.
+    public static func heroShot(_ shot: Finale3D.CameraShot, t: Double, aspect: Double, reducedMotion: Bool) -> Finale3D.CameraShot {
+        let k = heroShare(t, reducedMotion: reducedMotion)
+        if k <= 0 { return shot }
+        let tall = tallness(aspect)
+        let at = reducedMotion ? heroStillAt : t
+        func key(_ c: Int) -> Double { heroKey(at, c + 3) + (heroKey(at, c) - heroKey(at, c + 3)) * tall }
+        let x = heroLooksAt(t, reducedMotion: reducedMotion)
+        let pos = Finale3D.skylineWorld(x, key(4), 0, back: -key(3))
+        let target = Finale3D.skylineWorld(x, key(5), 0)
+        return Finale3D.CameraShot(
+            pos: shot.pos + (pos - shot.pos) * k,
+            target: shot.target + (target - shot.target) * k,
+            fov: shot.fov + (heroKey(at, 2) - shot.fov) * k
+        )
+    }
+
+    /// The camera of a city's ending: the shared path, with the hero shot until the sign.
+    public static func camera(_ t: Double, aspect: Double, reducedMotion: Bool) -> Finale3D.CameraShot {
+        heroShot(Finale3D.finaleCamera(t, reducedMotion: reducedMotion), t: t, aspect: aspect, reducedMotion: reducedMotion)
+    }
+
+    /// The show in the hero shot's sky, on a wide screen and on a phone held upright. The shared bursts were 3-4 units
+    /// across and hugged the roofs; these burn `back` units behind the city, so they pass slowly as the camera flies by.
+    public enum HeroSky {
+        public static let back = 26.0
+        /// A burst's height: this plus its own in the shared show.
+        public static let rise = (wide: 6.0, upright: 13.2)
+        /// How far to the side of where the camera looks a burst at the skyline's end goes off (drawing units).
+        public static let spread = (wide: 24.0, upright: 12.0)
+        /// How much larger bursts are drawn, shells that bloom into the emblem again, and how much thicker the sparks.
+        public static let burst = (wide: 2.0, upright: 3.2)
+        public static let shape = (wide: 1.5, upright: 1.5)
+        public static let spark = (wide: 1.5, upright: 2.1)
+    }
+
+    /// One of those pairs of numbers on a screen of this `tall`ness.
+    public static func heroSky(_ of: (wide: Double, upright: Double), _ tall: Double) -> Double {
+        of.wide + (of.upright - of.wide) * tall
+    }
+
+    /// Where along the skyline something over `x` is in the hero shot's sky at show time `at`.
+    public static func heroSkyX(_ x: Double, at: Double, tall: Double, reducedMotion: Bool) -> Double {
+        heroLooksAt(at, reducedMotion: reducedMotion) + (x - 32) / 32 * heroSky(HeroSky.spread, tall)
+    }
+
+    /// The place in the hero shot's sky of something over the city at `x`, `y` (drawing units) at show time `at`.
+    public static func heroSkyAt(_ x: Double, _ y: Double, at: Double, tall: Double, reducedMotion: Bool) -> Finale3D.Vec3 {
+        Finale3D.skylineWorld(heroSkyX(x, at: at, tall: tall, reducedMotion: reducedMotion), y + heroSky(HeroSky.rise, tall), 0, back: HeroSky.back)
+    }
+
+    /// The height of a rocket at `y` on its shared climb from `ground` to a burst at `burstY`, moved to climb to
+    /// `toY` instead: the same share of the way up from where it starts.
+    public static func rocketTo(_ y: Double, ground: Double, burstY: Double, toY: Double) -> Double {
+        let rise = burstY - ground
+        let share = rise > 0.01 ? (y - ground) / rise : 1
+        return ground + (toY - ground) * share
+    }
 }
 
 extension Finale3D {

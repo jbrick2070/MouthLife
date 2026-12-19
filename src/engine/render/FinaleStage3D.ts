@@ -90,18 +90,20 @@ import {
   boundaryEdges,
   cityAurora,
   cityFraming,
-  coinBoost,
+  COIN_BOOST,
   emblemOutline,
   finaleLens,
   hasAurora,
   isShapedBurst,
   ledgeBoost,
   shapedBurst,
-  signBoost,
+  SIGN_BOOST,
   signEmblem,
-  tallBurst,
-  tallBurstScale,
-  tallRocketY,
+  heroShot,
+  heroSky,
+  heroSkyAt,
+  heroSkyX,
+  rocketTo,
   tallness,
   type FinaleLens,
   type FramingAdjust,
@@ -1552,8 +1554,6 @@ export class FinaleStage3D {
   private readonly burstB = new THREE.Vector4();
   private readonly framingNow: FramingAdjust = { zoom: 1, lift: 0 };
   private readonly lensNow: FinaleLens = { pos: [0, 0, 0], target: [0, 0, 0], fov: 46 };
-  private readonly burstNow: Vec3 = [0, 0, 0];
-  private readonly burstTail: Vec3 = [0, 0, 0];
   private readonly summitBurst: Vec3 = [0, 0, 0];
   private readonly signNow: EmblemInstance = { x: 0, y: 0, z: 0, roll: 0, yaw: 0, scale: 0, alpha: 0, level: 0, glint: 0 };
   private readonly shapeNow: ShapedBurstState = { fade: 0, fly: 0, lag: 0, droop: 0, core: 0 };
@@ -2347,7 +2347,7 @@ export class FinaleStage3D {
   }
 
   /** Finds up to two strongest active firework burst flashes to wash over the city skyline. */
-  private computeBurstFlash(plan: CityFinalePlan, showT: number, dim: number): void {
+  private computeBurstFlash(plan: CityFinalePlan, showT: number, dim: number, hero: number | null = null): void {
     this.burstA.set(0, 0, 0, 0);
     this.burstB.set(0, 0, 0, 0);
     if (this.reducedMotion || showT < 0 || dim <= 0.004) return;
@@ -2360,14 +2360,15 @@ export class FinaleStage3D {
       const str = smooth01(age / 0.04) * Math.exp(-age / 0.24) * 0.55 * dim;
       if (str <= bestB) continue;
       this.colA.setHex(burst.color);
+      const x = hero === null ? burst.x : heroSkyX(burst.x, T.blazeEnd + burst.t + delay, hero, false);
       if (str > bestA) {
         bestB = bestA;
         this.burstB.copy(this.burstA);
         bestA = str;
-        this.burstA.set(this.colA.r * str, this.colA.g * str, this.colA.b * str, burst.x);
+        this.burstA.set(this.colA.r * str, this.colA.g * str, this.colA.b * str, x);
       } else {
         bestB = str;
-        this.burstB.set(this.colA.r * str, this.colA.g * str, this.colA.b * str, burst.x);
+        this.burstB.set(this.colA.r * str, this.colA.g * str, this.colA.b * str, x);
       }
     }
   }
@@ -2381,30 +2382,31 @@ export class FinaleStage3D {
   }
 
   /**
-   * Draws the city's show and celebration streaks/sparks (city space). On a `tall` screen (0..1, see
-   * tallness) the bursts are larger and higher, in the sky the city leaves empty; with `shapes` every
-   * third shell blooms into the city's emblem. The ending's credits use neither.
+   * Draws the city's show and celebration streaks/sparks (city space). With `hero` (how tall the screen is, 0..1:
+   * see tallness) they are in the hero shot's sky, large, and every third shell blooms into the city's emblem. The
+   * ending's credits have the shared show instead (null).
    */
-  private drawShow(city: FinaleCity3D, showT: number, dim: number, tall = 0, shapes = false): void {
+  private drawShow(city: FinaleCity3D, showT: number, dim: number, hero: number | null = null): void {
     const plan = city.plan;
     if (showT < 0) {
       this.clearShowProps();
       return;
     }
     const delay = plan.show === 'meteors' ? 0 : 0.9;
-    const scale = tallBurstScale(tall);
-    const thick = 1 + 0.35 * tall;
+    const scale = hero === null ? 1 : heroSky('burst', hero);
+    const thick = hero === null ? 1 : heroSky('spark', hero);
+    const shapeScale = hero === null ? 1 : scale * heroSky('shape', hero);
     plan.bursts.forEach((burst, b) => {
+      const shaped = hero !== null && isShapedBurst(b) && this.outline.length > 0;
       const shared = burstWorld(burst, b);
-      const center = tallBurst(shared, tall, this.burstNow);
       // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
-      const shaped = shapes && isShapedBurst(b) && this.outline.length > 0;
-      if (shaped) center[0] *= SHAPED_BURST_DRAW_IN;
+      const from = shaped ? 32 + (burst.x - 32) * SHAPED_BURST_DRAW_IN : burst.x;
+      const center = hero === null ? shared : heroSkyAt(from, burst.y, T.blazeEnd + burst.t + delay, hero, this.reducedMotion);
       const age = showT - burst.t - delay;
       if (this.reducedMotion) {
         if (shaped) {
           // the shape fades in fully formed and out again
-          this.drawShapedBurst(center, 2.1 * scale, age, this.colB.setHex(burst.color2), 0.15 * thick, dim);
+          this.drawShapedBurst(center, 2.1 * shapeScale, age, this.colB.setHex(burst.color2), 0.15 * thick, dim);
           return;
         }
         const still = age / 1.6;
@@ -2414,16 +2416,16 @@ export class FinaleStage3D {
       const rocket = finaleRocket(burst, showT, plan.show);
       if (rocket) {
         const x = center[0];
-        const y = tallRocketY(rocket.y, 0, shared[1], tall);
-        const tail = tallRocketY(Math.max(0, rocket.y - 1.35), 0, shared[1], tall);
+        const y = rocketTo(rocket.y, 0, shared[1], center[1]);
+        const tail = rocketTo(Math.max(0, rocket.y - 1.35), 0, shared[1], center[1]);
         this.colA.setHex(0xfef3c7);
-        this.streaks.add(x, y, center[2], x, tail, center[2], this.colA, 0.95 * dim, 0.16 * (1 + 0.3 * tall));
-        this.sparks.add(x, y, center[2], this.colA, 0.9 * dim, 0.75);
+        this.streaks.add(x, y, center[2], x, tail, center[2], this.colA, 0.95 * dim, 0.16 * thick);
+        this.sparks.add(x, y, center[2], this.colA, 0.9 * dim, 0.75 * thick);
       }
       this.colA.setHex(burst.color);
       this.colB.setHex(burst.color2);
       if (shaped) {
-        this.drawShapedBurst(center, 2.1 * scale, age, this.colB, 0.15 * thick, dim);
+        this.drawShapedBurst(center, 2.1 * shapeScale, age, this.colB, 0.15 * thick, dim);
         return;
       }
       // Soft brief core bloom right as the shell opens
@@ -2467,11 +2469,12 @@ export class FinaleStage3D {
     const meteors = plan.show === 'meteors' && !this.reducedMotion ? finaleMeteors(showT) : [];
     this.meteorPos.fill(0);
     meteors.forEach((m, i) => {
-      const a = tallBurst(skylineWorld(m.x, m.y, 0), tall, this.burstNow);
-      const b = tallBurst(skylineWorld(m.tailX, m.tailY, 0), tall, this.burstTail);
+      const at = T.blazeEnd + showT;
+      const a = hero === null ? skylineWorld(m.x, m.y, 0) : heroSkyAt(m.x, m.y, at, hero, false);
+      const b = hero === null ? skylineWorld(m.tailX, m.tailY, 0) : heroSkyAt(m.tailX, m.tailY, at, hero, false);
       this.meteorPos.set([a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4], i * 6);
-      // a hairline is lost in a tall screen's larger sky: a streak of light over it there
-      if (tall > 0) this.streaks.add(a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4, this.sparkWhite, m.alpha * tall, 0.2);
+      // a hairline is lost in the hero shot's sky: a streak of light over it there
+      if (hero !== null) this.streaks.add(a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4, this.sparkWhite, m.alpha, 0.2 * thick);
     });
     (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
   }
@@ -2507,8 +2510,8 @@ export class FinaleStage3D {
   }
 
   /** The city's sign at the emblem burst, with a soft light behind it. */
-  private placeSign(t: number, aspect: number): void {
-    const e = signEmblem(t, this.reducedMotion, signBoost(aspect), this.signNow);
+  private placeSign(t: number): void {
+    const e = signEmblem(t, this.reducedMotion, SIGN_BOOST, this.signNow);
     if (!e) return;
     this.sign.visible = true;
     this.sign.position.set(e.x, e.y, e.z);
@@ -2885,9 +2888,9 @@ export class FinaleStage3D {
     this.gpuOn = this.gpuPart('city') !== null && !this.gpuLatched;
     this.faceTilt = 0;
     const aspect = w / Math.max(1, h);
-    this.setCamera(finaleCamera3D(t, this.reducedMotion), w, h, cityFraming(t, aspect, this.reducedMotion, this.framingNow));
+    this.setCamera(heroShot(finaleCamera3D(t, this.reducedMotion), t, aspect, this.reducedMotion), w, h, cityFraming(t, aspect, this.reducedMotion, this.framingNow));
     const dim = 1 - 0.35 * smooth01((t - 14.0) / 1.0);
-    this.computeBurstFlash(city.plan, t - T.blazeEnd, dim);
+    this.computeBurstFlash(city.plan, t - T.blazeEnd, dim, tallness(aspect));
     relief.update(t, this.reducedMotion, -1, null, this.burstA, this.burstB);
     // over Toronto and Orbit Aurora only: over the other cities' sunsets it was faint blobs
     this.setSky(this.worldIndex, cityAurora(this.worldIndex, t, this.reducedMotion), t, -1);
@@ -2895,7 +2898,7 @@ export class FinaleStage3D {
     // the show
     this.sparks.begin();
     this.streaks.begin();
-    this.drawShow(city, t - T.blazeEnd, dim, tallness(aspect), true);
+    this.drawShow(city, t - T.blazeEnd, dim, tallness(aspect));
 
     // the emblem: its rocket, then the city's sign
     const rocket = finaleEmblemRocket(t);
@@ -2906,7 +2909,7 @@ export class FinaleStage3D {
       this.streaks.add(0, y, EMBLEM_WORLD.center[2], 0, y - 1.6, EMBLEM_WORLD.center[2], this.colA, 1, 0.2);
       this.sparks.add(0, y, EMBLEM_WORLD.center[2], this.colA, 0.95, 1.0);
     }
-    this.placeSign(t, aspect);
+    this.placeSign(t);
 
     // the piece
     const finish = this.finishes[this.worldIndex] ?? 'clean';
@@ -2919,7 +2922,7 @@ export class FinaleStage3D {
       }
       this.coinRoot.visible = true;
       const p = stageWorld(piece.x, piece.y, 0.8);
-      const boost = coinBoost(aspect);
+      const boost = COIN_BOOST;
       this.coinRoot.position.set(...p);
       this.coinRoot.scale.setScalar(PIECE_RADIUS * piece.scale * STAGE.unit * boost);
       setOpacity(this.coinRoot, piece.alpha);

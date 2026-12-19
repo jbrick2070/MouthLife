@@ -13,7 +13,7 @@
  * three.js; FinaleStage3D.ts draws with them. The grand ending and its credits keep the shared framing.
  */
 import { FINALE_TIMES, smooth01 } from './cityFinale';
-import { EMBLEM_WORLD, coinFormWorld, type CameraShot, type EmblemInstance, type Vec3 } from './finale3d';
+import { EMBLEM_WORLD, coinFormWorld, skylineWorld, type CameraShot, type EmblemInstance, type Vec3 } from './finale3d';
 import type { SkylinePiece } from './citySkylineGeometry';
 
 /**
@@ -155,47 +155,138 @@ export function tallness(aspect: number): number {
   return Math.min(1, Math.max(0, (1 - aspect) / 0.55));
 }
 
-/** How far up the bursts move on a phone held upright (world units). */
-export const BURST_LIFT = 11;
+// ------------------------------------------------------------------ the city's hero shot
 
 /**
- * Where a firework bursts on a screen of this `tall`ness: upright the shared bursts were 3-4 units across
- * in a view about 66 tall and hugged the horizon, so they are drawn in towards the middle and lifted into
- * the empty sky...
+ * From the shared path a whole skyline is a thin strip under an empty sky, most of all on a phone held upright. So
+ * until the sign goes up the camera flies close along the city instead: beside the ship as it lights the buildings,
+ * then slowly back past them all, lit, with the fireworks over them, and on to the middle for the sign (owner
+ * 2026-12-18: "give them their hero moment", "a full view of the buildings", on every platform). It circles the point
+ * the skyline bends round, so each building is seen straight on and whatever burns behind the city stays in the picture.
+ *
+ * Each key: show time; where along the skyline it looks (0..64); the lens, as in the shared path; then how far in front
+ * of the city the camera stands, its height and the height it looks at, on a phone held upright and on a wide screen.
  */
-export function tallBurst(center: Readonly<Vec3>, tall: number, out: Vec3 = [0, 0, 0]): Vec3 {
-  out[0] = center[0] * (1 - 0.4 * tall);
-  out[1] = center[1] + BURST_LIFT * tall;
-  out[2] = center[2];
-  return out;
+export const HERO_KEYS: readonly (readonly number[])[] = [
+  [0.0, 42, 46, 27, 5, 6.6, 30, 5, 6],
+  [1.2, 20, 46, 22, 3, 5.6, 24, 3.4, 5.2],
+  [2.5, 2.5, 45, 18, 2.2, 5, 18.5, 2.2, 4.6],
+  [4.75, 30.5, 45, 17, 2.2, 4.6, 18, 2.2, 4.6],
+  [7.0, 55, 45, 17, 2.2, 5.2, 19, 2.2, 4.8],
+  [7.7, 52, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
+  [12.0, 15, 45, 17.5, 2.2, 5.7, 20, 2.2, 5],
+  [14.0, 32, 50, 32, 10, 15, 32, 10, 15],
+];
+/** The hero shot hands over to the shared path between these times. */
+export const HERO_OUT = [13.7, 14] as const;
+/** Under Reduce Motion the camera holds still and cuts along the city instead: [from, where it looks]. */
+export const HERO_STILLS: readonly (readonly [number, number])[] = [
+  [0, 32],
+  [8, 12],
+  [9.9, 32],
+  [11.8, 52],
+];
+/** ...standing as the keys have it at this time. */
+export const HERO_STILL_AT = 10;
+
+/** Column `c` of the hero shot's keys at show time `t`: a smooth curve through them (as the shared camera's). */
+function heroKey(t: number, c: number): number {
+  const keys = HERO_KEYS;
+  const last = keys.length - 1;
+  if (t <= keys[0][0]) return keys[0][c];
+  if (t >= keys[last][0]) return keys[last][c];
+  let i = 0;
+  while (i < last - 1 && t >= keys[i + 1][0]) i++;
+  const k1 = keys[i];
+  const k2 = keys[i + 1];
+  const dt = k2[0] - k1[0];
+  const s = (t - k1[0]) / dt;
+  const m1 = i === 0 ? 0 : ((k2[c] - keys[i - 1][c]) / (k2[0] - keys[i - 1][0])) * dt;
+  const m2 = i + 1 === last ? 0 : ((keys[i + 2][c] - k1[c]) / (keys[i + 2][0] - k1[0])) * dt;
+  const s2 = s * s;
+  const s3 = s2 * s;
+  return (2 * s3 - 3 * s2 + 1) * k1[c] + (s3 - 2 * s2 + s) * m1 + (3 * s2 - 2 * s3) * k2[c] + (s3 - s2) * m2;
 }
 
-/** ...and drawn up to twice the size. */
-export function tallBurstScale(tall: number): number {
-  return 1 + tall;
+/** Where along the skyline (0..64) the hero shot looks at show time `t`. */
+export function heroLooksAt(t: number, reducedMotion: boolean): number {
+  if (!reducedMotion) return heroKey(t, 1);
+  let x = HERO_STILLS[0][1];
+  for (const [at, to] of HERO_STILLS) if (t >= at) x = to;
+  return x;
+}
+
+/** How much of the hero shot there is: all of it until the sign. */
+export function heroShare(t: number, reducedMotion: boolean): number {
+  if (reducedMotion) return t >= FINALE_TIMES.showEnd ? 0 : 1;
+  return 1 - smooth01((t - HERO_OUT[0]) / (HERO_OUT[1] - HERO_OUT[0]));
+}
+
+/** The shared path's `shot` moved to the hero shot, by its share, in place. */
+export function heroShot(shot: CameraShot, t: number, aspect: number, reducedMotion: boolean): CameraShot {
+  const k = heroShare(t, reducedMotion);
+  if (k <= 0) return shot;
+  const tall = tallness(aspect);
+  const at = reducedMotion ? HERO_STILL_AT : t;
+  const key = (c: number): number => heroKey(at, c + 3) + (heroKey(at, c) - heroKey(at, c + 3)) * tall;
+  const x = heroLooksAt(t, reducedMotion);
+  const pos = skylineWorld(x, key(4), 0, -key(3));
+  const target = skylineWorld(x, key(5), 0);
+  for (let i = 0; i < 3; i++) {
+    shot.pos[i] += (pos[i] - shot.pos[i]) * k;
+    shot.target[i] += (target[i] - shot.target[i]) * k;
+  }
+  shot.fov += (heroKey(at, 2) - shot.fov) * k;
+  return shot;
+}
+
+/**
+ * The show in the hero shot's sky, on a wide screen and on a phone held upright. The shared bursts were 3-4 units
+ * across and hugged the roofs; these burn `back` units behind the city, so they pass slowly as the camera flies by.
+ */
+export const HERO_SKY = {
+  back: 26,
+  /** A burst's height: this plus its own in the shared show. */
+  rise: [6, 13.2],
+  /** How far to the side of where the camera looks a burst at the skyline's end goes off (drawing units). */
+  spread: [24, 12],
+  /** How much larger bursts are drawn, shells that bloom into the emblem again, and how much thicker the sparks. */
+  burst: [2, 3.2],
+  shape: [1.5, 1.5],
+  spark: [1.5, 2.1],
+} as const;
+
+/** One of those pairs of numbers on a screen of this `tall`ness. */
+export function heroSky(of: 'rise' | 'spread' | 'burst' | 'shape' | 'spark', tall: number): number {
+  const [wide, upright] = HERO_SKY[of];
+  return wide + (upright - wide) * tall;
+}
+
+/** Where along the skyline something over `x` is in the hero shot's sky at show time `at`. */
+export function heroSkyX(x: number, at: number, tall: number, reducedMotion: boolean): number {
+  return heroLooksAt(at, reducedMotion) + ((x - 32) / 32) * heroSky('spread', tall);
+}
+
+/** The place in the hero shot's sky of something over the city at `x`, `y` (drawing units) at show time `at`. */
+export function heroSkyAt(x: number, y: number, at: number, tall: number, reducedMotion: boolean): Vec3 {
+  return skylineWorld(heroSkyX(x, at, tall, reducedMotion), y + heroSky('rise', tall), 0, HERO_SKY.back);
 }
 
 /**
  * The height of a rocket at `y` on its shared climb from `ground` to a burst at `burstY`, moved to climb to
- * the tall screen's burst instead: the same share of the way up from where it starts.
+ * `toY` instead: the same share of the way up from where it starts.
  */
-export function tallRocketY(y: number, ground: number, burstY: number, tall: number): number {
+export function rocketTo(y: number, ground: number, burstY: number, toY: number): number {
   const rise = burstY - ground;
   const share = rise > 0.01 ? (y - ground) / rise : 1;
-  return ground + (burstY + BURST_LIFT * tall - ground) * share;
+  return ground + (toY - ground) * share;
 }
 
 /** The city's sign is drawn this much larger than the shared one (55-60% of the width upright)... */
-export function signBoost(aspect: number): number {
-  return 1 + 0.8 * tallness(aspect);
-}
-
+export const SIGN_BOOST = 1.8;
 /** ...the prize coin this much... */
-export function coinBoost(aspect: number): number {
-  return 1 + 0.6 * tallness(aspect);
-}
-
-/** ...and the mountain's ledges and their coins this much. */
+export const COIN_BOOST = 1.6;
+/** ...and on a tall screen the mountain's ledges and their coins up to this much. */
 export function ledgeBoost(aspect: number): number {
   return 1 + 0.5 * tallness(aspect);
 }
