@@ -2234,6 +2234,18 @@ async function setHead(page, { x, y, z, yaw = 0, pitch = 0 }, frames = 3) {
   if (frames) await xrFrames(page, frames);
 }
 
+/**
+ * Lowers IWER's default standing controllers (y = 1.5 m) to a seated lap rest below CAB_HEAD (y = 1.2 m)
+ * so D4's hand-following gloves do not float 30 cm above the seated pilot's forehead.
+ */
+async function setSeatedControllers(page) {
+  await q2(page, () => {
+    const d = window.__MOUTHLIFE_IWER__;
+    if (d?.controllers?.left) d.controllers.left.position.set(-0.25, 0.72, -0.15);
+    if (d?.controllers?.right) d.controllers.right.position.set(0.25, 0.72, -0.15);
+  });
+}
+
 const padStick = (page, hand, x, y) => q2(page, ({ hand, x, y }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateAxes('thumbstick', x, y), { hand, x, y });
 const padButton = (page, hand, id, v) => q2(page, ({ hand, id, v }) => window.__MOUTHLIFE_IWER__.controllers[hand].updateButtonValue(id, v), { hand, id, v });
 
@@ -7075,6 +7087,7 @@ async function poolChecks(page, label) {
   const seat = { x: TORONTO_START.x, z: TORONTO_START.z, heading: 0 };
   const head = { ...CAB_HEAD, y: CAB_HEAD.y + SIT_UP_M, pitch: -0.45 };
   const at = (h, d, l) => ({ x: seat.x + Math.cos(h) * d - Math.sin(h) * l, z: seat.z + Math.sin(h) * d + Math.cos(h) * l });
+  await setSeatedControllers(page);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true));
   await pinnedAtClock(page, head, seat);
   await quietStreet(page, true);
@@ -7102,7 +7115,7 @@ async function poolChecks(page, label) {
   check(
     `${label}: the light pool (C against B, wiped enamel): the pool 3-6 m ahead (within 0.7 m of a lobe's middle) lifts by ${POOL_LIFT.centre}x or more, the street 2.6 m out by ${POOL_LIFT.side}x at most`,
     !centre.hidden && sides.every((s) => !s.hidden) && cLift >= POOL_LIFT.centre && sLift.every((v) => v <= POOL_LIFT.side),
-    `lobe at ${centre.d} m, ${centre.l} m across: ${cLift.toFixed(3)}${centre.hidden ? ' (HIDDEN by ' + centre.name + ')' : ''}; sides ${sLift.map((v) => v.toFixed(3)).join(', ')}${sides.some((s) => s.hidden) ? ' (a side HIDDEN)' : ''}`,
+    `lobe at ${centre.d} m, ${centre.l} m across: ${cLift.toFixed(3)}${centre.hidden ? ' (HIDDEN by ' + centre.name + ')' : ''}; sides ${sLift.map((v) => v.toFixed(3)).join(', ')}${sides.some((s) => s.hidden) ? ' (HIDDEN by ' + sides.map((s) => (s.hidden ? s.name : 'ok')).join(', ') + ')' : ''}`,
   );
   // A against B: the ambient change (cooler, about 10% dimmer) across the street, AND the original boom headlamp's lift suppressed inside its footprint.
   const wide = { x0: 0, y0: VIEWPORT.height * 0.55, x1: VIEWPORT.width, y1: VIEWPORT.height };
@@ -8193,6 +8206,7 @@ async function tableRefRound(browser, url, { injectIwer = false } = {}) {
 /** Opens the cab page's VR session from a fresh Toronto run (the framebuffer scale chosen first). */
 async function enterCabVr(page, label) {
   await setHead(page, CAB_HEAD, 0);
+  await setSeatedControllers(page);
   await q2(page, () => {
     window.__MOUTHLIFE_QUEST__.holdSim(true);
     window.__MOUTHLIFE_QUEST__.restartRun();
