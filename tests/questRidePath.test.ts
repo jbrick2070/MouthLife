@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { FINALE_TIMES } from '../src/config/cityFinale';
+import { FINALE_HOST_IDS, FINALE_TIMES } from '../src/config/cityFinale';
+import { FINALE_TOURS } from '../src/config/finaleTourCities';
 import { BURSTS, PEAK, SIGN, TOOTH } from '../src/quest/finale/RideWorld';
 import { CITY_RIDE, RIDE_COMFORT, RIDE_STILLS, RING_FLIGHT, RidePath, type RidePose } from '../src/quest/finale/ridePath';
+import { CITY_RIDE_WITH_TOUR, VR_TOUR_LEAD, VR_TOUR_SLOTS, VR_TOUR_START, VR_TOUR_STILLS, vrTourPlaces } from '../src/quest/finale/vrTour';
 
 const pose = (): RidePose => ({ x: 0, y: 0, z: 0, yaw: 0, speed: 0 });
 const DT = 1 / 120;
@@ -10,7 +12,7 @@ const DT = 1 / 120;
 function worst(path: RidePath) {
   const out = { speed: 0, accel: 0, yawRate: 0, lowest: Infinity, backwards: 0 };
   const [a, b, c] = [pose(), pose(), pose()];
-  for (let t = DT; t < path.duration - DT; t += DT) {
+  for (let t = path.start + DT; t < path.duration - DT; t += DT) {
     path.at(t - DT, a);
     path.at(t, b);
     path.at(t + DT, c);
@@ -111,5 +113,80 @@ describe('the VR ending ride', () => {
 
   it('refuses a route whose times run backwards', () => {
     expect(() => new RidePath([CITY_RIDE[1], CITY_RIDE[0]])).toThrow(/not later/);
+  });
+});
+
+describe('the VR opening landmark tour flight (CITY_RIDE_WITH_TOUR)', () => {
+  const tourPath = new RidePath(CITY_RIDE_WITH_TOUR);
+
+  it('starts at -12.5 s (tourLead(4)) at rest, ends at 36 s at rest, and stays inside RIDE_COMFORT', () => {
+    expect(VR_TOUR_LEAD).toBeCloseTo(12.5, 6);
+    expect(tourPath.start).toBe(VR_TOUR_START);
+    expect(tourPath.duration).toBe(RING_FLIGHT.arrive);
+    expect(tourPath.at(tourPath.start, pose()).speed).toBeCloseTo(0, 6);
+    expect(tourPath.at(tourPath.duration, pose()).speed).toBeCloseTo(0, 6);
+    const w = worst(tourPath);
+    expect(w.speed, 'm/s').toBeLessThanOrEqual(RIDE_COMFORT.maxSpeed);
+    expect(w.accel, 'm/s2').toBeLessThanOrEqual(RIDE_COMFORT.maxAccel);
+    expect(w.yawRate, 'degrees/s').toBeLessThanOrEqual(RIDE_COMFORT.maxYawRate);
+    expect(w.lowest).toBeGreaterThan(2);
+    expect(w.backwards).toBeLessThan(0.05);
+  });
+
+  it('weaves side to side AND swoops up and down past all four landmarks', () => {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let climbs = 0;
+    let dives = 0;
+    let prevDy = 0;
+    const p = pose();
+    let lastY = tourPath.at(VR_TOUR_START, p).y;
+    for (let t = VR_TOUR_START + 0.1; t <= 1.0; t += 0.1) {
+      tourPath.at(t, p);
+      minX = Math.min(minX, p.x);
+      maxX = Math.max(maxX, p.x);
+      minY = Math.min(minY, p.y);
+      maxY = Math.max(maxY, p.y);
+      const dy = p.y - lastY;
+      if (dy > 0.05 && prevDy <= 0.05) climbs++;
+      if (dy < -0.05 && prevDy >= -0.05) dives++;
+      if (Math.abs(dy) > 0.05) prevDy = dy;
+      lastY = p.y;
+    }
+    expect(maxX - minX, 'zig-zag width (m)').toBeGreaterThanOrEqual(4.5);
+    expect(maxY - minY, 'up-and-down swoop height (m)').toBeGreaterThanOrEqual(4.0);
+    expect(climbs, 'vertical climbs').toBeGreaterThanOrEqual(2);
+    expect(dives, 'vertical dives').toBeGreaterThanOrEqual(2);
+  });
+
+  it('frames all four landmarks close up in VR_TOUR_STILLS and keeps SIGN, TOOTH, PEAK and BURSTS framed', () => {
+    expect(VR_TOUR_STILLS).toHaveLength(4);
+    for (let c = 0; c < FINALE_HOST_IDS.length; c++) {
+      const places = vrTourPlaces(FINALE_HOST_IDS[c]);
+      const tour = FINALE_TOURS[c];
+      expect(places.length).toBe(tour.stops.length + tour.scenery.length);
+      for (let i = 0; i < 4; i++) {
+        expect(places[i].model).toBe(tour.stops[i].model);
+        const stillPose = tourPath.at(VR_TOUR_STILLS[i].at, pose());
+        const slot = VR_TOUR_SLOTS[i];
+        const midY = (places[i].y ?? 0.9) + tour.stops[i].lookY * 1.1;
+        const v = riderView(stillPose, { x: slot.x, y: midY, z: slot.z });
+        expect(v.forward, `${FINALE_HOST_IDS[c]} stop ${i}`).toBeGreaterThan(14);
+        expect(v.forward, `${FINALE_HOST_IDS[c]} stop ${i}`).toBeLessThan(30);
+        expect(v.horizDeg, `${FINALE_HOST_IDS[c]} stop ${i} horiz`).toBeLessThan(26);
+        expect(v.vertDeg, `${FINALE_HOST_IDS[c]} stop ${i} vert`).toBeLessThan(22);
+      }
+    }
+    // Existing canal/show landmarks remain framed on CITY_RIDE_WITH_TOUR too.
+    expect(riderView(tourPath.at(RIDE_STILLS[2].at, pose()), SIGN).horizDeg).toBeLessThan(20);
+    expect(riderView(tourPath.at(RIDE_STILLS[3].at, pose()), { x: TOOTH.x, y: TOOTH.y + TOOTH.scale * 0.35, z: TOOTH.z }).horizDeg).toBeLessThan(20);
+    expect(riderView(tourPath.at(RIDE_STILLS[4].at, pose()), PEAK).horizDeg).toBeLessThan(20);
+    for (const burst of BURSTS) {
+      const v = riderView(tourPath.at(burst.t, pose()), burst);
+      expect(v.forward).toBeGreaterThan(15);
+      expect(v.horizDeg).toBeLessThan(40);
+    }
   });
 });

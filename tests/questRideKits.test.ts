@@ -4,8 +4,9 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { decodeRideKit, RIDE_KIT_URLS, type RideKit } from '../src/quest/finale/rideKit';
 import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
-import { CITY_RIDE, RIDE_END_SEC, RING_FLIGHT, RidePath, type RidePose } from '../src/quest/finale/ridePath';
+import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
+import { vrTourPlaces } from '../src/quest/finale/vrTour';
 
 const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora', 'grand'];
 const file = (name: string) => resolve(__dirname, '../src/quest/assets/ride', name);
@@ -31,7 +32,8 @@ describe('the VR ending ride: every city', () => {
 
   it.each(CITIES)('%s: the kit holds every model its layout uses, each with a lighter far copy and one picture', (city) => {
     const kit = kitOf(city);
-    for (const name of new Set(RIDE_PLACES[city].map((p) => p.model))) {
+    const allPlaces = [...RIDE_PLACES[city], ...vrTourPlaces(city)];
+    for (const name of new Set(allPlaces.map((p) => p.model))) {
       const model = kit.models.get(name);
       expect(model, name).toBeDefined();
       expect(model!.near.uvs, `${name} picture places`).not.toBeNull();
@@ -47,10 +49,10 @@ describe('the VR ending ride: every city', () => {
     const kit = kitOf(city);
     const world = new RideWorld(city, kit);
     const inside = world as unknown as Inside;
-    const path = new RidePath(CITY_RIDE);
+    const path = world.path;
     const eyes: THREE.Vector3[] = [];
     const pose: RidePose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0 };
-    for (let t = 0; t < RING_FLIGHT.start; t += 0.05) {
+    for (let t = path.start; t < RING_FLIGHT.start; t += 0.05) {
       path.at(t, pose);
       eyes.push(new THREE.Vector3(pose.x, pose.y, pose.z));
     }
@@ -89,8 +91,8 @@ describe('the VR ending ride: every city', () => {
   it('steps every city from start to end without a broken number', () => {
     for (const city of CITIES) {
       const world = new RideWorld(city, kitOf(city));
-      for (let t = 0; t <= RIDE_END_SEC; t += 0.5) {
-        world.step(t, t);
+      for (let t = world.path.start; t <= RIDE_END_SEC; t += 0.5) {
+        world.step(t, Math.max(0, t - world.path.start));
         expect([...world.root.position.toArray(), ...world.root.quaternion.toArray()].every(Number.isFinite), `${city} at ${t} s`).toBe(true);
       }
       world.hug(1, 40, new THREE.Object3D(), false);

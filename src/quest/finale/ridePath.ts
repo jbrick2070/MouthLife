@@ -109,6 +109,7 @@ function restingSpline(t: readonly number[], v: readonly number[]): Float64Array
 const AXES = ['x', 'y', 'z', 'yaw'] as const;
 
 export class RidePath {
+  readonly start: number;
   readonly duration: number;
   private readonly times: number[];
   private readonly values: number[][];
@@ -118,6 +119,7 @@ export class RidePath {
     if (keys.length < 2) throw new Error('ride: a route needs at least two places');
     this.times = keys.map((k) => k.t);
     for (let i = 1; i < keys.length; i++) if (!(this.times[i] > this.times[i - 1])) throw new Error(`ride: place ${i} is not later than the one before`);
+    this.start = this.times[0];
     this.duration = this.times[keys.length - 1];
     this.values = AXES.map((a) => keys.map((k) => (a === 'yaw' ? (k.yaw * Math.PI) / 180 : k[a])));
     this.bends = this.values.map((v) => restingSpline(this.times, v));

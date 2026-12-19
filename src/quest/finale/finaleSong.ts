@@ -62,8 +62,10 @@ export class FinaleSong {
    * Aligns recorded song playback with the director's current clock & pause/away state (zero allocations).
    */
   sync(state: Readonly<FinaleSongSyncInput>): void {
+    // The 30 s city recording starts at t = 0 after the opening landmark tour ([-12.5, 0)).
+    const beforeCitySong = state.part === 'city' && state.partT < 0;
     const wantPart: 'city' | 'ending' | null =
-      state.part === 'done' || state.waiting || state.paused || state.away ? null : state.part;
+      state.part === 'done' || state.waiting || state.paused || state.away || beforeCitySong ? null : state.part;
     if (wantPart === null || !this.songReady[wantPart]) {
       if (this.playingPart !== null) {
         this.stop(state.part === 'done' ? 0.35 : 0.15);

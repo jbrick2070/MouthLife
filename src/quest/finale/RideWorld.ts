@@ -11,6 +11,7 @@ import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
 import { canalHalf, CITY_END_Z, CITY_START_Z, QUAY_Y, RIDE_PLACES, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
+import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
 import { CITY_FRAG, CITY_VERT, DOME_FRAG, DOME_VERT, GLOSS_FRAG, GLOSS_VERT, GROUND_FRAG, GROUND_VERT, SPARK_FRAG, SPARK_VERT, WATER_FRAG, WATER_VERT } from './rideShaders';
 
 const T = FINALE_TIMES;
@@ -93,7 +94,7 @@ function propGeometry(mesh: PropMesh, place: RidePlace | null): THREE.BufferGeom
   return g;
 }
 
-function quayGeometry(): THREE.BufferGeometry {
+function quayGeometry(hasTour: boolean, piers: readonly { x: number; z: number; half: number }[]): THREE.BufferGeometry {
   const pos: number[] = [];
   const nor: number[] = [];
   const index: number[] = [];
@@ -104,10 +105,17 @@ function quayGeometry(): THREE.BufferGeometry {
     index.push(at, at + 1, at + 2, at, at + 2, at + 3);
   };
   const REACH = 95;
+  const shoreAt = (z: number) => {
+    if (!hasTour || z <= CITY_START_Z) return canalHalf(z);
+    const u = Math.min(1, Math.max(0, (z - CITY_START_Z) / 14));
+    const s = u * u * (3 - 2 * u);
+    return canalHalf(CITY_START_Z) + (VR_TOUR_SHORE_X - canalHalf(CITY_START_Z)) * s;
+  };
+  const startZ = hasTour ? VR_TOUR_START_Z : CITY_START_Z;
   for (const side of [-1, 1]) {
-    for (let z = CITY_START_Z; z > CITY_END_Z; z -= 4) {
+    for (let z = startZ; z > CITY_END_Z; z -= 4) {
       const z1 = Math.max(CITY_END_Z, z - 4);
-      const [a, b] = [canalHalf(z) * side, canalHalf(z1) * side];
+      const [a, b] = [shoreAt(z) * side, shoreAt(z1) * side];
       const top = [[a, QUAY_Y, z], [REACH * side, QUAY_Y, z], [REACH * side, QUAY_Y, z1], [b, QUAY_Y, z1]];
       if (side > 0) quad(top[0], top[1], top[2], top[3], [0, 1, 0]);
       else quad(top[3], top[2], top[1], top[0], [0, 1, 0]);
@@ -115,10 +123,22 @@ function quayGeometry(): THREE.BufferGeometry {
       if (side > 0) quad(wall[0], wall[1], wall[2], wall[3], [-1, 0, 0]);
       else quad(wall[3], wall[2], wall[1], wall[0], [1, 0, 0]);
     }
-    const a = canalHalf(CITY_START_Z) * side;
-    const front = [[a, -0.6, CITY_START_Z], [REACH * side, -0.6, CITY_START_Z], [REACH * side, QUAY_Y, CITY_START_Z], [a, QUAY_Y, CITY_START_Z]];
+    const a = shoreAt(startZ) * side;
+    const front = [[a, -0.6, startZ], [REACH * side, -0.6, startZ], [REACH * side, QUAY_Y, startZ], [a, QUAY_Y, startZ]];
     if (side > 0) quad(front[0], front[1], front[2], front[3], [0, 0, 1]);
     else quad(front[3], front[2], front[1], front[0], [0, 0, 1]);
+  }
+  // Stone island plinths supporting the land-based opening tour landmarks above the lagoon.
+  for (const pier of piers) {
+    const x0 = pier.x - pier.half;
+    const x1 = pier.x + pier.half;
+    const z0 = pier.z - pier.half;
+    const z1 = pier.z + pier.half;
+    quad([x0, QUAY_Y, z1], [x1, QUAY_Y, z1], [x1, QUAY_Y, z0], [x0, QUAY_Y, z0], [0, 1, 0]);
+    quad([x0, -0.6, z1], [x1, -0.6, z1], [x1, QUAY_Y, z1], [x0, QUAY_Y, z1], [0, 0, 1]);
+    quad([x1, -0.6, z0], [x0, -0.6, z0], [x0, QUAY_Y, z0], [x1, QUAY_Y, z0], [0, 0, -1]);
+    quad([x0, -0.6, z0], [x0, -0.6, z1], [x0, QUAY_Y, z1], [x0, QUAY_Y, z0], [-1, 0, 0]);
+    quad([x1, -0.6, z1], [x1, -0.6, z0], [x1, QUAY_Y, z0], [x1, QUAY_Y, z1], [1, 0, 0]);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -143,7 +163,8 @@ function crystalGeometry(): THREE.BufferGeometry {
 
 export class RideWorld {
   readonly root = new THREE.Group();
-  readonly path = new RidePath(CITY_RIDE);
+  readonly hasTour: boolean;
+  readonly path: RidePath;
   readonly pose: RidePose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0 };
   private readonly look: RideLook;
   private readonly shared: Record<string, THREE.IUniform>;
@@ -181,8 +202,12 @@ export class RideWorld {
 
   constructor(city: string, kit: RideKit) {
     const look = LOOKS[city];
-    const places = RIDE_PLACES[city];
-    if (!look || !places) throw new Error(`ride: ${city} has no ride yet`);
+    const basePlaces = RIDE_PLACES[city];
+    if (!look || !basePlaces) throw new Error(`ride: ${city} has no ride yet`);
+    this.hasTour = hasVrTour(city);
+    this.path = new RidePath(this.hasTour ? CITY_RIDE_WITH_TOUR : CITY_RIDE);
+    const places = this.hasTour ? [...basePlaces, ...vrTourPlaces(city)] : basePlaces;
+    const tourPiers = this.hasTour ? vrTourPiers(city) : [];
     this.look = look;
     this.root.name = 'ride';
     const color = (hex: number, k = 1) => ({ value: new THREE.Color(hex).multiplyScalar(k) });
@@ -252,13 +277,13 @@ export class RideWorld {
       this.places.push({ place, nearId: id.near, farId: id.far, near: false, shown: true, reach: place.size * 0.5 });
     }
 
-    this.quay = add(new THREE.Mesh(quayGeometry(), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
+    this.quay = add(new THREE.Mesh(quayGeometry(this.hasTour, tourPiers), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
     const waterGeo = new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, 0, -100);
     this.water = add(new THREE.Mesh(waterGeo, shader('water', WATER_VERT, WATER_FRAG, { transparent: true, depthWrite: false })), 'water', 2);
     this.shore = look.space ? [this.city] : [this.city, this.mirror, this.quay];
     if (look.space) for (const o of [this.mirror, this.quay, this.water]) o.visible = false;
 
-    this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
+    this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true, this.hasTour, tourPiers), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
 
     const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, extra: THREE.ShaderMaterialParameters = {}) =>
       shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uRise: riseBy });
@@ -290,7 +315,7 @@ export class RideWorld {
     this.rings = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').far, null), gloss('rings', 0, 0.1, still), RING_COUNT * RING_TEETH), 'rings', 0);
     const tint = new THREE.Color();
     for (let i = 0; i < this.rings.count; i++) this.rings.setColorAt(i, tint.setHSL((Math.floor(i / RING_TEETH) * 0.083 + 0.5) % 1, 0.45, 0.82));
-    this.step(0, 0);
+    this.step(this.path.start, 0);
   }
 
   private crystals(peak: { x: number; y: number; z: number; foot: number } = PEAK, step = 3.1) {
@@ -330,7 +355,7 @@ export class RideWorld {
     this.m.compose(this.p.set(place.x, y, place.z), this.q.setFromEuler(this.e), this.s.setScalar(place.size));
   }
 
-  private sparkGeometry(space: boolean): THREE.InstancedBufferGeometry {
+  private sparkGeometry(space: boolean, hasTour: boolean, piers: readonly { x: number; z: number; half: number }[]): THREE.InstancedBufferGeometry {
     const from: number[] = [];
     const go: number[] = [];
     const life: number[] = [];
@@ -341,14 +366,33 @@ export class RideWorld {
       c.set(hex).multiplyScalar(k);
       list.push(c.r, c.g, c.b);
     };
+    const lampStartZ = hasTour ? Math.ceil(VR_TOUR_START_Z / LAMP_STEP_M) * LAMP_STEP_M - LAMP_STEP_M : Math.ceil(CITY_START_Z / LAMP_STEP_M) * LAMP_STEP_M - LAMP_STEP_M;
+    const lampEdge = (z: number) => {
+      if (!hasTour || z <= CITY_START_Z) return canalHalf(z);
+      const u = Math.min(1, Math.max(0, (z - CITY_START_Z) / 14));
+      const s = u * u * (3 - 2 * u);
+      return canalHalf(CITY_START_Z) + (VR_TOUR_SHORE_X - canalHalf(CITY_START_Z)) * s;
+    };
     for (const side of space ? [] : [-1, 1]) {
-      for (let z = Math.ceil(CITY_START_Z / LAMP_STEP_M) * LAMP_STEP_M - LAMP_STEP_M; z > CITY_END_Z; z -= LAMP_STEP_M) {
+      for (let z = lampStartZ; z > CITY_END_Z; z -= LAMP_STEP_M) {
         for (const up of [1, -1]) {
-          from.push(side * (canalHalf(z) + 0.7), up * (QUAY_Y + 2.7), z);
+          from.push(side * (lampEdge(z) + 0.7), up * (QUAY_Y + 2.7), z);
           go.push(0, 0, 0);
           life.push(0, 0, up > 0 ? 2.6 : 3.2, finaleHash(z + side * 500, 1));
           put(a, 0xffb45c, up > 0 ? 0.9 : 0.4);
           put(b, 0xffb45c, 1);
+        }
+      }
+    }
+    if (!space) {
+      for (const pier of piers) {
+        const inward = pier.x > 0 ? -1 : 1;
+        for (const up of [1, -1]) {
+          from.push(pier.x + inward * (pier.half - 0.5), up * (QUAY_Y + 2.4), pier.z + pier.half - 0.5);
+          go.push(0, 0, 0);
+          life.push(0, 0, up > 0 ? 2.2 : 2.8, finaleHash(pier.z * 7 + pier.x, 1));
+          put(a, 0xffc86c, up > 0 ? 0.9 : 0.4);
+          put(b, 0xffc86c, 1);
         }
       }
     }
@@ -410,7 +454,11 @@ export class RideWorld {
     const pose = this.path.at(eyeT, this.pose);
     u.uT.value = burstT;
     u.uTime.value = clock;
-    u.uWave.value = t < 1.2 ? 20 : pose.z - WAVE_LEAD_M * smooth01((t - 1.2) / 2.2) + 14 * (1 - smooth01((t - 1.2) / 2.2));
+    u.uWave.value = this.hasTour
+      ? pose.z - WAVE_LEAD_M * smooth01((t - VR_TOUR_START) / 2.2) + 8 * (1 - smooth01((t - VR_TOUR_START) / 2.2))
+      : t < 1.2
+        ? 20
+        : pose.z - WAVE_LEAD_M * smooth01((t - 1.2) / 2.2) + 14 * (1 - smooth01((t - 1.2) / 2.2));
     (u.uEye.value as THREE.Vector3).set(pose.x, pose.y, pose.z);
     this.dome.position.set(pose.x, 0, pose.z);
 
@@ -573,7 +621,7 @@ export class RideWorld {
     const SHOW_T = 14;
     // The report card is drawn too: the full models start a little closer to pay for it.
     this.nearM = REPORT_NEAR_M;
-    this.step(SHOW_T, clock, 1.5, 6 + (clock % 10), o.still);
+    this.step(SHOW_T, clock, this.hasTour ? 2.4 : 1.5, 6 + (clock % 10), o.still);
     this.nearM = NEAR_M;
     this.toothGlow.value = PEARL_GLOW;
     if (!o.won) this.sparks.visible = false;

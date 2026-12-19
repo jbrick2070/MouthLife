@@ -51,7 +51,9 @@ import {
   type FinaleNote,
   type MolarFinish,
 } from '../src/config/cityFinale';
+import { tourNotes } from '../src/config/finaleTour';
 import { cityArtForHost } from '../src/config/citySkylines';
+import { VR_TOUR_LEAD, VR_TOUR_START, VR_TOUR_STILLS } from '../src/quest/finale/vrTour';
 import { EventBus } from '../src/engine/EventBus';
 import {
   endingRideT,
@@ -142,7 +144,7 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
   const allPlans = FINALE_HOST_IDS.map((id) => cityArtForHost(id)!.finale!);
   const allGold: MolarFinish[] = ['pristine', 'pristine', 'pristine', 'pristine', 'pristine'];
 
-  it('emits every finaleNotes note once in order across a full 30 s City Finale and hands off exactly once', () => {
+  it('emits every tourNotes and finaleNotes note once in order across a full City Finale and hands off exactly once', () => {
     const dir = new FinaleDirector({
       kind: 'city',
       worldIndex: 0,
@@ -152,6 +154,7 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
       viewMode: 'lookouts',
       atTop: false,
     });
+    const expectedTour = tourNotes(torontoPlan.tonic, VR_TOUR_LEAD, false);
     const expected = finaleNotes(torontoPlan, ['pristine', 'empty', 'empty', 'empty', 'empty'], 0, false);
     // The still views end with the show: of the flight's own notes they reach only those before 30 s.
     const ringsHeard = ringNotes(torontoPlan.tonic).filter((n) => n.t < FINALE_TIMES.end).length;
@@ -161,7 +164,7 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
     const hapBuf: FinaleHapticCue[] = [];
     let completedCount = 0;
 
-    for (let i = 0; i < Math.ceil(31 * 72); i++) {
+    for (let i = 0; i < Math.ceil((VR_TOUR_LEAD + 31) * 72); i++) {
       const f = dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, notesBuf, hapBuf);
       emitted.push(...notesBuf);
       haptics.push(...hapBuf);
@@ -170,7 +173,8 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
 
     expect(completedCount).toBe(1);
     expect(dir.isDone).toBe(true);
-    expect(emitted.length).toBe(expected.length + ringsHeard);
+    expect(emitted.length).toBe(expectedTour.length + expected.length + ringsHeard);
+    expect(emitted.some((n) => n.t < 0)).toBe(true);
     for (let i = 1; i < emitted.length; i++) {
       expect(emitted[i].t).toBeGreaterThanOrEqual(emitted[i - 1].t);
     }
@@ -200,12 +204,12 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
     let hugCount = 0;
     let inEnding = false;
 
-    for (let i = 0; i < Math.ceil(104 * 60); i++) {
+    for (let i = 0; i < Math.ceil((VR_TOUR_LEAD + 105) * 60); i++) {
       // Simulate a 2-second headset-removal pause mid-ending (no notes or time advance).
-      if (i === 2500) dir.setPaused(true);
-      if (i === 2620) dir.setPaused(false);
+      if (i === 3300) dir.setPaused(true);
+      if (i === 3420) dir.setPaused(false);
       const f = dir.step(1 / 60, { bHeld: false, xHeld: false, aHeld: false }, notesBuf, hapBuf);
-      if (i >= 2500 && i < 2620) {
+      if (i >= 3300 && i < 3420) {
         expect(notesBuf.length).toBe(0);
       }
       if (f.enteredEnding) {
@@ -299,15 +303,18 @@ describe('Quest VR Finale comfort (still views, glide and launch)', () => {
     let prev = dir.step(0, { bHeld: false, xHeld: true, aHeld: false }, n, h);
     expect(prev.viewMode).toBe('lookouts');
 
-    for (let i = 0; i < Math.ceil((FINALE_TIMES.end + ENDING_TIMES.end) * 72); i++) {
+    const seenTourStills = new Set<number>();
+    for (let i = 0; i < Math.ceil((VR_TOUR_LEAD + FINALE_TIMES.end + ENDING_TIMES.end + 2) * 72); i++) {
       const cur = dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, n, h);
       if (cur.justCompleted) break;
+      if (cur.part === 'city' && cur.rideT < 0) seenTourStills.add(Number(cur.rideT.toFixed(2)));
       const moved = Math.abs(cur.rideT - prev.rideT);
       if (moved > 1e-4 && !cur.enteredEnding) {
         expect(cur.fade).toBeGreaterThanOrEqual(0.99);
       }
       prev = { ...cur };
     }
+    expect(seenTourStills.size).toBe(VR_TOUR_STILLS.length);
   });
 
   it('the Grand Ending flies the whole route, slower than a city, and arrives as the molar opens its eyes', () => {
@@ -339,7 +346,7 @@ describe('Quest VR Finale comfort (still views, glide and launch)', () => {
     expect(f.waiting).toBe(true);
     expect(f.fade).toBe(0);
     f = dir.step(1 / 72, { ...idle, aHeld: true }, n, h);
-    for (let i = 0; i < (RIDE_END_SEC + 1) * 72 && !f.enteredEnding; i++) f = dir.step(1 / 72, idle, n, h);
+    for (let i = 0; i < (VR_TOUR_LEAD + RIDE_END_SEC + 1) * 72 && !f.enteredEnding; i++) f = dir.step(1 / 72, idle, n, h);
     expect(f.enteredEnding).toBe(true);
     expect(f.fade).toBeGreaterThan(0.9);
     expect(f.waiting).toBe(false);
@@ -352,12 +359,12 @@ describe('Quest VR Finale comfort (still views, glide and launch)', () => {
     const dir = make();
     // A still held from the game must not launch it.
     for (let i = 0; i < 100; i++) expect(dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: true }, n, h).waiting).toBe(true);
-    for (let i = 0; i < 200; i++) expect(dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, n, h).partT).toBe(0);
+    for (let i = 0; i < 200; i++) expect(dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, n, h).partT).toBe(VR_TOUR_START);
     let f = dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: true }, n, h);
     expect(f.waiting).toBe(false);
     const rings: FinaleHapticCue[] = [];
-    let last = 0;
-    for (let i = 0; i < 40 * 72 && !f.justCompleted; i++) {
+    let last = VR_TOUR_START;
+    for (let i = 0; i < (VR_TOUR_LEAD + 40) * 72 && !f.justCompleted; i++) {
       f = dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, n, h);
       if (!f.justCompleted) expect(f.rideT).toBe(f.partT);
       rings.push(...h.filter((c) => c === 'ring'));
@@ -375,7 +382,7 @@ describe('Quest VR Finale comfort (still views, glide and launch)', () => {
     let f = dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, n, h);
     for (let i = 0; i < (LAUNCH_WAIT_SEC + 1) * 72; i++) f = dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, n, h);
     expect(f.viewMode).toBe('lookouts');
-    expect(f.partT).toBeGreaterThan(0);
+    expect(f.partT).toBeGreaterThan(VR_TOUR_START);
   });
 
   it('X at the start chooses the still views, which then begin by themselves', () => {
@@ -386,7 +393,7 @@ describe('Quest VR Finale comfort (still views, glide and launch)', () => {
     const f = dir.step(1 / 72, { bHeld: false, xHeld: true, aHeld: false }, n, h);
     expect(f.viewMode).toBe('lookouts');
     expect(f.waiting).toBe(false);
-    expect(dir.step(1 / 72, { bHeld: false, xHeld: true, aHeld: false }, n, h).partT).toBeGreaterThan(0);
+    expect(dir.step(1 / 72, { bHeld: false, xHeld: true, aHeld: false }, n, h).partT).toBeGreaterThan(VR_TOUR_START);
   });
 });
 

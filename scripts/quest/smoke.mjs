@@ -11231,11 +11231,11 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
     await xrFrames(page, 4);
     const spyStart = await glSpy(page);
 
-    // 1. At t=0 (and at t=35.998 end-fade), the black veil (renderOrder 1005) closes fully across both eyes.
+    // 1. At elapsed t=0 (partT=-12.5) and t=48.498 (partT=35.998 end-fade), the black veil closes fully across both eyes.
     await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(0));
     await xrFrames(page, 3);
     const veilStartPng = await shoot(page, 'flight-veil-start');
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(35.998));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(48.498));
     await xrFrames(page, 3);
     const veilEndPng = await shoot(page, 'flight-veil-end');
     const veilStats = await page.evaluate(async ({ a, b }) => {
@@ -11264,8 +11264,11 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
       `startMaxLum=${veilStats.startMaxLum.toFixed(1)}, endMaxLum=${veilStats.endMaxLum.toFixed(1)}`,
     );
 
-    // 2. Mid-flight (t=6.5 s): let cab.vignette ease up to flight speed, then compare overlay on vs hidden in each eye.
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.5));
+    // 2. Mid-flight (elapsed 19.0 s = partT 6.5 s, plus opening tour check at 6.0 s): comfort vignette eases up to flight speed.
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.0));
+    await xrFrames(page, 4);
+    if (SHOTS) await shoot(page, 'flight-tour-mid');
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(19.0));
     await xrFrames(page, 15);
     await xrFrames(page, 15);
     const vigOnPng = await shoot(page, 'flight-mid-vignette-on');
@@ -11326,8 +11329,8 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
       `L ${(portStats[0].dark * 100).toFixed(2)}% R ${(portStats[1].dark * 100).toFixed(2)}%`,
     );
 
-    // 4. Sweep across the whole flight (every 2 s, 0..36 s) and confirm zero shaders compile during flight.
-    for (let t = 0; t <= 36; t += 2) {
+    // 4. Sweep across the whole flight (every 2 s, 0..48.5 s including the 12.5 s opening landmark tour) and confirm zero shaders compile.
+    for (let t = 0; t <= 48; t += 2) {
       await q2(page, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), t);
       await xrFrames(page, 2);
       if (SHOTS) await shoot(page, `flight-world_1-t${String(t).padStart(2, '0')}`);
@@ -11345,7 +11348,7 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
 
     // 5. Finishing into Sanctuary clears cab.vignette to 0 so the report card has no leftover dark edge.
     await q2(page, () => {
-      window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(35.85);
+      window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(48.35);
       window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(null);
     });
     await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'sanctuary', null, `${label}: flight reaches sanctuary`, 10000);
@@ -11377,7 +11380,7 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
             for (const cityId of pair) {
               await q2(p2, (cid) => window.__MOUTHLIFE_QUEST__.startFlightForTest(cid), cityId);
               if (await waitFor(p2, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} (${cityId}): playing`, 30000)) {
-                for (let t = 0; t <= 36; t += 2) {
+                for (let t = 0; t <= 48; t += 2) {
                   await q2(p2, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), t);
                   await xrFrames(p2, 2);
                   await shoot(p2, `flight-${cityId}-t${String(t).padStart(2, '0')}`);
@@ -11402,11 +11405,11 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
 
 const PLAYABLE_BUDGET_LEVELS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'];
 const FLIGHT_BUDGET_TARGETS = [
-  { target: 'world_1', durationSec: 36 },
-  { target: 'world_2', durationSec: 36 },
-  { target: 'world_3', durationSec: 36 },
-  { target: 'world_4', durationSec: 36 },
-  { target: 'world_5', durationSec: 36 },
+  { target: 'world_1', durationSec: 48.5 },
+  { target: 'world_2', durationSec: 48.5 },
+  { target: 'world_3', durationSec: 48.5 },
+  { target: 'world_4', durationSec: 48.5 },
+  { target: 'world_5', durationSec: 48.5 },
   { target: 'ending', durationSec: 72 },
 ];
 const BUDGET_HEADINGS = [

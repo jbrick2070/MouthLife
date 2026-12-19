@@ -14,10 +14,12 @@ import {
   type FinaleNote,
   type MolarFinish,
 } from '../../config/cityFinale';
+import { tourNotes } from '../../config/finaleTour';
 import type { CityFinalePlan } from '../../config/citySkylineGeometry';
 import type { FinaleViewMode } from '../comfortPrefs';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
 import { RIDE_END_SEC, RIDE_STILLS, RING_FLIGHT, RidePath, ringTimes, CITY_RIDE } from './ridePath';
+import { VR_TOUR_LEAD, VR_TOUR_START, VR_TOUR_STILLS } from './vrTour';
 
 export type FinaleKind = 'city' | 'ending' | 'city+ending' | 'pulp' | 'none';
 export type FinalePart = 'city' | 'ending' | 'done';
@@ -95,8 +97,13 @@ export function pickFinaleKind(
   return 'none';
 }
 
-/** Comfort-framed horizon-level VR viewpoint for the 30 s City Finale (faces −z, roll=0, pitch=0). */
+/** Comfort-framed horizon-level VR viewpoint for the City Finale (tour stills for t < 0, main stills for t >= 0). */
 export function cityViewpointAt(t: number): FinaleViewpoint {
+  if (t < 0 && VR_TOUR_STILLS.length > 0) {
+    let idx = 0;
+    while (idx + 1 < VR_TOUR_STILLS.length && t >= VR_TOUR_STILLS[idx + 1].from) idx++;
+    return { id: idx - VR_TOUR_STILLS.length, x: 0, y: 0, z: 0, rideT: VR_TOUR_STILLS[idx].at };
+  }
   let id = 0;
   while (id + 1 < RIDE_STILLS.length && t >= RIDE_STILLS[id + 1].from) id++;
   return { id, x: 0, y: 0, z: 0, rideT: RIDE_STILLS[id].at };
@@ -196,6 +203,7 @@ export class FinaleDirector {
   private prevXHeld = true;
 
   // Precomputed procedural note scores & cursors (zero per-frame allocations).
+  private readonly cityTourNotes: readonly FinaleNote[];
   private readonly cityBaseNotes: readonly FinaleNote[];
   private readonly cityRingNotes: readonly FinaleNote[];
   private readonly endingBaseNotes: readonly FinaleNote[];
@@ -233,11 +241,12 @@ export class FinaleDirector {
     const hasEnding = cfg.kind === 'ending' || cfg.kind === 'city+ending';
     const allGold = cfg.finishes.length >= 5 && cfg.finishes.every((f) => f === 'pristine');
     this.waiting = (hasCity || hasEnding) && this.viewMode === 'ride' && cfg.waitForLaunch === true;
+    this.cityTourNotes = hasCity && cfg.plan ? tourNotes(cfg.plan.tonic, VR_TOUR_LEAD, cfg.reducedMotion) : [];
     this.cityBaseNotes = hasCity && cfg.plan ? finaleNotes(cfg.plan, cfg.finishes, cfg.worldIndex, cfg.reducedMotion) : [];
     this.cityRingNotes = hasCity && cfg.plan ? ringNotes(cfg.plan.tonic) : [];
     this.cityScore =
       hasCity && cfg.plan
-        ? [...this.cityBaseNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t)
+        ? [...this.cityTourNotes, ...this.cityBaseNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t)
         : [];
     const endingPlans = cfg.allPlans && cfg.allPlans.length > 0 ? cfg.allPlans : cfg.plan ? [cfg.plan] : [];
     this.endingBaseNotes = hasEnding && endingPlans.length > 0 ? endingNotes(endingPlans, allGold) : [];
@@ -245,7 +254,8 @@ export class FinaleDirector {
 
     if (cfg.kind === 'city' || cfg.kind === 'city+ending') {
       this.part = 'city';
-      const vp = cityViewpointAt(0);
+      this.partT = VR_TOUR_START;
+      const vp = cityViewpointAt(VR_TOUR_START);
       this.snapEye(vp);
     } else if (cfg.kind === 'ending') {
       this.part = 'ending';
@@ -311,7 +321,8 @@ export class FinaleDirector {
     const cityNotes = songs.city
       ? this.cityBaseNotes.filter((n) => FINALE_EFFECT_VOICES.includes(n.voice))
       : this.cityBaseNotes;
-    this.cityScore = [...cityNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t);
+    // Opening tour notes play during [-12.5, 0) before the 30 s recorded city song starts at t = 0.
+    this.cityScore = [...this.cityTourNotes, ...cityNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t);
     this.endingScore = (
       songs.ending
         ? this.endingBaseNotes.filter((n) => endingNotePlaysOverSong(n))
@@ -319,20 +330,20 @@ export class FinaleDirector {
     ).sort((a, b) => a.t - b.t);
     this.cityNoteIdx =
       this.part === 'city'
-        ? this.firstNoteIndex(this.cityScore, this.partT)
+        ? this.firstNoteIndex(this.cityScore, this.partT, this.totalT <= 0)
         : this.part === 'ending' || this.part === 'done'
           ? this.cityScore.length
           : 0;
     this.endingNoteIdx =
       this.part === 'ending'
-        ? this.firstNoteIndex(this.endingScore, this.partT)
+        ? this.firstNoteIndex(this.endingScore, this.partT, this.totalT <= 0)
         : this.part === 'done'
           ? this.endingScore.length
           : 0;
   }
 
-  private firstNoteIndex(score: readonly FinaleNote[], t: number): number {
-    if (t <= 0) return 0;
+  private firstNoteIndex(score: readonly FinaleNote[], t: number, initial: boolean): number {
+    if (initial || score.length === 0) return 0;
     let idx = 0;
     while (idx < score.length && score[idx].t <= t) idx++;
     return idx;
@@ -453,10 +464,10 @@ export class FinaleDirector {
       return this.fillOut(out, 1, false);
     }
 
-    // Skip handling: B must be released first, then held 0.5 s after skipAfter.
+    // Skip handling: B must be released first, then held 0.5 s after skipAfter from part start.
     const skipReady =
       this.part === 'city'
-        ? this.partT >= FINALE_TIMES.skipAfter
+        ? this.partT >= VR_TOUR_START + FINALE_TIMES.skipAfter
         : this.partT >= ENDING_TIMES.skipAfter;
 
     if (!input.bHeld) {

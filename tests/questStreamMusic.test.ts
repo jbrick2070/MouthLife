@@ -326,8 +326,11 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
     }
 
     expect(sawEnding).toBe(true);
-    // City part (0..28 s before ring flight): zero synth melody notes; only FINALE_EFFECT_VOICES!
-    const preRingCity = cityNotes.filter((n) => n.t < 28);
+    // Opening tour (-12.5..0 s): tourNotes play before the 30 s recorded song starts at t = 0.
+    const tourCity = cityNotes.filter((n) => n.t < 0);
+    expect(tourCity.length).toBeGreaterThan(0);
+    // City song window (0..28 s before ring flight): zero synth melody notes; only FINALE_EFFECT_VOICES!
+    const preRingCity = cityNotes.filter((n) => n.t >= 0 && n.t < 28);
     expect(preRingCity.length).toBeGreaterThan(0);
     expect(preRingCity.every((n) => FINALE_EFFECT_VOICES.includes(n.voice))).toBe(true);
     // Ring flight (28..36 s, after the 30 s song ends): ring bells and landing chimes carry the rest!
@@ -372,15 +375,23 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
     song.sync({ part: fWait.part, partT: fWait.partT, waiting: fWait.waiting, paused: false, away: false });
     expect(played.length).toBe(0);
 
-    // Take off with A, fly for 5.0 s -> song starts once at ~0.1 s.
+    // Take off with A, fly through the 12.5 s opening tour (recorded song waits until t = 0!)
+    // and 5.0 s into the city song -> song starts once right at t = 0.0 s.
     let lastF = fWait;
-    for (let i = 0; i < 50; i++) {
+    for (let i = 0; i < 120; i++) {
       lastF = dir.step(0.1, { aHeld: i === 0, bHeld: false, xHeld: false }, notesOut, hapticsOut);
+      song.sync({ part: lastF.part, partT: lastF.partT, waiting: lastF.waiting, paused: false, away: false });
+    }
+    expect(lastF.partT).toBeLessThan(0);
+    expect(played.length).toBe(0);
+    for (let i = 0; i < 55; i++) {
+      lastF = dir.step(0.1, { aHeld: false, bHeld: false, xHeld: false }, notesOut, hapticsOut);
       song.sync({ part: lastF.part, partT: lastF.partT, waiting: lastF.waiting, paused: false, away: false });
     }
     expect(played.length).toBe(1);
     expect(played[0].index).toBe(0);
-    expect(played[0].offsetSec).toBeCloseTo(0.1, 3);
+    expect(played[0].offsetSec).toBeGreaterThanOrEqual(0);
+    expect(played[0].offsetSec).toBeLessThanOrEqual(0.11);
     const frozenT = lastF.partT;
     expect(frozenT).toBeCloseTo(5.0, 2);
 
@@ -529,13 +540,15 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       expect(session.stage).toBe('playing');
       expect(duckCalls).toEqual([true]);
 
-      // Run 3 seconds of playback -> city song starts once, and zero non-effect melody notes reach playFinaleNotes.
-      for (let i = 0; i < 30; i++) {
+      // Run through the 12.5 s opening tour + 3 seconds of city song -> tour notes play before t = 0,
+      // recorded city song starts once at t = 0, and zero non-effect melody notes reach playFinaleNotes for t >= 0.
+      for (let i = 0; i < 155; i++) {
         session.step({ dt: 0.1, presenting: false, viewer: null, bHeld: false, xHeld: false, aHeld: false, ray: null });
       }
       expect(played.length).toBe(1);
       expect(played[0].idx).toBe(0);
-      expect(notesPlayed.every((n) => FINALE_EFFECT_VOICES.includes(n.voice))).toBe(true);
+      expect(notesPlayed.some((n) => n.t < 0)).toBe(true);
+      expect(notesPlayed.filter((n) => n.t >= 0).every((n) => FINALE_EFFECT_VOICES.includes(n.voice))).toBe(true);
 
       // Pause immediately stops the song (even before the next frame, e.g. headset taken off).
       // Stepping for 10 s while paused keeps partT frozen and never restarts the song.
@@ -546,7 +559,7 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       }
       expect(played.length).toBe(1);
 
-      // Resume restarts the song at the exact frozen clock (0.1 s on curtain-exit + 3.0 s + 0.1 s = 3.2 s).
+      // Resume restarts the song at the exact frozen clock (-12.5 + 0.1 curtain + 15.5 + 0.1 = 3.2 s).
       session.setPaused(false);
       session.step({ dt: 0.1, presenting: false, viewer: null, bHeld: false, xHeld: false, aHeld: false, ray: null });
       expect(played.length).toBe(2);
