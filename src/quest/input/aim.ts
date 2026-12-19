@@ -69,11 +69,77 @@ export function headRightInCartridge(rigWorld: Mat4, viewerPose: Mat4, out?: { x
   return { x: x / len, y: y / len, z: z / len };
 }
 
+/** The head's forward direction (−z axis of viewerPose) in cartridge units (normalised). */
+export function headForwardInCartridge(rigWorld: Mat4, viewerPose: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
+  const fx = -viewerPose[8];
+  const fy = -viewerPose[9];
+  const fz = -viewerPose[10];
+  const x = rigWorld[0] * fx + rigWorld[4] * fy + rigWorld[8] * fz;
+  const y = rigWorld[1] * fx + rigWorld[5] * fy + rigWorld[9] * fz;
+  const z = rigWorld[2] * fx + rigWorld[6] * fy + rigWorld[10] * fz;
+  const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
+  return { x: x / len, y: y / len, z: z / len };
+}
+
+/** The head's up direction (+y axis of viewerPose) in cartridge units (normalised). */
+export function headUpInCartridge(rigWorld: Mat4, viewerPose: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
+  const ux = viewerPose[4];
+  const uy = viewerPose[5];
+  const uz = viewerPose[6];
+  const x = rigWorld[0] * ux + rigWorld[4] * uy + rigWorld[8] * uz;
+  const y = rigWorld[1] * ux + rigWorld[5] * uy + rigWorld[9] * uz;
+  const z = rigWorld[2] * ux + rigWorld[6] * uy + rigWorld[10] * uz;
+  const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
+  return { x: x / len, y: y / len, z: z / len };
+}
+
 /** A world-space transform's +x right direction, normalised (drops uniform scale). */
 export function worldRightOf(matrixWorld: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
   const x = matrixWorld[0];
   const y = matrixWorld[1];
   const z = matrixWorld[2];
+  const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
+  return { x: x / len, y: y / len, z: z / len };
+}
+
+/** A world-space transform's −z forward direction, normalised (drops uniform scale). */
+export function worldForwardOf(matrixWorld: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
+  const x = -matrixWorld[8];
+  const y = -matrixWorld[9];
+  const z = -matrixWorld[10];
+  const len = Math.hypot(x, y, z) || 1;
+  if (out) {
+    out.x = x / len;
+    out.y = y / len;
+    out.z = z / len;
+    return out;
+  }
+  return { x: x / len, y: y / len, z: z / len };
+}
+
+/** A world-space transform's +y up direction, normalised (drops uniform scale). */
+export function worldUpOf(matrixWorld: Mat4, out?: { x: number; y: number; z: number }): Vec3 {
+  const x = matrixWorld[4];
+  const y = matrixWorld[5];
+  const z = matrixWorld[6];
   const len = Math.hypot(x, y, z) || 1;
   if (out) {
     out.x = x / len;

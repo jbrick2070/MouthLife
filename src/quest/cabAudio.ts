@@ -24,6 +24,7 @@ import type { StorageLike } from '../engine/persistence/SaveSystem';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import { GermApproachTracker, type GermApproachConfig } from './germApproach';
 import type { CaptionKind } from './panel/captions';
+import type { PlacedSoundPool } from './placedSound';
 import type { Vec3 } from './rig';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
 import { isBrowserOnline, readStreamMusic, type StreamMusicConfig } from './streamMusic';
@@ -77,6 +78,9 @@ export interface CabSound {
   getDebugInfo(): Record<string, unknown>;
   pumpSequencer?(): void;
   resumeIfNeeded?(): void;
+  getAudioContext?(): AudioContext | null;
+  getSfxBus?(): AudioNode | null;
+  playAt?(dest: AudioNode, play: () => void, reverbScale?: number, delayScale?: number): void;
 }
 
 /**
@@ -218,6 +222,13 @@ export class CabAudioController {
   private unsubs: Array<() => void> = [];
   private stepNewlyCleaned = 0;
   private lastSynergyRank = -1;
+  private session: WorldSession | null = null;
+  private placement: PlacedSoundPool | null = null;
+  private mapPos:
+    | ((p: { readonly x: number; readonly z: number }, out: { x: number; y: number; z: number }) => void)
+    | null = null;
+  private readonly placedPosScratch = { x: 0, y: 0, z: 0 };
+  private readonly districtCenterScratch = { x: 0, z: 0 };
   private readonly scrubScratch: ScrubState = {
     active: false,
     probeSpeed: 0,
@@ -256,6 +267,36 @@ export class CabAudioController {
     this.sound.unlockOnGesture();
   }
 
+  /** Attaches or clears the E2 3D placed-sound pool (null reverts to standard stereo SFX). */
+  setPlacement(
+    pool: PlacedSoundPool | null,
+    mapPos?: (p: { readonly x: number; readonly z: number }, out: { x: number; y: number; z: number }) => void,
+  ): void {
+    this.placement = pool;
+    this.mapPos = mapPos ?? null;
+  }
+
+  private playPlaced(
+    pos: { readonly x: number; readonly z: number } | null | undefined,
+    loudness01: number,
+    durationSec: number,
+    play: () => void,
+  ): void {
+    if (!this.placement || !pos) {
+      play();
+      return;
+    }
+    const out = this.placedPosScratch;
+    if (this.mapPos) {
+      this.mapPos(pos, out);
+    } else {
+      out.x = pos.x;
+      out.y = 0;
+      out.z = pos.z;
+    }
+    this.placement.place(out, loudness01, play, durationSec);
+  }
+
   /**
    * Single live-run gate (`life.isPresenting && !life.isPaused`), idempotent on steady-state calls.
    * Every active transition (or post-unlock park on refused entry) stops scrub, discards pending
@@ -269,6 +310,7 @@ export class CabAudioController {
       this.needsPark = false;
       this.stepNewlyCleaned = 0;
       this.germTracker.reset();
+      this.placement?.releaseAll();
       this.sound.stopScrub();
       this.sound.setPaused(true);
       this.sound.setAppBackgrounded(true);
@@ -300,9 +342,11 @@ export class CabAudioController {
   detach(): void {
     for (const off of this.unsubs) off();
     this.unsubs = [];
+    this.session = null;
     this.stepNewlyCleaned = 0;
     this.lastSynergyRank = -1;
     this.germTracker.reset();
+    this.placement?.releaseAll();
     this.sound.stopScrub();
     this.onSilence?.();
   }
@@ -313,6 +357,7 @@ export class CabAudioController {
    */
   attach(bus: EventBus, session: WorldSession, mode: AppMode, worldId: string): void {
     this.detach();
+    this.session = session;
     // Set world context before ambient mode so preloadOpeningMusic() picks this city's recording.
     this.sound.setWorldContext(worldId);
     this.sound.setAmbientMode(mode);
@@ -327,16 +372,23 @@ export class CabAudioController {
           this.onCue?.('acidRising');
         }
       }),
-      bus.on('site:restored', () => {
+      bus.on('site:restored', ({ pos }) => {
         if (!this.live) return;
         this.counters.siteRestored++;
-        this.sound.playSiteRestored();
+        this.playPlaced(pos, 0.85, 0.9, () => this.sound.playSiteRestored());
         this.onCue?.('helperAwake');
       }),
-      bus.on('district:sealed', () => {
+      bus.on('district:sealed', ({ districtIdx }) => {
         if (!this.live) return;
         this.counters.districtSealed++;
-        this.sound.playDistrictSealed();
+        const district = this.session?.cartridge.districts[districtIdx];
+        let pos: { readonly x: number; readonly z: number } | null = null;
+        if (district) {
+          this.districtCenterScratch.x = (district.bounds.minX + district.bounds.maxX) * 0.5;
+          this.districtCenterScratch.z = (district.bounds.minZ + district.bounds.maxZ) * 0.5;
+          pos = this.districtCenterScratch;
+        }
+        this.playPlaced(pos, 1.0, 1.5, () => this.sound.playDistrictSealed());
         this.onCue?.('zoneSealed');
       }),
       bus.on('floss:sliced', ({ targetsHit, zipped, epsCellsCracked }) => {
@@ -360,25 +412,25 @@ export class CabAudioController {
         this.counters.disclose++;
         this.sound.playDisclosePulse();
       }),
-      bus.on('mutans:bumped', () => {
+      bus.on('mutans:bumped', ({ pos }) => {
         if (!this.live) return;
         this.counters.mutansBumped++;
-        this.sound.playMutansBoing();
+        this.playPlaced(pos, 0.65, 0.5, () => this.sound.playMutansBoing());
       }),
-      bus.on('mutans:popped', () => {
+      bus.on('mutans:popped', ({ pos }) => {
         if (!this.live) return;
         this.counters.mutansPopped++;
-        this.sound.playMutansPop();
+        this.playPlaced(pos, 0.75, 0.35, () => this.sound.playMutansPop());
       }),
-      bus.on('spring:triggered', () => {
+      bus.on('spring:triggered', ({ pos }) => {
         if (!this.live) return;
         this.counters.spring++;
-        this.sound.playSalivaSpring();
+        this.playPlaced(pos, 0.8, 0.8, () => this.sound.playSalivaSpring());
       }),
-      bus.on('sucrose:shattered', () => {
+      bus.on('sucrose:shattered', ({ pos }) => {
         if (!this.live) return;
         this.counters.crystal++;
-        this.sound.playCrystalShatter();
+        this.playPlaced(pos, 0.6, 0.5, () => this.sound.playCrystalShatter());
       }),
       bus.on('stephan:sip', () => {
         if (!this.live) return;
@@ -473,7 +525,7 @@ export class CabAudioController {
     if (approach) {
       this.counters.germApproach++;
       this.counters.lastGermPan = approach.pan;
-      this.sound.playGermApproach(approach.pan);
+      this.playPlaced(approach.pos, 0.7, 0.7, () => this.sound.playGermApproach(approach.pan));
       this.onCue?.('germClose', approach.pan);
     }
     return newlyCleaned;

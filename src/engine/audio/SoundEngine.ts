@@ -147,6 +147,10 @@ export class SoundEngine {
   private sfxBus: GainNode | null = null;
   private sfxRevSend: GainNode | null = null;
   private sfxDelSend: GainNode | null = null;
+  private placedDest: AudioNode | null = null;
+  private inPlacedVoice = false;
+  private placedRevTrim: GainNode | null = null;
+  private placedDelTrim: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private delaySend: GainNode | null = null;
   private delayL: DelayNode | null = null;
@@ -537,6 +541,14 @@ export class SoundEngine {
     this.refreshTheme(true);
 
     this.buildScrubChain();
+
+    // E2: placed-sound wet trims created at the end of buildGraph so gains[0] (master) and gains[1] (music) keep their indices.
+    this.placedRevTrim = ctx.createGain();
+    this.placedRevTrim.gain.value = 0.35;
+    this.placedRevTrim.connect(this.sfxRevSend);
+    this.placedDelTrim = ctx.createGain();
+    this.placedDelTrim.gain.value = 0.2;
+    this.placedDelTrim.connect(this.sfxDelSend);
   }
 
   private buildScrubChain(): void {
@@ -1043,14 +1055,61 @@ export class SoundEngine {
     return true;
   }
 
+  /** Returns the underlying AudioContext once created by a user gesture, or null before then (E2). */
+  getAudioContext(): AudioContext | null {
+    return this.ctx;
+  }
+
+  /** Returns the effects bus once the audio graph exists, or null before then (E2). */
+  getSfxBus(): GainNode | null {
+    return this.sfxBus;
+  }
+
+  /**
+   * Routes any sound effect played synchronously inside `play()` into `dest` (e.g. a 3D PannerNode)
+   * with no stereo panning of its own and trimmed wet sends. Captured by `run()` immediately so
+   * cues requested while the context is suspended still land in `dest` after resume (E2).
+   */
+  playAt(dest: AudioNode, play: () => void, reverbScale?: number, delayScale?: number): void {
+    const prev = this.placedDest;
+    this.placedDest = dest;
+    if (this.placedRevTrim && reverbScale !== undefined && Number.isFinite(reverbScale)) {
+      this.placedRevTrim.gain.value = Math.max(0, Math.min(1, reverbScale));
+    }
+    if (this.placedDelTrim && delayScale !== undefined && Number.isFinite(delayScale)) {
+      this.placedDelTrim.gain.value = Math.max(0, Math.min(1, delayScale));
+    }
+    try {
+      play();
+    } finally {
+      this.placedDest = prev;
+    }
+  }
+
   /** Runs `fn(t)` once audio is live (resumes suspended contexts), skipping when gated-hidden, muted or sfxVolume=0. */
   private run(fn: (out: VoiceOut, t: number) => void): void {
     if (this.gatedHidden || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+    const target = this.placedDest;
     this.unlockOnGesture();
     if (!this.ctx || !this.sfxOut) return;
     const go = () => {
       if (this.gatedHidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
-      fn(this.sfxOut, this.ctx.currentTime + 0.01);
+      const out: VoiceOut = target
+        ? {
+            ctx: this.sfxOut.ctx,
+            dest: target,
+            reverb: this.placedRevTrim ?? this.sfxOut.reverb,
+            delay: this.placedDelTrim ?? this.sfxOut.delay,
+            noise: this.sfxOut.noise,
+          }
+        : this.sfxOut;
+      const prevPlaced = this.inPlacedVoice;
+      this.inPlacedVoice = target !== null;
+      try {
+        fn(out, this.ctx.currentTime + 0.01);
+      } finally {
+        this.inPlacedVoice = prevPlaced;
+      }
     };
     if (this.isContextSuspendedOrInterrupted(this.ctx)) this.ctx.resume().then(go).catch(() => {});
     else go();
@@ -1059,11 +1118,11 @@ export class SoundEngine {
   // Low-level SFX primitives -------------------------------------------------
 
   private bell(out: VoiceOut, t: number, midi: number, vel = 0.7, pan = 0, send = 0.55): void {
-    celesta(out, t, midiToFreq(midi), vel * sfxJitter(), pan, send * SFX_REVERB_SCALE, false, true);
+    celesta(out, t, midiToFreq(midi), vel * sfxJitter(), this.inPlacedVoice ? 0 : pan, send * SFX_REVERB_SCALE, false, true);
   }
 
   private wood(out: VoiceOut, t: number, midi: number, vel = 0.7, pan = 0, send = 0.2): void {
-    marimba(out, t, midiToFreq(midi), vel * sfxJitter(), pan, send * SFX_REVERB_SCALE, false, true);
+    marimba(out, t, midiToFreq(midi), vel * sfxJitter(), this.inPlacedVoice ? 0 : pan, send * SFX_REVERB_SCALE, false, true);
   }
 
   private blip(out: VoiceOut, t: number, f0: number, f1: number, dur: number, peak: number, type: OscillatorType = 'sine', lpHz = 4000): void {
@@ -1440,14 +1499,14 @@ export class SoundEngine {
     this.run((o, t) => {
       let dest: AudioNode = o.dest;
       let panner: StereoPannerNode | null = null;
-      if (typeof o.ctx.createStereoPanner === 'function') {
+      if (!this.inPlacedVoice && typeof o.ctx.createStereoPanner === 'function') {
         panner = o.ctx.createStereoPanner();
         panner.pan.value = p;
         panner.pan.setValueAtTime(p, t);
         panner.connect(o.dest);
         dest = panner;
       }
-      const pannedOut: VoiceOut = { ...o, dest };
+      const pannedOut: VoiceOut = panner ? { ...o, dest } : o;
       const m1 = this.harmonicMidi(2, 48);
       const m2 = this.harmonicMidi(4, 48);
       marimba(pannedOut, t, midiToFreq(m1), 0.36 * sfxJitter(), 0, 0.16 * SFX_REVERB_SCALE, false, true);

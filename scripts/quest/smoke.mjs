@@ -9274,25 +9274,63 @@ async function prewarmRound(page, label) {
   await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
 }
 
-/** G4.1: records StereoPannerNode instances created on the page's AudioContext so desk checks inspect real signed pan values. */
+/** G4.1 + E2: records StereoPannerNode and 3D PannerNode instances created on the page's AudioContext so checks inspect real spatial audio values. */
 function SPY_AUDIO() {
   window.__g4Panners = [];
+  window.__g4Panners3d = [];
+  window.__g4AudioContexts = [];
   const Ctor = window.AudioContext || window.webkitAudioContext;
-  if (!Ctor || !Ctor.prototype || typeof Ctor.prototype.createStereoPanner !== 'function') return;
-  const orig = Ctor.prototype.createStereoPanner;
-  Ctor.prototype.createStereoPanner = function (...args) {
-    const node = orig.apply(this, args);
-    const entry = { node, setValues: [] };
-    if (node && node.pan && typeof node.pan.setValueAtTime === 'function') {
-      const origSet = node.pan.setValueAtTime.bind(node.pan);
-      node.pan.setValueAtTime = (v, t) => {
-        entry.setValues.push(v);
-        return origSet(v, t);
+  if (!Ctor || !Ctor.prototype) return;
+  if (typeof Ctor.prototype.createStereoPanner === 'function') {
+    const orig = Ctor.prototype.createStereoPanner;
+    Ctor.prototype.createStereoPanner = function (...args) {
+      if (!window.__g4AudioContexts.includes(this)) window.__g4AudioContexts.push(this);
+      const node = orig.apply(this, args);
+      const entry = { node, setValues: [] };
+      if (node && node.pan && typeof node.pan.setValueAtTime === 'function') {
+        const origSet = node.pan.setValueAtTime.bind(node.pan);
+        node.pan.setValueAtTime = (v, t) => {
+          entry.setValues.push(v);
+          return origSet(v, t);
+        };
+      }
+      window.__g4Panners.push(entry);
+      return node;
+    };
+  }
+  if (typeof Ctor.prototype.createPanner === 'function') {
+    const orig3d = Ctor.prototype.createPanner;
+    Ctor.prototype.createPanner = function (...args) {
+      if (!window.__g4AudioContexts.includes(this)) window.__g4AudioContexts.push(this);
+      const node = orig3d.apply(this, args);
+      const entry = { node, writes: [] };
+      const record = () => {
+        entry.writes.push({
+          x: node.positionX?.value ?? 0,
+          y: node.positionY?.value ?? 0,
+          z: node.positionZ?.value ?? 0,
+          model: node.panningModel,
+        });
       };
-    }
-    window.__g4Panners.push(entry);
-    return node;
-  };
+      if (node.positionZ && typeof node.positionZ.setValueAtTime === 'function') {
+        const origZ = node.positionZ.setValueAtTime.bind(node.positionZ);
+        node.positionZ.setValueAtTime = (v, t) => {
+          const r = origZ(v, t);
+          record();
+          return r;
+        };
+      } else if (typeof node.setPosition === 'function') {
+        const origPos = node.setPosition.bind(node);
+        node.setPosition = (x, y, z) => {
+          const r = origPos(x, y, z);
+          entry.writes.push({ x, y, z, model: node.panningModel });
+          return r;
+        };
+      }
+      window.__g4Panners3d.push(entry);
+      return node;
+    };
+  }
 }
 
 /** Wraps XRWebGLLayer (native or the emulator's) so the smoke can see the options each session layer was made with. */
@@ -10582,7 +10620,10 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
             window.__MOUTHLIFE_QUEST__.resetAudioCounters();
           });
           await setHead(page, { ...CAB_HEAD, yaw: headYaw }, 4);
-          const pStart = await page.evaluate(() => window.__g4Panners.length);
+          const pStart = await page.evaluate(() => ({
+            stereo: window.__g4Panners.length,
+            writes3d: window.__g4Panners3d.reduce((n, p) => n + p.writes.length, 0),
+          }));
           await q2(page, () => {
             window.__MOUTHLIFE_QUEST__.setGermMoving(0, 18, 21.8, 0, -2.5);
             window.__MOUTHLIFE_QUEST__.holdSim(false);
@@ -10593,12 +10634,43 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
           );
           await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
           const info = await page.evaluate((s) => {
-            const pans = window.__g4Panners.slice(s).map((e) => ({
+            const pans = window.__g4Panners.slice(s.stereo).map((e) => ({
               val: e.node.pan.value,
               set: e.setValues,
             }));
+            const ctx = window.__g4AudioContexts[window.__g4AudioContexts.length - 1];
+            const L = ctx?.listener;
+            const listener = L
+              ? {
+                  px: L.positionX?.value ?? 0,
+                  py: L.positionY?.value ?? 0,
+                  pz: L.positionZ?.value ?? 0,
+                  fx: L.forwardX?.value ?? 0,
+                  fy: L.forwardY?.value ?? 0,
+                  fz: L.forwardZ?.value ?? -1,
+                  ux: L.upX?.value ?? 0,
+                  uy: L.upY?.value ?? 1,
+                  uz: L.upZ?.value ?? 0,
+                }
+              : null;
+            const allWrites = window.__g4Panners3d.flatMap((p) => p.writes);
+            const last3d = allWrites.length > s.writes3d ? allWrites[allWrites.length - 1] : null;
+            let pan3d = NaN;
+            if (last3d && listener) {
+              // Listener horizontal right = forward x up; project source direction onto it.
+              const rx = listener.fy * listener.uz - listener.fz * listener.uy;
+              const rz = listener.fx * listener.uy - listener.fy * listener.ux;
+              const rLen = Math.hypot(rx, rz) || 1;
+              const dx = last3d.x - listener.px;
+              const dz = last3d.z - listener.pz;
+              const dLen = Math.hypot(dx, dz) || 1;
+              pan3d = (dx * rx + dz * rz) / (dLen * rLen);
+            }
             return {
               pans,
+              pan3d,
+              model3d: last3d?.model ?? null,
+              panners3dCount: window.__g4Panners3d.length,
               lastGermPan: window.__MOUTHLIFE_QUEST__.audioState.counters.lastGermPan,
               count: window.__MOUTHLIFE_QUEST__.audioState.counters.germApproach,
             };
@@ -10608,16 +10680,20 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
         const appEast = await runApproach(0);
         const appWest = await runApproach(Math.PI);
         await setHead(page, CAB_HEAD, 4);
-        // Ambient music voices only pan within |pan| <= 0.35; our lateral germ approach sets pan.value & setValueAtTime to ~+/-1.0.
-        const germPanOf = (app) => app.pans.filter((p) => p.set.some((v) => Math.abs(v) > 0.5)).at(-1)?.val ?? NaN;
+        // E2 places germApproach through the 8-PannerNode HRTF pool (0 StereoPannerNodes); fallback reads StereoPannerNode.
+        const germPanOf = (app) =>
+          Number.isFinite(app.pan3d)
+            ? app.pan3d
+            : app.pans.filter((p) => p.set.some((v) => Math.abs(v) > 0.5)).at(-1)?.val ?? NaN;
         const realPanEast = germPanOf(appEast);
         const realPanWest = germPanOf(appWest);
+        const hrtfOk = appEast.panners3dCount === 8 && appEast.model3d === 'HRTF' && appWest.model3d === 'HRTF';
         check(
-          `${label}: germ approach reads real StereoPannerNode signed pan and reverses sign when head turns 180 deg (cab fixed)`,
-          appEast.fired && appWest.fired && Number.isFinite(realPanEast) && Number.isFinite(realPanWest) &&
+          `${label}: germ approach reads real 3D HRTF PannerNode + AudioListener signed pan and reverses sign when head turns 180 deg (cab fixed)`,
+          appEast.fired && appWest.fired && hrtfOk && Number.isFinite(realPanEast) && Number.isFinite(realPanWest) &&
             realPanEast > 0.5 && realPanWest < -0.5 &&
             Math.abs(realPanEast - appEast.lastGermPan) < 0.02 && Math.abs(realPanWest - appWest.lastGermPan) < 0.02,
-          `yaw=0 panner=${realPanEast.toFixed(3)} (tracker ${appEast.lastGermPan?.toFixed(3)}), yaw=PI panner=${realPanWest.toFixed(3)} (tracker ${appWest.lastGermPan?.toFixed(3)})`,
+          `panners3d=${appEast.panners3dCount} (${appEast.model3d}/${appWest.model3d}), yaw=0 pan=${realPanEast.toFixed(3)} (tracker ${appEast.lastGermPan?.toFixed(3)}), yaw=PI pan=${realPanWest.toFixed(3)} (tracker ${appWest.lastGermPan?.toFixed(3)})`,
         );
 
         // The stick clicks are unbound (pushing hard while turning must not mute): N mutes, and the dash says so in VR.

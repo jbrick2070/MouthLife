@@ -33,6 +33,8 @@ export interface GermApproachCue {
   readonly dist: number;
   /** Head-relative pan at trigger in [-1, 1] (-1 = left ear, +1 = right ear). */
   readonly pan: number;
+  /** World XZ position of the approaching germ (E2 spatial placement). */
+  readonly pos: { readonly x: number; readonly z: number };
 }
 
 /**
@@ -160,6 +162,7 @@ export class GermApproachTracker {
       germId: bestGerm.id,
       dist: bestDist,
       pan: headRelativePan(listenerPos, bestGerm.pos, headRight),
+      pos: { x: bestGerm.pos.x, z: bestGerm.pos.z },
     };
   }
 }

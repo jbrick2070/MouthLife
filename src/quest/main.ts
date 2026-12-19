@@ -73,7 +73,14 @@ import {
   type VignettePref,
 } from './comfortPrefs';
 import { QuestHaptics } from './haptics';
-import { headRightInCartridge, worldRightOf } from './input/aim';
+import {
+  headForwardInCartridge,
+  headRightInCartridge,
+  headUpInCartridge,
+  worldForwardOf,
+  worldRightOf,
+  worldUpOf,
+} from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
@@ -158,6 +165,7 @@ import {
   type Vec3,
 } from './rig';
 import { CabAudioController, createQuestSoundEngine, type CabAudioStepInput } from './cabAudio';
+import { PlacedSoundPool } from './placedSound';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
 import { ScrubFeel } from './scrubFeel';
 import { scrubFleckBurst } from './stage/bursts';
@@ -844,7 +852,15 @@ const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
 // streaming from `../music/` when built for the website (`QUEST_STREAM_MUSIC`) and synth-only otherwise.
 const streamMusic = readStreamMusic(import.meta.env.QUEST_STREAM_MUSIC);
 const soundEngine = createQuestSoundEngine(undefined, streamMusic, isBrowserOnline);
+const placedSound = new PlacedSoundPool(soundEngine);
 const cabAudio = new CabAudioController(soundEngine);
+cabAudio.setPlacement(placedSound, (p, out) => {
+  const invScale = 1 / Math.max(1e-4, rig.scale.x);
+  const y = stage.city ? sampleTerrainHeight(stage.city.cartridge, p.x, p.z) + 0.5 : 0.5;
+  out.x = p.x * invScale;
+  out.y = y * invScale;
+  out.z = p.z * invScale;
+});
 /** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
 const scrubFeel = new ScrubFeel();
 /** G4.3: coarse cached dirty-patch finder & latest goal target for the binnacle needle. */
@@ -1365,6 +1381,7 @@ function syncPause(): void {
   clock.setPaused(paused);
   finaleSession.setPaused(paused);
   if (paused) {
+    placedSound.releaseAll();
     input.releaseAll();
     inputRouter.releaseLatches();
     scrubFeel.reset();
@@ -2772,6 +2789,10 @@ interface Controllers {
   head: Vec3 | null;
   /** Viewer's right axis in cartridge units (for head-relative spatial germ cues). */
   headRight: Vec3 | null;
+  /** Viewer's forward axis (−z) in cartridge units (for E2 Web Audio listener). */
+  headForward: Vec3 | null;
+  /** Viewer's up axis (+y) in cartridge units (for E2 Web Audio listener). */
+  headUp: Vec3 | null;
   aim: { x: number; z: number } | null;
   /** The tool hand's ray in cartridge units (the cab's floss aim), or null. */
   toolRay: AimRay | null;
@@ -2780,11 +2801,16 @@ interface Controllers {
 }
 
 const headCartridgeScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const headForwardScratch: Vec3 = { x: 1, y: 0, z: 0 };
+const headUpScratch: Vec3 = { x: 0, y: 1, z: 0 };
+const listenerPosScratch: Vec3 = { x: 0, y: 0, z: 0 };
 const boardAimScratch = { x: 0, z: 0 };
 const controllersScratch: Controllers = {
   routed: inputRouter.clear(),
   head: null,
   headRight: null,
+  headForward: null,
+  headUp: null,
   aim: null,
   toolRay: null,
   viewer: null,
@@ -2840,6 +2866,8 @@ function clearControllers(viewer: ViewerSample | null): Controllers {
   controllersScratch.routed = inputRouter.clear();
   controllersScratch.head = null;
   controllersScratch.headRight = null;
+  controllersScratch.headForward = null;
+  controllersScratch.headUp = null;
   controllersScratch.aim = null;
   controllersScratch.toolRay = null;
   controllersScratch.viewer = viewer ? viewer.calib : null;
@@ -2859,9 +2887,13 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
     const vm = viewer.pose.transform.matrix;
     controllersScratch.head = writeWorldOrigin(rigWorld, vm, headCartridgeScratch);
     controllersScratch.headRight = headRightInCartridge(rigWorld, vm, headRightScratch);
+    controllersScratch.headForward = headForwardInCartridge(rigWorld, vm, headForwardScratch);
+    controllersScratch.headUp = headUpInCartridge(rigWorld, vm, headUpScratch);
   } else {
     controllersScratch.head = null;
     controllersScratch.headRight = null;
+    controllersScratch.headForward = null;
+    controllersScratch.headUp = null;
   }
   controllersScratch.routed = inputRouter.sample(session.inputSources, frame, space, rigWorld);
   const toolRay = inputRouter.toolRay;
@@ -3190,17 +3222,38 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       head = previewHeadScratch;
     }
     let headRight: Vec3;
+    let headForward: Vec3;
+    let headUp: Vec3;
     if (presenting) {
-      if (pads.headRight) {
+      if (pads.headRight && pads.headForward && pads.headUp) {
         headRight = pads.headRight;
+        headForward = pads.headForward;
+        headUp = pads.headUp;
       } else {
         headRightScratch.x = -Math.sin(cab.heading);
         headRightScratch.y = 0;
         headRightScratch.z = Math.cos(cab.heading);
         headRight = headRightScratch;
+        headForwardScratch.x = Math.cos(cab.heading);
+        headForwardScratch.y = 0;
+        headForwardScratch.z = Math.sin(cab.heading);
+        headForward = headForwardScratch;
+        headUpScratch.x = 0;
+        headUpScratch.y = 1;
+        headUpScratch.z = 0;
+        headUp = headUpScratch;
       }
     } else {
       headRight = worldRightOf(cam.matrixWorld.elements, headRightScratch);
+      headForward = worldForwardOf(cam.matrixWorld.elements, headForwardScratch);
+      headUp = worldUpOf(cam.matrixWorld.elements, headUpScratch);
+    }
+    if (head) {
+      const invScale = 1 / Math.max(1e-4, rig.scale.x);
+      listenerPosScratch.x = head.x * invScale;
+      listenerPosScratch.y = head.y * invScale;
+      listenerPosScratch.z = head.z * invScale;
+      placedSound.setListener(listenerPosScratch, headForward, headUp);
     }
     const presentingAway = presenting && life.isAway;
     if (presentingAway) {

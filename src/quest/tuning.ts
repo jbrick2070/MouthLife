@@ -332,6 +332,37 @@ export const TUNING = defineTuning({
     unit: 'm',
     reason: 'Offset of the wrist panel along the inner-wrist normal in metres so it clears the pilot glove fingertips.',
   },
+  // E2: 3D placed spatial audio
+  pannerRefDistance: {
+    default: 1,
+    range: [0.25, 4],
+    unit: 'm',
+    reason: 'Reference distance in metres where a 3D placed sound begins inverse-distance attenuation.',
+  },
+  pannerMaxDistance: {
+    default: 60,
+    range: [15, 150],
+    unit: 'm',
+    reason: 'Maximum attenuation distance in metres for 3D placed sounds.',
+  },
+  pannerRolloff: {
+    default: 1,
+    range: [0.25, 3],
+    unit: 'factor',
+    reason: 'Inverse-distance rolloff factor for 3D placed sounds.',
+  },
+  placedReverbScale: {
+    default: 0.35,
+    range: [0, 1],
+    unit: 'gain',
+    reason: 'Trim gain applied to shared reverb sends for 3D placed sounds so spatial cues stay crisp.',
+  },
+  placedDelayScale: {
+    default: 0.2,
+    range: [0, 1],
+    unit: 'gain',
+    reason: 'Trim gain applied to shared tape delay sends for 3D placed sounds.',
+  },
   // F2: hand brush strokes
   strokeCm: {
     default: 4,
