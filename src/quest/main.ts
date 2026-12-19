@@ -1007,6 +1007,7 @@ let comfortPrefs: QuestComfortPrefs = loadComfortPrefs();
 let stageLook: StageLook = resolveStageLook();
 const haptics = new QuestHaptics();
 haptics.enabled = comfortPrefs.haptics;
+soundEngine.setMono(comfortPrefs.mono);
 
 const lookBtn = document.getElementById('quest-look') as HTMLButtonElement | null;
 const optionsBtn = document.getElementById('quest-options') as HTMLButtonElement | null;
@@ -1039,6 +1040,7 @@ const highContrastBtn = document.getElementById('quest-high-contrast') as HTMLBu
 const captionsBtn = document.getElementById('quest-captions') as HTMLButtonElement | null;
 const languageSelect = document.getElementById('quest-language') as HTMLSelectElement | null;
 const musicSourceEl = document.getElementById('quest-music-source') as HTMLElement | null;
+const monoBtn = document.getElementById('quest-mono') as HTMLButtonElement | null;
 const hapticsBtn = document.getElementById('quest-haptics') as HTMLButtonElement | null;
 const victoryBar = document.getElementById('quest-victory') as HTMLElement | null;
 const victorySummaryEl = document.getElementById('quest-victory-summary') as HTMLElement | null;
@@ -1106,6 +1108,10 @@ function syncComfortControls(): void {
   if (seatHeightValEl) seatHeightValEl.textContent = seatHeightPrefLabel(comfortPrefs.seatHeightM);
   if (textSizeSelect) textSizeSelect.value = String(comfortPrefs.textSize);
   if (languageSelect) languageSelect.value = comfortPrefs.language;
+  if (monoBtn) {
+    monoBtn.textContent = vrT(comfortPrefs.mono ? 'Mono: On' : 'Mono: Off');
+    monoBtn.setAttribute('aria-pressed', String(comfortPrefs.mono));
+  }
   if (hapticsBtn) {
     hapticsBtn.textContent = vrT(comfortPrefs.haptics ? 'Vibration: On' : 'Vibration: Off');
     hapticsBtn.setAttribute('aria-pressed', String(comfortPrefs.haptics));
@@ -1937,6 +1943,7 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed);
   cab.snapDeg = snapDegreesFor(comfortPrefs.turnMode);
   haptics.enabled = comfortPrefs.haptics;
+  soundEngine.setMono(comfortPrefs.mono);
   shell.setGlass(comfortPrefs.glass);
   if (comfortPrefs.vignette === 'off') cab.vignette = 0;
   if (!comfortPrefs.captions) {
@@ -2013,6 +2020,9 @@ captionsBtn?.addEventListener('click', () => {
 languageSelect?.addEventListener('change', () => {
   const v = languageSelect.value;
   if (v === 'auto' || isCoachLanguage(v)) applyComfortPrefs({ ...comfortPrefs, language: v });
+});
+monoBtn?.addEventListener('click', () => {
+  applyComfortPrefs({ ...comfortPrefs, mono: !comfortPrefs.mono });
 });
 hapticsBtn?.addEventListener('click', () => {
   applyComfortPrefs({ ...comfortPrefs, haptics: !comfortPrefs.haptics });

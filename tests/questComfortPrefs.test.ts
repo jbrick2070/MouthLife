@@ -155,6 +155,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'resetSeat',
       'musicVolume',
       'sfxVolume',
+      'mono',
       'sound',
       'haptics',
       'musicSource',
@@ -164,9 +165,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'language',
     ]);
 
-    const unwiredIds: SettingsRowId[] = [
-      'mono',
-    ];
+    const unwiredIds: SettingsRowId[] = [];
     for (const id of unwiredIds) {
       expect(isSettingsRowWired(id)).toBe(false);
       expect(shownIds).not.toContain(id);
@@ -227,6 +226,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       resetSeat: { target: 'resetSeat' },
       musicVolume: { target: 'musicVolume' },
       sfxVolume: { target: 'sfxVolume' },
+      mono: { target: 'comfort', key: 'mono' },
       musicSource: { target: 'readOnly' },
       sound: { target: 'muted' },
       haptics: { target: 'comfort', key: 'haptics' },

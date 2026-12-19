@@ -593,13 +593,15 @@ describe('B1: OverlayController — Settings card', () => {
       activateAt(2);
       expect(h.getPrefs().glass).toBe('porthole');
 
-      // Switch to Sound tab.
+      // Switch to Sound tab (musicVolume=0, sfxVolume=1, mono=2, sound=3, haptics=4, musicSource=5).
       h.step({ dt: 0.02, levels: { stickX: 0.85 } });
       h.step({ dt: 0.02, levels: { stickX: 0 } });
       expect(h.ctrl.settingsTab).toBe('sound');
       activateAt(2);
-      expect(h.isMuted()).toBe(true);
+      expect(h.getPrefs().mono).toBe(true);
       activateAt(3);
+      expect(h.isMuted()).toBe(true);
+      activateAt(4);
       expect(h.getPrefs().haptics).toBe(false);
 
       // Switch to Access tab.

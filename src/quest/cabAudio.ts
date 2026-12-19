@@ -28,6 +28,7 @@ import type { PlacedSoundPool } from './placedSound';
 import type { Vec3 } from './rig';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
 import { isBrowserOnline, readStreamMusic, type StreamMusicConfig } from './streamMusic';
+import { TUNING } from './tuning';
 
 /** Starting Quest levels (g4-brief.md §8): master 0.6, music 0.35, SFX 0.64 (engine default, already below the 0.7 cap). */
 export const QUEST_AUDIO_DEFAULTS = {
@@ -41,6 +42,7 @@ export interface CabSound {
   unlockOnGesture(): void;
   setAppBackgrounded(backgrounded: boolean): void;
   setPaused(paused: boolean): void;
+  setVoiceDucked?(ducked: boolean): void;
   setAmbientMode(mode: AppMode): void;
   setWorldContext(worldId: string): void;
   setAcidTension(on: boolean): void;
@@ -227,6 +229,8 @@ export class CabAudioController {
   private mapPos:
     | ((p: { readonly x: number; readonly z: number }, out: { x: number; y: number; z: number }) => void)
     | null = null;
+  private captionDuckRemaining = 0;
+  private captionDuckActive = false;
   private readonly placedPosScratch = { x: 0, y: 0, z: 0 };
   private readonly districtCenterScratch = { x: 0, z: 0 };
   private readonly scrubScratch: ScrubState = {
@@ -297,6 +301,26 @@ export class CabAudioController {
     this.placement.place(out, loudness01, play, durationSec);
   }
 
+  private emitCue(kind: CaptionKind, pan?: number): void {
+    this.onCue?.(kind, pan);
+    const duckSec = TUNING.captionDuckSec.value;
+    if (duckSec > 0) {
+      if (duckSec > this.captionDuckRemaining) this.captionDuckRemaining = duckSec;
+      if (!this.captionDuckActive) {
+        this.captionDuckActive = true;
+        this.sound.setVoiceDucked?.(true);
+      }
+    }
+  }
+
+  private clearCaptionDuck(): void {
+    this.captionDuckRemaining = 0;
+    if (this.captionDuckActive) {
+      this.captionDuckActive = false;
+      this.sound.setVoiceDucked?.(false);
+    }
+  }
+
   /**
    * Single live-run gate (`life.isPresenting && !life.isPaused`), idempotent on steady-state calls.
    * Every active transition (or post-unlock park on refused entry) stops scrub, discards pending
@@ -311,6 +335,7 @@ export class CabAudioController {
       this.stepNewlyCleaned = 0;
       this.germTracker.reset();
       this.placement?.releaseAll();
+      this.clearCaptionDuck();
       this.sound.stopScrub();
       this.sound.setPaused(true);
       this.sound.setAppBackgrounded(true);
@@ -347,6 +372,7 @@ export class CabAudioController {
     this.lastSynergyRank = -1;
     this.germTracker.reset();
     this.placement?.releaseAll();
+    this.clearCaptionDuck();
     this.sound.stopScrub();
     this.onSilence?.();
   }
@@ -369,14 +395,14 @@ export class CabAudioController {
         if (acidWarn && this.live) {
           this.counters.acidWarn++;
           this.sound.playAcidWarn();
-          this.onCue?.('acidRising');
+          this.emitCue('acidRising');
         }
       }),
       bus.on('site:restored', ({ pos }) => {
         if (!this.live) return;
         this.counters.siteRestored++;
         this.playPlaced(pos, 0.85, 0.9, () => this.sound.playSiteRestored());
-        this.onCue?.('helperAwake');
+        this.emitCue('helperAwake');
       }),
       bus.on('district:sealed', ({ districtIdx }) => {
         if (!this.live) return;
@@ -389,7 +415,7 @@ export class CabAudioController {
           pos = this.districtCenterScratch;
         }
         this.playPlaced(pos, 1.0, 1.5, () => this.sound.playDistrictSealed());
-        this.onCue?.('zoneSealed');
+        this.emitCue('zoneSealed');
       }),
       bus.on('floss:sliced', ({ targetsHit, zipped, epsCellsCracked }) => {
         if (!this.live) return;
@@ -405,7 +431,7 @@ export class CabAudioController {
         if (!this.live) return;
         this.counters.surgeReady++;
         this.sound.playSurgeReady();
-        this.onCue?.('surgeReady');
+        this.emitCue('surgeReady');
       }),
       bus.on('disclose:pulsed', () => {
         if (!this.live) return;
@@ -441,7 +467,7 @@ export class CabAudioController {
         if (!this.live) return;
         this.counters.gumTender++;
         this.sound.playGumTender();
-        this.onCue?.('gumSore');
+        this.emitCue('gumSore');
       }),
       bus.on('eps:deflected', () => {
         if (!this.live) return;
@@ -521,12 +547,21 @@ export class CabAudioController {
       s.mode === 'ARCADE' && s.session.hasStephanClock() && s.session.chemistry.getStephanTimerSec() > 0,
     );
 
+    if (this.captionDuckActive) {
+      const dt = Number.isFinite(s.dt) && s.dt > 0 ? s.dt : 0;
+      this.captionDuckRemaining = Math.max(0, this.captionDuckRemaining - dt);
+      if (this.captionDuckRemaining <= 0) {
+        this.captionDuckActive = false;
+        this.sound.setVoiceDucked?.(false);
+      }
+    }
+
     const approach = this.germTracker.update(s.dt, s.session.mutans, s.session.probePos, s.listenerPos, s.headRight);
     if (approach) {
       this.counters.germApproach++;
       this.counters.lastGermPan = approach.pan;
       this.playPlaced(approach.pos, 0.7, 0.7, () => this.sound.playGermApproach(approach.pan));
-      this.onCue?.('germClose', approach.pan);
+      this.emitCue('germClose', approach.pan);
     }
     return newlyCleaned;
   }

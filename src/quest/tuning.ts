@@ -363,6 +363,13 @@ export const TUNING = defineTuning({
     unit: 'gain',
     reason: 'Trim gain applied to shared tape delay sends for 3D placed sounds.',
   },
+  // E3: mix clarity (caption cue ducking)
+  captionDuckSec: {
+    default: 1.2,
+    range: [0.3, 3.0],
+    unit: 's',
+    reason: 'Duration in seconds to duck music under a captioned gameplay event so cues read clearly over songs.',
+  },
   // F2: hand brush strokes
   strokeCm: {
     default: 4,

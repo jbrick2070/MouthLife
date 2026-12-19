@@ -152,6 +152,8 @@ export class SoundEngine {
   private inPlacedVoice = false;
   private placedRevTrim: GainNode | null = null;
   private placedDelTrim: GainNode | null = null;
+  private mono = false;
+  private monoGain: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private delaySend: GainNode | null = null;
   private delayL: DelayNode | null = null;
@@ -415,7 +417,6 @@ export class SoundEngine {
     this.masterGain.connect(hp);
     hp.connect(lp);
     lp.connect(comp);
-    comp.connect(ctx.destination);
 
     this.musicFilter = ctx.createBiquadFilter();
     this.musicFilter.type = 'lowpass';
@@ -550,6 +551,27 @@ export class SoundEngine {
     this.placedDelTrim = ctx.createGain();
     this.placedDelTrim.gain.value = 0.2;
     this.placedDelTrim.connect(this.sfxDelSend);
+
+    // E3: mono downmix node created last in buildGraph so gains[0] (master) and gains[1] (music) keep their indices.
+    this.monoGain = ctx.createGain();
+    this.monoGain.gain.value = 1;
+    this.applyMonoNode();
+    comp.connect(this.monoGain);
+    this.monoGain.connect(ctx.destination);
+  }
+
+  private applyMonoNode(): void {
+    const node = this.monoGain;
+    if (!node) return;
+    if (this.mono) {
+      node.channelCount = 1;
+      node.channelCountMode = 'explicit';
+      node.channelInterpretation = 'speakers';
+    } else {
+      node.channelCount = 2;
+      node.channelCountMode = 'max';
+      node.channelInterpretation = 'speakers';
+    }
   }
 
   private buildScrubChain(): void {
@@ -607,6 +629,7 @@ export class SoundEngine {
       sequencerRunning: this.seq?.isRunning() ?? false,
       stepsScheduled: this.seq?.stepsScheduled ?? 0,
       muted: this.prefs.muted,
+      mono: this.mono,
       musicVolume: this.prefs.musicVolume,
       sfxVolume: this.prefs.sfxVolume,
       paused: this.paused,
@@ -718,6 +741,12 @@ export class SoundEngine {
     this.paused = paused;
     if (paused) this.stopScrub();
     this.applyPlaybackState();
+  }
+
+  /** Folds the master output equally to both ears when enabled (E3); remembered before graph build. */
+  setMono(on: boolean): void {
+    this.mono = Boolean(on);
+    this.applyMonoNode();
   }
 
   /** Lower the music under a spoken coaching cue, and bring it back afterwards. */

@@ -724,7 +724,7 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
       {
         id: 'mono',
         label: 'Mono',
-        wired: false, // wired in E3
+        wired: true,
         value: (ctx) => (ctx.comfort.mono ? 'On' : 'Off'),
         apply: (s) => ({
           ...normalizeMutationBase(s),

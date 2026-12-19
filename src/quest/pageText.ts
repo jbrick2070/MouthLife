@@ -61,6 +61,7 @@ export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: 'label[for="quest-music-vol"]', kind: 'leadingText', english: 'Music' },
   { selector: 'label[for="quest-sfx-vol"]', kind: 'leadingText', english: 'Effects' },
   { selector: '#quest-music-source', kind: 'text', english: 'Music: built-in (offline)' },
+  { selector: '#quest-mono', kind: 'text', english: 'Mono: Off' },
   { selector: '#quest-haptics', kind: 'text', english: 'Vibration: On' },
   // Access
   { selector: '#quest-text-size-label', kind: 'leadingText', english: 'Text size' },

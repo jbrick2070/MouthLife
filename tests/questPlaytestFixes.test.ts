@@ -408,6 +408,7 @@ describe('Victory screen model, input guard, and CityTransition', () => {
       'resetSeat',
       'musicVolume',
       'sfxVolume',
+      'mono',
       'sound',
       'haptics',
       'musicSource',
