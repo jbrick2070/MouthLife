@@ -604,6 +604,11 @@ export class FlossPull implements ResettableGesture {
     return this.active;
   }
 
+  /** True from `'began'` until both hands release after `'fired'`/`'cancelled'`, keeping left-squeeze Full speed off. */
+  get holdsFullSpeedOff(): boolean {
+    return this.active || this.rearmNeeded;
+  }
+
   get activeMode(): 'two' | 'one' | 'none' {
     return this.active ? this.mode : 'none';
   }

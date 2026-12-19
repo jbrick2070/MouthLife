@@ -377,6 +377,9 @@ export class QuestInput {
     const srcAim = aim !== undefined ? aim : this.flossAim;
     const srcDest = dest !== undefined ? dest : this.flossDest;
     this.hasGestureFlossLatch = true;
+    // Block left squeeze from engaging or toggling Full speed until the player releases the grip.
+    this.blockedBySource.left.add('full');
+    this.prevLeftFullDown = true;
     if (srcAim) {
       this.gestureFlossAimScratch.x = srcAim.x;
       this.gestureFlossAimScratch.z = srcAim.z;
@@ -442,10 +445,14 @@ export class QuestInput {
     // present AND at rest, so an absent controller that appears later already held stays gated.
     const leftStick = thumbstick(leftPad, this.leftStickScratch);
     const leftMoveRaw = leftStick.x !== 0 || leftStick.y !== 0;
-    const leftFullRaw = s.suppressFullSpeed ? false : buttonDown(leftPad, XR_BUTTON.squeeze);
+    const leftFullPhysical = buttonDown(leftPad, XR_BUTTON.squeeze);
+    if (s.suppressFullSpeed) {
+      this.blockedBySource.left.add('full');
+    }
+    const leftFullRaw = leftFullPhysical;
     if (leftPad !== null) {
       if (!leftMoveRaw) this.blockedBySource.left.delete('move');
-      if (!leftFullRaw) this.blockedBySource.left.delete('full');
+      if (!leftFullPhysical && !s.suppressFullSpeed) this.blockedBySource.left.delete('full');
     }
 
     const snapX = rightPad?.axes[2] ?? 0;

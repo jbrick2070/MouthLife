@@ -20,6 +20,7 @@ import { solidCabWalls } from '../src/quest/cockpit/cabWalls';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal } from '../src/quest/guide';
 import { QuestHaptics } from '../src/quest/haptics';
 import { createFlossPullResult, FlossPull, type GestureHand } from '../src/quest/input/gestures';
+import { QuestInput } from '../src/quest/input/QuestInput';
 import { CityWayfinder, createRouteResultScratch } from '../src/quest/nav/wayfinding';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../src/quest/run';
 import { CabCloseUp, COLUMN_CAP, COLUMN_HEIGHT_M } from '../src/quest/stage/closeUp';
@@ -123,13 +124,15 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
     }
   });
 
-  it('F3: crosses every gap in all 5 campaign cities driven by FlossPull, with fireFlossRequested the only command field that differs', () => {
+  it('F3: crosses every gap in all 5 campaign cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs', () => {
     const dt = 1 / 60;
     const goalScratch = createGoalTargetScratch();
     const routeScratch = createRouteResultScratch();
     const pullOut = createFlossPullResult();
     const driveHand: GestureHand = { present: true, closed: false, x: -0.05, y: -0.3, z: -0.35, tiltDeg: 0 };
     const toolHand: GestureHand = { present: true, closed: false, x: 0.05, y: -0.3, z: -0.35, tiltDeg: 0 };
+    const boardCentre = { x: 32, y: 0, z: 16 };
+    const head = { x: 0, y: 1.5, z: 0 };
 
     for (const worldId of QUEST_CAMPAIGN_WORLD_IDS) {
       const cart = PLAYABLE_CARTRIDGES[worldId];
@@ -144,6 +147,10 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
       const assists = new CabAssists();
       assists.mount(cart, solidCabWalls(cart));
       const flossPull = new FlossPull();
+      const gestureInput = new QuestInput();
+      const baselineInput = new QuestInput();
+      gestureInput.setView('cab');
+      baselineInput.setView('cab');
 
       const visitedRegions = new Set<number>();
       let zipsCompleted = 0;
@@ -202,28 +209,48 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
         }
 
         flossPull.step(dt, nowSec, driveHand, toolHand, offered, 'none', pullOut);
-        const gestureFloss = pullOut.event === 'fired';
-        if (gestureFloss) gestureFires++;
-
-        const baseCmd = {
-          moveX: Math.cos(cabHeading) * 0.85,
-          moveZ: Math.sin(cabHeading) * 0.85,
-          scrubHeld: false,
-          aimWorldPos: null,
-          fireFlossRequested: false,
-          fireRinseRequested: false,
-          fireDiscloseRequested: false,
+        const sample = {
+          drive: null,
+          tool: null,
+          keys: { stickX: 0, stickY: -1, scrub: false, floss: false, surge: false, scan: false },
+          head,
+          boardCentre,
+          aim: null,
+          flossAim: null,
+          flossDest: null,
+          cabHeading,
+          dt,
+          suppressFullSpeed: flossPull.holdsFullSpeedOff,
         };
-        const gestureCmd = { ...baseCmd, fireFlossRequested: gestureFloss };
-        // Prove fireFlossRequested is the ONLY command field changed by FlossPull.
-        expect({ ...gestureCmd, fireFlossRequested: false }).toEqual(baseCmd);
+        if (pullOut.event === 'began') gestureInput.beginFlossGesture(null, null);
+        else if (pullOut.event === 'cancelled') gestureInput.cancelFlossGesture();
+        gestureInput.sampleFrame(sample);
+        baselineInput.sampleFrame(sample);
+        if (pullOut.event === 'fired') {
+          gestureInput.fireFlossGesture();
+          gestureFires++;
+        }
+
+        const gestureCmd = gestureInput.command(dt);
+        const baselineCmd = baselineInput.command(dt);
+        // Real non-tautological comparison between two independent QuestInput instances:
+        // ONLY fireFlossRequested may differ when FlossPull fires!
+        expect(gestureCmd.moveX).toBe(baselineCmd.moveX);
+        expect(gestureCmd.moveZ).toBe(baselineCmd.moveZ);
+        expect(gestureCmd.scrubHeld).toBe(baselineCmd.scrubHeld);
+        expect(gestureCmd.aimWorldPos).toEqual(baselineCmd.aimWorldPos);
+        expect(gestureCmd.fireRinseRequested).toBe(baselineCmd.fireRinseRequested);
+        expect(gestureCmd.fireDiscloseRequested).toBe(baselineCmd.fireDiscloseRequested);
+        expect(gestureCmd.brushSpeed).toBe(baselineCmd.brushSpeed);
+        expect(gestureCmd.fireFlossRequested).toBe(pullOut.event === 'fired');
+        expect(baselineCmd.fireFlossRequested).toBe(false);
 
         const cmd = assists.shape(gestureCmd, {
           session,
           headingRad: cabHeading,
           aim: null,
-          maxMove: 0.85,
-          rampLevel: 1,
+          maxMove: Math.hypot(gestureCmd.moveX, gestureCmd.moveZ) || 0.85,
+          rampLevel: gestureInput.rampLevel,
           knockedBack: false,
           dt,
         });

@@ -394,7 +394,7 @@ describe('F2: StrokeBrush six traces at 72 Hz and 90 Hz', () => {
       hand.z = i < 18 ? 0 : -0.1;
       brush.step(dt, t, hand, true, false, head);
     }
-    expect(Math.abs(brush.sway.z)).toBeGreaterThan(0.02);
+    expect(brush.sway.z).toBeLessThan(-0.02);
     expect(Math.abs(brush.sway.x)).toBeLessThan(1e-4);
   });
 });
@@ -490,44 +490,64 @@ describe('F3: Pull the floss (FlossPull, flossOffered, QuestInput latch, FlossSt
     expect(out.progress).toBe(1);
   });
 
-  it('QuestInput latches beginFlossGesture aim/dest through fireFlossGesture and suppresses Full speed while pulling', () => {
-    const input = new QuestInput();
-    input.setView('cab');
-    const squeezePad = {
-      axes: [0, 0, 0, 0],
-      buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === XR_BUTTON.squeeze, value: i === XR_BUTTON.squeeze ? 1 : 0 })),
-    };
-    const base = {
-      drive: squeezePad,
-      tool: null,
-      keys: null,
-      head: { x: 0, y: 1.5, z: 0 },
-      boardCentre: { x: 32, y: 0, z: 16 },
-      aim: { x: 31, z: 10.5 },
-      flossAim: { x: 31, z: 10.5 },
-      flossDest: { x: 33.8, z: 10.5 },
-      cabHeading: 0,
-      dt: 1 / 72,
-    };
+  it('QuestInput latches beginFlossGesture aim/dest through fireFlossGesture and keeps Full speed off until squeeze releases (hold & toggle)', () => {
+    for (const fullMode of ['hold', 'toggle'] as const) {
+      const input = new QuestInput();
+      input.setView('cab');
+      input.setFullSpeedMode(fullMode);
+      const squeezePad = {
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === XR_BUTTON.squeeze, value: i === XR_BUTTON.squeeze ? 1 : 0 })),
+      };
+      const releasedPad = {
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 6 }, () => ({ pressed: false, value: 0 })),
+      };
+      const base = {
+        drive: squeezePad,
+        tool: null,
+        keys: null,
+        head: { x: 0, y: 1.5, z: 0 },
+        boardCentre: { x: 32, y: 0, z: 16 },
+        aim: { x: 31, z: 10.5 },
+        flossAim: { x: 31, z: 10.5 },
+        flossDest: { x: 33.8, z: 10.5 },
+        cabHeading: 0,
+        dt: 1 / 72,
+      };
 
-    input.sampleFrame({ ...base, suppressFullSpeed: true });
-    expect(input.speedTier).toBe('cruise'); // left squeeze did NOT engage Full speed while pulling!
-    input.beginFlossGesture();
+      // Begin pull while left squeeze is held: Full speed stays off.
+      input.sampleFrame({ ...base, suppressFullSpeed: true });
+      expect(input.speedTier).toBe('cruise');
+      input.beginFlossGesture();
 
-    // Hand moves away during the pull so current aim becomes null.
-    input.sampleFrame({ ...base, aim: null, flossAim: null, flossDest: null, suppressFullSpeed: true });
-    input.fireFlossGesture();
-    const cmd = input.command(1 / 60);
-    expect(cmd.fireFlossRequested).toBe(true);
-    expect(cmd.aimWorldPos).toEqual({ x: 31, z: 10.5 });
-    expect(input.firedFlossDest).toEqual({ x: 33.8, z: 10.5 });
+      // Hand moves away during the pull so current aim becomes null; pull fires while squeeze is STILL held.
+      input.sampleFrame({ ...base, aim: null, flossAim: null, flossDest: null, suppressFullSpeed: true });
+      input.fireFlossGesture();
+      const cmd = input.command(1 / 60);
+      expect(cmd.fireFlossRequested).toBe(true);
+      expect(cmd.aimWorldPos).toEqual({ x: 31, z: 10.5 });
+      expect(input.firedFlossDest).toEqual({ x: 33.8, z: 10.5 });
 
-    // Cancel clears latched aim without firing.
-    input.sampleFrame(base);
-    input.beginFlossGesture();
-    input.cancelFlossGesture();
-    const afterCancel = input.command(1 / 60);
-    expect(afterCancel.fireFlossRequested).toBe(false);
+      // Frames AFTER fired with squeeze still down (even if suppressFullSpeed drops): Full speed MUST stay off!
+      input.sampleFrame({ ...base, drive: squeezePad, suppressFullSpeed: false });
+      expect(input.speedTier).toBe('cruise');
+      input.sampleFrame({ ...base, drive: squeezePad, suppressFullSpeed: false });
+      expect(input.speedTier).toBe('cruise');
+
+      // Release squeeze cleanly, then press again: Full speed works normally again.
+      input.sampleFrame({ ...base, drive: releasedPad, suppressFullSpeed: false });
+      expect(input.speedTier).toBe('cruise');
+      input.sampleFrame({ ...base, drive: squeezePad, suppressFullSpeed: false });
+      expect(input.speedTier).toBe('full');
+
+      // Cancel clears latched aim without firing.
+      input.sampleFrame(base);
+      input.beginFlossGesture();
+      input.cancelFlossGesture();
+      const afterCancel = input.command(1 / 60);
+      expect(afterCancel.fireFlossRequested).toBe(false);
+    }
   });
 
   it('FlossStrand stays within <= 2 draw calls and <= 1,000 triangles and cleans up after snap', () => {

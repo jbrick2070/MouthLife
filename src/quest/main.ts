@@ -879,6 +879,7 @@ const scrubFeel = new ScrubFeel();
 const gestures = new HandGestures();
 const driveGestureHand = createGestureHand();
 const toolGestureHand = createGestureHand();
+const absentGestureHand = createGestureHand();
 const gestureHeadScratch = createGestureHead();
 const flossPullScratch = createFlossPullResult();
 const strandAnchorScratch: Vec3 = { x: 0, y: 0, z: 0 };
@@ -3355,7 +3356,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const flossRes = gestures.floss.step(
       rawDt,
       renderNowSec,
-      driveGestureHand,
+      comfortPrefs.oneHanded ? absentGestureHand : driveGestureHand,
       toolGestureHand,
       gapOfferedNow,
       stickHolder,
@@ -3388,7 +3389,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.cabHeading = cab.heading;
         inputSampleScratch.dt = rawDt;
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
-        inputSampleScratch.suppressFullSpeed = gestures.floss.isPulling;
+        inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff;
         clock.sample(inputSampleScratch);
         if (flossRes.event === 'fired') {
           input.fireFlossGesture();
