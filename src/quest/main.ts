@@ -82,6 +82,7 @@ import {
   DASH_BUTTONS,
   type DashButtonId,
 } from './cockpit/cabDashButtons';
+import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
 import { controlNames, formatFirstRunPauseLine, type ControlNames } from './input/controlLabels';
 import {
   combineTwoHandPoke,
@@ -1113,6 +1114,8 @@ const inputRouter = new InputRouter();
 inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
 let lastRouted: RoutedInput = inputRouter.clear();
 const headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const stickPivotScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const leverPivotScratch: Vec3 = { x: 0, y: 0, z: 0 };
 
 // D3: Pre-allocated fingertip & controller-tip poke state for the 4 dash buttons and active overlay cards.
 const DASH_POKE_BOUNDS: readonly PokeBounds[] = DASH_BUTTON_ORDER.map((id) => ({
@@ -2529,6 +2532,17 @@ function startPrewarm(): void {
     });
     return;
   }
+  if (!vrCabModelsSettled()) {
+    // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
+    void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+    });
+    return;
+  }
+  const cabModels = vrCabModelsNow();
+  if (cabModels && !shell.controls.hasMeshyModels) {
+    shell.controls.attachModels(cabModels, shell.paint);
+  }
   const film = plaqueFilmTexture();
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
   const model = panelModel(city.session, city.mode, t);
@@ -2543,7 +2557,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : [])],
+    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : []), ...shell.controls.textures],
     current,
   }).then(
     (result) => {
@@ -2960,6 +2974,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headRefForHands = headRefScratch;
     }
     inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
+    if (inCab && presenting && !calibPending) {
+      shell.controls.stickGripPivotCab(stickPivotScratch);
+      shell.controls.leverGripPivotCab(leverPivotScratch);
+      inputRouter.setCabGrab(inCityPlay, cab.calib, stickPivotScratch, leverPivotScratch);
+    } else {
+      inputRouter.setCabGrab(false, null, null, null);
+    }
     // Input: the controllers and tracked hands in a session (transformed against the already-calibrated rig), keyboard always.
     // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
     // pose-dependent input so stale rig transforms or TableSteer's fallback bearing are never latched.
@@ -2971,6 +2992,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     lastRouted = routed;
     lastControllerCount = routed.controllerCount;
     lastSoloHand = routed.soloHand;
+    if (presenting && !life.isAway && haptics.enabled) {
+      if (routed.grab.stickNotch && routed.hapticDrive) {
+        pulseHoverPad(routed.hapticDrive, TUNING.gripNotchStrength.value, TUNING.gripNotchMs.value);
+      }
+      if (routed.grab.leverNotch && routed.hapticTool) {
+        pulseHoverPad(routed.hapticTool, TUNING.gripNotchStrength.value, TUNING.gripNotchMs.value);
+      }
+    }
     if (
       presenting &&
       !life.isAway &&
@@ -3440,11 +3469,17 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (held.forceScrub) scrubForStage = true;
         if (held.forceBite !== null) biteForStage = held.forceBite;
       }
-      if (inCab) shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotion);
+      const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
+      if (inCab) {
+        shell.controls.update(rawDt, input.stickHeld, input.scrubHeld || scrubForStage, biteForStage, renderNowSec, reducedMotion);
+        shell.controls.updateGloves(
+          presenting && calibReady ? lastRouted.grab.driveGlove : null,
+          presenting && calibReady ? lastRouted.grab.toolGlove : null,
+        );
+      }
       haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && !overlay.isOpen && scrubForStage, biteForStage);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
       // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
-      const calibReady = !(inCab ? cab.needsCalib : tablePose.needsCalib);
       const recenterLevel = recenterFade.frame(frameDt, calibReady);
       const fade = Math.max(viewSwitch.level, recenterLevel, cityTransition.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);

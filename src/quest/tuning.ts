@@ -277,6 +277,18 @@ export const TUNING = defineTuning({
     unit: 'cm',
     reason: 'Hand travel dead zone around the grab origin before the virtual stick tilts.',
   },
+  gripNotchStrength: {
+    default: 0.28,
+    range: [0.05, 0.8],
+    unit: 'gain',
+    reason: 'Haptic actuator strength for the virtual stick/lever grab, full-tilt, and release notches.',
+  },
+  gripNotchMs: {
+    default: 22,
+    range: [6, 60],
+    unit: 'ms',
+    reason: 'Haptic actuator pulse duration for virtual stick/lever grab notches.',
+  },
   // F2: hand brush strokes
   strokeCm: {
     default: 4,

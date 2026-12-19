@@ -54,13 +54,17 @@ describe('the controls\' mapping (G1.5)', () => {
   });
 });
 
-describe('the controls\' meshes (G1.5)', () => {
-  it('two moving meshes on the shell\'s rubber paint, drawn with the shell, the boots in the merged shell', () => {
+describe('the controls\' meshes (G1.5 + D4)', () => {
+  it('four meshes (stick, lever, and two separate hidden-by-default gloves) on the shell\'s rubber paint, the boots in the merged shell', () => {
     const shell = new CabShell();
     const c = shell.controls;
     expect(c.group.parent).toBe(shell.group);
-    expect(c.group.children).toEqual([c.stick, c.lever]);
-    for (const m of [c.stick, c.lever]) {
+    expect(c.group.children).toEqual([c.stick, c.lever, c.gloveDrive, c.gloveTool]);
+    expect(c.gloveDrive.name).toBe('cab-glove-drive');
+    expect(c.gloveTool.name).toBe('cab-glove-tool');
+    expect(c.gloveDrive.visible).toBe(false);
+    expect(c.gloveTool.visible).toBe(false);
+    for (const m of [c.stick, c.lever, c.gloveDrive, c.gloveTool]) {
       expect(m.material).toBe(shell.body.meshes.rubber.material);
       expect(m.renderOrder).toBe(-10);
       expect(m.frustumCulled).toBe(false);
@@ -93,17 +97,17 @@ describe('the controls\' meshes (G1.5)', () => {
     c.dispose();
   });
 
-  it('disposes its two geometries once and leaves the shared paint to its owner', () => {
+  it('disposes its four geometries once and leaves the shared paint to its owner', () => {
     const mat = new THREE.MeshBasicMaterial();
     const c = new CabControls(mat);
     const counts = new Map<object, number>();
-    for (const r of [c.stick.geometry, c.lever.geometry, mat] as THREE.EventDispatcher<{ dispose: object }>[]) {
+    for (const r of [c.stick.geometry, c.lever.geometry, c.gloveDrive.geometry, c.gloveTool.geometry, mat] as THREE.EventDispatcher<{ dispose: object }>[]) {
       counts.set(r, 0);
       r.addEventListener('dispose', () => counts.set(r, counts.get(r)! + 1));
     }
     c.dispose();
     c.dispose();
-    expect([...counts.values()]).toEqual([1, 1, 0]);
+    expect([...counts.values()]).toEqual([1, 1, 1, 1, 0]);
   });
 });
 

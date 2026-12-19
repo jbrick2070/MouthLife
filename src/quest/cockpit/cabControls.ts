@@ -1,25 +1,32 @@
-// G1.5: a stubby drive stick on the left of the shelf and a scrub lever on the right, each with a chunky
-// mitten glove on it (docs/quest-cockpit.md §3, "Hands"). Nothing is grabbed: they show what the cab is
-// doing. The stick tilts with the left thumbstick; the lever follows the scrub action (held or not),
-// eased over about 80 ms, and goes back to rest when scrub is let go or its controller is lost (the input
-// reads every held control fresh each frame). The gloves stay as they are on their controls.
-//
-// Each control is one moving mesh (its shaft, knob or handle, and its glove merged, colours per vertex)
-// on the shell's rubber paint, fixed to the cab's frame, so it never swims. Their rubber boots on the
-// shelf are raw parts that join the merged shell. Both stand well out to the sides: from the seat they
-// are about 50° off the nose, clear of the bristles, the patch where they meet the street and the cards.
+// G1.5 + D4: HYDRA-1's drive stick, scrub lever, and separate hand-following pilot gloves
+// (docs/quest-cockpit.md §3, docs/vr-sprint-plan.md D4, docs/vr-patches/NOTE-models.md).
+// - The stick and lever stand on the shelf posts (`CONTROLS`) without baked gloves, staying > 36 deg
+//   off the nose at every tilt.
+// - Two separate glove meshes (`cab-glove-drive`, `cab-glove-tool`) live in `CabControls.group`,
+//   hidden whenever no hand/controller pose exists, following the player's hands in cab metres,
+//   fading smoothly via `gloveAlpha`, and snapping onto the stick knob or lever handle when grabbed.
+// - Procedural geometries are built synchronously for Node/vitest and instant boot; `attachModels()`
+//   upgrades all four meshes to the Meshy 7.5 baked models (`vr_cab_stick`, `vr_cab_lever`,
+//   `vr_cab_glove`) on shared `CabPaint` matcap+map materials (0 extra WebGL shader programs).
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
+import type { Vec3 } from '../rig';
 import { leverRattleRad } from '../scrubFeel';
+import type { CabPaint } from './cabMaterials';
 import type { PiecesByKind } from './cabParts';
 import { ease } from './comfort';
+import { buildPropGeometry, type VrCabModelSet } from './vrCabModels';
 
 /** Where the controls stand on the shelf (cab frame, metres): each one's pivot. */
 export const CONTROLS = {
   stick: { x: -0.4, y: -0.5, z: -0.34 },
   lever: { x: 0.4, y: -0.5, z: -0.34 },
+  /** Height of the stick grip centre above its shelf pivot, metres. */
+  stickGripY: 0.108,
+  /** Height of the lever T-bar grip centre above its shelf pivot, metres. */
+  leverGripY: 0.122,
   /** The stick's tilt at full travel, degrees (each axis). */
   stickTiltDeg: 18,
   /** The lever at rest (leaning ahead) and pulled to its stop (toward the seat), degrees about x. */
@@ -29,7 +36,7 @@ export const CONTROLS = {
   settleSec: 0.08,
 } as const;
 
-/** The glove's colour: HYDRA-1's trim. */
+/** The glove's fallback colour: HYDRA-1's trim. */
 export const GLOVE_COLOR = HYDRA_COLORS.trim;
 
 /** The stick's tilt for a thumbstick reading (x right, y down = pulled back), radians about x and z, written into `out`. */
@@ -71,8 +78,8 @@ function capsule(radius: number, length: number, from: THREE.Vector3, to: THREE.
 }
 
 /**
- * A mitten glove round a grip point (control-local), the wrist toward the seat: a palm (a squashed
- * sphere), a fat finger capsule over the top, the thumb on the inner side, and the cuff.
+ * Fallback procedural mitten glove round a grip point (local origin at palm centre, fingers -z, wrist +z).
+ * `inner`: +1 for a left hand (thumb on +x), -1 for a right hand (thumb on -x).
  */
 export function gloveGeometry(at: THREE.Vector3, inner: 1 | -1): THREE.BufferGeometry[] {
   const v = (x: number, y: number, z: number) => new THREE.Vector3(at.x + x, at.y + y, at.z + z);
@@ -105,24 +112,51 @@ function mergeParts(parts: { geometry: THREE.BufferGeometry; color: number }[]):
   return merged;
 }
 
-/** The stick, pivot at the origin: its shaft, knob and a glove on the knob (`inner`: +1 left hand, -1 right hand). */
-export function stickGeometry(inner: 1 | -1 = 1): THREE.BufferGeometry {
+/** The stick without a glove, pivot at the origin: shaft, cyan collar, and knob. */
+export function stickGeometry(): THREE.BufferGeometry {
   const knob = new THREE.Vector3(0, 0.105, 0);
   return mergeParts([
     { geometry: new THREE.CylinderGeometry(0.009, 0.012, 0.1, 10).translate(0, 0.05, 0), color: HYDRA_COLORS.strut },
+    { geometry: new THREE.CylinderGeometry(0.013, 0.013, 0.012, 12).translate(0, 0.086, 0), color: HYDRA_COLORS.trim },
     { geometry: new THREE.SphereGeometry(0.02, 12, 8).translate(knob.x, knob.y, knob.z), color: HYDRA_COLORS.hull },
-    ...gloveGeometry(knob.clone().add(new THREE.Vector3(0, 0.012, 0)), inner).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
   ]);
 }
 
-/** The lever, pivot at the origin: its arm, the handle across its top and a glove on the handle (`inner`: -1 right hand, +1 left hand). */
-export function leverGeometry(inner: 1 | -1 = -1): THREE.BufferGeometry {
+/** The lever without a glove, pivot at the origin: arm and horizontal T-bar handle. */
+export function leverGeometry(): THREE.BufferGeometry {
   const top = new THREE.Vector3(0, 0.12, 0);
   return mergeParts([
     { geometry: new THREE.CylinderGeometry(0.008, 0.011, 0.12, 10).translate(0, 0.06, 0), color: HYDRA_COLORS.trim },
     { geometry: new THREE.CylinderGeometry(0.012, 0.012, 0.07, 12).rotateZ(Math.PI / 2).translate(top.x, top.y, top.z), color: HYDRA_COLORS.hull },
-    ...gloveGeometry(top.clone().add(new THREE.Vector3(0, 0.01, 0)), inner).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
   ]);
+}
+
+/** Standalone fallback glove geometry (origin at palm grip centre, fingers -z, wrist +z). */
+export function standaloneGloveGeometry(inner: 1 | -1): THREE.BufferGeometry {
+  return mergeParts(
+    gloveGeometry(new THREE.Vector3(0, 0, 0), inner).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
+  );
+}
+
+/** Meshy 7.5 stick geometry scaled into cab metres (12.8 cm tall, pivot at y = 0). */
+function buildMeshyStickGeometry(models: VrCabModelSet): THREE.BufferGeometry {
+  return buildPropGeometry(models.stick, { scaleX: 0.128, scaleY: 0.128, scaleZ: 0.128, offsetY: 0 });
+}
+
+/** Meshy 7.5 lever geometry scaled into cab metres (13.0 cm tall, 9.5 cm wide T-bar, pivot at y = 0). */
+function buildMeshyLeverGeometry(models: VrCabModelSet): THREE.BufferGeometry {
+  return buildPropGeometry(models.lever, { scaleX: 0.102, scaleY: 0.13, scaleZ: 0.112, offsetY: 0 });
+}
+
+/** Meshy 7.5 glove geometry scaled to real 15.5 cm length, centred at palm grip (`inner: 1` left, `-1` right). */
+function buildMeshyGloveGeometry(models: VrCabModelSet, inner: 1 | -1): THREE.BufferGeometry {
+  return buildPropGeometry(models.glove, {
+    scaleX: 0.155,
+    scaleY: 0.155,
+    scaleZ: 0.155,
+    offsetY: -0.036,
+    mirrorX: inner === -1,
+  });
 }
 
 /** The controls as shown now (for the test hook): the stick's tilt and the lever's pull, degrees and 0..1. */
@@ -131,10 +165,22 @@ export interface ControlState {
   lever: { level: number; deg: number };
 }
 
+/** One glove's cab-frame pose input for `CabControls.updateGloves` (zero allocations). */
+export interface GlovePoseInput {
+  readonly visible: boolean;
+  readonly snapped: boolean;
+  readonly alpha: number;
+  readonly position: Readonly<Vec3>;
+  readonly forward: Readonly<Vec3>;
+  readonly up: Readonly<Vec3>;
+}
+
 export class CabControls {
   readonly group = new THREE.Group();
   readonly stick: THREE.Mesh;
   readonly lever: THREE.Mesh;
+  readonly gloveDrive: THREE.Mesh;
+  readonly gloveTool: THREE.Mesh;
   private readonly tilt = { x: 0, y: 0 };
   /** The stick's turn this frame (scratch, so a frame builds no object). */
   private readonly tiltNow = { rx: 0, rz: 0 };
@@ -142,19 +188,36 @@ export class CabControls {
   private rattleRad = 0;
   private leftHanded = false;
   private disposed = false;
+  private models: VrCabModelSet | null = null;
+  private ownedTextures: THREE.Texture[] = [];
+  private gloveDriveMat: THREE.MeshMatcapMaterial | null = null;
+  private gloveToolMat: THREE.MeshMatcapMaterial | null = null;
+
+  // Scratch objects for zero-alloc glove placement.
+  private readonly basisRight = new THREE.Vector3();
+  private readonly basisUp = new THREE.Vector3();
+  private readonly basisBack = new THREE.Vector3();
+  private readonly basisMat = new THREE.Matrix4();
+  private readonly snapLocal = new THREE.Vector3();
 
   /** `material`: the shell's rubber paint (vertex colours); shared, so the paint disposes it. */
   constructor(material: THREE.Material, renderOrder = -10) {
     this.group.name = 'cab-controls';
-    this.stick = new THREE.Mesh(stickGeometry(1), material);
+    this.stick = new THREE.Mesh(stickGeometry(), material);
     this.stick.name = 'cab-stick';
-    this.lever = new THREE.Mesh(leverGeometry(-1), material);
+    this.lever = new THREE.Mesh(leverGeometry(), material);
     this.lever.name = 'cab-lever';
+    this.gloveDrive = new THREE.Mesh(standaloneGloveGeometry(1), material);
+    this.gloveDrive.name = 'cab-glove-drive';
+    this.gloveDrive.visible = false;
+    this.gloveTool = new THREE.Mesh(standaloneGloveGeometry(-1), material);
+    this.gloveTool.name = 'cab-glove-tool';
+    this.gloveTool.visible = false;
     const S = CONTROLS.stick;
     const L = CONTROLS.lever;
     this.stick.position.set(S.x, S.y, S.z);
     this.lever.position.set(L.x, L.y, L.z);
-    for (const m of [this.stick, this.lever]) {
+    for (const m of [this.stick, this.lever, this.gloveDrive, this.gloveTool]) {
       m.renderOrder = renderOrder;
       m.frustumCulled = false;
       this.group.add(m);
@@ -166,9 +229,74 @@ export class CabControls {
     return this.leftHanded;
   }
 
+  get hasMeshyModels(): boolean {
+    return this.models !== null;
+  }
+
+  /** Baked Meshy textures currently attached (for prewarm upload, 0 mid-play uploads). */
+  get textures(): readonly THREE.Texture[] {
+    return this.ownedTextures;
+  }
+
   /**
-   * Swaps the drawn stick and scrub lever between left and right shelf posts and mirrors their gloves
-   * so thumbs stay on the inner side (`CONTROLS` itself does not change).
+   * Upgrades stick, lever, and both gloves to the Meshy 7.5 baked models on `CabPaint` matcap+map
+   * materials (sharing `cab-paint-gloss`'s prewarmed shader program: 0 extra WebGL programs).
+   */
+  attachModels(models: VrCabModelSet, paint: CabPaint): void {
+    if (this.disposed || this.models === models) return;
+    this.models = models;
+    this.ownedTextures = [];
+    if (models.stickTexture) this.ownedTextures.push(models.stickTexture);
+    if (models.leverTexture) this.ownedTextures.push(models.leverTexture);
+    if (models.gloveTexture) this.ownedTextures.push(models.gloveTexture);
+
+    const oldStick = this.stick.geometry;
+    const oldLever = this.lever.geometry;
+    const oldGloveD = this.gloveDrive.geometry;
+    const oldGloveT = this.gloveTool.geometry;
+
+    this.stick.geometry = buildMeshyStickGeometry(models);
+    this.lever.geometry = buildMeshyLeverGeometry(models);
+    this.gloveDrive.geometry = buildMeshyGloveGeometry(models, this.leftHanded ? -1 : 1);
+    this.gloveTool.geometry = buildMeshyGloveGeometry(models, this.leftHanded ? 1 : -1);
+    oldStick.dispose();
+    oldLever.dispose();
+    oldGloveD.dispose();
+    oldGloveT.dispose();
+
+    this.stick.material = paint.material('satin', 0xffffff, { vertexColors: true, map: models.stickTexture });
+    this.lever.material = paint.material('satin', 0xffffff, { vertexColors: true, map: models.leverTexture });
+    const gDriveMat = paint.material('satin', 0xffffff, { vertexColors: true, map: models.gloveTexture });
+    gDriveMat.transparent = true;
+    gDriveMat.opacity = 1;
+    const gToolMat = paint.material('satin', 0xffffff, { vertexColors: true, map: models.gloveTexture });
+    gToolMat.transparent = true;
+    gToolMat.opacity = 1;
+    this.gloveDriveMat = gDriveMat;
+    this.gloveToolMat = gToolMat;
+    this.gloveDrive.material = gDriveMat;
+    this.gloveTool.material = gToolMat;
+  }
+
+  /** Writes the stick's resting grip centre in cab metres (for D4 grab distance checks). */
+  stickGripPivotCab(out: Vec3): Vec3 {
+    out.x = this.stick.position.x;
+    out.y = this.stick.position.y + CONTROLS.stickGripY;
+    out.z = this.stick.position.z;
+    return out;
+  }
+
+  /** Writes the lever's resting grip centre in cab metres (for D4 grab distance checks). */
+  leverGripPivotCab(out: Vec3): Vec3 {
+    out.x = this.lever.position.x;
+    out.y = this.lever.position.y + CONTROLS.leverGripY;
+    out.z = this.lever.position.z;
+    return out;
+  }
+
+  /**
+   * Swaps the drawn stick and scrub lever between left and right shelf posts and mirrors the two
+   * separate glove meshes so thumbs stay on the inner side (`CONTROLS` itself does not change).
    */
   setHanded(left: boolean): void {
     if (this.disposed || left === this.leftHanded) return;
@@ -177,17 +305,24 @@ export class CabControls {
     const L = left ? CONTROLS.stick : CONTROLS.lever;
     this.stick.position.set(S.x, S.y, S.z);
     this.lever.position.set(L.x, L.y, L.z);
-    const oldStick = this.stick.geometry;
-    const oldLever = this.lever.geometry;
-    this.stick.geometry = stickGeometry(left ? -1 : 1);
-    this.lever.geometry = leverGeometry(left ? 1 : -1);
-    oldStick.dispose();
-    oldLever.dispose();
+    const oldDrive = this.gloveDrive.geometry;
+    const oldTool = this.gloveTool.geometry;
+    const driveInner: 1 | -1 = left ? -1 : 1;
+    const toolInner: 1 | -1 = left ? 1 : -1;
+    if (this.models) {
+      this.gloveDrive.geometry = buildMeshyGloveGeometry(this.models, driveInner);
+      this.gloveTool.geometry = buildMeshyGloveGeometry(this.models, toolInner);
+    } else {
+      this.gloveDrive.geometry = standaloneGloveGeometry(driveInner);
+      this.gloveTool.geometry = standaloneGloveGeometry(toolInner);
+    }
+    oldDrive.dispose();
+    oldTool.dispose();
   }
 
   /**
-   * One frame: the stick eases toward the thumbstick, the lever toward held (1) or rest (0), and
-   * while plaque is coming off (`bite > 0`, normal motion) the lever rattles gently at 25 Hz (±1.5°).
+   * One frame: the stick eases toward the thumbstick (or grabbed stick), the lever toward held (1)
+   * or rest (0), and while plaque is coming off (`bite > 0`, normal motion) the lever rattles gently at 25 Hz (±1.5°).
    */
   update(
     dt: number,
@@ -205,6 +340,59 @@ export class CabControls {
     this.apply();
   }
 
+  /**
+   * Places the two separate pilot gloves in cab metres (zero allocations):
+   * - Hidden when no hand/controller pose exists or `alpha <= 0.01`.
+   * - Snapped cleanly onto the tilted stick knob / lever T-bar while grabbed.
+   * - Following the tracked hand palm or controller grip pose freely otherwise.
+   */
+  updateGloves(drive: GlovePoseInput | null, tool: GlovePoseInput | null): void {
+    this.placeGlove(this.gloveDrive, this.gloveDriveMat, drive, this.stick, CONTROLS.stickGripY);
+    this.placeGlove(this.gloveTool, this.gloveToolMat, tool, this.lever, CONTROLS.leverGripY);
+  }
+
+  private placeGlove(
+    mesh: THREE.Mesh,
+    mat: THREE.MeshMatcapMaterial | null,
+    pose: GlovePoseInput | null,
+    control: THREE.Mesh,
+    gripY: number,
+  ): void {
+    if (!pose || !pose.visible || pose.alpha <= 0.01) {
+      mesh.visible = false;
+      return;
+    }
+    mesh.visible = true;
+    if (mat) {
+      const a = Math.max(0, Math.min(1, pose.alpha));
+      if (Math.abs(mat.opacity - a) > 1e-3) mat.opacity = a;
+    }
+    if (pose.snapped) {
+      control.updateMatrix();
+      this.snapLocal.set(0, gripY + 0.012, 0).applyMatrix4(control.matrix);
+      mesh.position.copy(this.snapLocal);
+      mesh.rotation.copy(control.rotation);
+      return;
+    }
+    mesh.position.set(pose.position.x, pose.position.y, pose.position.z);
+    // Build orthonormal hand frame: fingers forward (-Z), dorsal up (+Y), right = forward x up.
+    this.basisBack.set(-pose.forward.x, -pose.forward.y, -pose.forward.z);
+    if (this.basisBack.lengthSq() < 1e-6) this.basisBack.set(0, 0, 1);
+    else this.basisBack.normalize();
+    this.basisUp.set(pose.up.x, pose.up.y, pose.up.z);
+    if (this.basisUp.lengthSq() < 1e-6) this.basisUp.set(0, 1, 0);
+    else this.basisUp.normalize();
+    this.basisRight.crossVectors(this.basisUp, this.basisBack);
+    if (this.basisRight.lengthSq() < 1e-6) {
+      this.basisRight.set(1, 0, 0);
+    } else {
+      this.basisRight.normalize();
+    }
+    this.basisUp.crossVectors(this.basisBack, this.basisRight).normalize();
+    this.basisMat.makeBasis(this.basisRight, this.basisUp, this.basisBack);
+    mesh.quaternion.setFromRotationMatrix(this.basisMat);
+  }
+
   private apply(): void {
     const t = stickTilt(this.tilt.x, this.tilt.y, this.tiltNow);
     this.stick.rotation.set(t.rx, 0, t.rz);
@@ -216,11 +404,13 @@ export class CabControls {
     return { stickDeg: { x: d(this.stick.rotation.x), z: d(this.stick.rotation.z) }, lever: { level: this.pull, deg: d(this.lever.rotation.x) } };
   }
 
-  /** Releases the two geometries (the material is the paint's). */
+  /** Releases all four geometries once (the shared/painted materials belong to `CabPaint`). */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
     this.stick.geometry.dispose();
     this.lever.geometry.dispose();
+    this.gloveDrive.geometry.dispose();
+    this.gloveTool.geometry.dispose();
   }
 }

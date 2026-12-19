@@ -443,24 +443,24 @@ describe('D1: CabControls.setHanded swaps stick, lever, and glove thumbs while k
     expect(c.isLeftHanded).toBe(false);
     expect(c.stick.position.x).toBeCloseTo(CONTROLS.stick.x);
     expect(c.lever.position.x).toBeCloseTo(CONTROLS.lever.x);
-    // Right-handed: stick has left glove (thumb +x -> centroid > 0), lever has right glove (thumb -x -> centroid < 0).
-    expect(centroidX(c.stick)).toBeGreaterThan(0);
-    expect(centroidX(c.lever)).toBeLessThan(0);
+    // D4: Gloves are separate meshes; right-handed drive glove is left hand (thumb +x -> centroid > 0), tool glove is right hand (thumb -x -> centroid < 0).
+    expect(centroidX(c.gloveDrive)).toBeGreaterThan(0);
+    expect(centroidX(c.gloveTool)).toBeLessThan(0);
 
-    const origStickGeo = c.stick.geometry;
-    const origLeverGeo = c.lever.geometry;
+    const origDriveGloveGeo = c.gloveDrive.geometry;
+    const origToolGloveGeo = c.gloveTool.geometry;
     let origDisposed = 0;
-    origStickGeo.addEventListener('dispose', () => origDisposed++);
-    origLeverGeo.addEventListener('dispose', () => origDisposed++);
+    origDriveGloveGeo.addEventListener('dispose', () => origDisposed++);
+    origToolGloveGeo.addEventListener('dispose', () => origDisposed++);
 
     c.setHanded(true);
     expect(c.isLeftHanded).toBe(true);
     expect(origDisposed).toBe(2);
     expect(c.stick.position.x).toBeCloseTo(CONTROLS.lever.x);
     expect(c.lever.position.x).toBeCloseTo(CONTROLS.stick.x);
-    // Left-handed: stick on right has right glove (centroid < 0), lever on left has left glove (centroid > 0).
-    expect(centroidX(c.stick)).toBeLessThan(0);
-    expect(centroidX(c.lever)).toBeGreaterThan(0);
+    // Left-handed: drive glove on right is right hand (centroid < 0), tool glove on left is left hand (centroid > 0).
+    expect(centroidX(c.gloveDrive)).toBeLessThan(0);
+    expect(centroidX(c.gloveTool)).toBeGreaterThan(0);
     // CONTROLS constants remain untouched.
     expect(CONTROLS.stick.x).toBe(-0.4);
     expect(CONTROLS.lever.x).toBe(0.4);

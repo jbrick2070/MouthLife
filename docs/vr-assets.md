@@ -9,15 +9,16 @@ the owner's own account, to make the files. The app works offline with no accoun
 
 | What | Made with | Licence and terms |
 |---|---|---|
-| The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
+| The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
 | Street props (`props/`) | See its own `LICENSES.md` | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) | A picture of plaque (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made its tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the picture ships, no model |
 | Crystals, water, sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
-The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, and this batch
-(up to all the credits on the account) on 2026-12-17. Meshy's terms also say: do not post these models to
+The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
+(up to all the credits on the account) on 2026-12-17, and VR-exclusive Meshy 7.5 models (`src/quest/assets/vr/`,
+per `docs/vr-patches/NOTE-models.md`) on 2026-12-18. Meshy's terms also say: do not post these models to
 its community pages (that makes them CC0), and anything left on its servers is deleted after three days,
-so the sources are kept here.
+so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and the finished files are kept here.
 
 ## From source to shipped file
 
@@ -44,6 +45,12 @@ so the sources are kept here.
 | `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
+| `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
+| `vr/vr_cab_glove.webp` | 128,974 | `3da3aa8f24250805200f2556caa7e55572183960e6e2f99c0f5df9c9cabe1ded` |
+| `vr/vr_cab_lever.mlp` | 25,624 | `9cf95fc2cd2559703fa6f8d3a990212343c8be842442c7021e0495d4e5858a6e` |
+| `vr/vr_cab_lever.webp` | 43,918 | `144471190dcef00124a322fd8b9677e9924cbbb8aae0a64cb0556181a577f7b` |
+| `vr/vr_cab_stick.mlp` | 22,572 | `892271f46892ba00642721516812175b06df5e995da22dbee3c6e50dece0e54b` |
+| `vr/vr_cab_stick.webp` | 26,570 | `ad1040282a2dea7a149f45ec7a952c6c352d7e955735be025b89bf2f3c6d2dc4` |
 
 Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` (the generated picture) and `plaque_film.png`
 (512 by 512; red and green are the normal, blue the height). To pack it again:
@@ -108,6 +115,16 @@ text, letters, logos or brands, for all ages, five-pointed stars only).
 | `tooth_incisor` | `01a28369-97f1-73a6-aad4-da7aa8b459f2` | one human upper front incisor tooth crown, smooth pearly white enamel with soft rounded edges, a faint translucent biting edge and gentle vertical ridges, standing upright with the biting edge up, cut off flat at the bottom | `4e4353e2f74123e0b73e22dc8386af988704e3ee95430091b1abe673a535307d` |
 | `tooth_molar` | `01a28369-aff6-73d1-a35f-91875c6b443c` | one human molar tooth crown, smooth pearly white enamel with four rounded cusps and softly carved grooves on top, standing upright with the chewing side up, cut off flat at the bottom | `64514c79e90ca5d8b8171df8124dbafff6a4d4e14d0d5474959776fbfb689cc1` |
 | `tooth_premolar` | `01a2836a-e046-7277-b8fc-c1210927335a` | one human premolar tooth crown, smooth pearly white enamel with two rounded cusps and a soft groove between them on top, standing upright with the chewing side up, cut off flat at the bottom | `c140f0db3454a2030a5df3797fc4463ea43b9711a1eeec25ef0be2cdf552befa` |
+
+### VR-exclusive models (`src/quest/assets/vr/`, 2026-12-18, Meshy 7.5 Pro, 30 credits each)
+
+Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-18\`, SHA-256 verified before local deletion, per `docs/vr-patches/NOTE-models.md`). Shipped `.mlp` + `.webp` files are decimated and baked in Blender 5.2 via `finish_prop.py` and packed with `scripts/quest/convertProps.mjs`.
+
+| Model | Meshy task | Prompt | Raw GLB SHA-256 |
+|---|---|---|---|
+| `vr_cab_glove` | `01a28bd0-cc5e-761c-99ed-dc4850b27bba` | a chunky glossy friendly pilot glove for a tooth-cleaning submarine (left hand, relaxed ready grip pose, turquoise teal cuff, bright cyan and pearly white articulated shell, coral accent trim) | `032e7ea72f884e346a3098f77023db57c383e8ec82a87af9c34607a3638952fa` |
+| `vr_cab_lever` | `01a28bd0-cc4c-7487-817c-22860eef4faf` | a chunky glossy spacecraft scrub throttle T-bar lever on a round cyan collar and teal stalk, smooth pearly white ergonomic handle with subtle grip ridges and coral accent end-caps | `f57bc32b96a824cfe9cd2423cbc51861be41be36a57c41457e28867f4c2863d1` |
+| `vr_cab_stick` | `01a28bd0-cc46-7268-8917-6cf0968497c0` | a chunky glossy spacecraft control joystick with dark slate fluted stalk, bright cyan ring collar, smooth pearly white ergonomic dome grip knob with teal trim band | `822ac149bf783b1a046d9e34327e4659f934590800fb496984a5cafc45f1bd03` |
 
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.
