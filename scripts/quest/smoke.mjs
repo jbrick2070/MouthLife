@@ -2992,7 +2992,7 @@ async function cabHillChecks(page, label) {
   const seen = inView.filter((i) => !gHits[i]);
   // Only the parts out in front (the nose, the boom and the brush head's collar, the dash's shelf and
   // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button'];
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,

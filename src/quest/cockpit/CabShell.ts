@@ -18,7 +18,7 @@ import { CabPaint } from './cabMaterials';
 import { CabControls, controlPieces } from './cabControls';
 import { CabLamps, lampPieces } from './cabLamps';
 import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
-import { pauseButtonPieces } from './cabPauseButton';
+import { dashButtonPieces } from './cabDashButtons';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
 
@@ -148,7 +148,7 @@ export class CabShell {
         buildBinnacle(D),
         lampPieces(),
         controlPieces(),
-        pauseButtonPieces(D.topY),
+        dashButtonPieces(D.topY),
       ),
       paint,
       SHELL_ORDER,

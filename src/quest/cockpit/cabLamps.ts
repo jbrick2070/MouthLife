@@ -28,7 +28,14 @@ import { wrapAngle } from '../rig';
 import { SYNERGY_LIGHT_COUNT, synergyLitCount } from '../scrubFeel';
 import type { PiecesByKind } from './cabParts';
 import { BINNACLE, GOAL_CARD, cardMatrix, gaugeHoodTop, onCard } from './cabParts';
-import { PAUSE_BUTTON, pausePictogramGeometry, pausePictogramHex } from './cabPauseButton';
+import {
+  DASH_BUTTON_ORDER,
+  DASH_BUTTONS,
+  dashButtonHex,
+  dashButtonPictogramGeometry,
+  type DashButtonId,
+} from './cabDashButtons';
+import { PAUSE_BUTTON } from './cabPauseButton';
 import { ease } from './comfort';
 import { fivePointStar, fivePointStarShape } from './fivePointStar';
 
@@ -361,6 +368,14 @@ export interface PauseLampState {
   centreCab: THREE.Vector3;
 }
 
+export interface DashButtonLampState {
+  near: boolean;
+  pressed: boolean;
+  ready: boolean;
+  colorHex: number;
+  centreCab: THREE.Vector3;
+}
+
 /** What the lamps show now (for the test hook): each lamp's colour (sRGB hex) and halo, the flashes so far. */
 export interface LampState {
   colors: Record<LampName, number>;
@@ -370,6 +385,7 @@ export interface LampState {
   flashes: number;
   needle: NeedleState;
   pause: PauseLampState;
+  buttons: Record<DashButtonId, DashButtonLampState>;
 }
 
 export class CabLamps {
@@ -407,12 +423,24 @@ export class CabLamps {
   private needleLastVisible = false;
   private readonly needleColor = new THREE.Color();
   private readonly needleV = new THREE.Vector3();
-  /** C3: illuminated "||" pause pictogram embedded in `emissive` (0 extra draw calls). */
-  private readonly pauseRange: { start: number; count: number };
+  /** C3 + D3: illuminated dash button pictograms (`pause`, `dye`, `surge`, `map`) embedded in `emissive` (0 extra draws). */
+  private readonly buttonRanges: Record<DashButtonId, { start: number; count: number }>;
+  private readonly buttonState: Record<DashButtonId, { near: boolean; pressed: boolean; ready: boolean; lastHex: number }> = {
+    pause: { near: false, pressed: false, ready: true, lastHex: -1 },
+    dye: { near: false, pressed: false, ready: true, lastHex: -1 },
+    surge: { near: false, pressed: false, ready: false, lastHex: -1 },
+    map: { near: false, pressed: false, ready: true, lastHex: -1 },
+  };
+  private readonly pauseLampInput = {
+    near: false,
+    pressed: false,
+    ready: true,
+    paused: false,
+    highlighted: false,
+  };
   private pausePaused = false;
   private pauseHighlighted = false;
-  private pauseLastHex = -1;
-  private readonly pauseColor = new THREE.Color();
+  private readonly buttonColor = new THREE.Color();
   private flashAtSec = -Infinity;
   private sealFlashAtSec = -Infinity;
   private flashes = 0;
@@ -471,17 +499,20 @@ export class CabLamps {
     start += nCount;
     ready.push(needleGeo);
 
-    // C3: append the illuminated "||" pause pictogram inside the same emissive mesh (0 extra draw calls).
-    const rawPause = pausePictogramGeometry();
-    const pauseGeo = rawPause.index ? rawPause.toNonIndexed() : rawPause;
-    if (pauseGeo !== rawPause) rawPause.dispose();
-    for (const a of Object.keys(pauseGeo.attributes)) if (a !== 'position') pauseGeo.deleteAttribute(a);
-    pauseGeo.clearGroups();
-    const pCount = pauseGeo.getAttribute('position').count;
-    pauseGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pCount * 3), 3));
-    this.pauseRange = { start, count: pCount };
-    start += pCount;
-    ready.push(pauseGeo);
+    // C3 + D3: append all 4 dash button pictograms (`pause`, `dye`, `surge`, `map`) inside `emissive` (0 extra draw calls).
+    this.buttonRanges = {} as Record<DashButtonId, { start: number; count: number }>;
+    for (const id of DASH_BUTTON_ORDER) {
+      const rawBtn = dashButtonPictogramGeometry(id);
+      const btnGeo = rawBtn.index ? rawBtn.toNonIndexed() : rawBtn;
+      if (btnGeo !== rawBtn) rawBtn.dispose();
+      for (const a of Object.keys(btnGeo.attributes)) if (a !== 'position') btnGeo.deleteAttribute(a);
+      btnGeo.clearGroups();
+      const bCount = btnGeo.getAttribute('position').count;
+      btnGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(bCount * 3), 3));
+      this.buttonRanges[id] = { start, count: bCount };
+      start += bCount;
+      ready.push(btnGeo);
+    }
 
     const merged = mergeGeometries(ready, false);
     for (const g of ready) g.dispose();
@@ -590,6 +621,14 @@ export class CabLamps {
   setPauseState(paused: boolean, highlighted = false): void {
     this.pausePaused = paused;
     this.pauseHighlighted = highlighted;
+  }
+
+  /** D3: updates poke proximity (`near`), press (`pressed`), and readiness (`ready`, e.g. Surge full) for one dash button. */
+  setButtonState(id: DashButtonId, near: boolean, pressed: boolean, ready = true): void {
+    const slot = this.buttonState[id];
+    slot.near = near;
+    slot.pressed = pressed;
+    slot.ready = ready;
   }
 
   /** Turns the star gold for FLASH_SEC from now (Surge full, district sealed). */
@@ -742,16 +781,24 @@ export class CabLamps {
       dirty = true;
     }
 
-    // C3: update the illuminated "||" pause pictogram only when its state changes.
-    const pauseHex = pausePictogramHex(this.pausePaused, this.pauseHighlighted);
-    if (pauseHex !== this.pauseLastHex) {
-      this.pauseLastHex = pauseHex;
-      this.pauseColor.setHex(pauseHex);
-      const { start, count } = this.pauseRange;
-      for (let i = 0; i < count; i++) {
-        colour.setXYZ(start + i, this.pauseColor.r, this.pauseColor.g, this.pauseColor.b);
+    // C3 + D3: update all 4 illuminated dash button pictograms only when their hex changes (zero allocations).
+    this.pauseLampInput.near = this.buttonState.pause.near;
+    this.pauseLampInput.pressed = this.buttonState.pause.pressed;
+    this.pauseLampInput.paused = this.pausePaused;
+    this.pauseLampInput.highlighted = this.pauseHighlighted;
+    for (let b = 0; b < DASH_BUTTON_ORDER.length; b++) {
+      const id = DASH_BUTTON_ORDER[b];
+      const slot = this.buttonState[id];
+      const hex = id === 'pause' ? dashButtonHex('pause', this.pauseLampInput) : dashButtonHex(id, slot);
+      if (hex !== slot.lastHex) {
+        slot.lastHex = hex;
+        this.buttonColor.setHex(hex);
+        const { start, count } = this.buttonRanges[id];
+        for (let i = 0; i < count; i++) {
+          colour.setXYZ(start + i, this.buttonColor.r, this.buttonColor.g, this.buttonColor.b);
+        }
+        dirty = true;
       }
-      dirty = true;
     }
 
     for (let k = 0; k < BEACON_SLOTS; k++) {
@@ -812,8 +859,50 @@ export class CabLamps {
       pause: {
         paused: this.pausePaused,
         highlighted: this.pauseHighlighted,
-        colorHex: pausePictogramHex(this.pausePaused, this.pauseHighlighted),
+        colorHex: dashButtonHex('pause', {
+          near: this.buttonState.pause.near,
+          pressed: this.buttonState.pause.pressed,
+          ready: true,
+          paused: this.pausePaused,
+          highlighted: this.pauseHighlighted,
+        }),
         centreCab: PAUSE_BUTTON.centre.clone(),
+      },
+      buttons: {
+        pause: {
+          near: this.buttonState.pause.near,
+          pressed: this.buttonState.pause.pressed,
+          ready: true,
+          colorHex: dashButtonHex('pause', {
+            near: this.buttonState.pause.near,
+            pressed: this.buttonState.pause.pressed,
+            ready: true,
+            paused: this.pausePaused,
+            highlighted: this.pauseHighlighted,
+          }),
+          centreCab: DASH_BUTTONS.pause.centre.clone(),
+        },
+        dye: {
+          near: this.buttonState.dye.near,
+          pressed: this.buttonState.dye.pressed,
+          ready: this.buttonState.dye.ready,
+          colorHex: dashButtonHex('dye', this.buttonState.dye),
+          centreCab: DASH_BUTTONS.dye.centre.clone(),
+        },
+        surge: {
+          near: this.buttonState.surge.near,
+          pressed: this.buttonState.surge.pressed,
+          ready: this.buttonState.surge.ready,
+          colorHex: dashButtonHex('surge', this.buttonState.surge),
+          centreCab: DASH_BUTTONS.surge.centre.clone(),
+        },
+        map: {
+          near: this.buttonState.map.near,
+          pressed: this.buttonState.map.pressed,
+          ready: this.buttonState.map.ready,
+          colorHex: dashButtonHex('map', this.buttonState.map),
+          centreCab: DASH_BUTTONS.map.centre.clone(),
+        },
       },
     };
   }

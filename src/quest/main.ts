@@ -76,7 +76,24 @@ import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
 import { firstRunPauseLine, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
+import {
+  cabTipToDashButtonLocal,
+  DASH_BUTTON_ORDER,
+  DASH_BUTTONS,
+  type DashButtonId,
+} from './cockpit/cabDashButtons';
 import { controlNames, formatFirstRunPauseLine, type ControlNames } from './input/controlLabels';
+import {
+  combineTwoHandPoke,
+  createFingerOwnership,
+  createPokeResult,
+  createPokeState,
+  createSharedButtonPoke,
+  pokeStep,
+  resetFingerOwnership,
+  resetPokeState,
+  type PokeBounds,
+} from './input/poke';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
@@ -1095,6 +1112,98 @@ const inputRouter = new InputRouter();
 inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
 let lastRouted: RoutedInput = inputRouter.clear();
 const headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
+
+// D3: Pre-allocated fingertip & controller-tip poke state for the 4 dash buttons and active overlay cards.
+const DASH_POKE_BOUNDS: readonly PokeBounds[] = DASH_BUTTON_ORDER.map((id) => ({
+  halfW: DASH_BUTTONS[id].radius,
+  halfH: DASH_BUTTONS[id].radius,
+  maxDepthM: DASH_BUTTONS[id].pressDepthM,
+}));
+const dashPokeLeft = DASH_BUTTON_ORDER.map(() => createPokeState());
+const dashPokeRight = DASH_BUTTON_ORDER.map(() => createPokeState());
+const dashPokeShared = DASH_BUTTON_ORDER.map(() => createSharedButtonPoke());
+const dashPokeOwnLeft = createFingerOwnership();
+const dashPokeOwnRight = createFingerOwnership();
+const dashPokeResLeft = createPokeResult();
+const dashPokeResRight = createPokeResult();
+const cardPokeLeft = createPokeState();
+const cardPokeRight = createPokeState();
+const cardPokeOwnLeft = createFingerOwnership();
+const cardPokeOwnRight = createFingerOwnership();
+const cardPokeShared = createSharedButtonPoke();
+const cardPokeResLeft = createPokeResult();
+const cardPokeResRight = createPokeResult();
+const pokeWorldTipLeft = new THREE.Vector3();
+const pokeWorldTipRight = new THREE.Vector3();
+const pokeCabTipLeft = new THREE.Vector3();
+const pokeCabTipRight = new THREE.Vector3();
+const pokeLocalScratch = { x: 0, y: 0, z: 0 };
+const pokeCardLocalXYLeft = { x: 0, y: 0 };
+const pokeCardLocalXYRight = { x: 0, y: 0 };
+const pokeCardHalfSizeScratch = { halfW: 0, halfH: 0 };
+const pokeCardRayScratch: AimRay = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 } };
+let pendingPokeDye = false;
+let pendingPokeSurge = false;
+
+function resetAllPokeState(): void {
+  for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
+    resetPokeState(dashPokeLeft[i]);
+    resetPokeState(dashPokeRight[i]);
+    dashPokeShared[i].wasHeld = false;
+    dashPokeShared[i].near = false;
+    dashPokeShared[i].pressed = false;
+    dashPokeShared[i].justPressed = false;
+    dashPokeShared[i].justReleased = false;
+    dashPokeShared[i].depthM = 0;
+  }
+  resetFingerOwnership(dashPokeOwnLeft);
+  resetFingerOwnership(dashPokeOwnRight);
+  resetPokeState(cardPokeLeft);
+  resetPokeState(cardPokeRight);
+  resetFingerOwnership(cardPokeOwnLeft);
+  resetFingerOwnership(cardPokeOwnRight);
+  cardPokeShared.wasHeld = false;
+  cardPokeShared.near = false;
+  cardPokeShared.pressed = false;
+  cardPokeShared.justPressed = false;
+  cardPokeShared.justReleased = false;
+  cardPokeShared.depthM = 0;
+  pendingPokeDye = false;
+  pendingPokeSurge = false;
+}
+
+function handsActiveIn(routed: RoutedInput): boolean {
+  return routed.modality === 'hands' || routed.hands.left.tracked || routed.hands.right.tracked;
+}
+
+function computePokeTipWorld(
+  side: 'left' | 'right',
+  routed: RoutedInput,
+  out: THREE.Vector3,
+): boolean {
+  const hand = side === 'left' ? routed.hands.left : routed.hands.right;
+  if (hand.tracked && hand.indexTip.valid) {
+    out.set(hand.indexTip.position.x, hand.indexTip.position.y, hand.indexTip.position.z);
+    out.applyMatrix4(rig.matrixWorld);
+    return true;
+  }
+  const rp = inputRouter.getPrefs();
+  let grip = null;
+  if (rp.oneHanded) {
+    grip = routed.soloHand === side ? routed.grips.tool : null;
+  } else {
+    const isTool = side === rp.hand;
+    grip = isTool ? routed.grips.tool : routed.grips.drive;
+  }
+  if (!grip) return false;
+  const offsetWorld = TUNING.pokeControllerTipM.value * Math.max(1e-4, rig.scale.x);
+  out.set(
+    grip.position.x + grip.forward.x * offsetWorld,
+    grip.position.y + grip.forward.y * offsetWorld,
+    grip.position.z + grip.forward.z * offsetWorld,
+  );
+  return true;
+}
 input.drive.base = comfortPrefs.speed;
 input.turnMode = comfortPrefs.turnMode;
 input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed);
@@ -1177,6 +1286,7 @@ function onReferenceSpaceReset(): void {
   recenterFade.trigger();
   input.releaseAll();
   inputRouter.releaseLatches();
+  resetAllPokeState();
   life.onPresentingFrame(false);
   syncPause();
   if (finaleSession.isActive) {
@@ -1778,7 +1888,7 @@ function currentOverlayPlacement(): { x: number; y: number; z: number } {
 
 function attachOverlayToActiveView(): void {
   if (viewSwitch.view === 'cab') {
-    overlayCard.attachToCab(cabFrame);
+    overlayCard.attachToCab(cabFrame, handsActiveIn(lastRouted));
   } else {
     overlayCard.attachToRoom(room, currentOverlayPlacement());
   }
@@ -2142,6 +2252,7 @@ function onSessionEnd(ended?: XRSession): void {
     testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
   }
   inputRouter.resetSession();
+  resetAllPokeState();
   pointerRays.hide();
   syncPause();
   clock.restart();
@@ -2642,7 +2753,16 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
   flossStepStateScratch.flossCooldown = session.flossCooldown;
   flossStepStateScratch.zipping = session.probeZip !== null;
   flossStepStateScratch.knockedBack = knockedBack;
-  const step = flossStepCommand(take(stepCmdScratch), input.firedFlossDest, flossStepStateScratch, flossStepOutScratch);
+  const rawCmd = take(stepCmdScratch);
+  if (pendingPokeDye) {
+    rawCmd.fireDiscloseRequested = true;
+    pendingPokeDye = false;
+  }
+  if (pendingPokeSurge) {
+    rawCmd.fireRinseRequested = true;
+    pendingPokeSurge = false;
+  }
+  const step = flossStepCommand(rawCmd, input.firedFlossDest, flossStepStateScratch, flossStepOutScratch);
   let cmd = step.command;
   // The help at the gaps between teeth (cabAssists.ts): it only shapes the player's own command.
   if (viewSwitch.view === 'cab' && session.isRunning() && !overlay.isOpen) {
@@ -2939,12 +3059,99 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     } else {
       haptics.frame(rawDt, null, null);
     }
+    // D3: Fingertip & controller-tip poke for the 4 physical dash buttons (Pause, Dye, Surge, Map).
+    let hasLeftPokeTip = false;
+    let hasRightPokeTip = false;
+    let dashPokePause = false;
+    let dashPokeMap = false;
+    if (presenting && !presentingAway && !calibPending) {
+      hasLeftPokeTip = computePokeTipWorld('left', routed, pokeWorldTipLeft);
+      hasRightPokeTip = computePokeTipWorld('right', routed, pokeWorldTipRight);
+    }
+    if (inCab && presenting && !presentingAway && !calibPending && !finaleSession.isActive) {
+      cabFrame.updateWorldMatrix(true, false);
+      if (hasLeftPokeTip) cabFrame.worldToLocal(pokeCabTipLeft.copy(pokeWorldTipLeft));
+      if (hasRightPokeTip) cabFrame.worldToLocal(pokeCabTipRight.copy(pokeWorldTipRight));
+      const surgeReady = session.surgeMeter >= 100;
+      const rearmM = TUNING.pokeRearmM.value;
+      for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
+        const id: DashButtonId = DASH_BUTTON_ORDER[i];
+        const bounds = DASH_POKE_BOUNDS[i];
+        let leftTipForBtn: { x: number; y: number; z: number } | null = null;
+        if (hasLeftPokeTip) {
+          cabTipToDashButtonLocal(id, pokeCabTipLeft, pokeLocalScratch);
+          if (dashPokeOwnLeft.lockedButton === i && pokeLocalScratch.z >= rearmM) {
+            dashPokeOwnLeft.lockedButton = -1;
+          }
+          if (dashPokeOwnLeft.lockedButton === -1 || dashPokeOwnLeft.lockedButton === i) {
+            leftTipForBtn = pokeLocalScratch;
+          }
+        }
+        pokeStep(dashPokeLeft[i], leftTipForBtn, bounds, rawDt, dashPokeResLeft);
+        if (dashPokeResLeft.justPressed) dashPokeOwnLeft.lockedButton = i;
+
+        let rightTipForBtn: { x: number; y: number; z: number } | null = null;
+        if (hasRightPokeTip) {
+          cabTipToDashButtonLocal(id, pokeCabTipRight, pokeLocalScratch);
+          if (dashPokeOwnRight.lockedButton === i && pokeLocalScratch.z >= rearmM) {
+            dashPokeOwnRight.lockedButton = -1;
+          }
+          if (dashPokeOwnRight.lockedButton === -1 || dashPokeOwnRight.lockedButton === i) {
+            rightTipForBtn = pokeLocalScratch;
+          }
+        }
+        pokeStep(dashPokeRight[i], rightTipForBtn, bounds, rawDt, dashPokeResRight);
+        if (dashPokeResRight.justPressed) dashPokeOwnRight.lockedButton = i;
+
+        const shared = combineTwoHandPoke(dashPokeShared[i], dashPokeResLeft, dashPokeResRight);
+        const ready = id === 'surge' ? surgeReady : true;
+        shell.lamps.setButtonState(id, !overlay.isOpen && shared.near, !overlay.isOpen && shared.pressed, ready);
+        if (shared.justPressed && !overlay.isOpen && !cityTransition.isActive) {
+          if (id === 'pause') {
+            dashPokePause = true;
+            haptics.pulseUiTap();
+          } else if (id === 'dye') {
+            pendingPokeDye = true;
+            haptics.pulseUiTap();
+          } else if (id === 'surge' && surgeReady) {
+            pendingPokeSurge = true;
+            haptics.pulseUiTap();
+          } else if (id === 'map') {
+            dashPokeMap = true;
+            haptics.pulseUiTap();
+          }
+        }
+      }
+      if (!hasLeftPokeTip) resetFingerOwnership(dashPokeOwnLeft);
+      if (!hasRightPokeTip) resetFingerOwnership(dashPokeOwnRight);
+    } else {
+      for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
+        resetPokeState(dashPokeLeft[i]);
+        resetPokeState(dashPokeRight[i]);
+        dashPokeShared[i].wasHeld = false;
+        dashPokeShared[i].near = false;
+        dashPokeShared[i].pressed = false;
+        dashPokeShared[i].justPressed = false;
+        dashPokeShared[i].justReleased = false;
+        const id = DASH_BUTTON_ORDER[i];
+        shell.lamps.setButtonState(id, false, false, id === 'surge' ? session.surgeMeter >= 100 : true);
+      }
+      resetFingerOwnership(dashPokeOwnLeft);
+      resetFingerOwnership(dashPokeOwnRight);
+    }
+
     // View actions, once a frame: snap/smooth turn in the cab; Y (M) starts the map switch; holding the
     // centred left stick down opens the in-VR Pause card.
     const acts = input.takeViewActions(viewActionsScratch);
     cab.smoothTurnRate = 0;
     // (While a card is open the sticks are not read, so this only ever opens one; B/Y closes it.)
-    if (!presentingAway && (acts.menu || routed.pauseRequest) && !cityTransition.isActive && !finaleSession.isActive && !overlay.isOpen) {
+    if (
+      !presentingAway &&
+      (acts.menu || routed.pauseRequest || dashPokePause) &&
+      !cityTransition.isActive &&
+      !finaleSession.isActive &&
+      !overlay.isOpen
+    ) {
       overlay.openPause(0.25, presenting);
     }
     // Turning and the map: not under a card, nor behind a finale (it has the stage, and the cab stays put).
@@ -2961,7 +3168,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       input.setCabHeading(cab.heading);
       if (!session.probeZip && !aim && session.probeSpeed < 0.25) session.probeFacingRad = cab.heading;
     }
-    if (acts.map && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) {
+    if ((acts.map || dashPokeMap) && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) {
       input.holdUntilNeutral();
       inputRouter.releaseLatches();
     }
@@ -3033,7 +3240,95 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
-    const cardRay = selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
+    // D3: Place cab cards at fingertip reach (0.65 m) when hands are in use, scaled to preserve apparent size.
+    if (inCab && overlay.isOpen && !finaleSession.isActive) {
+      const wantReach = handsActiveIn(routed);
+      if (overlayCard.isCabReachMode !== wantReach) {
+        overlayCard.attachToCab(cabFrame, wantReach);
+      }
+    }
+
+    // D3: Fingertip & controller-tip direct poke on open overlay cards (shared pokeStep, zero OverlayController edits).
+    let pokeCardRay: AimRay | null = null;
+    let cardPokeJustPressed = false;
+    if (overlay.isOpen && presenting && !presentingAway && !calibPending) {
+      const metresPerWorldUnit = 1 / Math.max(1e-4, rig.scale.x);
+      const cardRearmM = TUNING.pokeRearmM.value;
+      let leftHitIdx = -1;
+      let rightHitIdx = -1;
+      if (
+        hasLeftPokeTip &&
+        overlayCard.worldTipToPokeSpace(
+          pokeWorldTipLeft,
+          metresPerWorldUnit,
+          pokeCardLocalXYLeft,
+          pokeLocalScratch,
+          pokeCardHalfSizeScratch,
+        )
+      ) {
+        const hitL = overlayCard.hitTestLocal(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y);
+        leftHitIdx = hitL ? hitL.buttonIndex : -1;
+        if (cardPokeOwnLeft.lockedButton >= 0 && pokeLocalScratch.z >= cardRearmM) {
+          cardPokeOwnLeft.lockedButton = -1;
+        }
+        const allowedL =
+          leftHitIdx >= 0 && (cardPokeOwnLeft.lockedButton === -1 || cardPokeOwnLeft.lockedButton === leftHitIdx);
+        pokeStep(cardPokeLeft, allowedL ? pokeLocalScratch : null, pokeCardHalfSizeScratch, rawDt, cardPokeResLeft);
+        if (cardPokeResLeft.justPressed) cardPokeOwnLeft.lockedButton = leftHitIdx;
+      } else {
+        pokeStep(cardPokeLeft, null, pokeCardHalfSizeScratch, rawDt, cardPokeResLeft);
+        resetFingerOwnership(cardPokeOwnLeft);
+      }
+      if (
+        hasRightPokeTip &&
+        overlayCard.worldTipToPokeSpace(
+          pokeWorldTipRight,
+          metresPerWorldUnit,
+          pokeCardLocalXYRight,
+          pokeLocalScratch,
+          pokeCardHalfSizeScratch,
+        )
+      ) {
+        const hitR = overlayCard.hitTestLocal(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y);
+        rightHitIdx = hitR ? hitR.buttonIndex : -1;
+        if (cardPokeOwnRight.lockedButton >= 0 && pokeLocalScratch.z >= cardRearmM) {
+          cardPokeOwnRight.lockedButton = -1;
+        }
+        const allowedR =
+          rightHitIdx >= 0 && (cardPokeOwnRight.lockedButton === -1 || cardPokeOwnRight.lockedButton === rightHitIdx);
+        pokeStep(cardPokeRight, allowedR ? pokeLocalScratch : null, pokeCardHalfSizeScratch, rawDt, cardPokeResRight);
+        if (cardPokeResRight.justPressed) cardPokeOwnRight.lockedButton = rightHitIdx;
+      } else {
+        pokeStep(cardPokeRight, null, pokeCardHalfSizeScratch, rawDt, cardPokeResRight);
+        resetFingerOwnership(cardPokeOwnRight);
+      }
+      const sharedCardPoke = combineTwoHandPoke(cardPokeShared, cardPokeResLeft, cardPokeResRight);
+      const activeRight = (cardPokeResRight.pressed || cardPokeResRight.phase === 'near') && rightHitIdx >= 0;
+      const activeLeft = (cardPokeResLeft.pressed || cardPokeResLeft.phase === 'near') && leftHitIdx >= 0;
+      if (activeRight) {
+        overlayCard.writeNormalRayAt(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y, pokeCardRayScratch);
+        pokeCardRay = pokeCardRayScratch;
+      } else if (activeLeft) {
+        overlayCard.writeNormalRayAt(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y, pokeCardRayScratch);
+        pokeCardRay = pokeCardRayScratch;
+      }
+      if (sharedCardPoke.justPressed && pokeCardRay) {
+        cardPokeJustPressed = true;
+        haptics.pulseUiTap();
+      }
+    } else {
+      resetPokeState(cardPokeLeft);
+      resetPokeState(cardPokeRight);
+      resetFingerOwnership(cardPokeOwnLeft);
+      resetFingerOwnership(cardPokeOwnRight);
+      cardPokeShared.wasHeld = false;
+      cardPokeShared.near = false;
+      cardPokeShared.pressed = false;
+      cardPokeShared.justPressed = false;
+      cardPokeShared.justReleased = false;
+    }
+
+    const cardRay = pokeCardRay ?? selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
     overlayStepLevelsScratch.a = buttonDown(routed.tool, XR_BUTTON.primary);
     overlayStepLevelsScratch.b = buttonDown(routed.tool, XR_BUTTON.secondary);
     overlayStepLevelsScratch.x = buttonDown(routed.drive, XR_BUTTON.primary);
@@ -3041,7 +3336,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepLevelsScratch.trigger =
       buttonDown(routed.tool, XR_BUTTON.trigger) ||
       buttonDown(routed.drive, XR_BUTTON.trigger) ||
-      routed.handSelect;
+      routed.handSelect ||
+      cardPokeJustPressed;
     overlayStepLevelsScratch.stickY =
       Math.abs(routed.drive?.axes[3] ?? 0) >= Math.abs(routed.tool?.axes[3] ?? 0)
         ? (routed.drive?.axes[3] ?? 0)

@@ -8,6 +8,7 @@ import type { AimRay } from '../cockpit/reticle';
 import type { TextSizePref } from '../comfortPrefs';
 import { vrTextKey } from '../i18n/vrText';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
+import { TUNING } from '../tuning';
 import { drawCitiesCard } from './cards/citiesCard';
 import { drawPauseCard, type PauseButtonSpec } from './cards/pauseCard';
 import { drawSettingsCard } from './cards/settingsCard';
@@ -29,6 +30,8 @@ export const OVERLAY_CARD = {
   px: UI_CARD.px,
   py: UI_CARD.py,
   cabDistance: 1.56,
+  /** Reachable distance when hands are in use (< 0.70 m); scaled so apparent size matches cabDistance (D3). */
+  reachDistance: 0.65,
   cabBelowDeg: 5,
   sanctuaryDistance: 1.88,
 } as const;
@@ -123,6 +126,9 @@ export class OverlayCard {
   private readonly localOrigin = new THREE.Vector3();
   private readonly localDir = new THREE.Vector3();
   private readonly localTarget = new THREE.Vector3();
+  private readonly scaleScratch = new THREE.Vector3();
+  private readonly hitScratch: OverlayHit = { u: 0, v: 0, buttonIndex: -1 };
+  private cabReachMode = false;
 
   constructor(anisotropy = 8, nowMs: () => number = () => performance.now()) {
     this.nowMs = nowMs;
@@ -208,12 +214,20 @@ export class OverlayCard {
     return true;
   }
 
-  attachToCab(cabFrame: THREE.Object3D): void {
+  attachToCab(cabFrame: THREE.Object3D, reachMode = false): void {
     if (this.mesh.parent !== cabFrame) cabFrame.add(this.mesh);
     this.setCardRenderOrder(CARD_OVER_FADES_ORDER);
-    placeFacingEye(this.mesh, OVERLAY_CARD.cabDistance, 0, OVERLAY_CARD.cabBelowDeg);
-    this.mesh.scale.setScalar(0.84);
+    this.cabReachMode = reachMode;
+    const dist = reachMode ? TUNING.cardReachM.value : OVERLAY_CARD.cabDistance;
+    const scale = 0.84 * (dist / OVERLAY_CARD.cabDistance);
+    placeFacingEye(this.mesh, dist, 0, OVERLAY_CARD.cabBelowDeg);
+    this.mesh.scale.setScalar(scale);
     this.snapYaw = true;
+  }
+
+  /** Whether the cab card is currently placed at fingertip reach distance (`cardReachM`). */
+  get isCabReachMode(): boolean {
+    return this.cabReachMode;
   }
 
   attachToRoom(room: THREE.Object3D, placement: PanelPlacement): void {
@@ -281,6 +295,76 @@ export class OverlayCard {
     this.texture.needsUpdate = true;
   }
 
+  /**
+   * Hit-tests an unscaled card-local (x, y) point (within `[-width/2..width/2, -height/2..height/2]`)
+   * against the active hit rects (D3). Returns a reused scratch hit object or null when outside.
+   */
+  hitTestLocal(localX: number, localY: number): OverlayHit | null {
+    if (!this.mesh.visible) return null;
+    const hw = OVERLAY_CARD.width * 0.5;
+    const hh = OVERLAY_CARD.height * 0.5;
+    if (localX < -hw || localX > hw || localY < -hh || localY > hh) return null;
+    const u = (localX + hw) / OVERLAY_CARD.width;
+    const v = 1 - (localY + hh) / OVERLAY_CARD.height;
+    const px = u * OVERLAY_CARD.px;
+    const py = v * OVERLAY_CARD.py;
+    let buttonIndex = -1;
+    for (let i = 0; i < this.hitRects.length; i++) {
+      const r = this.hitRects[i];
+      if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
+        buttonIndex = i;
+        break;
+      }
+    }
+    this.hitScratch.u = u;
+    this.hitScratch.v = v;
+    this.hitScratch.buttonIndex = buttonIndex;
+    return this.hitScratch;
+  }
+
+  /**
+   * Projects a world-space tip point into card-local coordinates:
+   * - `outLocalXY` receives unscaled card coordinates for `hitTestLocal(x, y)`.
+   * - `outMetricTip` receives coordinates in real headset metres (+z in front of card face) for `pokeStep`.
+   * Returns the metric half-size `{ halfW, halfH }` of the card in `outHalfSize`, or false if hidden.
+   */
+  worldTipToPokeSpace(
+    worldTip: { readonly x: number; readonly y: number; readonly z: number },
+    metresPerWorldUnit: number,
+    outLocalXY: { x: number; y: number },
+    outMetricTip: { x: number; y: number; z: number },
+    outHalfSize: { halfW: number; halfH: number },
+  ): boolean {
+    if (!this.mesh.visible) return false;
+    this.mesh.updateWorldMatrix(true, false);
+    this.invMatrix.copy(this.mesh.matrixWorld).invert();
+    this.localOrigin.set(worldTip.x, worldTip.y, worldTip.z).applyMatrix4(this.invMatrix);
+    this.mesh.getWorldScale(this.scaleScratch);
+    const localToMetres = this.scaleScratch.x * metresPerWorldUnit;
+    outLocalXY.x = this.localOrigin.x;
+    outLocalXY.y = this.localOrigin.y;
+    outMetricTip.x = this.localOrigin.x * localToMetres;
+    outMetricTip.y = this.localOrigin.y * localToMetres;
+    outMetricTip.z = this.localOrigin.z * localToMetres;
+    outHalfSize.halfW = OVERLAY_CARD.width * 0.5 * localToMetres;
+    outHalfSize.halfH = OVERLAY_CARD.height * 0.5 * localToMetres;
+    return true;
+  }
+
+  /** Builds a world-space aim ray perpendicular to the card face passing through `(localX, localY)`. */
+  writeNormalRayAt(localX: number, localY: number, outRay: AimRay): void {
+    this.mesh.updateWorldMatrix(true, false);
+    this.localOrigin.set(localX, localY, 0.2).applyMatrix4(this.mesh.matrixWorld);
+    this.localTarget.set(localX, localY, 0).applyMatrix4(this.mesh.matrixWorld);
+    this.localDir.subVectors(this.localTarget, this.localOrigin).normalize();
+    outRay.origin.x = this.localOrigin.x;
+    outRay.origin.y = this.localOrigin.y;
+    outRay.origin.z = this.localOrigin.z;
+    outRay.direction.x = this.localDir.x;
+    outRay.direction.y = this.localDir.y;
+    outRay.direction.z = this.localDir.z;
+  }
+
   hitTest(ray: AimRay | null): OverlayHit | null {
     if (!ray || !this.mesh.visible) return null;
     this.mesh.updateWorldMatrix(true, false);
@@ -295,22 +379,8 @@ export class OverlayCard {
     if (t <= 0 || t > 8) return null;
     const hx = this.localOrigin.x + this.localDir.x * t;
     const hy = this.localOrigin.y + this.localDir.y * t;
-    const hw = OVERLAY_CARD.width * 0.5;
-    const hh = OVERLAY_CARD.height * 0.5;
-    if (hx < -hw || hx > hw || hy < -hh || hy > hh) return null;
-    const u = (hx + hw) / OVERLAY_CARD.width;
-    const v = 1 - (hy + hh) / OVERLAY_CARD.height;
-    const px = u * OVERLAY_CARD.px;
-    const py = v * OVERLAY_CARD.py;
-    let buttonIndex = -1;
-    for (let i = 0; i < this.hitRects.length; i++) {
-      const r = this.hitRects[i];
-      if (px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h) {
-        buttonIndex = i;
-        break;
-      }
-    }
-    return { u, v, buttonIndex };
+    const hit = this.hitTestLocal(hx, hy);
+    return hit ? { u: hit.u, v: hit.v, buttonIndex: hit.buttonIndex } : null;
   }
 
   showVictory(

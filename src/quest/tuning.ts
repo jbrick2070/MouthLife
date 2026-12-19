@@ -197,6 +197,55 @@ export const TUNING = defineTuning({
     unit: '1/m',
     reason: 'One-Euro filter speed slope that reduces lag during fast tracked hand movement.',
   },
+  // D3: fingertip & controller-tip poke, dash buttons, and reachable cards
+  pokeNearM: {
+    default: 0.05,
+    range: [0.02, 0.12],
+    unit: 'm',
+    reason: 'Front-side distance within which a poked button lights up as near.',
+  },
+  pokeReleaseM: {
+    default: 0.012,
+    range: [0.004, 0.03],
+    unit: 'm',
+    reason: 'Front-side pull-back distance that releases a pressed poke button.',
+  },
+  pokeRearmM: {
+    default: 0.03,
+    range: [0.015, 0.08],
+    unit: 'm',
+    reason: 'Front-side pull-back distance required to re-arm a poke button after release.',
+  },
+  pokeControllerTipM: {
+    default: 0.08,
+    range: [0.03, 0.16],
+    unit: 'm',
+    reason: 'Forward offset from controller grip pose to the virtual poke tip.',
+  },
+  cardReachM: {
+    default: 0.65,
+    range: [0.45, 0.9],
+    unit: 'm',
+    reason: 'Distance at which overlay cards open within fingertip reach when hands are in use.',
+  },
+  dashButtonY: {
+    default: -0.488,
+    range: [-0.54, -0.44],
+    unit: 'm',
+    reason: 'Vertical placement of physical dash buttons in cab metres below the calibrated eye.',
+  },
+  dashButtonZ: {
+    default: -0.31,
+    range: [-0.38, -0.27],
+    unit: 'm',
+    reason: 'Forward depth of physical dash buttons on the cab shelf in metres.',
+  },
+  dashButtonRadiusM: {
+    default: 0.026,
+    range: [0.018, 0.036],
+    unit: 'm',
+    reason: 'Tactile cap radius of each physical dash button in metres.',
+  },
   // D4: virtual stick & lever grab
   stickGrabCm: {
     default: 10,
@@ -437,6 +486,9 @@ export function applyTuneSearch(search: string, target: typeof TUNING = TUNING):
   }
   if (target.grabOpenCm.value < target.grabCloseCm.value + 0.5) {
     target.grabOpenCm.value = Math.min(target.grabOpenCm.range[1], target.grabCloseCm.value + 0.5);
+  }
+  if (target.pokeRearmM.value < target.pokeReleaseM.value + 0.005) {
+    target.pokeRearmM.value = Math.min(target.pokeRearmM.range[1], target.pokeReleaseM.value + 0.005);
   }
   if (target.stickFullTiltCm.value < target.stickDeadZoneCm.value + 0.5) {
     target.stickFullTiltCm.value = Math.min(target.stickFullTiltCm.range[1], target.stickDeadZoneCm.value + 0.5);
