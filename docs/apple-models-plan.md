@@ -657,3 +657,6 @@ every scene's subject are in `docs/scene-standard.md`.
 - `--finale-hold=` takes times below 0, for pictures of the flight.
 - The cosmic opening measures the free space above its card (`cosmicFreeBand`) and centres its subject there, filling it.
   On an iPad it stood too high before.
+- **Measured** on the owner's iPhone 16 Pro (`--frame-log`, whole endings of all five cities): 60 fps with nothing late after
+  the first moments, heat nominal; a few 33 ms frames only at the hand-back after 30 s, as before. Looked at on an iPad Pro
+  13-inch simulator, upright and sideways. **Not measured**: a real iPad, a medium-tier phone, the Mac.

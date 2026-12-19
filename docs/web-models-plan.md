@@ -168,6 +168,9 @@ The owner: the victory scenes should "start with a real close-up of the cities",
   appears 1.5 seconds in.
 - **Reduce Motion**: two still views of each landmark, with cuts. **Low quality**, or models that did not arrive: no flight,
   the show starts at 0 as before.
+- **Measured** on the Pixel 8a at top quality: 118 to 119 frames a second through the flight in four cities, 107 in Toronto,
+  and 117 to 119 in the skyline pass. The pause of 0.7 to 1.2 seconds while the stage is built, before the show begins, is
+  the same as without the flight (1.6 in Toronto, the first one of a fresh start).
 - **The Apple app** has the same: `FinaleTour.swift`, and `FinaleTourCities.swift` written by `scripts/finale-tour-native.ts`.
   Tests compare the numbers and 40 moments of the flight.
 - **The standard** for every scene's subject and where it sits: `docs/scene-standard.md`.
