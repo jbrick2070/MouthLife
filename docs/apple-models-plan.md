@@ -655,8 +655,11 @@ every scene's subject are in `docs/scene-standard.md`.
   `FinaleCityModels.buildTour` stands its city; `FinaleScene3D.flyTour` and `leadWithShip` move the camera and the ship.
 - `FinaleShowTime.lead`: the show begins that long before its time 0, where the song starts.
 - `--finale-hold=` takes times below 0, for pictures of the flight.
-- The cosmic opening measures the free space above its card (`cosmicFreeBand`) and centres its subject there, filling it.
-  On an iPad it stood too high before.
+- The cosmic opening measures the space its bar and card leave free (`cosmicFreeArea`) and centres its subject there,
+  filling it. On an iPad it stood too high before.
+- On a phone held sideways the story card now stands beside the scene, as in the browser. Under it, it hid the hardness
+  line-up. Long words scroll in it, and its buttons stay.
+- The ship's soft glow is a fifth as bright while the camera flies close behind it, here and on the web.
 - **Measured** on the owner's iPhone 16 Pro (`--frame-log`, whole endings of all five cities): 60 fps with nothing late after
   the first moments, heat nominal; a few 33 ms frames only at the hand-back after 30 s, as before. Looked at on an iPad Pro
   13-inch simulator, upright and sideways. **Not measured**: a real iPad, a medium-tier phone, the Mac.

@@ -300,7 +300,7 @@ public struct RootContentView: View {
                     onRestoreCode: { coordinator.activeSheet = .restoreCode },
                     mohsIndex: coordinator.cosmicMohsIndex,
                     onSelectMohs: { coordinator.selectCosmicMohs($0) },
-                    onFreeBand: { band in coordinator.sceneController.cosmicFreeBand.withLock { $0 = band } }
+                    onFreeArea: { area in coordinator.sceneController.cosmicFreeArea.withLock { $0 = area } }
                 )
                 .transition(.opacity)
 

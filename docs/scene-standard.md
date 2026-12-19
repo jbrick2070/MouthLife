@@ -21,7 +21,7 @@ is x, and focus on that." It holds on every platform: web, Android, Windows, iPh
 
 | Beat | Subject | Where | Checked by |
 |---|---|---|---|
-| 1 | The crystal | Middle of the space above the card | `brushCamera.test.ts`, `BrushCameraTests.swift` |
+| 1 | The crystal | Middle of the free space: above the card, or beside it on a phone held sideways | `brushCamera.test.ts`, `BrushCameraTests.swift` |
 | 2 | The hardness line-up | The same | The same |
 | 3 | Fluorapatite | The same | The same |
 | 4 | The Earth | The same | The same |
@@ -39,11 +39,11 @@ level, where the show starts at 0 with the flat drawing).
 | 1.3 to 5.5 | Fourth landmark | Middle | The same |
 | 5.5 to 7 | The ship, on the way to the skyline | Near the middle | Looked at |
 | 7 to 13.5 | The whole skyline, passing | Middle of the lower half, the fireworks in the sky over it | `finaleFraming.test.ts` |
-| 14 to 16.5 | The city's sign | Middle | The same |
-| 16.5 to 19.5 | The prize piece | Middle | The same |
-| 19.5 to 22 | The Starlight Sparkle, taking the piece | Middle | The same |
-| 22 to 26 | The mountain and the ship climbing it | Middle | The same |
-| 26 to 30 | The ring of teeth, and through it | Middle | The same |
+| 14 to 16.5 | The city's sign | Middle | The same (its width on an upright phone); its place looked at |
+| 16.5 to 19.5 | The prize piece | Middle | Looked at |
+| 19.5 to 22 | The Starlight Sparkle, taking the piece | Middle | Looked at |
+| 22 to 26 | The mountain and the ship climbing it | Middle, the summit in the top third | `finaleFraming.test.ts` (an upright phone) |
+| 26 to 30 | The ring of teeth, and through it | Middle | The same (an upright phone, from side to side) |
 
 | City | The four landmarks |
 |---|---|
@@ -54,6 +54,8 @@ level, where the show starts at 0 with the flat drawing).
 | Station Aurora | Module, astronaut, cupola, Skylab |
 
 ## The grand ending
+
+No test measures these yet; they are looked at.
 
 | Time | Subject | Where |
 |---|---|---|

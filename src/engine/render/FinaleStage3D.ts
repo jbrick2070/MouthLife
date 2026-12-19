@@ -1430,6 +1430,9 @@ function buildCoin(emblem: THREE.BufferGeometry, finish: MolarFinish, env: THREE
   return g;
 }
 
+/** How bright the ship's soft glow is. */
+const PROBE_GLOW = 0.45;
+
 export class FinaleStage3D {
   private renderer: THREE.WebGLRenderer | null = null;
 
@@ -1489,6 +1492,7 @@ export class FinaleStage3D {
   private lastH = 1;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 900);
+  private probeGlow: THREE.SpriteMaterial | null = null;
   private readonly shipAt = new THREE.Vector3();
   private readonly shipTurn = new THREE.Quaternion();
   private readonly shipUp = new THREE.Vector3(0, 1, 0);
@@ -1802,7 +1806,8 @@ export class FinaleStage3D {
     this.showShip(craft);
     const probeGlow = sprite(0x5eead4);
     probeGlow.scale.setScalar(3.4);
-    (probeGlow.material as THREE.SpriteMaterial).opacity = 0.45;
+    (probeGlow.material as THREE.SpriteMaterial).opacity = PROBE_GLOW;
+    this.probeGlow = probeGlow.material as THREE.SpriteMaterial;
     this.probe.add(craft, probeGlow);
     this.probe.visible = false;
     this.scene.add(this.probe);
@@ -2604,6 +2609,8 @@ export class FinaleStage3D {
     this.probe.position.lerp(this.shipAt, j);
     this.probe.scale.setScalar(this.probe.scale.x + (TOUR.ship.scale - this.probe.scale.x) * j);
     craft?.quaternion.slerp(this.shipTurn, j);
+    // this close its glow is only a hint
+    if (this.probeGlow) this.probeGlow.opacity = PROBE_GLOW * (1 - 0.8 * j);
     this.probe.visible = true;
   }
 
@@ -2614,6 +2621,7 @@ export class FinaleStage3D {
       return;
     }
     this.probe.visible = true;
+    if (this.probeGlow) this.probeGlow.opacity = PROBE_GLOW;
     const where = (q: { space: string; x: number; y: number }, at: number): Vec3 => {
       if (q.space === 'city') {
         const w = skylineWorld(q.x, q.y, 0);

@@ -482,6 +482,34 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
+    /// On a phone held sideways the story card takes the right half: each subject is in the middle of the rest, under
+    /// the bar, and no larger than it, the hardness line-up from side to side too.
+    func testArrivalBesideTheCard() {
+        for (aspect, free) in [(956.0 / 440, (x: 0.0, y: 0.14, width: 0.5, height: 0.86)), (667.0 / 375, (x: 0.0, y: 0.15, width: 0.5, height: 0.85))] {
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            let tanHalf = tan(fov * .pi / 360)
+            for (beat, tall, wide) in [(0, 5.4, 5.4), (1, 8.0, 14.4), (2, 6.8, 6.8), (3, 2 * GameConfig.earthBackdropRadius, 2 * GameConfig.earthBackdropRadius)] {
+                let band = BrushCamera.arrivalBand(width: free.width, height: free.height, aspect: aspect)
+                let plain = BrushCamera.arrivalCameraInBand(beat: beat, yaw: 0.2, portrait: false, band01: band, verticalFovDeg: fov, aspect: aspect)
+                let pose = BrushCamera.movedInPicture(
+                    plain, up: 0.5 - (free.y + free.height / 2), right: (free.x + free.width / 2 - 0.5) * aspect, verticalFovDeg: fov
+                )
+                // where the subject itself is in the picture, from the middle, in picture heights
+                let d = pose.look - pose.pos
+                let away = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+                let f = d / away
+                let side = SIMD3(-f.z, 0, f.x) / hypot(f.x, f.z)
+                let to = plain.look - pose.pos
+                let depth = to.x * f.x + to.y * f.y + to.z * f.z
+                let x = (to.x * side.x + to.z * side.z) / (depth * 2 * tanHalf)
+                XCTAssertEqual(x / aspect + 0.5, 0.25, accuracy: 0.02, "beat \(beat)")
+                XCTAssertLessThanOrEqual(tall / (2 * tanHalf * away), 0.9 * free.height + 1e-9, "beat \(beat)")
+                XCTAssertLessThanOrEqual(wide / (2 * tanHalf * away), free.width * aspect, "beat \(beat)")
+            }
+        }
+        XCTAssertEqual(BrushCamera.arrivalBand(width: 1, height: 0.7, aspect: 0.46), 0.7)
+    }
+
     func testStageAndScoreScreen() {
         let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true)
         assertVec(upright.pos, SIMD3(10, 7.03, 24.18))

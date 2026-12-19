@@ -406,12 +406,21 @@ public enum BrushCamera {
         return CameraPose(pos: at + offset * near, look: at)
     }
 
-    /// The pose moved so that what it looks at stands `up` picture heights above the middle of the picture.
-    public static func movedInPicture(_ pose: CameraPose, up: Double, verticalFovDeg: Double) -> CameraPose {
+    /// The pose moved so that what it looks at stands `up` picture heights above the middle of the picture, and `right`
+    /// picture heights to the right of it.
+    public static func movedInPicture(_ pose: CameraPose, up: Double, right: Double = 0, verticalFovDeg: Double) -> CameraPose {
         let d = pose.look - pose.pos
         let away = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
-        let drop = SIMD3<Double>(0, up * 2 * tan(verticalFovDeg * .pi / 360) * away, 0)
-        return CameraPose(pos: pose.pos - drop, look: pose.look - drop)
+        let height = 2 * tan(verticalFovDeg * .pi / 360) * away
+        let level = max(1e-9, (d.x * d.x + d.z * d.z).squareRoot())
+        let move = SIMD3<Double>(-d.z / level * right * height, up * height, d.x / level * right * height)
+        return CameraPose(pos: pose.pos - move, look: pose.look - move)
+    }
+
+    /// How much of the picture's height a subject may fill in a free space `size` (shares of the picture's width and
+    /// height): the hardness line-up is the widest, under twice as wide as it is tall.
+    public static func arrivalBand(width: Double, height: Double, aspect: Double) -> Double {
+        isPortrait(aspect: aspect) ? height : min(height, width * aspect * 0.55)
     }
 
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
