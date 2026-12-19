@@ -1,14 +1,16 @@
 /**
  * The camera's numbers (`brushCamera.ts`). Twin: `native-apple/Tests/MouthLifeCoreTests/BrushCameraTests.swift`
  * runs the same cases on the app's `BrushCamera.swift`, so both editions put the camera in the same
- * place. Change both test files together with both camera files. Two cases are the browser's alone:
- * the idle frame (the app has none) and "starts every quadrant zoomed out" (kept from the earlier web
- * tests; the app checks the same numbers through the brushing targets at each listed second).
+ * place. Change both test files together with both camera files. Three cases are the browser's alone:
+ * the idle frame (the app has none), arrival between the browser's panels, and "starts every quadrant
+ * zoomed out" (kept from the earlier web tests; the app checks the same numbers through the brushing
+ * targets at each listed second).
  */
 import { describe, expect, it } from 'vitest';
 import {
   advanceCameraClock,
   arrivalCamera,
+  arrivalCameraInBand,
   arrivalOrbitDrag,
   brushCameraTarget,
   brushContactLocal,
@@ -503,6 +505,30 @@ describe('the other screens', () => {
     }
     // the hardness line-up only slides sideways when turned
     closeVec(arrivalCamera(1, 0.5, true).pos, v(36.6384, 141.6, 37.068));
+  });
+
+  it("aims arrival at its subject and fills the space between the browser's panels", () => {
+    const fov = fovDeg(9 / 20);
+    const tan = Math.tan((fov * Math.PI) / 360);
+    const middles = [148, 146.9, 148, 110];
+    const tall = [5.4, 8, 6.8, 36];
+    for (const portrait of [true, false]) {
+      for (const beat of [0, 1, 2, 3]) {
+        const app = arrivalCamera(beat, 0.3, portrait);
+        for (const band of [0.3, 0.45, 0.6, 0.75]) {
+          const { pos, look } = arrivalCameraInBand(beat, 0.3, portrait, band, fov);
+          closeVec(look, v(32, middles[beat], 16));
+          // from the same side as the app sees it
+          const away = Math.hypot(pos.x - look.x, pos.y - look.y, pos.z - look.z);
+          const appAway = Math.hypot(app.pos.x - look.x, app.pos.y - look.y, app.pos.z - look.z);
+          expect((pos.x - look.x) / away).toBeCloseTo((app.pos.x - look.x) / appAway, 6);
+          // never taller than the free band, and upright nearer than the app where there is room
+          expect(tall[beat] / (2 * away * tan)).toBeLessThanOrEqual(0.9 * band + 1e-9);
+          if (!portrait) expect(away).toBeGreaterThanOrEqual(appAway - 1e-9);
+          if (portrait && band >= 0.6) expect(away / appAway).toBeCloseTo([0.7, 1, 0.68, 0.86][beat], 1);
+        }
+      }
+    }
   });
 
   it('frames a city stage and circles it on the score screen', () => {

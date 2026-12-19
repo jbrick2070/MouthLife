@@ -21,7 +21,7 @@
  * renderers; this file only supplies the point the camera follows on them (`brushContactLocal`,
  * `flossContactLocal`) so both editions follow the same point.
  */
-import { CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS } from '../../config/gameConfig';
+import { CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS, EARTH_BACKDROP_RADIUS } from '../../config/gameConfig';
 import type { PacerStage } from '../../config/brushCoach';
 
 export interface Vec3 {
@@ -418,6 +418,36 @@ export function arrivalCamera(beat: number, yaw: number, portrait: boolean, para
   return {
     pos: vec3(earth.x + s * dist, earth.y + (portrait ? -11.5 : -1.0) + lift * 2.0, earth.z + c * dist),
     look: vec3(earth.x, earth.y + (portrait ? -18.5 : -6.5), earth.z),
+  };
+}
+
+/**
+ * What each arrival beat shows: how far its middle floats above the Earth's, how tall it is (world units), and how
+ * near an upright phone may come, as a share of the app's distance: the crystal with its atoms, the crystal over the
+ * specimens (as wide as the screen already), fluorapatite, and the Earth, its sides just past the screen's.
+ */
+const ARRIVAL_SUBJECTS = [
+  { lift: ARRIVAL_SHOWCASE_LIFT, tall: 5.4, near: 0.7 },
+  { lift: ARRIVAL_SHOWCASE_LIFT - 1.1, tall: 8, near: 1 },
+  { lift: ARRIVAL_SHOWCASE_LIFT, tall: 6.8, near: 0.68 },
+  { lift: 0, tall: 2 * EARTH_BACKDROP_RADIUS, near: 0.86 },
+] as const;
+
+/**
+ * Arrival in the browser, where the story card and bar leave a free band across the picture `band01` of its height:
+ * `arrivalCamera` seen from the same side, but aimed at the subject itself (the caller moves the picture to the middle
+ * of the band) and as near as lets it fill the band.
+ */
+export function arrivalCameraInBand(beat: number, yaw: number, portrait: boolean, band01: number, verticalFovDeg: number): CameraPose {
+  const { pos, look } = arrivalCamera(beat, yaw, portrait);
+  const subject = ARRIVAL_SUBJECTS[clamp(beat, 0, ARRIVAL_SUBJECTS.length - 1)];
+  const at = vec3(look.x, EARTH_BACKDROP_POS.y + subject.lift, EARTH_BACKDROP_POS.z);
+  const away = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z);
+  const fits = subject.tall / (0.9 * Math.max(0.2, band01) * 2 * Math.tan((verticalFovDeg * Math.PI) / 360));
+  const near = Math.max(portrait ? subject.near : 1, fits / away);
+  return {
+    pos: vec3(at.x + (pos.x - at.x) * near, at.y + (pos.y - at.y) * near, at.z + (pos.z - at.z) * near),
+    look: at,
   };
 }
 

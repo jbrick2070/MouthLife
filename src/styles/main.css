@@ -4144,3 +4144,34 @@ html[data-duo-axis='sideBySide'][data-duo-left-handed='1'] #ui-root .thumb-deck 
 .duo-floss-ring {
   flex-shrink: 0;
 }
+
+/* Arrival on a tall phone: there is room for the app's larger story text, instead of empty space over a small card. */
+@media (max-width: 700px) and (min-height: 740px) and (orientation: portrait) {
+  .cosmic-intro-shell .cosmic-card {
+    max-height: 46dvh;
+    padding: 16px 16px 14px;
+    border-radius: 22px;
+  }
+  .cosmic-intro-shell .cosmic-beat-tag {
+    font-size: 0.72rem !important;
+    margin-bottom: 6px !important;
+  }
+  .cosmic-intro-shell .cosmic-card h2 {
+    font-size: 1.3rem !important;
+    margin-bottom: 8px !important;
+  }
+  .cosmic-intro-shell .cosmic-card p {
+    font-size: 0.98rem !important;
+    line-height: 1.42 !important;
+  }
+  .cosmic-intro-shell #mohs-detail {
+    font-size: 0.84rem !important;
+    padding: 9px 11px !important;
+  }
+  .cosmic-intro-shell .mohs-item {
+    min-height: 52px;
+  }
+  .cosmic-intro-shell .cosmic-beat-actions {
+    margin-top: 12px !important;
+  }
+}

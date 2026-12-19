@@ -47,7 +47,7 @@ import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
 import {
-  arrivalCamera,
+  arrivalCameraInBand,
   arrivalOrbitDrag,
   BRUSH_PITCH_CLAMP,
   brushCameraTarget,
@@ -154,6 +154,9 @@ export function cameraGlide01(
 const ARRIVAL_SIDE_COLUMN_DOLLY = 21 / 16.5;
 
 /** Where the camera stands and looks from the target `pose`, backed off `dolly` times along the same line. */
+/** Home upright: how far down the teeth go to make room for the Earth over them, in picture heights. */
+const HOME_EARTH_SHIFT = 0.07;
+
 function dollyPose(pose: CameraPose, dolly: number, outPos: THREE.Vector3, outLook: THREE.Vector3): void {
   outLook.set(pose.look.x, pose.look.y, pose.look.z);
   outPos.set(
@@ -805,6 +808,7 @@ export class SceneManager {
 
     this.companionArch.group.visible = false;
     if (this.cartridgeStage) this.cartridgeStage.group.visible = false;
+    this.earthBackdrop.placeInSpace();
     this.earthBackdrop.rootGroup.visible = true;
   }
 
@@ -820,7 +824,8 @@ export class SceneManager {
 
     this.earthBackdrop.setCosmicIntroState(isCosmic, this.cosmicBeat);
     // Modest-GPU: the orbital backdrop only renders where it can actually be seen
-    this.earthBackdrop.rootGroup.visible = isCosmic || (this.currentMode === 'HUB' && this.hubFocus === 'globe');
+    this.earthBackdrop.rootGroup.visible = isCosmic || this.currentMode === 'HUB';
+    if (isCosmic || this.hubFocus === 'globe') this.earthBackdrop.placeInSpace();
     this.companionArch.group.visible = isCompanion;
     if (this.currentMode !== 'BRUSH_ALONG') {
       this.companionArch.group.position?.set(
@@ -1096,7 +1101,11 @@ export class SceneManager {
         this.hubBandFrac = band / h;
         this.hubViewShiftTarget = gBottom - band / 2 - h / 2;
       } else if (this.currentMode === 'COSMIC_INTRO') {
-        this.hubViewShiftTarget = (headerRect ? headerRect.bottom - vpTop : 0) / 2;
+        // under the bar only where it reaches over the open side; beside it, the middle of the whole height
+        const free = deckRect!.left - vpLeft > w / 2 ? [0, deckRect!.left] : [deckRect!.right, vpLeft + w];
+        const under = headerRect && headerRect.right > free[0] + 4 && headerRect.left < free[1] - 4 ? headerRect.bottom - vpTop : 0;
+        this.hubBandFrac = (h - under) / h;
+        this.hubViewShiftTarget = under / 2;
       }
       return;
     }
@@ -1113,9 +1122,15 @@ export class SceneManager {
     }
     const band = Math.max(h * 0.25, bottom - top);
     this.hubBandFrac = band / h;
-    // Bias the free-band center slightly upward so foreground central incisors clear the bottom deck.
-    const midY = (top + bottom) * 0.5 - Math.min(22, (bottom - top) * 0.08);
+    // A little above the middle of the free band, so the front teeth clear the bottom deck; arrival's crystal and
+    // Earth float, and hang exactly in the middle.
+    const lift = this.currentMode === 'COSMIC_INTRO' ? 0 : Math.min(22, (bottom - top) * 0.08);
+    const midY = (top + bottom) * 0.5 - lift;
     this.hubViewShiftTarget = bottom > top ? midY - h / 2 : 0;
+    // Home's teeth are the lower part of its picture: the Earth hangs over them.
+    if (this.currentMode === 'HUB' && this.hubFocus === 'companion' && isPortrait(w / h) && bottom > top) {
+      this.hubViewShiftTarget += HOME_EARTH_SHIFT * h;
+    }
   }
 
   private applyHubViewShift(dt: number): void {
@@ -1123,10 +1138,9 @@ export class SceneManager {
       this.currentMode === 'HUB' ||
       this.currentMode === 'BRUSH_ALONG' ||
       this.currentMode === 'REPORT' ||
-      (this.currentMode === 'COSMIC_INTRO' && this.cosmicBeat !== 1);
-    const mohsSide = this.currentMode === 'COSMIC_INTRO' && this.cosmicBeat === 1 && this.hubSideFrac > 0;
-    const target = active || mohsSide ? this.hubViewShiftTarget : 0;
-    const targetX = active || mohsSide ? this.hubViewShiftXTarget : 0;
+      this.currentMode === 'COSMIC_INTRO';
+    const target = active ? this.hubViewShiftTarget : 0;
+    const targetX = active ? this.hubViewShiftXTarget : 0;
     const k = this.reducedMotion ? 1 : 1 - Math.exp(-dt * 8);
     this.hubViewShiftPx += (target - this.hubViewShiftPx) * k;
     this.hubViewShiftXPx += (targetX - this.hubViewShiftXPx) * k;
@@ -1330,7 +1344,7 @@ export class SceneManager {
       this.measureHubBand(dt);
       // The app's framing per beat (the crystal, the hardness line-up, fluorapatite, the Earth).
       // Dragging turns it as in the app; there is no gyroscope on the browser's camera, so no tilt.
-      const pose = arrivalCamera(this.cosmicBeat, this.cosmicYaw, portraitView);
+      const pose = arrivalCameraInBand(this.cosmicBeat, this.cosmicYaw, portraitView, this.hubBandFrac, this.baseFov);
       // The browser's side column beside the hardness line-up: back off to fit (its own panels).
       const dolly = this.cosmicBeat === 1 && this.hubSideFrac > 0 ? ARRIVAL_SIDE_COLUMN_DOLLY : 1;
       dollyPose(pose, dolly, desiredPos, desiredLook);
@@ -1445,6 +1459,9 @@ export class SceneManager {
     this.currentLookAt.lerp(desiredLook, damp);
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);
+    if (this.currentMode === 'HUB' && this.hubFocus === 'companion') {
+      this.earthBackdrop.placeOverTeeth(this.tmpV.subVectors(this.currentLookAt, this.rigPos).normalize(), portraitView);
+    }
   }
 
   /** Applies decaying trauma shake (quadratic falloff, smooth pseudo-noise) and FOV punch. */

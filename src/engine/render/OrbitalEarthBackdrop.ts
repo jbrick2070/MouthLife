@@ -711,10 +711,27 @@ export class OrbitalEarthBackdrop {
   }
 
   setCosmicIntroState(visible: boolean, beatIndex = 0): void {
-    this.cosmicShowcaseGroup.visible = visible;
+    // not on the Earth's own screen, where it would hang over the top edge (as in the app)
+    this.cosmicShowcaseGroup.visible = visible && beatIndex < 3;
     this.cosmicBeatIndex = beatIndex;
     this.mohsLineupGroup.visible = visible && beatIndex === 1;
     this.fluorideLockGroup.visible = visible && beatIndex >= 2;
+  }
+
+  /** Out in space, where arrival, the globe and a dive's start see it. */
+  placeInSpace(): void {
+    this.rootGroup.position.set(EARTH_BACKDROP_POS.x, EARTH_BACKDROP_POS.y, EARTH_BACKDROP_POS.z);
+    this.rootGroup.scale.setScalar(1);
+  }
+
+  /**
+   * In the sky over the home screen's teeth, as in the app: it stays ahead of the camera (looking along `sight`) as
+   * the player turns the teeth. Upright it is larger and higher than the app's, whose
+   * panels leave less sky; sideways a little lower, clear of the bars.
+   */
+  placeOverTeeth(sight: THREE.Vector3, upright: boolean): void {
+    this.rootGroup.position.set(32 + sight.x * 59, (upright ? 10.3 : 4.2) + sight.y * 59 * 0.45, 15.6 + sight.z * 59);
+    this.rootGroup.scale.setScalar(upright ? 0.86 : 0.64);
   }
 
   focusOnCity(cityId: string): void {
