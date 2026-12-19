@@ -95,7 +95,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   uniform float uQuestStreet;
   uniform vec2 uQuestNear;
   // The ragged edge's warp: its gain on the noise, and the most it moves the plaque read (units: 0.12, about half a cell).
-  #define QS_WARP_GAIN 0.3
+  #define QS_WARP_GAIN 0.26
   #define QS_WARP_MAX 0.12
   #define QS_GRAIN(p) (valueNoise((p) * 9.0) * 0.6 + valueNoise((p) * 23.0 + vec2(3.7, 8.1)) * 0.4)
   // G3.1: the cab's seat (x, z) and forward (x, z); the pool on, its lobes' gain, dense plaque on, metres per unit.
@@ -131,9 +131,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     }
     if (qsNear > 0.0) {
       vec2 qp = vWorldPos.xz;
-      vec2 qWarp = vec2(valueNoise(qp * 2.7 + vec2(7.3, 2.9)), valueNoise(qp * 2.7 + vec2(3.1, 9.4))) - 0.5;
-      qWarp += (vec2(valueNoise(qp * 8.3 + vec2(1.7, 4.2)), valueNoise(qp * 8.3 + vec2(6.6, 0.8))) - 0.5) * 0.45;
-      qWarp *= QS_WARP_GAIN * qsNear;
+      float qAng = dot(qp, vec2(5.0, 5.5)) + valueNoise(qp * 2.5 + vec2(7.3, 2.9)) * 3.6 + valueNoise(qp * 6.7 + vec2(1.7, 4.2)) * 1.4;
+      float qAmp = (0.72 + 0.28 * valueNoise(qp * 3.7 + vec2(3.1, 9.4))) * QS_WARP_GAIN * qsNear;
+      vec2 qWarp = vec2(cos(qAng), sin(qAng)) * qAmp;
       float qWarpLen = length(qWarp);
       if (qWarpLen > QS_WARP_MAX) qWarp *= QS_WARP_MAX / qWarpLen;
       uv = clamp((qp + qWarp) / uWorldSize, vec2(0.001), vec2(0.999));
