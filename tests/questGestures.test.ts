@@ -387,7 +387,66 @@ describe('F2: StrokeBrush six traces at 72 Hz and 90 Hz', () => {
     expect(turnBrush.brushSpeed).toBe(0);
   });
 
-  it('rotates head-stabilised boom sway back into the cab frame when the head is turned', () => {
+  it('turning or leaning only the head, with the hand held still, is no stroke and does not swing the boom', () => {
+    for (const hz of [72, 90]) {
+      const heads: Record<string, (t: number) => { x: number; y: number; z: number; yaw: number }> = {
+        'looks left and right': (t) => ({ x: 0, y: 0, z: 0, yaw: (Math.PI / 6) * Math.sin(2 * Math.PI * t) }),
+        'leans in and out': (t) => ({ x: 0, y: 0, z: 0.15 * Math.sin(2 * Math.PI * t), yaw: 0 }),
+        'rolls round': (t) => ({ x: 0.06 * Math.cos(7.2 * t), y: 0.06 * Math.sin(7.2 * t), z: 0, yaw: 0 }),
+      };
+      for (const [what, headAt] of Object.entries(heads)) {
+        const brush = new StrokeBrush();
+        const hand = handAt(0.1, -0.35, -0.35, false);
+        let strokes = 0;
+        let sway = 0;
+        let speed = 0;
+        for (let i = 0; i <= 3 * hz; i++) {
+          brush.step(1 / hz, i / hz, hand, true, false, headAt(i / hz));
+          while (brush.takeStroke()) strokes++;
+          sway = Math.max(sway, Math.hypot(brush.sway.x, brush.sway.y, brush.sway.z));
+          speed = Math.max(speed, brush.brushSpeed);
+        }
+        expect({ what, hz, strokes, speed, still: sway < 1e-9 }).toEqual({ what, hz, strokes: 0, speed: 0, still: true });
+      }
+    }
+  });
+
+  it('brushing while looking round counts the same strokes as brushing while looking ahead', () => {
+    const count = (hz: number, yawAt: (t: number) => number): number => {
+      const brush = new StrokeBrush();
+      const hand = handAt(0, -0.35, -0.35, false);
+      let strokes = 0;
+      for (let i = 0; i <= 4 * hz; i++) {
+        const t = i / hz;
+        hand.x = 0.07 * Math.sin(2 * Math.PI * t);
+        brush.step(1 / hz, t, hand, true, false, { x: 0, y: 0, z: 0, yaw: yawAt(t) });
+        while (brush.takeStroke()) strokes++;
+      }
+      return strokes;
+    };
+    for (const hz of [72, 90]) {
+      const ahead = count(hz, () => 0);
+      expect(ahead).toBe(8);
+      expect(Math.abs(count(hz, (t) => 0.35 * Math.sin(2 * Math.PI * 0.2 * t)) - ahead)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it('a hand that brushes after a look to the side is heard from its first strokes', () => {
+    const brush = new StrokeBrush();
+    const hand = handAt(0, -0.35, -0.35, false);
+    let strokes = 0;
+    for (let i = 0; i <= 72 * 2.5; i++) {
+      const t = i / 72;
+      // Half a second of looking left and back, then brushing at two reversals a second.
+      const yaw = t < 0.5 ? 0.4 * Math.sin(2 * Math.PI * t) : 0;
+      hand.x = t < 0.5 ? 0 : 0.06 * Math.sin(2 * Math.PI * (t - 0.5));
+      brush.step(1 / 72, t, hand, true, false, { x: 0, y: 0, z: 0, yaw });
+      while (brush.takeStroke()) strokes++;
+    }
+    expect(strokes).toBeGreaterThanOrEqual(3);
+  });
+
+  it('keeps the boom sway in the cab frame when the head is turned', () => {
     const brush = new StrokeBrush();
     const head = { x: 0, y: 0, z: 0, yaw: Math.PI / 2 }; // looking 90 deg left (-X)
     const hand = createGestureHand();

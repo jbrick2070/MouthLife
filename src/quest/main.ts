@@ -3354,7 +3354,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleSession.isActive ||
       session.probeZip !== null ||
       cab.lean >= LEAN_FADE_START_M;
-    gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked, gestureHead);
+    // The stroke's clock is renderNowSec: in a picture a test has frozen, neither strokes nor the boom's sway go on.
+    if (!visualsHeld) gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked, gestureHead);
 
     const gapOfferedNow =
       inCab &&

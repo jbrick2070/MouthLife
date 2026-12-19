@@ -172,7 +172,8 @@ export function writeGestureHand(
 }
 
 /**
- * Fixed ring of 128 cab-frame hand positions over arrays allocated once.
+ * Fixed ring of 128 hand positions over arrays allocated once: each sample as the stroke rules read it
+ * (relative to the head when there is one) and where the hand was in the cab's own frame.
  * Drops every sample older than `HAND_MEMORY_SEC` (1 s) on every push and prune (Rule 6).
  */
 export class HandTrail {
@@ -180,6 +181,9 @@ export class HandTrail {
   private readonly xs = new Float64Array(TRAIL_CAP);
   private readonly ys = new Float64Array(TRAIL_CAP);
   private readonly zs = new Float64Array(TRAIL_CAP);
+  private readonly cabXs = new Float64Array(TRAIL_CAP);
+  private readonly cabYs = new Float64Array(TRAIL_CAP);
+  private readonly cabZs = new Float64Array(TRAIL_CAP);
   private head = 0;
   private tail = 0;
   private count = 0;
@@ -204,7 +208,7 @@ export class HandTrail {
     }
   }
 
-  push(nowSec: number, x: number, y: number, z: number): void {
+  push(nowSec: number, x: number, y: number, z: number, cabX = x, cabY = y, cabZ = z): void {
     this.prune(nowSec);
     if (this.count === TRAIL_CAP) {
       this.tail = (this.tail + 1) % TRAIL_CAP;
@@ -214,6 +218,9 @@ export class HandTrail {
     this.xs[this.head] = x;
     this.ys[this.head] = y;
     this.zs[this.head] = z;
+    this.cabXs[this.head] = cabX;
+    this.cabYs[this.head] = cabY;
+    this.cabZs[this.head] = cabZ;
     this.head = (this.head + 1) % TRAIL_CAP;
     this.count++;
   }
@@ -233,6 +240,18 @@ export class HandTrail {
 
   zAt(index: number): number {
     return this.zs[(this.tail + index) % TRAIL_CAP];
+  }
+
+  cabXAt(index: number): number {
+    return this.cabXs[(this.tail + index) % TRAIL_CAP];
+  }
+
+  cabYAt(index: number): number {
+    return this.cabYs[(this.tail + index) % TRAIL_CAP];
+  }
+
+  cabZAt(index: number): number {
+    return this.cabZs[(this.tail + index) % TRAIL_CAP];
   }
 
   oldestAge(nowSec: number): number {
@@ -301,7 +320,8 @@ export class StrokeBrush implements ResettableGesture {
     }
 
     // Express the tool hand relative to the live head pose (position & yaw) when available so
-    // rocking, leaning, or turning the body never fabricates brush strokes.
+    // rocking, leaning, or turning the body never fabricates brush strokes. The cab-frame place goes in
+    // beside it: a stroke has to move the hand in both, so turning only the head is no stroke either.
     let sx = tool.x;
     let sy = tool.y;
     let sz = tool.z;
@@ -316,7 +336,7 @@ export class StrokeBrush implements ResettableGesture {
       sz = s * dx + c * dz;
     }
 
-    this.trail.push(nowSec, sx, sy, sz);
+    this.trail.push(nowSec, sx, sy, sz, tool.x, tool.y, tool.z);
     if (this.strokeEpochSec < nowSec - HAND_MEMORY_SEC || this.strokeEpochSec > nowSec) {
       this.strokeEpochSec = this.trail.timeAt(0);
     }
@@ -355,31 +375,35 @@ export class StrokeBrush implements ResettableGesture {
     const targetSpeed = active ? Math.min(fullSpeed, (this.cadenceHz / fullRate) * fullSpeed) : 0;
     this.easeSpeedTo(targetSpeed, safeDt, fullSpeed, easeOutSec);
 
-    // Boom sway follows the hand's relative motion (clamped to boomSwayMaxM),
-    // keeping zero positions outside HandTrail and gently re-centring when the hand holds still.
+    // Boom sway follows the hand's motion in the cab (clamped to boomSwayMaxM), never more than it moved
+    // relative to the head: neither a turned head nor a leaning body swings the boom. It keeps zero
+    // positions outside HandTrail and gently re-centres when the hand holds still.
     const n = this.trail.length;
     if (n > 0 && swayMax > 0) {
       let mx = 0;
       let my = 0;
       let mz = 0;
+      let cabMx = 0;
+      let cabMy = 0;
+      let cabMz = 0;
       for (let i = 0; i < n; i++) {
         mx += this.trail.xAt(i);
         my += this.trail.yAt(i);
         mz += this.trail.zAt(i);
+        cabMx += this.trail.cabXAt(i);
+        cabMy += this.trail.cabYAt(i);
+        cabMz += this.trail.cabZAt(i);
       }
       const inv = 1 / n;
-      let ox = (sx - mx * inv) * SWAY_GAIN;
-      let oy = (sy - my * inv) * SWAY_GAIN;
-      let oz = (sz - mz * inv) * SWAY_GAIN;
-      if (head && Math.abs(head.yaw) > 1e-6) {
-        // Rotate head-stabilised sway back by +head.yaw into the cab's own frame.
-        const c = Math.cos(head.yaw);
-        const s = Math.sin(head.yaw);
-        const rx = c * ox + s * oz;
-        const rz = -s * ox + c * oz;
-        ox = rx;
-        oz = rz;
-      }
+      let ox = tool.x - cabMx * inv;
+      let oy = tool.y - cabMy * inv;
+      let oz = tool.z - cabMz * inv;
+      const cabLen = Math.hypot(ox, oy, oz);
+      const headLen = Math.hypot(sx - mx * inv, sy - my * inv, sz - mz * inv);
+      const gain = SWAY_GAIN * (cabLen > headLen ? headLen / cabLen : 1);
+      ox *= gain;
+      oy *= gain;
+      oz *= gain;
       const len = Math.hypot(ox, oy, oz);
       if (len > swayMax) {
         const s = swayMax / len;
@@ -406,6 +430,12 @@ export class StrokeBrush implements ResettableGesture {
     this.sway.z = 0;
   }
 
+  /** How far the hand got in the cab's own frame between two samples, metres. */
+  private cabMove(from: number, to: number): number {
+    const t = this.trail;
+    return Math.hypot(t.cabXAt(to) - t.cabXAt(from), t.cabYAt(to) - t.cabYAt(from), t.cabZAt(to) - t.cabZAt(from));
+  }
+
   private recentHandSpeed(nowSec: number): number {
     const n = this.trail.length;
     if (n < 2) return 0;
@@ -417,7 +447,7 @@ export class StrokeBrush implements ResettableGesture {
       const dt = nowSec - this.trail.timeAt(i);
       if (dt >= 0.06 || i === 0) {
         if (dt < 1e-4) return 0;
-        return Math.hypot(lx - this.trail.xAt(i), ly - this.trail.yAt(i), lz - this.trail.zAt(i)) / dt;
+        return Math.min(Math.hypot(lx - this.trail.xAt(i), ly - this.trail.yAt(i), lz - this.trail.zAt(i)), this.cabMove(i, lastIdx)) / dt;
       }
     }
     return 0;
@@ -468,8 +498,12 @@ export class StrokeBrush implements ResettableGesture {
         const lz = pz - az;
         const dot = (lx * bx + ly * by + lz * bz) / (peakDist * backDist);
         if (dot < reverseDot) {
-          this.strokeEpochSec = this.trail.timeAt(peakIdx);
-          return true;
+          // The head turned or leaned and the hand did not: start afresh from that turn, with no stroke.
+          const moved = this.cabMove(startIdx, peakIdx) >= strokeMinM;
+          if (!moved || this.cabMove(peakIdx, n - 1) >= revConfirmM * 0.5) {
+            this.strokeEpochSec = this.trail.timeAt(peakIdx);
+            return moved;
+          }
         }
       }
     }
@@ -494,6 +528,8 @@ export class StrokeBrush implements ResettableGesture {
     let prevUy = 0;
     let prevUz = 0;
     let pathLen = 0;
+    let cabPathLen = 0;
+    let vertex = cStart;
     let turnX = 0;
     let turnY = 0;
     let turnZ = 0;
@@ -510,6 +546,8 @@ export class StrokeBrush implements ResettableGesture {
       const uy = sy * inv;
       const uz = sz * inv;
       pathLen += segLen;
+      cabPathLen += this.cabMove(vertex, i);
+      vertex = i;
       if (hasPrevDir) {
         const cx = prevUy * uz - prevUz * uy;
         const cy = prevUz * ux - prevUx * uz;
@@ -533,7 +571,7 @@ export class StrokeBrush implements ResettableGesture {
       vz = this.trail.zAt(i);
     }
 
-    if (pathLen >= circleMinM && Math.hypot(turnX, turnY, turnZ) >= circleTurnRad) {
+    if (pathLen >= circleMinM && cabPathLen >= circleMinM * 0.5 && Math.hypot(turnX, turnY, turnZ) >= circleTurnRad) {
       this.strokeEpochSec = nowSec;
       return true;
     }
