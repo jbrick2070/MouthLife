@@ -9278,6 +9278,7 @@ async function prewarmRound(page, label) {
 function SPY_AUDIO() {
   window.__g4Panners = [];
   window.__g4Panners3d = [];
+  window.__g4PannerWrites3d = [];
   window.__g4AudioContexts = [];
   const Ctor = window.AudioContext || window.webkitAudioContext;
   if (!Ctor || !Ctor.prototype) return;
@@ -9305,12 +9306,14 @@ function SPY_AUDIO() {
       const node = orig3d.apply(this, args);
       const entry = { node, writes: [] };
       const record = () => {
-        entry.writes.push({
+        const w = {
           x: node.positionX?.value ?? 0,
           y: node.positionY?.value ?? 0,
           z: node.positionZ?.value ?? 0,
           model: node.panningModel,
-        });
+        };
+        entry.writes.push(w);
+        window.__g4PannerWrites3d.push(w);
       };
       if (node.positionZ && typeof node.positionZ.setValueAtTime === 'function') {
         const origZ = node.positionZ.setValueAtTime.bind(node.positionZ);
@@ -9323,7 +9326,9 @@ function SPY_AUDIO() {
         const origPos = node.setPosition.bind(node);
         node.setPosition = (x, y, z) => {
           const r = origPos(x, y, z);
-          entry.writes.push({ x, y, z, model: node.panningModel });
+          const w = { x, y, z, model: node.panningModel };
+          entry.writes.push(w);
+          window.__g4PannerWrites3d.push(w);
           return r;
         };
       }
@@ -10622,7 +10627,7 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
           await setHead(page, { ...CAB_HEAD, yaw: headYaw }, 4);
           const pStart = await page.evaluate(() => ({
             stereo: window.__g4Panners.length,
-            writes3d: window.__g4Panners3d.reduce((n, p) => n + p.writes.length, 0),
+            writes3d: window.__g4PannerWrites3d.length,
           }));
           await q2(page, () => {
             window.__MOUTHLIFE_QUEST__.setGermMoving(0, 18, 21.8, 0, -2.5);
@@ -10653,8 +10658,10 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
                   uz: L.upZ?.value ?? 0,
                 }
               : null;
-            const allWrites = window.__g4Panners3d.flatMap((p) => p.writes);
-            const last3d = allWrites.length > s.writes3d ? allWrites[allWrites.length - 1] : null;
+            const last3d =
+              window.__g4PannerWrites3d.length > s.writes3d
+                ? window.__g4PannerWrites3d[window.__g4PannerWrites3d.length - 1]
+                : null;
             let pan3d = NaN;
             if (last3d && listener) {
               // Listener horizontal right = forward x up; project source direction onto it.

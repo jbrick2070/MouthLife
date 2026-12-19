@@ -17,7 +17,7 @@ const PANNING_HRTF = 'hrtf'.toUpperCase() as PanningModelType;
 export interface PlacedSoundEngine {
   getAudioContext?(): AudioContext | null;
   getSfxBus?(): AudioNode | null;
-  playAt?(dest: AudioNode, play: () => void, reverbScale?: number, delayScale?: number): void;
+  playAt?(dest: AudioNode, play: () => void, reverbScale?: number, delayScale?: number): boolean | void;
 }
 
 export interface PlacedPoolStats {
@@ -45,6 +45,7 @@ interface PannerSlot {
 
 function setParam(param: AudioParam | undefined, value: number, now: number): void {
   if (!param) return;
+  param.cancelScheduledValues?.(now);
   param.value = value;
   if (typeof param.setValueAtTime === 'function') {
     param.setValueAtTime(value, now);
@@ -61,6 +62,10 @@ function writePannerPos(panner: PannerNode, x: number, y: number, z: number, now
   }
 }
 
+/**
+ * Updates AudioListener directly via `.value` so per-frame 72–120 Hz head tracking
+ * does not append AudioParam automation timeline events every frame.
+ */
 function writeListener(
   listener: AudioListener,
   px: number,
@@ -72,22 +77,21 @@ function writeListener(
   ux: number,
   uy: number,
   uz: number,
-  now: number,
 ): void {
   if (listener.positionX && listener.positionY && listener.positionZ) {
-    setParam(listener.positionX, px, now);
-    setParam(listener.positionY, py, now);
-    setParam(listener.positionZ, pz, now);
+    listener.positionX.value = px;
+    listener.positionY.value = py;
+    listener.positionZ.value = pz;
   } else if (typeof listener.setPosition === 'function') {
     listener.setPosition(px, py, pz);
   }
   if (listener.forwardX && listener.forwardY && listener.forwardZ && listener.upX && listener.upY && listener.upZ) {
-    setParam(listener.forwardX, fx, now);
-    setParam(listener.forwardY, fy, now);
-    setParam(listener.forwardZ, fz, now);
-    setParam(listener.upX, ux, now);
-    setParam(listener.upY, uy, now);
-    setParam(listener.upZ, uz, now);
+    listener.forwardX.value = fx;
+    listener.forwardY.value = fy;
+    listener.forwardZ.value = fz;
+    listener.upX.value = ux;
+    listener.upY.value = uy;
+    listener.upZ.value = uz;
   } else if (typeof listener.setOrientation === 'function') {
     listener.setOrientation(fx, fy, fz, ux, uy, uz);
   }
@@ -163,7 +167,7 @@ export class PlacedSoundPool {
       this.pannersCreated++;
     }
     if (this.listenerSet && ctx.listener) {
-      writeListener(ctx.listener, this.lx, this.ly, this.lz, this.fx, this.fy, this.fz, this.ux, this.uy, this.uz, ctx.currentTime);
+      writeListener(ctx.listener, this.lx, this.ly, this.lz, this.fx, this.fy, this.fz, this.ux, this.uy, this.uz);
     }
     return true;
   }
@@ -183,10 +187,13 @@ export class PlacedSoundPool {
     const ctx = this.ctx ?? this.sound.getAudioContext?.() ?? null;
     if (!ctx) return;
     if (ctx.listener) {
-      writeListener(ctx.listener, this.lx, this.ly, this.lz, this.fx, this.fy, this.fz, this.ux, this.uy, this.uz, ctx.currentTime);
+      writeListener(ctx.listener, this.lx, this.ly, this.lz, this.fx, this.fy, this.fz, this.ux, this.uy, this.uz);
     }
-    if (this.slots.length > 0) {
-      this.assignPanningModels(ctx.currentTime);
+    for (let i = 0; i < this.slots.length; i++) {
+      if (this.slots[i].active) {
+        this.assignPanningModels(ctx.currentTime);
+        break;
+      }
     }
   }
 
@@ -213,6 +220,7 @@ export class PlacedSoundPool {
         if (chosenIdx < 0) chosenIdx = i;
       }
     }
+    let evicted = false;
     if (chosenIdx < 0) {
       chosenIdx = 0;
       let bestLoud = this.slots[0].loudness01;
@@ -225,10 +233,17 @@ export class PlacedSoundPool {
           bestEnd = s.busyUntil;
         }
       }
-      this.reusedQuietCount++;
+      evicted = true;
     }
 
     const slot = this.slots[chosenIdx];
+    const prevX = slot.x;
+    const prevY = slot.y;
+    const prevZ = slot.z;
+    const prevLoud = slot.loudness01;
+    const prevBusyUntil = slot.busyUntil;
+    const prevActive = slot.active;
+
     slot.x = pos.x;
     slot.y = pos.y;
     slot.z = pos.z;
@@ -240,12 +255,26 @@ export class PlacedSoundPool {
     slot.panner.maxDistance = TUNING.pannerMaxDistance.value;
     slot.panner.rolloffFactor = TUNING.pannerRolloff.value;
     writePannerPos(slot.panner, pos.x, pos.y, pos.z, now);
-    slot.gain.gain.cancelScheduledValues?.(now);
     setParam(slot.gain.gain, 1, now);
 
     this.assignPanningModels(now);
+    const scheduled = this.sound.playAt!(slot.panner, play, TUNING.placedReverbScale.value, TUNING.placedDelayScale.value);
+    if (scheduled === false) {
+      // Throttled or muted/gated effect: restore the slot so it is not falsely claimed or evicted.
+      slot.x = prevX;
+      slot.y = prevY;
+      slot.z = prevZ;
+      slot.loudness01 = prevLoud;
+      slot.busyUntil = prevBusyUntil;
+      slot.active = prevActive;
+      if (prevActive) {
+        writePannerPos(slot.panner, prevX, prevY, prevZ, now);
+      }
+      this.assignPanningModels(now);
+      return false;
+    }
+    if (evicted) this.reusedQuietCount++;
     this.placedCalls++;
-    this.sound.playAt!(slot.panner, play, TUNING.placedReverbScale.value, TUNING.placedDelayScale.value);
     return true;
   }
 

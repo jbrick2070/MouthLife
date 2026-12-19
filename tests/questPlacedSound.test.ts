@@ -248,11 +248,11 @@ describe('E2: SoundEngine.playAt and PlacedSoundPool spatialization', () => {
     const pool = new PlacedSoundPool(engine);
     pool.setListener({ x: 0, y: 1.3, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
 
-    // Fill all 8 slots at distinct distances and loudness levels.
+    // Fill all 8 slots at distinct distances and loudness levels (unthrottled effects so all 8 schedule).
     const dists = [2, 12, 4, 20, 6, 30, 8, 40];
     const louds = [0.9, 0.8, 0.2, 0.7, 0.9, 0.6, 0.5, 0.85];
     for (let i = 0; i < 8; i++) {
-      expect(pool.place({ x: dists[i], y: 1.3, z: 0 }, louds[i], () => engine.playMutansPop(), 2.0)).toBe(true);
+      expect(pool.place({ x: dists[i], y: 1.3, z: 0 }, louds[i], () => engine.playSiteRestored(), 2.0)).toBe(true);
     }
     const sFull = pool.stats();
     expect(sFull.poolSize).toBe(PLACED_POOL_SIZE);
@@ -271,8 +271,14 @@ describe('E2: SoundEngine.playAt and PlacedSoundPool spatialization', () => {
     expect(ctx.panners3d[5].panningModel).toBe('equalpower');
     expect(ctx.panners3d[7].panningModel).toBe('equalpower');
 
+    // A throttled effect (second mutans boing inside 0.3 s) does NOT evict an active slot or change its position!
+    engine.playMutansBoing(); // primes the 0.3 s throttle outside the pool
+    expect(pool.place({ x: 99, y: 1.3, z: 99 }, 0.99, () => engine.playMutansBoing(), 2.0)).toBe(false);
+    expect(pool.stats().reusedQuietCount).toBe(0);
+    expect(ctx.panners3d[2].positionX.value).toBe(4);
+
     // 9th simultaneous sound evicts slot 2 (the quietest at loudness 0.2) without creating any new PannerNode!
-    pool.place({ x: 1, y: 1.3, z: 0 }, 0.95, () => engine.playSiteRestored(), 2.0);
+    expect(pool.place({ x: 1, y: 1.3, z: 0 }, 0.95, () => engine.playSiteRestored(), 2.0)).toBe(true);
     expect(pool.stats().reusedQuietCount).toBe(1);
     expect(ctx.panners3d.length).toBe(PLACED_POOL_SIZE);
     expect(ctx.panners3d[2].positionX.value).toBe(1);
@@ -280,7 +286,7 @@ describe('E2: SoundEngine.playAt and PlacedSoundPool spatialization', () => {
     // 1,000 more sounds across advancing time: zero new PannerNodes created!
     const pannersBefore = ctx.panners3d.length;
     for (let k = 0; k < 1000; k++) {
-      ctx.currentTime += 0.05;
+      ctx.currentTime += 0.07;
       pool.place({ x: (k % 20) - 10, y: 1.3, z: (k % 7) - 3 }, 0.5 + (k % 5) * 0.1, () => engine.playMutansPop(), 0.2);
     }
     expect(ctx.panners3d.length).toBe(pannersBefore);

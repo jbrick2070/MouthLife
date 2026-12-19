@@ -148,6 +148,7 @@ export class SoundEngine {
   private sfxRevSend: GainNode | null = null;
   private sfxDelSend: GainNode | null = null;
   private placedDest: AudioNode | null = null;
+  private placedScheduled = false;
   private inPlacedVoice = false;
   private placedRevTrim: GainNode | null = null;
   private placedDelTrim: GainNode | null = null;
@@ -1070,9 +1071,11 @@ export class SoundEngine {
    * with no stereo panning of its own and trimmed wet sends. Captured by `run()` immediately so
    * cues requested while the context is suspended still land in `dest` after resume (E2).
    */
-  playAt(dest: AudioNode, play: () => void, reverbScale?: number, delayScale?: number): void {
-    const prev = this.placedDest;
+  playAt(dest: AudioNode, play: () => void, reverbScale?: number, delayScale?: number): boolean {
+    const prevDest = this.placedDest;
+    const prevScheduled = this.placedScheduled;
     this.placedDest = dest;
+    this.placedScheduled = false;
     if (this.placedRevTrim && reverbScale !== undefined && Number.isFinite(reverbScale)) {
       this.placedRevTrim.gain.value = Math.max(0, Math.min(1, reverbScale));
     }
@@ -1081,8 +1084,10 @@ export class SoundEngine {
     }
     try {
       play();
+      return this.placedScheduled;
     } finally {
-      this.placedDest = prev;
+      this.placedDest = prevDest;
+      this.placedScheduled = prevScheduled;
     }
   }
 
@@ -1092,6 +1097,7 @@ export class SoundEngine {
     const target = this.placedDest;
     this.unlockOnGesture();
     if (!this.ctx || !this.sfxOut) return;
+    if (target !== null) this.placedScheduled = true;
     const go = () => {
       if (this.gatedHidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
       const out: VoiceOut = target
