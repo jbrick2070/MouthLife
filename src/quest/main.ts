@@ -3164,8 +3164,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const city = stage.city;
   // Test hooks only (each `if (TEST_HOOKS)` statement is dropped from the shipping build).
   let simHeld = false;
+  let visualsHeld = false;
   if (TEST_HOOKS) {
     simHeld = held.sim;
+    visualsHeld = held.visuals;
     if (held.throwFrame) {
       held.throwFrame = false;
       throw new Error('A test frame that throws');
@@ -3413,6 +3415,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           haptics.pulseStroke();
           if (
             inCab &&
+            !simHeld &&
+            !visualsHeld &&
             session.isRunning() &&
             session.probeZip === null &&
             renderNowSec - lastFoamStrokeSec >= FOAM_STROKE_INTERVAL_SEC - 1e-6
@@ -3886,7 +3890,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   } else {
     pointerRays.hide();
   }
-  let visualsHeld = false;
   if (TEST_HOOKS) {
     simHeld = held.sim;
     visualsHeld = held.visuals;
@@ -4010,13 +4013,21 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         // G4.3 + F5: refresh one district's coarse dirty bins per 10 Hz tick, fire patch-done payoffs,
         // and gently glint remaining dirty patches when the current unsealed zone has < 5% left.
+        // Always drain finished bins so pauses/cards/frozen frames never fire stale bursts on return.
         const nDist = city.cartridge.districts.length;
         if (nDist > 0) {
           const refreshedIdx = dirtyCacheDistrictCursor % nDist;
           dirtyCache.refreshDistrict(city.session.grid, refreshedIdx);
           dirtyCacheDistrictCursor = (dirtyCacheDistrictCursor + 1) % nDist;
-          if (inCab && city.session.isRunning() && !overlay.isOpen && !finaleSession.isActive) {
-            const doneCount = dirtyCache.drainFinished(refreshedIdx, finishedPatchesScratch, finishedPatchesScratch.length);
+          const doneCount = dirtyCache.drainFinished(refreshedIdx, finishedPatchesScratch, finishedPatchesScratch.length);
+          const feelLive =
+            inCab &&
+            !simHeld &&
+            frameDt > 0 &&
+            city.session.isRunning() &&
+            !overlay.isOpen &&
+            !finaleSession.isActive;
+          if (feelLive) {
             if (doneCount > 0) {
               for (let i = 0; i < doneCount; i++) {
                 const spot = finishedPatchesScratch[i];
