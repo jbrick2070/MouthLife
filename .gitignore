@@ -13,3 +13,5 @@ xcuserdata/
 
 # Sonnet QA reports on the VR sprints (scripts/quest/sonnetQa.sh)
 reports/vr-qa/
+# Logs of the VR batch gates (scripts/quest/gate.sh)
+reports/vr-gate/

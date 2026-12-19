@@ -6,6 +6,17 @@
 //   PLAYWRIGHT_DIR=/tmp/pw node scripts/quest/smoke.mjs --dist       # dist-quest/ (npm run build:quest)
 //   PLAYWRIGHT_DIR=/tmp/pw node scripts/quest/smoke.mjs --dist-test  # dist-quest-test/ (npm run build:quest:test)
 //   ... --shots <dir>                                                # also save screenshots there
+//   ... --jobs 2                                                     # the same rounds, shared out: the GPU and 2 more browsers
+//   ... --only iwer,q3c --jobs 2                                     # a task's groups together
+//
+// --jobs (dev and --dist-test) gives every round its own process, page and browser, and takes the cab's one
+// long VR session apart into its steps (CAB_STEPS: the one list both ways of running read). The rounds of
+// GPU_ROUNDS run on this Mac's GPU, one at a time; the others share --jobs software-WebGL browsers, each
+// held to its share of the processor (one browser alone takes ten cores, half of it overhead). The parent
+// merges what the rounds read, runs the end-of-run budget checks itself, and fails if a round did not
+// finish or a check named in smokeChecks.json did not run. A round that failed is run once more, alone and
+// in software, the reference: only that result counts, and the verdict names the round. Without --jobs
+// nothing is split and everything is drawn in software: the last run before a push is that one.
 //
 // Dev: the preview draws with no console or page errors and survives a lost WebGL context; with
 // `?iwer=1` an emulated Quest 3 starts a VR session, renders stereo frames, ends, and the preview
@@ -59,9 +70,11 @@
 // Headless Chromium with software WebGL and muted audio: nothing appears on screen.
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
-import { join, relative } from 'node:path';
+import { availableParallelism, tmpdir } from 'node:os';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { burstFrames, burstRun } from './frameBurst.mjs';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';
@@ -69,9 +82,44 @@ import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';
 const RUN = process.argv.includes('--dist-test') ? 'dist-test' : process.argv.includes('--dist') ? 'dist' : 'dev';
 const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
 /** `--only cab` or `--only iwer`: the dev run's cab or IWER block alone (for working on one; a full run is the check). */
-const ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+let ONLY = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+/** `--jobs 2`: share the rounds out, that many software browsers beside the GPU's. 0: one after another in one browser. */
+const JOBS = process.argv.includes('--jobs') ? Number(process.argv[process.argv.indexOf('--jobs') + 1]) : 0;
+/** A `--jobs` child's own round, its parent's server, and where it writes what it read. Never typed by hand. */
+const UNIT = process.argv.includes('--unit') ? process.argv[process.argv.indexOf('--unit') + 1] : null;
+const UNIT_URL = process.argv.includes('--unit-url') ? process.argv[process.argv.indexOf('--unit-url') + 1] : null;
+const UNIT_OUT = process.argv.includes('--unit-out') ? process.argv[process.argv.indexOf('--unit-out') + 1] : null;
+/**
+ * The built run has no blocks of its own: there `--only` picks whole rounds by name, "cab" for all of the cab's,
+ * "street" for "cab:street" and so on. It needs --jobs, and a name that picks nothing is an error.
+ */
+const PICK = RUN === 'dist-test' && ONLY ? ONLY.split(',') : null;
+if (PICK) ONLY = null;
+const PICK_NAMES = { life: 'sky life', body: 'shell', g3: 'G3' };
+const picks = (name, id) => id === name || id.startsWith(`${name}:`) || id === `cab:${PICK_NAMES[name] ?? name}`;
+/** `--rounds cab:street,q3c` (with --jobs): only those rounds of the run, to look at a fix. Never the check. */
+const ROUNDS = process.argv.includes('--rounds') ? process.argv[process.argv.indexOf('--rounds') + 1].split(',') : null;
+/**
+ * The name of every check a whole run makes, by run, and each round's seconds (the longest starts first).
+ * A whole run fails if a name here was not checked. `--write-checks` adds a passing run's new names and
+ * never takes one out: that is done by hand, with the reason in the commit.
+ */
+const CHECKS_FILE = join(dirname(fileURLToPath(import.meta.url)), 'smokeChecks.json');
 const BUILD = { dist: { dir: 'dist-quest', mode: 'quest', npm: 'build:quest' }, 'dist-test': { dir: 'dist-quest-test', mode: 'quest-test', npm: 'build:quest:test' } }[RUN];
-const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+/** A `--jobs` child whose round runs on the GPU (GPU_ROUNDS). */
+const ON_GPU = process.argv.includes('--unit-gpu');
+const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', ...(ON_GPU ? ['--use-angle=metal'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']), '--ignore-gpu-blocklist'];
+/**
+ * The rounds that make every check on this Mac's GPU as they do in software (the same thresholds, the same
+ * counts), in a fraction of the time. A round joins after three passes there and one in software on the
+ * same commit; one that then fails there and passes in software leaves. The others need software: they
+ * compare a frame with itself or with a stored picture, or read single pixels at an edge. The two budget
+ * rounds stay there too: the GPU's quick frames catch fewer effects alive at once, and read a peak up to
+ * ten calls too low.
+ */
+const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life', 'G3'].map((s) => `cab:${s}`)]);
+/** Rounds timed by the wall clock that a shared machine spoils: they run last, one at a time, in software with every core. */
+const ALONE_ROUNDS = new Set(['cab:comfort']);
 const VIEWPORT = { width: 960, height: 600 };
 const RESIZED = { width: 800, height: 500 };
 const IWER_UMD = join(ROOT, 'node_modules/iwer/build/iwer.min.js');
@@ -83,6 +131,27 @@ const results = [];
 function check(name, ok, detail = '') {
   results.push({ name, ok, detail });
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+/** While a parent asks which rounds a run has: their ids, and nothing runs. */
+let listing = null;
+/** The rounds this process ran to their end, with their seconds. */
+const unitsRun = [];
+/** One round: run here, or only named for a `--jobs` parent, or left to another child. */
+async function unit(id, run) {
+  if (listing) {
+    listing.push(id);
+    return;
+  }
+  if (UNIT && UNIT !== id) return;
+  const t0 = performance.now();
+  await run();
+  unitsRun.push({ id, sec: (performance.now() - t0) / 1000 });
+}
+
+/** A round no whole run makes: only when asked for by its name (`--dist-test --only long --jobs 1`). */
+async function askedUnit(id, run) {
+  if (UNIT === id || PICK?.includes(id)) await unit(id, run);
 }
 
 function freePort() {
@@ -9362,61 +9431,100 @@ function SPY_XR_LAYER() {
   });
 }
 
-async function cabRounds(page, label) {
+/**
+ * The cab's VR rounds in the order one session runs them, each labelled by its name. `--jobs` gives each
+ * row of CAB_UNITS its own fresh page and session. A new round goes here, and nowhere else.
+ */
+const CAB_STEPS = {
+  // Q3b: culling first, before anything calls xrFirstHit (which refreshes instanced bounds).
+  culling: cabCullingChecks,
+  graphics: cabGraphicsChecks,
+  parked: cabParkedChecks,
+  paint: cabPaintChecks,
+  shell: cabBodyChecks,
+  lamps: cabLampChecks,
+  controls: cabControlChecks,
+  steering: cabSteeringChecks,
+  zip: cabZipChecks,
+  'map room': cabMapRoomChecks,
+  comfort: cabComfortChecks,
+  dash: cabDashTextChecks,
+  hill: cabHillChecks,
+  street: cabStreetChecks,
+  gum: gumChecks,
+  sky: cabSkyChecks,
+  haze: hazeChecks,
+  trough: troughChecks,
+  'sky life': skyLifeChecks,
+  budget: budgetChecks,
+  seal: cabSealChecks,
+  G3: g3Checks,
+  cities: cabCityLookChecks,
+};
+const CAB_UNITS = Object.keys(CAB_STEPS).map((name) => [name]);
+
+/** `steps`: the rounds of one `--jobs` page. Its first page also checks the preview, its last one the way out. */
+async function cabRounds(page, label, steps = Object.keys(CAB_STEPS)) {
+  const names = Object.keys(CAB_STEPS);
+  const first = steps.includes(names[0]);
+  const last = steps.includes(names[names.length - 1]);
   if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
-  const st = await cabState(page);
-  check(`${label}: a normal-motion page starts in the cab`, st.view === 'cab' && !!st.cab && seatOffBy(st.cab, TORONTO_START) < 1e-6, `view ${st.view}`);
-  await previewCabKeys(page, `${label} preview keys`);
-  // A city with no skyline drawing, from the cab.
-  await pickCity(page, 'future_city');
-  await settle(page, 8);
-  const noArt = await picture(page);
-  await shoot(page, 'cab-no-art-city');
-  check(`${label}: the no-art city from the cab draws (many colours)`, (await cabState(page)).view === 'cab' && noArt.colours >= 8, `${noArt.colours} coarse colours`);
-  await pickCity(page, 'world_1');
-  await settle(page, 6);
+  if (first) {
+    const st = await cabState(page);
+    check(`${label}: a normal-motion page starts in the cab`, st.view === 'cab' && !!st.cab && seatOffBy(st.cab, TORONTO_START) < 1e-6, `view ${st.view}`);
+    await previewCabKeys(page, `${label} preview keys`);
+    // A city with no skyline drawing, from the cab.
+    await pickCity(page, 'future_city');
+    await settle(page, 8);
+    const noArt = await picture(page);
+    await shoot(page, 'cab-no-art-city');
+    check(`${label}: the no-art city from the cab draws (many colours)`, (await cabState(page)).view === 'cab' && noArt.colours >= 8, `${noArt.colours} coarse colours`);
+    await pickCity(page, 'world_1');
+    await settle(page, 6);
+  }
 
   // Q3b: a framebuffer scale under the default, chosen before the session (the emulator draws at the canvas's size whatever it is).
   if (!(await enterCabVr(page, label))) return;
-  check(`${label} VR: session presents in the cab, stereo`, (await hook(page)).xrViews === 2 && (await cabState(page)).view === 'cab');
-  // Q3b: culling first, before anything calls xrFirstHit (which refreshes instanced bounds).
-  await cabCullingChecks(page, `${label} VR culling`);
+  if (first) check(`${label} VR: session presents in the cab, stereo`, (await hook(page)).xrViews === 2 && (await cabState(page)).view === 'cab');
   if (ONLY === 'street') {
     // A quick pass over the culling sweep and the street rounds alone, while working on them.
+    await cabCullingChecks(page, `${label} VR culling`);
     await cabStreetChecks(page, `${label} VR street`);
     return;
   }
-  await cabGraphicsChecks(page, `${label} VR graphics`);
-  await cabParkedChecks(page, `${label} VR parked`);
-  await cabPaintChecks(page, `${label} VR paint`);
-  await cabBodyChecks(page, `${label} VR shell`);
-  await cabLampChecks(page, `${label} VR lamps`);
-  await cabControlChecks(page, `${label} VR controls`);
-  await cabSteeringChecks(page, `${label} VR steering`);
-  await cabZipChecks(page, `${label} VR zip`);
-  await cabMapRoomChecks(page, `${label} VR map room`);
-  await cabComfortChecks(page, `${label} VR comfort`);
-  await cabDashTextChecks(page, `${label} VR dash`);
-  await cabHillChecks(page, `${label} VR hill`);
-  await cabStreetChecks(page, `${label} VR street`);
-  await gumChecks(page, `${label} VR gum`);
-  await cabSkyChecks(page, `${label} VR sky`);
-  await hazeChecks(page, `${label} VR haze`);
-  await troughChecks(page, `${label} VR trough`);
-  await skyLifeChecks(page, `${label} VR sky life`);
-  await budgetChecks(page, `${label} VR budget`);
-  await cabSealChecks(page, `${label} VR seal`);
-  await g3Checks(page, `${label} VR G3`);
-  await q2(page, () => window.__questDriver?.stop());
-  await cabCityLookChecks(page, `${label} VR cities`);
-  // The table after Y (the screenshot the report asks for), then out of the session.
-  await press(page, 'left', 'y-button');
-  await until(async () => (await cabState(page)).view === 'table', 3000);
-  await xrFrames(page, 20);
-  await shoot(page, 'table-after-y');
+  for (const name of steps) {
+    if (name === 'cities') {
+      // It drives with the sweeper an earlier round left on the page: on a page of its own, put it there.
+      if (await q2(page, () => !window.__questDriver)) await page.evaluate(driverSource());
+      await q2(page, () => window.__questDriver.stop());
+    }
+    await CAB_STEPS[name](page, `${label} VR ${name}`);
+  }
+  if (last) {
+    // The table after Y (the screenshot the report asks for), then out of the session.
+    await press(page, 'left', 'y-button');
+    await until(async () => (await cabState(page)).view === 'table', 3000);
+    await xrFrames(page, 20);
+    await shoot(page, 'table-after-y');
+  }
   await page.evaluate(() => window.__MOUTHLIFE_IWER__.activeSession.end());
   const ended = await waitFor(page, () => !window.__MOUTHLIFE_QUEST__.presenting, null, `${label} VR: session ends`);
   check(`${label} VR: session ends, no error recorded`, ended && (await hook(page)).lastError === null, String((await hook(page)).lastError));
+}
+
+/** The cab's rounds on one page (`unit` 'cab'), or for `--jobs` one unit and one page for each row of CAB_UNITS. */
+async function cabPages(open, label) {
+  const onPage = async (steps) => {
+    const { ctx, page, errors, offDevice } = await open();
+    await cabRounds(page, label, steps);
+    checkClean(label, errors, offDevice);
+    await ctx.close();
+  };
+  if ((!JOBS && !UNIT) || ONLY === 'street') {
+    await unit('cab', () => onPage());
+    return;
+  }
+  for (const steps of CAB_UNITS) await unit(`cab:${steps.join('+')}`, () => onPage(steps));
 }
 
 /**
@@ -12148,7 +12256,7 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
 }
 
 async function runDev(browser, url) {
-  if (!ONLY) {
+  if (!ONLY) await unit('preview', async () => {
     // Still (Reduce Motion): the city starts at the table, whose picture this round checks (Q3a: a
     // normal-motion page starts in the cab; the cockpit rounds below check that).
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
@@ -12173,76 +12281,65 @@ async function runDev(browser, url) {
     await thrownFrameRound(page, 'preview');
     checkClean('preview', errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY) {
+  });
+  if (!ONLY) await unit('cities', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'cities: preview draws');
     await cityRounds(page, 'cities', CITY_IDS);
     await viewRounds(page, 'Toronto');
     checkClean('cities and views', errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY) {
+  });
+  if (!ONLY) await unit('keyboard', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'keyboard: preview draws');
     await keyboardRound(page, 'keyboard');
     checkClean('keyboard', errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY || ONLY === 'iwer') {
+  });
+  if (!ONLY || ONLY === 'iwer') await unit('iwer', async () => {
     await tuneRound(browser, url, 'IWER tune');
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { still: true });
     await emulatedRounds(page, 'IWER');
     checkClean('IWER', errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY || ONLY === 'prewarm') {
+  });
+  if (!ONLY || ONLY === 'prewarm') await unit('prewarm', async () => {
     // Its own fresh page, before any other round has warmed an effect on it.
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true, spyGl: true });
     await prewarmRound(page, 'prewarm');
     checkClean('prewarm', errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY || ONLY === 'ending') {
+  });
+  if (!ONLY || ONLY === 'ending') await unit('ending', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`);
     await endingRound(page, 'ending');
     checkClean('ending', errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY || ONLY === 'citybudget') {
-    await cityBudgetRound(browser, url, 'citybudget');
-  }
-  if (!ONLY || ONLY === 'flight') {
-    await flightRound(browser, url, 'flight');
-  }
-  if (!ONLY || ONLY === 'hands') {
-    await handsRound(browser, url, 'hands');
-  }
-  if (!ONLY || ONLY === 'tableref') await tableRefRound(browser, url);
-  if (!ONLY || ONLY === 'still') await stillSkyRound(browser, url);
-  if (!ONLY || ONLY === 'q3c') await q3cRound(browser, url);
-  if (!ONLY || ONLY === 'g4') await g4Round(browser, url);
-  if (ONLY === 'uikit') {
+  });
+  if (!ONLY || ONLY === 'citybudget') await unit('citybudget', () => cityBudgetRound(browser, url, 'citybudget'));
+  if (!ONLY || ONLY === 'flight') await unit('flight', () => flightRound(browser, url, 'flight'));
+  if (!ONLY || ONLY === 'hands') await unit('hands', () => handsRound(browser, url, 'hands'));
+  if (!ONLY || ONLY === 'tableref') await unit('tableref', () => tableRefRound(browser, url));
+  if (!ONLY || ONLY === 'still') await unit('still', () => stillSkyRound(browser, url));
+  if (!ONLY || ONLY === 'q3c') await unit('q3c', () => q3cRound(browser, url));
+  if (!ONLY || ONLY === 'g4') await unit('g4', () => g4Round(browser, url));
+  if (!ONLY || ONLY === 'uikit') await unit('uikit', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'uikit: preview draws');
     await checkUiKitCanvas(page, 'uikit');
     checkClean('uikit', errors, offDevice);
     await ctx.close();
-  }
+  });
   const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
-  if (ONLY_JOBS[ONLY]) {
+  if (ONLY_JOBS[ONLY]) await unit(ONLY, async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);
     checkClean(ONLY, errors, offDevice);
     await ctx.close();
-  }
-  if (!ONLY || ONLY === 'cab' || ONLY === 'street') {
-    // Q3a: normal motion, so the city starts in HYDRA-1's cab.
-    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
-    await cabRounds(page, 'cab');
-    checkClean('cab', errors, offDevice);
-    await ctx.close();
-  }
+  });
+  // Q3a: normal motion, so the city starts in HYDRA-1's cab.
+  if (!ONLY || ONLY === 'cab' || ONLY === 'street') await cabPages(() => openPage(browser, `${url}?iwer=1`, { spyLayer: true }), 'cab');
 }
 
 async function runDist(browser, url) {
@@ -12276,8 +12373,8 @@ async function runDist(browser, url) {
 }
 
 async function runDistTest(browser, url) {
-  checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: true });
-  {
+  await unit('files', async () => checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: true }));
+  await unit('preview', async () => {
     // Still: the table's picture (normal motion starts in the cab: the cockpit rounds check that).
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     if (await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test: preview draws frames')) {
@@ -12288,62 +12385,238 @@ async function runDistTest(browser, url) {
     await thrownFrameRound(page, 'dist-test');
     checkClean('dist-test preview', errors, offDevice);
     await ctx.close();
-  }
-  {
+  });
+  await unit('cities', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test cities: preview draws');
     await cityRounds(page, 'dist-test cities', CITY_IDS);
     await viewRounds(page, 'dist-test Toronto');
     checkClean('dist-test cities and views', errors, offDevice);
     await ctx.close();
-  }
-  {
+  });
+  await unit('keyboard', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
     await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test keyboard: preview draws');
     await keyboardRound(page, 'dist-test keyboard');
     checkClean('dist-test keyboard', errors, offDevice);
     await ctx.close();
-  }
-  await tuneRound(browser, url, 'dist-test tune');
-  {
+  });
+  await unit('tune', () => tuneRound(browser, url, 'dist-test tune'));
+  await unit('iwer', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, still: true });
     await emulatedRounds(page, 'dist-test IWER');
     checkClean('dist-test IWER', errors, offDevice);
     await ctx.close();
-  }
-  {
+  });
+  await unit('prewarm', async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true, spyGl: true });
     await prewarmRound(page, 'dist-test prewarm');
     checkClean('dist-test prewarm', errors, offDevice);
     await ctx.close();
-  }
-  await tableRefRound(browser, url, { injectIwer: true });
-  await stillSkyRound(browser, url, { injectIwer: true });
-  await q3cRound(browser, url, { injectIwer: true });
-  await g4Round(browser, url, { injectIwer: true });
-  await cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true });
-  await flightRound(browser, url, 'dist-test flight', { injectIwer: true });
-  await handsRound(browser, url, 'dist-test hands', { injectIwer: true });
-  {
-    const { ctx, page, errors, offDevice } = await openPage(browser, url, { injectIwer: true, spyLayer: true });
-    await cabRounds(page, 'dist-test cab');
-    checkClean('dist-test cab', errors, offDevice);
+  });
+  await unit('uikit', async () => {
+    const { ctx, page, errors, offDevice } = await openPage(browser, url, { still: true });
+    await waitFor(page, () => (window.__MOUTHLIFE_QUEST__?.frames ?? 0) > 10, null, 'dist-test uikit: preview draws');
+    await checkUiKitCanvas(page, 'dist-test uikit');
+    checkClean('dist-test uikit', errors, offDevice);
     await ctx.close();
+  });
+  await unit('tableref', () => tableRefRound(browser, url, { injectIwer: true }));
+  await unit('still', () => stillSkyRound(browser, url, { injectIwer: true }));
+  await unit('q3c', () => q3cRound(browser, url, { injectIwer: true }));
+  await unit('g4', () => g4Round(browser, url, { injectIwer: true }));
+  await unit('citybudget', () => cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true }));
+  await unit('flight', () => flightRound(browser, url, 'dist-test flight', { injectIwer: true }));
+  await unit('hands', () => handsRound(browser, url, 'dist-test hands', { injectIwer: true }));
+  await cabPages(() => openPage(browser, url, { injectIwer: true, spyLayer: true }), 'dist-test cab');
+}
+
+/** Rounds that failed at first and passed alone in software. */
+const alone = [];
+const RUNS = { dev: runDev, dist: runDist, 'dist-test': runDistTest };
+
+/** One sweep at a time on this Mac: two would starve each other into timeouts. */
+function takeLock() {
+  const file = join(tmpdir(), 'mouthlife-smoke.lock');
+  if (existsSync(file)) {
+    const pid = Number(readFileSync(file, 'utf8'));
+    let alive = false;
+    try {
+      process.kill(pid, 0);
+      alive = true;
+    } catch {
+      /* left over from a run that was stopped */
+    }
+    if (alive) throw new Error(`another smoke.mjs is running (process ${pid}): wait for it`);
   }
+  writeFileSync(file, String(process.pid));
+  process.on('exit', () => rmSync(file, { force: true }));
+}
+
+/** A whole run made every check it made before (`smokeChecks.json`). */
+function checkNames() {
+  const all = existsSync(CHECKS_FILE) ? JSON.parse(readFileSync(CHECKS_FILE, 'utf8')) : {};
+  const want = all[RUN]?.checks ?? [];
+  // Not the parent's own "round …: ran to its end" lines: a run in one browser has none. Some names quote what
+  // was measured, so names are matched with their numbers taken out, and counted.
+  const key = (n) => n.replace(/\d+(\.\d+)?/g, '#');
+  const tally = (names) => names.reduce((m, n) => m.set(key(n), (m.get(key(n)) ?? 0) + 1), new Map());
+  const over = (names, than) => {
+    const left = tally(than);
+    return names.filter((n) => {
+      const k = left.get(key(n)) ?? 0;
+      left.set(key(n), k - 1);
+      return k <= 0;
+    });
+  };
+  const ran = [...new Set(results.map((r) => r.name).filter((n) => !n.startsWith('round ')))];
+  const missing = over(want, ran);
+  const added = over(ran, want);
+  const clean = results.every((r) => r.ok);
+  const writes = process.argv.includes('--write-checks');
+  check(`checks: every check named for ${RUN} in smokeChecks.json ran`, (want.length > 0 || (writes && clean)) && missing.length === 0, want.length ? `${want.length} named, ${missing.length} missing${missing.length ? `: ${missing.join(' | ')}` : ''}, ${added.length} new` : 'none named: --write-checks records them');
+  if (!writes) return;
+  if (!clean || missing.length) {
+    console.log('(--write-checks: nothing written, this run did not pass)');
+    return;
+  }
+  if (!added.length) {
+    console.log('(--write-checks: no new names, smokeChecks.json is as it was)');
+    return;
+  }
+  const sec = { ...all[RUN]?.sec };
+  for (const u of unitsRun) sec[u.id] = Math.round(u.sec);
+  all[RUN] = { checks: [...want, ...added].sort(), sec };
+  writeFileSync(CHECKS_FILE, `${JSON.stringify(all, null, 1)}\n`);
+  console.log(`(--write-checks: ${added.length} new names in smokeChecks.json)`);
+}
+
+/** `--jobs`: every round in its own process, the longest first, then the failed ones once more alone. */
+async function shareOut(url) {
+  const rounds = [];
+  const wanted = ONLY;
+  for (const only of wanted ? wanted.split(',') : [null]) {
+    ONLY = only;
+    listing = [];
+    await RUNS[RUN](null, url);
+    if (!listing.length) throw new Error(`--only ${only}: no such round`);
+    for (const id of listing) if (!rounds.some((r) => r.id === id)) rounds.push({ id, only });
+    listing = null;
+  }
+  ONLY = wanted;
+  for (const name of PICK ?? []) if (!rounds.some((r) => picks(name, r.id))) throw new Error(`--only ${name}: no such round; there are ${rounds.map((r) => r.id).join(', ')}`);
+  for (const id of ROUNDS ?? []) if (!rounds.some((r) => r.id === id)) throw new Error(`--rounds ${id}: no such round; there are ${rounds.map((r) => r.id).join(', ')}`);
+  const todo = rounds.filter((r) => (!ROUNDS || ROUNDS.includes(r.id)) && (!PICK || PICK.some((name) => picks(name, r.id))));
+  const sec = existsSync(CHECKS_FILE) ? (JSON.parse(readFileSync(CHECKS_FILE, 'utf8'))[RUN]?.sec ?? {}) : {};
+  const queue = [...todo].sort((a, b) => (sec[b.id] ?? 1e9) - (sec[a.id] ?? 1e9));
+  const dir = mkdtempSync(join(tmpdir(), 'mouthlife-smoke-'));
+  // Chromium's software WebGL reads this from the folder it is started in. Alone, a round has every core.
+  const shared = join(dir, 'shared');
+  mkdirSync(shared);
+  const threads = Math.max(2, Math.floor((availableParallelism() - 2) / JOBS));
+  writeFileSync(join(shared, 'SwiftShader.ini'), `[Processor]\nThreadCount=${threads}\n`);
+  const children = new Set();
+  const stopAll = () => children.forEach((c) => c.kill());
+  process.on('exit', stopAll);
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => process.exit(1));
+  const run = ({ id, only }, how) =>
+    new Promise((done) => {
+      const out = join(dir, `${id.replace(/[^a-z0-9]+/gi, '-')}.json`);
+      rmSync(out, { force: true });
+      const args = [fileURLToPath(import.meta.url), ...(BUILD ? [`--${RUN}`] : []), '--unit', id, '--unit-url', url, '--unit-out', out, ...(only ? ['--only', only] : []), ...(SHOTS ? ['--shots', resolve(SHOTS)] : []), ...(how === 'gpu' ? ['--unit-gpu'] : [])];
+      const t0 = performance.now();
+      const child = spawn(process.execPath, args, { cwd: how === 'shared' ? shared : dir, stdio: ['ignore', 'pipe', 'pipe'] });
+      children.add(child);
+      // A round that hangs is a failed round, not a sweep that never ends.
+      const limit = setTimeout(() => child.kill(), (id === 'long' ? 110 : 30) * 60 * 1000);
+      let log = '';
+      child.stdout.on('data', (d) => (log += d));
+      child.stderr.on('data', (d) => (log += d));
+      child.on('close', (code) => {
+        clearTimeout(limit);
+        children.delete(child);
+        const got = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null;
+        done({ id, only, log, got, ok: code === 0 && !!got && got.results.length > 0 && got.results.every((r) => r.ok), sec: (performance.now() - t0) / 1000 });
+      });
+    });
+  const finished = new Map();
+  const failedFirst = [];
+  const t0 = performance.now();
+  const lane = async (how, rounds) => {
+    for (let next = rounds.shift(); next; next = rounds.shift()) {
+      const r = await run(next, how);
+      finished.set(r.id, r);
+      if (!r.ok) failedFirst.push(r);
+      console.log(`\n--- ${r.id}${how === 'gpu' ? ' (GPU)' : how === 'alone' ? ' (alone)' : ''}: ${r.ok ? 'ok' : 'failed here, to be run alone in software'}, ${r.sec.toFixed(0)} s (${finished.size} of ${todo.length})\n${r.ok ? r.log.trimEnd() : r.log.trimEnd().replace(/^/gm, '  | ')}`);
+    }
+  };
+  const gpu = queue.filter((r) => GPU_ROUNDS.has(r.id));
+  const solo = queue.filter((r) => ALONE_ROUNDS.has(r.id));
+  const software = queue.filter((r) => !GPU_ROUNDS.has(r.id) && !ALONE_ROUNDS.has(r.id));
+  await Promise.all([lane('gpu', gpu), ...Array.from({ length: JOBS }, () => lane('shared', software))]);
+  await lane('alone', solo);
+  for (const f of failedFirst) {
+    // The hour-long round has no short second try: it is read, fixed and run again by hand.
+    if (f.id === 'long') continue;
+    const r = await run(f, 'alone');
+    finished.set(r.id, r);
+    if (r.ok) alone.push(r.id);
+    console.log(`\n--- ${r.id}, alone in software: ${r.ok ? 'ok' : 'FAILED'}, ${r.sec.toFixed(0)} s\n${r.log.trimEnd()}`);
+  }
+  for (const { id } of todo) {
+    const { got } = finished.get(id);
+    check(`round ${id}: ran to its end and checked something`, !!got?.unitsRun.some((u) => u.id === id) && got.results.length > 0);
+    if (!got) continue;
+    results.push(...got.results);
+    unitsRun.push(...got.unitsRun);
+    budgetRows.push(...got.budgetRows);
+    prewarmReport.push(...got.prewarmReport);
+    msaaReport.push(...got.msaaReport);
+    starReport.push(...got.starReport);
+    strutReport.push(...got.strutReport);
+  }
+  rmSync(dir, { recursive: true, force: true });
+  const work = [...finished.values()].reduce((n, r) => n + r.sec, 0);
+  console.log(`\nRounds: ${todo.length} in ${((performance.now() - t0) / 60000).toFixed(1)} min, the GPU and ${JOBS} software browsers of ${threads} threads (${(work / 60).toFixed(1)} min of rounds): ${[...finished.values()].sort((a, b) => b.sec - a.sec).map((r) => `${r.id} ${r.sec.toFixed(0)} s`).join(', ')}`);
 }
 
 async function main() {
   if (BUILD && !existsSync(join(ROOT, BUILD.dir, 'index.html'))) throw new Error(`${BUILD.dir}/ has no build: run npm run ${BUILD.npm} first`);
+  if (process.argv.includes('--jobs') && !(Number.isInteger(JOBS) && JOBS >= 1 && JOBS <= 4)) throw new Error('--jobs takes a number from 1 to 4');
+  if (JOBS && RUN === 'dist') throw new Error('--dist takes a minute and is never split: leave --jobs out');
+  if (RUN === 'dist' && (ONLY || ROUNDS)) throw new Error('--dist is one round: leave --only and --rounds out');
+  if (PICK && !JOBS) throw new Error('--dist-test --only needs --jobs');
+  if (!JOBS && (ROUNDS || ONLY?.includes(','))) throw new Error('--rounds and a list after --only need --jobs');
+  if (!UNIT) takeLock();
+  const server = UNIT_URL ? { url: UNIT_URL, stop: () => {} } : await startServer();
+  if (!UNIT) console.log(`MouthLife for Quest smoke (${BUILD ? `${BUILD.dir}/` : 'dev server'}): ${server.url}`);
+  if (JOBS) {
+    try {
+      await shareOut(server.url);
+    } finally {
+      await server.stop();
+    }
+    report();
+    return;
+  }
   const { chromium } = loadPlaywright();
-  const server = await startServer();
   const browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });
   try {
-    console.log(`MouthLife for Quest smoke (${BUILD ? `${BUILD.dir}/` : 'dev server'}): ${server.url}`);
-    await { dev: runDev, dist: runDist, 'dist-test': runDistTest }[RUN](browser, server.url);
+    await RUNS[RUN](browser, server.url);
   } finally {
     await browser.close();
     await server.stop();
   }
+  if (UNIT) {
+    writeFileSync(UNIT_OUT, JSON.stringify({ results, unitsRun, budgetRows, prewarmReport, msaaReport, starReport, strutReport }));
+    process.exit(results.length > 0 && results.every((r) => r.ok) ? 0 : 1);
+  }
+  report();
+}
+
+/** Everything read, and the verdict: the same for one browser and for many. */
+function report() {
+  const partial = ONLY || PICK ? `--only ${ONLY ?? PICK.join(',')}` : ROUNDS ? `--rounds ${ROUNDS.join(',')}` : null;
   if (budgetRows.length) {
     // docs/quest-cockpit.md's Q5 budget (about 120 draw calls and 250k triangles) does not say per eye or
     // per stereo frame, so both are printed, labelled, and the note says which of them is over it.
@@ -12368,7 +12641,8 @@ async function main() {
   // run, --only budget, --only cab) must read all four pinned rows; --only street and the other blocks
   // read none. Every row read, in any run, is held to the budget.
   if (RUN !== 'dist') {
-    const expected = !ONLY || ONLY === 'budget' || ONLY === 'cab' ? BUDGET_POSES : [];
+    const readBudget = ONLY !== 'street' && unitsRun.some((u) => u.id === 'budget' || u.id === 'cab' || /^cab:(.*\+)?budget(\+|$)/.test(u.id));
+    const expected = !partial || readBudget ? BUDGET_POSES : [];
     if (expected.length) {
       const seen = expected.map((p) => budgetRows.find((b) => b.pose === p));
       check(`budget: all ${expected.length} pinned rows read (${expected.join(', ')})`, seen.every(Boolean), `${budgetRows.length} rows`);
@@ -12376,13 +12650,17 @@ async function main() {
     for (const b of budgetRows) {
       check(`budget: ${b.pose}: at most ${BUDGET_MAX.calls} calls and ${BUDGET_MAX.triangles} triangles per stereo frame`, b.calls <= BUDGET_MAX.calls && b.triangles <= BUDGET_MAX.triangles, `${b.calls} calls, ${b.triangles} triangles, ${b.mounds} mounds`);
     }
-    if (!expected.length && !budgetRows.length) console.log(`(budget: --only ${ONLY} reads no budget rows; none expected)`);
+    if (!expected.length && !budgetRows.length) console.log(`(budget: ${partial} reads no budget rows; none expected)`);
   }
+  const long = unitsRun.find((u) => u.id === 'long');
+  if (long && !process.env.LONG_LAPS) check('long: it ran for 3,600 s or more', long.sec >= 3600, `${Math.round(long.sec)} s`);
+  if (!partial) checkNames();
   const failed = results.filter((r) => !r.ok);
   // A run of one block (--only) is not the check: it prints PARTIAL, never PASS, though it still exits 0
   // when every check it ran passed.
-  const verdict = failed.length > 0 ? 'FAIL' : ONLY ? `PARTIAL (--only ${ONLY}; a full run is the check)` : 'PASS';
-  console.log(`\n${verdict}: ${results.length - failed.length}/${results.length} checks passed`);
+  const verdict = failed.length > 0 ? 'FAIL' : partial ? `PARTIAL (${partial}; a full run is the check)` : 'PASS';
+  for (const r of failed) if (JOBS) console.log(`FAIL  ${r.name}${r.detail ? `  (${r.detail})` : ''}`);
+  console.log(`\n${verdict}: ${results.length - failed.length}/${results.length} checks passed${alone.length ? `; passed only alone in software: ${alone.join(', ')}` : ''}`);
   process.exit(failed.length === 0 && results.length > 0 ? 0 : 1);
 }
 
