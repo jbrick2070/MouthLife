@@ -350,8 +350,13 @@ export class WorldSession {
     return this.elapsedSec;
   }
 
+  /** Countdown duration for Pulp Rescue (cartridge override or default PULP_RESCUE_DURATION_SEC). */
+  get rescueDurationSec(): number {
+    return this.cartridge?.rescueDurationSec ?? PULP_RESCUE_DURATION_SEC;
+  }
+
   getRemainingRescueSec(): number {
-    return Math.max(0, PULP_RESCUE_DURATION_SEC - this.elapsedSec);
+    return Math.max(0, this.rescueDurationSec - this.elapsedSec);
   }
 
   /**
@@ -1319,7 +1324,7 @@ export class WorldSession {
       if (cleanRatio >= PULP_RESCUE_WIN_CLEAN_RATIO) {
         this.grid.sealDistrict(0);
         this.finishMission(true);
-      } else if (this.elapsedSec >= PULP_RESCUE_DURATION_SEC) {
+      } else if (this.elapsedSec >= this.rescueDurationSec) {
         this.finishMission(false);
       }
     }

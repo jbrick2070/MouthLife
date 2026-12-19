@@ -54,6 +54,7 @@ import { canDecodePropPictures, propAssetsNow, type PropAssetName, type PropAsse
 import { groundFromGrid, placeProps, type CityProps, type PropGround } from './propPlacement';
 import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
 import { AmbientMotes, type MoteFrame } from './ambientMotes';
+import { TUNING } from '../tuning';
 
 export interface MountedCity {
   readonly cartridge: WorldCartridge;
@@ -156,6 +157,32 @@ const NO_SPLATS: ReadonlyArray<{ x: number; y: number; z: number; amount: number
 /** The play mode a cartridge loads in (Pulp Rescue has its own). */
 export function modeFor(cartridge: WorldCartridge): 'ARCADE' | 'PULP_RESCUE' {
   return cartridge.id === 'pulp_rescue' ? 'PULP_RESCUE' : 'ARCADE';
+}
+
+/**
+ * F6: Returns a VR copy of `cartridge` with VR Pulp Rescue countdown (`TUNING.rescueDurationSec`)
+ * and scaled par time (`parTimeSec * TUNING.vrParTimeScale`), leaving the shared cartridge in
+ * `src/worlds/` untouched. Copies by property descriptors (never spread) so lazy/throwing getters
+ * such as `hostId` in tests are preserved without being evaluated early.
+ */
+export function vrCartridge(cartridge: WorldCartridge): WorldCartridge {
+  const copy = Object.defineProperties({}, Object.getOwnPropertyDescriptors(cartridge)) as WorldCartridge;
+  const parDesc = Object.getOwnPropertyDescriptor(cartridge, 'parTimeSec');
+  if (parDesc && 'value' in parDesc && typeof parDesc.value === 'number') {
+    Object.defineProperty(copy, 'parTimeSec', {
+      value: Math.round(parDesc.value * TUNING.vrParTimeScale.value * 100) / 100,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  Object.defineProperty(copy, 'rescueDurationSec', {
+    value: TUNING.rescueDurationSec.value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
+  return copy;
 }
 
 export class QuestStage {
@@ -317,10 +344,11 @@ export class QuestStage {
    * the last city stays mounted and the error is passed on.
    */
   mount(cartridge: WorldCartridge, save: MouthLifeSaveV2, look: StageLook = this.stageLook): MountedCity {
+    const vr = vrCartridge(cartridge);
     const owned: Array<{ dispose(): void }> = [];
     let city: MountedCity;
     try {
-      city = this.build(cartridge, save, owned, look);
+      city = this.build(vr, save, owned, look);
     } catch (err) {
       for (const o of owned.reverse()) o.dispose();
       throw err;
@@ -329,7 +357,7 @@ export class QuestStage {
     this.root.add(city.group);
     this.root.updateMatrixWorld(true);
     this.sealStartSec.length = 0;
-    this.districtBounds = cartridge.districts.map((d) => d.bounds);
+    this.districtBounds = vr.districts.map((d) => d.bounds);
     city.enamel.setRipples(NO_RIPPLES);
     city.enamel.setSplats(NO_SPLATS);
     city.enamel.setRinseWash(0, 0);
@@ -337,7 +365,7 @@ export class QuestStage {
     this.foam = [];
     this.foamCursor = 0;
     this.mounted = city;
-    this.closeUp.mount(cartridge, city.enamel.material.uniforms, city.session, this.ground, this.lastMetresPerUnit);
+    this.closeUp.mount(vr, city.enamel.material.uniforms, city.session, this.ground, this.lastMetresPerUnit);
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
     this.entities.arcadeEntitiesGroup.visible = true;

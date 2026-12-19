@@ -136,7 +136,7 @@ describe('the Quest run and its save', () => {
     const ions = q.saves.getSave().fluorideIons;
     const city = q.show('pulp_rescue');
     let guard = 0;
-    while (city.session.isRunning() && guard++ < 60 * 100) city.session.step(1 / 60, IDLE);
+    while (city.session.isRunning() && guard++ < 60 * 130) city.session.step(1 / 60, IDLE);
     const r = q.run.report!;
     expect(r).toMatchObject({ mode: 'PULP_RESCUE', won: false, bonusRescueIons: 0 });
     const s = quest(q.base).saves.getSave();

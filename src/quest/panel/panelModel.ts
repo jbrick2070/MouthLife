@@ -5,7 +5,7 @@
 // name. Left out: the new player's first-city coach, whose one-time flag lives in the web's hint
 // storage (a Quest version comes with Home, Q9). Pure, so vitest can check it.
 
-import { DISTRICT_SEAL_CLEAN_RATIO, FLOSS_COOLDOWN_SEC, PULP_RESCUE_DURATION_SEC, STEPHAN_RECOVERY_SEC, SURGE_MAX } from '../../config/gameConfig';
+import { DISTRICT_SEAL_CLEAN_RATIO, FLOSS_COOLDOWN_SEC, STEPHAN_RECOVERY_SEC, SURGE_MAX } from '../../config/gameConfig';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 import { computeObjectiveBreadcrumb, zoneBarModel, zoneIndexAt, type ObjectiveInput, type ZoneBarSegment } from '../../ui/hudHelpers';
 
@@ -192,7 +192,7 @@ export interface GaugeModel {
 
 export function gaugeModel(session: WorldSession, mode: 'ARCADE' | 'PULP_RESCUE'): GaugeModel {
   let city: GaugeModel['city'] = null;
-  if (mode === 'PULP_RESCUE') city = { kind: 'rescue', left: session.getRemainingRescueSec() / PULP_RESCUE_DURATION_SEC };
+  if (mode === 'PULP_RESCUE') city = { kind: 'rescue', left: session.getRemainingRescueSec() / session.rescueDurationSec };
   else if (session.hasStephanClock()) city = { kind: 'acid', left: Math.min(1, session.chemistry.getStephanTimerSec() / STEPHAN_RECOVERY_SEC) };
   return {
     surge: Math.min(1, Math.max(0, session.surgeMeter / SURGE_MAX)),

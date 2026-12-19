@@ -7,6 +7,7 @@ import { LEAN_FADE_START_M, leanFade, vignetteInnerDeg, vignetteTarget, VIGNETTE
 import { CAB_SPEED_MPS } from '../src/quest/input/mapping';
 import { DASH, DASH_TEXT_PX } from '../src/quest/panel/DashPanel';
 import { fitDashText, gaugeModel } from '../src/quest/panel/panelModel';
+import { vrCartridge } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // Quest slice Q3a (docs/quest-cockpit.md §1, §2): the dash's goal line never drops below the size that
@@ -76,10 +77,19 @@ describe('the dash gauges', () => {
     expect(gaugeModel(s, 'ARCADE')).toMatchObject({ flossReady: false, flossCharge: 0.5 });
   });
 
-  it('the rescue countdown in Pulp Rescue', () => {
-    const g = gaugeModel(session('pulp_rescue'), 'PULP_RESCUE');
+  it('the rescue countdown in Pulp Rescue (flat 90 s and VR 120 s)', () => {
+    const flat = session('pulp_rescue');
+    const g = gaugeModel(flat, 'PULP_RESCUE');
     expect(g.city?.kind).toBe('rescue');
     expect(g.city!.left).toBeCloseTo(1, 6);
+
+    // F6: VR Pulp Rescue gauge divides by the session's 120 s rescueDurationSec (1 at start, 0.5 at 60 s).
+    const vr = new WorldSession(new EventBus());
+    vr.loadCartridge(vrCartridge(PLAYABLE_CARTRIDGES.pulp_rescue), createDefaultSave(), 'PULP_RESCUE');
+    expect(gaugeModel(vr, 'PULP_RESCUE').city?.left).toBeCloseTo(1, 6);
+    const idle = { moveX: 0, moveZ: 0, scrubHeld: false, aimWorldPos: null, fireFlossRequested: false, fireRinseRequested: false, fireDiscloseRequested: false };
+    for (let i = 0; i < 60 * 60; i++) vr.step(1 / 60, idle);
+    expect(gaugeModel(vr, 'PULP_RESCUE').city?.left).toBeCloseTo(0.5, 4);
   });
 });
 

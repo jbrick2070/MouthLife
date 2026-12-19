@@ -117,6 +117,8 @@ export interface WorldCartridge {
   worldDepth: number;
   bChannelMode: BChannelMode;
   parTimeSec: number;
+  /** Optional Pulp Rescue countdown duration (seconds); defaults to PULP_RESCUE_DURATION_SEC (90 s). */
+  rescueDurationSec?: number;
   basePellicleDensity: number;
   baselinePh: number;
   probeSpawn: Vec2;
