@@ -180,6 +180,17 @@ The owner: the victory scenes should "start with a real close-up of the cities",
 The cosmic opening's subject sits in the middle of the free space above the card and fills it, on any screen shape
 (`arrivalCameraInBand` in `brushCamera.ts` and `BrushCamera.swift`). The Apple app had it too high on an iPad.
 
+**The flight on real Windows (2026-12-18, late).** All five endings in the Windows app's own shell on the RTX 4060 laptop:
+nothing refused, and the flight and the skyline in their right colours at 60 frames a second. A window without a screen
+cannot give a true frame rate: a blank page in it has the same pauses as the show. Still to do with a person at the
+screen: the frame rate, and the installed package.
+
+A first run, in a hidden window at one frame a second, showed black buildings in three cities. A city's picture goes to
+the GPU in bands, a few after each frame, and was marked as having nothing to read until the last one. The ending has a
+renderer of its own: started in that moment, it took the picture as empty and kept it. The mark now stands only for the
+one call that makes the room (`pictureSteps`, with a test). At normal speed the bands are through before the ending first
+looks, so no player is likely to have seen it. The fix is in Android version code 15.
+
 ## 4. Limits
 
 - The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB
