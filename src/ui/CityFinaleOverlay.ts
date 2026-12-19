@@ -86,6 +86,7 @@ import {
   type FinaleNote,
   type MolarFinish,
 } from '../config/cityFinale';
+import { tourNotes } from '../config/finaleTour';
 import { HOST_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
@@ -100,6 +101,8 @@ import { isEditableEventTarget } from './hudHelpers';
 /** The five campaign cities, in order. */
 export const FINALE_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'] as const;
 const CONTROLLER_SKIP_FOCUS = 'controller-finale-focus';
+/** How long the opening card takes to cover the game before the set-up starts (its fade in main.css, and a frame or two). */
+const CARD_MS = 300;
 const HIDDEN_OR_INERT = '[hidden], [inert], [aria-hidden="true"]';
 
 function lerpN(a: number, b: number, t: number): number {
@@ -297,6 +300,7 @@ export function finaleScore(
 export class FinaleSoundtrack {
   private part: FinalePart | null = null;
   private endingBegun = false;
+  private started = false;
 
   constructor(
     /** Where the ending begins on the show's clock (0 when there is no city part). */
@@ -306,6 +310,11 @@ export class FinaleSoundtrack {
     private readonly onTrack?: (part: FinalePart | null, offsetSec: number) => void
   ) {}
 
+  /** Whether a part has started (its song plays, or the synth carries it). */
+  get begun(): boolean {
+    return this.started;
+  }
+
   /** The song whose recording is playing, or null while the synth carries the show. */
   playing(): FinalePart | null {
     return this.part;
@@ -313,6 +322,7 @@ export class FinaleSoundtrack {
 
   /** The show starts: the opening part's song. */
   begin(): void {
+    this.started = true;
     if (this.cityLength > 0) this.start('city', 0);
     else this.beginEnding(0);
   }
@@ -324,6 +334,7 @@ export class FinaleSoundtrack {
 
   /** The ending starts (on time, or by Skip), `offsetSec` into it; only the first call counts. */
   beginEnding(offsetSec: number): void {
+    this.started = true;
     if (this.endingBegun || this.total <= this.cityLength) return;
     this.endingBegun = true;
     this.start('ending', Math.max(0, offsetSec));
@@ -362,6 +373,13 @@ export class CityFinaleOverlay implements OverlayView {
   private raf = 0;
   private startMs = 0;
   /**
+   * The opening card: the city's name on the night sky. Setting the show up holds the page still, for several seconds
+   * the first time on a phone (its shader programs are linked then, and kept), and that used to look like a frozen
+   * game. The show fades in over the card. The timer starts the set-up once the card has covered the game.
+   */
+  private card: HTMLElement | null = null;
+  private cardTimer: ReturnType<typeof setTimeout> | null = null;
+  /**
    * When the show was paused because the page was hidden or the app went to the background, or
    * null while it runs. The sound engine suspends the AudioContext at the same moments, which holds
    * the recorded song where it is, so pausing the clock too keeps picture and song in step. The
@@ -375,6 +393,8 @@ export class CityFinaleOverlay implements OverlayView {
   private finished = false;
   private controllerSkipTarget: HTMLButtonElement | null = null;
   private controllerSkipOwned = false;
+  /** How long before the show's own clock its opening flight round the landmarks starts (0: there is none). */
+  private lead = 0;
   /** Time of the city part's end, where the ending (if any) begins. */
   private readonly cityLength: number;
   private readonly total: number;
@@ -674,6 +694,35 @@ export class CityFinaleOverlay implements OverlayView {
     `;
     root.appendChild(shell);
     this.shell = shell;
+    shell.querySelectorAll<HTMLElement>('[data-text]').forEach((el) => this.textEls.set(el.dataset.text as string, el));
+    shell.querySelector<HTMLButtonElement>('.finale-skip')?.addEventListener('click', () => this.skip());
+    shell.addEventListener('pointerdown', this.onTap);
+    shell.addEventListener('pointerdown', this.onStardustDown);
+    shell.addEventListener('pointermove', this.onStardustMove);
+    shell.addEventListener('pointerup', this.onStardustUp);
+    shell.addEventListener('pointercancel', this.onStardustUp);
+    shell.addEventListener('lostpointercapture', this.onStardustUp);
+    window.addEventListener('blur', this.releaseStardust);
+    window.addEventListener('blur', this.resetControllerSkip);
+    document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('keydown', this.onKey, true);
+    // A real modal: everything else on the page (Home under the ending replay) is inert until the
+    // show ends, so Tab and Shift+Tab cannot reach a button behind it; focus goes back where it was.
+    this.releaseModal = holdModalFocus(shell, document.activeElement as HTMLElement | null);
+    const card = document.createElement('div');
+    card.className = 'finale-card';
+    card.setAttribute('aria-hidden', 'true');
+    card.innerHTML = `<div class="finale-card-name">${this.city ? escapeHtml(this.city.cityName) : 'Starlight Sparkle'}</div>`;
+    shell.prepend(card);
+    this.card = card;
+    this.cardTimer = setTimeout(() => this.begin(), CARD_MS);
+  }
+
+  /** Sets the show up (the long part) and starts its clock. */
+  private begin(): void {
+    this.cardTimer = null;
+    const shell = this.shell;
+    if (!shell) return;
     this.canvas = shell.querySelector('.finale-canvas2d');
     this.ctx = this.canvas?.getContext('2d') ?? null;
     this.canvas3d = shell.querySelector('.finale-canvas3d');
@@ -709,37 +758,26 @@ export class CityFinaleOverlay implements OverlayView {
         this.canvas3d = null;
       }
     }
-    shell.querySelectorAll<HTMLElement>('[data-text]').forEach((el) => this.textEls.set(el.dataset.text as string, el));
-    shell.querySelector<HTMLButtonElement>('.finale-skip')?.addEventListener('click', () => this.skip());
-    shell.addEventListener('pointerdown', this.onTap);
-    shell.addEventListener('pointerdown', this.onStardustDown);
-    shell.addEventListener('pointermove', this.onStardustMove);
-    shell.addEventListener('pointerup', this.onStardustUp);
-    shell.addEventListener('pointercancel', this.onStardustUp);
-    shell.addEventListener('lostpointercapture', this.onStardustUp);
-    window.addEventListener('blur', this.releaseStardust);
-    window.addEventListener('blur', this.resetControllerSkip);
-    document.addEventListener('visibilitychange', this.onVisibility);
-    window.addEventListener('keydown', this.onKey, true);
     // One hidden frame first, so the GPU sets up its buffers (the glow's among them) before the show's
     // clock starts, not on its first visible frame.
     if (this.stage3d && this.canvas3d) {
       this.resize();
       this.canvas3d.style.opacity = '0';
       try {
-        if (this.city) this.stage3d.renderCity(0, this.w, this.h);
+        if (this.city) this.stage3d.renderCity(-this.stage3d.tourLead, this.w, this.h);
         else this.stage3d.renderEnding(0, this.w, this.h, this.allGold);
       } catch {
         // the first visible frame will do it instead
       }
     }
-    this.startMs = performance.now();
+    this.lead = this.city ? this.stage3d?.tourLead ?? 0 : 0;
+    if (this.lead > 0 && this.city) this.notes.unshift(...tourNotes(this.city.plan.tonic, this.lead, this.opts.reducedMotion));
+    this.startMs = performance.now() + this.lead * 1000;
+    this.lastT = -this.lead - 1;
+    this.pausedAtMs = null;
     this.pageHidden = document.visibilityState === 'hidden';
     this.syncAway();
-    this.soundtrack.begin();
-    // A real modal: everything else on the page (Home under the ending replay) is inert until the
-    // show ends, so Tab and Shift+Tab cannot reach a button behind it; focus goes back where it was.
-    this.releaseModal = holdModalFocus(shell, document.activeElement as HTMLElement | null);
+    if (this.lead === 0) this.soundtrack.begin();
     const frame = (): void => {
       this.raf = requestAnimationFrame(frame);
       this.tick();
@@ -748,6 +786,9 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private drop3DStage(): void {
+    // without the 3D there is no opening flight: the flat show starts at its own beginning
+    const left = -this.elapsed();
+    if (left > 0) this.startMs -= left * 1000;
     this.releaseStardust();
     this.stage3d?.dispose();
     this.stage3d = null;
@@ -758,6 +799,8 @@ export class CityFinaleOverlay implements OverlayView {
   dispose(): void {
     this.soundtrack.stop();
     this.resetControllerSkip();
+    if (this.cardTimer !== null) clearTimeout(this.cardTimer);
+    this.cardTimer = null;
     cancelAnimationFrame(this.raf);
     this.releaseStardust();
     this.noteFrames();
@@ -783,12 +826,32 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private elapsed(): number {
+    if (this.cardTimer !== null) return 0;
     return ((this.pausedAtMs ?? performance.now()) - this.startMs) / 1000;
+  }
+
+  /**
+   * Development and test builds only (main.ts's debug hook): goes to show time `t`, forwards or back,
+   * and holds the clock there so a picture can be taken, or with `run` plays on from it. The recorded
+   * song does not follow.
+   */
+  seekForTesting(t: number, run = false): void {
+    if (!import.meta.env.DEV && !diary.TEST_BUILD) return;
+    if (this.cardTimer !== null) {
+      clearTimeout(this.cardTimer);
+      this.begin();
+    }
+    const now = performance.now();
+    this.startMs = now - t * 1000;
+    this.pausedAtMs = run ? null : now;
+    this.lastT = t;
+    this.noteIdx = this.notes.findIndex((n) => n.t > t);
+    if (this.noteIdx < 0) this.noteIdx = this.notes.length;
   }
 
   private skipAfter(): number {
     const t = this.elapsed();
-    return t < this.cityLength ? FINALE_TIMES.skipAfter : this.cityLength + ENDING_TIMES.skipAfter;
+    return t < this.cityLength ? FINALE_TIMES.skipAfter - this.lead : this.cityLength + ENDING_TIMES.skipAfter;
   }
 
   /** Skip jumps over the city's show to the ending, if there is one; otherwise ends. */
@@ -832,7 +895,9 @@ export class CityFinaleOverlay implements OverlayView {
       this.noteIdx++;
     }
     if (due.length) this.opts.onNotes(due);
-    // the city's song hands over to the ending's by the show's clock, whichever songs are ready
+    // the city's song starts with the show's own clock, after the opening flight's first part
+    if (this.lead > 0 && !this.soundtrack.begun && t >= 0) this.soundtrack.begin();
+    // it hands over to the ending's by the same clock, whichever songs are ready
     this.soundtrack.update(t);
     this.lastT = t;
 
@@ -841,6 +906,10 @@ export class CityFinaleOverlay implements OverlayView {
     if (isCovered !== this.covered) {
       this.covered = isCovered;
       this.opts.onCovered?.(isCovered);
+    }
+    if (isCovered && this.card) {
+      this.card.remove();
+      this.card = null;
     }
     const skipBtn = this.shell?.querySelector<HTMLElement>('.finale-skip');
     const canSkip = t >= this.skipAfter();
@@ -914,7 +983,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   /** How much the show covers the game: fades in at the start, out at the very end. */
   private coverAlpha(t: number): number {
-    return smooth01(t / (this.city ? FINALE_TIMES.hushEnd - 0.2 : ENDING_TIMES.fadeEnd));
+    return smooth01((t + this.lead) / (this.city ? FINALE_TIMES.hushEnd - 0.2 : ENDING_TIMES.fadeEnd));
   }
 
   private resize(): void {

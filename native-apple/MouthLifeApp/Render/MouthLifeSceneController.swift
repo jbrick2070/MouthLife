@@ -92,6 +92,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             cosmicNodes.setCosmicIntroState(visible: appMode == .cosmicIntro, beatIndex: cosmicBeatIndex)
         }
     }
+    /// The part of the arrival's picture its bar and story card leave free, from the top left (shares of its width and
+    /// height). The screen measures it; the render thread reads it.
+    public let cosmicFreeArea = OSAllocatedUnfairLock(initialState: CGRect(x: 0, y: 0.1, width: 1, height: 0.52))
     public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
@@ -198,6 +201,16 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var prevProbeFacing: Double = 0
     private var currProbeFacing: Double = 0
     private var prevMutansPos: [Int: Vec2] = [:]
+    /// The player's city-stage zoom (1 or 2; the HUD's zoom button sets it and it is kept between
+    /// launches under `stageZoomKey`), and the zoom now drawn, which eases toward it.
+    nonisolated(unsafe) static var stageZoomChoice: Double = {
+        let saved = UserDefaults.standard.double(forKey: stageZoomKey)
+        return BrushCamera.stageZoomLevels.contains(saved) ? saved : 1
+    }()
+    static let stageZoomKey = "mouthlife.stageZoom"
+    private var stageZoomShown: Double = 0
+    /// Where each rolling germ was last drawn and how far its wheel has turned (radians).
+    private var mutansRollState: [Int: SIMD3<Float>] = [:]
 
     // Smooth Camera Interpolation Vectors
     private var camCurrentPos = SIMD3<Float>(32.0, 26.0, 42.0)
@@ -342,6 +355,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         probeRig.flossBeamNode.enumerateHierarchy { node, _ in node.castsShadow = false }
         probeRig.rootNode.isHidden = true
         probeRig.flossBeamNode.isHidden = true
+        // The model's soft ground shadow belongs on the stage's tooth only (not the ending's flight).
+        probeRig.hullNode.childNode(withName: HydraModel.groundShadowName, recursively: false)?.isHidden = false
 
         // Initialize Companion Arch in glossy wet Smooth Bask mode with clear portrait/landscape visibility
         companionEnamelController.setHeadlamp(
@@ -452,6 +467,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
         // A thumb or button held on the way out of a stage never carries into the next screen.
         if prevMode != mode { resetStageInput() }
+        // Off the stage screens, the city's skyline and its picture (about 22 MB of graphics memory)
+        // go: every stage mounts afresh (`mountStage`), which loads them again.
+        if !inStage, activeSkyline != nil {
+            stageLock.lock()
+            activeSkyline?.rootNode.removeFromParentNode()
+            activeSkyline = nil
+            stageLock.unlock()
+            CityModelLibrary.unload()
+        }
 
         cosmicNodes.setCosmicIntroState(visible: mode == .cosmicIntro, beatIndex: cosmicBeatIndex)
         if mode == .cosmicIntro {
@@ -513,9 +537,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         for (_, node) in mutansPool { node.removeFromParentNode() }
         for (_, node) in acidPoolNodes { node.removeFromParentNode() }
         mutansPool.removeAll()
+        mutansRollState.removeAll()
         acidPoolNodes.removeAll()
         foamTrail.removeAll()
         districtSealBirthSec = [-1, -1, -1, -1]
+        // Test builds only (`--sealed=<district>`): that district's gold seal plays 2 s after the stage opens.
+        if let district = CitySkylineBuilder.testSealDistrict, district >= 0, district < 4 {
+            districtSealBirthSec[district] = sceneNowSec + 2
+        }
 
         // Initial RGBA upload + stage mesh creation
         _ = session.grid.syncRgbaBuffer(bChannelMode: cart.bChannelMode, chemistry: session.chemistry)
@@ -526,6 +555,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             gridHeight: session.grid.gridH
         )
 
+        SpriteModels.useModels = qualityTier != .low
+        SpriteModels.preload()
+        HydraModel.setStageLook(aurora: cart.hostId == "orbit_aurora", on: probeRig)
         let stage = ProceduralMeshBuilder.buildCartridgeStageNodes(
             cartridge: cart,
             enamelMaterial: arcadeEnamelController.material
@@ -534,12 +566,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         Self.configureShadowCasting(stage.rootNode)
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
         stage.gingivaBedNode.geometry?.firstMaterial?.setValue(
-            NSValue(scnVector4: RenderBridge.scnVec4(18.0, 0.085, 1.0, 0)),
+            NSValue(scnVector4: RenderBridge.scnVec4(18.0, 0.085, 1.0, CitySkylineBuilder.testOldGum ? 0 : 1)),
             forKey: "depthCueVec"
         )
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
-        let skyline = CitySkylineBuilder.build(cartridge: cart)
+        let skyline = CitySkylineBuilder.build(
+            cartridge: cart, models: CitySkylineBuilder.models(for: cart, tier: qualityTier), fine: qualityTier == .ultra,
+            streetProps: qualityTier != .low && !CitySkylineBuilder.testForceFlat, landmarks: qualityTier == .ultra
+        )
         if let skyline { stage.rootNode.addChildNode(skyline.rootNode) }
         self.activeSkyline = skyline
         self.activeCartridgeId = cart.id
@@ -1316,7 +1351,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         let interpY = prevProbeY + (currProbeY - prevProbeY) * alpha
         let interpFacing = interpolateAngle(from: prevProbeFacing, to: currProbeFacing, t: alpha)
 
-        probeRig.rootNode.simdPosition = SIMD3<Float>(Float(interpX), Float(interpY + 0.52), Float(interpZ))
+        // The ship's model rides over the bumps under its whole hull, not just the point under its middle
+        // (owner, 2026-12-18): look only, the play keeps the point.
+        let hullGround = groundUnder(cartridge: cart, x: interpX, z: interpZ, radius: GameConfig.probeRadius)
+        probeRig.rootNode.simdPosition = SIMD3<Float>(Float(interpX), Float(max(interpY, hullGround) + 0.52), Float(interpZ))
         probeRig.rootNode.simdEulerAngles = SIMD3<Float>(0, Float(-interpFacing), 0)
 
         let snap = cachedArcadeSnapshot ?? session.makeSnapshot()
@@ -1399,13 +1437,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         arcadeEnamelController.setFoamSamples(foamTrail)
 
         if districtSealBirthSec.contains(where: { $0 >= 0 }) {
-            // A fixed-size value, no array each frame; an age is held at 2 s once its sweep is over
-            // (the shader draws anything past 1.5 s the same), so the material is written only while
+            // A fixed-size value, no array each frame; an age is held at 6 s once its four sweeps are over
+            // (the shader draws anything past 5.2 s the same), so the material is written only while
             // a seal sweeps. Under Reduce Motion a seal turns gold with no sweep, as on the web
             // (agy review BUG-18 and BUG-20, 29 November).
             var ages = SIMD4<Float>(repeating: -1)
             for i in 0..<min(4, districtSealBirthSec.count) where districtSealBirthSec[i] >= 0 {
-                ages[i] = reducedMotion ? 99 : min(2, max(0, sceneNowSec - districtSealBirthSec[i]))
+                ages[i] = reducedMotion ? 99 : min(6, max(0, sceneNowSec - districtSealBirthSec[i]))
             }
             arcadeEnamelController.setDistrictSealAges(ages)
         }
@@ -1460,7 +1498,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         if let zipHint = snap.nearestZipMouth, zipHint.distToEntry <= GameConfig.zipPromptRadius {
             if stage.zipReticleNode.isHidden { stage.zipReticleNode.isHidden = false }
-            let y = Float(sampleTerrainHeight(cartridge: cart, x: zipHint.entry.x, z: zipHint.entry.z) + 0.35)
+            let y = Float(groundUnder(cartridge: cart, x: zipHint.entry.x, z: zipHint.entry.z, radius: 0.6) + 0.35)
             stage.zipReticleNode.simdPosition = SIMD3<Float>(Float(zipHint.entry.x), y, Float(zipHint.entry.z))
             // The chevrons point through the gap (as on the web), whichever way the gap runs.
             let ex = zipHint.exit.x - zipHint.entry.x
@@ -1487,13 +1525,44 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 node = created
             }
             let prev = prevMutansPos[m.id] ?? m.pos
-            let mx = prev.x + (m.pos.x - prev.x) * alpha
-            let mz = prev.z + (m.pos.z - prev.z) * alpha
-            let hop = abs(sin(m.hopPhase)) * 0.48 + Double(smoothedAudioBands.w) * 0.09
-            let groundY = sampleTerrainHeight(cartridge: cart, x: mx, z: mz)
-            node.simdPosition = SIMD3<Float>(Float(mx), Float(groundY + 0.34 + hop), Float(mz))
-            if hypot(m.vel.x, m.vel.z) > 0.05 {
-                node.simdEulerAngles.y = Float(-atan2(m.vel.z, m.vel.x))
+            var mx = prev.x + (m.pos.x - prev.x) * alpha
+            var mz = prev.z + (m.pos.z - prev.z) * alpha
+            if node.childNode(withName: SpriteModels.germRollName, recursively: false) != nil {
+                // The play bounces a germ off the teeth at 0.45; the wheel is drawn wider and the teeth a
+                // little fuller than their walls, so the drawn wheel keeps clear of them (look only).
+                let clear = resolveCircleCollisions(
+                    pos: Vec2(x: mx, z: mz),
+                    radius: SpriteModels.germClearance,
+                    worldWidth: cart.worldWidth,
+                    worldDepth: cart.worldDepth,
+                    walls: activeSession?.allCollisionWalls ?? cart.wallBoxes
+                )
+                mx = clear.x; mz = clear.z
+            }
+            // The wheel rides over the bumps under it (owner, 2026-12-18), not through their uphill side.
+            let groundY = groundUnder(cartridge: cart, x: mx, z: mz, radius: Double(SpriteModels.germRadius))
+            if let roll = node.childNode(withName: SpriteModels.germRollName, recursively: false) {
+                // The germ is a wheel (owner, 2026-12-17): it rolls along the ground instead of hopping,
+                // turning as far as it travels, with a face side always toward the camera.
+                node.simdPosition = SIMD3<Float>(Float(mx), Float(groundY + 0.34), Float(mz))
+                let facingAway = m.vel.x < 0
+                if hypot(m.vel.x, m.vel.z) > 0.05 {
+                    let heading = facingAway ? atan2(-m.vel.z, -m.vel.x) : atan2(m.vel.z, m.vel.x)
+                    node.simdEulerAngles.y = Float(-heading)
+                }
+                var state = mutansRollState[m.id] ?? SIMD3<Float>(Float(mx), Float(mz), 0)
+                let travelled = hypot(Float(mx) - state.x, Float(mz) - state.y)
+                // Reduce Motion: the germ still moves, but its wheel does not spin.
+                if travelled < 2, !reducedMotion { state.z += (facingAway ? 1 : -1) * travelled / SpriteModels.germRadius }
+                state.x = Float(mx); state.y = Float(mz)
+                mutansRollState[m.id] = state
+                roll.simdEulerAngles.z = state.z
+            } else {
+                let hop = abs(sin(m.hopPhase)) * 0.48 + Double(smoothedAudioBands.w) * 0.09
+                node.simdPosition = SIMD3<Float>(Float(mx), Float(groundY + 0.34 + hop), Float(mz))
+                if hypot(m.vel.x, m.vel.z) > 0.05 {
+                    node.simdEulerAngles.y = Float(-atan2(m.vel.z, m.vel.x))
+                }
             }
         }
         if mutansPool.count > liveMutansIds.count {
@@ -1503,6 +1572,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             for id in deadEntityIds {
                 mutansPool.removeValue(forKey: id)?.removeFromParentNode()
+                mutansRollState.removeValue(forKey: id)
             }
         }
 
@@ -1523,7 +1593,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 acidPoolNodes[p.id] = created
                 node = created
             }
-            let py = sampleTerrainHeight(cartridge: cart, x: p.pos.x, z: p.pos.z) + 0.06
+            let py = groundUnder(cartridge: cart, x: p.pos.x, z: p.pos.z, radius: p.radius) + 0.06
             node.simdPosition = SIMD3<Float>(Float(p.pos.x), Float(py), Float(p.pos.z))
             node.opacity = CGFloat(min(0.82, p.remainingSec / 1.5))
         }
@@ -1549,12 +1619,23 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         case .cosmicIntro:
             // The crystal, the hardness line-up, fluorapatite, then the Earth; a held phone's tilt
             // turns and lifts it a little.
-            let pose = BrushCamera.arrivalCamera(
-                beat: cosmicBeatIndex,
-                yaw: Double(cosmicOrbitYaw),
-                portrait: isPortrait,
-                parallaxX: Double(latestGyroSnapshot.parallaxX),
-                parallaxY: Double(latestGyroSnapshot.parallaxY)
+            let free = cosmicFreeArea.withLock { $0 }
+            let aspect = Double(viewportAspect)
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            let pose = BrushCamera.movedInPicture(
+                BrushCamera.arrivalCameraInBand(
+                    beat: cosmicBeatIndex,
+                    yaw: Double(cosmicOrbitYaw),
+                    portrait: isPortrait,
+                    band01: BrushCamera.arrivalBand(width: free.width, height: free.height, aspect: aspect),
+                    verticalFovDeg: fov,
+                    aspect: aspect,
+                    parallaxX: Double(latestGyroSnapshot.parallaxX),
+                    parallaxY: Double(latestGyroSnapshot.parallaxY)
+                ),
+                up: 0.5 - free.midY,
+                right: (free.midX - 0.5) * aspect,
+                verticalFovDeg: fov
             )
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 
@@ -1595,9 +1676,32 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         case .arcade, .pulpRescue:
             let px = currProbePos.x
             let pz = currProbePos.z
-            let probeX = probeRig.rootNode.isHidden ? Float(px) : probeRig.rootNode.simdPosition.x
-            let probeZ = probeRig.rootNode.isHidden ? Float(pz) : probeRig.rootNode.simdPosition.z
-            let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0)
+            var probeX = probeRig.rootNode.isHidden ? Float(px) : probeRig.rootNode.simdPosition.x
+            var probeZ = probeRig.rootNode.isHidden ? Float(pz) : probeRig.rootNode.simdPosition.z
+            // Test builds only (`--camera-at=x,z`): the camera holds over one spot, for like-for-like screenshots.
+            if let pinned = CitySkylineBuilder.testCameraAt {
+                probeX = Float(pinned.x)
+                probeZ = Float(pinned.y)
+            }
+            let zoomTarget = Self.stageZoomChoice
+            if stageZoomShown <= 0 || reducedMotion || abs(stageZoomShown - zoomTarget) < 0.002 {
+                stageZoomShown = zoomTarget
+            } else {
+                stageZoomShown += (zoomTarget - stageZoomShown) * 0.12
+            }
+            let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0, zoom: stageZoomShown)
+            // Test builds only: `--camera-pitch=degrees` looks at the same spot from lower down, and
+            // `--camera-zoom=factor` moves the camera that much nearer (0.8 = 20% closer).
+            if CitySkylineBuilder.testCameraPitchDeg != nil || CitySkylineBuilder.testCameraZoom != nil {
+                let look = SIMD3<Float>(pose.look)
+                let offset = SIMD3<Float>(pose.pos) - look
+                let distance = simd_length(offset) * Float(CitySkylineBuilder.testCameraZoom ?? 1)
+                guard let pitch = CitySkylineBuilder.testCameraPitchDeg else {
+                    return (look + simd_normalize(offset) * distance, look)
+                }
+                let radians = Float(pitch) * .pi / 180
+                return (look + SIMD3<Float>(0, sin(radians), cos(radians)) * distance, look)
+            }
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 
         case .report:

@@ -870,6 +870,7 @@ public final class CartridgeStageNodes {
         audioBands: SIMD4<Float> = .zero
     ) {
         guard var entry = colonyCache[id] else { return }
+        let restored = restored || SpriteModels.testShowRestored
         if entry.wasRestored != restored {
             entry.wasRestored = restored
             if let mat = entry.material {
@@ -2765,7 +2766,8 @@ public enum ProceduralMeshBuilder {
         let springMat = makeGlossyPropMaterial(hex: colors.springHex, emissionHex: colors.springHex, roughness: 0.14)
         let bubbleCoreMat = makeUnlitGlowMaterial(hex: 0x67E8F9, opacity: 0.78, additive: true)
         for (idx, pos) in cartridge.salivaSprings.enumerated() {
-            let y = Float(sampleTerrainHeight(cartridge: cartridge, x: pos.x, z: pos.z))
+            // Everything wide on the hills stands at the highest ground under it (owner, 2026-12-18).
+            let y = Float(groundUnder(cartridge: cartridge, x: pos.x, z: pos.z, radius: 0.99))
             let sRoot = SCNNode()
             sRoot.name = "saliva_spring_\(idx)"
             sRoot.simdPosition = SIMD3<Float>(Float(pos.x), y + 0.14, Float(pos.z))
@@ -2791,7 +2793,7 @@ public enum ProceduralMeshBuilder {
         // 5. Commensal Colony Ring Beacons (S. sanguinis)
         var commensalSiteNodes: [String: SCNNode] = [:]
         for spawn in cartridge.commensalSiteSpawns {
-            let y = Float(sampleTerrainHeight(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z))
+            let y = Float(groundUnder(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z, radius: 1.05))
             let siteRoot = SCNNode()
             siteRoot.name = "commensal_site_\(spawn.id)"
             siteRoot.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.52, Float(spawn.pos.z))
@@ -2806,6 +2808,7 @@ public enum ProceduralMeshBuilder {
             haloNode.name = "colony_halo"
             haloNode.simdPosition = SIMD3<Float>(0, -0.34, 0)
             haloNode.isHidden = true
+            SpriteModels.dressColony(haloNode, lift: 0.18, tintHex: colors.colonyRestoredHex)
             siteRoot.addChildNode(haloNode)
 
             let guideRing = SCNTorus(ringRadius: 0.96, pipeRadius: 0.055)
@@ -2821,7 +2824,7 @@ public enum ProceduralMeshBuilder {
         // 6. Faceted Purple Sucrose Crystals with Tilted Spiked Orbital Rings
         var sucroseCrystalNodes: [String: SCNNode] = [:]
         for spawn in cartridge.sucroseSpawns {
-            let y = Float(sampleTerrainHeight(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z))
+            let y = Float(groundUnder(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z, radius: 0.88))
             let crystalNode = buildSucroseCrystalNode(tintHex: colors.sucroseHex)
             crystalNode.name = "sucrose_\(spawn.id)"
             crystalNode.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.58, Float(spawn.pos.z))
@@ -2895,7 +2898,7 @@ public enum ProceduralMeshBuilder {
         let supplyBeaconHex = pickSupplyBeaconTint(cartridge.palette)
         beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
         for (idx, pos) in cartridge.beaconDropSlots.enumerated() {
-            let y = Float(sampleTerrainHeight(cartridge: cartridge, x: pos.x, z: pos.z))
+            let y = Float(groundUnder(cartridge: cartridge, x: pos.x, z: pos.z, radius: 0.5))
             let bNode = SCNNode(geometry: beaconGeo)
             bNode.name = "relay_beacon_\(idx)"
             bNode.simdPosition = SIMD3<Float>(Float(pos.x), y + 0.72, Float(pos.z))
@@ -3294,6 +3297,7 @@ public enum ProceduralMeshBuilder {
         }
         root.addChildNode(ringPivot)
 
+        SpriteModels.dressSugar(root, rootLift: 0.58, tintHex: gemHex)
         return root
     }
 
@@ -3504,7 +3508,7 @@ public enum ProceduralMeshBuilder {
         flossBeamNode.isHidden = true
         flossBeamNode.renderingOrder = 12
 
-        return HydraProbeRig(
+        let rig = HydraProbeRig(
             rootNode: root,
             hullNode: hullContainer,
             outerEmitterRingNode: outerEmitterRingNode,
@@ -3514,6 +3518,8 @@ public enum ProceduralMeshBuilder {
             sweepConeNode: sweepConeNode,
             flossBeamNode: flossBeamNode
         )
+        HydraModel.dress(rig)
+        return rig
     }
 
     /// Convenience factory returning HYDRA-1's root `SCNNode` directly (with `flossBeamNode` attached under `"hydra_floss_beam"`).
@@ -3609,6 +3615,7 @@ public enum ProceduralMeshBuilder {
         auraNode.simdPosition = SIMD3<Float>(0, 0.04, 0)
         root.addChildNode(auraNode)
 
+        SpriteModels.dressGerm(root, rootLift: 0.34)
         return root
     }
 

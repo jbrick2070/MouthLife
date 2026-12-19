@@ -93,6 +93,16 @@ function pickFromCandidates(
   return best;
 }
 
+/** A world's palette never changes, and the stage asks for these every frame: each is worked out once per palette. */
+function oncePerPalette(pick: (palette: PaletteLike) => number): (palette: PaletteLike) => number {
+  const known = new WeakMap<PaletteLike, number>();
+  return (palette) => {
+    let tint = known.get(palette);
+    if (tint === undefined) known.set(palette, (tint = pick(palette)));
+    return tint;
+  };
+}
+
 export const SUCROSE_TINT_CANDIDATES = [
   0xf9a8d4,
   0xd946ef,
@@ -185,62 +195,62 @@ export const SULCUS_BAND_CANDIDATES = [
   0x7c3aed,
 ] as const;
 
-export function pickSucroseTint(palette: PaletteLike): number {
+export const pickSucroseTint = oncePerPalette((palette) => {
   return pickFromCandidates(SUCROSE_TINT_CANDIDATES, [
     palette.pellicleSlimeHex,
     palette.matureBiofilmHex,
   ]);
-}
+});
 
 /** Unrestored S. sanguinis colony beacon sitting on un-scrubbed plaque. */
-export function pickColonyBeaconTint(palette: PaletteLike): number {
+export const pickColonyBeaconTint = oncePerPalette((palette) => {
   const sucrose = pickSucroseTint(palette);
   return pickFromCandidates(
     COLONY_BEACON_CANDIDATES,
     [palette.pellicleSlimeHex, palette.matureBiofilmHex],
     [sucrose]
   );
-}
+});
 
 /** Restored S. sanguinis colony crystal sitting on freshly scrubbed enamel near remaining plaque. */
-export function pickColonyRestoredTint(palette: PaletteLike): number {
+export const pickColonyRestoredTint = oncePerPalette((palette) => {
   const bgs = [palette.pellicleSlimeHex, palette.matureBiofilmHex];
   if (palette.enamelBaseHex !== undefined) bgs.push(palette.enamelBaseHex);
   return pickFromCandidates(COLONY_RESTORED_CANDIDATES, bgs);
-}
+});
 
 /** Salivary Bicarbonate / Miswak spring torus ring on plaque or scrubbed enamel. */
-export function pickSpringTint(palette: PaletteLike): number {
+export const pickSpringTint = oncePerPalette((palette) => {
   const restored = pickColonyRestoredTint(palette);
   const bgs = [palette.pellicleSlimeHex, palette.matureBiofilmHex];
   if (palette.enamelBaseHex !== undefined) bgs.push(palette.enamelBaseHex);
   return pickFromCandidates(SPRING_TINT_CANDIDATES, bgs, [restored]);
-}
+});
 
 /** Viscous biofilm bridge cord spanning narrow interdental alleys. */
-export function pickBridgeTint(palette: PaletteLike): number {
+export const pickBridgeTint = oncePerPalette((palette) => {
   const sucrose = pickSucroseTint(palette);
   return pickFromCandidates(
     BRIDGE_TINT_CANDIDATES,
     [palette.pellicleSlimeHex, palette.matureBiofilmHex],
     [sucrose]
   );
-}
+});
 
 /** Corrosive acid puddle dropped by S. mutans onto plaque or scrubbed enamel. */
-export function pickAcidPoolTint(palette: PaletteLike): number {
+export const pickAcidPoolTint = oncePerPalette((palette) => {
   const spring = pickSpringTint(palette);
   const bgs = [palette.pellicleSlimeHex, palette.matureBiofilmHex];
   if (palette.enamelBaseHex !== undefined) bgs.push(palette.enamelBaseHex);
   return pickFromCandidates(ACID_POOL_TINT_CANDIDATES, bgs, [spring]);
-}
+});
 
 /**
  * Supply beacon (the Surge pickup) hovering over plaque or scrubbed enamel. It used to be a fixed
  * yellow, which all but vanished on yellow plaque. It also keeps clear of the other landmark
  * colours, so a pickup is never mistaken for a spring, an acid puddle, a sugar crystal or helper germs.
  */
-export function pickSupplyBeaconTint(palette: PaletteLike): number {
+export const pickSupplyBeaconTint = oncePerPalette((palette) => {
   const bgs = [palette.pellicleSlimeHex, palette.matureBiofilmHex];
   if (palette.enamelBaseHex !== undefined) bgs.push(palette.enamelBaseHex);
   return pickFromCandidates(SUPPLY_BEACON_CANDIDATES, bgs, [
@@ -251,36 +261,36 @@ export function pickSupplyBeaconTint(palette: PaletteLike): number {
     pickSucroseTint(palette),
     DYE_SCAN_PINK,
   ]);
-}
+});
 
 /** Projected interdental alley-mouth reticle sitting at the enamel/plaque seam. */
-export function pickAlleyReticleTint(palette: PaletteLike): number {
+export const pickAlleyReticleTint = oncePerPalette((palette) => {
   const bgs = [palette.pellicleSlimeHex, palette.matureBiofilmHex];
   if (palette.enamelBaseHex !== undefined) bgs.push(palette.enamelBaseHex);
   return pickFromCandidates(ALLEY_RETICLE_CANDIDATES, bgs);
-}
+});
 
 /** Biophysical surface wash for low-pH acid zones (Stephan curve & World 4 Hibiscus wash). */
-export function pickAcidWashTint(palette: PaletteLike): number {
+export const pickAcidWashTint = oncePerPalette((palette) => {
   return pickFromCandidates(ACID_WASH_CANDIDATES, [
     palette.pellicleSlimeHex,
     palette.matureBiofilmHex,
   ]);
-}
+});
 
 /** Biophysical polymer armor tint for Zero-G quorum-sensing EPS domes (World 5). */
-export function pickEpsDomeTint(palette: PaletteLike): number {
+export const pickEpsDomeTint = oncePerPalette((palette) => {
   const acid = pickAcidWashTint(palette);
   return pickFromCandidates(
     EPS_DOME_CANDIDATES,
     [palette.pellicleSlimeHex, palette.matureBiofilmHex],
     [acid]
   );
-}
+});
 
 /** Gingival sulcus margin guide tint (World 2 Bass sulcus bands). */
-export function pickSulcusTint(palette: PaletteLike): number {
+export const pickSulcusTint = oncePerPalette((palette) => {
   const bgs = [palette.pellicleSlimeHex, palette.matureBiofilmHex];
   if (palette.enamelBaseHex !== undefined) bgs.push(palette.enamelBaseHex);
   return pickFromCandidates(SULCUS_BAND_CANDIDATES, bgs);
-}
+});

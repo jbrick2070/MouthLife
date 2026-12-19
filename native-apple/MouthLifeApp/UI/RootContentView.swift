@@ -299,7 +299,8 @@ public struct RootContentView: View {
                     onComplete: { coordinator.completeCosmicIntro() },
                     onRestoreCode: { coordinator.activeSheet = .restoreCode },
                     mohsIndex: coordinator.cosmicMohsIndex,
-                    onSelectMohs: { coordinator.selectCosmicMohs($0) }
+                    onSelectMohs: { coordinator.selectCosmicMohs($0) },
+                    onFreeArea: { area in coordinator.sceneController.cosmicFreeArea.withLock { $0 = area } }
                 )
                 .transition(.opacity)
 
@@ -337,7 +338,10 @@ public struct RootContentView: View {
                     onDismissBrushResult: { coordinator.dismissBrushResult() },
                     onStartFlossing: { coordinator.startFlossFromBrushCard() },
                     reducedMotion: coordinator.reducedMotion,
-                    includeRinse: coordinator.includeRinse
+                    includeRinse: coordinator.includeRinse,
+                    storeUpdateVersion: coordinator.storeUpdateVersion,
+                    onOpenStoreUpdate: { coordinator.openStoreUpdate() },
+                    onDismissStoreUpdate: { coordinator.dismissStoreUpdate() }
                 )
                 .transition(.opacity)
 

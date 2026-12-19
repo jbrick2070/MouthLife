@@ -21,7 +21,7 @@
  * renderers; this file only supplies the point the camera follows on them (`brushContactLocal`,
  * `flossContactLocal`) so both editions follow the same point.
  */
-import { CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS } from '../../config/gameConfig';
+import { CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS, EARTH_BACKDROP_RADIUS } from '../../config/gameConfig';
 import type { PacerStage } from '../../config/brushCoach';
 
 export interface Vec3 {
@@ -182,21 +182,56 @@ export const ARRIVAL_GYRO_LIFT_GAIN = 0.85;
 
 // ---------------------------------------------------------------- a city stage: from the south, never turns
 
-export const STAGE_HEIGHT_PORTRAIT = 20.0;
-export const STAGE_BACK_PORTRAIT = 12.0;
-export const STAGE_HEIGHT_LANDSCAPE = 18.0;
-export const STAGE_BACK_LANDSCAPE = 12.2;
+// Upright 35 degrees down and 11.2 from the look point; sideways 28 degrees and 11.75: 20% nearer and
+// lower than the 40 degrees of 2026-12-17, so the ship is a quarter bigger, shows more of its side, and a
+// full row of the city's street shows above the tooth (Fable, owner, 2026-12-18; Swift twin BrushCamera.swift).
+export const STAGE_HEIGHT_PORTRAIT = 7.03;
+export const STAGE_BACK_PORTRAIT = 8.18;
+export const STAGE_HEIGHT_LANDSCAPE = 6.12;
+export const STAGE_BACK_LANDSCAPE = 7.38;
 export const STAGE_LOOK_Y = 0.6;
 export const STAGE_LOOK_AHEAD = -1.0;
 /**
- * Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the skyline),
- * south edge (z = its depth) and sides, so the tall picture stays on the tooth. The tooth is smaller than
- * the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest. At the south limit the gum
- * shows only behind the thumb controls, with the ship above them.
+ * The camera stops following the ship this far from the stage's north edge (z = 0, the skyline), south
+ * edge (z = its depth) and sides, so the picture stays on the tooth. The tooth is smaller than the stage
+ * (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the rest: STAGE_GUM_SOUTH and STAGE_GUM_SIDE.
+ * Upright it stops early enough that the gum shows as a strip behind the thumb controls and at the side, not
+ * a third of the screen (owner, 2026-12-18), with the ship still above the controls.
  */
-export const STAGE_FOLLOW_NORTH_MARGIN = 13.0;
-export const STAGE_FOLLOW_SOUTH_MARGIN = 12.5;
-export const STAGE_FOLLOW_SIDE_MARGIN = 6.5;
+export const STAGE_FOLLOW_NORTH_MARGIN = 10.4;
+export const STAGE_FOLLOW_SOUTH_MARGIN = 9.6;
+export const STAGE_FOLLOW_SIDE_MARGIN = 4.8;
+export const STAGE_GUM_SOUTH = 4.5;
+export const STAGE_GUM_SIDE = 2.5;
+/**
+ * Sideways the screen is wider, so the camera stops further from the sides (any further and the
+ * ship hides under the thumb stick), and as near the south edge as ever: the gum is a thin strip there. And it
+ * looks a little
+ * further ahead (north), so the city's skyline clears the top bar (2026-12-17).
+ */
+export const STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE = 7.2;
+export const STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE = 7.2;
+export const STAGE_LOOK_AHEAD_LANDSCAPE = -3.0;
+/**
+ * The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x is
+ * the close-up (owner, 2026-12-17; 3x was tried and was too close).
+ */
+export const STAGE_ZOOM_LEVELS: readonly number[] = [1, 2];
+
+/**
+ * How much nearer the camera comes for a zoom choice: 2x comes 1.6 times as near. With 1x itself 20%
+ * nearer (2026-12-18), the close-up keeps 2x's old distance (7.0) and margins, now seen from 35 degrees
+ * rather than 40; any nearer was too close.
+ */
+export function stageZoomNearness(zoom: number): number {
+  return 1 + (Math.max(1, zoom) - 1) * 0.6;
+}
+
+/** The zoom after `zoom` (the zoom button cycles 1x, 2x, 1x); anything else starts again at 1x. */
+export function nextStageZoom(zoom: number): number {
+  const i = STAGE_ZOOM_LEVELS.indexOf(zoom);
+  return i < 0 ? STAGE_ZOOM_LEVELS[0] : STAGE_ZOOM_LEVELS[(i + 1) % STAGE_ZOOM_LEVELS.length];
+}
 
 // ---------------------------------------------------------------- the score screen: circles the city stage
 
@@ -262,6 +297,18 @@ export function followRate(brushAlong: boolean, reducedMotion: boolean): number 
  */
 export function followFactor(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * Math.max(0.001, dt));
+}
+
+/**
+ * How fast a change of stage zoom eases in: the app moves 12% of the way each 60 Hz frame
+ * (MouthLifeSceneController), which is this rate per second. Browser only: the app's step is per frame.
+ */
+export const STAGE_ZOOM_EASE_RATE = 7.67;
+
+/** The stage zoom drawn this frame, easing from `shown` toward the player's `target`; a cut under Reduce Motion. */
+export function easeStageZoom(shown: number, target: number, dt: number, reducedMotion: boolean): number {
+  if (reducedMotion || !(shown > 0) || Math.abs(shown - target) < 0.002) return target;
+  return shown + (target - shown) * followFactor(STAGE_ZOOM_EASE_RATE, dt);
 }
 
 /**
@@ -374,18 +421,77 @@ export function arrivalCamera(beat: number, yaw: number, portrait: boolean, para
   };
 }
 
-/** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
-export function stageCamera(probeX: number, probeZ: number, portrait: boolean, stageWidth = 64, stageDepth = 32): CameraPose {
-  // Upright, what the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN).
-  const x = portrait
-    ? Math.min(Math.max(probeX, STAGE_FOLLOW_SIDE_MARGIN), Math.max(STAGE_FOLLOW_SIDE_MARGIN, stageWidth - STAGE_FOLLOW_SIDE_MARGIN))
-    : probeX;
-  const z = portrait
-    ? Math.min(Math.max(probeZ, STAGE_FOLLOW_NORTH_MARGIN), Math.max(STAGE_FOLLOW_NORTH_MARGIN, stageDepth - STAGE_FOLLOW_SOUTH_MARGIN))
-    : probeZ;
+/**
+ * What each arrival beat shows: how far its middle floats above the Earth's, how tall it is (world units), and how
+ * near an upright phone may come, as a share of the app's distance: the crystal with its atoms, the crystal over the
+ * specimens (as wide as the screen already), fluorapatite, and the Earth, its sides just past the screen's.
+ */
+const ARRIVAL_SUBJECTS = [
+  { lift: ARRIVAL_SHOWCASE_LIFT, tall: 5.4, near: 0.7 },
+  { lift: ARRIVAL_SHOWCASE_LIFT - 1.1, tall: 8, near: 1 },
+  { lift: ARRIVAL_SHOWCASE_LIFT, tall: 6.8, near: 0.68 },
+  { lift: 0, tall: 2 * EARTH_BACKDROP_RADIUS, near: 0.86 },
+] as const;
+
+/** The phone held upright that `near` was set on. */
+const ARRIVAL_PHONE_ASPECT = 0.46;
+
+/**
+ * Arrival on a real screen, where the story card and bar leave a free band across the picture `band01` of its height:
+ * `arrivalCamera` seen from the same side, but aimed at the subject itself (the caller moves the picture to the middle
+ * of the band) and as near as lets it fill the band.
+ */
+export function arrivalCameraInBand(
+  beat: number,
+  yaw: number,
+  portrait: boolean,
+  band01: number,
+  verticalFovDeg: number,
+  aspect = ARRIVAL_PHONE_ASPECT,
+  parallaxX = 0,
+  parallaxY = 0
+): CameraPose {
+  const { pos, look } = arrivalCamera(beat, yaw, portrait, parallaxX, parallaxY);
+  const subject = ARRIVAL_SUBJECTS[clamp(beat, 0, ARRIVAL_SUBJECTS.length - 1)];
+  const at = vec3(look.x, EARTH_BACKDROP_POS.y + subject.lift, EARTH_BACKDROP_POS.z);
+  const away = Math.hypot(pos.x - at.x, pos.y - at.y, pos.z - at.z);
+  const fits = subject.tall / (0.9 * Math.max(0.2, band01) * 2 * Math.tan((verticalFovDeg * Math.PI) / 360));
+  // a tablet held upright is wider than a phone: it may come nearer still, until the subject is as wide in the picture
+  const halfWide = (fov: number, a: number): number => Math.tan((fov * Math.PI) / 360) * a;
+  const wider = Math.min(1, halfWide(fovDeg(ARRIVAL_PHONE_ASPECT), ARRIVAL_PHONE_ASPECT) / halfWide(verticalFovDeg, aspect));
+  const near = Math.max(portrait ? subject.near * wider : 1, fits / away);
   return {
-    pos: vec3(x, portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE, z + (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE)),
-    look: vec3(x, STAGE_LOOK_Y, z + STAGE_LOOK_AHEAD),
+    pos: vec3(at.x + (pos.x - at.x) * near, at.y + (pos.y - at.y) * near, at.z + (pos.z - at.z) * near),
+    look: at,
+  };
+}
+
+/** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
+export function stageCamera(
+  probeX: number,
+  probeZ: number,
+  portrait: boolean,
+  stageWidth = 64,
+  stageDepth = 32,
+  zoom = 1
+): CameraPose {
+  // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
+  // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south and
+  // sideways the tooth's own edges, so the gum takes the same share of the picture).
+  const z1 = stageZoomNearness(zoom);
+  const side = STAGE_GUM_SIDE + ((portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) - STAGE_GUM_SIDE) / z1;
+  const north = STAGE_FOLLOW_NORTH_MARGIN / z1;
+  const south = STAGE_GUM_SOUTH + ((portrait ? STAGE_FOLLOW_SOUTH_MARGIN : STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE) - STAGE_GUM_SOUTH) / z1;
+  const x = Math.min(Math.max(probeX, side), Math.max(side, stageWidth - side));
+  const z = Math.min(Math.max(probeZ, north), Math.max(north, stageDepth - south));
+  const ahead = portrait ? STAGE_LOOK_AHEAD : STAGE_LOOK_AHEAD_LANDSCAPE;
+  // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
+  const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
+  const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
+  const awayZ = (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE) - ahead;
+  return {
+    pos: vec3(look.x, look.y + awayY / z1, look.z + awayZ / z1),
+    look,
   };
 }
 

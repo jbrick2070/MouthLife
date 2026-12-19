@@ -14,6 +14,7 @@ const mimeTypes = {
   '.webmanifest': 'application/manifest+json',
   '.jpg': 'image/jpeg',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.svg': 'image/svg+xml',
   '.m4a': 'audio/mp4',
   '.ico': 'image/x-icon',

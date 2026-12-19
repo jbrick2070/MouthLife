@@ -13,6 +13,8 @@ test('only local files are served and typical media requests support byte ranges
   const installed = await fs.realpath(root);
   await fs.writeFile(path.join(installed, 'index.html'), '<!doctype html>');
   await fs.writeFile(path.join(installed, 'music', 'toronto.m4a'), '0123456789');
+  await fs.mkdir(path.join(root, 'assets'));
+  await fs.writeFile(path.join(installed, 'assets', 'germ.webp'), 'RIFF');
   await fs.writeFile(path.join(fixture, 'outside.html'), 'outside');
   await fs.writeFile(path.join(installed, 'sw.js'), 'throw new Error();');
   await fs.symlink(fixture, path.join(installed, 'escape'), 'junction');
@@ -22,6 +24,9 @@ test('only local files are served and typical media requests support byte ranges
   assert.equal(html.headers.get('Content-Type'), 'text/html; charset=utf-8');
   assert.match(html.headers.get('Content-Security-Policy'), /script-src-attr 'unsafe-hashes' 'sha256-/);
   assert.equal(await html.text(), '<!doctype html>');
+  const picture = await get('app://mouthlife/assets/germ.webp');
+  assert.equal(picture.headers.get('Content-Type'), 'image/webp');
+  assert.equal(await picture.text(), 'RIFF');
 
   assert.equal(localAddress('app://user@mouthlife/index.html'), null);
 

@@ -7,9 +7,13 @@
  *
  * Only the website is built this way. The Windows and Android packages wrap what `npm run build`
  * makes, which has no vr/ folder and no link to one.
+ *
+ * It also publishes store/store-versions.json at the website's root: the version live in the
+ * Microsoft Store, which the Windows Store app reads to say that a newer one is there. It lives
+ * outside public/ so the app packages never carry a copy and a change to it never touches them.
  */
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, readdirSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ALLOWED_QUEST_FILES } from './quest/allowedFiles.mjs';
@@ -51,4 +55,17 @@ for (const needed of ['index.html', 'sw.js']) {
   }
 }
 cpSync(VR_BUILD, VR_PUBLISHED, { recursive: true });
-console.log(`dist/ is ready: the web game, and the VR edition in dist/vr/ (${files.length} files).`);
+
+const STORE_VERSIONS = join(ROOT, 'store', 'store-versions.json');
+const STORE_VERSIONS_PUBLISHED = join(ROOT, 'dist', 'store-versions.json');
+if (existsSync(STORE_VERSIONS_PUBLISHED)) {
+  console.error('The web build already has a store-versions.json; it belongs in store/, not public/.');
+  process.exit(1);
+}
+const storeVersions = JSON.parse(readFileSync(STORE_VERSIONS, 'utf8'));
+if (!/^\d{1,5}(?:\.\d{1,5}){3}$/.test(storeVersions.windows ?? '')) {
+  console.error('store/store-versions.json needs "windows": the Store package version, such as "1.0.5.0".');
+  process.exit(1);
+}
+copyFileSync(STORE_VERSIONS, STORE_VERSIONS_PUBLISHED);
+console.log(`dist/ is ready: the web game, the VR edition in dist/vr/ (${files.length} files) and store-versions.json (Windows ${storeVersions.windows}).`);

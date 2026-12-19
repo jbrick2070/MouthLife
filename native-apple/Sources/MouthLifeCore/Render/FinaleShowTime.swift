@@ -9,7 +9,10 @@ public struct FinaleShowTime: Equatable, Sendable {
     public let cityLength: Double
     /// The whole show's length.
     public let total: Double
-    /// When the show began, or nil until it does.
+    /// How long before time 0 the show begins: its opening flight round the city's landmarks (FinaleTour), or 0. Set
+    /// before it begins.
+    public var lead = 0.0
+    /// When the show's time is 0, or nil until it begins.
     public private(set) var start: Date?
     /// When the show was paused, or nil while it runs.
     public private(set) var pausedAt: Date?
@@ -26,14 +29,14 @@ public struct FinaleShowTime: Equatable, Sendable {
     public var started: Bool { start != nil }
     public var paused: Bool { pausedAt != nil }
 
-    /// The show's time at `date`: 0 before it begins, held still while paused.
+    /// The show's time at `date`: `-lead` before it begins, held still while paused.
     public func time(at date: Date) -> Double {
-        guard let start else { return 0 }
+        guard let start else { return -lead }
         return (pausedAt ?? date).timeIntervalSince(start)
     }
 
     public mutating func begin(at date: Date) {
-        start = date
+        start = date.addingTimeInterval(lead)
         pausedAt = nil
     }
 
@@ -60,9 +63,10 @@ public struct FinaleShowTime: Equatable, Sendable {
     }
 
     /// The song the show's clock says should be playing at `t` (the city's, part `worldIndex`, then
-    /// the ending's, part -1), and how far into it; nil when no song is due (a city with no ending,
-    /// past its end).
+    /// the ending's, part -1), and how far into it; nil when no song is due (the opening flight, or a
+    /// city with no ending past its end).
     public func dueTrack(at t: Double, worldIndex: Int) -> (part: Int, offset: Double)? {
+        if t < 0 && lead > 0 { return nil }
         if cityLength > 0 && t < cityLength { return (worldIndex, max(0, t)) }
         guard total > cityLength else { return nil }
         return (-1, max(0, t - cityLength))

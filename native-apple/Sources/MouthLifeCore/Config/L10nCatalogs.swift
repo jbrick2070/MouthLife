@@ -1320,7 +1320,13 @@ enum L10nCatalogs {
 "Larger":"Größer",
 "Standard":"Standard",
 "Text Size":"Textgröße",
-"Vibration":"Vibration"
+"Vibration":"Vibration",
+"Camera zoom":"Kamerazoom",
+"MouthLife {0} is in the App Store":"MouthLife {0} ist im App Store verfügbar",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} ist im Microsoft Store verfügbar",
+"Update":"Aktualisieren",
+"Opens the App Store.":"Öffnet den App Store.",
+"Opens the Microsoft Store.":"Öffnet den Microsoft Store."
 }
 """###
 
@@ -2624,7 +2630,13 @@ enum L10nCatalogs {
 "Larger":"Más grande",
 "Standard":"Estándar",
 "Text Size":"Tamaño de texto",
-"Vibration":"Vibración"
+"Vibration":"Vibración",
+"Camera zoom":"Zoom de la cámara",
+"MouthLife {0} is in the App Store":"MouthLife {0} está disponible en App Store",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} está disponible en Microsoft Store",
+"Update":"Actualizar",
+"Opens the App Store.":"Abre App Store.",
+"Opens the Microsoft Store.":"Abre Microsoft Store."
 }
 """###
 
@@ -3928,7 +3940,13 @@ enum L10nCatalogs {
 "Larger":"Plus grand",
 "Standard":"Standard",
 "Text Size":"Taille du texte",
-"Vibration":"Vibration"
+"Vibration":"Vibration",
+"Camera zoom":"Zoom de la caméra",
+"MouthLife {0} is in the App Store":"MouthLife {0} est disponible dans l'App Store",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} est disponible dans le Microsoft Store",
+"Update":"Mettre à jour",
+"Opens the App Store.":"Ouvre l'App Store.",
+"Opens the Microsoft Store.":"Ouvre le Microsoft Store."
 }
 """###
 
@@ -5232,7 +5250,13 @@ enum L10nCatalogs {
 "Larger":"特大",
 "Standard":"標準",
 "Text Size":"文字サイズ",
-"Vibration":"振動"
+"Vibration":"振動",
+"Camera zoom":"カメラズーム",
+"MouthLife {0} is in the App Store":"MouthLife {0}がApp Storeで入手できます",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0}がMicrosoft Storeで入手できます",
+"Update":"アップデート",
+"Opens the App Store.":"App Storeを開きます。",
+"Opens the Microsoft Store.":"Microsoft Storeを開きます。"
 }
 """###
 
@@ -6536,7 +6560,13 @@ enum L10nCatalogs {
 "Larger":"더 크게",
 "Standard":"기본",
 "Text Size":"글자 크기",
-"Vibration":"진동"
+"Vibration":"진동",
+"Camera zoom":"카메라 줌",
+"MouthLife {0} is in the App Store":"MouthLife {0} 버전이 App Store에 있어요",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} 버전이 Microsoft Store에 있어요",
+"Update":"업데이트",
+"Opens the App Store.":"App Store를 열어요.",
+"Opens the Microsoft Store.":"Microsoft Store를 열어요."
 }
 """###
 
@@ -7840,7 +7870,13 @@ enum L10nCatalogs {
 "Larger":"Maior",
 "Standard":"Padrão",
 "Text Size":"Tamanho do texto",
-"Vibration":"Vibração"
+"Vibration":"Vibração",
+"Camera zoom":"Zoom da câmera",
+"MouthLife {0} is in the App Store":"MouthLife {0} está disponível na App Store",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} está disponível na Microsoft Store",
+"Update":"Atualizar",
+"Opens the App Store.":"Abre a App Store.",
+"Opens the Microsoft Store.":"Abre a Microsoft Store."
 }
 """###
 
@@ -9144,7 +9180,13 @@ enum L10nCatalogs {
 "Larger":"更大",
 "Standard":"标准",
 "Text Size":"文字大小",
-"Vibration":"振动"
+"Vibration":"振动",
+"Camera zoom":"相机缩放",
+"MouthLife {0} is in the App Store":"MouthLife {0} 已上架 App Store",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} 已上架 Microsoft Store",
+"Update":"更新",
+"Opens the App Store.":"将打开 App Store。",
+"Opens the Microsoft Store.":"将打开 Microsoft Store。"
 }
 """###
 
@@ -10437,7 +10479,13 @@ enum L10nCatalogs {
 "Larger":"更大",
 "Standard":"標準",
 "Text Size":"文字大小",
-"Vibration":"震動"
+"Vibration":"震動",
+"Camera zoom":"相機縮放",
+"MouthLife {0} is in the App Store":"MouthLife {0} 已在 App Store 上架",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} 已在 Microsoft Store 上架",
+"Update":"更新",
+"Opens the App Store.":"將會開啟 App Store。",
+"Opens the Microsoft Store.":"將會開啟 Microsoft Store。"
 }
 """###
 
@@ -11730,7 +11778,13 @@ enum L10nCatalogs {
 "Larger":"更大",
 "Standard":"標準",
 "Text Size":"文字大小",
-"Vibration":"震動"
+"Vibration":"震動",
+"Camera zoom":"相機縮放",
+"MouthLife {0} is in the App Store":"MouthLife {0} 已在 App Store 上架",
+"MouthLife {0} is in the Microsoft Store":"MouthLife {0} 已在 Microsoft Store 上架",
+"Update":"更新",
+"Opens the App Store.":"將開啟 App Store。",
+"Opens the Microsoft Store.":"將開啟 Microsoft Store。"
 }
 """###
 }

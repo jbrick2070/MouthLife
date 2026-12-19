@@ -37,7 +37,8 @@ func crumb(_ text: @autoclosure () -> String) {
 /// All of it only in test builds (TestFlight and development). The App Store build keeps no diary,
 /// runs no watchdog and saves no reports: its privacy policy says the app collects no usage data,
 /// and that stays true in the plainest sense. A tester shares the diary as one text file from
-/// Settings; it holds no personal data, the app still has no network code, and Erase Save
+/// Settings; it holds no personal data, the diary is never sent anywhere (the app's only network
+/// request is the Mac's once-a-day App Store version lookup, StoreUpdateChecker), and Erase Save
 /// erases it with everything else.
 final class AppDiagnostics: NSObject, @unchecked Sendable {
     static let shared = AppDiagnostics()
@@ -92,6 +93,9 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
 
     /// TestFlight and development builds: the only ones that show "Share test diary".
     /// Decided once, straight away and offline, when the first diary line asks.
+    /// Test builds with `--frame-log`: a frame line for every window of `FrameMeter.windowSec`.
+    static let logsEveryFrameWindow = isTestBuild && ProcessInfo.processInfo.arguments.contains("--frame-log")
+
     static let isTestBuild: Bool = {
         #if DEBUG
         return true
@@ -253,13 +257,13 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         // out what the diary is for: it keeps its last few hundred lines.
         let now = Self.uptime()
         let smooth = s.stalls == 0 && s.late < 12
-        if now - lastFramesNoteUptime < (smooth ? 60 : 30) { return }
+        // `--frame-log` (test builds, for measuring on a phone): every window, also on the console.
+        if !Self.logsEveryFrameWindow, now - lastFramesNoteUptime < (smooth ? 60 : 30) { return }
         lastFramesNoteUptime = now
         let longestMs = Int((s.longestGapSec * 1000).rounded())
-        diary.note(
-            "frames on \(screen): \(s.fps) fps (usual \(s.usualFps)), \(s.late) late, \(s.stalls) over 50 ms, longest \(longestMs) ms; own update longest \(Self.oneDecimal(s.longestWorkSec * 1000)) ms, \(s.slowWork) over 8 ms; music wait longest \(Self.oneDecimal(s.longestAudioSec * 1000)) ms; haptics \(haptics)",
-            rememberAsLast: false
-        )
+        let line = "frames on \(screen): \(s.fps) fps (usual \(s.usualFps)), \(s.late) late, \(s.stalls) over 50 ms, longest \(longestMs) ms; own update longest \(Self.oneDecimal(s.longestWorkSec * 1000)) ms, \(s.slowWork) over 8 ms; music wait longest \(Self.oneDecimal(s.longestAudioSec * 1000)) ms; haptics \(haptics)"
+        if Self.logsEveryFrameWindow { print("FRAMES \(line); heat \(Self.name(ProcessInfo.processInfo.thermalState))") }
+        diary.note(line, rememberAsLast: false)
     }
 
     private static let fpsNoteGapSec: Double = 3

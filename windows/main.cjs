@@ -1,6 +1,6 @@
 const { app, BrowserWindow, dialog, Menu, protocol, session, shell } = require('electron');
 const { spawnSync } = require('node:child_process');
-const { appendFileSync, mkdirSync, realpathSync, rmSync, statSync } = require('node:fs');
+const { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
 const { localAddress, serveAsset, startURL } = require('./assets.cjs');
@@ -89,6 +89,131 @@ function record(event, fields = {}) {
   }
 }
 
+// The Store build's note that a newer version is in the Microsoft Store (owner, 2026-12-18). The
+// Store installs updates itself; the note only opens the game's Store page, after the grown-up
+// question. The Store has no public version lookup, so the website keeps the version that is live
+// there (store/store-versions.json, published by scripts/build-pages.mjs). Asked at most once a day,
+// silent on any error, and only by a verified Store package: the NSIS QA build and a scratch package
+// have no Store ID and never ask.
+const storeProductId = isMsix && msixPackageRoot && typeof metadata.msixStoreProductId === 'string' &&
+  /^[0-9A-Z]{12}$/.test(metadata.msixStoreProductId) ? metadata.msixStoreProductId : null;
+const storePageURL = storeProductId ? `ms-windows-store://pdp/?productid=${storeProductId}` : null;
+const STORE_VERSIONS_URL = 'https://jbrick2070.github.io/MouthLife/store-versions.json';
+// Where the game asks the host (a path no packaged file can have: assets.cjs refuses "~").
+const STORE_UPDATE_URL = 'app://mouthlife/~host/store-update';
+const STORE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const STORE_CHECK_TIMEOUT_MS = 15_000;
+const STORE_ANSWER_MAX_BYTES = 4_096;
+const storeCachePath = path.join(profilePath, 'store-update.json');
+
+/** A version's numbers ("1.0.5.0" -> [1, 0, 5, 0]), or null: one to four numbers of up to 5 digits. */
+function versionParts(text) {
+  return typeof text === 'string' && /^\d{1,5}(?:\.\d{1,5}){0,3}$/.test(text) ? text.split('.').map(Number) : null;
+}
+
+/** True when `candidate` is higher, number by number; a missing number is 0 (1.0.5 = 1.0.5.0). */
+function isNewerVersion(candidate, current) {
+  const a = versionParts(candidate);
+  const b = versionParts(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const x = a[i] ?? 0;
+    const y = b[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+function readStoreCache() {
+  try {
+    const cached = JSON.parse(readFileSync(storeCachePath, 'utf8'));
+    return {
+      checkedAt: Number.isFinite(cached?.checkedAt) ? cached.checkedAt : null,
+      version: versionParts(cached?.version) ? cached.version : null,
+    };
+  } catch {
+    return { checkedAt: null, version: null };
+  }
+}
+
+function writeStoreCache(cache) {
+  try {
+    writeFileSync(storeCachePath, JSON.stringify(cache) + '\n');
+  } catch {
+    // Without the note on disk the next launch asks again; nothing else depends on it.
+  }
+}
+
+// Its own in-memory session (no cookies, no cache, no permissions) that may reach this one address
+// only. The game's session keeps refusing everything outside app://mouthlife.
+let storeSession = null;
+function storeCheckSession() {
+  if (!storeSession) {
+    storeSession = session.fromPartition('mouthlife-store-check', { cache: false });
+    storeSession.webRequest.onBeforeRequest((details, done) => done({ cancel: details.url !== STORE_VERSIONS_URL }));
+    storeSession.setPermissionCheckHandler(() => false);
+    storeSession.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
+  }
+  return storeSession;
+}
+
+/** The Windows version the website names, or null on any error. */
+async function fetchStoreVersion() {
+  try {
+    const response = await storeCheckSession().fetch(STORE_VERSIONS_URL, {
+      method: 'GET',
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      signal: AbortSignal.timeout(STORE_CHECK_TIMEOUT_MS),
+    });
+    if (!response.ok || Number(response.headers.get('content-length')) > STORE_ANSWER_MAX_BYTES) return null;
+    const text = await response.text();
+    if (text.length > STORE_ANSWER_MAX_BYTES) return null;
+    const version = JSON.parse(text)?.windows;
+    return versionParts(version) ? version : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The newer version to mention ("1.0.6", as Settings names versions), or null. */
+async function checkStoreVersion(now) {
+  const cached = readStoreCache();
+  let latest = cached.version;
+  const since = cached.checkedAt === null ? Infinity : now - cached.checkedAt;
+  // At most once a day; a clock set back before the last check asks again.
+  if (since >= STORE_CHECK_INTERVAL_MS || since < 0) {
+    // Noted first, so a failure or a quit half-way still waits a day.
+    writeStoreCache({ checkedAt: now, version: latest });
+    const answer = await fetchStoreVersion();
+    if (answer) latest = answer;
+    writeStoreCache({ checkedAt: now, version: latest });
+    record('store-check', { answered: Boolean(answer) });
+  }
+  return latest && isNewerVersion(latest, app.getVersion()) ? latest.split('.').slice(0, 3).join('.') : null;
+}
+
+let storeCheck = null;
+let storeCheckAt = 0;
+function storeUpdate() {
+  if (!storeProductId) return Promise.resolve(null);
+  const now = Date.now();
+  if (!storeCheck || now - storeCheckAt >= STORE_CHECK_INTERVAL_MS || now < storeCheckAt) {
+    storeCheckAt = now;
+    storeCheck = checkStoreVersion(now).catch(() => null);
+  }
+  return storeCheck;
+}
+
+async function storeUpdateResponse(request) {
+  if (request.method !== 'GET') return new Response(null, { status: 405, headers: { Allow: 'GET' } });
+  return new Response(JSON.stringify({ version: await storeUpdate() }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
+}
+
 protocol.registerSchemesAsPrivileged([{
   scheme: 'app',
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
@@ -118,7 +243,8 @@ function msixBackupDialogPath(filename) {
 
 function configureSession(browserSession) {
   const dist = realpathSync(path.join(process.resourcesPath, 'mouthlife'));
-  browserSession.protocol.handle('app', (request) => serveAsset(request, dist));
+  browserSession.protocol.handle('app', (request) =>
+    request.url === STORE_UPDATE_URL ? storeUpdateResponse(request) : serveAsset(request, dist));
   browserSession.webRequest.onBeforeRequest((details, done) => {
     const permitted = localAddress(details.url) ||
       /^(?:blob:app:\/\/mouthlife\/|data:|about:blank$)/.test(details.url);
@@ -224,9 +350,11 @@ function createWindow() {
   contents.on('will-redirect', (event) => event.preventDefault());
   contents.on('will-attach-webview', (event) => event.preventDefault());
   contents.setWindowOpenHandler(({ url, frameName, disposition, referrer }) => {
-    // The game invokes window.open from the existing parent-gated external link path.
+    // The game invokes window.open from the existing parent-gated external link path. The Store page
+    // is on the list too, but opens only from the Store build, whose own page it is.
     if ((frameName === '_blank' || frameName === '') && disposition !== 'background-tab' &&
-        !referrer?.url && localAddress(contents.getURL()) && outbound.has(url)) {
+        !referrer?.url && localAddress(contents.getURL()) && outbound.has(url) &&
+        (!url.startsWith('ms-windows-store:') || url === storePageURL)) {
       void shell.openExternal(url).then(() => record('authored-link-opened'))
         .catch(() => record('authored-link-failed'));
     } else {

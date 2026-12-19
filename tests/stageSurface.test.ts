@@ -1,0 +1,80 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
+import { createStageSurface, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
+
+describe('the city stage\'s cheaper surface shader', () => {
+  const shared = new EnamelBiophysicsMaterial().material;
+
+  it('finds every line it changes in the shared shader, once', () => {
+    for (const [from] of STAGE_SURFACE_EDITS) expect(shared.fragmentShader.split(from).length - 1, from).toBe(1);
+    const text = stageSurfaceShader(shared.fragmentShader);
+    expect(text).not.toBeNull();
+    expect(text).not.toContain('uniform float uDiveLook');
+    const braces = (s: string) => [s.split('{').length, s.split('}').length, s.split('(').length, s.split(')').length];
+    const [open, close, left, right] = braces(text as string);
+    expect(open).toBe(close);
+    expect(left).toBe(right);
+  });
+
+  it('gives way to the shared shader when a line it needs is gone', () => {
+    const [from] = STAGE_SURFACE_EDITS[STAGE_SURFACE_EDITS.length - 1];
+    expect(stageSurfaceShader(shared.fragmentShader.replace(from, ''))).toBeNull();
+    expect(stageSurfaceShader(shared.fragmentShader + from)).toBeNull();
+    const changed = shared.clone();
+    changed.fragmentShader = 'void main() {}';
+    expect(createStageSurface(changed)).toBeNull();
+  });
+
+  it('builds in only settings the stage really has', () => {
+    // SceneManager on a stage: no companion override; uStageLook and uDiveLook on.
+    const enamel = new EnamelBiophysicsMaterial();
+    enamel.setCompanionOverride({ active: true, smoothness01: 0.5, fluorideGlow01: 0.3, activeQuadrant: 2 });
+    enamel.setCompanionOverride({ active: false });
+    enamel.setHighlightedTooth(null);
+    const u = enamel.material.uniforms;
+    expect([u.uGlobalSmoothnessOverride.value, u.uGlobalFluorideGlow.value, u.uActiveQuadrant.value, u.uHighlightedTooth.value]).toEqual([-1, 0, -1, -1]);
+  });
+
+  it('shares every live value with the shared material', () => {
+    const stage = createStageSurface(shared) as THREE.ShaderMaterial;
+    shared.uniforms.uTime.value = 12.5;
+    expect(stage.uniforms.uTime.value).toBe(12.5);
+    expect(stage.uniforms.uFoam.value).toBe(shared.uniforms.uFoam.value);
+    expect(stage.defaultAttributeValues).toBe(shared.defaultAttributeValues);
+    expect(stage.vertexColors).toBe(true);
+  });
+});
+
+describe('the soft shadows the camera can see', () => {
+  const camera = new THREE.PerspectiveCamera(40, 0.5, 0.1, 200);
+  camera.position.set(0, 12, 10);
+  camera.lookAt(0, 0, 0);
+  const out = Array.from({ length: 16 }, () => new THREE.Vector3(9, 9, 9));
+
+  it('keeps those on screen, in order, and drops the rest and the empty ones', () => {
+    const spots = [[0, 0, 1], [60, 0, 1], [1, -1, 0.6], [0, 0, 0], [0, 80, 1], [-1, 1, 0.8]].map(([x, z, r]) => new THREE.Vector3(x, z, r));
+    const count = shadowsInView(spots, spots.length, camera, out);
+    expect(count).toBe(3);
+    expect(out.slice(0, count).map((v) => v.toArray())).toEqual([[0, 0, 1], [1, -1, 0.6], [-1, 1, 0.8]]);
+  });
+
+  it('never drops a spot that darkens ground in view', () => {
+    // every spot whose edge, at any height the ground has, lands inside the picture
+    const spot = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    for (let x = -14; x <= 14; x += 1) {
+      for (let z = -20; z <= 12; z += 1) {
+        spot.set(x, z, 1);
+        let lands = false;
+        for (let a = 0; a < 8 && !lands; a++) {
+          for (const y of [-2, 0, 2, 4]) {
+            p.set(x + 0.1 + Math.cos((a * Math.PI) / 4), y, z + 0.24 + Math.sin((a * Math.PI) / 4)).project(camera);
+            if (Math.abs(p.x) < 1 && Math.abs(p.y) < 1 && Math.abs(p.z) < 1) lands = true;
+          }
+        }
+        if (lands) expect(shadowsInView([spot], 1, camera, out), `${x} ${z}`).toBe(1);
+      }
+    }
+  });
+});

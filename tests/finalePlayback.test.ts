@@ -208,7 +208,6 @@ describe('L08: the wormhole meshes are disposed with the 3D finale', () => {
       streaks: noop,
       glow: noop,
       beads: noop,
-      fractals: new Map(),
       mountain: new THREE.Group(),
       wormholePorcelain: porcelain,
       wormholeAccent: accent,
@@ -317,7 +316,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       camera: new THREE.PerspectiveCamera(46, 1, 0.5, 320),
       companionArch: { group: { visible: true } },
       cartridgeStage: { group: { visible: true } },
-      earthBackdrop: { rootGroup: { visible: false }, setCosmicIntroState: () => undefined },
+      earthBackdrop: { placeInSpace: () => {}, rootGroup: { visible: false }, setCosmicIntroState: () => undefined },
       syncStageVisibility: rig.syncStageVisibility,
     };
     SceneManager.prototype.beginDiveTransition.call(scene as unknown as SceneManager, 10, 12, 64, 32, arrived);

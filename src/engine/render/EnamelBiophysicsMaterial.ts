@@ -54,6 +54,9 @@ const FRAGMENT_SHADER = /* glsl */ `
   // District seal: box = (minX, minZ, maxX, maxZ); age = seconds since sealed (<0 = open).
   uniform vec4 uDistrictBox[4];
   uniform float uSealAge[4];
+  // 1 on the web's city stage (SceneManager): cleared enamel is solid pearl and a seal flares four times
+  // (the app's Apple S2 look, December 2026). 0 elsewhere, the VR edition included: nothing changes there.
+  uniform float uStageLook;
 
   uniform float uGlobalSmoothnessOverride;
   uniform float uGlobalFluorideGlow;
@@ -82,8 +85,12 @@ const FRAGMENT_SHADER = /* glsl */ `
   varying float vToothId;
 
   // Lightweight procedural hash & cellular value noise (zero extra texture fetches)
+  // p is a whole-numbered cell. Its share of 100 is worked out in whole numbers, so the cells on both sides of a
+  // border get the same value on every GPU; as fract(p * vec2(123.34, 456.21)), the same thing on paper, rounding
+  // made them differ and the plaque broke into squares, plainest on phones.
   float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
+    p *= vec2(34.0, 21.0);
+    p = (p - 100.0 * floor((p + 0.5) * 0.01)) * 0.01;
     p += dot(p, p + 45.32);
     return fract(p.x * p.y);
   }
@@ -211,10 +218,13 @@ const FRAGMENT_SHADER = /* glsl */ `
     vec3 opalBlue = cleanEnamel * vec3(0.62, 0.78, 0.98)
                   + vec3(0.09, 0.20, 0.34) * (0.55 + fresnel * 2.1)
                   + vec3(0.16, 0.09, 0.04) * backScatter * 0.55;
-    cleanEnamel = mix(cleanEnamel, opalBlue, incisal * (0.65 + 0.35 * fresnel) * cleanFactor);
+    // On the stage the flat tooth tops count as "incisal", which made cleared enamel look like frosted
+    // glass: there it is solid pearl instead (owner, Dec 2026: the cleared part of a tooth is the reward).
+    float stageSolid = uDiveLook > 0.5 ? uStageLook : 0.0;
+    cleanEnamel = mix(cleanEnamel, opalBlue, incisal * (0.65 + 0.35 * fresnel) * cleanFactor * (1.0 - 0.8 * stageSolid));
 
     // Translucent bluish-ivory enamel edge scattering
-    cleanEnamel += vec3(0.16, 0.28, 0.38) * fresnel * (1.0 - plaqueMask);
+    cleanEnamel += vec3(0.16, 0.28, 0.38) * fresnel * (1.0 - plaqueMask) * (1.0 - 0.55 * stageSolid);
 
     // Perikymata: faint horizontal growth-line wave bands on clean crowns (follow crown height)
     float perikBand = 0.5 + 0.5 * sin(vWorldPos.y * 58.0 + valueNoise(vWorldPos.xz * 2.3) * 3.2);
@@ -223,11 +233,13 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Bluish-opal incisal edge translucency (thin tips let the dark mouth show through)
     float tip = smoothstep(0.75, 0.97, vVertColor.b);
-    cleanEnamel = mix(cleanEnamel, cleanEnamel * vec3(0.80, 0.90, 1.0) + vec3(0.03, 0.08, 0.16) * (0.5 + fresnel * 2.0), tip * 0.32 * cleanFactor);
+    cleanEnamel = mix(cleanEnamel, cleanEnamel * vec3(0.80, 0.90, 1.0) + vec3(0.03, 0.08, 0.16) * (0.5 + fresnel * 2.0), tip * 0.32 * cleanFactor * (1.0 - 0.85 * stageSolid));
 
     // Warm dentin subsurface scattering glowing through the thin cervical neck
     float neckGlow = 1.0 - smoothstep(0.18, 0.35, vVertColor.b);
     cleanEnamel += vec3(0.20, 0.11, 0.03) * neckGlow * (0.4 + 0.6 * backScatter) * cleanFactor;
+    // Solid pearl: a touch brighter and warmer, with firmer light-and-shade, so the cleaned part reads as hard enamel.
+    cleanEnamel = mix(cleanEnamel, cleanEnamel * vec3(1.10, 1.07, 1.02) * (0.86 + 0.20 * wrapDiff) + vec3(0.025, 0.022, 0.016), stageSolid * cleanFactor);
 
     // Fluorapatite crystalline iridescent mint-cyan sheen
     if (fluorideSeal > 0.05) {
@@ -285,7 +297,9 @@ const FRAGMENT_SHADER = /* glsl */ `
       float acidCore = smoothstep(0.38, 0.64, unsealedAcid);
       float acidRim = smoothstep(0.36, 0.50, unsealedAcid) * (1.0 - smoothstep(0.52, 0.69, unsealedAcid));
       float wave = 0.5 + 0.5 * sin(vWorldPos.x * 3.4 + cos(vWorldPos.z * 3.1) * 1.8 - uMotionTime * 4.2);
-      vec3 acidCol = mix(uAcidWashTint * 0.88, uAcidWashTint * 1.38 + vec3(0.24, 0.05, 0.18), wave);
+      // the city stage warms to amber at the crest, as in the app
+      vec3 acidCrest = mix(uAcidWashTint * 1.38 + vec3(0.24, 0.05, 0.18), uAcidWashTint * 1.25 + vec3(0.32, 0.18, 0.06), stageSolid);
+      vec3 acidCol = mix(uAcidWashTint * 0.88, acidCrest, wave);
       baseColor = mix(baseColor, acidCol, clamp(acidCore * (0.76 + 0.12 * wave) * pulse, 0.0, 0.88));
       baseColor = mix(baseColor, mix(uAcidWashTint, vec3(1.0, 0.82, 0.96), 0.62), acidRim * 0.92);
       baseColor += vec3(0.12, 0.62, 0.56) * (bVal * fluorideSeal * 0.38 * pulse);
@@ -425,7 +439,9 @@ const FRAGMENT_SHADER = /* glsl */ `
       }
     }
 
-    // District Seal: a mint sweep crosses the district once, then a steady 24k gold crown boundary stays.
+    // District Seal: a mint sweep crosses the district, then a steady 24k gold crown boundary stays. On the
+    // city stage (uStageLook) the sweep runs four times and the gold frame flares with each (the app's
+    // reward, owner Dec 2026), then holds. Under Reduce Motion the age is 99: gold at once, no sweep.
     for (int di = 0; di < 4; di++) {
       float age = uSealAge[di];
       if (age < 0.0) continue;
@@ -444,9 +460,18 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor = mix(baseColor, baseColor * vec3(0.94, 1.04, 1.04), 0.45);
       baseColor = mix(baseColor, vec3(0.58, 0.36, 0.04), bevel * 0.62);
       baseColor = mix(baseColor, vec3(1.0, 0.80, 0.14) * goldGlint, core * 0.92);
-      float sweepX = mix(bx.x, bx.z, clamp(age / 1.3, 0.0, 1.0));
-      float sweep = (1.0 - smoothstep(0.0, 2.3, abs(q.x - sweepX))) * (1.0 - step(1.5, age));
+      float sealPhase = clamp(age / 1.3, 0.0, 1.0);
+      float sealPlaying = 1.0 - step(1.5, age);
+      float sealFlare = 0.0;
+      if (uStageLook > 0.5) {
+        sealPhase = fract(age / 1.3);
+        sealPlaying = 1.0 - step(4.0 * 1.3, age);
+        sealFlare = sealPlaying * (1.0 - smoothstep(0.0, 0.6, sealPhase));
+      }
+      float sweepX = mix(bx.x, bx.z, sealPhase);
+      float sweep = (1.0 - smoothstep(0.0, 2.3, abs(q.x - sweepX))) * sealPlaying;
       baseColor = mix(baseColor, vec3(0.78, 1.0, 0.93), sweep * 0.72);
+      baseColor += vec3(1.0, 0.84, 0.28) * (core * 1.1 + bevel * 0.45) * sealFlare;
     }
 
     // 2-Minute Sink Brush-Along Quadrant Coaching Highlight (encoded in vVertColor.g: 0.1, 0.3, 0.5, 0.7)
@@ -474,7 +499,10 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor = mix(vec3(0.025, 0.08, 0.14), baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 
+    // The VR edition's street patch looks for this exact line (src/quest/stage/streetShader.ts): keep it whole.
     gl_FragColor = vec4(filmTone(baseColor), 1.0);
+    // The city stage's plaque rolls off as the app's does, so its palette colours stay full instead of pale.
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);
   }
 `;
 
@@ -488,6 +516,13 @@ export class EnamelBiophysicsMaterial {
   private surfaceTexture: THREE.DataTexture;
   private arcadePalette = { enamel: 0xf4fbff, pellicle: 0xd9e35b, biofilm: 0x9fb82c };
   private companionPaletteActive = false;
+  /**
+   * The flat game's stages (SceneManager sets it): the city's colours as they are written in its palette, as the app
+   * uses them. This shader works in screen colours and writes them out unchanged, but three turns a hex colour into
+   * linear light first, which made plaque and enamel darker and far more vivid than the palette. Off in the VR
+   * edition, whose look was made with the darker values, and for the companion mouth.
+   */
+  paletteAsWritten = false;
 
   constructor(initialGridW = 256, initialGridH = 128) {
     const initialBuf = new Uint8Array(initialGridW * initialGridH * 4);
@@ -523,6 +558,7 @@ export class EnamelBiophysicsMaterial {
         uBufferedRinse: { value: false },
         uDistrictBox: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) },
         uSealAge: { value: [-1, -1, -1, -1] },
+        uStageLook: { value: 0 },
         uGlobalSmoothnessOverride: { value: -1 },
         uGlobalFluorideGlow: { value: 0 },
         uAcidStress: { value: 0 },
@@ -600,6 +636,11 @@ export class EnamelBiophysicsMaterial {
     return tex;
   }
 
+  /** The space a palette colour is taken to be in: named linear, three leaves it as written. */
+  private get stageColourSpace(): THREE.ColorSpace {
+    return this.paletteAsWritten ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
+  }
+
   bindGridBuffer(
     rgbaBuffer: Uint8Array,
     gridW: number,
@@ -620,12 +661,13 @@ export class EnamelBiophysicsMaterial {
       biofilm: palette.matureBiofilmHex,
     };
     this.companionPaletteActive = false;
-    (u.uEnamelBase.value as THREE.Color).setHex(palette.enamelBaseHex);
-    (u.uPellicleColor.value as THREE.Color).setHex(palette.pellicleSlimeHex);
-    (u.uBiofilmColor.value as THREE.Color).setHex(palette.matureBiofilmHex);
-    (u.uSulcusTint.value as THREE.Color).setHex(pickSulcusTint(palette));
-    (u.uAcidWashTint.value as THREE.Color).setHex(pickAcidWashTint(palette));
-    (u.uEpsDomeTint.value as THREE.Color).setHex(pickEpsDomeTint(palette));
+    const space = this.stageColourSpace;
+    (u.uEnamelBase.value as THREE.Color).setHex(palette.enamelBaseHex, space);
+    (u.uPellicleColor.value as THREE.Color).setHex(palette.pellicleSlimeHex, space);
+    (u.uBiofilmColor.value as THREE.Color).setHex(palette.matureBiofilmHex, space);
+    (u.uSulcusTint.value as THREE.Color).setHex(pickSulcusTint(palette), space);
+    (u.uAcidWashTint.value as THREE.Color).setHex(pickAcidWashTint(palette), space);
+    (u.uEpsDomeTint.value as THREE.Color).setHex(pickEpsDomeTint(palette), space);
     u.uBChannelMode.value = B_MODE_INDEX[bChannelMode];
   }
 
@@ -646,9 +688,10 @@ export class EnamelBiophysicsMaterial {
       const pal = params.active
         ? { enamel: COMPANION_ENAMEL_HEX, pellicle: COMPANION_PELLICLE_HEX, biofilm: COMPANION_BIOFILM_HEX }
         : this.arcadePalette;
-      (u.uEnamelBase.value as THREE.Color).setHex(pal.enamel);
-      (u.uPellicleColor.value as THREE.Color).setHex(pal.pellicle);
-      (u.uBiofilmColor.value as THREE.Color).setHex(pal.biofilm);
+      const space = params.active ? THREE.SRGBColorSpace : this.stageColourSpace;
+      (u.uEnamelBase.value as THREE.Color).setHex(pal.enamel, space);
+      (u.uPellicleColor.value as THREE.Color).setHex(pal.pellicle, space);
+      (u.uBiofilmColor.value as THREE.Color).setHex(pal.biofilm, space);
     }
     if (!params.active) {
       u.uGlobalSmoothnessOverride.value = -1;

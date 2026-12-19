@@ -128,7 +128,16 @@
         <li>
           The <strong>Windows</strong> app is the web game in its own window: it keeps everything on the
           PC as the web game does, and it records a small technical log (start-ups, pages loaded, errors,
-          the graphics driver, and backups saved or links opened) that stays on the PC and is never sent.
+          the graphics driver, backups saved, links opened and store version checks) that stays on the PC
+          and is never sent.
+        </li>
+        <li>
+          The <strong>Mac</strong> app and the <strong>Microsoft Store</strong> Windows app check at most
+          once a day whether a newer version is in their store, and show a small note if there is one.
+          The Mac app asks Apple's App Store; the Windows app reads one small file on the MouthLife
+          website (hosted by GitHub Pages). The check sends nothing about you or your game, only what any
+          web address request carries (such as your internet address, seen by Apple or GitHub). The
+          game works the same without it.
         </li>
         <li>
           The saved game can be erased at any time, with Erase Save in <strong>Settings</strong> (in

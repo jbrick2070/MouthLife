@@ -18,6 +18,22 @@ export function sampleTerrainHeight(cartridge: WorldCartridge, x: number, z: num
   return sampleHillsHeight(cartridge.heightCuspHills, x, z);
 }
 
+/**
+ * The highest ground under a round footprint: the middle and eight points round its rim. Anything wide that stands
+ * or rolls on the hills (a wheel, a crystal, the ship) is placed at this height, so it rides up over a bump instead
+ * of sinking into it on the uphill side. A look-only height: the play itself still uses the one point under the
+ * middle. Never lower than that point. Twin: `groundUnder` in CollisionSystem.swift.
+ */
+export function groundUnder(cartridge: WorldCartridge, x: number, z: number, radius: number): number {
+  const hills = cartridge.heightCuspHills;
+  let y = sampleHillsHeight(hills, x, z);
+  for (let i = 0; i < 8 && radius > 0; i++) {
+    const angle = (i * Math.PI) / 4;
+    y = Math.max(y, sampleHillsHeight(hills, x + Math.cos(angle) * radius, z + Math.sin(angle) * radius));
+  }
+  return y;
+}
+
 export function sampleHillsHeight(hills: readonly HillDef[], x: number, z: number): number {
   let y = 0.25;
   for (const h of hills) {

@@ -20,7 +20,7 @@ android {
         // n counts watch uploads (1000001 is the first). versionName is the phone release the
         // watch ships with. Checked by `npm run android:check-wear-bundle` (docs/android-plan.md §3).
         versionCode 1000002
-        versionName "1.1.5"
+        versionName "1.2.0"
     }
     buildFeatures {
         compose = true

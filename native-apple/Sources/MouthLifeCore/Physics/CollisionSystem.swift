@@ -60,6 +60,20 @@ public func sampleTerrainHeight(cartridge: WorldCartridge, x: Double, z: Double)
     sampleHillsHeight(hills: cartridge.heightCuspHills, x: x, z: z)
 }
 
+/// The highest ground under a round footprint: the centre and eight points round its rim. Anything wide
+/// that stands or rolls on the hills (a wheel, a crystal, the ship) is placed at this height, so it rides
+/// up over a bump instead of sinking into it on the uphill side. A look-only height: the play itself
+/// still uses the single point under the centre. Never lower than that point.
+public func groundUnder(cartridge: WorldCartridge, x: Double, z: Double, radius: Double) -> Double {
+    var y = sampleHillsHeight(hills: cartridge.heightCuspHills, x: x, z: z)
+    guard radius > 0 else { return y }
+    let d = radius * 0.70710678
+    for (dx, dz) in [(radius, 0.0), (-radius, 0.0), (0.0, radius), (0.0, -radius), (d, d), (d, -d), (-d, d), (-d, -d)] {
+        y = max(y, sampleHillsHeight(hills: cartridge.heightCuspHills, x: x + dx, z: z + dz))
+    }
+    return y
+}
+
 /// Single-source derivation of flanking collision AABB walls from `interdentalAlleys`.
 /// Supports axis-aligned north-south or east-west interproximal alleys.
 public func buildAlleyWalls(_ alleys: [InterdentalAlleyDef]) -> [AABB2D] {

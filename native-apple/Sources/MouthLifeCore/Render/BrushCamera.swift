@@ -196,19 +196,32 @@ public enum BrushCamera {
 
     // MARK: A city stage (upright and sideways): looks down from the south, never turns
 
-    public static let stageHeightPortrait: Double = 20.0
-    public static let stageBackPortrait: Double = 12.0
-    public static let stageHeightLandscape: Double = 18.0
-    public static let stageBackLandscape: Double = 12.2
+    // Upright 35 degrees down and 11.2 from the look point; sideways 28 degrees and 11.75: 20% nearer
+    // and lower than the 40 degrees of 2026-12-17, so the ship is a quarter bigger, shows more of its
+    // side, and a full row of the city's street shows above the tooth (Fable, owner, 2026-12-18).
+    public static let stageHeightPortrait: Double = 7.03
+    public static let stageBackPortrait: Double = 8.18
+    public static let stageHeightLandscape: Double = 6.12
+    public static let stageBackLandscape: Double = 7.38
     public static let stageLookY: Double = 0.6
     public static let stageLookAhead: Double = -1.0
     /// Upright: the camera stops following the ship this far from the stage's north edge (z = 0, the
     /// skyline), south edge (z = its depth) and sides, so the tall picture stays on the tooth. The
     /// tooth is smaller than the stage (z 4.5 to 27.5 of 32, x 2.5 to 61.5 of 64) and gum fills the
-    /// rest. At the south limit the gum shows only behind the thumb controls, with the ship above them.
-    public static let stageFollowNorthMargin: Double = 13.0
-    public static let stageFollowSouthMargin: Double = 12.5
-    public static let stageFollowSideMargin: Double = 6.5
+    /// rest (`stageGumSouth`, `stageGumSide`). It stops early enough that the gum shows as a strip behind
+    /// the thumb controls and at the side, not a third of the screen (owner, 2026-12-18), with the ship
+    /// still above the controls.
+    public static let stageFollowNorthMargin: Double = 10.4
+    public static let stageFollowSouthMargin: Double = 9.6
+    public static let stageFollowSideMargin: Double = 4.8
+    public static let stageGumSouth: Double = 4.5
+    public static let stageGumSide: Double = 2.5
+    /// Sideways the screen is wider, so the camera stops further from the sides (any further and the
+    /// ship hides under the thumb stick), and as near the south edge as ever: the gum is a thin strip there. And it looks a
+    /// little further ahead (north), so the city's skyline clears the top bar (2026-12-17).
+    public static let stageFollowSideMarginLandscape: Double = 7.2
+    public static let stageFollowSouthMarginLandscape: Double = 7.2
+    public static let stageLookAheadLandscape: Double = -3.0
 
     // MARK: The score screen: circles the city stage
 
@@ -355,23 +368,91 @@ public enum BrushCamera {
         }
     }
 
+    /// What each arrival beat shows: how far its middle floats above the Earth's, how tall it is (world units), and how
+    /// near an upright phone may come, as a share of `arrivalCamera`'s distance: the crystal with its atoms, the crystal
+    /// over the specimens (as wide as the screen already), fluorapatite, and the Earth, its sides just past the screen's.
+    static let arrivalSubjects: [(lift: Double, tall: Double, near: Double)] = [
+        (lift: arrivalShowcaseLift, tall: 5.4, near: 0.7),
+        (lift: arrivalShowcaseLift - 1.1, tall: 8, near: 1),
+        (lift: arrivalShowcaseLift, tall: 6.8, near: 0.68),
+        (lift: 0, tall: 2 * GameConfig.earthBackdropRadius, near: 0.86),
+    ]
+    /// The phone held upright that `near` was set on.
+    public static let arrivalPhoneAspect: Double = 0.46
+
+    /// Arrival on a real screen, where the story card and bar leave a free band across the picture `band01` of its
+    /// height: `arrivalCamera` seen from the same side, but aimed at the subject itself (`movedInPicture` then puts the
+    /// picture in the middle of the band) and as near as lets it fill the band.
+    public static func arrivalCameraInBand(
+        beat: Int,
+        yaw: Double,
+        portrait: Bool,
+        band01: Double,
+        verticalFovDeg: Double,
+        aspect: Double = arrivalPhoneAspect,
+        parallaxX: Double = 0,
+        parallaxY: Double = 0
+    ) -> CameraPose {
+        let pose = arrivalCamera(beat: beat, yaw: yaw, portrait: portrait, parallaxX: parallaxX, parallaxY: parallaxY)
+        let subject = arrivalSubjects[min(max(0, beat), arrivalSubjects.count - 1)]
+        let at = SIMD3<Double>(pose.look.x, GameConfig.earthBackdropPos.y + subject.lift, GameConfig.earthBackdropPos.z)
+        let offset = pose.pos - at
+        let away = (offset.x * offset.x + offset.y * offset.y + offset.z * offset.z).squareRoot()
+        let fits = subject.tall / (0.9 * max(0.2, band01) * 2 * tan(verticalFovDeg * .pi / 360))
+        // a tablet held upright is wider than a phone: it may come nearer still, until the subject is as wide in the picture
+        func halfWide(_ fov: Double, _ a: Double) -> Double { tan(fov * .pi / 360) * a }
+        let wider = min(1, halfWide(fovDeg(aspect: arrivalPhoneAspect), arrivalPhoneAspect) / halfWide(verticalFovDeg, aspect))
+        let near = max(portrait ? subject.near * wider : 1, fits / away)
+        return CameraPose(pos: at + offset * near, look: at)
+    }
+
+    /// The pose moved so that what it looks at stands `up` picture heights above the middle of the picture, and `right`
+    /// picture heights to the right of it.
+    public static func movedInPicture(_ pose: CameraPose, up: Double, right: Double = 0, verticalFovDeg: Double) -> CameraPose {
+        let d = pose.look - pose.pos
+        let away = (d.x * d.x + d.y * d.y + d.z * d.z).squareRoot()
+        let height = 2 * tan(verticalFovDeg * .pi / 360) * away
+        let level = max(1e-9, (d.x * d.x + d.z * d.z).squareRoot())
+        let move = SIMD3<Double>(-d.z / level * right * height, up * height, d.x / level * right * height)
+        return CameraPose(pos: pose.pos - move, look: pose.look - move)
+    }
+
+    /// How much of the picture's height a subject may fill in a free space `size` (shares of the picture's width and
+    /// height): the hardness line-up is the widest, under twice as wide as it is tall.
+    public static func arrivalBand(width: Double, height: Double, aspect: Double) -> Double {
+        isPortrait(aspect: aspect) ? height : min(height, width * aspect * 0.55)
+    }
+
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
-    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0) -> CameraPose {
-        // Upright, what the camera follows is clamped (see `stageFollowNorthMargin`).
-        let x = portrait
-            ? clamp(probeX, stageFollowSideMargin, max(stageFollowSideMargin, stageWidth - stageFollowSideMargin))
-            : probeX
-        let z = portrait
-            ? clamp(probeZ, stageFollowNorthMargin, max(stageFollowNorthMargin, stageDepth - stageFollowSouthMargin))
-            : probeZ
-        return CameraPose(
-            pos: SIMD3<Double>(
-                x,
-                portrait ? stageHeightPortrait : stageHeightLandscape,
-                z + (portrait ? stageBackPortrait : stageBackLandscape)
-            ),
-            look: SIMD3<Double>(x, stageLookY, z + stageLookAhead)
+    /// The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x
+    /// is the close-up (owner, 2026-12-17; 3x was tried and was too close).
+    public static let stageZoomLevels: [Double] = [1, 2]
+    /// How much nearer the camera comes for a zoom choice: 2x comes 1.6 times as near. With 1x itself
+    /// 20% nearer (2026-12-18), the close-up keeps 2x's old distance (7.0) and margins, now seen from
+    /// 35 degrees rather than 40; any nearer was too close.
+    public static func stageZoomNearness(_ zoom: Double) -> Double {
+        1 + (max(1, zoom) - 1) * 0.6
+    }
+
+    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1) -> CameraPose {
+        // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
+        // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south
+        // and sideways the tooth's own edges, so the gum takes the same share of the picture).
+        let z1 = stageZoomNearness(zoom)
+        let side = stageGumSide + ((portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) - stageGumSide) / z1
+        let north = stageFollowNorthMargin / z1
+        let south = stageGumSouth + ((portrait ? stageFollowSouthMargin : stageFollowSouthMarginLandscape) - stageGumSouth) / z1
+        let x = clamp(probeX, side, max(side, stageWidth - side))
+        let z = clamp(probeZ, north, max(north, stageDepth - south))
+        let ahead = portrait ? stageLookAhead : stageLookAheadLandscape
+        // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
+        let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
+        let away = SIMD3<Double>(
+            0,
+            (portrait ? stageHeightPortrait : stageHeightLandscape) - stageLookY,
+            (portrait ? stageBackPortrait : stageBackLandscape) - ahead
         )
+        return CameraPose(pos: look + away / z1, look: look)
     }
 
     /// The score screen circles the city stage just played (`stageWidth` x `stageDepth`, 64 x 32).

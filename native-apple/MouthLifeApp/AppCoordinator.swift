@@ -201,6 +201,20 @@ public final class AppCoordinator {
     /// The city whose first Dive waits for the guide to close (see `diveFromHome`).
     @ObservationIgnored private var pendingDiveAfterTutorial: String?
 
+    #if os(macOS)
+    /// Mac only: whether the App Store offers a newer version (asked at most once a day). Home shows
+    /// it as a small note beside the ?. iPhone and iPad update automatically and never ask.
+    let storeUpdate = StoreUpdateChecker()
+    #endif
+    /// The newer version for Home's App Store note, or nil (always nil on iPhone and iPad).
+    public var storeUpdateVersion: String? {
+        #if os(macOS)
+        storeUpdate.offer?.version
+        #else
+        nil
+        #endif
+    }
+
     // Companion & Sheet UI State
     public var activeSheet: HubSheetKind?
     public var tappedCrownSummary: CompanionCrownSummary?
@@ -1085,6 +1099,68 @@ public final class AppCoordinator {
                 crumb(#"--stardust: unknown choice "\#(arg)" (use gpu or closed); left automatic"#)
             }
         }
+        // Test builds only, for like-for-like screenshots of a stage's skyline: the flat drawing or
+        // the 3D models, and every district lit as if this clean (1: sealed).
+        if AppDiagnostics.isTestBuild {
+            if args.contains("--skyline=flat") { CitySkylineBuilder.testForceFlat = true }
+            if let arg = args.first(where: { $0.hasPrefix("--city-lights=") }),
+               let level = Double(arg.dropFirst("--city-lights=".count)) {
+                CitySkylineBuilder.testCityLights = max(0, min(1, level))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--skyline-lean=") }),
+               let degrees = Double(arg.dropFirst("--skyline-lean=".count)) {
+                CitySkylineBuilder.testLeanDeg = max(0, min(40, degrees))
+            }
+            if args.contains("--gum=old") { CitySkylineBuilder.testOldGum = true }
+            if let arg = args.first(where: { $0.hasPrefix("--finale-hold=") }), let seconds = Double(arg.dropFirst("--finale-hold=".count)) {
+                // the finale stands still at this moment of its timeline (for screenshots)
+                // (below 0: in its opening flight)
+                FinaleClock.testHoldAt = max(-60, seconds)
+            }
+            if args.contains("--finale-stats") { FinaleClock.testShowsStatistics = true }
+            if args.contains("--finale-copies=light") { FinaleCityModels.testLightCopies = true }
+            if let arg = args.first(where: { $0.hasPrefix("--sealed=") }) {
+                CitySkylineBuilder.testSealDistrict = Int(arg.dropFirst("--sealed=".count))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--camera-pitch=") }),
+               let degrees = Double(arg.dropFirst("--camera-pitch=".count)) {
+                CitySkylineBuilder.testCameraPitchDeg = max(15, min(85, degrees))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--camera-zoom=") }),
+               let factor = Double(arg.dropFirst("--camera-zoom=".count)) {
+                CitySkylineBuilder.testCameraZoom = max(0.5, min(1.5, factor))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--camera-at=") }) {
+                let parts = arg.dropFirst("--camera-at=".count).split(separator: ",").compactMap { Double($0) }
+                if parts.count == 2 { CitySkylineBuilder.testCameraAt = SIMD2<Double>(parts[0], parts[1]) }
+            }
+            #if os(macOS)
+            // Home's App Store note for this version, without asking Apple (for screenshots).
+            if let arg = args.first(where: { $0.hasPrefix("--store-update=") }) {
+                storeUpdate.force(version: String(arg.dropFirst("--store-update=".count)))
+            }
+            #endif
+        }
+        #if os(iOS)
+        // Test builds only (`--orientation=landscape|landscape-left|portrait`): turns the interface a moment
+        // after launch (the simulator can be rotated from nowhere else in a script), to check a screen
+        // sideways. The scene is not there yet at this point, so it waits a beat.
+        if AppDiagnostics.isTestBuild, let arg = args.first(where: { $0.hasPrefix("--orientation=") }) {
+            let mask: UIInterfaceOrientationMask
+            switch arg.dropFirst("--orientation=".count) {
+            case "landscape": mask = .landscapeRight
+            case "landscape-left": mask = .landscapeLeft
+            default: mask = .portrait
+            }
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                // An iPad in windowed mode refuses this; the QA build is run full screen (see the plan's QA section).
+                if let scene = UIApplication.shared.connectedScenes.first(where: { $0 is UIWindowScene }) as? UIWindowScene {
+                    scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+                }
+            }
+        }
+        #endif
         for arg in args {
             if arg.hasPrefix("--world=") {
                 let wid = String(arg.dropFirst("--world=".count))
@@ -1154,8 +1230,9 @@ public final class AppCoordinator {
                 if arg == "--ending" {
                     playFinale(.ending, worldIndex: 0, thenReport: false, finishes: finishes)
                 } else {
+                    // with --then-ending: as for the last city a player cleans, the grand ending right after it
                     let index = max(0, min(4, Int(arg.dropFirst("--finale=".count)) ?? 0))
-                    playFinale(.city, worldIndex: index, thenReport: false, finishes: finishes)
+                    playFinale(args.contains("--then-ending") ? .cityThenEnding : .city, worldIndex: index, thenReport: false, finishes: finishes)
                 }
             } else if arg.hasPrefix("--lang=") {
                 // For screenshots and testing: start in a given language, e.g. --lang=ja
@@ -1331,7 +1408,10 @@ public final class AppCoordinator {
         reportAfterFinale = thenReport
         crumb(#"finale starts (\#(kind), city \#(worldIndex))"#)
         withAnimation(.easeOut(duration: 0.2)) {
-            finale = CityFinaleRequest(kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion)
+            finale = CityFinaleRequest(
+                kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion,
+                qualityTier: pictureQuality
+            )
         }
         // A show lasts 30 to 90 s and needs no touch: the screen must not dim and lock over it.
         updateIdleTimerPolicy()
@@ -1612,6 +1692,22 @@ public final class AppCoordinator {
     public func dismissTutorialOffer() {
         tutorialGate.dismissOffer()
         showTutorialOffer = false
+    }
+
+    /// The App Store note's Update, after the grown-up answered: the app's page in the Mac App Store.
+    public func openStoreUpdate() {
+        #if os(macOS)
+        NativeSoundEngine.shared.playUiTap()
+        storeUpdate.openStorePage()
+        #endif
+    }
+
+    /// The App Store note's close button: this version is not mentioned again.
+    public func dismissStoreUpdate() {
+        #if os(macOS)
+        NativeSoundEngine.shared.playUiTap()
+        storeUpdate.dismiss()
+        #endif
     }
 
     /// Tapping a demo in the guide plays the sound that control makes in the game.
@@ -2331,6 +2427,10 @@ public final class AppCoordinator {
             let soundMs = Int((ProcessInfo.processInfo.systemUptime - soundBegan) * 1000)
             if soundMs >= 100 { crumb(#"sound came back in \#(soundMs) ms"#) }
             refreshReminders()
+            #if os(macOS)
+            // The App Store note: what the last answer said, and a new question once a day.
+            storeUpdate.refreshIfDue()
+            #endif
             // Health access taken away in Settings meanwhile: show it as off (the heart comes back).
             if healthLogOn && !HealthBrushLog.isAllowed { healthLogOn = false }
             if healthLogOn { HealthBrushLog.retryPendingWrites() }
@@ -2438,8 +2538,19 @@ public final class AppCoordinator {
         applyAutomaticQuality()
     }
 
+    /// Test builds only (`--quality=low|medium|ultra`): the picture quality the automatic choice
+    /// returns, to see the medium and low tiers on a cool simulator. Read here, not in
+    /// `applyLaunchArgumentsIfPresent`, because the launch tier is chosen before that runs. Not saved.
+    private static let testForcedTier: QualityTier? = {
+        guard AppDiagnostics.isTestBuild,
+              let arg = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix("--quality=") })
+        else { return nil }
+        return QualityTier(rawValue: String(arg.dropFirst("--quality=".count)))
+    }()
+
     /// Automatic quality, from how warm the device is and Low Power Mode (`QualityGovernor`).
     private func automaticQualityTier() -> QualityTier {
+        if let forced = Self.testForcedTier { return forced }
         let info = ProcessInfo.processInfo
         let heat: QualityGovernor.Heat
         switch info.thermalState {

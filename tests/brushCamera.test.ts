@@ -1,14 +1,16 @@
 /**
  * The camera's numbers (`brushCamera.ts`). Twin: `native-apple/Tests/MouthLifeCoreTests/BrushCameraTests.swift`
  * runs the same cases on the app's `BrushCamera.swift`, so both editions put the camera in the same
- * place. Change both test files together with both camera files. Two cases are the browser's alone:
- * the idle frame (the app has none) and "starts every quadrant zoomed out" (kept from the earlier web
- * tests; the app checks the same numbers through the brushing targets at each listed second).
+ * place. Change both test files together with both camera files. Three cases are the browser's alone:
+ * the idle frame (the app has none), arrival between the browser's panels, and "starts every quadrant
+ * zoomed out" (kept from the earlier web tests; the app checks the same numbers through the brushing
+ * targets at each listed second).
  */
 import { describe, expect, it } from 'vitest';
 import {
   advanceCameraClock,
   arrivalCamera,
+  arrivalCameraInBand,
   arrivalOrbitDrag,
   brushCameraTarget,
   brushContactLocal,
@@ -33,6 +35,10 @@ import {
   quadrantIntro01,
   reportCamera,
   stageCamera,
+  stageZoomNearness,
+  easeStageZoom,
+  nextStageZoom,
+  STAGE_ZOOM_LEVELS,
   type BrushCameraTarget,
   type Vec3,
   type VecXZ,
@@ -501,21 +507,90 @@ describe('the other screens', () => {
     closeVec(arrivalCamera(1, 0.5, true).pos, v(36.6384, 141.6, 37.068));
   });
 
+  it("aims arrival at its subject and fills the space between the browser's panels", () => {
+    const fov = fovDeg(9 / 20);
+    const tan = Math.tan((fov * Math.PI) / 360);
+    const middles = [148, 146.9, 148, 110];
+    const tall = [5.4, 8, 6.8, 36];
+    for (const portrait of [true, false]) {
+      for (const beat of [0, 1, 2, 3]) {
+        const app = arrivalCamera(beat, 0.3, portrait);
+        for (const band of [0.3, 0.45, 0.6, 0.75]) {
+          const { pos, look } = arrivalCameraInBand(beat, 0.3, portrait, band, fov);
+          closeVec(look, v(32, middles[beat], 16));
+          // from the same side as the app sees it
+          const away = Math.hypot(pos.x - look.x, pos.y - look.y, pos.z - look.z);
+          const appAway = Math.hypot(app.pos.x - look.x, app.pos.y - look.y, app.pos.z - look.z);
+          expect((pos.x - look.x) / away).toBeCloseTo((app.pos.x - look.x) / appAway, 6);
+          // never taller than the free band, and upright nearer than the app where there is room
+          expect(tall[beat] / (2 * away * tan)).toBeLessThanOrEqual(0.9 * band + 1e-9);
+          if (!portrait) expect(away).toBeGreaterThanOrEqual(appAway - 1e-9);
+          if (portrait && band >= 0.6) expect(away / appAway).toBeCloseTo([0.7, 1, 0.68, 0.86][beat], 1);
+        }
+      }
+    }
+  });
+
+  it('comes nearer on a tablet, until the subject is as wide in the picture as on a phone', () => {
+    // [aspect, beat, distance], the same rows as BrushCameraTests.swift
+    const rows: [number, number, number][] = [
+      [0.46, 0, 14.3054],
+      [0.46, 1, 24.2854],
+      [0.46, 2, 12.1492],
+      [0.46, 3, 64.4039],
+      [0.625, 0, 12.2685],
+      [0.625, 1, 20.8275],
+      [0.625, 2, 10.4193],
+      [0.625, 3, 55.2338],
+      [0.75, 0, 11.585],
+      [0.75, 1, 19.6671],
+      [0.75, 2, 10.6559],
+      [0.75, 3, 56.4138],
+    ];
+    for (const [aspect, beat, away] of rows) {
+      const { pos, look } = arrivalCameraInBand(beat, 0, true, 0.75, fovDeg(aspect), aspect);
+      expect(Math.hypot(pos.x - look.x, pos.y - look.y, pos.z - look.z)).toBeCloseTo(away, 3);
+    }
+  });
+
   it('frames a city stage and circles it on the score screen', () => {
     const upright = stageCamera(10, 16, true);
-    closeVec(upright.pos, v(10, 20, 28));
+    closeVec(upright.pos, v(10, 7.03, 24.18));
     closeVec(upright.look, v(10, 0.6, 15));
-    // upright, the camera stops 13 from the north edge, 12.5 from the south edge and 6.5 from the sides
-    closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 12));
-    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 18.5));
-    closeVec(stageCamera(3.65, 16, true).pos, v(6.5, 20, 28));
-    closeVec(stageCamera(60.35, 16, true).pos, v(57.5, 20, 28));
-    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(25.5, 20, 28));
-    closeVec(stageCamera(3.65, 16, false).look, v(3.65, 0.6, 15));
-    closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 1));
-    const sideways = stageCamera(10, 12, false);
-    closeVec(sideways.pos, v(10, 18, 24.2));
-    closeVec(sideways.look, v(10, 0.6, 11));
+    // upright: 35 degrees down, 11.2 from the look point
+    const away = (p: { pos: Vec3; look: Vec3 }) => [p.pos.y - p.look.y, p.pos.z - p.look.z];
+    const [uy, uz] = away(upright);
+    expect(Math.abs(Math.hypot(uy, uz) - 11.2)).toBeLessThan(0.01);
+    expect((Math.atan2(uy, uz) * 180) / Math.PI).toBeCloseTo(35, 1);
+    // upright, the camera stops 10.4 from the north edge, 9.6 from the south edge and 4.8 from the sides
+    closeVec(stageCamera(10, 5.65, true).look, v(10, 0.6, 9.4));
+    closeVec(stageCamera(10, 26.35, true).look, v(10, 0.6, 21.4));
+    closeVec(stageCamera(2.65, 16, true).pos, v(4.8, 7.03, 24.18));
+    closeVec(stageCamera(61.35, 16, true).pos, v(59.2, 7.03, 24.18));
+    closeVec(stageCamera(30, 16, true, 32, 32).pos, v(27.2, 7.03, 24.18));
+    // sideways it stops 7.2 from the sides and the south edge and the same distance north, looking 3 ahead
+    closeVec(stageCamera(3.65, 16, false).look, v(7.2, 0.6, 13));
+    closeVec(stageCamera(10, 26.35, false).look, v(10, 0.6, 21.8));
+    closeVec(stageCamera(10, 2, false).look, v(10, 0.6, 7.4));
+    // the 2x choice comes 1.6 times as near: as near as 2x was before 1x came 20% nearer
+    expect(stageZoomNearness(1)).toBe(1);
+    expect(stageZoomNearness(2)).toBeCloseTo(1.6, 10);
+    expect(stageZoomNearness(0.5)).toBe(1);
+    const near = stageCamera(10, 16, true, 64, 32, 2);
+    closeVec(near.look, v(10, 0.6, 16 - 1 / 1.6));
+    closeVec(near.pos, v(10, 0.6 + (7.03 - 0.6) / 1.6, 16 - 1 / 1.6 + (8.18 + 1) / 1.6));
+    const [ny, nz] = away(near);
+    expect(Math.hypot(ny, nz)).toBeCloseTo(7.0, 1);
+    // closer, it stops the same share short of the tooth's own edges (4.5 of gum south, 2.5 at the sides)
+    closeVec(stageCamera(10, 30, true, 64, 32, 2).look, v(10, 0.6, 32 - 4.5 - 5.1 / 1.6 - 1 / 1.6));
+    closeVec(stageCamera(1, 16, true, 64, 32, 2).look, v(2.5 + 2.3 / 1.6, 0.6, 16 - 1 / 1.6));
+    const sideways = stageCamera(10, 16, false);
+    closeVec(sideways.pos, v(10, 6.12, 23.38));
+    closeVec(sideways.look, v(10, 0.6, 13));
+    // sideways: 28 degrees down, 11.75 from the look point
+    const [sy, sz] = away(sideways);
+    expect(Math.abs(Math.hypot(sy, sz) - 11.75)).toBeLessThan(0.01);
+    expect((Math.atan2(sy, sz) * 180) / Math.PI).toBeCloseTo(28, 1);
 
     const report = reportCamera(64, 32, 0, false);
     closeVec(report.pos, v(32, 24, 38));
@@ -531,6 +606,25 @@ describe('the other screens', () => {
 });
 
 describe('browser only (no Swift twin)', () => {
+  it('cycles the stage zoom 1x, 2x, 1x and eases to it, cutting under Reduce Motion', () => {
+    expect(STAGE_ZOOM_LEVELS).toEqual([1, 2]);
+    expect(nextStageZoom(1)).toBe(2);
+    expect(nextStageZoom(2)).toBe(1);
+    // anything the button does not know starts again at 1x
+    expect(nextStageZoom(3)).toBe(1);
+    expect(nextStageZoom(Number.NaN)).toBe(1);
+    // the app's 12% a 60 Hz frame
+    expect(easeStageZoom(1, 2, 1 / 60, false)).toBeCloseTo(1.12, 3);
+    let shown = 1;
+    for (let i = 0; i < 30; i++) shown = easeStageZoom(shown, 2, 1 / 60, false);
+    expect(shown).toBeGreaterThan(1.9);
+    expect(shown).toBeLessThan(2);
+    expect(easeStageZoom(1.9995, 2, 1 / 60, false)).toBe(2);
+    // Reduce Motion: there at once; the first frame (nothing shown yet) too
+    expect(easeStageZoom(1, 2, 1 / 60, true)).toBe(2);
+    expect(easeStageZoom(0, 2, 1 / 60, false)).toBe(2);
+  });
+
   it('keeps its idle frame before any stage runs', () => {
     const idle = idleBrushCameraTarget(4.0);
     expect(idle.yaw).toBe(0);

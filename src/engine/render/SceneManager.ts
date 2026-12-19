@@ -12,6 +12,7 @@ import {
 } from '../../config/duoSplit';
 import { readCanvasViewport, rectOverlapsCanvas } from '../canvasViewport';
 import * as THREE from 'three';
+import { LOSS_NOTICE_MS, shaderLog, skipShaderLogs } from './shaderLogs';
 import {
   CAMERA_BASE_FOV_DEG,
   CAMERA_FAR,
@@ -37,13 +38,16 @@ import {
   type CompanionToothFrame,
 } from './CartridgeMeshBuilder';
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
-import { EntityBatchRenderer } from './EntityBatchRenderer';
+import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from './EntityBatchRenderer';
 import { GlowPass } from './GlowPass';
+import { SpriteModels } from './models/spriteModels';
+import { warmObject } from './models/warm';
+import { createStageSurface, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
 import {
-  arrivalCamera,
+  arrivalCameraInBand,
   arrivalOrbitDrag,
   BRUSH_PITCH_CLAMP,
   brushCameraTarget,
@@ -60,19 +64,25 @@ import {
   isPortrait,
   orbitPosition,
   reportCamera,
+  easeStageZoom,
+  STAGE_ZOOM_LEVELS,
   stageCamera,
   type BrushCameraTarget,
   type CameraPose,
 } from './brushCamera';
 import { evaluateBrushPhase } from '../../config/brushCoach';
-import { CitySkylineBackdrop } from './CitySkylineBackdrop';
+import { readStageZoom, writeStageZoom } from '../comfortPrefs';
 import { OrbitalEarthBackdrop } from './OrbitalEarthBackdrop';
 import { createQualityGovernor, governQuality } from './qualityGovernor';
+import { releaseCityKit } from './models/cityKits';
+import { CityStageSkyline, cityStageHands } from './models/cityStage';
 
 export type HubCameraFocus = 'companion' | 'globe';
 
 /** Half the width of the square of ground, centred ahead of the ship, that gets real shadows. */
 const SUN_SHADOW_HALF_EXTENT = 26;
+/** How dark the sun's shadows are on the city stage (the app's are 0.72 of a dark blue). */
+const STAGE_SHADOW_DARKNESS = 0.62;
 /** Shadow map width in texels, by quality tier (the low tier draws no shadow map). */
 const SUN_SHADOW_MAP_SIZE = { medium: 1024, ultra: 2048 } as const;
 
@@ -81,6 +91,9 @@ export interface CompanionRayHit {
   normal: THREE.Vector3;
   toothIndex: number;
 }
+
+/** How long a fleck of foam shows, in seconds (the enamel shader's own number). */
+const FOAM_LIFE_SEC = 2.4;
 
 interface FoamSample {
   x: number;
@@ -141,6 +154,9 @@ export function cameraGlide01(
 const ARRIVAL_SIDE_COLUMN_DOLLY = 21 / 16.5;
 
 /** Where the camera stands and looks from the target `pose`, backed off `dolly` times along the same line. */
+/** Home upright: how far down the teeth go to make room for the Earth over them, in picture heights. */
+const HOME_EARTH_SHIFT = 0.07;
+
 function dollyPose(pose: CameraPose, dolly: number, outPos: THREE.Vector3, outLook: THREE.Vector3): void {
   outLook.set(pose.look.x, pose.look.y, pose.look.z);
   outPos.set(
@@ -172,11 +188,16 @@ export class SceneManager {
     () => document.visibilityState === 'hidden'
   );
 
+  /** How often the graphics have been lost. */
+  private losses = 0;
+
   readonly enamelMat = new EnamelBiophysicsMaterial();
   readonly earthBackdrop = new OrbitalEarthBackdrop();
-  /** The stage's city skyline; rebuilt with each cartridge. */
-  private citySkyline: CitySkylineBackdrop | null = null;
+  /** The stage's city skyline, drawn or in 3D, and its street props; rebuilt with each cartridge. */
+  private citySkyline: CityStageSkyline | null = null;
   readonly entityBatch = new EntityBatchRenderer();
+  /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
+  private spriteModels: Promise<void> | null = null;
 
   private companionArch!: CompanionArchBuild;
   private readonly glow = new GlowPass();
@@ -204,9 +225,17 @@ export class SceneManager {
   private baseFov = CAMERA_BASE_FOV_DEG;
   private fovDirty = false;
   private reducedMotion = SceneManager.readInitialReducedMotion();
+  /** The city camera's zoom the player chose (the HUD's 1x/2x button, kept on this device), and the zoom drawn, easing toward it. */
+  private stageZoomChoice = readStageZoom();
+  private stageZoomShown = this.stageZoomChoice;
 
   // Bubbling foam trail samples behind recently scrubbed boundaries
   private foamSamples: FoamSample[] = [];
+  /** The foam that still shows, for the shader (which stops at the first empty place). */
+  private readonly liveFoam: FoamSample[] = [];
+  /** The enamel's cheaper twin for the city stage (stageSurface.ts), once this device has run it; null until then. */
+  private stageSurface: THREE.ShaderMaterial | null = null;
+  private readonly shadowsShown = Array.from({ length: MAX_CONTACT_SHADOWS }, () => new THREE.Vector3());
   private foamCursor = 0;
   private foamEmitTimer = 0;
 
@@ -323,6 +352,24 @@ export class SceneManager {
     return this.reducedMotion;
   }
 
+  /** The city camera's zoom the player chose (1 or 2). */
+  getStageZoom(): number {
+    return this.stageZoomChoice;
+  }
+
+  /**
+   * The HUD's zoom button: keeps the choice on this device and eases the stage camera to it. Under
+   * Reduce Motion the picture cuts to it, since the camera's own follow would otherwise glide there.
+   */
+  setStageZoom(zoom: number): void {
+    this.stageZoomChoice = STAGE_ZOOM_LEVELS.includes(zoom) ? zoom : 1;
+    writeStageZoom(this.stageZoomChoice);
+    if (this.reducedMotion) {
+      this.stageZoomShown = this.stageZoomChoice;
+      this.screenChanged = true;
+    }
+  }
+
   setReducedMotion(reduced: boolean): void {
     this.reducedMotion = reduced;
     this.syncReducedMotionClass();
@@ -393,14 +440,9 @@ export class SceneManager {
     }
     this.graphicsState = 'ready';
     // One latch for the whole session: any shader that fails on its first draw ends the 3D.
+    skipShaderLogs(this.renderer);
     this.renderer.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
-      console.error(
-        '[graphics] shader failed',
-        gl.getProgramInfoLog(program),
-        gl.getShaderInfoLog(vertexShader),
-        gl.getShaderInfoLog(fragmentShader)
-      );
-      this.markGraphicsFailed('compile');
+      this.shaderFailed(gl, [gl.getProgramInfoLog(program), shaderLog(gl, vertexShader), shaderLog(gl, fragmentShader)]);
     };
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -431,6 +473,7 @@ export class SceneManager {
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       if (this.graphicsState === 'failed') return;
+      this.losses++;
       this.lostWatchdog.lose();
       this.bus.emit('webgl:lost', {});
     });
@@ -453,6 +496,46 @@ export class SceneManager {
     this.applyQualityTier('medium');
     this.handleResize();
     this.prewarmShaders();
+    // After the first screen is up, so its shader takes nothing from the start.
+    window.setTimeout(() => void this.warmStageSurface(), 1200);
+  }
+
+  /** Compiles the stage's own surface shader in the background; a stage mounted before it is ready uses the shared one. */
+  private async warmStageSurface(): Promise<void> {
+    if (!this.webglAvailable || this.graphicsState !== 'ready') return;
+    const material = createStageSurface(this.enamelMat.material);
+    if (!material) return;
+    const stand = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    if (await this.warmed(stand)) this.stageSurface = material;
+    else material.dispose();
+  }
+
+  /** `warmObject` for something the game can do without: false too when it goes wrong. */
+  private async warmed(object: THREE.Object3D): Promise<boolean> {
+    try {
+      return await warmObject(this.renderer, this.scene, this.camera, object);
+    } catch (error) {
+      console.warn('models: could not be made ready; the usual shapes are used', error);
+      return false;
+    }
+  }
+
+  /**
+   * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
+   * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
+   * Not on the low quality level, which never draws them; asked again at each stage, in case the level went up or a
+   * file that failed comes through this time. A device that cannot run their shaders is not asked again.
+   */
+  private loadSpriteModels(): void {
+    if (this.spriteModels || !this.webglAvailable || this.graphicsState !== 'ready' || this.activeTier === 'low') return;
+    this.spriteModels = SpriteModels.load().then(async (models) => {
+      if (!models) {
+        this.spriteModels = null;
+        return;
+      }
+      if (await this.warmed(models.group)) this.entityBatch.setSpriteModels(models);
+      else models.dispose();
+    });
   }
 
   /**
@@ -500,6 +583,22 @@ export class SceneManager {
       this.glow.strength = prevStrength;
       this.renderer.setRenderTarget(prevTarget);
     }
+  }
+
+  /**
+   * A shader did not link. With an error text this device cannot run it, and the 3D ends. Without one the graphics
+   * may have just been lost (`LOSS_NOTICE_MS`): then the watchdog takes over, and the shader is made again.
+   */
+  private shaderFailed(gl: WebGLRenderingContext | WebGL2RenderingContext, logs: (string | null)[]): void {
+    console.error('[graphics] shader failed', ...logs);
+    if (logs.some((log) => log?.trim())) {
+      this.markGraphicsFailed('compile');
+      return;
+    }
+    const losses = this.losses;
+    setTimeout(() => {
+      if (this.losses === losses && !gl.isContextLost()) this.markGraphicsFailed('compile');
+    }, LOSS_NOTICE_MS);
   }
 
   private markGraphicsFailed(reason: GraphicsFailureReason): void {
@@ -554,6 +653,7 @@ export class SceneManager {
   private applyQualityTier(tier: QualityTier, fps = 60): void {
     this.activeTier = tier;
     this.entityBatch.setQualityTier(tier);
+    this.citySkyline?.setTier(tier);
     this.handleResize();
     this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
   }
@@ -568,6 +668,9 @@ export class SceneManager {
     this.citySkyline = null;
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
+    // The app's stage colours: the palette as written (the VR edition keeps its own look).
+    this.enamelMat.paletteAsWritten = true;
+    this.entityBatch.useAppStageLook();
     this.enamelMat.bindGridBuffer(
       session.grid.rgbaBuffer,
       session.grid.gridW,
@@ -580,12 +683,23 @@ export class SceneManager {
 
     this.foamSamples = [];
     this.foamCursor = 0;
-    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.enamelMat.material);
-    this.citySkyline = new CitySkylineBackdrop(cartridge);
+    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material);
+    // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
+    // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
+    // materials, so the VR edition, which builds the same stage, is unchanged.
+    this.enamelMat.material.uniforms.uStageLook.value = 1;
+    for (const material of this.cartridgeStage.gingivaMaterials) {
+      material.uniforms.uBackGum.value = 1;
+      (material.uniforms.uGingivaColor.value as THREE.Color).setHex(cartridge.palette.gingivaHex, THREE.LinearSRGBColorSpace);
+    }
+    // The drawing now, the city's 3D models and street props as soon as they are ready (medium and ultra).
+    const hands = this.webglAvailable ? cityStageHands(this.renderer, this.scene, this.camera) : null;
+    this.citySkyline = new CityStageSkyline(cartridge, this.activeTier, hands);
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
     this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
+    this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);
     this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
     this.prewarmShaders();
@@ -608,6 +722,14 @@ export class SceneManager {
     }
     if (mode !== this.currentMode) this.screenChanged = true;
     this.currentMode = mode;
+    // Off the stage screens the city and its picture (about 22 MB of graphics memory) go, as on Apple:
+    // every stage mounts afresh.
+    if (!SceneManager.showsStage(mode) && this.citySkyline) {
+      this.citySkyline.dispose();
+      this.citySkyline.group.removeFromParent();
+      this.citySkyline = null;
+      releaseCityKit();
+    }
     this.hubInsetTimer = 0;
     this.canvas.classList.toggle('arcade-backdrop', SceneManager.showsStage(mode));
     this.syncStageVisibility();
@@ -706,13 +828,15 @@ export class SceneManager {
 
     // The dive ends exactly where the stage camera stands, so there is nothing to glide afterwards.
     {
-      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth);
+      this.stageZoomShown = this.stageZoomChoice;
+      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth, this.stageZoomShown);
       this.diveEndPos.set(endCam.pos.x, endCam.pos.y, endCam.pos.z);
       this.diveEndLook.set(endCam.look.x, endCam.look.y, endCam.look.z);
     }
 
     this.companionArch.group.visible = false;
     if (this.cartridgeStage) this.cartridgeStage.group.visible = false;
+    this.earthBackdrop.placeInSpace();
     this.earthBackdrop.rootGroup.visible = true;
   }
 
@@ -728,7 +852,8 @@ export class SceneManager {
 
     this.earthBackdrop.setCosmicIntroState(isCosmic, this.cosmicBeat);
     // Modest-GPU: the orbital backdrop only renders where it can actually be seen
-    this.earthBackdrop.rootGroup.visible = isCosmic || (this.currentMode === 'HUB' && this.hubFocus === 'globe');
+    this.earthBackdrop.rootGroup.visible = isCosmic || this.currentMode === 'HUB';
+    if (isCosmic || this.hubFocus === 'globe') this.earthBackdrop.placeInSpace();
     this.companionArch.group.visible = isCompanion;
     if (this.currentMode !== 'BRUSH_ALONG') {
       this.companionArch.group.position?.set(
@@ -818,7 +943,9 @@ export class SceneManager {
         this.foamSamples[this.foamCursor] = sample;
         this.foamCursor = (this.foamCursor + 1) % 12;
       }
-      this.enamelMat.setFoamSamples(this.foamSamples);
+      this.liveFoam.length = 0;
+      for (const foam of this.foamSamples) if (nowSec - foam.t <= FOAM_LIFE_SEC) this.liveFoam.push(foam);
+      this.enamelMat.setFoamSamples(this.liveFoam);
       this.enamelMat.setRipples([]);
       this.enamelMat.setSplats([]);
 
@@ -902,11 +1029,6 @@ export class SceneManager {
       reducedMotion: this.reducedMotion,
       companionVisible: this.companionArch.group.visible || this.companionArch.upperGroup.visible,
     });
-    this.enamelMat.setContactShadows(
-      this.entityBatch.contactShadows,
-      isArcade ? this.entityBatch.contactShadowCount : 0
-    );
-
     this.updateCameraRig(
       frameDt,
       nowSec,
@@ -924,6 +1046,13 @@ export class SceneManager {
     const washTarget = pacer?.stage === 'mouthwashBonus' ? 1 : 0;
     this.rinseWash01 += (washTarget - this.rinseWash01) * (1 - Math.exp(-4 * frameDt));
     this.enamelMat.setRinseWash(this.rinseWash01, pacer?.mouthwashProgress01 ?? 0);
+    // once the camera stands where this frame is drawn from
+    this.enamelMat.setContactShadows(
+      this.shadowsShown,
+      isArcade
+        ? shadowsInView(this.entityBatch.contactShadows, this.entityBatch.contactShadowCount, this.camera, this.shadowsShown)
+        : 0
+    );
     this.updateSunShadow(stageShown);
     this.glow.strength = GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
     this.glow.prepare(this.renderer, this.scene, this.camera);
@@ -1000,7 +1129,11 @@ export class SceneManager {
         this.hubBandFrac = band / h;
         this.hubViewShiftTarget = gBottom - band / 2 - h / 2;
       } else if (this.currentMode === 'COSMIC_INTRO') {
-        this.hubViewShiftTarget = (headerRect ? headerRect.bottom - vpTop : 0) / 2;
+        // under the bar only where it reaches over the open side; beside it, the middle of the whole height
+        const free = deckRect!.left - vpLeft > w / 2 ? [0, deckRect!.left] : [deckRect!.right, vpLeft + w];
+        const under = headerRect && headerRect.right > free[0] + 4 && headerRect.left < free[1] - 4 ? headerRect.bottom - vpTop : 0;
+        this.hubBandFrac = (h - under) / h;
+        this.hubViewShiftTarget = under / 2;
       }
       return;
     }
@@ -1017,9 +1150,15 @@ export class SceneManager {
     }
     const band = Math.max(h * 0.25, bottom - top);
     this.hubBandFrac = band / h;
-    // Bias the free-band center slightly upward so foreground central incisors clear the bottom deck.
-    const midY = (top + bottom) * 0.5 - Math.min(22, (bottom - top) * 0.08);
+    // A little above the middle of the free band, so the front teeth clear the bottom deck; arrival's crystal and
+    // Earth float, and hang exactly in the middle.
+    const lift = this.currentMode === 'COSMIC_INTRO' ? 0 : Math.min(22, (bottom - top) * 0.08);
+    const midY = (top + bottom) * 0.5 - lift;
     this.hubViewShiftTarget = bottom > top ? midY - h / 2 : 0;
+    // Home's teeth are the lower part of its picture: the Earth hangs over them.
+    if (this.currentMode === 'HUB' && this.hubFocus === 'companion' && isPortrait(w / h) && bottom > top) {
+      this.hubViewShiftTarget += HOME_EARTH_SHIFT * h;
+    }
   }
 
   private applyHubViewShift(dt: number): void {
@@ -1027,10 +1166,9 @@ export class SceneManager {
       this.currentMode === 'HUB' ||
       this.currentMode === 'BRUSH_ALONG' ||
       this.currentMode === 'REPORT' ||
-      (this.currentMode === 'COSMIC_INTRO' && this.cosmicBeat !== 1);
-    const mohsSide = this.currentMode === 'COSMIC_INTRO' && this.cosmicBeat === 1 && this.hubSideFrac > 0;
-    const target = active || mohsSide ? this.hubViewShiftTarget : 0;
-    const targetX = active || mohsSide ? this.hubViewShiftXTarget : 0;
+      this.currentMode === 'COSMIC_INTRO';
+    const target = active ? this.hubViewShiftTarget : 0;
+    const targetX = active ? this.hubViewShiftXTarget : 0;
     const k = this.reducedMotion ? 1 : 1 - Math.exp(-dt * 8);
     this.hubViewShiftPx += (target - this.hubViewShiftPx) * k;
     this.hubViewShiftXPx += (targetX - this.hubViewShiftXPx) * k;
@@ -1061,7 +1199,7 @@ export class SceneManager {
         this.sunFocus,
         SUN_SHADOW_HALF_EXTENT,
         SUN_SHADOW_MAP_SIZE[tier],
-        1,
+        STAGE_SHADOW_DARKNESS,
         tier === 'ultra' ? 1.8 : 1.6
       );
     } else {
@@ -1234,7 +1372,7 @@ export class SceneManager {
       this.measureHubBand(dt);
       // The app's framing per beat (the crystal, the hardness line-up, fluorapatite, the Earth).
       // Dragging turns it as in the app; there is no gyroscope on the browser's camera, so no tilt.
-      const pose = arrivalCamera(this.cosmicBeat, this.cosmicYaw, portraitView);
+      const pose = arrivalCameraInBand(this.cosmicBeat, this.cosmicYaw, portraitView, this.hubBandFrac, this.baseFov, this.camera.aspect);
       // The browser's side column beside the hardness line-up: back off to fit (its own panels).
       const dolly = this.cosmicBeat === 1 && this.hubSideFrac > 0 ? ARRIVAL_SIDE_COLUMN_DOLLY : 1;
       dollyPose(pose, dolly, desiredPos, desiredLook);
@@ -1327,7 +1465,16 @@ export class SceneManager {
       dollyPose(pose, reportSide, desiredPos, desiredLook);
     } else {
       // ARCADE & PULP_RESCUE: south of the ship, looking down a little ahead of it; never turns.
-      const pose = stageCamera(session.probePos.x, session.probePos.z, portraitView, session.cartridge?.worldWidth ?? 64, session.cartridge?.worldDepth ?? 32);
+      // The zoom button eases the camera in or out (a cut under Reduce Motion, as the app's).
+      this.stageZoomShown = easeStageZoom(this.stageZoomShown, this.stageZoomChoice, dt, this.reducedMotion);
+      const pose = stageCamera(
+        session.probePos.x,
+        session.probePos.z,
+        portraitView,
+        session.cartridge?.worldWidth ?? 64,
+        session.cartridge?.worldDepth ?? 32,
+        this.stageZoomShown
+      );
       desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       desiredLook.set(pose.look.x, pose.look.y, pose.look.z);
     }
@@ -1340,6 +1487,9 @@ export class SceneManager {
     this.currentLookAt.lerp(desiredLook, damp);
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);
+    if (this.currentMode === 'HUB' && this.hubFocus === 'companion') {
+      this.earthBackdrop.placeOverTeeth(this.tmpV.subVectors(this.currentLookAt, this.rigPos).normalize(), portraitView);
+    }
   }
 
   /** Applies decaying trauma shake (quadratic falloff, smooth pseudo-noise) and FOV punch. */

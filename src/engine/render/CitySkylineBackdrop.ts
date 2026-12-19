@@ -30,6 +30,20 @@ import type { WorldCartridge } from '../types';
 interface Bucket {
   positions: number[];
   colors: number[];
+  /** Corners of the panorama's pieces that stay when the 3D models stand, then of the roadside props too. */
+  kept: number;
+  withProps: number;
+}
+
+/**
+ * What makes way for a stage's 3D models (models/cityStage.ts). The drawing looks the same with it or without
+ * until `makeRoom` is called. The VR edition gives none.
+ */
+export interface SkylineRoom {
+  /** Whether a model stands in place of this piece of the panorama (a moving group goes as a whole). */
+  replaces(piece: SkylinePiece): boolean;
+  /** How far what is left of the panorama moves, to sit behind the models. */
+  shift: readonly [number, number, number];
 }
 
 /** What the backdrop needs from the running session each frame. */
@@ -55,6 +69,7 @@ interface MovingGroup {
   district: number;
   /** A blinking group's own light material; null when its lights follow the district's. */
   ownLight: THREE.MeshBasicMaterial | null;
+  replaced: boolean;
 }
 
 type ToWorld = (x: number, y: number, order: number) => [number, number, number];
@@ -65,7 +80,7 @@ const topColor = new THREE.Color();
 const PLANE_NORMAL = new THREE.Vector3(0, Math.sin(SKYLINE_PLACE.tiltRad), Math.cos(SKYLINE_PLACE.tiltRad));
 
 function emptyBucket(): Bucket {
-  return { positions: [], colors: [] };
+  return { positions: [], colors: [], kept: 0, withProps: 0 };
 }
 
 function addPiece(bucket: Bucket, piece: SkylinePiece, toWorld: ToWorld, origin: THREE.Vector3 | null): void {
@@ -100,10 +115,12 @@ export class CitySkylineBackdrop {
   private readonly dials: LightDial[] = [];
   /** Each district's smooth dial, by district index. */
   private readonly smooth: LightDial[] = [];
-  private readonly moving: MovingGroup[] = [];
+  private moving: MovingGroup[] = [];
   private readonly disposables: Array<{ dispose(): void }> = [];
+  /** The still meshes and what each is made of, for `makeRoom`. */
+  private readonly still: Array<{ mesh: THREE.Mesh; kept: number; withProps: number }> = [];
 
-  constructor(cartridge: WorldCartridge) {
+  constructor(cartridge: WorldCartridge, private readonly room: SkylineRoom | null = null) {
     this.group.name = 'CitySkyline';
     const art = cityArtForHost(cartridge.hostId);
     if (!art) return;
@@ -127,18 +144,29 @@ export class CitySkylineBackdrop {
       return new THREE.Vector3(...skylinePoint(pivot.x, pivot.y, first?.order ?? 0, cartridge.worldWidth));
     });
 
+    const stillBuckets = [base, ...skies, ...stepped.flat()];
+    const markCorners = (key: 'kept' | 'withProps'): void => {
+      for (const bucket of stillBuckets) bucket[key] = bucket.positions.length / 3;
+    };
+    // Pieces a 3D model will stand in for go last in their mesh, so `makeRoom` only shortens what is drawn.
+    const replaced: Array<() => void> = [];
     art.skyline.forEach((piece, index) => {
       if (piece.group > 0) {
         const g = piece.group - 1;
         addPiece(piece.light ? groupLights[g] : groupBase[g], piece, panorama, rests[g]);
-      } else if (!piece.light) {
-        addPiece(base, piece, panorama, null);
-      } else if (piece.topColor !== null) {
-        addPiece(skies[districtOf(piece.cx)], piece, panorama, null);
-      } else {
-        addPiece(stepped[districtOf(piece.cx)][skylineLightStep(index)], piece, panorama, null);
+        return;
       }
+      let bucket = base;
+      if (piece.light) {
+        const district = districtOf(piece.cx);
+        bucket = piece.topColor !== null ? skies[district] : stepped[district][skylineLightStep(index)];
+      }
+      if (room?.replaces(piece)) replaced.push(() => addPiece(bucket, piece, panorama, null));
+      // The sky's bands lie in one plane (the VR edition keeps its layers): a step between them showed as a dark line.
+      else if (room && piece.light && piece.topColor !== null) addPiece(bucket, { ...piece, order: 0 }, panorama, null);
+      else addPiece(bucket, piece, panorama, null);
     });
+    markCorners('kept');
     skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth).forEach((anchor, anchorIndex) => {
       const district = skylineDistrictIndex(districts, anchor.x);
       const step = skylinePropStep(anchorIndex);
@@ -146,6 +174,8 @@ export class CitySkylineBackdrop {
         skylinePropPoint(anchor.mirrored ? -x : x, y, order, anchor.x, anchor.z);
       for (const piece of art.prop) addPiece(piece.light ? stepped[district][step] : base, piece, stand, null);
     });
+    markCorners('withProps');
+    for (const add of replaced) add();
 
     const plain = this.makeMaterial(1);
     this.addMesh(base, plain, this.group);
@@ -169,7 +199,7 @@ export class CitySkylineBackdrop {
       const ownLight = motion.kind === 'blink' ? this.makeMaterial(this.smooth[district]?.level ?? 1) : null;
       this.addMesh(groupLights[i], ownLight ?? this.smooth[district].material, node);
       this.group.add(node);
-      this.moving.push({ motion, node, rest: rests[i], district, ownLight });
+      this.moving.push({ motion, node, rest: rests[i], district, ownLight, replaced: room?.replaces(members[0]) ?? false });
     });
   }
 
@@ -201,6 +231,37 @@ export class CitySkylineBackdrop {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     parent.add(mesh);
+    if (parent === this.group) this.still.push({ mesh, kept: bucket.kept, withProps: bucket.withProps });
+  }
+
+  /**
+   * The 3D models stand now: the pieces they replace go, and what is left of the panorama moves behind them;
+   * with `props`, the flat roadside pieces go too. Call it in the same frame the models are added. The lights
+   * keep the brightness they have. Needs the `SkylineRoom` given when this was built.
+   */
+  makeRoom(models: boolean, props: boolean): void {
+    const room = this.room;
+    if (!room) return;
+    for (const { mesh, kept, withProps } of this.still) {
+      const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const corners = position.array as Float32Array;
+      if (models) {
+        for (let i = 0; i < kept * 3; i++) corners[i] += room.shift[i % 3];
+        // Nothing stands between the kept pieces and the replaced ones but the roadside props.
+        mesh.geometry.setDrawRange(0, props ? kept : withProps);
+      } else if (props) {
+        // The props sit in the middle of the mesh: fold them into nothing.
+        corners.fill(0, kept * 3, withProps * 3);
+      }
+      position.needsUpdate = true;
+      mesh.visible = mesh.geometry.drawRange.count > 0;
+    }
+    if (!models) return;
+    for (const m of this.moving) {
+      if (m.replaced) m.node.visible = false;
+      else m.rest.set(m.rest.x + room.shift[0], m.rest.y + room.shift[1], m.rest.z + room.shift[2]);
+    }
+    this.moving = this.moving.filter((m) => !m.replaced);
   }
 
   /** Eases every dial toward where its district's progress puts it, and moves the groups that move. */

@@ -361,6 +361,25 @@ textarea:focus-visible {
   background: #ffffff;
 }
 
+/* The city camera's 1x/2x zoom, beside Pause (as the app's): a quieter glass pill with the level. */
+.btn-zoom {
+  gap: 2px;
+  padding-inline: 8px;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #f8fafc;
+}
+
+.btn-zoom .home-ico {
+  width: 14px;
+  height: 14px;
+}
+
+.hud-zoom-level {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
 .home-ico {
   width: 17px;
   height: 17px;
@@ -498,6 +517,39 @@ textarea:focus-visible {
   font-size: 0.85rem;
   padding: 7px 16px;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
+/* The Windows Store app's note that a newer version is in the Microsoft Store (storeUpdateNotice.ts):
+   calm, one line when it fits, the buttons under the words in a narrow window. */
+.store-update-note {
+  pointer-events: auto;
+  /* its own line, centred, above the status pill (which is inline) */
+  display: flex;
+  width: fit-content;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 10px;
+  max-width: min(560px, 94vw);
+  margin: 4px auto 6px;
+  padding: 5px 6px 5px 14px;
+  border-radius: 18px;
+  background: rgba(6, 28, 42, 0.9);
+  border: 1px solid rgba(56, 227, 240, 0.45);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  color: #e0f2fe;
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-align: left;
+}
+.store-update-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.store-update-close {
+  font-size: 1rem;
+  line-height: 1;
 }
 
 /* "This week" in Settings: a column per day, two marks for the morning and evening brush. */
@@ -1939,7 +1991,7 @@ textarea:focus-visible {
   /* 1. Arcade & Pulp Rescue HUD: ultra-slim top bar + single-row bottom-right thumb pills */
   .hud-top {
     display: grid;
-    grid-template-columns: 40px 40px minmax(0, 1fr) auto;
+    grid-template-columns: 40px 40px auto minmax(0, 1fr) auto;
     grid-template-rows: 1fr 1fr;
     align-items: center;
     gap: 0 5px;
@@ -1983,7 +2035,7 @@ textarea:focus-visible {
     background: transparent;
   }
   .hud-objective {
-    grid-column: 3;
+    grid-column: 4;
     grid-row: 1 / -1;
     min-width: 0;
     margin: 0;
@@ -1996,13 +2048,15 @@ textarea:focus-visible {
     overflow: hidden;
   }
   /* The timer over how clean the stage is and must get: side by side they left the goal no room. */
-  #hud-timer { grid-column: 4; grid-row: 1; justify-self: end; white-space: nowrap; font-size: 0.62rem; padding: 1px 5px; }
+  #hud-timer { grid-column: 5; grid-row: 1; justify-self: end; white-space: nowrap; font-size: 0.62rem; padding: 1px 5px; }
   /* A new player's first city: the coach's line gets the par timer's room, so it fits in every language. */
   .hud-top.coaching #hud-timer { display: none; }
   .hud-top.coaching #hud-clean-pct { grid-row: 1 / -1; }
-  #hud-clean-pct { grid-column: 4; grid-row: 2; justify-self: end; min-width: 0 !important; white-space: nowrap; font-size: 0.66rem !important; }
+  #hud-clean-pct { grid-column: 5; grid-row: 2; justify-self: end; min-width: 0 !important; white-space: nowrap; font-size: 0.66rem !important; }
   /* Pause sits beside the house, where the app has it. */
   #btn-hud-pause { grid-column: 2; grid-row: 1 / -1; width: 40px; min-width: 40px; height: 40px; min-height: 40px; padding: 0; }
+  /* The camera zoom beside Pause, as in the app: the same height, as narrow as its "2×" allows. */
+  #btn-hud-zoom { grid-column: 3; grid-row: 1 / -1; height: 40px; min-height: 40px; min-width: 0; padding: 0 6px; }
 
   .hud-toast {
     margin-top: 4px;
@@ -3442,6 +3496,33 @@ textarea:focus-visible {
   /* A show: nothing here scrolls, so no gesture on it is the browser's (see the top of this file). */
   touch-action: none;
 }
+/* The opening card, over the game while the show is set up: under the show's canvases, which fade in over it. */
+.finale-card {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 24px;
+  background: radial-gradient(circle at 50% 46%, #0b1d3a, #01030c 70%);
+  animation: finale-card-in 0.24s ease both;
+}
+.finale-card-name {
+  max-width: 100%;
+  font-size: clamp(1.7rem, 6vmin, 3.4rem);
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  color: #fff;
+  text-shadow: 0 0 26px rgba(125, 211, 252, 0.5);
+}
+@keyframes finale-card-in {
+  from {
+    opacity: 0;
+  }
+}
 .finale-canvas {
   position: absolute;
   inset: 0;
@@ -3463,6 +3544,12 @@ textarea:focus-visible {
 }
 .finale-top {
   top: max(6vh, calc(var(--safe-top) + 12px));
+}
+/* on an upright screen a long city name reaches under the Skip button: keep it below */
+@media (max-aspect-ratio: 1/1) {
+  .finale-top {
+    top: max(6vh, calc(var(--safe-top) + 70px));
+  }
 }
 .finale-bottom {
   bottom: max(7vh, calc(var(--safe-bottom) + 16px));
@@ -4056,4 +4143,35 @@ html[data-duo-axis='sideBySide'][data-duo-left-handed='1'] #ui-root .thumb-deck 
 
 .duo-floss-ring {
   flex-shrink: 0;
+}
+
+/* Arrival on a tall phone: there is room for the app's larger story text, instead of empty space over a small card. */
+@media (max-width: 700px) and (min-height: 740px) and (orientation: portrait) {
+  .cosmic-intro-shell .cosmic-card {
+    max-height: 46dvh;
+    padding: 16px 16px 14px;
+    border-radius: 22px;
+  }
+  .cosmic-intro-shell .cosmic-beat-tag {
+    font-size: 0.72rem !important;
+    margin-bottom: 6px !important;
+  }
+  .cosmic-intro-shell .cosmic-card h2 {
+    font-size: 1.3rem !important;
+    margin-bottom: 8px !important;
+  }
+  .cosmic-intro-shell .cosmic-card p {
+    font-size: 0.98rem !important;
+    line-height: 1.42 !important;
+  }
+  .cosmic-intro-shell #mohs-detail {
+    font-size: 0.84rem !important;
+    padding: 9px 11px !important;
+  }
+  .cosmic-intro-shell .mohs-item {
+    min-height: 52px;
+  }
+  .cosmic-intro-shell .cosmic-beat-actions {
+    margin-top: 12px !important;
+  }
 }
