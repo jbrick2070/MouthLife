@@ -1872,23 +1872,22 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             beadNodes.append(n)
             scene.rootNode.addChildNode(n)
         }
-        for _ in 0..<5 {
-            let g = SCNNode()
-            let env = SCNSphere(radius: 0.75)
-            let em = SCNMaterial()
-            pbr(em, hex: 0xFFFFFF, metal: 0, rough: 0.6)
-            env.materials = [em]
-            let envNode = SCNNode(geometry: env)
-            envNode.name = "envelope"
-            envNode.simdScale = SIMD3<Float>(1, 1.15, 1)
-            let basket = SCNBox(width: 0.45, height: 0.3, length: 0.45, chamferRadius: 0.04)
-            let bm = SCNMaterial()
-            pbr(bm, hex: 0x8B5E34, metal: 0, rough: 0.9)
-            basket.materials = [bm]
-            let basketNode = SCNNode(geometry: basket)
-            basketNode.simdPosition = SIMD3<Float>(0, -1.2, 0)
-            g.addChildNode(envNode)
-            g.addChildNode(basketNode)
+        let cloth = SCNMaterial()
+        pbr(cloth, hex: 0xFFFFFF, metal: 0, rough: 0.6)
+        cloth.isDoubleSided = true
+        let shape = FinaleBalloonShape.corners()
+        // late in their flight all of them are up
+        for balloon in CityFinale.balloons(60) {
+            let paints = FinaleBalloonShape.paints.enumerated().map { i, hex in
+                FinaleLook.linear(i == 0 ? balloon.colorHex : i == 1 ? balloon.color2Hex : hex)
+            }
+            let geometry = makeGeometry(
+                positions: shape.flatMap { [Float($0.at.x), Float($0.at.y), Float($0.at.z)] },
+                normals: shape.flatMap { [Float($0.normal.x), Float($0.normal.y), Float($0.normal.z)] },
+                colors: shape.flatMap { [paints[$0.paint].x, paints[$0.paint].y, paints[$0.paint].z, 1] }
+            )
+            geometry?.materials = [cloth]
+            let g = SCNNode(geometry: geometry)
             g.isHidden = true
             balloonNodes.append(g)
             scene.rootNode.addChildNode(g)
@@ -1904,7 +1903,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let modelPlan: SkylineModelPlan? = modelLibrary.flatMap { library in
             CitySkylineModels.finalePlan(forHost: CityFinale.hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
         }
-        let drawn = modelPlan.map { p in art.skyline.filter { !CitySkylineModels.isReplaced($0, plan: p) } } ?? art.skyline
+        let earthImage = modelPlan?.finaleEarthBox == nil ? nil : FinaleEarth.image()
+        let drawn = modelPlan.map { p in art.skyline.filter { !CitySkylineModels.isReplacedInFinale($0, plan: p, earth: earthImage != nil) } } ?? art.skyline
+        let prop = modelPlan?.finaleRoadside.map { road in art.prop.filter { !CitySkylineModels.isInside($0, road.box) } } ?? art.prop
         var solid = VertexBucket()
         var moving = Array(repeating: VertexBucket(), count: art.motions.count)
         let rests: [(x: Double, y: Double, world: Vec3)] = art.motions.enumerated().map { i, motion in
@@ -1980,39 +1981,47 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 }
             }
         }
+        let sun = modelPlan?.finaleSun
+        var sunUp = false
         for piece in drawn {
+            if let sun, CitySkylineModels.isInside(piece, sun.box), piece.group == 0 {
+                if !sunUp {
+                    // it brightens like the buildings: a window's flash is too much for something this big
+                    for p in CitySkylineModels.finaleSunCorners(sun) {
+                        put(&solid, Finale3D.skylineWorld(p.x, p.y, piece.order), color: FinaleLook.linear(p.colorHex), light: false, cx: sun.x, shade: 1)
+                    }
+                }
+                sunUp = true
+                continue
+            }
             if let first = run.first, piece.order != first.order || piece.group != first.group { flush() }
             run.append(piece)
         }
         flush()
         // the near layer: the city's roadside prop along the waterfront, in two staggered rows
-        for row in [3.5, 6.5] {
-            var x = -36.0
-            while x <= 36 {
-                let dx = x + (row == 6.5 ? 4 : 0)
-                x += 8
-                if abs(dx) < 9 { continue }
-                let base = Finale3D.skylineWorld(32 + dx, 0, 0)
-                let a = Finale3D.skylineAngle(32 + dx)
-                let n = Vec3(sin(a), 0, cos(a))
-                let tg = Vec3(cos(a), 0, -sin(a))
-                let scale = 0.8
-                for piece in art.prop {
-                    let c = FinaleLook.linear(piece.colorHex)
-                    func place(_ px: Double, _ py: Double, _ back: Double) -> Vec3 {
-                        let depth = row + Double(piece.order) * 0.01 - back
-                        return Vec3(base.x, 0, base.z) + tg * (px * scale) + Vec3(0, py * scale, 0) + n * depth
-                    }
-                    let t = piece.triangles
-                    var i = 0
-                    while i + 5 < t.count {
-                        for v in 0..<3 { put(&solid, place(t[i + v * 2], t[i + v * 2 + 1], 0), color: c, light: piece.isLight, cx: 32 + dx, shade: 1) }
-                        i += 6
-                    }
-                    for (x1, y1, x2, y2) in boundaryEdges(t) {
-                        for (px, py, back, shade) in [(x1, y1, 0.0, Float(0.55)), (x2, y2, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0.12, 0.4)] {
-                            put(&solid, place(px, py, back), color: c, light: piece.isLight, cx: 32 + dx, shade: shade)
-                        }
+        for spot in CitySkylineModels.finaleRoadsideSpots() {
+            let row = spot.row
+            let cx = spot.x
+            let base = Finale3D.skylineWorld(cx, 0, 0)
+            let a = Finale3D.skylineAngle(cx)
+            let n = Vec3(sin(a), 0, cos(a))
+            let tg = Vec3(cos(a), 0, -sin(a))
+            let scale = CitySkylineModels.finaleRoadsideScale
+            for piece in prop {
+                let c = FinaleLook.linear(piece.colorHex)
+                func place(_ px: Double, _ py: Double, _ back: Double) -> Vec3 {
+                    let depth = row + Double(piece.order) * 0.01 - back
+                    return Vec3(base.x, 0, base.z) + tg * (px * scale) + Vec3(0, py * scale, 0) + n * depth
+                }
+                let t = piece.triangles
+                var i = 0
+                while i + 5 < t.count {
+                    for v in 0..<3 { put(&solid, place(t[i + v * 2], t[i + v * 2 + 1], 0), color: c, light: piece.isLight, cx: cx, shade: 1) }
+                    i += 6
+                }
+                for (x1, y1, x2, y2) in boundaryEdges(t) {
+                    for (px, py, back, shade) in [(x1, y1, 0.0, Float(0.55)), (x2, y2, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0.12, 0.4)] {
+                        put(&solid, place(px, py, back), color: c, light: piece.isLight, cx: cx, shade: shade)
                     }
                 }
             }
@@ -2123,6 +2132,16 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             }
             modelPreparables.append(built.standingMaterial)
             modelPreparables.append(built.standingTwin)
+            if let earthImage, let earth = FinaleEarth.build(image: earthImage, haze: hazeVec) {
+                for node in earth.nodes {
+                    root.addChildNode(node)
+                    if let geometry = node.geometry { modelPreparables.append(geometry) }
+                }
+                for m in earth.materials {
+                    mirrors.append((built.standingMaterial, m))
+                    modelPreparables.append(m)
+                }
+            }
             modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")"
         }
         root.isHidden = true
@@ -2632,7 +2651,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let p = Finale3D.skylineWorld(b.x, b.y, 0)
             node.isHidden = false
             node.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z + 4 + Double(i) * 0.7))
-            node.childNode(withName: "envelope", recursively: false)?.geometry?.firstMaterial?.diffuse.contents = RenderBridge.color(hex: b.colorHex)
+            node.simdEulerAngles = SIMD3<Float>(0, Float(0.25 * showT + Double(i)), 0)
         }
     }
 

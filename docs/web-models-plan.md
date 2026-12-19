@@ -101,6 +101,20 @@ frame forced to finish), a frame took the GPU 9.5 to 10.7 ms: 5.4 to 6.1 ms for 
 - The script needs 2.6 instead of 2.8 ms a frame: no shader look-ups for unlike things sharing a depth material, and
   each world's landmark colours are worked out once instead of every frame.
 
+**Also for the next update: opening, home and city endings (owner, 2026-12-18).** The owner asked for the opening and home
+pictures in the middle of the free space, and for the city endings to give the buildings "their hero moment" with large
+fireworks, on every platform. Web, Android, Windows and the Apple apps share the numbers.
+
+- **Hero shot** (`src/config/finaleFraming.ts`): until the sign at 14 s the camera flies close along the lit skyline on
+  every screen shape, with the fireworks large in the sky behind it; the sign and the coin are larger too. The show is
+  still 30 s: its songs are. The shared camera path (`finaleCamera3D`, also VR's) is not touched.
+- **What the camera now comes close to**: a real curved Earth under Station Aurora (`finaleEarth.ts`; an invented coast, by
+  Gemini through agy), 3D maples and palms along the waterfront, a round sun that brightens softly, hot-air balloons with
+  gores, ropes and a basket (`finaleBalloon.ts`), and no more bare slabs behind Toronto.
+- **Measured** on the Pixel 8a at top quality, from 8 to 20 s: 111 to 117 frames a second in Toronto, 118 in Accra, 119 at
+  the station. The pause as an ending starts is as long as before. Toronto's trees are 34,000 triangles, Accra's 30,000.
+- Still flat drawings: Accra's mountains, pines and cog railway, and some low houses in New Orleans and Tokyo.
+
 ## 4. Limits
 
 - The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB

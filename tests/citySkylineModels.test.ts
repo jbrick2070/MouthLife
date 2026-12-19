@@ -1,17 +1,24 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import type { SkylinePiece } from '../src/config/citySkylineGeometry';
 import { CITY_SKYLINE_TEXT, cityArtForHost } from '../src/config/citySkylines';
 import { FINALE_TIMES } from '../src/config/cityFinale';
 import { decodeKit } from '../src/engine/render/models/modelFile';
 import {
   CITY_SKYLINE_MODELS,
   FINALE_MODEL_SCALE,
+  FINALE_ROADSIDE_SCALE,
   FINALE_STAND,
+  FINALE_SUN_RINGS,
+  FINALE_SUN_STEPS,
   finaleFrontLimit,
   finaleGoneTime,
   finaleReflectionGoneTime,
+  finaleRoadsideSpots,
   finaleStand,
+  isPieceInside,
   isPieceReplaced,
+  isPieceReplacedInFinale,
 } from '../src/engine/render/models/citySkylineModels';
 
 const SWIFT = 'native-apple/Sources/MouthLifeCore/Config/';
@@ -28,6 +35,12 @@ const kitOf = (host: string) => {
   const b = readFileSync(`src/assets/models/cities/${host}.mlk`);
   return decodeKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, host);
 };
+
+const boxesIn = (s: string): number[][] => [...s.matchAll(/SkylineDrawingBox\(([^)]*)\)/g)].map((m) => nums(m[1]));
+const numberIn = (s: string, name: string): number => Number(s.match(new RegExp(`\\b${name}: ([-\\d.]+)`))![1]);
+const roadsideIn = (s?: string) =>
+  s ? { box: boxesIn(s)[0], ...(s.includes('model:') ? { model: s.match(/model: "(\w+)"/)![1], size: numberIn(s, 'size'), x: numberIn(s, 'x') } : {}) } : null;
+const sunIn = (s?: string) => (s ? { box: boxesIn(s)[0], x: numberIn(s, 'x'), y: numberIn(s, 'y'), radius: numberIn(s, 'radius') } : null);
 
 /** Reads one city's plan out of the Swift file. */
 function swiftPlan(host: string) {
@@ -50,7 +63,12 @@ function swiftPlan(host: string) {
   return {
     kit: text.match(/kit: "(\w+)"/)![1],
     placements,
-    boxes: [...text.matchAll(/SkylineDrawingBox\(([^)]*)\)/g)].map((m) => nums(m[1])),
+    boxes: boxesIn(text.slice(text.indexOf('replacedBoxes:'), text.indexOf('replacedGroups:'))),
+    leftOutBoxes: boxesIn(text.match(/finaleLeftOutBoxes: \[([\s\S]*?)\n        \]/)?.[1] ?? ''),
+    leftOutGroups: nums(text.match(/finaleLeftOutGroups: \[([^\]]*)\]/)?.[1] ?? '').filter(Boolean),
+    earthBox: boxesIn(text.match(/finaleEarthBox: (.*)/)?.[1] ?? '')[0] ?? null,
+    roadside: roadsideIn(text.match(/finaleRoadside: FinaleRoadside\((.*)\)/)?.[1]),
+    sun: sunIn(text.match(/finaleSun: FinaleSun\((.*)\)/)?.[1]),
     groups: nums(text.match(/replacedGroups: \[([^\]]*)\]/)![1]),
     shift: nums(text.match(/backdropShift: SIMD3<Double>\(([^)]*)\)/)![1]),
     lean: Number(text.match(/leanDeg: ([-\d.]+)/)![1]),
@@ -77,6 +95,11 @@ describe('the 3D skylines', () => {
       ).toEqual(swift.placements);
       expect(plan.replacedBoxes.map((b) => [...b])).toEqual(swift.boxes);
       expect([...plan.replacedGroups]).toEqual(swift.groups);
+      expect((plan.finaleLeftOutBoxes ?? []).map((b) => [...b])).toEqual(swift.leftOutBoxes);
+      expect(plan.finaleLeftOutGroups ?? []).toEqual(swift.leftOutGroups);
+      expect(plan.finaleEarthBox ?? null).toEqual(swift.earthBox);
+      expect(plan.finaleRoadside ?? null).toEqual(swift.roadside);
+      expect(plan.finaleSun ?? null).toEqual(swift.sun);
       expect([...plan.backdropShift]).toEqual(swift.shift);
       expect(plan.leanDeg).toBe(swift.lean);
       expect(plan.floats ?? false).toBe(swift.floats);
@@ -132,6 +155,32 @@ describe('the 3D skylines', () => {
       frontLimitInMiddle: value('finaleFrontLimitInMiddle'), maxBackSink: value('finaleMaxBackSink'),
     });
     expect(value('finaleSizeScale')).toBe(1);
+  });
+
+  it('the ending leaves out the bare shapes, and each rule takes something out', () => {
+    for (const [host, plan] of Object.entries(CITY_SKYLINE_MODELS)) {
+      const art = cityArtForHost(host)!;
+      const gone = (p: SkylinePiece, earth = false): boolean => isPieceReplacedInFinale(p, plan, earth);
+      for (const box of plan.finaleLeftOutBoxes ?? []) expect(art.skyline.some((p) => isPieceInside(p, box) && gone(p)), `${host} ${box}`).toBe(true);
+      for (const g of plan.finaleLeftOutGroups ?? []) expect(art.skyline.some((p) => p.group === g && gone(p)), `${host} group ${g}`).toBe(true);
+      if (plan.finaleSun) {
+        const { box } = plan.finaleSun;
+        expect(art.skyline.filter((p) => p.light && p.group === 0 && isPieceInside(p, box)).length, host).toBeGreaterThanOrEqual(2);
+      }
+      if (plan.finaleRoadside) {
+        expect(art.prop.some((p) => isPieceInside(p, plan.finaleRoadside!.box)), host).toBe(true);
+        if (plan.finaleRoadside.model) expect(kitOf(host).has(plan.finaleRoadside.model), host).toBe(true);
+      }
+      // the drawn Earth goes only when the real one is there
+      const earth = art.skyline.filter((p) => gone(p, true) && !gone(p));
+      expect(earth.length > 0, host).toBe(!!plan.finaleEarthBox);
+      expect(art.skyline.some((p) => p.topColor !== null && gone(p, true)), host).toBe(false);
+    }
+    const swiftRings = [...main.match(/finaleSunRings:.* = \[(.*)\]/)![1].matchAll(/\(([\d.]+), 0x(\w+)\)/g)].map((m) => [Number(m[1]), parseInt(m[2], 16)]);
+    expect(FINALE_SUN_RINGS.map((r) => [...r])).toEqual(swiftRings);
+    expect(FINALE_SUN_STEPS).toBe(Number(main.match(/finaleSunSteps = (\d+)/)![1]));
+    expect(FINALE_ROADSIDE_SCALE).toBe(Number(main.match(/finaleRoadsideScale: Double = ([\d.]+)/)![1]));
+    expect(finaleRoadsideSpots()).toHaveLength(15);
   });
 
   it('under Reduce Motion the models change only with a cut of the camera', () => {

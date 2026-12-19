@@ -11,7 +11,9 @@ import accraUrl from '../../../assets/models/drift/accra.webp?url&no-inline';
 import newOrleansUrl from '../../../assets/models/drift/new_orleans.webp?url&no-inline';
 import tokyoUrl from '../../../assets/models/drift/tokyo.webp?url&no-inline';
 import torontoUrl from '../../../assets/models/drift/toronto.webp?url&no-inline';
+import earthUrl from '../../../assets/models/earth.webp?url&no-inline';
 import { loadCityKit } from './cityKits';
+import { skylineModelPlan } from './citySkylineModels';
 import { fetchModelTexture } from './modelFetch';
 
 const ART: Readonly<Record<string, string>> = {
@@ -19,6 +21,8 @@ const ART: Readonly<Record<string, string>> = {
   new_orleans: newOrleansUrl,
   tokyo: tokyoUrl,
   accra: accraUrl,
+  // not drift: the Earth under Orbit Aurora's ending (finaleEarth.ts)
+  earth: earthUrl,
 };
 
 interface Sheet {
@@ -40,7 +44,7 @@ function load(city: string): Promise<void> {
       else picture.dispose();
     })
     .catch((error: unknown) => {
-      console.warn(`models: ${city}'s drift could not be loaded; its ending goes without`, error);
+      console.warn(`models: the ending's ${city} picture could not be loaded; it goes without`, error);
       // a failed load is not kept, so the next stage tries again
       if (sheets.get(city) === sheet) sheets.delete(city);
     });
@@ -63,13 +67,19 @@ export function preloadCityEnding(worldIndex: number, finishes: readonly MolarFi
   const city = FINALE_HOST_IDS[worldIndex];
   if (!city || tier === 'low') return Promise.resolve();
   const next = FINALE_HOST_IDS[driftNextCity(worldIndex, finishes)];
+  const earth = skylineModelPlan(city)?.finaleEarthBox ? 'earth' : undefined;
   for (const [name, sheet] of sheets) {
-    if (name === city || name === next) continue;
+    if (name === city || name === next || name === earth) continue;
     sheet.wanted = false;
     sheet.picture?.dispose();
     sheets.delete(name);
   }
-  return Promise.all([loadCityKit(city), load(city), next ? load(next) : null]);
+  return Promise.all([loadCityKit(city), load(city), next ? load(next) : null, earth ? load(earth) : null]);
+}
+
+/** The Earth's picture if it is in memory this very moment, else null. */
+export function finaleEarthNow(): THREE.Texture | null {
+  return sheets.get('earth')?.picture ?? null;
 }
 
 /** City `worldIndex`'s drift if it is in memory this very moment, else null. */

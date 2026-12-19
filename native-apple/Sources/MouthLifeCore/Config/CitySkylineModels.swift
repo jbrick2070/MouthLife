@@ -82,6 +82,33 @@ public struct SkylineModelPlan: Equatable, Sendable {
     /// over the second and a half after 14 s), where the reflection's share would take the frame well past
     /// the flat ending's own peak. The city has gone dim and soft behind the stage by then.
     public var finaleReflectionEndsAtBurst: Bool = false
+    /// Left out of the ending too, where the camera comes close: plain slabs and other bare shapes.
+    public var finaleLeftOutBoxes: [SkylineDrawingBox] = []
+    public var finaleLeftOutGroups: Set<Int> = []
+    /// Left out of the ending when the real Earth is there (`FinaleEarth`).
+    public var finaleEarthBox: SkylineDrawingBox?
+    /// What stands along the ending's waterfront instead of the drawn roadside prop.
+    public var finaleRoadside: FinaleRoadside?
+    /// The ending's sun: round and glowing, in place of the drawing's (whose straight edges show this close).
+    public var finaleSun: FinaleSun?
+}
+
+public struct FinaleSun: Equatable, Sendable {
+    /// The drawn pieces it stands for.
+    public let box: SkylineDrawingBox
+    public let x: Double
+    public let y: Double
+    public let radius: Double
+}
+
+/// What stands along an ending's waterfront instead of the pieces of the drawn roadside prop inside `box`.
+public struct FinaleRoadside: Equatable, Sendable {
+    public let box: SkylineDrawingBox
+    /// Nil: the pieces are only left out.
+    public var model: String?
+    public var size: Double = 1
+    /// Its place in the prop's own drawing.
+    public var x: Double = 0
 }
 
 public enum CitySkylineModels {
@@ -118,17 +145,67 @@ public enum CitySkylineModels {
     public static func isReplaced(_ piece: SkylinePiece, plan: SkylineModelPlan) -> Bool {
         if piece.topColorHex != nil { return false }
         if piece.group > 0 { return plan.replacedGroups.contains(piece.group) }
-        guard piece.triangles.count >= 2 else { return false }
-        return plan.replacedBoxes.contains { box in
-            var i = 0
-            while i + 1 < piece.triangles.count {
-                let x = piece.triangles[i], y = piece.triangles[i + 1]
-                if x < box.minX || x > box.maxX || y < box.minY || y > box.maxY { return false }
-                i += 2
-            }
-            return true
-        }
+        return plan.replacedBoxes.contains { isInside(piece, $0) }
     }
+
+    /// Whether a drawn piece lies wholly inside a box.
+    public static func isInside(_ piece: SkylinePiece, _ box: SkylineDrawingBox) -> Bool {
+        guard piece.triangles.count >= 2 else { return false }
+        var i = 0
+        while i + 1 < piece.triangles.count {
+            let x = piece.triangles[i], y = piece.triangles[i + 1]
+            if x < box.minX || x > box.maxX || y < box.minY || y > box.maxY { return false }
+            i += 2
+        }
+        return true
+    }
+
+    /// Whether a drawn piece is left out of the ending under this plan. `earth`: the real Earth is there.
+    public static func isReplacedInFinale(_ piece: SkylinePiece, plan: SkylineModelPlan, earth: Bool = false) -> Bool {
+        if isReplaced(piece, plan: plan) { return true }
+        if piece.topColorHex != nil { return false }
+        if piece.group > 0 { return plan.finaleLeftOutGroups.contains(piece.group) }
+        if earth, let box = plan.finaleEarthBox, isInside(piece, box) { return true }
+        return plan.finaleLeftOutBoxes.contains { isInside(piece, $0) }
+    }
+
+    /// Where the roadside props stand along the ending's waterfront: drawing x, and how far in front of the city.
+    public static func finaleRoadsideSpots() -> [(x: Double, row: Double)] {
+        var spots: [(x: Double, row: Double)] = []
+        for row in [3.5, 6.5] {
+            for x in stride(from: -36.0, through: 36.0, by: 8.0) {
+                let dx = x + (row == 6.5 ? 4 : 0)
+                // the middle is left open for the stage
+                if abs(dx) >= 9 { spots.append((32 + dx, row)) }
+            }
+        }
+        return spots
+    }
+
+    /// The ending's sun from its middle to its edge: how far out, and the colour there.
+    public static let finaleSunRings: [(share: Double, colorHex: UInt32)] = [(0, 0xFFF7D6), (0.5, 0xFFE9A3), (0.8, 0xFFC857), (1, 0xFF8F3C)]
+    public static let finaleSunSteps = 90
+
+    /// The sun as triangles on the drawing: x, y and colour of every corner.
+    public static func finaleSunCorners(_ sun: FinaleSun) -> [(x: Double, y: Double, colorHex: UInt32)] {
+        func corner(_ step: Int, _ ring: Int) -> (x: Double, y: Double, colorHex: UInt32) {
+            let a = Double(step) / Double(finaleSunSteps) * .pi
+            let r = finaleSunRings[ring]
+            return (sun.x + cos(a) * sun.radius * r.share, sun.y + sin(a) * sun.radius * r.share, r.colorHex)
+        }
+        var out: [(x: Double, y: Double, colorHex: UInt32)] = []
+        for k in 0..<finaleSunSteps {
+            for ring in 1..<finaleSunRings.count {
+                let a = corner(k, ring - 1), b = corner(k, ring), c = corner(k + 1, ring), d = corner(k + 1, ring - 1)
+                out += [a, b, c]
+                if ring > 1 { out += [a, c, d] }
+            }
+        }
+        return out
+    }
+
+    /// The roadside props are drawn this much of their size.
+    public static let finaleRoadsideScale: Double = 0.8
 
     /// Half the footprint a model covers along z once turned, as a share of its size, given the
     /// model's own width and depth (shares of its largest side).
@@ -337,6 +414,11 @@ public enum CitySkylineModels {
         ],
         replacedGroups: [1, 3, 4, 5],
         backdropShift: SIMD3<Double>(0, -1.6, -5.4),
-        leanDeg: 0
+        leanDeg: 0,
+        finaleLeftOutBoxes: [  // the far-off towers
+            SkylineDrawingBox(14.7, 0, 17.3, 2.7), SkylineDrawingBox(21.3, 0, 23.5, 3.2), SkylineDrawingBox(31.1, 0, 32.9, 3.9)
+        ],
+        finaleRoadside: FinaleRoadside(box: SkylineDrawingBox(-1.9, 0, 0, 2.3), model: "maple_tree", size: 2.3, x: -0.9),
+        finaleSun: FinaleSun(box: SkylineDrawingBox(48.5, 0.15, 57.5, 4.7), x: 53, y: 0.2, radius: 4.4)
     )
 }

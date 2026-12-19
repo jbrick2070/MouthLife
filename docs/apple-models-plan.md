@@ -623,3 +623,23 @@ proposed the changes; the owner said "yes do all of that". None of them changes 
   heat nominal throughout.
 - Left for the owner: the hint pills ("Auto-scrub on", "Helper Germs 0/10") still stack over the middle of
   the skyline for their first seconds.
+
+## 14. The city endings' hero shot (owner 2026-12-18)
+
+The owner: early in the victory scene "the city buildings should be bigger, give them their hero moment", with "a full view
+of the buildings, the fireworks" and the other graphics "big and improved", on all platforms. The web edition has the same.
+
+- **Camera** (`FinaleFraming.heroKeys`, until 14 s): close along the lit skyline on every screen shape, then over to the
+  sign. Never faster than the shared path's own fastest moment. Reduce Motion has held shots that change at cuts.
+- **Fireworks** large in the sky behind the buildings (`FinaleFraming.heroSkyAt`); the sign 1.8 and the coin 1.6 times
+  as large on every shape.
+- **Earth** under Station Aurora (`FinaleEarth.swift`, `AppleModels/earth.jpg`), **trees** along Toronto's and Accra's
+  waterfront (`FinaleRoadside`), a round **sun** (`FinaleSun`), **hot-air balloons** (`FinaleBalloonShape`); Toronto's far-off
+  slabs, the station's bent aurora lines and Accra's flat balloon are left out of the ending.
+- **Triangles** (whole screen, owner's iPhone 16 Pro, top tier, at 3 / 11 / 15.5 / 23 s): Toronto 144,000 / 126,000 /
+  69,000 / 121,000, Accra 97,000 / 77,000 / 49,000 / 101,000. Toronto's first seconds are over the 120,000 budget because of
+  the 15 full trees (27,000); kept, since New Orleans' burst already is 164,000 and nothing ran late.
+- **Frame times** (same phone, `--frame-log`, whole endings of Toronto, Accra and Station Aurora, before the balloons'
+  new shape): 60 fps, late frames only as the show starts and at the hand-back at 30.2 s, as before. The first Toronto
+  run after the install had one more, 133 ms at 22.2 s; the second did not.
+- **Not measured**: a medium-tier phone, an iPad, the Mac.

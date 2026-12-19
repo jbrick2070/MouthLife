@@ -48,6 +48,32 @@ export interface SkylineModelPlan {
   readonly floats?: boolean;
   /** The ending's reflection goes off at the emblem burst instead of at the portal. */
   readonly finaleReflectionEndsAtBurst?: boolean;
+  /** Left out of the ending too, where the camera comes close: plain slabs and other bare shapes. */
+  readonly finaleLeftOutBoxes?: readonly SkylineDrawingBox[];
+  readonly finaleLeftOutGroups?: readonly number[];
+  /** Left out of the ending when the real Earth is there (finaleEarth.ts). */
+  readonly finaleEarthBox?: SkylineDrawingBox;
+  /** What stands along the ending's waterfront instead of the pieces of the drawn roadside prop inside `box`. */
+  readonly finaleRoadside?: FinaleRoadside;
+  /** The ending's sun: round and glowing, in place of the drawing's (whose straight edges show this close). */
+  readonly finaleSun?: FinaleSun;
+}
+
+export interface FinaleSun {
+  /** The drawn pieces it stands for. */
+  readonly box: SkylineDrawingBox;
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface FinaleRoadside {
+  readonly box: SkylineDrawingBox;
+  /** None: the pieces are only left out. */
+  readonly model?: string;
+  readonly size?: number;
+  /** Its place in the prop's own drawing. */
+  readonly x?: number;
 }
 
 const TORONTO: SkylineModelPlan = {
@@ -84,6 +110,10 @@ const TORONTO: SkylineModelPlan = {
   replacedGroups: [1, 3, 4, 5],
   backdropShift: [0, -1.6, -5.4],
   leanDeg: 0,
+  // the far-off towers
+  finaleLeftOutBoxes: [[14.7, 0, 17.3, 2.7], [21.3, 0, 23.5, 3.2], [31.1, 0, 32.9, 3.9]],
+  finaleRoadside: { box: [-1.9, 0, 0, 2.3], model: 'maple_tree', size: 2.3, x: -0.9 },
+  finaleSun: { box: [48.5, 0.15, 57.5, 4.7], x: 53, y: 0.2, radius: 4.4 },
 };
 
 const NEW_ORLEANS: SkylineModelPlan = {
@@ -196,6 +226,9 @@ const ACCRA: SkylineModelPlan = {
   replacedGroups: [1, 2, 3, 4, 5],
   backdropShift: [0, -1.6, -5.4],
   leanDeg: 0,
+  finaleRoadside: { box: [-2.1, 0, 2.1, 3.3], model: 'ac_palm', size: 3, x: 0 },
+  finaleSun: { box: [0.2, 0.25, 7.8, 4.1], x: 4, y: 0.3, radius: 3.7 },
+  finaleLeftOutGroups: [9],
 };
 
 const ORBIT_AURORA: SkylineModelPlan = {
@@ -221,6 +254,10 @@ const ORBIT_AURORA: SkylineModelPlan = {
   backdropShift: [0, -1.6, -5.4],
   leanDeg: 0,
   floats: true,
+  // the bent aurora lines (real curtains hang behind), and the little satellites on masts
+  finaleLeftOutGroups: [1, 2, 3],
+  finaleEarthBox: [-24.2, -6.1, 88.2, 2.8],
+  finaleRoadside: { box: [-1.8, 0, 1.8, 3.1] },
 };
 export const CITY_SKYLINE_MODELS: Readonly<Record<string, SkylineModelPlan>> = {
   toronto: TORONTO,
@@ -248,15 +285,65 @@ export function modelWorldPosition(p: SkylineModelPlacement, worldWidth: number)
 export function isPieceReplaced(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
   if (piece.topColor !== null) return false;
   if (piece.group > 0) return plan.replacedGroups.includes(piece.group);
+  return plan.replacedBoxes.some((box) => isPieceInside(piece, box));
+}
+
+/** Whether a drawn piece lies wholly inside a box. */
+export function isPieceInside(piece: SkylinePiece, [minX, minY, maxX, maxY]: SkylineDrawingBox): boolean {
   const t = piece.tris;
   if (t.length < 2) return false;
-  return plan.replacedBoxes.some(([minX, minY, maxX, maxY]) => {
-    for (let i = 0; i + 1 < t.length; i += 2) {
-      if (t[i] < minX || t[i] > maxX || t[i + 1] < minY || t[i + 1] > maxY) return false;
-    }
-    return true;
-  });
+  for (let i = 0; i + 1 < t.length; i += 2) {
+    if (t[i] < minX || t[i] > maxX || t[i + 1] < minY || t[i + 1] > maxY) return false;
+  }
+  return true;
 }
+
+/** Whether a drawn piece is left out of the ending under this plan. `earth`: the real Earth is there. */
+export function isPieceReplacedInFinale(piece: SkylinePiece, plan: SkylineModelPlan, earth = false): boolean {
+  if (isPieceReplaced(piece, plan)) return true;
+  if (piece.topColor !== null) return false;
+  if (piece.group > 0) return plan.finaleLeftOutGroups?.includes(piece.group) ?? false;
+  if (earth && plan.finaleEarthBox && isPieceInside(piece, plan.finaleEarthBox)) return true;
+  return plan.finaleLeftOutBoxes?.some((box) => isPieceInside(piece, box)) ?? false;
+}
+
+/** Where the roadside props stand along the ending's waterfront: drawing x, and how far in front of the city. */
+export function finaleRoadsideSpots(): { x: number; row: number }[] {
+  const spots: { x: number; row: number }[] = [];
+  for (const row of [3.5, 6.5]) {
+    for (let x = -36; x <= 36; x += 8) {
+      const dx = x + (row === 6.5 ? 4 : 0);
+      // the middle is left open for the stage
+      if (Math.abs(dx) >= 9) spots.push({ x: 32 + dx, row });
+    }
+  }
+  return spots;
+}
+
+/** The ending's sun from its middle to its edge: how far out, and the colour there. */
+export const FINALE_SUN_RINGS: readonly (readonly [number, number])[] = [[0, 0xfff7d6], [0.5, 0xffe9a3], [0.8, 0xffc857], [1, 0xff8f3c]];
+export const FINALE_SUN_STEPS = 90;
+
+/** The sun as triangles on the drawing: x, y and colour of every corner. */
+export function finaleSunCorners({ x, y, radius }: FinaleSun): { x: number; y: number; color: number }[] {
+  const out: { x: number; y: number; color: number }[] = [];
+  for (let k = 0; k < FINALE_SUN_STEPS; k++) {
+    const corner = (step: number, ring: number): { x: number; y: number; color: number } => {
+      const a = (step / FINALE_SUN_STEPS) * Math.PI;
+      const [share, color] = FINALE_SUN_RINGS[ring];
+      return { x: x + Math.cos(a) * radius * share, y: y + Math.sin(a) * radius * share, color };
+    };
+    for (let ring = 1; ring < FINALE_SUN_RINGS.length; ring++) {
+      const [a, b, c, d] = [corner(k, ring - 1), corner(k, ring), corner(k + 1, ring), corner(k + 1, ring - 1)];
+      out.push(a, b, c);
+      if (ring > 1) out.push(a, c, d);
+    }
+  }
+  return out;
+}
+
+/** The roadside props are drawn this much of their size. */
+export const FINALE_ROADSIDE_SCALE = 0.8;
 
 /** Half the footprint a model covers along z once turned, as a share of its size. */
 export function modelHalfDepth(width: number, depth: number, turnDeg: number): number {

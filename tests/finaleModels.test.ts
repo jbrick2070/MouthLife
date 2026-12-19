@@ -4,12 +4,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { FINALE_HOST_IDS, FINALE_TIMES, finaleHash, finaleMountain, type MolarFinish } from '../src/config/cityFinale';
 import { cityArtForHost } from '../src/config/citySkylines';
 import { tallness } from '../src/config/finaleFraming';
-import { finaleCamera3D, stageWorld, wormholeCenter } from '../src/config/finale3d';
+import { finaleCamera3D, skylineWorld, stageWorld, wormholeCenter } from '../src/config/finale3d';
 import { cityKitNow, type CityKit } from '../src/engine/render/models/cityKits';
-import { CITY_SKYLINE_MODELS, finaleStand, isPieceReplaced } from '../src/engine/render/models/citySkylineModels';
+import { CITY_SKYLINE_MODELS, finaleRoadsideSpots, finaleStand, finaleSunCorners, isPieceReplacedInFinale } from '../src/engine/render/models/citySkylineModels';
 import {
   FinaleCityModels,
   drawnBesideModels,
+  drawnRoadside,
   finaleCopies,
   finaleFootAlpha,
   finaleFootPicks,
@@ -37,7 +38,9 @@ import {
   stillPiece,
   type DriftPiece,
 } from '../src/engine/render/models/finaleDrift';
-import { driftNextCity, driftSheetNow } from '../src/engine/render/models/finaleDriftArt';
+import { BALLOON_PROFILE, finaleBalloonGeometry, finaleBalloonShape } from '../src/engine/render/models/finaleBalloon';
+import { FINALE_EARTH, finaleEarthGeometry } from '../src/engine/render/models/finaleEarth';
+import { driftNextCity, driftSheetNow, finaleEarthNow } from '../src/engine/render/models/finaleDriftArt';
 import { finaleShip, shipPictures } from '../src/engine/render/models/finaleShip';
 import { decodeKit } from '../src/engine/render/models/modelFile';
 import { COOL_RIM, WARM_RIM, createSpriteMaterial } from '../src/engine/render/models/spriteLook';
@@ -81,6 +84,7 @@ describe('whether a city ending stands its 3D models', () => {
     expect(cityKitNow('toronto')).toBeNull();
     expect(driftSheetNow(0)).toBeNull();
     expect(driftSheetNow(-1)).toBeNull();
+    expect(finaleEarthNow()).toBeNull();
     expect(fetched).not.toHaveBeenCalled();
     fetched.mockRestore();
   });
@@ -94,7 +98,7 @@ describe('what the models replace', () => {
       const drawn = drawnBesideModels(skyline, plan);
       const gone = skyline.filter((p) => !drawn.includes(p));
       expect(gone.length, host).toBeGreaterThan(20);
-      expect(gone.every((p) => isPieceReplaced(p, plan) && p.topColor === null), host).toBe(true);
+      expect(gone.every((p) => isPieceReplacedInFinale(p, plan) && p.topColor === null), host).toBe(true);
       expect(drawn.length, host).toBeGreaterThan(0);
       for (const group of plan.replacedGroups) expect(drawn.some((p) => p.group === group), `${host} ${group}`).toBe(false);
     }
@@ -109,6 +113,81 @@ describe('what the models replace', () => {
       for (const m of models.movers) expect(m.nodes[1].children.length > 0, host).toBe(host !== 'orbit_aurora');
       models.dispose();
     });
+  });
+});
+
+describe('what the hero shot comes close to', () => {
+  it("the Earth has the Apple app's numbers, under the station only, and only once its picture is in memory", () => {
+    const swift = readFileSync('native-apple/MouthLifeApp/Render/FinaleEarth.swift', 'utf8');
+    const value = (name: string): number => Number(swift.match(new RegExp(`static let ${name}: Double = ([\\d.]+)`))![1]);
+    const list = (name: string): number[] => swift.match(new RegExp(`static let ${name} = SIMD\\d<Double>\\(([^)]*)\\)`))![1].split(',').map(Number);
+    expect(FINALE_EARTH).toEqual({
+      radius: value('radius'), center: list('center'), capDeg: value('capDeg'), picture: list('picture'),
+      air: value('air'), sun: value('sun'), sunWidth: value('sunWidth'), reach: value('reach'),
+    });
+    const picture = new THREE.Texture();
+    FINALE_HOST_IDS.forEach((host, i) => {
+      const source = finaleModelSource(i, 'ultra', false, kitOf, () => picture)!;
+      expect(source.earth === picture, host).toBe(host === 'orbit_aurora');
+      const models = new FinaleCityModels(source, cityArtForHost(host)!, uniforms());
+      const without = build(i);
+      expect(models.root.children.length - without.models.root.children.length, host).toBe(host === 'orbit_aurora' ? 2 : 0);
+      without.models.dispose();
+      models.dispose();
+    });
+  });
+
+  it('the Earth stays below the station and the camera, with no broken corner', () => {
+    const at = finaleEarthGeometry().getAttribute('position');
+    for (let i = 0; i < at.count; i++) {
+      expect(Number.isFinite(at.getX(i) + at.getY(i) + at.getZ(i))).toBe(true);
+      expect(at.getY(i)).toBeLessThanOrEqual(-2 + 1e-6);
+      // under the city's own curve it is far down
+      if (Math.hypot(at.getX(i), at.getZ(i) + 70) > 69) expect(at.getY(i)).toBeLessThan(-30);
+    }
+  });
+
+  it('trees stand along the waterfront in place of the drawn ones, clear of the stage', () => {
+    for (const [i, gone] of [[0, 4], [3, 7], [4, 9]] as const) {
+      const { prop } = cityArtForHost(FINALE_HOST_IDS[i])!;
+      expect(prop.length - drawnRoadside(prop, CITY_SKYLINE_MODELS[FINALE_HOST_IDS[i]]).length, FINALE_HOST_IDS[i]).toBe(gone);
+    }
+    for (const { x, row } of finaleRoadsideSpots()) {
+      expect(Math.abs(x - 32)).toBeGreaterThanOrEqual(9);
+      expect([3.5, 6.5]).toContain(row);
+    }
+  });
+
+  it("the hot-air balloons have the Apple app's shape, closed and facing outwards", () => {
+    const swift = readFileSync('native-apple/Sources/MouthLifeCore/Config/FinaleBalloonShape.swift', 'utf8');
+    const body = swift.slice(swift.indexOf('static let profile'), swift.indexOf('public static let gores'));
+    expect(BALLOON_PROFILE.map((p) => [...p])).toEqual([...body.matchAll(/\(([\d.]+), (-?[\d.]+)\)/g)].map((m) => [Number(m[1]), Number(m[2])]));
+    const shape = finaleBalloonShape();
+    let sum = 0;
+    shape.forEach(({ at, normal, paint }, i) => {
+      sum += ((i % 97) + 1) * (at[0] + 2 * at[1] + 3 * at[2] + 0.5 * normal[0] + 0.25 * normal[1] + 0.125 * normal[2] + paint);
+    });
+    const swiftTest = readFileSync('native-apple/Tests/MouthLifeCoreTests/CitySkylineModelsFinaleTests.swift', 'utf8');
+    expect(sum).toBeCloseTo(Number(swiftTest.match(/FinaleBalloonShape\.checksum\(\), (-?[\d.]+)/)![1]), 4);
+    expect(shape.length % 3).toBe(0);
+    expect(shape.length / 3).toBeLessThan(800);
+    for (const { at, normal, paint } of shape) {
+      expect(Math.hypot(...normal)).toBeCloseTo(1, 9);
+      if (paint < 2 && Math.hypot(at[0], at[2]) > 0.3) expect(at[0] * normal[0] + at[2] * normal[2]).toBeGreaterThan(0);
+    }
+    const geometry = finaleBalloonGeometry(0xf43f5e, 0xfde047);
+    expect(geometry.getAttribute('color').count).toBe(shape.length);
+  });
+
+  it('the sun is round: no corner of its edge is off the circle, and its middle is the lightest', () => {
+    const sun = CITY_SKYLINE_MODELS.toronto.finaleSun!;
+    const corners = finaleSunCorners(sun);
+    const far = corners.map((c) => Math.hypot(c.x - sun.x, c.y - sun.y));
+    expect(Math.max(...far)).toBeCloseTo(sun.radius, 9);
+    expect(Math.min(...corners.map((c) => c.y))).toBeGreaterThanOrEqual(sun.y - 1e-9);
+    // between two corners of the edge the straight line leaves the circle by less than a pixel on a phone (about 60 a unit)
+    expect(sun.radius * (1 - Math.cos(Math.PI / 90 / 2))).toBeLessThan(1 / 60);
+    expect(skylineWorld(sun.x, sun.y + sun.radius, 0)[1]).toBeCloseTo(4.6, 6);
   });
 });
 
@@ -159,7 +238,8 @@ describe('what shows when', () => {
 
 describe('the triangles stay in budget', () => {
   // on the land and in the water: the app's own limits were for the light copies that take over at the burst
-  const LIMITS = [80_000, 90_000, 100_000, 60_000, 30_000];
+  // (Toronto's and Accra's 15 trees are 34,000 and 30,000 of theirs: the Pixel 8a keeps 110 to 119 frames a second with them)
+  const LIMITS = [110_000, 90_000, 100_000, 68_000, 30_000];
   FINALE_HOST_IDS.forEach((host, i) => {
     it(host, () => {
       const { models } = build(i);

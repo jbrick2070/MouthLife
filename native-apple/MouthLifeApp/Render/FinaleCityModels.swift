@@ -160,6 +160,26 @@ enum FinaleCityModels {
             }
         }
 
+        // the trees along the waterfront, each turned its own way
+        if let road = plan.finaleRoadside, let name = road.model, let model = library.kit.models[name] {
+            for (i, spot) in CitySkylineModels.finaleRoadsideSpots().enumerated() {
+                func tree(_ mesh: ModelMesh) -> CityModelLibrary.Instance {
+                    let foot = -CitySkylineModels.finaleFootSink - max(0, Double(mesh.boundsMin.y)) * road.size
+                    let at = Finale3D.skylineWorld(spot.x + road.x * CitySkylineModels.finaleRoadsideScale, foot, 0, back: -spot.row)
+                    return CityModelLibrary.Instance(mesh: mesh, transform: CityModelLibrary.transform(
+                        position: SIMD3<Float>(Float(at.x), Float(at.y), Float(at.z)), size: Float(road.size), turnDeg: Float((i * 73) % 360)
+                    ))
+                }
+                let copy = full ? model.near : model.far
+                standing.append(tree(copy))
+                handedOver.append(tree(model.far))
+                reflected.append(tree(model.far))
+                shown += copy.triangleCount
+                light += model.far.triangleCount
+                mirrored += model.far.triangleCount
+            }
+        }
+
         let main = library.finaleMaterial(mirror: false, haze: haze)
         let twin = library.finaleMaterial(mirror: true, haze: haze)
         var standingNode: SCNNode?

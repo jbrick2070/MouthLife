@@ -21,6 +21,41 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
         XCTAssertNil(CitySkylineModels.finalePlan(forHost: "nowhere"))
     }
 
+    func testTheEndingLeavesOutTheBareShapesTheCameraComesCloseTo() throws {
+        for host in Self.hosts {
+            let art = try XCTUnwrap(CitySkyline.art(forHost: host))
+            let plan = try XCTUnwrap(CitySkylineModels.finalePlan(forHost: host))
+            for box in plan.finaleLeftOutBoxes {
+                XCTAssertTrue(art.skyline.contains { CitySkylineModels.isInside($0, box) && CitySkylineModels.isReplacedInFinale($0, plan: plan) }, host)
+            }
+            for piece in art.skyline where piece.group > 0 && plan.finaleLeftOutGroups.contains(piece.group) {
+                XCTAssertTrue(CitySkylineModels.isReplacedInFinale(piece, plan: plan), host)
+            }
+            // the drawn Earth goes only when the real one is there, and the sky never goes
+            let earth = art.skyline.filter { CitySkylineModels.isReplacedInFinale($0, plan: plan, earth: true) && !CitySkylineModels.isReplacedInFinale($0, plan: plan) }
+            XCTAssertEqual(!earth.isEmpty, plan.finaleEarthBox != nil, host)
+            XCTAssertFalse(art.skyline.contains { $0.topColorHex != nil && CitySkylineModels.isReplacedInFinale($0, plan: plan, earth: true) }, host)
+            if let road = plan.finaleRoadside {
+                XCTAssertTrue(art.prop.contains { CitySkylineModels.isInside($0, road.box) }, host)
+                if let model = road.model { XCTAssertNotNil(try kit(plan.kit).models[model], host) }
+            }
+            if let sun = plan.finaleSun {
+                XCTAssertGreaterThanOrEqual(art.skyline.filter { $0.isLight && $0.group == 0 && CitySkylineModels.isInside($0, sun.box) }.count, 2, host)
+                let edge = CitySkylineModels.finaleSunCorners(sun).map { hypot($0.x - sun.x, $0.y - sun.y) }.max() ?? 0
+                XCTAssertEqual(edge, sun.radius, accuracy: 1e-9, host)
+            }
+        }
+        let spots = CitySkylineModels.finaleRoadsideSpots()
+        XCTAssertEqual(spots.count, 15)
+        XCTAssertTrue(spots.allSatisfy { abs($0.x - 32) >= CitySkylineModels.finalePropFreeHalfWidth })
+    }
+
+    /// The same number as the web edition's shape (tests/finaleModels.test.ts reads it from here).
+    func testTheHotAirBalloonsHaveTheWebEditionsShape() {
+        XCTAssertEqual(FinaleBalloonShape.checksum(), 65981.553333, accuracy: 1e-4)
+        XCTAssertEqual(FinaleBalloonShape.corners().count, 694 * 3)
+    }
+
     /// The tallest drawing piece (the drawing's y) the plan's models replace.
     private func tallestReplaced(_ plan: SkylineModelPlan, host: String) throws -> Double {
         let art = try XCTUnwrap(CitySkyline.art(forHost: host))
@@ -184,10 +219,10 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
     func testTheModelsStayInTheirShareOfTheEndingsTriangleBudget() throws {
         // (while the top tier's copies stand + the reflection, once the light copies stand + the reflection)
         let limits: [String: (full: Int, handed: Int)] = [
-            "toronto": (75_000, 36_000),
+            "toronto": (110_000, 49_000), // 34,500 and 15,000 of these are the 15 trees, as are 30,000 and 15,000 of Accra's
             "new_orleans": (78_000, 45_000),
             "tokyo": (70_000, 45_000),
-            "accra": (45_000, 25_000),
+            "accra": (68_000, 33_000),
             "orbit_aurora": (30_000, 30_000)
         ]
         for host in Self.hosts {
@@ -200,6 +235,12 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
                 full += CitySkylineModels.finaleStartsFull(p, fullTier: true) ? model.near.triangleCount : model.far.triangleCount
                 light += fullOnly ? model.near.triangleCount : model.far.triangleCount
                 handed += fullOnly || CitySkylineModels.finaleKeepsFullCopy.contains(p.model) ? model.near.triangleCount : model.far.triangleCount
+            }
+            if let name = plan.finaleRoadside?.model {
+                let tree = try XCTUnwrap(kit.models[name], name), count = CitySkylineModels.finaleRoadsideSpots().count
+                full += count * tree.near.triangleCount
+                handed += count * tree.far.triangleCount
+                light += count * tree.far.triangleCount
             }
             // the reflection is always in light copies, and a station in orbit has none
             let reflection = plan.floats ? 0 : light

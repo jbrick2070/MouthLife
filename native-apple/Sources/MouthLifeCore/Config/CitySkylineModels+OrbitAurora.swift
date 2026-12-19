@@ -33,6 +33,10 @@ extension CitySkylineModels {
         replacedGroups: [8, 9, 10, 11],
         backdropShift: SIMD3<Double>(0, -1.6, -5.4),
         leanDeg: 0,
-        floats: true
+        floats: true,
+        // the bent aurora lines (real curtains hang behind), and the little satellites on masts
+        finaleLeftOutGroups: [1, 2, 3],
+        finaleEarthBox: SkylineDrawingBox(-24.2, -6.1, 88.2, 2.8),
+        finaleRoadside: FinaleRoadside(box: SkylineDrawingBox(-1.8, 0, 1.8, 3.1))
     )
 }

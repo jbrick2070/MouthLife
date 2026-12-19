@@ -118,9 +118,11 @@ import {
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
 import { GlowPass } from './GlowPass';
-import { FinaleCityModels, drawnBesideModels, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
+import { finaleBalloonGeometry } from './models/finaleBalloon';
+import { FinaleCityModels, drawnBesideModels, drawnRoadside, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
+import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, finaleSunCorners, isPieceInside, type FinaleSun } from './models/citySkylineModels';
 import { FinaleDrift } from './models/finaleDrift';
-import { driftSheetNow } from './models/finaleDriftArt';
+import { driftSheetNow, finaleEarthNow } from './models/finaleDriftArt';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
@@ -377,20 +379,22 @@ class CityRelief {
       for (const piece of run) this.addPiece(target, piece, kind, cx, origin);
       run = [];
     };
-    for (const piece of stand ? drawnBesideModels(art.skyline, stand.plan) : art.skyline) {
+    const sun = stand?.plan.finaleSun;
+    let sunUp = false;
+    for (const piece of stand ? drawnBesideModels(art.skyline, stand.plan, !!stand.earth) : art.skyline) {
+      if (sun && piece.group === 0 && isPieceInside(piece, sun.box)) {
+        if (!sunUp) this.addSun(still.solid, sun, piece.order);
+        sunUp = true;
+        continue;
+      }
       if (run.length && (piece.order !== run[0].order || piece.group !== run[0].group)) flush();
       run.push(piece);
     }
     flush();
     // the near layer: the city's roadside prop along the waterfront, in two staggered rows, the
     // middle left open for the stage
-    for (const row of [3.5, 6.5]) {
-      for (let x = -36; x <= 36; x += 8) {
-        const dx = x + (row === 6.5 ? 4 : 0);
-        if (Math.abs(dx) < 9) continue;
-        this.addProp(still.solid, art.prop, 32 + dx, row);
-      }
-    }
+    const prop = stand ? drawnRoadside(art.prop, stand.plan) : art.prop;
+    for (const { x, row } of finaleRoadsideSpots()) this.addProp(still.solid, prop, x, row);
 
     const make = (transparent: boolean, mirror: boolean, glow: THREE.IUniform): THREE.ShaderMaterial => {
       const m = new THREE.ShaderMaterial({
@@ -499,6 +503,19 @@ class CityRelief {
   }
 
   /** One roadside prop, standing at panorama x `x`, `row` units in front of the skyline. */
+  private addSun(b: ReliefBucket, sun: FinaleSun, order: number): void {
+    for (const { x, y, color } of finaleSunCorners(sun)) {
+      const c = hexColor(color);
+      b.pos.push(...skylineWorld(x, y, order, 0));
+      b.col.push(c.r, c.g, c.b);
+      // it brightens like the buildings: a window's flash is too much for something this big
+      b.kind.push(0);
+      b.cx.push(sun.x);
+      b.shade.push(1);
+      b.alpha.push(1);
+    }
+  }
+
   private addProp(b: ReliefBucket, prop: readonly SkylinePiece[], x: number, row: number): void {
     const base = skylineWorld(x, 0, 0);
     const a = skylineAngle(x);
@@ -506,7 +523,7 @@ class CityRelief {
     const nz = Math.cos(a);
     const tx = Math.cos(a);
     const tz = -Math.sin(a);
-    const scale = 0.8;
+    const scale = FINALE_ROADSIDE_SCALE;
     for (const piece of prop) {
       const c = hexColor(piece.color);
       const kind = piece.light ? 1 : 0;
@@ -1482,7 +1499,7 @@ export class FinaleStage3D {
   private readonly streaks = new GlowStreaks(4500);
   private readonly water: THREE.Mesh;
   private readonly beads: THREE.InstancedMesh;
-  private readonly balloons: THREE.Group[] = [];
+  private readonly balloons: THREE.Mesh[] = [];
   private readonly meteorLines: THREE.LineSegments;
   private readonly meteorPos = new Float32Array(12 * 6);
   private readonly emblemGeos = new Map<number, THREE.BufferGeometry>();
@@ -1672,21 +1689,13 @@ export class FinaleStage3D {
     this.beads.count = 0;
     this.beads.frustumCulled = false;
     this.scene.add(this.beads);
-    const envelope = new THREE.SphereGeometry(0.75, 20, 14);
-    const basket = new THREE.BoxGeometry(0.45, 0.3, 0.45);
-    this.track(envelope);
-    this.track(basket);
-    for (let i = 0; i < 5; i++) {
-      const g = new THREE.Group();
-      const em = new THREE.MeshStandardMaterial({ roughness: 0.6, color: 0xffffff });
-      const bm = new THREE.MeshStandardMaterial({ roughness: 0.9, color: 0x8b5e34 });
-      this.track(em);
-      this.track(bm);
-      const env = new THREE.Mesh(envelope, em);
-      env.scale.set(1, 1.15, 1);
-      const bas = new THREE.Mesh(basket, bm);
-      bas.position.y = -1.2;
-      g.add(env, bas);
+    const cloth = new THREE.MeshStandardMaterial({ roughness: 0.6, vertexColors: true, side: THREE.DoubleSide });
+    this.track(cloth);
+    // late in their flight all of them are up
+    for (const { color, color2 } of finaleBalloons(60)) {
+      const geometry = finaleBalloonGeometry(color, color2);
+      this.track(geometry);
+      const g = new THREE.Mesh(geometry, cloth);
       g.visible = false;
       this.balloons.push(g);
       this.scene.add(g);
@@ -2200,7 +2209,7 @@ export class FinaleStage3D {
     // on a hidden stand-in, so nothing is built or compiled mid-show (agy review BUG-19).
     if (this.renderer) {
       if (this.quality !== 'low' && stardust.parts.includes('city')) {
-        this.modelSource = finaleModelSource(worldIndex, this.quality, !!look.withEnding);
+        this.modelSource = finaleModelSource(worldIndex, this.quality, !!look.withEnding, undefined, finaleEarthNow);
         this.drift = new FinaleDrift({
           tier: this.quality,
           inSpace: cities[worldIndex]?.plan.show === 'meteors',
@@ -2463,7 +2472,7 @@ export class FinaleStage3D {
       if (!b) return;
       const p = skylineWorld(b.x, b.y, 0);
       g.position.set(p[0], p[1], p[2] + 4 + i * 0.7);
-      ((g.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial).color.setHex(b.color);
+      g.rotation.y = 0.25 * showT + i;
     });
     // shooting stars
     const meteors = plan.show === 'meteors' && !this.reducedMotion ? finaleMeteors(showT) : [];

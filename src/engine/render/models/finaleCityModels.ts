@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FINALE_HOST_IDS } from '../../../config/cityFinale';
 import type { CityArt, SkylineMotion, SkylinePiece } from '../../../config/citySkylineGeometry';
 import { tallness } from '../../../config/finaleFraming';
-import { MOUNTAIN_3D, skylineAngle, stageWorld } from '../../../config/finale3d';
+import { MOUNTAIN_3D, skylineAngle, skylineWorld, stageWorld } from '../../../config/finale3d';
 import type { QualityTier } from '../../types';
 import { cityKitNow, holdCityKit, type CityKit } from './cityKits';
 import { CITY_LOOK_SAMPLE, CITY_LOOK_SHINE, cityLookGloss } from './cityLook';
@@ -10,13 +10,18 @@ import {
   finaleGoneTime,
   finaleReflectionGoneTime,
   finaleStand,
-  isPieceReplaced,
+  FINALE_ROADSIDE_SCALE,
+  FINALE_STAND,
+  finaleRoadsideSpots,
+  isPieceInside,
+  isPieceReplacedInFinale,
   skylineModelPlan,
   type FinaleStand,
   type SkylineModelPlacement,
   type SkylineModelPlan,
 } from './citySkylineModels';
 import { finaleBaseAlpha } from './finaleDrift';
+import { EARTH_AIR_FRAG, EARTH_FRAG, EARTH_VERT, FINALE_EARTH, finaleEarthGeometry } from './finaleEarth';
 import type { ModelMesh } from './modelFile';
 import { mergeModels, modelTransform, type ModelInstance } from './modelPlacing';
 
@@ -32,6 +37,8 @@ import { mergeModels, modelTransform, type ModelInstance } from './modelPlacing'
 export interface FinaleModelSource {
   readonly plan: SkylineModelPlan;
   readonly kit: CityKit;
+  /** The Earth's picture, for the city that has the Earth under it (finaleEarth.ts). */
+  readonly earth?: THREE.Texture | null;
 }
 
 /**
@@ -43,17 +50,24 @@ export function finaleModelSource(
   worldIndex: number,
   tier: QualityTier,
   withEnding: boolean,
-  kitNow: (city: string) => CityKit | null = cityKitNow
+  kitNow: (city: string) => CityKit | null = cityKitNow,
+  earthNow: () => THREE.Texture | null = () => null
 ): FinaleModelSource | null {
   if (tier === 'low' || withEnding) return null;
   const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
   const kit = plan ? kitNow(plan.kit) : null;
-  return plan && kit ? { plan, kit } : null;
+  return plan && kit ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null } : null;
 }
 
 /** The drawing without the pieces a model stands in for. */
-export function drawnBesideModels(skyline: readonly SkylinePiece[], plan: SkylineModelPlan): SkylinePiece[] {
-  return skyline.filter((piece) => !isPieceReplaced(piece, plan));
+export function drawnBesideModels(skyline: readonly SkylinePiece[], plan: SkylineModelPlan, earth = false): SkylinePiece[] {
+  return skyline.filter((piece) => !isPieceReplacedInFinale(piece, plan, earth));
+}
+
+/** The drawn roadside prop without the pieces a model stands in for. */
+export function drawnRoadside(prop: readonly SkylinePiece[], plan: SkylineModelPlan): readonly SkylinePiece[] {
+  const road = plan.finaleRoadside;
+  return road ? prop.filter((piece) => !isPieceInside(piece, road.box)) : prop;
 }
 
 /** Which of the models show at a moment of the ending. */
@@ -344,6 +358,8 @@ export class FinaleCityModels {
       if (!plan.floats) water.push(place(copies.water));
     }
 
+    this.addRoadside(plan, kit, land, water);
+
     const same = (a: ModelInstance[], b: ModelInstance[]): boolean => a.length === b.length && a.every((m, i) => m.mesh === b[i].mesh);
     const merge = (list: ModelInstance[]): THREE.BufferGeometry | null => this.keep(mergeModels(list));
     const landGeo = merge(land);
@@ -352,7 +368,47 @@ export class FinaleCityModels {
     this.still = this.mesh(landGeo, main, this.root, 2);
     if (water.length) this.addWater(waterGeo, still, this.water);
     this.addFoot(source);
+    if (source.earth) this.addEarth(source.earth);
     this.update(0, false);
+  }
+
+  /** The trees along the waterfront, each turned its own way. */
+  private addRoadside(plan: SkylineModelPlan, kit: CityKit, land: ModelInstance[], water: ModelInstance[]): void {
+    const road = plan.finaleRoadside;
+    const model = road?.model ? kit.models.get(road.model) : undefined;
+    if (!road || !model) return;
+    const size = road.size ?? 1;
+    finaleRoadsideSpots().forEach(({ x, row }, i) => {
+      const place = (mesh: ModelMesh): ModelInstance => {
+        const at = skylineWorld(x + (road.x ?? 0) * FINALE_ROADSIDE_SCALE, -FINALE_STAND.footSink - Math.max(0, mesh.min[1]) * size, 0, -row);
+        return { mesh, transform: modelTransform({ x: at[0], y: at[1], z: at[2], size, turnDeg: (i * 73) % 360 }) };
+      };
+      land.push(place(model.near));
+      water.push(place(model.far));
+      this.triangles.land += trianglesOf(model.near);
+      this.triangles.reflection += trianglesOf(model.far);
+    });
+  }
+
+  /** The Earth below the station, and the air along its edge. */
+  private addEarth(earth: THREE.Texture): void {
+    const picture = this.keep(earth.clone());
+    picture.wrapS = picture.wrapT = THREE.MirroredRepeatWrapping;
+    picture.needsUpdate = true;
+    const make = (fragmentShader: string, air: boolean): THREE.ShaderMaterial =>
+      this.keep(
+        new THREE.ShaderMaterial({
+          uniforms: { ...this.uniforms, uPicture: { value: picture } },
+          vertexShader: EARTH_VERT,
+          fragmentShader,
+          side: air ? THREE.BackSide : THREE.FrontSide,
+          transparent: air,
+          depthWrite: !air,
+          blending: air ? THREE.AdditiveBlending : THREE.NormalBlending,
+        })
+      );
+    this.mesh(this.keep(finaleEarthGeometry()), make(EARTH_FRAG, false), this.root, 1);
+    this.mesh(this.keep(finaleEarthGeometry(FINALE_EARTH.air)), make(EARTH_AIR_FRAG, true), this.root, 1);
   }
 
   private keep<G extends { dispose(): void } | null>(d: G): G {
