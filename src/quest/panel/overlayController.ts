@@ -204,6 +204,10 @@ export class OverlayController {
   private cachedCitiesCityId: string | null = null;
   private cachedCitiesSaveRef: MouthLifeSaveV2 | null = null;
   private victoryStarsSeeded = false;
+  private readonly controlNamesCtxScratch: { hand: 'left' | 'right'; oneHanded: boolean } = {
+    hand: 'right',
+    oneHanded: false,
+  };
 
   constructor(deps: OverlayControllerDeps) {
     this.deps = deps;
@@ -993,9 +997,14 @@ export class OverlayController {
     // Paint whichever card is now active (immediately refreshes hitRects on sub-card transitions).
     const activeCity = this.deps.getCurrentCity();
     const comfort = this.deps.getComfortPrefs();
-    const ctrlNames = this.deps.getControlNames
-      ? this.deps.getControlNames()
-      : controlNames({ hand: comfort.hand, oneHanded: comfort.oneHanded });
+    let ctrlNames: ControlNames;
+    if (this.deps.getControlNames) {
+      ctrlNames = this.deps.getControlNames();
+    } else {
+      this.controlNamesCtxScratch.hand = comfort.hand;
+      this.controlNamesCtxScratch.oneHanded = comfort.oneHanded;
+      ctrlNames = controlNames(this.controlNamesCtxScratch);
+    }
     if (this.mode === 'victory' && this.victoryVm) {
       const victoryCount = this.victoryMoreOpen
         ? (this.victoryVm.moreButtons ?? []).length

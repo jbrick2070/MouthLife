@@ -1091,9 +1091,20 @@ input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed)
 let lastControllerCount = 0;
 let lastSoloHand: 'left' | 'right' | null = null;
 let lastSyncPaused = false;
+const controlNamesCtxScratch: { hand: HandPref; oneHanded: boolean; soloHand: 'left' | 'right' | null } = {
+  hand: 'right',
+  oneHanded: false,
+  soloHand: null,
+};
+function formatEnglishSlots(en: string, ...args: (string | number)[]): string {
+  return args.length === 0 ? en : en.replace(/\{(\d+)\}/g, (_m, k) => String(args[Number(k)] ?? ''));
+}
 function activeControlNames(): ControlNames {
   const rp = inputRouter.getPrefs();
-  return controlNames({ hand: rp.hand, oneHanded: rp.oneHanded, soloHand: lastSoloHand });
+  controlNamesCtxScratch.hand = rp.hand;
+  controlNamesCtxScratch.oneHanded = rp.oneHanded;
+  controlNamesCtxScratch.soloHand = lastSoloHand;
+  return controlNames(controlNamesCtxScratch);
 }
 /** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
 const life = new SessionLife();
@@ -3170,9 +3181,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           accent = crossingNoticeAccent;
         } else if (firstRunPauseHintActive) {
           const ctrlNames = activeControlNames();
-          notice = formatFirstRunPauseLine(ctrlNames, (en, ...args) =>
-            en.replace(/\{(\d+)\}/g, (_m, k) => String(args[Number(k)] ?? '')),
-          );
+          notice = formatFirstRunPauseLine(ctrlNames, formatEnglishSlots);
           noticeTranslated = firstRunPauseLine(ctrlNames, vrT);
         } else if (inCab && !overlay.isOpen && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
           const gate = routeScratch.gate;
