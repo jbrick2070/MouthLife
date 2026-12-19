@@ -429,6 +429,12 @@ export class QuestInput {
     this.gestureFlossDest = null;
   }
 
+  /** F4: Fires one Fluoride Surge rinse press (e.g. from the two-hand or one-hand pour gesture). */
+  pressSurge(): void {
+    if (this.paused) return;
+    this.pending.surge = true;
+  }
+
   /** Reads one frame of input. Ignored while paused. */
   sampleFrame(s: InputSample): void {
     if (this.paused) return;

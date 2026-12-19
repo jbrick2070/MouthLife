@@ -793,14 +793,86 @@ export class FlossPull implements ResettableGesture {
   }
 }
 
+/**
+ * F4: Detects tipping both hands (within `pourHandsMaxCm`) — or the single active hand in
+ * one-handed play — past `pourTiltDeg` for `pourHoldSec` while the Surge meter is full.
+ * Fires once and requires a level pose before it can fire again. Zero allocations; stores no poses.
+ */
+export class PourTilt implements ResettableGesture {
+  private holdElapsedSec = 0;
+  private rearmNeeded = false;
+
+  step(
+    dt: number,
+    a: Readonly<GestureHand>,
+    b: Readonly<GestureHand>,
+    meterFull: boolean,
+    oneHanded: boolean,
+    blocked: boolean,
+  ): boolean {
+    const safeDt = dt > 0 && Number.isFinite(dt) ? dt : 0;
+    const maxDistM = TUNING.pourHandsMaxCm.value * 0.01;
+    const tiltMinDeg = TUNING.pourTiltDeg.value;
+    const holdSec = Math.max(0.05, TUNING.pourHoldSec.value);
+    const levelMaxDeg = Math.min(35, tiltMinDeg * 0.6);
+
+    if (this.rearmNeeded) {
+      let isLevel: boolean;
+      if (oneHanded) {
+        const h = b.present ? b : a;
+        isLevel = !h.present || h.tiltDeg <= levelMaxDeg;
+      } else {
+        isLevel = !a.present || !b.present || (a.tiltDeg <= levelMaxDeg && b.tiltDeg <= levelMaxDeg);
+      }
+      if (isLevel) {
+        this.rearmNeeded = false;
+      }
+      this.holdElapsedSec = 0;
+      return false;
+    }
+
+    if (!meterFull || blocked) {
+      this.holdElapsedSec = 0;
+      return false;
+    }
+
+    let pouring = false;
+    if (oneHanded) {
+      const h = b.present ? b : a;
+      pouring = h.present && h.tiltDeg >= tiltMinDeg;
+    } else if (a.present && b.present) {
+      const dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      pouring = dist <= maxDistM && a.tiltDeg >= tiltMinDeg && b.tiltDeg >= tiltMinDeg;
+    }
+
+    if (pouring) {
+      this.holdElapsedSec += safeDt;
+      if (this.holdElapsedSec >= holdSec) {
+        this.holdElapsedSec = 0;
+        this.rearmNeeded = true;
+        return true;
+      }
+    } else {
+      this.holdElapsedSec = 0;
+    }
+    return false;
+  }
+
+  reset(): void {
+    this.holdElapsedSec = 0;
+    this.rearmNeeded = false;
+  }
+}
+
 /** Coordinates all hand gesture detectors so pause, city mount, and view changes reset every part cleanly. */
 export class HandGestures {
   readonly brush = new StrokeBrush();
   readonly floss = new FlossPull();
+  readonly pour = new PourTilt();
   private readonly parts: ResettableGesture[];
 
   constructor() {
-    this.parts = [this.brush, this.floss];
+    this.parts = [this.brush, this.floss, this.pour];
   }
 
   reset(): void {

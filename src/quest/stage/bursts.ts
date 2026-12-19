@@ -115,7 +115,43 @@ export function wireBursts(
       fx.spawnBurst({ x: to.x, y: session.probeY + 0.6, z: to.z, count: zipped ? 16 : 9, speed: 4.5, colorHex: 0x67e8f9 });
     }),
     bus.on('rinse:surged', ({ origin }) => {
+      const heading = session.probeFacingRad;
+      const fwdX = Math.cos(heading);
+      const fwdZ = Math.sin(heading);
+      const rightX = -fwdZ;
+      const rightZ = fwdX;
       fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, life: 0.9 });
+      // F4: two rolling side waves flanking the probe's heading, ending in one slow calm mist burst.
+      fx.spawnBurst({
+        x: origin.x + fwdX * 0.8 - rightX * 1.6,
+        y: session.probeY + 0.65,
+        z: origin.z + fwdZ * 0.8 - rightZ * 1.6,
+        count: 14,
+        speed: 4.8,
+        colorHex: 0x5eead4,
+        size: 0.34,
+        life: 0.95,
+      });
+      fx.spawnBurst({
+        x: origin.x + fwdX * 0.8 + rightX * 1.6,
+        y: session.probeY + 0.65,
+        z: origin.z + fwdZ * 0.8 + rightZ * 1.6,
+        count: 14,
+        speed: 4.8,
+        colorHex: 0x5eead4,
+        size: 0.34,
+        life: 0.95,
+      });
+      fx.spawnBurst({
+        x: origin.x,
+        y: session.probeY + 0.9,
+        z: origin.z,
+        count: 12,
+        speed: 0.8,
+        colorHex: 0x99f6e4,
+        size: 0.3,
+        life: 1.6,
+      });
     }),
     bus.on('disclose:pulsed', ({ origin }) => {
       fx.spawnBurst({ x: origin.x, y: session.probeY + 0.6, z: origin.z, count: 14, speed: 5.0, colorHex: 0xf472b6 });

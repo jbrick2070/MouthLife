@@ -8,7 +8,7 @@
 // table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, DISCLOSE_DURATION_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED } from '../config/gameConfig';
+import { CELL_SIZE, DISCLOSE_DURATION_SEC, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
 import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage } from '../config/brushCoach';
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
@@ -3372,6 +3372,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       flossStrand.hide();
     }
 
+    const pourBlocked =
+      !inCab ||
+      !presenting ||
+      presentingAway ||
+      calibPending ||
+      overlay.isOpen ||
+      viewSwitch.switching ||
+      finaleSession.isActive ||
+      !session.isRunning() ||
+      toolTriggerHeld ||
+      routed.grab.stickHeld ||
+      routed.grab.leverHeld ||
+      gestures.floss.isPulling;
+    const pourFired = gestures.pour.step(
+      rawDt,
+      driveGestureHand,
+      toolGestureHand,
+      session.surgeMeter >= SURGE_MAX,
+      comfortPrefs.oneHanded,
+      pourBlocked,
+    );
+
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       while (gestures.brush.takeStroke()) {
@@ -3391,6 +3413,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
         inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff;
         clock.sample(inputSampleScratch);
+        if (pourFired) {
+          input.pressSurge();
+        }
         if (flossRes.event === 'fired') {
           input.fireFlossGesture();
           if (driveGestureHand.present && toolGestureHand.present) {

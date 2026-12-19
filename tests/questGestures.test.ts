@@ -1,4 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EventBus } from '../src/engine/EventBus';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
+import { WorldSession } from '../src/engine/sim/WorldSession';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import {
   createFlossPullResult,
   createGestureHand,
@@ -7,6 +12,7 @@ import {
   HAND_MEMORY_SEC,
   HandGestures,
   HandTrail,
+  PourTilt,
   StrokeBrush,
   writeGestureHand,
   writeGestureHead,
@@ -15,6 +21,7 @@ import {
 import { flossOffered } from '../src/quest/cockpit/reticle';
 import { FlossStrand } from '../src/quest/cockpit/flossStrand';
 import { QuestInput, XR_BUTTON } from '../src/quest/input/QuestInput';
+import { wireBursts } from '../src/quest/stage/bursts';
 import { resetTuning, TUNING } from '../src/quest/tuning';
 
 afterEach(() => {
@@ -572,5 +579,97 @@ describe('F3: Pull the floss (FlossPull, flossOffered, QuestInput latch, FlossSt
     expect(strand.isVisible).toBe(false);
     expect(strand.isSnapping).toBe(false);
     strand.dispose();
+  });
+});
+
+function tiltedHand(x: number, y: number, z: number, tiltDeg: number, present = true): GestureHand {
+  return { present, closed: false, x, y, z, tiltDeg };
+}
+
+describe('F4: Pour the rinse (PourTilt, QuestInput.pressSurge, side waves + calm end)', () => {
+  it('never fires when meter is empty, when blocked (scrub/stick/card), or when hands are too far apart', () => {
+    const pour = new PourTilt();
+    const a = tiltedHand(-0.08, -0.3, -0.35, 70);
+    const b = tiltedHand(0.08, -0.3, -0.35, 70);
+    // Empty meter over 1 s: never fires.
+    for (let i = 0; i < 72; i++) expect(pour.step(1 / 72, a, b, false, false, false)).toBe(false);
+    // Full meter, blocked (brushing / holding stick / card open): never fires.
+    for (let i = 0; i < 72; i++) expect(pour.step(1 / 72, a, b, true, false, true)).toBe(false);
+    // Full meter, unblocked, but hands 32 cm apart (> 25 cm): never fires.
+    const farA = tiltedHand(-0.16, -0.3, -0.35, 70);
+    const farB = tiltedHand(0.16, -0.3, -0.35, 70);
+    for (let i = 0; i < 72; i++) expect(pour.step(1 / 72, farA, farB, true, false, false)).toBe(false);
+  });
+
+  it('fires fireRinseRequested exactly once after 0.4 s tipped >= 60 deg, requiring a level pose to re-arm, and supports one-handed pour', () => {
+    const pour = new PourTilt();
+    const input = new QuestInput();
+    input.setView('cab');
+    const a = tiltedHand(-0.08, -0.3, -0.35, 68);
+    const b = tiltedHand(0.08, -0.3, -0.35, 65);
+    const dt = 1 / 72;
+    let fires = 0;
+    for (let i = 0; i < 60; i++) {
+      if (pour.step(dt, a, b, true, false, false)) {
+        fires++;
+        input.pressSurge();
+      }
+    }
+    expect(fires).toBe(1);
+    expect(input.command(1 / 60).fireRinseRequested).toBe(true);
+    expect(input.command(1 / 60).fireRinseRequested).toBe(false);
+
+    // Staying tipped does NOT fire again even over another full second.
+    for (let i = 0; i < 72; i++) {
+      expect(pour.step(dt, a, b, true, false, false)).toBe(false);
+    }
+
+    // Returning to a level pose re-arms cleanly, then tipping 0.4 s fires once more.
+    const levelA = tiltedHand(-0.08, -0.3, -0.35, 10);
+    const levelB = tiltedHand(0.08, -0.3, -0.35, 10);
+    expect(pour.step(dt, levelA, levelB, true, false, false)).toBe(false);
+    let secondFires = 0;
+    for (let i = 0; i < 40; i++) {
+      if (pour.step(dt, a, b, true, false, false)) secondFires++;
+    }
+    expect(secondFires).toBe(1);
+
+    // One-handed pour: single hand tipped >= 60 deg for 0.4 s fires once.
+    pour.reset();
+    const absent = tiltedHand(0, 0, 0, 0, false);
+    let oneHandFires = 0;
+    for (let i = 0; i < 45; i++) {
+      if (pour.step(dt, absent, b, true, true, false)) oneHandFires++;
+    }
+    expect(oneHandFires).toBe(1);
+  });
+
+  it('spawns flanking side waves and a slow calm-end burst on rinse:surged without growing the particle pool', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_1, createDefaultSave(), 'ARCADE');
+    const fx = new EntityBatchRenderer();
+    const poolBefore = (fx as unknown as { particles: unknown[] }).particles.length;
+    const spy = vi.spyOn(fx, 'spawnBurst');
+    const off = wireBursts(bus, fx, session);
+
+    bus.emit('rinse:surged', { origin: { x: 10, z: 16 }, cellsSealed: 10 });
+
+    expect(spy).toHaveBeenCalledTimes(4);
+    const calls = spy.mock.calls.map((c) => c[0]);
+    // Calm end burst: slow (0.8) and long (1.6).
+    const calm = calls.find((c) => c.speed === 0.8 && c.life === 1.6);
+    expect(calm).toBeDefined();
+    // Side waves offset cleanly to both left and right of origin.
+    const sideWaves = calls.filter((c) => c.speed === 4.8);
+    expect(sideWaves).toHaveLength(2);
+    expect(Math.hypot(sideWaves[0].x - sideWaves[1].x, sideWaves[0].z - sideWaves[1].z)).toBeGreaterThan(2.5);
+    // Particle pool never grows!
+    const poolAfter = (fx as unknown as { particles: unknown[] }).particles.length;
+    expect(poolAfter).toBe(poolBefore);
+
+    off();
+    spy.mockRestore();
+    fx.dispose();
   });
 });
