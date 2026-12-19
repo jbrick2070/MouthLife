@@ -131,8 +131,15 @@ export function* pictureSteps(renderer: THREE.WebGLRenderer, picture: THREE.Text
   const gl = renderer.getContext() as WebGL2RenderingContext;
   let whole = false;
   try {
-    picture.source.dataReady = false; // room on the GPU, nothing in it yet
-    renderer.initTexture(picture);
+    // Room on this renderer's GPU, nothing in it yet. Said for this one call only: the ending has a renderer of its
+    // own, and if it starts while the bands are on their way, it would take the picture as empty and keep it (black
+    // buildings to the end of the show).
+    picture.source.dataReady = false;
+    try {
+      renderer.initTexture(picture);
+    } finally {
+      picture.source.dataReady = true;
+    }
     const store = held().__webglTexture;
     for (let y = 0; y < height; y += PICTURE_BAND_ROWS) {
       yield;
@@ -149,7 +156,6 @@ export function* pictureSteps(renderer: THREE.WebGLRenderer, picture: THREE.Text
     }
     whole = true;
   } finally {
-    picture.source.dataReady = true;
     if (!whole) picture.needsUpdate = true;
   }
 }

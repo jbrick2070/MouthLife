@@ -82,6 +82,20 @@ describe('a picture on its way to the GPU', () => {
     }
   });
 
+  it('is never an empty picture for the ending, which has a renderer of its own and may start half-way', () => {
+    const stage = fakeRenderer();
+    const ending = fakeRenderer();
+    const t = pictureOf(512, PICTURE_BAND_ROWS * 4);
+    const job = pictureSteps(stage.renderer, t);
+    while (!job.next().done) {
+      ending.forget();
+      ending.renderer.initTexture(t);
+      expect(ending.log.at(-1)).toBe('whole');
+    }
+    expect(ending.log.length).toBeGreaterThan(3);
+    expect(stage.log.filter((step) => step === 'room' || step === 'whole')).toEqual(['room']);
+  });
+
   it('is sent at once when it is small, too large for the device, or no decoded picture', () => {
     for (const t of [pictureOf(64, 64), pictureOf(8192, 8192), new THREE.DataTexture(new Uint8Array(4), 1, 1)]) {
       t.needsUpdate = true;
