@@ -191,9 +191,9 @@ export function ringOutPiece(k: number, t: number, out: DriftPiece): DriftPiece 
   return out;
 }
 
-/** A ring piece fades as the camera comes near, so none fills the screen in the dive. */
-export function nearFade(p: DriftPiece, camera: { x: number; y: number; z: number }): number {
-  return smooth01((Math.hypot(p.x - camera.x, p.y - camera.y, p.z - camera.z) - 1.5) / 2.5);
+/** A piece fades as the camera comes near (gone at `gone`, whole `over` further off), so none fills the screen. */
+export function nearFade(p: DriftPiece, camera: { x: number; y: number; z: number }, gone = 1.5, over = 2.5): number {
+  return smooth01((Math.hypot(p.x - camera.x, p.y - camera.y, p.z - camera.z) - gone) / over);
 }
 
 // ---------------------------------------------------------------------------------- drawing
@@ -226,7 +226,8 @@ const PIECE_FRAG = /* glsl */ `
   varying float vAlpha;
   void main() {
     vec4 tex = texture2D(uSheet, vUv);
-    float a = tex.a * vAlpha;
+    // The Apple app mixes a half-seen piece with the night sky in light, a browser in screen colours, which is far darker.
+    float a = tex.a * pow(vAlpha, 0.4545);
     if (a < 0.004) discard;
     #ifdef ON_WATER
       // lying in the dusk, a little darker than the ones in the air
@@ -434,8 +435,8 @@ export class FinaleDrift {
     const { sky, sides } = finaleDriftAlphas(t, reducedMotion, this.alphas);
     if (this.air) {
       this.air.begin();
-      this.scatter(DRIFT_SKY, 0, sky, t, reducedMotion);
-      this.scatter(DRIFT_SIDES, DRIFT_SKY.length, sides, t, reducedMotion);
+      this.scatter(DRIFT_SKY, 0, sky, t, reducedMotion, camera);
+      this.scatter(DRIFT_SIDES, DRIFT_SKY.length, sides, t, reducedMotion, camera);
       // the ring is a still cross-fade under Reduce Motion, and nothing spirals
       if (!reducedMotion && t >= RING_IN.from) {
         for (let k = 0; k < RING_IN.count; k++) if (ringInPiece(k, t, p).alpha > 0) this.air.add(p, nearFade(p, camera));
@@ -462,13 +463,16 @@ export class FinaleDrift {
     this.root.visible = this.mist.visible || !!this.air?.mesh.visible || !!this.next?.mesh.visible;
   }
 
-  private scatter(boxes: readonly DriftBox[], seed: number, alpha: number, t: number, reducedMotion: boolean): void {
+  private scatter(boxes: readonly DriftBox[], seed: number, alpha: number, t: number, reducedMotion: boolean, camera: { x: number; y: number; z: number }): void {
     if (!this.air || alpha <= 0.01) return;
     const p = this.piece;
     for (let b = 0; b < boxes.length; b++) {
       const n = driftCount(boxes[b], this.density, reducedMotion);
       for (let k = 0; k < n; k++) {
-        this.air.add(reducedMotion ? stillPiece(boxes[b], seed + b, k, p) : fallingPiece(boxes[b], seed + b, k, t, p), alpha);
+        if (reducedMotion) stillPiece(boxes[b], seed + b, k, p);
+        else fallingPiece(boxes[b], seed + b, k, t, p);
+        // the hero shot flies through them: one right at the lens would cover the fireworks
+        this.air.add(p, alpha * nearFade(p, camera, 5, 5));
       }
     }
   }

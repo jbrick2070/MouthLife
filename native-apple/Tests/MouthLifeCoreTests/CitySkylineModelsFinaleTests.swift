@@ -56,6 +56,12 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
         XCTAssertEqual(FinaleBalloonShape.corners().count, 694 * 3)
     }
 
+    /// The same number as the web edition's shape (tests/finaleModels.test.ts reads it from here).
+    func testAccrasMountainsHaveTheWebEditionsShape() {
+        XCTAssertEqual(FinaleRange.checksum(), 3683043.0918975, accuracy: 1e-2)
+        XCTAssertLessThan(FinaleRange.corners().count / 3, 2_200)
+    }
+
     /// The tallest drawing piece (the drawing's y) the plan's models replace.
     private func tallestReplaced(_ plan: SkylineModelPlan, host: String) throws -> Double {
         let art = try XCTUnwrap(CitySkyline.art(forHost: host))

@@ -636,10 +636,11 @@ of the buildings, the fireworks" and the other graphics "big and improved", on a
 - **Earth** under Station Aurora (`FinaleEarth.swift`, `AppleModels/earth.jpg`), **trees** along Toronto's and Accra's
   waterfront (`FinaleRoadside`), a round **sun** (`FinaleSun`), **hot-air balloons** (`FinaleBalloonShape`); Toronto's far-off
   slabs, the station's bent aurora lines and Accra's flat balloon are left out of the ending.
-- **Triangles** (whole screen, owner's iPhone 16 Pro, top tier, at 3 / 11 / 15.5 / 23 s): Toronto 144,000 / 126,000 /
+- **Accra's mountains** are 3D (`FinaleRange`): Pikes Peak between two lower peaks, with snow, forest, pines, the cog railway
+  and the summit house, in place of the drawn ones.
+- **Triangles** (whole screen, owner's iPhone 16 Pro, top tier, before the mountains' 1,900, at 3 / 11 / 15.5 / 23 s): Toronto 144,000 / 126,000 /
   69,000 / 121,000, Accra 97,000 / 77,000 / 49,000 / 101,000. Toronto's first seconds are over the 120,000 budget because of
   the 15 full trees (27,000); kept, since New Orleans' burst already is 164,000 and nothing ran late.
-- **Frame times** (same phone, `--frame-log`, whole endings of Toronto, Accra and Station Aurora, before the balloons'
-  new shape): 60 fps, late frames only as the show starts and at the hand-back at 30.2 s, as before. The first Toronto
+- **Frame times** (same phone, `--frame-log`, whole endings of Toronto, Accra and Station Aurora): 60 fps, late frames only as the show starts and at the hand-back at 30.2 s, as before. The first Toronto
   run after the install had one more, 133 ms at 22.2 s; the second did not.
 - **Not measured**: a medium-tier phone, an iPad, the Mac.

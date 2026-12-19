@@ -111,9 +111,14 @@ fireworks, on every platform. Web, Android, Windows and the Apple apps share the
 - **What the camera now comes close to**: a real curved Earth under Station Aurora (`finaleEarth.ts`; an invented coast, by
   Gemini through agy), 3D maples and palms along the waterfront, a round sun that brightens softly, hot-air balloons with
   gores, ropes and a basket (`finaleBalloon.ts`), and no more bare slabs behind Toronto.
-- **Measured** on the Pixel 8a at top quality, from 8 to 20 s: 111 to 117 frames a second in Toronto, 118 in Accra, 119 at
-  the station. The pause as an ending starts is as long as before. Toronto's trees are 34,000 triangles, Accra's 30,000.
-- Still flat drawings: Accra's mountains, pines and cog railway, and some low houses in New Orleans and Tokyo.
+- **Accra's mountains** are 3D too (`finaleRange.ts`): Pikes Peak between two lower peaks, with snow, forest, pines, the cog
+  railway and the summit house.
+- **The drifting leaves, beads, petals and kente** were far darker than on an iPhone: a browser mixes half-seen pictures in
+  screen colours, the Apple app in light. They now match, and a piece fades before it reaches the lens.
+- **Measured** on the Pixel 8a at top quality, from 8 to 20 s: 111 to 118 frames a second in Toronto, 108 to 118 in Accra,
+  119 at the station. The pause as an ending starts (0.7 to 1.2 s) is as long as before. Toronto's trees are 34,000
+  triangles, Accra's 30,000.
+- Still flat drawings: some low houses in New Orleans and some office blocks in Tokyo.
 
 ## 4. Limits
 

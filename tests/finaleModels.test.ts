@@ -39,6 +39,7 @@ import {
   type DriftPiece,
 } from '../src/engine/render/models/finaleDrift';
 import { BALLOON_PROFILE, finaleBalloonGeometry, finaleBalloonShape } from '../src/engine/render/models/finaleBalloon';
+import { finaleRangeCorners } from '../src/engine/render/models/finaleRange';
 import { FINALE_EARTH, finaleEarthGeometry } from '../src/engine/render/models/finaleEarth';
 import { driftNextCity, driftSheetNow, finaleEarthNow } from '../src/engine/render/models/finaleDriftArt';
 import { finaleShip, shipPictures } from '../src/engine/render/models/finaleShip';
@@ -177,6 +178,27 @@ describe('what the hero shot comes close to', () => {
     }
     const geometry = finaleBalloonGeometry(0xf43f5e, 0xfde047);
     expect(geometry.getAttribute('color').count).toBe(shape.length);
+  });
+
+  it("the mountains have the Apple app's shape, stand behind the skyline and come out of the water", () => {
+    const corners = finaleRangeCorners();
+    let sum = 0;
+    corners.forEach((c, i) => {
+      sum += ((i % 97) + 1) * (0.1 * c.x + c.y + 2 * c.back + 3 * c.shade + (c.color % 251) / 251 + (c.light ? 1 : 0));
+      expect(Number.isFinite(c.x + c.y + c.back)).toBe(true);
+      expect(c.y).toBeGreaterThanOrEqual(-0.05 - 1e-9);
+      expect(c.shade).toBeGreaterThanOrEqual(0.4);
+      expect(c.shade).toBeLessThanOrEqual(1.04 + 1e-9);
+      expect(c.back).toBeGreaterThan(0);
+    });
+    const swiftTest = readFileSync('native-apple/Tests/MouthLifeCoreTests/CitySkylineModelsFinaleTests.swift', 'utf8');
+    expect(sum).toBeCloseTo(Number(swiftTest.match(/FinaleRange\.checksum\(\), (-?[\d.]+)/)![1]), 2);
+    expect(corners.length / 3).toBeLessThan(2_200);
+    // its left and right ends come down to the water
+    expect(corners.filter((c) => c.x < 40.2 || c.x > 70.3).every((c) => c.y < 0.6)).toBe(true);
+    // nothing of the drawing's own mountains is left beside them
+    const { skyline } = cityArtForHost('accra')!;
+    expect(drawnBesideModels(skyline, CITY_SKYLINE_MODELS.accra).filter((p) => p.group === 0 && p.topColor === null && Math.min(...p.tris.filter((_, i) => i % 2 === 0)) > 49)).toHaveLength(0);
   });
 
   it('the sun is round: no corner of its edge is off the circle, and its middle is the lightest', () => {
@@ -464,6 +486,8 @@ describe('the drift', () => {
     }
     expect(nearFade({ ...p, x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 })).toBe(0);
     expect(nearFade({ ...p, x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 5 })).toBe(1);
+    expect(nearFade({ ...p, x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 5 }, 5, 5)).toBe(0);
+    expect(nearFade({ ...p, x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 10 }, 5, 5)).toBe(1);
   });
 
   it('the next city is the first still to clean, this one counted', () => {

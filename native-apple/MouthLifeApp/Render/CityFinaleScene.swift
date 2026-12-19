@@ -1981,6 +1981,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 }
             }
         }
+        if modelPlan?.finaleRange == true {
+            for c in FinaleRange.corners() {
+                put(&solid, Finale3D.skylineWorld(c.x, c.y, 0, back: c.back), color: FinaleLook.linear(c.colorHex), light: c.light, cx: c.x, shade: Float(c.shade))
+            }
+        }
         let sun = modelPlan?.finaleSun
         var sunUp = false
         for piece in drawn {

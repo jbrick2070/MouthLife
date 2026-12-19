@@ -36,7 +36,11 @@ extension CitySkylineModels {
         replacedGroups: [1, 2, 3, 4, 5],
         backdropShift: SIMD3<Double>(0, -1.6, -5.4),
         leanDeg: 0,
-        finaleLeftOutGroups: [9],
+        finaleLeftOutBoxes: [
+            SkylineDrawingBox(40.4, 0, 69.9, 6.7)
+        ],
+        finaleLeftOutGroups: [6, 9],
+        finaleRange: true,
         finaleRoadside: FinaleRoadside(box: SkylineDrawingBox(-2.1, 0, 2.1, 3.3), model: "ac_palm", size: 3, x: 0),
         finaleSun: FinaleSun(box: SkylineDrawingBox(0.2, 0.25, 7.8, 4.1), x: 4, y: 0.3, radius: 3.7)
     )

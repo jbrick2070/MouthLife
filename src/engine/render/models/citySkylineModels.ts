@@ -55,6 +55,8 @@ export interface SkylineModelPlan {
   readonly finaleEarthBox?: SkylineDrawingBox;
   /** What stands along the ending's waterfront instead of the pieces of the drawn roadside prop inside `box`. */
   readonly finaleRoadside?: FinaleRoadside;
+  /** The ending has 3D mountains (`finaleRange.ts`) in place of the drawn ones. */
+  readonly finaleRange?: boolean;
   /** The ending's sun: round and glowing, in place of the drawing's (whose straight edges show this close). */
   readonly finaleSun?: FinaleSun;
 }
@@ -228,7 +230,9 @@ const ACCRA: SkylineModelPlan = {
   leanDeg: 0,
   finaleRoadside: { box: [-2.1, 0, 2.1, 3.3], model: 'ac_palm', size: 3, x: 0 },
   finaleSun: { box: [0.2, 0.25, 7.8, 4.1], x: 4, y: 0.3, radius: 3.7 },
-  finaleLeftOutGroups: [9],
+  finaleLeftOutBoxes: [[40.4, 0, 69.9, 6.7]],
+  finaleLeftOutGroups: [6, 9],
+  finaleRange: true,
 };
 
 const ORBIT_AURORA: SkylineModelPlan = {

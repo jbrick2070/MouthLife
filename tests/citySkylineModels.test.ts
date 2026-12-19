@@ -68,6 +68,7 @@ function swiftPlan(host: string) {
     leftOutGroups: nums(text.match(/finaleLeftOutGroups: \[([^\]]*)\]/)?.[1] ?? '').filter(Boolean),
     earthBox: boxesIn(text.match(/finaleEarthBox: (.*)/)?.[1] ?? '')[0] ?? null,
     roadside: roadsideIn(text.match(/finaleRoadside: FinaleRoadside\((.*)\)/)?.[1]),
+    range: /finaleRange: true/.test(text),
     sun: sunIn(text.match(/finaleSun: FinaleSun\((.*)\)/)?.[1]),
     groups: nums(text.match(/replacedGroups: \[([^\]]*)\]/)![1]),
     shift: nums(text.match(/backdropShift: SIMD3<Double>\(([^)]*)\)/)![1]),
@@ -100,6 +101,7 @@ describe('the 3D skylines', () => {
       expect(plan.finaleEarthBox ?? null).toEqual(swift.earthBox);
       expect(plan.finaleRoadside ?? null).toEqual(swift.roadside);
       expect(plan.finaleSun ?? null).toEqual(swift.sun);
+      expect(plan.finaleRange ?? false).toBe(swift.range);
       expect([...plan.backdropShift]).toEqual(swift.shift);
       expect(plan.leanDeg).toBe(swift.lean);
       expect(plan.floats ?? false).toBe(swift.floats);

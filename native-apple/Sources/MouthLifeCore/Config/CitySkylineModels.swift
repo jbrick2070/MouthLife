@@ -87,6 +87,8 @@ public struct SkylineModelPlan: Equatable, Sendable {
     public var finaleLeftOutGroups: Set<Int> = []
     /// Left out of the ending when the real Earth is there (`FinaleEarth`).
     public var finaleEarthBox: SkylineDrawingBox?
+    /// The ending has 3D mountains (`FinaleRange`) in place of the drawn ones.
+    public var finaleRange: Bool = false
     /// What stands along the ending's waterfront instead of the drawn roadside prop.
     public var finaleRoadside: FinaleRoadside?
     /// The ending's sun: round and glowing, in place of the drawing's (whose straight edges show this close).

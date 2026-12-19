@@ -118,6 +118,7 @@ import {
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
 import { GlowPass } from './GlowPass';
+import { finaleRangeCorners } from './models/finaleRange';
 import { finaleBalloonGeometry } from './models/finaleBalloon';
 import { FinaleCityModels, drawnBesideModels, drawnRoadside, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
 import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, finaleSunCorners, isPieceInside, type FinaleSun } from './models/citySkylineModels';
@@ -379,6 +380,7 @@ class CityRelief {
       for (const piece of run) this.addPiece(target, piece, kind, cx, origin);
       run = [];
     };
+    if (stand?.plan.finaleRange) this.addRange(still.solid);
     const sun = stand?.plan.finaleSun;
     let sunUp = false;
     for (const piece of stand ? drawnBesideModels(art.skyline, stand.plan, !!stand.earth) : art.skyline) {
@@ -503,6 +505,18 @@ class CityRelief {
   }
 
   /** One roadside prop, standing at panorama x `x`, `row` units in front of the skyline. */
+  private addRange(b: ReliefBucket): void {
+    for (const { x, y, back, color, shade, light } of finaleRangeCorners()) {
+      const c = hexColor(color);
+      b.pos.push(...skylineWorld(x, y, 0, back));
+      b.col.push(c.r, c.g, c.b);
+      b.kind.push(light ? 1 : 0);
+      b.cx.push(x);
+      b.shade.push(shade);
+      b.alpha.push(1);
+    }
+  }
+
   private addSun(b: ReliefBucket, sun: FinaleSun, order: number): void {
     for (const { x, y, color } of finaleSunCorners(sun)) {
       const c = hexColor(color);
@@ -1690,6 +1704,10 @@ export class FinaleStage3D {
     this.beads.frustumCulled = false;
     this.scene.add(this.beads);
     const cloth = new THREE.MeshStandardMaterial({ roughness: 0.6, vertexColors: true, side: THREE.DoubleSide });
+    // lit a little from inside, by its burner
+    cloth.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor * 0.35;');
+    };
     this.track(cloth);
     // late in their flight all of them are up
     for (const { color, color2 } of finaleBalloons(60)) {
