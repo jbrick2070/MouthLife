@@ -14,6 +14,7 @@ import type { SoundEngine } from '../../engine/audio/SoundEngine';
 import type { CabAudioController } from '../cabAudio';
 import { loadFinaleViewMode, saveFinaleViewMode } from '../comfortPrefs';
 import type { QuestHaptics } from '../haptics';
+import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
 import type { OverlayCard } from '../panel/OverlayCard';
 import { VICTORY_SHOW_DELAY_SEC } from '../panel/victoryModel';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
@@ -54,6 +55,7 @@ export interface FinaleSessionDeps {
   haptics: QuestHaptics;
   isReducedMotion: () => boolean;
   isPassthrough: () => boolean;
+  getControlNames?: () => ControlNames;
   onEnterSanctuary: () => void;
   onExitSanctuary: () => void;
   onViewModeChange?: () => void;
@@ -589,14 +591,15 @@ export class FinaleSession {
     plaques.placeHud(this.anchorX, this.anchorY, this.anchorZ, this.anchorYaw, 2.4);
     // The take-off line is the one thing to read before the flight: it stands larger.
     plaques.hudMesh.scale.setScalar(f.waiting ? 1.7 : 1.2);
+    const ctrlNames = this.deps.getControlNames ? this.deps.getControlNames() : DEFAULT_CONTROL_NAMES;
     if (ending && !f.waiting) {
       const pose = endingHudPose(f.partT, reduced, this.finishes.every((x) => x === 'pristine'));
-      plaques.updateEndingHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, pose);
+      plaques.updateEndingHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, pose, ctrlNames);
       // The thanks move up, off the tooth's face.
       plaques.hudMesh.position.y += 0.45 * pose.faceAlpha;
       ride.hug(pose.faceAlpha, this.rideClock, plaques.faceMesh, reduced);
     } else {
-      plaques.updateCityHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, f.waiting);
+      plaques.updateCityHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, f.waiting, ctrlNames);
     }
     if (!ctx.presenting) this.placeRidePreview();
     const eye = ctx.presenting && ctx.viewer ? ctx.viewer : this.previewCam.position;

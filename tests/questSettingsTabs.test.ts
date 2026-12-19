@@ -283,6 +283,8 @@ describe('C4: Four-tab Settings card geometry, Quality scales, live wiring, and 
     const html = readFileSync(join(__dirname, '..', 'quest.html'), 'utf8');
     const requiredIds = [
       'quest-city',
+      'quest-hand',
+      'quest-one-handed',
       'quest-full-speed',
       'quest-speed',
       'quest-quality',
@@ -305,6 +307,8 @@ describe('C4: Four-tab Settings card geometry, Quality scales, live wiring, and 
       expect(html).toContain(`id="${id}"`);
     }
     const selectors = new Set(QUEST_PAGE_TEXT.map((e) => e.selector));
+    expect(selectors.has('#quest-hand-label')).toBe(true);
+    expect(selectors.has('#quest-one-handed')).toBe(true);
     expect(selectors.has('#quest-full-speed-label')).toBe(true);
     expect(selectors.has('#quest-quality-label')).toBe(true);
     expect(selectors.has('#quest-vignette-label')).toBe(true);

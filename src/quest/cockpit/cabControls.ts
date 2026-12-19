@@ -105,23 +105,23 @@ function mergeParts(parts: { geometry: THREE.BufferGeometry; color: number }[]):
   return merged;
 }
 
-/** The stick, pivot at the origin: its shaft, knob and the left glove on the knob. */
-export function stickGeometry(): THREE.BufferGeometry {
+/** The stick, pivot at the origin: its shaft, knob and a glove on the knob (`inner`: +1 left hand, -1 right hand). */
+export function stickGeometry(inner: 1 | -1 = 1): THREE.BufferGeometry {
   const knob = new THREE.Vector3(0, 0.105, 0);
   return mergeParts([
     { geometry: new THREE.CylinderGeometry(0.009, 0.012, 0.1, 10).translate(0, 0.05, 0), color: HYDRA_COLORS.strut },
     { geometry: new THREE.SphereGeometry(0.02, 12, 8).translate(knob.x, knob.y, knob.z), color: HYDRA_COLORS.hull },
-    ...gloveGeometry(knob.clone().add(new THREE.Vector3(0, 0.012, 0)), 1).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
+    ...gloveGeometry(knob.clone().add(new THREE.Vector3(0, 0.012, 0)), inner).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
   ]);
 }
 
-/** The lever, pivot at the origin: its arm, the handle across its top and the right glove on the handle. */
-export function leverGeometry(): THREE.BufferGeometry {
+/** The lever, pivot at the origin: its arm, the handle across its top and a glove on the handle (`inner`: -1 right hand, +1 left hand). */
+export function leverGeometry(inner: 1 | -1 = -1): THREE.BufferGeometry {
   const top = new THREE.Vector3(0, 0.12, 0);
   return mergeParts([
     { geometry: new THREE.CylinderGeometry(0.008, 0.011, 0.12, 10).translate(0, 0.06, 0), color: HYDRA_COLORS.trim },
     { geometry: new THREE.CylinderGeometry(0.012, 0.012, 0.07, 12).rotateZ(Math.PI / 2).translate(top.x, top.y, top.z), color: HYDRA_COLORS.hull },
-    ...gloveGeometry(top.clone().add(new THREE.Vector3(0, 0.01, 0)), -1).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
+    ...gloveGeometry(top.clone().add(new THREE.Vector3(0, 0.01, 0)), inner).map((geometry) => ({ geometry, color: GLOVE_COLOR })),
   ]);
 }
 
@@ -140,14 +140,15 @@ export class CabControls {
   private readonly tiltNow = { rx: 0, rz: 0 };
   private pull = 0;
   private rattleRad = 0;
+  private leftHanded = false;
   private disposed = false;
 
   /** `material`: the shell's rubber paint (vertex colours); shared, so the paint disposes it. */
   constructor(material: THREE.Material, renderOrder = -10) {
     this.group.name = 'cab-controls';
-    this.stick = new THREE.Mesh(stickGeometry(), material);
+    this.stick = new THREE.Mesh(stickGeometry(1), material);
     this.stick.name = 'cab-stick';
-    this.lever = new THREE.Mesh(leverGeometry(), material);
+    this.lever = new THREE.Mesh(leverGeometry(-1), material);
     this.lever.name = 'cab-lever';
     const S = CONTROLS.stick;
     const L = CONTROLS.lever;
@@ -159,6 +160,29 @@ export class CabControls {
       this.group.add(m);
     }
     this.apply();
+  }
+
+  get isLeftHanded(): boolean {
+    return this.leftHanded;
+  }
+
+  /**
+   * Swaps the drawn stick and scrub lever between left and right shelf posts and mirrors their gloves
+   * so thumbs stay on the inner side (`CONTROLS` itself does not change).
+   */
+  setHanded(left: boolean): void {
+    if (this.disposed || left === this.leftHanded) return;
+    this.leftHanded = left;
+    const S = left ? CONTROLS.lever : CONTROLS.stick;
+    const L = left ? CONTROLS.stick : CONTROLS.lever;
+    this.stick.position.set(S.x, S.y, S.z);
+    this.lever.position.set(L.x, L.y, L.z);
+    const oldStick = this.stick.geometry;
+    const oldLever = this.lever.geometry;
+    this.stick.geometry = stickGeometry(left ? -1 : 1);
+    this.lever.geometry = leverGeometry(left ? 1 : -1);
+    oldStick.dispose();
+    oldLever.dispose();
   }
 
   /**

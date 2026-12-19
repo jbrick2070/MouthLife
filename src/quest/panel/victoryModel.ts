@@ -7,6 +7,7 @@ import { HOST_CITIES, getHistoryNoteById } from '../../config/hostsAndHistory';
 import { molarFinishForGrade, type MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { cityThemeForWorld } from '../finale/cityThemes';
+import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
 import { TUNING } from '../tuning';
 import {
@@ -293,6 +294,7 @@ export function buildVictoryViewModel(
   allowViewToggle: boolean,
   finishes?: readonly MolarFinish[],
   canWatchFinale = false,
+  controls: ControlNames = DEFAULT_CONTROL_NAMES,
 ): VictoryViewModel {
   const { breakdown, mode, won } = report;
   const g = gradeDisplay(breakdown.grade, won, mode);
@@ -380,7 +382,7 @@ export function buildVictoryViewModel(
     primaryButton = {
       id: 'primary',
       label: 'Next city',
-      hint: 'A',
+      hint: controls.confirm,
       primary: true,
       action: { kind: 'city', cityId: nextCity.id },
     };
@@ -388,7 +390,7 @@ export function buildVictoryViewModel(
     primaryButton = {
       id: 'primary',
       label: 'Try Pulp Rescue',
-      hint: 'A',
+      hint: controls.confirm,
       primary: true,
       action: { kind: 'city', cityId: pulpCity.id },
     };
@@ -396,7 +398,7 @@ export function buildVictoryViewModel(
     primaryButton = {
       id: 'primary',
       label: 'Try again',
-      hint: 'A',
+      hint: controls.confirm,
       primary: true,
       action: { kind: 'replay' },
     };
@@ -404,7 +406,7 @@ export function buildVictoryViewModel(
     primaryButton = {
       id: 'primary',
       label: 'All cities',
-      hint: 'A',
+      hint: controls.confirm,
       primary: true,
       action: { kind: 'openCities' },
     };
@@ -412,7 +414,7 @@ export function buildVictoryViewModel(
     primaryButton = {
       id: 'primary',
       label: 'Play Again',
-      hint: 'A',
+      hint: controls.confirm,
       primary: true,
       action: { kind: 'replay' },
     };
@@ -423,14 +425,14 @@ export function buildVictoryViewModel(
     {
       id: 'secondary',
       label: 'Replay',
-      hint: 'A',
+      hint: controls.confirm,
       primary: false,
       action: { kind: 'replay' },
     },
     {
       id: 'more',
       label: 'More',
-      hint: 'A',
+      hint: controls.confirm,
       primary: false,
       action: { kind: 'openMore' },
     },
@@ -442,7 +444,7 @@ export function buildVictoryViewModel(
     moreButtons.push({
       id: 'finale',
       label: 'Watch the flight again',
-      hint: 'X',
+      hint: controls.views,
       primary: false,
       action: { kind: 'watchFinale', ending: report.campaignMastered },
     });
@@ -451,7 +453,7 @@ export function buildVictoryViewModel(
     moreButtons.push({
       id: 'cities',
       label: 'All cities',
-      hint: 'A',
+      hint: controls.confirm,
       primary: false,
       action: { kind: 'openCities' },
     });
@@ -460,7 +462,7 @@ export function buildVictoryViewModel(
     moreButtons.push({
       id: 'view',
       label: inCab ? 'Map Room' : 'Back to Cab',
-      hint: 'Y',
+      hint: controls.map,
       primary: false,
       action: { kind: 'toggleView' },
     });
@@ -468,7 +470,7 @@ export function buildVictoryViewModel(
   moreButtons.push({
     id: 'back',
     label: 'Back',
-    hint: 'B',
+    hint: controls.back,
     primary: false,
     action: { kind: 'closeMore' },
   });
@@ -539,7 +541,7 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
       {
         id: 'hand',
         label: 'Hand',
-        wired: false, // wired in D1
+        wired: true,
         value: (ctx) => handPrefLabel(ctx.comfort.hand),
         apply: (s) => ({
           ...normalizeMutationBase(s),
@@ -550,7 +552,7 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
       {
         id: 'oneHanded',
         label: 'One-handed',
-        wired: false, // wired in D1
+        wired: true,
         value: (ctx) => (ctx.comfort.oneHanded ? 'On' : 'Off'),
         apply: (s) => ({
           ...normalizeMutationBase(s),

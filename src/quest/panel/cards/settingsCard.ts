@@ -5,6 +5,7 @@
 
 import type { TextSizePref } from '../../comfortPrefs';
 import { vrT } from '../../i18n/vrText';
+import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../../input/controlLabels';
 import {
   canvasTextMeasure,
   drawCardShell,
@@ -36,6 +37,7 @@ export interface SettingsCardRenderInput {
   readonly selectedIndex: number;
   readonly textSize: TextSizePref;
   readonly highContrast: boolean;
+  readonly controlNames?: ControlNames;
 }
 
 /**
@@ -111,10 +113,12 @@ export function drawSettingsCard(
     });
   }
 
+  const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
+
   // Draw top-right Back button (rowCount + 4).
   const backIdx = rowCount + SETTINGS_TABS.length;
   drawUiButton(g, rects[backIdx], palette, {
-    label: vrT('Back  [B]'),
+    label: vrT('Back  [{0}]', names.back),
     variant: 'secondary',
     focused: selectedIndex === backIdx,
     textSize,
@@ -123,7 +127,7 @@ export function drawSettingsCard(
 
   const footerRect: UiRect = { x: 60, y: 998, w: UI_CARD.px - 120, h: 56 };
   const footerFit = fitText(
-    vrT('Stick Left / Right: Tab   •   Point + Trigger or Stick + A: Change   •   B: Back'),
+    vrT('Stick Left / Right: Tab   •   Point + Trigger or Stick + {0}: Change   •   {1}: Back', names.confirm, names.back),
     footerRect,
     { sizePx: UI_TYPE.small, textSize, weight: 600 },
     measure,

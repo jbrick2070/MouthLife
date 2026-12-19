@@ -6,6 +6,7 @@
 
 import type { TextSizePref } from '../../comfortPrefs';
 import { vrT } from '../../i18n/vrText';
+import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../../input/controlLabels';
 import {
   canvasTextMeasure,
   compositeOver,
@@ -45,6 +46,7 @@ export interface VictoryCardRenderInput {
   readonly textSize: TextSizePref;
   readonly highContrast: boolean;
   readonly timerLine?: string | null;
+  readonly controlNames?: ControlNames;
 }
 
 const VIEW_TAB_AREA: UiRect = { x: 60, y: 176, w: UI_CARD.px - 120, h: 96 };
@@ -508,9 +510,10 @@ export function drawVictoryCard(
       });
     }
 
+    const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
     const footerRect: UiRect = { x: 60, y: 984, w: UI_CARD.px - 120, h: 64 };
     const footerFit = fitText(
-      vrT('A or Trigger to choose  •  B to go Back'),
+      vrT('{0} or Trigger to choose  •  {1} to go Back', names.confirm, names.back),
       footerRect,
       { sizePx: UI_TYPE.small, textSize, weight: 600 },
       measure,

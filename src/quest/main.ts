@@ -61,6 +61,7 @@ import {
   type FinaleViewMode,
   type FullSpeedPref,
   type GlassPref,
+  type HandPref,
   type LanguagePref,
   type QualityPref,
   type QuestComfortPrefs,
@@ -74,7 +75,8 @@ import { headRightInCartridge, worldRightOf } from './input/aim';
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
-import { FIRST_RUN_PAUSE_LINE, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
+import { firstRunPauseLine, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
+import { controlNames, formatFirstRunPauseLine, type ControlNames } from './input/controlLabels';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
 import { buildMadeWorld, TABLE } from './madeWorld';
@@ -320,8 +322,8 @@ export interface QuestTestHook {
   readonly dash: QuestDashState | null;
   /** Test only: puts HYDRA-1 at (x, z) facing `headingRad` with the cab seated there facing the same way. */
   placeCab(x: number, z: number, headingRad: number): void;
-  /** Test only: the comfort options (glass, base speed, snap angle, metres per unit) and the graphics settings. */
-  setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; metresPerUnit?: number } & Partial<QuestGraphics>): void;
+  /** Test only: the comfort options (glass, base speed, snap angle, metres per unit, handedness, one-handed) and the graphics settings. */
+  setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; turnMode?: TurnMode; metresPerUnit?: number; hand?: HandPref; oneHanded?: boolean } & Partial<QuestGraphics>): void;
   /** The rig's yaw (0 at the table; the cab's turn in the cab). */
   readonly rigYaw: number;
   /** Cab-frame points (metres, the calibrated eye at the origin, forward −z) in cartridge units. */
@@ -938,6 +940,8 @@ const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputEle
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
 const turnSelect = document.getElementById('quest-turn') as HTMLSelectElement | null;
 const speedSelect = document.getElementById('quest-speed') as HTMLSelectElement | null;
+const handSelect = document.getElementById('quest-hand') as HTMLSelectElement | null;
+const oneHandedBtn = document.getElementById('quest-one-handed') as HTMLButtonElement | null;
 const fullSpeedSelect = document.getElementById('quest-full-speed') as HTMLSelectElement | null;
 const qualitySelect = document.getElementById('quest-quality') as HTMLSelectElement | null;
 const vignetteSelect = document.getElementById('quest-vignette') as HTMLSelectElement | null;
@@ -988,6 +992,11 @@ function syncEndingControl(): void {
 }
 
 function syncComfortControls(): void {
+  if (handSelect) handSelect.value = comfortPrefs.hand;
+  if (oneHandedBtn) {
+    oneHandedBtn.textContent = vrT(comfortPrefs.oneHanded ? 'One-handed: On' : 'One-handed: Off');
+    oneHandedBtn.setAttribute('aria-pressed', String(comfortPrefs.oneHanded));
+  }
   if (turnSelect) turnSelect.value = comfortPrefs.turnMode;
   if (speedSelect) speedSelect.value = comfortPrefs.speed;
   if (fullSpeedSelect) fullSpeedSelect.value = comfortPrefs.fullSpeed;
@@ -1074,9 +1083,18 @@ eraseBtn?.addEventListener('click', () => {
 /** The run's fixed-step clock and its input, paused and resumed together. */
 const clock = new PlayClock();
 const input = clock.input;
+const inputRouter = new InputRouter();
+inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
 input.drive.base = comfortPrefs.speed;
 input.turnMode = comfortPrefs.turnMode;
-input.setFullSpeedMode(comfortPrefs.fullSpeed);
+input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed);
+let lastControllerCount = 0;
+let lastSoloHand: 'left' | 'right' | null = null;
+let lastSyncPaused = false;
+function activeControlNames(): ControlNames {
+  const rp = inputRouter.getPrefs();
+  return controlNames({ hand: rp.hand, oneHanded: rp.oneHanded, soloHand: lastSoloHand });
+}
 /** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
 const life = new SessionLife();
 const recenterFade = new RecenterFade();
@@ -1108,10 +1126,14 @@ function syncPause(): void {
   finaleSession.setPaused(paused);
   if (paused) {
     input.releaseAll();
+    inputRouter.releaseLatches();
     scrubFeel.reset();
     cab.assists.cancelGlide();
     haptics.reset();
+  } else if (lastSyncPaused) {
+    inputRouter.releaseLatches();
   }
+  lastSyncPaused = paused;
   // The ending's own score plays through the same gate; the session ducks the city's music under it.
   const live = life.isPresenting && !systemPaused;
   cabAudio.setLive(live);
@@ -1133,6 +1155,7 @@ function onReferenceSpaceReset(): void {
   if (TEST_HOOKS) recenterCount++;
   recenterFade.trigger();
   input.releaseAll();
+  inputRouter.releaseLatches();
   life.onPresentingFrame(false);
   syncPause();
   if (finaleSession.isActive) {
@@ -1202,7 +1225,7 @@ window.addEventListener('keyup', (e) => {
 window.addEventListener('blur', () => {
   finaleKeyB = finaleKeyX = false;
 });
-const t = (english: string) => vrT(english);
+const t = (english: string, ...args: (string | number)[]) => vrT(english, ...args);
 /** Reduce Motion: a city starts at the table instead of in the cab (cached in its change listener). */
 const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 let reducedMotion = reducedMotionQuery.matches;
@@ -1265,6 +1288,7 @@ const cabFrame = new THREE.Group();
 cabFrame.name = 'quest-cab-frame';
 rig.add(cabFrame);
 const shell = new CabShell();
+shell.controls.setHanded(comfortPrefs.hand === 'left');
 cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
@@ -1316,7 +1340,9 @@ const inspectPointerRay = (ray: UiRay, out: PointerRayTargetHit): void => {
 };
 const onPointerHoverTick = (hand: 'left' | 'right'): void => {
   if (!pointerFramePresenting || pointerFrameAway || !haptics.enabled) return;
-  const pad = hand === 'left' ? controllersScratch.routed.hapticDrive : controllersScratch.routed.hapticTool;
+  const rp = inputRouter.getPrefs();
+  const isToolHand = rp.oneHanded || hand === rp.hand;
+  const pad = isToolHand ? controllersScratch.routed.hapticTool : controllersScratch.routed.hapticDrive;
   pulseHoverPad(pad);
 };
 const pointerStepScratch: PointerRayStepInput = {
@@ -1395,10 +1421,16 @@ const overlay = new OverlayController({
   pressViewToggle: () => {
     if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
       input.holdUntilNeutral();
+      inputRouter.releaseLatches();
     }
   },
-  holdInputNeutral: () => input.holdUntilNeutral(),
+  holdInputNeutral: () => {
+    input.holdUntilNeutral();
+    inputRouter.releaseLatches();
+  },
   pulseUiTap: () => haptics.pulseUiTap(),
+  shouldOfferOneHanded: () => !comfortPrefs.oneHanded && lastControllerCount === 1,
+  getControlNames: () => activeControlNames(),
   onPauseOpened: () => {
     firstRunPauseHint.dismiss();
   },
@@ -1451,6 +1483,7 @@ const finaleSession = new FinaleSession({
   haptics,
   isReducedMotion: () => reducedMotion,
   isPassthrough: () => state.mode === 'immersive-ar',
+  getControlNames: () => activeControlNames(),
   onEnterSanctuary: () => {
     overlay.enterSanctuary();
     syncVictoryBar();
@@ -1627,9 +1660,11 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   const prevLang = comfortPrefs.language;
   const prevQuality = comfortPrefs.quality;
   comfortPrefs = { ...next };
+  inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
+  shell.controls.setHanded(comfortPrefs.hand === 'left');
   input.drive.base = comfortPrefs.speed;
   input.turnMode = comfortPrefs.turnMode;
-  input.setFullSpeedMode(comfortPrefs.fullSpeed);
+  input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed);
   cab.snapDeg = snapDegreesFor(comfortPrefs.turnMode);
   haptics.enabled = comfortPrefs.haptics;
   shell.setGlass(comfortPrefs.glass);
@@ -1645,10 +1680,19 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   }
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
+  panelClock = PANEL_REFRESH_SEC;
   if (comfortPrefs.language !== prevLang) {
     void setVrLanguage(comfortPrefs.language);
   }
 }
+
+handSelect?.addEventListener('change', () => {
+  const v = handSelect.value as HandPref;
+  if (v === 'right' || v === 'left') applyComfortPrefs({ ...comfortPrefs, hand: v });
+});
+oneHandedBtn?.addEventListener('click', () => {
+  applyComfortPrefs({ ...comfortPrefs, oneHanded: !comfortPrefs.oneHanded });
+});
 
 turnSelect?.addEventListener('change', () => {
   const v = turnSelect.value as TurnMode;
@@ -1732,6 +1776,7 @@ function rebuildVictoryModel(): VictoryViewModel | null {
     state.mode !== 'immersive-ar',
     questMolarFinishes(saves.getSave()),
     true,
+    activeControlNames(),
   );
 }
 
@@ -1785,7 +1830,10 @@ function applyView(view: View, fromSwitch: boolean): void {
 function putView(view: View, fromSwitch: boolean): void {
   const inCab = view === 'cab';
   input.setView(view);
-  if (fromSwitch) input.holdUntilNeutral();
+  if (fromSwitch) {
+    input.holdUntilNeutral();
+    inputRouter.releaseLatches();
+  }
   stage.setCabView(inCab, cabCulls());
   world.table.visible = !inCab;
   panel.mesh.visible = !inCab && panel.model !== null && !overlay.isOpen;
@@ -2189,7 +2237,10 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   life.onNewRun();
   syncPause();
   clock.restart();
-  if (renderer.xr.isPresenting) input.holdUntilNeutral();
+  if (renderer.xr.isPresenting) {
+    input.holdUntilNeutral();
+    inputRouter.releaseLatches();
+  }
   recenterFade.reset();
   tablePose.calib = { ...DEFAULT_TABLE_CALIB };
   tablePose.needsCalib = false;
@@ -2445,7 +2496,6 @@ interface Controllers {
   viewer: CabCalibration | null;
 }
 
-const inputRouter = new InputRouter();
 const headCartridgeScratch: Vec3 = { x: 0, y: 0, z: 0 };
 const boardAimScratch = { x: 0, z: 0 };
 const controllersScratch: Controllers = {
@@ -2758,6 +2808,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
     const calibPending = presenting && (inCab ? cab.needsCalib : tablePose.needsCalib);
+    const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !cityTransition.isActive && !(presenting && life.isAway));
+    inputRouter.beginFrame(rawDt, inCityPlay);
     // Input: the controllers in a session (transformed against the already-calibrated rig), keyboard always.
     // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
     // pose-dependent input so stale rig transforms or TableSteer's fallback bearing are never latched.
@@ -2766,6 +2818,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         ? readControllers(frame, refSpace, city, viewer)
         : clearControllers(viewer);
     const routed = pads.routed;
+    lastControllerCount = routed.controllerCount;
+    lastSoloHand = routed.soloHand;
     // Pause on tracking loss. The first visible, calibrated frame back takes no steps and waits
     // for held controls to return to neutral.
     if (presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null)) {
@@ -2852,8 +2906,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // centred left stick down opens the in-VR Pause card.
     const acts = input.takeViewActions(viewActionsScratch);
     cab.smoothTurnRate = 0;
-    // (While a card is open the sticks are not read, so this only ever opens one; B closes it.)
-    if (!presentingAway && acts.menu && !cityTransition.isActive && !finaleSession.isActive && !overlay.isOpen) {
+    // (While a card is open the sticks are not read, so this only ever opens one; B/Y closes it.)
+    if (!presentingAway && (acts.menu || routed.pauseRequest) && !cityTransition.isActive && !finaleSession.isActive && !overlay.isOpen) {
       overlay.openPause(0.25, presenting);
     }
     // Turning and the map: not under a card, nor behind a finale (it has the stage, and the cab stays put).
@@ -2870,7 +2924,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       input.setCabHeading(cab.heading);
       if (!session.probeZip && !aim && session.probeSpeed < 0.25) session.probeFacingRad = cab.heading;
     }
-    if (acts.map && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) input.holdUntilNeutral();
+    if (acts.map && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) {
+      input.holdUntilNeutral();
+      inputRouter.releaseLatches();
+    }
     if (!simHeld) {
       stepCtx.city = city;
       stepCtx.timeMs = timeMs;
@@ -3074,7 +3131,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         // Refresh contextual Quest cab Floss Zip guidance at 10 Hz (far-mouth reticle + dash prompt + tap).
         if (inCab && city.session.isRunning() && !overlay.isOpen) {
           const knockedNow = city.session.getElapsedSec() < cab.knockUntilSec - 1e-9;
-          const guidance = cab.assists.refreshGuidance(city.session, cab.heading, knockedNow);
+          const guidance = cab.assists.refreshGuidance(city.session, cab.heading, knockedNow, activeControlNames().floss);
           const nowReady = guidance?.kind === 'ready';
           if (nowReady && !zipReadyWasShown && presenting && !(presenting && life.isAway) && timeMs >= gateBeaconSuppressedUntilMs) {
             haptics.pulseZipReady();
@@ -3089,6 +3146,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         const rawModel = panelModel(city.session, city.mode, t);
         let notice: string | null = null;
+        let noticeTranslated: string | null = null;
         let accent: PanelAccent = 'default';
         if (life.pauseNotice) {
           notice = life.pauseNotice;
@@ -3104,13 +3162,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           notice = crossingNoticeText;
           accent = 'zip';
         } else if (inCab && cab.assists.guidance && !overlay.isOpen) {
-          notice = cab.assists.guidance.prompt;
+          notice = cab.assists.guidance.promptEnglish ?? cab.assists.guidance.prompt;
+          noticeTranslated = cab.assists.guidance.prompt;
           accent = 'zip';
         } else if (crossingNoticeText) {
           notice = crossingNoticeText;
           accent = crossingNoticeAccent;
         } else if (firstRunPauseHintActive) {
-          notice = FIRST_RUN_PAUSE_LINE;
+          const ctrlNames = activeControlNames();
+          notice = formatFirstRunPauseLine(ctrlNames, (en, ...args) =>
+            en.replace(/\{(\d+)\}/g, (_m, k) => String(args[Number(k)] ?? '')),
+          );
+          noticeTranslated = firstRunPauseLine(ctrlNames, vrT);
         } else if (inCab && !overlay.isOpen && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
           const gate = routeScratch.gate;
           const distToGate = Math.hypot(
@@ -3133,7 +3196,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             }
           }
         }
-        const model = notice ? { ...rawModel, goal: t(notice), goalEnglish: notice, accent } : { ...rawModel, accent };
+        const model = notice ? { ...rawModel, goal: noticeTranslated ?? t(notice), goalEnglish: notice, accent } : { ...rawModel, accent };
         if (inCab) {
           // The gauges the dash draws, and the jewels that mirror them (G1.4 + G4.2 synergy): one read of the sim.
           const gauges = gaugeModel(city.session, city.mode);
@@ -4003,7 +4066,7 @@ if (TEST_HOOKS) {
       cab.assists.reset();
       input.resetTightSpace(cab.tightSpace.reset({ x, z }));
     },
-    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; turnMode?: TurnMode; metresPerUnit?: number } & Partial<QuestGraphics>) {
+    setComfort(c: { glass?: GlassMode; base?: 'cruise' | 'gentle'; snapDeg?: number; turnMode?: TurnMode; metresPerUnit?: number; hand?: HandPref; oneHanded?: boolean } & Partial<QuestGraphics>) {
       if (c.foveation !== undefined) cab.graphics.foveation = c.foveation;
       if (c.framebufferScale !== undefined) cab.graphics.framebufferScale = c.framebufferScale;
       if (c.detail !== undefined) cab.graphics.detail = c.detail;
@@ -4014,6 +4077,15 @@ if (TEST_HOOKS) {
         cab.snapDeg = snapDegreesFor(c.turnMode);
       }
       if (c.snapDeg) cab.snapDeg = c.snapDeg;
+      if (c.hand !== undefined || c.oneHanded !== undefined) {
+        const cur = inputRouter.getPrefs();
+        const nextHand = c.hand ?? cur.hand;
+        const nextOne = c.oneHanded ?? cur.oneHanded;
+        inputRouter.setPrefs({ hand: nextHand, oneHanded: nextOne });
+        shell.controls.setHanded(nextHand === 'left');
+        input.setFullSpeedMode(nextOne ? 'hold' : comfortPrefs.fullSpeed);
+        panelClock = PANEL_REFRESH_SEC;
+      }
       if (c.metresPerUnit) {
         cab.metresPerUnit = input.drive.metresPerUnit = c.metresPerUnit;
         cab.motion = new CabMotion(c.metresPerUnit);

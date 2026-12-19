@@ -141,6 +141,8 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
     const shownRows = buildSettingsRows(DEFAULT_COMFORT_PREFS, false, 'Toronto', 'Classic');
     const shownIds = shownRows.map((r) => r.id);
     expect(shownIds).toEqual([
+      'hand',
+      'oneHanded',
       'fullSpeed',
       'speed',
       'quality',
@@ -160,8 +162,6 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
     ]);
 
     const unwiredIds: SettingsRowId[] = [
-      'hand',
-      'oneHanded',
       'seatHeight',
       'resetSeat',
       'mono',
@@ -210,6 +210,8 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       | { target: 'finaleMode' }
       | { target: 'look' }
     > = {
+      hand: { target: 'comfort', key: 'hand' },
+      oneHanded: { target: 'comfort', key: 'oneHanded' },
       fullSpeed: { target: 'comfort', key: 'fullSpeed' },
       speed: { target: 'comfort', key: 'speed' },
       quality: { target: 'comfort', key: 'quality' },

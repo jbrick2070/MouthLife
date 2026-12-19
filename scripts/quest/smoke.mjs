@@ -1650,10 +1650,10 @@ function buildUiKitBrowserSlots() {
     { id: 'victory.praiseLine', w: 1360, h: 144, sizePx: 38, weight: 600, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)'] },
     { id: 'victory.pillarLabel', w: 620, h: 116, sizePx: 34, weight: 700, keys: ['Surface Restoration', 'Gentle Brushing & Combos', 'Helper Germs ({0}/{1})', 'Par Time ({0})'] },
     { id: 'victory.actionButton', w: 410, h: 108, sizePx: 38, weight: 800, keys: ['Next city', 'Try Pulp Rescue', 'Try again', 'Play Again', 'Replay', 'More', 'Result', 'Details', 'Did you know', 'Map Room', 'Back to Cab'] },
-    { id: 'pause.menuButton', w: 992, h: 102, sizePx: 40, weight: 800, keys: ['Resume', 'Restart city', 'Cities', 'Settings', 'Home', 'Keep playing', 'Switch City', 'Cities, Comfort & Sound', 'Play Again', 'Watch the flight again', 'All cities', 'Back'] },
+    { id: 'pause.menuButton', w: 992, h: 102, sizePx: 40, weight: 800, keys: ['Resume', 'Restart city', 'Cities', 'Settings', 'Home', 'One-handed play', 'Keep playing', 'Switch City', 'Cities, Comfort & Sound', 'Play Again', 'Watch the flight again', 'All cities', 'Back'] },
     { id: 'settings.tabButton', w: 289, h: 84, sizePx: 38, weight: 800, keys: ['Play', 'Comfort', 'Sound', 'Access'] },
     { id: 'settings.rowLabel', w: 650, h: 86, sizePx: 40, weight: 700, keys: ['Hand', 'One-handed', 'Full speed', 'Drive speed', 'Quality', 'City look', 'Turning', 'Comfort edge', 'Glass', 'Ending', 'Seat height', 'Reset my seat', 'Music volume', 'Effects volume', 'Mono', 'Mute', 'Vibration', 'Text size', 'High contrast', 'Captions', 'Language'] },
-    { id: 'settings.rowValue', w: 620, h: 86, sizePx: 40, weight: 800, keys: ['Hold', 'Toggle', 'Gentle (3.5 m/s)', 'Cruise (4.5 m/s)', 'Standard (scale next VR)', 'High (scale next VR)', 'Canopy', 'Porthole', 'Flight', 'Still views', 'Still views (Reduce Motion)', 'Muted', 'Sound on', 'Standard (100%)', 'Medium (120%)', 'Large (140%)'] },
+    { id: 'settings.rowValue', w: 620, h: 86, sizePx: 40, weight: 800, keys: ['Right', 'Left', 'On', 'Off', 'Hold', 'Toggle', 'Gentle (3.5 m/s)', 'Cruise (4.5 m/s)', 'Standard (scale next VR)', 'High (scale next VR)', 'Canopy', 'Porthole', 'Flight', 'Still views', 'Still views (Reduce Motion)', 'Muted', 'Sound on', 'Standard (100%)', 'Medium (120%)', 'Large (140%)'] },
     { id: 'cities.cityTileTitle', w: 612, h: 100, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue'] },
     { id: 'cities.cityTileTagline', w: 468, h: 88, sizePx: 32, weight: 600, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield'] },
     { id: 'cities.statusPill', w: 224, h: 72, sizePx: 32, weight: 800, keys: ['Pristine', 'Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'] },
@@ -8921,7 +8921,41 @@ async function cabControlChecks(page, label) {
     await setHead(page, CAB_HEAD, 2);
   }
   check(`${label}: in both eyes the stick and the lever stay clear of every tuft, the contact patch and both cards (neutral, full stick both ways, full trigger, grip, a lean)`, overlaps.length === 0, overlaps.length ? overlaps.join('; ') : notes.join('; '));
+  // D1: Left-handed swaps stick & lever (right stick drives, left trigger scrubs) and stays clear of tufts/cards.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ hand: 'left', oneHanded: false }));
+  await setHead(page, LOOK, 4);
   await settleControls(page);
+  await padStick(page, 'right', 0, -1);
+  await padButton(page, 'left', 'trigger', 1);
+  await settleControls(page);
+  const cLeft = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState);
+  await shoot(page, 'd1-controls-left-handed');
+  await setHead(page, CAB_HEAD, 4);
+  await settleControls(page);
+  const leftClear = await controlClearance(page);
+  await padStick(page, 'right', 0, 0);
+  await padButton(page, 'left', 'trigger', 0);
+  // D1: One-handed drives stick + scrubs lever from a single right controller while left is disconnected.
+  await q2(page, () => {
+    window.__MOUTHLIFE_QUEST__.setComfort({ hand: 'right', oneHanded: true });
+    window.__MOUTHLIFE_IWER__.controllers.left.connected = false;
+  });
+  await padStick(page, 'right', 0, -1);
+  await padButton(page, 'right', 'trigger', 1);
+  await settleControls(page);
+  const cOne = await q2(page, () => window.__MOUTHLIFE_QUEST__.controlState);
+  await padStick(page, 'right', 0, 0);
+  await padButton(page, 'right', 'trigger', 0);
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.controllers.left.connected = true;
+    window.__MOUTHLIFE_QUEST__.setComfort({ hand: 'right', oneHanded: false });
+  });
+  await settleControls(page);
+  check(
+    `${label}: D1 left-handed swaps stick/lever cleanly and one-handed drives both from one controller`,
+    cLeft.stickDeg.x <= -15 && cLeft.lever.level > 0.95 && leftClear.overlaps.length === 0 && cOne.stickDeg.x <= -15 && cOne.lever.level > 0.95,
+    `left-handed stick ${cLeft.stickDeg.x.toFixed(1)}°, lever ${cLeft.lever.level.toFixed(2)}, overlaps ${leftClear.overlaps.length}; one-handed stick ${cOne.stickDeg.x.toFixed(1)}°, lever ${cOne.lever.level.toFixed(2)}`,
+  );
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
 }
 

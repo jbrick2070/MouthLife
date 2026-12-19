@@ -5,6 +5,11 @@
 import type { TextSizePref } from '../../comfortPrefs';
 import { vrT } from '../../i18n/vrText';
 import {
+  DEFAULT_CONTROL_NAMES,
+  formatDriveStick,
+  type ControlNames,
+} from '../../input/controlLabels';
+import {
   canvasTextMeasure,
   drawCardShell,
   drawFittedText,
@@ -26,6 +31,7 @@ export interface CitiesCardRenderInput {
   readonly selectedIndex: number;
   readonly textSize: TextSizePref;
   readonly highContrast: boolean;
+  readonly controlNames?: ControlNames;
 }
 
 const BACK_BUTTON_RECT: UiRect = { x: UI_CARD.px - 420, y: 34, w: 360, h: 96 };
@@ -205,9 +211,11 @@ export function drawCitiesCard(
     }
   }
 
+  const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
+
   // Top-right Back button (index = items.length).
   drawUiButton(g, BACK_BUTTON_RECT, palette, {
-    label: vrT('Back  [B]'),
+    label: vrT('Back  [{0}]', names.back),
     variant: 'secondary',
     focused: selectedIndex === items.length,
     textSize,
@@ -216,7 +224,12 @@ export function drawCitiesCard(
 
   const footerRect: UiRect = { x: 60, y: 1002, w: UI_CARD.px - 120, h: 56 };
   const footerFit = fitText(
-    vrT('Point + Trigger or Left Stick + A to travel   •   B to go Back'),
+    vrT(
+      'Point + Trigger or {0} + {1} to travel   •   {2} to go Back',
+      formatDriveStick(names),
+      names.confirm,
+      names.back,
+    ),
     footerRect,
     { sizePx: UI_TYPE.small, textSize, weight: 600 },
     measure,

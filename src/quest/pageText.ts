@@ -25,6 +25,10 @@ export const QUEST_PAGE_TEXT: readonly PageTextEntry[] = [
   { selector: '#quest-victory-secondary', kind: 'text', english: 'Replay' },
   // Play
   { selector: '#quest-city-label', kind: 'leadingText', english: 'City' },
+  { selector: '#quest-hand-label', kind: 'leadingText', english: 'Hand' },
+  { selector: '#quest-hand option[value="right"]', kind: 'text', english: 'Right' },
+  { selector: '#quest-hand option[value="left"]', kind: 'text', english: 'Left' },
+  { selector: '#quest-one-handed', kind: 'text', english: 'One-handed: Off' },
   { selector: '#quest-full-speed-label', kind: 'leadingText', english: 'Full speed' },
   { selector: '#quest-full-speed option[value="hold"]', kind: 'text', english: 'Hold' },
   { selector: '#quest-full-speed option[value="toggle"]', kind: 'text', english: 'Toggle' },

@@ -3,12 +3,13 @@
 // maps active inputs into pooled VirtualPads (drive & tool), pooled UiRays (up to 4, leading hand first),
 // and pooled GripPoses with zero per-frame heap allocations. Pure (no three.js, no DOM).
 
+import type { HandPref } from '../comfortPrefs';
 import type { HapticPadLike } from '../haptics';
 import type { Vec3 } from '../rig';
 import { isUsableController, type InputSourceLike } from '../xrSupport';
 import type { Mat4, Ray } from './aim';
 import type { Vec2 } from './mapping';
-import { buttonDown, XR_BUTTON, type PadButtonLike, type PadLike } from './QuestInput';
+import { buttonDown, SETTINGS_HOLD_SEC, XR_BUTTON, type PadButtonLike, type PadLike } from './QuestInput';
 
 export type RayHand = 'left' | 'right' | 'none';
 export type InputModality = 'controllers' | 'hands' | 'gaze' | 'none';
@@ -31,14 +32,25 @@ export interface GripPose {
   refMatrix: Float32Array;
 }
 
+export interface RouterPrefs {
+  hand: HandPref;
+  oneHanded: boolean;
+}
+
 export interface RoutedInput {
-  drive: PadLike | null;          // the hand that steers (left by default)
-  tool: PadLike | null;           // the hand that cleans (right by default)
+  drive: PadLike | null;          // the hand that steers (left by default; right when left-handed; virtual drive in one-handed)
+  tool: PadLike | null;           // the hand that cleans (right by default; left when left-handed; virtual tool in one-handed)
   hapticDrive: HapticPadLike | null;
   hapticTool: HapticPadLike | null;
   rays: UiRay[];                  // at most 4, pooled
   grips: { drive: GripPose | null; tool: GripPose | null };
   modality: InputModality;
+  /** True for one frame when one-handed B/Y hold reaches SETTINGS_HOLD_SEC in city play (never uses drive.thumbstick). */
+  pauseRequest: boolean;
+  /** Number of usable controllers sampled this frame (0, 1, or 2). */
+  controllerCount: number;
+  /** Physical hand of the active single controller (in one-handed mode, or when exactly 1 controller is present). */
+  soloHand: 'left' | 'right' | null;
 }
 
 /** Minimal slice of an XRInputSource read by the router (allows pure fakes in vitest). */
@@ -99,6 +111,184 @@ export class VirtualPad implements PadLike {
       }
     }
   }
+}
+
+export type OneHandedButtonMode = 'idle' | 'plain' | 'chord' | 'passthrough' | 'suppressed';
+
+export interface OneHandedState {
+  hadSource: boolean;
+  fullLatched: boolean;
+  prevStickClick: boolean;
+  suppressStickClick: boolean;
+  primaryMode: 'idle' | 'plain' | 'chord' | 'suppressed';
+  secondaryMode: OneHandedButtonMode;
+  secondaryHoldSec: number;
+  secondaryPauseFired: boolean;
+}
+
+export function createOneHandedState(): OneHandedState {
+  return {
+    hadSource: false,
+    fullLatched: false,
+    prevStickClick: false,
+    suppressStickClick: false,
+    primaryMode: 'idle',
+    secondaryMode: 'idle',
+    secondaryHoldSec: 0,
+    secondaryPauseFired: false,
+  };
+}
+
+export function resetOneHandedState(state: OneHandedState): void {
+  state.hadSource = false;
+  state.fullLatched = false;
+  state.prevStickClick = false;
+  state.suppressStickClick = false;
+  state.primaryMode = 'idle';
+  state.secondaryMode = 'idle';
+  state.secondaryHoldSec = 0;
+  state.secondaryPauseFired = false;
+}
+
+/**
+ * Pure one-handed controller mapper (D1). Fills both pooled virtual pads (`drive` & `tool`) from a
+ * single physical controller with zero heap allocations:
+ * - Stick: Drive; Grip + Stick sideways: Turn (`tool.axes[2]`).
+ * - Trigger: Scrub / UI select (`tool.trigger`).
+ * - A/X: Floss (`tool.primary`); Grip + A/X: Dye Scan (`drive.primary`). Latched on press so chords never double-fire.
+ * - B/Y in city play: Grip + B/Y = Map (`drive.secondary`); tap release < 0.65 s = one-frame Surge (`tool.secondary`);
+ *   hold >= 0.65 s = returns `true` once (`pauseRequest`), regardless of stick tilt (never sets `drive.thumbstick`).
+ * - B/Y outside city play (flights & cards): goes straight through to `tool.secondary` so "Hold B to skip" sees it held.
+ * - Stick click: latches Full speed (`drive.squeeze`) on/off; never sets `drive.thumbstick`.
+ */
+export function mapOneHanded(
+  raw: PadLike | null,
+  state: OneHandedState,
+  dt: number,
+  inCityPlay: boolean,
+  drive: VirtualPad,
+  tool: VirtualPad,
+): boolean {
+  drive.reset();
+  tool.reset();
+  if (!raw) {
+    resetOneHandedState(state);
+    return false;
+  }
+
+  const rawX = typeof raw.axes[2] === 'number' && Number.isFinite(raw.axes[2]) ? raw.axes[2] : 0;
+  const rawY = typeof raw.axes[3] === 'number' && Number.isFinite(raw.axes[3]) ? raw.axes[3] : 0;
+  const grip = buttonDown(raw, XR_BUTTON.squeeze);
+  const rawTrigger = buttonDown(raw, XR_BUTTON.trigger);
+  const rawTrigBtn = raw.buttons[XR_BUTTON.trigger];
+  const trigValue =
+    rawTrigBtn && typeof rawTrigBtn.value === 'number' && Number.isFinite(rawTrigBtn.value)
+      ? rawTrigBtn.value
+      : rawTrigger
+        ? 1
+        : 0;
+  const rawStickClick = buttonDown(raw, XR_BUTTON.thumbstick);
+  const rawPrimary = buttonDown(raw, XR_BUTTON.primary);
+  const rawSecondary = buttonDown(raw, XR_BUTTON.secondary);
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+
+  if (!state.hadSource) {
+    state.hadSource = true;
+    if (rawPrimary) state.primaryMode = 'suppressed';
+    if (rawSecondary) state.secondaryMode = 'suppressed';
+    if (rawStickClick) {
+      state.suppressStickClick = true;
+      state.prevStickClick = true;
+    }
+  }
+
+  // Stick: Drive without grip; Turn sideways with grip held.
+  if (grip) {
+    tool.axes[2] = rawX;
+    tool.axes[3] = 0;
+  } else {
+    drive.axes[2] = rawX;
+    drive.axes[3] = rawY;
+  }
+
+  // Trigger: Scrub / UI select.
+  tool.buttons[XR_BUTTON.trigger].pressed = rawTrigger;
+  tool.buttons[XR_BUTTON.trigger].value = trigValue;
+
+  // Primary (A or X): Floss plain, Dye Scan when gripped (latched per press so releasing grip mid-press never double-fires).
+  if (!rawPrimary) {
+    state.primaryMode = 'idle';
+  } else {
+    if (state.primaryMode === 'idle') {
+      state.primaryMode = grip ? 'chord' : 'plain';
+    }
+    if (state.primaryMode === 'chord') {
+      drive.buttons[XR_BUTTON.primary].pressed = true;
+      drive.buttons[XR_BUTTON.primary].value = 1;
+    } else if (state.primaryMode === 'plain') {
+      tool.buttons[XR_BUTTON.primary].pressed = true;
+      tool.buttons[XR_BUTTON.primary].value = 1;
+    }
+  }
+
+  // Secondary (B or Y): direct passthrough in flights/cards; in city play: Grip+B/Y = Map, tap < 0.65 s = Surge on release, hold >= 0.65 s = Pause.
+  let pauseRequest = false;
+  if (!inCityPlay) {
+    state.secondaryHoldSec = 0;
+    state.secondaryPauseFired = false;
+    if (!rawSecondary) {
+      state.secondaryMode = 'idle';
+    } else if (state.secondaryMode !== 'suppressed') {
+      state.secondaryMode = 'passthrough';
+      tool.buttons[XR_BUTTON.secondary].pressed = true;
+      tool.buttons[XR_BUTTON.secondary].value = 1;
+    }
+  } else if (!rawSecondary) {
+    if (state.secondaryMode === 'plain' && !state.secondaryPauseFired) {
+      tool.buttons[XR_BUTTON.secondary].pressed = true;
+      tool.buttons[XR_BUTTON.secondary].value = 1;
+    }
+    state.secondaryMode = 'idle';
+    state.secondaryHoldSec = 0;
+    state.secondaryPauseFired = false;
+  } else {
+    if (state.secondaryMode === 'passthrough') {
+      state.secondaryMode = 'suppressed';
+      state.secondaryHoldSec = 0;
+      state.secondaryPauseFired = false;
+    } else if (state.secondaryMode === 'idle') {
+      state.secondaryMode = grip ? 'chord' : 'plain';
+      state.secondaryHoldSec = 0;
+      state.secondaryPauseFired = false;
+    }
+    if (state.secondaryMode === 'chord') {
+      drive.buttons[XR_BUTTON.secondary].pressed = true;
+      drive.buttons[XR_BUTTON.secondary].value = 1;
+    } else if (state.secondaryMode === 'plain') {
+      state.secondaryHoldSec += safeDt;
+      if (!state.secondaryPauseFired && state.secondaryHoldSec >= SETTINGS_HOLD_SEC - 1e-9) {
+        state.secondaryPauseFired = true;
+        pauseRequest = true;
+      }
+    }
+  }
+
+  // Stick click: toggle Full speed latch (`drive.squeeze`); never forward `drive.thumbstick`.
+  if (!rawStickClick) {
+    state.suppressStickClick = false;
+    state.prevStickClick = false;
+  } else {
+    if (!state.prevStickClick && !state.suppressStickClick) {
+      state.fullLatched = !state.fullLatched;
+    }
+    state.prevStickClick = true;
+  }
+  if (state.fullLatched) {
+    drive.buttons[XR_BUTTON.squeeze].pressed = true;
+    drive.buttons[XR_BUTTON.squeeze].value = 1;
+  }
+
+  return pauseRequest;
 }
 
 /**
@@ -227,7 +417,16 @@ export class InputRouter {
     rays: this.activeRays,
     grips: this.gripsOut,
     modality: 'none',
+    pauseRequest: false,
+    controllerCount: 0,
+    soloHand: null,
   };
+
+  private readonly prefs: RouterPrefs = { hand: 'right', oneHanded: false };
+  private readonly oneHandedState: OneHandedState = createOneHandedState();
+  private lastOneHandedSource: RouterInputSourceLike | null = null;
+  private frameDt = 0;
+  private inCityPlay = true;
 
   private readonly records = new WeakMap<object, SourceRecord>();
   private nextId = 1;
@@ -244,12 +443,49 @@ export class InputRouter {
   private seenHand = false;
   private seenTransient = false;
 
-  /** Which hand currently leads UI pointing (the last hand to pull its trigger; right by default). */
+  /** Updates handedness (`'right'` | `'left'`) and one-handed controller routing. */
+  setPrefs(next: Readonly<RouterPrefs>): void {
+    const handChanged = next.hand !== this.prefs.hand;
+    const modeChanged = next.oneHanded !== this.prefs.oneHanded;
+    if (!handChanged && !modeChanged) return;
+    this.prefs.hand = next.hand;
+    this.prefs.oneHanded = next.oneHanded;
+    if (handChanged) {
+      this.leadHand = this.prefs.hand;
+    }
+    this.releaseLatches();
+    this.lastOneHandedSource = null;
+  }
+
+  /** Current router preferences (`hand` and `oneHanded`). */
+  getPrefs(): Readonly<RouterPrefs> {
+    return this.prefs;
+  }
+
+  /** Sets per-frame timing and city-play context before calling `sample(...)` (keeps `sample`'s 4-arg signature). */
+  beginFrame(dt: number, inCityPlay: boolean): void {
+    this.frameDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this.inCityPlay = inCityPlay;
+  }
+
+  /** Clears one-handed latches and suppresses any held buttons until released (called beside holdUntilNeutral / releaseAll). */
+  releaseLatches(): void {
+    const s = this.oneHandedState;
+    s.fullLatched = false;
+    s.secondaryHoldSec = 0;
+    s.secondaryPauseFired = false;
+    if (s.primaryMode !== 'idle') s.primaryMode = 'suppressed';
+    if (s.secondaryMode !== 'idle') s.secondaryMode = 'suppressed';
+    if (s.prevStickClick) s.suppressStickClick = true;
+    this.out.pauseRequest = false;
+  }
+
+  /** Which hand currently leads UI pointing (the last hand to pull its trigger; tool hand by default). */
   get leadingHand(): 'left' | 'right' {
     return this.leadHand;
   }
 
-  /** The active ray of the tool hand (right by default), used for floss / street aim regardless of UI leadership. */
+  /** The active ray of the tool hand (right by default, left when left-handed), used for floss / street aim regardless of UI leadership. */
   get toolRay(): UiRay | null {
     return this.currentToolRay;
   }
@@ -264,13 +500,18 @@ export class InputRouter {
     this.out.hapticDrive = null;
     this.out.hapticTool = null;
     this.out.modality = 'none';
+    this.out.pauseRequest = false;
+    this.out.controllerCount = 0;
+    this.out.soloHand = null;
     this.currentToolRay = null;
     return this.out;
   }
 
-  /** Resets session-level pointer leadership when starting or ending a session. */
+  /** Resets session-level pointer leadership and latches when starting or ending a session. */
   resetSession(): void {
-    this.leadHand = 'right';
+    this.leadHand = this.prefs.hand;
+    resetOneHandedState(this.oneHandedState);
+    this.lastOneHandedSource = null;
     this.clear();
   }
 
@@ -406,26 +647,118 @@ export class InputRouter {
     this.candRight = null;
     this.candRightPose = null;
 
-    if (!this.seenController) return this.out;
+    if (!this.seenController) {
+      if (this.prefs.oneHanded) {
+        mapOneHanded(null, this.oneHandedState, this.frameDt, this.inCityPlay, this.drivePad, this.toolPad);
+        this.lastOneHandedSource = null;
+      }
+      return this.out;
+    }
 
-    let leftSelecting = false;
-    let rightSelecting = false;
-    let leftRec: SourceRecord | null = null;
-    let rightRec: SourceRecord | null = null;
-    let leftEdge = false;
-    let rightEdge = false;
+    const leftPresent = Boolean(leftSource && leftSource.gamepad);
+    const rightPresent = Boolean(rightSource && rightSource.gamepad);
+    const controllerCount = (leftPresent ? 1 : 0) + (rightPresent ? 1 : 0);
+    this.out.controllerCount = controllerCount;
 
-    if (leftSource && leftSource.gamepad) {
-      this.drivePad.copyFromGamepad(leftSource.gamepad);
+    if (this.prefs.oneHanded) {
+      // One-handed: use whichever controller is present; when both are present, use prefs.hand.
+      let activeSource: RouterInputSourceLike | null = null;
+      let activeRayPose: ArrayLike<number> | null = null;
+      let activeHand: 'left' | 'right' | null = null;
+      if (this.prefs.hand === 'left') {
+        if (leftPresent) {
+          activeSource = leftSource;
+          activeRayPose = leftRayPose;
+          activeHand = 'left';
+        } else if (rightPresent) {
+          activeSource = rightSource;
+          activeRayPose = rightRayPose;
+          activeHand = 'right';
+        }
+      } else {
+        if (rightPresent) {
+          activeSource = rightSource;
+          activeRayPose = rightRayPose;
+          activeHand = 'right';
+        } else if (leftPresent) {
+          activeSource = leftSource;
+          activeRayPose = leftRayPose;
+          activeHand = 'left';
+        }
+      }
+
+      if (!activeSource || !activeSource.gamepad || !activeHand) {
+        mapOneHanded(null, this.oneHandedState, this.frameDt, this.inCityPlay, this.drivePad, this.toolPad);
+        this.lastOneHandedSource = null;
+        return this.out;
+      }
+
+      if (this.lastOneHandedSource !== activeSource) {
+        resetOneHandedState(this.oneHandedState);
+        this.lastOneHandedSource = activeSource;
+      }
+
+      this.out.soloHand = activeHand;
+      this.out.pauseRequest = mapOneHanded(
+        activeSource.gamepad,
+        this.oneHandedState,
+        this.frameDt,
+        this.inCityPlay,
+        this.drivePad,
+        this.toolPad,
+      );
       this.out.drive = this.drivePad;
-      this.out.hapticDrive = leftSource.gamepad;
-      leftSelecting = buttonDown(this.drivePad, XR_BUTTON.trigger);
-      leftRec = this.getOrUpdateRecord(leftSource, 'left', leftSelecting);
-      leftEdge = this.lastRisingEdge;
+      this.out.tool = this.toolPad;
+      this.out.hapticDrive = activeSource.gamepad;
+      this.out.hapticTool = activeSource.gamepad;
+
+      const selecting = buttonDown(this.toolPad, XR_BUTTON.trigger);
+      const rec = this.getOrUpdateRecord(activeSource, activeHand, selecting);
+      const gripPose =
+        frame && space && activeSource.gripSpace
+          ? frame.getPose(activeSource.gripSpace, space)?.transform.matrix ?? null
+          : null;
+      if (gripPose) {
+        writeGripPose(rigWorld, gripPose, this.toolGrip);
+        writeGripPose(rigWorld, gripPose, this.driveGrip);
+        this.gripsOut.tool = this.toolGrip;
+        this.gripsOut.drive = this.driveGrip;
+      }
+      this.leadHand = activeHand;
+      this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
+      return this.out;
+    }
+
+    // Two-handed: tool is prefs.hand ('right' by default, 'left' when left-handed), drive is the other hand.
+    if (controllerCount === 1) {
+      this.out.soloHand = leftPresent ? 'left' : 'right';
+    }
+    const leftIsTool = this.prefs.hand === 'left';
+    const driveHand: 'left' | 'right' = leftIsTool ? 'right' : 'left';
+    const toolHand: 'left' | 'right' = leftIsTool ? 'left' : 'right';
+    const driveSource = leftIsTool ? rightSource : leftSource;
+    const driveRayPose = leftIsTool ? rightRayPose : leftRayPose;
+    const toolSource = leftIsTool ? leftSource : rightSource;
+    const toolRayPose = leftIsTool ? leftRayPose : rightRayPose;
+
+    let driveSelecting = false;
+    let toolSelecting = false;
+    let driveRec: SourceRecord | null = null;
+    let toolRec: SourceRecord | null = null;
+    let driveEdge = false;
+    let toolEdge = false;
+
+    if (driveSource && driveSource.gamepad) {
+      this.drivePad.copyFromGamepad(driveSource.gamepad);
+      this.out.drive = this.drivePad;
+      this.out.hapticDrive = driveSource.gamepad;
+      driveSelecting = buttonDown(this.drivePad, XR_BUTTON.trigger);
+      driveRec = this.getOrUpdateRecord(driveSource, driveHand, driveSelecting);
+      driveEdge = this.lastRisingEdge;
 
       const gripPose =
-        frame && space && leftSource.gripSpace
-          ? frame.getPose(leftSource.gripSpace, space)?.transform.matrix ?? null
+        frame && space && driveSource.gripSpace
+          ? frame.getPose(driveSource.gripSpace, space)?.transform.matrix ?? null
           : null;
       if (gripPose) {
         writeGripPose(rigWorld, gripPose, this.driveGrip);
@@ -433,17 +766,17 @@ export class InputRouter {
       }
     }
 
-    if (rightSource && rightSource.gamepad) {
-      this.toolPad.copyFromGamepad(rightSource.gamepad);
+    if (toolSource && toolSource.gamepad) {
+      this.toolPad.copyFromGamepad(toolSource.gamepad);
       this.out.tool = this.toolPad;
-      this.out.hapticTool = rightSource.gamepad;
-      rightSelecting = buttonDown(this.toolPad, XR_BUTTON.trigger);
-      rightRec = this.getOrUpdateRecord(rightSource, 'right', rightSelecting);
-      rightEdge = this.lastRisingEdge;
+      this.out.hapticTool = toolSource.gamepad;
+      toolSelecting = buttonDown(this.toolPad, XR_BUTTON.trigger);
+      toolRec = this.getOrUpdateRecord(toolSource, toolHand, toolSelecting);
+      toolEdge = this.lastRisingEdge;
 
       const gripPose =
-        frame && space && rightSource.gripSpace
-          ? frame.getPose(rightSource.gripSpace, space)?.transform.matrix ?? null
+        frame && space && toolSource.gripSpace
+          ? frame.getPose(toolSource.gripSpace, space)?.transform.matrix ?? null
           : null;
       if (gripPose) {
         writeGripPose(rigWorld, gripPose, this.toolGrip);
@@ -451,16 +784,16 @@ export class InputRouter {
       }
     }
 
-    // Last hand to pull its trigger leads UI pointing (if both pull on the exact same frame, tool/right wins).
-    if (rightEdge) this.leadHand = 'right';
-    else if (leftEdge) this.leadHand = 'left';
+    // Last hand to pull its trigger leads UI pointing (if both pull on the exact same frame, tool hand wins).
+    if (toolEdge) this.leadHand = toolHand;
+    else if (driveEdge) this.leadHand = driveHand;
 
-    if (this.leadHand === 'left') {
-      this.emitRaySlot('left', leftRec, leftRayPose, rigWorld, leftSelecting);
-      this.currentToolRay = this.emitRaySlot('right', rightRec, rightRayPose, rigWorld, rightSelecting);
+    if (this.leadHand === driveHand) {
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
+      this.currentToolRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
     } else {
-      this.currentToolRay = this.emitRaySlot('right', rightRec, rightRayPose, rigWorld, rightSelecting);
-      this.emitRaySlot('left', leftRec, leftRayPose, rigWorld, leftSelecting);
+      this.currentToolRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
     }
 
     return this.out;

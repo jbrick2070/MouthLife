@@ -7,6 +7,11 @@ import type { TextSizePref } from '../../comfortPrefs';
 import { cityThemeForWorld } from '../../finale/cityThemes';
 import { vrT } from '../../i18n/vrText';
 import {
+  DEFAULT_CONTROL_NAMES,
+  formatDriveStick,
+  type ControlNames,
+} from '../../input/controlLabels';
+import {
   canvasTextMeasure,
   drawCardShell,
   drawFittedText,
@@ -24,6 +29,7 @@ import {
 
 export type PauseActionId =
   | 'resume'
+  | 'oneHanded'
   | 'restart'
   | 'cities'
   | 'settings'
@@ -40,6 +46,8 @@ export interface PauseButtonSpec {
 export interface BuildPauseButtonsOptions {
   readonly confirmRestart?: boolean;
   readonly homeAvailable?: boolean;
+  /** Shown when one-handed mode is off and only a single controller is active (D1). */
+  readonly oneHandedOffer?: boolean;
 }
 
 export function buildPauseButtons(opts: BuildPauseButtonsOptions = {}): PauseButtonSpec[] {
@@ -51,10 +59,15 @@ export function buildPauseButtons(opts: BuildPauseButtonsOptions = {}): PauseBut
   }
   const items: PauseButtonSpec[] = [
     { id: 'resume', label: 'Resume', variant: 'primary' },
+  ];
+  if (opts.oneHandedOffer) {
+    items.push({ id: 'oneHanded', label: 'One-handed play', variant: 'secondary' });
+  }
+  items.push(
     { id: 'restart', label: 'Restart city', variant: 'secondary' },
     { id: 'cities', label: 'Cities', variant: 'secondary' },
     { id: 'settings', label: 'Settings', variant: 'secondary' },
-  ];
+  );
   if (opts.homeAvailable) {
     items.push({ id: 'home', label: 'Home', variant: 'secondary' });
   }
@@ -69,9 +82,10 @@ export function computePauseHitRects(buttonCount: number, confirmRestart = false
   if (confirmRestart) {
     return layoutButtonStack({ x, y: 540, w }, count, 128, 28);
   }
-  const rowHeight = count >= 5 ? 114 : 124;
-  const gap = count >= 5 ? 22 : 26;
-  return layoutButtonStack({ x, y: 236, w }, count, rowHeight, gap);
+  const topY = count >= 6 ? 216 : 236;
+  const rowHeight = count >= 6 ? 104 : count >= 5 ? 114 : 124;
+  const gap = count >= 6 ? 18 : count >= 5 ? 22 : 26;
+  return layoutButtonStack({ x, y: topY, w }, count, rowHeight, gap);
 }
 
 export interface PauseCardRenderInput {
@@ -82,6 +96,7 @@ export interface PauseCardRenderInput {
   readonly selectedIndex: number;
   readonly textSize: TextSizePref;
   readonly highContrast: boolean;
+  readonly controlNames?: ControlNames;
 }
 
 export function drawPauseCard(
@@ -173,10 +188,16 @@ export function drawPauseCard(
     });
   }
 
+  const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
   const footerRect: UiRect = { x: 64, y: 992, w: UI_CARD.px - 128, h: 58 };
   const footerText = confirmRestart
-    ? vrT('Point + Trigger or A to confirm   •   B to keep playing')
-    : vrT('Point + Trigger or Left Stick + A to choose   •   B to resume');
+    ? vrT('Point + Trigger or {0} to confirm   •   {1} to keep playing', names.confirm, names.back)
+    : vrT(
+        'Point + Trigger or {0} + {1} to choose   •   {2} to resume',
+        formatDriveStick(names),
+        names.confirm,
+        names.back,
+      );
   const footerFit = fitText(
     footerText,
     footerRect,

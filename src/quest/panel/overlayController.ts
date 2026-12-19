@@ -7,6 +7,7 @@ import type { MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import type { AimRay } from '../cockpit/reticle';
 import type { FinaleViewMode, QuestComfortPrefs, TextSizePref } from '../comfortPrefs';
+import { controlNames, type ControlNames } from '../input/controlLabels';
 import { supportsMuseumArch } from '../stage/museumArch';
 import { stageLookLabel, type StageLook } from '../stageLook';
 import { buildPauseButtons, type PauseActionId, type PauseButtonSpec } from './cards/pauseCard';
@@ -57,6 +58,7 @@ export interface OverlayCardPort {
     textSize?: TextSizePref,
     highContrast?: boolean,
     tab?: SettingsTabId,
+    controlNames?: ControlNames,
   ): void;
   showCities(
     items: readonly CityPickerItem[],
@@ -65,6 +67,7 @@ export interface OverlayCardPort {
     pointer: { u: number; v: number } | null,
     textSize?: TextSizePref,
     highContrast?: boolean,
+    controlNames?: ControlNames,
   ): void;
 }
 
@@ -108,6 +111,10 @@ export interface OverlayControllerDeps {
   canGoHome?(): boolean;
   /** Transitions to HomeWorld (Sprint H2); returns true when transition starts asynchronously. */
   goHome?(): boolean;
+  /** True when one-handed mode is off and only one controller is connected (D1). */
+  shouldOfferOneHanded?(): boolean;
+  /** Resolves active button/stick labels for card footers and Back buttons (D1). */
+  getControlNames?(): ControlNames;
   /** Fired whenever the Pause card opens (dismisses the first-run pause hint). */
   onPauseOpened?(): void;
   /** Fired once for each earned star as it lands on the Victory card (never under Reduce Motion). */
@@ -158,12 +165,14 @@ export class OverlayController {
     litStars: number;
     textSize: TextSizePref;
     highContrast: boolean;
+    controlNames: ControlNames | undefined;
   } = {
     view: 'result',
     moreOpen: false,
     litStars: 0,
     textSize: 1,
     highContrast: false,
+    controlNames: undefined,
   };
   private cachedSettingsRows: SettingsRowSpec[] | null = null;
   private cachedSettingsKey = '';
@@ -178,6 +187,7 @@ export class OverlayController {
     pointer: { u: number; v: number } | null;
     textSize: TextSizePref;
     highContrast: boolean;
+    controlNames: ControlNames | undefined;
   } = {
     cityId: 'world_1',
     cityTitle: '',
@@ -187,6 +197,7 @@ export class OverlayController {
     pointer: null,
     textSize: 1,
     highContrast: false,
+    controlNames: undefined,
   };
   private cachedCityItems: CityPickerItem[] | null = null;
   private cachedCitiesSummary = '';
@@ -231,11 +242,13 @@ export class OverlayController {
   /** Active selectable buttons on the Pause card (main menu or Restart confirmation). */
   get activePauseButtons(): readonly PauseButtonSpec[] {
     const home = Boolean(this.deps.canGoHome?.());
-    const key = `${this.pauseConfirmRestart ? 1 : 0}:${home ? 1 : 0}`;
+    const oneHandedOffer = Boolean(this.deps.shouldOfferOneHanded?.()) && !this.deps.getComfortPrefs().oneHanded;
+    const key = `${this.pauseConfirmRestart ? 1 : 0}:${home ? 1 : 0}:${oneHandedOffer ? 1 : 0}`;
     if (!this.cachedPauseButtons || this.cachedPauseKey !== key) {
       this.cachedPauseButtons = buildPauseButtons({
         confirmRestart: this.pauseConfirmRestart,
         homeAvailable: home,
+        oneHandedOffer,
       });
       this.cachedPauseKey = key;
     }
@@ -471,6 +484,18 @@ export class OverlayController {
     if (presenting) this.deps.pulseUiTap();
     if (action === 'resume') {
       this.close(true);
+      return;
+    }
+    if (action === 'oneHanded') {
+      const prev = this.deps.getComfortPrefs();
+      if (!prev.oneHanded) {
+        this.deps.applyComfortPrefs({ ...prev, oneHanded: true });
+      }
+      this.selected = 0;
+      this.pointed = -1;
+      this.invalidateCaches();
+      this.guard.open(0.2);
+      this.deps.onStateChange();
       return;
     }
     if (action === 'restart') {
@@ -968,6 +993,9 @@ export class OverlayController {
     // Paint whichever card is now active (immediately refreshes hitRects on sub-card transitions).
     const activeCity = this.deps.getCurrentCity();
     const comfort = this.deps.getComfortPrefs();
+    const ctrlNames = this.deps.getControlNames
+      ? this.deps.getControlNames()
+      : controlNames({ hand: comfort.hand, oneHanded: comfort.oneHanded });
     if (this.mode === 'victory' && this.victoryVm) {
       const victoryCount = this.victoryMoreOpen
         ? (this.victoryVm.moreButtons ?? []).length
@@ -979,6 +1007,7 @@ export class OverlayController {
       this.victoryOptsScratch.litStars = this.victoryLitStars;
       this.victoryOptsScratch.textSize = comfort.textSize;
       this.victoryOptsScratch.highContrast = comfort.highContrast;
+      this.victoryOptsScratch.controlNames = ctrlNames;
       this.deps.card.showVictory(
         this.victoryVm,
         this.guard.armProgress,
@@ -999,6 +1028,7 @@ export class OverlayController {
       this.pauseOptsScratch.pointer = pointer;
       this.pauseOptsScratch.textSize = comfort.textSize;
       this.pauseOptsScratch.highContrast = comfort.highContrast;
+      this.pauseOptsScratch.controlNames = ctrlNames;
       this.deps.card.showPause?.(this.pauseOptsScratch);
     } else if (this.mode === 'settings' && activeCity) {
       this.deps.card.showSettings(
@@ -1008,6 +1038,7 @@ export class OverlayController {
         comfort.textSize,
         comfort.highContrast,
         this.settingsTab,
+        ctrlNames,
       );
     } else if (this.mode === 'cities' && activeCity) {
       const { items, summary } = this.getCityPickerState(activeCity);
@@ -1018,6 +1049,7 @@ export class OverlayController {
         pointer,
         comfort.textSize,
         comfort.highContrast,
+        ctrlNames,
       );
     }
   }

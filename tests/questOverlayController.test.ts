@@ -560,17 +560,21 @@ describe('B1: OverlayController — Settings card', () => {
         }
       };
 
-      // Play tab: Full speed (0), Drive speed (1), Quality (2), City look (3).
+      // Play tab: Handedness (0), One-handed play (1), Full speed (2), Drive speed (3), Quality (4), City look (5).
       activateAt(0);
-      expect(h.getPrefs().fullSpeed).toBe('toggle');
+      expect(h.getPrefs().hand).toBe('left');
       activateAt(1);
-      expect(h.getPrefs().speed).toBe('cruise');
+      expect(h.getPrefs().oneHanded).toBe(true);
       activateAt(2);
-      expect(h.getPrefs().quality).toBe('high');
-      expect(h.drawn.settings?.rows[2]?.value).toContain('scale next VR');
+      expect(h.getPrefs().fullSpeed).toBe('toggle');
       activateAt(3);
+      expect(h.getPrefs().speed).toBe('cruise');
+      activateAt(4);
+      expect(h.getPrefs().quality).toBe('high');
+      expect(h.drawn.settings?.rows[4]?.value).toContain('scale next VR');
+      activateAt(5);
       expect(h.getStageLook()).toBe('museum');
-      expect(h.drawn.settings?.rows[3]?.value).toContain('(next visit)');
+      expect(h.drawn.settings?.rows[5]?.value).toContain('(next visit)');
 
       // Switch to Comfort tab via stick right (for 'a') or pointing at Comfort tab button (rowCount + 1).
       if (via === 'a') {

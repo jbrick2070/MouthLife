@@ -21,6 +21,7 @@ import { HOST_CITIES } from '../../config/hostsAndHistory';
 import { PLAYABLE_CARTRIDGES } from '../../worlds/worldRegistry';
 import type { FinaleViewMode } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
+import { DEFAULT_CONTROL_NAMES, formatViewsButton, type ControlNames } from '../input/controlLabels';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
 import { cityThemeForIndex } from './cityThemes';
@@ -82,6 +83,7 @@ export class FinalePlaques {
   private readonly hudTex: THREE.CanvasTexture;
   private hudMode = 0; // 0 = none, 1 = city, 2 = ending
   private hudLangKey = '';
+  private hudControlsKey = '';
   private hudStateBits = -1;
   private hudViewMode: FinaleViewMode | '' = '';
   private hudSlotA = -999; // worldIndex (city) or creditIdx (ending)
@@ -213,6 +215,7 @@ export class FinalePlaques {
     skipReady: boolean,
     skipProgress: number,
     waiting = false,
+    controlNames: ControlNames = DEFAULT_CONTROL_NAMES,
   ): void {
     this.hudMesh.visible = true;
     this.faceMesh.visible = false;
@@ -225,6 +228,7 @@ export class FinalePlaques {
     const host = finaleHost(t, reducedMotion);
 
     const langKey = vrTextKey();
+    const ctrlKey = controlNames.key;
     const stateBits =
       (waiting ? 1 : 0) |
       (showCity ? 2 : 0) |
@@ -240,6 +244,7 @@ export class FinalePlaques {
     const sameState =
       this.hudMode === 1 &&
       this.hudLangKey === langKey &&
+      this.hudControlsKey === ctrlKey &&
       this.hudStateBits === stateBits &&
       this.hudViewMode === viewMode &&
       this.hudSlotA === this.worldIndex;
@@ -250,6 +255,7 @@ export class FinalePlaques {
     if (sameState && now - this.lastHudDrawMs < 50) return;
     this.hudMode = 1;
     this.hudLangKey = langKey;
+    this.hudControlsKey = ctrlKey;
     this.hudStateBits = stateBits;
     this.hudViewMode = viewMode;
     this.hudSlotA = this.worldIndex;
@@ -270,7 +276,7 @@ export class FinalePlaques {
         W,
         62,
         vrT('Ready to Fly?'),
-        vrT('A or Trigger: Take off  •  X: Still views'),
+        vrT('{0} or Trigger: Take off  •  {1}: Still views', controlNames.confirm, formatViewsButton(controlNames)),
         info.bannerAccent,
       );
     } else if (showMolar) {
@@ -306,7 +312,7 @@ export class FinalePlaques {
     }
 
     // Bottom comfort & skip controls bar.
-    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold B to skip'));
+    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip));
     this.hudTex.needsUpdate = true;
   }
 
@@ -328,6 +334,7 @@ export class FinalePlaques {
       creditCityIndex: number;
       creditAlpha: number;
     },
+    controlNames: ControlNames = DEFAULT_CONTROL_NAMES,
   ): void {
     this.hudMesh.visible = true;
 
@@ -338,6 +345,7 @@ export class FinalePlaques {
     const creditVisible = creditIdx >= 0 && endingPose.creditAlpha > 0.25;
     const wave = reducedMotion ? 0 : 0.5 * Math.sin(Math.PI * 2 * 1.4 * e);
     const langKey = vrTextKey();
+    const ctrlKey = controlNames.key;
     const stateBits =
       (showTitle ? 1 : 0) |
       (showThanks ? 2 : 0) |
@@ -352,6 +360,7 @@ export class FinalePlaques {
     const sameState =
       this.hudMode === 2 &&
       this.hudLangKey === langKey &&
+      this.hudControlsKey === ctrlKey &&
       this.hudStateBits === stateBits &&
       this.hudViewMode === viewMode &&
       this.hudSlotA === creditIdx;
@@ -361,6 +370,7 @@ export class FinalePlaques {
     if (!sameFull && (!sameState || now - this.lastHudDrawMs >= 50)) {
       this.hudMode = 2;
       this.hudLangKey = langKey;
+      this.hudControlsKey = ctrlKey;
       this.hudStateBits = stateBits;
       this.hudViewMode = viewMode;
       this.hudSlotA = creditIdx;
@@ -395,7 +405,7 @@ export class FinalePlaques {
         this.drawBanner(g, W, 62, vrT('Thank You for Caring for Every Smile!'), sub, '#facc15');
       }
 
-      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold B to skip'));
+      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip));
       this.hudTex.needsUpdate = true;
     }
 

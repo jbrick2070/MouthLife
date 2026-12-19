@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { AimRay } from '../cockpit/reticle';
 import type { TextSizePref } from '../comfortPrefs';
 import { vrTextKey } from '../i18n/vrText';
+import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
 import { drawCitiesCard } from './cards/citiesCard';
 import { drawPauseCard, type PauseButtonSpec } from './cards/pauseCard';
 import { drawSettingsCard } from './cards/settingsCard';
@@ -46,6 +47,7 @@ export interface ShowVictoryCardOptions {
   readonly litStars?: number;
   readonly textSize?: TextSizePref;
   readonly highContrast?: boolean;
+  readonly controlNames?: ControlNames;
 }
 
 export interface ShowPauseCardOptions {
@@ -57,6 +59,7 @@ export interface ShowPauseCardOptions {
   readonly pointer: { u: number; v: number } | null;
   readonly textSize?: TextSizePref;
   readonly highContrast?: boolean;
+  readonly controlNames?: ControlNames;
 }
 
 const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
@@ -329,9 +332,10 @@ export class OverlayCard {
     const litStars = opts?.litStars ?? vm.starCount;
     const textSize = opts?.textSize ?? 1;
     const highContrast = opts?.highContrast ?? false;
+    const controlNames = opts?.controlNames ?? DEFAULT_CONTROL_NAMES;
     const normalizedVm: VictoryViewModel = vm.moreButtons ? vm : { ...vm, moreButtons: [] };
 
-    const stateKey = `${vrTextKey()}:V:${victoryViewModelKey(normalizedVm)}:${litStars}:${view}:${moreOpen ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
+    const stateKey = `${vrTextKey()}:${controlNames.key}:V:${victoryViewModelKey(normalizedVm)}:${litStars}:${view}:${moreOpen ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${armed}:${selectedIndex}:${hasTrophyBeside ? 1 : 0}`;
     let fullKey = `${stateKey}:${Math.round(clampedArm * 1000)}:${Math.round(clampedRev * 1000)}`;
     let timerLine: string | null = null;
     if (TEST_HOOKS) {
@@ -353,6 +357,7 @@ export class OverlayCard {
       textSize,
       highContrast,
       timerLine,
+      controlNames,
     });
     this.texture.needsUpdate = true;
   }
@@ -362,8 +367,9 @@ export class OverlayCard {
     this.updatePointerQuad(opts.pointer);
     const textSize = opts.textSize ?? 1;
     const highContrast = opts.highContrast ?? false;
+    const controlNames = opts.controlNames ?? DEFAULT_CONTROL_NAMES;
     const btnsKey = opts.buttons.map((b) => `${b.id}:${b.label}:${b.variant ?? ''}`).join('|');
-    const stateKey = `${vrTextKey()}:P:${opts.cityId}:${opts.cityTitle}:${opts.confirmRestart ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${btnsKey}:${opts.selectedIndex}`;
+    const stateKey = `${vrTextKey()}:${controlNames.key}:P:${opts.cityId}:${opts.cityTitle}:${opts.confirmRestart ? 1 : 0}:${textSize}:${highContrast ? 1 : 0}:${btnsKey}:${opts.selectedIndex}`;
     if (!this.shouldRedraw(stateKey, stateKey)) return;
     this.hitRects = drawPauseCard(this.g, {
       cityId: opts.cityId,
@@ -373,6 +379,7 @@ export class OverlayCard {
       selectedIndex: opts.selectedIndex,
       textSize,
       highContrast,
+      controlNames,
     });
     this.texture.needsUpdate = true;
   }
@@ -384,10 +391,11 @@ export class OverlayCard {
     textSize: TextSizePref = 1,
     highContrast = false,
     tab: SettingsTabId = 'play',
+    controlNames: ControlNames = DEFAULT_CONTROL_NAMES,
   ): void {
     this.mesh.visible = true;
     this.updatePointerQuad(pointer);
-    const stateKey = `${vrTextKey()}:S:${tab}:${textSize}:${highContrast ? 1 : 0}:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
+    const stateKey = `${vrTextKey()}:${controlNames.key}:S:${tab}:${textSize}:${highContrast ? 1 : 0}:${rows.map((r) => `${r.id}=${r.label}:${r.value}:${r.primary ? 1 : 0}`).join('|')}:${selectedIndex}`;
     if (!this.shouldRedraw(stateKey, stateKey)) return;
     this.hitRects = drawSettingsCard(this.g, {
       tab,
@@ -395,6 +403,7 @@ export class OverlayCard {
       selectedIndex,
       textSize,
       highContrast,
+      controlNames,
     });
     this.texture.needsUpdate = true;
   }
@@ -406,10 +415,11 @@ export class OverlayCard {
     pointer: { u: number; v: number } | null,
     textSize: TextSizePref = 1,
     highContrast = false,
+    controlNames: ControlNames = DEFAULT_CONTROL_NAMES,
   ): void {
     this.mesh.visible = true;
     this.updatePointerQuad(pointer);
-    const stateKey = `${vrTextKey()}:C:${textSize}:${highContrast ? 1 : 0}:${items.map((c) => `${c.id}:${c.statusText}:${c.isCurrent ? 1 : 0}`).join('|')}:${sparkleSummary}:${selectedIndex}`;
+    const stateKey = `${vrTextKey()}:${controlNames.key}:C:${textSize}:${highContrast ? 1 : 0}:${items.map((c) => `${c.id}:${c.statusText}:${c.isCurrent ? 1 : 0}`).join('|')}:${sparkleSummary}:${selectedIndex}`;
     if (!this.shouldRedraw(stateKey, stateKey)) return;
     this.hitRects = drawCitiesCard(this.g, {
       items,
@@ -417,6 +427,7 @@ export class OverlayCard {
       selectedIndex,
       textSize,
       highContrast,
+      controlNames,
     });
     this.texture.needsUpdate = true;
   }

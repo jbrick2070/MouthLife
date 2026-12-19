@@ -10,6 +10,7 @@
 import { FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_RADIUS, ZIP_PROMPT_RADIUS } from '../../config/gameConfig';
 import { findNearestZipMouth, type ZipMouthHint } from '../../engine/physics/CollisionSystem';
 import type { AABB2D, InterdentalAlleyDef, Vec2 } from '../../engine/types';
+import { vrT } from '../i18n/vrText';
 import { segmentClearOfWalls } from '../nav/wayfinding';
 
 /** A wall this close beyond PROBE_RADIUS counts as touched (cartridge units). */
@@ -46,16 +47,18 @@ export interface ZipGuidance {
   mouth: ZipMouthHint;
   kind: ZipGuidanceKind;
   prompt: string;
+  /** English prompt before translation (for test hooks / goalEnglish). */
+  promptEnglish?: string;
   /** Far mouth to mark with the 3D reticle when ready to zip immediately (null otherwise). */
   reticleDest: Vec2 | null;
 }
 
 /**
- * What the dash says near a gap, matching what A does there:
- * - `ready`: within the sim's own assist range (2.2 u), whichever way the cab faces: A zips.
- * - `glide`: 2.2 to 3.8 u, facing the gap within 60 degrees with a clear way to it: A glides in and zips.
+ * What the dash says near a gap, matching what the Floss button does there:
+ * - `ready`: within the sim's own assist range (2.2 u), whichever way the cab faces: Floss zips.
+ * - `glide`: 2.2 to 3.8 u, facing the gap within 60 degrees with a clear way to it: Floss glides in and zips.
  * - `recharge`: either of those while the floss is still winding back.
- * - `approach`: a narrow gap within 2.9 u that A does not reach from here.
+ * - `approach`: a narrow gap within 2.9 u that Floss does not reach from here.
  * Nothing while she zips or is being knocked back (the sim refuses a zip then).
  */
 export function zipGuidanceFor(
@@ -66,6 +69,7 @@ export function zipGuidanceFor(
   flossCooldown: number,
   zipping: boolean,
   knockedBack = false,
+  flossButton: 'A' | 'X' = 'A',
 ): ZipGuidance | null {
   if (zipping || knockedBack || alleys.length === 0) return null;
   const searchRadius = Math.max(ZIP_GLIDE_MAX_DIST, ZIP_PROMPT_RADIUS, FLOSS_ZIP_ASSIST_ENTRY_DIST);
@@ -80,7 +84,13 @@ export function zipGuidanceFor(
 
   if (d <= FLOSS_ZIP_ASSIST_ENTRY_DIST) {
     if (flossCooldown > 0) return recharging(mouth);
-    return { mouth, kind: 'ready', prompt: 'Press A to Floss Zip!', reticleDest: { x: mouth.exit.x, z: mouth.exit.z } };
+    return {
+      mouth,
+      kind: 'ready',
+      prompt: vrT('Press {0} to Floss Zip!', flossButton),
+      promptEnglish: `Press ${flossButton} to Floss Zip!`,
+      reticleDest: { x: mouth.exit.x, z: mouth.exit.z },
+    };
   }
 
   if (d <= ZIP_GLIDE_MAX_DIST) {
@@ -98,18 +108,36 @@ export function zipGuidanceFor(
       segmentClearOfWalls(probePos.x, probePos.z, approachX, approachZ, solidWalls, PROBE_RADIUS * 0.88)
     ) {
       if (flossCooldown > 0) return recharging(mouth);
-      return { mouth, kind: 'glide', prompt: 'Press A to glide into the gap', reticleDest: null };
+      return {
+        mouth,
+        kind: 'glide',
+        prompt: vrT('Press {0} to glide into the gap', flossButton),
+        promptEnglish: `Press ${flossButton} to glide into the gap`,
+        reticleDest: null,
+      };
     }
   }
 
   if (mouth.blockedToWalking && d <= ZIP_PROMPT_RADIUS) {
-    return { mouth, kind: 'approach', prompt: 'Narrow gap — face the glowing gap', reticleDest: null };
+    return {
+      mouth,
+      kind: 'approach',
+      prompt: vrT('Narrow gap — face the glowing gap'),
+      promptEnglish: 'Narrow gap — face the glowing gap',
+      reticleDest: null,
+    };
   }
   return null;
 }
 
 function recharging(mouth: ZipMouthHint): ZipGuidance {
-  return { mouth, kind: 'recharge', prompt: 'Floss recharging…', reticleDest: null };
+  return {
+    mouth,
+    kind: 'recharge',
+    prompt: vrT('Floss recharging…'),
+    promptEnglish: 'Floss recharging…',
+    reticleDest: null,
+  };
 }
 
 /**

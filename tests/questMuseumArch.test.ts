@@ -303,6 +303,8 @@ describe('Museum Arch Round 2 (world_1 giant hinged typodont)', () => {
 
     const baseRows = buildSettingsRows(DEFAULT_COMFORT_PREFS, false, 'Plaque City');
     expect(baseRows.map((r) => r.id)).toEqual([
+      'hand',
+      'oneHanded',
       'fullSpeed',
       'speed',
       'quality',
@@ -322,6 +324,8 @@ describe('Museum Arch Round 2 (world_1 giant hinged typodont)', () => {
 
     const withLookRows = buildSettingsRows(DEFAULT_COMFORT_PREFS, false, 'Plaque City', 'Museum Arch');
     expect(withLookRows.map((r) => r.id)).toEqual([
+      'hand',
+      'oneHanded',
       'fullSpeed',
       'speed',
       'quality',

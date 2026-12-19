@@ -70,8 +70,8 @@ export class CabAssists {
   }
 
   /** Works the gap prompt out again (main.ts: 10 times a second). */
-  refreshGuidance(s: AssistSession, headingRad: number, knockedBack: boolean): ZipGuidance | null {
-    this.guidance = this.guidanceAt(s, headingRad, knockedBack);
+  refreshGuidance(s: AssistSession, headingRad: number, knockedBack: boolean, flossButton: 'A' | 'X' = 'A'): ZipGuidance | null {
+    this.guidance = this.guidanceAt(s, headingRad, knockedBack, flossButton);
     return this.guidance;
   }
 
@@ -115,9 +115,9 @@ export class CabAssists {
     return slid.wedged ? this.replace(cmd, slid.moveX, slid.moveZ, cmd.aimWorldPos, cmd.fireFlossRequested) : cmd;
   }
 
-  private guidanceAt(s: AssistSession, headingRad: number, knockedBack: boolean): ZipGuidance | null {
+  private guidanceAt(s: AssistSession, headingRad: number, knockedBack: boolean, flossButton: 'A' | 'X' = 'A'): ZipGuidance | null {
     if (!this.cartridge) return null;
-    return zipGuidanceFor(s.probePos, headingRad, this.cartridge.interdentalAlleys, this.walls, s.flossCooldown, s.probeZip !== null, knockedBack);
+    return zipGuidanceFor(s.probePos, headingRad, this.cartridge.interdentalAlleys, this.walls, s.flossCooldown, s.probeZip !== null, knockedBack, flossButton);
   }
 
   private replace(cmd: SessionInputCommand, moveX: number, moveZ: number, aim: Vec2 | null, floss: boolean): SessionInputCommand {

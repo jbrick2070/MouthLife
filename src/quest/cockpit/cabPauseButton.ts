@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import type { MouthLifeSaveV2 } from '../../engine/types';
+import { vrT } from '../i18n/vrText';
+import { DEFAULT_CONTROL_NAMES, formatFirstRunPauseLine, type ControlNames } from '../input/controlLabels';
 import type { PiecesByKind } from './cabParts';
 
 /**
@@ -35,8 +37,16 @@ export const PAUSE_LAMP_COLORS = {
   paused: 0xfacc15,
 } as const;
 
-/** Line shown once during a brand-new player's first VR run so they know how to pause. */
+/** Line shown once during a brand-new player's first VR run (right-handed default). */
 export const FIRST_RUN_PAUSE_LINE = 'Hold the left stick down to pause, or look for || on the dash.';
+
+/** Translated first-run pause instruction matching the player's current handedness / one-handed mode. */
+export function firstRunPauseLine(
+  names: ControlNames = DEFAULT_CONTROL_NAMES,
+  t: (english: string, ...args: (string | number)[]) => string = vrT,
+): string {
+  return formatFirstRunPauseLine(names, t);
+}
 
 /** Button-local frame (+z facing the calibrated eye at the origin, +y up). */
 export function pauseButtonMatrix(): THREE.Matrix4 {

@@ -395,6 +395,8 @@ describe('Victory screen model, input guard, and CityTransition', () => {
 
     const rows = buildSettingsRows(DEFAULT_COMFORT_PREFS, true, 'Plaque City');
     expect(rows.map((r) => r.id)).toEqual([
+      'hand',
+      'oneHanded',
       'fullSpeed',
       'speed',
       'quality',
