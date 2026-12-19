@@ -244,7 +244,19 @@ export const TUNING = defineTuning({
     default: 0.026,
     range: [0.018, 0.036],
     unit: 'm',
-    reason: 'Tactile cap radius of each physical dash button in metres.',
+    reason: 'Tactile cap radius of each physical dash button in metres (build-time cab geometry).',
+  },
+  dashButtonOuterX: {
+    default: 0.23,
+    range: [0.19, 0.28],
+    unit: 'm',
+    reason: 'Lateral offset of outer dash buttons (Pause/Map) in cab metres (build-time cab geometry).',
+  },
+  dashButtonInnerX: {
+    default: 0.14,
+    range: [0.11, 0.17],
+    unit: 'm',
+    reason: 'Lateral offset of inner dash buttons (Dye/Surge) in cab metres (build-time cab geometry).',
   },
   // D4: virtual stick & lever grab
   stickGrabCm: {

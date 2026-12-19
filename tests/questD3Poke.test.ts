@@ -18,6 +18,7 @@ import {
   createPokeState,
   createSharedButtonPoke,
   pokeStep,
+  stepOwnedPoke,
   type PokeBounds,
 } from '../src/quest/input/poke';
 import { OVERLAY_CARD, OverlayCard } from '../src/quest/panel/OverlayCard';
@@ -105,18 +106,11 @@ describe('D3: Pure pokeStep geometry and edge cases', () => {
     const own = createFingerOwnership();
     const resA = createPokeResult();
     const resB = createPokeResult();
-    const rearmM = TUNING.pokeRearmM.value;
 
     const stepPair = (worldX: number, z: number) => {
-      // Button A at x = 0, Button B at x = 0.06 (6 cm right).
-      const localA = { x: worldX, y: 0, z };
-      const localB = { x: worldX - 0.06, y: 0, z };
-      if (own.lockedButton === 0 && localA.z >= rearmM) own.lockedButton = -1;
-      if (own.lockedButton === 1 && localB.z >= rearmM) own.lockedButton = -1;
-      pokeStep(stA, own.lockedButton === -1 || own.lockedButton === 0 ? localA : null, BTN_BOUNDS, 1 / 72, resA);
-      if (resA.justPressed) own.lockedButton = 0;
-      pokeStep(stB, own.lockedButton === -1 || own.lockedButton === 1 ? localB : null, BTN_BOUNDS, 1 / 72, resB);
-      if (resB.justPressed) own.lockedButton = 1;
+      // Button A at x = 0, Button B at x = 0.06 (6 cm right) — using production stepOwnedPoke helper.
+      stepOwnedPoke(own, 0, stA, { x: worldX, y: 0, z }, BTN_BOUNDS, 1 / 72, resA);
+      stepOwnedPoke(own, 1, stB, { x: worldX - 0.06, y: 0, z }, BTN_BOUNDS, 1 / 72, resB);
     };
 
     // Press button A from front.

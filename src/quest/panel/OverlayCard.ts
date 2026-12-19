@@ -30,8 +30,8 @@ export const OVERLAY_CARD = {
   px: UI_CARD.px,
   py: UI_CARD.py,
   cabDistance: 1.56,
-  /** Reachable distance when hands are in use (< 0.70 m); scaled so apparent size matches cabDistance (D3). */
-  reachDistance: 0.65,
+  /** Reachable distance when hands are in use (< 0.70 m); single source of truth in `TUNING.cardReachM` (D3). */
+  reachDistance: TUNING.cardReachM.default,
   cabBelowDeg: 5,
   sanctuaryDistance: 1.88,
 } as const;

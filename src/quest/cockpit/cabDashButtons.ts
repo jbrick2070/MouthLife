@@ -41,9 +41,12 @@ export interface DashButtonSpec {
   };
 }
 
+// Build-time dash-button geometry start values sourced from `TUNING` defaults (merged into CabBody once at startup).
 const DEFAULT_Y = TUNING.dashButtonY.default;
 const DEFAULT_Z = TUNING.dashButtonZ.default;
 const DEFAULT_R = TUNING.dashButtonRadiusM.default;
+const DEFAULT_OUTER_X = TUNING.dashButtonOuterX.default;
+const DEFAULT_INNER_X = TUNING.dashButtonInnerX.default;
 const DEFAULT_RIM_R = PAUSE_BUTTON.rimOuterRadius;
 
 /**
@@ -76,7 +79,7 @@ export const DASH_BUTTONS: Readonly<Record<DashButtonId, DashButtonSpec>> = {
     partName: 'cab-dye-button',
     podName: 'cab-dye-pod',
     rimName: 'cab-dye-rim',
-    centre: new THREE.Vector3(-0.14, DEFAULT_Y, DEFAULT_Z),
+    centre: new THREE.Vector3(-DEFAULT_INNER_X, DEFAULT_Y, DEFAULT_Z),
     radius: DEFAULT_R,
     rimOuterRadius: DEFAULT_RIM_R,
     capDepth: PAUSE_BUTTON.capDepth,
@@ -94,7 +97,7 @@ export const DASH_BUTTONS: Readonly<Record<DashButtonId, DashButtonSpec>> = {
     partName: 'cab-surge-button',
     podName: 'cab-surge-pod',
     rimName: 'cab-surge-rim',
-    centre: new THREE.Vector3(0.14, DEFAULT_Y, DEFAULT_Z),
+    centre: new THREE.Vector3(DEFAULT_INNER_X, DEFAULT_Y, DEFAULT_Z),
     radius: DEFAULT_R,
     rimOuterRadius: DEFAULT_RIM_R,
     capDepth: PAUSE_BUTTON.capDepth,
@@ -112,7 +115,7 @@ export const DASH_BUTTONS: Readonly<Record<DashButtonId, DashButtonSpec>> = {
     partName: 'cab-map-button',
     podName: 'cab-map-pod',
     rimName: 'cab-map-rim',
-    centre: new THREE.Vector3(0.23, DEFAULT_Y, DEFAULT_Z),
+    centre: new THREE.Vector3(DEFAULT_OUTER_X, DEFAULT_Y, DEFAULT_Z),
     radius: DEFAULT_R,
     rimOuterRadius: DEFAULT_RIM_R,
     capDepth: PAUSE_BUTTON.capDepth,

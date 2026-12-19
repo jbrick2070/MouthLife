@@ -197,6 +197,31 @@ export function resetFingerOwnership(own: FingerPokeOwnership): void {
 }
 
 /**
+ * Runs `pokeStep` for one button on a multi-button surface while enforcing per-finger ownership:
+ * once a finger presses `buttonIndex`, other buttons on the surface are ignored until the tip
+ * pulls back past `TUNING.pokeRearmM`.
+ */
+export function stepOwnedPoke(
+  own: FingerPokeOwnership,
+  buttonIndex: number,
+  state: PokeState,
+  tipLocal: Readonly<Vec3> | null,
+  bounds: PokeBounds,
+  dt: number,
+  out: PokeStepResult = createPokeResult(),
+): PokeStepResult {
+  if (tipLocal && own.lockedButton === buttonIndex && tipLocal.z >= TUNING.pokeRearmM.value) {
+    own.lockedButton = -1;
+  }
+  const allowed = tipLocal !== null && buttonIndex >= 0 && (own.lockedButton === -1 || own.lockedButton === buttonIndex);
+  pokeStep(state, allowed ? tipLocal : null, bounds, dt, out);
+  if (out.justPressed) {
+    own.lockedButton = buttonIndex;
+  }
+  return out;
+}
+
+/**
  * Combines two hands' poke states for one shared button so two hands poking the same button at
  * once never fire two actions: `justPressed` fires only on the 0 -> >=1 hands-pressed transition.
  */

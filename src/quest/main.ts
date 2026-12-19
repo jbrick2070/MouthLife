@@ -92,6 +92,7 @@ import {
   pokeStep,
   resetFingerOwnership,
   resetPokeState,
+  stepOwnedPoke,
   type PokeBounds,
 } from './input/poke';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
@@ -3073,35 +3074,22 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (hasLeftPokeTip) cabFrame.worldToLocal(pokeCabTipLeft.copy(pokeWorldTipLeft));
       if (hasRightPokeTip) cabFrame.worldToLocal(pokeCabTipRight.copy(pokeWorldTipRight));
       const surgeReady = session.surgeMeter >= 100;
-      const rearmM = TUNING.pokeRearmM.value;
       for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
         const id: DashButtonId = DASH_BUTTON_ORDER[i];
         const bounds = DASH_POKE_BOUNDS[i];
-        let leftTipForBtn: { x: number; y: number; z: number } | null = null;
+        let leftTip: { x: number; y: number; z: number } | null = null;
         if (hasLeftPokeTip) {
           cabTipToDashButtonLocal(id, pokeCabTipLeft, pokeLocalScratch);
-          if (dashPokeOwnLeft.lockedButton === i && pokeLocalScratch.z >= rearmM) {
-            dashPokeOwnLeft.lockedButton = -1;
-          }
-          if (dashPokeOwnLeft.lockedButton === -1 || dashPokeOwnLeft.lockedButton === i) {
-            leftTipForBtn = pokeLocalScratch;
-          }
+          leftTip = pokeLocalScratch;
         }
-        pokeStep(dashPokeLeft[i], leftTipForBtn, bounds, rawDt, dashPokeResLeft);
-        if (dashPokeResLeft.justPressed) dashPokeOwnLeft.lockedButton = i;
+        stepOwnedPoke(dashPokeOwnLeft, i, dashPokeLeft[i], leftTip, bounds, rawDt, dashPokeResLeft);
 
-        let rightTipForBtn: { x: number; y: number; z: number } | null = null;
+        let rightTip: { x: number; y: number; z: number } | null = null;
         if (hasRightPokeTip) {
           cabTipToDashButtonLocal(id, pokeCabTipRight, pokeLocalScratch);
-          if (dashPokeOwnRight.lockedButton === i && pokeLocalScratch.z >= rearmM) {
-            dashPokeOwnRight.lockedButton = -1;
-          }
-          if (dashPokeOwnRight.lockedButton === -1 || dashPokeOwnRight.lockedButton === i) {
-            rightTipForBtn = pokeLocalScratch;
-          }
+          rightTip = pokeLocalScratch;
         }
-        pokeStep(dashPokeRight[i], rightTipForBtn, bounds, rawDt, dashPokeResRight);
-        if (dashPokeResRight.justPressed) dashPokeOwnRight.lockedButton = i;
+        stepOwnedPoke(dashPokeOwnRight, i, dashPokeRight[i], rightTip, bounds, rawDt, dashPokeResRight);
 
         const shared = combineTwoHandPoke(dashPokeShared[i], dashPokeResLeft, dashPokeResRight);
         const ready = id === 'surge' ? surgeReady : true;
@@ -3188,7 +3176,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         if (frameLog.length > 240) frameLog.shift();
       }
     }
-    // Clear contextual Floss Zip guidance immediately if leaving cab, paused, finished, or overlay opens.
+    // Clear contextual Floss Zip guidance and any unconsumed dash-poke flags if sim cannot consume them.
+    if (!session.isRunning() || overlay.isOpen || simHeld) {
+      pendingPokeDye = false;
+      pendingPokeSurge = false;
+    }
     if (!inCab || !session.isRunning() || overlay.isOpen) {
       cab.assists.guidance = null;
       zipReadyWasShown = false;
@@ -3253,7 +3245,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     let cardPokeJustPressed = false;
     if (overlay.isOpen && presenting && !presentingAway && !calibPending) {
       const metresPerWorldUnit = 1 / Math.max(1e-4, rig.scale.x);
-      const cardRearmM = TUNING.pokeRearmM.value;
       let leftHitIdx = -1;
       let rightHitIdx = -1;
       if (
@@ -3268,13 +3259,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       ) {
         const hitL = overlayCard.hitTestLocal(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y);
         leftHitIdx = hitL ? hitL.buttonIndex : -1;
-        if (cardPokeOwnLeft.lockedButton >= 0 && pokeLocalScratch.z >= cardRearmM) {
+        if (cardPokeOwnLeft.lockedButton >= 0 && pokeLocalScratch.z >= TUNING.pokeRearmM.value) {
           cardPokeOwnLeft.lockedButton = -1;
         }
-        const allowedL =
-          leftHitIdx >= 0 && (cardPokeOwnLeft.lockedButton === -1 || cardPokeOwnLeft.lockedButton === leftHitIdx);
-        pokeStep(cardPokeLeft, allowedL ? pokeLocalScratch : null, pokeCardHalfSizeScratch, rawDt, cardPokeResLeft);
-        if (cardPokeResLeft.justPressed) cardPokeOwnLeft.lockedButton = leftHitIdx;
+        stepOwnedPoke(
+          cardPokeOwnLeft,
+          leftHitIdx,
+          cardPokeLeft,
+          leftHitIdx >= 0 ? pokeLocalScratch : null,
+          pokeCardHalfSizeScratch,
+          rawDt,
+          cardPokeResLeft,
+        );
       } else {
         pokeStep(cardPokeLeft, null, pokeCardHalfSizeScratch, rawDt, cardPokeResLeft);
         resetFingerOwnership(cardPokeOwnLeft);
@@ -3291,13 +3287,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       ) {
         const hitR = overlayCard.hitTestLocal(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y);
         rightHitIdx = hitR ? hitR.buttonIndex : -1;
-        if (cardPokeOwnRight.lockedButton >= 0 && pokeLocalScratch.z >= cardRearmM) {
+        if (cardPokeOwnRight.lockedButton >= 0 && pokeLocalScratch.z >= TUNING.pokeRearmM.value) {
           cardPokeOwnRight.lockedButton = -1;
         }
-        const allowedR =
-          rightHitIdx >= 0 && (cardPokeOwnRight.lockedButton === -1 || cardPokeOwnRight.lockedButton === rightHitIdx);
-        pokeStep(cardPokeRight, allowedR ? pokeLocalScratch : null, pokeCardHalfSizeScratch, rawDt, cardPokeResRight);
-        if (cardPokeResRight.justPressed) cardPokeOwnRight.lockedButton = rightHitIdx;
+        stepOwnedPoke(
+          cardPokeOwnRight,
+          rightHitIdx,
+          cardPokeRight,
+          rightHitIdx >= 0 ? pokeLocalScratch : null,
+          pokeCardHalfSizeScratch,
+          rawDt,
+          cardPokeResRight,
+        );
       } else {
         pokeStep(cardPokeRight, null, pokeCardHalfSizeScratch, rawDt, cardPokeResRight);
         resetFingerOwnership(cardPokeOwnRight);
