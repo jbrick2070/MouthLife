@@ -993,6 +993,7 @@ const audioStepScratch: CabAudioStepInput = {
   brushEligible: false,
   listenerPos: { x: 0, z: 0 },
   headRight: headRightScratch,
+  brushSpeed: 0,
 };
 /** Brief in-VR confirmation banner on the dash when muting/unmuting, sealing a zone, or crossing sections. */
 let muteNoticeText: string | null = null;
@@ -3049,6 +3050,7 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
   }
   const brushEligible = session.isRunning() && cmd.scrubHeld && session.probeZip === null;
   audioStepScratch.dt = dt;
+  audioStepScratch.brushSpeed = cmd.brushSpeed ?? 0;
   audioStepScratch.session = session;
   audioStepScratch.mode = city.mode;
   audioStepScratch.brushEligible = brushEligible;

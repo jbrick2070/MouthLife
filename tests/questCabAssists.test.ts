@@ -351,4 +351,52 @@ describe('gaps need the floss', () => {
       if (wf.regionCount > 1) expect(crossings, c.id).toBeGreaterThan(0);
     }
   }, 60_000);
+
+  it('F1: preserves brushSpeed through replace() on ready-floss and glide assist steps', () => {
+    const c = PLAYABLE_CARTRIDGES.world_1;
+    const m = mouthsOf(c)[0];
+    const cab = new Cab(c);
+    // 1. Ready-floss step (within entry distance): holds moveX/moveZ at 0 while keeping brushSpeed.
+    const readyX = m.at.x - m.ux * (FLOSS_ZIP_ASSIST_ENTRY_DIST * 0.5);
+    const readyZ = m.at.z - m.uz * (FLOSS_ZIP_ASSIST_ENTRY_DIST * 0.5);
+    cab.place(readyX, readyZ);
+    cab.heading = Math.atan2(m.uz, m.ux);
+    const readyCmd: SessionInputCommand = {
+      moveX: 0.5,
+      moveZ: 0,
+      scrubHeld: true,
+      aimWorldPos: null,
+      fireFlossRequested: true,
+      fireRinseRequested: false,
+      fireDiscloseRequested: false,
+      brushSpeed: 2.0,
+    };
+    const shapedReady = cab.assists.shape(readyCmd, {
+      session: cab.session,
+      headingRad: cab.heading,
+      aim: null,
+      maxMove: cab.maxMove,
+      rampLevel: 1,
+      knockedBack: false,
+      dt: DT,
+    });
+    expect(shapedReady).not.toBe(readyCmd);
+    expect(shapedReady.brushSpeed).toBe(2.0);
+
+    // 2. Glide step (between entry distance and ZIP_GLIDE_MAX_DIST): carries brushSpeed too.
+    const glideDist = (FLOSS_ZIP_ASSIST_ENTRY_DIST + ZIP_GLIDE_MAX_DIST) * 0.5;
+    cab.place(m.at.x - m.ux * glideDist, m.at.z - m.uz * glideDist);
+    const shapedGlide = cab.assists.shape(readyCmd, {
+      session: cab.session,
+      headingRad: cab.heading,
+      aim: null,
+      maxMove: cab.maxMove,
+      rampLevel: 1,
+      knockedBack: false,
+      dt: DT,
+    });
+    expect(cab.assists.gliding).toBe(true);
+    expect(shapedGlide).not.toBe(readyCmd);
+    expect(shapedGlide.brushSpeed).toBe(2.0);
+  });
 });

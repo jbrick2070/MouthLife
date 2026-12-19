@@ -212,6 +212,8 @@ export interface CabAudioStepInput {
   headRight: Vec3;
   /** Optional plaque-removal bite in [0, 1] from ScrubFeel (E4 brush pitch depth). */
   bite?: number;
+  /** Optional hand-brushing speed (units/sec, F1) combined with probeSpeed for brush sound. */
+  brushSpeed?: number;
 }
 
 /**
@@ -527,7 +529,7 @@ export class CabAudioController {
     const active = s.brushEligible;
     const scrub = this.scrubScratch;
     scrub.active = active;
-    scrub.probeSpeed = s.session.probeSpeed;
+    scrub.probeSpeed = Math.max(s.session.probeSpeed, s.brushSpeed ?? 0);
     scrub.newlyCleaned = newlyCleaned;
     scrub.cleanRatio = s.session.grid.getWorldCleanRatio();
     scrub.brush = s.session.hasHydroSonicUpgrade ? 'hydro-sonic' : s.session.hasBassUpgrade ? 'bass' : undefined;

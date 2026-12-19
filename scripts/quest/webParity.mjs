@@ -38,6 +38,7 @@ const SHARED_EDITS = [
   { file: 'scripts/i18n-extract.mjs', built: [] },
   { file: 'scripts/i18n-translate.mjs', built: [] },
   { file: 'src/engine/audio/SoundEngine.ts', built: ['assets/index-*.js'] },
+  { file: 'src/engine/sim/WorldSession.ts', built: ['assets/index-*.js'] },
   { file: 'vite.config.ts', built: [] },
 ];
 

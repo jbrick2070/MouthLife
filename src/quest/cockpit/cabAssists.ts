@@ -43,6 +43,7 @@ export class CabAssists {
     fireFlossRequested: false,
     fireRinseRequested: false,
     fireDiscloseRequested: false,
+    brushSpeed: 0,
   };
 
   /** A glide into a gap is driving her. */
@@ -129,6 +130,7 @@ export class CabAssists {
     out.fireFlossRequested = floss;
     out.fireRinseRequested = cmd.fireRinseRequested;
     out.fireDiscloseRequested = cmd.fireDiscloseRequested;
+    out.brushSpeed = cmd.brushSpeed ?? 0;
     return out;
   }
 }

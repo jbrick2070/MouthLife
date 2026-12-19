@@ -94,6 +94,8 @@ export interface SessionInputCommand {
   fireFlossRequested: boolean;
   fireRinseRequested: boolean;
   fireDiscloseRequested: boolean;
+  /** Optional hand-brushing speed (units/sec, VR F1): lets real brushing count as moving while parked. */
+  brushSpeed?: number;
 }
 
 export class WorldSession {
@@ -546,7 +548,7 @@ export class WorldSession {
 
     // 3. Sonic Bristle Actuator
     if (input.scrubHeld && !this.probeZip) {
-      const isMoving = this.probeSpeed >= PROBE_SWEEP_SPEED_THRESHOLD;
+      const isMoving = Math.max(this.probeSpeed, input.brushSpeed ?? 0) >= PROBE_SWEEP_SPEED_THRESHOLD;
       const removalPerSec = isMoving ? BRUSH_MOVING_RATE : BRUSH_STATIONARY_RATE;
       const radius =
         BRUSH_BASE_RADIUS *
