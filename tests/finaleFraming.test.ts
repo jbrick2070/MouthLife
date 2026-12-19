@@ -27,6 +27,7 @@ import {
   heroShot,
   heroSky,
   heroSkyAt,
+  heroBurstX,
   heroSkyX,
   isShapedBurst,
   ledgeBoost,
@@ -100,7 +101,7 @@ describe("the endings' framing has the Apple app's numbers", () => {
     const [every, which] = swift(DRIFT, /static func isShaped\(_ index: Int\) -> Bool \{ index % (\d) == (\d) \}/);
     expect([...Array(12).keys()].filter(isShapedBurst)).toEqual([...Array(12).keys()].filter((i) => i % every === which));
     expect([SHAPED_BURST_LIFE]).toEqual(swift(DRIFT, /static let life = ([\d.]+)/));
-    expect([SHAPED_BURST_DRAW_IN]).toEqual(swift(SCENE, /let from = shaped \? 32 \+ \(burst\.x - 32\) \* ([\d.]+)/));
+    expect([SHAPED_BURST_DRAW_IN]).toEqual(swift(CORE, /static let shapedBurstDrawIn = ([\d.]+)/));
   });
 
   it('for the aurora', () => {
@@ -298,7 +299,7 @@ describe("the city's hero moment", () => {
           const at = T.blazeEnd + burst.t + (plan.show === 'meteors' ? 0 : 0.9);
           if (at > 12.5) return;
           for (const rm of [false, true]) {
-            const x = isShapedBurst(b) ? 32 + (burst.x - 32) * SHAPED_BURST_DRAW_IN : burst.x;
+            const x = heroBurstX(burst.x, isShapedBurst(b));
             for (const later of rm ? [0] : [0, 0.5]) {
               const p = shown(at + later, w, h, heroSkyAt(x, burst.y, at, tall, rm), rm);
               expect(p.x, `${host} shell ${b}`).toBeGreaterThan(0.05);
@@ -449,7 +450,7 @@ describe('what is drawn or touched over the 3D show takes the same framing', () 
       cityArtForHost(host)!.finale!.bursts.forEach((burst, b) => {
         if (!isShapedBurst(b)) return;
         const at = T.blazeEnd + burst.t + (cityArtForHost(host)!.finale!.show === 'meteors' ? 0 : 0.9);
-        const c = heroSkyAt(32 + (burst.x - 32) * SHAPED_BURST_DRAW_IN, burst.y, at, tall, false);
+        const c = heroSkyAt(heroBurstX(burst.x, true), burst.y, at, tall, false);
         const t = Math.min(T.emblemBurst, at + 0.4);
         const reach = 2.1 * heroSky('burst', tall) * heroSky('shape', tall);
         const shot = (): ReturnType<typeof finaleCamera3D> => heroShot(finaleCamera3D(t, false), t, w / h, false);

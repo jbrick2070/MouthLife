@@ -186,6 +186,16 @@ extension FinaleFraming {
         of.wide + (of.upright - of.wide) * tall
     }
 
+    /// A shell that blooms into the city's emblem climbs and blooms this share of a burst's way out from the
+    /// middle, so the whole shape stays on screen.
+    public static let shapedBurstDrawIn = 0.5
+
+    /// Where along the city a shell of the hero shot's sky climbs and blooms: for drawing it, and for its light
+    /// on the city.
+    public static func heroBurstX(_ x: Double, shaped: Bool) -> Double {
+        shaped ? 32 + (x - 32) * shapedBurstDrawIn : x
+    }
+
     /// Where along the skyline something over `x` is in the hero shot's sky at show time `at`.
     public static func heroSkyX(_ x: Double, at: Double, tall: Double, reducedMotion: Bool) -> Double {
         heroLooksAt(at, reducedMotion: reducedMotion) + (x - 32) / 32 * heroSky(HeroSky.spread, tall)

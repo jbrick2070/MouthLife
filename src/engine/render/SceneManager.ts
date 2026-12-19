@@ -508,20 +508,34 @@ export class SceneManager {
     const material = createStageSurface(this.enamelMat.material);
     if (!material) return;
     const stand = new THREE.Mesh(new THREE.BufferGeometry(), material);
-    if (await warmObject(this.renderer, this.scene, this.camera, stand)) this.stageSurface = material;
+    if (await this.warmed(stand)) this.stageSurface = material;
     else material.dispose();
+  }
+
+  /** `warmObject` for something the game can do without: false too when it goes wrong. */
+  private async warmed(object: THREE.Object3D): Promise<boolean> {
+    try {
+      return await warmObject(this.renderer, this.scene, this.camera, object);
+    } catch (error) {
+      console.warn('models: could not be made ready; the usual shapes are used', error);
+      return false;
+    }
   }
 
   /**
    * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
    * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
-   * Not on the low quality level, which never draws them; asked again at each stage, in case the level went up.
+   * Not on the low quality level, which never draws them; asked again at each stage, in case the level went up or a
+   * file that failed comes through this time. A device that cannot run their shaders is not asked again.
    */
   private loadSpriteModels(): void {
     if (this.spriteModels || !this.webglAvailable || this.graphicsState !== 'ready' || this.activeTier === 'low') return;
     this.spriteModels = SpriteModels.load().then(async (models) => {
-      if (!models) return;
-      if (await warmObject(this.renderer, this.scene, this.camera, models.group)) this.entityBatch.setSpriteModels(models);
+      if (!models) {
+        this.spriteModels = null;
+        return;
+      }
+      if (await this.warmed(models.group)) this.entityBatch.setSpriteModels(models);
       else models.dispose();
     });
   }

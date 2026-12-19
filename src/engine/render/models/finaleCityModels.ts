@@ -44,18 +44,16 @@ export interface FinaleModelSource {
 }
 
 /**
- * The models for a city's ending, decided once as it starts. Null on the low tier, when the grand ending
- * follows in the same show (its credits reuse the drawn reliefs), and when the kit is not in memory yet: the
- * ending never waits and never swaps in mid show.
+ * The models for a city's ending, decided once as it starts. Null on the low tier, and when the kit is not in
+ * memory yet: the ending never waits and never swaps in mid show. (The grand ending's credits show the drawings.)
  */
 export function finaleModelSource(
   worldIndex: number,
   tier: QualityTier,
-  withEnding: boolean,
   kitNow: (city: string) => CityKit | null = cityKitNow,
   earthNow: () => THREE.Texture | null = () => null
 ): FinaleModelSource | null {
-  if (tier === 'low' || withEnding) return null;
+  if (tier === 'low') return null;
   const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
   const kit = plan ? kitNow(plan.kit) : null;
   return plan && kit ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra' } : null;

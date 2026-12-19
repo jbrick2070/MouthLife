@@ -219,8 +219,8 @@ public enum CitySkylineModels {
     // MARK: - In a city's ending (sprint S4)
 
     /// The cities whose ending (the 30 s finale) stands the models along the relief's curve. Toronto
-    /// first (docs/apple-models-plan.md S4), then the other four. The grand ending and the credits
-    /// that follow a city's show (`.ending`, `.cityThenEnding`) keep the pushed-out drawings.
+    /// first (docs/apple-models-plan.md S4), then the other four. The grand ending's credits keep the
+    /// pushed-out drawings, also right after a city's own show (`.cityThenEnding`).
     public static let finaleHosts: Set<String> = ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"]
 
     /// The plan to use in a city's ending, or nil when that city's ending keeps the pushed-out drawing.

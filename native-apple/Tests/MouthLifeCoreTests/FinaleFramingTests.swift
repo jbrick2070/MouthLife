@@ -64,6 +64,13 @@ final class FinaleFramingTests: XCTestCase {
         XCTAssertEqual(FinaleFraming.rocketTo(14, ground: 2, burstY: 14, toY: 27), 27, accuracy: 1e-9)
     }
 
+    func testAShellThatBloomsIntoTheEmblemIsDrawnInTowardsTheMiddle() {
+        XCTAssertEqual(FinaleFraming.heroBurstX(60, shaped: false), 60)
+        XCTAssertEqual(FinaleFraming.heroBurstX(60, shaped: true), 46)
+        XCTAssertEqual(FinaleFraming.heroBurstX(4, shaped: true), 18)
+        XCTAssertEqual(FinaleFraming.heroBurstX(32, shaped: true), 32)
+    }
+
     // MARK: the city's hero moment (the browser's tests/finaleFraming.test.ts projects the same shot onto the screen)
 
     func testTheHeroShotStandsCloseAndFacesEveryBuilding() {

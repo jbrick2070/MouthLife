@@ -63,20 +63,18 @@ function kitOf(city: string): CityKit {
 }
 const uniforms = (): Record<string, THREE.IUniform> => ({ uT: { value: 0 }, uRm: { value: 0 } });
 const build = (i: number, tier: 'medium' | 'ultra' = 'ultra') => {
-  const source = finaleModelSource(i, tier, false, kitOf)!;
+  const source = finaleModelSource(i, tier, kitOf)!;
   return { source, models: new FinaleCityModels(source, cityArtForHost(FINALE_HOST_IDS[i])!, uniforms()) };
 };
 
 describe('whether a city ending stands its 3D models', () => {
   it('only a city ending on medium or ultra, with the kit in memory as it starts', () => {
     for (let i = 0; i < FINALE_HOST_IDS.length; i++) {
-      expect(finaleModelSource(i, 'low', false, kitOf)).toBeNull();
-      expect(finaleModelSource(i, 'medium', false, kitOf)).not.toBeNull();
-      expect(finaleModelSource(i, 'ultra', false, kitOf)).not.toBeNull();
-      // the grand ending's credits reuse the drawn reliefs
-      expect(finaleModelSource(i, 'ultra', true, kitOf)).toBeNull();
+      expect(finaleModelSource(i, 'low', kitOf)).toBeNull();
+      expect(finaleModelSource(i, 'medium', kitOf)).not.toBeNull();
+      expect(finaleModelSource(i, 'ultra', kitOf)).not.toBeNull();
       // a kit that is missing or late: the drawing, for the whole show
-      expect(finaleModelSource(i, 'ultra', false, () => null)).toBeNull();
+      expect(finaleModelSource(i, 'ultra', () => null)).toBeNull();
     }
   });
 
@@ -128,7 +126,7 @@ describe('what the hero shot comes close to', () => {
     });
     const picture = new THREE.Texture();
     FINALE_HOST_IDS.forEach((host, i) => {
-      const source = finaleModelSource(i, 'ultra', false, kitOf, () => picture)!;
+      const source = finaleModelSource(i, 'ultra', kitOf, () => picture)!;
       expect(source.earth === picture, host).toBe(host === 'orbit_aurora');
       const models = new FinaleCityModels(source, cityArtForHost(host)!, uniforms());
       const without = build(i);
@@ -333,12 +331,12 @@ describe('where the models stand', () => {
   });
 
   it('two different landmarks stand at the foot of the mountain, tallest first, none in orbit', () => {
-    expect(finaleFootPicks(finaleModelSource(0, 'ultra', false, kitOf)!).map((p) => p.placement.model)[0]).toBe('cn_tower');
+    expect(finaleFootPicks(finaleModelSource(0, 'ultra', kitOf)!).map((p) => p.placement.model)[0]).toBe('cn_tower');
     for (let i = 0; i < 4; i++) {
-      const names = finaleFootPicks(finaleModelSource(i, 'medium', false, kitOf)!).map((p) => p.placement.model);
+      const names = finaleFootPicks(finaleModelSource(i, 'medium', kitOf)!).map((p) => p.placement.model);
       expect(new Set(names).size).toBe(2);
     }
-    expect(finaleFootPicks(finaleModelSource(4, 'ultra', false, kitOf)!)).toEqual([]);
+    expect(finaleFootPicks(finaleModelSource(4, 'ultra', kitOf)!)).toEqual([]);
     const at = new THREE.Vector3();
     const foot = stageWorld(0, -1.1, 0);
     expect(finaleFootSpot(0, 1, at).x).toBeCloseTo(-3.4);

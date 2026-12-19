@@ -6,6 +6,7 @@
  */
 import type * as THREE from 'three';
 import { CAMPAIGN_PIECES, FINALE_HOST_IDS, finaleClimbStatus, type MolarFinish } from '../../../config/cityFinale';
+import type { EventBus } from '../../EventBus';
 import type { QualityTier } from '../../types';
 import accraUrl from '../../../assets/models/drift/accra.webp?url&no-inline';
 import newOrleansUrl from '../../../assets/models/drift/new_orleans.webp?url&no-inline';
@@ -75,6 +76,17 @@ export function preloadCityEnding(worldIndex: number, finishes: readonly MolarFi
     sheets.delete(name);
   }
   return Promise.all([loadCityKit(city), load(city), next ? load(next) : null, earth ? load(earth) : null]);
+}
+
+/**
+ * Keeps the ending of the stage in play ready: a stage that opened on the low level loaded nothing for it, so it is
+ * asked for again when the quality changes. `stageNow`: the city's campaign index, or -1 when no city is being played.
+ */
+export function followQuality(bus: EventBus, stageNow: () => number, finishes: () => readonly MolarFinish[]): void {
+  bus.on('quality:changed', ({ tier }) => {
+    const worldIndex = stageNow();
+    if (worldIndex >= 0) void preloadCityEnding(worldIndex, finishes(), tier);
+  });
 }
 
 /** The Earth's picture if it is in memory this very moment, else null. */

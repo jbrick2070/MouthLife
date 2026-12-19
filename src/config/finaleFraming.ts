@@ -377,6 +377,11 @@ export const SHAPED_BURST_LIFE = 2.4;
 /** A shaped shell climbs and blooms this share of a burst's way out from the middle, so it stays on screen. */
 export const SHAPED_BURST_DRAW_IN = 0.5;
 
+/** Where along the city a shell of the hero shot's sky climbs and blooms: for drawing it, and for its light on the city. */
+export function heroBurstX(x: number, shaped: boolean): number {
+  return shaped ? 32 + (x - 32) * SHAPED_BURST_DRAW_IN : x;
+}
+
 /** A shaped shell at one moment: how far its sparks have flown (and their tails), how far they droop. */
 export interface ShapedBurstState {
   fade: number;

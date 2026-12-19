@@ -72,7 +72,7 @@ import { legendScheme } from './engine/controls/controlLegend';
 import type { GuideEnv } from './engine/controls/controlsGuide';
 import { webKeyLabels } from './engine/controls/webKeyLabels';
 import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
-import { preloadCityEnding } from './engine/render/models/finaleDriftArt';
+import { followQuality, preloadCityEnding } from './engine/render/models/finaleDriftArt';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
@@ -253,6 +253,7 @@ function bootstrapMouthLife(): void {
   let finaleOverlay: CityFinaleOverlay | null = null;
   // A Reduce Motion change (the system setting or the in-app switch) reaches a finale already playing.
   bus.on('motion:changed', ({ reduced }) => finaleOverlay?.setReducedMotion(reduced));
+  followQuality(bus, () => (currentMode === 'ARCADE' ? CAMPAIGN_WORLD_IDS.indexOf(lastPlayedWorldId) : -1), molarFinishes);
 
   /** Each campaign city's piece of the Starlight Sparkle, from the save. */
   function molarFinishes(): MolarFinish[] {

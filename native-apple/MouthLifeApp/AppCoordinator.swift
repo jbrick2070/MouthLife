@@ -1229,8 +1229,9 @@ public final class AppCoordinator {
                 if arg == "--ending" {
                     playFinale(.ending, worldIndex: 0, thenReport: false, finishes: finishes)
                 } else {
+                    // with --then-ending: as for the last city a player cleans, the grand ending right after it
                     let index = max(0, min(4, Int(arg.dropFirst("--finale=".count)) ?? 0))
-                    playFinale(.city, worldIndex: index, thenReport: false, finishes: finishes)
+                    playFinale(args.contains("--then-ending") ? .cityThenEnding : .city, worldIndex: index, thenReport: false, finishes: finishes)
                 }
             } else if arg.hasPrefix("--lang=") {
                 // For screenshots and testing: start in a given language, e.g. --lang=ja

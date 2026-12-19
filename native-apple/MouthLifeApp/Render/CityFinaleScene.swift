@@ -1079,6 +1079,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var modelPreparables: [Any] = []
     private var skyFor = -2
     private var reliefs: [Int: Relief] = [:]
+    /// The cleaned city with its 3D models, for its own show; `reliefs` are the drawings, which the ending's
+    /// credits show (that city's too: its models are gone by then, and the pieces they stand in for with them).
+    private var standing: Relief?
     private let reliefRoot = SCNNode()
 
     private var fractalNodes: [SCNNode] = []
@@ -1232,9 +1235,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         atTop = CityFinale.climbStatus(request.finishes).left == 0
         worldIndex = max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))
         arts = CityFinale.hostIds.map { CitySkyline.art(forHost: $0) }
-        // The grand ending keeps the drawn reliefs for now (the other cities' credits); a city's own
-        // ending stands its models.
-        modelLibrary = request.kind == .city
+        // A city's own show stands its models, also when the grand ending follows; the credits keep the drawings.
+        modelLibrary = request.kind != .ending
             ? CitySkylineBuilder.models(forHost: CityFinale.hostIds[max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))], tier: request.qualityTier, ending: true)
             : nil
         glowContents = glowImage()
@@ -1395,10 +1397,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         // Every relief the show will need, built now (this runs off the main thread, before the show
         // starts) rather than on the render thread at each credit of the ending.
-        if request.kind == .city {
-            _ = relief(worldIndex)
-        } else {
+        if request.kind != .ending, modelLibrary != nil { standing = makeRelief(worldIndex, models: true) }
+        if request.kind != .city {
             for i in 0..<CityFinale.campaignPieces { _ = relief(i) }
+        } else if standing == nil {
+            _ = relief(worldIndex)
         }
         prebuild()
     }
@@ -1894,15 +1897,23 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
     }
 
-    /// The relief city for campaign index `index`, built the first time it is needed.
+    /// The relief city for campaign index `index`, as drawn, built the first time it is needed.
     private func relief(_ index: Int) -> Relief? {
         if let r = reliefs[index] { return r }
+        let r = makeRelief(index, models: false)
+        reliefs[index] = r
+        return r
+    }
+
+    /// A relief city, hidden; with `models`, nil when the city has none to stand.
+    private func makeRelief(_ index: Int, models: Bool) -> Relief? {
         guard index >= 0, index < arts.count, let art = arts[index], let plan = art.finale else { return nil }
         // Where models stand, the drawn pieces they replace are left out (sky strips, the sun, water,
         // far-off shapes and the moving groups the plan keeps stay).
-        let modelPlan: SkylineModelPlan? = modelLibrary.flatMap { library in
+        let modelPlan: SkylineModelPlan? = !models ? nil : modelLibrary.flatMap { library in
             CitySkylineModels.finalePlan(forHost: CityFinale.hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
         }
+        if models && modelPlan == nil { return nil }
         let earthImage = modelPlan?.finaleEarthBox == nil ? nil : FinaleEarth.image()
         let drawn = modelPlan.map { p in art.skyline.filter { !CitySkylineModels.isReplacedInFinale($0, plan: p, earth: earthImage != nil) } } ?? art.skyline
         let prop = modelPlan?.finaleRoadside.map { road in art.prop.filter { !CitySkylineModels.isInside($0, road.box) } } ?? art.prop
@@ -2107,7 +2118,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var modelShowing: FinaleCityModels.Showing?
         if let modelPlan, let library = modelLibrary,
            let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec,
-                                              footCount: index == worldIndex && request.kind != .ending && request.qualityTier != .low ? 2 : 0) {
+                                              footCount: request.qualityTier != .low ? 2 : 0) {
             for node in built.footLandmarks {
                 root.addChildNode(node)
                 if let geometry = node.geometry { modelPreparables.append(geometry) }
@@ -2149,11 +2160,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             }
             modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")"
         }
+        if models && modelMaterial == nil { return nil }
         root.isHidden = true
         reliefRoot.addChildNode(root)
-        let r = Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing)
-        reliefs[index] = r
-        return r
+        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing)
     }
 
     // MARK: Frame update
@@ -2306,8 +2316,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         skyMaterial.setValue(NSValue(scnVector4: SCNVector4(b.x, b.y, b.z, 1)), forKey: "auroraB")
     }
 
-    private func showOnly(_ index: Int) -> Relief? {
-        for (i, r) in reliefs { r.root.isHidden = i != index }
+    /// Shows city `index` alone (-1: none): as a drawing, or the cleaned city's own show (`show`) with its models.
+    private func showOnly(_ index: Int, show: Bool = false) -> Relief? {
+        let own = show ? standing : nil
+        standing?.root.isHidden = own == nil
+        for (i, r) in reliefs { r.root.isHidden = own != nil || i != index }
+        if let own { return own }
         guard index >= 0, let r = relief(index) else { return nil }
         r.root.isHidden = false
         return r
@@ -2322,14 +2336,17 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var bestB = 0.0
         var outA = zero
         var outB = zero
-        for burst in plan.bursts {
+        // the hero shot's light falls under the shell where drawCity3DOverlay draws it
+        let shapes = hero != nil && arts[worldIndex].map { !FinaleEmblemOutline.points(worldIndex, art: $0).isEmpty } ?? false
+        for (b, burst) in plan.bursts.enumerated() {
             let age = showT - burst.t - delay
             if age < 0 || age > 0.72 { continue }
             let str = CityFinale.smooth01(age / 0.04) * exp(-age / 0.24) * 0.55 * dim
             if str <= bestB { continue }
             let c = FinaleLook.linear(burst.colorHex)
             let s = Float(str)
-            let x = hero.map { FinaleFraming.heroSkyX(burst.x, at: CityFinale.blazeEnd + burst.t + delay, tall: $0, reducedMotion: false) } ?? burst.x
+            let from = FinaleFraming.heroBurstX(burst.x, shaped: shapes && FinaleShapedBursts.isShaped(b))
+            let x = hero.map { FinaleFraming.heroSkyX(from, at: CityFinale.blazeEnd + burst.t + delay, tall: $0, reducedMotion: false) } ?? burst.x
             let v = SCNVector4(c.x * s, c.y * s, c.z * s, Float(x))
             if str > bestA {
                 bestB = bestA
@@ -2661,7 +2678,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     }
 
     private func renderCity(_ t: Double, w: Double, h: Double) {
-        guard let relief = showOnly(worldIndex), let art = arts[worldIndex] else { return }
+        guard let relief = showOnly(worldIndex, show: true), let art = arts[worldIndex] else { return }
         hideStage()
         let aspect = w / max(1, h)
         lastLens = setCamera(FinaleFraming.camera(t, aspect: aspect, reducedMotion: reducedMotion), w: w, h: h, framing: FinaleFraming.city(t: t, aspect: aspect, reducedMotion: reducedMotion))
@@ -3091,7 +3108,7 @@ extension FinalePainter {
                 let shared = Finale3D.burstWorld(burst, b)
                 // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
                 let shaped = FinaleShapedBursts.isShaped(b) && !outline.isEmpty
-                let from = shaped ? 32 + (burst.x - 32) * 0.5 : burst.x
+                let from = FinaleFraming.heroBurstX(burst.x, shaped: shaped)
                 let center = FinaleFraming.heroSkyAt(from, burst.y, at: CityFinale.blazeEnd + burst.t + delay, tall: tall, reducedMotion: rm)
                 if rm {
                     if shaped {

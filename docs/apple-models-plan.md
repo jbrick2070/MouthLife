@@ -162,7 +162,7 @@ Pictures: `docs/models-captures/s4-ipad-toronto-ending-<wave|show|prize>-before.
   the models come from `CitySkylineBuilder.models(forHost:tier:ending:)`, and the new materials and
   geometries are in the `prepare` list. Standing models are one merged mesh (one draw) and one for the
   reflection; the streetcar and the sailboat each have their own node on the drawing's motion groups.
-  The grand ending (`.ending`, `.cityThenEnding`) keeps its flat reliefs for now.
+  The grand ending's credits keep the flat reliefs; a city's show right before it has the models.
 - The look: the stage's own wall and window shader (`CityModelLibrary.lookSample` and friends), now fed
   the show's light: the wave of light, its flash as it passes, the firework wash, the dimming from 14 s,
   and the stage-focus haze. Windows come on up to half a second after the wave reaches them. The
@@ -202,7 +202,8 @@ cities, each ending stands that city's stage plan along the relief (`FinaleCityM
 clock starts, with the same shader, tiers, handover (14.5 s), reflection off at 26 s (New Orleans and Tokyo: at the 14 s burst) and models off at 27 s. The
 grand ending and the credits that follow a city's show (`.ending`, `.cityThenEnding`) are still the drawn reliefs,
 for all five cities: the credits reuse the cached relief, whose replaced drawing pieces would be missing once the
-models go off at 27 s, so switching them on is not free.
+models go off at 27 s, so switching them on is not free. (Since the evening of 2026-12-18 the city's own part of
+`.cityThenEnding` stands its models too: it has a relief of its own, and the credits keep the drawn one.)
 
 - **What the shared code learned** (`CitySkylineModels`, all pinned in `CitySkylineModelsFinaleTests`):
   - A front limit: a model's front never comes past the roadside props (3.4 out from the relief line, outside the

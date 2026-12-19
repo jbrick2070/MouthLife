@@ -123,6 +123,21 @@ fireworks, on every platform. Web, Android, Windows and the Apple apps share the
   below it they are the light copies (15,000), as in the Apple app.
 - Still flat drawings: some low houses in New Orleans and some office blocks in Tokyo.
 
+**Also for the next update: what the code review found (2026-12-18).** Six faults, all fixed, with tests
+(`tests/reviewFixes.test.ts`):
+
+- The light of every third firework, the ones that bloom into the city's emblem, fell beside the shell. Drawing and light
+  now take the shell's place from one function (`heroBurstX`), in the Apple app too.
+- The last city a player cleans is followed by the grand ending in the same show, and kept its flat drawing. It now
+  stands its models like the others, in the Apple app too; the ending's credits still show the drawings, from a relief
+  of their own.
+- A ship or germ file that failed to download is asked for again at the next stage, not only after a reload.
+- A stage that opened on the low level now loads its ending's pictures when the quality rises.
+- If the phone takes the graphics away while models are being made ready, that starts again once they are back (before,
+  it never finished).
+- Getting an ending ready draws only the models, the ship and the drift. Any other shader that cannot run is again
+  reported for what it is, and the 2D show takes over.
+
 ## 4. Limits
 
 - The Android bundle is 48 MB now. The ride pictures and kits are 14 MB, the props 3.2 MB and the sprites about 10 MB

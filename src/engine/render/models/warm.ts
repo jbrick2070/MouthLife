@@ -14,6 +14,8 @@ import { afterNextFrame, runInSteps } from './inSteps';
  * made here, before any draw, because a shader that fails in a drawn frame ends the 3D for the whole visit
  * (`SceneManager.markGraphicsFailed`), and a model always has its drawing or built-up shape to fall back on. Also
  * false when `wanted` says no on the way.
+ *
+ * A phone may take the graphics away meanwhile, with all that was sent: it then starts again once they are back.
  */
 export async function warmObject(
   renderer: THREE.WebGLRenderer,
@@ -33,22 +35,70 @@ export async function warmObject(
       for (const u of Object.values(uniforms ?? {})) if (u.value instanceof THREE.Texture) pictures.add(u.value);
     }
   });
-  for (const picture of pictures) await runInSteps(pictureSteps(renderer, picture), wanted);
-  await afterNextFrame();
-  if (!wanted()) return false;
-  const screen = renderer.compileAsync(object, camera, scene);
+  for (;;) {
+    const lost = graphicsWatch(renderer);
+    for (const picture of pictures) await runInSteps(pictureSteps(renderer, picture), () => wanted() && !lost());
+    await afterNextFrame();
+    if (!wanted()) return false;
+    if (!lost() && (await compileBoth(renderer, scene, camera, object, materials, () => wanted() && !lost()))) {
+      const runs = shadersRun(renderer, materials);
+      if (!lost()) return runs;
+    }
+    while (renderer.getContext().isContextLost()) {
+      if (!wanted()) return false;
+      await pause(250);
+    }
+    if (!wanted()) return false;
+  }
+}
+
+/** Says whether the graphics have been lost since it was made, even if they are back: three.js then starts all its notes afresh. */
+function graphicsWatch(renderer: THREE.WebGLRenderer): () => boolean {
+  const notes = renderer.properties;
+  return () => renderer.getContext().isContextLost() || renderer.properties !== notes;
+}
+
+const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/**
+ * Compiles the object's shaders for the screen and for the glow's picture, and resolves once the GPU has linked
+ * them; false if `going` says no first. Not with three's own `compileAsync`: when the graphics are lost and come
+ * back while it waits, it throws from its timer and never resolves.
+ */
+async function compileBoth(
+  renderer: THREE.WebGLRenderer,
+  scene: THREE.Scene,
+  camera: THREE.Camera,
+  object: THREE.Object3D,
+  materials: Iterable<THREE.Material>,
+  going: () => boolean
+): Promise<boolean> {
   const before = renderer.getRenderTarget();
   const offScreen = new THREE.WebGLRenderTarget(1, 1);
-  let glow: Promise<unknown>;
   try {
+    renderer.compile(object, camera, scene);
     renderer.setRenderTarget(offScreen);
-    glow = renderer.compileAsync(object, camera, scene);
+    renderer.compile(object, camera, scene);
+  } catch (error) {
+    if (going()) throw error; // with the graphics gone, a shader cannot even be made
   } finally {
     renderer.setRenderTarget(before);
+    offScreen.dispose();
   }
-  await Promise.all([screen, glow]);
-  offScreen.dispose();
-  return shadersRun(renderer, materials);
+  while (going()) {
+    await pause(10);
+    if (going() && [...materials].every((m) => programsOf(renderer, m).every((p) => p.isReady()))) return true;
+  }
+  return false;
+}
+
+interface Program {
+  isReady(): boolean;
+  getUniforms(): unknown;
+}
+function programsOf(renderer: THREE.WebGLRenderer, material: THREE.Material): Program[] {
+  const held = renderer.properties.get(material) as { programs?: Map<string, Program> };
+  return [...(held.programs?.values() ?? [])];
 }
 
 /** Rows of a picture sent to the GPU at a time. */
@@ -112,10 +162,7 @@ function shadersRun(renderer: THREE.WebGLRenderer, materials: Iterable<THREE.Mat
     console.warn('models: a shader cannot run here', gl.getProgramInfoLog(program), shaderLog(gl, vertexShader), shaderLog(gl, fragmentShader));
   };
   try {
-    for (const material of materials) {
-      const held = renderer.properties.get(material) as { programs?: Map<string, { getUniforms(): unknown }> };
-      for (const program of held.programs?.values() ?? []) program.getUniforms();
-    }
+    for (const material of materials) for (const program of programsOf(renderer, material)) program.getUniforms();
   } finally {
     renderer.debug.onShaderError = before;
   }

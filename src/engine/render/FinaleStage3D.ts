@@ -86,7 +86,7 @@ import {
 } from '../../config/finale3d';
 import {
   FRAMING,
-  SHAPED_BURST_DRAW_IN,
+  heroBurstX,
   boundaryEdges,
   cityAurora,
   cityFraming,
@@ -1509,6 +1509,8 @@ export class FinaleStage3D {
   };
   private skyFor = -2;
   private readonly reliefs = new Map<number, CityRelief>();
+  /** This city with its 3D models, for its own show; `reliefs` are the drawings, which the ending's credits show. */
+  private standing: CityRelief | null = null;
   private readonly sparks = new GlowPoints(4000);
   private readonly streaks = new GlowStreaks(4500);
   private readonly water: THREE.Mesh;
@@ -2227,7 +2229,7 @@ export class FinaleStage3D {
     // on a hidden stand-in, so nothing is built or compiled mid-show (agy review BUG-19).
     if (this.renderer) {
       if (this.quality !== 'low' && stardust.parts.includes('city')) {
-        this.modelSource = finaleModelSource(worldIndex, this.quality, !!look.withEnding, undefined, finaleEarthNow);
+        this.modelSource = finaleModelSource(worldIndex, this.quality, undefined, finaleEarthNow);
         this.drift = new FinaleDrift({
           tier: this.quality,
           inSpace: cities[worldIndex]?.plan.show === 'meteors',
@@ -2236,8 +2238,9 @@ export class FinaleStage3D {
         });
         this.scene.add(this.drift.root);
       }
+      this.standModels();
       if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
-      else this.relief(worldIndex);
+      else if (!this.standing) this.relief(worldIndex);
       // The stand-ins use the molar's and the ledges' own shapes: three.js picks a shader variant
       // partly from the geometry, so a plain quad could warm a different program than the one the
       // show later needs (Codex and Antigravity, 29 November). They are never drawn.
@@ -2279,13 +2282,15 @@ export class FinaleStage3D {
 
   /** The models, the ship and the drift drawn once, unseen, so nothing of theirs is first sent or compiled in mid show. */
   private warmModels(r: THREE.WebGLRenderer): void {
-    const relief = this.reliefs.get(this.worldIndex);
+    const relief = this.standing;
     const parts = [relief?.models?.root, relief?.models?.water, this.drift?.root, this.ship?.root].filter((o) => !!o);
-    if (!relief || !parts.length) return;
+    if (!parts.length) return;
     this.modelsWarming = true;
-    relief.group.visible = this.probe.visible = true;
+    if (relief) relief.group.visible = true;
+    this.probe.visible = true;
     warmForFinale(r, this.scene, this.camera, parts);
-    relief.group.visible = this.probe.visible = false;
+    if (relief) relief.group.visible = false;
+    this.probe.visible = false;
     this.modelsWarming = false;
     if (!this.modelsFailed) return;
     const craft = this.ship?.root.parent;
@@ -2297,10 +2302,19 @@ export class FinaleStage3D {
     if (this.drift) this.scene.remove(this.drift.root);
     this.drift?.dispose();
     this.drift = null;
-    this.scene.remove(relief.group);
-    relief.dispose();
-    this.reliefs.delete(this.worldIndex);
+    if (relief) this.scene.remove(relief.group);
+    relief?.dispose();
+    this.standing = null;
     this.relief(this.worldIndex);
+  }
+
+  /** This city's relief with its models in place of the drawn buildings, if they are to stand. */
+  private standModels(): void {
+    const city = this.cities[this.worldIndex];
+    if (!city || !this.modelSource) return;
+    this.standing = new CityRelief(city.art, city.plan, this.modelSource);
+    this.standing.group.visible = false;
+    this.scene.add(this.standing.group);
   }
 
   private relief(i: number): CityRelief | null {
@@ -2308,7 +2322,7 @@ export class FinaleStage3D {
     if (!city) return null;
     let r = this.reliefs.get(i);
     if (!r) {
-      r = new CityRelief(city.art, city.plan, i === this.worldIndex ? this.modelSource : null);
+      r = new CityRelief(city.art, city.plan);
       r.group.visible = false;
       this.reliefs.set(i, r);
       this.scene.add(r.group);
@@ -2316,13 +2330,11 @@ export class FinaleStage3D {
     return r;
   }
 
-  private showOnly(index: number): CityRelief | null {
-    let shown: CityRelief | null = null;
-    for (const [i, r] of this.reliefs) r.group.visible = i === index;
-    if (index >= 0) {
-      shown = this.relief(index);
-      if (shown) shown.group.visible = true;
-    }
+  /** Shows city `index` alone (-1: none): as a drawing, or with `standing` this city with its models if they stand. */
+  private showOnly(index: number, standing = false): CityRelief | null {
+    const shown = standing && this.standing ? this.standing : index >= 0 ? this.relief(index) : null;
+    for (const r of this.reliefs.values()) r.group.visible = r === shown;
+    if (this.standing) this.standing.group.visible = this.standing === shown;
     return shown;
   }
 
@@ -2373,6 +2385,11 @@ export class FinaleStage3D {
     return buildCoin(geo ?? new THREE.BufferGeometry(), finish, this.env, this.track);
   }
 
+  /** Whether shell `b` of the hero shot's sky blooms into the city's emblem. */
+  private isShaped(b: number): boolean {
+    return isShapedBurst(b) && this.outline.length > 0;
+  }
+
   /** Finds up to two strongest active firework burst flashes to wash over the city skyline. */
   private computeBurstFlash(plan: CityFinalePlan, showT: number, dim: number, hero: number | null = null): void {
     this.burstA.set(0, 0, 0, 0);
@@ -2381,13 +2398,15 @@ export class FinaleStage3D {
     const delay = plan.show === 'meteors' ? 0 : 0.9;
     let bestA = 0;
     let bestB = 0;
-    for (const burst of plan.bursts) {
+    for (let b = 0; b < plan.bursts.length; b++) {
+      const burst = plan.bursts[b];
       const age = showT - burst.t - delay;
       if (age < 0 || age > 0.72) continue;
       const str = smooth01(age / 0.04) * Math.exp(-age / 0.24) * 0.55 * dim;
       if (str <= bestB) continue;
       this.colA.setHex(burst.color);
-      const x = hero === null ? burst.x : heroSkyX(burst.x, T.blazeEnd + burst.t + delay, hero, false);
+      // the light falls under the shell where drawShow draws it
+      const x = hero === null ? burst.x : heroSkyX(heroBurstX(burst.x, this.isShaped(b)), T.blazeEnd + burst.t + delay, hero, false);
       if (str > bestA) {
         bestB = bestA;
         this.burstB.copy(this.burstA);
@@ -2424,10 +2443,10 @@ export class FinaleStage3D {
     const thick = hero === null ? 1 : heroSky('spark', hero);
     const shapeScale = hero === null ? 1 : scale * heroSky('shape', hero);
     plan.bursts.forEach((burst, b) => {
-      const shaped = hero !== null && isShapedBurst(b) && this.outline.length > 0;
+      const shaped = hero !== null && this.isShaped(b);
       const shared = burstWorld(burst, b);
       // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
-      const from = shaped ? 32 + (burst.x - 32) * SHAPED_BURST_DRAW_IN : burst.x;
+      const from = heroBurstX(burst.x, shaped);
       const center = hero === null ? shared : heroSkyAt(from, burst.y, T.blazeEnd + burst.t + delay, hero, this.reducedMotion);
       const age = showT - burst.t - delay;
       if (this.reducedMotion) {
@@ -2909,7 +2928,7 @@ export class FinaleStage3D {
     if (!this.renderer) return;
     this.resize(w, h);
     const city = this.cities[this.worldIndex];
-    const relief = this.showOnly(this.worldIndex);
+    const relief = this.showOnly(this.worldIndex, true);
     if (!city || !relief) return;
     this.hideStage();
     this.gpuOn = this.gpuPart('city') !== null && !this.gpuLatched;
@@ -3465,6 +3484,7 @@ export class FinaleStage3D {
       this.gpuParts.length = 0;
     }
     for (const r of this.reliefs.values()) r.dispose();
+    this.standing?.dispose();
     this.drift?.dispose();
     this.ship?.dispose();
     for (const d of this.disposables) d.dispose();
