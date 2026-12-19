@@ -11,12 +11,22 @@ import type { Mat4, Ray } from './aim';
 import {
   createGrabResult,
   createGrabState,
+  createStickTwistState,
+  createToolPinchResult,
+  createToolPinchState,
   refDirToCab,
   refPointToCab,
   releaseGrab,
+  resetStickTwistState,
+  resetToolPinchState,
   stepGrab,
+  stepStickTwist,
+  stepToolHandPinch,
   type GrabResult,
   type GrabState,
+  type StickTwistState,
+  type ToolPinchResult,
+  type ToolPinchState,
 } from './grabStick';
 import { HandTracker, type HandFrameLike, type HandState } from './hands';
 import type { Vec2 } from './mapping';
@@ -62,6 +72,8 @@ export interface RoutedGrabState {
   leverHeld: boolean;
   stickNotch: boolean;
   leverNotch: boolean;
+  /** D5: Stick-hand roll twist turn axis (-1 left, 0 neutral, +1 right) written to `tool.axes[2]`. */
+  twistAxis: number;
   readonly driveGlove: RoutedGlovePose;
   readonly toolGlove: RoutedGlovePose;
 }
@@ -471,6 +483,7 @@ export class InputRouter {
     leverHeld: false,
     stickNotch: false,
     leverNotch: false,
+    twistAxis: 0,
     driveGlove: createRoutedGlovePose(),
     toolGlove: createRoutedGlovePose(),
   };
@@ -498,9 +511,10 @@ export class InputRouter {
   private readonly headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private hasHeadRef = false;
 
-  // D4: Cab-frame virtual stick/lever grab state (all pooled, zero allocs).
+  // D4 + D5: Cab-frame virtual stick/lever grab, twist turn, and tool-hand pinch state (all pooled, zero allocs).
   private hasCabCalib = false;
   private cabGrabEnabled = false;
+  private gapOffered = false;
   private readonly cabCalibScratch: CabCalibration = { x: 0, y: 1.2, z: 0, yaw: 0 };
   private readonly stickPivotCab: Vec3 = { x: -0.4, y: -0.392, z: -0.34 };
   private readonly leverPivotCab: Vec3 = { x: 0.4, y: -0.378, z: -0.34 };
@@ -508,6 +522,9 @@ export class InputRouter {
   private readonly leverGrabState: GrabState = createGrabState();
   private readonly stickGrabRes: GrabResult = createGrabResult();
   private readonly leverGrabRes: GrabResult = createGrabResult();
+  private readonly stickTwistState: StickTwistState = createStickTwistState();
+  private readonly toolPinchState: ToolPinchState = createToolPinchState();
+  private readonly toolPinchRes: ToolPinchResult = createToolPinchResult();
   private readonly refPosScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly refFwdScratch: Vec3 = { x: 0, y: 0, z: -1 };
   private readonly refUpScratch: Vec3 = { x: 0, y: 1, z: 0 };
@@ -576,15 +593,17 @@ export class InputRouter {
     }
   }
 
-  /** Sets cab-frame calibration and stick/lever grip pivots for D4 grab handling (call before `sample`). */
+  /** Sets cab-frame calibration, stick/lever grip pivots, and gap-offered flag for D4/D5 hand play (call before `sample`). */
   setCabGrab(
     enabled: boolean,
     calib?: Readonly<CabCalibration> | null,
     stickPivot?: Readonly<Vec3> | null,
     leverPivot?: Readonly<Vec3> | null,
+    gapOffered = false,
   ): void {
     this.hasCabCalib = Boolean(calib);
     this.cabGrabEnabled = enabled && Boolean(calib);
+    this.gapOffered = gapOffered;
     if (calib) {
       this.cabCalibScratch.x = calib.x;
       this.cabCalibScratch.y = calib.y;
@@ -604,6 +623,7 @@ export class InputRouter {
     if (!this.cabGrabEnabled) {
       releaseGrab(this.stickGrabState, true);
       releaseGrab(this.leverGrabState, true);
+      resetStickTwistState(this.stickTwistState);
     }
   }
 
@@ -618,6 +638,8 @@ export class InputRouter {
     if (s.prevStickClick) s.suppressStickClick = true;
     releaseGrab(this.stickGrabState, true);
     releaseGrab(this.leverGrabState, true);
+    resetStickTwistState(this.stickTwistState);
+    resetToolPinchState(this.toolPinchState);
     this.out.pauseRequest = false;
   }
 
@@ -651,6 +673,7 @@ export class InputRouter {
     this.grabOut.leverHeld = false;
     this.grabOut.stickNotch = false;
     this.grabOut.leverNotch = false;
+    this.grabOut.twistAxis = 0;
     clearRoutedGlovePose(this.grabOut.driveGlove);
     clearRoutedGlovePose(this.grabOut.toolGlove);
     this.currentToolRay = null;
@@ -663,8 +686,11 @@ export class InputRouter {
     resetOneHandedState(this.oneHandedState);
     releaseGrab(this.stickGrabState, false);
     releaseGrab(this.leverGrabState, false);
+    resetStickTwistState(this.stickTwistState);
+    resetToolPinchState(this.toolPinchState);
     this.hasCabCalib = false;
     this.cabGrabEnabled = false;
+    this.gapOffered = false;
     this.handTracker.reset();
     this.lastOneHandedSource = null;
     this.hasHeadRef = false;
@@ -729,12 +755,45 @@ export class InputRouter {
     rightCtrlSqueeze: boolean,
     inOneHandedMode: boolean,
   ): void {
+    const driveIsLeft = this.prefs.hand !== 'left';
+    const toolHasCtrl = driveIsLeft ? rightCtrlMat !== null : leftCtrlMat !== null;
+    const toolHandState = driveIsLeft ? rightHandState : leftHandState;
+
+    // D5: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
+    // during city play whenever no controller occupies the tool hand and palm isn't yielding to Quest's system gesture.
+    if (this.inCityPlay && !toolHasCtrl && toolHandState.tracked) {
+      const pinchAllowed =
+        toolHandState.pinching && !toolHandState.palmYield && !toolHandState.pinchBlockedByYield;
+      const pRes = stepToolHandPinch(
+        this.toolPinchState,
+        pinchAllowed,
+        this.gapOffered,
+        this.frameDt,
+        this.toolPinchRes,
+      );
+      if (pRes.scrub || pRes.floss) {
+        if (!this.out.tool) {
+          this.toolPad.reset();
+          this.out.tool = this.toolPad;
+        }
+        if (pRes.scrub) {
+          this.toolPad.buttons[XR_BUTTON.trigger].pressed = true;
+          this.toolPad.buttons[XR_BUTTON.trigger].value = 1;
+        }
+        if (pRes.floss) {
+          this.toolPad.buttons[XR_BUTTON.primary].pressed = true;
+          this.toolPad.buttons[XR_BUTTON.primary].value = 1;
+        }
+      }
+    } else {
+      resetToolPinchState(this.toolPinchState);
+    }
+
     if (!this.hasCabCalib) return;
 
     this.resolvePhysicalHandCab('left', leftCtrlMat, leftCtrlSqueeze, leftHandState);
     this.resolvePhysicalHandCab('right', rightCtrlMat, rightCtrlSqueeze, rightHandState);
 
-    const driveIsLeft = this.prefs.hand !== 'left';
     const driveValid = driveIsLeft ? this.leftPoseValid : this.rightPoseValid;
     const drivePos = driveIsLeft ? this.leftCabPos : this.rightCabPos;
     const driveFwd = driveIsLeft ? this.leftCabFwd : this.rightCabFwd;
@@ -766,10 +825,17 @@ export class InputRouter {
         this.frameDt,
         this.leverGrabRes,
       );
+      const twistAxis = stepStickTwist(
+        this.stickTwistState,
+        driveValid ? driveFwd : null,
+        driveValid ? driveUp : null,
+        sRes.held,
+      );
       this.grabOut.stickHeld = sRes.held;
       this.grabOut.leverHeld = lRes.held;
       this.grabOut.stickNotch = sRes.notch;
       this.grabOut.leverNotch = lRes.notch;
+      this.grabOut.twistAxis = twistAxis;
 
       if (sRes.held) {
         if (!this.out.drive) {
@@ -787,6 +853,16 @@ export class InputRouter {
         }
       }
 
+      if (twistAxis !== 0) {
+        if (!this.out.tool) {
+          this.toolPad.reset();
+          this.out.tool = this.toolPad;
+        }
+        if (Math.abs(this.toolPad.axes[2]) < 0.15) {
+          this.toolPad.axes[2] = twistAxis;
+        }
+      }
+
       if (lRes.held) {
         if (!this.out.tool) {
           this.toolPad.reset();
@@ -799,10 +875,12 @@ export class InputRouter {
       // Keep prevClosed synced when open so releasing while a card is up re-arms grabbing cleanly.
       if (!driveClosed) this.stickGrabState.prevClosed = false;
       if (!toolClosed) this.leverGrabState.prevClosed = false;
+      resetStickTwistState(this.stickTwistState);
       this.grabOut.stickHeld = false;
       this.grabOut.leverHeld = false;
       this.grabOut.stickNotch = false;
       this.grabOut.leverNotch = false;
+      this.grabOut.twistAxis = 0;
     }
 
     const dg = this.grabOut.driveGlove;
@@ -1037,11 +1115,13 @@ export class InputRouter {
       if (toolHandEdge) this.leadHand = leftIsTool ? 'left' : 'right';
       else if (driveHandEdge) this.leadHand = leftIsTool ? 'right' : 'left';
       if (this.leadHand === 'left') {
-        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        this.currentToolRay = leftIsTool ? leftRay : rightRay;
       } else {
-        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        this.currentToolRay = leftIsTool ? leftRay : rightRay;
       }
       this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, false);
       return this.out;

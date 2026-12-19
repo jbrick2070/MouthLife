@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { DEFAULT_COMFORT_PREFS } from '../src/quest/comfortPrefs';
+import { XR_BUTTON } from '../src/quest/input/QuestInput';
 import {
   HAND_JOINT_NAMES,
   HAND_JOINTS,
@@ -378,9 +379,10 @@ describe('D2: HandTracker joints, pinch, grab, palm-to-head yield, One-Euro, and
     expect(rActive.hands.right.pinchBlockedByYield).toBe(false);
     expect(rActive.handSelect).toBe(true);
     expect(rActive.rays[0].selecting).toBe(true);
-    // Pads stay empty for hands until D5.
+    // D5: in city play, an unyielded tool-hand pinch populates tool.trigger (scrub); drive stays null until stick is grabbed.
     expect(rActive.drive).toBeNull();
-    expect(rActive.tool).toBeNull();
+    expect(rActive.tool).not.toBeNull();
+    expect(rActive.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
   });
 
   it('smooths joint jitter with One-Euro filter and holds lost tracking for 0.15 s before letting go and cueing return', () => {

@@ -301,6 +301,37 @@ export const TUNING = defineTuning({
     unit: 'm',
     reason: 'Vertical palm lift above a control grip pivot when a pilot glove snaps onto a held stick or lever.',
   },
+  // D5: wrist panel & full hand play
+  wristShowSec: {
+    default: 0.3,
+    range: [0.05, 1.5],
+    unit: 's',
+    reason: 'Continuous time the steering inner wrist must face the eyes (within palmToHeadDeg) before the wrist panel opens.',
+  },
+  wristOffDeg: {
+    default: 60,
+    range: [46, 110],
+    unit: 'deg',
+    reason: 'Inner-wrist angle from the eyes past which an open wrist panel closes (hysteresis above palmToHeadDeg prevents flicker).',
+  },
+  quickPinchSec: {
+    default: 0.25,
+    range: [0.08, 0.6],
+    unit: 's',
+    reason: 'Maximum tool-hand pinch duration that fires Floss on release when a gap is offered.',
+  },
+  stickTwistDeg: {
+    default: 30,
+    range: [12, 60],
+    unit: 'deg',
+    reason: 'Roll angle of the held stick hand past which twisting the stick turns the cab.',
+  },
+  wristPanelLiftM: {
+    default: 0.045,
+    range: [0.02, 0.1],
+    unit: 'm',
+    reason: 'Offset of the wrist panel along the inner-wrist normal in metres so it clears the pilot glove.',
+  },
   // F2: hand brush strokes
   strokeCm: {
     default: 4,

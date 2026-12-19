@@ -122,7 +122,7 @@ describe('B2: classifyInputSource strict priority order', () => {
     expect(classifyInputSource(realController)).toBe('controller');
   });
 
-  it('reports modality accurately and never populates drive/tool from hands or transient-pointer in B2', () => {
+  it('reports modality accurately; untracked hands and transient-pointer never populate drive/tool (D5 populates pads only from tracked hand gestures)', () => {
     const router = new InputRouter();
     const space = {};
     const frame = makeFrame(new Map());

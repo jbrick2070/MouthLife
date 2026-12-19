@@ -98,9 +98,22 @@ import {
 } from './input/poke';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
 import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
+import { refDirToCab, refPointToCab } from './input/grabStick';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
 import { CaptionQueue, CaptionStrip } from './panel/captions';
+import {
+  createWristFacingState,
+  innerWristAngleDeg,
+  resetWristFacingState,
+  WRIST_BUTTON_ORDER,
+  WRIST_BUTTON_SPECS,
+  wristFacing,
+  WristPanel,
+  type WristButtonVisual,
+  type WristPanelModel,
+  type WristZoneSegment,
+} from './panel/WristPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
 import { OVERLAY_CARD, OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
 import { OverlayController, type OverlayCityInfo, type OverlayStepInput } from './panel/overlayController';
@@ -573,6 +586,28 @@ export interface QuestTestHook {
     rays: number;
     left: { tracked: boolean; pinching: boolean; grabbing: boolean; palmYield: boolean; gloveAlpha: number };
     right: { tracked: boolean; pinching: boolean; grabbing: boolean; palmYield: boolean; gloveAlpha: number };
+  };
+  /** D5: read-only steering-hand wrist panel state and XR-ref button poses (dev/test builds only). */
+  readonly wristState: {
+    shown: boolean;
+    visible: boolean;
+    angleDeg: number | null;
+    redrawCount: number;
+    buttons: Record<string, { refCentre: Vec3; refNormal: Vec3 }>;
+  };
+  /** D5: read-only hand-play stick/lever/twist/pinch routing state (dev/test builds only). */
+  readonly handState: {
+    stickHeld: boolean;
+    leverHeld: boolean;
+    twistAxis: number;
+    stickPivotRef: Vec3;
+    leftPalmRef: Vec3;
+    rightIndexTipRef: Vec3;
+    driveAxes: [number, number];
+    toolTrigger: boolean;
+    toolPrimary: boolean;
+    toolTurnAxis: number;
+    gapOffered: boolean;
   };
 }
 
@@ -1149,6 +1184,51 @@ const pokeCardRayScratch: AimRay = { origin: { x: 0, y: 0, z: 0 }, direction: { 
 let pendingPokeDye = false;
 let pendingPokeSurge = false;
 
+// D5: Pre-allocated steering-hand wrist panel facing & poke state (zero per-frame heap allocations).
+const wristFacingState = createWristFacingState();
+let lastWristAngleDeg: number | null = null;
+let lastGapOffered = false;
+const wristPokeStates = WRIST_BUTTON_ORDER.map(() => createPokeState());
+const wristPokeOwn = createFingerOwnership();
+const wristPokeRes = createPokeResult();
+const wristPosCabScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const wristUpCabScratch: Vec3 = { x: 0, y: 1, z: 0 };
+const wristHeadCabScratch: Vec3 = { x: 0, y: 0, z: 0 };
+const wristButtonVisuals: { near: boolean; pressed: boolean }[] = WRIST_BUTTON_ORDER.map(() => ({
+  near: false,
+  pressed: false,
+}));
+const wristZonePool: { clean: number; sealed: boolean; active: boolean }[] = Array.from({ length: 6 }, () => ({
+  clean: 0,
+  sealed: false,
+  active: false,
+}));
+const wristZoneActiveList: WristZoneSegment[] = [];
+const wristPanelModelScratch: {
+  surgeRatio: number;
+  surgeReady: boolean;
+  zones: readonly WristZoneSegment[];
+  buttons: readonly WristButtonVisual[];
+  paused: boolean;
+  highContrast: boolean;
+} = {
+  surgeRatio: 0,
+  surgeReady: false,
+  zones: wristZoneActiveList,
+  buttons: wristButtonVisuals,
+  paused: false,
+  highContrast: false,
+};
+
+function resetWristPokeState(): void {
+  for (let i = 0; i < WRIST_BUTTON_ORDER.length; i++) {
+    resetPokeState(wristPokeStates[i]);
+    wristButtonVisuals[i].near = false;
+    wristButtonVisuals[i].pressed = false;
+  }
+  resetFingerOwnership(wristPokeOwn);
+}
+
 function resetAllPokeState(): void {
   for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
     resetPokeState(dashPokeLeft[i]);
@@ -1172,6 +1252,9 @@ function resetAllPokeState(): void {
   cardPokeShared.justPressed = false;
   cardPokeShared.justReleased = false;
   cardPokeShared.depthM = 0;
+  resetWristFacingState(wristFacingState);
+  resetWristPokeState();
+  lastWristAngleDeg = null;
   pendingPokeDye = false;
   pendingPokeSurge = false;
 }
@@ -1430,6 +1513,8 @@ cabFrame.add(dash.group);
 const captionQueue = new CaptionQueue();
 const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(captionStrip.mesh);
+const wristPanel = new WristPanel(renderer.capabilities.getMaxAnisotropy());
+cabFrame.add(wristPanel.mesh);
 cabAudio.onCue = (kind, pan) => {
   if (comfortPrefs.captions) {
     captionQueue.raise(kind, pan, renderNowSec);
@@ -2548,6 +2633,7 @@ function startPrewarm(): void {
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
   captionStrip.prewarmPaint();
+  wristPanel.prewarmPaint();
   panel.paint(model);
   overlayCard.prewarmPaint();
   const current = () => gen === prewarmRun.gen && stage.city === city && !state.contextLost;
@@ -2557,7 +2643,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : []), ...shell.controls.textures],
+    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, wristPanel.canvasTexture, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : []), ...shell.controls.textures],
     current,
   }).then(
     (result) => {
@@ -2974,12 +3060,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headRefForHands = headRefScratch;
     }
     inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
+    lastGapOffered = Boolean(inCab && inCityPlay && (cab.assists.guidance !== null || cab.reticle?.shown));
     if (inCab && presenting && !calibPending) {
       shell.controls.stickGripPivotCab(stickPivotScratch);
       shell.controls.leverGripPivotCab(leverPivotScratch);
-      inputRouter.setCabGrab(inCityPlay, cab.calib, stickPivotScratch, leverPivotScratch);
+      inputRouter.setCabGrab(inCityPlay, cab.calib, stickPivotScratch, leverPivotScratch, lastGapOffered);
     } else {
-      inputRouter.setCabGrab(false, null, null, null);
+      inputRouter.setCabGrab(false, null, null, null, false);
     }
     // Input: the controllers and tracked hands in a session (transformed against the already-calibrated rig), keyboard always.
     // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
@@ -3155,6 +3242,87 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
       resetFingerOwnership(dashPokeOwnLeft);
       resetFingerOwnership(dashPokeOwnRight);
+    }
+
+    // D5: Steering-hand Wrist Panel (inner wrist facing eyes >= 0.3 s, hysteresis off > 60 deg, hidden under cards/flights/grab).
+    const wristDriveIsLeft = comfortPrefs.hand !== 'left';
+    const wristDriveHand = wristDriveIsLeft ? routed.hands.left : routed.hands.right;
+    const wristCanEvaluate = Boolean(
+      inCab &&
+      presenting &&
+      !presentingAway &&
+      !calibPending &&
+      !overlay.isOpen &&
+      !finaleSession.isActive &&
+      !cityTransition.isActive &&
+      wristDriveHand.tracked &&
+      wristDriveHand.palm.valid &&
+      wristDriveHand.wrist.valid &&
+      !routed.grab.stickHeld &&
+      headRefForHands !== null,
+    );
+    lastWristAngleDeg = wristCanEvaluate
+      ? innerWristAngleDeg(wristDriveHand.palm.position, wristDriveHand.palm.up, headRefForHands)
+      : null;
+    const wristShown = wristFacing(wristFacingState, lastWristAngleDeg, rawDt);
+    if (wristShown && headRefForHands) {
+      refPointToCab(wristDriveHand.wrist.position, cab.calib, wristPosCabScratch);
+      refDirToCab(wristDriveHand.palm.up, cab.calib.yaw, wristUpCabScratch);
+      refPointToCab(headRefForHands, cab.calib, wristHeadCabScratch);
+      wristPanel.placeOnWrist(wristPosCabScratch, wristUpCabScratch, wristHeadCabScratch);
+      wristPanel.mesh.visible = true;
+
+      // The other hand's fingertip presses the wrist panel's 4 buttons via D3's pokeStep.
+      const otherHasTip = wristDriveIsLeft ? hasRightPokeTip : hasLeftPokeTip;
+      const otherWorldTip = wristDriveIsLeft ? pokeWorldTipRight : pokeWorldTipLeft;
+      const surgeReadyWrist = session.surgeMeter >= 100;
+      for (let i = 0; i < WRIST_BUTTON_SPECS.length; i++) {
+        const spec = WRIST_BUTTON_SPECS[i];
+        let tipLocal: { x: number; y: number; z: number } | null = null;
+        if (otherHasTip) {
+          wristPanel.worldTipToButtonLocal(otherWorldTip, i, pokeLocalScratch);
+          tipLocal = pokeLocalScratch;
+        }
+        stepOwnedPoke(wristPokeOwn, i, wristPokeStates[i], tipLocal, spec.bounds, rawDt, wristPokeRes);
+        wristButtonVisuals[i].near = wristPokeRes.phase !== 'idle';
+        wristButtonVisuals[i].pressed = wristPokeRes.pressed;
+        if (wristPokeRes.justPressed) {
+          if (spec.id === 'dye') {
+            pendingPokeDye = true;
+            haptics.pulseUiTap();
+          } else if (spec.id === 'surge' && surgeReadyWrist) {
+            pendingPokeSurge = true;
+            haptics.pulseUiTap();
+          } else if (spec.id === 'map') {
+            dashPokeMap = true;
+            haptics.pulseUiTap();
+          } else if (spec.id === 'pause') {
+            dashPokePause = true;
+            haptics.pulseUiTap();
+          }
+        }
+      }
+      if (!otherHasTip) resetFingerOwnership(wristPokeOwn);
+
+      // Populate pooled zone progress & surge model, then repaint only when the key changes.
+      const distCount = Math.min(wristZonePool.length, city.cartridge.districts.length);
+      wristZoneActiveList.length = 0;
+      const activeZoneIdx = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
+      for (let i = 0; i < distCount; i++) {
+        const slot = wristZonePool[i];
+        slot.clean = session.grid.getDistrictCleanRatio(i);
+        slot.sealed = Boolean(session.sealedDistricts[i]);
+        slot.active = i === activeZoneIdx;
+        wristZoneActiveList.push(slot);
+      }
+      wristPanelModelScratch.surgeRatio = session.surgeMeter / 100;
+      wristPanelModelScratch.surgeReady = surgeReadyWrist;
+      wristPanelModelScratch.paused = overlay.isSettingsPaused;
+      wristPanelModelScratch.highContrast = comfortPrefs.highContrast;
+      wristPanel.paint(wristPanelModelScratch as WristPanelModel);
+    } else {
+      wristPanel.mesh.visible = false;
+      resetWristPokeState();
     }
 
     // View actions, once a frame: snap/smooth turn in the cab; Y (M) starts the map switch; holding the
@@ -5495,6 +5663,53 @@ if (TEST_HOOKS) {
         rays: lastRouted.rays.length,
         left: { tracked: l.tracked, pinching: l.pinching, grabbing: l.grabbing, palmYield: l.palmYield, gloveAlpha: l.gloveAlpha },
         right: { tracked: r.tracked, pinching: r.pinching, grabbing: r.grabbing, palmYield: r.palmYield, gloveAlpha: r.gloveAlpha },
+      };
+    },
+    get wristState() {
+      rig.updateMatrixWorld(true);
+      const wn = wristPanel.getWorldNormal({ x: 0, y: 0, z: 0 });
+      const buttons: Record<string, { refCentre: Vec3; refNormal: Vec3 }> = {};
+      for (const id of WRIST_BUTTON_ORDER) {
+        const wc = wristPanel.getButtonWorldCentre(id, { x: 0, y: 0, z: 0 });
+        const refC = rig.worldToLocal(new THREE.Vector3(wc.x, wc.y, wc.z));
+        const refTip = rig.worldToLocal(new THREE.Vector3(wc.x + wn.x * 0.1, wc.y + wn.y * 0.1, wc.z + wn.z * 0.1));
+        const dn = refTip.sub(refC);
+        const len = dn.length() || 1;
+        buttons[id] = {
+          refCentre: v3(refC),
+          refNormal: { x: dn.x / len, y: dn.y / len, z: dn.z / len },
+        };
+      }
+      return {
+        shown: wristFacingState.shown,
+        visible: wristPanel.mesh.visible,
+        angleDeg: lastWristAngleDeg,
+        redrawCount: wristPanel.redrawCount,
+        buttons,
+      };
+    },
+    get handState() {
+      const pivotCab = shell.controls.stickGripPivotCab({ x: 0, y: 0, z: 0 });
+      // Invert refPointToCab: ref = calib + Ry(+calib.yaw) * cab.
+      const c = Math.cos(cab.calib.yaw);
+      const s = Math.sin(cab.calib.yaw);
+      const stickPivotRef = {
+        x: cab.calib.x + c * pivotCab.x + s * pivotCab.z,
+        y: cab.calib.y + pivotCab.y,
+        z: cab.calib.z - s * pivotCab.x + c * pivotCab.z,
+      };
+      return {
+        stickHeld: lastRouted.grab.stickHeld,
+        leverHeld: lastRouted.grab.leverHeld,
+        twistAxis: lastRouted.grab.twistAxis,
+        stickPivotRef,
+        leftPalmRef: { ...lastRouted.hands.left.palm.position },
+        rightIndexTipRef: { ...lastRouted.hands.right.indexTip.position },
+        driveAxes: [lastRouted.drive?.axes[2] ?? 0, lastRouted.drive?.axes[3] ?? 0] as [number, number],
+        toolTrigger: Boolean(lastRouted.tool?.buttons[XR_BUTTON.trigger]?.pressed),
+        toolPrimary: Boolean(lastRouted.tool?.buttons[XR_BUTTON.primary]?.pressed),
+        toolTurnAxis: lastRouted.tool?.axes[2] ?? 0,
+        gapOffered: lastGapOffered,
       };
     },
   });

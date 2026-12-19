@@ -66,6 +66,7 @@
  "Details",
  "Did you know",
  "Drive speed",
+ "Dye",
  "Effects",
  "Effects volume",
  "Emergency Enamel Shield",
@@ -117,6 +118,7 @@
  "Large (140%)",
  "Left Stick",
  "Looking for a headset…",
+ "Map",
  "Map Room",
  "Mardi Gras Second Line",
  "Medium (120%)",
@@ -240,5 +242,6 @@
  "X: View • Still",
  "You Reached the Summit!",
  "Your saved cities and upgrades stay safe. Only your progress in this run resets.",
- "Zone sealed"
+ "Zone sealed",
+ "Zones"
 ]

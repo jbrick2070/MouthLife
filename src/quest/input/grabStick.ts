@@ -193,3 +193,152 @@ export function stepGrab(
   }
   return out;
 }
+
+// ---- D5: Stick roll twist (turns the cab) & tool-hand pinch (scrub / quick-pinch floss) ----
+
+export interface StickTwistState {
+  active: boolean;
+  up0X: number;
+  up0Y: number;
+  up0Z: number;
+  right0X: number;
+  right0Y: number;
+  right0Z: number;
+}
+
+export function createStickTwistState(): StickTwistState {
+  return {
+    active: false,
+    up0X: 0,
+    up0Y: 1,
+    up0Z: 0,
+    right0X: 1,
+    right0Y: 0,
+    right0Z: 0,
+  };
+}
+
+export function resetStickTwistState(state: StickTwistState): void {
+  state.active = false;
+}
+
+/**
+ * Measures roll of the held stick hand relative to the orientation it had when grabbed (cab frame).
+ * Returns -1 (turn left), 0 (within `stickTwistDeg`), or +1 (turn right) with zero allocations.
+ */
+export function stepStickTwist(
+  state: StickTwistState,
+  handFwd: Readonly<Vec3> | null,
+  handUp: Readonly<Vec3> | null,
+  held: boolean,
+): number {
+  if (!held || !handFwd || !handUp) {
+    state.active = false;
+    return 0;
+  }
+  const uLen = Math.hypot(handUp.x, handUp.y, handUp.z);
+  const fLen = Math.hypot(handFwd.x, handFwd.y, handFwd.z);
+  if (uLen < 1e-5 || fLen < 1e-5) {
+    state.active = false;
+    return 0;
+  }
+  const ux = handUp.x / uLen;
+  const uy = handUp.y / uLen;
+  const uz = handUp.z / uLen;
+
+  if (!state.active) {
+    const fx = handFwd.x / fLen;
+    const fy = handFwd.y / fLen;
+    const fz = handFwd.z / fLen;
+    // right0 = normalize(forward0 x up0): in right-handed (+X right, +Y up, -Z fwd), (0,0,-1) x (0,1,0) = (+1,0,0).
+    let rx = fy * uz - fz * uy;
+    let ry = fz * ux - fx * uz;
+    let rz = fx * uy - fy * ux;
+    const rLen = Math.hypot(rx, ry, rz);
+    if (rLen < 1e-5) {
+      rx = 1;
+      ry = 0;
+      rz = 0;
+    } else {
+      rx /= rLen;
+      ry /= rLen;
+      rz /= rLen;
+    }
+    state.up0X = ux;
+    state.up0Y = uy;
+    state.up0Z = uz;
+    state.right0X = rx;
+    state.right0Y = ry;
+    state.right0Z = rz;
+    state.active = true;
+    return 0;
+  }
+
+  // Project current dorsal up onto the grab-start (up0, right0) roll plane.
+  const dotUp = ux * state.up0X + uy * state.up0Y + uz * state.up0Z;
+  const dotRight = ux * state.right0X + uy * state.right0Y + uz * state.right0Z;
+  const rollDeg = Math.atan2(dotRight, dotUp) * (180 / Math.PI);
+  const threshold = TUNING.stickTwistDeg.value;
+  if (rollDeg >= threshold) return 1;
+  if (rollDeg <= -threshold) return -1;
+  return 0;
+}
+
+export interface ToolPinchState {
+  wasPinching: boolean;
+  holdSec: number;
+}
+
+export interface ToolPinchResult {
+  scrub: boolean;
+  floss: boolean;
+}
+
+export function createToolPinchState(): ToolPinchState {
+  return { wasPinching: false, holdSec: 0 };
+}
+
+export function createToolPinchResult(): ToolPinchResult {
+  return { scrub: false, floss: false };
+}
+
+export function resetToolPinchState(state: ToolPinchState): void {
+  state.wasPinching = false;
+  state.holdSec = 0;
+}
+
+/**
+ * Tool-hand pinch mapper (D5):
+ * - Holding pinch scrubs (`scrub = true`).
+ * - Releasing a quick pinch (< `quickPinchSec`, 0.25 s) while a gap is offered fires Floss once (`floss = true`).
+ */
+export function stepToolHandPinch(
+  state: ToolPinchState,
+  pinching: boolean,
+  gapOffered: boolean,
+  dt: number,
+  out: ToolPinchResult = createToolPinchResult(),
+): ToolPinchResult {
+  out.scrub = false;
+  out.floss = false;
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+
+  if (pinching) {
+    if (!state.wasPinching) {
+      state.wasPinching = true;
+      state.holdSec = 0;
+    }
+    state.holdSec += safeDt;
+    out.scrub = true;
+    return out;
+  }
+
+  if (state.wasPinching) {
+    if (gapOffered && state.holdSec <= TUNING.quickPinchSec.value + 1e-9) {
+      out.floss = true;
+    }
+    state.wasPinching = false;
+    state.holdSec = 0;
+  }
+  return out;
+}
