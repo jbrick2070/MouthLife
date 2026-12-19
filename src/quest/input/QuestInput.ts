@@ -111,6 +111,8 @@ export interface InputSample {
   dt?: number;
   /** F2: hand-brushing speed from StrokeBrush (cartridge units/s); passed to sim only when > 0. */
   brushSpeed?: number;
+  /** F3: suppresses left-squeeze Full speed while a two-handed floss pull gesture is active. */
+  suppressFullSpeed?: boolean;
 }
 
 /** xr-standard button indices. */
@@ -186,6 +188,8 @@ export class QuestInput {
   private readonly flossDestScratch: Vec2 = { x: 0, z: 0 };
   private readonly flossLatchAimScratch: Vec2 = { x: 0, z: 0 };
   private readonly flossLatchDestScratch: Vec2 = { x: 0, z: 0 };
+  private readonly gestureFlossAimScratch: Vec2 = { x: 0, z: 0 };
+  private readonly gestureFlossDestScratch: Vec2 = { x: 0, z: 0 };
   private readonly firedFlossDestScratch: Vec2 = { x: 0, z: 0 };
   private readonly cmdAimScratch: Vec2 = { x: 0, z: 0 };
   private full = false;
@@ -202,6 +206,10 @@ export class QuestInput {
   private hasFlossLatch = false;
   private flossLatchAim: Vec2 | null = null;
   private flossLatchDest: Vec2 | null = null;
+  /** F3: aim and destination captured when a floss pull gesture begins (used if it fires). */
+  private hasGestureFlossLatch = false;
+  private gestureFlossAim: Vec2 | null = null;
+  private gestureFlossDest: Vec2 | null = null;
   /** The destination the last command's floss press was latched with (null: no press, or no reticle). */
   firedFlossDest: Vec2 | null = null;
   private readonly pending: Record<AnyPress, boolean> = { floss: false, surge: false, scan: false, map: false, snapLeft: false, snapRight: false, menu: false };
@@ -364,6 +372,60 @@ export class QuestInput {
     this.snapStick.disarm();
   }
 
+  /** F3: Captures the current floss aim & destination when a pull-the-floss gesture begins. */
+  beginFlossGesture(aim?: Vec2 | null, dest?: Vec2 | null): void {
+    const srcAim = aim !== undefined ? aim : this.flossAim;
+    const srcDest = dest !== undefined ? dest : this.flossDest;
+    this.hasGestureFlossLatch = true;
+    if (srcAim) {
+      this.gestureFlossAimScratch.x = srcAim.x;
+      this.gestureFlossAimScratch.z = srcAim.z;
+      this.gestureFlossAim = this.gestureFlossAimScratch;
+    } else {
+      this.gestureFlossAim = null;
+    }
+    if (srcDest) {
+      this.gestureFlossDestScratch.x = srcDest.x;
+      this.gestureFlossDestScratch.z = srcDest.z;
+      this.gestureFlossDest = this.gestureFlossDestScratch;
+    } else {
+      this.gestureFlossDest = null;
+    }
+  }
+
+  /** F3: Fires one floss press using the aim & destination latched at `beginFlossGesture()`. */
+  fireFlossGesture(): void {
+    if (this.paused) return;
+    const srcAim = this.hasGestureFlossLatch ? this.gestureFlossAim : this.flossAim;
+    const srcDest = this.hasGestureFlossLatch ? this.gestureFlossDest : this.flossDest;
+    this.pending.floss = true;
+    this.hasFlossLatch = true;
+    if (srcAim) {
+      this.flossLatchAimScratch.x = srcAim.x;
+      this.flossLatchAimScratch.z = srcAim.z;
+      this.flossLatchAim = this.flossLatchAimScratch;
+    } else {
+      this.flossLatchAim = null;
+    }
+    if (srcDest) {
+      this.flossLatchDestScratch.x = srcDest.x;
+      this.flossLatchDestScratch.z = srcDest.z;
+      this.flossLatchDest = this.flossLatchDestScratch;
+    } else {
+      this.flossLatchDest = null;
+    }
+    this.hasGestureFlossLatch = false;
+    this.gestureFlossAim = null;
+    this.gestureFlossDest = null;
+  }
+
+  /** F3: Clears any latched floss-pull gesture aim without firing. */
+  cancelFlossGesture(): void {
+    this.hasGestureFlossLatch = false;
+    this.gestureFlossAim = null;
+    this.gestureFlossDest = null;
+  }
+
   /** Reads one frame of input. Ignored while paused. */
   sampleFrame(s: InputSample): void {
     if (this.paused) return;
@@ -380,7 +442,7 @@ export class QuestInput {
     // present AND at rest, so an absent controller that appears later already held stays gated.
     const leftStick = thumbstick(leftPad, this.leftStickScratch);
     const leftMoveRaw = leftStick.x !== 0 || leftStick.y !== 0;
-    const leftFullRaw = buttonDown(leftPad, XR_BUTTON.squeeze);
+    const leftFullRaw = s.suppressFullSpeed ? false : buttonDown(leftPad, XR_BUTTON.squeeze);
     if (leftPad !== null) {
       if (!leftMoveRaw) this.blockedBySource.left.delete('move');
       if (!leftFullRaw) this.blockedBySource.left.delete('full');
@@ -507,12 +569,12 @@ export class QuestInput {
           }
           this.prevKeyFullDown = keyFullRaw;
         }
-        this.full = this.fullToggled;
+        this.full = s.suppressFullSpeed ? false : this.fullToggled;
       } else {
         this.fullToggled = false;
         this.prevLeftFullDown = leftFullRaw;
         this.prevKeyFullDown = keyFullRaw;
-        this.full = leftFullLive || keyFullLive;
+        this.full = s.suppressFullSpeed ? false : leftFullLive || keyFullLive;
       }
       this.heading = s.cabHeading ?? this.heading;
       this.steer.release();
@@ -664,6 +726,9 @@ export class QuestInput {
     this.hasFlossLatch = false;
     this.flossLatchAim = null;
     this.flossLatchDest = null;
+    this.hasGestureFlossLatch = false;
+    this.gestureFlossAim = null;
+    this.gestureFlossDest = null;
     this.firedFlossDest = null;
     this.steer.release();
     for (let i = 0; i < PRESS_ACTIONS.length; i++) this.pending[PRESS_ACTIONS[i]] = false;

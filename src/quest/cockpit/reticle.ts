@@ -20,6 +20,7 @@ import type { SessionInputCommand } from '../../engine/sim/WorldSession';
 import type { AABB2D, WorldCartridge } from '../../engine/types';
 import { countAlloc } from '../allocCount';
 import type { Vec3 } from '../rig';
+import type { ZipGuidance } from './unwedge';
 
 const TEST_HOOKS = import.meta.env.DEV || import.meta.env.VITE_TEST_BUILD === '1';
 
@@ -417,4 +418,15 @@ function zipsTo(aim: { x: number; z: number }, dest: { x: number; z: number }, s
     FLOSS_ZIP_ASSIST_ENTRY_DIST,
   );
   return !!zip && zip.zip.to.x === dest.x && zip.zip.to.z === dest.z;
+}
+
+/**
+ * F3: True when a floss crossing is currently offered to the player — either the aimed reticle is
+ * shown or the cab's proximity guidance is in `'ready'` or `'glide'`.
+ */
+export function flossOffered(
+  reticle: Pick<Reticle, 'shown'> | null | undefined,
+  guidance: Pick<ZipGuidance, 'kind'> | null | undefined,
+): boolean {
+  return Boolean(reticle?.shown || guidance?.kind === 'ready' || guidance?.kind === 'glide');
 }

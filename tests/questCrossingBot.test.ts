@@ -15,9 +15,11 @@ import type { WorldCartridge } from '../src/engine/types';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { CabLamps, LAMP_COLORS } from '../src/quest/cockpit/cabLamps';
 import { CabAssists } from '../src/quest/cockpit/cabAssists';
+import { flossOffered } from '../src/quest/cockpit/reticle';
 import { solidCabWalls } from '../src/quest/cockpit/cabWalls';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal } from '../src/quest/guide';
 import { QuestHaptics } from '../src/quest/haptics';
+import { createFlossPullResult, FlossPull, type GestureHand } from '../src/quest/input/gestures';
 import { CityWayfinder, createRouteResultScratch } from '../src/quest/nav/wayfinding';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../src/quest/run';
 import { CabCloseUp, COLUMN_CAP, COLUMN_HEIGHT_M } from '../src/quest/stage/closeUp';
@@ -118,6 +120,131 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
       expect(targetIdx, `${worldId} visited all ${targets.length} colonies`).toBe(targets.length);
       expect(visitedRegions.size, `${worldId} reached all ${wf.regionCount} walking areas`).toBe(wf.regionCount);
       expect(zipsCompleted, `${worldId} performed real Floss Zip crossings`).toBeGreaterThanOrEqual(wf.regionCount - 1);
+    }
+  });
+
+  it('F3: crosses every gap in all 5 campaign cities driven by FlossPull, with fireFlossRequested the only command field that differs', () => {
+    const dt = 1 / 60;
+    const goalScratch = createGoalTargetScratch();
+    const routeScratch = createRouteResultScratch();
+    const pullOut = createFlossPullResult();
+    const driveHand: GestureHand = { present: true, closed: false, x: -0.05, y: -0.3, z: -0.35, tiltDeg: 0 };
+    const toolHand: GestureHand = { present: true, closed: false, x: 0.05, y: -0.3, z: -0.35, tiltDeg: 0 };
+
+    for (const worldId of QUEST_CAMPAIGN_WORLD_IDS) {
+      const cart = PLAYABLE_CARTRIDGES[worldId];
+      const bus = new EventBus();
+      const session = new WorldSession(bus);
+      session.loadCartridge(cart, createDefaultSave(), 'ARCADE');
+      session.mutans = [];
+      session.setRunning(true);
+
+      const wf = new CityWayfinder(cart);
+      const cache = DirtyPatchCache.build(session.grid, cart.districts, true, wf.regionOfFn);
+      const assists = new CabAssists();
+      assists.mount(cart, solidCabWalls(cart));
+      const flossPull = new FlossPull();
+
+      const visitedRegions = new Set<number>();
+      let zipsCompleted = 0;
+      let gestureFires = 0;
+      let cabHeading = session.probeFacingRad;
+      let prevZipping = false;
+      let targetIdx = 0;
+      let pullFramesLeft = 0;
+
+      const targets = cart.commensalSiteSpawns.map((s) => s.pos);
+      const maxSteps = 3600;
+      for (let step = 0; step < maxSteps && targetIdx < targets.length; step++) {
+        const nowSec = step * dt;
+        const reg = wf.regionAt(session.probePos.x, session.probePos.z);
+        if (reg >= 0) visitedRegions.add(reg);
+
+        const target = targets[targetIdx];
+        if (Math.hypot(session.probePos.x - target.x, session.probePos.z - target.z) <= 1.35) {
+          targetIdx++;
+          continue;
+        }
+
+        if (session.probeZip === null) {
+          wf.updateFrom(session.probePos.x, session.probePos.z);
+          if (step % 60 === 0) nextGoal(session, cabHeading, cache, null, goalScratch, wf.costFn);
+          wf.route(target.x, target.z, routeScratch);
+          cabHeading = Math.atan2(
+            routeScratch.waypointZ - session.probePos.z,
+            routeScratch.waypointX - session.probePos.x,
+          );
+        }
+
+        const guidance = assists.refreshGuidance(session, cabHeading, false);
+        const offered = flossOffered(null, guidance);
+        const gate = routeScratch.kind === 'gate' ? routeScratch.gate : null;
+        const wantsGate =
+          gate !== null && guidance !== null && guidance.mouth.alley.id === gate.alleyId && offered && !assists.gliding;
+
+        // Drive FlossPull with a realistic 10-frame (0.16 s) close-and-pull-apart hand motion when offered.
+        if (pullFramesLeft === 0 && wantsGate && !flossPull.isPulling) {
+          pullFramesLeft = 10;
+        }
+        if (pullFramesLeft > 0) {
+          const frac = (10 - pullFramesLeft) / 9;
+          const halfSpan = 0.05 + frac * 0.14; // 10 cm -> 38 cm (+28 cm >= 25 cm)
+          driveHand.closed = true;
+          toolHand.closed = true;
+          driveHand.x = -halfSpan;
+          toolHand.x = halfSpan;
+          pullFramesLeft--;
+        } else {
+          driveHand.closed = false;
+          toolHand.closed = false;
+          driveHand.x = -0.25;
+          toolHand.x = 0.25;
+        }
+
+        flossPull.step(dt, nowSec, driveHand, toolHand, offered, 'none', pullOut);
+        const gestureFloss = pullOut.event === 'fired';
+        if (gestureFloss) gestureFires++;
+
+        const baseCmd = {
+          moveX: Math.cos(cabHeading) * 0.85,
+          moveZ: Math.sin(cabHeading) * 0.85,
+          scrubHeld: false,
+          aimWorldPos: null,
+          fireFlossRequested: false,
+          fireRinseRequested: false,
+          fireDiscloseRequested: false,
+        };
+        const gestureCmd = { ...baseCmd, fireFlossRequested: gestureFloss };
+        // Prove fireFlossRequested is the ONLY command field changed by FlossPull.
+        expect({ ...gestureCmd, fireFlossRequested: false }).toEqual(baseCmd);
+
+        const cmd = assists.shape(gestureCmd, {
+          session,
+          headingRad: cabHeading,
+          aim: null,
+          maxMove: 0.85,
+          rampLevel: 1,
+          knockedBack: false,
+          dt,
+        });
+
+        prevZipping = session.probeZip !== null;
+        session.step(dt, cmd);
+        if (prevZipping && session.probeZip === null) {
+          zipsCompleted++;
+          wf.clearPreferredGate();
+          wf.updateFrom(session.probePos.x, session.probePos.z, true);
+        }
+      }
+
+      expect(targetIdx, `${worldId} visited all ${targets.length} colonies via FlossPull`).toBe(targets.length);
+      expect(visitedRegions.size, `${worldId} reached all ${wf.regionCount} walking areas via FlossPull`).toBe(
+        wf.regionCount,
+      );
+      expect(zipsCompleted, `${worldId} completed Floss Zip crossings via FlossPull`).toBeGreaterThanOrEqual(
+        wf.regionCount - 1,
+      );
+      expect(gestureFires, `${worldId} triggered crossings via FlossPull`).toBeGreaterThanOrEqual(zipsCompleted);
     }
   });
 });

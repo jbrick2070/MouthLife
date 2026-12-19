@@ -36,6 +36,7 @@ import {
   aimWalls,
   createFlossStepScratch,
   createReticleScratch,
+  flossOffered,
   flossStepCommand,
   reticleFor,
   type AimRay,
@@ -44,6 +45,7 @@ import {
   type Reticle,
   type ReticleInput,
 } from './cockpit/reticle';
+import { FlossStrand } from './cockpit/flossStrand';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { CabAssists, type AssistStep } from './cockpit/cabAssists';
 import { solidCabWalls } from './cockpit/cabWalls';
@@ -84,7 +86,14 @@ import {
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
-import { createGestureHand, createGestureHead, HandGestures, writeGestureHand, writeGestureHead } from './input/gestures';
+import {
+  createFlossPullResult,
+  createGestureHand,
+  createGestureHead,
+  HandGestures,
+  writeGestureHand,
+  writeGestureHead,
+} from './input/gestures';
 import { firstRunPauseLine, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
 import {
   cabTipToDashButtonLocal,
@@ -868,8 +877,11 @@ cabAudio.setPlacement(placedSound, (p, out) => {
 const scrubFeel = new ScrubFeel();
 /** F2–F4: hand gestures (brush strokes, floss pull, rinse pour), zero per-frame allocations. */
 const gestures = new HandGestures();
+const driveGestureHand = createGestureHand();
 const toolGestureHand = createGestureHand();
 const gestureHeadScratch = createGestureHead();
+const flossPullScratch = createFlossPullResult();
+const strandAnchorScratch: Vec3 = { x: 0, y: 0, z: 0 };
 /** G4.3: coarse cached dirty-patch finder & latest goal target for the binnacle needle. */
 const dirtyCache = new DirtyPatchCache();
 let dirtyCacheDistrictCursor = 0;
@@ -1400,6 +1412,7 @@ function syncPause(): void {
     inputRouter.releaseLatches();
     scrubFeel.reset();
     gestures.reset();
+    flossStrand.hide();
     cab.assists.cancelGlide();
     haptics.reset();
   } else if (lastSyncPaused) {
@@ -1574,6 +1587,8 @@ const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(captionStrip.mesh);
 const wristPanel = new WristPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(wristPanel.mesh);
+const flossStrand = new FlossStrand();
+cabFrame.add(flossStrand.group);
 cabAudio.onCue = (kind, pan) => {
   if (comfortPrefs.captions) {
     captionQueue.raise(kind, pan, renderNowSec);
@@ -1703,6 +1718,7 @@ const overlay = new OverlayController({
       input.holdUntilNeutral();
       inputRouter.releaseLatches();
       gestures.reset();
+      flossStrand.hide();
     }
   },
   holdInputNeutral: () => {
@@ -2155,6 +2171,7 @@ function putView(view: View, fromSwitch: boolean): void {
   cab.smoothTurnRate = 0;
   cab.assists.reset();
   gestures.reset();
+  flossStrand.hide();
   panelClock = PANEL_REFRESH_SEC;
   if (inCab) {
     cab.eyeY = null;
@@ -2530,6 +2547,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   }
   scrubFeel.reset();
   gestures.reset();
+  flossStrand.hide();
   wayfinder = new CityWayfinder(city.cartridge);
   wayfinder.updateFrom(session.probePos.x, session.probePos.z, true);
   dirtyCache.mount(session.grid, city.cartridge.districts, true, wayfinder.regionOfFn);
@@ -3299,6 +3317,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       viewer?.pose?.transform.matrix ?? null,
       cab.calib,
     );
+    const driveGrip = routed.grips.drive;
+    const driveHandState = comfortPrefs.hand === 'left' ? routed.hands.right : routed.hands.left;
+    const drivePose = driveGrip ? driveGrip.refMatrix : driveHandState.tracked ? driveHandState.palm : null;
+    const driveClosed = driveGrip ? buttonDown(routed.drive, XR_BUTTON.squeeze) : driveHandState.grabbing;
+    writeGestureHand(driveGestureHand, drivePose, driveClosed, cab.calib);
+
     const toolGrip = routed.grips.tool;
     const toolHandState = comfortPrefs.hand === 'left' ? routed.hands.left : routed.hands.right;
     const toolPose = toolGrip ? toolGrip.refMatrix : toolHandState.tracked ? toolHandState.palm : null;
@@ -3316,6 +3340,37 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       session.probeZip !== null ||
       cab.lean >= LEAN_FADE_START_M;
     gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked, gestureHead);
+
+    const gapOfferedNow =
+      inCab &&
+      presenting &&
+      !presentingAway &&
+      !calibPending &&
+      !overlay.isOpen &&
+      !viewSwitch.switching &&
+      !finaleSession.isActive &&
+      session.isRunning() &&
+      flossOffered(cab.reticle, cab.assists.guidance);
+    const stickHolder = routed.grab.stickHeld ? 'drive' : 'none';
+    const flossRes = gestures.floss.step(
+      rawDt,
+      renderNowSec,
+      driveGestureHand,
+      toolGestureHand,
+      gapOfferedNow,
+      stickHolder,
+      flossPullScratch,
+    );
+    if (flossRes.letGoOfStick) {
+      inputRouter.releaseStickGrab();
+    }
+    if (flossRes.event === 'began') {
+      input.beginFlossGesture(flossAim, flossDest);
+    } else if (flossRes.event === 'cancelled') {
+      input.cancelFlossGesture();
+      flossStrand.hide();
+    }
+
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       while (gestures.brush.takeStroke()) {
@@ -3333,14 +3388,45 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.cabHeading = cab.heading;
         inputSampleScratch.dt = rawDt;
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
+        inputSampleScratch.suppressFullSpeed = gestures.floss.isPulling;
         clock.sample(inputSampleScratch);
+        if (flossRes.event === 'fired') {
+          input.fireFlossGesture();
+          if (driveGestureHand.present && toolGestureHand.present) {
+            flossStrand.show(driveGestureHand, toolGestureHand, 1);
+          } else {
+            const activeHand = toolGestureHand.present ? toolGestureHand : driveGestureHand;
+            if (activeHand.present) {
+              strandAnchorScratch.x = activeHand.x;
+              strandAnchorScratch.y = activeHand.y;
+              strandAnchorScratch.z = activeHand.z - 0.18;
+              flossStrand.show(activeHand, strandAnchorScratch, 1);
+            }
+          }
+          flossStrand.snap();
+        }
       }
     } else {
       while (gestures.brush.takeStroke()) {
         /* drain while away or calibrating */
       }
+      flossStrand.hide();
       haptics.frame(rawDt, null, null);
     }
+    if (gestures.floss.isPulling) {
+      if (gestures.floss.activeMode === 'two' && driveGestureHand.present && toolGestureHand.present) {
+        flossStrand.show(driveGestureHand, toolGestureHand, flossRes.progress);
+      } else {
+        const activeHand = toolGestureHand.present ? toolGestureHand : driveGestureHand;
+        if (activeHand.present) {
+          strandAnchorScratch.x = activeHand.x;
+          strandAnchorScratch.y = activeHand.y;
+          strandAnchorScratch.z = activeHand.z - 0.18;
+          flossStrand.show(activeHand, strandAnchorScratch, flossRes.progress);
+        }
+      }
+    }
+    flossStrand.update(rawDt, reducedMotion);
     // D3: Fingertip & controller-tip poke for the 4 physical dash buttons (Pause, Dye, Surge, Map).
     let hasLeftPokeTip = false;
     let hasRightPokeTip = false;
@@ -3530,6 +3616,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       input.holdUntilNeutral();
       inputRouter.releaseLatches();
       gestures.reset();
+      flossStrand.hide();
     }
     if (!simHeld) {
       stepCtx.city = city;

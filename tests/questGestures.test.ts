@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  createFlossPullResult,
   createGestureHand,
   createGestureHead,
+  FlossPull,
   HAND_MEMORY_SEC,
   HandGestures,
   HandTrail,
@@ -10,7 +12,9 @@ import {
   writeGestureHead,
   type GestureHand,
 } from '../src/quest/input/gestures';
-import { QuestInput } from '../src/quest/input/QuestInput';
+import { flossOffered } from '../src/quest/cockpit/reticle';
+import { FlossStrand } from '../src/quest/cockpit/flossStrand';
+import { QuestInput, XR_BUTTON } from '../src/quest/input/QuestInput';
 import { resetTuning, TUNING } from '../src/quest/tuning';
 
 afterEach(() => {
@@ -374,5 +378,179 @@ describe('F2: StrokeBrush six traces at 72 Hz and 90 Hz', () => {
     }
     expect(turnStrokes).toBe(0);
     expect(turnBrush.brushSpeed).toBe(0);
+  });
+
+  it('rotates head-stabilised boom sway back into the cab frame when the head is turned', () => {
+    const brush = new StrokeBrush();
+    const head = { x: 0, y: 0, z: 0, yaw: Math.PI / 2 }; // looking 90 deg left (-X)
+    const hand = createGestureHand();
+    hand.present = true;
+    const dt = 1 / 72;
+    // Brush along cab -Z (which is +X right in the turned head's frame): sway must stay along cab Z, not cab X!
+    for (let i = 0; i <= 36; i++) {
+      const t = i * dt;
+      hand.x = -0.35;
+      hand.y = -0.35;
+      hand.z = i < 18 ? 0 : -0.1;
+      brush.step(dt, t, hand, true, false, head);
+    }
+    expect(Math.abs(brush.sway.z)).toBeGreaterThan(0.02);
+    expect(Math.abs(brush.sway.x)).toBeLessThan(1e-4);
+  });
+});
+
+function handAt(x: number, y: number, z: number, closed: boolean, present = true): GestureHand {
+  return { present, closed, x, y, z, tiltDeg: 0 };
+}
+
+describe('F3: Pull the floss (FlossPull, flossOffered, QuestInput latch, FlossStrand)', () => {
+  it('flossOffered is true only when reticle is shown or guidance is ready/glide', () => {
+    expect(flossOffered(null, null)).toBe(false);
+    expect(flossOffered({ shown: false }, { kind: 'approach' })).toBe(false);
+    expect(flossOffered({ shown: false }, { kind: 'recharge' })).toBe(false);
+    expect(flossOffered({ shown: true }, null)).toBe(true);
+    expect(flossOffered({ shown: false }, { kind: 'ready' })).toBe(true);
+    expect(flossOffered({ shown: false }, { kind: 'glide' })).toBe(true);
+  });
+
+  it('fires on a fast two-handed pull apart within 1.2 s and releases the stick only when the other hand closes within 20 cm while offered', () => {
+    const pull = new FlossPull();
+    const out = createFlossPullResult();
+
+    // Not offered: closing hands within 12 cm does nothing and never drops the stick.
+    pull.step(1 / 72, 0.0, handAt(-0.06, -0.3, -0.35, true), handAt(0.06, -0.3, -0.35, true), false, 'drive', out);
+    expect(out.event).toBe('none');
+    expect(out.letGoOfStick).toBe(false);
+
+    // Offered, hands too far apart (30 cm > 20 cm): does nothing and keeps the stick.
+    pull.step(1 / 72, 0.1, handAt(-0.15, -0.3, -0.35, true), handAt(0.15, -0.3, -0.35, true), true, 'drive', out);
+    expect(out.event).toBe('none');
+    expect(out.letGoOfStick).toBe(false);
+
+    // Offered, both hands closed within 10 cm while drive holds the stick -> begins & lets go of stick!
+    pull.step(1 / 72, 0.2, handAt(-0.05, -0.3, -0.35, true), handAt(0.05, -0.3, -0.35, true), true, 'drive', out);
+    expect(out.event).toBe('began');
+    expect(out.letGoOfStick).toBe(true);
+    expect(pull.isPulling).toBe(true);
+
+    // Pull halfway apart (+12 cm -> total 22 cm): progress ~0.48, not fired yet.
+    pull.step(1 / 72, 0.35, handAt(-0.11, -0.3, -0.35, true), handAt(0.11, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('none');
+    expect(out.progress).toBeGreaterThan(0.4);
+    expect(out.progress).toBeLessThan(0.6);
+
+    // Pull full 26 cm apart (+26 cm >= 25 cm, total 36 cm) at t=0.55 s (< 1.2 s) -> fires once!
+    pull.step(1 / 72, 0.55, handAt(-0.18, -0.3, -0.35, true), handAt(0.18, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('fired');
+    expect(out.progress).toBe(1);
+    expect(pull.isPulling).toBe(false);
+
+    // Staying closed does not re-fire until hands open.
+    pull.step(1 / 72, 0.6, handAt(-0.05, -0.3, -0.35, true), handAt(0.05, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('none');
+  });
+
+  it('cancels cleanly on slow pulls (> 1.2 s), crossed hands, lost hands, or gap no longer offered', () => {
+    const pull = new FlossPull();
+    const out = createFlossPullResult();
+
+    // Slow pull (> 1.2 s) cancels without firing.
+    pull.step(1 / 72, 0.0, handAt(-0.05, -0.3, -0.35, true), handAt(0.05, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('began');
+    pull.step(1 / 72, 1.25, handAt(-0.2, -0.3, -0.35, true), handAt(0.2, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('cancelled');
+    expect(pull.isPulling).toBe(false);
+
+    // Reopen to rearm, then cross hands past each other -> cancels!
+    pull.step(1 / 72, 1.3, handAt(-0.05, -0.3, -0.35, false), handAt(0.05, -0.3, -0.35, false), true, 'none', out);
+    pull.step(1 / 72, 1.4, handAt(-0.05, -0.3, -0.35, true), handAt(0.05, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('began');
+    // Hands swap left/right (drive goes to +0.20, tool goes to -0.20 -> distance 40 cm, reversed direction!)
+    pull.step(1 / 72, 1.6, handAt(0.2, -0.3, -0.35, true), handAt(-0.2, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('cancelled');
+
+    // Reopen, begin, then lose tracking on one hand -> cancels!
+    pull.step(1 / 72, 1.7, handAt(-0.05, -0.3, -0.35, false), handAt(0.05, -0.3, -0.35, false), true, 'none', out);
+    pull.step(1 / 72, 1.8, handAt(-0.05, -0.3, -0.35, true), handAt(0.05, -0.3, -0.35, true), true, 'none', out);
+    expect(out.event).toBe('began');
+    pull.step(1 / 72, 1.9, handAt(-0.1, -0.3, -0.35, true, false), handAt(0.1, -0.3, -0.35, true, true), true, 'none', out);
+    expect(out.event).toBe('cancelled');
+  });
+
+  it('supports one-handed close and 20 cm pull back toward the player', () => {
+    const pull = new FlossPull();
+    const out = createFlossPullResult();
+    const absent = handAt(0, 0, 0, false, false);
+
+    pull.step(1 / 72, 0.0, absent, handAt(0.1, -0.2, -0.5, true), true, 'none', out);
+    expect(out.event).toBe('began');
+    // Pull 22 cm closer along the same ray toward origin (dist ~0.548 -> ~0.30).
+    pull.step(1 / 72, 0.35, absent, handAt(0.055, -0.11, -0.27, true), true, 'none', out);
+    expect(out.event).toBe('fired');
+    expect(out.progress).toBe(1);
+  });
+
+  it('QuestInput latches beginFlossGesture aim/dest through fireFlossGesture and suppresses Full speed while pulling', () => {
+    const input = new QuestInput();
+    input.setView('cab');
+    const squeezePad = {
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === XR_BUTTON.squeeze, value: i === XR_BUTTON.squeeze ? 1 : 0 })),
+    };
+    const base = {
+      drive: squeezePad,
+      tool: null,
+      keys: null,
+      head: { x: 0, y: 1.5, z: 0 },
+      boardCentre: { x: 32, y: 0, z: 16 },
+      aim: { x: 31, z: 10.5 },
+      flossAim: { x: 31, z: 10.5 },
+      flossDest: { x: 33.8, z: 10.5 },
+      cabHeading: 0,
+      dt: 1 / 72,
+    };
+
+    input.sampleFrame({ ...base, suppressFullSpeed: true });
+    expect(input.speedTier).toBe('cruise'); // left squeeze did NOT engage Full speed while pulling!
+    input.beginFlossGesture();
+
+    // Hand moves away during the pull so current aim becomes null.
+    input.sampleFrame({ ...base, aim: null, flossAim: null, flossDest: null, suppressFullSpeed: true });
+    input.fireFlossGesture();
+    const cmd = input.command(1 / 60);
+    expect(cmd.fireFlossRequested).toBe(true);
+    expect(cmd.aimWorldPos).toEqual({ x: 31, z: 10.5 });
+    expect(input.firedFlossDest).toEqual({ x: 33.8, z: 10.5 });
+
+    // Cancel clears latched aim without firing.
+    input.sampleFrame(base);
+    input.beginFlossGesture();
+    input.cancelFlossGesture();
+    const afterCancel = input.command(1 / 60);
+    expect(afterCancel.fireFlossRequested).toBe(false);
+  });
+
+  it('FlossStrand stays within <= 2 draw calls and <= 1,000 triangles and cleans up after snap', () => {
+    const strand = new FlossStrand();
+    let meshCount = 0;
+    let totalTris = 0;
+    strand.group.traverse((o) => {
+      const m = o as { isMesh?: boolean; geometry?: { index?: { count: number } | null } };
+      if (m.isMesh && m.geometry?.index) {
+        meshCount++;
+        totalTris += m.geometry.index.count / 3;
+      }
+    });
+    expect(meshCount).toBeLessThanOrEqual(2);
+    expect(totalTris).toBeLessThanOrEqual(1000);
+
+    strand.show({ x: -0.05, y: -0.3, z: -0.35 }, { x: 0.05, y: -0.3, z: -0.35 }, 0.5);
+    expect(strand.isVisible).toBe(true);
+    strand.snap();
+    expect(strand.isSnapping).toBe(true);
+    strand.update(0.25, false);
+    expect(strand.isVisible).toBe(false);
+    expect(strand.isSnapping).toBe(false);
+    strand.dispose();
   });
 });

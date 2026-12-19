@@ -627,6 +627,17 @@ export class InputRouter {
     }
   }
 
+  /** F3: Releases the virtual drive-stick grab (e.g. when both hands close together to pull floss). */
+  releaseStickGrab(): boolean {
+    resetStickTwistState(this.stickTwistState);
+    const released = releaseGrab(this.stickGrabState, true);
+    if (released) {
+      this.grabOut.stickHeld = false;
+      this.grabOut.driveGlove.snapped = false;
+    }
+    return released;
+  }
+
   /** Clears one-handed latches, releases virtual stick/lever grabs, and suppresses held buttons until released. */
   releaseLatches(): void {
     const s = this.oneHandedState;

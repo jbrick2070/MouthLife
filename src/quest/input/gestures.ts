@@ -371,6 +371,15 @@ export class StrokeBrush implements ResettableGesture {
       let ox = (sx - mx * inv) * SWAY_GAIN;
       let oy = (sy - my * inv) * SWAY_GAIN;
       let oz = (sz - mz * inv) * SWAY_GAIN;
+      if (head && Math.abs(head.yaw) > 1e-6) {
+        // Rotate head-stabilised sway back by +head.yaw into the cab's own frame.
+        const c = Math.cos(head.yaw);
+        const s = Math.sin(head.yaw);
+        const rx = c * ox + s * oz;
+        const rz = -s * ox + c * oz;
+        ox = rx;
+        oz = rz;
+      }
       const len = Math.hypot(ox, oy, oz);
       if (len > swayMax) {
         const s = swayMax / len;
@@ -555,13 +564,238 @@ export class StrokeBrush implements ResettableGesture {
   }
 }
 
+export type FlossPullEvent = 'none' | 'began' | 'fired' | 'cancelled';
+export type StickHolder = 'drive' | 'tool' | 'none';
+
+export interface FlossPullResult {
+  event: FlossPullEvent;
+  /** Pull stretch progress in [0, 1]. */
+  progress: number;
+  /** True on the frame a stick-holding hand should let go so a two-handed floss pull can begin. */
+  letGoOfStick: boolean;
+}
+
+export function createFlossPullResult(): FlossPullResult {
+  return { event: 'none', progress: 0, letGoOfStick: false };
+}
+
+const FLOSS_DIR_LOCK_M = 0.02;
+const FLOSS_CROSS_CHECK_M = 0.03;
+const FLOSS_ONE_HAND_PUSH_CANCEL_M = 0.08;
+
+/**
+ * F3: Detects a two-handed pull-apart (or one-handed pull-back) floss gesture when a gap is offered.
+ * Rule 6: keeps NO hand positions of its own — only start time, start scalar distance, and start
+ * unit direction, compared directly against the live hands each frame. Zero per-frame allocations.
+ */
+export class FlossPull implements ResettableGesture {
+  private active = false;
+  private mode: 'two' | 'one' | 'none' = 'none';
+  private oneHandSide: 'drive' | 'tool' | 'none' = 'none';
+  private startSec = 0;
+  private startDist = 0;
+  private startDirX = 1;
+  private startDirY = 0;
+  private startDirZ = 0;
+  private hasDir = false;
+  private rearmNeeded = false;
+
+  get isPulling(): boolean {
+    return this.active;
+  }
+
+  get activeMode(): 'two' | 'one' | 'none' {
+    return this.active ? this.mode : 'none';
+  }
+
+  step(
+    _dt: number,
+    nowSec: number,
+    drive: Readonly<GestureHand>,
+    tool: Readonly<GestureHand>,
+    offered: boolean,
+    stickHolder: StickHolder,
+    out: FlossPullResult = createFlossPullResult(),
+  ): FlossPullResult {
+    out.event = 'none';
+    out.progress = 0;
+    out.letGoOfStick = false;
+
+    const startMaxM = TUNING.flossHandsStartCm.value * 0.01;
+    const pullApartM = TUNING.flossPullApartCm.value * 0.01;
+    const maxSec = TUNING.flossPullMaxSec.value;
+    const oneHandPullM = TUNING.flossOneHandPullCm.value * 0.01;
+
+    const twoPresent = drive.present && tool.present;
+    const onePresent = drive.present !== tool.present;
+
+    // Require releasing the closed grip before a fresh pull can begin after a fire or cancel.
+    if (this.rearmNeeded) {
+      const stillClosed = (drive.present && drive.closed) || (tool.present && tool.closed);
+      if (!stillClosed) {
+        this.rearmNeeded = false;
+      } else {
+        return out;
+      }
+    }
+
+    if (!this.active) {
+      if (!offered) return out;
+      if (twoPresent && drive.closed && tool.closed) {
+        const dx = tool.x - drive.x;
+        const dy = tool.y - drive.y;
+        const dz = tool.z - drive.z;
+        const dist = Math.hypot(dx, dy, dz);
+        if (dist <= startMaxM) {
+          this.active = true;
+          this.mode = 'two';
+          this.oneHandSide = 'none';
+          this.startSec = nowSec;
+          this.startDist = dist;
+          if (dist >= FLOSS_DIR_LOCK_M) {
+            this.startDirX = dx / dist;
+            this.startDirY = dy / dist;
+            this.startDirZ = dz / dist;
+            this.hasDir = true;
+          } else {
+            this.startDirX = 1;
+            this.startDirY = 0;
+            this.startDirZ = 0;
+            this.hasDir = false;
+          }
+          out.event = 'began';
+          out.progress = 0;
+          out.letGoOfStick = stickHolder !== 'none';
+          return out;
+        }
+      } else if (onePresent) {
+        const side: 'drive' | 'tool' = tool.present ? 'tool' : 'drive';
+        const h = side === 'tool' ? tool : drive;
+        if (h.closed && stickHolder !== side) {
+          const dist = Math.hypot(h.x, h.y, h.z);
+          if (dist >= oneHandPullM * 0.5) {
+            this.active = true;
+            this.mode = 'one';
+            this.oneHandSide = side;
+            this.startSec = nowSec;
+            this.startDist = dist;
+            this.startDirX = h.x / dist;
+            this.startDirY = h.y / dist;
+            this.startDirZ = h.z / dist;
+            this.hasDir = true;
+            out.event = 'began';
+            out.progress = 0;
+            out.letGoOfStick = false;
+            return out;
+          }
+        }
+      }
+      return out;
+    }
+
+    // Active pull: enforce offered state and time window.
+    if (!offered || nowSec - this.startSec > maxSec || nowSec < this.startSec - 1e-6) {
+      this.cancel(out);
+      return out;
+    }
+
+    if (this.mode === 'two') {
+      if (!drive.present || !tool.present || !drive.closed || !tool.closed) {
+        this.cancel(out);
+        return out;
+      }
+      const dx = tool.x - drive.x;
+      const dy = tool.y - drive.y;
+      const dz = tool.z - drive.z;
+      const dist = Math.hypot(dx, dy, dz);
+      if (!this.hasDir && dist >= FLOSS_DIR_LOCK_M) {
+        this.startDirX = dx / dist;
+        this.startDirY = dy / dist;
+        this.startDirZ = dz / dist;
+        this.hasDir = true;
+      }
+      if (this.hasDir && dist >= FLOSS_CROSS_CHECK_M) {
+        const dot = (dx * this.startDirX + dy * this.startDirY + dz * this.startDirZ) / dist;
+        if (dot <= 0) {
+          // Hands crossed past each other: cancel cleanly without firing.
+          this.cancel(out);
+          return out;
+        }
+      }
+      const delta = dist - this.startDist;
+      out.progress = Math.max(0, Math.min(1, delta / Math.max(1e-4, pullApartM)));
+      if (delta >= pullApartM) {
+        this.active = false;
+        this.mode = 'none';
+        this.rearmNeeded = true;
+        out.event = 'fired';
+        out.progress = 1;
+      }
+      return out;
+    }
+
+    // One-handed pull back toward the player (shrinking scalar distance from calibrated eye origin along startDir).
+    const h = this.oneHandSide === 'tool' ? tool : drive;
+    if (!h.present || !h.closed) {
+      this.cancel(out);
+      return out;
+    }
+    const dist = Math.hypot(h.x, h.y, h.z);
+    if (dist > this.startDist + FLOSS_ONE_HAND_PUSH_CANCEL_M) {
+      this.cancel(out);
+      return out;
+    }
+    if (dist >= FLOSS_CROSS_CHECK_M) {
+      const dot = (h.x * this.startDirX + h.y * this.startDirY + h.z * this.startDirZ) / dist;
+      if (dot <= 0) {
+        this.cancel(out);
+        return out;
+      }
+    }
+    const pulled = this.startDist - dist;
+    out.progress = Math.max(0, Math.min(1, pulled / Math.max(1e-4, oneHandPullM)));
+    if (pulled >= oneHandPullM) {
+      this.active = false;
+      this.mode = 'none';
+      this.oneHandSide = 'none';
+      this.rearmNeeded = true;
+      out.event = 'fired';
+      out.progress = 1;
+    }
+    return out;
+  }
+
+  reset(): void {
+    this.active = false;
+    this.mode = 'none';
+    this.oneHandSide = 'none';
+    this.startSec = 0;
+    this.startDist = 0;
+    this.startDirX = 1;
+    this.startDirY = 0;
+    this.startDirZ = 0;
+    this.hasDir = false;
+    this.rearmNeeded = false;
+  }
+
+  private cancel(out: FlossPullResult): void {
+    this.active = false;
+    this.mode = 'none';
+    this.oneHandSide = 'none';
+    this.rearmNeeded = true;
+    out.event = 'cancelled';
+    out.progress = 0;
+  }
+}
+
 /** Coordinates all hand gesture detectors so pause, city mount, and view changes reset every part cleanly. */
 export class HandGestures {
   readonly brush = new StrokeBrush();
+  readonly floss = new FlossPull();
   private readonly parts: ResettableGesture[];
 
   constructor() {
-    this.parts = [this.brush];
+    this.parts = [this.brush, this.floss];
   }
 
   reset(): void {
