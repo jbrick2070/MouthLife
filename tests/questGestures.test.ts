@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createGestureHand,
+  createGestureHead,
   HAND_MEMORY_SEC,
   HandGestures,
   HandTrail,
   StrokeBrush,
   writeGestureHand,
+  writeGestureHead,
   type GestureHand,
 } from '../src/quest/input/gestures';
 import { QuestInput } from '../src/quest/input/QuestInput';
@@ -323,5 +325,54 @@ describe('F2: StrokeBrush six traces at 72 Hz and 90 Hz', () => {
     input.sampleFrame({ ...baseSample, brushSpeed: 2.0 });
     const activeCmd = input.command(1 / 60);
     expect(activeCmd.brushSpeed).toBe(2.0);
+  });
+
+  it('leaning or turning the body with the hand carried along never counts as a brush stroke', () => {
+    const calib = { x: 0, y: 1.5, z: 0, yaw: 0 };
+    const dt = 1 / 72;
+
+    // Lean forward and back 15 cm (well below LEAN_FADE_START_M = 0.4 m) with hand rigidly offset from head.
+    const leanBrush = new StrokeBrush();
+    const hand = createGestureHand();
+    const head = createGestureHead();
+    let leanStrokes = 0;
+    for (let i = 0; i <= 180; i++) {
+      const t = i * dt;
+      const leanZ = 0.15 * Math.sin(2 * Math.PI * 1.0 * t);
+      const headMat = makeMatrix(0, 1.5, leanZ);
+      const handMat = makeMatrix(0.2, 1.15, leanZ - 0.35);
+      writeGestureHead(head, headMat, calib);
+      writeGestureHand(hand, handMat, false, calib);
+      leanBrush.step(dt, t, hand, true, false, head);
+      while (leanBrush.takeStroke()) leanStrokes++;
+    }
+    expect(leanStrokes).toBe(0);
+    expect(leanBrush.brushSpeed).toBe(0);
+
+    // Turn head and torso ±45 deg at 1 Hz with hand rigidly orbiting at 0.35 m in front of body.
+    const turnBrush = new StrokeBrush();
+    let turnStrokes = 0;
+    for (let i = 0; i <= 180; i++) {
+      const t = i * dt;
+      const yaw = (Math.PI / 4) * Math.sin(2 * Math.PI * 1.0 * t);
+      const c = Math.cos(yaw);
+      const s = Math.sin(yaw);
+      // Column-major Y-rotation matrix: forward (-Z) = (-sin(yaw), 0, -cos(yaw)), so col2 = (+sin, 0, +cos).
+      const headMat = makeMatrix(0, 1.5, 0);
+      headMat[0] = c;
+      headMat[2] = -s;
+      headMat[8] = s;
+      headMat[10] = c;
+      // Hand held fixed at body-local (0.15, -0.35, -0.35) rotated by Ry(yaw).
+      const hx = c * 0.15 + s * -0.35;
+      const hz = -s * 0.15 + c * -0.35;
+      const handMat = makeMatrix(hx, 1.15, hz);
+      writeGestureHead(head, headMat, calib);
+      writeGestureHand(hand, handMat, false, calib);
+      turnBrush.step(dt, t, hand, true, false, head);
+      while (turnBrush.takeStroke()) turnStrokes++;
+    }
+    expect(turnStrokes).toBe(0);
+    expect(turnBrush.brushSpeed).toBe(0);
   });
 });

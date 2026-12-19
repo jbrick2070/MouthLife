@@ -4,7 +4,7 @@
 // `HAND_MEMORY_SEC` (1 s) on every push and prune. All stroke rules are strictly in physical metres
 // and seconds (never frame counts) so 72 Hz and 90 Hz headsets behave identically.
 
-import type { CabCalibration, Vec3 } from '../rig';
+import { wrapAngle, type CabCalibration, type Vec3 } from '../rig';
 import { TUNING } from '../tuning';
 
 /** Maximum time any hand position is ever retained in RAM (Rule 6). */
@@ -18,8 +18,59 @@ const STILL_SPEED_MPS = 0.04;
 const STILL_STOP_SEC = 0.15;
 const SWAY_TIME_CONSTANT_SEC = 0.06;
 const SPEED_RISE_TIME_CONSTANT_SEC = 0.08;
+const SWAY_GAIN = 1.5;
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
+
+/** Live head pose in cab-frame metres and yaw (relative to calibration), so leaning or turning never counts as a stroke. */
+export interface GestureHead {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export function createGestureHead(): GestureHead {
+  return { x: 0, y: 0, z: 0, yaw: 0 };
+}
+
+/**
+ * Extracts the live head position and yaw in the calibrated cab frame from a 4x4 XR reference-space
+ * viewer matrix. Returns `out` when valid or `null` when unavailable. Zero allocations.
+ */
+export function writeGestureHead(
+  out: GestureHead,
+  viewerRefMatrix: ArrayLike<number> | null | undefined,
+  calib: Readonly<CabCalibration>,
+): GestureHead | null {
+  if (!viewerRefMatrix || viewerRefMatrix.length < 15) return null;
+  const rx = viewerRefMatrix[12];
+  const ry = viewerRefMatrix[13];
+  const rz = viewerRefMatrix[14];
+  const bx = viewerRefMatrix[8];
+  const bz = viewerRefMatrix[10];
+  if (
+    !Number.isFinite(rx) ||
+    !Number.isFinite(ry) ||
+    !Number.isFinite(rz) ||
+    !Number.isFinite(bx) ||
+    !Number.isFinite(bz)
+  ) {
+    return null;
+  }
+  const dx = rx - calib.x;
+  const dy = ry - calib.y;
+  const dz = rz - calib.z;
+  const c = Math.cos(calib.yaw);
+  const s = Math.sin(calib.yaw);
+  out.x = c * dx - s * dz;
+  out.y = dy;
+  out.z = s * dx + c * dz;
+  // Viewer forward in reference space is (-bx, -bz), so yawOf(fwd) = atan2(bx, bz).
+  const refYaw = Math.hypot(bx, bz) > 1e-6 ? Math.atan2(bx, bz) : calib.yaw;
+  out.yaw = wrapAngle(refYaw - calib.yaw);
+  return out;
+}
 
 /** One hand's pose in the cab's own frame (metres, calibrated eye at origin, forward -z). */
 export interface GestureHand {
@@ -225,7 +276,14 @@ export class StrokeBrush implements ResettableGesture {
     return true;
   }
 
-  step(dt: number, nowSec: number, tool: Readonly<GestureHand>, held: boolean, blocked: boolean): void {
+  step(
+    dt: number,
+    nowSec: number,
+    tool: Readonly<GestureHand>,
+    held: boolean,
+    blocked: boolean,
+    head?: Readonly<GestureHead> | null,
+  ): void {
     const safeDt = dt > 0 && Number.isFinite(dt) ? dt : 0;
     const fullRate = Math.max(0.1, TUNING.fullBrushStrokesPerSec.value);
     const fullSpeed = Math.max(0, TUNING.fullBrushSpeed.value);
@@ -242,12 +300,28 @@ export class StrokeBrush implements ResettableGesture {
       return;
     }
 
-    this.trail.push(nowSec, tool.x, tool.y, tool.z);
+    // Express the tool hand relative to the live head pose (position & yaw) when available so
+    // rocking, leaning, or turning the body never fabricates brush strokes.
+    let sx = tool.x;
+    let sy = tool.y;
+    let sz = tool.z;
+    if (head) {
+      const dx = tool.x - head.x;
+      const dy = tool.y - head.y;
+      const dz = tool.z - head.z;
+      const c = Math.cos(head.yaw);
+      const s = Math.sin(head.yaw);
+      sx = c * dx - s * dz;
+      sy = dy;
+      sz = s * dx + c * dz;
+    }
+
+    this.trail.push(nowSec, sx, sy, sz);
     if (this.strokeEpochSec < nowSec - HAND_MEMORY_SEC || this.strokeEpochSec > nowSec) {
       this.strokeEpochSec = this.trail.timeAt(0);
     }
 
-    // Track whether the hand has come to rest over the recent ~80 ms window.
+    // Track whether the hand has come to rest over the recent ~60 ms window.
     const recentSpeed = this.recentHandSpeed(nowSec);
     if (recentSpeed < STILL_SPEED_MPS) {
       this.stillSec += safeDt;
@@ -272,7 +346,7 @@ export class StrokeBrush implements ResettableGesture {
     // Active brushing drives brushSpeed proportional to cadence (capped at fullBrushSpeed);
     // stopping or letting too long pass without a stroke eases brushSpeed cleanly to 0 over brushEaseOutSec.
     const expectedGap = this.cadenceHz > 0 ? 1 / Math.max(0.5, this.cadenceHz) : 0;
-    const activeWindow = Math.min(1.15, expectedGap * 1.25);
+    const activeWindow = Math.min(1.15, expectedGap * 1.15);
     const active =
       this.cadenceHz > 0 &&
       this.stillSec < STILL_STOP_SEC &&
@@ -281,7 +355,7 @@ export class StrokeBrush implements ResettableGesture {
     const targetSpeed = active ? Math.min(fullSpeed, (this.cadenceHz / fullRate) * fullSpeed) : 0;
     this.easeSpeedTo(targetSpeed, safeDt, fullSpeed, easeOutSec);
 
-    // Boom sway follows the hand's offset from the recent trail centroid (clamped to boomSwayMaxM),
+    // Boom sway follows the hand's relative motion (clamped to boomSwayMaxM),
     // keeping zero positions outside HandTrail and gently re-centring when the hand holds still.
     const n = this.trail.length;
     if (n > 0 && swayMax > 0) {
@@ -294,9 +368,9 @@ export class StrokeBrush implements ResettableGesture {
         mz += this.trail.zAt(i);
       }
       const inv = 1 / n;
-      let ox = tool.x - mx * inv;
-      let oy = tool.y - my * inv;
-      let oz = tool.z - mz * inv;
+      let ox = (sx - mx * inv) * SWAY_GAIN;
+      let oy = (sy - my * inv) * SWAY_GAIN;
+      let oz = (sz - mz * inv) * SWAY_GAIN;
       const len = Math.hypot(ox, oy, oz);
       if (len > swayMax) {
         const s = swayMax / len;

@@ -84,7 +84,7 @@ import {
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
-import { createGestureHand, HandGestures, writeGestureHand } from './input/gestures';
+import { createGestureHand, createGestureHead, HandGestures, writeGestureHand, writeGestureHead } from './input/gestures';
 import { firstRunPauseLine, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
 import {
   cabTipToDashButtonLocal,
@@ -869,6 +869,7 @@ const scrubFeel = new ScrubFeel();
 /** F2–F4: hand gestures (brush strokes, floss pull, rinse pour), zero per-frame allocations. */
 const gestures = new HandGestures();
 const toolGestureHand = createGestureHand();
+const gestureHeadScratch = createGestureHead();
 /** G4.3: coarse cached dirty-patch finder & latest goal target for the binnacle needle. */
 const dirtyCache = new DirtyPatchCache();
 let dirtyCacheDistrictCursor = 0;
@@ -3293,6 +3294,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       haptics.frame(0, null, null);
       haptics.reset();
     }
+    const gestureHead = writeGestureHead(
+      gestureHeadScratch,
+      viewer?.pose?.transform.matrix ?? null,
+      cab.calib,
+    );
     const toolGrip = routed.grips.tool;
     const toolHandState = comfortPrefs.hand === 'left' ? routed.hands.left : routed.hands.right;
     const toolPose = toolGrip ? toolGrip.refMatrix : toolHandState.tracked ? toolHandState.palm : null;
@@ -3309,7 +3315,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleSession.isActive ||
       session.probeZip !== null ||
       cab.lean >= LEAN_FADE_START_M;
-    gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked);
+    gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked, gestureHead);
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       while (gestures.brush.takeStroke()) {
