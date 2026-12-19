@@ -30,7 +30,7 @@ import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
-import { comfortVignetteTarget, ease, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
+import { comfortVignetteTarget, ease, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import {
   AIM_REACH_M,
   aimWalls,
@@ -84,6 +84,7 @@ import {
 import { KeyboardControls } from './input/keyboard';
 import { CAB_SPEED_MPS, driveMagnitude, type SpeedTier } from './input/mapping';
 import { buttonDown, XR_BUTTON, type HeldControl, type InputSample, type KeyLevels, type View } from './input/QuestInput';
+import { createGestureHand, HandGestures, writeGestureHand } from './input/gestures';
 import { firstRunPauseLine, FirstRunPauseHint, isFirstRunSave } from './cockpit/cabPauseButton';
 import {
   cabTipToDashButtonLocal,
@@ -865,6 +866,9 @@ cabAudio.setPlacement(placedSound, (p, out) => {
 });
 /** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
 const scrubFeel = new ScrubFeel();
+/** F2–F4: hand gestures (brush strokes, floss pull, rinse pour), zero per-frame allocations. */
+const gestures = new HandGestures();
+const toolGestureHand = createGestureHand();
 /** G4.3: coarse cached dirty-patch finder & latest goal target for the binnacle needle. */
 const dirtyCache = new DirtyPatchCache();
 let dirtyCacheDistrictCursor = 0;
@@ -1394,6 +1398,7 @@ function syncPause(): void {
     input.releaseAll();
     inputRouter.releaseLatches();
     scrubFeel.reset();
+    gestures.reset();
     cab.assists.cancelGlide();
     haptics.reset();
   } else if (lastSyncPaused) {
@@ -1696,6 +1701,7 @@ const overlay = new OverlayController({
     if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
       input.holdUntilNeutral();
       inputRouter.releaseLatches();
+      gestures.reset();
     }
   },
   holdInputNeutral: () => {
@@ -2147,6 +2153,7 @@ function putView(view: View, fromSwitch: boolean): void {
   cab.ray = null;
   cab.smoothTurnRate = 0;
   cab.assists.reset();
+  gestures.reset();
   panelClock = PANEL_REFRESH_SEC;
   if (inCab) {
     cab.eyeY = null;
@@ -2521,6 +2528,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     }
   }
   scrubFeel.reset();
+  gestures.reset();
   wayfinder = new CityWayfinder(city.cartridge);
   wayfinder.updateFrom(session.probePos.x, session.probePos.z, true);
   dirtyCache.mount(session.grid, city.cartridge.districts, true, wayfinder.regionOfFn);
@@ -2712,8 +2720,9 @@ function startPrewarm(): void {
     return;
   }
   const cabModels = vrCabModelsNow();
-  if (cabModels && !shell.controls.hasMeshyModels) {
-    shell.controls.attachModels(cabModels, shell.paint);
+  if (cabModels) {
+    if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
+    if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
   }
   const film = plaqueFilmTexture();
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
@@ -2730,7 +2739,7 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, wristPanel.canvasTexture, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : []), ...shell.controls.textures],
+    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, wristPanel.canvasTexture, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : []), ...shell.controls.textures, ...shell.boomTextures],
     current,
   }).then(
     (result) => {
@@ -3284,8 +3293,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       haptics.frame(0, null, null);
       haptics.reset();
     }
+    const toolGrip = routed.grips.tool;
+    const toolHandState = comfortPrefs.hand === 'left' ? routed.hands.left : routed.hands.right;
+    const toolPose = toolGrip ? toolGrip.refMatrix : toolHandState.tracked ? toolHandState.palm : null;
+    const toolClosed = toolGrip ? buttonDown(routed.tool, XR_BUTTON.squeeze) : toolHandState.grabbing;
+    writeGestureHand(toolGestureHand, toolPose, toolClosed, cab.calib);
+    const toolTriggerHeld = buttonDown(routed.tool, XR_BUTTON.trigger);
+    const brushBlocked =
+      !inCab ||
+      !presenting ||
+      presentingAway ||
+      calibPending ||
+      overlay.isOpen ||
+      viewSwitch.switching ||
+      finaleSession.isActive ||
+      session.probeZip !== null ||
+      cab.lean >= LEAN_FADE_START_M;
+    gestures.brush.step(rawDt, renderNowSec, toolGestureHand, toolTriggerHeld, brushBlocked);
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
+      while (gestures.brush.takeStroke()) {
+        if (!overlay.isOpen && !finaleSession.isActive) haptics.pulseStroke();
+      }
       if (!overlay.isOpen && !finaleSession.isActive) {
         inputSampleScratch.drive = routed.drive;
         inputSampleScratch.tool = routed.tool;
@@ -3297,9 +3326,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.flossDest = flossDest;
         inputSampleScratch.cabHeading = cab.heading;
         inputSampleScratch.dt = rawDt;
+        inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
         clock.sample(inputSampleScratch);
       }
     } else {
+      while (gestures.brush.takeStroke()) {
+        /* drain while away or calibrating */
+      }
       haptics.frame(rawDt, null, null);
     }
     // D3: Fingertip & controller-tip poke for the 4 physical dash buttons (Pause, Dye, Surge, Map).
@@ -3490,6 +3523,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if ((acts.map || dashPokeMap) && steering && state.mode !== 'immersive-ar' && viewSwitch.press()) {
       input.holdUntilNeutral();
       inputRouter.releaseLatches();
+      gestures.reset();
     }
     if (!simHeld) {
       stepCtx.city = city;
@@ -4108,7 +4142,7 @@ function seatCab(city: MountedCity, dt: number): void {
   // The boom follows HYDRA-1's own facing to the brush head's collar; the cab never turns by itself.
   const fv = headingVector(s.probeFacingRad, headingVecScratch);
   collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
-  shell.setBoom(cabFrame.worldToLocal(collar));
+  shell.setBoom(cabFrame.worldToLocal(collar), gestures.brush.sway);
   const r = cab.reticle;
   // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
   const reticleTarget = !overlay.isOpen ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;

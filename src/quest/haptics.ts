@@ -177,6 +177,12 @@ export class QuestHaptics {
     this.emitNow('right', 0.15, 20);
   }
 
+  /** F2: light tactile tick on each completed hand brush stroke. */
+  pulseStroke(): void {
+    if (!this.enabled) return;
+    this.emitNow('right', 0.18, 18);
+  }
+
   /** Clears queued pulses and resets timers on pause, exit, or city remount. */
   reset(): void {
     this.clearQueue();

@@ -1,0 +1,498 @@
+// Quest VR hand gestures (Sprint F2–F4; docs/vr-sprint-plan.md).
+// Pure (no DOM, no three.js, zero per-frame heap allocations).
+// Rule 6: `HandTrail` is the ONLY place hand positions are kept, and drops every sample older than
+// `HAND_MEMORY_SEC` (1 s) on every push and prune. All stroke rules are strictly in physical metres
+// and seconds (never frame counts) so 72 Hz and 90 Hz headsets behave identically.
+
+import type { CabCalibration, Vec3 } from '../rig';
+import { TUNING } from '../tuning';
+
+/** Maximum time any hand position is ever retained in RAM (Rule 6). */
+export const HAND_MEMORY_SEC = 1;
+
+const TRAIL_CAP = 128;
+const REV_CONFIRM_MAX_M = 0.008;
+const CIRCLE_CHORD_M = 0.006;
+const CIRCLE_TAIL_MIN_M = 0.003;
+const STILL_SPEED_MPS = 0.04;
+const STILL_STOP_SEC = 0.15;
+const SWAY_TIME_CONSTANT_SEC = 0.06;
+const SPEED_RISE_TIME_CONSTANT_SEC = 0.08;
+const RAD_TO_DEG = 180 / Math.PI;
+const DEG_TO_RAD = Math.PI / 180;
+
+/** One hand's pose in the cab's own frame (metres, calibrated eye at origin, forward -z). */
+export interface GestureHand {
+  present: boolean;
+  closed: boolean;
+  x: number;
+  y: number;
+  z: number;
+  /** Angle of the hand's local +Y up axis from vertical (+Y), degrees in [0, 180]. */
+  tiltDeg: number;
+}
+
+/** Optional D2 tracked-hand palm/wrist pose slice (when a hand has no 4x4 grip matrix). */
+export interface GestureJointPoseLike {
+  readonly valid: boolean;
+  readonly position: Readonly<Vec3>;
+  readonly up: Readonly<Vec3>;
+}
+
+export function createGestureHand(): GestureHand {
+  return { present: false, closed: false, x: 0, y: 0, z: 0, tiltDeg: 0 };
+}
+
+function clearGestureHand(out: GestureHand): GestureHand {
+  out.present = false;
+  out.closed = false;
+  out.x = 0;
+  out.y = 0;
+  out.z = 0;
+  out.tiltDeg = 0;
+  return out;
+}
+
+function tiltDegFromUp(ux: number, uy: number, uz: number): number {
+  const len = Math.hypot(ux, uy, uz);
+  if (len < 1e-6) return 0;
+  const c = Math.max(-1, Math.min(1, uy / len));
+  return Math.acos(c) * RAD_TO_DEG;
+}
+
+/**
+ * Converts a controller's column-major 4x4 XR reference-space matrix (metres) — or a D2 tracked-hand
+ * joint pose (`{ valid, position, up }`) — into cab-frame metres by subtracting `calib`'s position
+ * and rotating by `-calib.yaw` about +Y. Zero allocations.
+ */
+export function writeGestureHand(
+  out: GestureHand,
+  refPose: ArrayLike<number> | GestureJointPoseLike | null | undefined,
+  closed: boolean,
+  calib: Readonly<CabCalibration>,
+): GestureHand {
+  if (!refPose) return clearGestureHand(out);
+  let rx: number;
+  let ry: number;
+  let rz: number;
+  let ux: number;
+  let uy: number;
+  let uz: number;
+  if ('valid' in refPose) {
+    if (!refPose.valid) return clearGestureHand(out);
+    rx = refPose.position.x;
+    ry = refPose.position.y;
+    rz = refPose.position.z;
+    ux = refPose.up.x;
+    uy = refPose.up.y;
+    uz = refPose.up.z;
+  } else {
+    if (refPose.length < 15) return clearGestureHand(out);
+    rx = refPose[12];
+    ry = refPose[13];
+    rz = refPose[14];
+    ux = refPose[4];
+    uy = refPose[5];
+    uz = refPose[6];
+  }
+  if (
+    !Number.isFinite(rx) ||
+    !Number.isFinite(ry) ||
+    !Number.isFinite(rz) ||
+    !Number.isFinite(ux) ||
+    !Number.isFinite(uy) ||
+    !Number.isFinite(uz)
+  ) {
+    return clearGestureHand(out);
+  }
+  const dx = rx - calib.x;
+  const dy = ry - calib.y;
+  const dz = rz - calib.z;
+  const c = Math.cos(calib.yaw);
+  const s = Math.sin(calib.yaw);
+  // Ry(-calib.yaw) maps reference-space deltas into the calibrated cab frame (matches refPointToCab).
+  out.present = true;
+  out.closed = closed;
+  out.x = c * dx - s * dz;
+  out.y = dy;
+  out.z = s * dx + c * dz;
+  out.tiltDeg = tiltDegFromUp(ux, uy, uz);
+  return out;
+}
+
+/**
+ * Fixed ring of 128 cab-frame hand positions over arrays allocated once.
+ * Drops every sample older than `HAND_MEMORY_SEC` (1 s) on every push and prune (Rule 6).
+ */
+export class HandTrail {
+  private readonly ts = new Float64Array(TRAIL_CAP);
+  private readonly xs = new Float64Array(TRAIL_CAP);
+  private readonly ys = new Float64Array(TRAIL_CAP);
+  private readonly zs = new Float64Array(TRAIL_CAP);
+  private head = 0;
+  private tail = 0;
+  private count = 0;
+
+  get capacity(): number {
+    return TRAIL_CAP;
+  }
+
+  get length(): number {
+    return this.count;
+  }
+
+  prune(nowSec: number): void {
+    while (this.count > 0) {
+      const age = nowSec - this.ts[this.tail];
+      if (age > HAND_MEMORY_SEC || age < -1e-6) {
+        this.tail = (this.tail + 1) % TRAIL_CAP;
+        this.count--;
+      } else {
+        break;
+      }
+    }
+  }
+
+  push(nowSec: number, x: number, y: number, z: number): void {
+    this.prune(nowSec);
+    if (this.count === TRAIL_CAP) {
+      this.tail = (this.tail + 1) % TRAIL_CAP;
+      this.count--;
+    }
+    this.ts[this.head] = nowSec;
+    this.xs[this.head] = x;
+    this.ys[this.head] = y;
+    this.zs[this.head] = z;
+    this.head = (this.head + 1) % TRAIL_CAP;
+    this.count++;
+  }
+
+  /** Sample index `0` is oldest retained; `length - 1` is newest. */
+  timeAt(index: number): number {
+    return this.ts[(this.tail + index) % TRAIL_CAP];
+  }
+
+  xAt(index: number): number {
+    return this.xs[(this.tail + index) % TRAIL_CAP];
+  }
+
+  yAt(index: number): number {
+    return this.ys[(this.tail + index) % TRAIL_CAP];
+  }
+
+  zAt(index: number): number {
+    return this.zs[(this.tail + index) % TRAIL_CAP];
+  }
+
+  oldestAge(nowSec: number): number {
+    return this.count > 0 ? nowSec - this.ts[this.tail] : 0;
+  }
+
+  clear(): void {
+    this.head = 0;
+    this.tail = 0;
+    this.count = 0;
+  }
+}
+
+export interface ResettableGesture {
+  reset(): void;
+}
+
+/**
+ * F2: Detects linear back-and-forth and circular hand brush strokes in cab space while trigger/pinch
+ * is held, outputting `brushSpeed` (capped at `fullBrushSpeed` at `>= fullBrushStrokesPerSec`),
+ * `takeStroke()` events for haptics/foam, and `sway` (up to `boomSwayMaxM`) for the cockpit boom.
+ */
+export class StrokeBrush implements ResettableGesture {
+  readonly trail = new HandTrail();
+  readonly sway: Vec3 = { x: 0, y: 0, z: 0 };
+  private speed = 0;
+  private cadenceHz = 0;
+  private lastStrokeSec = -Infinity;
+  private strokeEpochSec = -Infinity;
+  private stillSec = 0;
+  private pendingStrokes = 0;
+
+  get brushSpeed(): number {
+    return this.speed;
+  }
+
+  /** Consumes one detected good stroke (true if at least one stroke was queued since the last call). */
+  takeStroke(): boolean {
+    if (this.pendingStrokes <= 0) return false;
+    this.pendingStrokes--;
+    return true;
+  }
+
+  step(dt: number, nowSec: number, tool: Readonly<GestureHand>, held: boolean, blocked: boolean): void {
+    const safeDt = dt > 0 && Number.isFinite(dt) ? dt : 0;
+    const fullRate = Math.max(0.1, TUNING.fullBrushStrokesPerSec.value);
+    const fullSpeed = Math.max(0, TUNING.fullBrushSpeed.value);
+    const easeOutSec = Math.max(0.05, TUNING.brushEaseOutSec.value);
+    const swayMax = Math.max(0, TUNING.boomSwayMaxM.value);
+
+    if (!tool.present || !held || blocked) {
+      this.trail.clear();
+      this.strokeEpochSec = nowSec;
+      this.stillSec = 0;
+      this.cadenceHz = 0;
+      this.easeSpeedTo(0, safeDt, fullSpeed, easeOutSec);
+      this.easeSwayTo(0, 0, 0, safeDt);
+      return;
+    }
+
+    this.trail.push(nowSec, tool.x, tool.y, tool.z);
+    if (this.strokeEpochSec < nowSec - HAND_MEMORY_SEC || this.strokeEpochSec > nowSec) {
+      this.strokeEpochSec = this.trail.timeAt(0);
+    }
+
+    // Track whether the hand has come to rest over the recent ~80 ms window.
+    const recentSpeed = this.recentHandSpeed(nowSec);
+    if (recentSpeed < STILL_SPEED_MPS) {
+      this.stillSec += safeDt;
+    } else {
+      this.stillSec = 0;
+    }
+
+    // Detect linear reversal or circular 180-degree stroke strictly in metres & seconds.
+    const detected = this.detectStroke(nowSec);
+    if (detected) {
+      this.pendingStrokes++;
+      const gap = nowSec - this.lastStrokeSec;
+      if (this.lastStrokeSec > -Infinity && gap > 0 && gap <= 1.5) {
+        const instRate = Math.min(fullRate, 1 / Math.max(0.05, gap));
+        this.cadenceHz = this.cadenceHz > 0 ? this.cadenceHz * 0.35 + instRate * 0.65 : instRate;
+      } else {
+        this.cadenceHz = Math.min(fullRate, 1);
+      }
+      this.lastStrokeSec = nowSec;
+    }
+
+    // Active brushing drives brushSpeed proportional to cadence (capped at fullBrushSpeed);
+    // stopping or letting too long pass without a stroke eases brushSpeed cleanly to 0 over brushEaseOutSec.
+    const expectedGap = this.cadenceHz > 0 ? 1 / Math.max(0.5, this.cadenceHz) : 0;
+    const activeWindow = Math.min(1.15, expectedGap * 1.25);
+    const active =
+      this.cadenceHz > 0 &&
+      this.stillSec < STILL_STOP_SEC &&
+      nowSec - this.lastStrokeSec <= activeWindow;
+
+    const targetSpeed = active ? Math.min(fullSpeed, (this.cadenceHz / fullRate) * fullSpeed) : 0;
+    this.easeSpeedTo(targetSpeed, safeDt, fullSpeed, easeOutSec);
+
+    // Boom sway follows the hand's offset from the recent trail centroid (clamped to boomSwayMaxM),
+    // keeping zero positions outside HandTrail and gently re-centring when the hand holds still.
+    const n = this.trail.length;
+    if (n > 0 && swayMax > 0) {
+      let mx = 0;
+      let my = 0;
+      let mz = 0;
+      for (let i = 0; i < n; i++) {
+        mx += this.trail.xAt(i);
+        my += this.trail.yAt(i);
+        mz += this.trail.zAt(i);
+      }
+      const inv = 1 / n;
+      let ox = tool.x - mx * inv;
+      let oy = tool.y - my * inv;
+      let oz = tool.z - mz * inv;
+      const len = Math.hypot(ox, oy, oz);
+      if (len > swayMax) {
+        const s = swayMax / len;
+        ox *= s;
+        oy *= s;
+        oz *= s;
+      }
+      this.easeSwayTo(ox, oy, oz, safeDt);
+    } else {
+      this.easeSwayTo(0, 0, 0, safeDt);
+    }
+  }
+
+  reset(): void {
+    this.trail.clear();
+    this.speed = 0;
+    this.cadenceHz = 0;
+    this.lastStrokeSec = -Infinity;
+    this.strokeEpochSec = -Infinity;
+    this.stillSec = 0;
+    this.pendingStrokes = 0;
+    this.sway.x = 0;
+    this.sway.y = 0;
+    this.sway.z = 0;
+  }
+
+  private recentHandSpeed(nowSec: number): number {
+    const n = this.trail.length;
+    if (n < 2) return 0;
+    const lastIdx = n - 1;
+    const lx = this.trail.xAt(lastIdx);
+    const ly = this.trail.yAt(lastIdx);
+    const lz = this.trail.zAt(lastIdx);
+    for (let i = lastIdx - 1; i >= 0; i--) {
+      const dt = nowSec - this.trail.timeAt(i);
+      if (dt >= 0.06 || i === 0) {
+        if (dt < 1e-4) return 0;
+        return Math.hypot(lx - this.trail.xAt(i), ly - this.trail.yAt(i), lz - this.trail.zAt(i)) / dt;
+      }
+    }
+    return 0;
+  }
+
+  private detectStroke(nowSec: number): boolean {
+    const n = this.trail.length;
+    if (n < 2) return false;
+    let startIdx = 0;
+    while (startIdx < n && this.trail.timeAt(startIdx) < this.strokeEpochSec - 1e-9) {
+      startIdx++;
+    }
+    if (n - startIdx < 2) return false;
+
+    const strokeMinM = TUNING.strokeCm.value * 0.01;
+    const reverseDot = TUNING.strokeReverseDot.value;
+    const revConfirmM = Math.min(REV_CONFIRM_MAX_M, strokeMinM * 0.25);
+
+    // 1. Linear reversal: farthest point `peak` from epoch start >= strokeCm, followed by travel back
+    //    from `peak` to latest >= revConfirmM with dot(leg, back) < strokeReverseDot.
+    const ax = this.trail.xAt(startIdx);
+    const ay = this.trail.yAt(startIdx);
+    const az = this.trail.zAt(startIdx);
+    let peakIdx = startIdx;
+    let peakDistSq = 0;
+    for (let i = startIdx + 1; i < n; i++) {
+      const dx = this.trail.xAt(i) - ax;
+      const dy = this.trail.yAt(i) - ay;
+      const dz = this.trail.zAt(i) - az;
+      const dSq = dx * dx + dy * dy + dz * dz;
+      if (dSq >= peakDistSq) {
+        peakDistSq = dSq;
+        peakIdx = i;
+      }
+    }
+    const peakDist = Math.sqrt(peakDistSq);
+    if (peakDist >= strokeMinM && peakIdx < n - 1) {
+      const px = this.trail.xAt(peakIdx);
+      const py = this.trail.yAt(peakIdx);
+      const pz = this.trail.zAt(peakIdx);
+      const bx = this.trail.xAt(n - 1) - px;
+      const by = this.trail.yAt(n - 1) - py;
+      const bz = this.trail.zAt(n - 1) - pz;
+      const backDist = Math.hypot(bx, by, bz);
+      if (backDist >= revConfirmM) {
+        const lx = px - ax;
+        const ly = py - ay;
+        const lz = pz - az;
+        const dot = (lx * bx + ly * by + lz * bz) / (peakDist * backDist);
+        if (dot < reverseDot) {
+          this.strokeEpochSec = this.trail.timeAt(peakIdx);
+          return true;
+        }
+      }
+    }
+
+    // 2. Circular stroke: >= circleStrokeCm of path turning >= circleTurnDeg in one consistent sense
+    //    (vector-summed axis-weighted turn cancels zig-zag jitter) within circleWindowSec.
+    const circleWindow = TUNING.circleWindowSec.value;
+    const circleMinM = TUNING.circleStrokeCm.value * 0.01;
+    const circleTurnRad = TUNING.circleTurnDeg.value * DEG_TO_RAD;
+    const minCircleT = Math.max(this.strokeEpochSec, nowSec - circleWindow);
+    let cStart = startIdx;
+    while (cStart < n && this.trail.timeAt(cStart) < minCircleT - 1e-9) {
+      cStart++;
+    }
+    if (n - cStart < 3) return false;
+
+    let vx = this.trail.xAt(cStart);
+    let vy = this.trail.yAt(cStart);
+    let vz = this.trail.zAt(cStart);
+    let hasPrevDir = false;
+    let prevUx = 0;
+    let prevUy = 0;
+    let prevUz = 0;
+    let pathLen = 0;
+    let turnX = 0;
+    let turnY = 0;
+    let turnZ = 0;
+
+    for (let i = cStart + 1; i < n; i++) {
+      const sx = this.trail.xAt(i) - vx;
+      const sy = this.trail.yAt(i) - vy;
+      const sz = this.trail.zAt(i) - vz;
+      const segLen = Math.hypot(sx, sy, sz);
+      const isLast = i === n - 1;
+      if (segLen < CIRCLE_CHORD_M && !(isLast && segLen >= CIRCLE_TAIL_MIN_M)) continue;
+      const inv = 1 / segLen;
+      const ux = sx * inv;
+      const uy = sy * inv;
+      const uz = sz * inv;
+      pathLen += segLen;
+      if (hasPrevDir) {
+        const cx = prevUy * uz - prevUz * uy;
+        const cy = prevUz * ux - prevUx * uz;
+        const cz = prevUx * uy - prevUy * ux;
+        const sinA = Math.hypot(cx, cy, cz);
+        const cosA = prevUx * ux + prevUy * uy + prevUz * uz;
+        if (sinA > 1e-6) {
+          const angle = Math.atan2(sinA, cosA);
+          const scale = angle / sinA;
+          turnX += cx * scale;
+          turnY += cy * scale;
+          turnZ += cz * scale;
+        }
+      }
+      prevUx = ux;
+      prevUy = uy;
+      prevUz = uz;
+      hasPrevDir = true;
+      vx = this.trail.xAt(i);
+      vy = this.trail.yAt(i);
+      vz = this.trail.zAt(i);
+    }
+
+    if (pathLen >= circleMinM && Math.hypot(turnX, turnY, turnZ) >= circleTurnRad) {
+      this.strokeEpochSec = nowSec;
+      return true;
+    }
+    return false;
+  }
+
+  private easeSpeedTo(target: number, dt: number, fullSpeed: number, easeOutSec: number): void {
+    if (dt <= 0) return;
+    if (target >= this.speed) {
+      const k = 1 - Math.exp(-dt / SPEED_RISE_TIME_CONSTANT_SEC);
+      this.speed += (target - this.speed) * k;
+      if (Math.abs(target - this.speed) < 1e-4) this.speed = target;
+    } else {
+      const drop = (Math.max(0.5, fullSpeed) / easeOutSec) * dt;
+      this.speed = Math.max(target, this.speed - drop);
+    }
+  }
+
+  private easeSwayTo(tx: number, ty: number, tz: number, dt: number): void {
+    if (dt <= 0) return;
+    const k = 1 - Math.exp(-dt / SWAY_TIME_CONSTANT_SEC);
+    this.sway.x += (tx - this.sway.x) * k;
+    this.sway.y += (ty - this.sway.y) * k;
+    this.sway.z += (tz - this.sway.z) * k;
+    if (Math.abs(this.sway.x) < 1e-5 && tx === 0) this.sway.x = 0;
+    if (Math.abs(this.sway.y) < 1e-5 && ty === 0) this.sway.y = 0;
+    if (Math.abs(this.sway.z) < 1e-5 && tz === 0) this.sway.z = 0;
+  }
+}
+
+/** Coordinates all hand gesture detectors so pause, city mount, and view changes reset every part cleanly. */
+export class HandGestures {
+  readonly brush = new StrokeBrush();
+  private readonly parts: ResettableGesture[];
+
+  constructor() {
+    this.parts = [this.brush];
+  }
+
+  reset(): void {
+    for (let i = 0; i < this.parts.length; i++) {
+      this.parts[i].reset();
+    }
+  }
+}

@@ -21,6 +21,7 @@ import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPiec
 import { dashButtonPieces } from './cabDashButtons';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
+import { buildMeshyBoomGeometry, type VrCabModelSet } from './vrCabModels';
 
 export type GlassMode = 'canopy' | 'porthole';
 
@@ -118,10 +119,13 @@ export class CabShell {
   readonly controls: CabControls;
   /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
   private readonly boomDir = new THREE.Vector3();
+  private readonly boomTarget = new THREE.Vector3();
   private readonly reticleGround = new THREE.Vector3();
   private readonly reticleMarker = new THREE.Vector3();
   private readonly reticleLocal = new THREE.Vector3();
   private readonly vignetteSpan: [number, number] = [0, 0];
+  private boomModelAttached = false;
+  private boomTexturesList: THREE.Texture[] = [];
 
   constructor() {
     this.group.name = 'quest-cab';
@@ -255,14 +259,49 @@ export class CabShell {
     this.pod.visible = mode === 'porthole';
   }
 
-  /** Points the boom from the nose to the brush head's collar (cab frame, metres). */
-  setBoom(collar: THREE.Vector3): void {
-    const dir = this.boomDir.copy(collar).sub(BOOM_PIVOT);
+  get hasMeshyBoom(): boolean {
+    return this.boomModelAttached;
+  }
+
+  /** Baked Meshy boom texture attached to the shell (for prewarm upload, 0 mid-play uploads). */
+  get boomTextures(): readonly THREE.Texture[] {
+    return this.boomTexturesList;
+  }
+
+  /**
+   * F2: Upgrades the procedural cylinder boom + torus collar to the Meshy 7.5 baked `vr_cab_boom`
+   * model on `CabPaint`'s shared satin matcap+map shader (0 extra draw calls, 0 extra WebGL programs).
+   */
+  attachBoomModel(models: VrCabModelSet): void {
+    if (this.boomModelAttached || !models.boom) return;
+    this.boomModelAttached = true;
+    this.boomTexturesList = models.boomTexture ? [models.boomTexture] : [];
+    const oldGeo = this.boom.geometry;
+    this.boom.geometry = buildMeshyBoomGeometry(models.boom);
+    oldGeo.dispose();
+    this.boom.material = this.paint.material('satin', 0xffffff, {
+      vertexColors: true,
+      map: models.boomTexture,
+    });
+    // The sculpted Meshy boom carries its own cyan glowing collar ring; keep collar transform updated
+    // for tests/queries while hiding the redundant procedural torus.
+    this.collar.visible = false;
+  }
+
+  /** Points the boom from the nose to the brush head's collar (cab frame, metres), with optional hand sway. */
+  setBoom(collar: THREE.Vector3, sway?: Readonly<{ x: number; y: number; z: number }>): void {
+    const target = this.boomTarget.copy(collar);
+    if (sway) {
+      target.x += sway.x;
+      target.y += sway.y;
+      target.z += sway.z;
+    }
+    const dir = this.boomDir.copy(target).sub(BOOM_PIVOT);
     const len = Math.max(0.01, dir.length());
     this.boom.position.copy(BOOM_PIVOT).addScaledVector(dir, 0.5);
     this.boom.quaternion.setFromUnitVectors(this.up, dir.normalize());
     this.boom.scale.set(1, len, 1);
-    this.collar.position.copy(collar);
+    this.collar.position.copy(target);
     this.collar.quaternion.copy(this.boom.quaternion);
   }
 

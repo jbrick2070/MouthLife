@@ -45,6 +45,8 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
+| `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
+| `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
 | `vr/vr_cab_glove.webp` | 128,974 | `3da3aa8f24250805200f2556caa7e55572183960e6e2f99c0f5df9c9cabe1ded` |
 | `vr/vr_cab_lever.mlp` | 25,624 | `9cf95fc2cd2559703fa6f8d3a990212343c8be842442c7021e0495d4e5858a6e` |
@@ -116,12 +118,13 @@ text, letters, logos or brands, for all ages, five-pointed stars only).
 | `tooth_molar` | `01a28369-aff6-73d1-a35f-91875c6b443c` | one human molar tooth crown, smooth pearly white enamel with four rounded cusps and softly carved grooves on top, standing upright with the chewing side up, cut off flat at the bottom | `64514c79e90ca5d8b8171df8124dbafff6a4d4e14d0d5474959776fbfb689cc1` |
 | `tooth_premolar` | `01a2836a-e046-7277-b8fc-c1210927335a` | one human premolar tooth crown, smooth pearly white enamel with two rounded cusps and a soft groove between them on top, standing upright with the chewing side up, cut off flat at the bottom | `c140f0db3454a2030a5df3797fc4463ea43b9711a1eeec25ef0be2cdf552befa` |
 
-### VR-exclusive models (`src/quest/assets/vr/`, 2026-12-18, Meshy 7.5 Pro, 30 credits each)
+### VR-exclusive models (`src/quest/assets/vr/`, 2026-12-18–2026-12-19, Meshy 7.5 Pro, 30 credits each)
 
-Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-18\`, SHA-256 verified before local deletion, per `docs/vr-patches/NOTE-models.md`). Shipped `.mlp` + `.webp` files are decimated and baked in Blender 5.2 via `finish_prop.py` and packed with `scripts/quest/convertProps.mjs`.
+Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-18\` and `meshy-raw-2026-12-19\`, SHA-256 verified before local deletion, per `docs/vr-patches/NOTE-models.md`). Shipped `.mlp` + `.webp` files are decimated and baked in Blender via `finish_prop.py` and packed with `scripts/quest/convertProps.mjs`.
 
 | Model | Meshy task | Prompt | Raw GLB SHA-256 |
 |---|---|---|---|
+| `vr_cab_boom` | `01a28f44-c5ea-713e-af74-c849bc704dc9` | a chunky glossy spacecraft sonic toothbrush arm boom for a tooth-cleaning submarine (navy and teal nose housing with bright cyan glowing collar ring, articulated metallic neck, sculpted pearl-white brush head tip, coral accent trim) | `8c0b197039af159edf05946809805b78262e82a0ecdbdc0f0d7905b2bd2a52bf` |
 | `vr_cab_glove` | `01a28bd0-cc5e-761c-99ed-dc4850b27bba` | a chunky glossy friendly pilot glove for a tooth-cleaning submarine (left hand, relaxed ready grip pose, turquoise teal cuff, bright cyan and pearly white articulated shell, coral accent trim) | `032e7ea72f884e346a3098f77023db57c383e8ec82a87af9c34607a3638952fa` |
 | `vr_cab_lever` | `01a28bd0-cc4c-7487-817c-22860eef4faf` | a chunky glossy spacecraft scrub throttle T-bar lever on a round cyan collar and teal stalk, smooth pearly white ergonomic handle with subtle grip ridges and coral accent end-caps | `f57bc32b96a824cfe9cd2423cbc51861be41be36a57c41457e28867f4c2863d1` |
 | `vr_cab_stick` | `01a28bd0-cc46-7268-8917-6cf0968497c0` | a chunky glossy spacecraft control joystick with dark slate fluted stalk, bright cyan ring collar, smooth pearly white ergonomic dome grip knob with teal trim band | `822ac149bf783b1a046d9e34327e4659f934590800fb496984a5cafc45f1bd03` |

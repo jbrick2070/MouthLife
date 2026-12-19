@@ -27,7 +27,7 @@ export const ALLOWED_QUEST_FILES = [
   // The ending ride's city models and their pictures (src/quest/finale/rideKit.ts).
   /^assets\/(toronto|new_orleans|tokyo|accra|orbit_aurora|grand)-[A-Za-z0-9_-]{8}\.(mlk|webp)$/,
   // D4+ VR-exclusive Meshy 3D models and baked textures (src/quest/assets/vr/; docs/vr-patches/NOTE-models.md).
-  /^assets\/(vr_cab_glove|vr_cab_stick|vr_cab_lever)-[A-Za-z0-9_-]{8}\.(mlp|webp)$/,
+  /^assets\/(vr_cab_glove|vr_cab_stick|vr_cab_lever|vr_cab_boom)-[A-Za-z0-9_-]{8}\.(mlp|webp)$/,
 ];
 
 /** Files whose bytes are text worth scanning for banned names (never the audio). */

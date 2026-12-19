@@ -10,15 +10,19 @@ import vrCabStickUrl from '../assets/vr/vr_cab_stick.mlp?url';
 import vrCabStickTexUrl from '../assets/vr/vr_cab_stick.webp?url';
 import vrCabLeverUrl from '../assets/vr/vr_cab_lever.mlp?url';
 import vrCabLeverTexUrl from '../assets/vr/vr_cab_lever.webp?url';
+import vrCabBoomUrl from '../assets/vr/vr_cab_boom.mlp?url';
+import vrCabBoomTexUrl from '../assets/vr/vr_cab_boom.webp?url';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 
 export interface VrCabModelSet {
   readonly glove: PropMesh;
   readonly stick: PropMesh;
   readonly lever: PropMesh;
+  readonly boom?: PropMesh | null;
   readonly gloveTexture: THREE.Texture | null;
   readonly stickTexture: THREE.Texture | null;
   readonly leverTexture: THREE.Texture | null;
+  readonly boomTexture?: THREE.Texture | null;
 }
 
 /**
@@ -97,6 +101,59 @@ export function buildPropGeometry(
   return g;
 }
 
+/**
+ * Builds the Meshy 7.5 cockpit brush boom geometry (`vr_cab_boom`) in `CabShell.boom`'s local space:
+ * local +Y runs from -0.5 (navy housing at BOOM_PIVOT) to +0.5 (sculpted brush head at collar),
+ * local +Z maps to cab +Y (up) under `setFromUnitVectors(+Y, forward)`, preserving right-handed
+ * FrontSide winding (`(-mx, mz, my)` has determinant +1).
+ */
+export function buildMeshyBoomGeometry(mesh: PropMesh): THREE.BufferGeometry {
+  const n = mesh.vertexCount;
+  const pos = new Float32Array(n * 3);
+  const nor = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  const sx = 0.42;
+  const sy = 1.0;
+  const sz = 0.42;
+  const yCentre = 0.13;
+  const invSx = 1 / sx;
+  const invSy = 1 / sy;
+  const invSz = 1 / sz;
+
+  for (let i = 0; i < n; i++) {
+    const k = i * 3;
+    const mx = mesh.positions[k];
+    const my = mesh.positions[k + 1];
+    const mz = mesh.positions[k + 2];
+    pos[k] = -mx * sx;
+    pos[k + 1] = mz * sy;
+    pos[k + 2] = (my - yCentre) * sz;
+
+    const nx = -mesh.normals[k] * invSx;
+    const ny = mesh.normals[k + 2] * invSy;
+    const nz = mesh.normals[k + 1] * invSz;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nor[k] = nx / len;
+    nor[k + 1] = ny / len;
+    nor[k + 2] = nz / len;
+
+    col[k] = 1;
+    col[k + 1] = 1;
+    col[k + 2] = 1;
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  if (mesh.uvs) {
+    g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(mesh.uvs), 2));
+  }
+  g.setIndex(new THREE.BufferAttribute(new Uint16Array(mesh.indices), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
 async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Texture | null> {
   if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return null;
   try {
@@ -149,7 +206,7 @@ export function vrCabModelsSettled(): boolean {
 
 const VR_CAB_LOAD_TIMEOUT_MS = 5000;
 
-/** Loads the 3 Meshy 7.5 cockpit control models and their WebP maps once per page run (bounded by a timeout so a stalled fetch never blocks prewarm). */
+/** Loads the Meshy 7.5 cockpit control & boom models and their WebP maps once per page run (bounded by a timeout so a stalled fetch never blocks prewarm). */
 export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
   if (settled) return Promise.resolve(loaded);
   if (loading) return loading;
@@ -158,9 +215,11 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
       fetchMlp(vrCabGloveUrl, 'vr_cab_glove'),
       fetchMlp(vrCabStickUrl, 'vr_cab_stick'),
       fetchMlp(vrCabLeverUrl, 'vr_cab_lever'),
+      fetchMlp(vrCabBoomUrl, 'vr_cab_boom'),
       fetchTexture(vrCabGloveTexUrl, anisotropy),
       fetchTexture(vrCabStickTexUrl, anisotropy),
       fetchTexture(vrCabLeverTexUrl, anisotropy),
+      fetchTexture(vrCabBoomTexUrl, anisotropy),
     ]);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const timeout = new Promise<null>((resolve) => {
@@ -171,21 +230,33 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
     if (!res) {
       // Timed out: clean up any textures if the fetch later resolves, and fall back to procedural meshes.
       void fetchAll.then((late) => {
-        late[3]?.dispose();
         late[4]?.dispose();
         late[5]?.dispose();
+        late[6]?.dispose();
+        late[7]?.dispose();
       });
       loaded = null;
       settled = true;
       return null;
     }
-    const [glove, stick, lever, gloveTexture, stickTexture, leverTexture] = res;
+    const [glove, stick, lever, boom, gloveTexture, stickTexture, leverTexture, boomTexture] = res;
     if (glove && stick && lever) {
-      loaded = { glove, stick, lever, gloveTexture, stickTexture, leverTexture };
+      if (!boom && boomTexture) boomTexture.dispose();
+      loaded = {
+        glove,
+        stick,
+        lever,
+        boom: boom ?? null,
+        gloveTexture,
+        stickTexture,
+        leverTexture,
+        boomTexture: boom ? boomTexture : null,
+      };
     } else {
       gloveTexture?.dispose();
       stickTexture?.dispose();
       leverTexture?.dispose();
+      boomTexture?.dispose();
       loaded = null;
     }
     settled = true;

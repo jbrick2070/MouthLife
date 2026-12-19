@@ -109,6 +109,8 @@ export interface InputSample {
   cabHeading?: number;
   /** Render-frame delta (seconds), used for snap hold-repeat and deliberate settings hold. */
   dt?: number;
+  /** F2: hand-brushing speed from StrokeBrush (cartridge units/s); passed to sim only when > 0. */
+  brushSpeed?: number;
 }
 
 /** xr-standard button indices. */
@@ -192,6 +194,7 @@ export class QuestInput {
   private prevLeftFullDown = false;
   private prevKeyFullDown = false;
   private scrub = false;
+  private brushSpeed = 0;
   private aim: Vec2 | null = null;
   private flossAim: Vec2 | null = null;
   private flossDest: Vec2 | null = null;
@@ -444,6 +447,7 @@ export class QuestInput {
     const keyScrubLive = s.keys !== null && keyScrubRaw && !this.blockedBySource.keys.has('scrub');
 
     this.scrub = rightScrubLive || keyScrubLive;
+    this.brushSpeed = s.brushSpeed && s.brushSpeed > 0 && Number.isFinite(s.brushSpeed) ? s.brushSpeed : 0;
     if (s.aim) {
       this.aimScratch.x = s.aim.x;
       this.aimScratch.z = s.aim.z;
@@ -603,10 +607,15 @@ export class QuestInput {
       out.fireFlossRequested = fireFloss;
       out.fireRinseRequested = fireRinse;
       out.fireDiscloseRequested = fireDisclose;
+      if (this.brushSpeed > 0) {
+        out.brushSpeed = this.brushSpeed;
+      } else {
+        delete out.brushSpeed;
+      }
       return out;
     }
     if (TEST_HOOKS) countAlloc('QuestInput.command');
-    return {
+    const cmd: SessionInputCommand = {
       moveX,
       moveZ,
       scrubHeld: this.scrub,
@@ -615,6 +624,8 @@ export class QuestInput {
       fireRinseRequested: fireRinse,
       fireDiscloseRequested: fireDisclose,
     };
+    if (this.brushSpeed > 0) cmd.brushSpeed = this.brushSpeed;
+    return cmd;
   }
 
   /** The session paused: let go of everything, drop waiting presses, read nothing until resume(). */
@@ -637,6 +648,7 @@ export class QuestInput {
     this.stick.y = 0;
     this.ramp.stop();
     this.scrub = false;
+    this.brushSpeed = 0;
     this.full = false;
     this.fullToggled = false;
     this.prevLeftFullDown = true;

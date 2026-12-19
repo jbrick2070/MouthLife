@@ -1,6 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CabShell, PORTHOLE, portholeOffAxisDeg, RETICLE, reticleMarkerRadius } from '../src/quest/cockpit/CabShell';
+import { decodeProp } from '../src/quest/stage/propAssets';
+import type { VrCabModelSet } from '../src/quest/cockpit/vrCabModels';
 
 // Quest slice Q3a (docs/quest-cockpit.md §1, §3): the cab's one head-locked comfort overlay, and the
 // floss reticle's marker (a fixed angular size from the seat) and its Porthole rule (hidden when the
@@ -111,6 +115,20 @@ describe('the shell allocates nothing per frame (G1.1)', () => {
     expect(marker.z).toBeCloseTo(-7, 9);
     expect(marker.y).toBeCloseTo(0.06 + shell.reticleState.radius * RETICLE.lift, 9);
     expect(shell.collar.position.toArray()).toEqual(collar.toArray());
+
+    // F2: boom sway shifts boom & collar cleanly without mutating collar or allocating Vector3 clones.
+    const sway = { x: 0.12, y: -0.04, z: 0.08 };
+    const clone2 = vi.spyOn(THREE.Vector3.prototype, 'clone');
+    try {
+      shell.setBoom(collar, sway);
+      expect(clone2).not.toHaveBeenCalled();
+    } finally {
+      clone2.mockRestore();
+    }
+    expect(collar.toArray()).toEqual([0.05, -0.7, -0.95]);
+    expect(shell.collar.position.x).toBeCloseTo(0.17, 9);
+    expect(shell.collar.position.y).toBeCloseTo(-0.74, 9);
+    expect(shell.collar.position.z).toBeCloseTo(-0.87, 9);
   });
 });
 
@@ -166,5 +184,28 @@ describe('the paint job (G1.2)', () => {
     shell.dispose();
     expect(counts.size).toBeGreaterThan(10);
     for (const n of counts.values()) expect(n).toBe(1);
+  });
+
+  it('upgrades the boom to the Meshy 7.5 vr_cab_boom model cleanly with CabPaint ownership', () => {
+    const shell = new CabShell();
+    const raw = readFileSync(resolve(__dirname, '../src/quest/assets/vr/vr_cab_boom.mlp'));
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    const boomMesh = decodeProp(ab, 'vr_cab_boom');
+    const models: VrCabModelSet = {
+      glove: boomMesh,
+      stick: boomMesh,
+      lever: boomMesh,
+      boom: boomMesh,
+      gloveTexture: null,
+      stickTexture: null,
+      leverTexture: null,
+      boomTexture: null,
+    };
+    shell.attachBoomModel(models);
+    expect(shell.hasMeshyBoom).toBe(true);
+    expect(shell.boom.geometry.index?.count).toBe(1499 * 3);
+    expect(shell.paint.owns(shell.boom.material as THREE.Material)).toBe(true);
+    expect(shell.collar.visible).toBe(false);
+    shell.dispose();
   });
 });
