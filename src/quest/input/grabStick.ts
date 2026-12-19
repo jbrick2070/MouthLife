@@ -12,9 +12,6 @@
 import type { CabCalibration, Vec3 } from '../rig';
 import { TUNING } from '../tuning';
 
-/** Release hysteresis for the full-tilt haptic notch so hovering near 6 cm does not chatter. */
-const FULL_TILT_REARM_NORM = 0.85;
-
 export interface GrabState {
   held: boolean;
   originX: number;
@@ -191,7 +188,7 @@ export function stepGrab(
     state.wasFullTilt = true;
     out.justHitFullTilt = true;
     out.notch = true;
-  } else if (state.wasFullTilt && norm < FULL_TILT_REARM_NORM) {
+  } else if (state.wasFullTilt && norm < TUNING.stickFullTiltRearm.value) {
     state.wasFullTilt = false;
   }
   return out;

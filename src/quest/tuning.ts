@@ -289,6 +289,18 @@ export const TUNING = defineTuning({
     unit: 'ms',
     reason: 'Haptic actuator pulse duration for virtual stick/lever grab notches.',
   },
+  stickFullTiltRearm: {
+    default: 0.85,
+    range: [0.65, 0.95],
+    unit: 'norm',
+    reason: 'Normalized tilt below which the virtual stick full-tilt haptic notch rearms.',
+  },
+  gloveSnapLiftM: {
+    default: 0.012,
+    range: [0, 0.03],
+    unit: 'm',
+    reason: 'Vertical palm lift above a control grip pivot when a pilot glove snaps onto a held stick or lever.',
+  },
   // F2: hand brush strokes
   strokeCm: {
     default: 4,

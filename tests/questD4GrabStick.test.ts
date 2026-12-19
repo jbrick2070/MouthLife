@@ -350,6 +350,152 @@ describe('D4: InputRouter grab integration, thumbstick replacement, Full speed a
     expect(TUNING.gripNotchStrength.default).toBeLessThanOrEqual(1);
     expect(TUNING.gripNotchMs.default).toBeGreaterThanOrEqual(10);
     expect(TUNING.gripNotchMs.default).toBeLessThanOrEqual(60);
+    expect(TUNING.stickFullTiltRearm.default).toBeGreaterThan(0.5);
+    expect(TUNING.gloveSnapLiftM.default).toBeGreaterThanOrEqual(0);
+  });
+
+  it('supports left-handed swap, one-handed stick grab without accidental turn, card-open hands release, and non-zero calib.yaw', () => {
+    // 1) Left-handed swap: right hand grabs stick on +0.4, left hand grabs lever on -0.4 (matching CabControls.setHanded(true)).
+    const controls = new CabControls(new THREE.MeshBasicMaterial());
+    controls.setHanded(true);
+    const lhStickPivot = controls.stickGripPivotCab({ x: 0, y: 0, z: 0 });
+    const lhLeverPivot = controls.leverGripPivotCab({ x: 0, y: 0, z: 0 });
+    expect(lhStickPivot.x).toBeGreaterThan(0);
+    expect(lhLeverPivot.x).toBeLessThan(0);
+
+    const router = new InputRouter();
+    router.setPrefs({ hand: 'left', oneHanded: false });
+    const leftGrip = {};
+    const rightGrip = {};
+    let leftMat = transMat(calib.x + lhLeverPivot.x, calib.y + lhLeverPivot.y, calib.z + lhLeverPivot.z);
+    let rightMat = transMat(calib.x + lhStickPivot.x, calib.y + lhStickPivot.y, calib.z + lhStickPivot.z);
+    const frame: RouterFrameLike = {
+      getPose(sp) {
+        if (sp === leftGrip) return { transform: { matrix: leftMat } };
+        if (sp === rightGrip) return { transform: { matrix: rightMat } };
+        return { transform: { matrix: IDENTITY_MAT } };
+      },
+    };
+    router.beginFrame(1 / 72, true, calib);
+    router.setCabGrab(true, calib, lhStickPivot, lhLeverPivot);
+    // Open frame after setPrefs() latch release clears prevClosed, then close grip on swapped controls.
+    router.sample(
+      [
+        makeControllerSource('left', makePad([0, 0, 0, 0], []), leftGrip),
+        makeControllerSource('right', makePad([0, 0, 0, 0], []), rightGrip),
+      ],
+      frame,
+      {},
+      IDENTITY_MAT,
+    );
+    let out = router.sample(
+      [
+        makeControllerSource('left', makePad([0, 0, 0, 0], [XR_BUTTON.squeeze]), leftGrip),
+        makeControllerSource('right', makePad([0, 0, 0, 0], [XR_BUTTON.squeeze]), rightGrip),
+      ],
+      frame,
+      {},
+      IDENTITY_MAT,
+    );
+    expect(out.grab.stickHeld).toBe(true);
+    expect(out.grab.leverHeld).toBe(true);
+    expect(out.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+    // Move right hand 6 cm forward (-z): drives forward (-1).
+    rightMat = transMat(calib.x + lhStickPivot.x, calib.y + lhStickPivot.y, calib.z + lhStickPivot.z - 0.06);
+    out = router.sample(
+      [
+        makeControllerSource('left', makePad([0, 0, 0, 0], [XR_BUTTON.squeeze]), leftGrip),
+        makeControllerSource('right', makePad([0, 0, 0, 0], [XR_BUTTON.squeeze]), rightGrip),
+      ],
+      frame,
+      {},
+      IDENTITY_MAT,
+    );
+    expect(out.drive?.axes[3]).toBeCloseTo(-1, 5);
+    controls.dispose();
+
+    // 2) One-handed mode: solo left controller (prefs.hand = 'right') grabbing stick drives and zeroes tool.axes[2] turn chord.
+    const oneRouter = new InputRouter();
+    oneRouter.setPrefs({ hand: 'right', oneHanded: true });
+    let soloMat = transMat(calib.x + stickPivot.x, calib.y + stickPivot.y, calib.z + stickPivot.z);
+    const soloFrame: RouterFrameLike = {
+      getPose(sp) {
+        if (sp === leftGrip) return { transform: { matrix: soloMat } };
+        return { transform: { matrix: IDENTITY_MAT } };
+      },
+    };
+    const soloPad = makePad([0, 0, 0, 0], []);
+    const soloSrc = makeControllerSource('left', soloPad, leftGrip);
+    oneRouter.beginFrame(1 / 72, true, calib);
+    oneRouter.setCabGrab(true, calib, stickPivot, leverPivot);
+    // Idle frame to establish source and clear setPrefs() latches, then latch Full speed via stick click.
+    oneRouter.sample([soloSrc], soloFrame, {}, IDENTITY_MAT);
+    (soloPad.buttons[XR_BUTTON.thumbstick] as { pressed: boolean; value: number }).pressed = true;
+    oneRouter.sample([soloSrc], soloFrame, {}, IDENTITY_MAT);
+    (soloPad.buttons[XR_BUTTON.thumbstick] as { pressed: boolean; value: number }).pressed = false;
+    oneRouter.sample([soloSrc], soloFrame, {}, IDENTITY_MAT);
+    // Grab stick while pushing thumbstick X=0.8.
+    (soloPad.axes as number[])[2] = 0.8;
+    (soloPad.buttons[XR_BUTTON.squeeze] as { pressed: boolean; value: number }).pressed = true;
+    out = oneRouter.sample([soloSrc], soloFrame, {}, IDENTITY_MAT);
+    expect(out.grab.stickHeld).toBe(true);
+    expect(out.tool?.axes[2]).toBe(0); // grip+stick turn chord suppressed while holding virtual stick
+    expect(out.drive?.buttons[XR_BUTTON.squeeze].pressed).toBe(true); // stick-click Full-speed latch preserved
+    soloMat = transMat(calib.x + stickPivot.x + 0.06, calib.y + stickPivot.y, calib.z + stickPivot.z);
+    (soloPad.axes as number[])[2] = -0.8;
+    out = oneRouter.sample([soloSrc], soloFrame, {}, IDENTITY_MAT);
+    expect(out.drive?.axes[2]).toBeCloseTo(1, 5);
+    expect(out.tool?.axes[2]).toBe(0);
+
+    // 3) Card-open release in tracked-hands path: closing card while still grabbing does not re-grab until hand opens.
+    const handRouter = new InputRouter();
+    const handOrigin = { x: calib.x + stickPivot.x, y: calib.y + stickPivot.y, z: calib.z + stickPivot.z };
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('left', handOrigin, false);
+      handRouter.beginFrame(1 / 72, true, calib);
+      handRouter.setCabGrab(true, calib, stickPivot, leverPivot);
+      handRouter.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('left', handOrigin, true);
+      handRouter.beginFrame(1 / 72, true, calib);
+      handRouter.setCabGrab(true, calib, stickPivot, leverPivot);
+      out = handRouter.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect(out.grab.stickHeld).toBe(true);
+    // Card opens -> grab released immediately while hand stays closed.
+    const mClosed = makeHandMock('left', handOrigin, true);
+    handRouter.beginFrame(1 / 72, false, calib);
+    handRouter.setCabGrab(false, calib, stickPivot, leverPivot);
+    out = handRouter.sample([mClosed.source], mClosed.fillFrame, {}, IDENTITY_MAT);
+    expect(out.grab.stickHeld).toBe(false);
+    // Card closes while hand is STILL closed -> must not snap back until opened first.
+    handRouter.beginFrame(1 / 72, true, calib);
+    handRouter.setCabGrab(true, calib, stickPivot, leverPivot);
+    out = handRouter.sample([mClosed.source], mClosed.fillFrame, {}, IDENTITY_MAT);
+    expect(out.grab.stickHeld).toBe(false);
+
+    // 4) Non-zero calib.yaw (yaw = +PI/2): moving along cab forward (-z_cab => -x_ref) produces tiltY = -1.
+    const yawCalib = { x: 0.3, y: 1.5, z: -0.2, yaw: Math.PI / 2 };
+    // Invert refPointToCab for yaw=+90deg: dx = cabZ, dz = -cabX.
+    const refAtStick = { x: yawCalib.x + stickPivot.z, y: yawCalib.y + stickPivot.y, z: yawCalib.z - stickPivot.x };
+    let yawMat = transMat(refAtStick.x, refAtStick.y, refAtStick.z);
+    const yawFrame: RouterFrameLike = {
+      getPose(sp) {
+        if (sp === leftGrip) return { transform: { matrix: yawMat } };
+        return { transform: { matrix: IDENTITY_MAT } };
+      },
+    };
+    const yawRouter = new InputRouter();
+    yawRouter.beginFrame(1 / 72, true, yawCalib);
+    yawRouter.setCabGrab(true, yawCalib, stickPivot, leverPivot);
+    out = yawRouter.sample([makeControllerSource('left', makePad([0, 0, 0, 0], [XR_BUTTON.squeeze]), leftGrip)], yawFrame, {}, IDENTITY_MAT);
+    expect(out.grab.stickHeld).toBe(true);
+    // Move 6 cm forward in cab (-z_cab => dx = -0.06 in ref space): tiltY should be -1, tiltX ~ 0!
+    yawMat = transMat(refAtStick.x - 0.06, refAtStick.y, refAtStick.z);
+    out = yawRouter.sample([makeControllerSource('left', makePad([0, 0, 0, 0], [XR_BUTTON.squeeze]), leftGrip)], yawFrame, {}, IDENTITY_MAT);
+    expect(out.drive?.axes[2]).toBeCloseTo(0, 5);
+    expect(out.drive?.axes[3]).toBeCloseTo(-1, 5);
   });
 });
 

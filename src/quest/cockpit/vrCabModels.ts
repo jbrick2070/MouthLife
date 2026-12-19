@@ -147,12 +147,14 @@ export function vrCabModelsSettled(): boolean {
   return settled;
 }
 
-/** Loads the 3 Meshy 7.5 cockpit control models and their WebP maps once per page run. */
+const VR_CAB_LOAD_TIMEOUT_MS = 5000;
+
+/** Loads the 3 Meshy 7.5 cockpit control models and their WebP maps once per page run (bounded by a timeout so a stalled fetch never blocks prewarm). */
 export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
   if (settled) return Promise.resolve(loaded);
   if (loading) return loading;
   loading = (async () => {
-    const [glove, stick, lever, gloveTexture, stickTexture, leverTexture] = await Promise.all([
+    const fetchAll = Promise.all([
       fetchMlp(vrCabGloveUrl, 'vr_cab_glove'),
       fetchMlp(vrCabStickUrl, 'vr_cab_stick'),
       fetchMlp(vrCabLeverUrl, 'vr_cab_lever'),
@@ -160,6 +162,24 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
       fetchTexture(vrCabStickTexUrl, anisotropy),
       fetchTexture(vrCabLeverTexUrl, anisotropy),
     ]);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), VR_CAB_LOAD_TIMEOUT_MS);
+    });
+    const res = await Promise.race([fetchAll, timeout]);
+    if (timer !== null) clearTimeout(timer);
+    if (!res) {
+      // Timed out: clean up any textures if the fetch later resolves, and fall back to procedural meshes.
+      void fetchAll.then((late) => {
+        late[3]?.dispose();
+        late[4]?.dispose();
+        late[5]?.dispose();
+      });
+      loaded = null;
+      settled = true;
+      return null;
+    }
+    const [glove, stick, lever, gloveTexture, stickTexture, leverTexture] = res;
     if (glove && stick && lever) {
       loaded = { glove, stick, lever, gloveTexture, stickTexture, leverTexture };
     } else {

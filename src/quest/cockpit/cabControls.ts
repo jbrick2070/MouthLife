@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import type { Vec3 } from '../rig';
 import { leverRattleRad } from '../scrubFeel';
+import { TUNING } from '../tuning';
 import type { CabPaint } from './cabMaterials';
 import type { PiecesByKind } from './cabParts';
 import { ease } from './comfort';
@@ -369,7 +370,7 @@ export class CabControls {
     }
     if (pose.snapped) {
       control.updateMatrix();
-      this.snapLocal.set(0, gripY + 0.012, 0).applyMatrix4(control.matrix);
+      this.snapLocal.set(0, gripY + TUNING.gloveSnapLiftM.value, 0).applyMatrix4(control.matrix);
       mesh.position.copy(this.snapLocal);
       mesh.rotation.copy(control.rotation);
       return;
