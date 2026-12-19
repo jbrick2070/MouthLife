@@ -5,18 +5,18 @@ import {
   skylinePropAnchors,
   skylinePropStep,
 } from '../../../config/citySkylineGeometry';
-import lampUrl from '../../../assets/models/props/kerb_lamp.mlp?url';
-import bulbUrl from '../../../assets/models/props/kerb_lamp_bulb.mlp?url';
-import canoeUrl from '../../../assets/models/props/accra_canoe.mlp?url';
-import canoePictureUrl from '../../../assets/models/props/accra_canoe.webp?url';
-import satelliteUrl from '../../../assets/models/props/aurora_satellite.mlp?url';
-import satellitePictureUrl from '../../../assets/models/props/aurora_satellite.webp?url';
-import riverboatUrl from '../../../assets/models/props/neworleans_riverboat.mlp?url';
-import riverboatPictureUrl from '../../../assets/models/props/neworleans_riverboat.webp?url';
-import vendingUrl from '../../../assets/models/props/tokyo_vending.mlp?url';
-import vendingPictureUrl from '../../../assets/models/props/tokyo_vending.webp?url';
-import waterTowerUrl from '../../../assets/models/props/toronto_watertower.mlp?url';
-import waterTowerPictureUrl from '../../../assets/models/props/toronto_watertower.webp?url';
+import lampUrl from '../../../assets/models/props/kerb_lamp.mlp?url&no-inline';
+import bulbUrl from '../../../assets/models/props/kerb_lamp_bulb.mlp?url&no-inline';
+import canoeUrl from '../../../assets/models/props/accra_canoe.mlp?url&no-inline';
+import canoePictureUrl from '../../../assets/models/props/accra_canoe.webp?url&no-inline';
+import satelliteUrl from '../../../assets/models/props/aurora_satellite.mlp?url&no-inline';
+import satellitePictureUrl from '../../../assets/models/props/aurora_satellite.webp?url&no-inline';
+import riverboatUrl from '../../../assets/models/props/neworleans_riverboat.mlp?url&no-inline';
+import riverboatPictureUrl from '../../../assets/models/props/neworleans_riverboat.webp?url&no-inline';
+import vendingUrl from '../../../assets/models/props/tokyo_vending.mlp?url&no-inline';
+import vendingPictureUrl from '../../../assets/models/props/tokyo_vending.webp?url&no-inline';
+import waterTowerUrl from '../../../assets/models/props/toronto_watertower.mlp?url&no-inline';
+import waterTowerPictureUrl from '../../../assets/models/props/toronto_watertower.webp?url&no-inline';
 import type { WorldCartridge } from '../../types';
 import { runInSteps } from './inSteps';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';

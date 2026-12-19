@@ -7,10 +7,10 @@
 import type * as THREE from 'three';
 import { CAMPAIGN_PIECES, FINALE_HOST_IDS, finaleClimbStatus, type MolarFinish } from '../../../config/cityFinale';
 import type { QualityTier } from '../../types';
-import accraUrl from '../../../assets/models/drift/accra.webp?url';
-import newOrleansUrl from '../../../assets/models/drift/new_orleans.webp?url';
-import tokyoUrl from '../../../assets/models/drift/tokyo.webp?url';
-import torontoUrl from '../../../assets/models/drift/toronto.webp?url';
+import accraUrl from '../../../assets/models/drift/accra.webp?url&no-inline';
+import newOrleansUrl from '../../../assets/models/drift/new_orleans.webp?url&no-inline';
+import tokyoUrl from '../../../assets/models/drift/tokyo.webp?url&no-inline';
+import torontoUrl from '../../../assets/models/drift/toronto.webp?url&no-inline';
 import { loadCityKit } from './cityKits';
 import { fetchModelTexture } from './modelFetch';
 

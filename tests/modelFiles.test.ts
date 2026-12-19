@@ -42,4 +42,15 @@ describe('the 3D model files the game ships', () => {
     expect(() => decodeMesh(new Uint8Array(100), 'zeros')).toThrow(/not an MLP1/);
     expect(() => decodeKit(new ArrayBuffer(16), 'zeros')).toThrow(/not an MLK1/);
   });
+
+  // A file under 4 KB would be built into the code as a data: address. The Windows app's rules let the game read
+  // only its own files, so there the street lamps' bulbs were refused, and every street prop with them.
+  it('every one stays a file of its own in the built game', () => {
+    const dir = 'src/engine/render/models';
+    const imports = readdirSync(dir)
+      .filter((name) => name.endsWith('.ts'))
+      .flatMap((name) => [...readFileSync(`${dir}/${name}`, 'utf8').matchAll(/from '([^']*assets\/models\/[^']*)'/g)].map((m) => m[1]));
+    expect(imports.length).toBeGreaterThan(30);
+    expect(imports.filter((spec) => !spec.endsWith('?url&no-inline'))).toEqual([]);
+  });
 });

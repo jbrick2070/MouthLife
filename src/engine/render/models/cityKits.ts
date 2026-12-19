@@ -4,16 +4,16 @@
  * Fetched when a city is wanted, one city at a time; nothing waits on them.
  */
 import type * as THREE from 'three';
-import accraKitUrl from '../../../assets/models/cities/accra.mlk?url';
-import accraPictureUrl from '../../../assets/models/cities/accra.webp?url';
-import newOrleansKitUrl from '../../../assets/models/cities/new_orleans.mlk?url';
-import newOrleansPictureUrl from '../../../assets/models/cities/new_orleans.webp?url';
-import orbitAuroraKitUrl from '../../../assets/models/cities/orbit_aurora.mlk?url';
-import orbitAuroraPictureUrl from '../../../assets/models/cities/orbit_aurora.webp?url';
-import tokyoKitUrl from '../../../assets/models/cities/tokyo.mlk?url';
-import tokyoPictureUrl from '../../../assets/models/cities/tokyo.webp?url';
-import torontoKitUrl from '../../../assets/models/cities/toronto.mlk?url';
-import torontoPictureUrl from '../../../assets/models/cities/toronto.webp?url';
+import accraKitUrl from '../../../assets/models/cities/accra.mlk?url&no-inline';
+import accraPictureUrl from '../../../assets/models/cities/accra.webp?url&no-inline';
+import newOrleansKitUrl from '../../../assets/models/cities/new_orleans.mlk?url&no-inline';
+import newOrleansPictureUrl from '../../../assets/models/cities/new_orleans.webp?url&no-inline';
+import orbitAuroraKitUrl from '../../../assets/models/cities/orbit_aurora.mlk?url&no-inline';
+import orbitAuroraPictureUrl from '../../../assets/models/cities/orbit_aurora.webp?url&no-inline';
+import tokyoKitUrl from '../../../assets/models/cities/tokyo.mlk?url&no-inline';
+import tokyoPictureUrl from '../../../assets/models/cities/tokyo.webp?url&no-inline';
+import torontoKitUrl from '../../../assets/models/cities/toronto.mlk?url&no-inline';
+import torontoPictureUrl from '../../../assets/models/cities/toronto.webp?url&no-inline';
 import { runInSteps } from './inSteps';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
 import { decodeKitSteps, type KitModel } from './modelFile';
