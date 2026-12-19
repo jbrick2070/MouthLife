@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { shaderLog } from '../shaderLogs';
+import { LOSS_NOTICE_MS, shaderLog } from '../shaderLogs';
 import { afterNextFrame, runInSteps } from './inSteps';
 
 /**
@@ -42,6 +42,7 @@ export async function warmObject(
     if (!wanted()) return false;
     if (!lost() && (await compileBoth(renderer, scene, camera, object, materials, () => wanted() && !lost()))) {
       const runs = shadersRun(renderer, materials);
+      if (!runs) await pause(LOSS_NOTICE_MS);
       if (!lost()) return runs;
     }
     while (renderer.getContext().isContextLost()) {

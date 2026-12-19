@@ -120,7 +120,7 @@ describe('getting the finale ready before it starts', () => {
 
 /** A renderer whose graphics can be lost and come back, with programs that link when the test says so. */
 function phone() {
-  const state = { lost: false, linked: false, runs: true, compiled: 0 };
+  const state = { lost: false, linked: false, runs: true, compiled: 0, checked: 0 };
   const notes = () => {
     const held = new Map<object, { programs?: Map<string, unknown> }>();
     return { get: (m: object) => held.get(m) ?? (held.set(m, {}), held.get(m)!) };
@@ -143,7 +143,10 @@ function phone() {
         (held.programs ??= new Map()).set(key, {
           // a program of lost graphics never answers
           isReady: () => state.linked && mine === renderer.properties,
-          getUniforms: () => void (state.runs || renderer.debug.onShaderError?.(gl, {}, {}, {})),
+          getUniforms: () => {
+            state.checked++;
+            if (!state.runs) renderer.debug.onShaderError?.(gl, {}, {}, {});
+          },
         });
       });
     },
@@ -198,6 +201,22 @@ describe('a model on its way to the GPU when the phone takes the graphics away',
     }
   });
 
+  it('is not given up when the browser calls its shaders failed just before it tells that the graphics are gone', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const p = phone();
+    Object.assign(p.state, { linked: true, runs: false });
+    const answer = warm(p);
+    await settle(() => p.state.checked === 2);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(answer()).toBeUndefined();
+    p.lose();
+    p.state.runs = true;
+    await new Promise((r) => setTimeout(r, 30));
+    p.comeBack();
+    await settle(() => answer() !== undefined);
+    expect([answer(), p.state.compiled]).toEqual([true, 4]);
+  });
+
   it('gives up when it is no longer wanted, with the graphics still away', async () => {
     const p = phone();
     let wanted = true;
@@ -207,6 +226,47 @@ describe('a model on its way to the GPU when the phone takes the graphics away',
     wanted = false;
     await settle(() => answer() !== undefined);
     expect(answer()).toBe(false);
+  });
+});
+
+describe("a shader of the game's own that does not link", () => {
+  const game = () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const gl = { lost: false, isContextLost: () => gl.lost };
+    const emit = vi.fn();
+    const scene = Object.assign(Object.create(SceneManager.prototype), {
+      graphicsState: 'ready', losses: 0, lostWatchdog: { fail: vi.fn() }, bus: { emit },
+    }) as { losses: number; graphicsState: string; shaderFailed(gl: unknown, logs: (string | null)[]): void };
+    return { gl, emit, scene };
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('ends the 3D at once when the driver says why', () => {
+    const { gl, emit, scene } = game();
+    scene.shaderFailed(gl, ['', null, "ERROR: 0:1: 'this' : syntax error"]);
+    expect(scene.graphicsState).toBe('failed');
+    expect(emit).toHaveBeenCalledWith('webgl:failed', { reason: 'compile' });
+  });
+
+  it('ends it a moment later when the driver says nothing and the graphics are there', () => {
+    const { gl, emit, scene } = game();
+    scene.shaderFailed(gl, ['', '', null]);
+    expect(scene.graphicsState).toBe('ready');
+    vi.advanceTimersByTime(1000);
+    expect(scene.graphicsState).toBe('failed');
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('is left to the watchdog when the graphics turn out to be gone, or gone and back', () => {
+    for (const back of [false, true]) {
+      const { gl, emit, scene } = game();
+      scene.shaderFailed(gl, ['', '', '']);
+      scene.losses++;
+      gl.lost = !back;
+      vi.advanceTimersByTime(1000);
+      expect([scene.graphicsState, emit.mock.calls.length]).toEqual(['ready', 0]);
+    }
   });
 });
 

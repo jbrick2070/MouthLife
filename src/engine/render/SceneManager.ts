@@ -12,7 +12,7 @@ import {
 } from '../../config/duoSplit';
 import { readCanvasViewport, rectOverlapsCanvas } from '../canvasViewport';
 import * as THREE from 'three';
-import { shaderLog, skipShaderLogs } from './shaderLogs';
+import { LOSS_NOTICE_MS, shaderLog, skipShaderLogs } from './shaderLogs';
 import {
   CAMERA_BASE_FOV_DEG,
   CAMERA_FAR,
@@ -187,6 +187,9 @@ export class SceneManager {
     () => this.markGraphicsFailed('context-timeout'),
     () => document.visibilityState === 'hidden'
   );
+
+  /** How often the graphics have been lost. */
+  private losses = 0;
 
   readonly enamelMat = new EnamelBiophysicsMaterial();
   readonly earthBackdrop = new OrbitalEarthBackdrop();
@@ -439,13 +442,7 @@ export class SceneManager {
     // One latch for the whole session: any shader that fails on its first draw ends the 3D.
     skipShaderLogs(this.renderer);
     this.renderer.debug.onShaderError = (gl, program, vertexShader, fragmentShader) => {
-      console.error(
-        '[graphics] shader failed',
-        gl.getProgramInfoLog(program),
-        shaderLog(gl, vertexShader),
-        shaderLog(gl, fragmentShader)
-      );
-      this.markGraphicsFailed('compile');
+      this.shaderFailed(gl, [gl.getProgramInfoLog(program), shaderLog(gl, vertexShader), shaderLog(gl, fragmentShader)]);
     };
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -476,6 +473,7 @@ export class SceneManager {
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       if (this.graphicsState === 'failed') return;
+      this.losses++;
       this.lostWatchdog.lose();
       this.bus.emit('webgl:lost', {});
     });
@@ -585,6 +583,22 @@ export class SceneManager {
       this.glow.strength = prevStrength;
       this.renderer.setRenderTarget(prevTarget);
     }
+  }
+
+  /**
+   * A shader did not link. With an error text this device cannot run it, and the 3D ends. Without one the graphics
+   * may have just been lost (`LOSS_NOTICE_MS`): then the watchdog takes over, and the shader is made again.
+   */
+  private shaderFailed(gl: WebGLRenderingContext | WebGL2RenderingContext, logs: (string | null)[]): void {
+    console.error('[graphics] shader failed', ...logs);
+    if (logs.some((log) => log?.trim())) {
+      this.markGraphicsFailed('compile');
+      return;
+    }
+    const losses = this.losses;
+    setTimeout(() => {
+      if (this.losses === losses && !gl.isContextLost()) this.markGraphicsFailed('compile');
+    }, LOSS_NOTICE_MS);
   }
 
   private markGraphicsFailed(reason: GraphicsFailureReason): void {

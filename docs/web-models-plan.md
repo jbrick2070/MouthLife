@@ -64,7 +64,22 @@ version it ships (45.6.1), on the Mac in a hidden window: all five stages and th
 found a fault no browser shows: the street lamps' bulbs are 2 KB, so the build put them into the code as a data:
 address, the app's rules refused it, and all the street props were dropped. Every model now stays a file of its own
 (`?url&no-inline`, with a test). The Store package stages cleanly (`stage.cjs --profile store --version 1.0.6.0`: 113
-files, 65.7 MB). Still to do before its next upload: the .msix itself, built on a Windows PC, and a pass on real Windows.
+files, 65.7 MB).
+
+Later that evening both steps left were done, on the two Windows PCs:
+
+- **The .msix** builds from a `git archive` copy with `build-msix.ps1 -IdentityProfile store -Version 1.0.6.0`: the package
+  check matched 181 layout files and 108 staged inputs. It is unsigned and not uploaded; before an upload, build it
+  again from the commit that goes out.
+- **Real Windows** (RTX 4060 laptop, Direct3D 11, the app's own file server and rules in Electron 45.6.1, a window off
+  screen): all five stages and the endings of Tokyo, Accra and Aurora, nothing refused, no warnings. The ship and the
+  city stand 1 to 2 s into the first stage. Not checked: the installed package itself, with a person at the screen.
+
+That PC has nobody signed in at its screen, so Windows often resets the graphics as the game starts, which showed a fault
+no phone had: while the graphics are going, the browser first says that a shader failed and only then that the graphics
+are lost. The game took that at its word, with the card "This device's graphics can't run MouthLife", or without its 3D
+ship. A shader that fails without an error text is now believed half a second later, and only if the graphics are still
+there (`LOSS_NOTICE_MS`). Eight starts out of eight then went well, four of them with that very fault.
 
 **Android 1.2.0 (version code 14, from `ff90449`)** was signed by the owner and sent to Google for production review on
 2026-12-18: full rollout, 177 countries and "Rest of World". It goes public by itself once approved.

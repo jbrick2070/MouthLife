@@ -10,13 +10,24 @@ const asked = new WeakMap<object, Gl['getShaderInfoLog']>();
  * question compiles them there and then: 20 to 60 ms each on a Pixel 8a, in the middle of a show, for an empty
  * answer. From here on three.js gets the empty answer at once. A program that fails to link is still found and
  * reported (`onShaderError`), and `shaderLog` reads the real text for that.
+ *
+ * Also keeps three.js from stopping on the missing answer (null) it gets once the graphics are lost.
  */
 export function skipShaderLogs(renderer: THREE.WebGLRenderer): void {
   const gl = renderer.getContext();
   if (asked.has(gl)) return;
   asked.set(gl, gl.getShaderInfoLog);
   gl.getShaderInfoLog = () => '';
+  const programLog = gl.getProgramInfoLog;
+  gl.getProgramInfoLog = (program) => programLog.call(gl, program) ?? '';
 }
+
+/**
+ * How long to wait before believing a shader that failed without a word. When the graphics go while a shader is being
+ * made, the browser first answers that the shader failed, and tells of the loss a moment later (seen on Windows,
+ * 2026-12-18): nothing is wrong with the shader then, and it runs once the graphics are back.
+ */
+export const LOSS_NOTICE_MS = 500;
 
 /** The shader's error text, also where `skipShaderLogs` is on: for reporting a program that did not link. */
 export function shaderLog(gl: Gl, shader: WebGLShader): string | null {
