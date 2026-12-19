@@ -330,13 +330,13 @@ export class FinaleDirector {
     ).sort((a, b) => a.t - b.t);
     this.cityNoteIdx =
       this.part === 'city'
-        ? this.firstNoteIndex(this.cityScore, this.partT, this.totalT <= 0)
+        ? this.firstNoteIndex(this.cityScore, this.partT, this.partT <= VR_TOUR_START)
         : this.part === 'ending' || this.part === 'done'
           ? this.cityScore.length
           : 0;
     this.endingNoteIdx =
       this.part === 'ending'
-        ? this.firstNoteIndex(this.endingScore, this.partT, this.totalT <= 0)
+        ? this.firstNoteIndex(this.endingScore, this.partT, this.partT <= 0)
         : this.part === 'done'
           ? this.endingScore.length
           : 0;
