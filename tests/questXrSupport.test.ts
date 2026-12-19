@@ -6,6 +6,7 @@ import {
   describeError,
   detectSupport,
   hasUsableController,
+  hasUsableInput,
   idleStatus,
   isUsableController,
   type InputSourceLike,
@@ -67,9 +68,9 @@ describe('buttonModel', () => {
 });
 
 describe('session options', () => {
-  it('asks for a floor-level space and layers, optional, and not for hands (controllers only until Q7)', () => {
-    expect(sessionInit()).toEqual({ optionalFeatures: ['local-floor', 'layers'] });
-    expect(sessionInit().optionalFeatures).not.toContain('hand-tracking');
+  it('asks for a floor-level space, layers, and hand-tracking, all optional', () => {
+    expect(sessionInit()).toEqual({ optionalFeatures: ['local-floor', 'layers', 'hand-tracking'] });
+    expect(sessionInit().optionalFeatures).toContain('hand-tracking');
     expect(sessionInit().requiredFeatures).toBeUndefined();
   });
 
@@ -134,5 +135,11 @@ describe('usable controllers', () => {
     expect(hasUsableController([{ handedness: 'left', profiles: ['generic-hand'] }, { handedness: 'right', profiles: ['generic-hand'] }])).toBe(false);
     expect(hasUsableController([{ handedness: 'left', profiles: ['generic-hand'] }, touch('right')])).toBe(true);
     expect(hasUsableController([touch('left')])).toBe(true);
+    // D2: hasUsableInput accepts either a usable controller or any non-transient tracked hand.
+    expect(hasUsableInput([])).toBe(false);
+    expect(hasUsableInput([{ handedness: 'left', profiles: ['generic-hand'] }])).toBe(false);
+    expect(hasUsableInput([{ handedness: 'right', hand: {}, profiles: ['generic-hand'] }])).toBe(true);
+    expect(hasUsableInput([{ handedness: 'none', targetRayMode: 'transient-pointer', hand: {} }])).toBe(false);
+    expect(hasUsableInput([touch('right')])).toBe(true);
   });
 });

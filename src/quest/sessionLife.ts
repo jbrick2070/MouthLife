@@ -22,8 +22,8 @@ export type PauseReason = 'visibility' | 'starting' | 'exited' | 'awaiting-pose'
 /** The dash/panel line shown while the XR session is visible-blurred (system overlay / menu). */
 export const BLURRED_PAUSE_LINE = 'Paused';
 
-/** The dash/panel line shown once no usable controller has been present for a moment. */
-export const NO_CONTROLLER_LINE = 'Pick up your controllers';
+/** The dash/panel line shown once no usable controller or tracked hand has been present for a moment. */
+export const NO_CONTROLLER_LINE = 'Show your hands or pick up a controller';
 
 /** How long the controllers may be gone before the panel asks for them, seconds (a quick swap stays quiet). */
 export const CONTROLLER_PROMPT_DELAY_SEC = 1;

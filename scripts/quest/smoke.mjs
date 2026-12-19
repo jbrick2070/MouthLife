@@ -1083,6 +1083,77 @@ async function vrPlayRound(page, label) {
   check(`${label}: the save writes only mouthlife_quest_ keys`, save.keys.length > 0 && save.keys.every((k) => k.startsWith('mouthlife_quest_')), save.keys.join(' '));
 }
 
+/** D2: Tracked hands via IWER — switching from controllers keeps the run live (hasUsableInput) and pinching a Pause card button activates it. */
+async function handTrackingChecks(page, label) {
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.position.set(0, 1.2, 0);
+    window.__MOUTHLIFE_IWER__.quaternion.set(0, 0, 0, 1);
+  });
+  await press(page, 'left', 'y-button');
+  await waitFor(page, () => window.__MOUTHLIFE_QUEST__.view === 'cab' && window.__MOUTHLIFE_QUEST__.mapSwitch.phase === 'idle', null, `${label}: enter cab`);
+  await xrFrames(page, 6);
+
+  // Open Pause card via left stick-click hold (> 0.65 s), then release stick click.
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0);
+    window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 1);
+  });
+  const pauseOpened = await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.card === 'pause', null, `${label}: Pause opens`);
+  await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 0));
+  await page.waitForTimeout(350);
+
+  // Switch mid-run from controllers to tracked hands: run stays unpaused for input presence, both hands track.
+  await q2(page, () => {
+    const d = window.__MOUTHLIFE_IWER__;
+    d.primaryInputMode = 'hand';
+    d.hands.right.setPinchValueImmediate(0);
+    d.hands.left.setPinchValueImmediate(0);
+    // Position right hand directly in front of eye aiming straight along -Z at Pause button 0 (Resume), palm down.
+    d.hands.right.position.set(0, 1.215, -0.35);
+    d.hands.right.quaternion.set(0, 0, 0, 1);
+  });
+  await xrFrames(page, 10);
+  const trackedSnap = await q2(page, () => ({
+    hands: window.__MOUTHLIFE_QUEST__.handsState,
+    life: window.__MOUTHLIFE_QUEST__.sessionLifeState,
+    card: window.__MOUTHLIFE_QUEST__.finale.card,
+  }));
+  check(
+    `${label}: switching to tracked hands mid-run keeps input usable and tracks hands via fillPoses`,
+    pauseOpened &&
+      trackedSnap.card === 'pause' &&
+      !trackedSnap.life.controllerMissing &&
+      trackedSnap.hands.modality === 'hands' &&
+      trackedSnap.hands.right.tracked &&
+      trackedSnap.hands.right.gloveAlpha >= 0.9,
+    JSON.stringify(trackedSnap),
+  );
+
+  // Pinch while pointing at Resume button on the Pause card -> closes the Pause card!
+  await q2(page, () => {
+    window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1);
+  });
+  await xrFrames(page, 12);
+  const afterPinch = await q2(page, () => ({
+    hands: window.__MOUTHLIFE_QUEST__.handsState,
+    card: window.__MOUTHLIFE_QUEST__.finale.card,
+  }));
+  // Restore controllers cleanly for subsequent rounds.
+  await q2(page, () => {
+    const d = window.__MOUTHLIFE_IWER__;
+    d.hands.right.setPinchValueImmediate(0);
+    d.primaryInputMode = 'controller';
+    d.position.set(0, 1.2, 0);
+    d.quaternion.set(Math.sin(-0.5 / 2), 0, 0, Math.cos(-0.5 / 2));
+  });
+  await xrFrames(page, 6);
+  check(
+    `${label}: pinching a Pause card button in IWER activates it (closes Pause)`,
+    afterPinch.hands.right.pinching && afterPinch.hands.handSelect && afterPinch.card === 'none',
+    JSON.stringify(afterPinch),
+  );
+}
+
 /** Room metres from cartridge units through a fit (rig.ts cartridgeToRoom). */
 const cartridgeToRoomPt = (fit, p) => ({
   x: (p.x - fit.anchor.x) * fit.metresPerUnit,
@@ -1920,7 +1991,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -2107,6 +2178,7 @@ async function emulatedRounds(page, label) {
       await vrCityChecks(page, `${label} VR Toronto`, previewCalls);
       await tableRestoreChecks(page, `${label} VR table restore`);
       await vrPlayRound(page, `${label} VR play`);
+      await handTrackingChecks(page, `${label} VR hands`);
     },
   });
   if (ar) {

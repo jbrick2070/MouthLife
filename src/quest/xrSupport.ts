@@ -65,19 +65,17 @@ export function idleStatus(support: XRSupport, hasWebXr = true): string {
 }
 
 /**
- * Options for `navigator.xr.requestSession`: a floor-level space, optional. Controllers only: the
- * game reads gamepads, so it does not ask for 'hand-tracking' until hands have real play (Q7 in
- * docs/quest-plan.md: "controllers are the default, hands guided"). If the player puts the
- * controllers down, the headset still switches to hands; the run pauses and the panel asks for the
- * controllers back (`hasUsableController`, SessionLife's 'no-controller' pause).
+ * Options for `navigator.xr.requestSession`: floor-level space, layers, and hand tracking, all optional.
+ * Controllers remain supported alongside tracked hands (`hasUsableInput`, SessionLife's 'no-controller' pause).
  */
 export function sessionInit(): XRSessionInit {
-  return { optionalFeatures: ['local-floor', 'layers'] };
+  return { optionalFeatures: ['local-floor', 'layers', 'hand-tracking'] };
 }
 
 /** The slice of an `XRInputSource` the controller check reads (an interface so tests can pass a fake). */
 export interface InputSourceLike {
   readonly handedness: string;
+  readonly targetRayMode?: string;
   readonly gamepad?: { readonly mapping: string } | null;
   readonly hand?: unknown;
   readonly profiles?: readonly string[];
@@ -101,6 +99,15 @@ export function isUsableController(source: InputSourceLike): boolean {
 /** True when at least one usable controller is present (one-handed play counts). */
 export function hasUsableController(sources: Iterable<InputSourceLike>): boolean {
   for (const source of sources) if (isUsableController(source)) return true;
+  return false;
+}
+
+/** True when at least one usable controller or tracked hand is present (D2). */
+export function hasUsableInput(sources: Iterable<InputSourceLike>): boolean {
+  for (const source of sources) {
+    if (source.targetRayMode === 'transient-pointer') continue;
+    if (isUsableController(source) || Boolean(source.hand)) return true;
+  }
   return false;
 }
 

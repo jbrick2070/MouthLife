@@ -167,6 +167,36 @@ export const TUNING = defineTuning({
     unit: 'deg',
     reason: 'Max palm-to-head angle within which pinches yield to the Quest system gesture.',
   },
+  handLostLetGoSec: {
+    default: 0.15,
+    range: [0.05, 0.5],
+    unit: 's',
+    reason: 'Grace period before an untracked hand lets go and fades out its glove.',
+  },
+  grabCloseCm: {
+    default: 6,
+    range: [3.5, 10],
+    unit: 'cm',
+    reason: 'Max middle/ring/pinky tip distance to palm centre below which a tracked-hand grab closes.',
+  },
+  grabOpenCm: {
+    default: 8,
+    range: [5, 14],
+    unit: 'cm',
+    reason: 'Max middle/ring/pinky tip distance to palm centre above which a tracked-hand grab opens.',
+  },
+  oneEuroMinCutoffHz: {
+    default: 1.5,
+    range: [0.3, 6],
+    unit: 'Hz',
+    reason: 'One-Euro filter baseline cutoff frequency for steady tracked hand joints.',
+  },
+  oneEuroBeta: {
+    default: 4.0,
+    range: [0, 15],
+    unit: '1/m',
+    reason: 'One-Euro filter speed slope that reduces lag during fast tracked hand movement.',
+  },
   // D4: virtual stick & lever grab
   stickGrabCm: {
     default: 10,
@@ -404,6 +434,9 @@ export function applyTuneSearch(search: string, target: typeof TUNING = TUNING):
   }
   if (target.pinchOpenCm.value < target.pinchCloseCm.value + 0.2) {
     target.pinchOpenCm.value = Math.min(target.pinchOpenCm.range[1], target.pinchCloseCm.value + 0.2);
+  }
+  if (target.grabOpenCm.value < target.grabCloseCm.value + 0.5) {
+    target.grabOpenCm.value = Math.min(target.grabOpenCm.range[1], target.grabCloseCm.value + 0.5);
   }
   if (target.stickFullTiltCm.value < target.stickDeadZoneCm.value + 0.5) {
     target.stickFullTiltCm.value = Math.min(target.stickFullTiltCm.range[1], target.stickDeadZoneCm.value + 0.5);

@@ -157,7 +157,7 @@ import {
   describeError,
   detectSupport,
   GRAPHICS_PAUSED,
-  hasUsableController,
+  hasUsableInput,
   idleStatus,
   referenceSpaceFor,
   sessionInit,
@@ -547,6 +547,14 @@ export interface QuestTestHook {
   whatIsDrawn(): { scene: 'city' | 'finale'; scenePrograms: number; items: { name: string; type: string; instances: number; triangles: number }[] };
   /** C1: measures and draws card text slots on a real 1536x1088 2D canvas at textSize 1.4. */
   measureUiSlotsOnCanvas(slots: readonly UiSlotFitCheckInput[]): UiSlotFitCheckResult;
+  /** D2: read-only tracked-hand gesture flags for IWER verification (dev/test builds only). */
+  readonly handsState: {
+    modality: string;
+    handSelect: boolean;
+    rays: number;
+    left: { tracked: boolean; pinching: boolean; grabbing: boolean; palmYield: boolean; gloveAlpha: number };
+    right: { tracked: boolean; pinching: boolean; grabbing: boolean; palmYield: boolean; gloveAlpha: number };
+  };
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -1085,6 +1093,8 @@ const clock = new PlayClock();
 const input = clock.input;
 const inputRouter = new InputRouter();
 inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
+let lastRouted: RoutedInput = inputRouter.clear();
+const headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
 input.drive.base = comfortPrefs.speed;
 input.turnMode = comfortPrefs.turnMode;
 input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed);
@@ -1154,9 +1164,9 @@ function syncPause(): void {
   }
 }
 
-/** Reads whether the session has a usable controller and pauses or resumes the run for it. */
+/** Reads whether the session has a usable controller or tracked hand and pauses or resumes the run for it. */
 function syncControllerPresence(session: XRSession): void {
-  if (life.onControllerPresence(hasUsableController(session.inputSources))) {
+  if (life.onControllerPresence(hasUsableInput(session.inputSources))) {
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   }
@@ -2820,8 +2830,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
     const calibPending = presenting && (inCab ? cab.needsCalib : tablePose.needsCalib);
     const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !cityTransition.isActive && !(presenting && life.isAway));
-    inputRouter.beginFrame(rawDt, inCityPlay);
-    // Input: the controllers in a session (transformed against the already-calibrated rig), keyboard always.
+    let headRefForHands: Vec3 | null = null;
+    if (viewer) {
+      const vm = viewer.pose.transform.matrix;
+      headRefScratch.x = vm[12];
+      headRefScratch.y = vm[13];
+      headRefScratch.z = vm[14];
+      headRefForHands = headRefScratch;
+    }
+    inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
+    // Input: the controllers and tracked hands in a session (transformed against the already-calibrated rig), keyboard always.
     // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
     // pose-dependent input so stale rig transforms or TableSteer's fallback bearing are never latched.
     const pads: Controllers =
@@ -2829,8 +2847,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         ? readControllers(frame, refSpace, city, viewer)
         : clearControllers(viewer);
     const routed = pads.routed;
+    lastRouted = routed;
     lastControllerCount = routed.controllerCount;
     lastSoloHand = routed.soloHand;
+    if (
+      presenting &&
+      !life.isAway &&
+      (routed.hands.left.justReturned || routed.hands.right.justReturned)
+    ) {
+      soundEngine.playUiTap();
+    }
     // Pause on tracking loss. The first visible, calibrated frame back takes no steps and waits
     // for held controls to return to neutral.
     if (presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null)) {
@@ -2980,7 +3006,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleStepCtxScratch.aHeld =
         buttonDown(routed.tool, XR_BUTTON.primary) ||
         buttonDown(routed.tool, XR_BUTTON.trigger) ||
-        buttonDown(routed.drive, XR_BUTTON.trigger);
+        buttonDown(routed.drive, XR_BUTTON.trigger) ||
+        routed.handSelect;
       finaleStepCtxScratch.ray = routed.rays[0] ?? null;
       finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
@@ -3012,7 +3039,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepLevelsScratch.x = buttonDown(routed.drive, XR_BUTTON.primary);
     overlayStepLevelsScratch.y = buttonDown(routed.drive, XR_BUTTON.secondary);
     overlayStepLevelsScratch.trigger =
-      buttonDown(routed.tool, XR_BUTTON.trigger) || buttonDown(routed.drive, XR_BUTTON.trigger);
+      buttonDown(routed.tool, XR_BUTTON.trigger) ||
+      buttonDown(routed.drive, XR_BUTTON.trigger) ||
+      routed.handSelect;
     overlayStepLevelsScratch.stickY =
       Math.abs(routed.drive?.axes[3] ?? 0) >= Math.abs(routed.tool?.axes[3] ?? 0)
         ? (routed.drive?.axes[3] ?? 0)
@@ -5124,6 +5153,17 @@ if (TEST_HOOKS) {
           }
         };
       });
+    },
+    get handsState() {
+      const l = lastRouted.hands.left;
+      const r = lastRouted.hands.right;
+      return {
+        modality: lastRouted.modality,
+        handSelect: lastRouted.handSelect,
+        rays: lastRouted.rays.length,
+        left: { tracked: l.tracked, pinching: l.pinching, grabbing: l.grabbing, palmYield: l.palmYield, gloveAlpha: l.gloveAlpha },
+        right: { tracked: r.tracked, pinching: r.pinching, grabbing: r.grabbing, palmYield: r.palmYield, gloveAlpha: r.gloveAlpha },
+      };
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

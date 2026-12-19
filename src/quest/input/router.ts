@@ -8,6 +8,7 @@ import type { HapticPadLike } from '../haptics';
 import type { Vec3 } from '../rig';
 import { isUsableController, type InputSourceLike } from '../xrSupport';
 import type { Mat4, Ray } from './aim';
+import { HandTracker, type HandFrameLike, type HandState } from './hands';
 import type { Vec2 } from './mapping';
 import { buttonDown, SETTINGS_HOLD_SEC, XR_BUTTON, type PadButtonLike, type PadLike } from './QuestInput';
 
@@ -51,6 +52,10 @@ export interface RoutedInput {
   controllerCount: number;
   /** Physical hand of the active single controller (in one-handed mode, or when exactly 1 controller is present). */
   soloHand: 'left' | 'right' | null;
+  /** Per-hand tracked joint and gesture state updated in-place every frame (D2). */
+  readonly hands: { readonly left: HandState; readonly right: HandState };
+  /** True while either tracked hand is pinching and its palm is not yielding to the Quest system gesture. */
+  handSelect: boolean;
 }
 
 /** Minimal slice of an XRInputSource read by the router (allows pure fakes in vitest). */
@@ -62,7 +67,7 @@ export interface RouterInputSourceLike extends InputSourceLike {
 }
 
 /** Minimal slice of an XRFrame read by the router (allows pure fakes in vitest). */
-export interface RouterFrameLike {
+export interface RouterFrameLike extends HandFrameLike {
   getPose(space: unknown, baseSpace: unknown): { readonly transform: { readonly matrix: ArrayLike<number> } } | null | undefined;
 }
 
@@ -409,6 +414,11 @@ export class InputRouter {
     drive: null,
     tool: null,
   };
+  private readonly handTracker = new HandTracker();
+  private readonly handsOut: { readonly left: HandState; readonly right: HandState } = {
+    left: this.handTracker.getState('left'),
+    right: this.handTracker.getState('right'),
+  };
   private readonly out: RoutedInput = {
     drive: null,
     tool: null,
@@ -420,6 +430,8 @@ export class InputRouter {
     pauseRequest: false,
     controllerCount: 0,
     soloHand: null,
+    hands: this.handsOut,
+    handSelect: false,
   };
 
   private readonly prefs: RouterPrefs = { hand: 'right', oneHanded: false };
@@ -427,6 +439,8 @@ export class InputRouter {
   private lastOneHandedSource: RouterInputSourceLike | null = null;
   private frameDt = 0;
   private inCityPlay = true;
+  private readonly headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
+  private hasHeadRef = false;
 
   private readonly records = new WeakMap<object, SourceRecord>();
   private nextId = 1;
@@ -439,6 +453,10 @@ export class InputRouter {
   private candLeftPose: ArrayLike<number> | null = null;
   private candRight: RouterInputSourceLike | null = null;
   private candRightPose: ArrayLike<number> | null = null;
+  private candHandLeft: RouterInputSourceLike | null = null;
+  private candHandLeftPose: ArrayLike<number> | null = null;
+  private candHandRight: RouterInputSourceLike | null = null;
+  private candHandRightPose: ArrayLike<number> | null = null;
   private seenController = false;
   private seenHand = false;
   private seenTransient = false;
@@ -462,10 +480,18 @@ export class InputRouter {
     return this.prefs;
   }
 
-  /** Sets per-frame timing and city-play context before calling `sample(...)` (keeps `sample`'s 4-arg signature). */
-  beginFrame(dt: number, inCityPlay: boolean): void {
+  /** Sets per-frame timing, city-play context, and optional head pose in XR ref metres before calling `sample(...)`. */
+  beginFrame(dt: number, inCityPlay: boolean, headRef?: Readonly<Vec3> | null): void {
     this.frameDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
     this.inCityPlay = inCityPlay;
+    if (headRef) {
+      this.headRefScratch.x = headRef.x;
+      this.headRefScratch.y = headRef.y;
+      this.headRefScratch.z = headRef.z;
+      this.hasHeadRef = true;
+    } else {
+      this.hasHeadRef = false;
+    }
   }
 
   /** Clears one-handed latches and suppresses any held buttons until released (called beside holdUntilNeutral / releaseAll). */
@@ -503,15 +529,18 @@ export class InputRouter {
     this.out.pauseRequest = false;
     this.out.controllerCount = 0;
     this.out.soloHand = null;
+    this.out.handSelect = false;
     this.currentToolRay = null;
     return this.out;
   }
 
-  /** Resets session-level pointer leadership and latches when starting or ending a session. */
+  /** Resets session-level pointer leadership, hand tracker, and latches when starting or ending a session. */
   resetSession(): void {
     this.leadHand = this.prefs.hand;
     resetOneHandedState(this.oneHandedState);
+    this.handTracker.reset();
     this.lastOneHandedSource = null;
+    this.hasHeadRef = false;
     this.clear();
   }
 
@@ -575,6 +604,21 @@ export class InputRouter {
     }
     if (kind === 'hand') {
       this.seenHand = true;
+      const rayPose =
+        frame && space && source.targetRaySpace
+          ? frame.getPose(source.targetRaySpace, space)?.transform.matrix ?? null
+          : null;
+      if (source.handedness === 'left') {
+        if (this.candHandLeft === null || (this.candHandLeftPose === null && rayPose !== null)) {
+          this.candHandLeft = source;
+          this.candHandLeftPose = rayPose;
+        }
+      } else if (source.handedness === 'right') {
+        if (this.candHandRight === null || (this.candHandRightPose === null && rayPose !== null)) {
+          this.candHandRight = source;
+          this.candHandRightPose = rayPose;
+        }
+      }
       return;
     }
     if (kind !== 'controller') return;
@@ -615,6 +659,10 @@ export class InputRouter {
     this.candLeftPose = null;
     this.candRight = null;
     this.candRightPose = null;
+    this.candHandLeft = null;
+    this.candHandLeftPose = null;
+    this.candHandRight = null;
+    this.candHandRightPose = null;
     this.seenController = false;
     this.seenHand = false;
     this.seenTransient = false;
@@ -642,15 +690,58 @@ export class InputRouter {
     const leftRayPose = this.candLeftPose as ArrayLike<number> | null;
     const rightSource = this.candRight as RouterInputSourceLike | null;
     const rightRayPose = this.candRightPose as ArrayLike<number> | null;
+    const leftHandSource = this.candHandLeft as RouterInputSourceLike | null;
+    const leftHandRayPose = this.candHandLeftPose as ArrayLike<number> | null;
+    const rightHandSource = this.candHandRight as RouterInputSourceLike | null;
+    const rightHandRayPose = this.candHandRightPose as ArrayLike<number> | null;
     this.candLeft = null;
     this.candLeftPose = null;
     this.candRight = null;
     this.candRightPose = null;
+    this.candHandLeft = null;
+    this.candHandLeftPose = null;
+    this.candHandRight = null;
+    this.candHandRightPose = null;
+
+    // D2: Read tracked hands every frame, with or without controllers present, so switching mid-run or
+    // using both at once keeps joint smoothing, loss fade-outs, and pinch rays seamless.
+    const headRef = this.hasHeadRef ? this.headRefScratch : null;
+    const leftHandState = this.handTracker.update('left', leftHandSource, frame, space, headRef, this.frameDt);
+    const rightHandState = this.handTracker.update('right', rightHandSource, frame, space, headRef, this.frameDt);
+    const leftHandSelecting = leftHandState.pinching && !leftHandState.palmYield;
+    const rightHandSelecting = rightHandState.pinching && !rightHandState.palmYield;
+    this.out.handSelect = leftHandSelecting || rightHandSelecting;
+
+    let leftHandRec: SourceRecord | null = null;
+    let rightHandRec: SourceRecord | null = null;
+    let leftHandEdge = false;
+    let rightHandEdge = false;
+    if (leftHandSource && leftHandState.tracked) {
+      leftHandRec = this.getOrUpdateRecord(leftHandSource, 'left', leftHandSelecting);
+      leftHandEdge = this.lastRisingEdge;
+    }
+    if (rightHandSource && rightHandState.tracked) {
+      rightHandRec = this.getOrUpdateRecord(rightHandSource, 'right', rightHandSelecting);
+      rightHandEdge = this.lastRisingEdge;
+    }
+
+    const leftIsTool = this.prefs.hand === 'left';
+    const toolHandEdge = leftIsTool ? leftHandEdge : rightHandEdge;
+    const driveHandEdge = leftIsTool ? rightHandEdge : leftHandEdge;
 
     if (!this.seenController) {
       if (this.prefs.oneHanded) {
         mapOneHanded(null, this.oneHandedState, this.frameDt, this.inCityPlay, this.drivePad, this.toolPad);
         this.lastOneHandedSource = null;
+      }
+      if (toolHandEdge) this.leadHand = leftIsTool ? 'left' : 'right';
+      else if (driveHandEdge) this.leadHand = leftIsTool ? 'right' : 'left';
+      if (this.leadHand === 'left') {
+        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+      } else {
+        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
       }
       return this.out;
     }
@@ -690,6 +781,13 @@ export class InputRouter {
       if (!activeSource || !activeSource.gamepad || !activeHand) {
         mapOneHanded(null, this.oneHandedState, this.frameDt, this.inCityPlay, this.drivePad, this.toolPad);
         this.lastOneHandedSource = null;
+        if (this.leadHand === 'left') {
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        } else {
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        }
         return this.out;
       }
 
@@ -714,6 +812,7 @@ export class InputRouter {
 
       const selecting = buttonDown(this.toolPad, XR_BUTTON.trigger);
       const rec = this.getOrUpdateRecord(activeSource, activeHand, selecting);
+      const activeEdge = this.lastRisingEdge;
       const gripPose =
         frame && space && activeSource.gripSpace
           ? frame.getPose(activeSource.gripSpace, space)?.transform.matrix ?? null
@@ -724,8 +823,26 @@ export class InputRouter {
         this.gripsOut.tool = this.toolGrip;
         this.gripsOut.drive = this.driveGrip;
       }
-      this.leadHand = activeHand;
-      this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
+      if (activeEdge) this.leadHand = activeHand;
+      else if (toolHandEdge) this.leadHand = leftIsTool ? 'left' : 'right';
+      else if (driveHandEdge) this.leadHand = leftIsTool ? 'right' : 'left';
+      else if (!leftHandRec && !rightHandRec) this.leadHand = activeHand;
+
+      if (this.leadHand === activeHand) {
+        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
+        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+      } else {
+        if (this.leadHand === 'left') {
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        } else {
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        }
+      }
       return this.out;
     }
 
@@ -733,7 +850,6 @@ export class InputRouter {
     if (controllerCount === 1) {
       this.out.soloHand = leftPresent ? 'left' : 'right';
     }
-    const leftIsTool = this.prefs.hand === 'left';
     const driveHand: 'left' | 'right' = leftIsTool ? 'right' : 'left';
     const toolHand: 'left' | 'right' = leftIsTool ? 'left' : 'right';
     const driveSource = leftIsTool ? rightSource : leftSource;
@@ -784,16 +900,28 @@ export class InputRouter {
       }
     }
 
-    // Last hand to pull its trigger leads UI pointing (if both pull on the exact same frame, tool hand wins).
-    if (toolEdge) this.leadHand = toolHand;
-    else if (driveEdge) this.leadHand = driveHand;
+    // Last hand to pull its trigger or pinch leads UI pointing (on a tie, tool hand wins).
+    if (toolEdge || toolHandEdge) this.leadHand = toolHand;
+    else if (driveEdge || driveHandEdge) this.leadHand = driveHand;
+
+    const leadHandRec = this.leadHand === 'left' ? leftHandRec : rightHandRec;
+    const leadHandPose = this.leadHand === 'left' ? leftHandRayPose : rightHandRayPose;
+    const leadHandSel = this.leadHand === 'left' ? leftHandSelecting : rightHandSelecting;
+    const otherSide: 'left' | 'right' = this.leadHand === 'left' ? 'right' : 'left';
+    const otherHandRec = otherSide === 'left' ? leftHandRec : rightHandRec;
+    const otherHandPose = otherSide === 'left' ? leftHandRayPose : rightHandRayPose;
+    const otherHandSel = otherSide === 'left' ? leftHandSelecting : rightHandSelecting;
 
     if (this.leadHand === driveHand) {
       this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
+      this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel);
       this.currentToolRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
+      this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel);
     } else {
       this.currentToolRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
+      this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel);
       this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
+      this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel);
     }
 
     return this.out;

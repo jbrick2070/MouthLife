@@ -433,7 +433,7 @@ describe('No usable controller: pause at once, prompt after a moment, resume at 
     expect(life.pauseNotice).toBeNull();
     expect(life.advanceControllerClock(CONTROLLER_PROMPT_DELAY_SEC / 2)).toBe(true); // the frame it shows
     expect(life.pauseNotice).toBe(NO_CONTROLLER_LINE);
-    expect(NO_CONTROLLER_LINE).toBe('Pick up your controllers');
+    expect(NO_CONTROLLER_LINE).toBe('Show your hands or pick up a controller');
     expect(life.advanceControllerClock(0.5)).toBe(false); // shown once, not again
     expect(sessionLifeSnapshot(life)).toMatchObject({ paused: true, controllerMissing: true, controllerPrompt: true });
 
