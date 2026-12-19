@@ -626,8 +626,8 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     expect(vrCheck.stderr).toBe('');
     expect(vrCheck.status).toBe(0);
 
-    // Shared catalogue is byte-for-byte unchanged vs baseline 8d78c3d and disjoint from VR strings.en.json.
-    const baseShared = spawnSync('git', ['show', '8d78c3d:src/i18n/strings.en.json'], {
+    // Shared catalogue is byte-for-byte unchanged vs merged upstream master baseline 992085f and disjoint from VR strings.en.json.
+    const baseShared = spawnSync('git', ['show', '992085f:src/i18n/strings.en.json'], {
       cwd: ROOT,
       encoding: 'utf8',
     });
