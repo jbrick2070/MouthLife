@@ -639,6 +639,14 @@ export class PrologueWorld {
     this.cardPainted = false;
   }
 
+  /** J1: Returns true if a world-space ray intersects a Prologue card button or enamel sample. */
+  hitTestTarget(ray: {
+    readonly origin: { readonly x: number; readonly y: number; readonly z: number };
+    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+  }): boolean {
+    return this.hitTestCard(ray) !== null || this.hitTestSample(ray) >= 0;
+  }
+
   private hitTestCard(ray: {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };

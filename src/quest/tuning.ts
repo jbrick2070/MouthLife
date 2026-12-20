@@ -864,6 +864,19 @@ export const TUNING = defineTuning({
     unit: 's',
     reason: 'Easing time constant for Flow music warmth rise and soft release.',
   },
+  // J1: Look and pinch (transient-pointer on Vision Pro)
+  pinchTapMaxSec: {
+    default: 0.25,
+    range: [0.1, 0.5],
+    unit: 's',
+    reason: 'Maximum pinch duration to fire Floss on an offered gap.',
+  },
+  pinchMoveCm: {
+    default: 3,
+    range: [1, 8],
+    unit: 'cm',
+    reason: 'Hand travel before a free pinch steers or cancels a gap tap.',
+  },
   // G1: 3D street city placement offsets behind the rearmost building
   cityBeamsBehindM: {
     default: 1.0,

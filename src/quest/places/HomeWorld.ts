@@ -799,6 +799,15 @@ export class HomeWorld {
     }
   }
 
+  /** J1: Returns true if a world-space ray intersects any Home card button or city pin. */
+  hitTestTarget(ray: {
+    readonly origin: { readonly x: number; readonly y: number; readonly z: number };
+    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+  }): boolean {
+    if (this.hitTestCards(ray) !== null) return true;
+    return pickPin(ray.origin, ray.direction, this.worldPinsScratch, TUNING.homePinHitRadiusM.value) !== null;
+  }
+
   private hitTestCards(ray: {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };

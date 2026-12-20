@@ -6,6 +6,7 @@
 import type { HandPref } from '../comfortPrefs';
 import type { HapticPadLike } from '../haptics';
 import type { CabCalibration, Vec3 } from '../rig';
+import { TUNING } from '../tuning';
 import { isUsableController, type InputSourceLike } from '../xrSupport';
 import type { Mat4, Ray } from './aim';
 import {
@@ -457,6 +458,224 @@ function clearRoutedGlovePose(g: RoutedGlovePose): void {
   g.alpha = 0;
 }
 
+export type PinchKind = 'card' | 'gap' | 'free';
+
+/**
+ * J1: Look-and-pinch state machine for WebXR `transient-pointer` sources (Vision Pro).
+ * - Decided once at `selectstart` via `classify(ray)`.
+ * - `'card'`: fires one trigger pulse on `select`+`selectend` release; never steers even if card closes mid-pinch.
+ * - `'gap'`: tap shorter than `pinchTapMaxSec` with hand travel under `pinchMoveCm` fires floss on release.
+ * - `'free'`: steers once hand moves `>= pinchMoveCm` and brushes while held.
+ * - Second simultaneous pinch only brushes (never steals steering).
+ * - Cancelled pinch (`selectend` with no prior `select`) clears cleanly with zero actions.
+ * - Clears start positions immediately on release / reset (Rule 6).
+ */
+export class PinchGesture {
+  private primary: object | null = null;
+  private secondary: object | null = null;
+  private kind: PinchKind = 'free';
+  private startSec = 0;
+  private startX = 0;
+  private startY = 0;
+  private startZ = 0;
+  private curX = 0;
+  private curY = 0;
+  private curZ = 0;
+  private sawSelect = false;
+  private steering = false;
+  private maxTravelM = 0;
+
+  private rayValid = false;
+  private readonly rayOrigin: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly rayDir: Vec3 = { x: 0, y: 0, z: -1 };
+
+  stickX = 0;
+  stickY = 0;
+  brush = false;
+  flossPulse = false;
+  cardReleasePulse = false;
+
+  get isActive(): boolean {
+    return this.primary !== null || this.secondary !== null;
+  }
+
+  get hasRay(): boolean {
+    return this.rayValid;
+  }
+
+  get activeRayOrigin(): Readonly<Vec3> {
+    return this.rayOrigin;
+  }
+
+  get activeRayDirection(): Readonly<Vec3> {
+    return this.rayDir;
+  }
+
+  get activeKind(): PinchKind | null {
+    return this.primary ? this.kind : null;
+  }
+
+  get primarySource(): object | null {
+    return this.primary;
+  }
+
+  onSelectStart(
+    source: object,
+    pose: ArrayLike<number> | null,
+    rigWorld: Mat4,
+    handPos: Readonly<Vec3> | null,
+    tSec: number,
+    classify: (ray: { readonly origin: Vec3; readonly direction: Vec3 } | null) => PinchKind,
+  ): void {
+    if (this.primary === null) {
+      this.primary = source;
+      this.startSec = tSec;
+      this.sawSelect = false;
+      this.steering = false;
+      this.maxTravelM = 0;
+      this.stickX = 0;
+      this.stickY = 0;
+      if (pose) {
+        writeWorldOrigin(rigWorld, pose, this.rayOrigin);
+        writeWorldAxis(rigWorld, -(pose[8] ?? 0), -(pose[9] ?? 0), -(pose[10] ?? 1), this.rayDir);
+        this.rayValid = true;
+      } else {
+        this.rayValid = false;
+      }
+      if (handPos) {
+        this.startX = this.curX = handPos.x;
+        this.startY = this.curY = handPos.y;
+        this.startZ = this.curZ = handPos.z;
+      } else if (pose) {
+        this.startX = this.curX = pose[12] ?? 0;
+        this.startY = this.curY = pose[13] ?? 0;
+        this.startZ = this.curZ = pose[14] ?? 0;
+      } else {
+        this.startX = this.curX = 0;
+        this.startY = this.curY = 0;
+        this.startZ = this.curZ = 0;
+      }
+      this.kind = classify(this.rayValid ? { origin: this.rayOrigin, direction: this.rayDir } : null);
+      this.brush = this.kind === 'free';
+    } else if (this.secondary === null && source !== this.primary) {
+      // Second hand's pinch only brushes; never steals steering or cancels primary.
+      this.secondary = source;
+      this.brush = true;
+    }
+  }
+
+  onSelect(source: object): void {
+    if (source === this.primary) this.sawSelect = true;
+  }
+
+  onSelectEnd(source: object, tSec: number): void {
+    if (source === this.secondary) {
+      this.secondary = null;
+      this.brush = this.primary !== null && this.kind === 'free';
+      return;
+    }
+    if (source !== this.primary) return;
+
+    const dur = Math.max(0, tSec - this.startSec);
+    const moveM = TUNING.pinchMoveCm.value / 100;
+    const tapMax = TUNING.pinchTapMaxSec.value;
+    if (this.sawSelect) {
+      if (this.kind === 'card') {
+        this.cardReleasePulse = true;
+      } else if (this.kind === 'gap' && dur <= tapMax && this.maxTravelM < moveM) {
+        this.flossPulse = true;
+      }
+    }
+    this.primary = null;
+    this.kind = 'free';
+    this.sawSelect = false;
+    this.steering = false;
+    this.stickX = 0;
+    this.stickY = 0;
+    this.maxTravelM = 0;
+    this.startX = this.startY = this.startZ = 0;
+    this.curX = this.curY = this.curZ = 0;
+    if (!this.cardReleasePulse && !this.flossPulse) {
+      this.rayValid = false;
+      this.rayOrigin.x = this.rayOrigin.y = this.rayOrigin.z = 0;
+      this.rayDir.x = this.rayDir.y = 0;
+      this.rayDir.z = -1;
+    }
+    this.brush = this.secondary !== null;
+  }
+
+  frame(handPos: Readonly<Vec3> | null, _tSec: number): void {
+    if (!this.primary) {
+      this.stickX = 0;
+      this.stickY = 0;
+      this.brush = this.secondary !== null;
+      return;
+    }
+    if (handPos) {
+      this.curX = handPos.x;
+      this.curY = handPos.y;
+      this.curZ = handPos.z;
+    }
+    const dx = this.curX - this.startX;
+    const dy = this.curY - this.startY;
+    const dz = this.curZ - this.startZ;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > this.maxTravelM) this.maxTravelM = dist;
+
+    if (this.kind !== 'free') {
+      // Card or gap pinch never steers (even if a card closes mid-pinch).
+      this.stickX = 0;
+      this.stickY = 0;
+      this.brush = this.secondary !== null;
+      return;
+    }
+    const moveM = TUNING.pinchMoveCm.value / 100;
+    if (!this.steering && dist >= moveM) this.steering = true;
+    if (this.steering) {
+      const fullM = Math.max(moveM + 0.01, 0.06);
+      this.stickX = Math.max(-1, Math.min(1, dx / fullM));
+      this.stickY = Math.max(-1, Math.min(1, dz / fullM));
+    } else {
+      this.stickX = 0;
+      this.stickY = 0;
+    }
+    this.brush = true;
+  }
+
+  consumePulses(): void {
+    const hadPulse = this.flossPulse || this.cardReleasePulse;
+    this.flossPulse = false;
+    this.cardReleasePulse = false;
+    if (hadPulse && this.primary === null) {
+      this.rayValid = false;
+      this.rayOrigin.x = this.rayOrigin.y = this.rayOrigin.z = 0;
+      this.rayDir.x = this.rayDir.y = 0;
+      this.rayDir.z = -1;
+    }
+  }
+
+  reset(): void {
+    this.primary = null;
+    this.secondary = null;
+    this.kind = 'free';
+    this.startSec = 0;
+    this.startX = this.startY = this.startZ = 0;
+    this.curX = this.curY = this.curZ = 0;
+    this.sawSelect = false;
+    this.steering = false;
+    this.maxTravelM = 0;
+    this.rayValid = false;
+    this.rayOrigin.x = this.rayOrigin.y = this.rayOrigin.z = 0;
+    this.rayDir.x = this.rayDir.y = 0;
+    this.rayDir.z = -1;
+    this.stickX = 0;
+    this.stickY = 0;
+    this.brush = false;
+    this.flossPulse = false;
+    this.cardReleasePulse = false;
+  }
+}
+
 export class InputRouter {
   private readonly drivePad = new VirtualPad();
   private readonly toolPad = new VirtualPad();
@@ -560,6 +779,9 @@ export class InputRouter {
   private seenController = false;
   private seenHand = false;
   private seenTransient = false;
+  private candTransient: RouterInputSourceLike | null = null;
+  private candTransientPose: ArrayLike<number> | null = null;
+  readonly pinch = new PinchGesture();
 
   /** Updates handedness (`'right'` | `'left'`) and one-handed controller routing. */
   setPrefs(next: Readonly<RouterPrefs>): void {
@@ -652,6 +874,7 @@ export class InputRouter {
     releaseGrab(this.leverGrabState, true);
     resetStickTwistState(this.stickTwistState);
     resetToolPinchState(this.toolPinchState);
+    this.pinch.reset();
     this.out.pauseRequest = false;
   }
 
@@ -1002,6 +1225,14 @@ export class InputRouter {
     const kind = classifyInputSource(source);
     if (kind === 'transient-pointer') {
       this.seenTransient = true;
+      const rayPose =
+        frame && space && source.targetRaySpace
+          ? frame.getPose(source.targetRaySpace, space)?.transform.matrix ?? null
+          : null;
+      if (this.candTransient === null || (this.candTransientPose === null && rayPose !== null)) {
+        this.candTransient = source;
+        this.candTransientPose = rayPose;
+      }
       return;
     }
     if (kind === 'hand') {
@@ -1068,6 +1299,8 @@ export class InputRouter {
     this.seenController = false;
     this.seenHand = false;
     this.seenTransient = false;
+    this.candTransient = null;
+    this.candTransientPose = null;
 
     // Index XRInputSourceArray directly by length to avoid allocating an iterator per frame;
     // fall back to Iterable protocol for custom non-indexed iterables in tests.
@@ -1145,6 +1378,50 @@ export class InputRouter {
       }
       if (toolHandEdge) this.leadHand = leftIsTool ? 'left' : 'right';
       else if (driveHandEdge) this.leadHand = leftIsTool ? 'right' : 'left';
+      if (!this.seenController && !this.seenHand && (this.seenTransient || this.pinch.isActive || this.pinch.flossPulse || this.pinch.cardReleasePulse)) {
+        const transSource = this.candTransient;
+        const transPose = this.candTransientPose;
+        this.candTransient = null;
+        this.candTransientPose = null;
+        // Emit one UI ray for transient-pointer (no hover assumed).
+        // Prefer the captured start ray while a pinch is active or firing its release pulse so release hits the target started on.
+        if (this.pinch.hasRay && (this.pinch.isActive || this.pinch.flossPulse || this.pinch.cardReleasePulse) && this.activeRays.length < MAX_UI_RAYS) {
+          const slot = this.rayPool[this.activeRays.length];
+          slot.id = 0;
+          slot.hand = 'right';
+          slot.origin.x = this.pinch.activeRayOrigin.x;
+          slot.origin.y = this.pinch.activeRayOrigin.y;
+          slot.origin.z = this.pinch.activeRayOrigin.z;
+          slot.direction.x = this.pinch.activeRayDirection.x;
+          slot.direction.y = this.pinch.activeRayDirection.y;
+          slot.direction.z = this.pinch.activeRayDirection.z;
+          slot.selecting = this.pinch.isActive;
+          this.activeRays.push(slot);
+          this.currentToolRay = slot;
+        } else if (transSource && transPose) {
+          const tRec = this.getOrUpdateRecord(transSource, 'right', this.pinch.isActive);
+          this.currentToolRay = this.emitRaySlot('right', tRec, transPose, rigWorld, this.pinch.isActive);
+        }
+        // Populate pooled pads ONLY while a pinch gesture is active or firing a release pulse.
+        const anyDrive = this.pinch.stickX !== 0 || this.pinch.stickY !== 0;
+        const anyTool = this.pinch.brush || this.pinch.flossPulse || this.pinch.cardReleasePulse;
+        if (anyDrive || anyTool) {
+          this.drivePad.reset();
+          this.toolPad.reset();
+          this.drivePad.axes[2] = this.pinch.stickX;
+          this.drivePad.axes[3] = this.pinch.stickY;
+          const trigOn = this.pinch.brush || this.pinch.cardReleasePulse;
+          this.toolPad.buttons[XR_BUTTON.trigger].pressed = trigOn;
+          this.toolPad.buttons[XR_BUTTON.trigger].value = trigOn ? 1 : 0;
+          this.toolPad.buttons[XR_BUTTON.primary].pressed = this.pinch.flossPulse;
+          this.toolPad.buttons[XR_BUTTON.primary].value = this.pinch.flossPulse ? 1 : 0;
+          this.out.drive = this.drivePad;
+          this.out.tool = this.toolPad;
+          this.out.handSelect = this.pinch.cardReleasePulse;
+          this.pinch.consumePulses();
+        }
+        return this.out;
+      }
       if (this.leadHand === 'left') {
         const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
         const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);

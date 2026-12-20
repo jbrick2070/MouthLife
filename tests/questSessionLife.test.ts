@@ -21,6 +21,7 @@ import {
   BLURRED_PAUSE_LINE,
   CONTROLLER_PROMPT_DELAY_SEC,
   exitedStatus,
+  LOOK_PINCH_START_LINE,
   NO_CONTROLLER_LINE,
   RecenterFade,
   reentryView,
@@ -537,5 +538,32 @@ describe('No usable controller: pause at once, prompt after a moment, resume at 
     clock.frame(1120, (_dt, take) => take());
     clock.frame(1140, (_dt, take) => take());
     expect(clock.input.scrubHeld).toBe(true);
+  });
+
+  it('J1: noteTransientPointer stops empty source lists from pausing and clears on session end', () => {
+    const life = running();
+    life.onControllerPresence(false);
+    life.advanceControllerClock(CONTROLLER_PROMPT_DELAY_SEC);
+    expect(life.pauseNotice).toBe(NO_CONTROLLER_LINE);
+    expect(life.pauseSubNotice).toBe(LOOK_PINCH_START_LINE);
+
+    // Once a transient pointer is seen, empty source lists are normal between pinches.
+    life.noteTransientPointer();
+    expect(life.hasSeenTransient).toBe(true);
+    expect(life.isControllerMissing).toBe(false);
+    expect(life.pauseNotice).toBeNull();
+    expect(life.pauseSubNotice).toBeNull();
+    expect(life.onControllerPresence(false)).toBe(false);
+    expect(life.isControllerMissing).toBe(false);
+
+    // Session end resets transientSeen so the next session prompts again until a transient pointer appears.
+    life.onSessionEnd();
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    life.onPresentingFrame(true);
+    expect(life.hasSeenTransient).toBe(false);
+    expect(life.onControllerPresence(false)).toBe(true);
+    expect(life.isControllerMissing).toBe(true);
   });
 });

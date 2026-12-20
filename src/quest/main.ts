@@ -130,7 +130,7 @@ import {
   type PokeBounds,
 } from './input/poke';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
-import { aimOnBoardFromRay, InputRouter, selectCardRay, writeWorldOrigin, type RoutedInput, type UiRay } from './input/router';
+import { aimOnBoardFromRay, classifyInputSource, InputRouter, selectCardRay, writeWorldOrigin, type PinchKind, type RoutedInput, type UiRay } from './input/router';
 import { refDirToCab, refPointToCab } from './input/grabStick';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
@@ -1574,7 +1574,14 @@ function syncPause(): void {
 
 /** Reads whether the session has a usable controller or tracked hand and pauses or resumes the run for it. */
 function syncControllerPresence(session: XRSession): void {
-  if (life.onControllerPresence(hasUsableInput(session.inputSources))) {
+  const sources = session.inputSources;
+  for (let i = 0; i < sources.length; i++) {
+    if (classifyInputSource(sources[i]) === 'transient-pointer') {
+      life.noteTransientPointer();
+      break;
+    }
+  }
+  if (life.onControllerPresence(hasUsableInput(sources))) {
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   }
@@ -2634,7 +2641,41 @@ async function startSession(mode: QuestMode): Promise<void> {
     const onXrGesture = () => {
       if (activeSession === started) cabAudio.resumeIfNeeded();
     };
-    started.addEventListener('selectstart', onXrGesture);
+    // J1: Forward transient-pointer selectstart/select/selectend (Vision Pro look-and-pinch) into InputRouter.
+    const pinchHandPosScratch = { x: 0, y: 0, z: 0 };
+    const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
+      if (ray && overlay.isOpen && overlayCard.hitTest(ray)) return 'card';
+      if (ray && ((homeWorld.isActive && homeWorld.hitTestTarget(ray)) || (prologueWorld.isActive && prologueWorld.hitTestTarget(ray)))) return 'card';
+      if (ray && !homeWorld.isActive && !prologueWorld.isActive && !overlay.isOpen && flossOffered(cab.reticle, cab.assists.guidance)) return 'gap';
+      return 'free';
+    };
+    const onXrSelectStart = (ev: XRInputSourceEvent) => {
+      if (activeSession !== started) return;
+      cabAudio.resumeIfNeeded();
+      if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
+      life.noteTransientPointer();
+      rig.updateMatrixWorld();
+      const space = renderer.xr.getReferenceSpace();
+      const pose = space && ev.inputSource.targetRaySpace ? ev.frame.getPose(ev.inputSource.targetRaySpace, space)?.transform.matrix ?? null : null;
+      const grip = space && ev.inputSource.gripSpace ? ev.frame.getPose(ev.inputSource.gripSpace, space)?.transform.matrix ?? null : null;
+      const pos = grip
+        ? ((pinchHandPosScratch.x = grip[12]), (pinchHandPosScratch.y = grip[13]), (pinchHandPosScratch.z = grip[14]), pinchHandPosScratch)
+        : null;
+      inputRouter.pinch.onSelectStart(ev.inputSource, pose, rig.matrixWorld.elements, pos, performance.now() / 1000, pinchClassify);
+    };
+    const onXrSelect = (ev: XRInputSourceEvent) => {
+      if (activeSession !== started) return;
+      if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
+      inputRouter.pinch.onSelect(ev.inputSource);
+    };
+    const onXrSelectEnd = (ev: XRInputSourceEvent) => {
+      if (activeSession !== started) return;
+      if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
+      inputRouter.pinch.onSelectEnd(ev.inputSource, performance.now() / 1000);
+    };
+    started.addEventListener('selectstart', onXrSelectStart);
+    started.addEventListener('select', onXrSelect);
+    started.addEventListener('selectend', onXrSelectEnd);
     started.addEventListener('squeezestart', onXrGesture);
     // Controllers put down (the headset switches to hands) or picked up again: the run pauses at once
     // with held controls let go, the panel asks for the controllers after a moment, and a controller's
@@ -3372,6 +3413,7 @@ function clearControllers(viewer: ViewerSample | null): Controllers {
 }
 
 const hitsOverlayCard = (ray: UiRay): boolean => overlayCard.hitTest(ray) !== null;
+const pinchFramePosScratch = { x: 0, y: 0, z: 0 };
 
 /** Routes XR input sources into virtual drive/tool pads, UI rays, grips, and tool-hand board aim (a session only, after rig calibration). */
 function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, city: MountedCity, viewer: ViewerSample | null): Controllers {
@@ -3391,6 +3433,19 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
     controllersScratch.headRight = null;
     controllersScratch.headForward = null;
     controllersScratch.headUp = null;
+  }
+  const pinchPrimary = inputRouter.pinch.primarySource as XRInputSource | null;
+  if (pinchPrimary) {
+    const pSpace = pinchPrimary.gripSpace ?? pinchPrimary.targetRaySpace;
+    const pMat = pSpace ? frame.getPose(pSpace, space)?.transform.matrix ?? null : null;
+    if (pMat) {
+      pinchFramePosScratch.x = pMat[12];
+      pinchFramePosScratch.y = pMat[13];
+      pinchFramePosScratch.z = pMat[14];
+      inputRouter.pinch.frame(pinchFramePosScratch, performance.now() / 1000);
+    } else {
+      inputRouter.pinch.frame(null, performance.now() / 1000);
+    }
   }
   controllersScratch.routed = inputRouter.sample(session.inputSources, frame, space, rigWorld);
   const toolRay = inputRouter.toolRay;
@@ -4735,6 +4790,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         let accent: PanelAccent = 'default';
         if (life.pauseNotice) {
           notice = life.pauseNotice;
+          if (life.pauseSubNotice) {
+            notice = `${life.pauseNotice} — ${life.pauseSubNotice}`;
+            noticeTranslated = `${vrT(life.pauseNotice)} — ${vrT('Look and pinch to start')}`;
+          }
         } else if (saveNotice()) {
           notice = saveNotice();
         } else if (sealNoticeText) {

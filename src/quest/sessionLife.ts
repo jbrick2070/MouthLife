@@ -25,6 +25,9 @@ export const BLURRED_PAUSE_LINE = 'Paused';
 /** The dash/panel line shown once no usable controller or tracked hand has been present for a moment. */
 export const NO_CONTROLLER_LINE = 'Show your hands or pick up a controller';
 
+/** J1: Prompt shown beside D2's missing-controller line before the first transient-pointer pinch. */
+export const LOOK_PINCH_START_LINE = 'Look and pinch to start';
+
 /** How long the controllers may be gone before the panel asks for them, seconds (a quick swap stays quiet). */
 export const CONTROLLER_PROMPT_DELAY_SEC = 1;
 
@@ -76,6 +79,8 @@ export class SessionLife {
   private controllerPresent = true;
   /** How long no usable controller has been present while the session was visible, seconds. */
   private controllerGoneSec = 0;
+  /** J1: True once a transient-pointer source was seen in this session (empty list is normal between pinches). */
+  private transientSeen = false;
 
   get isPresenting(): boolean {
     return this.presenting;
@@ -107,9 +112,22 @@ export class SessionLife {
     return this.starting || this.exited || this.awaitingPose || (this.presenting && this.visibility !== 'visible');
   }
 
+  /** J1: True once a transient-pointer source has appeared in the active session. */
+  get hasSeenTransient(): boolean {
+    return this.transientSeen;
+  }
+
+  /** J1: Marks this session as look-and-pinch; empty source lists between pinches never pause. */
+  noteTransientPointer(): void {
+    if (!this.presenting) return;
+    this.transientSeen = true;
+    this.controllerPresent = true;
+    this.controllerGoneSec = 0;
+  }
+
   /** True while a session runs with no usable controller (the run is paused for it). */
   get isControllerMissing(): boolean {
-    return this.presenting && !this.controllerPresent;
+    return this.presenting && !this.controllerPresent && !this.transientSeen;
   }
 
   /** True once the controllers have been gone long enough for the panel to ask for them. */
@@ -128,12 +146,19 @@ export class SessionLife {
     return this.isControllerPromptShown ? NO_CONTROLLER_LINE : null;
   }
 
+  /** J1: Secondary line shown beside D2's missing-controller prompt before any transient pointer has appeared. */
+  get pauseSubNotice(): string | null {
+    return this.isControllerPromptShown && !this.transientSeen ? LOOK_PINCH_START_LINE : null;
+  }
+
   /**
    * The session's input sources changed (or were first read): whether a usable controller is present.
    * Ignored outside a session. Returns true when the pause state changes.
    */
   onControllerPresence(present: boolean): boolean {
-    if (!this.presenting || present === this.controllerPresent) return false;
+    if (!this.presenting) return false;
+    if (!present && this.transientSeen) return false;
+    if (present === this.controllerPresent) return false;
     this.controllerPresent = present;
     this.controllerGoneSec = 0;
     return true;
@@ -153,6 +178,7 @@ export class SessionLife {
   private resetControllers(): void {
     this.controllerPresent = true;
     this.controllerGoneSec = 0;
+    this.transientSeen = false;
   }
 
   /** Enter VR / Passthrough clicked: pause while requesting and setting up the session. */

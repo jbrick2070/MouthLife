@@ -160,13 +160,15 @@ describe('B2: classifyInputSource strict priority order', () => {
     expect(trackedHand.drive).toBeNull();
     expect(trackedHand.tool).toBeNull();
 
+    const transientRay = { tag: 'transient-ray' };
     const transient = router.sample(
-      [{ handedness: 'none', targetRayMode: 'transient-pointer', gamepad: makeGamepad() }],
-      frame,
+      [{ handedness: 'none', targetRayMode: 'transient-pointer', targetRaySpace: transientRay, gamepad: makeGamepad() }],
+      makeFrame(new Map([[transientRay, poseMatrix(0.1, 1.5, -0.2)]])),
       space,
       IDENTITY_MAT,
     );
     expect(transient.modality).toBe('gaze');
+    expect(transient.rays).toHaveLength(1);
     expect(transient.drive).toBeNull();
     expect(transient.tool).toBeNull();
   });
@@ -545,5 +547,135 @@ describe('B2: InputRouter virtual pads, UI rays, trigger leadership, and edge ca
     expect(selectCardRay([lead, other], true, () => true)).toBe(lead);
     lead.selecting = true;
     expect(selectCardRay([lead, other], true, (r) => r === other)).toBe(lead);
+  });
+});
+
+describe('J1: Look and pinch (transient-pointer)', () => {
+  const space = {};
+  const tRay = { tag: 't-ray' };
+  const tSrc: RouterInputSourceLike = {
+    handedness: 'none',
+    targetRayMode: 'transient-pointer',
+    targetRaySpace: tRay,
+    gamepad: makeGamepad(),
+  };
+
+  it('card pinch fires 1-frame release pulse with start ray and never steers even if card closes mid-pinch', () => {
+    const router = new InputRouter();
+    let cardOpen = true;
+    let seenRay: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null = null;
+    const startPose = poseMatrix(0.2, 1.4, -0.3);
+    router.pinch.onSelectStart(tSrc, startPose, SCALED_RIG_MAT, { x: 0, y: 0, z: 0 }, 1.0, (ray) => {
+      seenRay = ray;
+      return cardOpen ? 'card' : 'free';
+    });
+    expect(seenRay).not.toBeNull();
+    // World-space origin must reflect SCALED_RIG_MAT (not raw ref space).
+    const expectedOrigin = { x: 0, y: 0, z: 0 };
+    writeWorldOrigin(SCALED_RIG_MAT, startPose, expectedOrigin);
+    expect(seenRay!.origin.x).toBeCloseTo(expectedOrigin.x, 5);
+    expect(seenRay!.origin.y).toBeCloseTo(expectedOrigin.y, 5);
+    expect(seenRay!.origin.z).toBeCloseTo(expectedOrigin.z, 5);
+
+    // Card closes mid-pinch and hand travels 10 cm: must still NOT steer or brush.
+    cardOpen = false;
+    router.pinch.frame({ x: 0.1, y: 0, z: 0.05 }, 1.1);
+    const mid = router.sample([tSrc], makeFrame(new Map([[tRay, startPose]])), space, SCALED_RIG_MAT);
+    expect(mid.drive).toBeNull();
+    expect(mid.tool).toBeNull();
+    expect(mid.handSelect).toBe(false);
+
+    // Release after select: transient source is already gone, start ray still emitted for 1 frame!
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 1.2);
+    const rel = router.sample([], makeFrame(new Map()), space, SCALED_RIG_MAT);
+    expect(rel.handSelect).toBe(true);
+    expect(rel.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+    expect(rel.rays).toHaveLength(1);
+    expect(rel.rays[0].origin.x).toBeCloseTo(expectedOrigin.x, 5);
+
+    // Following frame is completely clean (Rule 6: ray cleared after pulse consumed).
+    const after = router.sample([], makeFrame(new Map()), space, SCALED_RIG_MAT);
+    expect(after.handSelect).toBe(false);
+    expect(after.tool).toBeNull();
+    expect(after.rays).toHaveLength(0);
+    expect(router.pinch.hasRay).toBe(false);
+  });
+
+  it('gap tap under 0.25s and under 3cm flosses on release; long hold or large move does not', () => {
+    const router = new InputRouter();
+    const startPose = poseMatrix(0, 1.5, 0);
+
+    // Valid quick tap
+    router.pinch.onSelectStart(tSrc, startPose, IDENTITY_MAT, { x: 0, y: 0, z: 0 }, 2.0, () => 'gap');
+    router.pinch.frame({ x: 0.01, y: 0, z: 0 }, 2.1);
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 2.18);
+    const tap = router.sample([], makeFrame(new Map()), space, IDENTITY_MAT);
+    expect(tap.tool?.buttons[XR_BUTTON.primary].pressed).toBe(true);
+
+    // Too long (0.4 s)
+    router.pinch.onSelectStart(tSrc, startPose, IDENTITY_MAT, { x: 0, y: 0, z: 0 }, 3.0, () => 'gap');
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 3.4);
+    const slow = router.sample([], makeFrame(new Map()), space, IDENTITY_MAT);
+    expect(slow.tool).toBeNull();
+
+    // Moved too far (4 cm)
+    router.pinch.onSelectStart(tSrc, startPose, IDENTITY_MAT, { x: 0, y: 0, z: 0 }, 4.0, () => 'gap');
+    router.pinch.frame({ x: 0.04, y: 0, z: 0 }, 4.05);
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 4.1);
+    const moved = router.sample([], makeFrame(new Map()), space, IDENTITY_MAT);
+    expect(moved.tool).toBeNull();
+  });
+
+  it('free pinch brushes at once, steers once moved 3cm, and second pinch only brushes', () => {
+    const router = new InputRouter();
+    const tSrc2: RouterInputSourceLike = { handedness: 'none', targetRayMode: 'transient-pointer', targetRaySpace: tRay, gamepad: makeGamepad() };
+    const startPose = poseMatrix(0, 1.5, 0);
+
+    router.pinch.onSelectStart(tSrc, startPose, IDENTITY_MAT, { x: 0, y: 0, z: 0 }, 5.0, () => 'free');
+    router.pinch.frame({ x: 0.01, y: 0, z: 0 }, 5.05);
+    const brushOnly = router.sample([tSrc], makeFrame(new Map([[tRay, startPose]])), space, IDENTITY_MAT);
+    expect(brushOnly.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+    expect(brushOnly.drive?.axes[2] ?? 0).toBe(0);
+
+    // Move >= 3 cm: starts steering
+    router.pinch.frame({ x: 0.06, y: 0, z: -0.03 }, 5.1);
+    const steer = router.sample([tSrc], makeFrame(new Map([[tRay, startPose]])), space, IDENTITY_MAT);
+    expect(steer.drive?.axes[2]).toBeGreaterThan(0.5);
+    expect(steer.drive?.axes[3]).toBeLessThan(-0.3);
+    expect(steer.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+
+    // Second hand pinch only brushes, never steals steering or cancels primary.
+    router.pinch.onSelectStart(tSrc2, startPose, IDENTITY_MAT, { x: -0.5, y: 0, z: 0 }, 5.12, () => 'free');
+    const both = router.sample([tSrc, tSrc2], makeFrame(new Map([[tRay, startPose]])), space, IDENTITY_MAT);
+    expect(both.drive?.axes[2]).toBeGreaterThan(0.5);
+    expect(both.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+
+    // Ending primary leaves secondary brushing with zero steering.
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 5.2);
+    const onlySec = router.sample([tSrc2], makeFrame(new Map([[tRay, startPose]])), space, IDENTITY_MAT);
+    expect(onlySec.drive?.axes[2] ?? 0).toBe(0);
+    expect(onlySec.tool?.buttons[XR_BUTTON.trigger].pressed).toBe(true);
+
+    router.pinch.onSelectEnd(tSrc2, 5.3);
+    const done = router.sample([], makeFrame(new Map()), space, IDENTITY_MAT);
+    expect(done.tool).toBeNull();
+    expect(done.drive).toBeNull();
+  });
+
+  it('cancelled pinch (selectend without select) fires no pulses and clears ray immediately', () => {
+    const router = new InputRouter();
+    router.pinch.onSelectStart(tSrc, poseMatrix(0.3, 1.2, -0.4), IDENTITY_MAT, { x: 0.3, y: 1.2, z: -0.4 }, 6.0, () => 'card');
+    router.pinch.onSelectEnd(tSrc, 6.1); // no prior onSelect
+    const after = router.sample([], makeFrame(new Map()), space, IDENTITY_MAT);
+    expect(after.handSelect).toBe(false);
+    expect(after.tool).toBeNull();
+    expect(after.drive).toBeNull();
+    expect(after.rays).toHaveLength(0);
+    expect(router.pinch.hasRay).toBe(false);
   });
 });
