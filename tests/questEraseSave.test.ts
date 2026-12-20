@@ -6,6 +6,7 @@ import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from
 import { SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY, SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { eraseQuestSave, QUEST_ERASE_CONFIRM_LABEL, QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_LABEL, QUEST_ERASE_SETTLE_MS, QUEST_ERASED_SUBKEYS, QuestEraseSteps } from '../src/quest/eraseSave';
 import { COACH_SUBKEY, loadCoachDone, saveCoachDone } from '../src/quest/coach';
+import { ACID_RUSH_SUBKEY, loadRushBests, recordRushBest } from '../src/quest/modes/acidRush';
 import { SHELF_SUBKEY, loadShelfTimes, recordShelfTime } from '../src/quest/places/shelf';
 import { loadQuestSave, memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
 
@@ -96,25 +97,32 @@ describe('eraseQuestSave', () => {
     expect(eraseQuestSave(quest, T0 + 100)).toBe(false);
   });
 
-  it('removes the Quest first-city coach done flag and shelf times when storage is passed (H4, I1)', () => {
+  it('removes the Quest first-city coach done flag, shelf times, and Acid Rush bests when storage is passed (H4, I1, I2)', () => {
     const base = memoryStorage();
     const quest = loadQuestSave(new EventBus(), base, T0);
     saveCoachDone(true, base);
     recordShelfTime(base, 'world_1', 99);
+    recordRushBest(base, 'world_1', 120, 4500);
     base.setItem(COACH_SUBKEY, 'unrelated-unprefixed');
     base.setItem(SHELF_SUBKEY, 'unrelated-shelf');
+    base.setItem(ACID_RUSH_SUBKEY, 'unrelated-rush');
     expect(loadCoachDone(base)).toBe(true);
     expect(loadShelfTimes(base)).toEqual({ world_1: 99 });
+    expect(loadRushBests(base)).toEqual({ world_1: { bestTimeSec: 120, bestScore: 4500 } });
     expect(QUEST_ERASED_SUBKEYS).toContain(COACH_SUBKEY);
     expect(QUEST_ERASED_SUBKEYS).toContain(SHELF_SUBKEY);
+    expect(QUEST_ERASED_SUBKEYS).toContain(ACID_RUSH_SUBKEY);
 
     expect(eraseQuestSave(quest, T0 + 100, base)).toBe(true);
     expect(loadCoachDone(base)).toBe(false);
     expect(loadShelfTimes(base)).toEqual({});
+    expect(loadRushBests(base)).toEqual({});
     expect(base.getItem(QUEST_KEY_PREFIX + COACH_SUBKEY)).toBeNull();
     expect(base.getItem(QUEST_KEY_PREFIX + SHELF_SUBKEY)).toBeNull();
+    expect(base.getItem(QUEST_KEY_PREFIX + ACID_RUSH_SUBKEY)).toBeNull();
     expect(base.getItem(COACH_SUBKEY)).toBe('unrelated-unprefixed');
     expect(base.getItem(SHELF_SUBKEY)).toBe('unrelated-shelf');
+    expect(base.getItem(ACID_RUSH_SUBKEY)).toBe('unrelated-rush');
   });
 
   it('is on the Quest page, beside the other settings', () => {

@@ -149,22 +149,48 @@ export class QuestRun {
     private readonly onWin?: (report: QuestMissionReport) => void,
   ) {
     saveBus.on('upgrade:unlocked', ({ upgradeId }) => {
-      if (this.cartridge && !this.upgrades.includes(upgradeId)) this.upgrades.push(upgradeId);
+      if (this.cartridge && this.variant === 'normal' && !this.upgrades.includes(upgradeId)) this.upgrades.push(upgradeId);
     });
   }
 
+  private variant: 'normal' | 'acidRush' = 'normal';
+
   /** Starts listening to a freshly loaded run (its own bus), leaving the last one. */
-  attach(bus: EventBus, cartridge: WorldCartridge, simSec: () => number): void {
+  attach(
+    bus: EventBus,
+    cartridge: WorldCartridge,
+    simSec: () => number,
+    variant: 'normal' | 'acidRush' = 'normal',
+    onRushWin?: (report: QuestMissionReport) => void,
+  ): void {
     this.detach();
     this.cartridge = cartridge;
     this.simSec = simSec;
+    this.variant = variant;
     this.report = null;
     this.events.length = 0;
     this.eventCount = 0;
     this.upgrades.length = 0;
     this.stop.push(
-      bus.on('beacon:collected', () => this.saves.consumeSingleSupplyBeacon(this.now())),
+      bus.on('beacon:collected', () => {
+        if (this.variant === 'normal') this.saves.consumeSingleSupplyBeacon(this.now());
+      }),
       bus.on('mission:complete', (done) => {
+        if (this.variant === 'acidRush') {
+          this.report = {
+            ...done,
+            unlockedHistoryNoteId: null,
+            bonusRescueIons: 0,
+            newBest: false,
+            nextWorldId: null,
+            campaignMastered: false,
+            justMastered: false,
+            unlockedUpgradeNames: [],
+          };
+          this.upgrades.length = 0;
+          if (this.report.won) onRushWin?.(this.report);
+          return;
+        }
         this.report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
         this.upgrades.length = 0;
         if (this.report.won && this.report.mode === 'ARCADE') {

@@ -378,12 +378,20 @@ export class QuestStage {
    * then is the last one disposed and replaced. If building throws, whatever was built is disposed,
    * the last city stays mounted and the error is passed on.
    */
-  mount(cartridge: WorldCartridge, save: MouthLifeSaveV2, look: StageLook = this.stageLook): MountedCity {
-    const vr = vrCartridge(cartridge);
+  mount(
+    cartridge: WorldCartridge,
+    save: MouthLifeSaveV2,
+    look: StageLook = this.stageLook,
+    adjust?: (c: WorldCartridge) => WorldCartridge,
+    noSupplyBeacons = false,
+  ): MountedCity {
+    const baseVr = vrCartridge(cartridge);
+    const vr = adjust ? adjust(baseVr) : baseVr;
+    const mountSave = noSupplyBeacons ? { ...save, pendingSupplyBeacons: 0 } : save;
     const owned: Array<{ dispose(): void }> = [];
     let city: MountedCity;
     try {
-      city = this.build(vr, save, owned, look);
+      city = this.build(vr, mountSave, owned, look);
     } catch (err) {
       for (const o of owned.reverse()) o.dispose();
       throw err;

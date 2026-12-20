@@ -73,6 +73,8 @@ export interface FinaleBeginOptions {
   finishes: readonly MolarFinish[];
   /** Optional explicit override when user presses "Watch Finale" or "Watch Ending" on the Victory card. */
   forceKind?: 'city' | 'ending';
+  /** I2: skip flight completely (used for Acid Rush wins). */
+  noFlight?: boolean;
   /** Test builds only: skip curtain delay, force ride mode, and omit launch wait. */
   testRide?: boolean;
 }
@@ -223,7 +225,7 @@ export class FinaleSession {
     this.report = report;
     this.finishes = [...finishes];
     this.worldIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(report.worldId);
-    this.kind = opts.forceKind ?? pickFinaleKind(report);
+    this.kind = opts.noFlight ? 'none' : (opts.forceKind ?? pickFinaleKind(report));
     if (TEST_HOOKS) {
       this.forceRideMode = Boolean(opts.testRide);
       this.pinnedFlightSec = opts.testRide ? 0 : null;

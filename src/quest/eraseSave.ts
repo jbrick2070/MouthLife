@@ -9,11 +9,12 @@
 
 import type { SaveSystem, StorageLike } from '../engine/persistence/SaveSystem';
 import { COACH_SUBKEY } from './coach';
+import { ACID_RUSH_SUBKEY } from './modes/acidRush';
 import { SHELF_SUBKEY } from './places/shelf';
 import { prefixedStorage } from './save';
 
 /** Subkeys under `QUEST_KEY_PREFIX` cleared alongside the save by `eraseQuestSave`. */
-export const QUEST_ERASED_SUBKEYS: readonly string[] = [COACH_SUBKEY, SHELF_SUBKEY];
+export const QUEST_ERASED_SUBKEYS: readonly string[] = [COACH_SUBKEY, SHELF_SUBKEY, ACID_RUSH_SUBKEY];
 
 export const QUEST_ERASE_LABEL = 'Erase Save';
 export const QUEST_ERASE_CONFIRM_LABEL = 'Tap Again to Erase';

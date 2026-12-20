@@ -159,6 +159,7 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
+import { acidRushCartridge, recordRushBest } from './modes/acidRush';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
 import { PrologueWorld, type PrologueHandPose } from './places/PrologueWorld';
@@ -1968,6 +1969,15 @@ const homeWorld = new HomeWorld({
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
+  onAcidRush: (worldId) => {
+    homeWorld.exit();
+    applyRig();
+    recenterFade.trigger();
+    const choice = CITIES.find((c) => c.id === worldId) ?? CITIES[0];
+    mountChoice(choice, 'acidRush');
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  },
   onOpenSettings: () => {
     overlay.openSettings(0.25, true, 'home');
   },
@@ -2782,7 +2792,9 @@ function showCity(id: string): void {
   mountChoice(choice);
 }
 
-function mountChoice(choice: (typeof CITIES)[number]): void {
+let activeRunVariant: 'normal' | 'acidRush' = 'normal';
+
+function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
   finaleNeedsRecenter = false;
   homeNeedsRecenter = false;
   prologueNeedsRecenter = false;
@@ -2790,10 +2802,14 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   homeWorld.exit();
   prologueWorld.exit();
   tableHandBar.setVisible(false);
+  activeRunVariant = variant;
   let city: MountedCity;
   try {
     stage.stageLook = stageLook;
-    city = stage.mount(choice.cartridge, saves.getSave());
+    city =
+      variant === 'acidRush'
+        ? stage.mount(choice.cartridge, saves.getSave(), stageLook, acidRushCartridge, true)
+        : stage.mount(choice.cartridge, saves.getSave());
   } catch (err) {
     report(err);
     cityPicker.value = stage.city?.cartridge.id ?? '';
@@ -2805,7 +2821,11 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   applyRig();
   // Its run writes to the Quest save from now on (one subscription per run), and starts from rest.
   const session = city.session;
-  run.attach(city.bus, city.cartridge, () => session.getElapsedSec());
+  run.attach(city.bus, city.cartridge, () => session.getElapsedSec(), variant, variant === 'acidRush'
+    ? (report) => {
+        recordRushBest(pageStorage(), report.worldId, session.getElapsedSec(), report.breakdown.totalScore);
+      }
+    : undefined);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   // E1: Preload this city's finale recording (and the Grand Ending when at most one city remains).
   const campaignIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(city.cartridge.id);
@@ -2928,6 +2948,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
       finaleSession.begin({
         report: run.report,
         finishes: questMolarFinishes(saves.getSave()),
+        ...(activeRunVariant === 'acidRush' ? { noFlight: true } : {}),
       });
     }
     syncVictoryBar();
@@ -6751,6 +6772,9 @@ if (TEST_HOOKS) {
         results: homeWorld.cardButtonWorldCentre('results'),
         continue: homeWorld.cardButtonWorldCentre('continue'),
         replay: homeWorld.cardButtonWorldCentre('replay'),
+        acidRush: homeWorld.cardButtonWorldCentre('acidRush'),
+        acidRushStart: homeWorld.cardButtonWorldCentre('acidRushStart'),
+        acidRushBack: homeWorld.cardButtonWorldCentre('acidRushBack'),
       };
       return {
         active: homeWorld.isActive,

@@ -22,6 +22,7 @@ import type { MouthLifeSaveV2 } from '../../engine/types';
 import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
 import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
+import { acidRushRules, canPlayAcidRush, loadRushBests } from '../modes/acidRush';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { TUNING } from '../tuning';
@@ -29,7 +30,7 @@ import { pinPositions, pickPin, reachDistanceM, sparkleLit, touchPin, type HomeP
 import type { PlaceSession } from './PlaceSession';
 import { buildShelf, createShelfStars, loadShelfTimes, type ShelfEntry } from './shelf';
 
-export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay';
+export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay' | 'acidRush' | 'acidRushStart' | 'acidRushBack';
 
 const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
 
@@ -42,6 +43,7 @@ export interface HomeWorldDeps {
   readonly isReducedMotion: () => boolean;
   readonly isPassthrough: () => boolean;
   readonly onTravel: (worldId: string) => void;
+  readonly onAcidRush?: (worldId: string) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenResults: () => void;
   readonly onContinue: () => void;
@@ -190,7 +192,7 @@ interface HomeCard {
   readonly tex: THREE.CanvasTexture;
   readonly wM: number;
   readonly hM: number;
-  readonly buttons: Array<{ id: HomeButtonId; y0: number; y1: number; label: string }>;
+  readonly buttons: Array<{ id: HomeButtonId; x0?: number; x1?: number; y0: number; y1: number; label: string }>;
   lastKey: string;
 }
 
@@ -295,6 +297,9 @@ export class HomeWorld {
   private lastInfoGrade = '';
   private lastInfoScore = 0;
   private lastInfoFinish: MolarFinish = 'empty';
+  private lastInfoRushMode = false;
+  private lastInfoRushBest = '';
+  private acidRushConfirm = false;
   private infoPainted = false;
 
   private readonly invCardMat = new THREE.Matrix4();
@@ -368,8 +373,10 @@ export class HomeWorld {
       const b = card.buttons.find((x) => x.id === id);
       if (!b) continue;
       const cy = (b.y0 + b.y1) * 0.5;
+      const cx = ((b.x0 ?? 0) + (b.x1 ?? card.canvas.width)) * 0.5;
+      const lx = (cx / card.canvas.width - 0.5) * card.wM;
       const ly = (0.5 - cy / card.canvas.height) * card.hM;
-      const v = new THREE.Vector3(0, ly, 0).applyMatrix4(card.mesh.matrixWorld);
+      const v = new THREE.Vector3(lx, ly, 0).applyMatrix4(card.mesh.matrixWorld);
       return { x: v.x, y: v.y, z: v.z };
     }
     return null;
@@ -401,6 +408,7 @@ export class HomeWorld {
     this.propsAttached = false;
     this.hoveredPinIdx = -1;
     this.hoveredBtn = null;
+    this.acidRushConfirm = false;
 
     this.anchorGroup.clear();
     this.globePivot.clear();
@@ -774,6 +782,18 @@ export class HomeWorld {
       case 'replay':
         this.deps.onReplayIntro?.();
         break;
+      case 'acidRush':
+        this.acidRushConfirm = true;
+        this.infoPainted = false;
+        break;
+      case 'acidRushBack':
+        this.acidRushConfirm = false;
+        this.infoPainted = false;
+        break;
+      case 'acidRushStart':
+        this.acidRushConfirm = false;
+        this.deps.onAcidRush?.(this.selectedWorldId);
+        break;
     }
   }
 
@@ -797,7 +817,9 @@ export class HomeWorld {
       const cy = (0.5 - ly / card.hM) * card.canvas.height;
       if (cx < 0 || cx > card.canvas.width || cy < 0 || cy > card.canvas.height) continue;
       for (const b of card.buttons) {
-        if (cy >= b.y0 && cy <= b.y1) return b.id;
+        const bx0 = b.x0 ?? 0;
+        const bx1 = b.x1 ?? card.canvas.width;
+        if (cx >= bx0 && cx <= bx1 && cy >= b.y0 && cy <= b.y1) return b.id;
       }
     }
     return null;
@@ -839,11 +861,19 @@ export class HomeWorld {
       }
     }
 
-    // Centre info card under globe: selected/hovered city + best + Travel button.
+    // Centre info card under globe: selected/hovered city + best + Travel (+ Acid Rush on finished campaign cities).
     if (this.infoCard && pin) {
+      if (pinIdx !== this.lastInfoPinIdx && this.acidRushConfirm) {
+        this.acidRushConfirm = false;
+      }
       const completed = Boolean(rec?.completed);
       const bestGrade = completed ? (rec?.bestGrade ?? '—') : '—';
       const bestScore = rec?.bestScore ?? 0;
+      const offerRush = Boolean(this.deps.onAcidRush) && canPlayAcidRush(pin.worldId, save.worlds);
+      const rushMode = this.acidRushConfirm && offerRush;
+      if (this.acidRushConfirm && !offerRush) this.acidRushConfirm = false;
+      const rushBestEntry = offerRush ? loadRushBests(this.deps.getShelfStorage?.())[pin.worldId] : undefined;
+      const rushBestKey = rushBestEntry ? `${rushBestEntry.bestTimeSec.toFixed(1)}:${rushBestEntry.bestScore}` : '';
       if (
         !this.infoPainted ||
         lang !== this.lastInfoLang ||
@@ -852,7 +882,9 @@ export class HomeWorld {
         completed !== this.lastInfoCompleted ||
         bestGrade !== this.lastInfoGrade ||
         bestScore !== this.lastInfoScore ||
-        finish !== this.lastInfoFinish
+        finish !== this.lastInfoFinish ||
+        rushMode !== this.lastInfoRushMode ||
+        rushBestKey !== this.lastInfoRushBest
       ) {
         this.infoPainted = true;
         this.lastInfoLang = lang;
@@ -862,8 +894,8 @@ export class HomeWorld {
         this.lastInfoGrade = bestGrade;
         this.lastInfoScore = bestScore;
         this.lastInfoFinish = finish;
-        const scoreText = bestScore > 0 ? `${bestScore}` : '—';
-        const sub = `${bestGrade} • ${scoreText} • ${finish === 'pristine' ? vrT('Pristine') : finish === 'polished' ? vrT('Polished') : finish === 'clean' ? vrT('Clean') : vrT('Not played yet')}`;
+        this.lastInfoRushMode = rushMode;
+        this.lastInfoRushBest = rushBestKey;
         const c = this.infoCard;
         c.buttons.length = 0;
         const g = c.ctx;
@@ -874,32 +906,97 @@ export class HomeWorld {
         g.fillStyle = 'rgba(7, 17, 34, 0.92)';
         g.fill();
         g.lineWidth = 4;
-        g.strokeStyle = pin.accentHex;
+        g.strokeStyle = rushMode ? '#f59e0b' : pin.accentHex;
         g.stroke();
 
         g.textAlign = 'center';
         g.textBaseline = 'middle';
-        g.fillStyle = '#f8fafc';
-        g.font = `800 44px ${PANEL_FONT}`;
-        g.fillText(vrT(pin.cityName), W * 0.5, 68, W - 64);
+        if (rushMode) {
+          const rules = acidRushRules();
+          g.fillStyle = '#fde68a';
+          g.font = `800 34px ${PANEL_FONT}`;
+          g.fillText(`${vrT('Acid Rush')} — ${vrT(pin.cityName)}`, W * 0.5, 48, W - 64);
+          g.fillStyle = '#e2e8f0';
+          g.font = `600 22px ${PANEL_FONT}`;
+          g.fillText(rules[0], W * 0.5, 94, W - 64);
+          g.fillText(rules[1], W * 0.5, 126, W - 64);
+          g.fillText(rules[2], W * 0.5, 158, W - 64);
+          const y0 = 196;
+          const y1 = 286;
+          const backHot = this.hoveredBtn === 'acidRushBack';
+          roundRect(g, 36, y0, 224, y1 - y0, 22);
+          g.fillStyle = backHot ? '#334155' : '#1e293b';
+          g.fill();
+          g.lineWidth = backHot ? 5 : 3;
+          g.strokeStyle = backHot ? '#cbd5e1' : '#64748b';
+          g.stroke();
+          g.fillStyle = '#f8fafc';
+          g.font = `700 30px ${PANEL_FONT}`;
+          g.fillText(vrT('Back'), 148, (y0 + y1) * 0.5, 196);
+          c.buttons.push({ id: 'acidRushBack', x0: 36, x1: 260, y0, y1, label: vrT('Back') });
 
-        g.fillStyle = '#cbd5e1';
-        g.font = `600 28px ${PANEL_FONT}`;
-        g.fillText(sub, W * 0.5, 130, W - 64);
+          const goHot = this.hoveredBtn === 'acidRushStart';
+          roundRect(g, 280, y0, 324, y1 - y0, 22);
+          g.fillStyle = goHot ? '#d97706' : '#b45309';
+          g.fill();
+          g.lineWidth = goHot ? 5 : 3;
+          g.strokeStyle = goHot ? '#fef08a' : '#f59e0b';
+          g.stroke();
+          g.fillStyle = '#ffffff';
+          g.font = `800 30px ${PANEL_FONT}`;
+          g.fillText(vrT('Start Acid Rush'), 442, (y0 + y1) * 0.5, 296);
+          c.buttons.push({ id: 'acidRushStart', x0: 280, x1: 604, y0, y1, label: vrT('Start Acid Rush') });
+        } else {
+          const scoreText = bestScore > 0 ? `${bestScore}` : '—';
+          const sub = `${bestGrade} • ${scoreText} • ${finish === 'pristine' ? vrT('Pristine') : finish === 'polished' ? vrT('Polished') : finish === 'clean' ? vrT('Clean') : vrT('Not played yet')}`;
+          g.fillStyle = '#f8fafc';
+          g.font = `800 44px ${PANEL_FONT}`;
+          g.fillText(vrT(pin.cityName), W * 0.5, 68, W - 64);
 
-        const y0 = 186;
-        const y1 = 282;
-        const hot = this.hoveredBtn === 'travel';
-        roundRect(g, 48, y0, W - 96, y1 - y0, 22);
-        g.fillStyle = hot ? '#0284c7' : '#0369a1';
-        g.fill();
-        g.lineWidth = hot ? 5 : 3;
-        g.strokeStyle = hot ? '#bae6fd' : '#38bdf8';
-        g.stroke();
-        g.fillStyle = '#ffffff';
-        g.font = `800 36px ${PANEL_FONT}`;
-        g.fillText(vrT('Travel'), W * 0.5, (y0 + y1) * 0.5, W - 128);
-        c.buttons.push({ id: 'travel', y0, y1, label: vrT('Travel') });
+          g.fillStyle = '#cbd5e1';
+          g.font = `600 28px ${PANEL_FONT}`;
+          g.fillText(sub, W * 0.5, 130, W - 64);
+
+          const y0 = 186;
+          const y1 = 282;
+          if (offerRush) {
+            const hot = this.hoveredBtn === 'travel';
+            roundRect(g, 36, y0, 276, y1 - y0, 22);
+            g.fillStyle = hot ? '#0284c7' : '#0369a1';
+            g.fill();
+            g.lineWidth = hot ? 5 : 3;
+            g.strokeStyle = hot ? '#bae6fd' : '#38bdf8';
+            g.stroke();
+            g.fillStyle = '#ffffff';
+            g.font = `800 32px ${PANEL_FONT}`;
+            g.fillText(vrT('Travel'), 174, (y0 + y1) * 0.5, 248);
+            c.buttons.push({ id: 'travel', x0: 36, x1: 312, y0, y1, label: vrT('Travel') });
+
+            const rushHot = this.hoveredBtn === 'acidRush';
+            roundRect(g, 328, y0, 276, y1 - y0, 22);
+            g.fillStyle = rushHot ? '#b45309' : '#78350f';
+            g.fill();
+            g.lineWidth = rushHot ? 5 : 3;
+            g.strokeStyle = rushHot ? '#fef08a' : '#f59e0b';
+            g.stroke();
+            g.fillStyle = '#fffbeb';
+            g.font = `800 30px ${PANEL_FONT}`;
+            g.fillText(vrT('Acid Rush'), 466, (y0 + y1) * 0.5, 248);
+            c.buttons.push({ id: 'acidRush', x0: 328, x1: 604, y0, y1, label: vrT('Acid Rush') });
+          } else {
+            const hot = this.hoveredBtn === 'travel';
+            roundRect(g, 48, y0, W - 96, y1 - y0, 22);
+            g.fillStyle = hot ? '#0284c7' : '#0369a1';
+            g.fill();
+            g.lineWidth = hot ? 5 : 3;
+            g.strokeStyle = hot ? '#bae6fd' : '#38bdf8';
+            g.stroke();
+            g.fillStyle = '#ffffff';
+            g.font = `800 36px ${PANEL_FONT}`;
+            g.fillText(vrT('Travel'), W * 0.5, (y0 + y1) * 0.5, W - 128);
+            c.buttons.push({ id: 'travel', y0, y1, label: vrT('Travel') });
+          }
+        }
         c.tex.needsUpdate = true;
       }
     }
