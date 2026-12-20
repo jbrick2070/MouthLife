@@ -276,6 +276,15 @@ export class HomeWorld {
   private anchorYaw = 0;
   private clockSec = 0;
   private stickCooldown = 0;
+  private stickArmed = true;
+
+  /** Prevents a button, trigger, pinch, or stick held while a card or system menu closes from acting on the next frame. */
+  guardInput(): void {
+    this.prevSelect = true;
+    this.prevConfirm = true;
+    this.touchArmed = false;
+    this.stickArmed = false;
+  }
   private prevSelect = false;
   private prevTouchPin = -1;
   private touchArmed = false;
@@ -647,7 +656,8 @@ export class HomeWorld {
 
     // Stick left/right cycles city selection cleanly.
     this.stickCooldown = Math.max(0, this.stickCooldown - Math.max(0, ctx.dt));
-    if (Math.abs(ctx.stickX) > 0.6 && this.stickCooldown <= 0 && this.pins.length > 0) {
+    if (Math.abs(ctx.stickX) <= 0.6) this.stickArmed = true;
+    if (this.stickArmed && Math.abs(ctx.stickX) > 0.6 && this.stickCooldown <= 0 && this.pins.length > 0) {
       this.selectedIdx = (this.selectedIdx + (ctx.stickX > 0 ? 1 : -1) + this.pins.length) % this.pins.length;
       this.stickCooldown = 0.26;
       if (ctx.presenting) this.deps.pulseUiTap();

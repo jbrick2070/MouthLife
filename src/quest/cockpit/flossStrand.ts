@@ -127,6 +127,23 @@ export class FlossStrand {
     this.halfA.visible = false;
     this.halfB.visible = false;
     this.group.visible = false;
+    this.ptA.setScalar(0);
+    this.ptB.setScalar(0);
+    this.mid.setScalar(0);
+    this.dir.setScalar(0);
+    this.endA.setScalar(0);
+    this.endB.setScalar(0);
+    this.clearHalf(this.halfA);
+    this.clearHalf(this.halfB);
+  }
+
+  private clearHalf(m: THREE.Mesh): void {
+    m.position.setScalar(0);
+    m.quaternion.identity();
+    m.scale.setScalar(1);
+    m.matrix.identity();
+    m.matrixWorld.identity();
+    m.modelViewMatrix.identity();
   }
 
   dispose(): void {

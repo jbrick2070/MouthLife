@@ -102,6 +102,7 @@ import {
   cabTipToDashButtonLocal,
   DASH_BUTTON_ORDER,
   DASH_BUTTONS,
+  dashButtonInvFaceMatrix,
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
@@ -130,7 +131,7 @@ import {
   type PokeBounds,
 } from './input/poke';
 import { PointerRayController, pulseHoverPad, type PointerRayStepInput, type PointerRayTargetHit } from './input/pointerRay';
-import { aimOnBoardFromRay, classifyInputSource, InputRouter, selectCardRay, writeWorldOrigin, type PinchKind, type RoutedInput, type UiRay } from './input/router';
+import { aimOnBoardFromRay, classifyInputSource, InputRouter, selectCardRay, VirtualPad, writeWorldOrigin, type PinchKind, type RoutedInput, type UiRay } from './input/router';
 import { refDirToCab, refPointToCab } from './input/grabStick';
 import { buildMadeWorld, TABLE } from './madeWorld';
 import { DashPanel } from './panel/DashPanel';
@@ -1312,6 +1313,11 @@ eraseBtn?.addEventListener('click', () => {
 const clock = new PlayClock();
 const input = clock.input;
 const inputRouter = new InputRouter();
+const pinchNeutralPad = new VirtualPad();
+let gazeButton: DashButtonId | null = null;
+const gazeFace = new THREE.Matrix4();
+const gazeOrigin = new THREE.Vector3();
+const gazeDirection = new THREE.Vector3();
 inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
 let lastRouted: RoutedInput = inputRouter.clear();
 const headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
@@ -1477,7 +1483,12 @@ function activeControlNames(): ControlNames {
   controlNamesCtxScratch.hand = rp.hand;
   controlNamesCtxScratch.oneHanded = rp.oneHanded;
   controlNamesCtxScratch.soloHand = lastSoloHand;
-  controlNamesCtxScratch.inputKind = handsActiveIn(lastRouted) ? 'hands' : 'controllers';
+  controlNamesCtxScratch.inputKind =
+    life.hasSeenTransient && (lastRouted.modality === 'none' || lastRouted.modality === 'gaze')
+      ? 'gaze'
+      : handsActiveIn(lastRouted)
+        ? 'hands'
+        : 'controllers';
   return controlNames(controlNamesCtxScratch);
 }
 const vrCoach = new VrCoach(pageStorage());
@@ -2628,20 +2639,33 @@ async function startSession(mode: QuestMode): Promise<void> {
     life.onSessionCreated(started.visibilityState as SessionVisibility);
     syncPause();
     // From here on an 'end' event always follows, and onSessionEnd tidies up.
-    started.addEventListener('end', () => onSessionEnd(started), { once: true });
+    const events = new AbortController();
+    const eventOptions = { signal: events.signal };
+    started.addEventListener(
+      'end',
+      () => {
+        events.abort();
+        onSessionEnd(started);
+      },
+      { once: true },
+    );
     // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
-    started.addEventListener('visibilitychange', () => {
-      if (activeSession !== started) return;
-      life.onVisibilityChange(started.visibilityState as SessionVisibility);
-      if (started.visibilityState !== 'visible') {
-        saves.flushIfChanged();
-        refreshSaveNotice();
-      }
-      if (TEST_HOOKS && started.visibilityState !== 'visible') testFrameTimer?.pause();
-      syncPause();
-      if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
-      panelClock = PANEL_REFRESH_SEC;
-    });
+    started.addEventListener(
+      'visibilitychange',
+      () => {
+        if (activeSession !== started) return;
+        life.onVisibilityChange(started.visibilityState as SessionVisibility);
+        if (started.visibilityState !== 'visible') {
+          saves.flushIfChanged();
+          refreshSaveNotice();
+        }
+        if (TEST_HOOKS && started.visibilityState !== 'visible') testFrameTimer?.pause();
+        syncPause();
+        if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
+        panelClock = PANEL_REFRESH_SEC;
+      },
+      eventOptions,
+    );
     // Recover AudioContext cleanly on controller gesture if Meta OS transiently suspended audio.
     const onXrGesture = () => {
       if (activeSession === started) cabAudio.resumeIfNeeded();
@@ -2650,6 +2674,29 @@ async function startSession(mode: QuestMode): Promise<void> {
     const pinchHandPosScratch = { x: 0, y: 0, z: 0 };
     const pinchAimScratch = { x: 0, z: 0 };
     const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
+      gazeButton = null;
+      if (ray && !overlay.isOpen && !homeWorld.isActive && !prologueWorld.isActive && !finaleSession.isActive) {
+        if (viewSwitch.view === 'table') {
+          if (tableHandBar.hitTestRay(ray)) return 'card';
+        } else {
+          cabFrame.updateWorldMatrix(true, false);
+          for (const id of DASH_BUTTON_ORDER) {
+            gazeFace.copy(cabFrame.matrixWorld).invert().premultiply(dashButtonInvFaceMatrix(id));
+            gazeOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(gazeFace);
+            gazeDirection.set(ray.direction.x, ray.direction.y, ray.direction.z).transformDirection(gazeFace);
+            if (gazeDirection.z >= -1e-6 || gazeOrigin.z <= 0) continue;
+            const t = -gazeOrigin.z / gazeDirection.z;
+            if (Math.hypot(gazeOrigin.x + t * gazeDirection.x, gazeOrigin.y + t * gazeDirection.y) <= DASH_BUTTONS[id].radius) {
+              gazeButton = id;
+              break;
+            }
+          }
+          gazeOrigin.setScalar(0);
+          gazeDirection.setScalar(0);
+          gazeFace.identity();
+          if (gazeButton) return 'card';
+        }
+      }
       if (ray && overlay.isOpen && overlayCard.hitTest(ray)) return 'card';
       if (ray && ((homeWorld.isActive && homeWorld.hitTestTarget(ray)) || (prologueWorld.isActive && prologueWorld.hitTestTarget(ray)))) return 'card';
       if (ray && !homeWorld.isActive && !prologueWorld.isActive && !overlay.isOpen && flossOffered(cab.reticle, cab.assists.guidance)) {
@@ -2679,6 +2726,7 @@ async function startSession(mode: QuestMode): Promise<void> {
         ? ((pinchHandPosScratch.x = grip[12]), (pinchHandPosScratch.y = grip[13]), (pinchHandPosScratch.z = grip[14]), pinchHandPosScratch)
         : null;
       inputRouter.pinch.onSelectStart(ev.inputSource, pose, rig.matrixWorld.elements, pos, performance.now() / 1000, pinchClassify);
+      pinchHandPosScratch.x = pinchHandPosScratch.y = pinchHandPosScratch.z = 0;
     };
     const onXrSelect = (ev: XRInputSourceEvent) => {
       if (activeSession !== started) return;
@@ -2690,17 +2738,21 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
       inputRouter.pinch.onSelectEnd(ev.inputSource, performance.now() / 1000);
     };
-    started.addEventListener('selectstart', onXrSelectStart);
-    started.addEventListener('select', onXrSelect);
-    started.addEventListener('selectend', onXrSelectEnd);
-    started.addEventListener('squeezestart', onXrGesture);
+    started.addEventListener('selectstart', onXrSelectStart, eventOptions);
+    started.addEventListener('select', onXrSelect, eventOptions);
+    started.addEventListener('selectend', onXrSelectEnd, eventOptions);
+    started.addEventListener('squeezestart', onXrGesture, eventOptions);
     // Controllers put down (the headset switches to hands) or picked up again: the run pauses at once
     // with held controls let go, the panel asks for the controllers after a moment, and a controller's
     // return resumes once every held control is back at rest.
-    started.addEventListener('inputsourceschange', () => {
-      if (activeSession !== started) return;
-      syncControllerPresence(started);
-    });
+    started.addEventListener(
+      'inputsourceschange',
+      () => {
+        if (activeSession !== started) return;
+        syncControllerPresence(started);
+      },
+      eventOptions,
+    );
     state.mode = mode;
     // The XR frame's clock replaces window rAF's: count from zero, holding nothing.
     clock.restart();
@@ -3657,6 +3709,12 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
     frameErrorGate.onSuccess();
   } catch (err) {
     if (frameErrorGate.onError()) report(err);
+  } finally {
+    viewerSampleScratch.pose = null!;
+    viewerCalibScratch.x = viewerCalibScratch.y = viewerCalibScratch.z = viewerCalibScratch.yaw = 0;
+    headRefScratch.x = headRefScratch.y = headRefScratch.z = 0;
+    headCartridgeScratch.x = headCartridgeScratch.y = headCartridgeScratch.z = 0;
+    pinchFramePosScratch.x = pinchFramePosScratch.y = pinchFramePosScratch.z = 0;
   }
 });
 
@@ -3742,7 +3800,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headRefForHands = headRefScratch;
     }
     inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
-    lastGapOffered = Boolean(inCab && inCityPlay && (cab.assists.guidance !== null || cab.reticle?.shown));
+    lastGapOffered = Boolean(inCab && inCityPlay && flossOffered(cab.reticle, cab.assists.guidance));
     if (inCab && presenting && !calibPending) {
       shell.controls.stickGripPivotCab(stickPivotScratch);
       shell.controls.leverGripPivotCab(leverPivotScratch);
@@ -3847,12 +3905,15 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headForward = worldForwardOf(cam.matrixWorld.elements, headForwardScratch);
       headUp = worldUpOf(cam.matrixWorld.elements, headUpScratch);
     }
-    if (head) {
+    if (head && !life.isAway) {
       const invScale = 1 / Math.max(1e-4, rig.scale.x);
       listenerPosScratch.x = head.x * invScale;
       listenerPosScratch.y = head.y * invScale;
       listenerPosScratch.z = head.z * invScale;
       placedSound.setListener(listenerPosScratch, headForward, headUp);
+    } else {
+      listenerPosScratch.x = listenerPosScratch.y = listenerPosScratch.z = 0;
+      placedSound.clearListener();
     }
     const presentingAway = presenting && life.isAway;
     if (presentingAway) {
@@ -3971,8 +4032,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
       }
       if (!overlay.isOpen && !finaleSession.isActive) {
-        inputSampleScratch.drive = routed.drive;
-        inputSampleScratch.tool = routed.tool;
+        const gazeInput = life.hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none');
+        const rest = gazeInput ? pinchNeutralPad : null;
+        inputSampleScratch.drive = routed.drive ?? rest;
+        inputSampleScratch.tool = gazeInput && routed.handSelect ? pinchNeutralPad : routed.tool ?? rest;
         inputSampleScratch.keys = keyboard.levels(keyLevelsScratch);
         inputSampleScratch.head = head;
         inputSampleScratch.boardCentre = boardCentre;
@@ -3989,7 +4052,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
         if (flossRes.event === 'fired') {
           input.fireFlossGesture();
-          if (driveGestureHand.present && toolGestureHand.present) {
+          if (!comfortPrefs.oneHanded && driveGestureHand.present && toolGestureHand.present) {
             flossStrand.show(driveGestureHand, toolGestureHand, 1);
           } else {
             const activeHand = toolGestureHand.present ? toolGestureHand : driveGestureHand;
@@ -4033,7 +4096,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       hasLeftPokeTip = computePokeTipWorld('left', routed, pokeWorldTipLeft);
       hasRightPokeTip = computePokeTipWorld('right', routed, pokeWorldTipRight);
     }
-    if (inCab && presenting && !presentingAway && !calibPending && !finaleSession.isActive) {
+    if (inCab && presenting && !presentingAway && !calibPending && !finaleSession.isActive && placeSession.holder === null) {
       cabFrame.updateWorldMatrix(true, false);
       if (hasLeftPokeTip) cabFrame.worldToLocal(pokeCabTipLeft.copy(pokeWorldTipLeft));
       if (hasRightPokeTip) cabFrame.worldToLocal(pokeCabTipRight.copy(pokeWorldTipRight));
@@ -4058,7 +4121,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         const shared = combineTwoHandPoke(dashPokeShared[i], dashPokeResLeft, dashPokeResRight);
         const ready = id === 'surge' ? surgeReady : true;
         shell.lamps.setButtonState(id, !overlay.isOpen && shared.near, !overlay.isOpen && shared.pressed, ready);
-        if (shared.justPressed && !overlay.isOpen && !cityTransition.isActive) {
+        if ((shared.justPressed || (gazeButton === id && routed.handSelect && !handsActiveIn(routed))) && !overlay.isOpen && !cityTransition.isActive) {
+          if (gazeButton === id) gazeButton = null;
           if (id === 'pause') {
             dashPokePause = true;
             haptics.pulseUiTap();
@@ -4106,6 +4170,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       !calibPending &&
       !overlay.isOpen &&
       !finaleSession.isActive &&
+      placeSession.holder === null &&
       !cityTransition.isActive &&
       wristDriveHand.tracked &&
       wristDriveHand.palm.valid &&
@@ -4191,12 +4256,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       (acts.menu || routed.pauseRequest || dashPokePause) &&
       !cityTransition.isActive &&
       !finaleSession.isActive &&
+      placeSession.holder === null &&
       !overlay.isOpen
     ) {
       overlay.openPause(0.25, presenting);
     }
     // Turning and the map: not under a card, nor behind a finale (it has the stage, and the cab stays put).
-    const steering = !overlay.isOpen && !finaleSession.isActive;
+    const steering = !overlay.isOpen && !finaleSession.isActive && placeSession.holder === null;
     if (acts.snap !== 0 && inCab && !viewSwitch.switching && steering) {
       cab.heading = wrapAngle(cab.heading + acts.snap * THREE.MathUtils.degToRad(cab.snapDeg));
       input.setCabHeading(cab.heading);
@@ -4263,8 +4329,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
       const inHands = handsActiveIn(routed);
-      finaleStepCtxScratch.handMode = inHands;
-      finaleStepCtxScratch.handPinchHeld = inHands && routed.handSelect;
+      const gaze = life.hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none');
+      finaleStepCtxScratch.handMode = inHands || gaze;
+      finaleStepCtxScratch.handPinchHeld = inHands
+        ? routed.handSelect
+        : gaze && inputRouter.pinch.primarySource !== null;
       finaleStepCtxScratch.ray = routed.rays[0] ?? null;
       finaleStepCtxScratch.secondaryRay = routed.rays[1] ?? null;
       finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);
@@ -4414,10 +4483,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepInputScratch.away = presentingAway;
     overlayStepInputScratch.reducedMotion = reducedMotion;
     overlayStepInputScratch.ray = cardRay;
+    const blockPlace = overlay.isOpen || life.isAway || cityTransition.isActive;
     overlay.step(overlayStepInputScratch);
 
     // H3: Prologue enamel crystal (borrows rig as 'prologue', pauses gameplay).
-    if (prologueWorld.isActive) {
+    if ((blockPlace || overlay.isOpen || cityTransition.isActive) && (homeWorld.isActive || prologueWorld.isActive)) {
+      homeOwnsRender = homeWorld.isActive;
+      prologueOwnsRender = prologueWorld.isActive;
+      homeWorld.guardInput();
+      prologueWorld.guardInput();
+      tableHandBar.setVisible(false);
+      prevTableHandSelect = false;
+      prevTableHandTipBtn = null;
+    } else if (prologueWorld.isActive) {
       if (prologueNeedsRecenter && pads.viewer) {
         prologueWorld.recenter(pads.viewer);
         prologueNeedsRecenter = false;
@@ -4503,7 +4581,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prevTableHandTipBtn = null;
     } else {
       const showTableHandBar =
-        !inCab && !finaleSession.isActive && !overlay.isOpen && presenting && !presentingAway && handsActiveIn(routed);
+        !inCab &&
+        !finaleSession.isActive &&
+        !overlay.isOpen &&
+        presenting &&
+        !presentingAway &&
+        (handsActiveIn(routed) || life.hasSeenTransient);
       tableHandBar.setVisible(showTableHandBar);
       if (showTableHandBar) {
         if (pads.viewer) {
@@ -4970,7 +5053,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       state.xrFrames++;
       renderer.render(scene, xrCamera);
       state.xrViews = renderer.xr.getCamera().cameras.length;
-      if (TEST_HOOKS) {
+      if (TEST_HOOKS && (window as unknown as { __MOUTHLIFE_IWER__?: unknown }).__MOUTHLIFE_IWER__) {
         // The eyes as this frame drew them (both XR cameras), and the terrain under their midpoint.
         const [l, r] = renderer.xr.getCamera().cameras;
         if (city && l && r && viewSwitch.view === 'cab') {

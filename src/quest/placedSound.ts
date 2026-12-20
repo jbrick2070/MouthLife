@@ -278,8 +278,22 @@ export class PlacedSoundPool {
     return true;
   }
 
+  /** Clears the cached head pose and resets the Web Audio AudioListener to the origin (Rule 6). */
+  clearListener(): void {
+    this.listenerSet = false;
+    this.lx = this.ly = this.lz = 0;
+    this.fx = this.fy = this.ux = this.uz = 0;
+    this.fz = -1;
+    this.uy = 1;
+    const listener = (this.ctx ?? this.sound.getAudioContext?.())?.listener;
+    if (listener) {
+      writeListener(listener, 0, 0, 0, 0, 0, -1, 0, 1, 0);
+    }
+  }
+
   /** Immediately silences and frees every pooled slot (pause, blur, or city remount). */
   releaseAll(): void {
+    this.clearListener();
     const now = this.ctx?.currentTime ?? 0;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];

@@ -153,11 +153,26 @@ const HANDS_LEFT: ControlNames = {
   pauseButton: null,
 };
 
+const GAZE_RIGHT: ControlNames = {
+  ...HANDS_RIGHT,
+  key: '4R',
+  inputKind: 'gaze',
+};
+
+const GAZE_LEFT: ControlNames = {
+  ...HANDS_LEFT,
+  key: '4L',
+  inputKind: 'gaze',
+};
+
 /** Default right-handed, two-handed control names. */
 export const DEFAULT_CONTROL_NAMES: ControlNames = TWO_HAND_RIGHT;
 
 /** Resolves the player's current physical button/stick names (returns cached objects; zero allocations). */
 export function controlNames(ctx: ControlLabelContext): ControlNames {
+  if (ctx.inputKind === 'gaze') {
+    return ctx.hand === 'left' ? GAZE_LEFT : GAZE_RIGHT;
+  }
   if (ctx.inputKind === 'hands') {
     return ctx.hand === 'left' ? HANDS_LEFT : HANDS_RIGHT;
   }

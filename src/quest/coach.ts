@@ -55,12 +55,12 @@ export const COACH_VR_LINES: Readonly<Record<CoachInputKind, Readonly<Record<Coa
     floss: 'Quick pinch to Floss Zip through the gap',
   },
   gaze: {
-    sweep: 'Look at a tooth and hold to move and scrub',
+    sweep: 'Pinch and move your hand to steer and scrub',
     helper: 'Scrub a glowing ring to bring a helper back',
-    scan: 'Look at the Scan button on the dash for missed plaque',
-    surge: 'Surge is full. Look at Surge on the dash for a big wave!',
+    scan: 'Look at Scan and pinch to reveal plaque',
+    surge: 'Surge is full. Look at Surge and pinch!',
     seal: 'Clean the whole zone to seal it gold',
-    floss: 'Quick pinch or dwell on the gap to Floss Zip',
+    floss: 'Quick pinch to Floss Zip through the gap',
   },
 };
 

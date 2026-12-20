@@ -262,6 +262,9 @@ export function mapOneHanded(
   // Trigger: Scrub / UI select.
   tool.buttons[XR_BUTTON.trigger].pressed = rawTrigger;
   tool.buttons[XR_BUTTON.trigger].value = trigValue;
+  // Squeeze on virtual tool pad lets one-handed pull-to-floss detect a closed hand without triggering drive Full speed.
+  tool.buttons[XR_BUTTON.squeeze].pressed = grip;
+  tool.buttons[XR_BUTTON.squeeze].value = grip ? 1 : 0;
 
   // Primary (A or X): Floss plain, Dye Scan when gripped (latched per press so releasing grip mid-press never double-fires).
   if (!rawPrimary) {
@@ -456,6 +459,7 @@ function clearRoutedGlovePose(g: RoutedGlovePose): void {
   g.visible = false;
   g.snapped = false;
   g.alpha = 0;
+  g.position.x = g.position.y = g.position.z = 0;
 }
 
 export type PinchKind = 'card' | 'gap' | 'free';
@@ -572,6 +576,14 @@ export class PinchGesture {
     if (source === this.primary) this.sawSelect = true;
   }
 
+  private expireRay(nowSec: number): void {
+    if (!this.rayValid || nowSec - this.startSec < 1) return;
+    this.rayValid = false;
+    this.rayOrigin.x = this.rayOrigin.y = this.rayOrigin.z = 0;
+    this.rayDir.x = this.rayDir.y = 0;
+    this.rayDir.z = -1;
+  }
+
   onSelectEnd(source: object, tSec: number): void {
     if (source === this.secondary) {
       this.secondary = null;
@@ -580,11 +592,12 @@ export class PinchGesture {
     }
     if (source !== this.primary) return;
 
+    this.expireRay(tSec);
     const dur = Math.max(0, tSec - this.startSec);
     const moveM = TUNING.pinchMoveCm.value / 100;
     const tapMax = TUNING.pinchTapMaxSec.value;
     if (this.sawSelect) {
-      if (this.kind === 'card') {
+      if (this.kind === 'card' && this.rayValid) {
         this.cardReleasePulse = true;
       } else if (this.kind === 'gap' && dur <= tapMax && this.maxTravelM < moveM) {
         this.flossPulse = true;
@@ -608,13 +621,14 @@ export class PinchGesture {
     this.brush = this.secondary !== null;
   }
 
-  frame(handPos: Readonly<Vec3> | null, _tSec: number): void {
+  frame(handPos: Readonly<Vec3> | null, tSec: number): void {
     if (!this.primary) {
       this.stickX = 0;
       this.stickY = 0;
       this.brush = this.secondary !== null;
       return;
     }
+    this.expireRay(tSec);
     if (handPos) {
       this.offsetX += handPos.x - this.prevX;
       this.offsetY += handPos.y - this.prevY;
@@ -897,6 +911,25 @@ export class InputRouter {
 
   /** Resets the pooled RoutedInput when not presenting or while rig calibration is pending. */
   clear(): RoutedInput {
+    for (let i = 0; i < this.rayPool.length; i++) {
+      const r = this.rayPool[i];
+      r.origin.x = r.origin.y = r.origin.z = 0;
+      r.direction.x = r.direction.y = 0;
+      r.direction.z = -1;
+      r.selecting = false;
+    }
+    this.driveGrip.refMatrix.fill(0);
+    this.toolGrip.refMatrix.fill(0);
+    const dg = this.driveGrip.position;
+    const tg = this.toolGrip.position;
+    dg.x = dg.y = dg.z = tg.x = tg.y = tg.z = 0;
+    const rs = this.refPosScratch;
+    const lc = this.leftCabPos;
+    const rc = this.rightCabPos;
+    rs.x = rs.y = rs.z = lc.x = lc.y = lc.z = rc.x = rc.y = rc.z = 0;
+    this.candLeftPose = this.candRightPose = null;
+    this.candHandLeftPose = this.candHandRightPose = null;
+    this.candTransientPose = null;
     this.activeRays.length = 0;
     this.gripsOut.drive = null;
     this.gripsOut.tool = null;
@@ -936,6 +969,7 @@ export class InputRouter {
     this.handTracker.reset();
     this.lastOneHandedSource = null;
     this.hasHeadRef = false;
+    this.pinch.reset();
     this.clear();
   }
 
@@ -1017,12 +1051,10 @@ export class InputRouter {
 
     // D5: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
     // during city play whenever no controller occupies the tool hand and palm isn't yielding to Quest's system gesture.
-    if (this.inCityPlay && !toolHasCtrl && toolHandState.tracked) {
-      const pinchAllowed =
-        toolHandState.pinching && !toolHandState.palmYield && !toolHandState.pinchBlockedByYield;
+    if (this.inCityPlay && !toolHasCtrl && toolHandState.tracked && !toolHandState.palmYield && !toolHandState.pinchBlockedByYield) {
       const pRes = stepToolHandPinch(
         this.toolPinchState,
-        pinchAllowed,
+        toolHandState.pinching,
         this.gapOffered,
         this.frameDt,
         this.toolPinchRes,

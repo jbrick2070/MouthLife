@@ -216,6 +216,15 @@ export class PrologueWorld {
   private prevSelect = true;
   private prevConfirm = true;
   private prevSkip = true;
+
+  /** Prevents a button, trigger, pinch, or grab held while a card or system menu closes from acting on the next frame. */
+  guardInput(): void {
+    this.prevSelect = true;
+    this.prevConfirm = true;
+    this.prevSkip = true;
+    this.touchArmed = false;
+    this.grab.reset();
+  }
   private touchArmed = false;
   private prevTouchSample = -1;
   private gen = 0;
