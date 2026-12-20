@@ -2819,12 +2819,13 @@ function showCity(id: string, variant: 'normal' | 'acidRush' = 'normal'): void {
 }
 
 let activeRunVariant: 'normal' | 'acidRush' = 'normal';
-let pendingWinTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingWinReport: QuestMissionReport | null = null;
+let pendingWinBreathLeftSec = 0;
+let pendingWinIsRush = false;
 function clearPendingWinBreath(): void {
-  if (pendingWinTimer !== null) {
-    clearTimeout(pendingWinTimer);
-    pendingWinTimer = null;
-  }
+  pendingWinReport = null;
+  pendingWinBreathLeftSec = 0;
+  pendingWinIsRush = false;
 }
 
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
@@ -2989,20 +2990,16 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
       const report = run.report;
       const isRush = activeRunVariant === 'acidRush';
       clearPendingWinBreath();
-      // G5: 0.8 s calm still breath before take-off on a win going into the finale flight.
-      const startFinale = () => {
-        pendingWinTimer = null;
-        if (run.report !== report) return;
+      if (report.won && !isRush) {
+        pendingWinReport = report;
+        pendingWinBreathLeftSec = MOMENT_DURATION_SEC.cityWon;
+        pendingWinIsRush = false;
+      } else {
         finaleSession.begin({
           report,
           finishes: questMolarFinishes(saves.getSave()),
           ...(isRush ? { noFlight: true } : {}),
         });
-      };
-      if (report.won && !isRush) {
-        pendingWinTimer = setTimeout(startFinale, MOMENT_DURATION_SEC.cityWon * 1000);
-      } else {
-        startFinale();
       }
     }
     syncVictoryBar();
@@ -3608,6 +3605,22 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   // Pump MusicSequencer directly from the unthrottled 72 Hz WebXR frame loop so Chromium's hidden-tab
   // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
   if (cabAudio.isLive) cabAudio.pumpFrame();
+  // G5: count down the 0.8 s calm still breath on the frame clock so pause / system menu suspends it cleanly.
+  if (pendingWinReport && !overlay.isOpen && !(presenting && life.isAway) && !homeWorld.isActive && !prologueWorld.isActive) {
+    pendingWinBreathLeftSec -= rawDt;
+    if (pendingWinBreathLeftSec <= 0) {
+      const report = pendingWinReport;
+      const isRush = pendingWinIsRush;
+      clearPendingWinBreath();
+      if (run.report === report) {
+        finaleSession.begin({
+          report,
+          finishes: questMolarFinishes(saves.getSave()),
+          ...(isRush ? { noFlight: true } : {}),
+        });
+      }
+    }
+  }
   // Smooth VR city transition (fade out -> mount target city -> fade in).
   const nextCityToMount = cityTransition.frame(rawDt);
   if (nextCityToMount) showCity(nextCityToMount);

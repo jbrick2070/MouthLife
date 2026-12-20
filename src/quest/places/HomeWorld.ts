@@ -22,7 +22,7 @@ import type { MouthLifeSaveV2 } from '../../engine/types';
 import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
 import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
-import { acidRushRules, canPlayAcidRush, loadRushBests } from '../modes/acidRush';
+import { acidRushRules, canPlayAcidRush, loadRushBests, type RushBestsMap } from '../modes/acidRush';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { TUNING } from '../tuning';
@@ -253,6 +253,7 @@ export class HomeWorld {
   private readonly sparkleGroup = new THREE.Group();
   private readonly shelfGroup = new THREE.Group();
   private shelfEntries: ShelfEntry[] = [];
+  private rushBests: RushBestsMap = {};
   private readonly previewCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.05, 250);
 
   private ownedGeos: THREE.BufferGeometry[] = [];
@@ -538,6 +539,7 @@ export class HomeWorld {
     // 4b. I1 trophy shelf stars on the rear shelf (1 InstancedMesh, 0 new shader programs).
     this.shelfGroup.clear();
     this.shelfEntries = buildShelf(this.deps.getSave(), loadShelfTimes(this.deps.getShelfStorage?.()));
+    this.rushBests = loadRushBests(this.deps.getShelfStorage?.());
     const shelfStars = createShelfStars(this.shelfEntries, 0.14);
     this.shelfGroup.add(shelfStars);
     this.shelfGroup.position.set(0, -0.32, -1.05);
@@ -872,7 +874,7 @@ export class HomeWorld {
       const offerRush = Boolean(this.deps.onAcidRush) && canPlayAcidRush(pin.worldId, save.worlds);
       const rushMode = this.acidRushConfirm && offerRush;
       if (this.acidRushConfirm && !offerRush) this.acidRushConfirm = false;
-      const rushBestEntry = offerRush ? loadRushBests(this.deps.getShelfStorage?.())[pin.worldId] : undefined;
+      const rushBestEntry = offerRush ? this.rushBests[pin.worldId] : undefined;
       const rushBestKey = rushBestEntry ? `${rushBestEntry.bestTimeSec.toFixed(1)}:${rushBestEntry.bestScore}` : '';
       if (
         !this.infoPainted ||
@@ -1052,6 +1054,7 @@ export class HomeWorld {
     this.sparkleGroup.clear();
     this.shelfGroup.clear();
     this.shelfEntries = [];
+    this.rushBests = {};
     this.earthPinInst = null;
     this.earthPinIndices = [];
     this.specialPinMeshes = [];
