@@ -295,6 +295,12 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         }
       }
       baseColor = qsUnlit * (1.0 + ${glslVec3(QUEST_POOL.tint)} * ${QUEST_POOL.lift.toFixed(2)} * qsPoolV);
+      // G5: crisp soft foam crest along the expanding Surge rinse wave (inside existing light-pool block).
+      if (uRinseStrength > 0.01) {
+        float qRDist = distance(vWorldPos.xz, uRinseOrigin);
+        float qRCrest = smoothstep(uRinseRadius - 1.4, uRinseRadius - 0.35, qRDist) * (1.0 - smoothstep(uRinseRadius - 0.2, uRinseRadius + 0.55, qRDist));
+        baseColor = mix(baseColor, vec3(0.84, 0.98, 0.97), clamp(qRCrest * uRinseStrength * 0.65, 0.0, 0.65));
+      }
       qsPoolOn = uQuestLook.x > 0.5 ? 1.0 : 0.0;
     }`,
   },

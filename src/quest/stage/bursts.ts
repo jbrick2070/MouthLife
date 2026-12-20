@@ -12,6 +12,60 @@ import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 
+/** G5: the four signature moments. */
+export type MomentKind = 'zoneSeal' | 'cityWon' | 'surge' | 'dyeScan';
+
+/** G5: canonical durations (seconds) for each signature moment. */
+export const MOMENT_DURATION_SEC: Readonly<Record<MomentKind, number>> = {
+  zoneSeal: 2.0,
+  cityWon: 0.8,
+  surge: 1.2,
+  dyeScan: 1.6,
+};
+
+export interface MomentLookState {
+  readonly active: boolean;
+  /** Normalized progress in [0, 1] across the moment's duration. */
+  readonly progress01: number;
+  /** Smooth envelope intensity in [0, 1] (single gentle rise and fall; never strobes). */
+  readonly intensity: number;
+  /** Block-by-block sweep position in [0, 1] (left to right) for `zoneSeal`; equals `progress01` otherwise. */
+  readonly sweep01: number;
+  /** True when the calm Reduce Motion form is in effect. */
+  readonly calm: boolean;
+}
+
+/**
+ * G5: Pure look curve for the four moments (`zoneSeal`, `cityWon`, `surge`, `dyeScan`).
+ * Never flashes over 3 Hz — uses a single smooth ease-in/out curve (flat gentle fade under Reduce Motion).
+ */
+export function momentLook(kind: MomentKind, ageSec: number, reducedMotion: boolean): MomentLookState {
+  const dur = MOMENT_DURATION_SEC[kind];
+  if (!Number.isFinite(ageSec) || ageSec < 0 || ageSec >= dur) {
+    return { active: false, progress01: ageSec >= dur ? 1 : 0, intensity: 0, sweep01: ageSec >= dur ? 1 : 0, calm: reducedMotion };
+  }
+  const t = ageSec / dur;
+  // Single smooth hump sin(pi * t) (0.5 Hz or slower, never reverses direction more than once).
+  const hump = Math.sin(Math.PI * t);
+  if (reducedMotion) {
+    const calmIntensity = kind === 'cityWon' ? 0.25 : 0.45 * (1 - t);
+    return { active: true, progress01: t, intensity: calmIntensity, sweep01: 0.5, calm: true };
+  }
+  if (kind === 'zoneSeal') {
+    return { active: true, progress01: t, intensity: hump, sweep01: t, calm: false };
+  }
+  if (kind === 'cityWon') {
+    // Still breath: quiet gentle hold that eases cleanly to 0 before take-off.
+    return { active: true, progress01: t, intensity: 0.35 * (1 - t * t), sweep01: t, calm: false };
+  }
+  if (kind === 'dyeScan') {
+    // Smooth fade-out after initial reveal (no hard snap-off).
+    return { active: true, progress01: t, intensity: (1 - t) * (1 - t * 0.35), sweep01: t, calm: false };
+  }
+  // surge
+  return { active: true, progress01: t, intensity: hump, sweep01: t, calm: false };
+}
+
 /**
  * A plaque mound scrubbed clean in the cab (mounds.ts): a small puff of film-coloured flecks at its
  * cell, the size of the scrub's own sparks. Quest only; the flat game has no mounds.

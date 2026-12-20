@@ -106,18 +106,26 @@ export class QuestHaptics {
     }
   }
 
-  /** Distinct celebratory pattern on both controllers when a zone seals. */
-  pulseZoneSeal(): void {
+  /** G5: Distinct celebratory pattern on both controllers when a zone seals (calm steady pulse under Reduce Motion). */
+  pulseZoneSeal(reducedMotion = false): void {
     if (!this.enabled) return;
+    if (reducedMotion) {
+      this.emitNow('both', 0.28, 180);
+      return;
+    }
     this.emitNow('both', 0.72, 65);
     this.enqueue(0.12, 'both', 0.72, 65);
     this.enqueue(0.24, 'both', 0.72, 65);
     this.enqueue(0.36, 'both', 0.38, 180);
   }
 
-  /** Grand celebratory swell on mission completion. */
-  pulseVictory(): void {
+  /** G5: Grand celebratory swell on mission completion (calm gentle pulse under Reduce Motion). */
+  pulseVictory(reducedMotion = false): void {
     if (!this.enabled) return;
+    if (reducedMotion) {
+      this.emitNow('both', 0.28, 220);
+      return;
+    }
     this.emitNow('both', 0.65, 90);
     this.enqueue(0.14, 'both', 0.8, 120);
     this.enqueue(0.32, 'both', 0.45, 220);
@@ -139,10 +147,25 @@ export class QuestHaptics {
     }
   }
 
-  /** Smooth wave on Fluoride Surge rinse. */
-  pulseRinse(): void {
+  /** G5: Smooth wave on Fluoride Surge rinse (calm steady pulse under Reduce Motion). */
+  pulseRinse(reducedMotion = false): void {
     if (!this.enabled) return;
+    if (reducedMotion) {
+      this.emitNow('both', 0.25, 160);
+      return;
+    }
     this.emitNow('both', 0.62, 140);
+  }
+
+  /** G5: Soft cool sweep on Dye Scan pulse (calm single pulse under Reduce Motion). */
+  pulseDyeScan(reducedMotion = false): void {
+    if (!this.enabled) return;
+    if (reducedMotion) {
+      this.emitNow('both', 0.2, 90);
+      return;
+    }
+    this.emitNow('both', 0.34, 65);
+    this.enqueue(0.11, 'both', 0.2, 90);
   }
 
   /** Light confirmation nudge when entering a zippable interdental alley mouth (cooldown-gated). */

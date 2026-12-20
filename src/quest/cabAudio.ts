@@ -27,6 +27,7 @@ import type { CaptionKind } from './panel/captions';
 import type { PlacedSoundPool } from './placedSound';
 import type { Vec3 } from './rig';
 import { memoryStorage, pageStorage, prefixedStorage } from './save';
+import type { MomentKind } from './stage/bursts';
 import { isBrowserOnline, readStreamMusic, type StreamMusicConfig } from './streamMusic';
 import { TUNING } from './tuning';
 
@@ -44,6 +45,7 @@ export interface CabSound {
   setPaused(paused: boolean): void;
   setVoiceDucked?(ducked: boolean): void;
   setMusicWarmth?(level: number): void;
+  playMomentCue?(kind: MomentKind): void;
   setAmbientMode(mode: AppMode): void;
   setWorldContext(worldId: string): void;
   setAcidTension(on: boolean): void;
@@ -573,6 +575,12 @@ export class CabAudioController {
       this.emitCue('germClose', approach.pan);
     }
     return newlyCleaned;
+  }
+
+  /** G5: Forwards one signature moment cue only while live. */
+  playMomentCue(kind: MomentKind): void {
+    if (!this.live) return;
+    this.sound.playMomentCue?.(kind);
   }
 
   /** I3: Opens/closes the music filter gently with Flow warmth (0 when not live). */

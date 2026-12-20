@@ -161,6 +161,7 @@ import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
 import { FlowChain } from './flow';
 import { acidRushCartridge, recordRushBest } from './modes/acidRush';
+import { MOMENT_DURATION_SEC } from './stage/bursts';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
 import { PrologueWorld, type PrologueHandPose } from './places/PrologueWorld';
@@ -2031,6 +2032,7 @@ const prologueWorld = new PrologueWorld({
   maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
 });
 function openPrologue(): boolean {
+  clearPendingWinBreath();
   if (finaleSession.isActive) finaleSession.exit();
   if (homeWorld.isActive) homeWorld.exit();
   tableHandBar.setVisible(false);
@@ -2044,6 +2046,7 @@ function openPrologue(): boolean {
   return ok;
 }
 function openHome(unfinished = hasUnfinishedRun()): boolean {
+  clearPendingWinBreath();
   if (finaleSession.isActive) finaleSession.exit();
   if (prologueWorld.isActive) prologueWorld.exit();
   tableHandBar.setVisible(false);
@@ -2700,6 +2703,7 @@ async function startSession(mode: QuestMode): Promise<void> {
 }
 
 function onSessionEnd(ended?: XRSession): void {
+  clearPendingWinBreath();
   if (ended && activeSession && ended !== activeSession) return;
   const hadError = state.lastError !== null;
   activeSession = null;
@@ -2798,8 +2802,16 @@ function showCity(id: string): void {
 }
 
 let activeRunVariant: 'normal' | 'acidRush' = 'normal';
+let pendingWinTimer: ReturnType<typeof setTimeout> | null = null;
+function clearPendingWinBreath(): void {
+  if (pendingWinTimer !== null) {
+    clearTimeout(pendingWinTimer);
+    pendingWinTimer = null;
+  }
+}
 
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
+  clearPendingWinBreath();
   finaleNeedsRecenter = false;
   homeNeedsRecenter = false;
   prologueNeedsRecenter = false;
@@ -2914,13 +2926,16 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   city.bus.on('disclose:pulsed', () => {
     const ev = coachEventFor('disclose:pulsed');
     if (ev) vrCoach.see(ev);
+    cabAudio.playMomentCue('dyeScan');
+    if (renderer.xr.isPresenting) haptics.pulseDyeScan(reducedMotion);
   });
   // Zone sealed: gold hood/star flash, celebratory haptics, and a 2.8 s gold dash banner.
   city.bus.on('district:sealed', ({ districtName }) => {
     const ev = coachEventFor('district:sealed');
     if (ev) vrCoach.see(ev);
     shell.lamps.flashSeal(renderNowSec);
-    if (renderer.xr.isPresenting) haptics.pulseZoneSeal();
+    cabAudio.playMomentCue('zoneSeal');
+    if (renderer.xr.isPresenting) haptics.pulseZoneSeal(reducedMotion);
     const total = city.cartridge.districts.length;
     const sealedCount = city.session.sealedDistricts.filter(Boolean).length;
     sealNoticeText = `★ ${districtName} Sealed! (${sealedCount}/${total})`;
@@ -2944,19 +2959,34 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   city.bus.on('rinse:surged', () => {
     const ev = coachEventFor('rinse:surged');
     if (ev) vrCoach.see(ev);
-    if (renderer.xr.isPresenting) haptics.pulseRinse();
+    cabAudio.playMomentCue('surge');
+    if (renderer.xr.isPresenting) haptics.pulseRinse(reducedMotion);
   });
   city.bus.on('mission:complete', () => {
     vrCoach.finish();
     lastCoachStep = null;
     if (coachGhostGlove) coachGhostGlove.visible = false;
-    if (renderer.xr.isPresenting && run.report?.won !== false) haptics.pulseVictory();
+    cabAudio.playMomentCue('cityWon');
+    if (renderer.xr.isPresenting && run.report?.won !== false) haptics.pulseVictory(reducedMotion);
     if (run.report) {
-      finaleSession.begin({
-        report: run.report,
-        finishes: questMolarFinishes(saves.getSave()),
-        ...(activeRunVariant === 'acidRush' ? { noFlight: true } : {}),
-      });
+      const report = run.report;
+      const isRush = activeRunVariant === 'acidRush';
+      clearPendingWinBreath();
+      // G5: 0.8 s calm still breath before take-off on a win going into the finale flight.
+      const startFinale = () => {
+        pendingWinTimer = null;
+        if (run.report !== report) return;
+        finaleSession.begin({
+          report,
+          finishes: questMolarFinishes(saves.getSave()),
+          ...(isRush ? { noFlight: true } : {}),
+        });
+      };
+      if (report.won && !isRush) {
+        pendingWinTimer = setTimeout(startFinale, MOMENT_DURATION_SEC.cityWon * 1000);
+      } else {
+        startFinale();
+      }
     }
     syncVictoryBar();
     panelClock = PANEL_REFRESH_SEC;

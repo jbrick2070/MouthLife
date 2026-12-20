@@ -12533,6 +12533,95 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
   }
 }
 
+async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
+  const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true });
+  try {
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    if (!(await enterCabVr(page, label))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: prewarm done`, 20000);
+    await freshCity(page, 'world_1');
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.holdSim(false);
+      window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    });
+    await xrFrames(page, 6);
+
+    const sampleGrid = async () =>
+      page.evaluate(() => {
+        const c = document.getElementById('quest-canvas');
+        if (!c) return null;
+        const off = document.createElement('canvas');
+        off.width = 8;
+        off.height = 8;
+        const g = off.getContext('2d');
+        g.drawImage(c, 0, 0, 8, 8);
+        const d = g.getImageData(0, 0, 8, 8).data;
+        const lums = [];
+        for (let i = 0; i < 64; i++) {
+          lums.push(0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]);
+        }
+        return lums;
+      });
+
+    const measureMoment = async (name, trigger, durationMs) => {
+      await trigger();
+      const t0 = Date.now();
+      const samples = [];
+      let maxCalls = 0;
+      let maxTris = 0;
+      let maxProgs = 0;
+      while (Date.now() - t0 < durationMs) {
+        await xrFrames(page, 2);
+        const b = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
+        maxCalls = Math.max(maxCalls, b.calls);
+        maxTris = Math.max(maxTris, b.triangles);
+        maxProgs = Math.max(maxProgs, b.programs);
+        const g = await sampleGrid();
+        if (g) samples.push(g);
+      }
+      const elapsedSec = Math.max(0.5, (Date.now() - t0) / 1000);
+      let worstRev = 0;
+      for (let cell = 0; cell < 64; cell++) {
+        let dir = 0;
+        let revs = 0;
+        let prev = samples[0]?.[cell] ?? 0;
+        for (let i = 1; i < samples.length; i++) {
+          const cur = samples[i][cell];
+          const delta = cur - prev;
+          if (Math.abs(delta) < 3.0) continue;
+          const nextDir = delta > 0 ? 1 : -1;
+          if (dir !== 0 && nextDir !== dir) revs++;
+          dir = nextDir;
+          prev = cur;
+        }
+        worstRev = Math.max(worstRev, revs);
+      }
+      const revPerSec = worstRev / elapsedSec;
+      const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
+      check(
+        `${label}: ${name} stays within budget and <= 3 reversals/s`,
+        samples.length >= 3 && revPerSec <= 3.0 && budgetOk,
+        JSON.stringify({ samples: samples.length, elapsedSec: +elapsedSec.toFixed(2), worstRev, revPerSec: +revPerSec.toFixed(2), maxCalls, maxTris, maxProgs }),
+      );
+    };
+
+    // 1. Dye Scan
+    await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 1400);
+    // 2. Surge (full meter + B)
+    await measureMoment('surge', async () => {
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));
+      await press(page, 'right', 'b-button');
+    }, 1400);
+    // 3. Zone Seal + 4. City Won (0.8 s still breath before flight begins)
+    await measureMoment('zoneSeal and cityWon', async () => {
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.winRun());
+    }, 1600);
+    checkClean(label, errors, offDevice);
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
   const target = injectIwer ? url : `${url}?iwer=1`;
   const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer, prologue: true });
@@ -12951,6 +13040,7 @@ async function runDev(browser, url) {
   });
   if (!ONLY || ONLY === 'citybudget') await unit('citybudget', () => cityBudgetRound(browser, url, 'citybudget'));
   if (!ONLY || ONLY === 'vg1') await unit('vg1', () => vg1Round(browser, url, 'vg1'));
+  if (!ONLY || ONLY === 'vg5') await unit('vg5', () => vg5Round(browser, url, 'vg5'));
   if (!ONLY || ONLY === 'prologue') await unit('prologue', () => prologueRound(browser, url, 'prologue'));
   if (!ONLY || ONLY === 'home') await unit('home', () => homeRound(browser, url, 'home'));
   if (!ONLY || ONLY === 'flight') await unit('flight', () => flightRound(browser, url, 'flight'));
@@ -13103,6 +13193,7 @@ async function runDistTest(browser, url) {
   await unit('g4', () => g4Round(browser, url, { injectIwer: true }));
   await unit('citybudget', () => cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true }));
   await unit('vg1', () => vg1Round(browser, url, 'dist-test vg1', { injectIwer: true }));
+  await unit('vg5', () => vg5Round(browser, url, 'dist-test vg5', { injectIwer: true }));
   await unit('prologue', () => prologueRound(browser, url, 'dist-test prologue', { injectIwer: true }));
   await unit('home', () => homeRound(browser, url, 'dist-test home', { injectIwer: true }));
   await unit('flight', () => flightRound(browser, url, 'dist-test flight', { injectIwer: true }));

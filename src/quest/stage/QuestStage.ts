@@ -34,7 +34,7 @@ import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { playableBounds, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
-import { moundPopBurst, wireBursts } from './bursts';
+import { momentLook, moundPopBurst, wireBursts } from './bursts';
 import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
@@ -221,6 +221,7 @@ export class QuestStage {
   private readonly moundFrame: MoundFrame = { grid: null as unknown as MoundGrid, eye: { x: 0, z: 0 }, metresPerUnit: 1, terrainY: this.ground, inCab: false };
   private readonly sealStartSec: number[] = [];
   private readonly sealAges: number[] = [-1, -1, -1, -1];
+  private readonly sealRawAges: number[] = [-1, -1, -1, -1];
   private districtBounds: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private readonly fallbackSeat = { x: 0, z: 0, heading: 0 };
   private readonly cueScratch = { start: 0, density: 0 };
@@ -839,7 +840,11 @@ export class QuestStage {
 
     // SceneManager.renderFrame 765-783: the waves' progress and strength from the session.
     const discProg = session.discloseActiveRemaining > 0 ? 1 - session.discloseActiveRemaining / DISCLOSE_DURATION_SEC : 0;
-    const discStrength = session.discloseActiveRemaining > 0 ? Math.min(1, session.discloseActiveRemaining * 1.4) : 0;
+    // G5: Dye Scan tint fades smoothly out over time instead of snapping off.
+    const discStrength =
+      session.discloseActiveRemaining > 0
+        ? Math.min(1, session.discloseActiveRemaining * 1.4) * (1 - discProg * 0.55)
+        : 0;
     const rinseProg = session.rinseWaveRemaining > 0 ? 1 - session.rinseWaveRemaining / RINSE_WAVE_DURATION_SEC : 0;
     const rinseStrength = session.rinseWaveRemaining > 0 ? session.rinseWaveRemaining : 0;
 
@@ -1026,15 +1031,44 @@ export class QuestStage {
     if (!city) return;
     const districts = city.cartridge.districts;
     const ages = this.sealAges;
+    const rawAges = this.sealRawAges;
     for (let i = 0; i < 4; i++) {
       if (districts[i] && city.session.sealedDistricts[i]) {
         if (this.sealStartSec[i] === undefined) this.sealStartSec[i] = nowSec;
-        ages[i] = reducedMotion ? 99 : Math.max(0, nowSec - this.sealStartSec[i]);
+        const rawAge = Math.max(0, nowSec - this.sealStartSec[i]);
+        rawAges[i] = rawAge;
+        ages[i] = reducedMotion ? 99 : rawAge;
       } else {
         delete this.sealStartSec[i];
+        rawAges[i] = -1;
         ages[i] = -1;
       }
     }
     city.enamel.setDistrictSeals(this.districtBounds, ages);
+    // G5: Zone sealed — run light block-by-block left-to-right across G1's buildings over 2.0 s via uDial.
+    // cabCity.dials aliases skyline.lights colors (updated every frame by skyline.update) and unused slots alias dark;
+    // only multiply lit entries while look.active is true, and never overwrite inactive slots.
+    if (city.cabCity) {
+      const dials = city.cabCity.dials;
+      const steps = 4;
+      for (let i = 0; i < 4; i++) {
+        const rawAge = rawAges[i];
+        if (rawAge < 0) continue;
+        const look = momentLook('zoneSeal', rawAge, reducedMotion);
+        if (!look.active) continue;
+        for (let st = 0; st < steps; st++) {
+          const d = dials[i * steps + st];
+          if (!d || d.r + d.g + d.b <= 0) continue;
+          if (look.calm) {
+            d.multiplyScalar(1 + 0.18 * look.intensity);
+          } else {
+            const stCenter = (st + 0.5) / steps;
+            const wave = Math.max(0, 1 - Math.abs(look.sweep01 - stCenter) * 3.2);
+            const boost = 1 + 0.55 * wave * look.intensity;
+            d.multiplyScalar(boost);
+          }
+        }
+      }
+    }
   }
 }
