@@ -69,7 +69,7 @@ export function zipGuidanceFor(
   flossCooldown: number,
   zipping: boolean,
   knockedBack = false,
-  flossButton: 'A' | 'X' = 'A',
+  flossButton = 'A',
 ): ZipGuidance | null {
   if (zipping || knockedBack || alleys.length === 0) return null;
   const searchRadius = Math.max(ZIP_GLIDE_MAX_DIST, ZIP_PROMPT_RADIUS, FLOSS_ZIP_ASSIST_ENTRY_DIST);
@@ -84,11 +84,12 @@ export function zipGuidanceFor(
 
   if (d <= FLOSS_ZIP_ASSIST_ENTRY_DIST) {
     if (flossCooldown > 0) return recharging(mouth);
+    const hands = flossButton === 'Quick pinch';
     return {
       mouth,
       kind: 'ready',
-      prompt: vrT('Press {0} to Floss Zip!', flossButton),
-      promptEnglish: `Press ${flossButton} to Floss Zip!`,
+      prompt: hands ? vrT('Quick pinch to Floss Zip!') : vrT('Press {0} to Floss Zip!', flossButton),
+      promptEnglish: hands ? 'Quick pinch to Floss Zip!' : `Press ${flossButton} to Floss Zip!`,
       reticleDest: { x: mouth.exit.x, z: mouth.exit.z },
     };
   }
@@ -108,11 +109,12 @@ export function zipGuidanceFor(
       segmentClearOfWalls(probePos.x, probePos.z, approachX, approachZ, solidWalls, PROBE_RADIUS * 0.88)
     ) {
       if (flossCooldown > 0) return recharging(mouth);
+      const hands = flossButton === 'Quick pinch';
       return {
         mouth,
         kind: 'glide',
-        prompt: vrT('Press {0} to glide into the gap', flossButton),
-        promptEnglish: `Press ${flossButton} to glide into the gap`,
+        prompt: hands ? vrT('Quick pinch to glide into the gap') : vrT('Press {0} to glide into the gap', flossButton),
+        promptEnglish: hands ? 'Quick pinch to glide into the gap' : `Press ${flossButton} to glide into the gap`,
         reticleDest: null,
       };
     }

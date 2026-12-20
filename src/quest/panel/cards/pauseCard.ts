@@ -30,6 +30,7 @@ import {
 export type PauseActionId =
   | 'resume'
   | 'oneHanded'
+  | 'skipTips'
   | 'restart'
   | 'cities'
   | 'settings'
@@ -48,6 +49,8 @@ export interface BuildPauseButtonsOptions {
   readonly homeAvailable?: boolean;
   /** Shown when one-handed mode is off and only a single controller is active (D1). */
   readonly oneHandedOffer?: boolean;
+  /** Shown while the first-city VR coach is active (H4). */
+  readonly skipTipsAvailable?: boolean;
 }
 
 export function buildPauseButtons(opts: BuildPauseButtonsOptions = {}): PauseButtonSpec[] {
@@ -62,6 +65,9 @@ export function buildPauseButtons(opts: BuildPauseButtonsOptions = {}): PauseBut
   ];
   if (opts.oneHandedOffer) {
     items.push({ id: 'oneHanded', label: 'One-handed play', variant: 'secondary' });
+  }
+  if (opts.skipTipsAvailable) {
+    items.push({ id: 'skipTips', label: 'Skip tips', variant: 'secondary' });
   }
   items.push(
     { id: 'restart', label: 'Restart city', variant: 'secondary' },
@@ -82,9 +88,9 @@ export function computePauseHitRects(buttonCount: number, confirmRestart = false
   if (confirmRestart) {
     return layoutButtonStack({ x, y: 540, w }, count, 128, 28);
   }
-  const topY = count >= 6 ? 216 : 236;
-  const rowHeight = count >= 6 ? 104 : count >= 5 ? 114 : 124;
-  const gap = count >= 6 ? 18 : count >= 5 ? 22 : 26;
+  const topY = count >= 7 ? 192 : count >= 6 ? 216 : 236;
+  const rowHeight = count >= 7 ? 96 : count >= 6 ? 104 : count >= 5 ? 114 : 124;
+  const gap = count >= 7 ? 16 : count >= 6 ? 18 : count >= 5 ? 22 : 26;
   return layoutButtonStack({ x, y: topY, w }, count, rowHeight, gap);
 }
 

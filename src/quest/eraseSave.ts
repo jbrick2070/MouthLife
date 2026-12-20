@@ -7,7 +7,9 @@
 // QUEST_KEY_PREFIX (SaveSystem.eraseScopedSave through the prefixed storage). Sound settings
 // stay, as on the web. The web edition's keys are never touched.
 
-import type { SaveSystem } from '../engine/persistence/SaveSystem';
+import type { SaveSystem, StorageLike } from '../engine/persistence/SaveSystem';
+import { COACH_SUBKEY } from './coach';
+import { prefixedStorage } from './save';
 
 export const QUEST_ERASE_LABEL = 'Erase Save';
 export const QUEST_ERASE_CONFIRM_LABEL = 'Tap Again to Erase';
@@ -16,9 +18,17 @@ export const QUEST_ERASE_CONFIRM_MS = 6000;
 /** A tap this soon after the grown-up's answer is the same tap landing on the button, not a second one. */
 export const QUEST_ERASE_SETTLE_MS = 600;
 
-/** Returns true once the Quest save and its old copies have been erased from storage. */
-export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseScopedSave'>, nowMs = Date.now()): boolean {
-  return saves.eraseScopedSave(nowMs);
+/** Returns true once the Quest save, its old copies, and the first-city coach flag have been erased from storage. */
+export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseScopedSave'>, nowMs = Date.now(), storage?: StorageLike | null): boolean {
+  const ok = saves.eraseScopedSave(nowMs);
+  if (ok && storage) {
+    try {
+      prefixedStorage(storage).removeItem?.(COACH_SUBKEY);
+    } catch {
+      // Best-effort clear of the coach hint flag alongside the erased save.
+    }
+  }
+  return ok;
 }
 
 export class QuestEraseSteps {

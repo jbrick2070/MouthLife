@@ -113,6 +113,10 @@ export interface OverlayControllerDeps {
   canGoHome?(): boolean;
   /** Transitions to HomeWorld (Sprint H2); returns true when transition starts asynchronously. */
   goHome?(): boolean;
+  /** True when the first-city VR coach is active (H4); adds "Skip tips" to Pause. */
+  canSkipTips?(): boolean;
+  /** Skips and persists completion of the first-city VR coach (H4). */
+  onSkipTips?(): void;
   /** True when one-handed mode is off and only one controller is connected (D1). */
   shouldOfferOneHanded?(): boolean;
   /** Resolves active button/stick labels for card footers and Back buttons (D1). */
@@ -249,12 +253,14 @@ export class OverlayController {
   get activePauseButtons(): readonly PauseButtonSpec[] {
     const home = Boolean(this.deps.canGoHome?.());
     const oneHandedOffer = Boolean(this.deps.shouldOfferOneHanded?.()) && !this.deps.getComfortPrefs().oneHanded;
-    const key = `${this.pauseConfirmRestart ? 1 : 0}:${home ? 1 : 0}:${oneHandedOffer ? 1 : 0}`;
+    const skipTipsAvailable = Boolean(this.deps.canSkipTips?.());
+    const key = `${this.pauseConfirmRestart ? 1 : 0}:${home ? 1 : 0}:${oneHandedOffer ? 1 : 0}:${skipTipsAvailable ? 1 : 0}`;
     if (!this.cachedPauseButtons || this.cachedPauseKey !== key) {
       this.cachedPauseButtons = buildPauseButtons({
         confirmRestart: this.pauseConfirmRestart,
         homeAvailable: home,
         oneHandedOffer,
+        skipTipsAvailable,
       });
       this.cachedPauseKey = key;
     }
@@ -497,6 +503,15 @@ export class OverlayController {
       if (!prev.oneHanded) {
         this.deps.applyComfortPrefs({ ...prev, oneHanded: true });
       }
+      this.selected = 0;
+      this.pointed = -1;
+      this.invalidateCaches();
+      this.guard.open(0.2);
+      this.deps.onStateChange();
+      return;
+    }
+    if (action === 'skipTips') {
+      this.deps.onSkipTips?.();
       this.selected = 0;
       this.pointed = -1;
       this.invalidateCaches();

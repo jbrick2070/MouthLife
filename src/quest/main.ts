@@ -103,7 +103,16 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { controlNames, formatFirstRunPauseLine, type ControlNames } from './input/controlLabels';
+import {
+  buildGhostGlove,
+  coachEventFor,
+  formatCoachLine,
+  translateCoachLine,
+  VrCoach,
+  vrCoachApplies,
+  type CoachInputKind,
+} from './coach';
+import { controlNames, formatFirstRunPauseLine, type ControlInputKind, type ControlNames } from './input/controlLabels';
 import {
   combineTwoHandPoke,
   createFingerOwnership,
@@ -588,6 +597,15 @@ export interface QuestTestHook {
   setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
   /** A1: current headset tuning numbers and any startup ?tune parse error. */
   readonly tuningState: { values: TuningValues; error: string | null };
+  /** H4: live state of the first-city VR coach (test hook). */
+  readonly coachState: {
+    active: boolean;
+    done: boolean;
+    step: string | null;
+    ghostVisible: boolean;
+    inputKind: CoachInputKind;
+    cleanedCells: number;
+  };
   readonly frameTimerState: {
     readonly enabled: boolean;
     readonly scenes: SceneTimingStats[];
@@ -1201,13 +1219,15 @@ const eraseSteps = new QuestEraseSteps({
   askGrownUp: (onPass) => askGrownUp(onPass),
   erase: () => {
     if (state.starting || state.mode) return;
-    if (!eraseQuestSave(saves)) {
+    if (!eraseQuestSave(saves, Date.now(), pageStorage())) {
       refreshSaveNotice();
       setStatus('The save could not be erased. Try again when storage is available.');
       return;
     }
     const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
     firstRunPauseHint.reset();
+    vrCoach.reset();
+    if (coachGhostGlove) coachGhostGlove.visible = false;
     mountChoice(current);
     setStatus('Save erased.');
   },
@@ -1378,10 +1398,11 @@ input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed)
 let lastControllerCount = 0;
 let lastSoloHand: 'left' | 'right' | null = null;
 let lastSyncPaused = false;
-const controlNamesCtxScratch: { hand: HandPref; oneHanded: boolean; soloHand: 'left' | 'right' | null } = {
+const controlNamesCtxScratch: { hand: HandPref; oneHanded: boolean; soloHand: 'left' | 'right' | null; inputKind: ControlInputKind } = {
   hand: 'right',
   oneHanded: false,
   soloHand: null,
+  inputKind: 'controllers',
 };
 function formatEnglishSlots(en: string, ...args: (string | number)[]): string {
   return args.length === 0 ? en : en.replace(/\{(\d+)\}/g, (_m, k) => String(args[Number(k)] ?? ''));
@@ -1391,8 +1412,13 @@ function activeControlNames(): ControlNames {
   controlNamesCtxScratch.hand = rp.hand;
   controlNamesCtxScratch.oneHanded = rp.oneHanded;
   controlNamesCtxScratch.soloHand = lastSoloHand;
+  controlNamesCtxScratch.inputKind = handsActiveIn(lastRouted) ? 'hands' : 'controllers';
   return controlNames(controlNamesCtxScratch);
 }
+const vrCoach = new VrCoach(pageStorage());
+const coachCtxScratch = { surgeReady: false, nearGap: false };
+let coachGhostGlove: THREE.Mesh | null = null;
+let lastCoachStep: string | null = null;
 /** Q3c.1: dedicated session-life pause state (visibility, startup, exit, awaiting pose) and recenter fade. */
 const life = new SessionLife();
 const recenterFade = new RecenterFade();
@@ -1757,6 +1783,12 @@ const overlay = new OverlayController({
     cockpitSound.tick();
   },
   shouldOfferOneHanded: () => !comfortPrefs.oneHanded && lastControllerCount === 1,
+  canSkipTips: () => vrCoach.isActive,
+  onSkipTips: () => {
+    vrCoach.skip();
+    lastCoachStep = null;
+    if (coachGhostGlove) coachGhostGlove.visible = false;
+  },
   getControlNames: () => activeControlNames(),
   onPauseOpened: () => {
     firstRunPauseHint.dismiss();
@@ -2626,8 +2658,23 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   }
   cab.bump = null;
   cab.knockUntilSec = -Infinity;
+  // H4: mount first-city VR coach (world_1 ARCADE only, never after completion or skip).
+  const cityCompleted = Boolean(saves.getSave().worlds[city.cartridge.id]?.completed);
+  vrCoach.mount(vrCoachApplies(city.cartridge.id, city.mode, cityCompleted, vrCoach.isDone));
+  lastCoachStep = null;
+  if (coachGhostGlove) coachGhostGlove.visible = false;
+  city.bus.on('actuator:scrub', (p) => {
+    const ev = coachEventFor('actuator:scrub', p);
+    if (ev) vrCoach.see(ev);
+  });
+  city.bus.on('disclose:pulsed', () => {
+    const ev = coachEventFor('disclose:pulsed');
+    if (ev) vrCoach.see(ev);
+  });
   // Zone sealed: gold hood/star flash, celebratory haptics, and a 2.8 s gold dash banner.
   city.bus.on('district:sealed', ({ districtName }) => {
+    const ev = coachEventFor('district:sealed');
+    if (ev) vrCoach.see(ev);
     shell.lamps.flashSeal(renderNowSec);
     if (renderer.xr.isPresenting) haptics.pulseZoneSeal();
     const total = city.cartridge.districts.length;
@@ -2637,15 +2684,26 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     panelClock = PANEL_REFRESH_SEC;
   });
   city.bus.on('site:restored', () => {
+    const ev = coachEventFor('site:restored');
+    if (ev) vrCoach.see(ev);
     if (renderer.xr.isPresenting) haptics.pulseSiteRestored();
   });
   city.bus.on('floss:sliced', ({ zipped }) => {
+    if (zipped) {
+      const ev = coachEventFor('floss:sliced');
+      if (ev) vrCoach.see(ev);
+    }
     if (renderer.xr.isPresenting) haptics.pulseFloss(zipped);
   });
   city.bus.on('rinse:surged', () => {
+    const ev = coachEventFor('rinse:surged');
+    if (ev) vrCoach.see(ev);
     if (renderer.xr.isPresenting) haptics.pulseRinse();
   });
   city.bus.on('mission:complete', () => {
+    vrCoach.finish();
+    lastCoachStep = null;
+    if (coachGhostGlove) coachGhostGlove.visible = false;
     if (renderer.xr.isPresenting && run.report?.won !== false) haptics.pulseVictory();
     if (run.report) {
       finaleSession.begin({
@@ -2807,6 +2865,15 @@ function startPrewarm(): void {
   if (cabModels) {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
     if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
+    if (!coachGhostGlove) {
+      // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
+      const ghostMat = shell.paint.material('satin', 0x67e8f9, { vertexColors: true, map: cabModels.gloveTexture, relief: false });
+      ghostMat.transparent = true;
+      ghostMat.opacity = 0.45;
+      ghostMat.depthWrite = false;
+      coachGhostGlove = buildGhostGlove(ghostMat);
+      cabFrame.add(coachGhostGlove);
+    }
   }
   const film = plaqueFilmTexture();
   const cabRelief = cabReliefTexture();
@@ -4039,6 +4106,20 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           presenting && calibReady ? lastRouted.grab.toolGlove : null,
         );
       }
+      if (coachGhostGlove) {
+        const gp =
+          inCab && !overlay.isOpen && city.session.isRunning() && vrCoach.isActive
+            ? vrCoach.ghost(lastCoachStep as Parameters<typeof formatCoachLine>[0] | null, renderNowSec, reducedMotion)
+            : null;
+        if (gp && gp.visible) {
+          coachGhostGlove.visible = true;
+          coachGhostGlove.position.set(gp.x, gp.y, gp.z);
+          coachGhostGlove.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
+          coachGhostGlove.scale.setScalar(gp.scale);
+        } else {
+          coachGhostGlove.visible = false;
+        }
+      }
       haptics.updateScrub(rawDt, presenting && !(presenting && life.isAway) && !overlay.isOpen && scrubForStage, biteForStage);
       const humLive =
         inCab &&
@@ -4153,11 +4234,26 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         } else if (crossingNoticeText) {
           notice = crossingNoticeText;
           accent = crossingNoticeAccent;
+        } else if (
+          inCab &&
+          !overlay.isOpen &&
+          city.session.isRunning() &&
+          vrCoach.isActive &&
+          ((coachCtxScratch.surgeReady = city.session.surgeMeter >= SURGE_MAX),
+          (coachCtxScratch.nearGap = cab.assists.guidance !== null),
+          (lastCoachStep = vrCoach.current(coachCtxScratch)) !== null)
+        ) {
+          const ctrlNames = activeControlNames();
+          const stepId = lastCoachStep as Parameters<typeof formatCoachLine>[0];
+          notice = formatCoachLine(stepId, ctrlNames.inputKind, ctrlNames);
+          noticeTranslated = translateCoachLine(stepId, ctrlNames.inputKind, ctrlNames, vrT);
         } else if (firstRunPauseHintActive) {
+          lastCoachStep = null;
           const ctrlNames = activeControlNames();
           notice = formatFirstRunPauseLine(ctrlNames, formatEnglishSlots);
           noticeTranslated = firstRunPauseLine(ctrlNames, vrT);
         } else if (inCab && !overlay.isOpen && lastRouteValid && routeScratch.gate && city.session.isRunning()) {
+          lastCoachStep = null;
           const gate = routeScratch.gate;
           const distToGate = Math.hypot(
             gate.entry.x - city.session.probePos.x,
@@ -5923,6 +6019,17 @@ if (TEST_HOOKS) {
     },
     get tuningState() {
       return { values: tuningSnapshot(), error: startupTuneError };
+    },
+    get coachState() {
+      const kind = activeControlNames().inputKind;
+      return {
+        active: vrCoach.isActive,
+        done: vrCoach.isDone,
+        step: lastCoachStep,
+        ghostVisible: Boolean(coachGhostGlove?.visible),
+        inputKind: kind,
+        cleanedCells: vrCoach.coachState.cleanedCells,
+      };
     },
     get frameTimerState() {
       return {

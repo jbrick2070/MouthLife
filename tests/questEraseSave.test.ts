@@ -5,6 +5,7 @@ import { EventBus } from '../src/engine/EventBus';
 import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
 import { SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY, SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { eraseQuestSave, QUEST_ERASE_CONFIRM_LABEL, QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_LABEL, QUEST_ERASE_SETTLE_MS, QuestEraseSteps } from '../src/quest/eraseSave';
+import { COACH_SUBKEY, loadCoachDone, saveCoachDone } from '../src/quest/coach';
 import { loadQuestSave, memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
 
 // The Quest's Erase Save (src/quest/eraseSave.ts, docs/quest-plan.md O6).
@@ -92,6 +93,19 @@ describe('eraseQuestSave', () => {
     const quest = loadQuestSave(new EventBus(), null, T0, writes);
     expect(writes).toHaveBeenCalledWith(false);
     expect(eraseQuestSave(quest, T0 + 100)).toBe(false);
+  });
+
+  it('removes the Quest first-city coach done flag when storage is passed (H4)', () => {
+    const base = memoryStorage();
+    const quest = loadQuestSave(new EventBus(), base, T0);
+    saveCoachDone(true, base);
+    base.setItem(COACH_SUBKEY, 'unrelated-unprefixed');
+    expect(loadCoachDone(base)).toBe(true);
+
+    expect(eraseQuestSave(quest, T0 + 100, base)).toBe(true);
+    expect(loadCoachDone(base)).toBe(false);
+    expect(base.getItem(QUEST_KEY_PREFIX + COACH_SUBKEY)).toBeNull();
+    expect(base.getItem(COACH_SUBKEY)).toBe('unrelated-unprefixed');
   });
 
   it('is on the Quest page, beside the other settings', () => {
