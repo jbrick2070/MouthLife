@@ -94,8 +94,8 @@ export const LANDMARKS: Readonly<Record<string, LandmarkSpot>> = {
   // South of the route by the premolar district's south kerb: well off the CN Tower's bearing (north).
   world_1: { asset: 'toronto_watertower', x: 25.5, z: 23.5, yaw: 0.35, pitch: 0, hoverY: 0, scale: 0.72 },
   pulp_rescue: { asset: 'toronto_watertower', x: 6.5, z: 25.5, yaw: 0.78, pitch: 0, hoverY: 0, scale: 0.5 },
-  // By the south kerb, its front (+Z) turned to face the street (north).
-  world_3: { asset: 'tokyo_vending', x: 35, z: 25.5, yaw: Math.PI, pitch: 0, hoverY: 0, scale: 0.8 },
+  // By the south kerb east of the central crossing, clear of colonies and turned to face the start seat inside G6's first view.
+  world_3: { asset: 'tokyo_vending', x: 42.8, z: 25.6, yaw: Math.PI, pitch: 0, hoverY: 0, scale: 0.55 },
   // On the levee's west kerb, three-quarters broadside to the last leg of the route.
   world_2: { asset: 'neworleans_riverboat', x: 6, z: 20.5, yaw: 1.3, pitch: 0, hoverY: 0, scale: 0.75 },
   // By the south kerb in district 1, broadside to the shore street, clear of the x = 24 and x = 42 gate crossings.

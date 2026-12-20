@@ -202,6 +202,7 @@ import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture } from './stage/pl
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
+import { startHeadingFor } from './stage/startViews';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
@@ -2612,7 +2613,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   syncLookControl(city.cartridge.id);
   shell.setCity(city.museumMode ? MUSEUM_GALLERY_SKY.cabTintHex : city.cartridge.palette.skyHorizonHex);
   cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex);
-  cab.heading = session.probeFacingRad;
+  cab.heading = startHeadingFor(city.cartridge);
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
     cabLog.frames.length = 0;
