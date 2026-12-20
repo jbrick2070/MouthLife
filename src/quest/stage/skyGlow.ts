@@ -156,7 +156,7 @@ function clipUnder(t: readonly Corner[], y: number): Corner[][] {
 }
 
 /** The glow for a mounted city's cab skyline, from its district sky meshes (which it stops drawing). It belongs in the cab skyline group's parent. */
-export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
+export function buildSkyGlow(skyline: CabSkyline, zShift = 0): SkyGlow {
   const skies = skyline.lights.filter((l) => l.step === -1 && l.group === -1 && l.district < GLOW_MAX_DISTRICTS);
   const positions: number[] = [];
   const colors: number[] = [];
@@ -186,7 +186,7 @@ export function buildSkyGlow(skyline: CabSkyline): SkyGlow {
         for (const v of kept) {
           // The fade runs from the district's own top, not the cut, so every kept pixel is as it was.
           tops.push(top);
-          positions.push(v.p.x, v.p.y, v.p.z);
+          positions.push(v.p.x, v.p.y, v.p.z + zShift);
           colors.push(v.c[0], v.c[1], v.c[2]);
           district.push(l.district);
           x0 = Math.min(x0, v.p.x);

@@ -35,10 +35,12 @@ import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { playableBounds, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import { moundPopBurst, wireBursts } from './bursts';
-import { CabSkyline } from './cabSkyline';
+import type { SharedRideKit } from '../finale/rideKit';
+import { buildCabCity, type CabCity } from './cabCity';
+import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
-import { beaconAnchors, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
+import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
@@ -71,15 +73,19 @@ export interface MountedCity {
   /** The cab's solid skyline (cabSkyline.ts), drawn with the backdrop's own materials; empty without art. */
   readonly cabSkyline: CabSkyline;
   /** G2.2: the haze at the cab skyline's feet (horizonHaze.ts); shown in the cab only. */
-  readonly haze: HorizonHaze;
+  haze: HorizonHaze;
   /** G2 fix: the district skies as light added to the cab's dome (skyGlow.ts), in place of the cab skyline's opaque skies; cab only. */
-  readonly skyGlow: SkyGlow;
+  skyGlow: SkyGlow;
   /**
    * G2.3: the skyline's beacons (skyLife.ts; cartridge units, on its tallest roofs or at fixed anchors
    * without a drawing; drawn in the cab's halo batch) and its two searchlight beams (one mesh); cab only.
    */
-  readonly beacons: readonly BeaconAnchor[];
-  readonly searchlights: Searchlights;
+  beacons: readonly BeaconAnchor[];
+  searchlights: Searchlights;
+  /** G1: real 3D buildings on the street (null for museum, test city, or failed kit load). */
+  cabCity: CabCity | null;
+  /** G1: true once loading/fallback for the 3D street city has settled for this mount. */
+  cabCitySettled: boolean;
   /** Enamel and every gingiva material: the ones that read the oral lighting uniforms. */
   readonly materials: readonly THREE.ShaderMaterial[];
   /** The street detail patch's own uniforms on the enamel (streetShader.ts). */
@@ -230,6 +236,8 @@ export class QuestStage {
   private cabView = false;
   private lastSeatHeading = 0;
   private cullingOn = false;
+  private readonly eyeVecScratch = new THREE.Vector3();
+  private readonly cabCityReleases = new WeakMap<MountedCity, () => void>();
   /** The view's metres per unit as last drawn (the props' near fade reads it). */
   private lastMetresPerUnit = 1;
   private readonly propFrame: PropFrame = { nowSec: 0, eye: { x: 0, y: 0, z: 0 }, reducedMotion: false, grid: null as unknown as PropFrame['grid'], sealStartSec: [], metresPerUnit: 1 };
@@ -333,7 +341,9 @@ export class QuestStage {
   setCulling(on: boolean): void {
     this.cullingOn = on;
     this.mounted?.mouth?.arch.setCulling(on);
+    this.mounted?.cabCity?.setCulling(on);
     this.mounted?.group.traverse((o) => {
+      if (o === this.mounted?.cabCity?.mesh) return;
       o.frustumCulled = on;
     });
   }
@@ -446,6 +456,64 @@ export class QuestStage {
     city.group.add(arch.mesh);
     city.mouth = { arch, walls };
     this.setCabView(this.cabView, this.cullingOn || !this.cabView);
+  }
+
+  /**
+   * G1: attaches the real 3D street buildings from a shared `SharedRideKit`, detaches the drawn
+   * skyline blocks so their shader is not compiled alongside `quest-cab-city`, and rebuilds the
+   * foot haze, roof beacons, sky glow, and searchlights behind the new buildings.
+   */
+  attachCity(kit: SharedRideKit, release: () => void): CabCity | null {
+    const city = this.mounted;
+    if (!city || city.museumMode || city.cabCity) {
+      release();
+      return city?.cabCity ?? null;
+    }
+    let cabCity: CabCity;
+    try {
+      cabCity = buildCabCity(city.cartridge, kit, city.cabSkyline);
+    } catch (err) {
+      release();
+      city.cabCitySettled = true;
+      throw err;
+    }
+    city.cabCity = cabCity;
+    city.cabCitySettled = true;
+    this.cabCityReleases.set(city, release);
+    cabCity.mesh.userData[NO_SUN_SHADOW] = true;
+    city.cabSkyline.setDrawn(false);
+    city.cabSkyline.group.add(cabCity.mesh);
+
+    const beamShift = Math.min(0, cabCity.rearZ - TUNING.cityBeamsBehindM.value - Math.max(BEAMS[0].z, BEAMS[1].z));
+    const glowShift = Math.min(0, cabCity.rearZ - TUNING.citySkyGlowBehindM.value - CAB_SKYLINE_PLACE.skyZ);
+
+    const oldGlow = city.skyGlow;
+    const oldHaze = city.haze;
+    const oldBeams = city.searchlights;
+
+    const newGlow = buildSkyGlow(city.cabSkyline, glowShift);
+    newGlow.mesh.userData[NO_SUN_SHADOW] = true;
+    city.group.add(newGlow.mesh);
+    city.skyGlow = newGlow;
+    oldGlow.dispose();
+
+    const newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex);
+    newHaze.mesh.userData[NO_SUN_SHADOW] = true;
+    newHaze.mesh.renderOrder = -0.5;
+    city.group.add(newHaze.mesh);
+    city.haze = newHaze;
+    oldHaze.dispose();
+
+    city.beacons = beaconAnchors(cabCity, city.cartridge);
+
+    const newBeams = buildSearchlights(city.cartridge.worldWidth, beamShift);
+    newBeams.mesh.userData[NO_SUN_SHADOW] = true;
+    city.group.add(newBeams.mesh);
+    city.searchlights = newBeams;
+    oldBeams.dispose();
+
+    this.setCabView(this.cabView, this.cullingOn || !this.cabView);
+    return cabCity;
   }
 
   /** Builds a city without showing it; everything disposable is pushed to `owned` as it is made. */
@@ -565,7 +633,7 @@ export class QuestStage {
       heading: () => this.lastSeatHeading,
     });
     owned.push({ dispose: unwire });
-    return {
+    const city: MountedCity = {
       cartridge,
       bus,
       session,
@@ -589,25 +657,35 @@ export class QuestStage {
       props: null,
       ridges,
       mouth: null,
-      dispose() {
-        this.mouth?.arch.dispose();
-        this.mouth?.walls?.dispose();
-        this.mouth = null;
-        this.props?.dispose();
-        this.props = null;
+      cabCity: null,
+      cabCitySettled: museumMode,
+      dispose: () => {
+        city.mouth?.arch.dispose();
+        city.mouth?.walls?.dispose();
+        city.mouth = null;
+        city.props?.dispose();
+        city.props = null;
+        city.cabCity?.dispose();
+        city.cabCity = null;
+        const rel = this.cabCityReleases.get(city);
+        if (rel) {
+          this.cabCityReleases.delete(city);
+          rel();
+        }
         unwire();
         session.setRunning(false);
         bus.clearAll();
         root.remove(stage.group);
-        skyGlow.dispose();
-        haze.dispose();
-        searchlights.dispose();
+        city.skyGlow.dispose();
+        city.haze.dispose();
+        city.searchlights.dispose();
         cabSkyline.dispose();
         skyline.dispose();
         stage.dispose();
         enamel.dispose();
       },
     };
+    return city;
   }
 
   unmount(): void {
@@ -668,6 +746,7 @@ export class QuestStage {
       if (this.cabView) city.skyGlow.update();
       if (this.cabView) city.haze.update(frame.eye);
       if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
+      if (this.cabView && city.cabCity) city.cabCity.update(this.eyeVecScratch.set(frame.eye.x, frame.eye.y, frame.eye.z));
     }
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
 

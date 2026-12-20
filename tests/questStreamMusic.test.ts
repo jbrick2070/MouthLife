@@ -27,6 +27,10 @@ import {
 vi.mock('../src/quest/finale/rideKit', () => ({
   GRAND_RIDE: 'grand',
   loadRideKit: () => Promise.resolve({ picture: { close: () => undefined }, models: new Map() }),
+  acquireRideKit: (city: string) =>
+    Promise.resolve({ city, picture: { close: () => undefined }, texture: new THREE.Texture(), models: new Map() }),
+  releaseRideKit: () => undefined,
+  markRideKitTexturesDirty: () => undefined,
 }));
 
 vi.mock('../src/quest/finale/RideWorld', () => ({

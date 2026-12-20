@@ -2060,7 +2060,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCity', 'vg1',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -4818,6 +4818,7 @@ async function freshCity(page, city) {
     window.__MOUTHLIFE_QUEST__.holdSim(true);
     window.__MOUTHLIFE_QUEST__.restartRun();
   });
+  await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state)) === 'done', 20000);
   await xrFrames(page, 8);
 }
 
@@ -5536,7 +5537,8 @@ async function hazeChecks(page, label) {
   const footStrip = (await hs()).strips[0];
   const baseY = SKYLINE_BASE_Y;
   // Aims behind the back row, so each ray meets the first block face in its way; props stand south of every face.
-  const probeZ = -10.5;
+  const cabCityInfo = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity);
+  const probeZ = cabCityInfo?.attached ? cabCityInfo.rearZ - 2 : -10.5;
   const frontZ = Math.max(...footStrip.columns.map((c) => c.z));
   const xs = [];
   for (let x = footStrip.columns[0].x; x <= footStrip.columns[footStrip.columns.length - 1].x; x += 0.4) xs.push(x);
@@ -9185,6 +9187,9 @@ async function prewarmRound(page, label) {
   const G4_PROGRAM_MATERIALS = ['quest-colony-columns'];
   const g4Need = G4_PROGRAM_MATERIALS.filter((n) => !g2Owners.some((o) => o.includes(` ${n} on `)));
   check(`${label}: after the session's prewarm the G4 programs (${G4_PROGRAM_MATERIALS.join(', ')}) are linked`, g4Need.length === 0, `missing ${JSON.stringify(g4Need)}`);
+  // G1: check quest-cab-city separately (never change G2_PROGRAM_MATERIALS).
+  const g1CityLinked = g2Owners.some((o) => o.includes(' quest-cab-city on '));
+  check(`${label}: after the session's prewarm quest-cab-city is linked`, g1CityLinked, `city ${JSON.stringify(await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity))}`);
   const steps = [];
   let last = afterMount;
   const step = async (name, act) => {
@@ -12255,6 +12260,85 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
   }
 }
 
+async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
+  const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true });
+  try {
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    if (!(await enterCabVr(page, label))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: prewarm done`, 20000);
+
+    const cities = [
+      { cid: 'world_1', north: [16, 16], ne: [22, 18], south: [16, 16] },
+      { cid: 'world_2', north: [36, 16], ne: [16, 18] },
+      { cid: 'world_3', north: [32, 22], ne: [22, 22] },
+      { cid: 'world_4', north: [32, 22], ne: [18, 22] },
+      { cid: 'world_5', north: [32, 16], ne: [16, 18] },
+      { cid: 'pulp_rescue', north: [16, 16], ne: [12, 18] },
+    ];
+    const rows = [];
+    for (const { cid, north, ne, south } of cities) {
+      await freshCity(page, cid);
+      const cc = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity);
+      const blocks = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkylineBlocks());
+      await setHead(page, { ...CAB_HEAD, pitch: 0.08 });
+      await seatAt(page, north[0], north[1], headingFor(0));
+      await xrFrames(page, 4);
+      const northBudget = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
+      await shoot(page, `vg1-${cid}-north`);
+
+      await seatAt(page, ne[0], ne[1], headingFor(35));
+      await xrFrames(page, 4);
+      await shoot(page, `vg1-${cid}-ne`);
+
+      // Check XR frustum culling drops triangles when facing south away from the skyline (on Toronto).
+      let southBudget = null;
+      if (south) {
+        await seatAt(page, south[0], south[1], headingFor(180));
+        await xrFrames(page, 4);
+        southBudget = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
+      }
+      rows.push({ cid, cc, blocks: blocks.length, northTris: northBudget.triangles, southTris: southBudget?.triangles ?? null, programs: northBudget.programs });
+    }
+    check(
+      `${label}: all 5 cities and pulp_rescue attach 3D buildings with culling on and <= 54 programs`,
+      rows.every((r) => r.cc?.attached && r.cc.settled && r.cc.culled && r.blocks > 0 && r.programs <= 54),
+      JSON.stringify(rows),
+    );
+    const t0 = rows.find((r) => r.cid === 'world_1');
+    check(
+      `${label}: facing south in world_1 culls the 3D city triangles`,
+      Boolean(t0 && t0.southTris !== null && t0.southTris < t0.northTris),
+      `north=${t0?.northTris} south=${t0?.southTris}`,
+    );
+
+    // Fallback: future_city has no CAB_CITY entry, keeps drawn blocks.
+    await freshCity(page, 'future_city');
+    const bareCc = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity);
+    const bareBlocks = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkylineBlocks());
+    check(`${label}: future_city falls back cleanly without cabCity`, bareCc?.attached === false && bareCc?.settled === true, JSON.stringify({ bareCc, bareBlocks: bareBlocks.length }));
+
+    checkClean(label, errors, offDevice);
+  } finally {
+    await ctx.close();
+  }
+
+  // Fallback: museum look keeps cabCity off (opened via ?look=museum in its own context).
+  const musUrl = injectIwer ? `${url}?look=museum` : `${url}?iwer=1&look=museum`;
+  const { ctx: musCtx, page: musPage, errors: musErrors, offDevice: musOff } = await openPage(browser, musUrl, { injectIwer, spyLayer: true });
+  try {
+    if (!(await waitFor(musPage, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: museum page ready`))) return;
+    if (!(await enterCabVr(musPage, `${label} museum`))) return;
+    await waitFor(musPage, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: museum prewarm done`, 20000);
+    await freshCity(musPage, 'world_1');
+    const musCc = await q2(musPage, () => window.__MOUTHLIFE_QUEST__.cabCity);
+    const musOn = await q2(musPage, () => window.__MOUTHLIFE_QUEST__.museumMode);
+    check(`${label}: museum look keeps cabCity off`, musOn === true && musCc?.attached === false && musCc?.settled === true, JSON.stringify({ musOn, musCc }));
+    checkClean(`${label} museum`, musErrors, musOff);
+  } finally {
+    await musCtx.close();
+  }
+}
+
 async function runDev(browser, url) {
   if (!ONLY) await unit('preview', async () => {
     // Still (Reduce Motion): the city starts at the table, whose picture this round checks (Q3a: a
@@ -12318,6 +12402,7 @@ async function runDev(browser, url) {
     await ctx.close();
   });
   if (!ONLY || ONLY === 'citybudget') await unit('citybudget', () => cityBudgetRound(browser, url, 'citybudget'));
+  if (!ONLY || ONLY === 'vg1') await unit('vg1', () => vg1Round(browser, url, 'vg1'));
   if (!ONLY || ONLY === 'flight') await unit('flight', () => flightRound(browser, url, 'flight'));
   if (!ONLY || ONLY === 'hands') await unit('hands', () => handsRound(browser, url, 'hands'));
   if (!ONLY || ONLY === 'tableref') await unit('tableref', () => tableRefRound(browser, url));
@@ -12426,6 +12511,7 @@ async function runDistTest(browser, url) {
   await unit('q3c', () => q3cRound(browser, url, { injectIwer: true }));
   await unit('g4', () => g4Round(browser, url, { injectIwer: true }));
   await unit('citybudget', () => cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true }));
+  await unit('vg1', () => vg1Round(browser, url, 'dist-test vg1', { injectIwer: true }));
   await unit('flight', () => flightRound(browser, url, 'dist-test flight', { injectIwer: true }));
   await unit('hands', () => handsRound(browser, url, 'dist-test hands', { injectIwer: true }));
   await cabPages(() => openPage(browser, url, { injectIwer: true, spyLayer: true }), 'dist-test cab');

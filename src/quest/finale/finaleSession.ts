@@ -33,7 +33,7 @@ import {
 import { FinalePlaques } from './FinalePlaques';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
-import { GRAND_RIDE, loadRideKit } from './rideKit';
+import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
 import { RideWorld } from './RideWorld';
 
 /** Far enough for the ride's sky and the water's horizon. */
@@ -97,6 +97,8 @@ export class FinaleSession {
   /** The city's flight and the Grand Ending's, and the frame they hang from: the player's seat in HYDRA-1. */
   private ride: RideWorld | null = null;
   private grand: RideWorld | null = null;
+  private rideKitName: string | null = null;
+  private grandKitName: string | null = null;
   private readonly seat = new THREE.Group();
   private rideClock = 0;
   private shown: RideWorld | null = null;
@@ -273,9 +275,9 @@ export class FinaleSession {
       // The report after a rescue or a lost run stands before the same lit city, so its kit loads too.
       const hostId = this.worldIndex >= 0 ? FINALE_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
       const build = (name: string) =>
-        loadRideKit(name).then((kit) => {
+        acquireRideKit(name).then((kit) => {
           if (gen !== this.gen) {
-            kit.picture.close?.();
+            releaseRideKit(name);
             return null;
           }
           try {
@@ -284,16 +286,23 @@ export class FinaleSession {
             this.seat.add(ride.root);
             return ride;
           } catch (err) {
-            kit.picture.close?.();
+            releaseRideKit(name);
             throw err;
           }
         });
       const ready = Promise.all([
-        this.kind === 'ending' ? null : build(hostId).then((ride) => void (this.ride = ride ?? this.ride)),
+        this.kind === 'ending'
+          ? null
+          : build(hostId).then((ride) => {
+              if (!ride) return;
+              this.ride = ride;
+              this.rideKitName = hostId;
+            }),
         wantsEnding
           ? build(GRAND_RIDE).then((ride) => {
               if (!ride) return;
               this.grand = ride;
+              this.grandKitName = GRAND_RIDE;
               ride.root.add(plaques.faceMesh);
             })
           : null,
@@ -688,8 +697,16 @@ export class FinaleSession {
     this.plaques?.faceMesh.removeFromParent();
     this.ride?.dispose();
     this.ride = null;
+    if (this.rideKitName) {
+      releaseRideKit(this.rideKitName);
+      this.rideKitName = null;
+    }
     this.grand?.dispose();
     this.grand = null;
+    if (this.grandKitName) {
+      releaseRideKit(this.grandKitName);
+      this.grandKitName = null;
+    }
     this.seat.removeFromParent();
     this.plaques?.dispose();
     this.plaques = null;

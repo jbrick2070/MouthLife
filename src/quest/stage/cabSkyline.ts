@@ -543,6 +543,19 @@ export class CabSkyline {
     }
   }
 
+  /**
+   * Detaches (false) or re-attaches (true) the drawn skyline batch mesh from `group`.
+   * Removing it before prewarm prevents three.js from compiling its shader beside the 3D city mesh.
+   */
+  setDrawn(on: boolean): void {
+    if (!this.batch) return;
+    if (on) {
+      if (this.batch.mesh.parent !== this.group) this.group.add(this.batch.mesh);
+    } else {
+      this.batch.mesh.removeFromParent();
+    }
+  }
+
   /** The block or light a ray met, by its own name, when what it hit is the skyline's one drawn mesh. */
   partOf(object: THREE.Object3D, triangle: number): string | null {
     return this.batch !== null && object === this.batch.mesh ? this.batch.partOf(triangle) : null;

@@ -2,6 +2,7 @@
 // model with its light far copy, and the one picture they all share, whose alpha is the window light.
 // Loaded only when an ending is coming, from the page's own origin.
 
+import * as THREE from 'three';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import torontoKitUrl from '../assets/ride/toronto.mlk?url';
 import torontoPictureUrl from '../assets/ride/toronto.webp?url';
@@ -54,6 +55,100 @@ export function decodeRideKit(data: ArrayBuffer): Map<string, RideModel> {
 export interface RideKit {
   models: Map<string, RideModel>;
   picture: ImageBitmap;
+}
+
+/** Ref-counted city kit sharing one decoded model map and one GPU texture across street and flights. */
+export interface SharedRideKit extends RideKit {
+  readonly city: string;
+  readonly texture: THREE.Texture;
+}
+
+interface KitEntry {
+  refs: number;
+  promise: Promise<SharedRideKit>;
+  resolved: SharedRideKit | null;
+}
+
+const sharedKits = new Map<string, KitEntry>();
+
+function makeKitTexture(picture: ImageBitmap): THREE.Texture {
+  const tex = new THREE.Texture(picture);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = false;
+  tex.premultiplyAlpha = false;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function disposeSharedKit(kit: SharedRideKit): void {
+  kit.texture.dispose();
+  kit.picture.close?.();
+}
+
+/**
+ * Acquires a ref-counted city kit. Concurrent callers share one fetch/decode promise and one GPU
+ * texture (including `'grand'`). Always pair every fulfilled acquire with `releaseRideKit(city)`.
+ */
+export function acquireRideKit(city: string, load: (c: string) => Promise<RideKit> = loadRideKit): Promise<SharedRideKit> {
+  const existing = sharedKits.get(city);
+  if (existing) {
+    existing.refs++;
+    return existing.promise;
+  }
+  const entry: KitEntry = {
+    refs: 1,
+    resolved: null,
+    promise: Promise.resolve(null as unknown as SharedRideKit),
+  };
+  entry.promise = load(city).then(
+    (raw) => {
+      const shared: SharedRideKit = {
+        city,
+        models: raw.models,
+        picture: raw.picture,
+        texture: makeKitTexture(raw.picture),
+      };
+      entry.resolved = shared;
+      if (entry.refs <= 0) {
+        if (sharedKits.get(city) === entry) sharedKits.delete(city);
+        disposeSharedKit(shared);
+      }
+      return shared;
+    },
+    (err) => {
+      if (sharedKits.get(city) === entry) sharedKits.delete(city);
+      throw err;
+    },
+  );
+  sharedKits.set(city, entry);
+  return entry.promise;
+}
+
+/** Releases one user of a shared city kit; frees its GPU texture and bitmap only when the last user leaves. */
+export function releaseRideKit(city: string): void {
+  const entry = sharedKits.get(city);
+  if (!entry) return;
+  entry.refs--;
+  if (entry.refs > 0) return;
+  if (entry.resolved) {
+    sharedKits.delete(city);
+    disposeSharedKit(entry.resolved);
+    entry.resolved = null;
+  }
+  // If still loading, the `.then` handler sees `entry.refs <= 0` and disposes on arrival.
+}
+
+/** Re-marks every live shared kit texture for upload after WebGL context loss/restore. */
+export function markRideKitTexturesDirty(): void {
+  for (const entry of sharedKits.values()) {
+    if (entry.resolved) entry.resolved.texture.needsUpdate = true;
+  }
+}
+
+/** Current live ref count for a city kit (used by tests to prove sharing and zero leaks). */
+export function rideKitRefCount(city: string): number {
+  return sharedKits.get(city)?.refs ?? 0;
 }
 
 export async function loadRideKit(city: string): Promise<RideKit> {

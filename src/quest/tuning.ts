@@ -636,6 +636,19 @@ export const TUNING = defineTuning({
     unit: 's',
     reason: 'Grace gap without plaque removal before the Flow chain ends softly.',
   },
+  // G1: 3D street city placement offsets behind the rearmost building
+  cityBeamsBehindM: {
+    default: 1.0,
+    range: [0.5, 10.0],
+    unit: 'u',
+    reason: 'Distance in cartridge units that searchlight feet stand behind the rearmost 3D city building.',
+  },
+  citySkyGlowBehindM: {
+    default: 8.0,
+    range: [2.0, 20.0],
+    unit: 'u',
+    reason: 'Distance in cartridge units that district sky glow stands behind the rearmost 3D city building.',
+  },
 });
 
 export type TuningName = keyof typeof TUNING;

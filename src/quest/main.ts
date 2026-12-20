@@ -187,6 +187,8 @@ import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
 import { loadQuestSave, pageStorage } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
 import { askGrownUp } from '../ui/parentGate';
+import { acquireRideKit, markRideKitTexturesDirty, releaseRideKit } from './finale/rideKit';
+import { CAB_CITY } from './stage/cabCity';
 import { QuestStage, type MountedCity, type StageFrame } from './stage/QuestStage';
 import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
@@ -406,6 +408,8 @@ export interface QuestTestHook {
   germSpots(): { x: number; z: number }[];
   /** Test only: puts germ `i` at (x, z), standing still. */
   placeGerm(i: number, x: number, z: number): void;
+  /** G1: real 3D street city state (null when using drawn skyline blocks). */
+  readonly cabCity: { attached: boolean; settled: boolean; triangles: number; rearZ: number; culled: boolean; blocks: number } | null;
   /** The cab skyline's light meshes: authored district, step (−1 the smooth dial), current level, and up to `max` points each (cartridge units). */
   cabSkylineLights(max?: number): { district: number; step: number; level: number; points: Vec3[] }[];
   /** The cab skyline's blocks: authored district (−1 city-wide), their world box, and their highest point. */
@@ -2296,6 +2300,7 @@ canvas.addEventListener('webglcontextrestored', () => {
   // Re-upload the plaque grid and the entity textures, as SceneManager does on restore (414-418).
   stage.city?.enamel.markTextureNeedsUpdate();
   stage.entities.markTexturesNeedsUpdate();
+  markRideKitTexturesDirty();
   pointerRays.fadeTexture.needsUpdate = true;
   setStatus(state.statusBeforeLoss);
   startPrewarm();
@@ -2756,6 +2761,37 @@ function startPrewarm(): void {
     });
     return;
   }
+  if (!city.museumMode && !city.cabCitySettled) {
+    // G1: load the 3D city kit before prewarm and detach drawn blocks so only quest-cab-city compiles.
+    const hostId = city.cartridge.hostId;
+    if (!CAB_CITY[hostId]) {
+      city.cabCitySettled = true;
+    } else {
+      void acquireRideKit(hostId).then(
+        (kit) => {
+          if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) {
+            releaseRideKit(hostId);
+            return;
+          }
+          try {
+            stage.attachCity(kit, () => releaseRideKit(hostId));
+          } catch (err) {
+            console.warn(`cab city: falling back to drawn blocks for ${hostId}`, err);
+            city.cabCitySettled = true;
+          }
+          startPrewarm();
+        },
+        (err) => {
+          if (gen === prewarmRun.gen && stage.city === city) {
+            console.warn(`cab city: kit failed to load for ${hostId}; keeping drawn blocks`, err);
+            city.cabCitySettled = true;
+            if (!state.contextLost) startPrewarm();
+          }
+        },
+      );
+      return;
+    }
+  }
   const cabModels = vrCabModelsNow();
   if (cabModels) {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
@@ -2776,7 +2812,19 @@ function startPrewarm(): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
-    textures: () => [...dash.canvasTextures, ...captionStrip.canvasTextures, wristPanel.canvasTexture, panel.canvasTexture, overlayCard.canvasTexture, pointerRays.fadeTexture, WHITE_MAP, ...(film ? [film] : []), ...shell.controls.textures, ...shell.boomTextures],
+    textures: () => [
+      ...dash.canvasTextures,
+      ...captionStrip.canvasTextures,
+      wristPanel.canvasTexture,
+      panel.canvasTexture,
+      overlayCard.canvasTexture,
+      pointerRays.fadeTexture,
+      WHITE_MAP,
+      ...(film ? [film] : []),
+      ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
+      ...shell.controls.textures,
+      ...shell.boomTextures,
+    ],
     current,
   }).then(
     (result) => {
@@ -5112,9 +5160,21 @@ if (TEST_HOOKS) {
       g.vel.x = 0;
       g.vel.z = 0;
     },
+    get cabCity() {
+      const c = stage.city;
+      if (!c) return null;
+      const cc = c.cabCity;
+      return cc
+        ? { attached: true, settled: c.cabCitySettled, triangles: cc.triangles, rearZ: cc.rearZ, culled: cc.mesh.perObjectFrustumCulled, blocks: cc.blocks.length }
+        : { attached: false, settled: c.cabCitySettled, triangles: 0, rearZ: 0, culled: false, blocks: 0 };
+    },
     cabSkylineLights(max = 240) {
-      const sky = stage.city?.cabSkyline;
-      if (!sky) return [];
+      const city = stage.city;
+      if (!city) return [];
+      if (city.cabCity) {
+        return city.cabCity.windowPoints(Math.min(120, max));
+      }
+      const sky = city.cabSkyline;
       sky.group.updateMatrixWorld(true);
       const p = new THREE.Vector3();
       return sky.lights.map((l) => {
@@ -5132,8 +5192,12 @@ if (TEST_HOOKS) {
       });
     },
     cabSkylineBlocks() {
-      const sky = stage.city?.cabSkyline;
-      if (!sky) return [];
+      const city = stage.city;
+      if (!city) return [];
+      if (city.cabCity) {
+        return city.cabCity.blocks.map((b) => ({ district: b.district, min: { ...b.min }, max: { ...b.max }, top: { ...b.top } }));
+      }
+      const sky = city.cabSkyline;
       sky.group.updateMatrixWorld(true);
       return sky.blocks.map((b) => {
         const box = new THREE.Box3().setFromObject(b.mesh);

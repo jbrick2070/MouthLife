@@ -187,6 +187,7 @@ export class RideWorld {
   private readonly rings: THREE.InstancedMesh;
   private readonly picture: THREE.Texture;
   private readonly pictureBitmap: ImageBitmap;
+  private readonly ownsPicture: boolean;
   private readonly rise = { value: 0 };
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -200,7 +201,7 @@ export class RideWorld {
   private lastRingsOpen = -1;
   private lastRingsClock = -1;
 
-  constructor(city: string, kit: RideKit) {
+  constructor(city: string, kit: RideKit & { texture?: THREE.Texture }) {
     const look = LOOKS[city];
     const basePlaces = RIDE_PLACES[city];
     if (!look || !basePlaces) throw new Error(`ride: ${city} has no ride yet`);
@@ -236,12 +237,18 @@ export class RideWorld {
 
     // The city, and the same city upside down under the water (far copies only).
     this.pictureBitmap = kit.picture;
-    this.picture = new THREE.Texture(kit.picture);
-    this.picture.colorSpace = THREE.SRGBColorSpace;
-    this.picture.flipY = false;
-    this.picture.premultiplyAlpha = false;
-    this.picture.anisotropy = 4;
-    this.picture.needsUpdate = true;
+    if (kit.texture) {
+      this.picture = kit.texture;
+      this.ownsPicture = false;
+    } else {
+      this.picture = new THREE.Texture(kit.picture);
+      this.picture.colorSpace = THREE.SRGBColorSpace;
+      this.picture.flipY = false;
+      this.picture.premultiplyAlpha = false;
+      this.picture.anisotropy = 4;
+      this.picture.needsUpdate = true;
+      this.ownsPicture = true;
+    }
     const pictureUniform = { uPicture: { value: this.picture } };
     const part = (name: string) => {
       const model = kit.models.get(name);
@@ -656,8 +663,10 @@ export class RideWorld {
       (mesh.material as THREE.Material).dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose();
     });
-    this.picture.dispose();
-    this.pictureBitmap.close?.();
+    if (this.ownsPicture) {
+      this.picture.dispose();
+      this.pictureBitmap.close?.();
+    }
     this.root.removeFromParent();
   }
 }

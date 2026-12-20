@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import type { WorldCartridge } from '../../engine/types';
 import type { Vec3 } from '../rig';
-import { CAB_SKYLINE_PLACE, tallestRoofs, type CabSkyline } from './cabSkyline';
+import { CAB_SKYLINE_PLACE, tallestRoofs, type SkylineRoof } from './cabSkyline';
 
 /**
  * The beacons: how many per district, at most in all (the halo batch's spare slots), their halo's radius
@@ -90,7 +90,7 @@ export const BARE_ANCHORS: ReadonlyArray<{ xShare: number; y: number; z: number 
 const D2R = Math.PI / 180;
 
 /** The beacons for a mounted city (pure): on its tallest roofs, or at the bare anchors without a drawing. Each blinks out of step with the next. */
-export function beaconAnchors(skyline: CabSkyline, cartridge: WorldCartridge): BeaconAnchor[] {
+export function beaconAnchors(skyline: { readonly roofs: readonly SkylineRoof[] }, cartridge: WorldCartridge): BeaconAnchor[] {
   const lift = BEACON.radius * BEACON.lift;
   const roofs = tallestRoofs(skyline.roofs, BEACON.perDistrict).slice(0, BEACON.max);
   const places = roofs.length > 0 ? roofs.map((r) => ({ x: r.x, y: r.y + lift, z: r.z })) : BARE_ANCHORS.map((a) => ({ x: a.xShare * cartridge.worldWidth, y: a.y, z: a.z }));
@@ -183,8 +183,8 @@ export const BEAM_CORNERS = 4;
 export const BEAM_CORNER_ALONG = [0, 0, 1, 1] as const;
 export const BEAM_CORNER_SIDE = [-1, 1, -1, 1] as const;
 
-/** The two searchlight beams for a city (on the board's width), one draw. */
-export function buildSearchlights(worldWidth: number): Searchlights {
+/** The two searchlight beams for a city (on the board's width), one draw. Optional `zShift` moves them behind a 3D street city. */
+export function buildSearchlights(worldWidth: number, zShift = 0): Searchlights {
   const n = BEAMS.length * BEAM_CORNERS;
   const positions = new Float32Array(n * 3);
   const axis = new Float32Array(n * 3);
@@ -202,7 +202,7 @@ export function buildSearchlights(worldWidth: number): Searchlights {
   // Two triangles per beam: foot left, foot right, tip left; tip left, foot right, tip right.
   geometry.setIndex(BEAMS.flatMap((_b, k) => [0, 1, 2, 2, 1, 3].map((c) => k * BEAM_CORNERS + c)));
   // Round everything a beam can sweep through.
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(worldWidth / 2, 12, -12), 80);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(worldWidth / 2, 12, -12 + zShift), 80);
   const material = new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(BEAM_LOOK.color) }, uAlpha: { value: BEAM_LOOK.alpha } },
     vertexShader: BEAM_VERT,
@@ -233,7 +233,7 @@ export function buildSearchlights(worldWidth: number): Searchlights {
           const i = (b * BEAM_CORNERS + k) * 3;
           positions[i] = at.x;
           positions[i + 1] = at.y;
-          positions[i + 2] = at.z;
+          positions[i + 2] = at.z + zShift;
           axis[i] = tip.x - foot.x;
           axis[i + 1] = tip.y - foot.y;
           axis[i + 2] = tip.z - foot.z;

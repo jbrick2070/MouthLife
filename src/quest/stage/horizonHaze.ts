@@ -20,7 +20,7 @@
 
 import * as THREE from 'three';
 import type { Vec3 } from '../rig';
-import { CAB_SKYLINE_PLACE, type CabSkyline } from './cabSkyline';
+import { CAB_SKYLINE_PLACE } from './cabSkyline';
 import { horizonGlow } from './skyLook';
 
 /**
@@ -164,8 +164,8 @@ export interface HorizonHaze {
   dispose(): void;
 }
 
-/** Builds the haze for a mounted city's cab skyline, in the city's horizon glow. */
-export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): HorizonHaze {
+/** Builds the haze for a mounted city's cab skyline (or 3D street city), in the city's horizon glow. */
+export function buildHorizonHaze(skyline: { readonly footFaces: HazeSource['footFaces'] }, skyHorizonHex: number): HorizonHaze {
   const src: HazeSource = { footFaces: skyline.footFaces, baseY: CAB_SKYLINE_PLACE.baseY };
   const glow = new THREE.Color(horizonGlow(skyHorizonHex));
   const material = new THREE.ShaderMaterial({
@@ -207,7 +207,7 @@ export function buildHorizonHaze(skyline: CabSkyline, skyHorizonHex: number): Ho
   geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
   if (index.length) geometry.setIndex(index);
   // Bounds round everything the strips can cover from any seat (they move every frame).
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(32, 10, CAB_SKYLINE_PLACE.backRowZ / 2), 200);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(32, 10, CAB_SKYLINE_PLACE.backRowZ / 2), 250);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'quest-horizon-haze';
   mesh.visible = false;

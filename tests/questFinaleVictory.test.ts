@@ -23,6 +23,28 @@ vi.mock('../src/quest/finale/rideKit', () => ({
     }
     return Promise.resolve(makeKit());
   },
+  acquireRideKit: (city: string) => {
+    if (rideKitMock.failNext) {
+      rideKitMock.failNext = false;
+      return Promise.reject(new Error('simulated rideKit compile failure'));
+    }
+    const makeKit = () => ({
+      city,
+      picture: { close: () => undefined },
+      texture: new THREE.Texture(),
+      models: new Map(),
+    });
+    if (rideKitMock.deferred) {
+      const d = rideKitMock.deferred;
+      return new Promise((res, rej) => {
+        d.resolve = () => res(makeKit());
+        d.reject = (err: Error) => rej(err);
+      });
+    }
+    return Promise.resolve(makeKit());
+  },
+  releaseRideKit: () => undefined,
+  markRideKitTexturesDirty: () => undefined,
 }));
 
 vi.mock('../src/quest/finale/RideWorld', () => ({
