@@ -12546,22 +12546,25 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
     });
     await xrFrames(page, 6);
 
-    const sampleGrid = async () =>
-      page.evaluate(() => {
-        const c = document.getElementById('quest-canvas');
-        if (!c) return null;
+    const sampleGrid = async () => {
+      const png = await page.screenshot({ type: 'png' });
+      return page.evaluate(async (b64) => {
+        const img = new Image();
+        img.src = `data:image/png;base64,${b64}`;
+        await img.decode();
         const off = document.createElement('canvas');
         off.width = 8;
         off.height = 8;
         const g = off.getContext('2d');
-        g.drawImage(c, 0, 0, 8, 8);
+        g.drawImage(img, 0, 0, 8, 8);
         const d = g.getImageData(0, 0, 8, 8).data;
         const lums = [];
         for (let i = 0; i < 64; i++) {
           lums.push(0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]);
         }
         return lums;
-      });
+      }, Buffer.from(png).toString('base64'));
+    };
 
     const measureMoment = async (name, trigger, durationMs, checkCityProgs = true) => {
       await trigger();
@@ -12570,6 +12573,7 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       let maxCalls = 0;
       let maxTris = 0;
       let maxProgs = 0;
+      let minMeanLum = Infinity;
       while (Date.now() - t0 < durationMs || samples.length < 3) {
         await xrFrames(page, 1);
         const snap = await q2(page, () => ({
@@ -12580,8 +12584,12 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         maxTris = Math.max(maxTris, snap.b.triangles);
         if (checkCityProgs && snap.stage === 'idle') maxProgs = Math.max(maxProgs, snap.b.programs);
         const g = await sampleGrid();
-        if (g) samples.push(g);
-        if (Date.now() - t0 > durationMs + 4000) break;
+        if (g) {
+          const mean = g.reduce((a, b) => a + b, 0) / g.length;
+          minMeanLum = Math.min(minMeanLum, mean);
+          samples.push(g);
+        }
+        if (Date.now() - t0 > durationMs + 6000) break;
       }
       const elapsedSec = Math.max(0.5, (Date.now() - t0) / 1000);
       let worstRev = 0;
@@ -12602,10 +12610,11 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       }
       const revPerSec = worstRev / elapsedSec;
       const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
+      const nonBlank = Number.isFinite(minMeanLum) && minMeanLum > 2.0;
       check(
         `${label}: ${name} stays within budget and <= 3 reversals/s`,
-        samples.length >= 3 && revPerSec <= 3.0 && budgetOk,
-        JSON.stringify({ samples: samples.length, elapsedSec: +elapsedSec.toFixed(2), worstRev, revPerSec: +revPerSec.toFixed(2), maxCalls, maxTris, maxProgs }),
+        samples.length >= 3 && nonBlank && revPerSec <= 3.0 && budgetOk,
+        JSON.stringify({ samples: samples.length, elapsedSec: +elapsedSec.toFixed(2), minMeanLum: +minMeanLum.toFixed(1), worstRev, revPerSec: +revPerSec.toFixed(2), maxCalls, maxTris, maxProgs }),
       );
     };
 

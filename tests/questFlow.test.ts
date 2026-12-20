@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FlowChain } from '../src/quest/flow';
+import { flowAudioWarmth, flowBubbleCount, FlowChain } from '../src/quest/flow';
 import { TUNING } from '../src/quest/tuning';
 
 describe('I3: Flow brushing chain', () => {
@@ -78,5 +78,17 @@ describe('I3: Flow brushing chain', () => {
     flow.step(TUNING.flowStepSec.value, true);
     expect(flow.length).toBe(1);
     expect(flow.longest).toBe(3);
+  });
+
+  it('suppresses bubbles and audio warmth under Reduce Motion while keeping count', () => {
+    const flow = new FlowChain();
+    const ev = flow.step(TUNING.flowStepSec.value, true);
+    expect(ev).toBe('grew');
+    expect(flow.length).toBe(1);
+    expect(flow.longest).toBe(1);
+    expect(flowBubbleCount(ev, false)).toBe(4);
+    expect(flowBubbleCount(ev, true)).toBe(0);
+    expect(flowAudioWarmth(flow.warmth01, false)).toBeGreaterThan(0);
+    expect(flowAudioWarmth(flow.warmth01, true)).toBe(0);
   });
 });

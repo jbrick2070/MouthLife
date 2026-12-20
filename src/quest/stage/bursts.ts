@@ -24,46 +24,73 @@ export const MOMENT_DURATION_SEC: Readonly<Record<MomentKind, number>> = {
 };
 
 export interface MomentLookState {
-  readonly active: boolean;
+  active: boolean;
   /** Normalized progress in [0, 1] across the moment's duration. */
-  readonly progress01: number;
+  progress01: number;
   /** Smooth envelope intensity in [0, 1] (single gentle rise and fall; never strobes). */
-  readonly intensity: number;
+  intensity: number;
   /** Block-by-block sweep position in [0, 1] (left to right) for `zoneSeal`; equals `progress01` otherwise. */
-  readonly sweep01: number;
+  sweep01: number;
   /** True when the calm Reduce Motion form is in effect. */
-  readonly calm: boolean;
+  calm: boolean;
 }
 
 /**
  * G5: Pure look curve for the four moments (`zoneSeal`, `cityWon`, `surge`, `dyeScan`).
  * Never flashes over 3 Hz — uses a single smooth ease-in/out curve (flat gentle fade under Reduce Motion).
+ * Pass `out` on hot per-frame paths to allocate zero objects.
  */
-export function momentLook(kind: MomentKind, ageSec: number, reducedMotion: boolean): MomentLookState {
+export function momentLook(
+  kind: MomentKind,
+  ageSec: number,
+  reducedMotion: boolean,
+  out?: MomentLookState,
+): MomentLookState {
+  const res = out ?? { active: false, progress01: 0, intensity: 0, sweep01: 0, calm: reducedMotion };
   const dur = MOMENT_DURATION_SEC[kind];
   if (!Number.isFinite(ageSec) || ageSec < 0 || ageSec >= dur) {
-    return { active: false, progress01: ageSec >= dur ? 1 : 0, intensity: 0, sweep01: ageSec >= dur ? 1 : 0, calm: reducedMotion };
+    res.active = false;
+    res.progress01 = ageSec >= dur ? 1 : 0;
+    res.intensity = 0;
+    res.sweep01 = res.progress01;
+    res.calm = reducedMotion;
+    return res;
   }
   const t = ageSec / dur;
   // Single smooth hump sin(pi * t) (0.5 Hz or slower, never reverses direction more than once).
   const hump = Math.sin(Math.PI * t);
   if (reducedMotion) {
-    const calmIntensity = kind === 'cityWon' ? 0.25 : 0.45 * (1 - t);
-    return { active: true, progress01: t, intensity: calmIntensity, sweep01: 0.5, calm: true };
+    res.active = true;
+    res.progress01 = t;
+    res.intensity = kind === 'cityWon' ? 0.25 : 0.45 * (1 - t);
+    res.sweep01 = 0.5;
+    res.calm = true;
+    return res;
   }
+  res.active = true;
+  res.progress01 = t;
+  res.calm = false;
   if (kind === 'zoneSeal') {
-    return { active: true, progress01: t, intensity: hump, sweep01: t, calm: false };
+    res.intensity = hump;
+    res.sweep01 = t;
+    return res;
   }
   if (kind === 'cityWon') {
     // Still breath: quiet gentle hold that eases cleanly to 0 before take-off.
-    return { active: true, progress01: t, intensity: 0.35 * (1 - t * t), sweep01: t, calm: false };
+    res.intensity = 0.35 * (1 - t * t);
+    res.sweep01 = t;
+    return res;
   }
   if (kind === 'dyeScan') {
     // Smooth fade-out after initial reveal (no hard snap-off).
-    return { active: true, progress01: t, intensity: (1 - t) * (1 - t * 0.35), sweep01: t, calm: false };
+    res.intensity = (1 - t) * (1 - t * 0.35);
+    res.sweep01 = t;
+    return res;
   }
   // surge
-  return { active: true, progress01: t, intensity: hump, sweep01: t, calm: false };
+  res.intensity = hump;
+  res.sweep01 = t;
+  return res;
 }
 
 /**

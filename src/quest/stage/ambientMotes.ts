@@ -193,7 +193,7 @@ export class AmbientMotes {
   }
 
   /** Bubbles from a cell scrubbed clean at (x, groundY, z), born now (cartridge units). */
-  bubblesAt(x: number, groundY: number, z: number, nowSec: number, metresPerUnit: number, count = BUBBLE.perPop): void {
+  bubblesAt(x: number, groundY: number, z: number, nowSec: number, metresPerUnit: number, count: number = BUBBLE.perPop): void {
     if (!this.points.visible) return;
     const n = Math.max(0, Math.min(BUBBLE_SLOTS, Math.round(count)));
     if (n === 0) return;

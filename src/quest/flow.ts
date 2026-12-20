@@ -7,6 +7,16 @@ import { TUNING } from './tuning';
 
 export type FlowEvent = 'grew' | 'ended' | null;
 
+/** Pure zero-alloc decision: bubble count to pop on a Flow step (0 under Reduce Motion). */
+export function flowBubbleCount(event: FlowEvent, reducedMotion: boolean): number {
+  return !reducedMotion && event === 'grew' ? 4 : 0;
+}
+
+/** Pure zero-alloc decision: music warmth level to forward (0 under Reduce Motion). */
+export function flowAudioWarmth(warmth01: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : warmth01;
+}
+
 export class FlowChain {
   private len = 0;
   private best = 0;

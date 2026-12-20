@@ -160,7 +160,7 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
-import { FlowChain } from './flow';
+import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
@@ -3537,15 +3537,12 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
   const newlyCleaned = cabAudio.afterStep(audioStepScratch);
   // I3: quiet Flow brushing chain (never affects score; bubbles & warmth paused under Reduce Motion).
   const flowEvent = flowChain.step(dt, newlyCleaned > 0);
-  if (!reducedMotion) {
-    if (flowEvent === 'grew') {
-      const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
-      stage.motes.bubblesAt(session.probePos.x, groundY, session.probePos.z, renderNowSec, Math.max(0.01, cab.metresPerUnit), 4);
-    }
-    cabAudio.setFlowWarmth(flowChain.warmth01);
-  } else {
-    cabAudio.setFlowWarmth(0);
+  const flowBubbles = flowBubbleCount(flowEvent, reducedMotion);
+  if (flowBubbles > 0) {
+    const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
+    stage.motes.bubblesAt(session.probePos.x, groundY, session.probePos.z, renderNowSec, Math.max(0.01, cab.metresPerUnit), flowBubbles);
   }
+  cabAudio.setFlowWarmth(flowAudioWarmth(flowChain.warmth01, reducedMotion));
   // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
   if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotion)) {
     const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);

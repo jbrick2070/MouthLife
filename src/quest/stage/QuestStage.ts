@@ -34,7 +34,7 @@ import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { playableBounds, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
-import { momentLook, moundPopBurst, wireBursts } from './bursts';
+import { momentLook, MOMENT_DURATION_SEC, moundPopBurst, wireBursts, type MomentLookState } from './bursts';
 import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
@@ -223,6 +223,7 @@ export class QuestStage {
   private readonly sealAges: number[] = [-1, -1, -1, -1];
   private readonly sealRawAges: number[] = [-1, -1, -1, -1];
   private readonly boostedDialColors: THREE.Color[] = [];
+  private readonly momentScratch: MomentLookState = { active: false, progress01: 0, intensity: 0, sweep01: 0, calm: false };
   private districtBounds: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private readonly fallbackSeat = { x: 0, z: 0, heading: 0 };
   private readonly cueScratch = { start: 0, density: 0 };
@@ -1056,8 +1057,8 @@ export class QuestStage {
       seen.length = 0;
       for (let i = 0; i < 4; i++) {
         const rawAge = rawAges[i];
-        if (rawAge < 0) continue;
-        const look = momentLook('zoneSeal', rawAge, reducedMotion);
+        if (rawAge < 0 || rawAge >= MOMENT_DURATION_SEC.zoneSeal) continue;
+        const look = momentLook('zoneSeal', rawAge, reducedMotion, this.momentScratch);
         if (!look.active) continue;
         for (let st = 0; st < steps; st++) {
           const d = dials[i * steps + st];
