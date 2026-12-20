@@ -69,6 +69,7 @@ import {
   type HandPref,
   type LanguagePref,
   type QualityPref,
+  type ReachPref,
   type QuestComfortPrefs,
   type SpeedPref,
   type TextSizePref,
@@ -157,6 +158,10 @@ import {
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
+import { HomeWorld } from './places/HomeWorld';
+import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
+import { startOverrideFromSearch } from './places/startPlace';
+import { TableHandBar, type TableHandButtonId } from './panel/TableHandBar';
 import { RIDE_COMFORT } from './finale/ridePath';
 import { keepForOffline, OFFLINE_TEXT, type OfflineState } from './offline';
 import { countAlloc, startAllocProbe, stopAllocProbe, type AllocProbeResult } from './allocCount';
@@ -661,6 +666,20 @@ export interface QuestTestHook {
     toolPrimary: boolean;
     toolTurnAxis: number;
     gapOffered: boolean;
+  };
+  /** H2: read-only Home in orbit and table hand bar state (dev/test builds only). */
+  readonly homeState: {
+    active: boolean;
+    selectedWorldId: string;
+    pinCount: number;
+    globeDistanceM: number;
+    hasRoomProps: boolean;
+    minPinSpacingM: number;
+    reach: ReachPref;
+    sparkleLitCount: number;
+    pins: Record<string, Vec3>;
+    buttons: Record<string, Vec3 | null>;
+    tableHandBar: { visible: boolean; pause: Vec3 | null; cab: Vec3 | null };
   };
 }
 
@@ -1435,6 +1454,25 @@ const firstRunPauseHint = new FirstRunPauseHint();
 let finaleKeyB = false;
 let finaleKeyX = false;
 let finaleNeedsRecenter = false;
+let homeNeedsRecenter = false;
+let enteredVrOnce = false;
+let prevTableHandSelect = false;
+let prevTableHandTipBtn: TableHandButtonId | null = null;
+const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
+const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
+const emptyHomeTips: ReadonlyArray<Vec3> = [];
+const tableBarLocalViewerPos = new THREE.Vector3();
+const tableBarViewerScratch = { x: 0, y: 0, z: 0, yaw: 0 };
+const homeStepCtxScratch: { -readonly [K in keyof Parameters<HomeWorld['step']>[0]]: Parameters<HomeWorld['step']>[0][K] } = {
+  dt: 0,
+  presenting: false,
+  viewer: null,
+  rays: emptyHomeRays,
+  selectPressed: false,
+  handTips: emptyHomeTips,
+  stickX: 0,
+  confirmPressed: false,
+};
 const overlayCityInfoScratch: { id: string; title?: string; museumMode: boolean } = { id: '', title: undefined, museumMode: false };
 const overlayStepLevelsScratch = { a: false, b: false, x: false, y: false, trigger: false, stickY: 0, stickX: 0 };
 const overlayStepInputScratch: OverlayStepInput = {
@@ -1453,7 +1491,7 @@ function syncPause(): void {
   // An ending is watched, not played: it runs on while the controllers are down.
   const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
   const settingsPaused = overlay.isSettingsPaused;
-  const paused = systemPaused || settingsPaused;
+  const paused = systemPaused || settingsPaused || homeWorld.isActive;
   clock.setPaused(paused);
   finaleSession.setPaused(paused);
   if (paused) {
@@ -1797,6 +1835,15 @@ const overlay = new OverlayController({
     lastCoachStep = null;
     if (coachGhostGlove) coachGhostGlove.visible = false;
   },
+  canGoHome: () => true,
+  goHome: () => openHome(hasUnfinishedRun()),
+  returnToHome: () => {
+    if (!homeWorld.isActive) {
+      openHome(hasUnfinishedRun());
+    } else {
+      attachOverlayToActiveView();
+    }
+  },
   getControlNames: () => activeControlNames(),
   onPauseOpened: () => {
     firstRunPauseHint.dismiss();
@@ -1871,6 +1918,58 @@ const finaleSession = new FinaleSession({
     syncEndingControl();
   },
 });
+const tableHandBar = new TableHandBar(renderer.capabilities.getMaxAnisotropy());
+room.add(tableHandBar.mesh);
+function hasUnfinishedRun(): boolean {
+  return Boolean(stage.city && stage.city.session.isRunning() && run.report === null && stage.city.session.getElapsedSec() > 0);
+}
+const homeWorld = new HomeWorld({
+  place: placeSession,
+  paint: shell.paint,
+  getSave: () => saves.getSave(),
+  getFinishes: () => questMolarFinishes(saves.getSave()),
+  getReach: () => comfortPrefs.reach,
+  isReducedMotion: () => reducedMotion,
+  isPassthrough: () => state.mode === 'immersive-ar',
+  onTravel: (worldId) => {
+    homeWorld.exit();
+    applyRig();
+    recenterFade.trigger();
+    showCity(worldId);
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  },
+  onOpenSettings: () => {
+    overlay.openSettings(0.25, true, 'home');
+  },
+  onOpenResults: () => {
+    overlay.openCitySelector('home');
+    attachOverlayToActiveView();
+  },
+  onContinue: () => {
+    homeWorld.exit();
+    applyRig();
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  },
+  pulseUiTap: () => {
+    haptics.pulseUiTap();
+    cockpitSound.tick();
+  },
+  maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+});
+function openHome(unfinished = hasUnfinishedRun()): boolean {
+  if (finaleSession.isActive) finaleSession.exit();
+  tableHandBar.setVisible(false);
+  const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
+  if (ok) {
+    homeNeedsRecenter = renderer.xr.isPresenting;
+    syncPause();
+    pointerRays.hide();
+    panelClock = PANEL_REFRESH_SEC;
+  }
+  return ok;
+}
 shell.setGlass(comfortPrefs.glass);
 const cab = {
   metresPerUnit: CAB_METRES_PER_UNIT,
@@ -2059,6 +2158,7 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
   saveComfortPrefs(comfortPrefs);
   syncComfortControls();
+  if (overlay.isOpen) attachOverlayToActiveView();
   panelClock = PANEL_REFRESH_SEC;
   if (comfortPrefs.language !== prevLang) {
     void setVrLanguage(comfortPrefs.language);
@@ -2143,8 +2243,10 @@ function currentOverlayPlacement(): { x: number; y: number; z: number } {
 
 function attachOverlayToActiveView(): void {
   cardReachLeaveTimer.sec = 0;
-  if (viewSwitch.view === 'cab') {
-    overlayCard.attachToCab(cabFrame, handsActiveIn(lastRouted));
+  if (homeWorld.isActive && homeWorld.activeScene) {
+    overlayCard.attachToHome(homeWorld.anchorObject, reachDistanceM(comfortPrefs.reach, 0.72));
+  } else if (viewSwitch.view === 'cab') {
+    overlayCard.attachToCab(cabFrame, handsActiveIn(lastRouted), comfortPrefs.reach);
   } else {
     overlayCard.attachToRoom(room, currentOverlayPlacement());
   }
@@ -2164,6 +2266,7 @@ function rebuildVictoryModel(): VictoryViewModel | null {
     questMolarFinishes(saves.getSave()),
     true,
     activeControlNames(),
+    true,
   );
 }
 
@@ -2474,6 +2577,13 @@ async function startSession(mode: QuestMode): Promise<void> {
       attachReferenceSpace(renderer.xr.getReferenceSpace());
       life.onSessionReady();
       syncControllerPresence(started);
+      if (!enteredVrOnce) {
+        enteredVrOnce = true;
+        const skipHome = TEST_HOOKS && startOverrideFromSearch(window.location.search) === 'city';
+        if (!skipHome && !finaleSession.isActive && !hasUnfinishedRun()) {
+          openHome(false);
+        }
+      }
       syncPause();
       // The session's own target and cameras now exist: warm the city against them.
       startPrewarm();
@@ -2520,9 +2630,14 @@ function onSessionEnd(ended?: XRSession): void {
   clock.restart();
   rigHeight = 0;
   finaleNeedsRecenter = false;
+  homeNeedsRecenter = false;
+  tableHandBar.setVisible(false);
   // Back in the preview, the cab's and table's calibration return to preview defaults (cab.heading kept).
   if (finaleSession.isActive) {
     finaleSession.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
+  }
+  if (homeWorld.isActive) {
+    homeWorld.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
   }
   const abortedTransition = cityTransition.isActive;
   cityTransition.reset();
@@ -2589,7 +2704,10 @@ function showCity(id: string): void {
 
 function mountChoice(choice: (typeof CITIES)[number]): void {
   finaleNeedsRecenter = false;
+  homeNeedsRecenter = false;
   finaleSession.exit();
+  homeWorld.exit();
+  tableHandBar.setVisible(false);
   let city: MountedCity;
   try {
     stage.stageLook = stageLook;
@@ -2925,6 +3043,7 @@ function startPrewarm(): void {
       wristPanel.canvasTexture,
       panel.canvasTexture,
       overlayCard.canvasTexture,
+      tableHandBar.canvasTexture,
       pointerRays.fadeTexture,
       WHITE_MAP,
       ...(film ? [film] : []),
@@ -3315,6 +3434,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   const jsStartMs = TEST_HOOKS ? performance.now() : 0;
   let frameThrew = TEST_HOOKS;
   let finaleOwnsRender = false;
+  let homeOwnsRender = false;
   try {
   // Pump MusicSequencer directly from the unthrottled 72 Hz WebXR frame loop so Chromium's hidden-tab
   // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
@@ -3361,7 +3481,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
     const calibPending = presenting && (inCab ? cab.needsCalib : tablePose.needsCalib);
-    const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !cityTransition.isActive && !(presenting && life.isAway));
+    const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !homeWorld.isActive && !cityTransition.isActive && !(presenting && life.isAway));
     let headRefForHands: Vec3 | null = null;
     if (viewer) {
       const vm = viewer.pose.transform.matrix;
@@ -3920,11 +4040,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
-    // D3: Place cab cards at fingertip reach (0.65 m) when hands are in use, holding across brief tracking flicker.
-    if (inCab && overlay.isOpen && !finaleSession.isActive) {
+    // D3: Place cab cards at fingertip reach (0.65 m, or 0.5 m when Reach=near) when hands are in use.
+    if (inCab && overlay.isOpen && !finaleSession.isActive && !homeWorld.isActive) {
       const wantReach = stepCabCardReach(overlayCard.isCabReachMode, handsActiveIn(routed), rawDt, cardReachLeaveTimer);
       if (overlayCard.isCabReachMode !== wantReach) {
-        overlayCard.attachToCab(cabFrame, wantReach);
+        overlayCard.attachToCab(cabFrame, wantReach, comfortPrefs.reach);
       }
     } else {
       cardReachLeaveTimer.sec = 0;
@@ -4045,18 +4165,106 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepInputScratch.ray = cardRay;
     overlay.step(overlayStepInputScratch);
 
+    // H2: Home in orbit (runs after finale check, pauses gameplay, yields input to overlay cards when open).
+    if (homeWorld.isActive) {
+      if (homeNeedsRecenter && pads.viewer) {
+        homeWorld.recenter(pads.viewer);
+        homeNeedsRecenter = false;
+      }
+      homeHandTipsScratch.length = 0;
+      if (!overlay.isOpen) {
+        if (hasLeftPokeTip) homeHandTipsScratch.push(pokeWorldTipLeft);
+        if (hasRightPokeTip) homeHandTipsScratch.push(pokeWorldTipRight);
+      }
+      homeStepCtxScratch.dt = rawDt;
+      homeStepCtxScratch.presenting = presenting;
+      homeStepCtxScratch.viewer = pads.viewer;
+      homeStepCtxScratch.rays = overlay.isOpen ? emptyHomeRays : routed.rays;
+      homeStepCtxScratch.selectPressed =
+        !overlay.isOpen &&
+        (buttonDown(routed.tool, XR_BUTTON.trigger) ||
+          buttonDown(routed.drive, XR_BUTTON.trigger) ||
+          routed.handSelect);
+      homeStepCtxScratch.handTips = overlay.isOpen ? emptyHomeTips : homeHandTipsScratch;
+      homeStepCtxScratch.stickX = overlay.isOpen
+        ? 0
+        : Math.abs(routed.drive?.axes[2] ?? 0) >= Math.abs(routed.tool?.axes[2] ?? 0)
+          ? (routed.drive?.axes[2] ?? 0)
+          : (routed.tool?.axes[2] ?? 0);
+      homeStepCtxScratch.confirmPressed =
+        !overlay.isOpen && buttonDown(routed.tool, XR_BUTTON.primary);
+      homeOwnsRender = homeWorld.step(homeStepCtxScratch);
+      tableHandBar.setVisible(false);
+      prevTableHandSelect = false;
+      prevTableHandTipBtn = null;
+    } else {
+      const showTableHandBar =
+        !inCab && !finaleSession.isActive && !overlay.isOpen && presenting && !presentingAway && handsActiveIn(routed);
+      tableHandBar.setVisible(showTableHandBar);
+      if (showTableHandBar) {
+        if (pads.viewer) {
+          room.updateWorldMatrix(true, false);
+          room.worldToLocal(tableBarLocalViewerPos.set(pads.viewer.x, pads.viewer.y, pads.viewer.z));
+          tableBarViewerScratch.x = tableBarLocalViewerPos.x;
+          tableBarViewerScratch.y = tableBarLocalViewerPos.y;
+          tableBarViewerScratch.z = tableBarLocalViewerPos.z;
+          tableBarViewerScratch.yaw = pads.viewer.yaw - tablePose.calib.yaw;
+          tableHandBar.place(tableBarViewerScratch, reachDistanceM(comfortPrefs.reach, 0.55));
+        }
+        let barHover: TableHandButtonId | null = null;
+        for (let i = 0; i < routed.rays.length; i++) {
+          const hit = tableHandBar.hitTestRay(routed.rays[i]);
+          if (hit) {
+            barHover = hit;
+            break;
+          }
+        }
+        const tipHit =
+          (hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null) ??
+          (hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null);
+        tableHandBar.paint(tipHit ?? barHover);
+        const selRising = routed.handSelect && !prevTableHandSelect;
+        prevTableHandSelect = routed.handSelect;
+        let activate: TableHandButtonId | null = null;
+        if (tipHit && tipHit !== prevTableHandTipBtn) activate = tipHit;
+        else if (selRising && barHover) activate = barHover;
+        prevTableHandTipBtn = tipHit;
+        if (activate === 'pause') {
+          haptics.pulseUiTap();
+          cockpitSound.tick();
+          overlay.openPause(0.25, true);
+        } else if (activate === 'cab') {
+          haptics.pulseUiTap();
+          cockpitSound.tick();
+          if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
+            input.holdUntilNeutral();
+            inputRouter.releaseLatches();
+            gestures.reset();
+            flossStrand.hide();
+          }
+        }
+      } else {
+        prevTableHandSelect = false;
+        prevTableHandTipBtn = null;
+      }
+    }
+
     const inSanctuary = finaleOwnsRender && finaleSession.stage === 'sanctuary';
     pointerFramePresenting = presenting;
     pointerFrameAway = presentingAway;
     pointerStepScratch.rays = routed.rays;
     pointerStepScratch.modality = routed.modality;
     pointerStepScratch.leadingHand = inputRouter.leadingHand;
-    pointerStepScratch.canPoint = overlay.isOpen;
+    pointerStepScratch.canPoint = overlay.isOpen || homeWorld.isActive;
     pointerStepScratch.inFlight = finaleSession.stage === 'curtain' || finaleSession.stage === 'playing';
     pointerStepScratch.away = presentingAway;
     pointerStepScratch.worldUnitsPerMetre = Math.max(1e-4, rig.scale.x);
     pointerStepScratch.renderOrder = overlayCard.mesh.renderOrder + 1;
-    pointerStepScratch.hostScene = inSanctuary && finaleSession.activeScene ? finaleSession.activeScene : scene;
+    pointerStepScratch.hostScene = homeOwnsRender && homeWorld.activeScene
+      ? homeWorld.activeScene
+      : inSanctuary && finaleSession.activeScene
+        ? finaleSession.activeScene
+        : scene;
     pointerRays.step(pointerStepScratch);
   } else {
     pointerRays.hide();
@@ -4076,6 +4284,23 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   if (switched) applyView(switched, true);
   if (city) city.session.beginRenderInterpolation(alpha);
   try {
+    const homeScene = homeOwnsRender ? homeWorld.activeScene : null;
+    if (homeScene) {
+      cockpitSound.setHumAllowed(false);
+      if (presenting) {
+        state.xrFrames++;
+        renderer.render(homeScene, xrCamera);
+        state.xrViews = renderer.xr.getCamera().cameras.length;
+        counts.xr = renderer.info.render.calls;
+        counts.xrTris = renderer.info.render.triangles;
+      } else {
+        state.frames++;
+        renderer.render(homeScene, homeWorld.activePreviewCamera);
+        counts.preview = renderer.info.render.calls;
+      }
+      if (TEST_HOOKS) frameThrew = false;
+      return;
+    }
     const finaleScene = finaleOwnsRender ? finaleSession.activeScene : null;
     if (TEST_HOOKS && extraBudgetGroup) {
       const hostScene = finaleScene ?? scene;
@@ -4446,7 +4671,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         overlay.mode === 'cities' ||
         (!presenting && testFrameTimer.isInXrRun);
       const cityKey = stage.city?.cartridge.id ?? 'city';
-      const sceneName = finaleOwnsRender
+      const sceneName = homeOwnsRender
+        ? 'home'
+        : finaleOwnsRender
         ? finaleSession.stage === 'playing'
           ? finaleSession.progress.part === 'ending'
             ? 'ending'
@@ -6339,6 +6566,41 @@ if (TEST_HOOKS) {
         toolPrimary: Boolean(lastRouted.tool?.buttons[XR_BUTTON.primary]?.pressed),
         toolTurnAxis: lastRouted.tool?.axes[2] ?? 0,
         gapOffered: lastGapOffered,
+      };
+    },
+    get homeState() {
+      const pins: Record<string, Vec3> = {};
+      const pinList: Array<{ worldId: string; hostId: string; title: string; cityName: string; kind: 'earth' | 'station' | 'rescue'; accentHex: string; latDeg: number; lonDeg: number; pos: Vec3 }> = [];
+      for (const id of [...QUEST_CAMPAIGN_WORLD_IDS, 'pulp_rescue']) {
+        const pt = homeWorld.pinWorldCentre(id);
+        if (pt) {
+          pins[id] = pt;
+          pinList.push({ worldId: id, hostId: id, title: id, cityName: id, kind: id === 'world_5' ? 'station' : id === 'pulp_rescue' ? 'rescue' : 'earth', accentHex: '#fff', latDeg: 0, lonDeg: 0, pos: pt });
+        }
+      }
+      const buttons: Record<string, Vec3 | null> = {
+        travel: homeWorld.cardButtonWorldCentre('travel'),
+        settings: homeWorld.cardButtonWorldCentre('settings'),
+        results: homeWorld.cardButtonWorldCentre('results'),
+        continue: homeWorld.cardButtonWorldCentre('continue'),
+        replay: homeWorld.cardButtonWorldCentre('replay'),
+      };
+      return {
+        active: homeWorld.isActive,
+        selectedWorldId: homeWorld.selectedWorldId,
+        pinCount: homeWorld.pinCount,
+        globeDistanceM: homeWorld.globeDistanceM,
+        hasRoomProps: homeWorld.hasRoomProps,
+        minPinSpacingM: pinList.length >= 2 ? minPinDistanceM(pinList) : HOME_MIN_PIN_SPACING_M,
+        reach: comfortPrefs.reach,
+        sparkleLitCount: sparkleLit(questMolarFinishes(saves.getSave())).filter((c) => c.lit).length,
+        pins,
+        buttons,
+        tableHandBar: {
+          visible: tableHandBar.mesh.visible,
+          pause: tableHandBar.buttonWorldCentre('pause'),
+          cab: tableHandBar.buttonWorldCentre('cab'),
+        },
       };
     },
   });

@@ -21,6 +21,7 @@ export type FullSpeedPref = 'hold' | 'toggle';
 export type TextSizePref = 1 | 1.2 | 1.4;
 export type LanguagePref = 'auto' | CoachLanguage;
 export type QualityPref = 'standard' | 'high';
+export type ReachPref = 'normal' | 'near';
 /** The ending as a first-person flight, or as still views joined by blinks. */
 export type FinaleViewMode = 'lookouts' | 'ride';
 
@@ -42,6 +43,7 @@ export interface QuestComfortPrefs {
   mono: boolean;
   language: LanguagePref;
   quality: QualityPref;
+  reach: ReachPref;
   seatHeightM: number;
 }
 
@@ -68,6 +70,7 @@ export const DEFAULT_COMFORT_PREFS: Readonly<QuestComfortPrefs> = {
   mono: false,
   language: 'auto',
   quality: 'standard',
+  reach: 'normal',
   seatHeightM: 0,
 };
 
@@ -122,6 +125,8 @@ export function sanitizeComfortPrefs(raw: unknown): QuestComfortPrefs {
       : DEFAULT_COMFORT_PREFS.language;
   const quality: QualityPref =
     r.quality === 'standard' || r.quality === 'high' ? r.quality : DEFAULT_COMFORT_PREFS.quality;
+  const reach: ReachPref =
+    r.reach === 'normal' || r.reach === 'near' ? r.reach : DEFAULT_COMFORT_PREFS.reach;
   const seatHeightM = sanitizeSeatHeightM(r.seatHeightM);
 
   return {
@@ -139,6 +144,7 @@ export function sanitizeComfortPrefs(raw: unknown): QuestComfortPrefs {
     mono,
     language,
     quality,
+    reach,
     seatHeightM,
   };
 }
@@ -201,6 +207,14 @@ export function cycleLanguagePref(lang: LanguagePref): LanguagePref {
 
 export function cycleQualityPref(quality: QualityPref): QualityPref {
   return quality === 'standard' ? 'high' : 'standard';
+}
+
+export function cycleReachPref(reach: ReachPref): ReachPref {
+  return reach === 'normal' ? 'near' : 'normal';
+}
+
+export function reachPrefLabel(reach: ReachPref): string {
+  return reach === 'near' ? 'Near' : 'Normal';
 }
 
 export function cycleSeatHeightM(currentM: number): number {

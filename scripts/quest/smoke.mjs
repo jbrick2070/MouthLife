@@ -117,7 +117,7 @@ const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', ...(ON_GPU ? ['
  * rounds stay there too: the GPU's quick frames catch fewer effects alive at once, and read a peak up to
  * ten calls too low.
  */
-const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life', 'G3'].map((s) => `cab:${s}`)]);
+const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'home', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life', 'G3'].map((s) => `cab:${s}`)]);
 /** Rounds timed by the wall clock that a shared machine spoils: they run last, one at a time, in software with every core. */
 const ALONE_ROUNDS = new Set(['cab:comfort']);
 const VIEWPORT = { width: 960, height: 600 };
@@ -215,7 +215,11 @@ function INSTALL_IWER() {
 }
 
 /** Opens a page that records every console error, page error and off-device request. */
-async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false } = {}) {
+async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false, home = false } = {}) {
+  // H2: non-Home test rounds append ?start=city so they start directly in the city; release builds ignore ?start.
+  if (RUN !== 'dist' && !home && !/[?&]start=/.test(url)) {
+    url = `${url}${url.includes('?') ? '&' : '?'}start=city`;
+  }
   // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: 'block', reducedMotion: still ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
@@ -2060,7 +2064,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -12355,6 +12359,84 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       enteredFlight && tookOff && stillPlayingAfterLaunchHold && Boolean(viewsPt) && viewToggled && Boolean(skipPt) && skipped,
       JSON.stringify({ enteredFlight, tookOff, stillPlayingAfterLaunchHold, viewsPt: Boolean(viewsPt), viewToggled, skipPt: Boolean(skipPt), skipped }),
     );
+    // H2: bare-hand table view shows TableHandBar ("Pause" and "Back to cab").
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0);
+    });
+    // Exit sanctuary to Map Room via Victory -> More -> Map Room (or direct view toggle).
+    await xrFrames(page, 18);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.primaryInputMode = 'controller';
+      window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1);
+    });
+    await xrFrames(page, 4);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0);
+    });
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle', null, `${label}: back in city after flight`, 6000);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('x-button', 1);
+    });
+    await xrFrames(page, 4);
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('x-button', 0);
+    });
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.view === 'table', null, `${label}: switches to table view`, 6000);
+    await q2(page, () => {
+      const d = window.__MOUTHLIFE_IWER__;
+      d.primaryInputMode = 'hand';
+      d.hands.left.poseId = 'open';
+      d.hands.right.poseId = 'point';
+      d.hands.right.setPinchValueImmediate(0);
+      d.hands.left.position.set(-0.2, 1.35, -0.35);
+      d.hands.right.position.set(0.25, 1.35, -0.35);
+    });
+    await xrFrames(page, 8);
+    const barShown = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.homeState?.tableHandBar?.visible === true,
+      null,
+      `${label}: H2 table hand bar visible in bare hands`,
+      5000,
+    );
+    let tablePauseOk = false;
+    let tableCabOk = false;
+    const pausePt = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.tableHandBar.pause);
+    if (pausePt) {
+      await aimRightHandAt(pausePt);
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1));
+      tablePauseOk = await waitFor(
+        page,
+        () => window.__MOUTHLIFE_QUEST__?.overlay?.mode === 'pause',
+        null,
+        `${label}: H2 table hand bar Pause opens Pause`,
+        4000,
+      );
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+      await xrFrames(page, 6);
+      await page.keyboard.press('Escape');
+      await xrFrames(page, 6);
+    }
+    const cabPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.tableHandBar.cab);
+    if (cabPt) {
+      await aimRightHandAt(cabPt);
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1));
+      tableCabOk = await waitFor(
+        page,
+        () => window.__MOUTHLIFE_QUEST__?.view === 'cab',
+        null,
+        `${label}: H2 table hand bar Back to cab switches to cab`,
+        5000,
+      );
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+    }
+    check(
+      `${label}: H2 bare-hand table bar shows Pause and Back to cab and activates both`,
+      barShown && tablePauseOk && tableCabOk,
+      JSON.stringify({ barShown, tablePauseOk, tableCabOk }),
+    );
     checkClean(label, errors, offDevice);
   } finally {
     await ctx.close();
@@ -12440,6 +12522,190 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
   }
 }
 
+async function homeRound(browser, url, label, { injectIwer = false } = {}) {
+  const target = injectIwer ? url : `${url}?iwer=1`;
+  const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer, home: true });
+  try {
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    await page.locator('#quest-enter-vr').click();
+    const enteredHome = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.mode === 'immersive-vr' && window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__?.xrFrames >= 6,
+      null,
+      `${label}: entering VR opens Home in orbit`,
+      20000,
+    );
+    const propsLoaded = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true,
+      null,
+      `${label}: Home Meshy room props loaded`,
+      12000,
+    );
+    await xrFrames(page, 6);
+    const homeSnap = await q2(page, () => ({
+      home: window.__MOUTHLIFE_QUEST__.homeState,
+      budget: window.__MOUTHLIFE_QUEST__.drawBudget,
+    }));
+    await shoot(page, 'h2-home-orbit');
+    check(
+      `${label}: Home opens with 6 pins >= 7 cm apart, room props, <= 110 calls, <= 250k tris, <= 54 programs`,
+      enteredHome &&
+        propsLoaded &&
+        homeSnap.home.pinCount === 6 &&
+        homeSnap.home.minPinSpacingM >= 0.07 &&
+        homeSnap.budget.calls <= 110 &&
+        homeSnap.budget.triangles <= 250000 &&
+        homeSnap.budget.programs <= 54,
+      JSON.stringify({ home: { pinCount: homeSnap.home.pinCount, minPinSpacingM: homeSnap.home.minPinSpacingM, hasRoomProps: homeSnap.home.hasRoomProps }, budget: homeSnap.budget }),
+    );
+
+    const aimCtrlAt = async (pt) => {
+      await q2(page, (targetPt) => {
+        const d = window.__MOUTHLIFE_IWER__;
+        const hx = 0.0;
+        const hy = 1.45;
+        const hz = -0.05;
+        d.primaryInputMode = 'controller';
+        d.controllers.right.position.set(hx, hy, hz);
+        const dx = targetPt.x - hx;
+        const dy = targetPt.y - hy;
+        const dz = targetPt.z - hz;
+        const yaw = Math.atan2(-dx, -dz);
+        const pitch = Math.atan2(dy, Math.max(1e-6, Math.hypot(dx, dz)));
+        const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
+        const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
+        d.controllers.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
+      }, pt);
+    };
+    const triggerCtrl = async () => {
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 0));
+      await xrFrames(page, 4);
+    };
+    const openHomeFromPause = async () => {
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
+      const paused = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.overlay?.mode === 'pause', null, `${label}: Pause opened`, 5000);
+      if (!paused) return false;
+      await page.waitForTimeout(350);
+      const ok = await q2(page, () => {
+        const d = window.__MOUTHLIFE_IWER__;
+        const q = window.__MOUTHLIFE_QUEST__;
+        const btns = q.overlay.buttons ?? [];
+        const idx = btns.findIndex((b) => String(b).toLowerCase().includes('home'));
+        if (idx < 0) return false;
+        d.controllers.right.updateButtonValue('a-button', 0);
+        return idx;
+      });
+      if (ok === false) return false;
+      for (let step = 0; step < ok; step++) {
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxisValue('thumbstick', 1, 1));
+        await xrFrames(page, 6);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxisValue('thumbstick', 1, 0));
+        await xrFrames(page, 4);
+      }
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1));
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0));
+      return waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Pause -> Home`, 6000);
+    };
+
+    // Reach every city via controller ray+trigger and return via Pause -> Home.
+    const reached = [];
+    for (const cid of ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue']) {
+      const pt = await q2(page, (id) => window.__MOUTHLIFE_QUEST__.homeState.pins[id] ?? null, cid);
+      if (!pt) {
+        reached.push({ cid, ok: false, reason: 'missing pin' });
+        continue;
+      }
+      await aimCtrlAt(pt);
+      await triggerCtrl();
+      const arrived = await waitFor(
+        page,
+        (id) => window.__MOUTHLIFE_QUEST__?.homeState?.active === false && window.__MOUTHLIFE_QUEST__?.cityId === id,
+        cid,
+        `${label}: travel to ${cid}`,
+        8000,
+      );
+      reached.push({ cid, ok: arrived });
+      await xrFrames(page, 6);
+      await openHomeFromPause();
+    }
+    check(
+      `${label}: every city (5 campaign + pulp_rescue) reachable by controller ray and returns via Pause -> Home`,
+      reached.every((r) => r.ok),
+      JSON.stringify(reached),
+    );
+
+    // Bare-hand direct ray-pinch on Home pin (`world_1`).
+    const w1Pt = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.pins.world_1 ?? null);
+    let handTravelOk = false;
+    if (w1Pt) {
+      await q2(page, (targetPt) => {
+        const d = window.__MOUTHLIFE_IWER__;
+        d.primaryInputMode = 'hand';
+        d.hands.right.poseId = 'point';
+        d.hands.right.setPinchValueImmediate(0);
+        const hx = 0.0, hy = 1.45, hz = -0.05;
+        d.hands.right.position.set(hx, hy, hz);
+        const dx = targetPt.x - hx, dy = targetPt.y - hy, dz = targetPt.z - hz;
+        const yaw = Math.atan2(-dx, -dz);
+        const pitch = Math.atan2(dy, Math.max(1e-6, Math.hypot(dx, dz)));
+        const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
+        const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
+        d.hands.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
+      }, w1Pt);
+      await xrFrames(page, 5);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1));
+      handTravelOk = await waitFor(
+        page,
+        () => window.__MOUTHLIFE_QUEST__?.homeState?.active === false && window.__MOUTHLIFE_QUEST__?.cityId === 'world_1',
+        null,
+        `${label}: bare-hand ray-pinch enters world_1`,
+        6000,
+      );
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+    }
+    check(`${label}: bare-hand ray-pinch travels from Home to world_1`, handTravelOk);
+
+    // 10 Home <-> city round trips: verify GPU memory returns to baseline.
+    await xrFrames(page, 6);
+    const memBefore = await q2(page, () => window.__MOUTHLIFE_QUEST__.memory);
+    let tripsOk = true;
+    for (let i = 0; i < 10; i++) {
+      const toHome = await openHomeFromPause();
+      const back = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.buttons.travel);
+      if (!toHome || !back) {
+        tripsOk = false;
+        break;
+      }
+      await aimCtrlAt(back);
+      await triggerCtrl();
+      const toCity = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === false, null, `${label}: trip ${i} back to city`, 6000);
+      if (!toCity) {
+        tripsOk = false;
+        break;
+      }
+      await xrFrames(page, 3);
+    }
+    await xrFrames(page, 6);
+    const memAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.memory);
+    check(
+      `${label}: GPU memory returns after 10 Home round trips`,
+      tripsOk && memAfter.geometries <= memBefore.geometries + 2 && memAfter.textures <= memBefore.textures + 2,
+      JSON.stringify({ tripsOk, memBefore, memAfter }),
+    );
+
+    checkClean(label, errors, offDevice);
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function runDev(browser, url) {
   if (!ONLY) await unit('preview', async () => {
     // Still (Reduce Motion): the city starts at the table, whose picture this round checks (Q3a: a
@@ -12504,6 +12770,7 @@ async function runDev(browser, url) {
   });
   if (!ONLY || ONLY === 'citybudget') await unit('citybudget', () => cityBudgetRound(browser, url, 'citybudget'));
   if (!ONLY || ONLY === 'vg1') await unit('vg1', () => vg1Round(browser, url, 'vg1'));
+  if (!ONLY || ONLY === 'home') await unit('home', () => homeRound(browser, url, 'home'));
   if (!ONLY || ONLY === 'flight') await unit('flight', () => flightRound(browser, url, 'flight'));
   if (!ONLY || ONLY === 'hands') await unit('hands', () => handsRound(browser, url, 'hands'));
   if (!ONLY || ONLY === 'tableref') await unit('tableref', () => tableRefRound(browser, url));
@@ -12548,6 +12815,36 @@ async function runDist(browser, url) {
     await ctx.close();
   }
   await distCockpitRound(browser, url, 'dist cockpit');
+  {
+    // H2: release build ignores ?start=city and enters VR through Home, where A travels to Toronto.
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?start=city`, { injectIwer: true, home: true });
+    await page.waitForTimeout(1500);
+    check('dist home: test hook absent', await page.evaluate(() => window.__MOUTHLIFE_QUEST__ === undefined));
+    const canEnter = await page.locator('#quest-enter-vr').isEnabled();
+    if (canEnter) {
+      await page.locator('#quest-enter-vr').click();
+      await page.waitForTimeout(2500);
+      const beforePng = await page.screenshot();
+      await page.evaluate(() => {
+        const d = window.__MOUTHLIFE_IWER__;
+        if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 1);
+      });
+      await page.waitForTimeout(250);
+      await page.evaluate(() => {
+        const d = window.__MOUTHLIFE_IWER__;
+        if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 0);
+      });
+      await page.waitForTimeout(2000);
+      const afterPng = await page.screenshot();
+      check('dist home: ?start=city ignored and A travels from Home into city', !beforePng.equals(afterPng));
+      await page.evaluate(() => window.__MOUTHLIFE_IWER__?.activeSession?.end?.().catch(() => undefined));
+      await page.waitForTimeout(400);
+    } else {
+      check('dist home: Enter VR enabled with injected IWER', false);
+    }
+    checkClean('dist home', errors, offDevice);
+    await ctx.close();
+  }
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?tune=wrongTuneName:3`, { still: true });
     await page.waitForTimeout(1500);
@@ -12613,6 +12910,7 @@ async function runDistTest(browser, url) {
   await unit('g4', () => g4Round(browser, url, { injectIwer: true }));
   await unit('citybudget', () => cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true }));
   await unit('vg1', () => vg1Round(browser, url, 'dist-test vg1', { injectIwer: true }));
+  await unit('home', () => homeRound(browser, url, 'dist-test home', { injectIwer: true }));
   await unit('flight', () => flightRound(browser, url, 'dist-test flight', { injectIwer: true }));
   await unit('hands', () => handsRound(browser, url, 'dist-test hands', { injectIwer: true }));
   await cabPages(() => openPage(browser, url, { injectIwer: true, spyLayer: true }), 'dist-test cab');

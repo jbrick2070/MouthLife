@@ -150,5 +150,20 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-17\{ger
 | `vr_colony_light.webp` | `01a28794-ef29-7244-b619-77f553c87179` | — | 27,978 | `36cabc6c39ad25ee984aa53ad6a7ab565bcb85e360348cee9e78f3a043771b0e` |
 | `vr_colony_light_normal.webp` | `01a28794-ef29-7244-b619-77f553c87179` | — | 32,522 | `817cf1e5ea3e64a0efcf8c86c74be7b81019b4a302d5eb7b2edb2473adf6267b` |
 
+### H2 Home in orbit room props (`src/quest/assets/vr/`, 2026-12-19 Meshy 7.5 Pro, 30 credits each)
+
+Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\vr_home_*\`). Decimated and baked (1024 colour) locally in Blender 5.3 via `finish_prop.py` and packed with `scripts/quest/convertProps.mjs` (`{ texture: true }`) + `cwebp -q 86`. Combined budget leaves room for I1's `vr_trophy_shelf` under 30,000 tris total.
+
+| File | Meshy task | Target Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_home_window.mlp` | `01a290bf-49ed-76cf-ba07-5cfe2988d57b` | 4,500 | 107,160 | `ed5031b8e52295e5410656f73733dfadf3906a044554c755e9e0109b3ac7b822` |
+| `vr_home_window.webp` | `01a290bf-49ed-76cf-ba07-5cfe2988d57b` | — | 73,036 | `fd658915fb931a9129d5b921852561361ae61c6a2029b1be6435175d70b66e33` |
+| `vr_home_bench.mlp` | `01a290bf-f2e0-7049-a625-a17619a0bcd9` | 4,000 | 89,968 | `6ed3384aaa1e0374cb8deb31212f3238fab780604cbce21e3101a71ed17c92d2` |
+| `vr_home_bench.webp` | `01a290bf-f2e0-7049-a625-a17619a0bcd9` | — | 90,480 | `25b01128a8f1611a2b087a4ded7af217557429f41c728321f2de8119b6b18d01` |
+| `vr_home_lamp.mlp` | `01a290c0-85f9-73b0-887d-e3e90bcc029c` | 3,500 | 70,168 | `cd73c901056e971e881550316abcc64338fd3bbe67d2ecc9bb5901bf6cb524f8` |
+| `vr_home_lamp.webp` | `01a290c0-85f9-73b0-887d-e3e90bcc029c` | — | 76,246 | `99c4d65e9659a8d71e2b8806c632ab0580655c9d2baaa44495b73aeabe60b129` |
+| `vr_home_plant.mlp` | `01a290c1-2e06-759c-a57d-afae47cf330f` | 4,500 | 143,266 | `72e0d4ac93066b26a6cb1e29a0928dfc2db545ab3809dde3abc82b3b8c6c082b` |
+| `vr_home_plant.webp` | `01a290c1-2e06-759c-a57d-afae47cf330f` | — | 158,666 | `4002c628e69f4fe90d7f0238e5ce456744ae90dac7a384e89b8f0a92f9e66914` |
+
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.

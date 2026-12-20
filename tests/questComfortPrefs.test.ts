@@ -49,6 +49,7 @@ describe('B4: QuestComfortPrefs old saves, junk values, and round-trip persisten
       language: 'auto',
       quality: 'standard',
       seatHeightM: 0,
+      reach: 'normal',
     });
   });
 
@@ -75,6 +76,7 @@ describe('B4: QuestComfortPrefs old saves, junk values, and round-trip persisten
       language: 'klingon',
       quality: 'ultra',
       seatHeightM: 'tall',
+      reach: 'far',
     });
     expect(junkFields).toEqual(DEFAULT_COMFORT_PREFS);
 
@@ -109,6 +111,7 @@ describe('B4: QuestComfortPrefs old saves, junk values, and round-trip persisten
       language: 'zh-HK',
       quality: 'high',
       seatHeightM: -0.15,
+      reach: 'near',
     };
     saveComfortPrefs(custom, store);
     expect(store.keys()).toEqual([QUEST_KEY_PREFIX + COMFORT_PREFS_SUBKEY]);
@@ -162,6 +165,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       'textSize',
       'highContrast',
       'captions',
+      'reach',
       'language',
     ]);
 
@@ -233,6 +237,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       textSize: { target: 'comfort', key: 'textSize' },
       highContrast: { target: 'comfort', key: 'highContrast' },
       captions: { target: 'comfort', key: 'captions' },
+      reach: { target: 'comfort', key: 'reach' },
       language: { target: 'comfort', key: 'language' },
     };
 
@@ -404,6 +409,7 @@ describe('B4: Grouped Settings rows, unwired filtering, and isolated single-fiel
       textSize: 'textSize',
       highContrast: 'highContrast',
       captions: 'captions',
+      reach: 'reach',
       language: 'language',
       quality: 'quality',
     };

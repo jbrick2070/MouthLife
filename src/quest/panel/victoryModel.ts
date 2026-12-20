@@ -18,6 +18,7 @@ import {
   cycleHandPref,
   cycleLanguagePref,
   cycleQualityPref,
+  cycleReachPref,
   cycleSeatHeightM,
   cycleSpeedPref,
   cycleTextSizePref,
@@ -30,6 +31,7 @@ import {
   handPrefLabel,
   languagePrefLabel,
   qualityRowLabel,
+  reachPrefLabel,
   seatHeightPrefLabel,
   speedPrefLabel,
   textSizePrefLabel,
@@ -61,6 +63,7 @@ export type VictoryButtonId =
   | 'finale'
   | 'cities'
   | 'view'
+  | 'home'
   | 'back';
 
 export type VictoryAction =
@@ -71,6 +74,7 @@ export type VictoryAction =
   | { kind: 'watchFinale'; ending: boolean }
   | { kind: 'openCities' }
   | { kind: 'toggleView' }
+  | { kind: 'goHome' }
   | { kind: 'selectView'; view: VictoryViewId };
 
 export interface VictoryButtonSpec {
@@ -157,6 +161,7 @@ export type SettingsRowId =
   | 'textSize'
   | 'highContrast'
   | 'captions'
+  | 'reach'
   | 'language';
 
 export interface SettingsRowSpec {
@@ -300,6 +305,7 @@ export function buildVictoryViewModel(
   finishes?: readonly MolarFinish[],
   canWatchFinale = false,
   controls: ControlNames = DEFAULT_CONTROL_NAMES,
+  homeAvailable = false,
 ): VictoryViewModel {
   const { breakdown, mode, won } = report;
   const g = gradeDisplay(breakdown.grade, won, mode);
@@ -470,6 +476,15 @@ export function buildVictoryViewModel(
       hint: controls.map,
       primary: false,
       action: { kind: 'toggleView' },
+    });
+  }
+  if (homeAvailable) {
+    moreButtons.push({
+      id: 'home',
+      label: 'Home',
+      hint: controls.confirm,
+      primary: false,
+      action: { kind: 'goHome' },
     });
   }
   moreButtons.push({
@@ -801,6 +816,17 @@ export const SETTINGS_GROUP_DEFINITIONS: readonly SettingsGroupDefinition[] = [
         apply: (s) => ({
           ...normalizeMutationBase(s),
           comfort: { ...s.comfort, captions: !s.comfort.captions },
+          command: 'none',
+        }),
+      },
+      {
+        id: 'reach',
+        label: 'Reach',
+        wired: true,
+        value: (ctx) => reachPrefLabel(ctx.comfort.reach),
+        apply: (s) => ({
+          ...normalizeMutationBase(s),
+          comfort: { ...s.comfort, reach: cycleReachPref(s.comfort.reach) },
           command: 'none',
         }),
       },

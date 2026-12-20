@@ -113,6 +113,8 @@ export interface OverlayControllerDeps {
   canGoHome?(): boolean;
   /** Transitions to HomeWorld (Sprint H2); returns true when transition starts asynchronously. */
   goHome?(): boolean;
+  /** H2: called when Settings or Results/Cities opened from Home closes back to Home. */
+  returnToHome?(): void;
   /** True when the first-city VR coach is active (H4); adds "Skip tips" to Pause. */
   canSkipTips?(): boolean;
   /** Skips and persists completion of the first-city VR coach (H4). */
@@ -150,8 +152,8 @@ const NO_OVERLAY_PRESSES: OverlayButtonPresses = {
 
 export class OverlayController {
   mode: OverlayMode = 'none';
-  citiesReturnMode: 'pause' | 'settings' | 'victory' = 'pause';
-  settingsReturnMode: 'none' | 'pause' = 'none';
+  citiesReturnMode: 'pause' | 'settings' | 'victory' | 'home' = 'pause';
+  settingsReturnMode: 'none' | 'pause' | 'home' = 'none';
   settingsTab: SettingsTabId = 'play';
   pauseConfirmRestart = false;
   selected = 0;
@@ -334,7 +336,7 @@ export class OverlayController {
   openSettings(
     armSec = 0.25,
     pulse = false,
-    returnTo: 'none' | 'pause' = 'none',
+    returnTo: 'none' | 'pause' | 'home' = 'none',
     tab?: SettingsTabId,
   ): void {
     this.settingsReturnMode = returnTo;
@@ -349,7 +351,7 @@ export class OverlayController {
     this.deps.onStateChange();
   }
 
-  openCitySelector(returnTo: 'pause' | 'settings' | 'victory'): void {
+  openCitySelector(returnTo: 'pause' | 'settings' | 'victory' | 'home'): void {
     this.citiesReturnMode = returnTo;
     this.mode = 'cities';
     this.invalidateCaches();
@@ -429,6 +431,12 @@ export class OverlayController {
       this.invalidateCaches();
       this.guard.open(0.25);
       this.deps.onStateChange();
+      return;
+    }
+    if (this.settingsReturnMode === 'home') {
+      this.settingsReturnMode = 'none';
+      this.close(false);
+      this.deps.returnToHome?.();
       return;
     }
     this.close(true);
@@ -613,6 +621,10 @@ export class OverlayController {
         this.victoryMoreOpen = prevMore;
         this.pointed = prevPointed;
       }
+    } else if (action.kind === 'goHome') {
+      if (this.deps.goHome?.()) {
+        this.close(false);
+      }
     } else if (action.kind === 'toggleView') {
       this.victoryMoreOpen = false;
       this.selected = 0;
@@ -635,7 +647,7 @@ export class OverlayController {
     const finaleMode = this.deps.getFinaleViewMode?.() ?? 'ride';
     const rm = this.deps.isReducedMotion ? this.deps.isReducedMotion() : reducedMotion;
     const look = supportsMuseumArch(city.id) ? this.deps.getStageLook() : '';
-    const key = `${this.settingsTab}:${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${Math.round(musicVol * 100)}:${Math.round(sfxVol * 100)}:${musicSource}:${finaleMode}:${rm ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
+    const key = `${this.settingsTab}:${city.id}:${city.title ?? ''}:${city.museumMode ? 1 : 0}:${look}:${muted ? 1 : 0}:${Math.round(musicVol * 100)}:${Math.round(sfxVol * 100)}:${musicSource}:${finaleMode}:${rm ? 1 : 0}:${c.turnMode}:${c.speed}:${c.haptics ? 1 : 0}:${c.vignette}:${c.glass}:${c.hand}:${c.oneHanded ? 1 : 0}:${c.fullSpeed}:${c.reach}:${c.textSize}:${c.highContrast ? 1 : 0}:${c.captions ? 1 : 0}:${c.mono ? 1 : 0}:${c.language}:${c.quality}:${c.seatHeightM}`;
     if (this.cachedSettingsRows && this.cachedSettingsKey === key) {
       return this.cachedSettingsRows;
     }
@@ -774,6 +786,12 @@ export class OverlayController {
   }
 
   private leaveCities(): void {
+    if (this.citiesReturnMode === 'home') {
+      this.citiesReturnMode = 'pause';
+      this.close(false);
+      this.deps.returnToHome?.();
+      return;
+    }
     this.mode = this.citiesReturnMode;
     this.pauseConfirmRestart = false;
     if (this.citiesReturnMode === 'pause') {

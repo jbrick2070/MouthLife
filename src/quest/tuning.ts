@@ -198,6 +198,31 @@ export const TUNING = defineTuning({
     unit: 'm',
     reason: 'Forward cab offset for the scan/surge ghost glove in front of the dash.',
   },
+  // H2: Home in orbit & Reach comfort setting
+  homeGlobeRadiusM: {
+    default: 0.32,
+    range: [0.2, 0.48],
+    unit: 'm',
+    reason: 'Radius of the selectable Earth globe in Home.',
+  },
+  homeGlobeDistM: {
+    default: 0.65,
+    range: [0.45, 0.95],
+    unit: 'm',
+    reason: 'Normal distance from the viewer to the centre of the Home globe.',
+  },
+  homePinHitRadiusM: {
+    default: 0.035,
+    range: [0.02, 0.06],
+    unit: 'm',
+    reason: 'Ray hit sphere radius around each city pin on the Home globe.',
+  },
+  reachNearM: {
+    default: 0.5,
+    range: [0.38, 0.65],
+    unit: 'm',
+    reason: 'Distance for cards, globe, and crystal when Reach comfort is set to Near.',
+  },
   // A7: frame rate request
   targetFrameRateHz: {
     default: 72,

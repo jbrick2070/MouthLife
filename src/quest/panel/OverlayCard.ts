@@ -8,6 +8,8 @@ import type { AimRay } from '../cockpit/reticle';
 import type { TextSizePref } from '../comfortPrefs';
 import { vrTextKey } from '../i18n/vrText';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
+import type { ReachPref } from '../comfortPrefs';
+import { reachDistanceM } from '../places/homeLayout';
 import { TUNING } from '../tuning';
 import { drawCitiesCard } from './cards/citiesCard';
 import { drawPauseCard, type PauseButtonSpec } from './cards/pauseCard';
@@ -238,14 +240,25 @@ export class OverlayCard {
     return true;
   }
 
-  attachToCab(cabFrame: THREE.Object3D, reachMode = false): void {
+  attachToCab(cabFrame: THREE.Object3D, reachMode = false, reachPref: ReachPref = 'normal'): void {
     if (this.mesh.parent !== cabFrame) cabFrame.add(this.mesh);
     this.setCardRenderOrder(CARD_OVER_FADES_ORDER);
     this.cabReachMode = reachMode;
-    const dist = reachMode ? TUNING.cardReachM.value : OVERLAY_CARD.cabDistance;
+    const baseDist = reachMode ? TUNING.cardReachM.value : OVERLAY_CARD.cabDistance;
+    const dist = reachDistanceM(reachPref, baseDist);
     const scale = 0.84 * (dist / OVERLAY_CARD.cabDistance);
     placeFacingEye(this.mesh, dist, 0, OVERLAY_CARD.cabBelowDeg);
     this.mesh.scale.setScalar(scale);
+    this.snapYaw = true;
+  }
+
+  /** H2: attaches an overlay card in front of the player inside Home's anchor group. */
+  attachToHome(parent: THREE.Object3D, distM: number): void {
+    if (this.mesh.parent !== parent) parent.add(this.mesh);
+    this.setCardRenderOrder(CARD_OVER_FADES_ORDER);
+    this.mesh.position.set(0, 0.02, -distM);
+    this.mesh.rotation.set(0, 0, 0);
+    this.mesh.scale.setScalar(0.84 * (distM / OVERLAY_CARD.cabDistance));
     this.snapYaw = true;
   }
 
