@@ -340,6 +340,7 @@ export class PrologueWorld {
     this.hoveredBtn = null;
     this.hoveredSampleIdx = -1;
     this.grab.reset();
+    this.crystalBaseLocal.copy(this.crystalHomeLocal);
     this.anchorCaptured = false;
     this.clockSec = 0;
     this.prevSelect = true;
@@ -817,6 +818,7 @@ export class PrologueWorld {
     this.sampleLocals = [];
     this.sampleWorldScratch = [];
     this.crystalMesh = null;
+    this.crystalBaseLocal.copy(this.crystalHomeLocal);
     if (this.cardMesh) {
       this.cardMesh.geometry.dispose();
       this.cardMesh.material.dispose();

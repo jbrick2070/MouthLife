@@ -913,13 +913,14 @@ scene.add(stage.root, stage.entities.arcadeEntitiesGroup, stage.entities.sharedF
 // The Quest save (keys `mouthlife_quest_…`) and the run that writes a finished city into it.
 const saveBus = new EventBus();
 let saveWriteFailed = false;
+let rushSaveWriteFailed = false;
 const saves = loadQuestSave(saveBus, pageStorage(), Date.now(), (stored) => {
   saveWriteFailed = !stored;
 });
 const saveStatus = document.getElementById('quest-save-status');
 function saveNotice(): string | null {
   if (saves.isPersistenceSuspended()) return 'Update MouthLife to save progress.';
-  return saveWriteFailed ? 'Progress will not be saved.' : null;
+  return saveWriteFailed || rushSaveWriteFailed ? 'Progress will not be saved.' : null;
 }
 function refreshSaveNotice(): void {
   if (!saveStatus) return;
@@ -1326,6 +1327,9 @@ const input = clock.input;
 const inputRouter = new InputRouter();
 const pinchNeutralPad = new VirtualPad();
 let gazeButton: DashButtonId | null = null;
+let gazeFlightTarget: 'views' | 'skip' | null = null;
+let gazeFlightCommit: 'views' | 'skip' | null = null;
+let gazeFlightSkipLeftSec = 0;
 const gazeFace = new THREE.Matrix4();
 const gazeOrigin = new THREE.Vector3();
 const gazeDirection = new THREE.Vector3();
@@ -1566,6 +1570,7 @@ const prewarmRun = {
   gen: 0,
   state: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed',
   presenting: false,
+  deadlineAtMs: 0,
   timer: null as ReturnType<typeof setTimeout> | null,
 };
 function clearPrewarmTimer(): void {
@@ -1645,11 +1650,14 @@ function onReferenceSpaceReset(): void {
   syncPause();
   if (finaleSession.isActive) {
     finaleNeedsRecenter = true;
-    return;
+    gazeFlightTarget = null;
+    gazeFlightCommit = null;
+    gazeFlightSkipLeftSec = 0;
   }
   homeNeedsRecenter = homeWorld.isActive;
   prologueNeedsRecenter = prologueWorld.isActive;
-  if (homeWorld.isActive || prologueWorld.isActive) return;
+  if (homeWorld.isActive) homeWorld.guardInput();
+  if (prologueWorld.isActive) prologueWorld.guardInput();
   if (viewSwitch.view === 'cab') {
     cab.needsCalib = true;
     cab.eyeY = null;
@@ -2073,6 +2081,7 @@ const homeWorld = new HomeWorld({
     panelClock = PANEL_REFRESH_SEC;
   },
   onReplayIntro: () => {
+    replayingPrologue = true;
     homeWorld.exit();
     openPrologue();
   },
@@ -2083,6 +2092,7 @@ const homeWorld = new HomeWorld({
   },
   maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
 });
+let replayingPrologue = false;
 const prologueWorld = new PrologueWorld({
   place: placeSession,
   paint: shell.paint,
@@ -2090,6 +2100,8 @@ const prologueWorld = new PrologueWorld({
   isReducedMotion: () => reducedMotion,
   isPassthrough: () => state.mode === 'immersive-ar',
   onComplete: () => {
+    const wasReplay = replayingPrologue;
+    replayingPrologue = false;
     try {
       const s = saves.getSave();
       s.hasSeenCosmicIntro = true;
@@ -2098,7 +2110,7 @@ const prologueWorld = new PrologueWorld({
       // Save write failure must never trap the player in the prologue.
     }
     prologueWorld.exit();
-    openHome();
+    openHome(wasReplay && hasUnfinishedRun());
   },
   pulseUiTap: () => {
     haptics.pulseUiTap();
@@ -2687,6 +2699,11 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (activeSession !== started) return;
       life.onVisibilityChange(started.visibilityState as SessionVisibility);
       if (started.visibilityState !== 'visible') {
+        homeWorld.guardInput();
+        prologueWorld.guardInput();
+        gazeFlightTarget = null;
+        gazeFlightCommit = null;
+        gazeFlightSkipLeftSec = 0;
         saves.flushIfChanged();
         refreshSaveNotice();
       }
@@ -2704,6 +2721,16 @@ async function startSession(mode: QuestMode): Promise<void> {
     const pinchAimScratch = { x: 0, z: 0 };
     const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
       gazeButton = null;
+      gazeFlightTarget = null;
+      gazeFlightCommit = null;
+      if (ray && finaleSession.isActive && finaleSession.isPlayingShow) {
+        const pill = finaleSession.hitTestPill(ray);
+        if (pill) {
+          gazeFlightTarget = pill;
+          return 'card';
+        }
+        return 'free';
+      }
       if (ray && !overlay.isOpen && !homeWorld.isActive && !prologueWorld.isActive && !finaleSession.isActive) {
         if (viewSwitch.view === 'table') {
           if (tableHandBar.hitTestRay(ray)) return 'card';
@@ -3000,10 +3027,8 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     ? (report) => {
         const result = recordRushBest(pageStorage(), report.worldId, session.getElapsedSec(), report.breakdown.totalScore);
         report.rushSaveFailed = !result.stored;
-        if (!result.stored) {
-          saveWriteFailed = true;
-          refreshSaveNotice();
-        }
+        rushSaveWriteFailed = !result.stored;
+        refreshSaveNotice();
       }
     : undefined);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
@@ -3182,16 +3207,23 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
  * city change or a lost context makes an older one stale; a failed prewarm is reported, and the mounted
  * city, its fit and the picker stay as they are.
  */
-function startPrewarm(): void {
+function startPrewarm(fresh = true): void {
   const city = stage.city;
   if (!city || state.contextLost) return;
   const gen = ++prewarmRun.gen;
   const presenting = renderer.xr.isPresenting;
   prewarmRun.presenting = presenting;
+  if (fresh || prewarmRun.deadlineAtMs <= 0) {
+    prewarmRun.deadlineAtMs = performance.now() + PREWARM_DEADLINE_MS;
+  }
+  const remainingMs = Math.max(1, prewarmRun.deadlineAtMs - performance.now());
   clearPrewarmTimer();
   prewarmRun.timer = setTimeout(() => {
-    setWarmState(gen, 'failed');
-  }, PREWARM_DEADLINE_MS);
+    // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
+    const expiredGen = ++prewarmRun.gen;
+    prewarmRun.deadlineAtMs = 0;
+    setWarmState(expiredGen, 'failed');
+  }, remainingMs);
   setWarmState(gen, 'running');
   // G3.2: the street props are part of what is compiled, so the prop files are decoded first (once for
   // the page); a city mounted before they were gets its props now. A newer prewarm or another city
@@ -3203,7 +3235,7 @@ function startPrewarm(): void {
     else {
       loadMouthKit().then(
         () => {
-          if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+          if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
         },
         (err) => {
           setWarmState(gen, 'failed');
@@ -3224,7 +3256,7 @@ function startPrewarm(): void {
           return;
         }
         stage.attachProps(assets, bitmap);
-        startPrewarm();
+        startPrewarm(false);
       });
       return;
     }
@@ -3234,7 +3266,7 @@ function startPrewarm(): void {
         (loaded) => {
           if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost || !loaded) return;
           // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
-          startPrewarm();
+          startPrewarm(false);
         },
         (err) => {
           setWarmState(gen, 'failed');
@@ -3247,7 +3279,7 @@ function startPrewarm(): void {
   if (!city.museumMode && !plaqueFilmSettled()) {
     // The plaque's relief is in place before the city is first shown, so it never appears in mid-play.
     void loadPlaqueFilm().then(() => {
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
@@ -3255,7 +3287,7 @@ function startPrewarm(): void {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
     void loadCabRelief().then(() => {
       shell.paint.syncRelief();
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
@@ -3263,14 +3295,14 @@ function startPrewarm(): void {
   if (!vrCabModelsSettled()) {
     // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
     void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
   if (!vrEntityModelsSettled()) {
     // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
     void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
@@ -3294,13 +3326,13 @@ function startPrewarm(): void {
             console.warn(`cab city: falling back to drawn blocks for ${hostId}`, err);
             city.cabCitySettled = true;
           }
-          startPrewarm();
+          startPrewarm(false);
         },
         (err) => {
           if (gen === prewarmRun.gen && stage.city === city) {
             console.warn(`cab city: kit failed to load for ${hostId}; keeping drawn blocks`, err);
             city.cabCitySettled = true;
-            if (!state.contextLost) startPrewarm();
+            if (!state.contextLost) startPrewarm(false);
           }
         },
       );
@@ -3751,6 +3783,11 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
     headRefScratch.x = headRefScratch.y = headRefScratch.z = 0;
     headCartridgeScratch.x = headCartridgeScratch.y = headCartridgeScratch.z = 0;
     pinchFramePosScratch.x = pinchFramePosScratch.y = pinchFramePosScratch.z = 0;
+    prologueLeftHandScratch.pos.x = prologueLeftHandScratch.pos.y = prologueLeftHandScratch.pos.z = 0;
+    prologueLeftHandScratch.held = false;
+    prologueRightHandScratch.pos.x = prologueRightHandScratch.pos.y = prologueRightHandScratch.pos.z = 0;
+    prologueRightHandScratch.held = false;
+    strandAnchorScratch.x = strandAnchorScratch.y = strandAnchorScratch.z = 0;
   }
 });
 
@@ -4365,11 +4402,26 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
       const inHands = handsActiveIn(routed);
-      const gaze = life.hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none');
-      finaleStepCtxScratch.handMode = inHands || gaze;
-      finaleStepCtxScratch.handPinchHeld = inHands
-        ? routed.handSelect
-        : gaze && inputRouter.pinch.primarySource !== null;
+      if (inputRouter.pinch.cardReleasePulse && gazeFlightTarget) {
+        gazeFlightCommit = gazeFlightTarget;
+        gazeFlightTarget = null;
+      } else if (!inputRouter.pinch.isActive) {
+        gazeFlightTarget = null;
+      }
+      if (gazeFlightCommit === 'views') {
+        finaleStepCtxScratch.xHeld = true;
+      } else if (gazeFlightCommit === 'skip') {
+        gazeFlightSkipLeftSec = 0.65;
+      }
+      gazeFlightCommit = null;
+      if (gazeFlightSkipLeftSec > 0 && !presentingAway) {
+        finaleStepCtxScratch.bHeld = true;
+        gazeFlightSkipLeftSec = Math.max(0, gazeFlightSkipLeftSec - rawDt);
+      } else if (presentingAway) {
+        gazeFlightSkipLeftSec = 0;
+      }
+      finaleStepCtxScratch.handMode = inHands;
+      finaleStepCtxScratch.handPinchHeld = inHands ? routed.handSelect : false;
       finaleStepCtxScratch.ray = routed.rays[0] ?? null;
       finaleStepCtxScratch.secondaryRay = routed.rays[1] ?? null;
       finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);

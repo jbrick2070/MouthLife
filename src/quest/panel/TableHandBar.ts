@@ -26,7 +26,8 @@ export class TableHandBar {
   private readonly tmpOrigin = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
-  private lastKey = '';
+  private lastTextKey = '';
+  private lastHovered: TableHandButtonId | null | undefined = undefined;
   private hovered: TableHandButtonId | null = null;
 
   constructor(anisotropy = 4) {
@@ -74,9 +75,10 @@ export class TableHandBar {
   }
 
   paint(hovered: TableHandButtonId | null): void {
-    const key = `${vrTextKey()}|${hovered ?? ''}`;
-    if (key === this.lastKey) return;
-    this.lastKey = key;
+    const tk = vrTextKey();
+    if (tk === this.lastTextKey && hovered === this.lastHovered) return;
+    this.lastTextKey = tk;
+    this.lastHovered = hovered;
     this.hovered = hovered;
     const g = this.ctx;
     g.clearRect(0, 0, BAR_PX_W, BAR_PX_H);

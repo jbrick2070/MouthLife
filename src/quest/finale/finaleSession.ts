@@ -124,6 +124,8 @@ export class FinaleSession {
   private prevWaiting = false;
   private director: FinaleDirector | null = null;
   private readonly song: FinaleSong;
+  private readonly directorInputScratch = { bHeld: false, xHeld: false, aHeld: false };
+  private readonly celebrateOptsScratch = { won: true, roomShowing: false, still: false };
   private readonly songSyncScratch = {
     part: 'done' as 'city' | 'ending' | 'done',
     partT: 0,
@@ -175,6 +177,11 @@ export class FinaleSession {
 
   get isActive(): boolean {
     return this.stage === 'playing' || this.stage === 'sanctuary';
+  }
+
+  /** Hits one of the flight plaque pills (`'views' | 'skip'`) for confirmed-release gaze activation. */
+  hitTestPill(ray: { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } } | null): 'views' | 'skip' | null {
+    return this.plaques ? this.plaques.hitTestPill(ray) : null;
   }
 
   get isPlayingShow(): boolean {
@@ -364,10 +371,34 @@ export class FinaleSession {
           compileAndWait(this.deps.renderer, warmupGroup, cam, scene, isCurrent),
         ]).then(() => {
           warmupGroup.clear();
-          if (!isCurrent() || typeof this.deps.renderer.initTexture !== 'function') return;
-          for (const texture of materialTextures(scene)) {
-            if (textureReady(texture)) {
-              this.deps.renderer.initTexture(texture);
+          if (!isCurrent()) return;
+          if (typeof this.deps.renderer.initTexture === 'function') {
+            for (const texture of materialTextures(scene)) {
+              if (textureReady(texture)) {
+                this.deps.renderer.initTexture(texture);
+              }
+            }
+          }
+          // #16: Concealed 1x1 offscreen draw of each actual RideWorld (including Grand Ending)
+          // so Three.js BatchedMesh internal matrix and indirect textures allocate & upload before the curtain opens.
+          if (typeof this.deps.renderer.setRenderTarget === 'function' && typeof this.deps.renderer.render === 'function') {
+            const dot = new THREE.WebGLRenderTarget(1, 1);
+            const prevTarget = this.deps.renderer.getRenderTarget?.() ?? null;
+            try {
+              this.deps.renderer.setRenderTarget(dot);
+              for (const world of [this.ride, this.grand]) {
+                if (!world) continue;
+                const wasVis = world.root.visible;
+                world.root.visible = true;
+                try {
+                  this.deps.renderer.render(scene, cam);
+                } finally {
+                  world.root.visible = wasVis;
+                }
+              }
+            } finally {
+              this.deps.renderer.setRenderTarget(prevTarget);
+              dot.dispose();
             }
           }
         });
@@ -585,20 +616,21 @@ export class FinaleSession {
       const handSkipHeld = handMode && pill === 'skip' && handPinch && this.handPinchSeenReleased;
 
       const stepDt = away || this.pinnedFlightSec !== null ? 0 : ctx.dt;
-      const f = this.director.step(
-        stepDt,
-        away
-          ? { bHeld: true, xHeld: true, aHeld: true }
-          : this.pinnedFlightSec !== null
-            ? { bHeld: false, xHeld: false, aHeld: false }
-            : {
-                bHeld: ctx.bHeld || handSkipHeld,
-                xHeld: ctx.xHeld || handViewsPressed,
-                aHeld: ctx.aHeld,
-              },
-        this.notesOut,
-        this.hapticsOut,
-      );
+      const dInput = this.directorInputScratch;
+      if (away) {
+        dInput.bHeld = true;
+        dInput.xHeld = true;
+        dInput.aHeld = true;
+      } else if (this.pinnedFlightSec !== null) {
+        dInput.bHeld = false;
+        dInput.xHeld = false;
+        dInput.aHeld = false;
+      } else {
+        dInput.bHeld = ctx.bHeld || handSkipHeld;
+        dInput.xHeld = ctx.xHeld || handViewsPressed;
+        dInput.aHeld = ctx.aHeld;
+      }
+      const f = this.director.step(stepDt, dInput, this.notesOut, this.hapticsOut);
       if (this.prevWaiting && !f.waiting) {
         // Re-arm after takeoff so the launch pinch can never roll straight into Skip or Still views.
         this.handPinchSeenReleased = false;
@@ -657,7 +689,11 @@ export class FinaleSession {
       const ride = this.ride ?? this.grand;
       if (!this.paused) this.rideClock += Math.min(FINALE_MAX_DT_SEC, Math.max(0, ctx.dt));
       this.show(ride, false);
-      ride?.celebrate(this.rideClock, { won: this.report?.won ?? true, roomShowing: this.deps.isPassthrough(), still: this.deps.isReducedMotion() });
+      const celOpts = this.celebrateOptsScratch;
+      celOpts.won = this.report?.won ?? true;
+      celOpts.roomShowing = this.deps.isPassthrough();
+      celOpts.still = this.deps.isReducedMotion();
+      ride?.celebrate(this.rideClock, celOpts);
       this.placeSeat();
       if (!ctx.presenting) this.placeRidePreview();
       this.plaques.hideHud();

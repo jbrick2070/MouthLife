@@ -141,13 +141,34 @@ export function pausePictogramHex(paused: boolean, highlighted: boolean): number
   return PAUSE_LAMP_COLORS.idle;
 }
 
+let cachedFirstRunRef: object | null = null;
+let cachedFirstRunRev = -1;
+let cachedFirstRunStamps = -1;
+let cachedFirstRunVal = true;
+
 /** True when `save` represents a fresh player who has not yet cleared any city or recorded a brush stamp. */
-export function isFirstRunSave(save: Pick<MouthLifeSaveV2, 'totalBrushStamps' | 'worlds'>): boolean {
-  if (save.totalBrushStamps > 0) return false;
-  for (const w of Object.values(save.worlds)) {
-    if (w.completed || w.timesCleared > 0) return false;
+export function isFirstRunSave(save: Pick<MouthLifeSaveV2, 'totalBrushStamps' | 'worlds'> & { saveRevision?: number }): boolean {
+  const rev = save.saveRevision ?? -1;
+  if (rev >= 0 && save === cachedFirstRunRef && rev === cachedFirstRunRev && save.totalBrushStamps === cachedFirstRunStamps) {
+    return cachedFirstRunVal;
   }
-  return true;
+  let fresh = save.totalBrushStamps <= 0;
+  if (fresh) {
+    for (const k in save.worlds) {
+      const w = save.worlds[k];
+      if (w && (w.completed || w.timesCleared > 0)) {
+        fresh = false;
+        break;
+      }
+    }
+  }
+  if (rev >= 0) {
+    cachedFirstRunRef = save;
+    cachedFirstRunRev = rev;
+    cachedFirstRunStamps = save.totalBrushStamps;
+    cachedFirstRunVal = fresh;
+  }
+  return fresh;
 }
 
 /**

@@ -11,7 +11,7 @@ import type { FinaleKind, FinalePart } from './finaleDirector';
 export interface FinaleSongSound {
   hasFinaleTrack?(index: number): boolean;
   playFinaleTrack?(index: number, offsetSec: number): void;
-  stopFinaleTrack?(fadeSec?: number): void;
+  stopFinaleTrack?(fadeSec?: number, keepSilence?: boolean): void;
 }
 
 export interface FinaleSongDecision {
@@ -76,7 +76,7 @@ export class FinaleSong {
     // or 60 s ending song during 60..72 s music-box lullaby).
     const songLimit = wantPart === 'ending' ? ENDING_TIMES.songEnd : FINALE_TIMES.end;
     if (state.partT >= songLimit) {
-      if (this.playingPart !== null) this.stop(0.25);
+      if (this.playingPart !== null) this.stop(0.25, true);
       return;
     }
     if (this.playingPart === wantPart) return;
@@ -85,12 +85,12 @@ export class FinaleSong {
     this.sound.playFinaleTrack?.(trackIdx, Math.max(0, state.partT));
   }
 
-  /** Immediately stops any playing finale song (pause, headset off, skip, report, or exit). */
-  stop(fadeSec = 0.35): void {
+  /** Immediately stops any playing finale song (pause, headset off, skip, report, cutoff, or exit). */
+  stop(fadeSec = 0.35, keepSilence = false): void {
     const wasPlaying = this.playingPart !== null;
     this.playingPart = null;
     if (wasPlaying) {
-      this.sound.stopFinaleTrack?.(fadeSec);
+      this.sound.stopFinaleTrack?.(fadeSec, keepSilence);
     }
   }
 }

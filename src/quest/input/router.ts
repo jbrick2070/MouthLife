@@ -644,6 +644,12 @@ export class PinchGesture {
       this.prevY = handPos.y;
       this.prevZ = handPos.z;
       this.hasPrev = true;
+    } else {
+      // Rule 6: clear retained hand position immediately when tracking disappears.
+      this.prevX = 0;
+      this.prevY = 0;
+      this.prevZ = 0;
+      this.hasPrev = false;
     }
     const c = Math.cos(-calibYaw);
     const s = Math.sin(-calibYaw);
@@ -844,6 +850,9 @@ export class InputRouter {
       this.headRefScratch.z = headRef.z;
       this.hasHeadRef = true;
     } else {
+      this.headRefScratch.x = 0;
+      this.headRefScratch.y = 0;
+      this.headRefScratch.z = 0;
       this.hasHeadRef = false;
     }
   }
@@ -979,6 +988,9 @@ export class InputRouter {
     this.gapOffered = false;
     this.handTracker.reset();
     this.lastOneHandedSource = null;
+    this.headRefScratch.x = 0;
+    this.headRefScratch.y = 0;
+    this.headRefScratch.z = 0;
     this.hasHeadRef = false;
     this.pinch.reset();
     this.clear();

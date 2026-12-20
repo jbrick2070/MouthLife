@@ -261,7 +261,11 @@ export class PointerRayController {
     this.activeRayCount = 0;
     this.group.visible = false;
     for (let i = 0; i < this.meshes.length; i++) {
-      this.meshes[i].visible = false;
+      const m = this.meshes[i];
+      m.visible = false;
+      m.position.set(0, 0, 0);
+      m.quaternion.identity();
+      m.scale.set(0, 0, 0);
     }
     this.clearHoverMemory();
     if (this.group.parent !== this.defaultScene) {
@@ -347,7 +351,11 @@ export class PointerRayController {
     }
 
     for (let i = drawn; i < this.meshes.length; i++) {
-      this.meshes[i].visible = false;
+      const m = this.meshes[i];
+      m.visible = false;
+      m.position.set(0, 0, 0);
+      m.quaternion.identity();
+      m.scale.set(0, 0, 0);
     }
 
     this.activeRayCount = drawn;

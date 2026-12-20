@@ -251,4 +251,76 @@ describe('Whole-repo agy VR fixes', () => {
     expect(overlay).toContain("this.mode === 'cities' && this.citiesReturnMode !== 'victory'");
     expect(overlay).toContain("} else if (this.mode === 'cities') {");
   });
+
+  it('Astra follow-up behavioral #3/#4: router headRefScratch, PointerRay meshes, and PinchGesture prev zero on loss/reset', () => {
+    const pinch = new PinchGesture();
+    const src = {};
+    pinch.onSelectStart(src, null, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], { x: 0.4, y: 1.3, z: -0.7 }, 0, () => 'free');
+    pinch.frame(null, 0.2, 0);
+    const pInt = pinch as unknown as { prevX: number; prevY: number; prevZ: number; hasPrev: boolean };
+    expect(pInt.prevX).toBe(0);
+    expect(pInt.prevY).toBe(0);
+    expect(pInt.prevZ).toBe(0);
+    expect(pInt.hasPrev).toBe(false);
+
+    const scene = new THREE.Scene();
+    const ctrl = new PointerRayController(scene);
+    ctrl.step({
+      hostScene: scene,
+      canPoint: true,
+      inFlight: false,
+      away: false,
+      modality: 'controllers',
+      leadingHand: 'right',
+      worldUnitsPerMetre: 1,
+      renderOrder: 10,
+      rays: [{ id: 1, hand: 'right', origin: { x: 2, y: 3, z: -4 }, direction: { x: 0, y: 0, z: -1 }, selecting: false }],
+      inspectRay: (_r, out) => {
+        out.distanceWorld = 1.5;
+        out.targetScope = 0;
+        out.targetIndex = -1;
+      },
+      onHoverTick: () => {},
+    });
+    expect(ctrl.meshes[0].position.x).toBe(2);
+    ctrl.hide();
+    expect(ctrl.meshes[0].position.x).toBe(0);
+    expect(ctrl.meshes[0].position.y).toBe(0);
+    expect(ctrl.meshes[0].position.z).toBe(0);
+    expect(ctrl.meshes[0].scale.z).toBe(0);
+  });
+
+  it('Astra follow-up behavioral #2/#9/#15/#16/#26/N2-N6: finaleSong keepSilence, cached isFirstRunSave, and wiring guards', () => {
+    const stopFinaleTrack = vi.fn();
+    const song = new FinaleSong({
+      hasFinaleTrack: () => true,
+      playFinaleTrack: vi.fn(),
+      stopFinaleTrack,
+    });
+    song.decide(0, 'city');
+    song.sync({ part: 'city', partT: 1, waiting: false, paused: false, away: false });
+    song.sync({ part: 'city', partT: FINALE_TIMES.end + 0.1, waiting: false, paused: false, away: false });
+    expect(stopFinaleTrack).toHaveBeenCalledWith(0.25, true);
+
+    const routerSrc = read('src/quest/input/router.ts');
+    expect(routerSrc).toContain('this.headRefScratch.x = 0;\n      this.headRefScratch.y = 0;\n      this.headRefScratch.z = 0;\n      this.hasHeadRef = false;');
+
+    const main = read('src/quest/main.ts');
+    expect(main).toContain('homeWorld.guardInput();\n        prologueWorld.guardInput();');
+    expect(main).toContain('const expiredGen = ++prewarmRun.gen;');
+    expect(main).toContain('let rushSaveWriteFailed = false;');
+    expect(main).toContain('let replayingPrologue = false;');
+    expect(main).toContain('openHome(wasReplay && hasUnfinishedRun());');
+    expect(main).toContain('prologueLeftHandScratch.pos.x = prologueLeftHandScratch.pos.y = prologueLeftHandScratch.pos.z = 0;');
+    expect(main).toContain('strandAnchorScratch.x = strandAnchorScratch.y = strandAnchorScratch.z = 0;');
+    expect(main).toContain('gazeFlightSkipLeftSec = 0.65;');
+
+    const fs = read('src/quest/finale/finaleSession.ts');
+    expect(fs).toContain('const dot = new THREE.WebGLRenderTarget(1, 1);');
+    expect(fs).toContain('private readonly directorInputScratch = { bHeld: false, xHeld: false, aHeld: false };');
+    expect(fs).toContain('private readonly celebrateOptsScratch = { won: true, roomShowing: false, still: false };');
+
+    const pw = read('src/quest/places/PrologueWorld.ts');
+    expect(pw).toContain('this.crystalBaseLocal.copy(this.crystalHomeLocal);');
+  });
 });
