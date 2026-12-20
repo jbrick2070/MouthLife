@@ -21,7 +21,7 @@ export class PlayClock {
   }
 
   /** Pauses or resumes the clock and the input together; asking twice for the same state does nothing. */
-  setPaused(paused: boolean): void {
+  setPaused(paused: boolean, holdNeutralOnResume = true): void {
     if (paused === this.loop.isPaused) return;
     if (paused) {
       this.loop.pause();
@@ -29,8 +29,9 @@ export class PlayClock {
     } else {
       this.loop.resume();
       this.input.resume();
-      // Q3c.1: coming back from pause requires every held control to return to neutral before acting.
-      this.input.holdUntilNeutral();
+      // Q3c.1: coming back from hard pause requires every held control to return to neutral before acting.
+      // Pure prewarm completion on an already-active run opts out so newly pressed triggers are not locked out.
+      if (holdNeutralOnResume) this.input.holdUntilNeutral();
     }
   }
 

@@ -1485,6 +1485,7 @@ input.setFullSpeedMode(comfortPrefs.oneHanded ? 'hold' : comfortPrefs.fullSpeed)
 let lastControllerCount = 0;
 let lastSoloHand: 'left' | 'right' | null = null;
 let lastSyncPaused = false;
+let needsNeutralOnResume = false;
 const controlNamesCtxScratch: { hand: HandPref; oneHanded: boolean; soloHand: 'left' | 'right' | null; inputKind: ControlInputKind } = {
   hand: 'right',
   oneHanded: false,
@@ -1594,7 +1595,11 @@ function syncPause(): void {
   const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
   const settingsPaused = overlay.isSettingsPaused;
   const paused = systemPaused || settingsPaused || homeWorld.isActive || prologueWorld.isActive;
-  clock.setPaused(paused || prewarmRun.state === 'running');
+  const shouldPauseClock = paused || prewarmRun.state === 'running';
+  if (paused) needsNeutralOnResume = true;
+  const resumeNeedsNeutral = !shouldPauseClock && clock.isPaused ? needsNeutralOnResume : false;
+  if (!shouldPauseClock && clock.isPaused) needsNeutralOnResume = false;
+  clock.setPaused(shouldPauseClock, resumeNeedsNeutral);
   finaleSession.setPaused(paused);
   if (paused) {
     placedSound.releaseAll();

@@ -10290,6 +10290,7 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
       window.__MOUTHLIFE_QUEST__.sealFixture(1, true, false);
       window.__MOUTHLIFE_QUEST__.sealFixture(2, true, false);
     });
+    await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state)) !== 'running', 20000);
     await xrFrames(page, 4);
     const saveBefore1 = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
     await q2(page, ({ cart }) => {
@@ -10361,15 +10362,19 @@ async function q3cRound(browser, url, { injectIwer = false } = {}) {
         (await enterCabVr(page, `${label} baseline`))) {
       await page.evaluate(driverSource());
       const cart = await autopilotCartridge(page);
-      await q2(page, ({ cart }) => {
+      await q2(page, () => {
         window.__MOUTHLIFE_QUEST__.holdSim(true);
         window.__MOUTHLIFE_QUEST__.restartRun();
         window.__MOUTHLIFE_QUEST__.sealFixture(1, true, false);
         window.__MOUTHLIFE_QUEST__.sealFixture(2, true, false);
+      });
+      await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state)) !== 'running', 20000);
+      await xrFrames(page, 4);
+      const saveBefore2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
+      await q2(page, ({ cart }) => {
         window.__questDriver.sweep(cart, 0, { scrub: true, full: true });
         window.__MOUTHLIFE_QUEST__.holdSim(false);
       }, { cart });
-      const saveBefore2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.save);
       const won2 = await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.report)) !== null, 300000);
       await q2(page, () => window.__questDriver.stop());
       await xrFrames(page, 4);
@@ -10711,6 +10716,7 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
           window.__MOUTHLIFE_QUEST__.resetAudioCounters();
           window.__MOUTHLIFE_QUEST__.holdSim(false);
         });
+        await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state)) !== 'running', 20000);
         await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
         await xrFrames(page, 14);
         const preBlur = await q2(page, () => window.__MOUTHLIFE_QUEST__.audioState);
@@ -10778,6 +10784,7 @@ async function g4Round(browser, url, { injectIwer = false } = {}) {
           window.__MOUTHLIFE_QUEST__.resetAudioCounters();
           window.__MOUTHLIFE_QUEST__.holdSim(false);
         });
+        await until(async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state)) !== 'running', 20000);
         await dev(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('trigger', 1));
         const sealedNow = await until(
           async () => (await events(page)).some((e) => e.type === 'district:sealed'),

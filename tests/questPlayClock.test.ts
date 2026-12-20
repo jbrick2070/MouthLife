@@ -99,4 +99,20 @@ describe('PlayClock: pause and resume', () => {
     expect(skipped).toBe(1);
     expect(frame(clock, 34, sample(pad(), pad([0, 0, 0, 0], [XR_BUTTON.secondary])))[0]).toMatchObject({ fireRinseRequested: true });
   });
+
+  it('setPaused(false, true) blocks a held trigger until neutral, while setPaused(false, false) lets a pure prewarm resume pass it through', () => {
+    const hardPause = new PlayClock();
+    frame(hardPause, 0, RESTING);
+    hardPause.setPaused(true);
+    hardPause.setPaused(false, true);
+    frame(hardPause, 100, DRIVING);
+    expect(frame(hardPause, 120, DRIVING)[0]).toMatchObject({ scrubHeld: false });
+
+    const prewarmPause = new PlayClock();
+    frame(prewarmPause, 0, RESTING);
+    prewarmPause.setPaused(true);
+    prewarmPause.setPaused(false, false);
+    frame(prewarmPause, 100, DRIVING);
+    expect(frame(prewarmPause, 120, DRIVING)[0]).toMatchObject({ scrubHeld: true });
+  });
 });
