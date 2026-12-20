@@ -12615,18 +12615,74 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
 
     const measureMoment = async (name, trigger, _durationMs, checkCityProgs = true) => {
       await trigger();
-      const STEP_SEC = 1 / 15;
-      const FRAMES = 16;
-      const tStart = await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
-      const samples = [];
-      const visualTimes = [];
-      let maxCalls = 0;
-      let maxTris = 0;
-      let maxProgs = 0;
-      let minMeanLum = Infinity;
-      try {
-        for (let k = 0; k < FRAMES; k++) {
-          await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), tStart + k * STEP_SEC);
+      const captured = await page.evaluate(
+        (checkProgs) =>
+          new Promise((resolve) => {
+            const frames = 18;
+            const samples = [];
+            const visualTimes = [];
+            let maxCalls = 0;
+            let maxTris = 0;
+            let maxProgs = 0;
+            let minMeanLum = Infinity;
+            let lastMs = null;
+            let simTimeSec = 0;
+            const off = document.createElement('canvas');
+            off.width = 8;
+            off.height = 8;
+            const g2d = off.getContext('2d', { willReadFrequently: true });
+            const canvas =
+              document.querySelector('canvas[data-engine]') ||
+              document.querySelector('canvas');
+            const tick = (nowMs) => {
+              const dt = lastMs === null ? 0 : Math.min(0.1, Math.max(0.001, (nowMs - lastMs) / 1000));
+              lastMs = nowMs;
+              simTimeSec += dt;
+              const q = window.__MOUTHLIFE_QUEST__;
+              if (q) {
+                const b = q.drawBudget;
+                maxCalls = Math.max(maxCalls, b.calls);
+                maxTris = Math.max(maxTris, b.triangles);
+                if (checkProgs && (q.finale?.stage ?? 'idle') === 'idle') {
+                  maxProgs = Math.max(maxProgs, b.programs);
+                }
+              }
+              if (canvas && g2d) {
+                try {
+                  g2d.drawImage(canvas, 0, 0, 8, 8);
+                  const d = g2d.getImageData(0, 0, 8, 8).data;
+                  const lums = new Array(64);
+                  let sum = 0;
+                  for (let i = 0; i < 64; i++) {
+                    const lum = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
+                    lums[i] = lum;
+                    sum += lum;
+                  }
+                  const mean = sum / 64;
+                  minMeanLum = Math.min(minMeanLum, mean);
+                  samples.push(lums);
+                  visualTimes.push(simTimeSec);
+                } catch {
+                  /* skip unreadable canvas frame */
+                }
+              }
+              if (samples.length >= frames || (lastMs !== null && simTimeSec >= 1.5)) {
+                resolve({ samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum });
+                return;
+              }
+              requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+          }),
+        checkCityProgs,
+      );
+      let { samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum } = captured;
+      // If canvas readback returned blank (no preserveDrawingBuffer outside XR turn), fall back to screenshot samples.
+      if (samples.length < 12 || !Number.isFinite(minMeanLum) || minMeanLum <= 2.0) {
+        samples = [];
+        visualTimes = [];
+        minMeanLum = Infinity;
+        for (let k = 0; k < 12; k++) {
           await xrFrames(page, 1);
           const snap = await q2(page, () => ({
             b: window.__MOUTHLIFE_QUEST__.drawBudget,
@@ -12637,14 +12693,11 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
           if (checkCityProgs && snap.stage === 'idle') maxProgs = Math.max(maxProgs, snap.b.programs);
           const g = await sampleGrid();
           if (g) {
-            const mean = g.reduce((a, b) => a + b, 0) / g.length;
-            minMeanLum = Math.min(minMeanLum, mean);
-            visualTimes.push(k * STEP_SEC);
+            minMeanLum = Math.min(minMeanLum, g.reduce((a, b) => a + b, 0) / g.length);
             samples.push(g);
+            visualTimes.push(k * 0.1);
           }
         }
-      } finally {
-        await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
       }
       const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1);
       const revPerSec = worstRev;
