@@ -12363,8 +12363,9 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0);
     });
-    // Exit sanctuary to Map Room via Victory -> More -> Map Room (or direct view toggle).
-    await xrFrames(page, 18);
+    // Exit sanctuary via Victory primary button ("Next city" -> world_2 cab) after the 1.0 s arm window.
+    await page.waitForTimeout(1200);
+    await xrFrames(page, 6);
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.primaryInputMode = 'controller';
       window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1);
@@ -12373,15 +12374,16 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0);
     });
-    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle', null, `${label}: back in city after flight`, 6000);
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle', null, `${label}: back in city after flight`, 8000);
+    await xrFrames(page, 6);
     await q2(page, () => {
-      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('x-button', 1);
+      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('y-button', 1);
     });
     await xrFrames(page, 4);
     await q2(page, () => {
-      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('x-button', 0);
+      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('y-button', 0);
     });
-    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.view === 'table', null, `${label}: switches to table view`, 6000);
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.view === 'table' && window.__MOUTHLIFE_QUEST__?.mapSwitch?.phase === 'idle', null, `${label}: switches to table view`, 8000);
     await q2(page, () => {
       const d = window.__MOUTHLIFE_IWER__;
       d.primaryInputMode = 'hand';
@@ -12408,7 +12410,7 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1));
       tablePauseOk = await waitFor(
         page,
-        () => window.__MOUTHLIFE_QUEST__?.overlay?.mode === 'pause',
+        () => window.__MOUTHLIFE_QUEST__?.finale?.card === 'pause',
         null,
         `${label}: H2 table hand bar Pause opens Pause`,
         4000,
@@ -12586,26 +12588,25 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
       await xrFrames(page, 4);
     };
     const openHomeFromPause = async () => {
-      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 1));
-      await xrFrames(page, 4);
-      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('b-button', 0));
-      const paused = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.overlay?.mode === 'pause', null, `${label}: Pause opened`, 5000);
+      await q2(page, () => {
+        const d = window.__MOUTHLIFE_IWER__;
+        d.primaryInputMode = 'controller';
+        d.controllers.left.updateAxes('thumbstick', 0, 0);
+        d.controllers.left.updateButtonValue('thumbstick', 1);
+      });
+      const paused = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale?.card === 'pause', null, `${label}: Pause opened`, 6000);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 0));
       if (!paused) return false;
       await page.waitForTimeout(350);
-      const ok = await q2(page, () => {
-        const d = window.__MOUTHLIFE_IWER__;
-        const q = window.__MOUTHLIFE_QUEST__;
-        const btns = q.overlay.buttons ?? [];
-        const idx = btns.findIndex((b) => String(b).toLowerCase().includes('home'));
-        if (idx < 0) return false;
-        d.controllers.right.updateButtonValue('a-button', 0);
-        return idx;
+      const idx = await q2(page, () => {
+        const btns = window.__MOUTHLIFE_QUEST__.finale.buttons ?? [];
+        return btns.findIndex((b) => String(b).toLowerCase().includes('home'));
       });
-      if (ok === false) return false;
-      for (let step = 0; step < ok; step++) {
-        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxisValue('thumbstick', 1, 1));
-        await xrFrames(page, 6);
-        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxisValue('thumbstick', 1, 0));
+      if (idx < 0) return false;
+      for (let step = 0; step < idx; step++) {
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 1));
+        await xrFrames(page, 5);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 0));
         await xrFrames(page, 4);
       }
       await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1));

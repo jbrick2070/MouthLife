@@ -2580,7 +2580,7 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (!enteredVrOnce) {
         enteredVrOnce = true;
         const skipHome = TEST_HOOKS && startOverrideFromSearch(window.location.search) === 'city';
-        if (!skipHome && !finaleSession.isActive && !hasUnfinishedRun()) {
+        if (!skipHome && !finaleSession.isActive) {
           openHome(false);
         }
       }
