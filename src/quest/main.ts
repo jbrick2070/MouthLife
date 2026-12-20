@@ -4026,7 +4026,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (inCab) cabSky.update(renderNowSec, reducedMotion);
       // G1.5 + G4.2: the stick and the lever follow the input on real frame time; lever rattles with scrub bite.
       let scrubForStage = city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null;
-      let biteForStage = scrubFeel.bite;
+      let biteForStage = simHeld ? 0 : scrubFeel.bite;
       if (TEST_HOOKS) {
         if (held.forceScrub) scrubForStage = true;
         if (held.forceBite !== null) biteForStage = held.forceBite;
