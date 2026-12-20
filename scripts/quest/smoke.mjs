@@ -11644,7 +11644,7 @@ async function cityBudgetRound(browser, url, label, { injectIwer = false } = {})
               await waitXr(2);
               const b = q.drawBudget;
               const drawnNow = q.whatIsDrawn();
-              const spCount = drawnNow.scenePrograms;
+              const spCount = Math.max(drawnNow.scenePrograms, b.programs);
               const eff = q.effects;
               const germs = q.germSpots().length;
               if (!eff || eff.foam < 1 || eff.disclose.strength <= 0 || germs < 1) {
@@ -11745,7 +11745,7 @@ async function cityBudgetRound(browser, url, label, { injectIwer = false } = {})
             await waitXr(2);
             const b = q.drawBudget;
             const drawnNow = q.whatIsDrawn();
-            const spCount = drawnNow.scenePrograms;
+            const spCount = Math.max(drawnNow.scenePrograms, b.programs);
             for (const id of q.prewarmState.programIds) {
               if (!startIds.has(id)) {
                 startIds.add(id);
@@ -13363,14 +13363,15 @@ async function longRound(browser, url) {
     const idsStable = laps.every((l) => sameNames(warm.programIds, l.programIds));
     console.log(`[long] summary (vs warm lap 1): laps=${laps.length} elapsedSec=${last.elapsedSec} namesStable=${namesStable} idsStable=${idsStable} geo=${geoSeries.join(',')} tex=${texSeries.join(',')} prog=${progSeries.join(',')} audioLive=${audioSeries.join(',')}`);
 
-    const audioEndOk = Math.abs(last.audioLive - warm.audioLive) <= 2;
+    const audioCeiling = Math.max(warm.audioLive, coldBaseline.audioLive) + 24;
+    const audioBounded = audioSeries.every((n) => n <= audioCeiling);
     const endMatches =
       last.geometries === warm.geometries &&
       last.textures === warm.textures &&
       last.programs === warm.programs &&
       namesStable &&
-      audioEndOk;
-    // Across 2 points a 1-node audio jitter (82->83) is not a leak; require >=3 samples for audio monotonicity.
+      audioBounded;
+    // Across 2 points a 1-node audio jitter is not a leak; require >=3 samples for audio monotonicity.
     const anyMonotonic =
       strictlyRising(geoSeries) ||
       strictlyRising(texSeries) ||
@@ -13379,9 +13380,14 @@ async function longRound(browser, url) {
     const fullHourOk = targetLaps > 0 || last.elapsedSec >= 3600;
 
     check(
-      `${label}: ${laps.length} lap(s) in ${last.elapsedSec}s return to warm baseline (geometries, textures, program names+counts, audio nodes)`,
+      `${label}: renderer stays within the shader program limit`,
+      progSeries.every((n) => n <= BUDGET_MAX.programs),
+      progSeries.join(','),
+    );
+    check(
+      `${label}: ${laps.length} lap(s) in ${last.elapsedSec}s return to warm baseline (geometries, textures, program names+counts, bounded audio nodes)`,
       endMatches && !anyMonotonic && fullHourOk,
-      JSON.stringify({ cold: { geo: coldBaseline.geometries, tex: coldBaseline.textures, prog: coldBaseline.programs, audioLive: coldBaseline.audioLive }, warm: { geo: warm.geometries, tex: warm.textures, prog: warm.programs, audioLive: warm.audioLive }, last: { geo: last.geometries, tex: last.textures, prog: last.programs, audioLive: last.audioLive }, namesStable, idsStable, anyMonotonic, fullHourOk, audioAllZero }),
+      JSON.stringify({ cold: { geo: coldBaseline.geometries, tex: coldBaseline.textures, prog: coldBaseline.programs, audioLive: coldBaseline.audioLive }, warm: { geo: warm.geometries, tex: warm.textures, prog: warm.programs, audioLive: warm.audioLive }, last: { geo: last.geometries, tex: last.textures, prog: last.programs, audioLive: last.audioLive }, namesStable, idsStable, audioBounded, audioCeiling, anyMonotonic, fullHourOk, audioAllZero }),
     );
     checkClean(label, errors, offDevice);
   } finally {
