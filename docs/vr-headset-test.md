@@ -1,0 +1,108 @@
+# MouthLife VR — Quest 3S Headset Test Kit
+
+> Written for the owner's physical Quest 3S check (see `docs/vr-sprint-plan.md` §14 & J4).
+> Do not treat any `[H]` item as signed off until it is checked off on real hardware.
+
+Write down the headset software version before starting:
+
+- **Headset / OS version:** `____________________`
+- **Browser version:** `____________________`
+- **Tester(s):** `____________________`
+
+---
+
+## 1. Build, Serve, and Open by Cable
+
+Run these commands in order on the Mac mini:
+
+```bash
+npm run build:quest:test
+npx vite preview --mode quest-test --host 127.0.0.1 --port 4173
+adb reverse tcp:4173 tcp:4173
+```
+
+Then on the Quest 3S browser, open:
+
+```text
+http://localhost:4173/?timer=1
+```
+
+(`localhost` is accepted as a secure context by WebXR; `?timer=1` turns on the on-screen frame timer without saving anything. `?tune=name:value` overrides work only in `quest-test` builds.)
+
+---
+
+## 2. Comfort and Frame Rate (20 minutes)
+
+- [ ] **Frame rate (Toronto, 5 min):** Play Toronto in the cab and check the `?timer=1` strip. **Pass:** `>= 72` fps in 99% of frames. Adjust `TUNING.standardScale`, `TUNING.highScale`, or `TUNING.targetFrameRateHz` if needed.
+- [ ] **Flight comfort (twice):** Complete or trigger Toronto's flight twice. **Pass:** comfort edge closes cleanly during flights, discomfort stays `<= 2 / 10`. (Note: flight ring radius has no `TUNING` name; it is `RING_FLIGHT.radius` in `src/quest/finale/ridePath.ts`.)
+- [ ] **Still views (once):** Run one flight with Still views / Reduce Motion enabled. **Pass:** no camera drift or vignette flicker.
+- [ ] **Worst-budget view (2 min):** Hold at the worst spot printed by `citybudget`. **Pass:** frame rate holds `>= 72` fps without hitching. Adjust `TUNING.standardScale` / `TUNING.highScale` if slow.
+- [ ] **Card readability & reach:** Read the pause, settings, and victory cards without leaning forward; toggle `Normal` vs `Near` reach. Adjust `TUNING.cardReachM`, `TUNING.reachNearM`, `TUNING.captionTextPx`, or `TUNING.captionBelowDeg` if uncomfortable.
+- [ ] **System menu isolation:** Open the Quest system menu while a score card is up and press controller buttons. **Pass:** game stays paused and nothing fires underneath.
+- [ ] **Seat height & horizon:** Cycle seat height and confirm horizon stays level (never tilts in turns). Adjust `TUNING.seatHeightStepM`.
+- [ ] **Zip / knock blink:** Trigger consecutive Floss Zips and confirm blinks stay comfortable (`0.34 s`, `< 3 Hz`).
+- [ ] **Cab relief & materials:** Inspect cab paint relief (`cab_relief` v4 kept; `enamel_relief` and `gum_relief` omitted per G2 audit). Adjust `TUNING.cabReliefGloss`, `TUNING.cabReliefSatin`, `TUNING.cabReliefRubber`, or `TUNING.cabReliefTileM`.
+- [ ] **Audio balance & captions:** Verify spatial audio direction, caption strip readability, and music ducking under cues. Adjust `TUNING.pannerRefDistance`, `TUNING.pannerMaxDistance`, `TUNING.pannerRolloff`, `TUNING.captionDuckSec`, `TUNING.cockpitHumBaseHz`, `TUNING.cockpitHumSpanHz`, `TUNING.cockpitHumMinGain`, `TUNING.cockpitHumMaxGain`, `TUNING.cockpitTickHz`, `TUNING.cockpitTickMs`, or `TUNING.cockpitTickGain`.
+
+---
+
+## 3. Hands and Controls (40 minutes)
+
+Test **Toronto** and **New Orleans** with: controllers, bare hands, left-handed mode, and one-handed mode.
+
+- [ ] **Brushing by hand vs button:** Scrub plaque using hand strokes and compare with trigger brushing. Does hand brushing feel better? Did the arm tire? Adjust `TUNING.strokeCm`, `TUNING.strokeReverseDot`, `TUNING.circleStrokeCm`, `TUNING.circleTurnDeg`, `TUNING.circleWindowSec`, `TUNING.fullBrushStrokesPerSec`, `TUNING.fullBrushSpeed`, `TUNING.brushStillSpeedMps`, `TUNING.brushStillStopSec`, `TUNING.brushEaseOutSec`, `TUNING.boomSwayGain`, `TUNING.boomSwayMaxM`, or `TUNING.brushBiteDepth`.
+- [ ] **Pinch & grab thresholds:** Verify pinches, grabs, and tracking loss release cleanly without stuck tools. Adjust `TUNING.pinchCloseCm`, `TUNING.pinchOpenCm`, `TUNING.grabCloseCm`, `TUNING.grabOpenCm`, `TUNING.handLostLetGoSec`, `TUNING.oneEuroMinCutoffHz`, or `TUNING.oneEuroBeta`.
+- [ ] **Virtual stick & lever grab:** Grab and tilt the stick; twist the stick to turn; check haptic notches. Adjust `TUNING.stickGrabCm`, `TUNING.stickDeadZoneCm`, `TUNING.stickFullTiltCm`, `TUNING.stickFullTiltRearm`, `TUNING.stickTwistDeg`, `TUNING.gripNotchStrength`, `TUNING.gripNotchMs`, or `TUNING.gloveSnapLiftM`.
+- [ ] **Physical dash buttons & card poke:** Poke dash buttons and reachable cards by fingertip and controller tip. Adjust `TUNING.pokeNearM`, `TUNING.pokeReleaseM`, `TUNING.pokeRearmM`, `TUNING.pokeControllerTipM`, `TUNING.cardReachLeaveSec`, `TUNING.dashButtonY`, `TUNING.dashButtonZ`, `TUNING.dashButtonRadiusM`, `TUNING.dashButtonOuterX`, or `TUNING.dashButtonInnerX`.
+- [ ] **Wrist panel & palm-up system gesture:** Look at inner wrist to open the wrist panel; verify palm-up Quest system gesture leaves the game alone. Adjust `TUNING.wristShowSec`, `TUNING.wristOffDeg`, `TUNING.wristPanelLiftM`, or `TUNING.palmToHeadDeg`.
+- [ ] **Floss pull & quick pinch:** Trigger floss via quick pinch and pull gestures (two-handed and one-handed). Adjust `TUNING.quickPinchSec`, `TUNING.flossHandsStartCm`, `TUNING.flossPullApartCm`, `TUNING.flossPullMaxSec`, `TUNING.flossOneHandPullCm`, `TUNING.flossOneHandPushCancelCm`, `TUNING.flossDirLockCm`, or `TUNING.flossCrossCheckCm`.
+- [ ] **Surge pour gesture:** Pour with two hands to fire Surge; verify re-arming when levelled. Adjust `TUNING.pourHandsMaxCm`, `TUNING.pourTiltDeg`, `TUNING.pourHoldSec`, or `TUNING.pourLevelRearmDeg`.
+- [ ] **Pointer rays & hover ticks:** Check lead/secondary rays on Home and cards and subtle hover ticks. Adjust `TUNING.leadRayOpacity`, `TUNING.secondaryRayOpacity`, `TUNING.leadRayWidthM`, `TUNING.secondaryRayWidthM`, `TUNING.defaultRayLengthM`, `TUNING.hoverTickStrength`, or `TUNING.hoverTickDurationMs`.
+- [ ] **Look-and-pinch (Vision Pro only, if available):** Not tested on hardware. If borrowing a Vision Pro, check `TUNING.pinchTapMaxSec` and `TUNING.pinchMoveCm`.
+- [ ] **Record preferred `?tune` overrides:** `________________________________`
+
+---
+
+## 4. First Time Player Test (60 minutes)
+
+Watch someone who has never seen the game — do **not** explain controls:
+
+- [ ] **Prologue:** Enamel crystal opens on first Enter VR; grab/pass/Skip work naturally. Adjust `TUNING.prologueCrystalDistM`, `TUNING.prologueCrystalRadiusM`, `TUNING.prologueGrabRadiusM`, `TUNING.prologueSampleSpanM`, or `TUNING.shelfGrabCm`.
+- [ ] **Home in orbit:** Select a city pin cleanly (`>= 7 cm` spacing); inspect Starlight Sparkle finishes, Acid Rush toggle, Settings, and Replay intro. Adjust `TUNING.homeGlobeRadiusM`, `TUNING.homeGlobeDistM`, or `TUNING.homePinHitRadiusM`.
+- [ ] **First zone seal (< 4 min):** Measure time from Enter VR to first zone sealed. **Pass:** under 4 minutes, and they ask to try another city.
+- [ ] **Flow, Acid Rush & last-bit glints:** Observe clarity of `lastBitGlintSec`, Flow warmth, and Acid Rush pacing. Adjust `TUNING.lastBitFraction`, `TUNING.lastBitGlintSec`, `TUNING.foamStrokeMaxPerSec`, `TUNING.flowStepSec`, `TUNING.flowGapSec`, `TUNING.flowWarmFullSteps`, `TUNING.flowWarmEaseSec`, `TUNING.acidRushSipSec`, `TUNING.acidRushTokyoSipSec`, `TUNING.acidRushExtraSugars`, `TUNING.acidRushParScale`, `TUNING.vrParTimeScale`, or `TUNING.rescueDurationSec`.
+
+---
+
+## 5. Offline Check in Real Safari (`public/sw.js`)
+
+Before shipping any update to `public/sw.js`:
+
+- [ ] Open the published web page once in Safari (and from an iPhone Home Screen icon) while online so the worker installs and caches all scripts/styles.
+- [ ] Turn on Airplane Mode (offline), close the tab/app completely, and reopen it. **Pass:** the page loads cleanly (never a blank screen).
+- [ ] Reconnect online and confirm updates load without getting stuck on a stale bundle.
+
+---
+
+## 6. Decisions Recorded After Headset Testing
+
+- Final `TUNING` values: `________`
+- Target refresh rate (`72` vs `90` Hz): `________`
+- Final triangle limit: `________`
+- Standard quality framebuffer scale: `________`
+- Wider flight rings (`RING_FLIGHT.radius` in `src/quest/finale/ridePath.ts`): `yes / no`
+
+---
+
+## 7. Automated Long-Run & Open Items (Updated After Step 8)
+
+- **J3 1-hour soak (`gate.sh long` on `470106b4`, `reports/vr-gate/1220-0409-long-470106b4/long.log`):** Completed 25 full laps in 3,718 s (62.0 min), `0` console/page errors, `0` off-device requests. `geometries = 59` across all 25 laps, `textures = 47` across all 25 laps, `programs = 65` on lap 1 then flat `66` across laps 2–25 (`cab-halos` 0-light `RideWorld` variant joined on lap 2, zero churn thereafter), `anyMonotonic = false`. Raw script exited `1` (`4/5`) solely because lap 1 `prog` was `65` vs `66` and `audioLive` was `89` vs `83` (+6 from mid-bar lookahead notes under Pause); zero real leaks across 25 laps.
+- **Audio-node check in headless Chrome:** Confirmed `AudioContext` ran actively during the 1-hour soak (`209,598` audio nodes started across 25 laps); `audioLive` stayed strictly bounded in `[69, 89]` (99.96% ended; cold `83`, lap 1 `83`, lap 25 `89`).
+- **2D web true-up GPU frame times (`scripts/web-models/trueupShots.mjs --time-gpu` on `8c1382d7`):** Phone (`390×844`) `16.67 ms`, desktop (`1280×800`) `16.66 ms` (locked 60 Hz, `0` console/page errors; Meshy `toothbrush` 4,500 tris + `floss_pick` 4,200 tris, `594.4 KB <= 1.5 MB`).
+- **Relief-tile audit:** `cab_relief` v4 kept (36,950 B, seamless 3×3, seams `1.02/1.01/1.09`, half-shifts all `< 0.3`, Mikkelsen `qR.b` raised bumps verified). `enamel_relief` and `gum_relief` omitted after 2 retries per owner rule #4.
+- **Not proven / open:**
+  - All `[H]` items are built and unit/headless tested, **not proven on a headset**.
+  - Voice control and VR screen readers are **not met** (`WebXR` lacks both).
+  - **Vision Pro** has never been tried on hardware.
+  - All 9 VR translation packs (`src/quest/i18n/locales/vr-*.json`) have **not been read by a native speaker**.
+  - Apple native app (`native-apple/`) was not touched and does not include the Step 8 2D web Brush-Along model true-up.

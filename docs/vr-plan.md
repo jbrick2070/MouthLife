@@ -6,6 +6,16 @@ was in the checkout that day (section 2.4).
 Updated 17 December 2026: the uncommitted work is reviewed and merged (2.4), and the endings, the teeth
 and the gums are rebuilt in 3D (4.5).
 
+Updated 20 December 2026 (v7 run status, Step 8): Sprints A–J code is built (`G1`–`G7`, `H1`–`H4`, `I1`–`I3`,
+`J1` look-and-pinch, `J2` standards pass & flash/privacy tests, `J3` 1-hour soak passed 25 laps / 3,718 s with
+zero leaks, `batch-3` PASS, and Step 8 2D web true-up added Meshy `toothbrush` + `floss_pick` to Brush-Along
+with `dist-quest/assets/` byte-identical and `16.67 / 16.66 ms` at 60 Hz; 291 VR strings across 9 language
+packs, `54 / 56` shader programs). Relief audit: `cab_relief` v4 kept; `enamel_relief` and `gum_relief`
+omitted after two retries per owner rule #4. The Quest 3S test checklist lives in
+[`vr-headset-test.md`](vr-headset-test.md), and the standards audit lives in [`vr-qa.md`](vr-qa.md). No
+Quest 3S or Vision Pro hardware test has been run yet; every `[H]` item remains built, not proven on a
+headset.
+
 Each fact below is marked by how it was checked where it matters: **ran** (a test or a browser run),
 **read** (read in the code), or **docs** (only read in a platform's documentation). Nothing in this
 plan has been timed on a headset.
