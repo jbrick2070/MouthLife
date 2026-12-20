@@ -1288,7 +1288,7 @@ const eraseSteps = new QuestEraseSteps({
     if (!gate) return;
     const title = vrT('For grown-ups');
     gate.setAttribute('aria-label', title);
-    const heading = gate.querySelector(':scope > div > div:first-child');
+    const heading = gate.firstElementChild?.firstElementChild;
     if (heading) heading.textContent = title;
     const close = gate.querySelector('[data-close]');
     if (close) close.textContent = vrT('Not Now');
