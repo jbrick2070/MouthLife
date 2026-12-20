@@ -30,7 +30,7 @@ import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
-import { cabReliefSettled, cabReliefTexture, loadCabRelief } from './cockpit/cabRelief';
+import { cabReliefSettled, cabReliefTexture, loadCabRelief, publishCabRelief } from './cockpit/cabRelief';
 import { comfortVignetteTarget, ease, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import {
   AIM_REACH_M,
@@ -223,7 +223,7 @@ import { skyColourAt, skyTimeFor } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
-import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture } from './stage/plaqueFilm';
+import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
@@ -1302,6 +1302,7 @@ const eraseSteps = new QuestEraseSteps({
       return;
     }
     enteredVrOnce = false;
+    intentionallyStartedCity = false;
     const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
     firstRunPauseHint.reset();
     vrCoach.reset();
@@ -1573,6 +1574,7 @@ const prewarmRun = {
   deadlineAtMs: 0,
   timer: null as ReturnType<typeof setTimeout> | null,
 };
+let prewarmFailedCity: MountedCity | null = null;
 function clearPrewarmTimer(): void {
   if (prewarmRun.timer !== null) {
     clearTimeout(prewarmRun.timer);
@@ -1582,6 +1584,7 @@ function clearPrewarmTimer(): void {
 function setWarmState(gen: number, next: typeof prewarmRun.state): void {
   if (gen !== prewarmRun.gen) return;
   if (next !== 'running') clearPrewarmTimer();
+  if (next === 'failed') prewarmFailedCity = stage.city;
   prewarmRun.state = next;
   syncPause();
 }
@@ -1597,6 +1600,7 @@ function syncPause(): void {
     placedSound.releaseAll();
     input.releaseAll();
     inputRouter.releaseLatches();
+    if (systemPaused) pointerRays.hide();
     scrubFeel.reset();
   flowChain.endChain();
   cabAudio.setFlowWarmth(0);
@@ -1898,6 +1902,7 @@ const overlay = new OverlayController({
   isInSanctuary: () => finaleSession.isInSanctuary,
   attachOverlayToActiveView: () => attachOverlayToActiveView(),
   startCityTransition: (cityId, replay = false) => {
+    intentionallyStartedCity = true;
     const keepRush = replay && cityId === stage.city?.cartridge.id && activeRunVariant === 'acidRush';
     const nextVariant = keepRush ? 'acidRush' : 'normal';
     if (renderer.xr.isPresenting && nextVariant === 'normal') {
@@ -2038,8 +2043,9 @@ const finaleSession = new FinaleSession({
 });
 const tableHandBar = new TableHandBar(renderer.capabilities.getMaxAnisotropy());
 rig.add(tableHandBar.mesh);
+let intentionallyStartedCity = false;
 function hasUnfinishedRun(): boolean {
-  return Boolean(stage.city && stage.city.session.isRunning() && run.report === null && stage.city.session.getElapsedSec() > 0);
+  return Boolean(intentionallyStartedCity && stage.city && stage.city.session.isRunning() && run.report === null && stage.city.session.getElapsedSec() > 0);
 }
 const homeWorld = new HomeWorld({
   place: placeSession,
@@ -2050,6 +2056,7 @@ const homeWorld = new HomeWorld({
   isReducedMotion: () => reducedMotion,
   isPassthrough: () => state.mode === 'immersive-ar',
   onTravel: (worldId) => {
+    intentionallyStartedCity = true;
     homeWorld.exit();
     applyRig();
     showCity(worldId);
@@ -2058,6 +2065,7 @@ const homeWorld = new HomeWorld({
     panelClock = PANEL_REFRESH_SEC;
   },
   onAcidRush: (worldId) => {
+    intentionallyStartedCity = true;
     homeWorld.exit();
     applyRig();
     const choice = CITIES.find((c) => c.id === worldId) ?? CITIES[0];
@@ -2074,9 +2082,10 @@ const homeWorld = new HomeWorld({
     attachOverlayToActiveView();
   },
   onContinue: () => {
+    intentionallyStartedCity = true;
     homeWorld.exit();
     applyRig();
-    if (prewarmRun.state !== 'done' || !prewarmRun.presenting) startPrewarm();
+    if (prewarmFailedCity !== stage.city && (prewarmRun.state !== 'done' || !prewarmRun.presenting)) startPrewarm();
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
@@ -2701,6 +2710,8 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (started.visibilityState !== 'visible') {
         homeWorld.guardInput();
         prologueWorld.guardInput();
+        inputRouter.clearHeadPose();
+        pointerRays.hide();
         gazeFlightTarget = null;
         gazeFlightCommit = null;
         gazeFlightSkipLeftSec = 0;
@@ -2903,6 +2914,9 @@ function onSessionEnd(ended?: XRSession): void {
     testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
   }
   inputRouter.resetSession();
+  gazeFlightTarget = null;
+  gazeFlightCommit = null;
+  gazeFlightSkipLeftSec = 0;
   resetAllPokeState();
   pointerRays.hide();
   syncPause();
@@ -3017,6 +3031,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     return;
   }
   activeRunVariant = variant;
+  prewarmFailedCity = null;
   // The new city is mounted: fit the table and rig to it at once, so nothing after can leave them stale.
   fit = fitTable(city.boardBox, TABLE.height, city.museumMode ? 1.3 : DRAWN_ACROSS_M);
   world.sizeTable(fit.table.width, fit.table.depth);
@@ -3276,21 +3291,31 @@ function startPrewarm(fresh = true): void {
       return;
     }
   }
-  if (!city.museumMode && !plaqueFilmSettled()) {
-    // The plaque's relief is in place before the city is first shown, so it never appears in mid-play.
-    void loadPlaqueFilm().then(() => {
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
-    });
-    return;
+  if (!city.museumMode) {
+    if (!plaqueFilmSettled()) {
+      // The plaque's relief is in place before the city is first shown, so it never appears in mid-play.
+      void loadPlaqueFilm(undefined, undefined, true).then(() => {
+        if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+          publishPlaqueFilm();
+          startPrewarm(false);
+        }
+      });
+      return;
+    }
+    publishPlaqueFilm();
   }
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
-    void loadCabRelief().then(() => {
-      shell.paint.syncRelief();
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
+    void loadCabRelief(undefined, undefined, true).then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+        publishCabRelief();
+        shell.paint.syncRelief();
+        startPrewarm(false);
+      }
     });
     return;
   }
+  publishCabRelief();
   shell.paint.syncRelief();
   if (!vrCabModelsSettled()) {
     // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
@@ -3396,7 +3421,10 @@ function startPrewarm(fresh = true): void {
     },
   );
 }
-cityPicker.addEventListener('change', () => showCity(cityPicker.value));
+cityPicker.addEventListener('change', () => {
+  intentionallyStartedCity = true;
+  showCity(cityPicker.value);
+});
 showCity(firstQuestStartCityId(saves.getSave()));
 
 const eye = new THREE.Vector3();
@@ -4402,7 +4430,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
       const inHands = handsActiveIn(routed);
-      if (inputRouter.pinch.cardReleasePulse && gazeFlightTarget) {
+      if (routed.cardReleasePulse && gazeFlightTarget) {
         gazeFlightCommit = gazeFlightTarget;
         gazeFlightTarget = null;
       } else if (!inputRouter.pinch.isActive) {

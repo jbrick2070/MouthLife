@@ -247,24 +247,30 @@ export class FinalePlaques {
     ray: { readonly origin: { readonly x: number; readonly y: number; readonly z: number }; readonly direction: { readonly x: number; readonly y: number; readonly z: number } } | null,
   ): FinalePillId | null {
     if (!ray || !this.hudMesh.visible || (!this.viewsPill.visible && !this.skipPill.visible)) return null;
-    this.hudMesh.updateMatrixWorld(true);
-    this.invHudMat.copy(this.hudMesh.matrixWorld).invert();
-    this.rayOriginLocal.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invHudMat);
-    this.rayDirLocal.set(ray.direction.x, ray.direction.y, ray.direction.z);
-    if (this.rayDirLocal.length() < 1e-6) return null;
-    this.rayDirLocal.transformDirection(this.invHudMat);
-    if (Math.abs(this.rayDirLocal.z) < 1e-6) return null;
-    const t = -this.rayOriginLocal.z / this.rayDirLocal.z;
-    if (t < 0) return null;
-    const lx = this.rayOriginLocal.x + this.rayDirLocal.x * t;
-    const ly = this.rayOriginLocal.y + this.rayDirLocal.y * t;
-    const W = this.hudCanvas.width;
-    const H = this.hudCanvas.height;
-    const cx = (lx / HUD_PLANE_W + 0.5) * W;
-    const cy = (0.5 - ly / HUD_PLANE_H) * H;
-    if (pointInPillRect(this.skipPill, cx, cy)) return 'skip';
-    if (pointInPillRect(this.viewsPill, cx, cy)) return 'views';
-    return null;
+    try {
+      this.hudMesh.updateMatrixWorld(true);
+      this.invHudMat.copy(this.hudMesh.matrixWorld).invert();
+      this.rayOriginLocal.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invHudMat);
+      this.rayDirLocal.set(ray.direction.x, ray.direction.y, ray.direction.z);
+      if (this.rayDirLocal.length() < 1e-6) return null;
+      this.rayDirLocal.transformDirection(this.invHudMat);
+      if (Math.abs(this.rayDirLocal.z) < 1e-6) return null;
+      const t = -this.rayOriginLocal.z / this.rayDirLocal.z;
+      if (t < 0) return null;
+      const lx = this.rayOriginLocal.x + this.rayDirLocal.x * t;
+      const ly = this.rayOriginLocal.y + this.rayDirLocal.y * t;
+      const W = this.hudCanvas.width;
+      const H = this.hudCanvas.height;
+      const cx = (lx / HUD_PLANE_W + 0.5) * W;
+      const cy = (0.5 - ly / HUD_PLANE_H) * H;
+      if (pointInPillRect(this.skipPill, cx, cy)) return 'skip';
+      if (pointInPillRect(this.viewsPill, cx, cy)) return 'views';
+      return null;
+    } finally {
+      this.rayOriginLocal.set(0, 0, 0);
+      this.rayDirLocal.set(0, 0, 0);
+      this.invHudMat.identity();
+    }
   }
 
   /** Returns the world-space centre of a visible flight plaque pill, or null when hidden. */

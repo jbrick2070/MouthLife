@@ -266,6 +266,8 @@ export class PointerRayController {
       m.position.set(0, 0, 0);
       m.quaternion.identity();
       m.scale.set(0, 0, 0);
+      m.updateMatrix();
+      m.updateMatrixWorld(true);
     }
     this.clearHoverMemory();
     if (this.group.parent !== this.defaultScene) {
@@ -356,6 +358,8 @@ export class PointerRayController {
       m.position.set(0, 0, 0);
       m.quaternion.identity();
       m.scale.set(0, 0, 0);
+      m.updateMatrix();
+      m.updateMatrixWorld(true);
     }
 
     this.activeRayCount = drawn;

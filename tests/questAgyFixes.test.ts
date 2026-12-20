@@ -3,11 +3,14 @@ import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { eraseQuestSave, QUEST_ERASED_SUBKEYS } from '../src/quest/eraseSave';
+import { cabReliefLoaded, cabReliefUniforms, loadCabRelief, publishCabRelief, resetCabReliefForTest } from '../src/quest/cockpit/cabRelief';
+import { FinalePlaques } from '../src/quest/finale/FinalePlaques';
 import { FinaleSong } from '../src/quest/finale/finaleSong';
 import { formatFirstRunPauseLine, formatZipGlidePrompt, formatZipReadyPrompt } from '../src/quest/input/controlLabels';
 import { createFingerOwnership, createPokeState, stepOwnedPoke } from '../src/quest/input/poke';
 import { PointerRayController } from '../src/quest/input/pointerRay';
-import { PinchGesture } from '../src/quest/input/router';
+import { InputRouter, PinchGesture } from '../src/quest/input/router';
+import { loadPlaqueFilm, plaqueFilmUniforms, publishPlaqueFilm, resetPlaqueFilmForTest } from '../src/quest/stage/plaqueFilm';
 import { OverlayCard } from '../src/quest/panel/OverlayCard';
 import { TableHandBar } from '../src/quest/panel/TableHandBar';
 import { memoryStorage } from '../src/quest/save';
@@ -322,5 +325,129 @@ describe('Whole-repo agy VR fixes', () => {
 
     const pw = read('src/quest/places/PrologueWorld.ts');
     expect(pw).toContain('this.crystalBaseLocal.copy(this.crystalHomeLocal);');
+  });
+
+  it('Astra delta behavioral #3: releaseLatches clears headRef, PointerRay.hide zeroes cached matrices, hitTestPill zeroes scratches', () => {
+    const router = new InputRouter();
+    const identityMat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    router.beginFrame(0.016, true, { x: 1.2, y: 1.6, z: -0.9 });
+    const rInt = router as unknown as { headRefScratch: { x: number; y: number; z: number }; hasHeadRef: boolean };
+    expect(rInt.hasHeadRef).toBe(true);
+    expect(rInt.headRefScratch.x).toBeCloseTo(1.2);
+    router.releaseLatches();
+    expect(rInt.hasHeadRef).toBe(false);
+    expect(rInt.headRefScratch).toEqual({ x: 0, y: 0, z: 0 });
+
+    const scene = new THREE.Scene();
+    const ctrl = new PointerRayController(scene);
+    ctrl.step({
+      hostScene: scene,
+      canPoint: true,
+      inFlight: false,
+      away: false,
+      modality: 'controllers',
+      leadingHand: 'right',
+      worldUnitsPerMetre: 1,
+      renderOrder: 10,
+      rays: [{ id: 1, hand: 'right', origin: { x: 3, y: 4, z: -5 }, direction: { x: 0, y: 0, z: -1 }, selecting: false }],
+      inspectRay: (_r, out) => {
+        out.distanceWorld = 2;
+        out.targetScope = 0;
+        out.targetIndex = -1;
+      },
+      onHoverTick: () => {},
+    });
+    ctrl.meshes[0].updateMatrixWorld(true);
+    expect(ctrl.meshes[0].matrixWorld.elements[12]).toBe(3);
+    ctrl.hide();
+    expect(ctrl.meshes[0].matrixWorld.elements[12]).toBe(0);
+    expect(ctrl.meshes[0].matrixWorld.elements[13]).toBe(0);
+    expect(ctrl.meshes[0].matrixWorld.elements[14]).toBe(0);
+
+    const fakeCtx = new Proxy(
+      { measureText: () => ({ width: 40 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
+      { get: (t, k) => (k in t ? (t as Record<PropertyKey, unknown>)[k] : () => {}) },
+    );
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx }) };
+    try {
+      const plaques = new FinalePlaques(0, ['clean', 'clean', 'clean', 'clean', 'clean']);
+      plaques.placeHud(1, 1.5, 0, 0, 2.4);
+      plaques.hudMesh.visible = true;
+      (plaques as unknown as { skipPill: { visible: boolean; x: number; y: number; w: number; h: number } }).skipPill = {
+        visible: true,
+        x: 10,
+        y: 10,
+        w: 200,
+        h: 60,
+      };
+      plaques.hitTestPill({ origin: { x: 1.5, y: 1.4, z: -0.2 }, direction: { x: 0, y: 0, z: -1 } });
+      const pInt = plaques as unknown as {
+        rayOriginLocal: THREE.Vector3;
+        rayDirLocal: THREE.Vector3;
+        invHudMat: THREE.Matrix4;
+      };
+      expect(pInt.rayOriginLocal.toArray()).toEqual([0, 0, 0]);
+      expect(pInt.rayDirLocal.toArray()).toEqual([0, 0, 0]);
+      expect(pInt.invHudMat.equals(new THREE.Matrix4())).toBe(true);
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+
+    // Confirm identityMat is unused-safe reference check (no lint warning).
+    expect(identityMat.length).toBe(16);
+  });
+
+  it('Astra delta behavioral #9: InputRouter.sample exposes cardReleasePulse after 150 ms confirmed pinch and clears it next frame / on cancel', () => {
+    const router = new InputRouter();
+    const idMat = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    const src = { targetRayMode: 'transient-pointer', handedness: 'none' as const, targetRaySpace: {} };
+    const fakeFrame = {
+      getPose: () => ({ transform: { matrix: idMat } }),
+      getJointPose: () => null,
+    };
+
+    // Confirmed 150 ms card pinch release -> routed.cardReleasePulse is true for exactly one frame.
+    router.pinch.onSelectStart(src, idMat, idMat, { x: 0, y: 1.5, z: -0.4 }, 0, () => 'card');
+    router.beginFrame(0.16, true, { x: 0, y: 1.5, z: 0 });
+    router.pinch.frame({ x: 0, y: 1.5, z: -0.4 }, 0.16, 0);
+    router.pinch.onSelect(src);
+    router.pinch.onSelectEnd(src, 0.16);
+    const onRelease = router.sample([src], fakeFrame, {}, idMat);
+    expect(onRelease.cardReleasePulse).toBe(true);
+    const nextFrame = router.sample([src], fakeFrame, {}, idMat);
+    expect(nextFrame.cardReleasePulse).toBe(false);
+
+    // Unconfirmed / canceled pinch (no `onSelect` event) -> routed.cardReleasePulse stays false.
+    router.pinch.onSelectStart(src, idMat, idMat, { x: 0, y: 1.5, z: -0.4 }, 1, () => 'card');
+    router.pinch.frame({ x: 0, y: 1.5, z: -0.4 }, 1.2, 0);
+    router.pinch.onSelectEnd(src, 1.2);
+    const afterCancel = router.sample([src], fakeFrame, {}, idMat);
+    expect(afterCancel.cardReleasePulse).toBe(false);
+  });
+
+  it('Astra delta behavioral #15: stageOnly keeps plaqueFilm and cabRelief live uniforms neutral until publish*', async () => {
+    resetPlaqueFilmForTest();
+    resetCabReliefForTest();
+    try {
+      const fakeBitmap = { close: vi.fn() } as unknown as ImageBitmap;
+      await loadPlaqueFilm(() => Promise.resolve(new ArrayBuffer(8)), () => Promise.resolve(fakeBitmap), true);
+      expect(plaqueFilmUniforms.uQuestFilm.value).toBeNull();
+      expect(plaqueFilmUniforms.uQuestFilmLook.value.x).toBe(0);
+      publishPlaqueFilm();
+      expect(plaqueFilmUniforms.uQuestFilm.value).not.toBeNull();
+      expect(plaqueFilmUniforms.uQuestFilmLook.value.x).toBeGreaterThan(0);
+
+      const fakeCabBitmap = { close: vi.fn() } as unknown as ImageBitmap;
+      await loadCabRelief(() => Promise.resolve(new ArrayBuffer(8)), () => Promise.resolve(fakeCabBitmap), true);
+      expect(cabReliefLoaded()).toBe(false);
+      expect(cabReliefUniforms.uQuestCabReliefLoaded.value).toBe(0);
+      publishCabRelief();
+      expect(cabReliefLoaded()).toBe(true);
+      expect(cabReliefUniforms.uQuestCabReliefLoaded.value).toBe(1);
+    } finally {
+      resetPlaqueFilmForTest();
+      resetCabReliefForTest();
+    }
   });
 });

@@ -48,6 +48,7 @@ const defaultDecoder: CabReliefDecoder | null =
     : null;
 
 let settled = false;
+let staged = false;
 let loaded = false;
 let loading: Promise<void> | null = null;
 let disposed = false;
@@ -55,6 +56,14 @@ let disposed = false;
 /** Whether the load has settled (with or without the tile). */
 export function cabReliefSettled(): boolean {
   return settled || defaultDecoder === null;
+}
+
+/** Publishes a previously staged cab relief texture into the shared live uniforms. */
+export function publishCabRelief(): void {
+  if (!staged || !loadedTexture.image) return;
+  cabReliefUniforms.uQuestCabRelief.value = loadedTexture;
+  cabReliefUniforms.uQuestCabReliefLoaded.value = 1;
+  loaded = true;
 }
 
 /** Whether the WebP relief tile loaded cleanly. */
@@ -75,6 +84,7 @@ export function loadCabRelief(
       return r.arrayBuffer();
     }),
   decode: CabReliefDecoder | null = defaultDecoder,
+  stageOnly = false,
 ): Promise<void> {
   loading ??= (async () => {
     try {
@@ -83,9 +93,8 @@ export function loadCabRelief(
       loadedTexture.image = await decode(await fetcher(CAB_RELIEF_URL));
       prevImg?.close?.();
       loadedTexture.needsUpdate = true;
-      cabReliefUniforms.uQuestCabRelief.value = loadedTexture;
-      cabReliefUniforms.uQuestCabReliefLoaded.value = 1;
-      loaded = true;
+      staged = true;
+      if (!stageOnly) publishCabRelief();
     } catch (err) {
       console.warn('cab relief: its picture did not load; cab paint draws without micro-relief', err);
     } finally {
@@ -112,6 +121,7 @@ export function disposeCabRelief(): void {
 /** Test-only helper to inspect or reset module load state between unit tests. */
 export function resetCabReliefForTest(): void {
   settled = false;
+  staged = false;
   loaded = false;
   loading = null;
   disposed = false;

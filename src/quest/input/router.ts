@@ -97,6 +97,8 @@ export interface RoutedInput {
   readonly hands: { readonly left: HandState; readonly right: HandState };
   /** True while either tracked hand is pinching and its palm is not yielding to the Quest system gesture. */
   handSelect: boolean;
+  /** True for one frame when a transient-pointer (look-and-pinch) confirmed card pinch releases. */
+  cardReleasePulse: boolean;
   /** D4: Virtual stick/lever grab state, notch flags, and separate cab-frame glove poses (pooled). */
   readonly grab: RoutedGrabState;
 }
@@ -758,6 +760,7 @@ export class InputRouter {
     soloHand: null,
     hands: this.handsOut,
     handSelect: false,
+    cardReleasePulse: false,
     grab: this.grabOut,
   };
 
@@ -902,6 +905,14 @@ export class InputRouter {
     return released;
   }
 
+  /** Zeroes the cached headset reference-space pose (called on pause/blur/session reset). */
+  clearHeadPose(): void {
+    this.headRefScratch.x = 0;
+    this.headRefScratch.y = 0;
+    this.headRefScratch.z = 0;
+    this.hasHeadRef = false;
+  }
+
   /** Clears one-handed latches, releases virtual stick/lever grabs, and suppresses held buttons until released. */
   releaseLatches(): void {
     const s = this.oneHandedState;
@@ -915,8 +926,10 @@ export class InputRouter {
     releaseGrab(this.leverGrabState, true);
     resetStickTwistState(this.stickTwistState);
     resetToolPinchState(this.toolPinchState);
+    this.clearHeadPose();
     this.pinch.reset();
     this.out.pauseRequest = false;
+    this.out.cardReleasePulse = false;
   }
 
   /** Which hand currently leads UI pointing (the last hand to pull its trigger; tool hand by default). */
@@ -962,6 +975,7 @@ export class InputRouter {
     this.out.controllerCount = 0;
     this.out.soloHand = null;
     this.out.handSelect = false;
+    this.out.cardReleasePulse = false;
     this.handsOut.left.justReturned = false;
     this.handsOut.right.justReturned = false;
     this.grabOut.stickHeld = false;
@@ -988,10 +1002,7 @@ export class InputRouter {
     this.gapOffered = false;
     this.handTracker.reset();
     this.lastOneHandedSource = null;
-    this.headRefScratch.x = 0;
-    this.headRefScratch.y = 0;
-    this.headRefScratch.z = 0;
-    this.hasHeadRef = false;
+    this.clearHeadPose();
     this.pinch.reset();
     this.clear();
   }
@@ -1489,6 +1500,7 @@ export class InputRouter {
           this.out.drive = this.drivePad;
           this.out.tool = this.toolPad;
           this.out.handSelect = this.pinch.cardReleasePulse;
+          this.out.cardReleasePulse = this.pinch.cardReleasePulse;
           this.pinch.consumePulses();
         }
         return this.out;

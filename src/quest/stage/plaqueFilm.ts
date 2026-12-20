@@ -35,11 +35,19 @@ const defaultDecoder: FilmDecoder | null =
     : null;
 
 let settled = false;
+let staged = false;
 let loading: Promise<void> | null = null;
 
 /** Whether the load has finished, with the picture or without it (a platform that cannot decode one has nothing to wait for). */
 export function plaqueFilmSettled(): boolean {
   return settled || defaultDecoder === null;
+}
+
+/** Publishes a previously staged plaque relief texture into the shared live uniforms. */
+export function publishPlaqueFilm(): void {
+  if (!staged || !texture.image) return;
+  plaqueFilmUniforms.uQuestFilm.value = texture;
+  plaqueFilmUniforms.uQuestFilmLook.value.x = PLAQUE_FILM.strength;
 }
 
 /** The loaded picture, for the prewarm's first upload (null without it). */
@@ -54,14 +62,15 @@ export function loadPlaqueFilm(
     return r.arrayBuffer();
   }),
   decode: FilmDecoder | null = defaultDecoder,
+  stageOnly = false,
 ): Promise<void> {
   loading ??= (async () => {
     try {
       if (!decode) throw new Error('this platform cannot decode pictures');
       texture.image = await decode(await fetcher(PLAQUE_FILM_URL));
       texture.needsUpdate = true;
-      plaqueFilmUniforms.uQuestFilm.value = texture;
-      plaqueFilmUniforms.uQuestFilmLook.value.x = PLAQUE_FILM.strength;
+      staged = true;
+      if (!stageOnly) publishPlaqueFilm();
     } catch (err) {
       console.warn('plaque film: its picture did not load; plaque draws without its relief', err);
     } finally {
@@ -69,4 +78,15 @@ export function loadPlaqueFilm(
     }
   })();
   return loading;
+}
+
+/** Test-only helper to reset module load state between unit tests. */
+export function resetPlaqueFilmForTest(): void {
+  settled = false;
+  staged = false;
+  loading = null;
+  (texture.image as ImageBitmap | null)?.close?.();
+  texture.image = null;
+  plaqueFilmUniforms.uQuestFilm.value = null;
+  plaqueFilmUniforms.uQuestFilmLook.value.x = 0;
 }

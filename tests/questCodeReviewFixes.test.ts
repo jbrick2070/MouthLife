@@ -304,7 +304,7 @@ describe('C7: Code review bug reproductions', () => {
     expect(mainSrc).not.toMatch(/renderer\.setAnimationLoop\(\(timeMs: number, frame\?: XRFrame\) => \{\s*try \{\s*drawFrame\(timeMs, frame \?\? null\);\s*\} catch \(err\) \{\s*report\(err\);\s*\}\s*\}\);/);
     // Point 5: flushIfChanged called inside document visibilitychange -> hidden AND XR session visibilitychange !== 'visible'.
     expect(mainSrc).toMatch(/document\.addEventListener\('visibilitychange',\s*\(\)\s*=>\s*\{\s*if\s*\(document\.visibilityState\s*===\s*'hidden'\)\s*\{\s*saves\.flushIfChanged\(\);/);
-    expect(mainSrc).toMatch(/started\.addEventListener\('visibilitychange',\s*\(\)\s*=>\s*\{[^}]*if\s*\(started\.visibilityState\s*!==\s*'visible'\)\s*\{\s*saves\.flushIfChanged\(\);/);
+    expect(mainSrc).toMatch(/started\.addEventListener\('visibilitychange',\s*\(\)\s*=>\s*\{[^}]*if\s*\(started\.visibilityState\s*!==\s*'visible'\)\s*\{[^}]*saves\.flushIfChanged\(\);/);
     // Point 9: mountChoice and onSessionEnd clear finaleNeedsRecenter; drawFrame reads eye before syncBeacons.
     const mountIdx = mainSrc.indexOf('function mountChoice(');
     const mountEnd = mainSrc.indexOf('\nfunction ', mountIdx + 10);
