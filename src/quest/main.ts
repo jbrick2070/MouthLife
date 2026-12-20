@@ -1461,8 +1461,6 @@ let prevTableHandTipBtn: TableHandButtonId | null = null;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
-const tableBarLocalViewerPos = new THREE.Vector3();
-const tableBarViewerScratch = { x: 0, y: 0, z: 0, yaw: 0 };
 const homeStepCtxScratch: { -readonly [K in keyof Parameters<HomeWorld['step']>[0]]: Parameters<HomeWorld['step']>[0][K] } = {
   dt: 0,
   presenting: false,
@@ -1919,7 +1917,7 @@ const finaleSession = new FinaleSession({
   },
 });
 const tableHandBar = new TableHandBar(renderer.capabilities.getMaxAnisotropy());
-room.add(tableHandBar.mesh);
+rig.add(tableHandBar.mesh);
 function hasUnfinishedRun(): boolean {
   return Boolean(stage.city && stage.city.session.isRunning() && run.report === null && stage.city.session.getElapsedSec() > 0);
 }
@@ -4204,13 +4202,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       tableHandBar.setVisible(showTableHandBar);
       if (showTableHandBar) {
         if (pads.viewer) {
-          room.updateWorldMatrix(true, false);
-          room.worldToLocal(tableBarLocalViewerPos.set(pads.viewer.x, pads.viewer.y, pads.viewer.z));
-          tableBarViewerScratch.x = tableBarLocalViewerPos.x;
-          tableBarViewerScratch.y = tableBarLocalViewerPos.y;
-          tableBarViewerScratch.z = tableBarLocalViewerPos.z;
-          tableBarViewerScratch.yaw = pads.viewer.yaw - tablePose.calib.yaw;
-          tableHandBar.place(tableBarViewerScratch, reachDistanceM(comfortPrefs.reach, 0.55));
+          tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));
         }
         let barHover: TableHandButtonId | null = null;
         for (let i = 0; i < routed.rays.length; i++) {
@@ -6599,8 +6591,18 @@ if (TEST_HOOKS) {
         buttons,
         tableHandBar: {
           visible: tableHandBar.mesh.visible,
-          pause: tableHandBar.buttonWorldCentre('pause'),
-          cab: tableHandBar.buttonWorldCentre('cab'),
+          pause: (() => {
+            const p = tableHandBar.buttonWorldCentre('pause');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          cab: (() => {
+            const p = tableHandBar.buttonWorldCentre('cab');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
         },
       };
     },

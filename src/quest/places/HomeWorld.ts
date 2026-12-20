@@ -359,9 +359,10 @@ export class HomeWorld {
     this.anchorCaptured = false;
     this.clockSec = 0;
     this.stickCooldown = 0;
-    this.prevSelect = false;
+    // Require release before accepting trigger/pinch or A/X that opened Home.
+    this.prevSelect = true;
     this.prevTouchPin = -1;
-    this.prevConfirm = false;
+    this.prevConfirm = true;
     this.propsAttached = false;
     this.hoveredPinIdx = -1;
     this.hoveredBtn = null;

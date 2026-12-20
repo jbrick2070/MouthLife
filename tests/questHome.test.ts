@@ -272,6 +272,32 @@ describe('H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking int
         expect(place.holder).toBeNull();
       }
       expect((paint as unknown as { made: unknown[] }).made.length).toBe(baseMade);
+
+      // Regression: A/trigger still held on the frame Home opens must not immediately travel out.
+      let travelled = 0;
+      const homeGuard = new HomeWorld({
+        place,
+        paint,
+        getSave: () => createDefaultSave(1_700_000_000_000),
+        getFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'],
+        getReach: () => reach,
+        isReducedMotion: () => true,
+        isPassthrough: () => false,
+        onTravel: () => {
+          travelled++;
+        },
+        onOpenSettings: () => undefined,
+        onOpenResults: () => undefined,
+        onContinue: () => undefined,
+        pulseUiTap: () => undefined,
+      });
+      expect(homeGuard.begin({ hasUnfinishedRun: false })).toBe(true);
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: true, handTips: [], stickX: 0, confirmPressed: true });
+      expect(travelled).toBe(0);
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false });
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: true });
+      expect(travelled).toBe(1);
+      homeGuard.exit();
       paint.dispose();
     } finally {
       (globalThis as unknown as { document?: unknown }).document = origDoc;
