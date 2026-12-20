@@ -82,7 +82,8 @@ describe('Astra Batch B regression tests', () => {
   it('#5/#6/#7/#8/#14/#15/#16/#17 wiring guards in main.ts and finaleSession.ts', () => {
     const mainSrc = readFileSync(join(process.cwd(), 'src/quest/main.ts'), 'utf8');
     const fsSrc = readFileSync(join(process.cwd(), 'src/quest/finale/finaleSession.ts'), 'utf8');
-    expect(mainSrc).toContain("clock.setPaused(paused || prewarmRun.state === 'running');");
+    expect(mainSrc).toContain("const shouldPauseClock = paused || prewarmRun.state === 'running';");
+    expect(mainSrc).toContain('clock.setPaused(shouldPauseClock, resumeNeedsNeutral);');
     expect(mainSrc).toContain('PREWARM_DEADLINE_MS');
     expect(mainSrc).toContain("if (finaleSession.stage !== 'idle') finaleSession.exit();");
     expect(mainSrc).toContain("placeSession.withGameplayRig(placeSession.holder ?? 'gameplay', poseTableRig);");
