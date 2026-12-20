@@ -337,6 +337,11 @@ describe('Whole-repo agy VR fixes', () => {
     router.releaseLatches();
     expect(rInt.hasHeadRef).toBe(false);
     expect(rInt.headRefScratch).toEqual({ x: 0, y: 0, z: 0 });
+    router.beginFrame(0.016, true, { x: 2.0, y: 1.5, z: -0.4 });
+    router.beginFrame(0.016, false, null);
+    expect(rInt.hasHeadRef).toBe(false);
+    expect(rInt.headRefScratch).toEqual({ x: 0, y: 0, z: 0 });
+    expect(read('src/quest/main.ts')).toContain('if (viewer && !(presenting && life.isAway))');
 
     const scene = new THREE.Scene();
     const ctrl = new PointerRayController(scene);
@@ -409,10 +414,10 @@ describe('Whole-repo agy VR fixes', () => {
 
     // Confirmed 150 ms card pinch release -> routed.cardReleasePulse is true for exactly one frame.
     router.pinch.onSelectStart(src, idMat, idMat, { x: 0, y: 1.5, z: -0.4 }, 0, () => 'card');
-    router.beginFrame(0.16, true, { x: 0, y: 1.5, z: 0 });
-    router.pinch.frame({ x: 0, y: 1.5, z: -0.4 }, 0.16, 0);
+    router.beginFrame(0.15, true, { x: 0, y: 1.5, z: 0 });
+    router.pinch.frame({ x: 0, y: 1.5, z: -0.4 }, 0.15, 0);
     router.pinch.onSelect(src);
-    router.pinch.onSelectEnd(src, 0.16);
+    router.pinch.onSelectEnd(src, 0.15);
     const onRelease = router.sample([src], fakeFrame, {}, idMat);
     expect(onRelease.cardReleasePulse).toBe(true);
     const nextFrame = router.sample([src], fakeFrame, {}, idMat);
@@ -424,6 +429,17 @@ describe('Whole-repo agy VR fixes', () => {
     router.pinch.onSelectEnd(src, 1.2);
     const afterCancel = router.sample([src], fakeFrame, {}, idMat);
     expect(afterCancel.cardReleasePulse).toBe(false);
+
+    // Regression: confirmed Pinch 1 followed BEFORE sample() by an unconfirmed Pinch 2 must NOT transfer Pinch 1's pulse.
+    router.pinch.onSelectStart(src, idMat, idMat, { x: 0, y: 1.5, z: -0.4 }, 2, () => 'card');
+    router.pinch.frame({ x: 0, y: 1.5, z: -0.4 }, 2.15, 0);
+    router.pinch.onSelect(src);
+    router.pinch.onSelectEnd(src, 2.15);
+    expect(router.pinch.cardReleasePulse).toBe(true);
+    router.pinch.onSelectStart(src, idMat, idMat, { x: 0, y: 1.5, z: -0.4 }, 2.18, () => 'card');
+    expect(router.pinch.cardReleasePulse).toBe(false);
+    router.pinch.onSelectEnd(src, 2.2);
+    expect(router.sample([src], fakeFrame, {}, idMat).cardReleasePulse).toBe(false);
   });
 
   it('Astra delta behavioral #15: stageOnly keeps plaqueFilm and cabRelief live uniforms neutral until publish*', async () => {

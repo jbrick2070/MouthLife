@@ -12707,8 +12707,9 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
                   /* skip unreadable canvas frame */
                 }
               }
-              // N8: stop strictly by elapsed duration (no 90-sample cap that breaks 120 Hz captures).
-              if ((samples.length >= 12 && elapsedSec >= durSec) || samples.length >= 360 || elapsedSec >= durSec + 0.5) {
+              // N8/#29: stop strictly by elapsed duration; scale safety cap for >=144 Hz so 4 s dyeScan never truncates at 360.
+              const maxSamples = Math.max(360, Math.ceil((durSec + 0.5) * 144));
+              if ((samples.length >= 12 && elapsedSec >= durSec) || samples.length >= maxSamples || elapsedSec >= durSec + 0.5) {
                 resolve({ samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum });
                 return;
               }

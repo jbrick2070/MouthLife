@@ -188,6 +188,8 @@ describe('Astra Batch C regression tests', () => {
     const capBody = smoke.slice(capIdx, smoke.indexOf('const measureMoment = async', capIdx));
     expect(capBody).not.toContain('if (!warmed)');
     expect(capBody).not.toContain('fallbackStartMs');
+    expect(capBody).toContain('const maxSamples = Math.max(360, Math.ceil((durSec + 0.5) * 144));');
+    expect(capBody).toContain('samples.length >= maxSamples');
     expect(smoke).toContain('sealFixture(0, true, true)');
 
     const pagesCheck = readFileSync(join(process.cwd(), 'scripts/quest/pagesCheck.mjs'), 'utf8');

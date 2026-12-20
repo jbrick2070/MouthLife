@@ -2733,7 +2733,6 @@ async function startSession(mode: QuestMode): Promise<void> {
     const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
       gazeButton = null;
       gazeFlightTarget = null;
-      gazeFlightCommit = null;
       if (ray && finaleSession.isActive && finaleSession.isPlayingShow) {
         const pill = finaleSession.hitTestPill(ray);
         if (pill) {
@@ -2803,7 +2802,14 @@ async function startSession(mode: QuestMode): Promise<void> {
     const onXrSelectEnd = (ev: XRInputSourceEvent) => {
       if (activeSession !== started) return;
       if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
+      const wasPrimary = inputRouter.pinch.primarySource === ev.inputSource;
       inputRouter.pinch.onSelectEnd(ev.inputSource, performance.now() / 1000);
+      if (wasPrimary) {
+        if (inputRouter.pinch.cardReleasePulse && gazeFlightTarget) {
+          gazeFlightCommit = gazeFlightTarget;
+        }
+        gazeFlightTarget = null;
+      }
     };
     started.addEventListener('selectstart', onXrSelectStart, eventOptions);
     started.addEventListener('select', onXrSelect, eventOptions);
@@ -3893,12 +3899,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const calibPending = presenting && !homeWorld.isActive && !prologueWorld.isActive && !finaleSession.isActive && (inCab ? cab.needsCalib : tablePose.needsCalib);
     const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !homeWorld.isActive && !prologueWorld.isActive && !cityTransition.isActive && !(presenting && life.isAway));
     let headRefForHands: Vec3 | null = null;
-    if (viewer) {
+    if (viewer && !(presenting && life.isAway)) {
       const vm = viewer.pose.transform.matrix;
       headRefScratch.x = vm[12];
       headRefScratch.y = vm[13];
       headRefScratch.z = vm[14];
       headRefForHands = headRefScratch;
+    } else {
+      headRefScratch.x = 0;
+      headRefScratch.y = 0;
+      headRefScratch.z = 0;
     }
     inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
     lastGapOffered = Boolean(inCab && inCityPlay && flossOffered(cab.reticle, cab.assists.guidance));

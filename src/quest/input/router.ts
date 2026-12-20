@@ -543,6 +543,8 @@ export class PinchGesture {
       this.maxTravelM = 0;
       this.stickX = 0;
       this.stickY = 0;
+      this.cardReleasePulse = false;
+      this.flossPulse = false;
       if (pose) {
         writeWorldOrigin(rigWorld, pose, this.rayOrigin);
         writeWorldAxis(rigWorld, -(pose[8] ?? 0), -(pose[9] ?? 0), -(pose[10] ?? 1), this.rayDir);
