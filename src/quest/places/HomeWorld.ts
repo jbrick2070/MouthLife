@@ -27,6 +27,8 @@ import type { PlaceSession } from './PlaceSession';
 
 export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay';
 
+const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+
 export interface HomeWorldDeps {
   readonly place: PlaceSession;
   readonly paint: CabPaint;
@@ -112,6 +114,7 @@ function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
       homePropsSet = null;
+      homePropsLoading = null;
     }
     return homePropsSet;
   })();
@@ -247,6 +250,7 @@ export class HomeWorld {
   private leftCard: HomeCard | null = null;
   private rightCard: HomeCard | null = null;
   private infoCard: HomeCard | null = null;
+  private readonly cardList: HomeCard[] = [];
 
   private pins: HomePin[] = [];
   private earthPinInst: THREE.InstancedMesh | null = null;
@@ -262,10 +266,27 @@ export class HomeWorld {
   private stickCooldown = 0;
   private prevSelect = false;
   private prevTouchPin = -1;
+  private touchArmed = false;
   private prevConfirm = false;
   private gen = 0;
   private propsAttached = false;
   private currentDistM = TUNING.homeGlobeDistM.value;
+  private lastLeftLang = '';
+  private lastLeftHover: HomeButtonId | null = null;
+  private lastLeftReplay = false;
+  private leftPainted = false;
+  private lastRightLang = '';
+  private lastRightHover: HomeButtonId | null = null;
+  private lastRightUnfinished = false;
+  private rightPainted = false;
+  private lastInfoLang = '';
+  private lastInfoPinIdx = -1;
+  private lastInfoHover: HomeButtonId | null = null;
+  private lastInfoCompleted = false;
+  private lastInfoGrade = '';
+  private lastInfoScore = 0;
+  private lastInfoFinish: MolarFinish = 'empty';
+  private infoPainted = false;
 
   private readonly invCardMat = new THREE.Matrix4();
   private readonly tmpOrigin = new THREE.Vector3();
@@ -362,7 +383,11 @@ export class HomeWorld {
     // Require release before accepting trigger/pinch or A/X that opened Home.
     this.prevSelect = true;
     this.prevTouchPin = -1;
+    this.touchArmed = false;
     this.prevConfirm = true;
+    this.leftPainted = false;
+    this.rightPainted = false;
+    this.infoPainted = false;
     this.propsAttached = false;
     this.hoveredPinIdx = -1;
     this.hoveredBtn = null;
@@ -497,6 +522,8 @@ export class HomeWorld {
     this.leftCard = makeHomeCard('quest-home-left-card', 0.34, 0.26, 512, 392, aniso);
     this.rightCard = makeHomeCard('quest-home-right-card', 0.34, 0.26, 512, 392, aniso);
     this.infoCard = makeHomeCard('quest-home-info-card', 0.44, 0.22, 640, 320, aniso);
+    this.cardList.length = 0;
+    this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
 
     this.anchorGroup.add(this.roomGroup, this.globePivot, this.sparkleGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
     scene.add(this.anchorGroup);
@@ -634,7 +661,9 @@ export class HomeWorld {
         break;
       }
     }
-    if (touchedPinIdx >= 0 && touchedPinIdx !== this.prevTouchPin) {
+    if (!this.touchArmed) {
+      if (touchedPinIdx < 0) this.touchArmed = true;
+    } else if (touchedPinIdx >= 0 && touchedPinIdx !== this.prevTouchPin) {
       this.selectedIdx = touchedPinIdx;
       this.prevTouchPin = touchedPinIdx;
       if (ctx.presenting) this.deps.pulseUiTap();
@@ -732,8 +761,8 @@ export class HomeWorld {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
   }): HomeButtonId | null {
-    for (const card of [this.leftCard, this.rightCard, this.infoCard]) {
-      if (!card) continue;
+    for (let i = 0; i < this.cardList.length; i++) {
+      const card = this.cardList[i];
       this.invCardMat.copy(card.mesh.matrixWorld).invert();
       this.tmpOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invCardMat);
       this.tmpDir.set(ray.direction.x, ray.direction.y, ray.direction.z);
@@ -757,18 +786,20 @@ export class HomeWorld {
   private paintCards(): void {
     const lang = vrTextKey();
     const save = this.deps.getSave();
-    const pin = this.pins[this.hoveredPinIdx >= 0 ? this.hoveredPinIdx : this.selectedIdx] ?? this.pins[0];
+    const pinIdx = this.hoveredPinIdx >= 0 ? this.hoveredPinIdx : this.selectedIdx;
+    const pin = this.pins[pinIdx] ?? this.pins[0];
     const rec = pin ? save.worlds[pin.worldId] : undefined;
-    const finish = pin
-      ? this.deps.getFinishes()[['world_1', 'world_2', 'world_3', 'world_4', 'world_5'].indexOf(pin.worldId)] ?? 'empty'
-      : 'empty';
+    const campIdx = pin ? CAMPAIGN_WORLD_IDS.indexOf(pin.worldId) : -1;
+    const finish: MolarFinish = campIdx >= 0 ? (this.deps.getFinishes()[campIdx] ?? 'empty') : 'empty';
 
     // Left card: Settings + Replay Intro (when H3 is wired).
     if (this.leftCard) {
       const hasReplay = Boolean(this.deps.onReplayIntro);
-      const key = `${lang}|${this.hoveredBtn}|${hasReplay}`;
-      if (key !== this.leftCard.lastKey) {
-        this.leftCard.lastKey = key;
+      if (!this.leftPainted || lang !== this.lastLeftLang || this.hoveredBtn !== this.lastLeftHover || hasReplay !== this.lastLeftReplay) {
+        this.leftPainted = true;
+        this.lastLeftLang = lang;
+        this.lastLeftHover = this.hoveredBtn;
+        this.lastLeftReplay = hasReplay;
         const btns: HomeCard['buttons'] = [{ id: 'settings', y0: 112, y1: 214, label: vrT('Settings') }];
         if (hasReplay) btns.push({ id: 'replay', y0: 238, y1: 340, label: vrT('Replay intro') });
         this.drawCard(this.leftCard, vrT('Home'), btns, '#38bdf8');
@@ -777,9 +808,11 @@ export class HomeWorld {
 
     // Right card: Results/Cities + Continue when unfinished run exists.
     if (this.rightCard) {
-      const key = `${lang}|${this.hoveredBtn}|${this.hasUnfinishedRun}`;
-      if (key !== this.rightCard.lastKey) {
-        this.rightCard.lastKey = key;
+      if (!this.rightPainted || lang !== this.lastRightLang || this.hoveredBtn !== this.lastRightHover || this.hasUnfinishedRun !== this.lastRightUnfinished) {
+        this.rightPainted = true;
+        this.lastRightLang = lang;
+        this.lastRightHover = this.hoveredBtn;
+        this.lastRightUnfinished = this.hasUnfinishedRun;
         const btns: HomeCard['buttons'] = [{ id: 'results', y0: 112, y1: 214, label: vrT('All cities') }];
         if (this.hasUnfinishedRun) btns.push({ id: 'continue', y0: 238, y1: 340, label: vrT('Continue') });
         this.drawCard(this.rightCard, vrT('Your progress'), btns, '#5eead4');
@@ -788,12 +821,29 @@ export class HomeWorld {
 
     // Centre info card under globe: selected/hovered city + best + Travel button.
     if (this.infoCard && pin) {
-      const grade = rec?.completed ? rec.bestGrade : '—';
-      const score = rec?.bestScore ? `${rec.bestScore}` : '—';
-      const sub = `${grade} • ${score} • ${finish === 'pristine' ? vrT('Pristine') : finish === 'polished' ? vrT('Polished') : finish === 'clean' ? vrT('Clean') : vrT('Not played yet')}`;
-      const key = `${lang}|${pin.worldId}|${sub}|${this.hoveredBtn}`;
-      if (key !== this.infoCard.lastKey) {
-        this.infoCard.lastKey = key;
+      const completed = Boolean(rec?.completed);
+      const bestGrade = completed ? (rec?.bestGrade ?? '—') : '—';
+      const bestScore = rec?.bestScore ?? 0;
+      if (
+        !this.infoPainted ||
+        lang !== this.lastInfoLang ||
+        pinIdx !== this.lastInfoPinIdx ||
+        this.hoveredBtn !== this.lastInfoHover ||
+        completed !== this.lastInfoCompleted ||
+        bestGrade !== this.lastInfoGrade ||
+        bestScore !== this.lastInfoScore ||
+        finish !== this.lastInfoFinish
+      ) {
+        this.infoPainted = true;
+        this.lastInfoLang = lang;
+        this.lastInfoPinIdx = pinIdx;
+        this.lastInfoHover = this.hoveredBtn;
+        this.lastInfoCompleted = completed;
+        this.lastInfoGrade = bestGrade;
+        this.lastInfoScore = bestScore;
+        this.lastInfoFinish = finish;
+        const scoreText = bestScore > 0 ? `${bestScore}` : '—';
+        const sub = `${bestGrade} • ${scoreText} • ${finish === 'pristine' ? vrT('Pristine') : finish === 'polished' ? vrT('Polished') : finish === 'clean' ? vrT('Clean') : vrT('Not played yet')}`;
         const c = this.infoCard;
         c.buttons.length = 0;
         const g = c.ctx;
@@ -885,6 +935,7 @@ export class HomeWorld {
     this.specialPinMeshes = [];
     this.worldPinsScratch = [];
     this.lastEarthScaleKey = '';
+    this.cardList.length = 0;
     if (this.leftCard) {
       disposeHomeCard(this.leftCard);
       this.leftCard = null;

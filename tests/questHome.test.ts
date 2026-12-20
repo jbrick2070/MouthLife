@@ -292,7 +292,9 @@ describe('H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking int
         pulseUiTap: () => undefined,
       });
       expect(homeGuard.begin({ hasUnfinishedRun: false })).toBe(true);
-      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: true, handTips: [], stickX: 0, confirmPressed: true });
+      // Also verify a fingertip already inside a pin when Home opens does not travel immediately.
+      const pin0 = homeGuard.pinWorldCentre('world_1')!;
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: true, handTips: [pin0], stickX: 0, confirmPressed: true });
       expect(travelled).toBe(0);
       homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false });
       homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: true });
