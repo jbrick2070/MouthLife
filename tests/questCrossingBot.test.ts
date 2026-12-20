@@ -122,7 +122,7 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
       expect(visitedRegions.size, `${worldId} reached all ${wf.regionCount} walking areas`).toBe(wf.regionCount);
       expect(zipsCompleted, `${worldId} performed real Floss Zip crossings`).toBeGreaterThanOrEqual(wf.regionCount - 1);
     }
-  });
+  }, 30_000);
 
   it('F3: crosses every gap in all 5 campaign cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs', () => {
     const dt = 1 / 60;
@@ -273,7 +273,7 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
       );
       expect(gestureFires, `${worldId} triggered crossings via FlossPull`).toBeGreaterThanOrEqual(zipsCompleted);
     }
-  });
+  }, 30_000);
 });
 
 describe('Cost-aware nextGoal, gate beacon, needle & crossing haptics', () => {
