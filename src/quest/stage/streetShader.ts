@@ -309,7 +309,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
       // G2: freshly scrubbed enamel shines wet where a uFoam sample is younger than giveWetSec.
       float qsWet = 0.0;
-      if (plaqueMask < 0.85 && uQuestGive.w > 0.01) {
+      if (plaqueMask < 0.15 && uQuestGive.w > 0.01) {
         for (int wi = 0; wi < 12; wi += 2) {
           vec4 wfm = uFoam[wi];
           if (wfm.w <= 0.0) continue;
@@ -319,7 +319,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
           qsWet = max(qsWet, (1.0 - smoothstep(0.35, 1.8, wd)) * (1.0 - wage / uQuestGive.w) * wfm.w);
         }
       }
-      if (qsWet > 0.01) spec += (pow(max(dot(N, H1), 0.0), 96.0) * 0.65 + pow(max(dot(N, H1), 0.0), 20.0) * 0.18) * qsWet * (1.0 - plaqueMask) * qsGround;
+      if (qsWet > 0.01) spec += (pow(max(dot(N, H1), 0.0), 96.0) * 0.65 + pow(max(dot(N, H1), 0.0), 20.0) * 0.18) * qsWet * (1.0 - smoothstep(0.0, 0.15, plaqueMask)) * qsGround;
     }
     // Quest G3.1: a soft wet kick on clean enamel inside the pool.
     if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);
