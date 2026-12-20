@@ -94,15 +94,17 @@ Before shipping any update to `public/sw.js`:
 
 ---
 
-## 7. Automated Long-Run & Open Items (Updated After Step 8)
+## 7. Automated Long-Run & Open Items (Updated After Step 10)
 
-- **J3 1-hour soak (`gate.sh long` on `470106b4`, `reports/vr-gate/1220-0409-long-470106b4/long.log`):** Completed 25 full laps in 3,718 s (62.0 min), `0` console/page errors, `0` off-device requests. `geometries = 59` across all 25 laps, `textures = 47` across all 25 laps, `programs = 65` on lap 1 then flat `66` across laps 2–25 (`cab-halos` 0-light `RideWorld` variant joined on lap 2, zero churn thereafter), `anyMonotonic = false`. Raw script exited `1` (`4/5`) solely because lap 1 `prog` was `65` vs `66` and `audioLive` was `89` vs `83` (+6 from mid-bar lookahead notes under Pause); zero real leaks across 25 laps.
-- **Audio-node check in headless Chrome:** Confirmed `AudioContext` ran actively during the 1-hour soak (`209,598` audio nodes started across 25 laps); `audioLive` stayed strictly bounded in `[69, 89]` (99.96% ended; cold `83`, lap 1 `83`, lap 25 `89`).
+- **J3 1-hour soak (`gate.sh long` on `b1b3d8d8`, `reports/vr-gate/1220-0920-long-b1b3d8d8/long.log`):** **`GATE PASS: long b1b3d8d8, 62 min`** (`6/6 checks passed`). Completed 25 full laps in **3,719 s (62.0 min)**, `0` console/page errors, `0` off-device requests. `geometries = 58`, `textures = 47`, and `programs = 54` (`<= 56`) across all 25 laps (`namesStable = true`, `anyMonotonic = false`). (Supersedes the earlier Step 8 soak on `470106b4`, where `prog` was `65 -> 66` and `audioLive` was `83 -> 89`.)
+- **Audio-node check in headless Chrome:** Confirmed `AudioContext` ran actively during the 1-hour soak (`209,576` audio nodes started across 25 laps); `audioLive` stayed strictly bounded in `[69, 86]` (cold `83`, warm `82`, last `86`, `audioCeiling: 107`, `anyMonotonic: false`).
 - **2D web true-up browser animation-frame intervals (`scripts/web-models/trueupShots.mjs --time-gpu` on `8c1382d7`):** Phone (`390×844`) `16.67 ms`, desktop (`1280×800`) `16.66 ms` (locked 60 Hz trimmed animation-frame interval; not a direct GPU-time delta; `0` console/page errors; Meshy `toothbrush` 4,500 tris + `floss_pick` 4,200 tris, `594.4 KB <= 1.5 MB`).
-- **Relief-tile audit:** `cab_relief` v4 kept (36,950 B, seamless 3×3, seams `1.02/1.01/1.09`, half-shifts all `< 0.3`, Mikkelsen `qR.b` raised bumps verified). `enamel_relief` and `gum_relief` omitted after 2 retries per owner rule #4.
-- **Not proven / open:**
+- **Relief-tile audit:** `cab_relief` v4 kept (36,950 B, sha256 `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e`, seamless 3×3, seams `1.02/1.01/1.09`, half-shifts all `< 0.3`, Mikkelsen `qR.b` raised bumps verified). `enamel_relief` and `gum_relief` omitted after 2 retries per owner rule #4 (today's look kept in VR and 2D web).
+- **Not proven / open / deferred:**
   - All `[H]` items are built and unit/headless tested, **not proven on a headset**.
   - Voice control and VR screen readers are **not met** (`WebXR` lacks both).
   - **Vision Pro** has never been tried on hardware.
   - All 9 VR translation packs (`src/quest/i18n/locales/vr-*.json`) have **not been read by a native speaker**.
   - Apple native app (`native-apple/`) was not touched and does not include the Step 8 2D web Brush-Along model true-up.
+  - Closed paths deferred honestly: `src/engine/render/EntityBatchRenderer.ts` (`agy #16`/`#32` flat wake-ring flash) and `src/i18n/strings.en.json` + `src/i18n/locales/*.json` (`agy #49`/`#51`, requires regenerating closed `L10nCatalogs.swift`).
+  - `#30` 2D true-up visual before/after, lower-arch/theme coverage, and direct incremental GPU delta remain open / not-proven (only trimmed 60 Hz animation-frame interval was recorded); `webParity.mjs` pixel scope checks Toronto's gameplay frame only.
