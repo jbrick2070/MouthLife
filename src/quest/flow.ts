@@ -29,6 +29,14 @@ export class FlowChain {
     return this.warmth;
   }
 
+  /** Ends the live chain and clears warmth on pause while keeping `longest` for the run. */
+  endChain(): void {
+    this.len = 0;
+    this.cleanAccSec = 0;
+    this.gapSec = 0;
+    this.warmth = 0;
+  }
+
   /** Clears current chain, longest record, and warmth (call on city mount / restart). */
   reset(): void {
     this.len = 0;

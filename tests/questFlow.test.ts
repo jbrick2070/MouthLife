@@ -59,4 +59,24 @@ describe('I3: Flow brushing chain', () => {
     expect(flow.longest).toBe(0);
     expect(flow.warmth01).toBe(0);
   });
+
+  it('preserves longest across endChain() on pause while clearing active chain and warmth', () => {
+    const flow = new FlowChain();
+    flow.step(TUNING.flowStepSec.value, true);
+    flow.step(TUNING.flowStepSec.value, true);
+    flow.step(TUNING.flowStepSec.value, true);
+    expect(flow.length).toBe(3);
+    expect(flow.longest).toBe(3);
+    expect(flow.warmth01).toBeGreaterThan(0);
+
+    flow.endChain();
+    expect(flow.length).toBe(0);
+    expect(flow.warmth01).toBe(0);
+    expect(flow.longest).toBe(3);
+
+    // Resuming with a shorter chain keeps longest = 3.
+    flow.step(TUNING.flowStepSec.value, true);
+    expect(flow.length).toBe(1);
+    expect(flow.longest).toBe(3);
+  });
 });

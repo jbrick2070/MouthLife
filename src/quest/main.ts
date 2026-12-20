@@ -55,7 +55,7 @@ import { CityWayfinder, createRouteResultScratch } from './nav/wayfinding';
 import { zoneIndexAt } from '../ui/hudHelpers';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import {
-  hasStoredComfortPrefs,
+  hasStoredQualityPref,
   loadComfortPrefs,
   loadFinaleViewMode,
   sanitizeSeatHeightM,
@@ -1108,7 +1108,7 @@ let zipReadyWasShown = false;
 let comfortPrefs: QuestComfortPrefs = loadComfortPrefs();
 // G7: choose High automatically ONLY on non-touch Windows/Linux desktops when nothing is stored; never save unasked.
 let qualityIsAuto = false;
-if (!hasStoredComfortPrefs(pageStorage())) {
+if (!hasStoredQualityPref(pageStorage())) {
   const auto = autoQuality({
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
     platform: typeof navigator !== 'undefined' ? navigator.platform : '',
@@ -1546,7 +1546,7 @@ function syncPause(): void {
     input.releaseAll();
     inputRouter.releaseLatches();
     scrubFeel.reset();
-  flowChain.reset();
+  flowChain.endChain();
   cabAudio.setFlowWarmth(0);
     lastBitGlints.reset();
     dirtyBinsOffset = 0;
@@ -2262,7 +2262,7 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
     cab.graphics.framebufferScale = g.framebufferScale;
   }
   cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
-  saveComfortPrefs(qualityIsAuto ? { ...comfortPrefs, quality: 'standard' } : comfortPrefs);
+  saveComfortPrefs(comfortPrefs, pageStorage(), qualityIsAuto ? { omitQuality: true } : undefined);
   syncComfortControls();
   if (overlay.isOpen) attachOverlayToActiveView();
   panelClock = PANEL_REFRESH_SEC;
@@ -2836,7 +2836,6 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   homeWorld.exit();
   prologueWorld.exit();
   tableHandBar.setVisible(false);
-  activeRunVariant = variant;
   let city: MountedCity;
   try {
     stage.stageLook = stageLook;
@@ -2849,6 +2848,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     cityPicker.value = stage.city?.cartridge.id ?? '';
     return;
   }
+  activeRunVariant = variant;
   // The new city is mounted: fit the table and rig to it at once, so nothing after can leave them stale.
   fit = fitTable(city.boardBox, TABLE.height, city.museumMode ? 1.3 : DRAWN_ACROSS_M);
   world.sizeTable(fit.table.width, fit.table.depth);

@@ -916,7 +916,7 @@ export class HomeWorld {
           g.fillStyle = '#fde68a';
           g.font = `800 32px ${PANEL_FONT}`;
           const rushHeader = rushBestEntry
-            ? `${vrT('Acid Rush')} — ${vrT(pin.cityName)} • ${Math.round(rushBestEntry.bestTimeSec)}s`
+            ? `${vrT('Acid Rush')} — ${vrT(pin.cityName)} • ${Math.floor(rushBestEntry.bestTimeSec / 60)}:${String(Math.floor(rushBestEntry.bestTimeSec % 60)).padStart(2, '0')}`
             : `${vrT('Acid Rush')} — ${vrT(pin.cityName)}`;
           g.fillText(rushHeader, W * 0.5, 48, W - 64);
           g.fillStyle = '#e2e8f0';

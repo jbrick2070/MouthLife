@@ -159,6 +159,19 @@ export function hasStoredComfortPrefs(base: StorageLike | null = pageStorage()):
   }
 }
 
+/** G7: True when the stored comfort prefs explicitly include a `quality` field set by the player. */
+export function hasStoredQualityPref(base: StorageLike | null = pageStorage()): boolean {
+  if (!base) return false;
+  try {
+    const raw = prefixedStorage(base).getItem(COMFORT_PREFS_SUBKEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Boolean(parsed && typeof parsed === 'object' && !Array.isArray(parsed) && 'quality' in parsed);
+  } catch {
+    return false;
+  }
+}
+
 export function loadComfortPrefs(base: StorageLike | null = pageStorage()): QuestComfortPrefs {
   const store = prefixedStorage(base ?? memoryStorage());
   try {
@@ -170,10 +183,21 @@ export function loadComfortPrefs(base: StorageLike | null = pageStorage()): Ques
   }
 }
 
-export function saveComfortPrefs(prefs: QuestComfortPrefs, base: StorageLike | null = pageStorage()): void {
+export function saveComfortPrefs(
+  prefs: QuestComfortPrefs,
+  base: StorageLike | null = pageStorage(),
+  opts?: { readonly omitQuality?: boolean },
+): void {
   const store = prefixedStorage(base ?? memoryStorage());
   try {
-    store.setItem(COMFORT_PREFS_SUBKEY, JSON.stringify(sanitizeComfortPrefs(prefs)));
+    const clean = sanitizeComfortPrefs(prefs);
+    if (opts?.omitQuality) {
+      const { quality: _q, ...rest } = clean;
+      void _q;
+      store.setItem(COMFORT_PREFS_SUBKEY, JSON.stringify(rest));
+      return;
+    }
+    store.setItem(COMFORT_PREFS_SUBKEY, JSON.stringify(clean));
   } catch {
     /* storage unavailable or full */
   }

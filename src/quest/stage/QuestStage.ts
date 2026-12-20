@@ -222,6 +222,7 @@ export class QuestStage {
   private readonly sealStartSec: number[] = [];
   private readonly sealAges: number[] = [-1, -1, -1, -1];
   private readonly sealRawAges: number[] = [-1, -1, -1, -1];
+  private readonly boostedDialColors: THREE.Color[] = [];
   private districtBounds: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }> = [];
   private readonly fallbackSeat = { x: 0, z: 0, heading: 0 };
   private readonly cueScratch = { start: 0, density: 0 };
@@ -1051,6 +1052,8 @@ export class QuestStage {
     if (city.cabCity) {
       const dials = city.cabCity.dials;
       const steps = 4;
+      const seen = this.boostedDialColors;
+      seen.length = 0;
       for (let i = 0; i < 4; i++) {
         const rawAge = rawAges[i];
         if (rawAge < 0) continue;
@@ -1058,7 +1061,8 @@ export class QuestStage {
         if (!look.active) continue;
         for (let st = 0; st < steps; st++) {
           const d = dials[i * steps + st];
-          if (!d || d.r + d.g + d.b <= 0) continue;
+          if (!d || d.r + d.g + d.b <= 0 || seen.includes(d)) continue;
+          seen.push(d);
           if (look.calm) {
             d.multiplyScalar(1 + 0.18 * look.intensity);
           } else {

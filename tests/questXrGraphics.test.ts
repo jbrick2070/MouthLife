@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WebXRManager } from 'three/src/renderers/webxr/WebXRManager.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { autoQuality, beginXrSession, DEFAULT_GRAPHICS, graphicsForQuality, nextDetail, nextFramebufferScale, pickFrameRate, requestTargetFrameRate, type QuestGraphics } from '../src/quest/xrGraphics';
-import { hasStoredComfortPrefs, saveComfortPrefs, DEFAULT_COMFORT_PREFS } from '../src/quest/comfortPrefs';
+import { hasStoredComfortPrefs, hasStoredQualityPref, saveComfortPrefs, DEFAULT_COMFORT_PREFS } from '../src/quest/comfortPrefs';
 import { memoryStorage } from '../src/quest/save';
 
 // Quest slice Q3b: the graphics settings reach the XR manager at session start. Through three.js's own
@@ -123,9 +123,15 @@ describe('graphics settings at session start', () => {
 
     const store = memoryStorage();
     expect(hasStoredComfortPrefs(store)).toBe(false);
+    expect(hasStoredQualityPref(store)).toBe(false);
     expect(hasStoredComfortPrefs(null)).toBe(false);
-    saveComfortPrefs({ ...DEFAULT_COMFORT_PREFS, quality: 'standard' }, store);
+    // Saving other settings while quality is auto-chosen omits `quality` so auto-High stays active next launch.
+    saveComfortPrefs({ ...DEFAULT_COMFORT_PREFS, haptics: false, quality: 'high' }, store, { omitQuality: true });
     expect(hasStoredComfortPrefs(store)).toBe(true);
+    expect(hasStoredQualityPref(store)).toBe(false);
+    // Explicit quality choice persists `quality`.
+    saveComfortPrefs({ ...DEFAULT_COMFORT_PREFS, quality: 'standard' }, store);
+    expect(hasStoredQualityPref(store)).toBe(true);
   });
 
   it('a scale set after the session starts is too late for its layer (why the order matters)', async () => {
