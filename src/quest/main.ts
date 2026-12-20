@@ -1949,6 +1949,7 @@ const homeWorld = new HomeWorld({
   onContinue: () => {
     homeWorld.exit();
     applyRig();
+    if (prewarmRun.state !== 'done' || !prewarmRun.presenting) startPrewarm();
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
@@ -2585,8 +2586,8 @@ async function startSession(mode: QuestMode): Promise<void> {
         }
       }
       syncPause();
-      // The session's own target and cameras now exist: warm the city against them.
-      startPrewarm();
+      // The session's own target and cameras now exist: warm the city against them unless Home holds the rig.
+      if (!homeWorld.isActive) startPrewarm();
       setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
     }
   } catch (err) {
@@ -3467,7 +3468,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // Calibrate only once the session is ready, visible, and tracked — BEFORE transforming controllers
     // through `rig`, so reset/entry frames never use a stale rig for aim or table forward bearing, and a
     // blurred frame or tracking gap never consumes calibration early.
-    if (presenting && viewer && !life.isStarting && life.visibilityState === 'visible') {
+    if (presenting && viewer && !life.isStarting && life.visibilityState === 'visible' && !homeWorld.isActive && !finaleSession.isActive) {
       if (inCab && cab.needsCalib) {
         cab.calibRaw = { ...viewer.calib };
         cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
@@ -3480,7 +3481,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         panel.place(tablePanelPos(fit, city));
       }
     }
-    const calibPending = presenting && (inCab ? cab.needsCalib : tablePose.needsCalib);
+    const calibPending = presenting && !homeWorld.isActive && !finaleSession.isActive && (inCab ? cab.needsCalib : tablePose.needsCalib);
     const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !homeWorld.isActive && !cityTransition.isActive && !(presenting && life.isAway));
     let headRefForHands: Vec3 | null = null;
     if (viewer) {

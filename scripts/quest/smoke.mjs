@@ -12374,15 +12374,9 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
     await q2(page, () => {
       window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0);
     });
-    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle', null, `${label}: back in city after flight`, 8000);
-    await xrFrames(page, 6);
-    await q2(page, () => {
-      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('y-button', 1);
-    });
-    await xrFrames(page, 4);
-    await q2(page, () => {
-      window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('y-button', 0);
-    });
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle' && window.__MOUTHLIFE_QUEST__?.cityId === 'world_2', null, `${label}: back in city after flight`, 8000);
+    await xrFrames(page, 30);
+    await press(page, 'left', 'y-button');
     await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.view === 'table' && window.__MOUTHLIFE_QUEST__?.mapSwitch?.phase === 'idle', null, `${label}: switches to table view`, 8000);
     await q2(page, () => {
       const d = window.__MOUTHLIFE_IWER__;
@@ -12529,6 +12523,7 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
   const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer, home: true });
   try {
     if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prewarmState?.state === 'done', null, `${label}: preview prewarm done`, 20000);
     await page.locator('#quest-enter-vr').click();
     const enteredHome = await waitFor(
       page,
@@ -12548,6 +12543,7 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
     const homeSnap = await q2(page, () => ({
       home: window.__MOUTHLIFE_QUEST__.homeState,
       budget: window.__MOUTHLIFE_QUEST__.drawBudget,
+      programNames: window.__MOUTHLIFE_QUEST__.prewarmState?.programNames ?? [],
     }));
     await shoot(page, 'h2-home-orbit');
     check(
@@ -12559,7 +12555,12 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
         homeSnap.budget.calls <= 110 &&
         homeSnap.budget.triangles <= 250000 &&
         homeSnap.budget.programs <= 54,
-      JSON.stringify({ home: { pinCount: homeSnap.home.pinCount, minPinSpacingM: homeSnap.home.minPinSpacingM, hasRoomProps: homeSnap.home.hasRoomProps }, budget: homeSnap.budget }),
+      JSON.stringify({
+        home: { pinCount: homeSnap.home.pinCount, minPinSpacingM: homeSnap.home.minPinSpacingM, hasRoomProps: homeSnap.home.hasRoomProps },
+        budget: homeSnap.budget,
+        prewarmPrograms: homeSnap.programNames.length,
+        ...(homeSnap.budget.programs > 54 ? { extraPrograms: homeSnap.programNames.slice(54) } : {}),
+      }),
     );
 
     const aimCtrlAt = async (pt) => {
