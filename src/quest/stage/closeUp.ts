@@ -173,6 +173,7 @@ type ShaderLike = { vertexShader: string; fragmentShader: string; uniforms: Reco
 interface EntityInternals {
   bristleTuftInst: THREE.InstancedMesh;
   bristleArcMesh?: THREE.Mesh;
+  wakeRingInst?: THREE.InstancedMesh;
   bridgeInst: THREE.InstancedMesh;
   mutansInst: THREE.InstancedMesh;
   mutansAuraInst: THREE.InstancedMesh;
@@ -912,6 +913,10 @@ export class CabCloseUp {
         arc.scale.z = (baseZ / rawPulse) * calmPulse;
       }
     }
+    // EntityBatchRenderer's 3 expanding hover-wake rings cycle at 3.3 Hz idle / 5.7 Hz scrubbing
+    // beneath the cab floor and flash across the bottom windshield corners (exceeds XAUR < 3 Hz).
+    // Hide them in the cab only; table view and flat web never call closeUp.update().
+    if (this.fx.wakeRingInst) this.fx.wakeRingInst.visible = false;
 
     // G4.2: tuft plaque load + flex/buzz override, strictly AFTER entities.update() writes matrices.
     if (this.tuftFeedbackEnabled && f.session.grid && f.session.probePos) {

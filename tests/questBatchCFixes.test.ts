@@ -129,6 +129,27 @@ describe('Astra Batch C regression tests', () => {
 
     const sparse = maxReversalsInWindow([[10], [80], [10]], [0, 2, 4], 1);
     expect(sparse.adequateSampling).toBe(false);
+
+    const step120 = Array.from({ length: 14 }, (_, i) => i * 0.12);
+    expect(maxReversalsInWindow(step120.map(() => [50]), step120, 1).adequateSampling).toBe(true);
+    const step250 = Array.from({ length: 14 }, (_, i) => i * 0.25);
+    expect(maxReversalsInWindow(step250.map(() => [50]), step250, 1).adequateSampling).toBe(false);
+
+    const hitchTimes = [0];
+    for (let i = 1; i < 14; i++) hitchTimes.push(hitchTimes[i - 1] + (i === 4 ? 0.22 : 0.11));
+    expect(maxReversalsInWindow(hitchTimes.map(() => [50]), hitchTimes, 1).adequateSampling).toBe(true);
+    const stallTimes = [0];
+    for (let i = 1; i < 14; i++) stallTimes.push(stallTimes[i - 1] + (i === 4 ? 0.45 : 0.11));
+    expect(maxReversalsInWindow(stallTimes.map(() => [50]), stallTimes, 1).adequateSampling).toBe(false);
+
+    const closeUp = readFileSync(join(process.cwd(), 'src/quest/stage/closeUp.ts'), 'utf8');
+    expect(closeUp).toContain('wakeRingInst?: THREE.InstancedMesh;');
+    const updateIdx = closeUp.indexOf('update(f: CloseUpFrame): void');
+    const guardIdx = closeUp.indexOf('if (!f.cab) return;', updateIdx);
+    const hideIdx = closeUp.indexOf('if (this.fx.wakeRingInst) this.fx.wakeRingInst.visible = false;', updateIdx);
+    expect(updateIdx).toBeGreaterThan(-1);
+    expect(guardIdx).toBeGreaterThan(updateIdx);
+    expect(hideIdx).toBeGreaterThan(guardIdx);
   });
 
   it('#31/#18/#35/#37 wiring guards', () => {

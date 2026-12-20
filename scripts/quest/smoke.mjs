@@ -12640,8 +12640,8 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
             let maxTris = 0;
             let maxProgs = 0;
             let minMeanLum = Infinity;
-            let lastMs = null;
-            let simTimeSec = 0;
+            let warmed = false;
+            let startMs = null;
             const off = document.createElement('canvas');
             off.width = W;
             off.height = H;
@@ -12654,9 +12654,21 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
               document.querySelector('canvas[data-engine]') ||
               document.querySelector('canvas');
             const tick = (nowMs) => {
-              const dt = lastMs === null ? 0 : Math.min(0.1, Math.max(0.001, (nowMs - lastMs) / 1000));
-              lastMs = nowMs;
-              simTimeSec += dt;
+              if (!warmed) {
+                warmed = true;
+                if (canvas && g2d) {
+                  try {
+                    g2d.drawImage(canvas, 0, 0, W, H);
+                    g2d.getImageData(0, 0, 1, 1);
+                  } catch {
+                    /* ignore warmup readback errors */
+                  }
+                }
+                requestAnimationFrame(tick);
+                return;
+              }
+              if (startMs === null) startMs = nowMs;
+              const elapsedSec = (nowMs - startMs) / 1000;
               const q = window.__MOUTHLIFE_QUEST__;
               if (q) {
                 const b = q.drawBudget;
@@ -12688,12 +12700,12 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
                   }
                   minMeanLum = Math.min(minMeanLum, frameSum / 64);
                   samples.push(lums);
-                  visualTimes.push(simTimeSec);
+                  visualTimes.push(elapsedSec);
                 } catch {
                   /* skip unreadable canvas frame */
                 }
               }
-              if (samples.length >= frames || (lastMs !== null && simTimeSec >= 1.5)) {
+              if ((samples.length >= 12 && elapsedSec >= 1.1) || samples.length >= 90 || elapsedSec >= 1.6) {
                 resolve({ samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum });
                 return;
               }
