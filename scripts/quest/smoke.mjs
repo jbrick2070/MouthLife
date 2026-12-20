@@ -12626,12 +12626,12 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       }, Buffer.from(png).toString('base64'));
     };
 
-    const measureMoment = async (name, trigger, _durationMs, checkCityProgs = true) => {
-      await trigger();
-      const captured = await page.evaluate(
-        (checkProgs) =>
+    const captureMoment = async (trigger, durationMs, checkCityProgs = true) => {
+      const durationSec = Math.max(1.1, durationMs / 1000);
+      // Start capture BEFORE invoking trigger() so the entire onset is included.
+      const capPromise = page.evaluate(
+        ({ checkProgs, durSec }) =>
           new Promise((resolve) => {
-            const frames = 18;
             const W = 160;
             const H = 96;
             const samples = [];
@@ -12705,7 +12705,8 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
                   /* skip unreadable canvas frame */
                 }
               }
-              if ((samples.length >= 12 && elapsedSec >= 1.1) || samples.length >= 90 || elapsedSec >= 1.6) {
+              // N8: stop strictly by elapsed duration (no 90-sample cap that breaks 120 Hz captures).
+              if ((samples.length >= 12 && elapsedSec >= durSec) || samples.length >= 360 || elapsedSec >= durSec + 0.5) {
                 resolve({ samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum });
                 return;
               }
@@ -12713,8 +12714,10 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
             };
             requestAnimationFrame(tick);
           }),
-        checkCityProgs,
+        { checkProgs: checkCityProgs, durSec: durationSec },
       );
+      await trigger();
+      const captured = await capPromise;
       let { samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum } = captured;
       // If canvas readback returned blank (no preserveDrawingBuffer outside XR turn), fall back to screenshot samples.
       if (samples.length < 12 || !Number.isFinite(minMeanLum) || minMeanLum <= 2.0) {
@@ -12744,24 +12747,40 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       const revPerSec = worstRev;
       const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
       const nonBlank = Number.isFinite(minMeanLum) && minMeanLum > 2.0;
-      check(
-        `${label}: ${name} stays within budget and < 3 reversals/s`,
-        adequateSampling && nonBlank && revPerSec < 3 && budgetOk,
-        JSON.stringify({ samples: samples.length, adequateSampling, minMeanLum: +minMeanLum.toFixed(1), worstRev, revPerSec, maxCalls, maxTris, maxProgs }),
-      );
+      return {
+        ok: adequateSampling && nonBlank && revPerSec < 3 && budgetOk,
+        detail: { samples: samples.length, adequateSampling, minMeanLum: +minMeanLum.toFixed(1), worstRev, revPerSec, maxCalls, maxTris, maxProgs },
+      };
     };
 
-    // 1. Dye Scan
-    await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 1400);
+    const measureMoment = async (name, trigger, durationMs, checkCityProgs = true) => {
+      const r = await captureMoment(trigger, durationMs, checkCityProgs);
+      check(`${label}: ${name} stays within budget and < 3 reversals/s`, r.ok, JSON.stringify(r.detail));
+    };
+
+    // 1. Dye Scan (full 1.6 s effect duration)
+    await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 1600);
     // 2. Surge (full meter + B)
     await measureMoment('surge', async () => {
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));
       await press(page, 'right', 'b-button');
-    }, 1400);
-    // 3. Zone Seal + 4. City Won (0.8 s still breath before flight begins; flight adds RideWorld programs after stage !== 'idle').
-    await measureMoment('zoneSeal and cityWon', async () => {
-      await q2(page, () => window.__MOUTHLIFE_QUEST__.winRun());
-    }, 1600, true);
+    }, 1600);
+    // 3. Real Zone Seal (2.0 s seal lamp, enamel wave, skyline lights) + 4. City Won (1.6 s)
+    const sealRes = await captureMoment(
+      () => q2(page, () => window.__MOUTHLIFE_QUEST__.sealFixture(0, true, true)),
+      2000,
+      true,
+    );
+    const winRes = await captureMoment(
+      () => q2(page, () => window.__MOUTHLIFE_QUEST__.winRun()),
+      1600,
+      true,
+    );
+    check(
+      `${label}: zoneSeal and cityWon stays within budget and < 3 reversals/s`,
+      sealRes.ok && winRes.ok,
+      JSON.stringify({ zoneSeal: sealRes.detail, cityWon: winRes.detail }),
+    );
     checkClean(label, errors, offDevice);
   } finally {
     await ctx.close();

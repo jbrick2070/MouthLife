@@ -160,16 +160,28 @@ describe('Astra Batch C regression tests', () => {
     expect(stairRes.adequateSampling).toBe(true);
     expect(stairRes.worstRev).toBeGreaterThanOrEqual(3);
 
+    // #29A: ambiguous starting sample (101) before repeated 90<->112 swings must still report 9 reversals.
+    const ambig = [101, 90, 112, 90, 112, 90, 112, 90, 112, 90, 112, 90];
+    const ambigRes = maxReversalsInWindow(ambig.map((v) => [v]), ambig.map((_, i) => i * 0.1), 1);
+    expect(ambigRes.adequateSampling).toBe(true);
+    expect(ambigRes.worstRev).toBe(9);
+
+    // N8: 120 Hz static trace spanning 1.0 s (121 frames) passes adequateSampling.
+    const hz120 = Array.from({ length: 121 }, (_, i) => i / 120);
+    expect(maxReversalsInWindow(hz120.map(() => [50]), hz120, 1).adequateSampling).toBe(true);
+
     const smoke = readFileSync(join(process.cwd(), 'scripts/quest/smoke.mjs'), 'utf8');
     expect(smoke).toContain('if (Number.isInteger(pid) && pid > 0)');
     expect(smoke).toContain("process.on('exit', () => { void server.stop(); });");
     expect(smoke).toContain('visualTimes.push((performance.now() - fallbackStartMs) / 1000);');
+    expect(smoke).toContain('sealFixture(0, true, true)');
 
     const pagesCheck = readFileSync(join(process.cwd(), 'scripts/quest/pagesCheck.mjs'), 'utf8');
-    expect(pagesCheck).toContain('[id*="skip"]');
+    expect(pagesCheck).toContain("locator('.companion-hub').waitFor({ state: 'visible'");
 
     const parity = readFileSync(join(process.cwd(), 'scripts/quest/webParity.mjs'), 'utf8');
     expect(parity).toContain("['ls-files', '--others', '--exclude-standard'");
+    expect(parity).toContain("const INDEX_BASE = arg('--index-base', BASE);");
 
     const wf = readFileSync(join(process.cwd(), '.github/workflows/deploy-pages.yml'), 'utf8');
     expect(wf).toContain('cancel-in-progress: false');

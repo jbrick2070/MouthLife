@@ -103,12 +103,12 @@ try {
     await open(page, FLAT);
     check('the web game opens and its worker is ready', await workerReady(page, FLAT));
     await settle(page, 2000);
-    // Dismiss the Cosmic Intro prologue if shown so #link-play-vr is checked on Home, not vacuously on the intro.
+    // Dismiss the Cosmic Intro prologue if shown and wait until flat Home is actually mounted before checking #link-play-vr.
     const skipBtn = page.locator('[id*="skip"], button:has-text("Skip")').first();
     if ((await skipBtn.count()) > 0 && (await skipBtn.isVisible().catch(() => false))) {
-      await skipBtn.click().catch(() => {});
-      await settle(page, 1500);
+      await skipBtn.click();
     }
+    await page.locator('.companion-hub').waitFor({ state: 'visible', timeout: 10000 });
     check('no VR link without a headset', (await page.locator('#link-play-vr').count()) === 0);
     check('the web game shows no errors', problems.length === 0, problems.join(' | '));
 

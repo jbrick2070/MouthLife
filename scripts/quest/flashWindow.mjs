@@ -10,22 +10,34 @@ export function maxReversalsInWindow(samples, timesSec, windowSec = 1, minDelta 
   for (let cell = 0; cell < cells; cell++) {
     let dir = 0;
     let prev = samples[0]?.[cell] ?? 0;
+    let minVal = prev;
+    let maxVal = prev;
     const revTimes = [];
     for (let i = 1; i < samples.length; i++) {
-      const delta = samples[i][cell] - prev;
+      const v = samples[i][cell];
+      if (dir === 0) {
+        if (v < minVal) minVal = v;
+        if (v > maxVal) maxVal = v;
+        if (maxVal - minVal >= minDelta) {
+          dir = v === maxVal ? 1 : -1;
+          prev = v;
+        }
+        continue;
+      }
+      const delta = v - prev;
       if (Math.abs(delta) < minDelta) {
-        if ((dir > 0 && samples[i][cell] > prev) || (dir < 0 && samples[i][cell] < prev)) prev = samples[i][cell];
+        if ((dir > 0 && v > prev) || (dir < 0 && v < prev)) prev = v;
         continue;
       }
       const nextDir = delta > 0 ? 1 : -1;
-      if (dir !== 0 && nextDir !== dir) {
+      if (nextDir !== dir) {
         const t = timesSec[i];
         revTimes.push(t);
         while (revTimes.length && t - revTimes[0] >= windowSec) revTimes.shift();
         if (revTimes.length > worstRev) worstRev = revTimes.length;
       }
       dir = nextDir;
-      prev = samples[i][cell];
+      prev = v;
     }
   }
   const steps = [];
