@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { CabPaint, flatMatcapPixels, MATCAP_ANCHOR, MATCAP_PX, matcapPixels, paintTint, PAINT_TINT_MIX, type MatcapKind } from '../src/quest/cockpit/cabMaterials';
+import { describe, expect, it, vi } from 'vitest';
+import { CabPaint, flatMatcapPixels, MATCAP_ANCHOR, MATCAP_NORMAL_ANCHOR, MATCAP_PX, matcapPixels, paintTint, PAINT_TINT_MIX, type MatcapKind } from '../src/quest/cockpit/cabMaterials';
+import { cabReliefLoaded, cabReliefTexture, cabReliefUniforms, disposeCabRelief, loadCabRelief, resetCabReliefForTest } from '../src/quest/cockpit/cabRelief';
+import { TUNING } from '../src/quest/tuning';
 
 // G1.2 (src/quest/cockpit/cabMaterials.ts): the cab's matcap paint. Three matcaps painted in code, a
 // highlight added over the part's colour, a shared 15% tint toward the city's key colour, one owner.
@@ -60,11 +62,84 @@ describe('the paint', () => {
     expect(shader.fragmentShader).not.toContain(MATCAP_ANCHOR);
     expect(shader.fragmentShader).toContain('uniform vec3 uQuestTint;');
     expect(shader.fragmentShader).toContain('diffuseColor.rgb * questMatcap + vec3( matcapColor.a )');
+    expect(shader.fragmentShader).toContain(MATCAP_NORMAL_ANCHOR);
+    expect(shader.fragmentShader).toContain('uniform sampler2D uQuestCabRelief;');
+    expect(shader.fragmentShader).toContain('uniform vec3 uQuestCabReliefLook;');
+    expect(shader.fragmentShader).toContain('textureGrad( uQuestCabRelief, qUv, dFdx( qUv ), dFdy( qUv ) ).b');
+    expect(shader.fragmentShader).toContain('dFdx( - vViewPosition )');
+    expect(shader.fragmentShader).toContain('dFdy( - vViewPosition )');
+    expect(shader.fragmentShader).not.toContain('vQuestRight');
+    expect(shader.vertexShader).toContain('vQuestObjPos = position;');
+    expect(shader.vertexShader).toContain('vQuestObjNor = normal;');
     expect(shader.uniforms.uQuestTint).toBe(paint.tint);
     expect(shader.uniforms.uQuestTintMix.value).toBe(PAINT_TINT_MIX);
-    expect(m.customProgramCacheKey()).toBe('quest-cab-paint-1');
+    expect(shader.uniforms.uQuestCabRelief).toBe(cabReliefUniforms.uQuestCabRelief);
+    expect((shader.uniforms.uQuestCabReliefLook.value as THREE.Vector3).x).toBeCloseTo(TUNING.cabReliefGloss.value, 6);
+    expect(m.customProgramCacheKey()).toBe('quest-cab-paint-2');
     expect(m.color.getHex()).toBe(0x1e40af);
     expect(m.matcap).toBe(paint.matcaps.gloss);
+    const noRel = paint.material('satin', 0x67e8f9, { relief: false });
+    const s2 = { uniforms: {} as Record<string, THREE.IUniform>, fragmentShader: THREE.ShaderLib.matcap.fragmentShader, vertexShader: THREE.ShaderLib.matcap.vertexShader };
+    noRel.onBeforeCompile(s2 as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+    expect((s2.uniforms.uQuestCabReliefLook.value as THREE.Vector3).x).toBe(0);
+    expect((s2.uniforms.uQuestCabReliefLook.value as THREE.Vector3).z).toBe(0);
+    paint.dispose();
+  });
+
+  it('G2 cab relief: loads once, keeps neutral fallback on error, reads per-kind TUNING strength, and disposes once', async () => {
+    resetCabReliefForTest();
+    expect(cabReliefLoaded()).toBe(false);
+    expect(cabReliefTexture()).toBeNull();
+    expect(cabReliefUniforms.uQuestCabReliefLoaded.value).toBe(0);
+    const paint = new CabPaint();
+    const g = paint.material('gloss', 0xffffff);
+    const s = paint.material('satin', 0xffffff);
+    const r = paint.material('rubber', 0xffffff);
+    const sg = { uniforms: {} as Record<string, THREE.IUniform>, fragmentShader: THREE.ShaderLib.matcap.fragmentShader, vertexShader: THREE.ShaderLib.matcap.vertexShader };
+    const ss = { uniforms: {} as Record<string, THREE.IUniform>, fragmentShader: THREE.ShaderLib.matcap.fragmentShader, vertexShader: THREE.ShaderLib.matcap.vertexShader };
+    const sr = { uniforms: {} as Record<string, THREE.IUniform>, fragmentShader: THREE.ShaderLib.matcap.fragmentShader, vertexShader: THREE.ShaderLib.matcap.vertexShader };
+    g.onBeforeCompile(sg as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+    s.onBeforeCompile(ss as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+    r.onBeforeCompile(sr as unknown as THREE.WebGLProgramParametersWithUniforms, undefined as unknown as THREE.WebGLRenderer);
+    expect((sg.uniforms.uQuestCabReliefLook.value as THREE.Vector3).x).toBeCloseTo(TUNING.cabReliefGloss.value, 6);
+    expect((ss.uniforms.uQuestCabReliefLook.value as THREE.Vector3).x).toBeCloseTo(TUNING.cabReliefSatin.value, 6);
+    expect((sr.uniforms.uQuestCabReliefLook.value as THREE.Vector3).x).toBeCloseTo(TUNING.cabReliefRubber.value, 6);
+
+    // Failed load keeps neutral fallback and loaded=0 (today's look).
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await loadCabRelief(() => Promise.reject(new Error('offline')), async () => ({}) as ImageBitmap);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(cabReliefLoaded()).toBe(false);
+    expect(cabReliefUniforms.uQuestCabReliefLoaded.value).toBe(0);
+    warn.mockRestore();
+
+    // Successful load sets loaded=1 once and syncs every material.
+    resetCabReliefForTest();
+    let asked = 0;
+    const bmp = { width: 512, height: 512, close: () => undefined } as unknown as ImageBitmap;
+    await Promise.all([
+      loadCabRelief(async () => { asked++; return new ArrayBuffer(4); }, async () => bmp),
+      loadCabRelief(async () => { asked++; return new ArrayBuffer(4); }, async () => bmp),
+    ]);
+    expect(asked).toBe(1);
+    expect(cabReliefLoaded()).toBe(true);
+    expect(cabReliefTexture()?.image).toBe(bmp);
+    expect(cabReliefTexture()?.colorSpace).toBe(THREE.NoColorSpace);
+    expect(cabReliefTexture()?.wrapS).toBe(THREE.RepeatWrapping);
+    expect(cabReliefTexture()?.flipY).toBe(false);
+    paint.syncRelief();
+    expect((sg.uniforms.uQuestCabReliefLook.value as THREE.Vector3).z).toBe(1);
+    paint.syncRelief(true);
+    expect((sg.uniforms.uQuestCabReliefLook.value as THREE.Vector3).z).toBe(0);
+
+    // Dispose runs exactly once even when called twice.
+    const tex = cabReliefTexture()!;
+    let disp = 0;
+    tex.addEventListener('dispose', () => disp++);
+    disposeCabRelief();
+    disposeCabRelief();
+    expect(disp).toBe(1);
+    resetCabReliefForTest();
     paint.dispose();
   });
 

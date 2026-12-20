@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { TUNING } from '../src/quest/tuning';
 import { HALO_CORE } from '../src/quest/cockpit/cabLamps';
 import { vignetteInnerDeg, vignetteTans } from '../src/quest/cockpit/comfort';
 import { QUEST_GUM_M } from '../src/quest/stage/gumShader';
@@ -150,6 +151,10 @@ const UNDECIDED: Record<string, string> = {
   'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.55, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.55 of a positive life, under it',
   'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.45, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.45 of a positive life, under it',
   'src/quest/stage/streetShader.ts: smoothstep(${QUEST_DENSE_PLAQUE.from.toFixed(2)}, ${QUEST_DENSE_PLAQUE.to.toFixed(2)}, …)': 'QUEST_DENSE_PLAQUE.from < .to (checked below)',
+  'src/quest/stage/streetShader.ts: smoothstep(0.0, uQuestGiveTune.w, …)': 'setStreetGive clamps giveLiftM >= 0.05 (checked below)',
+  'src/quest/stage/streetShader.ts: smoothstep(uQuestGiveTune.y, qCrackMid, …)': 'setStreetGive enforces crackHi >= crackLo + 0.01, qCrackMid is midpoint (checked below)',
+  'src/quest/stage/streetShader.ts: smoothstep(qCrackMid, uQuestGiveTune.z, …)': 'setStreetGive enforces crackHi >= crackLo + 0.01, qCrackMid is midpoint (checked below)',
+  'src/quest/stage/streetShader.ts: smoothstep(0.0, uQuestGiveTune.w * 1.4, …)': 'setStreetGive clamps giveLiftM >= 0.05 (checked below)',
 };
 
 describe('Quest shader smoothstep edges', () => {
@@ -184,6 +189,8 @@ describe('Quest shader smoothstep edges', () => {
     expect(MOUND_COLLAR.top).toBeGreaterThan(0);
     expect(GLINT.grow).toBeGreaterThan(0);
     expect(QUEST_DENSE_PLAQUE.from).toBeLessThan(QUEST_DENSE_PLAQUE.to);
+    expect(TUNING.giveLiftM.default).toBeGreaterThan(0);
+    expect(TUNING.giveCrackLo.default).toBeLessThan(TUNING.giveCrackHi.default);
     // CabShell's vignette: every strength the overlay takes (its own inner angle), the 90° it uses when off, and a sweep past both caps.
     const inners = [90, ...Array.from({ length: 101 }, (_, i) => vignetteInnerDeg(i / 100)), ...Array.from({ length: 181 }, (_, i) => i)];
     for (const inner of inners) {

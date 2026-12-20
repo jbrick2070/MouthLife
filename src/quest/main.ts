@@ -30,6 +30,7 @@ import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
 import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, type BeaconHalo } from './cockpit/cabLamps';
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
+import { cabReliefSettled, cabReliefTexture, loadCabRelief } from './cockpit/cabRelief';
 import { comfortVignetteTarget, ease, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import {
   AIM_REACH_M,
@@ -2755,6 +2756,15 @@ function startPrewarm(): void {
     });
     return;
   }
+  if (!cabReliefSettled()) {
+    // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
+    void loadCabRelief().then(() => {
+      shell.paint.syncRelief();
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+    });
+    return;
+  }
+  shell.paint.syncRelief();
   if (!vrCabModelsSettled()) {
     // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
     void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
@@ -2799,6 +2809,7 @@ function startPrewarm(): void {
     if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
   }
   const film = plaqueFilmTexture();
+  const cabRelief = cabReliefTexture();
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
@@ -2822,6 +2833,7 @@ function startPrewarm(): void {
       pointerRays.fadeTexture,
       WHITE_MAP,
       ...(film ? [film] : []),
+      ...(cabRelief ? [cabRelief] : []),
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,

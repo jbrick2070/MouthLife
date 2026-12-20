@@ -10,6 +10,8 @@
 // disposes each exactly once.
 
 import * as THREE from 'three';
+import { TUNING } from '../tuning';
+import { cabReliefUniforms } from './cabRelief';
 
 export type MatcapKind = 'gloss' | 'satin' | 'rubber';
 
@@ -123,20 +125,85 @@ export function paintTint(hex: number, out = new THREE.Color()): THREE.Color {
   return out.multiplyScalar(1 / m);
 }
 
+/** Where the matcap normal maps finish (MeshMatcapMaterial's fragment shader, r174). */
+export const MATCAP_NORMAL_ANCHOR = '#include <normal_fragment_maps>';
 /** Where the matcap is mixed and the highlight added (MeshMatcapMaterial's fragment shader, r174). */
 export const MATCAP_ANCHOR = 'vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;';
+const MATCAP_VERT_BEGIN_ANCHOR = '#include <begin_vertex>';
+const MATCAP_VERT_DECL = /* glsl */ `varying vec3 vQuestObjPos;
+varying vec3 vQuestObjNor;
+void main() {`;
+const MATCAP_VERT_OBJ = /* glsl */ `#include <begin_vertex>
+	vQuestObjPos = position;
+	vQuestObjNor = normal;`;
+const MATCAP_FRAG_DECL = /* glsl */ `uniform vec3 uQuestTint;
+uniform float uQuestTintMix;
+uniform sampler2D uQuestCabRelief;
+uniform vec3 uQuestCabReliefLook;
+varying vec3 vQuestObjPos;
+varying vec3 vQuestObjNor;
+void main() {`;
+const MATCAP_NORMAL_PATCH = /* glsl */ `#include <normal_fragment_maps>
+	float qRelStr = uQuestCabReliefLook.x * uQuestCabReliefLook.z;
+	if ( qRelStr > 0.001 ) {
+		vec3 qAbs = abs( vQuestObjNor );
+		vec2 qUv = qAbs.y >= qAbs.x && qAbs.y >= qAbs.z ? vQuestObjPos.xz : ( qAbs.x >= qAbs.z ? vQuestObjPos.zy : vQuestObjPos.xy );
+		qUv *= uQuestCabReliefLook.y;
+		float qH = textureGrad( uQuestCabRelief, qUv, dFdx( qUv ), dFdy( qUv ) ).b * ( 0.45 * qRelStr );
+		vec3 qDxPos = dFdx( - vViewPosition );
+		vec3 qDyPos = dFdy( - vViewPosition );
+		float qLx = length( qDxPos );
+		float qLy = length( qDyPos );
+		float qDhx = dFdx( qH );
+		float qDhy = dFdy( qH );
+		if ( qLx > 1e-6 && qLy > 1e-6 ) {
+			vec3 qSigmaX = qDxPos / qLx;
+			vec3 qSigmaY = qDyPos / qLy;
+			vec3 qR1 = cross( qSigmaY, normal );
+			vec3 qR2 = cross( normal, qSigmaX );
+			float qDet = dot( qSigmaX, qR1 );
+			if ( abs( qDet ) > 1e-5 ) {
+				vec3 qGrad = sign( qDet ) * ( qDhx * qR1 + qDhy * qR2 );
+				float qLim = abs( qDet ) * 0.35;
+				float qGm = length( qGrad );
+				if ( qGm > qLim ) qGrad *= qLim / qGm;
+				normal = normalize( abs( qDet ) * normal - qGrad );
+			}
+		}
+	}`;
 const MATCAP_PATCH = /* glsl */ `vec3 questMatcap = mix( matcapColor.rgb, uQuestTint * max( max( matcapColor.r, matcapColor.g ), matcapColor.b ), uQuestTintMix );
 	vec3 outgoingLight = diffuseColor.rgb * questMatcap + vec3( matcapColor.a );`;
 
-/** The tint and highlight patch on one matcap material (an anchor patch on this instance only). */
-export function patchMatcap(material: THREE.MeshMatcapMaterial, tint: THREE.IUniform<THREE.Color>, mix: THREE.IUniform<number>): void {
+const NO_RELIEF_LOOK: THREE.IUniform<THREE.Vector3> = { value: new THREE.Vector3(0, 1, 0) };
+
+/** The tint, highlight, and optional triplanar micro-relief patch on one matcap material (cache key: quest-cab-paint-2). */
+export function patchMatcap(
+  material: THREE.MeshMatcapMaterial,
+  tint: THREE.IUniform<THREE.Color>,
+  mix: THREE.IUniform<number>,
+  reliefLook: THREE.IUniform<THREE.Vector3> = NO_RELIEF_LOOK,
+): void {
   material.onBeforeCompile = (shader) => {
+    if (!shader.vertexShader.includes(MATCAP_VERT_BEGIN_ANCHOR)) throw new Error('cab paint: the matcap vertex begin anchor moved');
+    if (!shader.fragmentShader.includes(MATCAP_NORMAL_ANCHOR)) throw new Error('cab paint: the matcap normal anchor moved');
     if (!shader.fragmentShader.includes(MATCAP_ANCHOR)) throw new Error('cab paint: the matcap shader anchor moved');
     shader.uniforms.uQuestTint = tint;
     shader.uniforms.uQuestTintMix = mix;
-    shader.fragmentShader = shader.fragmentShader.replace('void main() {', 'uniform vec3 uQuestTint;\nuniform float uQuestTintMix;\nvoid main() {').replace(MATCAP_ANCHOR, MATCAP_PATCH);
+    shader.uniforms.uQuestCabRelief = cabReliefUniforms.uQuestCabRelief;
+    shader.uniforms.uQuestCabReliefLook = reliefLook;
+    shader.vertexShader = shader.vertexShader
+      .replace('void main() {', MATCAP_VERT_DECL)
+      .replace(MATCAP_VERT_BEGIN_ANCHOR, MATCAP_VERT_OBJ);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', MATCAP_FRAG_DECL)
+      .replace(MATCAP_NORMAL_ANCHOR, MATCAP_NORMAL_PATCH)
+      .replace(MATCAP_ANCHOR, MATCAP_PATCH);
   };
-  material.customProgramCacheKey = () => 'quest-cab-paint-1';
+  material.customProgramCacheKey = () => 'quest-cab-paint-2';
+}
+
+function reliefStrengthFor(kind: MatcapKind): number {
+  return kind === 'gloss' ? TUNING.cabReliefGloss.value : kind === 'satin' ? TUNING.cabReliefSatin.value : TUNING.cabReliefRubber.value;
 }
 
 /** The cab's paint: three matcaps, the shared tint, and every material made from them (one owner). */
@@ -146,6 +213,8 @@ export class CabPaint {
   readonly tint: THREE.IUniform<THREE.Color> = { value: new THREE.Color(1, 1, 1) };
   readonly tintMix: THREE.IUniform<number> = { value: PAINT_TINT_MIX };
   private readonly made: THREE.Material[] = [];
+  private readonly reliefEntries: Array<{ kind: MatcapKind; enabled: boolean; look: THREE.IUniform<THREE.Vector3> }> = [];
+  private reliefEnabled = true;
   private disposed = false;
 
   constructor() {
@@ -157,12 +226,28 @@ export class CabPaint {
   }
 
   /** A painted material of one kind in one colour (white with vertex colours, for merged parts). */
-  material(kind: MatcapKind, color: number, opts: { vertexColors?: boolean; map?: THREE.Texture | null } = {}): THREE.MeshMatcapMaterial {
+  material(kind: MatcapKind, color: number, opts: { vertexColors?: boolean; map?: THREE.Texture | null; relief?: boolean } = {}): THREE.MeshMatcapMaterial {
     const m = new THREE.MeshMatcapMaterial({ matcap: this.matcaps[kind], color, vertexColors: opts.vertexColors ?? false, map: opts.map ?? null });
     m.name = `cab-paint-${kind}`;
-    patchMatcap(m, this.tint, this.tintMix);
+    const enabled = opts.relief ?? true;
+    const invTile = 1 / Math.max(0.01, TUNING.cabReliefTileM.value);
+    const loaded = this.reliefEnabled && enabled ? cabReliefUniforms.uQuestCabReliefLoaded.value : 0;
+    const look: THREE.IUniform<THREE.Vector3> = { value: new THREE.Vector3(enabled ? reliefStrengthFor(kind) : 0, invTile, loaded) };
+    this.reliefEntries.push({ kind, enabled, look });
+    patchMatcap(m, this.tint, this.tintMix, look);
     this.made.push(m);
     return m;
+  }
+
+  /** Refreshes every painted material's micro-relief uniforms (after the tile loads or tuning changes). */
+  syncRelief(forceOff = false): void {
+    this.reliefEnabled = !forceOff;
+    const invTile = 1 / Math.max(0.01, TUNING.cabReliefTileM.value);
+    const loaded = this.reliefEnabled ? cabReliefUniforms.uQuestCabReliefLoaded.value : 0;
+    for (let i = 0; i < this.reliefEntries.length; i++) {
+      const e = this.reliefEntries[i];
+      e.look.value.set(e.enabled ? reliefStrengthFor(e.kind) : 0, invTile, e.enabled ? loaded : 0);
+    }
   }
 
   /** Whether a material is one this paint made (and will dispose). */

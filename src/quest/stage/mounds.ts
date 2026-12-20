@@ -12,6 +12,7 @@
 import * as THREE from 'three';
 import { CELL_SIZE, CLEAN_THRESHOLD } from '../../config/gameConfig';
 import { ORAL_LIGHTING_GLSL } from '../../engine/render/OralLighting';
+import { TUNING } from '../tuning';
 
 /** At most this many mounds are drawn. */
 export const MOUND_CAP = 256;
@@ -290,6 +291,10 @@ export interface MoundFrame {
   terrainY(x: number, z: number): number;
   /** False at the table: nothing drawn, nothing tracked. */
   inCab: boolean;
+  /** G2: smoothed brush-bite envelope [0..1] for shrinking mounds near the seat. */
+  bite?: number;
+  /** G2: cab seat (x, z, cartridge units) around which mounds give way during a bite. */
+  seat?: { x: number; z: number } | null;
 }
 
 export class PlaqueMounds {
@@ -407,13 +412,27 @@ export class PlaqueMounds {
     const look = this.look.array as Float32Array;
     const size = this.size;
     const lk = this.lookNow;
+    const bite = Math.max(0, Math.min(1, f.bite ?? 0));
+    const seatX = f.seat ? f.seat.x : f.eye.x;
+    const seatZ = f.seat ? f.seat.z : f.eye.z;
+    const liftM = TUNING.giveLiftM.value;
+    const giveThin = TUNING.giveThin.value;
     for (let i = 0; i < sites.length; i++) {
       const s = sites[i];
       moundSize(s.density, size);
       moundLook(Math.hypot(s.x - f.eye.x, s.z - f.eye.z) * f.metresPerUnit, edgeM, lk);
       const fade = lk.fade;
+      // G2: mounds within giveLiftM of the seat shrink smoothly through their existing scale in step with bite.
+      let biteScale = 1;
+      if (bite > 0.001 && liftM > 0) {
+        const seatDistM = Math.hypot(s.x - seatX, s.z - seatZ) * f.metresPerUnit;
+        if (seatDistM < liftM) {
+          const prox = 1 - smooth01(0, liftM, seatDistM);
+          biteScale = 1 - Math.min(0.45, bite * giveThin * prox);
+        }
+      }
       // G3.4: far mounds sink (radius and height times the fade) instead of dissolving.
-      const k = lk.scale * fade * scale;
+      const k = lk.scale * fade * scale * biteScale;
       const shape = moundShape(s.cell, this.shapeNow);
       this.placer.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
       this.placer.rotation.set(0, (s.cell % 7) * 0.9, 0);

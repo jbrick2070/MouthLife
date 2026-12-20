@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 import { loadPlaqueFilm, PLAQUE_FILM, plaqueFilmTexture, plaqueFilmUniforms } from '../src/quest/stage/plaqueFilm';
-import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
+import { MOUND_CAP, PlaqueMounds } from '../src/quest/stage/mounds';
+import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetGive, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
+import { applyTuneSearch, TUNING } from '../src/quest/tuning';
 
 // Quest slice Q3b: the street detail patch (src/quest/stage/streetShader.ts). The anchor guard: every
 // anchor is in the shared enamel shader exactly once (on each material's own expanded source, the
@@ -176,5 +178,95 @@ describe('plaque film: one shared picture for the close-up plaque', () => {
     expect(fresh.plaqueFilmUniforms.uQuestFilmLook.value.x).toBe(0);
     warn.mockRestore();
     vi.unstubAllGlobals();
+  });
+});
+
+describe('G2: plaque give (thin, crack, lift, wet) and mound pool', () => {
+  it('keeps the exact 8 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
+    expect(ENAMEL_STREET_PATCHES).toHaveLength(8);
+    const e = new EnamelBiophysicsMaterial();
+    const u = applyStreetPatch(e.material);
+    expect(occurrences(e.material.fragmentShader, 'textureGrad(uQuestFilm')).toBe(1);
+    expect(occurrences(e.material.fragmentShader, 'uniform vec4 uQuestGive;')).toBe(1);
+    expect(occurrences(e.material.fragmentShader, 'uniform vec4 uQuestGiveTune;')).toBe(1);
+    setStreetGive(u, 0.8, false);
+    expect(u.uQuestGive.value.x).toBeCloseTo(0.8, 6);
+    expect(u.uQuestGive.value.z).toBe(1);
+    expect(u.uQuestGive.value.w).toBeCloseTo(TUNING.giveWetSec.value, 6);
+    setStreetGive(u, 0.8, true);
+    expect(u.uQuestGive.value.z).toBe(0);
+  });
+
+  it('reaches all 5 give values and all 4 cab relief values through ?tune=', () => {
+    const saved = {
+      giveThin: TUNING.giveThin.value,
+      giveCrackLo: TUNING.giveCrackLo.value,
+      giveCrackHi: TUNING.giveCrackHi.value,
+      giveLiftM: TUNING.giveLiftM.value,
+      giveWetSec: TUNING.giveWetSec.value,
+      cabReliefTileM: TUNING.cabReliefTileM.value,
+      cabReliefGloss: TUNING.cabReliefGloss.value,
+      cabReliefSatin: TUNING.cabReliefSatin.value,
+      cabReliefRubber: TUNING.cabReliefRubber.value,
+    };
+    try {
+      const err = applyTuneSearch('?tune=giveThin:0.5,giveCrackLo:0.2,giveCrackHi:0.65,giveLiftM:1.8,giveWetSec:1.4,cabReliefTileM:0.2,cabReliefGloss:0.4,cabReliefSatin:0.55,cabReliefRubber:0.7');
+      expect(err).toBeNull();
+      expect(TUNING.giveThin.value).toBeCloseTo(0.5);
+      expect(TUNING.giveCrackLo.value).toBeCloseTo(0.2);
+      expect(TUNING.giveCrackHi.value).toBeCloseTo(0.65);
+      expect(TUNING.giveLiftM.value).toBeCloseTo(1.8);
+      expect(TUNING.giveWetSec.value).toBeCloseTo(1.4);
+      expect(TUNING.cabReliefTileM.value).toBeCloseTo(0.2);
+      expect(TUNING.cabReliefGloss.value).toBeCloseTo(0.4);
+      expect(TUNING.cabReliefSatin.value).toBeCloseTo(0.55);
+      expect(TUNING.cabReliefRubber.value).toBeCloseTo(0.7);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) TUNING[k as keyof typeof saved].value = v;
+    }
+  });
+
+  it('keeps PlaqueMounds capped at MOUND_CAP and shrinks mounds near the seat during a bite', () => {
+    const W = 256;
+    const H = 128;
+    const density = new Float32Array(W * H).fill(0.95);
+    const rgbaBuffer = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) rgbaBuffer[i * 4 + 3] = 255;
+    const grid = { gridW: W, gridH: H, density, rgbaBuffer };
+    const mounds = new PlaqueMounds();
+    const terrainY = () => 0;
+
+    mounds.update({ grid, eye: { x: 32, z: 16 }, metresPerUnit: 1, terrainY, inCab: true, bite: 0, seat: { x: 32, z: 16 } });
+    expect(mounds.mesh.count).toBeLessThanOrEqual(MOUND_CAP);
+    expect(mounds.maxCount).toBeLessThanOrEqual(MOUND_CAP);
+    expect(mounds.mesh.count).toBeGreaterThan(0);
+
+    const mRest = new THREE.Matrix4();
+    const mBite = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const sRest = new THREE.Vector3();
+    const sBite = new THREE.Vector3();
+    // Pick a visible mound ~2.5 m from the eye (outside MOUND_NEAR_FADE_M.hidden) and put the seat right on it.
+    const list = mounds.drawn;
+    let bestIdx = 0;
+    let bestDiff = Infinity;
+    for (let i = 0; i < list.length; i++) {
+      const dm = Math.hypot(list[i].x - 32, list[i].z - 16);
+      const diff = Math.abs(dm - 2.5);
+      if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+    }
+    const target = list[bestIdx];
+    mounds.update({ grid, eye: { x: 32, z: 16 }, metresPerUnit: 1, terrainY, inCab: true, bite: 0, seat: { x: target.x, z: target.z } });
+    mounds.mesh.getMatrixAt(bestIdx, mRest);
+    mRest.decompose(pos, quat, sRest);
+    expect(sRest.y).toBeGreaterThan(0);
+
+    mounds.update({ grid, eye: { x: 32, z: 16 }, metresPerUnit: 1, terrainY, inCab: true, bite: 1, seat: { x: target.x, z: target.z } });
+    mounds.mesh.getMatrixAt(bestIdx, mBite);
+    mBite.decompose(pos, quat, sBite);
+    expect(sBite.y).toBeLessThan(sRest.y);
+    expect(mounds.mesh.count).toBeLessThanOrEqual(MOUND_CAP);
+    mounds.dispose();
   });
 });

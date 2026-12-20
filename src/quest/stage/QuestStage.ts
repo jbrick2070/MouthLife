@@ -46,7 +46,7 @@ import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
 import { applyGumPatch, setGumMuseum, setGumScale, type GumUniforms } from './gumShader';
 import { buildMuseumArchStageGroup, supportsMuseumArch } from './museumArch';
-import { applyStreetPatch, setStreetLamp, setStreetMuseumArch, setStreetScale, type StreetUniforms } from './streetShader';
+import { applyStreetPatch, setStreetGive, setStreetLamp, setStreetMuseumArch, setStreetScale, type StreetUniforms } from './streetShader';
 import type { StageLook } from '../stageLook';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 import { CELL_SIZE } from '../../config/gameConfig';
@@ -857,6 +857,7 @@ export class QuestStage {
     const detail = cab ? (frame.cabDetail ?? TABLE_DETAIL) : TABLE_DETAIL;
     city.street.uQuestStreet.value = cab && this.streetDetail ? 1 : 0;
     setStreetScale(city.street, frame.metresPerUnit);
+    setStreetGive(city.street, frame.bite ?? 0, frame.reducedMotion);
     if (frame.seat) {
       this.lastSeatHeading = frame.seat.heading;
       setStreetLamp(city.street, frame.seat);
@@ -904,6 +905,8 @@ export class QuestStage {
     mf.eye = frame.eye;
     mf.metresPerUnit = frame.metresPerUnit;
     mf.inCab = cab;
+    mf.bite = frame.bite ?? 0;
+    mf.seat = frame.seat ?? this.fallbackSeat;
     result.moundPops = this.mounds.update(mf);
     for (const p of result.moundPops) {
       if (this.poppedCrumbCells.has(p.cell)) continue;

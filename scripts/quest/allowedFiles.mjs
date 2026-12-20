@@ -20,8 +20,8 @@ export const ALLOWED_QUEST_FILES = [
   /^assets\/(kerb_lamp|kerb_lamp_bulb|district_gate|sugar_cubes|wrapped_sweet|toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.mlp$/,
   // The textured props' pictures (propAssets.ts PROP_TEXTURE_URLS).
   /^assets\/(toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.webp$/,
-  // The plaque's close-up relief (src/quest/stage/plaqueFilm.ts).
-  /^assets\/plaque_film-[A-Za-z0-9_-]{8}\.webp$/,
+  // The plaque's close-up relief (src/quest/stage/plaqueFilm.ts) and Tatami cab paint micro-relief (src/quest/cockpit/cabRelief.ts).
+  /^assets\/(plaque_film|cab_relief)-[A-Za-z0-9_-]{8}\.webp$/,
   // The playable mouth's 3D teeth and gums (src/quest/stage/mouthModels.ts).
   /^assets\/teeth-[A-Za-z0-9_-]{8}\.mlk$/,
   // The ending ride's city models and their pictures (src/quest/finale/rideKit.ts).

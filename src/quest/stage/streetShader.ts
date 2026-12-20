@@ -30,6 +30,7 @@
 
 import * as THREE from 'three';
 import { plaqueFilmUniforms } from './plaqueFilm';
+import { TUNING } from '../tuning';
 
 export interface ShaderAnchorPatch {
   /** A short name for test messages. */
@@ -104,6 +105,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // The plaque film's relief (plaqueFilm.ts): normal x and z, height; its strength (0 off) and tiles a unit.
   uniform sampler2D uQuestFilm;
   uniform vec2 uQuestFilmLook;
+  // G2: plaque give (bite, crackStrength, liftOn, giveWetSec) and tuning (giveThin, giveCrackLo, giveCrackHi, giveLiftM).
+  uniform vec4 uQuestGive;
+  uniform vec4 uQuestGiveTune;
   // Museum Arch: frayed shoulder drape, perikymata, and warm ceramic gallery lighting.
   // Compiled in only for the museum look (setStreetMuseumArch): no other city pays for it.
   #ifdef QUEST_MUSEUM
@@ -197,6 +201,14 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       vec3 qf3 = textureGrad(uQuestFilm, qfUv, qfDx, qfDy).rgb;
       qfHeight = qf3.b;
       N = safeUnit(N + vec3(qf3.r - 0.502, 0.0, 0.502 - qf3.g) * 2.6 * qfOn);
+      // G2: lift tilts the film normal away from the brush within giveLiftM of the seat (off under Reduce Motion).
+      if (uQuestGive.x > 0.01 && uQuestGive.z > 0.5) {
+        vec2 qGiveOff = vWorldPos.xz - uQuestLamp.xy;
+        float qGiveD = length(qGiveOff) * uQuestLook.w;
+        float qLift = (1.0 - smoothstep(0.0, uQuestGiveTune.w, qGiveD)) * uQuestGive.x * uQuestGive.z;
+        vec2 qGiveDir = qGiveOff / max(length(qGiveOff), 1e-4);
+        N = safeUnit(N + vec3(qGiveDir.x, 0.0, qGiveDir.y) * qLift * 0.45 * qfOn);
+      }
     }
     `,
   },
@@ -211,6 +223,16 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       if (!QS_MUSEUM && qfOn > 0.01) {
         float qfLit = dot(N, L1) - max(L1.y, 0.0);
         plaqueLit *= 1.0 + (clamp((qfHeight - 0.28) * 0.75, -0.16, 0.34) + clamp(qfLit, -0.5, 0.5) * 0.55) * qfOn;
+        // G2: micro-cracks darken plaque along the ridge band between giveCrackLo and giveCrackHi.
+        float qCrackMid = (uQuestGiveTune.y + uQuestGiveTune.z) * 0.5;
+        float qCrackBand = smoothstep(uQuestGiveTune.y, qCrackMid, qfHeight) * (1.0 - smoothstep(qCrackMid, uQuestGiveTune.z, qfHeight));
+        plaqueLit *= 1.0 - qCrackBand * (0.14 + 0.34 * uQuestGive.x) * uQuestGive.y * qfOn;
+      }
+      // G2: thin plaque near the cab seat in step with brush bite.
+      if (uQuestGive.x > 0.001 && plaqueMask > 0.001) {
+        float qThinD = length(vWorldPos.xz - uQuestLamp.xy) * uQuestLook.w;
+        float qThin = (1.0 - smoothstep(0.0, uQuestGiveTune.w * 1.4, qThinD)) * uQuestGive.x * uQuestGiveTune.x;
+        plaqueMask = max(0.0, plaqueMask * (1.0 - qThin));
       }
       // G3: quieter dense plaque, once, with a slow variation across the street (dirty cells only).
       if (uQuestLook.z > 0.5) {
@@ -283,6 +305,19 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qsClean = pow(max(dot(N, H1), 0.0), 120.0) * (0.35 + 0.6 * qsGrain) + cleanSheen * 0.4;
       float qsFilm = pow(max(dot(N, H1), 0.0), 5.0) * 0.05;
       spec = mix(spec, mix(spec + qsClean, qsFilm, plaqueMask), qsGround);
+      // G2: freshly scrubbed enamel shines wet where a uFoam sample is younger than giveWetSec.
+      float qsWet = 0.0;
+      if (plaqueMask < 0.85 && uQuestGive.w > 0.01) {
+        for (int wi = 0; wi < 12; wi += 2) {
+          vec4 wfm = uFoam[wi];
+          if (wfm.w <= 0.0) continue;
+          float wage = uTime - wfm.z;
+          if (wage < 0.0 || wage > uQuestGive.w) continue;
+          float wd = distance(vWorldPos.xz, wfm.xy);
+          qsWet = max(qsWet, (1.0 - smoothstep(0.35, 1.8, wd)) * (1.0 - wage / uQuestGive.w) * wfm.w);
+        }
+      }
+      if (qsWet > 0.01) spec += (pow(max(dot(N, H1), 0.0), 96.0) * 0.65 + pow(max(dot(N, H1), 0.0), 20.0) * 0.18) * qsWet * (1.0 - plaqueMask) * qsGround;
     }
     // Quest G3.1: a soft wet kick on clean enamel inside the pool.
     if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);
@@ -359,6 +394,10 @@ export interface StreetUniforms {
   uQuestFilm: THREE.IUniform<THREE.Texture | null>;
   /** The plaque film's strength (0 until its picture has loaded) and its repeats per unit; shared by every city (plaqueFilm.ts). */
   uQuestFilmLook: THREE.IUniform<THREE.Vector2>;
+  /** G2: plaque give state (bite, crackStrength, liftOn, giveWetSec). */
+  uQuestGive: THREE.IUniform<THREE.Vector4>;
+  /** G2: plaque give tuning (giveThin, giveCrackLo, giveCrackHi, giveLiftM). */
+  uQuestGiveTune: THREE.IUniform<THREE.Vector4>;
 }
 
 /**
@@ -376,6 +415,8 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
     uMuseumBoard: { value: new THREE.Vector4(3.2, 5.2, 60.8, 26.8) },
     uQuestSkyTop: { value: new THREE.Color(0x101a3a) },
     uQuestSkyLow: { value: new THREE.Color(0x3a5a8a) },
+    uQuestGive: { value: new THREE.Vector4(0, 1, 1, TUNING.giveWetSec.value) },
+    uQuestGiveTune: { value: new THREE.Vector4(TUNING.giveThin.value, TUNING.giveCrackLo.value, TUNING.giveCrackHi.value, TUNING.giveLiftM.value) },
     ...plaqueFilmUniforms,
   };
   Object.assign(material.uniforms, u);
@@ -408,6 +449,16 @@ export function setStreetMuseumArch(
 export function setStreetScale(u: StreetUniforms, metresPerUnit: number): void {
   u.uQuestNear.value.set(QUEST_STREET_NEAR_M.full / metresPerUnit, QUEST_STREET_NEAR_M.none / metresPerUnit);
   u.uQuestLook.value.w = metresPerUnit;
+}
+
+/** G2: updates plaque give (thin, crack, lift, wet) from the frame's bite envelope and Reduce Motion. Zero allocations. */
+export function setStreetGive(u: StreetUniforms, bite: number, reducedMotion: boolean): void {
+  const b = Math.max(0, Math.min(1, bite));
+  const crackLo = TUNING.giveCrackLo.value;
+  const crackHi = Math.max(crackLo + 0.01, TUNING.giveCrackHi.value);
+  const liftM = Math.max(0.05, TUNING.giveLiftM.value);
+  u.uQuestGive.value.set(b, 1, reducedMotion ? 0 : 1, TUNING.giveWetSec.value);
+  u.uQuestGiveTune.value.set(TUNING.giveThin.value, crackLo, crackHi, liftM);
 }
 
 /** G3.1: the cab's seat (cartridge units) and heading (sim convention: 0 east, π/2 south) for the shipped light pool and quieter dense plaque. */

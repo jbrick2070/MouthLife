@@ -11,7 +11,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 |---|---|---|
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
 | Street props (`props/`) | See its own `LICENSES.md` | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
-| The plaque's close-up relief (`street/plaque_film.webp`) | A picture of plaque (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made its tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the picture ships, no model |
+| The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
 | Crystals, water, sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
@@ -44,6 +44,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
 | `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
+| `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
@@ -54,9 +55,10 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `vr/vr_cab_stick.mlp` | 22,572 | `892271f46892ba00642721516812175b06df5e995da22dbee3c6e50dece0e54b` |
 | `vr/vr_cab_stick.webp` | 26,570 | `ad1040282a2dea7a149f45ec7a952c6c352d7e955735be025b89bf2f3c6d2dc4` |
 
-Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` (the generated picture) and `plaque_film.png`
-(512 by 512; red and green are the normal, blue the height). To pack it again:
-`cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`.
+Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` and `plaque_film.png` (plaque relief), plus `cab_reference.jpg` and `cab_relief.png` (cab paint micro-relief, v4: 512 by 512, seams red 1.02 / green 1.01 / height 1.09, tilt 0.005, half-shift correlation all under 0.21). To pack again:
+`cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`
+and `cwebp -q 92 -sharp_yuv assets-src/vr/street/cab_relief.png -o src/quest/assets/street/cab_relief.webp`.
+`enamel_relief` and `gum_relief` were omitted after two retries failed Tatami seam checks (`> 1.5`); clean enamel and gum walls keep their existing shading.
 
 ## Source models
 

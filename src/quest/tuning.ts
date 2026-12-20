@@ -39,6 +39,61 @@ function defineTuning<T extends Record<string, RawSpec>>(specs: T): { readonly [
 }
 
 export const TUNING = defineTuning({
+  // G2: plaque give (thin, crack, lift, wet) and triplanar cab paint relief
+  giveThin: {
+    default: 0.35,
+    range: [0, 0.8],
+    unit: 'share',
+    reason: 'Share of plaque density thinned near the cab seat at full brush bite.',
+  },
+  giveCrackLo: {
+    default: 0.15,
+    range: [0.02, 0.4],
+    unit: 'height',
+    reason: 'Lower plaque-film height threshold where micro-cracks begin.',
+  },
+  giveCrackHi: {
+    default: 0.5,
+    range: [0.25, 0.9],
+    unit: 'height',
+    reason: 'Upper plaque-film height threshold where micro-cracks end.',
+  },
+  giveLiftM: {
+    default: 1.2,
+    range: [0.2, 3.0],
+    unit: 'm',
+    reason: 'Radius in metres around the cab seat over which plaque lifts and thins during a bite.',
+  },
+  giveWetSec: {
+    default: 1.0,
+    range: [0.1, 2.4],
+    unit: 's',
+    reason: 'Duration in seconds after a stroke during which freshly cleaned enamel shines wet.',
+  },
+  cabReliefTileM: {
+    default: 0.12,
+    range: [0.04, 0.4],
+    unit: 'm',
+    reason: 'Triplanar repeat size in metres for Tatami cab paint micro-relief.',
+  },
+  cabReliefGloss: {
+    default: 0.35,
+    range: [0, 1.0],
+    unit: 'strength',
+    reason: 'Micro-relief normal perturbation strength on gloss cab paint.',
+  },
+  cabReliefSatin: {
+    default: 0.5,
+    range: [0, 1.0],
+    unit: 'strength',
+    reason: 'Micro-relief normal perturbation strength on satin metal cab parts.',
+  },
+  cabReliefRubber: {
+    default: 0.6,
+    range: [0, 1.0],
+    unit: 'strength',
+    reason: 'Micro-relief normal perturbation strength on rubber cab parts.',
+  },
   // A7: frame rate request
   targetFrameRateHz: {
     default: 72,

@@ -267,10 +267,10 @@ export class CabControls {
 
     this.stick.material = paint.material('satin', 0xffffff, { vertexColors: true, map: models.stickTexture });
     this.lever.material = paint.material('satin', 0xffffff, { vertexColors: true, map: models.leverTexture });
-    const gDriveMat = paint.material('satin', 0xffffff, { vertexColors: true, map: models.gloveTexture });
+    const gDriveMat = paint.material('satin', 0xffffff, { vertexColors: true, map: models.gloveTexture, relief: false });
     gDriveMat.transparent = true;
     gDriveMat.opacity = 1;
-    const gToolMat = paint.material('satin', 0xffffff, { vertexColors: true, map: models.gloveTexture });
+    const gToolMat = paint.material('satin', 0xffffff, { vertexColors: true, map: models.gloveTexture, relief: false });
     gToolMat.transparent = true;
     gToolMat.opacity = 1;
     this.gloveDriveMat = gDriveMat;
