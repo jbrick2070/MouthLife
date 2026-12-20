@@ -2060,7 +2060,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCity', 'vg1', 'coachState',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -5551,7 +5551,7 @@ async function hazeChecks(page, label) {
   const footStrip = (await hs()).strips[0];
   const baseY = SKYLINE_BASE_Y;
   // Aims behind the back row, so each ray meets the first block face in its way; props stand south of every face.
-  const cabCityInfo = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity);
+  const cabCityInfo = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCityState);
   const probeZ = cabCityInfo?.attached ? cabCityInfo.rearZ - 2 : -10.5;
   const frontZ = Math.max(...footStrip.columns.map((c) => c.z));
   const xs = [];
@@ -9203,7 +9203,7 @@ async function prewarmRound(page, label) {
   check(`${label}: after the session's prewarm the G4 programs (${G4_PROGRAM_MATERIALS.join(', ')}) are linked`, g4Need.length === 0, `missing ${JSON.stringify(g4Need)}`);
   // G1: check quest-cab-city separately (never change G2_PROGRAM_MATERIALS).
   const g1CityLinked = g2Owners.some((o) => o.includes(' quest-cab-city on '));
-  check(`${label}: after the session's prewarm quest-cab-city is linked`, g1CityLinked, `city ${JSON.stringify(await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity))}`);
+  check(`${label}: after the session's prewarm quest-cab-city is linked`, g1CityLinked, `city ${JSON.stringify(await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCityState))}`);
   const steps = [];
   let last = afterMount;
   const step = async (name, act) => {
@@ -12292,7 +12292,7 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
     const rows = [];
     for (const { cid, north, ne, south } of cities) {
       await freshCity(page, cid);
-      const cc = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity);
+      const cc = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCityState);
       const blocks = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkylineBlocks());
       await setHead(page, { ...CAB_HEAD, pitch: 0.08 });
       await seatAt(page, north[0], north[1], headingFor(0));
@@ -12327,7 +12327,7 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
 
     // Fallback: future_city has no CAB_CITY entry, keeps drawn blocks.
     await freshCity(page, 'future_city');
-    const bareCc = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCity);
+    const bareCc = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabCityState);
     const bareBlocks = await q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkylineBlocks());
     check(`${label}: future_city falls back cleanly without cabCity`, bareCc?.attached === false && bareCc?.settled === true, JSON.stringify({ bareCc, bareBlocks: bareBlocks.length }));
 
@@ -12344,7 +12344,7 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
     if (!(await enterCabVr(musPage, `${label} museum`))) return;
     await waitFor(musPage, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: museum prewarm done`, 20000);
     await freshCity(musPage, 'world_1');
-    const musCc = await q2(musPage, () => window.__MOUTHLIFE_QUEST__.cabCity);
+    const musCc = await q2(musPage, () => window.__MOUTHLIFE_QUEST__.cabCityState);
     const musOn = await q2(musPage, () => window.__MOUTHLIFE_QUEST__.museumMode);
     check(`${label}: museum look keeps cabCity off`, musOn === true && musCc?.attached === false && musCc?.settled === true, JSON.stringify({ musOn, musCc }));
     checkClean(`${label} museum`, musErrors, musOff);

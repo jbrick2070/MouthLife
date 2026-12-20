@@ -246,7 +246,7 @@ export class VrCoach {
     return this.done;
   }
 
-  get coachState(): CoachState {
+  get snapshot(): CoachState {
     return this.state;
   }
 

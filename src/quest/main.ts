@@ -422,7 +422,7 @@ export interface QuestTestHook {
   /** Test only: puts germ `i` at (x, z), standing still. */
   placeGerm(i: number, x: number, z: number): void;
   /** G1: real 3D street city state (null when using drawn skyline blocks). */
-  readonly cabCity: { attached: boolean; settled: boolean; triangles: number; rearZ: number; culled: boolean; blocks: number } | null;
+  readonly cabCityState: { attached: boolean; settled: boolean; triangles: number; rearZ: number; culled: boolean; blocks: number } | null;
   /** The cab skyline's light meshes: authored district, step (−1 the smooth dial), current level, and up to `max` points each (cartridge units). */
   cabSkylineLights(max?: number): { district: number; step: number; level: number; points: Vec3[] }[];
   /** The cab skyline's blocks: authored district (−1 city-wide), their world box, and their highest point. */
@@ -5290,7 +5290,7 @@ if (TEST_HOOKS) {
       g.vel.x = 0;
       g.vel.z = 0;
     },
-    get cabCity() {
+    get cabCityState() {
       const c = stage.city;
       if (!c) return null;
       const cc = c.cabCity;
@@ -6061,7 +6061,7 @@ if (TEST_HOOKS) {
         step: lastCoachStep,
         ghostVisible: Boolean(coachGhostGlove?.visible),
         inputKind: kind,
-        cleanedCells: vrCoach.coachState.cleanedCells,
+        cleanedCells: vrCoach.snapshot.cleanedCells,
       };
     },
     get frameTimerState() {
