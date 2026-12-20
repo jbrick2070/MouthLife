@@ -4379,6 +4379,22 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
+    // Handle place-to-place handoffs triggered inside step() (e.g. Prologue -> Home or Home -> Prologue)
+    // so the newly active place owns this frame's render and gameplay never clobbers its borrowed rig.
+    if (prologueWorld.isActive && !prologueOwnsRender) {
+      if (prologueNeedsRecenter && pads.viewer) {
+        prologueWorld.recenter(pads.viewer);
+        prologueNeedsRecenter = false;
+      }
+      prologueOwnsRender = true;
+    } else if (homeWorld.isActive && !homeOwnsRender) {
+      if (homeNeedsRecenter && pads.viewer) {
+        homeWorld.recenter(pads.viewer);
+        homeNeedsRecenter = false;
+      }
+      homeOwnsRender = true;
+    }
+
     const inSanctuary = finaleOwnsRender && finaleSession.stage === 'sanctuary';
     pointerFramePresenting = presenting;
     pointerFrameAway = presentingAway;
@@ -4390,9 +4406,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     pointerStepScratch.away = presentingAway;
     pointerStepScratch.worldUnitsPerMetre = Math.max(1e-4, rig.scale.x);
     pointerStepScratch.renderOrder = overlayCard.mesh.renderOrder + 1;
-    pointerStepScratch.hostScene = prologueOwnsRender && prologueWorld.activeScene
+    pointerStepScratch.hostScene = prologueWorld.isActive && prologueWorld.activeScene
       ? prologueWorld.activeScene
-      : homeOwnsRender && homeWorld.activeScene
+      : homeWorld.isActive && homeWorld.activeScene
         ? homeWorld.activeScene
         : inSanctuary && finaleSession.activeScene
           ? finaleSession.activeScene
@@ -4485,7 +4501,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         pauseHintOptsScratch.holdSec = TUNING.firstRunPauseHoldSec.value;
         firstRunPauseHintActive = firstRunPauseHint.isActive(pauseHintOptsScratch);
       }
-      if (inCab) seatCab(city, frameDt);
+      if (inCab && placeSession.holder === null) seatCab(city, frameDt);
       // Read the eye world position before syncing beacons (and before non-cab panel facing) so beacons use this frame's eye.
       camera.getWorldPosition(eye);
       if (inCab) syncBeacons();
