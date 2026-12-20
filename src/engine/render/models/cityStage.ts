@@ -258,7 +258,12 @@ export class CityStageSkyline {
       ]);
       letKitGo = held && held.letGo;
       if (files) {
-        props = await runInSteps(streetPropsSteps(this.cartridge, files), wanted, hands.nextFrame);
+        try {
+          props = await runInSteps(streetPropsSteps(this.cartridge, files), wanted, hands.nextFrame);
+        } catch (err) {
+          files.landmark?.picture.dispose();
+          throw err;
+        }
         if (!props) files.landmark?.picture.dispose();
       }
       if (!wanted()) return;

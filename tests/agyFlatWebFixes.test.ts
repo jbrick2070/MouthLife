@@ -1,9 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { SoundEngine } from '../src/engine/audio/SoundEngine';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem, SAVE_GENERATION_KEY } from '../src/engine/persistence/SaveSystem';
+import { CityStageSkyline, type CityStageHands } from '../src/engine/render/models/cityStage';
+import { decodeMesh } from '../src/engine/render/models/modelFile';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), 'utf8');
@@ -139,5 +143,57 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
     const panel = read('src/ui/duo/DuoStagePanel.ts');
     expect(panel).toContain('const currentLang = uiTranslator.getLanguage();');
     expect(panel).toContain('this.renderedLanguage !== currentLang');
+  });
+
+  it('behavioral N7: CityStageSkyline disposes landmark picture exactly once on early cancel and on thrown error', async () => {
+    const readMesh = (name: string) => {
+      const b = readFileSync(join(process.cwd(), `src/assets/models/props/${name}.mlp`));
+      return decodeMesh(new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)), name);
+    };
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      // Case 1: early cancel via setTier('low') before streetPropsSteps finishes.
+      const cancelDispose = vi.fn();
+      const cancelPicture = { dispose: cancelDispose } as unknown as THREE.Texture;
+      let cancelStage: CityStageSkyline | null = null;
+      const cancelHands: CityStageHands = {
+        loadKit: () => Promise.resolve(null),
+        loadProps: () => Promise.resolve({
+          lamp: readMesh('kerb_lamp'),
+          bulb: readMesh('kerb_lamp_bulb'),
+          landmark: { mesh: readMesh('kerb_lamp'), picture: cancelPicture },
+        }),
+        ready: () => Promise.resolve(),
+        nextFrame: () => {
+          cancelStage?.setTier('low');
+          return Promise.resolve();
+        },
+      };
+      cancelStage = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_1, 'ultra', cancelHands);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(cancelDispose).toHaveBeenCalledTimes(1);
+      cancelStage.dispose();
+
+      // Case 2: streetPropsSteps/runInSteps throws midway.
+      const throwDispose = vi.fn();
+      const throwPicture = { dispose: throwDispose } as unknown as THREE.Texture;
+      const throwHands: CityStageHands = {
+        loadKit: () => Promise.resolve(null),
+        loadProps: () => Promise.resolve({
+          lamp: readMesh('kerb_lamp'),
+          bulb: readMesh('kerb_lamp_bulb'),
+          landmark: { mesh: readMesh('kerb_lamp'), picture: throwPicture },
+        }),
+        ready: () => Promise.resolve(),
+        nextFrame: () => Promise.reject(new Error('boom in streetPropsSteps')),
+      };
+      const throwStage = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_1, 'ultra', throwHands);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(throwDispose).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalled();
+      throwStage.dispose();
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
