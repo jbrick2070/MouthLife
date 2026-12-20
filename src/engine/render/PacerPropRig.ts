@@ -1,4 +1,10 @@
 import * as THREE from 'three';
+import toothbrushUrl from '../../assets/models/props/toothbrush.mlp?url&no-inline';
+import toothbrushColorUrl from '../../assets/models/props/toothbrush.webp?url&no-inline';
+import toothbrushNormalUrl from '../../assets/models/props/toothbrush_normal.webp?url&no-inline';
+import flossPickUrl from '../../assets/models/props/floss_pick.mlp?url&no-inline';
+import flossPickColorUrl from '../../assets/models/props/floss_pick.webp?url&no-inline';
+import flossPickNormalUrl from '../../assets/models/props/floss_pick_normal.webp?url&no-inline';
 import {
   COMPANION_ARCH_ORIGIN,
   COMPANION_UPPER_MIRROR_Y,
@@ -12,6 +18,9 @@ import {
   flossGapMotion,
   type Vec3,
 } from './brushCamera';
+import { runInSteps } from './models/inSteps';
+import { fetchModelBytes, fetchModelTexture } from './models/modelFetch';
+import { decodeMeshSteps, type ModelMesh } from './models/modelFile';
 
 /** What the Brush-Along timeline is doing right now (a slice of BrushPhaseState). */
 export interface PacerVisualState {
@@ -69,6 +78,58 @@ const PROP_FRAG = /* glsl */ `
                + pow(max(dot(N, normalize(L2 + V)), 0.0), 40.0) * 0.35;
     vec3 col = uColor * (0.36 + 0.68 * wrap + bounce * 0.5) + vec3(0.85, 0.97, 1.0) * (spec * 0.42 + rim * 0.22);
     gl_FragColor = vec4(col + uColor * uGlow, 1.0);
+  }
+`;
+
+const PROP_MODEL_VERT = /* glsl */ `
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vPosW = wp.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+// Matches PROP_FRAG wrap + underside bounce + rim + crisp specular over the baked sRGB colour map and tangent-space normal map.
+const PROP_MODEL_FRAG = /* glsl */ `
+  uniform sampler2D uMap;
+  uniform sampler2D uNormalMap;
+  uniform float uHasNormal;
+  varying vec3 vNormalW;
+  varying vec3 vPosW;
+  varying vec2 vUv;
+  void main() {
+    vec4 tex = texture2D(uMap, vUv);
+    vec3 base = tex.rgb;
+    vec3 N = normalize(vNormalW);
+    if (!gl_FrontFacing) N = -N;
+    if (uHasNormal > 0.5) {
+      vec3 mapN = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
+      vec3 q0 = dFdx(vPosW);
+      vec3 q1 = dFdy(vPosW);
+      vec2 st0 = dFdx(vUv);
+      vec2 st1 = dFdy(vUv);
+      float det = st0.x * st1.y - st1.x * st0.y;
+      if (abs(det) > 1e-8) {
+        vec3 T = normalize(q0 * st1.y - q1 * st0.y);
+        vec3 B = normalize(-q0 * st1.x + q1 * st0.x);
+        N = normalize(T * (mapN.x * 0.65) + B * (mapN.y * 0.65) + N * max(0.2, mapN.z));
+      }
+    }
+    vec3 V = normalize(cameraPosition - vPosW);
+    vec3 L = normalize(vec3(0.36, 0.86, 0.35));
+    vec3 L2 = normalize(vec3(0.18, -0.78, 0.60));
+    float wrap = max(0.0, (dot(N, L) + 0.5) / 1.5);
+    float bounce = max(0.0, (dot(N, L2) + 0.4) / 1.4) * 0.45;
+    float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5);
+    float spec = pow(max(dot(N, normalize(L + V)), 0.0), 36.0)
+               + pow(max(dot(N, normalize(L2 + V)), 0.0), 36.0) * 0.38;
+    vec3 col = base * (0.48 + 0.62 * wrap + bounce * 0.45) + vec3(0.88, 0.98, 1.0) * (spec * 0.36 + rim * 0.22);
+    gl_FragColor = vec4(col, 1.0);
   }
 `;
 
@@ -136,8 +197,16 @@ export class PacerPropRig {
 
   private readonly brush = new THREE.Group();
   private readonly floss = new THREE.Group();
+  private readonly proceduralBrush = new THREE.Group();
+  private readonly proceduralFloss = new THREE.Group();
+  private modelBrush: THREE.Mesh | null = null;
+  private modelFloss: THREE.Mesh | null = null;
+  private highDetail = true;
+  private loadStarted = false;
+  private disposed = false;
   private readonly geometries: THREE.BufferGeometry[] = [];
-  private readonly materials: THREE.ShaderMaterial[] = [];
+  private readonly materials: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
 
   private readonly pos = new THREE.Vector3();
   private readonly tangent = new THREE.Vector3();
@@ -166,30 +235,117 @@ export class PacerPropRig {
     const handleMat = propMaterial(0x22d3ee);
     const gripMat = propMaterial(0xf8fafc);
     const bristleMat = propMaterial(0xe0f2fe, 0.14);
-    add(this.brush, new THREE.BoxGeometry(0.62, 0.2, 1.5), gripMat).position.set(0, 0.36, 0);
-    add(this.brush, new THREE.CylinderGeometry(0.13, 0.17, 1.5, 12), handleMat)
+    add(this.proceduralBrush, new THREE.BoxGeometry(0.62, 0.2, 1.5), gripMat).position.set(0, 0.36, 0);
+    add(this.proceduralBrush, new THREE.CylinderGeometry(0.13, 0.17, 1.5, 12), handleMat)
       .rotateX(Math.PI / 2)
       .position.set(0, 0.36, 1.45);
-    add(this.brush, new THREE.CapsuleGeometry(0.24, 3.6, 6, 14), handleMat)
+    add(this.proceduralBrush, new THREE.CapsuleGeometry(0.24, 3.6, 6, 14), handleMat)
       .rotateX(Math.PI / 2)
       .position.set(0, 0.36, 4.1);
     // Three rows of bristle tufts read cleanly up close.
     for (let row = -1; row <= 1; row++) {
-      add(this.brush, new THREE.BoxGeometry(0.15, 0.42, 1.3), bristleMat).position.set(row * 0.19, 0.06, 0);
+      add(this.proceduralBrush, new THREE.BoxGeometry(0.15, 0.42, 1.3), bristleMat).position.set(row * 0.19, 0.06, 0);
     }
+    this.brush.add(this.proceduralBrush);
     this.brush.scale.setScalar(1.3);
     this.group.add(this.brush);
 
     // Floss pick: a Y-shaped bow holding a short taut strand. Local X is the strand, +Y rises out of the gap.
     const bowMat = propMaterial(0x34d399);
     const strandMat = propMaterial(0xfef9c3, 0.55);
-    add(this.floss, new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), strandMat).rotateZ(Math.PI / 2);
-    add(this.floss, new THREE.BoxGeometry(0.12, 0.7, 0.12), bowMat).position.set(-0.75, 0.33, 0);
-    add(this.floss, new THREE.BoxGeometry(0.12, 0.7, 0.12), bowMat).position.set(0.75, 0.33, 0);
-    add(this.floss, new THREE.BoxGeometry(1.62, 0.12, 0.12), bowMat).position.set(0, 0.68, 0);
-    add(this.floss, new THREE.CapsuleGeometry(0.11, 2.4, 4, 10), bowMat).position.set(0, 2.0, 0);
+    add(this.proceduralFloss, new THREE.CylinderGeometry(0.035, 0.035, 1.5, 6), strandMat).rotateZ(Math.PI / 2);
+    add(this.proceduralFloss, new THREE.BoxGeometry(0.12, 0.7, 0.12), bowMat).position.set(-0.75, 0.33, 0);
+    add(this.proceduralFloss, new THREE.BoxGeometry(0.12, 0.7, 0.12), bowMat).position.set(0.75, 0.33, 0);
+    add(this.proceduralFloss, new THREE.BoxGeometry(1.62, 0.12, 0.12), bowMat).position.set(0, 0.68, 0);
+    add(this.proceduralFloss, new THREE.CapsuleGeometry(0.11, 2.4, 4, 10), bowMat).position.set(0, 2.0, 0);
+    this.floss.add(this.proceduralFloss);
     this.floss.scale.setScalar(1.22);
     this.group.add(this.floss);
+  }
+
+  /** Uses the Meshy brush/floss models on medium/high quality; keeps procedural shapes on low quality or before load. */
+  setHighDetail(enabled: boolean): void {
+    this.highDetail = enabled;
+    this.applyModelVisibility();
+  }
+
+  private applyModelVisibility(): void {
+    const showBrushModel = this.highDetail && this.modelBrush !== null;
+    const showFlossModel = this.highDetail && this.modelFloss !== null;
+    this.proceduralBrush.visible = !showBrushModel;
+    if (this.modelBrush) this.modelBrush.visible = showBrushModel;
+    this.proceduralFloss.visible = !showFlossModel;
+    if (this.modelFloss) this.modelFloss.visible = showFlossModel;
+  }
+
+  private maybeStartModelLoad(): void {
+    if (this.loadStarted || this.disposed || !this.highDetail) return;
+    if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return;
+    this.loadStarted = true;
+    const alive = () => !this.disposed;
+    const loadOne = async (
+      name: string,
+      mlpUrl: string,
+      colUrl: string,
+      normUrl: string,
+    ): Promise<THREE.Mesh | null> => {
+      try {
+        const [bytes, color, normal] = await Promise.all([
+          fetchModelBytes(mlpUrl),
+          fetchModelTexture(colUrl, 'colour'),
+          fetchModelTexture(normUrl, 'normal').catch(() => null),
+        ]);
+        const meshData: ModelMesh | null = await runInSteps(
+          decodeMeshSteps(new Uint8Array(bytes), name),
+          alive,
+        );
+        if (!meshData || !alive()) {
+          color.dispose();
+          normal?.dispose();
+          return null;
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(meshData.positions, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(meshData.normals, 3));
+        if (meshData.uvs) geo.setAttribute('uv', new THREE.BufferAttribute(meshData.uvs, 2));
+        geo.setIndex(new THREE.BufferAttribute(meshData.indices, 1));
+        geo.computeBoundingSphere();
+        const mat = new THREE.ShaderMaterial({
+          vertexShader: PROP_MODEL_VERT,
+          fragmentShader: PROP_MODEL_FRAG,
+          uniforms: {
+            uMap: { value: color },
+            uNormalMap: { value: normal ?? color },
+            uHasNormal: { value: normal ? 1 : 0 },
+          },
+          side: THREE.DoubleSide,
+        });
+        this.geometries.push(geo);
+        this.materials.push(mat);
+        this.textures.push(color);
+        if (normal) this.textures.push(normal);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.name = `pacer-model-${name}`;
+        return mesh;
+      } catch {
+        return null;
+      }
+    };
+    void Promise.all([
+      loadOne('toothbrush', toothbrushUrl, toothbrushColorUrl, toothbrushNormalUrl),
+      loadOne('floss_pick', flossPickUrl, flossPickColorUrl, flossPickNormalUrl),
+    ]).then(([tb, fp]) => {
+      if (this.disposed) return;
+      if (tb) {
+        this.modelBrush = tb;
+        this.brush.add(tb);
+      }
+      if (fp) {
+        this.modelFloss = fp;
+        this.floss.add(fp);
+      }
+      this.applyModelVisibility();
+    });
   }
 
   /**
@@ -214,6 +370,7 @@ export class PacerPropRig {
     const brushing = state.stage === 'brushing';
     this.brush.visible = brushing;
     this.floss.visible = !brushing;
+    this.maybeStartModelLoad();
 
     if (brushing) this.poseBrush(state, teeth);
     else this.poseFloss(state, teeth);
@@ -423,7 +580,9 @@ export class PacerPropRig {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
+    for (const t of this.textures) t.dispose();
   }
 }

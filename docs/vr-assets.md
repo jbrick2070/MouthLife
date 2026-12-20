@@ -175,3 +175,16 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.
+
+### Step 8 2D Web True-Up (`src/assets/models/props/`, flat web only — NOT in `allowedFiles.mjs`)
+
+Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\{toothbrush,floss_pick}\`). Decimated, aligned to `PacerPropRig.ts`'s exact axes, and baked (1024 colour, 512 tangent-space normal) locally in Blender 5.3, packed with `scripts/quest/convertProps.mjs` (`{ texture: true, cap: 5000 }`) + `cwebp`. Combined size: **594.4 KB** (`<= 1.5 MB` cap). Enamel & gum relief tiles were **omitted** per owner rule #4 after two retries in G2 (`enamel_relief` v6 seams `2.93/1.08/7.25 > 1.5`; `gum_relief` v6 seams `0.97/1.55/4.51 > 1.5`).
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `toothbrush.mlp` | `01a290c5-7616-757d-9b8a-37387e6c1c84` | 4,500 | 95,320 | `85841f0652ddb9387d83ec2fcd7e70ef314165065e16c0417abb3261effc68d0` |
+| `toothbrush.webp` | `01a290c5-7616-757d-9b8a-37387e6c1c84` | — | 221,650 | `47d60a062851f94274aaddfb5ab292b1fef2044efff4eeb24fd0055cf6a0c7b4` |
+| `toothbrush_normal.webp` | `01a290c5-7616-757d-9b8a-37387e6c1c84` | — | 77,336 | `4936a69316138b43206d155d886ab1ed97e78441f4521bf453a2696d0028eea1` |
+| `floss_pick.mlp` | `01a290c6-8137-7246-9658-6b624e475b9e` | 4,200 | 86,336 | `5568901afda3fbddf5831ed306a68d303c96169ea787092ff43216f7a8809b73` |
+| `floss_pick.webp` | `01a290c6-8137-7246-9658-6b624e475b9e` | — | 102,070 | `7264565e08531d97d3187ada938f67e5af77f59fabfe96bb301074c4ec087070` |
+| `floss_pick_normal.webp` | `01a290c6-8137-7246-9658-6b624e475b9e` | — | 25,948 | `75a274bca8c0e300b41b4a6a25bf1799ef504a559fab540e705d34f04e199bde` |
