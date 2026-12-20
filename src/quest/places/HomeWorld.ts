@@ -541,12 +541,12 @@ export class HomeWorld {
     this.globePivot.position.set(0, -0.05, -distM);
     this.sparkleGroup.position.set(0, TUNING.homeGlobeRadiusM.value + 0.2, -distM - 0.02);
     if (this.leftCard) {
-      this.leftCard.mesh.position.set(-0.56, 0.02, -distM + 0.08);
-      this.leftCard.mesh.rotation.set(0, 0.36, 0);
+      this.leftCard.mesh.position.set(-0.72, 0.02, -distM + 0.1);
+      this.leftCard.mesh.rotation.set(0, 0.42, 0);
     }
     if (this.rightCard) {
-      this.rightCard.mesh.position.set(0.56, 0.02, -distM + 0.08);
-      this.rightCard.mesh.rotation.set(0, -0.36, 0);
+      this.rightCard.mesh.position.set(0.72, 0.02, -distM + 0.1);
+      this.rightCard.mesh.rotation.set(0, -0.42, 0);
     }
     if (this.infoCard) {
       this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.16, -distM + 0.14);
