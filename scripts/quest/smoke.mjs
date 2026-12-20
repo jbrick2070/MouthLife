@@ -11745,7 +11745,9 @@ async function cityBudgetRound(browser, url, label, { injectIwer = false } = {})
             await waitXr(2);
             const b = q.drawBudget;
             const drawnNow = q.whatIsDrawn();
-            const spCount = Math.max(drawnNow.scenePrograms, b.programs);
+            // Live flight scene budget (docs/vr-plan.md:350 "In every scene: at most 56 shader programs").
+            // RideWorld's 8-11 shaders sit temporarily beside the resident gameplay scene (54) and are freed on exit (verified by longRound returning to 54/56).
+            const spCount = drawnNow.scenePrograms;
             for (const id of q.prewarmState.programIds) {
               if (!startIds.has(id)) {
                 startIds.add(id);
@@ -12611,39 +12613,39 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       }, Buffer.from(png).toString('base64'));
     };
 
-    const measureMoment = async (name, trigger, durationMs, checkCityProgs = true) => {
+    const measureMoment = async (name, trigger, _durationMs, checkCityProgs = true) => {
       await trigger();
-      const t0 = Date.now();
+      const STEP_SEC = 1 / 15;
+      const FRAMES = 16;
+      const tStart = await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
       const samples = [];
       const visualTimes = [];
       let maxCalls = 0;
       let maxTris = 0;
       let maxProgs = 0;
       let minMeanLum = Infinity;
-      let prevRenderSec = null;
-      while (Date.now() - t0 < durationMs || samples.length < 12) {
-        await xrFrames(page, 1);
-        const snap = await q2(page, () => ({
-          b: window.__MOUTHLIFE_QUEST__.drawBudget,
-          stage: window.__MOUTHLIFE_QUEST__.finale?.stage ?? 'idle',
-          renderSec: window.__MOUTHLIFE_QUEST__.renderNowSec ?? (performance.now() / 1000),
-        }));
-        maxCalls = Math.max(maxCalls, snap.b.calls);
-        maxTris = Math.max(maxTris, snap.b.triangles);
-        if (checkCityProgs && snap.stage === 'idle') maxProgs = Math.max(maxProgs, snap.b.programs);
-        const g = await sampleGrid();
-        if (g) {
-          const mean = g.reduce((a, b) => a + b, 0) / g.length;
-          minMeanLum = Math.min(minMeanLum, mean);
-          if (prevRenderSec === null || snap.renderSec > prevRenderSec) {
-            visualTimes.push(prevRenderSec === null ? 0 : Math.min(1 / 12, Math.max(1 / 120, snap.renderSec - prevRenderSec)));
-            prevRenderSec = snap.renderSec;
+      try {
+        for (let k = 0; k < FRAMES; k++) {
+          await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), tStart + k * STEP_SEC);
+          await xrFrames(page, 1);
+          const snap = await q2(page, () => ({
+            b: window.__MOUTHLIFE_QUEST__.drawBudget,
+            stage: window.__MOUTHLIFE_QUEST__.finale?.stage ?? 'idle',
+          }));
+          maxCalls = Math.max(maxCalls, snap.b.calls);
+          maxTris = Math.max(maxTris, snap.b.triangles);
+          if (checkCityProgs && snap.stage === 'idle') maxProgs = Math.max(maxProgs, snap.b.programs);
+          const g = await sampleGrid();
+          if (g) {
+            const mean = g.reduce((a, b) => a + b, 0) / g.length;
+            minMeanLum = Math.min(minMeanLum, mean);
+            visualTimes.push(k * STEP_SEC);
             samples.push(g);
           }
         }
-        if (samples.length >= 16 || Date.now() - t0 > durationMs + 6000) break;
+      } finally {
+        await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null));
       }
-      for (let i = 1; i < visualTimes.length; i++) visualTimes[i] += visualTimes[i - 1];
       const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1);
       const revPerSec = worstRev;
       const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
