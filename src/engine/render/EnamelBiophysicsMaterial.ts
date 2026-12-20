@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
 import { ORAL_LIGHTING_GLSL, createSunUniforms } from './OralLighting';
+import { RINSE_SURGE_GLSL } from './rinseSurge';
 import { pickAcidWashTint, pickEpsDomeTint, pickSulcusTint } from './landmarkContrast';
 import type { BChannelMode, WorldVisualPalette } from '../types';
 
@@ -30,6 +32,7 @@ const VERTEX_SHADER = /* glsl */ `
 
 const FRAGMENT_SHADER = /* glsl */ `
   ${ORAL_LIGHTING_GLSL}
+  ${RINSE_SURGE_GLSL}
   uniform sampler2D uSurfaceTex;
   uniform vec2 uWorldSize;
   uniform float uTime;
@@ -50,6 +53,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uRinseRadius;
   uniform float uRinseStrength;
   uniform bool uBufferedRinse;
+  uniform vec3 uRinseCab; // forward xz and metres per unit at the pour, zero outside the cab
 
   // District seal: box = (minX, minZ, maxX, maxZ); age = seconds since sealed (<0 = open).
   uniform vec4 uDistrictBox[4];
@@ -68,6 +72,8 @@ const FRAGMENT_SHADER = /* glsl */ `
   // Tapped / inspected Companion crown (0..13), or < 0 for none; uHighlightPulse eases 0..1
   uniform float uHighlightedTooth;
   uniform float uHighlightPulse;
+  // Centre in drawing-buffer pixels, lean sign, pixels per design point.
+  uniform vec4 uFlossCue;
 
   // Recently-scrubbed bubbling foam trail samples: (x, z, birthTime, strength)
   uniform vec4 uFoam[12];
@@ -328,9 +334,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (uRinseWash.x > 0.001) {
       float washWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.55 - uMotionTime * 2.6 + vWorldPos.y * 1.4);
       float washBody = smoothstep(0.25, 0.85, washWave) * (1.0 - uRinseWash.z * 0.7);
-      baseColor = mix(baseColor, vec3(0.62, 0.36, 0.95), uRinseWash.x * 0.42 * washBody);
-      float sealShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 4.0 + vWorldPos.y * 6.0 + uMotionTime * 3.0);
-      baseColor += vec3(0.95, 0.78, 0.30) * uRinseWash.z * sealShimmer * 0.16 * uRinseWash.x;
+      baseColor = mix(baseColor, vec3(0.62, 0.36, 0.95), uRinseWash.x * (0.16 + 0.38 * fresnel) * washBody);
+      float sealShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 1.9 + vWorldPos.y * 0.9 + uMotionTime * 2.2);
+      baseColor += vec3(0.95, 0.78, 0.30) * uRinseWash.z * sealShimmer * (0.035 + 0.18 * fresnel) * uRinseWash.x;
     }
 
     // Companion acid stress visual warning when shields are eroded
@@ -445,6 +451,21 @@ const FRAGMENT_SHADER = /* glsl */ `
         float echo = 1.0 - smoothstep(0.14, 0.56, abs(distR - echoRadius));
         baseColor += vec3(0.68, 0.93, 1.0) * echo * smoothstep(0.0, 1.1, echoRadius) * uRinseStrength;
       }
+      // Leave the crest, buffer echo and elevated walls readable. Under Reduce Motion
+      // the motion clock stays at zero and the water and stars only cross-fade.
+      vec2 offset = vWorldPos.xz - uRinseOrigin;
+      vec2 pool = offset / 4.5;
+      if (uRinseCab.z > 0.0) {
+        // Two small eddies flank the cab, clear of the centre console.
+        float side = abs(dot(offset, vec2(-uRinseCab.y, uRinseCab.x)));
+        float ahead = dot(offset, uRinseCab.xy);
+        pool = (vec2(side, ahead)*uRinseCab.z - vec2(1.74, 2.12)) * vec2(1.12, .91);
+      }
+      if (dot(pool, pool) < 1.0 && N.y > .25) {
+        float age = 1.0 - uRinseStrength / ${RINSE_WAVE_DURATION_SEC.toFixed(4)};
+        vec4 splash = rinseSurge(pool, age, uMotionTime <= 0.0);
+        baseColor = mix(baseColor, splash.rgb, splash.a * smoothstep(.25, .74, N.y));
+      }
     }
 
     // District Seal: a mint sweep crosses the district, then a steady 24k gold crown boundary stays. On the
@@ -515,6 +536,18 @@ const FRAGMENT_SHADER = /* glsl */ `
       vec3 gold = vec3(1.0, 0.81, 0.29);
       vec3 selected = mix(mint, gold, smoothstep(0.07, 0.68, rim));
       baseColor = mix(baseColor, selected, uHighlightPulse * (0.59 + 0.36 * rim));
+      if (uBrushAlong && abs(uFlossCue.z) > 0.5) {
+        // An arrow drawn only on the active crown. The strand and handle stay in front of it.
+        vec2 p = (gl_FragCoord.xy - uFlossCue.xy) / uFlossCue.w;
+        p = vec2(p.x * uFlossCue.z, abs(p.y));
+        vec2 tip = p - vec2(9.0, 0.0);
+        float h = clamp((tip.y-tip.x)*.5, 0.0, 8.0);
+        float head = length(tip - vec2(-h, h));
+        float shaft = length(vec2(p.x - clamp(p.x, -10.0, 9.0), p.y));
+        float line = min(head, shaft);
+        baseColor = mix(baseColor, vec3(.018, .105, .17), 1.0 - smoothstep(2.7, 3.65, line));
+        baseColor = mix(baseColor, vec3(1.0, .925, .64), 1.0 - smoothstep(1.1, 2.0, line));
+      }
     }
 
     if (uJawDim < 0.999) {
@@ -578,6 +611,7 @@ export class EnamelBiophysicsMaterial {
         uRinseRadius: { value: 0 },
         uRinseStrength: { value: 0 },
         uBufferedRinse: { value: false },
+        uRinseCab: { value: new THREE.Vector3() },
         uDistrictBox: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) },
         uSealAge: { value: [-1, -1, -1, -1] },
         uStageLook: { value: 0 },
@@ -589,6 +623,7 @@ export class EnamelBiophysicsMaterial {
         uJawDim: { value: 1.0 },
         uHighlightedTooth: { value: -1 },
         uHighlightPulse: { value: 0 },
+        uFlossCue: { value: new THREE.Vector4(0, 0, 0, 1) },
         uFoam: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -99, 0)) },
         uContactShadows: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, 0, 0, 0)) },
         uRinseWash: { value: new THREE.Vector3(0, 0, 0) },
@@ -636,6 +671,11 @@ export class EnamelBiophysicsMaterial {
     const u = this.material.uniforms;
     u.uHighlightedTooth.value = index === null ? -1 : index;
     u.uHighlightPulse.value = index === null ? 0 : Math.max(0, Math.min(1, pulse01));
+  }
+
+  /** A sign of zero disables the cue on both jaws. */
+  setFlossCue(x: number, y: number, sign: number, scale: number): void {
+    this.material.uniforms.uFlossCue.value.set(x, y, sign, scale);
   }
 
   private buildDataTexture(

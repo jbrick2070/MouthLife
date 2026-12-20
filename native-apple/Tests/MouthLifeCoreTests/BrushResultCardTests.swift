@@ -4,6 +4,20 @@ import XCTest
 /// The card a finished brush shows on Home: the toast's own words, laid out as an emoji, a
 /// headline and a second line. Twin of tests/brushResultCard.test.ts: the same cases, one for one.
 final class BrushResultCardTests: XCTestCase {
+    func testOnlyTimedRinseDecoratesItsCardByLocalDay() {
+        let card = BrushResultCard(text: "Finished")
+        let epoch = Date(timeIntervalSince1970: 0)
+        let utc = TimeZone(secondsFromGMT: 0)!
+        XCTAssertEqual(card.rinseStars, 0)
+        for (day, expected) in [6, 8, 5, 10, 7, 6].enumerated() {
+            let result = card.withTimedRinse(at: epoch.addingTimeInterval(Double(day * 86_400)), zone: utc)
+            XCTAssertEqual(result.rinseStars, expected)
+            XCTAssertEqual(result.text, card.text)
+        }
+        XCTAssertEqual(card.withTimedRinse(at: epoch, zone: TimeZone(secondsFromGMT: -3600)!).rinseStars, 7)
+        XCTAssertEqual(card.rinseStars, 0)
+    }
+
     func testTheCardStaysEightSeconds() {
         XCTAssertEqual(BrushResultCard.holdSec, 8)
         XCTAssertEqual(BrushResultCard.separator, " • ")

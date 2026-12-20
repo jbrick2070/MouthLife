@@ -41,6 +41,7 @@ import {
   brushRewardDay,
   formatLocalDateKey,
 } from '../engine/persistence/HabitBank';
+import { autoRinseSlosh, dailyRinsePoints } from '../config/rinseVisuals';
 import { readIncludeRinse, notifyPacerPrefsChanged, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
 import {
   clearPendingBrush,
@@ -163,12 +164,23 @@ export class BrushAlongOverlay implements OverlayView {
   /** This run is a floss on its own (`BrushAlongOptions.flossOnly`). */
   private flossOnly = false;
   private renderedStage: PacerStage | null = null;
+  private displayedFlossStep = -1;
   private completedFloss = false;
   private completedRinse = false;
+  // Only the timer reaching the end reveals the daily star, even when Done pays the same.
+  private rinseCelebration = 0;
+
+  getRinseCelebration(): number {
+    return this.view === 'summary' ? this.rinseCelebration : 0;
+  }
   /** Whether the brushing stage ran its full 2 minutes (not tapped ahead to floss early). */
   private fullBrush = false;
   /** Whether this player has the fluoride rinse step enabled. */
   private includeRinse = false;
+  getFlossToolStyle(): FlossToolStyle {
+    return this.flossToolStyle;
+  }
+
   private flossToolStyle: FlossToolStyle = 'flossPick';
   private mouthwashStyle: MouthwashDurationStyle = 'totalCare60s';
 
@@ -336,6 +348,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.renderedStage = null;
     this.completedFloss = false;
     this.completedRinse = false;
+    this.rinseCelebration = 0;
     this.fullBrush = false;
     this.includeRinse = readIncludeRinse();
     this.rewardResult = null;
@@ -595,6 +608,7 @@ export class BrushAlongOverlay implements OverlayView {
         this.callbacks.onPlayCue('surface');
       }
       if (elapsedSec >= cap - 0.05) {
+        this.rinseCelebration = dailyRinsePoints(new Date(Date.now() - this.clock.getPacerOverflowSec() * 1000));
         this.completeSession(this.completedFloss, true);
         return;
       }
@@ -1023,6 +1037,14 @@ export class BrushAlongOverlay implements OverlayView {
     if (el) el.innerHTML = `${icon}<span>${text}</span>`;
   }
 
+  /** Pacer ticks run at 10 Hz. At a wall change, show the new words on the exact
+   * frame the tooth arrow turns, without running DOM updates on every frame. */
+  syncFlossStep(phase: BrushPhaseState): void {
+    if (this.stageWait === null && phase.stage === 'flossBonus' && this.displayedFlossStep !== phase.flossStepIndex) {
+      this.updateLive(phase);
+    }
+  }
+
   private updateLive(phase: BrushPhaseState): void {
     if (!this.container || this.view !== 'running') return;
     const paused = this.clock.isPacerPaused();
@@ -1067,9 +1089,12 @@ export class BrushAlongOverlay implements OverlayView {
       this.updateLevelBar(elapsed);
       liveText = `${hl.archTitle}. ${hl.actionBadge}. ${hl.ruleTag}`;
     } else if (phase.stage === 'flossBonus') {
+      this.displayedFlossStep = phase.flossStepIndex;
       const hl = BrushCoachCopy.flossHeadline(phase.flossIsUpper, this.flossToolStyle, phase.flossStepIndex, this.lang);
       this.setText('#pacer-title', hl.archTitle);
       this.setText('#pacer-action', hl.actionBadge);
+      // Keep the same visual direction available when another molar hides the contact.
+      this.setText('#pacer-action-icon', phase.flossStepIndex === 1 ? '→' : phase.flossStepIndex === 2 ? '←' : '✨');
       // Announce the arch only: the per-gap steps change too fast to read out.
       liveText = hl.archTitle;
     } else {
@@ -1099,8 +1124,9 @@ export class BrushAlongOverlay implements OverlayView {
     const tiltLeft = rinse && this.gyro.isHandheld && this.gyro.sloshPosition < -0.18;
     const tiltRight = rinse && this.gyro.isHandheld && this.gyro.sloshPosition > 0.18;
     const patientRight = isPatientRightQuadrant(phase.quadrant);
-    this.$('#pacer-side-left')?.classList.toggle('lit', rinse ? tiltLeft : !patientRight);
-    this.$('#pacer-side-right')?.classList.toggle('lit', rinse ? tiltRight : patientRight);
+    // The arch shows location. During floss a lit side could contradict the lean arrow.
+    this.$('#pacer-side-left')?.classList.toggle('lit', rinse ? tiltLeft : !floss && !patientRight);
+    this.$('#pacer-side-right')?.classList.toggle('lit', rinse ? tiltRight : !floss && patientRight);
 
     for (let q = 0; q < 4; q++) {
       const g = svg.querySelector<SVGGElement>(`[data-q="${q}"]`);
@@ -1161,7 +1187,7 @@ export class BrushAlongOverlay implements OverlayView {
       ? 0
       : handheld
         ? Math.max(-1, Math.min(1, this.gyro.sloshPosition))
-        : Math.sin(elapsedSec * 3.2) * 0.68;
+        : autoRinseSlosh(elapsedSec);
     bubble.style.setProperty('--slosh', display.toFixed(3));
     const bar = this.$('#pacer-level');
     bar?.classList.toggle('handheld', handheld);
@@ -1341,7 +1367,7 @@ export class BrushAlongOverlay implements OverlayView {
           ${this.flossToolChipsHtml()}
         </div>
         <div class="pacer-row">
-          <span class="pacer-action-wrap"><span aria-hidden="true">✨</span> <span id="pacer-action" class="pacer-action"></span></span>
+          <span class="pacer-action-wrap"><span id="pacer-action-icon" aria-hidden="true">✨</span> <span id="pacer-action" class="pacer-action"></span></span>
         </div>
         <div class="pacer-actions">
           ${this.includeRinse ? '<button type="button" id="btn-pacer-to-rinse" class="btn btn-primary"></button>' : ''}

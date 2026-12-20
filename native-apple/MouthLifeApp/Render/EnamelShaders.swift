@@ -560,6 +560,7 @@ public enum EnamelShaders {
     texture2d<float> surfaceMap;
     float4 worldSizeAndTime;
     float4 headlampVec;
+    float4 flossCue;
     float4 districtSealAges;
     float4x4 paletteMatrixA;
     float4x4 paletteMatrixB;
@@ -610,6 +611,65 @@ public enum EnamelShaders {
         float beyond = max(0.0, distance(camPos, worldPos) - depthCue.x);
         float transmission = exp2(-beyond * depthCue.y);
         return mix(float3(0.045, 0.095, 0.145), col, transmission);
+    }
+
+    // Twin of src/engine/render/rinseSurge.ts. The water is fixed to the enamel in world space.
+    float rinseStar(float2 p) {
+      float2 a = abs(p);
+      return 1.0 - smoothstep(.10, 1.0, length(a) + 9.0*a.x*a.y);
+    }
+
+    // p spans a unit disc, age is normalized wave time. Return straight alpha.
+    float4 rinseSurge(float2 p, float age, bool quiet) {
+      float t = quiet ? .40 : age;
+      float swell = smoothstep(.02, .34, t);
+      float drain = smoothstep(.46, .82, t);
+      float shine = smoothstep(.61, .78, age);
+      float envelope = smoothstep(.0, .18, age) * (1.0 - smoothstep(.85, 1.0, age));
+      float r = length(p);
+      float3 ink = float3(.045, .018, .14);
+      float3 col = ink;
+      float water = 0.0;
+      // Keep the reflected lips curved as the whole current folds in.
+      float radius = (.30 + .59*swell) * (1.0 - .91*drain);
+      if (r < 1.12 * radius) {
+        float u = r / radius;
+        float a = 2.3*u - 1.23*t + drain*(1.35*u - 1.9);
+        float c = cos(a), s = sin(a);
+        float2 q = float2x2(c, s, -s, c) * p / radius;
+        float2 n = q / max(.05, u);
+        float curl = n.x * (1.0 - 4.0*n.y*n.y);
+        float crest = u - .10*curl - .05*n.y;
+        water = 1.0 - smoothstep(.84, .97, crest);
+        float band = (crest - .67) / (.145 + .058*n.x);
+        float skin = (1.0 - smoothstep(.88, 1.0, abs(band))) * smoothstep(-.98, -.42, n.y);
+        float light = .5 + .5*dot(n, float2(-.62, -.78));
+        col += float3(.28, .065, .46) * (.5 + .5*curl) * smoothstep(.06, .45, u);
+        col = mix(col, float3(.25, .045, .52) + float3(.37, .26, .32)*light, skin);
+        float rim = 1.0 - smoothstep(.0, .15, abs(abs(band) - .88));
+        float glare = 1.0 - smoothstep(.0, .30, abs(band + .43 - .31*n.y));
+        col += skin * (float3(.48, .36, .46)*rim + float3(.86, .82, .97)*glare*light);
+        col += float3(.46, .37, .49) * (1.0 - smoothstep(.0, .046, abs(crest - .84)));
+
+        // Glass bubbles and a few tiny four-point reflections travel with the current.
+        float2 b = p * (3.1 / radius) + float2(.37, .61)*t;
+        float2 cell = floor(b);
+        float seed = fract(dot(cell, float2(.357, .731)) + .41);
+        float2 v = (fract(b) - .30 - .40*float2(seed, fract(3.71*seed))) / (.095 + .15*seed);
+        float d = length(v);
+        float bubble = smoothstep(.49, .89, d) * (1.0 - smoothstep(.87, 1.14, d));
+        float spark = rinseStar((v + float2(.48, .50)) * (.64 + .88*seed));
+        col += float3(.76, .82, 1.0) * (.61*bubble + 1.25*spark);
+      }
+      // Side stars still show around HYDRA-1 when parked over the centre.
+      float2 side = abs(p) - float2(.43, .26);
+      float star = rinseStar(p / .51) + rinseStar(side / .20);
+      float night = (1.0 - smoothstep(.16, .71, r));
+      float3 reward = mix(ink, float3(1.0, .66, .12), smoothstep(.0, .56, star)) + float3(.43, .43, .58)*star*star;
+      float pool = .87*water*(1.0 - shine);
+      float gold = shine*max(.68*night, star);
+      float alpha = pool + gold;
+      return float4((col*pool + reward*gold)/max(.001, alpha), alpha*envelope);
     }
 
     #pragma body
@@ -982,6 +1042,13 @@ public enum EnamelShaders {
             float echo = 1.0 - smoothstep(0.14, 0.56, abs(distR - echoRadius));
             emissionGlow += float3(0.68, 0.93, 1.0) * echo * smoothstep(0.0, 1.1, echoRadius) * rStr;
         }
+        // The wave strength already includes the configured duration. Keep the crest and
+        // bicarb echo above this local pool. A still pose dissolves into gold under Reduce Motion.
+        float2 pool = (worldPos.xz - rinseWave.xy) / 4.5;
+        if (dot(pool, pool) < 1.0 && N.y > .25) {
+            float4 splash = rinseSurge(pool, 1.0 - rStr, motionTime <= 0.0);
+            baseColor = mix(baseColor, splash.rgb, splash.a * smoothstep(.25, .74, N.y));
+        }
     }
 
     // 24k Gold District Seal border frames (up to 4 sealed district bounds)
@@ -1116,6 +1183,24 @@ public enum EnamelShaders {
     float3 filmic = totalSrgb / (1.0 + totalSrgb * 0.34);
     float3 finalLinear = pow(clamp(filmic, float3(0.0), float3(1.2)), float3(2.15));
 
+    // Draw on the visible enamel only. The other arch can have the same tooth ID, so check
+    // the jaw as well. The projected offset is in points, independent of Retina scale.
+    if (flossCue.w != 0.0 && activeSurfaceIdx == -1 && activeQuadrant >= 0
+        && (quadCode < 0.5) == (activeQuadrant < 2)
+        && toothId >= 0.0 && abs(toothId - highlightedTooth) < 0.5) {
+        float3 center = (scn_frame.viewTransform * float4(flossCue.xyz, 1.0)).xyz;
+        float2 p = _surface.position.xy / max(.001, -_surface.position.z) - center.xy / max(.001, -center.z);
+        p *= abs(scn_frame.projectionTransform[1][1] * flossCue.w);
+        p.x *= sign(flossCue.w);
+        // Distance to the shaft and the two rounded strokes of its head.
+        p.y = abs(p.y);
+        float h = clamp((7.4 - p.x + p.y) * .5, 0.0, 6.0);
+        float shaft = length(p - float2(clamp(p.x, -7.4, 7.4), 0));
+        float head = length(p - float2(7.4 - h, h));
+        float d = min(shaft, head);
+        float3 ink = mix(float3(1.0, .82, .32), float3(.002, .016, .026), smoothstep(1.0, 1.7, d));
+        finalLinear = mix(ink, finalLinear, smoothstep(2.2, 2.9, d));
+    }
     _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
     _surface.emission = float4(finalLinear, 1.0);
     """#
@@ -1473,6 +1558,7 @@ public enum EnamelShaders {
         let offRipple = SIMD4<Float>(0, 0, 0, -99)
 
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "headlampVec")
+        mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "flossCue")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(-1, -1, -1, -1)), forKey: "districtSealAges")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "waveMatrix")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "districtBoxesMatrix")
@@ -1667,6 +1753,7 @@ public final class EnamelMaterialController {
     private var overflowSplat5 = SIMD4<Float>(0, 0, 0, 0)
 
     // Cached uniform shadows to avoid redundant SceneKit KVO/lock & NSValue boxing at 120Hz
+    private var lastFlossCue = SIMD4<Float>.zero
     private var lastHeadlampVec: SIMD4<Float>?
     private var lastWaveCols: simd_float4x4?
     private var lastDistrictCols: simd_float4x4?
@@ -1791,6 +1878,14 @@ public final class EnamelMaterialController {
         self.preEcho01 = nextPre
         self.upcomingQuadrant = nextUp
         pushPaletteAndCompanionMatrices()
+    }
+
+    /// xyz is the point on the crown. The sign of w is the direction and its magnitude is half
+    /// the viewport height in points. Upload only on a step change or resize.
+    func setFlossCue(_ cue: SIMD4<Float>) {
+        guard cue != lastFlossCue else { return }
+        lastFlossCue = cue
+        material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(cue)), forKey: "flossCue")
     }
 
     public func setHighlightedCrown(index: Int?, pulse01: Float = 1.0) {

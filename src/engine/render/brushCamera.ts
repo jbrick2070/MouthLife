@@ -7,7 +7,7 @@
  * `BrushCameraTests.swift`): change both files together, then run both suites. The native app is the
  * reference; the browser keeps only its own extras on top (see `SceneManager.ts`: the dive into a
  * city, the stage's shake, double-tap to recentre, the framing round its own panels, and the idle
- * frame below).
+ * frame below). The rinse also fits the browser's taller, mirrored crowns to its available space.
  *
  * Conventions (both editions). The camera orbits a look point:
  * `pos = look + dist * (sin(yaw) cos(pitch), sin(pitch), cos(yaw) cos(pitch))`. It sits on +Z looking
@@ -783,13 +783,16 @@ function flossTarget(input: BrushCameraInput): BrushCameraTarget {
   const lowerJaw = isUpper ? opposite : shownJaw();
 
   if (input.reducedMotion) {
-    // Straight on, a little further back; the look leans only 28% of the way to the floss.
+    // Keep the camera straight on and further back. Follow across the row enough
+    // to keep the back teeth inside a portrait screen, without tracking vertical motion closely.
+    const lookLocal = input.contactLocal ? mix3(archMid, input.contactLocal, 0.28) : archMid;
+    if (input.contactLocal) lookLocal.x = input.contactLocal.x * 0.72;
     return {
       yaw: 0,
       pitch: isUpper ? -0.14 : 0.18,
       distPortrait: 22.0,
       distLandscape: 16.0,
-      lookLocal: input.contactLocal ? mix3(archMid, input.contactLocal, 0.28) : archMid,
+      lookLocal,
       intro01: 0,
       upperJaw,
       lowerJaw,
@@ -799,12 +802,22 @@ function flossTarget(input: BrushCameraInput): BrushCameraTarget {
   const closeYaw = input.flossOutwardXZ ? flossCloseYaw(cIdx, input.flossOutwardXZ) : wideSide * 0.42;
   const closeLook = input.contactLocal ? mix3(archMid, input.contactLocal, 0.68) : archMid;
   const wideLook = vec3(wideSide * 1.1, isUpper ? 1.8 : 1.4, 0.9);
+  // A single, gentle push in per arch. Follow the contact more closely across the
+  // row, keeping the vertical framing steady through the slide and lift.
+  const lookLocal = mix3(closeLook, wideLook, intro);
+  if (input.contactLocal) {
+    const follow = 0.4 * (1 - intro);
+    lookLocal.x = mix(lookLocal.x, input.contactLocal.x, follow);
+    lookLocal.z = mix(lookLocal.z, input.contactLocal.z, follow);
+    lookLocal.x = mix(lookLocal.x, input.contactLocal.x * 0.72, intro);
+  }
   return {
-    yaw: mix(closeYaw, wideSide * 0.18, intro),
+    // See the rear contact past the neighbouring molars during the opening shot.
+    yaw: mix(closeYaw, wideSide * (input.contactLocal ? 0.81 : 0.18), intro),
     pitch: mix(isUpper ? -0.26 : 0.3, isUpper ? -0.06 : 0.1, intro),
-    distPortrait: mix(19.0, 27.0, intro),
-    distLandscape: mix(14.4, 20.6, intro),
-    lookLocal: mix3(closeLook, wideLook, intro),
+    distPortrait: mix(17.13, 27.0, intro),
+    distLandscape: mix(13.2, 20.6, intro),
+    lookLocal,
     intro01: intro,
     upperJaw,
     lowerJaw,
@@ -814,6 +827,10 @@ function flossTarget(input: BrushCameraInput): BrushCameraTarget {
 /**
  * The rinse: both jaws open a little, a slow sway; a phone held in a hand swings the view toward the
  * cheek the rinse has sloshed to (right cheek, screen-right).
+ *
+ * The browser mirrors one mesh for both arches. Set the lower row slightly behind
+ * the upper so the tall canine tips pass each other without opening a wide gap
+ * between the incisors. Keep the bite centred at y = 1.85 through the sway.
  */
 function rinseTarget(input: BrushCameraInput): BrushCameraTarget {
   let yaw = 0;
@@ -822,15 +839,20 @@ function rinseTarget(input: BrushCameraInput): BrushCameraTarget {
     const sway = Math.sin(input.clockSec * 0.52) * 0.16;
     yaw = sway * (1 - handheld * 0.65) + input.rinseSlosh * handheld * 0.1;
   }
+  return rinsePose(yaw);
+}
+
+/** The star appears in the same opening as the drain, even as the timer gives way to the summary. */
+export function rinsePose(yaw = 0): BrushCameraTarget {
   return {
     yaw,
     pitch: 0.04,
-    distPortrait: 21.4,
-    distLandscape: 16.0,
+    distPortrait: 26.5,
+    distLandscape: 25.6,
     lookLocal: vec3(0, 1.85, 1.1),
     intro01: 0,
-    upperJaw: { visible: true, offset: vec3(0, 1.05, 0), opacity: 1 },
-    lowerJaw: { visible: true, offset: vec3(0, -0.55, 0), opacity: 1 },
+    upperJaw: { visible: true, offset: vec3(0, 2.38, 0.55), opacity: 1 },
+    lowerJaw: { visible: true, offset: vec3(0, -1.88, -0.55), opacity: 1 },
   };
 }
 

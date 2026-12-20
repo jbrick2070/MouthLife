@@ -2407,6 +2407,8 @@ public final class AppCoordinator {
             }
             if pacerElapsedSec >= cap - 0.05 {
                 completeBrushAlongSession(withFlossBonus: pacerCompletedFlossStage, withMouthwashBonus: true)
+                // The countdown reached zero. Done, Skip and Home take other paths.
+                brushResult = brushResult?.withTimedRinse()
             }
         }
     }

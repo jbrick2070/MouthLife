@@ -34,6 +34,35 @@ public struct BrushCameraJaw: Equatable, Sendable {
     }
 }
 
+/// One visual timeline for the opening jaws and the liquid. Changing 30/60 s preserves
+/// percentage, so ease out the difference in remaining seconds using the pause-aware camera clock.
+public struct RinseFrame: Sendable {
+    private let stepDuration: Double
+    private let clock: Double
+    private let offset: Double
+    public let finish01: Double
+
+    public init(phase: BrushPhaseState, clockSec: Double, previous: RinseFrame? = nil) {
+        stepDuration = phase.phaseDurationSec
+        clock = clockSec
+        let raw = BrushCamera.rinseFinish01(phase)
+        if let previous {
+            offset = previous.stepDuration != stepDuration
+                ? previous.finish01 - raw
+                : previous.offset * exp(-6 * max(0, clockSec - previous.clock))
+        } else {
+            offset = 0
+        }
+        let left = max(0, phase.phaseDurationSec - phase.phaseElapsedSec)
+        finish01 = min(1, max(0, raw + offset * min(1, left / 0.45)))
+    }
+
+    /// Positive is screen-right, matching the spirit level. The liquid follows with slight inertia.
+    public static func slosh(elapsedSec: Double, gyro: GyroSloshSnapshot = .idle) -> Double {
+        gyro.isHandheld ? Double(min(1, max(-1, gyro.sloshPosition))) : sin(elapsedSec * 3.2) * 0.68
+    }
+}
+
 /// What the Brush-Along camera reads in one frame.
 public struct BrushCameraInput: Sendable {
     /// Where the session is (`BrushPhaseState.evaluate`).
@@ -549,6 +578,16 @@ public enum BrushCamera {
         return contactProg - floor(contactProg)
     }
 
+    /// Side of the tooth wall in mirror view. Insertion and the inter-stage card have no arrow.
+    public static func flossCueDirection(_ phase: BrushPhaseState) -> Float {
+        guard phase.stage == .flossBonus, phase.phaseElapsedSec < phase.phaseDurationSec else { return 0 }
+        switch phase.flossStepIndex {
+        case 1: return 1
+        case 2: return -1
+        default: return 0
+        }
+    }
+
     /// The floss's motion through one gap, `gapFrac` 0..1: slide in with a gentle saw (to 0.30),
     /// lean on the right-hand tooth (to 0.65), lean on the left-hand one, then lift out.
     public static func flossGapMotion(gapFrac: Double, halfHeight: Double, reducedMotion: Bool) -> FlossGapMotion {
@@ -604,10 +643,10 @@ public enum BrushCamera {
     }
 
     /// The Brush-Along camera for this moment: brushing, floss or the rinse.
-    public static func brushCameraTarget(_ input: BrushCameraInput) -> BrushCameraTarget {
+    public static func brushCameraTarget(_ input: BrushCameraInput, rinse: RinseFrame? = nil) -> BrushCameraTarget {
         switch input.phase.stage {
         case .mouthwashBonus:
-            return rinseTarget(input)
+            return rinseTarget(input, finish01: rinse?.finish01 ?? rinseFinish01(input.phase))
         case .flossBonus:
             return flossTarget(input)
         case .brushing:
@@ -721,9 +760,12 @@ public enum BrushCamera {
         let lowerJaw = isUpper ? opposite : shownJaw
 
         if input.reducedMotion {
-            // Straight on, a little further back; the look leans only 28% of the way to the floss.
+            // Keep the wide, straight-on view. Only follow the row far enough to see the back teeth.
             var look = archMid
-            if let contact = input.contactLocal { look = mix(archMid, contact, 0.28) }
+            if let contact = input.contactLocal {
+                look = mix(archMid, contact, 0.28)
+                look.x = contact.x * 0.72
+            }
             return BrushCameraTarget(
                 yaw: 0,
                 pitch: isUpper ? -0.14 : 0.18,
@@ -745,21 +787,36 @@ public enum BrushCamera {
         var closeLook = archMid
         if let contact = input.contactLocal { closeLook = mix(archMid, contact, 0.68) }
         let wideLook = SIMD3<Double>(wideSide * 1.1, isUpper ? 1.8 : 1.4, 0.9)
+        var look = mix(closeLook, wideLook, intro)
+        if let contact = input.contactLocal {
+            // Keep the gap in frame on narrow screens, without tracking the up/down floss stroke.
+            let focus = 0.40 * (1 - intro)
+            look.x = mix(look.x, contact.x, focus)
+            look.z = mix(look.z, contact.z, focus)
+            look.x = mix(look.x, contact.x * 0.72, intro)
+        }
         return BrushCameraTarget(
-            yaw: mix(closeYaw, wideSide * 0.18, intro),
+            yaw: mix(closeYaw, wideSide * (input.contactLocal == nil ? 0.18 : 0.81), intro),
             pitch: mix(isUpper ? -0.26 : 0.30, isUpper ? -0.06 : 0.10, intro),
-            distPortrait: mix(19.0, 27.0, intro),
-            distLandscape: mix(14.4, 20.6, intro),
-            lookLocal: mix(closeLook, wideLook, intro),
+            distPortrait: mix(17.13, 27.0, intro),
+            distLandscape: mix(13.2, 20.6, intro),
+            lookLocal: look,
             intro01: intro,
             upperJaw: upperJaw,
             lowerJaw: lowerJaw
         )
     }
 
+    /// Only the last 4.5 s of an active rinse. The clock already accounts for pauses and the
+    /// selected 30 or 60 seconds. No separate timer or change to when the session completes.
+    public static func rinseFinish01(_ phase: BrushPhaseState) -> Double {
+        guard phase.stage == .mouthwashBonus, phase.mouthwashStepIndex == 2 else { return 0 }
+        return clamp(1 - (phase.phaseDurationSec - phase.phaseElapsedSec) / 4.5, 0, 1)
+    }
+
     /// The rinse: both jaws open a little, a slow sway; a phone held in a hand swings the view
     /// toward the cheek the rinse has sloshed to (right cheek, screen-right).
-    private static func rinseTarget(_ input: BrushCameraInput) -> BrushCameraTarget {
+    private static func rinseTarget(_ input: BrushCameraInput, finish01: Double) -> BrushCameraTarget {
         let yaw: Double
         if input.reducedMotion {
             yaw = 0
@@ -768,15 +825,20 @@ public enum BrushCamera {
             let sway = sin(input.clockSec * 0.52) * 0.16
             yaw = sway * (1.0 - handheld * 0.65) + input.rinseSlosh * handheld * 0.10
         }
+        // The opposing canine tips reach 4.038 and -0.838 before placement. Separate them
+        // without shifting the midpoint (1.85), then open the view for the last swirl.
+        let t = input.reducedMotion ? 0 : clamp(finish01 / 0.55, 0, 1)
+        let reveal = t * t * t * (t * (t * 6 - 15) + 10)
+        let lift = 1.42 * reveal
         return BrushCameraTarget(
-            yaw: yaw,
-            pitch: 0.04,
-            distPortrait: 21.4,
-            distLandscape: 16.0,
+            yaw: yaw * (1 - reveal),
+            pitch: 0.04 * (1 - reveal),
+            distPortrait: 26.5 + 2.5 * reveal,
+            distLandscape: 25.6 + 3.0 * reveal,
             lookLocal: SIMD3<Double>(0, 1.85, 1.1),
             intro01: 0,
-            upperJaw: BrushCameraJaw(visible: true, offset: SIMD3<Double>(0, 1.05, 0), opacity: 1),
-            lowerJaw: BrushCameraJaw(visible: true, offset: SIMD3<Double>(0, -0.55, 0), opacity: 1)
+            upperJaw: BrushCameraJaw(visible: true, offset: SIMD3<Double>(0, 2.38 + lift, 0.55), opacity: 1),
+            lowerJaw: BrushCameraJaw(visible: true, offset: SIMD3<Double>(0, -1.88 - lift, -0.55), opacity: 1)
         )
     }
 

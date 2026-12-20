@@ -2,6 +2,9 @@ package org.mouthlife.plaque.wear.ui
 
 import org.mouthlife.plaque.wear.ritual.CoachLanguage
 import org.mouthlife.plaque.wear.session.WatchArm
+import org.mouthlife.plaque.wear.ui.Rituals.run
+import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Every face state the screenshot tests draw, by name. The names follow the Apple Watch captures in
@@ -9,6 +12,11 @@ import org.mouthlife.plaque.wear.session.WatchArm
  * side by side ([AppleCaptureComparisonTest]).
  */
 object FaceCatalog {
+    // Pin the constellation to a local calendar day even on test hosts in different time zones.
+    private fun timedFinish() = Rituals.rinsing(59.0).run(
+        1.0, LocalDate.of(2027, 1, 15).atTime(12, 0).atZone(ZoneId.systemDefault()).toEpochSecond() - 1.0,
+    )
+
     fun state(name: String, lang: CoachLanguage = CoachLanguage.ENGLISH): WatchFaceState {
         val s = when (name) {
             "ready" -> WatchFaceState(includeRinse = false)
@@ -29,12 +37,13 @@ object FaceCatalog {
             "rinse-start" -> WatchFaceState(ritual = Rituals.rinseCard())
             "rinse" -> WatchFaceState(ritual = Rituals.rinsing(5.0))
             "rinse-between" -> WatchFaceState(ritual = Rituals.rinsing(25.0))
+            "rinse-drain" -> WatchFaceState(ritual = Rituals.rinsing(58.0))
             "controls" -> WatchFaceState(ritual = Rituals.flossing(10.0), showControls = true, armed = WatchArm.NEXT)
             "controls-brushing" -> WatchFaceState(ritual = Rituals.brushing(30.0), showControls = true)
-            "done-full" -> WatchFaceState(ritual = Rituals.doneFull(), ack = Rituals.fullAck, phone = PhoneLink.APP_READY)
+            "done-full" -> WatchFaceState(ritual = timedFinish(), ack = Rituals.fullAck, phone = PhoneLink.APP_READY)
             "done-ions" -> WatchFaceState(ritual = Rituals.doneBrushOnly(), ack = Rituals.ionsAck, phone = PhoneLink.APP_READY)
             "done-check" -> WatchFaceState(ritual = Rituals.doneBrushOnly(), ack = Rituals.checkAck, phone = PhoneLink.APP_READY)
-            "done-sending" -> WatchFaceState(ritual = Rituals.doneFull(), syncPending = true, phone = PhoneLink.APP_READY)
+            "done-sending" -> WatchFaceState(ritual = timedFinish(), syncPending = true, phone = PhoneLink.APP_READY)
             "done-saved" -> WatchFaceState(ritual = Rituals.doneBrushOnly())
             "done-goodtry" -> WatchFaceState(ritual = Rituals.doneEarly(), syncPending = true, phone = PhoneLink.APP_READY)
             else -> error("no face state $name")
@@ -47,7 +56,7 @@ object FaceCatalog {
         "ready", "ready-resume", "ready-install",
         "brush-start", "brush-outside", "brush-outside-molar", "brush-chewing", "brush-countdown",
         "brush-q2-chewing", "brush-q2-inside", "brush-outside-q3", "paused",
-        "floss-start", "floss-top", "floss-bottom", "rinse-start", "rinse", "rinse-between",
+        "floss-start", "floss-top", "floss-bottom", "rinse-start", "rinse", "rinse-between", "rinse-drain",
         "controls", "controls-brushing",
         "done-full", "done-ions", "done-check", "done-sending", "done-saved", "done-goodtry",
     )

@@ -156,6 +156,87 @@ public struct MirrorMouth: View {
     }
 }
 
+/// The watch's existing one-second ritual updates drive this small canvas. The teeth remain
+/// separate, so only this pool interpolates for a moment between consecutive ticks.
+private struct WatchRinsePool: View, Animatable {
+    var elapsed: Double
+    var finish: Double
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(elapsed, finish) }
+        set { elapsed = newValue.first; finish = newValue.second }
+    }
+
+    var body: some View {
+        Canvas { ctx, size in
+            let c = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            let rx = size.width * 0.43, ry = size.height * 0.37
+            guard rx > 4, ry > 4 else { return }
+            let mouth = CGRect(x: c.x - rx, y: c.y - ry, width: 2 * rx, height: 2 * ry)
+            let pool = Path(ellipseIn: mouth)
+            ctx.clip(to: pool)
+            ctx.fill(pool, with: .color(Color(red: 0.025, green: 0.01, blue: 0.09)))
+            let violet = Color(red: 0.49, green: 0.10, blue: 0.78)
+            let lavender = Color(red: 0.86, green: 0.68, blue: 1)
+            let ink = Color(red: 0.11, green: 0.025, blue: 0.27)
+            let t = elapsed * 0.86
+            let drain = min(1, finish * 1.8)
+            let shrink = 1 - 0.8 * finish * finish
+            ctx.translateBy(x: c.x, y: c.y)
+            // Two opposing arcs, winding into the same centre in the final seconds.
+            for side in [1.0, -1.0] {
+                var line = Path()
+                let a = t + side * 0.7
+                for i in 0...32 {
+                    let f = Double(i) / 32
+                    let theta = f * .pi + 0.42 * sin(a) + drain * (f * 5.6 + finish * 2.1)
+                    let r = (1 - drain * f * 0.92) * shrink
+                    let x = side * rx * cos(theta) * r
+                    let y = side * ry * (0.14 + 0.56 * sin(theta) + 0.09 * cos(3 * theta + a)) * r
+                    if i == 0 { line.move(to: CGPoint(x: x, y: y)) }
+                    else { line.addLine(to: CGPoint(x: x, y: y)) }
+                }
+                let start = CGPoint(x: -rx * side, y: -ry)
+                let end = CGPoint(x: rx * side, y: ry)
+                let gloss = Gradient(colors: [ink, violet, lavender, violet, ink])
+                let width = ry * (0.7 - 0.53 * drain) * shrink
+                ctx.stroke(line, with: .linearGradient(gloss, startPoint: start, endPoint: end),
+                           style: StrokeStyle(lineWidth: max(1, width), lineCap: .round, lineJoin: .round))
+                let rim = line.offsetBy(dx: 0, dy: -side * width * 0.34)
+                ctx.stroke(rim, with: .linearGradient(Gradient(colors: [.clear, .white, WatchLook.rinse, .clear]),
+                                                     startPoint: start, endPoint: end), lineWidth: max(0.8, width * 0.12))
+            }
+            for i in 0..<8 {
+                let a = Double(i) * .pi / 4 + 0.26 * t + finish * 1.7
+                let p = CGPoint(x: rx * 0.77 * cos(a) * shrink, y: ry * 0.53 * sin(a) * shrink)
+                let radius = max(0.7, ry * (0.06 + 0.019 * Double(i % 3)) * shrink)
+                let bubble = CGRect(x: p.x - radius, y: p.y - radius, width: 2 * radius, height: 2 * radius)
+                ctx.stroke(Path(ellipseIn: bubble), with: .color(lavender.opacity(0.88)), lineWidth: 0.75)
+                if i % 3 == 0 {
+                    Self.spark(&ctx, at: CGPoint(x: p.x - radius * 0.65, y: p.y - radius * 0.7), radius: radius * 1.6, tint: .white)
+                }
+            }
+            if finish > 0 {
+                // The 3-2-1 is drawn on top. Keep its centre dark even as the water recedes.
+                let shade = Gradient(colors: [.black.opacity(0.78), .clear])
+                ctx.fill(Path(ellipseIn: CGRect(x: -ry, y: -ry, width: 2 * ry, height: 2 * ry)),
+                         with: .radialGradient(shade, center: .zero, startRadius: 0, endRadius: ry))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    static func spark(_ ctx: inout GraphicsContext, at point: CGPoint, radius: Double, tint: Color) {
+        var p = Path()
+        p.move(to: CGPoint(x: point.x + radius, y: point.y))
+        for i in 1...4 {
+            let a = Double(i) * .pi / 2
+            p.addQuadCurve(to: CGPoint(x: point.x + radius * cos(a), y: point.y + radius * sin(a)), control: point)
+        }
+        ctx.fill(p, with: .color(tint))
+    }
+}
+
 /// The whole mouth from above, like a dental chart tipped slightly toward the viewer: the upper and
 /// the lower jaw (with a gap between their back teeth), seven teeth in each quarter shaped like real
 /// ones (two front teeth, a canine, two premolars, two molars) and the tongue. Screen-right is the
@@ -191,6 +272,8 @@ public struct MouthMap: View, Animatable {
     let mode: Mode
     let dimmed: Bool
     let focus: Focus
+    private let rinseElapsed: Double
+    private let rinseFinish: Double
     var zoom: Double
 
     public var animatableData: Double {
@@ -198,7 +281,10 @@ public struct MouthMap: View, Animatable {
         set { zoom = newValue }
     }
 
-    public init(mode: Mode, dimmed: Bool = false, focus: Focus = .whole, zoom: Double = 0) {
+    public init(mode: Mode, dimmed: Bool = false, focus: Focus = .whole, zoom: Double = 0,
+                rinseElapsed: Double = 0, rinseFinish: Double = 0) {
+        self.rinseElapsed = rinseElapsed
+        self.rinseFinish = rinseFinish
         self.mode = mode
         self.dimmed = dimmed
         self.focus = focus
@@ -367,18 +453,25 @@ public struct MouthMap: View, Animatable {
         Canvas { ctx, size in
             ctx.concatenate(Self.camera(focus, zoom: zoom, size: size))
             let u = min(size.width, size.height * 1.15)
-            if !dimmed { drawTongue(&ctx, size: size, u: u) }
-            if case .rinse = mode { drawWater(&ctx, size: size, u: u) }
+            if case .rinse = mode {
+                if dimmed { drawWaterline(&ctx, size: size, u: u) }
+            } else if !dimmed {
+                drawTongue(&ctx, size: size, u: u)
+            }
             for q in BrushQuadrant.allCases {
                 drawQuarter(q, ctx: &ctx, size: size, u: u)
+            }
+        }
+        .background {
+            if case .rinse = mode, !dimmed {
+                WatchRinsePool(elapsed: rinseElapsed, finish: rinseFinish)
             }
         }
         .accessibilityHidden(true)
     }
 
-    /// The rinse: still water filling the lower mouth, with one clear wavy waterline (an outline only
-    /// in Always On).
-    private func drawWater(_ ctx: inout GraphicsContext, size: CGSize, u: Double) {
+    /// Always On retains the single still waterline and no illuminated fill.
+    private func drawWaterline(_ ctx: inout GraphicsContext, size: CGSize, u: Double) {
         let cx = size.width / 2, cy = size.height / 2
         let rx = size.width * 0.42 - u * 0.1, ry = size.height * 0.4 - u * 0.1
         guard rx > 4, ry > 4 else { return }
@@ -392,22 +485,9 @@ public struct MouthMap: View, Animatable {
             let y = level + sin(Double(k) / Double(steps) * .pi * 5) * amp
             if k == 0 { wave.move(to: CGPoint(x: x, y: y)) } else { wave.addLine(to: CGPoint(x: x, y: y)) }
         }
-        var water = wave
-        water.addLine(to: CGPoint(x: cx + rx, y: cy + ry))
-        water.addLine(to: CGPoint(x: cx - rx, y: cy + ry))
-        water.closeSubpath()
         var inside = ctx
         inside.clip(to: mouth)
-        if !dimmed {
-            inside.fill(water, with: .color(WatchLook.rinse.opacity(0.32)))
-            // a few still bubbles
-            for (fx, fy, fr) in [(-0.35, 0.3, 0.022), (0.1, 0.5, 0.016), (0.4, 0.25, 0.019)] {
-                let r = u * fr
-                let c = CGPoint(x: cx + rx * fx, y: level + (cy + ry - level) * fy)
-                inside.stroke(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.7)), lineWidth: max(1, u * 0.008))
-            }
-        }
-        inside.stroke(wave, with: .color(dimmed ? .white : WatchLook.rinse), style: StrokeStyle(lineWidth: max(1.5, u * 0.018), lineCap: .round))
+        inside.stroke(wave, with: .color(.white), style: StrokeStyle(lineWidth: max(1.5, u * 0.018), lineCap: .round))
     }
 
     /// The tongue: a broad base toward the throat, a rounded tip just behind the lower front teeth.
@@ -1159,7 +1239,11 @@ public struct WatchActiveFace: View {
                     ZStack {
                         // the mouth: close on the teeth being brushed, pulled back to the whole mouth
                         // (tipped away a little, for depth) around each new quarter
-                        MouthMap(mode: mapMode(ritual, phase), dimmed: dim, focus: focus, zoom: zoom)
+                        let wet = ritual.stage == .rinse && !ritual.awaitingStart && !dim && !state.reduceMotion
+                        let elapsed = wet ? ritual.stageElapsed : 0
+                        MouthMap(mode: mapMode(ritual, phase), dimmed: dim, focus: focus, zoom: zoom,
+                                 rinseElapsed: elapsed, rinseFinish: wet ? BrushCamera.rinseFinish01(phase) : 0)
+                            .animation(!wet || ritual.paused ? nil : glide, value: elapsed)
                             .overlay {
                                 // the brush glides tooth to tooth (it jumps to a new surface, and with
                                 // Reduce Motion); the camera's own move wins when both change at once.
@@ -1707,6 +1791,21 @@ public struct WatchDoneFace: View {
             let height = min(g.size.height, width / WatchDoneLayout.smileAspect)
             MirrorMouth(mode: .smile, dimmed: state.dimmed)
                 .frame(width: min(width, height * WatchDoneLayout.smileFlattestAspect), height: height)
+                .overlay {
+                    if !state.dimmed, let r = state.ritual, r.rinseOutcome == .timed, let date = r.completedAt {
+                        let count = BrushResultCard.dailyRinseStars(at: date)
+                        Canvas { ctx, size in
+                            let radius = min(size.width, size.height) * 0.075
+                            for i in 0..<count {
+                                let a = Double(i) * 2 * .pi / Double(count)
+                                let p = CGPoint(x: size.width * (0.5 + 0.45 * cos(a)), y: size.height * (0.5 + 0.41 * sin(a)))
+                                WatchRinsePool.spark(&ctx, at: p, radius: radius, tint: i.isMultiple(of: 2) ? WatchLook.gold : WatchLook.rinse)
+                            }
+                        }
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                    }
+                }
                 .frame(width: g.size.width, height: g.size.height)
         }
         .frame(minHeight: fill ? l.smileMinHeight : l.smileScrollHeight,

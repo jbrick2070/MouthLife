@@ -161,15 +161,15 @@ final class BrushCameraTests: XCTestCase {
         let half = target(121.15, .flossBonus, outward: outward(1.6050))
         XCTAssertEqual(half.yaw, 0.55, accuracy: tol)
         XCTAssertEqual(half.pitch, -0.16, accuracy: tol)
-        XCTAssertEqual(half.distPortrait, 23.0, accuracy: tol)
-        XCTAssertEqual(half.distLandscape, 17.5, accuracy: tol)
+        XCTAssertEqual(half.distPortrait, 22.065, accuracy: tol)
+        XCTAssertEqual(half.distLandscape, 16.9, accuracy: tol)
         XCTAssertEqual(half.intro01, 0.5, accuracy: tol)
         // gap 7|8 (the sixth stop)
         let mid = target(130.0, .flossBonus, outward: outward(0.2325))
         XCTAssertEqual(mid.yaw, -0.1875, accuracy: tol)
         XCTAssertEqual(mid.pitch, -0.26, accuracy: tol)
-        XCTAssertEqual(mid.distPortrait, 19.0, accuracy: tol)
-        XCTAssertEqual(mid.distLandscape, 14.4, accuracy: tol)
+        XCTAssertEqual(mid.distPortrait, 17.13, accuracy: tol)
+        XCTAssertEqual(mid.distLandscape, 13.2, accuracy: tol)
         XCTAssertEqual(mid.intro01, 0, accuracy: tol)
         // the lower arch opens zoomed out again
         let lowerStart = target(142.5, .flossBonus, outward: outward(1.6050))
@@ -183,14 +183,39 @@ final class BrushCameraTests: XCTestCase {
         let held = target(165.0, .flossBonus, outward: outward(-1.6050))
         XCTAssertEqual(held.yaw, -0.92, accuracy: tol)
         XCTAssertEqual(held.pitch, 0.30, accuracy: tol)
-        XCTAssertEqual(held.distPortrait, 19.0, accuracy: tol)
-        XCTAssertEqual(held.distLandscape, 14.4, accuracy: tol)
+        XCTAssertEqual(held.distPortrait, 17.13, accuracy: tol)
+        XCTAssertEqual(held.distLandscape, 13.2, accuracy: tol)
     }
 
     func testFlossLookPointLeansToTheFloss() {
         let contact = SIMD3<Double>(2, 2.5, 5)
-        assertVec(target(130.0, .flossBonus, contact: contact, outward: outward(0.2325)).lookLocal, SIMD3(1.36, 2.292, 3.72))
-        assertVec(target(150.0, .flossBonus, contact: contact, outward: outward(0.2325)).lookLocal, SIMD3(1.36, 2.132, 3.72))
+        assertVec(target(130.0, .flossBonus, contact: contact, outward: outward(0.2325)).lookLocal, SIMD3(1.616, 2.292, 4.232))
+        assertVec(target(150.0, .flossBonus, contact: contact, outward: outward(0.2325)).lookLocal, SIMD3(1.616, 2.132, 4.232))
+    }
+
+    func testFlossRearContactIsVisibleAtTheWideOpening() {
+        let contact = SIMD3<Double>(2, 2.5, 5)
+        let start = target(120.0, .flossBonus, contact: contact, outward: outward(1.605))
+        XCTAssertEqual(start.yaw, 0.81, accuracy: tol)
+        assertVec(start.lookLocal, SIMD3(1.44, 1.8, 0.9))
+        let half = target(121.15, .flossBonus, contact: contact, outward: outward(1.605))
+        XCTAssertEqual(half.yaw, 0.865, accuracy: tol)
+        assertVec(half.lookLocal, SIMD3(1.412, 2.046, 2.848))
+        let lower = target(142.5, .flossBonus, contact: contact)
+        XCTAssertEqual(lower.yaw, 0.81, accuracy: tol)
+        assertVec(lower.lookLocal, SIMD3(1.44, 1.4, 0.9))
+    }
+
+    func testFlossCuesFollowBothWallsAndRestBetweenStages() {
+        XCTAssertEqual(BrushCamera.flossCueDirection(phase(118, .brushing)), 0)
+        XCTAssertEqual(BrushCamera.flossCueDirection(phase(165, .flossBonus)), 0)
+        XCTAssertEqual(BrushCamera.flossCueDirection(phase(179, .mouthwashBonus)), 0)
+        for gap in 0..<26 {
+            let start = 120 + Double(gap) * 45 / 26
+            XCTAssertEqual(BrushCamera.flossCueDirection(phase(start + 0.10, .flossBonus)), 0)
+            XCTAssertEqual(BrushCamera.flossCueDirection(phase(start + 0.75, .flossBonus)), 1)
+            XCTAssertEqual(BrushCamera.flossCueDirection(phase(start + 1.30, .flossBonus)), -1)
+        }
     }
 
     func testFlossJawsOpenOnlyWhileZoomedOut() {
@@ -256,16 +281,16 @@ final class BrushCameraTests: XCTestCase {
         let still = target(170, .mouthwashBonus)
         XCTAssertEqual(still.yaw, 0, accuracy: tol)
         XCTAssertEqual(still.pitch, 0.04, accuracy: tol)
-        XCTAssertEqual(still.distPortrait, 21.4, accuracy: tol)
-        XCTAssertEqual(still.distLandscape, 16.0, accuracy: tol)
+        XCTAssertEqual(still.distPortrait, 26.5, accuracy: tol)
+        XCTAssertEqual(still.distLandscape, 25.6, accuracy: tol)
         assertVec(still.lookLocal, SIMD3(0, 1.85, 1.1))
         XCTAssertEqual(target(200, .mouthwashBonus, clockSec: 3.0208).yaw, 0.16, accuracy: tol)
         XCTAssertEqual(target(200, .mouthwashBonus, clockSec: 3.0208, handheld: 1, slosh: 1).yaw, 0.156, accuracy: tol)
         XCTAssertEqual(target(220, .mouthwashBonus, clockSec: 0, handheld: 1, slosh: -1).yaw, -0.10, accuracy: tol)
         XCTAssertEqual(target(220, .mouthwashBonus, clockSec: 0, handheld: 0.5, slosh: 1).yaw, 0.05, accuracy: tol)
         // both jaws open a little
-        assertVec(still.upperJaw.offset, SIMD3(0, 1.05, 0))
-        assertVec(still.lowerJaw.offset, SIMD3(0, -0.55, 0))
+        assertVec(still.upperJaw.offset, SIMD3(0, 2.38, 0.55))
+        assertVec(still.lowerJaw.offset, SIMD3(0, -1.88, -0.55))
         XCTAssertTrue(still.upperJaw.visible && still.lowerJaw.visible)
         // Reduce Motion: no sway and no tilt
         XCTAssertEqual(target(200, .mouthwashBonus, reducedMotion: true, clockSec: 3.0208).yaw, 0)
@@ -274,6 +299,60 @@ final class BrushCameraTests: XCTestCase {
         // the three swish steps share one camera
         XCTAssertEqual(target(170, .mouthwashBonus, clockSec: 2), target(190, .mouthwashBonus, clockSec: 2))
         XCTAssertEqual(target(170, .mouthwashBonus, clockSec: 2), target(210, .mouthwashBonus, clockSec: 2))
+    }
+
+    func testRinseSloshUsesTheGaugeDirection() {
+        let autoRight = Double.pi / 6.4
+        XCTAssertEqual(RinseFrame.slosh(elapsedSec: autoRight), 0.68, accuracy: tol)
+        XCTAssertEqual(RinseFrame.slosh(elapsedSec: 3 * autoRight), -0.68, accuracy: tol)
+        var hand = GyroSloshSnapshot.idle
+        hand.isHandheld = true
+        hand.sloshPosition = -0.5
+        XCTAssertEqual(RinseFrame.slosh(elapsedSec: autoRight, gyro: hand), -0.5)
+    }
+
+    func testRinseDurationSwitchKeepsThePictureAndRespectsPause() {
+        func phase(_ duration: Double) -> BrushPhaseState {
+            BrushPhaseState.evaluate(elapsedSec: 165 + duration * 11 / 12, stage: .mouthwashBonus, mouthwashDurationSec: duration)
+        }
+        for duration in [30.0, 60.0] {
+            let initial = phase(duration)
+            let changed = phase(90 - duration)
+            let before = RinseFrame(phase: initial, clockSec: 2)
+            let after = RinseFrame(phase: changed, clockSec: 2, previous: before)
+            let held = RinseFrame(phase: changed, clockSec: 2, previous: after)
+            XCTAssertNotEqual(BrushCamera.rinseFinish01(initial), BrushCamera.rinseFinish01(changed))
+            XCTAssertEqual(before.finish01, held.finish01)
+            XCTAssertEqual(
+                BrushCamera.brushCameraTarget(BrushCameraInput(phase: initial, reducedMotion: false, clockSec: 2)),
+                BrushCamera.brushCameraTarget(BrushCameraInput(phase: changed, reducedMotion: false, clockSec: 2), rinse: held)
+            )
+            let resumed = RinseFrame(phase: changed, clockSec: 3, previous: held)
+            XCTAssertEqual(resumed.finish01, BrushCamera.rinseFinish01(changed), accuracy: 0.002)
+        }
+    }
+
+    func testRinseClearanceAndFinishForBothClocks() {
+        XCTAssertEqual(BrushCamera.rinseFinish01(phase(119, .brushing)), 0)
+        XCTAssertEqual(BrushCamera.rinseFinish01(phase(164, .flossBonus)), 0)
+        for duration in [30.0, 60.0] {
+            func rinse(_ remaining: Double) -> BrushPhaseState {
+                BrushPhaseState.evaluate(elapsedSec: 165 + duration - remaining, stage: .mouthwashBonus, mouthwashDurationSec: duration)
+            }
+            func pose(_ remaining: Double, reduced: Bool = false) -> BrushCameraTarget {
+                BrushCamera.brushCameraTarget(BrushCameraInput(phase: rinse(remaining), reducedMotion: reduced, clockSec: 1))
+            }
+            let normal = pose(5)
+            XCTAssertGreaterThan(normal.upperJaw.offset.y - 0.19, normal.lowerJaw.offset.y + 3.39)
+            XCTAssertEqual(normal.upperJaw.offset.z - normal.lowerJaw.offset.z, 1.1, accuracy: tol)
+            XCTAssertEqual(BrushCamera.rinseFinish01(rinse(4.5)), 0, accuracy: tol)
+            XCTAssertEqual(BrushCamera.rinseFinish01(rinse(2.25)), 0.5, accuracy: tol)
+            XCTAssertEqual(pose(4.5), normal)
+            XCTAssertEqual(pose(1).yaw, 0, accuracy: tol)
+            XCTAssertGreaterThan(pose(1).upperJaw.offset.y, normal.upperJaw.offset.y)
+            XCTAssertEqual(pose(1).upperJaw.offset.y + pose(1).lowerJaw.offset.y, 0.5, accuracy: tol)
+            XCTAssertEqual(pose(1, reduced: true), pose(5, reduced: true))
+        }
     }
 
     // MARK: - Reduce Motion: straight on, never flying
@@ -300,13 +379,13 @@ final class BrushCameraTests: XCTestCase {
         for sec in stride(from: 0.0, to: 120.0, by: 2.5) {
             XCTAssertEqual(target(sec, reducedMotion: true).yaw, 0, "yaw at \(sec)")
         }
-        // floss: straight on, 28% of the way to the floss
+        // floss: straight on, following the row more closely than the stroke
         let floss = target(130.0, .flossBonus, reducedMotion: true, contact: SIMD3(2, 2.5, 5), outward: outward(0.2325))
         XCTAssertEqual(floss.yaw, 0)
         XCTAssertEqual(floss.pitch, -0.14, accuracy: tol)
         XCTAssertEqual(floss.distPortrait, 22.0, accuracy: tol)
         XCTAssertEqual(floss.distLandscape, 16.0, accuracy: tol)
-        assertVec(floss.lookLocal, SIMD3(0.56, 2.032, 2.12))
+        assertVec(floss.lookLocal, SIMD3(1.44, 2.032, 2.12))
         XCTAssertEqual(target(150.0, .flossBonus, reducedMotion: true).pitch, 0.18, accuracy: tol)
         XCTAssertEqual(target(120.0, .flossBonus, reducedMotion: true).intro01, 0)
         // and a slow follow

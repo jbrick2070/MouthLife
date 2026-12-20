@@ -109,7 +109,7 @@ class MainActivity : ComponentActivity() {
         val state = remember(version, dimmed, ambientTick, reduceMotion) {
             runtime.faceState(dimmed = dimmed, reduceMotion = reduceMotion, frameUptime = if (dimmed) AndroidClock.uptimeSec() else null)
         }
-        WatchRoot(state, onAction = ::act)
+        WatchRoot(state, onAction = ::act, projectRinse = { runtime.ritualAt(AndroidClock.uptimeSec()) })
     }
 
     /** A tap on a face; the first Start or Resume asks for notifications first (once). */

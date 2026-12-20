@@ -14,6 +14,7 @@ private struct MirrorArchCompassView: View {
 
     var body: some View {
         let sides = BrushCoachCopy.mirrorSideLabels(for: language)
+        // During floss, show the whole arch and reserve direction for the lean arrow.
         let tiltLeft = phase.inMouthwashBonus && gyro.isHandheld && gyro.sloshPosition < -0.18
         let tiltRight = phase.inMouthwashBonus && gyro.isHandheld && gyro.sloshPosition > 0.18
 
@@ -23,7 +24,7 @@ private struct MirrorArchCompassView: View {
                 .foregroundStyle(
                     phase.inMouthwashBonus
                         ? (tiltLeft ? MLTheme.fluorapatiteGold : totalCareLavender)
-                        : (!phase.quadrant.isPatientRight ? MLTheme.fluorapatiteGold : MLTheme.textMuted)
+                        : (!phase.inFlossBonus && !phase.quadrant.isPatientRight ? MLTheme.fluorapatiteGold : MLTheme.textMuted)
                 )
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -147,7 +148,7 @@ private struct MirrorArchCompassView: View {
                 .foregroundStyle(
                     phase.inMouthwashBonus
                         ? (tiltRight ? MLTheme.fluorapatiteGold : totalCareLavender)
-                        : (phase.quadrant.isPatientRight ? MLTheme.fluorapatiteGold : MLTheme.textMuted)
+                        : (!phase.inFlossBonus && phase.quadrant.isPatientRight ? MLTheme.fluorapatiteGold : MLTheme.textMuted)
                 )
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
@@ -202,9 +203,7 @@ private struct MouthwashGyroLevelBar: View {
         let sides = BrushCoachCopy.mirrorSideLabels(for: language)
         let displaySlosh: Double = reducedMotion
             ? 0
-            : gyro.isHandheld
-                ? Double(max(-1.0, min(1.0, gyro.sloshPosition)))
-                : sin(elapsedSec * 3.2) * 0.68
+            : RinseFrame.slosh(elapsedSec: elapsedSec, gyro: gyro)
         let leftCharge = Double(gyro.leftCheekCharge01)
         let rightCharge = Double(gyro.rightCheekCharge01)
         let leftLit = displaySlosh < -0.22
@@ -941,9 +940,11 @@ struct BrushCueRows: View {
                         .minimumScaleFactor(0.72)
                 }
                 HStack(spacing: 7) {
-                    Image(systemName: "sparkles")
+                    let direction = BrushCamera.flossCueDirection(phase)
+                    Image(systemName: direction > 0 ? "arrow.right" : direction < 0 ? "arrow.left" : "sparkles")
                         .font(.system(size: 13, weight: .heavy))
                         .foregroundStyle(MLTheme.mintClean)
+                        .accessibilityHidden(true)
                     Text(L10n.t(hl.actionBadge))
                         .font(.system(size: 15, weight: .heavy, design: .rounded))
                         .foregroundStyle(MLTheme.textPrimary)

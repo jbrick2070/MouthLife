@@ -34,6 +34,7 @@ import {
   buildCartridgeStageGroup,
   buildCompanionArchGroup,
   COMPANION_ARCH_ORIGIN,
+  COMPANION_UPPER_MIRROR_Y,
   type CompanionArchBuild,
   type CompanionToothFrame,
 } from './CartridgeMeshBuilder';
@@ -45,6 +46,7 @@ import { warmObject } from './models/warm';
 import { createStageSurface, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
+import { RinseBackdrop } from './RinseBackdrop';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
 import {
   arrivalCameraInBand,
@@ -61,6 +63,7 @@ import {
   hubCamera,
   hubOrbitDrag,
   idleBrushCameraTarget,
+  rinsePose,
   isPortrait,
   orbitPosition,
   reportCamera,
@@ -219,6 +222,7 @@ export class SceneManager {
     }
   });
   private rinseWash01 = 0;
+  private readonly rinseBackdrop = new RinseBackdrop();
   private cartridgeStage: {
     group: THREE.Group;
     dispose: () => void;
@@ -464,6 +468,7 @@ export class SceneManager {
     this.scene.add(this.companionArch.group);
     this.scene.add(this.companionArch.upperGroup);
     this.scene.add(this.pacerRig.group);
+    this.scene.add(this.rinseBackdrop.mesh);
     this.scene.add(this.entityBatch.arcadeEntitiesGroup);
     this.scene.add(this.entityBatch.sharedFxGroup);
     // Drifting motes and sparks are light, not solid things: they cast no shadow.
@@ -906,6 +911,7 @@ export class SceneManager {
     activePacerQuadrant: number;
     /** Live Brush-Along timeline state, or null when no session is running. */
     pacer?: PacerVisualState | null;
+    rinseCelebration?: number;
   }): void {
     // Nothing to draw while the context is lost, and nothing ever again once the 3D has failed.
     if (!this.webglAvailable || this.lostWatchdog.lost || this.graphicsState !== 'ready') return;
@@ -1032,6 +1038,8 @@ export class SceneManager {
 
     const pacer =
       this.currentMode === 'BRUSH_ALONG' && !this.diveActive ? (params.pacer ?? null) : null;
+    this.rinseBackdrop.update(frameDt, pacer,
+      this.currentMode === 'BRUSH_ALONG' ? (params.rinseCelebration ?? 0) : 0, this.reducedMotion);
     // Update the 3D toothbrush/floss rig first so its live contact point can drive the cutaway camera.
     this.pacerRig.update(frameDt, pacer, this.companionArch.teeth);
     if (this.currentMode === 'BRUSH_ALONG') {
@@ -1047,7 +1055,9 @@ export class SceneManager {
       scrubbingActive: params.scrubbingActive,
       companionSmoothness: companion.smoothnessIndex,
       reducedMotion: this.reducedMotion,
-      companionVisible: this.companionArch.group.visible || this.companionArch.upperGroup.visible,
+      // The rinse has its own bubbles. Keep floating mint specks out of the whirlpool.
+      companionVisible: !this.rinseBackdrop.mesh.visible && pacer?.stage !== 'flossBonus' &&
+        (this.companionArch.group.visible || this.companionArch.upperGroup.visible),
     });
     this.updateCameraRig(
       frameDt,
@@ -1058,13 +1068,16 @@ export class SceneManager {
     );
     this.applyHubViewShift(frameDt);
     this.applyCameraJuice(frameDt, nowSec);
-    this.updateOralLighting(nowSec, stageShown, session);
+    this.updateFlossCue(pacer, params.activePacerQuadrant);
+    const rinsing = pacer?.stage === 'mouthwashBonus';
+    this.updateOralLighting(rinsing ? this.pacerRig.cameraClockSec : nowSec, stageShown, session);
 
     // The orbital leg of a dive never needs to render the arcade batches.
     this.entityBatch.arcadeEntitiesGroup.visible = isArcade && !!this.cartridgeStage?.group.visible;
     // Ease the purple rinse wash in and out so stage changes never pop.
-    const washTarget = pacer?.stage === 'mouthwashBonus' ? 1 : 0;
-    this.rinseWash01 += (washTarget - this.rinseWash01) * (1 - Math.exp(-4 * frameDt));
+    const washTarget = rinsing ? 1 : 0;
+    if (this.currentMode !== 'BRUSH_ALONG' || this.reducedMotion) this.rinseWash01 = washTarget;
+    else if (!pacer?.paused) this.rinseWash01 += (washTarget - this.rinseWash01) * (1 - Math.exp(-4 * frameDt));
     this.enamelMat.setRinseWash(this.rinseWash01, pacer?.mouthwashProgress01 ?? 0);
     // once the camera stands where this frame is drawn from
     this.enamelMat.setContactShadows(
@@ -1073,6 +1086,7 @@ export class SceneManager {
         ? shadowsInView(this.entityBatch.contactShadows, this.entityBatch.contactShadowCount, this.camera, this.shadowsShown)
         : 0
     );
+    if (!this.rinseBackdrop.shouldDraw(params.rawFrameDt, !!this.touchFirstQuery?.matches)) return;
     this.updateSunShadow(stageShown);
     // Brush-Along has its own close-up lighting. Bloom would brighten both the enamel and
     // the bristles again and draw the whole mouth twice.
@@ -1089,6 +1103,26 @@ export class SceneManager {
     } else if (this.lastDrawCalls < 25) {
       this.warnedDrawBudget = false;
     }
+  }
+
+  /** Lock the direction cue to the selected wall, including camera tilt and the HUD offset. */
+  private updateFlossCue(pacer: PacerVisualState | null, quadrant: number): void {
+    const index = this.pacerRig.activeCrownIndex;
+    if (pacer?.stage !== 'flossBonus' || pacer.paused || quadrant < 0 || index === null || pacer.flossStepIndex === 0) {
+      this.enamelMat.setFlossCue(0, 0, 0, 1);
+      return;
+    }
+    const tooth = this.companionArch.teeth[index];
+    const point = this.tmpV.copy(tooth.center);
+    if (pacer.flossIsUpper) point.y = 2 * COMPANION_ARCH_ORIGIN.y + COMPANION_UPPER_MIRROR_Y - point.y;
+    point.x += Math.sin(tooth.yaw) * tooth.halfD * .56;
+    point.z += Math.cos(tooth.yaw) * tooth.halfD * .56;
+    this.camera.updateMatrixWorld();
+    point.project(this.camera);
+    const dpr = this.renderer.getPixelRatio();
+    this.enamelMat.setFlossCue((1 + point.x) * .5 * this.canvas.width,
+      (1 + point.y) * .5 * this.canvas.height, pacer.flossStepIndex === 1 ? 1 : -1,
+      Math.min(dpr, Math.min(this.canvas.width, this.canvas.height) / 360));
   }
 
   private readonly sealStartSec: number[] = [];
@@ -1309,7 +1343,10 @@ export class SceneManager {
    * but no running pacer it holds that quadrant's outside step, close up.
    */
   private brushAlongTarget(pacer: PacerVisualState | null, activeQuadrant: number): BrushCameraTarget {
-    if (!pacer && activeQuadrant < 0) return idleBrushCameraTarget(this.companionArch.incisorClearanceY);
+    if (!pacer && activeQuadrant < 0) {
+      if (this.rinseBackdrop.mesh.visible && !this.reducedMotion) return rinsePose();
+      return idleBrushCameraTarget(this.companionArch.incisorClearanceY);
+    }
     const phase = pacer
       ? {
           stage: pacer.stage,
@@ -1463,6 +1500,7 @@ export class SceneManager {
       }
 
       const target = this.brushAlongTarget(pacer, activeQuadrant);
+      this.rinseBackdrop.frame(target, this.reducedMotion);
       this.syncCompanionJaws(target);
 
       const dist = (portraitView ? target.distPortrait : target.distLandscape) * bandDolly * sideDolly;

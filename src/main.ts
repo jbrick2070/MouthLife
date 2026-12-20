@@ -1229,6 +1229,10 @@ function bootstrapMouthLife(): void {
         clock,
         awaitingBrushStage: activeBrushAlong?.getAwaitingStage() ?? null,
       });
+      const pacerPhase = currentMode === 'BRUSH_ALONG' && clock.isPacerActive()
+        ? evaluateBrushPhase(clock.getPacerElapsedSec(), clock.getPacerStage(), clock.getPacerMouthwashDurationSec())
+        : null;
+      if (pacerPhase?.stage === 'flossBonus') activeBrushAlong?.syncFlossStep(pacerPhase);
       sceneMgr.renderFrame({
         frameDt,
         rawFrameDt,
@@ -1237,18 +1241,16 @@ function bootstrapMouthLife(): void {
         companion: saveSys.getSave().companion,
         scrubbingActive,
         activePacerQuadrant,
+        rinseCelebration: activeBrushAlong?.getRinseCelebration() ?? 0,
         pacer:
-          currentMode === 'BRUSH_ALONG' && clock.isPacerActive()
+          pacerPhase
             ? {
-                ...evaluateBrushPhase(
-                  clock.getPacerElapsedSec(),
-                  clock.getPacerStage(),
-                  clock.getPacerMouthwashDurationSec()
-                ),
+                ...pacerPhase,
                 // Between stages the brush or floss pick rests, as when paused, and the camera
                 // stands still.
                 paused: clock.isPacerPaused() || clock.isPacerWaiting(),
                 reducedMotion: sceneMgr.isReducedMotion(),
+                flossToolStyle: activeBrushAlong?.getFlossToolStyle(),
                 rinseSlosh: rinseTilt?.sloshPosition ?? 0,
                 rinseHandheld01: rinseTilt?.handheldBlend01 ?? 0,
               }

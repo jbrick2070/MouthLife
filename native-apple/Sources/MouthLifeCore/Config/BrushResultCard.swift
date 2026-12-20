@@ -27,6 +27,23 @@ public struct BrushResultCard: Equatable, Sendable {
     /// tapped, when Home is left or when another brush starts, and nothing brings it back.
     public private(set) var offersFloss = false
 
+    /// A purely visual finish on the card of a rinse that reached zero. The five arrangements
+    /// follow the local calendar date, as in dailyRinsePoints on the web. Nothing is saved.
+    public private(set) var rinseStars = 0
+
+    public func withTimedRinse(at date: Date = Date(), zone: TimeZone = .current) -> BrushResultCard {
+        var card = self
+        card.rinseStars = Self.dailyRinseStars(at: date, zone: zone)
+        return card
+    }
+
+    /// Same arrangement on the watch, even if the results reach the phone much later.
+    public static func dailyRinseStars(at date: Date, zone: TimeZone = .current) -> Int {
+        let localSeconds = date.timeIntervalSince1970 + Double(zone.secondsFromGMT(for: date))
+        let day = Int(floor(localSeconds / 86_400))
+        return [6, 8, 5, 10, 7][((day % 5) + 5) % 5]
+    }
+
     /// A finished brush's card. It invites flossing when the brush was a "good try" (stopped before
     /// its 2 minutes) that never reached floss: not after a full brush (floss was already offered on
     /// the brush screen), nor after floss done, started or skipped there.

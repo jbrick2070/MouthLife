@@ -94,6 +94,7 @@ import androidx.wear.compose.material3.TimeSource
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.timeTextCurvedText
 import org.mouthlife.plaque.wear.ritual.CoachLanguage
+import org.mouthlife.plaque.wear.ritual.WatchRitual
 import org.mouthlife.plaque.wear.ritual.WatchRitualStage
 import org.mouthlife.plaque.wear.ritual.WatchWord
 import kotlin.math.max
@@ -124,11 +125,18 @@ object FaceTags {
 
 /** The watch app's one screen: Ready, the running face, the controls or Done, under the clock. */
 @Composable
-fun WatchRoot(state: WatchFaceState, onAction: (FaceAction) -> Unit, modifier: Modifier = Modifier, timeSource: TimeSource? = null) {
+fun WatchRoot(
+    state: WatchFaceState,
+    onAction: (FaceAction) -> Unit,
+    modifier: Modifier = Modifier,
+    timeSource: TimeSource? = null,
+    projectRinse: (() -> WatchRitual?)? = null,
+) {
     MaterialTheme {
         CompositionLocalProvider(LocalWatchLanguage provides state.language) {
             BoxWithConstraints(modifier.fillMaxSize().background(WatchLook.background)) {
                 val screen = WearScreen(maxWidth.value, maxHeight.value, LocalConfiguration.current.isScreenRound)
+                RinseSky(state, screen.round, projectRinse)
                 when (state.face()) {
                     WatchFace.READY -> ReadyFace(state, screen, onAction)
                     WatchFace.ACTIVE -> ActiveFace(state, screen, onAction)
@@ -779,6 +787,7 @@ private fun DoneFace(state: WatchFaceState, screen: WearScreen, onAction: (FaceA
     val m = DoneModel.of(state)
     val l = DoneLayout.of(screen, LocalDensity.current.fontScale)
     val dim = state.dimmed
+    val points = remember(state) { state.rinseStars() }
     val scroll = rememberScrollState()
     // one column under the clock's row, clipped there with a soft edge; OK is its last piece. On a
     // round screen the first screen shows whole pieces only, each inside the glass where it sits:
@@ -795,7 +804,8 @@ private fun DoneFace(state: WatchFaceState, screen: WearScreen, onAction: (FaceA
             FoldColumn(fold, Modifier.fillMaxWidth()) {
                 SmileMouth(
                     dim,
-                    Modifier.piece(Piece(PieceRole.PICTURE, minWidth = l.smileMinWidth, maxWidth = l.smileWidth, maxHeight = l.smileHeight)),
+                    Modifier.piece(Piece(PieceRole.PICTURE, minWidth = l.smileMinWidth, maxWidth = l.smileWidth, maxHeight = l.smileHeight))
+                        .rinseConstellation(points),
                 )
                 FitText(
                     m.title,

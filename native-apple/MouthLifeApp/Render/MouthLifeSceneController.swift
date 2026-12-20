@@ -145,6 +145,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// keeps step with the brush's own motion until the first pause and stands exactly still while held.
     private var brushCameraClockSec: Double = 0
     private var brushCameraHeldSec: Double = 0
+    private let rinseBackdrop = RinseBackdrop()
     private var brushCameraSlosh: Float = 0
     private var brushCameraHandheld01: Float = 0
     private var latestPacerCoachState: PacerCoachVisualState?
@@ -215,6 +216,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     // Smooth Camera Interpolation Vectors
     private var camCurrentPos = SIMD3<Float>(32.0, 26.0, 42.0)
     private var camCurrentLookAt = SIMD3<Float>(32.0, 1.2, 16.0)
+    private var viewportHeightPoints: Float = 0
     private var viewportAspect: Float = 0.50 // Portrait default on iPhone
 
     // Rolling ProMotion Frame Rate Counter, 120Hz Audio Envelope & Gyro Slosh Physics
@@ -302,6 +304,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         cameraNode.camera = camera
         cameraNode.simdPosition = camCurrentPos
         scene.rootNode.addChildNode(cameraNode)
+        cameraNode.addChildNode(rinseBackdrop.node)
         scene.lightingEnvironment.intensity = 0.30
         // A soft procedural sky for image-based lighting. Without any contents the line above did
         // nothing, so glossy props (gold seals, the glass rinse cup, the probe hull) had nothing to
@@ -812,6 +815,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     public func updateViewportSize(_ size: CGSize) {
         guard size.width > 1, size.height > 1 else { return }
+        viewportHeightPoints = Float(size.height)
         viewportAspect = Float(size.width / size.height)
         // Automatically widen vertical FOV in portrait on iPhone so the full 14-crown arch stays lushly framed
         camera.fieldOfView = CGFloat(BrushCamera.fovDeg(aspect: Double(viewportAspect)))
@@ -996,7 +1000,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         lastRenderTime = time
         let dtFloat = Float(rawDt)
         sceneNowSec += dtFloat
-        let motionTime = reducedMotion ? Float(0) : sceneNowSec
+        let inRinse = appMode == .brushAlong && pacerStage == .mouthwashBonus
+        rinseBackdrop.setVisible(inRinse)
+        let holdRinse = inRinse && pacerCameraHeld
         // The Brush-Along camera's clock stands still while the brush is paused or a Start card is
         // up, and runs on from where it stopped afterwards.
         if appMode == .brushAlong && pacerCameraHeld {
@@ -1005,10 +1011,12 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             brushCameraClockSec = Double(sceneNowSec) - brushCameraHeldSec
         }
 
+        let motionTime = reducedMotion ? Float(0) : (inRinse ? Float(brushCameraClockSec) : sceneNowSec)
+
         // 120Hz asymmetric smoothing over 3-band Suno + Synth/SFX audio levels (auto-zeroed for Reduce Motion)
         if reducedMotion {
             smoothedAudioBands = .zero
-        } else {
+        } else if !holdRinse {
             let audioStart = frameMeterOn ? ProcessInfo.processInfo.systemUptime : 0
             let target = NativeSoundEngine.shared.sampleAudioReactiveBands().simd
             if frameMeterOn { frameMeter.addAudio(sec: ProcessInfo.processInfo.systemUptime - audioStart) }
@@ -1034,17 +1042,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         // Step 120Hz CoreMotion gyro/gravity slosh & handheld wet-enamel parallax (0-cost no-op when inactive)
-        let rawMotion = MotionTiltMonitor.shared.latestSample()
-        latestGyroSnapshot = gyroSim.step(
-            dt: dtFloat,
-            gravityX: rawMotion.screenGravityX,
-            gravityY: rawMotion.screenGravityY,
-            rotationRateMag: rawMotion.rotationRateMag,
-            userAccelX: rawMotion.screenUserAccelX,
-            userAccelY: rawMotion.screenUserAccelY,
-            sensorAvailable: rawMotion.available,
-            reducedMotion: reducedMotion
-        )
+        if !holdRinse || reducedMotion {
+            let rawMotion = MotionTiltMonitor.shared.latestSample()
+            latestGyroSnapshot = gyroSim.step(
+                dt: dtFloat,
+                gravityX: rawMotion.screenGravityX,
+                gravityY: rawMotion.screenGravityY,
+                rotationRateMag: rawMotion.rotationRateMag,
+                userAccelX: rawMotion.screenUserAccelX,
+                userAccelY: rawMotion.screenUserAccelY,
+                sensorAvailable: rawMotion.available,
+                reducedMotion: reducedMotion
+            )
+        }
 
         // Update Cosmic Orbital Earth + Mohs Showcase only when visible
         if !cosmicNodes.rootNode.isHidden {
@@ -1107,6 +1117,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         var upcomingQuad: Int = -1
         var pacerFoamOrigin: Vec2 = .zero
         var pacerFoamStrength: Float = 0
+        var flossCue = SIMD4<Float>.zero
         var rinseGyroEncoding: Vec2 = .zero
 
         if appMode == .brushAlong {
@@ -1134,7 +1145,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 reducedMotion: reducedMotion,
                 cameraClockSec: brushCameraClockSec,
                 cameraRinseSlosh: brushCameraSlosh,
-                cameraRinseHandheld01: brushCameraHandheld01
+                cameraRinseHandheld01: brushCameraHandheld01,
+                previousRinse: latestPacerCoachState?.rinse
             )
             latestPacerCoachState = coach
             activeQuad = coach.activeQuadrant
@@ -1151,8 +1163,17 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             case .brushing:
                 pacerFoamStrength = 0.90
             case .flossBonus:
+                if coach.flossCue.w != 0 && !pacerCameraHeld {
+                    flossCue = coach.flossCue
+                    flossCue.w *= 0.5 * viewportHeightPoints
+                }
                 pacerFoamStrength = 0.42
             case .mouthwashBonus:
+                rinseBackdrop.update(
+                    dt: dt, finish: Float(coach.rinse?.finish01 ?? 0),
+                    target: Float(RinseFrame.slosh(elapsedSec: pacerElapsedSec, gyro: gyro)),
+                    held: pacerCameraHeld, reducedMotion: reducedMotion
+                )
                 pacerFoamStrength = 0.64 + gyro.pumpPulse01 * gyro.handheldBlend01 * 0.30
                 rinseGyroEncoding = Vec2(x: Double(gyro.sloshPosition), z: Double(gyro.handheldBlend01))
                 let handheldChanged = (gyro.isHandheld != lastPublishedHandheld)
@@ -1187,6 +1208,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             preEcho01: preEcho01,
             upcomingQuadrant: upcomingQuad
         )
+        companionEnamelController.setFlossCue(flossCue)
         companionEnamelController.updateFrameUniforms(
             EnamelFrameUniforms(
                 nowSec: sceneNowSec,
@@ -1826,4 +1848,217 @@ private struct ShadowSafeFrameBuffer<Element: Equatable> {
             if changed { setterHoldsA = true }
         }
     }
+}
+
+/// One opaque camera-space quad behind both jaws. As in the finale's StardustSwarm, the three
+/// additive weights pass numbers directly to the vertex shader without boxing each frame.
+private final class RinseBackdrop {
+    let node: SCNNode
+    private let inputs = SCNMorpher()
+    private var time: Float = 0
+    private var tilt: Float = 0
+    private var previous = SIMD3<Float>(repeating: .nan)
+
+    func setVisible(_ visible: Bool) {
+        guard node.isHidden == visible else { return }
+        node.isHidden = !visible
+        time = 0
+        tilt = 0
+    }
+
+    init() {
+        let faces = SCNGeometryElement(indices: [Int32(0), 1, 2, 0, 2, 3], primitiveType: .triangles)
+        func positions(_ x: Float, _ y: Float, _ z: Float) -> SCNGeometrySource {
+            SCNGeometrySource(vertices: Array(repeating: RenderBridge.scnVec3(SIMD3<Float>(x, y, z)), count: 4))
+        }
+        let corners = SCNGeometrySource(textureCoordinates: [
+            CGPoint(x: -1, y: -1), CGPoint(x: 1, y: -1), CGPoint(x: 1, y: 1), CGPoint(x: -1, y: 1)
+        ])
+        let plane = SCNGeometry(sources: [positions(0, 0, 0), corners], elements: [faces])
+        plane.boundingBox = (SCNVector3(-512, -128, -65), SCNVector3(512, 128, -63))
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.writesToDepthBuffer = false
+        material.shaderModifiers = [.geometry: Self.vertex, .fragment: Self.fragment]
+        plane.materials = [material]
+        node = SCNNode(geometry: plane)
+        node.name = "RinseWater"
+        // Render after opaque geometry so covered pixels can fail the depth test first.
+        node.renderingOrder = 1
+        node.castsShadow = false
+        node.isHidden = true
+        inputs.targets = [positions(1, 0, 0), positions(0, 1, 0), positions(0, 0, 1)].map {
+            SCNGeometry(sources: [$0], elements: [faces])
+        }
+        inputs.calculationMode = .additive
+        node.morpher = inputs
+    }
+
+    func update(dt: Float, finish: Float, target: Float, held: Bool, reducedMotion: Bool) {
+        if reducedMotion {
+            // Negative clock means an already full, still pool. No camera movement or drain.
+            time = -1
+            tilt = 0
+        } else if !held {
+            time = max(0, time) + dt
+            tilt += (target - tilt) * (1 - exp(-10 * dt))
+        }
+        let finishWeight = reducedMotion ? 0 : finish
+        let values = SIMD3<Float>(time, tilt, finishWeight)
+        for i in 0..<3 where values[i] != previous[i] {
+            inputs.setWeight(CGFloat(values[i]), forTargetAt: i)
+        }
+        previous = values
+    }
+
+    private static let vertex = """
+    #pragma varyings
+    float3 rinseFx;
+    float2 rinsePoint;
+    float rinseAspect;
+    #pragma body
+    out.rinseFx = _geometry.position.xyz;
+    float2 corner = _geometry.texcoords[0];
+    float2 axis = float2(scn_frame.projectionTransform[0].x, scn_frame.projectionTransform[1].y);
+    out.rinseAspect = axis.y / axis.x;
+    out.rinsePoint = corner * float2(axis.y / axis.x, 1.0) * 0.5;
+    _geometry.position = float4(corner * 64.0 / axis, -64.0, 1.0);
+    """
+
+    // Twin of src/engine/render/RinseBackdrop.ts. Only the last 4.5 seconds use polar repetition.
+    private static let fragment = """
+    #pragma declaration
+      float2 mlRinseHash(float2 cell) {
+        float3 q = fract(cell.xyx * float3(.1031, .1030, .0973));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.xx + q.yz) * q.zy);
+      }
+      float2x2 mlRinseTurn(float a) {
+        float c = cos(a), s = sin(a);
+        return float2x2(float2(c, s), float2(-s, c));
+      }
+      float mlRinseStar(float2 q) {
+        q = abs(q);
+        float d = length(q) + 11.0 * q.x * q.y;
+        return 1.0 - smoothstep(.06, .98, d);
+      }
+      float mlRinseBubbles(float2 q, float clock) {
+        float2 seed = mlRinseHash(floor(q));
+        float2 v = fract(q) - (.2 + .6 * seed);
+        v /= .028 + .083 * seed.x * seed.x;
+        float r = length(v);
+        float body = 1.0 - smoothstep(.84, 1.08, r);
+        float rim = smoothstep(.55, .88, r) * (.53 + v.x * .28);
+        float light = 1.0 - smoothstep(.08, .35, length(v - float2(-.31, .43)));
+        // The highlights travel with the bubbles and catch the light at different times.
+        float twinkle = smoothstep(.53, .98, sin(clock * 3.1 + seed.y * 23.0));
+        float spark = mlRinseStar((v - float2(-.45, .61)) * .55) * twinkle * smoothstep(.2, .8, seed.x);
+        return body * (rim + light - .07) + spark * 1.35;
+      }
+      // The same small four-point lights appear in the water and in the exposed night sky.
+      float mlRinseStars(float2 q) {
+        float2 seed = mlRinseHash(floor(q));
+        float2 v = fract(q) - (.19 + .62 * seed);
+        return mlRinseStar(v / (.025 + .15 * pow(seed.x, 6.0))) * (.4 + .6 * seed.y);
+      }
+
+      float3 mlRinseNight(float r, float2 p) {
+        float3 sky = float3(.033,.041,.132) + float3(.144,.078,.27)*exp(-r*4.9);
+        sky += float3(.71,.83,1.0) * (mlRinseStars(p*11.0) + .44*mlRinseStars(p*26.0));
+        return sky;
+      }
+
+      #pragma body
+        float2 p = in.rinsePoint;
+        float clock = max(0.0, in.rinseFx.x);
+        float t = clock * 1.19;
+        float fill = in.rinseFx.x < 0.0 ? 1.0 : smoothstep(0.0, 1.15, clock);
+        float slosh = in.rinseFx.y;
+        float drain = in.rinseFx.z;
+        float d = smoothstep(.0, .96, drain);
+        float r = length(p);
+        float2 flow = p;
+        if (drain > 0.0) {
+          // The outer water starts moving first. Stretch the ribbons round the centre as it empties.
+          flow = mlRinseTurn(d * (1.6 * log(.063 + r) - 2.2 * d)) * p * (1.0 + .95*d);
+        }
+        float2 q = flow;
+        q.x -= slosh * (.067 + .045 * cos(12.0*q.y)) + .012*sin(t*1.35 + q.y*23.0);
+        q.y += .12 * slosh*q.x;
+        // Broad rolling eddies, then shallow ripples carried by that same current.
+        float2 wave = q*10.4;
+        wave += .65 * sin(wave.yx * 1.28 + float2(t*.49, -t*.58));
+        wave += .27 * sin(wave.yx * 2.14 - float2(t*.35, t*.71));
+        float crest = wave.y + .48 * sin(wave.x + t*.64) + .14 * wave.x;
+        float depth = .5 + .5*cos(crest*1.57 + .6*sin(wave.x));
+        float channel = depth + .13*sin(wave.x*1.84 + t*.68);
+        // An open arc of liquid curls across the slower, deeper current. Vary both its thickness
+        // and curvature, leaving the centre and parts of the silhouette clear.
+        float2 arc = flow - float2(.048*slosh, .009*cos(t*.88));
+        arc.x *= mix(.9, .385, smoothstep(.68, 1.6, in.rinseAspect)*(1.0-d));
+        float radius = length(arc);
+        float ripple = sin(arc.x*40.0 + arc.y*13.0 + t*1.76);
+        float bend = radius - .232 + .032*sin(arc.x*10.0 + t*1.26) + .007*ripple
+                     + .002*sin(81.0*arc.x - 3.0*t + 23.0*arc.y)*ripple;
+        float width = .032 + .018*cos(arc.x*23.0 - t*1.34 + arc.y*12.0) + .008*sin(wave.y*3.0);
+        float band = bend / width;
+        float stream = smoothstep(-.16,.085,arc.x*sin(t*.86) + arc.y*.51 + .071);
+        float skin = (1.0-smoothstep(.90,1.05,abs(band)))*stream;
+        float ribbon = smoothstep(.12,.52,channel);
+        float3 water = mix(float3(.012,.009,.046), float3(.21,.045,.52)+float3(.17,.05,.17)*depth, ribbon);
+        water *= .42+.58*smoothstep(.02,.17,r);
+        // A rounded glassy surface. Derivatives of its height supply a normal for the
+        // travelling softbox reflection, the dark underside and the slim backlit rim.
+        float body = sqrt(max(.0,1.0-band*band));
+        float height = width*body*stream + .018*ribbon + .002*sin(bend*235.0 + wave.x*2.0)*skin
+                       + .0014*sin(bend*476.0 + wave.y*2.0)*skin + .004*sin(crest*5.7)*ribbon;
+        float pixel = max(fwidth(p.x), .00001);
+        // Screen y increases down in Metal, so the vertical derivative has the opposite sign.
+        float3 normal = normalize(float3(-dfdx(height), dfdy(height), pixel));
+        float light = dot(normal, float3(-.47,.74,.48));
+        float fresnel = 1.0-normal.z;
+        float glare = max(.0,dot(normal,float3(-.28,.39,.876)));
+        float edge = 1.0-smoothstep(.0,.09,abs(abs(band)-.91));
+        float3 liquid = mix(float3(.16,.028,.34), float3(.61,.285,.79), .52+.48*light);
+        water = mix(water, liquid + .18*water, skin*.88);
+        water += float3(.42,.26,.56) * (fresnel + .59*edge*stream);
+        water += float3(.85,.76,.81) * (pow(glare, 46.0) + .32*pow(glare, 9.0)) * (.36+.64*skin);
+        water += float3(.17,.085,.13)*skin*(.52+.48*sin(band*6.0+wave.x));
+        water += float3(.29,.15,.36) * (1.0-smoothstep(.0,.043,abs(channel-.43))) * (.4+.32*sin(wave.x));
+        water *= 1.0 - .24 * smoothstep(.25,.78,length(p));
+
+        float2 drift = flow - float2(.044*slosh + .007*sin(11.0*flow.y + t*1.65), 0.0);
+        float air = mlRinseBubbles(8.7 * drift - float2(.0, t * .49), clock);
+        air += .72 * mlRinseBubbles(14.0 * drift - float2(.21, t * .70), clock);
+
+        // A curling surface with a narrow, broken reflection on the light-facing lip.
+        float surface = p.y - mix(-.6, .76, fill) + .10 * slosh*p.x
+                        + .019*sin(12.0*p.x + 1.28*t) + .009*sin(20.0*p.x - t*.86);
+        float lip = 1.0-smoothstep(.0,.0038,abs(surface));
+        water += air*float3(.73,.84,1.0)*(1.0-smoothstep(-.015,.0,surface)*(1.0-d));
+        water += float3(.094,.071,.13) * exp(-abs(surface+.013)*48.0)*(1.0-d);
+        water = mix(water, float3(.018,.01,.066), smoothstep(-.005,.012,surface)*(1.0-d));
+        water += (1.0-d)*float3(.58,.52,.70)*(lip*(.45+.4*sin(wave.x*2.0)) + .21*exp(-abs(surface)*93.0));
+
+        float3 col = water;
+        if (drain > 0.0) {
+          float a = atan2(p.y, p.x + .000001);
+          float lr = log(max(.002, r));
+          float spin = a + 1.18 * lr - 2.2*d;
+          // Each halving of the radius repeats the folded spiral rosette, like the win sky.
+          float petals = cos(5.0*spin + .44*sin(10.0*spin));
+          float ring = fract((lr + .13*petals) * 1.442695 + 2.4*d);
+          float filament = 1.0-smoothstep(.0,.095,abs(ring-.5));
+          float ray = pow(.5 + .5*petals, 6.0);
+          float curl = smoothstep(.0,.35,d) * (1.0-smoothstep(.18,.62,r));
+          water += curl * (float3(.18,.41,.57)*ray + float3(.57,.42,.33)*filament) * (.51+.49*cos(r*28.0));
+          float edge = mix(1.35,-.04,smoothstep(.29,1.0,drain)) * (.82+.13*petals);
+          float pool = 1.0-smoothstep(edge-.027,edge+.027,r);
+          float rim = 1.0-smoothstep(.0,.019,abs(r-edge));
+          col = mix(mlRinseNight(r, p),water,pool) + float3(.47,.5,.77)*rim;
+          col += float3(.46,.32,.58)*exp(-11.0*r)*d;
+        }
+        // The reference colours are display RGB. SceneKit expects linear RGB in the fragment.
+        _output.color = float4(pow(saturate(col), float3(2.2)), 1.0);
+    """
 }
