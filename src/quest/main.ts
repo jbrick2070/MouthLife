@@ -1579,13 +1579,14 @@ function syncPause(): void {
 /** Reads whether the session has a usable controller or tracked hand and pauses or resumes the run for it. */
 function syncControllerPresence(session: XRSession): void {
   const sources = session.inputSources;
+  let transientChanged = false;
   for (let i = 0; i < sources.length; i++) {
     if (classifyInputSource(sources[i]) === 'transient-pointer') {
-      life.noteTransientPointer();
+      transientChanged = life.noteTransientPointer();
       break;
     }
   }
-  if (life.onControllerPresence(hasUsableInput(sources))) {
+  if (transientChanged || life.onControllerPresence(hasUsableInput(sources))) {
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   }
@@ -2647,17 +2648,29 @@ async function startSession(mode: QuestMode): Promise<void> {
     };
     // J1: Forward transient-pointer selectstart/select/selectend (Vision Pro look-and-pinch) into InputRouter.
     const pinchHandPosScratch = { x: 0, y: 0, z: 0 };
+    const pinchAimScratch = { x: 0, z: 0 };
     const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
       if (ray && overlay.isOpen && overlayCard.hitTest(ray)) return 'card';
       if (ray && ((homeWorld.isActive && homeWorld.hitTestTarget(ray)) || (prologueWorld.isActive && prologueWorld.hitTestTarget(ray)))) return 'card';
-      if (ray && !homeWorld.isActive && !prologueWorld.isActive && !overlay.isOpen && flossOffered(cab.reticle, cab.assists.guidance)) return 'gap';
+      if (ray && !homeWorld.isActive && !prologueWorld.isActive && !overlay.isOpen && flossOffered(cab.reticle, cab.assists.guidance)) {
+        if (cab.reticle?.shown) return 'gap';
+        const c = stage.city?.cartridge;
+        const entry = cab.assists.guidance?.mouth.entry;
+        if (c && entry && stage.city) {
+          const hit = aimOnBoardFromRay(ray, stage.city.session.probeY, c.worldWidth, c.worldDepth, pinchAimScratch);
+          if (hit && Math.hypot(hit.x - entry.x, hit.z - entry.z) <= 2.5) return 'gap';
+        }
+      }
       return 'free';
     };
     const onXrSelectStart = (ev: XRInputSourceEvent) => {
       if (activeSession !== started) return;
       cabAudio.resumeIfNeeded();
       if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
-      life.noteTransientPointer();
+      if (life.noteTransientPointer()) {
+        syncPause();
+        panelClock = PANEL_REFRESH_SEC;
+      }
       rig.updateMatrixWorld();
       const space = renderer.xr.getReferenceSpace();
       const pose = space && ev.inputSource.targetRaySpace ? ev.frame.getPose(ev.inputSource.targetRaySpace, space)?.transform.matrix ?? null : null;

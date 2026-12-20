@@ -677,5 +677,7 @@ describe('J1: Look and pinch (transient-pointer)', () => {
     expect(after.drive).toBeNull();
     expect(after.rays).toHaveLength(0);
     expect(router.pinch.hasRay).toBe(false);
+    const p = router.pinch as unknown as { offsetX: number; offsetY: number; offsetZ: number; prevX: number; prevY: number; prevZ: number };
+    expect([p.offsetX, p.offsetY, p.offsetZ, p.prevX, p.prevY, p.prevZ]).toEqual([0, 0, 0, 0, 0, 0]);
   });
 });

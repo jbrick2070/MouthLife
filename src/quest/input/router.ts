@@ -475,12 +475,13 @@ export class PinchGesture {
   private secondary: object | null = null;
   private kind: PinchKind = 'free';
   private startSec = 0;
-  private startX = 0;
-  private startY = 0;
-  private startZ = 0;
-  private curX = 0;
-  private curY = 0;
-  private curZ = 0;
+  // Rule 6: track incremental hand displacement (`offset` + current-frame `prev`), never keeping a fixed start coordinate over a long hold.
+  private offsetX = 0;
+  private offsetY = 0;
+  private offsetZ = 0;
+  private prevX = 0;
+  private prevY = 0;
+  private prevZ = 0;
   private sawSelect = false;
   private steering = false;
   private maxTravelM = 0;
@@ -542,18 +543,21 @@ export class PinchGesture {
       } else {
         this.rayValid = false;
       }
+      this.offsetX = 0;
+      this.offsetY = 0;
+      this.offsetZ = 0;
       if (handPos) {
-        this.startX = this.curX = handPos.x;
-        this.startY = this.curY = handPos.y;
-        this.startZ = this.curZ = handPos.z;
+        this.prevX = handPos.x;
+        this.prevY = handPos.y;
+        this.prevZ = handPos.z;
       } else if (pose) {
-        this.startX = this.curX = pose[12] ?? 0;
-        this.startY = this.curY = pose[13] ?? 0;
-        this.startZ = this.curZ = pose[14] ?? 0;
+        this.prevX = pose[12] ?? 0;
+        this.prevY = pose[13] ?? 0;
+        this.prevZ = pose[14] ?? 0;
       } else {
-        this.startX = this.curX = 0;
-        this.startY = this.curY = 0;
-        this.startZ = this.curZ = 0;
+        this.prevX = 0;
+        this.prevY = 0;
+        this.prevZ = 0;
       }
       this.kind = classify(this.rayValid ? { origin: this.rayOrigin, direction: this.rayDir } : null);
       this.brush = this.kind === 'free';
@@ -593,8 +597,8 @@ export class PinchGesture {
     this.stickX = 0;
     this.stickY = 0;
     this.maxTravelM = 0;
-    this.startX = this.startY = this.startZ = 0;
-    this.curX = this.curY = this.curZ = 0;
+    this.offsetX = this.offsetY = this.offsetZ = 0;
+    this.prevX = this.prevY = this.prevZ = 0;
     if (!this.cardReleasePulse && !this.flossPulse) {
       this.rayValid = false;
       this.rayOrigin.x = this.rayOrigin.y = this.rayOrigin.z = 0;
@@ -612,13 +616,16 @@ export class PinchGesture {
       return;
     }
     if (handPos) {
-      this.curX = handPos.x;
-      this.curY = handPos.y;
-      this.curZ = handPos.z;
+      this.offsetX += handPos.x - this.prevX;
+      this.offsetY += handPos.y - this.prevY;
+      this.offsetZ += handPos.z - this.prevZ;
+      this.prevX = handPos.x;
+      this.prevY = handPos.y;
+      this.prevZ = handPos.z;
     }
-    const dx = this.curX - this.startX;
-    const dy = this.curY - this.startY;
-    const dz = this.curZ - this.startZ;
+    const dx = this.offsetX;
+    const dy = this.offsetY;
+    const dz = this.offsetZ;
     const dist = Math.hypot(dx, dy, dz);
     if (dist > this.maxTravelM) this.maxTravelM = dist;
 
@@ -659,8 +666,8 @@ export class PinchGesture {
     this.secondary = null;
     this.kind = 'free';
     this.startSec = 0;
-    this.startX = this.startY = this.startZ = 0;
-    this.curX = this.curY = this.curZ = 0;
+    this.offsetX = this.offsetY = this.offsetZ = 0;
+    this.prevX = this.prevY = this.prevZ = 0;
     this.sawSelect = false;
     this.steering = false;
     this.maxTravelM = 0;

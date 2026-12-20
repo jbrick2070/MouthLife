@@ -117,12 +117,14 @@ export class SessionLife {
     return this.transientSeen;
   }
 
-  /** J1: Marks this session as look-and-pinch; empty source lists between pinches never pause. */
-  noteTransientPointer(): void {
-    if (!this.presenting) return;
+  /** J1: Marks this session as look-and-pinch; empty source lists between pinches never pause. Returns true when pause state changed. */
+  noteTransientPointer(): boolean {
+    if (!this.presenting) return false;
+    const wasPaused = this.isPaused;
     this.transientSeen = true;
     this.controllerPresent = true;
     this.controllerGoneSec = 0;
+    return this.isPaused !== wasPaused;
   }
 
   /** True while a session runs with no usable controller (the run is paused for it). */

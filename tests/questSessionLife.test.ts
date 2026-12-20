@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { MAP_FADE_SEC } from '../src/quest/cockpit/viewSwitch';
@@ -548,7 +550,8 @@ describe('No usable controller: pause at once, prompt after a moment, resume at 
     expect(life.pauseSubNotice).toBe(LOOK_PINCH_START_LINE);
 
     // Once a transient pointer is seen, empty source lists are normal between pinches.
-    life.noteTransientPointer();
+    expect(life.noteTransientPointer()).toBe(true);
+    expect(life.noteTransientPointer()).toBe(false);
     expect(life.hasSeenTransient).toBe(true);
     expect(life.isControllerMissing).toBe(false);
     expect(life.pauseNotice).toBeNull();
@@ -565,5 +568,14 @@ describe('No usable controller: pause at once, prompt after a moment, resume at 
     expect(life.hasSeenTransient).toBe(false);
     expect(life.onControllerPresence(false)).toBe(true);
     expect(life.isControllerMissing).toBe(true);
+  });
+
+  it('J1: main.ts syncs pause whenever noteTransientPointer() changes pause state', () => {
+    const mainSrc = readFileSync(join(process.cwd(), 'src/quest/main.ts'), 'utf8');
+    const calls = mainSrc.match(/life\.noteTransientPointer\(\)/g) ?? [];
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    expect(mainSrc).toContain('transientChanged = life.noteTransientPointer()');
+    expect(mainSrc).toContain('if (transientChanged || life.onControllerPresence(');
+    expect(mainSrc).toContain('if (life.noteTransientPointer()) {\n        syncPause();');
   });
 });
