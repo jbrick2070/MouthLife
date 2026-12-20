@@ -852,6 +852,18 @@ export const TUNING = defineTuning({
     unit: 's',
     reason: 'Grace gap without plaque removal before the Flow chain ends softly.',
   },
+  flowWarmFullSteps: {
+    default: 12,
+    range: [4, 30],
+    unit: 'steps',
+    reason: 'Flow chain length that reaches full music-filter warmth.',
+  },
+  flowWarmEaseSec: {
+    default: 1.2,
+    range: [0.3, 4.0],
+    unit: 's',
+    reason: 'Easing time constant for Flow music warmth rise and soft release.',
+  },
   // G1: 3D street city placement offsets behind the rearmost building
   cityBeamsBehindM: {
     default: 1.0,

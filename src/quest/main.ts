@@ -159,6 +159,7 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
+import { FlowChain } from './flow';
 import { acidRushCartridge, recordRushBest } from './modes/acidRush';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
@@ -940,6 +941,7 @@ cabAudio.setPlacement(placedSound, (p, out) => {
 });
 /** G4.2: scrub-bite envelope and throttled fleck emitter (isolated from mound bursts & glints). */
 const scrubFeel = new ScrubFeel();
+const flowChain = new FlowChain();
 /** F5: last-bit remaining-patch glints and throttled brush-stroke foam emitter (zero allocations). */
 const lastBitGlints = new LastBitGlints();
 let dirtyBinsOffset = 0;
@@ -1529,6 +1531,8 @@ function syncPause(): void {
     input.releaseAll();
     inputRouter.releaseLatches();
     scrubFeel.reset();
+  flowChain.reset();
+  cabAudio.setFlowWarmth(0);
     lastBitGlints.reset();
     dirtyBinsOffset = 0;
     lastFoamStrokeSec = -Infinity;
@@ -2349,6 +2353,7 @@ function rebuildVictoryModel(): VictoryViewModel | null {
     true,
     activeControlNames(),
     true,
+    flowChain.longest,
   );
 }
 
@@ -2836,6 +2841,8 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     }
   }
   scrubFeel.reset();
+  flowChain.reset();
+  cabAudio.setFlowWarmth(0);
   lastBitGlints.reset();
   dirtyBinsOffset = 0;
   lastFoamStrokeSec = -Infinity;
@@ -3484,6 +3491,17 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
   audioStepScratch.headRight = stepCtx.headRight;
   audioStepScratch.bite = scrubFeel.bite;
   const newlyCleaned = cabAudio.afterStep(audioStepScratch);
+  // I3: quiet Flow brushing chain (never affects score; bubbles & warmth paused under Reduce Motion).
+  const flowEvent = flowChain.step(dt, newlyCleaned > 0);
+  if (!reducedMotion) {
+    if (flowEvent === 'grew') {
+      const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
+      stage.motes.bubblesAt(session.probePos.x, groundY, session.probePos.z, renderNowSec, Math.max(0.01, cab.metresPerUnit), 4);
+    }
+    cabAudio.setFlowWarmth(flowChain.warmth01);
+  } else {
+    cabAudio.setFlowWarmth(0);
+  }
   // G4.2: bite envelope + throttled biofilm flecks flung backward off the brush head.
   if (scrubFeel.step(dt, brushEligible, newlyCleaned, reducedMotion)) {
     const groundY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);

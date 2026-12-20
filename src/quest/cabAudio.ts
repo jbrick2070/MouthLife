@@ -43,6 +43,7 @@ export interface CabSound {
   setAppBackgrounded(backgrounded: boolean): void;
   setPaused(paused: boolean): void;
   setVoiceDucked?(ducked: boolean): void;
+  setMusicWarmth?(level: number): void;
   setAmbientMode(mode: AppMode): void;
   setWorldContext(worldId: string): void;
   setAcidTension(on: boolean): void;
@@ -572,6 +573,12 @@ export class CabAudioController {
       this.emitCue('germClose', approach.pan);
     }
     return newlyCleaned;
+  }
+
+  /** I3: Opens/closes the music filter gently with Flow warmth (0 when not live). */
+  setFlowWarmth(level: number): void {
+    const v = this.live ? Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0)) : 0;
+    this.sound.setMusicWarmth?.(v);
   }
 
   /** F5: Plays one distinct rising glass-harp chime when a dirty plaque patch finishes cleaning. */

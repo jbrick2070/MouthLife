@@ -122,6 +122,8 @@ export interface VictoryViewModel {
   sparkleSummary: string | null;
   newBest: boolean;
   upgradesText: string | null;
+  /** I3: longest quiet Flow brushing chain achieved this run (0 when none). */
+  longestFlow?: number;
   /** The 3 bottom buttons shown on every view: Main (Next city / Try Pulp Rescue / Try again), Replay, More. */
   buttons: VictoryButtonSpec[];
   /** The short list opened by More: Watch the flight again, All cities, Map Room / Back to Cab, Back. */
@@ -306,6 +308,7 @@ export function buildVictoryViewModel(
   canWatchFinale = false,
   controls: ControlNames = DEFAULT_CONTROL_NAMES,
   homeAvailable = false,
+  longestFlow = 0,
 ): VictoryViewModel {
   const { breakdown, mode, won } = report;
   const g = gradeDisplay(breakdown.grade, won, mode);
@@ -522,6 +525,7 @@ export function buildVictoryViewModel(
     sparkleSummary,
     newBest: report.newBest,
     upgradesText,
+    longestFlow: Math.max(0, Math.floor(longestFlow)),
     buttons,
     moreButtons,
   };

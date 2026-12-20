@@ -316,7 +316,8 @@ function drawDetailsView(
   g.strokeStyle = palette.shellBorder;
   g.stroke();
 
-  const statsLine = `${vrT('{0} Clean  •  {1}', vm.cleanText, vm.timeText)}  •  ${vm.ionsText}`;
+  const flowTail = (vm.longestFlow ?? 0) > 0 ? `  •  ${vrT('Flow {0}', vm.longestFlow ?? 0)}` : '';
+  const statsLine = `${vrT('{0} Clean  •  {1}', vm.cleanText, vm.timeText)}  •  ${vm.ionsText}${flowTail}`;
   if (vm.upgradesText) {
     const leftRect: UiRect = { x: stripX + 24, y: stripY + 10, w: Math.floor(stripW * 0.46), h: stripH - 20 };
     const rightRect: UiRect = {
@@ -436,6 +437,7 @@ export function victoryViewModelKey(vm: VictoryViewModel): string {
     vm.sparkleSummary,
     vm.newBest ? 1 : 0,
     vm.upgradesText ?? '',
+    vm.longestFlow ?? 0,
     pillarsKey,
     `${vm.lesson.badge}|${vm.lesson.meta}|${vm.lesson.title}|${vm.lesson.body}`,
     mainBtnsKey,

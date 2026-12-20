@@ -175,6 +175,8 @@ export class SoundEngine {
   private paused = false;
   /** True while the voice coach is speaking: music sits about 8 dB lower so the words stay clear. */
   private voiceDucked = false;
+  private musicWarmthActive = false;
+  private musicWarmthLevel = 0;
   private finaleDucked = false;
   private finaleBus: GainNode | null = null;
   private finaleVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
@@ -759,6 +761,18 @@ export class SoundEngine {
     this.applyPlaybackState();
   }
 
+  /**
+   * Gently opens/closes the music low-pass filter (0 = warm, 1 = open).
+   * Completely inert on callers that never invoke it (e.g. flat web edition).
+   */
+  setMusicWarmth(level: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(level) ? level : 0));
+    if (this.musicWarmthActive && Math.abs(clamped - this.musicWarmthLevel) < 0.01) return;
+    this.musicWarmthActive = true;
+    this.musicWarmthLevel = clamped;
+    this.applyPlaybackState();
+  }
+
   /** Sink the music while a city finale (or the ending) plays its own. */
   setFinaleDucked(ducked: boolean): void {
     if (ducked === this.finaleDucked) return;
@@ -928,11 +942,15 @@ export class SoundEngine {
     this.musicRevSend?.gain.setTargetAtTime(wetTarget, now, 0.12);
     this.musicDelSend?.gain.setTargetAtTime(wetTarget, now, 0.12);
     const nyquist = Math.max(4000, this.ctx.sampleRate * 0.5 - 200);
+    const openCutoff = Math.min(18000, nyquist);
+    const warmBase = this.musicWarmthActive
+      ? 4800 + (openCutoff - 4800) * Math.max(0, Math.min(1, this.musicWarmthLevel))
+      : openCutoff;
     const cutoff = this.paused
       ? 700
       : this.acidTension && this.seq.theme.id === 'world_3'
         ? 2400
-        : Math.min(18000, nyquist);
+        : warmBase;
     this.musicFilter.frequency.setTargetAtTime(cutoff, now, 0.15);
 
     // Bundled recording for this theme: it plays, and the synth only tracks chords for the SFX.
