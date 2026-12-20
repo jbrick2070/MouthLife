@@ -21,7 +21,7 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../rig';
 import { CAB_SKYLINE_PLACE } from './cabSkyline';
-import { horizonGlow } from './skyLook';
+import { horizonGlow, type CitySkyTime } from './skyLook';
 
 /**
  * The foot band's angular heights (degrees from the eye): it reaches .footBelow under the blocks' feet,
@@ -165,9 +165,13 @@ export interface HorizonHaze {
 }
 
 /** Builds the haze for a mounted city's cab skyline (or 3D street city), in the city's horizon glow. */
-export function buildHorizonHaze(skyline: { readonly footFaces: HazeSource['footFaces'] }, skyHorizonHex: number): HorizonHaze {
+export function buildHorizonHaze(
+  skyline: { readonly footFaces: HazeSource['footFaces'] },
+  skyHorizonHex: number,
+  time?: CitySkyTime,
+): HorizonHaze {
   const src: HazeSource = { footFaces: skyline.footFaces, baseY: CAB_SKYLINE_PLACE.baseY };
-  const glow = new THREE.Color(horizonGlow(skyHorizonHex));
+  const glow = new THREE.Color(horizonGlow(skyHorizonHex, time));
   const material = new THREE.ShaderMaterial({
     uniforms: { uGlow: { value: glow } },
     vertexShader: VERT,

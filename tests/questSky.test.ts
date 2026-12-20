@@ -10,6 +10,7 @@ import { FUTURE_CITY } from '../src/quest/testCity';
 import { buildCabSky, CAB_SKY_RADIUS, CAB_STAR_COUNT, SKY_ATLAS, skyArtItems } from '../src/quest/stage/cabSky';
 import {
   bearingDirection,
+  CITY_SKY_TIME,
   FEATURE_STARS,
   horizonGlow,
   hsl,
@@ -21,6 +22,7 @@ import {
   SKY_ZENITH,
   skyColourAt,
   skyStops,
+  skyTimeFor,
   STAR_DEG,
   STAR_PX,
   starPixels,
@@ -216,6 +218,10 @@ describe('cab sky objects (cabSky.ts)', () => {
     expect(sky.dome.material.defines).not.toHaveProperty('QUEST_MUSEUM');
     expect(sky.stars.visible && sky.art.visible).toBe(true);
     expect((sky.dome.material.uniforms.uHorizon.value as THREE.Color).getHex()).toBe(horizonGlow(neonAcidClockCartridge.palette.skyHorizonHex));
+    const tokyoTime = skyTimeFor(neonAcidClockCartridge.hostId);
+    sky.setMuseumGallery(false, neonAcidClockCartridge.palette.skyHorizonHex, tokyoTime);
+    expect((sky.dome.material.uniforms.uHorizon.value as THREE.Color).getHex()).toBe(horizonGlow(neonAcidClockCartridge.palette.skyHorizonHex, tokyoTime));
+    expect((sky.dome.material.uniforms.uZenith.value as THREE.Color).getHex()).toBe(tokyoTime!.zenithHex);
     sky.update(42, false);
     expect(sky.dome.material.uniforms.uTime.value).toBe(42);
     expect(sky.stars.material.uniforms.uTwinkle.value).toBe(0.15);
@@ -224,6 +230,31 @@ describe('cab sky objects (cabSky.ts)', () => {
     for (const m of [sky.dome.material, sky.stars.material, sky.art.material]) expect(m.uniforms.uTime.value).toBe(0);
     expect(sky.stars.material.uniforms.uTwinkle.value).toBe(0);
     expect(sky.art.material.uniforms.uTwinkle.value).toBe(0);
+  });
+
+  it('G3: gives each of the 5 host cities its own time of day, zenith lightness < 0.1, mid hue 182..202', () => {
+    expect(Object.keys(CITY_SKY_TIME).sort()).toEqual(['accra', 'new_orleans', 'orbit_aurora', 'tokyo', 'toronto']);
+    expect(skyTimeFor(undefined)).toBeUndefined();
+    for (const c of CITIES) {
+      const t = skyTimeFor(c.hostId);
+      if (c.id === 'future_city') {
+        expect(t).toBeUndefined();
+        continue;
+      }
+      expect(t, c.id).toBeDefined();
+      expect(hsl(t!.zenithHex).l, c.id).toBeLessThan(0.1);
+      const s = skyStops(c.palette.skyHorizonHex, t);
+      expect(s.mid).toBe(SKY_MID);
+      expect(hsl(s.mid).h).toBeGreaterThanOrEqual(MID_HUE.min);
+      expect(hsl(s.mid).h).toBeLessThanOrEqual(MID_HUE.max);
+      expect(s.zenith).toBe(t!.zenithHex);
+      expect(skyColourAt(c.palette.skyHorizonHex, 5, t)).not.toBe(0);
+      expect(skyStops(c.palette.skyHorizonHex).zenith).toBe(SKY_ZENITH);
+    }
+    expect(hsl(horizonGlow(neonAcidClockCartridge.palette.skyHorizonHex, skyTimeFor('tokyo'))).h).toBeGreaterThan(250);
+    const auroraH = hsl(horizonGlow(orbitalBiofilmDomeCartridge.palette.skyHorizonHex, skyTimeFor('orbit_aurora'))).h;
+    expect(auroraH).toBeGreaterThan(160);
+    expect(auroraH).toBeLessThan(200);
   });
 
   it('disposes everything it made', () => {

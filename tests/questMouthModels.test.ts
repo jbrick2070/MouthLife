@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
 import { decodeRideKit } from '../src/quest/finale/rideKit';
-import { archPieces, boardRect, buildMouthArch, buildWallTeeth, checkMouthKit, toothAt, wallTeeth } from '../src/quest/stage/mouthModels';
+import { ARCH_CONTACT, archPieces, boardRect, buildMouthArch, buildWallTeeth, checkMouthKit, plainGeometry, toothAt, wallTeeth } from '../src/quest/stage/mouthModels';
 import { QUEST_CROWN_FLAG } from '../src/quest/stage/streetShader';
 import { crescentSulcusCartridge } from '../src/worlds/crescentSulcusCartridge';
 import { fluorapatiteCoastCartridge } from '../src/worlds/fluorapatiteCoastCartridge';
@@ -55,5 +55,36 @@ describe('the 3D teeth and gums', () => {
 
   it('runs from incisors at the front to molars at the back', () => {
     expect([0, 0.4, 0.6, 1].map(toothAt)).toEqual(['tooth_incisor', 'tooth_canine', 'tooth_premolar', 'tooth_molar']);
+  });
+
+  it('G3: bakes arch contact darkening in color attribute and multiplies it after vTint.g > 0.5', () => {
+    const m = kit.get('tooth_molar')!.far;
+    const g = plainGeometry(m);
+    const col = g.getAttribute('color');
+    expect(col).toBeDefined();
+    expect(col.count).toBe(m.vertexCount);
+    let minAo = Infinity;
+    let maxAo = -Infinity;
+    for (let i = 0; i < col.count; i++) {
+      const v = col.getX(i);
+      minAo = Math.min(minAo, v);
+      maxAo = Math.max(maxAo, v);
+      expect(v).toBeCloseTo(col.getY(i), 6);
+      expect(v).toBeCloseTo(col.getZ(i), 6);
+    }
+    expect(minAo).toBeGreaterThanOrEqual(ARCH_CONTACT.contactFloor * ARCH_CONTACT.betweenTeethFloor - 0.01);
+    expect(minAo).toBeLessThan(0.8);
+    expect(maxAo).toBeGreaterThan(0.95);
+    g.dispose();
+
+    const arch = buildMouthArch(plaqueCityCartridge, kit);
+    const mat = arch.mesh.material as unknown as { fragmentShader: string; vertexShader: string };
+    expect(mat.vertexShader).toContain('attribute vec3 color;');
+    expect(mat.vertexShader).toContain('vContact = color.r;');
+    const branchAt = mat.fragmentShader.indexOf('if (vTint.g > 0.5)');
+    const mulAt = mat.fragmentShader.indexOf('col *= vContact;');
+    expect(branchAt).toBeGreaterThan(0);
+    expect(mulAt).toBeGreaterThan(branchAt);
+    arch.dispose();
   });
 });

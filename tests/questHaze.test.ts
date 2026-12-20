@@ -4,7 +4,7 @@ import { skylinePropAnchors } from '../src/config/citySkylineGeometry';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
 import { buildHorizonHaze, footColumns, HAZE, HAZE_MAX_COLUMN_DEG, HAZE_ROW_ALPHA, hazeStrips, type HazeStrip } from '../src/quest/stage/horizonHaze';
-import { horizonGlow } from '../src/quest/stage/skyLook';
+import { horizonGlow, skyTimeFor } from '../src/quest/stage/skyLook';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -243,12 +243,19 @@ describe('horizon haze: the mesh', () => {
     haze.dispose();
   });
 
-  it('glows in the city’s horizon colour, with no district uniforms left', () => {
+  it('glows in the city’s horizon colour, with no district uniforms left, and matches sky time of day (G3)', () => {
     const haze = buildHorizonHaze(sky, TORONTO.palette.skyHorizonHex);
     const u = haze.mesh.material.uniforms;
     expect((u.uGlow.value as THREE.Color).getHex()).toBe(new THREE.Color(horizonGlow(TORONTO.palette.skyHorizonHex)).getHex());
     expect(Object.keys(u)).toEqual(['uGlow']);
     haze.dispose();
+
+    const t = skyTimeFor(TORONTO.hostId);
+    const timed = buildHorizonHaze(sky, TORONTO.palette.skyHorizonHex, t);
+    expect((timed.mesh.material.uniforms.uGlow.value as THREE.Color).getHex()).toBe(
+      new THREE.Color(horizonGlow(TORONTO.palette.skyHorizonHex, t)).getHex(),
+    );
+    timed.dispose();
   });
 
   it('disposes its geometry and material and leaves its parent', () => {

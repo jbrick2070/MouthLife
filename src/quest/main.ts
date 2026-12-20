@@ -204,7 +204,7 @@ import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
-import { skyColourAt } from './stage/skyLook';
+import { skyColourAt, skyTimeFor } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
@@ -2645,7 +2645,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   input.resetTightSpace(cab.tightSpace.reset(session.probePos));
   syncLookControl(city.cartridge.id);
   shell.setCity(city.museumMode ? MUSEUM_GALLERY_SKY.cabTintHex : city.cartridge.palette.skyHorizonHex);
-  cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex);
+  cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
   cab.heading = startHeadingFor(city.cartridge);
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
@@ -5603,7 +5603,8 @@ if (TEST_HOOKS) {
       for (let o: THREE.Object3D | null = world.sky.parent; o; o = o.parent) if (!o.visible) shown = tableShown = false;
       // The gradient's own colours (skyLook.ts, ribbon left out) for this city at a few elevations.
       const hex = stage.city?.cartridge.palette.skyHorizonHex ?? 0x14304a;
-      const expected = [0, 4, 5, 25, 30, 60].map((el) => ({ el, hex: skyColourAt(hex, el) }));
+      const skyTime = skyTimeFor(stage.city?.cartridge.hostId);
+      const expected = [0, 4, 5, 25, 30, 60].map((el) => ({ el, hex: skyColourAt(hex, el, skyTime) }));
       const atlasUploaded = (renderer.properties.get(cabSky.atlas) as { __webglInit?: boolean }).__webglInit === true;
       return { shown, tableShown, yaw: cabSky.group.rotation.y, horizon, expected, atlasUploaded, art, eyes };
     },

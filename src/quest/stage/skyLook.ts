@@ -47,22 +47,43 @@ export const SKY_WARM = 0xffa868;
 /** The horizon glow's lightness floor and lift, and how far it leans warm. */
 export const HORIZON_GLOW = { minLightness: 0.3, lift: 0.08, warm: 0.14 } as const;
 
+/** G3: per-city time of day (VR-only). Every zenith stays under lightness 0.1; mid stays SKY_MID (hue 182..202). */
+export interface CitySkyTime {
+  readonly horizonWarm: number;
+  readonly zenithHex: number;
+  readonly sunHex: number;
+}
+
+/** G3: sunrise, lamplight, neon dusk, sea sun, and Earthlight keyed by `cartridge.hostId`. */
+export const CITY_SKY_TIME: Readonly<Record<string, CitySkyTime>> = {
+  toronto: { horizonWarm: 0.22, zenithHex: 0x050c24, sunHex: 0xffc68a },
+  new_orleans: { horizonWarm: 0.28, zenithHex: 0x080a1c, sunHex: 0xffb86c },
+  tokyo: { horizonWarm: 0.1, zenithHex: 0x0b061d, sunHex: 0xd8a8ff },
+  accra: { horizonWarm: 0.24, zenithHex: 0x040f22, sunHex: 0xffe09c },
+  orbit_aurora: { horizonWarm: 0.06, zenithHex: 0x020718, sunHex: 0x8ae8ff },
+};
+
+/** Looks up the VR time-of-day preset for a city host id (undefined falls back to today's default). */
+export function skyTimeFor(hostId: string | undefined): CitySkyTime | undefined {
+  return hostId ? CITY_SKY_TIME[hostId] : undefined;
+}
+
 /**
  * The horizon's glow for a city (sRGB hex): the cartridge's own sky horizon colour, its hue kept, lifted
  * to at least HORIZON_GLOW.minLightness (plus the lift), and leaned a little toward a warm light, so the
  * horizon is always the brightest part of the sky and each city's has its own colour.
  */
-export function horizonGlow(skyHorizonHex: number): number {
+export function horizonGlow(skyHorizonHex: number, time?: CitySkyTime): number {
   const { h, s, l } = hsl(skyHorizonHex);
   const lit = toRgb(fromHsl(h, Math.min(1, s * 1.1), Math.min(0.62, Math.max(HORIZON_GLOW.minLightness, l) + HORIZON_GLOW.lift)));
   const w = toRgb(SKY_WARM);
-  const k = HORIZON_GLOW.warm;
+  const k = time ? time.horizonWarm : HORIZON_GLOW.warm;
   return toHex({ r: lit.r + (w.r - lit.r) * k, g: lit.g + (w.g - lit.g) * k, b: lit.b + (w.b - lit.b) * k });
 }
 
 /** The cab sky's three stops for a city (sRGB hex), bottom to top. */
-export function skyStops(skyHorizonHex: number): { horizon: number; mid: number; zenith: number } {
-  return { horizon: horizonGlow(skyHorizonHex), mid: SKY_MID, zenith: SKY_ZENITH };
+export function skyStops(skyHorizonHex: number, time?: CitySkyTime): { horizon: number; mid: number; zenith: number } {
+  return { horizon: horizonGlow(skyHorizonHex, time), mid: SKY_MID, zenith: time ? time.zenithHex : SKY_ZENITH };
 }
 
 /**
@@ -77,8 +98,8 @@ const smooth = (a: number, b: number, x: number) => {
 };
 
 /** The gradient's colour (sRGB hex) at an elevation (degrees), as the shader blends it (ribbon left out). */
-export function skyColourAt(skyHorizonHex: number, elevationDeg: number): number {
-  const s = skyStops(skyHorizonHex);
+export function skyColourAt(skyHorizonHex: number, elevationDeg: number, time?: CitySkyTime): number {
+  const s = skyStops(skyHorizonHex, time);
   const y = Math.sin((elevationDeg * Math.PI) / 180);
   const lin = (hex: number) => {
     const c = toRgb(hex);

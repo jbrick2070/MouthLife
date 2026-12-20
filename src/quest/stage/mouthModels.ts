@@ -213,13 +213,17 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
 
 // ---------------------------------------------------------------- the arch, drawn
 
+export const ARCH_CONTACT = { contactFloor: 0.62, betweenTeethFloor: 0.75 } as const;
+
 const ARCH_VERT = /* glsl */ `
   #include <common>
   #include <batching_pars_vertex>
+  attribute vec3 color;
   varying vec3 vPos;
   varying vec3 vNor;
   varying vec3 vTint;
   varying float vUp;
+  varying float vContact;
   void main() {
     #include <batching_vertex>
     mat3 turn = mat3(batchingMatrix);
@@ -228,6 +232,7 @@ const ARCH_VERT = /* glsl */ `
     vPos = p.xyz;
     vNor = mat3(modelMatrix) * (turn * (normal / vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]))));
     vUp = position.y;
+    vContact = color.r;
     gl_Position = projectionMatrix * viewMatrix * p;
   }
 `;
@@ -241,6 +246,7 @@ const ARCH_FRAG = /* glsl */ `
   varying vec3 vNor;
   varying vec3 vTint;
   varying float vUp;
+  varying float vContact;
   void main() {
     vec3 n = normalize(vNor);
     vec3 toEye = cameraPosition - vPos;
@@ -261,6 +267,8 @@ const ARCH_FRAG = /* glsl */ `
       col += mix(uHorizon, uSky, smoothstep(-0.2, 0.6, r.y)) * rim * 0.6;
       col += vec3(1.0, 0.95, 0.93) * (smoothstep(0.90, 0.96, shine) * 0.42 + pow(shine, 10.0) * 0.14);
     }
+    // G3: multiply contact darkening AFTER vTint.g > 0.5 so dark teeth never turn into gum.
+    col *= vContact;
     col = mix(col, uHorizon, 1.0 - exp(-away * uFar));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -278,10 +286,29 @@ export interface MouthArch {
   dispose(): void;
 }
 
-function plainGeometry(m: PropMesh): THREE.BufferGeometry {
+function smooth01(e0: number, e1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+}
+
+/** G3: arch geometry with baked per-vertex contact darkening (base meets gum, sides between teeth). */
+export function plainGeometry(m: PropMesh): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+  const ySpan = Math.max(1e-4, m.max[1] - m.min[1]);
+  const cols = new Float32Array(m.vertexCount * 3);
+  for (let i = 0; i < m.vertexCount; i++) {
+    const yNorm = Math.max(0, Math.min(1, (m.positions[i * 3 + 1] - m.min[1]) / ySpan));
+    const baseAo = ARCH_CONTACT.contactFloor + (1 - ARCH_CONTACT.contactFloor) * smooth01(0, 0.32, yNorm);
+    const side = Math.abs(m.normals[i * 3]);
+    const sideAo = 1 - (1 - ARCH_CONTACT.betweenTeethFloor) * smooth01(0.45, 0.92, side);
+    const ao = baseAo * sideAo;
+    cols[i * 3] = ao;
+    cols[i * 3 + 1] = ao;
+    cols[i * 3 + 2] = ao;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
   g.setIndex(new THREE.BufferAttribute(m.indices, 1));
   return g;
 }

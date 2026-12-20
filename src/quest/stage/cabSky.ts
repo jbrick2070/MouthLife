@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { fivePointStar } from '../cockpit/fivePointStar';
 import { MUSEUM_GALLERY_SKY } from './museumGallery';
 import { setMuseumDefine } from './streetShader';
-import { bearingDirection, FEATURE_STARS, MOON, RIBBON, SKY_BANDS, skyStops, STAR_DEG, STAR_PX, twinkleAmplitude } from './skyLook';
+import { bearingDirection, FEATURE_STARS, MOON, RIBBON, SKY_BANDS, skyStops, STAR_DEG, STAR_PX, twinkleAmplitude, type CitySkyTime } from './skyLook';
 
 /** Sizes in the sky group's own units (it is scaled with the made world's sky). */
 export const CAB_SKY_RADIUS = { dome: 40, stars: 38, art: 36 } as const;
@@ -226,7 +226,7 @@ export interface CabSky {
   art: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   atlas: THREE.CanvasTexture;
   /** Switches the cab sky between night-city and quiet deep-navy Museum Gallery dome (0 new programs). */
-  setMuseumGallery(on: boolean, skyHorizonHex: number): void;
+  setMuseumGallery(on: boolean, skyHorizonHex: number, time?: CitySkyTime): void;
   /** Turns the sky to city bearings against the cab's yaw (the rig's yaw about +y). */
   setYaw(rigYaw: number): void;
   /** The clocks: the ribbon's drift and the twinkles (still, and no twinkle, under Reduce Motion). */
@@ -343,9 +343,9 @@ export function buildCabSky(makeCanvas: (w: number, h: number) => HTMLCanvasElem
     stars,
     art,
     atlas,
-    setMuseumGallery(on, skyHorizonHex) {
+    setMuseumGallery(on, skyHorizonHex, time) {
       if (!on) {
-        const s = skyStops(skyHorizonHex);
+        const s = skyStops(skyHorizonHex, time);
         (domeMat.uniforms.uHorizon.value as THREE.Color).setHex(s.horizon);
         (domeMat.uniforms.uMid.value as THREE.Color).setHex(s.mid);
         (domeMat.uniforms.uZenith.value as THREE.Color).setHex(s.zenith);

@@ -39,6 +39,7 @@ import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
+import { skyTimeFor } from './skyLook';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
@@ -490,7 +491,7 @@ export class QuestStage {
       newGlow.mesh.userData[NO_SUN_SHADOW] = true;
       newGlow.mesh.frustumCulled = false;
 
-      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex);
+      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
       newHaze.mesh.userData[NO_SUN_SHADOW] = true;
       newHaze.mesh.renderOrder = -0.5;
       newHaze.mesh.frustumCulled = false;
@@ -615,7 +616,7 @@ export class QuestStage {
     skyGlow.mesh.userData[NO_SUN_SHADOW] = true;
     if (museumMode) skyGlow.mesh.visible = false;
     stage.group.add(skyGlow.mesh);
-    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex);
+    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex, skyTimeFor(cartridge.hostId));
     owned.push(haze);
     haze.mesh.userData[NO_SUN_SHADOW] = true;
     // The far haze before the beams and the cab's halos (all blended, none writing depth).

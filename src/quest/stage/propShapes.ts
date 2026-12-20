@@ -34,8 +34,8 @@ function uvAttribute(uvs: Float32Array | null, count: number): THREE.BufferAttri
 }
 
 /** The foot darkening: the lowest FOOT_M (metres, at the shape's own size) shade down to FOOT_SHADE. */
-export const FOOT_M = 0.3;
-export const FOOT_SHADE = 0.68;
+export const FOOT_M = 0.36;
+export const FOOT_SHADE = 0.62;
 
 /** A colour's foot darkening for a vertex at local height y (metres at its placed size). */
 export function footShade(yM: number): number {
