@@ -12375,9 +12375,19 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0);
     });
     await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle' && window.__MOUTHLIFE_QUEST__?.cityId === 'world_2', null, `${label}: back in city after flight`, 8000);
-    await xrFrames(page, 30);
+    await page.waitForTimeout(900);
+    await xrFrames(page, 10);
     await press(page, 'left', 'y-button');
-    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.view === 'table' && window.__MOUTHLIFE_QUEST__?.mapSwitch?.phase === 'idle', null, `${label}: switches to table view`, 8000);
+    const switchedToTable = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.view === 'table' && window.__MOUTHLIFE_QUEST__?.mapSwitch?.phase === 'idle', null, `${label}: switches to table view`, 8000);
+    if (!switchedToTable) {
+      const diag = await q2(page, () => ({
+        view: window.__MOUTHLIFE_QUEST__?.view,
+        mapSwitch: window.__MOUTHLIFE_QUEST__?.mapSwitch,
+        card: window.__MOUTHLIFE_QUEST__?.finale?.card,
+        modality: window.__MOUTHLIFE_QUEST__?.handsState?.modality,
+      }));
+      console.log(`      ${label}: table switch diag ${JSON.stringify(diag)}`);
+    }
     await q2(page, () => {
       const d = window.__MOUTHLIFE_IWER__;
       d.primaryInputMode = 'hand';
@@ -12597,23 +12607,32 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
       });
       const paused = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale?.card === 'pause', null, `${label}: Pause opened`, 6000);
       await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 0));
-      if (!paused) return false;
-      await page.waitForTimeout(350);
-      const idx = await q2(page, () => {
-        const btns = window.__MOUTHLIFE_QUEST__.finale.buttons ?? [];
-        return btns.findIndex((b) => String(b).toLowerCase().includes('home'));
-      });
-      if (idx < 0) return false;
-      for (let step = 0; step < idx; step++) {
+      if (!paused) return { ok: false, reason: 'pause not opened' };
+      await page.waitForTimeout(400);
+      const info = await q2(page, () => ({
+        buttons: window.__MOUTHLIFE_QUEST__.finale.buttons ?? [],
+        selected: window.__MOUTHLIFE_QUEST__.finale.selected,
+        card: window.__MOUTHLIFE_QUEST__.finale.card,
+      }));
+      const idx = info.buttons.findIndex((b) => String(b).toLowerCase().includes('home'));
+      if (idx < 0) return { ok: false, reason: 'no home button', info };
+      let sel = info.selected;
+      for (let step = 0; step < info.buttons.length + 2 && sel !== idx; step++) {
+        const prev = sel;
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 1));
-        await xrFrames(page, 5);
+        await until(
+          async () => (await q2(page, () => window.__MOUTHLIFE_QUEST__.finale.selected)) !== prev,
+          600,
+        );
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 0));
-        await xrFrames(page, 4);
+        await xrFrames(page, 6);
+        sel = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale.selected);
       }
       await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1));
       await xrFrames(page, 4);
       await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0));
-      return waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Pause -> Home`, 6000);
+      const ok = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Pause -> Home`, 6000);
+      return ok ? { ok: true } : { ok: false, reason: 'home not active after A', idx, sel, buttons: info.buttons };
     };
 
     // Reach every city via controller ray+trigger and return via Pause -> Home.
@@ -12633,9 +12652,9 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
         `${label}: travel to ${cid}`,
         8000,
       );
-      reached.push({ cid, ok: arrived });
       await xrFrames(page, 6);
-      await openHomeFromPause();
+      const backRes = await openHomeFromPause();
+      reached.push({ cid, ok: arrived && backRes.ok, ...(backRes.ok ? {} : { back: backRes }) });
     }
     check(
       `${label}: every city (5 campaign + pulp_rescue) reachable by controller ray and returns via Pause -> Home`,
@@ -12681,7 +12700,7 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
     for (let i = 0; i < 10; i++) {
       const toHome = await openHomeFromPause();
       const back = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.buttons.travel);
-      if (!toHome || !back) {
+      if (!toHome.ok || !back) {
         tripsOk = false;
         break;
       }

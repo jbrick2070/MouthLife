@@ -381,21 +381,26 @@ export class HomeWorld {
     this.worldPinsScratch = this.pins.map((p) => ({ ...p, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } }));
     this.selectedIdx = 0;
 
-    // 1. Quiet orbital backdrop dome (hidden in passthrough).
+    // Match gameplayScene's light signature (1 dir + 1 hemi, zero intensity) so Three.js r174
+    // reuses the exact same cached shader programs (0 new programs for Home).
+    scene.add(new THREE.DirectionalLight(0xffffff, 0));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 0));
+
+    // 1. Quiet orbital backdrop dome (hidden in passthrough; matches prewarm 1,135170).
     const domeGeo = new THREE.SphereGeometry(40, 24, 16);
-    const domeMat = new THREE.MeshBasicMaterial({ color: 0x050b18, side: THREE.BackSide, fog: false, toneMapped: false });
+    const domeMat = new THREE.MeshBasicMaterial({ color: 0x050b18, side: THREE.BackSide, fog: false });
     const dome = new THREE.Mesh(domeGeo, domeMat);
     dome.name = 'quest-home-dome';
     this.roomGroup.add(dome);
     this.ownedGeos.push(domeGeo);
     this.ownedMats.push(domeMat);
 
-    // 2. Reachable painted Earth globe (same MeshBasicMaterial+map program as WorldPanel).
+    // 2. Reachable painted Earth globe (matches WorldPanel's uv 1,0 program).
     const globeGeo = new THREE.SphereGeometry(radius, 36, 24);
     const globeCanvas = makePaintedGlobeCanvas();
     const globeTex = new THREE.CanvasTexture(globeCanvas);
     globeTex.colorSpace = THREE.SRGBColorSpace;
-    const globeMat = new THREE.MeshBasicMaterial({ map: globeTex, fog: false, toneMapped: false });
+    const globeMat = new THREE.MeshBasicMaterial({ map: globeTex, transparent: true, fog: false, toneMapped: false });
     const globeMesh = new THREE.Mesh(globeGeo, globeMat);
     globeMesh.name = 'quest-home-earth';
     this.globePivot.add(globeMesh);
@@ -413,7 +418,7 @@ export class HomeWorld {
       if (this.pins[i].kind === 'earth') this.earthPinIndices.push(i);
     }
     if (this.earthPinIndices.length > 0) {
-      const earthPinMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
+      const earthPinMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
       const inst = new THREE.InstancedMesh(pinGeo, earthPinMat, this.earthPinIndices.length);
       inst.name = 'quest-home-earth-pins';
       for (let k = 0; k < this.earthPinIndices.length; k++) {
@@ -440,7 +445,6 @@ export class HomeWorld {
       const mat = new THREE.MeshBasicMaterial({
         color: Number.isFinite(hex) ? hex : 0x38bdf8,
         fog: false,
-        toneMapped: false,
       });
       const geo = p.kind === 'station' ? stationGeo : rescueGeo;
       const mesh = new THREE.Mesh(geo, mat);
@@ -468,7 +472,7 @@ export class HomeWorld {
 
     const cusps = sparkleLit(this.deps.getFinishes());
     const cuspGeo = new THREE.SphereGeometry(0.013, 12, 10);
-    const cuspMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
+    const cuspMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
     const cuspInst = new THREE.InstancedMesh(cuspGeo, cuspMat, CAMPAIGN_PIECES);
     cuspInst.name = 'quest-home-cusp-lamps';
     this.ownedGeos.push(cuspGeo);
