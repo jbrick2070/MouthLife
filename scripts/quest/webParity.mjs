@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-const BASE = arg('--base', 'dcbe683b');
+const BASE = arg('--base', '64f1a0c3');
 const INDEX_BASE = arg('--index-base', BASE);
 
 /**

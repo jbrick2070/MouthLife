@@ -12626,8 +12626,24 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       }, Buffer.from(png).toString('base64'));
     };
 
-    const captureMoment = async (trigger, durationMs, checkCityProgs = true, maxGapSec = 0.35) => {
+    const captureMoment = async (trigger, durationMs, checkCityProgs = true, allowOneGapSec = 0.35) => {
       const durationSec = Math.max(1.1, durationMs / 1000);
+      // Warm up 2D readback BEFORE invoking trigger() so tick 0 right after trigger() captures onset with no dropped frame.
+      await page.evaluate(() => {
+        const off = document.createElement('canvas');
+        off.width = 160;
+        off.height = 96;
+        const g2d = off.getContext('2d', { willReadFrequently: true });
+        const canvas = document.querySelector('canvas[data-engine]') || document.querySelector('canvas');
+        if (canvas && g2d) {
+          try {
+            g2d.drawImage(canvas, 0, 0, 160, 96);
+            g2d.getImageData(0, 0, 1, 1);
+          } catch {
+            /* ignore warmup readback errors */
+          }
+        }
+      });
       // Start capture BEFORE invoking trigger() so the entire onset is included.
       const capPromise = page.evaluate(
         ({ checkProgs, durSec }) =>
@@ -12640,7 +12656,6 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
             let maxTris = 0;
             let maxProgs = 0;
             let minMeanLum = Infinity;
-            let warmed = false;
             let startMs = null;
             const off = document.createElement('canvas');
             off.width = W;
@@ -12654,19 +12669,6 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
               document.querySelector('canvas[data-engine]') ||
               document.querySelector('canvas');
             const tick = (nowMs) => {
-              if (!warmed) {
-                warmed = true;
-                if (canvas && g2d) {
-                  try {
-                    g2d.drawImage(canvas, 0, 0, W, H);
-                    g2d.getImageData(0, 0, 1, 1);
-                  } catch {
-                    /* ignore warmup readback errors */
-                  }
-                }
-                requestAnimationFrame(tick);
-                return;
-              }
               if (startMs === null) startMs = nowMs;
               const elapsedSec = (nowMs - startMs) / 1000;
               const q = window.__MOUTHLIFE_QUEST__;
@@ -12717,33 +12719,8 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         { checkProgs: checkCityProgs, durSec: durationSec },
       );
       await trigger();
-      const captured = await capPromise;
-      let { samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum } = captured;
-      // If canvas readback returned blank (no preserveDrawingBuffer outside XR turn), fall back to screenshot samples.
-      if (samples.length < 12 || !Number.isFinite(minMeanLum) || minMeanLum <= 2.0) {
-        samples = [];
-        visualTimes = [];
-        minMeanLum = Infinity;
-        await trigger();
-        const fallbackStartMs = performance.now();
-        for (let k = 0; k < 12; k++) {
-          await xrFrames(page, 1);
-          const snap = await q2(page, () => ({
-            b: window.__MOUTHLIFE_QUEST__.drawBudget,
-            stage: window.__MOUTHLIFE_QUEST__.finale?.stage ?? 'idle',
-          }));
-          maxCalls = Math.max(maxCalls, snap.b.calls);
-          maxTris = Math.max(maxTris, snap.b.triangles);
-          if (checkCityProgs && snap.stage === 'idle') maxProgs = Math.max(maxProgs, snap.b.programs);
-          const g = await sampleGrid();
-          if (g) {
-            minMeanLum = Math.min(minMeanLum, g.reduce((a, b) => a + b, 0) / g.length);
-            samples.push(g);
-            visualTimes.push((performance.now() - fallbackStartMs) / 1000);
-          }
-        }
-      }
-      const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1, 12, 0.165, maxGapSec);
+      const { samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum } = await capPromise;
+      const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1, 12, 0.165, 0.35, allowOneGapSec);
       const revPerSec = worstRev;
       const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
       const nonBlank = Number.isFinite(minMeanLum) && minMeanLum > 2.0;
@@ -12758,8 +12735,8 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       check(`${label}: ${name} stays within budget and < 3 reversals/s`, r.ok, JSON.stringify(r.detail));
     };
 
-    // 1. Dye Scan (full 1.6 s effect duration)
-    await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 1600);
+    // 1. Dye Scan (full 4.0 s window covers the entire 3.8 s dye tint)
+    await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 4000);
     // 2. Surge (full meter + B)
     await measureMoment('surge', async () => {
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));

@@ -170,10 +170,24 @@ describe('Astra Batch C regression tests', () => {
     const hz120 = Array.from({ length: 121 }, (_, i) => i / 120);
     expect(maxReversalsInWindow(hz120.map(() => [50]), hz120, 1).adequateSampling).toBe(true);
 
+    // #29C: allowOneGapSec=0.75 accepts ONE 0.55 s load-frame gap, but rejects TWO 0.50 s gaps.
+    const oneGap = [0];
+    for (let i = 1; i < 14; i++) oneGap.push(oneGap[i - 1] + (i === 2 ? 0.55 : 0.11));
+    expect(maxReversalsInWindow(oneGap.map(() => [50]), oneGap, 1, 12, 0.165, 0.35, 0.75).adequateSampling).toBe(true);
+    expect(maxReversalsInWindow(oneGap.map(() => [50]), oneGap, 1, 12, 0.165, 0.35, 0.35).adequateSampling).toBe(false);
+    const twoGaps = [0];
+    for (let i = 1; i < 14; i++) twoGaps.push(twoGaps[i - 1] + (i === 2 || i === 8 ? 0.50 : 0.11));
+    expect(maxReversalsInWindow(twoGaps.map(() => [50]), twoGaps, 1, 12, 0.165, 0.35, 0.75).adequateSampling).toBe(false);
+
     const smoke = readFileSync(join(process.cwd(), 'scripts/quest/smoke.mjs'), 'utf8');
     expect(smoke).toContain('if (Number.isInteger(pid) && pid > 0)');
     expect(smoke).toContain("process.on('exit', () => { void server.stop(); });");
-    expect(smoke).toContain('visualTimes.push((performance.now() - fallbackStartMs) / 1000);');
+    expect(smoke).toContain("await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 4000);");
+    expect(smoke).toContain('maxReversalsInWindow(samples, visualTimes, 1, 12, 0.165, 0.35, allowOneGapSec)');
+    const capIdx = smoke.indexOf('const captureMoment = async');
+    const capBody = smoke.slice(capIdx, smoke.indexOf('const measureMoment = async', capIdx));
+    expect(capBody).not.toContain('if (!warmed)');
+    expect(capBody).not.toContain('fallbackStartMs');
     expect(smoke).toContain('sealFixture(0, true, true)');
 
     const pagesCheck = readFileSync(join(process.cwd(), 'scripts/quest/pagesCheck.mjs'), 'utf8');
