@@ -9,8 +9,8 @@ import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
 import type { SharedRideKit } from '../finale/rideKit';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
 
-/** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees). */
-export type CabCitySpot = readonly [model: string, x: number, z: number, size: number, turn?: number];
+/** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees), optional authored district. */
+export type CabCitySpot = readonly [model: string, x: number, z: number, size: number, turn?: number, district?: number];
 
 /**
  * Hand-placed city skylines for all five campaign hosts (Pulp Rescue shares Toronto and shifts x by
@@ -20,12 +20,12 @@ export type CabCitySpot = readonly [model: string, x: number, z: number, size: n
  */
 export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
   toronto: [
-    ['cn_tower', 22.5, -41, 58, 20],
+    ['cn_tower', 22, -41, 58, 20, 1],
     ['stadium', 28, -17, 25],
     ['city_hall', 68, -33, 26],
     ['bank_tower', 4, -30, 40],
     ['glass_tower', -22, -20, 30, 10],
-    ['brick_tower', 46, -50, 38],
+    ['brick_tower', 46, -50, 38, 0, 1],
     ['bank_tower', 90, -26, 44, -10],
     ['brick_tower', 108, -20, 28, -15],
     ['glass_tower', 126, -26, 36, -20],
@@ -34,7 +34,7 @@ export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
     ['row_house', 7, -14, 13],
     ['row_house', 45.5, -29.5, 13],
     ['row_house', 73, -15, 12],
-    ['glass_tower', 22.5, -62, 42],
+    ['glass_tower', 22, -62, 42, 0, 1],
   ],
   new_orleans: [
     ['no_cathedral', 30, -28, 38],
@@ -217,8 +217,10 @@ export function assignCityDials(
   const byDistrict = new Map<number, Array<{ spotIndex: number; x: number }>>();
   for (let i = 0; i < spots.length; i++) {
     const x = spots[i][1] + xShift;
-    const rawD = skylineDistrictIndex(cartridge.districts, x);
-    const d = Math.max(0, Math.min(CAB_CITY_MAX_DISTRICTS - 1, rawD));
+    const authoredD = spots[i][5];
+    const rawD = authoredD !== undefined ? authoredD : skylineDistrictIndex(cartridge.districts, x);
+    const maxD = Math.max(0, Math.min(CAB_CITY_MAX_DISTRICTS, cartridge.districts.length) - 1);
+    const d = Math.max(0, Math.min(maxD, rawD));
     let arr = byDistrict.get(d);
     if (!arr) {
       arr = [];
