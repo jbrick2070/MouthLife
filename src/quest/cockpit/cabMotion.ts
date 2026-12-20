@@ -24,9 +24,9 @@ export interface XZ {
 
 /** A knock-back that carries the seat further than this (metres) blinks instead of sliding. */
 export const KNOCK_BLINK_M = 1.5;
-/** How long the view takes to close and to open for a blink, seconds. */
+/** How long the view takes to close and to open for a blink, seconds (0.34 s total stays under 3 Hz). */
 export const BLINK_CLOSE_SEC = 0.09;
-export const BLINK_OPEN_SEC = 0.15;
+export const BLINK_OPEN_SEC = 0.25;
 
 export type BlinkPhase = 'open' | 'closing' | 'closed' | 'opening';
 export type BlinkReason = 'zip' | 'knock';

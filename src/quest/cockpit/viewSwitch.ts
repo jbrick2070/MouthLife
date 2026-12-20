@@ -4,8 +4,8 @@
 
 import type { View } from '../input/QuestInput';
 
-/** The fade out (and in again) around a view switch, seconds. */
-export const MAP_FADE_SEC = 0.15;
+/** The fade out (and in again) around a view switch, seconds (0.34 s round-trip stays under 3 Hz). */
+export const MAP_FADE_SEC = 0.17;
 
 /** The view a city starts in: the cab, or the table under Reduce Motion or in passthrough (until Q6). */
 export function startView(reducedMotion: boolean, passthrough: boolean): View {
