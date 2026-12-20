@@ -156,6 +156,7 @@ import {
   type VictoryViewModel,
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
+import { PlaceSession } from './places/PlaceSession';
 import { RIDE_COMFORT } from './finale/ridePath';
 import { keepForOffline, OFFLINE_TEXT, type OfflineState } from './offline';
 import { countAlloc, startAllocProbe, stopAllocProbe, type AllocProbeResult } from './allocCount';
@@ -362,6 +363,8 @@ export interface QuestTestHook {
   winRun(): void;
   /** The ending: its stage, its part, the flight's state, and the open card's buttons and highlight. */
   readonly finale: FinaleSession['progress'] & { waiting: boolean; speed: number | null; paused: boolean; card: string; selected: number; buttons: string[] };
+  /** H1 test only: world-space centre of a visible flight plaque pill ('views' | 'skip'). */
+  flightPlaquePillForTest?(id: 'views' | 'skip'): { x: number; y: number; z: number } | null;
   /** Test only: leaves the floss filament out of the picture (to see exactly which pixels it covers). */
   hideFloss(on: boolean): void;
   /** Test only: leaves the vignette and fade overlay out of the picture (its state still updates), to see exactly what it darkens. */
@@ -1017,6 +1020,9 @@ const finaleStepCtxScratch: FinaleStepContext = {
   xHeld: false,
   aHeld: false,
   ray: null,
+  secondaryRay: null,
+  handMode: false,
+  handPinchHeld: false,
 };
 const stageFrameScratch: StageFrame = {
   nowSec: 0,
@@ -1830,6 +1836,14 @@ const seatEyeXZScratch = { x: 0, z: 0 };
 const cabCamera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.05, FAR_CAB_M);
 cabFrame.add(cabCamera);
 const viewSwitch = new ViewSwitch('table');
+const placeSession = new PlaceSession({
+  gameplayScene: scene,
+  rig,
+  room,
+  cabFrame,
+  comfortOverlay: shell.overlay,
+  xrCamera,
+});
 const finaleSession = new FinaleSession({
   renderer,
   gameplayScene: scene,
@@ -1838,6 +1852,7 @@ const finaleSession = new FinaleSession({
   cabFrame,
   comfortOverlay: shell.overlay,
   xrCamera,
+  place: placeSession,
   overlayCard,
   soundEngine,
   cabAudio,
@@ -3876,7 +3891,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.tool, XR_BUTTON.trigger) ||
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
+      const inHands = handsActiveIn(routed);
+      finaleStepCtxScratch.handMode = inHands;
+      finaleStepCtxScratch.handPinchHeld = inHands && routed.handSelect;
       finaleStepCtxScratch.ray = routed.rays[0] ?? null;
+      finaleStepCtxScratch.secondaryRay = routed.rays[1] ?? null;
       finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);
       // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
       captionStrip.show(null);
@@ -5068,6 +5087,9 @@ if (TEST_HOOKS) {
         selected: overlay.selected,
         buttons: overlay.activeVictoryButtons.map((b) => b.id),
       };
+    },
+    flightPlaquePillForTest(id: 'views' | 'skip') {
+      return finaleSession.pillWorldCentre(id);
     },
     async setLanguage(lang: string) {
       const resolved = await setVrLanguage(lang as LanguagePref);

@@ -26,6 +26,20 @@ import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
 import { cityThemeForIndex } from './cityThemes';
 
+export type FinalePillId = 'views' | 'skip';
+
+interface PillRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  visible: boolean;
+}
+
+const HUD_PLANE_W = 1.92;
+const HUD_PLANE_H = 1.08;
+const PILL_HIT_PAD_PX = 14;
+
 export interface FinaleHostInfo {
   readonly cityName: string;
   readonly worldTitle: string;
@@ -90,7 +104,13 @@ export class FinalePlaques {
   private hudAnimA = -999; // rise100 (city) or creditAlpha100 (ending)
   private hudAnimB = -999; // wave100
   private hudSkip100 = -999;
+  private hudHover: FinalePillId | null = null;
   private lastHudDrawMs = -Infinity;
+  private readonly viewsPill: PillRect = { x: 0, y: 0, w: 0, h: 0, visible: false };
+  private readonly skipPill: PillRect = { x: 0, y: 0, w: 0, h: 0, visible: false };
+  private readonly invHudMat = new THREE.Matrix4();
+  private readonly rayOriginLocal = new THREE.Vector3();
+  private readonly rayDirLocal = new THREE.Vector3();
 
   private readonly faceCanvas: HTMLCanvasElement;
   private readonly faceCtx: CanvasRenderingContext2D;
@@ -142,7 +162,7 @@ export class FinalePlaques {
       depthTest: false,
       depthWrite: false,
     });
-    this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.92, 1.08), hudMat);
+    this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(HUD_PLANE_W, HUD_PLANE_H), hudMat);
     this.hudMesh.name = 'quest-finale-hud';
     this.hudMesh.renderOrder = 1002;
     this.hudMesh.frustumCulled = false;
@@ -205,6 +225,55 @@ export class FinalePlaques {
   hideHud(): void {
     this.hudMesh.visible = false;
     this.faceMesh.visible = false;
+    this.viewsPill.visible = false;
+    this.skipPill.visible = false;
+  }
+
+  /**
+   * H1: Tests a world-space ray against the bottom comfort/skip pills on the 2.4 m flight plaque.
+   * Zero allocations; shares the exact canvas rects drawn by `drawBottomPills`.
+   */
+  hitTestPill(
+    ray: { readonly origin: { readonly x: number; readonly y: number; readonly z: number }; readonly direction: { readonly x: number; readonly y: number; readonly z: number } } | null,
+  ): FinalePillId | null {
+    if (!ray || !this.hudMesh.visible || (!this.viewsPill.visible && !this.skipPill.visible)) return null;
+    this.hudMesh.updateMatrixWorld(true);
+    this.invHudMat.copy(this.hudMesh.matrixWorld).invert();
+    this.rayOriginLocal.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invHudMat);
+    this.rayDirLocal.set(ray.direction.x, ray.direction.y, ray.direction.z);
+    if (this.rayDirLocal.length() < 1e-6) return null;
+    this.rayDirLocal.transformDirection(this.invHudMat);
+    if (Math.abs(this.rayDirLocal.z) < 1e-6) return null;
+    const t = -this.rayOriginLocal.z / this.rayDirLocal.z;
+    if (t < 0) return null;
+    const lx = this.rayOriginLocal.x + this.rayDirLocal.x * t;
+    const ly = this.rayOriginLocal.y + this.rayDirLocal.y * t;
+    const W = this.hudCanvas.width;
+    const H = this.hudCanvas.height;
+    const cx = (lx / HUD_PLANE_W + 0.5) * W;
+    const cy = (0.5 - ly / HUD_PLANE_H) * H;
+    const inRect = (r: PillRect) =>
+      r.visible &&
+      cx >= r.x - PILL_HIT_PAD_PX &&
+      cx <= r.x + r.w + PILL_HIT_PAD_PX &&
+      cy >= r.y - PILL_HIT_PAD_PX &&
+      cy <= r.y + r.h + PILL_HIT_PAD_PX;
+    if (inRect(this.skipPill)) return 'skip';
+    if (inRect(this.viewsPill)) return 'views';
+    return null;
+  }
+
+  /** Returns the world-space centre of a visible flight plaque pill, or null when hidden. */
+  pillWorldCentre(id: FinalePillId): { x: number; y: number; z: number } | null {
+    const r = id === 'skip' ? this.skipPill : this.viewsPill;
+    if (!this.hudMesh.visible || !r.visible) return null;
+    this.hudMesh.updateMatrixWorld(true);
+    const W = this.hudCanvas.width;
+    const H = this.hudCanvas.height;
+    const lx = ((r.x + r.w * 0.5) / W - 0.5) * HUD_PLANE_W;
+    const ly = (0.5 - (r.y + r.h * 0.5) / H) * HUD_PLANE_H;
+    const v = new THREE.Vector3(lx, ly, 0).applyMatrix4(this.hudMesh.matrixWorld);
+    return { x: v.x, y: v.y, z: v.z };
   }
 
   /** Updates the HUD plaque for the 30-second City Finale. */
@@ -216,6 +285,7 @@ export class FinalePlaques {
     skipProgress: number,
     waiting = false,
     controlNames: ControlNames = DEFAULT_CONTROL_NAMES,
+    hoveredPill: FinalePillId | null = null,
   ): void {
     this.hudMesh.visible = true;
     this.faceMesh.visible = false;
@@ -247,6 +317,7 @@ export class FinalePlaques {
       this.hudControlsKey === ctrlKey &&
       this.hudStateBits === stateBits &&
       this.hudViewMode === viewMode &&
+      this.hudHover === hoveredPill &&
       this.hudSlotA === this.worldIndex;
     if (sameState && this.hudAnimA === rise100 && this.hudAnimB === wave100 && this.hudSkip100 === skip100) {
       return;
@@ -258,6 +329,7 @@ export class FinalePlaques {
     this.hudControlsKey = ctrlKey;
     this.hudStateBits = stateBits;
     this.hudViewMode = viewMode;
+    this.hudHover = hoveredPill;
     this.hudSlotA = this.worldIndex;
     this.hudAnimA = rise100;
     this.hudAnimB = wave100;
@@ -312,7 +384,7 @@ export class FinalePlaques {
     }
 
     // Bottom comfort & skip controls bar.
-    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip));
+    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), hoveredPill);
     this.hudTex.needsUpdate = true;
   }
 
@@ -335,6 +407,7 @@ export class FinalePlaques {
       creditAlpha: number;
     },
     controlNames: ControlNames = DEFAULT_CONTROL_NAMES,
+    hoveredPill: FinalePillId | null = null,
   ): void {
     this.hudMesh.visible = true;
 
@@ -363,6 +436,7 @@ export class FinalePlaques {
       this.hudControlsKey === ctrlKey &&
       this.hudStateBits === stateBits &&
       this.hudViewMode === viewMode &&
+      this.hudHover === hoveredPill &&
       this.hudSlotA === creditIdx;
     const sameFull =
       sameState && this.hudAnimA === creditAlpha100 && this.hudAnimB === wave100 && this.hudSkip100 === skip100;
@@ -373,6 +447,7 @@ export class FinalePlaques {
       this.hudControlsKey = ctrlKey;
       this.hudStateBits = stateBits;
       this.hudViewMode = viewMode;
+      this.hudHover = hoveredPill;
       this.hudSlotA = creditIdx;
       this.hudAnimA = creditAlpha100;
       this.hudAnimB = wave100;
@@ -405,7 +480,7 @@ export class FinalePlaques {
         this.drawBanner(g, W, 62, vrT('Thank You for Caring for Every Smile!'), sub, '#facc15');
       }
 
-      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip));
+      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), hoveredPill);
       this.hudTex.needsUpdate = true;
     }
 
@@ -600,18 +675,26 @@ export class FinalePlaques {
     skipReady: boolean,
     skipProgress: number,
     skipLabel: string,
+    hoveredPill: FinalePillId | null = null,
   ): void {
     const py = H - 72;
+    this.viewsPill.visible = false;
+    this.skipPill.visible = false;
     if (!reducedMotion) {
       const modeLabel = viewMode === 'lookouts' ? vrT('X: View • Still') : vrT('X: View • Flight');
       g.font = `700 20px ${PANEL_FONT}`;
       const mw = Math.min(520, Math.max(270, Math.ceil(g.measureText(modeLabel).width) + 44));
       const mx = 40;
+      this.viewsPill.x = mx;
+      this.viewsPill.y = py;
+      this.viewsPill.w = mw;
+      this.viewsPill.h = 48;
+      this.viewsPill.visible = true;
       roundRect(g, mx, py, mw, 48, 24);
-      g.fillStyle = 'rgba(8, 20, 40, 0.72)';
+      g.fillStyle = hoveredPill === 'views' ? 'rgba(14, 116, 144, 0.88)' : 'rgba(8, 20, 40, 0.72)';
       g.fill();
-      g.lineWidth = 2;
-      g.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+      g.lineWidth = hoveredPill === 'views' ? 3 : 2;
+      g.strokeStyle = hoveredPill === 'views' ? '#67e8f9' : 'rgba(148, 163, 184, 0.55)';
       g.stroke();
       g.textAlign = 'center';
       g.textBaseline = 'middle';
@@ -623,11 +706,16 @@ export class FinalePlaques {
       g.font = `700 21px ${PANEL_FONT}`;
       const sw = Math.min(520, Math.max(248, Math.ceil(g.measureText(skipLabel).width) + 78));
       const sx = W - sw - 40;
+      this.skipPill.x = sx;
+      this.skipPill.y = py;
+      this.skipPill.w = sw;
+      this.skipPill.h = 48;
+      this.skipPill.visible = true;
       roundRect(g, sx, py, sw, 48, 24);
-      g.fillStyle = 'rgba(8, 20, 40, 0.76)';
+      g.fillStyle = hoveredPill === 'skip' ? 'rgba(66, 32, 6, 0.88)' : 'rgba(8, 20, 40, 0.76)';
       g.fill();
-      g.lineWidth = 2;
-      g.strokeStyle = skipProgress > 0.01 ? '#facc15' : 'rgba(148, 163, 184, 0.55)';
+      g.lineWidth = hoveredPill === 'skip' || skipProgress > 0.01 ? 3 : 2;
+      g.strokeStyle = skipProgress > 0.01 || hoveredPill === 'skip' ? '#facc15' : 'rgba(148, 163, 184, 0.55)';
       g.stroke();
 
       // Circular B-hold progress ring.

@@ -2060,7 +2060,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -12267,6 +12267,93 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       `${label}: real IWER tracked hands play Toronto until District 1 seals (modality=hands, zero controllers)`,
       sealed && endSnap.sealed && endSnap.modality === 'hands',
       JSON.stringify(endSnap),
+    );
+
+    // 4) H1: Bare hands in a flight — start (launch pinch), Still views (ray+pinch on pill), Skip (ray+hold pinch).
+    await q2(page, () => {
+      const d = window.__MOUTHLIFE_IWER__;
+      d.primaryInputMode = 'hand';
+      d.hands.left.poseId = 'open';
+      d.hands.right.poseId = 'point';
+      d.hands.left.setPinchValueImmediate(0);
+      d.hands.right.setPinchValueImmediate(0);
+      d.hands.right.position.set(0.18, 1.45, -0.35);
+      d.hands.right.quaternion.set(0, 0, 0, 1);
+      window.__MOUTHLIFE_QUEST__.winRun();
+    });
+    const enteredFlight = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'playing' && window.__MOUTHLIFE_QUEST__?.finale.waiting === true,
+      null,
+      `${label}: H1 flight waits for launch`,
+      15000,
+    );
+    const aimRightHandAt = async (pt) => {
+      await q2(page, (target) => {
+        const d = window.__MOUTHLIFE_IWER__;
+        const hx = 0.0;
+        const hy = 1.45;
+        const hz = -0.3;
+        d.hands.right.position.set(hx, hy, hz);
+        const dx = target.x - hx;
+        const dy = target.y - hy;
+        const dz = target.z - hz;
+        const yaw = Math.atan2(-dx, -dz);
+        const horiz = Math.hypot(dx, dz);
+        const pitch = Math.atan2(dy, Math.max(1e-6, horiz));
+        const cy = Math.cos(yaw * 0.5);
+        const sy = Math.sin(yaw * 0.5);
+        const cx = Math.cos(pitch * 0.5);
+        const sx = Math.sin(pitch * 0.5);
+        d.hands.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
+      }, pt);
+    };
+    await q2(page, () => {
+      window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1);
+    });
+    const tookOff = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.finale.waiting === false && window.__MOUTHLIFE_QUEST__?.finale.stage === 'playing',
+      null,
+      `${label}: H1 bare-hand launch pinch takes off`,
+      5000,
+    );
+    await page.waitForTimeout(1800);
+    const stillPlayingAfterLaunchHold = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing');
+    const viewsPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.flightPlaquePillForTest?.('views') ?? null);
+    let viewToggled = false;
+    if (viewsPt) {
+      await aimRightHandAt(viewsPt);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+      await xrFrames(page, 6);
+      const speedBefore = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale.speed);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1));
+      await xrFrames(page, 8);
+      const speedAfter = await q2(page, () => window.__MOUTHLIFE_QUEST__.finale.speed);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+      await xrFrames(page, 4);
+      viewToggled = speedBefore !== null && speedAfter !== null && (speedBefore > 0) !== (speedAfter > 0);
+    }
+    const skipPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.flightPlaquePillForTest?.('skip') ?? null);
+    let skipped = false;
+    if (skipPt) {
+      await aimRightHandAt(skipPt);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+      await xrFrames(page, 6);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(1));
+      skipped = await waitFor(
+        page,
+        () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'sanctuary',
+        null,
+        `${label}: H1 bare-hand Skip completes flight`,
+        5000,
+      );
+      await q2(page, () => window.__MOUTHLIFE_IWER__.hands.right.setPinchValueImmediate(0));
+    }
+    check(
+      `${label}: H1 bare hands start flight, toggle Still views on plaque, and Skip (launch pinch ignored)`,
+      enteredFlight && tookOff && stillPlayingAfterLaunchHold && Boolean(viewsPt) && viewToggled && Boolean(skipPt) && skipped,
+      JSON.stringify({ enteredFlight, tookOff, stillPlayingAfterLaunchHold, viewsPt: Boolean(viewsPt), viewToggled, skipPt: Boolean(skipPt), skipped }),
     );
     checkClean(label, errors, offDevice);
   } finally {

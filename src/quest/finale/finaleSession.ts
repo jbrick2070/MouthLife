@@ -30,7 +30,8 @@ import {
   type FinaleHapticCue,
   type FinaleKind,
 } from './finaleDirector';
-import { FinalePlaques } from './FinalePlaques';
+import { FinalePlaques, type FinalePillId } from './FinalePlaques';
+import { PlaceSession } from '../places/PlaceSession';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
 import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
@@ -63,6 +64,8 @@ export interface FinaleSessionDeps {
   onEnterSanctuary: () => void;
   onExitSanctuary: () => void;
   onViewModeChange?: () => void;
+  /** H1: shared rig borrower across Finale, Home, and prologue (optional so unit tests keep working). */
+  place?: PlaceSession;
 }
 
 export interface FinaleBeginOptions {
@@ -84,6 +87,12 @@ export interface FinaleStepContext {
   xHeld: boolean;
   aHeld: boolean;
   ray: { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } } | null;
+  /** H1: optional second bare-hand ray so either hand can point at flight plaque pills. */
+  secondaryRay?: { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } } | null;
+  /** H1: true when bare hands are the active input (enables ray-pinch on flight plaque pills). */
+  handMode?: boolean;
+  /** H1: true while a bare hand holds a pinch (separate from controller A/B/X). */
+  handPinchHeld?: boolean;
 }
 
 export class FinaleSession {
@@ -105,10 +114,12 @@ export class FinaleSession {
   private flying = false;
   private speedNow = 0;
   private launchWaits = false;
-  private savedCabPos = new THREE.Vector3();
-  private savedCabRot = new THREE.Euler();
-  private savedFar = 100;
+  private readonly place: PlaceSession;
   private plaques: FinalePlaques | null = null;
+  private hoveredPill: FinalePillId | null = null;
+  private handPinchSeenReleased = false;
+  private prevHandViewsPinch = false;
+  private prevWaiting = false;
   private director: FinaleDirector | null = null;
   private readonly song: FinaleSong;
   private readonly songSyncScratch = {
@@ -131,14 +142,6 @@ export class FinaleSession {
   private forceRideMode = false;
   private pinnedFlightSec: number | null = null;
 
-  // Rig & visibility state saved before moving `rig` into `finaleScene` (restored verbatim on exit).
-  private rigMoved = false;
-  private savedRigPos = new THREE.Vector3();
-  private savedRigRot = new THREE.Euler();
-  private savedRigScale = new THREE.Vector3(1, 1, 1);
-  private savedRoomVis = true;
-  private savedCabVis = true;
-
   // World-space anchor captured on entry (or recenter) so plaques & Sanctuary trophy stay level.
   private anchorCaptured = false;
   private anchorX = 0;
@@ -156,6 +159,16 @@ export class FinaleSession {
 
   constructor(private readonly deps: FinaleSessionDeps) {
     this.song = new FinaleSong(deps.soundEngine);
+    this.place =
+      deps.place ??
+      new PlaceSession({
+        gameplayScene: deps.gameplayScene,
+        rig: deps.rig,
+        room: deps.room,
+        cabFrame: deps.cabFrame,
+        comfortOverlay: deps.comfortOverlay,
+        xrCamera: deps.xrCamera,
+      });
   }
 
   get isActive(): boolean {
@@ -184,6 +197,11 @@ export class FinaleSession {
   /** True while the flight waits for the player to take off. */
   get isWaitingForLaunch(): boolean {
     return this.launchWaits;
+  }
+
+  /** World-space centre of a visible flight plaque pill ('views' | 'skip'), or null when hidden. */
+  pillWorldCentre(id: FinalePillId): { x: number; y: number; z: number } | null {
+    return this.stage === 'playing' && this.plaques ? this.plaques.pillWorldCentre(id) : null;
   }
 
   get isInSanctuary(): boolean {
@@ -407,47 +425,11 @@ export class FinaleSession {
 
   private moveRigToFinale(): void {
     if (!this.scene) return;
-    if (this.rigMoved) {
-      if (this.deps.comfortOverlay.parent !== this.scene) this.scene.add(this.deps.comfortOverlay);
-      return;
-    }
-    const { rig, room, cabFrame, comfortOverlay } = this.deps;
-    this.savedRigPos.copy(rig.position);
-    this.savedRigRot.copy(rig.rotation);
-    this.savedRigScale.copy(rig.scale);
-    this.savedRoomVis = room.visible;
-    this.savedCabVis = cabFrame.visible;
-    this.savedCabPos.copy(cabFrame.position);
-    this.savedCabRot.copy(cabFrame.rotation);
-    this.savedFar = this.deps.xrCamera.far;
-    this.deps.xrCamera.far = RIDE_FAR_M;
-    this.deps.xrCamera.updateProjectionMatrix();
-
-    room.visible = false;
-    cabFrame.visible = false;
-    rig.position.set(0, 0, 0);
-    rig.rotation.set(0, 0, 0);
-    rig.scale.setScalar(1);
-    this.scene.add(rig, comfortOverlay);
-    rig.updateMatrixWorld(true);
-    this.rigMoved = true;
+    this.place.borrow('finale', this.scene, { far: RIDE_FAR_M });
   }
 
   private restoreRigToGameplay(): void {
-    if (!this.rigMoved) return;
-    const { gameplayScene, rig, room, cabFrame, comfortOverlay } = this.deps;
-    rig.position.copy(this.savedRigPos);
-    rig.rotation.copy(this.savedRigRot);
-    rig.scale.copy(this.savedRigScale);
-    room.visible = this.savedRoomVis;
-    cabFrame.visible = this.savedCabVis;
-    cabFrame.position.copy(this.savedCabPos);
-    cabFrame.rotation.copy(this.savedCabRot);
-    this.deps.xrCamera.far = this.savedFar;
-    this.deps.xrCamera.updateProjectionMatrix();
-    gameplayScene.add(rig, comfortOverlay);
-    rig.updateMatrixWorld(true);
-    this.rigMoved = false;
+    this.place.giveBack('finale');
   }
 
   /**
@@ -456,13 +438,7 @@ export class FinaleSession {
    * changes what the ending will hand back, never the ending itself.
    */
   withGameplayRig(fn: () => void): void {
-    if (!this.rigMoved) {
-      fn();
-      return;
-    }
-    this.restoreRigToGameplay();
-    fn();
-    this.moveRigToFinale();
+    this.place.withGameplayRig('finale', fn);
   }
 
   private enterPlayingStage(): void {
@@ -473,6 +449,10 @@ export class FinaleSession {
     this.deps.overlayCard.hide();
     this.moveRigToFinale();
     this.anchorCaptured = false;
+    this.hoveredPill = null;
+    this.handPinchSeenReleased = false;
+    this.prevHandViewsPinch = false;
+    this.prevWaiting = false;
     const decided = this.song.decide(this.worldIndex, this.kind);
     this.director?.useSongs(decided);
     this.deps.soundEngine.setFinaleDucked(true);
@@ -557,7 +537,25 @@ export class FinaleSession {
 
     // 2. Act A — Playing the 30 s City Finale or 72 s Grand Ending.
     if (this.stage === 'playing' && this.director) {
-      if (away) this.director.suspend();
+      if (away) {
+        this.director.suspend();
+        this.handPinchSeenReleased = false;
+        this.hoveredPill = null;
+        this.prevHandViewsPinch = false;
+      }
+      const handMode = Boolean(ctx.handMode && !away && this.pinnedFlightSec === null);
+      const handPinch = Boolean(handMode && ctx.handPinchHeld);
+      const pill = handMode ? (this.plaques.hitTestPill(ctx.ray) ?? this.plaques.hitTestPill(ctx.secondaryRay ?? null)) : null;
+      this.hoveredPill = pill;
+      if (handMode && !handPinch) {
+        this.handPinchSeenReleased = true;
+      }
+      const handOnViews = handMode && pill === 'views' && this.handPinchSeenReleased;
+      const handViewsPressed = handOnViews && handPinch && !this.prevHandViewsPinch;
+      this.prevHandViewsPinch = handOnViews && handPinch;
+      // Only a pinch that began after the plaque appeared counts for Skip (launch pinch cannot skip).
+      const handSkipHeld = handMode && pill === 'skip' && handPinch && this.handPinchSeenReleased;
+
       const stepDt = away || this.pinnedFlightSec !== null ? 0 : ctx.dt;
       const f = this.director.step(
         stepDt,
@@ -565,10 +563,20 @@ export class FinaleSession {
           ? { bHeld: true, xHeld: true, aHeld: true }
           : this.pinnedFlightSec !== null
             ? { bHeld: false, xHeld: false, aHeld: false }
-            : { bHeld: ctx.bHeld, xHeld: ctx.xHeld, aHeld: ctx.aHeld },
+            : {
+                bHeld: ctx.bHeld || handSkipHeld,
+                xHeld: ctx.xHeld || handViewsPressed,
+                aHeld: ctx.aHeld,
+              },
         this.notesOut,
         this.hapticsOut,
       );
+      if (this.prevWaiting && !f.waiting) {
+        // Re-arm after takeoff so the launch pinch can never roll straight into Skip or Still views.
+        this.handPinchSeenReleased = false;
+        this.prevHandViewsPinch = false;
+      }
+      this.prevWaiting = f.waiting;
       if (away) {
         this.director.suspend();
         this.notesOut.length = 0;
@@ -644,7 +652,7 @@ export class FinaleSession {
     this.shown = ride;
     if (this.ride) this.ride.root.visible = ride === this.ride;
     if (this.grand) this.grand.root.visible = ride === this.grand;
-    if (this.rigMoved) this.deps.cabFrame.visible = cockpit && !this.deps.isPassthrough() && this.deps.renderer.xr.isPresenting;
+    if (this.place.holder === 'finale') this.deps.cabFrame.visible = cockpit && !this.deps.isPassthrough() && this.deps.renderer.xr.isPresenting;
   }
 
   /** One frame of a flight: the cockpit and the world both hang from the seat taken at the start. */
@@ -665,12 +673,12 @@ export class FinaleSession {
     const ctrlNames = this.deps.getControlNames ? this.deps.getControlNames() : DEFAULT_CONTROL_NAMES;
     if (ending && !f.waiting) {
       const pose = endingHudPose(f.partT, reduced, this.finishes.every((x) => x === 'pristine'));
-      plaques.updateEndingHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, pose, ctrlNames);
+      plaques.updateEndingHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, pose, ctrlNames, this.hoveredPill);
       // The thanks move up, off the tooth's face.
       plaques.hudMesh.position.y += 0.45 * pose.faceAlpha;
       ride.hug(pose.faceAlpha, this.rideClock, plaques.faceMesh, reduced);
     } else {
-      plaques.updateCityHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, f.waiting, ctrlNames);
+      plaques.updateCityHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, f.waiting, ctrlNames, this.hoveredPill);
     }
     if (!ctx.presenting) this.placeRidePreview();
     const eye = ctx.presenting && ctx.viewer ? ctx.viewer : this.previewCam.position;
