@@ -12599,15 +12599,28 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         const img = new Image();
         img.src = `data:image/png;base64,${b64}`;
         await img.decode();
+        const W = 160;
+        const H = 96;
         const off = document.createElement('canvas');
-        off.width = 8;
-        off.height = 8;
-        const g = off.getContext('2d');
-        g.drawImage(img, 0, 0, 8, 8);
-        const d = g.getImageData(0, 0, 8, 8).data;
-        const lums = [];
-        for (let i = 0; i < 64; i++) {
-          lums.push(0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2]);
+        off.width = W;
+        off.height = H;
+        const g = off.getContext('2d', { willReadFrequently: true });
+        g.imageSmoothingEnabled = true;
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(img, 0, 0, W, H);
+        const d = g.getImageData(0, 0, W, H).data;
+        const lums = new Array(64);
+        for (let cy = 0; cy < 8; cy++) {
+          for (let cx = 0; cx < 8; cx++) {
+            let sum = 0;
+            for (let y = cy * 12; y < (cy + 1) * 12; y++) {
+              for (let x = cx * 20; x < (cx + 1) * 20; x++) {
+                const idx = (y * W + x) * 4;
+                sum += 0.2126 * d[idx] + 0.7152 * d[idx + 1] + 0.0722 * d[idx + 2];
+              }
+            }
+            lums[cy * 8 + cx] = sum / 240;
+          }
         }
         return lums;
       }, Buffer.from(png).toString('base64'));
@@ -12619,6 +12632,8 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         (checkProgs) =>
           new Promise((resolve) => {
             const frames = 18;
+            const W = 160;
+            const H = 96;
             const samples = [];
             const visualTimes = [];
             let maxCalls = 0;
@@ -12628,9 +12643,13 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
             let lastMs = null;
             let simTimeSec = 0;
             const off = document.createElement('canvas');
-            off.width = 8;
-            off.height = 8;
+            off.width = W;
+            off.height = H;
             const g2d = off.getContext('2d', { willReadFrequently: true });
+            if (g2d) {
+              g2d.imageSmoothingEnabled = true;
+              g2d.imageSmoothingQuality = 'high';
+            }
             const canvas =
               document.querySelector('canvas[data-engine]') ||
               document.querySelector('canvas');
@@ -12649,17 +12668,25 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
               }
               if (canvas && g2d) {
                 try {
-                  g2d.drawImage(canvas, 0, 0, 8, 8);
-                  const d = g2d.getImageData(0, 0, 8, 8).data;
+                  g2d.drawImage(canvas, 0, 0, W, H);
+                  const d = g2d.getImageData(0, 0, W, H).data;
                   const lums = new Array(64);
-                  let sum = 0;
-                  for (let i = 0; i < 64; i++) {
-                    const lum = 0.2126 * d[i * 4] + 0.7152 * d[i * 4 + 1] + 0.0722 * d[i * 4 + 2];
-                    lums[i] = lum;
-                    sum += lum;
+                  let frameSum = 0;
+                  for (let cy = 0; cy < 8; cy++) {
+                    for (let cx = 0; cx < 8; cx++) {
+                      let sum = 0;
+                      for (let y = cy * 12; y < (cy + 1) * 12; y++) {
+                        for (let x = cx * 20; x < (cx + 1) * 20; x++) {
+                          const idx = (y * W + x) * 4;
+                          sum += 0.2126 * d[idx] + 0.7152 * d[idx + 1] + 0.0722 * d[idx + 2];
+                        }
+                      }
+                      const cellLum = sum / 240;
+                      lums[cy * 8 + cx] = cellLum;
+                      frameSum += cellLum;
+                    }
                   }
-                  const mean = sum / 64;
-                  minMeanLum = Math.min(minMeanLum, mean);
+                  minMeanLum = Math.min(minMeanLum, frameSum / 64);
                   samples.push(lums);
                   visualTimes.push(simTimeSec);
                 } catch {

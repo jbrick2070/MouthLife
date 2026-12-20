@@ -1,10 +1,10 @@
 /**
  * Pure sliding-window flash reversal counter (W3C XAUR: strictly fewer than 3 reversals in any 1 s window).
- * Uses `minDelta = 10` (~3.9% luminance swing, >2.5x stricter than WCAG 2.3.1's 10% flash threshold)
- * so tiny single-particle/antialiasing shifts are ignored while real flashes are caught.
+ * Uses `minDelta = 6` (~2.35% luminance swing, >4x stricter than WCAG 2.3.1's 10% flash threshold)
+ * over true box-averaged 8x8 region means.
  * Rejects coarse or under-sampled captures (at least 12 samples, consecutive spacing <= 0.101 s).
  */
-export function maxReversalsInWindow(samples, timesSec, windowSec = 1, minDelta = 10, maxStepSec = 0.101) {
+export function maxReversalsInWindow(samples, timesSec, windowSec = 1, minDelta = 6, maxStepSec = 0.101) {
   let worstRev = 0;
   const cells = samples[0]?.length ?? 0;
   for (let cell = 0; cell < cells; cell++) {
