@@ -1,4 +1,6 @@
+import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
+import type { CompanionToothFrame } from '../src/engine/render/CartridgeMeshBuilder';
 import { GlowPass } from '../src/engine/render/GlowPass';
 import { PacerPropRig, flossContactTeeth, quadrantToothRange, sweep01 } from '../src/engine/render/PacerPropRig';
 
@@ -76,23 +78,32 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     const origBmp = (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
     (globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () => ({ width: 1, height: 1, close: vi.fn() });
     try {
-      const teeth = Array.from({ length: 14 }, (_, i) => ({
-        center: { x: i * 1.2 - 7.8, y: 1.5, z: 0 },
+      const teeth: CompanionToothFrame[] = Array.from({ length: 14 }, (_, i) => ({
+        index: i,
+        kind: i >= 4 && i <= 9 ? 'centralIncisor' : 'molar',
+        center: new THREE.Vector3(i * 1.2 - 7.8, 1.5, 0),
+        halfW: 0.5,
+        halfD: 0.5,
+        halfH: 0.6,
         yaw: 0,
-        halfWidth: 0.5,
-        halfDepth: 0.5,
-        crownHeight: 1.2,
       }));
       const lowRig = new PacerPropRig();
       lowRig.setHighDetail(false);
-      lowRig.update(1 / 60, state(false), teeth as never);
+      lowRig.update(1 / 60, state(false), teeth);
       expect(fetchSpy).not.toHaveBeenCalled();
+      expect(Number.isFinite(lowRig.group.position.x)).toBe(true);
+      expect(Number.isFinite(lowRig.cameraContactLocal?.y ?? NaN)).toBe(true);
       lowRig.dispose();
 
       const hiRig = new PacerPropRig();
-      hiRig.update(1 / 60, state(false), teeth as never);
+      hiRig.update(1 / 60, state(false), teeth);
       await new Promise((r) => setTimeout(r, 20));
       expect(fetchSpy).toHaveBeenCalled();
+      // Flossing on both arches keeps transforms finite.
+      hiRig.update(1 / 60, { ...state(false), stage: 'flossBonus', flossIsUpper: true, flossStepIndex: 1 }, teeth);
+      expect(Number.isFinite(hiRig.cameraContactLocal?.z ?? NaN)).toBe(true);
+      hiRig.update(1 / 60, { ...state(false), stage: 'flossBonus', flossIsUpper: false, flossStepIndex: 1 }, teeth);
+      expect(Number.isFinite(hiRig.cameraContactLocal?.z ?? NaN)).toBe(true);
       hiRig.dispose();
     } finally {
       fetchSpy.mockRestore();

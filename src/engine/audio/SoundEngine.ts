@@ -180,6 +180,7 @@ export class SoundEngine {
   private finaleDucked = false;
   private finaleBus: GainNode | null = null;
   private finaleVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private finaleTrackSilenced = false;
   private readonly finaleBuffers = new Map<string, Promise<AudioBuffer | null>>();
   /** Songs whose audio is decoded and ready to start this moment. */
   private readonly finaleDecoded = new Set<string>();
@@ -392,7 +393,7 @@ export class SoundEngine {
     // Still inside the tap that got us here, which is what iOS needs to let the decks play later.
     this.trackDeck?.unlock();
     if (this.isContextSuspendedOrInterrupted(this.ctx)) {
-      if (!this.hidden) {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
         this.ctx
           .resume()
           .then(() => this.applyPlaybackState())
@@ -779,6 +780,7 @@ export class SoundEngine {
   setFinaleDucked(ducked: boolean): void {
     if (ducked === this.finaleDucked) return;
     this.finaleDucked = ducked;
+    if (!ducked) this.finaleTrackSilenced = false;
     if (ducked) this.stopScrub();
     this.applyPlaybackState();
   }
@@ -888,16 +890,22 @@ export class SoundEngine {
       // game's music silent to the end, as the native app does. (The ending's song is 60 s of a
       // 72 s show; the game's lullaby plays alone under the hug.)
       this.finaleVoice = { src, gain };
+      this.finaleTrackSilenced = true;
       this.applyPlaybackState();
     });
   }
 
-  /** Fades out whatever finale song is playing. */
-  stopFinaleTrack(fadeSec = 0.6): void {
+  /** Fades out whatever finale song is playing. Pass `keepSilence = true` to keep game music muted past the track's own end. */
+  stopFinaleTrack(fadeSec = 0.6, keepSilence = false): void {
     this.finaleToken++;
     const voice = this.finaleVoice;
     this.finaleVoice = null;
-    if (!voice || !this.ctx) return;
+    const silenceChanged = !keepSilence && this.finaleTrackSilenced;
+    if (!keepSilence) this.finaleTrackSilenced = false;
+    if (!voice || !this.ctx) {
+      if (silenceChanged) this.applyPlaybackState();
+      return;
+    }
     const now = this.ctx.currentTime;
     voice.gain.gain.setTargetAtTime(0, now, Math.max(0.02, fadeSec / 4));
     try {
@@ -934,7 +942,7 @@ export class SoundEngine {
       return;
     }
     // A finale with its own song silences the game's music; one played by the synth only sinks it.
-    const finaleDuck = this.finaleDucked ? (this.finaleVoice ? FLOOR : FINALE_DUCK_GAIN) : 1;
+    const finaleDuck = this.finaleDucked ? (this.finaleVoice || this.finaleTrackSilenced ? FLOOR : FINALE_DUCK_GAIN) : 1;
     const voiceDuck = (this.voiceDucked ? VOICE_DUCK_GAIN : 1) * finaleDuck;
     this.finaleBus?.gain.setTargetAtTime(
       this.hidden || this.prefs.muted ? FLOOR : Math.max(FLOOR, this.prefs.musicVolume * TRACK_SCALE),

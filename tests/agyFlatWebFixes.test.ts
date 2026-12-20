@@ -1,12 +1,92 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { SoundEngine } from '../src/engine/audio/SoundEngine';
+import { EventBus } from '../src/engine/EventBus';
+import { SaveSystem, SAVE_GENERATION_KEY } from '../src/engine/persistence/SaveSystem';
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), 'utf8');
 }
 
+function makeGainParam() {
+  return { value: 1, lastTarget: 1, setTargetAtTime(v: number) { this.lastTarget = v; this.value = v; } };
+}
+
 describe('Whole-repo agy flat-web & shared fixes', () => {
+  it('behavioral #23: two-tab SaveSystem keeps 0 stamps after cross-tab erase with generation writes blocked', () => {
+    const map = new Map<string, string>();
+    let blockGen = false;
+    const storage = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        if (blockGen && k === SAVE_GENERATION_KEY) throw new Error('blocked');
+        map.set(k, v);
+      },
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+    };
+    const busA = new EventBus();
+    const busB = new EventBus();
+    const tabA = new SaveSystem(busA, storage);
+    const tabB = new SaveSystem(busB, storage);
+    tabA.getSave().totalBrushStamps = 44;
+    tabA.save();
+    // Same-lineage clamp still protects 44 -> 2.
+    const same = { ...tabA.getSave(), totalBrushStamps: 2 };
+    tabA.save(same);
+    expect(tabA.getSave().totalBrushStamps).toBe(44);
+
+    // Tab B erases while generation key writes throw.
+    blockGen = true;
+    expect(tabB.eraseScopedSave()).toBe(true);
+    expect(tabB.getSave().totalBrushStamps).toBe(0);
+    // Stale Tab A saves and must adopt 0 stamps rather than resurrecting 44.
+    const stale = tabA.save();
+    expect(stale.totalBrushStamps).toBe(0);
+  });
+
+  it('behavioral N2: stopFinaleTrack(fade, true) keeps background music silenced until setFinaleDucked(false)', () => {
+    const engine = new SoundEngine();
+    const musicGain = makeGainParam();
+    const trackGain = makeGainParam();
+    const finaleGain = makeGainParam();
+    const internal = engine as unknown as {
+      ctx: unknown;
+      musicBus: unknown;
+      trackBus: unknown;
+      finaleBus: unknown;
+      musicFilter: unknown;
+      seq: unknown;
+      finaleDucked: boolean;
+      finaleVoice: unknown;
+      finaleTrackSilenced: boolean;
+      hidden: boolean;
+      prefs: { muted: boolean; musicVolume: number; sfxVolume: number; masterVolume: number };
+      applyPlaybackState(): void;
+    };
+    internal.ctx = { currentTime: 10, sampleRate: 48000, state: 'running' };
+    internal.musicBus = { gain: musicGain };
+    internal.trackBus = { gain: trackGain };
+    internal.finaleBus = { gain: finaleGain };
+    internal.musicFilter = { frequency: makeGainParam() };
+    internal.seq = { theme: { id: 'world_1', mixGain: 1 }, start() {}, stop() {}, notesMuted: false };
+    internal.hidden = false;
+    internal.prefs = { muted: false, musicVolume: 0.8, sfxVolume: 0.8, masterVolume: 0.8 };
+    internal.finaleDucked = true;
+    internal.finaleVoice = { src: { stop: vi.fn() }, gain: { gain: makeGainParam() } };
+    internal.finaleTrackSilenced = true;
+
+    internal.applyPlaybackState();
+    expect(musicGain.lastTarget).toBeCloseTo(0.0001, 5);
+
+    engine.stopFinaleTrack(0.25, true);
+    expect(musicGain.lastTarget).toBeCloseTo(0.0001, 5);
+
+    engine.setFinaleDucked(false);
+    expect(musicGain.lastTarget).toBeGreaterThan(0.01);
+  });
   it('#17/#18: SceneManager guards warmObject, disposes stand geometry, and cancels dive on setMode', () => {
     const sm = read('src/engine/render/SceneManager.ts');
     expect(sm).toContain("warmObject(this.renderer, this.scene, this.camera, object, () => this.graphicsState === 'ready')");
@@ -27,7 +107,7 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
     expect(cs).toContain('renderer.setRenderTarget(before);\n        mesh.frustumCulled = wasCulled;');
 
     const sp = read('src/engine/render/models/streetProps.ts');
-    expect(sp).toContain('if (landmark && !out.disposables.includes(landmark.picture)) landmark.picture.dispose();');
+    expect(sp).not.toContain('if (landmark && !out.disposables.includes(landmark.picture)) landmark.picture.dispose();');
   });
 
   it('#21/#30: FinaleStardustGpu draws into 1x1 target on smokeTest and GlowStreaks uses count * 4 vertices', () => {
@@ -43,10 +123,10 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
   it('#22/#23: CityFinaleOverlay/SoundEngine respect pause/hidden and SaveSystem guards lineage on clamp', () => {
     const fo = read('src/ui/CityFinaleOverlay.ts');
     expect(fo).toContain('if (this.lead === 0 && this.pausedAtMs === null) this.soundtrack.begin();');
-    expect(fo).toContain('if (this.lead > 0 && !this.soundtrack.begun && this.pausedAtMs === null && t >= 0) this.soundtrack.begin();');
+    expect(fo).toContain('if (!this.soundtrack.begun && this.pausedAtMs === null && t >= 0) this.soundtrack.begin();');
 
     const se = read('src/engine/audio/SoundEngine.ts');
-    expect(se).toContain('if (!this.hidden) {\n        this.ctx\n          .resume()');
+    expect(se).toContain("if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {");
 
     const ss = read('src/engine/persistence/SaveSystem.ts');
     expect(ss).toContain('const lineageBefore = eraseIdOf(this.currentSave);');

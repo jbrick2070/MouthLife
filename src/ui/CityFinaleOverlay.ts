@@ -896,7 +896,7 @@ export class CityFinaleOverlay implements OverlayView {
     }
     if (due.length) this.opts.onNotes(due);
     // the city's song starts with the show's own clock, after the opening flight's first part
-    if (this.lead > 0 && !this.soundtrack.begun && this.pausedAtMs === null && t >= 0) this.soundtrack.begin();
+    if (!this.soundtrack.begun && this.pausedAtMs === null && t >= 0) this.soundtrack.begin();
     // it hands over to the ending's by the same clock, whichever songs are ready
     this.soundtrack.update(t);
     this.lastT = t;

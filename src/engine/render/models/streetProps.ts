@@ -380,7 +380,6 @@ export function* streetPropsSteps(cartridge: WorldCartridge, files: StreetPropFi
     return out;
   } finally {
     if (!completed) {
-      if (landmark && !out.disposables.includes(landmark.picture)) landmark.picture.dispose();
       out.dispose();
     }
   }
