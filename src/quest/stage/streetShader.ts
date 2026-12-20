@@ -135,7 +135,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     }
     if (qsNear > 0.0) {
       vec2 qp = vWorldPos.xz;
-      float qAng = dot(qp, vec2(5.0, 5.5)) + valueNoise(qp * 2.5 + vec2(7.3, 2.9)) * 3.6 + valueNoise(qp * 6.7 + vec2(1.7, 4.2)) * 1.4;
+      float qAng = dot(qp, vec2(8.5, 11.0)) + valueNoise(qp * 2.5 + vec2(7.3, 2.9)) * 3.6 + valueNoise(qp * 6.7 + vec2(1.7, 4.2)) * 1.4;
       float qAmp = (0.72 + 0.28 * valueNoise(qp * 3.7 + vec2(3.1, 9.4))) * QS_WARP_GAIN * qsNear;
       vec2 qWarp = vec2(cos(qAng), sin(qAng)) * qAmp;
       float qWarpLen = length(qWarp);
