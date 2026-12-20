@@ -12375,6 +12375,10 @@ async function handsRound(browser, url, label, { injectIwer = false } = {}) {
       window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0);
     });
     await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale.stage === 'idle' && window.__MOUTHLIFE_QUEST__?.cityId === 'world_2', null, `${label}: back in city after flight`, 8000);
+    await q2(page, () => {
+      window.__MOUTHLIFE_QUEST__.holdSim(false);
+      window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+    });
     await page.waitForTimeout(900);
     await xrFrames(page, 10);
     await press(page, 'left', 'y-button');

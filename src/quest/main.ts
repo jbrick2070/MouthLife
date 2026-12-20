@@ -5313,7 +5313,7 @@ if (TEST_HOOKS) {
         moreOpen: overlay.victoryMoreOpen,
         litStars: overlay.victoryLitStars,
         selected: overlay.selected,
-        buttons: overlay.activeVictoryButtons.map((b) => b.id),
+        buttons: overlay.mode === 'pause' ? overlay.activePauseButtons.map((b) => b.id) : overlay.activeVictoryButtons.map((b) => b.id),
       };
     },
     flightPlaquePillForTest(id: 'views' | 'skip') {

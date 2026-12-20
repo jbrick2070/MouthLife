@@ -386,9 +386,9 @@ export class HomeWorld {
     scene.add(new THREE.DirectionalLight(0xffffff, 0));
     scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 0));
 
-    // 1. Quiet orbital backdrop dome (hidden in passthrough; matches prewarm 1,135170).
+    // 1. Quiet orbital backdrop dome (hidden in passthrough; default fog:true matches prewarm 1,135170).
     const domeGeo = new THREE.SphereGeometry(40, 24, 16);
-    const domeMat = new THREE.MeshBasicMaterial({ color: 0x050b18, side: THREE.BackSide, fog: false });
+    const domeMat = new THREE.MeshBasicMaterial({ color: 0x050b18, side: THREE.BackSide });
     const dome = new THREE.Mesh(domeGeo, domeMat);
     dome.name = 'quest-home-dome';
     this.roomGroup.add(dome);
@@ -418,7 +418,7 @@ export class HomeWorld {
       if (this.pins[i].kind === 'earth') this.earthPinIndices.push(i);
     }
     if (this.earthPinIndices.length > 0) {
-      const earthPinMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+      const earthPinMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
       const inst = new THREE.InstancedMesh(pinGeo, earthPinMat, this.earthPinIndices.length);
       inst.name = 'quest-home-earth-pins';
       for (let k = 0; k < this.earthPinIndices.length; k++) {
@@ -444,7 +444,6 @@ export class HomeWorld {
       const hex = Number.parseInt(p.accentHex.replace('#', ''), 16);
       const mat = new THREE.MeshBasicMaterial({
         color: Number.isFinite(hex) ? hex : 0x38bdf8,
-        fog: false,
       });
       const geo = p.kind === 'station' ? stationGeo : rescueGeo;
       const mesh = new THREE.Mesh(geo, mat);
@@ -472,7 +471,7 @@ export class HomeWorld {
 
     const cusps = sparkleLit(this.deps.getFinishes());
     const cuspGeo = new THREE.SphereGeometry(0.013, 12, 10);
-    const cuspMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+    const cuspMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const cuspInst = new THREE.InstancedMesh(cuspGeo, cuspMat, CAMPAIGN_PIECES);
     cuspInst.name = 'quest-home-cusp-lamps';
     this.ownedGeos.push(cuspGeo);
