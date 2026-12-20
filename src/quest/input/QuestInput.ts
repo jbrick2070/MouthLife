@@ -569,7 +569,7 @@ export class QuestInput {
         if (leftPad === null) {
           this.prevLeftFullDown = true;
         } else {
-          if (leftFullRaw && !this.prevLeftFullDown && !this.blockedBySource.left.has('full')) {
+          if (leftFullRaw && !this.prevLeftFullDown && !this.blockedBySource.left.has('full') && !s.suppressFullSpeed) {
             this.fullToggled = !this.fullToggled;
           }
           this.prevLeftFullDown = leftFullRaw;
@@ -577,7 +577,7 @@ export class QuestInput {
         if (s.keys === null) {
           this.prevKeyFullDown = true;
         } else {
-          if (keyFullRaw && !this.prevKeyFullDown && !this.blockedBySource.keys.has('full')) {
+          if (keyFullRaw && !this.prevKeyFullDown && !this.blockedBySource.keys.has('full') && !s.suppressFullSpeed) {
             this.fullToggled = !this.fullToggled;
           }
           this.prevKeyFullDown = keyFullRaw;

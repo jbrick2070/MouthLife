@@ -134,7 +134,7 @@ import {
   type WristZoneSegment,
 } from './panel/WristPanel';
 import { glyphMetrics, type GlyphMetrics } from './panel/dashGlyphs';
-import { OVERLAY_CARD, OverlayCard, setOverlayTimerLine } from './panel/OverlayCard';
+import { OVERLAY_CARD, OverlayCard, setOverlayTimerLine, stepCabCardReach } from './panel/OverlayCard';
 import { OverlayController, type OverlayCityInfo, type OverlayStepInput } from './panel/overlayController';
 import { gaugeModel, panelModel, type GaugeModel, type PanelAccent } from './panel/panelModel';
 import {
@@ -178,7 +178,7 @@ import { CabAudioController, createQuestSoundEngine, type CabAudioStepInput } fr
 import { CockpitSound } from './cockpitSound';
 import { PlacedSoundPool } from './placedSound';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
-import { FOAM_STROKE_INTERVAL_SEC, LastBitGlints, ScrubFeel, type PatchSpot } from './scrubFeel';
+import { LastBitGlints, ScrubFeel, type PatchSpot } from './scrubFeel';
 import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
@@ -877,8 +877,10 @@ cabAudio.setPlacement(placedSound, (p, out) => {
 const scrubFeel = new ScrubFeel();
 /** F5: last-bit remaining-patch glints and throttled brush-stroke foam emitter (zero allocations). */
 const lastBitGlints = new LastBitGlints();
+let dirtyBinsOffset = 0;
 let lastFoamStrokeSec = -Infinity;
 let foamStrokePhase = 0;
+const cardReachLeaveTimer = { sec: 0 };
 const finishedPatchesScratch: PatchSpot[] = Array.from({ length: 4 }, () => ({ x: 0, z: 0 }));
 const dirtyBinsScratch: PatchSpot[] = Array.from({ length: 16 }, () => ({ x: 0, z: 0 }));
 const lastBitGlintScratch: PatchSpot = { x: 0, z: 0 };
@@ -1420,6 +1422,7 @@ function syncPause(): void {
     inputRouter.releaseLatches();
     scrubFeel.reset();
     lastBitGlints.reset();
+    dirtyBinsOffset = 0;
     lastFoamStrokeSec = -Infinity;
     gestures.reset();
     flossStrand.hide();
@@ -2084,6 +2087,7 @@ function currentOverlayPlacement(): { x: number; y: number; z: number } {
 }
 
 function attachOverlayToActiveView(): void {
+  cardReachLeaveTimer.sec = 0;
   if (viewSwitch.view === 'cab') {
     overlayCard.attachToCab(cabFrame, handsActiveIn(lastRouted));
   } else {
@@ -2557,6 +2561,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   }
   scrubFeel.reset();
   lastBitGlints.reset();
+  dirtyBinsOffset = 0;
   lastFoamStrokeSec = -Infinity;
   foamStrokePhase = 0;
   gestures.reset();
@@ -3376,6 +3381,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       gapOfferedNow,
       stickHolder,
       flossPullScratch,
+      gestureHead,
     );
     if (flossRes.letGoOfStick) {
       inputRouter.releaseStickGrab();
@@ -3420,7 +3426,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             !visualsHeld &&
             session.isRunning() &&
             session.probeZip === null &&
-            renderNowSec - lastFoamStrokeSec >= FOAM_STROKE_INTERVAL_SEC - 1e-6
+            renderNowSec - lastFoamStrokeSec >= (1 / Math.max(0.5, TUNING.foamStrokeMaxPerSec.value)) - 1e-6
           ) {
             lastFoamStrokeSec = renderNowSec;
             const gY = sampleTerrainHeight(city.cartridge, session.probePos.x, session.probePos.z);
@@ -3752,12 +3758,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       }
     }
 
-    // D3: Place cab cards at fingertip reach (0.65 m) when hands are in use, scaled to preserve apparent size.
+    // D3: Place cab cards at fingertip reach (0.65 m) when hands are in use, holding across brief tracking flicker.
     if (inCab && overlay.isOpen && !finaleSession.isActive) {
-      const wantReach = handsActiveIn(routed);
+      const wantReach = stepCabCardReach(overlayCard.isCabReachMode, handsActiveIn(routed), rawDt, cardReachLeaveTimer);
       if (overlayCard.isCabReachMode !== wantReach) {
         overlayCard.attachToCab(cabFrame, wantReach);
       }
+    } else {
+      cardReachLeaveTimer.sec = 0;
     }
 
     // D3: Fingertip & controller-tip direct poke on open overlay cards (shared pokeStep, zero OverlayController edits).
@@ -4041,7 +4049,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             const curZone = zoneIndexAt(city.session.probePos.x, city.session.probePos.z, city.cartridge.districts);
             if (curZone >= 0 && curZone < nDist) {
               const sealProgress = city.session.grid.getDistrictCleanRatio(curZone) / DISTRICT_SEAL_CLEAN_RATIO;
-              const dirtyCount = dirtyCache.dirtyBins(curZone, dirtyBinsScratch, dirtyBinsScratch.length);
+              const dirtyCount = dirtyCache.dirtyBins(curZone, dirtyBinsScratch, dirtyBinsScratch.length, dirtyBinsOffset);
               const glint = lastBitGlints.step(
                 renderNowSec,
                 sealProgress,
@@ -4051,6 +4059,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
                 lastBitGlintScratch,
               );
               if (glint) {
+                dirtyBinsOffset++;
                 const gy = sampleTerrainHeight(city.cartridge, glint.x, glint.z);
                 patchGlintBurst(stage.entities, glint.x, gy, glint.z, true);
               }

@@ -11,12 +11,17 @@
 
 import type { CabCalibration, Vec3 } from '../rig';
 import { TUNING } from '../tuning';
+import { HAND_MEMORY_SEC } from './gestures';
 
 export interface GrabState {
   held: boolean;
-  originX: number;
-  originY: number;
-  originZ: number;
+  /** Integrated horizontal stick offset from the grab point (metres); no original hand position is kept (Rule 6). */
+  offsetX: number;
+  offsetZ: number;
+  /** Most recent hand horizontal coordinates used for delta integration; refreshed every frame and zeroed on release. */
+  prevX: number;
+  prevZ: number;
+  prevAgeSec: number;
   wasFullTilt: boolean;
   prevClosed: boolean;
 }
@@ -37,9 +42,11 @@ export interface GrabResult {
 export function createGrabState(): GrabState {
   return {
     held: false,
-    originX: 0,
-    originY: 0,
-    originZ: 0,
+    offsetX: 0,
+    offsetZ: 0,
+    prevX: 0,
+    prevZ: 0,
+    prevAgeSec: 0,
     wasFullTilt: false,
     prevClosed: false,
   };
@@ -57,16 +64,21 @@ export function createGrabResult(): GrabResult {
   };
 }
 
+function clearGrabHold(state: GrabState): void {
+  state.held = false;
+  state.offsetX = 0;
+  state.offsetZ = 0;
+  state.prevX = 0;
+  state.prevZ = 0;
+  state.prevAgeSec = 0;
+  state.wasFullTilt = false;
+}
+
 /** Releases an active hold immediately (card open, recenter, tracking loss, session end). */
 export function releaseGrab(state: GrabState, suppressUntilOpen = true): boolean {
   const wasHeld = state.held;
-  state.held = false;
-  state.wasFullTilt = false;
-  if (suppressUntilOpen) {
-    state.prevClosed = true;
-  } else {
-    state.prevClosed = false;
-  }
+  clearGrabHold(state);
+  state.prevClosed = suppressUntilOpen;
   return wasHeld;
 }
 
@@ -103,7 +115,7 @@ export function stepGrab(
   handPos: Readonly<Vec3> | null,
   gripClosed: boolean,
   stickPivot: Readonly<Vec3>,
-  _dt: number,
+  dt: number,
   out: GrabResult = createGrabResult(),
 ): GrabResult {
   out.justGrabbed = false;
@@ -121,8 +133,7 @@ export function stepGrab(
       out.justReleased = true;
       out.notch = true;
     }
-    state.held = false;
-    state.wasFullTilt = false;
+    clearGrabHold(state);
     state.prevClosed = false;
     out.held = false;
     out.tiltX = 0;
@@ -136,9 +147,11 @@ export function stepGrab(
       const grabM = TUNING.stickGrabCm.value * 0.01;
       if (dist <= grabM) {
         state.held = true;
-        state.originX = handPos.x;
-        state.originY = handPos.y;
-        state.originZ = handPos.z;
+        state.offsetX = 0;
+        state.offsetZ = 0;
+        state.prevX = handPos.x;
+        state.prevZ = handPos.z;
+        state.prevAgeSec = 0;
         state.wasFullTilt = false;
         out.justGrabbed = true;
         out.notch = true;
@@ -151,11 +164,11 @@ export function stepGrab(
     return out;
   }
 
-  // Currently held: releasing grip/grab centres the stick and fires the release notch.
-  if (!gripClosed) {
-    state.held = false;
-    state.wasFullTilt = false;
-    state.prevClosed = false;
+  // Currently held: releasing grip/grab or stale frame gap (> 1 s, Rule 6) centres and clears the stick.
+  const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+  if (!gripClosed || safeDt > HAND_MEMORY_SEC || state.prevAgeSec + safeDt > HAND_MEMORY_SEC) {
+    clearGrabHold(state);
+    state.prevClosed = gripClosed;
     out.held = false;
     out.tiltX = 0;
     out.tiltY = 0;
@@ -167,8 +180,14 @@ export function stepGrab(
   state.prevClosed = true;
   out.held = true;
 
-  const dx = handPos.x - state.originX;
-  const dz = handPos.z - state.originZ;
+  state.offsetX += handPos.x - state.prevX;
+  state.offsetZ += handPos.z - state.prevZ;
+  state.prevX = handPos.x;
+  state.prevZ = handPos.z;
+  state.prevAgeSec = 0;
+
+  const dx = state.offsetX;
+  const dz = state.offsetZ;
   const mag = Math.hypot(dx, dz);
   const deadM = TUNING.stickDeadZoneCm.value * 0.01;
   const fullM = Math.max(deadM + 0.005, TUNING.stickFullTiltCm.value * 0.01);
@@ -220,6 +239,12 @@ export function createStickTwistState(): StickTwistState {
 
 export function resetStickTwistState(state: StickTwistState): void {
   state.active = false;
+  state.up0X = 0;
+  state.up0Y = 1;
+  state.up0Z = 0;
+  state.right0X = 1;
+  state.right0Y = 0;
+  state.right0Z = 0;
 }
 
 /**
@@ -233,13 +258,13 @@ export function stepStickTwist(
   held: boolean,
 ): number {
   if (!held || !handFwd || !handUp) {
-    state.active = false;
+    resetStickTwistState(state);
     return 0;
   }
   const uLen = Math.hypot(handUp.x, handUp.y, handUp.z);
   const fLen = Math.hypot(handFwd.x, handFwd.y, handFwd.z);
   if (uLen < 1e-5 || fLen < 1e-5) {
-    state.active = false;
+    resetStickTwistState(state);
     return 0;
   }
   const ux = handUp.x / uLen;

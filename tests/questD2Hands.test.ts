@@ -666,4 +666,123 @@ describe('D2: Switching between hands and controllers, both at once, and pinchin
     expect(ctrl.mode).toBe('none');
     expect(resumed).toBe(1);
   });
+
+  it('Rule 6: zeroes transforms, fingertip positions, and One-Euro filters on hand loss, controller switch, and 1 s unseen finger', () => {
+    const tracker = new HandTracker();
+    const space = {};
+    const head = { x: 0, y: 1.6, z: 0 };
+    const handMap = makeJointMap();
+    const wristSpace = handMap.get('wrist')!;
+    const handSrc: RouterInputSourceLike = {
+      handedness: 'right',
+      targetRayMode: 'tracked-pointer',
+      targetRaySpace: {},
+      hand: handMap,
+    };
+
+    const makeFilterCheck = (f: unknown) => {
+      const ff = f as { x: number; y: number; z: number; dx: number; dy: number; dz: number; initialized: boolean };
+      expect(ff.x).toBe(0);
+      expect(ff.y).toBe(0);
+      expect(ff.z).toBe(0);
+      expect(ff.dx).toBe(0);
+      expect(ff.dy).toBe(0);
+      expect(ff.dz).toBe(0);
+      expect(ff.initialized).toBe(false);
+    };
+
+    const fullMat = buildHandTransforms({
+      wrist: [0.1, 1.2, -0.3],
+      thumbTip: [0.12, 1.25, -0.38],
+      indexTip: [0.08, 1.28, -0.4],
+      middleTip: [0.1, 1.26, -0.42],
+      ringTip: [0.13, 1.24, -0.41],
+      pinkyTip: [0.16, 1.22, -0.39],
+    });
+    const frameFull: RouterFrameLike = {
+      getPose: () => null,
+      fillPoses: (_spaces, _base, out) => {
+        out.set(fullMat);
+        return true;
+      },
+    };
+    const raw = tracker as unknown as {
+      transforms: Float32Array;
+      rightSlot: {
+        fWrist: unknown; fThumbTip: unknown; fIndexTip: unknown;
+        fMiddleMeta: unknown; fMiddleTip: unknown; fRingTip: unknown; fPinkyTip: unknown;
+        middleMetaPos: { x: number; y: number; z: number };
+        middleTipPos: { x: number; y: number; z: number };
+        ringTipPos: { x: number; y: number; z: number };
+        pinkyTipPos: { x: number; y: number; z: number };
+      };
+    };
+
+    // Track for a few frames so all 7 filters are initialized and non-zero.
+    for (let i = 0; i < 4; i++) {
+      tracker.update('right', handSrc, frameFull, space, head, 1 / 72);
+    }
+    // transforms buffer is wiped at end of every update.
+    for (let i = 0; i < raw.transforms.length; i++) expect(raw.transforms[i]).toBe(0);
+    expect(raw.rightSlot.ringTipPos.z).not.toBe(0);
+
+    // 1. Hand lost for >= handLostLetGoSec: all filters & scratch positions zeroed.
+    tracker.update('right', null, frameFull, space, head, TUNING.handLostLetGoSec.value + 0.01);
+    for (const f of [
+      raw.rightSlot.fWrist, raw.rightSlot.fThumbTip, raw.rightSlot.fIndexTip,
+      raw.rightSlot.fMiddleMeta, raw.rightSlot.fMiddleTip, raw.rightSlot.fRingTip, raw.rightSlot.fPinkyTip,
+    ]) makeFilterCheck(f);
+    for (const p of [
+      raw.rightSlot.middleMetaPos, raw.rightSlot.middleTipPos,
+      raw.rightSlot.ringTipPos, raw.rightSlot.pinkyTipPos,
+    ]) expect(p).toEqual({ x: 0, y: 0, z: 0 });
+
+    // 2. Track again, then hide only ring-tip (joint 19) for >= 1 s while hand stays tracked.
+    for (let i = 0; i < 4; i++) tracker.update('right', handSrc, frameFull, space, head, 1 / 72);
+    expect(raw.rightSlot.ringTipPos.z).not.toBe(0);
+    const missingRingMat = new Float32Array(fullMat);
+    missingRingMat[JOINT_RING_TIP * 16 + 12] = NaN;
+    missingRingMat[JOINT_RING_TIP * 16 + 13] = NaN;
+    missingRingMat[JOINT_RING_TIP * 16 + 14] = NaN;
+    const frameMissingRing: RouterFrameLike = {
+      getPose: () => null,
+      fillPoses: (_spaces, _base, out) => {
+        out.set(missingRingMat);
+        return true;
+      },
+    };
+    tracker.update('right', handSrc, frameMissingRing, space, head, 1.05);
+    expect(raw.rightSlot.ringTipPos).toEqual({ x: 0, y: 0, z: 0 });
+    makeFilterCheck(raw.rightSlot.fRingTip);
+    expect(raw.rightSlot.middleTipPos.z).not.toBe(0);
+
+    // 3. Switching to a controller on the same side via InputRouter clears kept hand joints/filters immediately.
+    const router = new InputRouter();
+    const routerTracker = (router as unknown as { handTracker: HandTracker }).handTracker;
+    const routerRaw = routerTracker as unknown as typeof raw;
+    const handPoses = new Map<unknown, Float32Array | null>([[wristSpace, fullMat]]);
+    const handFake = makeFakeHandFrame({ handPoses, rayPoses: new Map() });
+    router.beginFrame(1 / 72, false, head);
+    router.sample([handSrc], handFake.frame, space, IDENTITY_MAT);
+    expect(routerRaw.rightSlot.middleTipPos.z).not.toBe(0);
+
+    const rightCtrl: RouterInputSourceLike = {
+      handedness: 'right',
+      targetRayMode: 'tracked-pointer',
+      targetRaySpace: {},
+      gripSpace: {},
+      gamepad: {
+        mapping: 'xr-standard',
+        axes: [0, 0, 0, 0],
+        buttons: Array.from({ length: 6 }, () => ({ pressed: false, value: 0 })),
+      },
+    };
+    router.beginFrame(1 / 72, false, head);
+    router.sample([rightCtrl], handFake.frame, space, IDENTITY_MAT);
+    for (const f of [
+      routerRaw.rightSlot.fWrist, routerRaw.rightSlot.fThumbTip, routerRaw.rightSlot.fIndexTip,
+      routerRaw.rightSlot.fMiddleMeta, routerRaw.rightSlot.fMiddleTip, routerRaw.rightSlot.fRingTip, routerRaw.rightSlot.fPinkyTip,
+    ]) makeFilterCheck(f);
+    expect(routerRaw.rightSlot.middleTipPos).toEqual({ x: 0, y: 0, z: 0 });
+  });
 });

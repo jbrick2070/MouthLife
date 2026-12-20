@@ -182,16 +182,19 @@ export class DirtyPatchCache {
 
   /**
    * F5: Writes up to `max` currently dirty coarse-bin centroids in `districtIdx` into pre-allocated
-   * `out` slots (for last-bit soft glints). Returns count written.
+   * `out` slots (for last-bit soft glints). `startOffset` rotates past slot `max` so every dirty bin
+   * gets its turn. Returns count written.
    */
-  dirtyBins(districtIdx: number, out: Array<{ x: number; z: number }>, max: number): number {
+  dirtyBins(districtIdx: number, out: Array<{ x: number; z: number }>, max: number, startOffset = 0): number {
     if (!this.isReady(districtIdx) || max <= 0) return 0;
     const bins = this.binsByDistrict[districtIdx];
-    if (!bins) return 0;
+    if (!bins || bins.length === 0) return 0;
+    const n = bins.length;
+    const start = ((Math.trunc(startOffset) % n) + n) % n;
     const limit = Math.min(max, out.length);
     let written = 0;
-    for (let i = 0; i < bins.length && written < limit; i++) {
-      const b = bins[i];
+    for (let k = 0; k < n && written < limit; k++) {
+      const b = bins[(start + k) % n];
       if (b.dirtyCount <= 0) continue;
       out[written].x = b.cx;
       out[written].z = b.cz;

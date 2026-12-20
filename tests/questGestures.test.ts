@@ -92,6 +92,38 @@ describe('F2: HandTrail memory cap (Rule 6) & writeGestureHand', () => {
     }
     expect(trail.length).toBeGreaterThan(80);
     expect(trail.length).toBeLessThanOrEqual(trail.capacity);
+
+    // Rule 6: pruned slots and cleared arrays are zeroed in RAM (no lingering hand positions).
+    const raw = trail as unknown as {
+      ts: Float64Array;
+      xs: Float64Array;
+      ys: Float64Array;
+      zs: Float64Array;
+      cabXs: Float64Array;
+      cabYs: Float64Array;
+      cabZs: Float64Array;
+    };
+    trail.prune(300 / 90 + 0.5);
+    expect(trail.length).toBeLessThan(80);
+    expect(trail.length).toBeGreaterThan(0);
+    // Prune everything (> 1 s past newest sample).
+    trail.prune(300 / 90 + 2);
+    expect(trail.length).toBe(0);
+    for (const arr of [raw.ts, raw.xs, raw.ys, raw.zs, raw.cabXs, raw.cabYs, raw.cabZs]) {
+      for (let i = 0; i < arr.length; i++) expect(arr[i]).toBe(0);
+    }
+
+    // clear() zeroes all populated slots and is a no-op when empty.
+    trail.push(1.0, 0.2, -0.3, -0.4, 0.5, -0.6, -0.7);
+    trail.clear();
+    expect(trail.length).toBe(0);
+    for (const arr of [raw.ts, raw.xs, raw.ys, raw.zs, raw.cabXs, raw.cabYs, raw.cabZs]) {
+      for (let i = 0; i < arr.length; i++) expect(arr[i]).toBe(0);
+    }
+    const fillSpy = vi.spyOn(raw.ts, 'fill');
+    trail.clear();
+    expect(fillSpy).not.toHaveBeenCalled();
+    fillSpy.mockRestore();
   });
 
   it('converts reference-space matrices into cab-frame metres by subtracting calib and turning by -calib.yaw', () => {
@@ -547,13 +579,124 @@ describe('F3: Pull the floss (FlossPull, flossOffered, QuestInput latch, FlossSt
     const pull = new FlossPull();
     const out = createFlossPullResult();
     const absent = handAt(0, 0, 0, false, false);
+    const internals = pull as unknown as {
+      startSec: number;
+      startDist: number;
+      startDirX: number;
+      startDirY: number;
+      startDirZ: number;
+      startCabProj: number;
+      startCabDirX: number;
+      startCabDirY: number;
+      startCabDirZ: number;
+    };
 
-    pull.step(1 / 72, 0.0, absent, handAt(0.1, -0.2, -0.5, true), true, 'none', out);
+    // Prime an open hand first so squeeze is a fresh close.
+    pull.step(1 / 72, 0.0, absent, handAt(0.1, -0.2, -0.5, false), true, 'none', out);
+    pull.step(1 / 72, 0.05, absent, handAt(0.1, -0.2, -0.5, true), true, 'none', out);
     expect(out.event).toBe('began');
     // Pull 22 cm closer along the same ray toward origin (dist ~0.548 -> ~0.30).
     pull.step(1 / 72, 0.35, absent, handAt(0.055, -0.11, -0.27, true), true, 'none', out);
     expect(out.event).toBe('fired');
     expect(out.progress).toBe(1);
+    // Start fields are zeroed immediately on fire.
+    expect(internals.startSec).toBe(0);
+    expect(internals.startDist).toBe(0);
+    expect(internals.startDirX).toBe(0);
+    expect(internals.startDirY).toBe(0);
+    expect(internals.startDirZ).toBe(0);
+    expect(internals.startCabProj).toBe(0);
+    expect(internals.startCabDirX).toBe(0);
+    expect(internals.startCabDirY).toBe(0);
+    expect(internals.startCabDirZ).toBe(0);
+
+    // Release and start again, then cancel: start fields must also be zeroed.
+    pull.step(1 / 72, 0.4, absent, handAt(0.1, -0.2, -0.5, false), true, 'none', out);
+    pull.step(1 / 72, 0.45, absent, handAt(0.1, -0.2, -0.5, true), true, 'none', out);
+    expect(out.event).toBe('began');
+    pull.step(1 / 72, 0.5, absent, handAt(0.1, -0.2, -0.5, true), false, 'none', out);
+    expect(out.event).toBe('cancelled');
+    expect(internals.startSec).toBe(0);
+    expect(internals.startDist).toBe(0);
+    expect(internals.startDirX).toBe(0);
+    expect(internals.startDirY).toBe(0);
+    expect(internals.startDirZ).toBe(0);
+    expect(internals.startCabProj).toBe(0);
+    expect(internals.startCabDirX).toBe(0);
+    expect(internals.startCabDirY).toBe(0);
+    expect(internals.startCabDirZ).toBe(0);
+  });
+
+  it('one-handed pull requires motion in both head and cab frames and never steals an already-held Full speed squeeze', () => {
+    const absent = handAt(0, 0, 0, false, false);
+    const out = createFlossPullResult();
+
+    // 1. Leaning head toward a still hand never fires.
+    const p1 = new FlossPull();
+    const head0 = { x: 0, y: 0, z: 0, yaw: 0 };
+    p1.step(1 / 72, 0, absent, handAt(0, -0.1, -0.5, false), true, 'none', out, head0);
+    p1.step(1 / 72, 0.05, absent, handAt(0, -0.1, -0.5, true), true, 'none', out, head0);
+    expect(out.event).toBe('began');
+    p1.step(1 / 72, 0.3, absent, handAt(0, -0.1, -0.5, true), true, 'none', out, { x: 0, y: 0, z: -0.25, yaw: 0 });
+    expect(out.event).toBe('none');
+    expect(out.progress).toBe(0);
+
+    // 2. Moving head and hand together back toward player never fires.
+    const p2 = new FlossPull();
+    p2.step(1 / 72, 0, absent, handAt(0, -0.1, -0.5, false), true, 'none', out, head0);
+    p2.step(1 / 72, 0.05, absent, handAt(0, -0.1, -0.5, true), true, 'none', out, head0);
+    expect(out.event).toBe('began');
+    p2.step(1 / 72, 0.3, absent, handAt(0, -0.1, -0.25, true), true, 'none', out, { x: 0, y: 0, z: 0.25, yaw: 0 });
+    expect(out.event).toBe('none');
+    expect(out.progress).toBe(0);
+
+    // 3. Pulling the hand toward a turned head fires cleanly.
+    const p3 = new FlossPull();
+    const turnedHead = { x: 0.05, y: 0, z: 0, yaw: 0.25 };
+    p3.step(1 / 72, 0, absent, handAt(0.05, -0.1, -0.55, false), true, 'none', out, turnedHead);
+    p3.step(1 / 72, 0.05, absent, handAt(0.05, -0.1, -0.55, true), true, 'none', out, turnedHead);
+    expect(out.event).toBe('began');
+    p3.step(1 / 72, 0.3, absent, handAt(0.05, -0.1, -0.30, true), true, 'none', out, turnedHead);
+    expect(out.event).toBe('fired');
+
+    // 4. Holding squeeze for Full speed before a gap becomes offered does NOT start a floss pull.
+    const p4 = new FlossPull();
+    p4.step(1 / 72, 0, absent, handAt(0, -0.1, -0.5, true), false, 'none', out, head0);
+    expect(out.event).toBe('none');
+    p4.step(1 / 72, 0.05, absent, handAt(0, -0.1, -0.5, true), true, 'none', out, head0);
+    expect(out.event).toBe('none');
+    expect(p4.isPulling).toBe(false);
+    expect(p4.holdsFullSpeedOff).toBe(false);
+  });
+
+  it('QuestInput toggle Full speed ignores suppressed squeeze edges during floss pull', () => {
+    const input = new QuestInput();
+    input.setView('cab');
+    input.setFullSpeedMode('toggle');
+    const squeezePad = {
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 6 }, (_, i) => ({ pressed: i === XR_BUTTON.squeeze, value: i === XR_BUTTON.squeeze ? 1 : 0 })),
+    };
+    const releasedPad = {
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 6 }, () => ({ pressed: false, value: 0 })),
+    };
+    const base = {
+      drive: releasedPad,
+      tool: null,
+      keys: null,
+      head: { x: 0, y: 1.5, z: 0 },
+      boardCentre: { x: 32, y: 0, z: 16 },
+      aim: { x: 31, z: 10.5 },
+      cabHeading: 0,
+      dt: 1 / 72,
+    };
+    input.sampleFrame({ ...base, suppressFullSpeed: false });
+    // Squeeze while suppressed (floss pull owns the squeeze): toggle must NOT latch on!
+    input.sampleFrame({ ...base, drive: squeezePad, suppressFullSpeed: true });
+    expect(input.speedTier).toBe('cruise');
+    input.sampleFrame({ ...base, drive: releasedPad, suppressFullSpeed: false });
+    expect(input.speedTier).toBe('cruise');
   });
 
   it('QuestInput latches beginFlossGesture aim/dest through fireFlossGesture and keeps Full speed off until squeeze releases (hold & toggle)', () => {

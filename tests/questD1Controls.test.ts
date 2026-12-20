@@ -698,4 +698,104 @@ describe('D1: Control labels and Pause one-handed offer', () => {
     expect(comfort.oneHanded).toBe(true);
     expect(ctrl.activePauseButtons.some((b) => b.id === 'oneHanded')).toBe(false);
   });
+
+  it('holding B for the one-handed pause opens Pause and never closes it while held (with or without releaseLatches)', () => {
+    for (const callReleaseLatches of [false, true]) {
+      const state = createOneHandedState();
+      const drive = new VirtualPad();
+      const tool = new VirtualPad();
+      const heldB = makeGamepad({ pressed: { [XR_BUTTON.secondary]: true } });
+      const openPad = makeGamepad();
+      let ctrlOpen = false;
+      const ctrl = new OverlayController({
+        card: {
+          hide: () => { ctrlOpen = false; },
+          hitTest: () => null,
+          showPause: () => { ctrlOpen = true; },
+          showVictory: () => { ctrlOpen = true; },
+          showSettings: () => { ctrlOpen = true; },
+          showCities: () => { ctrlOpen = true; },
+        },
+        getPlayableCities: () => [{ id: 'world_1', label: 'Toronto' }],
+        getFallbackCityId: () => 'world_1',
+        getCurrentCity: () => ({ id: 'world_1', title: 'Toronto', museumMode: false }),
+        getComfortPrefs: () => ({ ...DEFAULT_COMFORT_PREFS, oneHanded: true }),
+        applyComfortPrefs: () => undefined,
+        getStageLook: () => 'classic',
+        toggleAndSaveStageLook: () => undefined,
+        isMuted: () => false,
+        setMuted: () => undefined,
+        getSave: () => createDefaultSave(),
+        getMolarFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'],
+        rebuildVictoryModel: () => null,
+        isInSanctuary: () => false,
+        attachOverlayToActiveView: () => undefined,
+        startCityTransition: () => true,
+        beginReplayFinale: () => false,
+        exitFinaleKeepVictory: () => false,
+        pressViewToggle: () => undefined,
+        holdInputNeutral: () => undefined,
+        pulseUiTap: () => undefined,
+        onStateChange: () => undefined,
+      });
+
+      const dt = 1 / 60;
+      // Prime state with an unpressed frame first (otherwise initial held B is suppressed as already-down on attach).
+      mapOneHanded(openPad, state, dt, true, drive, tool);
+      let pauseReq = false;
+      const steps = Math.ceil((SETTINGS_HOLD_SEC + 0.05) / dt);
+      for (let i = 0; i < steps; i++) {
+        pauseReq = mapOneHanded(heldB, state, dt, true, drive, tool);
+        if (pauseReq && !ctrl.isOpen) {
+          ctrl.openPause(0.25, false);
+          if (callReleaseLatches) {
+            state.secondaryMode = 'suppressed';
+            state.secondaryHoldSec = 0;
+            state.secondaryPauseFired = false;
+          }
+          break;
+        }
+      }
+      expect(ctrl.mode).toBe('pause');
+
+      // Keep holding B past the arming delay: Pause MUST stay open and visible!
+      for (let i = 0; i < 30; i++) {
+        mapOneHanded(heldB, state, dt, false, drive, tool);
+        const bDown = Boolean(tool.buttons[XR_BUTTON.secondary].pressed);
+        expect(bDown).toBe(false);
+        ctrl.step({
+          dt,
+          presenting: true,
+          away: false,
+          reducedMotion: false,
+          ray: null,
+          levels: { a: false, b: bDown, x: false, y: false, trigger: false, stickY: 0, stickX: 0 },
+        });
+        expect(ctrl.mode).toBe('pause');
+        expect(ctrlOpen).toBe(true);
+      }
+
+      // Release B, wait a frame, then press B again: now Pause closes cleanly.
+      mapOneHanded(openPad, state, dt, false, drive, tool);
+      ctrl.step({
+        dt,
+        presenting: true,
+        away: false,
+        reducedMotion: false,
+        ray: null,
+        levels: { a: false, b: false, x: false, y: false, trigger: false, stickY: 0, stickX: 0 },
+      });
+      mapOneHanded(heldB, state, dt, false, drive, tool);
+      expect(Boolean(tool.buttons[XR_BUTTON.secondary].pressed)).toBe(true);
+      ctrl.step({
+        dt,
+        presenting: true,
+        away: false,
+        reducedMotion: false,
+        ray: null,
+        levels: { a: false, b: true, x: false, y: false, trigger: false, stickY: 0, stickX: 0 },
+      });
+      expect(ctrl.mode).toBe('none');
+    }
+  });
 });

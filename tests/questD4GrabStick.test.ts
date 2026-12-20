@@ -192,11 +192,30 @@ describe('D4: stepGrab pure tilt maths, dead zone, and haptic notches', () => {
     stepGrab(st, pivot, true, pivot, 1 / 72, out);
     expect(out.held).toBe(true);
     releaseGrab(st, true);
+    expect(st.offsetX).toBe(0);
+    expect(st.offsetZ).toBe(0);
+    expect(st.prevX).toBe(0);
+    expect(st.prevZ).toBe(0);
     stepGrab(st, pivot, true, pivot, 1 / 72, out);
     expect(out.held).toBe(false);
     stepGrab(st, pivot, false, pivot, 1 / 72, out);
     stepGrab(st, pivot, true, pivot, 1 / 72, out);
     expect(out.held).toBe(true);
+
+    // Rule 6: holding for 3 s stores no original grab origin (only current delta + latest point), and dt > 1 s clears hold.
+    for (let i = 0; i < 3 * 72; i++) {
+      stepGrab(st, { x: pivot.x + 0.05, y: pivot.y, z: pivot.z - 0.02 }, true, pivot, 1 / 72, out);
+    }
+    expect('originX' in st).toBe(false);
+    expect(st.prevX).toBeCloseTo(pivot.x + 0.05, 6);
+    expect(st.prevZ).toBeCloseTo(pivot.z - 0.02, 6);
+    stepGrab(st, { x: pivot.x + 0.05, y: pivot.y, z: pivot.z - 0.02 }, true, pivot, 1.5, out);
+    expect(out.held).toBe(false);
+    expect(out.justReleased).toBe(true);
+    expect(st.offsetX).toBe(0);
+    expect(st.offsetZ).toBe(0);
+    expect(st.prevX).toBe(0);
+    expect(st.prevZ).toBe(0);
   });
 
   it('converts XR reference poses into cab metres using seat calibration so leaning never shifts the cab frame', () => {

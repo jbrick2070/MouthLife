@@ -219,4 +219,20 @@ describe('G4.3 CabLamps binnacle needle & larger goal text (fitDashText)', () =>
       for (const l of f.lines) expect(measure(l, f.fontPx), l).toBeLessThanOrEqual(980);
     }
   });
+
+  it('dirtyBins rotates past slot 16 when given a startOffset so every dirty bin gets its turn', () => {
+    const cart = PLAYABLE_CARTRIDGES.world_1;
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(cart, createDefaultSave(), 'ARCADE');
+    const cache = DirtyPatchCache.build(session.grid, cart.districts, true);
+    const bufA = Array.from({ length: 16 }, () => ({ x: 0, z: 0 }));
+    const bufB = Array.from({ length: 16 }, () => ({ x: 0, z: 0 }));
+    const countA = cache.dirtyBins(0, bufA, 16, 0);
+    const countB = cache.dirtyBins(0, bufB, 16, 16);
+    expect(countA).toBe(16);
+    expect(countB).toBe(16);
+    const keysA = new Set(bufA.map((p) => `${p.x.toFixed(2)},${p.z.toFixed(2)}`));
+    const novel = bufB.filter((p) => !keysA.has(`${p.x.toFixed(2)},${p.z.toFixed(2)}`));
+    expect(novel.length).toBeGreaterThan(0);
+  });
 });

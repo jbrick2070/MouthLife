@@ -249,6 +249,10 @@ interface PerHandSlot {
   readonly middleTipPos: Vec3;
   readonly ringTipPos: Vec3;
   readonly pinkyTipPos: Vec3;
+  middleMetaUnseenSec: number;
+  middleTipUnseenSec: number;
+  ringTipUnseenSec: number;
+  pinkyTipUnseenSec: number;
   everTracked: boolean;
   wasTracked: boolean;
   wasLost: boolean;
@@ -285,12 +289,36 @@ function createPerHandSlot(hand: 'left' | 'right'): PerHandSlot {
     middleTipPos: { x: 0, y: 0, z: 0 },
     ringTipPos: { x: 0, y: 0, z: 0 },
     pinkyTipPos: { x: 0, y: 0, z: 0 },
+    middleMetaUnseenSec: 0,
+    middleTipUnseenSec: 0,
+    ringTipUnseenSec: 0,
+    pinkyTipUnseenSec: 0,
     everTracked: false,
     wasTracked: false,
     wasLost: false,
     lostSec: 0,
   };
 }
+
+function clearVec3(v: Vec3): void {
+  v.x = 0;
+  v.y = 0;
+  v.z = 0;
+}
+
+function clearSlotScratchPos(slot: PerHandSlot): void {
+  clearVec3(slot.middleMetaPos);
+  clearVec3(slot.middleTipPos);
+  clearVec3(slot.ringTipPos);
+  clearVec3(slot.pinkyTipPos);
+  slot.middleMetaUnseenSec = 0;
+  slot.middleTipUnseenSec = 0;
+  slot.ringTipUnseenSec = 0;
+  slot.pinkyTipUnseenSec = 0;
+}
+
+/** Maximum time an individual unseen finger position/filter is kept while the hand stays tracked (Rule 6). */
+const FINGER_MEMORY_SEC = 1.0;
 
 function resetSlotFilters(slot: PerHandSlot): void {
   slot.fWrist.reset();
@@ -329,11 +357,18 @@ export class HandTracker {
     this.resetSlot(this.rightSlot);
   }
 
+  /** Clears one hand's joints, fingertip positions, and One-Euro filters immediately (e.g. switched to controller). */
+  clearHand(hand: 'left' | 'right'): void {
+    this.transforms.fill(0);
+    this.resetSlot(hand === 'left' ? this.leftSlot : this.rightSlot);
+  }
+
   private resetSlot(slot: PerHandSlot): void {
     slot.cachedHandObj = null;
     slot.cachedSpacesReady = false;
     slot.jointSpaces.fill(undefined);
     resetSlotFilters(slot);
+    clearSlotScratchPos(slot);
     slot.everTracked = false;
     slot.wasTracked = false;
     slot.wasLost = false;
@@ -436,6 +471,7 @@ export class HandTracker {
       this.sampleTransforms(slot, frame!, space);
 
     if (!tracked) {
+      this.transforms.fill(0);
       slot.wasTracked = false;
       st.tracked = false;
       if (!slot.everTracked) {
@@ -444,6 +480,8 @@ export class HandTracker {
         st.palmYield = false;
         st.pinchBlockedByYield = false;
         st.gloveAlpha = 0;
+        resetSlotFilters(slot);
+        clearSlotScratchPos(slot);
         clearSlotPoses(st);
         return st;
       }
@@ -456,6 +494,8 @@ export class HandTracker {
         st.pinchBlockedByYield = false;
         st.gloveAlpha = 0;
         slot.wasLost = true;
+        resetSlotFilters(slot);
+        clearSlotScratchPos(slot);
         clearSlotPoses(st);
       } else {
         st.gloveAlpha = letGoSec > 0 ? Math.max(0, 1 - slot.lostSec / letGoSec) : 0;
@@ -502,6 +542,7 @@ export class HandTracker {
 
     const hasMiddleMeta = jointValid(t, JOINT_MIDDLE_METACARPAL);
     if (hasMiddleMeta) {
+      slot.middleMetaUnseenSec = 0;
       const omm = JOINT_MIDDLE_METACARPAL * 16;
       slot.fMiddleMeta.filter(
         t[omm + 12],
@@ -517,6 +558,11 @@ export class HandTracker {
       st.palm.position.z = (st.wrist.position.z + slot.middleMetaPos.z) * 0.5;
       writeJointAxes(t, JOINT_MIDDLE_METACARPAL, st.palm);
     } else {
+      slot.middleMetaUnseenSec += safeDt;
+      if (slot.middleMetaUnseenSec >= FINGER_MEMORY_SEC) {
+        clearVec3(slot.middleMetaPos);
+        slot.fMiddleMeta.reset();
+      }
       st.palm.position.x = st.wrist.position.x;
       st.palm.position.y = st.wrist.position.y;
       st.palm.position.z = st.wrist.position.z;
@@ -536,13 +582,44 @@ export class HandTracker {
     }
 
     // Grab hysteresis: middle (14), ring (19), and pinky (24) fingertips near palm centre (midpoint of 0 and 10).
-    if (jointValid(t, JOINT_MIDDLE_TIP) && jointValid(t, JOINT_RING_TIP) && jointValid(t, JOINT_PINKY_TIP)) {
+    // Each unseen finger zeros its kept position and One-Euro filter after 1 s (Rule 6).
+    const hasMid = jointValid(t, JOINT_MIDDLE_TIP);
+    const hasRing = jointValid(t, JOINT_RING_TIP);
+    const hasPinky = jointValid(t, JOINT_PINKY_TIP);
+    if (hasMid) {
+      slot.middleTipUnseenSec = 0;
       const om = JOINT_MIDDLE_TIP * 16;
-      const or = JOINT_RING_TIP * 16;
-      const op = JOINT_PINKY_TIP * 16;
       slot.fMiddleTip.filter(t[om + 12], t[om + 13], t[om + 14], safeDt, minCutoff, beta, slot.middleTipPos);
+    } else {
+      slot.middleTipUnseenSec += safeDt;
+      if (slot.middleTipUnseenSec >= FINGER_MEMORY_SEC) {
+        clearVec3(slot.middleTipPos);
+        slot.fMiddleTip.reset();
+      }
+    }
+    if (hasRing) {
+      slot.ringTipUnseenSec = 0;
+      const or = JOINT_RING_TIP * 16;
       slot.fRingTip.filter(t[or + 12], t[or + 13], t[or + 14], safeDt, minCutoff, beta, slot.ringTipPos);
+    } else {
+      slot.ringTipUnseenSec += safeDt;
+      if (slot.ringTipUnseenSec >= FINGER_MEMORY_SEC) {
+        clearVec3(slot.ringTipPos);
+        slot.fRingTip.reset();
+      }
+    }
+    if (hasPinky) {
+      slot.pinkyTipUnseenSec = 0;
+      const op = JOINT_PINKY_TIP * 16;
       slot.fPinkyTip.filter(t[op + 12], t[op + 13], t[op + 14], safeDt, minCutoff, beta, slot.pinkyTipPos);
+    } else {
+      slot.pinkyTipUnseenSec += safeDt;
+      if (slot.pinkyTipUnseenSec >= FINGER_MEMORY_SEC) {
+        clearVec3(slot.pinkyTipPos);
+        slot.fPinkyTip.reset();
+      }
+    }
+    if (hasMid && hasRing && hasPinky) {
       const maxTipDistM = Math.max(
         dist3(slot.middleTipPos, st.palm.position),
         dist3(slot.ringTipPos, st.palm.position),
@@ -558,6 +635,9 @@ export class HandTracker {
     } else {
       st.grabbing = false;
     }
+
+    // Raw joint transforms never stay in RAM past the current frame (Rule 6).
+    this.transforms.fill(0);
 
     // Quest system gesture yield: while the palm outward normal (-up) faces the head within `palmToHeadDeg`,
     // pinches do nothing in the game.

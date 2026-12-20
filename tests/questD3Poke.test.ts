@@ -21,7 +21,7 @@ import {
   stepOwnedPoke,
   type PokeBounds,
 } from '../src/quest/input/poke';
-import { OVERLAY_CARD, OverlayCard } from '../src/quest/panel/OverlayCard';
+import { OVERLAY_CARD, OverlayCard, stepCabCardReach } from '../src/quest/panel/OverlayCard';
 import { buildPauseButtons } from '../src/quest/panel/cards/pauseCard';
 import { resetTuning, TUNING } from '../src/quest/tuning';
 
@@ -365,14 +365,32 @@ describe('D3: Reachable overlay cards (< 0.7 m with hands) and local fingertip h
       const hit = card.hitTestLocal(localXY.x, localXY.y);
       expect(hit?.buttonIndex).toBe(0);
 
-      // writeNormalRayAt produces a ray that hits button 0 through normal ray hitTest!
+      // writeNormalRayAt produces a ray that hits button 0 through normal ray hitTest and reuses the scratch hit object!
       const ray = { origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 } };
       card.writeNormalRayAt(localXY.x, localXY.y, ray);
-      expect(card.hitTest(ray)?.buttonIndex).toBe(0);
+      const rayHit1 = card.hitTest(ray);
+      const rayHit2 = card.hitTest(ray);
+      expect(rayHit1?.buttonIndex).toBe(0);
+      expect(rayHit2).toBe(rayHit1);
 
       card.dispose();
     } finally {
       (globalThis as unknown as { document: unknown }).document = savedDoc;
     }
+  });
+
+  it('stepCabCardReach waits cardReachLeaveSec before pulling back across hand-tracking flicker', () => {
+    const timer = { sec: 0 };
+    expect(stepCabCardReach(false, false, 1 / 72, timer)).toBe(false);
+    expect(stepCabCardReach(false, true, 1 / 72, timer)).toBe(true);
+    // Brief drop shorter than cardReachLeaveSec holds reach mode.
+    expect(stepCabCardReach(true, false, TUNING.cardReachLeaveSec.value * 0.5, timer)).toBe(true);
+    // Hand returns -> timer resets and stays in reach.
+    expect(stepCabCardReach(true, true, 1 / 72, timer)).toBe(true);
+    expect(timer.sec).toBe(0);
+    // Drop lasting >= cardReachLeaveSec pulls back.
+    expect(stepCabCardReach(true, false, TUNING.cardReachLeaveSec.value * 0.6, timer)).toBe(true);
+    expect(stepCabCardReach(true, false, TUNING.cardReachLeaveSec.value * 0.5, timer)).toBe(false);
+    expect(timer.sec).toBe(0);
   });
 });

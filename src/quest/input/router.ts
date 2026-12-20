@@ -315,6 +315,7 @@ export function mapOneHanded(
       state.secondaryHoldSec += safeDt;
       if (!state.secondaryPauseFired && state.secondaryHoldSec >= SETTINGS_HOLD_SEC - 1e-9) {
         state.secondaryPauseFired = true;
+        state.secondaryMode = 'suppressed';
         pauseRequest = true;
       }
     }
@@ -1109,6 +1110,11 @@ export class InputRouter {
     const headRef = this.hasHeadRef ? this.headRefScratch : null;
     const leftHandState = this.handTracker.update('left', leftHandSource, frame, space, headRef, this.frameDt);
     const rightHandState = this.handTracker.update('right', rightHandSource, frame, space, headRef, this.frameDt);
+    if (this.seenController) {
+      // Wipe a hand's kept joints and filters immediately when the player switches that side to a controller (Rule 6).
+      if (!leftHandSource && leftSource?.gamepad) this.handTracker.clearHand('left');
+      if (!rightHandSource && rightSource?.gamepad) this.handTracker.clearHand('right');
+    }
     const leftHandSelecting =
       leftHandState.pinching && !leftHandState.palmYield && !leftHandState.pinchBlockedByYield;
     const rightHandSelecting =

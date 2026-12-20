@@ -14,11 +14,9 @@ const TRAIL_CAP = 128;
 const REV_CONFIRM_MAX_M = 0.008;
 const CIRCLE_CHORD_M = 0.006;
 const CIRCLE_TAIL_MIN_M = 0.003;
-const STILL_SPEED_MPS = 0.04;
-const STILL_STOP_SEC = 0.15;
+const STILL_STOP_FALLBACK = 0.15;
 const SWAY_TIME_CONSTANT_SEC = 0.06;
 const SPEED_RISE_TIME_CONSTANT_SEC = 0.08;
-const SWAY_GAIN = 1.5;
 const RAD_TO_DEG = 180 / Math.PI;
 const DEG_TO_RAD = Math.PI / 180;
 
@@ -200,7 +198,15 @@ export class HandTrail {
     while (this.count > 0) {
       const age = nowSec - this.ts[this.tail];
       if (age > HAND_MEMORY_SEC || age < -1e-6) {
-        this.tail = (this.tail + 1) % TRAIL_CAP;
+        const idx = this.tail;
+        this.ts[idx] = 0;
+        this.xs[idx] = 0;
+        this.ys[idx] = 0;
+        this.zs[idx] = 0;
+        this.cabXs[idx] = 0;
+        this.cabYs[idx] = 0;
+        this.cabZs[idx] = 0;
+        this.tail = (idx + 1) % TRAIL_CAP;
         this.count--;
       } else {
         break;
@@ -259,6 +265,18 @@ export class HandTrail {
   }
 
   clear(): void {
+    if (this.count === 0) {
+      this.head = 0;
+      this.tail = 0;
+      return;
+    }
+    this.ts.fill(0);
+    this.xs.fill(0);
+    this.ys.fill(0);
+    this.zs.fill(0);
+    this.cabXs.fill(0);
+    this.cabYs.fill(0);
+    this.cabZs.fill(0);
     this.head = 0;
     this.tail = 0;
     this.count = 0;
@@ -343,7 +361,7 @@ export class StrokeBrush implements ResettableGesture {
 
     // Track whether the hand has come to rest over the recent ~60 ms window.
     const recentSpeed = this.recentHandSpeed(nowSec);
-    if (recentSpeed < STILL_SPEED_MPS) {
+    if (recentSpeed < TUNING.brushStillSpeedMps.value) {
       this.stillSec += safeDt;
     } else {
       this.stillSec = 0;
@@ -367,9 +385,10 @@ export class StrokeBrush implements ResettableGesture {
     // stopping or letting too long pass without a stroke eases brushSpeed cleanly to 0 over brushEaseOutSec.
     const expectedGap = this.cadenceHz > 0 ? 1 / Math.max(0.5, this.cadenceHz) : 0;
     const activeWindow = Math.min(1.15, expectedGap * 1.15);
+    const stillStopSec = TUNING.brushStillStopSec.value > 0 ? TUNING.brushStillStopSec.value : STILL_STOP_FALLBACK;
     const active =
       this.cadenceHz > 0 &&
-      this.stillSec < STILL_STOP_SEC &&
+      this.stillSec < stillStopSec &&
       nowSec - this.lastStrokeSec <= activeWindow;
 
     const targetSpeed = active ? Math.min(fullSpeed, (this.cadenceHz / fullRate) * fullSpeed) : 0;
@@ -400,7 +419,7 @@ export class StrokeBrush implements ResettableGesture {
       let oz = tool.z - cabMz * inv;
       const cabLen = Math.hypot(ox, oy, oz);
       const headLen = Math.hypot(sx - mx * inv, sy - my * inv, sz - mz * inv);
-      const gain = SWAY_GAIN * (cabLen > headLen ? headLen / cabLen : 1);
+      const gain = TUNING.boomSwayGain.value * (cabLen > headLen ? headLen / cabLen : 1);
       ox *= gain;
       oy *= gain;
       oz *= gain;
@@ -619,12 +638,12 @@ export function createFlossPullResult(): FlossPullResult {
 
 const FLOSS_DIR_LOCK_M = 0.02;
 const FLOSS_CROSS_CHECK_M = 0.03;
-const FLOSS_ONE_HAND_PUSH_CANCEL_M = 0.08;
 
 /**
  * F3: Detects a two-handed pull-apart (or one-handed pull-back) floss gesture when a gap is offered.
- * Rule 6: keeps NO hand positions of its own — only start time, start scalar distance, and start
- * unit direction, compared directly against the live hands each frame. Zero per-frame allocations.
+ * Rule 6: keeps NO hand positions of its own — only start time, start scalar distance/projection, and
+ * start unit direction (all zeroed on fire, cancel, and reset), compared directly against the live
+ * hands each frame. Zero per-frame allocations.
  */
 export class FlossPull implements ResettableGesture {
   private active = false;
@@ -632,11 +651,16 @@ export class FlossPull implements ResettableGesture {
   private oneHandSide: 'drive' | 'tool' | 'none' = 'none';
   private startSec = 0;
   private startDist = 0;
-  private startDirX = 1;
+  private startDirX = 0;
   private startDirY = 0;
   private startDirZ = 0;
+  private startCabProj = 0;
+  private startCabDirX = 0;
+  private startCabDirY = 0;
+  private startCabDirZ = 0;
   private hasDir = false;
   private rearmNeeded = false;
+  private prevOneClosed = false;
 
   get isPulling(): boolean {
     return this.active;
@@ -659,6 +683,7 @@ export class FlossPull implements ResettableGesture {
     offered: boolean,
     stickHolder: StickHolder,
     out: FlossPullResult = createFlossPullResult(),
+    head?: Readonly<GestureHead> | null,
   ): FlossPullResult {
     out.event = 'none';
     out.progress = 0;
@@ -668,9 +693,18 @@ export class FlossPull implements ResettableGesture {
     const pullApartM = TUNING.flossPullApartCm.value * 0.01;
     const maxSec = TUNING.flossPullMaxSec.value;
     const oneHandPullM = TUNING.flossOneHandPullCm.value * 0.01;
+    const oneHandPushCancelM = TUNING.flossOneHandPushCancelCm.value * 0.01;
 
     const twoPresent = drive.present && tool.present;
     const onePresent = drive.present !== tool.present;
+    let freshOneClose = false;
+    if (onePresent) {
+      const oneClosed = (tool.present ? tool : drive).closed;
+      freshOneClose = oneClosed && !this.prevOneClosed;
+      this.prevOneClosed = oneClosed;
+    } else {
+      this.prevOneClosed = false;
+    }
 
     // Require releasing the closed grip before a fresh pull can begin after a fire or cancel.
     if (this.rearmNeeded) {
@@ -701,11 +735,15 @@ export class FlossPull implements ResettableGesture {
             this.startDirZ = dz / dist;
             this.hasDir = true;
           } else {
-            this.startDirX = 1;
+            this.startDirX = 0;
             this.startDirY = 0;
             this.startDirZ = 0;
             this.hasDir = false;
           }
+          this.startCabProj = 0;
+          this.startCabDirX = 0;
+          this.startCabDirY = 0;
+          this.startCabDirZ = 0;
           out.event = 'began';
           out.progress = 0;
           out.letGoOfStick = stickHolder !== 'none';
@@ -714,17 +752,38 @@ export class FlossPull implements ResettableGesture {
       } else if (onePresent) {
         const side: 'drive' | 'tool' = tool.present ? 'tool' : 'drive';
         const h = side === 'tool' ? tool : drive;
-        if (h.closed && stickHolder !== side) {
-          const dist = Math.hypot(h.x, h.y, h.z);
-          if (dist >= oneHandPullM * 0.5) {
+        if (freshOneClose && stickHolder !== side) {
+          let hx = h.x;
+          let hy = h.y;
+          let hz = h.z;
+          let cdx = h.x;
+          let cdy = h.y;
+          let cdz = h.z;
+          if (head) {
+            cdx = h.x - head.x;
+            cdy = h.y - head.y;
+            cdz = h.z - head.z;
+            const c = Math.cos(head.yaw);
+            const s = Math.sin(head.yaw);
+            hx = c * cdx - s * cdz;
+            hy = cdy;
+            hz = s * cdx + c * cdz;
+          }
+          const headDist = Math.hypot(hx, hy, hz);
+          const cabLen = Math.hypot(cdx, cdy, cdz);
+          if (headDist >= oneHandPullM * 0.5 && cabLen >= 1e-6) {
             this.active = true;
             this.mode = 'one';
             this.oneHandSide = side;
             this.startSec = nowSec;
-            this.startDist = dist;
-            this.startDirX = h.x / dist;
-            this.startDirY = h.y / dist;
-            this.startDirZ = h.z / dist;
+            this.startDist = headDist;
+            this.startDirX = hx / headDist;
+            this.startDirY = hy / headDist;
+            this.startDirZ = hz / headDist;
+            this.startCabDirX = cdx / cabLen;
+            this.startCabDirY = cdy / cabLen;
+            this.startCabDirZ = cdz / cabLen;
+            this.startCabProj = h.x * this.startCabDirX + h.y * this.startCabDirY + h.z * this.startCabDirZ;
             this.hasDir = true;
             out.event = 'began';
             out.progress = 0;
@@ -770,6 +829,8 @@ export class FlossPull implements ResettableGesture {
       if (delta >= pullApartM) {
         this.active = false;
         this.mode = 'none';
+        this.oneHandSide = 'none';
+        this.clearStart();
         this.rearmNeeded = true;
         out.event = 'fired';
         out.progress = 1;
@@ -777,30 +838,47 @@ export class FlossPull implements ResettableGesture {
       return out;
     }
 
-    // One-handed pull back toward the player (shrinking scalar distance from calibrated eye origin along startDir).
+    // One-handed pull back toward the player: requires travel in BOTH head-relative and cab frames,
+    // so leaning or turning only the head never fires a floss cast.
     const h = this.oneHandSide === 'tool' ? tool : drive;
     if (!h.present || !h.closed) {
       this.cancel(out);
       return out;
     }
-    const dist = Math.hypot(h.x, h.y, h.z);
-    if (dist > this.startDist + FLOSS_ONE_HAND_PUSH_CANCEL_M) {
+    let hx = h.x;
+    let hy = h.y;
+    let hz = h.z;
+    if (head) {
+      const cdx = h.x - head.x;
+      const cdy = h.y - head.y;
+      const cdz = h.z - head.z;
+      const c = Math.cos(head.yaw);
+      const s = Math.sin(head.yaw);
+      hx = c * cdx - s * cdz;
+      hy = cdy;
+      hz = s * cdx + c * cdz;
+    }
+    const headDist = Math.hypot(hx, hy, hz);
+    if (headDist > this.startDist + oneHandPushCancelM) {
       this.cancel(out);
       return out;
     }
-    if (dist >= FLOSS_CROSS_CHECK_M) {
-      const dot = (h.x * this.startDirX + h.y * this.startDirY + h.z * this.startDirZ) / dist;
+    if (headDist >= FLOSS_CROSS_CHECK_M) {
+      const dot = (hx * this.startDirX + hy * this.startDirY + hz * this.startDirZ) / headDist;
       if (dot <= 0) {
         this.cancel(out);
         return out;
       }
     }
-    const pulled = this.startDist - dist;
+    const headPulled = this.startDist - headDist;
+    const cabPulled = this.startCabProj - (h.x * this.startCabDirX + h.y * this.startCabDirY + h.z * this.startCabDirZ);
+    const pulled = Math.min(headPulled, cabPulled);
     out.progress = Math.max(0, Math.min(1, pulled / Math.max(1e-4, oneHandPullM)));
     if (pulled >= oneHandPullM) {
       this.active = false;
       this.mode = 'none';
       this.oneHandSide = 'none';
+      this.clearStart();
       this.rearmNeeded = true;
       out.event = 'fired';
       out.progress = 1;
@@ -812,19 +890,29 @@ export class FlossPull implements ResettableGesture {
     this.active = false;
     this.mode = 'none';
     this.oneHandSide = 'none';
+    this.clearStart();
+    this.rearmNeeded = false;
+    this.prevOneClosed = false;
+  }
+
+  private clearStart(): void {
     this.startSec = 0;
     this.startDist = 0;
-    this.startDirX = 1;
+    this.startDirX = 0;
     this.startDirY = 0;
     this.startDirZ = 0;
+    this.startCabProj = 0;
+    this.startCabDirX = 0;
+    this.startCabDirY = 0;
+    this.startCabDirZ = 0;
     this.hasDir = false;
-    this.rearmNeeded = false;
   }
 
   private cancel(out: FlossPullResult): void {
     this.active = false;
     this.mode = 'none';
     this.oneHandSide = 'none';
+    this.clearStart();
     this.rearmNeeded = true;
     out.event = 'cancelled';
     out.progress = 0;
@@ -852,7 +940,7 @@ export class PourTilt implements ResettableGesture {
     const maxDistM = TUNING.pourHandsMaxCm.value * 0.01;
     const tiltMinDeg = TUNING.pourTiltDeg.value;
     const holdSec = Math.max(0.05, TUNING.pourHoldSec.value);
-    const levelMaxDeg = Math.min(35, tiltMinDeg * 0.6);
+    const levelMaxDeg = Math.min(TUNING.pourLevelRearmDeg.value, tiltMinDeg * 0.6);
 
     if (this.rearmNeeded) {
       let isLevel: boolean;

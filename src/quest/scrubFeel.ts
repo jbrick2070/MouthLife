@@ -9,6 +9,7 @@
 
 import { CELL_SIZE, CLEAN_THRESHOLD, SYNERGY_MAX, SYNERGY_MIN, SYNERGY_STEP } from '../config/gameConfig';
 import { CellFlag } from '../engine/types';
+import { TUNING } from './tuning';
 
 /** Tuft rest offsets in HYDRA-1 probe-local coordinates (matches EntityBatchRenderer.ts:619-622). */
 export const TUFT_LOCAL_OFFSETS: readonly { readonly x: number; readonly z: number; readonly group: 0 | 1 | 2 }[] = (() => {
@@ -230,11 +231,11 @@ export class ScrubFeel {
 }
 
 /** F5: Remaining fraction of a zone's seal bar (5% left => >= 95% of way to seal) that triggers soft glints. */
-export const LAST_BIT_FRACTION = 0.05;
+export const LAST_BIT_FRACTION = TUNING.lastBitFraction.default;
 /** F5: Minimum interval (seconds) between consecutive last-bit patch glints. */
-export const LAST_BIT_GLINT_INTERVAL_SEC = 0.5;
+export const LAST_BIT_GLINT_INTERVAL_SEC = TUNING.lastBitGlintSec.default;
 /** F5: Maximum rising foam bursts per second emitted by brush strokes. */
-export const FOAM_STROKE_MAX_PER_SEC = 6;
+export const FOAM_STROKE_MAX_PER_SEC = TUNING.foamStrokeMaxPerSec.default;
 export const FOAM_STROKE_INTERVAL_SEC = 1 / FOAM_STROKE_MAX_PER_SEC;
 
 export interface PatchSpot {
@@ -244,8 +245,8 @@ export interface PatchSpot {
 
 /**
  * F5: Cycles gently through remaining dirty patches in an unsealed zone once its bar reaches
- * `1 - LAST_BIT_FRACTION` (95% of seal threshold), naming at most one patch every
- * `LAST_BIT_GLINT_INTERVAL_SEC` (0.5 s). Pure and zero-allocation when `out` is provided.
+ * `1 - TUNING.lastBitFraction` (95% of seal threshold), naming at most one patch every
+ * `TUNING.lastBitGlintSec` (0.5 s). Pure and zero-allocation when `out` is provided.
  */
 export class LastBitGlints {
   private cursor = 0;
@@ -260,11 +261,13 @@ export class LastBitGlints {
     out?: PatchSpot,
   ): PatchSpot | null {
     const count = Math.min(dirtyCount, dirtyBins.length);
-    if (sealed || count <= 0 || zoneSealProgress < 1 - LAST_BIT_FRACTION - 1e-6) {
+    const lastBitFrac = TUNING.lastBitFraction.value;
+    const glintIntervalSec = TUNING.lastBitGlintSec.value;
+    if (sealed || count <= 0 || zoneSealProgress < 1 - lastBitFrac - 1e-6) {
       this.cursor = 0;
       return null;
     }
-    if (nowSec - this.lastEmitSec < LAST_BIT_GLINT_INTERVAL_SEC - 1e-9) {
+    if (nowSec - this.lastEmitSec < glintIntervalSec - 1e-9) {
       return null;
     }
     const idx = this.cursor % count;

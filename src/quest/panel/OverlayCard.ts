@@ -44,6 +44,30 @@ export interface OverlayHit {
   buttonIndex: number;
 }
 
+/** Holds cab card reach distance briefly across hand-tracking flicker before pulling back. */
+export function stepCabCardReach(
+  currentReach: boolean,
+  handsActive: boolean,
+  dt: number,
+  leaveTimer: { sec: number },
+): boolean {
+  if (handsActive) {
+    leaveTimer.sec = 0;
+    return true;
+  }
+  if (!currentReach) {
+    leaveTimer.sec = 0;
+    return false;
+  }
+  const safeDt = dt > 0 && Number.isFinite(dt) ? dt : 0;
+  leaveTimer.sec += safeDt;
+  if (leaveTimer.sec >= TUNING.cardReachLeaveSec.value) {
+    leaveTimer.sec = 0;
+    return false;
+  }
+  return true;
+}
+
 export interface ShowVictoryCardOptions {
   readonly view?: VictoryViewId;
   readonly moreOpen?: boolean;
@@ -379,8 +403,7 @@ export class OverlayCard {
     if (t <= 0 || t > 8) return null;
     const hx = this.localOrigin.x + this.localDir.x * t;
     const hy = this.localOrigin.y + this.localDir.y * t;
-    const hit = this.hitTestLocal(hx, hy);
-    return hit ? { u: hit.u, v: hit.v, buttonIndex: hit.buttonIndex } : null;
+    return this.hitTestLocal(hx, hy);
   }
 
   showVictory(

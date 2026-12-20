@@ -228,6 +228,12 @@ export const TUNING = defineTuning({
     unit: 'm',
     reason: 'Distance at which overlay cards open within fingertip reach when hands are in use.',
   },
+  cardReachLeaveSec: {
+    default: 0.45,
+    range: [0.1, 1.5],
+    unit: 's',
+    reason: 'Delay after hand tracking drops before cab overlay cards move back from reach distance.',
+  },
   dashButtonY: {
     default: -0.488,
     range: [-0.54, -0.44],
@@ -420,6 +426,24 @@ export const TUNING = defineTuning({
     reason: 'Scale on the up-to-300 Hz brush filter rise driven by active plaque removal bite.',
   },
   // F2: hand brush strokes
+  brushStillSpeedMps: {
+    default: 0.04,
+    range: [0.01, 0.2],
+    unit: 'm/s',
+    reason: 'Hand speed below which the brushing hand counts as paused at rest.',
+  },
+  brushStillStopSec: {
+    default: 0.15,
+    range: [0.05, 0.5],
+    unit: 's',
+    reason: 'Time the hand must stay still before brush speed begins easing down.',
+  },
+  boomSwayGain: {
+    default: 1.5,
+    range: [0.3, 4.0],
+    unit: 'scale',
+    reason: 'Multiplier mapping hand stroke motion to cockpit boom sway.',
+  },
   strokeCm: {
     default: 4,
     range: [1.5, 15],
@@ -499,6 +523,12 @@ export const TUNING = defineTuning({
     unit: 'cm',
     reason: 'One-handed pull-back distance required to trigger a floss cast.',
   },
+  flossOneHandPushCancelCm: {
+    default: 8,
+    range: [3, 20],
+    unit: 'cm',
+    reason: 'Outward push distance that cancels an active one-handed floss pull.',
+  },
   // F4: rinse pour gesture
   pourHandsMaxCm: {
     default: 25,
@@ -517,6 +547,31 @@ export const TUNING = defineTuning({
     range: [0.15, 1.2],
     unit: 's',
     reason: 'Hold duration at pour tilt required to fire Surge.',
+  },
+  pourLevelRearmDeg: {
+    default: 35,
+    range: [10, 50],
+    unit: 'deg',
+    reason: 'Max hand tilt angle that counts as level to re-arm a Surge pour.',
+  },
+  // F5: scrub foam and patch glints
+  lastBitFraction: {
+    default: 0.05,
+    range: [0.01, 0.2],
+    unit: 'ratio',
+    reason: 'Remaining fraction of a zone seal bar that triggers soft last-bit patch glints.',
+  },
+  lastBitGlintSec: {
+    default: 0.5,
+    range: [0.34, 2.0],
+    unit: 's',
+    reason: 'Minimum interval between last-bit patch glints (>= 0.34 s stays under 3 Hz).',
+  },
+  foamStrokeMaxPerSec: {
+    default: 6,
+    range: [1, 12],
+    unit: '1/s',
+    reason: 'Maximum rising foam bursts emitted per second on good brush strokes.',
   },
   // F6: VR mission clocks
   rescueDurationSec: {
