@@ -173,6 +173,31 @@ export const TUNING = defineTuning({
     unit: 's',
     reason: 'Duration of a single germ blink.',
   },
+  // H4: ghost glove headset placement (batch-1 QA)
+  coachGhostSweepX: {
+    default: 0.26,
+    range: [0.1, 0.45],
+    unit: 'm',
+    reason: 'Horizontal cab offset for the sweep ghost glove beside the scrub lever.',
+  },
+  coachGhostSweepY: {
+    default: -0.34,
+    range: [-0.55, -0.1],
+    unit: 'm',
+    reason: 'Vertical cab offset for the sweep ghost glove.',
+  },
+  coachGhostSweepZ: {
+    default: -0.46,
+    range: [-0.7, -0.2],
+    unit: 'm',
+    reason: 'Forward cab offset for the sweep ghost glove.',
+  },
+  coachGhostDashZ: {
+    default: -0.5,
+    range: [-0.75, -0.25],
+    unit: 'm',
+    reason: 'Forward cab offset for the scan/surge ghost glove in front of the dash.',
+  },
   // A7: frame rate request
   targetFrameRateHz: {
     default: 72,

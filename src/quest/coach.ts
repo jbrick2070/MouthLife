@@ -22,6 +22,7 @@ import type { StorageLike } from '../engine/persistence/SaveSystem';
 import type { ControlNames } from './input/controlLabels';
 import { vrT } from './i18n/vrText';
 import { prefixedStorage } from './save';
+import { TUNING } from './tuning';
 
 export type CoachInputKind = 'controllers' | 'hands' | 'gaze';
 
@@ -158,23 +159,23 @@ export function computeCoachGhostPose(
   switch (step) {
     case 'sweep':
       // Hover near the scrub lever (right side of the shelf) pulling smoothly back and forth.
-      out.x = 0.26;
-      out.y = -0.34 + 0.02 * Math.abs(wave);
-      out.z = -0.46 + 0.045 * wave;
+      out.x = TUNING.coachGhostSweepX.value;
+      out.y = TUNING.coachGhostSweepY.value + 0.02 * Math.abs(wave);
+      out.z = TUNING.coachGhostSweepZ.value + 0.045 * wave;
       out.rotX = -0.2 + 0.35 * wave;
       break;
     case 'scan':
       // Tap gently toward the dash Scan area (left-centre).
       out.x = -0.14;
       out.y = -0.27;
-      out.z = -0.5 + 0.04 * (1 - pulse);
+      out.z = TUNING.coachGhostDashZ.value + 0.04 * (1 - pulse);
       out.rotX = 0.35;
       break;
     case 'surge':
       // Press forward toward the right-side Surge action.
       out.x = 0.16;
       out.y = -0.27;
-      out.z = -0.5 + 0.04 * (1 - pulse);
+      out.z = TUNING.coachGhostDashZ.value + 0.04 * (1 - pulse);
       out.rotX = 0.35;
       out.scale = 1 + 0.08 * pulse;
       break;

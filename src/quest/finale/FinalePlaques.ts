@@ -40,6 +40,16 @@ const HUD_PLANE_W = 1.92;
 const HUD_PLANE_H = 1.08;
 const PILL_HIT_PAD_PX = 14;
 
+function pointInPillRect(r: PillRect, cx: number, cy: number): boolean {
+  return (
+    r.visible &&
+    cx >= r.x - PILL_HIT_PAD_PX &&
+    cx <= r.x + r.w + PILL_HIT_PAD_PX &&
+    cy >= r.y - PILL_HIT_PAD_PX &&
+    cy <= r.y + r.h + PILL_HIT_PAD_PX
+  );
+}
+
 export interface FinaleHostInfo {
   readonly cityName: string;
   readonly worldTitle: string;
@@ -252,14 +262,8 @@ export class FinalePlaques {
     const H = this.hudCanvas.height;
     const cx = (lx / HUD_PLANE_W + 0.5) * W;
     const cy = (0.5 - ly / HUD_PLANE_H) * H;
-    const inRect = (r: PillRect) =>
-      r.visible &&
-      cx >= r.x - PILL_HIT_PAD_PX &&
-      cx <= r.x + r.w + PILL_HIT_PAD_PX &&
-      cy >= r.y - PILL_HIT_PAD_PX &&
-      cy <= r.y + r.h + PILL_HIT_PAD_PX;
-    if (inRect(this.skipPill)) return 'skip';
-    if (inRect(this.viewsPill)) return 'views';
+    if (pointInPillRect(this.skipPill, cx, cy)) return 'skip';
+    if (pointInPillRect(this.viewsPill, cx, cy)) return 'views';
     return null;
   }
 
