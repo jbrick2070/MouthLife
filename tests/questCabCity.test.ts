@@ -110,6 +110,11 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
           const top = cabCity.blocks[cnIdx].top;
           const bearingDeg = (Math.atan2(top.x - 32, 16 - top.z) * 180) / Math.PI;
           expect(Math.abs(bearingDeg), `CN Tower bearing ${bearingDeg.toFixed(2)} deg`).toBeLessThanOrEqual(20);
+          // Every Toronto district needs lit towers so cab:seal sees lights in both zones 1 and 2.
+          for (let d = 0; d < cart.districts.length; d++) {
+            const count = assignments.filter((a) => a.district === d).length;
+            expect(count, `Toronto district ${d} building count`).toBeGreaterThanOrEqual(3);
+          }
         }
 
         // Every district in the cartridge has all four stepped dials live, assigned left-to-right

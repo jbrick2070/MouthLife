@@ -2682,6 +2682,13 @@ async function cabSealChecks(page, label) {
   await page.evaluate(driverSource());
   const cart = await autopilotCartridge(page);
   const zones = cart.districts.map((d) => d.bounds);
+  const prevCoachDone = await page.evaluate(() => {
+    const k = 'mouthlife_quest_coach_done_v1';
+    const prev = window.localStorage.getItem(k);
+    window.localStorage.setItem(k, '1');
+    return prev;
+  });
+  try {
   await q2(page, () => {
     window.__MOUTHLIFE_QUEST__.holdSim(true);
     window.__MOUTHLIFE_QUEST__.restartRun();
@@ -2772,6 +2779,13 @@ async function cabSealChecks(page, label) {
   const mean = (a) => a.reduce((x, y) => x + y, 0) / Math.max(1, a.length);
   check(`${label}: on screen, zone 1's skyline lights brighten from the cab; zone 2's do not`, light1.length >= 10 && light2.length >= 10 && mean(light1) >= 40 && mean(light2) <= 12, `mean change ${mean(light1).toFixed(0)} (${light1.length}) vs ${mean(light2).toFixed(0)} (${light2.length})`);
   await setHead(page, CAB_HEAD);
+  } finally {
+    await page.evaluate((prev) => {
+      const k = 'mouthlife_quest_coach_done_v1';
+      if (prev === null) window.localStorage.removeItem(k);
+      else window.localStorage.setItem(k, prev);
+    }, prevCoachDone);
+  }
 }
 
 /**

@@ -20,12 +20,12 @@ export type CabCitySpot = readonly [model: string, x: number, z: number, size: n
  */
 export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
   toronto: [
-    ['cn_tower', 22, -41, 58, 20],
+    ['cn_tower', 22.5, -41, 58, 20],
     ['stadium', 28, -17, 25],
     ['city_hall', 68, -33, 26],
     ['bank_tower', 4, -30, 40],
     ['glass_tower', -22, -20, 30, 10],
-    ['brick_tower', 46, -50, 38],
+    ['brick_tower', 39.5, -62, 38],
     ['bank_tower', 90, -26, 44, -10],
     ['brick_tower', 108, -20, 28, -15],
     ['glass_tower', 126, -26, 36, -20],
@@ -34,7 +34,7 @@ export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
     ['row_house', 7, -14, 13],
     ['row_house', 45.5, -29.5, 13],
     ['row_house', 73, -15, 12],
-    ['glass_tower', 22, -62, 42],
+    ['glass_tower', 22.5, -62, 42],
   ],
   new_orleans: [
     ['no_cathedral', 30, -28, 38],

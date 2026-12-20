@@ -108,6 +108,7 @@ import {
   buildGhostGlove,
   coachEventFor,
   formatCoachLine,
+  loadCoachDone,
   translateCoachLine,
   VrCoach,
   vrCoachApplies,
@@ -2661,7 +2662,7 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
   cab.knockUntilSec = -Infinity;
   // H4: mount first-city VR coach (world_1 ARCADE only, never after completion or skip).
   const cityCompleted = Boolean(saves.getSave().worlds[city.cartridge.id]?.completed);
-  vrCoach.mount(vrCoachApplies(city.cartridge.id, city.mode, cityCompleted, vrCoach.isDone));
+  vrCoach.mount(vrCoachApplies(city.cartridge.id, city.mode, cityCompleted, vrCoach.isDone || loadCoachDone(pageStorage())));
   lastCoachStep = null;
   if (coachGhostGlove) coachGhostGlove.visible = false;
   city.bus.on('actuator:scrub', (p) => {
