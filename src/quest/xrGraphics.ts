@@ -87,7 +87,7 @@ export async function beginXrSession(xr: XrSessionStarter, session: XRSession, g
 
 /** The next framebuffer scale in the list (the keyboard preview cycles them). */
 export function nextFramebufferScale(s: number): FramebufferScale {
-  const i = FRAMEBUFFER_SCALES.indexOf(s as FramebufferScale);
+  const i = (FRAMEBUFFER_SCALES as readonly number[]).indexOf(s);
   return FRAMEBUFFER_SCALES[(i + 1) % FRAMEBUFFER_SCALES.length];
 }
 

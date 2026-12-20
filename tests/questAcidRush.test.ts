@@ -66,12 +66,14 @@ describe('I2: Acid Rush cartridge, isolation, bests, and Gentle completion', () 
     s.pendingSupplyBeacons = 2;
     s.fluorideIons = 150;
     s.worlds.world_1 = {
+      unlocked: true,
       completed: true,
+      timesCleared: 1,
       bestScore: 1234,
       bestGrade: 'A',
-      bestTimeSec: 180,
-      playCount: 1,
-    } as typeof s.worlds.world_1;
+      bestCleanlinessPct: 95,
+      sitesRestoredMax: 3,
+    };
     saves.save(s, 1000);
 
     const saveBefore = JSON.stringify(saves.getSave());
@@ -83,7 +85,7 @@ describe('I2: Acid Rush cartridge, isolation, bests, and Gentle completion', () 
       recordRushBest(store, rep.worldId, 142.5, rep.breakdown.totalScore);
     });
 
-    runBus.emit('beacon:collected', { beaconId: 'b1' });
+    runBus.emit('beacon:collected', { beaconIndex: 0, pos: { x: 10, z: 10 }, surgeDelta: 100 });
     runBus.emit('mission:complete', {
       mode: 'ARCADE',
       worldId: 'world_1',

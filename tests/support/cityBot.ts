@@ -632,7 +632,7 @@ export function driveCityToWin(cartridge: WorldCartridge, tier: SpeedTier, maxSi
       if (!target && !room.crystalsOnly) {
         const site = session.sites
           .filter((s) => !s.restored && !session.sealedDistricts[s.districtIdx] && room.inRoom(s.pos.x, s.pos.z))
-          .sort((a, b) => Math.hypot(a.pos.x - pos.x, a.z - pos.z) - Math.hypot(b.pos.x - pos.x, b.z - pos.z))[0];
+          .sort((a, b) => Math.hypot(a.pos.x - pos.x, a.pos.z - pos.z) - Math.hypot(b.pos.x - pos.x, b.pos.z - pos.z))[0];
         if (site) {
           const offsets = [
             { x: -1.4, z: 0 },
