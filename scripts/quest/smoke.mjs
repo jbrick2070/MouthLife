@@ -12635,11 +12635,16 @@ async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
     check(`${label}: beat 1 sample selection and Finish -> Home`, atBeat1 && goldSelected && finishedToHome, JSON.stringify({ atBeat1, goldSelected, finishedToHome }));
 
     // Replay intro from Home -> Skip returns Home.
+    await xrFrames(page, 6);
     const replayPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.buttons.replay);
     let replayOk = false;
     if (replayPt) {
       await q2(page, (pt) => {
         const d = window.__MOUTHLIFE_IWER__;
+        d.primaryInputMode = 'controller';
+        // Park left controller safely behind viewer so its ray never hits another card before right ray.
+        d.controllers.left.position.set(-0.5, 1.1, 0.3);
+        d.controllers.left.quaternion.set(0, 0, 0, 1);
         d.controllers.right.position.set(0, 1.45, -0.05);
         const dx = pt.x, dy = pt.y - 1.45, dz = pt.z + 0.05;
         const yaw = Math.atan2(-dx, -dz);
@@ -12648,7 +12653,7 @@ async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
         const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
         d.controllers.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
       }, replayPt);
-      await xrFrames(page, 4);
+      await xrFrames(page, 6);
       await press(page, 'right', 'trigger');
       const reopened = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === true, null, `${label}: Replay intro opens Prologue`, 5000);
       await xrFrames(page, 4);
