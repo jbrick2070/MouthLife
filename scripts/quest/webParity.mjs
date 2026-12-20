@@ -25,8 +25,8 @@ import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-const BASE = arg('--base', 'a0d56a8d');
-const INDEX_BASE = arg('--index-base', 'a0d56a8d');
+const BASE = arg('--base', '76401117');
+const INDEX_BASE = arg('--index-base', '76401117');
 
 /**
  * Authorized shared-file edits during the VR sprint run (A2). Each task with Shared files adds its own
@@ -124,9 +124,16 @@ function compareAssets(baseDir, indexBaseDir, headDir, revs, indexRevs) {
   check(`dist/ file lists match apart from the stamped index-*.js (${baseFiles.length} files)`, onlyBase.length === 0 && onlyHead.length === 0 && stamped.length <= 1 && pairs.every(([a, b]) => a === b || isIndex(a)), `only at base: ${onlyBase.join(' ') || '-'}; only at HEAD: ${onlyHead.join(' ') || '-'}; names that differ: ${stamped.join(' ') || 'none'}`);
 
   const watchedPaths = ['src/', 'public/', 'index.html', 'vite.config.ts', ...SHARED_EDITS.map((r) => r.file)];
-  const sharedChanged = run('git', ['diff', '--name-only', `${BASE}..HEAD`, '--', ...new Set(watchedPaths)], ROOT)
+  const uniqueWatched = [...new Set(watchedPaths)];
+  const trackedChanged = run('git', ['diff', '--name-only', BASE, '--', ...uniqueWatched], ROOT)
     .split('\n')
     .map((s) => s.trim())
+    .filter(Boolean);
+  const untrackedChanged = run('git', ['ls-files', '--others', '--exclude-standard', '--', ...uniqueWatched], ROOT)
+    .split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const sharedChanged = [...new Set([...trackedChanged, ...untrackedChanged])]
     .filter((s) => s.length > 0 && !s.startsWith('src/quest/'));
   const allowedShared = new Set(SHARED_EDITS.map((r) => r.file));
   const unexpectedShared = sharedChanged.filter((f) => !allowedShared.has(f));

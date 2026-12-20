@@ -165,8 +165,10 @@ describe('Whole-repo agy VR fixes', () => {
 
   it('#37: controlLabels handle gaze modality without controller strings', () => {
     const gazeNames = {
+      key: 'gaze:default',
       inputKind: 'gaze' as const,
       driveHand: 'left' as const,
+      toolHand: 'right' as const,
       oneHanded: false,
       steer: 'Move',
       scrub: 'Pinch',
@@ -177,6 +179,9 @@ describe('Whole-repo agy VR fixes', () => {
       confirm: 'Pinch',
       back: 'Back',
       skip: 'Skip',
+      views: 'X',
+      map: 'Y',
+      driveStick: 'Left Stick' as const,
       pauseButton: null,
     };
     expect(formatZipReadyPrompt(gazeNames)).toBe('Quick pinch to Floss Zip!');

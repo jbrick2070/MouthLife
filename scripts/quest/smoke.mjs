@@ -12721,6 +12721,8 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         samples = [];
         visualTimes = [];
         minMeanLum = Infinity;
+        await trigger();
+        const fallbackStartMs = performance.now();
         for (let k = 0; k < 12; k++) {
           await xrFrames(page, 1);
           const snap = await q2(page, () => ({
@@ -12734,7 +12736,7 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
           if (g) {
             minMeanLum = Math.min(minMeanLum, g.reduce((a, b) => a + b, 0) / g.length);
             samples.push(g);
-            visualTimes.push(k * 0.1);
+            visualTimes.push((performance.now() - fallbackStartMs) / 1000);
           }
         }
       }
@@ -13563,11 +13565,13 @@ function takeLock() {
   if (existsSync(file)) {
     const pid = Number(readFileSync(file, 'utf8'));
     let alive = false;
-    try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch {
-      /* left over from a run that was stopped */
+    if (Number.isInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch {
+        /* left over from a run that was stopped */
+      }
     }
     if (alive) throw new Error(`another smoke.mjs is running (process ${pid}): wait for it`);
   }
@@ -13711,6 +13715,7 @@ async function main() {
   if (!JOBS && (ROUNDS || ONLY?.includes(','))) throw new Error('--rounds and a list after --only need --jobs');
   if (!UNIT) takeLock();
   const server = UNIT_URL ? { url: UNIT_URL, stop: () => {} } : await startServer();
+  if (!UNIT_URL) process.on('exit', () => { void server.stop(); });
   if (!UNIT) console.log(`MouthLife for Quest smoke (${BUILD ? `${BUILD.dir}/` : 'dev server'}): ${server.url}`);
   if (JOBS) {
     try {

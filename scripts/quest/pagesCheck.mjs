@@ -102,7 +102,13 @@ try {
     const { context, page, problems } = await profile();
     await open(page, FLAT);
     check('the web game opens and its worker is ready', await workerReady(page, FLAT));
-    await settle(page, 3000);
+    await settle(page, 2000);
+    // Dismiss the Cosmic Intro prologue if shown so #link-play-vr is checked on Home, not vacuously on the intro.
+    const skipBtn = page.locator('[id*="skip"], button:has-text("Skip")').first();
+    if ((await skipBtn.count()) > 0 && (await skipBtn.isVisible().catch(() => false))) {
+      await skipBtn.click().catch(() => {});
+      await settle(page, 1500);
+    }
     check('no VR link without a headset', (await page.locator('#link-play-vr').count()) === 0);
     check('the web game shows no errors', problems.length === 0, problems.join(' | '));
 

@@ -152,6 +152,29 @@ describe('Astra Batch C regression tests', () => {
     expect(hideIdx).toBeGreaterThan(guardIdx);
   });
 
+  it('agy scripts/CI fixes (#27/#28/#29/#52-#55): peak tracking, real timestamps, lock guard, Pages concurrency', () => {
+    // #27: staircase strobe peaking at 123 and dropping to 101 (22-level swing) must NOT evade minDelta=12.
+    const stair = [100, 112, 123, 112, 101, 112, 123, 112, 101, 112, 123, 112, 101];
+    const stairTimes = stair.map((_, i) => i * 0.09);
+    const stairRes = maxReversalsInWindow(stair.map((v) => [v]), stairTimes, 1);
+    expect(stairRes.adequateSampling).toBe(true);
+    expect(stairRes.worstRev).toBeGreaterThanOrEqual(3);
+
+    const smoke = readFileSync(join(process.cwd(), 'scripts/quest/smoke.mjs'), 'utf8');
+    expect(smoke).toContain('if (Number.isInteger(pid) && pid > 0)');
+    expect(smoke).toContain("process.on('exit', () => { void server.stop(); });");
+    expect(smoke).toContain('visualTimes.push((performance.now() - fallbackStartMs) / 1000);');
+
+    const pagesCheck = readFileSync(join(process.cwd(), 'scripts/quest/pagesCheck.mjs'), 'utf8');
+    expect(pagesCheck).toContain('[id*="skip"]');
+
+    const parity = readFileSync(join(process.cwd(), 'scripts/quest/webParity.mjs'), 'utf8');
+    expect(parity).toContain("['ls-files', '--others', '--exclude-standard'");
+
+    const wf = readFileSync(join(process.cwd(), '.github/workflows/deploy-pages.yml'), 'utf8');
+    expect(wf).toContain('cancel-in-progress: false');
+  });
+
   it('#31/#18/#35/#37 wiring guards', () => {
     const rig = readFileSync(join(process.cwd(), 'src/engine/render/PacerPropRig.ts'), 'utf8');
     expect(rig).toContain('sign(det)');
