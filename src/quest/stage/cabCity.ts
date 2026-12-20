@@ -25,7 +25,7 @@ export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
     ['city_hall', 68, -33, 26],
     ['bank_tower', 4, -30, 40],
     ['glass_tower', -22, -20, 30, 10],
-    ['brick_tower', 42.0, -50, 38],
+    ['brick_tower', 46, -50, 38],
     ['bank_tower', 90, -26, 44, -10],
     ['brick_tower', 108, -20, 28, -15],
     ['glass_tower', 126, -26, 36, -20],
