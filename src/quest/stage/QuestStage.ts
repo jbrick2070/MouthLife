@@ -477,37 +477,63 @@ export class QuestStage {
       city.cabCitySettled = true;
       throw err;
     }
-    city.cabCity = cabCity;
-    city.cabCitySettled = true;
-    this.cabCityReleases.set(city, release);
-    cabCity.mesh.userData[NO_SUN_SHADOW] = true;
-    city.cabSkyline.setDrawn(false);
-    city.cabSkyline.group.add(cabCity.mesh);
 
-    const beamShift = Math.min(0, cabCity.rearZ - TUNING.cityBeamsBehindM.value - Math.max(BEAMS[0].z, BEAMS[1].z));
-    const glowShift = Math.min(0, cabCity.rearZ - TUNING.citySkyGlowBehindM.value - CAB_SKYLINE_PLACE.skyZ);
+    let newGlow: SkyGlow | null = null;
+    let newHaze: HorizonHaze | null = null;
+    let newBeams: Searchlights | null = null;
+    let newBeacons: readonly BeaconAnchor[];
+    try {
+      const beamShift = Math.min(0, cabCity.rearZ - TUNING.cityBeamsBehindM.value - Math.max(BEAMS[0].z, BEAMS[1].z));
+      const glowShift = Math.min(0, cabCity.rearZ - TUNING.citySkyGlowBehindM.value - CAB_SKYLINE_PLACE.skyZ);
+
+      newGlow = buildSkyGlow(city.cabSkyline, glowShift);
+      newGlow.mesh.userData[NO_SUN_SHADOW] = true;
+      newGlow.mesh.frustumCulled = false;
+
+      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex);
+      newHaze.mesh.userData[NO_SUN_SHADOW] = true;
+      newHaze.mesh.renderOrder = -0.5;
+      newHaze.mesh.frustumCulled = false;
+
+      newBeacons = beaconAnchors(cabCity, city.cartridge);
+
+      newBeams = buildSearchlights(city.cartridge.worldWidth, beamShift);
+      newBeams.mesh.userData[NO_SUN_SHADOW] = true;
+      newBeams.mesh.frustumCulled = false;
+    } catch (err) {
+      newGlow?.dispose();
+      newHaze?.dispose();
+      newBeams?.dispose();
+      city.cabSkyline.setDrawn(true);
+      city.cabCity = null;
+      cabCity.dispose();
+      release();
+      city.cabCitySettled = true;
+      throw err;
+    }
 
     const oldGlow = city.skyGlow;
     const oldHaze = city.haze;
     const oldBeams = city.searchlights;
 
-    const newGlow = buildSkyGlow(city.cabSkyline, glowShift);
-    newGlow.mesh.userData[NO_SUN_SHADOW] = true;
+    city.cabCity = cabCity;
+    city.cabCitySettled = true;
+    this.cabCityReleases.set(city, release);
+    cabCity.mesh.userData[NO_SUN_SHADOW] = true;
+    cabCity.mesh.frustumCulled = false;
+    city.cabSkyline.setDrawn(false);
+    city.cabSkyline.group.add(cabCity.mesh);
+
     city.group.add(newGlow.mesh);
     city.skyGlow = newGlow;
     oldGlow.dispose();
 
-    const newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex);
-    newHaze.mesh.userData[NO_SUN_SHADOW] = true;
-    newHaze.mesh.renderOrder = -0.5;
     city.group.add(newHaze.mesh);
     city.haze = newHaze;
     oldHaze.dispose();
 
-    city.beacons = beaconAnchors(cabCity, city.cartridge);
+    city.beacons = newBeacons;
 
-    const newBeams = buildSearchlights(city.cartridge.worldWidth, beamShift);
-    newBeams.mesh.userData[NO_SUN_SHADOW] = true;
     city.group.add(newBeams.mesh);
     city.searchlights = newBeams;
     oldBeams.dispose();

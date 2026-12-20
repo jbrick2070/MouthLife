@@ -24,12 +24,18 @@ import {
   readStreamMusic,
 } from '../src/quest/streamMusic';
 
+const rideKitMock = vi.hoisted(() => ({ acquires: 0, releases: 0 }));
+
 vi.mock('../src/quest/finale/rideKit', () => ({
   GRAND_RIDE: 'grand',
   loadRideKit: () => Promise.resolve({ picture: { close: () => undefined }, models: new Map() }),
-  acquireRideKit: (city: string) =>
-    Promise.resolve({ city, picture: { close: () => undefined }, texture: new THREE.Texture(), models: new Map() }),
-  releaseRideKit: () => undefined,
+  acquireRideKit: (city: string) => {
+    rideKitMock.acquires++;
+    return Promise.resolve({ city, picture: { close: () => undefined }, texture: new THREE.Texture(), models: new Map() });
+  },
+  releaseRideKit: () => {
+    rideKitMock.releases++;
+  },
   markRideKitTexturesDirty: () => undefined,
 }));
 
@@ -479,6 +485,8 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
         getDebugInfo: () => ({ bundledTracks: 1 }),
       };
 
+      rideKitMock.acquires = 0;
+      rideKitMock.releases = 0;
       const session = new FinaleSession({
         renderer: {
           capabilities: { getMaxAnisotropy: () => 4 },
@@ -569,10 +577,12 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       expect(played.length).toBe(2);
       expect(played[1].off).toBeCloseTo(3.2, 2);
 
-      // Exit stops the song and turns finale ducking back off.
+      // Exit stops the song and turns finale ducking back off, and releases the shared kit.
       session.exit();
       expect(stopped.length).toBe(2);
       expect(duckCalls[duckCalls.length - 1]).toBe(false);
+      expect(rideKitMock.acquires).toBe(1);
+      expect(rideKitMock.releases).toBe(1);
     } finally {
       Object.defineProperty(globalThis, 'document', { value: savedDoc, configurable: true, writable: true });
       Object.defineProperty(globalThis, 'window', { value: savedWin, configurable: true, writable: true });

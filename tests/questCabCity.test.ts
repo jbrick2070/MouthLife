@@ -21,6 +21,7 @@ import {
 } from '../src/quest/stage/cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
 import { QuestStage } from '../src/quest/stage/QuestStage';
+import * as skyGlowModule from '../src/quest/stage/skyGlow';
 import { BEAMS } from '../src/quest/stage/skyLife';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { TUNING } from '../src/quest/tuning';
@@ -57,7 +58,8 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
     it(`${worldId} (${hostId}): every model exists, vertices sit north of z=-2.5, feet at baseY, no overlaps > 0.35`, () => {
       expect(spots, `CAB_CITY[${hostId}] missing`).toBeDefined();
       const kit = makeFakeSharedKit(hostId);
-      const skyline = new CabSkyline(cart, new CitySkylineBackdrop(cart));
+      const backdrop = new CitySkylineBackdrop(cart);
+      const skyline = new CabSkyline(cart, backdrop);
       const cabCity = buildCabCity(cart, kit, skyline);
 
       try {
@@ -110,11 +112,36 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
           expect(Math.abs(bearingDeg), `CN Tower bearing ${bearingDeg.toFixed(2)} deg`).toBeLessThanOrEqual(20);
         }
 
-        // Every district in the cartridge has a live stepped dial mapped into cabCity.dials.
+        // Every district in the cartridge has all four stepped dials live, assigned left-to-right
+        // via floor(i * 4 / n), and dials brighten clearly when cleaned.
+        const byDist = new Map<number, typeof assignments>();
+        for (const a of assignments) {
+          let list = byDist.get(a.district);
+          if (!list) {
+            list = [];
+            byDist.set(a.district, list);
+          }
+          list.push(a);
+        }
+        for (const [, list] of byDist) {
+          list.sort((a, b) => a.x - b.x || a.spotIndex - b.spotIndex);
+          list.forEach((a, i) => {
+            expect(a.step).toBe(Math.min(CAB_CITY_DIAL_STEPS - 1, Math.floor((i * CAB_CITY_DIAL_STEPS) / list.length)));
+          });
+        }
         for (let d = 0; d < cart.districts.length; d++) {
-          const skyStep = skyline.lights.find((l) => l.district === d && l.step >= 0);
-          expect(skyStep, `${worldId} district ${d} lacks stepped skyline dial`).toBeDefined();
-          expect(cabCity.dials[d * CAB_CITY_DIAL_STEPS]).toBe((skyStep!.mesh.material as THREE.MeshBasicMaterial).color);
+          for (let s = 0; s < CAB_CITY_DIAL_STEPS; s++) {
+            const exact = skyline.lights.find((l) => l.district === d && l.step === s);
+            const fallback = skyline.lights.find((l) => l.district === d && l.step >= 0);
+            const src = exact ?? fallback;
+            expect(src, `${worldId} district ${d} step ${s} lacks live dial`).toBeDefined();
+            expect(cabCity.dials[d * CAB_CITY_DIAL_STEPS + s]).toBe((src!.mesh.material as THREE.MeshBasicMaterial).color);
+          }
+          backdrop.update(10, 0, { grid: { getDistrictCleanRatio: () => 0 }, sealedDistricts: [] }, true);
+          const dimR = cabCity.dials[d * CAB_CITY_DIAL_STEPS].r;
+          backdrop.update(10, 0, { grid: { getDistrictCleanRatio: () => 1 }, sealedDistricts: cart.districts.map(() => true) }, true);
+          const brightR = cabCity.dials[d * CAB_CITY_DIAL_STEPS].r;
+          expect(brightR, `${worldId} district ${d} dial should brighten`).toBeGreaterThan(dimR);
         }
       } finally {
         cabCity.dispose();
@@ -237,6 +264,29 @@ describe('G1: Shared rideKit ref-counting, context restore, and QuestStage lifec
         stage.unmount();
         expect(released).toBe(1);
         texDisposes.push(texDispose.mock.calls.length);
+      }
+      // Rollback: if rebuilding glow/haze/beams throws, attachCity restores drawn blocks and releases kit.
+      {
+        const cart = PLAYABLE_CARTRIDGES.world_1;
+        const city = stage.mount(cart, save, 'classic');
+        const kit = makeFakeSharedKit(cart.hostId);
+        let released = 0;
+        const spy = vi.spyOn(skyGlowModule, 'buildSkyGlow').mockImplementationOnce(() => {
+          throw new Error('simulated glow throw');
+        });
+        expect(() =>
+          stage.attachCity(kit, () => {
+            released++;
+            kit.texture.dispose();
+          }),
+        ).toThrow('simulated glow throw');
+        spy.mockRestore();
+        expect(released).toBe(1);
+        expect(city.cabCity).toBeNull();
+        expect(city.cabCitySettled).toBe(true);
+        const cityBatch = (city.cabSkyline as unknown as { batch: { mesh: THREE.Object3D } | null }).batch;
+        expect(cityBatch?.mesh.parent).toBe(city.cabSkyline.group);
+        stage.unmount();
       }
       expect(texDisposes.every((c) => c === 1)).toBe(true);
     } finally {

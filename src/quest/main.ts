@@ -2859,7 +2859,8 @@ function syncBeacons(): void {
       const b = city.beacons[k];
       const h = beaconHalos[k];
       h.centre.set(b.centre.x, b.centre.y, b.centre.z).applyMatrix4(city.group.matrixWorld);
-      h.radius = BEACON.radius * scale;
+      const farBoost = city.cabCity ? Math.max(1, Math.min(2.2, h.centre.distanceTo(eye) / (28 * scale))) : 1;
+      h.radius = BEACON.radius * scale * farBoost;
       h.color.copy(beaconRed).multiplyScalar(beaconStrength(b.phase, renderNowSec, reducedMotion));
     }
   }
@@ -5554,6 +5555,7 @@ if (TEST_HOOKS) {
       const world = (p: Vec3) => v3(new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(c.group.matrixWorld));
       // The beams as laid out in their mesh: per beam, its foot then its tip's corners (on the axis; the shader spreads them).
       const beamPos = c.searchlights.mesh.geometry.getAttribute('position');
+      const beamWidth = c.searchlights.mesh.geometry.getAttribute('aWidth');
       const beamVertex = (i: number): Vec3 => ({ x: beamPos.getX(i), y: beamPos.getY(i), z: beamPos.getZ(i) });
       // The beacons as the halo batch draws them (the cab's frame), brought back into the world here.
       const lamps = shell.lamps;
@@ -5564,7 +5566,12 @@ if (TEST_HOOKS) {
       for (let o: THREE.Object3D | null = c.searchlights.mesh.parent; o; o = o.parent) if (!o.visible) shown = false;
       return {
         beacons: drawn.map((b, i) => ({ centre: v3(b.centre), radius: b.radius, strength: b.strength, anchor: world(c.beacons[i].centre), phase: c.beacons[i].phase })),
-        beams: BEAMS.map((spec, b) => ({ foot: world(beamVertex(b * BEAM_CORNERS)), tip: world(beamVertex(b * BEAM_CORNERS + 2)), base: spec.base, width: spec.width })),
+        beams: BEAMS.map((_spec, b) => ({
+          foot: world(beamVertex(b * BEAM_CORNERS)),
+          tip: world(beamVertex(b * BEAM_CORNERS + 2)),
+          base: beamWidth.getX(b * BEAM_CORNERS),
+          width: beamWidth.getX(b * BEAM_CORNERS + 2),
+        })),
         beamsShown: shown,
         reducedMotion,
       };

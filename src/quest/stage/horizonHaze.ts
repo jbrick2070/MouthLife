@@ -28,7 +28,7 @@ import { horizonGlow } from './skyLook';
  * holds opaque .footHold over them and fades out over .footAbove more. How far in front of the faces it
  * stands, the columns' spacing and its slant across a step in depth (units).
  */
-export const HAZE = { footBelow: 0.4, footHold: 0.3, footAbove: 2.6, lift: 0.1, columnStep: 3, slant: 0.3 } as const;
+export const HAZE = { footBelow: 0.25, footHold: 1.65, footAbove: 1.15, lift: 0.1, columnStep: 3, slant: 0.3 } as const;
 /** The most haze one column of the view can cross. */
 export const HAZE_MAX_COLUMN_DEG = HAZE.footBelow + HAZE.footHold + HAZE.footAbove;
 

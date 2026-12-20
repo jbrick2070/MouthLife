@@ -28,7 +28,7 @@
 // the cut keeps each kept triangle's colours exactly, and the fade still runs from the district's own top.
 
 import * as THREE from 'three';
-import type { CabSkyline } from './cabSkyline';
+import { CAB_SKYLINE_PLACE, type CabSkyline } from './cabSkyline';
 
 /** Districts a city can have (one dial uniform each). */
 export const GLOW_MAX_DISTRICTS = 6;
@@ -124,12 +124,12 @@ function brightestAt(tris: readonly Corner[][], y: number): number {
  * top down, the colour there times the top feather, as the screen shows it. Its top when even the top row
  * adds that much.
  */
-function glowTrimHeight(tris: readonly Corner[][], top: number): number {
+function glowTrimHeight(tris: readonly Corner[][], top: number, topFeather = GLOW_TOP_FEATHER): number {
   // Up to GLOW_TOP_FEATHER / TRIM_SEARCH_STEP (600) steps, each lerping a few corners: this runs once per
   // district sky when a city is built, never per frame.
   let cut = top;
-  for (let y = top; y > top - GLOW_TOP_FEATHER; y -= TRIM_SEARCH_STEP) {
-    if (screenLevels(brightestAt(tris, y) * smoothstep(0, GLOW_TOP_FEATHER, top - y)) >= GLOW_TRIM_LEVEL) break;
+  for (let y = top; y > top - topFeather; y -= TRIM_SEARCH_STEP) {
+    if (screenLevels(brightestAt(tris, y) * smoothstep(0, topFeather, top - y)) >= GLOW_TRIM_LEVEL) break;
     cut = y;
   }
   return cut;
@@ -157,6 +157,9 @@ function clipUnder(t: readonly Corner[], y: number): Corner[][] {
 
 /** The glow for a mounted city's cab skyline, from its district sky meshes (which it stops drawing). It belongs in the cab skyline group's parent. */
 export function buildSkyGlow(skyline: CabSkyline, zShift = 0): SkyGlow {
+  const s = zShift < 0 ? (34 - zShift) / 34 : 1;
+  const topFeather = GLOW_TOP_FEATHER * s;
+  const feather = GLOW_FEATHER * s;
   const skies = skyline.lights.filter((l) => l.step === -1 && l.group === -1 && l.district < GLOW_MAX_DISTRICTS);
   const positions: number[] = [];
   const colors: number[] = [];
@@ -169,6 +172,9 @@ export function buildSkyGlow(skyline: CabSkyline, zShift = 0): SkyGlow {
   const fromWorld = new THREE.Matrix4();
   if (skyline.group.parent) fromWorld.copy(skyline.group.parent.matrixWorld).invert();
   const toGlow = new THREE.Matrix4();
+  const rawSkies: Array<{ district: number; mesh: THREE.Mesh; tris: Corner[][] }> = [];
+  let origX0 = Infinity;
+  let origX1 = -Infinity;
   for (const l of skies) {
     // Drawn as a plain triangle list, so an indexed piece is unrolled first.
     const src = l.mesh.geometry.index ? l.mesh.geometry.toNonIndexed() : l.mesh.geometry;
@@ -177,28 +183,49 @@ export function buildSkyGlow(skyline: CabSkyline, zShift = 0): SkyGlow {
     toGlow.multiplyMatrices(fromWorld, l.mesh.matrixWorld);
     const tris: Corner[][] = [];
     for (let i = 0; i + 2 < pos.count; i += 3) {
-      tris.push([0, 1, 2].map((k) => ({ p: new THREE.Vector3().fromBufferAttribute(pos, i + k).applyMatrix4(toGlow), c: [col.getX(i + k), col.getY(i + k), col.getZ(i + k)] as [number, number, number] })));
+      const tri = [0, 1, 2].map((k) => {
+        const p = new THREE.Vector3().fromBufferAttribute(pos, i + k).applyMatrix4(toGlow);
+        if (p.x < origX0) origX0 = p.x;
+        if (p.x > origX1) origX1 = p.x;
+        return { p, c: [col.getX(i + k), col.getY(i + k), col.getZ(i + k)] as [number, number, number] };
+      });
+      tris.push(tri);
+    }
+    rawSkies.push({ district: l.district, mesh: l.mesh, tris });
+  }
+  const cx = Number.isFinite(origX0) && Number.isFinite(origX1) ? (origX0 + origX1) * 0.5 : 0;
+  const baseY = CAB_SKYLINE_PLACE.baseY;
+  for (const entry of rawSkies) {
+    const tris = entry.tris;
+    for (const t of tris) {
+      for (const v of t) {
+        if (s !== 1) {
+          v.p.x = cx + (v.p.x - cx) * s;
+          v.p.y = baseY + (v.p.y - baseY) * s;
+        }
+        v.p.z += zShift;
+      }
     }
     const top = tris.reduce((m, t) => Math.max(m, ...t.map((v) => v.p.y)), -Infinity);
-    const cut = glowTrimHeight(tris, top);
+    const cut = glowTrimHeight(tris, top, topFeather);
     for (const t of tris) {
       for (const kept of clipUnder(t, cut)) {
         for (const v of kept) {
           // The fade runs from the district's own top, not the cut, so every kept pixel is as it was.
           tops.push(top);
-          positions.push(v.p.x, v.p.y, v.p.z + zShift);
+          positions.push(v.p.x, v.p.y, v.p.z);
           colors.push(v.c[0], v.c[1], v.c[2]);
-          district.push(l.district);
+          district.push(entry.district);
           x0 = Math.min(x0, v.p.x);
           x1 = Math.max(x1, v.p.x);
         }
       }
     }
-    l.mesh.visible = false;
+    entry.mesh.visible = false;
   }
   const dials = Array.from({ length: GLOW_MAX_DISTRICTS }, () => new THREE.Color(0, 0, 0));
   const material = new THREE.ShaderMaterial({
-    uniforms: { uDial: { value: dials }, uEnds: { value: new THREE.Vector2(x0, x1) }, uFeather: { value: GLOW_FEATHER }, uTopFeather: { value: GLOW_TOP_FEATHER } },
+    uniforms: { uDial: { value: dials }, uEnds: { value: new THREE.Vector2(x0, x1) }, uFeather: { value: feather }, uTopFeather: { value: topFeather } },
     vertexShader: VERT,
     fragmentShader: FRAG,
     transparent: true,

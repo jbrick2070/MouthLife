@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const rideKitMock = vi.hoisted(() => ({
   failNext: false,
+  acquires: 0,
+  releases: 0,
   deferred: null as null | { resolve: () => void; reject: (err: Error) => void },
 }));
 
@@ -28,6 +30,7 @@ vi.mock('../src/quest/finale/rideKit', () => ({
       rideKitMock.failNext = false;
       return Promise.reject(new Error('simulated rideKit compile failure'));
     }
+    rideKitMock.acquires++;
     const makeKit = () => ({
       city,
       picture: { close: () => undefined },
@@ -43,7 +46,9 @@ vi.mock('../src/quest/finale/rideKit', () => ({
     }
     return Promise.resolve(makeKit());
   },
-  releaseRideKit: () => undefined,
+  releaseRideKit: () => {
+    rideKitMock.releases++;
+  },
   markRideKitTexturesDirty: () => undefined,
 }));
 
@@ -741,25 +746,35 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     });
 
     // 1. exit() during curtain (rig never moved).
-    rideKitMock.deferred = { resolve: () => undefined, reject: () => undefined };
+    rideKitMock.acquires = 0;
+    rideKitMock.releases = 0;
+    const d1 = { resolve: () => undefined, reject: () => undefined };
+    rideKitMock.deferred = d1;
     session.begin({ report, finishes });
     expect(session.stage).toBe('curtain');
     expect(comfortOverlay.parent).toBe(gameplayScene);
     session.exit();
     expect(comfortOverlay.parent).toBe(gameplayScene);
+    d1.resolve();
+    await flushAsync();
+    expect(rideKitMock.releases).toBe(rideKitMock.acquires);
 
-    // 2. Second begin() during curtain.
+    // 2. Second begin() during curtain, then play and exit.
+    const d2 = { resolve: () => undefined, reject: () => undefined };
+    rideKitMock.deferred = d2;
     session.begin({ report, finishes });
     expect(comfortOverlay.parent).toBe(gameplayScene);
     rideKitMock.deferred = null;
     session.begin({ report, finishes });
     expect(comfortOverlay.parent).toBe(gameplayScene);
+    d2.resolve();
     await flushAsync();
     session.step(ctx(2.0));
     expect(session.stage).toBe('playing');
     expect(comfortOverlay.parent).toBe(session.activeScene);
     session.exit();
     expect(comfortOverlay.parent).toBe(gameplayScene);
+    expect(rideKitMock.releases).toBe(rideKitMock.acquires);
 
     // 3. Failed compile during curtain falls back to idle with comfortOverlay in gameplayScene.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -769,6 +784,7 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     expect(session.step(ctx(2.0))).toBe(false);
     expect(session.stage).toBe('idle');
     expect(comfortOverlay.parent).toBe(gameplayScene);
+    expect(rideKitMock.releases).toBe(rideKitMock.acquires);
     errSpy.mockRestore();
   });
 });

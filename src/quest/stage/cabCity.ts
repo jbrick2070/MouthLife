@@ -21,19 +21,19 @@ export type CabCitySpot = readonly [model: string, x: number, z: number, size: n
 export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
   toronto: [
     ['cn_tower', 22, -41, 58, 20],
-    ['stadium', 35, -17, 25],
-    ['city_hall', 63, -24, 26],
-    ['bank_tower', -4, -26, 40],
+    ['stadium', 28, -17, 25],
+    ['city_hall', 68, -33, 26],
+    ['bank_tower', 4, -30, 40],
     ['glass_tower', -22, -20, 30, 10],
-    ['brick_tower', 48, -42, 36],
-    ['bank_tower', 86, -26, 44, -10],
-    ['brick_tower', 104, -20, 28, -15],
-    ['glass_tower', 122, -26, 36, -20],
+    ['brick_tower', 46, -50, 38],
+    ['bank_tower', 90, -26, 44, -10],
+    ['brick_tower', 108, -20, 28, -15],
+    ['glass_tower', 126, -26, 36, -20],
     ['brick_tower', -38, -16, 26, 20],
     ['bank_tower', -56, -24, 42, 25],
-    ['row_house', 8, -10, 13],
-    ['row_house', 54, -10, 13],
-    ['row_house', 73, -10, 12],
+    ['row_house', 7, -14, 13],
+    ['row_house', 45.5, -29.5, 13],
+    ['row_house', 73, -15, 12],
     ['glass_tower', 22, -62, 42],
   ],
   new_orleans: [
@@ -344,8 +344,15 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     let topY = -Infinity;
     let topZ = z;
     const p = near.positions;
+    const worldX = new Float32Array(p.length / 3);
+    const worldY = new Float32Array(p.length / 3);
+    const worldZ = new Float32Array(p.length / 3);
     for (let v = 0; v < p.length; v += 3) {
       tmpP.set(p[v], p[v + 1], p[v + 2]).applyMatrix4(matCopy);
+      const vi = v / 3;
+      worldX[vi] = tmpP.x;
+      worldY[vi] = tmpP.y;
+      worldZ[vi] = tmpP.z;
       if (tmpP.x < minX) minX = tmpP.x;
       if (tmpP.x > maxX) maxX = tmpP.x;
       if (tmpP.y < minY) minY = tmpP.y;
@@ -358,8 +365,65 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
       if (tmpP.z < minZ) minZ = tmpP.z;
       if (tmpP.z > maxZ) maxZ = tmpP.z;
     }
+    let sumTopX = 0;
+    let topCount = 0;
+    let frontTopZ = -Infinity;
+    for (let vi = 0; vi < worldY.length; vi++) {
+      if (worldY[vi] >= maxY - 0.15) {
+        sumTopX += worldX[vi];
+        topCount++;
+        if (worldZ[vi] > frontTopZ) frontTopZ = worldZ[vi];
+      }
+    }
+    if (topCount > 0) {
+      topX = sumTopX / topCount;
+      topY = maxY;
+      topZ = frontTopZ;
+    }
     if (minZ < rearZ) rearZ = minZ;
-    footFaces.push({ x0: minX, x1: maxX, z: maxZ });
+    // Slice every triangle that meets the ground band (baseY .. baseY + 3.5) across x-bins, so wide
+    // flat wall quads never leave holes between their corner vertices.
+    const footTopY = CAB_SKYLINE_PLACE.baseY + 2.5;
+    const span = maxX - minX;
+    const binCount = span > 0 ? Math.max(1, Math.ceil(span / 1.5)) : 0;
+    let emitted = false;
+    if (binCount > 0) {
+      const binW = span / binCount;
+      const binMaxZ = new Float64Array(binCount).fill(-Infinity);
+      const idx = near.indices;
+      for (let t = 0; t + 2 < idx.length; t += 3) {
+        const i0 = idx[t];
+        const i1 = idx[t + 1];
+        const i2 = idx[t + 2];
+        const y0 = worldY[i0];
+        const y1 = worldY[i1];
+        const y2 = worldY[i2];
+        if (Math.min(y0, y1, y2) > footTopY) continue;
+        const tx0 = Math.min(worldX[i0], worldX[i1], worldX[i2]);
+        const tx1 = Math.max(worldX[i0], worldX[i1], worldX[i2]);
+        const tz = Math.max(worldZ[i0], worldZ[i1], worldZ[i2]);
+        const b0 = Math.min(binCount - 1, Math.max(0, Math.floor((tx0 - minX) / binW)));
+        const b1 = Math.min(binCount - 1, Math.max(0, Math.floor((tx1 - minX) / binW)));
+        for (let bi = b0; bi <= b1; bi++) {
+          if (tz > binMaxZ[bi]) binMaxZ[bi] = tz;
+        }
+      }
+      for (let bi = 1; bi < binCount - 1; bi++) {
+        const left = binMaxZ[bi - 1];
+        const right = binMaxZ[bi + 1];
+        if (left > -Infinity && right > -Infinity) {
+          const bridge = Math.min(left, right);
+          if (binMaxZ[bi] < bridge) binMaxZ[bi] = bridge;
+        }
+      }
+      for (let bi = 0; bi < binCount; bi++) {
+        if (binMaxZ[bi] > -Infinity) {
+          footFaces.push({ x0: minX + bi * binW, x1: minX + (bi + 1) * binW, z: binMaxZ[bi] });
+          emitted = true;
+        }
+      }
+    }
+    if (!emitted) footFaces.push({ x0: minX, x1: maxX, z: maxZ });
     roofs.push({ x: topX, y: topY, z: topZ, district: assign.district, order: i });
     blocks.push({
       district: assign.district,

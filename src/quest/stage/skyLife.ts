@@ -185,12 +185,13 @@ export const BEAM_CORNER_SIDE = [-1, 1, -1, 1] as const;
 
 /** The two searchlight beams for a city (on the board's width), one draw. Optional `zShift` moves them behind a 3D street city. */
 export function buildSearchlights(worldWidth: number, zShift = 0): Searchlights {
+  const distScale = zShift < 0 ? ((27 - zShift) / 27) * 1.15 : 1;
   const n = BEAMS.length * BEAM_CORNERS;
   const positions = new Float32Array(n * 3);
   const axis = new Float32Array(n * 3);
   const side = new Float32Array(BEAMS.flatMap(() => [...BEAM_CORNER_SIDE]));
   const along = new Float32Array(BEAMS.flatMap(() => [...BEAM_CORNER_ALONG]));
-  const width = new Float32Array(BEAMS.flatMap((b) => BEAM_CORNER_ALONG.map((a) => (a === 0 ? b.base : b.width))));
+  const width = new Float32Array(BEAMS.flatMap((b) => BEAM_CORNER_ALONG.map((a) => (a === 0 ? b.base : b.width) * distScale)));
   const geometry = new THREE.BufferGeometry();
   const posAttr = new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage);
   const axisAttr = new THREE.BufferAttribute(axis, 3).setUsage(THREE.DynamicDrawUsage);
@@ -202,7 +203,7 @@ export function buildSearchlights(worldWidth: number, zShift = 0): Searchlights 
   // Two triangles per beam: foot left, foot right, tip left; tip left, foot right, tip right.
   geometry.setIndex(BEAMS.flatMap((_b, k) => [0, 1, 2, 2, 1, 3].map((c) => k * BEAM_CORNERS + c)));
   // Round everything a beam can sweep through.
-  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(worldWidth / 2, 12, -12 + zShift), 80);
+  geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(worldWidth / 2, 12 * distScale, -12 + zShift), 80 * distScale);
   const material = new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(BEAM_LOOK.color) }, uAlpha: { value: BEAM_LOOK.alpha } },
     vertexShader: BEAM_VERT,
@@ -228,15 +229,22 @@ export function buildSearchlights(worldWidth: number, zShift = 0): Searchlights 
     update(timeSec, reducedMotion) {
       for (let b = 0; b < BEAMS.length; b++) {
         beamAxisInto(BEAMS[b], worldWidth, timeSec, reducedMotion, foot, tip);
+        const footZ = foot.z + zShift;
+        const dx = (tip.x - foot.x) * distScale;
+        const dy = (tip.y - foot.y) * distScale;
+        const dz = (tip.z - foot.z) * distScale;
+        const tipX = foot.x + dx;
+        const tipY = foot.y + dy;
+        const tipZ = footZ + dz;
         for (let k = 0; k < BEAM_CORNERS; k++) {
-          const at = BEAM_CORNER_ALONG[k] === 0 ? foot : tip;
+          const isFoot = BEAM_CORNER_ALONG[k] === 0;
           const i = (b * BEAM_CORNERS + k) * 3;
-          positions[i] = at.x;
-          positions[i + 1] = at.y;
-          positions[i + 2] = at.z + zShift;
-          axis[i] = tip.x - foot.x;
-          axis[i + 1] = tip.y - foot.y;
-          axis[i + 2] = tip.z - foot.z;
+          positions[i] = isFoot ? foot.x : tipX;
+          positions[i + 1] = isFoot ? foot.y : tipY;
+          positions[i + 2] = isFoot ? footZ : tipZ;
+          axis[i] = dx;
+          axis[i + 1] = dy;
+          axis[i + 2] = dz;
         }
       }
       posAttr.needsUpdate = true;

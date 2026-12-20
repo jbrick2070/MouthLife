@@ -306,4 +306,23 @@ describe('searchlights', () => {
     lights.dispose();
     expect(parent.children).toHaveLength(0);
   });
+
+  it('perspective-scales shifted beams behind 3D buildings and leaves zShift=0 unchanged', () => {
+    const base = buildSearchlights(W, 0);
+    const zShift = -54;
+    const expectedScale = ((27 - zShift) / 27) * 1.15;
+    const shifted = buildSearchlights(W, zShift);
+    base.update(5, true);
+    shifted.update(5, true);
+    const bPos = base.mesh.geometry.getAttribute('position');
+    const sPos = shifted.mesh.geometry.getAttribute('position');
+    const bW = base.mesh.geometry.getAttribute('aWidth');
+    const sW = shifted.mesh.geometry.getAttribute('aWidth');
+    expect(sPos.getZ(0)).toBeCloseTo(bPos.getZ(0) + zShift, 4);
+    expect(sPos.getY(2) - sPos.getY(0)).toBeCloseTo((bPos.getY(2) - bPos.getY(0)) * expectedScale, 4);
+    expect(sW.getX(0)).toBeCloseTo(bW.getX(0) * expectedScale, 4);
+    expect(sW.getX(2)).toBeCloseTo(bW.getX(2) * expectedScale, 4);
+    base.dispose();
+    shifted.dispose();
+  });
 });
