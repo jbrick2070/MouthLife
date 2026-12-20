@@ -114,7 +114,8 @@ describe('H2: homeLayout pure geometry & comfort reach', () => {
 
     expect(startOverrideFromSearch('?start=city')).toBe('city');
     expect(startOverrideFromSearch('?iwer=1&start=city')).toBe('city');
-    expect(startOverrideFromSearch('?start=home')).toBeNull();
+    expect(startOverrideFromSearch('?start=home')).toBe('home');
+    expect(startOverrideFromSearch('?start=other')).toBeNull();
     expect(startOverrideFromSearch('')).toBeNull();
   });
 });

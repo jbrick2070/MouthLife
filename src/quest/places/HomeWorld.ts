@@ -15,6 +15,9 @@ import vrHomePlantUrl from '../assets/vr/vr_home_plant.mlp?url';
 import vrHomePlantTexUrl from '../assets/vr/vr_home_plant.webp?url';
 import vrHomeWindowUrl from '../assets/vr/vr_home_window.mlp?url';
 import vrHomeWindowTexUrl from '../assets/vr/vr_home_window.webp?url';
+import vrTrophyShelfUrl from '../assets/vr/vr_trophy_shelf.mlp?url';
+import vrTrophyShelfTexUrl from '../assets/vr/vr_trophy_shelf.webp?url';
+import type { StorageLike } from '../../engine/persistence/SaveSystem';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
 import type { ReachPref } from '../comfortPrefs';
@@ -24,6 +27,7 @@ import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { TUNING } from '../tuning';
 import { pinPositions, pickPin, reachDistanceM, sparkleLit, touchPin, type HomePin } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
+import { buildShelf, createShelfStars, loadShelfTimes, type ShelfEntry } from './shelf';
 
 export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay';
 
@@ -42,6 +46,7 @@ export interface HomeWorldDeps {
   readonly onOpenResults: () => void;
   readonly onContinue: () => void;
   readonly onReplayIntro?: () => void;
+  readonly getShelfStorage?: () => StorageLike | null;
   readonly pulseUiTap: () => void;
   readonly maxAnisotropy?: number;
 }
@@ -72,6 +77,7 @@ interface HomePropSet {
   readonly bench: HomePropEntry;
   readonly lamp: HomePropEntry;
   readonly plant: HomePropEntry;
+  readonly shelf: HomePropEntry;
 }
 
 let homePropsLoading: Promise<HomePropSet | null> | null = null;
@@ -104,13 +110,14 @@ function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
   homePropsLoading = (async () => {
     try {
-      const [window, bench, lamp, plant] = await Promise.all([
+      const [window, bench, lamp, plant, shelf] = await Promise.all([
         fetchPropPair(vrHomeWindowUrl, vrHomeWindowTexUrl, maxAniso),
         fetchPropPair(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
         fetchPropPair(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
         fetchPropPair(vrHomePlantUrl, vrHomePlantTexUrl, maxAniso),
+        fetchPropPair(vrTrophyShelfUrl, vrTrophyShelfTexUrl, maxAniso),
       ]);
-      homePropsSet = { window, bench, lamp, plant };
+      homePropsSet = { window, bench, lamp, plant, shelf };
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
       homePropsSet = null;
@@ -242,6 +249,8 @@ export class HomeWorld {
   private readonly globePivot = new THREE.Group();
   private readonly roomGroup = new THREE.Group();
   private readonly sparkleGroup = new THREE.Group();
+  private readonly shelfGroup = new THREE.Group();
+  private shelfEntries: ShelfEntry[] = [];
   private readonly previewCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.05, 250);
 
   private ownedGeos: THREE.BufferGeometry[] = [];
@@ -305,6 +314,7 @@ export class HomeWorld {
     this.globePivot.name = 'quest-home-globe';
     this.roomGroup.name = 'quest-home-room';
     this.sparkleGroup.name = 'quest-home-sparkle';
+    this.shelfGroup.name = 'quest-home-shelf';
   }
 
   get isActive(): boolean {
@@ -517,6 +527,15 @@ export class HomeWorld {
     this.sparkleGroup.add(cuspInst);
     this.sparkleGroup.position.set(0, radius + 0.25, -0.02);
 
+    // 4b. I1 trophy shelf stars on the rear shelf (1 InstancedMesh, 0 new shader programs).
+    this.shelfGroup.clear();
+    this.shelfEntries = buildShelf(this.deps.getSave(), loadShelfTimes(this.deps.getShelfStorage?.()));
+    const shelfStars = createShelfStars(this.shelfEntries, 0.14);
+    this.shelfGroup.add(shelfStars);
+    this.shelfGroup.position.set(0, -0.32, -1.05);
+    this.ownedGeos.push(shelfStars.geometry);
+    this.ownedMats.push(shelfStars.material as THREE.Material);
+
     // 5. Three interactive CanvasTexture cards (left: Settings/Replay, right: Results/Continue, centre: Pin readout/Travel).
     const aniso = this.deps.maxAnisotropy ?? 4;
     this.leftCard = makeHomeCard('quest-home-left-card', 0.34, 0.26, 512, 392, aniso);
@@ -525,7 +544,7 @@ export class HomeWorld {
     this.cardList.length = 0;
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
 
-    this.anchorGroup.add(this.roomGroup, this.globePivot, this.sparkleGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
+    this.anchorGroup.add(this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
     scene.add(this.anchorGroup);
     this.layoutForReach(this.currentDistM);
     this.paintCards();
@@ -545,6 +564,7 @@ export class HomeWorld {
       { name: 'vr_home_bench', entry: set.bench, pos: [0, -0.78, -0.15], scale: 1.45, yaw: 0 },
       { name: 'vr_home_lamp', entry: set.lamp, pos: [-0.95, -0.75, -0.9], scale: 0.72, yaw: 0.35 },
       { name: 'vr_home_plant', entry: set.plant, pos: [0.95, -0.75, -0.95], scale: 0.68, yaw: -0.45 },
+      { name: 'vr_trophy_shelf', entry: set.shelf, pos: [0, -0.38, -1.05], scale: 0.9, yaw: 0 },
     ];
     for (const pl of placements) {
       const geo = buildPropGeo(pl.entry.mesh);
@@ -930,6 +950,8 @@ export class HomeWorld {
     this.globePivot.clear();
     this.roomGroup.clear();
     this.sparkleGroup.clear();
+    this.shelfGroup.clear();
+    this.shelfEntries = [];
     this.earthPinInst = null;
     this.earthPinIndices = [];
     this.specialPinMeshes = [];

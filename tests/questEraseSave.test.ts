@@ -4,8 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
 import { SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY, SaveSystem } from '../src/engine/persistence/SaveSystem';
-import { eraseQuestSave, QUEST_ERASE_CONFIRM_LABEL, QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_LABEL, QUEST_ERASE_SETTLE_MS, QuestEraseSteps } from '../src/quest/eraseSave';
+import { eraseQuestSave, QUEST_ERASE_CONFIRM_LABEL, QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_LABEL, QUEST_ERASE_SETTLE_MS, QUEST_ERASED_SUBKEYS, QuestEraseSteps } from '../src/quest/eraseSave';
 import { COACH_SUBKEY, loadCoachDone, saveCoachDone } from '../src/quest/coach';
+import { SHELF_SUBKEY, loadShelfTimes, recordShelfTime } from '../src/quest/places/shelf';
 import { loadQuestSave, memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
 
 // The Quest's Erase Save (src/quest/eraseSave.ts, docs/quest-plan.md O6).
@@ -95,17 +96,25 @@ describe('eraseQuestSave', () => {
     expect(eraseQuestSave(quest, T0 + 100)).toBe(false);
   });
 
-  it('removes the Quest first-city coach done flag when storage is passed (H4)', () => {
+  it('removes the Quest first-city coach done flag and shelf times when storage is passed (H4, I1)', () => {
     const base = memoryStorage();
     const quest = loadQuestSave(new EventBus(), base, T0);
     saveCoachDone(true, base);
+    recordShelfTime(base, 'world_1', 99);
     base.setItem(COACH_SUBKEY, 'unrelated-unprefixed');
+    base.setItem(SHELF_SUBKEY, 'unrelated-shelf');
     expect(loadCoachDone(base)).toBe(true);
+    expect(loadShelfTimes(base)).toEqual({ world_1: 99 });
+    expect(QUEST_ERASED_SUBKEYS).toContain(COACH_SUBKEY);
+    expect(QUEST_ERASED_SUBKEYS).toContain(SHELF_SUBKEY);
 
     expect(eraseQuestSave(quest, T0 + 100, base)).toBe(true);
     expect(loadCoachDone(base)).toBe(false);
+    expect(loadShelfTimes(base)).toEqual({});
     expect(base.getItem(QUEST_KEY_PREFIX + COACH_SUBKEY)).toBeNull();
+    expect(base.getItem(QUEST_KEY_PREFIX + SHELF_SUBKEY)).toBeNull();
     expect(base.getItem(COACH_SUBKEY)).toBe('unrelated-unprefixed');
+    expect(base.getItem(SHELF_SUBKEY)).toBe('unrelated-shelf');
   });
 
   it('is on the Quest page, beside the other settings', () => {

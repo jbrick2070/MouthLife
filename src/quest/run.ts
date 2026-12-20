@@ -145,6 +145,8 @@ export class QuestRun {
     private readonly now: () => number = () => Date.now(),
     /** Keep the event log the test hook reads (dev and test builds; the shipping build passes false). */
     private readonly logEvents = true,
+    /** I1: optional hook invoked after `recordQuestMission` on a normal Arcade win. */
+    private readonly onWin?: (report: QuestMissionReport) => void,
   ) {
     saveBus.on('upgrade:unlocked', ({ upgradeId }) => {
       if (this.cartridge && !this.upgrades.includes(upgradeId)) this.upgrades.push(upgradeId);
@@ -165,6 +167,9 @@ export class QuestRun {
       bus.on('mission:complete', (done) => {
         this.report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
         this.upgrades.length = 0;
+        if (this.report.won && this.report.mode === 'ARCADE') {
+          this.onWin?.(this.report);
+        }
       }),
     );
     for (const type of this.logEvents ? LOGGED : []) {

@@ -117,7 +117,7 @@ const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', ...(ON_GPU ? ['
  * rounds stay there too: the GPU's quick frames catch fewer effects alive at once, and read a peak up to
  * ten calls too low.
  */
-const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'home', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life', 'G3'].map((s) => `cab:${s}`)]);
+const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'prologue', 'home', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life', 'G3'].map((s) => `cab:${s}`)]);
 /** Rounds timed by the wall clock that a shared machine spoils: they run last, one at a time, in software with every core. */
 const ALONE_ROUNDS = new Set(['cab:comfort']);
 const VIEWPORT = { width: 960, height: 600 };
@@ -215,10 +215,11 @@ function INSTALL_IWER() {
 }
 
 /** Opens a page that records every console error, page error and off-device request. */
-async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false, home = false } = {}) {
-  // H2: non-Home test rounds append ?start=city so they start directly in the city; release builds ignore ?start.
-  if (RUN !== 'dist' && !home && !/[?&]start=/.test(url)) {
-    url = `${url}${url.includes('?') ? '&' : '?'}start=city`;
+async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false, home = false, prologue = false } = {}) {
+  // H2/H3: non-Home/non-Prologue test rounds append ?start=city; home rounds append ?start=home; release builds ignore ?start.
+  if (RUN !== 'dist' && !prologue && !/[?&]start=/.test(url)) {
+    const startVal = home ? 'home' : 'city';
+    url = `${url}${url.includes('?') ? '&' : '?'}start=${startVal}`;
   }
   // `still`: Reduce Motion, so the skyline rests and the shaders' motion clock stops (pictures repeat).
   const ctx = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, serviceWorkers: 'block', reducedMotion: still ? 'reduce' : 'no-preference' });
@@ -2064,7 +2065,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState', 'prologueState',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -12532,6 +12533,156 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
   }
 }
 
+async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
+  const target = injectIwer ? url : `${url}?iwer=1`;
+  const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer, prologue: true });
+  try {
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prewarmState?.state === 'done', null, `${label}: preview prewarm done`, 20000);
+    await page.locator('#quest-enter-vr').click();
+    const entered = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.mode === 'immersive-vr' && window.__MOUTHLIFE_QUEST__?.prologueState?.active === true && window.__MOUTHLIFE_QUEST__?.xrFrames >= 6,
+      null,
+      `${label}: first Enter VR opens Prologue`,
+      20000,
+    );
+    const propsLoaded = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.prologueState?.hasSampleProps === true,
+      null,
+      `${label}: Prologue Meshy sample props loaded`,
+      12000,
+    );
+    await xrFrames(page, 6);
+    const snap = await q2(page, () => ({
+      p: window.__MOUTHLIFE_QUEST__.prologueState,
+      b: window.__MOUTHLIFE_QUEST__.drawBudget,
+    }));
+    await shoot(page, 'h3-prologue-beat0');
+    check(
+      `${label}: Prologue opens on beat 0 with sample props, <= 110 calls, <= 250k tris, <= 54 programs`,
+      entered && propsLoaded && snap.p.beat === 0 && snap.b.calls <= 110 && snap.b.triangles <= 250000 && snap.b.programs <= 54,
+      JSON.stringify({ beat: snap.p.beat, hasSampleProps: snap.p.hasSampleProps, budget: snap.b }),
+    );
+
+    // Grab crystal with right controller squeeze, pass to left hand, release.
+    const cryPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
+    let grabbedRight = false;
+    let passedLeft = false;
+    if (cryPt) {
+      await q2(page, (pt) => {
+        const d = window.__MOUTHLIFE_IWER__;
+        d.primaryInputMode = 'controller';
+        d.controllers.right.position.set(pt.x, pt.y, pt.z);
+        d.controllers.right.updateButtonValue('squeeze', 0);
+      }, cryPt);
+      await xrFrames(page, 4);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('squeeze', 1));
+      grabbedRight = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.crystalHeldBy === 'right', null, `${label}: crystal grabbed by right hand`, 4000);
+      const cryPt2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
+      if (cryPt2) {
+        await q2(page, (pt) => {
+          const d = window.__MOUTHLIFE_IWER__;
+          d.controllers.left.position.set(pt.x, pt.y, pt.z);
+          d.controllers.left.updateButtonValue('squeeze', 0);
+        }, cryPt2);
+        await xrFrames(page, 3);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 1));
+        passedLeft = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.crystalHeldBy === 'left', null, `${label}: crystal passed to left hand`, 4000);
+      }
+      await q2(page, () => {
+        window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('squeeze', 0);
+        window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('squeeze', 0);
+      });
+      await xrFrames(page, 4);
+    }
+    check(`${label}: crystal grabs and passes between hands`, grabbedRight && passedLeft, JSON.stringify({ grabbedRight, passedLeft }));
+
+    // Advance to beat 1 (Mohs samples), point & select sample 0 (gold), then finish beats 2 -> 3 -> Home.
+    await press(page, 'right', 'a-button');
+    const atBeat1 = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.beat === 1, null, `${label}: advances to beat 1`, 4000);
+    await xrFrames(page, 4);
+    const goldPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.prologueState.samples[0]);
+    let goldSelected = false;
+    if (goldPt) {
+      await q2(page, (pt) => {
+        const d = window.__MOUTHLIFE_IWER__;
+        d.controllers.right.position.set(0, 1.45, -0.05);
+        const dx = pt.x, dy = pt.y - 1.45, dz = pt.z + 0.05;
+        const yaw = Math.atan2(-dx, -dz);
+        const pitch = Math.atan2(dy, Math.max(1e-6, Math.hypot(dx, dz)));
+        const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
+        const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
+        d.controllers.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
+      }, goldPt);
+      await xrFrames(page, 4);
+      await press(page, 'right', 'trigger');
+      goldSelected = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.selectedSample === 0, null, `${label}: selects gold sample on beat 1`, 4000);
+    }
+    await press(page, 'right', 'a-button'); // -> beat 2
+    await xrFrames(page, 3);
+    await press(page, 'right', 'a-button'); // -> beat 3
+    await xrFrames(page, 3);
+    await press(page, 'right', 'a-button'); // Finish -> Home
+    const finishedToHome = await waitFor(
+      page,
+      () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === false && window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__?.prologueState?.hasSeenIntro === true,
+      null,
+      `${label}: finishing prologue opens Home and persists hasSeenCosmicIntro`,
+      6000,
+    );
+    check(`${label}: beat 1 sample selection and Finish -> Home`, atBeat1 && goldSelected && finishedToHome, JSON.stringify({ atBeat1, goldSelected, finishedToHome }));
+
+    // Replay intro from Home -> Skip returns Home.
+    const replayPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.buttons.replay);
+    let replayOk = false;
+    if (replayPt) {
+      await q2(page, (pt) => {
+        const d = window.__MOUTHLIFE_IWER__;
+        d.controllers.right.position.set(0, 1.45, -0.05);
+        const dx = pt.x, dy = pt.y - 1.45, dz = pt.z + 0.05;
+        const yaw = Math.atan2(-dx, -dz);
+        const pitch = Math.atan2(dy, Math.max(1e-6, Math.hypot(dx, dz)));
+        const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
+        const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
+        d.controllers.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
+      }, replayPt);
+      await xrFrames(page, 4);
+      await press(page, 'right', 'trigger');
+      const reopened = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === true, null, `${label}: Replay intro opens Prologue`, 5000);
+      await xrFrames(page, 4);
+      await press(page, 'right', 'b-button');
+      const skippedBack = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Skip returns Home`, 5000);
+      replayOk = reopened && skippedBack;
+    }
+    check(`${label}: Replay intro from Home and Skip back to Home`, replayOk);
+    checkClean(label, errors, offDevice);
+  } finally {
+    await ctx.close();
+  }
+
+  // Reduce Motion: crystal holds still and Skip exits cleanly.
+  const rmTarget = injectIwer ? url : `${url}?iwer=1`;
+  const { ctx: rmCtx, page: rmPage, errors: rmErrors, offDevice: rmOff } = await openPage(browser, rmTarget, { injectIwer, prologue: true, still: true });
+  try {
+    if (!(await waitFor(rmPage, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label} rm: page ready`))) return;
+    await waitFor(rmPage, () => window.__MOUTHLIFE_QUEST__?.prewarmState?.state === 'done', null, `${label} rm: prewarm done`, 20000);
+    await rmPage.locator('#quest-enter-vr').click();
+    await waitFor(rmPage, () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === true && window.__MOUTHLIFE_QUEST__?.xrFrames >= 6, null, `${label} rm: enters Prologue`, 20000);
+    const c0 = await q2(rmPage, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
+    await xrFrames(rmPage, 15);
+    const c1 = await q2(rmPage, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
+    const stillOk = Boolean(c0 && c1 && Math.abs(c1.y - c0.y) < 1e-4);
+    await press(rmPage, 'right', 'b-button');
+    const rmSkipped = await waitFor(rmPage, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label} rm: Skip -> Home`, 5000);
+    check(`${label}: Reduce Motion holds crystal still and Skip opens Home`, stillOk && rmSkipped, JSON.stringify({ c0, c1, rmSkipped }));
+    checkClean(`${label} rm`, rmErrors, rmOff);
+  } finally {
+    await rmCtx.close();
+  }
+}
+
 async function homeRound(browser, url, label, { injectIwer = false } = {}) {
   const target = injectIwer ? url : `${url}?iwer=1`;
   const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer, home: true });
@@ -12795,6 +12946,7 @@ async function runDev(browser, url) {
   });
   if (!ONLY || ONLY === 'citybudget') await unit('citybudget', () => cityBudgetRound(browser, url, 'citybudget'));
   if (!ONLY || ONLY === 'vg1') await unit('vg1', () => vg1Round(browser, url, 'vg1'));
+  if (!ONLY || ONLY === 'prologue') await unit('prologue', () => prologueRound(browser, url, 'prologue'));
   if (!ONLY || ONLY === 'home') await unit('home', () => homeRound(browser, url, 'home'));
   if (!ONLY || ONLY === 'flight') await unit('flight', () => flightRound(browser, url, 'flight'));
   if (!ONLY || ONLY === 'hands') await unit('hands', () => handsRound(browser, url, 'hands'));
@@ -12841,15 +12993,26 @@ async function runDist(browser, url) {
   }
   await distCockpitRound(browser, url, 'dist cockpit');
   {
-    // H2: release build ignores ?start=city and enters VR through Home, where A travels to Toronto.
-    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?start=city`, { injectIwer: true, home: true });
+    // H2/H3: release build ignores ?start=city, enters VR through Prologue, Skip (B) leads Home, A travels to Toronto.
+    const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?start=city`, { injectIwer: true, prologue: true });
     await page.waitForTimeout(1500);
     check('dist home: test hook absent', await page.evaluate(() => window.__MOUTHLIFE_QUEST__ === undefined));
     const canEnter = await page.locator('#quest-enter-vr').isEnabled();
     if (canEnter) {
       await page.locator('#quest-enter-vr').click();
       await page.waitForTimeout(2500);
-      const beforePng = await page.screenshot();
+      const prologuePng = await page.screenshot();
+      await page.evaluate(() => {
+        const d = window.__MOUTHLIFE_IWER__;
+        if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 1);
+      });
+      await page.waitForTimeout(250);
+      await page.evaluate(() => {
+        const d = window.__MOUTHLIFE_IWER__;
+        if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 0);
+      });
+      await page.waitForTimeout(1800);
+      const homePng = await page.screenshot();
       await page.evaluate(() => {
         const d = window.__MOUTHLIFE_IWER__;
         if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 1);
@@ -12860,8 +13023,8 @@ async function runDist(browser, url) {
         if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 0);
       });
       await page.waitForTimeout(2000);
-      const afterPng = await page.screenshot();
-      check('dist home: ?start=city ignored and A travels from Home into city', !beforePng.equals(afterPng));
+      const cityPng = await page.screenshot();
+      check('dist home: ?start=city ignored, Prologue Skip leads Home, and A travels into city', !prologuePng.equals(homePng) && !homePng.equals(cityPng));
       await page.evaluate(() => window.__MOUTHLIFE_IWER__?.activeSession?.end?.().catch(() => undefined));
       await page.waitForTimeout(400);
     } else {
@@ -12935,6 +13098,7 @@ async function runDistTest(browser, url) {
   await unit('g4', () => g4Round(browser, url, { injectIwer: true }));
   await unit('citybudget', () => cityBudgetRound(browser, url, 'dist-test citybudget', { injectIwer: true }));
   await unit('vg1', () => vg1Round(browser, url, 'dist-test vg1', { injectIwer: true }));
+  await unit('prologue', () => prologueRound(browser, url, 'dist-test prologue', { injectIwer: true }));
   await unit('home', () => homeRound(browser, url, 'dist-test home', { injectIwer: true }));
   await unit('flight', () => flightRound(browser, url, 'dist-test flight', { injectIwer: true }));
   await unit('hands', () => handsRound(browser, url, 'dist-test hands', { injectIwer: true }));

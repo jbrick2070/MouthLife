@@ -1,0 +1,813 @@
+// H3: The crystal — interactive 4-beat cosmic prologue in VR where the enamel crystal floats within reach.
+// Grab, turn, and pass it between hands; Beat 2 reveals the 5 Mohs hardness samples (`vr_sample_{gold,iron,quartz}`
+// plus procedural enamel & diamond). Next (Finish on beat 4) and Skip are always in view.
+// Reuses gameplayScene's zero-intensity light signature, default fog:true basic mats, and standalone patchMatcap
+// so it adds 0 shader programs (programs === 54) and 0 materials retained in CabPaint.
+
+import * as THREE from 'three';
+import vrSampleGoldUrl from '../assets/vr/vr_sample_gold.mlp?url';
+import vrSampleGoldTexUrl from '../assets/vr/vr_sample_gold.webp?url';
+import vrSampleIronUrl from '../assets/vr/vr_sample_iron.mlp?url';
+import vrSampleIronTexUrl from '../assets/vr/vr_sample_iron.webp?url';
+import vrSampleQuartzUrl from '../assets/vr/vr_sample_quartz.mlp?url';
+import vrSampleQuartzTexUrl from '../assets/vr/vr_sample_quartz.webp?url';
+import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
+import type { ReachPref } from '../comfortPrefs';
+import { vrT, vrTextKey } from '../i18n/vrText';
+import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
+import { decodeProp, type PropMesh } from '../stage/propAssets';
+import { TUNING } from '../tuning';
+import { reachDistanceM } from './homeLayout';
+import type { PlaceSession } from './PlaceSession';
+import {
+  PROLOGUE_SAMPLES,
+  PrologueCrystalGrab,
+  nextBeat,
+  prologueBeats,
+  samplePositions,
+  type HandSide,
+  type PrologueBeat,
+} from './prologueModel';
+
+export type PrologueButtonId = 'next' | 'skip';
+
+export interface PrologueHandPose {
+  readonly pos: { readonly x: number; readonly y: number; readonly z: number };
+  readonly quat?: { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
+  readonly grabHeld: boolean;
+}
+
+export interface PrologueWorldDeps {
+  readonly place: PlaceSession;
+  readonly paint: CabPaint;
+  readonly getReach: () => ReachPref;
+  readonly isReducedMotion: () => boolean;
+  readonly isPassthrough: () => boolean;
+  readonly onComplete: () => void;
+  readonly pulseUiTap: () => void;
+  readonly maxAnisotropy?: number;
+}
+
+export interface PrologueStepContext {
+  readonly dt: number;
+  readonly presenting: boolean;
+  readonly viewer: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null;
+  readonly rays: ReadonlyArray<{
+    readonly origin: { readonly x: number; readonly y: number; readonly z: number };
+    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+  }>;
+  readonly selectPressed: boolean;
+  readonly confirmPressed: boolean;
+  readonly skipPressed: boolean;
+  readonly handTips: ReadonlyArray<{ readonly x: number; readonly y: number; readonly z: number }>;
+  readonly leftHand: PrologueHandPose | null;
+  readonly rightHand: PrologueHandPose | null;
+}
+
+interface SamplePropEntry {
+  readonly mesh: PropMesh;
+  readonly color: THREE.Texture | null;
+}
+
+interface SamplePropSet {
+  readonly gold: SamplePropEntry;
+  readonly iron: SamplePropEntry;
+  readonly quartz: SamplePropEntry;
+}
+
+let samplePropsLoading: Promise<SamplePropSet | null> | null = null;
+let samplePropsSet: SamplePropSet | null = null;
+const samplePropTextures: THREE.Texture[] = [];
+
+async function fetchSamplePair(mlpUrl: string, webpUrl: string, maxAniso: number): Promise<SamplePropEntry> {
+  const [mRes, tRes] = await Promise.all([fetch(mlpUrl), fetch(webpUrl)]);
+  if (!mRes.ok) throw new Error(`HTTP ${mRes.status} for ${mlpUrl}`);
+  const mesh = decodeProp(await mRes.arrayBuffer());
+  let color: THREE.Texture | null = null;
+  if (tRes.ok && typeof createImageBitmap === 'function') {
+    const bmp = await createImageBitmap(await tRes.blob());
+    color = new THREE.Texture(bmp);
+    color.colorSpace = THREE.SRGBColorSpace;
+    color.flipY = false;
+    color.wrapS = THREE.ClampToEdgeWrapping;
+    color.wrapT = THREE.ClampToEdgeWrapping;
+    color.minFilter = THREE.LinearMipmapLinearFilter;
+    color.magFilter = THREE.LinearFilter;
+    color.generateMipmaps = true;
+    color.anisotropy = Math.max(1, Math.min(4, maxAniso));
+    color.needsUpdate = true;
+    samplePropTextures.push(color);
+  }
+  return { mesh, color };
+}
+
+function loadSamplePropsOnce(maxAniso: number): Promise<SamplePropSet | null> {
+  if (samplePropsLoading) return samplePropsLoading;
+  samplePropsLoading = (async () => {
+    try {
+      const [gold, iron, quartz] = await Promise.all([
+        fetchSamplePair(vrSampleGoldUrl, vrSampleGoldTexUrl, maxAniso),
+        fetchSamplePair(vrSampleIronUrl, vrSampleIronTexUrl, maxAniso),
+        fetchSamplePair(vrSampleQuartzUrl, vrSampleQuartzTexUrl, maxAniso),
+      ]);
+      samplePropsSet = { gold, iron, quartz };
+    } catch (err) {
+      console.warn('prologue: hardness sample props did not load; keeping procedural markers', err);
+      samplePropsSet = null;
+      samplePropsLoading = null;
+    }
+    return samplePropsSet;
+  })();
+  return samplePropsLoading;
+}
+
+function buildSampleGeo(pm: PropMesh): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pm.positions.slice(), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(pm.normals.slice(), 3));
+  const cols = pm.colors ? pm.colors.slice() : new Float32Array(pm.vertexCount * 3).fill(1);
+  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  if (pm.uvs) g.setAttribute('uv', new THREE.BufferAttribute(pm.uvs.slice(), 2));
+  g.setIndex(new THREE.BufferAttribute(pm.indices.slice(), 1));
+  g.computeBoundingSphere();
+  return g;
+}
+
+function makeOwnedMatcap(
+  paint: CabPaint,
+  kind: MatcapKind,
+  color: number,
+  opts: { vertexColors?: boolean; map?: THREE.Texture | null } = {},
+): THREE.MeshMatcapMaterial {
+  const m = new THREE.MeshMatcapMaterial({
+    matcap: paint.matcaps[kind],
+    color,
+    vertexColors: opts.vertexColors ?? false,
+    map: opts.map ?? null,
+  });
+  m.name = `prologue-paint-${kind}`;
+  patchMatcap(m, paint.tint, paint.tintMix);
+  return m;
+}
+
+const BEAT_CRYSTAL_HEX: readonly number[] = [0x93c5fd, 0xf8fafc, 0x5eead4, 0x34d399];
+const FALLBACK_SAMPLE_HEX: readonly number[] = [0xfbbf24, 0x94a3b8, 0xf8fafc, 0xe879f9, 0x38bdf8];
+
+function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number): number {
+  const words = text.split(/\s+/);
+  let line = '';
+  let cy = y;
+  for (let i = 0; i < words.length; i++) {
+    const test = line ? `${line} ${words[i]}` : words[i];
+    if (g.measureText(test).width > maxW && line) {
+      g.fillText(line, x, cy, maxW);
+      line = words[i];
+      cy += lineH;
+    } else {
+      line = test;
+    }
+  }
+  if (line) {
+    g.fillText(line, x, cy, maxW);
+    cy += lineH;
+  }
+  return cy;
+}
+
+const CARD_W_M = 0.62;
+const CARD_H_M = 0.38;
+const CARD_PX_W = 896;
+const CARD_PX_H = 548;
+const NEXT_BTN = { x0: 468, x1: 844, y0: 444, y1: 520 };
+const SKIP_BTN = { x0: 52, x1: 312, y0: 444, y1: 520 };
+
+export class PrologueWorld {
+  private active = false;
+  private scene: THREE.Scene | null = null;
+  private readonly anchorGroup = new THREE.Group();
+  private readonly roomGroup = new THREE.Group();
+  private readonly sampleGroup = new THREE.Group();
+  private readonly previewCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.05, 250);
+
+  private beats: PrologueBeat[] = [];
+  private beatIdx = 0;
+  private selectedSampleIdx = 2; // Tooth Enamel (5.0)
+  private hoveredBtn: PrologueButtonId | null = null;
+  private hoveredSampleIdx = -1;
+  private grab = new PrologueCrystalGrab();
+
+  private crystalMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial> | null = null;
+  private crystalHomeLocal = new THREE.Vector3(0, -0.02, -0.55);
+  private sampleRoots: THREE.Group[] = [];
+  private sampleLocals: Array<{ x: number; y: number; z: number }> = [];
+  private sampleWorldScratch: Array<{ x: number; y: number; z: number }> = [];
+  private cardMesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private cardCtx: CanvasRenderingContext2D | null = null;
+  private cardTex: THREE.CanvasTexture | null = null;
+
+  private ownedGeos: THREE.BufferGeometry[] = [];
+  private ownedMats: THREE.Material[] = [];
+
+  private anchorCaptured = false;
+  private anchorPos = new THREE.Vector3(0, 1.45, 0);
+  private anchorYaw = 0;
+  private clockSec = 0;
+  private currentDistM = TUNING.prologueCrystalDistM.value;
+  private prevSelect = true;
+  private prevConfirm = true;
+  private prevSkip = true;
+  private touchArmed = false;
+  private prevTouchSample = -1;
+  private gen = 0;
+  private samplePropsAttached = false;
+
+  // Primitive dirty-check cache (zero per-frame string allocs).
+  private cardPainted = false;
+  private lastLang = '';
+  private lastBeat = -1;
+  private lastSample = -1;
+  private lastHoverBtn: PrologueButtonId | null = null;
+
+  private readonly invCardMat = new THREE.Matrix4();
+  private readonly invAnchorMat = new THREE.Matrix4();
+  private readonly tmpOrigin = new THREE.Vector3();
+  private readonly tmpDir = new THREE.Vector3();
+  private readonly tmpVec = new THREE.Vector3();
+  private readonly tmpVec2 = new THREE.Vector3();
+  private readonly tmpQuat = new THREE.Quaternion();
+
+  constructor(private readonly deps: PrologueWorldDeps) {
+    this.anchorGroup.name = 'quest-prologue-root';
+    this.roomGroup.name = 'quest-prologue-room';
+    this.sampleGroup.name = 'quest-prologue-samples';
+  }
+
+  get isActive(): boolean {
+    return this.active;
+  }
+
+  get activeScene(): THREE.Scene | null {
+    return this.active ? this.scene : null;
+  }
+
+  get anchorObject(): THREE.Group {
+    return this.anchorGroup;
+  }
+
+  get activePreviewCamera(): THREE.PerspectiveCamera {
+    return this.previewCam;
+  }
+
+  get beatIndex(): number {
+    return this.beatIdx;
+  }
+
+  get selectedSample(): number {
+    return this.selectedSampleIdx;
+  }
+
+  get crystalHeldBy(): HandSide | null {
+    return this.grab.holder;
+  }
+
+  get hasSampleProps(): boolean {
+    return this.samplePropsAttached;
+  }
+
+  crystalWorldCentre(): { x: number; y: number; z: number } | null {
+    if (!this.active || !this.crystalMesh) return null;
+    this.anchorGroup.updateMatrixWorld(true);
+    this.tmpVec.copy(this.crystalMesh.position).applyMatrix4(this.anchorGroup.matrixWorld);
+    return { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z };
+  }
+
+  sampleWorldCentre(idx: number): { x: number; y: number; z: number } | null {
+    if (!this.active || idx < 0 || idx >= this.sampleRoots.length) return null;
+    this.anchorGroup.updateMatrixWorld(true);
+    this.sampleRoots[idx].getWorldPosition(this.tmpVec);
+    return { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z };
+  }
+
+  buttonWorldCentre(id: PrologueButtonId): { x: number; y: number; z: number } | null {
+    if (!this.active || !this.cardMesh) return null;
+    this.anchorGroup.updateMatrixWorld(true);
+    const b = id === 'next' ? NEXT_BTN : SKIP_BTN;
+    const cx = (b.x0 + b.x1) * 0.5;
+    const cy = (b.y0 + b.y1) * 0.5;
+    const lx = (cx / CARD_PX_W - 0.5) * CARD_W_M;
+    const ly = (0.5 - cy / CARD_PX_H) * CARD_H_M;
+    this.tmpVec.set(lx, ly, 0).applyMatrix4(this.cardMesh.matrixWorld);
+    return { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z };
+  }
+
+  begin(): boolean {
+    this.exit();
+    const gen = ++this.gen;
+    const scene = new THREE.Scene();
+    scene.name = 'quest-prologue-scene';
+    if (!this.deps.place.borrow('prologue', scene, { far: 250 })) {
+      return false;
+    }
+
+    // Match gameplayScene's light signature (1 dir + 1 hemi, zero intensity) for 0 new shader programs.
+    scene.add(new THREE.DirectionalLight(0xffffff, 0));
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 0));
+
+    this.scene = scene;
+    this.active = true;
+    this.beats = prologueBeats();
+    this.beatIdx = 0;
+    this.selectedSampleIdx = 2;
+    this.hoveredBtn = null;
+    this.hoveredSampleIdx = -1;
+    this.grab.reset();
+    this.anchorCaptured = false;
+    this.clockSec = 0;
+    this.prevSelect = true;
+    this.prevConfirm = true;
+    this.prevSkip = true;
+    this.touchArmed = false;
+    this.prevTouchSample = -1;
+    this.samplePropsAttached = false;
+    this.cardPainted = false;
+
+    this.anchorGroup.clear();
+    this.roomGroup.clear();
+    this.sampleGroup.clear();
+    this.sampleRoots = [];
+    this.sampleLocals = [];
+    this.sampleWorldScratch = [];
+
+    this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.prologueCrystalDistM.value);
+
+    // 1. Quiet starry backdrop dome (default fog:true matches prewarm 1,135170).
+    const domeGeo = new THREE.SphereGeometry(40, 24, 16);
+    const domeMat = new THREE.MeshBasicMaterial({ color: 0x040914, side: THREE.BackSide });
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    dome.name = 'quest-prologue-dome';
+    this.roomGroup.add(dome);
+    this.ownedGeos.push(domeGeo);
+    this.ownedMats.push(domeMat);
+
+    // 2. Floating enamel crystal (~15 cm across, standalone gloss matcap reusing paint.matcaps).
+    const r = TUNING.prologueCrystalRadiusM.value;
+    const cryGeo = new THREE.OctahedronGeometry(r, 1);
+    const cryMat = makeOwnedMatcap(this.deps.paint, 'gloss', BEAT_CRYSTAL_HEX[0]);
+    const crystal = new THREE.Mesh(cryGeo, cryMat);
+    crystal.name = 'quest-prologue-crystal';
+    crystal.scale.set(0.85, 1.35, 0.85);
+    this.crystalMesh = crystal;
+    this.ownedGeos.push(cryGeo);
+    this.ownedMats.push(cryMat);
+
+    // 3. Beat 2 hardness samples row (5 samples in order: gold, iron, enamel, quartz, diamond).
+    const positions = samplePositions(PROLOGUE_SAMPLES.length, TUNING.prologueSampleSpanM.value);
+    const sGeo = new THREE.OctahedronGeometry(0.032, 0);
+    this.ownedGeos.push(sGeo);
+    for (let i = 0; i < PROLOGUE_SAMPLES.length; i++) {
+      const root = new THREE.Group();
+      root.name = `quest-prologue-sample-${i}`;
+      const p = positions[i];
+      root.position.set(p.x, p.y, p.z);
+      const mat = new THREE.MeshBasicMaterial({ color: FALLBACK_SAMPLE_HEX[i] ?? 0xffffff });
+      const marker = new THREE.Mesh(sGeo, mat);
+      marker.name = `quest-prologue-sample-marker-${i}`;
+      root.add(marker);
+      this.sampleGroup.add(root);
+      this.sampleRoots.push(root);
+      this.sampleLocals.push({ x: p.x, y: p.y, z: p.z });
+      this.sampleWorldScratch.push({ x: p.x, y: p.y, z: p.z });
+      this.ownedMats.push(mat);
+    }
+    this.sampleGroup.visible = false;
+
+    // 4. Story card with Next (Finish on beat 4) & Skip (matches WorldPanel uv 1,0 program).
+    const canvas = document.createElement('canvas');
+    canvas.width = CARD_PX_W;
+    canvas.height = CARD_PX_H;
+    const ctx = canvas.getContext('2d')!;
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.anisotropy = Math.min(4, Math.max(1, this.deps.maxAnisotropy ?? 4));
+    const cardMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      fog: false,
+      toneMapped: false,
+      depthWrite: false,
+    });
+    const cardMesh = new THREE.Mesh(new THREE.PlaneGeometry(CARD_W_M, CARD_H_M), cardMat);
+    cardMesh.name = 'quest-prologue-card';
+    cardMesh.renderOrder = 20;
+    this.cardCtx = ctx;
+    this.cardTex = tex;
+    this.cardMesh = cardMesh;
+
+    this.anchorGroup.add(this.roomGroup, crystal, this.sampleGroup, cardMesh);
+    scene.add(this.anchorGroup);
+    this.layoutForReach(this.currentDistM);
+    this.applyBeatLook();
+    this.paintCard();
+
+    // 5. Async load Meshy 7.5 hardness sample models (gold, iron, quartz).
+    void loadSamplePropsOnce(this.deps.maxAnisotropy ?? 4).then((set) => {
+      if (!set || gen !== this.gen || !this.active || !this.scene) return;
+      this.attachSampleProps(set);
+    });
+    return true;
+  }
+
+  private attachSampleProps(set: SamplePropSet): void {
+    if (this.samplePropsAttached) return;
+    const entries: ReadonlyArray<{ idx: number; entry: SamplePropEntry; scale: number }> = [
+      { idx: 0, entry: set.gold, scale: 0.08 },
+      { idx: 1, entry: set.iron, scale: 0.08 },
+      { idx: 3, entry: set.quartz, scale: 0.085 },
+    ];
+    for (const item of entries) {
+      const root = this.sampleRoots[item.idx];
+      if (!root) continue;
+      root.clear();
+      const geo = buildSampleGeo(item.entry.mesh);
+      const mat = makeOwnedMatcap(this.deps.paint, 'satin', 0xffffff, {
+        vertexColors: true,
+        ...(item.entry.color ? { map: item.entry.color } : {}),
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.scale.setScalar(item.scale);
+      root.add(mesh);
+      this.ownedGeos.push(geo);
+      this.ownedMats.push(mat);
+    }
+    this.samplePropsAttached = true;
+  }
+
+  private layoutForReach(distM: number): void {
+    this.crystalHomeLocal.set(0, 0.08, -distM);
+    if (this.crystalMesh && !this.grab.holder) {
+      this.crystalMesh.position.copy(this.crystalHomeLocal);
+    }
+    this.sampleGroup.position.set(0, -0.02, -distM);
+    if (this.cardMesh) {
+      this.cardMesh.position.set(0, -0.26, -distM - 0.12);
+      this.cardMesh.rotation.set(-0.22, 0, 0);
+    }
+  }
+
+  private applyBeatLook(): void {
+    if (this.crystalMesh) {
+      this.crystalMesh.material.color.setHex(BEAT_CRYSTAL_HEX[this.beatIdx] ?? 0xf8fafc);
+    }
+    this.sampleGroup.visible = this.beatIdx === 1;
+  }
+
+  recenter(viewer: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null): void {
+    if (!viewer) return;
+    this.anchorPos.set(viewer.x, viewer.y, viewer.z);
+    this.anchorYaw = viewer.yaw;
+    this.anchorCaptured = true;
+    this.anchorGroup.position.copy(this.anchorPos);
+    this.anchorGroup.rotation.set(0, this.anchorYaw, 0);
+    this.anchorGroup.updateMatrixWorld(true);
+  }
+
+  step(ctx: PrologueStepContext): boolean {
+    if (!this.active || !this.scene) return false;
+    if (!this.anchorCaptured) {
+      this.recenter(ctx.presenting && ctx.viewer ? ctx.viewer : { x: 0, y: 1.45, z: 0, yaw: 0 });
+    }
+
+    const dist = reachDistanceM(this.deps.getReach(), TUNING.prologueCrystalDistM.value);
+    if (Math.abs(dist - this.currentDistM) > 1e-4) {
+      this.currentDistM = dist;
+      this.layoutForReach(dist);
+    }
+
+    const reduced = this.deps.isReducedMotion();
+    this.roomGroup.visible = !this.deps.isPassthrough();
+    if (!reduced) {
+      this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
+    }
+
+    // Grab, turn, and pass the enamel crystal between hands.
+    if (this.crystalMesh) {
+      this.anchorGroup.updateMatrixWorld(true);
+      this.tmpVec.copy(this.crystalMesh.position).applyMatrix4(this.anchorGroup.matrixWorld);
+      const heldBy = this.grab.step(
+        { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z },
+        ctx.leftHand ? { pos: ctx.leftHand.pos, held: ctx.leftHand.grabHeld } : null,
+        ctx.rightHand ? { pos: ctx.rightHand.pos, held: ctx.rightHand.grabHeld } : null,
+        TUNING.prologueGrabRadiusM.value,
+      );
+      if (heldBy) {
+        const hand = heldBy === 'left' ? ctx.leftHand : ctx.rightHand;
+        if (hand) {
+          this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert();
+          this.tmpVec2.set(hand.pos.x, hand.pos.y, hand.pos.z).applyMatrix4(this.invAnchorMat);
+          this.crystalMesh.position.copy(this.tmpVec2);
+          if (hand.quat && !reduced) {
+            this.tmpQuat.set(hand.quat.x, hand.quat.y, hand.quat.z, hand.quat.w);
+            this.crystalMesh.quaternion.copy(this.tmpQuat);
+          }
+        }
+      } else {
+        this.crystalMesh.position.lerp(this.crystalHomeLocal, reduced ? 1 : Math.min(1, ctx.dt * 6));
+        if (!reduced) {
+          this.crystalMesh.rotation.set(0.18, this.clockSec * 0.55, 0.08 * Math.sin(this.clockSec));
+          this.crystalMesh.position.y = this.crystalHomeLocal.y + Math.sin(this.clockSec * 1.5) * 0.014;
+        } else {
+          this.crystalMesh.rotation.set(0.18, 0.35, 0);
+        }
+      }
+    }
+
+    // Update Beat 2 sample world positions for ray picking & fingertip touch.
+    this.hoveredSampleIdx = -1;
+    let touchedSampleIdx = -1;
+    if (this.beatIdx === 1) {
+      this.anchorGroup.updateMatrixWorld(true);
+      for (let i = 0; i < this.sampleRoots.length; i++) {
+        this.sampleRoots[i].getWorldPosition(this.tmpVec);
+        const wp = this.sampleWorldScratch[i];
+        wp.x = this.tmpVec.x;
+        wp.y = this.tmpVec.y;
+        wp.z = this.tmpVec.z;
+        const s = i === this.selectedSampleIdx ? 1.32 : 1.0;
+        this.sampleRoots[i].scale.setScalar(s);
+        if (!reduced) this.sampleRoots[i].rotation.y = this.clockSec * 0.65 + i * 0.5;
+      }
+      for (let t = 0; t < ctx.handTips.length; t++) {
+        const tip = ctx.handTips[t];
+        let bestD = 0.055;
+        for (let i = 0; i < this.sampleWorldScratch.length; i++) {
+          const wp = this.sampleWorldScratch[i];
+          const d = Math.hypot(wp.x - tip.x, wp.y - tip.y, wp.z - tip.z);
+          if (d <= bestD) {
+            bestD = d;
+            touchedSampleIdx = i;
+          }
+        }
+      }
+      if (!this.touchArmed) {
+        if (touchedSampleIdx < 0) this.touchArmed = true;
+      } else if (touchedSampleIdx >= 0 && touchedSampleIdx !== this.prevTouchSample) {
+        this.selectedSampleIdx = touchedSampleIdx;
+        if (ctx.presenting) this.deps.pulseUiTap();
+      }
+      this.prevTouchSample = touchedSampleIdx;
+    }
+
+    // Ray hit test on card buttons (Next/Skip) and Beat 2 samples.
+    let hoveredBtn: PrologueButtonId | null = null;
+    for (let r = 0; r < ctx.rays.length; r++) {
+      const ray = ctx.rays[r];
+      const hitBtn = this.hitTestCard(ray);
+      if (hitBtn) {
+        hoveredBtn = hitBtn;
+        break;
+      }
+      if (this.beatIdx === 1) {
+        const hs = this.hitTestSample(ray);
+        if (hs >= 0) {
+          this.hoveredSampleIdx = hs;
+          break;
+        }
+      }
+    }
+    this.hoveredBtn = hoveredBtn;
+
+    const selectRising = ctx.selectPressed && !this.prevSelect;
+    this.prevSelect = ctx.selectPressed;
+    const confirmRising = ctx.confirmPressed && !this.prevConfirm;
+    this.prevConfirm = ctx.confirmPressed;
+    const skipRising = ctx.skipPressed && !this.prevSkip;
+    this.prevSkip = ctx.skipPressed;
+
+    if (skipRising) {
+      if (ctx.presenting) this.deps.pulseUiTap();
+      this.deps.onComplete();
+      return true;
+    }
+    if (selectRising) {
+      if (hoveredBtn === 'skip') {
+        if (ctx.presenting) this.deps.pulseUiTap();
+        this.deps.onComplete();
+        return true;
+      }
+      if (hoveredBtn === 'next') {
+        if (ctx.presenting) this.deps.pulseUiTap();
+        this.advance();
+        return true;
+      }
+      if (this.beatIdx === 1 && this.hoveredSampleIdx >= 0) {
+        this.selectedSampleIdx = this.hoveredSampleIdx;
+        if (ctx.presenting) this.deps.pulseUiTap();
+      }
+    } else if (confirmRising) {
+      if (hoveredBtn === 'skip') {
+        if (ctx.presenting) this.deps.pulseUiTap();
+        this.deps.onComplete();
+        return true;
+      }
+      if (ctx.presenting) this.deps.pulseUiTap();
+      this.advance();
+      return true;
+    }
+
+    this.paintCard();
+
+    if (!ctx.presenting) {
+      this.previewCam.aspect = Math.max(0.5, window.innerWidth / Math.max(1, window.innerHeight));
+      this.previewCam.updateProjectionMatrix();
+      this.previewCam.position.copy(this.anchorPos);
+      this.previewCam.rotation.set(0, this.anchorYaw, 0);
+      this.previewCam.updateMatrixWorld(true);
+    }
+    return true;
+  }
+
+  private advance(): void {
+    if (this.beatIdx >= this.beats.length - 1) {
+      this.deps.onComplete();
+      return;
+    }
+    this.beatIdx = nextBeat(this.beatIdx, 1, this.beats.length);
+    this.applyBeatLook();
+    this.cardPainted = false;
+  }
+
+  private hitTestCard(ray: {
+    readonly origin: { readonly x: number; readonly y: number; readonly z: number };
+    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+  }): PrologueButtonId | null {
+    if (!this.cardMesh) return null;
+    this.invCardMat.copy(this.cardMesh.matrixWorld).invert();
+    this.tmpOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invCardMat);
+    this.tmpDir.set(ray.direction.x, ray.direction.y, ray.direction.z);
+    if (this.tmpDir.length() < 1e-6) return null;
+    this.tmpDir.transformDirection(this.invCardMat);
+    if (Math.abs(this.tmpDir.z) < 1e-6) return null;
+    const t = -this.tmpOrigin.z / this.tmpDir.z;
+    if (t < 0) return null;
+    const lx = this.tmpOrigin.x + this.tmpDir.x * t;
+    const ly = this.tmpOrigin.y + this.tmpDir.y * t;
+    const cx = (lx / CARD_W_M + 0.5) * CARD_PX_W;
+    const cy = (0.5 - ly / CARD_H_M) * CARD_PX_H;
+    if (cx >= NEXT_BTN.x0 && cx <= NEXT_BTN.x1 && cy >= NEXT_BTN.y0 && cy <= NEXT_BTN.y1) return 'next';
+    if (cx >= SKIP_BTN.x0 && cx <= SKIP_BTN.x1 && cy >= SKIP_BTN.y0 && cy <= SKIP_BTN.y1) return 'skip';
+    return null;
+  }
+
+  private hitTestSample(ray: {
+    readonly origin: { readonly x: number; readonly y: number; readonly z: number };
+    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+  }): number {
+    const len = Math.hypot(ray.direction.x, ray.direction.y, ray.direction.z);
+    if (len < 1e-6) return -1;
+    const dx = ray.direction.x / len;
+    const dy = ray.direction.y / len;
+    const dz = ray.direction.z / len;
+    let best = -1;
+    let bestT = Infinity;
+    const r2 = 0.055 * 0.055;
+    for (let i = 0; i < this.sampleWorldScratch.length; i++) {
+      const p = this.sampleWorldScratch[i];
+      const vx = p.x - ray.origin.x;
+      const vy = p.y - ray.origin.y;
+      const vz = p.z - ray.origin.z;
+      const t = vx * dx + vy * dy + vz * dz;
+      if (t < 0) continue;
+      const cx = ray.origin.x + dx * t - p.x;
+      const cy = ray.origin.y + dy * t - p.y;
+      const cz = ray.origin.z + dz * t - p.z;
+      if (cx * cx + cy * cy + cz * cz <= r2 && t < bestT) {
+        bestT = t;
+        best = i;
+      }
+    }
+    return best;
+  }
+
+  private paintCard(): void {
+    if (!this.cardCtx || !this.cardTex || this.beats.length === 0) return;
+    const lang = vrTextKey();
+    if (
+      this.cardPainted &&
+      lang === this.lastLang &&
+      this.beatIdx === this.lastBeat &&
+      this.selectedSampleIdx === this.lastSample &&
+      this.hoveredBtn === this.lastHoverBtn
+    ) {
+      return;
+    }
+    this.cardPainted = true;
+    this.lastLang = lang;
+    this.lastBeat = this.beatIdx;
+    this.lastSample = this.selectedSampleIdx;
+    this.lastHoverBtn = this.hoveredBtn;
+
+    const beat = this.beats[this.beatIdx];
+    const g = this.cardCtx;
+    g.clearRect(0, 0, CARD_PX_W, CARD_PX_H);
+    roundRect(g, 8, 8, CARD_PX_W - 16, CARD_PX_H - 16, 30);
+    g.fillStyle = 'rgba(7, 17, 34, 0.93)';
+    g.fill();
+    g.lineWidth = 4;
+    g.strokeStyle = 'rgba(94, 234, 212, 0.65)';
+    g.stroke();
+
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#5eead4';
+    g.font = `700 22px ${PANEL_FONT}`;
+    g.fillText(`${this.beatIdx + 1} / ${this.beats.length}`, CARD_PX_W * 0.5, 52, CARD_PX_W - 96);
+
+    g.fillStyle = '#f8fafc';
+    g.font = `800 38px ${PANEL_FONT}`;
+    g.fillText(vrT(beat.title), CARD_PX_W * 0.5, 110, CARD_PX_W - 88);
+
+    g.fillStyle = '#cbd5e1';
+    g.font = `600 28px ${PANEL_FONT}`;
+    const bodyBottom = wrapText(g, vrT(beat.body), CARD_PX_W * 0.5, 184, CARD_PX_W - 112, 38);
+
+    if (this.beatIdx === 1) {
+      const sample = PROLOGUE_SAMPLES[this.selectedSampleIdx] ?? PROLOGUE_SAMPLES[2];
+      const label = `${vrT(sample.name)} (${sample.hardness} • ${sample.formula})`;
+      g.fillStyle = '#facc15';
+      g.font = `800 26px ${PANEL_FONT}`;
+      g.fillText(label, CARD_PX_W * 0.5, Math.max(296, bodyBottom + 24), CARD_PX_W - 104);
+      g.fillStyle = '#e2e8f0';
+      g.font = `600 24px ${PANEL_FONT}`;
+      wrapText(g, vrT(sample.note), CARD_PX_W * 0.5, Math.max(338, bodyBottom + 66), CARD_PX_W - 112, 32);
+    }
+
+    // Skip button (always visible)
+    const skipHot = this.hoveredBtn === 'skip';
+    roundRect(g, SKIP_BTN.x0, SKIP_BTN.y0, SKIP_BTN.x1 - SKIP_BTN.x0, SKIP_BTN.y1 - SKIP_BTN.y0, 20);
+    g.fillStyle = skipHot ? 'rgba(51, 65, 85, 0.96)' : 'rgba(15, 23, 42, 0.94)';
+    g.fill();
+    g.lineWidth = skipHot ? 4 : 2;
+    g.strokeStyle = skipHot ? '#e2e8f0' : 'rgba(148, 163, 184, 0.6)';
+    g.stroke();
+    g.fillStyle = '#e2e8f0';
+    g.font = `700 32px ${PANEL_FONT}`;
+    g.fillText(vrT('Skip'), (SKIP_BTN.x0 + SKIP_BTN.x1) * 0.5, (SKIP_BTN.y0 + SKIP_BTN.y1) * 0.5, 220);
+
+    // Next / Finish button (always visible)
+    const nextHot = this.hoveredBtn === 'next';
+    const nextLabel = this.beatIdx >= this.beats.length - 1 ? vrT('Finish') : vrT('Next');
+    roundRect(g, NEXT_BTN.x0, NEXT_BTN.y0, NEXT_BTN.x1 - NEXT_BTN.x0, NEXT_BTN.y1 - NEXT_BTN.y0, 20);
+    g.fillStyle = nextHot ? '#0284c7' : '#0369a1';
+    g.fill();
+    g.lineWidth = nextHot ? 5 : 3;
+    g.strokeStyle = nextHot ? '#bae6fd' : '#38bdf8';
+    g.stroke();
+    g.fillStyle = '#ffffff';
+    g.font = `800 34px ${PANEL_FONT}`;
+    g.fillText(nextLabel, (NEXT_BTN.x0 + NEXT_BTN.x1) * 0.5, (NEXT_BTN.y0 + NEXT_BTN.y1) * 0.5, 320);
+
+    this.cardTex.needsUpdate = true;
+  }
+
+  exit(): void {
+    this.gen++;
+    if (!this.active && !this.scene) return;
+    this.active = false;
+    this.samplePropsAttached = false;
+    this.grab.reset();
+    this.deps.place.giveBack('prologue');
+    this.anchorGroup.clear();
+    this.roomGroup.clear();
+    this.sampleGroup.clear();
+    this.sampleRoots = [];
+    this.sampleLocals = [];
+    this.sampleWorldScratch = [];
+    this.crystalMesh = null;
+    if (this.cardMesh) {
+      this.cardMesh.geometry.dispose();
+      this.cardMesh.material.dispose();
+      this.cardMesh = null;
+    }
+    if (this.cardTex) {
+      this.cardTex.dispose();
+      this.cardTex = null;
+    }
+    this.cardCtx = null;
+    for (const g of this.ownedGeos) g.dispose();
+    this.ownedGeos = [];
+    for (const m of this.ownedMats) m.dispose();
+    this.ownedMats = [];
+    this.scene?.clear();
+    this.scene = null;
+  }
+}
+
+export function disposePrologueSampleTextures(): void {
+  for (const t of samplePropTextures) t.dispose();
+  samplePropTextures.length = 0;
+  samplePropsSet = null;
+  samplePropsLoading = null;
+}

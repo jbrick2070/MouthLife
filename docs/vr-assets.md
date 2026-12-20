@@ -164,6 +164,14 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 | `vr_home_lamp.webp` | `01a290c0-85f9-73b0-887d-e3e90bcc029c` | — | 76,246 | `99c4d65e9659a8d71e2b8806c632ab0580655c9d2baaa44495b73aeabe60b129` |
 | `vr_home_plant.mlp` | `01a290c1-2e06-759c-a57d-afae47cf330f` | 4,500 | 143,266 | `72e0d4ac93066b26a6cb1e29a0928dfc2db545ab3809dde3abc82b3b8c6c082b` |
 | `vr_home_plant.webp` | `01a290c1-2e06-759c-a57d-afae47cf330f` | — | 158,666 | `4002c628e69f4fe90d7f0238e5ce456744ae90dac7a384e89b8f0a92f9e66914` |
+| `vr_sample_gold.mlp` | `01a290c2-5454-757a-9b4e-327f3b2547c5` | 3,000 | 68,784 | `b07cae80bef56d8e10a002b44e2dee15d1d914c2a60ce2be75f1dd625848a6f0` |
+| `vr_sample_gold.webp` | `01a290c2-5454-757a-9b4e-327f3b2547c5` | — | 42,280 | `23a0e38b66d2c636a48f558bfe7cef8dd3b268e74d232f5a438c03cd927b7871` |
+| `vr_sample_iron.mlp` | `01a290c3-0c7b-7010-9626-a24b72225a4e` | 3,000 | 77,376 | `98925d2697250d78031be7dace991199d2f2e293f5f8231da61e4c5b9d829dc0` |
+| `vr_sample_iron.webp` | `01a290c3-0c7b-7010-9626-a24b72225a4e` | — | 49,920 | `ad88c10e722a71dc2504a39d00f0604446a8f765c8d0d1a1b3304f115b502c1a` |
+| `vr_sample_quartz.mlp` | `01a290c3-ed2f-73ac-b9bd-fa50c8e2ddf5` | 3,000 | 66,528 | `d4b437341090fb948793e94a65ab6a93741b5adb13b8dfb023b457fe2de4db10` |
+| `vr_sample_quartz.webp` | `01a290c3-ed2f-73ac-b9bd-fa50c8e2ddf5` | — | 38,102 | `01bb899c60ed3bf5821e60ff87af623a7ab6ad5ae634f84487f08f439bd8ed1a` |
+| `vr_trophy_shelf.mlp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | 12,000 | 239,008 | `906cb0d54cc021e772f0cf9d9b80b372ca4fa2bd7fac012f85597033651fce7f` |
+| `vr_trophy_shelf.webp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | — | 109,592 | `b15ce177bb05eec392bde67938b60f393c3f165340ebf47a4a96719897c10349` |
 
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.

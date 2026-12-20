@@ -32,7 +32,7 @@ interface MohsEntry {
   isEnamel?: boolean;
 }
 
-const MOHS_SPECIMENS: readonly MohsEntry[] = [
+export const MOHS_SPECIMENS: readonly MohsEntry[] = [
   {
     hardness: '2.5',
     name: 'Pure Gold',
@@ -85,7 +85,7 @@ interface BeatSpec {
   body: string;
 }
 
-const COSMIC_BEATS: readonly BeatSpec[] = [
+export const COSMIC_BEATS: readonly BeatSpec[] = [
   {
     tag: 'PROLOGUE 1 / 4 • STELLAR NUCLEOSYNTHESIS',
     title: 'Your Smile Was Forged Inside Dying Stars',

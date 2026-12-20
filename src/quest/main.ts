@@ -161,6 +161,8 @@ import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
+import { PrologueWorld, type PrologueHandPose } from './places/PrologueWorld';
+import { recordShelfTime } from './places/shelf';
 import { TableHandBar, type TableHandButtonId } from './panel/TableHandBar';
 import { RIDE_COMFORT } from './finale/ridePath';
 import { keepForOffline, OFFLINE_TEXT, type OfflineState } from './offline';
@@ -681,6 +683,18 @@ export interface QuestTestHook {
     buttons: Record<string, Vec3 | null>;
     tableHandBar: { visible: boolean; pause: Vec3 | null; cab: Vec3 | null };
   };
+  /** H3: read-only PrologueWorld state (dev/test builds only). */
+  readonly prologueState: {
+    active: boolean;
+    beat: number;
+    selectedSample: number;
+    crystalHeldBy: 'left' | 'right' | null;
+    hasSampleProps: boolean;
+    hasSeenIntro: boolean;
+    crystal: Vec3 | null;
+    buttons: Record<'next' | 'skip', Vec3 | null>;
+    samples: Array<Vec3 | null>;
+  };
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -906,7 +920,9 @@ function refreshSaveNotice(): void {
 }
 saveBus.on('save:updated', refreshSaveNotice);
 refreshSaveNotice();
-const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS);
+const run = new QuestRun(saves, saveBus, undefined, TEST_HOOKS, (report) => {
+  recordShelfTime(pageStorage(), report.worldId, report.breakdown.elapsedSec);
+});
 // G4.1 + E1: One SoundEngine for the Quest page, Quest-prefixed storage, gated by SessionLife,
 // streaming from `../music/` when built for the website (`QUEST_STREAM_MUSIC`) and synth-only otherwise.
 const streamMusic = readStreamMusic(import.meta.env.QUEST_STREAM_MUSIC);
@@ -1455,12 +1471,27 @@ let finaleKeyB = false;
 let finaleKeyX = false;
 let finaleNeedsRecenter = false;
 let homeNeedsRecenter = false;
+let prologueNeedsRecenter = false;
 let enteredVrOnce = false;
 let prevTableHandSelect = false;
 let prevTableHandTipBtn: TableHandButtonId | null = null;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
+const prologueLeftHandScratch = { pos: { x: 0, y: 0, z: 0 }, grabHeld: false };
+const prologueRightHandScratch = { pos: { x: 0, y: 0, z: 0 }, grabHeld: false };
+const prologueStepCtxScratch: { -readonly [K in keyof Parameters<PrologueWorld['step']>[0]]: Parameters<PrologueWorld['step']>[0][K] } = {
+  dt: 0,
+  presenting: false,
+  viewer: null,
+  rays: emptyHomeRays,
+  selectPressed: false,
+  confirmPressed: false,
+  skipPressed: false,
+  handTips: emptyHomeTips,
+  leftHand: null,
+  rightHand: null,
+};
 const homeStepCtxScratch: { -readonly [K in keyof Parameters<HomeWorld['step']>[0]]: Parameters<HomeWorld['step']>[0][K] } = {
   dt: 0,
   presenting: false,
@@ -1489,7 +1520,7 @@ function syncPause(): void {
   // An ending is watched, not played: it runs on while the controllers are down.
   const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
   const settingsPaused = overlay.isSettingsPaused;
-  const paused = systemPaused || settingsPaused || homeWorld.isActive;
+  const paused = systemPaused || settingsPaused || homeWorld.isActive || prologueWorld.isActive;
   clock.setPaused(paused);
   finaleSession.setPaused(paused);
   if (paused) {
@@ -1951,14 +1982,56 @@ const homeWorld = new HomeWorld({
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
+  onReplayIntro: () => {
+    homeWorld.exit();
+    openPrologue();
+  },
+  getShelfStorage: () => pageStorage(),
   pulseUiTap: () => {
     haptics.pulseUiTap();
     cockpitSound.tick();
   },
   maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
 });
+const prologueWorld = new PrologueWorld({
+  place: placeSession,
+  paint: shell.paint,
+  getReach: () => comfortPrefs.reach,
+  isReducedMotion: () => reducedMotion,
+  isPassthrough: () => state.mode === 'immersive-ar',
+  onComplete: () => {
+    try {
+      const s = saves.getSave();
+      s.hasSeenCosmicIntro = true;
+      saves.save(s);
+    } catch {
+      // Save write failure must never trap the player in the prologue.
+    }
+    prologueWorld.exit();
+    openHome(false);
+  },
+  pulseUiTap: () => {
+    haptics.pulseUiTap();
+    cockpitSound.tick();
+  },
+  maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
+});
+function openPrologue(): boolean {
+  if (finaleSession.isActive) finaleSession.exit();
+  if (homeWorld.isActive) homeWorld.exit();
+  tableHandBar.setVisible(false);
+  const ok = prologueWorld.begin();
+  if (ok) {
+    prologueNeedsRecenter = renderer.xr.isPresenting;
+    syncPause();
+    pointerRays.hide();
+    panelClock = PANEL_REFRESH_SEC;
+  }
+  return ok;
+}
 function openHome(unfinished = hasUnfinishedRun()): boolean {
   if (finaleSession.isActive) finaleSession.exit();
+  if (prologueWorld.isActive) prologueWorld.exit();
   tableHandBar.setVisible(false);
   const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
   if (ok) {
@@ -2578,14 +2651,18 @@ async function startSession(mode: QuestMode): Promise<void> {
       syncControllerPresence(started);
       if (!enteredVrOnce) {
         enteredVrOnce = true;
-        const skipHome = TEST_HOOKS && startOverrideFromSearch(window.location.search) === 'city';
-        if (!skipHome && !finaleSession.isActive) {
-          openHome(false);
+        const override = TEST_HOOKS ? startOverrideFromSearch(window.location.search) : null;
+        if (override !== 'city' && !finaleSession.isActive) {
+          if (override === 'home' || saves.getSave().hasSeenCosmicIntro) {
+            openHome(false);
+          } else {
+            openPrologue();
+          }
         }
       }
       syncPause();
-      // The session's own target and cameras now exist: warm the city against them unless Home holds the rig.
-      if (!homeWorld.isActive) startPrewarm();
+      // The session's own target and cameras now exist: warm the city against them unless Home/Prologue holds the rig.
+      if (!homeWorld.isActive && !prologueWorld.isActive) startPrewarm();
       setStatus(mode === 'immersive-vr' ? 'In VR.' : 'In passthrough.');
     }
   } catch (err) {
@@ -2630,6 +2707,7 @@ function onSessionEnd(ended?: XRSession): void {
   rigHeight = 0;
   finaleNeedsRecenter = false;
   homeNeedsRecenter = false;
+  prologueNeedsRecenter = false;
   tableHandBar.setVisible(false);
   // Back in the preview, the cab's and table's calibration return to preview defaults (cab.heading kept).
   if (finaleSession.isActive) {
@@ -2637,6 +2715,9 @@ function onSessionEnd(ended?: XRSession): void {
   }
   if (homeWorld.isActive) {
     homeWorld.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
+  }
+  if (prologueWorld.isActive) {
+    prologueWorld.recenter({ x: 0, y: 1.45, z: 0, yaw: 0 });
   }
   const abortedTransition = cityTransition.isActive;
   cityTransition.reset();
@@ -2704,8 +2785,10 @@ function showCity(id: string): void {
 function mountChoice(choice: (typeof CITIES)[number]): void {
   finaleNeedsRecenter = false;
   homeNeedsRecenter = false;
+  prologueNeedsRecenter = false;
   finaleSession.exit();
   homeWorld.exit();
+  prologueWorld.exit();
   tableHandBar.setVisible(false);
   let city: MountedCity;
   try {
@@ -3434,6 +3517,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   let frameThrew = TEST_HOOKS;
   let finaleOwnsRender = false;
   let homeOwnsRender = false;
+  let prologueOwnsRender = false;
   try {
   // Pump MusicSequencer directly from the unthrottled 72 Hz WebXR frame loop so Chromium's hidden-tab
   // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
@@ -3466,7 +3550,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // Calibrate only once the session is ready, visible, and tracked — BEFORE transforming controllers
     // through `rig`, so reset/entry frames never use a stale rig for aim or table forward bearing, and a
     // blurred frame or tracking gap never consumes calibration early.
-    if (presenting && viewer && !life.isStarting && life.visibilityState === 'visible' && !homeWorld.isActive && !finaleSession.isActive) {
+    if (presenting && viewer && !life.isStarting && life.visibilityState === 'visible' && !homeWorld.isActive && !prologueWorld.isActive && !finaleSession.isActive) {
       if (inCab && cab.needsCalib) {
         cab.calibRaw = { ...viewer.calib };
         cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
@@ -3479,8 +3563,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         panel.place(tablePanelPos(fit, city));
       }
     }
-    const calibPending = presenting && !homeWorld.isActive && !finaleSession.isActive && (inCab ? cab.needsCalib : tablePose.needsCalib);
-    const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !homeWorld.isActive && !cityTransition.isActive && !(presenting && life.isAway));
+    const calibPending = presenting && !homeWorld.isActive && !prologueWorld.isActive && !finaleSession.isActive && (inCab ? cab.needsCalib : tablePose.needsCalib);
+    const inCityPlay = Boolean(!overlay.isOpen && !finaleSession.isActive && !homeWorld.isActive && !prologueWorld.isActive && !cityTransition.isActive && !(presenting && life.isAway));
     let headRefForHands: Vec3 | null = null;
     if (viewer) {
       const vm = viewer.pose.transform.matrix;
@@ -4164,8 +4248,61 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     overlayStepInputScratch.ray = cardRay;
     overlay.step(overlayStepInputScratch);
 
-    // H2: Home in orbit (runs after finale check, pauses gameplay, yields input to overlay cards when open).
-    if (homeWorld.isActive) {
+    // H3: Prologue enamel crystal (borrows rig as 'prologue', pauses gameplay).
+    if (prologueWorld.isActive) {
+      if (prologueNeedsRecenter && pads.viewer) {
+        prologueWorld.recenter(pads.viewer);
+        prologueNeedsRecenter = false;
+      }
+      homeHandTipsScratch.length = 0;
+      if (hasLeftPokeTip) homeHandTipsScratch.push(pokeWorldTipLeft);
+      if (hasRightPokeTip) homeHandTipsScratch.push(pokeWorldTipRight);
+      let leftHand: PrologueHandPose | null = null;
+      let rightHand: PrologueHandPose | null = null;
+      if (routed.hands.left.tracked) {
+        prologueLeftHandScratch.pos.x = routed.hands.left.palm.position.x;
+        prologueLeftHandScratch.pos.y = routed.hands.left.palm.position.y;
+        prologueLeftHandScratch.pos.z = routed.hands.left.palm.position.z;
+        prologueLeftHandScratch.grabHeld = routed.hands.left.grabbing || routed.hands.left.pinching;
+        leftHand = prologueLeftHandScratch;
+      } else if (routed.grips.drive) {
+        prologueLeftHandScratch.pos.x = routed.grips.drive.position.x;
+        prologueLeftHandScratch.pos.y = routed.grips.drive.position.y;
+        prologueLeftHandScratch.pos.z = routed.grips.drive.position.z;
+        prologueLeftHandScratch.grabHeld = buttonDown(routed.drive, XR_BUTTON.squeeze) || buttonDown(routed.drive, XR_BUTTON.trigger);
+        leftHand = prologueLeftHandScratch;
+      }
+      if (routed.hands.right.tracked) {
+        prologueRightHandScratch.pos.x = routed.hands.right.palm.position.x;
+        prologueRightHandScratch.pos.y = routed.hands.right.palm.position.y;
+        prologueRightHandScratch.pos.z = routed.hands.right.palm.position.z;
+        prologueRightHandScratch.grabHeld = routed.hands.right.grabbing || routed.hands.right.pinching;
+        rightHand = prologueRightHandScratch;
+      } else if (routed.grips.tool) {
+        prologueRightHandScratch.pos.x = routed.grips.tool.position.x;
+        prologueRightHandScratch.pos.y = routed.grips.tool.position.y;
+        prologueRightHandScratch.pos.z = routed.grips.tool.position.z;
+        prologueRightHandScratch.grabHeld = buttonDown(routed.tool, XR_BUTTON.squeeze) || buttonDown(routed.tool, XR_BUTTON.trigger);
+        rightHand = prologueRightHandScratch;
+      }
+      prologueStepCtxScratch.dt = rawDt;
+      prologueStepCtxScratch.presenting = presenting;
+      prologueStepCtxScratch.viewer = pads.viewer;
+      prologueStepCtxScratch.rays = routed.rays;
+      prologueStepCtxScratch.selectPressed =
+        buttonDown(routed.tool, XR_BUTTON.trigger) ||
+        buttonDown(routed.drive, XR_BUTTON.trigger) ||
+        routed.handSelect;
+      prologueStepCtxScratch.confirmPressed = buttonDown(routed.tool, XR_BUTTON.primary);
+      prologueStepCtxScratch.skipPressed = buttonDown(routed.tool, XR_BUTTON.secondary) || buttonDown(routed.drive, XR_BUTTON.secondary);
+      prologueStepCtxScratch.handTips = homeHandTipsScratch;
+      prologueStepCtxScratch.leftHand = leftHand;
+      prologueStepCtxScratch.rightHand = rightHand;
+      prologueOwnsRender = prologueWorld.step(prologueStepCtxScratch);
+      tableHandBar.setVisible(false);
+      prevTableHandSelect = false;
+      prevTableHandTipBtn = null;
+    } else if (homeWorld.isActive) {
       if (homeNeedsRecenter && pads.viewer) {
         homeWorld.recenter(pads.viewer);
         homeNeedsRecenter = false;
@@ -4248,16 +4385,18 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     pointerStepScratch.rays = routed.rays;
     pointerStepScratch.modality = routed.modality;
     pointerStepScratch.leadingHand = inputRouter.leadingHand;
-    pointerStepScratch.canPoint = overlay.isOpen || homeWorld.isActive;
+    pointerStepScratch.canPoint = overlay.isOpen || homeWorld.isActive || prologueWorld.isActive;
     pointerStepScratch.inFlight = finaleSession.stage === 'curtain' || finaleSession.stage === 'playing';
     pointerStepScratch.away = presentingAway;
     pointerStepScratch.worldUnitsPerMetre = Math.max(1e-4, rig.scale.x);
     pointerStepScratch.renderOrder = overlayCard.mesh.renderOrder + 1;
-    pointerStepScratch.hostScene = homeOwnsRender && homeWorld.activeScene
-      ? homeWorld.activeScene
-      : inSanctuary && finaleSession.activeScene
-        ? finaleSession.activeScene
-        : scene;
+    pointerStepScratch.hostScene = prologueOwnsRender && prologueWorld.activeScene
+      ? prologueWorld.activeScene
+      : homeOwnsRender && homeWorld.activeScene
+        ? homeWorld.activeScene
+        : inSanctuary && finaleSession.activeScene
+          ? finaleSession.activeScene
+          : scene;
     pointerRays.step(pointerStepScratch);
   } else {
     pointerRays.hide();
@@ -4277,6 +4416,23 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   if (switched) applyView(switched, true);
   if (city) city.session.beginRenderInterpolation(alpha);
   try {
+    const prologueScene = prologueOwnsRender ? prologueWorld.activeScene : null;
+    if (prologueScene) {
+      cockpitSound.setHumAllowed(false);
+      if (presenting) {
+        state.xrFrames++;
+        renderer.render(prologueScene, xrCamera);
+        state.xrViews = renderer.xr.getCamera().cameras.length;
+        counts.xr = renderer.info.render.calls;
+        counts.xrTris = renderer.info.render.triangles;
+      } else {
+        state.frames++;
+        renderer.render(prologueScene, prologueWorld.activePreviewCamera);
+        counts.preview = renderer.info.render.calls;
+      }
+      if (TEST_HOOKS) frameThrew = false;
+      return;
+    }
     const homeScene = homeOwnsRender ? homeWorld.activeScene : null;
     if (homeScene) {
       cockpitSound.setHumAllowed(false);
@@ -4664,7 +4820,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         overlay.mode === 'cities' ||
         (!presenting && testFrameTimer.isInXrRun);
       const cityKey = stage.city?.cartridge.id ?? 'city';
-      const sceneName = homeOwnsRender
+      const sceneName = prologueOwnsRender
+        ? 'prologue'
+        : homeOwnsRender
         ? 'home'
         : finaleOwnsRender
         ? finaleSession.stage === 'playing'
@@ -6604,6 +6762,22 @@ if (TEST_HOOKS) {
             return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
           })(),
         },
+      };
+    },
+    get prologueState() {
+      return {
+        active: prologueWorld.isActive,
+        beat: prologueWorld.beatIndex,
+        selectedSample: prologueWorld.selectedSample,
+        crystalHeldBy: prologueWorld.crystalHeldBy,
+        hasSampleProps: prologueWorld.hasSampleProps,
+        hasSeenIntro: saves.getSave().hasSeenCosmicIntro,
+        crystal: prologueWorld.crystalWorldCentre(),
+        buttons: {
+          next: prologueWorld.buttonWorldCentre('next'),
+          skip: prologueWorld.buttonWorldCentre('skip'),
+        },
+        samples: [0, 1, 2, 3, 4].map((i) => prologueWorld.sampleWorldCentre(i)),
       };
     },
   });

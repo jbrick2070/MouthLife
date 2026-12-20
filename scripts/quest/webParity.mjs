@@ -40,6 +40,7 @@ const SHARED_EDITS = [
   { file: 'src/engine/audio/SoundEngine.ts', built: ['assets/index-*.js'] },
   { file: 'src/engine/sim/WorldSession.ts', built: ['assets/index-*.js'] },
   { file: 'src/engine/types.ts', built: [] },
+  { file: 'src/ui/CosmicIntroOverlay.ts', built: ['assets/index-*.js'] },
   { file: 'vite.config.ts', built: [] },
 ];
 

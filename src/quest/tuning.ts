@@ -223,6 +223,38 @@ export const TUNING = defineTuning({
     unit: 'm',
     reason: 'Distance for cards, globe, and crystal when Reach comfort is set to Near.',
   },
+  // H3: Prologue enamel crystal
+  prologueCrystalDistM: {
+    default: 0.55,
+    range: [0.38, 0.85],
+    unit: 'm',
+    reason: 'Distance ahead of the viewer where the prologue enamel crystal floats.',
+  },
+  prologueCrystalRadiusM: {
+    default: 0.075,
+    range: [0.04, 0.14],
+    unit: 'm',
+    reason: 'Half-size (radius) of the floating enamel crystal (~15 cm across).',
+  },
+  prologueGrabRadiusM: {
+    default: 0.08,
+    range: [0.04, 0.16],
+    unit: 'm',
+    reason: 'Hand/controller grab radius around the enamel crystal.',
+  },
+  prologueSampleSpanM: {
+    default: 0.5,
+    range: [0.3, 0.8],
+    unit: 'm',
+    reason: 'Horizontal span of the 5 Mohs hardness samples on Beat 2.',
+  },
+  // I1: Home trophy shelf
+  shelfGrabCm: {
+    default: 12,
+    range: [6, 22],
+    unit: 'cm',
+    reason: 'Grip radius around each earned star on the Home trophy shelf.',
+  },
   // A7: frame rate request
   targetFrameRateHz: {
     default: 72,
