@@ -529,6 +529,18 @@ export const TUNING = defineTuning({
     unit: 'cm',
     reason: 'Outward push distance that cancels an active one-handed floss pull.',
   },
+  flossDirLockCm: {
+    default: 2,
+    range: [0.5, 6],
+    unit: 'cm',
+    reason: 'Minimum hand separation before locking the two-handed floss pull axis.',
+  },
+  flossCrossCheckCm: {
+    default: 3,
+    range: [1, 8],
+    unit: 'cm',
+    reason: 'Minimum separation before checking whether pulling hands crossed past each other.',
+  },
   // F4: rinse pour gesture
   pourHandsMaxCm: {
     default: 25,

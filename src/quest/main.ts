@@ -4055,10 +4055,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
                 sealProgress,
                 Boolean(city.session.sealedDistricts[curZone]),
                 dirtyBinsScratch,
-                dirtyCount,
+                dirtyCount > 0 ? 1 : 0,
                 lastBitGlintScratch,
               );
               if (glint) {
+                // Advance only dirtyBinsOffset (by 1 each glint) so every dirty bin past slot 16 gets its turn evenly.
                 dirtyBinsOffset++;
                 const gy = sampleTerrainHeight(city.cartridge, glint.x, glint.z);
                 patchGlintBurst(stage.entities, glint.x, gy, glint.z, true);

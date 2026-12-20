@@ -21,7 +21,6 @@ export interface GrabState {
   /** Most recent hand horizontal coordinates used for delta integration; refreshed every frame and zeroed on release. */
   prevX: number;
   prevZ: number;
-  prevAgeSec: number;
   wasFullTilt: boolean;
   prevClosed: boolean;
 }
@@ -46,7 +45,6 @@ export function createGrabState(): GrabState {
     offsetZ: 0,
     prevX: 0,
     prevZ: 0,
-    prevAgeSec: 0,
     wasFullTilt: false,
     prevClosed: false,
   };
@@ -70,7 +68,6 @@ function clearGrabHold(state: GrabState): void {
   state.offsetZ = 0;
   state.prevX = 0;
   state.prevZ = 0;
-  state.prevAgeSec = 0;
   state.wasFullTilt = false;
 }
 
@@ -151,7 +148,6 @@ export function stepGrab(
         state.offsetZ = 0;
         state.prevX = handPos.x;
         state.prevZ = handPos.z;
-        state.prevAgeSec = 0;
         state.wasFullTilt = false;
         out.justGrabbed = true;
         out.notch = true;
@@ -166,7 +162,7 @@ export function stepGrab(
 
   // Currently held: releasing grip/grab or stale frame gap (> 1 s, Rule 6) centres and clears the stick.
   const safeDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
-  if (!gripClosed || safeDt > HAND_MEMORY_SEC || state.prevAgeSec + safeDt > HAND_MEMORY_SEC) {
+  if (!gripClosed || safeDt > HAND_MEMORY_SEC) {
     clearGrabHold(state);
     state.prevClosed = gripClosed;
     out.held = false;
@@ -184,7 +180,6 @@ export function stepGrab(
   state.offsetZ += handPos.z - state.prevZ;
   state.prevX = handPos.x;
   state.prevZ = handPos.z;
-  state.prevAgeSec = 0;
 
   const dx = state.offsetX;
   const dz = state.offsetZ;

@@ -14,7 +14,6 @@ const TRAIL_CAP = 128;
 const REV_CONFIRM_MAX_M = 0.008;
 const CIRCLE_CHORD_M = 0.006;
 const CIRCLE_TAIL_MIN_M = 0.003;
-const STILL_STOP_FALLBACK = 0.15;
 const SWAY_TIME_CONSTANT_SEC = 0.06;
 const SPEED_RISE_TIME_CONSTANT_SEC = 0.08;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -385,10 +384,9 @@ export class StrokeBrush implements ResettableGesture {
     // stopping or letting too long pass without a stroke eases brushSpeed cleanly to 0 over brushEaseOutSec.
     const expectedGap = this.cadenceHz > 0 ? 1 / Math.max(0.5, this.cadenceHz) : 0;
     const activeWindow = Math.min(1.15, expectedGap * 1.15);
-    const stillStopSec = TUNING.brushStillStopSec.value > 0 ? TUNING.brushStillStopSec.value : STILL_STOP_FALLBACK;
     const active =
       this.cadenceHz > 0 &&
-      this.stillSec < stillStopSec &&
+      this.stillSec < TUNING.brushStillStopSec.value &&
       nowSec - this.lastStrokeSec <= activeWindow;
 
     const targetSpeed = active ? Math.min(fullSpeed, (this.cadenceHz / fullRate) * fullSpeed) : 0;
@@ -636,9 +634,6 @@ export function createFlossPullResult(): FlossPullResult {
   return { event: 'none', progress: 0, letGoOfStick: false };
 }
 
-const FLOSS_DIR_LOCK_M = 0.02;
-const FLOSS_CROSS_CHECK_M = 0.03;
-
 /**
  * F3: Detects a two-handed pull-apart (or one-handed pull-back) floss gesture when a gap is offered.
  * Rule 6: keeps NO hand positions of its own — only start time, start scalar distance/projection, and
@@ -694,6 +689,8 @@ export class FlossPull implements ResettableGesture {
     const maxSec = TUNING.flossPullMaxSec.value;
     const oneHandPullM = TUNING.flossOneHandPullCm.value * 0.01;
     const oneHandPushCancelM = TUNING.flossOneHandPushCancelCm.value * 0.01;
+    const dirLockM = TUNING.flossDirLockCm.value * 0.01;
+    const crossCheckM = TUNING.flossCrossCheckCm.value * 0.01;
 
     const twoPresent = drive.present && tool.present;
     const onePresent = drive.present !== tool.present;
@@ -729,7 +726,7 @@ export class FlossPull implements ResettableGesture {
           this.oneHandSide = 'none';
           this.startSec = nowSec;
           this.startDist = dist;
-          if (dist >= FLOSS_DIR_LOCK_M) {
+          if (dist >= dirLockM) {
             this.startDirX = dx / dist;
             this.startDirY = dy / dist;
             this.startDirZ = dz / dist;
@@ -810,13 +807,13 @@ export class FlossPull implements ResettableGesture {
       const dy = tool.y - drive.y;
       const dz = tool.z - drive.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (!this.hasDir && dist >= FLOSS_DIR_LOCK_M) {
+      if (!this.hasDir && dist >= dirLockM) {
         this.startDirX = dx / dist;
         this.startDirY = dy / dist;
         this.startDirZ = dz / dist;
         this.hasDir = true;
       }
-      if (this.hasDir && dist >= FLOSS_CROSS_CHECK_M) {
+      if (this.hasDir && dist >= crossCheckM) {
         const dot = (dx * this.startDirX + dy * this.startDirY + dz * this.startDirZ) / dist;
         if (dot <= 0) {
           // Hands crossed past each other: cancel cleanly without firing.
@@ -863,7 +860,7 @@ export class FlossPull implements ResettableGesture {
       this.cancel(out);
       return out;
     }
-    if (headDist >= FLOSS_CROSS_CHECK_M) {
+    if (headDist >= crossCheckM) {
       const dot = (hx * this.startDirX + hy * this.startDirY + hz * this.startDirZ) / headDist;
       if (dot <= 0) {
         this.cancel(out);
