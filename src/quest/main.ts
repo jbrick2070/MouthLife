@@ -2681,22 +2681,18 @@ async function startSession(mode: QuestMode): Promise<void> {
       { once: true },
     );
     // The headset's system menu or taking it off: the run pauses, and picks up with no time jump.
-    started.addEventListener(
-      'visibilitychange',
-      () => {
-        if (activeSession !== started) return;
-        life.onVisibilityChange(started.visibilityState as SessionVisibility);
-        if (started.visibilityState !== 'visible') {
-          saves.flushIfChanged();
-          refreshSaveNotice();
-        }
-        if (TEST_HOOKS && started.visibilityState !== 'visible') testFrameTimer?.pause();
-        syncPause();
-        if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
-        panelClock = PANEL_REFRESH_SEC;
-      },
-      eventOptions,
-    );
+    started.addEventListener('visibilitychange', () => {
+      if (activeSession !== started) return;
+      life.onVisibilityChange(started.visibilityState as SessionVisibility);
+      if (started.visibilityState !== 'visible') {
+        saves.flushIfChanged();
+        refreshSaveNotice();
+      }
+      if (TEST_HOOKS && started.visibilityState !== 'visible') testFrameTimer?.pause();
+      syncPause();
+      if (started.visibilityState === 'visible') cabAudio.resumeIfNeeded();
+      panelClock = PANEL_REFRESH_SEC;
+    }, eventOptions);
     // Recover AudioContext cleanly on controller gesture if Meta OS transiently suspended audio.
     const onXrGesture = () => {
       if (activeSession === started) cabAudio.resumeIfNeeded();
@@ -5091,14 +5087,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       state.xrFrames++;
       renderer.render(scene, xrCamera);
       state.xrViews = renderer.xr.getCamera().cameras.length;
-      if (TEST_HOOKS && (window as unknown as { __MOUTHLIFE_IWER__?: unknown }).__MOUTHLIFE_IWER__) {
-        // The eyes as this frame drew them (both XR cameras), and the terrain under their midpoint.
-        const [l, r] = renderer.xr.getCamera().cameras;
-        if (city && l && r && viewSwitch.view === 'cab') {
-          const mid = drawnEye.setFromMatrixPosition(l.matrixWorld).add(drawnEyeR.setFromMatrixPosition(r.matrixWorld)).multiplyScalar(0.5);
-          const terrainY = sampleTerrainHeight(city.cartridge, mid.x, mid.z);
-          cabLog.drawn.push({ x: mid.x, y: mid.y, z: mid.z, terrainY, clearM: (mid.y - terrainY) * cab.metresPerUnit });
-          if (cabLog.drawn.length > 600) cabLog.drawn.shift();
+      if (TEST_HOOKS) {
+        if ((window as unknown as { __MOUTHLIFE_IWER__?: unknown }).__MOUTHLIFE_IWER__) {
+          // The eyes as this frame drew them (both XR cameras), and the terrain under their midpoint.
+          const [l, r] = renderer.xr.getCamera().cameras;
+          if (city && l && r && viewSwitch.view === 'cab') {
+            const mid = drawnEye.setFromMatrixPosition(l.matrixWorld).add(drawnEyeR.setFromMatrixPosition(r.matrixWorld)).multiplyScalar(0.5);
+            const terrainY = sampleTerrainHeight(city.cartridge, mid.x, mid.z);
+            cabLog.drawn.push({ x: mid.x, y: mid.y, z: mid.z, terrainY, clearM: (mid.y - terrainY) * cab.metresPerUnit });
+            if (cabLog.drawn.length > 600) cabLog.drawn.shift();
+          }
         }
       }
       // renderer.info is reset once a frame and then counts both eyes: these are stereo-frame totals.
