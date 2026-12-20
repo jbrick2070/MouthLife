@@ -12563,21 +12563,25 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         return lums;
       });
 
-    const measureMoment = async (name, trigger, durationMs) => {
+    const measureMoment = async (name, trigger, durationMs, checkCityProgs = true) => {
       await trigger();
       const t0 = Date.now();
       const samples = [];
       let maxCalls = 0;
       let maxTris = 0;
       let maxProgs = 0;
-      while (Date.now() - t0 < durationMs) {
-        await xrFrames(page, 2);
-        const b = await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget);
-        maxCalls = Math.max(maxCalls, b.calls);
-        maxTris = Math.max(maxTris, b.triangles);
-        maxProgs = Math.max(maxProgs, b.programs);
+      while (Date.now() - t0 < durationMs || samples.length < 3) {
+        await xrFrames(page, 1);
+        const snap = await q2(page, () => ({
+          b: window.__MOUTHLIFE_QUEST__.drawBudget,
+          stage: window.__MOUTHLIFE_QUEST__.finale?.stage ?? 'idle',
+        }));
+        maxCalls = Math.max(maxCalls, snap.b.calls);
+        maxTris = Math.max(maxTris, snap.b.triangles);
+        if (checkCityProgs && snap.stage === 'idle') maxProgs = Math.max(maxProgs, snap.b.programs);
         const g = await sampleGrid();
         if (g) samples.push(g);
+        if (Date.now() - t0 > durationMs + 4000) break;
       }
       const elapsedSec = Math.max(0.5, (Date.now() - t0) / 1000);
       let worstRev = 0;
@@ -12612,10 +12616,10 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));
       await press(page, 'right', 'b-button');
     }, 1400);
-    // 3. Zone Seal + 4. City Won (0.8 s still breath before flight begins)
+    // 3. Zone Seal + 4. City Won (0.8 s still breath before flight begins; flight adds RideWorld programs after stage !== 'idle').
     await measureMoment('zoneSeal and cityWon', async () => {
       await q2(page, () => window.__MOUTHLIFE_QUEST__.winRun());
-    }, 1600);
+    }, 1600, true);
     checkClean(label, errors, offDevice);
   } finally {
     await ctx.close();
