@@ -699,6 +699,10 @@ export interface QuestTestHook {
     buttons: Record<'next' | 'skip', Vec3 | null>;
     samples: Array<Vec3 | null>;
   };
+  /** J3: open/close Home and Prologue directly from the long-run soak (dev/test builds only). */
+  openHomeForTest(): boolean;
+  openPrologueForTest(): boolean;
+  closePlacesForTest(): void;
 }
 
 /** G3.2: the street props as the test hook reports them. */
@@ -6953,6 +6957,19 @@ if (TEST_HOOKS) {
         },
         samples: [0, 1, 2, 3, 4].map((i) => prologueWorld.sampleWorldCentre(i)),
       };
+    },
+    openHomeForTest() {
+      return openHome(false);
+    },
+    openPrologueForTest() {
+      return openPrologue();
+    },
+    closePlacesForTest() {
+      if (finaleSession.isActive) finaleSession.exit();
+      if (homeWorld.isActive) homeWorld.exit();
+      if (prologueWorld.isActive) prologueWorld.exit();
+      syncPause();
+      panelClock = PANEL_REFRESH_SEC;
     },
   });
   Object.defineProperty(window, '__MOUTHLIFE_QUEST__', { value: hook, configurable: false, writable: false });

@@ -214,8 +214,50 @@ function INSTALL_IWER() {
   window.__MOUTHLIFE_IWER__ = device;
 }
 
+/** J3: In-page audio-node counter installed before app scripts load (OscillatorNode + AudioBufferSourceNode). */
+function SPY_AUDIO_NODES() {
+  const stats = { started: 0, ended: 0, live: 0, peak: 0 };
+  window.__MOUTHLIFE_AUDIO_NODES__ = stats;
+  const wrapCreator = (proto, name) => {
+    const orig = proto && proto[name];
+    if (typeof orig !== 'function') return;
+    proto[name] = function (...args) {
+      const node = orig.apply(this, args);
+      if (node && typeof node.start === 'function') {
+        const origStart = node.start;
+        let counted = false;
+        let ended = false;
+        const onEnd = () => {
+          if (counted && !ended) {
+            ended = true;
+            stats.ended++;
+            stats.live = Math.max(0, stats.started - stats.ended);
+          }
+        };
+        node.start = function (...sArgs) {
+          if (!counted) {
+            counted = true;
+            stats.started++;
+            stats.live = stats.started - stats.ended;
+            if (stats.live > stats.peak) stats.peak = stats.live;
+            if (typeof node.addEventListener === 'function') node.addEventListener('ended', onEnd, { once: true });
+          }
+          return origStart.apply(this, sArgs);
+        };
+      }
+      return node;
+    };
+  };
+  for (const Ctor of [window.AudioContext, window.webkitAudioContext]) {
+    if (Ctor?.prototype) {
+      wrapCreator(Ctor.prototype, 'createOscillator');
+      wrapCreator(Ctor.prototype, 'createBufferSource');
+    }
+  }
+}
+
 /** Opens a page that records every console error, page error and off-device request. */
-async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false, home = false, prologue = false } = {}) {
+async function openPage(browser, url, { injectIwer = false, still = false, spyLayer = false, spyGl = false, spyAudio = false, spyAudioNodes = false, home = false, prologue = false } = {}) {
   // H2/H3: non-Home/non-Prologue test rounds append ?start=city; home rounds append ?start=home; release builds ignore ?start.
   if (RUN !== 'dist' && !prologue && !/[?&]start=/.test(url)) {
     const startVal = home ? 'home' : 'city';
@@ -230,6 +272,8 @@ async function openPage(browser, url, { injectIwer = false, still = false, spyLa
   if (spyGl) await page.addInitScript(SPY_GL);
   // G4.1: a spy on AudioContext.prototype.createStereoPanner so desk checks read real panner values.
   if (spyAudio) await page.addInitScript(SPY_AUDIO);
+  // J3: count live OscillatorNode / AudioBufferSourceNode instances before page scripts load.
+  if (spyAudioNodes) await page.addInitScript(SPY_AUDIO_NODES);
   if (injectIwer) {
     await page.addInitScript({ path: IWER_UMD });
     await page.addInitScript(INSTALL_IWER);
@@ -2065,7 +2109,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState', 'prologueState',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState', 'prologueState', 'openHomeForTest', 'openPrologueForTest', 'closePlacesForTest',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -13151,6 +13195,167 @@ async function runDist(browser, url) {
   }
 }
 
+/**
+ * J3: Long-run soak round (invoked ONLY via `--only long` / `gate.sh long`, never in a whole sweep).
+ * Loops through all 5 campaign cities (~20 s sweep each), all 5 city flights + `'ending'`,
+ * Pause via left stick click, Home, and Prologue, returning to `world_1` cab after each lap.
+ * Set `LONG_LAPS=1` for a dry run; otherwise runs at least 3,600 s wall clock.
+ */
+async function longRound(browser, url) {
+  const label = 'dist-test long';
+  const targetLaps = Number(process.env.LONG_LAPS || 0);
+  const minDurationMs = targetLaps > 0 ? 0 : 3_600_000;
+  const startMs = Date.now();
+  const { ctx, page, errors, offDevice } = await openPage(browser, url, {
+    injectIwer: true,
+    spyGl: true,
+    spyAudioNodes: true,
+  });
+  const snap = async () => q2(page, () => {
+    const q = window.__MOUTHLIFE_QUEST__;
+    const m = q.memory;
+    const b = q.drawBudget;
+    const p = q.prewarmState;
+    const a = window.__MOUTHLIFE_AUDIO_NODES__ || { started: 0, ended: 0, live: 0, peak: 0 };
+    const names = Array.isArray(p.programNames) ? [...p.programNames].sort() : [];
+    const ids = Array.isArray(p.programIds) ? [...p.programIds].sort((x, y) => x - y) : [];
+    return {
+      geometries: m.geometries,
+      textures: m.textures,
+      programs: b.programs,
+      programNames: names,
+      programIds: ids,
+      audioLive: a.live,
+      audioStarted: a.started,
+      audioPeak: a.peak,
+    };
+  });
+  const sameNames = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  const strictlyRising = (vals) => vals.length >= 2 && vals.every((v, i) => i === 0 || v > vals[i - 1]);
+  try {
+    if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
+    if (!(await enterCabVr(page, label))) return;
+    await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done' && window.__MOUTHLIFE_QUEST__.prewarmState.presenting, null, `${label}: initial prewarm done`, 30000);
+    await xrFrames(page, 12);
+
+    const baseline = await snap();
+    console.log(`[long] baseline: ${JSON.stringify({ geometries: baseline.geometries, textures: baseline.textures, programs: baseline.programs, nameCount: baseline.programNames.length, audioLive: baseline.audioLive, audioStarted: baseline.audioStarted })}`);
+
+    const laps = [];
+    let lap = 0;
+    while (true) {
+      lap++;
+      for (const cityId of CITY_IDS) {
+        await pickCity(page, cityId);
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done', null, `${label} lap ${lap}: ${cityId} prewarm`, 30000);
+        // ~20 s active drive + scrub sweep per city (capped at 20 s).
+        await q2(page, () => {
+          const d = window.__MOUTHLIFE_IWER__;
+          d.primaryInputMode = 'controller';
+          d.controllers.left.updateAxes('thumbstick', 0, -0.7);
+          d.controllers.right.updateButtonValue('trigger', 1);
+        });
+        await page.waitForTimeout(10_000);
+        await q2(page, () => {
+          const d = window.__MOUTHLIFE_IWER__;
+          d.controllers.left.updateAxes('thumbstick', 0.6, 0.4);
+          d.controllers.right.updateButtonValue('trigger', 1);
+        });
+        await page.waitForTimeout(10_000);
+        await q2(page, () => {
+          const d = window.__MOUTHLIFE_IWER__;
+          d.controllers.left.updateAxes('thumbstick', 0, 0);
+          d.controllers.right.updateButtonValue('trigger', 0);
+        });
+      }
+
+      // Every city flight and the grand ending.
+      for (const fl of FLIGHT_BUDGET_TARGETS) {
+        await q2(page, (t) => window.__MOUTHLIFE_QUEST__.startFlightForTest(t), fl.target);
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'playing', null, `${label} lap ${lap}: flight ${fl.target} playing`, 30000);
+        await xrFrames(page, 2);
+        await q2(page, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), fl.durationSec * 0.5);
+        await xrFrames(page, 2);
+        await q2(page, (sec) => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(sec), Math.max(0, fl.durationSec - 0.1));
+        await xrFrames(page, 2);
+        await q2(page, () => {
+          window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(null);
+          window.__MOUTHLIFE_QUEST__.closePlacesForTest();
+        });
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.stage === 'idle', null, `${label} lap ${lap}: flight ${fl.target} exited`, 20000);
+      }
+
+      // Pause via left stick click hold, then resume.
+      await q2(page, () => {
+        window.__MOUTHLIFE_IWER__.controllers.left.updateAxes('thumbstick', 0, 0);
+        window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 1);
+      });
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.card === 'pause', null, `${label} lap ${lap}: pause opens`, 10000);
+      await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 0));
+      await xrFrames(page, 4);
+      await press(page, 'right', 'b-button');
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__.finale.card !== 'pause', null, `${label} lap ${lap}: pause closes`, 10000);
+
+      // Home and Prologue places.
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.openHomeForTest());
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__.homeState?.active === true, null, `${label} lap ${lap}: Home opens`, 15000);
+      await xrFrames(page, 6);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.openPrologueForTest());
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prologueState?.active === true, null, `${label} lap ${lap}: Prologue opens`, 15000);
+      await xrFrames(page, 6);
+      await q2(page, () => window.__MOUTHLIFE_QUEST__.closePlacesForTest());
+
+      // Return to world_1 cab baseline and settle.
+      await pickCity(page, 'world_1');
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.state === 'done', null, `${label} lap ${lap}: world_1 settle`, 30000);
+      await xrFrames(page, 12);
+      const cur = await snap();
+      const elapsedSec = Math.round((Date.now() - startMs) / 1000);
+      const rec = { lap, elapsedSec, ...cur };
+      laps.push(rec);
+      console.log(`[long] lap ${lap} (${elapsedSec}s): ${JSON.stringify({ geometries: cur.geometries, textures: cur.textures, programs: cur.programs, nameCount: cur.programNames.length, sameNames: sameNames(baseline.programNames, cur.programNames), sameIds: sameNames(baseline.programIds, cur.programIds), audioLive: cur.audioLive, audioStarted: cur.audioStarted })}`);
+
+      if (targetLaps > 0 && lap >= targetLaps) break;
+      if (minDurationMs > 0 && Date.now() - startMs >= minDurationMs) break;
+    }
+
+    const last = laps[laps.length - 1];
+    const audioAllZero = last.audioStarted === 0 && baseline.audioStarted === 0;
+    if (audioAllZero) {
+      console.log('[long] NOTE: headless browser created 0 audio sources throughout (audioStarted=0); note this as unproven in J4.');
+    }
+    const geoSeries = [baseline.geometries, ...laps.map((l) => l.geometries)];
+    const texSeries = [baseline.textures, ...laps.map((l) => l.textures)];
+    const progSeries = [baseline.programs, ...laps.map((l) => l.programs)];
+    const audioSeries = [baseline.audioLive, ...laps.map((l) => l.audioLive)];
+    const namesStable = laps.every((l) => sameNames(baseline.programNames, l.programNames));
+    const idsStable = laps.every((l) => sameNames(baseline.programIds, l.programIds));
+    console.log(`[long] summary: laps=${laps.length} elapsedSec=${last.elapsedSec} namesStable=${namesStable} idsStable=${idsStable} geo=${geoSeries.join(',')} tex=${texSeries.join(',')} prog=${progSeries.join(',')} audioLive=${audioSeries.join(',')}`);
+
+    const endMatches =
+      last.geometries === baseline.geometries &&
+      last.textures === baseline.textures &&
+      last.programs === baseline.programs &&
+      namesStable &&
+      last.audioLive === baseline.audioLive;
+    const anyMonotonic =
+      strictlyRising(geoSeries) ||
+      strictlyRising(texSeries) ||
+      strictlyRising(progSeries) ||
+      strictlyRising(audioSeries);
+    const fullHourOk = targetLaps > 0 || last.elapsedSec >= 3600;
+
+    check(
+      `${label}: ${laps.length} lap(s) in ${last.elapsedSec}s return to baseline (geometries, textures, program names+counts, audio nodes)`,
+      endMatches && !anyMonotonic && fullHourOk,
+      JSON.stringify({ baseline: { geo: baseline.geometries, tex: baseline.textures, prog: baseline.programs, audioLive: baseline.audioLive }, last: { geo: last.geometries, tex: last.textures, prog: last.programs, audioLive: last.audioLive }, namesStable, idsStable, anyMonotonic, fullHourOk, audioAllZero }),
+    );
+    checkClean(label, errors, offDevice);
+  } finally {
+    await ctx.close();
+  }
+}
+
 async function runDistTest(browser, url) {
   await unit('files', async () => checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: true }));
   await unit('preview', async () => {
@@ -13211,6 +13416,7 @@ async function runDistTest(browser, url) {
   await unit('home', () => homeRound(browser, url, 'dist-test home', { injectIwer: true }));
   await unit('flight', () => flightRound(browser, url, 'dist-test flight', { injectIwer: true }));
   await unit('hands', () => handsRound(browser, url, 'dist-test hands', { injectIwer: true }));
+  await askedUnit('long', () => longRound(browser, url));
   await cabPages(() => openPage(browser, url, { injectIwer: true, spyLayer: true }), 'dist-test cab');
 }
 
