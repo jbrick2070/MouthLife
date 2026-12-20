@@ -4,7 +4,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { CabAudioController, type CabSound } from '../src/quest/cabAudio';
 import { QuestHaptics } from '../src/quest/haptics';
-import { MOMENT_DURATION_SEC, momentLook, type MomentKind } from '../src/quest/stage/bursts';
+import { MOMENT_DURATION_SEC, momentLook, zoneSealDialBoost, type MomentKind } from '../src/quest/stage/bursts';
 import { ENAMEL_STREET_PATCHES } from '../src/quest/stage/streetShader';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -41,6 +41,19 @@ describe('G5: Four moments (bursts, shader patch count, haptics, audio cues)', (
     }
     expect(MOMENT_DURATION_SEC.zoneSeal).toBe(2.0);
     expect(MOMENT_DURATION_SEC.cityWon).toBe(0.8);
+  });
+
+  it('zoneSealDialBoost holds static at 1 under Reduce Motion and sweeps left-to-right under normal motion', () => {
+    for (let st = 0; st < 4; st++) {
+      expect(zoneSealDialBoost(0.1, st, 4, true)).toBe(1);
+      expect(zoneSealDialBoost(0.8, st, 4, true)).toBe(1);
+      expect(zoneSealDialBoost(1.5, st, 4, true)).toBe(1);
+    }
+    // Normal motion peaks on left blocks early and right blocks later.
+    expect(zoneSealDialBoost(0.3, 0, 4, false)).toBeGreaterThan(zoneSealDialBoost(0.3, 3, 4, false));
+    expect(zoneSealDialBoost(1.7, 3, 4, false)).toBeGreaterThan(zoneSealDialBoost(1.7, 0, 4, false));
+    expect(zoneSealDialBoost(0.3, 0, 4, false)).toBeGreaterThan(1.05);
+    expect(zoneSealDialBoost(MOMENT_DURATION_SEC.zoneSeal, 0, 4, false)).toBe(1);
   });
 
   it('keeps ENAMEL_STREET_PATCHES entry count unchanged with Surge foam crest inside light pool', () => {

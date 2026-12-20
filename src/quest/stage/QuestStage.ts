@@ -34,7 +34,7 @@ import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { playableBounds, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
-import { momentLook, MOMENT_DURATION_SEC, moundPopBurst, wireBursts, type MomentLookState } from './bursts';
+import { MOMENT_DURATION_SEC, moundPopBurst, wireBursts, zoneSealDialBoost, type MomentLookState } from './bursts';
 import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
@@ -1050,7 +1050,7 @@ export class QuestStage {
     // G5: Zone sealed — run light block-by-block left-to-right across G1's buildings over 2.0 s via uDial.
     // cabCity.dials aliases skyline.lights colors (updated every frame by skyline.update) and unused slots alias dark;
     // only multiply lit entries while look.active is true, and never overwrite inactive slots.
-    if (city.cabCity) {
+    if (city.cabCity && !reducedMotion) {
       const dials = city.cabCity.dials;
       const steps = 4;
       const seen = this.boostedDialColors;
@@ -1058,20 +1058,12 @@ export class QuestStage {
       for (let i = 0; i < 4; i++) {
         const rawAge = rawAges[i];
         if (rawAge < 0 || rawAge >= MOMENT_DURATION_SEC.zoneSeal) continue;
-        const look = momentLook('zoneSeal', rawAge, reducedMotion, this.momentScratch);
-        if (!look.active) continue;
         for (let st = 0; st < steps; st++) {
           const d = dials[i * steps + st];
           if (!d || d.r + d.g + d.b <= 0 || seen.includes(d)) continue;
           seen.push(d);
-          if (look.calm) {
-            d.multiplyScalar(1 + 0.18 * look.intensity);
-          } else {
-            const stCenter = (st + 0.5) / steps;
-            const wave = Math.max(0, 1 - Math.abs(look.sweep01 - stCenter) * 3.2);
-            const boost = 1 + 0.55 * wave * look.intensity;
-            d.multiplyScalar(boost);
-          }
+          const boost = zoneSealDialBoost(rawAge, st, steps, false, this.momentScratch);
+          if (boost !== 1) d.multiplyScalar(boost);
         }
       }
     }

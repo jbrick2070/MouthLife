@@ -94,6 +94,25 @@ export function momentLook(
 }
 
 /**
+ * G5: Per-step skyline dial multiplier for `zoneSeal`.
+ * Under Reduce Motion, returns 1 (no sweep or fade) so sealed skylines hold 100% static pixels.
+ */
+export function zoneSealDialBoost(
+  rawAgeSec: number,
+  stepIndex: number,
+  steps: number,
+  reducedMotion: boolean,
+  scratch?: MomentLookState,
+): number {
+  if (reducedMotion || rawAgeSec < 0 || rawAgeSec >= MOMENT_DURATION_SEC.zoneSeal) return 1;
+  const look = momentLook('zoneSeal', rawAgeSec, false, scratch);
+  if (!look.active) return 1;
+  const stCenter = (stepIndex + 0.5) / steps;
+  const wave = Math.max(0, 1 - Math.abs(look.sweep01 - stCenter) * 3.2);
+  return 1 + 0.55 * wave * look.intensity;
+}
+
+/**
  * A plaque mound scrubbed clean in the cab (mounds.ts): a small puff of film-coloured flecks at its
  * cell, the size of the scrub's own sparks. Quest only; the flat game has no mounds.
  */
