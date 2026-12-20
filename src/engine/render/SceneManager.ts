@@ -209,7 +209,15 @@ export class SceneManager {
     typeof window !== 'undefined' ? (window.matchMedia?.('(pointer: coarse)') ?? null) : null;
   private readonly sunShadow = new SunShadowPass();
   private readonly sunFocus = new THREE.Vector3();
-  private readonly pacerRig = new PacerPropRig();
+  private readonly pacerRig = new PacerPropRig(async (object) => {
+    const wanted = () => this.graphicsState === 'ready';
+    try {
+      await cityStageHands(this.renderer, this.scene, this.camera).ready(object, wanted);
+      return wanted();
+    } catch {
+      return false;
+    }
+  });
   private rinseWash01 = 0;
   private cartridgeStage: {
     group: THREE.Group;

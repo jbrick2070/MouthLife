@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { createDefaultSave, SaveSystem, type StorageLike } from '../src/engine/persistence/SaveSystem';
+import { DEFAULT_CONTROL_NAMES } from '../src/quest/input/controlLabels';
 import { acidRushCartridge, acidRushRules, canPlayAcidRush, ACID_RUSH_SUBKEY, loadRushBests, recordRushBest } from '../src/quest/modes/acidRush';
+import { buildVictoryViewModel } from '../src/quest/panel/victoryModel';
 import { QuestRun } from '../src/quest/run';
 import { prefixedStorage } from '../src/quest/save';
 import { vrCartridge } from '../src/quest/stage/QuestStage';
@@ -90,32 +92,44 @@ describe('I2: Acid Rush cartridge, isolation, bests, and Gentle completion', () 
       mode: 'ARCADE',
       worldId: 'world_1',
       won: true,
-      grade: 'S',
       breakdown: {
-        cleanScore: 500,
-        speedBonus: 200,
-        comboBonus: 0,
-        flossBonus: 0,
-        siteBonus: 0,
-        penalty: 0,
+        restorationPts: 500,
+        techniquePts: 200,
+        ecologyPts: 100,
+        parTimePts: 150,
+        cleanlinessPct: 100,
+        sitesRestored: 3,
+        sitesTotal: 3,
+        elapsedSec: 142.5,
         totalScore: 9999,
         grade: 'S',
-        elapsedSec: 142.5,
-        parTimeSec: 270,
-        cleanRatio: 1,
-        restoredSites: 0,
-        totalSites: 0,
-        ionsAwarded: 500,
+        ionsEarned: 500,
       },
       unlockedHistoryNoteId: null,
-    } as never);
+    });
 
     expect(rushWinSeen).toBe(true);
     expect(JSON.stringify(saves.getSave())).toBe(saveBefore);
+    expect(run.report?.acidRush).toBe(true);
+    expect(run.report?.breakdown.ionsEarned).toBe(0);
     expect(run.report?.bonusRescueIons).toBe(0);
     expect(run.report?.nextWorldId).toBeNull();
     expect(run.report?.unlockedUpgradeNames).toEqual([]);
     expect(run.report?.justMastered).toBe(false);
+    const vm = buildVictoryViewModel(
+      run.report!,
+      { id: 'world_1', label: 'Toronto' },
+      [{ id: 'world_1', label: 'Toronto' }],
+      true,
+      true,
+      ['clean', 'empty', 'empty', 'empty', 'empty'],
+      true,
+      DEFAULT_CONTROL_NAMES,
+    );
+    expect(vm.title).toBe('Acid Rush');
+    expect(vm.starCount).toBe(0);
+    expect(vm.ionsText).toBe('—');
+    expect(vm.moreButtons?.some((b) => b.action.kind === 'watchFinale')).toBe(false);
 
     const bests = loadRushBests(store);
     expect(bests.world_1).toEqual({ bestTimeSec: 142.5, bestScore: 9999 });

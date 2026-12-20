@@ -48,6 +48,10 @@ export interface QuestMissionReport extends MissionComplete {
   justMastered: boolean;
   /** Upgrades earned during the run, by name. */
   unlockedUpgradeNames: string[];
+  /** I2: true when this report came from an Acid Rush run (awards no campaign ions/stars/flight). */
+  acidRush?: boolean;
+  /** I2: true when saving the Acid Rush personal best failed. */
+  rushSaveFailed?: boolean;
 }
 
 /** Applies a finished run to the Quest save, as src/main.ts does on the web (see the top of this file). */
@@ -179,6 +183,8 @@ export class QuestRun {
         if (this.variant === 'acidRush') {
           this.report = {
             ...done,
+            acidRush: true,
+            breakdown: { ...done.breakdown, ionsEarned: 0 },
             unlockedHistoryNoteId: null,
             bonusRescueIons: 0,
             newBest: false,

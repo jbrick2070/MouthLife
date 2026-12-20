@@ -1282,7 +1282,17 @@ document.addEventListener('visibilitychange', () => {
 // mounted again on the fresh save, so the old run can never record into it.
 const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
 const eraseSteps = new QuestEraseSteps({
-  askGrownUp: (onPass) => askGrownUp(onPass),
+  askGrownUp: (onPass) => {
+    askGrownUp(onPass);
+    const gate = document.querySelector('.parent-gate');
+    if (!gate) return;
+    const title = vrT('For grown-ups');
+    gate.setAttribute('aria-label', title);
+    const heading = gate.querySelector(':scope > div > div:first-child');
+    if (heading) heading.textContent = title;
+    const close = gate.querySelector('[data-close]');
+    if (close) close.textContent = vrT('Not Now');
+  },
   erase: () => {
     if (state.starting || state.mode) return;
     if (!eraseQuestSave(saves, Date.now(), pageStorage())) {
@@ -1877,8 +1887,8 @@ const overlay = new OverlayController({
   rebuildVictoryModel: () => rebuildVictoryModel(),
   isInSanctuary: () => finaleSession.isInSanctuary,
   attachOverlayToActiveView: () => attachOverlayToActiveView(),
-  startCityTransition: (cityId) => {
-    const keepRush = cityId === stage.city?.cartridge.id && activeRunVariant === 'acidRush';
+  startCityTransition: (cityId, replay = false) => {
+    const keepRush = replay && cityId === stage.city?.cartridge.id && activeRunVariant === 'acidRush';
     const nextVariant = keepRush ? 'acidRush' : 'normal';
     if (renderer.xr.isPresenting && nextVariant === 'normal') {
       return cityTransition.start(cityId);
@@ -2990,7 +3000,12 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   const session = city.session;
   run.attach(city.bus, city.cartridge, () => session.getElapsedSec(), variant, variant === 'acidRush'
     ? (report) => {
-        recordRushBest(pageStorage(), report.worldId, session.getElapsedSec(), report.breakdown.totalScore);
+        const result = recordRushBest(pageStorage(), report.worldId, session.getElapsedSec(), report.breakdown.totalScore);
+        report.rushSaveFailed = !result.stored;
+        if (!result.stored) {
+          saveWriteFailed = true;
+          refreshSaveNotice();
+        }
       }
     : undefined);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);

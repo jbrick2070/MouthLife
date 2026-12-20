@@ -832,12 +832,16 @@ export class SoundEngine {
             .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
             .then((data) => ctx.decodeAudioData(data))
             .then((buf) => {
-              this.finaleDecoded.add(file);
+              if (this.finaleBuffers.get(file) === pending) {
+                this.finaleDecoded.add(file);
+              }
               return buf;
             })
             .catch(() => {
               // offline or a hiccup: forget the failure so the next preload tries again
-              this.finaleBuffers.delete(file);
+              if (this.finaleBuffers.get(file) === pending) {
+                this.finaleBuffers.delete(file);
+              }
               return null;
             })
         : Promise.resolve(null);

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GlowPass } from '../src/engine/render/GlowPass';
 import { PacerPropRig, flossContactTeeth, quadrantToothRange, sweep01 } from '../src/engine/render/PacerPropRig';
 
@@ -69,5 +69,35 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     rig.update(0.05, state(false), []);
     expect(rig.cameraClockSec).toBeCloseTo(before + 0.05, 9);
     rig.dispose();
+  });
+
+  it('#18: never fetches models on low quality and disposes cleanly when a fetch fails', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('offline'));
+    const origBmp = (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+    (globalThis as { createImageBitmap?: unknown }).createImageBitmap = async () => ({ width: 1, height: 1, close: vi.fn() });
+    try {
+      const teeth = Array.from({ length: 14 }, (_, i) => ({
+        center: { x: i * 1.2 - 7.8, y: 1.5, z: 0 },
+        yaw: 0,
+        halfWidth: 0.5,
+        halfDepth: 0.5,
+        crownHeight: 1.2,
+      }));
+      const lowRig = new PacerPropRig();
+      lowRig.setHighDetail(false);
+      lowRig.update(1 / 60, state(false), teeth as never);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      lowRig.dispose();
+
+      const hiRig = new PacerPropRig();
+      hiRig.update(1 / 60, state(false), teeth as never);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(fetchSpy).toHaveBeenCalled();
+      hiRig.dispose();
+    } finally {
+      fetchSpy.mockRestore();
+      if (origBmp === undefined) delete (globalThis as { createImageBitmap?: unknown }).createImageBitmap;
+      else (globalThis as { createImageBitmap?: unknown }).createImageBitmap = origBmp;
+    }
   });
 });

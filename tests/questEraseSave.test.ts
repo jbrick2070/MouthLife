@@ -125,6 +125,34 @@ describe('eraseQuestSave', () => {
     expect(base.getItem(ACID_RUSH_SUBKEY)).toBe('unrelated-rush');
   });
 
+  it('#21: refuses to wipe the live save if removing a Quest subkey fails or is ignored', () => {
+    const base = memoryStorage();
+    const quest = loadQuestSave(new EventBus(), base, T0);
+    const save = quest.getSave();
+    save.fluorideIons = 99;
+    quest.save(save, T0 + 100);
+    recordRushBest(base, 'world_1', 120, 4500);
+
+    const stubborn = {
+      getItem: (k: string) => base.getItem(k),
+      setItem: (k: string, v: string) => base.setItem(k, v),
+      removeItem: () => { /* silently ignored */ },
+      keys: () => base.keys(),
+    };
+    expect(eraseQuestSave(quest, T0 + 200, stubborn)).toBe(false);
+    expect(quest.getSave().fluorideIons).toBe(99);
+    expect(loadQuestSave(new EventBus(), base, T0 + 300).getSave().fluorideIons).toBe(99);
+
+    const throwing = {
+      getItem: (k: string) => base.getItem(k),
+      setItem: (k: string, v: string) => base.setItem(k, v),
+      removeItem: () => { throw new Error('denied'); },
+      keys: () => base.keys(),
+    };
+    expect(eraseQuestSave(quest, T0 + 400, throwing)).toBe(false);
+    expect(quest.getSave().fluorideIons).toBe(99);
+  });
+
   it('is on the Quest page, beside the other settings', () => {
     const html = readFileSync(join(__dirname, '..', 'quest.html'), 'utf8');
     expect(html).toContain('id="quest-erase"');

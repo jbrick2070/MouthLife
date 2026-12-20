@@ -130,7 +130,7 @@ export function recordRushBest(
   worldId: string,
   elapsedSec: number,
   score: number,
-): { best: RushBestEntry; improvedTime: boolean; improvedScore: boolean } {
+): { best: RushBestEntry; improvedTime: boolean; improvedScore: boolean; stored: boolean } {
   const safeTime = Number.isFinite(elapsedSec) && elapsedSec >= 0 ? elapsedSec : 0;
   const safeScore = Number.isFinite(score) && score >= 0 ? Math.round(score) : 0;
   const map = loadRushBests(storage);
@@ -142,14 +142,19 @@ export function recordRushBest(
     bestScore: prev ? Math.max(prev.bestScore, safeScore) : safeScore,
   };
   map[worldId] = best;
+  let stored = false;
   if (storage) {
     try {
-      prefixedStorage(storage).setItem(ACID_RUSH_SUBKEY, JSON.stringify(map));
+      const store = prefixedStorage(storage);
+      const encoded = JSON.stringify(map);
+      store.setItem(ACID_RUSH_SUBKEY, encoded);
+      stored = store.getItem(ACID_RUSH_SUBKEY) === encoded;
     } catch {
       // Storage failure must never block finishing a run.
+      stored = false;
     }
   }
-  return { best, improvedTime, improvedScore };
+  return { best, improvedTime, improvedScore, stored };
 }
 
 /** Three short rules lines shown on the Acid Rush card before starting. */

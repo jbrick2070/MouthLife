@@ -103,7 +103,7 @@ export interface OverlayControllerDeps {
   rebuildVictoryModel(): VictoryViewModel | null;
   isInSanctuary(): boolean;
   attachOverlayToActiveView(): void;
-  startCityTransition(cityId: string): boolean;
+  startCityTransition(cityId: string, replay?: boolean): boolean;
   beginReplayFinale(ending: boolean): boolean;
   exitFinaleKeepVictory(): boolean;
   pressViewToggle(): void;
@@ -549,7 +549,7 @@ export class OverlayController {
     if (action === 'confirmRestart') {
       this.pauseConfirmRestart = false;
       const id = this.deps.getCurrentCity()?.id ?? this.deps.getFallbackCityId();
-      if (this.deps.startCityTransition(id)) {
+      if (this.deps.startCityTransition(id, true)) {
         this.close(false);
       }
       return;
@@ -600,7 +600,7 @@ export class OverlayController {
     } else if (action.kind === 'replay') {
       this.victoryMoreOpen = false;
       const id = this.deps.getCurrentCity()?.id ?? this.deps.getFallbackCityId();
-      if (this.deps.startCityTransition(id)) {
+      if (this.deps.startCityTransition(id, true)) {
         this.close(false);
       }
     } else if (action.kind === 'openCities') {

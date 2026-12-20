@@ -1289,4 +1289,19 @@ describe('offline copy of the game: the VR edition next door', () => {
       expect(versionOf(await (await worker.fetch(navigation(base))).text())).toBe('V1');
     });
   }
+
+  it('#37: uncached hashed model uses waitUntil via storeLater so offline reads succeed after completion', async () => {
+    const phone = await phoneWithV1();
+    const worker = phone.worker!;
+    const base = phone.site.base;
+    const mlpUrl = `${base}assets/toothbrush-HASH.mlp`;
+    phone.site.files.set('assets/toothbrush-HASH.mlp', { body: 'mlp-bytes', type: 'application/octet-stream' });
+    const res = await worker.fetch(subresource(mlpUrl));
+    expect(await res.text()).toBe('mlp-bytes');
+    await settle(phone.site);
+    expect(phone.has('assets/toothbrush-HASH.mlp')).toBe(true);
+    phone.site.online = false;
+    const offline = await worker.fetch(subresource(mlpUrl));
+    expect(await offline.text()).toBe('mlp-bytes');
+  });
 });

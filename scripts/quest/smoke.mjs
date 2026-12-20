@@ -76,6 +76,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { burstFrames, burstRun } from './frameBurst.mjs';
+import { maxReversalsInWindow } from './flashWindow.mjs';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 import { ALLOWED_QUEST_FILES, TEXT_FILE } from './allowedFiles.mjs';
 
@@ -117,7 +118,7 @@ const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', ...(ON_GPU ? ['
  * rounds stay there too: the GPU's quick frames catch fewer effects alive at once, and read a peak up to
  * ten calls too low.
  */
-const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'prologue', 'home', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life', 'G3'].map((s) => `cab:${s}`)]);
+const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life'].map((s) => `cab:${s}`)]);
 /** Rounds timed by the wall clock that a shared machine spoils: they run last, one at a time, in software with every core. */
 const ALONE_ROUNDS = new Set(['cab:comfort']);
 const VIEWPORT = { width: 960, height: 600 };
@@ -12614,15 +12615,18 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       await trigger();
       const t0 = Date.now();
       const samples = [];
+      const visualTimes = [];
       let maxCalls = 0;
       let maxTris = 0;
       let maxProgs = 0;
       let minMeanLum = Infinity;
-      while (Date.now() - t0 < durationMs || samples.length < 3) {
+      let prevRenderSec = null;
+      while (Date.now() - t0 < durationMs || samples.length < 12) {
         await xrFrames(page, 1);
         const snap = await q2(page, () => ({
           b: window.__MOUTHLIFE_QUEST__.drawBudget,
           stage: window.__MOUTHLIFE_QUEST__.finale?.stage ?? 'idle',
+          renderSec: window.__MOUTHLIFE_QUEST__.renderNowSec ?? (performance.now() / 1000),
         }));
         maxCalls = Math.max(maxCalls, snap.b.calls);
         maxTris = Math.max(maxTris, snap.b.triangles);
@@ -12631,34 +12635,23 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
         if (g) {
           const mean = g.reduce((a, b) => a + b, 0) / g.length;
           minMeanLum = Math.min(minMeanLum, mean);
-          samples.push(g);
+          if (prevRenderSec === null || snap.renderSec > prevRenderSec) {
+            visualTimes.push(prevRenderSec === null ? 0 : Math.min(1 / 12, Math.max(1 / 120, snap.renderSec - prevRenderSec)));
+            prevRenderSec = snap.renderSec;
+            samples.push(g);
+          }
         }
-        if (Date.now() - t0 > durationMs + 6000) break;
+        if (samples.length >= 16 || Date.now() - t0 > durationMs + 6000) break;
       }
-      const elapsedSec = Math.max(0.5, (Date.now() - t0) / 1000);
-      let worstRev = 0;
-      for (let cell = 0; cell < 64; cell++) {
-        let dir = 0;
-        let revs = 0;
-        let prev = samples[0]?.[cell] ?? 0;
-        for (let i = 1; i < samples.length; i++) {
-          const cur = samples[i][cell];
-          const delta = cur - prev;
-          if (Math.abs(delta) < 3.0) continue;
-          const nextDir = delta > 0 ? 1 : -1;
-          if (dir !== 0 && nextDir !== dir) revs++;
-          dir = nextDir;
-          prev = cur;
-        }
-        worstRev = Math.max(worstRev, revs);
-      }
-      const revPerSec = worstRev / elapsedSec;
+      for (let i = 1; i < visualTimes.length; i++) visualTimes[i] += visualTimes[i - 1];
+      const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1);
+      const revPerSec = worstRev;
       const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
       const nonBlank = Number.isFinite(minMeanLum) && minMeanLum > 2.0;
       check(
-        `${label}: ${name} stays within budget and <= 3 reversals/s`,
-        samples.length >= 3 && nonBlank && revPerSec <= 3.0 && budgetOk,
-        JSON.stringify({ samples: samples.length, elapsedSec: +elapsedSec.toFixed(2), minMeanLum: +minMeanLum.toFixed(1), worstRev, revPerSec: +revPerSec.toFixed(2), maxCalls, maxTris, maxProgs }),
+        `${label}: ${name} stays within budget and < 3 reversals/s`,
+        adequateSampling && nonBlank && revPerSec < 3 && budgetOk,
+        JSON.stringify({ samples: samples.length, adequateSampling, minMeanLum: +minMeanLum.toFixed(1), worstRev, revPerSec, maxCalls, maxTris, maxProgs }),
       );
     };
 

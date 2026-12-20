@@ -115,8 +115,8 @@ const PROP_MODEL_FRAG = /* glsl */ `
       vec2 st1 = dFdy(vUv);
       float det = st0.x * st1.y - st1.x * st0.y;
       if (abs(det) > 1e-8) {
-        vec3 T = normalize(q0 * st1.y - q1 * st0.y);
-        vec3 B = normalize(-q0 * st1.x + q1 * st0.x);
+        vec3 T = sign(det) * normalize(q0 * st1.y - q1 * st0.y);
+        vec3 B = -sign(det) * normalize(-q0 * st1.x + q1 * st0.x);
         N = normalize(T * (mapN.x * 0.65) + B * (mapN.y * 0.65) + N * max(0.2, mapN.z));
       }
     }
@@ -130,6 +130,7 @@ const PROP_MODEL_FRAG = /* glsl */ `
                + pow(max(dot(N, normalize(L2 + V)), 0.0), 36.0) * 0.38;
     vec3 col = base * (0.48 + 0.62 * wrap + bounce * 0.45) + vec3(0.88, 0.98, 1.0) * (spec * 0.36 + rim * 0.22);
     gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
   }
 `;
 
@@ -220,7 +221,9 @@ export class PacerPropRig {
   private readonly tmpPosB = new THREE.Vector3();
   private clockSec = 0;
 
-  constructor() {
+  constructor(
+    private readonly warm?: (object: THREE.Object3D) => Promise<boolean>,
+  ) {
     this.group.visible = false;
 
     const add = (parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial): THREE.Mesh => {
@@ -289,28 +292,31 @@ export class PacerPropRig {
       colUrl: string,
       normUrl: string,
     ): Promise<THREE.Mesh | null> => {
+      let color: THREE.Texture | null = null;
+      let normal: THREE.Texture | null = null;
+      let geo: THREE.BufferGeometry | null = null;
+      let mat: THREE.ShaderMaterial | null = null;
       try {
-        const [bytes, color, normal] = await Promise.all([
-          fetchModelBytes(mlpUrl),
-          fetchModelTexture(colUrl, 'colour'),
+        const [bytes, c, n] = await Promise.all([
+          fetchModelBytes(mlpUrl).catch(() => null),
+          fetchModelTexture(colUrl, 'colour').catch(() => null),
           fetchModelTexture(normUrl, 'normal').catch(() => null),
         ]);
+        color = c;
+        normal = n;
+        if (!bytes || !color) throw new Error('Missing pacer asset');
         const meshData: ModelMesh | null = await runInSteps(
           decodeMeshSteps(new Uint8Array(bytes), name),
           alive,
         );
-        if (!meshData || !alive()) {
-          color.dispose();
-          normal?.dispose();
-          return null;
-        }
-        const geo = new THREE.BufferGeometry();
+        if (!meshData || !alive()) throw new Error('Pacer mesh decode cancelled');
+        geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.BufferAttribute(meshData.positions, 3));
         geo.setAttribute('normal', new THREE.BufferAttribute(meshData.normals, 3));
         if (meshData.uvs) geo.setAttribute('uv', new THREE.BufferAttribute(meshData.uvs, 2));
         geo.setIndex(new THREE.BufferAttribute(meshData.indices, 1));
         geo.computeBoundingSphere();
-        const mat = new THREE.ShaderMaterial({
+        mat = new THREE.ShaderMaterial({
           vertexShader: PROP_MODEL_VERT,
           fragmentShader: PROP_MODEL_FRAG,
           uniforms: {
@@ -320,30 +326,34 @@ export class PacerPropRig {
           },
           side: THREE.DoubleSide,
         });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.name = `pacer-model-${name}`;
+        if ((this.warm && !(await this.warm(mesh))) || !alive()) {
+          throw new Error('Pacer model unavailable');
+        }
         this.geometries.push(geo);
         this.materials.push(mat);
         this.textures.push(color);
         if (normal) this.textures.push(normal);
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.name = `pacer-model-${name}`;
         return mesh;
       } catch {
+        mat?.dispose();
+        geo?.dispose();
+        color?.dispose();
+        normal?.dispose();
         return null;
       }
     };
-    void Promise.all([
-      loadOne('toothbrush', toothbrushUrl, toothbrushColorUrl, toothbrushNormalUrl),
-      loadOne('floss_pick', flossPickUrl, flossPickColorUrl, flossPickNormalUrl),
-    ]).then(([tb, fp]) => {
-      if (this.disposed) return;
-      if (tb) {
-        this.modelBrush = tb;
-        this.brush.add(tb);
-      }
-      if (fp) {
-        this.modelFloss = fp;
-        this.floss.add(fp);
-      }
+    void loadOne('toothbrush', toothbrushUrl, toothbrushColorUrl, toothbrushNormalUrl).then((tb) => {
+      if (!tb || this.disposed) return;
+      this.modelBrush = tb;
+      this.brush.add(tb);
+      this.applyModelVisibility();
+    });
+    void loadOne('floss_pick', flossPickUrl, flossPickColorUrl, flossPickNormalUrl).then((fp) => {
+      if (!fp || this.disposed) return;
+      this.modelFloss = fp;
+      this.floss.add(fp);
       this.applyModelVisibility();
     });
   }

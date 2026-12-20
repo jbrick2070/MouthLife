@@ -51,9 +51,11 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
 | `vr/vr_cab_glove.webp` | 128,974 | `3da3aa8f24250805200f2556caa7e55572183960e6e2f99c0f5df9c9cabe1ded` |
 | `vr/vr_cab_lever.mlp` | 25,624 | `9cf95fc2cd2559703fa6f8d3a990212343c8be842442c7021e0495d4e5858a6e` |
-| `vr/vr_cab_lever.webp` | 43,918 | `144471190dcef00124a322fd8b9677e9924cbbb8aae0a64cb0556181a577f7b` |
+| `vr/vr_cab_lever.webp` | 43,918 | `144471190dcef00124a322fd8b9677e9924cbbb8aae80a64cb0556181a577f7b` |
 | `vr/vr_cab_stick.mlp` | 22,572 | `892271f46892ba00642721516812175b06df5e995da22dbee3c6e50dece0e54b` |
 | `vr/vr_cab_stick.webp` | 26,570 | `ad1040282a2dea7a149f45ec7a952c6c352d7e955735be025b89bf2f3c6d2dc4` |
+| `public-quest/quest-icon-192.png` | 27,746 | `6068bec2703ea54b81a216ea67e841977363bff8b5f8ae35d0d92f1a9aea0667` (Generated in C5 `f136c5a0` for MouthLife VR PWA manifest; owned by MouthLife / project) |
+| `public-quest/quest-icon-512.png` | 138,497 | `86684b2259412ce5cb0dfd582e299be128bfd60f447647cd20735b518b22bfcc` (Generated in C5 `f136c5a0` for MouthLife VR PWA manifest; owned by MouthLife / project) |
 
 Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` and `plaque_film.png` (plaque relief), plus `cab_reference.jpg` and `cab_relief.png` (cab paint micro-relief, v4: 512 by 512, seams red 1.02 / green 1.01 / height 1.09, tilt 0.005, half-shift correlation all under 0.21). To pack again:
 `cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`

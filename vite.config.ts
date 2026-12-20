@@ -154,7 +154,7 @@ function questPage(): Plugin {
         if (strays.length > 0) throw new Error(`Files the offline worker would miss: ${strays.join(', ')}`);
 
         // Hashed names stand for their contents; the page and the public files are read.
-        const build = createHash('sha256').update(hashed.join('\n')).update(page.source);
+        const build = createHash('sha256').update(hashed.join('\n')).update(page.source).update(readFileSync(VR_WORKER));
         for (const f of named) build.update(f).update(readFileSync(resolve(QUEST_PUBLIC, f)));
         const files = ['index.html', ...named, ...hashed].map((f) => `./${f}`);
         const worker = readFileSync(VR_WORKER, 'utf8')

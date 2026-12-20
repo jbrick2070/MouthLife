@@ -324,7 +324,11 @@ export function buildVictoryViewModel(
   let title: string;
   let subtitle: string;
   let heroBadge: string;
-  if (mode === 'PULP_RESCUE') {
+  if (report.acidRush) {
+    title = 'Acid Rush';
+    subtitle = currentCity.label;
+    heroBadge = report.rushSaveFailed ? 'Progress will not be saved.' : g.label;
+  } else if (mode === 'PULP_RESCUE') {
     if (won) {
       title = 'Pulp Rescued!';
       subtitle = 'Tooth saved — enamel restored and pulp protected!';
@@ -454,7 +458,7 @@ export function buildVictoryViewModel(
 
   const moreButtons: VictoryButtonSpec[] = [];
   const isCampaignWin = mode === 'ARCADE' && won && QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId);
-  if (canWatchFinale && isCampaignWin) {
+  if (canWatchFinale && isCampaignWin && !report.acidRush) {
     moreButtons.push({
       id: 'finale',
       label: 'Watch the flight again',
@@ -514,12 +518,12 @@ export function buildVictoryViewModel(
     won,
     campaignMastered: report.campaignMastered,
     gradeLabel: g.label,
-    starCount: g.stars,
+    starCount: report.acidRush ? 0 : g.stars,
     totalScore: Math.round(breakdown.totalScore),
     scoreText: Math.round(breakdown.totalScore).toLocaleString('en-US'),
     cleanText: `${Math.round(breakdown.cleanlinessPct)}%`,
     timeText: formatRunTime(breakdown.elapsedSec),
-    ionsText: `+${totalIons} F⁻`,
+    ionsText: report.acidRush ? '—' : `+${totalIons} F⁻`,
     pillars,
     lesson,
     sparkleSummary,
