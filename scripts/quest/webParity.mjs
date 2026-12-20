@@ -25,8 +25,8 @@ import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-const BASE = arg('--base', '76401117');
-const INDEX_BASE = arg('--index-base', '76401117');
+const BASE = arg('--base', '5f1a7fcc');
+const INDEX_BASE = arg('--index-base', '5f1a7fcc');
 
 /**
  * Authorized shared-file edits during the VR sprint run (A2). Each task with Shared files adds its own
