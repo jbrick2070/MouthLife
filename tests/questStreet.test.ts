@@ -189,6 +189,11 @@ describe('G2: plaque give (thin, crack, lift, wet) and mound pool', () => {
     expect(occurrences(e.material.fragmentShader, 'textureGrad(uQuestFilm')).toBe(1);
     expect(occurrences(e.material.fragmentShader, 'uniform vec4 uQuestGive;')).toBe(1);
     expect(occurrences(e.material.fragmentShader, 'uniform vec4 uQuestGiveTune;')).toBe(1);
+    expect(e.material.fragmentShader).toContain('float qLift =');
+    expect(e.material.fragmentShader).toContain('float qCrackBand =');
+    expect(e.material.fragmentShader).toContain('if (!QS_MUSEUM && uQuestGive.x > 0.001 && plaqueMask > 0.001)');
+    expect(e.material.fragmentShader).toContain('float qThin =');
+    expect(e.material.fragmentShader).toContain('float qsWet = 0.0;');
     setStreetGive(u, 0.8, false);
     expect(u.uQuestGive.value.x).toBeCloseTo(0.8, 6);
     expect(u.uQuestGive.value.z).toBe(1);

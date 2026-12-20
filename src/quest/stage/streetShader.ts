@@ -223,13 +223,15 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       if (!QS_MUSEUM && qfOn > 0.01) {
         float qfLit = dot(N, L1) - max(L1.y, 0.0);
         plaqueLit *= 1.0 + (clamp((qfHeight - 0.28) * 0.75, -0.16, 0.34) + clamp(qfLit, -0.5, 0.5) * 0.55) * qfOn;
-        // G2: micro-cracks darken plaque along the ridge band between giveCrackLo and giveCrackHi.
-        float qCrackMid = (uQuestGiveTune.y + uQuestGiveTune.z) * 0.5;
-        float qCrackBand = smoothstep(uQuestGiveTune.y, qCrackMid, qfHeight) * (1.0 - smoothstep(qCrackMid, uQuestGiveTune.z, qfHeight));
-        plaqueLit *= 1.0 - qCrackBand * (0.14 + 0.34 * uQuestGive.x) * uQuestGive.y * qfOn;
+        // G2: micro-cracks darken plaque along the ridge band between giveCrackLo and giveCrackHi in step with bite.
+        if (uQuestGive.x > 0.001) {
+          float qCrackMid = (uQuestGiveTune.y + uQuestGiveTune.z) * 0.5;
+          float qCrackBand = smoothstep(uQuestGiveTune.y, qCrackMid, qfHeight) * (1.0 - smoothstep(qCrackMid, uQuestGiveTune.z, qfHeight));
+          plaqueLit *= 1.0 - qCrackBand * 0.48 * uQuestGive.x * uQuestGive.y * qfOn;
+        }
       }
-      // G2: thin plaque near the cab seat in step with brush bite.
-      if (uQuestGive.x > 0.001 && plaqueMask > 0.001) {
+      // G2: thin plaque near the cab seat in step with brush bite (skipped in the museum/table look).
+      if (!QS_MUSEUM && uQuestGive.x > 0.001 && plaqueMask > 0.001) {
         float qThinD = length(vWorldPos.xz - uQuestLamp.xy) * uQuestLook.w;
         float qThin = (1.0 - smoothstep(0.0, uQuestGiveTune.w * 1.4, qThinD)) * uQuestGive.x * uQuestGiveTune.x;
         plaqueMask = max(0.0, plaqueMask * (1.0 - qThin));

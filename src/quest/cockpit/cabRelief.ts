@@ -93,7 +93,11 @@ export function loadCabRelief(
   return loading;
 }
 
-/** Disposes both the loaded texture and neutral fallback once. */
+/**
+ * Disposes both the loaded texture and neutral fallback once.
+ * Like plaqueFilm.ts, the cab relief is a shared app-lifetime singleton (no runtime teardown),
+ * so this helper is called only by tests or explicit full shutdown.
+ */
 export function disposeCabRelief(): void {
   if (disposed) return;
   disposed = true;
