@@ -205,18 +205,21 @@ export function formatDriveStick(names: ControlNames, t: TranslateFn = vrT): str
 
 /** Translated dash prompt when ready to Floss Zip immediately. */
 export function formatZipReadyPrompt(names: ControlNames, t: TranslateFn = vrT): string {
-  if (names.inputKind === 'hands') return t('Quick pinch to Floss Zip!');
+  if (names.inputKind === 'hands' || names.inputKind === 'gaze') return t('Quick pinch to Floss Zip!');
   return t('Press {0} to Floss Zip!', names.floss);
 }
 
 /** Translated dash prompt when facing a gap within glide range. */
 export function formatZipGlidePrompt(names: ControlNames, t: TranslateFn = vrT): string {
-  if (names.inputKind === 'hands') return t('Quick pinch to glide into the gap');
+  if (names.inputKind === 'hands' || names.inputKind === 'gaze') return t('Quick pinch to glide into the gap');
   return t('Press {0} to glide into the gap', names.floss);
 }
 
 /** Translated first-run dash hint explaining how to open Pause on the player's current controls. */
 export function formatFirstRunPauseLine(names: ControlNames, t: TranslateFn = vrT): string {
+  if (names.inputKind === 'gaze') {
+    return t('Look for || on the dash to pause.');
+  }
   if (names.inputKind === 'hands') {
     return t('Look for || on your wrist or dash to pause.');
   }

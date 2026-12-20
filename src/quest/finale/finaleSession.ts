@@ -260,6 +260,7 @@ export class FinaleSession {
         return;
       }
       this.deps.overlayCard.hide();
+      this.restoreRigToGameplay();
       this.stage = 'curtain';
       this.curtainLeftSec = 0.15;
       this.compileDone = false;
@@ -317,12 +318,22 @@ export class FinaleSession {
           ? null
           : build(hostId).then((ride) => {
               if (!ride) return;
+              if (gen !== this.gen) {
+                ride.dispose();
+                releaseRideKit(hostId);
+                return;
+              }
               this.ride = ride;
               this.rideKitName = hostId;
             }),
         wantsEnding
           ? build(GRAND_RIDE).then((ride) => {
               if (!ride) return;
+              if (gen !== this.gen) {
+                ride.dispose();
+                releaseRideKit(GRAND_RIDE);
+                return;
+              }
               this.grand = ride;
               this.grandKitName = GRAND_RIDE;
               ride.root.add(plaques.faceMesh);
@@ -330,6 +341,7 @@ export class FinaleSession {
           : null,
       ]);
       const compilePromise = ready.then(() => {
+        if (gen !== this.gen) return;
         const isCurrent = () => gen === this.gen;
         const warmupGroup = new THREE.Group();
         const addStandIns = (root: THREE.Object3D) => {

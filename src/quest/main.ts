@@ -1300,6 +1300,7 @@ const eraseSteps = new QuestEraseSteps({
       setStatus('The save could not be erased. Try again when storage is available.');
       return;
     }
+    enteredVrOnce = false;
     const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
     firstRunPauseHint.reset();
     vrCoach.reset();
@@ -1695,6 +1696,7 @@ window.addEventListener('keydown', (e) => {
   else if (e.code === 'KeyN') toggleMute();
   else if (
     e.code === 'Escape' &&
+    !(overlay.mode === 'none' && (prologueWorld.isActive || homeWorld.isActive)) &&
     (overlay.mode !== 'victory' || overlay.victoryMoreOpen) &&
     !finaleSession.isPlayingShow &&
     !cityTransition.isActive
@@ -2042,17 +2044,17 @@ const homeWorld = new HomeWorld({
   onTravel: (worldId) => {
     homeWorld.exit();
     applyRig();
-    recenterFade.trigger();
     showCity(worldId);
+    recenterFade.trigger();
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
   onAcidRush: (worldId) => {
     homeWorld.exit();
     applyRig();
-    recenterFade.trigger();
     const choice = CITIES.find((c) => c.id === worldId) ?? CITIES[0];
     mountChoice(choice, 'acidRush');
+    recenterFade.trigger();
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
@@ -3545,9 +3547,9 @@ function readControllers(frame: XRFrame | null, space: XRReferenceSpace | null, 
       pinchFramePosScratch.x = pMat[12];
       pinchFramePosScratch.y = pMat[13];
       pinchFramePosScratch.z = pMat[14];
-      inputRouter.pinch.frame(pinchFramePosScratch, performance.now() / 1000);
+      inputRouter.pinch.frame(pinchFramePosScratch, performance.now() / 1000, cab.calib.yaw);
     } else {
-      inputRouter.pinch.frame(null, performance.now() / 1000);
+      inputRouter.pinch.frame(null, performance.now() / 1000, cab.calib.yaw);
     }
   }
   controllersScratch.routed = inputRouter.sample(session.inputSources, frame, space, rigWorld);
@@ -4522,6 +4524,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
 
     // H3: Prologue enamel crystal (borrows rig as 'prologue', pauses gameplay).
     if ((blockPlace || overlay.isOpen || cityTransition.isActive) && (homeWorld.isActive || prologueWorld.isActive)) {
+      if (prologueWorld.isActive && prologueNeedsRecenter && pads.viewer && !life.isAway) {
+        prologueWorld.recenter(pads.viewer);
+        prologueNeedsRecenter = false;
+      }
+      if (homeWorld.isActive && homeNeedsRecenter && pads.viewer && !life.isAway) {
+        homeWorld.recenter(pads.viewer);
+        homeNeedsRecenter = false;
+      }
       homeOwnsRender = homeWorld.isActive;
       prologueOwnsRender = prologueWorld.isActive;
       homeWorld.guardInput();
@@ -4720,6 +4730,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const prologueScene = prologueOwnsRender ? prologueWorld.activeScene : null;
     if (prologueScene) {
       cockpitSound.setHumAllowed(false);
+      const recenterLvl = recenterFade.frame(frameDt, !prologueNeedsRecenter);
+      shell.setOverlay(0, Math.max(recenterLvl, cityTransition.level));
       if (presenting) {
         state.xrFrames++;
         renderer.render(prologueScene, xrCamera);
@@ -4737,6 +4749,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const homeScene = homeOwnsRender ? homeWorld.activeScene : null;
     if (homeScene) {
       cockpitSound.setHumAllowed(false);
+      const recenterLvl = recenterFade.frame(frameDt, !homeNeedsRecenter);
+      shell.setOverlay(0, Math.max(recenterLvl, cityTransition.level));
       if (presenting) {
         state.xrFrames++;
         renderer.render(homeScene, xrCamera);
@@ -4922,6 +4936,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         let notice: string | null = null;
         let noticeTranslated: string | null = null;
         let accent: PanelAccent = 'default';
+        lastCoachStep = null;
         if (life.pauseNotice) {
           notice = life.pauseNotice;
           if (life.pauseSubNotice) {

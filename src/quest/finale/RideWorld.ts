@@ -178,7 +178,8 @@ export class RideWorld {
   private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
   private readonly sparks: THREE.Mesh;
   private readonly sign: THREE.InstancedMesh;
-  private readonly tooth: THREE.Mesh;
+  private readonly tooth: THREE.InstancedMesh;
+  private readonly toothMatrix = new THREE.Matrix4();
   private readonly toothGlow: { value: number };
   private nearM = NEAR_M;
   private readonly mountain: THREE.InstancedMesh;
@@ -259,11 +260,13 @@ export class RideWorld {
     for (const [key, hex, k] of [['uSkyLow', next.low, 0.62], ['uSkyMid', next.mid, 0.6], ['uSkyHigh', next.high, 0.8], ['uAuroraA', next.auroraA, 0.75], ['uAuroraB', next.auroraB, 0.75]] as const) {
       this.looks.push({ key, from: (this.shared[key].value as THREE.Color).clone(), to: color(hex, k).value });
     }
+    const placeKey = (place: RidePlace) => (place.open ? `${place.model}:open:${place.open}/${place.size}` : place.model);
     const geos = new Map<string, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>();
     for (const place of places) {
-      if (geos.has(place.model)) continue;
+      const key = placeKey(place);
+      if (geos.has(key)) continue;
       const model = part(place.model);
-      geos.set(place.model, { near: propGeometry(model.near, place), far: propGeometry(model.far, place) });
+      geos.set(key, { near: propGeometry(model.near, place), far: propGeometry(model.far, place) });
     }
     const sum = (pick: (g: { near: THREE.BufferGeometry; far: THREE.BufferGeometry }) => number) => [...geos.values()].reduce((n, g) => n + pick(g), 0);
     const count = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
@@ -277,7 +280,7 @@ export class RideWorld {
       g.far.dispose();
     }
     for (const place of places) {
-      const id = ids.get(place.model)!;
+      const id = ids.get(placeKey(place))!;
       this.setPlace(place, 0);
       this.city.setMatrixAt(this.city.addInstance(id.far), this.m);
       this.mirror.setMatrixAt(this.mirror.addInstance(id.mirror), this.m);
@@ -303,7 +306,9 @@ export class RideWorld {
       return m;
     };
     this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.3), SIGN.count), 'sign', 0);
-    this.tooth = add(new THREE.Mesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06)), 'tooth', 0);
+    this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);
+    this.tooth.setMatrixAt(0, this.toothMatrix.identity());
+    this.tooth.instanceMatrix.needsUpdate = true;
     this.toothGlow = (this.tooth.material as THREE.ShaderMaterial).uniforms.uGlow as { value: number };
 
     const grown = (name: string, riseBy: THREE.IUniform, list: ReturnType<RideWorld['crystals']>) => {
@@ -507,6 +512,7 @@ export class RideWorld {
         if (shown && place.idle) {
           this.setPlace(place, clock);
           this.city.setMatrixAt(i, this.m);
+          if (!this.look.space) this.mirror.setMatrixAt(i, this.m);
         }
         if (shown !== own.shown) {
           own.shown = shown;
@@ -534,9 +540,7 @@ export class RideWorld {
 
     const toothIn = smooth01((t - 14.5) / 2);
     this.tooth.visible = toothIn > 0 && t < 26;
-    this.tooth.position.set(TOOTH.x, TOOTH.y + Math.sin(clock * 0.7) * 0.4 - (1 - toothIn) * 24, TOOTH.z);
-    this.tooth.rotation.y = -0.35 + Math.sin(clock * 0.35) * 0.35;
-    this.tooth.scale.setScalar(TOOTH.scale);
+    this.setToothPose(TOOTH.x, TOOTH.y + Math.sin(clock * 0.7) * 0.4 - (1 - toothIn) * 24, TOOTH.z, -0.35 + Math.sin(clock * 0.35) * 0.35, TOOTH.scale);
     this.toothGlow.value = 0.06;
 
     this.rise.value = smooth01((t - 18.5) / 3);
@@ -604,9 +608,7 @@ export class RideWorld {
     const dx = -Math.sin(yaw);
     const dz = -Math.cos(yaw);
     this.tooth.visible = true;
-    this.tooth.position.set(x + dx * HUG.away, y + HUG.up + bob, z + dz * HUG.away);
-    this.tooth.rotation.y = yaw;
-    this.tooth.scale.setScalar(size);
+    this.setToothPose(x + dx * HUG.away, y + HUG.up + bob, z + dz * HUG.away, yaw, size);
     this.toothGlow.value = PEARL_GLOW;
     // The face sits on the crown's front.
     face.position.set(x + dx * (HUG.away - size * HUG.front), y + HUG.up + bob + size * HUG.crown, z + dz * (HUG.away - size * HUG.front));
@@ -636,9 +638,20 @@ export class RideWorld {
     this.tooth.visible = true;
     const twirl = Math.max(0, 1 - (clock - this.pokedAt) / 0.9);
     const hop = o.still ? 0 : Math.sin(Math.PI * (1 - twirl)) * (twirl > 0 ? 0.05 : 0);
-    this.tooth.position.set(this.pose.x - 0.8, this.pose.y + 0.08 + hop + (o.still ? 0 : Math.sin(clock * 0.8) * 0.02), this.pose.z - 1.7);
-    this.tooth.rotation.y = o.still ? 0.35 : clock * 0.5 + (1 - twirl) ** 2 * (twirl > 0 ? Math.PI * 2 : 0);
-    this.tooth.scale.setScalar(0.34);
+    this.setToothPose(
+      this.pose.x - 0.8,
+      this.pose.y + 0.08 + hop + (o.still ? 0 : Math.sin(clock * 0.8) * 0.02),
+      this.pose.z - 1.7,
+      o.still ? 0.35 : clock * 0.5 + (1 - twirl) ** 2 * (twirl > 0 ? Math.PI * 2 : 0),
+      0.34,
+    );
+  }
+
+  private setToothPose(x: number, y: number, z: number, yaw: number, scale: number): void {
+    this.e.set(0, yaw, 0);
+    this.toothMatrix.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e), this.s.setScalar(scale));
+    this.tooth.setMatrixAt(0, this.toothMatrix);
+    this.tooth.instanceMatrix.needsUpdate = true;
   }
 
   private pokedAt = -10;
@@ -647,7 +660,7 @@ export class RideWorld {
   /** True while `ray` (in the scene) points at the tooth beside the report; a fresh touch makes it twirl. */
   poke(ray: { origin: { x: number; y: number; z: number }; direction: { x: number; y: number; z: number } }, clock: number): boolean {
     this.tooth.updateWorldMatrix(true, false);
-    this.middle.set(0, 0.5, 0).applyMatrix4(this.tooth.matrixWorld);
+    this.middle.set(0, 0.5, 0).applyMatrix4(this.toothMatrix).applyMatrix4(this.tooth.matrixWorld);
     this.aim.origin.set(ray.origin.x, ray.origin.y, ray.origin.z);
     this.aim.direction.set(ray.direction.x, ray.direction.y, ray.direction.z).normalize();
     const on = this.aim.distanceSqToPoint(this.middle) < 0.2 ** 2 && this.middle.sub(this.aim.origin).dot(this.aim.direction) > 0;

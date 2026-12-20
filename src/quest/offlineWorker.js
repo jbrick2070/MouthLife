@@ -34,8 +34,9 @@ async function storeOne(store, earlier, file) {
   if (file === PAGE) {
     // The site may have moved on since this worker was fetched. A page from another build would name
     // files that are not stored here, and would open blank offline.
-    const missing = bundlesNamedIn(await res.clone().text()).filter((f) => !FILES.includes(f));
-    if (missing.length > 0) throw new Error(`the page belongs to another build: ${missing.join(' ')}`);
+    const bundles = bundlesNamedIn(await res.clone().text());
+    const missing = bundles.filter((f) => !FILES.includes(f));
+    if (bundles.length === 0 || missing.length > 0) throw new Error(`the page belongs to another build: ${missing.join(' ')}`);
   }
   return store.put(file, res);
 }
@@ -55,7 +56,17 @@ async function storeBuild() {
 
 async function fromStore(request) {
   try {
-    return await (await caches.open(STORE)).match(request, MATCH);
+    const hit = await (await caches.open(STORE)).match(request, MATCH);
+    if (hit) return hit;
+    const reqPath = typeof request === 'string' ? request : new URL(request.url).pathname;
+    if (reqPath.includes('/assets/')) {
+      const names = (await caches.keys()).filter((n) => n.startsWith(STORE_PREFIX) && n !== STORE);
+      for (const name of names) {
+        const fallback = await (await caches.open(name)).match(request, MATCH);
+        if (fallback) return fallback;
+      }
+    }
+    return undefined;
   } catch {
     return undefined; // the store cannot be read: the network still can be asked
   }
@@ -78,8 +89,12 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
   if (request.mode === 'navigate') {
-    // The newest page whenever there is a connection.
-    event.respondWith(fetch(request).catch(async () => (await fromStore(PAGE)) ?? Response.error()));
+    // The newest page whenever there is a connection; fall back to the cached page on offline or 5xx/404/redirect.
+    event.respondWith(
+      fetch(request)
+        .then(async (res) => (!res || res.status !== 200 || res.redirected ? (await fromStore(PAGE)) ?? res : res))
+        .catch(async () => (await fromStore(PAGE)) ?? Response.error()),
+    );
     return;
   }
   event.respondWith(fromStore(request).then((stored) => stored ?? fetch(request)));

@@ -25,20 +25,40 @@ export const QUEST_ERASE_SETTLE_MS = 600;
 
 /** Returns true once the Quest save, its old copies, and Quest-only subkeys have been erased from storage. */
 export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseScopedSave'>, nowMs = Date.now(), storage?: StorageLike | null): boolean {
-  if (storage) {
+  const backup: { key: string; value: string }[] = [];
+  const store = storage ? prefixedStorage(storage) : null;
+  if (store) {
     try {
-      const store = prefixedStorage(storage);
       for (const key of QUEST_ERASED_SUBKEYS) {
-        if (store.getItem(key) === null) continue;
+        const value = store.getItem(key);
+        if (value === null) continue;
         if (!store.removeItem) return false;
+        backup.push({ key, value });
         store.removeItem(key);
-        if (store.getItem(key) !== null) return false;
+        if (store.getItem(key) !== null) throw new Error(`could not remove ${key}`);
       }
     } catch {
+      for (const entry of backup) {
+        try {
+          store.setItem?.(entry.key, entry.value);
+        } catch {
+          /* best-effort rollback */
+        }
+      }
       return false;
     }
   }
-  return saves.eraseScopedSave(nowMs);
+  const erased = saves.eraseScopedSave(nowMs);
+  if (!erased && store) {
+    for (const entry of backup) {
+      try {
+        store.setItem?.(entry.key, entry.value);
+      } catch {
+        /* best-effort rollback */
+      }
+    }
+  }
+  return erased;
 }
 
 export class QuestEraseSteps {

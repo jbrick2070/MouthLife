@@ -229,7 +229,7 @@ export class OverlayController {
     return (
       this.mode === 'pause' ||
       this.mode === 'settings' ||
-      (this.mode === 'cities' && (this.citiesReturnMode === 'pause' || this.citiesReturnMode === 'settings'))
+      (this.mode === 'cities' && this.citiesReturnMode !== 'victory')
     );
   }
 
@@ -496,6 +496,12 @@ export class OverlayController {
       if (city) {
         const rows = this.getSettingsRows(city);
         this.activateSettingsSlot(city, rows, this.selected, false);
+      }
+    } else if (this.mode === 'cities') {
+      const city = this.deps.getCurrentCity();
+      if (city) {
+        const { items } = this.getCityPickerState(city);
+        this.activateCitySlot(items, this.selected, false);
       }
     }
   }

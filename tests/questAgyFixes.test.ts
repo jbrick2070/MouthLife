@@ -1,0 +1,249 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { eraseQuestSave, QUEST_ERASED_SUBKEYS } from '../src/quest/eraseSave';
+import { FinaleSong } from '../src/quest/finale/finaleSong';
+import { formatFirstRunPauseLine, formatZipGlidePrompt, formatZipReadyPrompt } from '../src/quest/input/controlLabels';
+import { createFingerOwnership, createPokeState, stepOwnedPoke } from '../src/quest/input/poke';
+import { PointerRayController } from '../src/quest/input/pointerRay';
+import { PinchGesture } from '../src/quest/input/router';
+import { OverlayCard } from '../src/quest/panel/OverlayCard';
+import { TableHandBar } from '../src/quest/panel/TableHandBar';
+import { memoryStorage } from '../src/quest/save';
+import { ENDING_TIMES, FINALE_TIMES } from '../src/config/cityFinale';
+
+function read(rel: string): string {
+  return readFileSync(join(process.cwd(), rel), 'utf8');
+}
+
+describe('Whole-repo agy VR fixes', () => {
+  it('#1: OverlayCard.hitTest normalizes ray direction under Table scale (~58.18)', () => {
+    const fakeCtx = new Proxy(
+      { measureText: () => ({ width: 80 }), createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
+      { get: (t, k) => (k in t ? (t as Record<PropertyKey, unknown>)[k] : () => {}) },
+    );
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx }) };
+    try {
+      const card = new OverlayCard();
+      // Place the card inside a scaled parent simulating Table/Passthrough view (rig.scale = 58.18).
+      const room = new THREE.Group();
+      room.scale.setScalar(58.18);
+      room.add(card.mesh);
+      card.mesh.position.set(0, 0, -1.2);
+      card.mesh.scale.setScalar(0.76);
+      card.showPause({
+        cityId: 'world_1',
+        cityTitle: 'Toronto',
+        buttons: [{ id: 'resume', label: 'Resume' }],
+        selectedIndex: 0,
+        pointer: null,
+        confirmRestart: false,
+      });
+      card.mesh.visible = true;
+      room.updateMatrixWorld(true);
+
+      // Ray starting 1.0 m away in room space (58.18 world units, scaled unit dir in cartridge space).
+      const worldOrigin = new THREE.Vector3(0, 0, -0.2).applyMatrix4(room.matrixWorld);
+      const hit = card.hitTest({
+        origin: { x: worldOrigin.x, y: worldOrigin.y, z: worldOrigin.z },
+        direction: { x: 0, y: 0, z: -1 },
+      });
+      expect(hit).not.toBeNull();
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  });
+
+  it('#3: FinaleSong.sync stops an already-playing track once partT >= songLimit', () => {
+    const stopFinaleTrack = vi.fn();
+    const playFinaleTrack = vi.fn();
+    const song = new FinaleSong({
+      hasFinaleTrack: () => true,
+      playFinaleTrack,
+      stopFinaleTrack,
+    });
+    song.decide(0, 'city');
+    song.sync({ part: 'city', partT: 5, waiting: false, paused: false, away: false });
+    expect(playFinaleTrack).toHaveBeenCalledTimes(1);
+    expect(stopFinaleTrack).toHaveBeenCalledTimes(0);
+
+    song.sync({ part: 'city', partT: FINALE_TIMES.end + 0.1, waiting: false, paused: false, away: false });
+    expect(stopFinaleTrack).toHaveBeenCalledTimes(1);
+
+    song.decide(-1, 'ending');
+    song.sync({ part: 'ending', partT: 10, waiting: false, paused: false, away: false });
+    expect(playFinaleTrack).toHaveBeenCalledTimes(2);
+    song.sync({ part: 'ending', partT: ENDING_TIMES.songEnd + 0.1, waiting: false, paused: false, away: false });
+    expect(stopFinaleTrack).toHaveBeenCalledTimes(2);
+  });
+
+  it('#9: PinchGesture seeds prev on first finite handPos and rotates displacement by -calibYaw', () => {
+    const pinch = new PinchGesture();
+    const src = {};
+    // Start with neither handPos nor pose.
+    pinch.onSelectStart(src, null, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], null, 0, () => 'free');
+    // First tracked sample at a large reference offset must NOT slam stick to +-1.
+    pinch.frame({ x: 0.5, y: 1.2, z: -0.8 }, 0.05, Math.PI / 2);
+    expect(pinch.stickX).toBe(0);
+    expect(pinch.stickY).toBe(0);
+
+    // Move +0.08 m along ref +X while player is turned +90° (calibYaw = +pi/2 => cab forward is -X, cab right is -Z).
+    // Moving ref +Z corresponds to cab -X; moving ref +X corresponds to cab +Z.
+    pinch.frame({ x: 0.5, y: 1.2, z: -0.72 }, 0.1, Math.PI / 2);
+    expect(pinch.stickX).toBeLessThan(-0.9);
+    expect(Math.abs(pinch.stickY)).toBeLessThan(0.05);
+  });
+
+  it('#11: PointerRayController tracks hover memory per ray id so same-hand rays do not thrash', () => {
+    const scene = new THREE.Scene();
+    const ctrl = new PointerRayController(scene);
+    const onHoverTick = vi.fn();
+    const stepOnce = () =>
+      ctrl.step({
+        hostScene: scene,
+        canPoint: true,
+        inFlight: false,
+        away: false,
+        modality: 'controllers',
+        leadingHand: 'right',
+        worldUnitsPerMetre: 1,
+        renderOrder: 10,
+        rays: [
+          { id: 1, hand: 'right', origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false },
+          { id: 2, hand: 'right', origin: { x: 0, y: 0, z: 0 }, direction: { x: 1, y: 0, z: 0 }, selecting: false },
+        ],
+        inspectRay: (ray, out) => {
+          if (ray.id === 1) {
+            out.distanceWorld = 1;
+            out.targetScope = 1;
+            out.targetIndex = 2;
+          } else {
+            out.distanceWorld = null;
+            out.targetScope = 0;
+            out.targetIndex = -1;
+          }
+        },
+        onHoverTick,
+      });
+
+    stepOnce();
+    stepOnce();
+    stepOnce();
+    stepOnce();
+    expect(onHoverTick).not.toHaveBeenCalled();
+  });
+
+  it('#12: TableHandBar.place uses YXZ Euler order', () => {
+    const fakeCtx = new Proxy(
+      { measureText: () => ({ width: 40 }) },
+      { get: (t, k) => (k in t ? (t as Record<PropertyKey, unknown>)[k] : () => {}) },
+    );
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    (globalThis as { document?: unknown }).document = { createElement: () => ({ width: 0, height: 0, getContext: () => fakeCtx }) };
+    try {
+      const bar = new TableHandBar();
+      bar.place({ x: 0, y: 1.2, z: 0, yaw: Math.PI / 2 }, 0.6);
+      expect(bar.mesh.rotation.order).toBe('YXZ');
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+    }
+  });
+
+  it('#15: eraseQuestSave restores QUEST_ERASED_SUBKEYS if eraseScopedSave fails', () => {
+    const storage = memoryStorage();
+    for (const k of QUEST_ERASED_SUBKEYS) {
+      storage.setItem(`mouthlife.vr.${k}`, 'saved-value');
+    }
+    const ok = eraseQuestSave({ eraseScopedSave: () => false }, 1000, storage);
+    expect(ok).toBe(false);
+    for (const k of QUEST_ERASED_SUBKEYS) {
+      expect(storage.getItem(`mouthlife.vr.${k}`)).toBe('saved-value');
+    }
+  });
+
+  it('#37: controlLabels handle gaze modality without controller strings', () => {
+    const gazeNames = {
+      inputKind: 'gaze' as const,
+      driveHand: 'left' as const,
+      oneHanded: false,
+      steer: 'Move',
+      scrub: 'Pinch',
+      floss: 'Quick pinch',
+      surge: 'Surge',
+      scan: 'Scan',
+      turn: 'Turn',
+      confirm: 'Pinch',
+      back: 'Back',
+      skip: 'Skip',
+      pauseButton: null,
+    };
+    expect(formatZipReadyPrompt(gazeNames)).toBe('Quick pinch to Floss Zip!');
+    expect(formatZipGlidePrompt(gazeNames)).toBe('Quick pinch to glide into the gap');
+    expect(formatFirstRunPauseLine(gazeNames)).toBe('Look for || on the dash to pause.');
+  });
+
+  it('#39: stepOwnedPoke clears lockedButton when tracking is lost', () => {
+    const own = createFingerOwnership();
+    const state = createPokeState();
+    const bounds = { halfW: 0.05, halfH: 0.05, touchZ: 0.004, releaseZ: 0.015 };
+    stepOwnedPoke(own, 3, state, { x: 0, y: 0, z: 0.03 }, bounds, 0.016);
+    stepOwnedPoke(own, 3, state, { x: 0, y: 0, z: 0 }, bounds, 0.016);
+    expect(own.lockedButton).toBe(3);
+    stepOwnedPoke(own, 3, state, null, bounds, 0.016);
+    expect(own.lockedButton).toBe(-1);
+  });
+
+  it('#2/#4/#5/#6/#7/#8/#10/#13/#14/#15/#25/#26/#33/#34/#35/#36/#38/#40-#46 wiring guards', () => {
+    const ride = read('src/quest/finale/RideWorld.ts');
+    expect(ride).toContain('private readonly tooth: THREE.InstancedMesh;');
+    expect(ride).toContain('place.open ? `${place.model}:open:${place.open}/${place.size}` : place.model');
+    expect(ride).toContain('if (!this.look.space) this.mirror.setMatrixAt(i, this.m);');
+
+    const fs = read('src/quest/finale/finaleSession.ts');
+    expect(fs).toContain('this.restoreRigToGameplay();\n      this.stage = \'curtain\';');
+    expect(fs).toContain('const compilePromise = ready.then(() => {\n        if (gen !== this.gen) return;');
+
+    const stage = read('src/quest/stage/QuestStage.ts');
+    expect(stage).toContain('if ((o as THREE.InstancedMesh).isInstancedMesh) seen.add(o as THREE.InstancedMesh);');
+    expect(stage).toContain('this.propFrame.grid = null as unknown as MoundGrid;');
+    expect(stage).toContain('this.entityModelFrame.session = null as unknown as WorldSession;');
+
+    const router = read('src/quest/input/router.ts');
+    expect(router).toContain('const driveHandActive = driveHandState.tracked || (driveHandState.palm.valid && driveHandState.gloveAlpha > 0.01);');
+    expect(router).toContain("else if (this.seenTransient || this.pinch.isActive || this.pinch.flossPulse || this.pinch.cardReleasePulse) this.out.modality = 'gaze';");
+    expect(router).toContain("slot.hand = 'none';");
+    expect(router).toContain('this.currentToolRay = toolCtrlRay ?? (otherSide === toolHand ? otherHandRay : null);');
+
+    const main = read('src/quest/main.ts');
+    expect(main).toContain('enteredVrOnce = false;');
+    expect(main).toContain('!(overlay.mode === \'none\' && (prologueWorld.isActive || homeWorld.isActive))');
+    expect(main).toContain('const recenterLvl = recenterFade.frame(frameDt, !prologueNeedsRecenter);');
+    expect(main).toContain('const recenterLvl = recenterFade.frame(frameDt, !homeNeedsRecenter);');
+    expect(main).toContain('lastCoachStep = null;');
+    expect(main).toContain('showCity(worldId);\n    recenterFade.trigger();');
+    expect(main).toContain("mountChoice(choice, 'acidRush');\n    recenterFade.trigger();");
+
+    const sw = read('src/quest/offlineWorker.js');
+    expect(sw).toContain('bundles.length === 0 || missing.length > 0');
+    expect(sw).toContain("reqPath.includes('/assets/')");
+    expect(sw).toContain('!res || res.status !== 200 || res.redirected');
+
+    const plaques = read('src/quest/finale/FinalePlaques.ts');
+    expect(plaques).toContain("vrT('{0}: View • Still', viewsButton)");
+    expect(plaques).toContain("vrT('{0}: View • Flight', viewsButton)");
+
+    const prologue = read('src/quest/places/PrologueWorld.ts');
+    expect(prologue).toContain('this.beatIdx === 1 && this.hitTestSample(ray) >= 0');
+    expect(prologue).toContain('this.crystalBaseLocal.lerp(this.crystalHomeLocal');
+
+    const relief = read('src/quest/cockpit/cabRelief.ts');
+    expect(relief).toContain('prevImg?.close?.();');
+    expect(relief).toContain('(loadedTexture.image as ImageBitmap | null)?.close?.();');
+
+    const overlay = read('src/quest/panel/overlayController.ts');
+    expect(overlay).toContain("this.mode === 'cities' && this.citiesReturnMode !== 'victory'");
+    expect(overlay).toContain("} else if (this.mode === 'cities') {");
+  });
+});

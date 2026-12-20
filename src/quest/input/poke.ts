@@ -210,6 +210,9 @@ export function stepOwnedPoke(
   dt: number,
   out: PokeStepResult = createPokeResult(),
 ): PokeStepResult {
+  if (!tipLocal && own.lockedButton === buttonIndex) {
+    own.lockedButton = -1;
+  }
   if (tipLocal && own.lockedButton === buttonIndex && tipLocal.z >= TUNING.pokeRearmM.value) {
     own.lockedButton = -1;
   }

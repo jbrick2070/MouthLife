@@ -160,9 +160,12 @@ export function buildRayBeamGeometry(): THREE.BufferGeometry {
 }
 
 interface HoverMemory {
+  active: boolean;
+  id: number;
   primed: boolean;
   scope: number;
   index: number;
+  seen: boolean;
 }
 
 export class PointerRayController {
@@ -178,10 +181,14 @@ export class PointerRayController {
     targetScope: 0,
     targetIndex: -1,
   };
-  private readonly hoverByHand: Record<'left' | 'right', HoverMemory> = {
-    left: { primed: false, scope: 0, index: -1 },
-    right: { primed: false, scope: 0, index: -1 },
-  };
+  private readonly hoverSlots: readonly HoverMemory[] = Array.from({ length: MAX_UI_RAYS }, () => ({
+    active: false,
+    id: -1,
+    primed: false,
+    scope: 0,
+    index: -1,
+    seen: false,
+  }));
   private activeRayCount = 0;
 
   constructor(defaultScene: THREE.Object3D) {
@@ -220,17 +227,33 @@ export class PointerRayController {
     return this.activeRayCount;
   }
 
-  private clearHoverMemory(hand?: 'left' | 'right'): void {
-    if (!hand || hand === 'left') {
-      this.hoverByHand.left.primed = false;
-      this.hoverByHand.left.scope = 0;
-      this.hoverByHand.left.index = -1;
+  private clearHoverMemory(): void {
+    for (let i = 0; i < this.hoverSlots.length; i++) {
+      const slot = this.hoverSlots[i];
+      slot.active = false;
+      slot.id = -1;
+      slot.primed = false;
+      slot.scope = 0;
+      slot.index = -1;
+      slot.seen = false;
     }
-    if (!hand || hand === 'right') {
-      this.hoverByHand.right.primed = false;
-      this.hoverByHand.right.scope = 0;
-      this.hoverByHand.right.index = -1;
+  }
+
+  private getHoverSlot(id: number): HoverMemory {
+    let free: HoverMemory | null = null;
+    for (let i = 0; i < this.hoverSlots.length; i++) {
+      const slot = this.hoverSlots[i];
+      if (slot.active && slot.id === id) return slot;
+      if (!slot.active && !free) free = slot;
     }
+    const target = free ?? this.hoverSlots[0];
+    target.active = true;
+    target.id = id;
+    target.primed = false;
+    target.scope = 0;
+    target.index = -1;
+    target.seen = false;
+    return target;
   }
 
   /** Hides all rays immediately, clears hover state, and returns the group to the default scene. */
@@ -253,8 +276,9 @@ export class PointerRayController {
       return;
     }
 
-    let seenLeft = false;
-    let seenRight = false;
+    for (let i = 0; i < this.hoverSlots.length; i++) {
+      this.hoverSlots[i].seen = false;
+    }
     let drawn = 0;
     const scale = input.worldUnitsPerMetre > 1e-4 ? input.worldUnitsPerMetre : 1;
     const leadOpacity = TUNING.leadRayOpacity.value;
@@ -271,9 +295,6 @@ export class PointerRayController {
       this.dirScratch.set(ray.direction.x, ray.direction.y, ray.direction.z);
       if (this.dirScratch.lengthSq() < 1e-12) continue;
       this.dirScratch.normalize();
-
-      if (ray.hand === 'left') seenLeft = true;
-      else seenRight = true;
 
       this.hitScratch.distanceWorld = null;
       this.hitScratch.targetScope = 0;
@@ -299,7 +320,8 @@ export class PointerRayController {
       mesh.renderOrder = input.renderOrder;
       mesh.visible = true;
 
-      const mem = this.hoverByHand[ray.hand];
+      const mem = this.getHoverSlot(ray.id);
+      mem.seen = true;
       const hasTarget = this.hitScratch.targetIndex >= 0 && this.hitScratch.targetScope > 0;
       const nextScope = hasTarget ? this.hitScratch.targetScope : 0;
       const nextIndex = hasTarget ? this.hitScratch.targetIndex : -1;
@@ -313,8 +335,16 @@ export class PointerRayController {
       mem.index = nextIndex;
     }
 
-    if (!seenLeft) this.clearHoverMemory('left');
-    if (!seenRight) this.clearHoverMemory('right');
+    for (let i = 0; i < this.hoverSlots.length; i++) {
+      const slot = this.hoverSlots[i];
+      if (slot.active && !slot.seen) {
+        slot.active = false;
+        slot.id = -1;
+        slot.primed = false;
+        slot.scope = 0;
+        slot.index = -1;
+      }
+    }
 
     for (let i = drawn; i < this.meshes.length; i++) {
       this.meshes[i].visible = false;

@@ -411,9 +411,11 @@ export class OverlayCard {
       .set(ray.origin.x + ray.direction.x, ray.origin.y + ray.direction.y, ray.origin.z + ray.direction.z)
       .applyMatrix4(this.invMatrix);
     this.localDir.subVectors(this.localTarget, this.localOrigin);
+    if (this.localDir.lengthSq() < 1e-12) return null;
+    this.localDir.normalize();
     if (Math.abs(this.localDir.z) < 1e-6) return null;
     const t = -this.localOrigin.z / this.localDir.z;
-    if (t <= 0 || t > 8) return null;
+    if (t <= 0 || t > 10) return null;
     const hx = this.localOrigin.x + this.localDir.x * t;
     const hy = this.localOrigin.y + this.localDir.y * t;
     return this.hitTestLocal(hx, hy);

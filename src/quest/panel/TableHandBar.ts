@@ -65,7 +65,7 @@ export class TableHandBar {
     const fx = -Math.sin(viewer.yaw);
     const fz = -Math.cos(viewer.yaw);
     this.mesh.position.set(viewer.x + fx * distM, viewer.y - 0.19, viewer.z + fz * distM);
-    this.mesh.rotation.set(-0.22, viewer.yaw, 0);
+    this.mesh.rotation.set(-0.22, viewer.yaw, 0, 'YXZ');
   }
 
   setVisible(on: boolean): void {

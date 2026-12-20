@@ -79,7 +79,9 @@ export function loadCabRelief(
   loading ??= (async () => {
     try {
       if (!decode) throw new Error('this platform cannot decode pictures');
+      const prevImg = loadedTexture.image as ImageBitmap | null;
       loadedTexture.image = await decode(await fetcher(CAB_RELIEF_URL));
+      prevImg?.close?.();
       loadedTexture.needsUpdate = true;
       cabReliefUniforms.uQuestCabRelief.value = loadedTexture;
       cabReliefUniforms.uQuestCabReliefLoaded.value = 1;
@@ -101,6 +103,8 @@ export function loadCabRelief(
 export function disposeCabRelief(): void {
   if (disposed) return;
   disposed = true;
+  (loadedTexture.image as ImageBitmap | null)?.close?.();
+  loadedTexture.image = null;
   loadedTexture.dispose();
   neutralTexture.dispose();
 }

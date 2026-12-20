@@ -388,7 +388,7 @@ export class FinalePlaques {
     }
 
     // Bottom comfort & skip controls bar.
-    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), hoveredPill);
+    this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), formatViewsButton(controlNames), hoveredPill);
     this.hudTex.needsUpdate = true;
   }
 
@@ -484,7 +484,7 @@ export class FinalePlaques {
         this.drawBanner(g, W, 62, vrT('Thank You for Caring for Every Smile!'), sub, '#facc15');
       }
 
-      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), hoveredPill);
+      this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), formatViewsButton(controlNames), hoveredPill);
       this.hudTex.needsUpdate = true;
     }
 
@@ -679,13 +679,14 @@ export class FinalePlaques {
     skipReady: boolean,
     skipProgress: number,
     skipLabel: string,
+    viewsButton: string,
     hoveredPill: FinalePillId | null = null,
   ): void {
     const py = H - 72;
     this.viewsPill.visible = false;
     this.skipPill.visible = false;
     if (!reducedMotion) {
-      const modeLabel = viewMode === 'lookouts' ? vrT('X: View • Still') : vrT('X: View • Flight');
+      const modeLabel = viewMode === 'lookouts' ? vrT('{0}: View • Still', viewsButton) : vrT('{0}: View • Flight', viewsButton);
       g.font = `700 20px ${PANEL_FONT}`;
       const mw = Math.min(520, Math.max(270, Math.ceil(g.measureText(modeLabel).width) + 44));
       const mx = 40;

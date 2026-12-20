@@ -206,6 +206,8 @@ export class PrologueWorld {
 
   private crystalMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial> | null = null;
   private crystalHomeLocal = new THREE.Vector3(0, -0.02, -0.55);
+  private crystalBaseLocal = new THREE.Vector3(0, -0.02, -0.55);
+  private readonly invAnchorQuat = new THREE.Quaternion();
   private sampleRoots: THREE.Group[] = [];
   private sampleLocals: Array<{ x: number; y: number; z: number }> = [];
   private sampleWorldScratch: Array<{ x: number; y: number; z: number }> = [];
@@ -527,14 +529,18 @@ export class PrologueWorld {
           this.crystalMesh.position.copy(this.tmpVec2);
           if (hand.quat && !reduced) {
             this.tmpQuat.set(hand.quat.x, hand.quat.y, hand.quat.z, hand.quat.w);
+            this.invAnchorQuat.copy(this.anchorGroup.quaternion).invert();
+            this.tmpQuat.premultiply(this.invAnchorQuat);
             this.crystalMesh.quaternion.copy(this.tmpQuat);
           }
+          this.crystalBaseLocal.copy(this.crystalMesh.position);
         }
       } else {
-        this.crystalMesh.position.lerp(this.crystalHomeLocal, reduced ? 1 : Math.min(1, ctx.dt * 6));
+        this.crystalBaseLocal.lerp(this.crystalHomeLocal, reduced ? 1 : Math.min(1, ctx.dt * 6));
+        this.crystalMesh.position.copy(this.crystalBaseLocal);
         if (!reduced) {
           this.crystalMesh.rotation.set(0.18, this.clockSec * 0.55, 0.08 * Math.sin(this.clockSec));
-          this.crystalMesh.position.y = this.crystalHomeLocal.y + Math.sin(this.clockSec * 1.5) * 0.014;
+          this.crystalMesh.position.y += Math.sin(this.clockSec * 1.5) * 0.014;
         } else {
           this.crystalMesh.rotation.set(0.18, 0.35, 0);
         }
@@ -661,7 +667,7 @@ export class PrologueWorld {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
   }): boolean {
-    return this.hitTestCard(ray) !== null || this.hitTestSample(ray) >= 0;
+    return this.hitTestCard(ray) !== null || (this.beatIdx === 1 && this.hitTestSample(ray) >= 0);
   }
 
   private hitTestCard(ray: {

@@ -72,14 +72,14 @@ export class FinaleSong {
       }
       return;
     }
-    if (this.playingPart === wantPart) return;
-    // Never start or restart a song past its own end (30 s city song during 30..36 s ring flight,
+    // Never start or continue a song past its own end (30 s city song during 30..36 s ring flight,
     // or 60 s ending song during 60..72 s music-box lullaby).
     const songLimit = wantPart === 'ending' ? ENDING_TIMES.songEnd : FINALE_TIMES.end;
     if (state.partT >= songLimit) {
       if (this.playingPart !== null) this.stop(0.25);
       return;
     }
+    if (this.playingPart === wantPart) return;
     const trackIdx = wantPart === 'ending' ? -1 : this.cityIndex;
     this.playingPart = wantPart;
     this.sound.playFinaleTrack?.(trackIdx, Math.max(0, state.partT));

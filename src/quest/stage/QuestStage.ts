@@ -788,6 +788,8 @@ export class QuestStage {
     this.closeUpFrame.session = null as unknown as WorldSession;
     this.closeUpFrame.cartridge = null as unknown as WorldCartridge;
     this.moundFrame.grid = null as unknown as MoundGrid;
+    this.propFrame.grid = null as unknown as MoundGrid;
+    this.entityModelFrame.session = null as unknown as WorldSession;
   }
 
   /**
@@ -810,6 +812,7 @@ export class QuestStage {
         if (mesh.geometry) seen.add(mesh.geometry);
         const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
         for (const m of mats) seen.add(m);
+        if ((o as THREE.InstancedMesh).isInstancedMesh) seen.add(o as THREE.InstancedMesh);
       });
       g.removeFromParent();
     }
