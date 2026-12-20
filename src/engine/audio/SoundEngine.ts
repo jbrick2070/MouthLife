@@ -935,7 +935,9 @@ export class SoundEngine {
       now,
       0.08
     );
-    const dryTarget = silent ? 0 : Math.max(FLOOR, (this.paused ? base * 0.45 : base) * voiceDuck);
+    const warmth = !this.paused && this.musicWarmthActive ? Math.max(0, Math.min(1, this.musicWarmthLevel)) : 0;
+    const warmGain = 1 + 0.08 * warmth;
+    const dryTarget = silent ? 0 : Math.max(FLOOR, (this.paused ? base * 0.45 : base) * voiceDuck * warmGain);
     const wetDuck = this.paused ? 0.3 : this.acidTension && this.seq.theme.id === 'world_3' ? 0.65 : 1;
     const wetTarget = silent ? 0 : wetBase * wetDuck * voiceDuck;
     this.musicBus.gain.setTargetAtTime(dryTarget, now, 0.12);
@@ -943,14 +945,12 @@ export class SoundEngine {
     this.musicDelSend?.gain.setTargetAtTime(wetTarget, now, 0.12);
     const nyquist = Math.max(4000, this.ctx.sampleRate * 0.5 - 200);
     const openCutoff = Math.min(18000, nyquist);
-    const warmBase = this.musicWarmthActive
-      ? 4800 + (openCutoff - 4800) * Math.max(0, Math.min(1, this.musicWarmthLevel))
-      : openCutoff;
+    // I3: never muffle normal music at warmth 0; gently lift during world_3 acid dip and dry/track warmth when active.
     const cutoff = this.paused
       ? 700
       : this.acidTension && this.seq.theme.id === 'world_3'
-        ? 2400
-        : warmBase;
+        ? Math.min(openCutoff, 2400 + 800 * warmth)
+        : openCutoff;
     this.musicFilter.frequency.setTargetAtTime(cutoff, now, 0.15);
 
     // Bundled recording for this theme: it plays, and the synth only tracks chords for the SFX.

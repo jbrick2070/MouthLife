@@ -577,10 +577,15 @@ export class CabAudioController {
     return newlyCleaned;
   }
 
-  /** G5: Forwards one signature moment cue only while live. */
+  /** G5: Plays one distinct subtle cue for each signature moment only while live. */
   playMomentCue(kind: MomentKind): void {
     if (!this.live) return;
-    this.sound.playMomentCue?.(kind);
+    if (this.sound.playMomentCue) {
+      this.sound.playMomentCue(kind);
+      return;
+    }
+    const note = kind === 'cityWon' ? 7 : kind === 'zoneSeal' ? 5 : kind === 'dyeScan' ? 3 : 2;
+    this.sound.playGlassHarpNote?.(note);
   }
 
   /** I3: Opens/closes the music filter gently with Flow warmth (0 when not live). */

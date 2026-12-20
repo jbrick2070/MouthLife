@@ -1107,12 +1107,17 @@ let zipReadyWasShown = false;
 /** Quest VR comfort preferences (persisted via Quest prefixed storage) and controller haptics. */
 let comfortPrefs: QuestComfortPrefs = loadComfortPrefs();
 // G7: choose High automatically ONLY on non-touch Windows/Linux desktops when nothing is stored; never save unasked.
+let qualityIsAuto = false;
 if (!hasStoredComfortPrefs(pageStorage())) {
-  comfortPrefs.quality = autoQuality({
+  const auto = autoQuality({
     userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
     platform: typeof navigator !== 'undefined' ? navigator.platform : '',
     maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
   });
+  if (auto !== comfortPrefs.quality) {
+    comfortPrefs.quality = auto;
+    qualityIsAuto = true;
+  }
 }
 let stageLook: StageLook = resolveStageLook();
 const haptics = new QuestHaptics();
@@ -1826,10 +1831,12 @@ const overlay = new OverlayController({
   isInSanctuary: () => finaleSession.isInSanctuary,
   attachOverlayToActiveView: () => attachOverlayToActiveView(),
   startCityTransition: (cityId) => {
-    if (renderer.xr.isPresenting) {
+    const keepRush = cityId === stage.city?.cartridge.id && activeRunVariant === 'acidRush';
+    const nextVariant = keepRush ? 'acidRush' : 'normal';
+    if (renderer.xr.isPresenting && nextVariant === 'normal') {
       return cityTransition.start(cityId);
     }
-    showCity(cityId);
+    showCity(cityId, nextVariant);
     return false;
   },
   beginReplayFinale: (ending) => {
@@ -2249,12 +2256,13 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
     captionStrip.show(null);
   }
   if (comfortPrefs.quality !== prevQuality) {
+    qualityIsAuto = false;
     const g = graphicsForQuality(comfortPrefs.quality, cab.graphics.foveation);
     cab.graphics.detail = g.detail;
     cab.graphics.framebufferScale = g.framebufferScale;
   }
   cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
-  saveComfortPrefs(comfortPrefs);
+  saveComfortPrefs(qualityIsAuto ? { ...comfortPrefs, quality: 'standard' } : comfortPrefs);
   syncComfortControls();
   if (overlay.isOpen) attachOverlayToActiveView();
   panelClock = PANEL_REFRESH_SEC;
@@ -2805,9 +2813,9 @@ function syncCityPickerOptions(): void {
  * that fails to build leaves the last one, its fit and the picker as they were; a failed prewarm
  * after a good mount keeps the new city, its fit and the picker.
  */
-function showCity(id: string): void {
+function showCity(id: string, variant: 'normal' | 'acidRush' = 'normal'): void {
   const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
-  mountChoice(choice);
+  mountChoice(choice, variant);
 }
 
 let activeRunVariant: 'normal' | 'acidRush' = 'normal';

@@ -140,5 +140,20 @@ describe('G5: Four moments (bursts, shader patch count, haptics, audio cues)', (
     ctrl.setLive(true);
     ctrl.playMomentCue('zoneSeal');
     expect(cueSpy).toHaveBeenCalledWith('zoneSeal');
+
+    // Fallback path when SoundEngine has no playMomentCue: plays distinct glass-harp shimmer notes.
+    const harpSpy = vi.fn();
+    const fallbackSound: CabSound = { ...sound, playMomentCue: undefined, playGlassHarpNote: harpSpy };
+    const ctrl2 = new CabAudioController(fallbackSound);
+    ctrl2.attach(bus, session, 'ARCADE', 'world_1');
+    ctrl2.setLive(false);
+    ctrl2.playMomentCue('dyeScan');
+    expect(harpSpy).not.toHaveBeenCalled();
+    ctrl2.setLive(true);
+    ctrl2.playMomentCue('dyeScan');
+    ctrl2.playMomentCue('surge');
+    ctrl2.playMomentCue('zoneSeal');
+    ctrl2.playMomentCue('cityWon');
+    expect(harpSpy.mock.calls.map((c) => c[0])).toEqual([3, 2, 5, 7]);
   });
 });
