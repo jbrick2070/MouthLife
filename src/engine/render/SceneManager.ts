@@ -991,6 +991,7 @@ export class SceneManager {
 
       this.enamelMat.setCompanionOverride({
         active: true,
+        brushAlong: this.currentMode === 'BRUSH_ALONG',
         smoothness01: smooth01,
         fluorideGlow01: smooth01 >= 0.85 ? 0.14 : 0.04,
         acidStress01,
@@ -1033,6 +1034,10 @@ export class SceneManager {
       this.currentMode === 'BRUSH_ALONG' && !this.diveActive ? (params.pacer ?? null) : null;
     // Update the 3D toothbrush/floss rig first so its live contact point can drive the cutaway camera.
     this.pacerRig.update(frameDt, pacer, this.companionArch.teeth);
+    if (this.currentMode === 'BRUSH_ALONG') {
+      // The two Start cards have no active quadrant. A paused brush keeps its target.
+      this.enamelMat.setHighlightedTooth(params.activePacerQuadrant >= 0 ? this.pacerRig.activeCrownIndex : null, 0.78);
+    }
 
     this.entityBatch.update({
       dt: frameDt,
@@ -1069,7 +1074,11 @@ export class SceneManager {
         : 0
     );
     this.updateSunShadow(stageShown);
-    this.glow.strength = GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
+    // Brush-Along has its own close-up lighting. Bloom would brighten both the enamel and
+    // the bristles again and draw the whole mouth twice.
+    this.glow.strength = this.currentMode === 'BRUSH_ALONG'
+      ? 0
+      : GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
     this.glow.prepare(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

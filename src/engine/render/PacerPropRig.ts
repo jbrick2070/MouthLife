@@ -104,7 +104,9 @@ const PROP_MODEL_FRAG = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vec4 tex = texture2D(uMap, vUv);
-    vec3 base = tex.rgb;
+    // Tint the light plastic ocean blue, keeping the teal grip and the baked surface detail.
+    float plastic = smoothstep(0.22, 0.65, min(tex.r, min(tex.g, tex.b)));
+    vec3 base = tex.rgb * mix(vec3(1.0), vec3(0.014, 0.18, 0.62), plastic);
     vec3 N = normalize(vNormalW);
     if (!gl_FrontFacing) N = -N;
     if (uHasNormal > 0.5) {
@@ -128,7 +130,7 @@ const PROP_MODEL_FRAG = /* glsl */ `
     float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5);
     float spec = pow(max(dot(N, normalize(L + V)), 0.0), 36.0)
                + pow(max(dot(N, normalize(L2 + V)), 0.0), 36.0) * 0.38;
-    vec3 col = base * (0.48 + 0.62 * wrap + bounce * 0.45) + vec3(0.88, 0.98, 1.0) * (spec * 0.36 + rim * 0.22);
+    vec3 col = base * (0.36 + 0.74 * wrap + bounce * 0.45) + vec3(0.88, 0.98, 1.0) * (spec * 0.54 + rim * 0.16);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -186,6 +188,8 @@ export class PacerPropRig {
   readonly contactWorldPos = new THREE.Vector3(COMPANION_ARCH_ORIGIN.x, COMPANION_ARCH_ORIGIN.y + 1.5, COMPANION_ARCH_ORIGIN.z);
   /** True when contactWorldPos holds an active brushing or flossing point this frame. */
   hasContact = false;
+  /** Brush-Along target on the visible working jaw, matching the native coach. */
+  activeCrownIndex: number | null = null;
   /** Outward lip/cheek normal XZ at the active contact point (for floss oblique framing). */
   activeOutwardX = 0;
   activeOutwardZ = 1;
@@ -373,6 +377,7 @@ export class PacerPropRig {
     if (!state || state.stage === 'mouthwashBonus' || teeth.length < 14) {
       this.group.visible = false;
       this.hasContact = false;
+      this.activeCrownIndex = null;
       return;
     }
     this.group.visible = true;
@@ -436,6 +441,7 @@ export class PacerPropRig {
       crownProgress = from + sweep01(this.clockSec, 8) * (to - from);
     }
 
+    this.activeCrownIndex = Math.round(crownProgress);
     const distFromBack = isRightSide ? 13 - crownProgress : crownProgress;
     const i0 = clamp(Math.floor(crownProgress), 0, 13);
     const i1 = Math.min(13, i0 + 1);
@@ -526,6 +532,7 @@ export class PacerPropRig {
     const gumSign = isUpper ? 1 : -1;
     const rm = Boolean(state.reducedMotion);
     const pair = flossContactTeeth(state.flossContactIndex);
+    this.activeCrownIndex = state.flossStepIndex === 2 ? pair.a : pair.b;
     const a = this.frameAt(teeth, pair.a);
     const b = this.frameAt(teeth, pair.b);
 
@@ -535,8 +542,8 @@ export class PacerPropRig {
     this.pos.lerp(this.tmpPosB, 0.5);
     const halfH = (a.halfH + b.halfH) * 0.5;
 
-    // The camera follows the app's continuous motion through the gap (slide in, lean right, lean
-    // left and lift), not this pick's three steps. Along the arch is toward the right-hand tooth (b).
+    // The camera and the pick share the native slide, lean right, lean left and lift.
+    // Along the arch is toward the right-hand tooth (b).
     const alongX = this.tmpPosB.x - this.pos.x;
     const alongZ = this.tmpPosB.z - this.pos.z;
     const alongLen = Math.hypot(alongX, alongZ);
@@ -561,31 +568,23 @@ export class PacerPropRig {
       gapMotion
     );
 
-    // Gentle saw into the tight contact, then C-shape lean onto one wall and the other.
-    const lean = state.flossStepIndex === 1 ? -0.16 : state.flossStepIndex === 2 ? 0.16 : 0;
-    const saw = rm
-      ? 0
-      : state.flossStepIndex === 0
-        ? Math.sin(this.clockSec * 9) * 0.2
-        : Math.sin(this.clockSec * 5) * 0.06;
-    const depthIntoGap =
-      state.flossStepIndex === 0
-        ? -halfH * 0.35
-        : halfH * 0.16 + (rm ? 0 : Math.sin(this.clockSec * 4) * 0.12);
-
-    this.pos.addScaledVector(this.tangent, lean);
-    this.pos.addScaledVector(this.outward, saw);
-    this.pos.y += gumSign * depthIntoGap;
+    const contact = this.cameraContactLocal;
+    this.pos.set(
+      COMPANION_ARCH_ORIGIN.x + contact.x,
+      COMPANION_ARCH_ORIGIN.y + contact.y,
+      COMPANION_ARCH_ORIGIN.z + contact.z
+    );
     this.contactWorldPos.copy(this.pos);
 
-    // Strand (local +X) lies across the gap labio-lingually; bow/handle (local +Y) rises away from gum.
+    // Local X runs through the gap. Tilt the handle (local Y) along the row, toward
+    // the selected crown, keeping it orthogonal to the strand on both jaws.
     this.side.copy(this.outward);
-    this.tmpB.set(0, -gumSign, 0).addScaledVector(this.outward, 0.32).normalize();
+    const tilt = gapMotion.leanSide * 0.25;
+    this.tmpB.set(archDir.x * tilt, -gumSign, archDir.z * tilt);
     this.tmpB.addScaledVector(this.side, -this.tmpB.dot(this.side)).normalize();
     this.handleDir.crossVectors(this.side, this.tmpB).normalize();
     this.basis.makeBasis(this.side, this.tmpB, this.handleDir);
     this.floss.quaternion.setFromRotationMatrix(this.basis);
-    this.floss.rotateZ(lean * 1.4);
     this.floss.position.copy(this.pos);
   }
 

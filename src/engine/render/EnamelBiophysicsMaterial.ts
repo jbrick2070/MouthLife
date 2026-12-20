@@ -61,6 +61,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uGlobalSmoothnessOverride;
   uniform float uGlobalFluorideGlow;
   uniform float uAcidStress;
+  uniform bool uBrushAlong;
   uniform int uActiveQuadrant;
   // Opposite-jaw dimming in Brush-Along (1.0 = full clarity, ~0.38 = soft context ghost)
   uniform float uJawDim;
@@ -245,6 +246,13 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (fluorideSeal > 0.05) {
       float hexShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 5.2 + vWorldPos.z * 5.2 + uMotionTime * 2.1);
       cleanEnamel += vec3(0.08, 0.40, 0.36) * fluorideSeal * (0.40 + 0.65 * fresnel) * (0.72 + 0.28 * hexShimmer);
+    }
+
+    // At brushing distance, retain shade between crowns and leave headroom for wet highlights.
+    if (uBrushAlong) {
+      float face = smoothstep(0.10, 0.84, NdotV);
+      float pearl = dot(cleanEnamel, vec3(0.30, 0.50, 0.20));
+      cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.55) * (0.39 + 0.42 * face);
     }
 
     // Plaque & mature biofilm albedo: clearer local contrast between thin pellicle and thick fissure/margin biofilm
@@ -474,19 +482,33 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor += vec3(1.0, 0.84, 0.28) * (core * 1.1 + bevel * 0.45) * sealFlare;
     }
 
+    // Both jaws share tooth numbers. Only the working jaw gets the coach's mint and gold rim.
+    bool selectedCrown = (!uBrushAlong || uJawDim >= 0.999) && uHighlightedTooth > -0.5
+                      && vToothId > 0.5 && abs(vToothId - 1.0 - uHighlightedTooth) < 0.5;
+
     // 2-Minute Sink Brush-Along Quadrant Coaching Highlight (encoded in vVertColor.g: 0.1, 0.3, 0.5, 0.7)
     if (uActiveQuadrant >= 0) {
       int vertQuad = int(floor(vVertColor.g * 4.0 + 0.01));
-      if (vertQuad == uActiveQuadrant) {
+      // Floss can be on the right wall of the gap between the two front teeth.
+      if (vertQuad == uActiveQuadrant || (uBrushAlong && selectedCrown)) {
         float coachPulse = 0.55 + 0.45 * sin(uMotionTime * 5.0);
-        baseColor += vec3(0.10, 0.68, 0.75) * (0.18 + 0.18 * coachPulse);
+        vec3 cue = uBrushAlong ? vec3(0.10, 0.34, 0.40) : vec3(0.10, 0.68, 0.75);
+        baseColor += cue * (0.18 + 0.18 * coachPulse);
       } else {
         baseColor *= 0.76;
       }
     }
 
-    // Tapped / inspected Companion crown: soft pearlescent mint-gold rim light
-    if (uHighlightedTooth > -0.5 && vToothId > 0.5 && abs(vToothId - 1.0 - uHighlightedTooth) < 0.5) {
+    // Roll the brightest channel smoothly toward white, keeping the coach tint and the
+    // glints distinct. Apply before dimming the opposite jaw so both use the same exposure.
+    if (uBrushAlong) {
+      float peak = max(baseColor.r, max(baseColor.g, baseColor.b));
+      float excess = max(0.0, peak - 0.76);
+      float mapped = 0.76 + 0.24 * excess / (0.24 + excess);
+      baseColor *= mapped / max(0.76, peak);
+    }
+
+    if (selectedCrown) {
       // Tint the entire crown, then add a bright gold grazing-angle rim.
       float rim = pow(1.0 - NdotV, 1.65);
       vec3 mint = vec3(0.12, 0.84, 0.56);
@@ -562,6 +584,7 @@ export class EnamelBiophysicsMaterial {
         uGlobalSmoothnessOverride: { value: -1 },
         uGlobalFluorideGlow: { value: 0 },
         uAcidStress: { value: 0 },
+        uBrushAlong: { value: false },
         uActiveQuadrant: { value: -1 },
         uJawDim: { value: 1.0 },
         uHighlightedTooth: { value: -1 },
@@ -680,9 +703,11 @@ export class EnamelBiophysicsMaterial {
     smoothness01?: number;
     fluorideGlow01?: number;
     acidStress01?: number;
+    brushAlong?: boolean;
     activeQuadrant?: number;
   }): void {
     const u = this.material.uniforms;
+    u.uBrushAlong.value = params.active && !!params.brushAlong;
     if (params.active !== this.companionPaletteActive) {
       this.companionPaletteActive = params.active;
       const pal = params.active
