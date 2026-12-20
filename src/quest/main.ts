@@ -103,6 +103,7 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
+import { loadVrEntityModels, vrEntityModelsNow, vrEntityModelsSettled, vrEntityModelsTextures } from './stage/germLook';
 import {
   buildGhostGlove,
   coachEventFor,
@@ -2683,9 +2684,11 @@ function mountChoice(choice: (typeof CITIES)[number]): void {
     sealNoticeLeftSec = 2.8;
     panelClock = PANEL_REFRESH_SEC;
   });
-  city.bus.on('site:restored', () => {
+  city.bus.on('site:restored', (e) => {
     const ev = coachEventFor('site:restored');
     if (ev) vrCoach.see(ev);
+    const siteIdx = city.session.sites.findIndex((s) => s.id === e.siteId);
+    stage.onSiteRestored(siteIdx, e.pos.x, e.pos.z, renderNowSec, reducedMotion);
     if (renderer.xr.isPresenting) haptics.pulseSiteRestored();
   });
   city.bus.on('floss:sliced', ({ zipped }) => {
@@ -2830,6 +2833,15 @@ function startPrewarm(): void {
     });
     return;
   }
+  if (!vrEntityModelsSettled()) {
+    // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+    void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
+    });
+    return;
+  }
+  const entityModels = vrEntityModelsNow();
+  if (entityModels && !city.entityModels) stage.attachEntityModels(entityModels);
   if (!city.museumMode && !city.cabCitySettled) {
     // G1: load the 3D city kit before prewarm and detach drawn blocks so only quest-cab-city compiles.
     const hostId = city.cartridge.hostId;
@@ -2904,6 +2916,7 @@ function startPrewarm(): void {
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
+      ...vrEntityModelsTextures(),
     ],
     current,
   }).then(
@@ -5243,7 +5256,13 @@ if (TEST_HOOKS) {
       return out;
     },
     entitySpots(name: QuestFadeBatch) {
-      const inst = (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
+      const em = stage.city?.entityModels;
+      const inst =
+        em?.isActive && name === 'siteInst'
+          ? em.colonyMesh
+          : em?.isActive && name === 'sucroseInst'
+            ? em.sugarMesh
+            : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
       const out: { i: number; x: number; y: number; z: number; size: number; axis: number }[] = [];
       if (!inst?.isInstancedMesh || !inst.visible) return out;
       const m = new THREE.Matrix4();
@@ -5327,7 +5346,8 @@ if (TEST_HOOKS) {
       stage.city?.group.traverse((o) => {
         if (!(o as THREE.Mesh).isMesh) return;
         meshes++;
-        if (o.frustumCulled) culled++;
+        const isCulled = (o as THREE.BatchedMesh).isBatchedMesh ? (o as THREE.BatchedMesh).perObjectFrustumCulled : o.frustumCulled;
+        if (isCulled) culled++;
       });
       const self = [stage.mounds.mesh, ...stage.closeUp.meshes].filter((m) => m.frustumCulled).length;
       return { on: stage.culling, culled, meshes, selfCulled: self };
@@ -5515,6 +5535,17 @@ if (TEST_HOOKS) {
       // G3.3: fresh-clean bubbles share the mote point batch; hide only the bubble slots while keeping all motes drawn.
       if (name === 'g3Bubbles') {
         setBubblesHiddenForTest(stage.motes, on);
+        return;
+      }
+      // G4: mirror hideLayer('siteInst' | 'sucroseInst') to active G4 VR models so fadeBatchesAt5m tests them.
+      if (stage.city?.entityModels?.isActive && name === 'siteInst') {
+        stage.city.entityModels.hideColonyOverride = on;
+        stage.city.entityModels.colonyMesh.visible = !on;
+        return;
+      }
+      if (stage.city?.entityModels?.isActive && name === 'sucroseInst') {
+        stage.city.entityModels.hideSugarOverride = on;
+        stage.city.entityModels.sugarMesh.visible = !on;
         return;
       }
       // G4.3: colony light columns and binnacle goal needle layer toggles (for on/off picture checks).

@@ -40,6 +40,7 @@ import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
 import { skyTimeFor } from './skyLook';
+import { QuestEntityModels, type EntityModelFrame, type VrEntityModelSet } from './germLook';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
@@ -109,6 +110,8 @@ export interface MountedCity {
   ridges: THREE.Mesh | null;
   /** The 3D teeth and gums, once their file has loaded. */
   mouth: { arch: MouthArch; walls: THREE.BufferGeometry | null } | null;
+  /** G4: Meshy 3D germs, sugar, and colonies sharing one WebGL program. */
+  entityModels: QuestEntityModels | null;
   props: StreetProps | null;
   dispose(): void;
 }
@@ -242,6 +245,27 @@ export class QuestStage {
   /** The view's metres per unit as last drawn (the props' near fade reads it). */
   private lastMetresPerUnit = 1;
   private readonly propFrame: PropFrame = { nowSec: 0, eye: { x: 0, y: 0, z: 0 }, reducedMotion: false, grid: null as unknown as PropFrame['grid'], sealStartSec: [], metresPerUnit: 1 };
+  private readonly entityModelFrame: {
+    session: EntityModelFrame['session'];
+    eye: { x: number; z: number };
+    metresPerUnit: number;
+    nowSec: number;
+    dt: number;
+    inCab: boolean;
+    reducedMotion: boolean;
+    terrainY: EntityModelFrame['terrainY'];
+    entities: EntityModelFrame['entities'];
+  } = {
+    session: null as unknown as EntityModelFrame['session'],
+    eye: { x: 0, z: 0 },
+    metresPerUnit: 1,
+    nowSec: 0,
+    dt: 0,
+    inCab: false,
+    reducedMotion: false,
+    terrainY: () => 0,
+    entities: null as unknown as EntityModelFrame['entities'],
+  };
   /**
    * A 1x1 depth texture standing in for the sun's shadow map, which Q1 does not draw. The shaders
    * skip the lookup while uSunShadow.x is 0, but WebGL still requires a depth texture with
@@ -440,6 +464,25 @@ export class QuestStage {
     city.props = props;
     props.setCab(this.cabView, this.lastMetresPerUnit);
     return props;
+  }
+
+  /** G4: attaches the Meshy 3D germ/sugar/colony models onto the mounted city (one shared program). */
+  attachEntityModels(set: VrEntityModelSet): QuestEntityModels | null {
+    const city = this.mounted;
+    if (!city || city.entityModels) return city?.entityModels ?? null;
+    const sunHex = skyTimeFor(city.cartridge.hostId)?.sunHex ?? 0xfff1d6;
+    const sugarHex = (city.cartridge.palette as { sucroseHex?: number }).sucroseHex ?? 0xd8b4fe;
+    const em = new QuestEntityModels(set, sunHex, sugarHex);
+    this.entities.arcadeEntitiesGroup.add(em.group);
+    city.entityModels = em;
+    return em;
+  }
+
+  /** G4: triggers the 0.9 s helper wake stretch and bubble ring on `site:restored`. */
+  onSiteRestored(siteIdx: number, x: number, z: number, nowSec: number, reducedMotion: boolean): void {
+    const city = this.mounted;
+    if (!city?.entityModels) return;
+    city.entityModels.onSiteRestored(siteIdx, x, this.ground(x, z), z, nowSec, this.entities, reducedMotion);
   }
 
   /**
@@ -684,9 +727,18 @@ export class QuestStage {
       props: null,
       ridges,
       mouth: null,
+      entityModels: null,
       cabCity: null,
       cabCitySettled: museumMode,
       dispose: () => {
+        if (city.entityModels) {
+          city.entityModels.dispose();
+          city.entityModels = null;
+          const fx = this.entities as unknown as { mutansInst: THREE.InstancedMesh; sucroseInst: THREE.InstancedMesh; siteInst: THREE.InstancedMesh };
+          fx.mutansInst.visible = true;
+          fx.sucroseInst.visible = true;
+          fx.siteInst.visible = true;
+        }
         city.mouth?.arch.dispose();
         city.mouth?.walls?.dispose();
         city.mouth = null;
@@ -834,6 +886,20 @@ export class QuestStage {
     xf.reducedMotion = frame.reducedMotion;
     this.entities.update(xf);
     const ground = this.ground;
+    if (city.entityModels) {
+      const em = this.entityModelFrame;
+      em.session = session;
+      em.eye.x = frame.eye.x;
+      em.eye.z = frame.eye.z;
+      em.metresPerUnit = frame.metresPerUnit;
+      em.nowSec = nowSec;
+      em.dt = frameDt;
+      em.inCab = frame.view === 'cab';
+      em.reducedMotion = frame.reducedMotion;
+      em.terrainY = ground;
+      em.entities = this.entities;
+      city.entityModels.update(em);
+    }
     // The cab's close-up looks, over the batch's own update (rings, domes, the near fade's scale).
     const cf = this.closeUpFrame;
     cf.cab = frame.view === 'cab';

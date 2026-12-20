@@ -131,5 +131,24 @@ Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-
 | `vr_cab_lever` | `01a28bd0-cc4c-7487-817c-22860eef4faf` | a chunky glossy spacecraft scrub throttle T-bar lever on a round cyan collar and teal stalk, smooth pearly white ergonomic handle with subtle grip ridges and coral accent end-caps | `f57bc32b96a824cfe9cd2423cbc51861be41be36a57c41457e28867f4c2863d1` |
 | `vr_cab_stick` | `01a28bd0-cc46-7268-8917-6cf0968497c0` | a chunky glossy spacecraft control joystick with dark slate fluted stalk, bright cyan ring collar, smooth pearly white ergonomic dome grip knob with teal trim band | `822ac149bf783b1a046d9e34327e4659f934590800fb496984a5cafc45f1bd03` |
 
+### G4 entity models (`src/quest/assets/vr/`, 2026-12-17 Meshy 7.5 Pro, carried over per `NOTE-models.md` §1 & §3)
+
+Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-17\{germ,sugar,colony}\`, 30 credits each = 90 total). `vr_germ` (4,000 tris, 1024 maps) is copied from `src/assets/models/germ.*`; the three light copies (512 colour + tangent-space normal maps) are decimated and baked in Blender via `scripts/quest/bakeNormals.py` and packed with `scripts/quest/convertProps.mjs`.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_germ.mlp` | `01a28794-ef25-7589-b214-0bcd50cec502` | 4,000 | 117,984 | `d731f607a54e950c1541aa136a60eef06e4a53eba8187f9c24b70b606a54af13` |
+| `vr_germ.webp` | `01a28794-ef25-7589-b214-0bcd50cec502` | — | 180,404 | `3c86a89499bab6a5359bae2e76d2a29030896c55a7a6353a3ecccdc768f97909` |
+| `vr_germ_normal.webp` | `01a28794-ef25-7589-b214-0bcd50cec502` | — | 216,618 | `eeeb114208c0a97a49ff27ae23e3807d1dbe58f9f4fbec1b3c1579e51e091983` |
+| `vr_germ_light.mlp` | `01a28794-ef25-7589-b214-0bcd50cec502` | 900 | 25,960 | `71403cf28be0d2e44660dd1d1cc1994ba9e94b0159c9bf82b7845247012cec48` |
+| `vr_germ_light.webp` | `01a28794-ef25-7589-b214-0bcd50cec502` | — | 60,314 | `369c4418724f6913bc8851fc0b2b31ac0cf85dd0459faff1ea489d52bea7c34e` |
+| `vr_germ_light_normal.webp` | `01a28794-ef25-7589-b214-0bcd50cec502` | — | 63,734 | `1d0852395fae37def00e20427d8687e3cfb7ad37552a023c52b2ad7c6cf4caca` |
+| `vr_sugar_light.mlp` | `01a28794-ef2a-7590-9950-596e6883dd05` | 600 | 14,400 | `71f8bb8d7da8cf3092f777237987234b60820bd533976e98b8b519b0bccf3ba6` |
+| `vr_sugar_light.webp` | `01a28794-ef2a-7590-9950-596e6883dd05` | — | 64,830 | `5d255e1f0f549335ad19b72f927d1a8ee686158aa434422b6fdbb48d8bf6132f` |
+| `vr_sugar_light_normal.webp` | `01a28794-ef2a-7590-9950-596e6883dd05` | — | 36,570 | `1797299e6a65b57324f21755df1d376d67f0ed4deccc344fca23cae19c1a74b9` |
+| `vr_colony_light.mlp` | `01a28794-ef29-7244-b619-77f553c87179` | 500 | 13,080 | `8eeacce996cbc276de6b7a0132368dd1abb11e661a02f57f1dda353f572fc00b` |
+| `vr_colony_light.webp` | `01a28794-ef29-7244-b619-77f553c87179` | — | 27,978 | `36cabc6c39ad25ee984aa53ad6a7ab565bcb85e360348cee9e78f3a043771b0e` |
+| `vr_colony_light_normal.webp` | `01a28794-ef29-7244-b619-77f553c87179` | — | 32,522 | `817cf1e5ea3e64a0efcf8c86c74be7b81019b4a302d5eb7b2edb2473adf6267b` |
+
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.

@@ -94,6 +94,85 @@ export const TUNING = defineTuning({
     unit: 'strength',
     reason: 'Micro-relief normal perturbation strength on rubber cab parts.',
   },
+  // G4: Meshy 3D germs, sugar, and colonies (NOTE-models.md §3)
+  germModelScale: {
+    default: 0.82,
+    range: [0.5, 1.2],
+    unit: 'scale',
+    reason: 'Scale factor on vr_germ (radius 0.55 * 0.82 ≈ 0.45 play radius).',
+  },
+  germNearFadeGoneM: {
+    default: 1.3,
+    range: [0.5, 2.0],
+    unit: 'm',
+    reason: 'Flat distance in metres at which a germ model has completely faded out.',
+  },
+  germNearFadeWholeM: {
+    default: 2.2,
+    range: [1.4, 3.5],
+    unit: 'm',
+    reason: 'Flat distance in metres at which a germ model is fully opaque.',
+  },
+  germDetailInM: {
+    default: 5.0,
+    range: [2.0, 9.0],
+    unit: 'm',
+    reason: 'Distance in metres inside which up to 2 nearest germs switch to the 4,000-tri full copy.',
+  },
+  germDetailOutM: {
+    default: 6.0,
+    range: [2.5, 10.0],
+    unit: 'm',
+    reason: 'Hysteresis distance in metres outside which a full germ switches back to the light copy.',
+  },
+  germFaceYawDeg: {
+    default: 35,
+    range: [0, 60],
+    unit: 'deg',
+    reason: 'Maximum yaw toward the player eye so rolling wheel germs show their face.',
+  },
+  germHeadingRateDegS: {
+    default: 240,
+    range: [60, 720],
+    unit: 'deg/s',
+    reason: 'Maximum yaw smoothing rate for germ wheel heading.',
+  },
+  germMaxSpinRps: {
+    default: 1.5,
+    range: [0.5, 4.0],
+    unit: 'turns/s',
+    reason: 'Cap on drawn germ wheel spin to prevent tread flicker.',
+  },
+  germStunSquash: {
+    default: 0.85,
+    range: [0.6, 1.0],
+    unit: 'ratio',
+    reason: 'Vertical squash factor applied before roll when a germ is stunned.',
+  },
+  germStunLeanDeg: {
+    default: 12,
+    range: [0, 30],
+    unit: 'deg',
+    reason: 'Sideways lean angle for stunned germs.',
+  },
+  germRimStrength: {
+    default: 0.35,
+    range: [0, 1.0],
+    unit: 'strength',
+    reason: 'Rim highlight strength on G4 entity models.',
+  },
+  germBlinkEverySec: {
+    default: 3.2,
+    range: [1.0, 8.0],
+    unit: 's',
+    reason: 'Interval between calm one-germ-at-a-time blinks.',
+  },
+  germBlinkDurSec: {
+    default: 0.14,
+    range: [0.05, 0.35],
+    unit: 's',
+    reason: 'Duration of a single germ blink.',
+  },
   // A7: frame rate request
   targetFrameRateHz: {
     default: 72,
