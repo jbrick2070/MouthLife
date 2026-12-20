@@ -612,13 +612,25 @@ export class FinaleStardustGpu {
         const v = half ? THREE.DataUtils.fromHalfFloat((out as Uint16Array)[i]) : (out as Float32Array)[i];
         if (!Number.isFinite(v) || Math.abs(v) > STARDUST_SIM.maxRadius + 8) return false;
       }
-      // the draw shader, compiled now rather than on the show's first frame
+      // Render once into a 1x1 target so Three.js invokes WebGLProgram.onFirstUse() and onShaderError
+      // while stardustCompiling is still true (compile() alone defers link checks until first draw).
       const scene = new THREE.Scene();
+      const dot = new THREE.WebGLRenderTarget(1, 1);
+      const prevTarget = this.renderer.getRenderTarget();
+      const wasCulled = this.points.frustumCulled;
       this.points.visible = true;
+      this.points.frustumCulled = false;
       scene.add(this.points);
-      this.renderer.compile(scene, camera);
-      scene.remove(this.points);
-      this.points.visible = false;
+      try {
+        this.renderer.setRenderTarget(dot);
+        this.renderer.render(scene, camera);
+      } finally {
+        this.renderer.setRenderTarget(prevTarget);
+        scene.remove(this.points);
+        this.points.frustumCulled = wasCulled;
+        this.points.visible = false;
+        dot.dispose();
+      }
       this.reset(0);
       return true;
     } catch (err) {

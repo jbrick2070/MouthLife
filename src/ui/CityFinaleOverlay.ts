@@ -777,7 +777,7 @@ export class CityFinaleOverlay implements OverlayView {
     this.pausedAtMs = null;
     this.pageHidden = document.visibilityState === 'hidden';
     this.syncAway();
-    if (this.lead === 0) this.soundtrack.begin();
+    if (this.lead === 0 && this.pausedAtMs === null) this.soundtrack.begin();
     const frame = (): void => {
       this.raf = requestAnimationFrame(frame);
       this.tick();
@@ -896,7 +896,7 @@ export class CityFinaleOverlay implements OverlayView {
     }
     if (due.length) this.opts.onNotes(due);
     // the city's song starts with the show's own clock, after the opening flight's first part
-    if (this.lead > 0 && !this.soundtrack.begun && t >= 0) this.soundtrack.begin();
+    if (this.lead > 0 && !this.soundtrack.begun && this.pausedAtMs === null && t >= 0) this.soundtrack.begin();
     // it hands over to the ending's by the same clock, whichever songs are ready
     this.soundtrack.update(t);
     this.lastT = t;

@@ -313,66 +313,75 @@ export class StreetProps {
 export function* streetPropsSteps(cartridge: WorldCartridge, files: StreetPropFiles): Generator<void, StreetProps> {
   const out = new StreetProps();
   const { lamp, bulb, landmark } = files;
-  const anchors = skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth);
-  const scale = lampScale(lamp, bulb);
-  const rows = new Map<boolean, LampPart[]>([[false, []], [true, []]]);
-  const landmarks: THREE.Matrix4[] = [];
-  anchors.forEach((anchor, index) => {
-    if (landmark && streetLandmarkAt(index, cartridge.hostId, true)) {
-      landmarks.push(streetPropTransform(anchor, landmark.mesh, landmarkScale(landmark.mesh)));
-      return;
-    }
-    const transform = streetPropTransform(anchor, lamp, scale);
-    rows.get(anchor.mirrored)!.push(
-      { mesh: lamp, transform, bulb: -1 },
-      { mesh: bulb, transform, bulb: out.bulbs.length }
-    );
-    out.bulbs.push({ district: skylineDistrictIndex(cartridge.districts, anchor.x), step: skylinePropStep(index) });
-    out.bulbLevels.push(0);
-  });
+  let completed = false;
+  try {
+    const anchors = skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth);
+    const scale = lampScale(lamp, bulb);
+    const rows = new Map<boolean, LampPart[]>([[false, []], [true, []]]);
+    const landmarks: THREE.Matrix4[] = [];
+    anchors.forEach((anchor, index) => {
+      if (landmark && streetLandmarkAt(index, cartridge.hostId, true)) {
+        landmarks.push(streetPropTransform(anchor, landmark.mesh, landmarkScale(landmark.mesh)));
+        return;
+      }
+      const transform = streetPropTransform(anchor, lamp, scale);
+      rows.get(anchor.mirrored)!.push(
+        { mesh: lamp, transform, bulb: -1 },
+        { mesh: bulb, transform, bulb: out.bulbs.length }
+      );
+      out.bulbs.push({ district: skylineDistrictIndex(cartridge.districts, anchor.x), step: skylinePropStep(index) });
+      out.bulbLevels.push(0);
+    });
 
-  const lampLook = new THREE.ShaderMaterial({
-    defines: { BULBS: Math.max(1, out.bulbs.length) },
-    uniforms: {
-      uBulbs: { value: out.bulbLevels },
-      uBulbOff: { value: new THREE.Color(STREET_PROPS.bulbHex) },
-      uBulbGlow: { value: new THREE.Color(STREET_PROPS.bulbGlowHex).multiplyScalar(STREET_PROPS.bulbGlow) },
-    },
-    vertexShader: LAMP_VERT,
-    fragmentShader: LAMP_FRAG,
-    vertexColors: true,
-    toneMapped: false,
-    fog: false,
-  });
-  out.disposables.push(lampLook);
-  for (const parts of rows.values()) {
-    if (parts.length === 0) continue;
-    const geometry = yield* lampRowSteps(parts);
-    out.disposables.push(geometry);
-    out.group.add(new THREE.Mesh(geometry, lampLook));
-  }
-
-  if (landmark) {
-    const m = landmark.mesh;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
-    geometry.setAttribute('uv', new THREE.BufferAttribute(m.uvs ?? new Float32Array(m.vertexCount * 2), 2));
-    geometry.setIndex(new THREE.BufferAttribute(m.indices, 1));
-    geometry.boundingSphere = new THREE.Box3(new THREE.Vector3(...m.min), new THREE.Vector3(...m.max)).getBoundingSphere(new THREE.Sphere());
-    const look = new THREE.ShaderMaterial({
-      uniforms: { uPicture: { value: landmark.picture } },
-      vertexShader: LANDMARK_VERT,
-      fragmentShader: LANDMARK_FRAG,
+    const lampLook = new THREE.ShaderMaterial({
+      defines: { BULBS: Math.max(1, out.bulbs.length) },
+      uniforms: {
+        uBulbs: { value: out.bulbLevels },
+        uBulbOff: { value: new THREE.Color(STREET_PROPS.bulbHex) },
+        uBulbGlow: { value: new THREE.Color(STREET_PROPS.bulbGlowHex).multiplyScalar(STREET_PROPS.bulbGlow) },
+      },
+      vertexShader: LAMP_VERT,
+      fragmentShader: LAMP_FRAG,
+      vertexColors: true,
       toneMapped: false,
       fog: false,
     });
-    out.disposables.push(geometry, look, landmark.picture);
-    for (const transform of landmarks) {
-      const mesh = new THREE.Mesh(geometry, look);
-      transform.decompose(mesh.position, mesh.quaternion, mesh.scale);
-      out.group.add(mesh);
+    out.disposables.push(lampLook);
+    for (const parts of rows.values()) {
+      if (parts.length === 0) continue;
+      const geometry = yield* lampRowSteps(parts);
+      out.disposables.push(geometry);
+      out.group.add(new THREE.Mesh(geometry, lampLook));
+    }
+
+    if (landmark) {
+      const m = landmark.mesh;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+      geometry.setAttribute('uv', new THREE.BufferAttribute(m.uvs ?? new Float32Array(m.vertexCount * 2), 2));
+      geometry.setIndex(new THREE.BufferAttribute(m.indices, 1));
+      geometry.boundingSphere = new THREE.Box3(new THREE.Vector3(...m.min), new THREE.Vector3(...m.max)).getBoundingSphere(new THREE.Sphere());
+      const look = new THREE.ShaderMaterial({
+        uniforms: { uPicture: { value: landmark.picture } },
+        vertexShader: LANDMARK_VERT,
+        fragmentShader: LANDMARK_FRAG,
+        toneMapped: false,
+        fog: false,
+      });
+      out.disposables.push(geometry, look, landmark.picture);
+      for (const transform of landmarks) {
+        const mesh = new THREE.Mesh(geometry, look);
+        transform.decompose(mesh.position, mesh.quaternion, mesh.scale);
+        out.group.add(mesh);
+      }
+    }
+    completed = true;
+    return out;
+  } finally {
+    if (!completed) {
+      if (landmark && !out.disposables.includes(landmark.picture)) landmark.picture.dispose();
+      out.dispose();
     }
   }
-  return out;
 }

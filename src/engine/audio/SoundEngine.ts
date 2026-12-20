@@ -392,10 +392,12 @@ export class SoundEngine {
     // Still inside the tap that got us here, which is what iOS needs to let the decks play later.
     this.trackDeck?.unlock();
     if (this.isContextSuspendedOrInterrupted(this.ctx)) {
-      this.ctx
-        .resume()
-        .then(() => this.applyPlaybackState())
-        .catch(() => {});
+      if (!this.hidden) {
+        this.ctx
+          .resume()
+          .then(() => this.applyPlaybackState())
+          .catch(() => {});
+      }
     } else {
       this.applyPlaybackState();
     }

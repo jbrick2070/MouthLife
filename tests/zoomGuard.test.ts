@@ -366,7 +366,7 @@ describe('zoom guard (a phone must never be left zoomed in on the game)', () => 
   const subject = (selector: string) => selector.split(/[\s>+~]+/).pop() ?? selector;
 
   it('gives everything that scrolls its own no-zoom rule (an iPhone forgets the page rule inside a scroller)', () => {
-    const rules = [...cssRules('src/styles/main.css'), ...cssRules('src/styles/tutorial.css')];
+    const rules = [...cssRules('src/styles/main.css'), ...cssRules('src/styles/tutorial.css'), ...cssRules('src/styles/controls.css')];
     const scrollers = new Set<string>();
     const guarded = new Set<string>();
     for (const rule of rules) {
@@ -374,7 +374,7 @@ describe('zoom guard (a phone must never be left zoomed in on the game)', () => 
       // "pan-y" and "pan-x pan-y" scroll and do not pinch; "none" does neither
       if (/touch-action\s*:\s*(pan-x pan-y|pan-y|pan-x|none)\s*;/.test(rule.body)) rule.selectors.forEach((s) => guarded.add(subject(s)));
     }
-    expect([...scrollers].sort()).toEqual(['.city-strip', '.cosmic-beat-copy', '.cosmic-card', '.duo-stage-panel', '.hub-bottom-deck', '.modal-sheet', '.report-scroll-body', '.tutorial-sheet']);
+    expect([...scrollers].sort()).toEqual(['.city-strip', '.controls-body', '.controls-list', '.cosmic-beat-copy', '.cosmic-card', '.duo-stage-panel', '.hub-bottom-deck', '.modal-sheet', '.report-scroll-body', '.tutorial-sheet']);
     for (const s of scrollers) expect(guarded.has(s), `${s} scrolls and has no touch-action of its own`).toBe(true);
     // nothing in the user interface code makes a scroller with an inline style
     for (const file of ['CompanionHubOverlay', 'TelemetryHudOverlay', 'BrushAlongOverlay', 'CosmicIntroOverlay', 'MissionReportOverlay', 'CityFinaleOverlay', 'TutorialOverlay', 'privacyNotice', 'parentGate', 'brushIntroCard', 'graphicsFailureCard', 'duo/DuoBrushOverview', 'duo/DuoStagePanel', 'duo/DuoScreenHost']) {

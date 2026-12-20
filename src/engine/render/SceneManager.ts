@@ -514,14 +514,16 @@ export class SceneManager {
     const material = createStageSurface(this.enamelMat.material);
     if (!material) return;
     const stand = new THREE.Mesh(new THREE.BufferGeometry(), material);
-    if (await this.warmed(stand)) this.stageSurface = material;
+    const ok = await this.warmed(stand);
+    stand.geometry.dispose();
+    if (ok && this.graphicsState === 'ready') this.stageSurface = material;
     else material.dispose();
   }
 
   /** `warmObject` for something the game can do without: false too when it goes wrong. */
   private async warmed(object: THREE.Object3D): Promise<boolean> {
     try {
-      return await warmObject(this.renderer, this.scene, this.camera, object);
+      return await warmObject(this.renderer, this.scene, this.camera, object, () => this.graphicsState === 'ready');
     } catch (error) {
       console.warn('models: could not be made ready; the usual shapes are used', error);
       return false;
@@ -541,7 +543,7 @@ export class SceneManager {
         this.spriteModels = null;
         return;
       }
-      if (await this.warmed(models.group)) this.entityBatch.setSpriteModels(models);
+      if ((await this.warmed(models.group)) && this.graphicsState === 'ready') this.entityBatch.setSpriteModels(models);
       else models.dispose();
     });
   }
@@ -738,6 +740,10 @@ export class SceneManager {
       this.citySkyline.group.removeFromParent();
       this.citySkyline = null;
       releaseCityKit();
+    }
+    if (this.diveActive && !SceneManager.showsStage(mode)) {
+      this.diveActive = false;
+      this.diveOnComplete = null;
     }
     this.hubInsetTimer = 0;
     this.canvas.classList.toggle('arcade-backdrop', SceneManager.showsStage(mode));

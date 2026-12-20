@@ -875,12 +875,13 @@ export class SaveSystem {
     const stampsBefore = this.currentSave.totalBrushStamps;
     const revisionBefore = this.currentSave.saveRevision;
     const generationBefore = this.generation;
+    const lineageBefore = eraseIdOf(this.currentSave);
     this.currentSave = mutatedSave;
     // Another tab may have saved since this one last looked: merge its progress in first.
     this.absorbStoredSave(nowEpochMs);
     const next = this.currentSave;
-    // Enforce monotonic totalBrushStamps invariant (an erase in another tab starts a new count)
-    if (this.generation === generationBefore) {
+    // Enforce monotonic totalBrushStamps invariant (an erase in another tab starts a new count, even if generation key could not be written)
+    if (this.generation === generationBefore && eraseIdOf(next) === lineageBefore) {
       next.totalBrushStamps = Math.max(stampsBefore, Math.floor(next.totalBrushStamps));
     }
     next.saveRevision =

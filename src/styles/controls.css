@@ -37,6 +37,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  touch-action: pan-x pan-y;
   padding: 0.5rem 1rem 0.75rem;
 }
 
@@ -420,6 +421,7 @@
   padding: 0;
   max-height: 16rem;
   overflow-y: auto;
+  touch-action: pan-x pan-y;
 }
 
 .controls-custom-line {

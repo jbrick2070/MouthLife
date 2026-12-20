@@ -1014,7 +1014,7 @@ class GlowStreaks {
       for (const name of ['position', 'aTail', 'color', 'aStyle']) {
         const attr = this.geo.getAttribute(name) as THREE.BufferAttribute;
         attr.clearUpdateRanges();
-        attr.addUpdateRange(0, Math.max(1, this.count * 6) * attr.itemSize);
+        attr.addUpdateRange(0, Math.max(1, this.count * 4) * attr.itemSize);
         attr.needsUpdate = true;
       }
     }

@@ -46,6 +46,7 @@ export class DuoScreenHost {
     appEl.appendChild(this.panelRoot);
 
     this.unsubSplit = this.foldMonitor.onSplitChanged((split) => {
+      this.stagePanel.releaseHeldControls();
       this.applySplitLayout(split);
       this.onSplitRelease();
       this.sceneMgr.handleResize();
@@ -105,6 +106,7 @@ export class DuoScreenHost {
 
   private mountKind(kind: 'none' | 'brush' | 'stage'): void {
     if (this.mountedKind === kind) return;
+    if (this.mountedKind === 'stage') this.stagePanel.releaseHeldControls();
     this.mountedKind = kind;
     this.panelRoot.innerHTML = '';
     if (kind === 'brush') {

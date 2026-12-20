@@ -77,50 +77,56 @@ export function* stageCityModelsSteps(
   windowSteps: readonly THREE.Vector4[]
 ): Generator<void, StageCityModels> {
   const out = new StageCityModels();
-  const looks = new Map<number, THREE.ShaderMaterial>();
-  const lookOf = (district: number): THREE.ShaderMaterial => {
-    let look = looks.get(district);
-    if (!look) {
-      look = createStageCityMaterial(kit.picture, windowSteps[district]);
-      looks.set(district, look);
-      out.disposables.push(look);
+  let completed = false;
+  try {
+    const looks = new Map<number, THREE.ShaderMaterial>();
+    const lookOf = (district: number): THREE.ShaderMaterial => {
+      let look = looks.get(district);
+      if (!look) {
+        look = createStageCityMaterial(kit.picture, windowSteps[district]);
+        looks.set(district, look);
+        out.disposables.push(look);
+      }
+      return look;
+    };
+    const standing: ModelInstance[][] = cartridge.districts.map(() => []);
+    for (const p of plan.placements) {
+      const model = kit.models.get(p.model);
+      if (!model) continue;
+      const usesFull = full || !!p.fullCopyOnly;
+      const mesh = usesFull ? model.near : model.far;
+      const [x, foot, z] = modelWorldPosition(p, cartridge.worldWidth);
+      // a light copy that stops short of its foot (a bridge's piers) is lowered to touch it
+      const y = usesFull ? foot : foot - stageGroundingDrop(mesh.min[1], p.size);
+      const turnDeg = p.turnDeg ?? 0;
+      const district = skylineDistrictIndex(cartridge.districts, x);
+      const motion = p.group ? art.motions[p.group - 1] : undefined;
+      if (!motion) {
+        standing[district].push({ mesh, transform: modelTransform({ x, y, z, size: p.size, turnDeg, leanDeg: plan.leanDeg }) });
+        continue;
+      }
+      // A model that moves keeps its own node, built round its foot so it slides or rocks there.
+      const atFoot = modelTransform({ x: 0, y: 0, z: 0, size: p.size, turnDeg, leanDeg: plan.leanDeg });
+      const geometry = yield* mergeModelsSteps([{ mesh, transform: atFoot }]);
+      if (!geometry) continue;
+      out.disposables.push(geometry);
+      const node = new THREE.Group();
+      node.position.set(x, y, z);
+      node.add(new THREE.Mesh(geometry, lookOf(district)));
+      out.group.add(node);
+      out.movers.push({ node, restX: x, motion });
     }
-    return look;
-  };
-  const standing: ModelInstance[][] = cartridge.districts.map(() => []);
-  for (const p of plan.placements) {
-    const model = kit.models.get(p.model);
-    if (!model) continue;
-    const usesFull = full || !!p.fullCopyOnly;
-    const mesh = usesFull ? model.near : model.far;
-    const [x, foot, z] = modelWorldPosition(p, cartridge.worldWidth);
-    // a light copy that stops short of its foot (a bridge's piers) is lowered to touch it
-    const y = usesFull ? foot : foot - stageGroundingDrop(mesh.min[1], p.size);
-    const turnDeg = p.turnDeg ?? 0;
-    const district = skylineDistrictIndex(cartridge.districts, x);
-    const motion = p.group ? art.motions[p.group - 1] : undefined;
-    if (!motion) {
-      standing[district].push({ mesh, transform: modelTransform({ x, y, z, size: p.size, turnDeg, leanDeg: plan.leanDeg }) });
-      continue;
+    for (let district = 0; district < standing.length; district++) {
+      const geometry = yield* mergeModelsSteps(standing[district]);
+      if (!geometry) continue;
+      out.disposables.push(geometry);
+      out.group.add(new THREE.Mesh(geometry, lookOf(district)));
     }
-    // A model that moves keeps its own node, built round its foot so it slides or rocks there.
-    const atFoot = modelTransform({ x: 0, y: 0, z: 0, size: p.size, turnDeg, leanDeg: plan.leanDeg });
-    const geometry = yield* mergeModelsSteps([{ mesh, transform: atFoot }]);
-    if (!geometry) continue;
-    out.disposables.push(geometry);
-    const node = new THREE.Group();
-    node.position.set(x, y, z);
-    node.add(new THREE.Mesh(geometry, lookOf(district)));
-    out.group.add(node);
-    out.movers.push({ node, restX: x, motion });
+    completed = true;
+    return out;
+  } finally {
+    if (!completed) out.dispose();
   }
-  for (let district = 0; district < standing.length; district++) {
-    const geometry = yield* mergeModelsSteps(standing[district]);
-    if (!geometry) continue;
-    out.disposables.push(geometry);
-    out.group.add(new THREE.Mesh(geometry, lookOf(district)));
-  }
-  return out;
 }
 
 /** What the stage's city needs from outside; the tests give their own. */
@@ -159,17 +165,24 @@ async function drawOnceOffScreen(
     if ((node as THREE.Mesh).isMesh) meshes.push(node as THREE.Mesh);
   });
   const dot = new THREE.WebGLRenderTarget(1, 1);
-  for (const mesh of meshes) {
-    await afterNextFrame();
-    if (!wanted()) break;
-    const before = renderer.getRenderTarget();
-    mesh.frustumCulled = false;
-    renderer.setRenderTarget(dot);
-    renderer.render(mesh, camera);
-    renderer.setRenderTarget(before);
-    mesh.frustumCulled = true;
+  try {
+    for (const mesh of meshes) {
+      await afterNextFrame();
+      if (!wanted()) break;
+      const before = renderer.getRenderTarget();
+      const wasCulled = mesh.frustumCulled;
+      mesh.frustumCulled = false;
+      try {
+        renderer.setRenderTarget(dot);
+        renderer.render(mesh, camera);
+      } finally {
+        renderer.setRenderTarget(before);
+        mesh.frustumCulled = wasCulled;
+      }
+    }
+  } finally {
+    dot.dispose();
   }
-  dot.dispose();
 }
 
 export class CityStageSkyline {

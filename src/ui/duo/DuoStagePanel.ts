@@ -206,6 +206,7 @@ export class DuoStagePanel {
   private readonly flossRing: HTMLButtonElement;
   private readonly releaseFloss: () => void;
   private renderedCartridgeId = '';
+  private renderedLanguage = '';
   private districtCardEls: Array<{ card: HTMLElement; pctEl: HTMLElement }> = [];
 
   constructor(private readonly input: InputManager) {
@@ -275,8 +276,10 @@ export class DuoStagePanel {
     leftHanded: boolean
   ): void {
     const cartridge = session.cartridge;
-    if (this.renderedCartridgeId !== cartridge.id) {
+    const currentLang = uiTranslator.getLanguage();
+    if (this.renderedCartridgeId !== cartridge.id || this.renderedLanguage !== currentLang) {
       this.renderedCartridgeId = cartridge.id;
+      this.renderedLanguage = currentLang;
       this.rebuildDistrictCards(session);
     }
 
@@ -329,6 +332,10 @@ export class DuoStagePanel {
     ctx.scale(dpr, dpr);
     drawStageMap(ctx, cssW, cssH, session);
     ctx.restore();
+  }
+
+  releaseHeldControls(): void {
+    this.releaseFloss();
   }
 
   dispose(): void {

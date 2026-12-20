@@ -27,14 +27,34 @@ const SHIP: Finish = { glow: 0.24, normalStrength: 1.25, roughness: 0.16, clearC
 const TOY: Finish = { glow: 0.28, normalStrength: 1.2, roughness: 0.22, clearCoat: 0.6, clearCoatRoughness: 0.08 };
 
 async function loadOne(mesh: string, picture: string, detail: string, finish: Finish): Promise<{ geometry: THREE.BufferGeometry; material: THREE.ShaderMaterial }> {
-  const [bytes, colour, normal] = await Promise.all([fetchModelBytes(mesh), fetchModelTexture(picture, 'colour'), fetchModelTexture(detail, 'normal')]);
-  const data = decodeMesh(new Uint8Array(bytes), mesh);
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
-  geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
-  geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs ?? new Float32Array(data.vertexCount * 2), 2));
-  geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
-  return { geometry, material: createSpriteMaterial({ ...finish, colour, normal }) };
+  const [bytesRes, colourRes, normalRes] = await Promise.allSettled([
+    fetchModelBytes(mesh),
+    fetchModelTexture(picture, 'colour'),
+    fetchModelTexture(detail, 'normal'),
+  ]);
+  if (bytesRes.status !== 'fulfilled' || colourRes.status !== 'fulfilled' || normalRes.status !== 'fulfilled') {
+    if (colourRes.status === 'fulfilled') colourRes.value.dispose();
+    if (normalRes.status === 'fulfilled') normalRes.value.dispose();
+    if (bytesRes.status === 'rejected') throw bytesRes.reason;
+    if (colourRes.status === 'rejected') throw colourRes.reason;
+    throw (normalRes as PromiseRejectedResult).reason;
+  }
+  const bytes = bytesRes.value;
+  const colour = colourRes.value;
+  const normal = normalRes.value;
+  try {
+    const data = decodeMesh(new Uint8Array(bytes), mesh);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(data.normals, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(data.uvs ?? new Float32Array(data.vertexCount * 2), 2));
+    geometry.setIndex(new THREE.BufferAttribute(data.indices, 1));
+    return { geometry, material: createSpriteMaterial({ ...finish, colour, normal }) };
+  } catch (err) {
+    colour.dispose();
+    normal.dispose();
+    throw err;
+  }
 }
 
 /** A thin ring of light with eight small spikes, leaning round each sugar crystal (`sucrose_orbit_ring`). */
@@ -135,12 +155,25 @@ export class SpriteModels {
   /** The four models, or null when a file is missing or unreadable (the built-up shapes stay). */
   static async load(): Promise<SpriteModels | null> {
     try {
-      const [ship, germ, sugar, colony] = await Promise.all([
+      const results = await Promise.allSettled([
         loadOne(hydraMeshUrl, hydraPictureUrl, hydraDetailUrl, SHIP),
         loadOne(germMeshUrl, germPictureUrl, germDetailUrl, TOY),
         loadOne(sugarMeshUrl, sugarPictureUrl, sugarDetailUrl, TOY),
         loadOne(colonyMeshUrl, colonyPictureUrl, colonyDetailUrl, TOY),
       ]);
+      const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+      if (failed) {
+        for (const r of results) {
+          if (r.status === 'fulfilled') {
+            r.value.geometry.dispose();
+            const uniforms = r.value.material.uniforms as Record<string, THREE.IUniform> | undefined;
+            for (const u of Object.values(uniforms ?? {})) if (u.value instanceof THREE.Texture) u.value.dispose();
+            r.value.material.dispose();
+          }
+        }
+        throw failed.reason;
+      }
+      const [ship, germ, sugar, colony] = results.map((r) => (r as PromiseFulfilledResult<Awaited<ReturnType<typeof loadOne>>>).value);
       const models = new SpriteModels({ ship, germ, sugar, colony });
       shipInMemory = ship;
       return models;
@@ -157,15 +190,14 @@ export class SpriteModels {
 
   dispose(): void {
     if (shipInMemory?.geometry === this.ship.geometry) shipInMemory = null;
-    this.group.traverse((node) => {
-      const mesh = node as THREE.Mesh;
-      if (!mesh.isMesh) return;
+    const meshes: THREE.Mesh[] = [this.ship, this.core, this.germs, this.sugars, this.sugarRings, this.colonies];
+    for (const mesh of meshes) {
       mesh.geometry.dispose();
       const material = mesh.material as THREE.Material;
       const uniforms = (material as THREE.ShaderMaterial).uniforms as Record<string, THREE.IUniform> | undefined;
       for (const u of Object.values(uniforms ?? {})) if (u.value instanceof THREE.Texture) u.value.dispose();
       material.dispose();
       if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
-    });
+    }
   }
 }
