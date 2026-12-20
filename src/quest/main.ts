@@ -55,6 +55,7 @@ import { CityWayfinder, createRouteResultScratch } from './nav/wayfinding';
 import { zoneIndexAt } from '../ui/hudHelpers';
 import { startView, ViewSwitch } from './cockpit/viewSwitch';
 import {
+  hasStoredComfortPrefs,
   loadComfortPrefs,
   loadFinaleViewMode,
   sanitizeSeatHeightM,
@@ -233,7 +234,7 @@ import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { applyTuneSearch, TUNING, tuningSnapshot, type TuningValues } from './tuning';
-import { beginXrSession, graphicsForQuality, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
+import { autoQuality, beginXrSession, graphicsForQuality, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
   describeError,
@@ -1105,6 +1106,14 @@ let zipReadyWasShown = false;
 
 /** Quest VR comfort preferences (persisted via Quest prefixed storage) and controller haptics. */
 let comfortPrefs: QuestComfortPrefs = loadComfortPrefs();
+// G7: choose High automatically ONLY on non-touch Windows/Linux desktops when nothing is stored; never save unasked.
+if (!hasStoredComfortPrefs(pageStorage())) {
+  comfortPrefs.quality = autoQuality({
+    userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+    platform: typeof navigator !== 'undefined' ? navigator.platform : '',
+    maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
+  });
+}
 let stageLook: StageLook = resolveStageLook();
 const haptics = new QuestHaptics();
 haptics.enabled = comfortPrefs.haptics;

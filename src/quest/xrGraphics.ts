@@ -10,9 +10,30 @@
 
 import { TUNING } from './tuning';
 
-/** The framebuffer scales offered: full, and a little under for fill rate. */
+/** The framebuffer scales offered: full, and a little under for fill rate (High uses TUNING.highScale). */
 export const FRAMEBUFFER_SCALES = [1, 0.9] as const;
-export type FramebufferScale = (typeof FRAMEBUFFER_SCALES)[number];
+export type FramebufferScale = (typeof FRAMEBUFFER_SCALES)[number] | number;
+
+/**
+ * G7: Picks the starting Quality tier when nothing is stored yet.
+ * Returns `'high'` ONLY for a non-touch Windows or Linux desktop browser with none of
+ * Android, Oculus, Quest, or Pico in its UA; macOS, empty, unknown, or touch returns `'standard'`.
+ */
+export function autoQuality(env: {
+  readonly userAgent?: string;
+  readonly platform?: string;
+  readonly maxTouchPoints?: number;
+}): 'standard' | 'high' {
+  const ua = env.userAgent ?? '';
+  const platform = env.platform ?? '';
+  const touch = env.maxTouchPoints ?? 0;
+  if (!ua || touch > 0) return 'standard';
+  if (/android|oculus|quest|pico|mac os|macintosh|darwin|iphone|ipad/i.test(ua)) return 'standard';
+  if (/mac|win32/i.test(platform) && /mac/i.test(platform)) return 'standard';
+  const desktopWin = /\bWindows\b/i.test(ua);
+  const desktopLinux = /\bLinux\b/i.test(ua);
+  return desktopWin || desktopLinux ? 'high' : 'standard';
+}
 
 export interface QuestGraphics {
   /** Fixed foveation, 0 (none) to 1 (high); 1 is the Quest default for this app. */

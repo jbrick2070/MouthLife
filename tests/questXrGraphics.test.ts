@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { WebXRManager } from 'three/src/renderers/webxr/WebXRManager.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { beginXrSession, DEFAULT_GRAPHICS, nextDetail, nextFramebufferScale, pickFrameRate, requestTargetFrameRate, type QuestGraphics } from '../src/quest/xrGraphics';
+import { autoQuality, beginXrSession, DEFAULT_GRAPHICS, graphicsForQuality, nextDetail, nextFramebufferScale, pickFrameRate, requestTargetFrameRate, type QuestGraphics } from '../src/quest/xrGraphics';
+import { hasStoredComfortPrefs, saveComfortPrefs, DEFAULT_COMFORT_PREFS } from '../src/quest/comfortPrefs';
+import { memoryStorage } from '../src/quest/save';
 
 // Quest slice Q3b: the graphics settings reach the XR manager at session start. Through three.js's own
 // WebXRManager (r174) with a mocked session and layer: the layer is built with the framebuffer scale we
@@ -100,6 +102,30 @@ describe('graphics settings at session start', () => {
     await beginXrSession(xr, fakeSession(), DEFAULT_GRAPHICS);
     expect(FakeLayer.made[0].init.framebufferScaleFactor).toBe(1);
     expect(FakeLayer.made[0].layer.fixedFoveation).toBe(1);
+  });
+
+  it('G7: autoQuality selects high only on non-touch Windows or Linux desktops and detects stored prefs', () => {
+    const cases: Array<{ name: string; env: { userAgent?: string; platform?: string; maxTouchPoints?: number }; want: 'standard' | 'high' }> = [
+      { name: 'Meta Quest 3 browser', env: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Quest 3) OculusBrowser/35.0 Mobile VR Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 }, want: 'standard' },
+      { name: 'Pico browser', env: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64; Pico 4) AppleWebKit/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 }, want: 'standard' },
+      { name: 'Windows desktop', env: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 0 }, want: 'high' },
+      { name: 'Linux desktop', env: { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36', platform: 'Linux x86_64', maxTouchPoints: 0 }, want: 'high' },
+      { name: 'Windows touch laptop', env: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0.0.0 Safari/537.36', platform: 'Win32', maxTouchPoints: 10 }, want: 'standard' },
+      { name: 'macOS desktop', env: { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/131.0.0.0', platform: 'MacIntel', maxTouchPoints: 0 }, want: 'standard' },
+      { name: 'Android phone', env: { userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) Chrome/131.0.0.0 Mobile', platform: 'Linux armv8l', maxTouchPoints: 5 }, want: 'standard' },
+      { name: 'empty', env: { userAgent: '', platform: '', maxTouchPoints: 0 }, want: 'standard' },
+    ];
+    for (const c of cases) {
+      expect(autoQuality(c.env), c.name).toBe(c.want);
+    }
+    expect(graphicsForQuality('high').framebufferScale).toBe(1.2);
+    expect(graphicsForQuality('standard').framebufferScale).toBe(1);
+
+    const store = memoryStorage();
+    expect(hasStoredComfortPrefs(store)).toBe(false);
+    expect(hasStoredComfortPrefs(null)).toBe(false);
+    saveComfortPrefs({ ...DEFAULT_COMFORT_PREFS, quality: 'standard' }, store);
+    expect(hasStoredComfortPrefs(store)).toBe(true);
   });
 
   it('a scale set after the session starts is too late for its layer (why the order matters)', async () => {

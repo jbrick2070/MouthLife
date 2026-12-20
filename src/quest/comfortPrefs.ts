@@ -149,6 +149,16 @@ export function sanitizeComfortPrefs(raw: unknown): QuestComfortPrefs {
   };
 }
 
+/** G7: True when the player has explicitly saved comfort prefs under Quest prefixed storage. */
+export function hasStoredComfortPrefs(base: StorageLike | null = pageStorage()): boolean {
+  if (!base) return false;
+  try {
+    return prefixedStorage(base).getItem(COMFORT_PREFS_SUBKEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function loadComfortPrefs(base: StorageLike | null = pageStorage()): QuestComfortPrefs {
   const store = prefixedStorage(base ?? memoryStorage());
   try {
