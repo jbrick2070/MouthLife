@@ -1511,8 +1511,8 @@ let prevTableHandTipBtn: TableHandButtonId | null = null;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
-const prologueLeftHandScratch = { pos: { x: 0, y: 0, z: 0 }, grabHeld: false };
-const prologueRightHandScratch = { pos: { x: 0, y: 0, z: 0 }, grabHeld: false };
+const prologueLeftHandScratch = { pos: { x: 0, y: 0, z: 0 }, held: false };
+const prologueRightHandScratch = { pos: { x: 0, y: 0, z: 0 }, held: false };
 const prologueStepCtxScratch: { -readonly [K in keyof Parameters<PrologueWorld['step']>[0]]: Parameters<PrologueWorld['step']>[0][K] } = {
   dt: 0,
   presenting: false,
@@ -1549,12 +1549,33 @@ let recenterCount = 0;
 let activeSession: XRSession | null = null;
 let attachedRefSpace: XRReferenceSpace | null = null;
 
+/** The prewarm under way or last finished: its number, what it came to, and whether it was for a session. */
+const PREWARM_DEADLINE_MS = 12_000;
+const prewarmRun = {
+  gen: 0,
+  state: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed',
+  presenting: false,
+  timer: null as ReturnType<typeof setTimeout> | null,
+};
+function clearPrewarmTimer(): void {
+  if (prewarmRun.timer !== null) {
+    clearTimeout(prewarmRun.timer);
+    prewarmRun.timer = null;
+  }
+}
+function setWarmState(gen: number, next: typeof prewarmRun.state): void {
+  if (gen !== prewarmRun.gen) return;
+  if (next !== 'running') clearPrewarmTimer();
+  prewarmRun.state = next;
+  syncPause();
+}
+
 function syncPause(): void {
   // An ending is watched, not played: it runs on while the controllers are down.
   const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
   const settingsPaused = overlay.isSettingsPaused;
   const paused = systemPaused || settingsPaused || homeWorld.isActive || prologueWorld.isActive;
-  clock.setPaused(paused);
+  clock.setPaused(paused || prewarmRun.state === 'running');
   finaleSession.setPaused(paused);
   if (paused) {
     placedSound.releaseAll();
@@ -1615,6 +1636,9 @@ function onReferenceSpaceReset(): void {
     finaleNeedsRecenter = true;
     return;
   }
+  homeNeedsRecenter = homeWorld.isActive;
+  prologueNeedsRecenter = prologueWorld.isActive;
+  if (homeWorld.isActive || prologueWorld.isActive) return;
   if (viewSwitch.view === 'cab') {
     cab.needsCalib = true;
     cab.eyeY = null;
@@ -2062,7 +2086,7 @@ const prologueWorld = new PrologueWorld({
       // Save write failure must never trap the player in the prologue.
     }
     prologueWorld.exit();
-    openHome(false);
+    openHome();
   },
   pulseUiTap: () => {
     haptics.pulseUiTap();
@@ -2072,7 +2096,7 @@ const prologueWorld = new PrologueWorld({
 });
 function openPrologue(): boolean {
   clearPendingWinBreath();
-  if (finaleSession.isActive) finaleSession.exit();
+  if (finaleSession.stage !== 'idle') finaleSession.exit();
   if (homeWorld.isActive) homeWorld.exit();
   tableHandBar.setVisible(false);
   const ok = prologueWorld.begin();
@@ -2086,7 +2110,7 @@ function openPrologue(): boolean {
 }
 function openHome(unfinished = hasUnfinishedRun()): boolean {
   clearPendingWinBreath();
-  if (finaleSession.isActive) finaleSession.exit();
+  if (finaleSession.stage !== 'idle') finaleSession.exit();
   if (prologueWorld.isActive) prologueWorld.exit();
   tableHandBar.setVisible(false);
   const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
@@ -2232,11 +2256,7 @@ function currentStand(): Vec3 {
  */
 function applyRig(): void {
   if (viewSwitch.view === 'cab') return;
-  if (finaleSession.isActive) {
-    finaleSession.withGameplayRig(poseTableRig);
-    return;
-  }
-  poseTableRig();
+  placeSession.withGameplayRig(placeSession.holder ?? 'gameplay', poseTableRig);
 }
 
 function poseTableRig(): void {
@@ -2444,7 +2464,7 @@ victorySecondaryBtn?.addEventListener('click', () => {
 });
 
 function applyView(view: View, fromSwitch: boolean): void {
-  finaleSession.withGameplayRig(() => putView(view, fromSwitch));
+  placeSession.withGameplayRig(placeSession.holder ?? 'gameplay', () => putView(view, fromSwitch));
 }
 
 function putView(view: View, fromSwitch: boolean): void {
@@ -2570,6 +2590,7 @@ renderer.xr.addEventListener('sessionend', () => syncVictoryBar());
 // The browser can take the GPU away (memory pressure, a driver reset). three.js stops drawing and
 // rebuilds on restore; the page says what is happening and the loop carries on afterwards.
 canvas.addEventListener('webglcontextlost', () => {
+  clearPrewarmTimer();
   if (state.contextLost) return;
   state.statusBeforeLoss = state.lastStatusEnglish;
   statusLine.textContent = vrT(GRAPHICS_PAUSED);
@@ -2793,6 +2814,8 @@ async function startSession(mode: QuestMode): Promise<void> {
       }
       attachReferenceSpace(renderer.xr.getReferenceSpace());
       life.onSessionReady();
+      homeNeedsRecenter = homeWorld.isActive;
+      prologueNeedsRecenter = prologueWorld.isActive;
       syncControllerPresence(started);
       if (!enteredVrOnce) {
         enteredVrOnce = true;
@@ -2830,7 +2853,6 @@ async function startSession(mode: QuestMode): Promise<void> {
 }
 
 function onSessionEnd(ended?: XRSession): void {
-  clearPendingWinBreath();
   if (ended && activeSession && ended !== activeSession) return;
   const hadError = state.lastError !== null;
   activeSession = null;
@@ -3140,9 +3162,6 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   startPrewarm();
 }
 
-/** The prewarm under way or last finished: its number, what it came to, and whether it was for a session. */
-const prewarmRun = { gen: 0, state: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed', presenting: false };
-
 /**
  * G1.1: compiles every program the mounted city will need and uploads its textures, against the camera
  * that draws it now (the XR camera in a session), so no first view or first effect compiles or uploads
@@ -3155,8 +3174,12 @@ function startPrewarm(): void {
   if (!city || state.contextLost) return;
   const gen = ++prewarmRun.gen;
   const presenting = renderer.xr.isPresenting;
-  prewarmRun.state = 'running';
   prewarmRun.presenting = presenting;
+  clearPrewarmTimer();
+  prewarmRun.timer = setTimeout(() => {
+    setWarmState(gen, 'failed');
+  }, PREWARM_DEADLINE_MS);
+  setWarmState(gen, 'running');
   // G3.2: the street props are part of what is compiled, so the prop files are decoded first (once for
   // the page); a city mounted before they were gets its props now. A newer prewarm or another city
   // makes this wait stale: that one waits on the same files.
@@ -3170,7 +3193,7 @@ function startPrewarm(): void {
           if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm();
         },
         (err) => {
-          if (gen === prewarmRun.gen) prewarmRun.state = 'failed';
+          setWarmState(gen, 'failed');
           report(err);
         },
       );
@@ -3201,7 +3224,7 @@ function startPrewarm(): void {
           startPrewarm();
         },
         (err) => {
-          if (gen === prewarmRun.gen) prewarmRun.state = 'failed';
+          setWarmState(gen, 'failed');
           report(err);
         },
       );
@@ -3320,10 +3343,10 @@ function startPrewarm(): void {
     current,
   }).then(
     (result) => {
-      if (gen === prewarmRun.gen) prewarmRun.state = result;
+      setWarmState(gen, result);
     },
     (err) => {
-      if (gen === prewarmRun.gen) prewarmRun.state = 'failed';
+      setWarmState(gen, 'failed');
       report(err);
     },
   );
@@ -3733,7 +3756,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
   if (cabAudio.isLive) cabAudio.pumpFrame();
   // G5: count down the 0.8 s calm still breath on the frame clock so pause / system menu suspends it cleanly.
-  if (pendingWinReport && !overlay.isOpen && !(presenting && life.isAway) && !homeWorld.isActive && !prologueWorld.isActive) {
+  if (pendingWinReport && !overlay.isOpen && !life.isAway && !homeWorld.isActive && !prologueWorld.isActive) {
     pendingWinBreathLeftSec -= rawDt;
     if (pendingWinBreathLeftSec <= 0) {
       const report = pendingWinReport;
@@ -4496,7 +4519,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prevTableHandSelect = false;
       prevTableHandTipBtn = null;
     } else if (prologueWorld.isActive) {
-      if (prologueNeedsRecenter && pads.viewer) {
+      if (prologueNeedsRecenter && pads.viewer && !life.isAway) {
         prologueWorld.recenter(pads.viewer);
         prologueNeedsRecenter = false;
       }
@@ -4509,26 +4532,26 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         prologueLeftHandScratch.pos.x = routed.hands.left.palm.position.x;
         prologueLeftHandScratch.pos.y = routed.hands.left.palm.position.y;
         prologueLeftHandScratch.pos.z = routed.hands.left.palm.position.z;
-        prologueLeftHandScratch.grabHeld = routed.hands.left.grabbing || routed.hands.left.pinching;
+        prologueLeftHandScratch.held = routed.hands.left.grabbing || routed.hands.left.pinching;
         leftHand = prologueLeftHandScratch;
       } else if (routed.grips.drive) {
         prologueLeftHandScratch.pos.x = routed.grips.drive.position.x;
         prologueLeftHandScratch.pos.y = routed.grips.drive.position.y;
         prologueLeftHandScratch.pos.z = routed.grips.drive.position.z;
-        prologueLeftHandScratch.grabHeld = buttonDown(routed.drive, XR_BUTTON.squeeze) || buttonDown(routed.drive, XR_BUTTON.trigger);
+        prologueLeftHandScratch.held = buttonDown(routed.drive, XR_BUTTON.squeeze) || buttonDown(routed.drive, XR_BUTTON.trigger);
         leftHand = prologueLeftHandScratch;
       }
       if (routed.hands.right.tracked) {
         prologueRightHandScratch.pos.x = routed.hands.right.palm.position.x;
         prologueRightHandScratch.pos.y = routed.hands.right.palm.position.y;
         prologueRightHandScratch.pos.z = routed.hands.right.palm.position.z;
-        prologueRightHandScratch.grabHeld = routed.hands.right.grabbing || routed.hands.right.pinching;
+        prologueRightHandScratch.held = routed.hands.right.grabbing || routed.hands.right.pinching;
         rightHand = prologueRightHandScratch;
       } else if (routed.grips.tool) {
         prologueRightHandScratch.pos.x = routed.grips.tool.position.x;
         prologueRightHandScratch.pos.y = routed.grips.tool.position.y;
         prologueRightHandScratch.pos.z = routed.grips.tool.position.z;
-        prologueRightHandScratch.grabHeld = buttonDown(routed.tool, XR_BUTTON.squeeze) || buttonDown(routed.tool, XR_BUTTON.trigger);
+        prologueRightHandScratch.held = buttonDown(routed.tool, XR_BUTTON.squeeze) || buttonDown(routed.tool, XR_BUTTON.trigger);
         rightHand = prologueRightHandScratch;
       }
       prologueStepCtxScratch.dt = rawDt;
@@ -4549,7 +4572,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prevTableHandSelect = false;
       prevTableHandTipBtn = null;
     } else if (homeWorld.isActive) {
-      if (homeNeedsRecenter && pads.viewer) {
+      if (homeNeedsRecenter && pads.viewer && !life.isAway) {
         homeWorld.recenter(pads.viewer);
         homeNeedsRecenter = false;
       }
@@ -4633,13 +4656,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     // Handle place-to-place handoffs triggered inside step() (e.g. Prologue -> Home or Home -> Prologue)
     // so the newly active place owns this frame's render and gameplay never clobbers its borrowed rig.
     if (prologueWorld.isActive && !prologueOwnsRender) {
-      if (prologueNeedsRecenter && pads.viewer) {
+      if (prologueNeedsRecenter && pads.viewer && !life.isAway) {
         prologueWorld.recenter(pads.viewer);
         prologueNeedsRecenter = false;
       }
       prologueOwnsRender = true;
     } else if (homeWorld.isActive && !homeOwnsRender) {
-      if (homeNeedsRecenter && pads.viewer) {
+      if (homeNeedsRecenter && pads.viewer && !life.isAway) {
         homeWorld.recenter(pads.viewer);
         homeNeedsRecenter = false;
       }

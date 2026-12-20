@@ -18,7 +18,7 @@ import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels
 import type { OverlayCard } from '../panel/OverlayCard';
 import { VICTORY_SHOW_DELAY_SEC } from '../panel/victoryModel';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
-import { compileAndWait } from '../stage/prewarm';
+import { compileAndWait, instancedStandIn, materialTextures, textureReady } from '../stage/prewarm';
 import {
   ENDING_RIDE_RATE,
   endingRideT,
@@ -285,6 +285,8 @@ export class FinaleSession {
 
     try {
       const scene = new THREE.Scene();
+      scene.add(new THREE.DirectionalLight(0xffffff, 0));
+      scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 0));
       const plaques = new FinalePlaques(Math.max(0, this.worldIndex), this.finishes, this.deps.renderer.capabilities.getMaxAnisotropy());
       scene.add(plaques.hudMesh, plaques.veilMesh, this.seat);
       this.scene = scene;
@@ -334,7 +336,10 @@ export class FinaleSession {
           root.traverse((o) => {
             const m = o as THREE.Mesh;
             if (m.isMesh && m.geometry && m.material) {
-              const standIn = new THREE.Mesh(m.geometry, m.material);
+              const standIn =
+                m instanceof THREE.InstancedMesh && !Array.isArray(m.material)
+                  ? instancedStandIn(m.geometry, m.material, Boolean(m.instanceColor))
+                  : new THREE.Mesh(m.geometry, m.material);
               standIn.frustumCulled = false;
               warmupGroup.add(standIn);
             }
@@ -347,6 +352,12 @@ export class FinaleSession {
           compileAndWait(this.deps.renderer, warmupGroup, cam, scene, isCurrent),
         ]).then(() => {
           warmupGroup.clear();
+          if (!isCurrent() || typeof this.deps.renderer.initTexture !== 'function') return;
+          for (const texture of materialTextures(scene)) {
+            if (textureReady(texture)) {
+              this.deps.renderer.initTexture(texture);
+            }
+          }
         });
       });
 
@@ -377,7 +388,7 @@ export class FinaleSession {
     const allPlans = FINALE_HOST_IDS.map((id) => cityArtForHost(id)?.finale).filter(
       (p): p is NonNullable<typeof p> => Boolean(p),
     );
-    const rm = this.forceRideMode ? false : this.deps.isReducedMotion();
+    const rm = !this.forceRideMode && (this.deps.isReducedMotion() || this.deps.isPassthrough());
     // With the real room showing, the world must not rush past it: the still views only.
     const viewMode = this.forceRideMode ? 'ride' : this.deps.isPassthrough() ? 'lookouts' : loadFinaleViewMode(rm);
     const atTop = this.finishes.length >= CAMPAIGN_PIECES && this.finishes.every((f) => f !== 'empty');
@@ -496,7 +507,7 @@ export class FinaleSession {
     // 1. Curtain countdown & async shader compile (frozen while paused).
     if (this.stage === 'curtain') {
       if (!this.paused) this.curtainLeftSec -= Math.max(0, ctx.dt);
-      if (this.curtainLeftSec <= 0 && this.compileDone) {
+      if (!this.paused && this.curtainLeftSec <= 0 && this.compileDone) {
         if (this.compileFailed || this.kind === 'none' || this.kind === 'pulp') {
           this.enterSanctuaryStage();
         } else {
@@ -539,6 +550,9 @@ export class FinaleSession {
 
     // 2. Act A — Playing the 30 s City Finale or 72 s Grand Ending.
     if (this.stage === 'playing' && this.director) {
+      if (!this.forceRideMode) {
+        this.director.setReducedMotion(this.deps.isReducedMotion() || this.deps.isPassthrough());
+      }
       if (away) {
         this.director.suspend();
         this.handPinchSeenReleased = false;
@@ -660,7 +674,7 @@ export class FinaleSession {
   /** One frame of a flight: the cockpit and the world both hang from the seat taken at the start. */
   private stepRide(ctx: FinaleStepContext, f: FinaleFrameOut, ride: RideWorld): void {
     if (!this.paused && this.pinnedFlightSec === null) this.rideClock += Math.min(FINALE_MAX_DT_SEC, Math.max(0, ctx.dt));
-    const reduced = this.deps.isReducedMotion();
+    const reduced = this.deps.isReducedMotion() || this.deps.isPassthrough();
     const ending = f.part === 'ending';
     const t = ending ? endingRideT(f.partT) : f.partT;
     ride.step(t, this.rideClock, f.rideT, t, reduced);

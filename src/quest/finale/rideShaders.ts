@@ -301,7 +301,7 @@ export const SPARK_VERT = /* glsl */ `
         float go = (1.0 - exp(-2.6 * age)) / 2.6;
         p += aGo * go;
         p.y -= 1.5 * age * age * 0.5;
-        level = min(1.0, f * 14.0) * pow(1.0 - f, 1.3) * (0.8 + 0.2 * sin(uTime * 21.0 + aLife.w * 60.0));
+        level = min(1.0, f * 14.0) * pow(1.0 - f, 1.3) * (0.8 + 0.2 * sin(uTime * 12.0 + aLife.w * 60.0));
         vColor = mix(aColorA, aColorB, smoothstep(0.15, 0.75, f));
         size *= 1.0 - 0.45 * f;
       }

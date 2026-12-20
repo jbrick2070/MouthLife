@@ -114,6 +114,29 @@ describe('the zip blink', () => {
     expect(rest.filter((f) => f.arrived)).toHaveLength(0);
     expect(rest.every((f) => f.level === 0)).toBe(true);
   });
+
+  it('#13: repeated floss zips every 20 sim steps never interrupt opening (< 3 Hz)', () => {
+    const motion = new CabMotion();
+    const pos = { x: 10, z: 10 };
+    motion.place(pos);
+    const closes: number[] = [];
+    let prevPhase = motion.phase;
+    let t = 0;
+    for (let i = 0; i < 180; i++) {
+      const dt = 1 / 72;
+      const zipping = i === 0 || i === 1 || i === 24 || i === 25 || i === 48 || i === 49;
+      const cur = { x: pos.x + (i > 24 ? 2 : 0), z: pos.z };
+      motion.onStep({ before: cur, after: cur, commanded: { x: 0, z: 0 }, zipping, bumpedBy: null, dt: QUEST_FIXED_DT });
+      motion.frame(dt, cur);
+      if (prevPhase !== 'closing' && motion.phase === 'closing') closes.push(t);
+      prevPhase = motion.phase;
+      t += dt;
+    }
+    expect(closes.length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < closes.length; i++) {
+      expect(closes[i] - closes[i - 1]).toBeGreaterThan(1 / 3);
+    }
+  });
 });
 
 describe('the knock-back blink', () => {

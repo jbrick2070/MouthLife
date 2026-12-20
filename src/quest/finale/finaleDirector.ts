@@ -430,7 +430,7 @@ export class FinaleDirector {
     const heldDt = this.paused ? 0 : Math.min(FINALE_MAX_DT_SEC, Math.max(0, rawDt));
 
     // X toggles the flight and the still views (disabled under Reduce Motion).
-    if (!this.paused && !this.reducedMotion && input.xHeld && !this.prevXHeld) {
+    if (!this.paused && !this.reducedMotion && this.blinkPhase === 'idle' && input.xHeld && !this.prevXHeld) {
       this.viewMode = this.viewMode === 'lookouts' ? 'ride' : 'lookouts';
       // Choosing the still views starts them; turning back to the flight mid-show joins it behind a blink.
       this.waiting = false;

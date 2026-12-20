@@ -182,9 +182,11 @@ export class CabMotion {
         break;
       case 'opening':
         this.level = Math.max(0, this.level - dt / BLINK_OPEN_SEC);
-        this.seat.x = probe.x;
-        this.seat.z = probe.z;
-        if (this.level <= 0) this.phase = 'open';
+        if (this.reason === null) {
+          this.seat.x = probe.x;
+          this.seat.z = probe.z;
+        }
+        if (this.level <= 0) this.phase = this.reason === null ? 'open' : 'closing';
         break;
       default:
         this.seat.x = probe.x;
@@ -212,7 +214,7 @@ export class CabMotion {
   private close(reason: BlinkReason): void {
     this.reason = reason;
     this.resolved = false;
-    if (this.phase === 'open' || this.phase === 'opening') this.phase = 'closing';
+    if (this.phase === 'open') this.phase = 'closing';
   }
 }
 

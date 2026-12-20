@@ -55,6 +55,7 @@ const allTextures: THREE.Texture[] = [];
 
 function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number): THREE.Texture {
   const t = new THREE.Texture(bmp);
+  t.addEventListener('dispose', () => bmp.close());
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.flipY = false;
   t.wrapS = THREE.ClampToEdgeWrapping;
@@ -97,6 +98,13 @@ export function vrEntityModelsTextures(): readonly THREE.Texture[] {
   return allTextures;
 }
 
+async function settleBatch<T extends readonly unknown[] | []>(
+  jobs: T,
+): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
+  await Promise.allSettled(jobs);
+  return Promise.all(jobs);
+}
+
 /** Loads all four G4 dual-texture models once; never rejects (falls back cleanly on error). */
 export function loadVrEntityModels(maxAnisotropy = 1): Promise<VrEntityModelSet | null> {
   if (loading) return loading;
@@ -115,7 +123,7 @@ export function loadVrEntityModels(maxAnisotropy = 1): Promise<VrEntityModelSet 
         colMesh,
         colCol,
         colNor,
-      ] = await Promise.all([
+      ] = await settleBatch([
         fetchMlp(vrGermUrl),
         fetchImage(vrGermTexUrl, true, maxAnisotropy),
         fetchImage(vrGermNormUrl, false, maxAnisotropy),
@@ -763,6 +771,7 @@ export class QuestEntityModels {
     this.disposed = true;
     this.group.parent?.remove(this.group);
     for (const mesh of [this.germNearMesh, this.germLightMesh, this.sugarMesh, this.colonyMesh]) {
+      mesh.dispose();
       mesh.geometry.dispose();
     }
     for (const mat of this.materials) mat.dispose();

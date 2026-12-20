@@ -166,6 +166,7 @@ async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Text
       colorSpaceConversion: 'none',
     });
     const tex = new THREE.Texture(bitmap);
+    tex.addEventListener('dispose', () => bitmap.close());
     tex.colorSpace = THREE.SRGBColorSpace;
     // glTF UVs run v down from the top row of the image.
     tex.flipY = false;

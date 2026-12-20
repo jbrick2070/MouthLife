@@ -3,6 +3,7 @@
 
 import * as THREE from 'three';
 import { MOLAR_FINISH_COLORS, type MolarFinish } from '../../config/cityFinale';
+import { fivePointStarShape } from '../cockpit/fivePointStar';
 import type { StorageLike } from '../../engine/persistence/SaveSystem';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { formatRunTime, gradeDisplay } from '../panel/victoryModel';
@@ -96,7 +97,12 @@ export function buildShelf(save: MouthLifeSaveV2, times: ShelfTimesMap = {}): Sh
 
 /** Builds one InstancedMesh for the 5 campaign shelf stars (default fog:true matches prewarm basic instanced program). */
 export function createShelfStars(entries: readonly ShelfEntry[], spacingM = 0.16): THREE.InstancedMesh {
-  const geo = new THREE.OctahedronGeometry(0.026, 0);
+  const geo = new THREE.ExtrudeGeometry(fivePointStarShape(0.026, 0.012), {
+    depth: 0.006,
+    bevelEnabled: false,
+    steps: 1,
+  });
+  geo.translate(0, 0, -0.003);
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, entries.length));
   mesh.name = 'quest-home-shelf-stars';

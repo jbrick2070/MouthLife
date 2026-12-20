@@ -59,4 +59,12 @@ describe('J2: Flash-rate guard (< 3 Hz, repeat >= 0.334 s)', () => {
     }
     expect(blinkCount).toBeGreaterThan(0);
   });
+
+  it('#12: keeps SPARK_VERT twinkle modulation strictly below 3 Hz', () => {
+    const src = readFileSync(join(process.cwd(), 'src/quest/finale/rideShaders.ts'), 'utf8');
+    const match = src.match(/sin\(uTime\s*\*\s*([0-9.]+)\s*\+\s*aLife\.w\s*\*\s*60\.0\)/);
+    expect(match).not.toBeNull();
+    const omega = Number(match![1]);
+    expect((2 * Math.PI) / omega).toBeGreaterThanOrEqual(MIN_REPEAT_SEC);
+  });
 });

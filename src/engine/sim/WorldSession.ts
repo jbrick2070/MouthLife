@@ -119,6 +119,7 @@ export class WorldSession {
   private prevProbeZ = 16;
   private prevProbeY = 1.0;
   private simProbePos: Vec2 | null = null;
+  private readonly interpolatedProbe: Vec2 = { x: 0, z: 0 };
   private simProbeY = 0;
   private framesSinceStep = 0;
   probeZip: ProbeZipState | null = null;
@@ -402,7 +403,9 @@ export class WorldSession {
     const a = Math.max(0, alpha);
     this.simProbePos = this.probePos;
     this.simProbeY = this.probeY;
-    this.probePos = { x: this.prevProbeX + dx * a, z: this.prevProbeZ + dz * a };
+    this.interpolatedProbe.x = this.prevProbeX + dx * a;
+    this.interpolatedProbe.z = this.prevProbeZ + dz * a;
+    this.probePos = this.interpolatedProbe;
     this.probeY = this.prevProbeY + (this.probeY - this.prevProbeY) * a;
   }
 

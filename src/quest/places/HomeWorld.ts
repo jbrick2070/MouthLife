@@ -94,6 +94,7 @@ async function fetchPropPair(mlpUrl: string, webpUrl: string, maxAniso: number):
   if (tRes.ok && typeof createImageBitmap === 'function') {
     const bmp = await createImageBitmap(await tRes.blob());
     color = new THREE.Texture(bmp);
+    color.addEventListener('dispose', () => bmp.close());
     color.colorSpace = THREE.SRGBColorSpace;
     color.flipY = false;
     color.wrapS = THREE.ClampToEdgeWrapping;
@@ -108,11 +109,18 @@ async function fetchPropPair(mlpUrl: string, webpUrl: string, maxAniso: number):
   return { mesh, color };
 }
 
+async function settleBatch<T extends readonly unknown[] | []>(
+  jobs: T,
+): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
+  await Promise.allSettled(jobs);
+  return Promise.all(jobs);
+}
+
 function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
   homePropsLoading = (async () => {
     try {
-      const [window, bench, lamp, plant, shelf] = await Promise.all([
+      const [window, bench, lamp, plant, shelf] = await settleBatch([
         fetchPropPair(vrHomeWindowUrl, vrHomeWindowTexUrl, maxAniso),
         fetchPropPair(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
         fetchPropPair(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
@@ -122,7 +130,7 @@ function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
       homePropsSet = { window, bench, lamp, plant, shelf };
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
-      homePropsSet = null;
+      disposeHomePropTextures();
       homePropsLoading = null;
     }
     return homePropsSet;
@@ -278,6 +286,21 @@ export class HomeWorld {
   private stickCooldown = 0;
   private stickArmed = true;
 
+  private selectForRush(i: number): boolean {
+    const changed = this.selectedIdx !== i;
+    this.selectedIdx = i;
+    if (!changed || !this.deps.onAcidRush || !canPlayAcidRush(this.pins[i].worldId, this.deps.getSave().worlds)) {
+      return false;
+    }
+    this.prevTouchPin = i;
+    this.prevSelect = true;
+    this.prevConfirm = true;
+    this.acidRushConfirm = false;
+    this.infoPainted = false;
+    this.paintCards();
+    return true;
+  }
+
   /** Prevents a button, trigger, pinch, or stick held while a card or system menu closes from acting on the next frame. */
   guardInput(): void {
     this.prevSelect = true;
@@ -308,7 +331,7 @@ export class HomeWorld {
   private lastInfoScore = 0;
   private lastInfoFinish: MolarFinish = 'empty';
   private lastInfoRushMode = false;
-  private lastInfoRushBest = '';
+  private lastInfoRushBest: RushBestsMap[string] | undefined;
   private acidRushConfirm = false;
   private infoPainted = false;
 
@@ -322,7 +345,7 @@ export class HomeWorld {
   private readonly tmpInstScale = new THREE.Vector3(1, 1, 1);
   private readonly tmpColor = new THREE.Color();
   private worldPinsScratch: Array<HomePin & { pos: { x: number; y: number; z: number } }> = [];
-  private lastEarthScaleKey = '';
+  private lastEarthScaleKey = -1;
 
   constructor(private readonly deps: HomeWorldDeps) {
     this.anchorGroup.name = 'quest-home-root';
@@ -420,6 +443,9 @@ export class HomeWorld {
     this.hoveredBtn = null;
     this.acidRushConfirm = false;
 
+    this.anchorGroup.traverse((node) => {
+      if (node instanceof THREE.InstancedMesh) node.dispose();
+    });
     this.anchorGroup.clear();
     this.globePivot.clear();
     this.roomGroup.clear();
@@ -427,7 +453,7 @@ export class HomeWorld {
     this.earthPinInst = null;
     this.earthPinIndices = [];
     this.specialPinMeshes = [];
-    this.lastEarthScaleKey = '';
+    this.lastEarthScaleKey = -1;
 
     const radius = TUNING.homeGlobeRadiusM.value;
     this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.homeGlobeDistM.value);
@@ -704,7 +730,7 @@ export class HomeWorld {
     if (!this.touchArmed) {
       if (touchedPinIdx < 0) this.touchArmed = true;
     } else if (touchedPinIdx >= 0 && touchedPinIdx !== this.prevTouchPin) {
-      this.selectedIdx = touchedPinIdx;
+      if (this.selectForRush(touchedPinIdx)) return true;
       this.prevTouchPin = touchedPinIdx;
       if (ctx.presenting) this.deps.pulseUiTap();
       this.deps.onTravel(this.pins[touchedPinIdx].worldId);
@@ -725,7 +751,7 @@ export class HomeWorld {
         return true;
       }
       if (hoveredPin >= 0) {
-        this.selectedIdx = hoveredPin;
+        if (this.selectForRush(hoveredPin)) return true;
         if (ctx.presenting) this.deps.pulseUiTap();
         this.deps.onTravel(this.pins[hoveredPin].worldId);
         return true;
@@ -736,6 +762,7 @@ export class HomeWorld {
         this.activateButton(hoveredBtn);
         return true;
       }
+      if (hoveredPin >= 0 && this.selectForRush(hoveredPin)) return true;
       const sel = this.pins[this.selectedIdx];
       if (sel) {
         if (ctx.presenting) this.deps.pulseUiTap();
@@ -745,7 +772,7 @@ export class HomeWorld {
     }
 
     // Highlight selected / hovered pins.
-    const scaleKey = `${this.hoveredPinIdx}|${this.selectedIdx}`;
+    const scaleKey = (this.hoveredPinIdx + 1) * this.pins.length + this.selectedIdx;
     if (this.earthPinInst && scaleKey !== this.lastEarthScaleKey) {
       this.lastEarthScaleKey = scaleKey;
       for (let k = 0; k < this.earthPinIndices.length; k++) {
@@ -853,7 +880,8 @@ export class HomeWorld {
     const pin = this.pins[pinIdx] ?? this.pins[0];
     const rec = pin ? save.worlds[pin.worldId] : undefined;
     const campIdx = pin ? CAMPAIGN_WORLD_IDS.indexOf(pin.worldId) : -1;
-    const finish: MolarFinish = campIdx >= 0 ? (this.deps.getFinishes()[campIdx] ?? 'empty') : 'empty';
+    const entry = campIdx >= 0 ? this.shelfEntries[campIdx] : undefined;
+    const finish: MolarFinish = entry?.finish ?? 'empty';
 
     // Left card: Settings + Replay Intro (when H3 is wired).
     if (this.leftCard) {
@@ -888,13 +916,13 @@ export class HomeWorld {
         this.acidRushConfirm = false;
       }
       const completed = Boolean(rec?.completed);
-      const bestGrade = completed ? (rec?.bestGrade ?? '—') : '—';
+      const bestGrade = completed && entry ? vrT(entry.gradeLabel) : '—';
       const bestScore = rec?.bestScore ?? 0;
       const offerRush = Boolean(this.deps.onAcidRush) && canPlayAcidRush(pin.worldId, save.worlds);
       const rushMode = this.acidRushConfirm && offerRush;
       if (this.acidRushConfirm && !offerRush) this.acidRushConfirm = false;
       const rushBestEntry = offerRush ? this.rushBests[pin.worldId] : undefined;
-      const rushBestKey = rushBestEntry ? `${rushBestEntry.bestTimeSec.toFixed(1)}:${rushBestEntry.bestScore}` : '';
+      const rushBestKey = rushBestEntry;
       if (
         !this.infoPainted ||
         lang !== this.lastInfoLang ||
@@ -972,7 +1000,18 @@ export class HomeWorld {
           c.buttons.push({ id: 'acidRushStart', x0: 280, x1: 604, y0, y1, label: vrT('Start Acid Rush') });
         } else {
           const scoreText = bestScore > 0 ? `${bestScore}` : '—';
-          const sub = `${bestGrade} • ${scoreText} • ${finish === 'pristine' ? vrT('Pristine') : finish === 'polished' ? vrT('Polished') : finish === 'clean' ? vrT('Clean') : vrT('Not played yet')}`;
+          const finishText =
+            finish === 'pristine'
+              ? vrT('Pristine')
+              : finish === 'polished'
+                ? vrT('Polished')
+                : finish === 'clean'
+                  ? vrT('Clean')
+                  : vrT('Not played yet');
+          const sub =
+            campIdx < 0
+              ? ''
+              : `${bestGrade} • ${scoreText} • ${entry?.timeText ?? '–'} • ${finishText}`;
           g.fillStyle = '#f8fafc';
           g.font = `800 44px ${PANEL_FONT}`;
           g.fillText(vrT(pin.cityName), W * 0.5, 68, W - 64);
@@ -1067,6 +1106,9 @@ export class HomeWorld {
     this.active = false;
     this.propsAttached = false;
     this.deps.place.giveBack('home');
+    this.anchorGroup.traverse((node) => {
+      if (node instanceof THREE.InstancedMesh) node.dispose();
+    });
     this.anchorGroup.clear();
     this.globePivot.clear();
     this.roomGroup.clear();
@@ -1078,7 +1120,7 @@ export class HomeWorld {
     this.earthPinIndices = [];
     this.specialPinMeshes = [];
     this.worldPinsScratch = [];
-    this.lastEarthScaleKey = '';
+    this.lastEarthScaleKey = -1;
     this.cardList.length = 0;
     if (this.leftCard) {
       disposeHomeCard(this.leftCard);

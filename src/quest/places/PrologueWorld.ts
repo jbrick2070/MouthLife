@@ -34,7 +34,7 @@ export type PrologueButtonId = 'next' | 'skip';
 export interface PrologueHandPose {
   readonly pos: { readonly x: number; readonly y: number; readonly z: number };
   readonly quat?: { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
-  readonly grabHeld: boolean;
+  readonly held: boolean;
 }
 
 export interface PrologueWorldDeps {
@@ -87,6 +87,7 @@ async function fetchSamplePair(mlpUrl: string, webpUrl: string, maxAniso: number
   if (tRes.ok && typeof createImageBitmap === 'function') {
     const bmp = await createImageBitmap(await tRes.blob());
     color = new THREE.Texture(bmp);
+    color.addEventListener('dispose', () => bmp.close());
     color.colorSpace = THREE.SRGBColorSpace;
     color.flipY = false;
     color.wrapS = THREE.ClampToEdgeWrapping;
@@ -101,11 +102,18 @@ async function fetchSamplePair(mlpUrl: string, webpUrl: string, maxAniso: number
   return { mesh, color };
 }
 
+async function settleBatch<T extends readonly unknown[] | []>(
+  jobs: T,
+): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
+  await Promise.allSettled(jobs);
+  return Promise.all(jobs);
+}
+
 function loadSamplePropsOnce(maxAniso: number): Promise<SamplePropSet | null> {
   if (samplePropsLoading) return samplePropsLoading;
   samplePropsLoading = (async () => {
     try {
-      const [gold, iron, quartz] = await Promise.all([
+      const [gold, iron, quartz] = await settleBatch([
         fetchSamplePair(vrSampleGoldUrl, vrSampleGoldTexUrl, maxAniso),
         fetchSamplePair(vrSampleIronUrl, vrSampleIronTexUrl, maxAniso),
         fetchSamplePair(vrSampleQuartzUrl, vrSampleQuartzTexUrl, maxAniso),
@@ -113,7 +121,7 @@ function loadSamplePropsOnce(maxAniso: number): Promise<SamplePropSet | null> {
       samplePropsSet = { gold, iron, quartz };
     } catch (err) {
       console.warn('prologue: hardness sample props did not load; keeping procedural markers', err);
-      samplePropsSet = null;
+      disposePrologueSampleTextures();
       samplePropsLoading = null;
     }
     return samplePropsSet;
@@ -506,9 +514,9 @@ export class PrologueWorld {
       this.anchorGroup.updateMatrixWorld(true);
       this.tmpVec.copy(this.crystalMesh.position).applyMatrix4(this.anchorGroup.matrixWorld);
       const heldBy = this.grab.step(
-        { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z },
-        ctx.leftHand ? { pos: ctx.leftHand.pos, held: ctx.leftHand.grabHeld } : null,
-        ctx.rightHand ? { pos: ctx.rightHand.pos, held: ctx.rightHand.grabHeld } : null,
+        this.tmpVec,
+        ctx.leftHand,
+        ctx.rightHand,
         TUNING.prologueGrabRadiusM.value,
       );
       if (heldBy) {
