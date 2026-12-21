@@ -4284,7 +4284,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       tableBarActiveThisFrame = true;
       tableHandBar.setPassthrough(state.mode === 'immersive-ar');
       tableHandBar.setShowTools(inCityPlay);
-      tableHandBar.setSurgeReady(session.surgeMeter >= SURGE_MAX);
+      tableHandBar.markSurgeReady(session.surgeMeter >= SURGE_MAX);
       tableHandBar.setVisible(true);
       if (pads.viewer) {
         tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));

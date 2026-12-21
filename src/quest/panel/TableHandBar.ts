@@ -131,7 +131,7 @@ export class TableHandBar {
     this.lastTextKey = '';
   }
 
-  setSurgeReady(ready: boolean): void {
+  markSurgeReady(ready: boolean): void {
     const next = Boolean(ready);
     if (next === this.surgeReady) return;
     this.surgeReady = next;
