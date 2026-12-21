@@ -37,10 +37,14 @@ export const LOOK_PINCH_START_LINE = 'Look and pinch to start';
  * A tracked hand object or neutral virtual pad alone cannot steer at the table.
  */
 export function hasTableSteeringRoute(
-  routed: { readonly hasDriveController?: boolean; readonly modality?: string },
+  routed: { readonly hasDriveController?: boolean; readonly canSteerAtTable?: boolean; readonly modality?: string },
   hasSeenTransient: boolean,
 ): boolean {
-  return Boolean(routed.hasDriveController) || (hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none'));
+  return (
+    Boolean(routed.hasDriveController) ||
+    Boolean(routed.canSteerAtTable) ||
+    (hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none'))
+  );
 }
 
 /** How long the controllers may be gone before the panel asks for them, seconds (a quick swap stays quiet). */

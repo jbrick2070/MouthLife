@@ -515,4 +515,33 @@ describe('D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, q
     stage.dispose();
     expect(s.sealedDistricts[0], `clean=${s.grid.getDistrictCleanRatio(0).toFixed(3)} at simSec=${simSec.toFixed(1)}`).toBe(true);
   });
+
+  it('Sprint 08: TableHandBar exposes Floss, Rinse, and Dye tool buttons when showTools is on and hides cab in AR', async () => {
+    const { TableHandBar } = await import('../src/quest/panel/TableHandBar');
+    vi.stubGlobal('document', { createElement: () => makeCanvasMock() });
+    const bar = new TableHandBar(4);
+    bar.setVisible(true);
+    bar.place({ x: 0, y: 1.2, z: 0, yaw: 0 }, 0.55);
+    expect(typeof (bar as unknown as { setShowTools?: unknown }).setShowTools).toBe('function');
+    (bar as unknown as { setShowTools(on: boolean): void }).setShowTools(true);
+    bar.paint(null);
+    for (const id of ['pause', 'cab', 'floss', 'rinse', 'dye'] as const) {
+      const c = bar.buttonWorldCentre(id);
+      expect(c, `missing centre for ${id}`).not.toBeNull();
+      expect(bar.hitTestTip(c)).toBe(id);
+    }
+    bar.setPassthrough(true);
+    bar.paint(null);
+    expect(bar.buttonWorldCentre('cab')).toBeNull();
+    for (const id of ['pause', 'floss', 'rinse', 'dye'] as const) {
+      const c = bar.buttonWorldCentre(id);
+      expect(c, `missing AR centre for ${id}`).not.toBeNull();
+      expect(bar.hitTestTip(c)).toBe(id);
+    }
+    (bar as unknown as { setShowTools(on: boolean): void }).setShowTools(false);
+    expect(bar.buttonWorldCentre('floss')).toBeNull();
+    expect(bar.buttonWorldCentre('rinse')).toBeNull();
+    expect(bar.buttonWorldCentre('dye')).toBeNull();
+    bar.dispose();
+  });
 });

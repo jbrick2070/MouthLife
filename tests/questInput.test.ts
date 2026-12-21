@@ -422,3 +422,152 @@ describe('aim: the right controller ray onto the board, through the rig', () => 
     expect(input.command().aimWorldPos).toBeNull();
   });
 });
+
+describe('Sprint 08: Bare-hand table steering, board pinch scrub, UI blocking, and smart-aim floss', () => {
+  const ID_MAT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  const HEAD = { x: 32, y: 20, z: 60 };
+
+  function makeHand(
+    handedness: 'left' | 'right',
+    palmPos: { x: number; y: number; z: number },
+    grabbing: boolean,
+    pinching: boolean,
+  ) {
+    const names = [
+      'wrist', 'thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip',
+      'index-finger-metacarpal', 'index-finger-phalanx-proximal', 'index-finger-phalanx-intermediate', 'index-finger-phalanx-distal', 'index-finger-tip',
+      'middle-finger-metacarpal', 'middle-finger-phalanx-proximal', 'middle-finger-phalanx-intermediate', 'middle-finger-phalanx-distal', 'middle-finger-tip',
+      'ring-finger-metacarpal', 'ring-finger-phalanx-proximal', 'ring-finger-phalanx-intermediate', 'ring-finger-phalanx-distal', 'ring-finger-tip',
+      'pinky-finger-metacarpal', 'pinky-finger-phalanx-proximal', 'pinky-finger-phalanx-intermediate', 'pinky-finger-phalanx-distal', 'pinky-finger-tip',
+    ];
+    const joints = new Map<string, object>();
+    const idxMap = new Map<object, number>();
+    for (let i = 0; i < names.length; i++) {
+      const sp = { name: names[i] };
+      joints.set(names[i], sp);
+      idxMap.set(sp, i);
+    }
+    const raySpace = {};
+    return {
+      source: {
+        handedness,
+        targetRayMode: 'tracked-pointer' as const,
+        targetRaySpace: raySpace,
+        hand: { size: names.length, get: (n: string) => joints.get(n) },
+      },
+      frame: {
+        getPose: (sp: unknown) =>
+          sp === raySpace ? { transform: { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, palmPos.x, palmPos.y, palmPos.z, 1] } } : null,
+        fillPoses: (spaces: readonly unknown[], _base: unknown, out: Float32Array) => {
+          for (let i = 0; i < spaces.length; i++) {
+            const idx = idxMap.get(spaces[i] as object) ?? i;
+            const o = i * 16;
+            out.set(ID_MAT, o);
+            let x = palmPos.x;
+            const y = palmPos.y;
+            let z = palmPos.z;
+            if (idx === 0) z += 0.04;
+            else if (idx === 10) z -= 0.04;
+            else if (idx === 4) { x += pinching ? 0.002 : 0.04; z -= 0.08; }
+            else if (idx === 9) { x -= pinching ? 0.002 : 0.02; z -= 0.08; }
+            else if (idx === 14 || idx === 19 || idx === 24) z -= grabbing ? 0.02 : 0.12;
+            out[o + 12] = x; out[o + 13] = y; out[o + 14] = z;
+          }
+          return true;
+        },
+      },
+    };
+  }
+
+  function comboFrame(a: ReturnType<typeof makeHand>, b: ReturnType<typeof makeHand>) {
+    return {
+      getPose: (sp: unknown, base: unknown) => a.frame.getPose(sp, base) ?? b.frame.getPose(sp, base),
+      fillPoses: (spaces: readonly unknown[], base: unknown, out: Float32Array) => {
+        const first = spaces[0] as { name?: string };
+        return a.source.hand.get(first?.name ?? '') === first
+          ? a.frame.fillPoses(spaces, base, out)
+          : b.frame.fillPoses(spaces, base, out);
+      },
+    };
+  }
+
+  it('replays 96 frames at 72 Hz with 12 cm pull, covers both handedness and one-handed mode, UI blocking, smart-aim floss, and tracking loss', async () => {
+    const { InputRouter } = await import('../src/quest/input/router');
+    const { hasTableSteeringRoute } = await import('../src/quest/sessionLife');
+    const dt = 1 / 72;
+
+    for (const cfg of [
+      { hand: 'right' as const, oneHanded: false },
+      { hand: 'left' as const, oneHanded: false },
+      { hand: 'right' as const, oneHanded: true },
+    ]) {
+      const router = new InputRouter();
+      const input = new QuestInput();
+      input.setView('table');
+      router.setPrefs(cfg);
+      const driveSide = cfg.oneHanded ? cfg.hand : cfg.hand === 'right' ? 'left' : 'right';
+      const toolSide = cfg.hand;
+      const driveOrigin = { x: driveSide === 'left' ? -0.25 : 0.25, y: 1.25, z: -0.35 };
+      const toolOrigin = { x: toolSide === 'left' ? -0.25 : 0.25, y: 1.25, z: -0.35 };
+
+      let maxMove = 0;
+      let sawScrub = false;
+      for (let f = 0; f < 96; f++) {
+        const pulling = f >= 32 && f < 68;
+        const grabbing = f >= 16 && f < 68;
+        const pinching = !cfg.oneHanded && f >= 36 && f < 68;
+        const pos = pulling
+          ? { x: driveOrigin.x + 0.12, y: driveOrigin.y, z: driveOrigin.z - 0.04 }
+          : driveOrigin;
+        const dHand = makeHand(driveSide, pos, grabbing, pinching && cfg.oneHanded);
+        const tHand = makeHand(toolSide, toolOrigin, false, pinching);
+        router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+        router.setCabGrab(false, null, null, null, false);
+        router.setTableGrab(true, 0, false);
+        const routed = cfg.oneHanded
+          ? router.sample([dHand.source], dHand.frame as never, {}, ID_MAT)
+          : router.sample([dHand.source, tHand.source], comboFrame(dHand, tHand) as never, {}, ID_MAT);
+        expect(hasTableSteeringRoute(routed, false)).toBe(true);
+        input.sampleFrame({
+          drive: routed.drive,
+          tool: routed.tool,
+          keys: null,
+          head: HEAD,
+          boardCentre: CENTRE,
+          aim: null,
+          dt,
+        });
+        const cmd = input.command(dt);
+        maxMove = Math.max(maxMove, Math.hypot(cmd.moveX, cmd.moveZ));
+        if (cmd.scrubHeld) sawScrub = true;
+      }
+      expect(maxMove).toBeGreaterThan(0.5);
+      if (!cfg.oneHanded) expect(sawScrub).toBe(true);
+      const afterRelease = input.command(dt);
+      expect(Math.hypot(afterRelease.moveX, afterRelease.moveZ)).toBe(0);
+
+      // UI bar / card priority blocks board scrub and grab immediately.
+      const dBlocked = makeHand(driveSide, { x: driveOrigin.x + 0.1, y: driveOrigin.y, z: driveOrigin.z }, true, true);
+      router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+      router.setTableGrab(true, 0, true);
+      const blocked = router.sample([dBlocked.source], dBlocked.frame as never, {}, ID_MAT);
+      input.sampleFrame({ drive: blocked.drive, tool: blocked.tool, keys: null, head: HEAD, boardCentre: CENTRE, aim: null, dt });
+      expect(input.scrubHeld).toBe(false);
+      expect(blocked.drive?.axes[2] ?? 0).toBe(0);
+
+      // Floss bar action routes via smart aim (aimWorldPos: null).
+      input.beginFlossGesture(null, null);
+      input.fireFlossGesture();
+      const flossCmd = input.command(dt);
+      expect(flossCmd.fireFlossRequested).toBe(true);
+      expect(flossCmd.aimWorldPos).toBeNull();
+
+      // Tracking loss clears canSteerAtTable so Sprint 06's 0-tick guard still holds.
+      router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+      router.setTableGrab(true, 0, false);
+      const lost = router.sample([], null, {}, ID_MAT);
+      expect(lost.canSteerAtTable).toBe(false);
+      expect(hasTableSteeringRoute(lost, false)).toBe(false);
+    }
+  });
+});

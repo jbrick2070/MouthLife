@@ -690,7 +690,7 @@ export interface QuestTestHook {
     sparkleLitCount: number;
     pins: Record<string, Vec3>;
     buttons: Record<string, Vec3 | null>;
-    tableHandBar: { visible: boolean; pause: Vec3 | null; cab: Vec3 | null };
+    tableHandBar: { visible: boolean; pause: Vec3 | null; cab: Vec3 | null; floss: Vec3 | null; rinse: Vec3 | null; dye: Vec3 | null };
   };
   /** H3: read-only PrologueWorld state (dev/test builds only). */
   readonly prologueState: {
@@ -1483,6 +1483,7 @@ function resetAllPokeState(): void {
   lastCardView = 'result';
   prevTableHandTipLeft = null;
   prevTableHandTipRight = null;
+  tableBarOwnsGesture = false;
   resetWristFacingState(wristFacingState);
   resetWristPokeState();
   lastWristAngleDeg = null;
@@ -1568,6 +1569,9 @@ let prologueNeedsRecenter = false;
 let enteredVrOnce = false;
 let prevTableHandTipLeft: TableHandButtonId | null = null;
 let prevTableHandTipRight: TableHandButtonId | null = null;
+let tableBarOwnsGesture = false;
+let prevTableHasDriveCtrl = false;
+let prevTableHasHands = false;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
@@ -2391,8 +2395,17 @@ function previewCam(): THREE.PerspectiveCamera {
 function applyComfortPrefs(next: QuestComfortPrefs): void {
   const prevLang = comfortPrefs.language;
   const prevQuality = comfortPrefs.quality;
+  const prevHand = comfortPrefs.hand;
+  const prevOneHanded = comfortPrefs.oneHanded;
   comfortPrefs = { ...next };
   inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
+  if (comfortPrefs.hand !== prevHand || comfortPrefs.oneHanded !== prevOneHanded) {
+    tableBarOwnsGesture = false;
+    pendingPokeDye = false;
+    pendingPokeSurge = false;
+    input.holdUntilNeutral();
+    inputRouter.releaseLatches();
+  }
   shell.controls.setHanded(comfortPrefs.hand === 'left');
   input.drive.base = comfortPrefs.speed;
   input.turnMode = comfortPrefs.turnMode;
@@ -4010,8 +4023,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       shell.controls.stickGripPivotCab(stickPivotScratch);
       shell.controls.leverGripPivotCab(leverPivotScratch);
       inputRouter.setCabGrab(inCityPlay, cab.calib, stickPivotScratch, leverPivotScratch, lastGapOffered);
+      inputRouter.setTableGrab(false, 0, false);
     } else {
       inputRouter.setCabGrab(false, null, null, null, false);
+      inputRouter.setTableGrab(
+        !inCab && presenting && !calibPending && inCityPlay && !overlay.isOpen,
+        tablePose.calib.yaw,
+        overlay.isOpen || tableBarOwnsGesture,
+      );
     }
     // Input: the controllers and tracked hands in a session (transformed against the already-calibrated rig), keyboard always.
     // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
@@ -4024,6 +4043,24 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     lastRouted = routed;
     lastControllerCount = routed.controllerCount;
     lastSoloHand = routed.soloHand;
+    // Sprint 08: Reset pending actions and require a neutral frame on hand loss or controller takeover at the table.
+    const tableHandsNow = routed.hands.left.tracked || routed.hands.right.tracked;
+    if (!inCab && presenting && !calibPending) {
+      const ctrlTakeover = routed.hasDriveController && !prevTableHasDriveCtrl;
+      const handLost = !tableHandsNow && prevTableHasHands;
+      if (ctrlTakeover || handLost) {
+        tableBarOwnsGesture = false;
+        pendingPokeDye = false;
+        pendingPokeSurge = false;
+        input.holdUntilNeutral();
+        inputRouter.releaseLatches();
+      }
+      prevTableHasDriveCtrl = routed.hasDriveController;
+      prevTableHasHands = tableHandsNow;
+    } else {
+      prevTableHasDriveCtrl = routed.hasDriveController;
+      prevTableHasHands = tableHandsNow;
+    }
     if (presenting && !life.isAway && haptics.enabled) {
       if (routed.grab.stickNotch && routed.hapticDrive) {
         pulseHoverPad(routed.hapticDrive, TUNING.gripNotchStrength.value, TUNING.gripNotchMs.value);
@@ -4214,6 +4251,81 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       pourBlocked,
     );
 
+    let hasLeftPokeTip = false;
+    let hasRightPokeTip = false;
+    if (presenting && !presentingAway && !calibPending) {
+      hasLeftPokeTip = computePokeTipWorld('left', routed, pokeWorldTipLeft);
+      hasRightPokeTip = computePokeTipWorld('right', routed, pokeWorldTipRight);
+    }
+
+    // Sprint 08: Evaluate TableHandBar (Pause, Back to cab, Floss, Rinse, Dye) BEFORE clock.sample so
+    // tool presses feed this frame's step and UI bar gestures suppress bare-hand board brushing/grabbing.
+    let tableBarActiveThisFrame = false;
+    let tableBarPauseRequested = false;
+    let tableBarCabRequested = false;
+    let tableBarFlossRequested = false;
+    let tableBarRinseRequested = false;
+    let tableBarDyeRequested = false;
+    const showTableHandBarNow =
+      !inCab &&
+      !finaleSession.isActive &&
+      !homeWorld.isActive &&
+      !prologueWorld.isActive &&
+      !overlay.isOpen &&
+      presenting &&
+      !presentingAway &&
+      (handsActiveIn(routed) || life.hasSeenTransient);
+    if (showTableHandBarNow) {
+      tableBarActiveThisFrame = true;
+      tableHandBar.setPassthrough(state.mode === 'immersive-ar');
+      tableHandBar.setShowTools(inCityPlay);
+      tableHandBar.setSurgeReady(session.surgeMeter >= SURGE_MAX);
+      tableHandBar.setVisible(true);
+      if (pads.viewer) {
+        tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));
+      }
+      let barHover: TableHandButtonId | null = null;
+      let barRayClick: TableHandButtonId | null = null;
+      let barRayHeld = false;
+      for (let i = 0; i < routed.rays.length; i++) {
+        const r = routed.rays[i];
+        const hit = tableHandBar.hitTestRay(r);
+        if (hit) {
+          if (barHover === null) barHover = hit;
+          if (r.selecting) barRayHeld = true;
+          if (r.justSelected && barRayClick === null) barRayClick = hit;
+        }
+      }
+      const tipHitLeft = hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null;
+      const tipHitRight = hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null;
+      const freshTipLeft = tipHitLeft !== null && prevTableHandTipLeft === null ? tipHitLeft : null;
+      const freshTipRight = tipHitRight !== null && prevTableHandTipRight === null ? tipHitRight : null;
+      const tipHover = comfortPrefs.hand === 'left' ? (tipHitLeft ?? tipHitRight) : (tipHitRight ?? tipHitLeft);
+      tableHandBar.paint(tipHover ?? barHover);
+      const activate: TableHandButtonId | null =
+        (comfortPrefs.hand === 'left' ? (freshTipLeft ?? freshTipRight) : (freshTipRight ?? freshTipLeft)) ??
+        barRayClick;
+      prevTableHandTipLeft = tipHitLeft;
+      prevTableHandTipRight = tipHitRight;
+      const anyHandHeld = routed.hands.left.grabbing || routed.hands.right.grabbing || routed.handSelect || barRayHeld;
+      if (tipHitLeft !== null || tipHitRight !== null || barRayClick !== null || (barHover !== null && barRayHeld)) {
+        tableBarOwnsGesture = true;
+      } else if (!anyHandHeld) {
+        tableBarOwnsGesture = false;
+      }
+      if (activate === 'pause') tableBarPauseRequested = true;
+      else if (activate === 'cab') tableBarCabRequested = true;
+      else if (activate === 'floss') tableBarFlossRequested = true;
+      else if (activate === 'rinse') tableBarRinseRequested = true;
+      else if (activate === 'dye') tableBarDyeRequested = true;
+    } else {
+      tableHandBar.setShowTools(false);
+      tableHandBar.setVisible(false);
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
+      tableBarOwnsGesture = false;
+    }
+
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       while (gestures.brush.takeStroke()) {
@@ -4241,10 +4353,12 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
       }
       if (!overlay.isOpen && !finaleSession.isActive) {
+        const uiOwnsTableHand = !inCab && tableBarOwnsGesture;
         const gazeInput = life.hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none');
         const rest = gazeInput ? pinchNeutralPad : null;
-        inputSampleScratch.drive = routed.drive ?? rest;
-        inputSampleScratch.tool = gazeInput && routed.handSelect ? pinchNeutralPad : routed.tool ?? rest;
+        inputSampleScratch.drive = uiOwnsTableHand ? pinchNeutralPad : (routed.drive ?? rest);
+        inputSampleScratch.tool =
+          uiOwnsTableHand || (gazeInput && routed.handSelect) ? pinchNeutralPad : (routed.tool ?? rest);
         inputSampleScratch.keys = keyboard.levels(keyLevelsScratch);
         inputSampleScratch.head = head;
         inputSampleScratch.boardCentre = boardCentre;
@@ -4256,6 +4370,22 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
         inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff;
         clock.sample(inputSampleScratch);
+        if (tableBarFlossRequested && session.isRunning()) {
+          input.beginFlossGesture(null, null);
+          input.fireFlossGesture();
+          haptics.pulseUiTap();
+          cockpitSound.tick();
+        }
+        if (tableBarRinseRequested && session.isRunning() && session.surgeMeter >= SURGE_MAX) {
+          pendingPokeSurge = true;
+          haptics.pulseUiTap();
+          cockpitSound.tick();
+        }
+        if (tableBarDyeRequested && session.isRunning()) {
+          pendingPokeDye = true;
+          haptics.pulseUiTap();
+          cockpitSound.tick();
+        }
         if (pourFired) {
           input.pressSurge();
         }
@@ -4297,14 +4427,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
     flossStrand.update(rawDt, reducedMotion);
     // D3: Fingertip & controller-tip poke for the 4 physical dash buttons (Pause, Dye, Surge, Map).
-    let hasLeftPokeTip = false;
-    let hasRightPokeTip = false;
     let dashPokePause = false;
     let dashPokeMap = false;
-    if (presenting && !presentingAway && !calibPending) {
-      hasLeftPokeTip = computePokeTipWorld('left', routed, pokeWorldTipLeft);
-      hasRightPokeTip = computePokeTipWorld('right', routed, pokeWorldTipRight);
-    }
     if (inCab && presenting && !presentingAway && !calibPending && !finaleSession.isActive && placeSession.holder === null) {
       cabFrame.updateWorldMatrix(true, false);
       if (hasLeftPokeTip) cabFrame.worldToLocal(pokeCabTipLeft.copy(pokeWorldTipLeft));
@@ -4874,55 +4998,25 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prevTableHandTipLeft = null;
       prevTableHandTipRight = null;
     } else {
-      const showTableHandBar =
-        !inCab &&
-        !finaleSession.isActive &&
-        !overlay.isOpen &&
-        presenting &&
-        !presentingAway &&
-        (handsActiveIn(routed) || life.hasSeenTransient);
-      tableHandBar.setPassthrough(state.mode === 'immersive-ar');
-      tableHandBar.setVisible(showTableHandBar);
-      if (showTableHandBar) {
-        if (pads.viewer) {
-          tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));
-        }
-        let barHover: TableHandButtonId | null = null;
-        let barRayClick: TableHandButtonId | null = null;
-        for (let i = 0; i < routed.rays.length; i++) {
-          const r = routed.rays[i];
-          const hit = tableHandBar.hitTestRay(r);
-          if (hit) {
-            if (barHover === null) barHover = hit;
-            if (r.justSelected && barRayClick === null) barRayClick = hit;
-          }
-        }
-        const tipHitLeft = hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null;
-        const tipHitRight = hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null;
-        const freshTipLeft = tipHitLeft !== null && prevTableHandTipLeft === null ? tipHitLeft : null;
-        const freshTipRight = tipHitRight !== null && prevTableHandTipRight === null ? tipHitRight : null;
-        const tipHover = comfortPrefs.hand === 'left' ? (tipHitLeft ?? tipHitRight) : (tipHitRight ?? tipHitLeft);
-        tableHandBar.paint(tipHover ?? barHover);
-        const activate: TableHandButtonId | null =
-          (comfortPrefs.hand === 'left' ? (freshTipLeft ?? freshTipRight) : (freshTipRight ?? freshTipLeft)) ??
-          barRayClick;
-        prevTableHandTipLeft = tipHitLeft;
-        prevTableHandTipRight = tipHitRight;
-        if (activate === 'pause') {
+      if (tableBarActiveThisFrame) {
+        if (tableBarPauseRequested) {
+          tableBarOwnsGesture = false;
+          pendingPokeDye = false;
+          pendingPokeSurge = false;
           overlay.openPause(0.25, true);
-        } else if (activate === 'cab') {
+        } else if (tableBarCabRequested) {
           if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
             haptics.pulseUiTap();
             cockpitSound.tick();
+            tableBarOwnsGesture = false;
+            pendingPokeDye = false;
+            pendingPokeSurge = false;
             input.holdUntilNeutral();
             inputRouter.releaseLatches();
             gestures.reset();
             flossStrand.hide();
           }
         }
-      } else {
-        prevTableHandTipLeft = null;
-        prevTableHandTipRight = null;
       }
     }
 
@@ -7340,6 +7434,24 @@ if (TEST_HOOKS) {
           })(),
           cab: (() => {
             const p = tableHandBar.buttonWorldCentre('cab');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          floss: (() => {
+            const p = tableHandBar.buttonWorldCentre('floss');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          rinse: (() => {
+            const p = tableHandBar.buttonWorldCentre('rinse');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          dye: (() => {
+            const p = tableHandBar.buttonWorldCentre('dye');
             if (!p) return null;
             rig.updateMatrixWorld(true);
             return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));

@@ -516,6 +516,90 @@ describe('D4: InputRouter grab integration, thumbstick replacement, Full speed a
     expect(out.drive?.axes[2]).toBeCloseTo(0, 5);
     expect(out.drive?.axes[3]).toBeCloseTo(-1, 5);
   });
+
+  it('Sprint 08: table bare-hand grab steers relative to palm pivot & table yaw, ignores faded poses, and supports one-handed mode', () => {
+    const router = new InputRouter();
+    expect(typeof (router as unknown as { setTableGrab?: unknown }).setTableGrab).toBe('function');
+    const setTableGrab = (router as unknown as { setTableGrab(on: boolean, yaw?: number): void }).setTableGrab.bind(router);
+    const leftOrigin = { x: -0.25, y: 1.25, z: -0.35 };
+    const rightOrigin = { x: 0.25, y: 1.25, z: -0.35 };
+
+    // Settle open left hand at table (calibYaw = 0), confirm canSteerAtTable = true with 0 tilt.
+    let out = router.clear();
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('left', leftOrigin, false);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      router.setCabGrab(false, null, null, null, false);
+      setTableGrab(true, 0);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect((out as unknown as { canSteerAtTable?: boolean }).canSteerAtTable).toBe(true);
+    expect(out.drive?.axes[2]).toBe(0);
+    expect(out.drive?.axes[3]).toBe(0);
+
+    // Close left fist in place -> latches palm as pivot (still 0 tilt).
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('left', leftOrigin, true);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      setTableGrab(true, 0);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect(out.drive?.axes[2]).toBeCloseTo(0, 4);
+    expect(out.drive?.axes[3]).toBeCloseTo(0, 4);
+
+    // Pull 12 cm right (+x) over 18 frames -> full +1 tiltX; verify 96-frame replay keeps nonzero drive and 0 after release.
+    const pulled = { x: leftOrigin.x + 0.12, y: leftOrigin.y, z: leftOrigin.z };
+    for (let i = 0; i < 18; i++) {
+      const m = makeHandMock('left', pulled, true);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      setTableGrab(true, 0);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect(out.drive?.axes[2]).toBeGreaterThan(0.95);
+    expect(Math.abs(out.drive?.axes[3] ?? 0)).toBeLessThan(0.05);
+
+    // Release -> returns to 0 tilt immediately.
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('left', pulled, false);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      setTableGrab(true, 0);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect(out.drive?.axes[2]).toBe(0);
+    expect(out.drive?.axes[3]).toBe(0);
+
+    // Drop tracking: faded glove pose must NOT set canSteerAtTable = true.
+    router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+    setTableGrab(true, 0);
+    out = router.sample([], null, {}, IDENTITY_MAT);
+    expect((out as unknown as { canSteerAtTable?: boolean }).canSteerAtTable).toBe(false);
+
+    // One-handed mode with sole right hand: can steer AND latches first gesture until release.
+    router.resetSession();
+    router.setPrefs({ hand: 'right', oneHanded: true });
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('right', rightOrigin, false);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      setTableGrab(true, Math.PI / 2);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect((out as unknown as { canSteerAtTable?: boolean }).canSteerAtTable).toBe(true);
+    for (let i = 0; i < 16; i++) {
+      const m = makeHandMock('right', rightOrigin, true);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      setTableGrab(true, Math.PI / 2);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    // Move 8 cm forward in rotated frame (+PI/2 => cab -Z is ref -X).
+    const yawPulled = { x: rightOrigin.x - 0.08, y: rightOrigin.y, z: rightOrigin.z };
+    for (let i = 0; i < 18; i++) {
+      const m = makeHandMock('right', yawPulled, true);
+      router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+      setTableGrab(true, Math.PI / 2);
+      out = router.sample([m.source], m.fillFrame, {}, IDENTITY_MAT);
+    }
+    expect(out.drive?.axes[3]).toBeLessThan(-0.9);
+  });
 });
 
 describe('D4: Shipped Meshy 7.5 cockpit control models (`src/quest/assets/vr/`)', () => {

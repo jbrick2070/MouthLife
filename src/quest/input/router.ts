@@ -95,6 +95,8 @@ export interface RoutedInput {
   controllerCount: number;
   /** Sprint 06: True only when a physical controller gamepad backs `drive` (never for neutral hand pads). */
   hasDriveController: boolean;
+  /** Sprint 08: True when bare-hand table steering has a current valid non-yielding palm ready to drive. */
+  canSteerAtTable: boolean;
   /** Physical hand of the active single controller (in one-handed mode, or when exactly 1 controller is present). */
   soloHand: 'left' | 'right' | null;
   /** Per-hand tracked joint and gesture state updated in-place every frame (D2). */
@@ -774,6 +776,7 @@ export class InputRouter {
     pauseRequest: false,
     controllerCount: 0,
     hasDriveController: false,
+    canSteerAtTable: false,
     soloHand: null,
     hands: this.handsOut,
     handSelect: false,
@@ -795,6 +798,15 @@ export class InputRouter {
   private hasCabCalib = false;
   private cabGrabEnabled = false;
   private gapOffered = false;
+  // Sprint 08: Table-only bare-hand grab & one-handed gesture latch state (all pooled, zero allocs).
+  private tableGrabEnabled = false;
+  private tableUiBlocked = false;
+  private readonly tableCalibScratch: CabCalibration = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly tablePalmLocalScratch: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tableDriveGrabState: GrabState = createGrabState();
+  private readonly tableDriveGrabRes: GrabResult = createGrabResult();
+  private tableOneHandSide: 'left' | 'right' | null = null;
+  private tableOneHandLatch: 'none' | 'grab' | 'pinch' = 'none';
   private readonly cabCalibScratch: CabCalibration = { x: 0, y: 1.2, z: 0, yaw: 0 };
   private readonly stickPivotCab: Vec3 = { x: -0.4, y: -0.392, z: -0.34 };
   private readonly leverPivotCab: Vec3 = { x: 0.4, y: -0.378, z: -0.34 };
@@ -914,6 +926,21 @@ export class InputRouter {
     }
   }
 
+  /** Sprint 08: Enables bare-hand steering/tool mapping at the calibrated table (zero allocations). */
+  setTableGrab(enabled: boolean, calibYaw = 0, uiBlocked = false): void {
+    this.tableGrabEnabled = enabled;
+    this.tableUiBlocked = uiBlocked;
+    this.tableCalibScratch.yaw = Number.isFinite(calibYaw) ? calibYaw : 0;
+    if (!enabled || uiBlocked) {
+      releaseGrab(this.tableDriveGrabState, true);
+      if (!enabled) {
+        this.tableOneHandSide = null;
+        this.tableOneHandLatch = 'none';
+      }
+      resetToolPinchState(this.toolPinchState);
+    }
+  }
+
   /** F3: Releases the virtual drive-stick grab (e.g. when both hands close together to pull floss). */
   releaseStickGrab(): boolean {
     resetStickTwistState(this.stickTwistState);
@@ -944,6 +971,9 @@ export class InputRouter {
     if (s.prevStickClick) s.suppressStickClick = true;
     releaseGrab(this.stickGrabState, true);
     releaseGrab(this.leverGrabState, true);
+    releaseGrab(this.tableDriveGrabState, true);
+    this.tableOneHandSide = null;
+    this.tableOneHandLatch = 'none';
     resetStickTwistState(this.stickTwistState);
     resetToolPinchState(this.toolPinchState);
     this.clearHeadPose();
@@ -995,6 +1025,7 @@ export class InputRouter {
     this.out.pauseRequest = false;
     this.out.controllerCount = 0;
     this.out.hasDriveController = false;
+    this.out.canSteerAtTable = false;
     this.out.soloHand = null;
     this.out.handSelect = false;
     this.out.cardReleasePulse = false;
@@ -1018,6 +1049,11 @@ export class InputRouter {
     resetOneHandedState(this.oneHandedState);
     releaseGrab(this.stickGrabState, false);
     releaseGrab(this.leverGrabState, false);
+    releaseGrab(this.tableDriveGrabState, false);
+    this.tableGrabEnabled = false;
+    this.tableUiBlocked = false;
+    this.tableOneHandSide = null;
+    this.tableOneHandLatch = 'none';
     resetStickTwistState(this.stickTwistState);
     resetToolPinchState(this.toolPinchState);
     this.hasCabCalib = false;
@@ -1097,6 +1133,91 @@ export class InputRouter {
     const driveHandActive = driveHandState.tracked || (driveHandState.palm.valid && driveHandState.gloveAlpha > 0.01);
     const toolHandActive = toolHandState.tracked || (toolHandState.palm.valid && toolHandState.gloveAlpha > 0.01);
 
+    // Sprint 08: Strict current tracked palm readiness for table steering (no faded poses, yields to system gestures).
+    const leftTableReady =
+      leftHandState.tracked && leftHandState.palm.valid && !leftHandState.palmYield && !leftHandState.pinchBlockedByYield;
+    const rightTableReady =
+      rightHandState.tracked && rightHandState.palm.valid && !rightHandState.palmYield && !rightHandState.pinchBlockedByYield;
+
+    let effDriveHandState = driveHandState;
+    let effToolHandState = toolHandState;
+    let tableDriveReady = false;
+    let tableToolReady = false;
+    let suppressToolForGrab = false;
+    let suppressGrabForPinch = false;
+
+    if (this.inCityPlay && this.tableGrabEnabled && !this.hasCabCalib) {
+      if (this.prefs.oneHanded) {
+        const prefSide = this.prefs.hand;
+        const altSide: 'left' | 'right' = prefSide === 'left' ? 'right' : 'left';
+        const prefReady = prefSide === 'left' ? leftTableReady : rightTableReady;
+        const altReady = altSide === 'left' ? leftTableReady : rightTableReady;
+        if (this.tableOneHandSide !== null && this.tableOneHandLatch !== 'none') {
+          const latchedReady = this.tableOneHandSide === 'left' ? leftTableReady : rightTableReady;
+          if (!latchedReady) {
+            this.tableOneHandSide = null;
+            this.tableOneHandLatch = 'none';
+          }
+        }
+        if (this.tableOneHandSide === null || this.tableOneHandLatch === 'none') {
+          if (prefReady) this.tableOneHandSide = prefSide;
+          else if (altReady) this.tableOneHandSide = altSide;
+          else this.tableOneHandSide = null;
+        }
+        const chosen = this.tableOneHandSide;
+        if (chosen !== null) {
+          const chosenHand = chosen === 'left' ? leftHandState : rightHandState;
+          effDriveHandState = chosenHand;
+          effToolHandState = chosenHand;
+          tableDriveReady = !driveHasCtrl && !this.out.hasDriveController;
+          tableToolReady = !toolHasCtrl && !this.out.hasDriveController;
+          if (this.tableUiBlocked || (!chosenHand.grabbing && !chosenHand.pinching)) {
+            this.tableOneHandLatch = 'none';
+          } else if (this.tableOneHandLatch === 'none') {
+            this.tableOneHandLatch = chosenHand.grabbing ? 'grab' : 'pinch';
+          }
+          if (this.tableOneHandLatch === 'grab') suppressToolForGrab = true;
+          if (this.tableOneHandLatch === 'pinch') suppressGrabForPinch = true;
+        } else {
+          this.tableOneHandLatch = 'none';
+        }
+      } else {
+        this.tableOneHandSide = null;
+        this.tableOneHandLatch = 'none';
+        tableDriveReady = !driveHasCtrl && (driveIsLeft ? leftTableReady : rightTableReady);
+        tableToolReady = !toolHasCtrl && (driveIsLeft ? rightTableReady : leftTableReady);
+      }
+
+      if (tableDriveReady) {
+        this.out.canSteerAtTable = true;
+        if (!this.out.drive) {
+          this.drivePad.reset();
+          this.out.drive = this.drivePad;
+        }
+        if (!this.tableUiBlocked && !suppressGrabForPinch) {
+          refPointToCab(effDriveHandState.palm.position, this.tableCalibScratch, this.tablePalmLocalScratch);
+          const tRes = stepGrab(
+            this.tableDriveGrabState,
+            this.tablePalmLocalScratch,
+            effDriveHandState.grabbing,
+            this.tablePalmLocalScratch,
+            this.frameDt,
+            this.tableDriveGrabRes,
+          );
+          this.drivePad.axes[2] = tRes.tiltX;
+          this.drivePad.axes[3] = tRes.tiltY;
+        } else {
+          releaseGrab(this.tableDriveGrabState, true);
+        }
+      } else {
+        releaseGrab(this.tableDriveGrabState, true);
+      }
+    } else if (!this.hasCabCalib) {
+      releaseGrab(this.tableDriveGrabState, true);
+      this.tableOneHandSide = null;
+      this.tableOneHandLatch = 'none';
+    }
+
     // D5: When tracked hands are active during city play, expose neutral virtual pads even while
     // open/relaxed so QuestInput.holdUntilNeutral() unlocks cleanly instead of locking out the
     // player's first pinch or stick grab after resume/remount.
@@ -1109,12 +1230,20 @@ export class InputRouter {
       this.out.tool = this.toolPad;
     }
 
-    // D5: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
+    // D5 / Sprint 08: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
     // during city play whenever no controller occupies the tool hand and palm isn't yielding to Quest's system gesture.
-    if (this.inCityPlay && !toolHasCtrl && toolHandActive && !toolHandState.palmYield && !toolHandState.pinchBlockedByYield) {
+    const toolPinchAllowed =
+      this.inCityPlay &&
+      !toolHasCtrl &&
+      !this.tableUiBlocked &&
+      !suppressToolForGrab &&
+      (this.tableGrabEnabled && !this.hasCabCalib ? tableToolReady : toolHandActive) &&
+      !effToolHandState.palmYield &&
+      !effToolHandState.pinchBlockedByYield;
+    if (toolPinchAllowed) {
       const pRes = stepToolHandPinch(
         this.toolPinchState,
-        toolHandState.pinching,
+        effToolHandState.pinching,
         this.gapOffered,
         this.frameDt,
         this.toolPinchRes,
