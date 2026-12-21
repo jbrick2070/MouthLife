@@ -1099,3 +1099,101 @@ describe('a brush paused and ended much later ended at the pause (review, 29 Nov
     expect(d.brushEndedAt()).toBe(pausedAt);
   });
 });
+
+describe('Sprint 14: a brush started before another tab erased cannot write into the fresh save', () => {
+  it.each([false, true])('abandons a mid-brush checkpoint/exit after erase (fromErased=%s)', (fromErased) => {
+    const d = device({ start: new Date(2026, 10, 20, 20, 0, 0), rinse: true });
+    const store = window.localStorage;
+    const other = new SaveSystem(new EventBus(), store);
+    if (fromErased) {
+      other.load(Date.now() - 10_000);
+      other.eraseSaveAndKeptCopies(Date.now() - 5_000);
+      d.saveSys.refreshFromStorage(Date.now() - 4_000);
+    } else {
+      other.load(Date.now() - 10_000);
+    }
+    d.startBrush();
+    d.frames(25);
+    expect(d.note()).not.toBeNull();
+
+    const fresh = other.eraseSaveAndKeptCopies(Date.now());
+    const freshNote = JSON.stringify({
+      sessionId: 'new-tab-brush',
+      brushedSec: 22,
+      brushingEndedAtMs: Date.now(),
+      stageEndedAtMs: Date.now(),
+      fullBrush: false,
+      flossDone: false,
+      rinseStepOff: false,
+      eraseId: fresh.localEraseId,
+    });
+    store.setItem(PENDING_BRUSH_KEY, freshNote);
+
+    // Without even delivering a storage event, checkpointNow and exitToHub must detect the erase,
+    // leave the newer pending note untouched byte for byte, pay nothing, and return Home cleanly.
+    d.screen().checkpointNow();
+    expect(store.getItem(PENDING_BRUSH_KEY)).toBe(freshNote);
+    d.press('exitToHub');
+    expect(store.getItem(PENDING_BRUSH_KEY)).toBe(freshNote);
+    expect(d.paid).toEqual([]);
+    expect(d.hubNote()).toBeUndefined();
+    expect(new SaveSystem(new EventBus(), store).load().localEraseId).toBe(fresh.localEraseId);
+    expect(new SaveSystem(new EventBus(), store).load().fluorideIons).toBe(0);
+    expect(new SaveSystem(new EventBus(), store).load().totalBrushStamps).toBe(0);
+    expect(store.getItem(PAID_BRUSH_SESSIONS_KEY)).toBeNull();
+    expect(store.getItem(FULL_BRUSH_TIMES_KEY)).toBeNull();
+  });
+
+  it('abandons a waiting Floss/Rinse Start card when erased in another tab', () => {
+    const d = device({ start: new Date(2026, 10, 20, 20, 0, 0), rinse: true });
+    const other = new SaveSystem(new EventBus(), window.localStorage);
+    other.load(Date.now() - 10_000);
+    d.startBrush();
+    d.frames(121);
+    expect(d.screen().getAwaitingStage()).toBe('flossBonus');
+
+    const fresh = other.eraseSaveAndKeptCopies(Date.now());
+    d.press('skipStageWait');
+    expect(d.paid).toEqual([]);
+    expect(d.hubNote()).toBeUndefined();
+    const after = new SaveSystem(new EventBus(), window.localStorage).load();
+    expect(after.localEraseId).toBe(fresh.localEraseId);
+    expect(after.fluorideIons).toBe(0);
+    expect(after.totalBrushStamps).toBe(0);
+    expect(window.localStorage.getItem(PENDING_BRUSH_KEY)).toBeNull();
+  });
+
+  it('keeps the pending note on same-save write failure so a retry still pays once', async () => {
+    const d = device({ start: new Date(2026, 10, 20, 20, 0, 0), rinse: false });
+    d.startBrush();
+    d.frames(25);
+    const spy = rejectStorageWrites(SAVE_STORAGE_KEY);
+    d.press('exitToHub');
+    expect(d.paid).toEqual([]);
+    expect(d.note()).not.toBeNull();
+    spy.mockRestore();
+
+    const recovered = await recoverPendingBrush(d.saveSys, d.bus, Date.now() + 1000);
+    expect(recovered?.ionsAwarded).toBeGreaterThan(0);
+    expect(d.saveSys.getSave().fluorideIons).toBe(recovered!.ionsAwarded);
+    expect(d.note()).toBeNull();
+  });
+
+  it('preserves both an unrelated same-identity Profile edit and the brush reward', () => {
+    const d = device({ start: new Date(2026, 10, 20, 20, 0, 0), rinse: false });
+    const other = new SaveSystem(new EventBus(), window.localStorage);
+    other.load(Date.now() - 1000);
+    d.startBrush();
+    d.frames(25);
+
+    other.getSave().playerProfile.displayName = 'SamePlayer';
+    other.save(other.getSave(), Date.now());
+    d.saveSys.refreshFromStorage(Date.now());
+
+    d.press('exitToHub');
+    expect(d.paid).toHaveLength(1);
+    const after = new SaveSystem(new EventBus(), window.localStorage).load();
+    expect(after.playerProfile.displayName).toBe('SamePlayer');
+    expect(after.fluorideIons).toBeGreaterThan(0);
+  });
+});

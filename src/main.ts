@@ -8,6 +8,11 @@ import { EventBus } from './engine/EventBus';
 import { type CanvasPointerPhase, InputManager } from './engine/InputManager';
 import { sampleTerrainHeight } from './engine/physics/CollisionSystem';
 import { SAVE_GENERATION_KEY, SAVE_STORAGE_KEY, SaveSystem } from './engine/persistence/SaveSystem';
+import {
+  ActiveStageGuard,
+  completeGuardedStageMission,
+  consumeGuardedStageBeacon,
+} from './engine/persistence/activeStageGuard';
 import { markHasSeenBrushIntro, readHasSeenBrushIntro, readIncludeRinse } from './engine/persistence/pacerPrefs';
 import { WatchSettlement } from './engine/persistence/watchImport';
 import { WatchSettingsPush, readWatchSettings, startWatchLink } from './engine/watchLink';
@@ -251,6 +256,27 @@ function bootstrapMouthLife(): void {
   /** The finale covers the whole screen, so the 3D scene need not draw. */
   let sceneHidden = false;
   let finaleOverlay: CityFinaleOverlay | null = null;
+  const stageGuard = new ActiveStageGuard();
+  let stageFinaleGuardToken: number | null = null;
+
+  function abandonStaleStageToHome(): void {
+    stageGuard.clear();
+    stageFinaleGuardToken = null;
+    lastReport = null;
+    missionUpgradeIds.length = 0;
+    sound.stopScrub();
+    if (finaleOverlay) {
+      finaleOverlay.dispose();
+      finaleOverlay = null;
+      finaleActive = false;
+      sceneHidden = false;
+      clock.setShowAwake(false);
+      sound.setFinaleDucked(false);
+    }
+    if (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') {
+      switchMode('HUB');
+    }
+  }
   // A Reduce Motion change (the system setting or the in-app switch) reaches a finale already playing.
   bus.on('motion:changed', ({ reduced }) => finaleOverlay?.setReducedMotion(reduced));
   followQuality(bus, () => (currentMode === 'ARCADE' ? CAMPAIGN_WORLD_IDS.indexOf(lastPlayedWorldId) : -1), molarFinishes);
@@ -785,8 +811,19 @@ function bootstrapMouthLife(): void {
   });
   bus.on('pacer:complete', () => touch.clearAll());
 
+  bus.on('save:updated', () => {
+    if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && !stageGuard.matches(saveSys, Date.now())) {
+      abandonStaleStageToHome();
+    } else if (stageFinaleGuardToken !== null && !stageGuard.matchesToken(stageFinaleGuardToken, saveSys, Date.now())) {
+      abandonStaleStageToHome();
+    }
+  });
+
   bus.on('beacon:collected', ({ pos }) => {
-    saveSys.consumeSingleSupplyBeacon();
+    if (!consumeGuardedStageBeacon(stageGuard, saveSys, Date.now())) {
+      abandonStaleStageToHome();
+      return;
+    }
     sound.playSmoothBaskSparkle();
     sceneMgr.entityBatch.spawnBurst({
       x: pos.x,
@@ -799,33 +836,37 @@ function bootstrapMouthLife(): void {
   });
 
   bus.on('mission:complete', ({ mode, worldId, won, breakdown }) => {
+    const token = stageGuard.currentToken();
+    const nowMs = Date.now();
+    if (!stageGuard.matchesToken(token, saveSys, nowMs)) {
+      abandonStaleStageToHome();
+      return;
+    }
     sound.stopScrub();
     sound.playMissionEnd(won);
 
-    const save = saveSys.getSave();
-    let bonusRescueIons = 0;
-
-    if (mode === 'PULP_RESCUE') {
-      const rescueOutcome = CompanionArchSim.resolvePulpRescue(save.companion, won, Date.now());
-      bonusRescueIons = rescueOutcome.ionsAwarded;
-      save.fluorideIons += bonusRescueIons;
-      saveSys.save(save);
-    } else if (won) {
-      CompanionArchSim.restoreFullSmoothBask(save.companion, Date.now());
+    const cart = getCartridgeById(worldId);
+    const outcome = completeGuardedStageMission(
+      {
+        token,
+        guard: stageGuard,
+        saveSys,
+        mode,
+        worldId,
+        won,
+        breakdown,
+        historyNoteIds: cart.historyNoteIds,
+        nowMs,
+      },
+      CAMPAIGN_WORLD_IDS
+    );
+    if (!outcome) {
+      abandonStaleStageToHome();
+      return;
     }
     if (won) touch.clearAll();
 
-    const cart = getCartridgeById(worldId);
-    const prevBest = saveSys.getSave().worlds[worldId]?.bestScore ?? 0;
-    const clearedBefore = CAMPAIGN_WORLD_IDS.filter((id) => saveSys.getSave().worlds[id]?.completed).length;
-    const { unlockedHistoryNoteId } = saveSys.recordMissionCompletion({
-      mode,
-      worldId,
-      won,
-      breakdown,
-      historyNoteIds: cart.historyNoteIds,
-    });
-
+    const { bonusRescueIons, prevBest, clearedBefore, unlockedHistoryNoteId } = outcome;
     const after = saveSys.getSave();
     const clearedCount = CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
     const nextId =
@@ -856,7 +897,15 @@ function bootstrapMouthLife(): void {
     const worldIndex = CAMPAIGN_WORLD_IDS.indexOf(worldId);
     if (mode === 'ARCADE' && won && worldIndex >= 0) {
       const justMastered = clearedBefore < CAMPAIGN_WORLD_IDS.length && clearedCount >= CAMPAIGN_WORLD_IDS.length;
-      playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => switchMode('REPORT'));
+      stageFinaleGuardToken = token;
+      playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => {
+        stageFinaleGuardToken = null;
+        if (!stageGuard.matchesToken(token, saveSys, Date.now())) {
+          if (currentMode !== 'HUB') switchMode('HUB');
+          return;
+        }
+        switchMode('REPORT');
+      });
       return;
     }
     switchMode('REPORT');
@@ -864,6 +913,8 @@ function bootstrapMouthLife(): void {
 
   // Step 5: Mode Transition Orchestrator
   function launchPlayableStage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): void {
+    stageGuard.begin(saveSys, Date.now());
+    stageFinaleGuardToken = null;
     lastPlayedWorldId = worldId;
     missionUpgradeIds.length = 0;
     lastSynergyRank = -1;
@@ -915,6 +966,10 @@ function bootstrapMouthLife(): void {
 
   /** `brushOptions`: how the brush screen opens (`BrushAlongOptions`; a floss on its own only from Home's brush card). */
   function switchMode(next: AppMode, brushOptions: BrushAlongOptions = {}): void {
+    if (next === 'HUB') {
+      stageGuard.clear();
+      stageFinaleGuardToken = null;
+    }
     const prev = currentMode;
     currentMode = next;
     diary.screen(prev, next, lastPlayedWorldId);
@@ -1295,6 +1350,11 @@ function bootstrapMouthLife(): void {
       flushSaveOnLifecycleExit();
     } else {
       saveSys.refreshFromStorage(Date.now());
+      if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && !stageGuard.matches(saveSys, Date.now())) {
+        abandonStaleStageToHome();
+      } else if (stageFinaleGuardToken !== null && !stageGuard.matchesToken(stageFinaleGuardToken, saveSys, Date.now())) {
+        abandonStaleStageToHome();
+      }
     }
   });
 

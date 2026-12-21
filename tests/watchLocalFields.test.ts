@@ -371,9 +371,87 @@ describe('the unfinished-brush note carries the save\'s erase id (state table §
     }
   });
 
-  it('the brush screen writes the save\'s id into its note', () => {
-    const overlay = read('src/ui/BrushAlongOverlay.ts');
-    expect(overlay.match(/eraseId: noteEraseId\(this\.saveSys\.getSave\(\)\)/g)?.length).toBe(2);
+  it('the brush screen writes the captured lineage into its note at both write sites (root absent, non-root explicit)', async () => {
+    const { BrushAlongOverlay } = await import('../src/ui/BrushAlongOverlay');
+    const { ClockController } = await import('../src/engine/ClockController');
+    const run = (localEraseId?: string) => {
+      const storage = mapStorage();
+      const listeners = new Map<string, Set<EventListener>>();
+      const win = {
+        localStorage: storage,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        setInterval: () => 1,
+        clearInterval: () => undefined,
+        setTimeout: () => 1,
+        clearTimeout: () => undefined,
+        matchMedia: () => ({ matches: false }),
+      };
+      vi.stubGlobal('window', win);
+      vi.stubGlobal('localStorage', storage);
+      vi.stubGlobal('navigator', {});
+      vi.stubGlobal('document', {
+        visibilityState: 'visible',
+        documentElement: { classList: { contains: () => false } },
+        addEventListener: (t: string, fn: EventListener) => {
+          if (!listeners.has(t)) listeners.set(t, new Set());
+          listeners.get(t)!.add(fn);
+        },
+        removeEventListener: () => undefined,
+        createElement: () => ({
+          className: '',
+          innerHTML: '',
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          remove: () => undefined,
+        }),
+      });
+      const bus = new EventBus();
+      const sys = new SaveSystem(bus, storage);
+      sys.load(T0);
+      if (localEraseId) {
+        sys.getSave().localEraseId = localEraseId;
+        sys.save(sys.getSave(), T0);
+      }
+      const clock = new ClockController(bus);
+      const voice = { getLanguage: () => 'en', speak: () => undefined, stop: () => undefined, pause: () => undefined, resume: () => undefined };
+      const callbacks = {
+        onActiveQuadrantChanged: () => undefined,
+        onPlayCue: () => undefined,
+        onExitToHub: () => undefined,
+      };
+      const overlay = new BrushAlongOverlay(bus, clock, sys, voice as never, callbacks);
+      overlay.mount({ appendChild: () => undefined } as unknown as HTMLElement);
+      clock.tickFrame(performance.now() + 25_000);
+      vi.spyOn(clock, 'getPacerElapsedSec').mockReturnValue(25);
+      const internal = overlay as unknown as {
+        checkpointBrushing(force?: boolean): void;
+        storePendingBrush(): void;
+      };
+      internal.checkpointBrushing(true);
+      const fromCheckpoint = readPendingBrush();
+      storage.removeItem(PENDING_BRUSH_KEY);
+      internal.storePendingBrush();
+      const fromStore = readPendingBrush();
+      return { fromCheckpoint, fromStore, sys, storage, internal };
+    };
+
+    const root = run();
+    expect(root.fromCheckpoint?.eraseId).toBeUndefined();
+    expect(root.fromStore?.eraseId).toBeUndefined();
+
+    const erased = run('e-1');
+    expect(erased.fromCheckpoint?.eraseId).toBe('e-1');
+    expect(erased.fromStore?.eraseId).toBe('e-1');
+
+    // After another tab erases, neither write site may write into the new lineage.
+    const other = new SaveSystem(new EventBus(), erased.storage);
+    other.load(T0);
+    other.eraseSaveAndKeptCopies(T0 + 100);
+    erased.storage.removeItem(PENDING_BRUSH_KEY);
+    erased.internal.checkpointBrushing(true);
+    erased.internal.storePendingBrush();
+    expect(erased.storage.getItem(PENDING_BRUSH_KEY)).toBeNull();
   });
 });
 
