@@ -54,6 +54,7 @@ export interface GuardedMissionParams {
   won: boolean;
   breakdown: ScoreBreakdown;
   historyNoteIds: string[];
+  overdriveActive?: boolean;
   nowMs?: number;
 }
 
@@ -95,6 +96,7 @@ export function completeGuardedStageMission(
     won,
     breakdown,
     historyNoteIds,
+    overdriveActive: params.overdriveActive,
     nowEpochMs: nowMs,
   });
 

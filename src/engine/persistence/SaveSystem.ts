@@ -1273,6 +1273,7 @@ export class SaveSystem {
     won: boolean;
     breakdown: ScoreBreakdown;
     historyNoteIds: string[];
+    overdriveActive?: boolean;
     nowEpochMs?: number;
   }): { unlockedHistoryNoteId: string | null } {
     const now = params.nowEpochMs ?? Date.now();
@@ -1307,8 +1308,8 @@ export class SaveSystem {
 
       this.currentSave.fluorideIons += params.breakdown.ionsEarned;
 
-      // Consume 1 Overdrive charge ONLY on completed Arcade run
-      if (this.currentSave.remineralizedOverdriveRuns > 0) {
+      // Consume 1 Overdrive charge ONLY on a won Arcade run that actually launched boosted
+      if ((params.overdriveActive ?? true) && this.currentSave.remineralizedOverdriveRuns > 0) {
         this.currentSave.remineralizedOverdriveRuns -= 1;
       }
 

@@ -62,6 +62,7 @@ export function recordQuestMission(
   cartridge: WorldCartridge,
   unlockedUpgradeIds: readonly string[],
   nowMs: number,
+  overdriveActive?: boolean,
 ): QuestMissionReport {
   const { mode, worldId, won, breakdown } = done;
   const save = saves.getSave();
@@ -82,6 +83,7 @@ export function recordQuestMission(
     won,
     breakdown,
     historyNoteIds: cartridge.historyNoteIds,
+    overdriveActive,
     nowEpochMs: nowMs,
   });
   const after = saves.getSave();
@@ -160,6 +162,7 @@ export class QuestRun {
   }
 
   private variant: 'normal' | 'acidRush' = 'normal';
+  private mountedOverdriveActive = false;
 
   /** Check only at writes and lifecycle boundaries. A flush in a hidden tab can
    * replace the save in place while leaving the original simulation alive. */
@@ -174,6 +177,7 @@ export class QuestRun {
     simSec: () => number,
     variant: 'normal' | 'acidRush' = 'normal',
     onRushWin?: (report: QuestMissionReport) => void,
+    overdriveActive = false,
   ): void {
     this.detach();
     this.cartridge = cartridge;
@@ -181,6 +185,7 @@ export class QuestRun {
     this.eraseId = eraseIdOf(this.saves.getSave());
     this.simSec = simSec;
     this.variant = variant;
+    this.mountedOverdriveActive = overdriveActive;
     this.report = null;
     this.events.length = 0;
     this.eventCount = 0;
@@ -208,7 +213,7 @@ export class QuestRun {
           if (this.report.won) onRushWin?.(this.report);
           return;
         }
-        const report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
+        const report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now(), this.mountedOverdriveActive);
         this.upgrades.length = 0;
         // The save emits events before we write the shelf, which has its own storage key.
         if (!this.belongsToCurrentSave()) return;

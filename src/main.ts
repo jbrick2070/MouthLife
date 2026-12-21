@@ -853,6 +853,7 @@ function bootstrapMouthLife(): void {
         won,
         breakdown,
         historyNoteIds: cart.historyNoteIds,
+        overdriveActive: session.overdriveActive,
         nowMs,
       },
       CAMPAIGN_WORLD_IDS

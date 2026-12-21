@@ -27,7 +27,7 @@ function quest(base = memoryStorage()) {
   const stage = new QuestStage();
   const show = (id: string) => {
     const city = stage.mount(PLAYABLE_CARTRIDGES[id], saves.getSave());
-    run.attach(city.bus, city.cartridge, () => city.session.getElapsedSec());
+    run.attach(city.bus, city.cartridge, () => city.session.getElapsedSec(), 'normal', undefined, city.session.overdriveActive);
     return city;
   };
   return { base, saves, run, stage, show, advance: (ms: number) => (now += ms) };
@@ -345,5 +345,23 @@ describe('the Quest run and its save', () => {
     q2.stage.dispose();
     q3.stage.dispose();
     q4.stage.dispose();
+  });
+
+  it('keeps an Overdrive charge earned during an ordinary Dive for the next Dive', () => {
+    const q = quest();
+    const { session } = q.show('world_1');
+    expect(session.overdriveActive).toBe(false);
+    expect(q.saves.getSave().remineralizedOverdriveRuns).toBe(0);
+
+    // Mid-Dive Watch brush with floss earns 1 Overdrive charge.
+    const mid = q.saves.getSave();
+    mid.remineralizedOverdriveRuns = 1;
+    q.saves.save(mid, T0 + 1000);
+
+    finishClean(session);
+    expect(q.run.report?.won).toBe(true);
+    expect(q.saves.getSave().remineralizedOverdriveRuns).toBe(1);
+
+    q.stage.dispose();
   });
 });

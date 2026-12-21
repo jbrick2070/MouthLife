@@ -3151,7 +3151,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
         rushSaveWriteFailed = !result.stored;
         refreshSaveNotice();
       }
-    : undefined);
+    : undefined, session.overdriveActive);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   // E1: Preload this city's finale recording (and the Grand Ending when at most one city remains).
   const campaignIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(city.cartridge.id);

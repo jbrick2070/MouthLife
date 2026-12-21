@@ -1089,11 +1089,12 @@ public final class SaveSystem {
         return true
     }
 
-    public func consumeSingleSupplyBeacon(nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()) {
-        guard currentSave.pendingSupplyBeacons > 0 else { return }
+    @discardableResult
+    public func consumeSingleSupplyBeacon(nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()) -> Bool {
+        guard currentSave.pendingSupplyBeacons > 0 else { return false }
         var next = currentSave
         next.pendingSupplyBeacons -= 1
-        _ = save(next, nowEpochMs: nowEpochMs)
+        return storeSave(next, nowEpochMs: nowEpochMs, requireWrite: true)
     }
 
     @discardableResult
@@ -1197,6 +1198,7 @@ public final class SaveSystem {
         won: Bool,
         breakdown: ScoreBreakdown,
         historyNoteIds: [String]? = nil,
+        overdriveActive: Bool = true,
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()
     ) -> MissionCompletionSaveOutcome {
         var next = currentSave
@@ -1233,8 +1235,8 @@ public final class SaveSystem {
 
             next.fluorideIons += breakdown.ionsEarned
 
-            // Consume 1 Overdrive charge ONLY on completed Arcade run
-            if next.remineralizedOverdriveRuns > 0 {
+            // Consume 1 Overdrive charge ONLY on a won Arcade run that actually launched boosted
+            if overdriveActive && next.remineralizedOverdriveRuns > 0 {
                 next.remineralizedOverdriveRuns -= 1
             }
 

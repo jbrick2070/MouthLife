@@ -67,6 +67,9 @@ public final class AppCoordinator {
 
     // Active Arcade / Pulp Rescue State
     public private(set) var activeSession: WorldSession?
+    @ObservationIgnored private var activeSessionBus: EventBus?
+    @ObservationIgnored private var sessionUnsubscribeToken: (() -> Void)?
+    @ObservationIgnored private var diveRunTracker = DiveRunTracker()
     public var latestSnapshot: SessionSnapshot?
     public var activeCartridge: WorldCartridge = WorldRegistry.world1
     public var lastReportMode: ActivePlayMode = .arcade
@@ -1264,7 +1267,7 @@ public final class AppCoordinator {
                 save = saveSystem.getSave()
                 launchArcadeWorld(selectedWorldId)
                 let cart = activeCartridge
-                eventBus.emit(.missionComplete(
+                (activeSessionBus ?? eventBus).emit(.missionComplete(
                     mode: .arcade, worldId: cart.id, won: true,
                     breakdown: ScoreBreakdown(
                         restorationPts: 4600, techniquePts: 2000, ecologyPts: 1200, parTimePts: 700, totalScore: 8500,
@@ -1369,21 +1372,65 @@ public final class AppCoordinator {
         showArcadeToast(text, seconds: 4.2)
     }
 
-    private func handleGameEvent(_ event: GameEvent) {
-        NativeSoundEngine.shared.handleGameEvent(event)
-        HapticsEngine.shared.handleGameEvent(event)
+    private func attachSessionBus(mode: ActivePlayMode, worldId: String, overdriveActive: Bool) -> (EventBus, DiveRunTracker.RunIdentity) {
+        diveRunTracker.retryPendingBeacons(saveSystem: saveSystem)
+        sessionUnsubscribeToken?()
+        sessionUnsubscribeToken = nil
+        let sessionBus = EventBus()
+        let run = diveRunTracker.beginRun(mode: mode, worldId: worldId, overdriveActive: overdriveActive)
+        activeSessionBus = sessionBus
+        sessionUnsubscribeToken = sessionBus.subscribe { [weak self] event in
+            Task { @MainActor [weak self] in
+                self?.handleGameEvent(event, originRun: run)
+            }
+        }
+        return (sessionBus, run)
+    }
 
+    private func handleGameEvent(_ event: GameEvent, originRun: DiveRunTracker.RunIdentity? = nil) {
         if case let .saveUpdated(updated) = event {
             self.save = updated
             self.sceneController.companionSmoothness = updated.companion.smoothnessIndex
             return
         }
+
+        // Reject events belonging to an invalidated save generation (after erase or save replacement).
+        if let originRun, !diveRunTracker.isCurrentGeneration(originRun) {
+            return
+        }
+
+        // Process legitimate beacon pickups BEFORE the mode guard so a pickup emitted right before
+        // returning to Home still debits exactly once, while keeping stale sound/UI out of Home.
+        if case let .beaconCollected(beaconIndex, _, _) = event {
+            if let run = originRun ?? diveRunTracker.activeRun {
+                let result = diveRunTracker.handleBeaconCollected(
+                    run: run,
+                    beaconIndex: beaconIndex,
+                    saveSystem: saveSystem
+                )
+                if result == .debited {
+                    self.save = saveSystem.getSave()
+                }
+            }
+            let isLiveSameRun = (mode == .arcade || mode == .pulpRescue) &&
+                (originRun == nil || originRun?.runToken == diveRunTracker.activeRun?.runToken)
+            guard isLiveSameRun else { return }
+            NativeSoundEngine.shared.handleGameEvent(event)
+            HapticsEngine.shared.handleGameEvent(event)
+            return
+        }
+
         // Events are posted from the render thread and can land after the stage was left. A stage's
         // coach, hints and toasts are for a stage that is still on screen; a finished stage's result
         // is always kept, however late it lands.
         var isStageResult = false
         if case .missionComplete = event { isStageResult = true }
         guard isStageResult || mode == .arcade || mode == .pulpRescue else { return }
+
+        if !isStageResult || mode == .arcade || mode == .pulpRescue {
+            NativeSoundEngine.shared.handleGameEvent(event)
+            HapticsEngine.shared.handleGameEvent(event)
+        }
 
         switch event {
         case let .actuatorScrub(_, newlyCleaned, _, _):
@@ -1434,14 +1481,23 @@ public final class AppCoordinator {
             }
 
         case let .missionComplete(playMode, worldId, won, breakdown, _):
-            retireCoach()
-            let clearedBefore = CityFinale.worldIds.filter { saveSystem.getSave().worlds[$0]?.completed == true }.count
-            let outcome = saveSystem.recordMissionCompletion(
+            let run = originRun ?? DiveRunTracker.RunIdentity(
+                runToken: 0,
+                saveGeneration: diveRunTracker.currentGeneration,
                 mode: playMode,
                 worldId: worldId,
-                won: won,
-                breakdown: breakdown
+                overdriveActive: activeSession?.overdriveActive ?? false
             )
+            let clearedBefore = CityFinale.worldIds.filter { saveSystem.getSave().worlds[$0]?.completed == true }.count
+            guard case let .recorded(outcome) = diveRunTracker.handleMissionComplete(
+                run: run,
+                won: won,
+                breakdown: breakdown,
+                saveSystem: saveSystem
+            ) else {
+                return
+            }
+            retireCoach()
             self.save = saveSystem.getSave()
             self.lastReportMode = playMode
             self.lastReportWon = won
@@ -1549,11 +1605,13 @@ public final class AppCoordinator {
         activeCartridge = cart
 
         let currentSave = saveSystem.getSave()
+        let overdriveAtLaunch = currentSave.remineralizedOverdriveRuns > 0
+        let (sessionBus, _) = attachSessionBus(mode: .arcade, worldId: cart.id, overdriveActive: overdriveAtLaunch)
         let session = WorldSession(
             cartridge: cart,
             save: currentSave,
             mode: .arcade,
-            events: eventBus
+            events: sessionBus
         )
         self.activeSession = session
         let initialSnap = session.makeSnapshot()
@@ -1586,11 +1644,12 @@ public final class AppCoordinator {
         let cart = WorldRegistry.pulpRescue
         activeCartridge = cart
         let currentSave = saveSystem.getSave()
+        let (sessionBus, _) = attachSessionBus(mode: .pulpRescue, worldId: cart.id, overdriveActive: false)
         let session = WorldSession(
             cartridge: cart,
             save: currentSave,
             mode: .pulpRescue,
-            events: eventBus
+            events: sessionBus
         )
         self.activeSession = session
         let initialSnap = session.makeSnapshot()
@@ -1708,6 +1767,10 @@ public final class AppCoordinator {
             // The brush's card belongs to Home: leaving Home takes it away.
             dismissBrushResult()
         }
+        if next != .arcade && next != .pulpRescue {
+            diveRunTracker.clearActiveRun()
+        }
+        activeSessionBus?.emit(.modeChanged(from: prev, to: next))
         eventBus.emit(.modeChanged(from: prev, to: next))
     }
 
@@ -2777,7 +2840,11 @@ public final class AppCoordinator {
     /// the watch can accept the reset settings. Brushes already written to Apple Health stay there: the app cannot read them.
     public func eraseSave() {
         NativeSoundEngine.shared.playUiTap()
-        // Put away any live brush result and invalidate in-flight Health callbacks before touching storage.
+        // Put away any live brush result and invalidate in-flight Health callbacks and active runs before touching storage.
+        diveRunTracker.invalidateGeneration()
+        sessionUnsubscribeToken?()
+        sessionUnsubscribeToken = nil
+        activeSessionBus = nil
         dismissBrushResult()
         activeSheet = nil
         healthRequestGeneration += 1
