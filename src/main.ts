@@ -257,10 +257,12 @@ function bootstrapMouthLife(): void {
   let sceneHidden = false;
   let finaleOverlay: CityFinaleOverlay | null = null;
   const stageGuard = new ActiveStageGuard();
+  let activeStageRunToken = 0;
   let stageFinaleGuardToken: number | null = null;
 
   function abandonStaleStageToHome(): void {
     stageGuard.clear();
+    activeStageRunToken = 0;
     stageFinaleGuardToken = null;
     lastReport = null;
     missionUpgradeIds.length = 0;
@@ -273,7 +275,7 @@ function bootstrapMouthLife(): void {
       clock.setShowAwake(false);
       sound.setFinaleDucked(false);
     }
-    if (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') {
+    if (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT') {
       switchMode('HUB');
     }
   }
@@ -812,7 +814,10 @@ function bootstrapMouthLife(): void {
   bus.on('pacer:complete', () => touch.clearAll());
 
   bus.on('save:updated', () => {
-    if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && !stageGuard.matches(saveSys, Date.now())) {
+    if (
+      (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT') &&
+      !stageGuard.matches(saveSys, Date.now())
+    ) {
       abandonStaleStageToHome();
     } else if (stageFinaleGuardToken !== null && !stageGuard.matchesToken(stageFinaleGuardToken, saveSys, Date.now())) {
       abandonStaleStageToHome();
@@ -836,7 +841,7 @@ function bootstrapMouthLife(): void {
   });
 
   bus.on('mission:complete', ({ mode, worldId, won, breakdown }) => {
-    const token = stageGuard.currentToken();
+    const token = activeStageRunToken;
     const nowMs = Date.now();
     if (!stageGuard.matchesToken(token, saveSys, nowMs)) {
       abandonStaleStageToHome();
@@ -913,7 +918,7 @@ function bootstrapMouthLife(): void {
 
   // Step 5: Mode Transition Orchestrator
   function launchPlayableStage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): void {
-    stageGuard.begin(saveSys, Date.now());
+    activeStageRunToken = stageGuard.begin(saveSys, Date.now());
     stageFinaleGuardToken = null;
     lastPlayedWorldId = worldId;
     missionUpgradeIds.length = 0;
@@ -968,6 +973,7 @@ function bootstrapMouthLife(): void {
   function switchMode(next: AppMode, brushOptions: BrushAlongOptions = {}): void {
     if (next === 'HUB') {
       stageGuard.clear();
+      activeStageRunToken = 0;
       stageFinaleGuardToken = null;
     }
     const prev = currentMode;
@@ -1168,10 +1174,23 @@ function bootstrapMouthLife(): void {
       activeOverlay = brush;
     } else if (next === 'REPORT' && lastReport) {
       const repMode = lastReport.mode;
+      const reportToken = activeStageRunToken;
       const report = new MissionReportOverlay(lastReport, {
         onReturnToHub: () => switchMode('HUB'),
-        onReplay: () => launchPlayableStage(lastPlayedWorldId, repMode),
-        onNextDive: (id) => launchPlayableStage(id, 'ARCADE'),
+        onReplay: () => {
+          if (!stageGuard.matchesToken(reportToken, saveSys, Date.now())) {
+            abandonStaleStageToHome();
+            return;
+          }
+          launchPlayableStage(lastPlayedWorldId, repMode);
+        },
+        onNextDive: (id) => {
+          if (!stageGuard.matchesToken(reportToken, saveSys, Date.now())) {
+            abandonStaleStageToHome();
+            return;
+          }
+          launchPlayableStage(id, 'ARCADE');
+        },
         onBrush: () => {
           switchMode('HUB'); // the brush's first card belongs over Home
           launchBrushAlong();
@@ -1350,7 +1369,10 @@ function bootstrapMouthLife(): void {
       flushSaveOnLifecycleExit();
     } else {
       saveSys.refreshFromStorage(Date.now());
-      if ((currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE') && !stageGuard.matches(saveSys, Date.now())) {
+      if (
+        (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT') &&
+        !stageGuard.matches(saveSys, Date.now())
+      ) {
         abandonStaleStageToHome();
       } else if (stageFinaleGuardToken !== null && !stageGuard.matchesToken(stageFinaleGuardToken, saveSys, Date.now())) {
         abandonStaleStageToHome();

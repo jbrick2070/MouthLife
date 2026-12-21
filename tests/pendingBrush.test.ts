@@ -1196,4 +1196,26 @@ describe('Sprint 14: a brush started before another tab erased cannot write into
     expect(after.playerProfile.displayName).toBe('SamePlayer');
     expect(after.fluorideIons).toBeGreaterThan(0);
   });
+
+  it('abandons immediately on save:updated after erase and clears only its own matching note', () => {
+    const d = device({ start: new Date(2026, 10, 20, 20, 0, 0), rinse: true });
+    const store = window.localStorage;
+    const other = new SaveSystem(new EventBus(), store);
+    other.load(Date.now() - 10_000);
+    d.startBrush();
+    d.frames(25);
+    const ownSessionId = d.note()!.sessionId;
+
+    other.eraseSaveAndKeptCopies(Date.now());
+    // Seed a note matching THIS brush's sessionId after erase so clearing proves
+    // abandonErasedBrush itself ran clearPendingBrush(this.sessionId).
+    store.setItem(
+      PENDING_BRUSH_KEY,
+      JSON.stringify(note(ownSessionId))
+    );
+    d.saveSys.refreshFromStorage(Date.now());
+    expect(store.getItem(PENDING_BRUSH_KEY)).toBeNull();
+    expect(d.paid).toEqual([]);
+    expect(d.hubNote()).toBeUndefined();
+  });
 });

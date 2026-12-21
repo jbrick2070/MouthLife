@@ -847,4 +847,44 @@ describe('Sprint 14: active Dive, beacon and Pulp Rescue guards across cross-tab
     expect(stored.totalBrushStamps).toBe(1);
     expect(stored.fluorideIons).toBe(50);
   });
+
+  it('rejects a stale launch token after remount or cross-tab erase (protects Report launches and late completions)', () => {
+    const store = memoryStore();
+    const owner = new SaveSystem(new EventBus(), store);
+    owner.load(1000);
+    const bus = new EventBus();
+    const tabB = new SaveSystem(bus, store);
+    tabB.load(1000);
+    const guard = new ActiveStageGuard();
+    const oldToken = guard.begin(tabB, 1000);
+
+    // Remounting mints a new token, invalidating the old launch token even on the same lineage.
+    const nextToken = guard.begin(tabB, 1200);
+    expect(guard.matchesToken(oldToken, tabB, 1200)).toBe(false);
+    expect(guard.matchesToken(nextToken, tabB, 1200)).toBe(true);
+    expect(
+      completeGuardedStageMission(
+        {
+          token: oldToken,
+          guard,
+          saveSys: tabB,
+          mode: 'ARCADE',
+          worldId: 'world_1',
+          won: true,
+          breakdown: BREAKDOWN,
+          historyNoteIds: plaqueCityCartridge.historyNoteIds,
+          nowMs: 1300,
+        },
+        ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']
+      )
+    ).toBeNull();
+
+    // After a cross-tab erase, the current Report token is also rejected before launching or completing.
+    const fresh = owner.eraseSaveAndKeptCopies(2000);
+    expect(guard.matchesToken(nextToken, tabB, 2100)).toBe(false);
+    const stored = new SaveSystem(new EventBus(), store).load(2200);
+    expect(stored.localEraseId).toBe(fresh.localEraseId);
+    expect(stored.worlds.world_1.completed).toBe(false);
+    expect(stored.worlds.world_2.completed).toBe(false);
+  });
 });
