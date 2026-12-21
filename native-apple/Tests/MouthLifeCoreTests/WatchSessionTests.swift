@@ -255,4 +255,56 @@ final class WatchSessionTests: XCTestCase {
         XCTAssertEqual(WatchSession.haptic(for: .done(fullBrush: true)), .success)
         XCTAssertEqual(WatchSession.haptic(for: .pause), .stop)
     }
+
+    func testStaleWaitExpiresOnSecondSkipTapAndClearsArmedAndControls() {
+        var s = started(rinse: true)
+        _ = tick(&s, 121, from: t0)
+        XCTAssertEqual(s.engine?.awaitingStart, true)
+        let waitStart = s.engine!.waitingSince!
+        let stageEnd = s.engine!.stageEndedAt!
+
+        // At 599s Start still works.
+        var sOk = s
+        let startFx = sOk.handle(.tapStart, now: waitStart.addingTimeInterval(599))
+        XCTAssertEqual(sOk.engine?.stage, .floss)
+        XCTAssertTrue(startFx.contains(.run))
+
+        // Open controls at 598s, arm Skip at 599s, second Skip at 600s must expire (not skip to Rinse).
+        _ = s.handle(.openControls, now: waitStart.addingTimeInterval(598))
+        _ = s.handle(.tapSkip, now: waitStart.addingTimeInterval(599))
+        XCTAssertEqual(s.armed, .skip)
+        XCTAssertTrue(s.showControls)
+
+        let expireFx = s.handle(.tapSkip, now: waitStart.addingTimeInterval(600))
+        XCTAssertNil(s.armed, "Expiry must clear armed choice")
+        XCTAssertFalse(s.showControls, "Expiry must close controls")
+        XCTAssertEqual(s.engine?.stage, .done, "Expired Skip tap must finish the ritual instead of starting Rinse")
+        XCTAssertEqual(s.outbox.count, 1)
+        XCTAssertEqual(s.outbox[0].completedAt, stageEnd)
+        XCTAssertTrue(expireFx.contains(.cancelArmTimer))
+        XCTAssertFalse(expireFx.contains(.run))
+
+        // Further taps at 601s produce 0 extra records.
+        _ = s.handle(.tapStart, now: waitStart.addingTimeInterval(601))
+        _ = s.handle(.tapSkip, now: waitStart.addingTimeInterval(601))
+        XCTAssertEqual(s.outbox.count, 1)
+    }
+
+    func testStaleWaitExpiresOnOpenControlsAndKeepsSettingsWorking() {
+        var s = started(rinse: true)
+        _ = tick(&s, 121, from: t0)
+        let waitStart = s.engine!.waitingSince!
+        let stageEnd = s.engine!.stageEndedAt!
+
+        let fx = s.handle(.openControls, now: waitStart.addingTimeInterval(601))
+        XCTAssertEqual(s.engine?.stage, .done)
+        XCTAssertFalse(s.showControls)
+        XCTAssertEqual(s.outbox.count, 1)
+        XCTAssertEqual(s.outbox[0].completedAt, stageEnd)
+        XCTAssertTrue(fx.contains(.saveOutbox))
+
+        let settingsFx = s.handle(.settings(WatchPhoneSettings(includeRinse: false, revision: 2)), now: waitStart.addingTimeInterval(602))
+        XCTAssertEqual(settingsFx, [.saveSettings])
+        XCTAssertFalse(s.settings.includeRinse)
+    }
 }

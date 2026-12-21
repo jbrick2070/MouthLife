@@ -235,7 +235,6 @@ export function eraseBackToFirstLaunch(
   saveSeenHints(new Set()); // the one-time hints and the first city's coach come back
   tutorialGate?.reset(); // How to Play is offered again, and opens before the first Dive
   // Restore the rinse, reminders, floss tool and rinse length to their first-launch values.
-  clearIncludeRinse();
   writeReminders({ ...DEFAULT_REMINDERS, on: false });
   try {
     window.localStorage.removeItem(FLOSS_STYLE_KEY);
@@ -243,6 +242,8 @@ export function eraseBackToFirstLaunch(
   } catch {
     // storage blocked: nothing was kept to begin with
   }
+  // Clear rinse last so its existing notifyPacerPrefsChanged publishes the complete reset once.
+  clearIncludeRinse();
   // The save itself, with the copies kept of an unreadable or version-1 save, an unfinished
   // brush's note, the list of paid brushes and a test build's diary. The fresh save carries the
   // erase identity (`identity`, from the watch journal when one took part; made here otherwise).

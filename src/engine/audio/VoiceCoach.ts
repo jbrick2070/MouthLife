@@ -12,6 +12,7 @@ import {
   speakNativeTts,
   stopNativeTts,
 } from '../nativePlatform';
+import { notifyPacerPrefsChanged } from '../persistence/pacerPrefs';
 
 const ENABLED_KEY = 'mouthlife.voiceCoach.enabled';
 const LANGUAGE_KEY = 'mouthlife.voiceCoach.language';
@@ -167,9 +168,11 @@ export class VoiceCoach {
   }
 
   setEnabled(enabled: boolean): void {
+    const changed = this.enabled !== enabled;
     this.enabled = enabled;
     writePref(ENABLED_KEY, enabled ? '1' : '0');
     if (!enabled) this.stop();
+    if (changed) notifyPacerPrefsChanged();
   }
 
   getLanguage(): CoachLanguage {

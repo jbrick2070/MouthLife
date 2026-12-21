@@ -83,6 +83,9 @@ class WatchRuntime(
     private var lastCheckpoint = 0.0
     private var armTask: Cancellable? = null
     private var endRuntimeTask: Cancellable? = null
+    private data class WaitKey(val sessionId: String, val stage: WatchRitualStage, val waitingSince: Double)
+    private var waitExpiryTask: Cancellable? = null
+    private var waitExpiryKey: WaitKey? = null
     /** The keep-alive has been asked for and not let go. */
     private var keepAliveHeld = false
     /** The stage the keep-alive was asked for (each running stage is held on its own, W0b). */
@@ -272,7 +275,49 @@ class WatchRuntime(
             ongoing = status
             ports.ongoing.show(status)
         }
+        syncWaitExpiryTimer(r)
         for (l in listeners.toList()) l()
+    }
+
+    private fun syncWaitExpiryTimer(r: WatchRitual?) {
+        val since = r?.waitingSince
+        if (r == null || r.stage == WatchRitualStage.DONE || since == null) {
+            waitExpiryTask?.cancel()
+            waitExpiryTask = null
+            waitExpiryKey = null
+            return
+        }
+        val key = WaitKey(r.sessionId, r.stage, since)
+        if (waitExpiryKey == key && waitExpiryTask != null) return
+        waitExpiryTask?.cancel()
+        waitExpiryKey = key
+        val remaining = max(0.0, (since + WatchTimings.STAGE_WAIT_SEC) - clock.wallSec())
+        waitExpiryTask = ports.scheduler.after(remaining) {
+            if (waitExpiryKey != key) return@after
+            waitExpiryTask = null
+            val current = session.engine
+            val currentSince = current?.waitingSince
+            if (current == null || current.stage == WatchRitualStage.DONE || currentSince == null ||
+                WaitKey(current.sessionId, current.stage, currentSince) != key
+            ) {
+                waitExpiryKey = null
+                return@after
+            }
+            val now = clock.wallSec()
+            val left = (currentSince + WatchTimings.STAGE_WAIT_SEC) - now
+            if (left > 0.0) {
+                // Early wake: reschedule cleanly for the remaining wall-clock time.
+                waitExpiryKey = null
+                syncWaitExpiryTimer(current)
+                return@after
+            }
+            waitExpiryKey = null
+            val fx = session.expireWaitIfStale(now)
+            if (fx.isNotEmpty()) {
+                perform(fx)
+                afterChange()
+            }
+        }
     }
 
     // ---- The clock

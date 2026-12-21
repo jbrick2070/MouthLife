@@ -42,6 +42,13 @@ final class WatchController: NSObject {
     @ObservationIgnored private var armTask: Task<Void, Never>?
     /// Ends the runtime a moment after Done, so "Done" and the song's fade finish with the wrist down.
     @ObservationIgnored private var endRuntimeTask: Task<Void, Never>?
+    private struct WaitExpiryKey: Equatable {
+        let sessionId: UUID
+        let stage: WatchRitualStage
+        let waitingSince: Date
+    }
+    @ObservationIgnored private var waitExpiryTask: Task<Void, Never>?
+    @ObservationIgnored private var waitExpiryKey: WaitExpiryKey?
     /// The phone's brush, floss and rinse songs, following the ritual.
     @ObservationIgnored private let music = WatchMusic()
     /// One spoken word per change, like the phone's coach.
@@ -114,6 +121,49 @@ final class WatchController: NSObject {
         if outbox != session.outbox { outbox = session.outbox }
         if showControls != session.showControls { showControls = session.showControls }
         if armed != session.armed?.rawValue { armed = session.armed?.rawValue }
+        syncWaitExpiryTimer(session.engine)
+    }
+
+    private func syncWaitExpiryTimer(_ r: WatchRitual?) {
+        guard let r, r.stage != .done, let since = r.waitingSince else {
+            waitExpiryTask?.cancel()
+            waitExpiryTask = nil
+            waitExpiryKey = nil
+            return
+        }
+        let key = WaitExpiryKey(sessionId: r.sessionId, stage: r.stage, waitingSince: since)
+        if waitExpiryKey == key && waitExpiryTask != nil { return }
+        waitExpiryTask?.cancel()
+        waitExpiryKey = key
+        let delay = max(0, since.addingTimeInterval(GameConfig.brushAlongStageWaitSec).timeIntervalSince(Date()))
+        waitExpiryTask = Task { [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(for: .seconds(delay))
+            }
+            guard !Task.isCancelled, let self, self.waitExpiryKey == key else { return }
+            self.waitExpiryTask = nil
+            guard let current = self.session.engine,
+                  current.stage != .done,
+                  let currentSince = current.waitingSince,
+                  WaitExpiryKey(sessionId: current.sessionId, stage: current.stage, waitingSince: currentSince) == key else {
+                self.waitExpiryKey = nil
+                return
+            }
+            let now = Date()
+            let remaining = currentSince.addingTimeInterval(GameConfig.brushAlongStageWaitSec).timeIntervalSince(now)
+            if remaining > 0 {
+                // Early wake: reschedule cleanly for the remaining wall-clock time.
+                self.waitExpiryKey = nil
+                self.syncWaitExpiryTimer(current)
+                return
+            }
+            self.waitExpiryKey = nil
+            let fx = self.session.expireWaitIfStale(now: now)
+            if !fx.isEmpty {
+                self.mirror()
+                self.perform(fx)
+            }
+        }
     }
 
     private func perform(_ effects: [WatchSessionEffect]) {
