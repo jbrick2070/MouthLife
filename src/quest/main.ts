@@ -1625,6 +1625,20 @@ const prewarmRun = {
   timer: null as ReturnType<typeof setTimeout> | null,
 };
 let prewarmFailedCity: MountedCity | null = null;
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'cabRelief' | 'cabModels' | 'entityModels' | 'rideKit' | 'compile' | 'uploads';
+const testPrewarmTimings = {
+  chainGen: 0,
+  cityId: '' as string,
+  startMs: 0,
+  doneMs: null as number | null,
+  firstInputMs: null as number | null,
+  result: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed',
+  stages: {} as Partial<Record<PrewarmStageName, number>>,
+};
+function testMarkPrewarmStage(gen: number, stageName: PrewarmStageName, elapsedMs: number): void {
+  if (!TEST_HOOKS || gen !== prewarmRun.gen) return;
+  testPrewarmTimings.stages[stageName] = elapsedMs;
+}
 function clearPrewarmTimer(): void {
   if (prewarmRun.timer !== null) {
     clearTimeout(prewarmRun.timer);
@@ -1635,6 +1649,10 @@ function setWarmState(gen: number, next: typeof prewarmRun.state): void {
   if (gen !== prewarmRun.gen) return;
   if (next !== 'running') clearPrewarmTimer();
   if (next === 'failed') prewarmFailedCity = stage.city;
+  if (TEST_HOOKS && next !== 'running' && testPrewarmTimings.result === 'running') {
+    testPrewarmTimings.doneMs = performance.now();
+    testPrewarmTimings.result = next;
+  }
   prewarmRun.state = next;
   syncPause();
 }
@@ -3354,6 +3372,15 @@ function startPrewarm(fresh = true): void {
   prewarmRun.presenting = presenting;
   if (fresh || prewarmRun.deadlineAtMs <= 0) {
     prewarmRun.deadlineAtMs = performance.now() + PREWARM_DEADLINE_MS;
+    if (TEST_HOOKS) {
+      testPrewarmTimings.chainGen = gen;
+      testPrewarmTimings.cityId = city.cartridge.id;
+      testPrewarmTimings.startMs = performance.now();
+      testPrewarmTimings.doneMs = null;
+      testPrewarmTimings.firstInputMs = null;
+      testPrewarmTimings.result = 'running';
+      testPrewarmTimings.stages = {};
+    }
   }
   const remainingMs = Math.max(1, prewarmRun.deadlineAtMs - performance.now());
   clearPrewarmTimer();
@@ -3372,8 +3399,10 @@ function startPrewarm(fresh = true): void {
     const kit = mouthKitNow();
     if (kit) stage.attachMouth(kit);
     else {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       loadMouthKit().then(
         () => {
+          testMarkPrewarmStage(gen, 'mouth', performance.now() - stageT0);
           if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
         },
         (err) => {
@@ -3389,11 +3418,13 @@ function startPrewarm(fresh = true): void {
     const picture = assets ? stage.landmarkPicture(assets) : null;
     if (assets && picture) {
       // The landmark's picture is decoded for this city first (and closed with it), so the prewarm uploads it.
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       decodePropPicture(assets[picture], picture).then((bitmap) => {
         if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) {
           bitmap?.close();
           return;
         }
+        testMarkPrewarmStage(gen, 'landmark', performance.now() - stageT0);
         stage.attachProps(assets, bitmap);
         startPrewarm(false);
       });
@@ -3401,9 +3432,11 @@ function startPrewarm(fresh = true): void {
     }
     if (assets) stage.attachProps(assets);
     else {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       loadPropAssets().then(
         (loaded) => {
           if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost || !loaded) return;
+          testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
           // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
           startPrewarm(false);
         },
@@ -3418,8 +3451,10 @@ function startPrewarm(fresh = true): void {
   if (!city.museumMode) {
     if (!plaqueFilmSettled()) {
       // The plaque's relief is in place before the city is first shown, so it never appears in mid-play.
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       void loadPlaqueFilm(undefined, undefined, true).then(() => {
         if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+          testMarkPrewarmStage(gen, 'plaqueFilm', performance.now() - stageT0);
           publishPlaqueFilm();
           startPrewarm(false);
         }
@@ -3430,8 +3465,10 @@ function startPrewarm(fresh = true): void {
   }
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadCabRelief(undefined, undefined, true).then(() => {
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+        testMarkPrewarmStage(gen, 'cabRelief', performance.now() - stageT0);
         publishCabRelief();
         shell.paint.syncRelief();
         startPrewarm(false);
@@ -3443,14 +3480,18 @@ function startPrewarm(fresh = true): void {
   shell.paint.syncRelief();
   if (!vrCabModelsSettled()) {
     // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      testMarkPrewarmStage(gen, 'cabModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
   if (!vrEntityModelsSettled()) {
     // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
@@ -3463,12 +3504,14 @@ function startPrewarm(fresh = true): void {
     if (!CAB_CITY[hostId]) {
       city.cabCitySettled = true;
     } else {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       void acquireRideKit(hostId).then(
         (kit) => {
           if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) {
             releaseRideKit(hostId);
             return;
           }
+          testMarkPrewarmStage(gen, 'rideKit', performance.now() - stageT0);
           try {
             stage.attachCity(kit, () => releaseRideKit(hostId));
           } catch (err) {
@@ -3535,11 +3578,20 @@ function startPrewarm(fresh = true): void {
       ...vrEntityModelsTextures(),
     ],
     current,
+    onPhase: TEST_HOOKS ? (phase, elapsedMs) => testMarkPrewarmStage(gen, phase, elapsedMs) : undefined,
   }).then(
     (result) => {
+      if (TEST_HOOKS && gen === prewarmRun.gen) {
+        testPrewarmTimings.doneMs = performance.now();
+        testPrewarmTimings.result = result;
+      }
       setWarmState(gen, result);
     },
     (err) => {
+      if (TEST_HOOKS && gen === prewarmRun.gen) {
+        testPrewarmTimings.doneMs = performance.now();
+        testPrewarmTimings.result = 'failed';
+      }
       setWarmState(gen, 'failed');
       report(err);
     },
@@ -5536,11 +5588,31 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       testLastObservedHz = observedHz;
       const rateHz = observedHz ?? TUNING.targetFrameRateHz.value;
       const timerPaused =
-        (presenting && (life.isPaused || prewarmRun.state === 'running')) ||
+        (presenting && life.isPaused) ||
         overlay.mode === 'pause' ||
         overlay.mode === 'settings' ||
         overlay.mode === 'cities' ||
         (!presenting && testFrameTimer.isInXrRun);
+      const enteringWarm =
+        presenting &&
+        !testWarmActive &&
+        !timerPaused &&
+        prewarmRun.state !== 'running' &&
+        prewarmRun.state !== 'idle' &&
+        !homeOwnsRender &&
+        !prologueOwnsRender &&
+        !finaleOwnsRender;
+      if (enteringWarm) {
+        testWarmActive = true;
+        testWarmStartMs = timeMs;
+        if (testPrewarmTimings.firstInputMs === null && testPrewarmTimings.startMs > 0) {
+          testPrewarmTimings.firstInputMs = performance.now();
+        }
+        testFrameTimer.pause();
+      } else if (testLastTimerPaused && !timerPaused) {
+        testFrameTimer.pause();
+      }
+      testLastTimerPaused = timerPaused;
       const cityKey = stage.city?.cartridge.id ?? 'city';
       const sceneName = prologueOwnsRender
         ? 'prologue'
@@ -5557,21 +5629,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           : viewSwitch.view === 'table'
             ? `table:${cityKey}`
             : cityKey;
-      const enteringWarm =
-        presenting &&
-        !testWarmActive &&
-        !timerPaused &&
-        prewarmRun.state === 'done' &&
-        !homeOwnsRender &&
-        !prologueOwnsRender;
-      if (enteringWarm) {
-        testWarmActive = true;
-        testWarmStartMs = timeMs;
-        testFrameTimer.pause();
-      } else if (testLastTimerPaused && !timerPaused) {
-        testFrameTimer.pause();
-      }
-      testLastTimerPaused = timerPaused;
       const freezeAfterXr = !presenting && testFrameTimer.hasCompletedXrRun;
       if (!freezeAfterXr) {
         testFrameTimer.recordFrame(sceneName, timeMs, jsMs, rateHz, timerPaused);
@@ -6503,7 +6560,23 @@ if (TEST_HOOKS) {
     },
     get prewarmState() {
       const programs = (renderer.info.programs ?? []) as unknown as { id: number; name: string; cacheKey: string }[];
-      return { ...prewarmRun, programIds: programs.map((p) => p.id), programNames: programs.map((p) => `${p.name} ${p.cacheKey}`) };
+      return {
+        ...prewarmRun,
+        programIds: programs.map((p) => p.id),
+        programNames: programs.map((p) => `${p.name} ${p.cacheKey}`),
+        timings: {
+          ...testPrewarmTimings,
+          stages: { ...testPrewarmTimings.stages },
+          totalMs:
+            testPrewarmTimings.doneMs !== null && testPrewarmTimings.startMs > 0
+              ? testPrewarmTimings.doneMs - testPrewarmTimings.startMs
+              : null,
+          toFirstInputMs:
+            testPrewarmTimings.firstInputMs !== null && testPrewarmTimings.startMs > 0
+              ? testPrewarmTimings.firstInputMs - testPrewarmTimings.startMs
+              : null,
+        },
+      };
     },
     cabPaint(mode: 'paint' | 'lambert' | 'flat' | 'mask') {
       for (const [mesh, m] of paintLog.originals) mesh.material = m;

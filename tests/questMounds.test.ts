@@ -431,3 +431,102 @@ describe('G3.4 mound variety and the far sink', () => {
     mOrd.dispose();
   });
 });
+
+describe('Sprint 16: stationary mound height cache and dirty-range uploads', () => {
+  it('avoids repeated terrain calls, attribute uploads, and bounds rebuilds on 72 unchanged frames while keeping moving, biting, cleaning, and remounting exact', () => {
+    const g = grid(0.8);
+    const eye = { x: 30, z: 20 };
+    let terrainCalls = 0;
+    const terrainY = (x: number, z: number) => {
+      terrainCalls++;
+      return 0.5 + Math.sin(x * 0.2) * 0.15 + Math.cos(z * 0.2) * 0.1;
+    };
+    const m = new PlaqueMounds();
+    const lookAttr = m.mesh.geometry.getAttribute('aMound') as THREE.InstancedBufferAttribute;
+    let boundsCalls = 0;
+    const origBounds = m.mesh.computeBoundingSphere.bind(m.mesh);
+    m.mesh.computeBoundingSphere = () => {
+      boundsCalls++;
+      origBounds();
+    };
+    const frame = { grid: g, eye, metresPerUnit: 1, terrainY, inCab: true };
+    // Frame 0 fills the cache (256 mounds).
+    m.update(frame);
+    expect(m.mesh.count).toBe(MOUND_CAP);
+    const initMat = new Float32Array(m.mesh.instanceMatrix.array);
+    const initLook = new Float32Array(lookAttr.array);
+    const matVer0 = m.mesh.instanceMatrix.version;
+    const lookVer0 = lookAttr.version;
+    const bounds0 = boundsCalls;
+    terrainCalls = 0;
+
+    // 72 stationary frames: 0 terrain calls, 0 attribute version increments, 0 bounds rebuilds.
+    for (let f = 0; f < 72; f++) {
+      expect(m.update(frame)).toHaveLength(0);
+    }
+    expect(terrainCalls).toBe(0);
+    expect(m.mesh.instanceMatrix.version).toBe(matVer0);
+    expect(lookAttr.version).toBe(lookVer0);
+    expect(boundsCalls).toBe(bounds0);
+    expect(new Float32Array(m.mesh.instanceMatrix.array)).toEqual(initMat);
+    expect(new Float32Array(lookAttr.array)).toEqual(initLook);
+
+    // Moving eye updates transform & bounds.
+    const moved = { ...frame, eye: { x: 30.8, z: 20.4 } };
+    m.update(moved);
+    expect(m.mesh.instanceMatrix.version).toBeGreaterThan(matVer0);
+    expect(boundsCalls).toBeGreaterThan(bounds0);
+
+    // Biting shrinks mounds near seat (updates matrix, not look).
+    const matVerBeforeBite = m.mesh.instanceMatrix.version;
+    const lookVerBeforeBite = lookAttr.version;
+    const boundsBeforeBite = boundsCalls;
+    const biting = { ...moved, bite: 0.9, seat: { x: 30.8, z: 20.4 } };
+    m.update(biting);
+    expect(m.mesh.instanceMatrix.version).toBeGreaterThan(matVerBeforeBite);
+    expect(lookAttr.version).toBe(lookVerBeforeBite);
+    expect(boundsCalls).toBeGreaterThan(boundsBeforeBite);
+
+    // Cleaning a drawn cell triggers a pop once and refreshes buffers.
+    const target = m.drawn[0];
+    g.density[target.cell] = 0;
+    const pops = m.update(moved);
+    expect(pops).toEqual([{ cell: target.cell, x: target.x, z: target.z }]);
+    expect(m.update(moved)).toHaveLength(0);
+
+    // Remounting invalidates the cache (re-samples terrain even for identical positions).
+    terrainCalls = 0;
+    m.mount({});
+    m.update(frame);
+    expect(terrainCalls).toBe(MOUND_CAP);
+
+    // Changing terrain provider invalidates cache even at same coordinates.
+    terrainCalls = 0;
+    const terrainY2 = (x: number, z: number) => {
+      terrainCalls++;
+      return 1.25 + x * 0.01 + z * 0.01;
+    };
+    m.update({ ...frame, terrainY: terrainY2 });
+    expect(terrainCalls).toBe(MOUND_CAP);
+
+    // Explicit reset() invalidates cache.
+    terrainCalls = 0;
+    m.reset();
+    m.update({ ...frame, terrainY: terrainY2 });
+    expect(terrainCalls).toBe(MOUND_CAP);
+
+    // Table entry (inCab: false -> inCab: true) invalidates cache.
+    terrainCalls = 0;
+    m.update({ ...frame, terrainY: terrainY2, inCab: false });
+    expect(m.mesh.count).toBe(0);
+    m.update({ ...frame, terrainY: terrainY2, inCab: true });
+    expect(terrainCalls).toBe(MOUND_CAP);
+
+    // Switching MoundGrid object (with same terrainY function) invalidates cache.
+    terrainCalls = 0;
+    const g2 = grid(0.8);
+    m.update({ ...frame, grid: g2, terrainY: terrainY2 });
+    expect(terrainCalls).toBe(MOUND_CAP);
+    m.dispose();
+  });
+});

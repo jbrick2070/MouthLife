@@ -319,6 +319,15 @@ export class PlaqueMounds {
   private readonly size = { radius: 0, height: 0 };
   private readonly lookNow = { fade: 0, scale: 0 };
   private readonly shapeNow = { squash: 1, height: 1 };
+  private readonly matScratch = new Float32Array(16);
+  /** Fixed MOUND_CAP terrain-height cache, invalidated on grid/terrain change, mount, reset, table entry, and dispose. */
+  private readonly cachedCell = new Int32Array(MOUND_CAP).fill(-1);
+  private readonly cachedX = new Float64Array(MOUND_CAP);
+  private readonly cachedZ = new Float64Array(MOUND_CAP);
+  private readonly cachedY = new Float64Array(MOUND_CAP);
+  private cachedGrid: MoundGrid | null = null;
+  private cachedTerrain: ((x: number, z: number) => number) | null = null;
+  private cachedCount = 0;
   /** The most mounds ever drawn at once (for the test hook). */
   maxCount = 0;
 
@@ -366,12 +375,20 @@ export class PlaqueMounds {
     this.reset();
   }
 
+  private invalidateCache(): void {
+    this.cachedCell.fill(-1);
+    this.cachedGrid = null;
+    this.cachedTerrain = null;
+    this.cachedCount = 0;
+  }
+
   /** Forgets every shown mound without a pop (a new city or run). */
   reset(): void {
     this.shown.clear();
     this.spare.clear();
     this.shownCells.clear();
     this.mesh.count = 0;
+    this.invalidateCache();
   }
 
   /** The mounds now drawn (cell and position, cartridge units). */
@@ -387,8 +404,15 @@ export class PlaqueMounds {
   update(f: MoundFrame): { cell: number; x: number; z: number }[] {
     if (!f.inCab) {
       this.mesh.visible = false;
-      if (this.shown.size > 0) this.reset();
+      if (this.shown.size > 0 || this.cachedCount > 0 || this.cachedGrid !== null || this.cachedTerrain !== null) {
+        this.reset();
+      }
       return NO_POPS;
+    }
+    if (f.grid !== this.cachedGrid || f.terrainY !== this.cachedTerrain) {
+      this.cachedCell.fill(-1);
+      this.cachedGrid = f.grid;
+      this.cachedTerrain = f.terrainY;
     }
     const radius = MOUND_RADIUS_M / f.metresPerUnit;
     const pops = moundPops(f.grid, this.shown, f.eye, radius, this.pops, this.popPool);
@@ -410,6 +434,8 @@ export class PlaqueMounds {
       edgeM = Math.min(edgeM, Math.sqrt(far2) * f.metresPerUnit);
     }
     const look = this.look.array as Float32Array;
+    const matArr = this.mesh.instanceMatrix.array as Float32Array;
+    const matScratch = this.matScratch;
     const size = this.size;
     const lk = this.lookNow;
     const bite = Math.max(0, Math.min(1, f.bite ?? 0));
@@ -417,6 +443,8 @@ export class PlaqueMounds {
     const seatZ = f.seat ? f.seat.z : f.eye.z;
     const liftM = TUNING.giveLiftM.value;
     const giveThin = TUNING.giveThin.value;
+    let matrixDirty = false;
+    let lookDirty = false;
     for (let i = 0; i < sites.length; i++) {
       const s = sites[i];
       moundSize(s.density, size);
@@ -434,38 +462,75 @@ export class PlaqueMounds {
       // G3.4: far mounds sink (radius and height times the fade) instead of dissolving.
       const k = lk.scale * fade * scale * biteScale;
       const shape = moundShape(s.cell, this.shapeNow);
-      this.placer.position.set(s.x, f.terrainY(s.x, s.z) - 0.01 * scale, s.z);
+      let y: number;
+      if (this.cachedCell[i] === s.cell && this.cachedX[i] === s.x && this.cachedZ[i] === s.z) {
+        y = this.cachedY[i];
+      } else {
+        y = f.terrainY(s.x, s.z);
+        this.cachedCell[i] = s.cell;
+        this.cachedX[i] = s.x;
+        this.cachedZ[i] = s.z;
+        this.cachedY[i] = y;
+      }
+      this.placer.position.set(s.x, y - 0.01 * scale, s.z);
       this.placer.rotation.set(0, (s.cell % 7) * 0.9, 0);
       this.placer.scale.set(size.radius * k * shape.squash, size.height * k * shape.height, size.radius * k);
       this.placer.updateMatrix();
-      this.mesh.setMatrixAt(i, this.placer.matrix);
+      const elems = this.placer.matrix.elements;
+      const mBase = i * 16;
+      let mChanged = false;
+      for (let j = 0; j < 16; j++) {
+        matScratch[j] = elems[j];
+        if (matScratch[j] !== matArr[mBase + j]) mChanged = true;
+      }
+      if (mChanged) {
+        for (let j = 0; j < 16; j++) matArr[mBase + j] = matScratch[j];
+        matrixDirty = true;
+      }
       // The film's own grain averages 0.95 of its albedo (0.78 + 0.34 x mean noise); each lump varies about it.
-      look[i * 3] = s.density;
-      look[i * 3 + 1] = fade;
-      look[i * 3 + 2] = 0.9 + (s.cell % 5) * 0.025;
+      const lBase = i * 3;
+      const d32 = Math.fround(s.density);
+      const f32 = Math.fround(fade);
+      const t32 = Math.fround(0.9 + (s.cell % 5) * 0.025);
+      if (look[lBase] !== d32 || look[lBase + 1] !== f32 || look[lBase + 2] !== t32) {
+        look[lBase] = d32;
+        look[lBase + 1] = f32;
+        look[lBase + 2] = t32;
+        lookDirty = true;
+      }
       next.set(s.cell, s);
       this.shownCells.add(s.cell);
     }
     this.spare = this.shown;
     this.shown = next;
     const count = sites.length;
+    const countChanged = count !== this.cachedCount;
+    for (let i = count; i < this.cachedCount; i++) this.cachedCell[i] = -1;
+    this.cachedCount = count;
     this.mesh.count = count;
     this.maxCount = Math.max(this.maxCount, count);
     this.mesh.visible = count > 0;
     if (count > 0) {
-      this.mesh.instanceMatrix.clearUpdateRanges();
-      this.mesh.instanceMatrix.addUpdateRange(0, count * 16);
-      this.mesh.instanceMatrix.needsUpdate = true;
-      this.look.clearUpdateRanges();
-      this.look.addUpdateRange(0, count * 3);
-      this.look.needsUpdate = true;
-      // Keep the bounds true to the instances drawn now (they change as the eye moves and cells clear).
-      this.mesh.computeBoundingSphere();
+      if (matrixDirty) {
+        this.mesh.instanceMatrix.clearUpdateRanges();
+        this.mesh.instanceMatrix.addUpdateRange(0, count * 16);
+        this.mesh.instanceMatrix.needsUpdate = true;
+      }
+      if (lookDirty) {
+        this.look.clearUpdateRanges();
+        this.look.addUpdateRange(0, count * 3);
+        this.look.needsUpdate = true;
+      }
+      // Keep the bounds true to the instances drawn now (they change as transforms or active count change).
+      if (matrixDirty || countChanged) {
+        this.mesh.computeBoundingSphere();
+      }
     }
     return pops;
   }
 
   dispose(): void {
+    this.invalidateCache();
     this.mesh.geometry.dispose();
     this.material.dispose();
     this.mesh.dispose();

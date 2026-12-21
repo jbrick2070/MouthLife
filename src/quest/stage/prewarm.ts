@@ -31,6 +31,8 @@ export interface PrewarmJob {
   textures?: () => Iterable<THREE.Texture>;
   /** False once the job is stale (another city, the context lost, a newer prewarm): checked after each await. */
   current(): boolean;
+  /** Optional timing hook for compile and texture upload phases (used only by test builds). */
+  onPhase?: (phase: 'compile' | 'uploads', elapsedMs: number) => void;
 }
 
 export type PrewarmResult = 'done' | 'stale';
@@ -119,14 +121,18 @@ export async function prewarm(job: PrewarmJob): Promise<PrewarmResult> {
     if (stand) for (const o of stand.objects) group.add(o);
     // The stand-ins compile with the scene's lights (targetScene), outside the scene. The scene's own
     // compile is synchronous, so this await can never leave anything shown or hidden in between.
+    const compileT0 = job.onPhase ? performance.now() : 0;
     const waits: Promise<unknown>[] = [compileAndWait(renderer, scene, camera, null, job.current)];
     if (stand && stand.objects.length > 0) waits.push(compileAndWait(renderer, group, camera, scene as THREE.Scene, job.current));
     await Promise.all(waits);
     if (!job.current()) return 'stale';
+    job.onPhase?.('compile', performance.now() - compileT0);
+    const uploadT0 = job.onPhase ? performance.now() : 0;
     const textures = materialTextures(scene);
     if (stand) materialTextures(group, textures);
     if (job.textures) for (const t of job.textures()) textures.add(t);
     for (const t of textures) if (textureReady(t)) renderer.initTexture(t);
+    job.onPhase?.('uploads', performance.now() - uploadT0);
     for (const o of [...group.children]) group.remove(o);
     return 'done';
   } finally {
