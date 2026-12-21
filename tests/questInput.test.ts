@@ -481,7 +481,7 @@ describe('Sprint 08: Bare-hand table steering, board pinch scrub, UI blocking, a
 
   function comboFrame(a: ReturnType<typeof makeHand>, b: ReturnType<typeof makeHand>) {
     return {
-      getPose: (sp: unknown, base: unknown) => a.frame.getPose(sp, base) ?? b.frame.getPose(sp, base),
+      getPose: (sp: unknown) => a.frame.getPose(sp) ?? b.frame.getPose(sp),
       fillPoses: (spaces: readonly unknown[], base: unknown, out: Float32Array) => {
         const first = spaces[0] as { name?: string };
         return a.source.hand.get(first?.name ?? '') === first
