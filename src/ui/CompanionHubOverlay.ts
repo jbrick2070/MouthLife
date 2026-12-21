@@ -66,7 +66,7 @@ import {
   type ReminderSlot,
 } from '../config/brushDays';
 import { truncateDisplayName, type EraseIdentity, type SaveSystem } from '../engine/persistence/SaveSystem';
-import { stripLocalFields } from '../engine/persistence/watchLocal';
+import { eraseIdOf, ROOT_ERASE_ID, stripLocalFields } from '../engine/persistence/watchLocal';
 import type { HubCameraFocus } from '../engine/render/SceneManager';
 import type { ActuatorKind, OverlayView } from '../engine/types';
 import { getCartridgeById, isPlayableWorld } from '../worlds/worldRegistry';
@@ -85,7 +85,7 @@ import {
 import { tutorialSchemeForInput } from './controlsScreen';
 import { openControlsScreen, webGuideEnv } from './ControlsOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
-import { askGrownUp } from './parentGate';
+import { askGrownUp, closeParentGate } from './parentGate';
 import { privacyNoticeButtonHtml } from './privacyNotice';
 import { AUTO_SCRUB_ROW_LABEL, autoScrubToggleLabel, leftShiftToggleLabel, leftShiftWarningHtml, runsOnMac } from './controlsUi';
 import { hasSeenTouch } from './touchSeen';
@@ -259,6 +259,8 @@ export class CompanionHubOverlay implements OverlayView {
   private tab: HubCameraFocus = 'companion';
   private selectedCityId = 'toronto';
   private activeModal: ActiveModal = 'none';
+  // Absorbing a save mutates the old object in place. Keep the ID itself, never the object.
+  private modalEraseId = ROOT_ERASE_ID;
   /** Settings' Shift warning is open: Left Shift is asked for and not yet confirmed. */
   private leftShiftWarnOpen = false;
   private statusBanner = '';
@@ -284,11 +286,13 @@ export class CompanionHubOverlay implements OverlayView {
   private lastTouchedCrownIdx: number | null = null;
   /** The Erase Save button in Profile & Settings: the grown-up question first, then a second tap. */
   private readonly eraseSteps = new EraseSaveSteps({
-    askGrownUp: (onPass) =>
+    askGrownUp: (onPass) => {
+      const requestedFor = this.modalEraseId;
       askGrownUp(() => {
-        // An answer that comes after the sheet has closed arms nothing.
-        if (this.activeModal === 'profile') onPass();
-      }, ERASE_SAVE_LABEL),
+        // An old answer cannot arm Erase on a replacement profile.
+        if (requestedFor === this.modalEraseId && this.sheetIsCurrent('profile')) onPass();
+      }, ERASE_SAVE_LABEL);
+    },
     erase: () => this.eraseEverything(),
     onLabelChanged: () => this.syncEraseButton(),
   });
@@ -408,9 +412,21 @@ export class CompanionHubOverlay implements OverlayView {
     root.appendChild(this.container);
 
     this.disposers.add(
-      this.bus.on('save:updated', () => {
+      this.bus.on('save:updated', ({ save }) => {
         if (this.activeModal === 'none') {
           this.render();
+        } else if (this.activeModal === 'profile' || this.activeModal === 'sync') {
+          if (this.modalEraseId !== eraseIdOf(save)) {
+            this.discardErasedSheet();
+          } else if (this.activeModal === 'sync') {
+            this.refreshSyncExport();
+          } else {
+            const name = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
+            // A same-player update must neither overwrite a draft nor leave an untouched field stale.
+            if (name && name.value === name.defaultValue && name.value !== save.playerProfile.displayName) {
+              name.defaultValue = name.value = save.playerProfile.displayName;
+            }
+          }
         }
       })
     );
@@ -633,24 +649,68 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   private openModal(modal: Exclude<ActiveModal, 'none'>, openerSel: string): void {
+    this.saveSys.refreshFromStorage();
+    this.modalEraseId = eraseIdOf(this.saveSys.getSave());
     this.modalOpenerSelector = openerSel;
     this.activeModal = modal;
     this.render();
     this.container?.querySelector<HTMLElement>('#btn-close-modal')?.focus();
   }
 
+  private discardErasedSheet(): void {
+    if (this.activeModal === 'profile') closeParentGate();
+    this.statusBanner = '';
+    this.closeActiveModal(false);
+  }
+
+  /** Also check at the action itself: the storage event may still be waiting in the queue. */
+  private sheetIsCurrent(sheet: 'profile' | 'sync'): boolean {
+    if (this.activeModal !== sheet) return false;
+    // Publish pending updates to all listeners. An erase can synchronously dismiss this sheet.
+    this.saveSys.refreshFromStorage();
+    if (this.activeModal !== sheet) return false;
+    if (this.modalEraseId === eraseIdOf(this.saveSys.getSave())) return true;
+    this.discardErasedSheet();
+    return false;
+  }
+
+  /** Return false to abandon an action from a dismissed or superseded Profile. */
+  private syncPendingName(): boolean {
+    if (this.erasingViaWatch || !this.sheetIsCurrent('profile')) return false;
+    const input = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
+    if (!input || input.value === input.defaultValue) return true;
+    const { playerProfile } = this.saveSys.getSave();
+    const name = truncateDisplayName(input.value.trim()) || playerProfile.displayName || 'Explorer';
+    input.defaultValue = input.value = name;
+    if (name !== playerProfile.displayName) {
+      playerProfile.displayName = name;
+      this.saveSys.save();
+    }
+    return this.activeModal === 'profile';
+  }
+
+  private refreshSyncExport(): void {
+    const out = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-export');
+    if (!out) return;
+    const code = this.saveSys.exportSyncCode();
+    if (out.value === code) return;
+    out.value = code;
+    this.clearCopyStatus();
+  }
+
+  private clearCopyStatus(): void {
+    const btn = this.container?.querySelector<HTMLButtonElement>('#btn-copy-sync');
+    if (btn) btn.textContent = 'Copy Current ML2: Code';
+    if (this.statusBanner === 'Copied ML2: Sync Code to clipboard!') this.statusBanner = '';
+    const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
+    if (status?.dataset.copy) status.textContent = '';
+  }
+
   private closeActiveModal(keepTypedName = true): void {
     const closingModal = this.activeModal;
-    if (closingModal === 'profile' && keepTypedName && !this.erasingViaWatch) {
-      const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
-      if (inp) {
-        const save = this.saveSys.getSave();
-        const cleaned = truncateDisplayName(inp.value.trim()) || save.playerProfile.displayName || 'Explorer';
-        if (cleaned !== save.playerProfile.displayName) {
-          save.playerProfile.displayName = cleaned;
-          this.saveSys.save(save);
-        }
-      }
+    if (closingModal === 'profile' && keepTypedName) {
+      this.syncPendingName();
+      if (this.activeModal === 'none') return; // a concurrent erase already closed the sheet
     }
     const opener = this.modalOpenerSelector;
     this.modalOpenerSelector = null;
@@ -2619,20 +2679,17 @@ export class CompanionHubOverlay implements OverlayView {
       }
     }
 
-    const syncPendingName = () => {
-      const inp = this.container?.querySelector<HTMLInputElement>('#inp-host-name');
-      if (inp) {
-        save.playerProfile.displayName = truncateDisplayName(inp.value.trim()) || save.playerProfile.displayName;
-      }
-    };
-    this.container.querySelector<HTMLInputElement>('#inp-host-name')?.addEventListener('change', () => {
-      syncPendingName();
-      this.saveSys.save(save);
+    const nameInput = this.container.querySelector<HTMLInputElement>('#inp-host-name');
+    // Delayed approvals must still belong to the original Profile, even after reopening it.
+    const profileIsCurrent = () => nameInput && nameInput === this.container?.querySelector('#inp-host-name')
+      && !this.erasingViaWatch && this.sheetIsCurrent('profile');
+    nameInput?.addEventListener('change', () => {
+      if (nameInput === this.container?.querySelector('#inp-host-name')) this.syncPendingName();
     });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-skin-idx]').forEach((sw) => {
       sw.addEventListener('click', () => {
-        syncPendingName();
+        if (!this.syncPendingName()) return;
         save.playerProfile.skinToneIndex = Number(sw.dataset.skinIdx ?? 3);
         this.saveSys.save(save);
         this.render();
@@ -2641,7 +2698,7 @@ export class CompanionHubOverlay implements OverlayView {
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-home-city]').forEach((b) => {
       b.addEventListener('click', () => {
-        syncPendingName();
+        if (!this.syncPendingName()) return;
         save.playerProfile.homeCityId = b.dataset.homeCity ?? 'toronto';
         this.selectedCityId = save.playerProfile.homeCityId;
         this.saveSys.save(save);
@@ -2650,21 +2707,21 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     this.container.querySelector('#btn-toggle-reduce-motion')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onToggleReducedMotion?.();
       this.actions.onPlayUiTap();
       this.render();
     });
 
     this.container.querySelector('#btn-toggle-vibration')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onToggleVibration?.();
       this.actions.onPlayUiTap();
       this.rerenderModalKeepingScroll('#btn-toggle-vibration');
     });
 
     this.container.querySelector('#btn-toggle-left-handed')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onToggleLeftHanded?.();
       this.actions.onPlayUiTap();
       this.rerenderModalKeepingScroll('#btn-toggle-left-handed');
@@ -2674,46 +2731,48 @@ export class CompanionHubOverlay implements OverlayView {
       b.addEventListener('click', () => {
         const size = b.dataset.textSize;
         if (!(TEXT_SIZES as readonly string[]).includes(size ?? '')) return;
-        syncPendingName();
+        if (!this.syncPendingName()) return;
         this.actions.setTextSize?.(size as TextSize);
         this.actions.onPlayUiTap();
         this.rerenderModalKeepingScroll(`button[data-text-size="${size}"]`);
       });
     });
 
-    this.container.querySelector('#btn-open-controls-settings')?.addEventListener('click', () => this.openControls());
+    this.container.querySelector('#btn-open-controls-settings')?.addEventListener('click', () => {
+      if (profileIsCurrent()) this.openControls();
+    });
     this.container.querySelector('#btn-toggle-auto-scrub')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onToggleScrubWhileMoving?.();
       this.actions.onPlayUiTap();
       this.render();
     });
 
     this.container.querySelector('#btn-toggle-left-shift')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onPlayUiTap();
       this.requestLeftShift();
     });
     this.container.querySelector('#btn-settings-shift-confirm')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onPlayUiTap();
       this.confirmLeftShift();
     });
     this.container.querySelector('#btn-settings-shift-cancel')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onPlayUiTap();
       this.cancelLeftShift();
     });
 
     this.container.querySelector('#btn-toggle-rinse')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onPlayUiTap();
       writeIncludeRinse(!readIncludeRinse());
       this.rerenderModalKeepingScroll('#btn-toggle-rinse');
     });
 
     this.container.querySelector('#btn-toggle-reminders')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       this.actions.onPlayUiTap();
       const prefs = readReminders();
       if (prefs.on) {
@@ -2723,8 +2782,9 @@ export class CompanionHubOverlay implements OverlayView {
       }
       // Reminders are a grown-up's choice.
       askGrownUp(() => {
+        if (!profileIsCurrent()) return;
         writeReminders({ ...readReminders(), on: true });
-        if (this.activeModal === 'profile') this.rerenderModalKeepingScroll('#btn-toggle-reminders');
+        this.rerenderModalKeepingScroll('#btn-toggle-reminders');
       }, 'Reminders are set by a grown-up.');
     });
 
@@ -2733,12 +2793,14 @@ export class CompanionHubOverlay implements OverlayView {
       ['#inp-reminder-evening', 'evening'],
     ] as const) {
       this.container.querySelector<HTMLInputElement>(sel)?.addEventListener('change', (e) => {
+        if (!profileIsCurrent()) return;
         const minutes = clockToMinutes((e.target as HTMLInputElement).value);
         if (minutes !== null) writeReminders({ ...readReminders(), [slot]: minutes });
       });
     }
 
     this.container.querySelector<HTMLSelectElement>('#sel-app-language')?.addEventListener('change', (e) => {
+      if (!profileIsCurrent()) return;
       const value = (e.target as HTMLSelectElement).value;
       if (isCoachLanguage(value)) {
         this.actions.setLanguage?.(value);
@@ -2752,16 +2814,20 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     this.container.querySelector('#btn-modal-mute')?.addEventListener('click', () => {
+      if (!profileIsCurrent()) return;
       this.actions.onToggleMute();
       this.syncMuteUi();
     });
     this.container.querySelector<HTMLInputElement>('#rng-music')?.addEventListener('input', (e) => {
+      if (!profileIsCurrent()) return;
       this.actions.setMusicVolume?.(Number((e.target as HTMLInputElement).value) / 100);
     });
     this.container.querySelector<HTMLInputElement>('#rng-sfx')?.addEventListener('input', (e) => {
+      if (!profileIsCurrent()) return;
       this.actions.setSfxVolume?.(Number((e.target as HTMLInputElement).value) / 100);
     });
     const setGrownUpFeedback = (msg: string) => {
+      if (!profileIsCurrent()) return;
       const el = this.container?.querySelector<HTMLElement>('#settings-share-feedback');
       if (el && el.isConnected) {
         el.textContent = msg;
@@ -2769,10 +2835,11 @@ export class CompanionHubOverlay implements OverlayView {
     };
 
     this.container.querySelector('#btn-rate-app')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       setGrownUpFeedback('');
       this.actions.onPlayUiTap();
       askGrownUp(() => {
+        if (!profileIsCurrent()) return;
         void openExternalUrl(GOOGLE_PLAY_STORE_URL).then((opened) => {
           if (!opened) setGrownUpFeedback('Could not open Google Play on this device.');
         });
@@ -2780,13 +2847,14 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     this.container.querySelector('#btn-share-app')?.addEventListener('click', () => {
-      syncPendingName();
+      if (!this.syncPendingName()) return;
       setGrownUpFeedback('');
       this.actions.onPlayUiTap();
       askGrownUp(() => {
+        if (!profileIsCurrent()) return;
         const shareText = `${uiTranslator.t('MouthLife: 2-Minute Brushing Timer & 3D Tooth Game (free, offline, no ads)')}\n${GOOGLE_PLAY_STORE_URL}`;
         void shareNativeText(shareText, 'MouthLife').then((shared) => {
-          if (shared) return;
+          if (shared || !profileIsCurrent()) return;
           if (navigator.clipboard?.writeText) {
             navigator.clipboard
               .writeText(shareText)
@@ -2820,67 +2888,85 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     // Sync Code handlers
-    const showSyncInlineFeedback = (msg: string, ok = true) => {
+    const exportArea = this.container.querySelector<HTMLTextAreaElement>('#txt-sync-export');
+    // A file or clipboard promise can resolve after a sheet was dismissed and reopened.
+    const syncIsCurrent = () => exportArea?.isConnected && this.sheetIsCurrent('sync');
+    const showSyncInlineFeedback = (msg: string, ok = true, copy = false) => {
       this.syncRefusal = null;
       const status = this.container?.querySelector<HTMLElement>('#sync-import-status');
       if (status) {
+        if (copy) status.dataset.copy = '1';
+        else delete status.dataset.copy;
         status.style.color = ok ? '#86efac' : '#fca5a5';
         status.textContent = msg;
       }
     };
 
-    this.container.querySelector('#btn-copy-sync')?.addEventListener('click', (e) => {
-      const code = this.saveSys.exportSyncCode();
-      const exportArea = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-export');
-      const btn = e.currentTarget as HTMLButtonElement | null;
-      const fallbackSelectAndCopy = () => {
-        if (exportArea) {
-          exportArea.focus();
-          exportArea.select();
-          exportArea.setSelectionRange?.(0, code.length);
-          try {
-            document.execCommand?.('copy');
-          } catch {
-            // Selection remains highlighted for manual Copy on restricted WebViews
-          }
-        }
-      };
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(code).catch(() => fallbackSelectAndCopy());
-      } else {
-        fallbackSelectAndCopy();
+    let copying = false;
+    this.container.querySelector('#btn-copy-sync')?.addEventListener('click', async (e) => {
+      if (copying || !exportArea || !syncIsCurrent()) return;
+      this.refreshSyncExport();
+      this.clearCopyStatus();
+      const code = exportArea.value;
+      const btn = e.currentTarget as HTMLButtonElement;
+      copying = true;
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      } catch {
+        // A missing clipboard API, denied permission or synchronous exception uses the fallback.
+      } finally {
+        copying = false;
       }
-      if (btn) btn.textContent = '✓ Copied ML2 Code!';
-      this.statusBanner = 'Copied ML2: Sync Code to clipboard!';
-      showSyncInlineFeedback('✓ Copied ML2: Sync Code to clipboard!');
+      if (!syncIsCurrent()) return;
+      this.refreshSyncExport();
+      if (exportArea.value !== code) return;
+      if (!copied) {
+        exportArea.focus();
+        exportArea.select();
+        exportArea.setSelectionRange?.(0, code.length);
+        try {
+          copied = document.execCommand?.('copy') === true;
+        } catch {
+          // The selected text remains available for manual copy.
+        }
+      }
+      if (copied) {
+        btn.textContent = '✓ Copied ML2 Code!';
+        this.statusBanner = 'Copied ML2: Sync Code to clipboard!';
+        showSyncInlineFeedback('✓ Copied ML2: Sync Code to clipboard!', true, true);
+      } else {
+        const shortcut = hasSeenTouch() ? '' : runsOnMac(navigator) ? ' ⌘C' : ' Ctrl+C';
+        showSyncInlineFeedback(uiTranslator.t('Copy failed. Copy the selected code manually.') + shortcut, false, true);
+      }
     });
 
-    this.container.querySelector('#btn-paste-sync')?.addEventListener('click', () => {
+    this.container.querySelector('#btn-paste-sync')?.addEventListener('click', async () => {
       const txt = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-import');
-      if (!txt) return;
-      if (navigator.clipboard?.readText) {
-        navigator.clipboard
-          .readText()
-          .then((clip) => {
-            if (clip.trim()) {
-              txt.value = clip.trim();
-              showSyncInlineFeedback('✓ Code pasted. Tap Import to use it.');
-            } else {
-              txt.focus();
-              showSyncInlineFeedback('Nothing to paste. Press and hold in the box to paste.', false);
-            }
-          })
-          .catch(() => {
-            txt.focus();
-            showSyncInlineFeedback('Press and hold in the box above to paste your code.', false);
-          });
+      if (!txt || !syncIsCurrent()) return;
+      const initial = txt.value;
+      let clip: string | null = null;
+      try {
+        clip = (await navigator.clipboard.readText()).trim();
+      } catch {
+        // Windows deliberately disables programmatic reads. Keyboard paste still works.
+      }
+      if (!syncIsCurrent() || txt.value !== initial) return;
+      if (clip) {
+        txt.value = clip;
+        showSyncInlineFeedback('✓ Code pasted. Tap Import to use it.');
       } else {
         txt.focus();
-        showSyncInlineFeedback('Press and hold in the box above to paste your code.', false);
+        const touchHint = clip === '' ? 'Nothing to paste. Press and hold in the box to paste.'
+          : 'Press and hold in the box above to paste your code.';
+        const manual = hasSeenTouch() ? touchHint : uiTranslator.t('Paste') + (runsOnMac(navigator) ? ' ⌘V' : ' Ctrl+V');
+        showSyncInlineFeedback(manual, false);
       }
     });
 
     this.container.querySelector('#btn-download-json')?.addEventListener('click', () => {
+      if (!syncIsCurrent()) return;
       const blob = new Blob([JSON.stringify(stripLocalFields(this.saveSys.getSave()), null, 2)], {
         type: 'application/json',
       });
@@ -2894,19 +2980,20 @@ export class CompanionHubOverlay implements OverlayView {
 
     // The downloaded backup goes back in through the same checks and merge as a Sync Code (H08).
     const showImportRefusal = (err: unknown) => {
+      if (!syncIsCurrent()) return;
       showSyncInlineFeedback(importRefusedText(err), false);
       this.syncRefusal = err;
     };
     const backupInput = this.container.querySelector<HTMLInputElement>('#file-open-backup');
     this.container.querySelector('#btn-open-backup')?.addEventListener('click', () => {
-      if (backupInput) {
+      if (backupInput && syncIsCurrent()) {
         backupInput.value = '';
         backupInput.click();
       }
     });
     backupInput?.addEventListener('change', () => {
       const file = backupInput.files?.[0];
-      if (!file) return;
+      if (!file || !syncIsCurrent()) return;
       if (file.size > 262144) {
         showImportRefusal(new Error('This code is damaged and can’t be read.'));
         return;
@@ -2914,6 +3001,7 @@ export class CompanionHubOverlay implements OverlayView {
       file
         .text()
         .then((text) => {
+          if (!syncIsCurrent()) return;
           this.saveSys.importSyncCode(text);
           this.statusBanner = 'Code imported! Your save is updated.';
           this.closeActiveModal();
@@ -2924,11 +3012,13 @@ export class CompanionHubOverlay implements OverlayView {
     // Erasing is for grown-ups: the first tap asks the grown-up question, the right answer turns
     // the button into "Tap Again to Erase", and only that second tap erases (see EraseSaveSteps).
     this.container.querySelector('#btn-reset-save')?.addEventListener('click', () => {
+      if (!this.sheetIsCurrent('profile')) return;
       if (!this.eraseSteps.isArmed()) this.actions.onPlayUiTap();
       this.eraseSteps.tap();
     });
 
     this.container.querySelector('#btn-apply-sync')?.addEventListener('click', () => {
+      if (!syncIsCurrent()) return;
       const txt = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-import');
       const raw = txt?.value.trim() ?? '';
       try {

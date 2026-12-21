@@ -613,7 +613,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     expect(cityLabel.childNodes[1].nodeType).toBe(1);
   });
 
-  it('passes both i18n-extract --check and --check --set vr, pins the shared catalogue including the exact storage alert, and validates all 9 VR packs', () => {
+  it('passes both i18n-extract --check and --check --set vr, pins the shared catalogue including the exact storage and clipboard alerts, and validates all 9 VR packs', () => {
     const sharedCheck = spawnSync(process.execPath, [join(ROOT, 'scripts/i18n-extract.mjs'), '--check'], {
       encoding: 'utf8',
     });
@@ -627,7 +627,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     expect(vrCheck.status).toBe(0);
 
     // Preserve every byte of 992085f and insert only the explicit, translated
-    // phone and desktop warning. Reject deletions, reordering and extra text.
+    // phone and desktop alerts and keyboard shortcuts. Reject deletions, reordering and extra text.
     const baseShared = spawnSync('git', ['show', '992085f:src/i18n/strings.en.json'], {
       cwd: ROOT,
       encoding: 'utf8',
@@ -636,7 +636,8 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     const expectedShared = baseShared.stdout.replace(
       ' "Could not open Google Play on this device.",',
       ' "Could not confirm erase. Some data may remain.",\n$&'
-    );
+    ).replace(' "Copy your portable",', ' "Copy failed. Copy the selected code manually.",\n$&')
+      .replace(' "Cupola Front-Tooth Deck",', ' "Ctrl+C",\n "Ctrl+V",\n$&');
     expect(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8')).toBe(expectedShared);
 
     const sharedSet = new Set(SHARED_EN);

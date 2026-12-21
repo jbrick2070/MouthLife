@@ -119,8 +119,8 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     const hub = read('src/ui/CompanionHubOverlay.ts');
     expect(hub).toContain("const GOOGLE_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.mouthlife.plaque';");
     expect(hub).toMatch(/isNativeAndroid\(\)[\s\S]*?id="btn-rate-app"[\s\S]*?id="btn-share-app"[\s\S]*?id="settings-share-feedback"/);
-    expect(hub).toMatch(/#btn-rate-app[\s\S]*?askGrownUp\(\(\) => \{\s*void openExternalUrl\(GOOGLE_PLAY_STORE_URL\)\.then/);
-    expect(hub).toMatch(/#btn-share-app[\s\S]*?askGrownUp\(\(\) => \{[\s\S]*?shareNativeText\(shareText, 'MouthLife'\)[\s\S]*?Link copied to clipboard!/);
+    expect(hub).toMatch(/#btn-rate-app[\s\S]*?askGrownUp\(\(\) => \{\s*if \(!profileIsCurrent\(\)\) return;\s*void openExternalUrl\(GOOGLE_PLAY_STORE_URL\)\.then/);
+    expect(hub).toMatch(/#btn-share-app[\s\S]*?askGrownUp\(\(\) => \{\s*if \(!profileIsCurrent\(\)\) return;[\s\S]*?shareNativeText\(shareText, 'MouthLife'\)[\s\S]*?Link copied to clipboard!/);
 
     const appGradle = read('android/app/build.gradle');
     expect(appGradle).not.toContain('play:review');
