@@ -221,7 +221,7 @@ public class WatchSyncTest {
         sync.reconcile();
         sync.reconcile();
         runScheduled();
-        assertEquals(50, layer.log.stream().filter(l -> l.startsWith("put /mouthlife/ack/")).count());
+        assertEquals(50, layer.log.stream().filter(l -> l.startsWith("put /mouthlife/ack/R")).count());
 
         // A repair requested during an in-flight write (after stepRead) queues a successor cleanly.
         layer.log.clear();
