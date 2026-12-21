@@ -1506,10 +1506,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
         }
 
-        if let domes = cart.epsDomes, !domes.isEmpty {
+        if let domes = cart.epsDomes, !domes.isEmpty, let mask = snap.activeEpsDomeMask {
             for (di, dome) in domes.enumerated() {
                 if let dNode = stage.epsDomeNodes[dome.id] {
-                    let cleared = di < 64 && (snap.activeEpsDomeMask & (UInt64(1) << di)) == 0
+                    let cleared = di < 64 && (mask & (UInt64(1) << di)) == 0
                     if dNode.isHidden != cleared {
                         dNode.isHidden = cleared
                     }

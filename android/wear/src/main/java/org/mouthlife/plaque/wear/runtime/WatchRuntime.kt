@@ -19,6 +19,7 @@ import org.mouthlife.plaque.wear.session.WatchSessionEvent
 import org.mouthlife.plaque.wear.ui.FaceAction
 import org.mouthlife.plaque.wear.ui.WatchFaceState
 import java.util.Locale
+import kotlin.math.max
 
 /** When the screen is held fully on (Q8): only while a stage is running. */
 object RunningScreen {

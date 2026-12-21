@@ -282,7 +282,7 @@ public func computeWayfinder(snapshot: SessionSnapshot, cartridge: WorldCartridg
         }
         if snapshot.epsArmorRemainingRatio > 0 {
             for (di, dome) in (cartridge.epsDomes ?? []).enumerated() {
-                if di < 64, (snapshot.activeEpsDomeMask & (UInt64(1) << di)) == 0 {
+                if let mask = snapshot.activeEpsDomeMask, di < 64, (mask & (UInt64(1) << di)) == 0 {
                     continue
                 }
                 offer(dome.cx, dome.cz, .dome, "Slime Dome")
