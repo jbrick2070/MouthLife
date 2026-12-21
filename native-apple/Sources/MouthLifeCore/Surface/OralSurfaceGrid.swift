@@ -72,6 +72,12 @@ public final class OralSurfaceGrid {
 
     public private(set) var initialEpsCells: Int = 0
     public private(set) var activeEpsCells: Int = 0
+    /// Per-dome EPS armor cell counts indexed by cartridge `epsDomes` order.
+    public private(set) var initialEpsCellsByDome: [Int] = []
+    public private(set) var activeEpsCellsByDome: [Int] = []
+    /// Bitmask of domes (bit `i` = `epsDomes[i]`) that still have at least 1 armored cell.
+    public private(set) var activeEpsDomeMask: UInt64 = 0
+    private var cellDomeMask: [UInt64] = []
     public private(set) var fluorideSealedCells: Int = 0
 
     private var dirtyMinX: Int = 0
@@ -135,6 +141,7 @@ public final class OralSurfaceGrid {
         self.flags = Array(repeating: .none, count: count)
         self.districtIdxMap = Array(repeating: -1, count: count)
         self.districtCellIndices = []
+        self.cellDomeMask = Array(repeating: 0, count: count)
         self.rgbaBuffer = Array(repeating: 0, count: count * 4)
         self.dirtyMinX = 0
         self.dirtyMinZ = 0
@@ -164,12 +171,14 @@ public final class OralSurfaceGrid {
             biofilmDensity = Array(repeating: 0, count: count)
             flags = Array(repeating: .none, count: count)
             districtIdxMap = Array(repeating: -1, count: count)
+            cellDomeMask = Array(repeating: 0, count: count)
             rgbaBuffer = Array(repeating: 0, count: count * 4)
         } else {
             for i in 0..<count {
                 biofilmDensity[i] = 0
                 flags[i] = .none
                 districtIdxMap[i] = -1
+                cellDomeMask[i] = 0
             }
         }
 
@@ -182,6 +191,11 @@ public final class OralSurfaceGrid {
         districtCellIndices = Array(repeating: [], count: districtCount)
         initialEpsCells = 0
         activeEpsCells = 0
+        let domeCount = cartridge.epsDomes?.count ?? 0
+        precondition(domeCount <= 64, "activeEpsDomeMask supports up to 64 EPS domes per cartridge")
+        initialEpsCellsByDome = Array(repeating: 0, count: domeCount)
+        activeEpsCellsByDome = Array(repeating: 0, count: domeCount)
+        activeEpsDomeMask = 0
         fluorideSealedCells = 0
 
         for gz in 0..<gridH {
@@ -254,14 +268,20 @@ public final class OralSurfaceGrid {
 
                 // Zero-G quorum-sensing EPS biofilm domes (World 5)
                 if let epsDomes = cartridge.epsDomes, !f.contains(.interdental) {
-                    for dome in epsDomes {
+                    var domeMask: UInt64 = 0
+                    for (di, dome) in epsDomes.enumerated() {
                         let dx = wx - dome.cx
                         let dz = wz - dome.cz
                         if dx * dx + dz * dz <= dome.radius * dome.radius {
                             f.insert(.epsArmor)
                             d = max(d, dome.initialDensity)
+                            domeMask |= (UInt64(1) << di)
+                            initialEpsCellsByDome[di] += 1
+                            activeEpsCellsByDome[di] += 1
+                            activeEpsDomeMask |= (UInt64(1) << di)
                         }
                     }
+                    cellDomeMask[idx] = domeMask
                 }
 
                 if f.contains(.epsArmor) {
@@ -348,6 +368,18 @@ public final class OralSurfaceGrid {
         guard f.contains(.epsArmor) else { return false }
         flags[idx] = f.subtracting(.epsArmor)
         activeEpsCells = max(0, activeEpsCells - 1)
+        var mask = cellDomeMask[idx]
+        while mask != 0 {
+            let di = mask.trailingZeroBitCount
+            mask &= mask - 1
+            if di < activeEpsCellsByDome.count {
+                let next = max(0, activeEpsCellsByDome[di] - 1)
+                activeEpsCellsByDome[di] = next
+                if next == 0 {
+                    activeEpsDomeMask &= ~(UInt64(1) << di)
+                }
+            }
+        }
         markCellDirty(idx)
         return true
     }
