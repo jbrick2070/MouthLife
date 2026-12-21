@@ -3373,6 +3373,9 @@ function startPrewarm(fresh = true): void {
   if (fresh || prewarmRun.deadlineAtMs <= 0) {
     prewarmRun.deadlineAtMs = performance.now() + PREWARM_DEADLINE_MS;
     if (TEST_HOOKS) {
+      testWarmActive = false;
+      testWarmStartMs = null;
+      testFrameTimer?.pause();
       testPrewarmTimings.chainGen = gen;
       testPrewarmTimings.cityId = city.cartridge.id;
       testPrewarmTimings.startMs = performance.now();
@@ -5597,8 +5600,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         presenting &&
         !testWarmActive &&
         !timerPaused &&
-        prewarmRun.state !== 'running' &&
-        prewarmRun.state !== 'idle' &&
+        prewarmRun.state === 'done' &&
         !homeOwnsRender &&
         !prologueOwnsRender &&
         !finaleOwnsRender;
@@ -5624,11 +5626,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             ? 'ending'
             : `flight:${cityKey}`
           : `report:${cityKey}`
-        : presenting && !testWarmActive
-          ? `cold:${cityKey}`
-          : viewSwitch.view === 'table'
-            ? `table:${cityKey}`
-            : cityKey;
+        : presenting && prewarmRun.state === 'failed'
+          ? `failed:${cityKey}`
+          : presenting && !testWarmActive
+            ? `cold:${cityKey}`
+            : viewSwitch.view === 'table'
+              ? `table:${cityKey}`
+              : cityKey;
       const freezeAfterXr = !presenting && testFrameTimer.hasCompletedXrRun;
       if (!freezeAfterXr) {
         testFrameTimer.recordFrame(sceneName, timeMs, jsMs, rateHz, timerPaused);

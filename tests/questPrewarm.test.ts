@@ -118,6 +118,9 @@ describe('the prewarm', () => {
     const rt = new THREE.WebGLRenderTarget(4, 4);
     rt.texture.needsUpdate = true;
     expect(textureReady(rt.texture)).toBe(false);
+    const empty = new THREE.DataTexture(new Uint8Array(0), 0, 0);
+    empty.needsUpdate = true;
+    expect(textureReady(empty)).toBe(false);
   });
 
   it('reports compile and upload phase timings and skips them when stale', async () => {
@@ -152,9 +155,6 @@ describe('the prewarm', () => {
     });
     expect(res2).toBe('stale');
     expect(stalePhases).toEqual([]);
-    const empty = new THREE.DataTexture(new Uint8Array(0), 0, 0);
-    empty.needsUpdate = true;
-    expect(textureReady(empty)).toBe(false);
   });
 
   it('finds textures in maps, matcaps and shader uniforms, under hidden parents too', () => {

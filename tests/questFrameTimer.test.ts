@@ -177,5 +177,20 @@ describe('A8: FrameTimer ring buffer, percentiles, missed frames, first frame, a
     p.recordFrame('world_1', 5000, 1.0, 72, true);
     p.recordFrame('world_1', 9000, 1.0, 72, false);
     expect(p.statsForScene('world_1')).toBeNull();
+
+    // Single scene changing target rate flags mixedTargets on that ring and in overallStats
+    const singleMix = new FrameTimer(16);
+    for (let i = 0; i < 10; i++) singleMix.recordInterval('city', 1000 / 72, 2.0, 72);
+    for (let i = 0; i < 10; i++) singleMix.recordInterval('city', 1000 / 90, 2.0, 90);
+    expect(singleMix.statsForScene('city')!.mixedTargets).toBe(true);
+    expect(singleMix.overallStats()!.mixedTargets).toBe(true);
+
+    // Fast scene must not offset lost slots of a slower scene in overallStats
+    const noOffset = new FrameTimer(128);
+    for (let i = 0; i < 120; i++) noOffset.recordInterval('fast_120_at_72', 1000 / 120, 1.0, 72);
+    for (let i = 0; i < 60; i++) noOffset.recordInterval('slow_60_at_72', 1000 / 60, 1.0, 72);
+    expect(noOffset.statsForScene('fast_120_at_72')!.lostSlots).toBe(0);
+    expect(noOffset.statsForScene('slow_60_at_72')!.lostSlots).toBe(12);
+    expect(noOffset.overallStats()!.lostSlots).toBe(12);
   });
 });

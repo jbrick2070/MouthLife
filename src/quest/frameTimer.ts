@@ -244,6 +244,7 @@ export class FrameTimer {
     let overBudgetFrames = 0;
     let elapsedMs = 0;
     let expectedPeriods = 0;
+    let lostSlots = 0;
     let targetHz = 72;
     let hasFirstTarget = false;
     let mixedTargets = false;
@@ -263,6 +264,7 @@ export class FrameTimer {
       overBudgetFrames += ring.overBudgetFrames;
       elapsedMs += ring.elapsedMs;
       expectedPeriods += ring.expectedPeriods;
+      lostSlots += Math.max(0, Math.round(ring.expectedPeriods) - ring.totalFrames);
       if (ring.longestFrameMs > longestFrame) longestFrame = ring.longestFrameMs;
       if (ring.longestJsMs > longestJs) longestJs = ring.longestJsMs;
       for (let i = 0; i < ring.samples; i++) {
@@ -277,7 +279,6 @@ export class FrameTimer {
     const jsSub = this.allJsScratch.subarray(0, totalSamples);
     jsSub.sort();
     const achievedHz = elapsedMs > 0 ? (1000 * totalFrames) / elapsedMs : 0;
-    const lostSlots = Math.max(0, Math.round(expectedPeriods) - totalFrames);
     return {
       scene: 'ALL',
       samples: totalSamples,

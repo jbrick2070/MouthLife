@@ -11955,6 +11955,7 @@ async function tuneRound(browser, url, label) {
       if (ready && (await enterCabVr(page, `${label} (?timer=1)`))) {
         await xrFrames(page, 20);
         const inCabTimer = await q2(page, () => window.__MOUTHLIFE_QUEST__.frameTimerState);
+        const inCabPrewarm = await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.timings);
         await q2(page, () => {
           window.__MOUTHLIFE_QUEST__.holdSim(false);
           window.__MOUTHLIFE_QUEST__.winRun();
@@ -12002,7 +12003,14 @@ async function tuneRound(browser, url, label) {
             tsvHeader.includes('lost_slots') &&
             tsvHeader.includes('over_budget') &&
             tsvHeader.includes('percentiles_scope') &&
-            (inCabTimer.stripText === '' || (inCabTimer.stripText.includes('cb/s') && inCabTimer.stripText.includes('lost'))) &&
+            inCabTimer.warmActive === true &&
+            typeof inCabPrewarm?.totalMs === 'number' &&
+            inCabPrewarm.totalMs >= 0 &&
+            typeof inCabPrewarm?.toFirstInputMs === 'number' &&
+            inCabPrewarm.toFirstInputMs >= 0 &&
+            inCabTimer.stripText.length > 0 &&
+            inCabTimer.stripText.includes('cb/s') &&
+            inCabTimer.stripText.includes('lost') &&
             pageUi.shown &&
             pageUi.title.includes('retained') &&
             pageUi.header.includes('cb/s') &&
@@ -12010,7 +12018,7 @@ async function tuneRound(browser, url, label) {
             pageUi.rows >= 2 &&
             pageUi.copyText === 'Copy' &&
             pageUi.timerKeys.length === 0,
-          `scenes=${JSON.stringify(sceneNames)}, footer=${JSON.stringify(atReport.footer)}, strip=${JSON.stringify(inCabTimer.stripText)}, ui=${JSON.stringify(pageUi)}`,
+          `scenes=${JSON.stringify(sceneNames)}, footer=${JSON.stringify(atReport.footer)}, strip=${JSON.stringify(inCabTimer.stripText)}, prewarm=${JSON.stringify(inCabPrewarm)}, ui=${JSON.stringify(pageUi)}`,
         );
         // A10: reloading after a saved Toronto (world_1) win mounts the first unfinished campaign city (world_2).
         await page.reload();
