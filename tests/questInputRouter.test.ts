@@ -723,7 +723,8 @@ describe('J1: Look and pinch (transient-pointer)', () => {
     const firstCtrl = router.sample([ctrlSrc], ctrlFrame, space, IDENTITY_MAT);
     expect(firstCtrl.rays[0].justSelected).toBe(true);
     for (let i = 1; i < 144; i++) {
-      router.sample([ctrlSrc], ctrlFrame, space, IDENTITY_MAT);
+      const heldSample = router.sample([ctrlSrc], ctrlFrame, space, IDENTITY_MAT);
+      expect(heldSample.rays[0].justSelected).toBe(false);
     }
     expect(router.pinch.flossPulse).toBe(false);
     expect(router.pinch.hasRay).toBe(false);

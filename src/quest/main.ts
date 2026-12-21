@@ -1352,6 +1352,7 @@ const pinchNeutralPad = new VirtualPad();
 let gazeButton: DashButtonId | null = null;
 let gazeFlightId = 0;
 let gazeFlightTargetId = 0;
+let lastFinalePlaying = false;
 let gazeFlightTarget: 'views' | 'skip' | null = null;
 let gazeFlightCommit: 'views' | 'skip' | null = null;
 let gazeFlightSkipLeftSec = 0;
@@ -1385,7 +1386,11 @@ const cardPokeShared = createSharedButtonPoke();
 const cardPokeResLeft = createPokeResult();
 const cardPokeResRight = createPokeResult();
 const cardPokePressRes = createCardPokePressResult();
-let lastOverlayCardKey = '';
+let lastCardMode: typeof overlay.mode = 'none';
+let lastCardTab: typeof overlay.settingsTab = 'play';
+let lastCardConfirm = false;
+let lastCardMore = false;
+let lastCardView: typeof overlay.victoryView = 'result';
 const pokeWorldTipLeft = new THREE.Vector3();
 const pokeWorldTipRight = new THREE.Vector3();
 const pokeCabTipLeft = new THREE.Vector3();
@@ -1471,7 +1476,11 @@ function resetAllPokeState(): void {
   resetFingerOwnership(dashPokeOwnLeft);
   resetFingerOwnership(dashPokeOwnRight);
   resetCardPokeState();
-  lastOverlayCardKey = '';
+  lastCardMode = 'none';
+  lastCardTab = 'play';
+  lastCardConfirm = false;
+  lastCardMore = false;
+  lastCardView = 'result';
   prevTableHandTipLeft = null;
   prevTableHandTipRight = null;
   resetWristFacingState(wristFacingState);
@@ -2807,7 +2816,6 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (ray && finaleSession.isActive && finaleSession.isPlayingShow) {
         const pill = finaleSession.hitTestPill(ray);
         if (pill) {
-          gazeFlightId++;
           gazeFlightTarget = pill;
           gazeFlightTargetId = gazeFlightId;
           return 'card';
@@ -4513,6 +4521,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleSession.recenter(pads.viewer);
       finaleNeedsRecenter = false;
     }
+    const finalePlayingNow = finaleSession.isActive && finaleSession.isPlayingShow;
+    if (finalePlayingNow !== lastFinalePlaying) {
+      gazeFlightId++;
+      gazeFlightTarget = null;
+      gazeFlightTargetId = 0;
+      gazeFlightCommit = null;
+      lastFinalePlaying = finalePlayingNow;
+    }
     if (finaleSession.stage !== 'idle') {
       const recenterLvl = finaleSession.isActive
         ? recenterFade.frame(rawDt, !finaleNeedsRecenter)
@@ -4530,7 +4546,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
       const inHands = handsActiveIn(routed);
-      if (routed.cardReleasePulse && gazeFlightTarget && gazeFlightTargetId > 0 && gazeFlightTargetId === gazeFlightId) {
+      if (routed.cardReleasePulse && gazeFlightTarget && gazeFlightTargetId === gazeFlightId) {
         gazeFlightCommit = gazeFlightTarget;
         gazeFlightTarget = null;
         gazeFlightTargetId = 0;
@@ -4588,13 +4604,25 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       cardReachLeaveTimer.sec = 0;
     }
 
-    // D3 / Sprint 07: Fingertip & controller-tip direct poke with strict per-finger ownership.
-    const overlayCardKey = overlay.isOpen
-      ? `${overlay.mode}:${overlay.settingsTab}:${overlay.pauseConfirmRestart ? 1 : 0}:${overlay.victoryMoreOpen ? 1 : 0}:${overlay.victoryView}`
-      : '';
-    if (overlayCardKey !== lastOverlayCardKey) {
+    // D3 / Sprint 07: Fingertip & controller-tip direct poke with strict per-finger ownership (zero allocations).
+    const cardMode = overlay.isOpen ? overlay.mode : 'none';
+    const cardTab = overlay.isOpen ? overlay.settingsTab : 'play';
+    const cardConfirm = overlay.isOpen ? overlay.pauseConfirmRestart : false;
+    const cardMore = overlay.isOpen ? overlay.victoryMoreOpen : false;
+    const cardView = overlay.isOpen ? overlay.victoryView : 'result';
+    if (
+      cardMode !== lastCardMode ||
+      cardTab !== lastCardTab ||
+      cardConfirm !== lastCardConfirm ||
+      cardMore !== lastCardMore ||
+      cardView !== lastCardView
+    ) {
       resetCardPokeState();
-      lastOverlayCardKey = overlayCardKey;
+      lastCardMode = cardMode;
+      lastCardTab = cardTab;
+      lastCardConfirm = cardConfirm;
+      lastCardMore = cardMore;
+      lastCardView = cardView;
     }
     let pokeCardRay: AimRay | null = null;
     let pokeHoverRay: AimRay | null = null;
