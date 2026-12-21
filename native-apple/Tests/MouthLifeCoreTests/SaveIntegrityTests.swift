@@ -9,12 +9,15 @@ final class SaveIntegrityTests: XCTestCase {
     private final class InterruptibleSaveStorage: SaveStorageBackend {
         let backing = InMemorySaveStorage()
         var discardWrites = false
+        var blockedRemovalKeys: Set<String> = []
 
         func readString(forKey key: String) -> String? { backing.readString(forKey: key) }
         func writeString(_ value: String, forKey key: String) {
             if !discardWrites { backing.writeString(value, forKey: key) }
         }
-        func removeValue(forKey key: String) { backing.removeValue(forKey: key) }
+        func removeValue(forKey key: String) {
+            if !blockedRemovalKeys.contains(key) { backing.removeValue(forKey: key) }
+        }
     }
 
     private var fullWatchBrush: WatchBrushRecord {
@@ -309,6 +312,65 @@ final class SaveIntegrityTests: XCTestCase {
         _ = sys.save(next, nowEpochMs: t0 + 2)
         let relaunched = SaveSystem(bus: EventBus(), storage: mem)
         XCTAssertEqual(relaunched.load(nowEpochMs: t0 + 3).fluorideIons, 5)
+    }
+
+    func testErasePreservesSuspensionOnDroppedPrimaryWriteAndDoesNotDeleteCopy() {
+        let raw = #"{"schemaVersion":3,"totalBrushStamps":73,"fluorideIons":421,"somethingNew":{"a":1}}"#
+        let storage = InterruptibleSaveStorage()
+        storage.writeString(raw, forKey: SaveSystem.storageKey)
+        let bus = EventBus()
+        var saveEvents = 0
+        _ = bus.subscribe { event in
+            if case .saveUpdated = event { saveEvents += 1 }
+        }
+        let sys = SaveSystem(bus: bus, storage: storage)
+        let loaded = sys.load(nowEpochMs: t0)
+        XCTAssertTrue(sys.isPersistenceSuspended)
+        XCTAssertEqual(storage.readString(forKey: SaveSystem.unreadableCopyKey), raw)
+
+        storage.discardWrites = true
+        _ = sys.eraseAllSavedData(nowEpochMs: t0 + 1)
+        XCTAssertTrue(sys.isPersistenceSuspended, "Dropped primary write must preserve newer-version suspension")
+        XCTAssertEqual(sys.getSave(), loaded)
+        XCTAssertEqual(storage.readString(forKey: SaveSystem.storageKey), raw)
+        XCTAssertEqual(storage.readString(forKey: SaveSystem.unreadableCopyKey), raw)
+        XCTAssertEqual(saveEvents, 0)
+    }
+
+    func testEraseAllSavedDataVerifiedReportsBlockedCopyRemovalAndRetriesOnlyCopies() {
+        let rawV1 = #"{"schemaVersion":1,"totalBrushStamps":12,"fluorideCrystals":300}"#
+        let damaged = #"{"schemaVersion":2,"totalBrushStamps":73,"fluori"#
+        let storage = InterruptibleSaveStorage()
+        storage.writeString(rawV1, forKey: SaveSystem.storageKey)
+        storage.writeString(damaged, forKey: SaveSystem.unreadableCopyKey)
+        let bus = EventBus()
+        var saveEvents = 0
+        _ = bus.subscribe { event in
+            if case .saveUpdated = event { saveEvents += 1 }
+        }
+        let sys = SaveSystem(bus: bus, storage: storage)
+        _ = sys.load(nowEpochMs: t0)
+        XCTAssertEqual(storage.readString(forKey: SaveSystem.v1CopyKey), rawV1)
+        XCTAssertEqual(storage.readString(forKey: SaveSystem.unreadableCopyKey), damaged)
+
+        storage.blockedRemovalKeys = [SaveSystem.unreadableCopyKey, SaveSystem.v1CopyKey]
+        let first = sys.eraseAllSavedDataVerified(nowEpochMs: t0 + 1)
+        XCTAssertTrue(first.primaryVerified)
+        XCTAssertFalse(first.unreadableCopyRemoved)
+        XCTAssertFalse(first.v1CopyRemoved)
+        XCTAssertFalse(first.isComplete)
+        XCTAssertEqual(saveEvents, 0, "Must not emit saveUpdated until copies are also gone")
+        let revisionAfterPrimary = first.save.saveRevision
+
+        storage.blockedRemovalKeys = []
+        let retry = sys.eraseAllSavedDataVerified(nowEpochMs: t0 + 2, writePrimary: false)
+        XCTAssertTrue(retry.primaryVerified)
+        XCTAssertTrue(retry.unreadableCopyRemoved)
+        XCTAssertTrue(retry.v1CopyRemoved)
+        XCTAssertTrue(retry.isComplete)
+        XCTAssertEqual(retry.save.saveRevision, revisionAfterPrimary, "Retry must not rewrite primary when already verified")
+        XCTAssertEqual(saveEvents, 1)
+        XCTAssertEqual(Set(storage.backing.snapshot().keys), [SaveSystem.storageKey])
     }
 
     // The words of Settings' Erase Save (the button, its second tap and the Home toast) are the

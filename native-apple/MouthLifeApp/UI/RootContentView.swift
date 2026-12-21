@@ -348,6 +348,21 @@ public struct RootContentView: View {
                     onOpenStoreUpdate: { coordinator.openStoreUpdate() },
                     onDismissStoreUpdate: { coordinator.dismissStoreUpdate() }
                 )
+                .overlay(alignment: .top) {
+                    if coordinator.erasePending {
+                        Button {
+                            coordinator.retryPendingErase()
+                        } label: {
+                            Text(L10n.t("Could not finish erasing saved data. Try again."))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(MLTheme.textPrimary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                        .padding(.top, 12)
+                    }
+                }
                 .transition(.opacity)
 
             case .brushAlong:

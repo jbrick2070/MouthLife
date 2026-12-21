@@ -102,16 +102,32 @@ public final class AppCoordinator {
     /// while Health is off, a small heart on the brush screen offers it again, only when tapped.
     private static let healthAskedDefaultsKey = "mouthlife.health.asked"
     private static let healthPermissionPendingDefaultsKey = "mouthlife.health.permissionPending"
+    private static let healthOfferDueDefaultsKey = "mouthlife.health.offerDue"
+    private static let healthOfferCandidateDefaultsKey = "mouthlife.health.offerCandidate"
+    private static let saveEraseIntentDefaultsKey = "mouthlife.save.eraseIntent"
+    private static let eraseRetryMessage = "Could not finish erasing saved data. Try again."
     public private(set) var healthAsked = false
     public private(set) var healthPermissionInFlight = false
+    public private(set) var erasePending = false
     @ObservationIgnored private var healthRequestGeneration = 0
     private var healthPermissionPending: Bool {
         UserDefaults.standard.bool(forKey: Self.healthPermissionPendingDefaultsKey)
     }
-    /// The last brush, so the one saying yes to Health right after it gets it saved too.
-    @ObservationIgnored private var lastBrushForHealth: (sec: Double, endedAt: Date, sessionId: String)?
+    /// Persisted one-time Health offer flag and latest qualifying brush candidate waiting for catch-up.
+    @ObservationIgnored private var healthOffer = DeferredHealthOfferState()
+    private var lastBrushForHealth: (sec: Double, endedAt: Date, sessionId: String)? {
+        get { healthOffer.candidate.map { ($0.sec, $0.endedAt, $0.sessionId) } }
+        set {
+            healthOffer.candidate = newValue.map {
+                DeferredHealthOfferState.Candidate(sec: $0.sec, endedAt: $0.endedAt, sessionId: $0.sessionId)
+            }
+        }
+    }
     /// The one-time question is due but something else was up: it shows once that is closed.
-    @ObservationIgnored private var healthAskDue = false
+    private var healthAskDue: Bool {
+        get { healthOffer.isDue }
+        set { healthOffer.isDue = newValue }
+    }
     /// "Save brushes to Apple Health?" on screen: the question, or (Health already said no) where
     /// to turn it on.
     public enum HealthPrompt: Equatable { case ask, denied }
@@ -316,11 +332,17 @@ public final class AppCoordinator {
         let loaded = sys.load()
         self.saveSystem = sys
         self.save = loaded
+        self.erasePending = SaveEraseRunner.loadIntent(
+            from: UserDefaultsEraseBackend(),
+            intentKey: Self.saveEraseIntentDefaultsKey
+        ) != nil
 
-        // Reconcile offline Smooth Bask / Saliva Stasis on app launch
-        var updatedSave = loaded
-        _ = CompanionArchSim.reconcileOfflineElapsed(&updatedSave.companion, nowEpochMs: CompanionArchSim.currentEpochMs())
-        self.save = sys.save(updatedSave)
+        // Reconcile offline Smooth Bask / Saliva Stasis on app launch unless an erase is waiting to finish.
+        if !self.erasePending {
+            var updatedSave = loaded
+            _ = CompanionArchSim.reconcileOfflineElapsed(&updatedSave.companion, nowEpochMs: CompanionArchSim.currentEpochMs())
+            self.save = sys.save(updatedSave)
+        }
 
         // Always greet cold launches on the Cosmic Intro arrival (returning players get 1-tap Enter Arch)
         self.mode = .cosmicIntro
@@ -358,6 +380,7 @@ public final class AppCoordinator {
         // Off if Health access was taken away in the Health app since it was turned on.
         self.healthLogOn = UserDefaults.standard.bool(forKey: Self.healthLogDefaultsKey) && HealthBrushLog.isAllowed
         self.healthAsked = UserDefaults.standard.bool(forKey: Self.healthAskedDefaultsKey)
+        restoreHealthOffer(now: Date())
         self.reminderMorning = Self.storedMinutes(Self.reminderMorningDefaultsKey) ?? BrushDays.defaultMorning
         self.reminderEvening = Self.storedMinutes(Self.reminderEveningDefaultsKey) ?? BrushDays.defaultEvening
         self.tutorialGate = TutorialGate(
@@ -377,7 +400,7 @@ public final class AppCoordinator {
         // the text extractor (scripts/i18n-extract.mjs) leaves raw strings out of the translations.
         AppDiagnostics.shared.start()
         // A brush the system closed on a Start card is paid now (before the sound listens: quietly).
-        finishPendingBrush()
+        if !erasePending { finishPendingBrush() }
         setupSceneAndAudioBridges()
         NativeSoundEngine.shared.setHubRadioStation(self.hubRadioStation)
         applyLaunchArgumentsIfPresent()
@@ -385,6 +408,9 @@ public final class AppCoordinator {
         startWatchLink()
         refreshReminders()
         publishWidgetSnapshot()
+        if erasePending {
+            showHubToast(Self.eraseRetryMessage)
+        }
     }
 
     // MARK: - Home Screen widgets
@@ -491,7 +517,30 @@ public final class AppCoordinator {
     /// Pays a brush left on a Start card when the app was closed: brushing (and floss, if it was
     /// finished) counts, dated when the last finished stage ended. Its Health entry, if Health is
     /// on, carries the session's sync id, so it can never be saved twice.
+    private func persistHealthOffer() {
+        UserDefaults.standard.set(healthOffer.isDue, forKey: Self.healthOfferDueDefaultsKey)
+        if let candidate = healthOffer.candidate,
+           let data = try? JSONEncoder().encode(candidate) {
+            UserDefaults.standard.set(data, forKey: Self.healthOfferCandidateDefaultsKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: Self.healthOfferCandidateDefaultsKey)
+        }
+    }
+
+    private func restoreHealthOffer(now: Date) {
+        let isDue = UserDefaults.standard.bool(forKey: Self.healthOfferDueDefaultsKey)
+        let candidate = UserDefaults.standard.data(forKey: Self.healthOfferCandidateDefaultsKey)
+            .flatMap { try? JSONDecoder().decode(DeferredHealthOfferState.Candidate.self, from: $0) }
+        healthOffer = DeferredHealthOfferState(isDue: isDue, candidate: candidate)
+        if healthAsked || healthLogOn || !HealthBrushLog.isAvailable {
+            healthOffer.clearOffer()
+        }
+        healthOffer.pruneExpiredCandidate(now: now, catchUpSec: Self.healthCatchUpSec)
+        persistHealthOffer()
+    }
+
     private func finishPendingBrush() {
+        guard !erasePending else { return }
         guard let data = UserDefaults.standard.data(forKey: Self.pendingBrushDefaultsKey) else { return }
         guard let p = try? JSONDecoder().decode(PendingBrush.self, from: data) else {
             clearPendingBrush()
@@ -600,6 +649,10 @@ public final class AppCoordinator {
             healthAsked = true
             UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         }
+        if healthOffer.isDue {
+            healthOffer.clearOffer()
+            persistHealthOffer()
+        }
         guard on else {
             UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
             HealthBrushLog.discardPendingWrites()
@@ -618,12 +671,13 @@ public final class AppCoordinator {
             self.healthLogOn = allowed
             UserDefaults.standard.set(allowed, forKey: Self.healthLogDefaultsKey)
             // The brush that prompted the yes goes to Health too (its sync id keeps it single).
-            if allowed, let b = self.lastBrushForHealth, Date().timeIntervalSince(b.endedAt) < Self.healthCatchUpSec {
+            if allowed, let b = self.healthOffer.activeCandidate(now: Date(), catchUpSec: Self.healthCatchUpSec) {
                 HealthBrushLog.save(brushedSec: b.sec, endedAt: b.endedAt, sessionId: b.sessionId)
             }
             if allowed { HealthBrushLog.retryPendingWrites() }
             if decision == false { HealthBrushLog.discardPendingWrites() }
-            self.lastBrushForHealth = nil
+            self.healthOffer.clearCandidate()
+            self.persistHealthOffer()
             done(allowed)
         }
     }
@@ -640,9 +694,18 @@ public final class AppCoordinator {
             HealthBrushLog.save(brushedSec: sec, endedAt: endedAt, sessionId: sessionId, awaitingPermission: true)
             return
         }
-        lastBrushForHealth = (sec, endedAt, sessionId)
-        guard !healthAsked else { return }
-        healthAskDue = true
+        let dueNow = healthOffer.recordOffer(
+            sec: sec,
+            endedAt: endedAt,
+            sessionId: sessionId,
+            healthAvailable: HealthBrushLog.isAvailable,
+            healthLogOn: healthLogOn,
+            healthAsked: healthAsked,
+            healthPermissionPending: healthPermissionPending,
+            minimumBrushSec: HealthBrushLog.minimumBrushSec
+        )
+        persistHealthOffer()
+        guard dueNow else { return }
         // A moment later: after the chime, once the floss card (or Home's reward message) is up.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1.5))
@@ -652,7 +715,7 @@ public final class AppCoordinator {
 
     /// A sheet closed or the app came back: a card that was due shows now, if Home is clear.
     public func healthAskMayShow() {
-        guard healthAskDue else { return }
+        guard healthOffer.isDue else { return }
         showHealthAskIfFree()
     }
 
@@ -660,14 +723,23 @@ public final class AppCoordinator {
     /// with nothing else up (no sheet, How to Play, finale or brush intro) and the app in front;
     /// otherwise it waits until then.
     private func showHealthAskIfFree() {
-        if healthAsked || healthLogOn { healthAskDue = false }
         let onStartCard = mode == .brushAlong && pacerAwaitingStage != nil
-        guard !healthAsked, !healthLogOn, mode == .hub || onStartCard, activeSheet == nil, healthPrompt == nil, finale == nil,
-              !isTutorialVisible, !isBrushIntroVisible else { return }
+        var canShow = (mode == .hub || onStartCard) && activeSheet == nil && healthPrompt == nil && finale == nil &&
+            !isTutorialVisible && !isBrushIntroVisible && !erasePending
         #if os(iOS)
-        guard UIApplication.shared.applicationState == .active else { return }
+        canShow = canShow && UIApplication.shared.applicationState == .active
         #endif
-        healthAskDue = false
+        let wasDue = healthOffer.isDue
+        let shouldShow = healthOffer.shouldPresent(
+            healthAvailable: HealthBrushLog.isAvailable,
+            healthLogOn: healthLogOn,
+            healthAsked: healthAsked,
+            canShowNow: canShow
+        )
+        if wasDue && !healthOffer.isDue {
+            persistHealthOffer()
+        }
+        guard shouldShow else { return }
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
 
@@ -683,7 +755,8 @@ public final class AppCoordinator {
             UserDefaults.standard.removeObject(forKey: Self.healthPermissionPendingDefaultsKey)
         }
         healthAsked = true
-        healthAskDue = false
+        healthOffer.clearOffer()
+        persistHealthOffer()
         UserDefaults.standard.set(true, forKey: Self.healthAskedDefaultsKey)
         healthPrompt = nil
         if yes { continueHealthPermission() } else { finishBrushAfterHealthAnswer() }
@@ -727,7 +800,6 @@ public final class AppCoordinator {
         if mode == .brushAlong, pacerAwaitingStage == nil, !pacerIsPaused {
             togglePacerPause()
         }
-        healthAskDue = false
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
 
@@ -795,6 +867,7 @@ public final class AppCoordinator {
     /// Pays a brush finished on the watch, once per session (a resend gets the same answer), with
     /// the same fair rules as a brush here, credited to the day it was brushed.
     func importWatchBrush(_ record: WatchBrushRecord) -> WatchBrushAck? {
+        guard !erasePending else { return nil }
         var ledger = WatchImportLedger()
         if let value = UserDefaults.standard.object(forKey: Self.watchLedgerDefaultsKey) {
             // An unreadable ledger could pay old brushes again. Wait for a readable copy.
@@ -1048,7 +1121,7 @@ public final class AppCoordinator {
                 smoothnessIndex: self.save.companion.smoothnessIndex,
                 intensity: feedback.onSplat ? 1.0 : 0.72
             )
-            if feedback.splatsCleared > 0 {
+            if feedback.splatsCleared > 0, !self.erasePending {
                 var next = self.saveSystem.getSave()
                 CompanionArchSim.applyMiniPolish(&next.companion, splatsCleared: feedback.splatsCleared, nowEpochMs: CompanionArchSim.currentEpochMs())
                 self.save = self.saveSystem.save(next)
@@ -1465,6 +1538,10 @@ public final class AppCoordinator {
     }
 
     public func launchArcadeWorld(_ worldId: String) {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         let cart = WorldRegistry.cartridgeOrDefault(forId: worldId)
         selectedWorldId = cart.id
         activeRadioWorldId = cart.id
@@ -1502,6 +1579,10 @@ public final class AppCoordinator {
     }
 
     public func launchPulpRescue() {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         let cart = WorldRegistry.pulpRescue
         activeCartridge = cart
         let currentSave = saveSystem.getSave()
@@ -1618,6 +1699,7 @@ public final class AppCoordinator {
         }
         if next == .hub {
             enterHomeForTutorial()
+            healthAskMayShow()
         } else {
             // Starting a game puts the offer away for this launch, and the guide never follows you into play.
             dismissTutorialOffer()
@@ -1687,6 +1769,8 @@ public final class AppCoordinator {
         if let worldId = pendingDiveAfterTutorial {
             pendingDiveAfterTutorial = nil
             launchArcadeWorld(worldId)
+        } else {
+            healthAskMayShow()
         }
     }
 
@@ -1795,6 +1879,10 @@ public final class AppCoordinator {
     /// Home and the widget start the brush through here: the first time on a device, the card
     /// says plainly that it times real brushing. The `--mode=brushAlong` test argument skips it.
     public func requestBrushAlong() {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         guard healthPrompt == nil, !brushAfterHealthAnswer, !healthPermissionInFlight else { return }
         if UserDefaults.standard.bool(forKey: Self.brushIntroSeenDefaultsKey) {
             startBrushAskingHealthFirst()
@@ -1817,7 +1905,6 @@ public final class AppCoordinator {
             startBrushAlong()
             return
         }
-        healthAskDue = false
         brushAfterHealthAnswer = true
         healthPrompt = HealthBrushLog.isDenied ? .denied : .ask
     }
@@ -1839,6 +1926,10 @@ public final class AppCoordinator {
     // MARK: - 2-Minute Sink Brush-Along Pacer + iPhone Wake-Lock
 
     public func startBrushAlong() {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         finishPendingBrush()
         guard UserDefaults.standard.data(forKey: Self.pendingBrushDefaultsKey) == nil else {
             showHubToast("Could not save the last brush. Try again later.")
@@ -2671,7 +2762,8 @@ public final class AppCoordinator {
         hintsStorageKey,
         includeRinseDefaultsKey, mouthwashDurationDefaultsKey, flossToolDefaultsKey,
         remindersOnDefaultsKey, reminderMorningDefaultsKey, reminderEveningDefaultsKey,
-        healthLogDefaultsKey, healthAskedDefaultsKey, healthPermissionPendingDefaultsKey, pendingBrushDefaultsKey,
+        healthLogDefaultsKey, healthAskedDefaultsKey, healthPermissionPendingDefaultsKey,
+        healthOfferDueDefaultsKey, healthOfferCandidateDefaultsKey, pendingBrushDefaultsKey,
     ]
 
     /// Settings' "Erase Save", after a grown-up's question and a second tap: the app is as it was
@@ -2685,16 +2777,38 @@ public final class AppCoordinator {
     /// the watch can accept the reset settings. Brushes already written to Apple Health stay there: the app cannot read them.
     public func eraseSave() {
         NativeSoundEngine.shared.playUiTap()
-        UserDefaults.standard.set(Date(), forKey: Self.watchEraseCutoffDefaultsKey)
-        // The sheet goes first: its fields still hold the old name.
+        // Put away any live brush result and invalidate in-flight Health callbacks before touching storage.
+        dismissBrushResult()
         activeSheet = nil
+        healthRequestGeneration += 1
+        healthPermissionInFlight = false
+        healthPrompt = nil
+        brushAfterHealthAnswer = false
+        healthOffer.clearAll()
+        HealthBrushLog.discardPendingWrites()
 
-        // What the device remembers outside the save, in storage and in memory alike.
-        for key in Self.erasedDefaultsKeys {
-            UserDefaults.standard.removeObject(forKey: key)
+        let outcome = SaveEraseRunner.run(
+            saveSystem: saveSystem,
+            defaults: UserDefaultsEraseBackend(),
+            intentKey: Self.saveEraseIntentDefaultsKey,
+            watchCutoffKey: Self.watchEraseCutoffDefaultsKey,
+            erasedKeys: Self.erasedDefaultsKeys,
+            now: Date(),
+            nowEpochMs: CompanionArchSim.currentEpochMs(),
+            eraseDiagnostics: {
+                // A test build's diary of what the app was doing goes too ("erase all saved data").
+                AppDiagnostics.shared.eraseEverything()
+                return true
+            }
+        )
+
+        guard outcome.isComplete, let freshSave = outcome.save else {
+            erasePending = true
+            showHubToast(Self.eraseRetryMessage)
+            return
         }
-        // A test build's diary of what the app was doing goes too ("erase all saved data").
-        AppDiagnostics.shared.eraseEverything()
+
+        erasePending = false
         seenHints = []
         coach = nil
         tutorialGate = TutorialGate()
@@ -2709,19 +2823,12 @@ public final class AppCoordinator {
         reminderEvening = BrushDays.defaultEvening
         healthLogOn = false
         healthAsked = false
-        healthAskDue = false
-        healthPrompt = nil
-        brushAfterHealthAnswer = false
-        healthPermissionInFlight = false
-        healthRequestGeneration += 1
-        HealthBrushLog.discardPendingWrites()
-        lastBrushForHealth = nil
 
         // The save and every copy of it. Taking the fresh save rewrites the widgets' snapshot from
         // it (the last-brush times are already gone); forgetting the last one written makes sure
         // it is written even if it reads the same.
         lastWidgetSnapshot = nil
-        save = saveSystem.eraseAllSavedData()
+        save = freshSave
         sceneController.companionSmoothness = save.companion.smoothnessIndex
         sceneController.companionAcidStress = save.companion.pulpIntegrity < 50 ? 0.5 : 0.0
         sceneController.touchSystem.clearAll()
@@ -2738,6 +2845,10 @@ public final class AppCoordinator {
             showTutorialOffer = false
         }
         showHubToast("Save erased. You are starting fresh!")
+    }
+
+    public func retryPendingErase() {
+        eraseSave()
     }
 
     public func importSyncCode(_ code: String) -> Result<Void, Error> {

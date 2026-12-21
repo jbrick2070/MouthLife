@@ -956,6 +956,70 @@ public final class SaveSystem {
         return currentSave
     }
 
+    public struct EraseResult: Equatable, Sendable {
+        public let save: MouthLifeSaveV2
+        public let primaryVerified: Bool
+        public let unreadableCopyRemoved: Bool
+        public let v1CopyRemoved: Bool
+
+        public var isComplete: Bool {
+            primaryVerified && unreadableCopyRemoved && v1CopyRemoved
+        }
+    }
+
+    /// Settings' "Erase Save": erases everything the save system keeps, then starts a brand-new
+    /// Day-1 save. Verifies the primary write by readback before deleting `unreadableCopyKey` and
+    /// `v1CopyKey`, preserves newer-version suspension if the primary write fails, and emits
+    /// `.saveUpdated` only when every check passes. Pass `writePrimary: false` when retrying only
+    /// unfinished copy removals.
+    @discardableResult
+    public func eraseAllSavedDataVerified(
+        nowEpochMs: Int64 = CompanionArchSim.currentEpochMs(),
+        writePrimary: Bool = true
+    ) -> EraseResult {
+        var primaryVerified = !writePrimary
+        if writePrimary {
+            let previous = currentSave
+            let previousSuspended = isPersistenceSuspended
+            var fresh = Self.createDefaultSave(nowEpochMs: nowEpochMs)
+            fresh.saveRevision = previous.saveRevision + 1
+            // Erasing on purpose replaces even a save from a newer version once verified.
+            isPersistenceSuspended = false
+            currentSave = fresh
+            if persistInternal(nowEpochMs: nowEpochMs, verifyWrite: true) {
+                primaryVerified = true
+            } else {
+                currentSave = previous
+                isPersistenceSuspended = previousSuspended
+            }
+        }
+
+        var unreadableCopyRemoved = false
+        var v1CopyRemoved = false
+        if primaryVerified {
+            if storage.readString(forKey: Self.unreadableCopyKey) != nil {
+                storage.removeValue(forKey: Self.unreadableCopyKey)
+            }
+            unreadableCopyRemoved = storage.readString(forKey: Self.unreadableCopyKey) == nil
+
+            if storage.readString(forKey: Self.v1CopyKey) != nil {
+                storage.removeValue(forKey: Self.v1CopyKey)
+            }
+            v1CopyRemoved = storage.readString(forKey: Self.v1CopyKey) == nil
+        }
+
+        let result = EraseResult(
+            save: currentSave,
+            primaryVerified: primaryVerified,
+            unreadableCopyRemoved: unreadableCopyRemoved,
+            v1CopyRemoved: v1CopyRemoved
+        )
+        if result.isComplete {
+            bus.emit(.saveUpdated(save: currentSave))
+        }
+        return result
+    }
+
     /// Settings' "Erase Save": erases everything the save system keeps, then starts a brand-new
     /// Day-1 save. That is the save itself and both kept copies (the bytes of a save this build
     /// could not read, and the version-1 copy). The privacy notice promises that all saved data can
@@ -965,9 +1029,7 @@ public final class SaveSystem {
     public func eraseAllSavedData(
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()
     ) -> MouthLifeSaveV2 {
-        storage.removeValue(forKey: Self.unreadableCopyKey)
-        storage.removeValue(forKey: Self.v1CopyKey)
-        return resetToFreshSave(nowEpochMs: nowEpochMs)
+        eraseAllSavedDataVerified(nowEpochMs: nowEpochMs).save
     }
 
     @discardableResult
