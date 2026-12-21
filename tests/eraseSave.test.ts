@@ -6,6 +6,7 @@ import { TutorialGate, loadTutorialProgress } from '../src/config/tutorial';
 import { AUDIO_PREFS_KEY } from '../src/engine/audio/musicTheory';
 import { EventBus } from '../src/engine/EventBus';
 import { DIARY_KEY, FOREGROUND_KEY } from '../src/engine/diagnostics/testDiary';
+import { HabitBank } from '../src/engine/persistence/HabitBank';
 import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
 import {
   markHasSeenBrushIntro,
@@ -79,6 +80,51 @@ function storedSave(storage: Pick<Storage, 'getItem'>) {
 }
 
 describe('Erase Save: the save and the copies kept of older saves', () => {
+  it('does not certify a memory-only erase', () => {
+    const sys = new SaveSystem(new EventBus());
+    sys.eraseSaveAndKeptCopies(T0);
+    expect(sys.freshSaveStored()).toBe(false);
+  });
+
+  it('keeps one identity during a retry after a silently dropped replacement', () => {
+    const storage = browserStorage();
+    const sys = new SaveSystem(new EventBus(), storage);
+    sys.load(T0).totalBrushStamps = 32;
+    sys.save(sys.getSave(), T0);
+    const write = storage.setItem;
+    storage.setItem = (k, v) => { if (k !== SAVE_STORAGE_KEY) write(k, v); };
+    const fresh = sys.eraseSaveAndKeptCopies(T0 + 1);
+    expect(sys.freshSaveStored()).toBe(false);
+    expect(storedSave(storage).totalBrushStamps).toBe(32);
+    storage.setItem = write;
+    sys.save(fresh, T0 + 2);
+    const reopened = new SaveSystem(new EventBus(), storage).load(T0 + 3);
+    expect(reopened.localEraseId).toBe(fresh.localEraseId);
+    expect(reopened.localWatchEraseCutoffMs).toBe(T0 + 1);
+    expect(reopened.totalBrushStamps).toBe(0);
+  });
+
+  it('allows a new brush after a verified fresh primary but a dropped generation key', () => {
+    const storage = browserStorage();
+    storage.setItem(SAVE_GENERATION_KEY, 'old-generation');
+    const sys = new SaveSystem(new EventBus(), storage);
+    sys.load(T0);
+    const write = storage.setItem;
+    storage.setItem = (k, v) => { if (k !== SAVE_GENERATION_KEY) write(k, v); };
+    const fresh = sys.eraseSaveAndKeptCopies(T0 + 1);
+    expect(sys.freshSaveStored()).toBe(false);
+    storage.setItem = write;
+    sys.flushIfChanged(T0 + 2);
+    const reward = () => sys.commitBrushReward(
+      s => HabitBank.completeBrushAlong(s, { withFlossBonus: false, date: new Date(T0 + 3) }),
+      () => undefined, T0 + 3, fresh.localEraseId
+    );
+    expect(reward()).not.toBeNull();
+    expect(storedSave(storage).localEraseId).toBe(fresh.localEraseId);
+    write(SAVE_GENERATION_KEY, 'someone-else-is-erasing');
+    expect(reward()).toBeNull();
+  });
+
   it('removes both kept copies and leaves a brand-new save', () => {
     const storage = browserStorage();
     storage.setItem(SAVE_STORAGE_KEY, DAMAGED);
@@ -662,6 +708,73 @@ describe('Erase Save: the button in Profile & Settings', () => {
     expect(gate.isOfferVisible()).toBe(true);
     expect(readIncludeRinse()).toBe(true);
     expect(readReminders().on).toBe(false);
+  });
+
+  it.each(['refused write', 'silent write', 'generation', 'readback', 'kept copy', 'brush note'])(
+    'withholds the success banner after a failed %s', (failure) => {
+      const { hub, saveSys } = hubWithSettingsOpen();
+      const { getItem, setItem, removeItem } = storage;
+      setItem(SAVE_V1_COPY_KEY, V1_COPY);
+      setItem(PENDING_BRUSH_KEY, 'old');
+      storage.setItem = (k, v) => {
+        if (failure === 'refused write' && k === SAVE_STORAGE_KEY) throw new Error('quota');
+        if (failure === 'silent write' && k === SAVE_STORAGE_KEY) return;
+        if (failure === 'generation' && k === SAVE_GENERATION_KEY) return;
+        setItem(k, v);
+      };
+      storage.removeItem = (k) => {
+        if (failure === 'kept copy' && k === SAVE_V1_COPY_KEY) return;
+        if (failure === 'brush note' && k === PENDING_BRUSH_KEY) throw new Error('blocked');
+        removeItem(k);
+      };
+      storage.getItem = (k) => {
+        if (failure === 'readback' && k === SAVE_UNREADABLE_COPY_KEY) throw new Error('blocked');
+        return getItem(k);
+      };
+      hub.eraseSteps.tap();
+      answerRight();
+      vi.advanceTimersByTime(ERASE_SETTLE_MS);
+      hub.eraseSteps.tap();
+      expect(hub.statusBanner).toContain('Some data may remain');
+      expect(hub.activeModal).toBe('none');
+      expect(saveSys.getSave().fluorideIons).toBe(0);
+    }
+  );
+
+  it('clears stale Home fields on rejection after the journal changed the local identity', async () => {
+    const eraseSave = vi.fn(async (): Promise<boolean> => {
+      saveSys.eraseSaveAndKeptCopies(T0 + 1);
+      throw new Error('interrupted after reset');
+    });
+    const { hub, saveSys, onSaveErased } = hubWithSettingsOpen({ eraseSave });
+    hub.eraseSteps.tap();
+    answerRight();
+    vi.advanceTimersByTime(ERASE_SETTLE_MS);
+    hub.eraseSteps.tap();
+    await Promise.resolve();
+    expect(hub.statusBanner).toContain('Some data may remain');
+    expect(eraseSave).toHaveBeenCalledTimes(1);
+    expect(onSaveErased).toHaveBeenCalledTimes(1);
+    expect(hub.quizBest).toBe(0);
+    expect(hub.selectedCityId).toBe('toronto');
+  });
+
+  it.each(['partial', 'threw'])('never announces or repeats a failed Android erase (%s)', async (outcome) => {
+    const eraseSave = vi.fn(async () => {
+      if (outcome === 'threw') throw new Error('journal disconnected');
+      return false;
+    });
+    const { hub, saveSys } = hubWithSettingsOpen({ eraseSave });
+    const local = vi.spyOn(saveSys, 'eraseSaveAndKeptCopies');
+    hub.eraseSteps.tap();
+    answerRight();
+    vi.advanceTimersByTime(ERASE_SETTLE_MS);
+    hub.eraseSteps.tap();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(eraseSave).toHaveBeenCalledTimes(1);
+    expect(local).not.toHaveBeenCalled();
+    expect(hub.statusBanner).toContain('Some data may remain');
   });
 
   it('does not save the name still in the sheet\'s box over the fresh save', () => {

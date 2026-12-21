@@ -251,6 +251,8 @@ export function eraseBackToFirstLaunch(
   return saveSys.freshSaveStored?.() ?? true;
 }
 
+const ERASE_UNCONFIRMED = 'Could not confirm erase. Some data may remain.';
+
 export class CompanionHubOverlay implements OverlayView {
   private disposers = new DisposerBag();
   private container: HTMLElement | null = null;
@@ -686,31 +688,33 @@ export class CompanionHubOverlay implements OverlayView {
   private eraseEverything(): void {
     const viaWatch = this.actions.eraseSave;
     if (!viaWatch) {
-      this.eraseHere();
+      this.showFreshStart(eraseBackToFirstLaunch(this.saveSys, this.actions.tutorialGate));
       return;
     }
     if (this.erasingViaWatch) return;
     this.erasingViaWatch = true;
+    const previousErase = this.saveSys.getSave().localEraseId;
     void viaWatch().then(
-      () => {
+      (confirmed) => {
         this.erasingViaWatch = false;
-        this.showFreshStart();
+        this.showFreshStart(confirmed);
       },
       () => {
-        // the settlement could not run it: the erase was asked for, so it runs here all the same
+        // The journal may already have accepted an identity. Its normal reconciliation
+        // owns the retry. Starting a second local erase here would move the cutoff.
         this.erasingViaWatch = false;
-        this.eraseHere();
+        if (previousErase !== this.saveSys.getSave().localEraseId) {
+          this.showFreshStart(false);
+          return;
+        }
+        this.statusBanner = ERASE_UNCONFIRMED;
+        this.closeActiveModal(false);
       }
     );
   }
 
-  private eraseHere(): void {
-    eraseBackToFirstLaunch(this.saveSys, this.actions.tutorialGate);
-    this.showFreshStart();
-  }
-
   /** After the erase: what this screen held of the old player goes, and Home is a first launch's. */
-  private showFreshStart(): void {
+  private showFreshStart(confirmed: boolean): void {
     // What this screen still holds in memory from the old player.
     this.selectedCityId = 'toronto';
     this.lastTouchedCrownIdx = null;
@@ -723,7 +727,7 @@ export class CompanionHubOverlay implements OverlayView {
     this.bus.emit('companion:updated', { state: this.saveSys.getSave().companion });
     // A first launch offers How to Play on Home, so a fresh start does too.
     this.actions.tutorialGate?.enterHome();
-    this.statusBanner = 'Save erased. You are starting fresh!';
+    this.statusBanner = confirmed ? 'Save erased. You are starting fresh!' : ERASE_UNCONFIRMED;
     // The sheet's name box still holds the old player's name: closing must not save it again.
     this.closeActiveModal(false);
   }

@@ -1061,7 +1061,7 @@ function bootstrapMouthLife(): void {
         // Erase Save: the sugar splats on the 3D teeth belong to the old player too.
         onSaveErased: () => touch.clearAll(),
         // with the watch journal, Erase Save gives the journal its boundary first (§3.4, state table §7)
-        eraseSave: watchJournal ? () => watchSettlement.erase().then((landed) => landed.save) : undefined,
+        eraseSave: watchJournal ? () => watchSettlement.erase().then(({ journal, save }) => journal && save) : undefined,
       });
       activeOverlay = activeHub;
     } else if (next === 'ARCADE' || next === 'PULP_RESCUE') {

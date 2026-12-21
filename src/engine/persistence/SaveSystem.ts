@@ -961,15 +961,24 @@ export class SaveSystem {
     // The erase identity (state table §3): made here when no journal took part (web, Windows, or
     // an Android build before the watch journal), so every platform's fresh save carries one.
     const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
-    clearBrushNotes();
+    const notesCleared = clearBrushNotes();
     // A test build's diary goes too (native `AppDiagnostics.eraseEverything`); nothing in a release.
     clearDiary();
     this.persistenceSuspended = false;
+    const previous = this.generation;
     this.generation = newGenerationId();
     this.writeKey(SAVE_GENERATION_KEY, this.generation);
     this.currentSave = this.createFreshSave(erase, nowEpochMs);
     // If this write fails, the heap keeps the fresh save and every later save write tries to store it.
-    this.freshStored = this.persistInternal(nowEpochMs);
+    // The storage API can accept a call without retaining the bytes. Mark this
+    // revision seen only after readback so a later flush can retry the same erase.
+    this.currentSave.lastSavedEpochMs = nowEpochMs;
+    const primaryStored = this.writeSave(this.currentSave, true);
+    const marker = this.readKey(SAVE_GENERATION_KEY) ?? '';
+    this.freshStored = primaryStored && notesCleared && marker === this.generation;
+    // A dropped marker must not lock out every later brush. As on reload, the
+    // verified primary carries the erase id. Never adopt a racing tab's new marker.
+    if (primaryStored && marker === previous) this.generation = previous;
     this.bus.emit('save:updated', { save: this.currentSave });
     return this.currentSave;
   }
@@ -995,7 +1004,15 @@ export class SaveSystem {
   eraseSaveAndKeptCopies(nowEpochMs = Date.now(), identity?: EraseIdentity): MouthLifeSaveV2 {
     const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
     for (const key of [SAVE_UNREADABLE_COPY_KEY, SAVE_V1_COPY_KEY]) this.removeKey(key);
-    return this.resetToFreshSave(nowEpochMs, erase);
+    const fresh = this.resetToFreshSave(nowEpochMs, erase);
+    // readKey treats a failed read as an empty store, which cannot prove removal.
+    try {
+      const store = this.getStorage();
+      if (store.getItem(SAVE_UNREADABLE_COPY_KEY) || store.getItem(SAVE_V1_COPY_KEY)) this.freshStored = false;
+    } catch {
+      this.freshStored = false;
+    }
+    return fresh;
   }
 
   /** Erases an edition's scoped save only. Publish a fresh save once the backing storage accepts it. */
@@ -1224,9 +1241,17 @@ export class SaveSystem {
     }
   }
 
-  private writeSave(save: MouthLifeSaveV2): boolean {
+  private writeSave(save: MouthLifeSaveV2, verifyErase = false): boolean {
     const serialized = JSON.stringify(save);
     if (!this.writeKey(SAVE_STORAGE_KEY, serialized)) return false;
+    if (verifyErase) {
+      try {
+        if (!this.customStorage && !(typeof window !== 'undefined' && window.localStorage)) return false;
+        if (this.getStorage().getItem(SAVE_STORAGE_KEY) !== serialized) return false;
+      } catch {
+        return false;
+      }
+    }
     this.markSeen(serialized, save);
     return true;
   }

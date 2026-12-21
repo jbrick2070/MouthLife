@@ -175,11 +175,19 @@ export function readReminderBrushTimes(save: MouthLifeSaveV2): number[] {
  * Erase Save: the note, the list of paid brushes and the full-brush times go with the save, at the
  * reset itself, before the fresh save is written (`SaveSystem.resetToFreshSave`).
  */
-export function clearBrushNotes(): void {
+export function clearBrushNotes(): boolean {
   paidThisVisit.clear();
   removeKey(PENDING_BRUSH_KEY);
   removeKey(PAID_BRUSH_SESSIONS_KEY);
   removeKey(FULL_BRUSH_TIMES_KEY);
+  // A failed read cannot confirm that no brush records remain.
+  try {
+    if (typeof window === 'undefined') return true; // no browser note store
+    return [PENDING_BRUSH_KEY, PAID_BRUSH_SESSIONS_KEY, FULL_BRUSH_TIMES_KEY]
+      .every((key) => !window.localStorage.getItem(key));
+  } catch {
+    return false;
+  }
 }
 
 /** A new id for a brush (the native app's `pacerSessionId`). */
