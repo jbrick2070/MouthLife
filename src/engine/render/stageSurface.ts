@@ -17,6 +17,7 @@ export const STAGE_SURFACE_EDITS: ReadonlyArray<readonly [from: string, to: stri
   // The companion mouth's own: coaching, the tapped tooth, its glow, the rinse wash and the touch ripples.
   ['uniform float uGlobalFluorideGlow;', 'const float uGlobalFluorideGlow = 0.0;'],
   ['uniform bool uBrushAlong;', 'const bool uBrushAlong = false;'],
+  ['uniform bool uHomeEnamel;', 'const bool uHomeEnamel = false;'],
   ['uniform int uActiveQuadrant;', 'const int uActiveQuadrant = -1;'],
   ['uniform float uHighlightedTooth;', 'const float uHighlightedTooth = -1.0;'],
   ['uniform vec4 uFlossCue;', 'const vec4 uFlossCue = vec4(0.0, 0.0, 0.0, 1.0);'],

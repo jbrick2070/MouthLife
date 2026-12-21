@@ -998,6 +998,7 @@ export class SceneManager {
       this.enamelMat.setCompanionOverride({
         active: true,
         brushAlong: this.currentMode === 'BRUSH_ALONG',
+        home: this.currentMode === 'HUB',
         smoothness01: smooth01,
         fluorideGlow01: smooth01 >= 0.85 ? 0.14 : 0.04,
         acidStress01,
@@ -1093,6 +1094,7 @@ export class SceneManager {
     this.glow.strength = this.currentMode === 'BRUSH_ALONG'
       ? 0
       : GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
+    if (this.currentMode === 'HUB' && this.hubFocus === 'companion') this.glow.strength *= 0.18;
     this.glow.prepare(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

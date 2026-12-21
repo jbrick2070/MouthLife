@@ -92,6 +92,26 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     expect(upper.uBrushAlong.value).toBe(false);
   });
 
+  it('limits the Home pearl shading to the resting companion, even on a shared upper jaw', () => {
+    const enamel = new EnamelBiophysicsMaterial();
+    const u = enamel.material.uniforms;
+    const top = enamel.createUpperJawMaterial().uniforms;
+    expect(u.uHomeEnamel?.value).toBe(false);
+    expect(top.uHomeEnamel).toBe(u.uHomeEnamel);
+    enamel.setCompanionOverride({ active: true, home: true, smoothness01: .48, acidStress01: .29 });
+    expect(top.uHomeEnamel.value).toBe(true);
+    expect(u.uGlobalSmoothnessOverride.value).toBe(.48);
+    expect(u.uAcidStress.value).toBe(.29);
+    expect(u.uBrushAlong.value).toBe(false);
+    enamel.setCompanionOverride({ active: true, home: true, brushAlong: true });
+    expect(top.uHomeEnamel.value).toBe(false);
+    expect(u.uBrushAlong.value).toBe(true);
+    enamel.setCompanionOverride({ active: false, home: true });
+    expect(u.uHomeEnamel.value).toBe(false);
+    expect(u.uBrushAlong.value).toBe(false);
+    expect(u.uGlobalSmoothnessOverride.value).toBe(-1);
+  });
+
   it('tracks the brushing crown and the coached wall on each side of every floss gap', () => {
     const rig = new PacerPropRig();
     rig.setHighDetail(false);

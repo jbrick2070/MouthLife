@@ -66,6 +66,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uGlobalFluorideGlow;
   uniform float uAcidStress;
   uniform bool uBrushAlong;
+  uniform bool uHomeEnamel;
   uniform int uActiveQuadrant;
   // Opposite-jaw dimming in Brush-Along (1.0 = full clarity, ~0.38 = soft context ghost)
   uniform float uJawDim;
@@ -255,10 +256,15 @@ const FRAGMENT_SHADER = /* glsl */ `
     }
 
     // At brushing distance, retain shade between crowns and leave headroom for wet highlights.
-    if (uBrushAlong) {
+    if (uBrushAlong || uHomeEnamel) {
       float face = smoothstep(0.10, 0.84, NdotV);
       float pearl = dot(cleanEnamel, vec3(0.30, 0.50, 0.20));
-      cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.55) * (0.39 + 0.42 * face);
+      // The front-facing Home light needs darker sides and room for the cool wet sheen.
+      if (uHomeEnamel) {
+        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.64) * (0.32 + 0.44 * face);
+      } else {
+        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.55) * (0.39 + 0.42 * face);
+      }
     }
 
     // Plaque & mature biofilm albedo: clearer local contrast between thin pellicle and thick fissure/margin biofilm
@@ -522,7 +528,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Roll the brightest channel smoothly toward white, keeping the coach tint and the
     // glints distinct. Apply before dimming the opposite jaw so both use the same exposure.
-    if (uBrushAlong) {
+    if (uBrushAlong || uHomeEnamel) {
       float peak = max(baseColor.r, max(baseColor.g, baseColor.b));
       float excess = max(0.0, peak - 0.76);
       float mapped = 0.76 + 0.24 * excess / (0.24 + excess);
@@ -619,6 +625,7 @@ export class EnamelBiophysicsMaterial {
         uGlobalFluorideGlow: { value: 0 },
         uAcidStress: { value: 0 },
         uBrushAlong: { value: false },
+        uHomeEnamel: { value: false },
         uActiveQuadrant: { value: -1 },
         uJawDim: { value: 1.0 },
         uHighlightedTooth: { value: -1 },
@@ -744,10 +751,12 @@ export class EnamelBiophysicsMaterial {
     fluorideGlow01?: number;
     acidStress01?: number;
     brushAlong?: boolean;
+    home?: boolean;
     activeQuadrant?: number;
   }): void {
     const u = this.material.uniforms;
     u.uBrushAlong.value = params.active && !!params.brushAlong;
+    u.uHomeEnamel.value = params.active && !!params.home && !params.brushAlong;
     if (params.active !== this.companionPaletteActive) {
       this.companionPaletteActive = params.active;
       const pal = params.active
