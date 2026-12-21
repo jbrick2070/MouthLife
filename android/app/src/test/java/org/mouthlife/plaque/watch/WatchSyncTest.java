@@ -179,4 +179,44 @@ public class WatchSyncTest {
         // two puts ran, both reading the newest answer
         assertEquals(2, layer.log.stream().filter(l -> l.equals("put /mouthlife/ack/A")).count());
     }
+
+    @Test
+    public void coalescedRepairsPutOncePerRecordForZeroOneAndFiftyAnsweredEntries() throws IOException {
+        // 0 records -> 0 puts
+        sync.reconcile();
+        sync.reconcile();
+        runScheduled();
+        assertEquals(0, layer.log.stream().filter(l -> l.startsWith("put /mouthlife/ack/")).count());
+
+        // 50 answered records with 2 back-to-back reconciles before draining -> exactly 50 puts (not 100 or 200)
+        for (int i = 0; i < 50; i++) {
+            String id = "R" + i;
+            layer.fromWatch("/mouthlife/brush/" + id, record(id));
+        }
+        sync.reconcile();
+        runScheduled();
+        for (int i = 0; i < 50; i++) {
+            sync.answered("R" + i, new WatchWire.Answer(100, true, true), "root");
+        }
+        runScheduled();
+        layer.log.clear();
+
+        // Remove all phone acks so both reconciles queue missing-ack repairs AND duplicate-delivery repairs
+        for (int i = 0; i < 50; i++) {
+            layer.items.remove("/mouthlife/ack/R" + i);
+        }
+        sync.reconcile();
+        sync.reconcile();
+        runScheduled();
+        assertEquals(50, layer.log.stream().filter(l -> l.startsWith("put /mouthlife/ack/")).count());
+
+        // A repair requested during an in-flight write (after stepRead) queues a successor cleanly.
+        layer.log.clear();
+        layer.items.remove("/mouthlife/ack/R0");
+        sync.ownAcks();
+        sync.stepRead();
+        sync.ownAcks();
+        sync.runQueue();
+        assertEquals(2, layer.log.stream().filter(l -> l.equals("put /mouthlife/ack/R0")).count());
+    }
 }

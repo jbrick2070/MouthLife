@@ -53,10 +53,17 @@ public final class WatchJournal {
 
         public final Kind kind;
         public final String id;
+        /** True only for duplicate-delivery / missing-ack repairs that can safely coalesce per ID. */
+        public final boolean coalescible;
 
         Op(Kind kind, String id) {
+            this(kind, id, false);
+        }
+
+        Op(Kind kind, String id, boolean coalescible) {
             this.kind = kind;
             this.id = id;
+            this.coalescible = coalescible;
         }
 
         @Override
@@ -179,7 +186,7 @@ public final class WatchJournal {
             if (known != null) {
                 if (known.answer != null && raised.add(id)) {
                     known.seq = ++s.seqN;
-                    next.add(new Op(Op.Kind.PUT_ACK, id));
+                    next.add(new Op(Op.Kind.PUT_ACK, id, true));
                     changed = true;
                 }
                 continue;
@@ -253,7 +260,7 @@ public final class WatchJournal {
             if (e.answer == null || e.seq == null) continue;
             DataItemView item = byPath.get(WatchWire.ACK_PREFIX + e.id);
             Long seq = item == null ? null : ackSeq(item.data);
-            if (seq == null || seq < e.seq) ops.add(new Op(Op.Kind.PUT_ACK, e.id));
+            if (seq == null || seq < e.seq) ops.add(new Op(Op.Kind.PUT_ACK, e.id, true));
         }
         for (DataItemView item : ackItems) {
             if (!item.path.startsWith(WatchWire.ACK_PREFIX) || item.fromOtherNode) continue;

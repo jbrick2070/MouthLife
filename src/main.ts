@@ -80,6 +80,7 @@ import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { followQuality, preloadCityEnding } from './engine/render/models/finaleDriftArt';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
+import { PACER_PROP_ASSET_URLS } from './engine/render/PacerPropRig';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
 import { cityAfterWin, globalKeyAction, shortCityName } from './ui/hudHelpers';
 import { getCartridgeById } from './worlds/worldRegistry';
@@ -1568,6 +1569,12 @@ if (
           idle(() => {
             warmAllLanguagePacks();
             for (const url of allTutorialImageUrls()) void fetch(url).catch(() => undefined);
+            const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+            const slowLink = conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g';
+            if (navigator.onLine && !conn?.saveData && !slowLink && navigator.serviceWorker.controller) {
+              const propUrls = PACER_PROP_ASSET_URLS.map((u) => new URL(u, window.location.href).href);
+              navigator.serviceWorker.controller.postMessage({ type: 'warm-models', urls: propUrls });
+            }
           });
         };
         if (navigator.serviceWorker.controller) warm();

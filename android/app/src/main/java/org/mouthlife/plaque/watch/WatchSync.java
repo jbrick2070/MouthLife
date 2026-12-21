@@ -3,8 +3,10 @@ package org.mouthlife.plaque.watch;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 
@@ -97,6 +99,8 @@ public final class WatchSync {
 
     private final Object queueLock = new Object();
     private final Deque<QueueOp> queue = new ArrayDeque<>();
+    private final Set<String> queuedRepairs = new LinkedHashSet<>();
+    private boolean drainScheduled = false;
     private boolean held = false;
     /** A put that has read the journal and not yet written (the desk tests' N16 a). */
     private String pendingId = null;
@@ -227,10 +231,23 @@ public final class WatchSync {
     }
 
     private void enqueue(QueueOp op) {
+        boolean schedule = false;
         synchronized (queueLock) {
+            if (!op.settings && op.journalOp != null) {
+                if (op.journalOp.kind == WatchJournal.Op.Kind.PUT_ACK && op.journalOp.coalescible) {
+                    if (!queuedRepairs.add(op.journalOp.id)) return;
+                } else {
+                    // Explicit answer/correction or delete acts as a barrier for future repairs of this ID.
+                    queuedRepairs.remove(op.journalOp.id);
+                }
+            }
             queue.addLast(op);
+            if (!drainScheduled) {
+                drainScheduled = true;
+                schedule = true;
+            }
         }
-        executor.execute(this::runQueue);
+        if (schedule) executor.execute(this::runQueue);
     }
 
     /** Runs the waiting puts and deletes, in order, until none is left (or the queue is held). */
@@ -240,7 +257,10 @@ public final class WatchSync {
             String writeId = null;
             Map<String, Object> writeData = null;
             synchronized (queueLock) {
-                if (held) return;
+                if (held) {
+                    drainScheduled = false;
+                    return;
+                }
                 if (pendingId != null) {
                     writeId = pendingId;
                     writeData = pendingData;
@@ -248,12 +268,20 @@ public final class WatchSync {
                     pendingData = null;
                 }
                 op = writeId == null ? queue.pollFirst() : null;
+                if (writeId == null && op == null) {
+                    drainScheduled = false;
+                    return;
+                }
+                // Release the coalescing marker on dequeue (before reading journal.ackPayload) so
+                // a repair requested during an in-flight write can queue a successor.
+                if (op != null && !op.settings && op.journalOp != null && op.journalOp.coalescible) {
+                    queuedRepairs.remove(op.journalOp.id);
+                }
             }
             if (writeId != null) {
                 putAck(writeId, writeData);
                 continue;
             }
-            if (op == null) return;
             run(op);
         }
     }
@@ -318,6 +346,7 @@ public final class WatchSync {
                 throw new IllegalStateException("no put waiting");
             }
             queue.pollFirst();
+            if (op.journalOp.coalescible) queuedRepairs.remove(op.journalOp.id);
             pendingId = op.journalOp.id;
             pendingData = journal.ackPayload(pendingId);
         }
@@ -327,6 +356,8 @@ public final class WatchSync {
     void dropQueue() {
         synchronized (queueLock) {
             queue.clear();
+            queuedRepairs.clear();
+            drainScheduled = false;
             pendingId = null;
             pendingData = null;
         }
