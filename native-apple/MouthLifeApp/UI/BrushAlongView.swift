@@ -486,16 +486,25 @@ public struct BrushAlongView: View {
                 Button {
                     onCycleStation()
                 } label: {
+                    let stationIcon = stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right"
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 5) {
-                            Image(systemName: stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right")
+                            Image(systemName: stationIcon)
                                 .font(.system(size: 11, weight: .bold))
                             Text(L10n.t(stationLabel))
                                 .font(.system(.caption2, design: .rounded, weight: .bold))
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
                         }
-                        Image(systemName: stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right")
+                        HStack(spacing: 5) {
+                            Image(systemName: stationIcon)
+                                .font(.system(size: 11, weight: .bold))
+                            Text(L10n.t(stationLabel))
+                                .font(.system(.caption2, design: .rounded, weight: .bold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        Image(systemName: stationIcon)
                             .font(.system(size: 11, weight: .bold))
                     }
                 }
@@ -505,6 +514,12 @@ public struct BrushAlongView: View {
                     )
                 )
                 .accessibilityLabel(L10n.t(stationLabel))
+                .accessibilityShowsLargeContentViewer {
+                    Label(
+                        L10n.t(stationLabel),
+                        systemImage: stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right"
+                    )
+                }
 
                 Button {
                     onToggleVoiceCoach()

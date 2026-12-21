@@ -3,7 +3,9 @@ import SceneKit
 import XCTest
 @testable import MouthLifeCore
 
-/// Behavioral harness for Sprint 17 scene rules (clone-before-fallback and stationary acid-pool placement caching).
+/// Reference-model harness for Sprint 17 scene rules (clone-before-fallback and stationary acid-pool placement caching).
+/// Note: `MouthLifeApp` is an Xcode app target not linked into SwiftPM (`Package.swift`), so these tests
+/// verify the `groundUnder` + `SCNNode` invariants alongside source-level wiring checks in `SceneAntialiasingTests`.
 final class Sprint17SceneHarnessTests: XCTestCase {
     private struct PoolFootprint: Equatable {
         let x: Double

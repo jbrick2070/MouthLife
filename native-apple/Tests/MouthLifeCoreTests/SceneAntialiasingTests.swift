@@ -93,8 +93,10 @@ final class SceneAntialiasingTests: XCTestCase {
         // BrushAlongView overlay uses identity removal so no timer lingers over Home.
         XCTAssertTrue(rootViewSrc.contains(".transition(.asymmetric(insertion: .opacity, removal: .identity))"))
 
-        // Narrow station pill uses ViewThatFits with full localized accessibilityLabel.
+        // Narrow station pill uses ViewThatFits with scaled-text step, Large Content Viewer, and full localized accessibilityLabel.
         XCTAssertTrue(brushViewSrc.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(brushViewSrc.contains(".minimumScaleFactor(0.7)"))
+        XCTAssertTrue(brushViewSrc.contains(".accessibilityShowsLargeContentViewer"))
         XCTAssertTrue(brushViewSrc.contains(".accessibilityLabel(L10n.t(stationLabel))"))
     }
 }
