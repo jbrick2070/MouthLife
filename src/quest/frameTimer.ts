@@ -21,6 +21,12 @@ export interface SceneTimingStats {
   readonly samples: number;
   readonly totalFrames: number;
   readonly targetHz: number;
+  readonly mixedTargets: boolean;
+  readonly elapsedMs: number;
+  readonly expectedPeriods: number;
+  readonly achievedHz: number;
+  readonly lostSlots: number;
+  readonly overBudgetFrames: number;
   readonly missedFrames: number;
   readonly onTimePct: number;
   readonly frameMs: DistributionMs;
@@ -35,7 +41,11 @@ interface SceneRing {
   samples: number;
   totalFrames: number;
   missedFrames: number;
+  overBudgetFrames: number;
+  elapsedMs: number;
+  expectedPeriods: number;
   targetHz: number;
+  mixedTargets: boolean;
   longestFrameMs: number;
   longestJsMs: number;
 }
@@ -49,7 +59,11 @@ function createSceneRing(scene: string, capacity: number, targetHz: number): Sce
     samples: 0,
     totalFrames: 0,
     missedFrames: 0,
+    overBudgetFrames: 0,
+    elapsedMs: 0,
+    expectedPeriods: 0,
     targetHz,
+    mixedTargets: false,
     longestFrameMs: 0,
     longestJsMs: 0,
   };
@@ -178,17 +192,25 @@ export class FrameTimer {
     if (!ring) {
       ring = createSceneRing(scene, this.capacity, hz);
       this.scenes.set(scene, ring);
+    } else if (ring.targetHz !== hz) {
+      ring.mixedTargets = true;
     }
     ring.targetHz = hz;
     const idx = ring.writeIdx;
+    const clampedJs = Math.max(0, Number.isFinite(jsMs) ? jsMs : 0);
     ring.frameBuf[idx] = frameMs;
-    ring.jsBuf[idx] = Math.max(0, jsMs);
+    ring.jsBuf[idx] = clampedJs;
     ring.writeIdx = (idx + 1) % this.capacity;
     if (ring.samples < this.capacity) ring.samples++;
     ring.totalFrames++;
+    ring.elapsedMs += frameMs;
+    ring.expectedPeriods += (frameMs * hz) / 1000;
     if (frameMs > ring.longestFrameMs) ring.longestFrameMs = frameMs;
-    if (jsMs > ring.longestJsMs) ring.longestJsMs = jsMs;
+    if (clampedJs > ring.longestJsMs) ring.longestJsMs = clampedJs;
     const budgetMs = 1000 / hz;
+    if (frameMs > budgetMs) {
+      ring.overBudgetFrames++;
+    }
     if (frameMs > budgetMs * MISSED_FRAME_FACTOR) {
       ring.missedFrames++;
     }
@@ -219,14 +241,28 @@ export class FrameTimer {
     let totalSamples = 0;
     let totalFrames = 0;
     let missedFrames = 0;
+    let overBudgetFrames = 0;
+    let elapsedMs = 0;
+    let expectedPeriods = 0;
     let targetHz = 72;
+    let hasFirstTarget = false;
+    let mixedTargets = false;
     let longestFrame = 0;
     let longestJs = 0;
     for (const ring of this.scenes.values()) {
       if (ring.samples === 0) continue;
-      targetHz = ring.targetHz;
+      if (!hasFirstTarget) {
+        targetHz = ring.targetHz;
+        hasFirstTarget = true;
+      } else if (ring.targetHz !== targetHz) {
+        mixedTargets = true;
+      }
+      if (ring.mixedTargets) mixedTargets = true;
       totalFrames += ring.totalFrames;
       missedFrames += ring.missedFrames;
+      overBudgetFrames += ring.overBudgetFrames;
+      elapsedMs += ring.elapsedMs;
+      expectedPeriods += ring.expectedPeriods;
       if (ring.longestFrameMs > longestFrame) longestFrame = ring.longestFrameMs;
       if (ring.longestJsMs > longestJs) longestJs = ring.longestJsMs;
       for (let i = 0; i < ring.samples; i++) {
@@ -240,11 +276,19 @@ export class FrameTimer {
     frameSub.sort();
     const jsSub = this.allJsScratch.subarray(0, totalSamples);
     jsSub.sort();
+    const achievedHz = elapsedMs > 0 ? (1000 * totalFrames) / elapsedMs : 0;
+    const lostSlots = Math.max(0, Math.round(expectedPeriods) - totalFrames);
     return {
       scene: 'ALL',
       samples: totalSamples,
       totalFrames,
       targetHz,
+      mixedTargets,
+      elapsedMs,
+      expectedPeriods,
+      achievedHz,
+      lostSlots,
+      overBudgetFrames,
       missedFrames,
       onTimePct: totalFrames > 0 ? ((totalFrames - missedFrames) / totalFrames) * 100 : 100,
       frameMs: {
@@ -273,13 +317,14 @@ export class FrameTimer {
   formatScoreCardFooter(): string | null {
     const s = this.overallStats() ?? this.lastRunOverall;
     if (!s) return null;
-    return `${s.targetHz} Hz • ${s.onTimePct.toFixed(1)}% ok (miss ${s.missedFrames}/${s.totalFrames}) • Frm ${s.frameMs.median.toFixed(1)}/${s.frameMs.p95.toFixed(1)}/${s.frameMs.p99.toFixed(1)}/${s.frameMs.longest.toFixed(1)} ms • JS ${s.jsMs.median.toFixed(1)}/${s.jsMs.p95.toFixed(1)}/${s.jsMs.p99.toFixed(1)}/${s.jsMs.longest.toFixed(1)} ms`;
+    const tgt = s.mixedTargets ? 'mixed' : `${s.targetHz}`;
+    return `${s.achievedHz.toFixed(1)} cb/s vs ${tgt} Hz • lost ${s.lostSlots} • over ${s.overBudgetFrames} (miss ${s.missedFrames}/${s.totalFrames}) • Frm(ret) ${s.frameMs.median.toFixed(1)}/${s.frameMs.p95.toFixed(1)}/${s.frameMs.p99.toFixed(1)}/max ${s.frameMs.longest.toFixed(1)} ms • JS(ret) ${s.jsMs.median.toFixed(1)}/${s.jsMs.p95.toFixed(1)}/${s.jsMs.p99.toFixed(1)}/max ${s.jsMs.longest.toFixed(1)} ms`;
   }
 
   formatCopyTsv(): string {
     const { rows, overall } = this.tableRowsForPage();
     const lines = [
-      'scene\tsamples\ttotal_frames\ttarget_hz\tmissed\ton_time_pct\tframe_p50_ms\tframe_p95_ms\tframe_p99_ms\tframe_max_ms\tjs_p50_ms\tjs_p95_ms\tjs_p99_ms\tjs_max_ms',
+      'scene\tsamples\ttotal_frames\ttarget_hz\tmixed_targets\tachieved_hz\telapsed_ms\texpected_periods\tlost_slots\tover_budget\tmissed\ton_time_pct\tpercentiles_scope\tframe_p50_ms\tframe_p95_ms\tframe_p99_ms\tframe_max_ms\tjs_p50_ms\tjs_p95_ms\tjs_p99_ms\tjs_max_ms',
     ];
     const list = overall ? [...rows, overall] : rows;
     for (const r of list) {
@@ -288,9 +333,16 @@ export class FrameTimer {
           r.scene,
           r.samples,
           r.totalFrames,
-          r.targetHz,
+          r.mixedTargets ? 'mixed' : r.targetHz,
+          r.mixedTargets ? '1' : '0',
+          r.achievedHz.toFixed(2),
+          r.elapsedMs.toFixed(2),
+          r.expectedPeriods.toFixed(2),
+          r.lostSlots,
+          r.overBudgetFrames,
           r.missedFrames,
           r.onTimePct.toFixed(2),
+          'retained',
           r.frameMs.median.toFixed(2),
           r.frameMs.p95.toFixed(2),
           r.frameMs.p99.toFixed(2),
@@ -306,11 +358,19 @@ export class FrameTimer {
   }
 
   private buildStats(ring: SceneRing): SceneTimingStats {
+    const achievedHz = ring.elapsedMs > 0 ? (1000 * ring.totalFrames) / ring.elapsedMs : 0;
+    const lostSlots = Math.max(0, Math.round(ring.expectedPeriods) - ring.totalFrames);
     return {
       scene: ring.scene,
       samples: ring.samples,
       totalFrames: ring.totalFrames,
       targetHz: ring.targetHz,
+      mixedTargets: ring.mixedTargets,
+      elapsedMs: ring.elapsedMs,
+      expectedPeriods: ring.expectedPeriods,
+      achievedHz,
+      lostSlots,
+      overBudgetFrames: ring.overBudgetFrames,
       missedFrames: ring.missedFrames,
       onTimePct: ring.totalFrames > 0 ? ((ring.totalFrames - ring.missedFrames) / ring.totalFrames) * 100 : 100,
       frameMs: computeDistribution(ring.frameBuf, ring.samples, this.scratch, ring.longestFrameMs),
@@ -356,6 +416,10 @@ export class FrameTimerStrip {
     this.paintLines('Timer ready', 'Frm -- / -- / -- ms', 'JS  -- / -- / -- ms');
   }
 
+  get lastText(): string {
+    return this.lastDrawn;
+  }
+
   update(nowMs: number, timer: FrameTimer, sceneName: string, visible: boolean): void {
     this.mesh.visible = visible;
     if (!visible) return;
@@ -363,9 +427,10 @@ export class FrameTimerStrip {
     const stats = timer.statsForScene(sceneName) ?? timer.overallStats();
     if (!stats) return;
     this.lastPaintMs = nowMs;
-    const l1 = `${stats.scene} • ${stats.targetHz}Hz ${stats.onTimePct.toFixed(0)}% (miss ${stats.missedFrames})`;
-    const l2 = `Frm ${stats.frameMs.median.toFixed(1)} / ${stats.frameMs.p95.toFixed(1)} / ${stats.frameMs.p99.toFixed(1)} (${stats.frameMs.longest.toFixed(0)})`;
-    const l3 = `JS  ${stats.jsMs.median.toFixed(1)} / ${stats.jsMs.p95.toFixed(1)} / ${stats.jsMs.p99.toFixed(1)} (${stats.jsMs.longest.toFixed(1)})`;
+    const tgt = stats.mixedTargets ? 'mix' : `${stats.targetHz}`;
+    const l1 = `${stats.scene} • ${stats.achievedHz.toFixed(1)}/${tgt} cb/s • lost ${stats.lostSlots} over ${stats.overBudgetFrames} miss ${stats.missedFrames}`;
+    const l2 = `Frm(ret) ${stats.frameMs.median.toFixed(1)}/${stats.frameMs.p95.toFixed(1)}/${stats.frameMs.p99.toFixed(1)} max ${stats.frameMs.longest.toFixed(0)}`;
+    const l3 = `JS(ret)  ${stats.jsMs.median.toFixed(1)}/${stats.jsMs.p95.toFixed(1)}/${stats.jsMs.p99.toFixed(1)} max ${stats.jsMs.longest.toFixed(1)}`;
     const key = `${l1}|${l2}|${l3}`;
     if (key === this.lastDrawn) return;
     this.lastDrawn = key;
@@ -456,9 +521,10 @@ export class FrameTimerPageView {
       '<tr style="border-bottom:1px solid rgba(148,163,184,0.35);color:#67e8f9;">' +
       '<th style="text-align:left;padding:2px 6px 4px 0;">Scene</th>' +
       '<th style="padding:2px 4px;">N</th>' +
-      '<th style="padding:2px 4px;">Miss</th>' +
-      '<th style="padding:2px 4px;">Frm 50/95/99/max</th>' +
-      '<th style="padding:2px 0 4px 4px;">JS 50/95/99/max</th>' +
+      '<th style="padding:2px 4px;">cb/s / tgt</th>' +
+      '<th style="padding:2px 4px;">Lost/Over/Late</th>' +
+      '<th style="padding:2px 4px;">Frm(ret) 50/95/99/max</th>' +
+      '<th style="padding:2px 0 4px 4px;">JS(ret) 50/95/99/max</th>' +
       '</tr>';
     this.tbody = document.createElement('tbody');
     table.append(thead, this.tbody);
@@ -494,10 +560,12 @@ export class FrameTimerPageView {
     if (!force && nowMs - this.lastRefreshMs < STRIP_UPDATE_INTERVAL_MS) return;
     this.lastRefreshMs = nowMs;
     const { rows, overall, fromXrRun } = this.timer.tableRowsForPage();
-    this.titleEl.textContent = fromXrRun ? 'Last VR Run Timing (ms)' : 'Live Preview Timing (ms)';
+    this.titleEl.textContent = fromXrRun
+      ? 'Last VR Run Timing (ms; p50/95/99 retained)'
+      : 'Live Preview Timing (ms; p50/95/99 retained)';
     const allRows = overall && rows.length > 1 ? [...rows, overall] : rows;
     const key = allRows
-      .map((r) => `${r.scene}:${r.totalFrames}:${r.missedFrames}:${r.frameMs.p99.toFixed(1)}:${r.jsMs.p99.toFixed(1)}`)
+      .map((r) => `${r.scene}:${r.totalFrames}:${r.lostSlots}:${r.overBudgetFrames}:${r.missedFrames}:${r.achievedHz.toFixed(1)}:${r.frameMs.p99.toFixed(1)}:${r.jsMs.p99.toFixed(1)}`)
       .join('|');
     if (key === this.lastHtmlKey) return;
     this.lastHtmlKey = key;
@@ -505,10 +573,12 @@ export class FrameTimerPageView {
     for (const r of allRows) {
       const tr = document.createElement('tr');
       if (r.scene === 'ALL') tr.style.borderTop = '1px solid rgba(148,163,184,0.35)';
+      const tgt = r.mixedTargets ? 'mixed' : `${r.targetHz}`;
       const cells = [
         r.scene,
         String(r.totalFrames),
-        `${r.missedFrames} (${r.onTimePct.toFixed(1)}%)`,
+        `${r.achievedHz.toFixed(1)}/${tgt}`,
+        `${r.lostSlots}/${r.overBudgetFrames}/${r.missedFrames}`,
         `${r.frameMs.median.toFixed(1)}/${r.frameMs.p95.toFixed(1)}/${r.frameMs.p99.toFixed(1)}/${r.frameMs.longest.toFixed(1)}`,
         `${r.jsMs.median.toFixed(1)}/${r.jsMs.p95.toFixed(1)}/${r.jsMs.p99.toFixed(1)}/${r.jsMs.longest.toFixed(1)}`,
       ];

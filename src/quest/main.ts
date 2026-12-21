@@ -2062,6 +2062,10 @@ const overlay = new OverlayController({
     panelClock = PANEL_REFRESH_SEC;
   },
 });
+let testWarmStartMs: number | null = null;
+let testWarmActive = false;
+let testLastObservedHz: number | null = null;
+let testLastTimerPaused = false;
 let testFrameTimer: FrameTimer | null = null;
 let testTimerStrip: FrameTimerStrip | null = null;
 let testTimerPage: FrameTimerPageView | null = null;
@@ -2956,6 +2960,10 @@ async function startSession(mode: QuestMode): Promise<void> {
     if (renderer.xr.getSession() === started && activeSession === started && state.mode === mode) {
       void requestTargetFrameRate(started, TUNING.targetFrameRateHz.value);
       if (TEST_HOOKS && testFrameTimer) {
+        testWarmStartMs = null;
+        testWarmActive = false;
+        testLastObservedHz = null;
+        testLastTimerPaused = false;
         testFrameTimer.beginXrRun();
         testTimerPage?.refresh(performance.now(), true, testTimerQueryOn, true);
       }
@@ -3011,6 +3019,7 @@ function onSessionEnd(ended?: XRSession): void {
   // clock, zip and cab heading kept) while the desktop preview keeps rendering.
   life.onSessionEnd();
   if (TEST_HOOKS && testFrameTimer) {
+    testWarmActive = false;
     testFrameTimer.endXrRun();
     testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
   }
@@ -5520,12 +5529,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if (TEST_HOOKS && testFrameTimer && !frameThrew) {
       const jsMs = performance.now() - jsStartMs;
       const xrSession = renderer.xr.getSession() as (XRSession & { frameRate?: number }) | null;
-      const rateHz =
+      const observedHz =
         presenting && xrSession && typeof xrSession.frameRate === 'number' && xrSession.frameRate > 0
           ? xrSession.frameRate
-          : TUNING.targetFrameRateHz.value;
+          : null;
+      testLastObservedHz = observedHz;
+      const rateHz = observedHz ?? TUNING.targetFrameRateHz.value;
       const timerPaused =
-        (presenting && life.isPaused) ||
+        (presenting && (life.isPaused || prewarmRun.state === 'running')) ||
         overlay.mode === 'pause' ||
         overlay.mode === 'settings' ||
         overlay.mode === 'cities' ||
@@ -5541,9 +5552,26 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             ? 'ending'
             : `flight:${cityKey}`
           : `report:${cityKey}`
-        : viewSwitch.view === 'table'
-          ? `table:${cityKey}`
-          : cityKey;
+        : presenting && !testWarmActive
+          ? `cold:${cityKey}`
+          : viewSwitch.view === 'table'
+            ? `table:${cityKey}`
+            : cityKey;
+      const enteringWarm =
+        presenting &&
+        !testWarmActive &&
+        !timerPaused &&
+        prewarmRun.state === 'done' &&
+        !homeOwnsRender &&
+        !prologueOwnsRender;
+      if (enteringWarm) {
+        testWarmActive = true;
+        testWarmStartMs = timeMs;
+        testFrameTimer.pause();
+      } else if (testLastTimerPaused && !timerPaused) {
+        testFrameTimer.pause();
+      }
+      testLastTimerPaused = timerPaused;
       const freezeAfterXr = !presenting && testFrameTimer.hasCompletedXrRun;
       if (!freezeAfterXr) {
         testFrameTimer.recordFrame(sceneName, timeMs, jsMs, rateHz, timerPaused);
@@ -7182,6 +7210,12 @@ if (TEST_HOOKS) {
         overall: testFrameTimer?.overallStats() ?? null,
         footer: testFrameTimer?.formatScoreCardFooter() ?? null,
         copyTsv: testFrameTimer?.formatCopyTsv() ?? '',
+        stripText: testTimerStrip?.lastText ?? '',
+        warmStartMs: testWarmStartMs,
+        warmActive: testWarmActive,
+        requestedHz: TUNING.targetFrameRateHz.value,
+        observedHz: testLastObservedHz,
+        hasCompletedXrRun: testFrameTimer?.hasCompletedXrRun ?? false,
       };
     },
     cityBudgetPlaces() {

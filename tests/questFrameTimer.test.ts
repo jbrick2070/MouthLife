@@ -117,4 +117,65 @@ describe('A8: FrameTimer ring buffer, percentiles, missed frames, first frame, a
     timer.endXrRun();
     expect(timer.hasCompletedXrRun).toBe(true);
   });
+
+  it('Sprint 15: reports achieved callbacks/s, estimated lost slots, over-budget intervals, and mixed targets', () => {
+    const timer = new FrameTimer(128);
+    for (let i = 0; i < 999; i++) {
+      timer.recordInterval('stall_72', 1000 / 72, 2.0, 72);
+    }
+    timer.recordInterval('stall_72', 1000, 12.0, 72);
+    const s = timer.statsForScene('stall_72')!;
+    expect(s.achievedHz).toBeCloseTo(67.23, 2);
+    expect(s.lostSlots).toBe(71);
+    expect(s.missedFrames).toBe(1);
+    expect(s.frameMs.longest).toBeCloseTo(1000, 4);
+
+    // 60 equal intervals over 1 second at target 72 Hz -> 60 callbacks/s, 12 lost slots, 60 over-budget
+    for (let i = 0; i < 60; i++) {
+      timer.recordInterval('slow_60', 1000 / 60, 3.0, 72);
+    }
+    const s60 = timer.statsForScene('slow_60')!;
+    expect(s60.achievedHz).toBeCloseTo(60, 2);
+    expect(s60.lostSlots).toBe(12);
+    expect(s60.overBudgetFrames).toBe(60);
+
+    // Mixed target rates flagged in overallStats with unrounded period sums
+    for (let i = 0; i < 90; i++) {
+      timer.recordInterval('fast_90', 1000 / 90, 1.5, 90);
+    }
+    const all = timer.overallStats()!;
+    expect(all.mixedTargets).toBe(true);
+    expect(all.lostSlots).toBe(71 + 12);
+    const footer = timer.formatScoreCardFooter()!;
+    expect(footer).toContain('cb/s');
+    expect(footer).toContain('lost');
+    expect(footer).not.toContain('% ok');
+    const tsv = timer.formatCopyTsv();
+    expect(tsv).toContain('achieved_hz');
+    expect(tsv).toContain('lost_slots');
+    expect(tsv).toContain('over_budget');
+    expect(tsv).toContain('elapsed_ms');
+    expect(tsv).toContain('expected_periods');
+    expect(tsv).toContain('percentiles_scope');
+    expect(tsv).toContain('retained');
+
+    // Ring wrap keeps lifetime elapsed/expected/lost/overBudget intact
+    const wrap = new FrameTimer(10);
+    for (let i = 0; i < 20; i++) {
+      wrap.recordInterval('wrap_72', 1000 / 60, 2.0, 72);
+    }
+    const ws = wrap.statsForScene('wrap_72')!;
+    expect(ws.samples).toBe(10);
+    expect(ws.totalFrames).toBe(20);
+    expect(ws.achievedHz).toBeCloseTo(60, 2);
+    expect(ws.overBudgetFrames).toBe(20);
+    expect(ws.lostSlots).toBe(4);
+
+    // Zero elapsed time across pause-only calls
+    const p = new FrameTimer(16);
+    p.recordFrame('world_1', 1000, 1.0, 72, false);
+    p.recordFrame('world_1', 5000, 1.0, 72, true);
+    p.recordFrame('world_1', 9000, 1.0, 72, false);
+    expect(p.statsForScene('world_1')).toBeNull();
+  });
 });
