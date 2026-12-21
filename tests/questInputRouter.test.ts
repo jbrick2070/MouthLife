@@ -541,8 +541,8 @@ describe('B2: InputRouter virtual pads, UI rays, trigger leadership, and edge ca
     expect(outHead.z).toBeCloseTo(refHead.z, 5);
 
     // selectCardRay: leading ray wins when hitting or selecting; idle off-card lead yields to hitting sibling; off-card trigger pull never clicks sibling.
-    const lead = { id: 1, hand: 'right' as const, origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false };
-    const other = { id: 2, hand: 'left' as const, origin: { x: 1, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false };
+    const lead = { id: 1, hand: 'right' as const, origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false, justSelected: false };
+    const other = { id: 2, hand: 'left' as const, origin: { x: 1, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false, justSelected: false };
     expect(selectCardRay([lead, other], true, (r) => r === other)).toBe(other);
     expect(selectCardRay([lead, other], true, () => true)).toBe(lead);
     lead.selecting = true;
