@@ -185,4 +185,40 @@ final class DiveSpendTests: XCTestCase {
         )
         XCTAssertEqual(sys.getSave().pendingSupplyBeacons, 1)
     }
+
+    func testNativeUnspentBeaconDebitsEvenWithZeroSurgeDelta() {
+        let storage = FlakySaveStorage()
+        let bus = EventBus()
+        let sys = SaveSystem(bus: bus, storage: storage)
+        var s = sys.load(nowEpochMs: t0)
+        s.pendingSupplyBeacons = 1
+        // Full Overdrive means picking up the beacon yields 0 surgeDelta — must STILL debit 1 beacon!
+        s.remineralizedOverdriveRuns = 1
+        _ = sys.save(s, nowEpochMs: t0 + 1)
+
+        var tracker = DiveRunTracker()
+        let run1 = tracker.beginRun(mode: .arcade, worldId: WorldRegistry.world1.id, overdriveActive: true)
+        var picked: [(index: Int, surgeDelta: Double)] = []
+        let unsub = bus.subscribe { event in
+            if case let .beaconCollected(idx, _, delta) = event {
+                picked.append((idx, delta))
+                tracker.handleBeaconCollected(run: run1, beaconIndex: idx, saveSystem: sys, nowEpochMs: t0 + 2)
+            }
+        }
+        defer { unsub() }
+
+        let session = WorldSession(cartridge: WorldRegistry.world1, save: sys.getSave(), mode: .arcade, events: bus)
+        XCTAssertEqual(session.beacons.count, 1)
+        let target = session.beacons[0].pos
+        session.probePos = target
+        session.step(dt: 1.0 / 60.0, input: SessionInputCommand())
+
+        XCTAssertEqual(picked.count, 1)
+        XCTAssertEqual(picked[0].surgeDelta, 0, accuracy: 1e-9)
+        XCTAssertEqual(sys.getSave().pendingSupplyBeacons, 0)
+
+        // Next launch starts with 0 beacons.
+        let nextSession = WorldSession(cartridge: WorldRegistry.world1, save: sys.getSave(), mode: .arcade)
+        XCTAssertEqual(nextSession.beacons.count, 0)
+    }
 }

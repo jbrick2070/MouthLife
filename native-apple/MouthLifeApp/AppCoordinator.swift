@@ -411,9 +411,6 @@ public final class AppCoordinator {
         startWatchLink()
         refreshReminders()
         publishWidgetSnapshot()
-        if erasePending {
-            showHubToast(Self.eraseRetryMessage)
-        }
     }
 
     // MARK: - Home Screen widgets
@@ -1420,6 +1417,13 @@ public final class AppCoordinator {
             return
         }
 
+        // Shared-bus events (e.g. .pacerComplete, .upgradeUnlocked) always play their sound and haptic,
+        // even after switching back to .hub or .brushAlong. Only Dive-session events are gated by mode.
+        if originRun == nil {
+            NativeSoundEngine.shared.handleGameEvent(event)
+            HapticsEngine.shared.handleGameEvent(event)
+        }
+
         // Events are posted from the render thread and can land after the stage was left. A stage's
         // coach, hints and toasts are for a stage that is still on screen; a finished stage's result
         // is always kept, however late it lands.
@@ -1427,7 +1431,7 @@ public final class AppCoordinator {
         if case .missionComplete = event { isStageResult = true }
         guard isStageResult || mode == .arcade || mode == .pulpRescue else { return }
 
-        if !isStageResult || mode == .arcade || mode == .pulpRescue {
+        if originRun != nil && (!isStageResult || mode == .arcade || mode == .pulpRescue) {
             NativeSoundEngine.shared.handleGameEvent(event)
             HapticsEngine.shared.handleGameEvent(event)
         }
@@ -1604,6 +1608,7 @@ public final class AppCoordinator {
         NativeSoundEngine.shared.setEarthRadio(enabled: earthRadioEnabled, tunedUnlockedWorldId: cart.id)
         activeCartridge = cart
 
+        diveRunTracker.retryPendingBeacons(saveSystem: saveSystem)
         let currentSave = saveSystem.getSave()
         let overdriveAtLaunch = currentSave.remineralizedOverdriveRuns > 0
         let (sessionBus, _) = attachSessionBus(mode: .arcade, worldId: cart.id, overdriveActive: overdriveAtLaunch)
@@ -1898,6 +1903,10 @@ public final class AppCoordinator {
     // MARK: - Companion Actions
 
     public func claimIdleIons() {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         let claimed = saveSystem.claimCompanionIdleIons()
         save = saveSystem.getSave()
         if claimed > 0 {
@@ -1908,6 +1917,10 @@ public final class AppCoordinator {
     }
 
     public func feedRegionalTreat() {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         let host = HostsAndHistory.host(forWorldId: selectedWorldId) ?? HostsAndHistory.hostCities[0]
         let outcome = saveSystem.feedCompanionTreat()
         save = saveSystem.getSave()
@@ -2635,8 +2648,10 @@ public final class AppCoordinator {
                 NativeSoundEngine.shared.setPaused(true)
             }
             // The system may end the app while it is away: keep what was brushed so far.
-            checkpointBrushing(force: true)
-            _ = saveSystem.save()
+            if !erasePending {
+                checkpointBrushing(force: true)
+                _ = saveSystem.save()
+            }
             setIdleTimerDisabled(false)
             // Last: the app has left the screen in good order.
             AppDiagnostics.shared.sceneWentToBackground()
@@ -2671,6 +2686,10 @@ public final class AppCoordinator {
     // MARK: - Upgrades, Profile & Sync Helpers
 
     public func purchaseUpgrade(_ id: String) {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         if saveSystem.purchaseUpgradeWithIons(id) {
             save = saveSystem.getSave()
             NativeSoundEngine.shared.playSmoothBaskSparkle()
@@ -2679,6 +2698,10 @@ public final class AppCoordinator {
     }
 
     public func setEquipped(slot: ActuatorKind, upgradeId: String?) {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return
+        }
         _ = saveSystem.setEquippedUpgrade(upgradeId, for: slot)
         save = saveSystem.getSave()
         NativeSoundEngine.shared.playUiTap()
@@ -2851,7 +2874,6 @@ public final class AppCoordinator {
         healthPermissionInFlight = false
         healthPrompt = nil
         brushAfterHealthAnswer = false
-        healthOffer.clearAll()
         HealthBrushLog.discardPendingWrites()
 
         let outcome = SaveEraseRunner.run(
@@ -2869,40 +2891,41 @@ public final class AppCoordinator {
             }
         )
 
-        guard outcome.isComplete, let freshSave = outcome.save else {
+        if outcome.intent.keysCleared {
+            healthOffer.clearAll()
+            seenHints = []
+            coach = nil
+            tutorialGate = TutorialGate()
+            pendingDiveAfterTutorial = nil
+            includeRinse = true
+            flossToolStyle = .flossPick
+            sceneController.pacerFlossToolStyle = flossToolStyle
+            mouthwashDurationStyle = .totalCare60s
+            sceneController.pacerMouthwashDurationSec = mouthwashDurationStyle.durationSec
+            remindersOn = false
+            reminderMorning = BrushDays.defaultMorning
+            reminderEvening = BrushDays.defaultEvening
+            healthLogOn = false
+            healthAsked = false
+            refreshReminders()
+        }
+
+        if outcome.intent.primaryVerified, let freshSave = outcome.save {
+            lastWidgetSnapshot = nil
+            save = freshSave
+            sceneController.companionSmoothness = save.companion.smoothnessIndex
+            sceneController.companionAcidStress = save.companion.pulpIntegrity < 50 ? 0.5 : 0.0
+            sceneController.touchSystem.clearAll()
+            selectedWorldId = "world_1"
+        }
+
+        guard outcome.isComplete else {
             erasePending = true
-            showHubToast(Self.eraseRetryMessage)
             return
         }
 
         erasePending = false
-        seenHints = []
-        coach = nil
-        tutorialGate = TutorialGate()
-        pendingDiveAfterTutorial = nil
-        includeRinse = true
-        flossToolStyle = .flossPick
-        sceneController.pacerFlossToolStyle = flossToolStyle
-        mouthwashDurationStyle = .totalCare60s
-        sceneController.pacerMouthwashDurationSec = mouthwashDurationStyle.durationSec
-        remindersOn = false
-        reminderMorning = BrushDays.defaultMorning
-        reminderEvening = BrushDays.defaultEvening
-        healthLogOn = false
-        healthAsked = false
-
-        // The save and every copy of it. Taking the fresh save rewrites the widgets' snapshot from
-        // it (the last-brush times are already gone); forgetting the last one written makes sure
-        // it is written even if it reads the same.
-        lastWidgetSnapshot = nil
-        save = freshSave
-        sceneController.companionSmoothness = save.companion.smoothnessIndex
-        sceneController.companionAcidStress = save.companion.pulpIntegrity < 50 ? 0.5 : 0.0
-        sceneController.touchSystem.clearAll()
-        selectedWorldId = "world_1"
-
-        // Clear pending reminders and send the first-launch brush settings to the watch.
-        refreshReminders()
+        // Send the first-launch brush settings to the watch.
         pushWatchSettings()
 
         // Home greets a new player: How to Play is offered again, as on a first launch.
@@ -2923,6 +2946,10 @@ public final class AppCoordinator {
     }
 
     private func importSyncCode(_ code: String, preferImported: Bool) -> Result<Void, Error> {
+        guard !erasePending else {
+            showHubToast(Self.eraseRetryMessage)
+            return .failure(NSError(domain: "MouthLife.ErasePending", code: 1))
+        }
         do {
             // Merge, never overwrite: an older code must not erase this device's newer progress.
             save = try saveSystem.importSyncCode(code, preferImported: preferImported)

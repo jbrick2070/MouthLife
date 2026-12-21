@@ -194,6 +194,24 @@ public struct RootContentView: View {
                 // (the overlays only: the 3D view stays as it is).
                 .id(coordinator.coachLanguage)
                 .environment(\.arcadeInputFocus, arcadeKeyboardFocus)
+                .overlay(alignment: .top) {
+                    if coordinator.erasePending {
+                        Button {
+                            coordinator.retryPendingErase()
+                        } label: {
+                            Text(L10n.t("Could not finish erasing saved data. Try again."))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(MLTheme.textPrimary)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.t("Could not finish erasing saved data. Try again."))
+                        .accessibilityHint(L10n.t("🔄 Erase Save"))
+                        .padding(.top, 12)
+                    }
+                }
         }
         #if os(macOS)
         .overlay {
@@ -348,21 +366,6 @@ public struct RootContentView: View {
                     onOpenStoreUpdate: { coordinator.openStoreUpdate() },
                     onDismissStoreUpdate: { coordinator.dismissStoreUpdate() }
                 )
-                .overlay(alignment: .top) {
-                    if coordinator.erasePending {
-                        Button {
-                            coordinator.retryPendingErase()
-                        } label: {
-                            Text(L10n.t("Could not finish erasing saved data. Try again."))
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(MLTheme.textPrimary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 8)
-                                .background(.ultraThinMaterial, in: Capsule())
-                        }
-                        .padding(.top, 12)
-                    }
-                }
                 .transition(.opacity)
 
             case .brushAlong:
