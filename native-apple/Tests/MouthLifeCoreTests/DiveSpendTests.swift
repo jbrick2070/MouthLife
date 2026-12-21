@@ -202,7 +202,7 @@ final class DiveSpendTests: XCTestCase {
         let unsub = bus.subscribe { event in
             if case let .beaconCollected(idx, _, delta) = event {
                 picked.append((idx, delta))
-                tracker.handleBeaconCollected(run: run1, beaconIndex: idx, saveSystem: sys, nowEpochMs: t0 + 2)
+                tracker.handleBeaconCollected(run: run1, beaconIndex: idx, saveSystem: sys, nowEpochMs: self.t0 + 2)
             }
         }
         defer { unsub() }
