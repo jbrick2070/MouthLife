@@ -1483,7 +1483,8 @@ function resetAllPokeState(): void {
   lastCardView = 'result';
   prevTableHandTipLeft = null;
   prevTableHandTipRight = null;
-  tableBarOwnsGesture = false;
+  tableBarOwnsDrive = false;
+  tableBarOwnsTool = false;
   resetWristFacingState(wristFacingState);
   resetWristPokeState();
   lastWristAngleDeg = null;
@@ -1569,7 +1570,8 @@ let prologueNeedsRecenter = false;
 let enteredVrOnce = false;
 let prevTableHandTipLeft: TableHandButtonId | null = null;
 let prevTableHandTipRight: TableHandButtonId | null = null;
-let tableBarOwnsGesture = false;
+let tableBarOwnsDrive = false;
+let tableBarOwnsTool = false;
 let prevTableHasDriveCtrl = false;
 let prevTableHasHands = false;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
@@ -2400,7 +2402,8 @@ function applyComfortPrefs(next: QuestComfortPrefs): void {
   comfortPrefs = { ...next };
   inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
   if (comfortPrefs.hand !== prevHand || comfortPrefs.oneHanded !== prevOneHanded) {
-    tableBarOwnsGesture = false;
+    tableBarOwnsDrive = false;
+    tableBarOwnsTool = false;
     pendingPokeDye = false;
     pendingPokeSurge = false;
     input.holdUntilNeutral();
@@ -4029,7 +4032,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       inputRouter.setTableGrab(
         !inCab && presenting && !calibPending && inCityPlay && !overlay.isOpen,
         tablePose.calib.yaw,
-        overlay.isOpen || tableBarOwnsGesture,
+        overlay.isOpen || tableBarOwnsDrive,
+        overlay.isOpen || tableBarOwnsTool,
       );
     }
     // Input: the controllers and tracked hands in a session (transformed against the already-calibrated rig), keyboard always.
@@ -4049,7 +4053,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       const ctrlTakeover = routed.hasDriveController && !prevTableHasDriveCtrl;
       const handLost = !tableHandsNow && prevTableHasHands;
       if (ctrlTakeover || handLost) {
-        tableBarOwnsGesture = false;
+        tableBarOwnsDrive = false;
+        tableBarOwnsTool = false;
         pendingPokeDye = false;
         pendingPokeSurge = false;
         input.holdUntilNeutral();
@@ -4287,17 +4292,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       let barHover: TableHandButtonId | null = null;
       let barRayClick: TableHandButtonId | null = null;
       let barRayHeld = false;
+      let barRayDrive = false;
+      let barRayTool = false;
+      const driveSideNow: 'left' | 'right' = comfortPrefs.hand === 'left' ? 'right' : 'left';
       for (let i = 0; i < routed.rays.length; i++) {
         const r = routed.rays[i];
         const hit = tableHandBar.hitTestRay(r);
         if (hit) {
           if (barHover === null) barHover = hit;
-          if (r.selecting) barRayHeld = true;
+          if (r.selecting || r.justSelected) {
+            barRayHeld = true;
+            if (r.hand === driveSideNow && !comfortPrefs.oneHanded) barRayDrive = true;
+            else if (r.hand === comfortPrefs.hand && !comfortPrefs.oneHanded) barRayTool = true;
+            else {
+              barRayDrive = true;
+              barRayTool = true;
+            }
+          }
           if (r.justSelected && barRayClick === null) barRayClick = hit;
         }
       }
-      const tipHitLeft = hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null;
-      const tipHitRight = hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null;
+      const tipHitLeft = hasLeftPokeTip && !routed.hands.left.tracked ? null : (hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null);
+      const tipHitRight = hasRightPokeTip && !routed.hands.right.tracked ? null : (hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null);
       const freshTipLeft = tipHitLeft !== null && prevTableHandTipLeft === null ? tipHitLeft : null;
       const freshTipRight = tipHitRight !== null && prevTableHandTipRight === null ? tipHitRight : null;
       const tipHover = comfortPrefs.hand === 'left' ? (tipHitLeft ?? tipHitRight) : (tipHitRight ?? tipHitLeft);
@@ -4307,11 +4323,26 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         barRayClick;
       prevTableHandTipLeft = tipHitLeft;
       prevTableHandTipRight = tipHitRight;
-      const anyHandHeld = routed.hands.left.grabbing || routed.hands.right.grabbing || routed.handSelect || barRayHeld;
-      if (tipHitLeft !== null || tipHitRight !== null || barRayClick !== null || (barHover !== null && barRayHeld)) {
-        tableBarOwnsGesture = true;
-      } else if (!anyHandHeld) {
-        tableBarOwnsGesture = false;
+      const driveTipHit = driveSideNow === 'left' ? tipHitLeft !== null : tipHitRight !== null;
+      const toolTipHit = comfortPrefs.hand === 'left' ? tipHitLeft !== null : tipHitRight !== null;
+      const driveHandHeld = driveSideNow === 'left' ? routed.hands.left.grabbing : routed.hands.right.grabbing;
+      const toolHandHeld =
+        (comfortPrefs.hand === 'left' ? routed.hands.left.pinching : routed.hands.right.pinching) ||
+        (comfortPrefs.oneHanded && (routed.hands.left.grabbing || routed.hands.right.grabbing));
+      if (comfortPrefs.oneHanded) {
+        const hitAny = driveTipHit || toolTipHit || barRayClick !== null || (barHover !== null && barRayHeld);
+        if (hitAny && !routed.hasDriveController && !routed.hapticTool) {
+          tableBarOwnsDrive = true;
+          tableBarOwnsTool = true;
+        } else if (!driveHandHeld && !toolHandHeld && !barRayHeld) {
+          tableBarOwnsDrive = false;
+          tableBarOwnsTool = false;
+        }
+      } else {
+        if (!routed.hasDriveController && (driveTipHit || barRayDrive)) tableBarOwnsDrive = true;
+        else if (!driveHandHeld && !barRayDrive) tableBarOwnsDrive = false;
+        if (!routed.hapticTool && (toolTipHit || barRayTool)) tableBarOwnsTool = true;
+        else if (!toolHandHeld && !barRayTool) tableBarOwnsTool = false;
       }
       if (activate === 'pause') tableBarPauseRequested = true;
       else if (activate === 'cab') tableBarCabRequested = true;
@@ -4323,7 +4354,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       tableHandBar.setVisible(false);
       prevTableHandTipLeft = null;
       prevTableHandTipRight = null;
-      tableBarOwnsGesture = false;
+      tableBarOwnsDrive = false;
+      tableBarOwnsTool = false;
     }
 
     if (!calibPending && !presentingAway) {
@@ -4353,12 +4385,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
       }
       if (!overlay.isOpen && !finaleSession.isActive) {
-        const uiOwnsTableHand = !inCab && tableBarOwnsGesture;
+        const uiBlocksDrive = !inCab && !routed.hasDriveController && tableBarOwnsDrive;
+        const uiBlocksTool = !inCab && !routed.hapticTool && tableBarOwnsTool;
         const gazeInput = life.hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none');
         const rest = gazeInput ? pinchNeutralPad : null;
-        inputSampleScratch.drive = uiOwnsTableHand ? pinchNeutralPad : (routed.drive ?? rest);
+        inputSampleScratch.drive = uiBlocksDrive ? pinchNeutralPad : (routed.drive ?? rest);
         inputSampleScratch.tool =
-          uiOwnsTableHand || (gazeInput && routed.handSelect) ? pinchNeutralPad : (routed.tool ?? rest);
+          uiBlocksTool || (gazeInput && routed.handSelect) ? pinchNeutralPad : (routed.tool ?? rest);
         inputSampleScratch.keys = keyboard.levels(keyLevelsScratch);
         inputSampleScratch.head = head;
         inputSampleScratch.boardCentre = boardCentre;
@@ -4370,21 +4403,23 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
         inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff;
         clock.sample(inputSampleScratch);
-        if (tableBarFlossRequested && session.isRunning()) {
-          input.beginFlossGesture(null, null);
-          input.fireFlossGesture();
-          haptics.pulseUiTap();
-          cockpitSound.tick();
-        }
-        if (tableBarRinseRequested && session.isRunning() && session.surgeMeter >= SURGE_MAX) {
-          pendingPokeSurge = true;
-          haptics.pulseUiTap();
-          cockpitSound.tick();
-        }
-        if (tableBarDyeRequested && session.isRunning()) {
-          pendingPokeDye = true;
-          haptics.pulseUiTap();
-          cockpitSound.tick();
+        if (!clock.isPaused && session.isRunning()) {
+          if (tableBarFlossRequested) {
+            input.beginFlossGesture(null, null);
+            input.fireFlossGesture();
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+          }
+          if (tableBarRinseRequested && session.surgeMeter >= SURGE_MAX) {
+            pendingPokeSurge = true;
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+          }
+          if (tableBarDyeRequested) {
+            pendingPokeDye = true;
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+          }
         }
         if (pourFired) {
           input.pressSurge();
@@ -4998,9 +5033,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prevTableHandTipLeft = null;
       prevTableHandTipRight = null;
     } else {
-      if (tableBarActiveThisFrame) {
+      if (tableBarActiveThisFrame && !overlay.isOpen && !finaleSession.isActive) {
         if (tableBarPauseRequested) {
-          tableBarOwnsGesture = false;
+          tableBarOwnsDrive = false;
+          tableBarOwnsTool = false;
           pendingPokeDye = false;
           pendingPokeSurge = false;
           overlay.openPause(0.25, true);
@@ -5008,7 +5044,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
             haptics.pulseUiTap();
             cockpitSound.tick();
-            tableBarOwnsGesture = false;
+            tableBarOwnsDrive = false;
+            tableBarOwnsTool = false;
             pendingPokeDye = false;
             pendingPokeSurge = false;
             input.holdUntilNeutral();

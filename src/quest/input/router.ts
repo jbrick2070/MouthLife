@@ -800,7 +800,8 @@ export class InputRouter {
   private gapOffered = false;
   // Sprint 08: Table-only bare-hand grab & one-handed gesture latch state (all pooled, zero allocs).
   private tableGrabEnabled = false;
-  private tableUiBlocked = false;
+  private tableUiBlockedDrive = false;
+  private tableUiBlockedTool = false;
   private readonly tableCalibScratch: CabCalibration = { x: 0, y: 0, z: 0, yaw: 0 };
   private readonly tablePalmLocalScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly tableDriveGrabState: GrabState = createGrabState();
@@ -926,17 +927,20 @@ export class InputRouter {
     }
   }
 
-  /** Sprint 08: Enables bare-hand steering/tool mapping at the calibrated table (zero allocations). */
-  setTableGrab(enabled: boolean, calibYaw = 0, uiBlocked = false): void {
+  /** Sprint 08: Enables bare-hand steering/tool mapping at the calibrated table with per-role UI blocking (zero allocations). */
+  setTableGrab(enabled: boolean, calibYaw = 0, uiBlockedDrive = false, uiBlockedTool = uiBlockedDrive): void {
     this.tableGrabEnabled = enabled;
-    this.tableUiBlocked = uiBlocked;
+    this.tableUiBlockedDrive = uiBlockedDrive;
+    this.tableUiBlockedTool = uiBlockedTool;
     this.tableCalibScratch.yaw = Number.isFinite(calibYaw) ? calibYaw : 0;
-    if (!enabled || uiBlocked) {
+    if (!enabled || uiBlockedDrive) {
       releaseGrab(this.tableDriveGrabState, true);
       if (!enabled) {
         this.tableOneHandSide = null;
         this.tableOneHandLatch = 'none';
       }
+    }
+    if (!enabled || uiBlockedTool) {
       resetToolPinchState(this.toolPinchState);
     }
   }
@@ -1051,7 +1055,8 @@ export class InputRouter {
     releaseGrab(this.leverGrabState, false);
     releaseGrab(this.tableDriveGrabState, false);
     this.tableGrabEnabled = false;
-    this.tableUiBlocked = false;
+    this.tableUiBlockedDrive = false;
+    this.tableUiBlockedTool = false;
     this.tableOneHandSide = null;
     this.tableOneHandLatch = 'none';
     resetStickTwistState(this.stickTwistState);
@@ -1170,8 +1175,8 @@ export class InputRouter {
           effDriveHandState = chosenHand;
           effToolHandState = chosenHand;
           tableDriveReady = !driveHasCtrl && !this.out.hasDriveController;
-          tableToolReady = !toolHasCtrl && !this.out.hasDriveController;
-          if (this.tableUiBlocked || (!chosenHand.grabbing && !chosenHand.pinching)) {
+          tableToolReady = !toolHasCtrl && !this.out.hapticTool && !this.out.hasDriveController;
+          if (this.tableUiBlockedDrive || this.tableUiBlockedTool || (!chosenHand.grabbing && !chosenHand.pinching)) {
             this.tableOneHandLatch = 'none';
           } else if (this.tableOneHandLatch === 'none') {
             this.tableOneHandLatch = chosenHand.grabbing ? 'grab' : 'pinch';
@@ -1184,8 +1189,8 @@ export class InputRouter {
       } else {
         this.tableOneHandSide = null;
         this.tableOneHandLatch = 'none';
-        tableDriveReady = !driveHasCtrl && (driveIsLeft ? leftTableReady : rightTableReady);
-        tableToolReady = !toolHasCtrl && (driveIsLeft ? rightTableReady : leftTableReady);
+        tableDriveReady = !driveHasCtrl && !this.out.hasDriveController && (driveIsLeft ? leftTableReady : rightTableReady);
+        tableToolReady = !toolHasCtrl && !this.out.hapticTool && (driveIsLeft ? rightTableReady : leftTableReady);
       }
 
       if (tableDriveReady) {
@@ -1194,7 +1199,7 @@ export class InputRouter {
           this.drivePad.reset();
           this.out.drive = this.drivePad;
         }
-        if (!this.tableUiBlocked && !suppressGrabForPinch) {
+        if (!this.tableUiBlockedDrive && !suppressGrabForPinch) {
           refPointToCab(effDriveHandState.palm.position, this.tableCalibScratch, this.tablePalmLocalScratch);
           const tRes = stepGrab(
             this.tableDriveGrabState,
@@ -1235,7 +1240,7 @@ export class InputRouter {
     const toolPinchAllowed =
       this.inCityPlay &&
       !toolHasCtrl &&
-      !this.tableUiBlocked &&
+      !this.tableUiBlockedTool &&
       !suppressToolForGrab &&
       (this.tableGrabEnabled && !this.hasCabCalib ? tableToolReady : toolHandActive) &&
       !effToolHandState.palmYield &&

@@ -546,14 +546,61 @@ describe('Sprint 08: Bare-hand table steering, board pinch scrub, UI blocking, a
       const afterRelease = input.command(dt);
       expect(Math.hypot(afterRelease.moveX, afterRelease.moveZ)).toBe(0);
 
-      // UI bar / card priority blocks board scrub and grab immediately.
+      // UI bar / card priority blocks ONLY the blocked role (poking tool row mid-drive keeps steering live!).
+      const dDriveLive = makeHand(driveSide, { x: driveOrigin.x + 0.1, y: driveOrigin.y, z: driveOrigin.z }, true, false);
+      const tToolBar = makeHand(toolSide, toolOrigin, false, true);
+      router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+      router.setTableGrab(true, 0, false, true);
+      const toolBlockedOnly = cfg.oneHanded
+        ? router.sample([dDriveLive.source], dDriveLive.frame as never, {}, ID_MAT)
+        : router.sample([dDriveLive.source, tToolBar.source], comboFrame(dDriveLive, tToolBar) as never, {}, ID_MAT);
+      input.sampleFrame({ drive: toolBlockedOnly.drive, tool: toolBlockedOnly.tool, keys: null, head: HEAD, boardCentre: CENTRE, aim: null, dt });
+      expect(input.scrubHeld).toBe(false);
+
+      // Blocking both roles stops both grab and scrub immediately.
       const dBlocked = makeHand(driveSide, { x: driveOrigin.x + 0.1, y: driveOrigin.y, z: driveOrigin.z }, true, true);
       router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
-      router.setTableGrab(true, 0, true);
+      router.setTableGrab(true, 0, true, true);
       const blocked = router.sample([dBlocked.source], dBlocked.frame as never, {}, ID_MAT);
       input.sampleFrame({ drive: blocked.drive, tool: blocked.tool, keys: null, head: HEAD, boardCentre: CENTRE, aim: null, dt });
       expect(input.scrubHeld).toBe(false);
       expect(blocked.drive?.axes[2] ?? 0).toBe(0);
+
+      // One-handed latch check: pinch preceding grab keeps 'pinch' until released.
+      if (cfg.oneHanded) {
+        router.resetSession();
+        router.setPrefs(cfg);
+        router.setTableGrab(true, 0, false, false);
+        const pFirst = makeHand(driveSide, driveOrigin, false, true);
+        for (let i = 0; i < 16; i++) {
+          router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+          router.sample([pFirst.source], pFirst.frame as never, {}, ID_MAT);
+        }
+        const pThenGrab = makeHand(driveSide, { x: driveOrigin.x + 0.1, y: driveOrigin.y, z: driveOrigin.z }, true, true);
+        let latchOut = router.clear();
+        for (let i = 0; i < 10; i++) {
+          router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+          latchOut = router.sample([pThenGrab.source], pThenGrab.frame as never, {}, ID_MAT);
+        }
+        expect(latchOut.drive?.axes[2] ?? 0).toBe(0);
+        // Release both -> fresh grab steers again.
+        const released = makeHand(driveSide, driveOrigin, false, false);
+        for (let i = 0; i < 16; i++) {
+          router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+          router.sample([released.source], released.frame as never, {}, ID_MAT);
+        }
+        const freshGrab = makeHand(driveSide, driveOrigin, true, false);
+        for (let i = 0; i < 16; i++) {
+          router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+          router.sample([freshGrab.source], freshGrab.frame as never, {}, ID_MAT);
+        }
+        const movedGrab = makeHand(driveSide, { x: driveOrigin.x + 0.1, y: driveOrigin.y, z: driveOrigin.z }, true, false);
+        for (let i = 0; i < 18; i++) {
+          router.beginFrame(dt, true, { x: 0, y: 1.5, z: 0 });
+          latchOut = router.sample([movedGrab.source], movedGrab.frame as never, {}, ID_MAT);
+        }
+        expect(latchOut.drive?.axes[2]).toBeGreaterThan(0.9);
+      }
 
       // Floss bar action routes via smart aim (aimWorldPos: null).
       input.beginFlossGesture(null, null);
