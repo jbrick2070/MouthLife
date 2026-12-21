@@ -66,7 +66,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var cachedArcadeSnapshot: SessionSnapshot?
     private var cachedDistrictBoxes: [AABB2D] = []
     private var mutansPool: [Int: SCNNode] = [:]
+    private struct AcidPoolFootprint: Equatable {
+        let x: Double
+        let z: Double
+        let radius: Double
+    }
     private var acidPoolNodes: [Int: SCNNode] = [:]
+    private var acidPoolFootprints: [Int: AcidPoolFootprint] = [:]
     private var liveMutansIds = Set<Int>(minimumCapacity: 16)
     private var livePoolIds = Set<Int>(minimumCapacity: 16)
     private var deadEntityIds: [Int] = []
@@ -542,6 +548,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         mutansPool.removeAll()
         mutansRollState.removeAll()
         acidPoolNodes.removeAll()
+        acidPoolFootprints.removeAll()
         foamTrail.removeAll()
         districtSealBirthSec = [-1, -1, -1, -1]
         // Test builds only (`--sealed=<district>`): that district's gold seal plays 2 s after the stage opens.
@@ -1614,8 +1621,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         for p in snap.acidPools {
             livePoolIds.insert(p.id)
             let node: SCNNode
+            let footprint = AcidPoolFootprint(x: p.pos.x, z: p.pos.z, radius: p.radius)
+            let needsPlace: Bool
             if let existing = acidPoolNodes[p.id] {
                 node = existing
+                needsPlace = acidPoolFootprints[p.id] != footprint
             } else {
                 let created = ProceduralMeshBuilder.buildAcidPoolNode(
                     radius: Float(p.radius),
@@ -1625,9 +1635,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 stage.rootNode.addChildNode(created)
                 acidPoolNodes[p.id] = created
                 node = created
+                needsPlace = true
             }
-            let py = groundUnder(cartridge: cart, x: p.pos.x, z: p.pos.z, radius: p.radius) + 0.06
-            node.simdPosition = SIMD3<Float>(Float(p.pos.x), Float(py), Float(p.pos.z))
+            if needsPlace {
+                let py = groundUnder(cartridge: cart, x: p.pos.x, z: p.pos.z, radius: p.radius) + 0.06
+                node.simdPosition = SIMD3<Float>(Float(p.pos.x), Float(py), Float(p.pos.z))
+                acidPoolFootprints[p.id] = footprint
+            }
             node.opacity = CGFloat(min(0.82, p.remainingSec / 1.5))
         }
         if acidPoolNodes.count > livePoolIds.count {
@@ -1637,6 +1651,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             for id in deadEntityIds {
                 acidPoolNodes.removeValue(forKey: id)?.removeFromParentNode()
+                acidPoolFootprints.removeValue(forKey: id)
             }
         }
     }

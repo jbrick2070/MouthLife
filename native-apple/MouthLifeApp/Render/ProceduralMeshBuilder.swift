@@ -3457,6 +3457,11 @@ public enum ProceduralMeshBuilder {
         let root = SCNNode()
         root.name = "MutansEntity"
 
+        // Try the cloned 3D model before constructing fallback spheres, eyes, and aura geometry.
+        if SpriteModels.dressGerm(root, rootLift: 0.34) {
+            return root
+        }
+
         let bodyMat = makeGlossyPropMaterial(hex: tintHex, emissionHex: 0x65A30D, roughness: 0.22)
         let budMat = makeGlossyPropMaterial(hex: 0xFACC15, emissionHex: 0xCA8A04, roughness: 0.24)
 
@@ -3512,7 +3517,6 @@ public enum ProceduralMeshBuilder {
         auraNode.simdPosition = SIMD3<Float>(0, 0.04, 0)
         root.addChildNode(auraNode)
 
-        SpriteModels.dressGerm(root, rootLift: 0.34)
         return root
     }
 

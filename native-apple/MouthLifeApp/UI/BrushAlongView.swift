@@ -486,14 +486,17 @@ public struct BrushAlongView: View {
                 Button {
                     onCycleStation()
                 } label: {
-                    HStack(spacing: 5) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 5) {
+                            Image(systemName: stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right")
+                                .font(.system(size: 11, weight: .bold))
+                            Text(L10n.t(stationLabel))
+                                .font(.system(.caption2, design: .rounded, weight: .bold))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                         Image(systemName: stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right")
                             .font(.system(size: 11, weight: .bold))
-                        Text(L10n.t(stationLabel))
-                            .font(.system(.caption2, design: .rounded, weight: .bold))
-                            .lineLimit(1)
-                            // longer languages (German) shrink a little instead of being cut off
-                            .minimumScaleFactor(0.7)
                     }
                 }
                 .buttonStyle(
@@ -501,6 +504,7 @@ public struct BrushAlongView: View {
                         tint: stationLabel == "Sanctuary" ? MLTheme.mintClean : MLTheme.cyanAccent
                     )
                 )
+                .accessibilityLabel(L10n.t(stationLabel))
 
                 Button {
                     onToggleVoiceCoach()

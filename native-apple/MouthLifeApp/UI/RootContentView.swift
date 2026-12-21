@@ -407,7 +407,7 @@ public struct RootContentView: View {
                     duoPose: split?.axis
                 )
                 .modifier(PagePlacement(rect: split?.firstRect, trailingInset: trailingInset))
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
 
             case .arcade, .pulpRescue:
                 if let snap = coordinator.latestSnapshot, coordinator.finale == nil {

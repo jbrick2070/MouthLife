@@ -1626,9 +1626,11 @@ public final class AppCoordinator {
         self.arcadeToast = nil
         // A stage never starts paused (see `setStagePause`).
         setStagePause(false, by: #"a new stage"#)
+        let resolvedQuality = save.qualityPreference.explicitTier ?? automaticQualityTier()
+        applyAutomaticQuality(resolved: resolvedQuality)
         sceneController.mountStage(for: session)
         NativeSoundEngine.shared.playOrbitalDive()
-        transition(to: .arcade)
+        transition(to: .arcade, resolvedQuality: resolvedQuality)
         // A new player's city 1 gets the coach, one thing at a time, instead of the city's whole
         // challenge at once (web twin: `shouldShowDiveIntroToast` and `coachApplies`).
         let world1Done = currentSave.worlds["world_1"]?.completed == true
@@ -1664,11 +1666,13 @@ public final class AppCoordinator {
         self.arcadeToast = nil
         // A stage never starts paused (see `setStagePause`).
         setStagePause(false, by: #"a new stage"#)
+        let resolvedQuality = save.qualityPreference.explicitTier ?? automaticQualityTier()
+        applyAutomaticQuality(resolved: resolvedQuality)
         sceneController.mountStage(for: session)
         NativeSoundEngine.shared.playOrbitalDive()
         coach = nil
         usedSurgeThisStage = false
-        transition(to: .pulpRescue)
+        transition(to: .pulpRescue, resolvedQuality: resolvedQuality)
         showArcadeToast("🚨 90s Pulp Rescue • Clean 85% (you can’t lose the tooth)!")
     }
 
@@ -1745,7 +1749,7 @@ public final class AppCoordinator {
         transition(to: .hub)
     }
 
-    private func transition(to next: AppMode) {
+    private func transition(to next: AppMode, resolvedQuality: QualityTier? = nil) {
         let prev = mode
         controlsOverlayRequest = nil
         // No change of screen leaves a stage paused behind it (the score after a stage that
@@ -1755,7 +1759,7 @@ public final class AppCoordinator {
         let stageId = next == .arcade || next == .pulpRescue ? activeCartridge.id : ""
         crumb(#"screen \#(prev.rawValue) -> \#(next.rawValue) \#(stageId)"#)
         // A change of screen is the one moment the picture may change quality unseen.
-        applyAutomaticQuality()
+        applyAutomaticQuality(resolved: resolvedQuality)
         syncSceneMode()
         updateIdleTimerPolicy()
         if prev == .report, next == .hub, let city = cityAfterReport {
@@ -2745,8 +2749,8 @@ public final class AppCoordinator {
 
     /// Sets the picture's quality for the screen about to show. Called at launch and on every
     /// change of screen, never during play (see `QualityGovernor`).
-    private func applyAutomaticQuality() {
-        let tier = save.qualityPreference.explicitTier ?? automaticQualityTier()
+    private func applyAutomaticQuality(resolved: QualityTier? = nil) {
+        let tier = resolved ?? save.qualityPreference.explicitTier ?? automaticQualityTier()
         if sceneController.qualityTier != tier {
             crumb(#"picture quality \#(sceneController.qualityTier.rawValue) -> \#(tier.rawValue)"#)
             sceneController.qualityTier = tier

@@ -105,8 +105,10 @@ enum SpriteModels {
     }
 
     /// A germ: the rolling wheel in place of the bead chain. `root` sits `rootLift` above the ground.
-    static func dressGerm(_ root: SCNNode, rootLift: Float) {
-        guard useModels, !testUseOld, let model = germ?.clone() else { return }
+    /// Returns `true` when the 3D model clone was attached, or `false` when callers should build the fallback.
+    @discardableResult
+    static func dressGerm(_ root: SCNNode, rootLift: Float) -> Bool {
+        guard useModels, !testUseOld, let model = germ?.clone() else { return false }
         for child in root.childNodes { child.removeFromParentNode() }
         let roll = SCNNode()
         roll.name = germRollName
@@ -114,6 +116,7 @@ enum SpriteModels {
         model.simdPosition = SIMD3<Float>(0, -germRadius, 0)
         roll.addChildNode(model)
         root.addChildNode(roll)
+        return true
     }
 
     /// A sugar crystal: the model in place of the built-up shards and core; the orbit ring stays.
