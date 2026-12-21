@@ -69,10 +69,18 @@ html[data-text-size='larger'] {
 /* An iPhone starts again from "any gesture" inside everything that scrolls, so each scroller says
    the page's rule again; without it two fingers on a sheet, a card or Home's deck still pinch the
    page. A new scroller must be added here (tests/zoomGuard.test.ts looks for every one). */
+.parent-gate-sheet {
+  box-sizing: border-box;
+  max-height: 100%;
+  overflow-y: auto;
+  touch-action: pan-x pan-y;
+}
+
 .city-strip,
 .cosmic-card,
 .cosmic-beat-copy,
 .modal-sheet,
+.parent-gate-sheet,
 .hub-bottom-deck,
 .report-scroll-body,
 .duo-stage-panel {

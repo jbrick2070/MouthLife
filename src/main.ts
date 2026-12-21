@@ -159,6 +159,7 @@ function bootstrapMouthLife(): void {
     if (prefs.muted || prefs.sfxVolume <= 0.001) return 0;
     return Math.max(0.35, Math.min(1, prefs.sfxVolume * 1.6));
   };
+  let activeHub: CompanionHubOverlay | null = null;
   // One language for the whole game: screens, and the spoken brushing coach.
   uiTranslator.attach(document.body);
   // Home's brush button lays out its translated label itself (two lines), so it is redrawn once
@@ -177,7 +178,9 @@ function bootstrapMouthLife(): void {
   if (sceneMgr.graphicsState !== 'ready') {
     canvas.style.visibility = 'hidden';
     uiRoot.innerHTML = graphicsCardHtml(sceneMgr.graphicsState === 'unavailable' ? 'unavailable' : 'failed');
-    uiRoot.querySelector('.graphics-card-reload')?.addEventListener('click', () => window.location.reload());
+    const reload = uiRoot.querySelector<HTMLButtonElement>('.graphics-card-reload');
+    reload?.addEventListener('click', () => window.location.reload());
+    reload?.focus();
     return;
   }
   // Later failures (a shader on its first draw, or a context that never came back) are terminal.
@@ -202,7 +205,6 @@ function bootstrapMouthLife(): void {
     touch.endTouch();
   });
   let lastNowSec = 0;
-  let activeHub: CompanionHubOverlay | null = null;
 
   // How to Play guide: offered on the first few launches, then kept behind the hub ? button.
   const tutorialGate = new TutorialGate();
@@ -1375,7 +1377,9 @@ function bootstrapMouthLife(): void {
 
   // Native Android shell hooks: suspend audio on backgrounding and support Android 16 predictive back.
   if (isNativeApp()) {
+    let backListenerReady = false;
     const shouldInterceptBack = (): boolean => {
+      if (isGraphicsFailureCardOpen()) return false;
       if (isControlsScreenOpen()) return true;
       if (isParentGateOpen() || isBrushIntroCardOpen() || isPrivacyNoticeOpen() || finaleActive) {
         return true;
@@ -1384,6 +1388,10 @@ function bootstrapMouthLife(): void {
       return Boolean(activeHub?.hasBackTarget());
     };
     const syncBackIntercept = (): void => {
+      if (!backListenerReady) {
+        setNativeBackIntercept(false);
+        return;
+      }
       setNativeBackIntercept(shouldInterceptBack());
     };
     const handleNativeBack = (): void => {
@@ -1426,7 +1434,16 @@ function bootstrapMouthLife(): void {
       moveNativeAppToBack();
     };
 
-    onNativeBackPressed(handleNativeBack);
+    const disposeBack = onNativeBackPressed(handleNativeBack, (ready) => {
+      backListenerReady = ready;
+      if (ready) syncBackIntercept();
+      else setNativeBackIntercept(false);
+    });
+    window.addEventListener('pagehide', () => {
+      backListenerReady = false;
+      setNativeBackIntercept(false);
+      disposeBack();
+    }, { once: true });
     onNativeGamepadWindowFocusChanged((focused) => input.setNativeGamepadWindowFocused(focused));
     onNativeLifecycleChanged((active) => {
       input.setNativeAppActive(active);

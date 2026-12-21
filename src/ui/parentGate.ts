@@ -156,7 +156,7 @@ export function askGrownUp(onPass: () => void, note?: string): void {
   shade.setAttribute('aria-modal', 'true');
   shade.setAttribute('aria-label', 'For grown-ups');
   shade.style.cssText =
-    'position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(1,6,15,0.78);';
+    'position:fixed;inset:0;z-index:200;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:max(12px, var(--safe-top)) max(12px, var(--safe-right)) max(12px, var(--safe-bottom)) max(12px, var(--safe-left));background:rgba(1,6,15,0.78);';
   // The sum and the answers are filled in below, once it is known whether the question is locked.
   // The seconds tick in a timer, which a screen reader does not read out by itself; it is told the
   // wait once, in the line marked data-gate-said, and it is told the new sum when that appears.
@@ -164,7 +164,7 @@ export function askGrownUp(onPass: () => void, note?: string): void {
   const answerButton =
     '<button type="button" class="btn" data-answer style="min-height:48px;font-size:1.2rem;font-weight:800;"><span data-no-translate></span></button>';
   shade.innerHTML = `
-    <div style="background:#06182a;border:1px solid rgba(94,234,212,0.4);border-radius:18px;padding:18px;max-width:320px;width:100%;text-align:center;color:#e2e8f0;font-family:inherit;">
+    <div class="parent-gate-sheet" style="background:#06182a;border:1px solid rgba(94,234,212,0.4);border-radius:18px;padding:18px;max-width:320px;width:100%;text-align:center;color:#e2e8f0;font-family:inherit;">
       <div style="font-weight:800;font-size:1.05rem;margin-bottom:4px;">For grown-ups</div>
       <div data-gate-note style="font-size:0.85rem;color:#94a3b8;margin-bottom:2px;" hidden></div>
       <div style="font-size:1.6rem;font-weight:800;line-height:1.2;margin:6px 0 12px;">
@@ -213,6 +213,8 @@ export function askGrownUp(onPass: () => void, note?: string): void {
       button.disabled = false;
     });
     if (answersEl) answersEl.style.visibility = '';
+    const active = document.activeElement as HTMLElement | null;
+    if (active && shade.contains(active)) active.scrollIntoView?.({ block: 'nearest' });
   };
 
   /**
@@ -261,6 +263,10 @@ export function askGrownUp(onPass: () => void, note?: string): void {
     showQuestion();
   };
 
+  const onFocus = (e: FocusEvent): void => {
+    (e.target as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest' });
+  };
+
   const close = (): void => {
     if (closed) return;
     closed = true;
@@ -271,6 +277,7 @@ export function askGrownUp(onPass: () => void, note?: string): void {
       countdown = null;
     }
     window.removeEventListener('keydown', onKey, true);
+    shade.removeEventListener('focus', onFocus, true);
     shade.removeEventListener('click', onClick);
     shade.remove();
     returnFocus?.focus?.();
@@ -330,9 +337,12 @@ export function askGrownUp(onPass: () => void, note?: string): void {
   activeClose = close;
   document.body.appendChild(shade);
   window.addEventListener('keydown', onKey, true);
+  shade.addEventListener('focus', onFocus, true);
   shade.addEventListener('click', onClick);
   // While locked, "Not Now" is the one button that works, so that is where the keyboard starts.
-  (secondsLeft > 0 ? closeButton : answerButtons[0])?.focus();
+  const firstFocus = secondsLeft > 0 ? closeButton : answerButtons[0];
+  firstFocus?.focus();
+  firstFocus?.scrollIntoView?.({ block: 'nearest' });
 }
 
 /**

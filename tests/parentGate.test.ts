@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   GATE_FIRST_FACTOR_MAX,
@@ -949,7 +951,7 @@ describe('the grown-up question: keys stay inside it', () => {
       askGrownUp(() => {});
       const c = card();
       expect(keyListeners(), name).toEqual(['window:capture']);
-      expect(c.shade.listeners.map((l) => l.type), name).toEqual(['click']);
+      expect(c.shade.listeners.map((l) => l.type), name).toEqual(['focus', 'click']);
       closeIt();
       expect(c.shade.removed, name).toBe(true);
       expect(page.listeners, name).toEqual([]);
@@ -960,5 +962,15 @@ describe('the grown-up question: keys stay inside it', () => {
     askGrownUp(() => {});
     expect(card().wait.hidden).toBe(false);
     expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('uses a dedicated scrollable sheet listed in the touch-action scroller rule', async () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/main.css'), 'utf8');
+    const scrollerBlock = css.slice(css.indexOf('.city-strip,'), css.indexOf('touch-action: pan-x pan-y;', css.indexOf('.city-strip,')));
+    expect(scrollerBlock).toContain('.parent-gate-sheet');
+    expect(css).toContain('overflow-y: auto;');
+    const src = readFileSync(join(process.cwd(), 'src/ui/parentGate.ts'), 'utf8');
+    expect(src).toContain('class="parent-gate-sheet"');
+    expect(src).toContain('scrollIntoView');
   });
 });

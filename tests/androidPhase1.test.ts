@@ -69,12 +69,18 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     expect(activity).toContain('skipFully');
   });
 
-  it('keeps native TTS strictly on-device and uses FLAG_KEEP_SCREEN_ON + OnBackPressedCallback', () => {
+  it('keeps native TTS strictly on-device and uses FLAG_KEEP_SCREEN_ON + OnBackPressedCallback(false)', () => {
     const plugin = read('android/app/src/main/java/org/mouthlife/plaque/MouthLifePlugin.java');
     expect(plugin).toContain('isNetworkConnectionRequired()');
     expect(plugin).toContain('KEY_FEATURE_NETWORK_SYNTHESIS, "false"');
     expect(plugin).toContain('FLAG_KEEP_SCREEN_ON');
-    expect(plugin).toContain('OnBackPressedCallback');
+    expect(plugin).toContain('new OnBackPressedCallback(false)');
+
+    const main = read('src/main.ts');
+    const shouldIntercept = main.slice(main.indexOf('const shouldInterceptBack'), main.indexOf('const syncBackIntercept'));
+    expect(shouldIntercept).toContain('isGraphicsFailureCardOpen()');
+    expect(shouldIntercept).toContain('return false');
+    expect(main).toContain('backListenerReady');
   });
 
   it('pauses a running brush on Android Back rather than exiting to Hub', () => {

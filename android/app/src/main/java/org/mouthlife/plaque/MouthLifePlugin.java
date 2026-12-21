@@ -77,7 +77,7 @@ public class MouthLifePlugin extends Plugin {
         // Jetpack WindowManager FoldingFeature + Hinge listener for foldable dual-screen layouts.
         foldBridge.setListener(snap -> notifyListeners("foldLayout", FoldBridge.toJsObject(snap)));
         getBridge().executeOnMainThread(() -> {
-            backCallback = new OnBackPressedCallback(true) {
+            backCallback = new OnBackPressedCallback(false) {
                 @Override
                 public void handleOnBackPressed() {
                     notifyListeners("backPressed", new JSObject());
