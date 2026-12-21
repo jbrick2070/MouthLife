@@ -199,7 +199,7 @@ public struct RootContentView: View {
                         Button {
                             coordinator.retryPendingErase()
                         } label: {
-                            Text(L10n.t("Could not finish erasing saved data. Try again."))
+                            Text(L10n.t("Could not confirm erase. Some data may remain."))
                                 .font(.footnote.weight(.semibold))
                                 .foregroundStyle(MLTheme.textPrimary)
                                 .padding(.horizontal, 16)
@@ -207,7 +207,7 @@ public struct RootContentView: View {
                                 .background(.ultraThinMaterial, in: Capsule())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(L10n.t("Could not finish erasing saved data. Try again."))
+                        .accessibilityLabel(L10n.t("Could not confirm erase. Some data may remain."))
                         .accessibilityHint(L10n.t("🔄 Erase Save"))
                         .padding(.top, 12)
                     }

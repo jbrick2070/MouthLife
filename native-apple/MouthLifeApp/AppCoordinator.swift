@@ -108,7 +108,7 @@ public final class AppCoordinator {
     private static let healthOfferDueDefaultsKey = "mouthlife.health.offerDue"
     private static let healthOfferCandidateDefaultsKey = "mouthlife.health.offerCandidate"
     private static let saveEraseIntentDefaultsKey = "mouthlife.save.eraseIntent"
-    private static let eraseRetryMessage = "Could not finish erasing saved data. Try again."
+    private static let eraseRetryMessage = "Could not confirm erase. Some data may remain."
     public private(set) var healthAsked = false
     public private(set) var healthPermissionInFlight = false
     public private(set) var erasePending = false
