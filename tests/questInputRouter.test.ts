@@ -680,4 +680,66 @@ describe('J1: Look and pinch (transient-pointer)', () => {
     const p = router.pinch as unknown as { offsetX: number; offsetY: number; offsetZ: number; prevX: number; prevY: number; prevZ: number };
     expect([p.offsetX, p.offsetY, p.offsetZ, p.prevX, p.prevY, p.prevZ]).toEqual([0, 0, 0, 0, 0, 0]);
   });
+
+  it('Sprint 07: consumes masked card/gap gaze pulses on the first hand or controller frame and emits justSelected / triggerEdgeMissingRay', () => {
+    const router = new InputRouter();
+    const handSrc: RouterInputSourceLike = {
+      handedness: 'right',
+      targetRayMode: 'tracked-pointer',
+      hand: { get: () => ({}) },
+      targetRaySpace: {},
+      profiles: ['generic-hand'],
+    };
+    const ctrlRaySpace = { tag: 'ctrl-ray' };
+    const ctrlSrc: RouterInputSourceLike = {
+      handedness: 'right',
+      targetRayMode: 'tracked-pointer',
+      targetRaySpace: ctrlRaySpace,
+      gamepad: makeGamepad({ pressed: { [XR_BUTTON.trigger]: true } }),
+      profiles: ['oculus-touch-v3'],
+    };
+    const handFrame = makeFrame(new Map());
+
+    // 1. Confirmed card release masked by a tracked hand for 144 frames at 72 Hz -> consumed on frame 1, 0 retained rays.
+    router.pinch.onSelectStart(tSrc, poseMatrix(0.2, 1.4, -0.3), IDENTITY_MAT, { x: 0.2, y: 1.4, z: -0.3 }, 10.0, () => 'card');
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 10.15);
+    expect(router.pinch.cardReleasePulse).toBe(true);
+    for (let i = 0; i < 144; i++) {
+      router.sample([handSrc], handFrame, space, IDENTITY_MAT);
+    }
+    expect(router.pinch.cardReleasePulse).toBe(false);
+    expect(router.pinch.hasRay).toBe(false);
+    const afterHand = router.sample([], handFrame, space, IDENTITY_MAT);
+    expect(afterHand.cardReleasePulse).toBe(false);
+    expect(afterHand.rays).toHaveLength(0);
+
+    // 2. Confirmed gap release masked by a controller for 144 frames -> consumed on frame 1, 0 zips after removal.
+    router.pinch.onSelectStart(tSrc, poseMatrix(0, 1.5, -0.2), IDENTITY_MAT, { x: 0, y: 1.5, z: -0.2 }, 12.0, () => 'gap');
+    router.pinch.onSelect(tSrc);
+    router.pinch.onSelectEnd(tSrc, 12.12);
+    expect(router.pinch.flossPulse).toBe(true);
+    const ctrlFrame = makeFrame(new Map([[ctrlRaySpace, poseMatrix(0.2, 1.1, -0.3)]]));
+    const firstCtrl = router.sample([ctrlSrc], ctrlFrame, space, IDENTITY_MAT);
+    expect(firstCtrl.rays[0].justSelected).toBe(true);
+    for (let i = 1; i < 144; i++) {
+      router.sample([ctrlSrc], ctrlFrame, space, IDENTITY_MAT);
+    }
+    expect(router.pinch.flossPulse).toBe(false);
+    expect(router.pinch.hasRay).toBe(false);
+    const afterCtrl = router.sample([], handFrame, space, IDENTITY_MAT);
+    expect(afterCtrl.tool).toBeNull();
+    expect(afterCtrl.rays).toHaveLength(0);
+
+    // 3. Controller trigger rising edge with missing ray pose flags triggerEdgeMissingRay.
+    const unposedCtrl: RouterInputSourceLike = {
+      handedness: 'left',
+      targetRayMode: 'tracked-pointer',
+      targetRaySpace: { tag: 'missing' },
+      gamepad: makeGamepad({ pressed: { [XR_BUTTON.trigger]: true } }),
+      profiles: ['oculus-touch-v3'],
+    };
+    const missingEdge = router.sample([unposedCtrl], handFrame, space, IDENTITY_MAT);
+    expect(missingEdge.triggerEdgeMissingRay).toBe(true);
+  });
 });

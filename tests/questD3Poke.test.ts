@@ -393,4 +393,87 @@ describe('D3: Reachable overlay cards (< 0.7 m with hands) and local fingertip h
     expect(stepCabCardReach(true, false, TUNING.cardReachLeaveSec.value * 0.5, timer)).toBe(false);
     expect(timer.sec).toBe(0);
   });
+
+  it('Sprint 07: resolveTwoHandCardPoke assigns press strictly to the crossing finger and honours toolHand on simultaneous edges', async () => {
+    const pokeMod = await import('../src/quest/input/poke');
+    expect('resolveTwoHandCardPoke' in pokeMod).toBe(true);
+    expect('createCardPokePressResult' in pokeMod).toBe(true);
+
+    const resolve = pokeMod.resolveTwoHandCardPoke as (...args: unknown[]) => {
+      finger: 'none' | 'left' | 'right';
+      buttonIndex: number;
+      localX: number;
+      localY: number;
+      justPressed: boolean;
+      pressed: boolean;
+    };
+    const out = (pokeMod.createCardPokePressResult as () => unknown)();
+    const leftSt = createPokeState();
+    const rightSt = createPokeState();
+    const leftOwn = createFingerOwnership();
+    const rightOwn = createFingerOwnership();
+    const shared = createSharedButtonPoke();
+    const resL = createPokeResult();
+    const resR = createPokeResult();
+
+    // Start both fingers 12 mm above buttons 0 (left) and 1 (right) using card-sized bounds.
+    const cardBounds: PokeBounds = { halfW: 0.5, halfH: 0.35, maxDepthM: 0.008 };
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: 0.012 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: 0.012 }, cardBounds, 1 / 72, resR);
+    resolve(shared, resL, leftOwn, 0, -0.2, 0, resR, rightOwn, 1, 0.2, 0, 'right', out);
+    expect((out as { justPressed: boolean }).justPressed).toBe(false);
+
+    // Push ONLY left tip 1 mm through button 0 while right keeps hovering 12 mm above button 1.
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: -0.001 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: 0.012 }, cardBounds, 1 / 72, resR);
+    const leftWin = resolve(shared, resL, leftOwn, 0, -0.2, 0.05, resR, rightOwn, 1, 0.2, -0.05, 'right', out);
+    expect(leftWin).toMatchObject({
+      finger: 'left',
+      buttonIndex: 0,
+      localX: -0.2,
+      localY: 0.05,
+      justPressed: true,
+      pressed: true,
+    });
+
+    // Slide left onto button 1 while held -> still blocked, no second press.
+    stepOwnedPoke(leftOwn, 1, leftSt, { x: 0.2, y: 0, z: -0.001 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: -0.001 }, cardBounds, 1 / 72, resR);
+    const heldSlide = resolve(shared, resL, leftOwn, 1, 0.2, -0.05, resR, rightOwn, 1, 0.2, -0.05, 'right', out);
+    expect(heldSlide.justPressed).toBe(false);
+
+    // Pull both back to rearm, reverse sides: right presses button 1 while left hovers button 0.
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: 0.04 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: 0.04 }, cardBounds, 1 / 72, resR);
+    resolve(shared, resL, leftOwn, 0, -0.2, 0, resR, rightOwn, 1, 0.2, 0, 'right', out);
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: 0.012 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: -0.001 }, cardBounds, 1 / 72, resR);
+    const rightWin = resolve(shared, resL, leftOwn, 0, -0.2, 0.05, resR, rightOwn, 1, 0.2, -0.05, 'right', out);
+    expect(rightWin).toMatchObject({
+      finger: 'right',
+      buttonIndex: 1,
+      localX: 0.2,
+      localY: -0.05,
+      justPressed: true,
+      pressed: true,
+    });
+
+    // Pull both back to rearm, then push BOTH simultaneously -> configured toolHand wins once.
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: 0.04 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: 0.04 }, cardBounds, 1 / 72, resR);
+    resolve(shared, resL, leftOwn, 0, -0.2, 0, resR, rightOwn, 1, 0.2, 0, 'right', out);
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: -0.002 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: -0.002 }, cardBounds, 1 / 72, resR);
+    const tieRight = resolve(shared, resL, leftOwn, 0, -0.2, 0.05, resR, rightOwn, 1, 0.2, -0.05, 'right', out);
+    expect(tieRight).toMatchObject({ finger: 'right', buttonIndex: 1, justPressed: true });
+
+    // Pull back and tie again with toolHand = 'left' -> left wins.
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: 0.04 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: 0.04 }, cardBounds, 1 / 72, resR);
+    resolve(shared, resL, leftOwn, 0, -0.2, 0, resR, rightOwn, 1, 0.2, 0, 'left', out);
+    stepOwnedPoke(leftOwn, 0, leftSt, { x: -0.2, y: 0, z: -0.002 }, cardBounds, 1 / 72, resL);
+    stepOwnedPoke(rightOwn, 1, rightSt, { x: 0.2, y: 0, z: -0.002 }, cardBounds, 1 / 72, resR);
+    const tieLeft = resolve(shared, resL, leftOwn, 0, -0.2, 0.05, resR, rightOwn, 1, 0.2, -0.05, 'left', out);
+    expect(tieLeft).toMatchObject({ finger: 'left', buttonIndex: 0, justPressed: true });
+  });
 });

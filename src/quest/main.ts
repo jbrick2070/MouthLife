@@ -120,13 +120,16 @@ import {
 import { controlNames, formatFirstRunPauseLine, type ControlInputKind, type ControlNames } from './input/controlLabels';
 import {
   combineTwoHandPoke,
+  createCardPokePressResult,
   createFingerOwnership,
   createPokeResult,
   createPokeState,
   createSharedButtonPoke,
   pokeStep,
+  resetCardPokePressResult,
   resetFingerOwnership,
   resetPokeState,
+  resolveTwoHandCardPoke,
   stepOwnedPoke,
   type PokeBounds,
 } from './input/poke';
@@ -1347,6 +1350,8 @@ const input = clock.input;
 const inputRouter = new InputRouter();
 const pinchNeutralPad = new VirtualPad();
 let gazeButton: DashButtonId | null = null;
+let gazeFlightId = 0;
+let gazeFlightTargetId = 0;
 let gazeFlightTarget: 'views' | 'skip' | null = null;
 let gazeFlightCommit: 'views' | 'skip' | null = null;
 let gazeFlightSkipLeftSec = 0;
@@ -1379,6 +1384,8 @@ const cardPokeOwnRight = createFingerOwnership();
 const cardPokeShared = createSharedButtonPoke();
 const cardPokeResLeft = createPokeResult();
 const cardPokeResRight = createPokeResult();
+const cardPokePressRes = createCardPokePressResult();
+let lastOverlayCardKey = '';
 const pokeWorldTipLeft = new THREE.Vector3();
 const pokeWorldTipRight = new THREE.Vector3();
 const pokeCabTipLeft = new THREE.Vector3();
@@ -1436,6 +1443,20 @@ function resetWristPokeState(): void {
   resetFingerOwnership(wristPokeOwn);
 }
 
+function resetCardPokeState(): void {
+  resetPokeState(cardPokeLeft);
+  resetPokeState(cardPokeRight);
+  resetFingerOwnership(cardPokeOwnLeft);
+  resetFingerOwnership(cardPokeOwnRight);
+  cardPokeShared.wasHeld = false;
+  cardPokeShared.near = false;
+  cardPokeShared.pressed = false;
+  cardPokeShared.justPressed = false;
+  cardPokeShared.justReleased = false;
+  cardPokeShared.depthM = 0;
+  resetCardPokePressResult(cardPokePressRes);
+}
+
 function resetAllPokeState(): void {
   for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
     resetPokeState(dashPokeLeft[i]);
@@ -1449,16 +1470,10 @@ function resetAllPokeState(): void {
   }
   resetFingerOwnership(dashPokeOwnLeft);
   resetFingerOwnership(dashPokeOwnRight);
-  resetPokeState(cardPokeLeft);
-  resetPokeState(cardPokeRight);
-  resetFingerOwnership(cardPokeOwnLeft);
-  resetFingerOwnership(cardPokeOwnRight);
-  cardPokeShared.wasHeld = false;
-  cardPokeShared.near = false;
-  cardPokeShared.pressed = false;
-  cardPokeShared.justPressed = false;
-  cardPokeShared.justReleased = false;
-  cardPokeShared.depthM = 0;
+  resetCardPokeState();
+  lastOverlayCardKey = '';
+  prevTableHandTipLeft = null;
+  prevTableHandTipRight = null;
   resetWristFacingState(wristFacingState);
   resetWristPokeState();
   lastWristAngleDeg = null;
@@ -1542,8 +1557,8 @@ let finaleNeedsRecenter = false;
 let homeNeedsRecenter = false;
 let prologueNeedsRecenter = false;
 let enteredVrOnce = false;
-let prevTableHandSelect = false;
-let prevTableHandTipBtn: TableHandButtonId | null = null;
+let prevTableHandTipLeft: TableHandButtonId | null = null;
+let prevTableHandTipRight: TableHandButtonId | null = null;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
@@ -1704,6 +1719,7 @@ function onReferenceSpaceReset(): void {
   if (finaleSession.isActive) {
     finaleNeedsRecenter = true;
     gazeFlightTarget = null;
+    gazeFlightTargetId = 0;
     gazeFlightCommit = null;
     gazeFlightSkipLeftSec = 0;
   }
@@ -2766,6 +2782,7 @@ async function startSession(mode: QuestMode): Promise<void> {
         inputRouter.clearHeadPose();
         pointerRays.hide();
         gazeFlightTarget = null;
+        gazeFlightTargetId = 0;
         gazeFlightCommit = null;
         gazeFlightSkipLeftSec = 0;
         saves.flushIfChanged();
@@ -2786,10 +2803,13 @@ async function startSession(mode: QuestMode): Promise<void> {
     const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
       gazeButton = null;
       gazeFlightTarget = null;
+      gazeFlightTargetId = 0;
       if (ray && finaleSession.isActive && finaleSession.isPlayingShow) {
         const pill = finaleSession.hitTestPill(ray);
         if (pill) {
+          gazeFlightId++;
           gazeFlightTarget = pill;
+          gazeFlightTargetId = gazeFlightId;
           return 'card';
         }
         return 'free';
@@ -2857,11 +2877,9 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
       const wasPrimary = inputRouter.pinch.primarySource === ev.inputSource;
       inputRouter.pinch.onSelectEnd(ev.inputSource, performance.now() / 1000);
-      if (wasPrimary) {
-        if (inputRouter.pinch.cardReleasePulse && gazeFlightTarget) {
-          gazeFlightCommit = gazeFlightTarget;
-        }
+      if (wasPrimary && !inputRouter.pinch.cardReleasePulse) {
         gazeFlightTarget = null;
+        gazeFlightTargetId = 0;
       }
     };
     started.addEventListener('selectstart', onXrSelectStart, eventOptions);
@@ -2974,6 +2992,7 @@ function onSessionEnd(ended?: XRSession): void {
   }
   inputRouter.resetSession();
   gazeFlightTarget = null;
+  gazeFlightTargetId = 0;
   gazeFlightCommit = null;
   gazeFlightSkipLeftSec = 0;
   resetAllPokeState();
@@ -3139,6 +3158,11 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   lastDistrictIdx = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
   gateBeaconSuppressedUntilMs = 0;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
+  resetAllPokeState();
+  gazeFlightTarget = null;
+  gazeFlightTargetId = 0;
+  gazeFlightCommit = null;
+  gazeFlightSkipLeftSec = 0;
   overlay.reset();
   pointerRays.hide();
   sealNoticeText = null;
@@ -3633,6 +3657,7 @@ function syncCabRigForCalib(city: MountedCity): void {
 }
 
 function clearControllers(viewer: ViewerSample | null): Controllers {
+  inputRouter.pinch.consumePulses();
   controllersScratch.routed = inputRouter.clear();
   controllersScratch.head = null;
   controllersScratch.headRight = null;
@@ -3971,7 +3996,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headRefScratch.y = 0;
       headRefScratch.z = 0;
     }
-    inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
+    inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands, performance.now() / 1000);
     lastGapOffered = Boolean(inCab && inCityPlay && flossOffered(cab.reticle, cab.assists.guidance));
     if (inCab && presenting && !calibPending) {
       shell.controls.stickGripPivotCab(stickPivotScratch);
@@ -4505,11 +4530,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
       const inHands = handsActiveIn(routed);
-      if (routed.cardReleasePulse && gazeFlightTarget) {
+      if (routed.cardReleasePulse && gazeFlightTarget && gazeFlightTargetId > 0 && gazeFlightTargetId === gazeFlightId) {
         gazeFlightCommit = gazeFlightTarget;
         gazeFlightTarget = null;
-      } else if (!inputRouter.pinch.isActive) {
+        gazeFlightTargetId = 0;
+      } else if (!inputRouter.pinch.isActive && !inputRouter.pinch.cardReleasePulse) {
         gazeFlightTarget = null;
+        gazeFlightTargetId = 0;
       }
       if (gazeFlightCommit === 'views') {
         finaleStepCtxScratch.xHeld = true;
@@ -4561,8 +4588,16 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       cardReachLeaveTimer.sec = 0;
     }
 
-    // D3: Fingertip & controller-tip direct poke on open overlay cards (shared pokeStep, zero OverlayController edits).
+    // D3 / Sprint 07: Fingertip & controller-tip direct poke with strict per-finger ownership.
+    const overlayCardKey = overlay.isOpen
+      ? `${overlay.mode}:${overlay.settingsTab}:${overlay.pauseConfirmRestart ? 1 : 0}:${overlay.victoryMoreOpen ? 1 : 0}:${overlay.victoryView}`
+      : '';
+    if (overlayCardKey !== lastOverlayCardKey) {
+      resetCardPokeState();
+      lastOverlayCardKey = overlayCardKey;
+    }
     let pokeCardRay: AimRay | null = null;
+    let pokeHoverRay: AimRay | null = null;
     let cardPokeJustPressed = false;
     if (overlay.isOpen && presenting && !presentingAway && !calibPending) {
       const metresPerWorldUnit = 1 / Math.max(1e-4, rig.scale.x);
@@ -4624,43 +4659,75 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         pokeStep(cardPokeRight, null, pokeCardHalfSizeScratch, rawDt, cardPokeResRight);
         resetFingerOwnership(cardPokeOwnRight);
       }
-      const sharedCardPoke = combineTwoHandPoke(cardPokeShared, cardPokeResLeft, cardPokeResRight);
-      const activeRight = (cardPokeResRight.pressed || cardPokeResRight.phase === 'near') && rightHitIdx >= 0;
-      const activeLeft = (cardPokeResLeft.pressed || cardPokeResLeft.phase === 'near') && leftHitIdx >= 0;
-      if (activeRight) {
-        overlayCard.writeNormalRayAt(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y, pokeCardRayScratch);
+      const pressRes = resolveTwoHandCardPoke(
+        cardPokeShared,
+        cardPokeResLeft,
+        cardPokeOwnLeft,
+        leftHitIdx,
+        pokeCardLocalXYLeft.x,
+        pokeCardLocalXYLeft.y,
+        cardPokeResRight,
+        cardPokeOwnRight,
+        rightHitIdx,
+        pokeCardLocalXYRight.x,
+        pokeCardLocalXYRight.y,
+        inputRouter.getPrefs().hand,
+        cardPokePressRes,
+      );
+      if (pressRes.justPressed && pressRes.finger !== 'none') {
+        overlayCard.writeNormalRayAt(pressRes.localX, pressRes.localY, pokeCardRayScratch);
         pokeCardRay = pokeCardRayScratch;
-      } else if (activeLeft) {
-        overlayCard.writeNormalRayAt(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y, pokeCardRayScratch);
-        pokeCardRay = pokeCardRayScratch;
-      }
-      if (sharedCardPoke.justPressed && pokeCardRay) {
         cardPokeJustPressed = true;
-        haptics.pulseUiTap();
-        cockpitSound.tick();
+      } else {
+        const hoverRight = cardPokeResRight.phase === 'near' && rightHitIdx >= 0;
+        const hoverLeft = cardPokeResLeft.phase === 'near' && leftHitIdx >= 0;
+        if (hoverRight) {
+          overlayCard.writeNormalRayAt(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y, pokeCardRayScratch);
+          pokeHoverRay = pokeCardRayScratch;
+        } else if (hoverLeft) {
+          overlayCard.writeNormalRayAt(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y, pokeCardRayScratch);
+          pokeHoverRay = pokeCardRayScratch;
+        }
       }
     } else {
-      resetPokeState(cardPokeLeft);
-      resetPokeState(cardPokeRight);
-      resetFingerOwnership(cardPokeOwnLeft);
-      resetFingerOwnership(cardPokeOwnRight);
-      cardPokeShared.wasHeld = false;
-      cardPokeShared.near = false;
-      cardPokeShared.pressed = false;
-      cardPokeShared.justPressed = false;
-      cardPokeShared.justReleased = false;
+      resetCardPokeState();
     }
 
-    const cardRay = pokeCardRay ?? selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
+    let triggerRay: UiRay | null = null;
+    for (let i = 0; i < routed.rays.length; i++) {
+      if (routed.rays[i].justSelected) {
+        triggerRay = routed.rays[i];
+        break;
+      }
+    }
+    const anyRawTrigger =
+      buttonDown(routed.tool, XR_BUTTON.trigger) ||
+      buttonDown(routed.drive, XR_BUTTON.trigger) ||
+      routed.handSelect;
+    let cardRay: AimRay | null;
+    let cardTriggerLevel: boolean;
+    if (cardPokeJustPressed && pokeCardRay) {
+      cardRay = pokeCardRay;
+      cardTriggerLevel = true;
+    } else if (triggerRay !== null) {
+      cardRay = triggerRay;
+      cardTriggerLevel = true;
+    } else if (routed.triggerEdgeMissingRay) {
+      cardRay = null;
+      cardTriggerLevel = anyRawTrigger;
+    } else if (anyRawTrigger) {
+      // Trigger held without a fresh initiating edge: keep OverlayInputGuard latched unreleased without clicking hover target.
+      cardRay = null;
+      cardTriggerLevel = true;
+    } else {
+      cardRay = pokeHoverRay ?? selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
+      cardTriggerLevel = false;
+    }
     overlayStepLevelsScratch.a = buttonDown(routed.tool, XR_BUTTON.primary);
     overlayStepLevelsScratch.b = buttonDown(routed.tool, XR_BUTTON.secondary);
     overlayStepLevelsScratch.x = buttonDown(routed.drive, XR_BUTTON.primary);
     overlayStepLevelsScratch.y = buttonDown(routed.drive, XR_BUTTON.secondary);
-    overlayStepLevelsScratch.trigger =
-      buttonDown(routed.tool, XR_BUTTON.trigger) ||
-      buttonDown(routed.drive, XR_BUTTON.trigger) ||
-      routed.handSelect ||
-      cardPokeJustPressed;
+    overlayStepLevelsScratch.trigger = cardTriggerLevel;
     overlayStepLevelsScratch.stickY =
       Math.abs(routed.drive?.axes[3] ?? 0) >= Math.abs(routed.tool?.axes[3] ?? 0)
         ? (routed.drive?.axes[3] ?? 0)
@@ -4692,8 +4759,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       homeWorld.guardInput();
       prologueWorld.guardInput();
       tableHandBar.setVisible(false);
-      prevTableHandSelect = false;
-      prevTableHandTipBtn = null;
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
     } else if (prologueWorld.isActive) {
       if (prologueNeedsRecenter && pads.viewer && !life.isAway) {
         prologueWorld.recenter(pads.viewer);
@@ -4745,8 +4812,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prologueStepCtxScratch.rightHand = rightHand;
       prologueOwnsRender = prologueWorld.step(prologueStepCtxScratch);
       tableHandBar.setVisible(false);
-      prevTableHandSelect = false;
-      prevTableHandTipBtn = null;
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
     } else if (homeWorld.isActive) {
       if (homeNeedsRecenter && pads.viewer && !life.isAway) {
         homeWorld.recenter(pads.viewer);
@@ -4776,8 +4843,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         !overlay.isOpen && buttonDown(routed.tool, XR_BUTTON.primary);
       homeOwnsRender = homeWorld.step(homeStepCtxScratch);
       tableHandBar.setVisible(false);
-      prevTableHandSelect = false;
-      prevTableHandTipBtn = null;
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
     } else {
       const showTableHandBar =
         !inCab &&
@@ -4793,31 +4860,32 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));
         }
         let barHover: TableHandButtonId | null = null;
+        let barRayClick: TableHandButtonId | null = null;
         for (let i = 0; i < routed.rays.length; i++) {
-          const hit = tableHandBar.hitTestRay(routed.rays[i]);
+          const r = routed.rays[i];
+          const hit = tableHandBar.hitTestRay(r);
           if (hit) {
-            barHover = hit;
-            break;
+            if (barHover === null) barHover = hit;
+            if (r.justSelected && barRayClick === null) barRayClick = hit;
           }
         }
-        const tipHit =
-          (hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null) ??
-          (hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null);
-        tableHandBar.paint(tipHit ?? barHover);
-        const selRising = routed.handSelect && !prevTableHandSelect;
-        prevTableHandSelect = routed.handSelect;
-        let activate: TableHandButtonId | null = null;
-        if (tipHit && tipHit !== prevTableHandTipBtn) activate = tipHit;
-        else if (selRising && barHover) activate = barHover;
-        prevTableHandTipBtn = tipHit;
+        const tipHitLeft = hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null;
+        const tipHitRight = hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null;
+        const freshTipLeft = tipHitLeft !== null && prevTableHandTipLeft === null ? tipHitLeft : null;
+        const freshTipRight = tipHitRight !== null && prevTableHandTipRight === null ? tipHitRight : null;
+        const tipHover = comfortPrefs.hand === 'left' ? (tipHitLeft ?? tipHitRight) : (tipHitRight ?? tipHitLeft);
+        tableHandBar.paint(tipHover ?? barHover);
+        const activate: TableHandButtonId | null =
+          (comfortPrefs.hand === 'left' ? (freshTipLeft ?? freshTipRight) : (freshTipRight ?? freshTipLeft)) ??
+          barRayClick;
+        prevTableHandTipLeft = tipHitLeft;
+        prevTableHandTipRight = tipHitRight;
         if (activate === 'pause') {
-          haptics.pulseUiTap();
-          cockpitSound.tick();
           overlay.openPause(0.25, true);
         } else if (activate === 'cab') {
-          haptics.pulseUiTap();
-          cockpitSound.tick();
           if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
+            haptics.pulseUiTap();
+            cockpitSound.tick();
             input.holdUntilNeutral();
             inputRouter.releaseLatches();
             gestures.reset();
@@ -4825,8 +4893,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           }
         }
       } else {
-        prevTableHandSelect = false;
-        prevTableHandTipBtn = null;
+        prevTableHandTipLeft = null;
+        prevTableHandTipRight = null;
       }
     }
 

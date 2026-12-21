@@ -43,6 +43,8 @@ export interface UiRay {
   origin: Vec3;
   direction: Vec3;
   selecting: boolean;
+  /** Sprint 07: True only on the rising frame of this specific source's trigger, pinch, or card release pulse. */
+  justSelected: boolean;
 }
 
 export interface GripPose {
@@ -101,6 +103,8 @@ export interface RoutedInput {
   handSelect: boolean;
   /** True for one frame when a transient-pointer (look-and-pinch) confirmed card pinch releases. */
   cardReleasePulse: boolean;
+  /** Sprint 07: True when a trigger/pinch rising edge arrived without an emitted ray for its initiating source. */
+  triggerEdgeMissingRay: boolean;
   /** D4: Virtual stick/lever grab state, notch flags, and separate cab-frame glove poses (pooled). */
   readonly grab: RoutedGrabState;
 }
@@ -685,6 +689,13 @@ export class PinchGesture {
     this.brush = true;
   }
 
+  expire(nowSec: number): void {
+    this.expireRay(nowSec);
+    if (!this.rayValid && this.primary === null) {
+      this.cardReleasePulse = false;
+    }
+  }
+
   consumePulses(): void {
     const hadPulse = this.flossPulse || this.cardReleasePulse;
     this.flossPulse = false;
@@ -731,6 +742,7 @@ export class InputRouter {
     origin: { x: 0, y: 0, z: 0 },
     direction: { x: 0, y: 0, z: -1 },
     selecting: false,
+    justSelected: false,
   }));
   private readonly activeRays: UiRay[] = [];
   private readonly gripsOut: { drive: GripPose | null; tool: GripPose | null } = {
@@ -766,6 +778,7 @@ export class InputRouter {
     hands: this.handsOut,
     handSelect: false,
     cardReleasePulse: false,
+    triggerEdgeMissingRay: false,
     grab: this.grabOut,
   };
 
@@ -773,6 +786,7 @@ export class InputRouter {
   private readonly oneHandedState: OneHandedState = createOneHandedState();
   private lastOneHandedSource: RouterInputSourceLike | null = null;
   private frameDt = 0;
+  private sampleNowSec: number | null = null;
   private inCityPlay = true;
   private readonly headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private hasHeadRef = false;
@@ -849,8 +863,9 @@ export class InputRouter {
   }
 
   /** Sets per-frame timing, city-play context, and optional head pose in XR ref metres before calling `sample(...)`. */
-  beginFrame(dt: number, inCityPlay: boolean, headRef?: Readonly<Vec3> | null): void {
+  beginFrame(dt: number, inCityPlay: boolean, headRef?: Readonly<Vec3> | null, nowSec?: number): void {
     this.frameDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this.sampleNowSec = typeof nowSec === 'number' && Number.isFinite(nowSec) ? nowSec : null;
     this.inCityPlay = inCityPlay;
     if (headRef) {
       this.headRefScratch.x = headRef.x;
@@ -955,6 +970,7 @@ export class InputRouter {
       r.direction.x = r.direction.y = 0;
       r.direction.z = -1;
       r.selecting = false;
+      r.justSelected = false;
     }
     this.driveGrip.refMatrix.fill(0);
     this.toolGrip.refMatrix.fill(0);
@@ -982,6 +998,7 @@ export class InputRouter {
     this.out.soloHand = null;
     this.out.handSelect = false;
     this.out.cardReleasePulse = false;
+    this.out.triggerEdgeMissingRay = false;
     this.handsOut.left.justReturned = false;
     this.handsOut.right.justReturned = false;
     this.grabOut.stickHeld = false;
@@ -1291,6 +1308,7 @@ export class InputRouter {
     pose: ArrayLike<number> | null,
     rigWorld: Mat4,
     selecting: boolean,
+    justSelected = false,
   ): UiRay | null {
     const poolIdx = this.activeRays.length;
     if (!rec || !pose || poolIdx >= MAX_UI_RAYS) return null;
@@ -1300,6 +1318,7 @@ export class InputRouter {
     writeWorldOrigin(rigWorld, pose, slot.origin);
     writeWorldAxis(rigWorld, -pose[8], -pose[9], -pose[10], slot.direction);
     slot.selecting = selecting;
+    slot.justSelected = justSelected;
     this.activeRays.push(slot);
     return slot;
   }
@@ -1374,7 +1393,11 @@ export class InputRouter {
     rigWorld: Mat4,
   ): RoutedInput {
     this.clear();
-    if (!sources) return this.out;
+    if (this.sampleNowSec !== null) this.pinch.expire(this.sampleNowSec);
+    if (!sources) {
+      this.pinch.consumePulses();
+      return this.out;
+    }
 
     this.candLeft = null;
     this.candLeftPose = null;
@@ -1484,11 +1507,14 @@ export class InputRouter {
           slot.direction.y = this.pinch.activeRayDirection.y;
           slot.direction.z = this.pinch.activeRayDirection.z;
           slot.selecting = this.pinch.isActive;
+          slot.justSelected = this.pinch.cardReleasePulse;
           this.activeRays.push(slot);
           this.currentToolRay = slot;
         } else if (transSource && transPose) {
           const tRec = this.getOrUpdateRecord(transSource, 'right', this.pinch.isActive);
-          this.currentToolRay = this.emitRaySlot('none', tRec, transPose, rigWorld, this.pinch.isActive);
+          this.currentToolRay = this.emitRaySlot('none', tRec, transPose, rigWorld, this.pinch.isActive, false);
+        } else if (this.pinch.cardReleasePulse) {
+          this.out.triggerEdgeMissingRay = true;
         }
         // Populate pooled pads ONLY while a pinch gesture is active or firing a release pulse.
         const anyDrive = this.pinch.stickX !== 0 || this.pinch.stickY !== 0;
@@ -1507,22 +1533,30 @@ export class InputRouter {
           this.out.tool = this.toolPad;
           this.out.handSelect = this.pinch.cardReleasePulse;
           this.out.cardReleasePulse = this.pinch.cardReleasePulse;
-          this.pinch.consumePulses();
         }
+        this.pinch.consumePulses();
         return this.out;
       }
+      // Sprint 07: Always consume any masked gaze card/gap pulse when a tracked hand wins this frame.
+      this.pinch.consumePulses();
+      if ((leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
+        this.out.triggerEdgeMissingRay = true;
+      }
       if (this.leadHand === 'left') {
-        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         this.currentToolRay = leftIsTool ? leftRay : rightRay;
       } else {
-        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
+        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         this.currentToolRay = leftIsTool ? leftRay : rightRay;
       }
       this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, false);
       return this.out;
     }
+
+    // Sprint 07: Always consume any masked gaze card/gap pulse when a controller wins this frame.
+    this.pinch.consumePulses();
 
     const leftPresent = Boolean(leftSource && leftSource.gamepad);
     const rightPresent = Boolean(rightSource && rightSource.gamepad);
@@ -1560,11 +1594,14 @@ export class InputRouter {
         mapOneHanded(null, this.oneHandedState, this.frameDt, this.inCityPlay, this.drivePad, this.toolPad);
         this.lastOneHandedSource = null;
         if (this.leadHand === 'left') {
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         } else {
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+        }
+        if ((leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
+          this.out.triggerEdgeMissingRay = true;
         }
         this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, true);
         return this.out;
@@ -1608,19 +1645,22 @@ export class InputRouter {
       else if (driveHandEdge) this.leadHand = leftIsTool ? 'right' : 'left';
       else if (!leftHandRec && !rightHandRec) this.leadHand = activeHand;
 
+      if ((activeEdge && !activeRayPose) || (leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
+        this.out.triggerEdgeMissingRay = true;
+      }
       if (this.leadHand === activeHand) {
-        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
-        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
       } else {
         if (this.leadHand === 'left') {
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         } else {
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         }
       }
       const activeSqueeze = buttonDown(activeSource.gamepad, XR_BUTTON.squeeze);
@@ -1707,22 +1747,33 @@ export class InputRouter {
     const leadHandRec = this.leadHand === 'left' ? leftHandRec : rightHandRec;
     const leadHandPose = this.leadHand === 'left' ? leftHandRayPose : rightHandRayPose;
     const leadHandSel = this.leadHand === 'left' ? leftHandSelecting : rightHandSelecting;
+    const leadHandEdge = this.leadHand === 'left' ? leftHandEdge : rightHandEdge;
     const otherSide: 'left' | 'right' = this.leadHand === 'left' ? 'right' : 'left';
     const otherHandRec = otherSide === 'left' ? leftHandRec : rightHandRec;
     const otherHandPose = otherSide === 'left' ? leftHandRayPose : rightHandRayPose;
     const otherHandSel = otherSide === 'left' ? leftHandSelecting : rightHandSelecting;
+    const otherHandEdge = otherSide === 'left' ? leftHandEdge : rightHandEdge;
+
+    if (
+      (driveEdge && !driveRayPose) ||
+      (toolEdge && !toolRayPose) ||
+      (leftHandEdge && !leftHandRayPose) ||
+      (rightHandEdge && !rightHandRayPose)
+    ) {
+      this.out.triggerEdgeMissingRay = true;
+    }
 
     if (this.leadHand === driveHand) {
-      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
-      this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel);
-      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
-      const otherHandRay = this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge);
+      this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel, leadHandEdge);
+      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge);
+      const otherHandRay = this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel, otherHandEdge);
       this.currentToolRay = toolCtrlRay ?? (otherSide === toolHand ? otherHandRay : null);
     } else {
-      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
-      const leadHandRay = this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel);
-      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
-      this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel);
+      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge);
+      const leadHandRay = this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel, leadHandEdge);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge);
+      this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel, otherHandEdge);
       this.currentToolRay = toolCtrlRay ?? (this.leadHand === toolHand ? leadHandRay : null);
     }
 
