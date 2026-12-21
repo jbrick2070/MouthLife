@@ -17,6 +17,187 @@ final class SaveIntegrityTests: XCTestCase {
         func removeValue(forKey key: String) { backing.removeValue(forKey: key) }
     }
 
+    private var fullWatchBrush: WatchBrushRecord {
+        WatchBrushRecord(
+            sessionId: "receipt-a", brushedSec: 120, floss: .timed, rinse: .notOffered,
+            rinseOffered: false, completedAt: Date(timeIntervalSince1970: Double(t0) / 1000)
+        )
+    }
+
+    func testWatchReceiptWithheldWhenNewerSaveIsReadOnly() throws {
+        let raw = #"{"schemaVersion":3,"fluorideIons":123}"#
+        let storage = InMemorySaveStorage(initialValues: [SaveSystem.storageKey: raw])
+        let system = SaveSystem(bus: EventBus(), storage: storage)
+        let before = system.load(nowEpochMs: t0)
+        XCTAssertTrue(system.isPersistenceSuspended)
+        var ledger = WatchImportLedger()
+        let brush = fullWatchBrush
+        let ack = ledger.apply(brush, to: system, now: brush.completedAt) { _ in true }
+        XCTAssertNil(ack)
+        XCTAssertNil(ledger.ack(for: brush.sessionId))
+        XCTAssertEqual(storage.readString(forKey: SaveSystem.storageKey), raw)
+        XCTAssertEqual(system.getSave(), before)
+    }
+
+    func testWatchReceiptRetriesDroppedRewardAfterRelaunchExactlyOnce() throws {
+        let storage = InterruptibleSaveStorage()
+        let bus = EventBus()
+        let system = SaveSystem(bus: bus, storage: storage)
+        let before = system.load(nowEpochMs: t0)
+        let brush = fullWatchBrush
+        var ledger = WatchImportLedger()
+        var bytes: Data?
+        var completions = 0
+        _ = bus.subscribe { event in
+            if case .pacerComplete = event { completions += 1 }
+        }
+
+        storage.discardWrites = true
+        let first = ledger.apply(brush, to: system, now: brush.completedAt) { book in
+            bytes = try? JSONEncoder().encode(book)
+            return bytes != nil
+        }
+        XCTAssertNil(first)
+        XCTAssertEqual(system.getSave(), before)
+        XCTAssertEqual(completions, 0)
+        storage.discardWrites = false
+        let restarted = SaveSystem(bus: bus, storage: storage)
+        _ = restarted.load(nowEpochMs: t0)
+        var retry = try JSONDecoder().decode(WatchImportLedger.self, from: XCTUnwrap(bytes))
+        XCTAssertNil(retry.ack(for: brush.sessionId))
+        XCTAssertEqual(retry.pending?[brush.sessionId]?.exact, true)
+        let ack = try XCTUnwrap(retry.apply(brush, to: restarted, now: brush.completedAt, persist: { _ in true }))
+        XCTAssertEqual(ack.ionsAwarded, 100)
+        XCTAssertTrue(ack.stampAwarded)
+        XCTAssertEqual(retry.apply(brush, to: restarted, now: brush.completedAt, persist: { _ in true }), ack)
+        XCTAssertEqual(completions, 1)
+        let final = SaveSystem(bus: EventBus(), storage: storage).load(nowEpochMs: t0)
+        XCTAssertEqual(final.fluorideIons, before.fluorideIons + 100)
+        XCTAssertEqual(final.totalBrushStamps, before.totalBrushStamps + 1)
+        XCTAssertEqual(final.localPaidWatchSessions, [brush.sessionId])
+    }
+
+    func testWatchReceiptRequiresPersistedReservationBeforePayment() {
+        let storage = InMemorySaveStorage()
+        let system = SaveSystem(bus: EventBus(), storage: storage)
+        let before = system.load(nowEpochMs: t0)
+        let bytes = storage.snapshot()
+        let brush = fullWatchBrush
+        var ledger = WatchImportLedger()
+        let answer = ledger.apply(brush, to: system, now: brush.completedAt) { candidate in
+            XCTAssertNotNil(candidate.pending?[brush.sessionId])
+            XCTAssertNil(candidate.ack(for: brush.sessionId))
+            return false
+        }
+        XCTAssertNil(answer)
+        XCTAssertNil(ledger.pending)
+        XCTAssertNil(ledger.ack(for: brush.sessionId))
+        XCTAssertEqual(system.getSave(), before)
+        XCTAssertEqual(storage.snapshot(), bytes)
+        XCTAssertEqual(ledger.apply(brush, to: system, now: brush.completedAt, persist: { _ in true })?.ionsAwarded, 100)
+    }
+
+    func testWatchReceiptRetriesFinalLedgerWriteWithoutPayingAgain() throws {
+        let storage = InMemorySaveStorage()
+        let bus = EventBus()
+        let system = SaveSystem(bus: bus, storage: storage)
+        let before = system.load(nowEpochMs: t0)
+        let brush = fullWatchBrush
+        var ledger = WatchImportLedger()
+        var bytes: Data?
+        var completions = 0
+        _ = bus.subscribe { event in
+            if case .pacerComplete = event { completions += 1 }
+        }
+
+        // Drop the final answer twice. Each delivery must leave the original reservation usable.
+        for _ in 0..<2 {
+            let answer = ledger.apply(brush, to: system, now: brush.completedAt) { candidate in
+                guard candidate.ack(for: brush.sessionId) == nil else { return false }
+                bytes = try? JSONEncoder().encode(candidate)
+                return bytes != nil
+            }
+            XCTAssertNil(answer)
+            XCTAssertNil(ledger.ack(for: brush.sessionId))
+            XCTAssertEqual(ledger.pending?[brush.sessionId]?.ack.ionsAwarded, 100)
+            XCTAssertEqual(system.getSave().fluorideIons, before.fluorideIons + 100)
+        }
+
+        let reopened = SaveSystem(bus: bus, storage: storage)
+        _ = reopened.load(nowEpochMs: t0)
+        let paid = storage.snapshot()
+        var restored = try JSONDecoder().decode(WatchImportLedger.self, from: XCTUnwrap(bytes))
+        let ack = try XCTUnwrap(restored.apply(brush, to: reopened, now: brush.completedAt) { candidate in
+            XCTAssertNil(candidate.pending)
+            XCTAssertEqual(candidate.ack(for: brush.sessionId)?.ionsAwarded, 100)
+            bytes = try? JSONEncoder().encode(candidate)
+            return bytes != nil
+        })
+        var delivered = try JSONDecoder().decode(WatchImportLedger.self, from: XCTUnwrap(bytes))
+        let duplicate = delivered.apply(brush, to: reopened, now: brush.completedAt) { _ in
+            XCTFail("A known answer should not write the ledger again")
+            return false
+        }
+        XCTAssertEqual(duplicate, ack)
+        XCTAssertEqual(ack.ionsAwarded, 100)
+        XCTAssertEqual(completions, 1)
+        XCTAssertEqual(storage.snapshot(), paid)
+    }
+
+    func testWatchReceiptNeverInventsAnAnswerForAPaidIdWithMissingLedger() {
+        let system = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+        _ = system.load(nowEpochMs: t0)
+        let brush = fullWatchBrush
+        var original = WatchImportLedger()
+        XCTAssertNotNil(original.apply(brush, to: system, now: brush.completedAt, persist: { _ in true }))
+        let paid = system.getSave()
+        var missing = WatchImportLedger()
+        for _ in 0..<2 {
+            let ack = missing.apply(brush, to: system, now: brush.completedAt) { _ in
+                XCTFail("A marker alone cannot reconstruct the original answer")
+                return false
+            }
+            XCTAssertNil(ack)
+            XCTAssertEqual(system.getSave(), paid)
+        }
+    }
+
+    func testMissingWatchAnswerDoesNotBlockANewerBrushInTheOutbox() throws {
+        let older = fullWatchBrush
+        let now = older.completedAt.addingTimeInterval(3600)
+        let newer = WatchBrushRecord(
+            sessionId: "receipt-b", brushedSec: 120, floss: .timed, rinse: .notOffered,
+            rinseOffered: false, completedAt: now
+        )
+        let storage = InMemorySaveStorage()
+        let system = SaveSystem(bus: EventBus(), storage: storage)
+        _ = system.load(nowEpochMs: t0)
+        var original = WatchImportLedger()
+        XCTAssertNotNil(original.apply(older, to: system, now: older.completedAt, persist: { _ in true }))
+        let paid = system.getSave()
+
+        // The phone lost the ledger and the watch still has both brushes. Each transfer
+        // is independent, so a missing answer must leave only that session queued.
+        var watch = WatchSession()
+        _ = watch.handle(.loaded(settings: nil, outbox: [older, newer], checkpoint: nil, savedAt: nil), now: now)
+        XCTAssertEqual(watch.handle(.companion(installed: true), now: now), [.flushOutbox])
+        var ledger = WatchImportLedger()
+        for brush in watch.outbox {
+            if let ack = ledger.apply(brush, to: system, now: now, persist: { _ in true }) {
+                _ = watch.handle(.ack(ack), now: now)
+            }
+        }
+        XCTAssertEqual(watch.outbox, [older])
+        let answer = try XCTUnwrap(ledger.ack(for: newer.sessionId))
+        XCTAssertEqual(answer.ionsAwarded, 100)
+        XCTAssertNil(ledger.apply(older, to: system, now: now, persist: { _ in true }))
+        XCTAssertEqual(ledger.apply(newer, to: system, now: now, persist: { _ in true }), answer)
+        let final = SaveSystem(bus: EventBus(), storage: storage).load(nowEpochMs: t0 + 3_600_000)
+        XCTAssertEqual(final.fluorideIons, paid.fluorideIons + 100)
+        XCTAssertEqual(final.totalBrushStamps, paid.totalBrushStamps + 1)
+        XCTAssertEqual(final.localPaidWatchSessions, [older.sessionId, newer.sessionId])
+    }
+
     func testLocalBrushCanRetryFailedWriteAndCannotPayTwiceAfterRestart() throws {
         let storage = InterruptibleSaveStorage()
         let system = SaveSystem(bus: EventBus(), storage: storage)
@@ -383,7 +564,7 @@ final class SaveIntegrityTests: XCTestCase {
             try json(of: SaveSystem.encodeSaveToSyncCode(without)) as NSDictionary
         )
 
-        sys.recordBrushAlongCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "a")
+        sys.recordWatchBrushCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "a")
         XCTAssertEqual(sys.getSave().localPaidWatchSessions, ["a"])
         let code = sys.exportSyncCode()
         var stripped = sys.getSave()
@@ -400,7 +581,7 @@ final class SaveIntegrityTests: XCTestCase {
         _ = sys.load(nowEpochMs: t0)
         let when = Date(timeIntervalSince1970: Double(t0) / 1000)
         let before = sys.getSave().fluorideIons
-        let outcome = sys.recordBrushAlongCompletion(withFlossBonus: false, date: when, paidSessionId: "a")
+        let outcome = try XCTUnwrap(sys.recordWatchBrushCompletion(withFlossBonus: false, date: when, paidSessionId: "a"))
         // One write holds both the reward and the marker.
         let raw = try XCTUnwrap(storage.readString(forKey: SaveSystem.storageKey))
         let stored = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
@@ -418,7 +599,7 @@ final class SaveIntegrityTests: XCTestCase {
         let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
         _ = sys.load(nowEpochMs: t0)
         let when = Date(timeIntervalSince1970: Double(t0) / 1000)
-        for i in 0..<60 { sys.recordBrushAlongCompletion(withFlossBonus: false, date: when, paidSessionId: "s\(i)") }
+        for i in 0..<60 { sys.recordWatchBrushCompletion(withFlossBonus: false, date: when, paidSessionId: "s\(i)") }
         XCTAssertEqual(sys.getSave().localPaidWatchSessions, (10..<60).map { "s\($0)" })
         let read = SaveSystem.migrateSave(
             jsonObject: ["schemaVersion": 2, "localPaidWatchSessions": (0..<60).map { "s\($0)" }],
@@ -430,7 +611,7 @@ final class SaveIntegrityTests: XCTestCase {
     func testImportAndCloudReconcileKeepThisDevicesPaidWatchSessions() throws {
         let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
         _ = sys.load(nowEpochMs: t0)
-        sys.recordBrushAlongCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "mine")
+        sys.recordWatchBrushCompletion(withFlossBonus: false, date: Date(timeIntervalSince1970: Double(t0) / 1000), paidSessionId: "mine")
 
         // A code crafted to carry another list, newer than this save.
         var other = SaveSystem.createDefaultSave(nowEpochMs: t0 + 10_000)

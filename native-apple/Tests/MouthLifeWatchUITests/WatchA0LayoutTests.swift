@@ -440,10 +440,30 @@ final class WatchA0LayoutTests: XCTestCase {
                 let img = try XCTUnwrap(image(onScreen(face, label, size: size, wholeScreen: false), size: size))
                 save(img, "rinse-\(name)-\(label)")
             }
+            // Render both outcomes to the same explicit 8-bit sRGB bitmap format. In separate
+            // default snapshots macOS can round the white smile's antialiased edges differently.
+            let scale: CGFloat = 2
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let bitmap = try XCTUnwrap(CGContext(
+                data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            bitmap.scaleBy(x: scale, y: scale)
             func renderDone(_ ritual: WatchRitual, dimmed: Bool) throws -> CGImage {
                 let state = WatchFaceState(ritual: ritual, dimmed: dimmed)
                 let view = WatchDoneFace(state: state, onClose: {}, scrollable: false)
-                return try XCTUnwrap(image(onScreen(view, label, size: size, wholeScreen: true), size: size))
+                let face = onScreen(view, label, size: size, wholeScreen: true)
+                    .frame(width: size.width, height: size.height)
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.dynamicTypeSize, .large)
+                let renderer = ImageRenderer(content: face)
+                renderer.scale = scale
+                bitmap.clear(CGRect(origin: .zero, size: size))
+                bitmap.saveGState()
+                renderer.render(rasterizationScale: scale) { _, draw in draw(bitmap) }
+                bitmap.restoreGState()
+                return try XCTUnwrap(bitmap.makeImage())
             }
             let result = try renderDone(timed, dimmed: false)
             save(result, "rinse-finish-\(label)")

@@ -442,7 +442,7 @@ final class WatchRitualTests: XCTestCase {
         XCTAssertEqual(WatchPhoneSettings(dictionary: settings.dictionary), settings)
     }
 
-    func testThePhonePaysEachWatchBrushOnceWithTheSameFairRules() {
+    func testThePhonePaysEachWatchBrushOnceWithTheSameFairRules() throws {
         let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
         _ = sys.load(nowEpochMs: 1_800_000_000_000)
         var ledger = WatchImportLedger()
@@ -451,21 +451,21 @@ final class WatchRitualTests: XCTestCase {
         _ = r.start()
         _ = run(&r, seconds: 45)
         let rec = r.record!
-        let first = ledger.apply(rec, to: sys, now: t0.addingTimeInterval(60))
+        let first = try XCTUnwrap(ledger.apply(rec, to: sys, now: t0.addingTimeInterval(60), persist: { _ in true }))
         // with the rinse step off, a full brush and floss pay what floss and rinse would
         XCTAssertEqual(first.ionsAwarded, 100)
         XCTAssertTrue(first.stampAwarded)
         let ions = sys.getSave().fluorideIons
         let stamps = sys.getSave().totalBrushStamps
         // delivered twice (a lost answer): the same answer, nothing paid again
-        XCTAssertEqual(ledger.apply(rec, to: sys, now: t0.addingTimeInterval(120)), first)
+        XCTAssertEqual(ledger.apply(rec, to: sys, now: t0.addingTimeInterval(120), persist: { _ in true }), first)
         XCTAssertEqual(sys.getSave().fluorideIons, ions)
         XCTAssertEqual(sys.getSave().totalBrushStamps, stamps)
         // an early tap-through from the watch earns the good-try tip
         var early = WatchRitual(startedAt: t0, includeRinse: false)
         _ = run(&early, seconds: 30)
         _ = early.end(now: t0)
-        let tip = ledger.apply(early.record!, to: sys, now: t0.addingTimeInterval(180))
+        let tip = try XCTUnwrap(ledger.apply(early.record!, to: sys, now: t0.addingTimeInterval(180), persist: { _ in true }))
         XCTAssertEqual(tip.ionsAwarded, 5)
         XCTAssertFalse(tip.stampAwarded)
     }
@@ -479,14 +479,17 @@ final class WatchRitualTests: XCTestCase {
         // rinsed on a watch still on an old "rinse on" setting, floss skipped
         let rec = WatchBrushRecord(sessionId: "a", brushedSec: 120, floss: .skipped, rinse: .timed, rinseOffered: true, completedAt: t0)
         var allowed = WatchImportLedger()
-        XCTAssertEqual(allowed.apply(rec, to: fresh(), now: t0).ionsAwarded, 75)
+        XCTAssertEqual(allowed.apply(rec, to: fresh(), now: t0, persist: { _ in true })?.ionsAwarded, 75)
         var notAllowed = WatchImportLedger()
-        XCTAssertEqual(notAllowed.apply(rec, to: fresh(), now: t0, rinseAllowed: false).ionsAwarded, 50)
+        XCTAssertEqual(notAllowed.apply(rec, to: fresh(), now: t0, rinseAllowed: false, persist: { _ in true })?.ionsAwarded, 50)
         // the ledger is saved with the payment pending before the reward is paid, and again after
         var saved: [WatchImportLedger] = []
         var ledger = WatchImportLedger()
         let paidSys = fresh()
-        let ack = ledger.apply(rec, to: paidSys, now: t0) { saved.append($0) }
+        let ack = try XCTUnwrap(ledger.apply(rec, to: paidSys, now: t0) {
+            saved.append($0)
+            return true
+        })
         XCTAssertEqual(saved.count, 2)
         XCTAssertNil(saved.first?.ack(for: "a"))
         XCTAssertEqual(saved.first?.pending?["a"]?.ack, ack)
@@ -498,29 +501,29 @@ final class WatchRitualTests: XCTestCase {
         var stoppedBeforePaying = saved[0]
         let unpaid = fresh()
         let before = unpaid.getSave().fluorideIons
-        let resent = stoppedBeforePaying.apply(rec, to: unpaid, now: t0)
+        let resent = try XCTUnwrap(stoppedBeforePaying.apply(rec, to: unpaid, now: t0, persist: { _ in true }))
         XCTAssertEqual(resent, ack)
         XCTAssertEqual(unpaid.getSave().fluorideIons, before + 75)
-        XCTAssertEqual(stoppedBeforePaying.apply(rec, to: unpaid, now: t0), ack)
+        XCTAssertEqual(stoppedBeforePaying.apply(rec, to: unpaid, now: t0, persist: { _ in true }), ack)
         XCTAssertEqual(unpaid.getSave().fluorideIons, before + 75)
 
         // The app stopped after paying but before storing the answer: the reward is not paid again,
         // and the watch gets the real answer, not a zero.
         var stoppedAfterPaying = saved[0]
         let paidOnce = paidSys.getSave().fluorideIons
-        XCTAssertEqual(stoppedAfterPaying.apply(rec, to: paidSys, now: t0), ack)
+        XCTAssertEqual(stoppedAfterPaying.apply(rec, to: paidSys, now: t0, persist: { _ in true }), ack)
         XCTAssertEqual(paidSys.getSave().fluorideIons, paidOnce)
 
         // A legitimately capped brush answers zero once and stays zero.
         let capped = fresh()
         for i in 0..<5 {
             var l = WatchImportLedger()
-            _ = l.apply(WatchBrushRecord(sessionId: "c\(i)", brushedSec: 120, floss: .skipped, rinse: .skipped, rinseOffered: false, completedAt: t0), to: capped, now: t0)
+            XCTAssertNotNil(l.apply(WatchBrushRecord(sessionId: "c\(i)", brushedSec: 120, floss: .skipped, rinse: .skipped, rinseOffered: false, completedAt: t0), to: capped, now: t0, persist: { _ in true }))
         }
         var cappedLedger = WatchImportLedger()
-        let zero = cappedLedger.apply(WatchBrushRecord(sessionId: "z", brushedSec: 120, floss: .skipped, rinse: .skipped, rinseOffered: false, completedAt: t0), to: capped, now: t0)
+        let zero = try XCTUnwrap(cappedLedger.apply(WatchBrushRecord(sessionId: "z", brushedSec: 120, floss: .skipped, rinse: .skipped, rinseOffered: false, completedAt: t0), to: capped, now: t0, persist: { _ in true }))
         XCTAssertEqual(zero.ionsAwarded, 0)
-        XCTAssertEqual(cappedLedger.apply(WatchBrushRecord(sessionId: "z", brushedSec: 120, floss: .skipped, rinse: .skipped, rinseOffered: false, completedAt: t0), to: capped, now: t0), zero)
+        XCTAssertEqual(cappedLedger.apply(WatchBrushRecord(sessionId: "z", brushedSec: 120, floss: .skipped, rinse: .skipped, rinseOffered: false, completedAt: t0), to: capped, now: t0, persist: { _ in true }), zero)
 
         // A ledger saved by an earlier build (no pending payments) still reads.
         let legacy = Data(#"{"acks":{"old":{"sessionId":"old","ionsAwarded":0,"stampAwarded":false,"fullReward":false}},"order":["old"]}"#.utf8)
@@ -536,10 +539,10 @@ final class WatchRitualTests: XCTestCase {
         let phoneReward = phoneFirst.recordBrushAlongCompletion(withFlossBonus: false, date: t0).ionsAwarded
         XCTAssertGreaterThan(phoneReward, 0)
         let afterPhone = phoneFirst.getSave().fluorideIons
-        let resentAfterPhone = stoppedThenPhoneBrush.apply(rec, to: phoneFirst, now: t0)
+        let resentAfterPhone = try XCTUnwrap(stoppedThenPhoneBrush.apply(rec, to: phoneFirst, now: t0, persist: { _ in true }))
         XCTAssertEqual(phoneFirst.getSave().fluorideIons, start + phoneReward + 75)
         XCTAssertEqual(resentAfterPhone.ionsAwarded, phoneFirst.getSave().fluorideIons - afterPhone)
-        XCTAssertEqual(stoppedThenPhoneBrush.apply(rec, to: phoneFirst, now: t0), resentAfterPhone)
+        XCTAssertEqual(stoppedThenPhoneBrush.apply(rec, to: phoneFirst, now: t0, persist: { _ in true }), resentAfterPhone)
         XCTAssertEqual(phoneFirst.getSave().fluorideIons, start + phoneReward + 75)
 
         // (b) A was paid, the answer was lost, another brush was paid on the same day, then A came
@@ -547,10 +550,10 @@ final class WatchRitualTests: XCTestCase {
         var paidThenPhoneBrush = saved[0]
         let paidTwice = fresh()
         var payer = WatchImportLedger()
-        _ = payer.apply(rec, to: paidTwice, now: t0)
+        XCTAssertNotNil(payer.apply(rec, to: paidTwice, now: t0, persist: { _ in true }))
         _ = paidTwice.recordBrushAlongCompletion(withFlossBonus: false, date: t0)
         let settled = paidTwice.getSave().fluorideIons
-        XCTAssertEqual(paidThenPhoneBrush.apply(rec, to: paidTwice, now: t0), ack)
+        XCTAssertEqual(paidThenPhoneBrush.apply(rec, to: paidTwice, now: t0, persist: { _ in true }), ack)
         XCTAssertEqual(paidTwice.getSave().fluorideIons, settled)
 
         // (d) A pending payment stored by an earlier build (no exact marker) still uses the slots:
@@ -567,13 +570,13 @@ final class WatchRitualTests: XCTestCase {
         var legacyUnmoved = try legacyPending()
         let legacyUnpaid = fresh()
         let legacyStart = legacyUnpaid.getSave().fluorideIons
-        XCTAssertEqual(legacyUnmoved.apply(rec, to: legacyUnpaid, now: t0), ack)
+        XCTAssertEqual(legacyUnmoved.apply(rec, to: legacyUnpaid, now: t0, persist: { _ in true }), ack)
         XCTAssertEqual(legacyUnpaid.getSave().fluorideIons, legacyStart + 75)
         var legacyMoved = try legacyPending()
         let legacyMovedSys = fresh()
         _ = legacyMovedSys.recordBrushAlongCompletion(withFlossBonus: false, date: t0)
         let legacyMovedIons = legacyMovedSys.getSave().fluorideIons
-        XCTAssertEqual(legacyMoved.apply(rec, to: legacyMovedSys, now: t0), ack)
+        XCTAssertEqual(legacyMoved.apply(rec, to: legacyMovedSys, now: t0, persist: { _ in true }), ack)
         XCTAssertEqual(legacyMovedSys.getSave().fluorideIons, legacyMovedIons)
     }
 

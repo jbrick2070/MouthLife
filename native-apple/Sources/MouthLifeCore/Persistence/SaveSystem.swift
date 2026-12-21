@@ -1042,15 +1042,32 @@ public final class SaveSystem {
         rinseStepOff: Bool = false,
         date: Date = Date(),
         rewardDay: Date? = nil,
-        calendar: Calendar = .current,
-        paidSessionId: String? = nil
+        calendar: Calendar = .current
     ) -> PacerRewardOutcome {
-        // This path keeps its historical behavior for existing callers, including Watch imports.
         completeBrush(
             withFlossBonus: withFlossBonus, withMouthwashBonus: withMouthwashBonus,
             fullBrush: fullBrush, rinseStepOff: rinseStepOff, date: date, rewardDay: rewardDay,
-            calendar: calendar, paidWatchSessionId: paidSessionId, localSessionId: nil
+            calendar: calendar, paidWatchSessionId: nil, localSessionId: nil
         ).outcome
+    }
+
+    /// The pending ledger entry owns the answer. Only commit the reward if its marker
+    /// can be read back in that same write. A retry of a paid ID must recover its answer
+    /// from the ledger, never calculate another reward for it.
+    @discardableResult
+    func recordWatchBrushCompletion(
+        withFlossBonus: Bool, withMouthwashBonus: Bool = false, fullBrush: Bool = true,
+        rinseStepOff: Bool = false, date: Date, rewardDay: Date? = nil, paidSessionId: String
+    ) -> PacerRewardOutcome? {
+        guard !isPersistenceSuspended, currentSave.localPaidWatchSessions?.contains(paidSessionId) != true else {
+            return nil
+        }
+        let result = completeBrush(
+            withFlossBonus: withFlossBonus, withMouthwashBonus: withMouthwashBonus,
+            fullBrush: fullBrush, rinseStepOff: rinseStepOff, date: date, rewardDay: rewardDay,
+            calendar: .current, paidWatchSessionId: paidSessionId, localSessionId: nil
+        )
+        return result.committed ? result.outcome : nil
     }
 
     public enum LocalBrushCommit {
@@ -1098,7 +1115,8 @@ public final class SaveSystem {
         }
         if let localSessionId { next.lastLocalBrushSessionId = localSessionId }
         let nowMs = Int64((date.timeIntervalSince1970 * 1000.0).rounded())
-        guard storeSave(next, nowEpochMs: nowMs, requireWrite: localSessionId != nil) else {
+        let verifyReceipt = localSessionId != nil || paidWatchSessionId != nil
+        guard storeSave(next, nowEpochMs: nowMs, requireWrite: verifyReceipt) else {
             return (outcome, false)
         }
         bus.emit(.companionUpdated(state: currentSave.companion))

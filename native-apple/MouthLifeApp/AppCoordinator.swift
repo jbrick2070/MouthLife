@@ -796,9 +796,10 @@ public final class AppCoordinator {
     /// the same fair rules as a brush here, credited to the day it was brushed.
     func importWatchBrush(_ record: WatchBrushRecord) -> WatchBrushAck? {
         var ledger = WatchImportLedger()
-        if let data = UserDefaults.standard.data(forKey: Self.watchLedgerDefaultsKey) {
-            // an unreadable ledger could pay old brushes again: pay nothing until it reads
-            guard let stored = try? JSONDecoder().decode(WatchImportLedger.self, from: data) else { return nil }
+        if let value = UserDefaults.standard.object(forKey: Self.watchLedgerDefaultsKey) {
+            // An unreadable ledger could pay old brushes again. Wait for a readable copy.
+            guard let data = value as? Data,
+                  let stored = try? JSONDecoder().decode(WatchImportLedger.self, from: data) else { return nil }
             ledger = stored
         }
         if let known = ledger.ack(for: record.sessionId) { return known }
@@ -807,11 +808,11 @@ public final class AppCoordinator {
            (record.brushingEndedAt ?? record.completedAt) <= erasedAt {
             return WatchBrushAck(sessionId: record.sessionId, ionsAwarded: 0, stampAwarded: false, fullReward: false)
         }
-        let ack = ledger.apply(record, to: saveSystem, rinseAllowed: includeRinse) { ledger in
-            if let data = try? JSONEncoder().encode(ledger) {
-                UserDefaults.standard.set(data, forKey: Self.watchLedgerDefaultsKey)
-            }
-        }
+        guard let ack = ledger.apply(record, to: saveSystem, rinseAllowed: includeRinse, persist: { ledger in
+            guard let data = try? JSONEncoder().encode(ledger) else { return false }
+            UserDefaults.standard.set(data, forKey: Self.watchLedgerDefaultsKey)
+            return UserDefaults.standard.data(forKey: Self.watchLedgerDefaultsKey) == data
+        }) else { return nil }
         crumb(#"watch brush paid: \#(Int(record.brushedSec)) s, \#(record.rewardInputs.fullBrush ? "full" : "good try")"#)
         noteBrushEnded(at: record.completedAt, full: record.rewardInputs.fullBrush, brushedAt: record.brushingEndedAt)
         // Health's entry ends when the brushing ended, not when floss and rinse were done
