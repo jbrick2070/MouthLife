@@ -19,6 +19,7 @@ import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import type { EventBus, Unsubscribe } from '../engine/EventBus';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
+import { eraseIdOf } from '../engine/persistence/watchLocal';
 import type { AppEventMap, MouthLifeSaveV2, WorldCartridge } from '../engine/types';
 
 /** The five campaign cities in order (src/main.ts CAMPAIGN_WORLD_IDS; tests/questRun.test.ts checks they match). */
@@ -137,6 +138,7 @@ export class QuestRun {
   private stop: Unsubscribe[] = [];
   private readonly upgrades: string[] = [];
   private cartridge: WorldCartridge | null = null;
+  private eraseId: string | null = null;
   private simSec: () => number = () => 0;
   report: QuestMissionReport | null = null;
   readonly events: RunEvent[] = [];
@@ -159,6 +161,12 @@ export class QuestRun {
 
   private variant: 'normal' | 'acidRush' = 'normal';
 
+  /** Check only at writes and lifecycle boundaries. A flush in a hidden tab can
+   * replace the save in place while leaving the original simulation alive. */
+  belongsToCurrentSave(): boolean {
+    return this.eraseId !== null && this.eraseId === this.saves.currentEraseId(this.now());
+  }
+
   /** Starts listening to a freshly loaded run (its own bus), leaving the last one. */
   attach(
     bus: EventBus,
@@ -169,6 +177,8 @@ export class QuestRun {
   ): void {
     this.detach();
     this.cartridge = cartridge;
+    // Capture the identity the city was built from, before any further storage reads.
+    this.eraseId = eraseIdOf(this.saves.getSave());
     this.simSec = simSec;
     this.variant = variant;
     this.report = null;
@@ -177,9 +187,10 @@ export class QuestRun {
     this.upgrades.length = 0;
     this.stop.push(
       bus.on('beacon:collected', () => {
-        if (this.variant === 'normal') this.saves.consumeSingleSupplyBeacon(this.now());
+        if (this.variant === 'normal' && this.belongsToCurrentSave()) this.saves.consumeSingleSupplyBeacon(this.now());
       }),
       bus.on('mission:complete', (done) => {
+        if (!this.belongsToCurrentSave()) return;
         if (this.variant === 'acidRush') {
           this.report = {
             ...done,
@@ -197,8 +208,11 @@ export class QuestRun {
           if (this.report.won) onRushWin?.(this.report);
           return;
         }
-        this.report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
+        const report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now());
         this.upgrades.length = 0;
+        // The save emits events before we write the shelf, which has its own storage key.
+        if (!this.belongsToCurrentSave()) return;
+        this.report = report;
         if (this.report.won && this.report.mode === 'ARCADE') {
           this.onWin?.(this.report);
         }
@@ -219,5 +233,6 @@ export class QuestRun {
     for (const s of this.stop) s();
     this.stop = [];
     this.cartridge = null;
+    this.eraseId = null;
   }
 }

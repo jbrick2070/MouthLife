@@ -162,7 +162,7 @@ import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, t
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
-import { acidRushCartridge, recordRushBest } from './modes/acidRush';
+import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
@@ -209,7 +209,8 @@ import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapsh
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
-import { loadQuestSave, pageStorage } from './save';
+import { SAVE_STORAGE_KEY } from '../engine/persistence/SaveSystem';
+import { loadQuestSave, pageStorage, QUEST_KEY_PREFIX } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
 import { askGrownUp } from '../ui/parentGate';
 import { acquireRideKit, markRideKitTexturesDirty, releaseRideKit } from './finale/rideKit';
@@ -1277,8 +1278,32 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     saves.flushIfChanged();
     refreshSaveNotice();
+  } else {
+    checkForRemoteErase();
   }
 });
+window.addEventListener('pageshow', checkForRemoteErase);
+window.addEventListener('storage', (event) => {
+  if (event.key === null || event.key === QUEST_KEY_PREFIX + SAVE_STORAGE_KEY) checkForRemoteErase();
+});
+
+function checkForRemoteErase(): void {
+  if (!stage.city || run.belongsToCurrentSave()) return;
+  remountAfterErase();
+  if (renderer.xr.isPresenting) openHome(false);
+}
+
+function remountAfterErase(): void {
+  cityTransition.reset();
+  enteredVrOnce = false;
+  intentionallyStartedCity = false;
+  const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
+  firstRunPauseHint.reset();
+  vrCoach.reset();
+  if (coachGhostGlove) coachGhostGlove.visible = false;
+  mountChoice(current);
+}
+
 // Erase Save (docs/quest-plan.md O6): the grown-up question, then a second tap. The mounted city is
 // mounted again on the fresh save, so the old run can never record into it.
 const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
@@ -1301,13 +1326,7 @@ const eraseSteps = new QuestEraseSteps({
       setStatus('The save could not be erased. Try again when storage is available.');
       return;
     }
-    enteredVrOnce = false;
-    intentionallyStartedCity = false;
-    const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
-    firstRunPauseHint.reset();
-    vrCoach.reset();
-    if (coachGhostGlove) coachGhostGlove.visible = false;
-    mountChoice(current);
+    remountAfterErase();
     setStatus('Save erased.');
   },
   onLabelChanged: () => {
@@ -1508,7 +1527,7 @@ function activeControlNames(): ControlNames {
         : 'controllers';
   return controlNames(controlNamesCtxScratch);
 }
-const vrCoach = new VrCoach(pageStorage());
+const vrCoach = new VrCoach(pageStorage(), () => run.belongsToCurrentSave());
 const coachCtxScratch = { surgeReady: false, nearGap: false };
 let coachGhostGlove: THREE.Mesh | null = null;
 let lastCoachStep: string | null = null;
@@ -2070,10 +2089,9 @@ const homeWorld = new HomeWorld({
     panelClock = PANEL_REFRESH_SEC;
   },
   onAcidRush: (worldId) => {
+    const choice = CITIES.find((c) => c.id === worldId);
+    if (!choice || !run.belongsToCurrentSave() || !canPlayAcidRush(worldId, saves.getSave().worlds)) return;
     intentionallyStartedCity = true;
-    homeWorld.exit();
-    applyRig();
-    const choice = CITIES.find((c) => c.id === worldId) ?? CITIES[0];
     mountChoice(choice, 'acidRush');
     recenterFade.trigger();
     syncPause();
@@ -3006,8 +3024,9 @@ function syncCityPickerOptions(): void {
  * after a good mount keeps the new city, its fit and the picker.
  */
 function showCity(id: string, variant: 'normal' | 'acidRush' = 'normal'): void {
-  const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
-  mountChoice(choice, variant);
+  const choice = CITIES.find((c) => c.id === id);
+  if (!choice && variant === 'acidRush') return;
+  mountChoice(choice ?? CITIES[0], variant);
 }
 
 let activeRunVariant: 'normal' | 'acidRush' = 'normal';
@@ -3021,6 +3040,9 @@ function clearPendingWinBreath(): void {
 }
 
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
+  // Recheck even on replay, which bypasses the Home confirmation card.
+  saves.refreshFromStorage();
+  if (variant === 'acidRush' && !canPlayAcidRush(choice.id, saves.getSave().worlds)) return;
   clearPendingWinBreath();
   finaleNeedsRecenter = false;
   homeNeedsRecenter = false;
@@ -3177,6 +3199,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     if (renderer.xr.isPresenting) haptics.pulseRinse(reducedMotion);
   });
   city.bus.on('mission:complete', () => {
+    if (!run.report) return; // The run belonged to a save that has been erased.
     vrCoach.finish();
     lastCoachStep = null;
     if (coachGhostGlove) coachGhostGlove.visible = false;

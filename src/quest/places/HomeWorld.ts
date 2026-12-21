@@ -805,6 +805,18 @@ export class HomeWorld {
   }
 
   private activateButton(id: HomeButtonId): void {
+    // Hit tests use the painted card. The stick may have changed the selection
+    // earlier this frame, or an erase may have revoked the city's completion.
+    if (id === 'acidRush' || id === 'acidRushStart') {
+      if (this.lastInfoPinIdx !== this.selectedIdx ||
+          !canPlayAcidRush(this.selectedWorldId, this.deps.getSave().worlds) ||
+          (id === 'acidRushStart' && !this.acidRushConfirm)) {
+        this.acidRushConfirm = false;
+        this.infoPainted = false;
+        this.paintCards();
+        return;
+      }
+    }
     switch (id) {
       case 'travel':
         this.deps.onTravel(this.selectedWorldId);

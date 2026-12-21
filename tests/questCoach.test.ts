@@ -48,6 +48,20 @@ describe('H4: First-city VR coach', () => {
     expect(loadCoachDone(base)).toBe(false);
   });
 
+  it('leaves the coach available on the fresh save when a stale run finishes', () => {
+    const base = memoryStorage();
+    let current = false;
+    const coach = new VrCoach(base, () => current);
+    coach.mount(true);
+    coach.finish();
+    expect(loadCoachDone(base)).toBe(false);
+    current = true;
+    coach.reset();
+    coach.mount(true);
+    coach.finish();
+    expect(loadCoachDone(base)).toBe(true);
+  });
+
   it('advances from real EventBus events, finishes after seal + floss, and never returns on a second visit', () => {
     const base = memoryStorage();
     const bus = new EventBus();

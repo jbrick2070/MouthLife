@@ -4,6 +4,9 @@ import { EventBus } from '../src/engine/EventBus';
 import type { SessionInputCommand, WorldSession } from '../src/engine/sim/WorldSession';
 import { buildVictoryViewModel, type CitySummary } from '../src/quest/panel/victoryModel';
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, QuestRun, recordQuestMission } from '../src/quest/run';
+import { eraseQuestSave } from '../src/quest/eraseSave';
+import { acidRushCartridge, loadRushBests, recordRushBest } from '../src/quest/modes/acidRush';
+import { loadShelfTimes, recordShelfTime } from '../src/quest/places/shelf';
 import { loadQuestSave, memoryStorage } from '../src/quest/save';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -160,6 +163,94 @@ describe('the Quest run and its save', () => {
     // Stepping on after the finish does not record it again.
     for (let i = 0; i < 30; i++) fresh.session.step(1 / 60, IDLE);
     expect(q.saves.getSave().worlds.world_2.timesCleared).toBe(1);
+    q.stage.dispose();
+  });
+
+  it.each([
+    ['normal', false], ['normal', true], ['acidRush', false], ['acidRush', true],
+  ] as const)('discards a pre-erase %s finish, including shelf and rush records (flush before finish: %s)', (variant, flush) => {
+    const base = memoryStorage();
+    const owner = loadQuestSave(new EventBus(), base, T0);
+    owner.getSave().worlds.world_1.completed = true;
+    owner.save(owner.getSave(), T0);
+    const bus = new EventBus();
+    const saves = loadQuestSave(bus, base, T0);
+    const run = new QuestRun(saves, bus, () => T0 + 2000, false, (r) => {
+      recordShelfTime(base, r.worldId, r.breakdown.elapsedSec);
+    });
+    const stage = new QuestStage();
+    const mount = (mode: 'normal' | 'acidRush') => {
+      const rush = mode === 'acidRush';
+      const city = stage.mount(PLAYABLE_CARTRIDGES.world_1, saves.getSave(), 'classic', rush ? acidRushCartridge : undefined, rush);
+      run.attach(city.bus, city.cartridge, () => city.session.getElapsedSec(), mode, (r) => {
+        recordRushBest(base, r.worldId, city.session.getElapsedSec(), r.breakdown.totalScore);
+      });
+      for (let i = 0; i < 180; i++) city.session.step(1 / 60, IDLE);
+      return city.session;
+    };
+    try {
+      const old = mount(variant);
+      expect(eraseQuestSave(owner, T0 + 1000, base)).toBe(true);
+      if (flush) saves.flushIfChanged(T0 + 1500);
+      finishClean(old);
+      expect(old.isRunning()).toBe(false);
+      const clean = loadQuestSave(new EventBus(), base, T0 + 2000).getSave();
+      expect(clean.totalBrushStamps).toBe(0);
+      expect(clean.fluorideIons).toBe(0);
+      expect(clean.worlds.world_1.completed).toBe(false);
+      expect(loadShelfTimes(base)).toEqual({});
+      expect(loadRushBests(base)).toEqual({});
+      expect(run.report).toBeNull();
+      // The next run can earn again. It also unlocks a legitimate challenge on this save.
+      finishClean(mount('normal'));
+      expect(saves.getSave().totalBrushStamps).toBe(1);
+      expect(loadShelfTimes(base).world_1).toBeGreaterThan(0);
+      finishClean(mount('acidRush'));
+      expect(loadRushBests(base).world_1.bestScore).toBeGreaterThan(0);
+      expect(saves.getSave().totalBrushStamps).toBe(1);
+    } finally {
+      stage.dispose();
+    }
+  });
+
+  it('checks the erase identity again before recording a shelf time after the save notification', () => {
+    const base = memoryStorage();
+    const owner = loadQuestSave(new EventBus(), base, T0);
+    const bus = new EventBus();
+    const saves = loadQuestSave(bus, base, T0);
+    const run = new QuestRun(saves, bus, () => T0 + 1000, false, (r) => {
+      recordShelfTime(base, r.worldId, r.breakdown.elapsedSec);
+    });
+    const stage = new QuestStage();
+    const city = stage.mount(PLAYABLE_CARTRIDGES.world_1, saves.getSave());
+    run.attach(city.bus, city.cartridge, () => city.session.getElapsedSec());
+    city.session.step(1, IDLE);
+    bus.on('save:updated', () => {
+      expect(eraseQuestSave(owner, T0 + 1001, base)).toBe(true);
+    });
+    finishClean(city.session);
+    expect(loadShelfTimes(base)).toEqual({});
+    expect(run.report).toBeNull();
+    stage.dispose();
+  });
+
+  it('does not spend a beacon earned after another tab erased the mounted run', () => {
+    const q = quest();
+    q.saves.getSave().pendingSupplyBeacons = 1;
+    q.saves.save(q.saves.getSave(), T0);
+    const city = q.show('world_1');
+    const owner = loadQuestSave(new EventBus(), q.base, T0);
+    expect(eraseQuestSave(owner, T0 + 1000, q.base)).toBe(true);
+    owner.getSave().pendingSupplyBeacons = 2;
+    owner.save(owner.getSave(), T0 + 2000);
+    q.advance(3000);
+    q.saves.refreshFromStorage(T0 + 3000);
+    const beacon = city.session.beacons[0];
+    city.session.probePos.x = beacon.pos.x;
+    city.session.probePos.z = beacon.pos.z;
+    city.session.step(1 / 60, IDLE);
+    expect(q.run.events.some((e) => e.type === 'beacon:collected')).toBe(true);
+    expect(loadQuestSave(new EventBus(), q.base, T0 + 3000).getSave().pendingSupplyBeacons).toBe(2);
     q.stage.dispose();
   });
 
