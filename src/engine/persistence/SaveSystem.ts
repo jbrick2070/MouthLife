@@ -847,6 +847,9 @@ export class SaveSystem {
       if (read.kind === 'newer-version') this.persistenceSuspended = true;
       return false;
     }
+    // An unstored (or completed) erase supersedes its prior lineage: never adopt or
+    // merge a stale tab's write from an erased lineage back into the fresh save.
+    if ((this.currentSave.localEraseSuperseded ?? []).includes(eraseIdOf(read.save))) return false;
     const generation = this.readKey(SAVE_GENERATION_KEY) ?? '';
     // A save of another erase lineage replaced the one this tab knew: it is taken as it is, never
     // merged into, like a new generation (whichever key reached storage).
@@ -976,9 +979,10 @@ export class SaveSystem {
     const primaryStored = this.writeSave(this.currentSave, true);
     const marker = this.readKey(SAVE_GENERATION_KEY) ?? '';
     this.freshStored = primaryStored && notesCleared && marker === this.generation;
-    // A dropped marker must not lock out every later brush. As on reload, the
+    // A dropped marker must not lock out every later brush (whether or not the primary
+    // write succeeded, since a recovered flush writes only the primary). As on reload, the
     // verified primary carries the erase id. Never adopt a racing tab's new marker.
-    if (primaryStored && marker === previous) this.generation = previous;
+    if (marker === previous) this.generation = previous;
     this.bus.emit('save:updated', { save: this.currentSave });
     return this.currentSave;
   }

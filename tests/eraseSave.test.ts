@@ -125,6 +125,61 @@ describe('Erase Save: the save and the copies kept of older saves', () => {
     expect(reward()).toBeNull();
   });
 
+  it('allows a new brush after both erase writes fail and storage later recovers', () => {
+    const storage = browserStorage();
+    storage.setItem(SAVE_GENERATION_KEY, 'old-generation');
+    const sys = new SaveSystem(new EventBus(), storage);
+    sys.load(T0).totalBrushStamps = 32;
+    sys.save(sys.getSave(), T0);
+    const write = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    const fresh = sys.eraseSaveAndKeptCopies(T0 + 1);
+    expect(sys.freshSaveStored()).toBe(false);
+    storage.setItem = write;
+    sys.flushIfChanged(T0 + 2);
+    expect(storedSave(storage).localEraseId).toBe(fresh.localEraseId);
+    expect(storedSave(storage).totalBrushStamps).toBe(0);
+    const reward = () => sys.commitBrushReward(
+      s => HabitBank.completeBrushAlong(s, { withFlossBonus: false, date: new Date(T0 + 3) }),
+      () => undefined, T0 + 3, fresh.localEraseId
+    );
+    expect(reward()).not.toBeNull();
+    expect(storedSave(storage).totalBrushStamps).toBe(1);
+    expect(storedSave(storage).localEraseId).toBe(fresh.localEraseId);
+    write(SAVE_GENERATION_KEY, 'someone-else-is-erasing');
+    expect(reward()).toBeNull();
+  });
+
+  it('does not merge a stale second tab back into an unconfirmed erase when flushing', () => {
+    const storage = browserStorage();
+    const tabA = new SaveSystem(new EventBus(), storage);
+    const tabB = new SaveSystem(new EventBus(), storage);
+    tabA.load(T0).totalBrushStamps = 32;
+    tabA.save(tabA.getSave(), T0);
+    tabB.load(T0);
+    tabB.refreshFromStorage(T0);
+    expect(tabB.getSave().totalBrushStamps).toBe(32);
+
+    const write = storage.setItem;
+    storage.setItem = (k, v) => { if (k !== SAVE_STORAGE_KEY) write(k, v); };
+    const fresh = tabA.eraseSaveAndKeptCopies(T0 + 1);
+    expect(tabA.freshSaveStored()).toBe(false);
+    storage.setItem = write;
+
+    tabB.getSave().totalBrushStamps = 33;
+    tabB.save(tabB.getSave(), T0 + 2);
+
+    tabA.flushIfChanged(T0 + 3);
+    expect(tabA.getSave().localEraseId).toBe(fresh.localEraseId);
+    expect(tabA.getSave().totalBrushStamps).toBe(0);
+    expect(storedSave(storage).localEraseId).toBe(fresh.localEraseId);
+    expect(storedSave(storage).totalBrushStamps).toBe(0);
+
+    tabB.refreshFromStorage(T0 + 4);
+    expect(tabB.getSave().localEraseId).toBe(fresh.localEraseId);
+    expect(tabB.getSave().totalBrushStamps).toBe(0);
+  });
+
   it('removes both kept copies and leaves a brand-new save', () => {
     const storage = browserStorage();
     storage.setItem(SAVE_STORAGE_KEY, DAMAGED);
