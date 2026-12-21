@@ -232,12 +232,14 @@ final class BetaFeedbackTests: XCTestCase {
             }
             let body = String(coord[start.lowerBound..<end.lowerBound])
             guard let resolveIdx = body.range(of: "applyAutomaticQuality(resolved: resolvedQuality)")?.lowerBound,
+                  let pendingIdx = body.range(of: "pendingLaunchQuality = resolvedQuality")?.lowerBound,
                   let mountIdx = body.range(of: "sceneController.mountStage(for: session)")?.lowerBound,
-                  let transIdx = body.range(of: "resolvedQuality: resolvedQuality)")?.lowerBound else {
-                return XCTFail("\(fn) must resolve quality once, mount, and pass resolvedQuality to transition")
+                  let transIdx = body.range(of: "transition(to: ")?.lowerBound else {
+                return XCTFail("\(fn) must resolve quality once, stash pendingLaunchQuality, mount, and transition")
             }
-            XCTAssertLessThan(resolveIdx, mountIdx, "\(fn) must apply quality before mountStage")
-            XCTAssertLessThan(mountIdx, transIdx, "\(fn) must pass resolvedQuality into transition")
+            XCTAssertLessThan(resolveIdx, pendingIdx, "\(fn) must stash pendingLaunchQuality after applying quality")
+            XCTAssertLessThan(pendingIdx, mountIdx, "\(fn) must apply quality before mountStage")
+            XCTAssertLessThan(mountIdx, transIdx, "\(fn) must transition after mountStage")
         }
     }
 }
