@@ -267,15 +267,7 @@ function bootstrapMouthLife(): void {
     lastReport = null;
     missionUpgradeIds.length = 0;
     sound.stopScrub();
-    if (finaleOverlay) {
-      finaleOverlay.dispose();
-      finaleOverlay = null;
-      finaleActive = false;
-      sceneHidden = false;
-      clock.setShowAwake(false);
-      sound.setFinaleDucked(false);
-    }
-    if (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT') {
+    if (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT' || finaleOverlay) {
       switchMode('HUB');
     }
   }
