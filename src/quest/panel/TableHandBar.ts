@@ -17,6 +17,25 @@ const BTN_GAP = 16;
 const BTN_W = (BAR_PX_W - BTN_PAD * 2 - BTN_GAP) / 2;
 const BTN_H = BAR_PX_H - BTN_PAD * 2;
 
+interface BarButtonLayout {
+  readonly id: TableHandButtonId;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly label: string;
+  readonly accent: string;
+}
+
+const VR_BUTTON_LAYOUT: readonly BarButtonLayout[] = [
+  { id: 'pause', x: BTN_PAD, y: BTN_PAD, w: BTN_W, h: BTN_H, label: 'Pause', accent: '#facc15' },
+  { id: 'cab', x: BTN_PAD + BTN_W + BTN_GAP, y: BTN_PAD, w: BTN_W, h: BTN_H, label: 'Back to cab', accent: '#38bdf8' },
+];
+
+const AR_BUTTON_LAYOUT: readonly BarButtonLayout[] = [
+  { id: 'pause', x: (BAR_PX_W - BTN_W) * 0.5, y: BTN_PAD, w: BTN_W, h: BTN_H, label: 'Pause', accent: '#facc15' },
+];
+
 export class TableHandBar {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly canvas: HTMLCanvasElement;
@@ -26,6 +45,9 @@ export class TableHandBar {
   private readonly tmpOrigin = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpTip = new THREE.Vector3();
+  private readonly tmpCentre = new THREE.Vector3();
+  private passthrough = false;
+  private lastPassthrough = false;
   private lastTextKey = '';
   private lastHovered: TableHandButtonId | null | undefined = undefined;
   private hovered: TableHandButtonId | null = null;
@@ -69,17 +91,32 @@ export class TableHandBar {
     this.mesh.rotation.set(-0.22, viewer.yaw, 0, 'YXZ');
   }
 
+  private layoutButtons(): readonly BarButtonLayout[] {
+    return this.passthrough ? AR_BUTTON_LAYOUT : VR_BUTTON_LAYOUT;
+  }
+
+  setPassthrough(on: boolean): void {
+    const next = Boolean(on);
+    if (next === this.passthrough) return;
+    this.passthrough = next;
+    if (next && this.hovered === 'cab') this.hovered = null;
+    this.lastTextKey = '';
+  }
+
   setVisible(on: boolean): void {
     this.mesh.visible = on;
     if (!on) this.hovered = null;
   }
 
   paint(hovered: TableHandButtonId | null): void {
+    const layout = this.layoutButtons();
+    const safeHovered = hovered === 'cab' && this.passthrough ? null : hovered;
     const tk = vrTextKey();
-    if (tk === this.lastTextKey && hovered === this.lastHovered) return;
+    if (tk === this.lastTextKey && safeHovered === this.lastHovered && this.passthrough === this.lastPassthrough) return;
     this.lastTextKey = tk;
-    this.lastHovered = hovered;
-    this.hovered = hovered;
+    this.lastHovered = safeHovered;
+    this.lastPassthrough = this.passthrough;
+    this.hovered = safeHovered;
     const g = this.ctx;
     g.clearRect(0, 0, BAR_PX_W, BAR_PX_H);
 
@@ -90,13 +127,10 @@ export class TableHandBar {
     g.strokeStyle = 'rgba(94, 234, 212, 0.55)';
     g.stroke();
 
-    const buttons: ReadonlyArray<{ id: TableHandButtonId; x: number; label: string; accent: string }> = [
-      { id: 'pause', x: BTN_PAD, label: vrT('Pause'), accent: '#facc15' },
-      { id: 'cab', x: BTN_PAD + BTN_W + BTN_GAP, label: vrT('Back to cab'), accent: '#38bdf8' },
-    ];
-    for (const b of buttons) {
-      const hot = hovered === b.id;
-      roundRect(g, b.x, BTN_PAD, BTN_W, BTN_H, 18);
+    for (let i = 0; i < layout.length; i++) {
+      const b = layout[i];
+      const hot = safeHovered === b.id;
+      roundRect(g, b.x, b.y, b.w, b.h, 18);
       g.fillStyle = hot ? 'rgba(14, 116, 144, 0.92)' : 'rgba(15, 32, 58, 0.94)';
       g.fill();
       g.lineWidth = hot ? 4 : 2;
@@ -106,7 +140,7 @@ export class TableHandBar {
       g.textAlign = 'center';
       g.textBaseline = 'middle';
       g.fillStyle = '#f8fafc';
-      g.fillText(b.label, b.x + BTN_W * 0.5, BTN_PAD + BTN_H * 0.5, BTN_W - 24);
+      g.fillText(vrT(b.label), b.x + b.w * 0.5, b.y + b.h * 0.5, b.w - 24);
     }
     this.tex.needsUpdate = true;
   }
@@ -141,19 +175,33 @@ export class TableHandBar {
   private buttonAtLocal(lx: number, ly: number): TableHandButtonId | null {
     const cx = (lx / BAR_W_M + 0.5) * BAR_PX_W;
     const cy = (0.5 - ly / BAR_H_M) * BAR_PX_H;
-    if (cy < 0 || cy > BAR_PX_H || cx < 0 || cx > BAR_PX_W) return null;
-    if (cx < BTN_PAD + BTN_W + BTN_GAP * 0.5) return 'pause';
-    return 'cab';
+    const layout = this.layoutButtons();
+    for (let i = 0; i < layout.length; i++) {
+      const b = layout[i];
+      if (cx >= b.x && cx <= b.x + b.w && cy >= b.y && cy <= b.y + b.h) return b.id;
+    }
+    return null;
   }
 
   /** World-space centre of one button (for tests / handsRound). */
   buttonWorldCentre(id: TableHandButtonId): { x: number; y: number; z: number } | null {
     if (!this.mesh.visible) return null;
+    const layout = this.layoutButtons();
+    let found: BarButtonLayout | null = null;
+    for (let i = 0; i < layout.length; i++) {
+      if (layout[i].id === id) {
+        found = layout[i];
+        break;
+      }
+    }
+    if (!found) return null;
     this.mesh.updateMatrixWorld(true);
-    const bx = id === 'pause' ? BTN_PAD + BTN_W * 0.5 : BTN_PAD + BTN_W + BTN_GAP + BTN_W * 0.5;
+    const bx = found.x + found.w * 0.5;
+    const by = found.y + found.h * 0.5;
     const lx = (bx / BAR_PX_W - 0.5) * BAR_W_M;
-    const v = new THREE.Vector3(lx, 0, 0).applyMatrix4(this.mesh.matrixWorld);
-    return { x: v.x, y: v.y, z: v.z };
+    const ly = (0.5 - by / BAR_PX_H) * BAR_H_M;
+    this.tmpCentre.set(lx, ly, 0).applyMatrix4(this.mesh.matrixWorld);
+    return { x: this.tmpCentre.x, y: this.tmpCentre.y, z: this.tmpCentre.z };
   }
 
   get currentHover(): TableHandButtonId | null {

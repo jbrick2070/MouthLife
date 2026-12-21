@@ -579,3 +579,227 @@ describe('No usable controller: pause at once, prompt after a moment, resume at 
     expect(mainSrc).toContain('if (life.noteTransientPointer()) {\n        syncPause();');
   });
 });
+
+describe('Sprint 06: Pause unsteerable table play and AR TableHandBar layout', () => {
+  it('exposes table-steering pause reason outside isAway and gates 96-frame replay at 72 Hz', async () => {
+    const sessionLifeMod = await import('../src/quest/sessionLife');
+    const routerMod = await import('../src/quest/input/router');
+    const life = new SessionLife();
+    life.onStartRequest();
+    life.onSessionCreated('visible');
+    life.onSessionReady();
+    life.onPresentingFrame(true);
+
+    // Table steering pause must exist and stay outside isAway so menus remain reachable.
+    expect('TABLE_STEERING_LINE' in sessionLifeMod).toBe(true);
+    expect('hasTableSteeringRoute' in sessionLifeMod).toBe(true);
+    expect(sessionLifeMod.TABLE_STEERING_LINE).toBe('Pick up a controller to steer here');
+
+    const hasRoute = sessionLifeMod.hasTableSteeringRoute as (
+      routed: { readonly hasDriveController?: boolean; readonly modality?: string },
+      hasSeenTransient: boolean,
+    ) => boolean;
+    expect(hasRoute({ hasDriveController: true, modality: 'controllers' }, false)).toBe(true);
+    expect(hasRoute({ hasDriveController: false, modality: 'hands' }, false)).toBe(false);
+    expect(hasRoute({ hasDriveController: false, modality: 'hands' }, true)).toBe(false);
+    expect(hasRoute({ hasDriveController: false, modality: 'none' }, true)).toBe(true);
+    expect(hasRoute({ hasDriveController: false, modality: 'gaze' }, true)).toBe(true);
+    expect(hasRoute({ hasDriveController: false, modality: 'controllers' }, false)).toBe(false);
+
+    // InputRouter must distinguish physical drive controllers from neutral virtual hand pads.
+    const router = new routerMod.InputRouter();
+    expect('hasDriveController' in router.clear()).toBe(true);
+
+    // Track pause state and prompt timing while keeping isAway false.
+    expect(life.onTableSteeringAvailability(false)).toBe(true);
+    expect(life.isTableSteeringPaused).toBe(true);
+    expect(life.isPaused).toBe(true);
+    expect(life.isAway).toBe(false);
+    expect(sessionLifePauseReasons(life)).toEqual(['table-steering']);
+    expect(life.pauseNotice).toBeNull();
+
+    // 96 frames at 72 Hz with steering unavailable: clock advances 0 ticks and prompt shows after 1 s.
+    const clock = new PlayClock();
+    clock.setPaused(life.isPaused);
+    let ticks = 0;
+    let promptShown = false;
+    const dt = 1 / 72;
+    for (let i = 0; i < 96; i++) {
+      if (life.advanceControllerClock(dt)) promptShown = true;
+      clock.frame((i + 1) * dt * 1000, () => {
+        ticks++;
+      });
+    }
+    expect(ticks).toBe(0);
+    expect(promptShown).toBe(true);
+    expect(life.isTableSteeringPromptShown).toBe(true);
+    expect(life.pauseNotice).toBe('Pick up a controller to steer here');
+    expect(sessionLifeSnapshot(life)).toMatchObject({
+      paused: true,
+      tableSteeringPaused: true,
+      tableSteeringPrompt: true,
+      reasons: ['table-steering'],
+    });
+
+    // Blurred notice wins over table steering prompt; no-controller notice wins too.
+    life.onVisibilityChange('visible-blurred');
+    expect(life.pauseNotice).toBe(BLURRED_PAUSE_LINE);
+    life.onVisibilityChange('visible');
+    life.onPresentingFrame(true);
+    expect(life.pauseNotice).toBe('Pick up a controller to steer here');
+    life.onControllerPresence(false);
+    expect(life.pauseNotice).toBeNull();
+    life.advanceControllerClock(CONTROLLER_PROMPT_DELAY_SEC);
+    expect(life.pauseNotice).toBe(NO_CONTROLLER_LINE);
+    life.onControllerPresence(true);
+    expect(life.pauseNotice).toBe('Pick up a controller to steer here');
+
+    // Reconnect at neutral, then move stick: resumes with nonzero movement.
+    expect(life.onTableSteeringAvailability(true)).toBe(true);
+    expect(life.isTableSteeringPaused).toBe(false);
+    expect(life.isPaused).toBe(false);
+    clock.setPaused(false, true);
+    clock.sample({
+      left: pad([0, 0, 0, 0]),
+      right: pad([0, 0, 0, 0]),
+      keys: NO_KEYS,
+      head: { x: 32, y: 20, z: 60 },
+      boardCentre: CENTRE,
+      aim: null,
+      cabHeading: 0,
+    });
+    clock.sample({
+      left: pad([0, 0, 0.8, 0]),
+      right: pad([0, 0, 0, 0]),
+      keys: NO_KEYS,
+      head: { x: 32, y: 20, z: 60 },
+      boardCentre: CENTRE,
+      aim: null,
+      cabHeading: 0,
+    });
+    let moved = false;
+    clock.frame(2000, (_stepDt, take) => {
+      const c = take();
+      if (Math.abs(c.moveX) > 0.01) moved = true;
+    });
+    clock.frame(2020, (_stepDt, take) => {
+      const c = take();
+      if (Math.abs(c.moveX) > 0.01) moved = true;
+    });
+    expect(moved).toBe(true);
+  });
+
+  it('InputRouter.hasDriveController stays false for bare hands and true only for a physical drive controller', async () => {
+    const { InputRouter } = await import('../src/quest/input/router');
+    const router = new InputRouter();
+    const id = new THREE.Matrix4().identity().elements;
+    const mkPad = (axes: number[] = [0, 0, 0, 0]) => ({
+      mapping: 'xr-standard',
+      axes,
+      buttons: Array.from({ length: 6 }, () => ({ pressed: false, value: 0 })),
+    });
+    const fakeFrame = {
+      getPose: () => ({ transform: { matrix: id } }),
+      getJointPose: () => ({ transform: { position: { x: 0, y: 0, z: 0 }, matrix: id }, radius: 0.01 }),
+    };
+
+    // Bare hand only (even during city play where a neutral virtual drive pad is exposed).
+    router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+    const handRouted = router.sample(
+      [{ handedness: 'left', hand: { get: () => ({}) }, targetRaySpace: {}, profiles: ['generic-hand'] }],
+      fakeFrame as never,
+      {},
+      id,
+    );
+    expect(handRouted.drive).not.toBeNull();
+    expect(handRouted.hasDriveController).toBe(false);
+
+    // Even while the previous bare hand fades out (exposing a neutral virtual pad), tool-only hasDriveController stays false.
+    router.setPrefs({ hand: 'right', oneHanded: false });
+    const toolWhileHandFading = router.sample(
+      [{ handedness: 'right', gamepad: mkPad(), targetRaySpace: {}, gripSpace: {}, profiles: ['oculus-touch-v3'] }],
+      fakeFrame as never,
+      {},
+      id,
+    );
+    expect(toolWhileHandFading.hasDriveController).toBe(false);
+
+    // Clean two-handed mode with only the right (tool) controller: cannot drive.
+    router.resetSession();
+    router.beginFrame(1 / 72, true, { x: 0, y: 1.5, z: 0 });
+    const toolOnly = router.sample(
+      [{ handedness: 'right', gamepad: mkPad(), targetRaySpace: {}, gripSpace: {}, profiles: ['oculus-touch-v3'] }],
+      fakeFrame as never,
+      {},
+      id,
+    );
+    expect(toolOnly.drive).toBeNull();
+    expect(toolOnly.hasDriveController).toBe(false);
+
+    // Two-handed mode with the left (drive) controller: can drive.
+    const withDrive = router.sample(
+      [{ handedness: 'left', gamepad: mkPad([0, 0, 0.5, 0]), targetRaySpace: {}, gripSpace: {}, profiles: ['oculus-touch-v3'] }],
+      fakeFrame as never,
+      {},
+      id,
+    );
+    expect(withDrive.drive).not.toBeNull();
+    expect(withDrive.hasDriveController).toBe(true);
+
+    // One-handed mode with a single right controller: backs virtual drivePad -> hasDriveController true.
+    router.setPrefs({ hand: 'right', oneHanded: true });
+    const oneHanded = router.sample(
+      [{ handedness: 'right', gamepad: mkPad([0, 0, -0.4, 0]), targetRaySpace: {}, gripSpace: {}, profiles: ['oculus-touch-v3'] }],
+      fakeFrame as never,
+      {},
+      id,
+    );
+    expect(oneHanded.drive).not.toBeNull();
+    expect(oneHanded.hasDriveController).toBe(true);
+  });
+
+  it('TableHandBar hides cab button, hit target, and centre in passthrough AR mode', async () => {
+    const { TableHandBar } = await import('../src/quest/panel/TableHandBar');
+    const prevDoc = globalThis.document;
+    const fakeCtx = {
+      font: '',
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      textAlign: 'center',
+      textBaseline: 'middle',
+      clearRect() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      arcTo() {},
+      quadraticCurveTo() {},
+      fill() {},
+      stroke() {},
+      fillText() {},
+    };
+    const fakeCanvas = { width: 0, height: 0, getContext: () => fakeCtx };
+    globalThis.document = { createElement: () => fakeCanvas } as unknown as Document;
+    try {
+      const bar = new TableHandBar();
+      bar.setVisible(true);
+      bar.place({ x: 0, y: 1.2, z: 0, yaw: 0 }, 0.55);
+      bar.mesh.updateMatrixWorld(true);
+      const vrCab = bar.buttonWorldCentre('cab');
+      expect(vrCab).not.toBeNull();
+      expect(bar.buttonWorldCentre('pause')).not.toBeNull();
+      expect(bar.hitTestTip(vrCab)).toBe('cab');
+
+      bar.setPassthrough(true);
+      bar.paint(null);
+      expect(bar.buttonWorldCentre('cab')).toBeNull();
+      expect(bar.buttonWorldCentre('pause')).not.toBeNull();
+      expect(bar.hitTestTip(vrCab)).toBeNull();
+      expect(bar.hitTestRay({ origin: { x: vrCab!.x, y: vrCab!.y, z: vrCab!.z + 0.2 }, direction: { x: 0, y: 0, z: -1 } })).toBeNull();
+      bar.dispose();
+    } finally {
+      globalThis.document = prevDoc;
+    }
+  });
+});

@@ -314,4 +314,35 @@ describe('C6: Cockpit Captions queue, priority, timing, repeats, language redraw
     expect(strip.mesh.visible).toBe(false);
     strip.dispose();
   });
+
+  it('Sprint 06: reparents CaptionStrip cleanly between cabFrame and table WorldPanel mesh', async () => {
+    const THREE = await import('three');
+    stubDocumentCanvas();
+    const strip = new CaptionStrip(4);
+    const cabFrame = new THREE.Group();
+    const panelMesh = new THREE.Group();
+
+    strip.attachToCab(cabFrame);
+    expect(strip.mesh.parent).toBe(cabFrame);
+    expect(strip.mesh.scale.x).toBe(1);
+
+    strip.attachToTable(panelMesh, 0.9);
+    expect(strip.mesh.parent).toBe(panelMesh);
+    expect(strip.mesh.scale.x).toBeCloseTo(0.9, 6);
+    expect(strip.mesh.position.y).toBeLessThan(-0.1);
+    expect(strip.mesh.rotation.x).toBe(0);
+    expect(strip.mesh.rotation.y).toBe(0);
+
+    // Calling show() at the table keeps the strip attached below panelMesh (does not snap back to cab pose).
+    const tableY = strip.mesh.position.y;
+    strip.show('Pick up a controller to steer here', 1, false);
+    expect(strip.mesh.parent).toBe(panelMesh);
+    expect(strip.mesh.position.y).toBeCloseTo(tableY, 6);
+    expect(strip.mesh.visible).toBe(true);
+
+    strip.attachToCab(cabFrame);
+    expect(strip.mesh.parent).toBe(cabFrame);
+    expect(strip.mesh.scale.x).toBe(1);
+    strip.dispose();
+  });
 });

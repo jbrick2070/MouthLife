@@ -205,7 +205,7 @@ import { PlacedSoundPool } from './placedSound';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
 import { LastBitGlints, ScrubFeel, type PatchSpot } from './scrubFeel';
 import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from './stage/bursts';
-import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
+import { exitedStatus, hasTableSteeringRoute, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, TABLE_STEERING_LINE, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
@@ -1653,6 +1653,30 @@ function syncPause(): void {
 }
 
 /** Reads whether the session has a usable controller or tracked hand and pauses or resumes the run for it. */
+function isPlayableTableContext(): boolean {
+  return (
+    renderer.xr.isPresenting &&
+    viewSwitch.view === 'table' &&
+    !homeWorld.isActive &&
+    !prologueWorld.isActive &&
+    !finaleSession.isActive &&
+    !cityTransition.isActive &&
+    stage.city !== null
+  );
+}
+
+function updateTableSteeringAvailability(routed: RoutedInput): boolean {
+  const available = !isPlayableTableContext() || hasTableSteeringRoute(routed, life.hasSeenTransient);
+  return life.onTableSteeringAvailability(available);
+}
+
+function syncTableSteeringPause(routed: RoutedInput): void {
+  if (updateTableSteeringAvailability(routed)) {
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  }
+}
+
 function syncControllerPresence(session: XRSession): void {
   const sources = session.inputSources;
   let transientChanged = false;
@@ -1662,7 +1686,8 @@ function syncControllerPresence(session: XRSession): void {
       break;
     }
   }
-  if (transientChanged || life.onControllerPresence(hasUsableInput(sources))) {
+  const steeringChanged = !isPlayableTableContext() ? life.onTableSteeringAvailability(true) : false;
+  if (transientChanged || life.onControllerPresence(hasUsableInput(sources)) || steeringChanged) {
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   }
@@ -2157,6 +2182,7 @@ function openPrologue(): boolean {
   tableHandBar.setVisible(false);
   const ok = prologueWorld.begin();
   if (ok) {
+    life.onTableSteeringAvailability(true);
     prologueNeedsRecenter = renderer.xr.isPresenting;
     syncPause();
     pointerRays.hide();
@@ -2171,6 +2197,7 @@ function openHome(unfinished = hasUnfinishedRun()): boolean {
   tableHandBar.setVisible(false);
   const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
   if (ok) {
+    life.onTableSteeringAvailability(true);
     homeNeedsRecenter = renderer.xr.isPresenting;
     syncPause();
     pointerRays.hide();
@@ -2534,7 +2561,8 @@ function putView(view: View, fromSwitch: boolean): void {
   world.table.visible = !inCab;
   panel.mesh.visible = !inCab && panel.model !== null && !overlay.isOpen;
   dash.group.visible = inCab && dash.model !== null && !overlay.isOpen;
-  if (!inCab) captionStrip.show(null);
+  if (inCab) captionStrip.attachToCab(cabFrame);
+  else captionStrip.attachToTable(panel.mesh, 1);
   cabFrame.visible = inCab;
   const museum = stage.city?.museumMode === true;
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
@@ -2572,6 +2600,7 @@ function putView(view: View, fromSwitch: boolean): void {
     applyRig();
   }
   overlay.onViewPut();
+  syncTableSteeringPause(lastRouted);
 }
 
 // The preview camera lives in the room too (metres; its near and far planes are in metres).
@@ -2687,6 +2716,7 @@ function refreshButtons(): void {
 function applyLook(mode: QuestMode | null): void {
   const passthrough = mode === 'immersive-ar';
   world.sky.visible = !passthrough;
+  tableHandBar.setPassthrough(passthrough);
   renderer.setClearColor(PREVIEW_CLEAR, passthrough ? 0 : 1);
 }
 
@@ -3119,6 +3149,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   zipReadyWasShown = false;
   haptics.reset();
   life.onNewRun();
+  updateTableSteeringAvailability(lastRouted);
   syncPause();
   clock.restart();
   if (renderer.xr.isPresenting) {
@@ -3203,8 +3234,10 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     vrCoach.finish();
     lastCoachStep = null;
     if (coachGhostGlove) coachGhostGlove.visible = false;
-    cabAudio.playMomentCue('cityWon');
-    if (renderer.xr.isPresenting && run.report?.won !== false) haptics.pulseVictory(reducedMotion);
+    if (run.report.won) {
+      cabAudio.playMomentCue('cityWon');
+      if (renderer.xr.isPresenting) haptics.pulseVictory(reducedMotion);
+    }
     if (run.report) {
       const report = run.report;
       const isRush = activeRunVariant === 'acidRush';
@@ -3973,9 +4006,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     ) {
       soundEngine.playUiTap();
     }
-    // Pause on tracking loss. The first visible, calibrated frame back takes no steps and waits
-    // for held controls to return to neutral.
-    if (presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null)) {
+    // Pause on tracking loss or unsteerable table play. The first visible, calibrated frame back takes
+    // no steps and waits for held controls to return to neutral.
+    const steeringChanged = presenting && !calibPending
+      ? updateTableSteeringAvailability(routed)
+      : (!isPlayableTableContext() ? life.onTableSteeringAvailability(true) : false);
+    const trackingChanged = presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null);
+    if (trackingChanged || steeringChanged) {
       syncPause();
       panelClock = PANEL_REFRESH_SEC;
     }
@@ -4749,6 +4786,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         presenting &&
         !presentingAway &&
         (handsActiveIn(routed) || life.hasSeenTransient);
+      tableHandBar.setPassthrough(state.mode === 'immersive-ar');
       tableHandBar.setVisible(showTableHandBar);
       if (showTableHandBar) {
         if (pads.viewer) {
@@ -5129,11 +5167,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           shell.lamps.setSynergy(city.session.scoring.getSynergyMultiplier());
         } else panel.show(!overlay.isOpen ? model : null);
       }
-      if (inCab && !overlay.isOpen && comfortPrefs.captions && cabAudio.isLive) {
-        captionStrip.show(captionQueue.current(renderNowSec), comfortPrefs.textSize, comfortPrefs.highContrast);
-      } else {
-        captionStrip.show(null);
-      }
+      const steeringCaption =
+        life.isTableSteeringPromptShown && !life.isBlurred && !life.isControllerPromptShown
+          ? TABLE_STEERING_LINE
+          : null;
+      const liveCaption =
+        !overlay.isOpen &&
+        comfortPrefs.captions &&
+        !homeWorld.isActive &&
+        !prologueWorld.isActive &&
+        !finaleSession.isActive
+          ? (steeringCaption ?? (cabAudio.isLive ? captionQueue.current(renderNowSec) : null))
+          : null;
+      captionStrip.show(liveCaption, comfortPrefs.textSize, comfortPrefs.highContrast);
       if (!inCab) {
         // The panel turns to face the player (room frame), wherever they stand round the table. The
         // room's world matrix is brought up to date first: straight after a city change the rig has a

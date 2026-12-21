@@ -91,6 +91,8 @@ export interface RoutedInput {
   pauseRequest: boolean;
   /** Number of usable controllers sampled this frame (0, 1, or 2). */
   controllerCount: number;
+  /** Sprint 06: True only when a physical controller gamepad backs `drive` (never for neutral hand pads). */
+  hasDriveController: boolean;
   /** Physical hand of the active single controller (in one-handed mode, or when exactly 1 controller is present). */
   soloHand: 'left' | 'right' | null;
   /** Per-hand tracked joint and gesture state updated in-place every frame (D2). */
@@ -759,6 +761,7 @@ export class InputRouter {
     modality: 'none',
     pauseRequest: false,
     controllerCount: 0,
+    hasDriveController: false,
     soloHand: null,
     hands: this.handsOut,
     handSelect: false,
@@ -975,6 +978,7 @@ export class InputRouter {
     this.out.modality = 'none';
     this.out.pauseRequest = false;
     this.out.controllerCount = 0;
+    this.out.hasDriveController = false;
     this.out.soloHand = null;
     this.out.handSelect = false;
     this.out.cardReleasePulse = false;
@@ -1581,6 +1585,7 @@ export class InputRouter {
         this.toolPad,
       );
       this.out.drive = this.drivePad;
+      this.out.hasDriveController = true;
       this.out.tool = this.toolPad;
       this.out.hapticDrive = activeSource.gamepad;
       this.out.hapticTool = activeSource.gamepad;
@@ -1657,6 +1662,7 @@ export class InputRouter {
     if (driveSource && driveSource.gamepad) {
       this.drivePad.copyFromGamepad(driveSource.gamepad);
       this.out.drive = this.drivePad;
+      this.out.hasDriveController = true;
       this.out.hapticDrive = driveSource.gamepad;
       driveSelecting = buttonDown(this.drivePad, XR_BUTTON.trigger);
       driveSqueeze = buttonDown(this.drivePad, XR_BUTTON.squeeze);

@@ -17,7 +17,7 @@ import { describeError, idleStatus, type QuestMode, type XRSupport } from './xrS
 
 export type SessionVisibility = 'visible' | 'visible-blurred' | 'hidden';
 
-export type PauseReason = 'visibility' | 'starting' | 'exited' | 'awaiting-pose' | 'no-controller';
+export type PauseReason = 'visibility' | 'starting' | 'exited' | 'awaiting-pose' | 'no-controller' | 'table-steering';
 
 /** The dash/panel line shown while the XR session is visible-blurred (system overlay / menu). */
 export const BLURRED_PAUSE_LINE = 'Paused';
@@ -25,8 +25,23 @@ export const BLURRED_PAUSE_LINE = 'Paused';
 /** The dash/panel line shown once no usable controller or tracked hand has been present for a moment. */
 export const NO_CONTROLLER_LINE = 'Show your hands or pick up a controller';
 
+/** Sprint 06: Prompt shown when a timed table run lacks a working steering route. */
+export const TABLE_STEERING_LINE = 'Pick up a controller to steer here';
+
 /** J1: Prompt shown beside D2's missing-controller line before the first transient-pointer pinch. */
 export const LOOK_PINCH_START_LINE = 'Look and pinch to start';
+
+/**
+ * Sprint 06: True when the table view has a working steering route: either a physical drive controller
+ * backs `routed.drive`, or the session uses look-and-pinch (including idle intervals between pinches).
+ * A tracked hand object or neutral virtual pad alone cannot steer at the table.
+ */
+export function hasTableSteeringRoute(
+  routed: { readonly hasDriveController?: boolean; readonly modality?: string },
+  hasSeenTransient: boolean,
+): boolean {
+  return Boolean(routed.hasDriveController) || (hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none'));
+}
 
 /** How long the controllers may be gone before the panel asks for them, seconds (a quick swap stays quiet). */
 export const CONTROLLER_PROMPT_DELAY_SEC = 1;
@@ -61,6 +76,8 @@ export interface SessionLifeSnapshot {
   readonly blurred: boolean;
   readonly controllerMissing: boolean;
   readonly controllerPrompt: boolean;
+  readonly tableSteeringPaused: boolean;
+  readonly tableSteeringPrompt: boolean;
   readonly reasons: readonly PauseReason[];
 }
 
@@ -79,6 +96,10 @@ export class SessionLife {
   private controllerPresent = true;
   /** How long no usable controller has been present while the session was visible, seconds. */
   private controllerGoneSec = 0;
+  /** Sprint 06: True while a playable table run lacks a working steering route. */
+  private tableSteeringBlocked = false;
+  /** Sprint 06: How long table steering has been unavailable while visible, seconds. */
+  private tableSteeringGoneSec = 0;
   /** J1: True once a transient-pointer source was seen in this session (empty list is normal between pinches). */
   private transientSeen = false;
 
@@ -104,7 +125,7 @@ export class SessionLife {
 
   /** True when the run must be parked (no sim steps, held input cleared). */
   get isPaused(): boolean {
-    return this.isAway || this.isControllerMissing;
+    return this.isAway || this.isControllerMissing || this.isTableSteeringPaused;
   }
 
   /** True when nobody can be watching: no session ready, no pose, or the headset off or in its menu. */
@@ -137,15 +158,27 @@ export class SessionLife {
     return this.isControllerMissing && this.controllerGoneSec >= CONTROLLER_PROMPT_DELAY_SEC;
   }
 
+  /** Sprint 06: True while table play is paused because no working steering route is available. */
+  get isTableSteeringPaused(): boolean {
+    return this.presenting && this.tableSteeringBlocked;
+  }
+
+  /** Sprint 06: True once table steering has been unavailable long enough to prompt the player. */
+  get isTableSteeringPromptShown(): boolean {
+    return this.isTableSteeringPaused && !this.isControllerMissing && this.tableSteeringGoneSec >= CONTROLLER_PROMPT_DELAY_SEC;
+  }
+
   /** True while an active XR session is visible-blurred (system menu / universal overlay). */
   get isBlurred(): boolean {
     return this.presenting && this.visibility === 'visible-blurred';
   }
 
-  /** Text shown on the dash/panel while blurred or while the controllers are asked for, or null otherwise. */
+  /** Text shown on the dash/panel while blurred, missing controllers, or waiting for table steering, or null otherwise. */
   get pauseNotice(): string | null {
     if (this.isBlurred) return BLURRED_PAUSE_LINE;
-    return this.isControllerPromptShown ? NO_CONTROLLER_LINE : null;
+    if (this.isControllerPromptShown) return NO_CONTROLLER_LINE;
+    if (this.isTableSteeringPromptShown) return TABLE_STEERING_LINE;
+    return null;
   }
 
   /** J1: Secondary line shown beside D2's missing-controller prompt before any transient pointer has appeared. */
@@ -167,19 +200,43 @@ export class SessionLife {
   }
 
   /**
-   * Advances the controllers-gone clock by one frame (`dt` seconds); it runs only while the session is
-   * visible and set up. Returns true on the frame the prompt first shows.
+   * Sprint 06: Records whether a playable table run currently has a working steering route.
+   * Ignored outside a session. Returns true when the pause state changes.
+   */
+  onTableSteeringAvailability(available: boolean): boolean {
+    if (!this.presenting) return false;
+    const blocked = !available;
+    if (blocked === this.tableSteeringBlocked) return false;
+    this.tableSteeringBlocked = blocked;
+    this.tableSteeringGoneSec = 0;
+    return true;
+  }
+
+  /**
+   * Advances the controllers-gone and table-steering clocks by one frame (`dt` seconds); they run only
+   * while the session is visible and set up. Returns true on the frame a prompt first shows.
    */
   advanceControllerClock(dt: number): boolean {
-    if (!this.isControllerMissing || this.starting || this.visibility !== 'visible') return false;
-    const before = this.isControllerPromptShown;
-    this.controllerGoneSec += Math.max(0, dt);
-    return !before && this.isControllerPromptShown;
+    if (this.starting || this.visibility !== 'visible') return false;
+    const safeDt = Math.max(0, dt);
+    if (this.isControllerMissing) {
+      const before = this.isControllerPromptShown;
+      this.controllerGoneSec += safeDt;
+      return !before && this.isControllerPromptShown;
+    }
+    if (this.isTableSteeringPaused) {
+      const before = this.isTableSteeringPromptShown;
+      this.tableSteeringGoneSec += safeDt;
+      return !before && this.isTableSteeringPromptShown;
+    }
+    return false;
   }
 
   private resetControllers(): void {
     this.controllerPresent = true;
     this.controllerGoneSec = 0;
+    this.tableSteeringBlocked = false;
+    this.tableSteeringGoneSec = 0;
     this.transientSeen = false;
   }
 
@@ -316,6 +373,7 @@ export function sessionLifePauseReasons(life: SessionLife): PauseReason[] {
   if (life.isAwaitingPose) out.push('awaiting-pose');
   if (life.isPresenting && life.visibilityState !== 'visible') out.push('visibility');
   if (life.isControllerMissing) out.push('no-controller');
+  if (life.isTableSteeringPaused) out.push('table-steering');
   return out;
 }
 
@@ -331,6 +389,8 @@ export function sessionLifeSnapshot(life: SessionLife): SessionLifeSnapshot {
     blurred: life.isBlurred,
     controllerMissing: life.isControllerMissing,
     controllerPrompt: life.isControllerPromptShown,
+    tableSteeringPaused: life.isTableSteeringPaused,
+    tableSteeringPrompt: life.isTableSteeringPromptShown,
     reasons: sessionLifePauseReasons(life),
   };
 }
