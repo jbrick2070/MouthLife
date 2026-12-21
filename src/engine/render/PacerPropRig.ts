@@ -6,16 +6,6 @@ import toothbrushNormalUrl from '../../assets/models/props/toothbrush_normal.web
 import flossPickUrl from '../../assets/models/props/floss_pick.mlp?url&no-inline';
 import flossPickColorUrl from '../../assets/models/props/floss_pick.webp?url&no-inline';
 import flossPickNormalUrl from '../../assets/models/props/floss_pick_normal.webp?url&no-inline';
-
-/** All six model and texture URLs used by the high-detail brush and floss-pick rig. */
-export const PACER_PROP_ASSET_URLS: readonly string[] = [
-  toothbrushUrl,
-  toothbrushColorUrl,
-  toothbrushNormalUrl,
-  flossPickUrl,
-  flossPickColorUrl,
-  flossPickNormalUrl,
-];
 import {
   COMPANION_ARCH_ORIGIN,
   COMPANION_UPPER_MIRROR_Y,
@@ -32,6 +22,16 @@ import {
 import { runInSteps } from './models/inSteps';
 import { fetchModelBytes, fetchModelTexture } from './models/modelFetch';
 import { decodeMeshSteps, type ModelMesh } from './models/modelFile';
+
+/** All six model and texture URLs used by the high-detail brush and floss-pick rig. */
+export const PACER_PROP_ASSET_URLS: readonly string[] = [
+  toothbrushUrl,
+  toothbrushColorUrl,
+  toothbrushNormalUrl,
+  flossPickUrl,
+  flossPickColorUrl,
+  flossPickNormalUrl,
+];
 
 /** What the Brush-Along timeline is doing right now (a slice of BrushPhaseState). */
 export interface PacerVisualState {

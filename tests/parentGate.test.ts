@@ -968,7 +968,8 @@ describe('the grown-up question: keys stay inside it', () => {
     const css = readFileSync(join(process.cwd(), 'src/styles/main.css'), 'utf8');
     const scrollerBlock = css.slice(css.indexOf('.city-strip,'), css.indexOf('touch-action: pan-x pan-y;', css.indexOf('.city-strip,')));
     expect(scrollerBlock).toContain('.parent-gate-sheet');
-    expect(css).toContain('overflow-y: auto;');
+    const sheetRule = css.match(/\.parent-gate-sheet\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(sheetRule).toContain('overflow-y: auto;');
     const src = readFileSync(join(process.cwd(), 'src/ui/parentGate.ts'), 'utf8');
     expect(src).toContain('class="parent-gate-sheet"');
     expect(src).toContain('scrollIntoView');

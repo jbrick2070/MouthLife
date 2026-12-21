@@ -247,42 +247,62 @@ public final class WatchSync {
                 schedule = true;
             }
         }
-        if (schedule) executor.execute(this::runQueue);
+        if (schedule) {
+            try {
+                executor.execute(this::runQueue);
+            } catch (RuntimeException e) {
+                synchronized (queueLock) {
+                    drainScheduled = false;
+                }
+                throw e;
+            }
+        }
     }
 
     /** Runs the waiting puts and deletes, in order, until none is left (or the queue is held). */
     public void runQueue() {
-        while (true) {
-            QueueOp op;
-            String writeId = null;
-            Map<String, Object> writeData = null;
-            synchronized (queueLock) {
-                if (held) {
+        boolean finishedCleanly = false;
+        try {
+            while (true) {
+                QueueOp op;
+                String writeId = null;
+                Map<String, Object> writeData = null;
+                synchronized (queueLock) {
+                    if (held) {
+                        drainScheduled = false;
+                        finishedCleanly = true;
+                        return;
+                    }
+                    if (pendingId != null) {
+                        writeId = pendingId;
+                        writeData = pendingData;
+                        pendingId = null;
+                        pendingData = null;
+                    }
+                    op = writeId == null ? queue.pollFirst() : null;
+                    if (writeId == null && op == null) {
+                        drainScheduled = false;
+                        finishedCleanly = true;
+                        return;
+                    }
+                    // Release the coalescing marker on dequeue (before reading journal.ackPayload) so
+                    // a repair requested during an in-flight write can queue a successor.
+                    if (op != null && !op.settings && op.journalOp != null && op.journalOp.coalescible) {
+                        queuedRepairs.remove(op.journalOp.id);
+                    }
+                }
+                if (writeId != null) {
+                    putAck(writeId, writeData);
+                    continue;
+                }
+                run(op);
+            }
+        } finally {
+            if (!finishedCleanly) {
+                synchronized (queueLock) {
                     drainScheduled = false;
-                    return;
-                }
-                if (pendingId != null) {
-                    writeId = pendingId;
-                    writeData = pendingData;
-                    pendingId = null;
-                    pendingData = null;
-                }
-                op = writeId == null ? queue.pollFirst() : null;
-                if (writeId == null && op == null) {
-                    drainScheduled = false;
-                    return;
-                }
-                // Release the coalescing marker on dequeue (before reading journal.ackPayload) so
-                // a repair requested during an in-flight write can queue a successor.
-                if (op != null && !op.settings && op.journalOp != null && op.journalOp.coalescible) {
-                    queuedRepairs.remove(op.journalOp.id);
                 }
             }
-            if (writeId != null) {
-                putAck(writeId, writeData);
-                continue;
-            }
-            run(op);
         }
     }
 

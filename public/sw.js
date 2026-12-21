@@ -287,7 +287,7 @@ self.addEventListener('fetch', (event) => {
         .then((cached) => {
           if (cached) return cached;
           const shared = inFlightAssets.get(url.href);
-          if (shared) return shared.then((res) => res && res.clone());
+          if (shared) return shared.then((res) => (res ? res.clone() : fetch(req))).catch(() => fetch(req));
           return fetch(req).then((res) => {
             if (res && res.status === 200) {
               storeLater(event, req, res.clone());

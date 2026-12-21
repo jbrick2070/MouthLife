@@ -188,6 +188,19 @@ public class WatchSyncTest {
         runScheduled();
         assertEquals(0, layer.log.stream().filter(l -> l.startsWith("put /mouthlife/ack/")).count());
 
+        // 1 answered record with 2 back-to-back reconciles -> exactly 1 put
+        layer.fromWatch("/mouthlife/brush/ONE", record("ONE"));
+        sync.reconcile();
+        runScheduled();
+        sync.answered("ONE", new WatchWire.Answer(100, true, true), "root");
+        runScheduled();
+        layer.log.clear();
+        layer.items.remove("/mouthlife/ack/ONE");
+        sync.reconcile();
+        sync.reconcile();
+        runScheduled();
+        assertEquals(1, layer.log.stream().filter(l -> l.equals("put /mouthlife/ack/ONE")).count());
+
         // 50 answered records with 2 back-to-back reconciles before draining -> exactly 50 puts (not 100 or 200)
         for (int i = 0; i < 50; i++) {
             String id = "R" + i;
@@ -218,5 +231,31 @@ public class WatchSyncTest {
         sync.ownAcks();
         sync.runQueue();
         assertEquals(2, layer.log.stream().filter(l -> l.equals("put /mouthlife/ack/R0")).count());
+    }
+
+    @Test
+    public void drainScheduledResetsAfterUncheckedExceptionInRunQueue() throws IOException {
+        layer.fromWatch("/mouthlife/brush/BOOM", record("BOOM"));
+        sync.reconcile();
+        runScheduled();
+        sync.answered("BOOM", new WatchWire.Answer(50, false, false), "root");
+        WatchSync.setNotes(msg -> {
+            if (msg.contains("BOOM")) throw new IllegalStateException("boom");
+        });
+        try {
+            try {
+                runScheduled();
+            } catch (IllegalStateException expected) {
+                // expected
+            }
+            WatchSync.setNotes(msg -> {});
+            layer.log.clear();
+            sync.answered("BOOM", new WatchWire.Answer(75, true, false), "root");
+            assertFalse("A subsequent enqueue must still schedule a drain", scheduled.isEmpty());
+            runScheduled();
+            assertEquals(75, ((Number) layer.items.get("/mouthlife/ack/BOOM").data.get("ions")).intValue());
+        } finally {
+            WatchSync.setNotes(msg -> {});
+        }
     }
 }

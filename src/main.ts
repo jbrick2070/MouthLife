@@ -1440,11 +1440,12 @@ function bootstrapMouthLife(): void {
       if (ready) syncBackIntercept();
       else setNativeBackIntercept(false);
     });
-    window.addEventListener('pagehide', () => {
+    window.addEventListener('pagehide', (e) => {
+      if (e.persisted) return;
       backListenerReady = false;
       setNativeBackIntercept(false);
       disposeBack();
-    }, { once: true });
+    });
     onNativeGamepadWindowFocusChanged((focused) => input.setNativeGamepadWindowFocused(focused));
     onNativeLifecycleChanged((active) => {
       input.setNativeAppActive(active);
