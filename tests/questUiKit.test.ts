@@ -20,6 +20,7 @@ import {
   UI_TYPE,
   validateButtonRects,
   verifyUiSlotsAtMaxScale,
+  wrapTextNoCut,
   type UiSlotFitCheckInput,
 } from '../src/quest/panel/uiKit';
 
@@ -430,5 +431,65 @@ describe('C1: Quest VR UI Kit typography, button rules, WCAG contrast, and 1.4x 
     const result = verifyUiSlotsAtMaxScale(inputs, stubTextMeasure);
     expect(result.failures).toEqual([]);
     expect(result.checked).toBeGreaterThan(locales.length * (CARD_SLOTS.length + 1));
+  });
+});
+
+describe('Line breaks in Korean and Japanese (review fix 12)', () => {
+  const at32 = (t: string) => stubTextMeasure(t, 32, 600);
+  /** Every width from a few characters to a long line, so each break position is tried. */
+  const widths = Array.from({ length: 90 }, (_, i) => 100 + i * 9);
+
+  it('breaks a Korean sentence between its words, never inside one', () => {
+    const { packs } = loadMergedVrPacks();
+    const sentence = packs.ko['Your saved cities and upgrades stay safe. Only your progress in this run resets.'];
+    expect(sentence).toMatch(/[\uac00-\ud7af]/);
+    const words = sentence.trim().split(/\s+/);
+    expect(words.length).toBeGreaterThan(5);
+    const widestWord = Math.max(...words.map(at32));
+    let wrapped = 0;
+    for (const w of widths) {
+      if (w < widestWord) continue;
+      const lines = wrapTextNoCut(sentence, w, at32);
+      if (lines.length > 1) wrapped++;
+      // Joined by spaces the lines are the sentence again: every break fell at a space.
+      expect(lines.join(' '), `width ${w}`).toBe(words.join(' '));
+      for (const line of lines) expect(at32(line)).toBeLessThanOrEqual(w);
+    }
+    expect(wrapped).toBeGreaterThan(20);
+  });
+
+  it('still breaks a Korean word that is wider than the line, cutting nothing', () => {
+    const word = '충치예방양치질연습시간입니다';
+    const lines = wrapTextNoCut(`지금은 ${word}`, at32(word) * 0.6, at32);
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines.join('').replace(/\s/g, '')).toBe(`지금은${word}`);
+    for (const line of lines) expect(at32(line)).toBeLessThanOrEqual(at32(word) * 0.6);
+  });
+
+  it('never starts a Japanese line with a small kana, the long-vowel mark, an ellipsis or plain punctuation', () => {
+    const noStart = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮー…,.!?:;)\]。、！？）」]/u;
+    const texts = [
+      'キャッチャーがジュースをチョコっとキャッチしてシャワーへ',
+      'ちょっとまって、きょうはしゅくだいをやっちゃったよ',
+      'スーパーヒーローのハイドラ…ブラッシング,スタート!ほんとう?(たぶん)そう:これ;[メモ]',
+    ];
+    let breaks = 0;
+    for (const text of texts) {
+      for (const w of widths) {
+        const lines = wrapTextNoCut(text, w, at32);
+        expect(lines.join(''), `width ${w}`).toBe(text);
+        for (let i = 1; i < lines.length; i++) {
+          breaks++;
+          expect(noStart.test(lines[i]), `"${lines[i]}" at width ${w}`).toBe(false);
+        }
+        for (const line of lines) expect(at32(line)).toBeLessThanOrEqual(w);
+      }
+    }
+    expect(breaks).toBeGreaterThan(500);
+  });
+
+  it('leaves the test measure as it was: Hangul is still measured as a wide glyph', () => {
+    expect(stubTextMeasure('한', 32, 600)).toBe(stubTextMeasure('漢', 32, 600));
+    expect(stubTextMeasure('한', 32, 600)).toBeGreaterThan(stubTextMeasure('a', 32, 600) * 1.5);
   });
 });

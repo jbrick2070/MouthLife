@@ -396,7 +396,17 @@ export interface FittedText {
 
 const CJK_OR_WIDE_RE =
   /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6]/u;
-const CJK_NO_START_RE = /^[。、．，！？：；）」』】〉》〕］｝›»]/u;
+/**
+ * Scripts written with no spaces between words (Chinese, Japanese, full-width forms): a line may break
+ * between any two of their characters. Hangul is left out: Korean puts spaces between its words.
+ */
+const UNSPACED_SCRIPT_RE =
+  /[\u2e80-\u312f\u3190-\u9fff\uf900-\ufaff\ufe10-\ufe6f\uff01-\uff60\uffe0-\uffe6]/u;
+/**
+ * Characters that never start a line: closing punctuation (full-width and plain), the ellipsis, and in
+ * Japanese the long-vowel mark and the small kana, which belong to the sound before them.
+ */
+const CJK_NO_START_RE = /^[。、．，！？：；）」』】〉》〕］｝›»,.!?:;)\]…ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ]/u;
 
 const NARROW_LATIN_RE = /^[ilI1|.,:;'!`]$/;
 const WIDE_GLYPH_RE = /^[WMm@%—★✓•]$/u;
@@ -447,15 +457,18 @@ interface WrapAtom {
   readonly sep: string;
 }
 
-/** Splits a single paragraph into wrap atoms (words for spaced scripts, graphemes for CJK or oversized tokens). */
+/**
+ * Splits a single paragraph into wrap atoms: words for spaced scripts (Korean among them), characters
+ * for Chinese and Japanese and for any word wider than the line.
+ */
 function tokenizeParagraph(paragraph: string, maxWidth: number, measure: (s: string) => number): WrapAtom[] {
   const words = paragraph.trim().split(/\s+/).filter(Boolean);
   const atoms: WrapAtom[] = [];
   for (let wi = 0; wi < words.length; wi++) {
     const word = words[wi];
     const wordSep = wi === 0 ? '' : ' ';
-    const hasCjk = CJK_OR_WIDE_RE.test(word);
-    if (!hasCjk && measure(word) <= maxWidth) {
+    const breaksAnywhere = UNSPACED_SCRIPT_RE.test(word);
+    if (!breaksAnywhere && measure(word) <= maxWidth) {
       atoms.push({ str: word, sep: wordSep });
       continue;
     }
