@@ -14,8 +14,8 @@ What changed in the web game (also Android and Windows) and in the iPhone, iPad 
 | Full buildings on the medium tier | already there | `CitySkylineBuilder.build(fine:)`, `FinaleCityModels.usesFullCopies` |
 | The real world map on the globe, cities in their true places | `uMap` in `OrbitalEarthBackdrop.ts` | `earthMap` in `EnamelShaders.swift`, `ToothModelLibrary.earthMap` |
 | One icon set | `scripts/icons/buildIconFont.mjs` writes `mouthlife-icons.ttf` | uses the system's symbols |
-| Drawn tooth chart and upgrade pictures | `src/ui/drawnArt.ts` | `Assets.xcassets/DrawnArt`, `ToothArchLayout.swift` (after build 24) |
-| Home's globe in the middle of its free sky, clear of an open panel | `measureHubBand` in `SceneManager.ts` (no panel lift) | `homeEarthFit` in `BrushCamera.swift` (after build 24) |
+| Drawn tooth chart and upgrade pictures | `src/ui/drawnArt.ts` | `Assets.xcassets/DrawnArt`, `ToothArchLayout.swift` (from build 25) |
+| Home's globe in the middle of its free sky, clear of an open panel | `measureHubBand` in `SceneManager.ts` (no panel lift) | `homeEarthFit` in `BrushCamera.swift` (from build 25) |
 | Round stars | `OrbitalEarthBackdrop.ts` | already round |
 
 ## Files
