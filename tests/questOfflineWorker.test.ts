@@ -18,34 +18,66 @@ interface Stored {
   status: number;
 }
 
-/** The website's vr/ folder. An update replaces every file: the old hashed names are gone. */
+/** What the worker asks with: an address, or a request (the browser's, or the worker's copy of it). */
+type Ask = string | { url: string; cache?: string };
+
+/**
+ * The website's vr/ folder. An update replaces every file: the old hashed names are gone.
+ * With `browserCache` set, the browser keeps each answer for a while, as it does for a host that sends
+ * `Cache-Control: max-age` (GitHub Pages: ten minutes): a plain request is then answered from that
+ * copy without asking the site, and only a `no-cache` request goes to the site.
+ */
 class Site {
   online = true;
   files = new Map<string, string>();
   asked: string[] = [];
+  browserCache: Map<string, string> | null = null;
 
   deploy(build: string, without: string[] = []): void {
     this.files = new Map(filesOf(build).filter((f) => !without.includes(f)).map((f) => [this.url(f), f === './index.html' ? pageOf(build) : `${f} of the site`]));
     if (this.files.has(this.url('./index.html'))) this.files.set(BASE, pageOf(build));
   }
 
-  url(ask: string | { url: string }): string {
+  url(ask: Ask): string {
     return new URL(typeof ask === 'string' ? ask : ask.url, BASE).href;
   }
 
-  fetch = async (ask: string | { url: string }): Promise<Response> => {
+  fetch = async (ask: Ask, init?: { cache?: string }): Promise<Response> => {
     const url = this.url(ask);
+    const cacheMode = init?.cache ?? (typeof ask === 'string' ? undefined : ask.cache) ?? 'default';
+    const kept = cacheMode === 'default' ? this.browserCache?.get(url) : undefined;
+    if (kept !== undefined) return new Response(kept, { status: 200 });
     this.asked.push(url);
     if (!this.online) throw new TypeError('Failed to fetch');
     const body = this.files.get(url);
-    return body === undefined ? new Response('not here', { status: 404 }) : new Response(body, { status: 200 });
+    if (body === undefined) return new Response('not here', { status: 404 });
+    this.browserCache?.set(url, body);
+    return new Response(body, { status: 200 });
   };
+}
+
+/**
+ * The browser's Request, as far as the worker uses it: a copy of a request with an option. A page
+ * request copied with an option stops being a `navigate` request (the Fetch standard makes it
+ * `same-origin`); the address and the method stay.
+ */
+class RequestCopy {
+  readonly url: string;
+  readonly method: string;
+  readonly mode: string;
+  readonly cache: string;
+  constructor(from: { url: string; method?: string; mode?: string; cache?: string }, init: { cache?: string } = {}) {
+    this.url = from.url;
+    this.method = from.method ?? 'GET';
+    this.mode = from.mode === 'navigate' && Object.keys(init).length > 0 ? 'same-origin' : (from.mode ?? 'cors');
+    this.cache = init.cache ?? from.cache ?? 'default';
+  }
 }
 
 class Store {
   readonly files = new Map<string, Stored>();
   constructor(private readonly site: Site) {}
-  async match(ask: string | { url: string }): Promise<Response | undefined> {
+  async match(ask: Ask): Promise<Response | undefined> {
     const hit = this.files.get(this.site.url(ask));
     return hit && new Response(hit.body, { status: hit.status });
   }
@@ -71,7 +103,7 @@ class Stores {
 }
 
 /** One running copy of the worker, as built for `build`. */
-function startWorker(build: string, site: Site, stores: Stores) {
+function startWorker(build: string, site: Site, stores: Stores, RequestCtor: unknown = RequestCopy) {
   const handlers = new Map<string, (event: unknown) => void>();
   const calls = { skipWaiting: 0, claim: 0 };
   const self = {
@@ -82,7 +114,7 @@ function startWorker(build: string, site: Site, stores: Stores) {
   };
   const text = SOURCE.replace("'__VR_BUILD__'", JSON.stringify(build)).replace("['__VR_FILES__']", JSON.stringify(filesOf(build)));
   expect(text).not.toContain('__VR_');
-  new Function('self', 'caches', 'fetch', 'Response', text)(self, stores, site.fetch, Response);
+  new Function('self', 'caches', 'fetch', 'Response', 'Request', text)(self, stores, site.fetch, Response, RequestCtor);
 
   const lifecycle = (type: 'install' | 'activate') => {
     let work: Promise<unknown> = Promise.resolve();
@@ -133,6 +165,50 @@ describe("the VR edition's offline worker", () => {
     expect(site.asked).toEqual([BASE]);
     // The new page's own script is not in this build's store: the site is asked.
     expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+  });
+
+  it("asks the site for the page past the browser's own cache, so a page kept from the previous build is never shown over the new build's store", async () => {
+    const site = new Site();
+    site.browserCache = new Map();
+    const stores = new Stores(site);
+    const { worker: first } = await visited('V1', site, stores);
+    // The player opens the page: the browser keeps its own copy of the V1 page for a while.
+    expect(await bodyOf(await first.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+    expect(site.browserCache.get(BASE)).toBe(pageOf('V1'));
+
+    // The site moves on; the new worker stores V2, the page closes, and V1's store is deleted.
+    site.deploy('V2');
+    const second = startWorker('V2', site, stores);
+    await second.install();
+    await second.activate();
+    expect([...stores.all.keys()]).toEqual(['mouthlife-vr-V2']);
+
+    // Opened again while the browser still holds the V1 page: the V1 page would name quest-V1.js,
+    // which neither the store nor the site has any more.
+    site.asked = [];
+    expect(await bodyOf(await second.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(site.asked).toEqual([BASE]);
+
+    // With no connection the stored page still answers (the browser's copy is not asked for either).
+    site.online = false;
+    expect(await bodyOf(await second.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+  });
+
+  it('still answers with the page where the browser will not copy a page request', async () => {
+    const site = new Site();
+    const stores = new Stores(site);
+    site.deploy('V1');
+    class NoCopies {
+      constructor() {
+        throw new TypeError('Cannot construct a Request with a Request whose mode is "navigate"');
+      }
+    }
+    const worker = startWorker('V1', site, stores, NoCopies);
+    await worker.install();
+    await worker.activate();
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+    site.online = false;
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
   });
 
   it("leaves the web game's files, its songs and anything that is not a plain request alone", async () => {

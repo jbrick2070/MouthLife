@@ -72,6 +72,20 @@ async function fromStore(request) {
   }
 }
 
+/**
+ * The page's request again, asked past the browser's own cache. A host may let that cache keep a page
+ * for minutes (GitHub Pages: ten), and the previous build's page would name files this worker deleted
+ * with the previous build's store. Copying a page request with an option is allowed (its mode becomes
+ * same-origin, and a redirect is still handed back unfollowed); should a browser refuse, it is asked as it came.
+ */
+function pastBrowserCache(request) {
+  try {
+    return new Request(request, { cache: 'no-cache' });
+  } catch {
+    return request;
+  }
+}
+
 // No skipWaiting: a new build waits until every open VR page is closed. A page that is already open
 // may still ask for a language or a landmark from its own build, which only the old store has.
 self.addEventListener('install', (event) => event.waitUntil(storeBuild()));
@@ -91,7 +105,7 @@ self.addEventListener('fetch', (event) => {
   if (request.mode === 'navigate') {
     // The newest page whenever there is a connection; fall back to the cached page on offline or 5xx/404/redirect.
     event.respondWith(
-      fetch(request)
+      fetch(pastBrowserCache(request))
         .then(async (res) => (!res || res.status !== 200 || res.redirected ? (await fromStore(PAGE)) ?? res : res))
         .catch(async () => (await fromStore(PAGE)) ?? Response.error()),
     );
