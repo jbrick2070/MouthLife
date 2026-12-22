@@ -68,8 +68,9 @@ A second Sonnet reviewer then read the VR fixes themselves and found no blocker 
 
 ## Checks run
 
-- `npm test`: 243 files, 5,535 passed, 1 skipped. One earlier run showed a single failure that was not identified and did not come back in the three clean runs that followed; VR builds were running on the same machine at the time.
+- `npm test`: 243 files, 5,535 passed, 1 skipped. One earlier run showed a single failure that was not identified at the time. The VR gate later caught it under Node 20: `tests/questCockpitSound.test.ts` counted audio nodes across a call that pops a bubble sound at random in 3 calls of 60, so it failed about one run in twenty ("expected 39 to be 35"). Forcing the random value low reproduces it every time; the test now holds it high for the count.
 - `swift test`: 787 passed. `npx tsc --noEmit`: clean. Windows tests: 59 passed, 1 skipped (on the build PC).
 - iPad simulator (Debug): Toronto stage and its ending drew correctly, with and without Less Camera Motion.
 - Android bundle check: versionCode 16 (1.2.0), revision `dfe51a42`, 108 web files match.
 - Apple Release archives for iOS and macOS built and uploaded (1.2.0, build 23).
+- VR gate on `db5c50ac`: builds, unit tests, the 50 published-build checks, the real-font card text check, the 623-check sweep and the website checks passed. Its two failures were the flaky test above and the web-parity baseline, which predated the stardust fix; the baseline now sits at `dfe51a42`, the commit the store builds were made from.
