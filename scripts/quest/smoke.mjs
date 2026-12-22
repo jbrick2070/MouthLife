@@ -1834,19 +1834,21 @@ function buildUiKitBrowserSlots() {
       .replace(/\{2\}/g, '13,700')
       .replace(/\{3\}/g, '98%')
       .replace(/\{4\}/g, '2:35');
+  // Each size is the smallest box the card really draws that text in (tests/support/questCardSlots.ts,
+  // which tests/questCardFit.test.ts holds to the drawn cards). Keep the two tables in step.
   const templates = [
-    { id: 'victory.heroBadge', w: 620, h: 76, sizePx: 32, weight: 800, keys: ['✓ ALL 5 ARCHES RESTORED', '✓ PULP PROTECTED', 'SAFE PATCH APPLIED', '✓ ARCH RESTORED'] },
-    { id: 'victory.title', w: 940, h: 164, sizePx: 64, weight: 800, keys: ['All 5 Cities Cleared!', 'Pulp Stabilized!', 'Pulp Rescued!', '{0} Clear!'] },
-    { id: 'victory.praiseLine', w: 1360, h: 144, sizePx: 38, weight: 600, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)'] },
-    { id: 'victory.pillarLabel', w: 620, h: 116, sizePx: 34, weight: 700, keys: ['Surface Restoration', 'Gentle Brushing & Combos', 'Helper Germs ({0}/{1})', 'Par Time ({0})'] },
-    { id: 'victory.actionButton', w: 410, h: 108, sizePx: 38, weight: 800, keys: ['Next city', 'Try Pulp Rescue', 'Try again', 'Play Again', 'Replay', 'More', 'Result', 'Details', 'Did you know', 'Map Room', 'Back to Cab'] },
-    { id: 'pause.menuButton', w: 992, h: 102, sizePx: 40, weight: 800, keys: ['Resume', 'Restart city', 'Cities', 'Settings', 'Home', 'One-handed play', 'Keep playing', 'Switch City', 'Cities, Comfort & Sound', 'Play Again', 'Watch the flight again', 'All cities', 'Back'] },
+    { id: 'victory.heroBadge', w: 460, h: 68, sizePx: 32, weight: 800, keys: ['✓ ALL 5 ARCHES RESTORED', '✓ PULP PROTECTED', 'SAFE PATCH APPLIED', '✓ ARCH RESTORED'] },
+    { id: 'victory.title', w: 1416, h: 66, sizePx: 64, weight: 800, keys: ['All 5 Cities Cleared!', 'Pulp Stabilized!', 'Pulp Rescued!', '{0} Clear!'] },
+    { id: 'victory.praiseLine', w: 1304, h: 168, sizePx: 38, weight: 600, multiline: true, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)'] },
+    { id: 'victory.pillarLabel', w: 620, h: 74, sizePx: 34, weight: 700, keys: ['Surface Restoration', 'Gentle Brushing & Combos', 'Helper Germs ({0}/{1})', 'Par Time ({0})'] },
+    { id: 'victory.actionButton', w: 373, h: 84, sizePx: 38, weight: 800, keys: ['Next city', 'Try Pulp Rescue', 'Try again', 'Play Again', 'Replay', 'More', 'Result', 'Details', 'Did you know', 'Map Room', 'Back to Cab'] },
+    { id: 'pause.menuButton', w: 992, h: 84, sizePx: 40, weight: 800, keys: ['Resume', 'Restart city', 'Cities', 'Settings', 'Home', 'One-handed play', 'Keep playing', 'Switch City', 'Cities, Comfort & Sound', 'Play Again', 'Watch the flight again', 'All cities', 'Back'] },
     { id: 'settings.tabButton', w: 289, h: 84, sizePx: 38, weight: 800, keys: ['Play', 'Comfort', 'Sound', 'Access'] },
-    { id: 'settings.rowLabel', w: 650, h: 86, sizePx: 40, weight: 700, keys: ['Hand', 'One-handed', 'Full speed', 'Drive speed', 'Quality', 'City look', 'Turning', 'Comfort edge', 'Glass', 'Ending', 'Seat height', 'Reset my seat', 'Music volume', 'Effects volume', 'Mono', 'Mute', 'Vibration', 'Text size', 'High contrast', 'Captions', 'Language'] },
+    { id: 'settings.rowLabel', w: 648, h: 86, sizePx: 40, weight: 700, keys: ['Hand', 'One-handed', 'Full speed', 'Drive speed', 'Quality', 'City look', 'Turning', 'Comfort edge', 'Glass', 'Ending', 'Seat height', 'Reset my seat', 'Music volume', 'Effects volume', 'Mono', 'Mute', 'Vibration', 'Text size', 'High contrast', 'Captions', 'Language'] },
     { id: 'settings.rowValue', w: 620, h: 86, sizePx: 40, weight: 800, keys: ['Right', 'Left', 'On', 'Off', 'Hold', 'Toggle', 'Gentle (3.5 m/s)', 'Cruise (4.5 m/s)', 'Standard (scale next VR)', 'High (scale next VR)', 'Canopy', 'Porthole', 'Flight', 'Still views', 'Still views (Reduce Motion)', 'Muted', 'Sound on', 'Standard (100%)', 'Medium (120%)', 'Large (140%)'] },
-    { id: 'cities.cityTileTitle', w: 612, h: 100, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue'] },
-    { id: 'cities.cityTileTagline', w: 468, h: 88, sizePx: 32, weight: 600, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield'] },
-    { id: 'cities.statusPill', w: 224, h: 72, sizePx: 32, weight: 800, keys: ['Pristine', 'Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'] },
+    { id: 'cities.cityTileTitle', w: 612, h: 88, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue'] },
+    { id: 'cities.cityTileTagline', w: 462, h: 76, sizePx: 32, weight: 600, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield'] },
+    { id: 'cities.statusPill', w: 188, h: 68, sizePx: 32, weight: 800, keys: ['Pristine', 'Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'] },
   ];
   const slots = [];
   for (const [locale, dict] of Object.entries(packs)) {
@@ -1857,6 +1859,7 @@ function buildUiKitBrowserSlots() {
         h: tpl.h,
         sizePx: tpl.sizePx,
         weight: tpl.weight,
+        multiline: tpl.multiline,
         strings: tpl.keys.map((k) => expand(dict[k] ?? k)),
       });
     }

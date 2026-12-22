@@ -36,9 +36,26 @@ Also added: a fast path when a model picture is already plain RGBA (`ModelPictur
 | VR | Placed-sound pool can click when it evicts; listener is written every frame; card redraw keys and the contrast search could be cached. | Small optimizations. |
 | VR | Erase with a failed mount can leave the old run attached; a repeating frame error is not shown in the headset. | Low likelihood; design questions. |
 
-## VR findings handed to the coder
+## VR fixes (on master after the store builds)
 
-Fourteen items: germ detail flags keyed by position, haptic pulses not drained when hands and controllers are both listed, the one-handed Full latch after a floss pull, B/Y held into the flight skipping at once, `flossStepCommand` dropping `brushSpeed`, a one-hand pull when the other hand loses tracking, hero badge / status pill / slot label boxes too small for translated text, comfort toggle labels reset at startup, Korean and CJK line breaking, numbers always formatted as en-US, the offline worker's navigate cache mode, `rushSaveWriteFailed` not cleared by Erase, a stale `state.lastError`, and controller presence after the headset wakes. Their status is in the commit that lands them.
+Thirteen of the fourteen VR findings are fixed, each with a test that failed before its fix:
+
+- **Input:** a look-and-pinch release pulse can no longer go stale and fire later (it is dropped on frames that list a controller or tracked hand); one-handed Full speed survives a floss pull; a B/Y press held from city play no longer skips the flight; `flossStepCommand` keeps `brushSpeed`; a one-hand pull cannot start from a hand that was already closed when the other lost tracking.
+- **Germ models:** a germ's near/far flag follows its id when the list closes up.
+- **Launch page:** the offline worker asks for the page past the browser cache; Erase clears the "could not save" note; only a failed start keeps its error on the status line; startup sets every control's text.
+- **Card text:** Korean wraps at spaces, small kana and closing punctuation never start a line, Victory numbers are grouped as the VR language groups them.
+- **Card layout:** a new test draws the four cards in ten languages at three text sizes and checks every text against the box the card really draws it in. The old layout had 211 misfits in 13 boxes, some in English ("CITY 2 • NEW ORLEANS", "Rescue Mode"). Boxes that can wrap are now two lines high; the test finds none. The gate's real-font check (`scripts/quest/smoke.mjs`) now uses the same drawn sizes.
+
+Not done: reading controller presence again when the headset wakes (the code has no stale state if the browser sends `inputsourceschange` as the standard requires; without a headset the extra read cannot be shown to help).
+
+Still open from this work:
+
+| Finding | Why it waited |
+| --- | --- |
+| The New Orleans field note's "Gumline • Teeth #21–#28 (FDI 34–44)" line is English in every language. | Needs translation. |
+| Nine long words still break mid-word inside their boxes ("Rettungsm/odus", "Impecca/ble", "LA NOUVE/LLE-ORLÉANS" and others), because the fitter prefers a larger size with a broken word over a smaller size without. | Needs a change to the fitter or shorter translations. |
+| A hand that reappears already closed, with neither hand tracked before, counts as a fresh close. | Edge case; needs a headset to judge. |
+| Card fit is proven with the test's stand-in font measure and the gate's browser fonts, not a headset's fonts. | Needs the headset. |
 
 ## Checks run
 
