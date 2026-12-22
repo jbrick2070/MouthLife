@@ -208,7 +208,8 @@ export function resetOneHandedState(state: OneHandedState): void {
  * - A/X: Floss (`tool.primary`); Grip + A/X: Dye Scan (`drive.primary`). Latched on press so chords never double-fire.
  * - B/Y in city play: Grip + B/Y = Map (`drive.secondary`); tap release < 0.65 s = one-frame Surge (`tool.secondary`);
  *   hold >= 0.65 s = returns `true` once (`pauseRequest`), regardless of stick tilt (never sets `drive.thumbstick`).
- * - B/Y outside city play (flights & cards): goes straight through to `tool.secondary` so "Hold B to skip" sees it held.
+ * - B/Y outside city play (flights & cards): goes straight through to `tool.secondary` so "Hold B to skip" sees it held;
+ *   a press carried over from city play stays suppressed until released.
  * - Stick click: latches Full speed (`drive.squeeze`) on/off; never sets `drive.thumbstick`.
  */
 export function mapOneHanded(
@@ -291,10 +292,15 @@ export function mapOneHanded(
     state.secondaryPauseFired = false;
     if (!rawSecondary) {
       state.secondaryMode = 'idle';
-    } else if (state.secondaryMode !== 'suppressed') {
-      state.secondaryMode = 'passthrough';
-      tool.buttons[XR_BUTTON.secondary].pressed = true;
-      tool.buttons[XR_BUTTON.secondary].value = 1;
+    } else {
+      // A press that began in city play (a Surge tap or the Map chord) is not a held "skip" when a
+      // flight or card starts under it: it waits for release, as a flight's press does on the way back.
+      if (state.secondaryMode === 'plain' || state.secondaryMode === 'chord') state.secondaryMode = 'suppressed';
+      if (state.secondaryMode !== 'suppressed') {
+        state.secondaryMode = 'passthrough';
+        tool.buttons[XR_BUTTON.secondary].pressed = true;
+        tool.buttons[XR_BUTTON.secondary].value = 1;
+      }
     }
   } else if (!rawSecondary) {
     if (state.secondaryMode === 'plain' && !state.secondaryPauseFired) {
@@ -1404,6 +1410,12 @@ export class InputRouter {
     else if (this.seenHand) this.out.modality = 'hands';
     else if (this.seenTransient || this.pinch.isActive || this.pinch.flossPulse || this.pinch.cardReleasePulse) this.out.modality = 'gaze';
     else this.out.modality = 'none';
+
+    // A look-and-pinch release pulse is fired and cleared by the gaze-only branch below. A frame that
+    // lists a controller or a tracked hand never reaches that branch, so the pulse is dropped here
+    // with the gaze ray kept for it: left armed, it would fire as a stale press on some later
+    // gaze-only frame, and hold a gaze-derived ray past its one second (Rule 6).
+    if (this.seenController || this.seenHand) this.pinch.consumePulses();
 
     const leftSource = this.candLeft as RouterInputSourceLike | null;
     const leftRayPose = this.candLeftPose as ArrayLike<number> | null;

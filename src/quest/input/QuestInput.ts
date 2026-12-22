@@ -372,14 +372,21 @@ export class QuestInput {
     this.snapStick.disarm();
   }
 
-  /** F3: Captures the current floss aim & destination when a pull-the-floss gesture begins. */
-  beginFlossGesture(aim?: Vec2 | null, dest?: Vec2 | null): void {
+  /**
+   * F3: Captures the current floss aim & destination when a pull-the-floss gesture begins.
+   * `blockFull` is false where the grip that pulls is not the drive pad's squeeze (one-handed play:
+   * the grip is the tool pad's squeeze, and the drive pad's squeeze is the stick-click Full latch,
+   * which is never let go, so a block on it would last until the latch was clicked off and on again).
+   */
+  beginFlossGesture(aim?: Vec2 | null, dest?: Vec2 | null, blockFull = true): void {
     const srcAim = aim !== undefined ? aim : this.flossAim;
     const srcDest = dest !== undefined ? dest : this.flossDest;
     this.hasGestureFlossLatch = true;
-    // Block left squeeze from engaging or toggling Full speed until the player releases the grip.
-    this.blockedBySource.left.add('full');
-    this.prevLeftFullDown = true;
+    if (blockFull) {
+      // Block left squeeze from engaging or toggling Full speed until the player releases the grip.
+      this.blockedBySource.left.add('full');
+      this.prevLeftFullDown = true;
+    }
     if (srcAim) {
       this.gestureFlossAimScratch.x = srcAim.x;
       this.gestureFlossAimScratch.z = srcAim.z;

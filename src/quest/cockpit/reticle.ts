@@ -352,6 +352,7 @@ export function createFlossStepScratch(): FlossStepScratch {
     fireFlossRequested: false,
     fireRinseRequested: false,
     fireDiscloseRequested: false,
+    brushSpeed: 0,
   };
   return { command: cmdBuf, kept: null, cmdBuf };
 }
@@ -392,6 +393,8 @@ export function flossStepCommand(
     b.fireFlossRequested = cmd.fireFlossRequested;
     b.fireRinseRequested = cmd.fireRinseRequested;
     b.fireDiscloseRequested = cmd.fireDiscloseRequested;
+    // Hand brushing goes on through the step that fires the floss, as it does without a scratch.
+    b.brushSpeed = cmd.brushSpeed ?? 0;
     out.command = b;
     out.kept = kept;
     return out;

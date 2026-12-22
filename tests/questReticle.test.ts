@@ -5,7 +5,7 @@ import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession, type SessionInputCommand } from '../src/engine/sim/WorldSession';
 import type { WorldCartridge } from '../src/engine/types';
-import { AIM_REACH_M, aimWalls, flossStepCommand, reticleFor, streetHit, type AimRay } from '../src/quest/cockpit/reticle';
+import { AIM_REACH_M, aimWalls, createFlossStepScratch, flossStepCommand, reticleFor, streetHit, type AimRay } from '../src/quest/cockpit/reticle';
 import { CAB_SPEED_MPS, driveMagnitude } from '../src/quest/input/mapping';
 import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { QuestInput, XR_BUTTON, type PadLike } from '../src/quest/input/QuestInput';
@@ -221,5 +221,35 @@ describe('the floss reticle', () => {
     expect(flossStepCommand({ ...cmd, aimWorldPos: null }, null, ctx)).toEqual({ command: { ...cmd, aimWorldPos: null }, kept: null });
     expect(flossStepCommand({ ...cmd, fireFlossRequested: false }, r.dest, ctx)).toEqual({ command: { ...cmd, fireFlossRequested: false }, kept: null });
     expect(flossStepCommand(cmd, null, ctx)).toEqual({ command: cmd, kept: null });
+  });
+
+  it('the frame loop\'s scratch carries hand brushing through the step that fires the floss, as the plain call does', () => {
+    const at = MOUTH;
+    const r = reticleFor(base(TORONTO, rayTo(TORONTO, at, { x: 31.0, z: 10.5 }), at));
+    expect(r.shown).toBe(true);
+    const ctx = { cartridge: TORONTO, probe: at, flossCooldown: 0, zipping: false, knockedBack: false };
+    const brushing: SessionInputCommand = { ...IDLE, moveX: 0.5, scrubHeld: true, aimWorldPos: r.aim, fireFlossRequested: true, brushSpeed: 1.4 };
+    const scratch = createFlossStepScratch();
+
+    // Aim kept (the step holds still) and aim dropped (on cooldown): the brushing speed goes through both.
+    const kept = flossStepCommand(brushing, r.dest, ctx, scratch);
+    expect(kept.kept).toBe(true);
+    expect(kept.command).toBe(scratch.cmdBuf);
+    expect(kept.command).toEqual(flossStepCommand(brushing, r.dest, ctx).command);
+    expect(kept.command.brushSpeed).toBe(1.4);
+    const dropped = flossStepCommand(brushing, r.dest, { ...ctx, flossCooldown: 0.2 }, scratch);
+    expect(dropped.kept).toBe(false);
+    expect(dropped.command).toEqual(flossStepCommand(brushing, r.dest, { ...ctx, flossCooldown: 0.2 }).command);
+    expect(dropped.command.brushSpeed).toBe(1.4);
+
+    // A later press with no brushing does not inherit the speed left in the scratch.
+    const still: SessionInputCommand = { ...IDLE, aimWorldPos: r.aim, fireFlossRequested: true };
+    const after = flossStepCommand(still, r.dest, ctx, scratch);
+    expect(after.kept).toBe(true);
+    expect(after.command.brushSpeed ?? 0).toBe(0);
+
+    // A step that fires no aimed floss passes the command itself on, brushing and all.
+    const plain: SessionInputCommand = { ...IDLE, scrubHeld: true, brushSpeed: 0.9 };
+    expect(flossStepCommand(plain, null, ctx, scratch).command).toBe(plain);
   });
 });

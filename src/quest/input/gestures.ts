@@ -700,7 +700,10 @@ export class FlossPull implements ResettableGesture {
       freshOneClose = oneClosed && !this.prevOneClosed;
       this.prevOneClosed = oneClosed;
     } else {
-      this.prevOneClosed = false;
+      // With both hands present (or neither) no one-hand pull can begin, but a hand that is closed now
+      // is remembered: if the other hand then drops out of tracking, the one that is left was closed
+      // already and has to open before its close can start a pull.
+      this.prevOneClosed = (drive.present && drive.closed) || (tool.present && tool.closed);
     }
 
     // Require releasing the closed grip before a fresh pull can begin after a fire or cancel.

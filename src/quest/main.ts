@@ -1303,11 +1303,14 @@ const eraseSteps = new QuestEraseSteps({
     }
     enteredVrOnce = false;
     intentionallyStartedCity = false;
+    // The Acid Rush time that could not be kept went with the old save: the fresh one has lost nothing.
+    rushSaveWriteFailed = false;
     const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
     firstRunPauseHint.reset();
     vrCoach.reset();
     if (coachGhostGlove) coachGhostGlove.visible = false;
     mountChoice(current);
+    refreshSaveNotice();
     setStatus('Save erased.');
   },
   onLabelChanged: () => {
@@ -1564,6 +1567,8 @@ const overlayStepInputScratch: OverlayStepInput = {
 };
 let recenterCount = 0;
 let activeSession: XRSession | null = null;
+/** True when the last start failed after its session opened: the 'end' that follows keeps the error on the status line. */
+let sessionStartFailed = false;
 let attachedRefSpace: XRReferenceSpace | null = null;
 
 /** The prewarm under way or last finished: its number, what it came to, and whether it was for a session. */
@@ -2677,6 +2682,7 @@ async function startSession(mode: QuestMode): Promise<void> {
   if (!xr || state.starting || state.mode) return;
   state.starting = true;
   state.lastError = null;
+  sessionStartFailed = false;
   setOptionsOpen(false);
   life.onStartRequest();
   syncPause();
@@ -2894,6 +2900,7 @@ async function startSession(mode: QuestMode): Promise<void> {
     if (session) {
       // Never leave a session open that the page cannot draw into. If it has already ended, its
       // 'end' event has run onSessionEnd and end() rejects harmlessly.
+      sessionStartFailed = true;
       report(err);
       session.end().catch(() => undefined);
     } else {
@@ -2911,7 +2918,10 @@ async function startSession(mode: QuestMode): Promise<void> {
 
 function onSessionEnd(ended?: XRSession): void {
   if (ended && activeSession && ended !== activeSession) return;
-  const hadError = state.lastError !== null;
+  // Only a start that failed keeps its error on the status line. A problem reported earlier in a
+  // session that then ran on (a frame that threw, a city that would not mount) has had its say, and
+  // this exit shows the paused-run line as any other does.
+  const hadError = sessionStartFailed;
   activeSession = null;
   detachReferenceSpace();
   recenterFade.reset();
@@ -4093,7 +4103,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       inputRouter.releaseStickGrab();
     }
     if (flossRes.event === 'began') {
-      input.beginFlossGesture(flossAim, flossDest);
+      // One-handed: the pull is the tool hand's grip alone, and Full speed is the stick-click latch,
+      // which is never let go. Blocking it here would leave Full off until it was clicked off and on again.
+      input.beginFlossGesture(flossAim, flossDest, !comfortPrefs.oneHanded);
     } else if (flossRes.event === 'cancelled') {
       input.cancelFlossGesture();
       flossStrand.hide();
@@ -4161,7 +4173,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.cabHeading = cab.heading;
         inputSampleScratch.dt = rawDt;
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
-        inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff;
+        inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff && !comfortPrefs.oneHanded;
         clock.sample(inputSampleScratch);
         if (pourFired) {
           input.pressSurge();
@@ -7258,10 +7270,10 @@ onVrLanguageChange(() => {
   refreshAllPageText();
 });
 
-applyPageText(document, vrT);
-syncAudioControls();
-syncEraseControl();
-refreshButtons();
+// Every control's text, as on a language change: the page text alone would put the saved comfort
+// toggles and the city look back to their first wording, and a language pack that fails to load
+// never comes round to correct them.
+refreshAllPageText();
 setStatus('Looking for a headset…');
 void setVrLanguage(comfortPrefs.language);
 boot().catch(report);
