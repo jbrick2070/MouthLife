@@ -96,6 +96,7 @@ import { stardustDebug } from '../engine/render/FinaleStardustGpu';
 import { createStardustKillSwitch, stardustKillSwitchFrame, stardustTier, STARDUST_KILL_SWITCH, type StardustSegment } from '../config/stardustSim';
 import { isNativeAndroid } from '../engine/nativePlatform';
 import * as diary from '../engine/diagnostics/testDiary';
+import { fivePointStarPath } from './homeIcon';
 import { isEditableEventTarget } from './hudHelpers';
 
 /** The five campaign cities, in order. */
@@ -1910,7 +1911,7 @@ export class CityFinaleOverlay implements OverlayView {
       const cx = X(p.x + side * 0.17);
       const cy = Y(p.y + 0.02);
       if (earned(i)) {
-        const pop = i === here ? (rm ? 1 : backOutPop((t - T.climbHop) / 0.35)) : 1;
+        const pop = i === here ? (rm ? 1 : backOutN((t - T.climbHop) / 0.35)) : 1;
         this.paintPiece(ctx, this.cities[i], this.opts.finishes[i] ?? 'clean', cx, cy, coinR * pop, 0, m.alpha);
       } else {
         ctx.setLineDash([Math.max(2, coinR * 0.25), Math.max(2, coinR * 0.2)]);
@@ -2213,8 +2214,6 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.globalAlpha = 1;
   }
 
-
-  /** The molar's face round screen point (x, y); `u` is one molar unit in CSS pixels. */
   /**
    * The Starlight Sparkle's arms for "a hug for you": from its sides they open wide toward the player,
    * then fold round its middle, little peach mittens landing just below its cheeks, and squeeze.
@@ -2301,6 +2300,7 @@ export class CityFinaleOverlay implements OverlayView {
     ctx.globalAlpha = 1;
   }
 
+  /** The molar's face round screen point (x, y); `u` is one molar unit in CSS pixels. */
   private paintFaceAt(ctx: CanvasRenderingContext2D, x: number, y: number, u: number, alpha: number, wink: boolean, happy = false): void {
     const d = this.dpr;
     ctx.setTransform(d, 0, 0, d, 0, 0);
@@ -2388,12 +2388,6 @@ export class CityFinaleOverlay implements OverlayView {
   }
 }
 
-/** 0 → 1 with a small overshoot, for a coin popping into place. */
-function backOutPop(x: number): number {
-  const u = Math.max(0, Math.min(1, x)) - 1;
-  return 1 + 2.7 * u * u * u + 1.7 * u * u;
-}
-
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 }
@@ -2467,7 +2461,7 @@ export function prizeMolarIconSvg(finishes: readonly MolarFinish[], size = 22): 
   const pristine = PRIZE_MOLAR.cusps.filter((_, i) => finishes[i] === 'pristine').length;
   const stars = pristine === 0 ? 0 : pristine === PRIZE_MOLAR.cusps.length ? 4 : 3;
   const sparkle = (x: number, y: number, r: number): string =>
-    `<path d="M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z" fill="#ffffff" stroke="${color(PRIZE_LOOK.keyline)}" stroke-width="0.35" stroke-linejoin="round"/>`;
+    `<path d="${fivePointStarPath(x, y, r)}" fill="#ffffff" stroke="${color(PRIZE_LOOK.keyline)}" stroke-width="0.35" stroke-linejoin="round"/>`;
   const sparkles = PRIZE_ICON_SPARKLES.slice(0, stars)
     .map(([x, y, r]) => sparkle(x, y, r))
     .join('');

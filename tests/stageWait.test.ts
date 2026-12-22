@@ -769,11 +769,11 @@ describe('review fixes', () => {
     s.frames(61);
     expect(s.el('pacer-clock')?.getAttribute('title')).toBeNull();
     expect(s.focused()).toBe('btn-pacer-start-floss');
-    // a redraw for a new language does not move the focus
+    // a redraw for a new language keeps the focus on the language list, and never jumps to Start
     s.clearFocus();
     s.pickLanguage('de');
     expect(s.text('pacer-title')).toBe('BEREIT FÜR DEN STICK?');
-    expect(s.focused()).toBeNull();
+    expect(s.focused()).toBe('sel-pacer-lang');
     s.tap('btn-pacer-skip-wait');
     expect(s.focused()).toBe('btn-pacer-start-rinse');
   });

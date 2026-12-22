@@ -325,7 +325,7 @@ checks, and where each edition keeps its test diary. The round itself waits for 
 ## How we work
 
 - One design second opinion per topic before it is built (Opus, Codex or Antigravity); both
-  Codex and Antigravity on a hard one (done for Sprint 1's tracing). Sonnet reads the finished
+  Codex and Antigravity on a hard one (done for Sprint 1's tracing). Sonnet 5.6 reads the finished
   code before a commit.
 - Claims from another model are checked against the code before they change the plan.
 - Before each commit, from `AGENTS.md` section 3: `swift test`, `npx vitest run`, and the iOS and

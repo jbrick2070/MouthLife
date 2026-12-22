@@ -467,7 +467,7 @@ interface WrapAtom {
 
 /**
  * Splits a single paragraph into wrap atoms: words for spaced scripts (Korean among them), characters
- * for Chinese and Japanese and for any word wider than the line.
+ * for Chinese and Japanese and for any word wider than the line (at its hyphens first, if that fits).
  */
 function tokenizeParagraph(paragraph: string, maxWidth: number, measure: (s: string) => number): WrapAtom[] {
   const words = paragraph.trim().split(/\s+/).filter(Boolean);
@@ -478,6 +478,12 @@ function tokenizeParagraph(paragraph: string, maxWidth: number, measure: (s: str
     const breaksAnywhere = UNSPACED_SCRIPT_RE.test(word);
     if (!breaksAnywhere && measure(word) <= maxWidth) {
       atoms.push({ str: word, sep: wordSep });
+      continue;
+    }
+    // a hyphenated word breaks at its hyphens when its parts fit ("Notfall-Zahnmark-" / "Rettung!")
+    const parts = breaksAnywhere ? [] : word.split(/(?<=-)/);
+    if (parts.length > 1 && parts.every((p) => measure(p) <= maxWidth)) {
+      parts.forEach((p, k) => atoms.push({ str: p, sep: k === 0 ? wordSep : '' }));
       continue;
     }
     const chars = [...word];

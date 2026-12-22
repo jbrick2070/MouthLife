@@ -198,6 +198,10 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Clean pearlescent enamel base vs matte organic pellicle/biofilm
     vec3 cleanEnamel = uEnamelBase * (0.34 + 0.6 * wrapDiff + fillDiff * 0.9 + mirrorBounce * 0.85);
+    // The Home and brushing mouth: a gentler, more even light, so every tooth keeps its shape and its
+    // ivory instead of burning out to white.
+    bool mouth = uGlobalSmoothnessOverride >= 0.0;
+    if (mouth) cleanEnamel = uEnamelBase * vec3(1.02, 1.03, 1.03) * (0.34 + 0.46 * wrapDiff + fillDiff * 0.5 + mirrorBounce * 0.5);
     // In a dive, clean enamel sits a little under full white, leaving room for its sheen, the
     // ship's lamp and the glow to read as brighter still instead of all clipping to one white.
     if (uDiveLook > 0.5) cleanEnamel *= 0.84;
@@ -207,7 +211,7 @@ const FRAGMENT_SHADER = /* glsl */ `
     float hFrac = clamp(vVertColor.b, 0.0, 1.0);
     float cervical = 1.0 - smoothstep(0.06, 0.48, hFrac);
     vec3 dentinWarm = vec3(1.0, 0.82, 0.58);
-    cleanEnamel = mix(cleanEnamel, cleanEnamel * dentinWarm, cervical * 0.72);
+    cleanEnamel = mix(cleanEnamel, cleanEnamel * dentinWarm, cervical * (mouth ? 0.34 : 0.72));
 
     // Subtle anatomical mamelon lobes under translucent incisal/cusp enamel
     float mamelonWave = 0.5 + 0.5 * sin(vWorldPos.x * 3.4 + vWorldPos.z * 0.9);
@@ -215,6 +219,8 @@ const FRAGMENT_SHADER = /* glsl */ `
     float incisal = smoothstep(incisalStart, 0.95, hFrac);
     float cleanFactor = 1.0 - plaqueMask * 0.85;
     float backScatter = pow(clamp(dot(-L1, V) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+    // A sculpted tooth is clear only along its biting edge: a molar's flat top is solid enamel.
+    if (mouth) incisal *= 0.42 * (1.0 - 0.85 * smoothstep(0.25, 0.75, abs(N.y)));
     vec3 opalBlue = cleanEnamel * vec3(0.62, 0.78, 0.98)
                   + vec3(0.09, 0.20, 0.34) * (0.55 + fresnel * 2.1)
                   + vec3(0.16, 0.09, 0.04) * backScatter * 0.55;
@@ -224,27 +230,27 @@ const FRAGMENT_SHADER = /* glsl */ `
     cleanEnamel = mix(cleanEnamel, opalBlue, incisal * (0.65 + 0.35 * fresnel) * cleanFactor * (1.0 - 0.8 * stageSolid));
 
     // Translucent bluish-ivory enamel edge scattering
-    cleanEnamel += vec3(0.16, 0.28, 0.38) * fresnel * (1.0 - plaqueMask) * (1.0 - 0.55 * stageSolid);
+    cleanEnamel += vec3(0.16, 0.28, 0.38) * fresnel * (1.0 - plaqueMask) * (1.0 - 0.55 * stageSolid) * (mouth ? 0.6 : 1.0);
 
     // Perikymata: faint horizontal growth-line wave bands on clean crowns (follow crown height)
     float perikBand = 0.5 + 0.5 * sin(vWorldPos.y * 58.0 + valueNoise(vWorldPos.xz * 2.3) * 3.2);
     float perikFade = smoothstep(0.12, 0.35, hFrac) * (1.0 - smoothstep(0.88, 1.0, hFrac));
-    cleanEnamel *= 1.0 - 0.035 * perikBand * perikFade * cleanFactor;
+    cleanEnamel *= 1.0 - (mouth ? 0.012 : 0.035) * perikBand * perikFade * cleanFactor;
 
     // Bluish-opal incisal edge translucency (thin tips let the dark mouth show through)
-    float tip = smoothstep(0.75, 0.97, vVertColor.b);
+    float tip = smoothstep(0.75, 0.97, vVertColor.b) * (mouth ? 0.4 : 1.0);
     cleanEnamel = mix(cleanEnamel, cleanEnamel * vec3(0.80, 0.90, 1.0) + vec3(0.03, 0.08, 0.16) * (0.5 + fresnel * 2.0), tip * 0.32 * cleanFactor * (1.0 - 0.85 * stageSolid));
 
     // Warm dentin subsurface scattering glowing through the thin cervical neck
     float neckGlow = 1.0 - smoothstep(0.18, 0.35, vVertColor.b);
-    cleanEnamel += vec3(0.20, 0.11, 0.03) * neckGlow * (0.4 + 0.6 * backScatter) * cleanFactor;
+    cleanEnamel += vec3(0.20, 0.11, 0.03) * neckGlow * (0.4 + 0.6 * backScatter) * cleanFactor * (mouth ? 0.4 : 1.0);
     // Solid pearl: a touch brighter and warmer, with firmer light-and-shade, so the cleaned part reads as hard enamel.
     cleanEnamel = mix(cleanEnamel, cleanEnamel * vec3(1.10, 1.07, 1.02) * (0.86 + 0.20 * wrapDiff) + vec3(0.025, 0.022, 0.016), stageSolid * cleanFactor);
 
     // Fluorapatite crystalline iridescent mint-cyan sheen
     if (fluorideSeal > 0.05) {
       float hexShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 5.2 + vWorldPos.z * 5.2 + uMotionTime * 2.1);
-      cleanEnamel += vec3(0.08, 0.40, 0.36) * fluorideSeal * (0.40 + 0.65 * fresnel) * (0.72 + 0.28 * hexShimmer);
+      cleanEnamel += vec3(0.08, 0.40, 0.36) * fluorideSeal * (0.40 + 0.65 * fresnel) * (0.72 + 0.28 * hexShimmer) * (mouth ? 0.35 : 1.0);
     }
 
     // Plaque & mature biofilm albedo: clearer local contrast between thin pellicle and thick fissure/margin biofilm
@@ -359,7 +365,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       float prism = valueNoise(vWorldPos.xz * 31.0 + vWorldPos.y * 17.0);
       float glint = pow(max(dot(N, H1), 0.0), 20.0) + pow(max(dot(N, H2), 0.0), 26.0) * 0.5;
       float sparkle = smoothstep(0.84, 0.97, prism) * (0.55 + 0.45 * sin(uMotionTime * 3.2 + prism * 23.0));
-      baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * 0.16 + sparkle * (0.12 + glint * 0.9));
+      baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * (mouth ? 0.03 : 0.16) + sparkle * (0.12 + glint * 0.9));
     }
 
     // Bubbling white-cyan foam trails along recently scrubbed boundaries
@@ -405,7 +411,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     float ao = clamp(vVertColor.r, 0.33, 1.0) * (1.0 - 0.24 * recess * side);
     // Real shadows from the ship, the germs, the teeth and the gum (dives only; off elsewhere).
     vec3 sunLit = sunShade(sunVisibility(vWorldPos, safeUnit(vWorldNormal)));
-    baseColor = attenuateOralLight(baseColor * ao * sunLit, vWorldPos);
+    // The back teeth keep more of their colour in the far haze.
+    vec3 shaded = baseColor * ao * sunLit;
+    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, mouth ? 0.55 : 0.0);
 
     // Two-Tone Clinical Erythrosine Disclosing Bio-Scan (Pink thin pellicle / Violet thick biofilm)
     if (uDiscloseStrength > 0.001) {
@@ -479,9 +487,9 @@ const FRAGMENT_SHADER = /* glsl */ `
       int vertQuad = int(floor(vVertColor.g * 4.0 + 0.01));
       if (vertQuad == uActiveQuadrant) {
         float coachPulse = 0.55 + 0.45 * sin(uMotionTime * 5.0);
-        baseColor += vec3(0.10, 0.68, 0.75) * (0.18 + 0.18 * coachPulse);
+        baseColor += vec3(0.10, 0.68, 0.75) * (0.18 + 0.18 * coachPulse) * (mouth ? 0.45 : 1.0);
       } else {
-        baseColor *= 0.76;
+        baseColor *= mouth ? vec3(0.66, 0.70, 0.76) : vec3(0.76);
       }
     }
 
@@ -499,6 +507,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor = mix(vec3(0.025, 0.08, 0.14), baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 
+    if (mouth) baseColor = rollOff(baseColor);
     // The VR edition's street patch looks for this exact line (src/quest/stage/streetShader.ts): keep it whole.
     gl_FragColor = vec4(filmTone(baseColor), 1.0);
     // The city stage's plaque rolls off as the app's does, so its palette colours stay full instead of pale.

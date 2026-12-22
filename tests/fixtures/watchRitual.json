@@ -11843,6 +11843,206 @@
       ]
     },
     {
+      "name" : "floss cut short and too old to resume is finished and queued, dated when it was last saved",
+      "steps" : [
+        {
+          "event" : {
+            "checkpoint" : {
+              "brushedSec" : 120,
+              "brushingEndedAt" : 1800000120,
+              "completedAt" : null,
+              "floss" : "pending",
+              "fullBrush" : true,
+              "includeRinse" : true,
+              "paused" : false,
+              "pausedAt" : null,
+              "rinse" : "pending",
+              "rinseSec" : 60,
+              "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+              "stage" : "floss",
+              "stageElapsed" : 5,
+              "stageEndedAt" : 1800000120,
+              "startedAt" : 1800000000,
+              "waitingSince" : null
+            },
+            "outbox" : [
+              {
+                "at" : 1800000020,
+                "brushed" : 120,
+                "floss" : "timed",
+                "id" : "other",
+                "kind" : "brush",
+                "rinse" : "notOffered",
+                "rinseOffered" : false,
+                "v" : 1
+              }
+            ],
+            "savedAt" : 1800000125,
+            "settings" : null,
+            "type" : "loaded"
+          },
+          "expect" : {
+            "effects" : [
+              "saveOutbox",
+              "clearCheckpoint"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : null,
+              "outbox" : [
+                {
+                  "at" : 1800000020,
+                  "brushed" : 120,
+                  "floss" : "timed",
+                  "id" : "other",
+                  "kind" : "brush",
+                  "rinse" : "notOffered",
+                  "rinseOffered" : false,
+                  "v" : 1
+                },
+                {
+                  "at" : 1800000125,
+                  "brushAt" : 1800000120,
+                  "brushed" : 120,
+                  "floss" : "skipped",
+                  "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                  "kind" : "brush",
+                  "rinse" : "skipped",
+                  "rinseOffered" : true,
+                  "v" : 1
+                }
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001985
+        },
+        {
+          "event" : {
+            "installed" : true,
+            "type" : "companion"
+          },
+          "expect" : {
+            "effects" : [
+              "flushOutbox"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : true,
+              "engine" : null,
+              "outbox" : [
+                {
+                  "at" : 1800000020,
+                  "brushed" : 120,
+                  "floss" : "timed",
+                  "id" : "other",
+                  "kind" : "brush",
+                  "rinse" : "notOffered",
+                  "rinseOffered" : false,
+                  "v" : 1
+                },
+                {
+                  "at" : 1800000125,
+                  "brushAt" : 1800000120,
+                  "brushed" : 120,
+                  "floss" : "skipped",
+                  "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                  "kind" : "brush",
+                  "rinse" : "skipped",
+                  "rinseOffered" : true,
+                  "v" : 1
+                }
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001985
+        }
+      ]
+    },
+    {
+      "name" : "floss cut short with no save time is dated when brushing ended",
+      "steps" : [
+        {
+          "event" : {
+            "checkpoint" : {
+              "brushedSec" : 120,
+              "brushingEndedAt" : 1800000120,
+              "completedAt" : null,
+              "floss" : "pending",
+              "fullBrush" : true,
+              "includeRinse" : true,
+              "paused" : false,
+              "pausedAt" : null,
+              "rinse" : "pending",
+              "rinseSec" : 60,
+              "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+              "stage" : "floss",
+              "stageElapsed" : 5,
+              "stageEndedAt" : 1800000120,
+              "startedAt" : 1800000000,
+              "waitingSince" : null
+            },
+            "outbox" : null,
+            "savedAt" : null,
+            "settings" : null,
+            "type" : "loaded"
+          },
+          "expect" : {
+            "effects" : [
+              "saveOutbox",
+              "clearCheckpoint"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : null,
+              "outbox" : [
+                {
+                  "at" : 1800000120,
+                  "brushAt" : 1800000120,
+                  "brushed" : 120,
+                  "floss" : "skipped",
+                  "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                  "kind" : "brush",
+                  "rinse" : "skipped",
+                  "rinseOffered" : true,
+                  "v" : 1
+                }
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001985
+        }
+      ]
+    },
+    {
       "name" : "a Start card checkpoint comes back to its card, then goes stale on its own",
       "steps" : [
         {

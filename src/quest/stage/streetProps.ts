@@ -28,7 +28,7 @@ import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { WorldCartridge } from '../../engine/types';
 import type { PropAssets } from './propAssets';
 import { GATE_STAR, type CityProps, type PlacedProp } from './propPlacement';
-import { pylonGeometry, shadowDiscGeometry, shapeFor, starPropGeometry, type ShapeKind } from './propShapes';
+import { pylonGeometry, shadowDiscGeometry, shapeFor, starPropGeometry } from './propShapes';
 import { CAB_NEAR_FADE_M } from './closeUp';
 
 /** Static kit props (lamps and gates) submitted within this distance of the eye (metres, with 1 m exit hysteresis). */
@@ -1077,21 +1077,5 @@ export function drawnCrumbs(props: StreetProps): Array<{ id: string; kind: strin
     const c = props.placed.crumbs[i];
     return { id: c.id, kind: c.kind, x: c.x, y: c.y, z: c.z };
   });
-}
-
-/** Kit shapes in use, for the ledger: kind and triangles per instance. */
-export function shapeTriangles(assets: PropAssets): Record<ShapeKind, number> {
-  return {
-    lamp: assets.kerb_lamp.indexCount / 3,
-    bulb: assets.kerb_lamp_bulb.indexCount / 3,
-    gate: assets.district_gate.indexCount / 3,
-    crumbCubes: assets.sugar_cubes.indexCount / 3,
-    crumbSweet: assets.wrapped_sweet.indexCount / 3,
-    toronto_watertower: assets.toronto_watertower.indexCount / 3,
-    tokyo_vending: assets.tokyo_vending.indexCount / 3,
-    neworleans_riverboat: assets.neworleans_riverboat.indexCount / 3,
-    accra_canoe: assets.accra_canoe.indexCount / 3,
-    aurora_satellite: assets.aurora_satellite.indexCount / 3,
-  };
 }
 

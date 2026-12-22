@@ -44,8 +44,7 @@ import java.util.Locale
 import java.util.concurrent.Executors
 
 // The Android side of each runtime port (W4a). Thin on purpose: every decision is in the plain
-// Kotlin runtime, tested on the desk; these only call the platform. Not yet run on an emulator or
-// a watch (the emulator half of W4 waits for W0b).
+// Kotlin runtime, tested on the desk; these only call the platform.
 
 /** `SystemClock.elapsedRealtime` (monotonic, counts sleep) and the wall clock. */
 object AndroidClock : RuntimeClock {

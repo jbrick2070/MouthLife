@@ -233,10 +233,6 @@ export class OverlayController {
     );
   }
 
-  get isGameplayPaused(): boolean {
-    return this.isSettingsPaused;
-  }
-
   get isArmed(): boolean {
     return this.guard.isArmed;
   }

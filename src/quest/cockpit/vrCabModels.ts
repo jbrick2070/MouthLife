@@ -236,6 +236,7 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
         late[6]?.dispose();
         late[7]?.dispose();
       });
+      console.warn('[quest] the cab models did not load in time; drawing the built-in cab');
       loaded = null;
       settled = true;
       return null;
@@ -258,6 +259,7 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
       stickTexture?.dispose();
       leverTexture?.dispose();
       boomTexture?.dispose();
+      console.warn('[quest] a cab model could not be read; drawing the built-in cab');
       loaded = null;
     }
     settled = true;

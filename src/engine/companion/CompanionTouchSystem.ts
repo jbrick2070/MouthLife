@@ -54,14 +54,9 @@ export class CompanionTouchSystem {
   private distSinceRipple = 0;
   private noteStep = 0;
   private lastNoteSec = -99;
-  private totalCleared = 0;
 
   get activeSplatCount(): number {
     return this.splats.length;
-  }
-
-  get splatsClearedTotal(): number {
-    return this.totalCleared;
   }
 
   /** Splats localized sticky sugar-plaque onto up to `count` tooth anchor points. */
@@ -123,7 +118,6 @@ export class CompanionTouchSystem {
       if (s.amount <= 0.04) {
         this.splats.splice(i, 1);
         feedback.splatsCleared++;
-        this.totalCleared++;
       }
     }
 

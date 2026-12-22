@@ -44,23 +44,27 @@ export interface FinaleModelSource {
   readonly fullTrees?: boolean;
   /** The flight round the landmarks that opens the ending (finaleTour.ts). */
   readonly tour?: TourPlan | null;
+  /** The grand ending's credits: the city stands, reflection and all, for as long as it is on screen. */
+  readonly credits?: boolean;
 }
 
 /**
  * The models for a city's ending, decided once as it starts. Null on the low tier, and when the kit is not in
- * memory yet: the ending never waits and never swaps in mid show. (The grand ending's credits show the drawings.)
+ * memory yet: the ending never waits and never swaps in mid show. (The grand ending's credits load theirs as they go: FinaleStage3D.prepareCredits.)
  */
 export function finaleModelSource(
   worldIndex: number,
   tier: QualityTier,
   kitNow: (city: string) => CityKit | null = cityKitNow,
-  earthNow: () => THREE.Texture | null = () => null
+  earthNow: () => THREE.Texture | null = () => null,
+  /** In the grand ending's credits: the city alone, without the flight round it. */
+  credits = false
 ): FinaleModelSource | null {
   if (tier === 'low') return null;
   const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
   const kit = plan ? kitNow(plan.kit) : null;
   return plan && kit
-    ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra', tour: finaleTourPlan(worldIndex, kit) }
+    ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra', tour: credits ? null : finaleTourPlan(worldIndex, kit), credits }
     : null;
 }
 
@@ -330,6 +334,7 @@ export class FinaleCityModels {
   readonly triangles: FinaleModelTriangles = { land: 0, reflection: 0, foot: 0, tour: 0 };
 
   private readonly plan: SkylineModelPlan;
+  private credits = false;
   private readonly picture: THREE.Texture;
   private still: THREE.Object3D | null = null;
   private readonly foot: THREE.Mesh[] = [];
@@ -389,9 +394,10 @@ export class FinaleCityModels {
     const main = this.material(still);
     this.still = this.mesh(landGeo, main, this.root, 2);
     if (water.length) this.addWater(waterGeo, still, this.water);
-    this.addFoot(source);
+    if (!source.credits) this.addFoot(source);
     if (source.earth) this.addEarth(source.earth);
     if (source.tour) this.addTour(source, source.tour);
+    this.credits = !!source.credits;
     this.update(0, false);
   }
 
@@ -556,7 +562,7 @@ export class FinaleCityModels {
 
   /** Switches the models at show time `t` (their light follows the relief's own uniforms). */
   update(t: number, reducedMotion: boolean): void {
-    const s = finaleModelsShown(t, reducedMotion, this.plan, this.shown);
+    const s = finaleModelsShown(this.credits ? 0 : t, reducedMotion, this.plan, this.shown);
     if (this.still) this.still.visible = s.still;
     for (const m of this.movers) m.nodes[0].visible = s.movers;
     this.water.visible = s.reflection;

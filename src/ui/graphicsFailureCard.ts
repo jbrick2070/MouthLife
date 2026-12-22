@@ -45,9 +45,3 @@ export function mountGraphicsFailureCard(): void {
   reload?.addEventListener('click', () => window.location.reload());
   reload?.focus();
 }
-
-/** For tests only. */
-export function unmountGraphicsFailureCardForTest(): void {
-  mounted?.remove();
-  mounted = null;
-}

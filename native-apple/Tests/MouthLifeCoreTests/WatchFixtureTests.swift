@@ -672,6 +672,19 @@ enum WatchFixture {
         j.send(.companion(installed: true))
         out.append(j.json)
 
+        var flossing = card
+        _ = flossing.start()
+        _ = flossing.advance(by: 5, now: Date(timeIntervalSince1970: cardAt + 5))
+        var j2 = SessionScript("floss cut short and too old to resume is finished and queued, dated when it was last saved")
+        j2.now = cardAt + 5 + 31 * 60
+        j2.send(.loaded(settings: nil, outbox: [rec("other", at: cardAt - 100)], checkpoint: flossing, savedAt: cardAt + 5))
+        j2.send(.companion(installed: true))
+        out.append(j2.json)
+        var j3 = SessionScript("floss cut short with no save time is dated when brushing ended")
+        j3.now = cardAt + 5 + 31 * 60
+        j3.send(.loaded(settings: nil, outbox: nil, checkpoint: flossing, savedAt: nil))
+        out.append(j3.json)
+
         var k = SessionScript("a Start card checkpoint comes back to its card, then goes stale on its own")
         k.now = cardAt + 60
         k.send(.loaded(settings: nil, outbox: nil, checkpoint: card, savedAt: cardAt))

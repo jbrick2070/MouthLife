@@ -15,7 +15,7 @@ import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { currentLegendContext, type LegendContext, tutorialKeycaps, webScrubMode, webSwapSticks } from './controlLabels';
 import { isCompactViewport, isEditableEventTarget } from './hudHelpers';
-import { FLOSS_ICON_SVG, PAUSE_ICON_SVG, SCAN_ICON_SVG, SURGE_ICON_SVG } from './homeIcon';
+import { fivePointStarPath, FLOSS_ICON_SVG, PAUSE_ICON_SVG, SCAN_ICON_SVG, SURGE_ICON_SVG } from './homeIcon';
 
 /**
  * The How to Play guide: one card at a time.
@@ -106,7 +106,7 @@ function flipbookHtml(frames: readonly string[]): string {
   return `<span class="tut-flipbook tut-flip-${n}">${imgs}</span>`;
 }
 
-const SPARKLE = 'M0 -7 L1.8 -1.8 L7 0 L1.8 1.8 L0 7 L-1.8 1.8 L-7 0 L-1.8 -1.8 Z';
+const SPARKLE = fivePointStarPath(0, 0, 7);
 
 function sparkle(x: number, y: number, n: number, scale = 1): string {
   return `<g transform="translate(${x} ${y}) scale(${scale})"><path class="tut-sparkle tut-sparkle-${n}" d="${SPARKLE}"/></g>`;

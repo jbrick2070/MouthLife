@@ -113,7 +113,6 @@ export const LAMP_COLORS = {
 
 /** G4.2: the five synergy hood lamp names in order. */
 export const SYNERGY_LAMP_NAMES = ['jewel-syn-0', 'jewel-syn-1', 'jewel-syn-2', 'jewel-syn-3', 'jewel-syn-4'] as const;
-export type SynergyLampName = (typeof SYNERGY_LAMP_NAMES)[number];
 
 /** The lamps' order in the emissive mesh and in the halo batch. */
 export const LAMP_ORDER = [

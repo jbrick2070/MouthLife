@@ -38,10 +38,6 @@ export class FinaleSong {
     return this.songReady;
   }
 
-  get activePart(): 'city' | 'ending' | null {
-    return this.playingPart;
-  }
-
   /**
    * Decides once, at the start of playback, which parts have a decoded recording ready.
    * `index` is the campaign city index (`0..4`), or `-1` for an ending-only show.

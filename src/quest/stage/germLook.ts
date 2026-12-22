@@ -564,10 +564,6 @@ export class QuestEntityModels {
     return this.active;
   }
 
-  setSunColor(hex: number): void {
-    this.sunUniform.value.setHex(hex);
-  }
-
   /** Starts the 0.9 s helper wake stretch and emits a bubble ring from the existing particle pool. */
   onSiteRestored(siteIdx: number, x: number, y: number, z: number, nowSec: number, entities: EntityBatchRenderer, reducedMotion: boolean): void {
     if (siteIdx >= 0 && siteIdx < COLONY_CAP) {

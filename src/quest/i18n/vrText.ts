@@ -84,7 +84,6 @@ export function availableVrPackLanguages(): string[] {
  * async loaders without touching global state).
  */
 export class VrTranslator {
-  private pref: LanguagePref = 'en';
   private lang: CoachLanguage = 'en';
   private revision = 0;
   private loadToken = 0;
@@ -108,14 +107,6 @@ export class VrTranslator {
     return this.lang;
   }
 
-  getPreference(): LanguagePref {
-    return this.pref;
-  }
-
-  getRevision(): number {
-    return this.revision;
-  }
-
   /** Key fragment included in every canvas `drawnKey` / `stateKey` so async pack arrival triggers redraws. */
   getTextKey(): string {
     return this.cachedTextKey;
@@ -129,8 +120,7 @@ export class VrTranslator {
   }
 
   /** Synchronously installs a VR catalog (used after async load settles, and directly in unit tests). */
-  installCatalog(lang: CoachLanguage, catalog: Catalog | null, pref: LanguagePref = lang): void {
-    this.pref = pref;
+  installCatalog(lang: CoachLanguage, catalog: Catalog | null): void {
     this.lang = lang;
     this.templates.clear();
     this.exact.clear();
@@ -207,7 +197,7 @@ export class VrTranslator {
       // Shared pack may be unavailable offline; the VR pack already loaded, so still install it.
     }
     if (token !== this.loadToken) return this.lang;
-    this.installCatalog(target, vrCatalog, pref);
+    this.installCatalog(target, vrCatalog);
     return this.lang;
   }
 

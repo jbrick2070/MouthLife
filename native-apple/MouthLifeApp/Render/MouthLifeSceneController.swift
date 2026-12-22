@@ -193,6 +193,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private let fixedDt: Double = 1.0 / 60.0
     private var accumulator: Double = 0.0
     private var lastRenderTime: TimeInterval?
+    /// Seconds drawn since launch, added up as a Double: a Float sum loses the frames' small steps
+    /// after hours on screen and the decoration slows, then stops.
+    private var sceneClockSec: Double = 0.0
     private var sceneNowSec: Float = 0.0
     private var prevProbePos: Vec2 = Vec2(x: 8, z: 16)
     private var currProbePos: Vec2 = Vec2(x: 8, z: 16)
@@ -546,6 +549,12 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             districtSealBirthSec[district] = sceneNowSec + 2
         }
 
+        if let share = CitySkylineBuilder.testCleanShare {
+            _ = session.grid.applyBrush(BrushApplyParams(
+                cx: 0, cz: cart.worldDepth / 2, facingRad: 0, arcRad: 7, radius: cart.worldWidth * share, removalPerSec: 1000, dt: 1,
+                hasBassUpgrade: true, hasHydroSonicUpgrade: true, sulcusIrritationPerSec: 0, isMovingSweep: true, convertToFluorapatite: false
+            ))
+        }
         // Initial RGBA upload + stage mesh creation
         _ = session.grid.syncRgbaBuffer(bChannelMode: cart.bChannelMode, chemistry: session.chemistry)
         arcadeEnamelController.bindCartridge(
@@ -572,7 +581,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
         let skyline = CitySkylineBuilder.build(
-            cartridge: cart, models: CitySkylineBuilder.models(for: cart, tier: qualityTier), fine: qualityTier == .ultra,
+            cartridge: cart, models: CitySkylineBuilder.models(for: cart, tier: qualityTier), fine: qualityTier != .low,
             streetProps: qualityTier != .low && !CitySkylineBuilder.testForceFlat, landmarks: qualityTier == .ultra
         )
         if let skyline { stage.rootNode.addChildNode(skyline.rootNode) }
@@ -995,7 +1004,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
         lastRenderTime = time
         let dtFloat = Float(rawDt)
-        sceneNowSec += dtFloat
+        sceneClockSec += rawDt
+        sceneNowSec = Float(sceneClockSec)
         let motionTime = reducedMotion ? Float(0) : sceneNowSec
         // The Brush-Along camera's clock stands still while the brush is paused or a Start card is
         // up, and runs on from where it stopped afterwards.
@@ -1175,7 +1185,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             )
         }
 
-        let smooth01 = Float(min(1.0, max(0.0, companionSmoothness / 100.0)))
+        let smooth01 = CitySkylineBuilder.testMouthSmoothness ?? Float(min(1.0, max(0.0, companionSmoothness / 100.0)))
         companionEnamelController.setCompanionOverride(
             active: true,
             smoothness01: smooth01,
@@ -1527,7 +1537,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             let prev = prevMutansPos[m.id] ?? m.pos
             var mx = prev.x + (m.pos.x - prev.x) * alpha
             var mz = prev.z + (m.pos.z - prev.z) * alpha
-            if node.childNode(withName: SpriteModels.germRollName, recursively: false) != nil {
+            let germRoll = node.childNode(withName: SpriteModels.germRollName, recursively: false)
+            if germRoll != nil {
                 // The play bounces a germ off the teeth at 0.45; the wheel is drawn wider and the teeth a
                 // little fuller than their walls, so the drawn wheel keeps clear of them (look only).
                 let clear = resolveCircleCollisions(
@@ -1541,7 +1552,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             // The wheel rides over the bumps under it (owner, 2026-12-18), not through their uphill side.
             let groundY = groundUnder(cartridge: cart, x: mx, z: mz, radius: Double(SpriteModels.germRadius))
-            if let roll = node.childNode(withName: SpriteModels.germRollName, recursively: false) {
+            if let roll = germRoll {
                 // The germ is a wheel (owner, 2026-12-17): it rolls along the ground instead of hopping,
                 // turning as far as it travels, with a face side always toward the camera.
                 node.simdPosition = SIMD3<Float>(Float(mx), Float(groundY + 0.34), Float(mz))

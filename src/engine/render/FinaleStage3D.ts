@@ -124,7 +124,8 @@ import { finaleBalloonGeometry } from './models/finaleBalloon';
 import { FinaleCityModels, drawnBesideModels, drawnRoadside, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
 import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, finaleSunCorners, isPieceInside, type FinaleSun } from './models/citySkylineModels';
 import { FinaleDrift } from './models/finaleDrift';
-import { driftSheetNow, finaleEarthNow } from './models/finaleDriftArt';
+import { driftSheetNow, finaleEarthNow, loadCreditsCity } from './models/finaleDriftArt';
+import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
@@ -1621,6 +1622,10 @@ export class FinaleStage3D {
   /** The models this ending stands, settled as it starts; null draws the drawing for the whole show. */
   private modelSource: FinaleModelSource | null = null;
   private ship: FinaleShip | null = null;
+  /** The grand ending's credits: the city whose files are being read, those files, and the city that stands. */
+  private creditsWanted = -1;
+  private creditsKit: { index: number; kit: CityKit } | null = null;
+  private creditsCity: { index: number; relief: CityRelief } | null = null;
   /** Set while the models' and the drift's shaders are tried, so a failure there keeps the drawing, not the flat show. */
   private modelsWarming = false;
   private modelsFailed = false;
@@ -2333,6 +2338,58 @@ export class FinaleStage3D {
     this.scene.add(this.standing.group);
   }
 
+  /**
+   * The credits' cities with their 3D models, one at a time: the next city's files are read while the last one is
+   * shown, and it is built where the screen is dark between two cities (for the first, after the tooth has come
+   * together), so no hitch shows. A city whose files are late keeps its drawing.
+   */
+  private prepareCredits(t: number, credit: { index: number; alpha: number }): void {
+    if (this.quality === 'low' || this.modelsFailed || !this.renderer || t >= E.finaleStart) return;
+    const dark = credit.index < 0 ? t > E.snap + 1.5 : credit.alpha < 0.02;
+    const kit = this.creditsKit;
+    if (dark && kit && this.creditsCity?.index !== kit.index && (kit.index === credit.index || kit.index === credit.index + 1)) {
+      this.creditsKit = null;
+      this.standCredits(kit.index, kit.kit);
+    }
+    const standing = this.creditsCity?.index ?? -1;
+    const next = credit.index < 0 ? 0 : credit.index + (standing === credit.index || credit.alpha >= 0.02 ? 1 : 0);
+    if (next <= this.creditsWanted || next >= CAMPAIGN_PIECES) return;
+    this.creditsWanted = next;
+    this.creditsKit = null; // reading the next city lets go of one that never stood
+    void loadCreditsCity(next).then((loaded) => {
+      if (loaded && !this.disposed && this.creditsWanted === next) this.creditsKit = { index: next, kit: loaded };
+    });
+  }
+
+  private standCredits(index: number, kit: CityKit): void {
+    const city = this.cities[index];
+    const source = finaleModelSource(index, this.quality, () => kit, finaleEarthNow, true);
+    if (!city || !source || !this.renderer) return;
+    if (this.creditsCity) {
+      this.scene.remove(this.creditsCity.relief.group);
+      this.creditsCity.relief.dispose();
+      this.creditsCity = null;
+    }
+    let relief: CityRelief | null = null;
+    try {
+      relief = new CityRelief(city.art, city.plan, source);
+      this.scene.add(relief.group);
+      this.modelsWarming = true;
+      const parts = [relief.models?.root, relief.models?.water].filter((o) => !!o);
+      warmForFinale(this.renderer, this.scene, this.camera, parts);
+      if (this.modelsFailed) throw new Error('a shader cannot run here');
+      relief.group.visible = false;
+      this.creditsCity = { index, relief };
+    } catch (error) {
+      console.warn('[finale] a credits city could not be built, keeping the drawing', error);
+      this.modelsFailed = true;
+      if (relief) this.scene.remove(relief.group);
+      relief?.dispose();
+    } finally {
+      this.modelsWarming = false;
+    }
+  }
+
   private relief(i: number): CityRelief | null {
     const city = this.cities[i];
     if (!city) return null;
@@ -2348,7 +2405,9 @@ export class FinaleStage3D {
 
   /** Shows city `index` alone (-1: none): as a drawing, or with `standing` this city with its models if they stand. */
   private showOnly(index: number, standing = false): CityRelief | null {
-    const shown = standing && this.standing ? this.standing : index >= 0 ? this.relief(index) : null;
+    const credits = this.creditsCity;
+    const shown = standing && this.standing ? this.standing : credits && credits.index === index ? credits.relief : index >= 0 ? this.relief(index) : null;
+    if (credits) credits.relief.group.visible = credits.relief === shown;
     for (const r of this.reliefs.values()) r.group.visible = r === shown;
     if (this.standing) this.standing.group.visible = this.standing === shown;
     return shown;
@@ -3132,6 +3191,7 @@ export class FinaleStage3D {
     this.hideStage();
     this.gpuOn = this.gpuPart('ending') !== null && !this.gpuLatched;
     const credit = endingCredit(t);
+    this.prepareCredits(t, credit);
     this.setCamera(endingCamera3D(t, this.reducedMotion), w, h);
     this.sparks.begin();
     this.streaks.begin();
@@ -3552,6 +3612,7 @@ export class FinaleStage3D {
     }
     for (const r of this.reliefs.values()) r.dispose();
     this.standing?.dispose();
+    this.creditsCity?.relief.dispose();
     this.drift?.dispose();
     this.ship?.dispose();
     for (const d of this.disposables) d.dispose();

@@ -176,13 +176,12 @@ export class CaptionQueue {
     }
 
     if (this.active && nowSec - this.active.shownAt >= CAPTION_TIMING.minShowSec - 1e-9) {
-      const expireAt = this.active.shownAt + CAPTION_TIMING.minShowSec;
       this.active = null;
-      this.promoteNext(nowSec, expireAt);
+      this.promoteNext(nowSec);
     }
   }
 
-  private promoteNext(nowSec: number, slotStartSec: number): void {
+  private promoteNext(nowSec: number): void {
     // Drop any pending cue already expired by the time the slot opened or in repeat cooldown.
     let bestIdx = -1;
     for (let i = this.pending.length - 1; i >= 0; i--) {
@@ -207,7 +206,6 @@ export class CaptionQueue {
     if (bestIdx >= 0) {
       const next = this.pending.splice(bestIdx, 1)[0];
       // Anchor shownAt to `nowSec` so the newly promoted line always remains visible for at least 2 full seconds.
-      void slotStartSec;
       this.activate(next.line, next.kind, next.priority, nowSec);
     }
   }

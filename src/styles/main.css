@@ -1,3 +1,11 @@
+/* The game's own picture characters (scripts/icons/buildIconFont.mjs): only the characters listed here come from it. */
+@font-face {
+  font-family: 'MouthLife Icons';
+  src: url('../assets/fonts/mouthlife-icons.ttf') format('truetype');
+  font-display: swap;
+  unicode-range: U+23ED, U+23F0, U+23F1, U+23F3, U+23F8, U+2600, U+2601, U+2615, U+26A0, U+26A1, U+26FA, U+2726, U+2728, U+2764, U+2B50, U+FE0F, U+1F30A, U+1F30D, U+1F30E, U+1F310, U+1F319, U+1F331, U+1F33A, U+1F348, U+1F369, U+1F389, U+1F393, U+1F3AE, U+1F3AF, U+1F3C6, U+1F3DB, U+1F3E5, U+1F41E, U+1F440, U+1F48E, U+1F496, U+1F497, U+1F499, U+1F49A, U+1F49B, U+1F49C, U+1F4A5, U+1F4A7, U+1F4BE, U+1F4C2, U+1F4C5, U+1F4CB, U+1F4CD, U+1F4DC, U+1F4E1, U+1F4E4, U+1F504, U+1F50D, U+1F512, U+1F525, U+1F527, U+1F52C, U+1F534, U+1F579, U+1F680, U+1F690, U+1F6A8, U+1F6E1, U+1F6F0, U+1F7E1, U+1F7E2, U+1F91D, U+1F964, U+1F9A0, U+1F9B7, U+1F9ED, U+1F9F5, U+1FA77, U+1FAA2, U+1FAA5, U+1FAE7;
+}
+
 :root {
   --bg-deep: #041320;
   --glass-bg: rgba(6, 24, 38, 0.80);
@@ -6,8 +14,6 @@
   --mint: #2dd4bf;
   --cyan: #38bdf8;
   --gold: #fbbf24;
-  --rose: #fb7185;
-  --violet: #c084fc;
   --text-main: #f0f9ff;
   --text-muted: #94b8cc;
   --radius-lg: 18px;
@@ -37,7 +43,7 @@ body {
   overscroll-behavior: none;
   background: var(--bg-deep);
   color: var(--text-main);
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'MouthLife Icons', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -1609,11 +1615,6 @@ textarea:focus-visible {
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
-#pacer-card.pacer-cue-flash {
-  border-color: #fde047;
-  box-shadow: 0 0 0 2px rgba(253, 224, 71, 0.35), 0 12px 32px rgba(45, 212, 191, 0.28);
-}
-
 #inp-host-name {
   min-height: 40px;
 }
@@ -1839,6 +1840,60 @@ textarea:focus-visible {
 .tooth-cell:hover {
   border-color: var(--cyan);
   background: rgba(20, 62, 90, 0.92);
+}
+
+/* The chart's drawn teeth: a lower tooth stands on its roots, with its number above it at the bite line. */
+.tooth-art {
+  width: 26px;
+  height: 36px;
+  flex: none;
+}
+.tooth-art-root {
+  fill: #e9d3ae;
+}
+.tooth-art-crown {
+  fill: #f5fbff;
+  stroke: currentColor;
+  stroke-width: 1.2;
+}
+.tooth-art-line {
+  fill: none;
+  stroke: #a9c1d3;
+  stroke-width: 1.3;
+  stroke-linecap: round;
+}
+
+/* The Upgrade Lab's cards, each with its picture. */
+.lab-card {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.lab-words {
+  flex: 1;
+  min-width: 0;
+}
+.lab-art {
+  flex: none;
+  width: 76px;
+  height: 76px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(circle at 40% 30%, #1b5a78, #0a2a3e);
+}
+.lab-art-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lab-card.locked .lab-art {
+  opacity: 0.55;
+}
+@media (max-width: 420px) {
+  .lab-art {
+    width: 58px;
+    height: 58px;
+  }
 }
 
 .tooth-cell-code {
@@ -2403,14 +2458,6 @@ textarea:focus-visible {
     font-size: 1.85rem !important;
     margin: 2px 0 !important;
   }
-  #pacer-quad {
-    font-size: 0.7rem !important;
-  }
-  #pacer-surf {
-    font-size: 0.73rem !important;
-    margin-bottom: 6px !important;
-    line-height: 1.28;
-  }
 
   .mission-report-shell .hub-top-bar {
     padding: 4px 8px;
@@ -2905,38 +2952,6 @@ textarea:focus-visible {
   border-color: rgba(251, 191, 36, 0.75);
   color: #fde68a;
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.24);
-}
-
-.pacer-quad-stepper {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
-  margin-bottom: 6px;
-}
-.pacer-quad-chip {
-  font-size: 0.66rem;
-  font-weight: 700;
-  padding: 3px 4px;
-  border-radius: 999px;
-  background: rgba(4, 16, 28, 0.7);
-  border: 1px solid rgba(148, 184, 204, 0.22);
-  color: #94b8cc;
-  text-align: center;
-  white-space: nowrap;
-}
-.pacer-quad-chip.active {
-  border-color: #38bdf8;
-  color: #e0f2fe;
-  background: rgba(14, 116, 144, 0.45);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.28);
-}
-.pacer-quad-chip.done {
-  border-color: rgba(45, 212, 191, 0.55);
-  color: #99f6e4;
-  background: rgba(6, 78, 59, 0.42);
-}
-.pacer-quad-chip.done::before {
-  content: '✓ ';
 }
 
 .report-scroll-body {
@@ -3459,6 +3474,112 @@ textarea:focus-visible {
   }
 }
 
+.hud-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* On a computer the play panels sit at the edges and the city and the tooth keep the middle: Home and the stage at the
+   top left, how clean it is and the goal in one slim strip at the top, the settings at the top right, the tools at the
+   bottom right. Each group carries its own small dark backing, so no panel lies across the picture. */
+@media (min-width: 1000px) and (min-height: 521px) and (pointer: fine) and (hover: hover) {
+  html:not([data-duo-axis='sideBySide']) .hud-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(300px, 400px) minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    align-items: start;
+    gap: 6px 14px;
+    max-width: none;
+    padding: 0;
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-top-row {
+    display: contents;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top button {
+    pointer-events: auto;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-nav {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-telemetry-pills {
+    grid-column: 1;
+    grid-row: 2;
+    max-width: 330px;
+    justify-content: flex-start;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-world-title {
+    flex-basis: 100%;
+    text-shadow: 0 1px 4px rgba(2, 10, 18, 0.95), 0 0 2px rgba(2, 10, 18, 0.95);
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-action-pills {
+    grid-column: 3;
+    grid-row: 1;
+    justify-content: flex-end;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-progress-row {
+    grid-column: 2;
+    grid-row: 1;
+    flex-wrap: wrap;
+    padding: 6px 12px 8px;
+    border-radius: 14px;
+    background: rgba(4, 16, 28, 0.74);
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top #hud-clean-progress {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-objective {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: center;
+    margin: 0;
+    padding: 3px 12px;
+    border-radius: 99px;
+    background: rgba(4, 16, 28, 0.74);
+    text-align: center;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-objective:empty {
+    display: none;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .hud-auto-scrub-pill {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    margin: 0;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-top .pill-badge,
+  html:not([data-duo-axis='sideBySide']) .hud-bottom .pill-badge {
+    background: rgba(4, 16, 28, 0.74);
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-bottom {
+    flex-direction: row-reverse;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-bottom .desktop-hotkey-bar {
+    align-self: flex-end;
+    justify-content: flex-end;
+    max-width: calc(100% - 140px);
+    margin: 0;
+    padding: 0;
+    background: none;
+    border-color: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html:not([data-duo-axis='sideBySide']) .hud-bottom .thumb-deck {
+    width: auto;
+    margin: 0;
+  }
+}
 /* Big desktop monitors: grow all rem-sized HUD text and pills so they stay readable from a chair.
    Phones and laptops are untouched. */
 @media (min-width: 1800px) and (min-height: 950px) {
@@ -3942,7 +4063,7 @@ html[data-duo-axis][data-duo-mode='HUB'] .hub-bottom-deck {
 }
 
 /* On the Duo, the whole-mouth map on page 2 replaces the small corner mirror compass */
-html[data-duo-axis][data-duo-mode='BRUSH_ALONG'] .mirror-compass {
+html[data-duo-axis][data-duo-mode='BRUSH_ALONG'] .pacer-compass {
   display: none;
 }
 

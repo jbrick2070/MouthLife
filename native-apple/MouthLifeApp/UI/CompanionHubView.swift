@@ -23,8 +23,6 @@ public struct CompanionHubView: View {
     public let coachLanguage: CoachLanguage
     public let tappedCrownSummary: CompanionCrownSummary?
     public let statusToast: String?
-    public let liveFps: Int
-    public let showProMotionBadge: Bool
 
     public let onSelectCity: (String) -> Void
     public let onSelectSanctuary: () -> Void
@@ -74,8 +72,6 @@ public struct CompanionHubView: View {
         coachLanguage: CoachLanguage = .english,
         tappedCrownSummary: CompanionCrownSummary?,
         statusToast: String?,
-        liveFps: Int,
-        showProMotionBadge: Bool,
         onSelectCity: @escaping (String) -> Void,
         onSelectSanctuary: @escaping () -> Void,
         onSelectPlanet: @escaping () -> Void,
@@ -120,8 +116,6 @@ public struct CompanionHubView: View {
         self.coachLanguage = coachLanguage
         self.tappedCrownSummary = tappedCrownSummary
         self.statusToast = statusToast
-        self.liveFps = liveFps
-        self.showProMotionBadge = showProMotionBadge
         self.onSelectCity = onSelectCity
         self.onSelectSanctuary = onSelectSanctuary
         self.onSelectPlanet = onSelectPlanet

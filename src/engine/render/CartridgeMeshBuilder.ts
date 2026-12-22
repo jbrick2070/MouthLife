@@ -3,6 +3,7 @@ import { ORAL_LIGHTING_GLSL, createSunUniforms } from './OralLighting';
 import { buildAlleyWalls, sampleTerrainHeight } from '../physics/CollisionSystem';
 import { distancePointToSegmentSq2D } from '../surface/OralSurfaceGrid';
 import { computeToothSeamsX } from './toothSeams';
+import { STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type CrownPlace, type ToothModels } from './models/mouthTeeth';
 import type { AABB2D, WorldCartridge } from '../types';
 
 // ---------------------------------------------------------------------------------------------
@@ -30,6 +31,8 @@ const GINGIVA_FRAG = /* glsl */ `
   // 1 for the web city stage's gum (SceneManager): behind the teeth, where the city stands, it is coral by
   // the teeth deepening to berry at the back, with blotches, vessels and a wet sheen (the app's Apple S2).
   uniform float uBackGum;
+  // 1 for the Home and brushing mouth: its light rolls off softly and its wet glints stay small.
+  uniform float uMouthLook;
   varying vec3 vWorldPos;
   varying vec3 vNormal;
   varying vec3 vColor;
@@ -115,7 +118,7 @@ const GINGIVA_FRAG = /* glsl */ `
     float broad = pow(max(dot(N, H), 0.0), 24.0) * 0.22;
     float glint = uDetail > 0 ? pow(max(dot(N, H), 0.0), 140.0) : 0.0;
     float sparkle = smoothstep(0.62, 0.9, s2) * (0.6 + 0.4 * sin(uMotionTime * 2.3 + s1 * 18.0));
-    float wetness = 1.0 - 0.68 * stageGum;
+    float wetness = (1.0 - 0.68 * stageGum) * (1.0 - 0.62 * uMouthLook);
     col += vec3(1.0, 0.9, 0.92) * (broad + glint * (0.55 + 1.6 * sparkle)) * wetness;
     col += vec3(1.0, 0.88, 0.9) * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0) * 0.18 * wetness;
     // A wet sheen on the back gum.
@@ -130,6 +133,7 @@ const GINGIVA_FRAG = /* glsl */ `
     }
     // The back gum is the city's ground: kept mostly out of the far haze, so its colour reads.
     vec3 hazed = mix(attenuateOralLight(col, vWorldPos), col, backGum * 0.75);
+    if (uMouthLook > 0.5) hazed = rollOff(mix(hazed, vec3(dot(hazed, vec3(0.3, 0.55, 0.15))) * vec3(1.30, 0.92, 0.95), 0.22) * 1.02);
     // The city stage's gum rolls off as the app's does (its colour arrives as written in the palette).
     gl_FragColor = vec4(uDiveLook > 0.5 && uBackGum > 0.5 ? hazed / (1.0 + hazed * 0.36) : filmTone(hazed), 1.0);
   }
@@ -142,6 +146,7 @@ export function createGingivaMaterial(hexColor = 0xe66c7e): THREE.ShaderMaterial
       uGingivaColor: { value: new THREE.Color(hexColor) },
       uJawDim: { value: 1.0 },
       uBackGum: { value: 0 },
+      uMouthLook: { value: 0 },
       uMotionTime: { value: 0 },
       uHeadlamp: { value: new THREE.Vector4() },
       uDepthCue: { value: new THREE.Vector2(18, 0.085) },
@@ -385,7 +390,11 @@ function sculptContactRidge(w: AABB2D, baseH: number, seed: number): THREE.Buffe
 
 export function buildCartridgeStageGroup(
   cartridge: WorldCartridge,
-  enamelMaterial: THREE.ShaderMaterial
+  enamelMaterial: THREE.ShaderMaterial,
+  /** The flat game's sculpted teeth, for the walls and the arch round the board; without them, the drawn ridges. */
+  teeth: ToothModels | null = null,
+  /** The arch round the board needs the stage's own shader: the shared one would show the board's plaque on it. */
+  arch = true
 ): { group: THREE.Group; dispose: () => void; gingivaMaterials: THREE.ShaderMaterial[] } {
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
@@ -463,7 +472,11 @@ export function buildCartridgeStageGroup(
   group.add(new THREE.Mesh(crownGeo, enamelMaterial));
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
-  if (allWalls.length > 0) {
+  if (teeth) {
+    const crowns = buildModelCrowns(stageCrownPlaces(cartridge).filter((p) => arch || p.encodedQuad !== STAGE_RIM_FLAG), teeth);
+    disposables.push(crowns);
+    group.add(new THREE.Mesh(crowns, enamelMaterial));
+  } else if (allWalls.length > 0) {
     const ridgeGeos = allWalls.map((w, idx) =>
       sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7)
     );
@@ -547,6 +560,8 @@ export interface CompanionArchBuild {
   upperEnamelMaterial: THREE.ShaderMaterial;
   upperGingivaMaterial: THREE.ShaderMaterial;
   teeth: CompanionToothFrame[];
+  /** Puts the sculpted teeth in place of the built-up crowns, in both jaws, at the same places and sizes. */
+  setToothModels: (models: ToothModels) => void;
   dispose: () => void;
 }
 
@@ -596,6 +611,19 @@ function mirrorGeometryVertically(source: THREE.BufferGeometry, mirrorY: number)
       attr.needsUpdate = true;
     }
   }
+  return geo;
+}
+
+/** The upper jaw's crowns: the lower ones mirrored, their quadrants swapped to upper left (1) and upper right (0). */
+function upperCrowns(lower: THREE.BufferGeometry): THREE.BufferGeometry {
+  const geo = mirrorGeometryVertically(lower, COMPANION_UPPER_MIRROR_Y);
+  const colors = geo.getAttribute('color');
+  for (let i = 0; i < colors.count; i++) {
+    const lowerQuad = Math.floor(colors.getY(i) * 4.0 + 0.01);
+    if (lowerQuad === 2) colors.setY(i, (1 + 0.5) / 4.0);
+    else if (lowerQuad === 3) colors.setY(i, (0 + 0.5) / 4.0);
+  }
+  colors.needsUpdate = true;
   return geo;
 }
 
@@ -677,6 +705,7 @@ export function buildCompanionArchGroup(
 
   const toothGeos: THREE.BufferGeometry[] = [];
   const teeth: CompanionToothFrame[] = [];
+  const places: CrownPlace[] = [];
   const contactArcPositions: number[] = [];
   const toothArcSpans: Array<{ s0: number; s1: number; halfD: number }> = [];
 
@@ -710,6 +739,17 @@ export function buildCompanionArchGroup(
     const centerY = 0.62 + 0.64 * halfH;
     geo.translate(ap.x, centerY, ap.z);
     toothGeos.push(geo);
+    places.push({
+      model: spec.kind === 'centralIncisor' || spec.kind === 'lateralIncisor' ? 'incisor' : spec.kind,
+      x: ap.x,
+      y: centerY,
+      z: ap.z,
+      halfW,
+      halfD,
+      halfH,
+      yaw,
+      encodedQuad: (quadIdx + 0.5) / 4.0,
+    });
 
     teeth.push({
       index: ti,
@@ -736,18 +776,12 @@ export function buildCompanionArchGroup(
 
   const gumGeo = buildScallopedGingivaCollar(table, toothArcSpans, contactArcPositions);
   const gumMat = createGingivaMaterial(0xe7858f);
+  gumMat.uniforms.uMouthLook.value = 1;
   group.add(new THREE.Mesh(gumGeo, gumMat));
 
   // Upper arch: true 3D inverted crowns (mirrored across COMPANION_UPPER_MIRROR_Y) with
   // quadrant codes swapped to upper-left (1) / upper-right (0), enabling full cutaway angles.
-  const upperTeethGeo = mirrorGeometryVertically(mergedTeeth, COMPANION_UPPER_MIRROR_Y);
-  const upperColors = upperTeethGeo.getAttribute('color');
-  for (let i = 0; i < upperColors.count; i++) {
-    const lowerQuad = Math.floor(upperColors.getY(i) * 4.0 + 0.01);
-    if (lowerQuad === 2) upperColors.setY(i, (1 + 0.5) / 4.0);
-    else if (lowerQuad === 3) upperColors.setY(i, (0 + 0.5) / 4.0);
-  }
-  upperColors.needsUpdate = true;
+  const upperTeethMesh = new THREE.Mesh(upperCrowns(mergedTeeth));
   const upperGumGeo = mirrorGeometryVertically(gumGeo, COMPANION_UPPER_MIRROR_Y);
   const ownedUpperEnamel = !upperEnamelMaterial;
   const upperEnamelMat =
@@ -768,7 +802,8 @@ export function buildCompanionArchGroup(
   const upperGroup = new THREE.Group();
   upperGroup.position.set(COMPANION_ARCH_ORIGIN.x, COMPANION_ARCH_ORIGIN.y, COMPANION_ARCH_ORIGIN.z);
   upperGroup.visible = false;
-  upperGroup.add(new THREE.Mesh(upperTeethGeo, upperEnamelMat));
+  upperTeethMesh.material = upperEnamelMat;
+  upperGroup.add(upperTeethMesh);
   upperGroup.add(new THREE.Mesh(upperGumGeo, upperGumMat));
 
   mergedTeeth.computeBoundingBox();
@@ -786,9 +821,17 @@ export function buildCompanionArchGroup(
     upperEnamelMaterial: upperEnamelMat,
     upperGingivaMaterial: upperGumMat,
     teeth,
+    setToothModels: (models) => {
+      const lower = buildModelCrowns(places, models);
+      const upper = upperCrowns(lower);
+      teethMesh.geometry.dispose();
+      upperTeethMesh.geometry.dispose();
+      teethMesh.geometry = lower;
+      upperTeethMesh.geometry = upper;
+    },
     dispose: () => {
-      mergedTeeth.dispose();
-      upperTeethGeo.dispose();
+      teethMesh.geometry.dispose();
+      upperTeethMesh.geometry.dispose();
       gumGeo.dispose();
       upperGumGeo.dispose();
       gumMat.dispose();
@@ -839,13 +882,15 @@ function buildScallopedGingivaCollar(
     const nx = -ap.tz;
     const nz = ap.tx;
 
-    // Local neck depth & distance to nearest contact (papilla) vs crown center (zenith)
+    // Local neck depth (eased from tooth to tooth, so the ridge's edge has no steps) & distance to nearest contact (papilla) vs crown center (zenith)
     let neckD = 0.9;
     let zenith = 0;
     for (const sp of spans) {
       if (sClamped >= sp.s0 && sClamped <= sp.s1) {
-        neckD = sp.halfD * 0.78;
         const u = (sClamped - sp.s0) / Math.max(1e-6, sp.s1 - sp.s0);
+        const next = spans[spans.indexOf(sp) + (u < 0.5 ? -1 : 1)] ?? sp;
+        const away = Math.abs(u - 0.5); // 0 at the middle of the tooth, 0.5 where it meets the next
+        neckD = (sp.halfD + (next.halfD - sp.halfD) * smoothstep(0, 1, away)) * 0.78;
         zenith = Math.sin(Math.PI * u);
         break;
       }
@@ -860,9 +905,13 @@ function buildScallopedGingivaCollar(
     let papilla = 0;
     for (const cs of contacts) papilla = Math.max(papilla, Math.exp(-Math.pow((sClamped - cs) / 0.32, 2)));
 
-    // End taper behind the terminal molars
-    const endFade = s < 0 ? 1 - Math.min(1, -s / extra) : s > table.total ? 1 - Math.min(1, (s - table.total) / extra) : 1;
-    const endScale = 0.35 + 0.65 * Math.sqrt(Math.max(0, endFade));
+    // Behind the last molars the ridge runs on along the arch and rounds off to a closed end.
+    const past = s < 0 ? s : s > table.total ? s - table.total : 0;
+    const endShare = Math.min(1, Math.abs(past) / extra);
+    const endFade = Math.sqrt(Math.max(0, 1 - endShare * endShare));
+    const endScale = endFade;
+    const px = ap.x + ap.tx * past;
+    const pz = ap.z + ap.tz * past;
 
     const crestY = 0.66 + 0.5 * papilla - 0.08 * zenith;
     for (let r = 0; r < rows; r++) {
@@ -893,11 +942,11 @@ function buildScallopedGingivaCollar(
         const rootBulge = 0.5 + 0.5 * Math.sin(Math.PI * rootU);
         if (key === 'mid') y += 0.07 * rootBulge * endFade - 0.03 * papilla;
       }
-      y = y * (0.55 + 0.45 * endFade) - (1 - endFade) * 0.2;
+      y = -0.55 + (y + 0.55) * endFade;
       const idx = (a * rows + r) * 3;
-      positions[idx] = ap.x + nx * off;
+      positions[idx] = px + nx * off;
       positions[idx + 1] = y;
-      positions[idx + 2] = ap.z + nz * off;
+      positions[idx + 2] = pz + nz * off;
       colors[idx] = ao;
       colors[idx + 1] = marginal;
       colors[idx + 2] = 0;

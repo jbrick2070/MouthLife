@@ -130,11 +130,6 @@ export class WatchSettlement {
     this.recoverPhoneBrush = options.recoverPhoneBrush ?? (() => recoverPendingBrush(this.saveSys, this.bus));
   }
 
-  /** True between an erase's first journal call and its fresh save (I4: nothing settles then). */
-  isErasing(): boolean {
-    return this.erasing;
-  }
-
   /**
    * At every start, after `load`: snapshot → erase reconciliation → kept copies → the phone's
    * unfinished brush → answered-but-lost entries → received entries (state table §2).

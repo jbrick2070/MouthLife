@@ -289,11 +289,6 @@ export class VrCoach {
     return coachCurrentStep(this.state, ctx);
   }
 
-  /** Returns the English display line for `step` and `kind` (callers may translate via `vrT`). */
-  lineFor(step: CoachStepId, kind: CoachInputKind, names?: ControlNames): string {
-    return formatCoachLine(step, kind, names);
-  }
-
   /** Returns the ghost glove pose for `step` (static when `timeSec` is omitted / `reducedMotion` is true). */
   ghost(step: CoachStepId | null, timeSec = 0, reducedMotion = false): CoachGhostPose | null {
     if (!this.isActive || !step || !GHOST_STEPS.has(step)) {

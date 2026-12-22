@@ -865,7 +865,9 @@ public final class OralSurfaceGrid {
         bChannelMode: BChannelMode,
         chemistry: OralChemistrySim? = nil
     ) -> Bool {
-        let chemDirty = chemistry?.consumeDirtyFlag() ?? false
+        // Only these two pictures read the chemistry; elsewhere its changes would rebuild the same bytes.
+        let usesChemistry = bChannelMode == .gumIrritation || bChannelMode == .localPh
+        let chemDirty = (chemistry?.consumeDirtyFlag() ?? false) && usesChemistry
         if !dirty && !chemDirty {
             return false
         }

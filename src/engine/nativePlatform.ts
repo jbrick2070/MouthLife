@@ -138,12 +138,12 @@ export function triggerNativeHaptic(strength01: number, durationMs: number): voi
   void getNativeBridge()?.hapticImpact({ strength01, durationMs }).catch(() => {});
 }
 
+let lastBackIntercept: boolean | null = null;
+
 /**
  * Controls whether Android's OnBackPressedCallback intercepts Back.
  * False on Home with nothing open so Android 16 plays the native predictive back-to-home gesture.
  */
-let lastBackIntercept: boolean | null = null;
-
 export function setNativeBackIntercept(enabled: boolean): void {
   // Asked on every change to the page (about ten times a second in a stage); only a change of
   // value crosses to Android (agy review BUG-20).

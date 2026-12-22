@@ -213,7 +213,7 @@ the flight stays in front of it. Plan:
 
 > **Q3 onward is replaced** by the slice order in [`docs/quest-cockpit.md`](quest-cockpit.md) §6 (Q3a cockpit core, Q3b street look, Q3c session life, Q4 headset day in the cockpit, Q5 engine comparison from the seat, Q6 cockpit complete, Q7–Q10 as before). Q0–Q2 below are done.
 
-Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet review of
+Each slice: acceptance checks written first, pre-code review, a separate coder, a Sonnet 5.6 review of
 the exact diff, independent QA, then merge into `quest`. Desk slices need no headset. The engine
 decision moves forward (Q5) so less work is built before it.
 

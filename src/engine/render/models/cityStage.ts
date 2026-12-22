@@ -7,12 +7,14 @@ import {
   skylineStepLevel,
   type CityArt,
   type SkylineMotion,
+  type SkylinePiece,
 } from '../../../config/citySkylineGeometry';
 import type { QualityTier, WorldCartridge } from '../../types';
 import { CitySkylineBackdrop, type SkylineProgressSource } from '../CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, type CityKit } from './cityKits';
 import { createStageCityMaterial } from './cityLook';
 import {
+  isPieceInside,
   isPieceReplaced,
   modelWorldPosition,
   skylineModelPlan,
@@ -36,6 +38,45 @@ interface ModelMover {
   readonly node: THREE.Group;
   readonly restX: number;
   readonly motion: SkylineMotion;
+}
+
+/**
+ * The rest of the city: a second, farther row made of the city's own buildings, softened by the evening haze, where the
+ * drawing had bare blue slabs. Light copies (`full` where a light one is dented), one draw. The savannah and the
+ * station keep their open horizon.
+ */
+export const DISTANT_ROW: Readonly<Record<string, readonly (string | { full: string })[]>> = {
+  toronto: ['glass_tower', 'brick_tower', 'bank_tower', 'glass_tower'],
+  new_orleans: ['no_oak', 'no_oak', { full: 'no_shotgun' }, 'no_oak', 'no_oak'],
+  tokyo: ['tk_neon_a', 'tk_neon_b', 'ch_deco', 'tk_neon_b'],
+};
+const DISTANT = { fromX: -8, toX: 72, step: 2.7, z: -3.1, foot: -2.1, size: 3.9, spread: 1.3, haze: 0.5 } as const;
+
+/** Whether a drawn piece makes way on the stage: for a model, or, as a bare slab, for the distant row. */
+export function makesWayOnStage(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
+  if (isPieceReplaced(piece, plan)) return true;
+  if (!DISTANT_ROW[plan.kit] || piece.topColor !== null || piece.group > 0) return false;
+  return plan.finaleLeftOutBoxes?.some((box) => isPieceInside(piece, box)) ?? false;
+}
+
+function distantInstances(kit: CityKit, plan: SkylineModelPlan): ModelInstance[] {
+  const names = DISTANT_ROW[plan.kit];
+  if (!names) return [];
+  const out: ModelInstance[] = [];
+  for (let i = 0, x: number = DISTANT.fromX; x <= DISTANT.toX; i++, x += DISTANT.step) {
+    const name = names[i % names.length];
+    const full = typeof name !== 'string';
+    const model = kit.models.get(full ? name.full : name);
+    if (!model) continue;
+    const mesh = full ? model.near : model.far;
+    // the same city every time: sizes and turns from the place in the row
+    const a = (i * 0.618034) % 1;
+    const b = (i * 0.754878) % 1;
+    const size = DISTANT.size + (a - 0.4) * DISTANT.spread;
+    const y = DISTANT.foot - stageGroundingDrop(mesh.min[1], size);
+    out.push({ mesh, transform: modelTransform({ x: x + (b - 0.5) * 0.9, y, z: DISTANT.z - b * 0.5, size, turnDeg: (a - 0.5) * 50 }) });
+  }
+  return out;
 }
 
 const TOWARD_CAMERA = new THREE.Vector3(0, 0, 1);
@@ -121,6 +162,15 @@ export function* stageCityModelsSteps(
       if (!geometry) continue;
       out.disposables.push(geometry);
       out.group.add(new THREE.Mesh(geometry, lookOf(district)));
+    }
+    const far = yield* mergeModelsSteps(distantInstances(kit, plan));
+    if (far) {
+      const middle = windowSteps[Math.floor(windowSteps.length / 2)];
+      const look = createStageCityMaterial(kit.picture, middle, { colour: cartridge.palette.skyHorizonHex, share: DISTANT.haze });
+      out.disposables.push(far, look);
+      const row = new THREE.Mesh(far, look);
+      row.name = 'DistantRow';
+      out.group.add(row);
     }
     completed = true;
     return out;
@@ -210,7 +260,7 @@ export class CityStageSkyline {
     this.art = cityArtForHost(cartridge.hostId);
     this.drawing = new CitySkylineBackdrop(
       cartridge,
-      plan ? { replaces: (piece) => isPieceReplaced(piece, plan), shift: plan.backdropShift } : null
+      plan ? { replaces: (piece) => makesWayOnStage(piece, plan), shift: plan.backdropShift } : null
     );
     this.group.add(this.drawing.group);
     this.windowSteps = cartridge.districts.map(() => {

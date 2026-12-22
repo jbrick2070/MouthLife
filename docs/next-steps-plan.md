@@ -105,7 +105,7 @@ Work:
 - Per step: agy and Codex review the diff; their code claims are verified before use.
 - Screens: headless, muted browser at phone sizes; the iPhone 18 Pro and iPhone Duo simulators
   (muted), in English, German and Japanese.
-- A Sonnet QA pass, then the full review in two passes: web, then native.
+- A Sonnet 5.6 QA pass, then the full review in two passes: web, then native.
 - Nothing is committed until the owner says so.
 
 ## Sprints: order, code and design (after review)
@@ -220,7 +220,7 @@ owner says so.
 
 ### Sprint 5: last QA pass (D)
 
-A Sonnet QA pass, then the full review: one pass over the web edition, one over the native edition
+A Sonnet 5.6 QA pass, then the full review: one pass over the web edition, one over the native edition
 (each claim checked by a build or a simulator screenshot before it is acted on), then fixes.
 
 ## Questions for the owner

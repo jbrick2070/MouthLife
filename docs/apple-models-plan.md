@@ -393,7 +393,7 @@ before it replaces anything. A model that does not clearly win is not used.
 | Thing | Target |
 |---|---|
 | Frame rate | 120 Hz on ProMotion devices, 60 Hz elsewhere, no drop from today |
-| Skyline behind the play field | Medium tier: far copies, under 25,000 triangles (Toronto: about 14,000). Top tier: full copies, under 70,000 (Toronto: about 58,000). Either way under 8 draw calls added (Toronto: 5) |
+| Skyline behind the play field | Medium and top tier: full copies, under 70,000 triangles (Toronto: about 58,000), and the far row under 30,000 more, in one more draw. Light copies (`fine: false`) stay under 25,000. Changed 2026-12-21, see `docs/graphics-refresh.md` |
 | A city ending | Under 120,000 triangles |
 | Pictures in memory | One city picture at a time (about 22 MB with mipmaps); ASTC if memory needs it |
 | Download size | About 14 MB added for the city files, 3 MB more with the props |

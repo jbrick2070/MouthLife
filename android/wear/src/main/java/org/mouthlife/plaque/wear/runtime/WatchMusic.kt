@@ -118,8 +118,6 @@ class WatchMusic(
         fadeOut(old, fadeSec)
     }
 
-    override fun stopMusic() = stop(1.2)
-
     private fun switchTo(next: WatchRitualStage, name: String, at: Double) {
         current?.let {
             current = null

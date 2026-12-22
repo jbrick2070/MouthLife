@@ -46,7 +46,6 @@ export const ARCH_AXIS = { x: SIN_B, z: COS_B } as const;
 
 export const LOWER_ARC_R = 21.4;
 export const UPPER_OVERJET = 1.8;
-export const UPPER_ARC_R = LOWER_ARC_R + UPPER_OVERJET; // 23.2
 const ARC_SPAN_RAD = (5 * Math.PI) / 6; // 150 deg (legs diverge 30 deg)
 const FAR_START = {
   x: ARCH_ORIGIN.x - LOWER_ARC_R * Math.sin(ARC_SPAN_RAD), // -8.9

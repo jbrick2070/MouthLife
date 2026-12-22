@@ -67,7 +67,6 @@ interface MusicPort {
     fun follow(ritual: WatchRitual?)
     /** The song dips for a moment under a spoken word. */
     fun duck()
-    fun stopMusic()
 }
 
 /** What the Ongoing Activity shows while a ritual is under way (WO-V4). */

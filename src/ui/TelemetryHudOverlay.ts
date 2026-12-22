@@ -207,6 +207,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private flossDeskBtnEl: HTMLElement | null = null;
   private thumbDeckEl: HTMLElement | null = null;
   private mechanicBadgeEl: HTMLElement | null = null;
+  private readonly statsShown = new WeakMap<HTMLElement, string>();
   private steerBtnEl: HTMLButtonElement | null = null;
   private lastSynergy = 1;
   private acidCalloutCooldown = 0;
@@ -690,7 +691,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
       <div id="hud-toast" class="hud-toast" role="status" aria-live="polite" data-no-translate style="opacity:0;"></div>
 
-      <div style="display:flex;flex-direction:column;gap:8px;">
+      <div class="hud-bottom">
         <div class="desktop-hotkey-bar glass-card ui-interactive">
           <span class="pill-badge" id="hud-move-hint">${hudMoveHint(this.legend, this.legendScrubAuto() ? 'auto' : 'hold')}</span>
           <span class="pill-badge" id="hud-fullscreen-hint"${hudFullscreenHint(this.legend) === null ? ' hidden' : ''}>${hudFullscreenHint(this.legend) ?? ''}</span>
@@ -1209,12 +1210,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.disposers.add(
       this.bus.on('eps:deflected', () => {
         if (!this.usedFloss && !this.usedSurge) {
-          this.maybeHint(
-            'eps',
-            this.isTouchUi()
-              ? '🛡️ Slime dome blocks the brush! Crack it with Floss or Surge.'
-              : '🛡️ Slime dome blocks the brush! Crack it with Floss (E) or Surge (Q).'
-          );
+          this.maybeHint('eps', '🛡️ Slime dome blocks the brush! Crack it with Floss or Surge.');
         }
       })
     );
@@ -1746,11 +1742,23 @@ export class TelemetryHudOverlay implements OverlayView {
     if (!this.isCompactScreen() || this.paused) this.refreshDetailedStats(cleanPct);
   }
 
+  /**
+   * Writes a detailed stat only when it changed. These refresh ten times a second, and each write
+   * wakes the page's translator (and Android's page watcher). What was written is remembered here,
+   * since the translator changes what the element holds.
+   */
+  private writeStat(el: HTMLElement, value: string, html = false): void {
+    if (this.statsShown.get(el) === value) return;
+    this.statsShown.set(el, value);
+    if (html) el.innerHTML = value;
+    else el.textContent = value;
+  }
+
   private refreshDetailedStats(cleanPct: number): void {
     const avgPh = this.session.chemistry.getAveragePh();
     if (this.phBadgeEl) {
       const acidic = avgPh < 5.6;
-      this.phBadgeEl.textContent = `${acidic ? '⚠️' : '✓'} pH ${avgPh.toFixed(1)}`;
+      this.writeStat(this.phBadgeEl, `${acidic ? '⚠️' : '✓'} pH ${avgPh.toFixed(1)}`);
       // Colorblind-safe amber-orange warning vs sky-cyan neutral
       this.phBadgeEl.style.borderColor = acidic ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
       this.phBadgeEl.style.color = acidic ? '#fde68a' : '#e0f2fe';
@@ -1758,7 +1766,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
     const restored = this.session.sites.filter((s) => s.restored).length;
     if (this.sitesBadgeEl) {
-      this.sitesBadgeEl.textContent = `Sites ${restored}/${this.session.sites.length}`;
+      this.writeStat(this.sitesBadgeEl, `Sites ${restored}/${this.session.sites.length}`);
     }
 
     const syn = this.session.scoring.getSynergyMultiplier();
@@ -1769,15 +1777,19 @@ export class TelemetryHudOverlay implements OverlayView {
       parTimeSec: this.session.cartridge.parTimeSec,
     });
     if (this.scoreBadgeEl) {
-      this.scoreBadgeEl.textContent = `${syn.toFixed(2)}x • ${preview.totalScore}`;
+      this.writeStat(this.scoreBadgeEl, `${syn.toFixed(2)}x • ${preview.totalScore}`);
     }
 
     if (this.districtRowEl) {
       if (this.mode === 'PULP_RESCUE') {
         const rem = Math.ceil(this.session.getRemainingRescueSec());
-        this.districtRowEl.innerHTML = `<span class="pill-badge" style="border-color:#f59e0b;color:#fde68a;">⏱️ ${rem}s Left (Target 85%)</span>`;
+        this.writeStat(
+          this.districtRowEl,
+          `<span class="pill-badge" style="border-color:#f59e0b;color:#fde68a;">⏱️ ${rem}s Left (Target 85%)</span>`,
+          true
+        );
       } else {
-        this.districtRowEl.innerHTML = this.session.cartridge.districts
+        const districts = this.session.cartridge.districts
           .map((_d, idx) => {
             const sealed = this.session.sealedDistricts[idx];
             const dPct = Math.round(this.session.grid.getDistrictCleanRatio(idx) * 100);
@@ -1786,6 +1798,7 @@ export class TelemetryHudOverlay implements OverlayView {
             </span>`;
           })
           .join('');
+        this.writeStat(this.districtRowEl, districts, true);
       }
     }
 
@@ -1796,12 +1809,14 @@ export class TelemetryHudOverlay implements OverlayView {
         const nextSip = this.session.getStephanSipCountdown();
         this.mechanicBadgeEl.style.display = '';
         if (acidSec > 0) {
-          this.mechanicBadgeEl.textContent = `⚠️ Acid Clock ${Math.ceil(acidSec)}s`;
+          this.writeStat(this.mechanicBadgeEl, `⚠️ Acid Clock ${Math.ceil(acidSec)}s`);
           this.mechanicBadgeEl.style.borderColor = '#f59e0b';
           this.mechanicBadgeEl.style.color = '#fde68a';
         } else {
-          this.mechanicBadgeEl.textContent =
-            nextSip > 0 ? `🥤 Next Sip ${Math.ceil(nextSip)}s` : '✓ Sugar Cut Off!';
+          this.writeStat(
+            this.mechanicBadgeEl,
+            nextSip > 0 ? `🥤 Next Sip ${Math.ceil(nextSip)}s` : '✓ Sugar Cut Off!'
+          );
           this.mechanicBadgeEl.style.borderColor = nextSip > 0 ? '#c084fc' : '#38bdf8';
           this.mechanicBadgeEl.style.color = nextSip > 0 ? '#e9d5ff' : '#bae6fd';
         }
@@ -1812,7 +1827,7 @@ export class TelemetryHudOverlay implements OverlayView {
         const warn = gum >= GUM_TENDER_THRESHOLD * 0.85;
         const line = `Gum Comfort ${pct}% • Sweep Gently`;
         this.mechanicBadgeEl.style.display = '';
-        this.mechanicBadgeEl.textContent = warn ? `⚠️ ${line}` : line;
+        this.writeStat(this.mechanicBadgeEl, warn ? `⚠️ ${line}` : line);
         this.mechanicBadgeEl.style.borderColor = warn ? '#f59e0b' : 'rgba(56, 189, 248, 0.35)';
         this.mechanicBadgeEl.style.color = warn ? '#fde68a' : '#e0f2fe';
       } else if (this.session.hasErosionChallenge()) {
@@ -1820,11 +1835,11 @@ export class TelemetryHudOverlay implements OverlayView {
         const faPct = Math.round(this.session.grid.getFluorapatiteRatio() * 100);
         this.mechanicBadgeEl.style.display = '';
         if (infSec > 0) {
-          this.mechanicBadgeEl.textContent = `💎 F⁻ ${Math.ceil(infSec)}s • ${faPct}%`;
+          this.writeStat(this.mechanicBadgeEl, `💎 F⁻ ${Math.ceil(infSec)}s • ${faPct}%`);
           this.mechanicBadgeEl.style.borderColor = '#38bdf8';
           this.mechanicBadgeEl.style.color = '#bae6fd';
         } else {
-          this.mechanicBadgeEl.textContent = `🌺 Hibiscus • 💎 ${faPct}%`;
+          this.writeStat(this.mechanicBadgeEl, `🌺 Hibiscus • 💎 ${faPct}%`);
           this.mechanicBadgeEl.style.borderColor = '#f59e0b';
           this.mechanicBadgeEl.style.color = '#fde68a';
         }
@@ -1832,11 +1847,11 @@ export class TelemetryHudOverlay implements OverlayView {
         const epsPct = Math.round(this.session.grid.getEpsArmorRemainingRatio() * 100);
         this.mechanicBadgeEl.style.display = '';
         if (epsPct > 0) {
-          this.mechanicBadgeEl.textContent = `🛡️ Slime dome ${epsPct}%`;
+          this.writeStat(this.mechanicBadgeEl, `🛡️ Slime dome ${epsPct}%`);
           this.mechanicBadgeEl.style.borderColor = '#c084fc';
           this.mechanicBadgeEl.style.color = '#e9d5ff';
         } else {
-          this.mechanicBadgeEl.textContent = '✓ Domes Cracked!';
+          this.writeStat(this.mechanicBadgeEl, '✓ Domes Cracked!');
           this.mechanicBadgeEl.style.borderColor = '#38bdf8';
           this.mechanicBadgeEl.style.color = '#bae6fd';
         }
@@ -1860,14 +1875,15 @@ export class TelemetryHudOverlay implements OverlayView {
                 return `<span class="pill-badge" style="border-color:${sealed ? '#38bdf8' : 'rgba(148,184,204,0.22)'};color:${sealed ? '#bae6fd' : '#cbd5e1'};">${sealed ? '✓' : `D${idx + 1}`} ${dPct}%</span>`;
               })
               .join('');
-      pauseSummary.innerHTML = `
+      const summary = `
         <span class="pill-badge">Sites ${restored}/${this.session.sites.length}</span>
         <span class="pill-badge" style="border-color:${acidic ? '#f59e0b' : 'rgba(56,189,248,0.35)'};color:${acidic ? '#fde68a' : '#e0f2fe'};">${acidic ? '⚠️' : '✓'} pH ${avgPh.toFixed(1)}</span>
         ${distBadges}
-        ${this.mechanicBadgeEl && this.mechanicBadgeEl.style.display !== 'none' ? `<span class="pill-badge">${this.mechanicBadgeEl.textContent}</span>` : ''}
+        ${this.mechanicBadgeEl && this.mechanicBadgeEl.style.display !== 'none' ? `<span class="pill-badge">${this.statsShown.get(this.mechanicBadgeEl) ?? ''}</span>` : ''}
         ${this.mode === 'PULP_RESCUE' ? `<span class="pill-badge">⏱ ${Math.ceil(this.session.getRemainingRescueSec())}s left</span>` : ''}
         <span class="pill-badge">${syn.toFixed(2)}x • ${preview.totalScore}</span>
       `;
+      this.writeStat(pauseSummary, summary, true);
     }
   }
 
@@ -2024,6 +2040,7 @@ export class TelemetryHudOverlay implements OverlayView {
       autoButton.setAttribute('aria-pressed', auto ? 'true' : 'false');
       autoButton.classList.toggle('btn-primary', auto);
     }
+    // The pill follows the legend's class: this toggle is the keyboard's (DESIGN-212 §2.2a).
     const pill = this.container.querySelector<HTMLElement>('#hud-auto-scrub-pill');
     if (pill) pill.hidden = !this.autoScrubPillOn();
     const shift = this.input.isScrubWithLeftShift();
@@ -2042,17 +2059,7 @@ export class TelemetryHudOverlay implements OverlayView {
   toggleAutoScrubFromPause(): void {
     const on = !this.input.isScrubWhileMoving();
     this.input.setScrubWhileMoving(on);
-    const question = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-fka-question');
-    if (question) question.textContent = fkaQuestion(on);
-    const button = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-auto-scrub');
-    if (button) {
-      button.textContent = autoScrubToggleLabel(on);
-      button.setAttribute('aria-pressed', on ? 'true' : 'false');
-      button.classList.toggle('btn-primary', on);
-    }
-    // The pill follows the legend's class: this toggle is the keyboard's (DESIGN-212 §2.2a).
-    const pill = this.container?.querySelector<HTMLElement>('#hud-auto-scrub-pill');
-    if (pill) pill.hidden = !this.autoScrubPillOn();
+    this.syncControlsUi();
   }
 
   /**
@@ -2078,12 +2085,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private setLeftShiftFromPause(on: boolean): void {
     this.input.setScrubWithLeftShift(on);
     this.showPauseShiftWarning(false);
-    const button = this.pauseSheetEl?.querySelector<HTMLElement>('#btn-pause-left-shift');
-    if (button) {
-      button.textContent = leftShiftToggleLabel(on);
-      button.setAttribute('aria-pressed', on ? 'true' : 'false');
-      button.classList.toggle('btn-primary', on);
-    }
+    this.syncControlsUi();
   }
 
   private showPauseShiftWarning(open: boolean): void {

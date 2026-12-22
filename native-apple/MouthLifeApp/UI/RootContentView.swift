@@ -312,8 +312,6 @@ public struct RootContentView: View {
                     coachLanguage: coordinator.coachLanguage,
                     tappedCrownSummary: coordinator.tappedCrownSummary,
                     statusToast: coordinator.hubToast,
-                    liveFps: coordinator.liveFps,
-                    showProMotionBadge: coordinator.showProMotionBadge,
                     onSelectCity: { wid in coordinator.selectHubCity(wid) },
                     onSelectSanctuary: { coordinator.selectSanctuaryRadio() },
                     onSelectPlanet: { coordinator.selectPlanetRadio() },
@@ -394,8 +392,6 @@ public struct RootContentView: View {
                         snapshot: snap,
                         toastMessage: coordinator.arcadeToast,
                         coach: coordinator.coach,
-                        liveFps: coordinator.liveFps,
-                        showProMotionBadge: coordinator.showProMotionBadge,
                         onFireFlossSmart: { coordinator.sceneController.requestSmartFloss() },
                         onFireFlossDirection: { dir in coordinator.sceneController.requestDirectionalFloss(dir: dir) },
                         onFireRinse: { coordinator.sceneController.requestIonRinse() },
@@ -565,7 +561,6 @@ public struct RootContentView: View {
                 case .settings:
                     ProfileAndSettingsSheet(
                         profile: coordinator.save.playerProfile,
-                        qualityPref: coordinator.save.qualityPreference,
                         isMuted: NativeSoundEngine.shared.isMuted,
                         musicVolume: NativeSoundEngine.shared.musicVolume,
                         sfxVolume: NativeSoundEngine.shared.sfxVolume,
@@ -581,12 +576,10 @@ public struct RootContentView: View {
                         reminderEvening: coordinator.reminderEvening,
                         healthAvailable: HealthBrushLog.isAvailable,
                         healthLogOn: coordinator.healthLogOn,
-                        showProMotionTelemetry: coordinator.showProMotionBadge,
                         lastGameplayInput: coordinator.lastGameplayInput,
                         onSaveProfile: { name, tone, city in
                             coordinator.updateProfile(name: name, skinTone: tone, homeCity: city)
                         },
-                        onChangeQuality: { pref in coordinator.updateQuality(pref) },
                         onChangeAudio: { muted, music, sfx in
                             coordinator.updateAudio(muted: muted, music: music, sfx: sfx)
                         },
@@ -600,7 +593,6 @@ public struct RootContentView: View {
                         onSetReminders: { on, done in coordinator.setReminders(on, done: done) },
                         onSetReminderTimes: { morning, evening in coordinator.setReminderTimes(morning: morning, evening: evening) },
                         onSetHealthLog: { on, done in coordinator.setHealthLog(on, done: done) },
-                        onToggleProMotionTelemetry: { show in coordinator.showProMotionBadge = show },
                         onReplayCosmicIntro: { coordinator.replayCosmicIntro() },
                         onEraseSave: { coordinator.eraseSave() }
                     )

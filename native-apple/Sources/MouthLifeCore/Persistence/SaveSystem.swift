@@ -1347,13 +1347,6 @@ public final class SaveSystem {
         _ = save(next, nowEpochMs: nowEpochMs)
     }
 
-    /// Two saves of the same player made into one, so an older code never erases newer progress:
-    /// each city keeps its best record, counts keep the higher value, unlocks are combined, each
-    /// day's reward slots keep the higher count, the companion comes from the newer save, and this
-    /// device keeps its own graphics setting. Twin of mergeSaves in SaveSystem.ts.
-    /// `preferImported`: this device's save is brand new (the Prologue's "Have a Sync Code?"), so the
-    /// code's tooth, settings and choices win even though the fresh save was written more recently.
-    /// Counts and unlocks still merge the same way.
     /// True when `older` holds nothing that `newer` lacks: an earlier save time and revision, no
     /// more stamps, and every city record, brushing day, treat, unlock and history note matched or
     /// beaten. Replaying such a code must not refill what `newer` has spent since (M03). Days and
@@ -1370,7 +1363,12 @@ public final class SaveSystem {
         if older.totalBrushStamps > newer.totalBrushStamps { return false }
         let newerTreats = newer.companion.recentTreatTimestampsMs
         let oldestTreatKept: Int64 = newerTreats.count >= 12 ? (newerTreats.min() ?? Int64.min) : Int64.min
-        for ts in older.companion.recentTreatTimestampsMs where ts >= oldestTreatKept && !newerTreats.contains(ts) {
+        // `newer` drops treats over an hour old each time its tooth is looked at: one it lacks that was
+        // already that old by its own clock is taken as let go, not new progress. (A treat from another
+        // device looks the same then, and its few ions are missed; refunding a whole wallet would be worse.)
+        let newerClock = max(newer.lastSavedEpochMs, newer.companion.lastEvaluatedEpochMs)
+        for ts in older.companion.recentTreatTimestampsMs
+        where newerClock - ts < 3_600_000 && ts >= oldestTreatKept && !newerTreats.contains(ts) {
             return false
         }
         for (id, a) in older.worlds {
@@ -1402,6 +1400,13 @@ public final class SaveSystem {
         return true
     }
 
+    /// Two saves of the same player made into one, so an older code never erases newer progress:
+    /// each city keeps its best record, counts keep the higher value, unlocks are combined, each
+    /// day's reward slots keep the higher count, the companion comes from the newer save, and this
+    /// device keeps its own graphics setting. Twin of mergeSaves in SaveSystem.ts.
+    /// `preferImported`: this device's save is brand new (the Prologue's "Have a Sync Code?"), so the
+    /// code's tooth, settings and choices win even though the fresh save was written more recently.
+    /// Counts and unlocks still merge the same way.
     public static func mergeSaves(current: MouthLifeSaveV2, imported: MouthLifeSaveV2, preferImported: Bool = false) -> MouthLifeSaveV2 {
         let newer = preferImported || imported.lastSavedEpochMs >= current.lastSavedEpochMs ? imported : current
         func union(_ a: [String], _ b: [String]) -> [String] {

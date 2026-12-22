@@ -117,7 +117,6 @@ class Recorder : HapticsPort, VoicePort, MusicPort, OngoingPort, ScreenPort, Dia
     var voiceStops = 0
     val followed = mutableListOf<WatchRitual?>()
     var ducks = 0
-    var musicStops = 0
     var ongoing: OngoingStatus? = null
     val ongoingShown = mutableListOf<OngoingStatus?>()
     var screenOn = false
@@ -143,10 +142,6 @@ class Recorder : HapticsPort, VoicePort, MusicPort, OngoingPort, ScreenPort, Dia
 
     override fun duck() {
         ducks++
-    }
-
-    override fun stopMusic() {
-        musicStops++
     }
 
     override fun show(status: OngoingStatus?) {

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import filmUrl from '../../assets/models/stage/plaque_film.webp?url&no-inline';
+import { fetchModelTexture } from './models/modelFetch';
 
 /**
  * The tooth and gum surface for the city stage, drawn the same but with less work. The surface shader
@@ -9,6 +11,35 @@ import * as THREE from 'three';
  * The shared shader's text stays as it is: the VR edition patches it by its exact lines. This makes a second text
  * from it. Each edit must find its line exactly once; if one does not, the stage keeps the shared shader.
  */
+const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
+  // The arch round the board is for show: the board's plaque, read at its nearest edge, stays off it.
+  ['vec4 surf = texture2D(uSurfaceTex, uv);', 'bool rim = vVertColor.g < -1.5;\n    vec4 surf = rim ? vec4(0.0) : texture2D(uSurfaceTex, uv);'],
+  ['if (uGlobalSmoothnessOverride < 0.0 && uDetail > 0) {\n      vec2 tap', 'if (!rim && uDetail > 0) {\n      vec2 tap'],
+  // Cleared enamel sits well under white, so its shape and sheen still show.
+  ['if (uDiveLook > 0.5) cleanEnamel *= 0.84;', 'cleanEnamel *= vec3(0.72, 0.715, 0.70) * (rim ? 0.92 : 1.0);'],
+  // However many lights meet on it, cleared enamel rolls off before white; plaque has its own roll-off below.
+  ['gl_FragColor = vec4(filmTone(baseColor), 1.0);', 'baseColor = mix(rollOff(baseColor * 0.92), baseColor, plaqueMask);\n    gl_FragColor = vec4(filmTone(baseColor), 1.0);'],
+  // The plaque's folds (stage/plaque_film.webp: red and green the tilt, blue the height). Its height stands in for the
+  // fine noise, so the picture's one read takes the place of work the shader already did.
+  [
+    'uniform sampler2D uSurfaceTex;',
+    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;',
+  ],
+  [
+    'float microTex = n1 * 0.65 + n2 * 0.35;',
+    'vec3 film = texture2D(uStageFilm, vWorldPos.xz * uStageFilmLook.y).rgb;\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
+  ],
+  ['n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));', 'if (uStageFilmLook.x < 0.5) n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));'],
+  [
+    'vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));',
+    'float filmGround = filmOn * smoothstep(0.45, 0.8, N.y);\n    N = safeUnit(N + vec3(film.r - 0.502, 0.0, 0.502 - film.g) * 2.4 * filmGround);\n    vec3 L1 = keyLightDir(normalize(vec3(0.36, 0.86, 0.35)));',
+  ],
+  [
+    'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
+    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
+  ],
+];
+
 export const STAGE_SURFACE_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // Settled on a stage (SceneManager): the surface grid drives the plaque, the dive's sun and the stage look are on.
   ['uniform float uGlobalSmoothnessOverride;', 'const float uGlobalSmoothnessOverride = -1.0;'],
@@ -45,6 +76,7 @@ export const STAGE_SURFACE_EDITS: ReadonlyArray<readonly [from: string, to: stri
     'for (int di = 0; di < 4; di++) {',
     'bool anySeal = max(max(uSealAge[0], uSealAge[1]), max(uSealAge[2], uSealAge[3])) >= 0.0;\n    for (int di = 0; anySeal && di < 4; di++) {',
   ],
+  ...LOOK_EDITS,
 ];
 
 /** The stage's shader text, or null when the shared shader no longer has one of the lines above. */
@@ -67,12 +99,28 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
   if (!fragmentShader) return null;
   const material = new THREE.ShaderMaterial({
     vertexColors: shared.vertexColors,
-    uniforms: shared.uniforms,
+    uniforms: { ...shared.uniforms, uStageFilm: { value: null }, uStageFilmLook: { value: new THREE.Vector2(0, FILM_REPEATS) } },
     vertexShader: shared.vertexShader,
     fragmentShader,
   });
   material.defaultAttributeValues = shared.defaultAttributeValues;
   return material;
+}
+
+/** How often the plaque's folds repeat in one world unit. */
+const FILM_REPEATS = 0.4;
+
+/** Fetches the plaque's folds and turns them on. Without the picture the plaque keeps its plain look. */
+export async function loadStageFilm(stage: THREE.ShaderMaterial): Promise<void> {
+  try {
+    const film = await fetchModelTexture(filmUrl, 'normal');
+    film.wrapS = THREE.RepeatWrapping;
+    film.wrapT = THREE.RepeatWrapping;
+    stage.uniforms.uStageFilm.value = film;
+    (stage.uniforms.uStageFilmLook.value as THREE.Vector2).x = 1;
+  } catch (error) {
+    console.warn('models: the plaque relief could not be loaded; plaque keeps its plain look', error);
+  }
 }
 
 /** How far above and below a spot the ground it darkens can lie: the crowns' walls stand well inside this. */

@@ -32,6 +32,7 @@ import {
   REALISTIC_SKIN_TONES,
 } from '../config/hostsAndHistory';
 import { UPGRADE_CATALOG } from '../config/upgrades';
+import { chartToothSvg, upgradeArtSvg } from './drawnArt';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
 import * as diary from '../engine/diagnostics/testDiary';
@@ -1486,28 +1487,24 @@ export class CompanionHubOverlay implements OverlayView {
     if (this.actions.isScrubWithLeftShift?.()) {
       this.leftShiftWarnOpen = false;
       this.actions.onSetScrubWithLeftShift?.(false);
-      this.render();
-      this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
+      this.rerenderModalKeepingScroll('#btn-toggle-left-shift');
       return;
     }
     this.leftShiftWarnOpen = true;
-    this.render();
-    this.container?.querySelector<HTMLElement>('#btn-settings-shift-confirm')?.focus();
+    this.rerenderModalKeepingScroll('#btn-settings-shift-confirm');
   }
 
   /** "Use Left Shift" in Settings' Shift warning. */
   private confirmLeftShift(): void {
     this.leftShiftWarnOpen = false;
     this.actions.onSetScrubWithLeftShift?.(true);
-    this.render();
-    this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
+    this.rerenderModalKeepingScroll('#btn-toggle-left-shift');
   }
 
   /** Cancel in Settings' Shift warning: nothing changes. */
   private cancelLeftShift(): void {
     this.leftShiftWarnOpen = false;
-    this.render();
-    this.container?.querySelector<HTMLElement>('#btn-toggle-left-shift')?.focus();
+    this.rerenderModalKeepingScroll('#btn-toggle-left-shift');
   }
 
   /**
@@ -1519,8 +1516,7 @@ export class CompanionHubOverlay implements OverlayView {
       focus: 'scrub',
       onClose: () => {
         if (this.activeModal !== 'profile') return;
-        this.render();
-        this.container?.querySelector<HTMLElement>('#btn-open-controls-settings')?.focus({ preventScroll: true });
+        this.rerenderModalKeepingScroll('#btn-open-controls-settings');
       },
       onPlayTutorial: (input) => {
         this.closeActiveModal();
@@ -1813,7 +1809,9 @@ export class CompanionHubOverlay implements OverlayView {
                 const slotWord = SLOT_LABEL[u.slot];
                 const clearCityTitle = u.worldClearUnlockId ? getCartridgeById(u.worldClearUnlockId).title : '';
                 return `
-                  <div style="background:rgba(4,16,28,0.8);border:1px solid ${equipped ? '#2dd4bf' : 'rgba(148,184,204,0.22)'};border-radius:12px;padding:10px;">
+                  <div style="background:rgba(4,16,28,0.8);border:1px solid ${equipped ? '#2dd4bf' : 'rgba(148,184,204,0.22)'};border-radius:12px;padding:10px;" class="lab-card${unlocked ? '' : ' locked'}">
+                    ${upgradeArtSvg(u.id)}
+                    <div class="lab-words">
                     <div class="row-between">
                       <div>
                         <strong style="font-size:0.88rem;color:#fff;">${escapeHtml(u.name)}</strong>
@@ -1833,6 +1831,7 @@ export class CompanionHubOverlay implements OverlayView {
                     <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${escapeHtml(u.scientificNote)}</div>
                     <div style="font-size:0.69rem;color:#5eead4;margin-top:4px;">
                       Free Auto-Unlock: ${u.stampUnlockThreshold} Habit Stamps or Clear ${escapeHtml(clearCityTitle)}
+                    </div>
                     </div>
                   </div>
                 `;
@@ -2197,6 +2196,7 @@ export class CompanionHubOverlay implements OverlayView {
                     aria-label="${escapeHtml(uiTranslator.t(t.clinicalName))} - US #${t.universal}, FDI ${t.fdi}, Palmer ${t.palmer}"
                     title="${escapeHtml(uiTranslator.t(t.clinicalName))} (${escapeHtml(t.commonNickname)})"
                   >
+                    ${chartToothSvg(t.category, t.quadrant > 2)}
                     <span class="tooth-cell-code">${escapeHtml(badge)}</span>
                     <span class="tooth-cell-role">${shortPosTag[t.positionFromMidline]}</span>
                   </button>
@@ -2370,6 +2370,7 @@ export class CompanionHubOverlay implements OverlayView {
       this.actions.onPlayUiTap();
       this.actions.onTabChanged('companion', this.selectedCityId);
       this.render();
+      this.container?.querySelector<HTMLElement>('#tab-companion')?.focus({ preventScroll: true });
     });
 
     this.container.querySelector('#tab-globe')?.addEventListener('click', () => {
@@ -2378,6 +2379,7 @@ export class CompanionHubOverlay implements OverlayView {
       this.actions.onPlayUiTap();
       this.actions.onTabChanged('globe', this.selectedCityId);
       this.render();
+      this.container?.querySelector<HTMLElement>('#tab-globe')?.focus({ preventScroll: true });
     });
 
     this.container.querySelector('#btn-toggle-mute')?.addEventListener('click', () => {
@@ -2631,7 +2633,7 @@ export class CompanionHubOverlay implements OverlayView {
         syncPendingName();
         save.playerProfile.skinToneIndex = Number(sw.dataset.skinIdx ?? 3);
         this.saveSys.save(save);
-        this.render();
+        this.rerenderModalKeepingScroll(`[data-skin-idx="${sw.dataset.skinIdx}"]`);
       });
     });
 
@@ -2641,7 +2643,7 @@ export class CompanionHubOverlay implements OverlayView {
         save.playerProfile.homeCityId = b.dataset.homeCity ?? 'toronto';
         this.selectedCityId = save.playerProfile.homeCityId;
         this.saveSys.save(save);
-        this.render();
+        this.rerenderModalKeepingScroll(`[data-home-city="${b.dataset.homeCity}"]`);
       });
     });
 
@@ -2649,7 +2651,7 @@ export class CompanionHubOverlay implements OverlayView {
       syncPendingName();
       this.actions.onToggleReducedMotion?.();
       this.actions.onPlayUiTap();
-      this.render();
+      this.rerenderModalKeepingScroll('#btn-toggle-reduce-motion');
     });
 
     this.container.querySelector('#btn-toggle-vibration')?.addEventListener('click', () => {
@@ -2682,7 +2684,7 @@ export class CompanionHubOverlay implements OverlayView {
       syncPendingName();
       this.actions.onToggleScrubWhileMoving?.();
       this.actions.onPlayUiTap();
-      this.render();
+      this.rerenderModalKeepingScroll('#btn-toggle-auto-scrub');
     });
 
     this.container.querySelector('#btn-toggle-left-shift')?.addEventListener('click', () => {
@@ -2829,26 +2831,31 @@ export class CompanionHubOverlay implements OverlayView {
       const code = this.saveSys.exportSyncCode();
       const exportArea = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-export');
       const btn = e.currentTarget as HTMLButtonElement | null;
-      const fallbackSelectAndCopy = () => {
+      const showCopied = (): void => {
+        if (btn) btn.textContent = '✓ Copied ML2 Code!';
+        this.statusBanner = 'Copied ML2: Sync Code to clipboard!';
+        showSyncInlineFeedback('✓ Copied ML2: Sync Code to clipboard!');
+      };
+      const fallbackSelectAndCopy = (): void => {
+        let copied = false;
         if (exportArea) {
           exportArea.focus();
           exportArea.select();
           exportArea.setSelectionRange?.(0, code.length);
           try {
-            document.execCommand?.('copy');
+            copied = document.execCommand?.('copy') === true;
           } catch {
             // Selection remains highlighted for manual Copy on restricted WebViews
           }
         }
+        if (copied) showCopied();
+        else showSyncInlineFeedback('Could not copy. The code is selected, so you can copy it yourself.', false);
       };
       if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(code).catch(() => fallbackSelectAndCopy());
+        navigator.clipboard.writeText(code).then(showCopied, fallbackSelectAndCopy);
       } else {
         fallbackSelectAndCopy();
       }
-      if (btn) btn.textContent = '✓ Copied ML2 Code!';
-      this.statusBanner = 'Copied ML2: Sync Code to clipboard!';
-      showSyncInlineFeedback('✓ Copied ML2: Sync Code to clipboard!');
     });
 
     this.container.querySelector('#btn-paste-sync')?.addEventListener('click', () => {
@@ -2860,7 +2867,7 @@ export class CompanionHubOverlay implements OverlayView {
           .then((clip) => {
             if (clip.trim()) {
               txt.value = clip.trim();
-              showSyncInlineFeedback('✓ Code pasted. Tap Import to use it.');
+              showSyncInlineFeedback('✓ Code pasted. Tap Apply Sync Code to use it.');
             } else {
               txt.focus();
               showSyncInlineFeedback('Nothing to paste. Press and hold in the box to paste.', false);

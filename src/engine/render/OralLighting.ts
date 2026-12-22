@@ -112,13 +112,15 @@ export const ORAL_LIGHTING_GLSL = /* glsl */ `
   // toward white, so a clean tooth keeps its shading, shadows and highlights instead of clipping to
   // one flat white. It works on brightness, not on each channel, so a colour keeps its hue: plaque
   // stays its yellow, the seal its gold.
-  vec3 filmTone(vec3 c) {
-    if (uDiveLook <= 0.0) return c;
+  vec3 rollOff(vec3 c) {
     const float KNEE = 0.72;
     float lum = dot(c, vec3(0.30, 0.50, 0.20));
     if (lum <= KNEE) return c;
     float over = (lum - KNEE) / (1.0 - KNEE);
     float mapped = KNEE + (1.0 - KNEE) * (1.0 - exp(-over));
     return c * (mapped / lum);
+  }
+  vec3 filmTone(vec3 c) {
+    return uDiveLook <= 0.0 ? c : rollOff(c);
   }
 `;

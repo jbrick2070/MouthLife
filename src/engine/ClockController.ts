@@ -241,10 +241,6 @@ export class ClockController {
     return this.pacerStage;
   }
 
-  isPacerInFlossBonus(): boolean {
-    return this.pacerStage === 'flossBonus';
-  }
-
   /** The session clock, held at the current stage's end until the next stage is started. */
   getPacerElapsedSec(): number {
     return Math.min(this.getPacerStageEndSec(), this.pacerRawSec);

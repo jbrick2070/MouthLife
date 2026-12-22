@@ -64,13 +64,6 @@ export class ColonySectorSampler {
     return this.maxTickCells;
   }
 
-  /** Total cached paintable cells across all mounted colony circles. */
-  get totalCachedCells(): number {
-    let sum = 0;
-    for (let i = 0; i < this.cached.length; i++) sum += this.cached[i].totalCells;
-    return sum;
-  }
-
   /**
    * Builds per-site, per-sector paintable cell caches once at city mount and takes an initial sample
    * so rings render accurate sectors on frame 0.

@@ -49,9 +49,10 @@ try {
   for (const k of [...b.keys()].sort()) if (!a.has(k)) lines.push(`only in after: ${k}`);
   if (lines.length) {
     console.log(`${lines.length} difference(s):\n${lines.join('\n')}`);
-    process.exit(1);
+    process.exitCode = 1; // not process.exit: that would skip the cleanup below
+  } else {
+    console.log(`identical: ${a.size} entries compared (signature files aside)`);
   }
-  console.log(`identical: ${a.size} entries compared (signature files aside)`);
 } finally {
   rmSync(workA, { recursive: true, force: true });
   rmSync(workB, { recursive: true, force: true });

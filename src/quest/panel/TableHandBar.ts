@@ -28,7 +28,6 @@ export class TableHandBar {
   private readonly tmpTip = new THREE.Vector3();
   private lastTextKey = '';
   private lastHovered: TableHandButtonId | null | undefined = undefined;
-  private hovered: TableHandButtonId | null = null;
 
   constructor(anisotropy = 4) {
     this.canvas = document.createElement('canvas');
@@ -71,7 +70,6 @@ export class TableHandBar {
 
   setVisible(on: boolean): void {
     this.mesh.visible = on;
-    if (!on) this.hovered = null;
   }
 
   paint(hovered: TableHandButtonId | null): void {
@@ -79,7 +77,6 @@ export class TableHandBar {
     if (tk === this.lastTextKey && hovered === this.lastHovered) return;
     this.lastTextKey = tk;
     this.lastHovered = hovered;
-    this.hovered = hovered;
     const g = this.ctx;
     g.clearRect(0, 0, BAR_PX_W, BAR_PX_H);
 
@@ -154,10 +151,6 @@ export class TableHandBar {
     const lx = (bx / BAR_PX_W - 0.5) * BAR_W_M;
     const v = new THREE.Vector3(lx, 0, 0).applyMatrix4(this.mesh.matrixWorld);
     return { x: v.x, y: v.y, z: v.z };
-  }
-
-  get currentHover(): TableHandButtonId | null {
-    return this.hovered;
   }
 
   dispose(): void {

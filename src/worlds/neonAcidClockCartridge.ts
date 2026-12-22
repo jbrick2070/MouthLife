@@ -6,9 +6,8 @@ import type { WorldCartridge } from '../engine/types';
  * while any Sucrose "soda sip" crystal stands, a sweet sip fires every 22 s and the whole arch
  * plunges below the critical pH 5.5 line — brushing is acid-shielded until Salivary springs,
  * a Fluoride-Bicarb Surge, or shattering every crystal ends the acid clock.
- */
-/**
- * World 3 — Tokyo Studio Arch. Layout: the crossing. One long wall runs east-west across all three
+ *
+ * Layout: the crossing. One long wall runs east-west across all three
  * zones, so every zone has a north half and a south half; three floss gaps run NORTH-SOUTH through
  * it. HYDRA-1 starts bottom-centre, facing the wall.
  */

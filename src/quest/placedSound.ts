@@ -63,8 +63,8 @@ function writePannerPos(panner: PannerNode, x: number, y: number, z: number, now
 }
 
 /**
- * Updates AudioListener directly via `.value` so per-frame 72–120 Hz head tracking
- * does not append AudioParam automation timeline events every frame.
+ * Writes the head's pose to the AudioListener every frame: about 10 µs a frame with all eight
+ * placed sounds up, and the head never holds still long enough for skipping an equal pose to help.
  */
 function writeListener(
   listener: AudioListener,
@@ -211,13 +211,13 @@ export class PlacedSoundPool {
     const now = ctx.currentTime;
     const loud = Number.isFinite(loudness01) ? Math.max(0, Math.min(1, loudness01)) : 0.5;
 
-    // Pick first free slot; if pool is full, reuse the quietest slot (tie-break by earliest expiry).
+    // Pick the free slot that ended longest ago (a sound's tail can outlast its slot's time); if the pool is full, reuse the quietest slot (tie-break by earliest expiry).
     let chosenIdx = -1;
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i];
       if (!s.active || s.busyUntil <= now) {
         s.active = false;
-        if (chosenIdx < 0) chosenIdx = i;
+        if (chosenIdx < 0 || s.busyUntil < this.slots[chosenIdx].busyUntil) chosenIdx = i;
       }
     }
     let evicted = false;

@@ -5,8 +5,8 @@ import { SKYLINE_PLACE, skylineStepLevel } from '../src/config/citySkylineGeomet
 import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, prefetchCityKit, releaseCityKit, type CityKit } from '../src/engine/render/models/cityKits';
-import { CITY_SKYLINE_MODELS, isPieceReplaced, skylineModelPlan, stageGroundingDrop } from '../src/engine/render/models/citySkylineModels';
-import { CityStageSkyline, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
+import { CITY_SKYLINE_MODELS, skylineModelPlan, stageGroundingDrop } from '../src/engine/render/models/citySkylineModels';
+import { CityStageSkyline, DISTANT_ROW, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
@@ -76,7 +76,7 @@ describe("the stage's city", () => {
 
     const plan = skylineModelPlan('toronto')!;
     const art = cityArtForHost('toronto')!;
-    const left = art.skyline.filter((p) => !isPieceReplaced(p, plan)).reduce((n, p) => n + p.tris.length / 6, 0);
+    const left = art.skyline.filter((p) => !makesWayOnStage(p, plan)).reduce((n, p) => n + p.tris.length / 6, 0);
     expect(drawn(sky)).toBe(left); // and the flat roadside pieces are gone too
     expect(drawn(sky)).toBeLessThan(before);
     sky.dispose();
@@ -187,7 +187,9 @@ describe("the stage's city", () => {
     await settle(() => sky.standing);
     expect(sky.standing).toBe(true);
     let triangles = 0;
-    sky.group.children[1].traverse((o) => (triangles += ((o as THREE.Mesh).geometry?.index?.count ?? 0) / 3));
+    sky.group.children[1].traverse((o) => {
+      if (o.name !== 'DistantRow') triangles += ((o as THREE.Mesh).geometry?.index?.count ?? 0) / 3;
+    });
     const { models } = kitOf('toronto');
     const full = skylineModelPlan('toronto')!.placements.reduce((n, p) => n + models.get(p.model)!.near.indices.length / 3, 0);
     expect(triangles, 'full copies on medium too').toBe(full);
@@ -280,12 +282,15 @@ describe("a city's models on the stage", () => {
         const built = runNow(stageCityModelsSteps(cartridge, plan, cityArtForHost(host)!, kit, full, steps));
         const movers = plan.placements.filter((p) => p.group).length;
         expect(built.movers).toHaveLength(movers);
-        expect(built.group.children.length).toBeLessThanOrEqual(cartridge.districts.length + movers);
+        const row = built.group.children.filter((c) => c.name === 'DistantRow');
+        expect(row, 'a row far behind where the drawing had only slabs').toHaveLength(DISTANT_ROW[host] ? 1 : 0);
+        expect(built.group.children.length - row.length).toBeLessThanOrEqual(cartridge.districts.length + movers);
         let triangles = 0;
         built.group.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
-          triangles += mesh.geometry.index!.count / 3;
+          if (mesh.name === 'DistantRow') expect(mesh.geometry.index!.count / 3).toBeLessThan(30_000);
+          else triangles += mesh.geometry.index!.count / 3;
           expect(mesh.geometry.boundingSphere, 'known before the first draw').not.toBeNull();
           const box = new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as THREE.BufferAttribute);
           expect(mesh.geometry.boundingBox!.containsBox(box.expandByScalar(-1e-3))).toBe(true);
@@ -337,7 +342,7 @@ describe('the drawing', () => {
     for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
       const plan = skylineModelPlan(cartridge.hostId)!;
       const plain = meshes(new CitySkylineBackdrop(cartridge));
-      const roomy = meshes(new CitySkylineBackdrop(cartridge, { replaces: (p) => isPieceReplaced(p, plan), shift: plan.backdropShift }));
+      const roomy = meshes(new CitySkylineBackdrop(cartridge, { replaces: (p) => makesWayOnStage(p, plan), shift: plan.backdropShift }));
       expect(roomy).toHaveLength(plain.length);
       let skies = 0;
       roomy.forEach((mesh, i) => {
@@ -352,7 +357,7 @@ describe('the drawing', () => {
 
   it('moves what is left behind the models', () => {
     const plan = skylineModelPlan('toronto')!;
-    const sky = new CitySkylineBackdrop(TORONTO, { replaces: (p) => isPieceReplaced(p, plan), shift: plan.backdropShift });
+    const sky = new CitySkylineBackdrop(TORONTO, { replaces: (p) => makesWayOnStage(p, plan), shift: plan.backdropShift });
     const sky0 = sky.group.children[1] as THREE.Mesh; // the first district's sky
     const before = [...(sky0.geometry.getAttribute('position').array as Float32Array)];
     sky.makeRoom(true, true);

@@ -22,16 +22,37 @@ final class CityModelLibrary: @unchecked Sendable {
 
     // MARK: - Loading (one city at a time)
 
+    /// Held for a whole load, so two loads never decode at once. The main thread leaves a stage through
+    /// `unload`, which must not wait for one: it takes only `lock`, held for a moment.
+    private static let loadLock = NSLock()
+    /// Guards `current` and `unloads`.
     private static let lock = NSLock()
     nonisolated(unsafe) private static var current: CityModelLibrary?
+    /// Counts `unload` calls: a load that one overtook hands its models to its caller but keeps nothing.
+    nonisolated(unsafe) private static var unloads = 0
+
+    private static func loaded(city: String) -> CityModelLibrary? {
+        lock.withLock { current?.city == city ? current : nil }
+    }
 
     /// The city's models, from memory when it is the city loaded last. Nil when the files are missing
     /// or unreadable (the flat drawing is used instead). Reads files: never call on the render thread.
     static func load(city: String) -> CityModelLibrary? {
-        lock.lock()
-        defer { lock.unlock() }
-        if let current, current.city == city { return current }
-        current = nil
+        if let ready = loaded(city: city) { return ready }
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        if let ready = loaded(city: city) { return ready }
+        let unloadsBefore = lock.withLock {
+            current = nil
+            return unloads
+        }
+        guard let library = read(city: city) else { return nil }
+        lock.withLock { if unloads == unloadsBefore { current = library } }
+        return library
+    }
+
+    /// Reads the city's files and keeps nothing: the grand ending's credits stand one city after another.
+    static func read(city: String) -> CityModelLibrary? {
         guard let kitURL = Bundle.main.url(forResource: city, withExtension: "mlk", subdirectory: "ride"),
               let pictureURL = Bundle.main.url(forResource: city, withExtension: "webp", subdirectory: "ride")
         else {
@@ -46,9 +67,7 @@ final class CityModelLibrary: @unchecked Sendable {
                 return nil
             }
             let property = SCNMaterialProperty(contents: texture)
-            let library = CityModelLibrary(city: city, kit: kit, picture: property)
-            current = library
-            return library
+            return CityModelLibrary(city: city, kit: kit, picture: property)
         } catch {
             crumb("city models: \(city) unreadable: \(error)")
             return nil
@@ -57,9 +76,10 @@ final class CityModelLibrary: @unchecked Sendable {
 
     /// Frees the loaded city (on leaving the stage).
     static func unload() {
-        lock.lock()
-        current = nil
-        lock.unlock()
+        lock.withLock {
+            current = nil
+            unloads += 1
+        }
     }
 
     private static func makeTexture(_ image: ModelPicture) -> MTLTexture? {
@@ -176,7 +196,8 @@ final class CityModelLibrary: @unchecked Sendable {
 
     /// A material for this city's models. `windowSteps` holds a district's four light levels (see
     /// `CitySkyline.stepLevel`); each window picks one of the four from where it stands.
-    func material(windowSteps: SIMD4<Float>, glowBoost: Float = 1) -> SCNMaterial {
+    /// `haze`: the evening haze a far row stands in, its linear colour and how much of it.
+    func material(windowSteps: SIMD4<Float>, glowBoost: Float = 1, haze: SIMD4<Float> = .zero) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .constant
         // A plain white diffuse: the shader below works out the whole colour. Constant lighting still
@@ -189,6 +210,7 @@ final class CityModelLibrary: @unchecked Sendable {
         material.setValue(picture, forKey: Self.pictureKey)
         material.setValue(NSValue(scnVector4: SCNVector4(windowSteps.x, windowSteps.y, windowSteps.z, windowSteps.w)), forKey: Self.windowStepsKey)
         material.setValue(NSValue(scnVector4: SCNVector4(glowBoost, 0, 0, 0)), forKey: Self.lookKey)
+        material.setValue(NSValue(scnVector4: SCNVector4(haze.x, haze.y, haze.z, haze.w)), forKey: "cityHaze")
         return material
     }
 
@@ -261,6 +283,7 @@ final class CityModelLibrary: @unchecked Sendable {
     texture2d<float> cityPicture;
     float4 windowSteps;
     float4 cityLook;
+    float4 cityHaze;
 
     #pragma body
     \(lookSample)
@@ -269,6 +292,7 @@ final class CityModelLibrary: @unchecked Sendable {
     \(lookStageMix)
 
     \(lookGloss(strength: "1.0"))
+    cityCol = mix(cityCol, cityHaze.rgb, cityHaze.w);
 
     _surface.diffuse = float4(cityCol, 1.0);
     _surface.emission = float4(0.0);

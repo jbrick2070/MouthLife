@@ -266,11 +266,6 @@ export class CabAudioController {
     return this.live;
   }
 
-  /** The `newlyCleaned` cells reported by `actuator:scrub` during the most recent sim step. */
-  get lastStepNewlyCleaned(): number {
-    return this.stepNewlyCleaned;
-  }
-
   /**
    * Synchronously unlocks Web Audio inside the trusted Enter VR / Passthrough click before the first
    * `await`. Playback stays gated (`appBackgrounded = true`) until `setLive(true)` opens the gate;

@@ -355,7 +355,7 @@ export function modelHalfDepth(width: number, depth: number, turnDeg: number): n
   return 0.5 * (Math.abs(Math.sin(a)) * width + Math.abs(Math.cos(a)) * depth);
 }
 
-// In a city's ending. The grand ending and the credits keep the pushed-out drawings.
+// In a city's ending. The grand ending's credits stand them too, one city at a time.
 
 /** How much each landmark grows from its stage size (the ending has no bar to stay under). */
 export const FINALE_MODEL_SCALE: Readonly<Record<string, number>> = {

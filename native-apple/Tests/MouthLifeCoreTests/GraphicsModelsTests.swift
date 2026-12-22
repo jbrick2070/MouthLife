@@ -1,0 +1,100 @@
+import XCTest
+@testable import MouthLifeCore
+
+/// The sculpted teeth, the plaque relief, the toothbrush and the far city row (docs/graphics-refresh.md).
+final class GraphicsModelsTests: XCTestCase {
+    private var repo: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    }
+    private var worlds: [WorldCartridge] { WorldRegistry.allWorlds }
+
+    func testTheAppShipsTheWebsOwnFiles() throws {
+        let pairs = [("src/assets/models/teeth", "teeth"), ("src/assets/models/stage", "stage")]
+        for (web, apple) in pairs {
+            let names = try FileManager.default.contentsOfDirectory(atPath: repo.appendingPathComponent(web).path).filter { !$0.hasPrefix(".") }
+            XCTAssertFalse(names.isEmpty)
+            for name in names {
+                let a = try Data(contentsOf: repo.appendingPathComponent(web).appendingPathComponent(name))
+                let b = try Data(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/AppleModels/\(apple)/\(name)"))
+                XCTAssertEqual(a, b, name)
+            }
+        }
+        for name in ["toothbrush.mlp", "toothbrush.webp", "toothbrush_normal.webp"] {
+            let a = try Data(contentsOf: repo.appendingPathComponent("src/assets/models/props/\(name)"))
+            let b = try Data(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/AppleModels/tools/\(name)"))
+            XCTAssertEqual(a, b, name)
+        }
+    }
+
+    func testEveryToothFillsItsPlaceWithItsFacesOutward() throws {
+        for name in ToothModels.Name.allCases {
+            for file in ["\(name.rawValue)", "\(name.rawValue)_stage"] {
+                let url = repo.appendingPathComponent("src/assets/models/teeth/\(file).mlp")
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                let mesh = try ModelFile.decodeMesh(Data(contentsOf: url))
+                for flipped in [false, true] {
+                    var out = ToothModels.Buffers()
+                    let place = ToothModels.Place(name: name, center: [3, 1, -2], half: [0.6, 1, 0.5], yaw: .pi / 2, quadCode: 2, toothCode: 0.4, flipped: flipped)
+                    ToothModels.append(mesh, at: place, to: &out)
+                    XCTAssertEqual(out.indices.count, mesh.triangleCount * 3)
+                    func span(_ axis: Int) -> (Float, Float) {
+                        let v = stride(from: axis, to: out.positions.count, by: 3).map { out.positions[$0] }
+                        return (v.min()!, v.max()!)
+                    }
+                    // turned a quarter: its width runs along z
+                    XCTAssertEqual(span(0).0, 2.5, accuracy: 1e-3, file); XCTAssertEqual(span(0).1, 3.5, accuracy: 1e-3, file)
+                    XCTAssertEqual(span(1).0, 0, accuracy: 1e-3, file); XCTAssertEqual(span(1).1, 2, accuracy: 1e-3, file)
+                    XCTAssertEqual(span(2).0, -2.6, accuracy: 1e-3, file); XCTAssertEqual(span(2).1, -1.4, accuracy: 1e-3, file)
+                    var agree = 0
+                    for t in stride(from: 0, to: out.indices.count, by: 3) {
+                        func v(_ a: [Float], _ k: Int) -> SIMD3<Float> { let i = Int(out.indices[t + k]) * 3; return [a[i], a[i + 1], a[i + 2]] }
+                        let e1 = v(out.positions, 1) - v(out.positions, 0), e2 = v(out.positions, 2) - v(out.positions, 0)
+                        let face = SIMD3<Float>(e1.y * e2.z - e1.z * e2.y, e1.z * e2.x - e1.x * e2.z, e1.x * e2.y - e1.y * e2.x)
+                        let n = v(out.normals, 0) + v(out.normals, 1) + v(out.normals, 2)
+                        if (face * n).sum() >= 0 { agree += 1 }
+                    }
+                    XCTAssertGreaterThan(Double(agree) / Double(mesh.triangleCount), 0.97, "\(file) flipped \(flipped)")
+                }
+            }
+        }
+    }
+
+    func testAStagesTeethFillTheWallsAndTheArchIsOnlyForShow() {
+        for cart in worlds {
+            let places = ToothModels.stagePlaces(cart)
+            // wall by wall, in order (two walls may cross): the crowns stand side by side and fill the box
+            var crowns = places.filter { $0.quadCode == 0 }[...]
+            for w in cart.wallBoxes + buildAlleyWalls(cart) {
+                var area = 0.0
+                while area < (w.maxX - w.minX) * (w.maxZ - w.minZ) - 0.01, let p = crowns.popFirst() {
+                    XCTAssertTrue(Double(p.center.x) > w.minX && Double(p.center.x) < w.maxX && Double(p.center.z) > w.minZ && Double(p.center.z) < w.maxZ, cart.id)
+                    area += Double(4 * p.half.x * p.half.z)
+                }
+                XCTAssertEqual(area, (w.maxX - w.minX) * (w.maxZ - w.minZ), accuracy: 0.01, cart.id)
+            }
+            XCTAssertTrue(crowns.isEmpty, "\(cart.id): a crown without a wall")
+            let rim = places.filter { $0.quadCode == ToothModels.rimFlag }
+            XCTAssertGreaterThan(rim.count, 10)
+            for p in rim {
+                XCTAssertFalse(cart.playableMaskBoxes.contains {
+                    Double(p.center.x) > $0.minX && Double(p.center.x) < $0.maxX && Double(p.center.z) > $0.minZ && Double(p.center.z) < $0.maxZ
+                }, "a tooth of the arch stands on the board of \(cart.id)")
+            }
+        }
+    }
+
+    func testTheFarRowUsesTheCitysOwnModelsWithinItsBudget() throws {
+        for (city, row) in CityDistantRow.rows {
+            let kit = try ModelFile.decodeKit(Data(contentsOf: repo.appendingPathComponent("src/quest/assets/ride/\(city).mlk")))
+            let places = CityDistantRow.places(kit: city)
+            XCTAssertEqual(places.count, 30)
+            XCTAssertEqual(Set(places.map(\.building.model)), Set(row.map(\.model)))
+            let triangles = try places.reduce(0) { sum, p in
+                let model = try XCTUnwrap(kit.models[p.building.model], p.building.model)
+                return sum + (p.building.full ? model.near : model.far).triangleCount
+            }
+            XCTAssertLessThan(triangles, 30_000, city)
+        }
+        XCTAssertTrue(CityDistantRow.places(kit: "accra").isEmpty)
+    }
+}

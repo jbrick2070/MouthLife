@@ -217,7 +217,6 @@ export class WristPanel {
   private readonly canvas: HTMLCanvasElement;
   private readonly g: CanvasRenderingContext2D;
   private readonly texture: THREE.CanvasTexture;
-  private lastKey = '';
   private lastTextKey = '';
   private lastSurgePct = -1;
   private lastSurgeReady = false;
@@ -276,10 +275,6 @@ export class WristPanel {
 
   get redrawCount(): number {
     return this.drawCount;
-  }
-
-  get renderedKey(): string {
-    return this.lastKey;
   }
 
   /** Paints once during `startPrewarm()` so the texture uploads before frame 1. */
@@ -422,7 +417,6 @@ export class WristPanel {
     }
     this.lastZoneSealedMask = sealedMask;
     this.lastZoneActiveIdx = activeIdx;
-    this.lastKey = wristPanelKey(model);
     this.drawCount++;
 
     const g = this.g;

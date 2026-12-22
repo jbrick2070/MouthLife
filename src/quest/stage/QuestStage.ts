@@ -18,7 +18,7 @@
 //   every gingiva material;
 // - bursts: src/main.ts's particle bursts on the sim's events (bursts.ts names the lines).
 // Deliberately omitted: the `--oral-sky` CSS colour on the canvas (the Quest draws its own sky);
-// prewarmShaders (main.ts compiles the scene with renderer.compile after each mount instead, without
+// prewarmShaders (stage/prewarm.ts compiles the scene after each mount instead, without
 // the glow and shadow passes); GlowPass, SunShadowPass, the camera rig and its juice (never applied to
 // a head), the quality governor (the medium tier is fixed) and the companion arch.
 
@@ -102,16 +102,16 @@ export interface MountedCity {
   readonly skylineBox: Box3Like | null;
   /** G3.2: the ground at the city's start (terrain and starting plaque), which the props are placed on. */
   readonly startGround: PropGround;
-  /**
-   * G3.2: the street props (streetProps.ts), cab only; null until the prop files are decoded (the first
-   * city can mount before they are: QuestStage.attachProps() adds them to it then).
-   */
   /** The contact walls between crowns, drawn in the enamel (null with none, or in Museum Arch). */
   ridges: THREE.Mesh | null;
   /** The 3D teeth and gums, once their file has loaded. */
   mouth: { arch: MouthArch; walls: THREE.BufferGeometry | null } | null;
   /** G4: Meshy 3D germs, sugar, and colonies sharing one WebGL program. */
   entityModels: QuestEntityModels | null;
+  /**
+   * G3.2: the street props (streetProps.ts), cab only; null until the prop files are decoded (the first
+   * city can mount before they are: QuestStage.attachProps() adds them to it then).
+   */
   props: StreetProps | null;
   dispose(): void;
 }

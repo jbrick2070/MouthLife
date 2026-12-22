@@ -663,9 +663,41 @@ public enum Finale3D {
         mesh.normals = n
     }
 
+    /// The crown's side from its rim down: how far below the rim, and how far out (a share of the outline).
+    static let molarSide: [(down: Double, out: Double)] = [
+        (0, 1),
+        (0.12, 1.02),
+        (0.3, 1.0),
+        (0.5, 0.91),
+        (0.64, 0.79),
+        (0.72, 0.6),
+        (0.755, 0.34),
+        (0.765, 0.08),
+    ]
+
+    /// The side as rows of points, `per` to each stretch, on one smooth curve (Catmull-Rom).
+    static func molarSideSteps(per: Int) -> [(down: Double, out: Double)] {
+        var rows: [(down: Double, out: Double)] = []
+        func at(_ i: Int) -> (down: Double, out: Double) { molarSide[min(max(i, 0), molarSide.count - 1)] }
+        func along(_ a: Double, _ b: Double, _ c: Double, _ d: Double, _ u: Double) -> Double {
+            let u2 = u * u
+            let square = (2 * a - 5 * b + 4 * c - d) * u2
+            let cube = (3 * b - a - 3 * c + d) * u2 * u
+            return 0.5 * (2 * b + (c - a) * u + square + cube)
+        }
+        for i in 0..<(molarSide.count - 1) {
+            let (p, q, r, s) = (at(i - 1), at(i), at(i + 1), at(i + 2))
+            for k in 1...per {
+                let u = Double(k) / Double(per)
+                rows.append((along(p.down, q.down, r.down, s.down, u), along(p.out, q.out, r.out, s.out, u)))
+            }
+        }
+        return rows
+    }
+
     /// The Starlight Sparkle's crown as a closed mesh in molar units: x, y across the chewing surface, z up
     /// out of it. The top follows the cusps and grooves; the sides narrow toward the roots.
-    public static func prizeMolarMesh(segments: Int = 72, rings: Int = 14) -> MeshData {
+    public static func prizeMolarMesh(segments: Int = 120, rings: Int = 24) -> MeshData {
         var mesh = MeshData()
         let o = CityFinale.Molar.bodyCenter
         var radii: [Double] = []
@@ -683,7 +715,8 @@ public enum Finale3D {
                 mesh.positions += [x, y, molarHeight(x, y) * edge + (1 - edge) * 0.05]
             }
         }
-        let sideSteps: [(down: Double, out: Double)] = [(0.12, 1.02), (0.3, 1.0), (0.52, 0.9), (0.74, 0.74)]
+        // sides: from the rim down, bulging, narrowing to the root, and rounded off underneath
+        let sideSteps = molarSideSteps(per: rings >= 14 ? 4 : 1)
         for step in sideSteps {
             for s in 0..<segments {
                 let a = (Double.pi * 2 * Double(s)) / Double(segments)
@@ -702,16 +735,10 @@ public enum Finale3D {
                 mesh.indices += [a, c, b, b, c, d]
             }
         }
-        // the flat bottom gets its own copy of the lowest ring, so the sides keep a crisp edge
         let lastRow = 1 + (rowCount - 1) * segments
-        let capRow = mesh.positions.count / 3
-        for s in 0..<segments {
-            let k = (lastRow + s) * 3
-            mesh.positions += [mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]]
-        }
         let centreBottom = mesh.positions.count / 3
-        mesh.positions += [o.x, o.y, 0.05 - 0.74]
-        for s in 0..<segments { mesh.indices += [centreBottom, capRow + (s + 1) % segments, capRow + s] }
+        mesh.positions += [o.x, o.y, 0.05 - molarSide[molarSide.count - 1].down]
+        for s in 0..<segments { mesh.indices += [centreBottom, lastRow + (s + 1) % segments, lastRow + s] }
         pushNormals(&mesh)
         return mesh
     }
@@ -734,7 +761,7 @@ public enum Finale3D {
 
     /// One of the molar's two roots (side -1 or 1) in molar units: a tube that leaves the underside of
     /// the crown, bows outward and tapers to a rounded tip.
-    public static func molarRootMesh(side: Double, segments: Int = 18, rings: Int = 12) -> MeshData {
+    public static func molarRootMesh(side: Double, segments: Int = 28, rings: Int = 22) -> MeshData {
         var mesh = MeshData()
         let o = CityFinale.Molar.bodyCenter
         let s: Double = side < 0 ? -1 : 1
@@ -749,14 +776,16 @@ public enum Finale3D {
             let cx = a * p0.x + b * p1.x + c * p2.x
             let cy = a * p0.y + b * p1.y + c * p2.y
             let cz = a * p0.z + b * p1.z + c * p2.z
-            let radius = lerp(0.36, 0.05, pow(u, 1.4)) * (r == rings ? 0.2 : 1)
+            // tapering, then rounded off over the last stretch
+            let end = clamp((u - 0.82) / 0.18, 0, 1)
+            let radius = lerp(0.36, 0.11, pow(u, 1.2)) * (max(0.01, 1 - end * end)).squareRoot()
             for k in 0..<segments {
                 let t = (Double.pi * 2 * Double(k)) / Double(segments)
                 mesh.positions += [cx + cos(t) * radius, cy + sin(t) * radius * 0.8, cz]
             }
         }
         let tip = mesh.positions.count / 3
-        mesh.positions += [p2.x, p2.y, p2.z - 0.04]
+        mesh.positions += [p2.x, p2.y, p2.z - 0.004]
         for r in 0..<rings {
             for k in 0..<segments {
                 let a = r * segments + k

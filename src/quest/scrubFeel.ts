@@ -234,9 +234,6 @@ export class ScrubFeel {
 export const LAST_BIT_FRACTION = TUNING.lastBitFraction.default;
 /** F5: Minimum interval (seconds) between consecutive last-bit patch glints. */
 export const LAST_BIT_GLINT_INTERVAL_SEC = TUNING.lastBitGlintSec.default;
-/** F5: Maximum rising foam bursts per second emitted by brush strokes. */
-export const FOAM_STROKE_MAX_PER_SEC = TUNING.foamStrokeMaxPerSec.default;
-export const FOAM_STROKE_INTERVAL_SEC = 1 / FOAM_STROKE_MAX_PER_SEC;
 
 export interface PatchSpot {
   x: number;

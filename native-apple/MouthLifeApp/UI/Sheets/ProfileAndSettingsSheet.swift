@@ -7,7 +7,6 @@ public struct ProfileAndSettingsSheet: View {
     @State private var displayName: String
     @State private var skinToneIndex: Int
     @State private var homeCityId: String
-    @State private var qualityPref: QualityPreference
     @State private var isMuted: Bool
     @State private var musicVolume: Double
     @State private var sfxVolume: Double
@@ -34,7 +33,6 @@ public struct ProfileAndSettingsSheet: View {
     @State private var reminderMorning: Int
     @State private var reminderEvening: Int
     @State private var remindersBlocked = false
-    @State private var showProMotionTelemetry: Bool
     @State private var showPrivacyPolicy = false
     @State private var showReminderGate = false
     @State private var healthLogOn: Bool
@@ -54,7 +52,6 @@ public struct ProfileAndSettingsSheet: View {
     private let brushWeek: [BrushDays.Day]
 
     public let onSaveProfile: (String, Int, String) -> Void
-    public let onChangeQuality: (QualityPreference) -> Void
     public let onChangeAudio: (Bool, Float, Float) -> Void
     public let onChangeVoiceCoach: (Bool) -> Void
     public let onChangeLanguage: (CoachLanguage) -> Void
@@ -67,13 +64,11 @@ public struct ProfileAndSettingsSheet: View {
     public let onSetReminders: (Bool, @escaping (Bool) -> Void) -> Void
     public let onSetReminderTimes: (Int, Int) -> Void
     public let onSetHealthLog: (Bool, @escaping (Bool) -> Void) -> Void
-    public let onToggleProMotionTelemetry: (Bool) -> Void
     public let onReplayCosmicIntro: () -> Void
     public let onEraseSave: () -> Void
 
     public init(
         profile: PlayerHostProfile,
-        qualityPref: QualityPreference,
         isMuted: Bool,
         musicVolume: Float,
         sfxVolume: Float,
@@ -89,10 +84,8 @@ public struct ProfileAndSettingsSheet: View {
         reminderEvening: Int = BrushDays.defaultEvening,
         healthAvailable: Bool = false,
         healthLogOn: Bool = false,
-        showProMotionTelemetry: Bool,
         lastGameplayInput: ControlsGuide.Input?,
         onSaveProfile: @escaping (String, Int, String) -> Void,
-        onChangeQuality: @escaping (QualityPreference) -> Void,
         onChangeAudio: @escaping (Bool, Float, Float) -> Void,
         onChangeVoiceCoach: @escaping (Bool) -> Void = { _ in },
         onChangeLanguage: @escaping (CoachLanguage) -> Void = { _ in },
@@ -104,14 +97,12 @@ public struct ProfileAndSettingsSheet: View {
         onSetReminders: @escaping (Bool, @escaping (Bool) -> Void) -> Void = { _, done in done(false) },
         onSetReminderTimes: @escaping (Int, Int) -> Void = { _, _ in },
         onSetHealthLog: @escaping (Bool, @escaping (Bool) -> Void) -> Void = { _, done in done(false) },
-        onToggleProMotionTelemetry: @escaping (Bool) -> Void,
         onReplayCosmicIntro: @escaping () -> Void,
         onEraseSave: @escaping () -> Void = {}
     ) {
         _displayName = State(initialValue: profile.displayName)
         _skinToneIndex = State(initialValue: profile.skinToneIndex)
         _homeCityId = State(initialValue: profile.homeCityId)
-        _qualityPref = State(initialValue: qualityPref)
         _isMuted = State(initialValue: isMuted)
         _musicVolume = State(initialValue: Double(musicVolume))
         _sfxVolume = State(initialValue: Double(sfxVolume))
@@ -130,9 +121,7 @@ public struct ProfileAndSettingsSheet: View {
         self.healthAvailable = healthAvailable
         self.lastGameplayInput = lastGameplayInput
         _healthLogOn = State(initialValue: healthLogOn)
-        _showProMotionTelemetry = State(initialValue: showProMotionTelemetry)
         self.onSaveProfile = onSaveProfile
-        self.onChangeQuality = onChangeQuality
         self.onChangeAudio = onChangeAudio
         self.onChangeVoiceCoach = onChangeVoiceCoach
         self.onChangeLanguage = onChangeLanguage
@@ -144,7 +133,6 @@ public struct ProfileAndSettingsSheet: View {
         self.onSetReminders = onSetReminders
         self.onSetReminderTimes = onSetReminderTimes
         self.onSetHealthLog = onSetHealthLog
-        self.onToggleProMotionTelemetry = onToggleProMotionTelemetry
         self.onReplayCosmicIntro = onReplayCosmicIntro
         self.onEraseSave = onEraseSave
     }

@@ -381,7 +381,6 @@ export interface QuestTestHook {
   hideFloss(on: boolean): void;
   /** Test only: leaves the vignette and fade overlay out of the picture (its state still updates), to see exactly what it darkens. */
   hideOverlay(on: boolean): void;
-  /** The last 240 frames that ran the clock: the XR frame count then, the sim steps taken, paused or not. */
   /** The last 240 frames: the XR frame count, the sim steps taken, paused, the frame's timestamp (ms) and its clamped time (s). */
   readonly frameLog: readonly { xrFrame: number; steps: number; paused: boolean; timeMs: number; frameDt: number }[];
   /** Test only: puts HYDRA-1 at cartridge (x, z) facing `facingRad` (0 = east), at rest, nothing to blend from. */
@@ -1612,8 +1611,8 @@ function syncPause(): void {
     inputRouter.releaseLatches();
     if (systemPaused) pointerRays.hide();
     scrubFeel.reset();
-  flowChain.endChain();
-  cabAudio.setFlowWarmth(0);
+    flowChain.endChain();
+    cabAudio.setFlowWarmth(0);
     lastBitGlints.reset();
     dirtyBinsOffset = 0;
     lastFoamStrokeSec = -Infinity;
@@ -2317,12 +2316,6 @@ function previewCam(): THREE.PerspectiveCamera {
   return viewSwitch.view === 'cab' ? cabCamera : previewCamera;
 }
 
-/**
- * Puts a view in place: what is drawn (the cab and dash, or the table and its panel), the sky's size
- * and the far plane, and the input's mode. After a map switch every held control must come back to
- * rest before it acts. Entering the cab seats it on HYDRA-1 (mid-zip, the view waits closed until the
- * zip lands) with the saved heading; in a headset the next frame takes the head as the seat.
- */
 function applyComfortPrefs(next: QuestComfortPrefs): void {
   const prevLang = comfortPrefs.language;
   const prevQuality = comfortPrefs.quality;
@@ -2510,6 +2503,12 @@ function applyView(view: View, fromSwitch: boolean): void {
   placeSession.withGameplayRig(placeSession.holder ?? 'gameplay', () => putView(view, fromSwitch));
 }
 
+/**
+ * Puts a view in place: what is drawn (the cab and dash, or the table and its panel), the sky's size
+ * and the far plane, and the input's mode. After a map switch every held control must come back to
+ * rest before it acts. Entering the cab seats it on HYDRA-1 (mid-zip, the view waits closed until the
+ * zip lands) with the saved heading; in a headset the next frame takes the head as the seat.
+ */
 function putView(view: View, fromSwitch: boolean): void {
   const inCab = view === 'cab';
   input.setView(view);
@@ -3023,11 +3022,9 @@ function showCity(id: string, variant: 'normal' | 'acidRush' = 'normal'): void {
 let activeRunVariant: 'normal' | 'acidRush' = 'normal';
 let pendingWinReport: QuestMissionReport | null = null;
 let pendingWinBreathLeftSec = 0;
-let pendingWinIsRush = false;
 function clearPendingWinBreath(): void {
   pendingWinReport = null;
   pendingWinBreathLeftSec = 0;
-  pendingWinIsRush = false;
 }
 
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
@@ -3199,7 +3196,6 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
       if (report.won && !isRush) {
         pendingWinReport = report;
         pendingWinBreathLeftSec = MOMENT_DURATION_SEC.cityWon;
-        pendingWinIsRush = false;
       } else {
         finaleSession.begin({
           report,
@@ -3859,14 +3855,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     pendingWinBreathLeftSec -= rawDt;
     if (pendingWinBreathLeftSec <= 0) {
       const report = pendingWinReport;
-      const isRush = pendingWinIsRush;
       clearPendingWinBreath();
       if (run.report === report) {
-        finaleSession.begin({
-          report,
-          finishes: questMolarFinishes(saves.getSave()),
-          ...(isRush ? { noFlight: true } : {}),
-        });
+        finaleSession.begin({ report, finishes: questMolarFinishes(saves.getSave()) });
       }
     }
   }
@@ -5291,12 +5282,6 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
 }
 
 /**
- * Seats the cab for this frame (between the session's begin and endRenderInterpolation, so it rides
- * HYDRA-1's interpolated position): the blink's seat, the eye's height (low-passed, never under the
- * floor), the rig turned to the cab's heading about the seat, the boom to the brush head, the reticle
- * and the vignette.
- */
-/**
  * The dash needle: the goal and the way to it are worked out 10 times a second, and the needle turns with
  * the cab on every frame. Both hold still during a Floss Zip and are worked out afresh when it lands.
  */
@@ -5323,6 +5308,12 @@ function steerNeedle(city: MountedCity, dt: number): void {
   shell.lamps.setGoalNeedle(wrapAngle(bearing - cab.heading), lastGoal.nearlySealed, lastRouteValid && routeScratch.kind === 'gate' ? 'gate' : 'goal');
 }
 
+/**
+ * Seats the cab for this frame (between the session's begin and endRenderInterpolation, so it rides
+ * HYDRA-1's interpolated position): the blink's seat, the eye's height (low-passed, never under the
+ * floor), the rig turned to the cab's heading about the seat, the boom to the brush head, the reticle
+ * and the vignette.
+ */
 function seatCab(city: MountedCity, dt: number): void {
   const s = city.session;
   const f = cab.motion.frame(dt, s.probePos, cabMotionFrameScratch);

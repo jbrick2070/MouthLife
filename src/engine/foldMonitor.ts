@@ -104,10 +104,6 @@ export class FoldMonitor {
     return this.currentSplit;
   }
 
-  getHingeTarget(): HingeMouthPose {
-    return this.currentHingeTarget;
-  }
-
   isLeftHanded(): boolean {
     return this.leftHanded;
   }

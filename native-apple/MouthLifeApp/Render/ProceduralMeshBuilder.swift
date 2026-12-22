@@ -1516,7 +1516,14 @@ public enum ProceduralMeshBuilder {
 
             // Bathroom Mirror Orientation: Screen-Right (ti >= 7) = Patient Right (Q1/Q4); Screen-Left (ti < 7) = Patient Left (Q2/Q3)
             let lowerQuadIdx = (ti >= 7) ? 3 : 2
-            let crownGeo = sculptCrownGeometry(
+            let toothName: ToothModels.Name = switch spec.kind {
+            case .centralIncisor, .lateralIncisor: .incisor
+            case .canine: .canine
+            case .premolar: .premolar
+            case .molar: .molar
+            }
+            let half = SIMD3<Float>(halfW, halfH, halfD)
+            let crownGeo = ToothModelLibrary.crown(toothName, half: half, quadrant: lowerQuadIdx, index: ti, flipped: false) ?? sculptCrownGeometry(
                 kind: spec.kind,
                 width: halfW * 2.0,
                 height: halfH * 2.0,
@@ -1531,7 +1538,7 @@ public enum ProceduralMeshBuilder {
 
             // Upper Arch: Screen-Right (ti >= 7) = Q1 (Top Right, quadIdx 0); Screen-Left (ti < 7) = Q2 (Top Left, quadIdx 1)
             let upperQuadIdx = (ti >= 7) ? 0 : 1
-            let upperCrownGeo = sculptCrownGeometry(
+            let upperCrownGeo = ToothModelLibrary.crown(toothName, half: half, quadrant: upperQuadIdx, index: ti, flipped: true) ?? sculptCrownGeometry(
                 kind: spec.kind,
                 width: halfW * 2.0,
                 height: halfH * 2.0,
@@ -1829,7 +1836,12 @@ public enum ProceduralMeshBuilder {
         let cyanTuftMat = makeUnlitGlowMaterial(hex: 0x5EEAD4, opacity: 0.96)
         let tuftCone = SCNCone(topRadius: 0.048, bottomRadius: 0.072, height: 0.84)
         tuftCone.radialSegmentCount = 10
-        for row in 0..<6 {
+        let model = PacerToolModels.toothbrush()
+        if let model {
+            bristlesGroup.addChildNode(SCNNode(geometry: model.bristles))
+            brushRoot.addChildNode(SCNNode(geometry: model.body))
+        }
+        for row in 0..<(model == nil ? 6 : 0) {
             for col in 0..<3 {
                 let isIndicator = (row == 0 || row == 5 || col == 1)
                 let tGeo = tuftCone.copy() as? SCNGeometry ?? tuftCone
@@ -1847,46 +1859,48 @@ public enum ProceduralMeshBuilder {
         }
         brushRoot.addChildNode(bristlesGroup)
 
-        // Sleek pearlescent sonic brush head plate (at z = +0.94)
-        let bodyMat = makeGlossyPropMaterial(hex: 0xF0F9FF, emissionHex: 0x0EA5E9, roughness: 0.12, metalness: 0.18)
-        let cyanTrimMat = makeUnlitGlowMaterial(hex: 0x38BDF8, opacity: 0.94)
-        let goldRingMat = makeGlossyPropMaterial(hex: 0xFBBF24, emissionHex: 0xD97706, roughness: 0.18, metalness: 0.85)
+        if model == nil {
+            // Sleek pearlescent sonic brush head plate (at z = +0.94)
+            let bodyMat = makeGlossyPropMaterial(hex: 0xF0F9FF, emissionHex: 0x0EA5E9, roughness: 0.12, metalness: 0.18)
+            let cyanTrimMat = makeUnlitGlowMaterial(hex: 0x38BDF8, opacity: 0.94)
+            let goldRingMat = makeGlossyPropMaterial(hex: 0xFBBF24, emissionHex: 0xD97706, roughness: 0.18, metalness: 0.85)
 
-        let headPlate = SCNCapsule(capRadius: 0.44, height: 1.95)
-        headPlate.materials = [bodyMat]
-        let headNode = SCNNode(geometry: headPlate)
-        headNode.simdScale = SIMD3<Float>(1.0, 1.0, 0.42)
-        headNode.simdPosition = SIMD3<Float>(0, 0.05, 0.95)
-        brushRoot.addChildNode(headNode)
+            let headPlate = SCNCapsule(capRadius: 0.44, height: 1.95)
+            headPlate.materials = [bodyMat]
+            let headNode = SCNNode(geometry: headPlate)
+            headNode.simdScale = SIMD3<Float>(1.0, 1.0, 0.42)
+            headNode.simdPosition = SIMD3<Float>(0, 0.05, 0.95)
+            brushRoot.addChildNode(headNode)
 
-        // Tapered sonic neck extending along +Y out of the mouth
-        let neck = SCNCone(topRadius: 0.26, bottomRadius: 0.17, height: 2.6)
-        neck.radialSegmentCount = 16
-        neck.materials = [bodyMat]
-        let neckNode = SCNNode(geometry: neck)
-        neckNode.simdPosition = SIMD3<Float>(0, 2.15, 1.02)
-        neckNode.simdEulerAngles = SIMD3<Float>(0.06, 0, 0)
-        brushRoot.addChildNode(neckNode)
+            // Tapered sonic neck extending along +Y out of the mouth
+            let neck = SCNCone(topRadius: 0.26, bottomRadius: 0.17, height: 2.6)
+            neck.radialSegmentCount = 16
+            neck.materials = [bodyMat]
+            let neckNode = SCNNode(geometry: neck)
+            neckNode.simdPosition = SIMD3<Float>(0, 2.15, 1.02)
+            neckNode.simdEulerAngles = SIMD3<Float>(0.06, 0, 0)
+            brushRoot.addChildNode(neckNode)
 
-        // Glowing 45° smart pressure sensor ring (like premium electric sonic brushes!)
-        let sensorRing = SCNTorus(ringRadius: 0.28, pipeRadius: 0.055)
-        sensorRing.materials = [cyanTrimMat]
-        let sensorNode = SCNNode(geometry: sensorRing)
-        sensorNode.simdPosition = SIMD3<Float>(0, 3.45, 1.10)
-        brushRoot.addChildNode(sensorNode)
+            // Glowing 45° smart pressure sensor ring (like premium electric sonic brushes!)
+            let sensorRing = SCNTorus(ringRadius: 0.28, pipeRadius: 0.055)
+            sensorRing.materials = [cyanTrimMat]
+            let sensorNode = SCNNode(geometry: sensorRing)
+            sensorNode.simdPosition = SIMD3<Float>(0, 3.45, 1.10)
+            brushRoot.addChildNode(sensorNode)
 
-        let goldCollar = SCNTorus(ringRadius: 0.27, pipeRadius: 0.03)
-        goldCollar.materials = [goldRingMat]
-        let collarNode = SCNNode(geometry: goldCollar)
-        collarNode.simdPosition = SIMD3<Float>(0, 3.60, 1.11)
-        brushRoot.addChildNode(collarNode)
+            let goldCollar = SCNTorus(ringRadius: 0.27, pipeRadius: 0.03)
+            goldCollar.materials = [goldRingMat]
+            let collarNode = SCNNode(geometry: goldCollar)
+            collarNode.simdPosition = SIMD3<Float>(0, 3.60, 1.11)
+            brushRoot.addChildNode(collarNode)
 
-        // Ergonomic Sonic Handle Grip extending along +Y
-        let handle = SCNCapsule(capRadius: 0.34, height: 4.4)
-        handle.materials = [bodyMat]
-        let handleNode = SCNNode(geometry: handle)
-        handleNode.simdPosition = SIMD3<Float>(0, 5.55, 1.18)
-        brushRoot.addChildNode(handleNode)
+            // Ergonomic Sonic Handle Grip extending along +Y
+            let handle = SCNCapsule(capRadius: 0.34, height: 4.4)
+            handle.materials = [bodyMat]
+            let handleNode = SCNNode(geometry: handle)
+            handleNode.simdPosition = SIMD3<Float>(0, 5.55, 1.18)
+            brushRoot.addChildNode(handleNode)
+        }
 
         // C-Curve Polymer Floss Silk Guide Node
         let flossRoot = SCNNode()
@@ -2108,9 +2122,13 @@ public enum ProceduralMeshBuilder {
             var neckD = 0.9
             var zenith = 0.0
             var rootU = 0.0
-            for sp in spans where sClamped >= sp.s0 && sClamped <= sp.s1 {
-                neckD = sp.halfD * 0.78
+            for (i, sp) in spans.enumerated() where sClamped >= sp.s0 && sClamped <= sp.s1 {
                 rootU = (sClamped - sp.s0) / max(1e-6, sp.s1 - sp.s0)
+                // eased from tooth to tooth, so the ridge's edge has no steps
+                let beside = i + (rootU < 0.5 ? -1 : 1)
+                let next = spans.indices.contains(beside) ? spans[beside] : sp
+                let away = simd_smoothstep(0.0, 1.0, abs(rootU - 0.5))
+                neckD = (sp.halfD + (next.halfD - sp.halfD) * away) * 0.78
                 zenith = sin(.pi * rootU)
                 break
             }
@@ -2121,21 +2139,18 @@ public enum ProceduralMeshBuilder {
                 papilla = max(papilla, exp(-d * d))
             }
 
-            let endFade: Double
-            if s < 0 {
-                endFade = 1.0 - min(1.0, -s / extra)
-            } else if s > table.total {
-                endFade = 1.0 - min(1.0, (s - table.total) / extra)
-            } else {
-                endFade = 1.0
-            }
-            let endScale = 0.35 + 0.65 * sqrt(max(0.0, endFade))
+            // Behind the last molars the ridge runs on along the arch and rounds off to a closed end.
+            let past = s < 0 ? s : max(0, s - table.total)
+            let endShare = min(1.0, abs(past) / extra)
+            let endFade = sqrt(max(0.0, 1.0 - endShare * endShare))
+            let px = ap.x + ap.tx * past
+            let pz = ap.z + ap.tz * past
             let crestY = 0.66 + 0.50 * papilla - 0.08 * zenith
 
             for r in 0..<rows {
                 let (factor, key) = profile[r]
                 let rootOut = (key == .mid) ? (1.0 + 0.07 * sin(.pi * rootU)) : 1.0
-                let off = factor * neckD * endScale * rootOut
+                let off = factor * neckD * endFade * rootOut
 
                 var y: Double
                 var ao: Float = 0.95
@@ -2159,12 +2174,12 @@ public enum ProceduralMeshBuilder {
                     ao = 0.48
                     marginal = 1.0
                 }
-                y = y * (0.55 + 0.45 * endFade) - (1.0 - endFade) * 0.20
+                y = -0.55 + (y + 0.55) * endFade
 
                 let idx = a * rows + r
-                positions[idx * 3] = Float(ap.x + nx * off)
+                positions[idx * 3] = Float(px + nx * off)
                 positions[idx * 3 + 1] = invertVertically ? (CompanionArchNodes.upperMirrorY - Float(y)) : Float(y)
-                positions[idx * 3 + 2] = Float(ap.z + nz * off)
+                positions[idx * 3 + 2] = Float(pz + nz * off)
 
                 uvs[idx * 2] = Float(uFrac)
                 uvs[idx * 2 + 1] = Float(r) / Float(rows - 1)
@@ -2746,7 +2761,7 @@ public enum ProceduralMeshBuilder {
         let allWalls = cartridge.wallBoxes + buildAlleyWalls(cartridge: cartridge)
         var contactRidgesNode: SCNNode?
         if !allWalls.isEmpty {
-            let ridgesGeo = buildMergedContactRidgesGeometry(cartridge: cartridge, walls: allWalls)
+            let ridgesGeo = ToothModelLibrary.stageCrowns(cartridge) ?? buildMergedContactRidgesGeometry(cartridge: cartridge, walls: allWalls)
             ridgesGeo.materials = [enamelMaterial]
             let rNode = SCNNode(geometry: ridgesGeo)
             rNode.name = "InterdentalContactRidges"
@@ -3924,6 +3939,10 @@ public enum ProceduralMeshBuilder {
             accum[i * 3 + 2] = u.z
         }
         return accum
+    }
+
+    static func geometry(_ b: ToothModels.Buffers) -> SCNGeometry {
+        makeSCNGeometry(positions: b.positions, normals: b.normals, uvs: b.uvs, colors: b.colors, indices: b.indices)
     }
 
     private static func makeSCNGeometry(

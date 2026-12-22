@@ -280,6 +280,36 @@ final class SaveIntegrityTests: XCTestCase {
         XCTAssertEqual(try mine.importSyncCode(other.exportSyncCode(), nowEpochMs: t0 + 100).fluorideIons, 900)
     }
 
+    // Web twin: the same cases in tests/saveIntegrity.test.ts.
+    func testATreatLetGoAnHourAfterTheExportDoesNotRefundSpentIons() throws {
+        let hour: Int64 = 3_600_000
+        let sys = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+        var s = sys.load(nowEpochMs: t0)
+        s.fluorideIons = 500
+        s.companion.recentTreatTimestampsMs = [t0 + 5]
+        _ = sys.save(s, nowEpochMs: t0 + 10)
+        let oldCode = sys.exportSyncCode()
+
+        // Spent, and later Home let go of the treat, more than an hour old
+        s = sys.getSave()
+        s.fluorideIons = 400
+        s.companion.recentTreatTimestampsMs = []
+        _ = sys.save(s, nowEpochMs: t0 + 2 * hour)
+        XCTAssertEqual(try sys.importSyncCode(oldCode, nowEpochMs: t0 + 2 * hour + 10).fluorideIons, 400)
+    }
+
+    func testATreatOnTheOtherDeviceIsNewProgressUntilThisSaveLetsGoOfIt() {
+        var newer = SaveSystem.createDefaultSave(nowEpochMs: t0 + 100)
+        newer.saveRevision = 5
+        var older = SaveSystem.createDefaultSave(nowEpochMs: t0 + 50)
+        older.saveRevision = 1
+        older.companion.recentTreatTimestampsMs = [t0 + 40]
+        XCTAssertFalse(SaveSystem.isSuperseded(older, by: newer))
+        // The tooth was looked at over an hour after that treat, saved or not
+        newer.companion.lastEvaluatedEpochMs = t0 + 3_600_100
+        XCTAssertTrue(SaveSystem.isSuperseded(older, by: newer))
+    }
+
     // W2 (web twin: the same cases and numbers in tests/saveIntegrity.test.ts): a day the newer
     // save let go of by its own 35-day rule is not counted as progress the old code brings.
     private var localGregorian: Calendar {

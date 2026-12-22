@@ -197,6 +197,29 @@ final class WatchSessionTests: XCTestCase {
         XCTAssertNil(fresh.resumable)
     }
 
+    func testABrushCutShortDuringFlossIsSentWhenItIsTooOldToResume() {
+        var s = started()
+        var (now, _) = tick(&s, 120, from: t0)
+        let brushed = now
+        _ = s.handle(.tapStart, now: now)
+        (now, _) = tick(&s, 5, from: now)
+        XCTAssertEqual(s.engine?.stage, .floss)
+        XCTAssertEqual(s.engine?.awaitingStart, false)
+        for savedAt in [now.timeIntervalSince1970, nil] {
+            var fresh = WatchSession()
+            let fx = fresh.handle(.loaded(settings: nil, outbox: nil, checkpoint: s.engine, savedAt: savedAt), now: now.addingTimeInterval(86_400))
+            XCTAssertEqual(fx, [.saveOutbox, .clearCheckpoint])
+            let record = fresh.outbox.first
+            XCTAssertEqual(fresh.outbox.count, 1)
+            XCTAssertEqual(record?.rewardInputs.fullBrush, true)
+            XCTAssertEqual(record?.floss, .skipped)
+            // the day it was brushed, not the day the app was opened again
+            XCTAssertEqual(record?.completedAt.timeIntervalSince1970 ?? 0, savedAt ?? brushed.timeIntervalSince1970, accuracy: 1e-6)
+            XCTAssertEqual(record?.brushingEndedAt?.timeIntervalSince1970 ?? 0, brushed.timeIntervalSince1970, accuracy: 1e-6)
+            XCTAssertNil(fresh.resumable)
+        }
+    }
+
     func testTheOutboxKeepsTheNewestFiftyAMonthAtMostWithoutDuplicates() {
         func record(_ n: Int, daysAgo: Double) -> WatchBrushRecord {
             WatchBrushRecord(sessionId: "s\(n)", brushedSec: 120, floss: .timed, rinse: .notOffered, rinseOffered: false,

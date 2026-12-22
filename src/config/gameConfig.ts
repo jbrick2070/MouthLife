@@ -134,8 +134,6 @@ export const BRUSH_ALONG_BOTH_EXTRAS_MULT = 2;
 /** A dive pays between these, scaled by score: at most half of a plain brush. */
 export const DIVE_MIN_IONS = 5;
 export const DIVE_MAX_IONS = 25;
-export const BRUSH_ALONG_FLOSS_IONS = 25;
-export const BRUSH_ALONG_MOUTHWASH_IONS = 25;
 export const BRUSH_ALONG_TIP_IONS = 5;
 /**
  * The brushing stage counts as the full 2 minutes when it ran to within this many seconds of the

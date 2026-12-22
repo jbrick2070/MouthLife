@@ -623,8 +623,10 @@ enum FinaleShaders {
     float4 skyD4;
 
     #pragma declaration
+    // p is a whole-numbered cell: rounded first, so both sides of a border get the same value on every GPU
+    // and no line crosses the aurora. Web twin: hash in FinaleStage3D.ts.
     float finaleSkyHash(float3 p) {
-        p = fract(p * 0.3183099 + 0.1);
+        p = fract(floor(p + 0.5) * 0.3183099 + 0.1);
         p *= 17.0;
         return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
     }
@@ -1078,6 +1080,8 @@ enum FinaleShaders {
 /// Builds and runs the 3D finale. Its frame update runs on SceneKit's render thread, reading the
 /// time from FinaleSceneClock; everything it shows is a pure function of that time.
 final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+    /// Test builds only (`--finale-hold=`): the show stands still, so a credits city may stand in full view.
+    nonisolated(unsafe) static var testHeld = false
     typealias Vec3 = SIMD3<Double>
 
     let scene = SCNScene()
@@ -1095,7 +1099,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private let skyMaterial = SCNMaterial()
     /// A city's 3D models, where its ending stands them in place of the pushed-out drawing (sprint S4:
     /// Toronto's city finale at the medium and top tiers). Loaded in init, off the render thread.
-    private let modelLibrary: CityModelLibrary?
+    private var modelLibrary: CityModelLibrary?
     /// The flight round the landmarks that opens a city's ending (nil: no models, so no flight).
     private let tour: FinaleTour.Plan?
     /// How long before the show's clock it starts.
@@ -1105,9 +1109,15 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var modelPreparables: [Any] = []
     private var skyFor = -2
     private var reliefs: [Int: Relief] = [:]
-    /// The cleaned city with its 3D models, for its own show; `reliefs` are the drawings, which the ending's
-    /// credits show (that city's too: its models are gone by then, and the pieces they stand in for with them).
+    /// The cleaned city with its 3D models, for its own show; `reliefs` are the drawings.
     private var standing: Relief?
+    /// The grand ending's credits: the 3D city on screen, the next one waiting, and the last one asked for. They
+    /// are built off the render thread, one at a time; a city that is late keeps its drawing.
+    private var creditsCity: (index: Int, relief: Relief)?
+    private var creditsNext: (index: Int, relief: Relief)?
+    private var creditsAsked = -1
+    private var creditsSeen = -1
+    private let creditsBox = FinaleCreditsBox()
     private let reliefRoot = SCNNode()
 
     private var fractalNodes: [SCNNode] = []
@@ -1229,6 +1239,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     /// stardust left the rest to the first frame, a ~150 ms pause at the start of every finale
     /// (agy review BUG-19). `then` runs on the main thread when it is done.
     func prepare(in view: SCNView, then: @escaping () -> Void) {
+        creditsBox.view = view
         // the scene as it stands, the materials the frame update swaps in later, and the stardust
         let swappedIn: [Any] = [ledgeLit, ledgeDim, cleanBody, pristineBody]
         view.prepare([scene as Any] + swappedIn + modelPreparables + (drift?.preparables ?? []) + stardustPreparables) { _ in
@@ -1249,6 +1260,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let modelMaterial: SCNMaterial?
         /// Switches the models' nodes as the show goes on (nil when the ending draws only the drawing).
         let modelShowing: FinaleCityModels.Showing?
+        /// A credits city stands, reflection and all, for as long as it is on screen.
+        var credits = false
+        var preparables: [Any] = []
     }
 
     init(request: CityFinaleRequest, clock: FinaleSceneClock) {
@@ -1261,7 +1275,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         atTop = CityFinale.climbStatus(request.finishes).left == 0
         worldIndex = max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))
         arts = CityFinale.hostIds.map { CitySkyline.art(forHost: $0) }
-        // A city's own show stands its models, also when the grand ending follows; the credits keep the drawings.
+        // A city's own show stands its models; the grand ending's credits load theirs as they go (prepareCredits).
         modelLibrary = request.kind != .ending
             ? CitySkylineBuilder.models(forHost: CityFinale.hostIds[max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))], tier: request.qualityTier, ending: true)
             : nil
@@ -1937,11 +1951,14 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     }
 
     /// A relief city, hidden; with `models`, nil when the city has none to stand.
-    private func makeRelief(_ index: Int, models: Bool) -> Relief? {
+    /// `credits` stands that library's city for the grand ending, touching nothing else of the scene.
+    private func makeRelief(_ index: Int, models: Bool, credits: CityModelLibrary? = nil) -> Relief? {
         guard index >= 0, index < arts.count, let art = arts[index], let plan = art.finale else { return nil }
         // Where models stand, the drawn pieces they replace are left out (sky strips, the sun, water,
         // far-off shapes and the moving groups the plan keeps stay).
-        let modelPlan: SkylineModelPlan? = !models ? nil : modelLibrary.flatMap { library in
+        let source = credits ?? modelLibrary
+        var preparables: [Any] = []
+        let modelPlan: SkylineModelPlan? = !models ? nil : source.flatMap { library in
             CitySkylineModels.finalePlan(forHost: CityFinale.hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
         }
         if models && modelPlan == nil { return nil }
@@ -2147,34 +2164,34 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         var modelMaterial: SCNMaterial?
         var modelShowing: FinaleCityModels.Showing?
-        if let modelPlan, let library = modelLibrary,
+        if let modelPlan, let library = source,
            let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec,
-                                              footCount: request.qualityTier != .low ? 2 : 0, tour: tour) {
+                                              footCount: credits == nil && request.qualityTier != .low ? 2 : 0, tour: credits == nil ? tour : nil, handsOver: credits == nil) {
             for node in built.footLandmarks {
                 root.addChildNode(node)
-                if let geometry = node.geometry { modelPreparables.append(geometry) }
+                if let geometry = node.geometry { preparables.append(geometry) }
             }
-            if !built.footLandmarks.isEmpty { footLandmarks = built.footLandmarks }
+            if credits == nil, !built.footLandmarks.isEmpty { footLandmarks = built.footLandmarks }
             if let node = built.standing {
                 root.addChildNode(node)
-                if let geometry = node.geometry { modelPreparables.append(geometry) }
+                if let geometry = node.geometry { preparables.append(geometry) }
             }
             if let node = built.standingLight {
                 root.addChildNode(node)
-                if let geometry = node.geometry { modelPreparables.append(geometry) }
+                if let geometry = node.geometry { preparables.append(geometry) }
             }
             if let node = built.standingReflection {
                 mirrorRoot.addChildNode(node)
-                if let geometry = node.geometry { modelPreparables.append(geometry) }
+                if let geometry = node.geometry { preparables.append(geometry) }
             }
             mirrors.append((built.standingMaterial, built.standingTwin))
             if let flight = built.tour {
                 root.addChildNode(flight.city)
                 if let water = flight.water { mirrorRoot.addChildNode(water) }
-                for geometry in [flight.city.geometry, flight.water?.geometry].compactMap({ $0 }) { modelPreparables.append(geometry) }
+                for geometry in [flight.city.geometry, flight.water?.geometry].compactMap({ $0 }) { preparables.append(geometry) }
                 for m in flight.materials {
                     mirrors.append((built.standingMaterial, m))
-                    modelPreparables.append(m)
+                    preparables.append(m)
                 }
             }
             modelMaterial = built.standingMaterial
@@ -2184,26 +2201,29 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 mirrorRoot.addChildNode(m.mirror)
                 mirrors.append((m.material, m.twin))
                 movers.append((m.motion, m.node, m.mirror, m.rest, m.normal, m.tangent, m.material, m.cx))
-                if let geometry = m.node.childNodes.first?.geometry { modelPreparables.append(geometry) }
+                if let geometry = m.node.childNodes.first?.geometry { preparables.append(geometry) }
             }
-            modelPreparables.append(built.standingMaterial)
-            modelPreparables.append(built.standingTwin)
+            preparables.append(built.standingMaterial)
+            preparables.append(built.standingTwin)
             if let earthImage, let earth = FinaleEarth.build(image: earthImage, haze: hazeVec) {
                 for node in earth.nodes {
                     root.addChildNode(node)
-                    if let geometry = node.geometry { modelPreparables.append(geometry) }
+                    if let geometry = node.geometry { preparables.append(geometry) }
                 }
                 for m in earth.materials {
                     mirrors.append((built.standingMaterial, m))
-                    modelPreparables.append(m)
+                    preparables.append(m)
                 }
             }
-            modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.tour.map { ", \($0.triangles) in the opening flight" } ?? "")\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")"
+            if credits == nil { modelDiary = "ending models: \(modelPlan.kit), \(request.qualityTier.rawValue) tier, \(built.triangles.models) triangles standing and \(built.triangles.reflection) in the reflection\(built.tour.map { ", \($0.triangles) in the opening flight" } ?? "")\(built.standingLight == nil ? "" : ", \(built.triangles.afterHandover) once the light copies take over")\(built.footTriangles > 0 ? ", \(built.footTriangles) in the landmarks at the foot" : "")" }
         }
         if models && modelMaterial == nil { return nil }
         root.isHidden = true
-        reliefRoot.addChildNode(root)
-        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing)
+        if credits == nil {
+            reliefRoot.addChildNode(root)
+            modelPreparables += preparables
+        }
+        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing, credits: credits != nil, preparables: preparables)
     }
 
     // MARK: Frame update
@@ -2400,8 +2420,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func showOnly(_ index: Int, show: Bool = false) -> Relief? {
         let own = show ? standing : nil
         standing?.root.isHidden = own == nil
-        for (i, r) in reliefs { r.root.isHidden = own != nil || i != index }
-        if let own { return own }
+        let credits = !show && creditsCity?.index == index ? creditsCity?.relief : nil
+        creditsCity?.relief.root.isHidden = credits == nil
+        for (i, r) in reliefs { r.root.isHidden = own != nil || credits != nil || i != index }
+        if let own = own ?? credits { return own }
         guard index >= 0, let r = relief(index) else { return nil }
         r.root.isHidden = false
         return r
@@ -2448,7 +2470,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         r.material.setValue(timeVal, forKey: "showTime")
         r.material.setValue(valA, forKey: "burstA")
         r.material.setValue(valB, forKey: "burstB")
-        r.modelShowing?.update(t: t, reducedMotion: reducedMotion)
+        r.modelShowing?.update(t: r.credits ? FinaleTour.handOver.to : t, reducedMotion: reducedMotion)
         if let models = r.modelMaterial {
             models.setValue(timeVal, forKey: "showTime")
             models.setValue(valA, forKey: "burstA")
@@ -2862,12 +2884,60 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     }
 
     /// One frame of the grand finale; `scatterAt`: ending time of the last tap on the finished tooth.
+    /// Asks for the next credits city while the last one is shown, and swaps it in where the screen is dark
+    /// between two cities, so nothing changes in view.
+    private func prepareCredits(_ t: Double, _ credit: (index: Int, alpha: Double)) {
+        let held = Self.testHeld
+        // the first frame of a city, however late it comes: nothing of it has been seen yet
+        let unseen = credit.index != creditsSeen
+        creditsSeen = credit.index
+        if credit.index >= 0, let own = standing {
+            // the city's own show is over: its models make room for the credits'
+            own.root.removeFromParentNode()
+            standing = nil
+            modelLibrary = nil
+            modelPreparables = []
+        }
+        if let ready = creditsBox.take() {
+            if ready.index >= credit.index {
+                reliefRoot.addChildNode(ready.relief.root)
+                creditsNext = ready
+            }
+        }
+        if let next = creditsNext, next.index <= credit.index {
+            creditsNext = nil
+            if next.index == credit.index && (unseen || credit.alpha < 0.05 || held) {
+                creditsCity?.relief.root.removeFromParentNode()
+                creditsCity = next
+            } else {
+                next.relief.root.removeFromParentNode()
+            }
+        }
+        if t >= CityFinale.Ending.finaleStart {
+            creditsCity?.relief.root.removeFromParentNode()
+            creditsCity = nil
+            return
+        }
+        let wanted = held ? max(0, credit.index) : credit.index + 1
+        guard request.qualityTier != .low, wanted > creditsAsked, wanted < CityFinale.campaignPieces else { return }
+        creditsAsked = wanted
+        let box = creditsBox
+        box.ifOpen { [self] in
+            guard let plan = CitySkylineModels.finalePlan(forHost: CityFinale.hostIds[wanted]),
+                  let library = CityModelLibrary.read(city: plan.kit),
+                  let relief = makeRelief(wanted, models: true, credits: library)
+            else { return }
+            box.prepare(relief.preparables) { box.put((wanted, relief)) }
+        }
+    }
+
     private func renderEnding(_ t: Double, w: Double, h: Double, scatterAt: Double) {
         typealias E = CityFinale.Ending
         hideStage()
         let credit = CityFinale.endingCredit(t)
         let lens = setCamera(Finale3D.endingCamera(t, reducedMotion: reducedMotion), w: w, h: h)
         lastLens = lens
+        prepareCredits(t, credit)
         if credit.index >= 0 {
             let within = t - E.creditsStart - Double(credit.index) * E.creditSeconds
             let art = credit.index < arts.count ? arts[credit.index] : nil
@@ -3478,6 +3548,42 @@ extension FinalePainter {
 // frame n's command buffer exists: same queue, tracked buffers, so the write lands before the read;
 // and the slot written now was last drawn two frames ago, which Metal finishes first. Nothing on the
 // render thread allocates, waits or locks (the finger's mailbox is only ever tried).
+
+/// Hands a finished credits city from the thread that built it to the render thread. Its shaders are prepared first.
+final class FinaleCreditsBox: @unchecked Sendable {
+    typealias City = (index: Int, relief: FinaleScene3D.Relief)
+    private let lock = NSLock()
+    private var ready: City?
+    /// The show's view, touched on the main thread only.
+    weak var view: SCNView?
+
+    /// Does `work` in the background, unless the show's view is gone: then no more cities are needed.
+    func ifOpen(_ work: @escaping () -> Void) {
+        nonisolated(unsafe) let work = work
+        DispatchQueue.main.async { [self] in
+            guard view != nil else { return }
+            DispatchQueue.global(qos: .utility).async { work() }
+        }
+    }
+
+    func put(_ city: City) { lock.withLock { ready = city } }
+
+    /// Never waits: a frame that finds the lock taken looks again the next time.
+    func take() -> City? {
+        guard lock.try() else { return nil }
+        defer { lock.unlock() }
+        defer { ready = nil }
+        return ready
+    }
+
+    func prepare(_ objects: [Any], then: @escaping () -> Void) {
+        nonisolated(unsafe) let objects = objects
+        nonisolated(unsafe) let then = then
+        DispatchQueue.main.async { [self] in
+            view?.prepare(objects) { _ in then() }
+        }
+    }
+}
 
 /// A finger on the finale, from the main thread to the render thread: where it is (points, in the
 /// full-screen view's space), whether it is down, how many touches have begun (each one a tap) and

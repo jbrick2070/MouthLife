@@ -162,6 +162,10 @@ public enum CitySkylineBuilder {
     nonisolated(unsafe) static var testOldGum = false
     /// Test builds only (`--sealed=<district>`): play that district's gold seal soon after the stage opens.
     nonisolated(unsafe) static var testSealDistrict: Int?
+    /// Test builds only (`--clean=<share>`): the stage opens with this share of its width brushed clean.
+    nonisolated(unsafe) static var testCleanShare: Double?
+    /// Test builds only (`--smooth=<0-1>`): how smooth Home's and 2-Min Brush's teeth look.
+    nonisolated(unsafe) static var testMouthSmoothness: Float?
     /// Test builds only (`--camera-zoom=factor`): the stage camera's distance times this.
     nonisolated(unsafe) static var testCameraZoom: Double?
     /// Test builds only (`--camera-pitch=degrees`): the stage camera looks down at this angle instead.
@@ -221,7 +225,7 @@ public enum CitySkylineBuilder {
         }
 
         for (index, piece) in art.skyline.enumerated() {
-            if let plan, CitySkylineModels.isReplaced(piece, plan: plan) { continue }
+            if let plan, CityDistantRow.makesWay(piece, plan: plan) { continue }
             let place: (Double, Double) -> SIMD3<Double> = { x, y in
                 CitySkyline.point(x: x, y: y, order: piece.order, worldWidth: cartridge.worldWidth) + shift
             }
@@ -380,6 +384,28 @@ public enum CitySkylineBuilder {
                 geometry.materials = [material(district)]
                 let node = SCNNode(geometry: geometry)
                 node.name = "skyline_models_\(district)"
+                node.castsShadow = false
+                root.addChildNode(node)
+            }
+            // the rest of the city, far behind in the haze: one more mesh, lit with the middle district
+            let far = CityDistantRow.places(kit: plan.kit).compactMap { place -> CityModelLibrary.Instance? in
+                guard let model = models.kit.models[place.building.model] else { return nil }
+                let mesh = place.building.full ? model.near : model.far
+                let foot = place.y - CitySkylineModels.stageGroundingDrop(lowestShare: Double(mesh.boundsMin.y), size: place.size)
+                return CityModelLibrary.Instance(mesh: mesh, transform: CityModelLibrary.transform(
+                    position: SIMD3<Float>(Float(place.x), Float(foot), Float(place.z)), size: Float(place.size), turnDeg: Float(place.turnDeg)
+                ))
+            }
+            if let geometry = CityModelLibrary.mergedGeometry(far) {
+                let middle = districtCount / 2
+                var levels = SIMD4<Float>(repeating: 0)
+                for step in 0..<4 { levels[step] = Float(CitySkyline.stepLevel(cleanRatio: 0, sealed: false, step: step)) }
+                let tint = linearRGB(cartridge.palette.skyHorizonHex)
+                let look = models.material(windowSteps: levels, haze: SIMD4<Float>(tint, Float(CityDistantRow.haze)))
+                modelDials.append(CitySkylineNodes.ModelDial(material: look, district: middle, levels: levels, applied: levels))
+                geometry.materials = [look]
+                let node = SCNNode(geometry: geometry)
+                node.name = "skyline_distant_row"
                 node.castsShadow = false
                 root.addChildNode(node)
             }

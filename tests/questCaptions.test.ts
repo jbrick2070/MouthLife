@@ -111,7 +111,7 @@ function stubDocumentCanvas() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  vrTranslator.installCatalog('en', null, 'en');
+  vrTranslator.installCatalog('en', null);
   resetTuning();
 });
 
@@ -302,7 +302,7 @@ describe('C6: Cockpit Captions queue, priority, timing, repeats, language redraw
     expect(drawnTexts).toEqual([]);
 
     // Language change redraws immediately with translated string.
-    vrTranslator.installCatalog('de', { 'Zone sealed': 'Bereich versiegelt' }, 'de');
+    vrTranslator.installCatalog('de', { 'Zone sealed': 'Bereich versiegelt' });
     strip.invalidate();
     strip.show('Zone sealed', 1.4, true);
     expect(strip.canvasTextures[0].version).toBe(verBefore + 1);

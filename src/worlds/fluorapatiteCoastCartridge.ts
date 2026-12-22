@@ -10,9 +10,8 @@ import type { WorldCartridge } from '../engine/types';
  * Signature challenge: tart spiced hibiscus *sobolo* washes hold erosion basins around pH 4.95 —
  * softening ordinary enamel against raw scrubbing, while Fluorapatite-infused bristles (from
  * Miswak-Saliva springs or Fluoride-Bicarb Surge) convert and polish right through the tart wash!
- */
-/**
- * World 4 — Accra Coastal Arch. Layout: the shoreline. A long shore wall runs east-west: the beach
+ *
+ * Layout: the shoreline. A long shore wall runs east-west: the beach
  * lies south of it, the lagoon north, and a jetty cuts a pocket off the lagoon's west end.
  * HYDRA-1 starts in the bottom-left corner. One gap leads NORTH from the beach into the pocket
  * (so the first zone can be finished first), the jetty's gap leads on into the lagoon, and a

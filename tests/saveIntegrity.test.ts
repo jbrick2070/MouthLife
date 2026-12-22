@@ -416,6 +416,33 @@ describe('M03: an old Sync Code does not refund what was spent', () => {
     expect(sys.importSyncCode(oldCode, T0 + 50).fluorideIons).toBe(afterPurchase);
   });
 
+  it('a treat fed before the export, let go an hour later, does not refund spent ions', () => {
+    const HOUR = 3_600_000;
+    const sys = tab(new SharedStorage());
+    const s = sys.getSave();
+    s.fluorideIons = 500;
+    s.companion.recentTreatTimestampsMs = [T0 + 5];
+    sys.save(s, T0 + 10);
+    const oldCode = sys.exportSyncCode();
+    expect(sys.purchaseUpgradeWithIons('angled_bass_array', T0 + 20)).toBe(true);
+    const afterPurchase = sys.getSave().fluorideIons;
+
+    // Home opens again later: treats over an hour old leave the tooth
+    sys.getSave().companion.recentTreatTimestampsMs = [];
+    sys.save(sys.getSave(), T0 + 2 * HOUR);
+    expect(sys.importSyncCode(oldCode, T0 + 2 * HOUR + 10).fluorideIons).toBe(afterPurchase);
+  });
+
+  it('a treat fed on the other device is new progress until the clock of this save is an hour past it', () => {
+    const newer = { ...createDefaultSave(T0 + 100), saveRevision: 5 };
+    const older = { ...createDefaultSave(T0 + 50), saveRevision: 1 };
+    older.companion = { ...older.companion, recentTreatTimestampsMs: [T0 + 40] };
+    expect(isSupersededBy(older, newer)).toBe(false);
+    // the tooth was looked at over an hour after that treat, saved or not
+    newer.companion = { ...newer.companion, lastEvaluatedEpochMs: T0 + 3_600_100 };
+    expect(isSupersededBy(older, newer)).toBe(true);
+  });
+
   it('still brings over a bigger wallet from a code with new progress', () => {
     const other = tab(new SharedStorage());
     const o = other.getSave();

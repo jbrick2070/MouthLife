@@ -745,12 +745,41 @@ function pushNormals(mesh: MeshData): void {
   mesh.normals = n;
 }
 
+/** The crown's side from its rim down: how far below the rim, and how far out (a share of the outline). */
+const MOLAR_SIDE: readonly (readonly [down: number, out: number])[] = [
+  [0, 1],
+  [0.12, 1.02],
+  [0.3, 1.0],
+  [0.5, 0.91],
+  [0.64, 0.79],
+  [0.72, 0.6],
+  [0.755, 0.34],
+  [0.765, 0.08],
+];
+
+/** The side as rows of points, `per` to each stretch, on one smooth curve (Catmull-Rom). */
+function molarSideSteps(per: number): { down: number; out: number }[] {
+  const rows: { down: number; out: number }[] = [];
+  const at = (i: number, axis: 0 | 1): number => MOLAR_SIDE[clamp(i, 0, MOLAR_SIDE.length - 1)][axis];
+  for (let i = 0; i + 1 < MOLAR_SIDE.length; i++) {
+    for (let k = 1; k <= per; k++) {
+      const u = k / per;
+      const along = (axis: 0 | 1): number => {
+        const [a, b, c, d] = [at(i - 1, axis), at(i, axis), at(i + 1, axis), at(i + 2, axis)];
+        return 0.5 * (2 * b + (c - a) * u + (2 * a - 5 * b + 4 * c - d) * u * u + (3 * b - a - 3 * c + d) * u * u * u);
+      };
+      rows.push({ down: along(0), out: along(1) });
+    }
+  }
+  return rows;
+}
+
 /**
  * The Starlight Sparkle's crown as a closed mesh in molar units: x, y across the chewing surface (as in
  * PRIZE_MOLAR), z up out of it. The top follows the cusps and grooves; the sides bulge a little
  * and narrow toward the root, like a real crown.
  */
-export function prizeMolarMesh(segments = 72, rings = 14): MeshData {
+export function prizeMolarMesh(segments = 120, rings = 24): MeshData {
   const mesh: MeshData = { positions: [], normals: [], indices: [] };
   const o = PRIZE_MOLAR.bodyCenter;
   const radii: number[] = [];
@@ -768,13 +797,8 @@ export function prizeMolarMesh(segments = 72, rings = 14): MeshData {
       mesh.positions.push(x, y, molarHeight(x, y) * edge + (1 - edge) * 0.05);
     }
   }
-  // sides: from the rim down, bulging then narrowing to the root
-  const sideSteps = [
-    { down: 0.12, out: 1.02 },
-    { down: 0.3, out: 1.0 },
-    { down: 0.52, out: 0.9 },
-    { down: 0.74, out: 0.74 },
-  ];
+  // sides: from the rim down, bulging, narrowing to the root, and rounded off underneath
+  const sideSteps = molarSideSteps(rings >= 14 ? 4 : 1);
   for (const step of sideSteps) {
     for (let s = 0; s < segments; s++) {
       const a = (Math.PI * 2 * s) / segments;
@@ -793,16 +817,10 @@ export function prizeMolarMesh(segments = 72, rings = 14): MeshData {
       mesh.indices.push(a, c, b, b, c, d);
     }
   }
-  // the flat bottom gets its own copy of the lowest ring, so the sides keep a crisp edge
   const lastRow = 1 + (rowCount - 1) * segments;
-  const capRow = mesh.positions.length / 3;
-  for (let s = 0; s < segments; s++) {
-    const k = (lastRow + s) * 3;
-    mesh.positions.push(mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]);
-  }
   const centreBottom = mesh.positions.length / 3;
-  mesh.positions.push(o.x, o.y, 0.05 - 0.74);
-  for (let s = 0; s < segments; s++) mesh.indices.push(centreBottom, capRow + ((s + 1) % segments), capRow + s);
+  mesh.positions.push(o.x, o.y, 0.05 - MOLAR_SIDE[MOLAR_SIDE.length - 1][0]);
+  for (let s = 0; s < segments; s++) mesh.indices.push(centreBottom, lastRow + ((s + 1) % segments), lastRow + s);
   pushNormals(mesh);
   return mesh;
 }
@@ -831,7 +849,7 @@ export function molarCuspTop(index: number): Vec3 {
  * One of the molar's two roots (side -1 or 1) in molar units: a tube that leaves the underside of
  * the crown, bows outward and tapers to a rounded tip, so the Starlight Sparkle reads as a real tooth.
  */
-export function molarRootMesh(side: number, segments = 18, rings = 12): MeshData {
+export function molarRootMesh(side: number, segments = 28, rings = 22): MeshData {
   const mesh: MeshData = { positions: [], normals: [], indices: [] };
   const o = PRIZE_MOLAR.bodyCenter;
   const s = side < 0 ? -1 : 1;
@@ -846,14 +864,16 @@ export function molarRootMesh(side: number, segments = 18, rings = 12): MeshData
     const cx = a * p0[0] + b * p1[0] + c * p2[0];
     const cy = a * p0[1] + b * p1[1] + c * p2[1];
     const cz = a * p0[2] + b * p1[2] + c * p2[2];
-    const radius = lerp(0.36, 0.05, Math.pow(u, 1.4)) * (r === rings ? 0.2 : 1);
+    // tapering, then rounded off over the last stretch
+    const end = clamp((u - 0.82) / 0.18, 0, 1);
+    const radius = lerp(0.36, 0.11, Math.pow(u, 1.2)) * Math.sqrt(Math.max(0.01, 1 - end * end));
     for (let k = 0; k < segments; k++) {
       const t = (Math.PI * 2 * k) / segments;
       mesh.positions.push(cx + Math.cos(t) * radius, cy + Math.sin(t) * radius * 0.8, cz);
     }
   }
   const tip = mesh.positions.length / 3;
-  mesh.positions.push(p2[0], p2[1], p2[2] - 0.04);
+  mesh.positions.push(p2[0], p2[1], p2[2] - 0.004);
   for (let r = 0; r < rings; r++) {
     for (let k = 0; k < segments; k++) {
       const a = r * segments + k;

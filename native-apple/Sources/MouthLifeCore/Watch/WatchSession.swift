@@ -354,6 +354,17 @@ public struct WatchSession: Equatable, Sendable {
             resumable = r
             return []
         }
+        // too old to resume, but the brushing itself was over: floss or rinse was cut short. It is
+        // finished and sent as it stood when last saved, not dropped
+        if !alreadyFinished, r.stage == .floss || r.stage == .rinse {
+            _ = r.setPaused(true, now: savedAt.map { Date(timeIntervalSince1970: $0) } ?? r.brushingEndedAt ?? now)
+            _ = r.end(now: now)
+            if let record = r.record {
+                outbox.append(record)
+                trimOutbox(now: now)
+                return [.saveOutbox, .clearCheckpoint]
+            }
+        }
         return [.clearCheckpoint]
     }
 

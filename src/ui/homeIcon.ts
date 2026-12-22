@@ -65,6 +65,16 @@ export const ATLAS_ICON_SVG = icon(
 );
 /** Sync, the web's cloud (the native app has its own two arrows: Apple keeps the cloud for iCloud) */
 export const SYNC_ICON_SVG = icon('M7 19.5a5 5 0 0 1-.7-9.95 6.2 6.2 0 0 1 11.9-.75A5.4 5.4 0 0 1 17.6 19.5z');
+/** SVG path of a five-point star, one point up, round (x, y). */
+export function fivePointStarPath(x: number, y: number, r: number): string {
+  const points = Array.from({ length: 10 }, (_, i) => {
+    const a = (i * Math.PI) / 5 - Math.PI / 2;
+    const d = i % 2 === 0 ? r : r * 0.45;
+    return `${(x + Math.cos(a) * d).toFixed(2)} ${(y + Math.sin(a) * d).toFixed(2)}`;
+  });
+  return `M${points.join('L')}Z`;
+}
+
 /** Cosmic Intro: "sparkles", as one five-point star */
 export const INTRO_ICON_SVG = icon('M12 2.7L14.5 9.3L21.5 9.6L16 14L17.9 20.8L12 16.9L6.1 20.8L8 14L2.5 9.6L9.5 9.3Z');
 /** How to Play: "questionmark.circle.fill" */

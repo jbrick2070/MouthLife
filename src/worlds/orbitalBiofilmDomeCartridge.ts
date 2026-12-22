@@ -8,9 +8,8 @@ import type { WorldCartridge } from '../engine/types';
  * Signature `epsArmor` challenge: in low-shear microgravity saliva, quorum-sensing EPS biofilm
  * domes encase key occlusal colonies and deflect raw Sonic Bristles. Players must fracture each
  * dome with a high-shear Polymer Floss slice or a Fluoride-Bicarb Surge wave before sweeping clean!
- */
-/**
- * World 5 — Station Aurora. Layout: the ring. A walled core sits in the middle of the tooth and the
+ *
+ * Layout: the ring. A walled core sits in the middle of the tooth and the
  * rest is one open ring round it. HYDRA-1 starts top-right and circles the ring; the core is
  * reached only by floss, through a north-south gap in its north wall or its south wall. The twin
  * slime domes are inside the core.

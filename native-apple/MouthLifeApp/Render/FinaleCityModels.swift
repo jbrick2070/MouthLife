@@ -144,9 +144,10 @@ enum FinaleCityModels {
         }
     }
 
-    /// Which copy each tier draws: the top tier the full copy of a model (and light copies in the
-    /// water, where a rippling dim reflection needs no more); the others the light copy throughout.
-    static func usesFullCopies(_ tier: QualityTier) -> Bool { tier == .ultra && !testLightCopies }
+    /// Which copy each tier draws: the full copy of a model (and light copies in the water, where a rippling
+    /// dim reflection needs no more). Only the trees along the water stay light below the top tier. The lowest
+    /// tier has no models.
+    static func usesFullCopies(_ tier: QualityTier) -> Bool { tier != .low && !testLightCopies }
 
     /// Test builds only (`--finale-copies=light`): every tier stands the light copies, to see the medium
     /// tier's ending on the top tier's screen.
@@ -155,9 +156,11 @@ enum FinaleCityModels {
     /// Stands the plan's models along the relief. `haze` is the relief's far haze (rgb, weight).
     /// `footCount`: how many small landmarks to make for the mountain's foot, the tallest models first,
     /// each `footHeight` tall (none for a city in orbit, which has no water to stand them on).
+    /// `handsOver`: whether the show lasts until the light copies take over (the credits' does not).
     static func build(
         plan: SkylineModelPlan, library: CityModelLibrary, art: CityArt, tier: QualityTier, haze: NSValue,
-        footCount: Int = 0, footHeight: Float = 3.2, tour: FinaleTour.Plan? = nil
+        footCount: Int = 0, footHeight: Float = 3.2, tour: FinaleTour.Plan? = nil,
+        handsOver: Bool = true
     ) -> Built? {
         let full = usesFullCopies(tier)
         var standing: [CityModelLibrary.Instance] = []
@@ -230,7 +233,7 @@ enum FinaleCityModels {
                         position: SIMD3<Float>(Float(at.x), Float(at.y), Float(at.z)), size: Float(road.size), turnDeg: Float((i * 73) % 360)
                     ))
                 }
-                let copy = full ? model.near : model.far
+                let copy = full && tier == .ultra ? model.near : model.far
                 standing.append(tree(copy))
                 handedOver.append(tree(model.far))
                 reflected.append(tree(model.far))
@@ -252,7 +255,7 @@ enum FinaleCityModels {
             node.castsShadow = false
             standingNode = node
         }
-        if full, let geometry = CityModelLibrary.mergedGeometry(handedOver) {
+        if full, handsOver, let geometry = CityModelLibrary.mergedGeometry(handedOver) {
             // the light copies (the full ones for the few that need them), standing in the air, for after the handover
             geometry.materials = [main]
             let node = SCNNode(geometry: geometry)

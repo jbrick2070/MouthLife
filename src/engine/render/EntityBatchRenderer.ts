@@ -1307,6 +1307,8 @@ export class EntityBatchRenderer {
         );
         hCount++;
       }
+      // The same city played again keeps its cartridge and site ids: a colony not back yet blooms anew.
+      if (!site.restored) this.siteRestoredAt.delete(site.id);
       if (site.restored) {
         if (!this.siteRestoredAt.has(site.id)) this.siteRestoredAt.set(site.id, nowSec);
         const age = Math.max(0, nowSec - (this.siteRestoredAt.get(site.id) ?? nowSec));
@@ -1518,10 +1520,10 @@ export class EntityBatchRenderer {
       this.dummy.scale.setScalar(Math.max(0.01, s.size * (1 - u * u)));
       this.dummy.updateMatrix();
       this.tmpMat.copy(this.dummy.matrix);
-      const shardTints = [0xffffff, this.activeSucroseHex, 0xe0f2fe, this.activeSucroseHex];
+      const tint = (i & 1) === 1 ? this.activeSucroseHex : (i & 3) === 0 ? 0xffffff : 0xe0f2fe;
       this.shardInst.setMatrixAt(live, this.tmpMat);
       const flash = 1.0 + 0.35 * (1.0 - u);
-      this.tmpColor.setHex(shardTints[i & 3]).multiplyScalar(flash);
+      this.tmpColor.setHex(tint).multiplyScalar(flash);
       this.shardInst.setColorAt(live, this.tmpColor);
       live++;
     }

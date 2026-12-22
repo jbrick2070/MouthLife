@@ -103,14 +103,15 @@ export class CockpitSound {
     return true;
   }
 
-  private silenceHumImmediate(now: number): void {
+  /** Fades the hum out within about 0.1 s; `hard` also cuts it at once, so none is left to play after a suspend. */
+  private silenceHum(now: number, hard = true): void {
     if (!this.humGain) {
       this.humActive = false;
       return;
     }
     this.humGain.gain.cancelScheduledValues?.(now);
     this.humGain.gain.setTargetAtTime(0, now, 0.03);
-    this.humGain.gain.value = 0;
+    if (hard) this.humGain.gain.value = 0;
     this.humActive = false;
     this.lastSpeed01 = -1;
     this.lastHumParamTime = -1;
@@ -130,7 +131,7 @@ export class CockpitSound {
     this.live = next;
     if (!next) {
       const now = this.ctx?.currentTime ?? 0;
-      this.silenceHumImmediate(now);
+      this.silenceHum(now);
       this.silenceTickImmediate(now);
     } else if (this.humAllowed && !this.disposed) {
       this.setSpeed(this.lastSpeedMps);
@@ -143,7 +144,7 @@ export class CockpitSound {
     if (next === this.humAllowed) return;
     this.humAllowed = next;
     if (!next) {
-      this.silenceHumImmediate(this.ctx?.currentTime ?? 0);
+      this.silenceHum(this.ctx?.currentTime ?? 0, !this.live || this.ctx?.state !== 'running');
     }
   }
 
@@ -153,14 +154,14 @@ export class CockpitSound {
     this.lastSpeedMps = safeSpeed;
     if (this.disposed || !this.live || !this.humAllowed || this.isSilenced()) {
       if (this.humActive) {
-        this.silenceHumImmediate(this.ctx?.currentTime ?? 0);
+        this.silenceHum(this.ctx?.currentTime ?? 0);
       }
       return;
     }
     if (!this.ensureInit()) return;
     const ctx = this.ctx!;
     if (ctx.state !== 'running') {
-      if (this.humActive) this.silenceHumImmediate(ctx.currentTime);
+      if (this.humActive) this.silenceHum(ctx.currentTime);
       return;
     }
 
@@ -264,7 +265,7 @@ export class CockpitSound {
     this.live = false;
     this.humAllowed = false;
     const now = this.ctx?.currentTime ?? 0;
-    this.silenceHumImmediate(now);
+    this.silenceHum(now);
     this.silenceTickImmediate(now);
     this.teardownNodes();
   }

@@ -10,8 +10,6 @@ public struct ArcadeHudView: View {
     public let toastMessage: String?
     /// The first-city coach's progress (nil when it does not apply): its line replaces the goal.
     public let coach: FirstCityCoach.State?
-    public let liveFps: Int
-    public let showProMotionBadge: Bool
 
     public let onFireFlossSmart: () -> Void
     public let onFireFlossDirection: (Vec2) -> Void
@@ -209,8 +207,6 @@ public struct ArcadeHudView: View {
         snapshot: SessionSnapshot,
         toastMessage: String?,
         coach: FirstCityCoach.State? = nil,
-        liveFps: Int,
-        showProMotionBadge: Bool,
         onFireFlossSmart: @escaping () -> Void,
         onFireFlossDirection: @escaping (Vec2) -> Void,
         onFireRinse: @escaping () -> Void,
@@ -255,8 +251,6 @@ public struct ArcadeHudView: View {
         self.snapshot = snapshot
         self.toastMessage = toastMessage
         self.coach = coach
-        self.liveFps = liveFps
-        self.showProMotionBadge = showProMotionBadge
         self.onFireFlossSmart = onFireFlossSmart
         self.onFireFlossDirection = onFireFlossDirection
         self.onFireRinse = onFireRinse
@@ -655,7 +649,6 @@ public struct ArcadeHudView: View {
             }
             synergyPill
             timerPill
-            fpsBadge
         }
         .modifier(StripBackground())
     }
@@ -978,18 +971,6 @@ public struct ArcadeHudView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(Capsule().fill(MLTheme.cardBg))
-    }
-
-    @ViewBuilder
-    private var fpsBadge: some View {
-        if showProMotionBadge {
-            Text(L10n.t(liveFps >= 95 ? "\(liveFps)Hz" : "\(max(60, liveFps))/120Hz"))
-                .font(.system(size: 10, weight: .heavy, design: .monospaced))
-                .foregroundStyle(MLTheme.mintClean)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(MLTheme.cardBg))
-        }
     }
 
     /// The Duo's mission panel under the map (open like a book): how clean the city is, each

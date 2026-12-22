@@ -321,10 +321,6 @@ export class WorldSession {
     return Math.max(0, this.stephanSipTimer);
   }
 
-  getStephanSipCount(): number {
-    return this.stephanSipCount;
-  }
-
   /** True when the loaded cartridge has tender gingival sulcus margins (World 2). */
   hasSulcusCare(): boolean {
     return Boolean(this.cartridge?.sulcusBands && this.cartridge.sulcusBands.length > 0);

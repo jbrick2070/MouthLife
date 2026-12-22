@@ -934,7 +934,7 @@ export class SoundEngine {
       this.musicRevSend?.gain.setTargetAtTime(0, now, 0.05);
       this.musicDelSend?.gain.setTargetAtTime(0, now, 0.05);
       this.trackBus?.gain.setTargetAtTime(FLOOR, now, 0.05);
-      // a finale song keeps its place (it plays on, silent) and is heard again in step on return
+      // a finale song keeps its place and is heard again in step on return
       this.finaleBus?.gain.setTargetAtTime(FLOOR, now, 0.05);
       this.trackDeck?.sync(track, false);
       this.seq.stop();
@@ -945,7 +945,7 @@ export class SoundEngine {
     const finaleDuck = this.finaleDucked ? (this.finaleVoice || this.finaleTrackSilenced ? FLOOR : FINALE_DUCK_GAIN) : 1;
     const voiceDuck = (this.voiceDucked ? VOICE_DUCK_GAIN : 1) * finaleDuck;
     this.finaleBus?.gain.setTargetAtTime(
-      this.hidden || this.prefs.muted ? FLOOR : Math.max(FLOOR, this.prefs.musicVolume * TRACK_SCALE),
+      this.prefs.muted ? FLOOR : Math.max(FLOOR, this.prefs.musicVolume * TRACK_SCALE),
       now,
       0.08
     );
@@ -1623,7 +1623,6 @@ export class SoundEngine {
     });
   }
 
-  /** Joyful chord fanfare on a win; warm reassuring stabilization cadence otherwise. */
   /**
    * Plays notes from a city finale's score (config/cityFinale.ts) right now. The same score drives
    * the native app's synth, so both editions sound alike.
@@ -1659,6 +1658,7 @@ export class SoundEngine {
     });
   }
 
+  /** Joyful chord fanfare on a win; warm reassuring stabilization cadence otherwise. */
   playMissionEnd(won: boolean): void {
     this.run((o, t) => {
       const { theme } = this.getHarmony();

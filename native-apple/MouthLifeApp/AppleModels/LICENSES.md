@@ -12,9 +12,15 @@ re-baked in Blender with StageForge's `finish_prop.py` and written as USDZ.
 | `sugar.usdz` | Sugar crystal cluster, tinted a little toward each city's sugar colour; 1024 maps | `01a28794-ef2a-7590-9950-596e6883dd05` (same settings) | 3,000 | `8f6eb22ac32c94a30b9625f896fe7474618d21286d5acab861c11049619d77c0` |
 | `colony.usdz` | Restored good-bacteria colony: a mint and pearl crystal flower; 1024 maps | `01a28794-ef29-7244-b619-77f553c87179` (same settings) | 3,000 | `4e8d9cf6b0b8f49d068ae1dd5dcccfcfd5129acce77623e323a28b8774996d75` |
 
+`earth_map.webp` (the globe's map) is made from Natural Earth's 1:110m land, public domain (naturalearthdata.com), by
+`scripts/web-models/buildEarthMap.mjs`; the web edition has the same bytes.
+
 `earth.jpg` (the Earth under Station Aurora's ending, an invented coast) is a picture by Gemini through agy,
 2026-12-18 (allowed for shipped art, owner 2026-12-06); the web edition has the same one as `src/assets/models/earth.webp`.
 
 Full-size Meshy originals and the reference pictures of HYDRA-1 versions 1 to 3 (90 credits in all) and of
 the three stage sprites (30 credits each, 90 in all), all 2026-12-17, are on iDream in
 `C:\tmp\mouthlife-3d\meshy-raw-2026-12-17\` (`hydra1`, `germ`, `sugar`, `colony`) with their checksums.
+
+`teeth/`, `stage/` and `tools/` hold the web edition's own files, byte for byte (`docs/graphics-refresh.md`; a test
+compares them). Their Meshy tasks are listed in `docs/vr-assets.md` (`tooth_*`, `toothbrush`; the same Pro plan).

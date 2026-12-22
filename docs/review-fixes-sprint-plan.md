@@ -35,7 +35,7 @@ The service worker cannot be undone from the page, so it does not share a commit
 Verification after every sprint: `swift test` (with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`),
 `npx vitest run`, the iOS and macOS Release builds, and for sprints touching the web build
 `npm run build && npm run android:sync && cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleDebug`.
-A Sonnet review of each sprint's diff before its commit.
+A Sonnet 5.6 review of each sprint's diff before its commit.
 
 ## Sprint 1: Mac clicks land where the pointer is
 

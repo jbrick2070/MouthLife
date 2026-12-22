@@ -299,10 +299,6 @@ export function languagePrefLabel(lang: LanguagePref): string {
   return COACH_LANGUAGE_INFO[lang]?.nativeName ?? lang;
 }
 
-export function qualityPrefLabel(quality: QualityPref): string {
-  return quality === 'high' ? 'High' : 'Standard';
-}
-
 /** Quality row display value noting that framebuffer picture scale applies on the next VR entry. */
 export function qualityRowLabel(quality: QualityPref): string {
   return quality === 'high' ? 'High (scale next VR)' : 'Standard (scale next VR)';

@@ -457,11 +457,11 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     beforeEach(() => {
       drawnTexts = [];
       (globalThis as unknown as { document: unknown }).document = makeRecordingCanvasEnv(drawnTexts);
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
     });
 
     afterEach(() => {
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
       (globalThis as unknown as { document: unknown }).document = savedDoc;
     });
 
@@ -519,7 +519,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       await pendingLoad;
       expect(delayedTranslator.getLanguage()).toBe('de');
 
-      vrTranslator.installCatalog('de', dePack, 'de');
+      vrTranslator.installCatalog('de', dePack);
       card.showVictory(SAMPLE_VICTORY, 1, 0, null, 1, true);
       worldPanel.paint(model);
       dash.paint(model, gauges);
@@ -528,22 +528,22 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       expect(drawnTexts).toContain('Bereit zum Abflug?');
 
       // Settings, Cities, and Grand Ending HUD also redraw when the pack changes mid-view:
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
       card.showSettings(SAMPLE_ROWS, 0, null);
       drawnTexts.length = 0;
-      vrTranslator.installCatalog('de', dePack, 'de');
+      vrTranslator.installCatalog('de', dePack);
       card.showSettings(SAMPLE_ROWS, 0, null);
       expect(drawnTexts).toContain('Einstellungen');
       expect(drawnTexts).toContain('Spielen');
 
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
       card.showCities(SAMPLE_CITIES, 'All 5 Campaign Cities + Emergency Pulp Rescue', 0, null);
       drawnTexts.length = 0;
-      vrTranslator.installCatalog('de', dePack, 'de');
+      vrTranslator.installCatalog('de', dePack);
       card.showCities(SAMPLE_CITIES, 'All 5 Campaign Cities + Emergency Pulp Rescue', 0, null);
       expect(drawnTexts).toContain('Beliebige Stadt wählen');
 
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
       plaques.updateEndingHud(10, false, 'ride', true, 0, {
         faceAlpha: 0,
         wink: false,
@@ -556,7 +556,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
         creditAlpha: 0,
       });
       drawnTexts.length = 0;
-      vrTranslator.installCatalog('de', dePack, 'de');
+      vrTranslator.installCatalog('de', dePack);
       plaques.updateEndingHud(10, false, 'ride', true, 0, {
         faceAlpha: 0,
         wink: false,
@@ -613,7 +613,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     expect(cityLabel.childNodes[1].nodeType).toBe(1);
   });
 
-  it('passes both i18n-extract --check and --check --set vr, keeps shared strings.en.json unchanged, and validates all 9 VR packs', () => {
+  it('passes both i18n-extract --check and --check --set vr, keeps the two string lists apart, and validates all 9 VR packs', () => {
     const sharedCheck = spawnSync(process.execPath, [join(ROOT, 'scripts/i18n-extract.mjs'), '--check'], {
       encoding: 'utf8',
     });
@@ -626,14 +626,7 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
     expect(vrCheck.stderr).toBe('');
     expect(vrCheck.status).toBe(0);
 
-    // Shared catalogue is byte-for-byte unchanged vs merged upstream master baseline 992085f and disjoint from VR strings.en.json.
-    const baseShared = spawnSync('git', ['show', '992085f:src/i18n/strings.en.json'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-    });
-    expect(baseShared.status).toBe(0);
-    expect(readFileSync(join(ROOT, 'src/i18n/strings.en.json'), 'utf8')).toBe(baseShared.stdout);
-
+    // The shared catalogue (checked against the web and native text above) holds no VR string, and the other way round.
     const sharedSet = new Set(SHARED_EN);
     expect(VR_EN.length).toBeGreaterThan(100);
     expect(new Set(VR_EN).size).toBe(VR_EN.length);

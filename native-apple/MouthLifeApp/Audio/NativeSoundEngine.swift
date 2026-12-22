@@ -1471,7 +1471,7 @@ private final class SunoStreamDeck {
         // is dropped without ever playing.
         if let incoming = opened, activeURL == url, activePlayer == nil {
             activePlayer = incoming
-            // The latest mix wins, in case another sync or updateMix arrived while the file opened.
+            // The latest mix wins, in case another sync arrived while the file opened.
             if !latestMuted && !latestInterrupted && latestGain > 0.0005 {
                 if incoming.play() {
                     incoming.setVolume(latestGain, fadeDuration: 0.85)
@@ -1495,18 +1495,6 @@ private final class SunoStreamDeck {
         if let retryRequest {
             reopenStalledPlayer(retryRequest)
         }
-    }
-
-    func updateMix(targetVolume: Float, muted: Bool, interrupted: Bool) {
-        lock.lock()
-        reapFinishedFadesLocked()
-        let clampedGain = min(1.0, max(0.0, targetVolume))
-        latestGain = clampedGain
-        latestMuted = muted
-        latestInterrupted = interrupted
-        let reopen = applyGainLocked(to: activePlayer, gain: clampedGain, muted: muted, interrupted: interrupted, fadeSec: 0.20)
-        lock.unlock()
-        if let reopen { reopenStalledPlayer(reopen) }
     }
 
     func stopAll() {
@@ -1939,7 +1927,6 @@ public final class NativeSoundEngine {
     public private(set) var isVoiceCoachEnabled: Bool
     public private(set) var coachLanguage: CoachLanguage
     public private(set) var tunedRadioWorldId: String = "world_1"
-    public var onPreferencesChanged: ((Bool, Float, Float) -> Void)?
 
     private let engine = AVAudioEngine()
     private var sourceNode: AVAudioSourceNode?
@@ -1956,7 +1943,6 @@ public final class NativeSoundEngine {
     private let sequencerQueue = DispatchQueue(label: "com.mouthlife.audio.sequencer", qos: .userInteractive)
     private var sequencerTimer: DispatchSourceTimer?
 
-    private var isEngineStarted: Bool = false
     private var isPaused: Bool = false
     private var isInterrupted: Bool = false
     /// The earliest moment (`systemUptime`) the engine may be started again without an urgent
@@ -1977,9 +1963,7 @@ public final class NativeSoundEngine {
     private var radioWorldId: String = "world_1"
     private var hubRadioStation: RadioStation = .city("world_1")
     private var brushRadioStation: RadioStation = .livingClock
-    private var hubGlobeActive: Bool = false
     private var pulpZeroActive: Bool = false
-    private var urgencyActive: Bool = false
     private var acidTensionActive: Bool = false
     private var pacerQuadrant: Int = 0
     private var pacerInFlossBonus: Bool = false
@@ -2171,20 +2155,17 @@ public final class NativeSoundEngine {
         guard configureAudioSessionIfNeeded(), let rate = availableSourceRate(),
               sourceNode != nil || setupAudioGraph(sampleRate: rate),
               availableSourceRate() != nil else {
-            isEngineStarted = false
             engineRetryNotBefore = ProcessInfo.processInfo.systemUptime + Self.engineRetryWaitSec
             crumb("sound: waiting for an available output")
             return
         }
         do {
             try engine.start()
-            isEngineStarted = true
             pushMixStateToKernel()
             let finished = ProcessInfo.processInfo.systemUptime
             engineRetryNotBefore = finished + Self.engineRestartGapSec
             crumb("sound: engine started in \(Int((finished - began) * 1000)) ms")
         } catch {
-            isEngineStarted = false
             let finished = ProcessInfo.processInfo.systemUptime
             engineRetryNotBefore = finished + Self.engineRetryWaitSec
             let e = error as NSError
@@ -2424,11 +2405,9 @@ public final class NativeSoundEngine {
         d.set(musicVolume, forKey: Self.musicVolKey)
         d.set(sfxVolume, forKey: Self.sfxVolKey)
         d.set(AudioDefaults.version, forKey: Self.defaultsVersionKey)
-        onPreferencesChanged?(isMuted, musicVolume, sfxVolume)
     }
 
     private func currentTempoScale() -> Double {
-        if activeTheme.id == .pulp && urgencyActive { return 1.10 }
         if currentMode == .brushAlong && pacerInFlossBonus { return 1.12 }
         return 1.0
     }
@@ -2647,9 +2626,9 @@ public final class NativeSoundEngine {
             if mode != .brushAlong {
                 self.pacerQuadrant = 0
                 self.pacerInFlossBonus = false
+                self.pacerInRinse = false
             }
             if mode != .arcade && mode != .pulpRescue {
-                self.urgencyActive = false
                 self.acidTensionActive = false
             }
             if mode != .cosmicIntro {
@@ -2663,14 +2642,6 @@ public final class NativeSoundEngine {
         sequencerQueue.async { [weak self] in
             guard let self else { return }
             self.currentWorldId = worldId
-            self.refreshActiveTheme()
-        }
-    }
-
-    public func setHubFocus(isGlobe: Bool) {
-        sequencerQueue.async { [weak self] in
-            guard let self else { return }
-            self.hubGlobeActive = isGlobe
             self.refreshActiveTheme()
         }
     }
@@ -2701,14 +2672,8 @@ public final class NativeSoundEngine {
         }
     }
 
-    public func setUrgency(_ active: Bool) {
-        sequencerQueue.async { [weak self] in
-            guard let self, self.urgencyActive != active else { return }
-            self.urgencyActive = active
-            self.pushMixStateToKernel()
-        }
-    }
-
+    /// Dulls the music while an acid sip's clock runs. Set from the live clock with each HUD snapshot
+    /// (it runs out without an event), as on the web.
     public func setAcidTension(_ active: Bool) {
         sequencerQueue.async { [weak self] in
             guard let self, self.acidTensionActive != active else { return }
@@ -2754,7 +2719,7 @@ public final class NativeSoundEngine {
         case .hub:
             if pulpZeroActive { return .hubReady }
             if hubRadioStation == .sanctuary {
-                return hubGlobeActive ? .hubGlobe : .hub
+                return .hub
             }
             return themeForStation(hubRadioStation)
         }
@@ -2970,13 +2935,8 @@ public final class NativeSoundEngine {
         if step < theme.kickPattern.count, theme.kickPattern[step] != "." {
             pushDrum(.kick, vel: 0.65, pan: 0.0, send: 0.0)
         }
-        var hatPlayed = false
         if step < theme.hatPattern.count, theme.hatPattern[step] != "." {
             pushDrum(.hat, vel: 0.35, pan: 0.22, send: 0.03)
-            hatPlayed = true
-        }
-        if urgencyActive && theme.id == .pulp && step % 2 == 0 && !hatPlayed {
-            pushDrum(.hat, vel: 0.32, pan: 0.22, send: 0.03)
         }
     }
 
@@ -3200,20 +3160,12 @@ public final class NativeSoundEngine {
         emitSfxVoice(.bell, midi: harmonicMidi(degree: 2, octaveShift: 48), vel: 0.48, reverb: 0.30)
     }
 
-    /// Capillary Tether-Zip high-velocity magnetic whoosh + harmonic snap.
-    public func playTetherZip() {
-        playFlossSnap(targetsHit: 1, zipped: true, ribbon: true)
-    }
-
     /// Polymer Floss silk twang (+ optional Capillary Tether-Zip whoosh-snap).
-    public func playFlossSnap(targetsHit: Int = 1, zipped: Bool = false, ribbon: Bool = false) {
+    public func playFlossSnap(targetsHit: Int = 1, zipped: Bool = false) {
         guard canPlaySfx() else { return }
         let m = harmonicMidi(degree: targetsHit > 0 ? 3 : 1, octaveShift: 48)
         emitSfxVoice(.pluck, midi: m, vel: 0.72, reverb: 0.24)
         emitSfxVoice(.marimba, midi: m + 7, offsetSec: 0.035, vel: 0.48, reverb: 0.22)
-        if ribbon {
-            emitNoiseSweep(f0: 2400, f1: 1000, durSec: 0.16, peak: 0.07, q: 1.5)
-        }
         if zipped {
             emitNoiseSweep(f0: 1200, f1: 3200, durSec: 0.22, peak: 0.08, q: 1.0)
             emitSfxVoice(.bell, midi: harmonicMidi(degree: 6, octaveShift: 48), offsetSec: 0.095, vel: 0.58, reverb: 0.55)
@@ -3302,10 +3254,6 @@ public final class NativeSoundEngine {
             )
         }
         emitNoiseSweep(f0: 3200, f1: 1800, durSec: 0.10, peak: 0.05, q: 0.75)
-    }
-
-    public func playCrystalShatter() {
-        playSucroseShatter()
     }
 
     /// S. mutans pop & playful jelly bump boing.
@@ -3413,36 +3361,6 @@ public final class NativeSoundEngine {
         for (i, d) in [2, 4, 5, 7].enumerated() {
             emitSfxVoice(.bell, midi: harmonicMidi(degree: d, octaveShift: 60), offsetSec: Double(i) * 0.045, vel: 0.52, pan: (Float(i) - 1.5) * 0.20, reverb: 0.70)
         }
-    }
-
-    /// Spot Quiz correct / incorrect chimes.
-    public func playSpotQuiz(correct: Bool) {
-        if correct {
-            playSpotQuizCorrect()
-        } else {
-            playSpotQuizIncorrect()
-        }
-    }
-
-    public func playSpotQuizCorrect() {
-        guard canPlaySfx() else { return }
-        for (i, d) in [0, 2, 4, 6].enumerated() {
-            emitSfxVoice(
-                .glassHarp,
-                midi: harmonicMidi(degree: d, octaveShift: 60),
-                offsetSec: Double(i) * 0.055,
-                vel: 0.65,
-                pan: (Float(i) - 1.5) * 0.18,
-                reverb: 0.68
-            )
-        }
-    }
-
-    public func playSpotQuizIncorrect() {
-        guard canPlaySfx() else { return }
-        let m = harmonicMidi(degree: 2, octaveShift: 48)
-        emitSfxVoice(.marimba, midi: m, vel: 0.52, pan: -0.10, reverb: 0.25)
-        emitSfxVoice(.marimba, midi: m - 2, offsetSec: 0.11, vel: 0.44, pan: 0.10, reverb: 0.28)
     }
 
     // MARK: - 14-Crown Companion Rubbing, Sink Pacer & Cosmic Cues
@@ -3643,19 +3561,6 @@ public final class NativeSoundEngine {
         }
     }
 
-    public func playMohsSpecimenTone(_ mohsIndex: Int) {
-        guard canPlaySfx() else { return }
-        let degs = [0, 1, 2, 3, 5]
-        let i = min(4, max(0, mohsIndex))
-        let m = harmonicMidi(degree: degs[i], octaveShift: 48)
-        emitSfxVoice(.bell, midi: m, vel: 0.74, reverb: 0.60)
-        if i == 2 {
-            // Special shimmering fifth + octave triad on Hydroxyapatite Enamel 5.0!
-            emitSfxVoice(.glassHarp, midi: m + 7, offsetSec: 0.07, vel: 0.56, pan: -0.20, reverb: 0.68)
-            emitSfxVoice(.glassHarp, midi: m + 12, offsetSec: 0.14, vel: 0.52, pan: 0.20, reverb: 0.72)
-        }
-    }
-
     public func playSurgeReady() {
         guard canPlaySfx() else { return }
         for (i, d) in [0, 2, 4, 7].enumerated() {
@@ -3758,8 +3663,6 @@ public final class NativeSoundEngine {
 
     public func handleGameEvent(_ event: GameEvent) {
         switch event {
-        case let .modeChanged(_, to):
-            setAmbientMode(to)
         case let .actuatorScrub(_, _, _, acidWarn):
             if acidWarn { playAcidWarning() }
         case let .flossSliced(_, _, targetsHit, _, zipped, _):
@@ -3782,13 +3685,13 @@ public final class NativeSoundEngine {
         case .gumTender:
             playGumWarning()
         case .stephanSip:
-            setAcidTension(true)
             playAcidSip()
         case .stephanBuffered:
-            setAcidTension(false)
             playFluorideSurge(buffered: true)
         case .erosionWash:
             playErosionWash()
+        case let .companionUpdated(state):
+            setPulpReadiness(pulpIntegrity: state.pulpIntegrity)
         case .fluorapatiteInfused:
             playFluorapatiteInfuse()
         case .epsDeflected:

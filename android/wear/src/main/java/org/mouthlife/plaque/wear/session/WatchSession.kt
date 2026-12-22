@@ -431,6 +431,18 @@ class WatchSession {
             resumable = r
             return emptyList()
         }
+        // too old to resume, but the brushing itself was over: floss or rinse was cut short. It is
+        // finished and sent as it stood when last saved, not dropped
+        if (!alreadyFinished && (r.stage == WatchRitualStage.FLOSS || r.stage == WatchRitualStage.RINSE)) {
+            r.setPaused(true, savedAt ?: r.brushingEndedAt ?: now)
+            r.end(now)
+            val record = r.record
+            if (record != null) {
+                outbox = outbox + record
+                trimOutbox(now)
+                return listOf(WatchSessionEffect.SaveOutbox(clearCheckpoint = true))
+            }
+        }
         return listOf(WatchSessionEffect.ClearCheckpoint)
     }
 

@@ -57,6 +57,8 @@ const STAGE_FRAG = /* glsl */ `
   precision highp float;
   uniform sampler2D uPicture;
   uniform vec4 uWindowSteps;
+  // The evening haze a far row of buildings stands in: its colour, and how much of it.
+  uniform vec4 uHaze;
   varying vec3 vLocal;
   varying vec3 vWorld;
   varying vec3 vNormal;
@@ -72,15 +74,21 @@ const STAGE_FRAG = /* glsl */ `
     cityCol = mix(cityCol, cityShine, cityGlow * min(1.0, cityOn));
     cityCol += cityShine * cityGlow * max(0.0, cityOn - 1.0);
     ${cityLookGloss('1.0')}
+    cityCol = mix(cityCol, uHaze.rgb, uHaze.a);
     gl_FragColor = vec4(cityCol, 1.0);
     #include <colorspace_fragment>
   }
 `;
 
 /** A stage's models in one district: `windowSteps` holds its four light levels (`skylineStepLevel`). */
-export function createStageCityMaterial(picture: THREE.Texture, windowSteps: THREE.Vector4): THREE.ShaderMaterial {
+export function createStageCityMaterial(
+  picture: THREE.Texture,
+  windowSteps: THREE.Vector4,
+  haze?: { colour: number; share: number }
+): THREE.ShaderMaterial {
+  const tint = new THREE.Color(haze?.colour ?? 0);
   return new THREE.ShaderMaterial({
-    uniforms: { uPicture: { value: picture }, uWindowSteps: { value: windowSteps } },
+    uniforms: { uPicture: { value: picture }, uWindowSteps: { value: windowSteps }, uHaze: { value: new THREE.Vector4(tint.r, tint.g, tint.b, haze?.share ?? 0) } },
     vertexShader: STAGE_VERT,
     fragmentShader: STAGE_FRAG,
     toneMapped: false,

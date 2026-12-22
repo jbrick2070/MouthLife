@@ -13,7 +13,7 @@ import newOrleansUrl from '../../../assets/models/drift/new_orleans.webp?url&no-
 import tokyoUrl from '../../../assets/models/drift/tokyo.webp?url&no-inline';
 import torontoUrl from '../../../assets/models/drift/toronto.webp?url&no-inline';
 import earthUrl from '../../../assets/models/earth.webp?url&no-inline';
-import { loadCityKit } from './cityKits';
+import { loadCityKit, type CityKit } from './cityKits';
 import { skylineModelPlan } from './citySkylineModels';
 import { fetchModelTexture } from './modelFetch';
 
@@ -87,6 +87,14 @@ export function followQuality(bus: EventBus, stageNow: () => number, finishes: (
     const worldIndex = stageNow();
     if (worldIndex >= 0) void preloadCityEnding(worldIndex, finishes(), tier);
   });
+}
+
+/** A city of the grand ending's credits: its models and, for the station, the Earth. Null when it cannot be had. */
+export async function loadCreditsCity(worldIndex: number): Promise<CityKit | null> {
+  const city = FINALE_HOST_IDS[worldIndex];
+  if (!city) return null;
+  const [kit] = await Promise.all([loadCityKit(city), skylineModelPlan(city)?.finaleEarthBox ? load('earth') : null]);
+  return kit;
 }
 
 /** The Earth's picture if it is in memory this very moment, else null. */

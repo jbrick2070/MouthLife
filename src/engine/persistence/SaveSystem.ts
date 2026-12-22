@@ -1535,10 +1535,16 @@ export function isSupersededBy(older: MouthLifeSaveV2, newer: MouthLifeSaveV2): 
   // An earlier copy was saved earlier and has a lower revision: every save and import raises it.
   if (older.saveRevision >= newer.saveRevision || older.lastSavedEpochMs > newer.lastSavedEpochMs) return false;
   if (older.totalBrushStamps > newer.totalBrushStamps) return false;
-  // Treats pay ions too; they leave their times on the tooth (newer keeps the latest 12).
+  // Treats pay ions too; they leave their times on the tooth. Newer keeps the latest 12, and
+  // drops those over an hour old each time its tooth is looked at: one it lacks that was already
+  // that old by its own clock is taken as let go, not new progress. (A treat from another device
+  // looks the same then, and its few ions are missed; refunding a whole wallet would be worse.)
   const newerTreats = newer.companion.recentTreatTimestampsMs;
   const oldestTreatKept = newerTreats.length >= 12 ? Math.min(...newerTreats) : -Infinity;
-  if (older.companion.recentTreatTimestampsMs.some((ts) => ts >= oldestTreatKept && !newerTreats.includes(ts))) {
+  const newerClock = Math.max(newer.lastSavedEpochMs, newer.companion.lastEvaluatedEpochMs);
+  const isNewTreat = (ts: number): boolean =>
+    newerClock - ts < 3_600_000 && ts >= oldestTreatKept && !newerTreats.includes(ts);
+  if (older.companion.recentTreatTimestampsMs.some(isNewTreat)) {
     return false;
   }
   for (const [id, a] of Object.entries(older.worlds)) {

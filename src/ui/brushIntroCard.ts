@@ -117,10 +117,3 @@ export function showBrushIntroCard(opts: BrushIntroCardOptions): void {
   host.querySelector('.brush-intro-back')?.addEventListener('click', back);
   start?.focus();
 }
-
-/** For tests only. */
-export function closeBrushIntroCardForTest(): void {
-  open?.remove();
-  open = null;
-  activeBack = null;
-}

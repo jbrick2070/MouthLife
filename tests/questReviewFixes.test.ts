@@ -506,7 +506,7 @@ describe('review fixes 8, 9 and 11: the launch page (main.ts is checked as text,
 describe('review fix 13: the Victory numbers are grouped as the VR language groups them', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    vrTranslator.installCatalog('en', null, 'en');
+    vrTranslator.installCatalog('en', null);
   });
 
   const LANGUAGES = ['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'] as const;
@@ -572,21 +572,21 @@ describe('review fix 13: the Victory numbers are grouped as the VR language grou
 
   it('formats as each of the ten languages does, and every language code is one the formatter knows', () => {
     for (const lang of LANGUAGES) {
-      vrTranslator.installCatalog(lang, {}, lang);
+      vrTranslator.installCatalog(lang, {});
       expect(Intl.NumberFormat.supportedLocalesOf(lang), lang).toHaveLength(1);
       expect(formatVrNumber(13700), lang).toBe(new Intl.NumberFormat(lang).format(13700));
     }
-    vrTranslator.installCatalog('de', {}, 'de');
+    vrTranslator.installCatalog('de', {});
     expect(formatVrNumber(13700)).toBe('13.700');
-    vrTranslator.installCatalog('fr', {}, 'fr');
+    vrTranslator.installCatalog('fr', {});
     expect(formatVrNumber(13700)).toMatch(/^13\s700$/u);
-    vrTranslator.installCatalog('en', null, 'en');
+    vrTranslator.installCatalog('en', null);
     expect(formatVrNumber(13700)).toBe('13,700');
   });
 
   it('keeps the English grouping if the formatter refuses the language', () => {
     // English first, so the formatter for German is made (and refused) under the spy below.
-    vrTranslator.installCatalog('en', null, 'en');
+    vrTranslator.installCatalog('en', null);
     formatVrNumber(0);
     const Real = Intl.NumberFormat;
     const spy = vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (locales?: unknown) {
@@ -594,20 +594,20 @@ describe('review fix 13: the Victory numbers are grouped as the VR language grou
       return new Real('en-US');
     } as unknown as typeof Intl.NumberFormat);
     try {
-      vrTranslator.installCatalog('de', {}, 'de');
+      vrTranslator.installCatalog('de', {});
       expect(formatVrNumber(13700)).toBe('13,700');
     } finally {
       spy.mockRestore();
       // Leave no refused-language formatter behind for the tests that follow.
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
       formatVrNumber(0);
     }
   });
 
   it('makes one formatter per language, not one per number', () => {
-    vrTranslator.installCatalog('en', null, 'en');
+    vrTranslator.installCatalog('en', null);
     formatVrNumber(0);
-    vrTranslator.installCatalog('de', {}, 'de');
+    vrTranslator.installCatalog('de', {});
     const Real = Intl.NumberFormat;
     let made = 0;
     const spy = vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (locales?: string) {
@@ -617,7 +617,7 @@ describe('review fix 13: the Victory numbers are grouped as the VR language grou
     try {
       for (let n = 0; n < 50; n++) expect(formatVrNumber(13700 + n)).toBe(new Real('de').format(13700 + n));
       expect(made).toBe(1);
-      vrTranslator.installCatalog('en', null, 'en');
+      vrTranslator.installCatalog('en', null);
       expect(formatVrNumber(13700)).toBe('13,700');
       expect(made).toBe(2);
     } finally {
@@ -629,7 +629,7 @@ describe('review fix 13: the Victory numbers are grouped as the VR language grou
     expect(drawnTexts('result')).toContain('13,700');
     expect(drawnTexts('details')).toEqual(expect.arrayContaining(['5,000', '3,500', '2,500', '2,700']));
 
-    vrTranslator.installCatalog('de', {}, 'de');
+    vrTranslator.installCatalog('de', {});
     const result = drawnTexts('result');
     expect(result).toContain('13.700');
     expect(result).not.toContain('13,700');
@@ -642,7 +642,7 @@ describe('review fix 13: the Victory numbers are grouped as the VR language grou
     // The overlay keeps the model it was opened with; the card formats as it draws.
     const openedInEnglish = model();
     expect(openedInEnglish.scoreText).toBe('13,700');
-    vrTranslator.installCatalog('de', {}, 'de');
+    vrTranslator.installCatalog('de', {});
     expect(drawnTexts('result', openedInEnglish)).toContain('13.700');
     // The page's victory bar builds a new model each time it writes (language change included).
     expect(model().scoreText).toBe('13.700');

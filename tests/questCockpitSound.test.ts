@@ -239,6 +239,33 @@ describe('E4: Cockpit sound (engine hum, button tick, and brush bite filter pitc
     expect(humGain.gain.value).toBe(0);
   });
 
+  it('fades the hum when the ride no longer allows it, and cuts it at once when the cab pauses', () => {
+    const contexts = installEnv();
+    const engine = createQuestSoundEngine(memoryStorage(), null);
+    engine.unlockOnGesture();
+    engine.setAppBackgrounded(false);
+    const cockpit = new CockpitSound(engine);
+    const cutsWhen = (quiet: () => void): number => {
+      cockpit.setLive(true);
+      cockpit.setHumAllowed(true);
+      cockpit.setSpeed(CAB_SPEED_MPS.cruise);
+      expect(cockpit.stats().humActive).toBe(true);
+      const cut = vi.spyOn((cockpit as unknown as { humGain: { gain: { value: number } } }).humGain.gain, 'value', 'set');
+      quiet();
+      const cuts = cut.mock.calls.length;
+      cut.mockRestore();
+      expect(cockpit.stats().humActive).toBe(false);
+      return cuts;
+    };
+    expect(cutsWhen(() => cockpit.setHumAllowed(false))).toBe(0);
+    expect(cutsWhen(() => cockpit.setLive(false))).toBe(1);
+    // a fade would wait for the sound to come back, and be heard then
+    expect(cutsWhen(() => {
+      contexts[0].state = 'suspended';
+      cockpit.setHumAllowed(false);
+    })).toBe(1);
+  });
+
   it('plays nothing while paused (setLive(false)), muted, or with effects volume at 0', () => {
     const contexts = installEnv();
     const engine = createQuestSoundEngine(memoryStorage(), null);

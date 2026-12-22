@@ -329,8 +329,9 @@ function pageIsVisible(): boolean {
   }
 }
 
-/** Set while the game is on screen, taken away when it leaves in good order. */
 /**
+ * Set while the game is on screen, taken away when it leaves in good order.
+ *
  * The mark is one key for the whole site, so in a browser with two tabs of the game open, one tab
  * leaving the screen clears it for both, and a tab opening while another shows the game notes a
  * "crash" that was not one. The Android app has a single page, where neither can happen.

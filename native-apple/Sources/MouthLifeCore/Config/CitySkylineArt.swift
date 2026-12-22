@@ -94,11 +94,11 @@ public enum CitySkylineArt {
 
     /// The 3D finale's checksum for each city (see src/config/finale3d.ts and Finale3D.swift).
     public static let expectedFinale3D: [String: Double] = [
-        "toronto": 18097.21,
-        "new_orleans": 17446.221,
-        "tokyo": 16492.358,
-        "accra": 15805.709,
-        "orbit_aurora": 15142.426,
+        "toronto": 19684.497,
+        "new_orleans": 19033.508,
+        "tokyo": 18079.645,
+        "accra": 17392.996,
+        "orbit_aurora": 16729.713,
     ]
 
     static let accra = #"""

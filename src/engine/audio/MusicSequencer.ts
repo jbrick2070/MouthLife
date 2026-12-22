@@ -32,8 +32,8 @@ export interface MusicSequencerOptions {
 export class MusicSequencer {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
-  private lookaheadSec: number;
-  private externalPumpOnly: boolean;
+  private readonly lookaheadSec: number;
+  private readonly externalPumpOnly: boolean;
   private readonly keepBeatAfterStall: boolean;
   private nextTime = 0;
   private gs = 0;
@@ -57,22 +57,6 @@ export class MusicSequencer {
 
   isRunning(): boolean {
     return this.running;
-  }
-
-  /** Switches between internal `setInterval` and external frame-loop pumping (idempotent). */
-  setExternalPump(externalOnly: boolean, lookaheadSec?: number): void {
-    if (lookaheadSec !== undefined && Number.isFinite(lookaheadSec) && lookaheadSec > 0) {
-      this.lookaheadSec = lookaheadSec;
-    }
-    if (this.externalPumpOnly === externalOnly) return;
-    this.externalPumpOnly = externalOnly;
-    if (!this.running) return;
-    if (externalOnly && this.timer !== null) {
-      clearInterval(this.timer);
-      this.timer = null;
-    } else if (!externalOnly && this.timer === null) {
-      this.timer = setInterval(() => this.tick(), SCHEDULER_INTERVAL_MS);
-    }
   }
 
   stepSec(): number {

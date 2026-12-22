@@ -270,7 +270,7 @@ describe('M10: Reduce Motion follows the system, live', () => {
     const emitted: boolean[] = [];
     const fake = {
       reducedMotion: false,
-      setReducedMotion(reduced: boolean) {
+      applyReducedMotion(reduced: boolean) {
         this.reducedMotion = reduced;
         emitted.push(reduced);
       },
@@ -283,6 +283,26 @@ describe('M10: Reduce Motion follows the system, live', () => {
     system.set(false);
     expect(fake.reducedMotion).toBe(false);
     expect(emitted).toEqual([true, false]);
+  });
+
+  it('never stores what the system asked for, and goes back to the saved choice when it stops asking', () => {
+    const system = fakeSystem(false);
+    store('1');
+    const written: string[] = [];
+    const scene = Object.assign(Object.create(SceneManager.prototype), {
+      reducedMotion: false,
+      bus: { emit: () => undefined },
+    }) as unknown as { followSystemReducedMotion(): void; isReducedMotion(): boolean; setReducedMotion(on: boolean): void };
+    const storage = globalThis.localStorage as unknown as { setItem(k: string, v: string): void };
+    storage.setItem = (_k, v) => { written.push(v); };
+    scene.followSystemReducedMotion();
+    system.set(true);
+    expect(scene.isReducedMotion()).toBe(true);
+    system.set(false);
+    expect(scene.isReducedMotion()).toBe(true); // the in-app switch was on
+    expect(written).toEqual([]);
+    scene.setReducedMotion(false);
+    expect(written).toEqual(['0']);
   });
 });
 

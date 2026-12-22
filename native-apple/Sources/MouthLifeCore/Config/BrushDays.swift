@@ -114,8 +114,6 @@ public enum BrushDays {
         slot == .morning ? fullToday < 1 : fullToday < goalPerDay
     }
 
-    /// The reminders to schedule from `now`: each morning and evening for the next days, leaving out
-    /// today's when the time has passed or that brush is already done.
     /// The grown-up's two times in order. Settings lets them be set either way round; the earlier
     /// one is the morning brush and the later one the evening brush, for the reminders and the
     /// Today widget alike (M19).
@@ -123,6 +121,8 @@ public enum BrushDays {
         (min(morning, evening), max(morning, evening))
     }
 
+    /// The reminders to schedule from `now`: each morning and evening for the next days, leaving out
+    /// today's when the time has passed or that brush is already done.
     public static func plan(now: Date, morning: Int, evening: Int, fullToday: Int, days: Int = daysAhead, calendar: Calendar = .current) -> [(at: Date, slot: Slot)] {
         let (morning, evening) = orderedTimes(morning: morning, evening: evening)
         let start = calendar.startOfDay(for: now)

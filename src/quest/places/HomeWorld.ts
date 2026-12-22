@@ -201,7 +201,6 @@ interface HomeCard {
   readonly wM: number;
   readonly hM: number;
   readonly buttons: Array<{ id: HomeButtonId; x0?: number; x1?: number; y0: number; y1: number; label: string }>;
-  lastKey: string;
 }
 
 function makeHomeCard(name: string, wM: number, hM: number, pxW: number, pxH: number, aniso: number): HomeCard {
@@ -225,7 +224,7 @@ function makeHomeCard(name: string, wM: number, hM: number, pxW: number, pxH: nu
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), mat);
   mesh.name = name;
   mesh.renderOrder = 20;
-  return { mesh, canvas, ctx, tex, wM, hM, buttons: [], lastKey: '' };
+  return { mesh, canvas, ctx, tex, wM, hM, buttons: [] };
 }
 
 function makeOwnedMatcap(

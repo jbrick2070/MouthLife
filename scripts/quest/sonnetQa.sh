@@ -1,5 +1,5 @@
 #!/bin/bash
-# An independent, read-only code review by Claude Sonnet of one task (or one sprint) from
+# An independent, read-only code review by Claude Sonnet 5.6 of one task (or one sprint) from
 # docs/vr-sprint-plan.md. The coding agent runs it after each commit and fixes what it finds.
 #
 #   scripts/quest/sonnetQa.sh <task or sprint> <base commit>[..<last commit>] [report file]
@@ -53,7 +53,7 @@ EOF
 # A stock Mac has no timeout command; perl's alarm does the same.
 LIMIT=(perl -e 'alarm shift; exec @ARGV' 1500)
 command -v timeout >/dev/null && LIMIT=(timeout 1500)
-(cd "$COPY/repo" && "${LIMIT[@]}" claude -p --model sonnet --permission-mode dontAsk --strict-mcp-config --no-chrome --no-session-persistence \
+(cd "$COPY/repo" && "${LIMIT[@]}" claude -p --model claude-sonnet-5-6 --permission-mode dontAsk --strict-mcp-config --no-chrome --no-session-persistence \
   --allowedTools "Read,Grep,Glob,Bash(git diff *),Bash(git log *),Bash(git show *),Bash(git status),Bash(git status *),Bash(npx tsc --noEmit),Bash(npx vitest run),Bash(npx vitest run *)" \
   --disallowedTools "Edit,Write,NotebookEdit,WebFetch,WebSearch" \
   <<<"$PROMPT") >"$REPORT" || { echo "the review did not run, or took over 25 minutes; see $REPORT" >&2; exit 2; }

@@ -558,6 +558,7 @@ public enum EnamelShaders {
     public static let enamelSurfaceModifierMSL: String = #"""
     #pragma arguments
     texture2d<float> surfaceMap;
+    texture2d<float> stageFilm;
     float4 worldSizeAndTime;
     float4 headlampVec;
     float4 districtSealAges;
@@ -618,6 +619,7 @@ public enum EnamelShaders {
     float3 worldPos = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 worldNormal = enamelSafeUnit((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
     float3 camPos = scn_frame.inverseViewTransform[3].xyz;
+    constexpr sampler filmSampler(coord::normalized, address::repeat, filter::linear, mip_filter::linear);
 
     float2 worldSize = max(worldSizeAndTime.xy, float2(0.01, 0.01));
     float nowTime = worldSizeAndTime.z;
@@ -663,7 +665,12 @@ public enum EnamelShaders {
     float toothId = (hasCustomMeta && meta.w > 0.025) ? ( floor(meta.w * 20.0 + 0.5) - 1.0 ) : -1.0;
 
     float2 uv = clamp(worldPos.xz / worldSize, float2(0.001, 0.001), float2(0.999, 0.999));
-    float4 surf = surfaceMap.sample(surfSampler, uv);
+    // The arch round the board is for show: the board's plaque, read at its nearest edge, stays off it.
+    bool rim = hasCustomMeta && meta.y < -1.5;
+    // Home and 2-Min Brush: the light and the tints that suit the sculpted teeth. Web twin: `mouth` in
+    // EnamelBiophysicsMaterial.ts.
+    bool mouth = globalSmoothnessOverride >= 0.0;
+    float4 surf = rim ? float4(0.0) : surfaceMap.sample(surfSampler, uv);
 
     float rawPlaque = surf.r;
     float fluorideSeal = max(surf.g, globalFluorideGlow);
@@ -700,7 +707,7 @@ public enum EnamelShaders {
     // biofilm real thickness (lit and shaded edges) and a soft contact shadow on the enamel beside it.
     // Same maths as the web edition (EnamelBiophysicsMaterial.ts) so both look alike.
     float2 plaqueGrad = float2(0.0, 0.0);
-    if (globalSmoothnessOverride < 0.0 && detailTier > 0) {
+    if (!mouth && !rim && detailTier > 0) {
         float2 tap = float2(0.32, 0.32) / worldSize;
         float plaqueXPos = surfaceMap.sample(surfSampler, uv + float2(tap.x, 0.0)).r;
         float plaqueXNeg = surfaceMap.sample(surfSampler, uv - float2(tap.x, 0.0)).r;
@@ -720,6 +727,15 @@ public enum EnamelShaders {
             float2 relief = plaqueUv + V.xz * (n1 - 0.5) * matureBiofilm * 0.17;
             n2 = enamelValueNoise(relief * 9.5 + float2(4.2, 1.9));
         }
+    }
+    // The stage plaque's folds (AppleModels/stage/plaque_film.webp: red and green the tilt, blue the height).
+    // Without the picture a 1 x 1 stands in and the plaque keeps its plain look. Web twin: stageSurface.ts.
+    float filmOn = (!mouth && detailTier > 0 && stageFilm.get_width() > 1) ? plaqueMask : 0.0;
+    float3 film = float3(0.502, 0.502, 0.28);
+    if (filmOn > 0.0) {
+        film = stageFilm.sample(filmSampler, worldPos.xz * 0.4, gradient2d(dfdx(worldPos.xz) * 0.4, dfdy(worldPos.xz) * 0.4)).rgb;
+        n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);
+        n2 = mix(n2, film.b, filmOn);
     }
     float microTex = n1 * 0.65 + n2 * 0.35;
 
@@ -741,6 +757,8 @@ public enum EnamelShaders {
         // Plaque is higher where it is denser, so the surface tilts away from the dense side.
         N = enamelSafeUnit(N - float3(plaqueGrad.x, 0.0, plaqueGrad.y) * 1.7);
     }
+    float filmGround = filmOn * smoothstep(0.45, 0.8, N.y);
+    N = enamelSafeUnit(N + float3(film.r - 0.502, 0.0, 0.502 - film.g) * 2.4 * filmGround);
     _surface.normal = enamelSafeUnit((scn_frame.viewTransform * float4(N, 0.0)).xyz);
 
     // A dive's sun sits low on the far side of the tooth, where the stage's dusk sky glows, so the
@@ -764,14 +782,19 @@ public enum EnamelShaders {
 
     // Translucent warm ivory-pearl enamel + rich cervical dentin subsurface warmth
     float3 cleanEnamel = enamelBaseColor * (0.34 + 0.56 * wrapDiff + fillDiff * 0.72);
+    // The cleaned ground fills the screen: kept under white, so its shape still shows.
+    if (!mouth && !rim) { cleanEnamel *= mix(float3(1.0), float3(0.80, 0.81, 0.83), smoothstep(0.45, 0.8, N.y)); }
+    if (mouth) { cleanEnamel = enamelBaseColor * float3(1.16, 1.11, 1.02) * (0.46 + 0.58 * wrapDiff + fillDiff * 0.80); }
     float cervical = 1.0 - smoothstep(0.04, 0.46, hFrac);
-    float3 dentinWarm = float3(0.94, 0.62, 0.30);
-    cleanEnamel = mix(cleanEnamel, cleanEnamel * dentinWarm, cervical * 0.62);
+    float3 dentinWarm = mouth ? float3(1.0, 0.82, 0.58) : float3(0.94, 0.62, 0.30);
+    cleanEnamel = mix(cleanEnamel, cleanEnamel * dentinWarm, cervical * (mouth ? 0.34 : 0.62));
 
     // Opalescent incisal/cusp bluish rim translucency & mamelon lobes
     float mamelonWave = 0.5 + 0.5 * sin(worldPos.x * 3.4 + worldPos.z * 0.9);
     float incisalStart = 0.56 + 0.10 * mamelonWave;
     float incisal = smoothstep(incisalStart, 0.96, hFrac);
+    // A sculpted tooth is clear only along its biting edge: a molar's flat top is solid enamel.
+    if (mouth) { incisal *= 0.42 * (1.0 - 0.85 * smoothstep(0.25, 0.75, abs(N.y))); }
     float backScatter = pow(clamp(dot(-L1, V) * 0.5 + 0.5, 0.0, 1.0), 2.0);
     float3 opalBlue = cleanEnamel * float3(0.55, 0.72, 0.94)
                     + float3(0.04, 0.11, 0.22) * (0.45 + fresnel * 1.6)
@@ -779,20 +802,20 @@ public enum EnamelShaders {
     // On the stage the flat tooth tops count as "incisal", which made cleared enamel look like frosted glass.
     float stageSolid = diveLook ? \#(stageSolidEnamel) : 0.0;
     cleanEnamel = mix(cleanEnamel, opalBlue, incisal * (0.58 + 0.32 * fresnel) * cleanFactor * (1.0 - 0.8 * stageSolid));
-    cleanEnamel += float3(0.06, 0.14, 0.22) * fresnel * (1.0 - plaqueMask) * (1.0 + audioMid * 0.24) * (1.0 - 0.55 * stageSolid);
+    cleanEnamel += float3(0.06, 0.14, 0.22) * fresnel * (1.0 - plaqueMask) * (1.0 + audioMid * 0.24) * (1.0 - 0.55 * stageSolid) * (mouth ? 0.6 : 1.0);
 
     // Hunter-Schreger & perikymata horizontal micro-ridges subtle optical banding
-    cleanEnamel *= 1.0 - (0.036 * perikymataWave + 0.022 * (0.5 + 0.5 * hunterSchreger)) * perikFade * cleanFactor;
+    cleanEnamel *= 1.0 - (0.036 * perikymataWave + 0.022 * (0.5 + 0.5 * hunterSchreger)) * perikFade * cleanFactor * (mouth ? 0.35 : 1.0);
 
     // Thin incisal edge bluish-opal translucency + warm cervical neck dentin glow
-    float tip = smoothstep(0.76, 0.98, hFrac);
+    float tip = smoothstep(0.76, 0.98, hFrac) * (mouth ? 0.4 : 1.0);
     cleanEnamel = mix(
         cleanEnamel,
         cleanEnamel * float3(0.72, 0.84, 0.98) + float3(0.02, 0.05, 0.11) * (0.4 + fresnel * 1.4),
         tip * 0.34 * cleanFactor * (1.0 - 0.85 * stageSolid)
     );
     float neckGlow = 1.0 - smoothstep(0.14, 0.34, hFrac);
-    cleanEnamel += float3(0.11, 0.05, 0.01) * neckGlow * (0.35 + 0.55 * backScatter) * cleanFactor;
+    cleanEnamel += float3(0.11, 0.05, 0.01) * neckGlow * (0.35 + 0.55 * backScatter) * cleanFactor * (mouth ? 0.4 : 1.0);
     // Solid pearl: a touch brighter and warmer, with firmer light-and-shade, so the cleaned part reads as hard enamel.
     cleanEnamel = mix(cleanEnamel, cleanEnamel * float3(1.10, 1.07, 1.02) * (0.86 + 0.20 * wrapDiff) + float3(0.025, 0.022, 0.016), stageSolid * cleanFactor);
 
@@ -801,7 +824,7 @@ public enum EnamelShaders {
     if (fluorideSeal > 0.05) {
         float hexShimmer = 0.5 + 0.5 * sin(worldPos.x * 5.2 + worldPos.z * 5.2 + motionTime * 2.1);
         float audioSealLift = 1.0 + audioHigh * 0.42 + audioBass * 0.18;
-        float3 faGlow = float3(0.08, 0.42, 0.38) * fluorideSeal * (0.40 + 0.65 * fresnel) * (0.72 + 0.28 * hexShimmer) * audioSealLift;
+        float3 faGlow = float3(0.08, 0.42, 0.38) * fluorideSeal * (0.40 + 0.65 * fresnel) * (0.72 + 0.28 * hexShimmer) * audioSealLift * (mouth ? 0.35 : 1.0);
         cleanEnamel += faGlow * 0.65;
         emissionGlow += faGlow * 0.45;
     }
@@ -818,6 +841,8 @@ public enum EnamelShaders {
         plaqueLit += bioSheen * (0.16 + 0.72 * fresnel) * matureBiofilm;
     }
 
+    // The folds catch the light, and their hollows sit darker.
+    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;
     float3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);
     // Contact shadow on clean enamel right beside a plaque edge, and a darker foot under thick biofilm.
     baseColor *= 1.0 - plaqueEdge * (0.26 * (1.0 - plaqueMask) + 0.12 * matureBiofilm);
@@ -890,7 +915,7 @@ public enum EnamelShaders {
         float sparkle = smoothstep(0.84 - audioHigh * 0.05, 0.97, prism)
                       * (0.55 + 0.45 * sin(motionTime * 3.2 + prism * 23.0))
                       * (1.0 + audioHigh * 1.15);
-        emissionGlow += float3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * 0.14 + sparkle * (0.10 + glint * 0.75));
+        emissionGlow += float3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * (mouth ? 0.03 : 0.14) + sparkle * (0.10 + glint * 0.75));
     }
 
     // Active Sonic Foam sparkling cyan-white bubble ring around probe + recent scrub foam trail
@@ -949,7 +974,9 @@ public enum EnamelShaders {
     float recess = 1.0 - smoothstep(0.08, 0.56, hFrac);
     float side = 1.0 - smoothstep(0.05, 0.78, N.y);
     float ao = pow(vertAo, 1.45) * (1.0 - 0.36 * recess * side);
-    baseColor = enamelAttenuateOral(baseColor * ao, worldPos, camPos, depthCueVec.xy);
+    // The mouth's back teeth keep more of their colour in the far haze.
+    float3 shaded = baseColor * ao;
+    baseColor = mix(enamelAttenuateOral(shaded, worldPos, camPos, depthCueVec.xy), shaded, mouth ? 0.55 : 0.0);
 
     // Disclosing Dye Scan expanding ring (#ff2ea8 vivid magenta glow on R > 0.10 plaque + violet thick biofilm)
     if (discloseWave.w > 0.001) {
@@ -1052,8 +1079,8 @@ public enum EnamelShaders {
             float grooveLift = audioBass * 0.55 + audioMid * 0.30;
             float quadRim = pow(max(1.0 - NdotV, 0.0), 1.45);
             float3 quadCyan = mix(float3(0.08, 0.84, 0.96), float3(0.98, 0.84, 0.32), preEchoStrength * 0.45);
-            baseColor = mix(baseColor, mix(baseColor, quadCyan, (0.24 + 0.28 * quadRim) * surfFocus), 0.82);
-            emissionGlow += quadCyan * surfFocus * (0.20 + 0.18 * coachPulse + 0.20 * grooveLift + 0.28 * quadRim);
+            baseColor = mix(baseColor, mix(baseColor, quadCyan, (0.10 + 0.20 * quadRim) * surfFocus), 0.82);
+            emissionGlow += quadCyan * surfFocus * 0.42 * (0.20 + 0.18 * coachPulse + 0.20 * grooveLift + 0.28 * quadRim);
         } else if (activeSurfaceIdx <= -2) {
             // Purple Total Care Fluoride Rinse Bonus: sloshing Royal Amethyst liquid wave + live Gyro tilt meniscus + Fluorapatite seal!
             float sealProg = clamp(preEchoStrength, 0.0, 1.0);
@@ -1084,7 +1111,7 @@ public enum EnamelShaders {
             emissionGlow += float3(0.16, 0.76, 0.82) * (0.09 + 0.20 * crystalRim + audioHigh * 0.08);
         } else {
             // Upcoming Frosted Enamel (+ 0.85s pre-echo warm pulse right before switching quadrants!)
-            baseColor = mix(baseColor * 0.35, float3(0.16, 0.22, 0.28), 0.28);
+            baseColor = mix(baseColor * float3(0.60, 0.64, 0.70), float3(0.16, 0.22, 0.28), 0.18);
             emissionGlow *= 0.20;
             if (upcomingQuadrant == vertQuad && preEchoStrength > 0.01) {
                 float prePulse = 0.65 + 0.35 * sin(motionTime * 12.0);
@@ -1102,8 +1129,8 @@ public enum EnamelShaders {
         float3 mint = float3(0.16, 0.96, 0.78);
         float3 gold = float3(1.0, 0.84, 0.28);
         float3 selected = mix(mint, gold, smoothstep(0.05, 0.62, rim + (1.0 - hFrac) * 0.25));
-        baseColor = mix(baseColor, selected, strength * (0.62 + 0.34 * rim));
-        emissionGlow += selected * strength * (0.42 + 0.44 * rim);
+        baseColor = mix(baseColor, selected, strength * (0.26 + 0.50 * rim));
+        emissionGlow += selected * strength * (0.14 + 0.52 * rim);
     }
 
     // Dynamic PBR roughness: 0.06 mirror-glass when clean/sealed -> 0.85 chalky matte plaque when dirty!
@@ -1278,6 +1305,7 @@ public enum EnamelShaders {
     public static let earthSurfaceModifierMSL: String = #"""
     #pragma arguments
     float4 earthTimeAndSun;
+    texture2d<float> earthMap;
 
     #pragma declaration
     float earthHash3(float3 p) {
@@ -1327,29 +1355,46 @@ public enum EnamelShaders {
     float3 sunDir = normalize(float3(0.55, 0.42, 0.72));
 
     float lat = abs(localNormal.y);
-    float cont = earthFbm(localNormal * 2.65 + float3(1.2, -0.4, 0.8));
     float detail = earthNoise3(localNormal * 8.5);
-    float landMask = smoothstep(0.49, 0.54, cont + detail * 0.08 - lat * 0.05);
-
-    // Bathymetry: deep abyssal ocean -> shallow turquoise continental shelves
     float3 deepOcean = float3(0.03, 0.16, 0.36);
     float3 shallowSea = float3(0.06, 0.38, 0.56);
-    float3 ocean = mix(deepOcean, shallowSea, smoothstep(0.36, 0.50, cont));
-
-    // Continents: lush emerald biomes -> golden-ochre highlands & deserts
     float3 lushLand = float3(0.14, 0.46, 0.28);
     float3 aridLand = float3(0.62, 0.52, 0.34);
-    float3 land = mix(lushLand, aridLand, smoothstep(0.55, 0.78, cont + detail * 0.15));
-
-    float3 albedo = mix(ocean, land, landMask);
-
-    // Polar ice caps (cool slate-blue ice rather than blinding white)
-    float ice = smoothstep(0.80, 0.92, lat + detail * 0.05);
+    float landMask;
+    float shelf;
+    float dry;
+    float ice;
+    bool mapped = earthMap.get_width() > 1;
+    if (mapped) {
+        // The world map (scripts/web-models/buildEarthMap.mjs): red the coast, green ice, blue dry land.
+        // Longitude and latitude as latLonToUnitSIMD3 places the pins.
+        constexpr sampler mapSampler(filter::linear, s_address::repeat, t_address::clamp_to_edge);
+        float2 at = float2(atan2(-localNormal.z, localNormal.x) / 6.2831853 + 0.5, acos(clamp(localNormal.y, -1.0, 1.0)) / 3.1415927);
+        float3 map = earthMap.sample(mapSampler, at, level(0.0)).rgb;
+        float coast = map.r - 0.5;
+        float soft = clamp(fwidth(coast), 0.008, 0.04);
+        landMask = smoothstep(-soft, soft, coast);
+        shelf = smoothstep(-0.42, 0.0, coast + (detail - 0.5) * 0.16);
+        float broken = earthNoise3(localNormal * 21.0);
+        dry = smoothstep(0.22, 0.72, map.b + (detail - 0.5) * 0.3 + (broken - 0.5) * 0.22);
+        ice = smoothstep(0.36, 0.62, map.g + (broken - 0.5) * 0.22);
+        // Rain forest deep green, the far north a paler, greyer green; hills and woods in soft patches.
+        lushLand = mix(float3(0.10, 0.42, 0.22), float3(0.33, 0.46, 0.34), smoothstep(0.55, 0.92, lat)) * (0.84 + 0.34 * broken);
+        aridLand = float3(0.78, 0.63, 0.40) * (0.88 + 0.24 * broken);
+    } else {
+        float cont = earthFbm(localNormal * 2.65 + float3(1.2, -0.4, 0.8));
+        landMask = smoothstep(0.49, 0.54, cont + detail * 0.08 - lat * 0.05);
+        shelf = smoothstep(0.36, 0.50, cont);
+        dry = smoothstep(0.55, 0.78, cont + detail * 0.15);
+        ice = smoothstep(0.80, 0.92, lat + detail * 0.05);
+    }
+    float3 albedo = mix(mix(deepOcean, shallowSea, shelf), mix(lushLand, aridLand, dry), landMask);
+    // Cool slate-blue ice rather than blinding white
     albedo = mix(albedo, float3(0.58, 0.72, 0.86), ice * 0.75);
 
     // Swirling orbital cloud wisps
     float clouds = smoothstep(0.56, 0.78, earthFbm(localNormal * 3.8 + float3(t * 0.015, 0.0, -t * 0.01)));
-    albedo = mix(albedo, float3(0.76, 0.86, 0.96), clouds * 0.38);
+    albedo = mix(albedo, float3(0.76, 0.86, 0.96), clouds * (mapped ? 0.26 : 0.38));
 
     float3 V = normalize(camPos - worldPos);
     float NdotL = dot(worldNormal, sunDir);
@@ -1380,7 +1425,7 @@ public enum EnamelShaders {
     lit += float3(1.0, 0.52, 0.28) * terminator * rim * 0.45;
 
     // Calm atmospheric orbital exposure so Earth sits richly in deep space without overpowering foreground enamel
-    float3 calmEarth = (lit * 0.56) / (1.0 + lit * 0.42);
+    float3 calmEarth = (lit * (mapped ? 1.0 : 0.56)) / (1.0 + lit * 0.42);
     float3 linearLit = pow(max(calmEarth, float3(0.0)), float3(2.15));
     _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
     _surface.emission = float4(linearLit, 1.0);
@@ -1447,6 +1492,7 @@ public enum EnamelShaders {
         ]
 
         mat.setValue(surfaceUploader.materialProperty, forKey: "surfaceMap")
+        mat.setValue(ToothModelLibrary.stageFilm(), forKey: "stageFilm")
 
         let detail: Float = {
             switch qualityTier {
@@ -1584,6 +1630,7 @@ public enum EnamelShaders {
         mat.diffuse.contents = PlatformColor.black
         mat.isDoubleSided = false
         mat.shaderModifiers = [.surface: earthSurfaceModifierMSL]
+        mat.setValue(ToothModelLibrary.earthMap(), forKey: "earthMap")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(0, 0, 0, 0)), forKey: "earthTimeAndSun")
         return mat
     }

@@ -1442,6 +1442,7 @@ export class BrushAlongOverlay implements OverlayView {
       this.voice.setLanguage(value);
       this.lastLiveText = '';
       this.render();
+      this.$<HTMLElement>('#sel-pacer-lang')?.focus({ preventScroll: true });
       this.speakCurrentCue();
     });
 
@@ -1463,6 +1464,7 @@ export class BrushAlongOverlay implements OverlayView {
         this.flossToolStyle = style;
         writePref(FLOSS_STYLE_KEY, style);
         this.render();
+        this.$<HTMLElement>(`[data-floss="${chip.dataset.floss}"]`)?.focus({ preventScroll: true });
       });
     });
     this.container.querySelectorAll<HTMLButtonElement>('[data-rinse]').forEach((chip) => {
@@ -1474,6 +1476,7 @@ export class BrushAlongOverlay implements OverlayView {
         notifyPacerPrefsChanged();
         this.clock.setPacerMouthwashDurationSec(mouthwashDurationSec(style));
         this.render();
+        this.$<HTMLElement>(`[data-rinse="${chip.dataset.rinse}"]`)?.focus({ preventScroll: true });
       });
     });
 

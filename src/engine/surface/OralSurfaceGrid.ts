@@ -437,10 +437,6 @@ export class OralSurfaceGrid {
     return (this.flags[gz * this.gridW + gx] & CellFlag.FLUORIDE_SEALED) !== 0;
   }
 
-  getEpsArmorCount(): number {
-    return this.activeEpsCells;
-  }
-
   getInitialEpsArmorCount(): number {
     return this.initialEpsCells;
   }

@@ -14,12 +14,12 @@ Check first:
 - If docs/vr-build-log.md already has "step" entries from version 7, carry on after the last one, as 16.12 says.
 - No other agent is working in this folder. The one in .claude/worktrees/apple-models is not yours: leave it alone.
 - Use PLAYWRIGHT_DIR=/Users/jab/stageforge-agents in every shell.
-- These answer: claude -p --model sonnet 'Reply with only: ready' </dev/null ; codex exec -s read-only -m gpt-6.3-astra 'Reply with only: ready' </dev/null ; ssh jeffr@10.55.0.1 "curl -s http://127.0.0.1:8199/queue". If one does not, tell me in your first reply and carry on.
+- These answer: claude -p --model claude-sonnet-5-6 'Reply with only: ready' </dev/null ; codex exec -s read-only -m gpt-6.3-astra 'Reply with only: ready' </dev/null ; ssh jeffr@10.55.0.1 "curl -s http://127.0.0.1:8199/queue". If one does not, tell me in your first reply and carry on.
 
 Read AGENTS.md, then sections 1 to 3 and all of 16 of the plan, then docs/vr-patches/APPLY-V7.md and NOTE-models.md. Read each task in sections 11 to 13 when you get to it. Where they differ, section 16 wins.
 
 Who does what:
-- You write the code, run the checks and make the commits. Sonnet reviews every task and batch with scripts/quest/sonnetQa.sh. Codex Astra 6.3 reviews the whole repo once, in step 9.
+- You write the code, run the checks and make the commits. Sonnet 5.6 reviews every task and batch with scripts/quest/sonnetQa.sh. Codex Astra 6.3 reviews the whole repo once, in step 9.
 - You may make Meshy models with its script, as NOTE-models.md says, down to 150 credits. Never buy any. Never open the key.
 - You may push once: at the very end, to origin master, after "GATE PASS: final"; 16.10 says which two files may still change after it. I approve that push. It puts the website live. If the website's own checks then fail, you may push one repair after the final gate has passed again. No other push, no force, no rebase, no --no-verify. Send nothing to any store.
 

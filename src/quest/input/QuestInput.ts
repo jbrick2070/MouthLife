@@ -64,7 +64,6 @@ export const SETTINGS_HOLD_SEC = 0.65;
 export const PAUSE_HOLD_SEC = SETTINGS_HOLD_SEC;
 /** Maximum left thumbstick tilt allowed while holding the left stick click to open Pause (prevents misfires while driving). */
 export const SETTINGS_HOLD_MAX_TILT = 0.2;
-export const PAUSE_HOLD_MAX_TILT = SETTINGS_HOLD_MAX_TILT;
 
 export type View = 'cab' | 'table';
 
@@ -241,10 +240,6 @@ export class QuestInput {
   private paused = false;
   readonly drive: DriveSettings = { base: 'cruise', metresPerUnit: CAB_METRES_PER_UNIT };
 
-  get currentFullSpeedMode(): FullSpeedPref {
-    return this.fullSpeedMode;
-  }
-
   /** Sets whether Full speed requires holding grip/Shift (`'hold'`) or toggles on press (`'toggle'`). */
   setFullSpeedMode(mode: FullSpeedPref): void {
     if (mode === this.fullSpeedMode) return;
@@ -260,10 +255,6 @@ export class QuestInput {
 
   get isPaused(): boolean {
     return this.paused;
-  }
-
-  get currentView(): View {
-    return this.view;
   }
 
   /** Scrub is held this frame. */
@@ -299,11 +290,6 @@ export class QuestInput {
   /** The start and stop ramp (0 at rest, 1 at speed). */
   get rampLevel(): number {
     return this.ramp.level;
-  }
-
-  /** Q3c.3: whether HYDRA-1 is currently inside a tight-space cap zone. */
-  get isTightSpace(): boolean {
-    return this.tightSpace;
   }
 
   /** Q3c.3: tight-space cap transition level (0 = Full uncapped, 1 = capped at Cruise). */

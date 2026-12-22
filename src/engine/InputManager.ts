@@ -878,13 +878,13 @@ export class InputManager {
    * thumb landed, and scrubbing for as long as it is held, even resting still in the middle.
    */
   setVirtualStick(moveX: number, moveZ: number, held: boolean): void {
-    if (held) this.onUserGesture?.();
+    // the press is the gesture; the moves after it need not set the whole sound mix again
+    if (held && !this.virtualScrubHeld) this.onUserGesture?.();
     this.virtualMoveX = moveX;
     this.virtualMoveZ = moveZ;
     this.virtualScrubHeld = held;
   }
 
-  /** The screen has been touched since the page opened (the thumbstick then appears there too). */
   hasSeenKeyboard(): boolean {
     return this.keyboardSeen;
   }
@@ -899,6 +899,7 @@ export class InputManager {
     return mode === 'ARCADE' || mode === 'PULP_RESCUE';
   }
 
+  /** The screen has been touched since the page opened (the thumbstick then appears there too). */
   hasSeenTouch(): boolean {
     return this.touchSeen;
   }
@@ -1157,7 +1158,7 @@ export class InputManager {
     return { lastGameplayFromPad: this.lastGameplayInputKind === 'pad', lastMoveWasArrow: this.lastMoveWasArrow, lastPointerMs: this.lastPointerMs, nowMs: now };
   }
 
-    /** The connected controller's `Gamepad.id` and mapping, or null. */
+  /** The connected controller's `Gamepad.id` and mapping, or null. */
   getGamepadInfo(): { id: string; mapping: string } | null {
     return this.rawPadState.connected ? this.gamepad.ownerInfo() : null;
   }

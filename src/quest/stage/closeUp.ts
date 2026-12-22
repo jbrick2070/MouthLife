@@ -167,8 +167,6 @@ export const TUFT_FEEDBACK_VERT_PATCH = [
   },
 ] as const;
 
-type ShaderLike = { vertexShader: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> };
-
 /** The private batches this pass reads (EntityBatchRenderer keeps them private; a cast reaches them). */
 interface EntityInternals {
   bristleTuftInst: THREE.InstancedMesh;
@@ -1209,11 +1207,6 @@ export class CabCloseUp {
     this.domeMat.dispose();
     this.domes.dispose();
   }
-}
-
-/** For the anchor guard: each patched lit shader has the anchor once. */
-export function nearFadeAnchorCount(material: ShaderLike): number {
-  return occurrences(material.fragmentShader, NEAR_FADE_PATCH[0].anchor);
 }
 
 /** G4.2 anchor guard: tuft feedback vertex anchors appear exactly once on unpatched LIT_PROP_VERT. */

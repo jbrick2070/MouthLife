@@ -17,7 +17,7 @@ nobody has built or run anything the code notes describe: they come from reading
 **Goal.** A world-class Quest app. A player of about 10 or older on a **Quest 3S** is comfortable, finds the
 controls easy, loves the cleaning, can read everything, and wants to show it to a friend.
 
-**How it is built.** One coding run, all sprints, A to J. Claude Sonnet reviews every task. Nothing waits for a
+**How it is built.** One coding run, all sprints, A to J. Claude Sonnet 5.6 reviews every task. Nothing waits for a
 headset: the owner tests on a Quest 3S once everything is coded (section 14).
 
 ## 1. Rules for every task
@@ -75,7 +75,7 @@ headset: the owner tests on a Quest 3S once everything is coded (section 14).
    - The task's browser checks from **Browser checks by task** (below), one after another:
      `node scripts/quest/smoke.mjs --only <group>`. They need `PLAYWRIGHT_DIR`, a folder with Playwright installed; the
      start message names it. A task with "none" runs no browser check here.
-   - Sonnet's review: `scripts/quest/sonnetQa.sh <task> <commit before the task>`. It is read-only and prints
+   - Sonnet 5.6's review: `scripts/quest/sonnetQa.sh <task> <commit before the task>`. It is read-only and prints
      findings and a verdict. Exit 0 is a pass, 1 is a fail, 2 means the review did not finish.
 
    Edit no file and make no commit while either runs. A browser check that failed while the review was running is

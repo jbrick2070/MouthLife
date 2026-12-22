@@ -10,7 +10,7 @@ import {
   hingeUpperPitchDegrees,
   type HingeMouthPose,
 } from '../../config/duoSplit';
-import { readCanvasViewport, rectOverlapsCanvas } from '../canvasViewport';
+import { readCanvasViewport, rectOverlapsCanvas, type CanvasViewport } from '../canvasViewport';
 import * as THREE from 'three';
 import { LOSS_NOTICE_MS, shaderLog, skipShaderLogs } from './shaderLogs';
 import {
@@ -35,14 +35,15 @@ import {
   buildCompanionArchGroup,
   COMPANION_ARCH_ORIGIN,
   type CompanionArchBuild,
-  type CompanionToothFrame,
 } from './CartridgeMeshBuilder';
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
 import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from './EntityBatchRenderer';
 import { GlowPass } from './GlowPass';
+import type { ToothModels } from './models/mouthTeeth';
+import { loadToothModels } from './models/mouthTeethFiles';
 import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
-import { createStageSurface, shadowsInView } from './stageSurface';
+import { createStageSurface, loadStageFilm, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
@@ -153,10 +154,10 @@ export function cameraGlide01(
  */
 const ARRIVAL_SIDE_COLUMN_DOLLY = 21 / 16.5;
 
-/** Where the camera stands and looks from the target `pose`, backed off `dolly` times along the same line. */
 /** Home upright: how far down the teeth go to make room for the Earth over them, in picture heights. */
 const HOME_EARTH_SHIFT = 0.07;
 
+/** Where the camera stands and looks from the target `pose`, backed off `dolly` times along the same line. */
 function dollyPose(pose: CameraPose, dolly: number, outPos: THREE.Vector3, outLook: THREE.Vector3): void {
   outLook.set(pose.look.x, pose.look.y, pose.look.z);
   outPos.set(
@@ -200,6 +201,8 @@ export class SceneManager {
   private spriteModels: Promise<void> | null = null;
 
   private companionArch!: CompanionArchBuild;
+  /** The stage's light copies of the teeth; null until they are here. */
+  private stageTeeth: ToothModels | null = null;
   private readonly glow = new GlowPass();
   /**
    * Whether a touch screen is the main way in (phones, tablets): the stage skips the glow there.
@@ -233,6 +236,8 @@ export class SceneManager {
   private baseFov = CAMERA_BASE_FOV_DEG;
   private fovDirty = false;
   private reducedMotion = SceneManager.readInitialReducedMotion();
+  private readonly labelViewportRect: CanvasViewport = { left: 0, top: 0, width: 1, height: 1 };
+  private labelViewportFresh = false;
   /** The city camera's zoom the player chose (the HUD's 1x/2x button, kept on this device), and the zoom drawn, easing toward it. */
   private stageZoomChoice = readStageZoom();
   private stageZoomShown = this.stageZoomChoice;
@@ -323,12 +328,15 @@ export class SceneManager {
    * Follows the system's Reduce Motion while the game runs, as the native app does
    * (RootContentView): switching it on (or off) applies at once, to the skyline, the finale and
    * everything else that reads `isReducedMotion()`. The in-app switch can still change it after.
+   * The system's setting is only applied, never stored: only the switch writes the saved choice, so
+   * switching the system's off again goes back to what the player chose.
    */
   private followSystemReducedMotion(): void {
     const mq = systemReducedMotionQuery();
     if (!mq) return;
     const onChange = (e: { matches: boolean }): void => {
-      if (e.matches !== this.reducedMotion) this.setReducedMotion(e.matches);
+      const next = e.matches || SceneManager.readSavedReducedMotion();
+      if (next !== this.reducedMotion) this.applyReducedMotion(next);
     };
     if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange);
     else mq.addListener?.(onChange);
@@ -345,7 +353,11 @@ export class SceneManager {
    * last time, as native's RootContentView does), otherwise the in-app switch's saved choice.
    */
   static readInitialReducedMotion(): boolean {
-    if (systemReducedMotionQuery()?.matches) return true;
+    return Boolean(systemReducedMotionQuery()?.matches) || SceneManager.readSavedReducedMotion();
+  }
+
+  /** The in-app switch's own saved choice. */
+  private static readSavedReducedMotion(): boolean {
     try {
       const saved =
         typeof localStorage !== 'undefined' ? localStorage.getItem('mouthlife.reduceMotion') : null;
@@ -358,11 +370,6 @@ export class SceneManager {
 
   isReducedMotion(): boolean {
     return this.reducedMotion;
-  }
-
-  /** The city camera's zoom the player chose (1 or 2). */
-  getStageZoom(): number {
-    return this.stageZoomChoice;
   }
 
   /**
@@ -378,20 +385,25 @@ export class SceneManager {
     }
   }
 
+  /** The in-app switch: applies the choice and keeps it on this device. */
   setReducedMotion(reduced: boolean): void {
-    this.reducedMotion = reduced;
-    this.syncReducedMotionClass();
-    if (reduced) {
-      this.trauma = 0;
-      this.fovPunch = 0;
-      this.fovDirty = true;
-    }
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('mouthlife.reduceMotion', reduced ? '1' : '0');
       }
     } catch {
       // ignore storage errors
+    }
+    this.applyReducedMotion(reduced);
+  }
+
+  private applyReducedMotion(reduced: boolean): void {
+    this.reducedMotion = reduced;
+    this.syncReducedMotionClass();
+    if (reduced) {
+      this.trauma = 0;
+      this.fovPunch = 0;
+      this.fovDirty = true;
     }
     this.bus.emit('motion:changed', { reduced });
   }
@@ -414,10 +426,6 @@ export class SceneManager {
     this.trauma = Math.min(1, this.trauma + amount);
     this.fovPunch += fovPunchDeg;
     this.fovPunch = Math.max(-6, Math.min(12, this.fovPunch));
-  }
-
-  getTrauma(): number {
-    return this.trauma;
   }
 
   attachCompanionTouch(touch: CompanionTouchSystem): void {
@@ -454,7 +462,7 @@ export class SceneManager {
     };
 
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = false; // Strict modest-GPU discipline: zero shadow map passes!
+    this.renderer.shadowMap.enabled = false; // three's own shadow maps stay off: SunShadowPass draws the one map a stage needs
 
     this.scene.add(this.earthBackdrop.rootGroup);
     this.companionArch = buildCompanionArchGroup(
@@ -504,8 +512,20 @@ export class SceneManager {
     this.applyQualityTier('medium');
     this.handleResize();
     this.prewarmShaders();
+    this.loadToothModels();
+    void this.earthBackdrop.loadMap();
     // After the first screen is up, so its shader takes nothing from the start.
     window.setTimeout(() => void this.warmStageSurface(), 1200);
+  }
+
+  /** The mouth's sculpted teeth. They use the enamel shader the built-up crowns are drawn with, so there is nothing to warm. */
+  private loadToothModels(): void {
+    void loadToothModels().then((models) => {
+      if (models && this.graphicsState !== 'failed') this.companionArch.setToothModels(models);
+    });
+    void loadToothModels(true).then((models) => {
+      this.stageTeeth = models;
+    });
   }
 
   /** Compiles the stage's own surface shader in the background; a stage mounted before it is ready uses the shared one. */
@@ -513,6 +533,7 @@ export class SceneManager {
     if (!this.webglAvailable || this.graphicsState !== 'ready') return;
     const material = createStageSurface(this.enamelMat.material);
     if (!material) return;
+    await loadStageFilm(material);
     const stand = new THREE.Mesh(new THREE.BufferGeometry(), material);
     const ok = await this.warmed(stand);
     stand.geometry.dispose();
@@ -619,6 +640,7 @@ export class SceneManager {
   }
 
   handleResize(): void {
+    this.labelViewportFresh = false;
     if (!this.webglAvailable) return;
     const vp = readCanvasViewport(this.canvas);
     const w = Math.max(1, Math.round(vp.width));
@@ -694,7 +716,7 @@ export class SceneManager {
 
     this.foamSamples = [];
     this.foamCursor = 0;
-    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material);
+    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface);
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
     // materials, so the VR edition, which builds the same stage, is unchanged.
@@ -907,6 +929,7 @@ export class SceneManager {
     /** Live Brush-Along timeline state, or null when no session is running. */
     pacer?: PacerVisualState | null;
   }): void {
+    this.labelViewportFresh = false;
     // Nothing to draw while the context is lost, and nothing ever again once the 3D has failed.
     if (!this.webglAvailable || this.lostWatchdog.lost || this.graphicsState !== 'ready') return;
     const { frameDt, nowSec, session, companion } = params;
@@ -1565,10 +1588,23 @@ export class SceneManager {
     }
   }
 
+  /**
+   * The canvas's rectangle, read once per drawn frame. The HUD places up to 18 labels a frame and
+   * restyles each one as it goes, so reading the rectangle for every label made the browser work
+   * the page's styles out again every time.
+   */
+  private labelViewport(): Readonly<CanvasViewport> {
+    if (!this.labelViewportFresh) {
+      Object.assign(this.labelViewportRect, readCanvasViewport(this.canvas));
+      this.labelViewportFresh = true;
+    }
+    return this.labelViewportRect;
+  }
+
   /** Projects a world point to CSS pixel coordinates for floating HUD callouts. */
   worldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
     this.tmpV.set(x, y, z).project(this.camera);
-    const vp = readCanvasViewport(this.canvas);
+    const vp = this.labelViewport();
     return {
       x: vp.left + (this.tmpV.x * 0.5 + 0.5) * Math.max(1, vp.width),
       y: vp.top + (-this.tmpV.y * 0.5 + 0.5) * Math.max(1, vp.height),
@@ -1578,10 +1614,6 @@ export class SceneManager {
 
   isCompanionVisible(): boolean {
     return this.companionArch.group.visible && !this.diveActive;
-  }
-
-  getCompanionTeeth(): readonly CompanionToothFrame[] {
-    return this.companionArch.teeth;
   }
 
   /**

@@ -167,8 +167,6 @@ public final class AppCoordinator {
     public var mouthwashGyro: GyroSloshSnapshot = .idle
     public var voiceCoachEnabled: Bool = NativeSoundEngine.shared.isVoiceCoachEnabled
     public var coachLanguage: CoachLanguage = NativeSoundEngine.shared.coachLanguage
-    private var pacerPausedByUser: Bool = false
-    private var pacerSuspendedBySystem: Bool = false
     private var announcedFlossLowerHalf: Bool = false
     private var lastAnnouncedMouthwashStep: Int = 0
     private var pacerTimer: Timer?
@@ -236,12 +234,9 @@ public final class AppCoordinator {
     private var lastGumToastUptime: TimeInterval = -100
     private var lastDomeToastUptime: TimeInterval = -100
     private var arcadeToastClearTask: Task<Void, Never>?
-    public var liveFps: Int = 120
     /// The picture quality in use (`applyAutomaticQuality`). The 3D view is handed this value, so
     /// SwiftUI updates the view, and with it the anti-aliasing, when the quality changes.
     public private(set) var pictureQuality: QualityTier = .ultra
-    /// The frame-rate pill is a developer readout; it is off and no longer offered in Settings.
-    public var showProMotionBadge: Bool = false
     /// Settings' "Less Camera Motion", kept under the web's name (`mouthlife.reduceMotion`). Only
     /// the switch's own choice is ever stored (`setReducedMotion`), never the system's setting.
     private static let reduceMotionDefaultsKey = "mouthlife.reduceMotion"
@@ -802,6 +797,9 @@ public final class AppCoordinator {
             ledger = stored
         }
         if let known = ledger.ack(for: record.sessionId) { return known }
+        // A save written by a newer version is left alone and nothing is stored: no answer, so the
+        // watch keeps the brush and sends it again.
+        guard !saveSystem.isPersistenceSuspended else { return nil }
         // Retire a delayed record from the old save without updating Health, widgets, or rewards.
         if let erasedAt = UserDefaults.standard.object(forKey: Self.watchEraseCutoffDefaultsKey) as? Date,
            (record.brushingEndedAt ?? record.completedAt) <= erasedAt {
@@ -984,9 +982,7 @@ public final class AppCoordinator {
             MainActor.assumeIsolated { self?.refreshScrubModes() }
         }
 
-        sceneController.onFpsUpdated = { [weak self] fps in
-            guard let self else { return }
-            self.liveFps = fps
+        sceneController.onFpsUpdated = { fps in
             AppDiagnostics.shared.noteFps(fps)
         }
 
@@ -1001,6 +997,7 @@ public final class AppCoordinator {
             if self.shouldPublishHudSnapshot(snap, now: now) {
                 self.lastHudPublishUptime = now
                 self.latestSnapshot = snap
+                NativeSoundEngine.shared.setAcidTension(self.mode == .arcade && snap.isRunning && snap.stephanTimerSec > 0)
             }
             // The cells really cleaned since the last snapshot, from the stage's own running count
             // (it restarts at zero with each stage). Estimating them from the change in the clean
@@ -1116,11 +1113,18 @@ public final class AppCoordinator {
                 // the finale stands still at this moment of its timeline (for screenshots)
                 // (below 0: in its opening flight)
                 FinaleClock.testHoldAt = max(-60, seconds)
+                FinaleScene3D.testHeld = true
             }
             if args.contains("--finale-stats") { FinaleClock.testShowsStatistics = true }
             if args.contains("--finale-copies=light") { FinaleCityModels.testLightCopies = true }
             if let arg = args.first(where: { $0.hasPrefix("--sealed=") }) {
                 CitySkylineBuilder.testSealDistrict = Int(arg.dropFirst("--sealed=".count))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--clean=") }) {
+                CitySkylineBuilder.testCleanShare = Double(arg.dropFirst("--clean=".count))
+            }
+            if let arg = args.first(where: { $0.hasPrefix("--smooth=") }) {
+                CitySkylineBuilder.testMouthSmoothness = Float(arg.dropFirst("--smooth=".count))
             }
             if let arg = args.first(where: { $0.hasPrefix("--camera-pitch=") }),
                let degrees = Double(arg.dropFirst("--camera-pitch=".count)) {
@@ -1487,6 +1491,8 @@ public final class AppCoordinator {
         self.arcadeToastClearTask?.cancel()
         self.arcadeToast = nil
         // A stage never starts paused (see `setStagePause`).
+        // The stage is built for the quality it will be shown at, not the last screen's.
+        applyAutomaticQuality()
         setStagePause(false, by: #"a new stage"#)
         sceneController.mountStage(for: session)
         NativeSoundEngine.shared.playOrbitalDive()
@@ -1520,6 +1526,8 @@ public final class AppCoordinator {
         self.arcadeToastClearTask?.cancel()
         self.arcadeToast = nil
         // A stage never starts paused (see `setStagePause`).
+        // The stage is built for the quality it will be shown at, not the last screen's.
+        applyAutomaticQuality()
         setStagePause(false, by: #"a new stage"#)
         sceneController.mountStage(for: session)
         NativeSoundEngine.shared.playOrbitalDive()
@@ -1587,8 +1595,6 @@ public final class AppCoordinator {
         pacerAwaitingStage = nil
         if mode == .brushAlong { clearPendingBrush() }
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         NativeSoundEngine.shared.stopVoiceCoach()
         // A stage left from its pause card is not left paused.
         setStagePause(false, by: #"going Home"#)
@@ -1746,6 +1752,7 @@ public final class AppCoordinator {
         sceneController.companionAcidStress = save.companion.pulpIntegrity < 50 ? 0.5 : 0.0
         sceneController.setMode(mode, selectedCityId: cityId)
         syncDeviceTilt()
+        NativeSoundEngine.shared.setPulpReadiness(pulpIntegrity: save.companion.pulpIntegrity)
         NativeSoundEngine.shared.setAmbientMode(mode)
         NativeSoundEngine.shared.setWorldContext(selectedWorldId)
     }
@@ -1850,8 +1857,6 @@ public final class AppCoordinator {
         pacerElapsedSec = 0
         pacerClock = PacerSessionClock()
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         pacerInFlossBonus = false
         pacerStage = .brushing
         pacerAwaitingStage = nil
@@ -1902,8 +1907,6 @@ public final class AppCoordinator {
         pacerElapsedSec = 0
         pacerClock = PacerSessionClock()
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         // From brushing's end (nothing brushed in this run): the floss clock starts at its own 0:00.
         pacerStage = .brushing
         pacerAwaitingStage = nil
@@ -1937,8 +1940,6 @@ public final class AppCoordinator {
         pacerAwaitingStage = nil
         pacerAwaitingSince = nil
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         NativeSoundEngine.shared.stopVoiceCoach()
         NativeSoundEngine.shared.setPaused(false)
         sceneController.touchSystem.clearAll()
@@ -2032,10 +2033,8 @@ public final class AppCoordinator {
         // Nothing runs on a Start card, so there is nothing to pause.
         guard pacerAwaitingStage == nil else { return }
         pacerIsPaused.toggle()
-        pacerPausedByUser = pacerIsPaused
         pacerPausedAt = pacerIsPaused ? Date() : nil
         syncPacerCameraHold()
-        pacerSuspendedBySystem = false
         // Paused, then the app closed from the switcher: the note has the seconds up to the pause.
         if pacerIsPaused { checkpointBrushing(force: true) }
         lastPacerTickUptime = Self.pacerClockSec()
@@ -2089,8 +2088,6 @@ public final class AppCoordinator {
             return
         }
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         lastCountdownPipKey = ""
         pacerElapsedSec = pacerClock.elapsedSec(in: pacerStage, mouthwashDurationSec: mwDur)
         sceneController.pacerElapsedSec = pacerElapsedSec
@@ -2152,8 +2149,6 @@ public final class AppCoordinator {
         pacerAwaitingSince = nil
         pacerInFlossBonus = true
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         announcedFlossLowerHalf = false
         lastCountdownPipKey = ""
         pacerElapsedSec = pacerClock.elapsedSec(in: .flossBonus, mouthwashDurationSec: mwDur)
@@ -2188,8 +2183,6 @@ public final class AppCoordinator {
         pacerAwaitingSince = nil
         pacerInFlossBonus = false
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         lastAnnouncedMouthwashStep = 0
         lastCountdownPipKey = ""
         mouthwashGyro = .idle
@@ -2240,8 +2233,6 @@ public final class AppCoordinator {
         pacerAwaitingSince = nil
         stopPacerTimer()
         pacerIsPaused = false
-        pacerPausedByUser = false
-        pacerSuspendedBySystem = false
         NativeSoundEngine.shared.setPaused(false)
         let fullBrush = pacerBrushedFullTime
         crumb(#"brush finished: \#(fullBrush ? "full" : "good try")\#(withFlossBonus ? ", floss" : "")\#(withMouthwashBonus ? ", rinse" : "")"#)
@@ -2533,12 +2524,6 @@ public final class AppCoordinator {
     public func updateProfile(name: String, skinTone: Int, homeCity: String) {
         _ = saveSystem.updateProfile(displayName: name, skinToneIndex: skinTone, homeCityId: homeCity)
         save = saveSystem.getSave()
-    }
-
-    public func updateQuality(_ pref: QualityPreference) {
-        saveSystem.setQualityPreference(pref)
-        save = saveSystem.getSave()
-        applyAutomaticQuality()
     }
 
     /// Test builds only (`--quality=low|medium|ultra`): the picture quality the automatic choice

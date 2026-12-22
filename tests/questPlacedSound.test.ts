@@ -298,6 +298,22 @@ describe('E2: SoundEngine.playAt and PlacedSoundPool spatialization', () => {
     expect(ctx.panners3d[0].rolloffFactor).toBe(TUNING.pannerRolloff.default);
   });
 
+  it('gives a new sound the slot that ended longest ago, so a tail still ringing in slot 0 is not moved', () => {
+    const contexts = installEnv();
+    const engine = createQuestSoundEngine(memoryStorage(), null);
+    engine.unlockOnGesture();
+    engine.setAppBackgrounded(false);
+    const ctx = contexts[0];
+    const pool = new PlacedSoundPool(engine);
+    pool.setListener({ x: 0, y: 1.3, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 0, y: 1, z: 0 });
+    const place = (x: number): boolean => pool.place({ x, y: 1.3, z: 0 }, 0.8, () => engine.playSiteRestored(), 0.2);
+    expect(place(5)).toBe(true);
+    ctx.currentTime += 0.3; // slot 0's time is up, its tail may still be heard
+    expect(place(9)).toBe(true);
+    expect(ctx.panners3d[0].positionX.value).toBe(5);
+    expect(ctx.panners3d[1].positionX.value).toBe(9);
+  });
+
   it('tracks listener orientation after a 180 deg turn, silences on releaseAll, and falls back when PannerNode is absent', () => {
     const contexts = installEnv();
     const engine = createQuestSoundEngine(memoryStorage(), null);

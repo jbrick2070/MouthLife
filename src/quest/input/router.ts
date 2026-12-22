@@ -525,10 +525,6 @@ export class PinchGesture {
     return this.rayDir;
   }
 
-  get activeKind(): PinchKind | null {
-    return this.primary ? this.kind : null;
-  }
-
   get primarySource(): object | null {
     return this.primary;
   }

@@ -1,0 +1,121 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { UPGRADE_CATALOG } from '../src/config/upgrades';
+import { decodeMesh } from '../src/engine/render/models/modelFile';
+import { STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type ToothModelName, type ToothModels } from '../src/engine/render/models/mouthTeeth';
+import { HOST_CITIES } from '../src/config/hostsAndHistory';
+// @ts-expect-error a plain script without types
+import { LAND_FILE, SETTINGS, earthMap, readLand, readMap } from '../scripts/web-models/buildEarthMap.mjs';
+import { chartToothSvg, upgradeArtSvg } from '../src/ui/drawnArt';
+
+const NAMES: ToothModelName[] = ['incisor', 'canine', 'premolar', 'molar'];
+const teeth = (end: string): ToothModels =>
+  new Map(NAMES.map((n) => [n, decodeMesh(new Uint8Array(readFileSync(`src/assets/models/teeth/${n}${end}.mlp`)), n)]));
+
+describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
+  for (const [what, models] of [['close', teeth('')], ['stage', teeth('_stage')]] as const) {
+    it(`each ${what} tooth fills the exact place of the crown it stands in for`, () => {
+      for (const model of NAMES) {
+        const geometry = buildModelCrowns([{ model, x: 3, y: 1, z: -2, halfW: 0.6, halfD: 0.5, halfH: 1, yaw: Math.PI / 2, encodedQuad: 2 }], models);
+        const box = new THREE.Box3().setFromBufferAttribute(geometry.getAttribute('position') as THREE.BufferAttribute);
+        [2.5, 0, -2.6].forEach((v, i) => expect(box.min.getComponent(i), `${model} min ${i}`).toBeCloseTo(v, 3));
+        [3.5, 2, -1.4].forEach((v, i) => expect(box.max.getComponent(i), `${model} max ${i}`).toBeCloseTo(v, 3));
+        geometry.dispose();
+      }
+    });
+  }
+
+  it("a stage's arch stands off the board, and its walls stand on it", () => {
+    for (const c of Object.values(PLAYABLE_CARTRIDGES)) {
+      const places = stageCrownPlaces(c);
+      const rim = places.filter((p) => p.encodedQuad === STAGE_RIM_FLAG);
+      expect(rim.length).toBeGreaterThan(10);
+      expect(places.length).toBeGreaterThan(rim.length);
+      for (const p of rim) expect(c.playableMaskBoxes.some((b) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ), c.id).toBe(false);
+    }
+  });
+
+  it('the Apple app ships the same files', () => {
+    for (const [web, apple] of [['teeth', 'teeth'], ['stage', 'stage']]) {
+      for (const f of readdirSync(`src/assets/models/${web}`).filter((n) => !n.startsWith('.'))) {
+        expect(readFileSync(`native-apple/MouthLifeApp/AppleModels/${apple}/${f}`).equals(readFileSync(`src/assets/models/${web}/${f}`)), f).toBe(true);
+      }
+    }
+  });
+});
+
+describe("the globe's map", () => {
+  const map = earthMap(readLand(readFileSync(LAND_FILE)));
+  const at = (lat: number, lon: number): { land: number; ice: number; dry: number } => readMap(map, lat, lon);
+
+  it('has land and sea where the world has them', () => {
+    const land = { Ohio: [40, -83], Amazon: [-5, -60], Congo: [0, 22], Siberia: [62, 100], Australia: [-25, 134], Madagascar: [-19, 47] };
+    const sea = { Pacific: [0, -140], Atlantic: [30, -45], Indian: [-20, 80], Hudson: [60, -86], Mexico: [25, -90], Mediterranean: [35, 18], Caspian: [41, 51] };
+    for (const [name, [lat, lon]] of Object.entries(land)) expect(at(lat, lon).land, name).toBeGreaterThan(0.55);
+    for (const [name, [lat, lon]] of Object.entries(sea)) expect(at(lat, lon).land, name).toBeLessThan(0.45);
+    expect(at(72, -40).ice).toBeGreaterThan(0.8);
+    expect(at(-80, 60).ice).toBeGreaterThan(0.8);
+    expect(at(23, 8).dry).toBeGreaterThan(0.8);
+    expect(at(0, 22).dry).toBeLessThan(0.1);
+  });
+
+  it("stands every city's pin on land or its coast", () => {
+    for (const c of HOST_CITIES.filter((city) => !city.isOrbital)) expect(at(c.lat, c.lon).land, c.id).toBeGreaterThan(0.45);
+  });
+
+  it('has no seam at the date line', () => {
+    for (let lat = -85; lat <= 85; lat += 5) expect(Math.abs(at(lat, 179.8).land - at(lat, -179.8).land), `${lat}`).toBeLessThan(0.1);
+    // The map's own cut runs through Chukotka and Antarctica there: it must not read as a coast.
+    for (const lat of [67, -88]) expect(at(lat, 179.9).land, `${lat}`).toBeGreaterThan(0.55);
+  });
+
+  it('was drawn from these settings and coasts (after a change run the script, then put the new values here)', () => {
+    const sum = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex').slice(0, 16);
+    expect([sum(SETTINGS), sum(readFileSync(LAND_FILE)), sum(readFileSync('src/assets/models/earth_map.webp'))]).toEqual(['2e78dba368b95ca7', '8689e6932b8e370e', '8968b23ea296494d']);
+  });
+
+  it('is the same file in the Apple app', () => {
+    expect(readFileSync('native-apple/MouthLifeApp/AppleModels/earth_map.webp').equals(readFileSync('src/assets/models/earth_map.webp'))).toBe(true);
+  });
+});
+
+describe('the drawn icons', () => {
+  const font = readFileSync('src/assets/fonts/mouthlife-icons.ttf');
+  const table = (tag: string) => {
+    for (let i = 0, at = 12; i < font.readUInt16BE(4); i++, at += 16) if (font.toString('latin1', at, at + 4) === tag) return font.readUInt32BE(at + 8);
+    throw new Error(`no ${tag}`);
+  };
+  const cmap = table('cmap') + font.readUInt32BE(table('cmap') + 8);
+  const inFont = Array.from({ length: font.readUInt32BE(cmap + 12) }, (_, i) => font.readUInt32BE(cmap + 16 + i * 12));
+
+  it('the font has every icon the page sends to it, and no other', () => {
+    const css = readFileSync('src/styles/main.css', 'utf8');
+    const range = /unicode-range: ([^;]+);/.exec(css)![1].split(', ').map((u) => parseInt(u.slice(2), 16));
+    expect(range).toEqual(inFont);
+    expect(inFont.length).toBeGreaterThan(70);
+    expect(inFont.some((c) => c < 0x2000), 'letters and digits stay with the text font').toBe(false);
+  });
+
+  it('every icon draws its own shapes', () => {
+    const colr = table('COLR');
+    const first = Array.from({ length: font.readUInt16BE(colr + 2) }, (_, i) => font.readUInt16BE(colr + 14 + i * 6 + 2));
+    expect(new Set(first).size).toBe(first.length);
+  });
+});
+
+describe('the drawn pictures', () => {
+  it('every upgrade has its own', () => {
+    const pictures = UPGRADE_CATALOG.map((u) => upgradeArtSvg(u.id));
+    expect(pictures.every((p) => p.includes('<svg'))).toBe(true);
+    expect(new Set(pictures).size).toBe(pictures.length);
+    expect(upgradeArtSvg('none such')).toBe('');
+  });
+
+  it('every kind of tooth has its own, upper and lower', () => {
+    const pictures = NAMES.flatMap((n) => [chartToothSvg(n, false), chartToothSvg(n, true)]);
+    expect(new Set(pictures).size).toBe(8);
+  });
+});

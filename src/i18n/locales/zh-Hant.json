@@ -91,7 +91,6 @@
  "🇺🇸 US": "🇺🇸 US",
  "🇺🇸 US (#1–32)": "🇺🇸 US (#1–32)",
  "✓ Also scrub with Left Shift: ON": "✓ 同時用左 Shift 鍵刷洗：開啟",
- "✓ Code pasted. Tap Import to use it.": "✓ 同步碼已貼上。點擊「匯入」即可使用。",
  "✓ Copied ML2 Code!": "✓ 已複製 ML2 同步碼！",
  "✓ Copied ML2: Sync Code to clipboard!": "✓ 已將 ML2: 同步碼複製到剪貼簿！",
  "✓ Discovered": "✓ 已發現",
@@ -250,7 +249,6 @@
  "🛡️ Dome": "🛡️ 黏液罩",
  "🛡️ Safe Patch Applied": "🛡️ 已貼上保護貼",
  "🛡️ Slime dome {0}%": "🛡️ 黏液罩 {0}%",
- "🛡️ Slime dome blocks the brush! Crack it with Floss (E) or Surge (Q).": "🛡️ 黏液罩擋住了牙刷！用牙線 (E) 或爆發 (Q) 打破它。",
  "🛡️ Slime dome blocks the brush! Crack it with Floss or Surge.": "🛡️ 黏液罩擋住了牙刷！用牙線或爆發打破它。",
  "🛡️ Slime dome! Crack it with Floss or Surge first.": "🛡️ 黏液罩！先用牙線或爆發打破它。",
  "🛡️ Slime dome! Cut it with Floss!": "🛡️ 黏液罩！用牙線切開它！",
@@ -669,7 +667,6 @@
  "HYDRA-1 UPGRADE UNLOCKED & EQUIPPED!": "HYDRA-1 升級已解鎖並裝備！",
  "Hydro-Sonic Bubbles": "水動力音波氣泡",
  "If Sticky Keys is on, or turns on when you press Shift five times, Shift can stay held after you let go. Turn Sticky Keys off if the brush keeps scrubbing.": "如果相黏鍵已開啟，或在你連按五次 Shift 後開啟，放開手後 Shift 可能仍維持在按住狀態。如果牙刷一直在刷洗，請關閉相黏鍵。",
- "Import & Merge": "匯入並合併",
  "Import ML2 Sync Code": "匯入 ML2 同步碼",
  "IMPORT ML2: SYNC CODE": "匯入 ML2: 同步碼",
  "In 1–2 days, germs left alone build sticky slime domes that rinses can’t wash off. Brushing and flossing break them. That matters in space, where there is no dentist nearby!": "只要 1–2 天不管，細菌就會築起漱口水沖不掉的黏稠黏液罩。刷牙和使用牙線才能打破它們。這在太空裡特別重要，因為附近可沒有牙醫！",
@@ -843,7 +840,6 @@
  "ORAL SCIENCE & HISTORY ALMANAC": "口腔科學與歷史百科",
  "Palmer": "Palmer",
  "Palmer {0}": "Palmer {0}",
- "Par": "標準",
  "Par Time ({0})": "標準時間 ({0})",
  "Parmly Silk Contact Row": "Parmly 絲線牙縫排",
  "Paste": "貼上",
@@ -964,7 +960,6 @@
  "Save brushes to Apple Health?": "要將刷牙紀錄儲存到 Apple「健康」嗎？",
  "Save erased. You are starting fresh!": "存檔已清除，重新開始吧！",
  "Save imported! Habit Stamps and records are updated.": "存檔已匯入！習慣印章和紀錄已更新。",
- "Save Player": "儲存玩家",
  "Saves each brush to Apple Health.": "每次刷牙都會儲存到 Apple「健康」。",
  "Scan": "掃描",
  "SCAN": "掃描",
@@ -1292,5 +1287,7 @@
  "MouthLife {0} is in the Microsoft Store": "MouthLife {0} 已在 Microsoft Store 上架",
  "Update": "更新",
  "Opens the App Store.": "將開啟 App Store。",
- "Opens the Microsoft Store.": "將開啟 Microsoft Store。"
+ "Opens the Microsoft Store.": "將開啟 Microsoft Store。",
+ "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ 已貼上代碼。點一下「套用同步碼」即可使用。",
+ "Could not copy. The code is selected, so you can copy it yourself.": "無法複製。代碼已選取，你可以自行複製。"
 }

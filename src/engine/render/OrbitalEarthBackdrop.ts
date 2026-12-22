@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import earthMapUrl from '../../assets/models/earth_map.webp?url&no-inline';
 import {
   EARTH_BACKDROP_POS,
   EARTH_BACKDROP_RADIUS,
@@ -6,6 +7,18 @@ import {
 import { HOST_CITIES } from '../../config/hostsAndHistory';
 import { mergeBufferGeometriesSimple, sculptCrownGeometry } from './CartridgeMeshBuilder';
 import { createCrystalLitMaterial } from './EntityBatchRenderer';
+import { fetchModelTexture } from './models/modelFetch';
+
+/** Points are squares by themselves: these fade to a soft round star. */
+function roundPoints(material: THREE.PointsMaterial): void {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n  diffuseColor.a *= smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));'
+    );
+  };
+  material.customProgramCacheKey = () => 'round-points';
+}
 
 // Glowing lattice bond cylinders (additive, pulse travelling along each bond)
 const BOND_VERT = /* glsl */ `
@@ -272,6 +285,9 @@ const EARTH_VERT = /* glsl */ `
 
 const EARTH_FRAG = /* glsl */ `
   uniform float uTime;
+  // The world map (scripts/web-models/buildEarthMap.mjs): red the coast, green ice, blue dry land. uMapOn is 1 once it is here.
+  uniform sampler2D uMap;
+  uniform float uMapOn;
   varying vec3 vLocalNormal;
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
@@ -313,27 +329,41 @@ const EARTH_FRAG = /* glsl */ `
   void main() {
     vec3 n = normalize(vLocalNormal);
     float lat = abs(n.y);
-    float cont = fbm(n * 2.65 + vec3(1.2, -0.4, 0.8));
     float detail = noise3(n * 8.5);
-    float landMask = smoothstep(0.49, 0.54, cont + detail * 0.08 - lat * 0.05);
-
     vec3 deepOcean = vec3(0.03, 0.16, 0.36);
     vec3 shallowSea = vec3(0.06, 0.38, 0.56);
-    vec3 ocean = mix(deepOcean, shallowSea, smoothstep(0.36, 0.50, cont));
-
     vec3 lushLand = vec3(0.14, 0.46, 0.28);
     vec3 aridLand = vec3(0.62, 0.52, 0.34);
-    vec3 land = mix(lushLand, aridLand, smoothstep(0.55, 0.78, cont + detail * 0.15));
-
-    vec3 albedo = mix(ocean, land, landMask);
-
-    // Polar ice caps
-    float ice = smoothstep(0.76, 0.88, lat + detail * 0.06);
+    float landMask;
+    float shelf;
+    float dry;
+    float ice;
+    if (uMapOn > 0.5) {
+      // Longitude and latitude as latLonToUnitVec3 places the pins.
+      vec3 map = textureLod(uMap, vec2(atan(-n.z, n.x) / 6.2831853 + 0.5, acos(clamp(n.y, -1.0, 1.0)) / 3.1415927), 0.0).rgb;
+      float coast = map.r - 0.5;
+      float soft = clamp(fwidth(coast), 0.008, 0.04);
+      landMask = smoothstep(-soft, soft, coast);
+      shelf = smoothstep(-0.42, 0.0, coast + (detail - 0.5) * 0.16);
+      float broken = noise3(n * 21.0);
+      dry = smoothstep(0.22, 0.72, map.b + (detail - 0.5) * 0.3 + (broken - 0.5) * 0.22);
+      ice = smoothstep(0.36, 0.62, map.g + (broken - 0.5) * 0.22);
+      // Rain forest deep green, the far north a paler, greyer green; hills and woods in soft patches.
+      lushLand = mix(vec3(0.10, 0.42, 0.22), vec3(0.33, 0.46, 0.34), smoothstep(0.55, 0.92, lat)) * (0.84 + 0.34 * broken);
+      aridLand = vec3(0.78, 0.63, 0.40) * (0.88 + 0.24 * broken);
+    } else {
+      float cont = fbm(n * 2.65 + vec3(1.2, -0.4, 0.8));
+      landMask = smoothstep(0.49, 0.54, cont + detail * 0.08 - lat * 0.05);
+      shelf = smoothstep(0.36, 0.50, cont);
+      dry = smoothstep(0.55, 0.78, cont + detail * 0.15);
+      ice = smoothstep(0.76, 0.88, lat + detail * 0.06);
+    }
+    vec3 albedo = mix(mix(deepOcean, shallowSea, shelf), mix(lushLand, aridLand, dry), landMask);
     albedo = mix(albedo, vec3(0.90, 0.96, 1.0), ice);
 
-    // Drifting orbital cloud swirls
+    // Drifting orbital cloud swirls, thin enough over the map to read the coasts through
     float clouds = smoothstep(0.54, 0.74, fbm(n * 3.8 + vec3(uTime * 0.015, 0.0, -uTime * 0.01)));
-    albedo = mix(albedo, vec3(0.95, 0.98, 1.0), clouds * 0.52);
+    albedo = mix(albedo, vec3(0.95, 0.98, 1.0), clouds * mix(0.52, 0.34, uMapOn));
 
     vec3 V = normalize(cameraPosition - vWorldPos);
     vec3 sunDir = normalize(vec3(0.55, 0.42, 0.72));
@@ -436,21 +466,22 @@ export class OrbitalEarthBackdrop {
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     const starMat = new THREE.PointsMaterial({
-      size: 1.15,
+      size: 1.6,
       vertexColors: true,
       transparent: true,
       opacity: 0.88,
       depthWrite: false,
     });
+    roundPoints(starMat);
     this.rootGroup.add(new THREE.Points(starGeo, starMat));
 
     // 2. 3D Procedural Earth Sphere + City Pins
     this.earthMaterial = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
+      uniforms: { uTime: { value: 0 }, uMap: { value: null }, uMapOn: { value: 0 } },
       vertexShader: EARTH_VERT,
       fragmentShader: EARTH_FRAG,
     });
-    const earthGeo = new THREE.SphereGeometry(EARTH_BACKDROP_RADIUS, 44, 32);
+    const earthGeo = new THREE.SphereGeometry(EARTH_BACKDROP_RADIUS, 72, 48);
     const earthMesh = new THREE.Mesh(earthGeo, this.earthMaterial);
     this.earthPivot.add(earthMesh);
 
@@ -687,10 +718,6 @@ export class OrbitalEarthBackdrop {
     }
   }
 
-  getSelectedMohs(): number {
-    return this.selectedMohsIdx;
-  }
-
   /** World-space position of a host city's globe pin (or the orbital station marker). */
   getCityWorldPosition(cityId: string, out = new THREE.Vector3()): THREE.Vector3 | null {
     this.rootGroup.updateMatrixWorld(true);
@@ -747,6 +774,20 @@ export class OrbitalEarthBackdrop {
 
   enableGentleAutoSpin(): void {
     this.autoSpin = true;
+  }
+
+  /** Puts the real coastlines on the globe. Without the file it keeps its painted ones. */
+  async loadMap(): Promise<void> {
+    try {
+      const map = await fetchModelTexture(earthMapUrl, 'normal');
+      map.wrapS = THREE.RepeatWrapping; // the date line is no edge
+      map.generateMipmaps = false;
+      map.minFilter = THREE.LinearFilter;
+      this.earthMaterial.uniforms.uMap.value = map;
+      this.earthMaterial.uniforms.uMapOn.value = 1;
+    } catch (error) {
+      console.warn('The globe keeps its painted continents:', error);
+    }
   }
 
   /** When true, decorative spin, pulse and shader time stay frozen. */

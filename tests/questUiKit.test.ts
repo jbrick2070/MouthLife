@@ -248,6 +248,12 @@ describe('Line breaks in Korean and Japanese (review fix 12)', () => {
     for (const line of lines) expect(at32(line)).toBeLessThanOrEqual(at32(word) * 0.6);
   });
 
+  it('breaks a hyphenated word at its hyphen, and only inside a part when that is too wide itself', () => {
+    const measure = (s: string): number => [...s].length * 10;
+    expect(wrapTextNoCut('Notfall-Zahnmark-Rettung!', 190, measure)).toEqual(['Notfall-Zahnmark-', 'Rettung!']);
+    expect(wrapTextNoCut('Zahnmark-Rettungsmission', 100, measure).join('')).toBe('Zahnmark-Rettungsmission');
+  });
+
   it('never starts a Japanese line with a small kana, the long-vowel mark, an ellipsis or plain punctuation', () => {
     const noStart = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮー…,.!?:;)\]。、！？）」]/u;
     const texts = [
