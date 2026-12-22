@@ -418,6 +418,103 @@ MouthLife 是一款教育遊戲及刷牙計時器，並非醫療工具。
 
 ---
 
+## 5a. "What's New in 1.2.1" Release Notes (versionCode 17)
+
+Translated by agy Neon 2026-12-21; all 11 entries are under 500 characters.
+
+**Release record:** 1.2.0 (versionCode 16) went live in production on 2026-12-21. The same night 1.2.1 (versionCode 17), built from `b79eb048` and signed by the owner, was submitted to Production: full rollout, countries unchanged, managed publishing off. `MouthLife-Android-1.2.1-17.aab` is 62,606,485 bytes, SHA-256 `6da8afa40bb39a48e69a87fca44605fde82eb57a9a86a5e7e7009b469dceeec6`, with the same upload certificate as 16. `android:check-bundle` passes at that commit. The Wear OS app was not part of this release.
+
+```xml
+<en-US>
+MouthLife 1.2.1 looks better than ever!
+• New sculpted teeth on Home, in the 2-minute brush and in every city.
+• The plaque you clean now has real folds, and each city has a fuller skyline.
+• The globe is the real world map, with every city in its true place.
+• The grand ending shows all five cities in 3D.
+• New icons and pictures, plus fixes throughout.
+</en-US>
+<es-419>
+¡MouthLife 1.2.1 se ve mejor que nunca!
+• Nuevos dientes esculpidos en Inicio, en el cepillado de 2 minutos y en cada ciudad.
+• La placa que limpias ahora tiene pliegues reales, y cada ciudad tiene un horizonte más completo.
+• El globo es el mapa real del mundo, con cada ciudad en su lugar real.
+• El gran final muestra las cinco ciudades en 3D.
+• Nuevos íconos e imágenes, además de correcciones en toda la app.
+</es-419>
+<es-ES>
+¡MouthLife 1.2.1 luce mejor que nunca!
+• Nuevos dientes esculpidos en Inicio, en el cepillado de 2 minutos y en cada ciudad.
+• La placa que limpias ahora tiene pliegues reales, y cada ciudad tiene un horizonte más completo.
+• El globo terráqueo es el mapa real del mundo, con cada ciudad en su sitio real.
+• El gran final muestra las cinco ciudades en 3D.
+• Nuevos iconos e imágenes, además de correcciones en toda la aplicación.
+</es-ES>
+<ja-JP>
+MouthLife 1.2.1の見た目がこれまで以上にきれいになりました！
+• ホーム、2分間の歯磨き、すべての街に、立体的な新しい歯が登場しました。
+• 落とすプラークに本物のようなひだがつき、それぞれの街の街並みもより豊かになりました。
+• 地球儀が実際の世界地図になり、すべての街が正しい位置に表示されます。
+• 壮大なエンディングでは、5つの街すべてを3Dで見られます。
+• 新しいアイコンや画像を追加し、全体にわたって不具合を修正しました。
+</ja-JP>
+<de-DE>
+MouthLife 1.2.1 sieht besser aus als je zuvor!
+• Neue geformte Zähne auf der Startseite, beim zweiminütigen Zähneputzen und in jeder Stadt.
+• Der Zahnbelag, den du entfernst, hat jetzt echte Falten, und jede Stadt hat eine vollere Skyline.
+• Der Globus zeigt die echte Weltkarte, und jede Stadt liegt an ihrem richtigen Platz.
+• Das große Finale zeigt alle fünf Städte in 3D.
+• Neue Symbole und Bilder sowie Fehlerbehebungen in der ganzen App.
+</de-DE>
+<fr-FR>
+MouthLife 1.2.1 est plus beau que jamais !
+• Nouvelles dents sculptées à l'accueil, dans le brossage de 2 minutes et dans chaque ville.
+• La plaque que vous nettoyez a maintenant de vrais plis, et chaque ville a un horizon plus riche.
+• Le globe affiche la vraie carte du monde, avec chaque ville à sa véritable place.
+• Le grand final montre les cinq villes en 3D.
+• Nouvelles icônes et images, plus des corrections dans toute l'application.
+</fr-FR>
+<pt-BR>
+O MouthLife 1.2.1 está mais bonito do que nunca!
+• Novos dentes esculpidos na tela inicial, na escovação de 2 minutos e em cada cidade.
+• A placa que você limpa agora tem dobras reais, e cada cidade tem um horizonte mais completo.
+• O globo é o mapa real do mundo, com cada cidade em seu verdadeiro lugar.
+• O grande final mostra todas as cinco cidades em 3D.
+• Novos ícones e imagens, além de correções por todo o app.
+</pt-BR>
+<ko-KR>
+MouthLife 1.2.1이 그 어느 때보다 멋져졌어요!
+• 홈 화면, 2분 양치, 모든 도시에 새로 조각한 치아가 적용되었어요.
+• 닦아 내는 플라크에 진짜 같은 주름이 생겼고, 각 도시의 스카이라인도 더 풍성해졌어요.
+• 지구본이 실제 세계 지도로 바뀌어, 모든 도시가 제자리에 놓여 있어요.
+• 멋진 엔딩에서는 다섯 도시 모두를 3D로 볼 수 있어요.
+• 새로운 아이콘과 이미지를 더하고, 앱 곳곳의 오류도 고쳤어요.
+</ko-KR>
+<zh-CN>
+MouthLife 1.2.1 比以往更好看了！
+• 主页、2分钟刷牙和每座城市都有了全新雕刻的牙齿。
+• 你清洁的牙菌斑现在有了真实的褶皱，每座城市的天际线也更丰富了。
+• 地球仪现在是真实的世界地图，每座城市都在它真正的位置上。
+• 盛大结局会以3D呈现全部五座城市。
+• 换上全新图标和图片，并修复了多处问题。
+</zh-CN>
+<zh-TW>
+MouthLife 1.2.1 看起來比以往更棒了！
+• 首頁、2分鐘刷牙和每座城市都有全新雕刻的牙齒。
+• 你清潔的牙菌斑現在有真實的皺摺，每座城市的天際線也更豐富。
+• 地球儀現在是真實的世界地圖，每座城市都在真正的位置上。
+• 盛大結局會以3D呈現全部五座城市。
+• 全新圖示和圖片，並修正了各處問題。
+</zh-TW>
+<zh-HK>
+MouthLife 1.2.1 畫面比以往更出色！
+• 主頁、2分鐘刷牙及每座城市都換上全新雕刻的牙齒。
+• 你清潔的牙菌膜現已呈現真實皺摺，每座城市的天際線亦更豐富。
+• 地球儀換上真實世界地圖，每座城市都位於真正的位置。
+• 盛大結局以3D展現全部五座城市。
+• 全新圖示及圖片，並修復多處問題。
+</zh-HK>
+```
+
 ## 5. Multi-Language "What's New in 1.2" Release Notes (One-Paste Play Console XML Block)
 
 All 11 locale entries verified <= 500 characters, audience-neutral, and dash-free:
