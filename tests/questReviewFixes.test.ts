@@ -585,13 +585,44 @@ describe('review fix 13: the Victory numbers are grouped as the VR language grou
   });
 
   it('keeps the English grouping if the formatter refuses the language', () => {
-    vrTranslator.installCatalog('de', {}, 'de');
-    const real = Number.prototype.toLocaleString;
-    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales?: unknown) {
+    // English first, so the formatter for German is made (and refused) under the spy below.
+    vrTranslator.installCatalog('en', null, 'en');
+    formatVrNumber(0);
+    const Real = Intl.NumberFormat;
+    const spy = vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (locales?: unknown) {
       if (locales !== 'en-US') throw new RangeError('Incorrect locale information provided');
-      return real.call(this, 'en-US');
-    });
-    expect(formatVrNumber(13700)).toBe('13,700');
+      return new Real('en-US');
+    } as unknown as typeof Intl.NumberFormat);
+    try {
+      vrTranslator.installCatalog('de', {}, 'de');
+      expect(formatVrNumber(13700)).toBe('13,700');
+    } finally {
+      spy.mockRestore();
+      // Leave no refused-language formatter behind for the tests that follow.
+      vrTranslator.installCatalog('en', null, 'en');
+      formatVrNumber(0);
+    }
+  });
+
+  it('makes one formatter per language, not one per number', () => {
+    vrTranslator.installCatalog('en', null, 'en');
+    formatVrNumber(0);
+    vrTranslator.installCatalog('de', {}, 'de');
+    const Real = Intl.NumberFormat;
+    let made = 0;
+    const spy = vi.spyOn(Intl, 'NumberFormat').mockImplementation(function (locales?: string) {
+      made++;
+      return new Real(locales);
+    } as unknown as typeof Intl.NumberFormat);
+    try {
+      for (let n = 0; n < 50; n++) expect(formatVrNumber(13700 + n)).toBe(new Real('de').format(13700 + n));
+      expect(made).toBe(1);
+      vrTranslator.installCatalog('en', null, 'en');
+      expect(formatVrNumber(13700)).toBe('13,700');
+      expect(made).toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('draws the total score and the four pillar values in the language', () => {

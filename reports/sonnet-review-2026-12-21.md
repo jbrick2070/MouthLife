@@ -57,6 +57,15 @@ Still open from this work:
 | A hand that reappears already closed, with neither hand tracked before, counts as a fresh close. | Edge case; needs a headset to judge. |
 | Card fit is proven with the test's stand-in font measure and the gate's browser fonts, not a headset's fonts. | Needs the headset. |
 
+A second Sonnet reviewer then read the VR fixes themselves and found no blocker or major bug. One finding was fixed: the Victory card built a number formatter up to five times on every frame of its count-up; it now keeps one per language. Left as they are:
+
+| Finding | Why it waited |
+| --- | --- |
+| French groups thousands with a narrow no-break space, which the wrapper treats as a place to break. | Numbers are fitted on one line first, so a break there is unlikely; whether the headset font draws that space needs the headset. |
+| The offline worker's copied page request no longer says it is a document request. | GitHub Pages ignores those headers; only a different host could care. |
+| In one-handed play the cab now stays at Full speed during a floss pull if Full is latched on. | Intended by the fix, but it is a change in behaviour to try on the headset. |
+| The tests for four launch-page fixes (one-handed wiring, Erase, the status line, startup text) check the source text, not behaviour. | `main.ts` cannot be run in a unit test; the gate covers the page itself. |
+
 ## Checks run
 
 - `npm test`: 243 files, 5,535 passed, 1 skipped. One earlier run showed a single failure that was not identified and did not come back in the three clean runs that followed; VR builds were running on the same machine at the time.

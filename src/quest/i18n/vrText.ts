@@ -348,17 +348,27 @@ export function getVrLanguage(): CoachLanguage {
   return vrTranslator.getLanguage();
 }
 
+// One formatter per language, made when the language changes: the Victory card formats up to five
+// numbers on every frame of its count-up, and a formatter built per call costs far more than its use.
+let numberFormat: Intl.NumberFormat | null = null;
+let numberFormatLang = '';
+
 /**
  * A whole number with its digits grouped as the VR language writes them (12,450 in English, 12.450 in
  * German, where a comma would read as a decimal point). The language codes are the browser's own
  * (BCP 47); should it refuse one all the same, the English grouping is used.
  */
 export function formatVrNumber(value: number): string {
-  try {
-    return value.toLocaleString(vrTranslator.getLanguage());
-  } catch {
-    return value.toLocaleString('en-US');
+  const lang = vrTranslator.getLanguage();
+  if (numberFormat === null || numberFormatLang !== lang) {
+    try {
+      numberFormat = new Intl.NumberFormat(lang);
+    } catch {
+      numberFormat = new Intl.NumberFormat('en-US');
+    }
+    numberFormatLang = lang;
   }
+  return numberFormat.format(value);
 }
 
 export function vrTextKey(): string {
