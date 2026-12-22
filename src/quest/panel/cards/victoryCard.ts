@@ -24,6 +24,9 @@ import {
   roundRect,
   UI_BUTTON,
   UI_CARD,
+  UI_PILL_TWO_LINE_H,
+  UI_THREE_LINE_H,
+  UI_TWO_LINE_H,
   UI_TYPE,
   type UiPalette,
   type UiRect,
@@ -53,6 +56,7 @@ const VIEW_TAB_AREA: UiRect = { x: 60, y: 176, w: UI_CARD.px - 120, h: 96 };
 const BODY_PANEL_RECT: UiRect = { x: 60, y: 292, w: UI_CARD.px - 120, h: 536 };
 const ACTION_ROW_AREA: UiRect = { x: 60, y: 848, w: UI_CARD.px - 120, h: 112 };
 const MORE_STACK_AREA = { x: 180, y: 214, w: UI_CARD.px - 360 } as const;
+const HERO_BADGE_RECT: UiRect = { x: 60, y: 30, w: 500, h: UI_PILL_TWO_LINE_H };
 
 /**
  * Computes all interactive hit boxes for the Victory card (`>= 96 px` high, `>= 16 px` gaps, zero overlap):
@@ -319,12 +323,15 @@ function drawDetailsView(
   const flowTail = (vm.longestFlow ?? 0) > 0 ? `  •  ${vrT('Flow {0}', vm.longestFlow ?? 0)}` : '';
   const statsLine = `${vrT('{0} Clean  •  {1}', vm.cleanText, vm.timeText)}  •  ${vm.ionsText}${flowTail}`;
   if (vm.upgradesText) {
-    const leftRect: UiRect = { x: stripX + 24, y: stripY + 10, w: Math.floor(stripW * 0.46), h: stripH - 20 };
+    // Three upgrade names take three lines in the longer languages, so the names get the wider
+    // share and both boxes the height of three lines; the stats wrap beside them.
+    const boxY = stripY + (stripH - UI_THREE_LINE_H) * 0.5;
+    const leftRect: UiRect = { x: stripX + 24, y: boxY, w: Math.floor(stripW * 0.36), h: UI_THREE_LINE_H };
     const rightRect: UiRect = {
-      x: stripX + 24 + Math.floor(stripW * 0.48),
-      y: stripY + 10,
-      w: Math.floor(stripW * 0.52) - 48,
-      h: stripH - 20,
+      x: stripX + 24 + Math.floor(stripW * 0.38),
+      y: boxY,
+      w: Math.floor(stripW * 0.62) - 48,
+      h: UI_THREE_LINE_H,
     };
     const leftFit = fitText(statsLine, leftRect, { sizePx: 34, textSize, weight: 800 }, measure);
     drawFittedText(g, leftFit, leftRect, { align: 'left', vAlign: 'middle', color: palette.titleFg });
@@ -356,15 +363,17 @@ function drawFactView(
   const bw = BODY_PANEL_RECT.w;
   const bh = BODY_PANEL_RECT.h;
 
+  // Top row: the badge pill (two lines) and the note's years and teeth beside it, which take three
+  // lines in the longer languages. The pill sits level with the middle of that text.
+  const metaRect: UiRect = { x: bx + 536, y: by + 10, w: bw - 572, h: UI_THREE_LINE_H };
   drawUiPill(
     g,
-    { x: bx + 36, y: by + 24, w: 480, h: 64 },
+    { x: bx + 36, y: metaRect.y + (metaRect.h - UI_PILL_TWO_LINE_H) * 0.5, w: 480, h: UI_PILL_TWO_LINE_H },
     vrT(vm.lesson.badge),
     palette,
     { variant: 'accent', textSize, baseFontPx: UI_TYPE.small },
   );
 
-  const metaRect: UiRect = { x: bx + 536, y: by + 24, w: bw - 572, h: 64 };
   const metaFit = fitText(
     vrT(vm.lesson.meta),
     metaRect,
@@ -373,7 +382,7 @@ function drawFactView(
   );
   drawFittedText(g, metaFit, metaRect, { align: 'right', vAlign: 'middle', color: palette.accentSecondaryFg });
 
-  const titleRect: UiRect = { x: bx + 40, y: by + 104, w: bw - 80, h: 108 };
+  const titleRect: UiRect = { x: bx + 40, y: by + 116, w: bw - 80, h: 100 };
   const titleFit = fitText(
     vrT(vm.lesson.title),
     titleRect,
@@ -382,12 +391,14 @@ function drawFactView(
   );
   drawFittedText(g, titleFit, titleRect, { align: 'left', vAlign: 'middle', color: palette.titleFg });
 
-  const tipReserve = hasTrophyBeside ? 68 : 0;
+  // The tip under the lesson takes two lines in French.
+  const tipY = by + bh - 20 - UI_TWO_LINE_H;
+  const bodyBottom = hasTrophyBeside ? tipY - 6 : by + bh - 20;
   const bodyRect: UiRect = {
     x: bx + 40,
-    y: by + 220,
+    y: by + 218,
     w: bw - 80,
-    h: bh - 244 - tipReserve,
+    h: bodyBottom - (by + 218),
   };
   const bodyFit = fitText(
     vrT(vm.lesson.body),
@@ -398,7 +409,7 @@ function drawFactView(
   drawFittedText(g, bodyFit, bodyRect, { align: 'left', vAlign: 'top', color: palette.bodyFg });
 
   if (hasTrophyBeside) {
-    const tipRect: UiRect = { x: bx + 40, y: by + bh - 76, w: bw - 80, h: 56 };
+    const tipRect: UiRect = { x: bx + 40, y: tipY, w: bw - 80, h: UI_TWO_LINE_H };
     const tipFit = fitText(
       vrT('Tip: Point at the Starlight Sparkle beside you to scatter stardust!'),
       tipRect,
@@ -456,10 +467,12 @@ export function drawVictoryCard(
 
   drawCardShell(g, palette, vm.themeSecondary);
 
-  // Header: hero status pill + city tagline + big city title (>= 60 px).
+  // Header: hero status pill + city tagline + big city title (>= 60 px). The pill and the tagline
+  // beside it each hold two lines at the 32 px floor ("✓ ALL 5 ARCHES RESTORED" wraps in English);
+  // the title below keeps at least its 64 px.
   drawUiPill(
     g,
-    { x: 60, y: 34, w: 500, h: 56 },
+    HERO_BADGE_RECT,
     vrT(vm.heroBadge),
     palette,
     { variant: 'accent', textSize, baseFontPx: UI_TYPE.small },
@@ -470,7 +483,12 @@ export function drawVictoryCard(
     ? `${vrT(vm.hostCityLabel)}  •  ${translatedTagline}`
     : translatedTagline;
   if (cityBanner) {
-    const bannerRect: UiRect = { x: 580, y: 34, w: UI_CARD.px - 640, h: 56 };
+    const bannerRect: UiRect = {
+      x: HERO_BADGE_RECT.x + HERO_BADGE_RECT.w + 20,
+      y: HERO_BADGE_RECT.y,
+      w: UI_CARD.px - 640,
+      h: HERO_BADGE_RECT.h,
+    };
     const bannerFit = fitText(
       cityBanner,
       bannerRect,
@@ -484,7 +502,7 @@ export function drawVictoryCard(
     });
   }
 
-  const titleRect: UiRect = { x: 60, y: 94, w: UI_CARD.px - 120, h: 74 };
+  const titleRect: UiRect = { x: 60, y: 108, w: UI_CARD.px - 120, h: 66 };
   const titleFit = fitText(
     vrT(vm.title),
     titleRect,

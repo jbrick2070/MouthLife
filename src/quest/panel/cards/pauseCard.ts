@@ -23,6 +23,8 @@ import {
   roundRect,
   UI_BUTTON,
   UI_CARD,
+  UI_PILL_TWO_LINE_H,
+  UI_TWO_LINE_H,
   UI_TYPE,
   type UiRect,
 } from '../uiKit';
@@ -117,7 +119,8 @@ export function drawPauseCard(
   drawCardShell(g, palette, theme.accentSecondaryCss);
 
   // Header: title on left, city pill on right.
-  const pillRect: UiRect = { x: UI_CARD.px - 460, y: 46, w: 400, h: 68 };
+  // The pill holds a city name on two lines ("Emergency Pulp Rescue!" wraps in English).
+  const pillRect: UiRect = { x: UI_CARD.px - 460, y: 42, w: 400, h: UI_PILL_TWO_LINE_H };
   drawUiPill(g, pillRect, vrT(cityTitle || theme.shortCity), palette, {
     variant: 'accent',
     textSize,
@@ -195,7 +198,7 @@ export function drawPauseCard(
   }
 
   const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
-  const footerRect: UiRect = { x: 64, y: 992, w: UI_CARD.px - 128, h: 58 };
+  const footerRect: UiRect = { x: 64, y: 984, w: UI_CARD.px - 128, h: UI_TWO_LINE_H };
   const footerText = confirmRestart
     ? vrT('Point + Trigger or {0} to confirm   •   {1} to keep playing', names.confirm, names.back)
     : vrT(

@@ -33,6 +33,14 @@ export const UI_TYPE = {
   hero: 78,
 } as const;
 
+/**
+ * The least height of a text box that holds two lines at the 32 px floor (32 px and a 36 px step).
+ * A label that may wrap in some language is given at least this; a pill adds its own 8 px.
+ */
+export const UI_TWO_LINE_H = UI_TYPE.floor + Math.round(UI_TYPE.floor * 1.13);
+/** The same for three lines. */
+export const UI_THREE_LINE_H = UI_TYPE.floor + 2 * Math.round(UI_TYPE.floor * 1.13);
+
 /** Button geometry rules across all VR cards: at least 96 px high with at least 16 px between buttons. */
 export const UI_BUTTON = {
   minHeight: 96,
@@ -935,6 +943,26 @@ export interface DrawUiPillOptions {
   readonly align?: 'left' | 'center';
 }
 
+/** Room a pill keeps clear on its left for the five-point star. */
+const PILL_STAR_SPACE = 42;
+
+/** Clear space a pill keeps above and below its text. */
+const PILL_PAD_Y = 4;
+/** The least height of a pill whose text may take two lines at the 32 px floor. */
+export const UI_PILL_TWO_LINE_H = UI_TWO_LINE_H + PILL_PAD_Y * 2;
+
+/** The box a pill's text is fitted into: the pill less its padding (and the star's room). */
+export function uiPillTextRect(rect: UiRect, leadingStar = false): UiRect {
+  const padX = 20;
+  const starSpace = leadingStar ? PILL_STAR_SPACE : 0;
+  return {
+    x: rect.x + padX + starSpace,
+    y: rect.y + PILL_PAD_Y,
+    w: Math.max(40, rect.w - padX * 2 - starSpace),
+    h: Math.max(UI_TYPE.floor, rect.h - PILL_PAD_Y * 2),
+  };
+}
+
 /** Draws a high-contrast rounded pill with fitted text (>= 32 px) and optional five-point star. */
 export function drawUiPill(
   g: CanvasRenderingContext2D,
@@ -955,7 +983,6 @@ export function drawUiPill(
   g.strokeStyle = border;
   g.stroke();
 
-  const starSpace = opts.leadingStar ? 42 : 0;
   if (opts.leadingStar) {
     drawFivePointStar(
       g,
@@ -969,13 +996,7 @@ export function drawUiPill(
     );
   }
 
-  const padX = 20;
-  const textRect: UiRect = {
-    x: rect.x + padX + starSpace,
-    y: rect.y + 4,
-    w: Math.max(40, rect.w - padX * 2 - starSpace),
-    h: Math.max(UI_TYPE.floor, rect.h - 8),
-  };
+  const textRect = uiPillTextRect(rect, opts.leadingStar);
   const fit = fitText(
     label,
     textRect,
@@ -1004,6 +1025,33 @@ export interface DrawUiButtonOptions {
   readonly armProgress?: number;
   readonly textSize?: TextSizePref;
   readonly baseFontPx?: number;
+}
+
+/** Side padding of a button that shows a setting value beside its label. */
+const BUTTON_VALUE_PAD_X = 36;
+
+/**
+ * The box a button's label is fitted into: the whole button less its padding, or the left half when
+ * the button shows a setting value on its right.
+ */
+export function uiButtonLabelRect(rect: UiRect, withValue = false): UiRect {
+  if (withValue) {
+    const innerW = Math.max(120, rect.w - BUTTON_VALUE_PAD_X * 2);
+    return { x: rect.x + BUTTON_VALUE_PAD_X, y: rect.y + 6, w: Math.round(innerW * 0.5), h: rect.h - 12 };
+  }
+  const padX = 24;
+  return { x: rect.x + padX, y: rect.y + 6, w: Math.max(60, rect.w - padX * 2), h: rect.h - 12 };
+}
+
+/** The box a button's setting value is fitted into, on the right of its label. */
+export function uiButtonValueRect(rect: UiRect): UiRect {
+  const innerW = Math.max(120, rect.w - BUTTON_VALUE_PAD_X * 2);
+  return {
+    x: rect.x + BUTTON_VALUE_PAD_X + Math.round(innerW * 0.52),
+    y: rect.y + 6,
+    w: Math.round(innerW * 0.48),
+    h: rect.h - 12,
+  };
 }
 
 /**
@@ -1058,20 +1106,8 @@ export function drawUiButton(
 
   const basePx = Math.max(UI_TYPE.floor, opts.baseFontPx ?? UI_TYPE.button);
   if (opts.value !== undefined && opts.value !== '') {
-    const padX = 36;
-    const innerW = Math.max(120, rect.w - padX * 2);
-    const labelRect: UiRect = {
-      x: rect.x + padX,
-      y: rect.y + 6,
-      w: Math.round(innerW * 0.5),
-      h: rect.h - 12,
-    };
-    const valueRect: UiRect = {
-      x: rect.x + padX + Math.round(innerW * 0.52),
-      y: rect.y + 6,
-      w: Math.round(innerW * 0.48),
-      h: rect.h - 12,
-    };
+    const labelRect = uiButtonLabelRect(rect, true);
+    const valueRect = uiButtonValueRect(rect);
     const labelFit = fitText(opts.label, labelRect, { sizePx: basePx, textSize, weight: 700 }, measure);
     const valueFit = fitText(opts.value, valueRect, { sizePx: basePx, textSize, weight: 800 }, measure);
     drawFittedText(g, labelFit, labelRect, { align: 'left', vAlign: 'middle', color: fg });
@@ -1084,13 +1120,7 @@ export function drawUiButton(
     return { labelFit, valueFit };
   }
 
-  const padX = 24;
-  const textRect: UiRect = {
-    x: rect.x + padX,
-    y: rect.y + 6,
-    w: Math.max(60, rect.w - padX * 2),
-    h: rect.h - 12,
-  };
+  const textRect = uiButtonLabelRect(rect);
   const labelFit = fitText(opts.label, textRect, { sizePx: basePx, textSize, weight: 800 }, measure);
   drawFittedText(g, labelFit, textRect, { align: 'center', vAlign: 'middle', color: fg });
   return { labelFit, valueFit: null };

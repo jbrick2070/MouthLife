@@ -20,6 +20,8 @@ import {
   roundRect,
   UI_BUTTON,
   UI_CARD,
+  UI_PILL_TWO_LINE_H,
+  UI_TWO_LINE_H,
   UI_TYPE,
   type UiRect,
 } from '../uiKit';
@@ -42,9 +44,11 @@ export function computeCitiesHitRects(itemCount: number): UiRect[] {
   const rows = Math.max(1, Math.ceil(Math.max(1, itemCount) / cols));
   const padX = 60;
   const colGap = 28;
-  const rowGap = 20;
+  // The least gap between buttons, and a grid that ends 8 px higher: the footer below the tiles
+  // needs room for two lines.
+  const rowGap = UI_BUTTON.minGap;
   const gridTop = 166;
-  const gridBottom = 992;
+  const gridBottom = 984;
   const cardW = Math.floor((UI_CARD.px - padX * 2 - colGap) / cols);
   const cardH = Math.max(
     UI_BUTTON.minHeight,
@@ -75,7 +79,7 @@ export function drawCitiesCard(
 
   drawCardShell(g, palette, '#67e8f9');
 
-  const titleRect: UiRect = { x: 60, y: 30, w: UI_CARD.px - 500, h: 72 };
+  const titleRect: UiRect = { x: 60, y: 24, w: UI_CARD.px - 500, h: 72 };
   const titleFit = fitText(
     vrT('Choose Any City'),
     titleRect,
@@ -88,7 +92,8 @@ export function drawCitiesCard(
     color: palette.titleFg,
   });
 
-  const subRect: UiRect = { x: 60, y: 106, w: UI_CARD.px - 500, h: 48 };
+  // The summary takes two lines in most languages.
+  const subRect: UiRect = { x: 60, y: 96, w: UI_CARD.px - 500, h: UI_TWO_LINE_H };
   const subFit = fitText(
     vrT(sparkleSummary),
     subRect,
@@ -128,11 +133,12 @@ export function drawCitiesCard(
     g.fillStyle = stripe;
     g.fill();
 
-    // Top-right status pill.
+    // Top-right status pill, and the slot label beside it: both hold two lines at the 32 px floor
+    // ("Rescue Mode" and "CITY 2 • NEW ORLEANS" already wrap in English).
     const pillW = 228;
-    const pillH = 54;
+    const pillH = UI_PILL_TWO_LINE_H;
     const pillX = r.x + r.w - pillW - 18;
-    const pillY = r.y + 16;
+    const pillY = r.y + 10;
     drawUiPill(
       g,
       { x: pillX, y: pillY, w: pillW, h: pillH },
@@ -153,7 +159,7 @@ export function drawCitiesCard(
       : /^BONUS • /.test(item.slotLabel)
         ? vrT('BONUS • {0}', vrT(item.shortCity)).toLocaleUpperCase()
         : vrT(item.slotLabel);
-    const slotRect: UiRect = { x: r.x + 42, y: r.y + 16, w: r.w - pillW - 76, h: 54 };
+    const slotRect: UiRect = { x: r.x + 42, y: pillY, w: r.w - pillW - 76, h: pillH };
     const slotFit = fitText(
       slotText,
       slotRect,
@@ -167,7 +173,7 @@ export function drawCitiesCard(
     });
 
     // City world name.
-    const nameRect: UiRect = { x: r.x + 42, y: r.y + 78, w: r.w - 64, h: 88 };
+    const nameRect: UiRect = { x: r.x + 42, y: r.y + 88, w: r.w - 64, h: 88 };
     const nameFit = fitText(
       vrT(item.label),
       nameRect,
@@ -184,7 +190,7 @@ export function drawCitiesCard(
     const hereSpace = item.isCurrent ? 168 : 0;
     const tagRect: UiRect = {
       x: r.x + 42,
-      y: r.y + 172,
+      y: r.y + 178,
       w: r.w - 64 - hereSpace,
       h: Math.max(44, r.h - 186),
     };
@@ -222,7 +228,7 @@ export function drawCitiesCard(
     baseFontPx: UI_TYPE.body,
   });
 
-  const footerRect: UiRect = { x: 60, y: 1002, w: UI_CARD.px - 120, h: 56 };
+  const footerRect: UiRect = { x: 60, y: 988, w: UI_CARD.px - 120, h: UI_TWO_LINE_H };
   const footerFit = fitText(
     vrT(
       'Point + Trigger or {0} + {1} to travel   •   {2} to go Back',

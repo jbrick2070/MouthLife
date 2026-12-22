@@ -16,6 +16,7 @@ import {
   layoutButtonRow,
   layoutButtonStack,
   UI_CARD,
+  UI_TWO_LINE_H,
   UI_TYPE,
   type UiRect,
 } from '../uiKit';
@@ -125,7 +126,7 @@ export function drawSettingsCard(
     baseFontPx: UI_TYPE.body,
   });
 
-  const footerRect: UiRect = { x: 60, y: 998, w: UI_CARD.px - 120, h: 56 };
+  const footerRect: UiRect = { x: 60, y: 988, w: UI_CARD.px - 120, h: UI_TWO_LINE_H };
   const footerFit = fitText(
     vrT('Stick Left / Right: Tab   •   Point + Trigger or Stick + {0}: Change   •   {1}: Back', names.confirm, names.back),
     footerRect,
