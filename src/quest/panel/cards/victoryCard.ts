@@ -5,7 +5,7 @@
 //   >= 16 px gaps, WCAG >= 4.5:1 (or >= 7:1 in highContrast), and non-truncating `fitText` up to 1.4x.
 
 import type { TextSizePref } from '../../comfortPrefs';
-import { vrT } from '../../i18n/vrText';
+import { formatVrNumber, vrT } from '../../i18n/vrText';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../../input/controlLabels';
 import {
   canvasTextMeasure,
@@ -198,7 +198,7 @@ function drawResultView(
     color: palette.mutedFg,
   });
 
-  const shownTotal = Math.round(vm.totalScore * reveal01).toLocaleString('en-US');
+  const shownTotal = formatVrNumber(Math.round(vm.totalScore * reveal01));
   const scoreNumRect: UiRect = { x: bx + 56, y: by + 188, w: 640, h: 112 };
   const scoreNumFit = fitText(
     shownTotal,
@@ -298,7 +298,7 @@ function drawDetailsView(
     );
     drawFittedText(g, labelFit, labelRect, { align: 'left', vAlign: 'middle', color: palette.bodyFg });
 
-    const shownVal = Math.round(p.value * reveal01).toLocaleString('en-US');
+    const shownVal = formatVrNumber(Math.round(p.value * reveal01));
     const valRect: UiRect = { x: cx + 24, y: cy + 104, w: cellW - 48, h: 52 };
     const valFit = fitText(shownVal, valRect, { sizePx: 46, textSize, weight: 800 }, measure);
     drawFittedText(g, valFit, valRect, { align: 'left', vAlign: 'middle', color: accentColor });

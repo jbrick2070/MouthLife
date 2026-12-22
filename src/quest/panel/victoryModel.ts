@@ -7,6 +7,7 @@ import { HOST_CITIES, getHistoryNoteById } from '../../config/hostsAndHistory';
 import { molarFinishForGrade, type MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { cityThemeForWorld } from '../finale/cityThemes';
+import { formatVrNumber } from '../i18n/vrText';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
 import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
 import { musicSourceRowValue, type MusicSourceKind } from '../streamMusic';
@@ -113,6 +114,11 @@ export interface VictoryViewModel {
   gradeLabel: string;
   starCount: number;
   totalScore: number;
+  /**
+   * The total grouped for the VR language as the model is built. Shown only on the page's victory bar,
+   * which builds a fresh model each time it writes (a language change included); the card formats the
+   * numbers it draws as it draws them, since its model is kept while the card is open.
+   */
   scoreText: string;
   cleanText: string;
   timeText: string;
@@ -520,7 +526,7 @@ export function buildVictoryViewModel(
     gradeLabel: g.label,
     starCount: report.acidRush ? 0 : g.stars,
     totalScore: Math.round(breakdown.totalScore),
-    scoreText: Math.round(breakdown.totalScore).toLocaleString('en-US'),
+    scoreText: formatVrNumber(Math.round(breakdown.totalScore)),
     cleanText: `${Math.round(breakdown.cleanlinessPct)}%`,
     timeText: formatRunTime(breakdown.elapsedSec),
     ionsText: report.acidRush ? '—' : `+${totalIons} F⁻`,

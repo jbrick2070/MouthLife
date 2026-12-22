@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cityChoices } from '../src/quest/cities';
+import { formatVrNumber, vrTranslator } from '../src/quest/i18n/vrText';
 import { createFlossPullResult, FlossPull, type GestureHand } from '../src/quest/input/gestures';
 import { HAND_JOINT_NAMES } from '../src/quest/input/hands';
 import { QuestInput, XR_BUTTON } from '../src/quest/input/QuestInput';
@@ -13,6 +15,9 @@ import {
   type RouterFrameLike,
   type RouterInputSourceLike,
 } from '../src/quest/input/router';
+import { drawVictoryCard } from '../src/quest/panel/cards/victoryCard';
+import { buildVictoryViewModel } from '../src/quest/panel/victoryModel';
+import type { QuestMissionReport } from '../src/quest/run';
 import { GERM_LIGHT_CAP, QuestEntityModels, type VrEntityModelSet } from '../src/quest/stage/germLook';
 import type { PropMesh } from '../src/quest/stage/propAssets';
 
@@ -441,14 +446,16 @@ describe('review fix 6: a germ keeps its own full or light model when the germ l
   });
 });
 
+/** The text of main.ts from `from` up to the next `to`. */
+function block(from: string, to: string): string {
+  const start = MAIN.indexOf(from);
+  expect(start).toBeGreaterThan(-1);
+  const end = MAIN.indexOf(to, start);
+  expect(end).toBeGreaterThan(start);
+  return MAIN.slice(start, end);
+}
+
 describe('review fixes 8, 9 and 11: the launch page (main.ts is checked as text, as it only runs in a browser)', () => {
-  const block = (from: string, to: string): string => {
-    const start = MAIN.indexOf(from);
-    expect(start).toBeGreaterThan(-1);
-    const end = MAIN.indexOf(to, start);
-    expect(end).toBeGreaterThan(start);
-    return MAIN.slice(start, end);
-  };
 
   it('8: erasing the save clears a remembered Acid Rush write failure and shows the notice again', () => {
     const erase = block('  erase: () => {', '  onLabelChanged: () => {');
@@ -493,5 +500,125 @@ describe('review fixes 8, 9 and 11: the launch page (main.ts is checked as text,
     expect(startup).toContain("refreshAllPageText();\nsetStatus('Looking for a headset…');\nvoid setVrLanguage(comfortPrefs.language);");
     // The page text is never written on its own: the one call is inside refreshAllPageText.
     expect(MAIN.split('applyPageText(document, vrT);').length).toBe(2);
+  });
+});
+
+describe('review fix 13: the Victory numbers are grouped as the VR language groups them', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vrTranslator.installCatalog('en', null, 'en');
+  });
+
+  const LANGUAGES = ['en', 'es', 'fr', 'ja', 'zh', 'zh-Hant', 'zh-HK', 'ko', 'pt', 'de'] as const;
+  const CITIES = cityChoices();
+  const REPORT = {
+    worldId: 'world_1',
+    mode: 'ARCADE',
+    won: true,
+    nextWorldId: 'world_2',
+    bonusRescueIons: 0,
+    newBest: false,
+    campaignMastered: false,
+    justMastered: false,
+    unlockedHistoryNoteId: null,
+    unlockedUpgradeNames: [],
+    breakdown: {
+      restorationPts: 5000,
+      techniquePts: 3500,
+      ecologyPts: 2500,
+      parTimePts: 2700,
+      totalScore: 13700,
+      grade: 'S',
+      cleanlinessPct: 100,
+      sitesRestored: 10,
+      sitesTotal: 10,
+      elapsedSec: 155,
+      ionsEarned: 135,
+    },
+  } as QuestMissionReport;
+  const model = () => buildVictoryViewModel(REPORT, CITIES[0], CITIES, true, true);
+
+  /** The texts a Victory view draws, on a canvas that draws nothing. */
+  function drawnTexts(view: 'result' | 'details', vm = model()): string[] {
+    const texts: string[] = [];
+    const state: Record<string, unknown> = {
+      font: '700 32px sans-serif',
+      measureText: (t: string) => ({ width: t.length * 16 }),
+      fillText: (t: string) => texts.push(String(t)),
+      createLinearGradient: () => ({ addColorStop: () => undefined }),
+      createRadialGradient: () => ({ addColorStop: () => undefined }),
+    };
+    const g = new Proxy(state, {
+      get: (target, prop) => (prop in target ? target[prop as string] : () => undefined),
+      set: (target, prop, value) => {
+        target[prop as string] = value;
+        return true;
+      },
+    }) as unknown as CanvasRenderingContext2D;
+    drawVictoryCard(g, {
+      vm,
+      view,
+      moreOpen: false,
+      armProgress: 1,
+      selectedIndex: 0,
+      reveal01: 1,
+      litStars: vm.starCount,
+      hasTrophyBeside: false,
+      textSize: 1,
+      highContrast: false,
+    });
+    return texts;
+  }
+
+  it('formats as each of the ten languages does, and every language code is one the formatter knows', () => {
+    for (const lang of LANGUAGES) {
+      vrTranslator.installCatalog(lang, {}, lang);
+      expect(Intl.NumberFormat.supportedLocalesOf(lang), lang).toHaveLength(1);
+      expect(formatVrNumber(13700), lang).toBe(new Intl.NumberFormat(lang).format(13700));
+    }
+    vrTranslator.installCatalog('de', {}, 'de');
+    expect(formatVrNumber(13700)).toBe('13.700');
+    vrTranslator.installCatalog('fr', {}, 'fr');
+    expect(formatVrNumber(13700)).toMatch(/^13\s700$/u);
+    vrTranslator.installCatalog('en', null, 'en');
+    expect(formatVrNumber(13700)).toBe('13,700');
+  });
+
+  it('keeps the English grouping if the formatter refuses the language', () => {
+    vrTranslator.installCatalog('de', {}, 'de');
+    const real = Number.prototype.toLocaleString;
+    vi.spyOn(Number.prototype, 'toLocaleString').mockImplementation(function (this: number, locales?: unknown) {
+      if (locales !== 'en-US') throw new RangeError('Incorrect locale information provided');
+      return real.call(this, 'en-US');
+    });
+    expect(formatVrNumber(13700)).toBe('13,700');
+  });
+
+  it('draws the total score and the four pillar values in the language', () => {
+    expect(drawnTexts('result')).toContain('13,700');
+    expect(drawnTexts('details')).toEqual(expect.arrayContaining(['5,000', '3,500', '2,500', '2,700']));
+
+    vrTranslator.installCatalog('de', {}, 'de');
+    const result = drawnTexts('result');
+    expect(result).toContain('13.700');
+    expect(result).not.toContain('13,700');
+    const details = drawnTexts('details');
+    expect(details).toEqual(expect.arrayContaining(['5.000', '3.500', '2.500', '2.700']));
+    expect(details).not.toContain('5,000');
+  });
+
+  it('follows a language change on a card that is already open, and on the page bar when its model is rebuilt', () => {
+    // The overlay keeps the model it was opened with; the card formats as it draws.
+    const openedInEnglish = model();
+    expect(openedInEnglish.scoreText).toBe('13,700');
+    vrTranslator.installCatalog('de', {}, 'de');
+    expect(drawnTexts('result', openedInEnglish)).toContain('13.700');
+    // The page's victory bar builds a new model each time it writes (language change included).
+    expect(model().scoreText).toBe('13.700');
+    expect(block('function rebuildVictoryModel(): VictoryViewModel | null {', '\n}')).toContain('return buildVictoryViewModel(');
+    const bar = block('function syncVictoryBar(): void {', '\n}');
+    expect(bar).toContain('const vm = rebuildVictoryModel();');
+    expect(bar).toContain('vm.scoreText,');
+    expect(block('function refreshAllPageText(): void {', '\n}')).toContain('syncVictoryBar();');
   });
 });

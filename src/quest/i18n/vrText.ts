@@ -348,6 +348,19 @@ export function getVrLanguage(): CoachLanguage {
   return vrTranslator.getLanguage();
 }
 
+/**
+ * A whole number with its digits grouped as the VR language writes them (12,450 in English, 12.450 in
+ * German, where a comma would read as a decimal point). The language codes are the browser's own
+ * (BCP 47); should it refuse one all the same, the English grouping is used.
+ */
+export function formatVrNumber(value: number): string {
+  try {
+    return value.toLocaleString(vrTranslator.getLanguage());
+  } catch {
+    return value.toLocaleString('en-US');
+  }
+}
+
 export function vrTextKey(): string {
   return vrTranslator.getTextKey();
 }
