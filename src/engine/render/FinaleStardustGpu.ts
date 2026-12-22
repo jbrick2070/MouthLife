@@ -622,6 +622,11 @@ export class FinaleStardustGpu {
       this.points.frustumCulled = false;
       scene.add(this.points);
       try {
+        // The show draws to the canvas, and Three.js keys a program on the target's colour space and
+        // tone mapping, so the 1x1 draw below builds a different program from the show's. Compile the
+        // canvas one here as well, or the show's first frame stalls while it is built.
+        this.renderer.setRenderTarget(null);
+        this.renderer.compile(scene, camera);
         this.renderer.setRenderTarget(dot);
         this.renderer.render(scene, camera);
       } finally {

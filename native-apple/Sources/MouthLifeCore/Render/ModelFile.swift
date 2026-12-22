@@ -139,9 +139,13 @@ public enum ModelFile {
         var meshes: [String: ModelMesh] = [:]
         var order: [String] = []
         for entry in list {
-            let from = base + entry.offset
-            guard entry.offset >= 0, entry.bytes > 0, from + entry.bytes <= data.count, meshes[entry.name] == nil
+            // Each number is checked alone first: a table entry near Int.max would overflow the sums
+            // below, and an overflow stops the app instead of throwing.
+            guard entry.offset >= 0, entry.bytes > 0, entry.offset <= data.count, entry.bytes <= data.count,
+                  meshes[entry.name] == nil
             else { throw ModelFileError.badTable }
+            let from = base + entry.offset
+            guard from + entry.bytes <= data.count else { throw ModelFileError.badTable }
             meshes[entry.name] = try decodeMesh(data.subdata(in: (start + from)..<(start + from + entry.bytes)))
             order.append(entry.name)
         }

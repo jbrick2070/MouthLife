@@ -137,13 +137,13 @@ final class CityModelLibrary: @unchecked Sendable {
             )
             for i in 0..<mesh.vertexCount {
                 let p = m * SIMD4<Float>(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2], 1)
-                positions += [p.x, p.y, p.z]
+                positions.append(p.x); positions.append(p.y); positions.append(p.z)
                 let n = simd_normalize(turn * SIMD3<Float>(mesh.normals[i * 3], mesh.normals[i * 3 + 1], mesh.normals[i * 3 + 2]))
-                normals += [n.x, n.y, n.z]
+                normals.append(n.x); normals.append(n.y); normals.append(n.z)
                 if let source = mesh.uvs {
-                    uvs += [source[i * 2], source[i * 2 + 1]]
+                    uvs.append(source[i * 2]); uvs.append(source[i * 2 + 1])
                 } else {
-                    uvs += [0, 0]
+                    uvs.append(0); uvs.append(0)
                 }
             }
             for index in mesh.indices { indices.append(base + UInt32(index)) }

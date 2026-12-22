@@ -51,6 +51,8 @@ public final class CitySkylineNodes {
     /// The street lamps' bulbs and how brightly each burns now.
     private let bulbs: [StreetPropModels.Bulb]
     private var bulbLevels: [Float]
+    /// The level each lamp's material last took (see `update`).
+    private var bulbApplied: [Float]
     /// Whether this skyline stands 3D models in place of some of the drawing.
     public var usesModels: Bool { !modelDials.isEmpty }
 
@@ -60,6 +62,7 @@ public final class CitySkylineNodes {
     ) {
         self.bulbs = bulbs
         self.bulbLevels = Array(repeating: 0, count: bulbs.count)
+        self.bulbApplied = Array(repeating: 0, count: bulbs.count)
         self.rootNode = rootNode
         self.dials = dials
         self.smoothDialIndex = smoothDialIndex
@@ -111,9 +114,14 @@ public final class CitySkylineNodes {
             let ratio = CitySkylineBuilder.testCityLights ?? (district < cleanRatios.count ? cleanRatios[district] : 0)
             let isSealed = CitySkylineBuilder.testCityLights.map { $0 >= 1 } ?? (district < sealed.count ? sealed[district] : false)
             let target = Float(CitySkyline.stepLevel(cleanRatio: ratio, sealed: isSealed, step: bulbs[i].step))
-            let level = bulbLevels[i] + (target - bulbLevels[i]) * snap
-            if abs(level - bulbLevels[i]) > 0.005 || (level != bulbLevels[i] && abs(level - target) < 0.005) {
-                bulbLevels[i] = level
+            // The level always eases; only the material waits for a change worth showing. (Holding the
+            // level back as well left a lamp up to a tenth short of its target: near the end each
+            // frame's step is smaller than the threshold, so it was never kept.)
+            var level = bulbLevels[i] + (target - bulbLevels[i]) * snap
+            if abs(level - target) < 0.002 { level = target }
+            bulbLevels[i] = level
+            if abs(level - bulbApplied[i]) > 0.005 || (level == target && bulbApplied[i] != target) {
+                bulbApplied[i] = level
                 bulbs[i].material.emission.intensity = CGFloat(level * 1.6)
             }
         }

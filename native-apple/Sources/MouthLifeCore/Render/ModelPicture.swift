@@ -54,6 +54,11 @@ public enum ModelPictureFile {
         let source = cfData as Data
         let rowBytes = image.bytesPerRow
         guard source.count >= rowBytes * (h - 1) + w * bytesPerPixel else { throw ModelPictureError.unreadable }
+        // The usual layout (red first, alpha last, no padding at the end of a row) is already what the
+        // renderer wants: one copy, in place of sixteen million checked byte reads for a city's picture.
+        if bytesPerPixel == 4, red == 0, alpha == 3, rowBytes == w * 4 {
+            return ModelPicture(width: w, height: h, rgba: [UInt8](source.prefix(w * h * 4)))
+        }
         var out = [UInt8](repeating: 255, count: w * h * 4)
         // Typed, so every Swift version picks the same overload (GitHub's older Xcode found two).
         source.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in

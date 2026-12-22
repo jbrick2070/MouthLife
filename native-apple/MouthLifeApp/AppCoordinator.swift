@@ -1432,6 +1432,9 @@ public final class AppCoordinator {
             finale = nil
             if report { transition(to: .report) }
         }
+        // An ending replayed from Home loaded a city's models (about 26 MB) with no stage to free them
+        // on its way out, so they go here. Off the main thread: a load still running holds the lock.
+        if !report { Task.detached(priority: .utility) { CityModelLibrary.unload() } }
         // The show is over: the screen may sleep again (no transition follows an ending replayed
         // from Home, so it is said here).
         updateIdleTimerPolicy()

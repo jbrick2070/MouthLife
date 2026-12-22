@@ -119,6 +119,8 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
     expect(gpu).toContain('const dot = new THREE.WebGLRenderTarget(1, 1);');
     expect(gpu).toContain('this.renderer.render(scene, camera);');
     expect(gpu).toContain('dot.dispose();');
+    // the canvas program (sRGB, tone mapped) is compiled in the warm-up too, before the 1x1 draw
+    expect(gpu).toMatch(/setRenderTarget\(null\);\s+this\.renderer\.compile\(scene, camera\);\s+this\.renderer\.setRenderTarget\(dot\);/);
 
     const stage3d = read('src/engine/render/FinaleStage3D.ts');
     expect(stage3d).toContain('attr.addUpdateRange(0, Math.max(1, this.count * 4) * attr.itemSize);');

@@ -1,3 +1,6 @@
+#if canImport(ImageIO)
+import CoreGraphics
+#endif
 import CryptoKit
 import Foundation
 import simd
@@ -100,6 +103,28 @@ final class ModelFileTests: XCTestCase {
         XCTAssertEqual(try ModelFile.decodeMesh(padded.dropFirst(3)), try ModelFile.decodeMesh(good))
     }
 
+    /// A kit whose table points far outside the file is refused, not added up until the sum overflows.
+    func testKitTableOutsideTheFileIsRefused() throws {
+        func kit(_ table: String) -> Data {
+            let json = Data(table.utf8)
+            var data = Data("MLK1".utf8)
+            withUnsafeBytes(of: UInt32(json.count).littleEndian) { data.append(contentsOf: $0) }
+            data.append(json)
+            data.append(Data(count: (4 - data.count % 4) % 4 + 64))
+            return data
+        }
+        for table in [
+            #"[{"name":"x","offset":9223372036854775800,"bytes":8}]"#,
+            #"[{"name":"x","offset":0,"bytes":9223372036854775800}]"#,
+            #"[{"name":"x","offset":60,"bytes":8}]"#,
+            #"[{"name":"x","offset":-4,"bytes":8}]"#,
+        ] {
+            XCTAssertThrowsError(try ModelFile.decodeKit(kit(table)), table) {
+                XCTAssertEqual($0 as? ModelFileError, .badTable, table)
+            }
+        }
+    }
+
     /// docs/vr-assets.md lists every shipped file with its SHA-256; the Apple app bundles those same files.
     func testShippedFilesMatchTheAssetList() throws {
         let doc = try String(contentsOf: Self.repo.appendingPathComponent("docs/vr-assets.md"), encoding: .utf8)
@@ -137,6 +162,31 @@ final class ModelFileTests: XCTestCase {
         XCTAssertGreaterThan(windows, 1000)
         XCTAssertGreaterThan(walls, windows)
         XCTAssertGreaterThan(brighterThanAlpha, walls / 4, "the colours look multiplied by the alpha")
+    }
+
+    /// A picture with no padding after each row is copied in one go; one with padding is read pixel by
+    /// pixel. Both must give the same bytes.
+    func testPictureReadsTheSameWithAndWithoutRowPadding() throws {
+        let w = 5, h = 3
+        var pixels = [UInt8]()
+        for i in 0..<(w * h) { pixels += [UInt8(i * 7 % 256), UInt8(200 - i), UInt8(i * 13 % 256), UInt8(128 + i)] }
+        func image(rowBytes: Int) throws -> CGImage {
+            var bytes = [UInt8]()
+            for y in 0..<h {
+                bytes += pixels[(y * w * 4)..<((y + 1) * w * 4)]
+                bytes += [UInt8](repeating: 0xEE, count: rowBytes - w * 4)
+            }
+            let provider = try XCTUnwrap(CGDataProvider(data: Data(bytes) as CFData))
+            return try XCTUnwrap(CGImage(
+                width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: rowBytes,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+                provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+            ))
+        }
+        let tight = try ModelPictureFile.straightRGBA(image(rowBytes: w * 4))
+        let padded = try ModelPictureFile.straightRGBA(image(rowBytes: w * 4 + 12))
+        XCTAssertEqual(tight.rgba, pixels)
+        XCTAssertEqual(padded, tight)
     }
     #endif
 }
