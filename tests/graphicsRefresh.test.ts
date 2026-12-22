@@ -10,6 +10,7 @@ import { HOST_CITIES } from '../src/config/hostsAndHistory';
 // @ts-expect-error a plain script without types
 import { LAND_FILE, SETTINGS, earthMap, readLand, readMap } from '../scripts/web-models/buildEarthMap.mjs';
 import { chartToothSvg, upgradeArtSvg } from '../src/ui/drawnArt';
+import { CATALOG, drawnArtFiles } from '../scripts/apple-models/drawnArt';
 
 const NAMES: ToothModelName[] = ['incisor', 'canine', 'premolar', 'molar'];
 const teeth = (end: string): ToothModels =>
@@ -117,5 +118,11 @@ describe('the drawn pictures', () => {
   it('every kind of tooth has its own, upper and lower', () => {
     const pictures = NAMES.flatMap((n) => [chartToothSvg(n, false), chartToothSvg(n, true)]);
     expect(new Set(pictures).size).toBe(8);
+  });
+
+  it('the Apple app ships the same drawings', () => {
+    const files = drawnArtFiles();
+    for (const [path, text] of files) expect(readFileSync(`${CATALOG}/${path}`, 'utf8'), path).toBe(text);
+    expect(readdirSync(CATALOG).filter((n) => !n.startsWith('.')).length).toBe(files.size / 2 + 0.5);
   });
 });

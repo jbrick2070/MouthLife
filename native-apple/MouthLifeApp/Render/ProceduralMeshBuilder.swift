@@ -1955,7 +1955,7 @@ public enum ProceduralMeshBuilder {
         return (brushRoot, bristlesGroup, flossRoot, flossPickRoot)
     }
 
-    /// Builds a sculpted, unmistakable 3D Mint-Pearl Dental Floss Pick:
+    /// The floss pick: the sculpted model with a glowing strand, or this built-up one if its file is missing:
     /// - Local origin `(0, 0, 0)` = center of the taut PTFE floss string right inside the interdental gap
     /// - `Z` (`-1.08 ... +1.08`) = Lingual-to-Buccal span across the gap (`+Z` extends handle out through cheek/lips)
     /// - `+Y` = Bite-opening direction (`0 -> +1.68` U-bow arch cleanly clear of tooth cusps!)
@@ -1972,13 +1972,14 @@ public enum ProceduralMeshBuilder {
         let ptfeHaloMat = makeUnlitGlowMaterial(hex: 0x5EEAD4, opacity: 0.72, additive: true)
 
         // 1. Taut glowing PTFE floss string spanning z = -1.08 ... +1.08 through the tooth contact
-        let threadCore = SCNCylinder(radius: 0.042, height: 2.16)
+        let model = PacerToolModels.flossPick()
+        let threadCore = SCNCylinder(radius: 0.042, height: model == nil ? 2.16 : 1.86)
         threadCore.materials = [ptfeCoreMat]
         let coreNode = SCNNode(geometry: threadCore)
         coreNode.simdEulerAngles = SIMD3<Float>(.pi * 0.5, 0, 0)
         pickRoot.addChildNode(coreNode)
 
-        let threadHalo = SCNCylinder(radius: 0.098, height: 2.12)
+        let threadHalo = SCNCylinder(radius: 0.098, height: model == nil ? 2.12 : 1.82)
         threadHalo.materials = [ptfeHaloMat]
         let haloCylNode = SCNNode(geometry: threadHalo)
         haloCylNode.simdEulerAngles = SIMD3<Float>(.pi * 0.5, 0, 0)
@@ -1991,6 +1992,11 @@ public enum ProceduralMeshBuilder {
         let gapHaloNode = SCNNode(geometry: gapHalo)
         gapHaloNode.simdEulerAngles = SIMD3<Float>(0, 0, .pi * 0.5)
         pickRoot.addChildNode(gapHaloNode)
+
+        if let model {
+            pickRoot.addChildNode(SCNNode(geometry: model))
+            return pickRoot
+        }
 
         // 2. Twin molded inner (z = -1.08) & outer (z = +1.08) fork horns rising cleanly past tooth cusps
         for sideZ: Float in [-1.08, 1.08] {

@@ -74,7 +74,8 @@ public struct UpgradeLabSheet: View {
                                 let canAfford = fluorideIons >= upg.ionCost
 
                                 VStack(alignment: .leading, spacing: 8) {
-                                    HStack(alignment: .top) {
+                                    HStack(alignment: .top, spacing: 12) {
+                                        upgradePicture(upg.id, unlocked: isUnlocked)
                                         VStack(alignment: .leading, spacing: 3) {
                                             Text(L10n.t(upg.name))
                                                 .font(.system(.headline, design: .rounded, weight: .bold))
@@ -172,6 +173,22 @@ public struct UpgradeLabSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    /// The web's own drawing of the upgrade (`Assets.xcassets/DrawnArt`); the words beside it say everything.
+    private func upgradePicture(_ id: String, unlocked: Bool) -> some View {
+        Image("upgrade_\(id)")
+            .resizable()
+            .frame(width: 64, height: 64)
+            .background(
+                RadialGradient(
+                    colors: [MLTheme.color(hexString: "#1b5a78"), MLTheme.color(hexString: "#0a2a3e")],
+                    center: UnitPoint(x: 0.4, y: 0.3), startRadius: 0, endRadius: 58
+                )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(unlocked ? 1 : 0.55)
+            .accessibilityHidden(true)
     }
 
     private func slotTitle(_ slot: ActuatorKind) -> String {

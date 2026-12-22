@@ -57,6 +57,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public let cosmicNodes: CosmicBackdropNodes
     public let companionNodes: CompanionArchNodes
     public let probeRig: HydraProbeRig
+    /// The biting edge of a front tooth: the lower end of Home's sky.
+    private let homeFrontTeethTop: SIMD3<Double>
     private let companionCrownAnchors: [TouchHit]
 
     private var activeStageNodes: CartridgeStageNodes?
@@ -95,6 +97,18 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// The part of the arrival's picture its bar and story card leave free, from the top left (shares of its width and
     /// height). The screen measures it; the render thread reads it.
     public let cosmicFreeArea = OSAllocatedUnfairLock(initialState: CGRect(x: 0, y: 0.1, width: 1, height: 0.52))
+
+    /// Home upright: the picture's free space for the Earth, in shares of the screen's height: `top` under the top row
+    /// (nil: not measured, or a Duo's page; the Earth hangs as it does sideways), `panelTop` the top edge of a panel
+    /// that covers the teeth (nil: none).
+    public struct HomeSky: Equatable, Sendable {
+        public var top: Double?
+        public var panelTop: Double?
+    }
+    public let homeSky = OSAllocatedUnfairLock(initialState: HomeSky())
+    /// The Earth's lift and size as shown, eased (render thread only).
+    private var homeEarthShown = (lift: 0.0, scale: BrushCamera.homeEarthScale)
+    private var homeEarthSnap = true
     public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
@@ -271,6 +285,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             enamelMaterial: companionEnamelController.material
         )
         self.companionNodes = builtCompanion
+        let front = builtCompanion.crownFrames[builtCompanion.crownFrames.count / 2]
+        self.homeFrontTeethTop = SIMD3<Double>(front.worldPosition) + SIMD3(0, Double(front.halfHeight), 0)
         self.companionCrownAnchors = builtCompanion.crownFrames.map { frame in
             TouchHit(
                 x: Double(frame.worldPosition.x),
@@ -489,11 +505,12 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 Float(GameConfig.earthBackdropPos.z)
             )
             cosmicNodes.rootNode.simdScale = SIMD3<Float>(repeating: 1.0)
+            cosmicNodes.starfieldNode.simdTransform = matrix_identity_float4x4
             cosmicNodes.enableGentleAutoSpin()
         } else if inCompanion {
             // Frame the glowing 3D Orbital Earth & city beacons calmly in deep space behind the 14-crown arch
             cosmicNodes.rootNode.simdPosition = SIMD3<Float>(32.0, 6.2, -44.0)
-            cosmicNodes.rootNode.simdScale = SIMD3<Float>(repeating: 0.64)
+            cosmicNodes.rootNode.simdScale = SIMD3<Float>(repeating: Float(BrushCamera.homeEarthScale))
             cosmicNodes.focusOnCity(selectedCityId)
             if mode == .hub {
                 companionNodes.setHubModeLayout()
@@ -1763,17 +1780,36 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits
-        if appMode == .hub || appMode == .brushAlong {
-            let sight = camCurrentLookAt - camCurrentPos
-            let sightLen = max(0.001, simd_length(sight))
-            let dir = sight / sightLen
-            let earthDist: Float = 59.0
-            cosmicNodes.rootNode.simdPosition = SIMD3<Float>(
-                32.0 + dir.x * earthDist,
-                6.2 + dir.y * earthDist * 0.45,
-                15.6 + dir.z * earthDist
-            )
+        if appMode == .hub || appMode == .brushAlong { placeHomeEarth(dt: dt, snap: snapNow == true) }
+    }
+
+    private func placeHomeEarth(dt: Float, snap: Bool) {
+        let aspect = Double(viewportAspect)
+        let upright = BrushCamera.isPortrait(aspect: aspect)
+        let sky = homeSky.withLock { $0 }
+        let skyTop = upright ? sky.top : nil
+        var target = (lift: 0.0, scale: BrushCamera.homeEarthScale)
+        if let skyTop {
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true)
+            let teeth = BrushCamera.picturePart(of: homeFrontTeethTop, pose: rest, verticalFovDeg: fov).down
+            // a panel pulled all the way up leaves no sky: the Earth stays where it was
+            target = BrushCamera.homeEarthFit(top: skyTop, bottom: min(teeth, sky.panelTop ?? 1), aspect: aspect, verticalFovDeg: fov)
+                ?? homeEarthShown
         }
+        let k = snap || homeEarthSnap || reducedMotion ? 1 : BrushCamera.followFactor(rate: 5, dt: Double(dt))
+        // until Home's layout has reported its sky the Earth does not glide: it appears in its place
+        if !upright || skyTop != nil { homeEarthSnap = false }
+        homeEarthShown.lift += (target.lift - homeEarthShown.lift) * k
+        homeEarthShown.scale += (target.scale - homeEarthShown.scale) * k
+        let place = BrushCamera.homeEarthPlace(sight: SIMD3<Double>(camCurrentLookAt - camCurrentPos))
+        let lift = cameraNode.simdWorldUp * Float(homeEarthShown.lift)
+        let scale = Float(homeEarthShown.scale)
+        cosmicNodes.rootNode.simdPosition = SIMD3<Float>(place) + lift
+        cosmicNodes.rootNode.simdScale = SIMD3<Float>(repeating: scale)
+        // the stars hang on the same node: they keep their own place and size
+        cosmicNodes.starfieldNode.simdPosition = -lift / scale
+        cosmicNodes.starfieldNode.simdScale = SIMD3<Float>(repeating: Float(BrushCamera.homeEarthScale) / scale)
     }
 
     /// iPhone Duo, Home: eases the mouth toward the hinge's pose and shows it. The target is tried,

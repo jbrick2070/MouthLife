@@ -23,4 +23,4 @@ the three stage sprites (30 credits each, 90 in all), all 2026-12-17, are on iDr
 `C:\tmp\mouthlife-3d\meshy-raw-2026-12-17\` (`hydra1`, `germ`, `sugar`, `colony`) with their checksums.
 
 `teeth/`, `stage/` and `tools/` hold the web edition's own files, byte for byte (`docs/graphics-refresh.md`; a test
-compares them). Their Meshy tasks are listed in `docs/vr-assets.md` (`tooth_*`, `toothbrush`; the same Pro plan).
+compares them). Their Meshy tasks are listed in `docs/vr-assets.md` (`tooth_*`, `toothbrush`, `floss_pick`; the same Pro plan).

@@ -510,6 +510,31 @@ final class BrushCameraTests: XCTestCase {
         XCTAssertEqual(BrushCamera.arrivalBand(width: 1, height: 0.7, aspect: 0.46), 0.7)
     }
 
+    /// Home upright: the Earth and its ring stand whole in the middle of the free sky and fill it, whatever the screen
+    /// and however high a panel reaches.
+    func testHomesEarthFillsTheFreeSky() throws {
+        let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true)
+        for aspect in [0.46, 0.56, 0.75] {
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            for (top, bottom) in [(0.14, 0.54), (0.14, 0.47), (0.08, 0.6)] {
+                let fit = try XCTUnwrap(BrushCamera.homeEarthFit(top: top, bottom: bottom, aspect: aspect, verticalFovDeg: fov))
+                let sight = rest.look - rest.pos
+                let f = sight / (sight.x * sight.x + sight.y * sight.y + sight.z * sight.z).squareRoot()
+                let up = SIMD3(0, -f.z, f.y) // the rest camera looks straight along the arch: x is 0
+                let place = BrushCamera.homeEarthPlace(sight: sight) + up * fit.lift
+                let reach = BrushCamera.homeEarthReach * fit.scale
+                let high = BrushCamera.picturePart(of: place + up * reach, pose: rest, verticalFovDeg: fov).down
+                let low = BrushCamera.picturePart(of: place - up * reach, pose: rest, verticalFovDeg: fov).down
+                XCTAssertEqual((high + low) / 2, (top + bottom) / 2, accuracy: 0.002)
+                XCTAssertGreaterThanOrEqual(high, top)
+                XCTAssertLessThanOrEqual(low, bottom)
+                XCTAssertLessThanOrEqual(low - high, aspect * 0.81)
+                XCTAssertGreaterThan(low - high, min((bottom - top) * 0.9, aspect * 0.79))
+            }
+        }
+        XCTAssertNil(BrushCamera.homeEarthFit(top: 0.14, bottom: 0.1, aspect: 0.46, verticalFovDeg: 60))
+    }
+
     func testStageAndScoreScreen() {
         let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true)
         assertVec(upright.pos, SIMD3(10, 7.03, 24.18))

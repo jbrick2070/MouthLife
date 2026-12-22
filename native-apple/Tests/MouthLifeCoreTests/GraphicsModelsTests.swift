@@ -19,7 +19,7 @@ final class GraphicsModelsTests: XCTestCase {
                 XCTAssertEqual(a, b, name)
             }
         }
-        for name in ["toothbrush.mlp", "toothbrush.webp", "toothbrush_normal.webp"] {
+        for name in ["toothbrush", "floss_pick"].flatMap({ ["\($0).mlp", "\($0).webp", "\($0)_normal.webp"] }) {
             let a = try Data(contentsOf: repo.appendingPathComponent("src/assets/models/props/\(name)"))
             let b = try Data(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/AppleModels/tools/\(name)"))
             XCTAssertEqual(a, b, name)

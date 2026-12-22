@@ -171,7 +171,9 @@ public struct DentalChartSheet: View {
                     quizFeedback = grade
                 }
             }
-            .frame(height: 350)
+            .aspectRatio(ToothArchLayout.width / ToothArchLayout.height, contentMode: .fit)
+            .frame(maxWidth: 480)
+            .frame(maxWidth: .infinity)
             .mlGlassCard()
 
             // Selected Tooth Clinical Inspector
@@ -390,6 +392,8 @@ public struct DentalChartSheet: View {
     }
 }
 
+/// The 32 teeth as the web's own drawings (`Assets.xcassets/DrawnArt`, written by scripts/apple-models/drawnArt.ts),
+/// each turned to its place on the arch with its number on its crown.
 private struct InteractiveHorseshoeArchView: View {
     let numberingSystem: ToothNumberingSystem
     let selectedUniversal: Int
@@ -398,104 +402,88 @@ private struct InteractiveHorseshoeArchView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            let cx = w * 0.5
-            let rx = min(w * 0.42, 152.0)
-            let upperCenterY = h * 0.44
-            let lowerCenterY = h * 0.56
-            let ry = min(h * 0.36, 122.0)
+            let s = geo.size.width / ToothArchLayout.width
 
             ZStack {
-                // Midline & Arch Labels
-                VStack {
-                    Text(L10n.t("UPPER ARCH (MAXILLARY)"))
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(MLTheme.textMuted)
-                    Spacer()
-                    HStack {
-                        Text(L10n.t("PATIENT\nRIGHT"))
-                            .multilineTextAlignment(.center)
-                        Spacer()
-                        Text(L10n.t("32 ADULT\nTEETH"))
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(MLTheme.cyanAccent.opacity(0.8))
-                        Spacer()
-                        Text(L10n.t("PATIENT\nLEFT"))
-                            .multilineTextAlignment(.center)
-                    }
-                    .font(.system(size: 9, weight: .bold, design: .rounded))
-                    .foregroundStyle(MLTheme.textMuted)
-                    .padding(.horizontal, 36)
-                    Spacer()
-                    Text(L10n.t("LOWER ARCH (MANDIBULAR)"))
-                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                        .foregroundStyle(MLTheme.textMuted)
-                }
-                .padding(.vertical, 4)
-
-                // Upper Teeth #1..#16 along top horseshoe arc (left-to-right = Patient Right #1 -> #8 -> #9 -> Patient Left #16)
-                ForEach(1...16, id: \.self) { u in
-                    let t = Double(u - 1) / 15.0 // 0..1
-                    let angle = Double.pi * (1.0 - t) // pi (left) -> pi/2 (top) -> 0 (right)
-                    let x = cx + cos(angle) * rx
-                    let y = upperCenterY - sin(angle) * ry
-                    toothButton(universal: u)
-                        .position(x: x, y: y)
-                }
-
-                // Lower Teeth #32..#17 along bottom horseshoe arc (left = Patient Right #32 -> bottom #25/#24 -> right = Patient Left #17)
-                ForEach(17...32, id: \.self) { u in
-                    // u=32 -> left (t=0), u=17 -> right (t=1)
-                    let t = Double(32 - u) / 15.0
-                    let angle = Double.pi * (1.0 - t)
-                    let x = cx + cos(angle) * rx
-                    let y = lowerCenterY + sin(angle) * ry
-                    toothButton(universal: u)
-                        .position(x: x, y: y)
+                archLabels(s)
+                ForEach(ToothArchLayout.places, id: \.universal) { place in
+                    toothButton(place, s)
                 }
             }
+            .frame(width: geo.size.width, height: ToothArchLayout.height * s)
         }
     }
 
-    @ViewBuilder
-    private func toothButton(universal: Int) -> some View {
-        let tooth = DentalChart.tooth(byUniversal: universal)
-        let isSelected = selectedUniversal == universal
-        let isQuizHit = quizCorrectUniversal == universal
-        let size: CGFloat = tooth.category == .molar ? 28 : (tooth.category == .premolar ? 25 : 23)
+    private func archLabels(_ s: CGFloat) -> some View {
+        ZStack {
+            Text(L10n.t("UPPER ARCH (MAXILLARY)"))
+                .font(.system(size: 10 * s, weight: .bold, design: .rounded))
+                .frame(width: 170 * s)
+                .position(x: 180 * s, y: 88 * s)
+            HStack(spacing: 6 * s) {
+                Group {
+                    Text(L10n.t("PATIENT\nRIGHT"))
+                    Text(L10n.t("32 ADULT\nTEETH"))
+                        .foregroundStyle(MLTheme.cyanAccent.opacity(0.8))
+                    Text(L10n.t("PATIENT\nLEFT"))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .font(.system(size: 9 * s, weight: .bold, design: .rounded))
+            .frame(width: 232 * s)
+            .position(x: 180 * s, y: 183 * s)
+            Text(L10n.t("LOWER ARCH (MANDIBULAR)"))
+                .font(.system(size: 10 * s, weight: .bold, design: .rounded))
+                .frame(width: 170 * s)
+                .position(x: 180 * s, y: 278 * s)
+        }
+        .multilineTextAlignment(.center)
+        .minimumScaleFactor(0.7)
+        .foregroundStyle(MLTheme.textMuted)
+    }
 
-        Button {
-            onTapTooth(universal)
+    private func toothButton(_ place: ToothArchLayout.Place, _ s: CGFloat) -> some View {
+        let tooth = DentalChart.tooth(byUniversal: place.universal)
+        let isSelected = selectedUniversal == place.universal
+        let isQuizHit = quizCorrectUniversal == place.universal
+        let k = ToothArchLayout.toothScale * s
+        let crown = ToothArchLayout.crownWidth(tooth.category) * s
+        // white where nothing marks it: multiplying by white leaves the drawing as it is
+        let tint: Color = isQuizHit ? MLTheme.mintClean
+            : isSelected ? MLTheme.cyanAccent
+            : tooth.isWisdomTooth ? MLTheme.color(hexString: "#d9c9ff") : .white
+
+        return Button {
+            onTapTooth(place.universal)
         } label: {
-            Text(L10n.t(DentalChart.formatBadge(for: tooth, system: numberingSystem)))
-                .font(.system(size: 9, weight: .heavy, design: .rounded))
-                .minimumScaleFactor(0.65)
-                .lineLimit(1)
-                .foregroundStyle(
-                    (isSelected || isQuizHit) ? MLTheme.deepOcean : MLTheme.textPrimary
-                )
-                .frame(width: size, height: size)
-                .background(
-                    RoundedRectangle(cornerRadius: tooth.category == .molar ? 8 : 11, style: .continuous)
-                        .fill(
-                            isQuizHit ? MLTheme.mintClean :
-                            isSelected ? MLTheme.cyanAccent :
-                            tooth.isWisdomTooth ? MLTheme.sucroseViolet.opacity(0.28) :
-                            Color.white.opacity(0.13)
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: tooth.category == .molar ? 8 : 11, style: .continuous)
-                        .strokeBorder(
-                            isSelected ? Color.white : MLTheme.cyanAccent.opacity(0.45),
-                            lineWidth: isSelected ? 1.8 : 0.9
-                        )
-                )
-                .shadow(color: isSelected ? MLTheme.cyanAccent.opacity(0.6) : .clear, radius: 6)
+            ZStack {
+                Image("chart_\(tooth.category.rawValue)")
+                    .resizable()
+                    .frame(width: 32 * k, height: 44 * k)
+                    .colorMultiply(tint)
+                    .shadow(color: isSelected ? MLTheme.cyanAccent.opacity(0.8) : .clear, radius: 6)
+                Text(L10n.t(DentalChart.formatBadge(for: tooth, system: numberingSystem)))
+                    .font(.system(size: 10 * s, weight: .heavy, design: .rounded))
+                    .minimumScaleFactor(0.6)
+                    .lineLimit(1)
+                    .foregroundStyle(MLTheme.deepOcean)
+                    .frame(width: crown - s)
+                    .rotationEffect(.radians(-place.turn))
+                    .offset(y: ToothArchLayout.crownDrop * s)
+            }
+            .frame(width: crown + ToothArchLayout.gap * s, height: 44 * k)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .scaleEffect(isSelected || isQuizHit ? 1.14 : 1)
+        .rotationEffect(.radians(place.turn))
+        .position(
+            x: (place.x + sin(place.turn) * ToothArchLayout.crownDrop) * s,
+            y: (place.y - cos(place.turn) * ToothArchLayout.crownDrop) * s
+        )
+        .zIndex(isSelected || isQuizHit ? 1 : 0)
         // the name translated first: a slot holding a phrase is not translated by the outer one
         .accessibilityLabel(L10n.t("\(L10n.t(tooth.clinicalName)), Universal \(tooth.universal), FDI \(tooth.fdi)"))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -62,7 +62,11 @@ public struct CompanionHubView: View {
     /// Waves this version away for good.
     public let onDismissStoreUpdate: () -> Void
 
+    /// Where the Earth's sky begins, in shares of the screen's height: under the top row and the hint. Nil on a Duo's page.
+    public let onSkyTop: (Double?) -> Void
+
     @State private var showHint = true
+    @State private var topRowFrame = CGRect.zero
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(
@@ -96,8 +100,10 @@ public struct CompanionHubView: View {
         includeRinse: Bool = true,
         storeUpdateVersion: String? = nil,
         onOpenStoreUpdate: @escaping () -> Void = {},
-        onDismissStoreUpdate: @escaping () -> Void = {}
+        onDismissStoreUpdate: @escaping () -> Void = {},
+        onSkyTop: @escaping (Double?) -> Void = { _ in }
     ) {
+        self.onSkyTop = onSkyTop
         self.split = split
         self.brushResult = brushResult
         self.brushResultSerial = brushResultSerial
@@ -142,15 +148,40 @@ public struct CompanionHubView: View {
             } else {
                 VStack(spacing: 8) {
                     topRow(isBasking: isBasking)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { topRowFrame = $0 }
                     hubBelowTopRow(comp: comp, isBasking: isBasking, needsPulpRescue: needsPulpRescue)
                 }
             }
+        }
+        .background {
+            // The 3D scene fills the whole screen behind this view, past the safe areas.
+            GeometryReader { geo in
+                Color.clear
+                    .onChange(of: SkyEdges(screen: geo.frame(in: .global), topRow: topRowFrame, onDuo: split != nil), initial: true) { _, now in
+                        reportSkyTop(now)
+                    }
+            }
+            .ignoresSafeArea()
         }
         .task {
             // The how-to line is a first-glance hint, not a fixture: let it go so the sky is clear.
             try? await Task.sleep(nanoseconds: 7_000_000_000)
             withAnimation(.easeOut(duration: 0.6)) { showHint = false }
         }
+    }
+
+    /// Room for the hint or a toast is always kept, so the Earth does not move when one comes or goes.
+    private func reportSkyTop(_ edges: SkyEdges) {
+        guard !edges.onDuo else { return onSkyTop(nil) }
+        guard edges.screen.height > 1, edges.topRow.height > 1 else { return }
+        onSkyTop((edges.topRow.maxY + 38 - edges.screen.minY) / edges.screen.height)
+    }
+
+    private struct SkyEdges: Equatable {
+        let screen: CGRect
+        let topRow: CGRect
+        /// Folding a Duo may leave both frames as they were.
+        let onDuo: Bool
     }
 
     /// The top strip: one row. Wide screens show every shortcut; phones fold them into a menu.

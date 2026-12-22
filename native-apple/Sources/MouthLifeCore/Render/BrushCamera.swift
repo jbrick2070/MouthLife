@@ -319,6 +319,46 @@ public enum BrushCamera {
         )
     }
 
+    /// Home's Earth hangs this far behind the arch's centre, and `homeEarthRest` high.
+    public static let homeEarthDist: Double = 59.0
+    public static let homeEarthRest: Double = 6.2
+    /// Its size as it always was, and the reach of the ring round it, in the Earth's own units.
+    public static let homeEarthScale: Double = 0.64
+    public static let homeEarthReach: Double = GameConfig.earthBackdropRadius + 2.7
+
+    /// Where Home's Earth hangs for a camera looking along `sight`: behind the arch, following the turn.
+    public static func homeEarthPlace(sight: SIMD3<Double>) -> SIMD3<Double> {
+        let d = sight / (sight.x * sight.x + sight.y * sight.y + sight.z * sight.z).squareRoot()
+        return SIMD3(
+            hubCenter.x + d.x * homeEarthDist, homeEarthRest + d.y * homeEarthDist * 0.45, hubCenter.z + d.z * homeEarthDist
+        )
+    }
+
+    /// How far down the picture `point` is, from 0 at its top edge to 1 at its bottom edge, and how deep into it.
+    public static func picturePart(of point: SIMD3<Double>, pose: CameraPose, verticalFovDeg: Double) -> (down: Double, depth: Double) {
+        let sight = pose.look - pose.pos
+        let f = sight / (sight.x * sight.x + sight.y * sight.y + sight.z * sight.z).squareRoot()
+        let level = max(1e-9, (f.x * f.x + f.z * f.z).squareRoot())
+        let up = SIMD3(-f.x * f.y / level, level, -f.z * f.y / level)
+        let to = point - pose.pos
+        let depth = max(1e-6, to.x * f.x + to.y * f.y + to.z * f.z)
+        let high = to.x * up.x + to.y * up.y + to.z * up.z
+        return (0.5 - high / (depth * 2 * tan(verticalFovDeg * .pi / 360)), depth)
+    }
+
+    /// Home upright: the Earth in the middle of the free space over the teeth (or over a panel that covers them),
+    /// and filling it. `top` and `bottom` are that space's edges, from 0 at the picture's top to 1 at its bottom.
+    /// Answers how far to lift the Earth from `homeEarthPlace` along the camera's up, and its scale; nil if the
+    /// space is too low for it.
+    public static func homeEarthFit(top: Double, bottom: Double, aspect: Double, verticalFovDeg: Double) -> (lift: Double, scale: Double)? {
+        guard bottom - top > 0.12 else { return nil }
+        let rest = hubCamera(yaw: hubRestYaw, pitch: hubRestPitch, portrait: true)
+        let now = picturePart(of: homeEarthPlace(sight: rest.look - rest.pos), pose: rest, verticalFovDeg: verticalFovDeg)
+        let pictureHeight = 2 * tan(verticalFovDeg * .pi / 360) * now.depth
+        let across = min((bottom - top) * 0.92, aspect * 0.80)
+        return ((now.down - (top + bottom) / 2) * pictureHeight, across * pictureHeight / 2 / homeEarthReach)
+    }
+
     /// Arrival, one framing per beat (0 the crystal, 1 the hardness line-up, 2 fluorapatite, 3 the
     /// Earth). `yaw` is the finger's turn; `parallaxX/Y` the phone's tilt in a hand (0 without a
     /// gyroscope). On the line-up the turn only slides the camera sideways a little (0.45 of the

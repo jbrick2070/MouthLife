@@ -210,6 +210,10 @@ public struct RootContentView: View {
                 .coachTypesetting(coordinator.coachLanguage)
                 .presentationDetents(Self.sheetDetents(sheet))
                 .presentationDragIndicator(.visible)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { reportPanel($0) }
+        }
+        .onChange(of: coordinator.activeSheet == nil) { _, closed in
+            if closed { coordinator.sceneController.homeSky.withLock { $0.panelTop = nil } }
         }
         // "Save brushes to Apple Health?": a plain Yes / Not Now; Yes brings up Apple's Health sheet.
         // On the iPhone Duo the same question is a card on the page that asked (`HealthAskCard`):
@@ -339,7 +343,10 @@ public struct RootContentView: View {
                     includeRinse: coordinator.includeRinse,
                     storeUpdateVersion: coordinator.storeUpdateVersion,
                     onOpenStoreUpdate: { coordinator.openStoreUpdate() },
-                    onDismissStoreUpdate: { coordinator.dismissStoreUpdate() }
+                    onDismissStoreUpdate: { coordinator.dismissStoreUpdate() },
+                    onSkyTop: { top in
+                        coordinator.sceneController.homeSky.withLock { $0.top = top }
+                    }
                 )
                 .transition(.opacity)
 
@@ -505,6 +512,17 @@ public struct RootContentView: View {
                 .zIndex(12)
             }
         }
+    }
+
+    /// Home's Earth moves up into the sky that a panel leaves over it.
+    private func reportPanel(_ frame: CGRect) {
+        #if os(iOS)
+        // one on its way out reports nothing more
+        guard coordinator.activeSheet != nil,
+              let screen = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow?.bounds }).first,
+              screen.height > 1 else { return }
+        coordinator.sceneController.homeSky.withLock { $0.panelTop = frame.minY / screen.height }
+        #endif
     }
 
     /// Half or full height, except Controls: its "Play the tutorial again" draws the tall tutorial

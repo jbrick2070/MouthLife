@@ -9,12 +9,13 @@ What changed in the web game (also Android and Windows) and in the iPhone, iPad 
 | Folded plaque | `stageSurface.ts` (`LOOK_EDITS`, `loadStageFilm`) | `stageFilm` in `EnamelShaders.swift` |
 | A far row of the city's own buildings, in haze | `DISTANT_ROW` in `cityStage.ts` | `CityDistantRow.swift` |
 | 3D cities in the grand ending's credits | `FinaleStage3D.prepareCredits` | `FinaleScene3D.prepareCredits` |
-| Sculpted toothbrush | already there | `PacerToolModels.swift` |
+| Sculpted toothbrush and floss pick | already there | `PacerToolModels.swift` |
 | Aurora without a break | was right | `finaleSkyHash` rounds its cell first |
 | Full buildings on the medium tier | already there | `CitySkylineBuilder.build(fine:)`, `FinaleCityModels.usesFullCopies` |
 | The real world map on the globe, cities in their true places | `uMap` in `OrbitalEarthBackdrop.ts` | `earthMap` in `EnamelShaders.swift`, `ToothModelLibrary.earthMap` |
 | One icon set | `scripts/icons/buildIconFont.mjs` writes `mouthlife-icons.ttf` | uses the system's symbols |
-| Drawn tooth chart and upgrade pictures | `src/ui/drawnArt.ts` | not done |
+| Drawn tooth chart and upgrade pictures | `src/ui/drawnArt.ts` | `Assets.xcassets/DrawnArt`, `ToothArchLayout.swift` (after build 24) |
+| Home's globe in the middle of its free sky, clear of an open panel | `measureHubBand` in `SceneManager.ts` (no panel lift) | `homeEarthFit` in `BrushCamera.swift` (after build 24) |
 | Round stars | `OrbitalEarthBackdrop.ts` | already round |
 
 ## Files
@@ -28,6 +29,8 @@ What changed in the web game (also Android and Windows) and in the iPhone, iPad 
   soft patches set by hand in that script. It draws no borders and no lakes.
 - The icon font is built from shapes in the script; run `node scripts/icons/buildIconFont.mjs` after a change and copy
   the printed `unicode-range` into `src/styles/main.css`. A test compares the two.
+- The Apple app's chart and upgrade pictures are written from `src/ui/drawnArt.ts`: after a change there run
+  `npx vite-node scripts/apple-models/drawnArt.ts --write`. A test compares them.
 - A missing file never breaks a screen: the built-up teeth, plain plaque, old brush, painted continents or drawn city shows instead.
 
 ## Rules kept
