@@ -307,11 +307,15 @@ describe('E4: Cockpit sound (engine hum, button tick, and brush bite filter pitc
     expect(scrubBp!.frequency.value).toBeCloseTo(1000, 3);
 
     // With bite = 1.0: raises the same single scrub filter by +300 Hz -> 1300 Hz (no new nodes!).
+    // updateScrub also pops a micro-bubble blip at random (3 calls in 60 at rest), and a blip makes
+    // nodes of its own: the dice are held high here so the count is the bite's alone.
+    const dice = vi.spyOn(Math, 'random').mockReturnValue(0.99);
     const nodesBefore = ctx.totalNodesCreated;
     ctx.currentTime += 0.1;
     engine.updateScrub({ active: true, probeSpeed: 0, newlyCleaned: 0, cleanRatio: 0, bite: 1.0 });
     expect(scrubBp!.frequency.value).toBeCloseTo(1300, 3);
     expect(ctx.totalNodesCreated).toBe(nodesBefore);
+    dice.mockRestore();
 
     // CabAudioController forwards bite scaled by TUNING.brushBiteDepth.
     const ctrl = new CabAudioController(engine);
