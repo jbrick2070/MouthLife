@@ -191,6 +191,7 @@ export default defineConfig(({ mode }) => ({
     host: true,
   },
   test: {
+    setupFiles: ['tests/setup.ts'],
     // Agents work in copies of the repository under .claude/worktrees; their tests are not ours.
     // Saved agent reports under reports/ are not tests either.
     exclude: [...configDefaults.exclude, '**/.claude/**', 'reports/**'],
