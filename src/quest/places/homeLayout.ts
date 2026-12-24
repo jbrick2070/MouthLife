@@ -48,6 +48,14 @@ export function reachDistanceM(reach: ReachPref, normalM: number): number {
   return reach === 'near' ? Math.min(normalM, TUNING.reachNearM.value) : normalM;
 }
 
+/** The least room between the eyes and the globe's surface: nearer than this it is hard to focus on. */
+export const HOME_GLOBE_CLEAR_M = 0.28;
+
+/** How far away the Home globe's centre stands. Reach brings it closer, but never into the player's face. */
+export function homeDistanceM(reach: ReachPref): number {
+  return Math.max(TUNING.homeGlobeRadiusM.value + HOME_GLOBE_CLEAR_M, reachDistanceM(reach, TUNING.homeGlobeDistM.value));
+}
+
 /**
  * Minimum Euclidean separation (metres) required between any two selectable pins/markers on Home.
  * §16.5 H2: New Orleans and Houston were 2.6 cm apart on a 0.32 m globe, so every target is >= 7 cm apart.

@@ -27,10 +27,10 @@ import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEa
 import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
 import {
   globeTurnFor,
+  homeDistanceM,
   pickPin,
   pinFacesViewer,
   pinPositions,
-  reachDistanceM,
   sparkleLit,
   touchPin,
   type HomePin,
@@ -456,7 +456,7 @@ export class HomeWorld {
     this.roomGroup.clear();
     this.sparkleGroup.clear();
     const radius = TUNING.homeGlobeRadiusM.value;
-    this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.homeGlobeDistM.value);
+    this.currentDistM = homeDistanceM(this.deps.getReach());
     this.pins = pinPositions(radius, { x: 0, y: 0, z: 0 });
     this.worldPinsScratch = this.pins.map((p) => ({ ...p, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } }));
     this.pickable = [];
@@ -646,7 +646,7 @@ export class HomeWorld {
       }
     }
 
-    const dist = reachDistanceM(this.deps.getReach(), TUNING.homeGlobeDistM.value);
+    const dist = homeDistanceM(this.deps.getReach());
     if (Math.abs(dist - this.currentDistM) > 1e-4) {
       this.currentDistM = dist;
       this.layoutForReach(dist);

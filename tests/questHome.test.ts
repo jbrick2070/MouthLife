@@ -20,6 +20,7 @@ import {
   minPinDistanceM,
   pickPin,
   pinPositions,
+  homeDistanceM,
   reachDistanceM,
   sparkleLit,
   touchPin,
@@ -157,6 +158,9 @@ describe('H2: homeLayout pure geometry & comfort reach', () => {
     expect(reachDistanceM('normal', 0.65)).toBeCloseTo(0.65, 6);
     expect(reachDistanceM('near', 0.65)).toBeCloseTo(TUNING.reachNearM.value, 6);
     expect(reachDistanceM('near', 0.4)).toBeCloseTo(0.4, 6);
+    // The globe has a radius of its own: Near leaves its surface 28 cm from the eyes, not 18.
+    expect(homeDistanceM('normal')).toBeCloseTo(0.65, 6);
+    expect(homeDistanceM('near')).toBeCloseTo(0.6, 6);
 
     const cusps = sparkleLit(['pristine', 'polished', 'clean', 'empty', 'empty']);
     expect(cusps.map((c) => c.lit)).toEqual([true, true, true, false, false]);
