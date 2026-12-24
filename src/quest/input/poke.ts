@@ -262,3 +262,99 @@ export function combineTwoHandPoke(
   shared.depthM = Math.max(left.depthM, right.depthM);
   return shared;
 }
+
+export type PokeFinger = 'none' | 'left' | 'right';
+
+export interface CardPokePressResult {
+  finger: PokeFinger;
+  buttonIndex: number;
+  localX: number;
+  localY: number;
+  pressed: boolean;
+  justPressed: boolean;
+  justReleased: boolean;
+  near: boolean;
+  depthM: number;
+}
+
+export function createCardPokePressResult(): CardPokePressResult {
+  return {
+    finger: 'none',
+    buttonIndex: -1,
+    localX: 0,
+    localY: 0,
+    pressed: false,
+    justPressed: false,
+    justReleased: false,
+    near: false,
+    depthM: 0,
+  };
+}
+
+export function resetCardPokePressResult(out: CardPokePressResult): void {
+  out.finger = 'none';
+  out.buttonIndex = -1;
+  out.localX = 0;
+  out.localY = 0;
+  out.pressed = false;
+  out.justPressed = false;
+  out.justReleased = false;
+  out.near = false;
+  out.depthM = 0;
+}
+
+/**
+ * Sprint 07: Resolves a two-hand direct poke against an overlay card with strict per-finger ownership.
+ * Only a finger that both fired `justPressed` this frame and owns `hitIdx` via `lockedButton === hitIdx`
+ * may claim the press. On simultaneous edges the configured `toolHand` wins. Preserves `shared` hold
+ * latching until both hands release (zero allocations).
+ */
+export function resolveTwoHandCardPoke(
+  shared: SharedButtonPoke,
+  leftRes: Readonly<PokeStepResult>,
+  leftOwn: Readonly<FingerPokeOwnership>,
+  leftHitIdx: number,
+  leftLocalX: number,
+  leftLocalY: number,
+  rightRes: Readonly<PokeStepResult>,
+  rightOwn: Readonly<FingerPokeOwnership>,
+  rightHitIdx: number,
+  rightLocalX: number,
+  rightLocalY: number,
+  toolHand: 'left' | 'right',
+  out: CardPokePressResult = createCardPokePressResult(),
+): CardPokePressResult {
+  combineTwoHandPoke(shared, leftRes, rightRes);
+  out.pressed = shared.pressed;
+  out.justReleased = shared.justReleased;
+  out.near = shared.near;
+  out.depthM = shared.depthM;
+  out.justPressed = false;
+  out.finger = 'none';
+  out.buttonIndex = -1;
+  out.localX = 0;
+  out.localY = 0;
+
+  if (!shared.justPressed) return out;
+
+  const leftCanPress = leftRes.justPressed && leftHitIdx >= 0 && leftOwn.lockedButton === leftHitIdx;
+  const rightCanPress = rightRes.justPressed && rightHitIdx >= 0 && rightOwn.lockedButton === rightHitIdx;
+  if (!leftCanPress && !rightCanPress) return out;
+
+  let winner: 'left' | 'right';
+  if (leftCanPress && rightCanPress) winner = toolHand;
+  else winner = leftCanPress ? 'left' : 'right';
+
+  out.finger = winner;
+  out.justPressed = true;
+  if (winner === 'left') {
+    out.buttonIndex = leftHitIdx;
+    out.localX = leftLocalX;
+    out.localY = leftLocalY;
+  } else {
+    out.buttonIndex = rightHitIdx;
+    out.localX = rightLocalX;
+    out.localY = rightLocalY;
+  }
+  return out;
+}

@@ -230,6 +230,66 @@ describe('H2: OverlayController Home return flows', () => {
   });
 });
 
+describe('Acid Rush launch from the painted Home card', () => {
+  it.each([
+    ['select', -1, false], ['confirm', 1, false], ['select', 1, true],
+    ['confirm', 0, false], ['select', 0, true],
+  ] as const)('checks the displayed city and completion on %s (stick %i, still eligible %s)', (button, stickX, eligible) => {
+    vi.stubGlobal('document', { createElement: makeStubCanvas });
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720 });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 404 }));
+    const paint = new CabPaint();
+    const save = createDefaultSave(1_700_000_000_000);
+    save.worlds.world_1.completed = true;
+    // Changing to another completed city must not start a challenge there either.
+    save.worlds.world_2.completed = eligible;
+    const starts: string[] = [];
+    const home = new HomeWorld({
+      paint,
+      place: new PlaceSession({
+        gameplayScene: new THREE.Scene(), rig: new THREE.Group(), room: new THREE.Group(),
+        cabFrame: new THREE.Group(), comfortOverlay: new THREE.Mesh(), xrCamera: new THREE.PerspectiveCamera(),
+      }),
+      getSave: () => save,
+      getFinishes: () => ['clean', 'empty', 'empty', 'empty', 'empty'],
+      getReach: () => 'normal',
+      isReducedMotion: () => true,
+      isPassthrough: () => false,
+      onTravel: () => { throw new Error('Unexpected travel'); },
+      onAcidRush: (id) => starts.push(id),
+      onOpenSettings: () => undefined,
+      onOpenResults: () => undefined,
+      onContinue: () => undefined,
+      pulseUiTap: () => undefined,
+    });
+    const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
+    const step = (target?: 'acidRush' | 'acidRushStart', axis = 0) => {
+      const point = target && home.cardButtonWorldCentre(target);
+      if (target) expect(point).toBeTruthy();
+      const rays = point ? [{ origin: viewer, direction: { x: point.x, y: point.y - viewer.y, z: point.z } }] : [];
+      home.step({
+        dt: 1 / 72, presenting: true, viewer, rays, handTips: [], stickX: axis,
+        selectPressed: !!target && button === 'select', confirmPressed: !!target && button === 'confirm',
+      });
+    };
+    try {
+      expect(home.begin({ hasUnfinishedRun: false })).toBe(true);
+      step();
+      step('acidRush');
+      step();
+      if (!stickX) save.worlds.world_1.completed = eligible;
+      step('acidRushStart', stickX);
+      expect(starts).toEqual(!stickX && eligible ? ['world_1'] : []);
+      step();
+      expect(home.cardButtonWorldCentre('acidRushStart')).toBeNull();
+    } finally {
+      home.exit();
+      paint.dispose();
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking into CabPaint', () => {
   it('leaves zero retained materials in CabPaint after 10 cycles', () => {
     const origDoc = (globalThis as unknown as { document?: unknown }).document;

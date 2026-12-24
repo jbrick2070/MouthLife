@@ -120,13 +120,16 @@ import {
 import { controlNames, formatFirstRunPauseLine, type ControlInputKind, type ControlNames } from './input/controlLabels';
 import {
   combineTwoHandPoke,
+  createCardPokePressResult,
   createFingerOwnership,
   createPokeResult,
   createPokeState,
   createSharedButtonPoke,
   pokeStep,
+  resetCardPokePressResult,
   resetFingerOwnership,
   resetPokeState,
+  resolveTwoHandCardPoke,
   stepOwnedPoke,
   type PokeBounds,
 } from './input/poke';
@@ -162,7 +165,7 @@ import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, t
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
-import { acidRushCartridge, recordRushBest } from './modes/acidRush';
+import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
@@ -205,11 +208,12 @@ import { PlacedSoundPool } from './placedSound';
 import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } from './guide';
 import { LastBitGlints, ScrubFeel, type PatchSpot } from './scrubFeel';
 import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from './stage/bursts';
-import { exitedStatus, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
+import { exitedStatus, hasTableSteeringRoute, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, TABLE_STEERING_LINE, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
-import { loadQuestSave, pageStorage } from './save';
+import { SAVE_STORAGE_KEY } from '../engine/persistence/SaveSystem';
+import { loadQuestSave, pageStorage, QUEST_KEY_PREFIX } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
 import { askGrownUp } from '../ui/parentGate';
 import { acquireRideKit, markRideKitTexturesDirty, releaseRideKit } from './finale/rideKit';
@@ -685,7 +689,7 @@ export interface QuestTestHook {
     sparkleLitCount: number;
     pins: Record<string, Vec3>;
     buttons: Record<string, Vec3 | null>;
-    tableHandBar: { visible: boolean; pause: Vec3 | null; cab: Vec3 | null };
+    tableHandBar: { visible: boolean; pause: Vec3 | null; cab: Vec3 | null; floss: Vec3 | null; rinse: Vec3 | null; dye: Vec3 | null };
   };
   /** H3: read-only PrologueWorld state (dev/test builds only). */
   readonly prologueState: {
@@ -1276,8 +1280,36 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') {
     saves.flushIfChanged();
     refreshSaveNotice();
+  } else {
+    checkForRemoteErase();
   }
 });
+window.addEventListener('pageshow', checkForRemoteErase);
+window.addEventListener('storage', (event) => {
+  if (event.key === null || event.key === QUEST_KEY_PREFIX + SAVE_STORAGE_KEY) checkForRemoteErase();
+});
+
+function checkForRemoteErase(): void {
+  if (!stage.city || run.belongsToCurrentSave()) return;
+  remountAfterErase();
+  if (renderer.xr.isPresenting) openHome(false);
+}
+
+function remountAfterErase(): void {
+  eraseSteps.putBack();
+  cityTransition.reset();
+  enteredVrOnce = false;
+  intentionallyStartedCity = false;
+  // The Acid Rush time that could not be kept went with the old save.
+  rushSaveWriteFailed = false;
+  const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
+  firstRunPauseHint.reset();
+  vrCoach.reset();
+  if (coachGhostGlove) coachGhostGlove.visible = false;
+  mountChoice(current);
+  refreshSaveNotice();
+}
+
 // Erase Save (docs/quest-plan.md O6): the grown-up question, then a second tap. The mounted city is
 // mounted again on the fresh save, so the old run can never record into it.
 const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
@@ -1300,16 +1332,7 @@ const eraseSteps = new QuestEraseSteps({
       setStatus('The save could not be erased. Try again when storage is available.');
       return;
     }
-    enteredVrOnce = false;
-    intentionallyStartedCity = false;
-    // The Acid Rush time that could not be kept went with the old save: the fresh one has lost nothing.
-    rushSaveWriteFailed = false;
-    const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
-    firstRunPauseHint.reset();
-    vrCoach.reset();
-    if (coachGhostGlove) coachGhostGlove.visible = false;
-    mountChoice(current);
-    refreshSaveNotice();
+    remountAfterErase();
     setStatus('Save erased.');
   },
   onLabelChanged: () => {
@@ -1330,6 +1353,9 @@ const input = clock.input;
 const inputRouter = new InputRouter();
 const pinchNeutralPad = new VirtualPad();
 let gazeButton: DashButtonId | null = null;
+let gazeFlightId = 0;
+let gazeFlightTargetId = 0;
+let lastFinalePlaying = false;
 let gazeFlightTarget: 'views' | 'skip' | null = null;
 let gazeFlightCommit: 'views' | 'skip' | null = null;
 let gazeFlightSkipLeftSec = 0;
@@ -1362,6 +1388,12 @@ const cardPokeOwnRight = createFingerOwnership();
 const cardPokeShared = createSharedButtonPoke();
 const cardPokeResLeft = createPokeResult();
 const cardPokeResRight = createPokeResult();
+const cardPokePressRes = createCardPokePressResult();
+let lastCardMode: typeof overlay.mode = 'none';
+let lastCardTab: typeof overlay.settingsTab = 'play';
+let lastCardConfirm = false;
+let lastCardMore = false;
+let lastCardView: typeof overlay.victoryView = 'result';
 const pokeWorldTipLeft = new THREE.Vector3();
 const pokeWorldTipRight = new THREE.Vector3();
 const pokeCabTipLeft = new THREE.Vector3();
@@ -1419,6 +1451,20 @@ function resetWristPokeState(): void {
   resetFingerOwnership(wristPokeOwn);
 }
 
+function resetCardPokeState(): void {
+  resetPokeState(cardPokeLeft);
+  resetPokeState(cardPokeRight);
+  resetFingerOwnership(cardPokeOwnLeft);
+  resetFingerOwnership(cardPokeOwnRight);
+  cardPokeShared.wasHeld = false;
+  cardPokeShared.near = false;
+  cardPokeShared.pressed = false;
+  cardPokeShared.justPressed = false;
+  cardPokeShared.justReleased = false;
+  cardPokeShared.depthM = 0;
+  resetCardPokePressResult(cardPokePressRes);
+}
+
 function resetAllPokeState(): void {
   for (let i = 0; i < DASH_BUTTON_ORDER.length; i++) {
     resetPokeState(dashPokeLeft[i]);
@@ -1432,16 +1478,16 @@ function resetAllPokeState(): void {
   }
   resetFingerOwnership(dashPokeOwnLeft);
   resetFingerOwnership(dashPokeOwnRight);
-  resetPokeState(cardPokeLeft);
-  resetPokeState(cardPokeRight);
-  resetFingerOwnership(cardPokeOwnLeft);
-  resetFingerOwnership(cardPokeOwnRight);
-  cardPokeShared.wasHeld = false;
-  cardPokeShared.near = false;
-  cardPokeShared.pressed = false;
-  cardPokeShared.justPressed = false;
-  cardPokeShared.justReleased = false;
-  cardPokeShared.depthM = 0;
+  resetCardPokeState();
+  lastCardMode = 'none';
+  lastCardTab = 'play';
+  lastCardConfirm = false;
+  lastCardMore = false;
+  lastCardView = 'result';
+  prevTableHandTipLeft = null;
+  prevTableHandTipRight = null;
+  tableBarOwnsDrive = false;
+  tableBarOwnsTool = false;
   resetWristFacingState(wristFacingState);
   resetWristPokeState();
   lastWristAngleDeg = null;
@@ -1510,7 +1556,7 @@ function activeControlNames(): ControlNames {
         : 'controllers';
   return controlNames(controlNamesCtxScratch);
 }
-const vrCoach = new VrCoach(pageStorage());
+const vrCoach = new VrCoach(pageStorage(), () => run.belongsToCurrentSave());
 const coachCtxScratch = { surgeReady: false, nearGap: false };
 let coachGhostGlove: THREE.Mesh | null = null;
 let lastCoachStep: string | null = null;
@@ -1525,8 +1571,12 @@ let finaleNeedsRecenter = false;
 let homeNeedsRecenter = false;
 let prologueNeedsRecenter = false;
 let enteredVrOnce = false;
-let prevTableHandSelect = false;
-let prevTableHandTipBtn: TableHandButtonId | null = null;
+let prevTableHandTipLeft: TableHandButtonId | null = null;
+let prevTableHandTipRight: TableHandButtonId | null = null;
+let tableBarOwnsDrive = false;
+let tableBarOwnsTool = false;
+let prevTableHasDriveCtrl = false;
+let prevTableHasHands = false;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
@@ -1580,6 +1630,20 @@ const prewarmRun = {
   timer: null as ReturnType<typeof setTimeout> | null,
 };
 let prewarmFailedCity: MountedCity | null = null;
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'cabRelief' | 'cabModels' | 'entityModels' | 'rideKit' | 'compile' | 'uploads';
+const testPrewarmTimings = {
+  chainGen: 0,
+  cityId: '' as string,
+  startMs: 0,
+  doneMs: null as number | null,
+  firstInputMs: null as number | null,
+  result: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed',
+  stages: {} as Partial<Record<PrewarmStageName, number>>,
+};
+function testMarkPrewarmStage(gen: number, stageName: PrewarmStageName, elapsedMs: number): void {
+  if (!TEST_HOOKS || gen !== prewarmRun.gen) return;
+  testPrewarmTimings.stages[stageName] = elapsedMs;
+}
 function clearPrewarmTimer(): void {
   if (prewarmRun.timer !== null) {
     clearTimeout(prewarmRun.timer);
@@ -1590,6 +1654,10 @@ function setWarmState(gen: number, next: typeof prewarmRun.state): void {
   if (gen !== prewarmRun.gen) return;
   if (next !== 'running') clearPrewarmTimer();
   if (next === 'failed') prewarmFailedCity = stage.city;
+  if (TEST_HOOKS && next !== 'running' && testPrewarmTimings.result === 'running') {
+    testPrewarmTimings.doneMs = performance.now();
+    testPrewarmTimings.result = next;
+  }
   prewarmRun.state = next;
   syncPause();
 }
@@ -1638,6 +1706,30 @@ function syncPause(): void {
 }
 
 /** Reads whether the session has a usable controller or tracked hand and pauses or resumes the run for it. */
+function isPlayableTableContext(): boolean {
+  return (
+    renderer.xr.isPresenting &&
+    viewSwitch.view === 'table' &&
+    !homeWorld.isActive &&
+    !prologueWorld.isActive &&
+    !finaleSession.isActive &&
+    !cityTransition.isActive &&
+    stage.city !== null
+  );
+}
+
+function updateTableSteeringAvailability(routed: RoutedInput): boolean {
+  const available = !isPlayableTableContext() || hasTableSteeringRoute(routed, life.hasSeenTransient);
+  return life.onTableSteeringAvailability(available);
+}
+
+function syncTableSteeringPause(routed: RoutedInput): void {
+  if (updateTableSteeringAvailability(routed)) {
+    syncPause();
+    panelClock = PANEL_REFRESH_SEC;
+  }
+}
+
 function syncControllerPresence(session: XRSession): void {
   const sources = session.inputSources;
   let transientChanged = false;
@@ -1647,7 +1739,8 @@ function syncControllerPresence(session: XRSession): void {
       break;
     }
   }
-  if (transientChanged || life.onControllerPresence(hasUsableInput(sources))) {
+  const steeringChanged = !isPlayableTableContext() ? life.onTableSteeringAvailability(true) : false;
+  if (transientChanged || life.onControllerPresence(hasUsableInput(sources)) || steeringChanged) {
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   }
@@ -1664,6 +1757,7 @@ function onReferenceSpaceReset(): void {
   if (finaleSession.isActive) {
     finaleNeedsRecenter = true;
     gazeFlightTarget = null;
+    gazeFlightTargetId = 0;
     gazeFlightCommit = null;
     gazeFlightSkipLeftSec = 0;
   }
@@ -1991,6 +2085,10 @@ const overlay = new OverlayController({
     panelClock = PANEL_REFRESH_SEC;
   },
 });
+let testWarmStartMs: number | null = null;
+let testWarmActive = false;
+let testLastObservedHz: number | null = null;
+let testLastTimerPaused = false;
 let testFrameTimer: FrameTimer | null = null;
 let testTimerStrip: FrameTimerStrip | null = null;
 let testTimerPage: FrameTimerPageView | null = null;
@@ -2074,10 +2172,9 @@ const homeWorld = new HomeWorld({
     panelClock = PANEL_REFRESH_SEC;
   },
   onAcidRush: (worldId) => {
+    const choice = CITIES.find((c) => c.id === worldId);
+    if (!choice || !run.belongsToCurrentSave() || !canPlayAcidRush(worldId, saves.getSave().worlds)) return;
     intentionallyStartedCity = true;
-    homeWorld.exit();
-    applyRig();
-    const choice = CITIES.find((c) => c.id === worldId) ?? CITIES[0];
     mountChoice(choice, 'acidRush');
     recenterFade.trigger();
     syncPause();
@@ -2143,6 +2240,7 @@ function openPrologue(): boolean {
   tableHandBar.setVisible(false);
   const ok = prologueWorld.begin();
   if (ok) {
+    life.onTableSteeringAvailability(true);
     prologueNeedsRecenter = renderer.xr.isPresenting;
     syncPause();
     pointerRays.hide();
@@ -2157,6 +2255,7 @@ function openHome(unfinished = hasUnfinishedRun()): boolean {
   tableHandBar.setVisible(false);
   const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
   if (ok) {
+    life.onTableSteeringAvailability(true);
     homeNeedsRecenter = renderer.xr.isPresenting;
     syncPause();
     pointerRays.hide();
@@ -2319,8 +2418,18 @@ function previewCam(): THREE.PerspectiveCamera {
 function applyComfortPrefs(next: QuestComfortPrefs): void {
   const prevLang = comfortPrefs.language;
   const prevQuality = comfortPrefs.quality;
+  const prevHand = comfortPrefs.hand;
+  const prevOneHanded = comfortPrefs.oneHanded;
   comfortPrefs = { ...next };
   inputRouter.setPrefs({ hand: comfortPrefs.hand, oneHanded: comfortPrefs.oneHanded });
+  if (comfortPrefs.hand !== prevHand || comfortPrefs.oneHanded !== prevOneHanded) {
+    tableBarOwnsDrive = false;
+    tableBarOwnsTool = false;
+    pendingPokeDye = false;
+    pendingPokeSurge = false;
+    input.holdUntilNeutral();
+    inputRouter.releaseLatches();
+  }
   shell.controls.setHanded(comfortPrefs.hand === 'left');
   input.drive.base = comfortPrefs.speed;
   input.turnMode = comfortPrefs.turnMode;
@@ -2520,7 +2629,8 @@ function putView(view: View, fromSwitch: boolean): void {
   world.table.visible = !inCab;
   panel.mesh.visible = !inCab && panel.model !== null && !overlay.isOpen;
   dash.group.visible = inCab && dash.model !== null && !overlay.isOpen;
-  if (!inCab) captionStrip.show(null);
+  if (inCab) captionStrip.attachToCab(cabFrame);
+  else captionStrip.attachToTable(panel.mesh, 1);
   cabFrame.visible = inCab;
   const museum = stage.city?.museumMode === true;
   world.sky.scale.setScalar(inCab ? SKY_SCALE_CAB : 1);
@@ -2558,6 +2668,7 @@ function putView(view: View, fromSwitch: boolean): void {
     applyRig();
   }
   overlay.onViewPut();
+  syncTableSteeringPause(lastRouted);
 }
 
 // The preview camera lives in the room too (metres; its near and far planes are in metres).
@@ -2673,6 +2784,7 @@ function refreshButtons(): void {
 function applyLook(mode: QuestMode | null): void {
   const passthrough = mode === 'immersive-ar';
   world.sky.visible = !passthrough;
+  tableHandBar.setPassthrough(passthrough);
   renderer.setClearColor(PREVIEW_CLEAR, passthrough ? 0 : 1);
 }
 
@@ -2723,6 +2835,7 @@ async function startSession(mode: QuestMode): Promise<void> {
         inputRouter.clearHeadPose();
         pointerRays.hide();
         gazeFlightTarget = null;
+        gazeFlightTargetId = 0;
         gazeFlightCommit = null;
         gazeFlightSkipLeftSec = 0;
         saves.flushIfChanged();
@@ -2743,10 +2856,12 @@ async function startSession(mode: QuestMode): Promise<void> {
     const pinchClassify = (ray: { readonly origin: { x: number; y: number; z: number }; readonly direction: { x: number; y: number; z: number } } | null): PinchKind => {
       gazeButton = null;
       gazeFlightTarget = null;
+      gazeFlightTargetId = 0;
       if (ray && finaleSession.isActive && finaleSession.isPlayingShow) {
         const pill = finaleSession.hitTestPill(ray);
         if (pill) {
           gazeFlightTarget = pill;
+          gazeFlightTargetId = gazeFlightId;
           return 'card';
         }
         return 'free';
@@ -2814,11 +2929,9 @@ async function startSession(mode: QuestMode): Promise<void> {
       if (classifyInputSource(ev.inputSource) !== 'transient-pointer') return;
       const wasPrimary = inputRouter.pinch.primarySource === ev.inputSource;
       inputRouter.pinch.onSelectEnd(ev.inputSource, performance.now() / 1000);
-      if (wasPrimary) {
-        if (inputRouter.pinch.cardReleasePulse && gazeFlightTarget) {
-          gazeFlightCommit = gazeFlightTarget;
-        }
+      if (wasPrimary && !inputRouter.pinch.cardReleasePulse) {
         gazeFlightTarget = null;
+        gazeFlightTargetId = 0;
       }
     };
     started.addEventListener('selectstart', onXrSelectStart, eventOptions);
@@ -2871,6 +2984,10 @@ async function startSession(mode: QuestMode): Promise<void> {
     if (renderer.xr.getSession() === started && activeSession === started && state.mode === mode) {
       void requestTargetFrameRate(started, TUNING.targetFrameRateHz.value);
       if (TEST_HOOKS && testFrameTimer) {
+        testWarmStartMs = null;
+        testWarmActive = false;
+        testLastObservedHz = null;
+        testLastTimerPaused = false;
         testFrameTimer.beginXrRun();
         testTimerPage?.refresh(performance.now(), true, testTimerQueryOn, true);
       }
@@ -2930,11 +3047,13 @@ function onSessionEnd(ended?: XRSession): void {
   // clock, zip and cab heading kept) while the desktop preview keeps rendering.
   life.onSessionEnd();
   if (TEST_HOOKS && testFrameTimer) {
+    testWarmActive = false;
     testFrameTimer.endXrRun();
     testTimerPage?.refresh(performance.now(), false, testTimerQueryOn, true);
   }
   inputRouter.resetSession();
   gazeFlightTarget = null;
+  gazeFlightTargetId = 0;
   gazeFlightCommit = null;
   gazeFlightSkipLeftSec = 0;
   resetAllPokeState();
@@ -3015,8 +3134,9 @@ function syncCityPickerOptions(): void {
  * after a good mount keeps the new city, its fit and the picker.
  */
 function showCity(id: string, variant: 'normal' | 'acidRush' = 'normal'): void {
-  const choice = CITIES.find((c) => c.id === id) ?? CITIES[0];
-  mountChoice(choice, variant);
+  const choice = CITIES.find((c) => c.id === id);
+  if (!choice && variant === 'acidRush') return;
+  mountChoice(choice ?? CITIES[0], variant);
 }
 
 let activeRunVariant: 'normal' | 'acidRush' = 'normal';
@@ -3028,6 +3148,9 @@ function clearPendingWinBreath(): void {
 }
 
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
+  // Recheck even on replay, which bypasses the Home confirmation card.
+  saves.refreshFromStorage();
+  if (variant === 'acidRush' && !canPlayAcidRush(choice.id, saves.getSave().worlds)) return;
   clearPendingWinBreath();
   finaleNeedsRecenter = false;
   homeNeedsRecenter = false;
@@ -3063,7 +3186,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
         rushSaveWriteFailed = !result.stored;
         refreshSaveNotice();
       }
-    : undefined);
+    : undefined, session.overdriveActive);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   // E1: Preload this city's finale recording (and the Grand Ending when at most one city remains).
   const campaignIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(city.cartridge.id);
@@ -3094,6 +3217,11 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   lastDistrictIdx = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
   gateBeaconSuppressedUntilMs = 0;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
+  resetAllPokeState();
+  gazeFlightTarget = null;
+  gazeFlightTargetId = 0;
+  gazeFlightCommit = null;
+  gazeFlightSkipLeftSec = 0;
   overlay.reset();
   pointerRays.hide();
   sealNoticeText = null;
@@ -3104,6 +3232,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   zipReadyWasShown = false;
   haptics.reset();
   life.onNewRun();
+  updateTableSteeringAvailability(lastRouted);
   syncPause();
   clock.restart();
   if (renderer.xr.isPresenting) {
@@ -3184,11 +3313,14 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     if (renderer.xr.isPresenting) haptics.pulseRinse(reducedMotion);
   });
   city.bus.on('mission:complete', () => {
+    if (!run.report) return; // The run belonged to a save that has been erased.
     vrCoach.finish();
     lastCoachStep = null;
     if (coachGhostGlove) coachGhostGlove.visible = false;
-    cabAudio.playMomentCue('cityWon');
-    if (renderer.xr.isPresenting && run.report?.won !== false) haptics.pulseVictory(reducedMotion);
+    if (run.report.won) {
+      cabAudio.playMomentCue('cityWon');
+      if (renderer.xr.isPresenting) haptics.pulseVictory(reducedMotion);
+    }
     if (run.report) {
       const report = run.report;
       const isRush = activeRunVariant === 'acidRush';
@@ -3247,6 +3379,18 @@ function startPrewarm(fresh = true): void {
   prewarmRun.presenting = presenting;
   if (fresh || prewarmRun.deadlineAtMs <= 0) {
     prewarmRun.deadlineAtMs = performance.now() + PREWARM_DEADLINE_MS;
+    if (TEST_HOOKS) {
+      testWarmActive = false;
+      testWarmStartMs = null;
+      testFrameTimer?.pause();
+      testPrewarmTimings.chainGen = gen;
+      testPrewarmTimings.cityId = city.cartridge.id;
+      testPrewarmTimings.startMs = performance.now();
+      testPrewarmTimings.doneMs = null;
+      testPrewarmTimings.firstInputMs = null;
+      testPrewarmTimings.result = 'running';
+      testPrewarmTimings.stages = {};
+    }
   }
   const remainingMs = Math.max(1, prewarmRun.deadlineAtMs - performance.now());
   clearPrewarmTimer();
@@ -3265,8 +3409,10 @@ function startPrewarm(fresh = true): void {
     const kit = mouthKitNow();
     if (kit) stage.attachMouth(kit);
     else {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       loadMouthKit().then(
         () => {
+          testMarkPrewarmStage(gen, 'mouth', performance.now() - stageT0);
           if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
         },
         (err) => {
@@ -3282,11 +3428,13 @@ function startPrewarm(fresh = true): void {
     const picture = assets ? stage.landmarkPicture(assets) : null;
     if (assets && picture) {
       // The landmark's picture is decoded for this city first (and closed with it), so the prewarm uploads it.
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       decodePropPicture(assets[picture], picture).then((bitmap) => {
         if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) {
           bitmap?.close();
           return;
         }
+        testMarkPrewarmStage(gen, 'landmark', performance.now() - stageT0);
         stage.attachProps(assets, bitmap);
         startPrewarm(false);
       });
@@ -3294,9 +3442,11 @@ function startPrewarm(fresh = true): void {
     }
     if (assets) stage.attachProps(assets);
     else {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       loadPropAssets().then(
         (loaded) => {
           if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost || !loaded) return;
+          testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
           // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
           startPrewarm(false);
         },
@@ -3311,8 +3461,10 @@ function startPrewarm(fresh = true): void {
   if (!city.museumMode) {
     if (!plaqueFilmSettled()) {
       // The plaque's relief is in place before the city is first shown, so it never appears in mid-play.
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       void loadPlaqueFilm(undefined, undefined, true).then(() => {
         if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+          testMarkPrewarmStage(gen, 'plaqueFilm', performance.now() - stageT0);
           publishPlaqueFilm();
           startPrewarm(false);
         }
@@ -3323,8 +3475,10 @@ function startPrewarm(fresh = true): void {
   }
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadCabRelief(undefined, undefined, true).then(() => {
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+        testMarkPrewarmStage(gen, 'cabRelief', performance.now() - stageT0);
         publishCabRelief();
         shell.paint.syncRelief();
         startPrewarm(false);
@@ -3336,14 +3490,18 @@ function startPrewarm(fresh = true): void {
   shell.paint.syncRelief();
   if (!vrCabModelsSettled()) {
     // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      testMarkPrewarmStage(gen, 'cabModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
   if (!vrEntityModelsSettled()) {
     // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
@@ -3356,12 +3514,14 @@ function startPrewarm(fresh = true): void {
     if (!CAB_CITY[hostId]) {
       city.cabCitySettled = true;
     } else {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
       void acquireRideKit(hostId).then(
         (kit) => {
           if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) {
             releaseRideKit(hostId);
             return;
           }
+          testMarkPrewarmStage(gen, 'rideKit', performance.now() - stageT0);
           try {
             stage.attachCity(kit, () => releaseRideKit(hostId));
           } catch (err) {
@@ -3428,11 +3588,20 @@ function startPrewarm(fresh = true): void {
       ...vrEntityModelsTextures(),
     ],
     current,
+    onPhase: TEST_HOOKS ? (phase, elapsedMs) => testMarkPrewarmStage(gen, phase, elapsedMs) : undefined,
   }).then(
     (result) => {
+      if (TEST_HOOKS && gen === prewarmRun.gen) {
+        testPrewarmTimings.doneMs = performance.now();
+        testPrewarmTimings.result = result;
+      }
       setWarmState(gen, result);
     },
     (err) => {
+      if (TEST_HOOKS && gen === prewarmRun.gen) {
+        testPrewarmTimings.doneMs = performance.now();
+        testPrewarmTimings.result = 'failed';
+      }
       setWarmState(gen, 'failed');
       report(err);
     },
@@ -3583,6 +3752,7 @@ function syncCabRigForCalib(city: MountedCity): void {
 }
 
 function clearControllers(viewer: ViewerSample | null): Controllers {
+  inputRouter.pinch.consumePulses();
   controllersScratch.routed = inputRouter.clear();
   controllersScratch.head = null;
   controllersScratch.headRight = null;
@@ -3916,14 +4086,21 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       headRefScratch.y = 0;
       headRefScratch.z = 0;
     }
-    inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands);
+    inputRouter.beginFrame(rawDt, inCityPlay, headRefForHands, performance.now() / 1000);
     lastGapOffered = Boolean(inCab && inCityPlay && flossOffered(cab.reticle, cab.assists.guidance));
     if (inCab && presenting && !calibPending) {
       shell.controls.stickGripPivotCab(stickPivotScratch);
       shell.controls.leverGripPivotCab(leverPivotScratch);
       inputRouter.setCabGrab(inCityPlay, cab.calib, stickPivotScratch, leverPivotScratch, lastGapOffered);
+      inputRouter.setTableGrab(false, 0, false);
     } else {
       inputRouter.setCabGrab(false, null, null, null, false);
+      inputRouter.setTableGrab(
+        !inCab && presenting && !calibPending && inCityPlay && !overlay.isOpen,
+        tablePose.calib.yaw,
+        overlay.isOpen || tableBarOwnsDrive,
+        overlay.isOpen || tableBarOwnsTool,
+      );
     }
     // Input: the controllers and tracked hands in a session (transformed against the already-calibrated rig), keyboard always.
     // While reset/entry calibration is still pending (e.g. a tracking gap with null viewer pose), defer
@@ -3936,6 +4113,25 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     lastRouted = routed;
     lastControllerCount = routed.controllerCount;
     lastSoloHand = routed.soloHand;
+    // Sprint 08: Reset pending actions and require a neutral frame on hand loss or controller takeover at the table.
+    const tableHandsNow = routed.hands.left.tracked || routed.hands.right.tracked;
+    if (!inCab && presenting && !calibPending) {
+      const ctrlTakeover = routed.hasDriveController && !prevTableHasDriveCtrl;
+      const handLost = !tableHandsNow && prevTableHasHands;
+      if (ctrlTakeover || handLost) {
+        tableBarOwnsDrive = false;
+        tableBarOwnsTool = false;
+        pendingPokeDye = false;
+        pendingPokeSurge = false;
+        input.holdUntilNeutral();
+        inputRouter.releaseLatches();
+      }
+      prevTableHasDriveCtrl = routed.hasDriveController;
+      prevTableHasHands = tableHandsNow;
+    } else {
+      prevTableHasDriveCtrl = routed.hasDriveController;
+      prevTableHasHands = tableHandsNow;
+    }
     if (presenting && !life.isAway && haptics.enabled) {
       if (routed.grab.stickNotch && routed.hapticDrive) {
         pulseHoverPad(routed.hapticDrive, TUNING.gripNotchStrength.value, TUNING.gripNotchMs.value);
@@ -3951,9 +4147,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     ) {
       soundEngine.playUiTap();
     }
-    // Pause on tracking loss. The first visible, calibrated frame back takes no steps and waits
-    // for held controls to return to neutral.
-    if (presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null)) {
+    // Pause on tracking loss or unsteerable table play. The first visible, calibrated frame back takes
+    // no steps and waits for held controls to return to neutral.
+    const steeringChanged = presenting && !calibPending
+      ? updateTableSteeringAvailability(routed)
+      : (!isPlayableTableContext() ? life.onTableSteeringAvailability(true) : false);
+    const trackingChanged = presenting && life.onPresentingFrame(!calibPending && pads.viewer !== null);
+    if (trackingChanged || steeringChanged) {
       syncPause();
       panelClock = PANEL_REFRESH_SEC;
     }
@@ -4124,6 +4324,108 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       pourBlocked,
     );
 
+    let hasLeftPokeTip = false;
+    let hasRightPokeTip = false;
+    if (presenting && !presentingAway && !calibPending) {
+      hasLeftPokeTip = computePokeTipWorld('left', routed, pokeWorldTipLeft);
+      hasRightPokeTip = computePokeTipWorld('right', routed, pokeWorldTipRight);
+    }
+
+    // Sprint 08: Evaluate TableHandBar (Pause, Back to cab, Floss, Rinse, Dye) BEFORE clock.sample so
+    // tool presses feed this frame's step and UI bar gestures suppress bare-hand board brushing/grabbing.
+    let tableBarActiveThisFrame = false;
+    let tableBarPauseRequested = false;
+    let tableBarCabRequested = false;
+    let tableBarFlossRequested = false;
+    let tableBarRinseRequested = false;
+    let tableBarDyeRequested = false;
+    const showTableHandBarNow =
+      !inCab &&
+      !finaleSession.isActive &&
+      !homeWorld.isActive &&
+      !prologueWorld.isActive &&
+      !overlay.isOpen &&
+      presenting &&
+      !presentingAway &&
+      (handsActiveIn(routed) || life.hasSeenTransient);
+    if (showTableHandBarNow) {
+      tableBarActiveThisFrame = true;
+      tableHandBar.setPassthrough(state.mode === 'immersive-ar');
+      tableHandBar.setShowTools(inCityPlay);
+      tableHandBar.markSurgeReady(session.surgeMeter >= SURGE_MAX);
+      tableHandBar.setVisible(true);
+      if (pads.viewer) {
+        tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));
+      }
+      let barHover: TableHandButtonId | null = null;
+      let barRayClick: TableHandButtonId | null = null;
+      let barRayHeld = false;
+      let barRayDrive = false;
+      let barRayTool = false;
+      const driveSideNow: 'left' | 'right' = comfortPrefs.hand === 'left' ? 'right' : 'left';
+      for (let i = 0; i < routed.rays.length; i++) {
+        const r = routed.rays[i];
+        const hit = tableHandBar.hitTestRay(r);
+        if (hit) {
+          if (barHover === null) barHover = hit;
+          if (r.selecting || r.justSelected) {
+            barRayHeld = true;
+            if (r.hand === driveSideNow && !comfortPrefs.oneHanded) barRayDrive = true;
+            else if (r.hand === comfortPrefs.hand && !comfortPrefs.oneHanded) barRayTool = true;
+            else {
+              barRayDrive = true;
+              barRayTool = true;
+            }
+          }
+          if (r.justSelected && barRayClick === null) barRayClick = hit;
+        }
+      }
+      const tipHitLeft = hasLeftPokeTip && !routed.hands.left.tracked ? null : (hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null);
+      const tipHitRight = hasRightPokeTip && !routed.hands.right.tracked ? null : (hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null);
+      const freshTipLeft = tipHitLeft !== null && prevTableHandTipLeft === null ? tipHitLeft : null;
+      const freshTipRight = tipHitRight !== null && prevTableHandTipRight === null ? tipHitRight : null;
+      const tipHover = comfortPrefs.hand === 'left' ? (tipHitLeft ?? tipHitRight) : (tipHitRight ?? tipHitLeft);
+      tableHandBar.paint(tipHover ?? barHover);
+      const activate: TableHandButtonId | null =
+        (comfortPrefs.hand === 'left' ? (freshTipLeft ?? freshTipRight) : (freshTipRight ?? freshTipLeft)) ??
+        barRayClick;
+      prevTableHandTipLeft = tipHitLeft;
+      prevTableHandTipRight = tipHitRight;
+      const driveTipHit = driveSideNow === 'left' ? tipHitLeft !== null : tipHitRight !== null;
+      const toolTipHit = comfortPrefs.hand === 'left' ? tipHitLeft !== null : tipHitRight !== null;
+      const driveHandHeld = driveSideNow === 'left' ? routed.hands.left.grabbing : routed.hands.right.grabbing;
+      const toolHandHeld =
+        (comfortPrefs.hand === 'left' ? routed.hands.left.pinching : routed.hands.right.pinching) ||
+        (comfortPrefs.oneHanded && (routed.hands.left.grabbing || routed.hands.right.grabbing));
+      if (comfortPrefs.oneHanded) {
+        const hitAny = driveTipHit || toolTipHit || barRayClick !== null || (barHover !== null && barRayHeld);
+        if (hitAny && !routed.hasDriveController && !routed.hapticTool) {
+          tableBarOwnsDrive = true;
+          tableBarOwnsTool = true;
+        } else if (!driveHandHeld && !toolHandHeld && !barRayHeld) {
+          tableBarOwnsDrive = false;
+          tableBarOwnsTool = false;
+        }
+      } else {
+        if (!routed.hasDriveController && (driveTipHit || barRayDrive)) tableBarOwnsDrive = true;
+        else if (!driveHandHeld && !barRayDrive) tableBarOwnsDrive = false;
+        if (!routed.hapticTool && (toolTipHit || barRayTool)) tableBarOwnsTool = true;
+        else if (!toolHandHeld && !barRayTool) tableBarOwnsTool = false;
+      }
+      if (activate === 'pause') tableBarPauseRequested = true;
+      else if (activate === 'cab') tableBarCabRequested = true;
+      else if (activate === 'floss') tableBarFlossRequested = true;
+      else if (activate === 'rinse') tableBarRinseRequested = true;
+      else if (activate === 'dye') tableBarDyeRequested = true;
+    } else {
+      tableHandBar.setShowTools(false);
+      tableHandBar.setVisible(false);
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
+      tableBarOwnsDrive = false;
+      tableBarOwnsTool = false;
+    }
+
     if (!calibPending && !presentingAway) {
       haptics.frame(rawDt, routed.hapticDrive, routed.hapticTool);
       while (gestures.brush.takeStroke()) {
@@ -4151,10 +4453,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         }
       }
       if (!overlay.isOpen && !finaleSession.isActive) {
+        const uiBlocksDrive = !inCab && !routed.hasDriveController && tableBarOwnsDrive;
+        const uiBlocksTool = !inCab && !routed.hapticTool && tableBarOwnsTool;
         const gazeInput = life.hasSeenTransient && (routed.modality === 'gaze' || routed.modality === 'none');
         const rest = gazeInput ? pinchNeutralPad : null;
-        inputSampleScratch.drive = routed.drive ?? rest;
-        inputSampleScratch.tool = gazeInput && routed.handSelect ? pinchNeutralPad : routed.tool ?? rest;
+        inputSampleScratch.drive = uiBlocksDrive ? pinchNeutralPad : (routed.drive ?? rest);
+        inputSampleScratch.tool =
+          uiBlocksTool || (gazeInput && routed.handSelect) ? pinchNeutralPad : (routed.tool ?? rest);
         inputSampleScratch.keys = keyboard.levels(keyLevelsScratch);
         inputSampleScratch.head = head;
         inputSampleScratch.boardCentre = boardCentre;
@@ -4166,6 +4471,24 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         inputSampleScratch.brushSpeed = gestures.brush.brushSpeed;
         inputSampleScratch.suppressFullSpeed = gestures.floss.holdsFullSpeedOff && !comfortPrefs.oneHanded;
         clock.sample(inputSampleScratch);
+        if (!clock.isPaused && session.isRunning()) {
+          if (tableBarFlossRequested) {
+            input.beginFlossGesture(null, null);
+            input.fireFlossGesture();
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+          }
+          if (tableBarRinseRequested && session.surgeMeter >= SURGE_MAX) {
+            pendingPokeSurge = true;
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+          }
+          if (tableBarDyeRequested) {
+            pendingPokeDye = true;
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+          }
+        }
         if (pourFired) {
           input.pressSurge();
         }
@@ -4207,14 +4530,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     }
     flossStrand.update(rawDt, reducedMotion);
     // D3: Fingertip & controller-tip poke for the 4 physical dash buttons (Pause, Dye, Surge, Map).
-    let hasLeftPokeTip = false;
-    let hasRightPokeTip = false;
     let dashPokePause = false;
     let dashPokeMap = false;
-    if (presenting && !presentingAway && !calibPending) {
-      hasLeftPokeTip = computePokeTipWorld('left', routed, pokeWorldTipLeft);
-      hasRightPokeTip = computePokeTipWorld('right', routed, pokeWorldTipRight);
-    }
     if (inCab && presenting && !presentingAway && !calibPending && !finaleSession.isActive && placeSession.holder === null) {
       cabFrame.updateWorldMatrix(true, false);
       if (hasLeftPokeTip) cabFrame.worldToLocal(pokeCabTipLeft.copy(pokeWorldTipLeft));
@@ -4431,6 +4748,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleSession.recenter(pads.viewer);
       finaleNeedsRecenter = false;
     }
+    const finalePlayingNow = finaleSession.isActive && finaleSession.isPlayingShow;
+    if (finalePlayingNow !== lastFinalePlaying) {
+      gazeFlightId++;
+      gazeFlightTarget = null;
+      gazeFlightTargetId = 0;
+      gazeFlightCommit = null;
+      lastFinalePlaying = finalePlayingNow;
+    }
     if (finaleSession.stage !== 'idle') {
       const recenterLvl = finaleSession.isActive
         ? recenterFade.frame(rawDt, !finaleNeedsRecenter)
@@ -4448,11 +4773,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         buttonDown(routed.drive, XR_BUTTON.trigger) ||
         routed.handSelect;
       const inHands = handsActiveIn(routed);
-      if (routed.cardReleasePulse && gazeFlightTarget) {
+      if (routed.cardReleasePulse && gazeFlightTarget && gazeFlightTargetId === gazeFlightId) {
         gazeFlightCommit = gazeFlightTarget;
         gazeFlightTarget = null;
-      } else if (!inputRouter.pinch.isActive) {
+        gazeFlightTargetId = 0;
+      } else if (!inputRouter.pinch.isActive && !inputRouter.pinch.cardReleasePulse) {
         gazeFlightTarget = null;
+        gazeFlightTargetId = 0;
       }
       if (gazeFlightCommit === 'views') {
         finaleStepCtxScratch.xHeld = true;
@@ -4504,8 +4831,28 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       cardReachLeaveTimer.sec = 0;
     }
 
-    // D3: Fingertip & controller-tip direct poke on open overlay cards (shared pokeStep, zero OverlayController edits).
+    // D3 / Sprint 07: Fingertip & controller-tip direct poke with strict per-finger ownership (zero allocations).
+    const cardMode = overlay.isOpen ? overlay.mode : 'none';
+    const cardTab = overlay.isOpen ? overlay.settingsTab : 'play';
+    const cardConfirm = overlay.isOpen ? overlay.pauseConfirmRestart : false;
+    const cardMore = overlay.isOpen ? overlay.victoryMoreOpen : false;
+    const cardView = overlay.isOpen ? overlay.victoryView : 'result';
+    if (
+      cardMode !== lastCardMode ||
+      cardTab !== lastCardTab ||
+      cardConfirm !== lastCardConfirm ||
+      cardMore !== lastCardMore ||
+      cardView !== lastCardView
+    ) {
+      resetCardPokeState();
+      lastCardMode = cardMode;
+      lastCardTab = cardTab;
+      lastCardConfirm = cardConfirm;
+      lastCardMore = cardMore;
+      lastCardView = cardView;
+    }
     let pokeCardRay: AimRay | null = null;
+    let pokeHoverRay: AimRay | null = null;
     let cardPokeJustPressed = false;
     if (overlay.isOpen && presenting && !presentingAway && !calibPending) {
       const metresPerWorldUnit = 1 / Math.max(1e-4, rig.scale.x);
@@ -4567,43 +4914,75 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         pokeStep(cardPokeRight, null, pokeCardHalfSizeScratch, rawDt, cardPokeResRight);
         resetFingerOwnership(cardPokeOwnRight);
       }
-      const sharedCardPoke = combineTwoHandPoke(cardPokeShared, cardPokeResLeft, cardPokeResRight);
-      const activeRight = (cardPokeResRight.pressed || cardPokeResRight.phase === 'near') && rightHitIdx >= 0;
-      const activeLeft = (cardPokeResLeft.pressed || cardPokeResLeft.phase === 'near') && leftHitIdx >= 0;
-      if (activeRight) {
-        overlayCard.writeNormalRayAt(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y, pokeCardRayScratch);
+      const pressRes = resolveTwoHandCardPoke(
+        cardPokeShared,
+        cardPokeResLeft,
+        cardPokeOwnLeft,
+        leftHitIdx,
+        pokeCardLocalXYLeft.x,
+        pokeCardLocalXYLeft.y,
+        cardPokeResRight,
+        cardPokeOwnRight,
+        rightHitIdx,
+        pokeCardLocalXYRight.x,
+        pokeCardLocalXYRight.y,
+        inputRouter.getPrefs().hand,
+        cardPokePressRes,
+      );
+      if (pressRes.justPressed && pressRes.finger !== 'none') {
+        overlayCard.writeNormalRayAt(pressRes.localX, pressRes.localY, pokeCardRayScratch);
         pokeCardRay = pokeCardRayScratch;
-      } else if (activeLeft) {
-        overlayCard.writeNormalRayAt(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y, pokeCardRayScratch);
-        pokeCardRay = pokeCardRayScratch;
-      }
-      if (sharedCardPoke.justPressed && pokeCardRay) {
         cardPokeJustPressed = true;
-        haptics.pulseUiTap();
-        cockpitSound.tick();
+      } else {
+        const hoverRight = cardPokeResRight.phase === 'near' && rightHitIdx >= 0;
+        const hoverLeft = cardPokeResLeft.phase === 'near' && leftHitIdx >= 0;
+        if (hoverRight) {
+          overlayCard.writeNormalRayAt(pokeCardLocalXYRight.x, pokeCardLocalXYRight.y, pokeCardRayScratch);
+          pokeHoverRay = pokeCardRayScratch;
+        } else if (hoverLeft) {
+          overlayCard.writeNormalRayAt(pokeCardLocalXYLeft.x, pokeCardLocalXYLeft.y, pokeCardRayScratch);
+          pokeHoverRay = pokeCardRayScratch;
+        }
       }
     } else {
-      resetPokeState(cardPokeLeft);
-      resetPokeState(cardPokeRight);
-      resetFingerOwnership(cardPokeOwnLeft);
-      resetFingerOwnership(cardPokeOwnRight);
-      cardPokeShared.wasHeld = false;
-      cardPokeShared.near = false;
-      cardPokeShared.pressed = false;
-      cardPokeShared.justPressed = false;
-      cardPokeShared.justReleased = false;
+      resetCardPokeState();
     }
 
-    const cardRay = pokeCardRay ?? selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
+    let triggerRay: UiRay | null = null;
+    for (let i = 0; i < routed.rays.length; i++) {
+      if (routed.rays[i].justSelected) {
+        triggerRay = routed.rays[i];
+        break;
+      }
+    }
+    const anyRawTrigger =
+      buttonDown(routed.tool, XR_BUTTON.trigger) ||
+      buttonDown(routed.drive, XR_BUTTON.trigger) ||
+      routed.handSelect;
+    let cardRay: AimRay | null;
+    let cardTriggerLevel: boolean;
+    if (cardPokeJustPressed && pokeCardRay) {
+      cardRay = pokeCardRay;
+      cardTriggerLevel = true;
+    } else if (triggerRay !== null) {
+      cardRay = triggerRay;
+      cardTriggerLevel = true;
+    } else if (routed.triggerEdgeMissingRay) {
+      cardRay = null;
+      cardTriggerLevel = anyRawTrigger;
+    } else if (anyRawTrigger) {
+      // Trigger held without a fresh initiating edge: keep OverlayInputGuard latched unreleased without clicking hover target.
+      cardRay = null;
+      cardTriggerLevel = true;
+    } else {
+      cardRay = pokeHoverRay ?? selectCardRay(routed.rays, overlay.isOpen, hitsOverlayCard);
+      cardTriggerLevel = false;
+    }
     overlayStepLevelsScratch.a = buttonDown(routed.tool, XR_BUTTON.primary);
     overlayStepLevelsScratch.b = buttonDown(routed.tool, XR_BUTTON.secondary);
     overlayStepLevelsScratch.x = buttonDown(routed.drive, XR_BUTTON.primary);
     overlayStepLevelsScratch.y = buttonDown(routed.drive, XR_BUTTON.secondary);
-    overlayStepLevelsScratch.trigger =
-      buttonDown(routed.tool, XR_BUTTON.trigger) ||
-      buttonDown(routed.drive, XR_BUTTON.trigger) ||
-      routed.handSelect ||
-      cardPokeJustPressed;
+    overlayStepLevelsScratch.trigger = cardTriggerLevel;
     overlayStepLevelsScratch.stickY =
       Math.abs(routed.drive?.axes[3] ?? 0) >= Math.abs(routed.tool?.axes[3] ?? 0)
         ? (routed.drive?.axes[3] ?? 0)
@@ -4635,8 +5014,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       homeWorld.guardInput();
       prologueWorld.guardInput();
       tableHandBar.setVisible(false);
-      prevTableHandSelect = false;
-      prevTableHandTipBtn = null;
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
     } else if (prologueWorld.isActive) {
       if (prologueNeedsRecenter && pads.viewer && !life.isAway) {
         prologueWorld.recenter(pads.viewer);
@@ -4688,8 +5067,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       prologueStepCtxScratch.rightHand = rightHand;
       prologueOwnsRender = prologueWorld.step(prologueStepCtxScratch);
       tableHandBar.setVisible(false);
-      prevTableHandSelect = false;
-      prevTableHandTipBtn = null;
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
     } else if (homeWorld.isActive) {
       if (homeNeedsRecenter && pads.viewer && !life.isAway) {
         homeWorld.recenter(pads.viewer);
@@ -4719,56 +5098,30 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         !overlay.isOpen && buttonDown(routed.tool, XR_BUTTON.primary);
       homeOwnsRender = homeWorld.step(homeStepCtxScratch);
       tableHandBar.setVisible(false);
-      prevTableHandSelect = false;
-      prevTableHandTipBtn = null;
+      prevTableHandTipLeft = null;
+      prevTableHandTipRight = null;
     } else {
-      const showTableHandBar =
-        !inCab &&
-        !finaleSession.isActive &&
-        !overlay.isOpen &&
-        presenting &&
-        !presentingAway &&
-        (handsActiveIn(routed) || life.hasSeenTransient);
-      tableHandBar.setVisible(showTableHandBar);
-      if (showTableHandBar) {
-        if (pads.viewer) {
-          tableHandBar.place(pads.viewer, reachDistanceM(comfortPrefs.reach, 0.55));
-        }
-        let barHover: TableHandButtonId | null = null;
-        for (let i = 0; i < routed.rays.length; i++) {
-          const hit = tableHandBar.hitTestRay(routed.rays[i]);
-          if (hit) {
-            barHover = hit;
-            break;
-          }
-        }
-        const tipHit =
-          (hasRightPokeTip ? tableHandBar.hitTestTip(pokeWorldTipRight) : null) ??
-          (hasLeftPokeTip ? tableHandBar.hitTestTip(pokeWorldTipLeft) : null);
-        tableHandBar.paint(tipHit ?? barHover);
-        const selRising = routed.handSelect && !prevTableHandSelect;
-        prevTableHandSelect = routed.handSelect;
-        let activate: TableHandButtonId | null = null;
-        if (tipHit && tipHit !== prevTableHandTipBtn) activate = tipHit;
-        else if (selRising && barHover) activate = barHover;
-        prevTableHandTipBtn = tipHit;
-        if (activate === 'pause') {
-          haptics.pulseUiTap();
-          cockpitSound.tick();
+      if (tableBarActiveThisFrame && !overlay.isOpen && !finaleSession.isActive) {
+        if (tableBarPauseRequested) {
+          tableBarOwnsDrive = false;
+          tableBarOwnsTool = false;
+          pendingPokeDye = false;
+          pendingPokeSurge = false;
           overlay.openPause(0.25, true);
-        } else if (activate === 'cab') {
-          haptics.pulseUiTap();
-          cockpitSound.tick();
+        } else if (tableBarCabRequested) {
           if (state.mode !== 'immersive-ar' && viewSwitch.press()) {
+            haptics.pulseUiTap();
+            cockpitSound.tick();
+            tableBarOwnsDrive = false;
+            tableBarOwnsTool = false;
+            pendingPokeDye = false;
+            pendingPokeSurge = false;
             input.holdUntilNeutral();
             inputRouter.releaseLatches();
             gestures.reset();
             flossStrand.hide();
           }
         }
-      } else {
-        prevTableHandSelect = false;
-        prevTableHandTipBtn = null;
       }
     }
 
@@ -5109,11 +5462,19 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           shell.lamps.setSynergy(city.session.scoring.getSynergyMultiplier());
         } else panel.show(!overlay.isOpen ? model : null);
       }
-      if (inCab && !overlay.isOpen && comfortPrefs.captions && cabAudio.isLive) {
-        captionStrip.show(captionQueue.current(renderNowSec), comfortPrefs.textSize, comfortPrefs.highContrast);
-      } else {
-        captionStrip.show(null);
-      }
+      const steeringCaption =
+        life.isTableSteeringPromptShown && !life.isBlurred && !life.isControllerPromptShown
+          ? TABLE_STEERING_LINE
+          : null;
+      const liveCaption =
+        !overlay.isOpen &&
+        comfortPrefs.captions &&
+        !homeWorld.isActive &&
+        !prologueWorld.isActive &&
+        !finaleSession.isActive
+          ? (steeringCaption ?? (cabAudio.isLive ? captionQueue.current(renderNowSec) : null))
+          : null;
+      captionStrip.show(liveCaption, comfortPrefs.textSize, comfortPrefs.highContrast);
       if (!inCab) {
         // The panel turns to face the player (room frame), wherever they stand round the table. The
         // room's world matrix is brought up to date first: straight after a city change the rig has a
@@ -5227,16 +5588,37 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     if (TEST_HOOKS && testFrameTimer && !frameThrew) {
       const jsMs = performance.now() - jsStartMs;
       const xrSession = renderer.xr.getSession() as (XRSession & { frameRate?: number }) | null;
-      const rateHz =
+      const observedHz =
         presenting && xrSession && typeof xrSession.frameRate === 'number' && xrSession.frameRate > 0
           ? xrSession.frameRate
-          : TUNING.targetFrameRateHz.value;
+          : null;
+      testLastObservedHz = observedHz;
+      const rateHz = observedHz ?? TUNING.targetFrameRateHz.value;
       const timerPaused =
         (presenting && life.isPaused) ||
         overlay.mode === 'pause' ||
         overlay.mode === 'settings' ||
         overlay.mode === 'cities' ||
         (!presenting && testFrameTimer.isInXrRun);
+      const enteringWarm =
+        presenting &&
+        !testWarmActive &&
+        !timerPaused &&
+        prewarmRun.state === 'done' &&
+        !homeOwnsRender &&
+        !prologueOwnsRender &&
+        !finaleOwnsRender;
+      if (enteringWarm) {
+        testWarmActive = true;
+        testWarmStartMs = timeMs;
+        if (testPrewarmTimings.firstInputMs === null && testPrewarmTimings.startMs > 0) {
+          testPrewarmTimings.firstInputMs = performance.now();
+        }
+        testFrameTimer.pause();
+      } else if (testLastTimerPaused && !timerPaused) {
+        testFrameTimer.pause();
+      }
+      testLastTimerPaused = timerPaused;
       const cityKey = stage.city?.cartridge.id ?? 'city';
       const sceneName = prologueOwnsRender
         ? 'prologue'
@@ -5248,9 +5630,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
             ? 'ending'
             : `flight:${cityKey}`
           : `report:${cityKey}`
-        : viewSwitch.view === 'table'
-          ? `table:${cityKey}`
-          : cityKey;
+        : presenting && prewarmRun.state === 'failed'
+          ? `failed:${cityKey}`
+          : presenting && !testWarmActive
+            ? `cold:${cityKey}`
+            : viewSwitch.view === 'table'
+              ? `table:${cityKey}`
+              : cityKey;
       const freezeAfterXr = !presenting && testFrameTimer.hasCompletedXrRun;
       if (!freezeAfterXr) {
         testFrameTimer.recordFrame(sceneName, timeMs, jsMs, rateHz, timerPaused);
@@ -6182,7 +6568,23 @@ if (TEST_HOOKS) {
     },
     get prewarmState() {
       const programs = (renderer.info.programs ?? []) as unknown as { id: number; name: string; cacheKey: string }[];
-      return { ...prewarmRun, programIds: programs.map((p) => p.id), programNames: programs.map((p) => `${p.name} ${p.cacheKey}`) };
+      return {
+        ...prewarmRun,
+        programIds: programs.map((p) => p.id),
+        programNames: programs.map((p) => `${p.name} ${p.cacheKey}`),
+        timings: {
+          ...testPrewarmTimings,
+          stages: { ...testPrewarmTimings.stages },
+          totalMs:
+            testPrewarmTimings.doneMs !== null && testPrewarmTimings.startMs > 0
+              ? testPrewarmTimings.doneMs - testPrewarmTimings.startMs
+              : null,
+          toFirstInputMs:
+            testPrewarmTimings.firstInputMs !== null && testPrewarmTimings.startMs > 0
+              ? testPrewarmTimings.firstInputMs - testPrewarmTimings.startMs
+              : null,
+        },
+      };
     },
     cabPaint(mode: 'paint' | 'lambert' | 'flat' | 'mask') {
       for (const [mesh, m] of paintLog.originals) mesh.material = m;
@@ -6889,6 +7291,12 @@ if (TEST_HOOKS) {
         overall: testFrameTimer?.overallStats() ?? null,
         footer: testFrameTimer?.formatScoreCardFooter() ?? null,
         copyTsv: testFrameTimer?.formatCopyTsv() ?? '',
+        stripText: testTimerStrip?.lastText ?? '',
+        warmStartMs: testWarmStartMs,
+        warmActive: testWarmActive,
+        requestedHz: TUNING.targetFrameRateHz.value,
+        observedHz: testLastObservedHz,
+        hasCompletedXrRun: testFrameTimer?.hasCompletedXrRun ?? false,
       };
     },
     cityBudgetPlaces() {
@@ -7178,6 +7586,24 @@ if (TEST_HOOKS) {
           })(),
           cab: (() => {
             const p = tableHandBar.buttonWorldCentre('cab');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          floss: (() => {
+            const p = tableHandBar.buttonWorldCentre('floss');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          rinse: (() => {
+            const p = tableHandBar.buttonWorldCentre('rinse');
+            if (!p) return null;
+            rig.updateMatrixWorld(true);
+            return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+          })(),
+          dye: (() => {
+            const p = tableHandBar.buttonWorldCentre('dye');
             if (!p) return null;
             rig.updateMatrixWorld(true);
             return v3(rig.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));

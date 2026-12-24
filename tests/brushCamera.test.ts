@@ -1,12 +1,14 @@
 /**
  * The camera's numbers (`brushCamera.ts`). Twin: `native-apple/Tests/MouthLifeCoreTests/BrushCameraTests.swift`
  * runs the same cases on the app's `BrushCamera.swift`, so both editions put the camera in the same
- * place. Change both test files together with both camera files. Three cases are the browser's alone:
- * the idle frame (the app has none), arrival between the browser's panels, and "starts every quadrant
+ * place. Change both test files together with both camera files. Browser-only cases include
+ * the idle frame, rinse spacing and framing for the web arch, arrival between panels, and "starts every quadrant
  * zoomed out" (kept from the earlier web tests; the app checks the same numbers through the brushing
  * targets at each listed second).
  */
+import { Box3, Group, Mesh, PerspectiveCamera, ShaderMaterial, Triangle, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { buildCompanionArchGroup } from '../src/engine/render/CartridgeMeshBuilder';
 import {
   advanceCameraClock,
   arrivalCamera,
@@ -220,15 +222,15 @@ describe('floss', () => {
     const half = target(121.15, 'flossBonus', { outward: outward(1.605) });
     close(half.yaw, 0.55);
     close(half.pitch, -0.16);
-    close(half.distPortrait, 23.0);
-    close(half.distLandscape, 17.5);
+    close(half.distPortrait, 22.065);
+    close(half.distLandscape, 16.9);
     close(half.intro01, 0.5);
     // gap 7|8 (the sixth stop)
     const mid = target(130.0, 'flossBonus', { outward: outward(0.2325) });
     close(mid.yaw, -0.1875);
     close(mid.pitch, -0.26);
-    close(mid.distPortrait, 19.0);
-    close(mid.distLandscape, 14.4);
+    close(mid.distPortrait, 17.13);
+    close(mid.distLandscape, 13.2);
     close(mid.intro01, 0);
     // the lower arch opens zoomed out again
     const lowerStart = target(142.5, 'flossBonus', { outward: outward(1.605) });
@@ -242,14 +244,25 @@ describe('floss', () => {
     const held = target(165.0, 'flossBonus', { outward: outward(-1.605) });
     close(held.yaw, -0.92);
     close(held.pitch, 0.3);
-    close(held.distPortrait, 19.0);
-    close(held.distLandscape, 14.4);
+    close(held.distPortrait, 17.13);
+    close(held.distLandscape, 13.2);
   });
 
-  it('leans the look 68% of the way to the floss', () => {
+  it('tracks the contact more closely across the arch without amplifying up and down motion', () => {
     const contact = v(2, 2.5, 5);
-    closeVec(target(130.0, 'flossBonus', { contact, outward: outward(0.2325) }).lookLocal, v(1.36, 2.292, 3.72));
-    closeVec(target(150.0, 'flossBonus', { contact, outward: outward(0.2325) }).lookLocal, v(1.36, 2.132, 3.72));
+    closeVec(target(130.0, 'flossBonus', { contact, outward: outward(0.2325) }).lookLocal, v(1.616, 2.292, 4.232));
+    closeVec(target(150.0, 'flossBonus', { contact, outward: outward(0.2325) }).lookLocal, v(1.616, 2.132, 4.232));
+  });
+
+  it('frames the first molar on the way in for both arches', () => {
+    const contact = v(9, 2, 3);
+    for (const t of [120, 142.5]) {
+      const pose = target(t, 'flossBonus', { contact });
+      close(pose.lookLocal.x, 6.48);
+      close(pose.yaw, 0.81);
+      close(pose.distPortrait, 27);
+      close(target(t, 'flossBonus', { contact, reducedMotion: true }).lookLocal.x, 6.48);
+    }
   });
 
   it('opens the opposite jaw only while zoomed out', () => {
@@ -310,20 +323,98 @@ describe('the contact the close-up follows while brushing', () => {
 });
 
 describe('rinse', () => {
+  it('keeps a small gap at the tallest web crowns and frames the incisors through the sway', () => {
+    const enamel = new ShaderMaterial();
+    const arch = buildCompanionArchGroup(enamel);
+    try {
+      const still = target(170, 'mouthwashBonus');
+      arch.group.position.copy(still.lowerJaw.offset);
+      arch.upperGroup.position.copy(still.upperJaw.offset);
+      const lowerTip = new Box3().setFromObject(arch.group).max.y;
+      const upperTip = new Box3().setFromObject(arch.upperGroup).min.y;
+      close((upperTip + lowerTip) / 2, still.lookLocal.y);
+
+      // Canines overlap in height. Project every triangle that reaches the overlap
+      // onto a slanted axis in the side view. Disjoint intervals prove clearance.
+      const axis = new Vector3(0, 1, 1.5).normalize();
+      function profile(jaw: Group) {
+        const front = new Box3();
+        const tri = new Triangle();
+        let min = Infinity, max = -Infinity;
+        for (const mesh of jaw.children) {
+          if (!(mesh instanceof Mesh)) continue;
+          const vertices = mesh.geometry.getAttribute('position');
+          const ids = mesh.geometry.getAttribute('aToothId');
+          const index = mesh.geometry.index;
+          for (let i = 0; i < (index?.count ?? vertices.count); i += 3) {
+            tri.setFromAttributeAndIndices(vertices, index?.getX(i) ?? i, index?.getX(i + 1) ?? i + 1, index?.getX(i + 2) ?? i + 2);
+            const { a, b, c } = tri;
+            a.applyMatrix4(mesh.matrixWorld);
+            b.applyMatrix4(mesh.matrixWorld);
+            c.applyMatrix4(mesh.matrixWorld);
+            const tooth = ids?.getX(index?.getX(i) ?? i);
+            if (tooth === 7 || tooth === 8) front.expandByPoint(a).expandByPoint(b).expandByPoint(c);
+            if (Math.max(a.y, b.y, c.y) < upperTip || Math.min(a.y, b.y, c.y) > lowerTip) continue;
+            min = Math.min(min, axis.dot(a), axis.dot(b), axis.dot(c));
+            max = Math.max(max, axis.dot(a), axis.dot(b), axis.dot(c));
+          }
+        }
+        return { min, max, front };
+      }
+      const lower = profile(arch.group);
+      const upper = profile(arch.upperGroup);
+      expect(upper.min - lower.max).toBeGreaterThan(0.05);
+      const gap = upper.front.min.y - lower.front.max.y;
+      const fraction = gap / (lower.front.max.y - lower.front.min.y);
+      expect(fraction).toBeGreaterThan(0.15);
+      expect(fraction).toBeLessThan(0.30);
+
+      // Project the real enamel vertices before the additional dolly for small screens.
+      for (const aspect of [412 / 915, 820 / 1024, 1200 / 720]) {
+        for (const clockSec of [0, 3.0208, 9.0623]) {
+          const t = target(170, 'mouthwashBonus', { clockSec });
+          const camera = new PerspectiveCamera(fovDeg(aspect), aspect);
+          const dist = isPortrait(aspect) ? t.distPortrait : t.distLandscape;
+          const pos = orbitPosition(t.lookLocal, t.yaw, t.pitch, dist);
+          camera.position.set(pos.x, pos.y, pos.z);
+          camera.lookAt(t.lookLocal.x, t.lookLocal.y, t.lookLocal.z);
+          camera.updateMatrixWorld();
+
+          const point = new Vector3();
+          const crowns = new Box3();
+          let incisorEdge = 0;
+          for (const mesh of [...arch.group.children, ...arch.upperGroup.children]) {
+            if (!(mesh instanceof Mesh)) continue;
+            const ids = mesh.geometry.getAttribute('aToothId');
+            if (!ids) continue;
+            const vertices = mesh.geometry.getAttribute('position');
+            for (let i = 0; i < vertices.count; i++) {
+              point.fromBufferAttribute(vertices, i).applyMatrix4(mesh.matrixWorld).project(camera);
+              crowns.expandByPoint(point);
+              // The four front teeth in each arch use one-based IDs 6 through 9.
+              if (ids.getX(i) >= 6 && ids.getX(i) <= 9) incisorEdge = Math.max(incisorEdge, Math.abs(point.x));
+            }
+          }
+          expect(incisorEdge).toBeGreaterThan(0.2);
+          expect(incisorEdge).toBeLessThan(0.97);
+          expect(Math.max(crowns.max.y, -crowns.min.y)).toBeLessThan(0.56);
+        }
+      }
+    } finally {
+      arch.dispose();
+      enamel.dispose();
+    }
+  });
+
   it('sways slowly, and a held phone swings it toward the rinse', () => {
     const still = target(170, 'mouthwashBonus');
     close(still.yaw, 0);
     close(still.pitch, 0.04);
-    close(still.distPortrait, 21.4);
-    close(still.distLandscape, 16.0);
     closeVec(still.lookLocal, v(0, 1.85, 1.1));
     close(target(200, 'mouthwashBonus', { clockSec: 3.0208 }).yaw, 0.16);
     close(target(200, 'mouthwashBonus', { clockSec: 3.0208, handheld: 1, slosh: 1 }).yaw, 0.156);
     close(target(220, 'mouthwashBonus', { clockSec: 0, handheld: 1, slosh: -1 }).yaw, -0.1);
     close(target(220, 'mouthwashBonus', { clockSec: 0, handheld: 0.5, slosh: 1 }).yaw, 0.05);
-    // both jaws open a little
-    closeVec(still.upperJaw.offset, v(0, 1.05, 0));
-    closeVec(still.lowerJaw.offset, v(0, -0.55, 0));
     expect(still.upperJaw.visible && still.lowerJaw.visible).toBe(true);
     // Reduce Motion: no sway and no tilt
     expect(target(200, 'mouthwashBonus', { reducedMotion: true, clockSec: 3.0208 }).yaw).toBe(0);
@@ -358,13 +449,13 @@ describe('Reduce Motion: straight on, never flying', () => {
     for (let sec = 0; sec < 120; sec += 2.5) {
       expect(target(sec, 'brushing', { reducedMotion: true }).yaw, `yaw at ${sec}`).toBe(0);
     }
-    // floss: straight on, 28% of the way to the floss
+    // Floss stays straight on. Follow the back teeth across a narrow screen.
     const floss = target(130.0, 'flossBonus', { reducedMotion: true, contact: v(2, 2.5, 5), outward: outward(0.2325) });
     expect(floss.yaw).toBe(0);
     close(floss.pitch, -0.14);
     close(floss.distPortrait, 22.0);
     close(floss.distLandscape, 16.0);
-    closeVec(floss.lookLocal, v(0.56, 2.032, 2.12));
+    closeVec(floss.lookLocal, v(1.44, 2.032, 2.12));
     close(target(150.0, 'flossBonus', { reducedMotion: true }).pitch, 0.18);
     expect(target(120.0, 'flossBonus', { reducedMotion: true }).intro01).toBe(0);
     // and a slow follow

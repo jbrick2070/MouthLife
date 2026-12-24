@@ -220,4 +220,26 @@ final class BetaFeedbackTests: XCTestCase {
             }
         }
     }
+
+    func testLaunchFunctionsResolveQualityOnceBeforeMountAndReuseInTransition() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let coord = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/AppCoordinator.swift"), encoding: .utf8)
+        for fn in ["public func launchArcadeWorld(", "public func launchPulpRescue("] {
+            guard let start = coord.range(of: fn),
+                  let end = coord.range(of: "\n    }\n", range: start.upperBound..<coord.endIndex) else {
+                return XCTFail("Missing \(fn)")
+            }
+            let body = String(coord[start.lowerBound..<end.lowerBound])
+            guard let resolveIdx = body.range(of: "applyAutomaticQuality(resolved: resolvedQuality)")?.lowerBound,
+                  let pendingIdx = body.range(of: "pendingLaunchQuality = resolvedQuality")?.lowerBound,
+                  let mountIdx = body.range(of: "sceneController.mountStage(for: session)")?.lowerBound,
+                  let transIdx = body.range(of: "transition(to: ")?.lowerBound else {
+                return XCTFail("\(fn) must resolve quality once, stash pendingLaunchQuality, mount, and transition")
+            }
+            XCTAssertLessThan(resolveIdx, pendingIdx, "\(fn) must stash pendingLaunchQuality after applying quality")
+            XCTAssertLessThan(pendingIdx, mountIdx, "\(fn) must apply quality before mountStage")
+            XCTAssertLessThan(mountIdx, transIdx, "\(fn) must transition after mountStage")
+        }
+    }
 }

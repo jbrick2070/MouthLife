@@ -152,10 +152,12 @@ public struct WatchSession: Equatable, Sendable {
         case .tapSkip: return confirm(.skip, now: now) { r, now in r.skip(now: now) }
         case .tapEnd: return tapEnd(now: now)
         case .openControls:
+            if let expired = expireActiveWait(now: now) { return expired }
             armed = nil
             showControls = true
             return []
         case .closeControls:
+            if let expired = expireActiveWait(now: now) { return expired }
             armed = nil
             showControls = false
             return []
@@ -233,7 +235,28 @@ public struct WatchSession: Equatable, Sendable {
         return [.show, .haptic(Self.haptic(for: .stageStart(.brushing))), .run]
     }
 
+    /// Expires an active Start-card wait if its wall-clock deadline has passed. Used both before
+    /// handling user actions and by the runtime's single wall-clock wait timer.
+    public mutating func expireWaitIfStale(now: Date) -> [WatchSessionEffect] {
+        expireActiveWait(now: now) ?? []
+    }
+
+    private mutating func expireActiveWait(now: Date) -> [WatchSessionEffect]? {
+        guard var r = engine, let cue = r.expireWaitIfStale(now: now) else { return nil }
+        engine = r
+        var fx: [WatchSessionEffect] = []
+        if armed != nil {
+            armed = nil
+            fx.append(.cancelArmTimer)
+        }
+        showControls = false
+        fx.append(.show)
+        fx += handle(cue: cue, now: now)
+        return fx
+    }
+
     private mutating func togglePause(now: Date) -> [WatchSessionEffect] {
+        if let expired = expireActiveWait(now: now) { return expired }
         guard var r = engine, !r.awaitingStart else { return [] }
         // a tap that lands as the ritual ends: nothing left to pause, and nothing to run
         if r.stage == .done {
@@ -256,12 +279,8 @@ public struct WatchSession: Equatable, Sendable {
 
     /// Start on a Start card: one tap (it only begins floss or rinse; nothing is lost by it).
     private mutating func tapStart(now: Date) -> [WatchSessionEffect] {
+        if let expired = expireActiveWait(now: now) { return expired }
         guard var r = engine else { return [] }
-        // a card left in front past the wait has already finished the brush
-        if let cue = r.expireWaitIfStale(now: now) {
-            engine = r
-            return [.show] + handle(cue: cue, now: now)
-        }
         guard let cue = r.start() else { return [] }
         engine = r
         showControls = false
@@ -269,6 +288,7 @@ public struct WatchSession: Equatable, Sendable {
     }
 
     private mutating func tapEnd(now: Date) -> [WatchSessionEffect] {
+        if let expired = expireActiveWait(now: now) { return expired }
         // In the first 20 s of brushing there is nothing to keep (`endKeepsNothing`): the second tap
         // drops the brush, as Home does on the phone. Later, End keeps a "good try".
         if armed == .end, engine?.endKeepsNothing == true {
@@ -280,6 +300,7 @@ public struct WatchSession: Equatable, Sendable {
 
     /// Next, Floss, Skip and End ask for a second tap within a few seconds.
     private mutating func confirm(_ what: WatchArm, now: Date, _ action: (inout WatchRitual, Date) -> WatchCue?) -> [WatchSessionEffect] {
+        if let expired = expireActiveWait(now: now) { return expired }
         guard armed == what else {
             armed = what
             return [.armTimer, .haptic(.click)]

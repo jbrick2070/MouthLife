@@ -40,6 +40,9 @@ public struct PacerCoachVisualState: Sendable {
     public let camPitch: Float
     public let camDistPortrait: Float
     public let camDistLandscape: Float
+    public var rinse: RinseFrame?
+    /// Anchor on the highlighted crown in world coordinates and the direction to hug, if any.
+    public var flossCue = SIMD4<Float>.zero
 }
 
 public final class CompanionArchNodes {
@@ -130,7 +133,7 @@ public final class CompanionArchNodes {
     /// Drives Upper/Lower jaw visibility, smooth tooth-by-tooth 3D Sonic Toothbrush / Y-Bow Floss Pick / Purple Total Care Swish choreography,
     /// and dynamic 3D orbital camera targets for the 3-Stage Hands-Free Ritual (2:00 Brush + 0:45 Floss Pick + 1:00 Purple Fluoride Rinse).
     /// The camera and the jaws come from `BrushCamera` (MouthLifeCore, shared with the web's
-    /// `brushCamera.ts`). The brush, pick and rinse move on `nowSec` and the live tilt; the camera
+    /// `brushCamera.ts`). The brush and pick move on `nowSec` and the live tilt; the camera
     /// reads `cameraClockSec` and the camera's copy of the tilt, which the scene controller holds
     /// still while the brush is paused or a Start card is up (nil: the same as the props').
     public func updatePacerCoaching(
@@ -146,7 +149,8 @@ public final class CompanionArchNodes {
         reducedMotion: Bool,
         cameraClockSec: Double? = nil,
         cameraRinseSlosh: Float? = nil,
-        cameraRinseHandheld01: Float? = nil
+        cameraRinseHandheld01: Float? = nil,
+        previousRinse: RinseFrame? = nil
     ) -> PacerCoachVisualState {
         if !polishHaloNode.isHidden {
             polishHaloNode.isHidden = true
@@ -183,6 +187,7 @@ public final class CompanionArchNodes {
             coachFlossPickNode.isHidden = true
             coachMouthwashNode.isHidden = false
 
+            let rinse = RinseFrame(phase: phase, clockSec: cameraClock, previous: previousRinse)
             // Both jaws open together so all 28 teeth bathe in the rinse; the held phone's tilt
             // swings the camera toward the cheek the rinse went to.
             let cam = BrushCamera.brushCameraTarget(BrushCameraInput(
@@ -191,16 +196,16 @@ public final class CompanionArchNodes {
                 clockSec: cameraClock,
                 rinseHandheld01: Double(cameraRinseHandheld01 ?? gyroHandheld01),
                 rinseSlosh: Double(cameraRinseSlosh ?? gyroSloshX)
-            ))
+            ), rinse: rinse)
             applyJaws(cam)
 
             let mwStart = GameConfig.brushAlongTotalSec + GameConfig.brushAlongFlossBonusSec
             let mwElapsed = Float(max(0.0, elapsedSec - mwStart))
-            let animT = reducedMotion ? mwElapsed * 0.35 : nowSec
+            let animT = reducedMotion ? 0 : Float(cameraClock)
 
             // 1) First 4.2s: 10 mL Purple Total Care Dosage Cap tips & pours an amethyst ribbon into the arch!
             if let capNode = coachMouthwashNode.childNode(withName: "mouthwash_cap", recursively: false) {
-                if mwElapsed < 4.2 {
+                if mwElapsed < 4.2 && !reducedMotion {
                     capNode.isHidden = false
                     let pourIn = simd_smoothstep(0.0, 0.75, mwElapsed)
                     let pourOut = 1.0 - simd_smoothstep(3.1, 4.2, mwElapsed)
@@ -219,59 +224,17 @@ public final class CompanionArchNodes {
                 }
             }
 
-            // 2) 3-Step Swirling Amethyst Liquid Vortex + Live Gyro Tilt Slosh Blend + Effervescent F⁻ Bubbles
-            var sloshContactLocal = SIMD3<Float>(0, 1.85, 2.2)
-            let gBlend = min(1.0, max(0.0, gyroHandheld01))
-            if let swirlNode = coachMouthwashNode.childNode(withName: "mouthwash_swirl", recursively: false) {
-                let autoPos: SIMD3<Float>
-                let autoEuler: SIMD3<Float>
-                let autoScale: SIMD3<Float>
-                let autoContact: SIMD3<Float>
-
-                switch phase.mouthwashStepIndex {
-                case 0:
-                    let lateral = sin(animT * 3.6)
-                    let roll = -cos(animT * 3.6) * 0.14
-                    autoPos = SIMD3<Float>(lateral * 1.15, 1.85 + sin(animT * 7.2) * 0.08, 0)
-                    autoEuler = SIMD3<Float>(0, lateral * 0.14, roll)
-                    autoScale = SIMD3<Float>(1.04, 1.0, 1.0)
-                    autoContact = SIMD3<Float>(lateral * 3.8, 1.85, 1.2)
-                case 1:
-                    let pump = sin(animT * 6.2)
-                    let scaleXZ = 1.0 + 0.15 * pump
-                    autoPos = SIMD3<Float>(sin(animT * 2.1) * 0.35, 1.85 + cos(animT * 6.2) * 0.16, pump * 0.32)
-                    autoEuler = SIMD3<Float>(pump * 0.06, sin(animT * 2.1) * 0.08, 0)
-                    autoScale = SIMD3<Float>(scaleXZ, 1.0 + 0.10 * abs(pump), scaleXZ)
-                    autoContact = SIMD3<Float>(sin(animT * 3.1) * 2.6, 1.85, 2.0 + pump * 1.2)
-                default:
-                    let swirlX = sin(animT * 3.0) * 0.65
-                    let swirlZ = cos(animT * 3.0) * 0.38
-                    let breath = 1.02 + 0.06 * sin(animT * 4.8)
-                    autoPos = SIMD3<Float>(swirlX, 1.85 + sin(animT * 5.4) * 0.10, swirlZ)
-                    autoEuler = SIMD3<Float>(0.04 * cos(animT * 3.0), sin(animT * 1.8) * 0.10, -0.08 * sin(animT * 3.0))
-                    autoScale = SIMD3<Float>(repeating: breath)
-                    autoContact = SIMD3<Float>(swirlX * 3.2, 1.85, 1.8 + swirlZ)
-                }
-
-                let livePos = SIMD3<Float>(gyroSloshX * 1.68, 1.85 + gyroPump01 * 0.18, gyroPump01 * 0.36)
-                let liveEuler = SIMD3<Float>(gyroPump01 * 0.08, gyroSloshX * 0.22, -gyroSloshX * 0.24)
-                let liveScale = SIMD3<Float>(1.05 + gyroPump01 * 0.16, 1.0 + gyroPump01 * 0.12, 1.02 + gyroPump01 * 0.16)
-                let liveContact = SIMD3<Float>(gyroSloshX * 4.4, 1.85, 1.5 + gyroPump01 * 1.1)
-
-                swirlNode.simdPosition = simd_mix(autoPos, livePos, SIMD3<Float>(repeating: gBlend))
-                swirlNode.simdEulerAngles = simd_mix(autoEuler, liveEuler, SIMD3<Float>(repeating: gBlend))
-                swirlNode.simdScale = simd_mix(autoScale, liveScale, SIMD3<Float>(repeating: gBlend))
-                sloshContactLocal = simd_mix(autoContact, liveContact, SIMD3<Float>(repeating: gBlend))
+            // The liquid lives behind the jaws. Keep the phase-specific foam contact on the
+            // enamel and let the phone steer it, without drawing a tube across the front teeth.
+            let contact: SIMD3<Float>
+            switch phase.mouthwashStepIndex {
+            case 0: contact = SIMD3<Float>(reducedMotion ? 0 : Float(RinseFrame.slosh(elapsedSec: elapsedSec)) * 3.8, 1.85, 1.2)
+            case 1: contact = SIMD3<Float>(sin(animT * 3.1) * 2.6, 1.85, 2.0 + sin(animT * 6.2) * 1.2)
+            default: contact = SIMD3<Float>(sin(animT * 3.0) * 2.08, 1.85, 1.8 + cos(animT * 3.0) * 0.38)
             }
-
-            if let bubblesNode = coachMouthwashNode.childNode(withName: "mouthwash_bubbles", recursively: true) {
-                let fizzY = sin(animT * 5.0) * 0.14 + gyroPump01 * gBlend * 0.12
-                let fizzYaw = sin(animT * 1.7) * 0.22 + gyroSloshX * gBlend * 0.28
-                bubblesNode.simdPosition = SIMD3<Float>(gyroSloshX * gBlend * 0.35, fizzY, 0)
-                bubblesNode.simdEulerAngles = SIMD3<Float>(0, fizzYaw, -gyroSloshX * gBlend * 0.12)
-            }
-
-            let contactWorld = rootOrigin + sloshContactLocal
+            let live = SIMD3<Float>(gyroSloshX * 4.4, 1.85, 1.5 + gyroPump01 * 1.1)
+            let blend: Float = reducedMotion ? 0 : min(1, max(0, gyroHandheld01))
+            let contactWorld = rootOrigin + simd_mix(contact, live, SIMD3<Float>(repeating: blend))
             return PacerCoachVisualState(
                 activeCrownIndex: -1,
                 activeQuadrant: 0,
@@ -284,7 +247,8 @@ public final class CompanionArchNodes {
                 camYaw: Float(cam.yaw),
                 camPitch: Float(cam.pitch),
                 camDistPortrait: Float(cam.distPortrait),
-                camDistLandscape: Float(cam.distLandscape)
+                camDistLandscape: Float(cam.distLandscape),
+                rinse: rinse
             )
         }
 
@@ -333,7 +297,13 @@ public final class CompanionArchNodes {
                 reducedMotion: reducedMotion
             )
             let leanSide = Float(motion.leanSide)
-            let spotlightCrown = gapFrac < 0.65 ? rightCrownIdx : cIdx
+            let hugLeft = phase.flossStepIndex == 2
+            let spotlightCrown = hugLeft ? cIdx : rightCrownIdx
+            // Project a point toward the cheek surface rather than the buried centre. A pick
+            // crosses the latter at the premolars, especially when looking at the lower jaw.
+            let selected = hugLeft ? fA : fB
+            let cheek = SIMD3<Float>(selected.outwardXZ.x, 0, selected.outwardXZ.y)
+            let cueCenter = rootOrigin + (hugLeft ? posA : posB) + cheek * (0.56 * selected.halfDepth)
             let outAvgXZ = SIMD2<Double>(Double(outAvg.x), Double(outAvg.z))
             let contactLocal = SIMD3<Float>(BrushCamera.flossContactLocal(
                 gapMid: SIMD3<Double>(mid),
@@ -357,7 +327,7 @@ public final class CompanionArchNodes {
                     SIMD4<Float>(contactLocal.x, contactLocal.y, contactLocal.z, 1)
                 )
             } else {
-                let slideY: Float = reducedMotion ? 0 : sin(nowSec * 6.2) * 0.28
+                let slideY: Float = reducedMotion ? 0 : sin(Float(cameraClock) * 6.2) * 0.28
                 let flossLocal = mid + SIMD3<Float>(0, gumSign * 0.18 + slideY, 0) + archDir * (leanSide * 0.12)
                 coachFlossNode.simdPosition = flossLocal
                 let yaw = atan2(outAvg.x, outAvg.z) + leanSide * 0.18
@@ -366,7 +336,7 @@ public final class CompanionArchNodes {
 
             // Crisp ~24° three-quarter oblique angle from 3 feet away so the Floss Pick's U-bow, horns
             // & string pop, with a zoom-out as each arch starts (and straight on under Reduce Motion).
-            // The floss's own motion never depends on a clock, so it stands still when paused.
+            // The pick follows phase progress and the string uses the held camera clock.
             let cam = BrushCamera.brushCameraTarget(BrushCameraInput(
                 phase: phase,
                 reducedMotion: reducedMotion,
@@ -389,7 +359,8 @@ public final class CompanionArchNodes {
                 camYaw: Float(cam.yaw),
                 camPitch: Float(cam.pitch),
                 camDistPortrait: Float(cam.distPortrait),
-                camDistLandscape: Float(cam.distLandscape)
+                camDistLandscape: Float(cam.distLandscape),
+                flossCue: SIMD4<Float>(cueCenter, BrushCamera.flossCueDirection(phase))
             )
         }
 
@@ -1696,7 +1667,6 @@ public enum ProceduralMeshBuilder {
         let purpleLiquidMat = makeUnlitGlowMaterial(hex: 0x9333EA, opacity: 0.88, additive: true)
         let lavenderGlowMat = makeUnlitGlowMaterial(hex: 0xC084FC, opacity: 0.82, additive: true)
         let goldLineMat = makeGlossyPropMaterial(hex: 0xFBBF24, emissionHex: 0xD97706, roughness: 0.16, metalness: 0.86)
-        let mintSparkMat = makeUnlitGlowMaterial(hex: 0x5EEAD4, opacity: 0.90, additive: true)
 
         let cupOuter = SCNCone(topRadius: 0.86, bottomRadius: 0.64, height: 1.56)
         cupOuter.radialSegmentCount = 24
@@ -1729,79 +1699,6 @@ public enum ProceduralMeshBuilder {
         capRoot.addChildNode(streamNode)
 
         mwRoot.addChildNode(capRoot)
-
-        // 2. Twin Swirling Royal Amethyst Dental Arch Liquid Vortex Ribbons + Effervescent F⁻ Ion Bubbles
-        let swirlRoot = SCNNode()
-        swirlRoot.name = "mouthwash_swirl"
-        swirlRoot.simdPosition = SIMD3<Float>(0, 1.85, 0)
-
-        let up = SIMD3<Float>(0, 1, 0)
-        let ribbonSteps = 18
-        for passIdx in 0..<2 {
-            let radialScale: Double = (passIdx == 0) ? 1.13 : 0.84
-            let pipeR: CGFloat = (passIdx == 0) ? 0.24 : 0.18
-            let mat = (passIdx == 0) ? purpleLiquidMat : lavenderGlowMat
-            for i in 0..<ribbonSteps {
-                let f0 = Double(i) / Double(ribbonSteps)
-                let f1 = Double(i + 1) / Double(ribbonSteps)
-                let t0 = -archTMax * 0.94 + (2.0 * archTMax * 0.94) * f0
-                let t1 = -archTMax * 0.94 + (2.0 * archTMax * 0.94) * f1
-                let a0 = archPoint(t0)
-                let a1 = archPoint(t1)
-                let wave0 = Float(sin(f0 * .pi * 3.0 + Double(passIdx) * 1.4)) * 0.22
-                let wave1 = Float(sin(f1 * .pi * 3.0 + Double(passIdx) * 1.4)) * 0.22
-                let p0 = SIMD3<Float>(Float(a0.x * radialScale), wave0, Float(a0.z * radialScale))
-                let p1 = SIMD3<Float>(Float(a1.x * radialScale), wave1, Float(a1.z * radialScale))
-                let seg = p1 - p0
-                let len = max(0.05, simd_length(seg))
-                let dir = seg / len
-
-                let cap = SCNCapsule(capRadius: pipeR, height: CGFloat(len + Float(pipeR) * 1.6))
-                cap.materials = [mat]
-                let segNode = SCNNode(geometry: cap)
-                segNode.simdPosition = (p0 + p1) * 0.5
-                if abs(simd_dot(up, dir)) < 0.999 {
-                    segNode.simdOrientation = simd_quatf(from: up, to: dir)
-                }
-                swirlRoot.addChildNode(segNode)
-            }
-        }
-
-        // 24 Effervescent Amethyst / Lavender / Mint / 24k Gold F⁻ Bubbles & Crystal Ions along the arch
-        let bubblesGroup = SCNNode()
-        bubblesGroup.name = "mouthwash_bubbles"
-        let goldGlowMat = makeUnlitGlowMaterial(hex: 0xFBBF24, opacity: 0.92, additive: true)
-        let bubbleCount = 24
-        for bi in 0..<bubbleCount {
-            let frac = Double(bi) / Double(bubbleCount - 1)
-            let t = -archTMax * 0.92 + (2.0 * archTMax * 0.92) * frac
-            let ap = archPoint(t)
-            let radial = 0.88 + 0.28 * Double((bi * 5) % 4) / 3.0
-            let yOff = Float(((bi * 7) % 5) - 2) * 0.22
-            let isIonCrystal = (bi % 4 == 0)
-
-            let bNode: SCNNode
-            if isIonCrystal {
-                let box = SCNBox(width: 0.22, height: 0.22, length: 0.22, chamferRadius: 0.03)
-                box.materials = [(bi % 8 == 0) ? goldGlowMat : mintSparkMat]
-                bNode = SCNNode(geometry: box)
-                bNode.simdEulerAngles = SIMD3<Float>(0.78, Float(bi) * 0.5, 0.78)
-            } else {
-                let r: CGFloat = CGFloat(0.11 + Double(bi % 3) * 0.045)
-                let sph = SCNSphere(radius: r)
-                sph.segmentCount = 12
-                sph.materials = [(bi % 2 == 0) ? lavenderGlowMat : purpleLiquidMat]
-                bNode = SCNNode(geometry: sph)
-            }
-            bNode.simdPosition = SIMD3<Float>(
-                Float(ap.x * radial),
-                yOff,
-                Float(ap.z * radial)
-            )
-            bubblesGroup.addChildNode(bNode)
-        }
-        swirlRoot.addChildNode(bubblesGroup)
-        mwRoot.addChildNode(swirlRoot)
 
         return mwRoot
     }
@@ -3581,6 +3478,11 @@ public enum ProceduralMeshBuilder {
         let root = SCNNode()
         root.name = "MutansEntity"
 
+        // Try the cloned 3D model before constructing fallback spheres, eyes, and aura geometry.
+        if SpriteModels.dressGerm(root, rootLift: 0.34) {
+            return root
+        }
+
         let bodyMat = makeGlossyPropMaterial(hex: tintHex, emissionHex: 0x65A30D, roughness: 0.22)
         let budMat = makeGlossyPropMaterial(hex: 0xFACC15, emissionHex: 0xCA8A04, roughness: 0.24)
 
@@ -3636,7 +3538,6 @@ public enum ProceduralMeshBuilder {
         auraNode.simdPosition = SIMD3<Float>(0, 0.04, 0)
         root.addChildNode(auraNode)
 
-        SpriteModels.dressGerm(root, rootLift: 0.34)
         return root
     }
 

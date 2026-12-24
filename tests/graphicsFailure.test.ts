@@ -189,17 +189,27 @@ describe('ContextLossWatchdog: only time with the page in view counts', () => {
 });
 
 describe('graphics failure card', () => {
-  it('never tells the player they switched graphics off, and offers Reload only when terminal', () => {
+  it('never tells the player they switched graphics off, and offers Reload for both failure kinds', () => {
     const unavailable = graphicsCardHtml('unavailable');
     const failed = graphicsCardHtml('failed');
     for (const html of [unavailable, failed]) {
       expect(html).toContain('3D Graphics Unavailable');
       expect(html).not.toContain('Turned Off');
+      expect(html).toContain('graphics-card-reload');
+      expect(html).toContain('Reload');
     }
     expect(unavailable).toContain('hardware acceleration');
-    expect(unavailable).not.toContain('Reload');
     expect(failed).toContain("This device's graphics can't run MouthLife.");
-    expect(failed).toContain('Reload');
+  });
+
+  it('declares activeHub before language callbacks and focuses Reload on startup graphics failure', () => {
+    const main = readFileSync(join(root, 'src/main.ts'), 'utf8');
+    const decl = main.indexOf('let activeHub: CompanionHubOverlay | null = null;');
+    const langCall = main.indexOf('activeHub?.refreshLanguage()');
+    expect(decl).toBeGreaterThan(-1);
+    expect(langCall).toBeGreaterThan(decl);
+    const startupFail = main.slice(main.indexOf("if (sceneMgr.graphicsState !== 'ready')"), main.indexOf('bus.on(\'webgl:failed\''));
+    expect(startupFail).toContain('.focus()');
   });
 
   it('keeps the shader-failure test switch out of production builds', () => {

@@ -97,7 +97,7 @@ final class BrushEndTimeTests: XCTestCase {
             _ = watch.load()
             var ledger = WatchImportLedger()
             let record = WatchBrushRecord(sessionId: "s", brushedSec: 120, floss: .skipped, rinse: .notOffered, rinseOffered: false, completedAt: ended)
-            _ = ledger.apply(record, to: watch, now: now)
+            XCTAssertNotNil(ledger.apply(record, to: watch, now: now, persist: { _ in true }))
 
             let phone = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
             _ = phone.load()

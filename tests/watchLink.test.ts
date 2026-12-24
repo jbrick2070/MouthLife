@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { INCLUDE_RINSE_KEY, MOUTHWASH_STYLE_KEY, writeIncludeRinse } from '../src/engine/persistence/pacerPrefs';
+import { INCLUDE_RINSE_KEY, MOUTHWASH_STYLE_KEY, onPacerPrefsChanged, writeIncludeRinse } from '../src/engine/persistence/pacerPrefs';
+import { VoiceCoach } from '../src/engine/audio/VoiceCoach';
+import { eraseBackToFirstLaunch } from '../src/ui/CompanionHubOverlay';
 import { WatchSettingsPush, readWatchSettings, startWatchLink, type WatchSettingsWire } from '../src/engine/watchLink';
 
 /**
@@ -125,5 +127,31 @@ describe("the watch's settings", () => {
     writeIncludeRinse(false);
     await push.settled();
     expect(sent.map((s) => s.rinse)).toEqual([true, false]);
+  });
+
+  it('publishes complete reset once on erase and notifies once on changed voice coach toggle', () => {
+    writeIncludeRinse(false);
+    localStorage.setItem(MOUTHWASH_STYLE_KEY, 'quick30s');
+    const seen: WatchSettingsWire[] = [];
+    const coach = new VoiceCoach();
+    const off = onPacerPrefsChanged(() => {
+      seen.push(readWatchSettings(coach));
+    });
+    try {
+      eraseBackToFirstLaunch({ eraseSaveAndKeptCopies: () => ({} as never), freshSaveStored: () => true });
+      expect(seen).toHaveLength(1);
+      expect(seen[0].rinse).toBe(true);
+      expect(seen[0].rinseSec).toBe(60);
+
+      seen.length = 0;
+      const before = coach.isEnabled();
+      coach.setEnabled(before); // no-op must not notify
+      expect(seen).toHaveLength(0);
+      coach.setEnabled(!before);
+      expect(seen).toHaveLength(1);
+      expect(seen[0].voice).toBe(!before);
+    } finally {
+      off();
+    }
   });
 });

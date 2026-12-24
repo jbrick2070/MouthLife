@@ -61,4 +61,42 @@ final class SceneAntialiasingTests: XCTestCase {
         XCTAssertTrue(update.contains("SceneAntialiasing.antialiasing(for: quality)"), update)
         XCTAssertTrue(update.contains("if uiView.antialiasingMode != antialiasing"), update)
     }
+
+    func testSprint17SceneAndUiContracts() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let spriteSrc = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/Render/SpriteModels.swift"), encoding: .utf8)
+        let meshSrc = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/Render/ProceduralMeshBuilder.swift"), encoding: .utf8)
+        let sceneSrc = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/Render/MouthLifeSceneController.swift"), encoding: .utf8)
+        let rootViewSrc = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/UI/RootContentView.swift"), encoding: .utf8)
+        let brushViewSrc = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/UI/BrushAlongView.swift"), encoding: .utf8)
+
+        // dressGerm returns Bool and buildMutansNode returns early on clone success before fallback geometry.
+        XCTAssertTrue(spriteSrc.contains("static func dressGerm(_ root: SCNNode, rootLift: Float) -> Bool"))
+        guard let mutansStart = meshSrc.range(of: "public static func buildMutansNode("),
+              let mutansEnd = meshSrc.range(of: "public static func buildAcidPoolNode(", range: mutansStart.upperBound..<meshSrc.endIndex) else {
+            return XCTFail("Missing buildMutansNode")
+        }
+        let mutansBody = String(meshSrc[mutansStart.lowerBound..<mutansEnd.lowerBound])
+        guard let dressIdx = mutansBody.range(of: "if SpriteModels.dressGerm(root, rootLift: 0.34)")?.lowerBound,
+              let fallbackIdx = mutansBody.range(of: "let headSphere = SCNSphere")?.lowerBound else {
+            return XCTFail("buildMutansNode must call dressGerm before creating fallback geometry")
+        }
+        XCTAssertLessThan(dressIdx, fallbackIdx)
+
+        // Acid pool footprint cache clears on mountStage & expiry, and gates groundUnder on footprint change.
+        XCTAssertTrue(sceneSrc.contains("acidPoolFootprints.removeAll()"))
+        XCTAssertTrue(sceneSrc.contains("acidPoolFootprints.removeValue(forKey: id)"))
+        XCTAssertTrue(sceneSrc.contains("if needsPlace {"))
+        XCTAssertTrue(sceneSrc.contains("groundUnder(cartridge: cart, x: p.pos.x, z: p.pos.z, radius: p.radius) + 0.06"))
+
+        // BrushAlongView overlay uses identity removal so no timer lingers over Home.
+        XCTAssertTrue(rootViewSrc.contains(".transition(.asymmetric(insertion: .opacity, removal: .identity))"))
+
+        // Narrow station pill uses ViewThatFits with scaled-text step, Large Content Viewer, and full localized accessibilityLabel.
+        XCTAssertTrue(brushViewSrc.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(brushViewSrc.contains(".minimumScaleFactor(0.7)"))
+        XCTAssertTrue(brushViewSrc.contains(".accessibilityShowsLargeContentViewer"))
+        XCTAssertTrue(brushViewSrc.contains(".accessibilityLabel(L10n.t(stationLabel))"))
+    }
 }

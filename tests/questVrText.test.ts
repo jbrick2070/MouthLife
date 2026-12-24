@@ -628,6 +628,14 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
 
     // The shared catalogue (checked against the web and native text above) holds no VR string, and the other way round.
     const sharedSet = new Set(SHARED_EN);
+    // Verify the storage and transfer warnings without freezing unrelated shared copy.
+    for (const text of [
+      'Could not confirm erase. Some data may remain.',
+      'Copy failed. Copy the selected code manually.',
+      '✓ Code pasted. Tap Apply Sync Code to use it.',
+      'Ctrl+C',
+      'Ctrl+V',
+    ]) expect(sharedSet.has(text), text).toBe(true);
     expect(VR_EN.length).toBeGreaterThan(100);
     expect(new Set(VR_EN).size).toBe(VR_EN.length);
     expect(VR_EN.filter((s) => sharedSet.has(s))).toEqual([]);

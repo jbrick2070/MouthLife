@@ -838,6 +838,10 @@
  "Sanctuary": "圣殿",
  "Sync Code": "同步码",
  "Save brushes to Apple Health?": "将刷牙记录保存到 Apple“健康”？",
+ "Could not confirm erase. Some data may remain.": "无法确认是否已擦除。部分数据可能仍然存在。",
+ "Ctrl+C": "Ctrl+C",
+ "Ctrl+V": "Ctrl+V",
+ "Copy failed. Copy the selected code manually.": "复制失败。请手动复制所选代码。",
  "Save erased. You are starting fresh!": "存档已清除，重新开始吧！",
  "Save imported! Habit Stamps and records are updated.": "存档已导入！习惯印章和记录已更新。",
  "SCAN": "扫描",
@@ -1288,6 +1292,5 @@
  "Opens the App Store.": "将打开 App Store。",
  "Opens the Microsoft Store.": "将打开 Microsoft Store。",
  "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ 同步码已粘贴。点击“应用同步码”即可使用。",
- "Could not copy. The code is selected, so you can copy it yourself.": "无法复制。同步码已选中，你可以手动复制。",
  "This week": "本周"
 }

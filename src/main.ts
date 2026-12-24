@@ -8,6 +8,11 @@ import { EventBus } from './engine/EventBus';
 import { type CanvasPointerPhase, InputManager } from './engine/InputManager';
 import { sampleTerrainHeight } from './engine/physics/CollisionSystem';
 import { SAVE_GENERATION_KEY, SAVE_STORAGE_KEY, SaveSystem } from './engine/persistence/SaveSystem';
+import {
+  ActiveStageGuard,
+  completeGuardedStageMission,
+  consumeGuardedStageBeacon,
+} from './engine/persistence/activeStageGuard';
 import { markHasSeenBrushIntro, readHasSeenBrushIntro, readIncludeRinse } from './engine/persistence/pacerPrefs';
 import { WatchSettlement } from './engine/persistence/watchImport';
 import { WatchSettingsPush, readWatchSettings, startWatchLink } from './engine/watchLink';
@@ -75,6 +80,7 @@ import { CityFinaleOverlay } from './ui/CityFinaleOverlay';
 import { followQuality, preloadCityEnding } from './engine/render/models/finaleDriftArt';
 import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
+import { PACER_PROP_ASSET_URLS } from './engine/render/PacerPropRig';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
 import { cityAfterWin, globalKeyAction, shortCityName } from './ui/hudHelpers';
 import { getCartridgeById } from './worlds/worldRegistry';
@@ -154,6 +160,7 @@ function bootstrapMouthLife(): void {
     if (prefs.muted || prefs.sfxVolume <= 0.001) return 0;
     return Math.max(0.35, Math.min(1, prefs.sfxVolume * 1.6));
   };
+  let activeHub: CompanionHubOverlay | null = null;
   // One language for the whole game: screens, and the spoken brushing coach.
   uiTranslator.attach(document.body);
   // Home's brush button lays out its translated label itself (two lines), so it is redrawn once
@@ -172,7 +179,9 @@ function bootstrapMouthLife(): void {
   if (sceneMgr.graphicsState !== 'ready') {
     canvas.style.visibility = 'hidden';
     uiRoot.innerHTML = graphicsCardHtml(sceneMgr.graphicsState === 'unavailable' ? 'unavailable' : 'failed');
-    uiRoot.querySelector('.graphics-card-reload')?.addEventListener('click', () => window.location.reload());
+    const reload = uiRoot.querySelector<HTMLButtonElement>('.graphics-card-reload');
+    reload?.addEventListener('click', () => window.location.reload());
+    reload?.focus();
     return;
   }
   // Later failures (a shader on its first draw, or a context that never came back) are terminal.
@@ -197,7 +206,6 @@ function bootstrapMouthLife(): void {
     touch.endTouch();
   });
   let lastNowSec = 0;
-  let activeHub: CompanionHubOverlay | null = null;
 
   // How to Play guide: offered on the first few launches, then kept behind the hub ? button.
   const tutorialGate = new TutorialGate();
@@ -251,6 +259,21 @@ function bootstrapMouthLife(): void {
   /** The finale covers the whole screen, so the 3D scene need not draw. */
   let sceneHidden = false;
   let finaleOverlay: CityFinaleOverlay | null = null;
+  const stageGuard = new ActiveStageGuard();
+  let activeStageRunToken = 0;
+  let stageFinaleGuardToken: number | null = null;
+
+  function abandonStaleStageToHome(): void {
+    stageGuard.clear();
+    activeStageRunToken = 0;
+    stageFinaleGuardToken = null;
+    lastReport = null;
+    missionUpgradeIds.length = 0;
+    sound.stopScrub();
+    if (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT' || finaleOverlay) {
+      switchMode('HUB');
+    }
+  }
   // A Reduce Motion change (the system setting or the in-app switch) reaches a finale already playing.
   bus.on('motion:changed', ({ reduced }) => finaleOverlay?.setReducedMotion(reduced));
   followQuality(bus, () => (currentMode === 'ARCADE' ? CAMPAIGN_WORLD_IDS.indexOf(lastPlayedWorldId) : -1), molarFinishes);
@@ -785,8 +808,22 @@ function bootstrapMouthLife(): void {
   });
   bus.on('pacer:complete', () => touch.clearAll());
 
+  bus.on('save:updated', () => {
+    if (
+      (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT') &&
+      !stageGuard.matches(saveSys, Date.now())
+    ) {
+      abandonStaleStageToHome();
+    } else if (stageFinaleGuardToken !== null && !stageGuard.matchesToken(stageFinaleGuardToken, saveSys, Date.now())) {
+      abandonStaleStageToHome();
+    }
+  });
+
   bus.on('beacon:collected', ({ pos }) => {
-    saveSys.consumeSingleSupplyBeacon();
+    if (!consumeGuardedStageBeacon(stageGuard, saveSys, Date.now())) {
+      abandonStaleStageToHome();
+      return;
+    }
     sound.playSmoothBaskSparkle();
     sceneMgr.entityBatch.spawnBurst({
       x: pos.x,
@@ -799,33 +836,38 @@ function bootstrapMouthLife(): void {
   });
 
   bus.on('mission:complete', ({ mode, worldId, won, breakdown }) => {
+    const token = activeStageRunToken;
+    const nowMs = Date.now();
+    if (!stageGuard.matchesToken(token, saveSys, nowMs)) {
+      abandonStaleStageToHome();
+      return;
+    }
     sound.stopScrub();
     sound.playMissionEnd(won);
 
-    const save = saveSys.getSave();
-    let bonusRescueIons = 0;
-
-    if (mode === 'PULP_RESCUE') {
-      const rescueOutcome = CompanionArchSim.resolvePulpRescue(save.companion, won, Date.now());
-      bonusRescueIons = rescueOutcome.ionsAwarded;
-      save.fluorideIons += bonusRescueIons;
-      saveSys.save(save);
-    } else if (won) {
-      CompanionArchSim.restoreFullSmoothBask(save.companion, Date.now());
+    const cart = getCartridgeById(worldId);
+    const outcome = completeGuardedStageMission(
+      {
+        token,
+        guard: stageGuard,
+        saveSys,
+        mode,
+        worldId,
+        won,
+        breakdown,
+        historyNoteIds: cart.historyNoteIds,
+        overdriveActive: session.overdriveActive,
+        nowMs,
+      },
+      CAMPAIGN_WORLD_IDS
+    );
+    if (!outcome) {
+      abandonStaleStageToHome();
+      return;
     }
     if (won) touch.clearAll();
 
-    const cart = getCartridgeById(worldId);
-    const prevBest = saveSys.getSave().worlds[worldId]?.bestScore ?? 0;
-    const clearedBefore = CAMPAIGN_WORLD_IDS.filter((id) => saveSys.getSave().worlds[id]?.completed).length;
-    const { unlockedHistoryNoteId } = saveSys.recordMissionCompletion({
-      mode,
-      worldId,
-      won,
-      breakdown,
-      historyNoteIds: cart.historyNoteIds,
-    });
-
+    const { bonusRescueIons, prevBest, clearedBefore, unlockedHistoryNoteId } = outcome;
     const after = saveSys.getSave();
     const clearedCount = CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
     const nextId =
@@ -856,7 +898,15 @@ function bootstrapMouthLife(): void {
     const worldIndex = CAMPAIGN_WORLD_IDS.indexOf(worldId);
     if (mode === 'ARCADE' && won && worldIndex >= 0) {
       const justMastered = clearedBefore < CAMPAIGN_WORLD_IDS.length && clearedCount >= CAMPAIGN_WORLD_IDS.length;
-      playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => switchMode('REPORT'));
+      stageFinaleGuardToken = token;
+      playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => {
+        stageFinaleGuardToken = null;
+        if (!stageGuard.matchesToken(token, saveSys, Date.now())) {
+          if (currentMode !== 'HUB') switchMode('HUB');
+          return;
+        }
+        switchMode('REPORT');
+      });
       return;
     }
     switchMode('REPORT');
@@ -864,6 +914,8 @@ function bootstrapMouthLife(): void {
 
   // Step 5: Mode Transition Orchestrator
   function launchPlayableStage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): void {
+    activeStageRunToken = stageGuard.begin(saveSys, Date.now());
+    stageFinaleGuardToken = null;
     lastPlayedWorldId = worldId;
     missionUpgradeIds.length = 0;
     lastSynergyRank = -1;
@@ -915,6 +967,11 @@ function bootstrapMouthLife(): void {
 
   /** `brushOptions`: how the brush screen opens (`BrushAlongOptions`; a floss on its own only from Home's brush card). */
   function switchMode(next: AppMode, brushOptions: BrushAlongOptions = {}): void {
+    if (next === 'HUB') {
+      stageGuard.clear();
+      activeStageRunToken = 0;
+      stageFinaleGuardToken = null;
+    }
     const prev = currentMode;
     currentMode = next;
     diary.screen(prev, next, lastPlayedWorldId);
@@ -1061,7 +1118,7 @@ function bootstrapMouthLife(): void {
         // Erase Save: the sugar splats on the 3D teeth belong to the old player too.
         onSaveErased: () => touch.clearAll(),
         // with the watch journal, Erase Save gives the journal its boundary first (§3.4, state table §7)
-        eraseSave: watchJournal ? () => watchSettlement.erase().then((landed) => landed.save) : undefined,
+        eraseSave: watchJournal ? () => watchSettlement.erase().then(({ journal, save }) => journal && save) : undefined,
       });
       activeOverlay = activeHub;
     } else if (next === 'ARCADE' || next === 'PULP_RESCUE') {
@@ -1113,10 +1170,23 @@ function bootstrapMouthLife(): void {
       activeOverlay = brush;
     } else if (next === 'REPORT' && lastReport) {
       const repMode = lastReport.mode;
+      const reportToken = activeStageRunToken;
       const report = new MissionReportOverlay(lastReport, {
         onReturnToHub: () => switchMode('HUB'),
-        onReplay: () => launchPlayableStage(lastPlayedWorldId, repMode),
-        onNextDive: (id) => launchPlayableStage(id, 'ARCADE'),
+        onReplay: () => {
+          if (!stageGuard.matchesToken(reportToken, saveSys, Date.now())) {
+            abandonStaleStageToHome();
+            return;
+          }
+          launchPlayableStage(lastPlayedWorldId, repMode);
+        },
+        onNextDive: (id) => {
+          if (!stageGuard.matchesToken(reportToken, saveSys, Date.now())) {
+            abandonStaleStageToHome();
+            return;
+          }
+          launchPlayableStage(id, 'ARCADE');
+        },
         onBrush: () => {
           switchMode('HUB'); // the brush's first card belongs over Home
           launchBrushAlong();
@@ -1229,6 +1299,10 @@ function bootstrapMouthLife(): void {
         clock,
         awaitingBrushStage: activeBrushAlong?.getAwaitingStage() ?? null,
       });
+      const pacerPhase = currentMode === 'BRUSH_ALONG' && clock.isPacerActive()
+        ? evaluateBrushPhase(clock.getPacerElapsedSec(), clock.getPacerStage(), clock.getPacerMouthwashDurationSec())
+        : null;
+      if (pacerPhase?.stage === 'flossBonus') activeBrushAlong?.syncFlossStep(pacerPhase);
       sceneMgr.renderFrame({
         frameDt,
         rawFrameDt,
@@ -1237,18 +1311,16 @@ function bootstrapMouthLife(): void {
         companion: saveSys.getSave().companion,
         scrubbingActive,
         activePacerQuadrant,
+        rinseCelebration: activeBrushAlong?.getRinseCelebration() ?? 0,
         pacer:
-          currentMode === 'BRUSH_ALONG' && clock.isPacerActive()
+          pacerPhase
             ? {
-                ...evaluateBrushPhase(
-                  clock.getPacerElapsedSec(),
-                  clock.getPacerStage(),
-                  clock.getPacerMouthwashDurationSec()
-                ),
+                ...pacerPhase,
                 // Between stages the brush or floss pick rests, as when paused, and the camera
                 // stands still.
                 paused: clock.isPacerPaused() || clock.isPacerWaiting(),
                 reducedMotion: sceneMgr.isReducedMotion(),
+                flossToolStyle: activeBrushAlong?.getFlossToolStyle(),
                 rinseSlosh: rinseTilt?.sloshPosition ?? 0,
                 rinseHandheld01: rinseTilt?.handheldBlend01 ?? 0,
               }
@@ -1293,12 +1365,22 @@ function bootstrapMouthLife(): void {
       flushSaveOnLifecycleExit();
     } else {
       saveSys.refreshFromStorage(Date.now());
+      if (
+        (currentMode === 'ARCADE' || currentMode === 'PULP_RESCUE' || currentMode === 'REPORT') &&
+        !stageGuard.matches(saveSys, Date.now())
+      ) {
+        abandonStaleStageToHome();
+      } else if (stageFinaleGuardToken !== null && !stageGuard.matchesToken(stageFinaleGuardToken, saveSys, Date.now())) {
+        abandonStaleStageToHome();
+      }
     }
   });
 
   // Native Android shell hooks: suspend audio on backgrounding and support Android 16 predictive back.
   if (isNativeApp()) {
+    let backListenerReady = false;
     const shouldInterceptBack = (): boolean => {
+      if (isGraphicsFailureCardOpen()) return false;
       if (isControlsScreenOpen()) return true;
       if (isParentGateOpen() || isBrushIntroCardOpen() || isPrivacyNoticeOpen() || finaleActive) {
         return true;
@@ -1307,6 +1389,10 @@ function bootstrapMouthLife(): void {
       return Boolean(activeHub?.hasBackTarget());
     };
     const syncBackIntercept = (): void => {
+      if (!backListenerReady) {
+        setNativeBackIntercept(false);
+        return;
+      }
       setNativeBackIntercept(shouldInterceptBack());
     };
     const handleNativeBack = (): void => {
@@ -1349,7 +1435,17 @@ function bootstrapMouthLife(): void {
       moveNativeAppToBack();
     };
 
-    onNativeBackPressed(handleNativeBack);
+    const disposeBack = onNativeBackPressed(handleNativeBack, (ready) => {
+      backListenerReady = ready;
+      if (ready) syncBackIntercept();
+      else setNativeBackIntercept(false);
+    });
+    window.addEventListener('pagehide', (e) => {
+      if (e.persisted) return;
+      backListenerReady = false;
+      setNativeBackIntercept(false);
+      disposeBack();
+    });
     onNativeGamepadWindowFocusChanged((focused) => input.setNativeGamepadWindowFocused(focused));
     onNativeLifecycleChanged((active) => {
       input.setNativeAppActive(active);
@@ -1474,6 +1570,12 @@ if (
           idle(() => {
             warmAllLanguagePacks();
             for (const url of allTutorialImageUrls()) void fetch(url).catch(() => undefined);
+            const conn = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+            const slowLink = conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g';
+            if (navigator.onLine && !conn?.saveData && !slowLink && navigator.serviceWorker.controller) {
+              const propUrls = PACER_PROP_ASSET_URLS.map((u) => new URL(u, window.location.href).href);
+              navigator.serviceWorker.controller.postMessage({ type: 'warm-models', urls: propUrls });
+            }
           });
         };
         if (navigator.serviceWorker.controller) warm();

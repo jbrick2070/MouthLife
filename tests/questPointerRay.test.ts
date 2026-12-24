@@ -21,7 +21,7 @@ function makeRay(
   direction = { x: 0, y: 0, z: -1 },
   selecting = false,
 ): UiRay {
-  return { id, hand, origin, direction, selecting };
+  return { id, hand, origin, direction, selecting, justSelected: false };
 }
 
 describe('B3: PointerRayController visibility, brightness, highlight, and hover ticks', () => {

@@ -861,6 +861,10 @@ enum L10nCatalogs {
 "Sanctuary":"Zuflucht",
 "Sync Code":"Sync-Code",
 "Save brushes to Apple Health?":"Zähneputzen in Apple Health speichern?",
+"Could not confirm erase. Some data may remain.":"Löschen nicht bestätigt. Einige Daten könnten noch vorhanden sein.",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"Kopieren fehlgeschlagen. Kopiere den markierten Code von Hand.",
 "Save erased. You are starting fresh!":"Spielstand gelöscht. Du fängst ganz von vorn an!",
 "Save imported! Habit Stamps and records are updated.":"Spielstand importiert! Routine-Stempel und Rekorde sind aktualisiert.",
 "SCAN":"SCAN",
@@ -1311,7 +1315,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"Öffnet den App Store.",
 "Opens the Microsoft Store.":"Öffnet den Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Code eingefügt. Tippe auf „Sync-Code anwenden“, um ihn zu nutzen.",
-"Could not copy. The code is selected, so you can copy it yourself.":"Kopieren nicht möglich. Der Code ist markiert, also kannst du ihn selbst kopieren.",
 "This week":"Diese Woche"
 }
 """###
@@ -2157,6 +2160,10 @@ enum L10nCatalogs {
 "Sanctuary":"Santuario",
 "Sync Code":"Código de enlace",
 "Save brushes to Apple Health?":"¿Guardar los cepillados en Apple Salud?",
+"Could not confirm erase. Some data may remain.":"No se pudo confirmar el borrado. Puede que queden algunos datos.",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"No se pudo copiar. Copia el código seleccionado manualmente.",
 "Save erased. You are starting fresh!":"Partida borrada. ¡Empiezas desde cero!",
 "Save imported! Habit Stamps and records are updated.":"¡Partida importada! Se actualizaron tus Sellos de hábito y récords.",
 "SCAN":"ESCANEAR",
@@ -2607,7 +2614,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"Abre App Store.",
 "Opens the Microsoft Store.":"Abre Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Código pegado. Toca Aplicar Código de enlace para usarlo.",
-"Could not copy. The code is selected, so you can copy it yourself.":"No se pudo copiar. El código está seleccionado, así que puedes copiarlo tú.",
 "This week":"Esta semana"
 }
 """###
@@ -3453,6 +3459,10 @@ enum L10nCatalogs {
 "Sanctuary":"Sanctuaire",
 "Sync Code":"Code synchro",
 "Save brushes to Apple Health?":"Enregistrer les brossages dans Apple Santé ?",
+"Could not confirm erase. Some data may remain.":"Suppression non confirmée. Certaines données peuvent subsister.",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"Échec de la copie. Copie le code sélectionné manuellement.",
 "Save erased. You are starting fresh!":"Sauvegarde effacée. Tu repars à zéro !",
 "Save imported! Habit Stamps and records are updated.":"Sauvegarde importée ! Tes Tampons routine et tes records sont à jour.",
 "SCAN":"SCAN",
@@ -3903,7 +3913,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"Ouvre l'App Store.",
 "Opens the Microsoft Store.":"Ouvre le Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Code collé. Appuie sur Appliquer le Code synchro pour l'utiliser.",
-"Could not copy. The code is selected, so you can copy it yourself.":"Impossible de copier. Le code est sélectionné, tu peux le copier toi-même.",
 "This week":"Cette semaine"
 }
 """###
@@ -4749,6 +4758,10 @@ enum L10nCatalogs {
 "Sanctuary":"サンクチュアリ",
 "Sync Code":"同期コード",
 "Save brushes to Apple Health?":"歯磨きをAppleヘルスケアに保存しますか？",
+"Could not confirm erase. Some data may remain.":"消去を確認できませんでした。一部のデータが残っている可能性があります。",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"コピーできませんでした。選択したコードを手動でコピーしてください。",
 "Save erased. You are starting fresh!":"セーブデータを消去しました。最初からスタートです！",
 "Save imported! Habit Stamps and records are updated.":"セーブデータを読み込みました！ 習慣スタンプと記録が更新されました。",
 "SCAN":"スキャン",
@@ -5199,7 +5212,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"App Storeを開きます。",
 "Opens the Microsoft Store.":"Microsoft Storeを開きます。",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ コードを貼り付けました。使うには「同期コードを適用」をタップしてください。",
-"Could not copy. The code is selected, so you can copy it yourself.":"コピーできませんでした。コードは選択されているので、手動でコピーできます。",
 "This week":"今週"
 }
 """###
@@ -6045,6 +6057,10 @@ enum L10nCatalogs {
 "Sanctuary":"안식처",
 "Sync Code":"연동 코드",
 "Save brushes to Apple Health?":"양치 기록을 Apple 건강 앱에 저장할까요?",
+"Could not confirm erase. Some data may remain.":"삭제를 확인할 수 없습니다. 일부 데이터가 남아 있을 수 있습니다.",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"복사하지 못했습니다. 선택한 코드를 직접 복사해 주세요.",
 "Save erased. You are starting fresh!":"저장 기록을 지웠어요. 새로 시작해요!",
 "Save imported! Habit Stamps and records are updated.":"저장 데이터를 불러왔어요! 습관 도장과 기록이 업데이트됐어요.",
 "SCAN":"스캔",
@@ -6495,7 +6511,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"App Store를 열어요.",
 "Opens the Microsoft Store.":"Microsoft Store를 열어요.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 코드를 붙여넣었어요. 사용하려면 연동 코드 적용을 눌러 주세요.",
-"Could not copy. The code is selected, so you can copy it yourself.":"복사하지 못했어요. 코드가 선택되어 있으니 직접 복사해 주세요.",
 "This week":"이번 주"
 }
 """###
@@ -7341,6 +7356,10 @@ enum L10nCatalogs {
 "Sanctuary":"Santuário",
 "Sync Code":"Código de Sincronia",
 "Save brushes to Apple Health?":"Salvar as escovações no app Saúde da Apple?",
+"Could not confirm erase. Some data may remain.":"Não foi possível confirmar a exclusão. Alguns dados podem ter permanecido.",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"Não foi possível copiar. Copie o código selecionado manualmente.",
 "Save erased. You are starting fresh!":"Dados apagados. Você está começando do zero!",
 "Save imported! Habit Stamps and records are updated.":"Progresso importado! Os Selos de Hábito e recordes foram atualizados.",
 "SCAN":"ESCANEAR",
@@ -7791,7 +7810,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"Abre a App Store.",
 "Opens the Microsoft Store.":"Abre a Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Código colado. Toque em Aplicar Código de Sincronia para usá-lo.",
-"Could not copy. The code is selected, so you can copy it yourself.":"Não foi possível copiar. O código está selecionado, então você pode copiá-lo.",
 "This week":"Esta semana"
 }
 """###
@@ -8637,6 +8655,10 @@ enum L10nCatalogs {
 "Sanctuary":"圣殿",
 "Sync Code":"同步码",
 "Save brushes to Apple Health?":"将刷牙记录保存到 Apple“健康”？",
+"Could not confirm erase. Some data may remain.":"无法确认是否已擦除。部分数据可能仍然存在。",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"复制失败。请手动复制所选代码。",
 "Save erased. You are starting fresh!":"存档已清除，重新开始吧！",
 "Save imported! Habit Stamps and records are updated.":"存档已导入！习惯印章和记录已更新。",
 "SCAN":"扫描",
@@ -9087,7 +9109,6 @@ enum L10nCatalogs {
 "Opens the App Store.":"将打开 App Store。",
 "Opens the Microsoft Store.":"将打开 Microsoft Store。",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 同步码已粘贴。点击“应用同步码”即可使用。",
-"Could not copy. The code is selected, so you can copy it yourself.":"无法复制。同步码已选中，你可以手动复制。",
 "This week":"本周"
 }
 """###
@@ -10053,6 +10074,10 @@ enum L10nCatalogs {
 "Saliva Stasis":"唾液守護",
 "Sanctuary":"聖殿",
 "Save brushes to Apple Health?":"要將刷牙記錄儲存到 Apple「健康」嗎？",
+"Could not confirm erase. Some data may remain.":"未能確認是否已清除。部分資料可能仍然存在。",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"複製失敗。請手動複製所選的代碼。",
 "Save erased. You are starting fresh!":"存檔已清除，重新開始吧！",
 "Save imported! Habit Stamps and records are updated.":"存檔已匯入！習慣印章和記錄已更新。",
 "Saves each brush to Apple Health.":"每次刷牙都會儲存到 Apple「健康」。",
@@ -10383,8 +10408,7 @@ enum L10nCatalogs {
 "Update":"更新",
 "Opens the App Store.":"將會開啟 App Store。",
 "Opens the Microsoft Store.":"將會開啟 Microsoft Store。",
-"✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 已貼上代碼。點一下「套用同步碼」即可使用。",
-"Could not copy. The code is selected, so you can copy it yourself.":"無法複製。代碼已選取，你可以自行複製。"
+"✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 已貼上代碼。點一下「套用同步碼」即可使用。"
 }
 """###
 
@@ -11349,6 +11373,10 @@ enum L10nCatalogs {
 "Saliva Stasis":"唾液守護",
 "Sanctuary":"聖殿",
 "Save brushes to Apple Health?":"要將刷牙紀錄儲存到 Apple「健康」嗎？",
+"Could not confirm erase. Some data may remain.":"無法確認是否已清除。部分資料可能仍然存在。",
+"Ctrl+C":"Ctrl+C",
+"Ctrl+V":"Ctrl+V",
+"Copy failed. Copy the selected code manually.":"複製失敗。請手動複製所選的代碼。",
 "Save erased. You are starting fresh!":"存檔已清除，重新開始吧！",
 "Save imported! Habit Stamps and records are updated.":"存檔已匯入！習慣印章和紀錄已更新。",
 "Saves each brush to Apple Health.":"每次刷牙都會儲存到 Apple「健康」。",
@@ -11679,8 +11707,7 @@ enum L10nCatalogs {
 "Update":"更新",
 "Opens the App Store.":"將開啟 App Store。",
 "Opens the Microsoft Store.":"將開啟 Microsoft Store。",
-"✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 已貼上代碼。點一下「套用同步碼」即可使用。",
-"Could not copy. The code is selected, so you can copy it yourself.":"無法複製。代碼已選取，你可以自行複製。"
+"✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 已貼上代碼。點一下「套用同步碼」即可使用。"
 }
 """###
 }

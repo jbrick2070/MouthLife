@@ -1304,4 +1304,45 @@ describe('offline copy of the game: the VR edition next door', () => {
     const offline = await worker.fetch(subresource(mlpUrl));
     expect(await offline.text()).toBe('mlp-bytes');
   });
+
+  it('Sprint 18: optional warm-models skips missing shell, keeps partial progress, and retries only missing files', async () => {
+    const phone = await phoneWithV1();
+    const worker = phone.worker!;
+    const base = phone.site.base;
+    const urls = [
+      `${base}assets/toothbrush-H1.mlp`,
+      `${base}assets/toothbrush-H1.webp`,
+      `${base}assets/toothbrush_normal-H1.webp`,
+      `${base}assets/floss_pick-H1.mlp`,
+      `${base}assets/floss_pick-H1.webp`,
+      `${base}assets/floss_pick_normal-H1.webp`,
+    ];
+    for (const u of urls) {
+      phone.site.files.set(u.slice(base.length), { body: `bytes:${u}`, type: 'application/octet-stream' });
+    }
+    // Fail the last 3 files on the first warm: keep the first 3 cached.
+    const hits = new Map<string, number>();
+    const origFiles = new Map(phone.site.files);
+    for (let i = 3; i < 6; i++) phone.site.files.delete(urls[i].slice(base.length));
+
+    await worker.message({ type: 'warm-models', urls });
+    await settle(phone.site);
+    for (let i = 0; i < 3; i++) expect(phone.has(urls[i].slice(base.length))).toBe(true);
+    for (let i = 3; i < 6; i++) expect(phone.has(urls[i].slice(base.length))).toBe(false);
+
+    // Restore the missing 3 files and warm again: only the 3 missing files should be fetched.
+    for (const [k, v] of origFiles) phone.site.files.set(k, v);
+    const beforeCount = phone.site.asked.length;
+    await worker.message({ type: 'warm-models', urls });
+    await settle(phone.site);
+    const secondAsked = phone.site.asked.slice(beforeCount);
+    for (const u of urls) {
+      const rel = u.slice(base.length);
+      expect(phone.has(rel)).toBe(true);
+      hits.set(u, secondAsked.filter((r) => r === rel).length);
+    }
+    for (let i = 0; i < 3; i++) expect(hits.get(urls[i])).toBe(0);
+    for (let i = 3; i < 6; i++) expect(hits.get(urls[i])).toBe(1);
+    expect(readFileSync('public/sw.js', 'utf8')).toContain("const CACHE_NAME = 'mouthlife-shell-v8';");
+  });
 });

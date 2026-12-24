@@ -190,14 +190,18 @@ class WatchSession {
         WatchSessionEvent.TapSkip -> confirm(WatchArm.SKIP, now) { r, t -> r.skip(t) }
         WatchSessionEvent.TapEnd -> tapEnd(now)
         WatchSessionEvent.OpenControls -> {
-            armed = null
-            showControls = true
-            emptyList()
+            expireActiveWait(now) ?: run {
+                armed = null
+                showControls = true
+                emptyList()
+            }
         }
         WatchSessionEvent.CloseControls -> {
-            armed = null
-            showControls = false
-            emptyList()
+            expireActiveWait(now) ?: run {
+                armed = null
+                showControls = false
+                emptyList()
+            }
         }
         WatchSessionEvent.Close -> {
             engine = null
@@ -288,7 +292,26 @@ class WatchSession {
         )
     }
 
+    /** Expires an active Start-card wait if its wall-clock deadline has passed. */
+    fun expireWaitIfStale(now: Double): List<WatchSessionEffect> = expireActiveWait(now) ?: emptyList()
+
+    private fun expireActiveWait(now: Double): List<WatchSessionEffect>? {
+        val r = engine?.copy() ?: return null
+        val cue = r.expireWaitIfStale(now) ?: return null
+        engine = r
+        val fx = mutableListOf<WatchSessionEffect>()
+        if (armed != null) {
+            armed = null
+            fx += WatchSessionEffect.CancelArmTimer
+        }
+        showControls = false
+        fx += WatchSessionEffect.Show
+        fx += handleCue(cue, now)
+        return fx
+    }
+
     private fun togglePause(now: Double): List<WatchSessionEffect> {
+        expireActiveWait(now)?.let { return it }
         val r = engine?.copy() ?: return emptyList()
         if (r.awaitingStart) return emptyList()
         // a tap that lands as the ritual ends: nothing left to pause, and nothing to run
@@ -311,13 +334,8 @@ class WatchSession {
 
     /** Start on a Start card: one tap. */
     private fun tapStart(now: Double): List<WatchSessionEffect> {
+        expireActiveWait(now)?.let { return it }
         val r = engine?.copy() ?: return emptyList()
-        // a card left in front past the wait has already finished the brush
-        val stale = r.expireWaitIfStale(now)
-        if (stale != null) {
-            engine = r
-            return listOf(WatchSessionEffect.Show) + handleCue(stale, now)
-        }
         val cue = r.start() ?: return emptyList()
         engine = r
         showControls = false
@@ -325,6 +343,7 @@ class WatchSession {
     }
 
     private fun tapEnd(now: Double): List<WatchSessionEffect> {
+        expireActiveWait(now)?.let { return it }
         // in the first 20 s of brushing the second tap drops the brush; later End keeps a good try
         if (armed == WatchArm.END && engine?.endKeepsNothing == true) {
             armed = null
@@ -335,6 +354,7 @@ class WatchSession {
 
     /** Next, Floss, Skip and End ask for a second tap within a few seconds. */
     private fun confirm(what: WatchArm, now: Double, action: (WatchRitual, Double) -> WatchCue?): List<WatchSessionEffect> {
+        expireActiveWait(now)?.let { return it }
         if (armed != what) {
             armed = what
             return listOf(WatchSessionEffect.ArmTimer, WatchSessionEffect.Haptic(WatchHaptic.CLICK))

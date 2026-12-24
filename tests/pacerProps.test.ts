@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import type { CompanionToothFrame } from '../src/engine/render/CartridgeMeshBuilder';
+import { buildCompanionArchGroup, type CompanionToothFrame } from '../src/engine/render/CartridgeMeshBuilder';
+import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
+import { evaluateBrushPhase } from '../src/config/brushCoach';
 import { GlowPass } from '../src/engine/render/GlowPass';
 import { PacerPropRig, flossContactTeeth, quadrantToothRange, sweep01 } from '../src/engine/render/PacerPropRig';
 
@@ -71,6 +73,139 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     rig.update(0.05, state(false), []);
     expect(rig.cameraClockSec).toBeCloseTo(before + 0.05, 9);
     rig.dispose();
+  });
+
+  it('keeps the close-up lighting on both jaws through the wait card, then clears it on Home and Dive', () => {
+    const enamel = new EnamelBiophysicsMaterial();
+    const lower = enamel.material.uniforms;
+    const upper = enamel.createUpperJawMaterial().uniforms;
+    expect(upper.uBrushAlong).toBe(lower.uBrushAlong);
+    expect(lower.uBrushAlong.value).toBe(false);
+    enamel.setCompanionOverride({ active: true, brushAlong: true, activeQuadrant: 2 });
+    expect(upper.uBrushAlong.value).toBe(true);
+    enamel.setCompanionOverride({ active: true, brushAlong: true, activeQuadrant: -1 });
+    expect(upper.uBrushAlong.value).toBe(true);
+    enamel.setCompanionOverride({ active: true });
+    expect(upper.uBrushAlong.value).toBe(false);
+    enamel.setCompanionOverride({ active: true, brushAlong: true });
+    enamel.setCompanionOverride({ active: false });
+    expect(upper.uBrushAlong.value).toBe(false);
+  });
+
+  it('limits the Home pearl shading to the resting companion, even on a shared upper jaw', () => {
+    const enamel = new EnamelBiophysicsMaterial();
+    const u = enamel.material.uniforms;
+    const top = enamel.createUpperJawMaterial().uniforms;
+    expect(u.uHomeEnamel?.value).toBe(false);
+    expect(top.uHomeEnamel).toBe(u.uHomeEnamel);
+    enamel.setCompanionOverride({ active: true, home: true, smoothness01: .48, acidStress01: .29 });
+    expect(top.uHomeEnamel.value).toBe(true);
+    expect(u.uGlobalSmoothnessOverride.value).toBe(.48);
+    expect(u.uAcidStress.value).toBe(.29);
+    expect(u.uBrushAlong.value).toBe(false);
+    enamel.setCompanionOverride({ active: true, home: true, brushAlong: true });
+    expect(top.uHomeEnamel.value).toBe(false);
+    expect(u.uBrushAlong.value).toBe(true);
+    enamel.setCompanionOverride({ active: false, home: true });
+    expect(u.uHomeEnamel.value).toBe(false);
+    expect(u.uBrushAlong.value).toBe(false);
+    expect(u.uGlobalSmoothnessOverride.value).toBe(-1);
+  });
+
+  it('tracks the brushing crown and the coached wall on each side of every floss gap', () => {
+    const rig = new PacerPropRig();
+    rig.setHighDetail(false);
+    const teeth: CompanionToothFrame[] = Array.from({ length: 14 }, (_, index) => ({
+      index, kind: 'molar', center: new THREE.Vector3(index, 1.5, 0),
+      halfW: 0.5, halfD: 0.5, halfH: 0.6, yaw: 0,
+    }));
+    for (const quadrant of [0, 1, 2, 3]) {
+      const right = quadrant === 0 || quadrant === 3;
+      for (const surface of [0, 1, 2] as const) {
+        rig.update(1 / 60, { ...state(false), quadrant, surface, phaseElapsedSec: 0 }, teeth);
+        expect(rig.activeCrownIndex).toBe(surface === 1 ? (right ? 7 : 6) : (right ? 13 : 0));
+      }
+    }
+    for (const flossIsUpper of [true, false]) {
+      for (let gap = 0; gap < 13; gap++) {
+        const start = flossIsUpper ? 120 : 142.5;
+        for (const frac of [0.5, 0.78]) {
+          const phase = evaluateBrushPhase(start + (gap + frac) * 22.5 / 13, 'flossBonus');
+          rig.update(1 / 60, { ...phase, paused: false, reducedMotion: true }, teeth);
+          const right = frac < 0.65;
+          expect(rig.activeCrownIndex).toBe((right ? 13 : 12) - gap);
+          expect(Math.sign(rig.contactWorldPos.x - (12.5 - gap))).toBe(right ? 1 : -1);
+          const pick = rig.group.children.find(child => child.visible)!;
+          const handle = new THREE.Vector3(0, 1, 0).applyQuaternion(pick.quaternion);
+          expect(Math.sign(handle.x)).toBe(right ? 1 : -1);
+          expect(Math.sign(handle.y)).toBe(flossIsUpper ? -1 : 1);
+        }
+      }
+    }
+    rig.update(1 / 60, { ...state(false), stage: 'mouthwashBonus' }, teeth);
+    expect(rig.activeCrownIndex).toBeNull();
+    rig.update(1 / 60, state(false), teeth);
+    rig.update(1 / 60, null, teeth);
+    expect(rig.activeCrownIndex).toBeNull();
+    rig.dispose();
+  });
+
+  it('uses one continuous strand for String, sharing the pick’s contact and bending toward each coached wall', () => {
+    const enamel = new THREE.ShaderMaterial();
+    const arch = buildCompanionArchGroup(enamel);
+    const rig = new PacerPropRig();
+    rig.setHighDetail(false);
+    const visibleMeshes = () => {
+      const meshes: THREE.Mesh[] = [];
+      rig.group.traverseVisible(o => { if (o instanceof THREE.Mesh) meshes.push(o); });
+      return meshes;
+    };
+    try {
+      for (const start of [120, 142.5]) {
+        for (let gap = 0; gap < 13; gap++) {
+          for (const frac of [.15, .5, .78]) {
+            const phase = evaluateBrushPhase(start + (gap + frac) * 22.5 / 13, 'flossBonus');
+            const pose = { ...phase, paused: true, reducedMotion: true };
+            rig.update(0, pose, arch.teeth);
+            const pick = visibleMeshes();
+            const contact = rig.contactWorldPos.clone();
+            const camera = rig.cameraContactLocal;
+            const crown = rig.activeCrownIndex;
+            rig.update(1, { ...pose, flossToolStyle: 'stringFloss' }, arch.teeth);
+            const visible = visibleMeshes();
+            expect(visible).toHaveLength(1);
+            const silk = visible[0] as THREE.Mesh<THREE.TubeGeometry, THREE.ShaderMaterial>;
+            expect(pick).not.toContain(silk);
+            expect(silk.position).toEqual(contact);
+            expect(rig.cameraContactLocal).toEqual(camera);
+            expect(rig.activeCrownIndex).toBe(crown);
+            expect(rig.cameraClockSec).toBe(0);
+
+            // The middle ring stays in the gap. Both ends pull toward the
+            // selected tooth, lifting out of the gum on the correct jaw.
+            const curve = silk.geometry.parameters.path;
+            expect(curve.getPointAt(.5).length()).toBeLessThan(.001);
+            const bend = silk.material.uniforms.uSilkBend.value;
+            expect(bend).toBeCloseTo(frac < .3 ? 0 : 1);
+            const { a, b } = flossContactTeeth(gap);
+            const along = arch.teeth[b].center.clone().sub(arch.teeth[a].center).setY(0).normalize();
+            for (const end of [0, 1]) {
+              const tail = curve.getPointAt(end);
+              tail.x *= bend;
+              tail.multiply(silk.scale).applyQuaternion(silk.quaternion);
+              expect(Math.sign(tail.y)).toBe(phase.flossIsUpper ? -1 : 1);
+              if (bend > 0) expect(Math.sign(tail.dot(along))).toBe(crown === b ? 1 : -1);
+            }
+            rig.update(1, { ...pose, flossToolStyle: 'flossPick' }, arch.teeth);
+            expect(visibleMeshes()).toEqual(pick);
+          }
+        }
+      }
+    } finally {
+      rig.dispose();
+      arch.dispose();
+      enamel.dispose();
+    }
   });
 
   it('#18: never fetches models on low quality and disposes cleanly when a fetch fails', async () => {

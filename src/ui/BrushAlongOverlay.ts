@@ -41,6 +41,7 @@ import {
   brushRewardDay,
   formatLocalDateKey,
 } from '../engine/persistence/HabitBank';
+import { autoRinseSlosh, dailyRinsePoints } from '../config/rinseVisuals';
 import { readIncludeRinse, notifyPacerPrefsChanged, FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY } from '../engine/persistence/pacerPrefs';
 import {
   clearPendingBrush,
@@ -51,6 +52,7 @@ import {
   writePendingBrush,
 } from '../engine/persistence/pendingBrush';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
+import { ROOT_ERASE_ID } from '../engine/persistence/watchLocal';
 import type { OverlayView } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
 import {
@@ -163,12 +165,23 @@ export class BrushAlongOverlay implements OverlayView {
   /** This run is a floss on its own (`BrushAlongOptions.flossOnly`). */
   private flossOnly = false;
   private renderedStage: PacerStage | null = null;
+  private displayedFlossStep = -1;
   private completedFloss = false;
   private completedRinse = false;
+  // Only the timer reaching the end reveals the daily star, even when Done pays the same.
+  private rinseCelebration = 0;
+
+  getRinseCelebration(): number {
+    return this.view === 'summary' ? this.rinseCelebration : 0;
+  }
   /** Whether the brushing stage ran its full 2 minutes (not tapped ahead to floss early). */
   private fullBrush = false;
   /** Whether this player has the fluoride rinse step enabled. */
   private includeRinse = false;
+  getFlossToolStyle(): FlossToolStyle {
+    return this.flossToolStyle;
+  }
+
   private flossToolStyle: FlossToolStyle = 'flossPick';
   private mouthwashStyle: MouthwashDurationStyle = 'totalCare60s';
 
@@ -188,6 +201,9 @@ export class BrushAlongOverlay implements OverlayView {
 
   /** This brush's id on its note and in the list of paid brushes (native `pacerSessionId`). */
   private sessionId = '';
+  /** The erase lineage this brush mounted on (never read lazily from a replaced save). */
+  private brushEraseId = ROOT_ERASE_ID;
+  private abandonedByErase = false;
   /** Wall-clock seconds of the last note written mid-brush (`BrushCheckpoint.isDue`); null until the first. */
   private lastCheckpointWallSec: number | null = null;
   /** Seconds brushed and when brushing ended, kept once brushing is over (time ran out, or "Floss ›"). */
@@ -243,7 +259,10 @@ export class BrushAlongOverlay implements OverlayView {
    * out of view, the brush is noted by main.ts's own page-hide hooks (`checkpointNow`).
    */
   private readonly visibilityHandler = (): void => {
-    if (document.visibilityState !== 'hidden') this.checkStageWait();
+    if (document.visibilityState !== 'hidden') {
+      if (this.abandonIfErased()) return;
+      this.checkStageWait();
+    }
   };
 
   private readonly motionHandler = (e: DeviceMotionEvent): void => {
@@ -336,6 +355,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.renderedStage = null;
     this.completedFloss = false;
     this.completedRinse = false;
+    this.rinseCelebration = 0;
     this.fullBrush = false;
     this.includeRinse = readIncludeRinse();
     this.rewardResult = null;
@@ -347,7 +367,9 @@ export class BrushAlongOverlay implements OverlayView {
     // never pays its note meanwhile. An older note is not cleared here (the native app can, having
     // one process): it may be another tab's brush still running, or one waiting to be paid at the
     // next start, and this brush's own first note replaces it once 20 s are brushed.
+    this.abandonedByErase = false;
     this.sessionId = newBrushSessionId();
+    this.brushEraseId = this.saveSys.currentEraseId();
     this.lastCheckpointWallSec = null;
     this.brushedSec = 0;
     this.brushingEndedAtMs = 0;
@@ -381,6 +403,7 @@ export class BrushAlongOverlay implements OverlayView {
     }
 
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteUi()));
+    this.disposers.add(this.bus.on('save:updated', () => { this.abandonIfErased(); }));
     this.disposers.add(
       this.bus.on('pacer:paused', ({ paused }) => {
         diary.brushPaused(paused, this.clock.getPacerElapsedSec());
@@ -444,6 +467,7 @@ export class BrushAlongOverlay implements OverlayView {
       return;
     }
     if (this.view === 'running') {
+      if (this.abandonIfErased()) return;
       const brushingDone = this.brushingIsOver();
       const brushedSec = this.clock.getPacerElapsedSec();
       const stoppedBrushing = !brushingDone && BrushCheckpoint.isWorthKeeping(brushedSec);
@@ -454,6 +478,7 @@ export class BrushAlongOverlay implements OverlayView {
         // read before the brush completes (which stops the clock and so the pause)
         const brushEndedAtMs = this.pausedStageEndMs() ?? Date.now();
         this.completeSession(this.completedFloss, false, true);
+        if (this.abandonedByErase) return;
         this.voice.stop();
         const hubNote = this.hubNoteForSavedBrush();
         // Left while brushing, before floss came up: a good try's card also offers "Start Flossing"
@@ -595,6 +620,7 @@ export class BrushAlongOverlay implements OverlayView {
         this.callbacks.onPlayCue('surface');
       }
       if (elapsedSec >= cap - 0.05) {
+        this.rinseCelebration = dailyRinsePoints(new Date(Date.now() - this.clock.getPacerOverflowSec() * 1000));
         this.completeSession(this.completedFloss, true);
         return;
       }
@@ -625,6 +651,7 @@ export class BrushAlongOverlay implements OverlayView {
     // a card, and the system may end the app meanwhile); written before the card's own wait is
     // checked, so a brush finished at once is paid from the same facts.
     this.storePendingBrush();
+    if (this.view !== 'running') return;
     // Floss skipped while paused: the hold ends the pause (a card has nothing to resume), so the
     // music comes back up and speech left paused is let go.
     const wasPaused = this.clock.isPacerPaused();
@@ -695,6 +722,7 @@ export class BrushAlongOverlay implements OverlayView {
   /** "Start Flossing": floss from 0:00, with the same chime and spoken word as always. */
   private startFloss(): void {
     if (this.stageWait !== 'floss') return;
+    if (this.abandonIfErased()) return;
     this.stopStageWait();
     this.enterFlossBonus();
   }
@@ -702,6 +730,7 @@ export class BrushAlongOverlay implements OverlayView {
   /** "Start Rinse": the fluoride rinse from 0:00. */
   private startRinse(): void {
     if (this.stageWait !== 'rinse') return;
+    if (this.abandonIfErased()) return;
     this.stopStageWait();
     this.enterMouthwashBonus(this.completedFloss);
   }
@@ -716,6 +745,7 @@ export class BrushAlongOverlay implements OverlayView {
       this.includeRinse = readIncludeRinse();
       if (this.includeRinse) {
         this.storePendingBrush();
+        if (this.view !== 'running') return;
         this.showStageWait('rinse', Date.now(), false);
         return;
       }
@@ -747,6 +777,7 @@ export class BrushAlongOverlay implements OverlayView {
     // whatever the seconds: an early Floss is the player's own choice (native `skipToFlossNow`).
     this.latchBrushingEnd();
     this.storePendingBrush();
+    if (this.view !== 'running') return;
     this.enterFlossBonus();
   }
 
@@ -818,6 +849,7 @@ export class BrushAlongOverlay implements OverlayView {
       this.finishFlossOnly(withMouthwashBonus ? 'rinse' : withFlossBonus ? 'floss' : 'skip', !exiting);
       return;
     }
+    if (this.abandonIfErased()) return;
     this.completedRinse = withMouthwashBonus;
     diary.brushFinished(this.fullBrush, withFlossBonus, withMouthwashBonus);
     const nowMs = Date.now();
@@ -849,9 +881,19 @@ export class BrushAlongOverlay implements OverlayView {
       this.saveSys,
       this.bus,
       // brushing that ended earlier keeps its own end; left mid-brush, it ends with the brush
-      { sessionId: this.sessionId, ...rewardOptions, stageEndedAtMs: endedAtMs, brushingEndedAtMs: this.brushingEndedAtMs || endedAtMs },
+      {
+        sessionId: this.sessionId,
+        ...rewardOptions,
+        stageEndedAtMs: endedAtMs,
+        brushingEndedAtMs: this.brushingEndedAtMs || endedAtMs,
+        eraseId: this.brushEraseId,
+      },
       nowMs
     );
+    if (!outcome && this.saveSys.currentEraseId() !== this.brushEraseId) {
+      this.abandonErasedBrush();
+      return;
+    }
     this.letGoOfBrushLock();
     this.rewardResult = outcome
       ? {
@@ -938,6 +980,7 @@ export class BrushAlongOverlay implements OverlayView {
     if (!BrushCheckpoint.isWorthKeeping(brushedSec)) return;
     const nowMs = Date.now();
     if (!force && !BrushCheckpoint.isDue(this.lastCheckpointWallSec, nowMs / 1000)) return;
+    if (this.abandonIfErased()) return;
     this.lastCheckpointWallSec = nowMs / 1000;
     const endedAtMs = this.pausedStageEndMs() ?? nowMs;
     writePendingBrush({
@@ -948,14 +991,15 @@ export class BrushAlongOverlay implements OverlayView {
       fullBrush: BrushCheckpoint.countsAsFull(brushedSec),
       flossDone: false,
       rinseStepOff: !this.includeRinse,
-      eraseId: noteEraseId(this.saveSys.getSave()),
+      eraseId: noteEraseId({ localEraseId: this.brushEraseId }),
     });
   }
 
   /** The brush with its brushing done, as it would be paid now (native `storePendingBrush`). */
   private storePendingBrush(): void {
-    // A floss on its own has no brush to pay.
-    if (this.flossOnly) return;
+    // A floss on its own, or a brush already ended/abandoned, has no brush to pay.
+    if (this.view !== 'running' || this.flossOnly) return;
+    if (this.abandonIfErased()) return;
     writePendingBrush({
       sessionId: this.sessionId,
       brushedSec: this.brushedSec,
@@ -964,8 +1008,32 @@ export class BrushAlongOverlay implements OverlayView {
       fullBrush: this.fullBrush,
       flossDone: this.completedFloss,
       rinseStepOff: !this.includeRinse,
-      eraseId: noteEraseId(this.saveSys.getSave()),
+      eraseId: noteEraseId({ localEraseId: this.brushEraseId }),
     });
+  }
+
+  /** Abandon a running brush without paying or writing if another tab erased its save lineage. */
+  private abandonIfErased(): boolean {
+    if (this.view !== 'running' || this.flossOnly) return false;
+    if (this.saveSys.currentEraseId() === this.brushEraseId) return false;
+    this.abandonErasedBrush();
+    return true;
+  }
+
+  private abandonErasedBrush(): void {
+    this.abandonedByErase = true;
+    this.view = 'summary';
+    this.rewardResult = null;
+    this.stopStageWait();
+    this.disarmSkipToFloss();
+    this.unbindMotion();
+    this.clock.stopPacer();
+    this.voice.stop();
+    clearPendingBrush(this.sessionId);
+    this.letGoOfBrushLock();
+    this.callbacks.onPauseChanged?.(false);
+    this.callbacks.onActiveQuadrantChanged(-1);
+    this.callbacks.onExitToHub();
   }
 
   /** The brush was paid or left: another tab's next start may pay a note again. */
@@ -1023,6 +1091,14 @@ export class BrushAlongOverlay implements OverlayView {
     if (el) el.innerHTML = `${icon}<span>${text}</span>`;
   }
 
+  /** Pacer ticks run at 10 Hz. At a wall change, show the new words on the exact
+   * frame the tooth arrow turns, without running DOM updates on every frame. */
+  syncFlossStep(phase: BrushPhaseState): void {
+    if (this.stageWait === null && phase.stage === 'flossBonus' && this.displayedFlossStep !== phase.flossStepIndex) {
+      this.updateLive(phase);
+    }
+  }
+
   private updateLive(phase: BrushPhaseState): void {
     if (!this.container || this.view !== 'running') return;
     const paused = this.clock.isPacerPaused();
@@ -1067,9 +1143,12 @@ export class BrushAlongOverlay implements OverlayView {
       this.updateLevelBar(elapsed);
       liveText = `${hl.archTitle}. ${hl.actionBadge}. ${hl.ruleTag}`;
     } else if (phase.stage === 'flossBonus') {
+      this.displayedFlossStep = phase.flossStepIndex;
       const hl = BrushCoachCopy.flossHeadline(phase.flossIsUpper, this.flossToolStyle, phase.flossStepIndex, this.lang);
       this.setText('#pacer-title', hl.archTitle);
       this.setText('#pacer-action', hl.actionBadge);
+      // Keep the same visual direction available when another molar hides the contact.
+      this.setText('#pacer-action-icon', phase.flossStepIndex === 1 ? '→' : phase.flossStepIndex === 2 ? '←' : '✨');
       // Announce the arch only: the per-gap steps change too fast to read out.
       liveText = hl.archTitle;
     } else {
@@ -1099,8 +1178,9 @@ export class BrushAlongOverlay implements OverlayView {
     const tiltLeft = rinse && this.gyro.isHandheld && this.gyro.sloshPosition < -0.18;
     const tiltRight = rinse && this.gyro.isHandheld && this.gyro.sloshPosition > 0.18;
     const patientRight = isPatientRightQuadrant(phase.quadrant);
-    this.$('#pacer-side-left')?.classList.toggle('lit', rinse ? tiltLeft : !patientRight);
-    this.$('#pacer-side-right')?.classList.toggle('lit', rinse ? tiltRight : patientRight);
+    // The arch shows location. During floss a lit side could contradict the lean arrow.
+    this.$('#pacer-side-left')?.classList.toggle('lit', rinse ? tiltLeft : !floss && !patientRight);
+    this.$('#pacer-side-right')?.classList.toggle('lit', rinse ? tiltRight : !floss && patientRight);
 
     for (let q = 0; q < 4; q++) {
       const g = svg.querySelector<SVGGElement>(`[data-q="${q}"]`);
@@ -1161,7 +1241,7 @@ export class BrushAlongOverlay implements OverlayView {
       ? 0
       : handheld
         ? Math.max(-1, Math.min(1, this.gyro.sloshPosition))
-        : Math.sin(elapsedSec * 3.2) * 0.68;
+        : autoRinseSlosh(elapsedSec);
     bubble.style.setProperty('--slosh', display.toFixed(3));
     const bar = this.$('#pacer-level');
     bar?.classList.toggle('handheld', handheld);
@@ -1341,7 +1421,7 @@ export class BrushAlongOverlay implements OverlayView {
           ${this.flossToolChipsHtml()}
         </div>
         <div class="pacer-row">
-          <span class="pacer-action-wrap"><span aria-hidden="true">✨</span> <span id="pacer-action" class="pacer-action"></span></span>
+          <span class="pacer-action-wrap"><span id="pacer-action-icon" aria-hidden="true">✨</span> <span id="pacer-action" class="pacer-action"></span></span>
         </div>
         <div class="pacer-actions">
           ${this.includeRinse ? '<button type="button" id="btn-pacer-to-rinse" class="btn btn-primary"></button>' : ''}

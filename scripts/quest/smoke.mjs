@@ -11958,6 +11958,7 @@ async function tuneRound(browser, url, label) {
       if (ready && (await enterCabVr(page, `${label} (?timer=1)`))) {
         await xrFrames(page, 20);
         const inCabTimer = await q2(page, () => window.__MOUTHLIFE_QUEST__.frameTimerState);
+        const inCabPrewarm = await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.timings);
         await q2(page, () => {
           window.__MOUTHLIFE_QUEST__.holdSim(false);
           window.__MOUTHLIFE_QUEST__.winRun();
@@ -11981,24 +11982,46 @@ async function tuneRound(browser, url, label) {
           const timerKeys = Object.keys(localStorage).filter((k) => /timer/i.test(k));
           return {
             shown: Boolean(panel && !panel.hidden),
+            title: panel?.querySelector('strong')?.textContent ?? '',
+            header: panel?.querySelector('thead')?.textContent ?? '',
             rows: panel ? panel.querySelectorAll('tbody tr').length : 0,
+            rowText: panel ? Array.from(panel.querySelectorAll('tbody tr')).map((tr) => tr.textContent ?? '') : [],
             copyText: btn?.textContent ?? null,
             timerKeys,
           };
         });
         const sceneNames = atReport.scenes.map((s) => s.scene);
+        const tsvHeader = (atReport.copyTsv || '').split('\n')[0] || '';
         check(
           `${label}: ?timer=1 records city and flight scenes, populates score-card footer, and renders outside-VR table with Copy button in memory only`,
           inCabTimer.enabled === true &&
             sceneNames.includes('world_1') &&
             sceneNames.includes('flight:world_1') &&
             typeof atReport.footer === 'string' &&
+            atReport.footer.includes('cb/s') &&
+            atReport.footer.includes('lost') &&
+            !atReport.footer.includes('% ok') &&
             atReport.footer.includes('Hz') &&
+            tsvHeader.includes('achieved_hz') &&
+            tsvHeader.includes('lost_slots') &&
+            tsvHeader.includes('over_budget') &&
+            tsvHeader.includes('percentiles_scope') &&
+            inCabTimer.warmActive === true &&
+            typeof inCabPrewarm?.totalMs === 'number' &&
+            inCabPrewarm.totalMs >= 0 &&
+            typeof inCabPrewarm?.toFirstInputMs === 'number' &&
+            inCabPrewarm.toFirstInputMs >= 0 &&
+            inCabTimer.stripText.length > 0 &&
+            inCabTimer.stripText.includes('cb/s') &&
+            inCabTimer.stripText.includes('lost') &&
             pageUi.shown &&
+            pageUi.title.includes('retained') &&
+            pageUi.header.includes('cb/s') &&
+            pageUi.header.includes('Lost/Over/Late') &&
             pageUi.rows >= 2 &&
             pageUi.copyText === 'Copy' &&
             pageUi.timerKeys.length === 0,
-          `scenes=${JSON.stringify(sceneNames)}, footer=${JSON.stringify(atReport.footer)}, ui=${JSON.stringify(pageUi)}`,
+          `scenes=${JSON.stringify(sceneNames)}, footer=${JSON.stringify(atReport.footer)}, strip=${JSON.stringify(inCabTimer.stripText)}, prewarm=${JSON.stringify(inCabPrewarm)}, ui=${JSON.stringify(pageUi)}`,
         );
         // A10: reloading after a saved Toronto (world_1) win mounts the first unfinished campaign city (world_2).
         await page.reload();

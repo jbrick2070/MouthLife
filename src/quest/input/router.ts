@@ -43,6 +43,8 @@ export interface UiRay {
   origin: Vec3;
   direction: Vec3;
   selecting: boolean;
+  /** Sprint 07: True only on the rising frame of this specific source's trigger, pinch, or card release pulse. */
+  justSelected: boolean;
 }
 
 export interface GripPose {
@@ -91,6 +93,10 @@ export interface RoutedInput {
   pauseRequest: boolean;
   /** Number of usable controllers sampled this frame (0, 1, or 2). */
   controllerCount: number;
+  /** Sprint 06: True only when a physical controller gamepad backs `drive` (never for neutral hand pads). */
+  hasDriveController: boolean;
+  /** Sprint 08: True when bare-hand table steering has a current valid non-yielding palm ready to drive. */
+  canSteerAtTable: boolean;
   /** Physical hand of the active single controller (in one-handed mode, or when exactly 1 controller is present). */
   soloHand: 'left' | 'right' | null;
   /** Per-hand tracked joint and gesture state updated in-place every frame (D2). */
@@ -99,6 +105,8 @@ export interface RoutedInput {
   handSelect: boolean;
   /** True for one frame when a transient-pointer (look-and-pinch) confirmed card pinch releases. */
   cardReleasePulse: boolean;
+  /** Sprint 07: True when a trigger/pinch rising edge arrived without an emitted ray for its initiating source. */
+  triggerEdgeMissingRay: boolean;
   /** D4: Virtual stick/lever grab state, notch flags, and separate cab-frame glove poses (pooled). */
   readonly grab: RoutedGrabState;
 }
@@ -685,6 +693,13 @@ export class PinchGesture {
     this.brush = true;
   }
 
+  expire(nowSec: number): void {
+    this.expireRay(nowSec);
+    if (!this.rayValid && this.primary === null) {
+      this.cardReleasePulse = false;
+    }
+  }
+
   consumePulses(): void {
     const hadPulse = this.flossPulse || this.cardReleasePulse;
     this.flossPulse = false;
@@ -731,6 +746,7 @@ export class InputRouter {
     origin: { x: 0, y: 0, z: 0 },
     direction: { x: 0, y: 0, z: -1 },
     selecting: false,
+    justSelected: false,
   }));
   private readonly activeRays: UiRay[] = [];
   private readonly gripsOut: { drive: GripPose | null; tool: GripPose | null } = {
@@ -761,10 +777,13 @@ export class InputRouter {
     modality: 'none',
     pauseRequest: false,
     controllerCount: 0,
+    hasDriveController: false,
+    canSteerAtTable: false,
     soloHand: null,
     hands: this.handsOut,
     handSelect: false,
     cardReleasePulse: false,
+    triggerEdgeMissingRay: false,
     grab: this.grabOut,
   };
 
@@ -772,6 +791,7 @@ export class InputRouter {
   private readonly oneHandedState: OneHandedState = createOneHandedState();
   private lastOneHandedSource: RouterInputSourceLike | null = null;
   private frameDt = 0;
+  private sampleNowSec: number | null = null;
   private inCityPlay = true;
   private readonly headRefScratch: Vec3 = { x: 0, y: 0, z: 0 };
   private hasHeadRef = false;
@@ -780,6 +800,16 @@ export class InputRouter {
   private hasCabCalib = false;
   private cabGrabEnabled = false;
   private gapOffered = false;
+  // Sprint 08: Table-only bare-hand grab & one-handed gesture latch state (all pooled, zero allocs).
+  private tableGrabEnabled = false;
+  private tableUiBlockedDrive = false;
+  private tableUiBlockedTool = false;
+  private readonly tableCalibScratch: CabCalibration = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly tablePalmLocalScratch: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tableDriveGrabState: GrabState = createGrabState();
+  private readonly tableDriveGrabRes: GrabResult = createGrabResult();
+  private tableOneHandSide: 'left' | 'right' | null = null;
+  private tableOneHandLatch: 'none' | 'grab' | 'pinch' = 'none';
   private readonly cabCalibScratch: CabCalibration = { x: 0, y: 1.2, z: 0, yaw: 0 };
   private readonly stickPivotCab: Vec3 = { x: -0.4, y: -0.392, z: -0.34 };
   private readonly leverPivotCab: Vec3 = { x: 0.4, y: -0.378, z: -0.34 };
@@ -848,8 +878,9 @@ export class InputRouter {
   }
 
   /** Sets per-frame timing, city-play context, and optional head pose in XR ref metres before calling `sample(...)`. */
-  beginFrame(dt: number, inCityPlay: boolean, headRef?: Readonly<Vec3> | null): void {
+  beginFrame(dt: number, inCityPlay: boolean, headRef?: Readonly<Vec3> | null, nowSec?: number): void {
     this.frameDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this.sampleNowSec = typeof nowSec === 'number' && Number.isFinite(nowSec) ? nowSec : null;
     this.inCityPlay = inCityPlay;
     if (headRef) {
       this.headRefScratch.x = headRef.x;
@@ -898,6 +929,24 @@ export class InputRouter {
     }
   }
 
+  /** Sprint 08: Enables bare-hand steering/tool mapping at the calibrated table with per-role UI blocking (zero allocations). */
+  setTableGrab(enabled: boolean, calibYaw = 0, uiBlockedDrive = false, uiBlockedTool = uiBlockedDrive): void {
+    this.tableGrabEnabled = enabled;
+    this.tableUiBlockedDrive = uiBlockedDrive;
+    this.tableUiBlockedTool = uiBlockedTool;
+    this.tableCalibScratch.yaw = Number.isFinite(calibYaw) ? calibYaw : 0;
+    if (!enabled || uiBlockedDrive) {
+      releaseGrab(this.tableDriveGrabState, true);
+      if (!enabled) {
+        this.tableOneHandSide = null;
+        this.tableOneHandLatch = 'none';
+      }
+    }
+    if (!enabled || uiBlockedTool) {
+      resetToolPinchState(this.toolPinchState);
+    }
+  }
+
   /** F3: Releases the virtual drive-stick grab (e.g. when both hands close together to pull floss). */
   releaseStickGrab(): boolean {
     resetStickTwistState(this.stickTwistState);
@@ -928,6 +977,9 @@ export class InputRouter {
     if (s.prevStickClick) s.suppressStickClick = true;
     releaseGrab(this.stickGrabState, true);
     releaseGrab(this.leverGrabState, true);
+    releaseGrab(this.tableDriveGrabState, true);
+    this.tableOneHandSide = null;
+    this.tableOneHandLatch = 'none';
     resetStickTwistState(this.stickTwistState);
     resetToolPinchState(this.toolPinchState);
     this.clearHeadPose();
@@ -954,6 +1006,7 @@ export class InputRouter {
       r.direction.x = r.direction.y = 0;
       r.direction.z = -1;
       r.selecting = false;
+      r.justSelected = false;
     }
     this.driveGrip.refMatrix.fill(0);
     this.toolGrip.refMatrix.fill(0);
@@ -977,9 +1030,12 @@ export class InputRouter {
     this.out.modality = 'none';
     this.out.pauseRequest = false;
     this.out.controllerCount = 0;
+    this.out.hasDriveController = false;
+    this.out.canSteerAtTable = false;
     this.out.soloHand = null;
     this.out.handSelect = false;
     this.out.cardReleasePulse = false;
+    this.out.triggerEdgeMissingRay = false;
     this.handsOut.left.justReturned = false;
     this.handsOut.right.justReturned = false;
     this.grabOut.stickHeld = false;
@@ -999,6 +1055,12 @@ export class InputRouter {
     resetOneHandedState(this.oneHandedState);
     releaseGrab(this.stickGrabState, false);
     releaseGrab(this.leverGrabState, false);
+    releaseGrab(this.tableDriveGrabState, false);
+    this.tableGrabEnabled = false;
+    this.tableUiBlockedDrive = false;
+    this.tableUiBlockedTool = false;
+    this.tableOneHandSide = null;
+    this.tableOneHandLatch = 'none';
     resetStickTwistState(this.stickTwistState);
     resetToolPinchState(this.toolPinchState);
     this.hasCabCalib = false;
@@ -1078,6 +1140,91 @@ export class InputRouter {
     const driveHandActive = driveHandState.tracked || (driveHandState.palm.valid && driveHandState.gloveAlpha > 0.01);
     const toolHandActive = toolHandState.tracked || (toolHandState.palm.valid && toolHandState.gloveAlpha > 0.01);
 
+    // Sprint 08: Strict current tracked palm readiness for table steering (no faded poses, yields to system gestures).
+    const leftTableReady =
+      leftHandState.tracked && leftHandState.palm.valid && !leftHandState.palmYield && !leftHandState.pinchBlockedByYield;
+    const rightTableReady =
+      rightHandState.tracked && rightHandState.palm.valid && !rightHandState.palmYield && !rightHandState.pinchBlockedByYield;
+
+    let effDriveHandState = driveHandState;
+    let effToolHandState = toolHandState;
+    let tableDriveReady = false;
+    let tableToolReady = false;
+    let suppressToolForGrab = false;
+    let suppressGrabForPinch = false;
+
+    if (this.inCityPlay && this.tableGrabEnabled && !this.hasCabCalib) {
+      if (this.prefs.oneHanded) {
+        const prefSide = this.prefs.hand;
+        const altSide: 'left' | 'right' = prefSide === 'left' ? 'right' : 'left';
+        const prefReady = prefSide === 'left' ? leftTableReady : rightTableReady;
+        const altReady = altSide === 'left' ? leftTableReady : rightTableReady;
+        if (this.tableOneHandSide !== null && this.tableOneHandLatch !== 'none') {
+          const latchedReady = this.tableOneHandSide === 'left' ? leftTableReady : rightTableReady;
+          if (!latchedReady) {
+            this.tableOneHandSide = null;
+            this.tableOneHandLatch = 'none';
+          }
+        }
+        if (this.tableOneHandSide === null || this.tableOneHandLatch === 'none') {
+          if (prefReady) this.tableOneHandSide = prefSide;
+          else if (altReady) this.tableOneHandSide = altSide;
+          else this.tableOneHandSide = null;
+        }
+        const chosen = this.tableOneHandSide;
+        if (chosen !== null) {
+          const chosenHand = chosen === 'left' ? leftHandState : rightHandState;
+          effDriveHandState = chosenHand;
+          effToolHandState = chosenHand;
+          tableDriveReady = !driveHasCtrl && !this.out.hasDriveController;
+          tableToolReady = !toolHasCtrl && !this.out.hapticTool && !this.out.hasDriveController;
+          if (this.tableUiBlockedDrive || this.tableUiBlockedTool || (!chosenHand.grabbing && !chosenHand.pinching)) {
+            this.tableOneHandLatch = 'none';
+          } else if (this.tableOneHandLatch === 'none') {
+            this.tableOneHandLatch = chosenHand.grabbing ? 'grab' : 'pinch';
+          }
+          if (this.tableOneHandLatch === 'grab') suppressToolForGrab = true;
+          if (this.tableOneHandLatch === 'pinch') suppressGrabForPinch = true;
+        } else {
+          this.tableOneHandLatch = 'none';
+        }
+      } else {
+        this.tableOneHandSide = null;
+        this.tableOneHandLatch = 'none';
+        tableDriveReady = !driveHasCtrl && !this.out.hasDriveController && (driveIsLeft ? leftTableReady : rightTableReady);
+        tableToolReady = !toolHasCtrl && !this.out.hapticTool && (driveIsLeft ? rightTableReady : leftTableReady);
+      }
+
+      if (tableDriveReady) {
+        this.out.canSteerAtTable = true;
+        if (!this.out.drive) {
+          this.drivePad.reset();
+          this.out.drive = this.drivePad;
+        }
+        if (!this.tableUiBlockedDrive && !suppressGrabForPinch) {
+          refPointToCab(effDriveHandState.palm.position, this.tableCalibScratch, this.tablePalmLocalScratch);
+          const tRes = stepGrab(
+            this.tableDriveGrabState,
+            this.tablePalmLocalScratch,
+            effDriveHandState.grabbing,
+            this.tablePalmLocalScratch,
+            this.frameDt,
+            this.tableDriveGrabRes,
+          );
+          this.drivePad.axes[2] = tRes.tiltX;
+          this.drivePad.axes[3] = tRes.tiltY;
+        } else {
+          releaseGrab(this.tableDriveGrabState, true);
+        }
+      } else {
+        releaseGrab(this.tableDriveGrabState, true);
+      }
+    } else if (!this.hasCabCalib) {
+      releaseGrab(this.tableDriveGrabState, true);
+      this.tableOneHandSide = null;
+      this.tableOneHandLatch = 'none';
+    }
+
     // D5: When tracked hands are active during city play, expose neutral virtual pads even while
     // open/relaxed so QuestInput.holdUntilNeutral() unlocks cleanly instead of locking out the
     // player's first pinch or stick grab after resume/remount.
@@ -1090,12 +1237,20 @@ export class InputRouter {
       this.out.tool = this.toolPad;
     }
 
-    // D5: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
+    // D5 / Sprint 08: Tool hand pinch maps to Scrub (held) and Floss (quick pinch < quickPinchSec near an offered gap)
     // during city play whenever no controller occupies the tool hand and palm isn't yielding to Quest's system gesture.
-    if (this.inCityPlay && !toolHasCtrl && toolHandActive && !toolHandState.palmYield && !toolHandState.pinchBlockedByYield) {
+    const toolPinchAllowed =
+      this.inCityPlay &&
+      !toolHasCtrl &&
+      !this.tableUiBlockedTool &&
+      !suppressToolForGrab &&
+      (this.tableGrabEnabled && !this.hasCabCalib ? tableToolReady : toolHandActive) &&
+      !effToolHandState.palmYield &&
+      !effToolHandState.pinchBlockedByYield;
+    if (toolPinchAllowed) {
       const pRes = stepToolHandPinch(
         this.toolPinchState,
-        toolHandState.pinching,
+        effToolHandState.pinching,
         this.gapOffered,
         this.frameDt,
         this.toolPinchRes,
@@ -1289,6 +1444,7 @@ export class InputRouter {
     pose: ArrayLike<number> | null,
     rigWorld: Mat4,
     selecting: boolean,
+    justSelected = false,
   ): UiRay | null {
     const poolIdx = this.activeRays.length;
     if (!rec || !pose || poolIdx >= MAX_UI_RAYS) return null;
@@ -1298,6 +1454,7 @@ export class InputRouter {
     writeWorldOrigin(rigWorld, pose, slot.origin);
     writeWorldAxis(rigWorld, -pose[8], -pose[9], -pose[10], slot.direction);
     slot.selecting = selecting;
+    slot.justSelected = justSelected;
     this.activeRays.push(slot);
     return slot;
   }
@@ -1372,7 +1529,11 @@ export class InputRouter {
     rigWorld: Mat4,
   ): RoutedInput {
     this.clear();
-    if (!sources) return this.out;
+    if (this.sampleNowSec !== null) this.pinch.expire(this.sampleNowSec);
+    if (!sources) {
+      this.pinch.consumePulses();
+      return this.out;
+    }
 
     this.candLeft = null;
     this.candLeftPose = null;
@@ -1488,11 +1649,14 @@ export class InputRouter {
           slot.direction.y = this.pinch.activeRayDirection.y;
           slot.direction.z = this.pinch.activeRayDirection.z;
           slot.selecting = this.pinch.isActive;
+          slot.justSelected = this.pinch.cardReleasePulse;
           this.activeRays.push(slot);
           this.currentToolRay = slot;
         } else if (transSource && transPose) {
           const tRec = this.getOrUpdateRecord(transSource, 'right', this.pinch.isActive);
-          this.currentToolRay = this.emitRaySlot('none', tRec, transPose, rigWorld, this.pinch.isActive);
+          this.currentToolRay = this.emitRaySlot('none', tRec, transPose, rigWorld, this.pinch.isActive, false);
+        } else if (this.pinch.cardReleasePulse) {
+          this.out.triggerEdgeMissingRay = true;
         }
         // Populate pooled pads ONLY while a pinch gesture is active or firing a release pulse.
         const anyDrive = this.pinch.stickX !== 0 || this.pinch.stickY !== 0;
@@ -1511,22 +1675,30 @@ export class InputRouter {
           this.out.tool = this.toolPad;
           this.out.handSelect = this.pinch.cardReleasePulse;
           this.out.cardReleasePulse = this.pinch.cardReleasePulse;
-          this.pinch.consumePulses();
         }
+        this.pinch.consumePulses();
         return this.out;
       }
+      // Sprint 07: Always consume any masked gaze card/gap pulse when a tracked hand wins this frame.
+      this.pinch.consumePulses();
+      if ((leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
+        this.out.triggerEdgeMissingRay = true;
+      }
       if (this.leadHand === 'left') {
-        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         this.currentToolRay = leftIsTool ? leftRay : rightRay;
       } else {
-        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+        const rightRay = this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
+        const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         this.currentToolRay = leftIsTool ? leftRay : rightRay;
       }
       this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, false);
       return this.out;
     }
+
+    // Sprint 07: Always consume any masked gaze card/gap pulse when a controller wins this frame.
+    this.pinch.consumePulses();
 
     const leftPresent = Boolean(leftSource && leftSource.gamepad);
     const rightPresent = Boolean(rightSource && rightSource.gamepad);
@@ -1564,11 +1736,14 @@ export class InputRouter {
         mapOneHanded(null, this.oneHandedState, this.frameDt, this.inCityPlay, this.drivePad, this.toolPad);
         this.lastOneHandedSource = null;
         if (this.leadHand === 'left') {
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         } else {
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+        }
+        if ((leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
+          this.out.triggerEdgeMissingRay = true;
         }
         this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, true);
         return this.out;
@@ -1589,6 +1764,7 @@ export class InputRouter {
         this.toolPad,
       );
       this.out.drive = this.drivePad;
+      this.out.hasDriveController = true;
       this.out.tool = this.toolPad;
       this.out.hapticDrive = activeSource.gamepad;
       this.out.hapticTool = activeSource.gamepad;
@@ -1611,19 +1787,22 @@ export class InputRouter {
       else if (driveHandEdge) this.leadHand = leftIsTool ? 'right' : 'left';
       else if (!leftHandRec && !rightHandRec) this.leadHand = activeHand;
 
+      if ((activeEdge && !activeRayPose) || (leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
+        this.out.triggerEdgeMissingRay = true;
+      }
       if (this.leadHand === activeHand) {
-        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
-        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+        this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+        this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
       } else {
         if (this.leadHand === 'left') {
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
-          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         } else {
-          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting);
-          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting);
-          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting);
+          this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+          this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         }
       }
       const activeSqueeze = buttonDown(activeSource.gamepad, XR_BUTTON.squeeze);
@@ -1665,6 +1844,7 @@ export class InputRouter {
     if (driveSource && driveSource.gamepad) {
       this.drivePad.copyFromGamepad(driveSource.gamepad);
       this.out.drive = this.drivePad;
+      this.out.hasDriveController = true;
       this.out.hapticDrive = driveSource.gamepad;
       driveSelecting = buttonDown(this.drivePad, XR_BUTTON.trigger);
       driveSqueeze = buttonDown(this.drivePad, XR_BUTTON.squeeze);
@@ -1709,22 +1889,33 @@ export class InputRouter {
     const leadHandRec = this.leadHand === 'left' ? leftHandRec : rightHandRec;
     const leadHandPose = this.leadHand === 'left' ? leftHandRayPose : rightHandRayPose;
     const leadHandSel = this.leadHand === 'left' ? leftHandSelecting : rightHandSelecting;
+    const leadHandEdge = this.leadHand === 'left' ? leftHandEdge : rightHandEdge;
     const otherSide: 'left' | 'right' = this.leadHand === 'left' ? 'right' : 'left';
     const otherHandRec = otherSide === 'left' ? leftHandRec : rightHandRec;
     const otherHandPose = otherSide === 'left' ? leftHandRayPose : rightHandRayPose;
     const otherHandSel = otherSide === 'left' ? leftHandSelecting : rightHandSelecting;
+    const otherHandEdge = otherSide === 'left' ? leftHandEdge : rightHandEdge;
+
+    if (
+      (driveEdge && !driveRayPose) ||
+      (toolEdge && !toolRayPose) ||
+      (leftHandEdge && !leftHandRayPose) ||
+      (rightHandEdge && !rightHandRayPose)
+    ) {
+      this.out.triggerEdgeMissingRay = true;
+    }
 
     if (this.leadHand === driveHand) {
-      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
-      this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel);
-      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
-      const otherHandRay = this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge);
+      this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel, leadHandEdge);
+      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge);
+      const otherHandRay = this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel, otherHandEdge);
       this.currentToolRay = toolCtrlRay ?? (otherSide === toolHand ? otherHandRay : null);
     } else {
-      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting);
-      const leadHandRay = this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel);
-      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting);
-      this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel);
+      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge);
+      const leadHandRay = this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel, leadHandEdge);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge);
+      this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel, otherHandEdge);
       this.currentToolRay = toolCtrlRay ?? (this.leadHand === toolHand ? leadHandRay : null);
     }
 

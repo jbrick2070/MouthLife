@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { FlossToolStyle } from '../../config/brushCoach';
 import toothbrushUrl from '../../assets/models/props/toothbrush.mlp?url&no-inline';
 import toothbrushColorUrl from '../../assets/models/props/toothbrush.webp?url&no-inline';
 import toothbrushNormalUrl from '../../assets/models/props/toothbrush_normal.webp?url&no-inline';
@@ -22,6 +23,16 @@ import { runInSteps } from './models/inSteps';
 import { fetchModelBytes, fetchModelTexture } from './models/modelFetch';
 import { decodeMeshSteps, type ModelMesh } from './models/modelFile';
 
+/** All six model and texture URLs used by the high-detail brush and floss-pick rig. */
+export const PACER_PROP_ASSET_URLS: readonly string[] = [
+  toothbrushUrl,
+  toothbrushColorUrl,
+  toothbrushNormalUrl,
+  flossPickUrl,
+  flossPickColorUrl,
+  flossPickNormalUrl,
+];
+
 /** What the Brush-Along timeline is doing right now (a slice of BrushPhaseState). */
 export interface PacerVisualState {
   stage: 'brushing' | 'flossBonus' | 'mouthwashBonus';
@@ -34,6 +45,8 @@ export interface PacerVisualState {
   flossContactIndex: number;
   /** 0 slide in, 1 lean on one side, 2 lean on the other. */
   flossStepIndex: number;
+  /** Defaults to the pick when an older caller omits the setting. */
+  flossToolStyle?: FlossToolStyle;
   mouthwashProgress01: number;
   paused: boolean;
   /** Seconds elapsed in the current surface/arch phase (drives tooth-by-tooth sync & zoom-in). */
@@ -49,10 +62,15 @@ export interface PacerVisualState {
 }
 
 const PROP_VERT = /* glsl */ `
+  attribute float aSilkCentre;
+  uniform float uSilkBend;
   varying vec3 vNormalW;
   varying vec3 vPosW;
   void main() {
-    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vec3 p = position;
+    // Move each ring as a unit so a taut thread keeps its thickness.
+    p.x += aSilkCentre * (uSilkBend - 1.0);
+    vec4 wp = modelMatrix * vec4(p, 1.0);
     vPosW = wp.xyz;
     vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * wp;
@@ -63,12 +81,18 @@ const PROP_VERT = /* glsl */ `
 const PROP_FRAG = /* glsl */ `
   uniform vec3 uColor;
   uniform float uGlow;
+  uniform float uSilkBend;
   varying vec3 vNormalW;
   varying vec3 vPosW;
   void main() {
     vec3 N = normalize(vNormalW);
     if (!gl_FrontFacing) N = -N;
     vec3 V = normalize(cameraPosition - vPosW);
+    if (uSilkBend >= 0.0) {
+      // A dark cyan edge stays legible on enamel and the white core on dark gum.
+      gl_FragColor = vec4(mix(uColor, vec3(.94, 1., 1.), smoothstep(.42, .96, dot(N, V))), 1.);
+      return;
+    }
     vec3 L = normalize(vec3(0.36, 0.86, 0.35));
     vec3 L2 = normalize(vec3(0.18, -0.78, 0.60));
     float wrap = max(0.0, (dot(N, L) + 0.5) / 1.5);
@@ -104,7 +128,9 @@ const PROP_MODEL_FRAG = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vec4 tex = texture2D(uMap, vUv);
-    vec3 base = tex.rgb;
+    // Tint the light plastic ocean blue, keeping the teal grip and the baked surface detail.
+    float plastic = smoothstep(0.22, 0.65, min(tex.r, min(tex.g, tex.b)));
+    vec3 base = tex.rgb * mix(vec3(1.0), vec3(0.014, 0.18, 0.62), plastic);
     vec3 N = normalize(vNormalW);
     if (!gl_FrontFacing) N = -N;
     if (uHasNormal > 0.5) {
@@ -128,19 +154,21 @@ const PROP_MODEL_FRAG = /* glsl */ `
     float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5);
     float spec = pow(max(dot(N, normalize(L + V)), 0.0), 36.0)
                + pow(max(dot(N, normalize(L2 + V)), 0.0), 36.0) * 0.38;
-    vec3 col = base * (0.48 + 0.62 * wrap + bounce * 0.45) + vec3(0.88, 0.98, 1.0) * (spec * 0.36 + rim * 0.22);
+    vec3 col = base * (0.36 + 0.74 * wrap + bounce * 0.45) + vec3(0.88, 0.98, 1.0) * (spec * 0.54 + rim * 0.16);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
 `;
 
 function propMaterial(hex: number, glow = 0): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
+  const mat = new THREE.ShaderMaterial({
     vertexShader: PROP_VERT,
     fragmentShader: PROP_FRAG,
-    uniforms: { uColor: { value: new THREE.Color(hex) }, uGlow: { value: glow } },
+    uniforms: { uColor: { value: new THREE.Color(hex) }, uGlow: { value: glow }, uSilkBend: { value: -1 } },
     side: THREE.DoubleSide,
   });
+  mat.defaultAttributeValues.aSilkCentre = [0];
+  return mat;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -186,6 +214,8 @@ export class PacerPropRig {
   readonly contactWorldPos = new THREE.Vector3(COMPANION_ARCH_ORIGIN.x, COMPANION_ARCH_ORIGIN.y + 1.5, COMPANION_ARCH_ORIGIN.z);
   /** True when contactWorldPos holds an active brushing or flossing point this frame. */
   hasContact = false;
+  /** Brush-Along target on the visible working jaw, matching the native coach. */
+  activeCrownIndex: number | null = null;
   /** Outward lip/cheek normal XZ at the active contact point (for floss oblique framing). */
   activeOutwardX = 0;
   activeOutwardZ = 1;
@@ -198,6 +228,7 @@ export class PacerPropRig {
 
   private readonly brush = new THREE.Group();
   private readonly floss = new THREE.Group();
+  private readonly stringFloss: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
   private readonly proceduralBrush = new THREE.Group();
   private readonly proceduralFloss = new THREE.Group();
   private modelBrush: THREE.Mesh | null = null;
@@ -226,7 +257,7 @@ export class PacerPropRig {
   ) {
     this.group.visible = false;
 
-    const add = (parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial): THREE.Mesh => {
+    const add = (parent: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.ShaderMaterial) => {
       this.geometries.push(geo);
       if (!this.materials.includes(mat)) this.materials.push(mat);
       const mesh = new THREE.Mesh(geo, mat);
@@ -264,6 +295,29 @@ export class PacerPropRig {
     this.floss.add(this.proceduralFloss);
     this.floss.scale.setScalar(1.22);
     this.group.add(this.floss);
+
+    // One continuous thread, crossing the gap at its midpoint. The C curves around
+    // the selected wall and both free ends rise away from the gum under tension.
+    const silk = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(2.65, 2.9, -2.0),
+      new THREE.Vector3(1.15, .64, -1.30),
+      new THREE.Vector3(.41, .08, -1.03),
+      new THREE.Vector3(.07, 0, -.61),
+      new THREE.Vector3(0, 0, 0),
+      new THREE.Vector3(.07, 0, .61),
+      new THREE.Vector3(.41, .08, 1.03),
+      new THREE.Vector3(1.15, .64, 1.30),
+      new THREE.Vector3(2.65, 2.9, 2.0),
+    ]);
+    const tube = new THREE.TubeGeometry(silk, 48, .058, 8);
+    const centre = new Float32Array(tube.attributes.position.count);
+    const stride = tube.parameters.radialSegments + 1;
+    for (let i = 0; i <= tube.parameters.tubularSegments; i++) {
+      centre.fill(silk.getPointAt(i / tube.parameters.tubularSegments).x, i * stride, (i + 1) * stride);
+    }
+    tube.setAttribute('aSilkCentre', new THREE.BufferAttribute(centre, 1));
+    this.stringFloss = add(this.group, tube, propMaterial(0x0aaed5));
+    this.stringFloss.name = 'pacer-string-floss';
   }
 
   /** Uses the Meshy brush/floss models on medium/high quality; keeps procedural shapes on low quality or before load. */
@@ -373,14 +427,16 @@ export class PacerPropRig {
     if (!state || state.stage === 'mouthwashBonus' || teeth.length < 14) {
       this.group.visible = false;
       this.hasContact = false;
+      this.activeCrownIndex = null;
       return;
     }
     this.group.visible = true;
 
     const brushing = state.stage === 'brushing';
     this.brush.visible = brushing;
-    this.floss.visible = !brushing;
-    this.maybeStartModelLoad();
+    this.stringFloss.visible = !brushing && state.flossToolStyle === 'stringFloss';
+    this.floss.visible = !brushing && !this.stringFloss.visible;
+    if (!this.stringFloss.visible) this.maybeStartModelLoad();
 
     if (brushing) this.poseBrush(state, teeth);
     else this.poseFloss(state, teeth);
@@ -436,6 +492,7 @@ export class PacerPropRig {
       crownProgress = from + sweep01(this.clockSec, 8) * (to - from);
     }
 
+    this.activeCrownIndex = Math.round(crownProgress);
     const distFromBack = isRightSide ? 13 - crownProgress : crownProgress;
     const i0 = clamp(Math.floor(crownProgress), 0, 13);
     const i1 = Math.min(13, i0 + 1);
@@ -526,6 +583,7 @@ export class PacerPropRig {
     const gumSign = isUpper ? 1 : -1;
     const rm = Boolean(state.reducedMotion);
     const pair = flossContactTeeth(state.flossContactIndex);
+    this.activeCrownIndex = state.flossStepIndex === 2 ? pair.a : pair.b;
     const a = this.frameAt(teeth, pair.a);
     const b = this.frameAt(teeth, pair.b);
 
@@ -535,8 +593,8 @@ export class PacerPropRig {
     this.pos.lerp(this.tmpPosB, 0.5);
     const halfH = (a.halfH + b.halfH) * 0.5;
 
-    // The camera follows the app's continuous motion through the gap (slide in, lean right, lean
-    // left and lift), not this pick's three steps. Along the arch is toward the right-hand tooth (b).
+    // The camera and the pick share the native slide, lean right, lean left and lift.
+    // Along the arch is toward the right-hand tooth (b).
     const alongX = this.tmpPosB.x - this.pos.x;
     const alongZ = this.tmpPosB.z - this.pos.z;
     const alongLen = Math.hypot(alongX, alongZ);
@@ -544,11 +602,8 @@ export class PacerPropRig {
       4 * alongLen * alongLen > 1e-5
         ? { x: alongX / alongLen, z: alongZ / alongLen }
         : { x: this.outward.z, z: -this.outward.x };
-    const gapMotion = flossGapMotion(
-      flossGapFrac({ phaseElapsedSec: state.phaseElapsedSec ?? 0, phaseDurationSec: state.phaseDurationSec ?? 22.5 }),
-      halfH,
-      rm
-    );
+    const gapFrac = flossGapFrac({ phaseElapsedSec: state.phaseElapsedSec ?? 0, phaseDurationSec: state.phaseDurationSec ?? 22.5 });
+    const gapMotion = flossGapMotion(gapFrac, halfH, rm);
     this.cameraContactLocal = flossContactLocal(
       {
         x: this.pos.x - COMPANION_ARCH_ORIGIN.x,
@@ -561,31 +616,38 @@ export class PacerPropRig {
       gapMotion
     );
 
-    // Gentle saw into the tight contact, then C-shape lean onto one wall and the other.
-    const lean = state.flossStepIndex === 1 ? -0.16 : state.flossStepIndex === 2 ? 0.16 : 0;
-    const saw = rm
-      ? 0
-      : state.flossStepIndex === 0
-        ? Math.sin(this.clockSec * 9) * 0.2
-        : Math.sin(this.clockSec * 5) * 0.06;
-    const depthIntoGap =
-      state.flossStepIndex === 0
-        ? -halfH * 0.35
-        : halfH * 0.16 + (rm ? 0 : Math.sin(this.clockSec * 4) * 0.12);
-
-    this.pos.addScaledVector(this.tangent, lean);
-    this.pos.addScaledVector(this.outward, saw);
-    this.pos.y += gumSign * depthIntoGap;
+    const contact = this.cameraContactLocal;
+    this.pos.set(
+      COMPANION_ARCH_ORIGIN.x + contact.x,
+      COMPANION_ARCH_ORIGIN.y + contact.y,
+      COMPANION_ARCH_ORIGIN.z + contact.z
+    );
     this.contactWorldPos.copy(this.pos);
 
-    // Strand (local +X) lies across the gap labio-lingually; bow/handle (local +Y) rises away from gum.
+    if (this.stringFloss.visible) {
+      const silk = this.stringFloss;
+      const right = this.activeCrownIndex === pair.b;
+      const tooth = right ? b : a;
+      // Release tension before changing walls. The phase clock drives the bend,
+      // including through pause and Reduce Motion, without any separate wobble.
+      const bend = Math.abs(gapMotion.leanSide) * (right ? 1 - smoothstep(.55, .65, gapFrac) : 1);
+      silk.material.uniforms.uSilkBend.value = bend;
+      silk.position.copy(this.pos);
+      silk.rotation.y = Math.atan2(this.outward.x, this.outward.z);
+      const depth = (a.halfD + b.halfD) * .5;
+      silk.scale.set(right ? 1 : -1, -gumSign, depth + bend * (tooth.halfD - depth));
+      return;
+    }
+
+    // Local X runs through the gap. Tilt the handle (local Y) along the row, toward
+    // the selected crown, keeping it orthogonal to the strand on both jaws.
     this.side.copy(this.outward);
-    this.tmpB.set(0, -gumSign, 0).addScaledVector(this.outward, 0.32).normalize();
+    const tilt = gapMotion.leanSide * 0.25;
+    this.tmpB.set(archDir.x * tilt, -gumSign, archDir.z * tilt);
     this.tmpB.addScaledVector(this.side, -this.tmpB.dot(this.side)).normalize();
     this.handleDir.crossVectors(this.side, this.tmpB).normalize();
     this.basis.makeBasis(this.side, this.tmpB, this.handleDir);
     this.floss.quaternion.setFromRotationMatrix(this.basis);
-    this.floss.rotateZ(lean * 1.4);
     this.floss.position.copy(this.pos);
   }
 

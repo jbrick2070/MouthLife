@@ -956,6 +956,70 @@ public final class SaveSystem {
         return currentSave
     }
 
+    public struct EraseResult: Equatable, Sendable {
+        public let save: MouthLifeSaveV2
+        public let primaryVerified: Bool
+        public let unreadableCopyRemoved: Bool
+        public let v1CopyRemoved: Bool
+
+        public var isComplete: Bool {
+            primaryVerified && unreadableCopyRemoved && v1CopyRemoved
+        }
+    }
+
+    /// Settings' "Erase Save": erases everything the save system keeps, then starts a brand-new
+    /// Day-1 save. Verifies the primary write by readback before deleting `unreadableCopyKey` and
+    /// `v1CopyKey`, preserves newer-version suspension if the primary write fails, and emits
+    /// `.saveUpdated` only when every check passes. Pass `writePrimary: false` when retrying only
+    /// unfinished copy removals.
+    @discardableResult
+    public func eraseAllSavedDataVerified(
+        nowEpochMs: Int64 = CompanionArchSim.currentEpochMs(),
+        writePrimary: Bool = true
+    ) -> EraseResult {
+        var primaryVerified = !writePrimary
+        if writePrimary {
+            let previous = currentSave
+            let previousSuspended = isPersistenceSuspended
+            var fresh = Self.createDefaultSave(nowEpochMs: nowEpochMs)
+            fresh.saveRevision = previous.saveRevision + 1
+            // Erasing on purpose replaces even a save from a newer version once verified.
+            isPersistenceSuspended = false
+            currentSave = fresh
+            if persistInternal(nowEpochMs: nowEpochMs, verifyWrite: true) {
+                primaryVerified = true
+            } else {
+                currentSave = previous
+                isPersistenceSuspended = previousSuspended
+            }
+        }
+
+        var unreadableCopyRemoved = false
+        var v1CopyRemoved = false
+        if primaryVerified {
+            if storage.readString(forKey: Self.unreadableCopyKey) != nil {
+                storage.removeValue(forKey: Self.unreadableCopyKey)
+            }
+            unreadableCopyRemoved = storage.readString(forKey: Self.unreadableCopyKey) == nil
+
+            if storage.readString(forKey: Self.v1CopyKey) != nil {
+                storage.removeValue(forKey: Self.v1CopyKey)
+            }
+            v1CopyRemoved = storage.readString(forKey: Self.v1CopyKey) == nil
+        }
+
+        let result = EraseResult(
+            save: currentSave,
+            primaryVerified: primaryVerified,
+            unreadableCopyRemoved: unreadableCopyRemoved,
+            v1CopyRemoved: v1CopyRemoved
+        )
+        if result.isComplete {
+            bus.emit(.saveUpdated(save: currentSave))
+        }
+        return result
+    }
+
     /// Settings' "Erase Save": erases everything the save system keeps, then starts a brand-new
     /// Day-1 save. That is the save itself and both kept copies (the bytes of a save this build
     /// could not read, and the version-1 copy). The privacy notice promises that all saved data can
@@ -965,9 +1029,7 @@ public final class SaveSystem {
     public func eraseAllSavedData(
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()
     ) -> MouthLifeSaveV2 {
-        storage.removeValue(forKey: Self.unreadableCopyKey)
-        storage.removeValue(forKey: Self.v1CopyKey)
-        return resetToFreshSave(nowEpochMs: nowEpochMs)
+        eraseAllSavedDataVerified(nowEpochMs: nowEpochMs).save
     }
 
     @discardableResult
@@ -1027,11 +1089,12 @@ public final class SaveSystem {
         return true
     }
 
-    public func consumeSingleSupplyBeacon(nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()) {
-        guard currentSave.pendingSupplyBeacons > 0 else { return }
+    @discardableResult
+    public func consumeSingleSupplyBeacon(nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()) -> Bool {
+        guard currentSave.pendingSupplyBeacons > 0 else { return false }
         var next = currentSave
         next.pendingSupplyBeacons -= 1
-        _ = save(next, nowEpochMs: nowEpochMs)
+        return storeSave(next, nowEpochMs: nowEpochMs, requireWrite: true)
     }
 
     @discardableResult
@@ -1042,15 +1105,32 @@ public final class SaveSystem {
         rinseStepOff: Bool = false,
         date: Date = Date(),
         rewardDay: Date? = nil,
-        calendar: Calendar = .current,
-        paidSessionId: String? = nil
+        calendar: Calendar = .current
     ) -> PacerRewardOutcome {
-        // This path keeps its historical behavior for existing callers, including Watch imports.
         completeBrush(
             withFlossBonus: withFlossBonus, withMouthwashBonus: withMouthwashBonus,
             fullBrush: fullBrush, rinseStepOff: rinseStepOff, date: date, rewardDay: rewardDay,
-            calendar: calendar, paidWatchSessionId: paidSessionId, localSessionId: nil
+            calendar: calendar, paidWatchSessionId: nil, localSessionId: nil
         ).outcome
+    }
+
+    /// The pending ledger entry owns the answer. Only commit the reward if its marker
+    /// can be read back in that same write. A retry of a paid ID must recover its answer
+    /// from the ledger, never calculate another reward for it.
+    @discardableResult
+    func recordWatchBrushCompletion(
+        withFlossBonus: Bool, withMouthwashBonus: Bool = false, fullBrush: Bool = true,
+        rinseStepOff: Bool = false, date: Date, rewardDay: Date? = nil, paidSessionId: String
+    ) -> PacerRewardOutcome? {
+        guard !isPersistenceSuspended, currentSave.localPaidWatchSessions?.contains(paidSessionId) != true else {
+            return nil
+        }
+        let result = completeBrush(
+            withFlossBonus: withFlossBonus, withMouthwashBonus: withMouthwashBonus,
+            fullBrush: fullBrush, rinseStepOff: rinseStepOff, date: date, rewardDay: rewardDay,
+            calendar: .current, paidWatchSessionId: paidSessionId, localSessionId: nil
+        )
+        return result.committed ? result.outcome : nil
     }
 
     public enum LocalBrushCommit {
@@ -1098,7 +1178,8 @@ public final class SaveSystem {
         }
         if let localSessionId { next.lastLocalBrushSessionId = localSessionId }
         let nowMs = Int64((date.timeIntervalSince1970 * 1000.0).rounded())
-        guard storeSave(next, nowEpochMs: nowMs, requireWrite: localSessionId != nil) else {
+        let verifyReceipt = localSessionId != nil || paidWatchSessionId != nil
+        guard storeSave(next, nowEpochMs: nowMs, requireWrite: verifyReceipt) else {
             return (outcome, false)
         }
         bus.emit(.companionUpdated(state: currentSave.companion))
@@ -1117,6 +1198,7 @@ public final class SaveSystem {
         won: Bool,
         breakdown: ScoreBreakdown,
         historyNoteIds: [String]? = nil,
+        overdriveActive: Bool = true,
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs()
     ) -> MissionCompletionSaveOutcome {
         var next = currentSave
@@ -1153,8 +1235,8 @@ public final class SaveSystem {
 
             next.fluorideIons += breakdown.ionsEarned
 
-            // Consume 1 Overdrive charge ONLY on completed Arcade run
-            if next.remineralizedOverdriveRuns > 0 {
+            // Consume 1 Overdrive charge ONLY on a won Arcade run that actually launched boosted
+            if overdriveActive && next.remineralizedOverdriveRuns > 0 {
                 next.remineralizedOverdriveRuns -= 1
             }
 

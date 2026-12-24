@@ -181,6 +181,11 @@ public struct RootContentView: View {
         ZStack {
             // Full-screen 120Hz Native Metal SceneKit 3D Viewport
             sceneViewport
+                .overlay {
+                    if coordinator.mode == .hub, let count = coordinator.brushResult?.rinseStars, count > 0 {
+                        RinseConstellation(count: count, reducedMotion: coordinator.reducedMotion)
+                    }
+                }
                 .padding(viewport)
                 .ignoresSafeArea()
 
@@ -189,6 +194,24 @@ public struct RootContentView: View {
                 // (the overlays only: the 3D view stays as it is).
                 .id(coordinator.coachLanguage)
                 .environment(\.arcadeInputFocus, arcadeKeyboardFocus)
+                .overlay(alignment: .top) {
+                    if coordinator.erasePending {
+                        Button {
+                            coordinator.retryPendingErase()
+                        } label: {
+                            Text(L10n.t("Could not confirm erase. Some data may remain."))
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(MLTheme.textPrimary)
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L10n.t("Could not confirm erase. Some data may remain."))
+                        .accessibilityHint(L10n.t("🔄 Erase Save"))
+                        .padding(.top, 12)
+                    }
+                }
         }
         #if os(macOS)
         .overlay {
@@ -389,7 +412,7 @@ public struct RootContentView: View {
                     duoPose: split?.axis
                 )
                 .modifier(PagePlacement(rect: split?.firstRect, trailingInset: trailingInset))
-                .transition(.opacity)
+                .transition(.asymmetric(insertion: .opacity, removal: .identity))
 
             case .arcade, .pulpRescue:
                 if let snap = coordinator.latestSnapshot, coordinator.finale == nil {
@@ -807,5 +830,49 @@ extension View {
     func coachTypesetting(_ lang: CoachLanguage) -> some View {
         let id = lang.typesettingLanguageIdentifier
         return typesettingLanguage(Locale.Language(identifier: id ?? "en"), isEnabled: id != nil)
+    }
+}
+
+/// A timed rinse ends immediately on Home. Its constellation sits on the scene, under every
+/// control and sheet. Tapping the card or leaving Home removes the ornament with the card.
+private struct RinseConstellation: View {
+    let count: Int
+    let reducedMotion: Bool
+    @State private var shown = false
+
+    var body: some View {
+        Canvas { context, size in
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.33)
+            let span = min(136, min(size.width, size.height) * 0.24)
+            let glow = Gradient(colors: [
+                Color(red: 1, green: 0.66, blue: 0.25).opacity(0.82),
+                Color(red: 0.30, green: 0.04, blue: 0.56).opacity(0.52), .clear
+            ])
+            context.fill(Path(ellipseIn: CGRect(x: center.x - span, y: center.y - span, width: 2 * span, height: 2 * span)),
+                         with: .radialGradient(glow, center: center, startRadius: 0, endRadius: span))
+            func spark(at p: CGPoint, radius: CGFloat, gold: Bool) {
+                var shape = Path()
+                shape.move(to: CGPoint(x: p.x + radius, y: p.y))
+                for i in 1...4 {
+                    let a = CGFloat(i) * .pi * 0.5
+                    let tip = CGPoint(x: p.x + radius * cos(a), y: p.y + radius * sin(a))
+                    shape.addQuadCurve(to: tip, control: p)
+                }
+                let tint = gold ? Color(red: 1, green: 0.66, blue: 0.20) : Color(red: 0.52, green: 0.88, blue: 1)
+                let gradient = Gradient(colors: [.white, tint, tint.opacity(0.25)])
+                context.fill(shape, with: .radialGradient(gradient, center: p, startRadius: 0, endRadius: radius))
+            }
+            spark(at: center, radius: span * 0.56, gold: true)
+            for i in 0..<count {
+                let a = CGFloat(i) * 2 * .pi / CGFloat(count)
+                let point = CGPoint(x: center.x + span * 0.64 * cos(a), y: center.y + span * 0.64 * sin(a))
+                spark(at: point, radius: span * 0.13, gold: i.isMultiple(of: 2))
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .scaleEffect(shown || reducedMotion ? 1 : 0.8)
+        .opacity(shown ? 1 : 0)
+        .onAppear { withAnimation(reducedMotion ? nil : .easeOut(duration: 0.65)) { shown = true } }
     }
 }

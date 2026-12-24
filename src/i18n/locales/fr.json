@@ -838,6 +838,10 @@
  "Sanctuary": "Sanctuaire",
  "Sync Code": "Code synchro",
  "Save brushes to Apple Health?": "Enregistrer les brossages dans Apple Santé ?",
+ "Could not confirm erase. Some data may remain.": "Suppression non confirmée. Certaines données peuvent subsister.",
+ "Ctrl+C": "Ctrl+C",
+ "Ctrl+V": "Ctrl+V",
+ "Copy failed. Copy the selected code manually.": "Échec de la copie. Copie le code sélectionné manuellement.",
  "Save erased. You are starting fresh!": "Sauvegarde effacée. Tu repars à zéro !",
  "Save imported! Habit Stamps and records are updated.": "Sauvegarde importée ! Tes Tampons routine et tes records sont à jour.",
  "SCAN": "SCAN",
@@ -1288,6 +1292,5 @@
  "Opens the App Store.": "Ouvre l'App Store.",
  "Opens the Microsoft Store.": "Ouvre le Microsoft Store.",
  "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ Code collé. Appuie sur Appliquer le Code synchro pour l'utiliser.",
- "Could not copy. The code is selected, so you can copy it yourself.": "Impossible de copier. Le code est sélectionné, tu peux le copier toi-même.",
  "This week": "Cette semaine"
 }

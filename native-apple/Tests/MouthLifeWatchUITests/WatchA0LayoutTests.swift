@@ -418,6 +418,64 @@ final class WatchA0LayoutTests: XCTestCase {
 
     // MARK: - Captures for looking at
 
+    func testRinseCurrentAndTimedConstellation() throws {
+        let active = ritual(at: 182, includeRinse: true)
+        let drain = ritual(at: 223, includeRinse: true)
+        var paused = drain
+        _ = paused.setPaused(true)
+        let timed = finished(rinse: true)
+        var marked = active
+        _ = marked.next(now: timed.completedAt!)
+        XCTAssertEqual(timed.rinseOutcome, .timed)
+        XCTAssertEqual(marked.rinseOutcome, .markedDone)
+        for (label, size) in Self.sizes where label == "40mm" || label == "49mm" {
+            for (name, state) in [
+                ("swish", WatchFaceState(ritual: active)),
+                ("drain", WatchFaceState(ritual: drain)),
+                ("still", WatchFaceState(ritual: drain, reduceMotion: true)),
+                ("paused", WatchFaceState(ritual: paused)),
+                ("dim", WatchFaceState(ritual: drain, dimmed: true))
+            ] {
+                let face = WatchActiveFace(state: state, onMore: {})
+                let img = try XCTUnwrap(image(onScreen(face, label, size: size, wholeScreen: false), size: size))
+                save(img, "rinse-\(name)-\(label)")
+            }
+            // Render both outcomes to the same explicit 8-bit sRGB bitmap format. In separate
+            // default snapshots macOS can round the white smile's antialiased edges differently.
+            let scale: CGFloat = 2
+            let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+            let bitmap = try XCTUnwrap(CGContext(
+                data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+                bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            bitmap.scaleBy(x: scale, y: scale)
+            func renderDone(_ ritual: WatchRitual, dimmed: Bool) throws -> CGImage {
+                let state = WatchFaceState(ritual: ritual, dimmed: dimmed)
+                let view = WatchDoneFace(state: state, onClose: {}, scrollable: false)
+                let face = onScreen(view, label, size: size, wholeScreen: true)
+                    .frame(width: size.width, height: size.height)
+                    .environment(\.colorScheme, .dark)
+                    .environment(\.dynamicTypeSize, .large)
+                let renderer = ImageRenderer(content: face)
+                renderer.scale = scale
+                bitmap.clear(CGRect(origin: .zero, size: size))
+                bitmap.saveGState()
+                renderer.render(rasterizationScale: scale) { _, draw in draw(bitmap) }
+                bitmap.restoreGState()
+                return try XCTUnwrap(bitmap.makeImage())
+            }
+            let result = try renderDone(timed, dimmed: false)
+            save(result, "rinse-finish-\(label)")
+            // Same words and smile. Only the timed bright face gets the constellation.
+            let ordinary = try renderDone(marked, dimmed: false)
+            XCTAssertTrue(pixels(result).bytes != pixels(ordinary).bytes)
+            let dimTimed = try renderDone(timed, dimmed: true)
+            let dimMarked = try renderDone(marked, dimmed: true)
+            XCTAssertTrue(pixels(dimTimed).bytes == pixels(dimMarked).bytes)
+        }
+    }
+
     func testCaptureA0Faces() throws {
         let full = WatchBrushAck(sessionId: "x", ionsAwarded: 100, stampAwarded: true, fullReward: true)
         let starOnly = WatchBrushAck(sessionId: "x", ionsAwarded: 0, stampAwarded: true, fullReward: true)

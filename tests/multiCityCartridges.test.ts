@@ -4,6 +4,11 @@ import { HOST_CITIES, getHistoryNoteById } from '../src/config/hostsAndHistory';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import {
+  ActiveStageGuard,
+  completeGuardedStageMission,
+  consumeGuardedStageBeacon,
+} from '../src/engine/persistence/activeStageGuard';
+import {
   buildAlleyWalls,
   buildGumWalls,
   circleIntersectsAABB,
@@ -699,5 +704,187 @@ describe('World 5 - Quorum Dome (1973 Skylab & 1978 EPS Biofilm Armor)', () => {
     session.step(1 / 60, IDLE);
     expect(won).toBe(true);
     expect(saveSys.getSave().unlockedHistoryNotes).toContain('1973_skylab_orbit');
+  });
+});
+
+describe('Sprint 14: active Dive, beacon and Pulp Rescue guards across cross-tab erase', () => {
+  const memoryStore = () => {
+    const data = new Map<string, string>();
+    return {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    };
+  };
+  const BREAKDOWN = {
+    restorationPts: 500,
+    techniquePts: 300,
+    ecologyPts: 200,
+    parTimePts: 200,
+    totalScore: 1200,
+    grade: 'S' as const,
+    cleanlinessPct: 100,
+    sitesRestored: 1,
+    sitesTotal: 1,
+    ionsEarned: 50,
+    elapsedSec: 12,
+  };
+
+  it.each([false, true])('blocks stale beacon debit, Arcade clear and history notes after erase (fromErased=%s)', (fromErased) => {
+    const store = memoryStore();
+    const owner = new SaveSystem(new EventBus(), store);
+    owner.load(1000);
+    if (fromErased) owner.eraseSaveAndKeptCopies(1500);
+    owner.getSave().pendingSupplyBeacons = 1;
+    owner.save(owner.getSave(), 2000);
+
+    const bus = new EventBus();
+    const tabB = new SaveSystem(bus, store);
+    tabB.load(2000);
+    const guard = new ActiveStageGuard();
+    const token = guard.begin(tabB, 2000);
+
+    // Tab A erases and grants 2 fresh beacons on the new save.
+    const fresh = owner.eraseSaveAndKeptCopies(3000);
+    fresh.pendingSupplyBeacons = 2;
+    owner.save(fresh, 3001);
+
+    expect(consumeGuardedStageBeacon(guard, tabB, 3500)).toBe(false);
+    expect(
+      completeGuardedStageMission(
+        {
+          token,
+          guard,
+          saveSys: tabB,
+          mode: 'ARCADE',
+          worldId: 'world_1',
+          won: true,
+          breakdown: BREAKDOWN,
+          historyNoteIds: plaqueCityCartridge.historyNoteIds,
+          nowMs: 3600,
+        },
+        ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']
+      )
+    ).toBeNull();
+
+    const stored = new SaveSystem(new EventBus(), store).load(4000);
+    expect(stored.localEraseId).toBe(fresh.localEraseId);
+    expect(stored.pendingSupplyBeacons).toBe(2);
+    expect(stored.totalBrushStamps).toBe(0);
+    expect(stored.fluorideIons).toBe(0);
+    expect(stored.worlds.world_1.completed).toBe(false);
+    expect(stored.unlockedHistoryNotes).toEqual(fresh.unlockedHistoryNotes);
+  });
+
+  it('blocks stale Pulp Rescue ions and companion mutation after erase', () => {
+    const store = memoryStore();
+    const owner = new SaveSystem(new EventBus(), store);
+    owner.load(1000);
+    const bus = new EventBus();
+    const tabB = new SaveSystem(bus, store);
+    tabB.load(1000);
+    const guard = new ActiveStageGuard();
+    const token = guard.begin(tabB, 1000);
+
+    const fresh = owner.eraseSaveAndKeptCopies(2000);
+    fresh.companion.pulpIntegrity = 40;
+    owner.save(fresh, 2001);
+
+    expect(
+      completeGuardedStageMission(
+        {
+          token,
+          guard,
+          saveSys: tabB,
+          mode: 'PULP_RESCUE',
+          worldId: 'pulp_rescue',
+          won: true,
+          breakdown: BREAKDOWN,
+          historyNoteIds: [],
+          nowMs: 2500,
+        },
+        ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']
+      )
+    ).toBeNull();
+
+    const stored = new SaveSystem(new EventBus(), store).load(3000);
+    expect(stored.localEraseId).toBe(fresh.localEraseId);
+    expect(stored.fluorideIons).toBe(0);
+    expect(stored.companion.pulpIntegrity).toBe(40);
+  });
+
+  it('records one eligible clear on a fresh Dive and preserves an unrelated same-identity Profile edit', () => {
+    const store = memoryStore();
+    const owner = new SaveSystem(new EventBus(), store);
+    owner.load(1000);
+    const bus = new EventBus();
+    const tabB = new SaveSystem(bus, store);
+    tabB.load(1000);
+    const guard = new ActiveStageGuard();
+    const token = guard.begin(tabB, 1000);
+
+    owner.getSave().playerProfile.displayName = 'SamePlayer';
+    owner.save(owner.getSave(), 1500);
+
+    const outcome = completeGuardedStageMission(
+      {
+        token,
+        guard,
+        saveSys: tabB,
+        mode: 'ARCADE',
+        worldId: 'world_1',
+        won: true,
+        breakdown: BREAKDOWN,
+        historyNoteIds: plaqueCityCartridge.historyNoteIds,
+        nowMs: 2000,
+      },
+      ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']
+    );
+    expect(outcome).not.toBeNull();
+    const stored = new SaveSystem(new EventBus(), store).load(2500);
+    expect(stored.playerProfile.displayName).toBe('SamePlayer');
+    expect(stored.worlds.world_1.completed).toBe(true);
+    expect(stored.totalBrushStamps).toBe(1);
+    expect(stored.fluorideIons).toBe(50);
+  });
+
+  it('rejects a stale launch token after remount or cross-tab erase (protects Report launches and late completions)', () => {
+    const store = memoryStore();
+    const owner = new SaveSystem(new EventBus(), store);
+    owner.load(1000);
+    const bus = new EventBus();
+    const tabB = new SaveSystem(bus, store);
+    tabB.load(1000);
+    const guard = new ActiveStageGuard();
+    const oldToken = guard.begin(tabB, 1000);
+
+    // Remounting mints a new token, invalidating the old launch token even on the same lineage.
+    const nextToken = guard.begin(tabB, 1200);
+    expect(guard.matchesToken(oldToken, tabB, 1200)).toBe(false);
+    expect(guard.matchesToken(nextToken, tabB, 1200)).toBe(true);
+    expect(
+      completeGuardedStageMission(
+        {
+          token: oldToken,
+          guard,
+          saveSys: tabB,
+          mode: 'ARCADE',
+          worldId: 'world_1',
+          won: true,
+          breakdown: BREAKDOWN,
+          historyNoteIds: plaqueCityCartridge.historyNoteIds,
+          nowMs: 1300,
+        },
+        ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']
+      )
+    ).toBeNull();
+
+    // After a cross-tab erase, the current Report token is also rejected before launching or completing.
+    const fresh = owner.eraseSaveAndKeptCopies(2000);
+    expect(guard.matchesToken(nextToken, tabB, 2100)).toBe(false);
+    const stored = new SaveSystem(new EventBus(), store).load(2200);
+    expect(stored.localEraseId).toBe(fresh.localEraseId);
+    expect(stored.worlds.world_1.completed).toBe(false);
+    expect(stored.worlds.world_2.completed).toBe(false);
   });
 });

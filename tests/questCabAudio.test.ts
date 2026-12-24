@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AUDIO_PREFS_KEY, loadAudioPrefs, saveAudioPrefs, type AudioPrefs } from '../src/engine/audio/musicTheory';
@@ -629,5 +631,14 @@ describe('G4.1 Real SoundEngine integration: live-run gate, hidden-doc XR, real 
       fireRinseRequested: false,
       fireDiscloseRequested: false,
     });
+  });
+
+  it('Sprint 06: main.ts guards cityWon cue and victory haptics behind run.report.won', () => {
+    const mainSrc = readFileSync(join(process.cwd(), 'src/quest/main.ts'), 'utf8');
+    const idx = mainSrc.indexOf("city.bus.on('mission:complete'");
+    expect(idx).toBeGreaterThan(0);
+    const block = mainSrc.slice(idx, idx + 450);
+    expect(block).toContain('if (run.report.won)');
+    expect(block.indexOf('if (run.report.won)')).toBeLessThan(block.indexOf("cabAudio.playMomentCue('cityWon')"));
   });
 });

@@ -185,9 +185,68 @@ self.addEventListener('activate', (event) => {
 });
 
 // The page sends the hashed bundle URLs it loaded; cache them so the first visit already works offline.
+const inFlightAssets = new Map();
+
+function fetchAssetOnce(cache, url) {
+  return cache.match(url, MATCH).then((hit) => {
+    if (hit) return hit;
+    const existing = inFlightAssets.get(url);
+    if (existing) return existing.then((res) => res && res.clone());
+    const task = fetch(url)
+      .then((res) => {
+        if (!res || res.status !== 200) return res;
+        return cache
+          .put(url, res.clone())
+          .catch(() => undefined)
+          .then(() => res);
+      })
+      .finally(() => {
+        inFlightAssets.delete(url);
+      });
+    inFlightAssets.set(url, task);
+    return task.then((res) => res && res.clone());
+  });
+}
+
+function shellReadyForWarm(cache) {
+  const key = './index.html';
+  return cache.match(key, MATCH).then((hit) => hit || cache.match('./', MATCH)).then((pageRes) => {
+    if (!pageRes) return false;
+    const pageUrl = new URL(key, self.location.href).href;
+    return pageRes.clone().text().then((html) => bundlesAreStored(cache, html, pageUrl, false));
+  }).catch(() => false);
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data;
-  if (!data || data.type !== 'precache' || !Array.isArray(data.urls)) return;
+  if (!data || !Array.isArray(data.urls)) return;
+  if (data.type === 'warm-models') {
+    const modelUrls = data.urls.filter(
+      (u) =>
+        typeof u === 'string' &&
+        u.startsWith(self.location.origin) &&
+        u.includes('/assets/') &&
+        /\.(?:mlp|webp)$/i.test(u.split('?')[0])
+    );
+    if (modelUrls.length === 0) return;
+    event.waitUntil(
+      caches
+        .open(CACHE_NAME)
+        .then((cache) =>
+          shellReadyForWarm(cache).then((ready) => {
+            if (!ready) return undefined;
+            // Serialize missing fetches so partial successes are kept and retries skip cached files.
+            return modelUrls.slice(0, 16).reduce(
+              (chain, u) => chain.then(() => fetchAssetOnce(cache, u).catch(() => undefined)),
+              Promise.resolve()
+            );
+          })
+        )
+        .catch(() => undefined)
+    );
+    return;
+  }
+  if (data.type !== 'precache') return;
   const urls = data.urls.filter(
     (u) => typeof u === 'string' && u.startsWith(self.location.origin) && u.includes('/assets/')
   );
@@ -227,6 +286,8 @@ self.addEventListener('fetch', (event) => {
         .catch(() => undefined)
         .then((cached) => {
           if (cached) return cached;
+          const shared = inFlightAssets.get(url.href);
+          if (shared) return shared.then((res) => (res ? res.clone() : fetch(req))).catch(() => fetch(req));
           return fetch(req).then((res) => {
             if (res && res.status === 200) {
               storeLater(event, req, res.clone());

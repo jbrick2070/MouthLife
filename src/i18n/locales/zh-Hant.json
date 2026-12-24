@@ -958,6 +958,10 @@
  "Saliva Stasis": "唾液守護",
  "Sanctuary": "聖殿",
  "Save brushes to Apple Health?": "要將刷牙紀錄儲存到 Apple「健康」嗎？",
+ "Could not confirm erase. Some data may remain.": "無法確認是否已清除。部分資料可能仍然存在。",
+ "Ctrl+C": "Ctrl+C",
+ "Ctrl+V": "Ctrl+V",
+ "Copy failed. Copy the selected code manually.": "複製失敗。請手動複製所選的代碼。",
  "Save erased. You are starting fresh!": "存檔已清除，重新開始吧！",
  "Save imported! Habit Stamps and records are updated.": "存檔已匯入！習慣印章和紀錄已更新。",
  "Saves each brush to Apple Health.": "每次刷牙都會儲存到 Apple「健康」。",
@@ -1288,6 +1292,5 @@
  "Update": "更新",
  "Opens the App Store.": "將開啟 App Store。",
  "Opens the Microsoft Store.": "將開啟 Microsoft Store。",
- "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ 已貼上代碼。點一下「套用同步碼」即可使用。",
- "Could not copy. The code is selected, so you can copy it yourself.": "無法複製。代碼已選取，你可以自行複製。"
+ "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ 已貼上代碼。點一下「套用同步碼」即可使用。"
 }

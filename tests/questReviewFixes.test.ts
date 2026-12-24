@@ -458,7 +458,13 @@ function block(from: string, to: string): string {
 describe('review fixes 8, 9 and 11: the launch page (main.ts is checked as text, as it only runs in a browser)', () => {
 
   it('8: erasing the save clears a remembered Acid Rush write failure and shows the notice again', () => {
-    const erase = block('  erase: () => {', '  onLabelChanged: () => {');
+    const local = block('  erase: () => {', '  onLabelChanged: () => {');
+    const remote = block('function checkForRemoteErase(): void {', '\n}');
+    const remount = block('function remountAfterErase(): void {', '\n}');
+    expect(local).toContain('remountAfterErase();');
+    expect(remote).toContain('remountAfterErase();');
+    // Follow the shared helper at its call site so ordering is checked across the whole erase flow.
+    const erase = local.replace('remountAfterErase();', remount);
     expect(erase).toContain('enteredVrOnce = false;');
     expect(erase).toContain('intentionallyStartedCity = false;');
     expect(erase).toContain('rushSaveWriteFailed = false;');

@@ -838,6 +838,10 @@
  "Sanctuary": "Zuflucht",
  "Sync Code": "Sync-Code",
  "Save brushes to Apple Health?": "Zähneputzen in Apple Health speichern?",
+ "Could not confirm erase. Some data may remain.": "Löschen nicht bestätigt. Einige Daten könnten noch vorhanden sein.",
+ "Ctrl+C": "Ctrl+C",
+ "Ctrl+V": "Ctrl+V",
+ "Copy failed. Copy the selected code manually.": "Kopieren fehlgeschlagen. Kopiere den markierten Code von Hand.",
  "Save erased. You are starting fresh!": "Spielstand gelöscht. Du fängst ganz von vorn an!",
  "Save imported! Habit Stamps and records are updated.": "Spielstand importiert! Routine-Stempel und Rekorde sind aktualisiert.",
  "SCAN": "SCAN",
@@ -1288,6 +1292,5 @@
  "Opens the App Store.": "Öffnet den App Store.",
  "Opens the Microsoft Store.": "Öffnet den Microsoft Store.",
  "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ Code eingefügt. Tippe auf „Sync-Code anwenden“, um ihn zu nutzen.",
- "Could not copy. The code is selected, so you can copy it yourself.": "Kopieren nicht möglich. Der Code ist markiert, also kannst du ihn selbst kopieren.",
  "This week": "Diese Woche"
 }

@@ -76,6 +76,7 @@ public struct WayfinderInput: Equatable, Sendable {
     public var crystals: [SucroseCrystalEntity]
     public var domes: [EpsDomeDef]
     public var domesRemaining: Bool
+    public var activeDomeMask: UInt64?
     public var scanActive: Bool
     public var probe: Vec2
 
@@ -85,6 +86,7 @@ public struct WayfinderInput: Equatable, Sendable {
         crystals: [SucroseCrystalEntity],
         domes: [EpsDomeDef],
         domesRemaining: Bool,
+        activeDomeMask: UInt64? = nil,
         scanActive: Bool,
         probe: Vec2
     ) {
@@ -93,6 +95,7 @@ public struct WayfinderInput: Equatable, Sendable {
         self.crystals = crystals
         self.domes = domes
         self.domesRemaining = domesRemaining
+        self.activeDomeMask = activeDomeMask
         self.scanActive = scanActive
         self.probe = probe
     }
@@ -120,7 +123,10 @@ public func selectWayfinderTargets(_ inp: WayfinderInput, maxSlots: Int) -> [Way
             out.append(WayfinderTarget(x: c.pos.x, z: c.pos.z, kind: .crystal, label: "Crystal"))
         }
         if inp.domesRemaining {
-            for d in inp.domes {
+            for (di, d) in inp.domes.enumerated() {
+                if let mask = inp.activeDomeMask, di < 64, (mask & (UInt64(1) << di)) == 0 {
+                    continue
+                }
                 out.append(WayfinderTarget(x: d.cx, z: d.cz, kind: .dome, label: "Slime Dome"))
             }
         }
@@ -153,6 +159,7 @@ public func computeWayfinder(for session: WorldSession) -> WayfinderArrow? {
         crystals: session.sucroseCrystals,
         domes: session.cartridge.epsDomes ?? [],
         domesRemaining: domesRem,
+        activeDomeMask: session.grid.activeEpsDomeMask,
         scanActive: scanActive,
         probe: session.probePos
     )
@@ -274,7 +281,10 @@ public func computeWayfinder(snapshot: SessionSnapshot, cartridge: WorldCartridg
             offer(crystal.pos.x, crystal.pos.z, .crystal, "Crystal")
         }
         if snapshot.epsArmorRemainingRatio > 0 {
-            for dome in cartridge.epsDomes ?? [] {
+            for (di, dome) in (cartridge.epsDomes ?? []).enumerated() {
+                if let mask = snapshot.activeEpsDomeMask, di < 64, (mask & (UInt64(1) << di)) == 0 {
+                    continue
+                }
                 offer(dome.cx, dome.cz, .dome, "Slime Dome")
             }
         }

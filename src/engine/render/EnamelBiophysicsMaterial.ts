@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
 import { ORAL_LIGHTING_GLSL, createSunUniforms } from './OralLighting';
+import { RINSE_SURGE_GLSL } from './rinseSurge';
 import { pickAcidWashTint, pickEpsDomeTint, pickSulcusTint } from './landmarkContrast';
 import type { BChannelMode, WorldVisualPalette } from '../types';
 
@@ -30,6 +32,7 @@ const VERTEX_SHADER = /* glsl */ `
 
 const FRAGMENT_SHADER = /* glsl */ `
   ${ORAL_LIGHTING_GLSL}
+  ${RINSE_SURGE_GLSL}
   uniform sampler2D uSurfaceTex;
   uniform vec2 uWorldSize;
   uniform float uTime;
@@ -50,6 +53,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uRinseRadius;
   uniform float uRinseStrength;
   uniform bool uBufferedRinse;
+  uniform vec3 uRinseCab; // forward xz and metres per unit at the pour, zero outside the cab
 
   // District seal: box = (minX, minZ, maxX, maxZ); age = seconds since sealed (<0 = open).
   uniform vec4 uDistrictBox[4];
@@ -61,12 +65,16 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform float uGlobalSmoothnessOverride;
   uniform float uGlobalFluorideGlow;
   uniform float uAcidStress;
+  uniform bool uBrushAlong;
+  uniform bool uHomeEnamel;
   uniform int uActiveQuadrant;
   // Opposite-jaw dimming in Brush-Along (1.0 = full clarity, ~0.38 = soft context ghost)
   uniform float uJawDim;
   // Tapped / inspected Companion crown (0..13), or < 0 for none; uHighlightPulse eases 0..1
   uniform float uHighlightedTooth;
   uniform float uHighlightPulse;
+  // Centre in drawing-buffer pixels, lean sign, pixels per design point.
+  uniform vec4 uFlossCue;
 
   // Recently-scrubbed bubbling foam trail samples: (x, z, birthTime, strength)
   uniform vec4 uFoam[12];
@@ -253,6 +261,18 @@ const FRAGMENT_SHADER = /* glsl */ `
       cleanEnamel += vec3(0.08, 0.40, 0.36) * fluorideSeal * (0.40 + 0.65 * fresnel) * (0.72 + 0.28 * hexShimmer) * (mouth ? 0.35 : 1.0);
     }
 
+    // At brushing distance, retain shade between crowns and leave headroom for wet highlights.
+    if (uBrushAlong || uHomeEnamel) {
+      float face = smoothstep(0.10, 0.84, NdotV);
+      float pearl = dot(cleanEnamel, vec3(0.30, 0.50, 0.20));
+      // The front-facing Home light needs darker sides and room for the cool wet sheen.
+      if (uHomeEnamel) {
+        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.64) * (0.32 + 0.44 * face);
+      } else {
+        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.55) * (0.39 + 0.42 * face);
+      }
+    }
+
     // Plaque & mature biofilm albedo: clearer local contrast between thin pellicle and thick fissure/margin biofilm
     vec3 slimeAlbedo = mix(uPellicleColor, uBiofilmColor * 0.84, matureBiofilm);
     slimeAlbedo *= (0.78 + 0.34 * microTex);
@@ -326,9 +346,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (uRinseWash.x > 0.001) {
       float washWave = 0.5 + 0.5 * sin(vWorldPos.x * 0.55 - uMotionTime * 2.6 + vWorldPos.y * 1.4);
       float washBody = smoothstep(0.25, 0.85, washWave) * (1.0 - uRinseWash.z * 0.7);
-      baseColor = mix(baseColor, vec3(0.62, 0.36, 0.95), uRinseWash.x * 0.42 * washBody);
-      float sealShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 4.0 + vWorldPos.y * 6.0 + uMotionTime * 3.0);
-      baseColor += vec3(0.95, 0.78, 0.30) * uRinseWash.z * sealShimmer * 0.16 * uRinseWash.x;
+      baseColor = mix(baseColor, vec3(0.62, 0.36, 0.95), uRinseWash.x * (0.16 + 0.38 * fresnel) * washBody);
+      float sealShimmer = 0.5 + 0.5 * sin(vWorldPos.x * 1.9 + vWorldPos.y * 0.9 + uMotionTime * 2.2);
+      baseColor += vec3(0.95, 0.78, 0.30) * uRinseWash.z * sealShimmer * (0.035 + 0.18 * fresnel) * uRinseWash.x;
     }
 
     // Companion acid stress visual warning when shields are eroded
@@ -445,6 +465,21 @@ const FRAGMENT_SHADER = /* glsl */ `
         float echo = 1.0 - smoothstep(0.14, 0.56, abs(distR - echoRadius));
         baseColor += vec3(0.68, 0.93, 1.0) * echo * smoothstep(0.0, 1.1, echoRadius) * uRinseStrength;
       }
+      // Leave the crest, buffer echo and elevated walls readable. Under Reduce Motion
+      // the motion clock stays at zero and the water and stars only cross-fade.
+      vec2 offset = vWorldPos.xz - uRinseOrigin;
+      vec2 pool = offset / 4.5;
+      if (uRinseCab.z > 0.0) {
+        // Two small eddies flank the cab, clear of the centre console.
+        float side = abs(dot(offset, vec2(-uRinseCab.y, uRinseCab.x)));
+        float ahead = dot(offset, uRinseCab.xy);
+        pool = (vec2(side, ahead)*uRinseCab.z - vec2(1.74, 2.12)) * vec2(1.12, .91);
+      }
+      if (dot(pool, pool) < 1.0 && N.y > .25) {
+        float age = 1.0 - uRinseStrength / ${RINSE_WAVE_DURATION_SEC.toFixed(4)};
+        vec4 splash = rinseSurge(pool, age, uMotionTime <= 0.0);
+        baseColor = mix(baseColor, splash.rgb, splash.a * smoothstep(.25, .74, N.y));
+      }
     }
 
     // District Seal: a mint sweep crosses the district, then a steady 24k gold crown boundary stays. On the
@@ -482,25 +517,52 @@ const FRAGMENT_SHADER = /* glsl */ `
       baseColor += vec3(1.0, 0.84, 0.28) * (core * 1.1 + bevel * 0.45) * sealFlare;
     }
 
+    // Both jaws share tooth numbers. Only the working jaw gets the coach's mint and gold rim.
+    bool selectedCrown = (!uBrushAlong || uJawDim >= 0.999) && uHighlightedTooth > -0.5
+                      && vToothId > 0.5 && abs(vToothId - 1.0 - uHighlightedTooth) < 0.5;
+
     // 2-Minute Sink Brush-Along Quadrant Coaching Highlight (encoded in vVertColor.g: 0.1, 0.3, 0.5, 0.7)
     if (uActiveQuadrant >= 0) {
       int vertQuad = int(floor(vVertColor.g * 4.0 + 0.01));
-      if (vertQuad == uActiveQuadrant) {
+      // Floss can be on the right wall of the gap between the two front teeth.
+      if (vertQuad == uActiveQuadrant || (uBrushAlong && selectedCrown)) {
         float coachPulse = 0.55 + 0.45 * sin(uMotionTime * 5.0);
-        baseColor += vec3(0.10, 0.68, 0.75) * (0.18 + 0.18 * coachPulse) * (mouth ? 0.45 : 1.0);
+        // Brush-Along has its own exposure. Apply the regular mouth attenuation only outside it.
+        vec3 cue = uBrushAlong ? vec3(0.10, 0.34, 0.40) : vec3(0.10, 0.68, 0.75) * (mouth ? 0.45 : 1.0);
+        baseColor += cue * (0.18 + 0.18 * coachPulse);
       } else {
         baseColor *= mouth ? vec3(0.66, 0.70, 0.76) : vec3(0.76);
       }
     }
 
-    // Tapped / inspected Companion crown: soft pearlescent mint-gold rim light
-    if (uHighlightedTooth > -0.5 && vToothId > 0.5 && abs(vToothId - 1.0 - uHighlightedTooth) < 0.5) {
+    // Roll the brightest channel smoothly toward white, keeping the coach tint and the
+    // glints distinct. Apply before dimming the opposite jaw so both use the same exposure.
+    if (uBrushAlong || uHomeEnamel) {
+      float peak = max(baseColor.r, max(baseColor.g, baseColor.b));
+      float excess = max(0.0, peak - 0.76);
+      float mapped = 0.76 + 0.24 * excess / (0.24 + excess);
+      baseColor *= mapped / max(0.76, peak);
+    }
+
+    if (selectedCrown) {
       // Tint the entire crown, then add a bright gold grazing-angle rim.
       float rim = pow(1.0 - NdotV, 1.65);
       vec3 mint = vec3(0.12, 0.84, 0.56);
       vec3 gold = vec3(1.0, 0.81, 0.29);
       vec3 selected = mix(mint, gold, smoothstep(0.07, 0.68, rim));
       baseColor = mix(baseColor, selected, uHighlightPulse * (0.59 + 0.36 * rim));
+      if (uBrushAlong && abs(uFlossCue.z) > 0.5) {
+        // An arrow drawn only on the active crown. The strand and handle stay in front of it.
+        vec2 p = (gl_FragCoord.xy - uFlossCue.xy) / uFlossCue.w;
+        p = vec2(p.x * uFlossCue.z, abs(p.y));
+        vec2 tip = p - vec2(9.0, 0.0);
+        float h = clamp((tip.y-tip.x)*.5, 0.0, 8.0);
+        float head = length(tip - vec2(-h, h));
+        float shaft = length(vec2(p.x - clamp(p.x, -10.0, 9.0), p.y));
+        float line = min(head, shaft);
+        baseColor = mix(baseColor, vec3(.018, .105, .17), 1.0 - smoothstep(2.7, 3.65, line));
+        baseColor = mix(baseColor, vec3(1.0, .925, .64), 1.0 - smoothstep(1.1, 2.0, line));
+      }
     }
 
     if (uJawDim < 0.999) {
@@ -565,16 +627,20 @@ export class EnamelBiophysicsMaterial {
         uRinseRadius: { value: 0 },
         uRinseStrength: { value: 0 },
         uBufferedRinse: { value: false },
+        uRinseCab: { value: new THREE.Vector3() },
         uDistrictBox: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) },
         uSealAge: { value: [-1, -1, -1, -1] },
         uStageLook: { value: 0 },
         uGlobalSmoothnessOverride: { value: -1 },
         uGlobalFluorideGlow: { value: 0 },
         uAcidStress: { value: 0 },
+        uBrushAlong: { value: false },
+        uHomeEnamel: { value: false },
         uActiveQuadrant: { value: -1 },
         uJawDim: { value: 1.0 },
         uHighlightedTooth: { value: -1 },
         uHighlightPulse: { value: 0 },
+        uFlossCue: { value: new THREE.Vector4(0, 0, 0, 1) },
         uFoam: { value: Array.from({ length: 12 }, () => new THREE.Vector4(0, 0, -99, 0)) },
         uContactShadows: { value: Array.from({ length: 16 }, () => new THREE.Vector4(0, 0, 0, 0)) },
         uRinseWash: { value: new THREE.Vector3(0, 0, 0) },
@@ -622,6 +688,11 @@ export class EnamelBiophysicsMaterial {
     const u = this.material.uniforms;
     u.uHighlightedTooth.value = index === null ? -1 : index;
     u.uHighlightPulse.value = index === null ? 0 : Math.max(0, Math.min(1, pulse01));
+  }
+
+  /** A sign of zero disables the cue on both jaws. */
+  setFlossCue(x: number, y: number, sign: number, scale: number): void {
+    this.material.uniforms.uFlossCue.value.set(x, y, sign, scale);
   }
 
   private buildDataTexture(
@@ -689,9 +760,13 @@ export class EnamelBiophysicsMaterial {
     smoothness01?: number;
     fluorideGlow01?: number;
     acidStress01?: number;
+    brushAlong?: boolean;
+    home?: boolean;
     activeQuadrant?: number;
   }): void {
     const u = this.material.uniforms;
+    u.uBrushAlong.value = params.active && !!params.brushAlong;
+    u.uHomeEnamel.value = params.active && !!params.home && !params.brushAlong;
     if (params.active !== this.companionPaletteActive) {
       this.companionPaletteActive = params.active;
       const pal = params.active

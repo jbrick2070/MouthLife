@@ -714,6 +714,17 @@ export class QuestStage {
       heading: () => this.lastSeatHeading,
     });
     owned.push({ dispose: unwire });
+    // Capture the heading once at the pour. Both side waves stay on the road
+    // even as the pilot turns or steers. The table uses the original centre.
+    const rinseCab = enamel.material.uniforms.uRinseCab.value as THREE.Vector3;
+    const releaseRinse = bus.on('rinse:surged', () => {
+      if (this.cabView) {
+        rinseCab.set(Math.cos(this.lastSeatHeading), Math.sin(this.lastSeatHeading), this.lastMetresPerUnit);
+      } else {
+        rinseCab.set(0, 0, 0);
+      }
+    });
+    owned.push({ dispose: releaseRinse });
     const city: MountedCity = {
       cartridge,
       bus,

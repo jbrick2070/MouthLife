@@ -235,7 +235,10 @@ export class VrCoach {
     step: null,
   };
 
-  constructor(private readonly storage: StorageLike | null = null) {
+  constructor(
+    private readonly storage: StorageLike | null = null,
+    private readonly canPersist: () => boolean = () => true,
+  ) {
     this.done = loadCoachDone(storage);
   }
 
@@ -302,7 +305,7 @@ export class VrCoach {
   private markDone(): void {
     this.active = false;
     this.done = true;
-    saveCoachDone(true, this.storage);
+    if (this.canPersist()) saveCoachDone(true, this.storage);
   }
 }
 

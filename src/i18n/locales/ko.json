@@ -838,6 +838,10 @@
  "Sanctuary": "안식처",
  "Sync Code": "연동 코드",
  "Save brushes to Apple Health?": "양치 기록을 Apple 건강 앱에 저장할까요?",
+ "Could not confirm erase. Some data may remain.": "삭제를 확인할 수 없습니다. 일부 데이터가 남아 있을 수 있습니다.",
+ "Ctrl+C": "Ctrl+C",
+ "Ctrl+V": "Ctrl+V",
+ "Copy failed. Copy the selected code manually.": "복사하지 못했습니다. 선택한 코드를 직접 복사해 주세요.",
  "Save erased. You are starting fresh!": "저장 기록을 지웠어요. 새로 시작해요!",
  "Save imported! Habit Stamps and records are updated.": "저장 데이터를 불러왔어요! 습관 도장과 기록이 업데이트됐어요.",
  "SCAN": "스캔",
@@ -1288,6 +1292,5 @@
  "Opens the App Store.": "App Store를 열어요.",
  "Opens the Microsoft Store.": "Microsoft Store를 열어요.",
  "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ 코드를 붙여넣었어요. 사용하려면 연동 코드 적용을 눌러 주세요.",
- "Could not copy. The code is selected, so you can copy it yourself.": "복사하지 못했어요. 코드가 선택되어 있으니 직접 복사해 주세요.",
  "This week": "이번 주"
 }

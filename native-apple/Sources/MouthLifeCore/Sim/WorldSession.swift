@@ -151,6 +151,7 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var stephanSipCountdownSec: Double
     public var maxGumIrritation: Float
     public var epsArmorRemainingRatio: Double
+    public var activeEpsDomeMask: UInt64? = nil
     public var nearestZipMouth: ZipMouthHint?
     /// Film cells cleaned since the stage began (it only grows). The brush sound takes the
     /// difference between two snapshots, so it never depends on events arriving in order.
@@ -788,6 +789,7 @@ public final class WorldSession {
             stephanSipCountdownSec: stephanSipCountdown,
             maxGumIrritation: chemistry.maxGumIrritation,
             epsArmorRemainingRatio: grid.epsArmorRemainingRatio,
+            activeEpsDomeMask: grid.activeEpsDomeMask,
             nearestZipMouth: nearestZipMouthHint,
             cellsCleanedTotal: cellsCleanedTotal
         )

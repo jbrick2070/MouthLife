@@ -123,6 +123,40 @@ describe('the prewarm', () => {
     expect(textureReady(empty)).toBe(false);
   });
 
+  it('reports compile and upload phase timings and skips them when stale', async () => {
+    const phases: string[] = [];
+    const scene = new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(), new THREE.MeshBasicMaterial({ map: dataTexture() })));
+    const r = fakeRenderer();
+    const res = await prewarm({
+      renderer: r,
+      scene,
+      camera: new THREE.PerspectiveCamera(),
+      current: () => true,
+      onPhase: (phase, ms) => {
+        expect(ms).toBeGreaterThanOrEqual(0);
+        phases.push(phase);
+      },
+    });
+    expect(res).toBe('done');
+    expect(phases).toEqual(['compile', 'uploads']);
+
+    const stalePhases: string[] = [];
+    let live = true;
+    const r2 = fakeRenderer(() => {
+      live = false;
+    });
+    const res2 = await prewarm({
+      renderer: r2,
+      scene,
+      camera: new THREE.PerspectiveCamera(),
+      current: () => live,
+      onPhase: (phase) => stalePhases.push(phase),
+    });
+    expect(res2).toBe('stale');
+    expect(stalePhases).toEqual([]);
+  });
+
   it('finds textures in maps, matcaps and shader uniforms, under hidden parents too', () => {
     const root = new THREE.Group();
     const inner = new THREE.Group();

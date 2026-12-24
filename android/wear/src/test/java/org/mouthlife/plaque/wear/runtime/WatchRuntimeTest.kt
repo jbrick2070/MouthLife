@@ -615,4 +615,74 @@ class WatchRuntimeTest {
         assertEquals("6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40", WatchSessionId.of(uuid))
         assertNotNull(WatchSessionId.new())
     }
+
+    @Test
+    fun waitingStageExpiresWithoutForegroundChangeAndClearsArmedChoice() {
+        val rig = Rig().startBrush(rinseOn)
+        // Advance 121s into brushing so the Floss Start card appears.
+        rig.scheduler.advance(121.0)
+        assertTrue(rig.engine().awaitingStart)
+        val stageEnd = rig.engine().stageEndedAt!!
+
+        // Advance 601s with NO cameForward() call: wait-expiry scheduler must finish the ritual once.
+        rig.scheduler.advance(601.0)
+        assertEquals(WatchRitualStage.DONE, rig.engine().stage)
+        assertEquals(1, rig.runtime.outbox.size)
+        assertEquals(stageEnd, rig.runtime.outbox[0].completedAt, 0.001)
+
+        // Repeated taps after expiry add 0 extra records.
+        rig.runtime.handle(FaceAction.TAP_START)
+        rig.runtime.handle(FaceAction.TAP_SKIP)
+        rig.runtime.handle(FaceAction.TAP_SKIP)
+        assertEquals(1, rig.runtime.outbox.size)
+    }
+
+    @Test
+    fun waitingStageExpiresOnSecondSkipTapAtExactDeadline() {
+        val rig = Rig().startBrush(rinseOn)
+        rig.scheduler.advance(121.0)
+        assertTrue(rig.engine().awaitingStart)
+        val stageEnd = rig.engine().stageEndedAt!!
+        val waitLeft = 600.0 - (rig.clock.wallSec() - rig.engine().waitingSince!!)
+        rig.runtime.handle(FaceAction.OPEN_CONTROLS)
+        // Advance just before the scheduler timer fires, then move wall clock to exact deadline.
+        rig.scheduler.advance(waitLeft - 0.5)
+        rig.runtime.handle(FaceAction.TAP_SKIP) // arm Skip at 599.5s
+        assertEquals(WatchArm.SKIP, rig.runtime.armed)
+        rig.clock.wall += 0.5 // exact 600s before the timer callback fires
+        rig.runtime.handle(FaceAction.TAP_SKIP)
+        assertNull(rig.runtime.armed)
+        assertEquals(WatchRitualStage.DONE, rig.engine().stage)
+        assertEquals(1, rig.runtime.outbox.size)
+        assertEquals(stageEnd, rig.runtime.outbox[0].completedAt, 0.001)
+    }
+
+    @Test
+    fun sessionExpiresWaitOnOpenControlsAndTogglePauseAndAcceptsSettings() {
+        val session = org.mouthlife.plaque.wear.session.WatchSession()
+        val t0 = 1_800_000_000.0
+        session.handle(org.mouthlife.plaque.wear.session.WatchSessionEvent.Settings(rinseOn), t0)
+        session.handle(org.mouthlife.plaque.wear.session.WatchSessionEvent.Start(WatchSessionId.new()), t0)
+        var now = t0
+        repeat(242) {
+            now += 0.5
+            session.handle(org.mouthlife.plaque.wear.session.WatchSessionEvent.Tick(0.5), now)
+        }
+        val waitStart = session.engine!!.waitingSince!!
+        val stageEnd = session.engine!!.stageEndedAt!!
+
+        val fx = session.handle(org.mouthlife.plaque.wear.session.WatchSessionEvent.OpenControls, waitStart + 601.0)
+        assertEquals(WatchRitualStage.DONE, session.engine!!.stage)
+        assertFalse(session.showControls)
+        assertEquals(1, session.outbox.size)
+        assertEquals(stageEnd, session.outbox[0].completedAt, 0.001)
+        assertTrue(fx.any { it is org.mouthlife.plaque.wear.session.WatchSessionEffect.SaveOutbox })
+
+        val settingsFx = session.handle(
+            org.mouthlife.plaque.wear.session.WatchSessionEvent.Settings(WatchPhoneSettings(includeRinse = false, revision = 2.0)),
+            waitStart + 602.0
+        )
+        assertEquals(listOf(org.mouthlife.plaque.wear.session.WatchSessionEffect.SaveSettings), settingsFx)
+        assertFalse(session.settings.includeRinse)
+    }
 }

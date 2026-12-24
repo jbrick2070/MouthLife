@@ -69,12 +69,18 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     expect(activity).toContain('skipFully');
   });
 
-  it('keeps native TTS strictly on-device and uses FLAG_KEEP_SCREEN_ON + OnBackPressedCallback', () => {
+  it('keeps native TTS strictly on-device and uses FLAG_KEEP_SCREEN_ON + OnBackPressedCallback(false)', () => {
     const plugin = read('android/app/src/main/java/org/mouthlife/plaque/MouthLifePlugin.java');
     expect(plugin).toContain('isNetworkConnectionRequired()');
     expect(plugin).toContain('KEY_FEATURE_NETWORK_SYNTHESIS, "false"');
     expect(plugin).toContain('FLAG_KEEP_SCREEN_ON');
-    expect(plugin).toContain('OnBackPressedCallback');
+    expect(plugin).toContain('new OnBackPressedCallback(false)');
+
+    const main = read('src/main.ts');
+    const shouldIntercept = main.slice(main.indexOf('const shouldInterceptBack'), main.indexOf('const syncBackIntercept'));
+    expect(shouldIntercept).toContain('isGraphicsFailureCardOpen()');
+    expect(shouldIntercept).toContain('return false');
+    expect(main).toContain('backListenerReady');
   });
 
   it('pauses a running brush on Android Back rather than exiting to Hub', () => {
@@ -119,8 +125,8 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     const hub = read('src/ui/CompanionHubOverlay.ts');
     expect(hub).toContain("const GOOGLE_PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=org.mouthlife.plaque';");
     expect(hub).toMatch(/isNativeAndroid\(\)[\s\S]*?id="btn-rate-app"[\s\S]*?id="btn-share-app"[\s\S]*?id="settings-share-feedback"/);
-    expect(hub).toMatch(/#btn-rate-app[\s\S]*?askGrownUp\(\(\) => \{\s*void openExternalUrl\(GOOGLE_PLAY_STORE_URL\)\.then/);
-    expect(hub).toMatch(/#btn-share-app[\s\S]*?askGrownUp\(\(\) => \{[\s\S]*?shareNativeText\(shareText, 'MouthLife'\)[\s\S]*?Link copied to clipboard!/);
+    expect(hub).toMatch(/#btn-rate-app[\s\S]*?askGrownUp\(\(\) => \{\s*if \(!profileIsCurrent\(\)\) return;\s*void openExternalUrl\(GOOGLE_PLAY_STORE_URL\)\.then/);
+    expect(hub).toMatch(/#btn-share-app[\s\S]*?askGrownUp\(\(\) => \{\s*if \(!profileIsCurrent\(\)\) return;[\s\S]*?shareNativeText\(shareText, 'MouthLife'\)[\s\S]*?Link copied to clipboard!/);
 
     const appGradle = read('android/app/build.gradle');
     expect(appGradle).not.toContain('play:review');

@@ -173,18 +173,27 @@ export function moveNativeAppToBack(): void {
   void getNativeBridge()?.moveTaskToBack().catch(() => {});
 }
 
-export function onNativeBackPressed(listener: () => void): () => void {
+export function onNativeBackPressed(listener: () => void, onReady?: (registered: boolean) => void): () => void {
   const bridge = getNativeBridge();
-  if (!bridge) return () => {};
+  if (!bridge) {
+    onReady?.(false);
+    return () => {};
+  }
   let disposed = false;
   let handle: PluginListenerHandle | null = null;
   void bridge
     .addListener('backPressed', listener)
     .then((h) => {
-      if (disposed) void h.remove();
-      else handle = h;
+      if (disposed) {
+        void h.remove();
+        return;
+      }
+      handle = h;
+      onReady?.(true);
     })
-    .catch(() => {});
+    .catch(() => {
+      if (!disposed) onReady?.(false);
+    });
   return () => {
     disposed = true;
     void handle?.remove();

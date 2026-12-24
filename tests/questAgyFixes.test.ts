@@ -114,8 +114,8 @@ describe('Whole-repo agy VR fixes', () => {
         worldUnitsPerMetre: 1,
         renderOrder: 10,
         rays: [
-          { id: 1, hand: 'right', origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false },
-          { id: 2, hand: 'right', origin: { x: 0, y: 0, z: 0 }, direction: { x: 1, y: 0, z: 0 }, selecting: false },
+          { id: 1, hand: 'right', origin: { x: 0, y: 0, z: 0 }, direction: { x: 0, y: 0, z: -1 }, selecting: false, justSelected: false },
+          { id: 2, hand: 'right', origin: { x: 0, y: 0, z: 0 }, direction: { x: 1, y: 0, z: 0 }, selecting: false, justSelected: false },
         ],
         inspectRay: (ray, out) => {
           if (ray.id === 1) {
@@ -277,7 +277,7 @@ describe('Whole-repo agy VR fixes', () => {
       leadingHand: 'right',
       worldUnitsPerMetre: 1,
       renderOrder: 10,
-      rays: [{ id: 1, hand: 'right', origin: { x: 2, y: 3, z: -4 }, direction: { x: 0, y: 0, z: -1 }, selecting: false }],
+      rays: [{ id: 1, hand: 'right', origin: { x: 2, y: 3, z: -4 }, direction: { x: 0, y: 0, z: -1 }, selecting: false, justSelected: false }],
       inspectRay: (_r, out) => {
         out.distanceWorld = 1.5;
         out.targetScope = 0;
@@ -354,7 +354,7 @@ describe('Whole-repo agy VR fixes', () => {
       leadingHand: 'right',
       worldUnitsPerMetre: 1,
       renderOrder: 10,
-      rays: [{ id: 1, hand: 'right', origin: { x: 3, y: 4, z: -5 }, direction: { x: 0, y: 0, z: -1 }, selecting: false }],
+      rays: [{ id: 1, hand: 'right', origin: { x: 3, y: 4, z: -5 }, direction: { x: 0, y: 0, z: -1 }, selecting: false, justSelected: false }],
       inspectRay: (_r, out) => {
         out.distanceWorld = 2;
         out.targetScope = 0;

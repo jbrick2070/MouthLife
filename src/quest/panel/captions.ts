@@ -10,6 +10,7 @@ import type { TextSizePref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
 import { TUNING } from '../tuning';
 import { placeFacingEye } from './DashPanel';
+import { PANEL } from './WorldPanel';
 import {
   canvasTextMeasure,
   drawFittedText,
@@ -227,6 +228,7 @@ export class CaptionStrip {
   private drawnHighContrast = false;
   private drawnBasePx = 0;
   private placedBelowDeg = -1;
+  private placement: 'cab' | 'table' = 'cab';
   lastFontPx = 0;
 
   constructor(anisotropy = 8) {
@@ -266,12 +268,32 @@ export class CaptionStrip {
     return [this.texture];
   }
 
-  /** Places the strip above the dash using `TUNING.captionBelowDeg`. */
+  /** Places the strip above the dash using `TUNING.captionBelowDeg` (cab view only). */
   syncPlacement(): void {
+    if (this.placement !== 'cab') return;
     const deg = TUNING.captionBelowDeg.value;
     if (deg === this.placedBelowDeg) return;
     this.placedBelowDeg = deg;
     placeFacingEye(this.mesh, CAPTION_STRIP.distance, 0, deg);
+  }
+
+  /** Sprint 06: Mounts the single caption strip above the cab dash. */
+  attachToCab(parent: THREE.Object3D): void {
+    if (this.mesh.parent !== parent) parent.add(this.mesh);
+    this.placement = 'cab';
+    this.mesh.scale.setScalar(1);
+    this.placedBelowDeg = -1;
+    this.syncPlacement();
+  }
+
+  /** Sprint 06: Mounts the single caption strip cleanly below the table WorldPanel mesh. */
+  attachToTable(parent: THREE.Object3D, tableScale = 1): void {
+    const safeScale = Number.isFinite(tableScale) && tableScale > 0 ? tableScale : 1;
+    if (this.mesh.parent !== parent) parent.add(this.mesh);
+    this.placement = 'table';
+    this.mesh.scale.setScalar(safeScale);
+    this.mesh.position.set(0, -(PANEL.height * 0.5 + 0.012 + CAPTION_STRIP.height * safeScale * 0.5), 0.002);
+    this.mesh.rotation.set(0, 0, 0);
   }
 
   /** Paints an initial empty dark-glass frame before prewarm so GPU upload completes once at mount. */

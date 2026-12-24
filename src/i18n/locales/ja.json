@@ -838,6 +838,10 @@
  "Sanctuary": "サンクチュアリ",
  "Sync Code": "同期コード",
  "Save brushes to Apple Health?": "歯磨きをAppleヘルスケアに保存しますか？",
+ "Could not confirm erase. Some data may remain.": "消去を確認できませんでした。一部のデータが残っている可能性があります。",
+ "Ctrl+C": "Ctrl+C",
+ "Ctrl+V": "Ctrl+V",
+ "Copy failed. Copy the selected code manually.": "コピーできませんでした。選択したコードを手動でコピーしてください。",
  "Save erased. You are starting fresh!": "セーブデータを消去しました。最初からスタートです！",
  "Save imported! Habit Stamps and records are updated.": "セーブデータを読み込みました！ 習慣スタンプと記録が更新されました。",
  "SCAN": "スキャン",
@@ -1288,6 +1292,5 @@
  "Opens the App Store.": "App Storeを開きます。",
  "Opens the Microsoft Store.": "Microsoft Storeを開きます。",
  "✓ Code pasted. Tap Apply Sync Code to use it.": "✓ コードを貼り付けました。使うには「同期コードを適用」をタップしてください。",
- "Could not copy. The code is selected, so you can copy it yourself.": "コピーできませんでした。コードは選択されているので、手動でコピーできます。",
  "This week": "今週"
 }

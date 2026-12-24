@@ -539,11 +539,11 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
     /// A brush is credited to the day it was brushed for at most this long (an older one counts as today).
     public static let backdateLimit: TimeInterval = 2 * 86_400
 
-    /// Pays a record into the save once, and returns the answer.
+    /// Pays a record once. A nil answer keeps it in the watch outbox for retry.
     ///
     /// - `rinseAllowed`: whether a grown-up has the rinse step on here; if not, a watch still on an old
     ///   setting is paid like a brush with the rinse step off.
-    /// - `persist`: called with the ledger before the reward is paid and again after.
+    /// - `persist`: must confirm the stored ledger both before payment and before delivery.
     ///
     /// Before paying, the ledger stores the payment as pending. The reward is paid with the
     /// session's id, which goes into the save in the same write (`localPaidWatchSessions`). If the
@@ -558,23 +558,27 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
         to saveSystem: SaveSystem,
         now: Date = Date(),
         rinseAllowed: Bool = true,
-        persist: (WatchImportLedger) -> Void = { _ in }
-    ) -> WatchBrushAck {
+        persist: (WatchImportLedger) -> Bool
+    ) -> WatchBrushAck? {
         if let done = acks[record.sessionId] { return done }
+        guard !saveSystem.isPersistenceSuspended else { return nil }
+        let current = saveSystem.getSave()
+        let alreadyPaid = current.localPaidWatchSessions?.contains(record.sessionId) == true
         if let started = pending?[record.sessionId] {
             let landed: Bool
             if started.exact == true {
-                landed = saveSystem.getSave().localPaidWatchSessions?.contains(record.sessionId) == true
+                landed = alreadyPaid
             } else {
-                let slotNow = saveSystem.getSave().dailySlotsByDate[started.dayKey] ?? DailySlotLog()
+                let slotNow = current.dailySlotsByDate[started.dayKey] ?? DailySlotLog()
                 landed = slotNow != started.slotBefore
             }
             if landed {
-                finish(started.ack)
-                persist(self)
-                return started.ack
+                return finish(started.ack, persist: persist)
             }
         }
+        // With a marker but no ledger entry, a new reservation would invent an answer
+        // using today's slots. Leave the record in the outbox until the ledger is available.
+        guard !alreadyPaid else { return nil }
         var inputs = record.rewardInputs
         if !rinseAllowed {
             inputs.withRinse = false
@@ -584,7 +588,6 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
         // more than two days old counts as now
         let day = record.completedAt > now || record.completedAt < now.addingTimeInterval(-Self.backdateLimit) ? now : record.completedAt
         let dayKey = HabitBank.localDateKey(for: day)
-        let current = saveSystem.getSave()
         let slotBefore = current.dailySlotsByDate[dayKey] ?? DailySlotLog()
         let expected = HabitBank.evaluatePacerReward(
             currentSlot: slotBefore,
@@ -608,9 +611,11 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
             ),
             exact: true
         )
-        pending = started
-        persist(self)
-        let outcome = saveSystem.recordBrushAlongCompletion(
+        var reserved = self
+        reserved.pending = started
+        guard persist(reserved) else { return nil }
+        self = reserved
+        guard let outcome = saveSystem.recordWatchBrushCompletion(
             withFlossBonus: inputs.withFloss,
             withMouthwashBonus: inputs.withRinse,
             fullBrush: inputs.fullBrush,
@@ -618,17 +623,21 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
             date: now,
             rewardDay: day,
             paidSessionId: record.sessionId
-        )
+        ) else { return nil }
         let ack = WatchBrushAck(sessionId: record.sessionId, ionsAwarded: outcome.ionsAwarded, stampAwarded: outcome.stampAwarded, fullReward: outcome.slotType == .full)
-        finish(ack)
-        persist(self)
-        return ack
+        return finish(ack, persist: persist)
     }
 
-    private mutating func finish(_ ack: WatchBrushAck) {
-        pending?.removeValue(forKey: ack.sessionId)
-        if pending?.isEmpty == true { pending = nil }
-        remember(ack)
+    /// If the final ledger write fails, the reservation and the save marker still prove
+    /// what landed. The next delivery can retry just this step, including after restart.
+    private mutating func finish(_ ack: WatchBrushAck, persist: (WatchImportLedger) -> Bool) -> WatchBrushAck? {
+        var finished = self
+        finished.pending?.removeValue(forKey: ack.sessionId)
+        if finished.pending?.isEmpty == true { finished.pending = nil }
+        finished.remember(ack)
+        guard persist(finished) else { return nil }
+        self = finished
+        return ack
     }
 
     private mutating func remember(_ ack: WatchBrushAck) {

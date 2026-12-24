@@ -165,6 +165,32 @@ describe('SaveSystem & HabitBank', () => {
     expect(sys.getSave().remineralizedOverdriveRuns).toBe(1);
     expect(sys.getSave().unlockedUpgrades).toContain('angled_bass_array');
 
+    // A charge earned mid-Dive must stay for the next Dive if this run was NOT boosted.
+    const ordinary = sys.getSave();
+    ordinary.remineralizedOverdriveRuns = 1;
+    sys.save(ordinary);
+    sys.recordMissionCompletion({
+      mode: 'ARCADE',
+      worldId: 'world_1',
+      won: true,
+      overdriveActive: false,
+      breakdown: {
+        restorationPts: 5000,
+        techniquePts: 2200,
+        ecologyPts: 1200,
+        parTimePts: 1000,
+        totalScore: 9400,
+        grade: 'FLUORAPATITE_GOLD',
+        cleanlinessPct: 100,
+        sitesRestored: 10,
+        sitesTotal: 10,
+        elapsedSec: 200,
+        ionsEarned: 94,
+      },
+      historyNoteIds: ['1498_beijing_1683_delft'],
+    });
+    expect(sys.getSave().remineralizedOverdriveRuns).toBe(1);
+
     const code = encodeSaveToSyncCode(sys.getSave());
     expect(code.startsWith('ML2:')).toBe(true);
     const decoded = decodeSaveFromSyncCode(code);
