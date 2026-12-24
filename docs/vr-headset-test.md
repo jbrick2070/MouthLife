@@ -62,7 +62,7 @@ Nothing here has been seen in a headset before. Play in this order, sitting down
 5. **Home, look round and down:** the bench, lamp and plant are not in the way of the globe or its card.
 6. **Toronto, in the cab:** both gloves have their thumbs on the inside. The see-through teaching glove looks like a hand and shows the move clearly.
 7. **Toronto, 5 minutes of play:** `>= 72` fps with no hitch when a germ, a card or a new effect first appears.
-8. **One flight:** comfortable, and the edge of the view closes in smoothly.
+8. **One flight:** comfortable, and the edge of the view closes in smoothly. The "Toronto Shines!" title passes in front of the big tooth for about 3 seconds: say whether that bothers you, or whether the title should move up.
 
 If the globe or the crystal sits too near or too far, try `tune homeGlobeDistM` or `tune prologueCrystalDistM`. If frames drop, try `tune standardScale`.
 
