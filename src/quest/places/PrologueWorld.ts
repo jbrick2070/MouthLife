@@ -22,6 +22,7 @@ import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
 import { buildEnamelCrystal, buildEnamelRodGeometry, type EnamelCrystal } from './enamelCrystal';
+import { createPlaceSky, type PlaceSky } from './placeSky';
 import {
   PROLOGUE_SAMPLES,
   PrologueCrystalGrab,
@@ -216,6 +217,7 @@ export class PrologueWorld {
   private scene: THREE.Scene | null = null;
   private readonly anchorGroup = new THREE.Group();
   private readonly roomGroup = new THREE.Group();
+  private sky: PlaceSky | null = null;
   private readonly sampleGroup = new THREE.Group();
   private readonly previewCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.05, 250);
 
@@ -398,14 +400,9 @@ export class PrologueWorld {
 
     this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.prologueCrystalDistM.value);
 
-    // 1. Quiet starry backdrop dome (default fog:true matches prewarm 1,135170).
-    const domeGeo = new THREE.SphereGeometry(40, 24, 16);
-    const domeMat = new THREE.MeshBasicMaterial({ color: 0x040914, side: THREE.BackSide });
-    const dome = new THREE.Mesh(domeGeo, domeMat);
-    dome.name = 'quest-prologue-dome';
-    this.roomGroup.add(dome);
-    this.ownedGeos.push(domeGeo);
-    this.ownedMats.push(domeMat);
+    // 1. The same night sky as Home's.
+    this.sky = createPlaceSky();
+    this.roomGroup.add(this.sky.group);
 
     // 2. Floating enamel crystal cluster, its atoms and glow.
     this.crystal = buildEnamelCrystal(this.deps.paint);
@@ -549,6 +546,7 @@ export class PrologueWorld {
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
     }
+    this.sky?.update(this.clockSec, reduced);
 
     // Grab, turn, and pass the enamel crystal between hands.
     if (this.crystalMesh) {
@@ -875,6 +873,8 @@ export class PrologueWorld {
     this.samplePropsAttached = false;
     this.grab.reset();
     this.deps.place.giveBack('prologue');
+    this.sky?.dispose();
+    this.sky = null;
     this.anchorGroup.clear();
     this.roomGroup.clear();
     this.sampleGroup.clear();

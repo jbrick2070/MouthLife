@@ -12874,8 +12874,8 @@ async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
       budgets.push(await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget));
     }
     check(
-      `${label}: parts 2 to 4 stay <= 110 calls, <= 250k tris, <= 54 programs`,
-      budgets.every((b) => b.calls <= 110 && b.triangles <= 250000 && b.programs <= 54),
+      `${label}: parts 2 to 4 stay <= 110 calls, <= 250k tris, <= 55 programs`,
+      budgets.every((b) => b.calls <= 110 && b.triangles <= 250000 && b.programs <= 55),
       JSON.stringify(budgets),
     );
     await press(page, 'right', 'a-button'); // Finish -> Home
