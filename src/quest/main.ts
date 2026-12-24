@@ -161,6 +161,8 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
+import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
+import { placeSkyStandIns } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -3352,6 +3354,13 @@ function startPrewarm(fresh = true): void {
     });
     return;
   }
+  if (!homeEarthSettled()) {
+    // Home's globe maps are uploaded by this prewarm, not by the first look at Home.
+    void loadHomeEarth(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
+    });
+    return;
+  }
   const entityModels = vrEntityModelsNow();
   if (entityModels && !city.entityModels) stage.attachEntityModels(entityModels);
   if (!city.museumMode && !city.cabCitySettled) {
@@ -3409,12 +3418,14 @@ function startPrewarm(fresh = true): void {
   panel.paint(model);
   overlayCard.prewarmPaint();
   const current = () => gen === prewarmRun.gen && stage.city === city && !state.contextLost;
-  prewarm({
+  // A late load can get here with Home holding the rig, which hides the room's lights: the programs must be chosen with them on.
+  placeSession.withGameplayRig(placeSession.holder === 'finale' ? '' : (placeSession.holder ?? ''), () => void prewarm({
     renderer,
     scene,
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
-    warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
+    // Home's globe and sky too.
+    warmups: () => ({ objects: [...stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), new THREE.Mesh(homeEarth().geometry, homeEarth().material), ...placeSkyStandIns()], dispose: () => undefined }),
     textures: () => [
       ...dash.canvasTextures,
       ...captionStrip.canvasTextures,
@@ -3430,6 +3441,7 @@ function startPrewarm(fresh = true): void {
       ...shell.controls.textures,
       ...shell.boomTextures,
       ...vrEntityModelsTextures(),
+      ...homeEarthTextures(),
     ],
     current,
   }).then(
@@ -3440,7 +3452,7 @@ function startPrewarm(fresh = true): void {
       setWarmState(gen, 'failed');
       report(err);
     },
-  );
+  ));
 }
 cityPicker.addEventListener('change', () => {
   intentionallyStartedCity = true;
@@ -7175,6 +7187,8 @@ if (TEST_HOOKS) {
         acidRush: homeWorld.cardButtonWorldCentre('acidRush'),
         acidRushStart: homeWorld.cardButtonWorldCentre('acidRushStart'),
         acidRushBack: homeWorld.cardButtonWorldCentre('acidRushBack'),
+        prev: homeWorld.cardButtonWorldCentre('prev'),
+        next: homeWorld.cardButtonWorldCentre('next'),
       };
       return {
         active: homeWorld.isActive,

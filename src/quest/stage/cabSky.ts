@@ -234,8 +234,14 @@ export interface CabSky {
   dispose(): void;
 }
 
-/** Builds the cab's sky (hidden until the cab shows it). `makeCanvas` gives the atlas's canvas (a test can pass its own). */
-export function buildCabSky(makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas = defaultCanvas): CabSky {
+/**
+ * Builds the cab's sky (hidden until the cab shows it). `makeCanvas` gives the atlas's canvas (a test can
+ * pass its own). `starFloorY` is the lowest star's height on the unit dome, `starScale` their size.
+ */
+export function buildCabSky(
+  makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas = defaultCanvas,
+  { starFloorY = -0.12, starCount = CAB_STAR_COUNT, starScale = 1 }: { starFloorY?: number; starCount?: number; starScale?: number } = {},
+): CabSky {
   const group = new THREE.Group();
   group.name = 'quest-cab-sky';
 
@@ -259,16 +265,17 @@ export function buildCabSky(makeCanvas: (w: number, h: number) => HTMLCanvasElem
   dome.renderOrder = -2;
 
   const rand = mulberry32(20261207);
-  const positions = new Float32Array(CAB_STAR_COUNT * 3);
-  const sizes = new Float32Array(CAB_STAR_COUNT);
-  const phases = new Float32Array(CAB_STAR_COUNT);
+  const positions = new Float32Array(starCount * 3);
+  const sizes = new Float32Array(starCount);
+  const phases = new Float32Array(starCount);
   const R = CAB_SKY_RADIUS.stars;
-  for (let i = 0; i < CAB_STAR_COUNT; i++) {
-    const y = -0.12 + rand() * 1.12;
+  for (let i = 0; i < starCount; i++) {
+    // (1 - floor) keeps the cab's own stars exactly where they were.
+    const y = starFloorY + rand() * (1 - starFloorY);
     const r = Math.sqrt(Math.max(0, 1 - y * y));
     const a = rand() * Math.PI * 2;
     positions.set([Math.cos(a) * r * R, y * R, Math.sin(a) * r * R], i * 3);
-    sizes[i] = STAR_DEG.min + rand() * rand() * rand() * (STAR_DEG.max - STAR_DEG.min);
+    sizes[i] = starScale * (STAR_DEG.min + rand() * rand() * rand() * (STAR_DEG.max - STAR_DEG.min));
     phases[i] = rand() * Math.PI * 2;
   }
   const starGeo = new THREE.BufferGeometry();

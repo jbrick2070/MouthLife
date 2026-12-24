@@ -12551,8 +12551,8 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
       rows.push({ cid, cc, blocks: blocks.length, northTris: northBudget.triangles, southTris: southBudget?.triangles ?? null, programs: northBudget.programs });
     }
     check(
-      `${label}: all 5 cities and pulp_rescue attach 3D buildings with culling on and <= 54 programs`,
-      rows.every((r) => r.cc?.attached && r.cc.settled && r.cc.culled && r.blocks > 0 && r.programs <= 54),
+      `${label}: all 5 cities and pulp_rescue attach 3D buildings with culling on and <= 55 programs`,
+      rows.every((r) => r.cc?.attached && r.cc.settled && r.cc.culled && r.blocks > 0 && r.programs <= 55),
       JSON.stringify(rows),
     );
     const t0 = rows.find((r) => r.cid === 'world_1');
@@ -12733,7 +12733,7 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       const { samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum } = await capPromise;
       const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1, 12, 0.165, 0.35, allowOneGapSec);
       const revPerSec = worstRev;
-      const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 54;
+      const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 55;
       const nonBlank = Number.isFinite(minMeanLum) && minMeanLum > 2.0;
       return {
         ok: adequateSampling && nonBlank && revPerSec < 3 && budgetOk,
@@ -12807,8 +12807,8 @@ async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
     }));
     await shoot(page, 'h3-prologue-beat0');
     check(
-      `${label}: Prologue opens on beat 0 with sample props, <= 110 calls, <= 250k tris, <= 54 programs`,
-      entered && propsLoaded && snap.p.beat === 0 && snap.b.calls <= 110 && snap.b.triangles <= 250000 && snap.b.programs <= 54,
+      `${label}: Prologue opens on beat 0 with sample props, <= 110 calls, <= 250k tris, <= 55 programs`,
+      entered && propsLoaded && snap.p.beat === 0 && snap.b.calls <= 110 && snap.b.triangles <= 250000 && snap.b.programs <= 55,
       JSON.stringify({ beat: snap.p.beat, hasSampleProps: snap.p.hasSampleProps, budget: snap.b }),
     );
 
@@ -12948,6 +12948,7 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
   try {
     if (!(await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.support.vr === true && window.__MOUTHLIFE_QUEST__.frames > 10, null, `${label}: page ready`))) return;
     await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prewarmState?.state === 'done', null, `${label}: preview prewarm done`, 20000);
+    const warmedPrograms = await q2(page, () => window.__MOUTHLIFE_QUEST__.prewarmState.programIds.length);
     await page.locator('#quest-enter-vr').click();
     const enteredHome = await waitFor(
       page,
@@ -12971,28 +12972,31 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
     }));
     await shoot(page, 'h2-home-orbit');
     check(
-      `${label}: Home opens with 6 pins >= 7 cm apart, room props, <= 110 calls, <= 250k tris, <= 54 programs`,
+      `${label}: Home opens with 6 pins >= 7 cm apart, room props, <= 110 calls, <= 250k tris, <= 55 programs`,
       enteredHome &&
         propsLoaded &&
         homeSnap.home.pinCount === 6 &&
         homeSnap.home.minPinSpacingM >= 0.07 &&
         homeSnap.budget.calls <= 110 &&
         homeSnap.budget.triangles <= 250000 &&
-        homeSnap.budget.programs <= 54,
+        homeSnap.budget.programs <= 55,
       JSON.stringify({
         home: { pinCount: homeSnap.home.pinCount, minPinSpacingM: homeSnap.home.minPinSpacingM, hasRoomProps: homeSnap.home.hasRoomProps },
         budget: homeSnap.budget,
         prewarmPrograms: homeSnap.programNames.length,
-        ...(homeSnap.budget.programs > 54 ? { extraPrograms: homeSnap.programNames.slice(54) } : {}),
+        ...(homeSnap.budget.programs > 55 ? { extraPrograms: homeSnap.programNames.slice(55) } : {}),
       }),
     );
+    check(
+      `${label}: opening Home links no new program`,
+      homeSnap.budget.programs <= warmedPrograms,
+      JSON.stringify({ warmedPrograms, inHome: homeSnap.budget.programs }),
+    );
 
-    const aimCtrlAt = async (pt) => {
-      await q2(page, (targetPt) => {
+    const aimCtrlAt = async (pt, from = { x: 0, y: 1.45, z: -0.05 }) => {
+      await q2(page, ({ targetPt, hand }) => {
         const d = window.__MOUTHLIFE_IWER__;
-        const hx = 0.0;
-        const hy = 1.45;
-        const hz = -0.05;
+        const { x: hx, y: hy, z: hz } = hand;
         d.primaryInputMode = 'controller';
         d.controllers.right.position.set(hx, hy, hz);
         const dx = targetPt.x - hx;
@@ -13003,7 +13007,7 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
         const cy = Math.cos(yaw * 0.5), sy = Math.sin(yaw * 0.5);
         const cx = Math.cos(pitch * 0.5), sx = Math.sin(pitch * 0.5);
         d.controllers.right.quaternion.set(cy * sx, sy * cx, -sy * sx, cy * cx);
-      }, pt);
+      }, { targetPt: pt, hand: from });
     };
     const triggerCtrl = async () => {
       await xrFrames(page, 4);
@@ -13049,9 +13053,63 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
       return ok ? { ok: true } : { ok: false, reason: 'home not active after A', idx, sel, buttons: info.buttons };
     };
 
+    const selected = () => q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.selectedWorldId);
+    // The globe has stopped when a city pin no longer moves between frames.
+    const settleGlobe = () =>
+      until(async () => {
+        const read = () => q2(page, () => JSON.stringify(window.__MOUTHLIFE_QUEST__.homeState.pins.world_1));
+        const was = await read();
+        await xrFrames(page, 6);
+        return was === (await read());
+      }, 6000);
+    const turnGlobeTo = async (cid) => {
+      for (let i = 0; i < 7 && (await selected()) !== cid; i++) {
+        const prev = await selected();
+        await q2(page, () => {
+          const d = window.__MOUTHLIFE_IWER__;
+          d.primaryInputMode = 'controller';
+          d.controllers.right.updateAxes('thumbstick', 1, 0);
+        });
+        await until(async () => (await selected()) !== prev, 1500);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateAxes('thumbstick', 0, 0));
+        await page.waitForTimeout(350);
+        await xrFrames(page, 3);
+      }
+      await settleGlobe();
+    };
+
+    // Toronto faces the player as Home opens, so Tokyo is round the back.
+    const facing = await selected();
+    const { farPt, station } = await q2(page, () => ({ farPt: window.__MOUTHLIFE_QUEST__.homeState.pins.world_3, station: window.__MOUTHLIFE_QUEST__.homeState.pins.world_5 }));
+    // Aimed from just behind the pin, straight in at the globe, so no pin on this side is in the ray's way. The
+    // globe's centre is under the station, which hovers 11 cm over a globe of 32 cm radius and 4 cm forward.
+    const centre = { x: station.x, y: station.y - 0.43, z: station.z - 0.04 };
+    const behind = { x: farPt.x + (farPt.x - centre.x) * 0.2, y: farPt.y + (farPt.y - centre.y) * 0.2, z: farPt.z + (farPt.z - centre.z) * 0.2 };
+    await aimCtrlAt(farPt, behind);
+    await triggerCtrl();
+    const stillHome = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.active);
+    check(
+      `${label}: Tokyo's pin cannot be picked while Toronto faces the player`,
+      facing === 'world_1' && stillHome && (await selected()) === 'world_1',
+      JSON.stringify({ facing, stillHome }),
+    );
+
+    const stepped = [];
+    for (let i = 0; i < 6; i++) {
+      const nextPt = await q2(page, () => window.__MOUTHLIFE_QUEST__.homeState.buttons.next);
+      if (!nextPt) break;
+      await aimCtrlAt(nextPt);
+      await triggerCtrl();
+      stepped.push(await selected());
+    }
+    await settleGlobe();
+    await shoot(page, 'h2-home-stepped');
+    check(`${label}: the info card's next button reaches all six places`, new Set(stepped).size === 6, JSON.stringify(stepped));
+
     // Reach every city via controller ray+trigger and return via Pause -> Home.
     const reached = [];
     for (const cid of ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue']) {
+      await turnGlobeTo(cid);
       const pt = await q2(page, (id) => window.__MOUTHLIFE_QUEST__.homeState.pins[id] ?? null, cid);
       if (!pt) {
         reached.push({ cid, ok: false, reason: 'missing pin' });

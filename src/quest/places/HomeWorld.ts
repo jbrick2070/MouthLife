@@ -1,8 +1,8 @@
-// H2: Home in orbit — quiet orbital room with a reachable Earth globe, 5 city pins (Station Aurora
+// H2: Home in orbit — a reachable Earth that turns to the chosen city, 5 city pins (Station Aurora
 // orbiting above, Pulp Rescue marker beside, all >= 7 cm apart), the Starlight Sparkle above with one
 // cusp lit per finished city, Settings / Replay Intro on the left, Results / Continue on the right,
-// and async-loaded Meshy 7.5 room props (`vr_home_{window,bench,lamp,plant}`).
-// Reuses existing cab matcap & MeshBasicMaterial programs (target: 0 new shader programs).
+// a sky of stars, and async-loaded Meshy 7.5 room props (`vr_home_{bench,lamp,plant}`).
+// One shader program of its own (the globe, earthGlobe.ts); the rest are the cab's and the cards'.
 
 import * as THREE from 'three';
 import { CAMPAIGN_PIECES, type MolarFinish } from '../../config/cityFinale';
@@ -13,8 +13,6 @@ import vrHomeLampUrl from '../assets/vr/vr_home_lamp.mlp?url';
 import vrHomeLampTexUrl from '../assets/vr/vr_home_lamp.webp?url';
 import vrHomePlantUrl from '../assets/vr/vr_home_plant.mlp?url';
 import vrHomePlantTexUrl from '../assets/vr/vr_home_plant.webp?url';
-import vrHomeWindowUrl from '../assets/vr/vr_home_window.mlp?url';
-import vrHomeWindowTexUrl from '../assets/vr/vr_home_window.webp?url';
 import vrTrophyShelfUrl from '../assets/vr/vr_trophy_shelf.mlp?url';
 import vrTrophyShelfTexUrl from '../assets/vr/vr_trophy_shelf.webp?url';
 import type { StorageLike } from '../../engine/persistence/SaveSystem';
@@ -26,13 +24,50 @@ import { acidRushRules, canPlayAcidRush, loadRushBests, type RushBestsMap } from
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { TUNING } from '../tuning';
-import { pinPositions, pickPin, reachDistanceM, sparkleLit, touchPin, type HomePin } from './homeLayout';
+import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEarthSun } from './earthGlobe';
+import {
+  globeTurnFor,
+  HOME_PIN_BALL_M,
+  HOME_PIN_STEM_M,
+  pickPin,
+  pinFacesViewer,
+  pinPositions,
+  reachDistanceM,
+  sparkleLit,
+  touchPin,
+  type HomePin,
+} from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
+import { createPlaceSky, type PlaceSky } from './placeSky';
 import { buildShelf, createShelfStars, loadShelfTimes, type ShelfEntry } from './shelf';
 
-export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay' | 'acidRush' | 'acidRushStart' | 'acidRushBack';
+export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay' | 'acidRush' | 'acidRushStart' | 'acidRushBack' | 'prev' | 'next';
 
 const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+/** How long the globe takes to bring another city round. */
+const GLOBE_TURN_SEC = 0.9;
+/** The info card: today's 640 px of content, with a strip for `‹` and `›` at each side. */
+const INFO_CARD = { wM: 0.56, hM: 0.22, w: 816, h: 320, inner: 640, strip: 88 } as const;
+/** The atmosphere quad is this much wider than the globe's outline, with the outline painted at its inverse. */
+const AIR_SPREAD = 1.2;
+const PIN_UP = new THREE.Vector3(0, 1, 0);
+
+/** A pin's ball with its stem running down to the surface, as one geometry (the ball's centre at the origin). */
+function makePinGeometry(): THREE.BufferGeometry {
+  const ball = new THREE.SphereGeometry(HOME_PIN_BALL_M, 14, 10).toNonIndexed();
+  const stem = new THREE.CylinderGeometry(0.0022, 0.0022, HOME_PIN_STEM_M, 6, 1, true).translate(0, -HOME_PIN_STEM_M / 2, 0).toNonIndexed();
+  const a = ball.getAttribute('position').array as Float32Array;
+  const b = stem.getAttribute('position').array as Float32Array;
+  const positions = new Float32Array(a.length + b.length);
+  positions.set(a);
+  positions.set(b, a.length);
+  ball.dispose();
+  stem.dispose();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.computeBoundingSphere();
+  return out;
+}
 
 export interface HomeWorldDeps {
   readonly place: PlaceSession;
@@ -75,7 +110,6 @@ interface HomePropEntry {
 }
 
 interface HomePropSet {
-  readonly window: HomePropEntry;
   readonly bench: HomePropEntry;
   readonly lamp: HomePropEntry;
   readonly plant: HomePropEntry;
@@ -120,14 +154,13 @@ function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
   homePropsLoading = (async () => {
     try {
-      const [window, bench, lamp, plant, shelf] = await settleBatch([
-        fetchPropPair(vrHomeWindowUrl, vrHomeWindowTexUrl, maxAniso),
+      const [bench, lamp, plant, shelf] = await settleBatch([
         fetchPropPair(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
         fetchPropPair(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
         fetchPropPair(vrHomePlantUrl, vrHomePlantTexUrl, maxAniso),
         fetchPropPair(vrTrophyShelfUrl, vrTrophyShelfTexUrl, maxAniso),
       ]);
-      homePropsSet = { window, bench, lamp, plant, shelf };
+      homePropsSet = { bench, lamp, plant, shelf };
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
       disposeHomePropTextures();
@@ -149,48 +182,6 @@ function buildPropGeo(pm: PropMesh): THREE.BufferGeometry {
   g.setIndex(new THREE.BufferAttribute(pm.indices.slice(), 1));
   g.computeBoundingSphere();
   return g;
-}
-
-function makePaintedGlobeCanvas(): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 256;
-  const g = c.getContext('2d')!;
-  const ocean = g.createLinearGradient(0, 0, 0, 256);
-  ocean.addColorStop(0, '#1e3a5f');
-  ocean.addColorStop(0.5, '#0b5c8a');
-  ocean.addColorStop(1, '#153252');
-  g.fillStyle = ocean;
-  g.fillRect(0, 0, 512, 256);
-
-  // Soft stylized continents + polar caps for an unmistakable orbital Earth look.
-  g.fillStyle = '#2d8a68';
-  const blobs: ReadonlyArray<[number, number, number, number, number]> = [
-    [130, 82, 48, 36, -0.25], // N America
-    [168, 152, 26, 42, 0.2],  // S America
-    [275, 76, 38, 22, 0.1],   // Europe
-    [282, 134, 34, 44, -0.05],// Africa
-    [362, 86, 62, 34, 0.08],  // Asia
-    [418, 168, 28, 18, -0.15],// Australia
-    [118, 195, 22, 12, 0.3],  // island hints
-  ];
-  for (const [cx, cy, rx, ry, rot] of blobs) {
-    g.beginPath();
-    g.ellipse(cx, cy, rx, ry, rot, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.fillStyle = 'rgba(226, 232, 240, 0.85)';
-  g.fillRect(0, 0, 512, 16);
-  g.fillRect(0, 240, 512, 16);
-  g.strokeStyle = 'rgba(255, 255, 255, 0.24)';
-  g.lineWidth = 4;
-  for (const [x, y, w] of [[80, 62, 95], [220, 118, 120], [340, 148, 90], [180, 190, 75]]) {
-    g.beginPath();
-    g.moveTo(x, y);
-    g.lineTo(x + w, y - 4);
-    g.stroke();
-  }
-  return c;
 }
 
 interface HomeCard {
@@ -256,6 +247,11 @@ export class HomeWorld {
   private scene: THREE.Scene | null = null;
   private readonly anchorGroup = new THREE.Group();
   private readonly globePivot = new THREE.Group();
+  /** The Earth and the city pins: the part that turns. */
+  private readonly globeSpin = new THREE.Group();
+  private sky: PlaceSky | null = null;
+  private air: THREE.Mesh | null = null;
+  private airRadius = 0;
   private readonly roomGroup = new THREE.Group();
   private readonly sparkleGroup = new THREE.Group();
   private readonly shelfGroup = new THREE.Group();
@@ -274,6 +270,7 @@ export class HomeWorld {
   private pins: HomePin[] = [];
   private earthPinInst: THREE.InstancedMesh | null = null;
   private earthPinIndices: number[] = [];
+  private pinTurns: THREE.Quaternion[] = [];
   private specialPinMeshes: Array<{ pinIdx: number; mesh: THREE.Mesh }> = [];
   private selectedIdx = 0;
   private hoveredPinIdx = -1;
@@ -341,6 +338,14 @@ export class HomeWorld {
   private readonly tmpInstMat = new THREE.Matrix4();
   private readonly tmpInstPos = new THREE.Vector3();
   private readonly tmpInstQuat = new THREE.Quaternion();
+  private readonly centreWorld = new THREE.Vector3();
+  private readonly viewerWorld = new THREE.Vector3();
+  private readonly turnFrom = { x: 0, y: 0 };
+  private readonly turnTo = { x: 0, y: 0 };
+  private turnT = 1;
+  private turnedIdx = -1;
+  /** The pins a ray or a fingertip may pick: not the ones gone round the back of the globe. */
+  private pickable: HomePin[] = [];
   private readonly tmpInstScale = new THREE.Vector3(1, 1, 1);
   private readonly tmpColor = new THREE.Color();
   private worldPinsScratch: Array<HomePin & { pos: { x: number; y: number; z: number } }> = [];
@@ -349,6 +354,7 @@ export class HomeWorld {
   constructor(private readonly deps: HomeWorldDeps) {
     this.anchorGroup.name = 'quest-home-root';
     this.globePivot.name = 'quest-home-globe';
+    this.globeSpin.name = 'quest-home-globe-spin';
     this.roomGroup.name = 'quest-home-room';
     this.sparkleGroup.name = 'quest-home-sparkle';
     this.shelfGroup.name = 'quest-home-shelf';
@@ -392,8 +398,49 @@ export class HomeWorld {
     if (idx < 0 || !this.active) return null;
     this.anchorGroup.updateMatrixWorld(true);
     const p = this.pins[idx].pos;
-    const v = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(this.globePivot.matrixWorld);
+    const v = new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(this.pinSpace(idx));
     return { x: v.x, y: v.y, z: v.z };
+  }
+
+  /** The group a pin belongs to: the cities turn with the globe, the station and the rescue marker do not. */
+  private pinSpace(idx: number): THREE.Matrix4 {
+    return (this.pins[idx].kind === 'earth' ? this.globeSpin : this.globePivot).matrixWorld;
+  }
+
+  /** Starts the globe turning to the selected city, the short way round (`atOnce`: no easing). */
+  private aimGlobe(atOnce: boolean): void {
+    this.turnedIdx = this.selectedIdx;
+    const pin = this.pins[this.selectedIdx];
+    if (!pin || pin.kind !== 'earth') return;
+    const to = globeTurnFor(pin.latDeg, pin.lonDeg);
+    const rot = this.globeSpin.rotation;
+    this.turnFrom.x = rot.x;
+    this.turnFrom.y = rot.y;
+    this.turnTo.x = to.x;
+    this.turnTo.y = rot.y + Math.atan2(Math.sin(to.y - rot.y), Math.cos(to.y - rot.y));
+    this.turnT = atOnce ? 1 : 0;
+    if (atOnce) rot.set(this.turnTo.x, this.turnTo.y, 0);
+  }
+
+  private easeGlobe(dt: number, reduced: boolean): void {
+    if (this.selectedIdx !== this.turnedIdx) this.aimGlobe(reduced);
+    if (this.turnT >= 1) return;
+    this.turnT = reduced ? 1 : Math.min(1, this.turnT + dt / GLOBE_TURN_SEC);
+    const k = this.turnT * this.turnT * (3 - 2 * this.turnT);
+    this.globeSpin.rotation.set(this.turnFrom.x + (this.turnTo.x - this.turnFrom.x) * k, this.turnFrom.y + (this.turnTo.y - this.turnFrom.y) * k, 0);
+  }
+
+  private cycleSelection(dir: 1 | -1): void {
+    if (this.pins.length > 0) this.selectedIdx = (this.selectedIdx + dir + this.pins.length) % this.pins.length;
+  }
+
+  /** Turns the air to face the viewer and fits it to the globe's outline as seen from there. */
+  private faceAir(): void {
+    if (!this.air) return;
+    const d = this.viewerWorld.distanceTo(this.centreWorld);
+    const ratio = Math.min(0.9, this.airRadius / Math.max(1e-3, d));
+    this.air.scale.setScalar(1 / Math.sqrt(1 - ratio * ratio));
+    this.air.lookAt(this.viewerWorld);
   }
 
   /** Returns the world-space centre of one Home card button (for tests / `homeRound`). */
@@ -447,10 +494,12 @@ export class HomeWorld {
     });
     this.anchorGroup.clear();
     this.globePivot.clear();
+    this.globeSpin.clear();
     this.roomGroup.clear();
     this.sparkleGroup.clear();
     this.earthPinInst = null;
     this.earthPinIndices = [];
+    this.pinTurns = [];
     this.specialPinMeshes = [];
     this.lastEarthScaleKey = -1;
 
@@ -458,37 +507,53 @@ export class HomeWorld {
     this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.homeGlobeDistM.value);
     this.pins = pinPositions(radius, { x: 0, y: 0, z: 0 });
     this.worldPinsScratch = this.pins.map((p) => ({ ...p, pos: { x: p.pos.x, y: p.pos.y, z: p.pos.z } }));
+    this.pickable = [];
+    // The city the save says is next, else Toronto; the globe already faces it.
+    const worlds = this.deps.getSave().worlds;
+    const next = CAMPAIGN_WORLD_IDS.find((id) => !worlds[id]?.completed) ?? 'world_1';
     this.selectedIdx = 0;
+    this.globeSpin.rotation.set(0, 0, 0);
+    this.aimGlobe(true);
+    this.selectedIdx = Math.max(0, this.pins.findIndex((p) => p.worldId === next));
+    this.aimGlobe(true);
 
     // Match gameplayScene's light signature (1 dir + 1 hemi, zero intensity) so Three.js r174
     // reuses the exact same cached shader programs (0 new programs for Home).
     scene.add(new THREE.DirectionalLight(0xffffff, 0));
     scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 0));
 
-    // 1. Quiet orbital backdrop dome (hidden in passthrough; default fog:true matches prewarm 1,135170).
-    const domeGeo = new THREE.SphereGeometry(40, 24, 16);
-    const domeMat = new THREE.MeshBasicMaterial({ color: 0x050b18, side: THREE.BackSide });
-    const dome = new THREE.Mesh(domeGeo, domeMat);
-    dome.name = 'quest-home-dome';
-    this.roomGroup.add(dome);
-    this.ownedGeos.push(domeGeo);
-    this.ownedMats.push(domeMat);
+    // 1. The sky (hidden in passthrough).
+    this.sky = createPlaceSky();
 
-    // 2. Reachable painted Earth globe (matches WorldPanel's uv 1,0 program).
-    const globeGeo = new THREE.SphereGeometry(radius, 36, 24);
-    const globeCanvas = makePaintedGlobeCanvas();
-    const globeTex = new THREE.CanvasTexture(globeCanvas);
-    globeTex.colorSpace = THREE.SRGBColorSpace;
-    const globeMat = new THREE.MeshBasicMaterial({ map: globeTex, transparent: true, fog: false, toneMapped: false });
-    const globeMesh = new THREE.Mesh(globeGeo, globeMat);
+    // 2. The Earth, and the air just outside its edge.
+    const earth = homeEarth();
+    void loadHomeEarth(this.deps.maxAnisotropy);
+    setHomeEarthClock(0);
+    const globeMesh = new THREE.Mesh(earth.geometry, earth.material);
     globeMesh.name = 'quest-home-earth';
-    this.globePivot.add(globeMesh);
-    this.ownedGeos.push(globeGeo);
-    this.ownedMats.push(globeMat);
-    this.ownedTexs.push(globeTex);
+    this.globeSpin.add(globeMesh);
+    this.globePivot.add(this.globeSpin);
+
+    const airCanvas = document.createElement('canvas');
+    airCanvas.width = 256;
+    airCanvas.height = 256;
+    paintAtmosphere(airCanvas, 1 / AIR_SPREAD);
+    const airTex = new THREE.CanvasTexture(airCanvas);
+    airTex.colorSpace = THREE.SRGBColorSpace;
+    // The cards' flags, so their program draws it.
+    const airMat = new THREE.MeshBasicMaterial({ map: airTex, transparent: true, toneMapped: false, fog: false, depthWrite: false, blending: THREE.AdditiveBlending });
+    const airGeo = new THREE.PlaneGeometry(2 * radius * AIR_SPREAD, 2 * radius * AIR_SPREAD);
+    this.air = new THREE.Mesh(airGeo, airMat);
+    this.air.name = 'quest-home-air';
+    this.air.renderOrder = 1;
+    this.airRadius = radius;
+    this.globePivot.add(this.air);
+    this.ownedGeos.push(airGeo);
+    this.ownedMats.push(airMat);
+    this.ownedTexs.push(airTex);
 
     // 3. Selectable city pins (1 InstancedMesh), Station Aurora orbital marker, and Pulp Rescue marker (all >= 7 cm apart).
-    const pinGeo = new THREE.SphereGeometry(0.022, 14, 10);
+    const pinGeo = makePinGeometry();
     const stationGeo = new THREE.BoxGeometry(0.055, 0.026, 0.036);
     const rescueGeo = new THREE.OctahedronGeometry(0.028, 0);
     this.ownedGeos.push(pinGeo, stationGeo, rescueGeo);
@@ -506,13 +571,16 @@ export class HomeWorld {
         this.tmpColor.setHex(Number.isFinite(hex) ? hex : 0x38bdf8);
         inst.setColorAt(k, this.tmpColor);
         this.tmpInstPos.set(p.pos.x, p.pos.y, p.pos.z);
+        this.pinTurns.push(new THREE.Quaternion().setFromUnitVectors(PIN_UP, this.tmpInstPos.clone().normalize()));
         this.tmpInstScale.setScalar(1);
-        this.tmpInstMat.compose(this.tmpInstPos, this.tmpInstQuat, this.tmpInstScale);
+        this.tmpInstMat.compose(this.tmpInstPos, this.pinTurns[k], this.tmpInstScale);
         inst.setMatrixAt(k, this.tmpInstMat);
       }
       inst.instanceMatrix.needsUpdate = true;
       if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      this.globePivot.add(inst);
+      // Its bounds are its own pins'; the globe's turn carries them.
+      inst.computeBoundingSphere();
+      this.globeSpin.add(inst);
       this.earthPinInst = inst;
       this.ownedMats.push(earthPinMat);
     }
@@ -584,11 +652,11 @@ export class HomeWorld {
     const aniso = this.deps.maxAnisotropy ?? 4;
     this.leftCard = makeHomeCard('quest-home-left-card', 0.34, 0.26, 512, 392, aniso);
     this.rightCard = makeHomeCard('quest-home-right-card', 0.34, 0.26, 512, 392, aniso);
-    this.infoCard = makeHomeCard('quest-home-info-card', 0.44, 0.22, 640, 320, aniso);
+    this.infoCard = makeHomeCard('quest-home-info-card', INFO_CARD.wM, INFO_CARD.hM, INFO_CARD.w, INFO_CARD.h, aniso);
     this.cardList.length = 0;
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
 
-    this.anchorGroup.add(this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
+    this.anchorGroup.add(this.sky.group, this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
     scene.add(this.anchorGroup);
     this.layoutForReach(this.currentDistM);
     this.paintCards();
@@ -604,10 +672,10 @@ export class HomeWorld {
   private attachRoomProps(set: HomePropSet): void {
     if (this.propsAttached) return;
     const placements: ReadonlyArray<{ name: string; entry: HomePropEntry; pos: [number, number, number]; scale: number; yaw: number }> = [
-      { name: 'vr_home_window', entry: set.window, pos: [0, -0.1, -2.4], scale: 2.3, yaw: 0 },
-      { name: 'vr_home_bench', entry: set.bench, pos: [0, -0.78, -0.15], scale: 1.45, yaw: 0 },
-      { name: 'vr_home_lamp', entry: set.lamp, pos: [-0.95, -0.75, -0.9], scale: 0.72, yaw: 0.35 },
-      { name: 'vr_home_plant', entry: set.plant, pos: [0.95, -0.75, -0.95], scale: 0.68, yaw: -0.45 },
+      // Low round the floor, so the globe and the card below it stand clear.
+      { name: 'vr_home_bench', entry: set.bench, pos: [0, -1.45, -0.75], scale: 1.45, yaw: 0 },
+      { name: 'vr_home_lamp', entry: set.lamp, pos: [-1.1, -1.3, -1.1], scale: 0.72, yaw: 0.35 },
+      { name: 'vr_home_plant', entry: set.plant, pos: [1.1, -1.3, -1.15], scale: 0.68, yaw: -0.45 },
       { name: 'vr_trophy_shelf', entry: set.shelf, pos: [0, -0.38, -1.05], scale: 0.9, yaw: 0 },
     ];
     for (const pl of placements) {
@@ -653,6 +721,7 @@ export class HomeWorld {
     this.anchorGroup.position.copy(this.anchorPos);
     this.anchorGroup.rotation.set(0, this.anchorYaw, 0);
     this.anchorGroup.updateMatrixWorld(true);
+    setHomeEarthSun(this.anchorYaw);
   }
 
   step(ctx: HomeStepContext): boolean {
@@ -672,31 +741,46 @@ export class HomeWorld {
     }
 
     const reduced = this.deps.isReducedMotion();
-    this.roomGroup.visible = !this.deps.isPassthrough();
+    const passthrough = this.deps.isPassthrough();
+    this.roomGroup.visible = !passthrough;
+    if (this.sky) this.sky.group.visible = !passthrough;
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
       this.sparkleGroup.rotation.y = this.clockSec * 0.45;
       this.sparkleGroup.position.y = TUNING.homeGlobeRadiusM.value + 0.2 + Math.sin(this.clockSec * 1.6) * 0.012;
+      setHomeEarthClock(this.clockSec);
     }
+    this.sky?.update(this.clockSec, reduced);
 
     // Stick left/right cycles city selection cleanly.
     this.stickCooldown = Math.max(0, this.stickCooldown - Math.max(0, ctx.dt));
     if (Math.abs(ctx.stickX) <= 0.6) this.stickArmed = true;
     if (this.stickArmed && Math.abs(ctx.stickX) > 0.6 && this.stickCooldown <= 0 && this.pins.length > 0) {
-      this.selectedIdx = (this.selectedIdx + (ctx.stickX > 0 ? 1 : -1) + this.pins.length) % this.pins.length;
+      this.cycleSelection(ctx.stickX > 0 ? 1 : -1);
       this.stickCooldown = 0.26;
       if (ctx.presenting) this.deps.pulseUiTap();
     }
 
+    this.easeGlobe(Math.min(0.05, Math.max(0, ctx.dt)), reduced);
+
     // Transform pins into world space for ray picking and direct fingertip touch (zero per-frame allocs).
     this.anchorGroup.updateMatrixWorld(true);
+    this.centreWorld.setFromMatrixPosition(this.globePivot.matrixWorld);
+    if (ctx.viewer) this.viewerWorld.set(ctx.viewer.x, ctx.viewer.y, ctx.viewer.z);
+    else this.viewerWorld.copy(this.anchorPos);
+    this.faceAir();
     const worldPins = this.worldPinsScratch;
     for (let i = 0; i < this.pins.length; i++) {
       const p = this.pins[i];
-      this.tmpPinVec.set(p.pos.x, p.pos.y, p.pos.z).applyMatrix4(this.globePivot.matrixWorld);
+      this.tmpPinVec.set(p.pos.x, p.pos.y, p.pos.z).applyMatrix4(this.pinSpace(i));
       worldPins[i].pos.x = this.tmpPinVec.x;
       worldPins[i].pos.y = this.tmpPinVec.y;
       worldPins[i].pos.z = this.tmpPinVec.z;
+    }
+    const pickable = this.pickable;
+    pickable.length = 0;
+    for (let i = 0; i < worldPins.length; i++) {
+      if (worldPins[i].kind !== 'earth' || pinFacesViewer(worldPins[i].pos, this.centreWorld, this.viewerWorld)) pickable.push(worldPins[i]);
     }
 
     // Ray hover on pins or cards.
@@ -708,9 +792,9 @@ export class HomeWorld {
         hoveredBtn = hitBtn;
         break;
       }
-      const hitPin = pickPin(ray.origin, ray.direction, worldPins, TUNING.homePinHitRadiusM.value);
+      const hitPin = pickPin(ray.origin, ray.direction, pickable, TUNING.homePinHitRadiusM.value);
       if (hitPin) {
-        hoveredPin = worldPins.indexOf(hitPin);
+        hoveredPin = (worldPins as readonly HomePin[]).indexOf(hitPin);
         break;
       }
     }
@@ -720,12 +804,14 @@ export class HomeWorld {
     // Direct fingertip touch on a pin selects & enters that city.
     let touchedPinIdx = -1;
     for (const tip of ctx.handTips) {
-      const tp = touchPin(tip, worldPins, TUNING.homePinHitRadiusM.value * 1.25);
+      const tp = touchPin(tip, pickable, TUNING.homePinHitRadiusM.value * 1.25);
       if (tp) {
-        touchedPinIdx = worldPins.indexOf(tp);
+        touchedPinIdx = (worldPins as readonly HomePin[]).indexOf(tp);
         break;
       }
     }
+    // A turning globe must not sweep a pin through a resting fingertip.
+    if (this.turnT < 1) this.touchArmed = false;
     if (!this.touchArmed) {
       if (touchedPinIdx < 0) this.touchArmed = true;
     } else if (touchedPinIdx >= 0 && touchedPinIdx !== this.prevTouchPin) {
@@ -780,10 +866,11 @@ export class HomeWorld {
         const s = i === this.hoveredPinIdx ? 1.48 : i === this.selectedIdx ? 1.28 : 1.0;
         this.tmpInstPos.set(p.pos.x, p.pos.y, p.pos.z);
         this.tmpInstScale.setScalar(s);
-        this.tmpInstMat.compose(this.tmpInstPos, this.tmpInstQuat, this.tmpInstScale);
+        this.tmpInstMat.compose(this.tmpInstPos, this.pinTurns[k], this.tmpInstScale);
         this.earthPinInst.setMatrixAt(k, this.tmpInstMat);
       }
       this.earthPinInst.instanceMatrix.needsUpdate = true;
+      this.earthPinInst.computeBoundingSphere();
     }
     for (let k = 0; k < this.specialPinMeshes.length; k++) {
       const entry = this.specialPinMeshes[k];
@@ -805,6 +892,12 @@ export class HomeWorld {
 
   private activateButton(id: HomeButtonId): void {
     switch (id) {
+      case 'prev':
+        this.cycleSelection(-1);
+        break;
+      case 'next':
+        this.cycleSelection(1);
+        break;
       case 'travel':
         this.deps.onTravel(this.selectedWorldId);
         break;
@@ -841,7 +934,7 @@ export class HomeWorld {
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
   }): boolean {
     if (this.hitTestCards(ray) !== null) return true;
-    return pickPin(ray.origin, ray.direction, this.worldPinsScratch, TUNING.homePinHitRadiusM.value) !== null;
+    return pickPin(ray.origin, ray.direction, this.pickable, TUNING.homePinHitRadiusM.value) !== null;
   }
 
   private hitTestCards(ray: {
@@ -947,10 +1040,9 @@ export class HomeWorld {
         const c = this.infoCard;
         c.buttons.length = 0;
         const g = c.ctx;
-        const W = c.canvas.width;
         const H = c.canvas.height;
-        g.clearRect(0, 0, W, H);
-        roundRect(g, 6, 6, W - 12, H - 12, 28);
+        g.clearRect(0, 0, c.canvas.width, H);
+        roundRect(g, 6, 6, c.canvas.width - 12, H - 12, 28);
         g.fillStyle = 'rgba(7, 17, 34, 0.92)';
         g.fill();
         g.lineWidth = 4;
@@ -959,6 +1051,13 @@ export class HomeWorld {
 
         g.textAlign = 'center';
         g.textBaseline = 'middle';
+        this.drawStepButton(c, 'prev', '‹', 12);
+        this.drawStepButton(c, 'next', '›', c.canvas.width - INFO_CARD.strip + 4);
+        // Everything else is laid out in the middle; a button's hit box is shifted with it.
+        const W = INFO_CARD.inner;
+        const dx = INFO_CARD.strip;
+        g.save();
+        g.translate(dx, 0);
         if (rushMode) {
           const rules = acidRushRules();
           g.fillStyle = '#fde68a';
@@ -984,7 +1083,7 @@ export class HomeWorld {
           g.fillStyle = '#f8fafc';
           g.font = `700 30px ${PANEL_FONT}`;
           g.fillText(vrT('Back'), 148, (y0 + y1) * 0.5, 196);
-          c.buttons.push({ id: 'acidRushBack', x0: 36, x1: 260, y0, y1, label: vrT('Back') });
+          c.buttons.push({ id: 'acidRushBack', x0: dx + 36, x1: dx + 260, y0, y1, label: vrT('Back') });
 
           const goHot = this.hoveredBtn === 'acidRushStart';
           roundRect(g, 280, y0, 324, y1 - y0, 22);
@@ -996,7 +1095,7 @@ export class HomeWorld {
           g.fillStyle = '#ffffff';
           g.font = `800 30px ${PANEL_FONT}`;
           g.fillText(vrT('Start Acid Rush'), 442, (y0 + y1) * 0.5, 296);
-          c.buttons.push({ id: 'acidRushStart', x0: 280, x1: 604, y0, y1, label: vrT('Start Acid Rush') });
+          c.buttons.push({ id: 'acidRushStart', x0: dx + 280, x1: dx + 604, y0, y1, label: vrT('Start Acid Rush') });
         } else {
           const scoreText = bestScore > 0 ? `${bestScore}` : '—';
           const finishText =
@@ -1032,7 +1131,7 @@ export class HomeWorld {
             g.fillStyle = '#ffffff';
             g.font = `800 32px ${PANEL_FONT}`;
             g.fillText(vrT('Travel'), 174, (y0 + y1) * 0.5, 248);
-            c.buttons.push({ id: 'travel', x0: 36, x1: 312, y0, y1, label: vrT('Travel') });
+            c.buttons.push({ id: 'travel', x0: dx + 36, x1: dx + 312, y0, y1, label: vrT('Travel') });
 
             const rushHot = this.hoveredBtn === 'acidRush';
             roundRect(g, 328, y0, 276, y1 - y0, 22);
@@ -1044,7 +1143,7 @@ export class HomeWorld {
             g.fillStyle = '#fffbeb';
             g.font = `800 30px ${PANEL_FONT}`;
             g.fillText(vrT('Acid Rush'), 466, (y0 + y1) * 0.5, 248);
-            c.buttons.push({ id: 'acidRush', x0: 328, x1: 604, y0, y1, label: vrT('Acid Rush') });
+            c.buttons.push({ id: 'acidRush', x0: dx + 328, x1: dx + 604, y0, y1, label: vrT('Acid Rush') });
           } else {
             const hot = this.hoveredBtn === 'travel';
             roundRect(g, 48, y0, W - 96, y1 - y0, 22);
@@ -1056,12 +1155,32 @@ export class HomeWorld {
             g.fillStyle = '#ffffff';
             g.font = `800 36px ${PANEL_FONT}`;
             g.fillText(vrT('Travel'), W * 0.5, (y0 + y1) * 0.5, W - 128);
-            c.buttons.push({ id: 'travel', y0, y1, label: vrT('Travel') });
+            c.buttons.push({ id: 'travel', x0: dx + 48, x1: dx + W - 48, y0, y1, label: vrT('Travel') });
           }
         }
+        g.restore();
         c.tex.needsUpdate = true;
       }
     }
+  }
+
+  /** One of the info card's side buttons, which change the selected city as the stick does. */
+  private drawStepButton(card: HomeCard, id: 'prev' | 'next', symbol: string, x: number): void {
+    const g = card.ctx;
+    const hot = this.hoveredBtn === id;
+    const w = INFO_CARD.strip - 16;
+    const y0 = 24;
+    const y1 = card.canvas.height - 24;
+    roundRect(g, x, y0, w, y1 - y0, 20);
+    g.fillStyle = hot ? 'rgba(14, 116, 144, 0.94)' : 'rgba(15, 32, 58, 0.95)';
+    g.fill();
+    g.lineWidth = hot ? 4 : 2;
+    g.strokeStyle = hot ? '#bae6fd' : 'rgba(148, 163, 184, 0.55)';
+    g.stroke();
+    g.fillStyle = '#f8fafc';
+    g.font = `800 72px ${PANEL_FONT}`;
+    g.fillText(symbol, x + w / 2, (y0 + y1) / 2);
+    card.buttons.push({ id, x0: x - 4, x1: x + w + 4, y0, y1, label: symbol });
   }
 
   private drawCard(card: HomeCard, title: string, btns: HomeCard['buttons'], accent: string): void {
@@ -1105,14 +1224,21 @@ export class HomeWorld {
     this.active = false;
     this.propsAttached = false;
     this.deps.place.giveBack('home');
+    // Out before the traverse below, which would release the kept sky's instance buffers.
+    this.sky?.dispose();
+    this.sky = null;
     this.anchorGroup.traverse((node) => {
       if (node instanceof THREE.InstancedMesh) node.dispose();
     });
     this.anchorGroup.clear();
     this.globePivot.clear();
+    this.globeSpin.clear();
     this.roomGroup.clear();
     this.sparkleGroup.clear();
     this.shelfGroup.clear();
+    this.air = null;
+    this.pinTurns = [];
+    this.pickable = [];
     this.shelfEntries = [];
     this.rushBests = {};
     this.earthPinInst = null;
