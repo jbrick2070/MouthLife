@@ -12,7 +12,8 @@ describe('Android Phase 1 Capacitor packaging & privacy invariants', () => {
     expect(cfg).toContain("androidScheme: 'https'");
     expect(cfg).toContain("hostname: 'localhost'");
     expect(cfg).toContain("style: 'DARK'");
-    expect(cfg).toContain("insetsHandling: 'css'");
+    expect(cfg).toContain("insetsHandling: 'native'");
+    expect(cfg).toContain("initialViewportFitValueHint: 'cover'");
   });
 
   it('targets API 36 and keeps bundled audio uncompressed in APK', () => {

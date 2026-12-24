@@ -8,7 +8,7 @@ export const ALLOWED_QUEST_FILES = [
   /^quest-icon\.svg$/,
   /^quest-icon-(192|512)\.png$/,
   /^quest\.webmanifest$/,
-  /^assets\/(quest|three)-[A-Za-z0-9_-]{8}\.js$/,
+  /^assets\/(quest|main|three)-[A-Za-z0-9_-]{8}\.js$/,
   // The language packs the goal line's translator loads on demand (src/i18n/uiTranslator.ts LOADERS)
   // and the VR-only packs (src/quest/i18n/vrText.ts VR_LOADERS):
   // exactly the web edition's nine non-English languages, nothing else.

@@ -125,7 +125,9 @@ describe('the web entry never reaches the Quest code', () => {
   });
 
   it('the same walk does find Quest modules from the Quest entry', () => {
-    const reached = walk(join(QUEST_DIR, 'main.ts'));
+    const reached = walk(join(QUEST_DIR, 'entry.ts'));
+    expect(reached.has(join(QUEST_DIR, 'startup.ts'))).toBe(true);
+    expect(reached.has(join(QUEST_DIR, 'main.ts'))).toBe(true);
     expect(reached.has(join(QUEST_DIR, 'xrSupport.ts'))).toBe(true);
     expect(reached.has(join(QUEST_DIR, 'iwerDev.ts'))).toBe(true);
   });

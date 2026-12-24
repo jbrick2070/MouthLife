@@ -458,27 +458,17 @@ function block(from: string, to: string): string {
 describe('review fixes 8, 9 and 11: the launch page (main.ts is checked as text, as it only runs in a browser)', () => {
 
   it('8: erasing the save clears a remembered Acid Rush write failure and shows the notice again', () => {
-    const local = block('  erase: () => {', '  onLabelChanged: () => {');
+    // questStartup.test.ts drives both reset paths through the actual DOM listeners and
+    // verifies durable storage, remount, notice and success ordering. Only the scene wiring lives here.
     const remote = block('function checkForRemoteErase(): void {', '\n}');
-    const remount = block('function remountAfterErase(): void {', '\n}');
-    expect(local).toContain('remountAfterErase();');
     expect(remote).toContain('remountAfterErase();');
-    // Follow the shared helper at its call site so ordering is checked across the whole erase flow.
-    const erase = local.replace('remountAfterErase();', remount);
-    expect(erase).toContain('enteredVrOnce = false;');
-    expect(erase).toContain('intentionallyStartedCity = false;');
-    expect(erase).toContain('rushSaveWriteFailed = false;');
-    // The notice is worked out again after the flag is cleared and the city is mounted, before the status line.
-    const cleared = erase.indexOf('rushSaveWriteFailed = false;');
-    const mounted = erase.indexOf('mountChoice(current);');
-    const refreshed = erase.indexOf('refreshSaveNotice();', mounted);
-    const status = erase.indexOf("setStatus('Save erased.');");
-    expect(cleared).toBeGreaterThan(erase.indexOf('eraseQuestSave('));
-    expect(mounted).toBeGreaterThan(cleared);
-    expect(refreshed).toBeGreaterThan(mounted);
-    expect(status).toBeGreaterThan(refreshed);
-    // The flag still feeds the notice.
-    expect(MAIN).toContain("return saveWriteFailed || rushSaveWriteFailed ? 'Progress will not be saved.' : null;");
+    const remount = block('  remount: () => {', '\n});');
+    const mounted = remount.indexOf('mountChoice(current);');
+    for (const reset of ['enteredVrOnce = false;', 'intentionallyStartedCity = false;', 'rushSaveWriteFailed = false;']) {
+      expect(remount.indexOf(reset)).toBeGreaterThan(-1);
+      expect(remount.indexOf(reset)).toBeLessThan(mounted);
+    }
+    expect(MAIN).toContain('return questSaveNotice(saves, saveWriteFailed || rushSaveWriteFailed);');
   });
 
   it('9: only a failed start keeps its error on the status line when the session ends', () => {

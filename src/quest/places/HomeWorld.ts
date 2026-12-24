@@ -24,6 +24,7 @@ import { acidRushRules, canPlayAcidRush, loadRushBests, type RushBestsMap } from
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { TUNING } from '../tuning';
 import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEarthSun } from './earthGlobe';
+import type { HomeStepContext } from './homeInput';
 import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
 import {
   globeTurnFor,
@@ -67,20 +68,6 @@ export interface HomeWorldDeps {
   readonly getShelfStorage?: () => StorageLike | null;
   readonly pulseUiTap: () => void;
   readonly maxAnisotropy?: number;
-}
-
-export interface HomeStepContext {
-  readonly dt: number;
-  readonly presenting: boolean;
-  readonly viewer: { readonly x: number; readonly y: number; readonly z: number; readonly yaw: number } | null;
-  readonly rays: ReadonlyArray<{
-    readonly origin: { readonly x: number; readonly y: number; readonly z: number };
-    readonly direction: { readonly x: number; readonly y: number; readonly z: number };
-  }>;
-  readonly selectPressed: boolean;
-  readonly handTips: ReadonlyArray<{ readonly x: number; readonly y: number; readonly z: number }>;
-  readonly stickX: number;
-  readonly confirmPressed: boolean;
 }
 
 // ---------------------------------------------------------------- async Meshy room prop singleton
@@ -233,7 +220,7 @@ export class HomeWorld {
       return false;
     }
     this.prevTouchPin = i;
-    this.prevSelect = true;
+    this.selectBlocked = true;
     this.prevConfirm = true;
     this.acidRushConfirm = false;
     this.infoPainted = false;
@@ -243,12 +230,12 @@ export class HomeWorld {
 
   /** Prevents a button, trigger, pinch, or stick held while a card or system menu closes from acting on the next frame. */
   guardInput(): void {
-    this.prevSelect = true;
+    this.selectBlocked = true;
     this.prevConfirm = true;
     this.touchArmed = false;
     this.stickArmed = false;
   }
-  private prevSelect = false;
+  private selectBlocked = false;
   private prevTouchPin = -1;
   private touchArmed = false;
   private prevConfirm = false;
@@ -435,7 +422,7 @@ export class HomeWorld {
     this.clockSec = 0;
     this.stickCooldown = 0;
     // Require release before accepting trigger/pinch or A/X that opened Home.
-    this.prevSelect = true;
+    this.selectBlocked = true;
     this.prevTouchPin = -1;
     this.touchArmed = false;
     this.prevConfirm = true;
@@ -695,10 +682,17 @@ export class HomeWorld {
       if (worldPins[i].kind !== 'earth' || pinFacesViewer(worldPins[i].pos, this.centreWorld, this.viewerWorld)) pickable.push(worldPins[i]);
     }
 
-    // Ray hover on pins or cards.
+    // While pointing, show the first hit. On an action, test only its source, even if
+    // another ray hits first or the pressing hand is aiming at empty space.
+    const selectRising = ctx.selectPressed && !this.selectBlocked && ctx.actionRay !== null;
+    if (!ctx.selectPressed) this.selectBlocked = false;
+    const confirmRising = ctx.confirmPressed && !this.prevConfirm && !ctx.selectPressed && ctx.actionRay !== null;
+    this.prevConfirm = ctx.confirmPressed;
+    const acting = selectRising || confirmRising;
     let hoveredPin = -1;
     let hoveredBtn: HomeButtonId | null = null;
     for (const ray of ctx.rays) {
+      if (acting && ray !== ctx.actionRay) continue;
       const hitBtn = this.hitTestCards(ray);
       if (hitBtn) {
         hoveredBtn = hitBtn;
@@ -735,13 +729,7 @@ export class HomeWorld {
     }
     this.prevTouchPin = touchedPinIdx;
 
-    // Select press (trigger / pinch) or confirm button (A/X).
-    const selectRising = ctx.selectPressed && !this.prevSelect;
-    this.prevSelect = ctx.selectPressed;
-    const confirmRising = ctx.confirmPressed && !this.prevConfirm;
-    this.prevConfirm = ctx.confirmPressed;
-
-    if (selectRising) {
+    if (acting) {
       if (hoveredBtn) {
         if (ctx.presenting) this.deps.pulseUiTap();
         this.activateButton(hoveredBtn);
@@ -753,17 +741,10 @@ export class HomeWorld {
         this.deps.onTravel(this.pins[hoveredPin].worldId);
         return true;
       }
-    } else if (confirmRising) {
-      if (hoveredBtn) {
+      // A/X also deliberately confirms the displayed selection with the ray off target.
+      if (confirmRising) {
         if (ctx.presenting) this.deps.pulseUiTap();
-        this.activateButton(hoveredBtn);
-        return true;
-      }
-      if (hoveredPin >= 0 && this.selectForRush(hoveredPin)) return true;
-      const sel = this.pins[this.selectedIdx];
-      if (sel) {
-        if (ctx.presenting) this.deps.pulseUiTap();
-        this.deps.onTravel(sel.worldId);
+        this.activateButton('travel');
         return true;
       }
     }
@@ -791,9 +772,9 @@ export class HomeWorld {
   private activateButton(id: HomeButtonId): void {
     // Hit tests use the painted card. The stick may have changed the selection
     // earlier this frame, or an erase may have revoked the city's completion.
-    if (id === 'acidRush' || id === 'acidRushStart') {
+    if (id === 'travel' || id === 'acidRush' || id === 'acidRushStart') {
       if (this.lastInfoPinIdx !== this.selectedIdx ||
-          !canPlayAcidRush(this.selectedWorldId, this.deps.getSave().worlds) ||
+          (id !== 'travel' && !canPlayAcidRush(this.selectedWorldId, this.deps.getSave().worlds)) ||
           (id === 'acidRushStart' && !this.acidRushConfirm)) {
         this.acidRushConfirm = false;
         this.infoPainted = false;

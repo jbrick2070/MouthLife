@@ -156,7 +156,13 @@ function findTestBuildMarkers(webDir) {
   return testBuildMarkers.filter((marker) => scripts.some((text) => text.includes(marker)));
 }
 
-function writeStage(work, webDir, profile, manifest, tiles) {
+// Use the ordered file manifest, after excluding the service worker, so identity and host
+// changes leave the web digest alone. Path, size and content are all part of the digest.
+function webPayloadSHA256(files) {
+  return sha256(JSON.stringify(files.filter((file) => file.path.startsWith('resources/mouthlife/'))));
+}
+
+function writeStage(work, webDir, profile, manifest, tiles, builtFrom) {
   const stage = path.join(work, 'stage');
   fs.mkdirSync(path.join(stage, 'Assets'), { recursive: true });
   fs.writeFileSync(path.join(stage, 'AppxManifest.xml'), manifest);
@@ -176,6 +182,10 @@ function writeStage(work, webDir, profile, manifest, tiles) {
     return { path: file, size: data.length, sha256: sha256(data) };
   });
   const metadata = JSON.parse(fs.readFileSync(path.join(windowsDir, 'package.json'), 'utf8'));
+  const packagingSource = sourceRevision();
+  if (builtFrom && (builtFrom.revision !== packagingSource.revision || builtFrom.from !== packagingSource.from)) {
+    throw new Error('The source revision changed during the web build. Stage the package again.');
+  }
   const inputs = {
     schema: 1,
     identity: {
@@ -191,7 +201,11 @@ function writeStage(work, webDir, profile, manifest, tiles) {
       packageFamilyName: profile.packageFamilyName,
       aumid: profile.aumid,
     },
-    source: sourceRevision(),
+    // An arbitrary --web directory may predate this checkout. Its contents are verifiable
+    // by hash, but the packager cannot attest to their source revision.
+    source: builtFrom ?? { revision: 'unknown', workingTreeDirty: null, from: 'external-web' },
+    packagingSource,
+    webSHA256: webPayloadSHA256(files),
     electron: { version: metadata.build.electronVersion, archiveSHA256: electronArchiveSHA256 },
     files,
     inputsSHA256: sha256(JSON.stringify(files)),
@@ -200,7 +214,12 @@ function writeStage(work, webDir, profile, manifest, tiles) {
   return inputs;
 }
 
-function stageCandidate({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }) {
+// A caller supplying its own webDir gets the same provenance as the CLI's --web option.
+function stageCandidate(options) {
+  return stageInputs(options);
+}
+
+function stageInputs({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }, builtFrom) {
   identity.assertProfilesDistinct(config);
   const profile = identity.resolveProfile(config, profileName, { version });
   if (!webDir) throw new Error('A built web payload directory is required.');
@@ -234,7 +253,7 @@ function stageCandidate({ profileName, version, webDir, outDir, config = identit
         throw new Error(`Refusing to replace unrecognized MSIX output at ${output}.`);
       }
     }
-    const inputs = writeStage(work, source, profile, manifest, tiles);
+    const inputs = writeStage(work, source, profile, manifest, tiles, builtFrom);
     if (hasPrevious) {
       fs.renameSync(stage, previous);
       preservePrevious = true;
@@ -280,8 +299,10 @@ function main() {
   const { version } = identity.resolveProfile(config, options.profileName, { version: options.version });
   let builtWeb;
   try {
-    if (!options.webDir) builtWeb = options.webDir = buildWeb(undefined, version);
-    const inputs = stageCandidate(options);
+    const builtFrom = options.webDir ? undefined : sourceRevision();
+    if (builtFrom) builtWeb = options.webDir = buildWeb(undefined, version);
+    const inputs = stageInputs(options, builtFrom);
+    if (!builtFrom) console.log(`External web payload, source revision unverified, SHA-256 ${inputs.webSHA256}`);
     const output = path.resolve(options.outDir ?? path.join(windowsDir, '.build', 'msix', options.profileName));
     console.log(`${inputs.identity.packageFamilyName} ${inputs.identity.version} inputs ${inputs.inputsSHA256}`);
     console.log(path.join(output, 'package-inputs.json'));
@@ -299,4 +320,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { buildWeb, electronArchiveSHA256, findSecretLikeFiles, listFiles, packagingFiles, sha256, sourceRevision, stageCandidate };
+module.exports = { buildWeb, electronArchiveSHA256, findSecretLikeFiles, listFiles, packagingFiles, sha256, sourceRevision, stageCandidate, webPayloadSHA256 };

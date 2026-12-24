@@ -450,6 +450,11 @@ public struct WatchBrushAck: Codable, Equatable, Sendable {
         self.fullReward = fullReward
     }
 
+    init(sessionId: String, outcome: PacerRewardOutcome) {
+        self.init(sessionId: sessionId, ionsAwarded: outcome.ionsAwarded, stampAwarded: outcome.stampAwarded,
+                  fullReward: outcome.slotType == .full)
+    }
+
     public var dictionary: [String: Any] {
         ["kind": "ack", "id": sessionId, "ions": ionsAwarded, "stamp": stampAwarded, "full": fullReward]
     }
@@ -510,6 +515,8 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
     public static let keep = 200
     public private(set) var acks: [String: WatchBrushAck] = [:]
     public private(set) var order: [String] = []
+    /// Retain even a busy month in both copies. Older ledgers have only the ordered ID list.
+    private var acknowledgedAt: [String: Date]?
     /// Payments started but not yet confirmed, by session id (H03). Optional so ledgers saved by
     /// earlier builds still read.
     public private(set) var pending: [String: PendingPayment]?
@@ -545,14 +552,11 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
     ///   setting is paid like a brush with the rinse step off.
     /// - `persist`: must confirm the stored ledger both before payment and before delivery.
     ///
-    /// Before paying, the ledger stores the payment as pending. The reward is paid with the
-    /// session's id, which goes into the save in the same write (`localPaidWatchSessions`). If the
-    /// app stops before the answer is stored, the resent record finds it pending (H03): when the
-    /// save holds the id, the payment landed, and the stored answer goes back without paying again;
-    /// when it does not, nothing landed, and it is paid now, whatever else was credited to that day
-    /// meanwhile (RD-WATCH). A pending entry from an earlier build has no such marker and still
-    /// reads "landed" from the day's slots having moved on. Answers already stored, including zeros
-    /// saved by earlier builds, are final.
+    /// The ledger reserves the payment first. The save records the exact answer together with
+    /// the reward, so a retry can repair the ledger without paying again. Earlier saves have
+    /// only a paid marker and a pending answer. Only the oldest pending entries, which predate
+    /// that marker, still compare slots for the original day. Stored answers, including zeros,
+    /// are final.
     public mutating func apply(
         _ record: WatchBrushRecord,
         to saveSystem: SaveSystem,
@@ -563,7 +567,13 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
         if let done = acks[record.sessionId] { return done }
         guard !saveSystem.isPersistenceSuspended else { return nil }
         let current = saveSystem.getSave()
-        let alreadyPaid = current.localPaidWatchSessions?.contains(record.sessionId) == true
+        let receipt = current.localWatchReceipts?[record.sessionId]
+        if let ack = receipt?.ack {
+            // A lost answer or damaged ledger cannot change the reward, even after the short
+            // marker list rolled over. Repair the ledger before replying to the Watch.
+            return finish(ack, now: now, persist: persist)
+        }
+        let alreadyPaid = receipt != nil || current.localPaidWatchSessions?.contains(record.sessionId) == true
         if let started = pending?[record.sessionId] {
             let landed: Bool
             if started.exact == true {
@@ -573,7 +583,7 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
                 landed = slotNow != started.slotBefore
             }
             if landed {
-                return finish(started.ack, persist: persist)
+                return finish(started.ack, now: now, persist: persist)
             }
         }
         // With a marker but no ledger entry, a new reservation would invent an answer
@@ -624,27 +634,32 @@ public struct WatchImportLedger: Codable, Equatable, Sendable {
             rewardDay: day,
             paidSessionId: record.sessionId
         ) else { return nil }
-        let ack = WatchBrushAck(sessionId: record.sessionId, ionsAwarded: outcome.ionsAwarded, stampAwarded: outcome.stampAwarded, fullReward: outcome.slotType == .full)
-        return finish(ack, persist: persist)
+        return finish(WatchBrushAck(sessionId: record.sessionId, outcome: outcome), now: now, persist: persist)
     }
 
     /// If the final ledger write fails, the reservation and the save marker still prove
     /// what landed. The next delivery can retry just this step, including after restart.
-    private mutating func finish(_ ack: WatchBrushAck, persist: (WatchImportLedger) -> Bool) -> WatchBrushAck? {
+    private mutating func finish(_ ack: WatchBrushAck, now: Date, persist: (WatchImportLedger) -> Bool) -> WatchBrushAck? {
         var finished = self
         finished.pending?.removeValue(forKey: ack.sessionId)
         if finished.pending?.isEmpty == true { finished.pending = nil }
-        finished.remember(ack)
+        finished.remember(ack, now: now)
         guard persist(finished) else { return nil }
         self = finished
         return ack
     }
 
-    private mutating func remember(_ ack: WatchBrushAck) {
+    private mutating func remember(_ ack: WatchBrushAck, now: Date) {
         if acks[ack.sessionId] == nil { order.append(ack.sessionId) }
         acks[ack.sessionId] = ack
-        while order.count > Self.keep {
-            acks.removeValue(forKey: order.removeFirst())
+        // An upgraded phone has no receipt dates yet. Allow a full retry window from migration.
+        if acknowledgedAt == nil { acknowledgedAt = acks.mapValues { _ in now } }
+        acknowledgedAt?[ack.sessionId] = now
+        let cutoff = now.addingTimeInterval(-WatchSession.outboxMaxAge)
+        while order.count > Self.keep, let first = order.first, (acknowledgedAt?[first] ?? .distantPast) < cutoff {
+            order.removeFirst()
+            acks.removeValue(forKey: first)
+            acknowledgedAt?.removeValue(forKey: first)
         }
     }
 }

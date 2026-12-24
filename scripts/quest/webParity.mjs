@@ -25,8 +25,12 @@ import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-const BASE = arg('--base', 'f512187c7994');
-const INDEX_BASE = arg('--index-base', BASE);
+// Keep the original pre-headset frame, HUD and assets. Only the flat JS bundle
+// follows the independently committed web wallet and recovery changes.
+export function parityBases(base = 'f512187c7994', indexBase) {
+  return { base, indexBase: indexBase ?? (base === 'f512187c7994' ? '329a713a1cc5' : base) };
+}
+const { base: BASE, indexBase: INDEX_BASE } = parityBases(arg('--base') ?? undefined, arg('--index-base'));
 
 /**
  * Authorized shared-file edits during the VR sprint run (A2). Each task with Shared files adds its own
@@ -40,7 +44,16 @@ const SHARED_EDITS = [
   { file: 'src/engine/audio/SoundEngine.ts', built: ['assets/index-*.js'] },
   { file: 'src/engine/sim/WorldSession.ts', built: ['assets/index-*.js'] },
   { file: 'src/engine/types.ts', built: [] },
-  { file: 'src/ui/CosmicIntroOverlay.ts', built: ['assets/index-*.js'] },
+  { file: 'src/engine/persistence/SaveSystem.ts', built: [] },
+  { file: 'src/engine/persistence/activeStageGuard.ts', built: [] },
+  { file: 'src/engine/persistence/pendingBrush.ts', built: [] },
+  { file: 'src/engine/persistence/saveWrite.ts', built: [] },
+  { file: 'src/engine/persistence/watchLocal.ts', built: [] },
+  { file: 'src/main.ts', built: [] },
+  { file: 'src/ui/BrushAlongOverlay.ts', built: [] },
+  { file: 'src/ui/CompanionHubOverlay.ts', built: [] },
+  { file: 'src/ui/CosmicIntroOverlay.ts', built: [] },
+  { file: 'src/ui/TelemetryHudOverlay.ts', built: [] },
   { file: 'vite.config.ts', built: [] },
 ];
 

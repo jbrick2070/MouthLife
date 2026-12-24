@@ -183,7 +183,7 @@ describe("the VR edition's offline worker", () => {
     expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
   });
 
-  it.each(['./assets/third-V2.js', './assets/style-V2.css'])('checks the other startup bundles too, including %s', async (file) => {
+  it.each(['./assets/third-V2.js', './assets/style-V2.css', './assets/main-FgHiJk34.js'])('checks the other startup bundles too, including %s', async (file) => {
     const { site, worker } = await visited('V1');
     site.deploy('V2');
     site.files.set(BASE, pageOf('V2') + `<link href="${file}">`);

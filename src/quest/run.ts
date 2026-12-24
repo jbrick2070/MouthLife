@@ -16,7 +16,7 @@
 import { getUpgradeById } from '../config/upgrades';
 import { cityAfterWin } from '../ui/hudHelpers';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
-import { CompanionArchSim } from '../engine/companion/CompanionArchSim';
+import { withSaveWrite } from '../engine/persistence/saveWrite';
 import type { EventBus, Unsubscribe } from '../engine/EventBus';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import { eraseIdOf } from '../engine/persistence/watchLocal';
@@ -53,6 +53,8 @@ export interface QuestMissionReport extends MissionComplete {
   acidRush?: boolean;
   /** I2: true when saving the Acid Rush personal best failed. */
   rushSaveFailed?: boolean;
+  /** A refused write lock must still lead out of the stopped simulation. */
+  saveFailed?: boolean;
 }
 
 /** Applies a finished run to the Quest save, as src/main.ts does on the web (see the top of this file). */
@@ -65,19 +67,10 @@ export function recordQuestMission(
   overdriveActive?: boolean,
 ): QuestMissionReport {
   const { mode, worldId, won, breakdown } = done;
-  const save = saves.getSave();
-  let bonusRescueIons = 0;
-  if (mode === 'PULP_RESCUE') {
-    bonusRescueIons = CompanionArchSim.resolvePulpRescue(save.companion, won, nowMs).ionsAwarded;
-    save.fluorideIons += bonusRescueIons;
-    saves.save(save, nowMs);
-  } else if (won) {
-    CompanionArchSim.restoreFullSmoothBask(save.companion, nowMs);
-  }
-
   const prevBest = saves.getSave().worlds[worldId]?.bestScore ?? 0;
   const clearedBefore = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => saves.getSave().worlds[id]?.completed).length;
-  const { unlockedHistoryNoteId } = saves.recordMissionCompletion({
+  const { unlockedHistoryNoteId, bonusRescueIons } = saves.recordMissionCompletion({
+    resolveCompanion: true,
     mode,
     worldId,
     won,
@@ -163,6 +156,7 @@ export class QuestRun {
 
   private variant: 'normal' | 'acidRush' = 'normal';
   private mountedOverdriveActive = false;
+  private mountId = 0;
 
   /** Check only at writes and lifecycle boundaries. A flush in a hidden tab can
    * replace the save in place while leaving the original simulation alive. */
@@ -178,8 +172,11 @@ export class QuestRun {
     variant: 'normal' | 'acidRush' = 'normal',
     onRushWin?: (report: QuestMissionReport) => void,
     overdriveActive = false,
+    onReportReady?: () => void,
   ): void {
     this.detach();
+    const mountId = this.mountId;
+    let completed = false;
     this.cartridge = cartridge;
     // Capture the identity the city was built from, before any further storage reads.
     this.eraseId = eraseIdOf(this.saves.getSave());
@@ -195,7 +192,8 @@ export class QuestRun {
         if (this.variant === 'normal' && this.belongsToCurrentSave()) this.saves.consumeSingleSupplyBeacon(this.now());
       }),
       bus.on('mission:complete', (done) => {
-        if (!this.belongsToCurrentSave()) return;
+        if (completed || !this.belongsToCurrentSave()) return;
+        completed = true;
         if (this.variant === 'acidRush') {
           this.report = {
             ...done,
@@ -211,16 +209,29 @@ export class QuestRun {
           };
           this.upgrades.length = 0;
           if (this.report.won) onRushWin?.(this.report);
+          if (mountId === this.mountId) onReportReady?.();
           return;
         }
-        const report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now(), this.mountedOverdriveActive);
-        this.upgrades.length = 0;
-        // The save emits events before we write the shelf, which has its own storage key.
-        if (!this.belongsToCurrentSave()) return;
-        this.report = report;
-        if (this.report.won && this.report.mode === 'ARCADE') {
-          this.onWin?.(this.report);
-        }
+        void withSaveWrite(() => {
+          if (mountId !== this.mountId || !this.belongsToCurrentSave()) return;
+          const report = recordQuestMission(this.saves, done, cartridge, this.upgrades, this.now(), this.mountedOverdriveActive);
+          this.upgrades.length = 0;
+          // The save emits events before we write the shelf, which has its own storage key.
+          if (mountId !== this.mountId || !this.belongsToCurrentSave()) return;
+          this.report = report;
+          if (this.report.won && this.report.mode === 'ARCADE') {
+            this.onWin?.(this.report);
+          }
+          if (mountId === this.mountId) onReportReady?.();
+        }, () => {
+          if (mountId !== this.mountId || !this.belongsToCurrentSave()) return;
+          this.report = {
+            ...done, saveFailed: true, breakdown: { ...done.breakdown, ionsEarned: 0 },
+            bonusRescueIons: 0, unlockedHistoryNoteId: null, unlockedUpgradeNames: [],
+            newBest: false, nextWorldId: null, campaignMastered: false, justMastered: false,
+          };
+          onReportReady?.();
+        });
       }),
     );
     for (const type of this.logEvents ? LOGGED : []) {
@@ -235,6 +246,7 @@ export class QuestRun {
   }
 
   detach(): void {
+    this.mountId++;
     for (const s of this.stop) s();
     this.stop = [];
     this.cartridge = null;

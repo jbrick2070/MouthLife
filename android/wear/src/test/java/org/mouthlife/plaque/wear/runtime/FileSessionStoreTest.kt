@@ -8,6 +8,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mouthlife.plaque.wear.link.DataLayerPhoneLink
+import org.mouthlife.plaque.wear.link.PhoneLinkTest
+import org.mouthlife.plaque.wear.link.PhoneReach
 import org.mouthlife.plaque.wear.ritual.CoachLanguage
 import org.mouthlife.plaque.wear.ritual.WatchBrushAck
 import org.mouthlife.plaque.wear.ritual.WatchBrushRecord
@@ -198,6 +201,93 @@ class FileSessionStoreTest {
         assertEquals(listOf(done), recovered.outbox)
     }
 
+    private fun restart(path: File, layer: PhoneLinkTest.FakeLayer): WatchRuntime {
+        val disk = FileSessionStore(path, RecordingDurability(path), writer)
+        val clock = FakeClock(wall = 1_800_001_000.0)
+        val io = Recorder()
+        val link = DataLayerPhoneLink(layer)
+        val runtime = WatchRuntime(
+            RuntimePorts(
+                clock = clock, scheduler = FakeScheduler(clock), store = disk, haptics = io, voice = io,
+                music = io, keepAlive = FakeKeepAlive(false), ongoing = io, screen = io, phone = link, diary = io,
+                watchLanguages = { listOf("en-US") },
+            ),
+        )
+        link.attach(runtime)
+        link.reconcile()
+        disk.drain()
+        return runtime
+    }
+
+    @Test
+    fun aDamagedOutboxKeepsTheOnlyDeliverableCopyAcrossOfflineRestarts() {
+        val brush = record(120.0)
+        val other = record(60.0)
+        val item = DataLayerPhoneLink.BRUSH_PREFIX + brush.sessionId
+        val remote = DataLayerPhoneLink.BRUSH_PREFIX + other.sessionId
+        for (damage in listOf("truncated", "partial", "missing", "bad-stage")) {
+            val path = File(dir, damage).apply { mkdirs() }
+            val file = File(path, FileSessionStore.OUTBOX)
+            when (damage) {
+                "truncated" -> file.writeText("[{")
+                "partial" -> file.writeText(JsonText.encode(listOf(other.toMap(), mapOf("kind" to "brush"))))
+                "bad-stage" -> {
+                    file.writeText("[]")
+                    File(path, "outbox.pending.json").writeText("[{")
+                }
+            }
+            val layer = PhoneLinkTest.FakeLayer(mutableListOf())
+            layer.reach = PhoneReach.UNKNOWN
+            layer.own(item, brush.toMap())
+            layer.fromPhone(remote, other.toMap())
+            // Retiring another session writes a new snapshot even during recovery.
+            if (damage == "partial") {
+                val ack = WatchBrushAck(other.sessionId, 0, stampAwarded = false, fullReward = false)
+                layer.fromPhone(DataLayerPhoneLink.ACK_PREFIX + other.sessionId, ack.toMap())
+            }
+            repeat(2) {
+                restart(path, layer)
+                assertTrue(damage, item in layer.items)
+                assertTrue(damage, remote in layer.items)
+            }
+            layer.reach = PhoneReach.APP
+            var payments = 0
+            repeat(2) {
+                layer.items[item]?.let {
+                    val received = WatchBrushRecord.fromMap(it.data)!!
+                    assertEquals(brush, received)
+                    payments++
+                    val ack = WatchBrushAck(received.sessionId, 50, stampAwarded = true, fullReward = true)
+                    layer.fromPhone(DataLayerPhoneLink.ACK_PREFIX + received.sessionId, ack.toMap())
+                }
+                restart(path, layer)
+                assertFalse(damage, item in layer.items)
+                assertTrue(damage, remote in layer.items)
+            }
+            assertEquals(damage, 1, payments)
+        }
+    }
+
+    @Test
+    fun aVerifiedEmptyStageOverridesAnOlderRecordEvenAfterRestart() {
+        val disk = store()
+        val brush = record(120.0)
+        val layer = PhoneLinkTest.FakeLayer(mutableListOf())
+        val path = DataLayerPhoneLink.BRUSH_PREFIX + brush.sessionId
+        layer.own(path, brush.toMap())
+        disk.saveOutbox(listOf(brush))
+        disk.drain()
+        durability.failRenameTo = FileSessionStore.OUTBOX
+        disk.saveOutbox(emptyList())
+        val stored = disk.load()
+        assertEquals(OutboxState.COMPLETE, stored.outboxState)
+        assertTrue(stored.outbox!!.isEmpty())
+        repeat(2) {
+            restart(File(dir, "session"), layer)
+            assertFalse(path in layer.items)
+        }
+    }
+
     @Test
     fun aCorruptOrTruncatedFileReadsAsMissingAndIsSetAside() {
         val s = store()
@@ -211,6 +301,8 @@ class FileSessionStoreTest {
 
         val back = store().load()
         assertNull(back.outbox)
+        assertEquals(OutboxState.UNREADABLE, back.outboxState)
+        assertEquals(OutboxState.UNREADABLE, store().load().outboxState)
         assertNull(back.settings)
         // kept aside for a look, not overwritten by the next save
         assertEquals(whole.substring(0, whole.length / 2), File(dir, "session/outbox.json.unreadable").readText())

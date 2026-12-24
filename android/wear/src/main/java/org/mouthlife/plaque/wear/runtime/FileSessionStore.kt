@@ -61,8 +61,8 @@ object OsDurability : Durability {
  * one [writer] thread, in the order the calls were made. What is written is taken when the call is
  * made, so a later change cannot reach an earlier write.
  *
- * A file that cannot be read is no file (as `try?` on the Apple Watch), and is set aside as
- * `<name>.unreadable` (the newest such copy) rather than overwritten unseen by the next save.
+ * Unreadable files are set aside as `<name>.unreadable`, except a staged outbox. Its presence
+ * warns that the ordinary snapshot is stale until another snapshot has been safely staged.
  */
 class FileSessionStore(
     private val dir: File,
@@ -119,13 +119,21 @@ class FileSessionStore(
         val checkpoint = read(CHECKPOINT) { (it as? Map<String, Any?>)?.let(WatchStoreCodec::checkpointFromMap) }
         // This file has already been synced. If present, its whole snapshot is newer than the
         // ordinary outbox, including when it is empty because the last brush was acknowledged.
-        val outbox = read(STAGED_OUTBOX, WatchStoreCodec::outboxFromList)
-            ?: read(OUTBOX, WatchStoreCodec::outboxFromList)
+        val staged = File(dir, STAGED_OUTBOX).exists()
+        val pending = read(STAGED_OUTBOX, quarantine = false, WatchStoreCodec::decodeOutbox)
+        val outbox = pending ?: read(OUTBOX, decode = WatchStoreCodec::decodeOutbox)
+        val state = when {
+            outbox == null -> if (staged || File(dir, OUTBOX).exists() || File(dir, "$OUTBOX.unreadable").exists()) {
+                OutboxState.UNREADABLE
+            } else OutboxState.MISSING
+            !outbox.complete || (staged && pending == null) -> OutboxState.PARTIAL
+            else -> OutboxState.COMPLETE
+        }
         @Suppress("UNCHECKED_CAST")
         val settings = read(SETTINGS) { (it as? Map<String, Any?>)?.let(WatchPhoneSettings::fromMap) }
         @Suppress("UNCHECKED_CAST")
         val last = read(LAST_RESULT) { (it as? Map<String, Any?>)?.let(WatchStoreCodec::lastResultFromMap) }
-        return StoredSession(settings, outbox, checkpoint?.first, checkpoint?.second, last)
+        return StoredSession(settings, outbox?.records, checkpoint?.first, checkpoint?.second, last, state)
     }
 
     override fun saveCheckpoint(ritual: WatchRitual, savedAt: Double) {
@@ -141,8 +149,8 @@ class FileSessionStore(
         removeFile(CHECKPOINT)
     }
 
-    override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean) {
-        val bytes = encode(WatchStoreCodec.outboxToList(outbox))
+    override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean, complete: Boolean) {
+        val bytes = encode(WatchStoreCodec.encodeOutbox(outbox, complete))
         enqueue("write $OUTBOX") {
             unstagedOutbox = bytes
             stageWaitingOutbox()
@@ -158,7 +166,7 @@ class FileSessionStore(
 
     // ---- Files
 
-    private fun <T> read(name: String, decode: (Any?) -> T?): T? {
+    private fun <T> read(name: String, quarantine: Boolean = true, decode: (Any?) -> T?): T? {
         val file = File(dir, name)
         if (!file.isFile) return null
         val value = try {
@@ -169,7 +177,7 @@ class FileSessionStore(
         } catch (e: JSONException) {
             null
         }
-        if (value == null) setAside(file)
+        if (value == null && quarantine) setAside(file)
         return value
     }
 

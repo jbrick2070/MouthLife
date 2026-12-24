@@ -2,6 +2,7 @@ package org.mouthlife.plaque;
 
 import android.content.res.AssetFileDescriptor;
 import android.content.res.AssetManager;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -11,7 +12,10 @@ import android.view.WindowManager;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebViewClient;
@@ -31,8 +35,8 @@ public class MainActivity extends BridgeActivity {
         super.onCreate(savedInstanceState);
         publishGamepadWindowFocus(hasWindowFocus());
 
-        // Edge-to-edge layout across system bars and display cutouts; Capacitor's SystemBars plugin
-        // injects --safe-area-inset-* CSS variables and sets dark bar appearance. On API 35+,
+        // Edge-to-edge layout across system bars and display cutouts. SystemBars handles native
+        // padding and dark bars; MouthLifeWebViewClient delivers insets to CSS. On API 35+,
         // edge-to-edge and LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS are enforced by the system.
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         if (
@@ -89,11 +93,40 @@ public class MainActivity extends BridgeActivity {
 
         private final Bridge appBridge;
         private final AssetManager assets;
+        private final SafeAreaInsets safeArea;
 
         MouthLifeWebViewClient(Bridge bridge, AssetManager assets) {
             super(bridge);
             this.appBridge = bridge;
             this.assets = assets;
+            WebView webView = bridge.getWebView();
+            safeArea = new SafeAreaInsets(script -> webView.evaluateJavascript(script, null));
+            // The decor's native SystemBars listener already accounted for keyboard and legacy
+            // WebView padding. Mirror only what reaches the page, without consuming any insets.
+            ViewCompat.setOnApplyWindowInsetsListener(webView, (view, insets) -> {
+                Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+                safeArea.update(bars.top, bars.right, bars.bottom, bars.left, view.getResources().getDisplayMetrics().density);
+                return ViewCompat.onApplyWindowInsets(view, insets);
+            });
+            ViewCompat.requestApplyInsets(webView);
+        }
+
+        @Override
+        public void onPageStarted(WebView view, String url, Bitmap favicon) {
+            safeArea.pageStarted();
+            super.onPageStarted(view, url, favicon);
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) {
+            safeArea.pageReady();
+            super.onPageCommitVisible(view, url);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            safeArea.pageReady();
+            super.onPageFinished(view, url);
         }
 
         @Override

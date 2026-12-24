@@ -1,6 +1,6 @@
 // The Home globe: one material over two baked maps (scripts/quest/bakeHomeEarth.mjs), with the flat
 // game's light (EARTH_FRAG) and no noise in the headset. Geometry, material and maps are made once and
-// kept, so opening Home links and uploads nothing after the prewarm.
+// kept. Prewarm uploads the maps when ready, or compiles the same material with its plain-sea fallback.
 
 import * as THREE from 'three';
 import maskUrl from '../assets/vr/vr_home_earth_mask.webp?url';
@@ -9,6 +9,8 @@ import { TUNING } from '../tuning';
 
 /** One turn of the clouds round the globe, in seconds. */
 export const CLOUD_TURN_SEC = 600;
+/** Limit one optional request pair, including decode. Gameplay never waits on this clock. */
+export const HOME_MAP_TIMEOUT_MS = 4000;
 /** The sun in the room's own directions: upper left, toward the player, side enough to show a night edge. */
 export const HOME_SUN_DIR = { x: -0.72, y: 0.4, z: 0.56 } as const;
 
@@ -126,12 +128,21 @@ export function homeEarthTextures(): readonly THREE.Texture[] {
   return maps;
 }
 
-async function loadMap(url: string, anisotropy: number): Promise<THREE.Texture> {
-  const res = await fetch(url);
+async function loadMap(url: string, anisotropy: number, signal: AbortSignal, pending: THREE.Texture[]): Promise<THREE.Texture> {
+  const res = await fetch(url, { signal });
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   // three.js ignores flipY for an ImageBitmap, so it is flipped as it is decoded.
-  const bitmap = await createImageBitmap(await res.blob(), { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const blob = await res.blob();
+  signal.throwIfAborted();
+  const bitmap = await createImageBitmap(blob, { imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  // createImageBitmap cannot be aborted. A late decode must not replace a later retry's maps.
+  if (signal.aborted) {
+    bitmap.close();
+    throw signal.reason;
+  }
   const texture = new THREE.Texture(bitmap);
+  texture.addEventListener('dispose', () => bitmap.close());
+  pending.push(texture);
   texture.flipY = false;
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
@@ -145,21 +156,35 @@ async function loadMap(url: string, anisotropy: number): Promise<THREE.Texture> 
 
 /** Loads both maps once. A failure leaves plain sea and may be tried again; it still counts as settled. */
 export function loadHomeEarth(anisotropy = 4): Promise<void> {
-  loading ??= Promise.all([loadMap(colorUrl, anisotropy), loadMap(maskUrl, anisotropy)]).then(
+  if (loading) return loading;
+  const controller = new AbortController();
+  const pending: THREE.Texture[] = [];
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Globe map timeout')), HOME_MAP_TIMEOUT_MS);
+  });
+  const pair = Promise.all([
+    loadMap(colorUrl, anisotropy, controller.signal, pending),
+    loadMap(maskUrl, anisotropy, controller.signal, pending),
+  ]);
+  loading = Promise.race([pair, timeout]).then(
     (loaded) => {
-      maps = loaded;
       const u = homeEarth().material.uniforms;
+      maps = loaded;
       u.uColor.value = loaded[0];
       u.uMask.value = loaded[1];
       u.uReady.value = 1;
-      settled = true;
     },
     (err: unknown) => {
+      controller.abort();
+      for (const texture of pending) texture.dispose();
       console.warn('home: the globe maps did not load; showing plain sea', err);
       loading = null;
-      settled = true;
     },
-  );
+  ).finally(() => {
+    clearTimeout(timer);
+    settled = true;
+  });
   return loading;
 }
 

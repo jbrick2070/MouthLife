@@ -94,6 +94,7 @@ public enum SyncCodeError: LocalizedError, Equatable, Sendable {
     case invalidJson
     case missingSchemaVersion
     case unsupportedSchemaVersion(Int)
+    case importNotSaved
 
     public var errorDescription: String? {
         switch self {
@@ -106,6 +107,8 @@ public enum SyncCodeError: LocalizedError, Equatable, Sendable {
             return "This code is damaged and can’t be read."
         case .missingSchemaVersion:
             return "This code is missing its version number."
+        case .importNotSaved:
+            return "Could not save the imported progress on this device."
         case .unsupportedSchemaVersion(let version):
             return "This code is from a version this app can’t read (\(version))."
         }
@@ -160,7 +163,7 @@ public final class SaveSystem {
     /// (`localPaidWatchSessions`). Only this device's own storage write sets it; Sync Codes and
     /// backups never do, so their bytes are unchanged (RD-WATCH).
     public static let includeLocalFieldsKey = CodingUserInfoKey(rawValue: "mouthlife.includeLocalFields")!
-    /// The most watch session ids a save remembers as paid here: the newest ones.
+    /// Older builds read this short list. Exact answers use the Watch retry window instead.
     public static let localPaidWatchSessionsCap = 50
     public static let campaignUnlockOrder: [String] = [
         "world_1",
@@ -590,6 +593,11 @@ public final class SaveSystem {
         // This device's own storage only (RD-WATCH); a merge never takes it from the other save.
         if let rawPaid = obj["localPaidWatchSessions"] as? [Any] {
             base.localPaidWatchSessions = Array(rawPaid.compactMap { $0 as? String }.suffix(localPaidWatchSessionsCap))
+        }
+        if let receipts = obj["localWatchReceipts"] as? [String: Any],
+           let data = try? JSONSerialization.data(withJSONObject: receipts),
+           let decoded = try? JSONDecoder().decode([String: LocalWatchReceipt].self, from: data) {
+            base.localWatchReceipts = decoded.filter { id, value in value.ack == nil || value.ack?.sessionId == id }
         }
         base.lastLocalBrushSessionId = obj["lastLocalBrushSessionId"] as? String
 
@@ -1037,10 +1045,14 @@ public final class SaveSystem {
         currentSave.lastSavedEpochMs = nowEpochMs
         // A save from a newer version stays untouched until the player imports or erases (H02).
         guard !isPersistenceSuspended else { return false }
+        return writeSave(currentSave, verifyWrite: verifyWrite)
+    }
+
+    private func writeSave(_ candidate: MouthLifeSaveV2, verifyWrite: Bool) -> Bool {
         let encoder = JSONEncoder()
         // This device's storage keeps the local-only fields too (never a Sync Code or backup).
         encoder.userInfo[Self.includeLocalFieldsKey] = true
-        guard let data = try? encoder.encode(currentSave),
+        guard let data = try? encoder.encode(candidate),
               let serialized = String(data: data, encoding: .utf8)
         else {
             return false
@@ -1122,7 +1134,8 @@ public final class SaveSystem {
         withFlossBonus: Bool, withMouthwashBonus: Bool = false, fullBrush: Bool = true,
         rinseStepOff: Bool = false, date: Date, rewardDay: Date? = nil, paidSessionId: String
     ) -> PacerRewardOutcome? {
-        guard !isPersistenceSuspended, currentSave.localPaidWatchSessions?.contains(paidSessionId) != true else {
+        guard !isPersistenceSuspended, currentSave.localWatchReceipts?[paidSessionId] == nil,
+              currentSave.localPaidWatchSessions?.contains(paidSessionId) != true else {
             return nil
         }
         let result = completeBrush(
@@ -1173,6 +1186,16 @@ public final class SaveSystem {
         // A watch session's id goes into the same write as its reward (RD-WATCH).
         if let paidWatchSessionId {
             var paid = next.localPaidWatchSessions ?? []
+            let cutoff = date.addingTimeInterval(-WatchSession.outboxMaxAge)
+            var receipts = next.localWatchReceipts?.filter { $0.value.paidAt >= cutoff } ?? [:]
+            // Preserve marker-only history from older versions as paid, without guessing the amount.
+            if next.localWatchReceipts == nil {
+                for id in paid { receipts[id] = LocalWatchReceipt(paidAt: date, ack: nil) }
+            }
+            receipts[paidWatchSessionId] = LocalWatchReceipt(
+                paidAt: date, ack: WatchBrushAck(sessionId: paidWatchSessionId, outcome: outcome)
+            )
+            next.localWatchReceipts = receipts
             if !paid.contains(paidWatchSessionId) { paid.append(paidWatchSessionId) }
             next.localPaidWatchSessions = Array(paid.suffix(Self.localPaidWatchSessionsCap))
         }
@@ -1267,26 +1290,33 @@ public final class SaveSystem {
     }
 
     private func checkThresholdAutoUnlocks(emitEvents: Bool) -> [String] {
+        let unlocked = Self.applyThresholdUnlocks(to: &currentSave)
+        if emitEvents {
+            for id in unlocked { emitAutomaticUpgradeUnlock(id) }
+        }
+        return unlocked
+    }
+
+    private static func applyThresholdUnlocks(to save: inout MouthLifeSaveV2) -> [String] {
         var newlyUnlocked: [String] = []
         for upg in UpgradeCatalog.all {
-            if currentSave.unlockedUpgrades.contains(upg.id) { continue }
+            if save.unlockedUpgrades.contains(upg.id) { continue }
 
             let byStamps = upg.stampUnlockThreshold != nil &&
-                currentSave.totalBrushStamps >= upg.stampUnlockThreshold!
+                save.totalBrushStamps >= upg.stampUnlockThreshold!
             let byWorld = upg.worldClearUnlockId != nil &&
-                (currentSave.worlds[upg.worldClearUnlockId!]?.completed == true)
+                (save.worlds[upg.worldClearUnlockId!]?.completed == true)
 
             if byStamps || byWorld {
-                currentSave.unlockedUpgrades.append(upg.id)
-                if currentSave.equippedUpgrades[upg.slot] == nil {
-                    currentSave.equippedUpgrades[upg.slot] = upg.id
+                save.unlockedUpgrades.append(upg.id)
+                if save.equippedUpgrades[upg.slot] == nil {
+                    save.equippedUpgrades[upg.slot] = upg.id
                 }
                 newlyUnlocked.append(upg.id)
-                if emitEvents { emitAutomaticUpgradeUnlock(upg.id) }
             }
         }
 
-        Self.reconcileWorldUnlocks(&currentSave)
+        Self.reconcileWorldUnlocks(&save)
         return newlyUnlocked
     }
 
@@ -1544,6 +1574,7 @@ public final class SaveSystem {
         out.lastSavedEpochMs = max(current.lastSavedEpochMs, imported.lastSavedEpochMs)
         // Which watch sessions were paid here is this device's own record: never another save's.
         out.localPaidWatchSessions = current.localPaidWatchSessions
+        out.localWatchReceipts = current.localWatchReceipts
         out.lastLocalBrushSessionId = current.lastLocalBrushSessionId
         return out
     }
@@ -1564,11 +1595,14 @@ public final class SaveSystem {
         var merged = Self.mergeSaves(current: currentSave, imported: imported, preferImported: preferImported)
         _ = CompanionArchSim.reconcileOfflineElapsed(&merged.companion, nowEpochMs: nowEpochMs)
         merged.saveRevision = max(currentSave.saveRevision, imported.saveRevision) + 1
+        merged.lastSavedEpochMs = nowEpochMs
+        let unlocked = Self.applyThresholdUnlocks(to: &merged)
+        // An explicit import may replace a newer-version save. Keep that protection and the
+        // live save unchanged until the replacement, including unlocks, reads back intact.
+        guard writeSave(merged, verifyWrite: true) else { throw SyncCodeError.importNotSaved }
         currentSave = merged
-        // Importing on purpose is the player's choice to replace a save this version can't read.
         isPersistenceSuspended = false
-        _ = checkThresholdAutoUnlocks()
-        persistInternal(nowEpochMs: nowEpochMs)
+        for id in unlocked { emitAutomaticUpgradeUnlock(id) }
         bus.emit(.saveUpdated(save: currentSave))
         return currentSave
     }

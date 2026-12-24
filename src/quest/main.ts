@@ -164,6 +164,7 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
+import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { placeSkyStandIns } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
@@ -214,11 +215,10 @@ import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from './stage/burst
 import { exitedStatus, hasTableSteeringRoute, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, TABLE_STEERING_LINE, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
 import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
-import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
+import { bindQuestControls, questRenderer, questSaveNotice } from './startup';
 import { SAVE_STORAGE_KEY } from '../engine/persistence/SaveSystem';
 import { loadQuestSave, pageStorage, QUEST_KEY_PREFIX } from './save';
 import { resolveStageLook, saveStageLook, stageLookLabel, toggleStageLook, type StageLook } from './stageLook';
-import { askGrownUp } from '../ui/parentGate';
 import { acquireRideKit, markRideKitTexturesDirty, releaseRideKit } from './finale/rideKit';
 import { CAB_CITY } from './stage/cabCity';
 import { QuestStage, type MountedCity, type StageFrame } from './stage/QuestStage';
@@ -904,18 +904,7 @@ function report(err: unknown): void {
   setStatus(life.isExited ? exitedStatus(state.support, err) : describeError(err));
 }
 
-/** three.js r174 is WebGL2 only: its constructor throws where WebGL2 is missing. */
-function createRenderer(): THREE.WebGLRenderer {
-  try {
-    // alpha: true so passthrough can clear to transparent; the preview clears opaque.
-    return new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  } catch (err) {
-    setStatus('This browser cannot show 3D graphics.');
-    throw err;
-  }
-}
-
-const renderer = createRenderer();
+const renderer = questRenderer();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 renderer.setClearColor(PREVIEW_CLEAR, 1);
@@ -936,10 +925,7 @@ const saves = loadQuestSave(saveBus, pageStorage(), Date.now(), (stored) => {
 });
 const saveStatus = document.getElementById('quest-save-status');
 function saveNotice(): string | null {
-  if (saves.isPersistenceSuspended()) {
-    return saves.getLoadOutcome() === 'unavailable' ? 'Progress will not be saved.' : 'Update MouthLife to save progress.';
-  }
-  return saveWriteFailed || rushSaveWriteFailed ? 'Progress will not be saved.' : null;
+  return questSaveNotice(saves, saveWriteFailed || rushSaveWriteFailed);
 }
 function refreshSaveNotice(): void {
   if (!saveStatus) return;
@@ -1150,17 +1136,6 @@ haptics.enabled = comfortPrefs.haptics;
 soundEngine.setMono(comfortPrefs.mono);
 
 const lookBtn = document.getElementById('quest-look') as HTMLButtonElement | null;
-const optionsBtn = document.getElementById('quest-options') as HTMLButtonElement | null;
-const settingsPanel = document.getElementById('quest-settings') as HTMLElement | null;
-
-function setOptionsOpen(open: boolean): void {
-  if (settingsPanel) settingsPanel.hidden = !open;
-  if (optionsBtn) optionsBtn.setAttribute('aria-expanded', String(open));
-}
-optionsBtn?.addEventListener('click', () => {
-  setOptionsOpen(Boolean(settingsPanel?.hidden));
-});
-
 const soundMuteBtn = document.getElementById('quest-sound-mute') as HTMLButtonElement | null;
 const musicVolInput = document.getElementById('quest-music-vol') as HTMLInputElement | null;
 const sfxVolInput = document.getElementById('quest-sfx-vol') as HTMLInputElement | null;
@@ -1311,56 +1286,23 @@ function checkForRemoteErase(): void {
   if (renderer.xr.isPresenting) openHome(false);
 }
 
-function remountAfterErase(): void {
-  eraseSteps.putBack();
-  cityTransition.reset();
-  enteredVrOnce = false;
-  intentionallyStartedCity = false;
-  // The Acid Rush time that could not be kept went with the old save.
-  rushSaveWriteFailed = false;
-  const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
-  firstRunPauseHint.reset();
-  vrCoach.reset();
-  if (coachGhostGlove) coachGhostGlove.visible = false;
-  mountChoice(current);
-  refreshSaveNotice();
-}
-
-// Erase Save (docs/quest-plan.md O6): the grown-up question, then a second tap. The mounted city is
-// mounted again on the fresh save, so the old run can never record into it.
-const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
-const eraseSteps = new QuestEraseSteps({
-  askGrownUp: (onPass) => {
-    askGrownUp(onPass);
-    const gate = document.querySelector('.parent-gate');
-    if (!gate) return;
-    const title = vrT('For grown-ups');
-    gate.setAttribute('aria-label', title);
-    const heading = gate.firstElementChild?.firstElementChild;
-    if (heading) heading.textContent = title;
-    const close = gate.querySelector('[data-close]');
-    if (close) close.textContent = vrT('Not Now');
+// Local and remote erases both abandon the previous run before the notice refreshes.
+const { setOptionsOpen, eraseBtn, eraseSteps, syncEraseControl, remountAfterErase } = bindQuestControls({
+  saves,
+  sessionActive: () => state.starting || state.mode !== null,
+  refreshSaveNotice,
+  setStatus,
+  remount: () => {
+    cityTransition.reset();
+    enteredVrOnce = false;
+    intentionallyStartedCity = false;
+    rushSaveWriteFailed = false;
+    const current = CITIES.find((c) => c.id === stage.city?.cartridge.id) ?? CITIES[0];
+    firstRunPauseHint.reset();
+    vrCoach.reset();
+    if (coachGhostGlove) coachGhostGlove.visible = false;
+    mountChoice(current);
   },
-  erase: () => {
-    if (state.starting || state.mode) return;
-    if (!eraseQuestSave(saves, Date.now(), pageStorage())) {
-      refreshSaveNotice();
-      setStatus('The save could not be erased. Try again when storage is available.');
-      return;
-    }
-    remountAfterErase();
-    setStatus('Save erased.');
-  },
-  onLabelChanged: () => {
-    syncEraseControl();
-  },
-});
-function syncEraseControl(): void {
-  if (eraseBtn) eraseBtn.textContent = vrT(eraseSteps.label());
-}
-eraseBtn?.addEventListener('click', () => {
-  if (state.starting || state.mode) return;
-  eraseSteps.tap();
 });
 
 /** The run's fixed-step clock and its input, paused and resumed together. */
@@ -1618,16 +1560,7 @@ const prologueStepCtxScratch: { -readonly [K in keyof Parameters<PrologueWorld['
   leftHand: null,
   rightHand: null,
 };
-const homeStepCtxScratch: { -readonly [K in keyof Parameters<HomeWorld['step']>[0]]: Parameters<HomeWorld['step']>[0][K] } = {
-  dt: 0,
-  presenting: false,
-  viewer: null,
-  rays: emptyHomeRays,
-  selectPressed: false,
-  handTips: emptyHomeTips,
-  stickX: 0,
-  confirmPressed: false,
-};
+const homeInput = new HomeInput();
 const overlayCityInfoScratch: { id: string; title?: string; museumMode: boolean } = { id: '', title: undefined, museumMode: false };
 const overlayStepLevelsScratch = { a: false, b: false, x: false, y: false, trigger: false, stickY: 0, stickX: 0 };
 const overlayStepInputScratch: OverlayStepInput = {
@@ -3210,7 +3143,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
         rushSaveWriteFailed = !result.stored;
         refreshSaveNotice();
       }
-    : undefined, session.overdriveActive);
+    : undefined, session.overdriveActive, onReportReady);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
   // E1: Preload this city's finale recording (and the Grand Ending when at most one city remains).
   const campaignIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(city.cartridge.id);
@@ -3336,8 +3269,13 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     cabAudio.playMomentCue('surge');
     if (renderer.xr.isPresenting) haptics.pulseRinse(reducedMotion);
   });
-  city.bus.on('mission:complete', () => {
-    if (!run.report) return; // The run belonged to a save that has been erased.
+  function onReportReady(): void {
+    // Settlement may finish after the player switched cities or erased the run.
+    if (stage.city !== city || !run.report) return;
+    if (run.report.saveFailed) {
+      saveWriteFailed = true;
+      refreshSaveNotice();
+    }
     vrCoach.finish();
     lastCoachStep = null;
     if (coachGhostGlove) coachGhostGlove.visible = false;
@@ -3362,7 +3300,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     }
     syncVictoryBar();
     panelClock = PANEL_REFRESH_SEC;
-  });
+  }
   city.bus.on('mutans:bumped', (e) => {
     cab.bump = { x: e.pos.x, z: e.pos.z };
     // The knock moves HYDRA-1 on the steps that follow, for PROBE_KNOCKBACK_SEC of sim time.
@@ -3414,6 +3352,14 @@ function startPrewarm(fresh = true): void {
       testPrewarmTimings.firstInputMs = null;
       testPrewarmTimings.result = 'running';
       testPrewarmTimings.stages = {};
+    }
+    // Prime the shared globe in parallel. The stand-in below compiles with or without
+    // its two maps, so it must never delay model attachment or restart a city's prewarm.
+    if (!homeEarthSettled()) {
+      const stageT0 = TEST_HOOKS ? performance.now() : 0;
+      void loadHomeEarth(renderer.capabilities.getMaxAnisotropy()).then(() => {
+        if (TEST_HOOKS && testPrewarmTimings.chainGen === gen) testPrewarmTimings.stages.homeEarth = performance.now() - stageT0;
+      });
     }
   }
   const remainingMs = Math.max(1, prewarmRun.deadlineAtMs - performance.now());
@@ -3526,15 +3472,6 @@ function startPrewarm(fresh = true): void {
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
     void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
       testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
-    });
-    return;
-  }
-  if (!homeEarthSettled()) {
-    // Home's globe maps are uploaded by this prewarm, not by the first look at Home.
-    const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadHomeEarth(renderer.capabilities.getMaxAnisotropy()).then(() => {
-      if (TEST_HOOKS) testMarkPrewarmStage(gen, 'homeEarth', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
@@ -5094,29 +5031,11 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         homeWorld.recenter(pads.viewer);
         homeNeedsRecenter = false;
       }
-      homeHandTipsScratch.length = 0;
-      if (!overlay.isOpen) {
-        if (hasLeftPokeTip) homeHandTipsScratch.push(pokeWorldTipLeft);
-        if (hasRightPokeTip) homeHandTipsScratch.push(pokeWorldTipRight);
-      }
-      homeStepCtxScratch.dt = rawDt;
-      homeStepCtxScratch.presenting = presenting;
-      homeStepCtxScratch.viewer = pads.viewer;
-      homeStepCtxScratch.rays = overlay.isOpen ? emptyHomeRays : routed.rays;
-      homeStepCtxScratch.selectPressed =
-        !overlay.isOpen &&
-        (buttonDown(routed.tool, XR_BUTTON.trigger) ||
-          buttonDown(routed.drive, XR_BUTTON.trigger) ||
-          routed.handSelect);
-      homeStepCtxScratch.handTips = overlay.isOpen ? emptyHomeTips : homeHandTipsScratch;
-      homeStepCtxScratch.stickX = overlay.isOpen
-        ? 0
-        : Math.abs(routed.drive?.axes[2] ?? 0) >= Math.abs(routed.tool?.axes[2] ?? 0)
-          ? (routed.drive?.axes[2] ?? 0)
-          : (routed.tool?.axes[2] ?? 0);
-      homeStepCtxScratch.confirmPressed =
-        !overlay.isOpen && buttonDown(routed.tool, XR_BUTTON.primary);
-      homeOwnsRender = homeWorld.step(homeStepCtxScratch);
+      // The blocking overlay branch above guards Home until its controls are released.
+      homeOwnsRender = homeWorld.step(homeInput.sample(
+        routed, rawDt, presenting, pads.viewer,
+        hasLeftPokeTip ? pokeWorldTipLeft : null, hasRightPokeTip ? pokeWorldTipRight : null,
+      ));
       tableHandBar.setVisible(false);
       prevTableHandTipLeft = null;
       prevTableHandTipRight = null;
@@ -7729,10 +7648,13 @@ boot().catch(report);
 
 // The published page keeps a copy of itself, so it opens again with no connection.
 if (import.meta.env.PROD) {
-  window.addEventListener('load', () => {
+  const installOfflineCopy = () => {
     void keepForOffline('serviceWorker' in navigator ? navigator.serviceWorker : undefined, (offline) => {
       lastOfflineState = offline;
       syncOfflineNotice();
     });
-  });
+  };
+  // The renderer starts before this module loads, so the load event may have passed.
+  if (document.readyState === 'complete') installOfflineCopy();
+  else window.addEventListener('load', installOfflineCopy, { once: true });
 }

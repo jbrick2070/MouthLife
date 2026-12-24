@@ -413,8 +413,9 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
 
     const langs = availableVrPackLanguages();
     const fakeBundle: Record<string, { type: string; source?: string }> = {
-      'quest.html': { type: 'asset', source: '<!doctype html><script type="module" src="./assets/quest-AbCdEf12.js"></script>' },
+      'quest.html': { type: 'asset', source: '<!doctype html><head></head><script type="module" src="./assets/quest-AbCdEf12.js"></script>' },
       'assets/quest-AbCdEf12.js': { type: 'chunk' },
+      'assets/main-FgHiJk34.js': { type: 'chunk' },
     };
     for (const code of langs) {
       fakeBundle[`assets/${code}-12345678.js`] = { type: 'chunk' };
@@ -430,9 +431,12 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       {},
       fakeBundle,
     );
+    const html = emitted.find((e) => e.fileName === 'index.html')!.source;
+    expect(html).toContain('<link rel="modulepreload" crossorigin href="./assets/main-FgHiJk34.js">');
     const sw = emitted.find((e) => e.fileName === 'sw.js');
     expect(sw).toBeDefined();
     const filesList = JSON.parse(/const FILES = (\[[\s\S]*?\]);/.exec(sw!.source)![1]) as string[];
+    expect(filesList).toContain('./assets/main-FgHiJk34.js');
     for (const code of langs) {
       expect(filesList).toContain(`./assets/vr-${code}-87654321.js`);
       expect(filesList).toContain(`./assets/${code}-12345678.js`);

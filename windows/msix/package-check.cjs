@@ -7,7 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const identity = require('./identity.cjs');
-const { listFiles, sha256 } = require('./stage.cjs');
+const { listFiles, sha256, webPayloadSHA256 } = require('./stage.cjs');
 const { leftovers } = require('./layout.cjs');
 
 const windowsDir = path.dirname(__dirname);
@@ -23,6 +23,14 @@ function verifyPackage({ unpackedDir, layout, inputs }) {
 
   if (sha256(JSON.stringify(inputs.files)) !== inputs.inputsSHA256) fail('package-inputs.json does not match its own inputsSHA256');
   if (layout.inputsSHA256 !== inputs.inputsSHA256) fail('the layout was verified against other staged inputs');
+  if (layout.webSHA256 !== inputs.webSHA256 ||
+      (inputs.webSHA256 !== undefined && inputs.webSHA256 !== webPayloadSHA256(inputs.files))) {
+    fail('the web payload digest differs from the staged inputs');
+  }
+  if (JSON.stringify(layout.source) !== JSON.stringify(inputs.source) ||
+      JSON.stringify(layout.packagingSource) !== JSON.stringify(inputs.packagingSource)) {
+    fail('the layout source differs from package-inputs.json');
+  }
   if (JSON.stringify(layout.identity) !== JSON.stringify(inputs.identity)) fail('the layout identity differs from package-inputs.json');
   if (sha256(JSON.stringify(layout.files)) !== layout.layoutSHA256) fail('layout-manifest.json does not match its own layoutSHA256');
 
@@ -87,6 +95,9 @@ function verifyPackage({ unpackedDir, layout, inputs }) {
       applicationId: application.Id,
       executable: application.Executable,
     },
+    source: inputs.source,
+    packagingSource: inputs.packagingSource,
+    webSHA256: inputs.webSHA256,
     inputsSHA256: inputs.inputsSHA256,
     layoutSHA256: layout.layoutSHA256,
     packageFiles: packed.size,

@@ -15,7 +15,8 @@ const config: CapacitorConfig = {
   plugins: {
     SystemBars: {
       style: 'DARK',
-      insetsHandling: 'css',
+      // MainActivity publishes the inset CSS variables after the document is ready.
+      insetsHandling: 'native',
       initialViewportFitValueHint: 'cover',
     },
   },

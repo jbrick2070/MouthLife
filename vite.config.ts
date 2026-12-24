@@ -146,9 +146,15 @@ function questPage(): Plugin {
         const page = bundle['quest.html'];
         if (!page || page.type !== 'asset') throw new Error('The VR build made no quest.html.');
         delete bundle['quest.html'];
+        const hashed = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
+        // The entry evaluates the game only after WebGL2 succeeds. Name the game in the page
+        // so the offline worker also checks it before accepting an online update.
+        const game = hashed.find((f) => /^assets\/main-[A-Za-z0-9_-]{8}\.js$/.test(f));
+        const html = typeof page.source === 'string' ? page.source : new TextDecoder().decode(page.source);
+        if (!game || !html.includes('</head>')) throw new Error('Missing Quest game preload target.');
+        page.source = html.replace('</head>', `<link rel="modulepreload" crossorigin href="./${game}">\n  </head>`);
         this.emitFile({ type: 'asset', fileName: 'index.html', source: page.source });
 
-        const hashed = Object.keys(bundle).filter((f) => f.startsWith('assets/')).sort();
         const named = readdirSync(QUEST_PUBLIC).filter((f) => !f.startsWith('.')).sort();
         const strays = Object.keys(bundle).filter((f) => !f.startsWith('assets/') && f !== 'index.html');
         if (strays.length > 0) throw new Error(`Files the offline worker would miss: ${strays.join(', ')}`);

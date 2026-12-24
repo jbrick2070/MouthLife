@@ -655,6 +655,9 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
     /// only when the encoder's `SaveSystem.includeLocalFieldsKey` is true (this device's storage),
     /// never into a Sync Code or a backup, and a merge always keeps this device's list.
     public var localPaidWatchSessions: [String]?
+    /// The exact Watch answers are written with the rewards for the full retry window, even if
+    /// the short compatibility list above rolls over or the separate ledger is lost.
+    var localWatchReceipts: [String: LocalWatchReceipt]?
     /// The last brush paid on this device. Its checkpoint can be replayed until logging finishes.
     public var lastLocalBrushSessionId: String? = nil
 
@@ -700,7 +703,7 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
         case schemaVersion, saveRevision, lastSavedEpochMs, hasSeenCosmicIntro, playerProfile, companion
         case totalBrushStamps, fluorideIons, dailySlotsByDate, pendingSupplyBeacons, remineralizedOverdriveRuns
         case unlockedUpgrades, equippedUpgrades, unlockedHistoryNotes, qualityPreference, worlds
-        case localPaidWatchSessions, lastLocalBrushSessionId
+        case localPaidWatchSessions, localWatchReceipts, lastLocalBrushSessionId
     }
 
     // Decoding stays synthesized (an optional reads with decodeIfPresent). Encoding writes the shared
@@ -725,6 +728,7 @@ public struct MouthLifeSaveV2: Codable, Equatable, Sendable {
         try c.encode(worlds, forKey: .worlds)
         if encoder.userInfo[SaveSystem.includeLocalFieldsKey] as? Bool == true {
             try c.encodeIfPresent(localPaidWatchSessions, forKey: .localPaidWatchSessions)
+            try c.encodeIfPresent(localWatchReceipts, forKey: .localWatchReceipts)
             try c.encodeIfPresent(lastLocalBrushSessionId, forKey: .lastLocalBrushSessionId)
         }
     }

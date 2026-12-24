@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const identity = require('./identity.cjs');
-const { electronArchiveSHA256, findSecretLikeFiles, listFiles, sha256 } = require('./stage.cjs');
+const { electronArchiveSHA256, findSecretLikeFiles, listFiles, sha256, webPayloadSHA256 } = require('./stage.cjs');
 
 const windowsDir = path.dirname(__dirname);
 const webPrefix = 'resources/mouthlife/';
@@ -35,6 +35,9 @@ function verifyLayout({ layoutDir, stageDir, inputs, readAsar, helperSHA256 }) {
   const staged = digestTree(stageDir);
   if (JSON.stringify(staged) !== JSON.stringify(inputs.files) || sha256(JSON.stringify(staged)) !== inputs.inputsSHA256) {
     fail('the staged inputs changed after package-inputs.json was written');
+  }
+  if (inputs.webSHA256 !== undefined && inputs.webSHA256 !== webPayloadSHA256(staged)) {
+    fail('the staged web payload differs from its webSHA256');
   }
   const stagedByPath = new Map(staged.map((file) => [file.path, file]));
 
@@ -104,6 +107,8 @@ function verifyLayout({ layoutDir, stageDir, inputs, readAsar, helperSHA256 }) {
     schema: 1,
     identity: inputs.identity,
     source: inputs.source,
+    packagingSource: inputs.packagingSource,
+    webSHA256: inputs.webSHA256,
     electron: inputs.electron,
     inputsSHA256: inputs.inputsSHA256,
     helperSHA256,

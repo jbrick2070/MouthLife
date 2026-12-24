@@ -106,7 +106,10 @@ test('scratch staging collects every package input with a content hash manifest'
   const pinned = /const electronArchiveSHA256 = '([0-9a-f]{64})'/.exec(
     fs.readFileSync(path.join(repository, 'windows', 'build.cjs'), 'utf8'));
   assert.deepEqual(inputs.electron, { version: metadata.build.electronVersion, archiveSHA256: pinned[1] });
-  assert.equal(typeof inputs.source.revision, 'string');
+  assert.deepEqual(inputs.source, { revision: 'unknown', workingTreeDirty: null, from: 'external-web' });
+  assert.deepEqual(inputs.packagingSource, sourceRevision());
+  const payload = inputs.files.filter((file) => file.path.startsWith('resources/mouthlife/'));
+  assert.equal(inputs.webSHA256, sha256(JSON.stringify(payload)));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(stage, 'host', 'extra-metadata.json'), 'utf8')),
     profile.extraMetadata);
   for (const name of ['main.cjs', 'assets.cjs', 'outbound.json', 'package.json']) {
@@ -117,6 +120,38 @@ test('scratch staging collects every package input with a content hash manifest'
     fs.readFileSync(path.join(__dirname, 'package-family.c')));
   const manifest = identity.parseXml(fs.readFileSync(path.join(stage, 'AppxManifest.xml'), 'utf8'));
   assert.equal(manifest.name, 'Package');
+});
+
+test('only a web build run by staging inherits the checkout revision', (context) => {
+  const checkout = sourceRevision();
+  const older = checkout.revision.startsWith('a') ? 'bbbbbbbbbbbb' : 'aaaaaaaaaaaa';
+  const { root, web } = fixture(context, { 'assets/app.js': `showVersion('0.1.0', '${older}');` });
+  const out = path.join(root, 'out');
+  // Substitute just the npm build in this host test. Both calls run the real staging CLI.
+  const builder = path.join(root, 'fixture-build.cjs');
+  fs.writeFileSync(builder, `
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const output = process.argv[process.argv.indexOf('--outDir') + 1];
+    fs.writeFileSync(path.join(output, 'index.html'), '<title>Fresh build</title>');
+  `);
+  function stage(args) {
+    const output = execFileSync(process.execPath, [path.join(__dirname, 'stage.cjs'),
+      '--profile', 'scratch', '--out', out, ...args], {
+      encoding: 'utf8', env: { ...process.env, npm_execpath: builder },
+    });
+    return { output, inputs: JSON.parse(fs.readFileSync(path.join(out, 'package-inputs.json'), 'utf8')) };
+  }
+  const fresh = stage([]).inputs;
+  assert.deepEqual(fresh.source, checkout);
+  assert.deepEqual(fresh.packagingSource, checkout);
+  const { output, inputs } = stage(['--web', web]);
+  assert.match(output, /External web payload, source revision unverified/);
+  assert.deepEqual(inputs.source, { revision: 'unknown', workingTreeDirty: null, from: 'external-web' });
+  assert.deepEqual(inputs.packagingSource, checkout);
+  assert.notEqual(inputs.webSHA256, fresh.webSHA256);
+  assert.equal(inputs.files.find((file) => file.path.endsWith('/app.js')).sha256,
+    sha256(fs.readFileSync(path.join(web, 'assets', 'app.js'))));
 });
 
 test('staging is reproducible and replaces stale output', (context) => {
@@ -134,6 +169,7 @@ test('staging is reproducible and replaces stale output', (context) => {
   const bumped = stageCandidate({ profileName: 'scratch', webDir: web, outDir: path.join(root, 'c'), version: '0.1.9.0' });
   assert.equal(bumped.identity.version, '0.1.9.0');
   assert.notEqual(bumped.inputsSHA256, first.inputsSHA256);
+  assert.equal(bumped.webSHA256, first.webSHA256);
 });
 
 test('tiles have the required MSIX sizes and come from the shipped icon', (context) => {
@@ -276,6 +312,11 @@ test('the assembled Windows layout is checked against the staged inputs', (conte
   const report = verifyLayout({ layoutDir: layout, stageDir: stage, inputs, readAsar, helperSHA256 });
   assert.equal(report.identity.packageFamilyName, inputs.identity.packageFamilyName);
   assert.equal(report.inputsSHA256, inputs.inputsSHA256);
+  assert.deepEqual(report.source, inputs.source);
+  assert.deepEqual(report.packagingSource, inputs.packagingSource);
+  assert.equal(report.webSHA256, inputs.webSHA256);
+  assert.throws(() => verifyLayout({ layoutDir: layout, stageDir: stage,
+    inputs: { ...inputs, webSHA256: '0'.repeat(64) }, readAsar, helperSHA256 }), /webSHA256/);
   assert.ok(report.files.some((file) => file.path === 'resources/package-family.exe' && file.sha256 === helperSHA256));
 
   const failures = [

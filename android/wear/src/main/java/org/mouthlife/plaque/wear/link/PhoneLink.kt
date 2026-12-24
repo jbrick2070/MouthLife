@@ -43,6 +43,12 @@ interface LinkTarget {
     /** The outbox as the session holds it now (the source of truth, §3.3). */
     val outbox: List<WatchBrushRecord>
 
+    /** A damaged snapshot cannot retire a brush whose Data Item may be its only copy. */
+    fun keepUnanswered(id: String, completedAt: Double?): Boolean
+
+    /** Every own brush in a successful read is accounted for. */
+    fun outboxVerified()
+
     fun received(ack: WatchBrushAck)
 
     fun received(settings: WatchPhoneSettings)
@@ -54,7 +60,7 @@ interface LinkTarget {
  * The watch's end of the transport (docs/wearos-plan.md §3.3; W5). A Data Item is state, so every
  * [reconcile] reads them all: the phone's answers are applied by session id (the runtime saves the
  * last result, then the session retires the outbox record), then this watch's brush items with no
- * outbox record are deleted (N17), then each outbox record with no item is put. A failed read, put or
+ * outbox record are deleted only when verified (N17), then missing items are put. A failed read, put or
  * delete changes nothing and is tried again at the next reconcile; nothing loops, because a reconcile
  * asked for while one runs only runs once more after it.
  *
@@ -156,18 +162,25 @@ class DataLayerPhoneLink(
     private fun writes(target: LinkTarget, items: List<LinkItem>, done: () -> Unit) {
         val outbox = target.outbox
         val ids = outbox.map { it.sessionId }.toSet()
-        val own = items.filter { !it.fromOtherNode && it.path.startsWith(BRUSH_PREFIX) }.map { it.path }.toSet()
+        val own = items.filter { !it.fromOtherNode && it.path.startsWith(BRUSH_PREFIX) }.associateBy { it.path }
         val ops = mutableListOf<(() -> Unit) -> Unit>()
-        for (path in own) {
-            if (path.removePrefix(BRUSH_PREFIX) !in ids) {
-                ops += { next ->
-                    layer.deleteOwn(path) { ok ->
-                        note("link: brush item ${path.removePrefix(BRUSH_PREFIX)} " + if (ok) "deleted" else "not deleted")
-                        next()
-                    }
+        var verified = true
+        for ((path, item) in own) {
+            val id = path.removePrefix(BRUSH_PREFIX)
+            if (id in ids) continue
+            val completedAt = WatchBrushRecord.fromMap(item.data)?.takeIf { it.sessionId == id }?.completedAt
+            if (id !in delivered && target.keepUnanswered(id, completedAt)) {
+                verified = false
+                continue
+            }
+            ops += { next ->
+                layer.deleteOwn(path) { ok ->
+                    note("link: brush item $id " + if (ok) "deleted" else "not deleted")
+                    next()
                 }
             }
         }
+        if (verified) target.outboxVerified()
         for (record in outbox) {
             val path = BRUSH_PREFIX + record.sessionId
             if (path !in own) {

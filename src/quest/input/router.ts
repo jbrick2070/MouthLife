@@ -40,6 +40,8 @@ export type ClassifiedSourceKind = 'transient-pointer' | 'hand' | 'controller' |
 export interface UiRay {
   id: number;
   hand: RayHand;
+  /** Which physical controller can confirm on this ray. Bare-hand and gaze rays have none. */
+  controller?: 'tool' | 'drive';
   origin: Vec3;
   direction: Vec3;
   selecting: boolean;
@@ -1445,6 +1447,7 @@ export class InputRouter {
     rigWorld: Mat4,
     selecting: boolean,
     justSelected = false,
+    controller?: UiRay['controller'],
   ): UiRay | null {
     const poolIdx = this.activeRays.length;
     if (!rec || !pose || poolIdx >= MAX_UI_RAYS) return null;
@@ -1455,6 +1458,7 @@ export class InputRouter {
     writeWorldAxis(rigWorld, -pose[8], -pose[9], -pose[10], slot.direction);
     slot.selecting = selecting;
     slot.justSelected = justSelected;
+    slot.controller = controller;
     this.activeRays.push(slot);
     return slot;
   }
@@ -1650,6 +1654,7 @@ export class InputRouter {
           slot.direction.z = this.pinch.activeRayDirection.z;
           slot.selecting = this.pinch.isActive;
           slot.justSelected = this.pinch.cardReleasePulse;
+          slot.controller = undefined;
           this.activeRays.push(slot);
           this.currentToolRay = slot;
         } else if (transSource && transPose) {
@@ -1791,17 +1796,17 @@ export class InputRouter {
         this.out.triggerEdgeMissingRay = true;
       }
       if (this.leadHand === activeHand) {
-        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+        this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge, 'tool');
         this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
       } else {
         if (this.leadHand === 'left') {
           this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
-          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge, 'tool');
           this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
         } else {
           this.emitRaySlot('right', rightHandRec, rightHandRayPose, rigWorld, rightHandSelecting, rightHandEdge);
-          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge);
+          this.currentToolRay = this.emitRaySlot(activeHand, rec, activeRayPose, rigWorld, selecting, activeEdge, 'tool');
           this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         }
       }
@@ -1906,15 +1911,15 @@ export class InputRouter {
     }
 
     if (this.leadHand === driveHand) {
-      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge, 'drive');
       this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel, leadHandEdge);
-      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge);
+      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge, 'tool');
       const otherHandRay = this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel, otherHandEdge);
       this.currentToolRay = toolCtrlRay ?? (otherSide === toolHand ? otherHandRay : null);
     } else {
-      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge);
+      const toolCtrlRay = this.emitRaySlot(toolHand, toolRec, toolRayPose, rigWorld, toolSelecting, toolEdge, 'tool');
       const leadHandRay = this.emitRaySlot(this.leadHand, leadHandRec, leadHandPose, rigWorld, leadHandSel, leadHandEdge);
-      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge);
+      this.emitRaySlot(driveHand, driveRec, driveRayPose, rigWorld, driveSelecting, driveEdge, 'drive');
       this.emitRaySlot(otherSide, otherHandRec, otherHandPose, rigWorld, otherHandSel, otherHandEdge);
       this.currentToolRay = toolCtrlRay ?? (this.leadHand === toolHand ? leadHandRay : null);
     }

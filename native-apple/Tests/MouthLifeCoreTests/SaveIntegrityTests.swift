@@ -147,13 +147,15 @@ final class SaveIntegrityTests: XCTestCase {
         XCTAssertEqual(storage.snapshot(), paid)
     }
 
-    func testWatchReceiptNeverInventsAnAnswerForAPaidIdWithMissingLedger() {
+    func testWatchReceiptNeverInventsAnAnswerForALegacyPaidIdWithMissingLedger() {
         let system = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
         _ = system.load(nowEpochMs: t0)
         let brush = fullWatchBrush
         var original = WatchImportLedger()
         XCTAssertNotNil(original.apply(brush, to: system, now: brush.completedAt, persist: { _ in true }))
-        let paid = system.getSave()
+        var legacy = system.getSave()
+        legacy.localWatchReceipts = nil
+        let paid = system.save(legacy, nowEpochMs: t0)
         var missing = WatchImportLedger()
         for _ in 0..<2 {
             let ack = missing.apply(brush, to: system, now: brush.completedAt) { _ in
@@ -177,7 +179,9 @@ final class SaveIntegrityTests: XCTestCase {
         _ = system.load(nowEpochMs: t0)
         var original = WatchImportLedger()
         XCTAssertNotNil(original.apply(older, to: system, now: older.completedAt, persist: { _ in true }))
-        let paid = system.getSave()
+        var legacy = system.getSave()
+        legacy.localWatchReceipts = nil
+        let paid = system.save(legacy, nowEpochMs: t0)
 
         // The phone lost the ledger and the watch still has both brushes. Each transfer
         // is independent, so a missing answer must leave only that session queued.
@@ -413,6 +417,57 @@ final class SaveIntegrityTests: XCTestCase {
         XCTAssertEqual(loaded.fluorideIons, 300)
         _ = sys.save(loaded, nowEpochMs: t0 + 1)
         XCTAssertEqual(mem.readString(forKey: SaveSystem.v1CopyKey), raw)
+    }
+
+    func testDroppedImportLeavesSaveAndSuspensionIntactUntilVerifiedRetry() throws {
+        for newer in [false, true] {
+            let storage = InterruptibleSaveStorage()
+            let raw = newer ? #"{"schemaVersion":3,"fluorideIons":941}"# : #"{"schemaVersion":2,"fluorideIons":81}"#
+            storage.writeString(raw, forKey: SaveSystem.storageKey)
+            let bus = EventBus()
+            let system = SaveSystem(bus: bus, storage: storage)
+            let original = system.load(nowEpochMs: t0)
+            var unlocks: [String] = []
+            var updates = 0
+            _ = bus.subscribe { event in
+                switch event {
+                case .upgradeUnlocked(let id, _, _): unlocks.append(id)
+                case .saveUpdated: updates += 1
+                default: break
+                }
+            }
+            var imported = SaveSystem.createDefaultSave(nowEpochMs: t0 + 1_000)
+            imported.saveRevision = 10
+            imported.totalBrushStamps = 3
+            imported.fluorideIons = 421
+            let code = SaveSystem.encodeSaveToSyncCode(imported)
+            storage.discardWrites = true
+            XCTAssertThrowsError(try system.importSyncCode(code, nowEpochMs: t0 + 2_000)) { error in
+                XCTAssertEqual(error as? SyncCodeError, .importNotSaved)
+                XCTAssertEqual(error.localizedDescription, "Could not save the imported progress on this device.")
+            }
+            XCTAssertEqual(system.getSave(), original)
+            XCTAssertEqual(system.isPersistenceSuspended, newer)
+            XCTAssertEqual(storage.readString(forKey: SaveSystem.storageKey), raw)
+            XCTAssertTrue(unlocks.isEmpty)
+            XCTAssertEqual(updates, 0)
+            let relaunched = SaveSystem(bus: bus, storage: storage)
+            XCTAssertEqual(relaunched.load(nowEpochMs: t0), original)
+            XCTAssertEqual(relaunched.isPersistenceSuspended, newer)
+
+            storage.discardWrites = false
+            let merged = try relaunched.importSyncCode(code, nowEpochMs: t0 + 3_000)
+            XCTAssertFalse(relaunched.isPersistenceSuspended)
+            XCTAssertEqual(merged.saveRevision, 11)
+            XCTAssertEqual(merged.fluorideIons, 421)
+            XCTAssertEqual(unlocks.count, 1)
+            XCTAssertEqual(updates, 1)
+            let stored = SaveSystem(bus: bus, storage: storage).load(nowEpochMs: t0 + 3_000)
+            XCTAssertEqual(stored.unlockedUpgrades, merged.unlockedUpgrades)
+            XCTAssertEqual(stored.saveRevision, merged.saveRevision)
+            XCTAssertEqual(stored.fluorideIons, merged.fluorideIons)
+            XCTAssertEqual(unlocks.count, 1)
+        }
     }
 
     // H08: the web edition's downloaded backup.mouthlife.json imports through the same checks.
@@ -661,9 +716,12 @@ final class SaveIntegrityTests: XCTestCase {
         let code = sys.exportSyncCode()
         var stripped = sys.getSave()
         stripped.localPaidWatchSessions = nil
+        stripped.localWatchReceipts = nil
         XCTAssertEqual(try json(of: code) as NSDictionary, try json(of: SaveSystem.encodeSaveToSyncCode(stripped)) as NSDictionary)
         // What the web reads from the code: no new key.
         XCTAssertNil(try json(of: code)["localPaidWatchSessions"])
+        XCTAssertNil(try json(of: code)["localWatchReceipts"])
+        XCTAssertNil(try SaveSystem.decodeSaveFromSyncCode(code, nowEpochMs: t0).localWatchReceipts)
         XCTAssertNil(try SaveSystem.decodeSaveFromSyncCode(code, nowEpochMs: t0).localPaidWatchSessions)
     }
 
@@ -709,6 +767,9 @@ final class SaveIntegrityTests: XCTestCase {
         var other = SaveSystem.createDefaultSave(nowEpochMs: t0 + 10_000)
         other.saveRevision = 40
         other.localPaidWatchSessions = ["theirs"]
+        let localReceipts = try XCTUnwrap(sys.getSave().localWatchReceipts)
+        let forged = LocalWatchReceipt(paidAt: Date(), ack: nil)
+        other.localWatchReceipts = ["theirs": forged]
         other.worlds["world_1"]?.completed = true
         other.worlds["world_1"]?.timesCleared = 1
         let crafted = SaveSystem.syncCodePrefix + Data(try localJson(other).utf8).base64EncodedString()
@@ -718,6 +779,7 @@ final class SaveIntegrityTests: XCTestCase {
         let imported = try sys.importSyncCode(crafted, nowEpochMs: t0 + 20_000)
         XCTAssertEqual(imported.worlds["world_1"]?.completed, true)
         XCTAssertEqual(imported.localPaidWatchSessions, ["mine"])
+        XCTAssertEqual(imported.localWatchReceipts, localReceipts)
         XCTAssertEqual(try sys.importSyncCode(crafted, preferImported: true, nowEpochMs: t0 + 25_000).localPaidWatchSessions, ["mine"])
 
         // An iCloud copy (another device's storage) with its own list.
@@ -725,9 +787,11 @@ final class SaveIntegrityTests: XCTestCase {
         cloud.saveRevision = 90
         cloud.playerProfile.displayName = "Edited Elsewhere"
         cloud.localPaidWatchSessions = ["cloud"]
+        cloud.localWatchReceipts = ["cloud": forged]
         XCTAssertTrue(sys.reconcileExternalStorageEvent(try localJson(cloud), nowEpochMs: t0 + 40_000))
         XCTAssertEqual(sys.getSave().playerProfile.displayName, "Edited Elsewhere")
         XCTAssertEqual(sys.getSave().localPaidWatchSessions, ["mine"])
+        XCTAssertEqual(sys.getSave().localWatchReceipts, localReceipts)
     }
 
     func testSharesTheThirtyFiveDayRuleWithTheDailyLogPrune() {

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import type { SessionInputCommand, WorldSession } from '../src/engine/sim/WorldSession';
 import { buildVictoryViewModel, type CitySummary } from '../src/quest/panel/victoryModel';
@@ -147,6 +147,25 @@ describe('the Quest run and its save', () => {
     expect(s.companion.pulpIntegrity).toBeGreaterThan(5);
     expect(s.companion.enamelShield).toBe(90);
     q.stage.dispose();
+  });
+
+  it('leaves a completed simulation with an unpaid report when the write lock is refused', async () => {
+    const q = quest();
+    const city = q.show('world_1');
+    const ready = vi.fn();
+    q.run.attach(city.bus, city.cartridge, () => 0, 'normal', undefined, false, ready);
+    vi.stubGlobal('window', { navigator: { locks: { request: () => Promise.reject(new Error('refused')) } } });
+    try {
+      finishClean(city.session);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(ready).toHaveBeenCalledOnce();
+      expect(q.run.report).toMatchObject({ won: true, saveFailed: true, newBest: false, breakdown: { ionsEarned: 0 } });
+      expect(q.saves.getSave().totalBrushStamps).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+      q.stage.dispose();
+    }
   });
 
   it('one subscription per run: a city left behind is never heard, and a finish is recorded once', () => {

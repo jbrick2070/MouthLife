@@ -105,17 +105,31 @@ object WatchStoreCodec {
 
     fun outboxToList(outbox: List<WatchBrushRecord>): List<Map<String, Any?>> = outbox.map { it.toMap() }
 
-    /** The outbox, each brush once (the first copy kept); a damaged entry costs only itself. */
-    fun outboxFromList(v: Any?): List<WatchBrushRecord>? {
-        val list = v as? List<*> ?: return null
+    data class OutboxSnapshot(val records: List<WatchBrushRecord>, val complete: Boolean)
+
+    /** Keep the original list format for complete snapshots, including a verified empty list. */
+    fun encodeOutbox(outbox: List<WatchBrushRecord>, complete: Boolean): Any {
+        val records = outboxToList(outbox)
+        return if (complete) records else mapOf("partial" to true, "records" to records)
+    }
+
+    /** Keep good records once each, but a damaged entry means absence is no longer evidence. */
+    fun decodeOutbox(v: Any?): OutboxSnapshot? {
+        var complete = v is List<*>
+        val list = when {
+            v is List<*> -> v
+            v is Map<*, *> && v["partial"] == true -> v["records"] as? List<*> ?: return null
+            else -> return null
+        }
         val seen = HashSet<String>()
         val out = ArrayList<WatchBrushRecord>()
         for (item in list) {
             @Suppress("UNCHECKED_CAST")
-            val record = (item as? Map<String, Any?>)?.let { WatchBrushRecord.fromMap(it) } ?: continue
-            if (seen.add(record.sessionId)) out += record
+            val record = (item as? Map<String, Any?>)?.let { WatchBrushRecord.fromMap(it) }
+            if (record == null) complete = false
+            else if (seen.add(record.sessionId)) out += record
         }
-        return out
+        return OutboxSnapshot(out, complete)
     }
 
     fun lastResultToMap(r: LastResult): Map<String, Any?> = linkedMapOf(

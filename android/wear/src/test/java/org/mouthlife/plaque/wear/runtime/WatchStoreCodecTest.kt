@@ -62,13 +62,18 @@ class WatchStoreCodecTest {
         val a = finished(30.0)
         val b = finished(45.0)
         val list = WatchStoreCodec.outboxToList(listOf(a, b))
-        assertEquals(listOf(a, b), WatchStoreCodec.outboxFromList(list))
-        // the same brush twice (two writers, an old file): kept once, first place
-        assertEquals(listOf(a, b), WatchStoreCodec.outboxFromList(list + list.first()))
-        // a damaged entry costs only itself
-        assertEquals(listOf(a, b), WatchStoreCodec.outboxFromList(listOf(list[0], mapOf("kind" to "brush"), 7, list[1])))
-        assertNull(WatchStoreCodec.outboxFromList("not a list"))
-        assertEquals(emptyList<Any>(), WatchStoreCodec.outboxFromList(emptyList<Any>()))
+        val full = WatchStoreCodec.OutboxSnapshot(listOf(a, b), complete = true)
+        assertEquals(full, WatchStoreCodec.decodeOutbox(list))
+        // The same brush twice (two writers, an old file) is still a complete snapshot.
+        assertEquals(full, WatchStoreCodec.decodeOutbox(list + list.first()))
+        val damaged = listOf(list[0], mapOf("kind" to "brush"), 7, list[1])
+        assertEquals(full.copy(complete = false), WatchStoreCodec.decodeOutbox(damaged))
+        assertNull(WatchStoreCodec.decodeOutbox("not a list"))
+        assertNull(WatchStoreCodec.decodeOutbox(mapOf("partial" to true)))
+        for (complete in listOf(false, true)) {
+            val empty = WatchStoreCodec.encodeOutbox(emptyList(), complete)
+            assertEquals(WatchStoreCodec.OutboxSnapshot(emptyList(), complete), WatchStoreCodec.decodeOutbox(empty))
+        }
     }
 
     @Test

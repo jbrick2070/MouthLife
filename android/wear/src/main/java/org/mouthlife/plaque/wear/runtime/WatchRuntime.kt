@@ -76,6 +76,18 @@ class WatchRuntime(
     /** The finished brushes not yet answered, as the session holds them (the link puts each one). */
     override val outbox: List<WatchBrushRecord> get() = session.outbox
 
+    private var completeOutbox: Boolean
+
+    override fun keepUnanswered(id: String, completedAt: Double?): Boolean {
+        if (completeOutbox || lastResult?.ack?.sessionId == id) return false
+        // Apply the same age limit as WatchSession, never inferring an expiry from a damaged item.
+        return completedAt == null || completedAt >= clock.wallSec() - WatchTimings.OUTBOX_MAX_AGE_SEC
+    }
+
+    override fun outboxVerified() {
+        completeOutbox = true
+    }
+
     /** A phone is in reach without MouthLife on it (§3.1): Ready asks for the phone app. */
     private var phoneWithoutApp = false
 
@@ -109,7 +121,12 @@ class WatchRuntime(
     init {
         val stored = ports.store.load()
         lastResult = stored.lastResult
+        completeOutbox = stored.outboxState == OutboxState.COMPLETE
         dispatch(WatchSessionEvent.Loaded(stored.settings, stored.outbox, stored.checkpoint, stored.savedAt))
+        // The last result can have reached disk before the matching outbox retirement did.
+        stored.lastResult?.ack?.let { ack ->
+            if (outbox.any { it.sessionId == ack.sessionId }) received(ack)
+        }
     }
 
     /** Called after every change the faces should show. */
@@ -238,7 +255,7 @@ class WatchRuntime(
                 WatchSessionEffect.EndRuntimeSoon -> endRuntimeSoon()
                 is WatchSessionEffect.Checkpoint -> checkpoint(effect.force)
                 WatchSessionEffect.ClearCheckpoint -> ports.store.clearCheckpoint()
-                is WatchSessionEffect.SaveOutbox -> ports.store.saveOutbox(session.outbox, effect.clearCheckpoint)
+                is WatchSessionEffect.SaveOutbox -> ports.store.saveOutbox(session.outbox, effect.clearCheckpoint, completeOutbox)
                 WatchSessionEffect.SaveSettings -> ports.store.saveSettings(session.settings)
                 WatchSessionEffect.FlushOutbox -> ports.phone.flush(session.outbox)
                 WatchSessionEffect.ArmTimer -> {

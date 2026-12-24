@@ -5,6 +5,9 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { latLonToUnitVec3 } from '../src/engine/render/OrbitalEarthBackdrop';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { DEFAULT_COMFORT_PREFS, type ReachPref } from '../src/quest/comfortPrefs';
+import { HomeInput } from '../src/quest/places/homeInput';
+import { InputRouter, VirtualPad, type UiRay } from '../src/quest/input/router';
+import { XR_BUTTON } from '../src/quest/input/QuestInput';
 import { OverlayController } from '../src/quest/panel/overlayController';
 import { buildVictoryViewModel } from '../src/quest/panel/victoryModel';
 import { PlaceSession } from '../src/quest/places/PlaceSession';
@@ -321,7 +324,7 @@ describe('Acid Rush launch from the painted Home card', () => {
       if (target) expect(point).toBeTruthy();
       const rays = point ? [{ origin: viewer, direction: { x: point.x, y: point.y - viewer.y, z: point.z } }] : [];
       home.step({
-        dt: 1 / 72, presenting: true, viewer, rays, handTips: [], stickX: axis,
+        dt: 1 / 72, presenting: true, viewer, rays, actionRay: rays[0] ?? null, handTips: [], stickX: axis,
         selectPressed: !!target && button === 'select', confirmPressed: !!target && button === 'confirm',
       });
     };
@@ -417,10 +420,11 @@ describe('H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking int
       expect(homeGuard.begin({ hasUnfinishedRun: false })).toBe(true);
       // Also verify a fingertip already inside a pin when Home opens does not travel immediately.
       const pin0 = homeGuard.pinWorldCentre('world_1')!;
-      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: true, handTips: [pin0], stickX: 0, confirmPressed: true });
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], actionRay: null, selectPressed: true, handTips: [pin0], stickX: 0, confirmPressed: true });
       expect(travelled).toBe(0);
-      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false });
-      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: true });
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], actionRay: null, selectPressed: false, handTips: [], stickX: 0, confirmPressed: false });
+      const away = { origin: { x: 0, y: 1.45, z: 0 }, direction: { x: 0, y: 0, z: 1 } };
+      homeGuard.step({ dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [away], actionRay: away, selectPressed: false, handTips: [], stickX: 0, confirmPressed: true });
       expect(travelled).toBe(1);
       homeGuard.exit();
       paint.dispose();
@@ -434,7 +438,7 @@ describe('H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking int
 
 describe('Home: the globe that turns', () => {
   const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
-  const idle = { dt: 0.05, presenting: true, viewer, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
+  const idle = { dt: 0.05, presenting: true, viewer, rays: [], actionRay: null, selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
 
   function withHome(save: ReturnType<typeof createDefaultSave>, reduced: boolean, run: (home: HomeWorld, travelled: string[]) => void): void {
     const g = globalThis as unknown as { document?: unknown; window?: unknown };
@@ -512,6 +516,149 @@ describe('Home: the globe that turns', () => {
     });
   });
 
+  function homeControllers(home: HomeWorld) {
+    const input = new HomeInput();
+    const router = new InputRouter();
+    const controller = (handedness: 'left' | 'right') => ({
+      handedness, targetRaySpace: handedness, targetRayMode: 'tracked-pointer',
+      gamepad: { ...new VirtualPad(), mapping: 'xr-standard' },
+    });
+    const left = controller('left');
+    const right = controller('right');
+    const identity = new THREE.Matrix4().elements;
+    const poses = new Map<unknown, number[]>();
+    function aim(hand: 'left' | 'right', target: THREE.Vector3Like | null) {
+      if (target === null) {
+        poses.delete(hand);
+        return;
+      }
+      const eye = new THREE.Vector3(viewer.x, viewer.y, viewer.z);
+      poses.set(hand, new THREE.Matrix4().lookAt(eye, new THREE.Vector3().copy(target), new THREE.Vector3(0, 1, 0)).setPosition(eye).elements);
+    }
+    function step(reverse = false) {
+      router.beginFrame(idle.dt, false, viewer);
+      const routed = router.sample([left, right], {
+        getPose(space) {
+          const matrix = poses.get(space);
+          return matrix ? { transform: { matrix } } : null;
+        },
+      }, {}, identity);
+      if (reverse) routed.rays.reverse();
+      home.step(input.sample(routed, idle.dt, true, viewer, null, null));
+    }
+    return { left: left.gamepad, right: right.gamepad, aim, step };
+  }
+
+  it.each([false, true])('uses only the pressing controller even with reversed ray order (%s)', (reverse) => {
+    withHome(createDefaultSave(1_700_000_000_000), true, (home, travelled) => {
+      const { left, right, aim, step } = homeControllers(home);
+      aim('left', home.cardButtonWorldCentre('travel'));
+      aim('right', { x: 0, y: 1.45, z: 2 });
+      right.buttons[XR_BUTTON.trigger].pressed = true;
+      step(reverse);
+      expect(travelled).toEqual([]);
+      // A held off-target ray cannot turn into a click by crossing a pin.
+      aim('right', home.pinWorldCentre('world_5'));
+      step(reverse);
+      expect(travelled).toEqual([]);
+      right.buttons[XR_BUTTON.trigger].pressed = false;
+      step();
+      aim('right', null);
+      right.buttons[XR_BUTTON.trigger].pressed = true;
+      step(reverse);
+      aim('right', home.pinWorldCentre('world_5'));
+      step(reverse);
+      expect(travelled).toEqual([]);
+      right.buttons[XR_BUTTON.trigger].pressed = false;
+      step();
+      right.buttons[XR_BUTTON.trigger].pressed = true;
+      step(reverse);
+      step(reverse);
+      expect(travelled).toEqual(['world_5']);
+      // The second controller can make its own fresh press while the first is held.
+      aim('left', home.pinWorldCentre('world_1'));
+      left.buttons[XR_BUTTON.trigger].pressed = true;
+      step(reverse);
+      expect(travelled).toEqual(['world_5', 'world_1']);
+    });
+  });
+
+  it.each(['left', 'right'] as const)('A/X can confirm the city with the %s controller, without accepting another ray', (hand) => {
+    withHome(createDefaultSave(1_700_000_000_000), true, (home, travelled) => {
+      const controllers = homeControllers(home);
+      controllers.aim(hand === 'left' ? 'right' : 'left', home.pinWorldCentre('world_5'));
+      controllers[hand].buttons[XR_BUTTON.primary].pressed = true;
+      controllers.step();
+      expect(travelled).toEqual([]);
+      controllers.aim(hand, { x: 0, y: 1.45, z: 1 });
+      controllers.step();
+      expect(travelled).toEqual([]);
+      controllers[hand].buttons[XR_BUTTON.primary].pressed = false;
+      controllers.step();
+      // A different city was painted on hover. Repaint before accepting a fresh confirmation.
+      controllers[hand].buttons[XR_BUTTON.primary].pressed = true;
+      controllers.step();
+      expect(travelled).toEqual([]);
+      controllers.aim(hand === 'left' ? 'right' : 'left', null);
+      controllers[hand].buttons[XR_BUTTON.primary].pressed = false;
+      controllers.step();
+      controllers[hand].buttons[XR_BUTTON.primary].pressed = true;
+      controllers.step();
+      controllers.step();
+      expect(travelled).toEqual(['world_1']);
+    });
+  });
+
+  it.each([XR_BUTTON.trigger, XR_BUTTON.primary])('repaints a changed selection before Travel on button %s', (button) => {
+    withHome(createDefaultSave(1_700_000_000_000), true, (home, travelled) => {
+      const { right, aim, step } = homeControllers(home);
+      aim('right', home.cardButtonWorldCentre('travel'));
+      right.axes[2] = 1;
+      right.buttons[button].pressed = true;
+      step();
+      right.axes[2] = 0;
+      step();
+      expect(home.selectedWorldId).toBe('world_2');
+      expect(travelled).toEqual([]);
+      right.buttons[button].pressed = false;
+      step();
+      aim('right', home.cardButtonWorldCentre('travel'));
+      right.buttons[button].pressed = true;
+      step();
+      step();
+      expect(travelled).toEqual(['world_2']);
+    });
+  });
+
+  it('binds pinches to the initiating hand, preserves a direct fingertip, and guards a held pinch after a menu', () => {
+    withHome(createDefaultSave(1_700_000_000_000), true, (home, travelled) => {
+      const input = new HomeInput();
+      const router = new InputRouter();
+      const routed = router.sample([], null, null, new THREE.Matrix4().elements);
+      routed.modality = 'hands';
+      const other: UiRay = { ...rayAt(home.cardButtonWorldCentre('travel')!), hand: 'right', id: 1, selecting: false, justSelected: false };
+      const pinch: UiRay = { ...rayAt(home.pinWorldCentre('world_5')!), hand: 'left', id: 2, selecting: true, justSelected: true };
+      const step = (tip: THREE.Vector3Like | null = null) => home.step(input.sample(routed, idle.dt, true, viewer, tip, null));
+      routed.rays.push(other, pinch);
+      routed.handSelect = true;
+      home.guardInput();
+      step();
+      expect(travelled).toEqual([]);
+      routed.handSelect = pinch.justSelected = pinch.selecting = false;
+      step();
+      routed.handSelect = pinch.justSelected = pinch.selecting = true;
+      step();
+      pinch.justSelected = false;
+      step();
+      expect(travelled).toEqual(['world_5']);
+      routed.handSelect = pinch.selecting = false;
+      const tip = home.pinWorldCentre('world_1')!;
+      step(tip);
+      step(tip);
+      expect(travelled).toEqual(['world_5', 'world_1']);
+    });
+  });
+
   it('eases round in under a second, and at once under Reduce Motion', () => {
     for (const reduced of [false, true]) {
       withHome(createDefaultSave(1_700_000_000_000), reduced, (home) => {
@@ -530,12 +677,14 @@ describe('Home: the globe that turns', () => {
       const seen = new Set<string>();
       for (let i = 0; i < 6; i++) {
         const next = home.cardButtonWorldCentre('next')!;
-        home.step({ ...idle, rays: [rayAt(next)], selectPressed: true });
+        const ray = rayAt(next);
+        home.step({ ...idle, rays: [ray], actionRay: ray, selectPressed: true });
         home.step({ ...idle, rays: [rayAt(next)] });
         seen.add(home.selectedWorldId);
       }
       expect(seen.size).toBe(6);
-      home.step({ ...idle, rays: [rayAt(home.cardButtonWorldCentre('prev')!)], selectPressed: true });
+      const prev = rayAt(home.cardButtonWorldCentre('prev')!);
+      home.step({ ...idle, rays: [prev], actionRay: prev, selectPressed: true });
       expect(home.selectedWorldId).toBe('pulp_rescue');
     });
   });
@@ -578,7 +727,7 @@ describe('Home: the globe that turns', () => {
 
 describe('Home: the markers', () => {
   const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
-  const frame = { dt: 0.05, presenting: true, viewer, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
+  const frame = { dt: 0.05, presenting: true, viewer, rays: [], actionRay: null, selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
 
   /** Serves the real files; `broken` names the ones that answer 404. */
   function stubWeb(broken: () => readonly string[]) {

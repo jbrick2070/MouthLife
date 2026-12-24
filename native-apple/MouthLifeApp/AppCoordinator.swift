@@ -824,7 +824,6 @@ public final class AppCoordinator {
 
     // MARK: - Apple Watch
 
-    private static let watchLedgerDefaultsKey = "mouthlife.watch.importLedger"
     private static let watchEraseCutoffDefaultsKey = "mouthlife.watch.eraseCutoff"
     private static let watchSettingsRevisionDefaultsKey = "mouthlife.watch.settingsRevision"
 
@@ -832,7 +831,7 @@ public final class AppCoordinator {
     private func startWatchLink() {
         #if os(iOS) && canImport(WatchConnectivity)
         PhoneWatchBridge.shared.onRecord = { [weak self] record in
-            // no answer at all (the app going away, an unreadable ledger): the watch keeps it and sends it again
+            // no answer at all (the app going away, a failed write): the watch keeps it and sends it again
             self?.importWatchBrush(record)
         }
         PhoneWatchBridge.shared.activate()
@@ -863,27 +862,13 @@ public final class AppCoordinator {
     /// the same fair rules as a brush here, credited to the day it was brushed.
     func importWatchBrush(_ record: WatchBrushRecord) -> WatchBrushAck? {
         guard !erasePending else { return nil }
-        var ledger = WatchImportLedger()
-        if let value = UserDefaults.standard.object(forKey: Self.watchLedgerDefaultsKey) {
-            // An unreadable ledger could pay old brushes again. Wait for a readable copy.
-            guard let data = value as? Data,
-                  let stored = try? JSONDecoder().decode(WatchImportLedger.self, from: data) else { return nil }
-            ledger = stored
-        }
-        if let known = ledger.ack(for: record.sessionId) { return known }
-        // A save written by a newer version is left alone and nothing is stored: no answer, so the
-        // watch keeps the brush and sends it again.
-        guard !saveSystem.isPersistenceSuspended else { return nil }
-        // Retire a delayed record from the old save without updating Health, widgets, or rewards.
-        if let erasedAt = UserDefaults.standard.object(forKey: Self.watchEraseCutoffDefaultsKey) as? Date,
-           (record.brushingEndedAt ?? record.completedAt) <= erasedAt {
-            return WatchBrushAck(sessionId: record.sessionId, ionsAwarded: 0, stampAwarded: false, fullReward: false)
-        }
-        guard let ack = ledger.apply(record, to: saveSystem, rinseAllowed: includeRinse, persist: { ledger in
-            guard let data = try? JSONEncoder().encode(ledger) else { return false }
-            UserDefaults.standard.set(data, forKey: Self.watchLedgerDefaultsKey)
-            return UserDefaults.standard.data(forKey: Self.watchLedgerDefaultsKey) == data
-        }) else { return nil }
+        guard let delivery = WatchReceiptStore().receive(
+            record, to: saveSystem,
+            erasedAt: UserDefaults.standard.object(forKey: Self.watchEraseCutoffDefaultsKey) as? Date,
+            rinseAllowed: includeRinse
+        ) else { return nil }
+        let ack = delivery.ack
+        guard delivery.notify else { return ack }
         crumb(#"watch brush paid: \#(Int(record.brushedSec)) s, \#(record.rewardInputs.fullBrush ? "full" : "good try")"#)
         noteBrushEnded(at: record.completedAt, full: record.rewardInputs.fullBrush, brushedAt: record.brushingEndedAt)
         // Health's entry ends when the brushing ended, not when floss and rinse were done

@@ -30,6 +30,9 @@ interface RuntimeScheduler {
     fun after(delaySec: Double, block: () -> Unit): Cancellable
 }
 
+/** Only a complete snapshot proves that a missing id was intentionally retired (N17). */
+enum class OutboxState { MISSING, UNREADABLE, PARTIAL, COMPLETE }
+
 /** What the session files hold at launch; each piece null when missing or unreadable. */
 data class StoredSession(
     val settings: WatchPhoneSettings? = null,
@@ -38,6 +41,7 @@ data class StoredSession(
     /** When the checkpoint was written, in seconds since 1970. */
     val savedAt: Double? = null,
     val lastResult: LastResult? = null,
+    val outboxState: OutboxState = if (outbox == null) OutboxState.MISSING else OutboxState.COMPLETE,
 )
 
 /** The watch's own files (§3.2): checkpoint, outbox, settings and the last result shown. */
@@ -46,7 +50,7 @@ interface SessionStore {
     fun saveCheckpoint(ritual: WatchRitual, savedAt: Double)
     fun clearCheckpoint()
     /** Saves the finished records before clearing the active checkpoint, when requested. */
-    fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean = false)
+    fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean = false, complete: Boolean = true)
     fun saveSettings(settings: WatchPhoneSettings)
     fun saveLastResult(result: LastResult)
 }

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error untyped ESM helper imported by smoke.mjs and Vitest
 import { maxReversalsInWindow } from '../scripts/quest/flashWindow.mjs';
+// @ts-expect-error untyped ESM helper used by the parity command
+import { parityBases } from '../scripts/quest/webParity.mjs';
 import { SoundEngine } from '../src/engine/audio/SoundEngine';
 import { recordRushBest } from '../src/quest/modes/acidRush';
 import { OverlayController } from '../src/quest/panel/overlayController';
@@ -197,7 +199,9 @@ describe('Astra Batch C regression tests', () => {
 
     const parity = readFileSync(join(process.cwd(), 'scripts/quest/webParity.mjs'), 'utf8');
     expect(parity).toContain("['ls-files', '--others', '--exclude-standard'");
-    expect(parity).toContain("const INDEX_BASE = arg('--index-base', BASE);");
+    expect(parityBases()).toEqual({ base: 'f512187c7994', indexBase: '329a713a1cc5' });
+    expect(parityBases('ownBase')).toEqual({ base: 'ownBase', indexBase: 'ownBase' });
+    expect(parityBases('ownBase', 'ownIndex')).toEqual({ base: 'ownBase', indexBase: 'ownIndex' });
 
     const wf = readFileSync(join(process.cwd(), '.github/workflows/deploy-pages.yml'), 'utf8');
     expect(wf).toContain('cancel-in-progress: false');

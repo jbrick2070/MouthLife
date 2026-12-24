@@ -42,7 +42,7 @@ class PhoneLinkTest {
     private fun ack(id: String, ions: Int, seq: Long = 1) = WatchBrushAck(id, ions, ions >= 50, ions >= 50, seq)
 
     /** The Data Layer, in memory; one log with the session files' writes, so the order shows. */
-    private class FakeLayer(private val log: MutableList<String>) : WatchDataLayer {
+    internal class FakeLayer(private val log: MutableList<String>) : WatchDataLayer {
         val items = sortedMapOf<String, LinkItem>()
         var reach = PhoneReach.APP
         var failPuts = 0
@@ -94,9 +94,9 @@ class PhoneLinkTest {
         override fun load() = inner.load()
         override fun saveCheckpoint(ritual: org.mouthlife.plaque.wear.ritual.WatchRitual, savedAt: Double) = inner.saveCheckpoint(ritual, savedAt)
         override fun clearCheckpoint() = inner.clearCheckpoint()
-        override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean) {
+        override fun saveOutbox(outbox: List<WatchBrushRecord>, clearCheckpoint: Boolean, complete: Boolean) {
             log += "outbox ${outbox.map { it.sessionId }}"
-            inner.saveOutbox(outbox, clearCheckpoint)
+            inner.saveOutbox(outbox, clearCheckpoint, complete)
         }
         override fun saveSettings(settings: WatchPhoneSettings) {
             log += "settings ${settings.revision}"
@@ -218,9 +218,50 @@ class PhoneLinkTest {
     }
 
     @Test
-    fun n17_aBrushItemWithNoOutboxRecordIsDeleted() {
-        // the watch died between removing the outbox record and deleting its item
+    fun onlyAnAnswerForTheMatchingIdCanRetireAnUncertainItem() {
         val rig = LinkRig()
+        val path = "/mouthlife/brush/A"
+        rig.layer.own(path, record("A", t - 100).toMap())
+        rig.layer.reach = PhoneReach.UNKNOWN
+        rig.layer.failItems = 1
+        rig.link.reconcile()
+        rig.layer.fromPhone("/mouthlife/ack/B", ack("A", 50).toMap())
+        rig.link.reconcile()
+        assertTrue(path in rig.layer.items)
+        // A zero from the phone's erase cutoff is terminal as well.
+        rig.layer.fromPhone("/mouthlife/ack/A", ack("A", 0).toMap())
+        rig.link.reconcile()
+        assertNull(rig.layer.items[path])
+        rig.link.reconcile()
+        assertEquals(1, rig.log.count { it == "delete $path" })
+    }
+
+    @Test
+    fun anUncertainItemExpiresOnlyOnItsOwnVerifiedCompletionDate() {
+        val rig = LinkRig()
+        val expired = record("old", t - 31 * 86_400)
+        rig.layer.own("/mouthlife/brush/old", expired.toMap())
+        rig.layer.own("/mouthlife/brush/other", expired.toMap())
+        rig.link.reconcile()
+        assertNull(rig.layer.items["/mouthlife/brush/old"])
+        assertTrue("/mouthlife/brush/other" in rig.layer.items)
+    }
+
+    @Test
+    fun aSavedAnswerPreventsAnOlderOutboxFromRepublishingItsItem() {
+        val rig = LinkRig(StoredSession(
+            outbox = listOf(record("A", t - 100)),
+            lastResult = LastResult(ack("A", 0), t - 100),
+        ))
+        rig.link.reconcile()
+        assertTrue(rig.outboxIds.isEmpty())
+        assertTrue(rig.layer.items.isEmpty())
+    }
+
+    @Test
+    fun n17_aBrushItemWithNoOutboxRecordIsDeleted() {
+        // The watch saved an empty outbox, then died before deleting its item.
+        val rig = LinkRig(StoredSession(outbox = emptyList()))
         rig.layer.own("/mouthlife/brush/A", record("A", t - 100).toMap())
         // a brush item from another node is never this watch's to delete
         rig.layer.fromPhone("/mouthlife/brush/P", record("P", t - 100).toMap())

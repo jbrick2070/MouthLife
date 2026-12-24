@@ -62,6 +62,9 @@ test('the unpacked MSIX matches the verified layout and the staged inputs file b
   assert.equal(report.matchedInputFiles, packagedInputs.length);
   assert.deepEqual(report.makeAppxMetadata, ['AppxBlockMap.xml']);
   assert.equal(report.inputsSHA256, inputs.inputsSHA256);
+  assert.deepEqual(report.source, inputs.source);
+  assert.deepEqual(report.packagingSource, inputs.packagingSource);
+  assert.equal(report.webSHA256, inputs.webSHA256);
   assert.equal(report.layoutSHA256, layout.layoutSHA256);
   assert.deepEqual(report.identity, {
     name: 'MouthLife.MsixScratch',
@@ -93,6 +96,11 @@ test('a package that differs from the layout or the staged identity is refused',
   const otherInputs = structuredClone(inputs);
   otherInputs.inputsSHA256 = '0'.repeat(64);
   assert.throws(() => verifyPackage({ unpackedDir, layout, inputs: otherInputs }), /inputs/);
+
+  const otherSource = { ...inputs, source: { ...inputs.source, revision: 'unrelated' } };
+  assert.throws(() => verifyPackage({ unpackedDir, layout, inputs: otherSource }), /source/);
+  const otherPayload = { ...inputs, webSHA256: '0'.repeat(64) };
+  assert.throws(() => verifyPackage({ unpackedDir, layout, inputs: otherPayload }), /web payload/);
 
   const otherIdentity = structuredClone(inputs);
   otherIdentity.identity.packageFamilyName = 'MouthLife.MsixScratch_0000000000000';
