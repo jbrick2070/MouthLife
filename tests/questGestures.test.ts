@@ -846,14 +846,14 @@ describe('F4: Pour the rinse (PourTilt, QuestInput.pressSurge, side waves + calm
     expect(oneHandFires).toBe(1);
   });
 
-  it('spawns flanking side waves and a slow calm-end burst on rinse:surged without growing the particle pool', () => {
+  it.each([false, true])('keeps Surge and seal spray to scale and the particle pool fixed (in cab: %s)', (inCab) => {
     const bus = new EventBus();
     const session = new WorldSession(bus);
     session.loadCartridge(PLAYABLE_CARTRIDGES.world_1, createDefaultSave(), 'ARCADE');
     const fx = new EntityBatchRenderer();
     const poolBefore = (fx as unknown as { particles: unknown[] }).particles.length;
     const spy = vi.spyOn(fx, 'spawnBurst');
-    const off = wireBursts(bus, fx, session);
+    const off = wireBursts(bus, fx, session, { inCab: () => inCab, heading: () => 0 });
 
     bus.emit('rinse:surged', { origin: { x: 10, z: 16 }, cellsSealed: 10 });
 
@@ -865,7 +865,19 @@ describe('F4: Pour the rinse (PourTilt, QuestInput.pressSurge, side waves + calm
     // Side waves offset cleanly to both left and right of origin.
     const sideWaves = calls.filter((c) => c.speed === 4.8);
     expect(sideWaves).toHaveLength(2);
+    const centre = calls.find((c) => c.speed === 6.2);
+    expect(centre).toBeDefined();
+    expect(sideWaves.map((c) => c.size)).toEqual([0.34, 0.34]);
+    expect(centre?.size ?? 1).toBe(inCab ? 0.34 : 1);
     expect(Math.hypot(sideWaves[0].x - sideWaves[1].x, sideWaves[0].z - sideWaves[1].z)).toBeGreaterThan(2.5);
+    spy.mockClear();
+    bus.emit('district:sealed', { districtIdx: 0, districtName: 'D1', worldCleanRatio: 0.5 });
+    expect(spy).toHaveBeenCalledTimes(inCab ? 2 : 1);
+    const seal = spy.mock.calls.find(([burst]) => burst.count === 36);
+    expect(seal).toBeDefined();
+    expect(seal?.[0].size ?? 1).toBe(inCab ? 0.34 : 1);
+    if (inCab) expect(spy).toHaveBeenCalledWith(expect.objectContaining({ colorHex: 0xfacc15, count: 24 }));
+
     // Particle pool never grows!
     const poolAfter = (fx as unknown as { particles: unknown[] }).particles.length;
     expect(poolAfter).toBe(poolBefore);

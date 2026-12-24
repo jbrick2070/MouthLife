@@ -288,6 +288,10 @@ export interface BurstViewHint {
   heading(): number;
 }
 
+// Full-sized spray can flash across the cab as the particles pass the pilot's eyes.
+// Match the droplets of the flanking waves. Keep the larger bursts on the table.
+const CAB_SPRAY_SIZE = 0.34;
+
 /** Subscribes the bursts to a run's bus; returns the function that unsubscribes them. */
 export function wireBursts(
   bus: EventBus,
@@ -312,7 +316,7 @@ export function wireBursts(
       const fwdZ = Math.sin(heading);
       const rightX = -fwdZ;
       const rightZ = fwdX;
-      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, life: 0.9 });
+      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, size: viewHint?.inCab() ? CAB_SPRAY_SIZE : 1, life: 0.9 });
       // F4: two rolling side waves flanking the probe's heading, ending in one slow calm mist burst.
       fx.spawnBurst({
         x: origin.x + fwdX * 0.8 - rightX * 1.6,
@@ -321,7 +325,7 @@ export function wireBursts(
         count: 14,
         speed: 4.8,
         colorHex: 0x5eead4,
-        size: 0.34,
+        size: CAB_SPRAY_SIZE,
         life: 0.95,
       });
       fx.spawnBurst({
@@ -331,7 +335,7 @@ export function wireBursts(
         count: 14,
         speed: 4.8,
         colorHex: 0x5eead4,
-        size: 0.34,
+        size: CAB_SPRAY_SIZE,
         life: 0.95,
       });
       fx.spawnBurst({
@@ -352,11 +356,12 @@ export function wireBursts(
       fx.spawnBurst({ x: pos.x, y: 1.5, z: pos.z, count: 18, speed: 4.2, colorHex: 0x5eead4 });
     }),
     bus.on('district:sealed', () => {
-      fx.spawnBurst({ x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, life: 1.0 });
-      if (viewHint?.inCab()) {
+      const cab = viewHint?.inCab() ? viewHint : null;
+      fx.spawnBurst({ x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, size: cab ? CAB_SPRAY_SIZE : 1, life: 1.0 });
+      if (cab) {
         // Also spawn a 24k gold celebration fountain ~2.2 m ahead at elevated eye height (outside
         // CAB_PARTICLE_FADE_M 0.4-1.3 m and clear of close ridges) directly in forward cockpit view.
-        const h = viewHint.heading();
+        const h = cab.heading();
         const fxX = session.probePos.x + Math.cos(h) * 2.2;
         const fxZ = session.probePos.z + Math.sin(h) * 2.2;
         const fxY = ground(fxX, fxZ, session.probeY) + 1.55;
