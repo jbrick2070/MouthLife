@@ -1,4 +1,4 @@
 {
   "$comment": "The version that is live in a store whose app cannot look it up itself. The Microsoft Store app (windows/main.cjs) reads this file from the website at most once a day and tells the player when it names a newer version than their own. Change it only after the Store shows the new package live (docs/windows-store-listing.md, After submission). scripts/build-pages.mjs publishes it at the website's root; the app packages never carry it.",
-  "windows": "1.0.6.0"
+  "windows": "1.0.7.0"
 }
