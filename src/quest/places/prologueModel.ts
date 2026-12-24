@@ -124,7 +124,8 @@ export function fillPrologueHand(
     out.held = hand.grabbing || hand.pinching;
     out.tracked = true;
     out.reach = null;
-    if (hand.pinching && !hand.grabbing) {
+    // Also with the other fingers curled, which counts as a grab: the fingertips are still what reaches it.
+    if (hand.pinching) {
       const a = hand.thumbTip.position;
       const b = hand.indexTip.position;
       out.reachPoint.x = (a.x + b.x) * 0.5;

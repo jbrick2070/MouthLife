@@ -134,6 +134,16 @@ describe('taking the crystal with a pinch', () => {
     pw.exit();
   });
 
+  it('offers the fingertips also when the other fingers are curled, as in a fist', () => {
+    const routed = new InputRouter().sample([], { getPose: () => null }, {}, IDENTITY);
+    const hand = routed.hands.right;
+    Object.assign(hand, { tracked: true, pinching: true, grabbing: true });
+    Object.assign(hand.thumbTip.position, { x: 0.1, y: 1, z: -0.4 });
+    Object.assign(hand.indexTip.position, { x: 0.12, y: 1, z: -0.4 });
+    const out = fillPrologueHand('right', routed, new InputRouter().getPrefs(), createPrologueHand())!;
+    expect(out.reach?.x).toBeCloseTo(0.11, 6);
+  });
+
   for (const reduced of [false, true]) {
     it(`does not move it on the frame it is taken or passed${reduced ? ', under Reduce Motion' : ''}`, () => {
       let still = reduced;

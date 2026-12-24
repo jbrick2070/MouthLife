@@ -7,7 +7,7 @@ import { getWorldDentalLesson } from '../src/config/dentalChart';
 import { HISTORICAL_FIELD_NOTES } from '../src/config/hostsAndHistory';
 import { FinalePlaques } from '../src/quest/finale/FinalePlaques';
 import { setVrLanguage } from '../src/quest/i18n/vrText';
-import { controlNames, type ControlNames } from '../src/quest/input/controlLabels';
+import { controlNames, nextInputKind, type ControlNames } from '../src/quest/input/controlLabels';
 import { buildPauseButtons } from '../src/quest/panel/cards/pauseCard';
 import { drawVictoryCard } from '../src/quest/panel/cards/victoryCard';
 import { OverlayCard } from '../src/quest/panel/OverlayCard';
@@ -240,5 +240,19 @@ describe('the victory note line', () => {
         }
       }
     }
+  });
+});
+
+describe('what the hints name', () => {
+  const none = { presenting: true, modality: 'none', hands: false, lookAndPinch: false } as const;
+  it('stays the same while nothing is in view in VR, and follows what comes back', () => {
+    expect(nextInputKind('hands', none)).toBe('hands');
+    expect(nextInputKind('controllers', none)).toBe('controllers');
+    expect(nextInputKind('hands', { ...none, modality: 'controllers' })).toBe('controllers');
+    expect(nextInputKind('controllers', { ...none, modality: 'hands', hands: true })).toBe('hands');
+  });
+  it('is look-and-pinch once that was seen, and controllers outside VR', () => {
+    expect(nextInputKind('controllers', { ...none, lookAndPinch: true })).toBe('gaze');
+    expect(nextInputKind('hands', { ...none, presenting: false })).toBe('controllers');
   });
 });

@@ -117,7 +117,7 @@ import {
   vrCoachApplies,
   type CoachInputKind,
 } from './coach';
-import { controlNames, formatFirstRunPauseLine, type ControlInputKind, type ControlNames } from './input/controlLabels';
+import { controlNames, formatFirstRunPauseLine, nextInputKind, type ControlInputKind, type ControlNames } from './input/controlLabels';
 import {
   combineTwoHandPoke,
   createFingerOwnership,
@@ -1502,20 +1502,28 @@ const controlNamesCtxScratch: { hand: HandPref; oneHanded: boolean; soloHand: 'l
   soloHand: null,
   inputKind: 'controllers',
 };
+const inputNowScratch: { -readonly [K in keyof Parameters<typeof nextInputKind>[1]]: Parameters<typeof nextInputKind>[1][K] } = {
+  presenting: false,
+  modality: 'none',
+  hands: false,
+  lookAndPinch: false,
+};
 function formatEnglishSlots(en: string, ...args: (string | number)[]): string {
   return args.length === 0 ? en : en.replace(/\{(\d+)\}/g, (_m, k) => String(args[Number(k)] ?? ''));
+}
+/** Once a frame, so that what the hints name is what was last in view. */
+function noteInputKind(): void {
+  inputNowScratch.presenting = renderer.xr.isPresenting;
+  inputNowScratch.modality = lastRouted.modality;
+  inputNowScratch.hands = handsActiveIn(lastRouted);
+  inputNowScratch.lookAndPinch = life.hasSeenTransient;
+  controlNamesCtxScratch.inputKind = nextInputKind(controlNamesCtxScratch.inputKind, inputNowScratch);
 }
 function activeControlNames(): ControlNames {
   const rp = inputRouter.getPrefs();
   controlNamesCtxScratch.hand = rp.hand;
   controlNamesCtxScratch.oneHanded = rp.oneHanded;
   controlNamesCtxScratch.soloHand = lastSoloHand;
-  controlNamesCtxScratch.inputKind =
-    life.hasSeenTransient && (lastRouted.modality === 'none' || lastRouted.modality === 'gaze')
-      ? 'gaze'
-      : handsActiveIn(lastRouted)
-        ? 'hands'
-        : 'controllers';
   return controlNames(controlNamesCtxScratch);
 }
 const vrCoach = new VrCoach(pageStorage());
@@ -3960,6 +3968,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         : clearControllers(viewer);
     const routed = pads.routed;
     lastRouted = routed;
+    noteInputKind();
     lastControllerCount = routed.controllerCount;
     lastSoloHand = routed.soloHand;
     if (presenting && !life.isAway && haptics.enabled) {

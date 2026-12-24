@@ -7,6 +7,19 @@ import { vrT } from '../i18n/vrText';
 
 export type ControlInputKind = 'controllers' | 'hands' | 'gaze';
 
+/**
+ * What the hints should name this frame. With nothing in view in VR (both hands lowered, controllers asleep)
+ * it stays what it was, so an open card does not switch to Trigger and back.
+ */
+export function nextInputKind(
+  last: ControlInputKind,
+  now: { readonly presenting: boolean; readonly modality: 'controllers' | 'hands' | 'gaze' | 'none'; readonly hands: boolean; readonly lookAndPinch: boolean },
+): ControlInputKind {
+  if (now.lookAndPinch && (now.modality === 'none' || now.modality === 'gaze')) return 'gaze';
+  if (now.hands) return 'hands';
+  return now.presenting && now.modality === 'none' ? last : 'controllers';
+}
+
 export interface ControlLabelContext {
   readonly hand: HandPref;
   readonly oneHanded: boolean;
