@@ -1,5 +1,5 @@
 // Web parity for the VR sprint run (docs/vr-sprint-plan.md A2): the flat web edition must come out of this
-// branch matching the merged upstream master baseline (`992085f`), apart from built files
+// branch matching master after the Agy and phone fixes, before the headset merge, apart from built files
 // explicitly linked to authorized shared-file edits in `SHARED_EDITS` once those shared files actually change:
 //
 // 1. Production assets: `npm run build` at BASE (and INDEX_BASE when distinct) and here at HEAD.
@@ -12,7 +12,7 @@
 //    seeded Math.random, muted audio, and Playwright's held clock. Toronto's gameplay frame must match within
 //    one grey level per channel, and the HUD text must match exactly.
 //
-//   PLAYWRIGHT_DIR=/Users/jab/stageforge-agents node scripts/quest/webParity.mjs [--base 992085f] [--shots DIR] [--keep]
+//   PLAYWRIGHT_DIR=/Users/jab/stageforge-agents node scripts/quest/webParity.mjs [--base <revision>] [--shots DIR] [--keep]
 //
 // It leaves dist/ holding HEAD's production build. Nothing is fetched from outside the machine.
 
@@ -25,7 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-const BASE = arg('--base', 'f8c4c11e');
+const BASE = arg('--base', 'f512187c7994');
 const INDEX_BASE = arg('--index-base', BASE);
 
 /**
