@@ -51,6 +51,23 @@ http://localhost:4173/?timer=1
 
 ---
 
+## First Look (15 minutes, do this first)
+
+Nothing here has been seen in a headset before. Play in this order, sitting down, and stop at once if you feel unwell. For anything odd, say it aloud or run `headset.mjs note "..."` at the time.
+
+1. **Link:** the frame-time lines keep coming on the Mac while you wear the headset, also after you take it off for a minute and put it back on.
+2. **Prologue, in the headset:** stars all round, also below you. The crystal looks like clear, pointed enamel rods. Grab it, turn your wrist, and pass it to the other hand: it turns with your hand and never jumps.
+3. **Prologue samples:** the enamel and diamond pieces look like real cut stones. The card's words are easy to read without leaning in.
+4. **Home:** the Earth looks sharp and real, at a comfortable distance. `‹` and `›` and the stick turn it to each city smoothly; the pin you point at is the one that is picked.
+5. **Home, look round and down:** the bench, lamp and plant are not in the way of the globe or its card.
+6. **Toronto, in the cab:** both gloves have their thumbs on the inside. The see-through teaching glove looks like a hand and shows the move clearly.
+7. **Toronto, 5 minutes of play:** `>= 72` fps with no hitch when a germ, a card or a new effect first appears.
+8. **One flight:** comfortable, and the edge of the view closes in smoothly.
+
+If the globe or the crystal sits too near or too far, try `tune homeGlobeDistM` or `tune prologueCrystalDistM`. If frames drop, try `tune standardScale`.
+
+---
+
 ## 2. Comfort and Frame Rate (20 minutes)
 
 - [ ] **Frame rate (Toronto, 5 min):** Play Toronto in the cab and check the `?timer=1` strip. **Pass:** `>= 72` fps in 99% of frames. Adjust `TUNING.standardScale`, `TUNING.highScale`, or `TUNING.targetFrameRateHz` if needed.

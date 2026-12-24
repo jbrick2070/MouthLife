@@ -201,6 +201,9 @@ export function tuneHint(name) {
   if (['standardScale', 'highScale', 'targetFrameRateHz'].includes(name)) {
     return 'Takes effect the next time you enter VR (leave VR and enter again; do not reload the page).';
   }
+  if (['homeGlobeRadiusM', 'prologueCrystalRadiusM', 'prologueSampleSpanM'].includes(name)) {
+    return 'Takes effect the next time Home or the intro opens.';
+  }
   if (name.startsWith('dashButton')) return 'The dash is built once when the page loads, so this changes nothing until it is made the default.';
   return null;
 }
