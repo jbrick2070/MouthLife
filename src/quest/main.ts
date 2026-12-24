@@ -3389,15 +3389,15 @@ function startPrewarm(fresh = true): void {
   if (cabModels) {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
     if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
-    if (!coachGhostGlove) {
-      // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
-      const ghostMat = shell.paint.material('satin', 0x67e8f9, { vertexColors: true, map: cabModels.gloveTexture, relief: false });
-      ghostMat.transparent = true;
-      ghostMat.opacity = 0.45;
-      ghostMat.depthWrite = false;
-      coachGhostGlove = buildGhostGlove(ghostMat);
-      cabFrame.add(coachGhostGlove);
-    }
+  }
+  if (!coachGhostGlove) {
+    // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
+    // Plain white for a map: the glove's own dark picture would turn the pale blue into a dark lump.
+    const ghostMat = shell.paint.material('satin', 0xa5f3fc, { vertexColors: true, map: WHITE_MAP, relief: false });
+    ghostMat.transparent = true;
+    ghostMat.opacity = 0.45;
+    coachGhostGlove = buildGhostGlove(ghostMat, cabModels?.glove);
+    cabFrame.add(coachGhostGlove);
   }
   const film = plaqueFilmTexture();
   const cabRelief = cabReliefTexture();

@@ -253,10 +253,10 @@ export const CARD_SLOTS: readonly SlotTemplate[] = [
     keys: ['Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'],
   },
   {
-    // The Pristine pill gives up 42 px to its star.
+    // The Pristine pill gives up 32 px to its star.
     card: 'cities',
     slot: 'pristinePill',
-    w: 146,
+    w: 156,
     h: 68,
     sizePx: UI_TYPE.small,
     weight: 800,

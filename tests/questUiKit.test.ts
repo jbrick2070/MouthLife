@@ -13,6 +13,7 @@ import {
   requiredContrastRatio,
   scaleUiPx,
   stubTextMeasure,
+  uiPillWidthFor,
   UI_BUTTON,
   UI_CARD,
   UI_TYPE,
@@ -23,6 +24,7 @@ import {
 } from '../src/quest/panel/uiKit';
 
 import { CARD_SLOTS } from './support/questCardSlots';
+import { splitWordsOf } from './support/splitWords';
 
 const ROOT = join(__dirname, '..');
 const VR_EN_PATH = join(ROOT, 'src/quest/i18n/strings.en.json');
@@ -220,6 +222,45 @@ describe('Line breaks in Korean and Japanese (review fix 12)', () => {
   const at32 = (t: string) => stubTextMeasure(t, 32, 600);
   /** Every width from a few characters to a long line, so each break position is tried. */
   const widths = Array.from({ length: 90 }, (_, i) => 100 + i * 9);
+
+  it('takes a smaller size, not under 32 px, when that keeps a word whole', () => {
+    // At 45 px (1.4x) "Impeccable" is wider than the box and would be cut; at a smaller size it is not.
+    const fit = fitText('Impeccable', { w: 200, h: 76 }, { sizePx: 32, textSize: 1.4, weight: 800 });
+    expect(fit.lines).toEqual(['Impeccable']);
+    expect(fit.fontPx).toBeLessThan(45);
+    expect(fit.fontPx).toBeGreaterThanOrEqual(32);
+    expect(stubTextMeasure('Impeccable', fit.fontPx + 1, 800)).toBeGreaterThan(200);
+  });
+
+  it('keeps each long card word whole in its real box, or cannot at 32 px and says so', () => {
+    const whole: readonly [string, number, number][] = [
+      // [text, box width, box height] as the cities card draws them.
+      ['Makellos', 156, 68],
+      ['Impeccable', 186, 68],
+      ['Impecable', 166, 68],
+      ['Impecável', 166, 68],
+      ['VILLE 2 • LA NOUVELLE-ORLÉANS', 360, 76],
+      ['BONUS • ZAHNMARK-RETTUNG', 390, 76],
+    ];
+    for (const textSize of [1, 1.2, 1.4] as const) {
+      for (const [text, w, h] of whole) {
+        const fit = fitText(text, { w, h }, { sizePx: 32, textSize, weight: 800 });
+        expect(splitWordsOf(text, fit.lines), `${text} at ${textSize}`).toEqual([]);
+        expect(fit.fits, text).toBe(true);
+      }
+      // The one word that cannot: 264 px wide at the floor, in a 188 px pill.
+      expect(Math.ceil(stubTextMeasure('Rettungsmodus', 32, 800))).toBe(264);
+      const cut = fitText('Rettungsmodus', { w: 188, h: 68 }, { sizePx: 32, textSize, weight: 800 });
+      expect(cut.fontPx).toBe(32);
+      expect(splitWordsOf('Rettungsmodus', cut.lines)).toEqual(['Rettungsmodus']);
+    }
+  });
+
+  it('widens a pill for its longest word only when that word then fits', () => {
+    expect(uiPillWidthFor('Clean', 228, 258, false, stubTextMeasure)).toBe(228);
+    expect(uiPillWidthFor('Impeccable', 228, 258, true, stubTextMeasure)).toBe(258);
+    expect(uiPillWidthFor('Rettungsmodus', 228, 258, false, stubTextMeasure)).toBe(228);
+  });
 
   it('breaks a Korean sentence between its words, never inside one', () => {
     const { packs } = loadMergedVrPacks();

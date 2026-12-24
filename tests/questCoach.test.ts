@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { decodeProp } from '../src/quest/stage/propAssets';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
@@ -159,6 +162,26 @@ describe('H4: First-city VR coach', () => {
     expect(mesh.geometry.getAttribute('uv')).toBeDefined();
     expect(mesh.geometry.getAttribute('color')).toBeDefined();
     mesh.geometry.dispose();
+    mat.dispose();
+  });
+
+  it('draws the ghost from the real glove model: hand-sized, white, fingers ahead, a right hand', () => {
+    const bytes = readFileSync(join(__dirname, '../src/quest/assets/vr/vr_cab_glove.mlp'));
+    const glove = decodeProp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), 'vr_cab_glove');
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const mesh = buildGhostGlove(mat, glove);
+    const geo = mesh.geometry;
+    expect(geo.getAttribute('position').count).toBe(glove.vertexCount);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox!;
+    expect(box.max.z - box.min.z).toBeCloseTo(GHOST_GLOVE_LEN_M, 5);
+    expect(box.max.z + box.min.z).toBeCloseTo(0, 5);
+    expect(box.max.y + box.min.y).toBeCloseTo(0, 5);
+    expect(geo.getAttribute('uv')).toBeDefined();
+    expect(Array.from(geo.getAttribute('color').array).every((v) => v === 1)).toBe(true);
+    // Not mirrored: the model is a right hand, the side the boxes' thumb is on.
+    expect(geo.getAttribute('position').getX(0)).toBeCloseTo(glove.positions[0] * (GHOST_GLOVE_LEN_M / (glove.max[2] - glove.min[2])), 6);
+    geo.dispose();
     mat.dispose();
   });
 

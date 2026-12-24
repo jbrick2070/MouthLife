@@ -19,6 +19,7 @@ import { drawCitiesCard } from '../src/quest/panel/cards/citiesCard';
 import { buildPauseButtons, drawPauseCard } from '../src/quest/panel/cards/pauseCard';
 import { drawSettingsCard } from '../src/quest/panel/cards/settingsCard';
 import { drawVictoryCard } from '../src/quest/panel/cards/victoryCard';
+import { splitWordsOf } from './support/splitWords';
 import { stubTextMeasure, UI_CARD, UI_TYPE, uiPillTextRect, type FittedText, type UiRect } from '../src/quest/panel/uiKit';
 import {
   applySettingsRow,
@@ -203,6 +204,10 @@ interface Tally {
 
 const tally: Tally = { draws: 0, texts: 0, misfits: new Map(), overlaps: new Set(), outside: new Set(), shownByCard: new Map() };
 
+/** Every word a drawn text breaks in the middle: one line per card, box, language, text size and word. */
+const splitWords = new Set<string>();
+let drawnTextSize: TextSizePref = 1;
+
 function overlap(a: UiRect, b: UiRect): boolean {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
@@ -233,6 +238,9 @@ function drawn(card: string, lang: string, draw: () => UiRect[]): void {
         least.w = Math.min(least.w, s.box.w);
         least.h = Math.min(least.h, s.box.h);
       }
+    }
+    for (const word of splitWordsOf(s.text, s.fit.lines)) {
+      splitWords.add(`${card} ${s.kind} ${s.box.w}x${s.box.h} [${lang}] x${drawnTextSize} ${s.fit.fontPx}px "${word}"`);
     }
     const tall = s.fit.totalHeightPx;
     if (!s.fit.fits || s.fit.fontPx < UI_TYPE.floor || s.fit.widestPx > s.box.w + 0.5 || tall > s.box.h + 0.5) {
@@ -379,7 +387,10 @@ describe('VR cards: every drawn text in its drawn box', () => {
     for (const lang of LANGUAGES) {
       await setVrLanguage(lang);
       if (getVrLanguage() !== lang) throw new Error(`the ${lang} pack did not load`);
-      for (const textSize of TEXT_SIZES) drawAllCards(lang, textSize, g);
+      for (const textSize of TEXT_SIZES) {
+        drawnTextSize = textSize;
+        drawAllCards(lang, textSize, g);
+      }
     }
     await setVrLanguage('en');
   }, 120_000);
@@ -431,6 +442,15 @@ describe('VR cards: every drawn text in its drawn box', () => {
 
   it('fits every text in its drawn box at 32 px or more, in every language', () => {
     expect([...tally.misfits.values()].sort()).toEqual([]);
+  });
+
+  it('splits no word it could keep whole: this many are left, too wide for their box even at 32 px', () => {
+    // "Rettungsmodus" is 264 px wide at 32 px in a 188 px pill, and the slot label beside it cannot give up more.
+    expect([...splitWords].sort()).toEqual([
+      'cities pill 188x68 [de] x1 32px "Rettungsmodus"',
+      'cities pill 188x68 [de] x1.2 32px "Rettungsmodus"',
+      'cities pill 188x68 [de] x1.4 32px "Rettungsmodus"',
+    ]);
   });
 
   it('keeps every text box, pill and button clear of its neighbours and inside the card', () => {
