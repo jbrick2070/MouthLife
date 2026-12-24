@@ -234,7 +234,7 @@ import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMo
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
-import { applyTuneSearch, TUNING, tuningSnapshot, type TuningValues } from './tuning';
+import { applyTuneSearch, setTuning, TUNING, tuningSnapshot, type TuningValues } from './tuning';
 import { autoQuality, beginXrSession, graphicsForQuality, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
@@ -613,6 +613,8 @@ export interface QuestTestHook {
   setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
   /** A1: current headset tuning numbers and any startup ?tune parse error. */
   readonly tuningState: { values: TuningValues; error: string | null };
+  /** Changes one setting while the page runs; an error string, or null. */
+  setTuning(name: string, value: number): string | null;
   /** H4: live state of the first-city VR coach (test hook). */
   readonly coachState: {
     active: boolean;
@@ -624,6 +626,8 @@ export interface QuestTestHook {
   };
   readonly frameTimerState: {
     readonly enabled: boolean;
+    /** The scene being drawn; the only one of these that is cheap to read every few seconds. */
+    readonly current: SceneTimingStats | null;
     readonly scenes: SceneTimingStats[];
     readonly overall: SceneTimingStats | null;
     readonly footer: string | null;
@@ -6871,6 +6875,13 @@ if (TEST_HOOKS) {
     get tuningState() {
       return { values: tuningSnapshot(), error: startupTuneError };
     },
+    setTuning(name: string, value: number) {
+      const error = setTuning(name, value);
+      // The view's sharpness is a copy made when the quality is chosen; this copy applies at the next Enter VR.
+      if (!error && (name === 'standardScale' || name === 'highScale')) cab.graphics.framebufferScale = graphicsForQuality(comfortPrefs.quality).framebufferScale;
+      if (!error && name.startsWith('cabRelief')) shell.paint.syncRelief();
+      return error;
+    },
     get coachState() {
       const kind = activeControlNames().inputKind;
       return {
@@ -6885,10 +6896,12 @@ if (TEST_HOOKS) {
     get frameTimerState() {
       return {
         enabled: testTimerQueryOn,
-        scenes: testFrameTimer?.sceneStats() ?? [],
-        overall: testFrameTimer?.overallStats() ?? null,
-        footer: testFrameTimer?.formatScoreCardFooter() ?? null,
-        copyTsv: testFrameTimer?.formatCopyTsv() ?? '',
+        // Worked out only when asked: sorting every scene's samples would stall the frames being timed.
+        get current() { return testFrameTimer?.currentStats() ?? null; },
+        get scenes() { return testFrameTimer?.sceneStats() ?? []; },
+        get overall() { return testFrameTimer?.overallStats() ?? null; },
+        get footer() { return testFrameTimer?.formatScoreCardFooter() ?? null; },
+        get copyTsv() { return testFrameTimer?.formatCopyTsv() ?? ''; },
       };
     },
     cityBudgetPlaces() {

@@ -13,12 +13,32 @@ Write down the headset software version before starting:
 
 ## 1. Build, Serve, and Open by Cable
 
-Run these commands in order on the Mac mini:
+**Once, before the first test:** turn on developer mode for the headset (Meta Horizon phone app, the headset's settings), plug it into the Mac mini with a data cable, put it on, and on the "Allow USB debugging" prompt tick "Always allow from this computer" and press Allow.
+
+Then run on the Mac mini:
+
+```bash
+node scripts/quest/headset.mjs start
+```
+
+It builds the test version, opens it in the headset's browser and prints a line of frame times every 2 seconds until Ctrl+C. Press Enter VR in the headset. In a second Terminal window:
+
+```bash
+node scripts/quest/headset.mjs tune list scale          # settings and their values
+node scripts/quest/headset.mjs tune strokeCm 6          # change one while the headset is worn
+node scripts/quest/headset.mjs note "judder in turns"   # keep a remark with the reading
+node scripts/quest/headset.mjs summary                  # a table per place
+```
+
+p95 and p99 cover up to the last minute spent in that place, so after a `tune` wait a minute before judging them, or go by fps and share on time. Changed settings last until the page reloads. The logs stay on this Mac, in `reports/vr-headset/`.
+
+### By hand
 
 ```bash
 npm run build:quest:test
 npx vite preview --mode quest-test --host 127.0.0.1 --port 4173
-adb reverse tcp:4173 tcp:4173
+~/Library/Android/sdk/platform-tools/adb devices
+~/Library/Android/sdk/platform-tools/adb -s <headset serial> reverse tcp:4173 tcp:4173
 ```
 
 Then on the Quest 3S browser, open:

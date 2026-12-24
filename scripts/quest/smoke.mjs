@@ -2101,7 +2101,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'eyeLog', 'lastShown', 'pinVisualClock', 'hideOverlay', 'drawnEyes', 'arrivalCount', 'arrivals', 'capMm', 'cjkMm',
     'inkRows', 'graphicsSettings', 'setStreetPatch', 'moundState', 'burstsNear', 'burstEventsNear', 'clearBurstLog',
     'closeUpState', 'tuftPoints', 'germSpots', 'placeGerm', 'cabSkylineLights', 'cabSkylineBlocks', 'cullingState',
-    'forceNoCulling', 'drawBudget', 'hideLayer', 'liveSparks', 'soloSpark', 'entitySpots', 'sparkNearFade', 'hideTuft',
+    'forceNoCulling', 'drawBudget', 'setTuning', 'hideLayer', 'liveSparks', 'soloSpark', 'entitySpots', 'sparkNearFade', 'hideTuft',
     'prewarmState', 'readMsaa', 'xrMsaa', 'programOwners', 'cabPaint', 'cabLivery', 'cabBezel', 'lampState', 'lampFlash',
     'setSurge', 'haloFootprint', 'cabLamps', 'cabHalos', 'controlState', 'controlPoints', 'cabControls', 'xrLineHits',
     'sparkSlot', 'bristleFieldPoints', 'binnacleStrutAxes', 'setGumPatch', 'gumSurface', 'ridgeSurface', 'cabSkyDome',
