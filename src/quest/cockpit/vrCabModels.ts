@@ -27,7 +27,7 @@ export interface VrCabModelSet {
 
 /**
  * Builds a Three.js BufferGeometry from a decoded `PropMesh`, scaled and shifted into cab metres.
- * `mirrorX` cleanly mirrors a left-hand glove into a right-hand glove by negating X positions and
+ * `mirrorX` cleanly mirrors a right-hand glove into a left-hand glove by negating X positions and
  * normals and flipping triangle winding so `FrontSide` culling stays intact (no negative scale).
  */
 export function buildPropGeometry(

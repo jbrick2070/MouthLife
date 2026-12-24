@@ -580,6 +580,31 @@ describe('D4: Shipped Meshy 7.5 cockpit control models (`src/quest/assets/vr/`)'
     };
     controls.attachModels(modelSet, paint);
     expect(controls.hasMeshyModels).toBe(true);
+    // Palm down, fingers away: the left glove's thumb is on its right and the right glove's on its left.
+    const thumbSide = (m: THREE.Mesh): number => {
+      const pos = m.geometry.getAttribute('position');
+      m.geometry.computeBoundingBox();
+      const { min, max } = m.geometry.boundingBox!;
+      const span = (from: number, to: number) => {
+        let lo = Infinity;
+        let hi = -Infinity;
+        for (let i = 0; i < pos.count; i++) {
+          const t = (pos.getZ(i) - min.z) / (max.z - min.z);
+          if (t < from || t > to) continue;
+          lo = Math.min(lo, pos.getX(i));
+          hi = Math.max(hi, pos.getX(i));
+        }
+        return { lo, hi };
+      };
+      const cuff = span(0.85, 1);
+      const mid = (cuff.lo + cuff.hi) / 2;
+      const thumb = span(0.35, 0.5);
+      return Math.sign(thumb.hi - mid - (mid - thumb.lo));
+    };
+    expect([thumbSide(controls.gloveDrive), thumbSide(controls.gloveTool)]).toEqual([1, -1]);
+    controls.setHanded(true);
+    expect([thumbSide(controls.gloveDrive), thumbSide(controls.gloveTool)]).toEqual([-1, 1]);
+    controls.setHanded(false);
     const p = new THREE.Vector3();
     for (const [x, y, scrub] of [[0, 0, false], [1, 1, true], [-1, -1, true]] as const) {
       for (let k = 0; k < 30; k++) controls.update(1 / 72, { x, y }, scrub);
