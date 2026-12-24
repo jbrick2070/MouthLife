@@ -2,8 +2,9 @@ import type * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { SAVE_STORAGE_KEY, type StorageLike } from '../src/engine/persistence/SaveSystem';
+import { SAVE_WRITE_LOCK } from '../src/engine/persistence/saveWrite';
 import * as gate from '../src/ui/parentGate';
-import { QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_SETTLE_MS } from '../src/quest/eraseSave';
+import { QUEST_ERASE_CONFIRM_MS, QUEST_ERASE_SETTLE_MS, QUEST_ERASED_SUBKEYS } from '../src/quest/eraseSave';
 import { loadQuestSave, memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
 import { bindQuestControls, questRenderer, questSaveNotice, startQuest } from '../src/quest/startup';
 
@@ -205,5 +206,107 @@ describe('Quest launch controls with a mounted city', () => {
     controls.remountAfterErase();
     expect(controls.eraseSteps.isArmed()).toBe(false);
     expect(events).toEqual(['mounted 0', 'notice cleared']);
+  });
+});
+
+describe('Quest erase in the shared save write queue', () => {
+  function waitingPage() {
+    const base = storedProgress();
+    const sideKeys = QUEST_ERASED_SUBKEYS.map((key) => QUEST_KEY_PREFIX + key);
+    for (const key of sideKeys) base.setItem(key, 'prior');
+    let active = false;
+    let inside = false;
+    const writes: boolean[] = [];
+    const storage = {
+      ...base,
+      setItem(key: string, value: string) { writes.push(inside); base.setItem(key, value); },
+      removeItem(key: string) { writes.push(inside); base.removeItem!(key); },
+    };
+    const page = makePage(storage);
+    const saves = loadQuestSave(new EventBus(), storage);
+    const remount = vi.fn(() => { expect(inside).toBe(false); });
+    const refreshSaveNotice = vi.fn();
+    const setStatus = vi.fn();
+    const controls = bindQuestControls({
+      saves, sessionActive: () => active, refreshSaveNotice, remount, setStatus,
+    });
+    const queue: Array<(grant: boolean) => void> = [];
+    const request = vi.fn((_name: string, _opts: unknown, write: (lock: unknown) => unknown) =>
+      new Promise((resolve, reject) => {
+        queue.push((grant) => {
+          if (!grant) return reject(new Error('lock refused'));
+          inside = true;
+          try { resolve(write({})); } finally { inside = false; }
+        });
+      }));
+    Object.assign(window, { navigator: { locks: { request } } });
+    const release = async (grant = true) => {
+      queue.shift()!(grant);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+    page.options.click();
+    page.confirm();
+    return { page, base, controls, remount, refreshSaveNotice, setStatus, sideKeys, writes,
+      request, release, startSession: () => { active = true; } };
+  }
+
+  it('waits for the preceding mission and removes its side records and save under one lock', async () => {
+    const { page, base, request, release, writes, sideKeys, remount, setStatus } = waitingPage();
+    expect(request).toHaveBeenCalledWith(SAVE_WRITE_LOCK, { mode: 'exclusive' }, expect.any(Function));
+    expect(writes).toEqual([]);
+    page.erase.click();
+    expect(page.ask).toHaveBeenCalledOnce();
+    // The first tab still holds the lock and finishes its mission before the erase gets it.
+    const mission = JSON.parse(base.getItem(questKey)!);
+    mission.fluorideIons += 100;
+    mission.saveRevision += 1;
+    base.setItem(questKey, JSON.stringify(mission));
+    for (const key of sideKeys) base.setItem(key, 'mission');
+    await release();
+    const fresh = loadQuestSave(new EventBus(), base).getSave();
+    expect(fresh.fluorideIons).toBe(0);
+    expect(fresh.saveRevision).toBeGreaterThan(mission.saveRevision);
+    expect(writes.length).toBeGreaterThan(sideKeys.length);
+    expect(writes.every(Boolean)).toBe(true);
+    for (const key of sideKeys) expect(base.getItem(key)).toBeNull();
+    expect(base.getItem(SAVE_STORAGE_KEY)).toBe('ordinary web save');
+    expect(remount).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith('Save erased.');
+  });
+
+  it.each(['session', 'reopened', 'closed'])('ignores a stale grant after %s', async (reason) => {
+    const { page, startSession, writes, remount, setStatus, release } = waitingPage();
+    if (reason === 'session') startSession();
+    else page.options.click();
+    if (reason === 'reopened') page.options.click();
+    await release();
+    expect(writes).toEqual([]);
+    expect(remount).not.toHaveBeenCalled();
+    expect(setStatus).not.toHaveBeenCalled();
+  });
+
+  it('never erases progress in a newer save created while waiting for the lock', async () => {
+    const { base, writes, setStatus, release } = waitingPage();
+    const another = loadQuestSave(new EventBus(), base);
+    expect(another.eraseScopedSave()).toBe(true);
+    const newer = base.getItem(questKey);
+    await release();
+    expect(writes).toEqual([]);
+    expect(base.getItem(questKey)).toBe(newer);
+    expect(setStatus).not.toHaveBeenCalledWith('Save erased.');
+  });
+
+  it('reports a refused lock without touching any keys and requires a fresh confirmation to retry', async () => {
+    const { page, writes, remount, refreshSaveNotice, setStatus, release, request } = waitingPage();
+    await release(false);
+    expect(writes).toEqual([]);
+    expect(remount).not.toHaveBeenCalled();
+    expect(refreshSaveNotice).toHaveBeenCalledOnce();
+    expect(setStatus).toHaveBeenCalledWith('The save could not be erased. Try again when storage is available.');
+    page.confirm();
+    expect(page.ask).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(2);
+    await release();
+    expect(setStatus).toHaveBeenLastCalledWith('Save erased.');
   });
 });

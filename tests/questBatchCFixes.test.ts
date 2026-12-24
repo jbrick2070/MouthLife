@@ -199,7 +199,7 @@ describe('Astra Batch C regression tests', () => {
 
     const parity = readFileSync(join(process.cwd(), 'scripts/quest/webParity.mjs'), 'utf8');
     expect(parity).toContain("['ls-files', '--others', '--exclude-standard'");
-    expect(parityBases()).toEqual({ base: 'f512187c7994', indexBase: '329a713a1cc5' });
+    expect(parityBases()).toEqual({ base: 'f512187c7994', indexBase: '1351e4de99c6' });
     expect(parityBases('ownBase')).toEqual({ base: 'ownBase', indexBase: 'ownBase' });
     expect(parityBases('ownBase', 'ownIndex')).toEqual({ base: 'ownBase', indexBase: 'ownIndex' });
 
@@ -217,8 +217,10 @@ describe('Astra Batch C regression tests', () => {
     expect(sw).toContain('storeLater(event, req, res.clone());');
 
     const main = readFileSync(join(process.cwd(), 'src/quest/main.ts'), 'utf8');
-    expect(main).toContain("vrT('For grown-ups')");
-    expect(main).toContain("vrT('Not Now')");
+    expect(main).toContain("bindQuestControls(");
+    const startup = readFileSync(join(process.cwd(), 'src/quest/startup.ts'), 'utf8');
+    expect(startup).toContain("vrT('For grown-ups')");
+    expect(startup).toContain("vrT('Not Now')");
   });
 
   it('#39: docs/vr-assets.md checksums match real bytes and list quest-icon PNGs', () => {

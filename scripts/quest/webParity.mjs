@@ -26,9 +26,9 @@ import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 // Keep the original pre-headset frame, HUD and assets. Only the flat JS bundle
-// follows the independently committed web wallet and recovery changes.
+// follows the committed wallet, recovery and mission credit changes.
 export function parityBases(base = 'f512187c7994', indexBase) {
-  return { base, indexBase: indexBase ?? (base === 'f512187c7994' ? '329a713a1cc5' : base) };
+  return { base, indexBase: indexBase ?? (base === 'f512187c7994' ? '1351e4de99c6' : base) };
 }
 const { base: BASE, indexBase: INDEX_BASE } = parityBases(arg('--base') ?? undefined, arg('--index-base'));
 

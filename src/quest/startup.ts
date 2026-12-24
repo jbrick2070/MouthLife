@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { EventBus } from '../engine/EventBus';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
+import { withSaveWrite } from '../engine/persistence/saveWrite';
+import { eraseIdOf } from '../engine/persistence/watchLocal';
 import { askGrownUp } from '../ui/parentGate';
 import { loadComfortPrefs } from './comfortPrefs';
 import { eraseQuestSave, QuestEraseSteps } from './eraseSave';
@@ -41,8 +43,19 @@ export function bindQuestControls(hooks: LaunchHooks) {
   const optionsBtn = document.getElementById('quest-options');
   const settingsPanel = document.getElementById('quest-settings');
   const eraseBtn = document.getElementById('quest-erase') as HTMLButtonElement | null;
+  // Closing and reopening Options must not revive an earlier question or queued erase.
+  let generation = 0;
+  let pending = false;
+  function cancelErase(): void {
+    generation++;
+    pending = false;
+    eraseSteps.putBack();
+  }
+  function available(): boolean {
+    return !hooks.sessionActive() && !settingsPanel?.hidden;
+  }
   function setOptionsOpen(open: boolean): void {
-    if (!open) eraseSteps.putBack();
+    if (!open) cancelErase();
     if (settingsPanel) settingsPanel.hidden = !open;
     optionsBtn?.setAttribute('aria-expanded', String(open));
   }
@@ -50,29 +63,51 @@ export function bindQuestControls(hooks: LaunchHooks) {
     if (eraseBtn) eraseBtn.textContent = vrT(eraseSteps.label());
   }
   function remountAfterErase(): void {
-    eraseSteps.putBack();
+    cancelErase();
     hooks.remount?.();
     hooks.refreshSaveNotice();
   }
   const eraseSteps = new QuestEraseSteps({
-    askGrownUp: (onPass) => askQuestGrownUp(() => {
-      if (!hooks.sessionActive() && !settingsPanel?.hidden) onPass();
-    }),
+    askGrownUp: (onPass) => {
+      const opened = generation;
+      askQuestGrownUp(() => {
+        if (opened === generation && available()) onPass();
+      });
+    },
     erase: () => {
-      if (hooks.sessionActive()) return;
-      if (!eraseQuestSave(hooks.saves, Date.now(), pageStorage())) {
-        hooks.refreshSaveNotice();
-        hooks.setStatus('The save could not be erased. Try again when storage is available.');
-        return;
+      if (pending || !available()) return;
+      const confirmed = generation;
+      const lineage = eraseIdOf(hooks.saves.getSave());
+      pending = true;
+      type Result = 'erased' | 'replaced' | 'cancelled' | 'failed';
+      const result = withSaveWrite<Result>(() => {
+        if (confirmed !== generation || !available()) return 'cancelled';
+        // Absorb a preceding mission's revision, but never erase a new save on an old confirmation.
+        if (hooks.saves.currentEraseId() !== lineage) return 'replaced';
+        const storage = pageStorage();
+        return storage && eraseQuestSave(hooks.saves, Date.now(), storage) ? 'erased' : 'failed';
+      }, () => 'failed');
+      // Keep scene work outside the write lock, including the synchronous legacy path.
+      function finish(outcome: Result): void {
+        if (confirmed !== generation) return;
+        pending = false;
+        if (outcome === 'cancelled' || !available()) return;
+        if (outcome === 'failed') {
+          hooks.refreshSaveNotice();
+          hooks.setStatus('The save could not be erased. Try again when storage is available.');
+          return;
+        }
+        remountAfterErase();
+        if (outcome === 'erased') hooks.setStatus('Save erased.');
       }
-      remountAfterErase();
-      hooks.setStatus('Save erased.');
+      if (typeof result === 'string') finish(result);
+      else void result.then(finish, () => finish('failed'));
     },
     onLabelChanged: syncEraseControl,
   });
   optionsBtn?.addEventListener('click', () => setOptionsOpen(Boolean(settingsPanel?.hidden)));
   eraseBtn?.addEventListener('click', () => {
-    if (!hooks.sessionActive() && !settingsPanel?.hidden) eraseSteps.tap();
+    if (!pending && available()) eraseSteps.tap();
   });
   syncEraseControl();
   return { setOptionsOpen, eraseBtn, eraseSteps, syncEraseControl, remountAfterErase };
