@@ -7,7 +7,8 @@ import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, QuestRun, recordQuestM
 import { eraseQuestSave } from '../src/quest/eraseSave';
 import { acidRushCartridge, loadRushBests, recordRushBest } from '../src/quest/modes/acidRush';
 import { loadShelfTimes, recordShelfTime } from '../src/quest/places/shelf';
-import { loadQuestSave, memoryStorage } from '../src/quest/save';
+import { SAVE_GENERATION_KEY } from '../src/engine/persistence/SaveSystem';
+import { loadQuestSave, memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -147,6 +148,35 @@ describe('the Quest run and its save', () => {
     expect(s.companion.pulpIntegrity).toBeGreaterThan(5);
     expect(s.companion.enamelShield).toBe(90);
     q.stage.dispose();
+  });
+
+  it('reports an unpaid finish if the final save generation cannot be read', () => {
+    const q = quest();
+    const city = q.show('world_1');
+    const ready = vi.fn();
+    const onWin = vi.fn();
+    const run = new QuestRun(q.saves, new EventBus(), () => T0, false, onWin);
+    q.run.detach();
+    run.attach(city.bus, city.cartridge, () => 0, 'normal', undefined, false, ready);
+    const read = q.base.getItem;
+    q.base.getItem = key => {
+      if (key === QUEST_KEY_PREFIX + SAVE_GENERATION_KEY) {
+        q.base.getItem = read;
+        throw new Error('storage unavailable');
+      }
+      return read(key);
+    };
+    try {
+      finishClean(city.session);
+      expect(ready).toHaveBeenCalledOnce();
+      expect(run.report).toMatchObject({ won: true, saveFailed: true, newBest: false,
+        breakdown: { ionsEarned: 0 }, nextWorldId: null, unlockedUpgradeNames: [] });
+      expect(onWin).not.toHaveBeenCalled();
+      expect(q.saves.getSave().fluorideIons).toBe(0);
+      expect(quest(q.base).saves.getSave().totalBrushStamps).toBe(0);
+    } finally {
+      q.stage.dispose();
+    }
   });
 
   it('leaves a completed simulation with an unpaid report when the write lock is refused', async () => {

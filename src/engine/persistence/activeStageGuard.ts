@@ -84,7 +84,7 @@ export function completeGuardedStageMission(
   const current = saveSys.getSave();
   const prevBest = current.worlds[worldId]?.bestScore ?? 0;
   const clearedBefore = campaignWorldIds.filter((id) => current.worlds[id]?.completed).length;
-  const { unlockedHistoryNoteId, bonusRescueIons } = saveSys.recordMissionCompletion({
+  const applied = saveSys.recordMissionCompletion({
     resolveCompanion: true,
     mode,
     worldId,
@@ -95,12 +95,6 @@ export function completeGuardedStageMission(
     nowEpochMs: nowMs,
   });
 
-  if (!guard.matchesToken(token, saveSys, nowMs)) return null;
-
-  return {
-    bonusRescueIons,
-    prevBest,
-    clearedBefore,
-    unlockedHistoryNoteId,
-  };
+  if (!applied || !guard.matchesToken(token, saveSys, nowMs)) return null;
+  return { ...applied, prevBest, clearedBefore };
 }

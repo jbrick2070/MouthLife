@@ -3,7 +3,7 @@ import { EventBus } from '../src/engine/EventBus';
 import { CompanionArchSim } from '../src/engine/companion/CompanionArchSim';
 import { ActiveStageGuard, completeGuardedStageMission } from '../src/engine/persistence/activeStageGuard';
 import { HabitBank } from '../src/engine/persistence/HabitBank';
-import { SAVE_STORAGE_KEY, SaveSystem, decodeSaveFromText } from '../src/engine/persistence/SaveSystem';
+import { SAVE_GENERATION_KEY, SAVE_STORAGE_KEY, SaveSystem, decodeSaveFromText } from '../src/engine/persistence/SaveSystem';
 import { SAVE_WRITE_LOCK, withSaveWrite } from '../src/engine/persistence/saveWrite';
 import {
   PENDING_BRUSH_KEY, clearBrushNotes, holdBrushLock, recoverPendingBrush, settleBrush, writePendingBrush,
@@ -93,6 +93,26 @@ describe('same-origin wallet operations', () => {
     b.refreshFromStorage(start + 1_800_001);
     expect(b.claimIdleIons(start + 1_800_002)).toBe(1);
     expect(open().getSave().fluorideIons).toBe(15);
+  });
+
+  it('never reports a new best or payment when the last generation read fails', () => {
+    const { a, open, storage } = tabs();
+    const guard = new ActiveStageGuard();
+    const token = guard.begin(a, start);
+    const read = storage.getItem;
+    storage.getItem = key => {
+      if (key === SAVE_GENERATION_KEY) {
+        storage.getItem = read;
+        throw new Error('storage unavailable');
+      }
+      return read(key);
+    };
+    const outcome = completeGuardedStageMission({
+      guard, token, saveSys: a, mode: 'ARCADE', worldId: 'world_1', won: true, breakdown: win,
+      historyNoteIds: [], nowMs: start + 3,
+    }, ['world_1']);
+    expect(outcome).toBeNull();
+    expect(open().getSave()).toMatchObject({ fluorideIons: 0, totalBrushStamps: 0 });
   });
 
   it('replays the city on a brush that lands between the final guard and the write and refuses a repeated finish', () => {

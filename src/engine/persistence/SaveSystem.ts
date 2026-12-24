@@ -1354,6 +1354,7 @@ export class SaveSystem {
     }
   }
 
+  /** A null result means no progress was applied, even to the in-memory session. */
   recordMissionCompletion(params: {
     mode: 'ARCADE' | 'PULP_RESCUE';
     worldId: string;
@@ -1363,7 +1364,7 @@ export class SaveSystem {
     overdriveActive?: boolean;
     nowEpochMs?: number;
     resolveCompanion?: boolean;
-  }): { unlockedHistoryNoteId: string | null; bonusRescueIons: number } {
+  }): { unlockedHistoryNoteId: string | null; bonusRescueIons: number } | null {
     const now = params.nowEpochMs ?? Date.now();
     return this.commitWallet((next) => {
       let bonusRescueIons = 0;
@@ -1423,7 +1424,7 @@ export class SaveSystem {
       }
 
       return { unlockedHistoryNoteId, bonusRescueIons };
-    }, now, eraseIdOf(this.currentSave), undefined, true) ?? { unlockedHistoryNoteId: null, bonusRescueIons: 0 };
+    }, now, eraseIdOf(this.currentSave), undefined, true);
   }
 
   checkThresholdAutoUnlocks(): string[] {

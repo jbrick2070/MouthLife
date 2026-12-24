@@ -53,8 +53,16 @@ export interface QuestMissionReport extends MissionComplete {
   acidRush?: boolean;
   /** I2: true when saving the Acid Rush personal best failed. */
   rushSaveFailed?: boolean;
-  /** A refused write lock must still lead out of the stopped simulation. */
+  /** A rejected save must still lead out of the stopped simulation. */
   saveFailed?: boolean;
+}
+
+function unpaidReport(done: MissionComplete): QuestMissionReport {
+  return {
+    ...done, saveFailed: true, breakdown: { ...done.breakdown, ionsEarned: 0 },
+    bonusRescueIons: 0, unlockedHistoryNoteId: null, unlockedUpgradeNames: [],
+    newBest: false, nextWorldId: null, campaignMastered: false, justMastered: false,
+  };
 }
 
 /** Applies a finished run to the Quest save, as src/main.ts does on the web (see the top of this file). */
@@ -69,7 +77,7 @@ export function recordQuestMission(
   const { mode, worldId, won, breakdown } = done;
   const prevBest = saves.getSave().worlds[worldId]?.bestScore ?? 0;
   const clearedBefore = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => saves.getSave().worlds[id]?.completed).length;
-  const { unlockedHistoryNoteId, bonusRescueIons } = saves.recordMissionCompletion({
+  const applied = saves.recordMissionCompletion({
     resolveCompanion: true,
     mode,
     worldId,
@@ -79,6 +87,8 @@ export function recordQuestMission(
     overdriveActive,
     nowEpochMs: nowMs,
   });
+  if (!applied) return unpaidReport(done);
+  const { unlockedHistoryNoteId, bonusRescueIons } = applied;
   const after = saves.getSave();
   const cleared = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
   const allCampaignDone = cleared >= QUEST_CAMPAIGN_WORLD_IDS.length;
@@ -219,17 +229,13 @@ export class QuestRun {
           // The save emits events before we write the shelf, which has its own storage key.
           if (mountId !== this.mountId || !this.belongsToCurrentSave()) return;
           this.report = report;
-          if (this.report.won && this.report.mode === 'ARCADE') {
+          if (!this.report.saveFailed && this.report.won && this.report.mode === 'ARCADE') {
             this.onWin?.(this.report);
           }
           if (mountId === this.mountId) onReportReady?.();
         }, () => {
           if (mountId !== this.mountId || !this.belongsToCurrentSave()) return;
-          this.report = {
-            ...done, saveFailed: true, breakdown: { ...done.breakdown, ionsEarned: 0 },
-            bonusRescueIons: 0, unlockedHistoryNoteId: null, unlockedUpgradeNames: [],
-            newBest: false, nextWorldId: null, campaignMastered: false, justMastered: false,
-          };
+          this.report = unpaidReport(done);
           onReportReady?.();
         });
       }),
