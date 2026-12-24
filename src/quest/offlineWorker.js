@@ -21,6 +21,14 @@ function bundlesNamedIn(html) {
   return [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
 }
 
+async function download(file, revalidate) {
+  const res = await fetch(file, revalidate ? { cache: 'no-cache' } : undefined);
+  if (res.status !== 200 || res.redirected) throw new Error(`${file} answered ${res.status}`);
+  // Some hosts serve their HTML fallback with status 200 when a bundle is absent.
+  if (isHashed(file) && /^text\/html\b/i.test(res.headers.get('content-type'))) throw new Error(`${file} answered HTML`);
+  return res;
+}
+
 async function storeOne(store, earlier, file) {
   if (isHashed(file)) {
     // The same name in an earlier build is the same file: no need to download it again.
@@ -29,8 +37,7 @@ async function storeOne(store, earlier, file) {
       if (kept) return store.put(file, kept);
     }
   }
-  const res = await fetch(file, isHashed(file) ? undefined : { cache: 'no-cache' });
-  if (res.status !== 200 || res.redirected) throw new Error(`${file} answered ${res.status}`);
+  const res = await download(file, !isHashed(file));
   if (file === PAGE) {
     // The site may have moved on since this worker was fetched. A page from another build would name
     // files that are not stored here, and would open blank offline.
@@ -86,6 +93,36 @@ function pastBrowserCache(request) {
   }
 }
 
+/** A deploy can publish index.html before its entry script. Keep the working page until the new one can start. */
+async function navigate(request) {
+  const res = await fetch(pastBrowserCache(request));
+  if (!res || res.status !== 200 || res.redirected) return (await fromStore(PAGE)) ?? res;
+  const fallback = await fromStore(PAGE);
+  if (!fallback) return res;
+
+  const bundles = bundlesNamedIn(await res.clone().text());
+  if (!bundles.length) return fallback;
+  const changed = [...new Set(bundles.filter((file) => !FILES.includes(file)))];
+  const downloads = [];
+  await Promise.all(changed.map(async (file) => {
+    if (!new URL(file, self.registration.scope).href.startsWith(self.registration.scope + 'assets/')) {
+      throw new Error('Bundle outside the VR build');
+    }
+    if (await fromStore(file)) return;
+    downloads.push([file, await download(file, true)]);
+  }));
+
+  // Reuse the verified downloads for the browser's module requests. Only a complete worker install
+  // can replace the offline page. If storage fills up, the online page still works.
+  if (downloads.length) {
+    try {
+      const store = await caches.open(STORE);
+      await Promise.all(downloads.map(([file, asset]) => store.put(file, asset)));
+    } catch { /* the browser can still fetch these files */ }
+  }
+  return res;
+}
+
 // No skipWaiting: a new build waits until every open VR page is closed. A page that is already open
 // may still ask for a language or a landmark from its own build, which only the old store has.
 self.addEventListener('install', (event) => event.waitUntil(storeBuild()));
@@ -103,12 +140,7 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
   if (request.mode === 'navigate') {
-    // The newest page whenever there is a connection; fall back to the cached page on offline or 5xx/404/redirect.
-    event.respondWith(
-      fetch(pastBrowserCache(request))
-        .then(async (res) => (!res || res.status !== 200 || res.redirected ? (await fromStore(PAGE)) ?? res : res))
-        .catch(async () => (await fromStore(PAGE)) ?? Response.error()),
-    );
+    event.respondWith(navigate(request).catch(async () => (await fromStore(PAGE)) ?? Response.error()));
     return;
   }
   event.respondWith(fromStore(request).then((stored) => stored ?? fetch(request)));

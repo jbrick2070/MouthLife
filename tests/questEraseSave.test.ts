@@ -207,6 +207,15 @@ describe('QuestEraseSteps', () => {
     expect(erase).not.toHaveBeenCalled();
   });
 
+  it('restarts confirmation when a late tap beats the timer callback', () => {
+    const { s, erase, asked } = steps();
+    s.tap();
+    now += QUEST_ERASE_CONFIRM_MS;
+    s.tap();
+    expect(asked).toHaveBeenCalledTimes(2);
+    expect(erase).not.toHaveBeenCalled();
+  });
+
   it('goes back to "Erase Save" when the second tap does not come in time, or a session starts', () => {
     const { s, erase } = steps();
     s.tap();

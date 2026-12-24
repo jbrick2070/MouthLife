@@ -76,6 +76,12 @@ export const PAGE_SNAPSHOT = `(() => {
 const MAX_GAP_SEC = 5;
 const round = (n, places = 1) => (Number.isFinite(n) ? Number(n.toFixed(places)) : null);
 
+// Older logs have only the >1.5-period count. It cannot tell us how many intervals fit one period.
+function inBudgetPct(frames, overBudget) {
+  if (frames <= 0 || !Number.isFinite(overBudget) || overBudget < 0 || overBudget > frames) return null;
+  return round(((frames - overBudget) / frames) * 100);
+}
+
 /**
  * One log line from a snapshot and the state left by the one before. The timer's counts run for the
  * whole VR run, so frames a second and the share on time are taken from the change between two reads.
@@ -94,8 +100,9 @@ export function readLine(snap, before, time) {
   const seen = counts[place];
   const added = stats && prev ? stats.totalFrames - (seen?.frames ?? 0) : 0;
   const held = added <= 0;
-  const missed = held ? 0 : stats.missedFrames - (seen?.missed ?? 0);
-  if (stats) counts[place] = { frames: stats.totalFrames, missed: stats.missedFrames };
+  const overBudgetFrames = stats?.overBudgetFrames ?? null;
+  const addedOver = overBudgetFrames === null || seen?.overBudgetFrames === null ? null : overBudgetFrames - (seen?.overBudgetFrames ?? 0);
+  if (stats) counts[place] = { frames: stats.totalFrames, overBudgetFrames };
 
   // Frames a second needs two reads of one steady stretch: not across entering or leaving VR, or a sleep.
   const seconds = prev && !newRun && prev.presenting === snap.presenting ? (snap.now - prev.now) / 1000 : 0;
@@ -109,9 +116,10 @@ export function readLine(snap, before, time) {
     presenting: snap.presenting,
     held,
     fps: seconds > 0 && seconds <= MAX_GAP_SEC ? round(drawn / seconds) : null,
-    onTimePct: held ? null : round(((added - missed) / added) * 100),
+    onTimePct: inBudgetPct(added, addedOver),
     targetHz: stats?.targetHz ?? null,
     totalFrames: stats?.totalFrames ?? 0,
+    overBudgetFrames,
     missedFrames: stats?.missedFrames ?? 0,
     medianMs: round(stats?.frameMs.median),
     p95Ms: round(stats?.frameMs.p95),
@@ -143,7 +151,7 @@ export function formatLine(r) {
   const head = `${r.t.slice(11, 19)} ${r.place.padEnd(16)}`;
   if (r.held) return `${head} ${r.presenting ? 'paused or in a menu' : 'not in VR'}, nothing timed`;
   return (
-    `${head} ${r.presenting ? '' : '(flat page) '}${show(r.fps, ' fps')}  on time ${show(r.onTimePct, '%')}  ` +
+    `${head} ${r.presenting ? '' : '(flat page) '}${show(r.fps, ' fps')}  in budget ${show(r.onTimePct, '%')}  >1.5× total ${r.missedFrames}  ` +
     `p95 ${show(r.p95Ms)} p99 ${show(r.p99Ms)} ms  JS ${show(r.jsMs, ' ms')}  calls ${r.calls}  tris ${Math.round(r.triangles / 1000)}k` +
     (r.readMs > SLOW_READ_MS ? `  (this read took ${r.readMs} ms)` : '')
   );
@@ -184,7 +192,8 @@ export function summarize(entries) {
   const rows = [...places].map(([place, { readings, runs }]) => {
     const last = [...runs.values()];
     const frames = last.reduce((sum, r) => sum + r.totalFrames, 0);
-    const missed = last.reduce((sum, r) => sum + r.missedFrames, 0);
+    const overBudget = last.reduce((sum, r) => sum + (r.overBudgetFrames ?? NaN), 0);
+    const missedFrames = last.reduce((sum, r) => sum + r.missedFrames, 0);
     const worst = readings.reduce((a, b) => ((b.p99Ms ?? 0) > (a.p99Ms ?? 0) ? b : a));
     return {
       place,
@@ -192,7 +201,8 @@ export function summarize(entries) {
       medianMs: middle(readings.map((r) => r.medianMs)),
       p95Ms: middle(readings.map((r) => r.p95Ms)),
       p99Ms: middle(readings.map((r) => r.p99Ms)),
-      onTimePct: frames > 0 ? round(((frames - missed) / frames) * 100) : null,
+      onTimePct: inBudgetPct(frames, overBudget),
+      missedFrames,
       worst: { t: worst.t, p99Ms: worst.p99Ms, fps: worst.fps },
     };
   });
@@ -201,7 +211,7 @@ export function summarize(entries) {
 
 /** The table and the notes, as printed. */
 export function formatSummary({ rows, notes }) {
-  const table = [['place', 'samples', 'median ms', 'p95 ms', 'p99 ms', 'on time', 'worst reading']];
+  const table = [['place', 'samples', 'median ms', 'p95 ms', 'p99 ms', 'in budget', '>1.5× total', 'worst reading']];
   for (const r of rows) {
     table.push([
       r.place,
@@ -210,6 +220,7 @@ export function formatSummary({ rows, notes }) {
       show(r.p95Ms),
       show(r.p99Ms),
       show(r.onTimePct, '%'),
+      show(r.missedFrames),
       `p99 ${show(r.worst.p99Ms)} ms, ${show(r.worst.fps)} fps at ${r.worst.t.slice(11, 19)}`,
     ]);
   }

@@ -4,6 +4,7 @@ import {
   chooseHeadset,
   devtoolsSockets,
   entryScript,
+  formatLine,
   formatSummary,
   parseAdbDevices,
   parseLog,
@@ -11,7 +12,7 @@ import {
   summarize,
   type Snapshot,
 } from '../scripts/quest/headsetLib.mjs';
-import type { SceneTimingStats } from '../src/quest/frameTimer';
+import { FrameTimer, type SceneTimingStats } from '../src/quest/frameTimer';
 import { resetTuning, setTuning, TUNING, tuningSnapshot } from '../src/quest/tuning';
 
 const PIXEL = { serial: 'PHONE000000001', state: 'device', manufacturer: 'Google\n' };
@@ -106,6 +107,19 @@ const snap = (now: number, xrFrames: number, current: SceneTimingStats | null, e
 });
 
 describe('reading a line', () => {
+  it('uses interval budgets for the live delta and the whole-run summary, independently of late VSyncs', () => {
+    const timer = new FrameTimer();
+    for (let i = 0; i < 100; i++) timer.recordInterval('home', 1000 / 72, 3, 72);
+    const a = readLine(snap(0, 100, timer.currentStats()), null, 't');
+    for (let i = 0; i < 100; i++) timer.recordInterval('home', 20, 3, 72);
+    const b = readLine(snap(2000, 200, timer.currentStats()), a.state, 't');
+    expect(b.reading).toMatchObject({ fps: 50, onTimePct: 0, overBudgetFrames: 100, missedFrames: 0 });
+    expect(formatLine(b.reading)).toContain('in budget 0%');
+    const summary = summarize([a.reading, b.reading]);
+    expect(summary.rows[0]).toMatchObject({ onTimePct: 50, missedFrames: 0 });
+    expect(formatSummary(summary)).toContain('50%');
+  });
+
   it('takes rate and share on time from the change between reads, place by place', () => {
     const a = readLine(snap(0, 100, scene('home', 100, 10)), null, 't');
     expect(a.reading).toMatchObject({ place: 'home', fps: null, held: true });
@@ -142,7 +156,7 @@ describe('reading a line', () => {
 describe('the summary table', () => {
   const reading = (t: string, place: string, run: number, totalFrames: number, missedFrames: number, p99Ms: number, extra = {}) => ({
     type: 'reading', t: `2026-12-24T${t}`, run, place, presenting: true, held: false, fps: 72,
-    totalFrames, missedFrames, medianMs: 13.9, p95Ms: 14.5, p99Ms, ...extra,
+    totalFrames, overBudgetFrames: missedFrames, missedFrames, medianMs: 13.9, p95Ms: 14.5, p99Ms, ...extra,
   });
 
   it('gives one row a place, counting each run once, and lists the notes', () => {
@@ -158,13 +172,20 @@ describe('the summary table', () => {
     const log = `${lines.map((l) => JSON.stringify(l)).join('\n')}\n{"type":"rea`;
     const out = summarize(parseLog(log));
     expect(out.rows).toEqual([
-      { place: 'home', samples: 3, medianMs: 13.9, p95Ms: 14.5, p99Ms: 20, onTimePct: 98, worst: { t: '2026-12-24T08:00:02', p99Ms: 30, fps: 72 } },
-      { place: 'world_1', samples: 1, medianMs: 13.9, p95Ms: 14.5, p99Ms: 40, onTimePct: 75, worst: { t: '2026-12-24T08:00:06', p99Ms: 40, fps: 72 } },
+      { place: 'home', samples: 3, medianMs: 13.9, p95Ms: 14.5, p99Ms: 20, onTimePct: 98, missedFrames: 8, worst: { t: '2026-12-24T08:00:02', p99Ms: 30, fps: 72 } },
+      { place: 'world_1', samples: 1, medianMs: 13.9, p95Ms: 14.5, p99Ms: 40, onTimePct: 75, missedFrames: 25, worst: { t: '2026-12-24T08:00:06', p99Ms: 40, fps: 72 } },
     ]);
     const printed = formatSummary(out);
     expect(printed).toContain('98%');
     expect(printed).toContain('[world_1] judder');
     expect(formatSummary(summarize([]))).toBe('No readings taken in VR.');
+  });
+
+  it('cannot infer the strict budget from a legacy log with only the late count', () => {
+    const legacy = reading('08:00:00', 'home', 0, 100, 0, 20, { overBudgetFrames: undefined, onTimePct: 100 });
+    const out = summarize([legacy]);
+    expect(out.rows[0]).toMatchObject({ onTimePct: null, missedFrames: 0 });
+    expect(formatSummary(out)).toContain('--');
   });
 });
 

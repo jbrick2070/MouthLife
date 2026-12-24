@@ -26,8 +26,11 @@ export interface SceneTimingStats {
   readonly expectedPeriods: number;
   readonly achievedHz: number;
   readonly lostSlots: number;
+  /** Intervals longer than their own target period. */
   readonly overBudgetFrames: number;
+  /** Intervals longer than 1.5 target periods, kept separately as a late-VSync estimate. */
   readonly missedFrames: number;
+  /** Share of intervals at or below one target period across the entire run. */
   readonly onTimePct: number;
   readonly frameMs: DistributionMs;
   readonly jsMs: DistributionMs;
@@ -298,7 +301,7 @@ export class FrameTimer {
       lostSlots,
       overBudgetFrames,
       missedFrames,
-      onTimePct: totalFrames > 0 ? ((totalFrames - missedFrames) / totalFrames) * 100 : 100,
+      onTimePct: ((totalFrames - overBudgetFrames) / totalFrames) * 100,
       frameMs: {
         median: quantileSorted(frameSub, totalSamples, 0.5),
         p95: quantileSorted(frameSub, totalSamples, 0.95),
@@ -380,7 +383,7 @@ export class FrameTimer {
       lostSlots,
       overBudgetFrames: ring.overBudgetFrames,
       missedFrames: ring.missedFrames,
-      onTimePct: ring.totalFrames > 0 ? ((ring.totalFrames - ring.missedFrames) / ring.totalFrames) * 100 : 100,
+      onTimePct: ((ring.totalFrames - ring.overBudgetFrames) / ring.totalFrames) * 100,
       frameMs: computeDistribution(ring.frameBuf, ring.samples, this.scratch, ring.longestFrameMs),
       jsMs: computeDistribution(ring.jsBuf, ring.samples, this.scratch, ring.longestJsMs),
     };

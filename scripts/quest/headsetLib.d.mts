@@ -39,6 +39,7 @@ export interface Reading {
   onTimePct: number | null;
   targetHz: number | null;
   totalFrames: number;
+  overBudgetFrames: number | null;
   missedFrames: number;
   medianMs: number | null;
   p95Ms: number | null;
@@ -66,6 +67,7 @@ export interface SummaryRow {
   p95Ms: number | null;
   p99Ms: number | null;
   onTimePct: number | null;
+  missedFrames: number;
   worst: { t: string; p99Ms: number | null; fps: number | null };
 }
 export function summarize(entries: readonly object[]): { rows: SummaryRow[]; notes: LogEntry[] };

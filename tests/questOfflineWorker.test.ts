@@ -162,9 +162,75 @@ describe("the VR edition's offline worker", () => {
     site.asked = [];
     expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
     expect(await bodyOf(await worker.ask('./assets/three-AAA.js'))).toBe('./assets/three-AAA.js of the site');
-    expect(site.asked).toEqual([BASE]);
-    // The new page's own script is not in this build's store: the site is asked.
+    // Only the new script needs checking. The page can use that copy without a second download.
+    expect(site.asked).toEqual([BASE, site.url('./assets/quest-V2.js')]);
     expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+    expect(site.asked).toEqual([BASE, site.url('./assets/quest-V2.js')]);
+    site.online = false;
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+  });
+
+  it('keeps a working online launch through an incomplete update, then accepts the repaired build', async () => {
+    const { site, stores, worker } = await visited('V1');
+    site.deploy('V2', ['./assets/quest-V2.js']);
+    await expect(startWorker('V2', site, stores).install()).rejects.toThrow(/404/);
+    const html = await bodyOf(await worker.ask('./', { mode: 'navigate' }));
+    expect(html).toBe(pageOf('V1'));
+    const entry = html.match(/src="([^"]+\.js)"/)![1];
+    expect(await bodyOf(await worker.ask(entry))).toBe('./assets/quest-V1.js of the site');
+    site.deploy('V2');
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+  });
+
+  it.each(['./assets/third-V2.js', './assets/style-V2.css'])('checks the other startup bundles too, including %s', async (file) => {
+    const { site, worker } = await visited('V1');
+    site.deploy('V2');
+    site.files.set(BASE, pageOf('V2') + `<link href="${file}">`);
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+    expect(site.asked).toContain(site.url(file));
+  });
+
+  it('serves the online page without probing bundles when the offline store is gone', async () => {
+    const { site, stores, worker } = await visited('V1');
+    stores.all.clear();
+    site.deploy('V2');
+    site.asked = [];
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(site.asked).toEqual([BASE]);
+    expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+  });
+
+  it('uses a waiting worker’s verified script without downloading it again', async () => {
+    const { site, stores, worker } = await visited('V1');
+    site.deploy('V2');
+    await startWorker('V2', site, stores).install();
+    site.asked = [];
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+    expect(site.asked).toEqual([BASE]);
+  });
+
+  it('still serves a working online update when there is no space to store the new script', async () => {
+    const { site, stores, worker } = await visited('V1');
+    site.deploy('V2');
+    vi.spyOn(await stores.open('mouthlife-vr-V1'), 'put').mockRejectedValue(new Error('Quota exceeded'));
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+    site.online = false;
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+  });
+
+  it('rejects a host’s HTML fallback for a missing script on both install and navigation', async () => {
+    const site = new Site();
+    const fetch = site.fetch;
+    site.fetch = (ask, init) => site.url(ask).endsWith('quest-V2.js')
+      ? Promise.resolve(new Response('not found', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }))
+      : fetch(ask, init);
+    const { stores, worker } = await visited('V1', site);
+    site.deploy('V2');
+    await expect(startWorker('V2', site, stores).install()).rejects.toThrow(/answered HTML/);
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
   });
 
   it("asks the site for the page past the browser's own cache, so a page kept from the previous build is never shown over the new build's store", async () => {

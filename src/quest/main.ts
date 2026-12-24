@@ -936,7 +936,9 @@ const saves = loadQuestSave(saveBus, pageStorage(), Date.now(), (stored) => {
 });
 const saveStatus = document.getElementById('quest-save-status');
 function saveNotice(): string | null {
-  if (saves.isPersistenceSuspended()) return 'Update MouthLife to save progress.';
+  if (saves.isPersistenceSuspended()) {
+    return saves.getLoadOutcome() === 'unavailable' ? 'Progress will not be saved.' : 'Update MouthLife to save progress.';
+  }
   return saveWriteFailed || rushSaveWriteFailed ? 'Progress will not be saved.' : null;
 }
 function refreshSaveNotice(): void {

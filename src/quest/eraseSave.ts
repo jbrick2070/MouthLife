@@ -64,6 +64,7 @@ export function eraseQuestSave(saves: Pick<SaveSystem, 'eraseScopedSave'>, nowMs
 export class QuestEraseSteps {
   private armed = false;
   private settleUntilMs = 0;
+  private expiresAtMs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -90,6 +91,8 @@ export class QuestEraseSteps {
 
   /** A tap on the button. */
   tap(): void {
+    // A suspended tab may receive the tap before the expiry timer runs.
+    if (this.armed && this.now() >= this.expiresAtMs) this.putBack();
     if (!this.armed) {
       this.hooks.askGrownUp(() => this.arm());
       return;
@@ -115,7 +118,9 @@ export class QuestEraseSteps {
   private arm(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.armed = true;
-    this.settleUntilMs = this.now() + QUEST_ERASE_SETTLE_MS;
+    const now = this.now();
+    this.expiresAtMs = now + QUEST_ERASE_CONFIRM_MS;
+    this.settleUntilMs = now + QUEST_ERASE_SETTLE_MS;
     this.timer = setTimeout(() => this.putBack(), QUEST_ERASE_CONFIRM_MS);
     this.hooks.onLabelChanged();
   }

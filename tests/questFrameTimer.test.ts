@@ -53,6 +53,8 @@ describe('A8: FrameTimer ring buffer, percentiles, missed frames, first frame, a
     expect(w1.samples).toBe(101);
     expect(w1.totalFrames).toBe(101);
     expect(w1.missedFrames).toBe(2);
+    expect(w1.overBudgetFrames).toBe(52);
+    expect(w1.onTimePct).toBeCloseTo((49 / 101) * 100);
     expect(w1.frameMs.median).toBeCloseTo(14.0, 4);
     expect(w1.frameMs.p95).toBeCloseTo(14.0, 4);
     expect(w1.frameMs.p99).toBeCloseTo(22.0, 4);
@@ -65,6 +67,7 @@ describe('A8: FrameTimer ring buffer, percentiles, missed frames, first frame, a
     expect(fl.totalFrames).toBe(11);
     expect(fl.targetHz).toBe(90);
     expect(fl.missedFrames).toBe(1);
+    expect(timer.overallStats()!.onTimePct).toBeCloseTo((59 / 112) * 100);
     expect(fl.frameMs.longest).toBeCloseTo(19.0, 4);
 
     const tsv = timer.formatCopyTsv();
@@ -72,6 +75,20 @@ describe('A8: FrameTimer ring buffer, percentiles, missed frames, first frame, a
     expect(tsv).toContain('flight:world_1');
     expect(tsv).toContain('ALL');
     expect(timer.formatScoreCardFooter()).toContain('miss 3/112');
+  });
+
+  it('reports five minutes of 50 Hz callbacks against 72 Hz as over budget even without a 1.5× late interval', () => {
+    const timer = new FrameTimer(4320);
+    timer.beginXrRun();
+    for (let i = 0; i < 15000; i++) timer.recordInterval('city', 20, 3, 72);
+    const expected = { achievedHz: 50, totalFrames: 15000, lostSlots: 6600, overBudgetFrames: 15000, missedFrames: 0, onTimePct: 0 };
+    expect(timer.currentStats()).toMatchObject(expected);
+    expect(timer.overallStats()).toMatchObject(expected);
+    timer.endXrRun();
+    expect(timer.tableRowsForPage().overall).toMatchObject(expected);
+    const [header, city, all] = timer.formatCopyTsv().split('\n');
+    const pct = header.split('\t').indexOf('on_time_pct');
+    expect([city, all].map((line) => line.split('\t')[pct])).toEqual(['0.00', '0.00']);
   });
 
   it('wraps the fixed ring buffer cleanly without losing cumulative missed frames or all-time longest spike', () => {
