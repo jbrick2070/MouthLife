@@ -16,10 +16,12 @@ import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
+import { WHITE_MAP } from '../stage/streetProps';
 import { TUNING } from '../tuning';
 import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
-import { buildEnamelCrystal, type EnamelCrystal } from './enamelCrystal';
+import { buildCutDiamondGeometry } from './cutDiamond';
+import { buildEnamelCrystal, buildEnamelRodGeometry, type EnamelCrystal } from './enamelCrystal';
 import {
   PROLOGUE_SAMPLES,
   PrologueCrystalGrab,
@@ -28,13 +30,15 @@ import {
   samplePositions,
   type HandSide,
   type PrologueBeat,
+  type Vec3Plain,
 } from './prologueModel';
 
 export type PrologueButtonId = 'next' | 'skip';
 
 export interface PrologueHandPose {
   readonly pos: { readonly x: number; readonly y: number; readonly z: number };
-  readonly quat?: { readonly x: number; readonly y: number; readonly z: number; readonly w: number };
+  /** The hand's own axes in the world; while it holds the crystal, the crystal turns as they do. */
+  readonly axes?: { readonly right: Vec3Plain; readonly up: Vec3Plain; readonly forward: Vec3Plain } | null;
   readonly held: boolean;
 }
 
@@ -165,6 +169,18 @@ const SAMPLES_CRYSTAL_SCALE = 0.7;
 const CRYSTAL_Y_M = 0.08;
 const IDLE_TURN_RAD_S = 0.55;
 const IDLE_YAW_RAD = 0.35;
+/** The two samples drawn here; the other three are models that load. */
+const ENAMEL_SAMPLE = 2;
+const DIAMOND_SAMPLE = 4;
+const DIAMOND_SAMPLE_R_M = 0.032;
+/** The crystal's own cluster, at the size of the other samples. */
+const ENAMEL_SAMPLE_SCALE = 0.31;
+
+function enamelSampleGeometry(): THREE.BufferGeometry {
+  return buildEnamelRodGeometry().geometry.scale(ENAMEL_SAMPLE_SCALE, ENAMEL_SAMPLE_SCALE, ENAMEL_SAMPLE_SCALE);
+}
+
+/** Shown in the other samples' places until their models arrive. */
 const FALLBACK_SAMPLE_HEX: readonly number[] = [0xfbbf24, 0x94a3b8, 0xf8fafc, 0xe879f9, 0x38bdf8];
 
 function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number): number {
@@ -234,6 +250,13 @@ export class PrologueWorld {
   private readonly idleEuler = new THREE.Euler();
   private readonly idleQuat = new THREE.Quaternion();
   private readonly toViewer = new THREE.Vector3(0, 0, 1);
+  /** The hand now turning the crystal, and the crystal's turn as that hand took it. */
+  private turnedBy: HandSide | null = null;
+  private readonly turnFromHand = new THREE.Quaternion();
+  private readonly handBasis = new THREE.Matrix4();
+  private readonly handRight = new THREE.Vector3();
+  private readonly handUp = new THREE.Vector3();
+  private readonly handBack = new THREE.Vector3();
   private currentDistM = TUNING.prologueCrystalDistM.value;
   private prevSelect = true;
   private prevConfirm = true;
@@ -357,6 +380,7 @@ export class PrologueWorld {
     this.clockSec = 0;
     this.turnSec = IDLE_YAW_RAD / IDLE_TURN_RAD_S;
     this.toViewer.set(0, 0, 1);
+    this.turnedBy = null;
     this.prevSelect = true;
     this.prevConfirm = true;
     this.prevSkip = true;
@@ -397,8 +421,12 @@ export class PrologueWorld {
       root.name = `quest-prologue-sample-${i}`;
       const p = positions[i];
       root.position.set(p.x, p.y, p.z);
-      const mat = new THREE.MeshBasicMaterial({ color: FALLBACK_SAMPLE_HEX[i] ?? 0xffffff });
-      const marker = new THREE.Mesh(sGeo, mat);
+      const drawn = i === ENAMEL_SAMPLE ? enamelSampleGeometry() : i === DIAMOND_SAMPLE ? buildCutDiamondGeometry(DIAMOND_SAMPLE_R_M) : null;
+      if (drawn) this.ownedGeos.push(drawn);
+      const mat = drawn
+        ? makeOwnedMatcap(this.deps.paint, 'gloss', 0xffffff, { vertexColors: true, map: WHITE_MAP })
+        : new THREE.MeshBasicMaterial({ color: FALLBACK_SAMPLE_HEX[i] ?? 0xffffff });
+      const marker = new THREE.Mesh(drawn ?? sGeo, mat);
       marker.name = `quest-prologue-sample-marker-${i}`;
       root.add(marker);
       this.sampleGroup.add(root);
@@ -538,15 +566,29 @@ export class PrologueWorld {
           this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert();
           this.tmpVec2.set(hand.pos.x, hand.pos.y, hand.pos.z).applyMatrix4(this.invAnchorMat);
           this.crystalMesh.position.copy(this.tmpVec2);
-          if (hand.quat && !reduced) {
-            this.tmpQuat.set(hand.quat.x, hand.quat.y, hand.quat.z, hand.quat.w);
+          if (hand.axes && !reduced) {
+            const { right, up, forward } = hand.axes;
+            this.handBasis.makeBasis(
+              this.handRight.set(right.x, right.y, right.z),
+              this.handUp.set(up.x, up.y, up.z),
+              this.handBack.set(-forward.x, -forward.y, -forward.z),
+            );
+            this.tmpQuat.setFromRotationMatrix(this.handBasis);
             this.invAnchorQuat.copy(this.anchorGroup.quaternion).invert();
             this.tmpQuat.premultiply(this.invAnchorQuat);
-            this.crystalMesh.quaternion.copy(this.tmpQuat);
+            if (this.turnedBy !== heldBy) {
+              // Taken as it stands: only the hand's turn from here on turns it.
+              this.turnFromHand.copy(this.tmpQuat).invert().multiply(this.crystalMesh.quaternion);
+              this.turnedBy = heldBy;
+            }
+            this.crystalMesh.quaternion.copy(this.tmpQuat).multiply(this.turnFromHand);
+          } else {
+            this.turnedBy = null;
           }
           this.crystalBaseLocal.copy(this.crystalMesh.position);
         }
       } else {
+        this.turnedBy = null;
         this.crystalBaseLocal.lerp(this.crystalHomeLocal, reduced ? 1 : Math.min(1, ctx.dt * 6));
         this.crystalMesh.position.copy(this.crystalBaseLocal);
         if (!reduced) {

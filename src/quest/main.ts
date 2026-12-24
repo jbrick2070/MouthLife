@@ -1534,8 +1534,8 @@ let prevTableHandTipBtn: TableHandButtonId | null = null;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
-const prologueLeftHandScratch = { pos: { x: 0, y: 0, z: 0 }, held: false };
-const prologueRightHandScratch = { pos: { x: 0, y: 0, z: 0 }, held: false };
+const prologueLeftHandScratch: { pos: Vec3; axes: PrologueHandPose['axes']; held: boolean } = { pos: { x: 0, y: 0, z: 0 }, axes: null, held: false };
+const prologueRightHandScratch: { pos: Vec3; axes: PrologueHandPose['axes']; held: boolean } = { pos: { x: 0, y: 0, z: 0 }, axes: null, held: false };
 const prologueStepCtxScratch: { -readonly [K in keyof Parameters<PrologueWorld['step']>[0]]: Parameters<PrologueWorld['step']>[0][K] } = {
   dt: 0,
   presenting: false,
@@ -3833,8 +3833,10 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
     headCartridgeScratch.x = headCartridgeScratch.y = headCartridgeScratch.z = 0;
     pinchFramePosScratch.x = pinchFramePosScratch.y = pinchFramePosScratch.z = 0;
     prologueLeftHandScratch.pos.x = prologueLeftHandScratch.pos.y = prologueLeftHandScratch.pos.z = 0;
+    prologueLeftHandScratch.axes = null;
     prologueLeftHandScratch.held = false;
     prologueRightHandScratch.pos.x = prologueRightHandScratch.pos.y = prologueRightHandScratch.pos.z = 0;
+    prologueRightHandScratch.axes = null;
     prologueRightHandScratch.held = false;
     strandAnchorScratch.x = strandAnchorScratch.y = strandAnchorScratch.z = 0;
   }
@@ -4655,12 +4657,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         prologueLeftHandScratch.pos.x = routed.hands.left.palm.position.x;
         prologueLeftHandScratch.pos.y = routed.hands.left.palm.position.y;
         prologueLeftHandScratch.pos.z = routed.hands.left.palm.position.z;
+        prologueLeftHandScratch.axes = routed.hands.left.palm;
         prologueLeftHandScratch.held = routed.hands.left.grabbing || routed.hands.left.pinching;
         leftHand = prologueLeftHandScratch;
       } else if (routed.grips.drive) {
         prologueLeftHandScratch.pos.x = routed.grips.drive.position.x;
         prologueLeftHandScratch.pos.y = routed.grips.drive.position.y;
         prologueLeftHandScratch.pos.z = routed.grips.drive.position.z;
+        prologueLeftHandScratch.axes = routed.grips.drive;
         prologueLeftHandScratch.held = buttonDown(routed.drive, XR_BUTTON.squeeze) || buttonDown(routed.drive, XR_BUTTON.trigger);
         leftHand = prologueLeftHandScratch;
       }
@@ -4668,12 +4672,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         prologueRightHandScratch.pos.x = routed.hands.right.palm.position.x;
         prologueRightHandScratch.pos.y = routed.hands.right.palm.position.y;
         prologueRightHandScratch.pos.z = routed.hands.right.palm.position.z;
+        prologueRightHandScratch.axes = routed.hands.right.palm;
         prologueRightHandScratch.held = routed.hands.right.grabbing || routed.hands.right.pinching;
         rightHand = prologueRightHandScratch;
       } else if (routed.grips.tool) {
         prologueRightHandScratch.pos.x = routed.grips.tool.position.x;
         prologueRightHandScratch.pos.y = routed.grips.tool.position.y;
         prologueRightHandScratch.pos.z = routed.grips.tool.position.z;
+        prologueRightHandScratch.axes = routed.grips.tool;
         prologueRightHandScratch.held = buttonDown(routed.tool, XR_BUTTON.squeeze) || buttonDown(routed.tool, XR_BUTTON.trigger);
         rightHand = prologueRightHandScratch;
       }

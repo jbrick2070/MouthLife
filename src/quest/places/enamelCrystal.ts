@@ -401,6 +401,9 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
   const from = ENAMEL_ATOMS.map(() => new THREE.Vector3());
   /** The rings' frame inside the crystal's: undoes its turn while idle, kept as it was while held. */
   const frame = new THREE.Quaternion();
+  /** How far a hand has turned the rings from upright; eased away once it lets go. */
+  const ringTurn = new THREE.Quaternion();
+  const upright = new THREE.Quaternion();
   const unturn = new THREE.Quaternion();
   const target = new THREE.Vector3();
   const offset = new THREE.Vector3();
@@ -439,7 +442,12 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
     shown = reducedMotion ? want : want > shown ? Math.min(1, shown + step * 2) : Math.max(0, shown - step * 2);
 
     unturn.copy(mesh.quaternion).invert();
-    if (!held) frame.copy(unturn);
+    if (held) ringTurn.copy(mesh.quaternion).multiply(frame);
+    else {
+      if (reducedMotion) ringTurn.identity();
+      else ringTurn.slerp(upright, Math.min(1, step * 6));
+      frame.copy(unturn).multiply(ringTurn);
+    }
 
     // The light quads face the player's head, however the crystal is turned or wherever it is held.
     look3.copy(toViewer ?? ahead);

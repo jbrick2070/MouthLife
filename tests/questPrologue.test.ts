@@ -9,6 +9,7 @@ import {
   buildEnamelRodGeometry,
   orbitPoint,
 } from '../src/quest/places/enamelCrystal';
+import { buildCutDiamondGeometry } from '../src/quest/places/cutDiamond';
 import { WHITE_MAP } from '../src/quest/stage/streetProps';
 import {
   PROLOGUE_SAMPLES,
@@ -197,6 +198,30 @@ describe('the enamel crystal', () => {
     geometry.dispose();
   });
 
+  it('cuts a closed diamond whose facets all face outward', () => {
+    const g = buildCutDiamondGeometry(0.032);
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const v = new THREE.Vector3();
+    const centre = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    const edges = new Map<string, number>();
+    const key = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((c) => Math.round(c * 1e6)).join(',');
+    for (let i = 0; i < p.count; i += 3) {
+      centre.set(0, 0, 0);
+      for (let k = 0; k < 3; k++) {
+        centre.add(v.fromBufferAttribute(p, i + k));
+        const edge = [key(i + k), key(i + ((k + 1) % 3))].sort().join('|');
+        edges.set(edge, (edges.get(edge) ?? 0) + 1);
+      }
+      normal.fromBufferAttribute(n, i);
+      expect(normal.length()).toBeCloseTo(1, 5);
+      expect(centre.dot(normal)).toBeGreaterThan(0);
+    }
+    expect([...edges.values()].every((c) => c === 2)).toBe(true);
+    g.dispose();
+  });
+
   it('brings 18 star atoms and 6 of fluoride from far off onto their rings in 4 s', () => {
     const paint = new CabPaint();
     const c = buildEnamelCrystal(paint);
@@ -334,6 +359,45 @@ describe('the enamel crystal', () => {
         pw.step({ ...idle, rightHand: { ...hand, held: false } });
         expect(mesh.quaternion.angleTo(last)).toBeLessThan(0.05);
         last.copy(mesh.quaternion);
+      }
+
+      // A hand held at any angle takes the crystal as it stands, turns it as it turns, and passes it on.
+      const poseOf = (q: THREE.Quaternion, held: boolean) => ({
+        pos: pw.crystalWorldCentre()!,
+        held,
+        axes: {
+          right: new THREE.Vector3(1, 0, 0).applyQuaternion(q),
+          up: new THREE.Vector3(0, 1, 0).applyQuaternion(q),
+          forward: new THREE.Vector3(0, 0, -1).applyQuaternion(q),
+        },
+      });
+      const wrist = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.9, -1.2, 0.6));
+      const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0.3, 0.8, 0.5).normalize(), 0.03);
+      const rings = mesh.getObjectByName('quest-prologue-halos') as THREE.Mesh;
+      const ringPoint = () => new THREE.Vector3().fromBufferAttribute(rings.geometry.getAttribute('position'), ENAMEL_ATOMS.length * 4).applyQuaternion(mesh.quaternion);
+      const lastRing = ringPoint();
+      const small = (): void => {
+        expect(mesh.quaternion.angleTo(last)).toBeLessThan(0.35);
+        expect(ringPoint().distanceTo(lastRing)).toBeLessThan(0.06);
+        last.copy(mesh.quaternion);
+        lastRing.copy(ringPoint());
+      };
+      pw.step({ ...idle, rightHand: poseOf(wrist, true) });
+      expect(mesh.quaternion.angleTo(last)).toBeLessThan(1e-6);
+      const taken = mesh.quaternion.clone();
+      for (let f = 0; f < 40; f++) {
+        wrist.premultiply(turn);
+        pw.step({ ...idle, rightHand: poseOf(wrist, true) });
+        small();
+      }
+      expect(mesh.quaternion.angleTo(taken)).toBeCloseTo(1.2, 3);
+      const other = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.4, 2, 0.1));
+      pw.step({ ...idle, rightHand: poseOf(wrist, true), leftHand: poseOf(other, true) });
+      expect(pw.crystalHeldBy).toBe('left');
+      expect(mesh.quaternion.angleTo(last)).toBeLessThan(1e-6);
+      for (let f = 0; f < 90; f++) {
+        pw.step({ ...idle, leftHand: poseOf(other, false) });
+        small();
       }
       pw.exit();
     } finally {
