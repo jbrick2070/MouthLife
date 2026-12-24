@@ -203,6 +203,19 @@ export function formatDriveStick(names: ControlNames, t: TranslateFn = vrT): str
   return t('Left Stick');
 }
 
+/** The card footer for a player with no Trigger or Stick in hand, or null when the controller footer applies. */
+export function formatTouchFooter(names: ControlNames, t: TranslateFn = vrT): string | null {
+  return names.inputKind === 'controllers' ? null : t('Point and pinch, or touch a button');
+}
+
+/** The flight's line under "Ready to Fly?": without controllers there is no Trigger to offer. */
+export function formatTakeOffLine(names: ControlNames, t: TranslateFn = vrT): string {
+  const views = formatViewsButton(names, t);
+  return names.inputKind === 'controllers'
+    ? t('{0} or Trigger: Take off  •  {1}: Still views', names.confirm, views)
+    : t('{0}: Take off  •  {1}: Still views', names.confirm, views);
+}
+
 /** Translated dash prompt when ready to Floss Zip immediately. */
 export function formatZipReadyPrompt(names: ControlNames, t: TranslateFn = vrT): string {
   if (names.inputKind === 'hands' || names.inputKind === 'gaze') return t('Quick pinch to Floss Zip!');

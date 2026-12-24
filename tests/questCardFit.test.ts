@@ -298,6 +298,21 @@ function drawAllCards(lang: string, textSize: TextSizePref, g: CanvasRenderingCo
     }
   }
 
+  // The main card's footer changes with what is in the player's hands, not with the report.
+  const sample = victoryReports()[0];
+  const sampleCity = CITIES.find((c) => c.id === sample.cityId)!;
+  for (const names of NAME_SETS) {
+    const vm = buildVictoryViewModel(sample.report, sampleCity, CITIES, true, true, undefined, false, names);
+    for (const view of VICTORY_VIEWS) {
+      drawn('victory', lang, () =>
+        drawVictoryCard(g, {
+          vm, view, moreOpen: false, armProgress: 1, selectedIndex: 0, reveal01: 1, litStars: vm.starCount,
+          hasTrophyBeside: false, textSize, highContrast, controlNames: names,
+        }),
+      );
+    }
+  }
+
   // ---- Cities ----
   const saves = [
     { grades: [] as string[], pulp: false, summary: CITIES_SUMMARY.fresh },
@@ -444,13 +459,8 @@ describe('VR cards: every drawn text in its drawn box', () => {
     expect([...tally.misfits.values()].sort()).toEqual([]);
   });
 
-  it('splits no word it could keep whole: this many are left, too wide for their box even at 32 px', () => {
-    // "Rettungsmodus" is 264 px wide at 32 px in a 188 px pill, and the slot label beside it cannot give up more.
-    expect([...splitWords].sort()).toEqual([
-      'cities pill 188x68 [de] x1 32px "Rettungsmodus"',
-      'cities pill 188x68 [de] x1.2 32px "Rettungsmodus"',
-      'cities pill 188x68 [de] x1.4 32px "Rettungsmodus"',
-    ]);
+  it('splits no word', () => {
+    expect([...splitWords].sort()).toEqual([]);
   });
 
   it('keeps every text box, pill and button clear of its neighbours and inside the card', () => {

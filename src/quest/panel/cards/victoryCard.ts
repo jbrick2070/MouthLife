@@ -6,7 +6,7 @@
 
 import type { TextSizePref } from '../../comfortPrefs';
 import { formatVrNumber, vrT } from '../../i18n/vrText';
-import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../../input/controlLabels';
+import { type ControlNames, DEFAULT_CONTROL_NAMES, formatTouchFooter } from '../../input/controlLabels';
 import {
   canvasTextMeasure,
   compositeOver,
@@ -374,8 +374,10 @@ function drawFactView(
     { variant: 'accent', textSize, baseFontPx: UI_TYPE.small },
   );
 
+  // Years and teeth are translated apart: the teeth badge can hold a bullet of its own.
+  const { yearLabel, meta } = vm.lesson;
   const metaFit = fitText(
-    vrT(vm.lesson.meta),
+    yearLabel ? `${vrT(yearLabel)} • ${vrT(meta)}` : vrT(meta),
     metaRect,
     { sizePx: UI_TYPE.small, textSize, weight: 700 },
     measure,
@@ -450,7 +452,7 @@ export function victoryViewModelKey(vm: VictoryViewModel): string {
     vm.upgradesText ?? '',
     vm.longestFlow ?? 0,
     pillarsKey,
-    `${vm.lesson.badge}|${vm.lesson.meta}|${vm.lesson.title}|${vm.lesson.body}`,
+    `${vm.lesson.badge}|${vm.lesson.yearLabel ?? ''}|${vm.lesson.meta}|${vm.lesson.title}|${vm.lesson.body}`,
     mainBtnsKey,
     moreBtnsKey,
   ].join('\u001f');
@@ -517,6 +519,7 @@ export function drawVictoryCard(
 
   const hitRects = computeVictoryHitRects(vm, moreOpen);
 
+  const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
   if (moreOpen) {
     const moreBtns = vm.moreButtons ?? [];
     for (let i = 0; i < moreBtns.length; i++) {
@@ -530,10 +533,9 @@ export function drawVictoryCard(
       });
     }
 
-    const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
     const footerRect: UiRect = { x: 60, y: 984, w: UI_CARD.px - 120, h: 64 };
     const footerFit = fitText(
-      vrT('{0} or Trigger to choose  •  {1} to go Back', names.confirm, names.back),
+      formatTouchFooter(names) ?? vrT('{0} or Trigger to choose  •  {1} to go Back', names.confirm, names.back),
       footerRect,
       { sizePx: UI_TYPE.small, textSize, weight: 600 },
       measure,
@@ -580,7 +582,7 @@ export function drawVictoryCard(
 
   const armed = armProgress >= 1 - 1e-4;
   const footerText = armed
-    ? vrT('Stick left/right changes view  •  A or Trigger selects')
+    ? (formatTouchFooter(names) ?? vrT('Stick left/right changes view  •  {0} or Trigger selects', names.confirm))
     : vrT('Release buttons — ready in a moment…');
   if (timerLine) {
     const footerRect: UiRect = { x: 60, y: 966, w: UI_CARD.px - 120, h: 44 };

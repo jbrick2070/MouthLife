@@ -248,7 +248,7 @@ describe('Line breaks in Korean and Japanese (review fix 12)', () => {
         expect(splitWordsOf(text, fit.lines), `${text} at ${textSize}`).toEqual([]);
         expect(fit.fits, text).toBe(true);
       }
-      // The one word that cannot: 264 px wide at the floor, in a 188 px pill.
+      // A word that cannot: 264 px wide at the floor, in a 188 px box.
       expect(Math.ceil(stubTextMeasure('Rettungsmodus', 32, 800))).toBe(264);
       const cut = fitText('Rettungsmodus', { w: 188, h: 68 }, { sizePx: 32, textSize, weight: 800 });
       expect(cut.fontPx).toBe(32);

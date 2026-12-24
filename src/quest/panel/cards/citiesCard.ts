@@ -7,6 +7,7 @@ import { vrT } from '../../i18n/vrText';
 import {
   DEFAULT_CONTROL_NAMES,
   formatDriveStick,
+  formatTouchFooter,
   type ControlNames,
 } from '../../input/controlLabels';
 import {
@@ -234,12 +235,13 @@ export function drawCitiesCard(
 
   const footerRect: UiRect = { x: 60, y: 988, w: UI_CARD.px - 120, h: UI_TWO_LINE_H };
   const footerFit = fitText(
-    vrT(
-      'Point + Trigger or {0} + {1} to travel   •   {2} to go Back',
-      formatDriveStick(names),
-      names.confirm,
-      names.back,
-    ),
+    formatTouchFooter(names) ??
+      vrT(
+        'Point + Trigger or {0} + {1} to travel   •   {2} to go Back',
+        formatDriveStick(names),
+        names.confirm,
+        names.back,
+      ),
     footerRect,
     { sizePx: UI_TYPE.small, textSize, weight: 600 },
     measure,

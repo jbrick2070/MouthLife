@@ -21,7 +21,7 @@ import { HOST_CITIES } from '../../config/hostsAndHistory';
 import { PLAYABLE_CARTRIDGES } from '../../worlds/worldRegistry';
 import type { FinaleViewMode } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
-import { DEFAULT_CONTROL_NAMES, formatViewsButton, type ControlNames } from '../input/controlLabels';
+import { DEFAULT_CONTROL_NAMES, formatTakeOffLine, formatViewsButton, type ControlNames } from '../input/controlLabels';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
 import { cityThemeForIndex } from './cityThemes';
@@ -358,7 +358,7 @@ export class FinalePlaques {
         W,
         62,
         vrT('Ready to Fly?'),
-        vrT('{0} or Trigger: Take off  •  {1}: Still views', controlNames.confirm, formatViewsButton(controlNames)),
+        formatTakeOffLine(controlNames),
         info.bannerAccent,
       );
     } else if (showMolar) {

@@ -9,6 +9,7 @@ import { vrT } from '../../i18n/vrText';
 import {
   DEFAULT_CONTROL_NAMES,
   formatDriveStick,
+  formatTouchFooter,
   type ControlNames,
 } from '../../input/controlLabels';
 import {
@@ -199,14 +200,14 @@ export function drawPauseCard(
 
   const names = input.controlNames ?? DEFAULT_CONTROL_NAMES;
   const footerRect: UiRect = { x: 64, y: 984, w: UI_CARD.px - 128, h: UI_TWO_LINE_H };
-  const footerText = confirmRestart
+  const footerText = formatTouchFooter(names) ?? (confirmRestart
     ? vrT('Point + Trigger or {0} to confirm   •   {1} to keep playing', names.confirm, names.back)
     : vrT(
         'Point + Trigger or {0} + {1} to choose   •   {2} to resume',
         formatDriveStick(names),
         names.confirm,
         names.back,
-      );
+      ));
   const footerFit = fitText(
     footerText,
     footerRect,

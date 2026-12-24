@@ -1849,6 +1849,10 @@ function buildUiKitBrowserSlots() {
     { id: 'cities.cityTileTitle', w: 612, h: 88, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue'] },
     { id: 'cities.cityTileTagline', w: 462, h: 76, sizePx: 32, weight: 600, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield'] },
     { id: 'cities.statusPill', w: 188, h: 68, sizePx: 32, weight: 800, keys: ['Pristine', 'Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'] },
+    { id: 'victory.touchFooter', w: 1416, h: 64, sizePx: 32, weight: 600, keys: ['Point and pinch, or touch a button'] },
+    { id: 'pause.touchFooter', w: 1408, h: 68, sizePx: 32, weight: 600, keys: ['Point and pinch, or touch a button'] },
+    { id: 'settings.touchFooter', w: 1416, h: 68, sizePx: 32, weight: 600, keys: ['Point and pinch, or touch a button'] },
+    { id: 'cities.touchFooter', w: 1416, h: 68, sizePx: 32, weight: 600, keys: ['Point and pinch, or touch a button'] },
   ];
   const slots = [];
   for (const [locale, dict] of Object.entries(packs)) {
