@@ -169,6 +169,7 @@ import { MOMENT_DURATION_SEC } from './stage/bursts';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
 import { PrologueWorld, type PrologueHandPose } from './places/PrologueWorld';
+import { createPrologueHand, fillPrologueHand } from './places/prologueModel';
 import { recordShelfTime } from './places/shelf';
 import { TableHandBar, type TableHandButtonId } from './panel/TableHandBar';
 import { RIDE_COMFORT } from './finale/ridePath';
@@ -1537,8 +1538,8 @@ let prevTableHandTipBtn: TableHandButtonId | null = null;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
-const prologueLeftHandScratch: { pos: Vec3; axes: PrologueHandPose['axes']; held: boolean } = { pos: { x: 0, y: 0, z: 0 }, axes: null, held: false };
-const prologueRightHandScratch: { pos: Vec3; axes: PrologueHandPose['axes']; held: boolean } = { pos: { x: 0, y: 0, z: 0 }, axes: null, held: false };
+const prologueLeftHandScratch = createPrologueHand();
+const prologueRightHandScratch = createPrologueHand();
 const prologueStepCtxScratch: { -readonly [K in keyof Parameters<PrologueWorld['step']>[0]]: Parameters<PrologueWorld['step']>[0][K] } = {
   dt: 0,
   presenting: false,
@@ -3846,11 +3847,17 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
     headCartridgeScratch.x = headCartridgeScratch.y = headCartridgeScratch.z = 0;
     pinchFramePosScratch.x = pinchFramePosScratch.y = pinchFramePosScratch.z = 0;
     prologueLeftHandScratch.pos.x = prologueLeftHandScratch.pos.y = prologueLeftHandScratch.pos.z = 0;
+    prologueLeftHandScratch.reachPoint.x = prologueLeftHandScratch.reachPoint.y = prologueLeftHandScratch.reachPoint.z = 0;
     prologueLeftHandScratch.axes = null;
+    prologueLeftHandScratch.reach = null;
     prologueLeftHandScratch.held = false;
+    prologueLeftHandScratch.tracked = false;
     prologueRightHandScratch.pos.x = prologueRightHandScratch.pos.y = prologueRightHandScratch.pos.z = 0;
+    prologueRightHandScratch.reachPoint.x = prologueRightHandScratch.reachPoint.y = prologueRightHandScratch.reachPoint.z = 0;
     prologueRightHandScratch.axes = null;
+    prologueRightHandScratch.reach = null;
     prologueRightHandScratch.held = false;
+    prologueRightHandScratch.tracked = false;
     strandAnchorScratch.x = strandAnchorScratch.y = strandAnchorScratch.z = 0;
   }
 });
@@ -4664,38 +4671,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       homeHandTipsScratch.length = 0;
       if (hasLeftPokeTip) homeHandTipsScratch.push(pokeWorldTipLeft);
       if (hasRightPokeTip) homeHandTipsScratch.push(pokeWorldTipRight);
-      let leftHand: PrologueHandPose | null = null;
-      let rightHand: PrologueHandPose | null = null;
-      if (routed.hands.left.tracked) {
-        prologueLeftHandScratch.pos.x = routed.hands.left.palm.position.x;
-        prologueLeftHandScratch.pos.y = routed.hands.left.palm.position.y;
-        prologueLeftHandScratch.pos.z = routed.hands.left.palm.position.z;
-        prologueLeftHandScratch.axes = routed.hands.left.palm;
-        prologueLeftHandScratch.held = routed.hands.left.grabbing || routed.hands.left.pinching;
-        leftHand = prologueLeftHandScratch;
-      } else if (routed.grips.drive) {
-        prologueLeftHandScratch.pos.x = routed.grips.drive.position.x;
-        prologueLeftHandScratch.pos.y = routed.grips.drive.position.y;
-        prologueLeftHandScratch.pos.z = routed.grips.drive.position.z;
-        prologueLeftHandScratch.axes = routed.grips.drive;
-        prologueLeftHandScratch.held = buttonDown(routed.drive, XR_BUTTON.squeeze) || buttonDown(routed.drive, XR_BUTTON.trigger);
-        leftHand = prologueLeftHandScratch;
-      }
-      if (routed.hands.right.tracked) {
-        prologueRightHandScratch.pos.x = routed.hands.right.palm.position.x;
-        prologueRightHandScratch.pos.y = routed.hands.right.palm.position.y;
-        prologueRightHandScratch.pos.z = routed.hands.right.palm.position.z;
-        prologueRightHandScratch.axes = routed.hands.right.palm;
-        prologueRightHandScratch.held = routed.hands.right.grabbing || routed.hands.right.pinching;
-        rightHand = prologueRightHandScratch;
-      } else if (routed.grips.tool) {
-        prologueRightHandScratch.pos.x = routed.grips.tool.position.x;
-        prologueRightHandScratch.pos.y = routed.grips.tool.position.y;
-        prologueRightHandScratch.pos.z = routed.grips.tool.position.z;
-        prologueRightHandScratch.axes = routed.grips.tool;
-        prologueRightHandScratch.held = buttonDown(routed.tool, XR_BUTTON.squeeze) || buttonDown(routed.tool, XR_BUTTON.trigger);
-        rightHand = prologueRightHandScratch;
-      }
+      const routerPrefs = inputRouter.getPrefs();
+      const leftHand: PrologueHandPose | null = fillPrologueHand('left', routed, routerPrefs, prologueLeftHandScratch);
+      const rightHand: PrologueHandPose | null = fillPrologueHand('right', routed, routerPrefs, prologueRightHandScratch);
       prologueStepCtxScratch.dt = rawDt;
       prologueStepCtxScratch.presenting = presenting;
       prologueStepCtxScratch.viewer = pads.viewer;
@@ -4952,13 +4930,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (coachGhostGlove) {
         const gp =
           inCab && !overlay.isOpen && city.session.isRunning() && vrCoach.isActive
-            ? vrCoach.ghost(lastCoachStep as Parameters<typeof formatCoachLine>[0] | null, renderNowSec, reducedMotion)
+            ? vrCoach.ghost(lastCoachStep as Parameters<typeof formatCoachLine>[0] | null, renderNowSec, reducedMotion, comfortPrefs.hand === 'left')
             : null;
         if (gp && gp.visible) {
           coachGhostGlove.visible = true;
           coachGhostGlove.position.set(gp.x, gp.y, gp.z);
           coachGhostGlove.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
-          coachGhostGlove.scale.setScalar(gp.scale);
+          coachGhostGlove.scale.set(gp.mirrored ? -gp.scale : gp.scale, gp.scale, gp.scale);
         } else {
           coachGhostGlove.visible = false;
         }

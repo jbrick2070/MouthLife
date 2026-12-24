@@ -1,7 +1,7 @@
 // WebXR tracked-hand joint reader, One-Euro smoother, and gesture recogniser (Sprint D2 [H]).
 // Reads all 25 standard WebXR hand joints in one `frame.fillPoses` call into a fixed Float32Array
 // with zero per-frame heap allocations, measures pinch/grab/palm-to-head in XR reference-space
-// metres (before rig scale), smooths only the 7 key joints with a One-Euro filter, holds brief
+// metres (before rig scale), smooths only the 8 key joints with a One-Euro filter, holds brief
 // tracking drops up to `handLostLetGoSec` (0.15 s) while fading `gloveAlpha`, lets go after
 // 0.15 s, and raises `justReturned` for one frame when a lost hand comes back.
 // Privacy (Rule 2): joint poses live in RAM for the current frame only and are never stored or sent.
@@ -47,6 +47,7 @@ export const JOINT_WRIST = 0;
 export const JOINT_THUMB_TIP = 4;
 export const JOINT_INDEX_TIP = 9;
 export const JOINT_MIDDLE_METACARPAL = 10;
+export const JOINT_MIDDLE_PROXIMAL = 11;
 export const JOINT_MIDDLE_TIP = 14;
 export const JOINT_RING_TIP = 19;
 export const JOINT_PINKY_TIP = 24;
@@ -56,11 +57,14 @@ const KEY_JOINTS = [
   JOINT_THUMB_TIP,
   JOINT_INDEX_TIP,
   JOINT_MIDDLE_METACARPAL,
+  JOINT_MIDDLE_PROXIMAL,
   JOINT_MIDDLE_TIP,
   JOINT_RING_TIP,
   JOINT_PINKY_TIP,
 ] as const;
 
+/** How far the palm centre lies along the wrist-to-metacarpal-base line, when the knuckle is unseen. */
+const PALM_FROM_WRIST_RATIO = 1.8;
 /** Glove fade-in duration when a hand returns after fading out, seconds. */
 const GLOVE_FADE_IN_SEC = 0.08;
 /** Standard Casiez et al. derivative low-pass cutoff, Hz. */
@@ -242,14 +246,17 @@ interface PerHandSlot {
   readonly fThumbTip: OneEuroVec3;
   readonly fIndexTip: OneEuroVec3;
   readonly fMiddleMeta: OneEuroVec3;
+  readonly fMiddleProx: OneEuroVec3;
   readonly fMiddleTip: OneEuroVec3;
   readonly fRingTip: OneEuroVec3;
   readonly fPinkyTip: OneEuroVec3;
   readonly middleMetaPos: Vec3;
+  readonly middleProxPos: Vec3;
   readonly middleTipPos: Vec3;
   readonly ringTipPos: Vec3;
   readonly pinkyTipPos: Vec3;
   middleMetaUnseenSec: number;
+  middleProxUnseenSec: number;
   middleTipUnseenSec: number;
   ringTipUnseenSec: number;
   pinkyTipUnseenSec: number;
@@ -282,14 +289,17 @@ function createPerHandSlot(hand: 'left' | 'right'): PerHandSlot {
     fThumbTip: new OneEuroVec3(),
     fIndexTip: new OneEuroVec3(),
     fMiddleMeta: new OneEuroVec3(),
+    fMiddleProx: new OneEuroVec3(),
     fMiddleTip: new OneEuroVec3(),
     fRingTip: new OneEuroVec3(),
     fPinkyTip: new OneEuroVec3(),
     middleMetaPos: { x: 0, y: 0, z: 0 },
+    middleProxPos: { x: 0, y: 0, z: 0 },
     middleTipPos: { x: 0, y: 0, z: 0 },
     ringTipPos: { x: 0, y: 0, z: 0 },
     pinkyTipPos: { x: 0, y: 0, z: 0 },
     middleMetaUnseenSec: 0,
+    middleProxUnseenSec: 0,
     middleTipUnseenSec: 0,
     ringTipUnseenSec: 0,
     pinkyTipUnseenSec: 0,
@@ -308,10 +318,12 @@ function clearVec3(v: Vec3): void {
 
 function clearSlotScratchPos(slot: PerHandSlot): void {
   clearVec3(slot.middleMetaPos);
+  clearVec3(slot.middleProxPos);
   clearVec3(slot.middleTipPos);
   clearVec3(slot.ringTipPos);
   clearVec3(slot.pinkyTipPos);
   slot.middleMetaUnseenSec = 0;
+  slot.middleProxUnseenSec = 0;
   slot.middleTipUnseenSec = 0;
   slot.ringTipUnseenSec = 0;
   slot.pinkyTipUnseenSec = 0;
@@ -325,6 +337,7 @@ function resetSlotFilters(slot: PerHandSlot): void {
   slot.fThumbTip.reset();
   slot.fIndexTip.reset();
   slot.fMiddleMeta.reset();
+  slot.fMiddleProx.reset();
   slot.fMiddleTip.reset();
   slot.fRingTip.reset();
   slot.fPinkyTip.reset();
@@ -339,7 +352,7 @@ function clearSlotPoses(state: HandState): void {
 
 /**
  * Reads WebXR tracked-hand joints into a single pre-allocated `Float32Array(25 * 16)`, smooths the
- * 7 gesture/pose joints with a One-Euro filter, and outputs pooled per-hand `HandState` snapshots.
+ * 8 gesture/pose joints with a One-Euro filter, and outputs pooled per-hand `HandState` snapshots.
  */
 export class HandTracker {
   private readonly transforms = new Float32Array(HAND_JOINTS * 16);
@@ -430,7 +443,7 @@ export class HandTracker {
       return jointValid(t, JOINT_WRIST) && jointValid(t, JOINT_THUMB_TIP) && jointValid(t, JOINT_INDEX_TIP);
     }
 
-    // Fallback when a partial mock/frame lacks fillPoses: read only the 7 key joints into `transforms` (zero closures).
+    // Fallback when a partial mock/frame lacks fillPoses: read only the 8 key joints into `transforms` (zero closures).
     t.fill(NaN);
     const hasGetJointPose = typeof frame.getJointPose === 'function';
     const hasGetPose = !hasGetJointPose && typeof frame.getPose === 'function';
@@ -540,34 +553,46 @@ export class HandTracker {
     writeJointAxes(t, JOINT_INDEX_TIP, st.indexTip);
     st.indexTip.valid = true;
 
+    // The palm centre is halfway between the middle finger's metacarpal base (10, by the wrist) and its
+    // knuckle (11): where a closed hand holds things, and where a controller's grip sits.
     const hasMiddleMeta = jointValid(t, JOINT_MIDDLE_METACARPAL);
     if (hasMiddleMeta) {
       slot.middleMetaUnseenSec = 0;
       const omm = JOINT_MIDDLE_METACARPAL * 16;
-      slot.fMiddleMeta.filter(
-        t[omm + 12],
-        t[omm + 13],
-        t[omm + 14],
-        safeDt,
-        minCutoff,
-        beta,
-        slot.middleMetaPos,
-      );
-      st.palm.position.x = (st.wrist.position.x + slot.middleMetaPos.x) * 0.5;
-      st.palm.position.y = (st.wrist.position.y + slot.middleMetaPos.y) * 0.5;
-      st.palm.position.z = (st.wrist.position.z + slot.middleMetaPos.z) * 0.5;
-      writeJointAxes(t, JOINT_MIDDLE_METACARPAL, st.palm);
+      slot.fMiddleMeta.filter(t[omm + 12], t[omm + 13], t[omm + 14], safeDt, minCutoff, beta, slot.middleMetaPos);
     } else {
       slot.middleMetaUnseenSec += safeDt;
       if (slot.middleMetaUnseenSec >= FINGER_MEMORY_SEC) {
         clearVec3(slot.middleMetaPos);
         slot.fMiddleMeta.reset();
       }
-      st.palm.position.x = st.wrist.position.x;
-      st.palm.position.y = st.wrist.position.y;
-      st.palm.position.z = st.wrist.position.z;
-      writeJointAxes(t, JOINT_WRIST, st.palm);
     }
+    const hasMiddleProx = jointValid(t, JOINT_MIDDLE_PROXIMAL);
+    if (hasMiddleProx) {
+      slot.middleProxUnseenSec = 0;
+      const omp = JOINT_MIDDLE_PROXIMAL * 16;
+      slot.fMiddleProx.filter(t[omp + 12], t[omp + 13], t[omp + 14], safeDt, minCutoff, beta, slot.middleProxPos);
+    } else {
+      slot.middleProxUnseenSec += safeDt;
+      if (slot.middleProxUnseenSec >= FINGER_MEMORY_SEC) {
+        clearVec3(slot.middleProxPos);
+        slot.fMiddleProx.reset();
+      }
+    }
+    const w = st.wrist.position;
+    const mm = slot.middleMetaPos;
+    const mp = slot.middleProxPos;
+    if (hasMiddleMeta && hasMiddleProx) {
+      st.palm.position.x = (mm.x + mp.x) * 0.5;
+      st.palm.position.y = (mm.y + mp.y) * 0.5;
+      st.palm.position.z = (mm.z + mp.z) * 0.5;
+    } else {
+      const k = hasMiddleMeta ? PALM_FROM_WRIST_RATIO : 0;
+      st.palm.position.x = w.x + (mm.x - w.x) * k;
+      st.palm.position.y = w.y + (mm.y - w.y) * k;
+      st.palm.position.z = w.z + (mm.z - w.z) * k;
+    }
+    writeJointAxes(t, hasMiddleMeta ? JOINT_MIDDLE_METACARPAL : JOINT_WRIST, st.palm);
     st.palm.valid = true;
 
     // Pinch hysteresis: thumb tip (joint 4) to index tip (joint 9), metres.
@@ -581,7 +606,7 @@ export class HandTracker {
       st.pinching = false;
     }
 
-    // Grab hysteresis: middle (14), ring (19), and pinky (24) fingertips near palm centre (midpoint of 0 and 10).
+    // Grab hysteresis: middle (14), ring (19), and pinky (24) fingertips near the palm centre.
     // Each unseen finger zeros its kept position and One-Euro filter after 1 s (Rule 6).
     const hasMid = jointValid(t, JOINT_MIDDLE_TIP);
     const hasRing = jointValid(t, JOINT_RING_TIP);

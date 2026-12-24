@@ -38,6 +38,10 @@ export type PrologueButtonId = 'next' | 'skip';
 
 export interface PrologueHandPose {
   readonly pos: { readonly x: number; readonly y: number; readonly z: number };
+  /** Between a pinching hand's fingertips: it can take the crystal too. */
+  readonly reach?: Vec3Plain | null;
+  /** True for a tracked hand, false for a controller: the two sit differently, so a change takes the crystal afresh. */
+  readonly tracked?: boolean;
   /** The hand's own axes in the world; while it holds the crystal, the crystal turns as they do. */
   readonly axes?: { readonly right: Vec3Plain; readonly up: Vec3Plain; readonly forward: Vec3Plain } | null;
   readonly held: boolean;
@@ -61,6 +65,9 @@ export interface PrologueStepContext {
   readonly rays: ReadonlyArray<{
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
+    /** The physical hand the ray comes from; 'none' for look-and-pinch. */
+    readonly hand?: 'left' | 'right' | 'none';
+    readonly selecting?: boolean;
   }>;
   readonly selectPressed: boolean;
   readonly confirmPressed: boolean;
@@ -252,8 +259,14 @@ export class PrologueWorld {
   private readonly idleEuler = new THREE.Euler();
   private readonly idleQuat = new THREE.Quaternion();
   private readonly toViewer = new THREE.Vector3(0, 0, 1);
-  /** The hand now turning the crystal, and the crystal's turn as that hand took it. */
-  private turnedBy: HandSide | null = null;
+  /** The hand holding the crystal, and how the crystal sat to it when taken: its place and its turn. */
+  private takenBy: HandSide | null = null;
+  private takenTurns = false;
+  private takenTracked = false;
+  private readonly takenOffset = new THREE.Vector3();
+  private readonly handInv = new THREE.Quaternion();
+  /** Each hand's last trigger or pinch level, so that only that hand's new press acts on what it points at. */
+  private readonly prevRaySelect = { left: true, right: true };
   private readonly turnFromHand = new THREE.Quaternion();
   private readonly handBasis = new THREE.Matrix4();
   private readonly handRight = new THREE.Vector3();
@@ -269,6 +282,7 @@ export class PrologueWorld {
     this.prevSelect = true;
     this.prevConfirm = true;
     this.prevSkip = true;
+    this.prevRaySelect.left = this.prevRaySelect.right = true;
     this.touchArmed = false;
     this.grab.reset();
   }
@@ -382,7 +396,8 @@ export class PrologueWorld {
     this.clockSec = 0;
     this.turnSec = IDLE_YAW_RAD / IDLE_TURN_RAD_S;
     this.toViewer.set(0, 0, 1);
-    this.turnedBy = null;
+    this.takenBy = null;
+    this.prevRaySelect.left = this.prevRaySelect.right = true;
     this.prevSelect = true;
     this.prevConfirm = true;
     this.prevSkip = true;
@@ -563,8 +578,9 @@ export class PrologueWorld {
         if (hand) {
           this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert();
           this.tmpVec2.set(hand.pos.x, hand.pos.y, hand.pos.z).applyMatrix4(this.invAnchorMat);
-          this.crystalMesh.position.copy(this.tmpVec2);
-          if (hand.axes && !reduced) {
+          const turns = Boolean(hand.axes) && !reduced;
+          this.tmpQuat.identity();
+          if (hand.axes && turns) {
             const { right, up, forward } = hand.axes;
             this.handBasis.makeBasis(
               this.handRight.set(right.x, right.y, right.z),
@@ -574,19 +590,24 @@ export class PrologueWorld {
             this.tmpQuat.setFromRotationMatrix(this.handBasis);
             this.invAnchorQuat.copy(this.anchorGroup.quaternion).invert();
             this.tmpQuat.premultiply(this.invAnchorQuat);
-            if (this.turnedBy !== heldBy) {
-              // Taken as it stands: only the hand's turn from here on turns it.
-              this.turnFromHand.copy(this.tmpQuat).invert().multiply(this.crystalMesh.quaternion);
-              this.turnedBy = heldBy;
-            }
-            this.crystalMesh.quaternion.copy(this.tmpQuat).multiply(this.turnFromHand);
-          } else {
-            this.turnedBy = null;
           }
+          const tracked = Boolean(hand.tracked);
+          if (this.takenBy !== heldBy || this.takenTurns !== turns || this.takenTracked !== tracked) {
+            // Taken as it stands: only the hand's movement from here on moves or turns it.
+            this.takenOffset.copy(this.crystalMesh.position).sub(this.tmpVec2);
+            this.handInv.copy(this.tmpQuat).invert();
+            this.takenOffset.applyQuaternion(this.handInv);
+            this.turnFromHand.copy(this.handInv).multiply(this.crystalMesh.quaternion);
+            this.takenBy = heldBy;
+            this.takenTurns = turns;
+            this.takenTracked = tracked;
+          }
+          this.crystalMesh.position.copy(this.takenOffset).applyQuaternion(this.tmpQuat).add(this.tmpVec2);
+          if (turns) this.crystalMesh.quaternion.copy(this.tmpQuat).multiply(this.turnFromHand);
           this.crystalBaseLocal.copy(this.crystalMesh.position);
         }
       } else {
-        this.turnedBy = null;
+        this.takenBy = null;
         this.crystalBaseLocal.lerp(this.crystalHomeLocal, reduced ? 1 : Math.min(1, ctx.dt * 6));
         this.crystalMesh.position.copy(this.crystalBaseLocal);
         if (!reduced) {
@@ -644,10 +665,13 @@ export class PrologueWorld {
       this.prevTouchSample = touchedSampleIdx;
     }
 
-    // Ray hit test on card buttons (Next/Skip) and Beat 2 samples.
+    // Ray hit test on card buttons (Next/Skip) and Beat 2 samples. Trigger and pinch also hold the crystal,
+    // so the holding hand's ray does nothing.
+    const holder = this.grab.holder;
     let hoveredBtn: PrologueButtonId | null = null;
     for (let r = 0; r < ctx.rays.length; r++) {
       const ray = ctx.rays[r];
+      if (holder !== null && ray.hand === holder) continue;
       const hitBtn = this.hitTestCard(ray);
       if (hitBtn) {
         hoveredBtn = hitBtn;
@@ -663,6 +687,22 @@ export class PrologueWorld {
     }
     this.hoveredBtn = hoveredBtn;
 
+    // With hands or controllers, a press acts only on what that same hand points at.
+    let handRays = false;
+    let pressedBtn: PrologueButtonId | null = null;
+    let pressedSample = -1;
+    for (let r = 0; r < ctx.rays.length; r++) {
+      const ray = ctx.rays[r];
+      if (ray.hand !== 'left' && ray.hand !== 'right') continue;
+      handRays = true;
+      const selecting = Boolean(ray.selecting);
+      const rising = selecting && !this.prevRaySelect[ray.hand];
+      this.prevRaySelect[ray.hand] = selecting;
+      if (!rising || ray.hand === holder || pressedBtn !== null || pressedSample >= 0) continue;
+      pressedBtn = this.hitTestCard(ray);
+      if (pressedBtn === null && this.beatIdx === 1) pressedSample = this.hitTestSample(ray);
+    }
+
     const selectRising = ctx.selectPressed && !this.prevSelect;
     this.prevSelect = ctx.selectPressed;
     const confirmRising = ctx.confirmPressed && !this.prevConfirm;
@@ -675,19 +715,23 @@ export class PrologueWorld {
       this.deps.onComplete();
       return true;
     }
-    if (selectRising) {
-      if (hoveredBtn === 'skip') {
+    if (!handRays && selectRising) {
+      pressedBtn = hoveredBtn;
+      if (this.beatIdx === 1) pressedSample = this.hoveredSampleIdx;
+    }
+    if (pressedBtn !== null || pressedSample >= 0) {
+      if (pressedBtn === 'skip') {
         if (ctx.presenting) this.deps.pulseUiTap();
         this.deps.onComplete();
         return true;
       }
-      if (hoveredBtn === 'next') {
+      if (pressedBtn === 'next') {
         if (ctx.presenting) this.deps.pulseUiTap();
         this.advance();
         return true;
       }
-      if (this.beatIdx === 1 && this.hoveredSampleIdx >= 0) {
-        this.selectedSampleIdx = this.hoveredSampleIdx;
+      if (pressedSample >= 0) {
+        this.selectedSampleIdx = pressedSample;
         if (ctx.presenting) this.deps.pulseUiTap();
       }
     } else if (confirmRising) {

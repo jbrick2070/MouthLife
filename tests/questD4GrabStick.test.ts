@@ -93,9 +93,10 @@ function makeHandMock(
         let x = palmPos.x;
         let y = palmPos.y;
         let z = palmPos.z;
-        // Palm centre is midpoint of wrist (0) and middle-finger-metacarpal (10).
-        if (idx === 0) z += 0.04;
-        else if (idx === 10) z -= 0.04;
+        // Wrist, the middle metacarpal's base by it and its knuckle: the palm centre is halfway between the last two.
+        if (idx === 0) z += 0.05;
+        else if (idx === 10) z += 0.03;
+        else if (idx === 11) z -= 0.03;
         else if (idx === 4) {
           x += 0.04;
           z -= 0.04;

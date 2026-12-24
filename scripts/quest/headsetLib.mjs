@@ -35,6 +35,29 @@ export function devtoolsSockets(procNetUnix) {
   return names.sort((a, b) => rank(a) - rank(b));
 }
 
+/** The file name of the module script a page loads; null if it names none. The build puts a hash in it. */
+export function entryScript(html) {
+  const tag = [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]).find((t) => /\stype="module"/.test(t) && /\ssrc="/.test(t));
+  const src = tag && /\ssrc="([^"]+)"/.exec(tag)[1];
+  return src ? src.split(/[?#]/)[0].split('/').pop() || null : null;
+}
+
+/**
+ * What to do about the build the headset's page shows: nothing ('same'), load the new one ('reload'),
+ * or wait for VR to be left ('wait'). 'unknown' means a name could not be read: look again later.
+ */
+export function buildAction(served, shown, presenting) {
+  if (!served || !shown) return 'unknown';
+  if (served === shown) return 'same';
+  return presenting ? 'wait' : 'reload';
+}
+
+/** Runs in the page: the module script it was built with, and whether it is in VR. */
+export const PAGE_BUILD = `({
+  script: document.querySelector('script[type="module"][src]')?.outerHTML ?? '',
+  presenting: Boolean(window.__MOUTHLIFE_QUEST__?.presenting),
+})`;
+
 /** Runs in the page: only what a reading needs, so that reading costs the frames as little as it can. */
 export const PAGE_SNAPSHOT = `(() => {
   const q = window.__MOUTHLIFE_QUEST__;

@@ -9,6 +9,9 @@ export function parseAdbDevices(text: string): AdbDevice[];
 export function chooseHeadset(devices: AdbDevice[]): { serial: string; error: null } | { serial: null; error: string };
 export function devtoolsSockets(procNetUnix: string): string[];
 export const PAGE_SNAPSHOT: string;
+export function entryScript(html: string): string | null;
+export function buildAction(served: string | null, shown: string | null, presenting: boolean): 'same' | 'reload' | 'wait' | 'unknown';
+export const PAGE_BUILD: string;
 
 export interface Snapshot {
   now: number;

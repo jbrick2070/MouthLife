@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  buildAction,
   chooseHeadset,
   devtoolsSockets,
+  entryScript,
   formatSummary,
   parseAdbDevices,
   parseLog,
@@ -157,5 +159,27 @@ describe('the summary table', () => {
     expect(printed).toContain('98%');
     expect(printed).toContain('[world_1] judder');
     expect(formatSummary(summarize([]))).toBe('No readings taken in VR.');
+  });
+});
+
+describe('the build the headset is showing', () => {
+  const page = (name: string) =>
+    `<head><script src="/other.js"></script><script type="module" crossorigin src="/quest/assets/${name}"></script><link rel="modulepreload" href="/quest/assets/three-1.js"></head>`;
+
+  it('is named by the module script the page loads', () => {
+    expect(entryScript(page('quest-Ab12.js'))).toBe('quest-Ab12.js');
+    // As the browser writes the tag back.
+    expect(entryScript('<script type="module" crossorigin="" src="./assets/quest-Cd34.js?v=1"></script>')).toBe('quest-Cd34.js');
+    expect(entryScript('<html><script src="/a.js"></script></html>')).toBeNull();
+    expect(entryScript('')).toBeNull();
+  });
+
+  it('is left alone when it is the new one, and never reloaded in VR', () => {
+    expect(buildAction('a.js', 'a.js', false)).toBe('same');
+    expect(buildAction('a.js', 'a.js', true)).toBe('same');
+    expect(buildAction('b.js', 'a.js', false)).toBe('reload');
+    expect(buildAction('b.js', 'a.js', true)).toBe('wait');
+    expect(buildAction('b.js', null, false)).toBe('unknown');
+    expect(buildAction(null, 'a.js', false)).toBe('unknown');
   });
 });

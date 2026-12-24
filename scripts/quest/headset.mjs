@@ -14,10 +14,13 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  buildAction,
   chooseHeadset,
   devtoolsSockets,
+  entryScript,
   formatLine,
   formatSummary,
+  PAGE_BUILD,
   PAGE_SNAPSHOT,
   parseAdbDevices,
   parseLog,
@@ -138,7 +141,6 @@ async function loadNewBuild(page) {
     setTimeout(() => location.reload(), 50);
     return true;
   })()`);
-  if (!reloading) console.log('Already in VR, so the page was not reloaded; reload it if it shows an older build.');
   return reloading;
 }
 
@@ -278,7 +280,12 @@ async function start(args) {
   let said = null;
   let lastError = null;
   let opened = false;
-  let fresh = false;
+  const served = entryScript(await (await fetch(`http://127.0.0.1:${APP_PORT}/?timer=1`)).text());
+  if (!served) console.log('Could not tell which build was made; reload the headset page yourself if it looks old.');
+  // Whether the page is known to show this build; asked again whenever it is a page not yet seen.
+  let fresh = !served;
+  let toldOld = false;
+  let reloads = 0;
   for (;;) {
     const began = Date.now();
     try {
@@ -288,17 +295,32 @@ async function start(args) {
           writeLink(port);
         }
         page = await findPage(port);
-        if (!fresh) {
-          const reloading = await loadNewBuild(page);
+        fresh = !served;
+        console.log(`Linked. Readings go to ${log}. Ctrl+C stops.`);
+      }
+      if (!fresh) {
+        const at = await page.evaluate(PAGE_BUILD);
+        const action = buildAction(served, entryScript(at.script), at.presenting);
+        if (action === 'same') {
           fresh = true;
-          if (reloading) {
+          toldOld = false;
+          reloads = 0;
+        } else if (action === 'reload' && reloads < 2) {
+          if (await loadNewBuild(page)) {
+            console.log('The headset is showing an older build: loading the new one.');
+            reloads++;
             page.close();
             page = null;
             await wait(READ_EVERY_MS);
             continue;
           }
+        } else if (action === 'reload') {
+          console.log('The headset still shows an older build. Reload the page in the headset yourself.');
+          fresh = true;
+        } else if (action === 'wait' && !toldOld) {
+          console.log('The headset is showing an older build. Leave VR once and I will load the new one.');
+          toldOld = true;
         }
-        console.log(`Linked. Readings go to ${log}. Ctrl+C stops.`);
       }
       const snap = await page.evaluate(PAGE_SNAPSHOT);
       if (!snap) throw new Error('Waiting for the game to load…');
@@ -306,6 +328,7 @@ async function start(args) {
       state = read.state;
       said = null;
       if (read.reloaded) {
+        fresh = !served;
         append(log, { type: 'reload', t: read.reading.t });
         console.log('The page reloaded: settings are back to their defaults.');
       }

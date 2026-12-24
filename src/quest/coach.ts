@@ -78,6 +78,8 @@ export interface CoachGhostPose {
   readonly rotY: number;
   readonly rotZ: number;
   readonly scale: number;
+  /** Drawn as a left hand (negative x scale). */
+  readonly mirrored: boolean;
 }
 
 /** Reads whether the first-city VR coach has already finished or been skipped on this headset. */
@@ -137,12 +139,16 @@ export function coachEventFor(busEvent: string, payload?: unknown): CoachEvent |
   }
 }
 
-/** Fills `out` with the cab-local ghost glove pose for `step` at `timeSec` (2.5 s loop; still under Reduce Motion). */
+/**
+ * Fills `out` with the cab-local ghost glove pose for `step` at `timeSec` (2.5 s loop; still under Reduce Motion).
+ * Left-handed, the glove is a mirrored (left) hand, and the stick and lever cues cross over; the dash does not.
+ */
 export function computeCoachGhostPose(
   step: CoachStepId | null,
   timeSec: number,
   reducedMotion: boolean,
-  out: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; visible: boolean; step: CoachStepId | null },
+  out: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; mirrored: boolean; visible: boolean; step: CoachStepId | null },
+  leftHanded = false,
 ): CoachGhostPose {
   if (!step || !GHOST_STEPS.has(step)) {
     out.visible = false;
@@ -194,6 +200,12 @@ export function computeCoachGhostPose(
       out.rotZ = -0.25;
       break;
   }
+  out.mirrored = leftHanded;
+  if (leftHanded) {
+    out.rotY = -out.rotY;
+    out.rotZ = -out.rotZ;
+    if (step === 'sweep' || step === 'floss') out.x = -out.x;
+  }
   return out;
 }
 
@@ -229,7 +241,7 @@ export class VrCoach {
   private active = false;
   private done = false;
   private state: CoachState = newCoachState();
-  private readonly ghostScratch: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; visible: boolean; step: CoachStepId | null } = {
+  private readonly ghostScratch: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; mirrored: boolean; visible: boolean; step: CoachStepId | null } = {
     x: 0,
     y: 0,
     z: 0,
@@ -237,6 +249,7 @@ export class VrCoach {
     rotY: 0,
     rotZ: 0,
     scale: 1,
+    mirrored: false,
     visible: false,
     step: null,
   };
@@ -296,13 +309,13 @@ export class VrCoach {
   }
 
   /** Returns the ghost glove pose for `step` (static when `timeSec` is omitted / `reducedMotion` is true). */
-  ghost(step: CoachStepId | null, timeSec = 0, reducedMotion = false): CoachGhostPose | null {
+  ghost(step: CoachStepId | null, timeSec = 0, reducedMotion = false, leftHanded = false): CoachGhostPose | null {
     if (!this.isActive || !step || !GHOST_STEPS.has(step)) {
       this.ghostScratch.visible = false;
       this.ghostScratch.step = null;
       return null;
     }
-    return computeCoachGhostPose(step, timeSec, reducedMotion, this.ghostScratch);
+    return computeCoachGhostPose(step, timeSec, reducedMotion, this.ghostScratch, leftHanded);
   }
 
   private markDone(): void {

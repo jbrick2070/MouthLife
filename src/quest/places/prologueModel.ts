@@ -2,6 +2,8 @@
 // Reuses COSMIC_BEATS and MOHS_SPECIMENS directly from src/ui/CosmicIntroOverlay.ts (zero duplication).
 
 import { COSMIC_BEATS, MOHS_SPECIMENS } from '../../ui/CosmicIntroOverlay';
+import { buttonDown, XR_BUTTON } from '../input/QuestInput';
+import type { RoutedInput, RouterPrefs } from '../input/router';
 import { TUNING } from '../tuning';
 
 export interface PrologueBeat {
@@ -82,7 +84,72 @@ export type HandSide = 'left' | 'right';
 export interface GrabInputHand {
   readonly pos: Vec3Plain;
   readonly held: boolean;
+  /** A second point that can take the crystal: between the fingertips of a pinching hand. */
+  readonly reach?: Vec3Plain | null;
 }
+
+type HandAxes = { readonly right: Vec3Plain; readonly up: Vec3Plain; readonly forward: Vec3Plain };
+
+/** One physical hand's pose for the prologue, refilled in place every frame. */
+export interface PrologueHandScratch {
+  readonly pos: { x: number; y: number; z: number };
+  axes: HandAxes | null;
+  held: boolean;
+  tracked: boolean;
+  reach: Vec3Plain | null;
+  readonly reachPoint: { x: number; y: number; z: number };
+}
+
+export function createPrologueHand(): PrologueHandScratch {
+  return { pos: { x: 0, y: 0, z: 0 }, axes: null, held: false, tracked: false, reach: null, reachPoint: { x: 0, y: 0, z: 0 } };
+}
+
+/**
+ * Fills `out` from the tracked hand or controller on the player's physical `side`; null when that side has neither.
+ * The router names controllers by role (drive and tool), and in one-handed play there is one controller on either side.
+ */
+export function fillPrologueHand(
+  side: HandSide,
+  routed: RoutedInput,
+  prefs: Readonly<RouterPrefs>,
+  out: PrologueHandScratch,
+): PrologueHandScratch | null {
+  const hand = routed.hands[side];
+  if (hand.tracked) {
+    const p = hand.palm.position;
+    out.pos.x = p.x;
+    out.pos.y = p.y;
+    out.pos.z = p.z;
+    out.axes = hand.palm;
+    out.held = hand.grabbing || hand.pinching;
+    out.tracked = true;
+    out.reach = null;
+    if (hand.pinching && !hand.grabbing) {
+      const a = hand.thumbTip.position;
+      const b = hand.indexTip.position;
+      out.reachPoint.x = (a.x + b.x) * 0.5;
+      out.reachPoint.y = (a.y + b.y) * 0.5;
+      out.reachPoint.z = (a.z + b.z) * 0.5;
+      out.reach = out.reachPoint;
+    }
+    return out;
+  }
+  const isTool = prefs.oneHanded ? routed.soloHand === side : side === prefs.hand;
+  if (prefs.oneHanded && !isTool) return null;
+  const grip = isTool ? routed.grips.tool : routed.grips.drive;
+  if (!grip) return null;
+  const pad = isTool ? routed.tool : routed.drive;
+  out.pos.x = grip.position.x;
+  out.pos.y = grip.position.y;
+  out.pos.z = grip.position.z;
+  out.axes = grip;
+  out.held = buttonDown(pad, XR_BUTTON.squeeze) || buttonDown(pad, XR_BUTTON.trigger);
+  out.tracked = false;
+  out.reach = null;
+  return out;
+}
+
+const within = (a: Vec3Plain, b: Vec3Plain, r: number): boolean => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= r;
 
 /**
  * Pure grab / turn / pass-between-hands tracker for the enamel crystal.
@@ -119,8 +186,8 @@ export class PrologueCrystalGrab {
     this.prevLeft = lHeld;
     this.prevRight = rHeld;
 
-    const lNear = left ? Math.hypot(left.pos.x - crystalPos.x, left.pos.y - crystalPos.y, left.pos.z - crystalPos.z) <= grabRadiusM : false;
-    const rNear = right ? Math.hypot(right.pos.x - crystalPos.x, right.pos.y - crystalPos.y, right.pos.z - crystalPos.z) <= grabRadiusM : false;
+    const lNear = Boolean(left && (within(left.pos, crystalPos, grabRadiusM) || (left.reach && within(left.reach, crystalPos, grabRadiusM))));
+    const rNear = Boolean(right && (within(right.pos, crystalPos, grabRadiusM) || (right.reach && within(right.reach, crystalPos, grabRadiusM))));
 
     if (this.holder === 'left' && !lHeld) this.holder = null;
     if (this.holder === 'right' && !rHeld) this.holder = null;

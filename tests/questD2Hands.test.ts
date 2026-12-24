@@ -8,6 +8,7 @@ import {
   HandTracker,
   JOINT_INDEX_TIP,
   JOINT_MIDDLE_METACARPAL,
+  JOINT_MIDDLE_PROXIMAL,
   JOINT_MIDDLE_TIP,
   JOINT_PINKY_TIP,
   JOINT_RING_TIP,
@@ -58,6 +59,7 @@ interface JointSpec {
 interface SyntheticHandSpec {
   wrist: [number, number, number];
   middleMeta?: [number, number, number];
+  middleProx?: [number, number, number];
   thumbTip: [number, number, number];
   indexTip: [number, number, number];
   middleTip?: [number, number, number];
@@ -104,7 +106,9 @@ function buildHandTransforms(spec: SyntheticHandSpec): Float32Array {
   const arr = new Float32Array(HAND_JOINTS * 16);
   const basis = spec.palmNormal ? basisForPalmNormal(spec.palmNormal) : undefined;
   const w = spec.wrist;
-  const mm: [number, number, number] = spec.middleMeta ?? [w[0], w[1], w[2] - 0.08];
+  // The metacarpal's base sits by the wrist and its far end is the knuckle, as on a real hand.
+  const mm: [number, number, number] = spec.middleMeta ?? [w[0], w[1], w[2] - 0.025];
+  const mp: [number, number, number] = spec.middleProx ?? [w[0], w[1], w[2] - 0.09];
   const openMid: [number, number, number] = spec.middleTip ?? [w[0], w[1], w[2] - 0.16];
   const openRing: [number, number, number] = spec.ringTip ?? [w[0] + 0.02, w[1], w[2] - 0.15];
   const openPinky: [number, number, number] = spec.pinkyTip ?? [w[0] + 0.04, w[1], w[2] - 0.14];
@@ -116,6 +120,7 @@ function buildHandTransforms(spec: SyntheticHandSpec): Float32Array {
   writeMat(arr, JOINT_THUMB_TIP * 16, { pos: spec.thumbTip, basis });
   writeMat(arr, JOINT_INDEX_TIP * 16, { pos: spec.indexTip, basis });
   writeMat(arr, JOINT_MIDDLE_METACARPAL * 16, { pos: mm, basis });
+  writeMat(arr, JOINT_MIDDLE_PROXIMAL * 16, { pos: mp, basis });
   writeMat(arr, JOINT_MIDDLE_TIP * 16, { pos: openMid, basis });
   writeMat(arr, JOINT_RING_TIP * 16, { pos: openRing, basis });
   writeMat(arr, JOINT_PINKY_TIP * 16, { pos: openPinky, basis });
@@ -249,18 +254,19 @@ describe('D2: HandTracker joints, pinch, grab, palm-to-head yield, One-Euro, and
     const handPoses = new Map<unknown, Float32Array | null>();
     const fake = makeFakeHandFrame({ handPoses });
 
-    // Palm centre is midpoint of wrist (0, 1.2, -0.4) and middleMeta (0, 1.2, -0.48) => (0, 1.2, -0.44).
+    // Palm centre is midway between middleMeta (0, 1.2, -0.425) and its knuckle (0, 1.2, -0.495) => (0, 1.2, -0.46).
     const stepGrab = (dMidCm: number, dRingCm: number, dPinkyCm: number, steps = 25) => {
       handPoses.set(
         wristSpace,
         buildHandTransforms({
           wrist: [0, 1.2, -0.4],
-          middleMeta: [0, 1.2, -0.48],
+          middleMeta: [0, 1.2, -0.425],
+          middleProx: [0, 1.2, -0.495],
           thumbTip: [0.05, 1.2, -0.48],
           indexTip: [-0.03, 1.2, -0.54],
-          middleTip: [0, 1.2 - dMidCm * 0.01, -0.44],
-          ringTip: [0, 1.2 - dRingCm * 0.01, -0.44],
-          pinkyTip: [0, 1.2 - dPinkyCm * 0.01, -0.44],
+          middleTip: [0, 1.2 - dMidCm * 0.01, -0.46],
+          ringTip: [0, 1.2 - dRingCm * 0.01, -0.46],
+          pinkyTip: [0, 1.2 - dPinkyCm * 0.01, -0.46],
         }),
       );
       let st = tracker.getState('left');
@@ -301,7 +307,7 @@ describe('D2: HandTracker joints, pinch, grab, palm-to-head yield, One-Euro, and
     const space = {};
     const head = { x: 0, y: 1.6, z: 0 };
 
-    // Hand at (0, 1.3, -0.3): vector from palm (0, 1.3, -0.34) to head (0, 1.6, 0) is ~(0, 0.66, 0.75).
+    // Hand at (0, 1.3, -0.3): vector from palm (0, 1.3, -0.36) to head (0, 1.6, 0) is ~(0, 0.64, 0.77).
     const palmFacingHead: [number, number, number] = [0, 0.66, 0.75];
     const palmFacingAway: [number, number, number] = [0, -1, 0];
 
@@ -710,15 +716,16 @@ describe('D2: Switching between hands and controllers, both at once, and pinchin
       transforms: Float32Array;
       rightSlot: {
         fWrist: unknown; fThumbTip: unknown; fIndexTip: unknown;
-        fMiddleMeta: unknown; fMiddleTip: unknown; fRingTip: unknown; fPinkyTip: unknown;
+        fMiddleMeta: unknown; fMiddleProx: unknown; fMiddleTip: unknown; fRingTip: unknown; fPinkyTip: unknown;
         middleMetaPos: { x: number; y: number; z: number };
+        middleProxPos: { x: number; y: number; z: number };
         middleTipPos: { x: number; y: number; z: number };
         ringTipPos: { x: number; y: number; z: number };
         pinkyTipPos: { x: number; y: number; z: number };
       };
     };
 
-    // Track for a few frames so all 7 filters are initialized and non-zero.
+    // Track for a few frames so all 8 filters are initialized and non-zero.
     for (let i = 0; i < 4; i++) {
       tracker.update('right', handSrc, frameFull, space, head, 1 / 72);
     }
@@ -730,10 +737,10 @@ describe('D2: Switching between hands and controllers, both at once, and pinchin
     tracker.update('right', null, frameFull, space, head, TUNING.handLostLetGoSec.value + 0.01);
     for (const f of [
       raw.rightSlot.fWrist, raw.rightSlot.fThumbTip, raw.rightSlot.fIndexTip,
-      raw.rightSlot.fMiddleMeta, raw.rightSlot.fMiddleTip, raw.rightSlot.fRingTip, raw.rightSlot.fPinkyTip,
+      raw.rightSlot.fMiddleMeta, raw.rightSlot.fMiddleProx, raw.rightSlot.fMiddleTip, raw.rightSlot.fRingTip, raw.rightSlot.fPinkyTip,
     ]) makeFilterCheck(f);
     for (const p of [
-      raw.rightSlot.middleMetaPos, raw.rightSlot.middleTipPos,
+      raw.rightSlot.middleMetaPos, raw.rightSlot.middleProxPos, raw.rightSlot.middleTipPos,
       raw.rightSlot.ringTipPos, raw.rightSlot.pinkyTipPos,
     ]) expect(p).toEqual({ x: 0, y: 0, z: 0 });
 
@@ -781,7 +788,7 @@ describe('D2: Switching between hands and controllers, both at once, and pinchin
     router.sample([rightCtrl], handFake.frame, space, IDENTITY_MAT);
     for (const f of [
       routerRaw.rightSlot.fWrist, routerRaw.rightSlot.fThumbTip, routerRaw.rightSlot.fIndexTip,
-      routerRaw.rightSlot.fMiddleMeta, routerRaw.rightSlot.fMiddleTip, routerRaw.rightSlot.fRingTip, routerRaw.rightSlot.fPinkyTip,
+      routerRaw.rightSlot.fMiddleMeta, routerRaw.rightSlot.fMiddleProx, routerRaw.rightSlot.fMiddleTip, routerRaw.rightSlot.fRingTip, routerRaw.rightSlot.fPinkyTip,
     ]) makeFilterCheck(f);
     expect(routerRaw.rightSlot.middleTipPos).toEqual({ x: 0, y: 0, z: 0 });
   });
