@@ -19,6 +19,7 @@ import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { TUNING } from '../tuning';
 import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
+import { buildEnamelCrystal, type EnamelCrystal } from './enamelCrystal';
 import {
   PROLOGUE_SAMPLES,
   PrologueCrystalGrab,
@@ -158,7 +159,12 @@ function makeOwnedMatcap(
   return m;
 }
 
-const BEAT_CRYSTAL_HEX: readonly number[] = [0x93c5fd, 0xf8fafc, 0x5eead4, 0x34d399];
+/** While the hardness samples are out, the crystal stands higher and smaller, clear of the row. */
+const SAMPLES_CRYSTAL_Y_M = 0.14;
+const SAMPLES_CRYSTAL_SCALE = 0.7;
+const CRYSTAL_Y_M = 0.08;
+const IDLE_TURN_RAD_S = 0.55;
+const IDLE_YAW_RAD = 0.35;
 const FALLBACK_SAMPLE_HEX: readonly number[] = [0xfbbf24, 0x94a3b8, 0xf8fafc, 0xe879f9, 0x38bdf8];
 
 function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number): number {
@@ -204,6 +210,7 @@ export class PrologueWorld {
   private hoveredSampleIdx = -1;
   private grab = new PrologueCrystalGrab();
 
+  private crystal: EnamelCrystal | null = null;
   private crystalMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial> | null = null;
   private crystalHomeLocal = new THREE.Vector3(0, -0.02, -0.55);
   private crystalBaseLocal = new THREE.Vector3(0, -0.02, -0.55);
@@ -222,6 +229,11 @@ export class PrologueWorld {
   private anchorPos = new THREE.Vector3(0, 1.45, 0);
   private anchorYaw = 0;
   private clockSec = 0;
+  /** The idle turn's own clock: it waits while the crystal is held, so letting go never snaps it round. */
+  private turnSec = 0;
+  private readonly idleEuler = new THREE.Euler();
+  private readonly idleQuat = new THREE.Quaternion();
+  private readonly toViewer = new THREE.Vector3(0, 0, 1);
   private currentDistM = TUNING.prologueCrystalDistM.value;
   private prevSelect = true;
   private prevConfirm = true;
@@ -343,6 +355,8 @@ export class PrologueWorld {
     this.crystalBaseLocal.copy(this.crystalHomeLocal);
     this.anchorCaptured = false;
     this.clockSec = 0;
+    this.turnSec = IDLE_YAW_RAD / IDLE_TURN_RAD_S;
+    this.toViewer.set(0, 0, 1);
     this.prevSelect = true;
     this.prevConfirm = true;
     this.prevSkip = true;
@@ -369,16 +383,10 @@ export class PrologueWorld {
     this.ownedGeos.push(domeGeo);
     this.ownedMats.push(domeMat);
 
-    // 2. Floating enamel crystal (~15 cm across, standalone gloss matcap reusing paint.matcaps).
-    const r = TUNING.prologueCrystalRadiusM.value;
-    const cryGeo = new THREE.OctahedronGeometry(r, 1);
-    const cryMat = makeOwnedMatcap(this.deps.paint, 'gloss', BEAT_CRYSTAL_HEX[0]);
-    const crystal = new THREE.Mesh(cryGeo, cryMat);
-    crystal.name = 'quest-prologue-crystal';
-    crystal.scale.set(0.85, 1.35, 0.85);
+    // 2. Floating enamel crystal cluster, its atoms and glow.
+    this.crystal = buildEnamelCrystal(this.deps.paint);
+    const crystal = this.crystal.mesh;
     this.crystalMesh = crystal;
-    this.ownedGeos.push(cryGeo);
-    this.ownedMats.push(cryMat);
 
     // 3. Beat 2 hardness samples row (5 samples in order: gold, iron, enamel, quartz, diamond).
     const positions = samplePositions(PROLOGUE_SAMPLES.length, TUNING.prologueSampleSpanM.value);
@@ -430,6 +438,9 @@ export class PrologueWorld {
     scene.add(this.anchorGroup);
     this.layoutForReach(this.currentDistM);
     this.applyBeatLook();
+    crystal.position.copy(this.crystalHomeLocal);
+    crystal.rotation.set(0.18, IDLE_YAW_RAD, 0);
+    this.crystal.update(0, 0, this.deps.isReducedMotion());
     this.paintCard();
 
     // 5. Async load Meshy 7.5 hardness sample models (gold, iron, quartz).
@@ -466,7 +477,7 @@ export class PrologueWorld {
   }
 
   private layoutForReach(distM: number): void {
-    this.crystalHomeLocal.set(0, 0.08, -distM);
+    this.crystalHomeLocal.set(0, this.beatIdx === 1 ? SAMPLES_CRYSTAL_Y_M : CRYSTAL_Y_M, -distM);
     if (this.crystalMesh && !this.grab.holder) {
       this.crystalMesh.position.copy(this.crystalHomeLocal);
     }
@@ -478,9 +489,8 @@ export class PrologueWorld {
   }
 
   private applyBeatLook(): void {
-    if (this.crystalMesh) {
-      this.crystalMesh.material.color.setHex(BEAT_CRYSTAL_HEX[this.beatIdx] ?? 0xf8fafc);
-    }
+    this.crystal?.setBeat(this.beatIdx);
+    this.crystalHomeLocal.y = this.beatIdx === 1 ? SAMPLES_CRYSTAL_Y_M : CRYSTAL_Y_M;
     this.sampleGroup.visible = this.beatIdx === 1;
   }
 
@@ -540,12 +550,22 @@ export class PrologueWorld {
         this.crystalBaseLocal.lerp(this.crystalHomeLocal, reduced ? 1 : Math.min(1, ctx.dt * 6));
         this.crystalMesh.position.copy(this.crystalBaseLocal);
         if (!reduced) {
-          this.crystalMesh.rotation.set(0.18, this.clockSec * 0.55, 0.08 * Math.sin(this.clockSec));
+          this.turnSec += Math.min(0.05, Math.max(0, ctx.dt));
+          this.idleEuler.set(0.18, this.turnSec * IDLE_TURN_RAD_S, 0.08 * Math.sin(this.turnSec));
+          this.crystalMesh.quaternion.slerp(this.idleQuat.setFromEuler(this.idleEuler), Math.min(1, Math.max(0, ctx.dt) * 6));
           this.crystalMesh.position.y += Math.sin(this.clockSec * 1.5) * 0.014;
         } else {
-          this.crystalMesh.rotation.set(0.18, 0.35, 0);
+          this.crystalMesh.rotation.set(0.18, IDLE_YAW_RAD, 0);
         }
       }
+      const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
+      const now = this.crystalMesh.scale.x;
+      this.crystalMesh.scale.setScalar(reduced ? size : now + (size - now) * Math.min(1, ctx.dt * 6));
+      // Where the head is, seen from the crystal (the anchor itself when there is no head pose).
+      if (ctx.viewer) this.toViewer.set(ctx.viewer.x, ctx.viewer.y, ctx.viewer.z).applyMatrix4(this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert());
+      else this.toViewer.set(0, 0, 0);
+      this.toViewer.sub(this.crystalMesh.position);
+      this.crystal?.update(this.clockSec, ctx.dt, reduced, heldBy !== null, this.toViewer);
     }
 
     // Update Beat 2 sample world positions for ray picking & fingertip touch.
@@ -660,6 +680,8 @@ export class PrologueWorld {
     }
     this.beatIdx = nextBeat(this.beatIdx, 1, this.beats.length);
     this.applyBeatLook();
+    // Under Reduce Motion the new part is in place on this same frame.
+    if (this.deps.isReducedMotion()) this.crystal?.update(this.clockSec, 0, true, this.grab.holder !== null, this.toViewer);
     this.cardPainted = false;
   }
 
@@ -817,6 +839,8 @@ export class PrologueWorld {
     this.sampleRoots = [];
     this.sampleLocals = [];
     this.sampleWorldScratch = [];
+    this.crystal?.dispose();
+    this.crystal = null;
     this.crystalMesh = null;
     this.crystalBaseLocal.copy(this.crystalHomeLocal);
     if (this.cardMesh) {

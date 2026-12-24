@@ -12866,10 +12866,18 @@ async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
       await press(page, 'right', 'trigger');
       goldSelected = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.selectedSample === 0, null, `${label}: selects gold sample on beat 1`, 4000);
     }
-    await press(page, 'right', 'a-button'); // -> beat 2
-    await xrFrames(page, 3);
-    await press(page, 'right', 'a-button'); // -> beat 3
-    await xrFrames(page, 3);
+    // The crystal and its atoms change with each part; every part stays inside the budget.
+    const budgets = [await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget)];
+    for (let beat = 2; beat <= 3; beat++) {
+      await press(page, 'right', 'a-button');
+      await xrFrames(page, 3);
+      budgets.push(await q2(page, () => window.__MOUTHLIFE_QUEST__.drawBudget));
+    }
+    check(
+      `${label}: parts 2 to 4 stay <= 110 calls, <= 250k tris, <= 54 programs`,
+      budgets.every((b) => b.calls <= 110 && b.triangles <= 250000 && b.programs <= 54),
+      JSON.stringify(budgets),
+    );
     await press(page, 'right', 'a-button'); // Finish -> Home
     const finishedToHome = await waitFor(
       page,

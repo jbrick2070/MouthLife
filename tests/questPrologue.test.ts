@@ -4,6 +4,13 @@ import { COSMIC_BEATS } from '../src/ui/CosmicIntroOverlay';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { PlaceSession } from '../src/quest/places/PlaceSession';
 import {
+  ENAMEL_ATOMS,
+  buildEnamelCrystal,
+  buildEnamelRodGeometry,
+  orbitPoint,
+} from '../src/quest/places/enamelCrystal';
+import { WHITE_MAP } from '../src/quest/stage/streetProps';
+import {
   PROLOGUE_SAMPLES,
   PrologueCrystalGrab,
   nextBeat,
@@ -136,6 +143,300 @@ describe('H3: PrologueWorld lifecycle, release guard, and Reduce Motion', () => 
       pw.exit();
       paint.dispose();
     } finally {
+      (globalThis as unknown as { document?: unknown }).document = origDoc;
+      (globalThis as unknown as { window?: unknown }).window = origWin;
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+/** Whether atom `i` of an unturned crystal is on its ring: the ring's distance from the middle, in the ring's plane. */
+function offRing(i: number, at: THREE.Vector3): number {
+  const ring = ENAMEL_ATOMS[i].ring;
+  const a = orbitPoint(ring, 0, new THREE.Vector3());
+  const radius = a.length();
+  const normal = a.cross(orbitPoint(ring, Math.PI / 2, new THREE.Vector3())).normalize();
+  return Math.max(Math.abs(at.length() - radius), Math.abs(at.dot(normal)));
+}
+
+describe('the enamel crystal', () => {
+  const run = (c: ReturnType<typeof buildEnamelCrystal>, sec: number, reduced = false, held = false): void => {
+    for (let t = 0; t < sec - 1e-9; t += 0.05) c.update(t, 0.05, reduced, held);
+  };
+  const positions = (c: ReturnType<typeof buildEnamelCrystal>): THREE.Vector3[] =>
+    ENAMEL_ATOMS.map((_, i) => c.atomPosition(i, new THREE.Vector3()));
+
+  it('builds at most 2,000 triangles of rods with unit normals that agree with the winding and point outward', () => {
+    const { geometry, ranges } = buildEnamelRodGeometry();
+    const p = geometry.getAttribute('position');
+    const n = geometry.getAttribute('normal');
+    expect(geometry.getIndex()).toBeNull();
+    expect(p.count / 3).toBeLessThanOrEqual(2000);
+    expect(ranges.length).toBe(7);
+    expect(ranges.reduce((sum, r) => sum + r.count, 0)).toBe(p.count);
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const normal = new THREE.Vector3();
+    for (const r of ranges) {
+      for (let v = r.start; v < r.start + r.count; v += 3) {
+        a.fromBufferAttribute(p, v);
+        b.fromBufferAttribute(p, v + 1);
+        c.fromBufferAttribute(p, v + 2);
+        normal.fromBufferAttribute(n, v);
+        expect(normal.length()).toBeCloseTo(1, 5);
+        const wound = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+        expect(wound.dot(normal)).toBeGreaterThan(0.999);
+        expect(a.clone().add(b).add(c).divideScalar(3).sub(r.centre).dot(normal)).toBeGreaterThan(0);
+      }
+    }
+    geometry.computeBoundingBox();
+    const box = geometry.boundingBox!;
+    expect(box.max.y - box.min.y).toBeGreaterThan(0.19);
+    expect(box.max.y - box.min.y).toBeLessThan(0.215);
+    geometry.dispose();
+  });
+
+  it('brings 18 star atoms and 6 of fluoride from far off onto their rings in 4 s', () => {
+    const paint = new CabPaint();
+    const c = buildEnamelCrystal(paint);
+    expect(ENAMEL_ATOMS.filter((a) => a.element !== 'fluoride').length).toBe(18);
+    expect(ENAMEL_ATOMS.filter((a) => a.element === 'fluoride').length).toBe(6);
+    c.setBeat(0);
+    c.update(0, 0, false);
+    for (const at of positions(c)) expect(at.length()).toBeGreaterThan(1.1);
+    run(c, 4.05);
+    positions(c).forEach((at, i) => expect(offRing(i, at)).toBeLessThan(1e-5));
+    c.dispose();
+    paint.dispose();
+  });
+
+  it('places each part at once under Reduce Motion, and never turns the rings', () => {
+    const paint = new CabPaint();
+    const c = buildEnamelCrystal(paint);
+    const atoms = c.mesh.getObjectByName('quest-prologue-atoms')!;
+    c.setBeat(0);
+    c.update(0, 0.016, true);
+    const first = positions(c);
+    first.forEach((at, i) => expect(offRing(i, at)).toBeLessThan(1e-5));
+    run(c, 2, true);
+    positions(c).forEach((at, i) => expect(at.distanceTo(first[i])).toBeLessThan(1e-9));
+    c.setBeat(1);
+    c.update(0, 0, true);
+    expect(atoms.visible).toBe(false);
+    c.setBeat(2);
+    c.update(0, 0, true);
+    expect(atoms.visible).toBe(true);
+    positions(c).forEach((at, i) => {
+      if (ENAMEL_ATOMS[i].element === 'fluoride') expect(at.length()).toBeLessThan(0.1);
+      else expect(offRing(i, at)).toBeLessThan(1e-5);
+    });
+    c.setBeat(3);
+    c.update(0, 0, true);
+    positions(c).forEach((at, i) => expect(offRing(i, at)).toBeLessThan(1e-5));
+    c.dispose();
+    paint.dispose();
+  });
+
+  it('locks fluoride on one at a time, eases without a jump when the part changes, and stops while held', () => {
+    const paint = new CabPaint();
+    const c = buildEnamelCrystal(paint);
+    c.setBeat(0);
+    run(c, 1.5);
+    const mid = positions(c);
+    c.setBeat(3);
+    c.update(0, 0.016, false);
+    positions(c).forEach((at, i) => expect(at.distanceTo(mid[i])).toBeLessThan(0.02));
+    run(c, 1);
+    const locked = () => positions(c).filter((at, i) => ENAMEL_ATOMS[i].element === 'fluoride' && at.length() < 0.1).length;
+    c.setBeat(2);
+    run(c, 1.6);
+    expect(locked()).toBeGreaterThan(0);
+    expect(locked()).toBeLessThan(6);
+    run(c, 3);
+    expect(locked()).toBe(6);
+    c.setBeat(3);
+    run(c, 1.5);
+    run(c, 1, false, true);
+    const still = positions(c);
+    run(c, 1, false, true);
+    positions(c).forEach((at, i) => expect(at.distanceTo(still[i])).toBeLessThan(1e-9));
+    c.dispose();
+    paint.dispose();
+  });
+
+  it('never pops the tracks when Next is pressed early, and turns its light toward the head', () => {
+    const paint = new CabPaint();
+    const c = buildEnamelCrystal(paint);
+    const halos = c.mesh.getObjectByName('quest-prologue-halos') as THREE.Mesh;
+    // The first track's first cross-section, after the atoms' own quads.
+    const width = () => {
+      const p = halos.geometry.getAttribute('position');
+      const v = ENAMEL_ATOMS.length * 4;
+      return new THREE.Vector3().fromBufferAttribute(p, v).distanceTo(new THREE.Vector3().fromBufferAttribute(p, v + 1));
+    };
+    c.setBeat(0);
+    run(c, 1);
+    const before = width();
+    c.setBeat(3);
+    c.update(0, 0.016, false);
+    expect(Math.abs(width() - before)).toBeLessThan(0.001);
+    run(c, 2);
+    expect(width()).toBeGreaterThan(0.008);
+
+    const glow = c.mesh.getObjectByName('quest-prologue-glow')!;
+    c.mesh.rotation.set(0.18, 2, 0);
+    const toViewer = new THREE.Vector3(0.5, 0.1, 0.3);
+    c.update(0, 0, false, false, toViewer);
+    c.mesh.updateMatrixWorld(true);
+    const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(glow.getWorldQuaternion(new THREE.Quaternion()));
+    expect(forward.dot(toViewer.clone().normalize())).toBeGreaterThan(0.999);
+    expect(glow.getWorldPosition(new THREE.Vector3()).dot(toViewer)).toBeLessThan(0);
+    c.dispose();
+    paint.dispose();
+  });
+
+  it('turns on from where it was after being held, without a snap', () => {
+    const origDoc = (globalThis as unknown as { document?: unknown }).document;
+    const origWin = (globalThis as unknown as { window?: unknown }).window;
+    const origFetch = globalThis.fetch;
+    (globalThis as unknown as { document: unknown }).document = { createElement: makeStubCanvas };
+    (globalThis as unknown as { window: unknown }).window = { innerWidth: 1280, innerHeight: 720 };
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch;
+    const paint = new CabPaint();
+    try {
+      const place = new PlaceSession({
+        gameplayScene: new THREE.Scene(),
+        rig: new THREE.Group(),
+        room: new THREE.Group(),
+        cabFrame: new THREE.Group(),
+        comfortOverlay: new THREE.Mesh(),
+        xrCamera: new THREE.PerspectiveCamera(),
+      });
+      const pw = new PrologueWorld({
+        place,
+        paint,
+        getReach: () => 'normal',
+        isReducedMotion: () => false,
+        isPassthrough: () => false,
+        onComplete: () => undefined,
+        pulseUiTap: () => undefined,
+      });
+      expect(pw.begin()).toBe(true);
+      const idle = { dt: 0.016, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, confirmPressed: false, skipPressed: false, handTips: [], leftHand: null, rightHand: null };
+      for (let f = 0; f < 30; f++) pw.step(idle);
+      const mesh = pw.activeScene!.getObjectByName('quest-prologue-crystal')!;
+      const hand = { pos: pw.crystalWorldCentre()!, held: true };
+      for (let f = 0; f < 200; f++) pw.step({ ...idle, rightHand: hand });
+      expect(pw.crystalHeldBy).toBe('right');
+      const last = mesh.quaternion.clone();
+      for (let f = 0; f < 60; f++) {
+        pw.step({ ...idle, rightHand: { ...hand, held: false } });
+        expect(mesh.quaternion.angleTo(last)).toBeLessThan(0.05);
+        last.copy(mesh.quaternion);
+      }
+      pw.exit();
+    } finally {
+      paint.dispose();
+      (globalThis as unknown as { document?: unknown }).document = origDoc;
+      (globalThis as unknown as { window?: unknown }).window = origWin;
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('frees everything it made, ten times over, and leaves the shared white map alone', () => {
+    const paint = new CabPaint();
+    let white = 0;
+    const onWhite = () => white++;
+    WHITE_MAP.addEventListener('dispose', onWhite);
+    for (let i = 0; i < 10; i++) {
+      const c = buildEnamelCrystal(paint);
+      const owned = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+      c.mesh.traverse((o) => {
+        const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+        owned.add(m.geometry).add(m.material);
+        if (m.material.map && m.material.map !== WHITE_MAP) owned.add(m.material.map);
+      });
+      let freed = 0;
+      for (const o of owned) (o as THREE.Material).addEventListener('dispose', () => freed++);
+      expect(owned.size).toBe(10);
+      c.dispose();
+      expect(freed).toBe(owned.size);
+    }
+    expect(white).toBe(0);
+    WHITE_MAP.removeEventListener('dispose', onWhite);
+    paint.dispose();
+  });
+
+  it('keeps atoms and their tracks off the story card and the crystal off the samples, at every reach', () => {
+    const origDoc = (globalThis as unknown as { document?: unknown }).document;
+    const origWin = (globalThis as unknown as { window?: unknown }).window;
+    const origFetch = globalThis.fetch;
+    (globalThis as unknown as { document: unknown }).document = { createElement: makeStubCanvas };
+    (globalThis as unknown as { window: unknown }).window = { innerWidth: 1280, innerHeight: 720 };
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch;
+    const paint = new CabPaint();
+    try {
+      for (const reach of ['near', 'normal'] as const) {
+        const place = new PlaceSession({
+          gameplayScene: new THREE.Scene(),
+          rig: new THREE.Group(),
+          room: new THREE.Group(),
+          cabFrame: new THREE.Group(),
+          comfortOverlay: new THREE.Mesh(),
+          xrCamera: new THREE.PerspectiveCamera(),
+        });
+        const pw = new PrologueWorld({
+          place,
+          paint,
+          getReach: () => reach,
+          isReducedMotion: () => false,
+          isPassthrough: () => false,
+          onComplete: () => undefined,
+          pulseUiTap: () => undefined,
+        });
+        expect(pw.begin()).toBe(true);
+        const idle = { dt: 0.05, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, confirmPressed: false, skipPressed: false, handTips: [], leftHand: null, rightHand: null };
+        pw.step(idle);
+        const scene = pw.activeScene!;
+        const card = scene.getObjectByName('quest-prologue-card')!;
+        const atoms = scene.getObjectByName('quest-prologue-atoms') as THREE.Mesh;
+        const halos = scene.getObjectByName('quest-prologue-halos') as THREE.Mesh;
+        scene.updateMatrixWorld(true);
+        const top = new THREE.Vector3(0, 0.19, 0).applyMatrix4(card.matrixWorld);
+        // Seen from the head: the card's top edge as a slope from the eye.
+        const edge = (top.y - 1.45) / -top.z;
+        const v = new THREE.Vector3();
+        let lowest = Infinity;
+        const check = (mesh: THREE.Mesh, from: number): void => {
+          if (!mesh.visible) return;
+          const p = mesh.geometry.getAttribute('position');
+          for (let i = from; i < p.count; i++) {
+            v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
+            if (-v.z < -top.z) lowest = Math.min(lowest, (v.y - 1.45) / -v.z - edge);
+          }
+        };
+        // A full turn of the crystal and more, the way in included.
+        for (let f = 0; f < 300; f++) {
+          pw.step(idle);
+          scene.updateMatrixWorld(true);
+          check(atoms, 0);
+          check(halos, ENAMEL_ATOMS.length * 4);
+        }
+        expect(lowest).toBeGreaterThan(0);
+
+        pw.step({ ...idle, confirmPressed: true });
+        for (let f = 0; f < 60; f++) pw.step(idle);
+        scene.updateMatrixWorld(true);
+        const rods = scene.getObjectByName('quest-prologue-crystal') as THREE.Mesh;
+        rods.geometry.computeBoundingBox();
+        const crystal = rods.geometry.boundingBox!.clone().applyMatrix4(rods.matrixWorld);
+        const enamel = new THREE.Box3().setFromObject(scene.getObjectByName('quest-prologue-sample-2')!);
+        expect(crystal.min.y).toBeGreaterThan(enamel.max.y);
+        pw.exit();
+      }
+    } finally {
+      paint.dispose();
       (globalThis as unknown as { document?: unknown }).document = origDoc;
       (globalThis as unknown as { window?: unknown }).window = origWin;
       globalThis.fetch = origFetch;
