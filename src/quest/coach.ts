@@ -19,9 +19,11 @@ import {
   type CoachStepId,
 } from '../config/firstCityCoach';
 import type { StorageLike } from '../engine/persistence/SaveSystem';
+import { buildPropGeometry } from './cockpit/vrCabModels';
 import type { ControlNames } from './input/controlLabels';
 import { vrT } from './i18n/vrText';
 import { prefixedStorage } from './save';
+import type { PropMesh } from './stage/propAssets';
 import { TUNING } from './tuning';
 
 export type CoachInputKind = 'controllers' | 'hands' | 'gaze';
@@ -76,6 +78,8 @@ export interface CoachGhostPose {
   readonly rotY: number;
   readonly rotZ: number;
   readonly scale: number;
+  /** Drawn as a left hand (negative x scale). */
+  readonly mirrored: boolean;
 }
 
 /** Reads whether the first-city VR coach has already finished or been skipped on this headset. */
@@ -135,12 +139,16 @@ export function coachEventFor(busEvent: string, payload?: unknown): CoachEvent |
   }
 }
 
-/** Fills `out` with the cab-local ghost glove pose for `step` at `timeSec` (2.5 s loop; still under Reduce Motion). */
+/**
+ * Fills `out` with the cab-local ghost glove pose for `step` at `timeSec` (2.5 s loop; still under Reduce Motion).
+ * Left-handed, the glove is a mirrored (left) hand, and the stick and lever cues cross over; the dash does not.
+ */
 export function computeCoachGhostPose(
   step: CoachStepId | null,
   timeSec: number,
   reducedMotion: boolean,
-  out: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; visible: boolean; step: CoachStepId | null },
+  out: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; mirrored: boolean; visible: boolean; step: CoachStepId | null },
+  leftHanded = false,
 ): CoachGhostPose {
   if (!step || !GHOST_STEPS.has(step)) {
     out.visible = false;
@@ -162,7 +170,9 @@ export function computeCoachGhostPose(
       out.x = TUNING.coachGhostSweepX.value;
       out.y = TUNING.coachGhostSweepY.value + 0.02 * Math.abs(wave);
       out.z = TUNING.coachGhostSweepZ.value + 0.045 * wave;
-      out.rotX = -0.2 + 0.35 * wave;
+      // Turned in and wrist low, so the seat sees fingers and thumb and not the end of the cuff.
+      out.rotX = 0.25 + 0.3 * wave;
+      out.rotY = 0.8;
       break;
     case 'scan':
       // Tap gently toward the dash Scan area (left-centre).
@@ -170,6 +180,7 @@ export function computeCoachGhostPose(
       out.y = -0.27;
       out.z = TUNING.coachGhostDashZ.value + 0.04 * (1 - pulse);
       out.rotX = 0.35;
+      out.rotY = 0.6;
       break;
     case 'surge':
       // Press forward toward the right-side Surge action.
@@ -185,8 +196,15 @@ export function computeCoachGhostPose(
       out.y = -0.24 + 0.03 * wave;
       out.z = -0.49 - 0.03 * pulse;
       out.rotX = 0.15;
+      out.rotY = 0.7;
       out.rotZ = -0.25;
       break;
+  }
+  out.mirrored = leftHanded;
+  if (leftHanded) {
+    out.rotY = -out.rotY;
+    out.rotZ = -out.rotZ;
+    if (step === 'sweep' || step === 'floss') out.x = -out.x;
   }
   return out;
 }
@@ -223,7 +241,7 @@ export class VrCoach {
   private active = false;
   private done = false;
   private state: CoachState = newCoachState();
-  private readonly ghostScratch: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; visible: boolean; step: CoachStepId | null } = {
+  private readonly ghostScratch: { x: number; y: number; z: number; rotX: number; rotY: number; rotZ: number; scale: number; mirrored: boolean; visible: boolean; step: CoachStepId | null } = {
     x: 0,
     y: 0,
     z: 0,
@@ -231,6 +249,7 @@ export class VrCoach {
     rotY: 0,
     rotZ: 0,
     scale: 1,
+    mirrored: false,
     visible: false,
     step: null,
   };
@@ -293,13 +312,13 @@ export class VrCoach {
   }
 
   /** Returns the ghost glove pose for `step` (static when `timeSec` is omitted / `reducedMotion` is true). */
-  ghost(step: CoachStepId | null, timeSec = 0, reducedMotion = false): CoachGhostPose | null {
+  ghost(step: CoachStepId | null, timeSec = 0, reducedMotion = false, leftHanded = false): CoachGhostPose | null {
     if (!this.isActive || !step || !GHOST_STEPS.has(step)) {
       this.ghostScratch.visible = false;
       this.ghostScratch.step = null;
       return null;
     }
-    return computeCoachGhostPose(step, timeSec, reducedMotion, this.ghostScratch);
+    return computeCoachGhostPose(step, timeSec, reducedMotion, this.ghostScratch, leftHanded);
   }
 
   private markDone(): void {
@@ -309,8 +328,20 @@ export class VrCoach {
   }
 }
 
-/** Builds a primitive ~0.12 m ghost glove mesh sharing D4's vertex-coloured glove material (0 new programs). */
-export function buildGhostGlove(material: THREE.Material, renderOrder = -8): THREE.Mesh {
+/** The real glove at ghost size, centred. The model is a right hand, palm down, fingers toward -z. */
+function ghostGloveFromModel(glove: PropMesh): THREE.BufferGeometry {
+  const k = GHOST_GLOVE_LEN_M / (glove.max[2] - glove.min[2]);
+  return buildPropGeometry(glove, {
+    scaleX: k,
+    scaleY: k,
+    scaleZ: k,
+    offsetY: (-k * (glove.min[1] + glove.max[1])) / 2,
+    offsetZ: (-k * (glove.min[2] + glove.max[2])) / 2,
+  });
+}
+
+/** A hand-sized shape made of boxes, for when the glove model did not load. */
+function ghostGloveFromBoxes(): THREE.BufferGeometry {
   const parts = [
     // Palm (~0.06 m wide x 0.025 m thick x 0.065 m long)
     new THREE.BoxGeometry(0.056, 0.024, 0.062).translate(0, 0, 0),
@@ -321,7 +352,6 @@ export function buildGhostGlove(material: THREE.Material, renderOrder = -8): THR
     // Thumb
     new THREE.BoxGeometry(0.018, 0.018, 0.038).rotateY(0.55).translate(-0.034, -0.003, -0.016),
   ];
-  const color = new THREE.Color(0x67e8f9);
   const ready = parts.map((g) => {
     const nonIdx = g.index ? g.toNonIndexed() : g;
     if (nonIdx !== g) g.dispose();
@@ -329,9 +359,8 @@ export function buildGhostGlove(material: THREE.Material, renderOrder = -8): THR
       if (a !== 'position' && a !== 'normal' && a !== 'uv') nonIdx.deleteAttribute(a);
     }
     nonIdx.clearGroups();
-    const count = nonIdx.getAttribute('position').count;
-    const col = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) col.set([color.r, color.g, color.b], i * 3);
+    // White, so the material's colour is the glove's colour, as on the model.
+    const col = new Float32Array(nonIdx.getAttribute('position').count * 3).fill(1);
     nonIdx.setAttribute('color', new THREE.BufferAttribute(col, 3));
     return nonIdx;
   });
@@ -339,7 +368,15 @@ export function buildGhostGlove(material: THREE.Material, renderOrder = -8): THR
   for (const g of ready) g.dispose();
   if (!merged) throw new Error('ghost glove: geometry merge failed');
   merged.computeBoundingSphere();
-  const mesh = new THREE.Mesh(merged, material);
+  return merged;
+}
+
+/**
+ * Builds the ~0.12 m see-through ghost glove on a material with D4's glove program (0 new programs):
+ * the real glove model when it loaded, so its picture lies where it was painted, else plain boxes.
+ */
+export function buildGhostGlove(material: THREE.Material, glove: PropMesh | null = null, renderOrder = -8): THREE.Mesh {
+  const mesh = new THREE.Mesh(glove ? ghostGloveFromModel(glove) : ghostGloveFromBoxes(), material);
   mesh.name = 'quest-coach-ghost-glove';
   mesh.visible = false;
   mesh.frustumCulled = false;

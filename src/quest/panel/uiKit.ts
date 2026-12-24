@@ -465,6 +465,24 @@ interface WrapAtom {
   readonly sep: string;
 }
 
+/** A word's pieces at its own hyphens, each keeping its hyphen. */
+function hyphenParts(word: string): string[] {
+  return word.split(/(?<=-)/);
+}
+
+/**
+ * False when wrapping `text` at this width would cut a word in the middle: a word wider than the line
+ * whose hyphen parts do not all fit either. Chinese and Japanese break anywhere by their own rules.
+ */
+function keepsWordsWhole(text: string, maxWidth: number, measure: (s: string) => number): boolean {
+  for (const word of text.split(/\s+/)) {
+    if (!word || UNSPACED_SCRIPT_RE.test(word) || measure(word) <= maxWidth) continue;
+    const parts = hyphenParts(word);
+    if (parts.length < 2 || !parts.every((p) => measure(p) <= maxWidth)) return false;
+  }
+  return true;
+}
+
 /**
  * Splits a single paragraph into wrap atoms: words for spaced scripts (Korean among them), characters
  * for Chinese and Japanese and for any word wider than the line (at its hyphens first, if that fits).
@@ -481,7 +499,7 @@ function tokenizeParagraph(paragraph: string, maxWidth: number, measure: (s: str
       continue;
     }
     // a hyphenated word breaks at its hyphens when its parts fit ("Notfall-Zahnmark-" / "Rettung!")
-    const parts = breaksAnywhere ? [] : word.split(/(?<=-)/);
+    const parts = breaksAnywhere ? [] : hyphenParts(word);
     if (parts.length > 1 && parts.every((p) => measure(p) <= maxWidth)) {
       parts.forEach((p, k) => atoms.push({ str: p, sep: k === 0 ? wordSep : '' }));
       continue;
@@ -656,12 +674,45 @@ function evalWrapped(
 }
 
 /**
+ * The largest size from the 32 px floor up to `fitted` that fits and cuts no word, or `fitted` itself
+ * when it cuts none or when no smaller size would keep them all whole.
+ */
+function preferWholeWords(
+  cleaned: string,
+  boxW: number,
+  boxH: number,
+  fitted: FittedText,
+  baseLead: number,
+  measure: TextMeasureFn,
+): FittedText {
+  const { weight } = fitted;
+  const safeW = Math.max(1, boxW);
+  const whole = (px: number) => keepsWordsWhole(cleaned, safeW, (s) => measure(s, px, weight));
+  if (!fitted.fits || whole(fitted.fontPx)) return fitted;
+  let lo: number = UI_TYPE.floor;
+  let hi = fitted.fontPx - 1;
+  let best = fitted;
+  while (lo <= hi) {
+    const mid = (lo + hi + 1) >> 1;
+    const cand = whole(mid) ? evalWrapped(cleaned, boxW, boxH, mid, weight, baseLead, measure) : null;
+    if (cand?.fits) {
+      best = cand;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+
+/**
  * Fits `rawText` inside `box` (`w` x `h` canvas pixels):
  * 1. Replaces any 4-point sparkle glyph (`✨`) with a 5-point star (`★`).
  * 2. Multiplies `sizePx` (and `floorPx`) by `textSize`.
  * 3. For single-line labels/titles/buttons, shrinks on one line down to the scaled floor first.
  * 4. If still wider than `box.w`, wraps across multiple lines without cutting any character, stepping
  *    down toward the hard 32 px card minimum until both width and height fit inside `box`.
+ * 5. Takes a smaller size, still 32 px or more, when that keeps a word whole that would be cut.
  * Cached by inputs per `measure` function, searching sizes by binary halving.
  */
 export function fitText(
@@ -752,6 +803,8 @@ export function fitText(
       }
     }
   }
+
+  result = preferWholeWords(cleaned, box.w, box.h, result, baseLead, measure);
 
   if (perMeasure.size >= FIT_TEXT_CACHE_MAX) perMeasure.clear();
   perMeasure.set(cacheKey, result);
@@ -950,16 +1003,34 @@ export interface DrawUiPillOptions {
 }
 
 /** Room a pill keeps clear on its left for the five-point star. */
-const PILL_STAR_SPACE = 42;
+const PILL_STAR_SPACE = 32;
+const PILL_PAD_X = 20;
 
 /** Clear space a pill keeps above and below its text. */
 const PILL_PAD_Y = 4;
 /** The least height of a pill whose text may take two lines at the 32 px floor. */
 export const UI_PILL_TWO_LINE_H = UI_TWO_LINE_H + PILL_PAD_Y * 2;
 
+/**
+ * A pill's width: `minW`, or what its longest word needs at the 32 px floor. A word that would not fit
+ * even at `maxW` leaves the pill at `minW`, so its neighbour gives up room only when that helps.
+ */
+export function uiPillWidthFor(
+  label: string,
+  minW: number,
+  maxW: number,
+  leadingStar: boolean,
+  measure: TextMeasureFn,
+): number {
+  let word = 0;
+  for (const w of panelText(label).split(/\s+/)) word = Math.max(word, measure(w, UI_TYPE.floor, 800));
+  const need = Math.ceil(word) + PILL_PAD_X * 2 + (leadingStar ? PILL_STAR_SPACE : 0);
+  return need > maxW ? minW : Math.max(minW, need);
+}
+
 /** The box a pill's text is fitted into: the pill less its padding (and the star's room). */
 export function uiPillTextRect(rect: UiRect, leadingStar = false): UiRect {
-  const padX = 20;
+  const padX = PILL_PAD_X;
   const starSpace = leadingStar ? PILL_STAR_SPACE : 0;
   return {
     x: rect.x + padX + starSpace,

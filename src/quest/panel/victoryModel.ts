@@ -97,6 +97,8 @@ export interface VictoryLessonSpec {
   readonly kind: 'note' | 'pearl';
   readonly badge: string;
   readonly title: string;
+  /** A field note's years, drawn before `meta`. */
+  readonly yearLabel?: string;
   readonly meta: string;
   readonly body: string;
 }
@@ -378,7 +380,8 @@ export function buildVictoryViewModel(
         kind: 'note',
         badge: 'FIELD NOTE UNLOCKED',
         title: note.title,
-        meta: `${note.yearLabel} • ${dentalLesson.focusTeethBadge}`,
+        yearLabel: note.yearLabel,
+        meta: dentalLesson.focusTeethBadge,
         body: note.enamelLesson,
       }
     : {

@@ -117,8 +117,10 @@ function makeHandMock(
         let x = opts.palmPos.x;
         let y = opts.palmPos.y;
         let z = opts.palmPos.z;
-        if (idx === 0) z += 0.04;
-        else if (idx === 10) z -= 0.04;
+        // Wrist, the middle metacarpal's base by it and its knuckle: the palm centre is halfway between the last two.
+        if (idx === 0) z += 0.05;
+        else if (idx === 10) z += 0.03;
+        else if (idx === 11) z -= 0.03;
         else if (idx === 4) {
           x += opts.pinching ? 0.002 : 0.04;
           z -= 0.08;

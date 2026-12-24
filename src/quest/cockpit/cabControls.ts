@@ -149,14 +149,17 @@ function buildMeshyLeverGeometry(models: VrCabModelSet): THREE.BufferGeometry {
   return buildPropGeometry(models.lever, { scaleX: 0.102, scaleY: 0.13, scaleZ: 0.112, offsetY: 0 });
 }
 
-/** Meshy 7.5 glove geometry scaled to real 15.5 cm length, centred at palm grip (`inner: 1` left, `-1` right). */
+/**
+ * Meshy 7.5 glove geometry scaled to real 15.5 cm length, centred at palm grip (`inner: 1` left, `-1` right).
+ * The model is a right hand (palm down, fingers toward -z, thumb toward -x), so the left one is mirrored.
+ */
 function buildMeshyGloveGeometry(models: VrCabModelSet, inner: 1 | -1): THREE.BufferGeometry {
   return buildPropGeometry(models.glove, {
     scaleX: 0.155,
     scaleY: 0.155,
     scaleZ: 0.155,
     offsetY: -0.036,
-    mirrorX: inner === -1,
+    mirrorX: inner === 1,
   });
 }
 

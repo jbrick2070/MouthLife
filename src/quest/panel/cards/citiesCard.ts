@@ -7,6 +7,7 @@ import { vrT } from '../../i18n/vrText';
 import {
   DEFAULT_CONTROL_NAMES,
   formatDriveStick,
+  formatTouchFooter,
   type ControlNames,
 } from '../../input/controlLabels';
 import {
@@ -23,6 +24,7 @@ import {
   UI_PILL_TWO_LINE_H,
   UI_TWO_LINE_H,
   UI_TYPE,
+  uiPillWidthFor,
   type UiRect,
 } from '../uiKit';
 import type { CityPickerItem } from '../victoryModel';
@@ -135,20 +137,23 @@ export function drawCitiesCard(
 
     // Top-right status pill, and the slot label beside it: both hold two lines at the 32 px floor
     // ("Rescue Mode" and "CITY 2 • NEW ORLEANS" already wrap in English).
-    const pillW = 228;
+    // The pill widens for a long status word ("Impeccable"), and the slot label gives up the room.
+    const status = vrT(item.statusText);
+    const starred = item.finish === 'pristine';
+    const pillW = uiPillWidthFor(status, 228, 258, starred, measure);
     const pillH = UI_PILL_TWO_LINE_H;
     const pillX = r.x + r.w - pillW - 18;
     const pillY = r.y + 10;
     drawUiPill(
       g,
       { x: pillX, y: pillY, w: pillW, h: pillH },
-      vrT(item.statusText),
+      status,
       itemPalette,
       {
         variant: item.finish === 'pristine' || item.finish === 'clean' || item.statusText.startsWith('✓') ? 'accent' : 'neutral',
         textSize,
         baseFontPx: UI_TYPE.small,
-        leadingStar: item.finish === 'pristine',
+        leadingStar: starred,
       },
     );
 
@@ -230,12 +235,13 @@ export function drawCitiesCard(
 
   const footerRect: UiRect = { x: 60, y: 988, w: UI_CARD.px - 120, h: UI_TWO_LINE_H };
   const footerFit = fitText(
-    vrT(
-      'Point + Trigger or {0} + {1} to travel   •   {2} to go Back',
-      formatDriveStick(names),
-      names.confirm,
-      names.back,
-    ),
+    formatTouchFooter(names) ??
+      vrT(
+        'Point + Trigger or {0} + {1} to travel   •   {2} to go Back',
+        formatDriveStick(names),
+        names.confirm,
+        names.back,
+      ),
     footerRect,
     { sizePx: UI_TYPE.small, textSize, weight: 600 },
     measure,

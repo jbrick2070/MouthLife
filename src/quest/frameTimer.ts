@@ -109,6 +109,7 @@ export class FrameTimer {
   private lastRunSnapshot: SceneTimingStats[] | null = null;
   private lastRunOverall: SceneTimingStats | null = null;
   private inXrSession = false;
+  private lastScene = '';
 
   constructor(capacity = FRAME_TIMER_RING_CAPACITY) {
     this.capacity = Math.max(8, Math.floor(capacity));
@@ -203,6 +204,7 @@ export class FrameTimer {
     ring.writeIdx = (idx + 1) % this.capacity;
     if (ring.samples < this.capacity) ring.samples++;
     ring.totalFrames++;
+    this.lastScene = scene;
     ring.elapsedMs += frameMs;
     ring.expectedPeriods += (frameMs * hz) / 1000;
     if (frameMs > ring.longestFrameMs) ring.longestFrameMs = frameMs;
@@ -220,6 +222,11 @@ export class FrameTimer {
     const ring = this.scenes.get(scene);
     if (!ring || ring.samples === 0) return null;
     return this.buildStats(ring);
+  }
+
+  /** The scene timed last. Sorts that one ring only, so it is cheap enough to read while timing. */
+  currentStats(): SceneTimingStats | null {
+    return this.statsForScene(this.lastScene);
   }
 
   sceneStats(): SceneTimingStats[] {

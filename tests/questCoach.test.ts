@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { decodeProp } from '../src/quest/stage/propAssets';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
 import { EventBus } from '../src/engine/EventBus';
 import {
   buildGhostGlove,
+  computeCoachGhostPose,
   COACH_SUBKEY,
   COACH_VR_LINES,
   coachEventFor,
@@ -23,6 +27,7 @@ import {
 } from '../src/quest/input/controlLabels';
 import { zipGuidanceFor } from '../src/quest/cockpit/unwedge';
 import { buildPauseButtons, computePauseHitRects } from '../src/quest/panel/cards/pauseCard';
+import { TUNING } from '../src/quest/tuning';
 import { memoryStorage, QUEST_KEY_PREFIX } from '../src/quest/save';
 
 describe('H4: First-city VR coach', () => {
@@ -176,6 +181,26 @@ describe('H4: First-city VR coach', () => {
     mat.dispose();
   });
 
+  it('draws the ghost from the real glove model: hand-sized, white, fingers ahead, a right hand', () => {
+    const bytes = readFileSync(join(__dirname, '../src/quest/assets/vr/vr_cab_glove.mlp'));
+    const glove = decodeProp(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), 'vr_cab_glove');
+    const mat = new THREE.MeshBasicMaterial({ vertexColors: true });
+    const mesh = buildGhostGlove(mat, glove);
+    const geo = mesh.geometry;
+    expect(geo.getAttribute('position').count).toBe(glove.vertexCount);
+    geo.computeBoundingBox();
+    const box = geo.boundingBox!;
+    expect(box.max.z - box.min.z).toBeCloseTo(GHOST_GLOVE_LEN_M, 5);
+    expect(box.max.z + box.min.z).toBeCloseTo(0, 5);
+    expect(box.max.y + box.min.y).toBeCloseTo(0, 5);
+    expect(geo.getAttribute('uv')).toBeDefined();
+    expect(Array.from(geo.getAttribute('color').array).every((v) => v === 1)).toBe(true);
+    // Not mirrored: the model is a right hand, the side the boxes' thumb is on.
+    expect(geo.getAttribute('position').getX(0)).toBeCloseTo(glove.positions[0] * (GHOST_GLOVE_LEN_M / (glove.max[2] - glove.min[2])), 6);
+    geo.dispose();
+    mat.dispose();
+  });
+
   it('switches controlLabels, zipGuidanceFor, and coach lines to "Quick pinch" for bare hands', () => {
     const ctrlR = controlNames({ hand: 'right', oneHanded: false, inputKind: 'controllers' });
     const handsR = controlNames({ hand: 'right', oneHanded: false, inputKind: 'hands' });
@@ -227,5 +252,33 @@ describe('H4: First-city VR coach', () => {
     }
     const last = rects[rects.length - 1];
     expect(last.y + last.h).toBeLessThan(992);
+  });
+});
+
+describe('the teaching glove in left-handed play', () => {
+  const pose = (step: 'sweep' | 'scan' | 'surge' | 'floss', leftHanded: boolean) =>
+    ({ ...computeCoachGhostPose(step, 0, true, { x: 0, y: 0, z: 0, rotX: 0, rotY: 0, rotZ: 0, scale: 1, mirrored: false, visible: false, step: null }, leftHanded) });
+
+  it('leaves right-handed play where it was', () => {
+    const at = (step: 'sweep' | 'scan' | 'surge' | 'floss') => {
+      const p = pose(step, false);
+      return [p.x, p.y, p.z, p.rotY, p.rotZ, p.mirrored];
+    };
+    expect(at('sweep')).toEqual([TUNING.coachGhostSweepX.value, TUNING.coachGhostSweepY.value, TUNING.coachGhostSweepZ.value, 0.8, 0, false]);
+    expect(at('scan')).toEqual([-0.14, -0.27, TUNING.coachGhostDashZ.value + 0.02, 0.6, 0, false]);
+    expect(at('surge')).toEqual([0.16, -0.27, TUNING.coachGhostDashZ.value + 0.02, 0, 0, false]);
+    expect(at('floss')).toEqual([0.18, -0.24, -0.505, 0.7, -0.25, false]);
+  });
+
+  it('mirrors the glove, crosses the stick and lever cues over and leaves the dash cues on their side', () => {
+    for (const step of ['sweep', 'scan', 'surge', 'floss'] as const) {
+      const right = pose(step, false);
+      const left = pose(step, true);
+      expect(left.mirrored).toBe(true);
+      expect(left.rotY).toBeCloseTo(-right.rotY, 10);
+      expect(left.rotZ).toBeCloseTo(-right.rotZ, 10);
+      expect([left.rotX, left.y, left.z, left.scale]).toEqual([right.rotX, right.y, right.z, right.scale]);
+      expect(left.x).toBe(step === 'sweep' || step === 'floss' ? -right.x : right.x);
+    }
   });
 });

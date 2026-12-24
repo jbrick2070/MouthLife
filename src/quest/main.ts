@@ -117,7 +117,7 @@ import {
   vrCoachApplies,
   type CoachInputKind,
 } from './coach';
-import { controlNames, formatFirstRunPauseLine, type ControlInputKind, type ControlNames } from './input/controlLabels';
+import { controlNames, formatFirstRunPauseLine, nextInputKind, type ControlInputKind, type ControlNames } from './input/controlLabels';
 import {
   combineTwoHandPoke,
   createCardPokePressResult,
@@ -164,12 +164,15 @@ import {
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
+import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
+import { placeSkyStandIns } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
 import { HOME_MIN_PIN_SPACING_M, minPinDistanceM, reachDistanceM, sparkleLit } from './places/homeLayout';
 import { startOverrideFromSearch } from './places/startPlace';
 import { PrologueWorld, type PrologueHandPose } from './places/PrologueWorld';
+import { createPrologueHand, fillPrologueHand } from './places/prologueModel';
 import { recordShelfTime } from './places/shelf';
 import { TableHandBar, type TableHandButtonId } from './panel/TableHandBar';
 import { RIDE_COMFORT } from './finale/ridePath';
@@ -238,7 +241,7 @@ import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMo
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
-import { applyTuneSearch, TUNING, tuningSnapshot, type TuningValues } from './tuning';
+import { applyTuneSearch, setTuning, TUNING, tuningSnapshot, type TuningValues } from './tuning';
 import { autoQuality, beginXrSession, graphicsForQuality, nextDetail, nextFramebufferScale, requestTargetFrameRate, type QuestGraphics } from './xrGraphics';
 import {
   buttonModel,
@@ -617,6 +620,8 @@ export interface QuestTestHook {
   setGermMoving(i: number, x: number, z: number, vx: number, vz: number): void;
   /** A1: current headset tuning numbers and any startup ?tune parse error. */
   readonly tuningState: { values: TuningValues; error: string | null };
+  /** Changes one setting while the page runs; an error string, or null. */
+  setTuning(name: string, value: number): string | null;
   /** H4: live state of the first-city VR coach (test hook). */
   readonly coachState: {
     active: boolean;
@@ -628,10 +633,18 @@ export interface QuestTestHook {
   };
   readonly frameTimerState: {
     readonly enabled: boolean;
+    /** The scene being drawn; the only one of these that is cheap to read every few seconds. */
+    readonly current: SceneTimingStats | null;
     readonly scenes: SceneTimingStats[];
     readonly overall: SceneTimingStats | null;
     readonly footer: string | null;
     readonly copyTsv: string;
+    readonly stripText: string;
+    readonly warmStartMs: number | null;
+    readonly warmActive: boolean;
+    readonly requestedHz: number;
+    readonly observedHz: number | null;
+    readonly hasCompletedXrRun: boolean;
   };
   /** A2: 12 fixed playable positions inside playableMaskBoxes for the mounted level. */
   cityBudgetPlaces(): { x: number; z: number }[];
@@ -684,6 +697,7 @@ export interface QuestTestHook {
     pinCount: number;
     globeDistanceM: number;
     hasRoomProps: boolean;
+    hasMarkerModels: boolean;
     minPinSpacingM: number;
     reach: ReachPref;
     sparkleLitCount: number;
@@ -1540,20 +1554,28 @@ const controlNamesCtxScratch: { hand: HandPref; oneHanded: boolean; soloHand: 'l
   soloHand: null,
   inputKind: 'controllers',
 };
+const inputNowScratch: { -readonly [K in keyof Parameters<typeof nextInputKind>[1]]: Parameters<typeof nextInputKind>[1][K] } = {
+  presenting: false,
+  modality: 'none',
+  hands: false,
+  lookAndPinch: false,
+};
 function formatEnglishSlots(en: string, ...args: (string | number)[]): string {
   return args.length === 0 ? en : en.replace(/\{(\d+)\}/g, (_m, k) => String(args[Number(k)] ?? ''));
+}
+/** Once a frame, so that what the hints name is what was last in view. */
+function noteInputKind(): void {
+  inputNowScratch.presenting = renderer.xr.isPresenting;
+  inputNowScratch.modality = lastRouted.modality;
+  inputNowScratch.hands = handsActiveIn(lastRouted);
+  inputNowScratch.lookAndPinch = life.hasSeenTransient;
+  controlNamesCtxScratch.inputKind = nextInputKind(controlNamesCtxScratch.inputKind, inputNowScratch);
 }
 function activeControlNames(): ControlNames {
   const rp = inputRouter.getPrefs();
   controlNamesCtxScratch.hand = rp.hand;
   controlNamesCtxScratch.oneHanded = rp.oneHanded;
   controlNamesCtxScratch.soloHand = lastSoloHand;
-  controlNamesCtxScratch.inputKind =
-    life.hasSeenTransient && (lastRouted.modality === 'none' || lastRouted.modality === 'gaze')
-      ? 'gaze'
-      : handsActiveIn(lastRouted)
-        ? 'hands'
-        : 'controllers';
   return controlNames(controlNamesCtxScratch);
 }
 const vrCoach = new VrCoach(pageStorage(), () => run.belongsToCurrentSave());
@@ -1580,8 +1602,8 @@ let prevTableHasHands = false;
 const homeHandTipsScratch: Array<{ x: number; y: number; z: number }> = [];
 const emptyHomeRays: ReadonlyArray<{ origin: Vec3; direction: Vec3 }> = [];
 const emptyHomeTips: ReadonlyArray<Vec3> = [];
-const prologueLeftHandScratch = { pos: { x: 0, y: 0, z: 0 }, held: false };
-const prologueRightHandScratch = { pos: { x: 0, y: 0, z: 0 }, held: false };
+const prologueLeftHandScratch = createPrologueHand();
+const prologueRightHandScratch = createPrologueHand();
 const prologueStepCtxScratch: { -readonly [K in keyof Parameters<PrologueWorld['step']>[0]]: Parameters<PrologueWorld['step']>[0][K] } = {
   dt: 0,
   presenting: false,
@@ -1630,7 +1652,7 @@ const prewarmRun = {
   timer: null as ReturnType<typeof setTimeout> | null,
 };
 let prewarmFailedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'cabRelief' | 'cabModels' | 'entityModels' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -3506,6 +3528,15 @@ function startPrewarm(fresh = true): void {
     });
     return;
   }
+  if (!homeEarthSettled()) {
+    // Home's globe maps are uploaded by this prewarm, not by the first look at Home.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
+    void loadHomeEarth(renderer.capabilities.getMaxAnisotropy()).then(() => {
+      if (TEST_HOOKS) testMarkPrewarmStage(gen, 'homeEarth', performance.now() - stageT0);
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
+    });
+    return;
+  }
   const entityModels = vrEntityModelsNow();
   if (entityModels && !city.entityModels) stage.attachEntityModels(entityModels);
   if (!city.museumMode && !city.cabCitySettled) {
@@ -3545,15 +3576,15 @@ function startPrewarm(fresh = true): void {
   if (cabModels) {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
     if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
-    if (!coachGhostGlove) {
-      // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
-      const ghostMat = shell.paint.material('satin', 0x67e8f9, { vertexColors: true, map: cabModels.gloveTexture, relief: false });
-      ghostMat.transparent = true;
-      ghostMat.opacity = 0.45;
-      ghostMat.depthWrite = false;
-      coachGhostGlove = buildGhostGlove(ghostMat);
-      cabFrame.add(coachGhostGlove);
-    }
+  }
+  if (!coachGhostGlove) {
+    // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
+    // Plain white for a map: the glove's own dark picture would turn the pale blue into a dark lump.
+    const ghostMat = shell.paint.material('satin', 0xa5f3fc, { vertexColors: true, map: WHITE_MAP, relief: false });
+    ghostMat.transparent = true;
+    ghostMat.opacity = 0.45;
+    coachGhostGlove = buildGhostGlove(ghostMat, cabModels?.glove);
+    cabFrame.add(coachGhostGlove);
   }
   const film = plaqueFilmTexture();
   const cabRelief = cabReliefTexture();
@@ -3565,12 +3596,14 @@ function startPrewarm(fresh = true): void {
   panel.paint(model);
   overlayCard.prewarmPaint();
   const current = () => gen === prewarmRun.gen && stage.city === city && !state.contextLost;
-  prewarm({
+  // A late load can get here with Home holding the rig, which hides the room's lights: the programs must be chosen with them on.
+  placeSession.withGameplayRig(placeSession.holder === 'finale' ? '' : (placeSession.holder ?? ''), () => void prewarm({
     renderer,
     scene,
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
-    warmups: () => ({ objects: stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), dispose: () => undefined }),
+    // Home's globe and sky too.
+    warmups: () => ({ objects: [...stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), new THREE.Mesh(homeEarth().geometry, homeEarth().material), ...placeSkyStandIns()], dispose: () => undefined }),
     textures: () => [
       ...dash.canvasTextures,
       ...captionStrip.canvasTextures,
@@ -3586,6 +3619,7 @@ function startPrewarm(fresh = true): void {
       ...shell.controls.textures,
       ...shell.boomTextures,
       ...vrEntityModelsTextures(),
+      ...homeEarthTextures(),
     ],
     current,
     onPhase: TEST_HOOKS ? (phase, elapsedMs) => testMarkPrewarmStage(gen, phase, elapsedMs) : undefined,
@@ -3605,7 +3639,7 @@ function startPrewarm(fresh = true): void {
       setWarmState(gen, 'failed');
       report(err);
     },
-  );
+  ));
 }
 cityPicker.addEventListener('change', () => {
   intentionallyStartedCity = true;
@@ -3999,9 +4033,17 @@ renderer.setAnimationLoop((timeMs: number, frame?: XRFrame) => {
     headCartridgeScratch.x = headCartridgeScratch.y = headCartridgeScratch.z = 0;
     pinchFramePosScratch.x = pinchFramePosScratch.y = pinchFramePosScratch.z = 0;
     prologueLeftHandScratch.pos.x = prologueLeftHandScratch.pos.y = prologueLeftHandScratch.pos.z = 0;
+    prologueLeftHandScratch.reachPoint.x = prologueLeftHandScratch.reachPoint.y = prologueLeftHandScratch.reachPoint.z = 0;
+    prologueLeftHandScratch.axes = null;
+    prologueLeftHandScratch.reach = null;
     prologueLeftHandScratch.held = false;
+    prologueLeftHandScratch.tracked = false;
     prologueRightHandScratch.pos.x = prologueRightHandScratch.pos.y = prologueRightHandScratch.pos.z = 0;
+    prologueRightHandScratch.reachPoint.x = prologueRightHandScratch.reachPoint.y = prologueRightHandScratch.reachPoint.z = 0;
+    prologueRightHandScratch.axes = null;
+    prologueRightHandScratch.reach = null;
     prologueRightHandScratch.held = false;
+    prologueRightHandScratch.tracked = false;
     strandAnchorScratch.x = strandAnchorScratch.y = strandAnchorScratch.z = 0;
   }
 });
@@ -4111,6 +4153,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         : clearControllers(viewer);
     const routed = pads.routed;
     lastRouted = routed;
+    noteInputKind();
     lastControllerCount = routed.controllerCount;
     lastSoloHand = routed.soloHand;
     // Sprint 08: Reset pending actions and require a neutral frame on hand loss or controller takeover at the table.
@@ -5024,34 +5067,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       homeHandTipsScratch.length = 0;
       if (hasLeftPokeTip) homeHandTipsScratch.push(pokeWorldTipLeft);
       if (hasRightPokeTip) homeHandTipsScratch.push(pokeWorldTipRight);
-      let leftHand: PrologueHandPose | null = null;
-      let rightHand: PrologueHandPose | null = null;
-      if (routed.hands.left.tracked) {
-        prologueLeftHandScratch.pos.x = routed.hands.left.palm.position.x;
-        prologueLeftHandScratch.pos.y = routed.hands.left.palm.position.y;
-        prologueLeftHandScratch.pos.z = routed.hands.left.palm.position.z;
-        prologueLeftHandScratch.held = routed.hands.left.grabbing || routed.hands.left.pinching;
-        leftHand = prologueLeftHandScratch;
-      } else if (routed.grips.drive) {
-        prologueLeftHandScratch.pos.x = routed.grips.drive.position.x;
-        prologueLeftHandScratch.pos.y = routed.grips.drive.position.y;
-        prologueLeftHandScratch.pos.z = routed.grips.drive.position.z;
-        prologueLeftHandScratch.held = buttonDown(routed.drive, XR_BUTTON.squeeze) || buttonDown(routed.drive, XR_BUTTON.trigger);
-        leftHand = prologueLeftHandScratch;
-      }
-      if (routed.hands.right.tracked) {
-        prologueRightHandScratch.pos.x = routed.hands.right.palm.position.x;
-        prologueRightHandScratch.pos.y = routed.hands.right.palm.position.y;
-        prologueRightHandScratch.pos.z = routed.hands.right.palm.position.z;
-        prologueRightHandScratch.held = routed.hands.right.grabbing || routed.hands.right.pinching;
-        rightHand = prologueRightHandScratch;
-      } else if (routed.grips.tool) {
-        prologueRightHandScratch.pos.x = routed.grips.tool.position.x;
-        prologueRightHandScratch.pos.y = routed.grips.tool.position.y;
-        prologueRightHandScratch.pos.z = routed.grips.tool.position.z;
-        prologueRightHandScratch.held = buttonDown(routed.tool, XR_BUTTON.squeeze) || buttonDown(routed.tool, XR_BUTTON.trigger);
-        rightHand = prologueRightHandScratch;
-      }
+      const routerPrefs = inputRouter.getPrefs();
+      const leftHand: PrologueHandPose | null = fillPrologueHand('left', routed, routerPrefs, prologueLeftHandScratch);
+      const rightHand: PrologueHandPose | null = fillPrologueHand('right', routed, routerPrefs, prologueRightHandScratch);
       prologueStepCtxScratch.dt = rawDt;
       prologueStepCtxScratch.presenting = presenting;
       prologueStepCtxScratch.viewer = pads.viewer;
@@ -5282,13 +5300,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       if (coachGhostGlove) {
         const gp =
           inCab && !overlay.isOpen && city.session.isRunning() && vrCoach.isActive
-            ? vrCoach.ghost(lastCoachStep as Parameters<typeof formatCoachLine>[0] | null, renderNowSec, reducedMotion)
+            ? vrCoach.ghost(lastCoachStep as Parameters<typeof formatCoachLine>[0] | null, renderNowSec, reducedMotion, comfortPrefs.hand === 'left')
             : null;
         if (gp && gp.visible) {
           coachGhostGlove.visible = true;
           coachGhostGlove.position.set(gp.x, gp.y, gp.z);
           coachGhostGlove.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
-          coachGhostGlove.scale.setScalar(gp.scale);
+          coachGhostGlove.scale.set(gp.mirrored ? -gp.scale : gp.scale, gp.scale, gp.scale);
         } else {
           coachGhostGlove.visible = false;
         }
@@ -7273,6 +7291,13 @@ if (TEST_HOOKS) {
     get tuningState() {
       return { values: tuningSnapshot(), error: startupTuneError };
     },
+    setTuning(name: string, value: number) {
+      const error = setTuning(name, value);
+      // The view's sharpness is a copy made when the quality is chosen; this copy applies at the next Enter VR.
+      if (!error && (name === 'standardScale' || name === 'highScale')) cab.graphics.framebufferScale = graphicsForQuality(comfortPrefs.quality).framebufferScale;
+      if (!error && name.startsWith('cabRelief')) shell.paint.syncRelief();
+      return error;
+    },
     get coachState() {
       const kind = activeControlNames().inputKind;
       return {
@@ -7287,10 +7312,12 @@ if (TEST_HOOKS) {
     get frameTimerState() {
       return {
         enabled: testTimerQueryOn,
-        scenes: testFrameTimer?.sceneStats() ?? [],
-        overall: testFrameTimer?.overallStats() ?? null,
-        footer: testFrameTimer?.formatScoreCardFooter() ?? null,
-        copyTsv: testFrameTimer?.formatCopyTsv() ?? '',
+        // Worked out only when asked: sorting every scene's samples would stall the frames being timed.
+        get current() { return testFrameTimer?.currentStats() ?? null; },
+        get scenes() { return testFrameTimer?.sceneStats() ?? []; },
+        get overall() { return testFrameTimer?.overallStats() ?? null; },
+        get footer() { return testFrameTimer?.formatScoreCardFooter() ?? null; },
+        get copyTsv() { return testFrameTimer?.formatCopyTsv() ?? ''; },
         stripText: testTimerStrip?.lastText ?? '',
         warmStartMs: testWarmStartMs,
         warmActive: testWarmActive,
@@ -7564,6 +7591,8 @@ if (TEST_HOOKS) {
         acidRush: homeWorld.cardButtonWorldCentre('acidRush'),
         acidRushStart: homeWorld.cardButtonWorldCentre('acidRushStart'),
         acidRushBack: homeWorld.cardButtonWorldCentre('acidRushBack'),
+        prev: homeWorld.cardButtonWorldCentre('prev'),
+        next: homeWorld.cardButtonWorldCentre('next'),
       };
       return {
         active: homeWorld.isActive,
@@ -7571,6 +7600,7 @@ if (TEST_HOOKS) {
         pinCount: homeWorld.pinCount,
         globeDistanceM: homeWorld.globeDistanceM,
         hasRoomProps: homeWorld.hasRoomProps,
+        hasMarkerModels: homeWorld.hasMarkerModels,
         minPinSpacingM: pinList.length >= 2 ? minPinDistanceM(pinList) : HOME_MIN_PIN_SPACING_M,
         reach: comfortPrefs.reach,
         sparkleLitCount: sparkleLit(questMolarFinishes(saves.getSave())).filter((c) => c.lit).length,

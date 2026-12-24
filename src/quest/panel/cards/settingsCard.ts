@@ -5,7 +5,7 @@
 
 import type { TextSizePref } from '../../comfortPrefs';
 import { vrT } from '../../i18n/vrText';
-import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../../input/controlLabels';
+import { DEFAULT_CONTROL_NAMES, formatTouchFooter, type ControlNames } from '../../input/controlLabels';
 import {
   canvasTextMeasure,
   drawCardShell,
@@ -128,7 +128,8 @@ export function drawSettingsCard(
 
   const footerRect: UiRect = { x: 60, y: 988, w: UI_CARD.px - 120, h: UI_TWO_LINE_H };
   const footerFit = fitText(
-    vrT('Stick Left / Right: Tab   •   Point + Trigger or Stick + {0}: Change   •   {1}: Back', names.confirm, names.back),
+    formatTouchFooter(names) ??
+      vrT('Stick Left / Right: Tab   •   Point + Trigger or Stick + {0}: Change   •   {1}: Back', names.confirm, names.back),
     footerRect,
     { sizePx: UI_TYPE.small, textSize, weight: 600 },
     measure,

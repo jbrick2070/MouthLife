@@ -8,17 +8,24 @@ import { DEFAULT_COMFORT_PREFS, type ReachPref } from '../src/quest/comfortPrefs
 import { OverlayController } from '../src/quest/panel/overlayController';
 import { buildVictoryViewModel } from '../src/quest/panel/victoryModel';
 import { PlaceSession } from '../src/quest/places/PlaceSession';
+import { CAB_STAR_COUNT, buildCabSky } from '../src/quest/stage/cabSky';
+import { HOME_SUN_DIR, homeEarth } from '../src/quest/places/earthGlobe';
+import { createPlaceSky, PLACE_SKY } from '../src/quest/places/placeSky';
 import {
+  globeTurnFor,
   HOME_MIN_PIN_SPACING_M,
+  HOME_PIN_STEM_M,
+  pinFacesViewer,
   latLonToUnitVec3Plain,
   minPinDistanceM,
   pickPin,
   pinPositions,
+  homeDistanceM,
   reachDistanceM,
   sparkleLit,
   touchPin,
 } from '../src/quest/places/homeLayout';
-import { HomeWorld } from '../src/quest/places/HomeWorld';
+import { disposeHomePropTextures, HomeWorld } from '../src/quest/places/HomeWorld';
 import { startOverrideFromSearch } from '../src/quest/places/startPlace';
 import { TUNING } from '../src/quest/tuning';
 import * as THREE from 'three';
@@ -34,6 +41,12 @@ function makeStubCanvas() {
     lineTo: () => undefined,
     arcTo: () => undefined,
     ellipse: () => undefined,
+    arc: () => undefined,
+    save: () => undefined,
+    restore: () => undefined,
+    translate: () => undefined,
+    createRadialGradient: () => ({ addColorStop: () => undefined }),
+    globalCompositeOperation: 'source-over',
     fill: () => undefined,
     stroke: () => undefined,
     fillText: () => undefined,
@@ -91,6 +104,43 @@ describe('H2: homeLayout pure geometry & comfort reach', () => {
     expect(rescue.pos.x).toBeGreaterThan(r);
   });
 
+  it('stands each city pin at its real latitude and longitude', () => {
+    const r = TUNING.homeGlobeRadiusM.value + HOME_PIN_STEM_M;
+    const pins = pinPositions(TUNING.homeGlobeRadiusM.value);
+    const real = { world_1: [43.65, -79.38], world_2: [29.95, -90.07], world_3: [35.66, 139.7], world_4: [5.6, -0.19] };
+    for (const [id, [lat, lon]] of Object.entries(real)) {
+      const pin = pins.find((p) => p.worldId === id)!;
+      const u = latLonToUnitVec3Plain(lat, lon);
+      expect([pin.latDeg, pin.lonDeg]).toEqual([lat, lon]);
+      expect(pin.pos.x).toBeCloseTo(u.x * r, 10);
+      expect(pin.pos.y).toBeCloseTo(u.y * r, 10);
+      expect(pin.pos.z).toBeCloseTo(u.z * r, 10);
+    }
+  });
+
+  it('turns each city to within 25 degrees of straight ahead, 7 cm clear of the two markers that stay', () => {
+    const pins = pinPositions(TUNING.homeGlobeRadiusM.value);
+    for (const city of pins.filter((p) => p.kind === 'earth')) {
+      const turn = globeTurnFor(city.latDeg, city.lonDeg);
+      const euler = new THREE.Euler(turn.x, turn.y, 0, 'XYZ');
+      const turned = pins.map((p) => (p.kind === 'earth' ? { ...p, pos: new THREE.Vector3(p.pos.x, p.pos.y, p.pos.z).applyEuler(euler) } : p));
+      const v = turned.find((p) => p.worldId === city.worldId)!.pos;
+      const offDeg = (Math.acos(v.z / Math.hypot(v.x, v.y, v.z)) * 180) / Math.PI;
+      expect(offDeg).toBeLessThan(25);
+      expect(minPinDistanceM(turned)).toBeGreaterThanOrEqual(HOME_MIN_PIN_SPACING_M);
+    }
+  });
+
+  it('counts a pin gone round the globe as out of sight, with 5 degrees to spare', () => {
+    const centre = { x: 0, y: 0, z: 0 };
+    const viewer = { x: 0, y: 0, z: 1000 };
+    const at = (deg: number) => ({ x: Math.sin((deg * Math.PI) / 180) * 0.35, y: 0, z: Math.cos((deg * Math.PI) / 180) * 0.35 });
+    expect(pinFacesViewer(at(0), centre, viewer)).toBe(true);
+    expect(pinFacesViewer(at(84), centre, viewer)).toBe(true);
+    expect(pinFacesViewer(at(86), centre, viewer)).toBe(false);
+    expect(pinFacesViewer(at(180), centre, viewer)).toBe(false);
+  });
+
   it('picks pins by ray and fingertip touch, clamps Reach near distance, maps Starlight Sparkle cusps, and parses ?start=city', () => {
     const pins = pinPositions(TUNING.homeGlobeRadiusM.value);
     const target = pins[2];
@@ -108,6 +158,9 @@ describe('H2: homeLayout pure geometry & comfort reach', () => {
     expect(reachDistanceM('normal', 0.65)).toBeCloseTo(0.65, 6);
     expect(reachDistanceM('near', 0.65)).toBeCloseTo(TUNING.reachNearM.value, 6);
     expect(reachDistanceM('near', 0.4)).toBeCloseTo(0.4, 6);
+    // The globe has a radius of its own: Near leaves its surface 28 cm from the eyes, not 18.
+    expect(homeDistanceM('normal')).toBeCloseTo(0.65, 6);
+    expect(homeDistanceM('near')).toBeCloseTo(0.6, 6);
 
     const cusps = sparkleLit(['pristine', 'polished', 'clean', 'empty', 'empty']);
     expect(cusps.map((c) => c.lit)).toEqual([true, true, true, false, false]);
@@ -263,7 +316,7 @@ describe('Acid Rush launch from the painted Home card', () => {
       pulseUiTap: () => undefined,
     });
     const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
-    const step = (target?: 'acidRush' | 'acidRushStart', axis = 0) => {
+    const step = (target?: 'prev' | 'acidRush' | 'acidRushStart', axis = 0) => {
       const point = target && home.cardButtonWorldCentre(target);
       if (target) expect(point).toBeTruthy();
       const rays = point ? [{ origin: viewer, direction: { x: point.x, y: point.y - viewer.y, z: point.z } }] : [];
@@ -275,10 +328,19 @@ describe('Acid Rush launch from the painted Home card', () => {
     try {
       expect(home.begin({ hasUnfinishedRun: false })).toBe(true);
       step();
+      // Home opens on the first unfinished city. Use the card to return to Toronto
+      // so the stick is ready to change cities on the same frame as Start.
+      expect(home.selectedWorldId).toBe(eligible ? 'world_3' : 'world_2');
+      for (let i = 0; i < home.pinCount && home.selectedWorldId !== 'world_1'; i++) {
+        step('prev');
+        step();
+      }
+      expect(home.selectedWorldId).toBe('world_1');
       step('acidRush');
       step();
       if (!stickX) save.worlds.world_1.completed = eligible;
       step('acidRushStart', stickX);
+      expect(home.selectedWorldId).toBe(stickX < 0 ? 'pulp_rescue' : stickX > 0 ? 'world_2' : 'world_1');
       expect(starts).toEqual(!stickX && eligible ? ['world_1'] : []);
       step();
       expect(home.cardButtonWorldCentre('acidRushStart')).toBeNull();
@@ -367,5 +429,356 @@ describe('H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking int
       (globalThis as unknown as { window?: unknown }).window = origWin;
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+describe('Home: the globe that turns', () => {
+  const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
+  const idle = { dt: 0.05, presenting: true, viewer, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
+
+  function withHome(save: ReturnType<typeof createDefaultSave>, reduced: boolean, run: (home: HomeWorld, travelled: string[]) => void): void {
+    const g = globalThis as unknown as { document?: unknown; window?: unknown };
+    const before = { document: g.document, window: g.window, fetch: globalThis.fetch };
+    g.document = { createElement: makeStubCanvas };
+    g.window = { innerWidth: 1280, innerHeight: 720 };
+    globalThis.fetch = vi.fn().mockResolvedValue({ ok: false, status: 404 }) as unknown as typeof fetch;
+    const paint = new CabPaint();
+    const place = new PlaceSession({
+      gameplayScene: new THREE.Scene(),
+      rig: new THREE.Group(),
+      room: new THREE.Group(),
+      cabFrame: new THREE.Group(),
+      comfortOverlay: new THREE.Mesh(),
+      xrCamera: new THREE.PerspectiveCamera(),
+    });
+    const travelled: string[] = [];
+    const home = new HomeWorld({
+      place,
+      paint,
+      getSave: () => save,
+      getFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'],
+      getReach: () => 'normal',
+      isReducedMotion: () => reduced,
+      isPassthrough: () => false,
+      onTravel: (id) => travelled.push(id),
+      onOpenSettings: () => undefined,
+      onOpenResults: () => undefined,
+      onContinue: () => undefined,
+      pulseUiTap: () => undefined,
+    });
+    try {
+      expect(home.begin({ hasUnfinishedRun: false })).toBe(true);
+      home.step(idle);
+      run(home, travelled);
+    } finally {
+      home.exit();
+      paint.dispose();
+      g.document = before.document;
+      g.window = before.window;
+      globalThis.fetch = before.fetch;
+    }
+  }
+
+  const rayAt = (pt: { x: number; y: number; z: number }) => ({
+    origin: { x: 0, y: 1.45, z: 0 },
+    direction: { x: pt.x, y: pt.y - 1.45, z: pt.z },
+  });
+  /** Where the chosen city sits when it has come round: in front of the globe's centre. */
+  const isFront = (home: HomeWorld, id: string) => {
+    const p = home.pinWorldCentre(id)!;
+    return Math.abs(p.x) < 0.01 && p.z > -0.65 + 0.3;
+  };
+
+  it('opens on the first city not yet completed, already facing it', () => {
+    const save = createDefaultSave(1_700_000_000_000);
+    withHome(save, false, (home) => {
+      expect(home.selectedWorldId).toBe('world_1');
+      expect(isFront(home, 'world_1')).toBe(true);
+    });
+    for (const id of ['world_1', 'world_2']) save.worlds[id] = { ...save.worlds[id], completed: true };
+    withHome(save, false, (home) => {
+      expect(home.selectedWorldId).toBe('world_3');
+      expect(isFront(home, 'world_3')).toBe(true);
+    });
+  });
+
+  it('cannot point at, or touch, a city on the far side', () => {
+    withHome(createDefaultSave(1_700_000_000_000), true, (home, travelled) => {
+      const tokyo = home.pinWorldCentre('world_3')!;
+      expect(home.hitTestTarget(rayAt(tokyo))).toBe(false);
+      home.step({ ...idle, handTips: [tokyo] });
+      expect(travelled).toEqual([]);
+      expect(home.hitTestTarget(rayAt(home.pinWorldCentre('world_1')!))).toBe(true);
+    });
+  });
+
+  it('eases round in under a second, and at once under Reduce Motion', () => {
+    for (const reduced of [false, true]) {
+      withHome(createDefaultSave(1_700_000_000_000), reduced, (home) => {
+        home.step({ ...idle, stickX: 1 });
+        home.step({ ...idle, stickX: 1 });
+        expect(home.selectedWorldId).toBe('world_2');
+        expect(isFront(home, 'world_2')).toBe(reduced);
+        for (let i = 0; i < 20; i++) home.step(idle);
+        expect(isFront(home, 'world_2')).toBe(true);
+      });
+    }
+  });
+
+  it('reaches all six places with the card buttons', () => {
+    withHome(createDefaultSave(1_700_000_000_000), true, (home) => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 6; i++) {
+        const next = home.cardButtonWorldCentre('next')!;
+        home.step({ ...idle, rays: [rayAt(next)], selectPressed: true });
+        home.step({ ...idle, rays: [rayAt(next)] });
+        seen.add(home.selectedWorldId);
+      }
+      expect(seen.size).toBe(6);
+      home.step({ ...idle, rays: [rayAt(home.cardButtonWorldCentre('prev')!)], selectPressed: true });
+      expect(home.selectedWorldId).toBe('pulp_rescue');
+    });
+  });
+
+  it('keeps one globe, sky and sun, and turns the sun with the room', () => {
+    const g = globalThis as unknown as { document?: unknown };
+    const before = g.document;
+    g.document = { createElement: makeStubCanvas };
+    try {
+      const a = createPlaceSky();
+      expect(createPlaceSky().group).toBe(a.group);
+      expect(a.group.visible).toBe(true);
+    } finally {
+      g.document = before;
+    }
+    expect(homeEarth().material).toBe(homeEarth().material);
+    withHome(createDefaultSave(1_700_000_000_000), true, (home) => {
+      home.recenter({ ...viewer, yaw: Math.PI });
+      const sun = homeEarth().material.uniforms.uSunDir.value as THREE.Vector3;
+      expect(sun.x).toBeGreaterThan(0);
+      expect(sun.z).toBeLessThan(0);
+      expect(sun.length()).toBeCloseTo(1, 6);
+      expect(HOME_SUN_DIR.x).toBeLessThan(0);
+    });
+  });
+
+  it('gives places a sky with stars all round, and leaves the cab its own', () => {
+    const lowest = (p: THREE.BufferAttribute) => Math.min(...Array.from({ length: p.count }, (_, i) => p.getY(i) / 38));
+    const cab = buildCabSky(makeStubCanvas);
+    const places = buildCabSky(makeStubCanvas, { starFloorY: PLACE_SKY.starFloorY, starCount: PLACE_SKY.starCount });
+    const at = (s: typeof cab) => s.stars.geometry.getAttribute('position') as THREE.BufferAttribute;
+    expect(at(cab).count).toBe(CAB_STAR_COUNT);
+    expect(lowest(at(cab))).toBeGreaterThanOrEqual(-0.1201);
+    expect(at(places).count).toBe(2200);
+    expect(lowest(at(places))).toBeLessThan(-0.9);
+    cab.dispose();
+    places.dispose();
+  });
+});
+
+describe('Home: the markers', () => {
+  const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
+  const frame = { dt: 0.05, presenting: true, viewer, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
+
+  /** Serves the real files; `broken` names the ones that answer 404. */
+  function stubWeb(broken: () => readonly string[]) {
+    vi.stubGlobal('document', { createElement: makeStubCanvas });
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720 });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close: () => undefined }));
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (broken().some((name) => url.includes(name))) return { ok: false, status: 404 };
+      const bytes = readFileSync(resolve(`.${url.split('?')[0]}`));
+      const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      return { ok: true, arrayBuffer: async () => data, blob: async () => new Blob([data]) };
+    });
+  }
+
+  function makeHome(reduced = false) {
+    const paint = new CabPaint();
+    const state = { reduced };
+    const place = new PlaceSession({
+      gameplayScene: new THREE.Scene(),
+      rig: new THREE.Group(),
+      room: new THREE.Group(),
+      cabFrame: new THREE.Group(),
+      comfortOverlay: new THREE.Mesh(),
+      xrCamera: new THREE.PerspectiveCamera(),
+    });
+    const home = new HomeWorld({
+      place,
+      paint,
+      getSave: () => createDefaultSave(1_700_000_000_000),
+      getFinishes: () => ['pristine', 'empty', 'empty', 'empty', 'empty'],
+      getReach: () => 'normal',
+      isReducedMotion: () => state.reduced,
+      isPassthrough: () => false,
+      onTravel: () => undefined,
+      onOpenSettings: () => undefined,
+      onOpenResults: () => undefined,
+      onContinue: () => undefined,
+      pulseUiTap: () => undefined,
+    });
+    const find = <T extends THREE.Object3D = THREE.Mesh>(name: string): T => home.activeScene!.getObjectByName(name) as unknown as T;
+    const marker = (id: string) => find<THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial>>(`quest-home-pin-${id}`);
+    return { home, paint, state, find, marker };
+  }
+
+  const IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'];
+  const tris = (m: THREE.Mesh) => (m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3;
+
+  function expectShaded(m: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial>) {
+    expect(m.material).toBeInstanceOf(THREE.MeshMatcapMaterial);
+    expect(m.material.vertexColors).toBe(true);
+    expect(m.material.map).not.toBeNull();
+    for (const name of ['position', 'normal', 'uv', 'color']) expect(m.geometry.getAttribute(name)).toBeDefined();
+  }
+
+  async function settled(home: HomeWorld, done: () => boolean) {
+    await vi.waitFor(() => expect(done()).toBe(true));
+    home.step(frame);
+  }
+
+  async function withWeb(broken: string[], run: () => Promise<void>) {
+    disposeHomePropTextures();
+    stubWeb(() => broken);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await run();
+    } finally {
+      disposeHomePropTextures();
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('leaves no flat-colour marker, before or after the models arrive', async () => {
+    await withWeb([], async () => {
+      const { home, find, marker } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      const noFlatOnTheGlobe = () =>
+        find<THREE.Group>('quest-home-globe').traverse((node) => {
+          expect(node).not.toBeInstanceOf(THREE.InstancedMesh);
+          const m = (node as THREE.Mesh).material;
+          if (m instanceof THREE.MeshBasicMaterial) expect(m.map).not.toBeNull();
+        });
+      noFlatOnTheGlobe();
+      for (const id of IDS) expectShaded(marker(id));
+      expect(tris(marker('world_5'))).toBe(12);
+      expect(tris(marker('pulp_rescue'))).toBe(8);
+      await settled(home, () => home.hasMarkerModels);
+      for (const id of IDS) expectShaded(marker(id));
+      noFlatOnTheGlobe();
+      expect(tris(marker('world_5'))).toBe(2500);
+      expect(tris(marker('pulp_rescue'))).toBe(3000);
+      const size = (id: string) => {
+        marker(id).geometry.computeBoundingBox();
+        return marker(id).geometry.boundingBox!.getSize(new THREE.Vector3());
+      };
+      const station = size('world_5');
+      expect(Math.max(station.x, station.y, station.z)).toBeCloseTo(0.1, 5);
+      expect(size('pulp_rescue').y).toBeCloseTo(0.08, 5);
+      for (const id of IDS.slice(4)) expect(marker(id).geometry.boundingBox!.getCenter(new THREE.Vector3()).length()).toBeLessThan(1e-6);
+      home.exit();
+    });
+  });
+
+  it.each([
+    ['vr_home_lamp', [2500, 3000], false],
+    ['vr_home_station', [12, 3000], true],
+    ['vr_home_rescue', [2500, 8], true],
+  ] as const)('lets %s fail alone', async (file, [station, rescue], room) => {
+    await withWeb([`${file}.mlp`], async () => {
+      const { home, marker } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      await settled(home, () => tris(marker('world_5')) === station && tris(marker('pulp_rescue')) === rescue && home.hasRoomProps === room);
+      expectShaded(marker('world_5'));
+      expectShaded(marker('pulp_rescue'));
+      home.exit();
+    });
+  });
+
+  it('frees every marker, glow and material it made, ten times over', async () => {
+    await withWeb([], async () => {
+      const { home, find, marker } = makeHome();
+      for (let i = 0; i < 10; i++) {
+        home.begin({ hasUnfinishedRun: false });
+        const stands = [marker('world_5').geometry, marker('pulp_rescue').geometry];
+        const made = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>(stands);
+        const freed = new Set<unknown>();
+        const watch = () => {
+          for (const m of [...IDS.map((id) => marker(id)), find('quest-home-halo')]) {
+            made.add(m.geometry);
+            made.add(m.material as THREE.Material);
+          }
+          made.add((find('quest-home-halo').material as THREE.MeshBasicMaterial).map!);
+          for (const thing of made) thing.addEventListener('dispose' as never, () => freed.add(thing));
+        };
+        // The first time round the stand-ins are swapped out while the listeners are already on.
+        watch();
+        await settled(home, () => home.hasMarkerModels);
+        watch();
+        home.exit();
+        expect(freed.size).toBe(made.size);
+      }
+    });
+  });
+
+  it('glows behind the chosen place only while it is in sight, and holds still under Reduce Motion', async () => {
+    await withWeb([], async () => {
+      const { home, state, find, marker } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      await settled(home, () => home.hasMarkerModels);
+      const halo = () => find<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>('quest-home-halo');
+      const offset = (id: string) => halo().getWorldPosition(new THREE.Vector3()).distanceTo(marker(id).getWorldPosition(new THREE.Vector3()));
+      expect(halo().material.blending).toBe(THREE.AdditiveBlending);
+      expect(halo().visible).toBe(true);
+      expect(offset('world_1')).toBeLessThan(0.07);
+
+      const sizes: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        home.step(frame);
+        sizes.push(halo().scale.x);
+      }
+      const mid = (Math.max(...sizes) + Math.min(...sizes)) / 2;
+      expect(Math.max(...sizes) / mid - 1).toBeGreaterThan(0.05);
+      expect(Math.max(...sizes) / mid - 1).toBeLessThanOrEqual(0.081);
+
+      state.reduced = true;
+      const pose = () => [halo().scale.x, marker('world_5').rotation.y, marker('pulp_rescue').position.y];
+      home.step(frame);
+      const still = pose();
+      for (let i = 0; i < 20; i++) home.step(frame);
+      expect(pose()).toEqual(still);
+
+      // Round the far side: a viewer behind the globe cannot see Toronto, so nothing glows through it.
+      home.step({ ...frame, viewer: { x: 0, y: 1.45, z: -2, yaw: 0 } });
+      expect(halo().visible).toBe(false);
+
+      home.step({ ...frame, stickX: 1 });
+      home.step(frame);
+      expect(offset('world_2')).toBeLessThan(0.07);
+      home.exit();
+    });
+  });
+
+  it('keeps the station clear of the Starlight Sparkle however it is turned', async () => {
+    await withWeb([], async () => {
+      const { home, find, marker } = makeHome(true);
+      home.begin({ hasUnfinishedRun: false });
+      await settled(home, () => home.hasMarkerModels);
+      const station = marker('world_5');
+      const molarBottom = new THREE.Box3().setFromObject(find('quest-home-sparkle-molar'), true).min.y;
+      const bob = 0.012;
+      let top = -Infinity;
+      for (const scale of [1.28, 1.48]) {
+        for (let deg = 0; deg < 360; deg += 5) {
+          station.scale.setScalar(scale);
+          station.rotation.y = (deg * Math.PI) / 180;
+          top = Math.max(top, new THREE.Box3().setFromObject(station, true).max.y);
+        }
+      }
+      expect(top).toBeLessThan(molarBottom - bob);
+      home.exit();
+    });
   });
 });

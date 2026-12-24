@@ -25,7 +25,7 @@ export interface HomePin {
   readonly accentHex: string;
   readonly latDeg: number;
   readonly lonDeg: number;
-  /** Local position relative to Home root (same space as globe centre). */
+  /** Local position relative to the globe's centre, before the globe turns (a city's is its pin's ball). */
   readonly pos: Vec3Plain;
 }
 
@@ -48,24 +48,56 @@ export function reachDistanceM(reach: ReachPref, normalM: number): number {
   return reach === 'near' ? Math.min(normalM, TUNING.reachNearM.value) : normalM;
 }
 
+/** The least room between the eyes and the globe's surface: nearer than this it is hard to focus on. */
+export const HOME_GLOBE_CLEAR_M = 0.28;
+
+/** How far away the Home globe's centre stands. Reach brings it closer, but never into the player's face. */
+export function homeDistanceM(reach: ReachPref): number {
+  return Math.max(TUNING.homeGlobeRadiusM.value + HOME_GLOBE_CLEAR_M, reachDistanceM(reach, TUNING.homeGlobeDistM.value));
+}
+
 /**
  * Minimum Euclidean separation (metres) required between any two selectable pins/markers on Home.
  * §16.5 H2: New Orleans and Houston were 2.6 cm apart on a 0.32 m globe, so every target is >= 7 cm apart.
  */
 export const HOME_MIN_PIN_SPACING_M = 0.07;
 
+/** A city pin: a ball this wide on a stem this long, standing on the surface. */
+export const HOME_PIN_BALL_M = 0.013;
+export const HOME_PIN_STEM_M = 0.03;
+/** How far the globe leans a chosen city toward the player, as a share of its latitude. */
+const TILT_PER_LAT = 0.55;
+/** A pin this close to the edge of the visible side counts as gone round it. */
+const PIN_SPARE_DEG = 5;
+
+/** The globe's Euler XYZ turn that brings a city round to face the player (+Z). */
+export function globeTurnFor(latDeg: number, lonDeg: number): { x: number; y: number } {
+  return { x: (latDeg * TILT_PER_LAT * Math.PI) / 180, y: (-(lonDeg + 90) * Math.PI) / 180 };
+}
+
+/** Whether a surface pin is on the side of the globe the viewer can see, with a little to spare. */
+export function pinFacesViewer(pinWorld: Vec3Plain, centreWorld: Vec3Plain, viewerWorld: Vec3Plain): boolean {
+  const nx = pinWorld.x - centreWorld.x;
+  const ny = pinWorld.y - centreWorld.y;
+  const nz = pinWorld.z - centreWorld.z;
+  const vx = viewerWorld.x - pinWorld.x;
+  const vy = viewerWorld.y - pinWorld.y;
+  const vz = viewerWorld.z - pinWorld.z;
+  const len = Math.hypot(nx, ny, nz) * Math.hypot(vx, vy, vz);
+  return len > 1e-9 && (nx * vx + ny * vy + nz * vz) / len > Math.sin((PIN_SPARE_DEG * Math.PI) / 180);
+}
+
 /**
- * Rotates Earth so Toronto, New Orleans, Accra, and Tokyo all sit clearly visible on the front
- * (player-facing, +Z) hemisphere of the globe with >= 7 cm between every target.
- * - `world_1`..`world_4`: pins on the globe surface (`radius + 0.015`).
- * - `world_5` (Station Aurora): orbital station hovering above the globe.
- * - `pulp_rescue` (Houston): rescue marker floating beside the globe.
+ * The Home targets, each city at its real latitude and longitude.
+ * - `world_1`..`world_4`: pins on the globe, which turns (`globeTurnFor`) to show each.
+ * - `world_5` (Station Aurora): orbital station hovering above the globe; it does not turn.
+ * - `pulp_rescue` (Houston): rescue marker floating beside the globe; it does not turn.
  */
 export function pinPositions(
   globeRadiusM: number = TUNING.homeGlobeRadiusM.value,
   globeCenter: Vec3Plain = { x: 0, y: 0, z: 0 },
 ): HomePin[] {
-  const r = globeRadiusM + 0.015;
+  const r = globeRadiusM + HOME_PIN_STEM_M;
   const earthSpecs: ReadonlyArray<{ worldId: string; hostId: string; latDeg: number; lonDeg: number }> = [
     { worldId: 'world_1', hostId: 'toronto', latDeg: 43.65, lonDeg: -79.38 },
     { worldId: 'world_2', hostId: 'new_orleans', latDeg: 29.95, lonDeg: -90.07 },
@@ -73,22 +105,12 @@ export function pinPositions(
     { worldId: 'world_4', hostId: 'accra', latDeg: 5.6, lonDeg: -0.19 },
   ];
 
-  // Spread the 4 Earth cities evenly across the player-facing hemisphere so no city hides on the back
-  // side of the table globe and every pair sits well beyond 7 cm (keeping real latitude ordering).
-  const frontPlacements: ReadonlyArray<{ latDeg: number; lonDeg: number }> = [
-    { latDeg: 38, lonDeg: -115 }, // Toronto (upper-left)
-    { latDeg: 12, lonDeg: -96 },  // New Orleans (lower-left-centre)
-    { latDeg: 26, lonDeg: -52 },  // Tokyo (upper-right)
-    { latDeg: -8, lonDeg: -72 },  // Accra (lower-right-centre)
-  ];
-
   const pins: HomePin[] = [];
   for (let i = 0; i < earthSpecs.length; i++) {
     const spec = earthSpecs[i];
     const host = HOST_CITIES.find((h) => h.id === spec.hostId);
     const cart = PLAYABLE_CARTRIDGES[spec.worldId];
-    const fp = frontPlacements[i];
-    const u = latLonToUnitVec3Plain(fp.latDeg, fp.lonDeg);
+    const u = latLonToUnitVec3Plain(spec.latDeg, spec.lonDeg);
     pins.push({
       worldId: spec.worldId,
       hostId: spec.hostId,

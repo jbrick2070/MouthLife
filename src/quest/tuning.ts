@@ -911,6 +911,47 @@ export function tuningSnapshot(target: typeof TUNING = TUNING): TuningValues {
   return out;
 }
 
+/** Writes one number into the table, held to its safe range; says which of the two it could not accept. */
+function putTuning(target: typeof TUNING, name: string, value: number): 'name' | 'value' | null {
+  if (!Object.prototype.hasOwnProperty.call(target, name)) return 'name';
+  if (!Number.isFinite(value)) return 'value';
+  const entry = target[name as TuningName];
+  const [min, max] = entry.range;
+  entry.value = Math.min(max, Math.max(min, value));
+  return null;
+}
+
+/** Keeps the paired settings the right way round, whichever of a pair was changed. */
+function applyTuningRules(target: typeof TUNING): void {
+  if (target.pinchOpenCm.value < target.pinchCloseCm.value + 0.2) {
+    target.pinchOpenCm.value = Math.min(target.pinchOpenCm.range[1], target.pinchCloseCm.value + 0.2);
+  }
+  if (target.grabOpenCm.value < target.grabCloseCm.value + 0.5) {
+    target.grabOpenCm.value = Math.min(target.grabOpenCm.range[1], target.grabCloseCm.value + 0.5);
+  }
+  if (target.pokeRearmM.value < target.pokeReleaseM.value + 0.005) {
+    target.pokeRearmM.value = Math.min(target.pokeRearmM.range[1], target.pokeReleaseM.value + 0.005);
+  }
+  if (target.stickFullTiltCm.value < target.stickDeadZoneCm.value + 0.5) {
+    target.stickFullTiltCm.value = Math.min(target.stickFullTiltCm.range[1], target.stickDeadZoneCm.value + 0.5);
+  }
+  if (target.secondaryRayOpacity.value >= target.leadRayOpacity.value - 0.05) {
+    target.secondaryRayOpacity.value = Math.max(
+      target.secondaryRayOpacity.range[0],
+      target.leadRayOpacity.value - 0.05,
+    );
+  }
+}
+
+/** Changes one setting while the page runs (test builds only); an error string, or null when applied. */
+export function setTuning(name: string, value: number, target: typeof TUNING = TUNING): string | null {
+  const refused = putTuning(target, name, value);
+  if (refused === 'name') return `Unknown tuning name: ${name}`;
+  if (refused === 'value') return `Invalid tuning value for ${name}: ${value}`;
+  applyTuningRules(target);
+  return null;
+}
+
 /**
  * Parses `?tune=strokeCm:5,pinchCloseCm:1.8` from a location search string (test builds only).
  * Applies valid overrides clamped to each entry's safe range, and returns an error string when any
@@ -946,33 +987,9 @@ export function applyTuneSearch(search: string, target: typeof TUNING = TUNING):
         errors.push(`Invalid ?tune value for ${key}`);
         continue;
       }
-      const parsed = Number(rawValue);
-      if (!Number.isFinite(parsed)) {
-        errors.push(`Invalid ?tune value for ${key}: ${rawValue}`);
-        continue;
-      }
-      const entry = target[key as TuningName];
-      const [min, max] = entry.range;
-      entry.value = Math.min(max, Math.max(min, parsed));
+      if (putTuning(target, key, Number(rawValue))) errors.push(`Invalid ?tune value for ${key}: ${rawValue}`);
     }
   }
-  if (target.pinchOpenCm.value < target.pinchCloseCm.value + 0.2) {
-    target.pinchOpenCm.value = Math.min(target.pinchOpenCm.range[1], target.pinchCloseCm.value + 0.2);
-  }
-  if (target.grabOpenCm.value < target.grabCloseCm.value + 0.5) {
-    target.grabOpenCm.value = Math.min(target.grabOpenCm.range[1], target.grabCloseCm.value + 0.5);
-  }
-  if (target.pokeRearmM.value < target.pokeReleaseM.value + 0.005) {
-    target.pokeRearmM.value = Math.min(target.pokeRearmM.range[1], target.pokeReleaseM.value + 0.005);
-  }
-  if (target.stickFullTiltCm.value < target.stickDeadZoneCm.value + 0.5) {
-    target.stickFullTiltCm.value = Math.min(target.stickFullTiltCm.range[1], target.stickDeadZoneCm.value + 0.5);
-  }
-  if (target.secondaryRayOpacity.value >= target.leadRayOpacity.value - 0.05) {
-    target.secondaryRayOpacity.value = Math.max(
-      target.secondaryRayOpacity.range[0],
-      target.leadRayOpacity.value - 0.05,
-    );
-  }
+  applyTuningRules(target);
   return errors.length > 0 ? errors.join('; ') : null;
 }

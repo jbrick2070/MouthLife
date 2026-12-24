@@ -13,12 +13,32 @@ Write down the headset software version before starting:
 
 ## 1. Build, Serve, and Open by Cable
 
-Run these commands in order on the Mac mini:
+**Once, before the first test:** turn on developer mode for the headset (Meta Horizon phone app, the headset's settings), plug it into the Mac mini with a data cable, put it on, and on the "Allow USB debugging" prompt tick "Always allow from this computer" and press Allow.
+
+Then run on the Mac mini:
+
+```bash
+node scripts/quest/headset.mjs start
+```
+
+It builds the test version, opens it in the headset's browser and prints a line of frame times every 2 seconds until Ctrl+C. Press Enter VR in the headset. In a second Terminal window:
+
+```bash
+node scripts/quest/headset.mjs tune list scale          # settings and their values
+node scripts/quest/headset.mjs tune strokeCm 6          # change one while the headset is worn
+node scripts/quest/headset.mjs note "judder in turns"   # keep a remark with the reading
+node scripts/quest/headset.mjs summary                  # a table per place
+```
+
+p95 and p99 cover up to the last minute spent in that place, so after a `tune` wait a minute before judging them, or go by fps and share on time. Changed settings last until the page reloads. The logs stay on this Mac, in `reports/vr-headset/`.
+
+### By hand
 
 ```bash
 npm run build:quest:test
 npx vite preview --mode quest-test --host 127.0.0.1 --port 4173
-adb reverse tcp:4173 tcp:4173
+~/Library/Android/sdk/platform-tools/adb devices
+~/Library/Android/sdk/platform-tools/adb -s <headset serial> reverse tcp:4173 tcp:4173
 ```
 
 Then on the Quest 3S browser, open:
@@ -28,6 +48,28 @@ http://localhost:4173/?timer=1
 ```
 
 (`localhost` is accepted as a secure context by WebXR; `?timer=1` turns on the on-screen frame timer without saving anything. `?tune=name:value` overrides work only in `quest-test` builds.)
+
+---
+
+## First Look (20 minutes, do this first)
+
+Nothing here has been seen in a headset before. Play in this order, sitting down, and stop at once if you feel unwell. For anything odd, say it aloud or run `headset.mjs note "..."` at the time.
+
+1. **Link:** the frame-time lines keep coming on the Mac while you wear the headset, also after you take it off for a minute and put it back on.
+2. **Prologue, in the headset:** stars all round, also below you. The crystal looks like clear, pointed enamel rods. Grab it, turn your wrist, and pass it to the other hand: it turns with your hand and never jumps.
+3. **Prologue samples:** the enamel and diamond pieces look like real cut stones. The card's words are easy to read without leaning in.
+4. **Home:** the Earth looks sharp and real, at a comfortable distance. `‹` and `›` and the stick turn it to each city smoothly; the pin you point at is the one that is picked. The pins, the small space station above and the tooth in its life ring on the right look solid, and the glow shows clearly which one is chosen.
+5. **Home, look round and down:** the bench, lamp and plant are not in the way of the globe or its card.
+6. **Toronto, in the cab:** both gloves have their thumbs on the inside. The see-through teaching glove looks like a hand and shows the move clearly.
+7. **Toronto, 5 minutes of play:** `>= 72` fps with no hitch when a germ, a card or a new effect first appears.
+8. **One flight:** comfortable, and the edge of the view closes in smoothly. The "Toronto Shines!" title passes in front of the big tooth for about 3 seconds: say whether that bothers you, or whether the title should move up.
+9. **Bare hands (5 minutes):** put both controllers down and wait until your hands appear.
+   - On Home, open Settings: the line at the bottom reads "Point and pinch, or touch a button". Do both.
+   - Choose Replay intro. Take the crystal with a pinch at the fingertips, then with a closed fist; pass it from hand to hand. It never jumps, and holding it never presses Next or Skip.
+   - In Toronto, close a fist round the stick and drive, then let go. The gloves sit on your own hands.
+10. **Sound:** with the volume up, listen for clicks or pops when many germs burst at once and when a flight starts.
+
+If your eyes work hard to focus on the city pins, try `tune homeGlobeDistM 0.8` (0.65 now). For the crystal, `tune prologueCrystalDistM` (0.55 now). If frames drop, try `tune standardScale`. If a fist does not take hold, try `tune grabCloseCm 7` (6 now); if it takes hold too easily, `tune grabCloseCm 5`.
 
 ---
 
