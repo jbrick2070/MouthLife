@@ -1,4 +1,3 @@
-import { CompanionArchSim } from '../companion/CompanionArchSim';
 import type { ScoreBreakdown } from '../types';
 import type { SaveSystem } from './SaveSystem';
 
@@ -10,6 +9,13 @@ import type { SaveSystem } from './SaveSystem';
 export class ActiveStageGuard {
   private eraseId: string | null = null;
   private token = 0;
+  private completedToken = -1;
+
+  takeCompletion(token: number): boolean {
+    if (token !== this.token || token === this.completedToken || this.eraseId === null) return false;
+    this.completedToken = token;
+    return true;
+  }
 
   begin(saveSys: SaveSystem, nowMs = Date.now()): number {
     this.eraseId = saveSys.currentEraseId(nowMs);
@@ -73,24 +79,13 @@ export function completeGuardedStageMission(
   const { guard, saveSys, token, mode, worldId, won, breakdown, historyNoteIds } = params;
   if (!guard.matchesToken(token, saveSys, nowMs)) return null;
 
-  const save = saveSys.getSave();
-  let bonusRescueIons = 0;
-
-  if (mode === 'PULP_RESCUE') {
-    const rescueOutcome = CompanionArchSim.resolvePulpRescue(save.companion, won, nowMs);
-    bonusRescueIons = rescueOutcome.ionsAwarded;
-    save.fluorideIons += bonusRescueIons;
-    saveSys.save(save, nowMs);
-  } else if (won) {
-    CompanionArchSim.restoreFullSmoothBask(save.companion, nowMs);
-  }
-
-  if (!guard.matchesToken(token, saveSys, nowMs)) return null;
+  if (!guard.takeCompletion(token)) return null;
 
   const current = saveSys.getSave();
   const prevBest = current.worlds[worldId]?.bestScore ?? 0;
   const clearedBefore = campaignWorldIds.filter((id) => current.worlds[id]?.completed).length;
-  const { unlockedHistoryNoteId } = saveSys.recordMissionCompletion({
+  const { unlockedHistoryNoteId, bonusRescueIons } = saveSys.recordMissionCompletion({
+    resolveCompanion: true,
     mode,
     worldId,
     won,

@@ -11,6 +11,7 @@ import { clearDiary } from '../diagnostics/testDiary';
 import type { EventBus } from '../EventBus';
 import { reminderTimeMs } from '../../config/brushDays';
 import { HabitBank, brushRewardDay, formatLocalDateKey, isPrunedDailyLogDay } from './HabitBank';
+import { withSaveWrite } from './saveWrite';
 import { beginSettling, clearBrushNotes, endSettling, type BrushSettlement } from './pendingBrush';
 import {
   ERASE_SUPERSEDED_MAX,
@@ -855,9 +856,9 @@ export class SaveSystem {
    * Folds a save another tab stored since this tab last looked into this tab's save, in place
    * (references to the save object stay valid). Returns false when there is nothing new.
    */
-  private absorbStoredSave(nowEpochMs: number): boolean {
+  private absorbStoredSave(nowEpochMs: number, snapshot?: string | null): boolean {
     if (this.persistenceSuspended) return false;
-    const rawText = this.readPrimary();
+    const rawText = snapshot === undefined ? this.readPrimary() : snapshot;
     if (rawText == null || rawText === this.lastSeenRaw) return false;
     const read = readStoredSave(rawText, nowEpochMs);
     if (read.kind !== 'ok') {
@@ -867,7 +868,11 @@ export class SaveSystem {
       this.keepCopy(SAVE_UNREADABLE_COPY_KEY, rawText, { lineage });
       // A newer app may have written this while this tab was open. Only an explicit import or
       // erase can replace it. Damaged data still gives way to this tab's next save.
-      if (read.kind === 'newer-version') this.persistenceSuspended = true;
+      if (read.kind === 'newer-version') {
+        this.persistenceSuspended = true;
+        this.lastSeenRaw = rawText;
+        this.lastSeenSave = null;
+      }
       return false;
     }
     // An unstored (or completed) erase supersedes its prior lineage: never adopt or
@@ -903,20 +908,37 @@ export class SaveSystem {
     const generationBefore = this.generation;
     const lineageBefore = eraseIdOf(this.currentSave);
     this.currentSave = mutatedSave;
-    // Another tab may have saved since this one last looked: merge its progress in first.
-    this.absorbStoredSave(nowEpochMs);
-    const next = this.currentSave;
-    // Enforce monotonic totalBrushStamps invariant (an erase in another tab starts a new count, even if generation key could not be written)
-    if (this.generation === generationBefore && eraseIdOf(next) === lineageBefore) {
-      next.totalBrushStamps = Math.max(stampsBefore, Math.floor(next.totalBrushStamps));
-    }
-    next.saveRevision =
-      Math.max(revisionBefore, next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
-    next.lastSavedEpochMs = nowEpochMs;
-
-    this.checkThresholdAutoUnlocks();
-    this.persistInternal(nowEpochMs);
-    this.bus.emit('save:updated', { save: this.currentSave });
+    // Profile changes, beacon debits, settings and page-hide flushes share the wallet lock.
+    // Keep the live object (not a captured clone) so an intervening refresh or erase wins.
+    void withSaveWrite(() => {
+      if (this.currentSave !== mutatedSave) return;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const snapshot = this.persistenceSuspended ? undefined : this.readPrimary();
+        this.absorbStoredSave(nowEpochMs, snapshot);
+        const next = this.currentSave;
+        if (this.generation !== generationBefore || eraseIdOf(next) !== lineageBefore) {
+          this.bus.emit('save:updated', { save: next });
+          return;
+        }
+        if (!this.persistenceSuspended) {
+          try {
+            if ((this.getStorage().getItem(SAVE_GENERATION_KEY) ?? '') !== generationBefore) return;
+            if (this.getStorage().getItem(SAVE_STORAGE_KEY) !== snapshot) continue;
+          } catch {
+            return;
+          }
+        }
+        next.totalBrushStamps = Math.max(stampsBefore, Math.floor(next.totalBrushStamps));
+        next.saveRevision = Math.max(revisionBefore, next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+        next.lastSavedEpochMs = nowEpochMs;
+        const unlocks: AppEventMap['upgrade:unlocked'][] = [];
+        this.applyThresholdAutoUnlocks(next, u => unlocks.push(u));
+        this.persistInternal(nowEpochMs);
+        for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
+        this.bus.emit('save:updated', { save: next });
+        return;
+      }
+    }, () => this.refreshFromStorage());
     return this.currentSave;
   }
 
@@ -925,37 +947,79 @@ export class SaveSystem {
    * `requireEraseId`: pay only into a save of that erase lineage (the unfinished-brush note, §3.3).
    */
   commitBrushReward(
-    applyReward: (save: MouthLifeSaveV2) => BrushSettlement,
+    applyReward: (save: MouthLifeSaveV2) => BrushSettlement | null,
     onCommitted: () => void,
     nowEpochMs: number,
     requireEraseId?: string
   ): BrushSettlement | null {
+    return this.commitWallet(applyReward, nowEpochMs, requireEraseId, onCommitted);
+  }
+
+  /** Only publish a staged debit or credit after it has reached the save. The mutator is pure
+   * with respect to the live save and can be rerun if an older tab wrote during the decision. */
+  private commitWallet<T>(
+    change: (next: MouthLifeSaveV2) => T | null,
+    nowEpochMs: number,
+    requireEraseId = eraseIdOf(this.currentSave),
+    onCommitted?: () => void,
+    allowVolatilePlay = false,
+  ): T | null {
     const generation = this.generation;
-    const lineage = eraseIdOf(this.currentSave);
-    this.absorbStoredSave(nowEpochMs);
-    if (this.persistenceSuspended || this.generation !== generation) return null;
-    if (eraseIdOf(this.currentSave) !== lineage) return null;
-    if (requireEraseId !== undefined && lineage !== requireEraseId) return null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      this.absorbStoredSave(nowEpochMs);
+      if ((this.persistenceSuspended && !allowVolatilePlay) || this.generation !== generation ||
+          eraseIdOf(this.currentSave) !== requireEraseId) return null;
 
-    const next = cloneSave(this.currentSave);
-    const reward = applyReward(next);
-    next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
-    next.lastSavedEpochMs = nowEpochMs;
-    const unlocks: AppEventMap['upgrade:unlocked'][] = [];
-    this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
+      const next = cloneSave(this.currentSave);
+      const result = change(next);
+      if (result === null) return null;
+      next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+      next.lastSavedEpochMs = nowEpochMs;
+      const unlocks: AppEventMap['upgrade:unlocked'][] = [];
+      this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
 
-    // Erase publishes its generation before the fresh save. Refuse the old reward even if
-    // the other tab's new save bytes have not arrived yet.
-    if ((this.readKey(SAVE_GENERATION_KEY) ?? '') !== generation || !this.writeSave(next)) return null;
+      // Missions can still be played in memory when the store is unavailable. Purchases
+      // and recoverable rewards, on the other hand, must not publish a failed write.
+      if (!this.persistenceSuspended) {
+        // A blocked read must not look like the original empty generation. An erase can publish
+        // its marker before its fresh save. In either case the old action must stop here.
+        try {
+          const storage = this.getStorage();
+          if ((storage.getItem(SAVE_GENERATION_KEY) ?? '') !== generation) return null;
+          if (storage.getItem(SAVE_STORAGE_KEY) !== this.lastSeenRaw) continue;
+        } catch {
+          return null;
+        }
+        if (!this.writeSave(next, 'verify') && !allowVolatilePlay) return null;
+      }
+      assignInPlace(
+        this.currentSave as unknown as Record<string, unknown>,
+        next as unknown as Record<string, unknown>
+      );
+      onCommitted?.();
+      for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
+      this.bus.emit('save:updated', { save: this.currentSave });
+      return result;
+    }
+    return null;
+  }
 
-    assignInPlace(
-      this.currentSave as unknown as Record<string, unknown>,
-      next as unknown as Record<string, unknown>
-    );
-    onCommitted();
-    for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
-    this.bus.emit('save:updated', { save: this.currentSave });
-    return reward;
+  claimIdleIons(nowEpochMs = Date.now(), eraseId?: string): number {
+    return this.commitWallet((next) => {
+      CompanionArchSim.reconcileOfflineElapsed(next.companion, nowEpochMs);
+      const claimed = CompanionArchSim.claimIdleReservoir(next.companion);
+      if (!claimed) return null;
+      next.fluorideIons += claimed;
+      return claimed;
+    }, nowEpochMs, eraseId) ?? 0;
+  }
+
+  feedTreat(nowEpochMs = Date.now(), eraseId?: string): ReturnType<typeof CompanionArchSim.feedRegionalTreat> | null {
+    return this.commitWallet((next) => {
+      const treat = CompanionArchSim.feedRegionalTreat(next.companion, nowEpochMs);
+      next.fluorideIons += treat.ionsGranted;
+      return treat;
+    }, nowEpochMs, eraseId);
   }
 
   /**
@@ -999,7 +1063,7 @@ export class SaveSystem {
     // The storage API can accept a call without retaining the bytes. Mark this
     // revision seen only after readback so a later flush can retry the same erase.
     this.currentSave.lastSavedEpochMs = nowEpochMs;
-    const primaryStored = this.writeSave(this.currentSave, true);
+    const primaryStored = this.writeSave(this.currentSave, 'durable');
     const marker = this.readKey(SAVE_GENERATION_KEY) ?? '';
     this.freshStored = primaryStored && notesCleared && marker === this.generation;
     // A dropped marker must not lock out every later brush (whether or not the primary
@@ -1053,7 +1117,7 @@ export class SaveSystem {
         else storage.setItem(key, '');
         if (storage.getItem(key)) return false;
       }
-      if (!this.writeSave(fresh)) return false;
+      if (!this.writeSave(fresh, 'verify')) return false;
     } catch {
       return false;
     }
@@ -1268,12 +1332,12 @@ export class SaveSystem {
     }
   }
 
-  private writeSave(save: MouthLifeSaveV2, verifyErase = false): boolean {
+  private writeSave(save: MouthLifeSaveV2, verify?: 'verify' | 'durable'): boolean {
     const serialized = JSON.stringify(save);
     if (!this.writeKey(SAVE_STORAGE_KEY, serialized)) return false;
-    if (verifyErase) {
+    if (verify) {
       try {
-        if (!this.customStorage && !(typeof window !== 'undefined' && window.localStorage)) return false;
+        if (verify === 'durable' && !this.customStorage && !(typeof window !== 'undefined' && window.localStorage)) return false;
         if (this.getStorage().getItem(SAVE_STORAGE_KEY) !== serialized) return false;
       } catch {
         return false;
@@ -1298,57 +1362,68 @@ export class SaveSystem {
     historyNoteIds: string[];
     overdriveActive?: boolean;
     nowEpochMs?: number;
-  }): { unlockedHistoryNoteId: string | null } {
+    resolveCompanion?: boolean;
+  }): { unlockedHistoryNoteId: string | null; bonusRescueIons: number } {
     const now = params.nowEpochMs ?? Date.now();
-    let unlockedHistoryNoteId: string | null = null;
-
-    if (params.mode === 'ARCADE' && params.won) {
-      const prevRec =
-        this.currentSave.worlds[params.worldId] ?? createDefaultWorldRecord(true);
-      const isFirstClear = !prevRec.completed;
-
-      prevRec.unlocked = true;
-      prevRec.completed = true;
-      prevRec.timesCleared += 1;
-      prevRec.bestScore = Math.max(prevRec.bestScore, params.breakdown.totalScore);
-      if (GRADE_ORDER[params.breakdown.grade] > GRADE_ORDER[prevRec.bestGrade]) {
-        prevRec.bestGrade = params.breakdown.grade;
-      }
-      prevRec.bestCleanlinessPct = Math.max(
-        prevRec.bestCleanlinessPct,
-        params.breakdown.cleanlinessPct
-      );
-      prevRec.sitesRestoredMax = Math.max(
-        prevRec.sitesRestoredMax,
-        params.breakdown.sitesRestored
-      );
-      this.currentSave.worlds[params.worldId] = prevRec;
-
-      // First-time world clear grants +1 monotonic Habit Stamp
-      if (isFirstClear) {
-        this.currentSave.totalBrushStamps += 1;
-      }
-
-      this.currentSave.fluorideIons += params.breakdown.ionsEarned;
-
-      // Consume 1 Overdrive charge ONLY on a won Arcade run that actually launched boosted
-      if ((params.overdriveActive ?? true) && this.currentSave.remineralizedOverdriveRuns > 0) {
-        this.currentSave.remineralizedOverdriveRuns -= 1;
-      }
-
-      for (const noteId of params.historyNoteIds) {
-        if (
-          HISTORY_NOTE_IDS.has(noteId) &&
-          !this.currentSave.unlockedHistoryNotes.includes(noteId)
-        ) {
-          this.currentSave.unlockedHistoryNotes.push(noteId);
-          unlockedHistoryNoteId = noteId;
+    return this.commitWallet((next) => {
+      let bonusRescueIons = 0;
+      if (params.resolveCompanion) {
+        if (params.mode === 'PULP_RESCUE') {
+          bonusRescueIons = CompanionArchSim.resolvePulpRescue(next.companion, params.won, now).ionsAwarded;
+          next.fluorideIons += bonusRescueIons;
+        } else if (params.won) {
+          CompanionArchSim.restoreFullSmoothBask(next.companion, now);
         }
       }
-    }
+      let unlockedHistoryNoteId: string | null = null;
 
-    this.save(this.currentSave, now);
-    return { unlockedHistoryNoteId };
+      if (params.mode === 'ARCADE' && params.won) {
+        const prevRec =
+          next.worlds[params.worldId] ?? createDefaultWorldRecord(true);
+        const isFirstClear = !prevRec.completed;
+
+        prevRec.unlocked = true;
+        prevRec.completed = true;
+        prevRec.timesCleared += 1;
+        prevRec.bestScore = Math.max(prevRec.bestScore, params.breakdown.totalScore);
+        if (GRADE_ORDER[params.breakdown.grade] > GRADE_ORDER[prevRec.bestGrade]) {
+          prevRec.bestGrade = params.breakdown.grade;
+        }
+        prevRec.bestCleanlinessPct = Math.max(
+          prevRec.bestCleanlinessPct,
+          params.breakdown.cleanlinessPct
+        );
+        prevRec.sitesRestoredMax = Math.max(
+          prevRec.sitesRestoredMax,
+          params.breakdown.sitesRestored
+        );
+        next.worlds[params.worldId] = prevRec;
+
+        // First-time world clear grants +1 monotonic Habit Stamp
+        if (isFirstClear) {
+          next.totalBrushStamps += 1;
+        }
+
+        next.fluorideIons += params.breakdown.ionsEarned;
+
+        // Consume 1 Overdrive charge ONLY on a won Arcade run that actually launched boosted
+        if ((params.overdriveActive ?? true) && next.remineralizedOverdriveRuns > 0) {
+          next.remineralizedOverdriveRuns -= 1;
+        }
+
+        for (const noteId of params.historyNoteIds) {
+          if (
+            HISTORY_NOTE_IDS.has(noteId) &&
+            !next.unlockedHistoryNotes.includes(noteId)
+          ) {
+            next.unlockedHistoryNotes.push(noteId);
+            unlockedHistoryNoteId = noteId;
+          }
+        }
+      }
+
+      return { unlockedHistoryNoteId, bonusRescueIons };
+    }, now, eraseIdOf(this.currentSave), undefined, true) ?? { unlockedHistoryNoteId: null, bonusRescueIons: 0 };
   }
 
   checkThresholdAutoUnlocks(): string[] {
@@ -1392,21 +1467,18 @@ export class SaveSystem {
     return newlyUnlocked;
   }
 
-  purchaseUpgradeWithIons(upgradeId: string, nowEpochMs = Date.now()): boolean {
+  purchaseUpgradeWithIons(upgradeId: string, nowEpochMs = Date.now(), eraseId?: string): boolean {
     const upg = UPGRADE_CATALOG.find((u) => u.id === upgradeId);
     if (!upg) return false;
-    if (this.currentSave.unlockedUpgrades.includes(upg.id)) return false;
-    if (this.currentSave.fluorideIons < upg.ionCost) return false;
-
-    this.currentSave.fluorideIons -= upg.ionCost;
-    this.currentSave.unlockedUpgrades.push(upg.id);
-    this.currentSave.equippedUpgrades[upg.slot] = upg.id;
-    this.save(this.currentSave, nowEpochMs);
-    this.bus.emit('upgrade:unlocked', {
-      upgradeId: upg.id,
-      via: 'ions',
-      costPaid: upg.ionCost,
-    });
+    const purchased = this.commitWallet((next) => {
+      if (next.unlockedUpgrades.includes(upg.id) || next.fluorideIons < upg.ionCost) return null;
+      next.fluorideIons -= upg.ionCost;
+      next.unlockedUpgrades.push(upg.id);
+      next.equippedUpgrades[upg.slot] = upg.id;
+      return true;
+    }, nowEpochMs, eraseId);
+    if (!purchased) return false;
+    this.bus.emit('upgrade:unlocked', { upgradeId: upg.id, via: 'ions', costPaid: upg.ionCost });
     return true;
   }
 
@@ -1446,7 +1518,9 @@ export class SaveSystem {
     merged.lastSavedEpochMs = nowEpochMs;
     const unlocks: AppEventMap['upgrade:unlocked'][] = [];
     this.applyThresholdAutoUnlocks(merged, (unlocked) => unlocks.push(unlocked));
-    if (!this.writeSave(merged)) throw new Error('Could not save the imported progress on this device.');
+    if (this.readPrimary() !== this.lastSeenRaw || !this.writeSave(merged, 'verify')) {
+      throw new Error('Could not save the imported progress on this device.');
+    }
 
     this.currentSave = merged;
     // Importing on purpose is the player's choice to replace a save this version can't read.
@@ -1687,13 +1761,17 @@ export function mergeConcurrentSaves(
     return want && unlockedUpgrades.includes(want) && UPGRADE_SLOT.get(want) === slot ? want : null;
   };
 
+  // Home may have evaluated the clock many times without saving. Never take a stale
+  // reservoir from that preview. Recompute only elapsed whole ions since the stored
+  // evaluation. Comparing projected states is unsafe because each tick rounds smoothness.
   let companion = theirs.companion;
   if (!deepEqual(ours.companion, base.companion)) {
-    companion =
-      deepEqual(theirs.companion, base.companion) ||
-      ours.companion.lastEvaluatedEpochMs >= theirs.companion.lastEvaluatedEpochMs
-        ? ours.companion
-        : theirs.companion;
+    if (deepEqual(theirs.companion, base.companion)) {
+      companion = ours.companion;
+    } else if (ours.companion.lastEvaluatedEpochMs > theirs.companion.lastEvaluatedEpochMs) {
+      companion = structuredCloneSafe(theirs.companion);
+      CompanionArchSim.reconcileOfflineElapsed(companion, ours.companion.lastEvaluatedEpochMs);
+    }
   }
 
   const merged: MouthLifeSaveV2 = {

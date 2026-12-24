@@ -1,3 +1,4 @@
+import { withSaveWrite } from '../engine/persistence/saveWrite';
 import { BrushCoachCopy, COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage, type CoachLanguage } from '../config/brushCoach';
 import {
   BRUSH_RESULT_FLOSS_OFFER_SEC,
@@ -671,7 +672,7 @@ export class CompanionHubOverlay implements OverlayView {
   }
 
   /** Also check at the action itself: the storage event may still be waiting in the queue. */
-  private sheetIsCurrent(sheet: 'profile' | 'sync'): boolean {
+  private sheetIsCurrent(sheet: 'profile' | 'sync' | 'lab'): boolean {
     if (this.activeModal !== sheet) return false;
     // Publish pending updates to all listeners. An erase can synchronously dismiss this sheet.
     this.saveSys.refreshFromStorage();
@@ -755,7 +756,9 @@ export class CompanionHubOverlay implements OverlayView {
   private eraseEverything(): void {
     const viaWatch = this.actions.eraseSave;
     if (!viaWatch) {
-      this.showFreshStart(eraseBackToFirstLaunch(this.saveSys, this.actions.tutorialGate));
+      void withSaveWrite(() => {
+        if (this.sheetIsCurrent('profile')) this.showFreshStart(eraseBackToFirstLaunch(this.saveSys, this.actions.tutorialGate));
+      }, () => this.setStatusBanner(ERASE_UNCONFIRMED));
       return;
     }
     if (this.erasingViaWatch) return;
@@ -2410,6 +2413,20 @@ export class CompanionHubOverlay implements OverlayView {
     if (!this.container) return;
     const save = this.saveSys.getSave();
 
+    const owner = eraseIdOf(save);
+    const activeHub = this.container;
+    const whileCurrent = (action: () => void) => {
+      void withSaveWrite(() => {
+        if (this.container !== activeHub) return;
+        this.saveSys.refreshFromStorage();
+        if (owner !== eraseIdOf(this.saveSys.getSave())) {
+          if (this.activeModal === 'lab') this.discardErasedSheet();
+          return;
+        }
+        action();
+      }, () => this.setStatusBanner('Your current progress was not changed.'));
+    };
+
     this.bindTouchedCrownPill();
 
     this.container.querySelector('#btn-toggle-hub-drawer')?.addEventListener('click', () => {
@@ -2468,16 +2485,14 @@ export class CompanionHubOverlay implements OverlayView {
       })
     );
 
-    this.container.querySelector('#btn-claim-reservoir')?.addEventListener('click', () => {
-      const claimed = CompanionArchSim.claimIdleReservoir(save.companion);
+    this.container.querySelector('#btn-claim-reservoir')?.addEventListener('click', () => whileCurrent(() => {
+      const claimed = this.saveSys.claimIdleIons(Date.now(), owner);
       if (claimed > 0) {
-        save.fluorideIons += claimed;
-        this.saveSys.save(save);
         this.actions.onPlaySparkleSfx();
         this.statusBanner = `Crystallized +${claimed} Fluoride Ions from Smooth Bask!`;
-        this.render();
       }
-    });
+      this.render();
+    }));
 
     this.container.querySelector('#btn-start-brush-along')?.addEventListener('click', () => {
       this.dismissTutorialOffer();
@@ -2523,12 +2538,12 @@ export class CompanionHubOverlay implements OverlayView {
       this.actions.onLaunchPulpRescue();
     });
 
-    this.container.querySelector('#btn-feed-treat')?.addEventListener('click', () => {
+    this.container.querySelector('#btn-feed-treat')?.addEventListener('click', () => whileCurrent(() => {
       this.dismissTutorialOffer();
+      const res = this.saveSys.feedTreat(Date.now(), owner);
+      if (!res) return;
       this.actions.onPlayTreatSfx();
       const homeCity = getHostCityById(save.playerProfile.homeCityId);
-      const res = CompanionArchSim.feedRegionalTreat(save.companion, Date.now());
-      save.fluorideIons += res.ionsGranted;
       this.actions.onTreatSplat?.();
 
       if (res.triggeredPulpRescue) {
@@ -2539,10 +2554,10 @@ export class CompanionHubOverlay implements OverlayView {
       } else {
         this.statusBanner = `Enjoyed ${homeCity.signatureTreat.name}! (Hourly Ion bonus 3/3 reached, watch acid load!)`;
       }
-      this.saveSys.save(save);
       this.bus.emit('companion:updated', { state: save.companion });
+      this.render();
       this.container?.querySelector<HTMLElement>('#btn-feed-treat')?.focus({ preventScroll: true });
-    });
+    }));
 
     this.container.querySelector('#btn-replay-cosmic')?.addEventListener('click', () => {
       this.actions.onReplayCosmicIntro();
@@ -2875,24 +2890,21 @@ export class CompanionHubOverlay implements OverlayView {
       }, 'Opens the share sheet.');
     });
 
-    // Upgrade Lab handlers
+    // A stale Lab must refresh prices and equipped state even if another tab bought the item.
     this.container.querySelectorAll<HTMLButtonElement>('[data-buy-id]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', () => whileCurrent(() => {
         const id = b.dataset.buyId;
-        if (id && this.saveSys.purchaseUpgradeWithIons(id)) {
-          this.actions.onPlaySparkleSfx();
-          this.refreshLabUpgrade(id);
-        }
-      });
+        if (!id || !this.sheetIsCurrent('lab')) return;
+        if (this.saveSys.purchaseUpgradeWithIons(id, Date.now(), owner)) this.actions.onPlaySparkleSfx();
+        this.refreshLabUpgrade(id);
+      }));
     });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-equip-id]').forEach((b) => {
-      b.addEventListener('click', () => {
+      b.addEventListener('click', () => whileCurrent(() => {
         const id = b.dataset.equipId;
-        if (id && this.saveSys.equipUpgrade(id)) {
-          this.refreshLabUpgrade(id);
-        }
-      });
+        if (id && this.sheetIsCurrent('lab') && this.saveSys.equipUpgrade(id)) this.refreshLabUpgrade(id);
+      }));
     });
 
     // Sync Code handlers
@@ -3008,12 +3020,12 @@ export class CompanionHubOverlay implements OverlayView {
       }
       file
         .text()
-        .then((text) => {
+        .then((text) => withSaveWrite(() => {
           if (!syncIsCurrent()) return;
           this.saveSys.importSyncCode(text);
           this.statusBanner = 'Code imported! Your save is updated.';
           this.closeActiveModal();
-        })
+        }, () => showImportRefusal(new Error('Could not save the imported progress on this device.'))))
         .catch(showImportRefusal);
     });
 
@@ -3029,15 +3041,18 @@ export class CompanionHubOverlay implements OverlayView {
       if (!syncIsCurrent()) return;
       const txt = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-import');
       const raw = txt?.value.trim() ?? '';
-      try {
-        this.saveSys.importSyncCode(raw);
-        this.statusBanner = 'Code imported! Your save is updated.';
-        this.closeActiveModal();
-      } catch (err) {
-        // Keep the sheet open with the pasted text for a correction or another attempt.
-        showImportRefusal(err);
-        txt?.focus();
-      }
+      void withSaveWrite(() => {
+        if (!syncIsCurrent()) return;
+        try {
+          this.saveSys.importSyncCode(raw);
+          this.statusBanner = 'Code imported! Your save is updated.';
+          this.closeActiveModal();
+        } catch (err) {
+          // Keep the sheet open with the pasted text for a correction or another attempt.
+          showImportRefusal(err);
+          txt?.focus();
+        }
+      }, () => showImportRefusal(new Error('Could not save the imported progress on this device.')));
     });
   }
 

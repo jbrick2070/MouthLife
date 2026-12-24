@@ -937,16 +937,10 @@ describe('everything that holds a finger is told to let go', () => {
     return source.slice(from, to);
   };
 
-  it('the stage HUD lets go on pause, on a hidden page and on a lost window (source text)', () => {
+  // Focus loss, touch release order and Resume are exercised in ritualReliability.test.ts.
+  it('mount connects the live HUD to the tested focus handler and floss ring', () => {
     const hud = read('src/ui/TelemetryHudOverlay.ts');
-    const pause = between(hud, '  setPaused(p: boolean): void {', '\n  }\n');
-    expect(pause).toContain('this.releaseHeldControls();');
-    expect(pause).toContain('this.input.releaseAllInput();');
-    expect(between(hud, 'private visibilityHandler = ', '\n  };')).toContain('this.releaseHeldControls();');
-    expect(between(hud, 'private blurHandler = ', '\n  };')).toContain('this.releaseHeldControls();');
-    const held = between(hud, '  releaseHeldControls(): void {', '\n  }\n');
-    expect(held).toContain('this.releaseThumbPad?.();');
-    expect(held).toContain('this.releaseFlossRing?.();');
+    expect(hud).toContain('this.disposers.add(bindStageFocus(document, window, this));');
     expect(hud).toContain('this.releaseFlossRing = bindFlossRing(ring,');
   });
 

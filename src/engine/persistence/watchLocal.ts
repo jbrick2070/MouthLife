@@ -6,11 +6,13 @@
  */
 import type { LocalWatchAnswer, MouthLifeSaveV2 } from '../types';
 
+export const RECENT_PHONE_BRUSHES = 20;
 /** The erase id of a save no Erase Save of this version made: the save stores it as absent. */
 export const ROOT_ERASE_ID = 'root';
 
 export const LOCAL_SAVE_FIELDS = [
   'localWatchAnswers',
+  'localPaidBrushIds',
   'localEraseId',
   'localEraseSuperseded',
   'localWatchEraseCutoffMs',
@@ -86,6 +88,11 @@ function newestUnique(list: readonly string[], max: number): string[] {
  */
 export function sanitizeLocalFields(obj: Record<string, unknown>): Partial<LocalFields> {
   const out: Partial<LocalFields> = {};
+  if (Array.isArray(obj.localPaidBrushIds)) {
+    // Trimming depends on the pending session keys. Never trim merely because the save was read.
+    const ids = newestUnique(obj.localPaidBrushIds.filter(isId), obj.localPaidBrushIds.length);
+    if (ids.length) out.localPaidBrushIds = ids;
+  }
   if (Array.isArray(obj.localWatchAnswers)) {
     const answers = uniqueAnswers(
       obj.localWatchAnswers.map(sanitizeAnswer).filter((a): a is LocalWatchAnswer => a !== null)

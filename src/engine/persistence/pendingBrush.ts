@@ -8,11 +8,10 @@
  * way a brush ends (finished, Home, a Start card left up, Done / Skip, the note paid at the next
  * start) is paid by `settleBrush`, the one place a brush is paid, once per brush.
  *
- * Every open tab shares `localStorage`, so the brush running in a tab holds the Web Lock
- * `mouthlife-brush` until it is paid or left. The next start pays a note only if it can take that
- * lock at once: a brush still running in another tab keeps its note. The browser lets go of the lock
- * when a tab closes or crashes, which is what lets a crashed brush be paid. Without Web Locks (old
- * browsers) the note is paid without asking.
+ * In a browser each timer holds a session lock and writes its own note. Recovery tries each
+ * lock without waiting, skipping live timers. Older single-slot notes retain their original
+ * lock. Single-Activity hosts recover synchronously. A separate short write lock serializes
+ * actual payments with purchases and mission rewards.
  */
 import { addingBrushTime, reminderTimeMs } from '../../config/brushDays';
 import * as diary from '../diagnostics/testDiary';
@@ -20,7 +19,8 @@ import type { EventBus } from '../EventBus';
 import { isNativeApp } from '../nativePlatform';
 import { HabitBank, brushRewardDay } from './HabitBank';
 import type { SaveSystem } from './SaveSystem';
-import { ROOT_ERASE_ID, eraseIdOf, watchFullBrushTimes } from './watchLocal';
+import { webLocks, withSaveWrite } from './saveWrite';
+import { RECENT_PHONE_BRUSHES, ROOT_ERASE_ID, eraseIdOf, watchFullBrushTimes } from './watchLocal';
 import type { MouthLifeSaveV2 } from '../types';
 
 /** The native app's name for the same note (UserDefaults there). */
@@ -28,7 +28,7 @@ export const PENDING_BRUSH_KEY = 'mouthlife.pacer.pendingBrush';
 /** The brushes paid lately, by session id, so none is ever paid twice. */
 export const PAID_BRUSH_SESSIONS_KEY = 'mouthlife.pacer.paidBrushSessions';
 /** How many paid brushes are remembered. */
-export const PAID_BRUSH_SESSIONS_KEPT = 20;
+export const PAID_BRUSH_SESSIONS_KEPT = RECENT_PHONE_BRUSHES;
 /**
  * When this device's recent full brushes ended, as wall times (`brushesCountedToday`): not in the
  * save or the Sync Code.
@@ -48,6 +48,8 @@ export interface PendingBrush {
   stageEndedAtMs: number;
   fullBrush: boolean;
   flossDone: boolean;
+  /** True only after the rinse finishes and before its payment is accepted. */
+  rinseDone?: boolean;
   rinseStepOff: boolean;
   /**
    * The erase id of the save the brush ran on (absent: root, and every note written before this
@@ -88,9 +90,40 @@ function removeKey(key: string): void {
   }
 }
 
+const SESSION_PREFIX = PENDING_BRUSH_KEY + '.';
+
+function noteKey(sessionId?: string): string {
+  try {
+    if (sessionId && webLocks() && typeof window.localStorage.key === 'function') {
+      return SESSION_PREFIX + sessionId;
+    }
+  } catch { /* Blocked storage cannot keep a checkpoint. */ }
+  return PENDING_BRUSH_KEY;
+}
+
+function noteLock(key: string): string {
+  return key === PENDING_BRUSH_KEY ? BRUSH_LOCK_NAME : BRUSH_LOCK_NAME + ':' + key.slice(SESSION_PREFIX.length);
+}
+
+/** Take a snapshot before deleting any keys. Old single-slot notes remain recoverable. */
+function noteKeys(): string[] {
+  const keys = [PENDING_BRUSH_KEY];
+  const store = window.localStorage;
+  if (typeof store.key === 'function') {
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i);
+      if (key?.startsWith(SESSION_PREFIX)) keys.push(key);
+    }
+  }
+  return keys;
+}
+
 /** The note, or null when there is none or it cannot be read. */
-export function readPendingBrush(): PendingBrush | null {
-  const raw = readKey(PENDING_BRUSH_KEY);
+export function readPendingBrush(key = PENDING_BRUSH_KEY): PendingBrush | null {
+  return parseNote(readKey(key));
+}
+
+function parseNote(raw: string | null): PendingBrush | null {
   if (!raw) return null;
   try {
     const p = JSON.parse(raw) as Partial<PendingBrush> | null;
@@ -105,6 +138,7 @@ export function readPendingBrush(): PendingBrush | null {
       typeof p.stageEndedAtMs !== 'number' ||
       typeof p.fullBrush !== 'boolean' ||
       typeof p.flossDone !== 'boolean' ||
+      (p.rinseDone !== undefined && typeof p.rinseDone !== 'boolean') ||
       typeof p.rinseStepOff !== 'boolean' ||
       (p.eraseId !== undefined && (typeof p.eraseId !== 'string' || !p.eraseId || p.eraseId.length > 64))
     ) {
@@ -117,12 +151,15 @@ export function readPendingBrush(): PendingBrush | null {
 }
 
 export function writePendingBrush(note: PendingBrush): void {
-  writeKey(PENDING_BRUSH_KEY, JSON.stringify(note));
+  writeKey(noteKey(note.sessionId), JSON.stringify(note));
 }
 
 /** Clears the note; with `sessionId`, only if it is that brush's (another tab's stays). */
 export function clearPendingBrush(sessionId?: string): void {
-  if (sessionId !== undefined && readPendingBrush()?.sessionId !== sessionId) return;
+  if (sessionId !== undefined) {
+    removeKey(SESSION_PREFIX + sessionId);
+    if (readPendingBrush()?.sessionId !== sessionId) return;
+  }
   removeKey(PENDING_BRUSH_KEY);
 }
 
@@ -140,6 +177,20 @@ export function readPaidBrushSessions(): string[] {
 
 export function wasBrushSessionPaid(sessionId: string): boolean {
   return paidThisVisit.has(sessionId) || readPaidBrushSessions().includes(sessionId);
+}
+
+// If note deletion fails, its receipt is still needed even after 20 later payments.
+// Trim only when storage confirms the old session has no pending note.
+function keepSessionReceipts(ids: string[]): string[] {
+  const cutoff = ids.length - RECENT_PHONE_BRUSHES;
+  if (cutoff <= 0) return ids;
+  try {
+    const store = window.localStorage;
+    const shared = parseNote(store.getItem(PENDING_BRUSH_KEY))?.sessionId;
+    return ids.filter((id, i) => i >= cutoff || id === shared || store.getItem(SESSION_PREFIX + id) !== null);
+  } catch {
+    return ids;
+  }
 }
 
 function markBrushSessionPaid(sessionId: string): void {
@@ -172,13 +223,19 @@ export function readReminderBrushTimes(save: MouthLifeSaveV2): number[] {
  */
 export function clearBrushNotes(): boolean {
   paidThisVisit.clear();
-  removeKey(PENDING_BRUSH_KEY);
+  let keys: string[];
+  try {
+    if (typeof window === 'undefined') return true;
+    keys = noteKeys();
+  } catch {
+    return false;
+  }
+  for (const key of keys) removeKey(key);
   removeKey(PAID_BRUSH_SESSIONS_KEY);
   removeKey(FULL_BRUSH_TIMES_KEY);
   // A failed read cannot confirm that no brush records remain.
   try {
-    if (typeof window === 'undefined') return true; // no browser note store
-    return [PENDING_BRUSH_KEY, PAID_BRUSH_SESSIONS_KEY, FULL_BRUSH_TIMES_KEY]
+    return [...keys, PAID_BRUSH_SESSIONS_KEY, FULL_BRUSH_TIMES_KEY]
       .every((key) => !window.localStorage.getItem(key));
   } catch {
     return false;
@@ -241,7 +298,9 @@ export function settleBrush(
   nowMs = Date.now()
 ): BrushSettlement | null {
   if (settling) return null;
-  if (wasBrushSessionPaid(brush.sessionId)) {
+  const owner = brush.eraseId ?? eraseIdOf(saveSys.getSave());
+  if (saveSys.currentEraseId(nowMs) !== owner) return null;
+  if (wasBrushSessionPaid(brush.sessionId) || saveSys.getSave().localPaidBrushIds?.includes(brush.sessionId)) {
     clearPendingBrush(brush.sessionId);
     return null;
   }
@@ -251,14 +310,19 @@ export function settleBrush(
     // A brush found the next morning does not use one of today's full rewards.
     const rewardDay = brushRewardDay(new Date(brush.stageEndedAtMs), now);
     const outcome = saveSys.commitBrushReward(
-      (save) => HabitBank.completeBrushAlong(save, {
-        withFlossBonus: brush.withFlossBonus,
-        withMouthwashBonus: brush.withMouthwashBonus,
-        fullBrush: brush.fullBrush,
-        rinseStepOff: brush.rinseStepOff,
-        date: now,
-        rewardDay,
-      }),
+      (save) => {
+        // A crash between the primary write and note deletion must not award the same brush twice.
+        if (save.localPaidBrushIds?.includes(brush.sessionId)) return null;
+        save.localPaidBrushIds = keepSessionReceipts([...(save.localPaidBrushIds ?? []), brush.sessionId]);
+        return HabitBank.completeBrushAlong(save, {
+          withFlossBonus: brush.withFlossBonus,
+          withMouthwashBonus: brush.withMouthwashBonus,
+          fullBrush: brush.fullBrush,
+          rinseStepOff: brush.rinseStepOff,
+          date: now,
+          rewardDay,
+        });
+      },
       () => {
         markBrushSessionPaid(brush.sessionId);
         clearPendingBrush(brush.sessionId);
@@ -269,7 +333,7 @@ export function settleBrush(
         }
       },
       nowMs,
-      brush.eraseId
+      owner
     );
     if (!outcome) return null;
     bus.emit('pacer:complete', {
@@ -311,7 +375,8 @@ function brushLocks(): LockManagerLike | null {
  * holder crashed or couldn't save, keep its note for the next recovery. A tab that finishes
  * while queued must not start writing when the lock eventually arrives.
  */
-export function holdBrushLock(onReady: () => void = () => {}): () => void {
+export function holdBrushLock(onReady: () => void = () => {}, sessionId?: string): () => void {
+  const key = noteKey(sessionId);
   const locks = brushLocks();
   if (!locks) {
     onReady();
@@ -323,8 +388,8 @@ export function holdBrushLock(onReady: () => void = () => {}): () => void {
     release = resolve;
   });
   try {
-    void locks.request(BRUSH_LOCK_NAME, { mode: 'exclusive' }, (lock) => {
-      if (!lock || !ready || readPendingBrush()) return;
+    void locks.request(noteLock(key), { mode: 'exclusive' }, (lock) => {
+      if (!lock || !ready || readPendingBrush(key)) return;
       ready();
       return held;
     }).catch(() => {});
@@ -337,12 +402,14 @@ export function holdBrushLock(onReady: () => void = () => {}): () => void {
   };
 }
 
-/** The note as a brush to pay: brushing and, if it was finished, floss; never the rinse. */
-function payNote(saveSys: SaveSystem, bus: EventBus, nowMs = Date.now()): BrushSettlement | null {
+/** Only completed stages count. A legacy or in-progress rinse has no rinseDone flag. */
+function payNote(saveSys: SaveSystem, bus: EventBus, key: string, nowMs = Date.now()): BrushSettlement | null {
   // Read here, under the lock: an Erase Save or another tab may have changed it meanwhile.
-  const note = readPendingBrush();
-  if (!note) {
-    clearPendingBrush();
+  const raw = readKey(key);
+  if (raw === null) return null;
+  const note = parseNote(raw);
+  if (!note || (key !== PENDING_BRUSH_KEY && key !== SESSION_PREFIX + note.sessionId)) {
+    if (readKey(key) === raw) removeKey(key);
     return null;
   }
   // A note from another erase lineage (an Erase Save came between) is dropped unpaid.
@@ -357,7 +424,7 @@ function payNote(saveSys: SaveSystem, bus: EventBus, nowMs = Date.now()): BrushS
     {
       sessionId: note.sessionId,
       withFlossBonus: note.flossDone,
-      withMouthwashBonus: false,
+      withMouthwashBonus: note.rinseDone === true,
       fullBrush: note.fullBrush,
       rinseStepOff: note.rinseStepOff,
       stageEndedAtMs: note.stageEndedAtMs,
@@ -375,28 +442,28 @@ function payNote(saveSys: SaveSystem, bus: EventBus, nowMs = Date.now()): BrushS
  * brush or on a Start card) is paid now, quietly, with what was done (native `finishPendingBrush`).
  * A brush still running in another tab holds the lock, and its note is left alone.
  */
-export function recoverPendingBrush(saveSys: SaveSystem, bus: EventBus, nowMs?: number): Promise<BrushSettlement | null> {
-  // Almost every start: no note, nothing to wait for.
-  if (readKey(PENDING_BRUSH_KEY) === null) return Promise.resolve(null);
-  // An older copy of the game in front of a newer save writes nothing: the note waits for a version
-  // that can save the brush.
-  if (saveSys.isPersistenceSuspended()) return Promise.resolve(null);
+export async function recoverPendingBrush(saveSys: SaveSystem, bus: EventBus, nowMs?: number): Promise<BrushSettlement | null> {
+  if (saveSys.isPersistenceSuspended()) return null;
+  let keys: string[];
+  try {
+    keys = noteKeys().filter((key) => readKey(key) !== null);
+  } catch {
+    return null;
+  }
   const locks = brushLocks();
-  try {
-    if (locks) {
-      return locks
-        .request(BRUSH_LOCK_NAME, { mode: 'exclusive', ifAvailable: true }, (lock) =>
-          lock ? payNote(saveSys, bus, nowMs) : null
-        )
-        .then((paid) => (paid as BrushSettlement | null) ?? null)
-        .catch(() => null);
+  let last: BrushSettlement | null = null;
+  for (const key of keys) {
+    try {
+      const pay = () => payNote(saveSys, bus, key, nowMs);
+      // Always take the note lock first. No path waits for a timer while owning the wallet.
+      const result = locks
+        ? await locks.request(noteLock(key), { mode: 'exclusive', ifAvailable: true },
+            (lock) => lock ? withSaveWrite(pay, () => null) : null) as BrushSettlement | null
+        : pay();
+      if (result) last = result;
+    } catch {
+      // Leave the note for recovery if this lock was refused.
     }
-  } catch {
-    // The browser refused to be asked: as without Web Locks.
   }
-  try {
-    return Promise.resolve(payNote(saveSys, bus, nowMs));
-  } catch {
-    return Promise.resolve(null);
-  }
+  return last;
 }

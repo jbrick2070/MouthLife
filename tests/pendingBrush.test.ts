@@ -771,6 +771,26 @@ describe('the next start pays what the last visit left', () => {
     expect(d.html()).toContain('Daily rewards already collected');
   });
 
+  it('recovers the full completed rinse when a browser refuses the payment lock across midnight', async () => {
+    const d = device({ rinse: true, start: new Date(2026, 10, 20, 23, 57, 0) });
+    d.startBrush();
+    d.frames(121);
+    d.press('startFloss');
+    d.frames(30);
+    d.toRinse();
+    const locks = { request: () => Promise.reject(new Error('lock unavailable')) };
+    Object.assign(window, { navigator: { locks } });
+    d.frames(61);
+    await settle();
+    expect(d.paid).toEqual([]);
+    expect(d.note()).toMatchObject({ flossDone: true, rinseDone: true });
+    expect(new Date(d.note()!.stageEndedAtMs).getDate()).toBe(21);
+    Object.assign(window, { navigator: {} });
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ ionsAwarded: 100 });
+    expect(d.saveSys.getSave().dailySlotsByDate['2026-11-21'].fullRewards).toBe(1);
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
+  });
+
   it('shows rinse aftercare when the timer completes but the main write fails', () => {
     const d = device({ rinse: true });
     d.startBrush();
@@ -787,7 +807,8 @@ describe('the next start pays what the last visit left', () => {
     expect(d.html()).toContain('FLUORIDE RINSE SEAL COMPLETE!');
     expect(d.html()).toContain('Spit out completely. No water, food or drink for 30 minutes');
     expect(d.html()).not.toContain('pill-badge');
-    expect(d.note()).toEqual(pending);
+    expect(d.note()).toMatchObject({ sessionId: pending!.sessionId, rinseDone: true, flossDone: false });
+    expect(d.note()!.stageEndedAtMs).toBeGreaterThan(pending!.stageEndedAtMs);
     expect(d.paid).toEqual([]);
   });
 

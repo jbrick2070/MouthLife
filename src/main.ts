@@ -14,6 +14,7 @@ import {
   consumeGuardedStageBeacon,
 } from './engine/persistence/activeStageGuard';
 import { markHasSeenBrushIntro, readHasSeenBrushIntro, readIncludeRinse } from './engine/persistence/pacerPrefs';
+import { withSaveWrite } from './engine/persistence/saveWrite';
 import { WatchSettlement } from './engine/persistence/watchImport';
 import { WatchSettingsPush, readWatchSettings, startWatchLink } from './engine/watchLink';
 import * as diary from './engine/diagnostics/testDiary';
@@ -846,70 +847,77 @@ function bootstrapMouthLife(): void {
     sound.playMissionEnd(won);
 
     const cart = getCartridgeById(worldId);
-    const outcome = completeGuardedStageMission(
-      {
-        token,
-        guard: stageGuard,
-        saveSys,
+    const overdriveActive = session.overdriveActive;
+    void withSaveWrite(() => {
+      // A tab may have erased the save or a different dive may have started while queued.
+      if (stageGuard.currentToken() !== token) return;
+      const outcome = completeGuardedStageMission(
+        {
+          token,
+          guard: stageGuard,
+          saveSys,
+          mode,
+          worldId,
+          won,
+          breakdown,
+          historyNoteIds: cart.historyNoteIds,
+          overdriveActive,
+          nowMs,
+        },
+        CAMPAIGN_WORLD_IDS
+      );
+      if (!outcome) {
+        abandonStaleStageToHome();
+        return;
+      }
+      if (won) touch.clearAll();
+
+      const { bonusRescueIons, prevBest, clearedBefore, unlockedHistoryNoteId } = outcome;
+      const after = saveSys.getSave();
+      const clearedCount = CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
+      const nextId =
+        mode === 'ARCADE' && won ? cityAfterWin(worldId, after.worlds, CAMPAIGN_WORLD_IDS) : null;
+      const hostLabel = HOST_CITIES.filter((h) => h.worldId === worldId)
+        .map((h) => h.city)
+        .join(' & ');
+      lastReport = {
         mode,
         worldId,
         won,
         breakdown,
-        historyNoteIds: cart.historyNoteIds,
-        overdriveActive: session.overdriveActive,
-        nowMs,
-      },
-      CAMPAIGN_WORLD_IDS
-    );
-    if (!outcome) {
-      abandonStaleStageToHome();
-      return;
-    }
-    if (won) touch.clearAll();
+        unlockedHistoryNoteId,
+        bonusRescueIons,
+        worldTitle: cart.title,
+        hostCityLabel: hostLabel,
+        newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
+        nextWorldId: nextId,
+        nextWorldTitle: nextId ? getCartridgeById(nextId).title : null,
+        nextCityName: shortCityName(HOST_CITIES.find((h) => h.worldId === nextId)?.city ?? '') || null,
+        brushLabel: readIncludeRinse() ? '🪥 2-Min Brush • Floss • Rinse' : '🪥 2-Min Brush • Floss',
+        campaignMastered: mode === 'ARCADE' && won && clearedCount >= CAMPAIGN_WORLD_IDS.length,
+        unlockedUpgradeNames: missionUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
+      };
+      missionUpgradeIds.length = 0;
 
-    const { bonusRescueIons, prevBest, clearedBefore, unlockedHistoryNoteId } = outcome;
-    const after = saveSys.getSave();
-    const clearedCount = CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
-    const nextId =
-      mode === 'ARCADE' && won ? cityAfterWin(worldId, after.worlds, CAMPAIGN_WORLD_IDS) : null;
-    const hostLabel = HOST_CITIES.filter((h) => h.worldId === worldId)
-      .map((h) => h.city)
-      .join(' & ');
-    lastReport = {
-      mode,
-      worldId,
-      won,
-      breakdown,
-      unlockedHistoryNoteId,
-      bonusRescueIons,
-      worldTitle: cart.title,
-      hostCityLabel: hostLabel,
-      newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
-      nextWorldId: nextId,
-      nextWorldTitle: nextId ? getCartridgeById(nextId).title : null,
-      nextCityName: shortCityName(HOST_CITIES.find((h) => h.worldId === nextId)?.city ?? '') || null,
-      brushLabel: readIncludeRinse() ? '🪥 2-Min Brush • Floss • Rinse' : '🪥 2-Min Brush • Floss',
-      campaignMastered: mode === 'ARCADE' && won && clearedCount >= CAMPAIGN_WORLD_IDS.length,
-      unlockedUpgradeNames: missionUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
-    };
-    missionUpgradeIds.length = 0;
-
-    // A cleaned city puts on its finale before the score; the fifth one also plays the ending.
-    const worldIndex = CAMPAIGN_WORLD_IDS.indexOf(worldId);
-    if (mode === 'ARCADE' && won && worldIndex >= 0) {
-      const justMastered = clearedBefore < CAMPAIGN_WORLD_IDS.length && clearedCount >= CAMPAIGN_WORLD_IDS.length;
-      stageFinaleGuardToken = token;
-      playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => {
-        stageFinaleGuardToken = null;
-        if (!stageGuard.matchesToken(token, saveSys, Date.now())) {
-          if (currentMode !== 'HUB') switchMode('HUB');
-          return;
-        }
-        switchMode('REPORT');
-      });
-      return;
-    }
-    switchMode('REPORT');
+      // A cleaned city puts on its finale before the score; the fifth one also plays the ending.
+      const worldIndex = CAMPAIGN_WORLD_IDS.indexOf(worldId);
+      if (mode === 'ARCADE' && won && worldIndex >= 0) {
+        const justMastered = clearedBefore < CAMPAIGN_WORLD_IDS.length && clearedCount >= CAMPAIGN_WORLD_IDS.length;
+        stageFinaleGuardToken = token;
+        playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => {
+          stageFinaleGuardToken = null;
+          if (!stageGuard.matchesToken(token, saveSys, Date.now())) {
+            if (currentMode !== 'HUB') switchMode('HUB');
+            return;
+          }
+          switchMode('REPORT');
+        });
+        return;
+      }
+      switchMode('REPORT');
+    }, () => {
+      if (stageGuard.currentToken() === token) abandonStaleStageToHome();
+    });
   });
 
   // Step 5: Mode Transition Orchestrator

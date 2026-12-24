@@ -1,3 +1,4 @@
+import { withSaveWrite } from '../engine/persistence/saveWrite';
 import {
   BrushCoachCopy,
   BrushSurface,
@@ -162,6 +163,7 @@ export class BrushAlongOverlay implements OverlayView {
   private disposers = new DisposerBag();
   private container: HTMLElement | null = null;
   private view: 'running' | 'summary' = 'running';
+  private paying = false;
   /** This run is a floss on its own (`BrushAlongOptions.flossOnly`). */
   private flossOnly = false;
   private renderedStage: PacerStage | null = null;
@@ -352,6 +354,7 @@ export class BrushAlongOverlay implements OverlayView {
 
   mount(root: HTMLElement): void {
     this.view = 'running';
+    this.paying = false;
     this.flossOnly = this.options.flossOnly === true;
     this.renderedStage = null;
     this.completedFloss = false;
@@ -398,7 +401,7 @@ export class BrushAlongOverlay implements OverlayView {
         this.canWriteBrushNote = true;
         // The lock may arrive after we have already reached a waiting card or paused.
         this.checkpointNow();
-      });
+      }, this.sessionId);
       diary.brushStarted();
       this.callbacks.onActiveQuadrantChanged(0);
     }
@@ -455,6 +458,7 @@ export class BrushAlongOverlay implements OverlayView {
   }
 
   private exitToHub(): void {
+    if (this.paying) return;
     // Once the 2 minutes of brushing are done, leaving keeps the brush: from a card between stages,
     // or during floss or the rinse, it is saved with what was finished (floss only if it ran to its
     // end or was marked done, never the rinse; from a card, dated from when the last stage that ran
@@ -478,17 +482,18 @@ export class BrushAlongOverlay implements OverlayView {
         diary.brushLeftForHome(brushedSec);
         // read before the brush completes (which stops the clock and so the pause)
         const brushEndedAtMs = this.pausedStageEndMs() ?? Date.now();
-        this.completeSession(this.completedFloss, false, true);
-        if (this.abandonedByErase) return;
-        this.voice.stop();
-        const hubNote = this.hubNoteForSavedBrush();
-        // Left while brushing, before floss came up: a good try's card also offers "Start Flossing"
-        // (not for a brush paused so long ago that the offer would already have run out).
-        const invitesFloss =
-          hubNote !== undefined &&
-          brushResultInvitesFloss({ fullBrush: this.fullBrush, flossDone: this.completedFloss, flossStarted: brushingDone }) &&
-          brushResultFlossOfferOpen(brushEndedAtMs, Date.now());
-        this.callbacks.onExitToHub(hubNote, invitesFloss, brushEndedAtMs);
+        this.completeSession(this.completedFloss, false, true, () => {
+          if (this.abandonedByErase) return;
+          this.voice.stop();
+          const hubNote = this.hubNoteForSavedBrush();
+          // Left while brushing, before floss came up: a good try's card also offers "Start Flossing"
+          // (not for a brush paused so long ago that the offer would already have run out).
+          const invitesFloss =
+            hubNote !== undefined &&
+            brushResultInvitesFloss({ fullBrush: this.fullBrush, flossDone: this.completedFloss, flossStarted: brushingDone }) &&
+            brushResultFlossOfferOpen(brushEndedAtMs, Date.now());
+          this.callbacks.onExitToHub(hubNote, invitesFloss, brushEndedAtMs);
+        });
         return;
       }
       // Nothing worth keeping, and this brush leaves no note behind (native `returnToHub`); a note
@@ -855,9 +860,9 @@ export class BrushAlongOverlay implements OverlayView {
    * `exitToHub`); the hub opens straight away, so the summary is not drawn and "Done" (which
    * leaving would cut off) is not spoken.
    */
-  private completeSession(withFlossBonus: boolean, withMouthwashBonus: boolean, exiting = false): void {
+  private completeSession(withFlossBonus: boolean, withMouthwashBonus: boolean, exiting = false, onExit?: () => void): void {
     // Paid once: a Done or Skip let go as the timer ends the brush does not pay it again.
-    if (this.view !== 'running') return;
+    if (this.paying || this.view !== 'running') return;
     // A floss on its own pays nothing and goes Home with no summary and no card.
     if (this.flossOnly) {
       this.finishFlossOnly(withMouthwashBonus ? 'rinse' : withFlossBonus ? 'floss' : 'skip', !exiting);
@@ -876,6 +881,21 @@ export class BrushAlongOverlay implements OverlayView {
       this.stageWait !== null
         ? this.lastStageEndedAtMs
         : (this.pausedStageEndMs() ?? nowMs - this.clock.getPacerOverflowSec() * 1000);
+    // A closed tab may never run a queued payment callback. Keep the exact final stage
+    // and its reward day before stopping the clock, including a manually completed floss.
+    if (this.canWriteBrushNote) {
+      writePendingBrush({
+        sessionId: this.sessionId,
+        brushedSec: this.brushingIsOver() ? this.brushedSec : Math.min(this.clock.getPacerElapsedSec(), BRUSH_ALONG_TOTAL_SEC),
+        brushingEndedAtMs: this.brushingEndedAtMs || endedAtMs,
+        stageEndedAtMs: endedAtMs,
+        fullBrush: this.fullBrush,
+        flossDone: withFlossBonus,
+        ...(withMouthwashBonus ? { rinseDone: true } : {}),
+        rinseStepOff: !this.includeRinse,
+        eraseId: noteEraseId({ localEraseId: this.brushEraseId }),
+      });
+    }
     this.stopStageWait();
     this.unbindMotion();
     this.clock.stopPacer();
@@ -891,41 +911,43 @@ export class BrushAlongOverlay implements OverlayView {
     // The one way a brush is paid (as a note left from an earlier visit is): on the day it really
     // ended, so a brush found finished the next morning does not use up one of today's two full
     // rewards; then its note is cleared and 'pacer:complete' goes out.
-    const outcome = settleBrush(
-      this.saveSys,
-      this.bus,
-      // brushing that ended earlier keeps its own end; left mid-brush, it ends with the brush
-      {
-        sessionId: this.sessionId,
-        ...rewardOptions,
-        stageEndedAtMs: endedAtMs,
-        brushingEndedAtMs: this.brushingEndedAtMs || endedAtMs,
-        eraseId: this.brushEraseId,
-      },
-      nowMs
-    );
-    if (!outcome && this.saveSys.currentEraseId() !== this.brushEraseId) {
-      this.abandonErasedBrush();
-      return;
-    }
-    this.letGoOfBrushLock();
-    this.rewardResult = outcome
-      ? {
-          ...outcome,
-          multiplier: brushAlongMultiplier(withFlossBonus, brushAlongRinseCredit(rewardOptions)),
-        }
-      : null;
+    const brush = {
+      sessionId: this.sessionId,
+      ...rewardOptions,
+      stageEndedAtMs: endedAtMs,
+      brushingEndedAtMs: this.brushingEndedAtMs || endedAtMs,
+      eraseId: this.brushEraseId,
+    };
+    const screen = this.container;
+    this.paying = true;
+    const finish = (outcome: ReturnType<typeof settleBrush>) => {
+      if (this.sessionId !== brush.sessionId || this.container !== screen) return;
+      this.paying = false;
+      if (!outcome && this.saveSys.currentEraseId() !== this.brushEraseId) {
+        this.abandonErasedBrush();
+        return;
+      }
+      this.letGoOfBrushLock();
+      this.rewardResult = outcome
+        ? {
+            ...outcome,
+            multiplier: brushAlongMultiplier(withFlossBonus, brushAlongRinseCredit(rewardOptions)),
+          }
+        : null;
 
-    // Saved all the same, but silent from a hidden page (the safety finish can run in a background
-    // tab): no chime or "Done" from nowhere.
-    const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
-    if (!hidden) this.callbacks.onPlayCue('complete');
-    if (!hidden && !exiting) {
-      this.callbacks.onHapticCue?.('done');
-      this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
-    }
-    this.view = 'summary';
-    if (!exiting) this.render();
+      // Saved all the same, but silent from a hidden page (the safety finish can run in a background
+      // tab): no chime or "Done" from nowhere.
+      const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+      if (!hidden) this.callbacks.onPlayCue('complete');
+      if (!hidden && !exiting) {
+        this.callbacks.onHapticCue?.('done');
+        this.voice.speak(BrushCoachCopy.spokenStageWord('done', this.lang));
+      }
+      this.view = 'summary';
+      if (!exiting) this.render();
+      onExit?.();
+    };
+    void withSaveWrite(() => finish(settleBrush(this.saveSys, this.bus, brush, nowMs)), () => finish(null));
   }
 
   /**
@@ -976,7 +998,7 @@ export class BrushAlongOverlay implements OverlayView {
    * next start (`recoverPendingBrush`). Mid-brush only after BrushCheckpoint.minBrushedSec.
    */
   checkpointNow(): void {
-    if (this.view !== 'running' || this.flossOnly) return;
+    if (this.paying || this.view !== 'running' || this.flossOnly) return;
     if (this.brushingIsOver()) this.storePendingBrush();
     else this.checkpointBrushing(true);
   }

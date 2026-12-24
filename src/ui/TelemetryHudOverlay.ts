@@ -162,6 +162,25 @@ interface WorldCallout {
 
 const MAX_CALLOUTS = 10;
 
+/** Missing pointer-up events must never leave a thumb or a floss ring engaged. */
+export function bindStageFocus(
+  page: EventTarget & { readonly visibilityState: string },
+  host: EventTarget,
+  hud: Pick<TelemetryHudOverlay, 'isPaused' | 'setPaused' | 'releaseHeldControls'>,
+): () => void {
+  const leave = () => {
+    if (hud.isPaused()) hud.releaseHeldControls();
+    else hud.setPaused(true);
+  };
+  const visibility = () => { if (page.visibilityState === 'hidden') leave(); };
+  page.addEventListener('visibilitychange', visibility);
+  host.addEventListener('blur', leave);
+  return () => {
+    page.removeEventListener('visibilitychange', visibility);
+    host.removeEventListener('blur', leave);
+  };
+}
+
 export class TelemetryHudOverlay implements OverlayView {
   private disposers = new DisposerBag();
   private container: HTMLElement | null = null;
@@ -273,18 +292,6 @@ export class TelemetryHudOverlay implements OverlayView {
     if (!pauseKeyToggles(e, e.target, this.paused, this.input.keyAction(e.code))) return;
     if (e.code === 'Escape') e.preventDefault();
     this.setPaused(!this.paused);
-  };
-  private visibilityHandler = (): void => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-      // A hidden page may never be told that a finger lifted (already paused or not).
-      this.releaseHeldControls();
-      if (!this.paused) this.setPaused(true);
-    }
-  };
-  /** Alt-tab or clicking another window: pause so timers and hazards never run unattended. */
-  private blurHandler = (): void => {
-    this.releaseHeldControls();
-    if (!this.paused) this.setPaused(true);
   };
   /**
    * A mouse click leaves keyboard focus on the HUD button, so the next Space press would press that
@@ -767,8 +774,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.buildPauseSheet();
     window.addEventListener('keydown', this.keyHandler);
     window.addEventListener('resize', this.resizeHandler);
-    document.addEventListener('visibilitychange', this.visibilityHandler);
-    window.addEventListener('blur', this.blurHandler);
+    this.disposers.add(bindStageFocus(document, window, this));
     this.container.addEventListener('click', this.clickFocusHandler);
 
     // Callout layer sits above the canvas but outside the flex HUD flow
@@ -2215,8 +2221,6 @@ export class TelemetryHudOverlay implements OverlayView {
     this.releaseHeldControls();
     window.removeEventListener('keydown', this.keyHandler);
     window.removeEventListener('resize', this.resizeHandler);
-    document.removeEventListener('visibilitychange', this.visibilityHandler);
-    window.removeEventListener('blur', this.blurHandler);
     if (this.paused) this.audio?.setPaused(false);
     this.disposers.disposeAll();
     this.calloutLayer?.remove();

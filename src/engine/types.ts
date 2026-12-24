@@ -256,6 +256,8 @@ export interface MouthLifeSaveV2 {
   // import. Each is absent until it has a value, so a save without them is byte-for-byte as before.
   /** The answers given to watch brushes, by session id, in the order they were given (newest last). */
   localWatchAnswers?: LocalWatchAnswer[];
+  /** Recent phone payments stored atomically with their rewards, local to this erase lineage. */
+  localPaidBrushIds?: string[];
   /** The Erase Save this save descends from; absent = root (never erased by this version). */
   localEraseId?: string;
   /** The erase ids this save's lineage replaced, newest last (at most 16). */

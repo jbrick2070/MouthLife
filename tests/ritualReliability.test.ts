@@ -8,7 +8,7 @@ import { GamepadInput, type GamepadLike } from '../src/engine/GamepadInput';
 import { InputManager, readGamepads } from '../src/engine/InputManager';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
-import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
+import { bindStageFocus, TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
 
 afterEach(() => {
@@ -560,6 +560,38 @@ describe('continuous controller input at Pause and controller handoff', () => {
       sample: () => input.sampleSessionCommand(camera, { x: 0, z: 0 }, 0, false, 1 / 60),
     };
   }
+
+  it.each(['blur', 'visibilitychange'])('releases held touch and pauses on %s without reviving controls on resume', (reason) => {
+    const { hud, input, sample } = stage();
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    const host = new EventTarget();
+    const order: string[] = [];
+    Object.assign(hud, {
+      releaseThumbPad: () => order.push('thumb'),
+      releaseFlossRing: () => order.push('floss'),
+    });
+    const release = input.releaseAllInput.bind(input);
+    vi.spyOn(input, 'releaseAllInput').mockImplementation(() => { order.push('input'); release(); });
+    const unbind = bindStageFocus(page, host, hud);
+    input.setVirtualMove(1, 0, true);
+    input.setVirtualScrubHeld(true);
+    page.dispatchEvent(new Event('visibilitychange'));
+    expect(hud.isPaused()).toBe(false);
+    expect(sample()).toMatchObject({ moveX: 1, scrubHeld: true });
+    page.visibilityState = 'hidden';
+    const loseFocus = () => (reason === 'blur' ? host : page).dispatchEvent(new Event(reason));
+    loseFocus();
+    expect(hud.isPaused()).toBe(true);
+    expect(order).toEqual(['thumb', 'floss', 'input']);
+    loseFocus();
+    expect(order.slice(3)).toEqual(['thumb', 'floss']);
+    hud.setPaused(false);
+    expect(sample()).toMatchObject(neutral);
+    unbind();
+    loseFocus();
+    expect(hud.isPaused()).toBe(false);
+    expect(order).toHaveLength(5);
+  });
 
   it('clears input synchronously and leaves fresh virtual controls available', () => {
     const { input, hud, poll, sample } = stage();

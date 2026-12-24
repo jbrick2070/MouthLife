@@ -1,3 +1,4 @@
+import { withSaveWrite } from '../engine/persistence/saveWrite';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
@@ -519,7 +520,13 @@ export class CosmicIntroOverlay implements OverlayView {
         .catch(() => txt?.focus());
     });
     sheet.querySelector('#btn-restore-apply')?.addEventListener('click', () => {
-      const problem = this.callbacks.restoreSyncCode?.(txt?.value.trim() ?? '') ?? null;
+      const code = txt?.value.trim() ?? '';
+      void withSaveWrite(() => {
+        if (!sheet.isConnected) return;
+        showResult(this.callbacks.restoreSyncCode?.(code) ?? null);
+      }, () => showResult('Could not save the imported progress on this device.'));
+    });
+    const showResult = (problem: string | null) => {
       if (problem === null) return; // imported: the game has moved on to Home
       if (status) {
         // two text runs, so each one is translated
@@ -530,7 +537,7 @@ export class CosmicIntroOverlay implements OverlayView {
         status.replaceChildren(what, ' ', kept);
       }
       txt?.focus();
-    });
+    };
     if (modality === 'controller' && close) this.focusFromController(close);
     else txt?.focus();
   }
