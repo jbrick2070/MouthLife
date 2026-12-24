@@ -204,7 +204,7 @@ export class BrushAlongOverlay implements OverlayView {
   /** The erase lineage this brush mounted on (never read lazily from a replaced save). */
   private brushEraseId = ROOT_ERASE_ID;
   private abandonedByErase = false;
-  /** Wall-clock seconds of the last note written mid-brush (`BrushCheckpoint.isDue`); null until the first. */
+  /** Wall-clock seconds of the last checkpoint attempt (`BrushCheckpoint.isDue`); null until the first. */
   private lastCheckpointWallSec: number | null = null;
   /** Seconds brushed and when brushing ended, kept once brushing is over (time ran out, or "Floss ›"). */
   private brushedSec = 0;
@@ -213,6 +213,7 @@ export class BrushAlongOverlay implements OverlayView {
   private pausedAtMs: number | null = null;
   /** Lets go of the `mouthlife-brush` lock this tab holds while its brush is unpaid. */
   private releaseBrushLock: (() => void) | null = null;
+  private canWriteBrushNote = false;
 
   private lastAnnouncedQuadrant = -1;
   private lastAnnouncedSurface = -1;
@@ -363,10 +364,7 @@ export class BrushAlongOverlay implements OverlayView {
     this.disarmSkipToFloss();
     this.lastStageEndedAtMs = 0;
     this.stageWaitSinceMs = 0;
-    // A new brush. This tab holds the brush lock until the brush is paid or left, so another tab
-    // never pays its note meanwhile. An older note is not cleared here (the native app can, having
-    // one process): it may be another tab's brush still running, or one waiting to be paid at the
-    // next start, and this brush's own first note replaces it once 20 s are brushed.
+    // A new brush. Never clear a previous brush's note on mount.
     this.abandonedByErase = false;
     this.sessionId = newBrushSessionId();
     this.brushEraseId = this.saveSys.currentEraseId();
@@ -375,8 +373,6 @@ export class BrushAlongOverlay implements OverlayView {
     this.brushingEndedAtMs = 0;
     this.pausedAtMs = null;
     this.letGoOfBrushLock();
-    // A floss on its own has no brush to pay, so it holds no lock either.
-    if (!this.flossOnly) this.releaseBrushLock = holdBrushLock();
     this.lastAnnouncedQuadrant = -1;
     this.lastAnnouncedSurface = -1;
     this.announcedFlossLowerHalf = false;
@@ -398,6 +394,11 @@ export class BrushAlongOverlay implements OverlayView {
     if (this.flossOnly) {
       diary.flossOnlyStarted();
     } else {
+      this.releaseBrushLock = holdBrushLock(() => {
+        this.canWriteBrushNote = true;
+        // The lock may arrive after we have already reached a waiting card or paused.
+        this.checkpointNow();
+      });
       diary.brushStarted();
       this.callbacks.onActiveQuadrantChanged(0);
     }
@@ -695,7 +696,7 @@ export class BrushAlongOverlay implements OverlayView {
   /**
    * The safety finish: a waiting card up for BRUSH_ALONG_STAGE_WAIT_SEC (wall clock, so time with the
    * page hidden counts) finishes the brush with what was done; the stage never started earns
-   * nothing. Checked every second, when the page comes back into view, and as the card goes up.
+   * nothing. Check on taps too, since the browser can delay the timer.
    */
   private checkStageWait(nowMs = Date.now()): boolean {
     if (this.stageWait === null || this.view !== 'running') return false;
@@ -721,7 +722,7 @@ export class BrushAlongOverlay implements OverlayView {
 
   /** "Start Flossing": floss from 0:00, with the same chime and spoken word as always. */
   private startFloss(): void {
-    if (this.stageWait !== 'floss') return;
+    if (this.stageWait !== 'floss' || this.checkStageWait()) return;
     if (this.abandonIfErased()) return;
     this.stopStageWait();
     this.enterFlossBonus();
@@ -730,8 +731,6 @@ export class BrushAlongOverlay implements OverlayView {
   /** "Start Rinse": the fluoride rinse from 0:00. */
   private startRinse(): void {
     if (this.stageWait !== 'rinse') return;
-    if (this.abandonIfErased()) return;
-    this.stopStageWait();
     this.enterMouthwashBonus(this.completedFloss);
   }
 
@@ -741,6 +740,7 @@ export class BrushAlongOverlay implements OverlayView {
    * floss counted if it was done.
    */
   private skipStageWait(): void {
+    if (this.checkStageWait()) return;
     if (this.stageWait === 'floss') {
       this.includeRinse = readIncludeRinse();
       if (this.includeRinse) {
@@ -818,8 +818,22 @@ export class BrushAlongOverlay implements OverlayView {
   }
 
   private enterMouthwashBonus(completedFloss: boolean): void {
-    this.stopStageWait();
+    if (this.view !== 'running' || this.checkStageWait()) return;
+    // The rinse button during floss marks floss done now. Starting from a waiting card
+    // keeps the end already recorded there, even if midnight passed while waiting.
+    if (this.stageWait !== 'rinse') {
+      if (this.stageWait !== null || this.clock.getPacerStage() !== 'flossBonus') return;
+      this.lastStageEndedAtMs = this.pausedStageEndMs() ?? Date.now() - this.clock.getPacerOverflowSec() * 1000;
+    }
     this.completedFloss = completedFloss;
+    this.includeRinse = readIncludeRinse();
+    this.storePendingBrush();
+    if (this.view !== 'running') return;
+    if (!this.includeRinse) {
+      this.completeSession(completedFloss, false);
+      return;
+    }
+    this.stopStageWait();
     this.lastAnnouncedMouthwashStep = 0;
     this.lastPipKey = '';
     this.slosh.resetMouthwashSession();
@@ -980,8 +994,8 @@ export class BrushAlongOverlay implements OverlayView {
     if (!BrushCheckpoint.isWorthKeeping(brushedSec)) return;
     const nowMs = Date.now();
     if (!force && !BrushCheckpoint.isDue(this.lastCheckpointWallSec, nowMs / 1000)) return;
-    if (this.abandonIfErased()) return;
     this.lastCheckpointWallSec = nowMs / 1000;
+    if (this.abandonIfErased() || !this.canWriteBrushNote) return;
     const endedAtMs = this.pausedStageEndMs() ?? nowMs;
     writePendingBrush({
       sessionId: this.sessionId,
@@ -999,7 +1013,7 @@ export class BrushAlongOverlay implements OverlayView {
   private storePendingBrush(): void {
     // A floss on its own, or a brush already ended/abandoned, has no brush to pay.
     if (this.view !== 'running' || this.flossOnly) return;
-    if (this.abandonIfErased()) return;
+    if (this.abandonIfErased() || !this.canWriteBrushNote) return;
     writePendingBrush({
       sessionId: this.sessionId,
       brushedSec: this.brushedSec,
@@ -1038,6 +1052,7 @@ export class BrushAlongOverlay implements OverlayView {
 
   /** The brush was paid or left: another tab's next start may pay a note again. */
   private letGoOfBrushLock(): void {
+    this.canWriteBrushNote = false;
     this.releaseBrushLock?.();
     this.releaseBrushLock = null;
   }

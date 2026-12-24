@@ -36,6 +36,18 @@ public enum BrushCheckpoint {
         return nowClockSec < last || nowClockSec - last >= intervalSec
     }
 
+    /// A direct jump to rinse ends floss at the tap (or at Pause). A Start card already
+    /// recorded the last stage that ran, even if floss was skipped and midnight has passed.
+    /// Ignore a late tap from another stage.
+    public static func endBeforeRinse(
+        stage: PacerStage, awaiting: PacerStage?, previousEnd: Date?,
+        pausedAt: Date?, now: Date, overflowSec: Double
+    ) -> Date? {
+        if awaiting == .mouthwashBonus { return previousEnd }
+        guard awaiting == nil, stage == .flossBonus else { return nil }
+        return pausedAt ?? BrushEndTime.endedAt(now: now, overflowSec: overflowSec)
+    }
+
     /// The rule of a finished brushing stage: within the grace of the whole 2 minutes.
     public static func countsAsFull(brushedSec: Double) -> Bool {
         brushedSec >= GameConfig.brushAlongTotalSec - GameConfig.brushAlongFullBrushGraceSec

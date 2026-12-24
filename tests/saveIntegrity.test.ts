@@ -854,3 +854,33 @@ describe('Sync Code counters and upgrade slots (agy review BUG-15, 29 November)'
     expect(merged.equippedUpgrades.brush).toBeNull();
   });
 });
+
+describe('a primary read failure is not an empty slot', () => {
+  it.each([1, 2])('protects existing progress after %i failed reads', (failures) => {
+    const data = new SharedStorage();
+    const first = new SaveSystem(new EventBus(), data);
+    first.load(T0).totalBrushStamps = 19;
+    first.save(first.getSave(), T0 + 1);
+    const bytes = data.getItem(SAVE_STORAGE_KEY);
+    const get = data.getItem.bind(data);
+    let left = failures;
+    data.getItem = (key) => {
+      if (key === SAVE_STORAGE_KEY && left-- > 0) throw new Error('read unavailable');
+      return get(key);
+    };
+    const next = new SaveSystem(new EventBus(), data);
+    next.load(T0 + 2);
+    if (failures === 1) {
+      expect(next.getSave().totalBrushStamps).toBe(19);
+    } else {
+      expect(next.getLoadOutcome()).toBe('unavailable');
+      expect(next.isPersistenceSuspended()).toBe(true);
+      next.save(next.getSave(), T0 + 3);
+      next.flushIfChanged(T0 + 4);
+      expect(() => next.importSyncCode(next.exportSyncCode())).toThrow();
+    }
+    expect(get(SAVE_STORAGE_KEY)).toBe(bytes);
+    expect(next.load(T0 + 5).totalBrushStamps).toBe(19);
+    expect(next.isPersistenceSuspended()).toBe(false);
+  });
+});

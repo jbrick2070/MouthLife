@@ -149,10 +149,10 @@ class WatchSession {
         private set
     var ack: WatchBrushAck? = null
         private set
+    private data class ResumeOffer(val ritual: WatchRitual, val deadline: Double)
+    private var resumeOffer: ResumeOffer? = null
     /** A ritual the app was closed in, offered for 30 minutes (a copy, as [engine]). */
-    var resumable: WatchRitual? = null
-        get() = field?.copy()
-        private set
+    val resumable: WatchRitual? get() = resumeOffer?.ritual?.copy()
     var outbox: List<WatchBrushRecord> = emptyList()
         private set(value) {
             field = java.util.Collections.unmodifiableList(value.toList())
@@ -257,7 +257,7 @@ class WatchSession {
 
     private fun start(sessionId: String, now: Double): List<WatchSessionEffect> {
         ack = null
-        resumable = null
+        resumeOffer = null
         engine = WatchRitual.create(sessionId, now, settings.includeRinse, settings.rinseSec)
         val cue = WatchCue.StageStart(WatchRitualStage.BRUSHING)
         return listOf(
@@ -266,20 +266,26 @@ class WatchSession {
         ) + speech(cue) + WatchSessionEffect.Run
     }
 
+    // Recheck the saved deadline on load, on return and at the tap. A Start card also has its
+    // own shorter wait. Keep the finished stages of an interrupted floss or rinse at the pause.
+    private fun takeExpiredCheckpoint(now: Double): WatchRitual? {
+        val offer = resumeOffer ?: return null
+        val r = offer.ritual
+        if (r.expireWaitIfStale(now) == null && now < offer.deadline) return null
+        resumeOffer = null
+        if (r.stage == WatchRitualStage.FLOSS || r.stage == WatchRitualStage.RINSE) r.end(now)
+        return r
+    }
+
     private fun resume(now: Double): List<WatchSessionEffect> {
-        val r = resumable?.copy() ?: return emptyList()
-        resumable = null
+        takeExpiredCheckpoint(now)?.let { expired ->
+            val record = expired.record ?: return listOf(WatchSessionEffect.ClearCheckpoint)
+            engine = expired
+            return keep(record, now) + WatchSessionEffect.Reveal
+        }
+        val r = resumable ?: return emptyList()
+        resumeOffer = null
         if (r.awaitingStart) {
-            // a brush kept on a Start card comes back to that card, or is finished and sent if the
-            // card has been up too long
-            if (r.expireWaitIfStale(now) != null) {
-                val record = r.record
-                if (record != null) {
-                    val fx = keep(record, now)
-                    engine = r
-                    return fx + WatchSessionEffect.Reveal
-                }
-            }
             engine = r
             return listOf(WatchSessionEffect.Show)
         }
@@ -382,15 +388,9 @@ class WatchSession {
                 fx += handleCue(cue, now)
             }
         }
-        // also one waiting to be resumed after a relaunch: sent, not offered again
-        resumable?.copy()?.let { r ->
-            if (r.expireWaitIfStale(now) != null) {
-                val record = r.record
-                if (record != null) {
-                    resumable = null
-                    fx += keep(record, now)
-                }
-            }
+        takeExpiredCheckpoint(now)?.let { expired ->
+            val record = expired.record
+            if (record != null) fx += keep(record, now) else fx += WatchSessionEffect.ClearCheckpoint
         }
         fx += WatchSessionEffect.FlushOutbox
         return fx
@@ -433,37 +433,18 @@ class WatchSession {
             outbox = o
             trimOutbox(now)
         }
+        resumeOffer = null
         val r = checkpoint?.copy() ?: return emptyList()
-        val since = if (savedAt != null) now - savedAt else now - r.startedAt
-        val alreadyFinished = outbox.any { it.sessionId == r.sessionId }
-        // a brush left on a Start card too long is finished and sent, not dropped
-        if (!alreadyFinished && r.expireWaitIfStale(now) != null) {
-            val record = r.record
-            if (record != null) {
-                outbox = outbox + record
-                trimOutbox(now)
-                return listOf(WatchSessionEffect.SaveOutbox(clearCheckpoint = true))
-            }
+        if (r.stage == WatchRitualStage.DONE || outbox.any { it.sessionId == r.sessionId }) {
+            return listOf(WatchSessionEffect.ClearCheckpoint)
         }
-        if (r.stage != WatchRitualStage.DONE && since < WatchTimings.RESUME_WINDOW_SEC && !alreadyFinished) {
-            // paused when the app last saved it (it was stopped then), not now
-            r.setPaused(true, savedAt ?: now)
-            resumable = r
-            return emptyList()
-        }
-        // too old to resume, but the brushing itself was over: floss or rinse was cut short. It is
-        // finished and sent as it stood when last saved, not dropped
-        if (!alreadyFinished && (r.stage == WatchRitualStage.FLOSS || r.stage == WatchRitualStage.RINSE)) {
-            r.setPaused(true, savedAt ?: r.brushingEndedAt ?: now)
-            r.end(now)
-            val record = r.record
-            if (record != null) {
-                outbox = outbox + record
-                trimOutbox(now)
-                return listOf(WatchSessionEffect.SaveOutbox(clearCheckpoint = true))
-            }
-        }
-        return listOf(WatchSessionEffect.ClearCheckpoint)
+        r.setPaused(true, savedAt ?: r.brushingEndedAt ?: now)
+        resumeOffer = ResumeOffer(r, (savedAt ?: r.startedAt) + WatchTimings.RESUME_WINDOW_SEC)
+        val expired = takeExpiredCheckpoint(now) ?: return emptyList()
+        val record = expired.record ?: return listOf(WatchSessionEffect.ClearCheckpoint)
+        outbox = outbox + record
+        trimOutbox(now)
+        return listOf(WatchSessionEffect.SaveOutbox(clearCheckpoint = true))
     }
 
     // ---- Shared steps

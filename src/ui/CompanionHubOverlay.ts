@@ -163,6 +163,7 @@ export const ERASE_SETTLE_MS = 600;
 export class EraseSaveSteps {
   private armed = false;
   private settleUntilMs = 0;
+  private expiresAtMs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
@@ -188,6 +189,8 @@ export class EraseSaveSteps {
 
   /** A tap on the button. */
   tap(): void {
+    // A suspended tab may receive the tap before the expiry timer runs.
+    if (this.armed && Date.now() >= this.expiresAtMs) this.putBack();
     if (!this.armed) {
       this.hooks.askGrownUp(() => this.arm());
       return;
@@ -214,7 +217,9 @@ export class EraseSaveSteps {
   private arm(): void {
     if (this.timer !== null) clearTimeout(this.timer);
     this.armed = true;
-    this.settleUntilMs = Date.now() + ERASE_SETTLE_MS;
+    const now = Date.now();
+    this.expiresAtMs = now + ERASE_CONFIRM_MS;
+    this.settleUntilMs = now + ERASE_SETTLE_MS;
     this.timer = setTimeout(() => this.putBack(), ERASE_CONFIRM_MS);
     this.hooks.onLabelChanged();
   }

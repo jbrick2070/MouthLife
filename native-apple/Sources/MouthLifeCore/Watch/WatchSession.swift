@@ -114,7 +114,12 @@ public struct WatchSession: Equatable, Sendable {
     /// Whether the MouthLife phone app is on the paired phone (if not, brushes stay on the watch).
     public private(set) var companionInstalled = false
     public private(set) var ack: WatchBrushAck?
-    public private(set) var resumable: WatchRitual?
+    private struct ResumeOffer: Equatable, Sendable {
+        let ritual: WatchRitual
+        let deadline: Date
+    }
+    private var resumeOffer: ResumeOffer?
+    public var resumable: WatchRitual? { resumeOffer?.ritual }
     public private(set) var outbox: [WatchBrushRecord] = []
     public private(set) var showControls = false
     public private(set) var armed: WatchArm?
@@ -208,25 +213,33 @@ public struct WatchSession: Equatable, Sendable {
 
     private mutating func start(sessionId: UUID, now: Date) -> [WatchSessionEffect] {
         ack = nil
-        resumable = nil
+        resumeOffer = nil
         engine = WatchRitual(sessionId: sessionId, startedAt: now, includeRinse: settings.includeRinse, rinseSec: settings.rinseSec)
         let cue = WatchCue.stageStart(.brushing)
         return [.note("start"), .clearCheckpoint, .show, .haptic(Self.haptic(for: cue))] + speech(for: cue) + [.run]
     }
 
+    /// The same deadline applies on load, on return and at the tap. A Start card also has its
+    /// own shorter wait. Keep the finished stages of an interrupted floss or rinse at the pause.
+    private mutating func takeExpiredCheckpoint(now: Date) -> WatchRitual? {
+        guard let offer = resumeOffer else { return nil }
+        var r = offer.ritual
+        guard r.expireWaitIfStale(now: now) != nil || now >= offer.deadline else { return nil }
+        resumeOffer = nil
+        if r.stage == .floss || r.stage == .rinse { _ = r.end(now: now) }
+        return r
+    }
+
     private mutating func resume(now: Date) -> [WatchSessionEffect] {
+        if let expired = takeExpiredCheckpoint(now: now) {
+            guard let record = expired.record else { return [.clearCheckpoint] }
+            // Show the phone's answer when it comes. A finished ritual starts no clock.
+            engine = expired
+            return keep(record, now: now) + [.reveal]
+        }
         guard var r = resumable else { return [] }
-        resumable = nil
+        resumeOffer = nil
         if r.awaitingStart {
-            // a brush kept on a Start card comes back to that card (nothing runs until Start), or
-            // is finished and sent if the card has been up too long
-            if r.expireWaitIfStale(now: now) != nil, let record = r.record {
-                let fx = keep(record, now: now)
-                // the engine too, so the phone's answer (the reward) is shown when it comes,
-                // not "Saved on watch" (agy review BUG-16); a finished ritual starts no clock
-                engine = r
-                return fx + [.reveal]
-            }
             engine = r
             return [.show]
         }
@@ -325,10 +338,12 @@ public struct WatchSession: Equatable, Sendable {
             fx.append(.show)
             fx += handle(cue: cue, now: now)
         }
-        // also one waiting to be resumed after a relaunch: sent, not offered again
-        if var r = resumable, r.expireWaitIfStale(now: now) != nil, let record = r.record {
-            resumable = nil
-            fx += keep(record, now: now)
+        if let expired = takeExpiredCheckpoint(now: now) {
+            if let record = expired.record {
+                fx += keep(record, now: now)
+            } else {
+                fx.append(.clearCheckpoint)
+            }
         }
         fx.append(.flushOutbox)
         return fx
@@ -360,33 +375,19 @@ public struct WatchSession: Equatable, Sendable {
             outbox = o
             trimOutbox(now: now)
         }
+        resumeOffer = nil
         guard var r = checkpoint else { return [] }
-        let since = savedAt.map { now.timeIntervalSince1970 - $0 } ?? now.timeIntervalSince(r.startedAt)
-        let alreadyFinished = outbox.contains { $0.sessionId == r.sessionId.uuidString }
-        // a brush left on a Start card too long is finished and sent, not dropped
-        if !alreadyFinished, r.expireWaitIfStale(now: now) != nil, let record = r.record {
-            outbox.append(record)
-            trimOutbox(now: now)
-            return [.saveOutbox, .clearCheckpoint]
+        guard r.stage != .done, !outbox.contains(where: { $0.sessionId == r.sessionId.uuidString }) else {
+            return [.clearCheckpoint]
         }
-        if r.stage != .done && since < Self.resumeWindow && !alreadyFinished {
-            // paused when the app last saved it (it was stopped then), not now
-            _ = r.setPaused(true, now: savedAt.map { Date(timeIntervalSince1970: $0) } ?? now)
-            resumable = r
-            return []
-        }
-        // too old to resume, but the brushing itself was over: floss or rinse was cut short. It is
-        // finished and sent as it stood when last saved, not dropped
-        if !alreadyFinished, r.stage == .floss || r.stage == .rinse {
-            _ = r.setPaused(true, now: savedAt.map { Date(timeIntervalSince1970: $0) } ?? r.brushingEndedAt ?? now)
-            _ = r.end(now: now)
-            if let record = r.record {
-                outbox.append(record)
-                trimOutbox(now: now)
-                return [.saveOutbox, .clearCheckpoint]
-            }
-        }
-        return [.clearCheckpoint]
+        let saved = savedAt.map { Date(timeIntervalSince1970: $0) }
+        _ = r.setPaused(true, now: saved ?? r.brushingEndedAt ?? now)
+        resumeOffer = ResumeOffer(ritual: r, deadline: (saved ?? r.startedAt).addingTimeInterval(Self.resumeWindow))
+        guard let expired = takeExpiredCheckpoint(now: now) else { return [] }
+        guard let record = expired.record else { return [.clearCheckpoint] }
+        outbox.append(record)
+        trimOutbox(now: now)
+        return [.saveOutbox, .clearCheckpoint]
     }
 
     // MARK: - Shared steps

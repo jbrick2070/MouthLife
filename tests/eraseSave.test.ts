@@ -617,6 +617,15 @@ describe('Erase Save: the steps of the button', () => {
     expect(erased).toBe(1);
   });
 
+  it('restarts confirmation when a late tap beats the timer callback', () => {
+    steps.tap();
+    answerRight();
+    vi.setSystemTime(T0 + ERASE_CONFIRM_MS);
+    steps.tap();
+    expect(erased).toBe(0);
+    expect(question).not.toBeNull();
+  });
+
   it('goes back by itself after a few seconds without the second tap', () => {
     steps.tap();
     answerRight();

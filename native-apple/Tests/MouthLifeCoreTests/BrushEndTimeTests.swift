@@ -80,6 +80,35 @@ final class BrushEndTimeTests: XCTestCase {
         XCTAssertEqual(now.timeIntervalSince(brushingEnded), 10, accuracy: 1e-9)
     }
 
+    func testEnteringRinseDatesFlossBeforeChangingTheClockOrUnpausing() throws {
+        let brushed = at(2026, 11, 20, 23, 58)
+        let paused = at(2026, 11, 20, 23, 59)
+        let tap = at(2026, 11, 21, 0, 1)
+        func end(_ stage: PacerStage, awaiting: PacerStage? = nil, pause: Date? = nil, overrun: Double = 0) -> Date? {
+            BrushCheckpoint.endBeforeRinse(stage: stage, awaiting: awaiting, previousEnd: brushed,
+                                           pausedAt: pause, now: tap, overflowSec: overrun)
+        }
+        XCTAssertEqual(end(.flossBonus), tap)
+        XCTAssertEqual(end(.flossBonus, overrun: 2), tap.addingTimeInterval(-2))
+        XCTAssertEqual(end(.flossBonus, awaiting: .mouthwashBonus), brushed)
+        XCTAssertEqual(end(.brushing, awaiting: .mouthwashBonus), brushed) // skipped from the floss card
+        XCTAssertNil(end(.mouthwashBonus)) // duplicate tap
+        XCTAssertNil(end(.brushing, awaiting: .flossBonus))
+
+        let stageEnd = try XCTUnwrap(end(.flossBonus, pause: paused))
+        XCTAssertEqual(stageEnd, paused)
+        let system = SaveSystem(bus: EventBus(), storage: InMemorySaveStorage())
+        _ = system.load()
+        let payment = system.recordLocalBrushCompletion(
+            sessionId: "interrupted-rinse", withFlossBonus: true, withMouthwashBonus: false,
+            fullBrush: true, rinseStepOff: false, date: tap, rewardDay: BrushEndTime.rewardDay(endedAt: stageEnd, now: tap)
+        )
+        guard case .recorded(let outcome) = payment else { return XCTFail("Brush was not saved") }
+        XCTAssertEqual(outcome.dateKey, HabitBank.localDateKey(for: paused))
+        XCTAssertEqual(outcome.ionsAwarded, 75)
+        XCTAssertNil(system.getSave().dailySlotsByDate[HabitBank.localDateKey(for: tap)])
+    }
+
     // The same limits as a brush arriving late from the Apple Watch.
     func testHowFarBackABrushIsDatedFollowsTheWatchRule() {
         let now = at(2026, 11, 21, 6, 50)

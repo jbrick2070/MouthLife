@@ -468,6 +468,39 @@ describe('floss done: the rinse waits for its own tap', () => {
     expect(s.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 50, stampAwarded: true }]);
   });
 
+  it.each(['manual', 'waiting'])('respects rinse being turned off in another tab before %s entry', (path) => {
+    const s = brushScreen({ rinse: true });
+    s.frames(121);
+    s.tap('btn-pacer-start-floss');
+    s.frames(path === 'manual' ? 10 : 46);
+    s.setRinseStep(false);
+    s.tap(path === 'manual' ? 'btn-pacer-to-rinse' : 'btn-pacer-start-rinse');
+    expect(s.clock.isPacerActive()).toBe(false);
+    expect(s.paid).toEqual([{ withFlossBonus: true, withMouthwashBonus: false, ionsAwarded: 100, stampAwarded: true }]);
+  });
+
+  it('turning rinse off after skipping floss finishes with only the brush', () => {
+    const s = brushScreen({ rinse: true });
+    s.frames(121);
+    s.tap('btn-pacer-skip-wait');
+    s.setRinseStep(false);
+    s.tap('btn-pacer-start-rinse');
+    expect(s.clock.isPacerActive()).toBe(false);
+    expect(s.paid).toEqual([{ withFlossBonus: false, withMouthwashBonus: false, ionsAwarded: 50, stampAwarded: true }]);
+  });
+
+  it('turning rinse off on a waiting card still uses the cap on the day floss ended', () => {
+    const s = brushScreen({ rinse: true, start: new Date(2026, 10, 20, 23, 57, 0) });
+    s.saveSys.getSave().dailySlotsByDate['2026-11-20'] = { fullRewards: 2, tips: 0 };
+    s.frames(121);
+    s.tap('btn-pacer-start-floss');
+    s.frames(46);
+    s.cardUp(30); // after midnight
+    s.setRinseStep(false);
+    s.tap('btn-pacer-start-rinse');
+    expect(s.paid).toEqual([{ withFlossBonus: true, withMouthwashBonus: false, ionsAwarded: 5, stampAwarded: false }]);
+  });
+
   it('the Fluoride Rinse button during floss still starts the rinse at once', () => {
     const s = brushScreen({ rinse: true });
     s.frames(121);
@@ -515,6 +548,23 @@ describe('Skip on the floss card', () => {
 describe('the safety finish', () => {
   it('waits ten minutes', () => {
     expect(BRUSH_ALONG_STAGE_WAIT_SEC).toBe(600);
+  });
+
+  it.each(['start-floss', 'skip-wait', 'start-rinse'])('checks the deadline on %s even if the timer was delayed', (action) => {
+    const s = brushScreen({ rinse: true });
+    s.frames(121);
+    const flossed = action === 'start-rinse';
+    if (flossed) {
+      s.tap('btn-pacer-start-floss');
+      s.frames(46);
+    }
+    vi.setSystemTime(Date.now() + BRUSH_ALONG_STAGE_WAIT_SEC * 1000);
+    s.tap('btn-pacer-' + action);
+    expect(s.clock.isPacerActive()).toBe(false);
+    vi.advanceTimersByTime(1000);
+    expect(s.paid).toEqual([{
+      withFlossBonus: flossed, withMouthwashBonus: false, ionsAwarded: flossed ? 75 : 50, stampAwarded: true,
+    }]);
   });
 
   it('a floss card left up for ten minutes finishes with the brush alone', () => {

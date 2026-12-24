@@ -74,17 +74,25 @@ function memoryStorage() {
 
 /**
  * Web Locks as two tabs see them: the lock is free, or held (by the brush in this tab, or by
- * `heldElsewhere`, another tab). A request that would wait never gets the lock here.
+ * `heldElsewhere`, another tab). One waiting tab can take over when that other tab leaves.
  */
 class FakeLocks {
   held: string | null = null;
+  private grantWaiting?: () => void;
   readonly requests: Array<{ name: string; ifAvailable: boolean }> = [];
 
   request(name: string, options: { ifAvailable?: boolean }, callback: (lock: unknown) => unknown): Promise<unknown> {
     this.requests.push({ name, ifAvailable: options.ifAvailable ?? false });
     if (this.held !== null) {
-      return options.ifAvailable ? Promise.resolve(callback(null)) : new Promise(() => {});
+      if (options.ifAvailable) return Promise.resolve(callback(null));
+      return new Promise((resolve) => {
+        this.grantWaiting = () => resolve(this.grant(name, callback));
+      });
     }
+    return this.grant(name, callback);
+  }
+
+  private grant(name: string, callback: (lock: unknown) => unknown): Promise<unknown> {
     this.held = name;
     return Promise.resolve(callback({ name })).finally(() => {
       this.held = null;
@@ -93,6 +101,12 @@ class FakeLocks {
 
   heldElsewhere(): void {
     this.held = BRUSH_LOCK_NAME;
+  }
+
+  releaseElsewhere(): void {
+    this.held = null;
+    this.grantWaiting?.();
+    this.grantWaiting = undefined;
   }
 }
 
@@ -213,6 +227,7 @@ function device(options: { start?: Date; rinse?: boolean; locks?: FakeLocks } = 
     startBrush,
     screen: () => screen!,
     press,
+    toRinse: () => (screen as unknown as { enterMouthwashBonus(done: boolean): void }).enterMouthwashBonus(true),
     tapFloss: () => {
       press('tapSkipToFloss');
       press('tapSkipToFloss');
@@ -312,6 +327,40 @@ describe('the note of a brush not yet paid', () => {
     expect(onRinseCard.brushingEndedAtMs).toBe(onFlossCard.brushingEndedAtMs);
     // floss was started a second after the card went up, at 2:01, and ran its 45 s
     expect(Math.abs(onRinseCard.stageEndedAtMs - (start.getTime() + 166_000))).toBeLessThan(100);
+  });
+
+  it('going straight from floss to rinse preserves floss credit even without a pagehide', async () => {
+    const d = device({ rinse: true });
+    d.startBrush();
+    d.frames(121);
+    d.press('startFloss');
+    d.frames(12);
+    d.toRinse();
+    expect(d.clock.getPacerStage()).toBe('mouthwashBonus');
+    const next = new SaveSystem(new EventBus(), window.localStorage);
+    next.load();
+    expect(await recoverPendingBrush(next, new EventBus())).toMatchObject({ ionsAwarded: 75 });
+    expect(await recoverPendingBrush(next, new EventBus())).toBeNull();
+  });
+
+  it.each([false, true])('manual rinse keeps the actual floss end across midnight (paused=%s)', (paused) => {
+    const d = device({ rinse: true, start: new Date(2026, 10, 20, 23, 57, 55) });
+    d.startBrush();
+    d.frames(121);
+    const brushedAt = d.note()!.brushingEndedAtMs;
+    d.press('startFloss');
+    d.frames(12);
+    const flossEndedAt = Date.now();
+    if (paused) {
+      d.press('togglePause');
+      d.frames(30);
+    }
+    d.toRinse();
+    d.frames(3);
+    d.screen().checkpointNow();
+    expect(new Date(brushedAt).getDate()).toBe(20);
+    expect(new Date(flossEndedAt).getDate()).toBe(21);
+    expect(d.note()).toMatchObject({ flossDone: true, brushingEndedAtMs: brushedAt, stageEndedAtMs: flossEndedAt });
   });
 
   it('the early two-tap "Floss ›" keeps the brush whatever the seconds, read before floss starts', () => {
@@ -924,6 +973,52 @@ describe('the next start pays what the last visit left', () => {
     expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
     expect(d.paid).toEqual([]);
     expect(d.note()?.sessionId).toBe('other-tab');
+  });
+
+  it('a waiting tab protects the owner’s brush and checkpoints its own progress on handoff', () => {
+    const locks = new FakeLocks();
+    const d = device({ locks });
+    locks.heldElsewhere();
+    const owner = note('owner', { brushedSec: 120, fullBrush: true });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(owner));
+    d.startBrush();
+    d.frames(25);
+    expect(d.note()).toEqual(owner);
+    d.frames(96);
+    d.screen().checkpointNow();
+    expect(d.note()).toEqual(owner);
+    d.stored.delete(PENDING_BRUSH_KEY); // the other tab finished and was paid
+    locks.releaseElsewhere();
+    expect(d.note()).toMatchObject({ fullBrush: true, flossDone: false });
+    expect(d.note()?.sessionId).not.toBe(owner.sessionId);
+  });
+
+  it('a crashed lock holder’s note survives handoff until recovery', async () => {
+    const locks = new FakeLocks();
+    const d = device({ locks });
+    locks.heldElsewhere();
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('crashed-holder', { brushedSec: 120, fullBrush: true })));
+    d.startBrush();
+    d.frames(25);
+    locks.releaseElsewhere();
+    d.frames(10);
+    d.press('exitToHub');
+    await settle();
+    expect(d.note()?.sessionId).toBe('crashed-holder');
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ ionsAwarded: 50 });
+  });
+
+  it('a tab that left before its turn cannot write when the lock arrives', async () => {
+    const locks = new FakeLocks();
+    const d = device({ locks });
+    locks.heldElsewhere();
+    d.startBrush();
+    d.frames(25);
+    d.screen().dispose();
+    locks.releaseElsewhere();
+    await settle();
+    expect(d.note()).toBeNull();
+    expect(locks.held).toBeNull();
   });
 
   it('the brush running in a tab holds the lock until it is paid or left', async () => {

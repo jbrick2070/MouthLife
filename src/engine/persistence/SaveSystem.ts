@@ -662,7 +662,7 @@ export function readStoredSave(rawText: string, nowEpochMs = Date.now()): Stored
 }
 
 /** How `SaveSystem.load` found the stored save. */
-export type SaveLoadOutcome = 'new' | 'loaded' | 'unreadable' | 'newer-version';
+export type SaveLoadOutcome = 'new' | 'loaded' | 'unreadable' | 'newer-version' | 'unavailable';
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -688,7 +688,7 @@ export class SaveSystem {
   private lastSeenRaw: string | null = null;
   private lastSeenSave: MouthLifeSaveV2 | null = null;
   private generation = '';
-  /** True while the stored save came from a newer version: play continues, nothing is written. */
+  /** Play continues in memory while storage is unavailable or holds a newer save. */
   private persistenceSuspended = false;
   private outcome: SaveLoadOutcome = 'new';
   /** Whether the last fresh save (`resetToFreshSave`) reached storage. */
@@ -714,7 +714,23 @@ export class SaveSystem {
     };
   }
 
-  /** Storage can be missing or throw (private browsing, blocked site data): treat that as empty. */
+  // A read exception does not mean an empty slot. A transient failure gets one retry.
+  // If both fail, keep play in memory until a reload can establish the saved identity.
+  private readPrimary(): string | null | undefined {
+    try {
+      return this.getStorage().getItem(SAVE_STORAGE_KEY);
+    } catch {
+      try {
+        return this.getStorage().getItem(SAVE_STORAGE_KEY);
+      } catch {
+        this.persistenceSuspended = true;
+        this.outcome = 'unavailable';
+        return undefined;
+      }
+    }
+  }
+
+  /** Optional storage keys can be missing or throw (private browsing, blocked site data). */
   private readKey(key: string): string | null {
     try {
       return this.getStorage().getItem(key);
@@ -767,7 +783,14 @@ export class SaveSystem {
   load(nowEpochMs = Date.now()): MouthLifeSaveV2 {
     this.persistenceSuspended = false;
     this.generation = this.readKey(SAVE_GENERATION_KEY) ?? '';
-    const rawText = this.readKey(SAVE_STORAGE_KEY);
+    const rawText = this.readPrimary();
+    if (rawText === undefined) {
+      this.currentSave = createDefaultSave(nowEpochMs);
+      this.currentSave.localWatchCutoffUnknown = true;
+      this.lastSeenRaw = null;
+      this.lastSeenSave = null;
+      return this.currentSave;
+    }
     if (!rawText) {
       // Only a missing save starts a new one in storage (H02). It has not yet adopted the watch
       // journal's erase state (state table §3.2 rule 1): the start does that before anything settles.
@@ -819,7 +842,7 @@ export class SaveSystem {
     return this.outcome;
   }
 
-  /** True while nothing is written because the stored save came from a newer version. */
+  /** True while storage is unavailable or the stored save is from a newer version. */
   isPersistenceSuspended(): boolean {
     return this.persistenceSuspended;
   }
@@ -834,8 +857,8 @@ export class SaveSystem {
    */
   private absorbStoredSave(nowEpochMs: number): boolean {
     if (this.persistenceSuspended) return false;
-    const rawText = this.readKey(SAVE_STORAGE_KEY);
-    if (rawText === null || rawText === this.lastSeenRaw) return false;
+    const rawText = this.readPrimary();
+    if (rawText == null || rawText === this.lastSeenRaw) return false;
     const read = readStoredSave(rawText, nowEpochMs);
     if (read.kind !== 'ok') {
       // Found while this tab was open: a newer version's save names its lineage; damaged bytes
@@ -1412,6 +1435,9 @@ export class SaveSystem {
     const imported = decodeSaveFromText(code, nowEpochMs);
     // Merge into the newest stored save, not a stale copy in this tab (H01).
     this.absorbStoredSave(nowEpochMs);
+    if (this.persistenceSuspended && this.outcome === 'unavailable') {
+      throw new Error('Could not save the imported progress on this device.');
+    }
     // "Import & Merge" merges: nothing either device earned is lost (see mergeSaves).
     const merged = mergeSaves(this.currentSave, imported, preferImported);
     CompanionArchSim.reconcileOfflineElapsed(merged.companion, nowEpochMs);

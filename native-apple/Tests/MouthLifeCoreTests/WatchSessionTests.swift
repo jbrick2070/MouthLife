@@ -185,6 +185,59 @@ final class WatchSessionTests: XCTestCase {
         XCTAssertNil(late.resumable)
     }
 
+    func testResumeRechecksTheSavedDeadlineAfterLoadingJustInTime() {
+        var s = started()
+        let (saved, _) = tick(&s, 50, from: t0)
+        let deadline = saved.addingTimeInterval(WatchSession.resumeWindow)
+        var fresh = WatchSession()
+        _ = fresh.handle(.loaded(settings: nil, outbox: nil, checkpoint: s.engine, savedAt: saved.timeIntervalSince1970),
+                         now: deadline.addingTimeInterval(-1))
+        XCTAssertNotNil(fresh.resumable)
+        var early = fresh
+        XCTAssertTrue(early.handle(.resume, now: deadline.addingTimeInterval(-0.5)).contains(.run))
+        XCTAssertEqual(fresh.handle(.resume, now: deadline), [.clearCheckpoint])
+        XCTAssertNil(fresh.engine)
+        XCTAssertNil(fresh.resumable)
+        XCTAssertTrue(fresh.outbox.isEmpty)
+    }
+
+    func testResumeExpiryKeepsCompletedStagesAtTheCheckpointOrEarlierPause() throws {
+        var s = started(rinse: true)
+        let (brushed, _) = tick(&s, 120, from: t0)
+        _ = s.handle(.tapStart, now: brushed)
+        let (flossing, _) = tick(&s, 5, from: brushed)
+        let floss = try XCTUnwrap(s.engine)
+        let (flossed, _) = tick(&s, 40, from: flossing)
+        _ = s.handle(.tapStart, now: flossed)
+        let (paused, _) = tick(&s, 5, from: flossed)
+        _ = s.handle(.togglePause, now: paused)
+        let rinse = try XCTUnwrap(s.engine)
+
+        for (checkpoint, saved, expectedEnd) in [(floss, flossing, flossing), (rinse, paused.addingTimeInterval(2), paused)] {
+            let deadline = saved.addingTimeInterval(WatchSession.resumeWindow)
+            for event in [WatchSessionEvent.resume, .cameForward] {
+                var fresh = WatchSession()
+                _ = fresh.handle(.loaded(settings: nil, outbox: nil, checkpoint: checkpoint, savedAt: saved.timeIntervalSince1970),
+                                 now: deadline.addingTimeInterval(-1))
+                XCTAssertNotNil(fresh.resumable)
+                let fx = fresh.handle(event, now: deadline.addingTimeInterval(1))
+                XCTAssertNil(fresh.resumable)
+                XCTAssertFalse(fx.contains(.run))
+                XCTAssertTrue(fx.contains(.clearCheckpoint))
+                XCTAssertTrue(fx.contains(.saveOutbox))
+                XCTAssertTrue(fx.contains(.flushOutbox))
+                XCTAssertEqual(fresh.engine?.stage, event == .resume ? .done : nil)
+                _ = fresh.handle(.resume, now: deadline.addingTimeInterval(2))
+                XCTAssertEqual(fresh.outbox.count, 1)
+                let record = try XCTUnwrap(fresh.outbox.first)
+                XCTAssertEqual(record.completedAt, expectedEnd)
+                XCTAssertEqual(record.brushingEndedAt, brushed)
+                XCTAssertEqual(record.floss, checkpoint.stage == .rinse ? .timed : .skipped)
+                XCTAssertEqual(record.rinse, .skipped)
+            }
+        }
+    }
+
     func testAStaleStartCardOnLoadIsFinishedAndQueued() {
         var s = started()
         let (now, _) = tick(&s, 120, from: t0)

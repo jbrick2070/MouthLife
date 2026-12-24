@@ -122,12 +122,7 @@ export function writePendingBrush(note: PendingBrush): void {
 
 /** Clears the note; with `sessionId`, only if it is that brush's (another tab's stays). */
 export function clearPendingBrush(sessionId?: string): void {
-  if (sessionId !== undefined) {
-    const raw = readKey(PENDING_BRUSH_KEY);
-    if (raw === null) return;
-    const note = readPendingBrush();
-    if (note && note.sessionId !== sessionId) return;
-  }
+  if (sessionId !== undefined && readPendingBrush()?.sessionId !== sessionId) return;
   removeKey(PENDING_BRUSH_KEY);
 }
 
@@ -312,22 +307,34 @@ function brushLocks(): LockManagerLike | null {
 }
 
 /**
- * The running brush takes the lock (it waits, if another tab holds it) and keeps it until the
- * returned function is called: when the brush is paid or left. Closing or crashing the tab lets go.
+ * Brushing starts at once, but only the lock holder can use the shared note. If a previous
+ * holder crashed or couldn't save, keep its note for the next recovery. A tab that finishes
+ * while queued must not start writing when the lock eventually arrives.
  */
-export function holdBrushLock(): () => void {
+export function holdBrushLock(onReady: () => void = () => {}): () => void {
   const locks = brushLocks();
-  if (!locks) return () => {};
+  if (!locks) {
+    onReady();
+    return () => {};
+  }
+  let ready: (() => void) | null = onReady;
   let release: () => void = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
   });
   try {
-    void locks.request(BRUSH_LOCK_NAME, { mode: 'exclusive' }, () => held).catch(() => {});
+    void locks.request(BRUSH_LOCK_NAME, { mode: 'exclusive' }, (lock) => {
+      if (!lock || !ready || readPendingBrush()) return;
+      ready();
+      return held;
+    }).catch(() => {});
   } catch {
-    // No lock today: the brush runs all the same.
+    // The lock was refused. The timer still runs, without touching another tab's note.
   }
-  return release;
+  return () => {
+    ready = null;
+    release();
+  };
 }
 
 /** The note as a brush to pay: brushing and, if it was finished, floss; never the rinse. */

@@ -2346,9 +2346,17 @@ public final class AppCoordinator {
     public func enterMouthwashBonusNow(completedFloss: Bool = true) {
         // A button of the brush screen let go while that screen fades out must not act on Home.
         guard mode == .brushAlong else { return }
-        noteBrushingStageEnded()
-        pacerCompletedFlossStage = completedFloss
         let mwDur = mouthwashDurationStyle.durationSec
+        // A manual jump credits floss immediately. Save it before moving the clock or releasing
+        // Pause so a relaunch during rinse pays for the right stages on the right day.
+        guard let endedAt = BrushCheckpoint.endBeforeRinse(
+            stage: pacerStage, awaiting: pacerAwaitingStage, previousEnd: pacerStageEndedAt,
+            pausedAt: pausedStageEnd, now: Date(),
+            overflowSec: pacerClock.overflowSec(in: pacerStage, mouthwashDurationSec: mwDur)
+        ) else { return }
+        pacerStageEndedAt = endedAt
+        pacerCompletedFlossStage = completedFloss
+        storePendingBrush()
         pacerClock.enter(.mouthwashBonus, from: pacerStage, mouthwashDurationSec: mwDur)
         let passingThrough = pacerClock.overflowSec(in: .mouthwashBonus, mouthwashDurationSec: mwDur) > 0
         crumb(#"brush: rinse starts"#)

@@ -13,6 +13,7 @@ import org.mouthlife.plaque.wear.ritual.WatchRitual
 import org.mouthlife.plaque.wear.ritual.WatchRitualStage
 import org.mouthlife.plaque.wear.ritual.WatchSessionId
 import org.mouthlife.plaque.wear.ritual.WatchStageOutcome
+import org.mouthlife.plaque.wear.ritual.WatchTimings
 import org.mouthlife.plaque.wear.session.WatchArm
 import org.mouthlife.plaque.wear.session.WatchHaptic
 import org.mouthlife.plaque.wear.ui.FaceAction
@@ -373,6 +374,57 @@ class WatchRuntimeTest {
         assertEquals(50.0, r.stageElapsed, 1e-9)
         assertTrue(rig.runtime.clockRunning)
         assertTrue(rig.out.screenOn)
+    }
+
+    @Test
+    fun resumeRechecksTheSavedDeadlineAfterLoadingJustInTime() {
+        val clock = FakeClock()
+        val savedAt = clock.wall - WatchTimings.RESUME_WINDOW_SEC + 1
+        val saved = WatchRitual.create(WatchSessionId.new(), savedAt - 50, includeRinse = false)
+        saved.advance(50.0, savedAt)
+        val rig = Rig(StoredSession(checkpoint = saved, savedAt = savedAt), clock = clock)
+        assertTrue(rig.runtime.faceState().canResume)
+        clock.move(1.0)
+        rig.runtime.handle(FaceAction.RESUME)
+        assertFalse(rig.runtime.faceState().canResume)
+        assertFalse(rig.runtime.clockRunning)
+        assertNull(rig.runtime.engine)
+        assertNull(rig.store.checkpoint)
+        assertTrue(rig.runtime.outbox.isEmpty())
+    }
+
+    @Test
+    fun resumeExpiryKeepsCompletedStagesAtTheCheckpointOrEarlierPause() {
+        val brushed = 1_800_000_000.0
+        val floss = WatchRitual.create(WatchSessionId.new(), brushed - 120, includeRinse = true)
+        floss.advance(120.0, brushed)
+        floss.start()
+        floss.advance(5.0, brushed + 5)
+        val rinse = floss.copy()
+        rinse.advance(40.0, brushed + 45)
+        rinse.start()
+        rinse.advance(5.0, brushed + 50)
+        rinse.setPaused(true, brushed + 50)
+        for (saved in listOf(floss, rinse)) {
+            val savedAt = if (saved === floss) brushed + 5 else brushed + 52
+            for (tap in listOf(true, false)) {
+                val clock = FakeClock(wall = savedAt + WatchTimings.RESUME_WINDOW_SEC - 1)
+                val rig = Rig(StoredSession(checkpoint = saved, savedAt = savedAt), clock = clock)
+                assertTrue(rig.runtime.faceState().canResume)
+                clock.move(2.0)
+                if (tap) rig.runtime.handle(FaceAction.RESUME) else rig.runtime.cameForward()
+                assertFalse(rig.runtime.faceState().canResume)
+                assertFalse(rig.runtime.clockRunning)
+                assertNull(rig.store.checkpoint)
+                assertEquals(if (tap) WatchRitualStage.DONE else null, rig.runtime.engine?.stage)
+                rig.runtime.handle(FaceAction.RESUME)
+                val record = rig.store.outbox!!.single()
+                assertEquals(if (saved === floss) savedAt else brushed + 50, record.completedAt, 1e-9)
+                assertEquals(brushed, record.brushingEndedAt!!, 1e-9)
+                assertEquals(if (saved === floss) WatchStageOutcome.SKIPPED else WatchStageOutcome.TIMED, record.floss)
+                assertEquals(WatchStageOutcome.SKIPPED, record.rinse)
+            }
+        }
     }
 
     @Test
