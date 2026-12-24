@@ -686,6 +686,7 @@ export interface QuestTestHook {
     pinCount: number;
     globeDistanceM: number;
     hasRoomProps: boolean;
+    hasMarkerModels: boolean;
     minPinSpacingM: number;
     reach: ReachPref;
     sparkleLitCount: number;
@@ -7196,6 +7197,7 @@ if (TEST_HOOKS) {
         pinCount: homeWorld.pinCount,
         globeDistanceM: homeWorld.globeDistanceM,
         hasRoomProps: homeWorld.hasRoomProps,
+        hasMarkerModels: homeWorld.hasMarkerModels,
         minPinSpacingM: pinList.length >= 2 ? minPinDistanceM(pinList) : HOME_MIN_PIN_SPACING_M,
         reach: comfortPrefs.reach,
         sparkleLitCount: sparkleLit(questMolarFinishes(saves.getSave())).filter((c) => c.lit).length,

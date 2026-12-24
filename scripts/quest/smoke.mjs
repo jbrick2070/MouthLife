@@ -12963,9 +12963,10 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
     );
     const propsLoaded = await waitFor(
       page,
-      () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true,
+      // The marker models too: their pictures are part of the budget and of the memory baseline below.
+      () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true && window.__MOUTHLIFE_QUEST__.homeState.hasMarkerModels === true,
       null,
-      `${label}: Home Meshy room props loaded`,
+      `${label}: Home Meshy room props and marker models loaded`,
       12000,
     );
     await xrFrames(page, 6);
@@ -12985,7 +12986,7 @@ async function homeRound(browser, url, label, { injectIwer = false } = {}) {
         homeSnap.budget.triangles <= 250000 &&
         homeSnap.budget.programs <= 55,
       JSON.stringify({
-        home: { pinCount: homeSnap.home.pinCount, minPinSpacingM: homeSnap.home.minPinSpacingM, hasRoomProps: homeSnap.home.hasRoomProps },
+        home: { pinCount: homeSnap.home.pinCount, minPinSpacingM: homeSnap.home.minPinSpacingM, hasRoomProps: homeSnap.home.hasRoomProps, hasMarkerModels: homeSnap.home.hasMarkerModels },
         budget: homeSnap.budget,
         prewarmPrograms: homeSnap.programNames.length,
         ...(homeSnap.budget.programs > 55 ? { extraPrograms: homeSnap.programNames.slice(55) } : {}),

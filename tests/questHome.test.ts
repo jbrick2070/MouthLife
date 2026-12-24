@@ -24,7 +24,7 @@ import {
   sparkleLit,
   touchPin,
 } from '../src/quest/places/homeLayout';
-import { HomeWorld } from '../src/quest/places/HomeWorld';
+import { disposeHomePropTextures, HomeWorld } from '../src/quest/places/HomeWorld';
 import { startOverrideFromSearch } from '../src/quest/places/startPlace';
 import { TUNING } from '../src/quest/tuning';
 import * as THREE from 'three';
@@ -500,5 +500,212 @@ describe('Home: the globe that turns', () => {
     expect(lowest(at(places))).toBeLessThan(-0.9);
     cab.dispose();
     places.dispose();
+  });
+});
+
+describe('Home: the markers', () => {
+  const viewer = { x: 0, y: 1.45, z: 0, yaw: 0 };
+  const frame = { dt: 0.05, presenting: true, viewer, rays: [], selectPressed: false, handTips: [], stickX: 0, confirmPressed: false };
+
+  /** Serves the real files; `broken` names the ones that answer 404. */
+  function stubWeb(broken: () => readonly string[]) {
+    vi.stubGlobal('document', { createElement: makeStubCanvas });
+    vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720 });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close: () => undefined }));
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (broken().some((name) => url.includes(name))) return { ok: false, status: 404 };
+      const bytes = readFileSync(resolve(`.${url.split('?')[0]}`));
+      const data = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+      return { ok: true, arrayBuffer: async () => data, blob: async () => new Blob([data]) };
+    });
+  }
+
+  function makeHome(reduced = false) {
+    const paint = new CabPaint();
+    const state = { reduced };
+    const place = new PlaceSession({
+      gameplayScene: new THREE.Scene(),
+      rig: new THREE.Group(),
+      room: new THREE.Group(),
+      cabFrame: new THREE.Group(),
+      comfortOverlay: new THREE.Mesh(),
+      xrCamera: new THREE.PerspectiveCamera(),
+    });
+    const home = new HomeWorld({
+      place,
+      paint,
+      getSave: () => createDefaultSave(1_700_000_000_000),
+      getFinishes: () => ['pristine', 'empty', 'empty', 'empty', 'empty'],
+      getReach: () => 'normal',
+      isReducedMotion: () => state.reduced,
+      isPassthrough: () => false,
+      onTravel: () => undefined,
+      onOpenSettings: () => undefined,
+      onOpenResults: () => undefined,
+      onContinue: () => undefined,
+      pulseUiTap: () => undefined,
+    });
+    const find = <T extends THREE.Object3D = THREE.Mesh>(name: string): T => home.activeScene!.getObjectByName(name) as unknown as T;
+    const marker = (id: string) => find<THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial>>(`quest-home-pin-${id}`);
+    return { home, paint, state, find, marker };
+  }
+
+  const IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'];
+  const tris = (m: THREE.Mesh) => (m.geometry.index?.count ?? m.geometry.getAttribute('position').count) / 3;
+
+  function expectShaded(m: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial>) {
+    expect(m.material).toBeInstanceOf(THREE.MeshMatcapMaterial);
+    expect(m.material.vertexColors).toBe(true);
+    expect(m.material.map).not.toBeNull();
+    for (const name of ['position', 'normal', 'uv', 'color']) expect(m.geometry.getAttribute(name)).toBeDefined();
+  }
+
+  async function settled(home: HomeWorld, done: () => boolean) {
+    await vi.waitFor(() => expect(done()).toBe(true));
+    home.step(frame);
+  }
+
+  async function withWeb(broken: string[], run: () => Promise<void>) {
+    disposeHomePropTextures();
+    stubWeb(() => broken);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await run();
+    } finally {
+      disposeHomePropTextures();
+      warn.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('leaves no flat-colour marker, before or after the models arrive', async () => {
+    await withWeb([], async () => {
+      const { home, find, marker } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      const noFlatOnTheGlobe = () =>
+        find<THREE.Group>('quest-home-globe').traverse((node) => {
+          expect(node).not.toBeInstanceOf(THREE.InstancedMesh);
+          const m = (node as THREE.Mesh).material;
+          if (m instanceof THREE.MeshBasicMaterial) expect(m.map).not.toBeNull();
+        });
+      noFlatOnTheGlobe();
+      for (const id of IDS) expectShaded(marker(id));
+      expect(tris(marker('world_5'))).toBe(12);
+      expect(tris(marker('pulp_rescue'))).toBe(8);
+      await settled(home, () => home.hasMarkerModels);
+      for (const id of IDS) expectShaded(marker(id));
+      noFlatOnTheGlobe();
+      expect(tris(marker('world_5'))).toBe(2500);
+      expect(tris(marker('pulp_rescue'))).toBe(3000);
+      const size = (id: string) => {
+        marker(id).geometry.computeBoundingBox();
+        return marker(id).geometry.boundingBox!.getSize(new THREE.Vector3());
+      };
+      const station = size('world_5');
+      expect(Math.max(station.x, station.y, station.z)).toBeCloseTo(0.1, 5);
+      expect(size('pulp_rescue').y).toBeCloseTo(0.08, 5);
+      for (const id of IDS.slice(4)) expect(marker(id).geometry.boundingBox!.getCenter(new THREE.Vector3()).length()).toBeLessThan(1e-6);
+      home.exit();
+    });
+  });
+
+  it.each([
+    ['vr_home_lamp', [2500, 3000], false],
+    ['vr_home_station', [12, 3000], true],
+    ['vr_home_rescue', [2500, 8], true],
+  ] as const)('lets %s fail alone', async (file, [station, rescue], room) => {
+    await withWeb([`${file}.mlp`], async () => {
+      const { home, marker } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      await settled(home, () => tris(marker('world_5')) === station && tris(marker('pulp_rescue')) === rescue && home.hasRoomProps === room);
+      expectShaded(marker('world_5'));
+      expectShaded(marker('pulp_rescue'));
+      home.exit();
+    });
+  });
+
+  it('frees every marker, glow and material it made, ten times over', async () => {
+    await withWeb([], async () => {
+      const { home, find, marker } = makeHome();
+      for (let i = 0; i < 10; i++) {
+        home.begin({ hasUnfinishedRun: false });
+        const stands = [marker('world_5').geometry, marker('pulp_rescue').geometry];
+        const made = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>(stands);
+        const freed = new Set<unknown>();
+        const watch = () => {
+          for (const m of [...IDS.map((id) => marker(id)), find('quest-home-halo')]) {
+            made.add(m.geometry);
+            made.add(m.material as THREE.Material);
+          }
+          made.add((find('quest-home-halo').material as THREE.MeshBasicMaterial).map!);
+          for (const thing of made) thing.addEventListener('dispose' as never, () => freed.add(thing));
+        };
+        // The first time round the stand-ins are swapped out while the listeners are already on.
+        watch();
+        await settled(home, () => home.hasMarkerModels);
+        watch();
+        home.exit();
+        expect(freed.size).toBe(made.size);
+      }
+    });
+  });
+
+  it('glows behind the chosen place only while it is in sight, and holds still under Reduce Motion', async () => {
+    await withWeb([], async () => {
+      const { home, state, find, marker } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      await settled(home, () => home.hasMarkerModels);
+      const halo = () => find<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>('quest-home-halo');
+      const offset = (id: string) => halo().getWorldPosition(new THREE.Vector3()).distanceTo(marker(id).getWorldPosition(new THREE.Vector3()));
+      expect(halo().material.blending).toBe(THREE.AdditiveBlending);
+      expect(halo().visible).toBe(true);
+      expect(offset('world_1')).toBeLessThan(0.07);
+
+      const sizes: number[] = [];
+      for (let i = 0; i < 60; i++) {
+        home.step(frame);
+        sizes.push(halo().scale.x);
+      }
+      const mid = (Math.max(...sizes) + Math.min(...sizes)) / 2;
+      expect(Math.max(...sizes) / mid - 1).toBeGreaterThan(0.05);
+      expect(Math.max(...sizes) / mid - 1).toBeLessThanOrEqual(0.081);
+
+      state.reduced = true;
+      const pose = () => [halo().scale.x, marker('world_5').rotation.y, marker('pulp_rescue').position.y];
+      home.step(frame);
+      const still = pose();
+      for (let i = 0; i < 20; i++) home.step(frame);
+      expect(pose()).toEqual(still);
+
+      // Round the far side: a viewer behind the globe cannot see Toronto, so nothing glows through it.
+      home.step({ ...frame, viewer: { x: 0, y: 1.45, z: -2, yaw: 0 } });
+      expect(halo().visible).toBe(false);
+
+      home.step({ ...frame, stickX: 1 });
+      home.step(frame);
+      expect(offset('world_2')).toBeLessThan(0.07);
+      home.exit();
+    });
+  });
+
+  it('keeps the station clear of the Starlight Sparkle however it is turned', async () => {
+    await withWeb([], async () => {
+      const { home, find, marker } = makeHome(true);
+      home.begin({ hasUnfinishedRun: false });
+      await settled(home, () => home.hasMarkerModels);
+      const station = marker('world_5');
+      const molarBottom = new THREE.Box3().setFromObject(find('quest-home-sparkle-molar'), true).min.y;
+      const bob = 0.012;
+      let top = -Infinity;
+      for (const scale of [1.28, 1.48]) {
+        for (let deg = 0; deg < 360; deg += 5) {
+          station.scale.setScalar(scale);
+          station.rotation.y = (deg * Math.PI) / 180;
+          top = Math.max(top, new THREE.Box3().setFromObject(station, true).max.y);
+        }
+      }
+      expect(top).toBeLessThan(molarBottom - bob);
+      home.exit();
+    });
   });
 });

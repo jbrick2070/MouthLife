@@ -22,13 +22,11 @@ import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
 import { acidRushRules, canPlayAcidRush, loadRushBests, type RushBestsMap } from '../modes/acidRush';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
-import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { TUNING } from '../tuning';
 import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEarthSun } from './earthGlobe';
+import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
 import {
   globeTurnFor,
-  HOME_PIN_BALL_M,
-  HOME_PIN_STEM_M,
   pickPin,
   pinFacesViewer,
   pinPositions,
@@ -44,31 +42,14 @@ import { buildShelf, createShelfStars, loadShelfTimes, type ShelfEntry } from '.
 export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'replay' | 'acidRush' | 'acidRushStart' | 'acidRushBack' | 'prev' | 'next';
 
 const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+/** The Starlight Sparkle's height above the globe's radius: clear of the station's vanes when it is chosen. */
+export const HOME_SPARKLE_LIFT_M = 0.26;
 /** How long the globe takes to bring another city round. */
 const GLOBE_TURN_SEC = 0.9;
 /** The info card: today's 640 px of content, with a strip for `‹` and `›` at each side. */
 const INFO_CARD = { wM: 0.56, hM: 0.22, w: 816, h: 320, inner: 640, strip: 88 } as const;
 /** The atmosphere quad is this much wider than the globe's outline, with the outline painted at its inverse. */
 const AIR_SPREAD = 1.2;
-const PIN_UP = new THREE.Vector3(0, 1, 0);
-
-/** A pin's ball with its stem running down to the surface, as one geometry (the ball's centre at the origin). */
-function makePinGeometry(): THREE.BufferGeometry {
-  const ball = new THREE.SphereGeometry(HOME_PIN_BALL_M, 14, 10).toNonIndexed();
-  const stem = new THREE.CylinderGeometry(0.0022, 0.0022, HOME_PIN_STEM_M, 6, 1, true).translate(0, -HOME_PIN_STEM_M / 2, 0).toNonIndexed();
-  const a = ball.getAttribute('position').array as Float32Array;
-  const b = stem.getAttribute('position').array as Float32Array;
-  const positions = new Float32Array(a.length + b.length);
-  positions.set(a);
-  positions.set(b, a.length);
-  ball.dispose();
-  stem.dispose();
-  const out = new THREE.BufferGeometry();
-  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  out.computeBoundingSphere();
-  return out;
-}
-
 export interface HomeWorldDeps {
   readonly place: PlaceSession;
   readonly paint: CabPaint;
@@ -104,11 +85,6 @@ export interface HomeStepContext {
 
 // ---------------------------------------------------------------- async Meshy room prop singleton
 
-interface HomePropEntry {
-  readonly mesh: PropMesh;
-  readonly color: THREE.Texture | null;
-}
-
 interface HomePropSet {
   readonly bench: HomePropEntry;
   readonly lamp: HomePropEntry;
@@ -120,29 +96,6 @@ let homePropsLoading: Promise<HomePropSet | null> | null = null;
 let homePropsSet: HomePropSet | null = null;
 const homePropTextures: THREE.Texture[] = [];
 
-async function fetchPropPair(mlpUrl: string, webpUrl: string, maxAniso: number): Promise<HomePropEntry> {
-  const [mRes, tRes] = await Promise.all([fetch(mlpUrl), fetch(webpUrl)]);
-  if (!mRes.ok) throw new Error(`HTTP ${mRes.status} for ${mlpUrl}`);
-  const mesh = decodeProp(await mRes.arrayBuffer());
-  let color: THREE.Texture | null = null;
-  if (tRes.ok && typeof createImageBitmap === 'function') {
-    const bmp = await createImageBitmap(await tRes.blob());
-    color = new THREE.Texture(bmp);
-    color.addEventListener('dispose', () => bmp.close());
-    color.colorSpace = THREE.SRGBColorSpace;
-    color.flipY = false;
-    color.wrapS = THREE.ClampToEdgeWrapping;
-    color.wrapT = THREE.ClampToEdgeWrapping;
-    color.minFilter = THREE.LinearMipmapLinearFilter;
-    color.magFilter = THREE.LinearFilter;
-    color.generateMipmaps = true;
-    color.anisotropy = Math.max(1, Math.min(4, maxAniso));
-    color.needsUpdate = true;
-    homePropTextures.push(color);
-  }
-  return { mesh, color };
-}
-
 async function settleBatch<T extends readonly unknown[] | []>(
   jobs: T,
 ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }> {
@@ -153,35 +106,29 @@ async function settleBatch<T extends readonly unknown[] | []>(
 function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
   homePropsLoading = (async () => {
+    const got: THREE.Texture[] = [];
+    const fetchOne = (mlp: string, webp: string, aniso: number) =>
+      fetchPropPair(mlp, webp, aniso).then((entry) => {
+        if (entry.color) got.push(entry.color);
+        return entry;
+      });
     try {
       const [bench, lamp, plant, shelf] = await settleBatch([
-        fetchPropPair(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
-        fetchPropPair(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
-        fetchPropPair(vrHomePlantUrl, vrHomePlantTexUrl, maxAniso),
-        fetchPropPair(vrTrophyShelfUrl, vrTrophyShelfTexUrl, maxAniso),
+        fetchOne(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
+        fetchOne(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
+        fetchOne(vrHomePlantUrl, vrHomePlantTexUrl, maxAniso),
+        fetchOne(vrTrophyShelfUrl, vrTrophyShelfTexUrl, maxAniso),
       ]);
+      homePropTextures.push(...got);
       homePropsSet = { bench, lamp, plant, shelf };
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
-      disposeHomePropTextures();
+      for (const t of got) t.dispose();
       homePropsLoading = null;
     }
     return homePropsSet;
   })();
   return homePropsLoading;
-}
-
-function buildPropGeo(pm: PropMesh): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(pm.positions.slice(), 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(pm.normals.slice(), 3));
-  const vCount = pm.vertexCount;
-  const cols = pm.colors ? pm.colors.slice() : new Float32Array(vCount * 3).fill(1);
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  if (pm.uvs) g.setAttribute('uv', new THREE.BufferAttribute(pm.uvs.slice(), 2));
-  g.setIndex(new THREE.BufferAttribute(pm.indices.slice(), 1));
-  g.computeBoundingSphere();
-  return g;
 }
 
 interface HomeCard {
@@ -268,10 +215,7 @@ export class HomeWorld {
   private readonly cardList: HomeCard[] = [];
 
   private pins: HomePin[] = [];
-  private earthPinInst: THREE.InstancedMesh | null = null;
-  private earthPinIndices: number[] = [];
-  private pinTurns: THREE.Quaternion[] = [];
-  private specialPinMeshes: Array<{ pinIdx: number; mesh: THREE.Mesh }> = [];
+  private markers: HomeMarkers | null = null;
   private selectedIdx = 0;
   private hoveredPinIdx = -1;
   private hoveredBtn: HomeButtonId | null = null;
@@ -340,6 +284,16 @@ export class HomeWorld {
   private readonly tmpInstQuat = new THREE.Quaternion();
   private readonly centreWorld = new THREE.Vector3();
   private readonly viewerWorld = new THREE.Vector3();
+  /** Handed to the markers each frame, written in place. */
+  private readonly markerFrame: { -readonly [K in keyof HomeMarkersFrame]: HomeMarkersFrame[K] } = {
+    clockSec: 0,
+    reducedMotion: false,
+    selectedIdx: 0,
+    hoveredIdx: -1,
+    worldPins: [],
+    centre: this.centreWorld,
+    viewer: this.viewerWorld,
+  };
   private readonly turnFrom = { x: 0, y: 0 };
   private readonly turnTo = { x: 0, y: 0 };
   private turnT = 1;
@@ -349,7 +303,6 @@ export class HomeWorld {
   private readonly tmpInstScale = new THREE.Vector3(1, 1, 1);
   private readonly tmpColor = new THREE.Color();
   private worldPinsScratch: Array<HomePin & { pos: { x: number; y: number; z: number } }> = [];
-  private lastEarthScaleKey = -1;
 
   constructor(private readonly deps: HomeWorldDeps) {
     this.anchorGroup.name = 'quest-home-root';
@@ -386,6 +339,11 @@ export class HomeWorld {
 
   get pinCount(): number {
     return this.pins.length;
+  }
+
+  /** True once the station and rescue models have replaced their stand-ins. */
+  get hasMarkerModels(): boolean {
+    return this.markers?.modelsShown ?? false;
   }
 
   get hasRoomProps(): boolean {
@@ -497,12 +455,6 @@ export class HomeWorld {
     this.globeSpin.clear();
     this.roomGroup.clear();
     this.sparkleGroup.clear();
-    this.earthPinInst = null;
-    this.earthPinIndices = [];
-    this.pinTurns = [];
-    this.specialPinMeshes = [];
-    this.lastEarthScaleKey = -1;
-
     const radius = TUNING.homeGlobeRadiusM.value;
     this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.homeGlobeDistM.value);
     this.pins = pinPositions(radius, { x: 0, y: 0, z: 0 });
@@ -552,54 +504,15 @@ export class HomeWorld {
     this.ownedMats.push(airMat);
     this.ownedTexs.push(airTex);
 
-    // 3. Selectable city pins (1 InstancedMesh), Station Aurora orbital marker, and Pulp Rescue marker (all >= 7 cm apart).
-    const pinGeo = makePinGeometry();
-    const stationGeo = new THREE.BoxGeometry(0.055, 0.026, 0.036);
-    const rescueGeo = new THREE.OctahedronGeometry(0.028, 0);
-    this.ownedGeos.push(pinGeo, stationGeo, rescueGeo);
-
-    for (let i = 0; i < this.pins.length; i++) {
-      if (this.pins[i].kind === 'earth') this.earthPinIndices.push(i);
-    }
-    if (this.earthPinIndices.length > 0) {
-      const earthPinMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-      const inst = new THREE.InstancedMesh(pinGeo, earthPinMat, this.earthPinIndices.length);
-      inst.name = 'quest-home-earth-pins';
-      for (let k = 0; k < this.earthPinIndices.length; k++) {
-        const p = this.pins[this.earthPinIndices[k]];
-        const hex = Number.parseInt(p.accentHex.replace('#', ''), 16);
-        this.tmpColor.setHex(Number.isFinite(hex) ? hex : 0x38bdf8);
-        inst.setColorAt(k, this.tmpColor);
-        this.tmpInstPos.set(p.pos.x, p.pos.y, p.pos.z);
-        this.pinTurns.push(new THREE.Quaternion().setFromUnitVectors(PIN_UP, this.tmpInstPos.clone().normalize()));
-        this.tmpInstScale.setScalar(1);
-        this.tmpInstMat.compose(this.tmpInstPos, this.pinTurns[k], this.tmpInstScale);
-        inst.setMatrixAt(k, this.tmpInstMat);
-      }
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      // Its bounds are its own pins'; the globe's turn carries them.
-      inst.computeBoundingSphere();
-      this.globeSpin.add(inst);
-      this.earthPinInst = inst;
-      this.ownedMats.push(earthPinMat);
-    }
-
-    for (let i = 0; i < this.pins.length; i++) {
-      const p = this.pins[i];
-      if (p.kind === 'earth') continue;
-      const hex = Number.parseInt(p.accentHex.replace('#', ''), 16);
-      const mat = new THREE.MeshBasicMaterial({
-        color: Number.isFinite(hex) ? hex : 0x38bdf8,
-      });
-      const geo = p.kind === 'station' ? stationGeo : rescueGeo;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = `quest-home-pin-${p.worldId}`;
-      mesh.position.set(p.pos.x, p.pos.y, p.pos.z);
-      this.globePivot.add(mesh);
-      this.specialPinMeshes.push({ pinIdx: i, mesh });
-      this.ownedMats.push(mat);
-    }
+    // 3. The markers: city pins on the globe, the station and the rescue molar beside it (all >= 7 cm apart).
+    this.markers = createHomeMarkers({
+      pins: this.pins,
+      paint: this.deps.paint,
+      spin: this.globeSpin,
+      still: this.globePivot,
+      root: this.anchorGroup,
+      maxAnisotropy: this.deps.maxAnisotropy ?? 4,
+    });
 
     // 4. Starlight Sparkle tooth above the globe with 5 cusp lamps (1 InstancedMesh).
     const molarData = prizeMolarMesh(36, 8);
@@ -636,7 +549,6 @@ export class HomeWorld {
     cuspInst.instanceMatrix.needsUpdate = true;
     if (cuspInst.instanceColor) cuspInst.instanceColor.needsUpdate = true;
     this.sparkleGroup.add(cuspInst);
-    this.sparkleGroup.position.set(0, radius + 0.25, -0.02);
 
     // 4b. I1 trophy shelf stars on the rear shelf (1 InstancedMesh, 0 new shader programs).
     this.shelfGroup.clear();
@@ -698,7 +610,7 @@ export class HomeWorld {
 
   private layoutForReach(distM: number): void {
     this.globePivot.position.set(0, -0.05, -distM);
-    this.sparkleGroup.position.set(0, TUNING.homeGlobeRadiusM.value + 0.2, -distM - 0.02);
+    this.sparkleGroup.position.set(0, TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M, -distM - 0.02);
     if (this.leftCard) {
       this.leftCard.mesh.position.set(-0.72, 0.02, -distM + 0.1);
       this.leftCard.mesh.rotation.set(0, 0.42, 0);
@@ -747,7 +659,7 @@ export class HomeWorld {
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
       this.sparkleGroup.rotation.y = this.clockSec * 0.45;
-      this.sparkleGroup.position.y = TUNING.homeGlobeRadiusM.value + 0.2 + Math.sin(this.clockSec * 1.6) * 0.012;
+      this.sparkleGroup.position.y = TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M + Math.sin(this.clockSec * 1.6) * 0.012;
       setHomeEarthClock(this.clockSec);
     }
     this.sky?.update(this.clockSec, reduced);
@@ -856,27 +768,13 @@ export class HomeWorld {
       }
     }
 
-    // Highlight selected / hovered pins.
-    const scaleKey = (this.hoveredPinIdx + 1) * this.pins.length + this.selectedIdx;
-    if (this.earthPinInst && scaleKey !== this.lastEarthScaleKey) {
-      this.lastEarthScaleKey = scaleKey;
-      for (let k = 0; k < this.earthPinIndices.length; k++) {
-        const i = this.earthPinIndices[k];
-        const p = this.pins[i];
-        const s = i === this.hoveredPinIdx ? 1.48 : i === this.selectedIdx ? 1.28 : 1.0;
-        this.tmpInstPos.set(p.pos.x, p.pos.y, p.pos.z);
-        this.tmpInstScale.setScalar(s);
-        this.tmpInstMat.compose(this.tmpInstPos, this.pinTurns[k], this.tmpInstScale);
-        this.earthPinInst.setMatrixAt(k, this.tmpInstMat);
-      }
-      this.earthPinInst.instanceMatrix.needsUpdate = true;
-      this.earthPinInst.computeBoundingSphere();
-    }
-    for (let k = 0; k < this.specialPinMeshes.length; k++) {
-      const entry = this.specialPinMeshes[k];
-      const s = entry.pinIdx === this.hoveredPinIdx ? 1.48 : entry.pinIdx === this.selectedIdx ? 1.28 : 1.0;
-      entry.mesh.scale.setScalar(s);
-    }
+    const frame = this.markerFrame;
+    frame.clockSec = this.clockSec;
+    frame.reducedMotion = reduced;
+    frame.selectedIdx = this.selectedIdx;
+    frame.hoveredIdx = this.hoveredPinIdx;
+    frame.worldPins = worldPins;
+    this.markers?.update(frame);
 
     this.paintCards();
 
@@ -1237,15 +1135,12 @@ export class HomeWorld {
     this.sparkleGroup.clear();
     this.shelfGroup.clear();
     this.air = null;
-    this.pinTurns = [];
+    this.markers?.dispose();
+    this.markers = null;
     this.pickable = [];
     this.shelfEntries = [];
     this.rushBests = {};
-    this.earthPinInst = null;
-    this.earthPinIndices = [];
-    this.specialPinMeshes = [];
     this.worldPinsScratch = [];
-    this.lastEarthScaleKey = -1;
     this.cardList.length = 0;
     if (this.leftCard) {
       disposeHomeCard(this.leftCard);
@@ -1276,4 +1171,5 @@ export function disposeHomePropTextures(): void {
   homePropTextures.length = 0;
   homePropsSet = null;
   homePropsLoading = null;
+  disposeHomeMarkerModels();
 }

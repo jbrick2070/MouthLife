@@ -158,8 +158,6 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 
 | File | Meshy task | Target Tris | Bytes | SHA-256 |
 |---|---|---|---|---|
-| `vr_home_window.mlp` | `01a290bf-49ed-76cf-ba07-5cfe2988d57b` | 4,500 | 107,160 | `ed5031b8e52295e5410656f73733dfadf3906a044554c755e9e0109b3ac7b822` |
-| `vr_home_window.webp` | `01a290bf-49ed-76cf-ba07-5cfe2988d57b` | — | 73,036 | `fd658915fb931a9129d5b921852561361ae61c6a2029b1be6435175d70b66e33` |
 | `vr_home_bench.mlp` | `01a290bf-f2e0-7049-a625-a17619a0bcd9` | 4,000 | 89,968 | `6ed3384aaa1e0374cb8deb31212f3238fab780604cbce21e3101a71ed17c92d2` |
 | `vr_home_bench.webp` | `01a290bf-f2e0-7049-a625-a17619a0bcd9` | — | 90,480 | `25b01128a8f1611a2b087a4ded7af217557429f41c728321f2de8119b6b18d01` |
 | `vr_home_lamp.mlp` | `01a290c0-85f9-73b0-887d-e3e90bcc029c` | 3,500 | 70,168 | `cd73c901056e971e881550316abcc64338fd3bbe67d2ecc9bb5901bf6cb524f8` |
@@ -174,6 +172,17 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 | `vr_sample_quartz.webp` | `01a290c3-ed2f-73ac-b9bd-fa50c8e2ddf5` | — | 38,102 | `01bb899c60ed3bf5821e60ff87af623a7ab6ad5ae634f84487f08f439bd8ed1a` |
 | `vr_trophy_shelf.mlp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | 12,000 | 239,008 | `906cb0d54cc021e772f0cf9d9b80b372ca4fa2bd7fac012f85597033651fce7f` |
 | `vr_trophy_shelf.webp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | — | 109,592 | `b15ce177bb05eec392bde67938b60f393c3f165340ebf47a4a96719897c10349` |
+
+### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
+
+Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centres and sizes them). The station is cut down in Blender from this repo's `assets-src/vr/models/au_skylab.glb`; the rescue molar in its life ring was generated with Meshy 7.5 from a Codex-generated reference picture (30 credits).
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_home_station.mlp` | `01a28365-5fac-72bd-8915-a375173b5c1e` | 2,500 | 73,912 | `00e5e089a959fa2055bdfd9164c1dbdfaa8c9833bbc780c05af892d9ad493883` |
+| `vr_home_station.webp` | `01a28365-5fac-72bd-8915-a375173b5c1e` | — | 96,228 | `3bc69f7e6eec5051d3299a8f03273a361fc701eb6d2ddc2392a36d6c1d24e258` |
+| `vr_home_rescue.mlp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | 3,000 | 78,960 | `75cebc721dea4e551851bcdd4f68c47b6adb3577249fd9841f1259f02547a8b0` |
+| `vr_home_rescue.webp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | — | 68,746 | `1da56670cd5899cbf15ea63120d6da2ea2ebcae6bb01ce39add04e5e8c030917` |
 
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.

@@ -240,7 +240,7 @@ function streamStart(i: number): THREE.Vector3 {
 // --- Light (glow and halos) ---
 
 /** A soft round spot, white, its strength in alpha: `tints` side by side make one atlas. */
-function spotTexture(tints: readonly number[], px: number, core: number): THREE.DataTexture {
+export function spotTexture(tints: readonly number[], px: number, core: number): THREE.DataTexture {
   const w = px * tints.length;
   const data = new Uint8Array(w * px * 4);
   const rgb = new THREE.Color();
@@ -268,7 +268,7 @@ function spotTexture(tints: readonly number[], px: number, core: number): THREE.
 }
 
 /** The story card's flags, so the program is shared. */
-function lightMaterial(map: THREE.Texture): THREE.MeshBasicMaterial {
+export function lightMaterial(map: THREE.Texture): THREE.MeshBasicMaterial {
   return new THREE.MeshBasicMaterial({
     map,
     transparent: true,
