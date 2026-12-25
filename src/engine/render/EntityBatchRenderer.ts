@@ -27,6 +27,7 @@ import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
 import type { SpriteModels } from './models/spriteModels';
 import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
+import { acidPuddleGeometry, acidPuddleMaterial, setAcidHills } from './models/acidPuddle';
 import { BEACON_GEM_RADIUS, gemGeometry, lensGeometry, lensMaterial, SITE_GEM_RADIUS, strandGeometry, whitened } from './models/stageGems';
 
 interface ParticleSlot {
@@ -596,6 +597,8 @@ export class EntityBatchRenderer {
   /** The flat game's gem and strand shapes, and the plain ones they stand in for (`useAppStageLook`). */
   private trinkets: Record<'plain' | 'fine', Record<'site' | 'beacon' | 'bridge', THREE.BufferGeometry>> | null = null;
   private acidPoolInst: THREE.InstancedMesh;
+  private acidPuddle: THREE.ShaderMaterial | null = null;
+  private acidHillsFor: WorldCartridge | null = null;
   private shadowInst: THREE.InstancedMesh;
   /** Ground-contact spots (x, z, radius) for the enamel shader's soft shadows; see contactShadowCount. */
   readonly contactShadows = Array.from({ length: MAX_CONTACT_SHADOWS }, () => new THREE.Vector3());
@@ -949,6 +952,12 @@ export class EntityBatchRenderer {
     ring.rotateX(Math.PI / 2);
     this.siteRingInst = this.makeInst(ring, createCrystalLitMaterial(0xffffff, 1, { emissive: 0.1 }), 16);
     this.springLightInst = this.makeInst(lensGeometry(), lensMaterial(), 8);
+    // The acid: a fizzing puddle on the ground in place of the flat disc (the VR edition keeps its disc).
+    this.acidPoolInst.geometry.dispose();
+    (this.acidPoolInst.material as THREE.Material).dispose();
+    this.acidPoolInst.geometry = acidPuddleGeometry();
+    this.acidPoolInst.material = this.acidPuddle = acidPuddleMaterial();
+    this.acidPoolInst.userData[NO_SUN_SHADOW] = true;
     (this.siteRingInst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     // The soft patch under them is their shadow; a ring's own shadow only muddies the plaque.
     for (const inst of [this.siteInst, this.siteRingInst, this.springInst, this.beaconInst]) inst.userData[NO_SUN_SHADOW] = true;
@@ -1539,11 +1548,15 @@ export class EntityBatchRenderer {
     // 8. Acid pools (palette-contrasting corrosive tint)
     const acidPoolHex = pickAcidPoolTint(cart.palette);
     let apCount = 0;
+    if (this.acidPuddle) {
+      this.acidPuddle.uniforms.uTime.value = motionTime;
+      if (this.acidHillsFor !== cart) setAcidHills(this.acidPuddle, (this.acidHillsFor = cart).heightCuspHills);
+    }
     for (const ap of report ? NONE : session.acidPools) {
       if (apCount >= 12) break;
       const y = this.sprites ? groundUnder(cart, ap.pos.x, ap.pos.z, ap.radius) : sampleTerrainHeight(cart, ap.pos.x, ap.pos.z);
       this.dummy.position.set(ap.pos.x, y + 0.06, ap.pos.z);
-      this.dummy.rotation.set(0, motionTime * 0.5, 0);
+      this.dummy.rotation.set(0, this.acidPuddle ? 0 : motionTime * 0.5, 0); // the puddle wobbles instead of turning
       this.dummy.scale.setScalar(ap.radius * (1 + Math.sin(motionTime * 3 + ap.id) * 0.05));
       this.dummy.updateMatrix();
       this.acidPoolInst.setMatrixAt(apCount, this.dummy.matrix);
