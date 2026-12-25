@@ -270,7 +270,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       if (uHomeEnamel) {
         cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.12) * (0.55 + 0.48 * face);
       } else {
-        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.55) * (0.39 + 0.42 * face);
+        // Only a little grey: more of it made the brushing teeth look like slate.
+        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.3) * (0.41 + 0.46 * face);
       }
     }
 
@@ -386,6 +387,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       float prism = valueNoise(vWorldPos.xz * 31.0 + vWorldPos.y * 17.0);
       float glint = pow(max(dot(N, H1), 0.0), 20.0) + pow(max(dot(N, H2), 0.0), 26.0) * 0.5;
       float sparkle = smoothstep(0.84, 0.97, prism) * (0.55 + 0.45 * sin(uMotionTime * 3.2 + prism * 23.0));
+      // The brushing and Home mouths are close up: there the glitter dots read as specks on the teeth.
+      if (uBrushAlong || uHomeEnamel) sparkle = 0.0;
       baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * (mouth ? 0.03 : 0.16) + sparkle * (0.12 + glint * 0.9));
     }
 
@@ -531,9 +534,10 @@ const FRAGMENT_SHADER = /* glsl */ `
         float coachPulse = 0.55 + 0.45 * sin(uMotionTime * 5.0);
         // Brush-Along has its own exposure. Apply the regular mouth attenuation only outside it.
         vec3 cue = uBrushAlong ? vec3(0.10, 0.34, 0.40) : vec3(0.10, 0.68, 0.75) * (mouth ? 0.45 : 1.0);
-        baseColor += cue * (0.18 + 0.18 * coachPulse);
+        // Brush-Along keeps the cue on the tooth's edge, so the faces stay ivory.
+        baseColor += cue * (0.18 + 0.18 * coachPulse) * (uBrushAlong ? mix(0.35, 1.6, fresnel) : 1.0);
       } else {
-        baseColor *= mouth ? vec3(0.66, 0.70, 0.76) : vec3(0.76);
+        baseColor *= mouth ? (uBrushAlong ? vec3(0.71, 0.72, 0.73) : vec3(0.66, 0.70, 0.76)) : vec3(0.76);
       }
     }
 
@@ -568,7 +572,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     }
 
     if (uJawDim < 0.999) {
-      baseColor = mix(vec3(0.025, 0.08, 0.14), baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
+      // Brushing: the other jaw fades to a warm dark and stays readable. Home fades its upper jaw into the old blue.
+      vec3 jawDark = uBrushAlong ? vec3(0.17, 0.158, 0.146) : vec3(0.025, 0.08, 0.14);
+      baseColor = mix(jawDark, baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 
     if (mouth) baseColor = rollOff(baseColor);
