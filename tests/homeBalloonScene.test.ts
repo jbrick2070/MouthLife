@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EARTH_BACKDROP_RADIUS } from '../src/config/gameConfig';
 import { HOME_BALLOON } from '../src/config/homeBalloon';
 import { HomeBalloon, HOME_BALLOON_MOST_OF_PICTURE } from '../src/engine/render/HomeBalloon';
+import { buildHomeBalloonShapes } from '../src/engine/render/models/homeBalloonShape';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
 import { SceneManager } from '../src/engine/render/SceneManager';
 
@@ -92,6 +93,24 @@ describe("Home's balloon in the scene", () => {
     }
     expect(triangles).toBeGreaterThan(molar.indices.length / 3);
     expect(triangles).toBeLessThanOrEqual(6000);
+  });
+
+  it('wears its face on the tooth, never in it: every corner stands just in front of the foremost enamel there', () => {
+    const { body } = buildHomeBalloonShapes(molar);
+    const p = body.attributes.position;
+    // The tooth's corners come after the balloon's, and the face's 600 last.
+    const FACE = 600;
+    const enamel = new THREE.BufferGeometry();
+    enamel.setAttribute('position', new THREE.BufferAttribute(p.array.slice((p.count - FACE - molar.indices.length) * 3, (p.count - FACE) * 3), 3));
+    const tooth = new THREE.Mesh(enamel, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    const size = 0.98 + 1.56 + 0.45;
+    const back = new THREE.Vector3(0, 0, -1);
+    for (let i = p.count - FACE; i < p.count; i++) {
+      const [hit] = new THREE.Raycaster(new THREE.Vector3(p.getX(i), p.getY(i), 9), back).intersectObject(tooth);
+      const lift = (p.getZ(i) - hit.point.z) * size;
+      expect(lift).toBeGreaterThan(0.0255);
+      expect(lift).toBeLessThan(0.0425);
+    }
   });
 
   it('frees its shapes and material', () => {

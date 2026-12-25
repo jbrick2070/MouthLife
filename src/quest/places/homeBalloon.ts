@@ -8,7 +8,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { HOME_BALLOON, homeBalloonAt } from '../../config/homeBalloon';
+import { HOME_BALLOON, homeBalloonAt, homeBalloonHat } from '../../config/homeBalloon';
 import { buildHomeBalloonShapes } from '../../engine/render/models/homeBalloonShape';
 import { patchMatcap, type CabPaint } from '../cockpit/cabMaterials';
 import type { PropMesh } from '../stage/propAssets';
@@ -77,6 +77,26 @@ export function buildHomeBalloon(mesh: PropMesh, hat: boolean): THREE.BufferGeom
   return g;
 }
 
+/** The last shape built, kept between visits: working it out takes longer than a headset frame. */
+let kept: { readonly mesh: PropMesh; readonly hat: boolean; readonly shape: THREE.BufferGeometry } | null = null;
+
+function shapeOf(mesh: PropMesh, hat: boolean): THREE.BufferGeometry {
+  if (kept?.mesh !== mesh || kept.hat !== hat) kept = { mesh, hat, shape: buildHomeBalloon(mesh, hat) };
+  return kept.shape;
+}
+
+/** Whether the tooth wears its hat today. */
+export function balloonHatToday(): boolean {
+  const today = new Date();
+  return homeBalloonHat(today.getMonth() + 1, today.getDate());
+}
+
+/** Fetches the tooth and works the shape out ahead, with the rest of Home's things. Never rejects. */
+export async function prepareHomeBalloon(): Promise<void> {
+  const mesh = await loadPrizeTooth();
+  if (mesh) shapeOf(mesh, balloonHatToday());
+}
+
 export interface HomeBalloon {
   /** Add at the place's anchor, the player's head at its origin. */
   readonly object: THREE.Mesh;
@@ -88,7 +108,7 @@ export interface HomeBalloon {
 }
 
 /**
- * Built on a frame of its own once the tooth is there, drawn once at no size so nothing is uploaded mid-view.
+ * Taken up on a frame of its own once the tooth is there, drawn once at no size so nothing is uploaded mid-view.
  * Nothing waits for it: without the tooth there is no balloon, and one that comes late waits for the next pass.
  */
 export function createHomeBalloon(paint: CabPaint, hat: boolean): HomeBalloon {
@@ -114,8 +134,7 @@ export function createHomeBalloon(paint: CabPaint, hat: boolean): HomeBalloon {
     step(dt, reducedMotion, hidden) {
       sec += Math.min(0.05, Math.max(0, dt));
       if (waiting) {
-        object.geometry.dispose();
-        object.geometry = buildHomeBalloon(waiting, hat);
+        object.geometry = shapeOf(waiting, hat);
         waiting = null;
         builtAt = sec;
         object.scale.setScalar(0);
@@ -142,6 +161,7 @@ export function createHomeBalloon(paint: CabPaint, hat: boolean): HomeBalloon {
       gone = true;
       waiting = null;
       object.removeFromParent();
+      // Off the GPU; the shape itself is kept, and goes up again on the next visit.
       object.geometry.dispose();
       material.dispose();
     },

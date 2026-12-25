@@ -70,8 +70,13 @@ function addBalloon(out: Painted, drop: number): void {
   }
 }
 
-/** Puts the molar in the basket; returns how far its front reaches at (x, y), and its top. */
-function addTooth(out: Painted, molar: ModelMesh, rim: number, light: number): { front: (x: number, y: number) => number; top: number } {
+/** How far the tooth's front reaches at (x, y). */
+type Front = (x: number, y: number) => number;
+/** A part of the picture plane: from (x0, y0) to (x1, y1). */
+type Box = readonly [x0: number, y0: number, x1: number, y1: number];
+
+/** Puts the molar in the basket; returns its top, and what tells how far its front reaches anywhere within a box. */
+function addTooth(out: Painted, molar: ModelMesh, rim: number, light: number): { frontWithin: (box: Box) => Front; top: number } {
   const size = (TOOTH_SHARE * ENVELOPE_WIDE) / (molar.max[0] - molar.min[0]);
   const tall = (molar.max[1] - molar.min[1]) * size;
   const foot = rim - SUNK * tall;
@@ -88,42 +93,60 @@ function addTooth(out: Painted, molar: ModelMesh, rim: number, light: number): {
     color.setRGB(enamel.r * molar.colors[i * 3], enamel.g * molar.colors[i * 3 + 1], enamel.b * molar.colors[i * 3 + 2]);
     corner(out, at.subarray(i * 3, i * 3 + 3), molar.normals.subarray(i * 3, i * 3 + 3), color);
   }
-  const front = (x: number, y: number): number => {
-    let best = 0;
+  const frontWithin = ([x0, y0, x1, y1]: Box): Front => {
+    // Only the front triangles there: the whole tooth, searched for every corner of the face, takes many frames.
+    const near: number[] = [];
     for (let t = 0; t < molar.indices.length; t += 3) {
-      const a = molar.indices[t] * 3;
-      const b = molar.indices[t + 1] * 3;
-      const c = molar.indices[t + 2] * 3;
-      const d = (at[b + 1] - at[c + 1]) * (at[a] - at[c]) + (at[c] - at[b]) * (at[a + 1] - at[c + 1]);
-      if (Math.abs(d) < 1e-9) continue;
-      const u = ((at[b + 1] - at[c + 1]) * (x - at[c]) + (at[c] - at[b]) * (y - at[c + 1])) / d;
-      const v = ((at[c + 1] - at[a + 1]) * (x - at[c]) + (at[a] - at[c]) * (y - at[c + 1])) / d;
-      if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
-      best = Math.max(best, u * at[a + 2] + v * at[b + 2] + (1 - u - v) * at[c + 2]);
+      const [a, b, c] = [molar.indices[t] * 3, molar.indices[t + 1] * 3, molar.indices[t + 2] * 3];
+      if (Math.max(at[a + 2], at[b + 2], at[c + 2]) <= 0) continue;
+      if (Math.max(at[a], at[b], at[c]) < x0 || Math.min(at[a], at[b], at[c]) > x1) continue;
+      if (Math.max(at[a + 1], at[b + 1], at[c + 1]) < y0 || Math.min(at[a + 1], at[b + 1], at[c + 1]) > y1) continue;
+      near.push(a, b, c);
     }
-    return best;
+    return (x, y) => reach(at, near, x, y);
   };
-  return { front, top: foot + tall };
+  return { frontWithin, top: foot + tall };
+}
+
+/** How far the foremost of these triangles (three places in `at` each) reaches at (x, y). */
+function reach(at: Float32Array, near: readonly number[], x: number, y: number): number {
+  let best = 0;
+  for (let t = 0; t < near.length; t += 3) {
+    const a = near[t];
+    const b = near[t + 1];
+    const c = near[t + 2];
+    const d = (at[b + 1] - at[c + 1]) * (at[a] - at[c]) + (at[c] - at[b]) * (at[a + 1] - at[c + 1]);
+    if (Math.abs(d) < 1e-9) continue;
+    const u = ((at[b + 1] - at[c + 1]) * (x - at[c]) + (at[c] - at[b]) * (y - at[c + 1])) / d;
+    const v = ((at[c + 1] - at[a + 1]) * (x - at[c]) + (at[a] - at[c]) * (y - at[c + 1])) / d;
+    if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+    best = Math.max(best, u * at[a + 2] + v * at[b + 2] + (1 - u - v) * at[c + 2]);
+  }
+  return best;
 }
 
 /** The face, laid on the tooth's front: two dark oval eyes with a glint, a smile and rosy cheeks, as in the finale. */
-function addFace(out: Painted, front: (x: number, y: number) => number, rim: number): void {
+function addFace(out: Painted, frontWithin: (box: Box) => Front, rim: number): void {
   const toPlayer = [0, 0, 1];
+  const eyes = rim + 0.245;
+  const front = frontWithin([-0.27, eyes - 0.14, 0.27, eyes + 0.075]);
   const on = (x: number, y: number, lift: number): number[] => [x, y, front(x, y) + lift];
   const oval = (x: number, y: number, rx: number, ry: number, lift: number, hex: number): void => {
     const color = new THREE.Color(hex);
     const SIDES = 10;
-    const ring = (i: number, share: number) => {
-      const a = (i / SIDES) * 2 * Math.PI;
-      return on(x + Math.cos(a) * rx * share, y + Math.sin(a) * ry * share, lift);
-    };
+    const ring = (share: number) =>
+      Array.from({ length: SIDES }, (_, i) => {
+        const a = (i / SIDES) * 2 * Math.PI;
+        return on(x + Math.cos(a) * rx * share, y + Math.sin(a) * ry * share, lift);
+      });
     const middle = on(x, y, lift);
+    const inner = ring(0.55);
+    const outer = ring(1);
     for (let i = 0; i < SIDES; i++) {
-      for (const p of [middle, ring(i, 0.55), ring(i + 1, 0.55)]) corner(out, p, toPlayer, color);
-      for (const p of [ring(i, 0.55), ring(i, 1), ring(i + 1, 1), ring(i, 0.55), ring(i + 1, 1), ring(i + 1, 0.55)]) corner(out, p, toPlayer, color);
+      const next = (i + 1) % SIDES;
+      for (const p of [middle, inner[i], inner[next], inner[i], outer[i], outer[next], inner[i], outer[next], inner[next]]) corner(out, p, toPlayer, color);
     }
   };
-  const eyes = rim + 0.245;
   for (const side of [-1, 1]) {
     oval(side * 0.12, eyes, 0.052, 0.072, 0.03, INK);
     oval(side * 0.12 - 0.014, eyes + 0.024, 0.018, 0.022, 0.042, GLINT);
@@ -131,14 +154,16 @@ function addFace(out: Painted, front: (x: number, y: number) => number, rim: num
   }
   const ink = new THREE.Color(INK);
   const STEPS = 10;
-  const smile = (i: number, off: number) => {
-    const a = (1.2 + (0.6 * i) / STEPS) * Math.PI;
-    const r = 0.13 + off;
-    return on(Math.cos(a) * r, eyes + 0.03 + Math.sin(a) * r, 0.032);
-  };
+  const smile = (off: number) =>
+    Array.from({ length: STEPS + 1 }, (_, i) => {
+      const a = (1.2 + (0.6 * i) / STEPS) * Math.PI;
+      const r = 0.13 + off;
+      return on(Math.cos(a) * r, eyes + 0.03 + Math.sin(a) * r, 0.032);
+    });
+  const upper = smile(-0.018);
+  const lower = smile(0.018);
   for (let i = 0; i < STEPS; i++) {
-    const [a, b, c, d] = [smile(i, -0.018), smile(i, 0.018), smile(i + 1, 0.018), smile(i + 1, -0.018)];
-    for (const p of [a, b, c, a, c, d]) corner(out, p, toPlayer, ink);
+    for (const p of [upper[i], lower[i], lower[i + 1], upper[i], lower[i + 1], upper[i + 1]]) corner(out, p, toPlayer, ink);
   }
 }
 
@@ -210,7 +235,7 @@ export function buildHomeBalloonShapes(molar: ModelMesh, drop = DROP, light = 1)
   const body = painted();
   addBalloon(body, drop);
   const tooth = addTooth(body, molar, rimTop(drop), light);
-  addFace(body, tooth.front, rimTop(drop));
+  addFace(body, tooth.frontWithin, rimTop(drop));
   const hat = painted();
   addHat(hat, tooth.top);
   return { body: geometry(body, bottom(drop)), hat: geometry(hat, bottom(drop)) };

@@ -6,7 +6,6 @@
 
 import * as THREE from 'three';
 import type { MolarFinish } from '../../config/cityFinale';
-import { homeBalloonHat } from '../../config/homeBalloon';
 import vrHomeBenchUrl from '../assets/vr/vr_home_bench.mlp?url';
 import vrHomeBenchTexUrl from '../assets/vr/vr_home_bench.webp?url';
 import vrHomeDeckTexUrl from '../assets/vr/vr_home_deck.webp?url';
@@ -27,7 +26,7 @@ import { TUNING } from '../tuning';
 import { WHITE_MAP } from '../stage/streetProps';
 import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEarthSun } from './earthGlobe';
 import { lightMaterial } from './enamelCrystal';
-import { createHomeBalloon, type HomeBalloon } from './homeBalloon';
+import { balloonHatToday, createHomeBalloon, prepareHomeBalloon, type HomeBalloon } from './homeBalloon';
 import { buildHomeDeckGeometry, DECK_BELOW_HEAD_M, deckLights, deckMatcap, HOME_FURNITURE, lampMatcap, takeLampBall, type DeckPlacement } from './homeDeck';
 import type { HomeStepContext } from './homeInput';
 import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, homeMarkerPictures, loadHomeMarkerModels, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
@@ -42,7 +41,7 @@ import {
   type HomePin,
 } from './homeLayout';
 import { createPlaceHands, type PlaceHands } from './placeHands';
-import { createHomePrize, loadPrizeTooth, type HomePrize } from './prizeTooth';
+import { createHomePrize, type HomePrize } from './prizeTooth';
 import type { PlaceSession } from './PlaceSession';
 import type { PrologueHandPose } from './PrologueWorld';
 import { createPlaceSky, type PlaceSky } from './placeSky';
@@ -130,7 +129,7 @@ function loadHomeDeckOnce(maxAniso: number): Promise<THREE.Texture | null> {
 export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   void loadHomeDeckOnce(maxAniso);
   if (homePropsLoading) return homePropsLoading;
-  void loadPrizeTooth();
+  void prepareHomeBalloon();
   loadHomeMarkerModels(maxAniso);
   homePropsLoading = (async () => {
     const got: THREE.Texture[] = [];
@@ -561,8 +560,7 @@ export class HomeWorld {
     this.prize = createHomePrize(this.deps.paint, sparkleLit(this.deps.getFinishes()));
     this.sparkleGroup.add(this.prize.group);
     // Now and then a tooth drifts past in a balloon, out beyond the deck; with its hat by today's date.
-    const today = new Date();
-    this.balloon = createHomeBalloon(this.deps.paint, homeBalloonHat(today.getMonth() + 1, today.getDate()));
+    this.balloon = createHomeBalloon(this.deps.paint, balloonHatToday());
 
     // 4b. I1 trophy shelf stars on the rear shelf (1 InstancedMesh, 0 new shader programs).
     this.shelfGroup.clear();

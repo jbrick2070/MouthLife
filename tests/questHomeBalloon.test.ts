@@ -163,6 +163,32 @@ describe("Home's balloon", () => {
     vi.restoreAllMocks();
   });
 
+  it('is worked out before Home opens and kept between visits; no frame there builds it', async () => {
+    vi.resetModules();
+    const { balloonHatToday, createHomeBalloon: create, prepareHomeBalloon } = await import('../src/quest/places/homeBalloon');
+    vi.stubGlobal('fetch', async () => new Response(shipped()));
+    await prepareHomeBalloon();
+    const built = vi.spyOn(THREE.BufferGeometry.prototype, 'scale');
+    const visit = async (hat: boolean) => {
+      const balloon = create(new CabPaint(), hat);
+      built.mockClear();
+      await new Promise((r) => setTimeout(r, 20));
+      balloon.step(0, false, false);
+      expect([balloon.object.visible, balloon.object.scale.x]).toEqual([true, 0]);
+      balloon.dispose();
+      return { shape: balloon.object.geometry, builds: built.mock.calls.length };
+    };
+    const first = await visit(balloonHatToday());
+    const second = await visit(balloonHatToday());
+    expect([first.builds, second.builds]).toEqual([0, 0]);
+    expect(second.shape).toBe(first.shape);
+    // The day the hat comes or goes, the other shape.
+    const other = await visit(!balloonHatToday());
+    expect(other.builds).toBeGreaterThan(0);
+    expect(other.shape.getAttribute('position').count).not.toBe(first.shape.getAttribute('position').count);
+    vi.restoreAllMocks();
+  });
+
   it('frees its shape and paint', async () => {
     const balloon = await ready();
     const freed: string[] = [];
