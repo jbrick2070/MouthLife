@@ -24,6 +24,7 @@ import {
 import { afterNextFrame, runInSteps } from './inSteps';
 import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPlacing';
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
+import { DRAWN_UNDER_SKY, loadStageSky, StageSky } from './stageSky';
 import { warmObject } from './warm';
 
 /**
@@ -183,6 +184,8 @@ export function* stageCityModelsSteps(
 export interface CityStageHands {
   loadKit(city: string): Promise<CityKit | null>;
   loadProps(hostId: string, landmarks: boolean, wanted: () => boolean): Promise<StreetPropFiles | null>;
+  /** The painted evening behind the city. Without it the drawn sky stays. */
+  loadSky?(hostId: string): Promise<THREE.Texture | null>;
   /** Sends an object's pictures, shaders and shapes to the GPU, so its first frame costs no more than the next. */
   ready(object: THREE.Object3D, wanted: () => boolean): Promise<void>;
   nextFrame(): Promise<void>;
@@ -193,6 +196,7 @@ export function cityStageHands(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   return {
     loadKit: loadCityKit,
     loadProps: loadStreetProps,
+    loadSky: loadStageSky,
     nextFrame: afterNextFrame,
     async ready(object, wanted) {
       const runs = await warmObject(renderer, scene, camera, object, wanted);
@@ -244,6 +248,7 @@ export class CityStageSkyline {
   private readonly art: CityArt | null;
   private models: StageCityModels | null = null;
   private props: StreetProps | null = null;
+  private sky: StageSky | null = null;
   private letKitGo: (() => void) | null = null;
   /** Goes up whenever the models being made are no longer wanted, so a late one is never mounted. */
   private attempt = 0;
@@ -260,7 +265,13 @@ export class CityStageSkyline {
     this.art = cityArtForHost(cartridge.hostId);
     this.drawing = new CitySkylineBackdrop(
       cartridge,
-      plan ? { replaces: (piece) => makesWayOnStage(piece, plan), shift: plan.backdropShift } : null
+      plan
+        ? {
+            replaces: (piece) => makesWayOnStage(piece, plan),
+            underSky: (piece) => piece.group === 0 && (DRAWN_UNDER_SKY[cartridge.hostId]?.some((box) => isPieceInside(piece, box)) ?? false),
+            shift: plan.backdropShift,
+          }
+        : null
     );
     this.group.add(this.drawing.group);
     this.windowSteps = cartridge.districts.map(() => {
@@ -271,9 +282,9 @@ export class CityStageSkyline {
     this.setTier(tier);
   }
 
-  /** Whether 3D models or props stand in place of some of the drawing. */
+  /** Whether 3D models, props or the painted sky stand in place of some of the drawing. */
   get standing(): boolean {
-    return this.models !== null || this.props !== null;
+    return this.models !== null || this.props !== null || this.sky !== null;
   }
 
   /**
@@ -300,13 +311,17 @@ export class CityStageSkyline {
     let letKitGo: (() => void) | null = null;
     let models: StageCityModels | null = null;
     let props: StreetProps | null = null;
+    let sky: StageSky | null = null;
+    let painted: THREE.Texture | null = null;
     try {
-      const [held, files] = await Promise.all([
+      const [held, files, picture] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
+        hands.loadSky?.(this.cartridge.hostId).catch(() => null) ?? null,
       ]);
       letKitGo = held && held.letGo;
+      painted = picture;
       if (files) {
         try {
           props = await runInSteps(streetPropsSteps(this.cartridge, files), wanted, hands.nextFrame);
@@ -321,26 +336,35 @@ export class CityStageSkyline {
         const job = stageCityModelsSteps(this.cartridge, plan, art, held.kit, true, this.windowSteps);
         models = await runInSteps(job, wanted, hands.nextFrame);
       }
+      if (painted) {
+        sky = new StageSky(this.cartridge, plan.backdropShift, painted);
+        painted = null;
+      }
       const made = new THREE.Group();
       if (models) made.add(models.group);
       if (props) made.add(props.group);
+      if (sky) made.add(sky.mesh);
       if (wanted() && made.children.length > 0) await hands.ready(made, wanted);
       if (!wanted() || made.children.length === 0) return;
 
       // Between two frames: the drawing makes room and the models stand, under the same lights.
       this.group.add(...made.children);
-      this.drawing.makeRoom(models !== null, props !== null);
+      this.drawing.makeRoom(models !== null, props !== null, sky !== null);
       this.models = models;
       this.props = props;
+      this.sky = sky;
       this.letKitGo = letKitGo;
       models = null;
       props = null;
+      sky = null;
       letKitGo = null;
     } catch (error) {
       console.warn(`models: ${this.cartridge.hostId} could not be built; the drawing is used`, error);
     } finally {
       models?.dispose();
       props?.dispose();
+      sky?.dispose();
+      painted?.dispose();
       letKitGo?.();
       if (wanted()) this.making = false;
     }
@@ -361,6 +385,7 @@ export class CityStageSkyline {
     }
     this.models?.update(nowSec, reducedMotion);
     this.props?.update(this.windowSteps);
+    this.sky?.update(frameDt, progress);
   }
 
   dispose(): void {
@@ -369,9 +394,11 @@ export class CityStageSkyline {
     this.drawing.dispose();
     this.models?.dispose();
     this.props?.dispose();
+    this.sky?.dispose();
     this.letKitGo?.();
     this.models = null;
     this.props = null;
+    this.sky = null;
     this.letKitGo = null;
     this.group.clear();
   }

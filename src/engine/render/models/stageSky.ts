@@ -1,0 +1,185 @@
+/**
+ * The painted evening behind a city stage on the medium and ultra tiers: clouds, a glowing horizon and water
+ * running on below it, in place of the drawing's flat bands. One picture strip a city (baked by
+ * scripts/web-models/sky), on one flat piece that stands where the drawing does. It slides a little slower than
+ * the city while you drive, which gives the street depth, and each district's part of it brightens as that
+ * district's teeth get clean. Low quality keeps the drawing. Twin: the Apple app's sky.
+ */
+import * as THREE from 'three';
+import { skylineLightLevel, skylinePoint, SKYLINE_ART_WIDTH } from '../../../config/citySkylineGeometry';
+import type { WorldCartridge } from '../../types';
+import type { SkylineProgressSource } from '../CitySkylineBackdrop';
+import accraUrl from '../../../assets/models/sky/accra.webp?url&no-inline';
+import newOrleansUrl from '../../../assets/models/sky/new_orleans.webp?url&no-inline';
+import auroraUrl from '../../../assets/models/sky/orbit_aurora.webp?url&no-inline';
+import tokyoUrl from '../../../assets/models/sky/tokyo.webp?url&no-inline';
+import torontoUrl from '../../../assets/models/sky/toronto.webp?url&no-inline';
+import type { SkylineDrawingBox } from './citySkylineModels';
+import { fetchModelTexture } from './modelFetch';
+
+const STRIPS: Readonly<Record<string, string>> = {
+  toronto: torontoUrl,
+  new_orleans: newOrleansUrl,
+  tokyo: tokyoUrl,
+  accra: accraUrl,
+  orbit_aurora: auroraUrl,
+};
+
+/**
+ * The drawn sun, moon and water that the painted sky stands in for (drawing units, see the .txt files). The
+ * strip has its own, and the flat ones would lie on top of its clouds.
+ */
+export const DRAWN_UNDER_SKY: Readonly<Record<string, readonly SkylineDrawingBox[]>> = {
+  toronto: [[48.5, 0.15, 57.5, 4.7], [45.4, 0, 70, 0.56]],
+  new_orleans: [[17, 4.4, 20, 6.8], [48.7, 0, 70, 0.55]],
+  tokyo: [[11.6, 5.2, 13.4, 7]],
+  accra: [[0.2, 0.25, 7.8, 4.1], [-7.1, 0, 14.1, 0.5]],
+};
+
+export function loadStageSky(hostId: string): Promise<THREE.Texture | null> {
+  const url = STRIPS[hostId];
+  return url ? fetchModelTexture(url, 'colour') : Promise.resolve(null);
+}
+
+/**
+ * Where the picture lies, in the drawing's units: the horizon is the drawing's foot, the strip's sky reaches
+ * `top` above it and its water `deep` below. `wide` units hold the strip once across; it mirrors beyond.
+ */
+export const STAGE_SKY = {
+  wide: 66,
+  top: 8.5,
+  deep: 14,
+  /** How much of the camera's sideways travel the picture follows: 0 none, 1 all of it (which would pin it). */
+  follow: 0.6,
+  /** How far past the stage it reaches, left and right, and up and down. */
+  beside: 48,
+  above: 16,
+  /** How bright the picture is for a district's light level (0.14 untouched, 0.6 clean, 1 sealed). */
+  dim: 0.42,
+  /** How far each side of a district's edge its light blends into the next. */
+  blend: 3,
+} as const;
+
+/** The strip's brightness for a district's light level. */
+export function stageSkyGain(level: number): number {
+  return STAGE_SKY.dim + (1 - STAGE_SKY.dim) * level;
+}
+
+const f = (v: number): string => v.toFixed(3);
+
+const VERT = /* glsl */ `
+  attribute vec2 aSpot;
+  varying vec2 vSpot;
+  void main() {
+    vSpot = aSpot;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+/** `vSpot`: world x and the drawing's y. The picture's first row is its top. */
+const FRAG = /* glsl */ `
+  uniform sampler2D uSky;
+  uniform vec4 uLevels;
+  uniform vec3 uEdges;
+  uniform float uMiddle;
+  varying vec2 vSpot;
+  void main() {
+    float u = 0.5 + (vSpot.x - uMiddle - ${f(STAGE_SKY.follow)} * (cameraPosition.x - uMiddle)) / ${f(STAGE_SKY.wide)};
+    // three quarters of the strip is sky; the water below is squeezed more the farther down it goes
+    float v = vSpot.y >= 0.0
+      ? 0.75 - 0.75 * min(vSpot.y / ${f(STAGE_SKY.top)}, 1.0)
+      : 0.75 + 0.25 * pow(min(-vSpot.y / ${f(STAGE_SKY.deep)}, 1.0), 0.7);
+    float level = uLevels.x;
+    level = mix(level, uLevels.y, smoothstep(uEdges.x - ${f(STAGE_SKY.blend)}, uEdges.x + ${f(STAGE_SKY.blend)}, vSpot.x));
+    level = mix(level, uLevels.z, smoothstep(uEdges.y - ${f(STAGE_SKY.blend)}, uEdges.y + ${f(STAGE_SKY.blend)}, vSpot.x));
+    level = mix(level, uLevels.w, smoothstep(uEdges.z - ${f(STAGE_SKY.blend)}, uEdges.z + ${f(STAGE_SKY.blend)}, vSpot.x));
+    // above the strip (a tall upright screen) the sky goes on into night
+    float night = 1.0 - 0.6 * smoothstep(${f(STAGE_SKY.top - 0.5)}, ${f(STAGE_SKY.top + 5)}, vSpot.y);
+    gl_FragColor = vec4(texture2D(uSky, vec2(u, v)).rgb * level * night, 1.0);
+    #include <colorspace_fragment>
+    // half a level of noise, so the dimmed dark parts show no steps
+    gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  }
+`;
+
+export class StageSky {
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+  /** Each district's light level as it eases, in district order. */
+  private readonly levels: number[];
+  /** The districts from west to east: the order the shader blends them in. */
+  private readonly order: number[];
+
+  constructor(
+    cartridge: WorldCartridge,
+    shift: readonly [number, number, number],
+    private readonly picture: THREE.Texture
+  ) {
+    picture.wrapS = THREE.MirroredRepeatWrapping;
+    picture.wrapT = THREE.ClampToEdgeWrapping;
+    const { districts, worldWidth } = cartridge;
+    this.order = districts.map((_d, i) => i).sort((a, b) => districts[a].bounds.minX - districts[b].bounds.minX);
+    this.levels = districts.map(() => skylineLightLevel(0, false));
+    const edges = [0, 1, 2].map((i) =>
+      i + 1 < this.order.length
+        ? (districts[this.order[i]].bounds.maxX + districts[this.order[i + 1]].bounds.minX) / 2
+        : 1e6
+    );
+
+    const position: number[] = [];
+    const spot: number[] = [];
+    const offsetX = (worldWidth - SKYLINE_ART_WIDTH) * 0.5;
+    const xs = [-STAGE_SKY.beside, worldWidth + STAGE_SKY.beside];
+    const ys = [-STAGE_SKY.deep, STAGE_SKY.above];
+    for (const y of ys) {
+      for (const x of xs) {
+        const p = skylinePoint(x - offsetX, y, 0, worldWidth);
+        position.push(p[0] + shift[0], p[1] + shift[1], p[2] + shift[2]);
+        spot.push(x, y);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+    geometry.setAttribute('aSpot', new THREE.Float32BufferAttribute(spot, 2));
+    geometry.setIndex([0, 1, 2, 2, 1, 3]);
+    const material = new THREE.ShaderMaterial({
+      uniforms: {
+        uSky: { value: picture },
+        uLevels: { value: new THREE.Vector4() },
+        uEdges: { value: new THREE.Vector3(...edges) },
+        uMiddle: { value: worldWidth / 2 },
+      },
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.mesh = new THREE.Mesh(geometry, material);
+    this.mesh.name = 'PaintedSky';
+    this.mesh.renderOrder = -10;
+    this.mesh.frustumCulled = false;
+    this.setLevels();
+  }
+
+  private setLevels(): void {
+    const uniform = this.mesh.material.uniforms.uLevels.value as THREE.Vector4;
+    for (let i = 0; i < 4; i++) {
+      uniform.setComponent(i, stageSkyGain(this.levels[this.order[Math.min(i, this.order.length - 1)]]));
+    }
+  }
+
+  /** Eases each district's part toward what its cleaning says, as the drawing's skies do. */
+  update(frameDt: number, progress: SkylineProgressSource): void {
+    const glide = 1 - Math.exp(-frameDt * 2.6);
+    for (let district = 0; district < this.levels.length; district++) {
+      const target = skylineLightLevel(progress.grid.getDistrictCleanRatio(district), progress.sealedDistricts[district] === true);
+      this.levels[district] += (target - this.levels[district]) * glide;
+    }
+    this.setLevels();
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.picture.dispose();
+  }
+}
