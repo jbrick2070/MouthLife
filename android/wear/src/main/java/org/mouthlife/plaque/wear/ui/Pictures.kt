@@ -570,16 +570,25 @@ fun RinseCupIcon(dimmed: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** A little toothbrush, for the brush title and the routine preview. */
+/**
+ * A little toothbrush, for the brush title and the routine preview: gold grip and neck, a white head
+ * and four tufts on its side. The same shapes on a 24-unit square as res/drawable/brush_mark.xml.
+ */
 @Composable
 fun ToothbrushIcon(modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val s = min(size.width, size.height)
         val ox = (size.width - s) / 2
         val oy = (size.height - s) / 2
-        fun pt(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
-        drawLine(WatchLook.outside, pt(0.15f, 0.85f), pt(0.7f, 0.3f), strokeWidth = s * 0.12f, cap = StrokeCap.Round)
-        drawLine(Color.White, pt(0.66f, 0.34f), pt(0.86f, 0.14f), strokeWidth = s * 0.14f, cap = StrokeCap.Round)
+        fun pt(x: Float, y: Float) = Offset(ox + x / 24f * s, oy + y / 24f * s)
+        for (i in 0..3) {
+            val x = 14.6f + 1.65f * i
+            val y = 9.4f - 1.65f * i
+            drawLine(WatchLook.bristle, pt(x - 1f, y - 1f), pt(x - 3.5f, y - 3.5f), strokeWidth = s * 1.5f / 24f)
+        }
+        drawLine(WatchLook.outside, pt(3.9f, 20.1f), pt(11.2f, 12.8f), strokeWidth = s * 3.3f / 24f, cap = StrokeCap.Round)
+        drawLine(WatchLook.outside, pt(11.2f, 12.8f), pt(15.2f, 8.8f), strokeWidth = s * 1.9f / 24f, cap = StrokeCap.Round)
+        drawLine(Color.White, pt(14.8f, 9.2f), pt(20.6f, 3.4f), strokeWidth = s * 2.9f / 24f, cap = StrokeCap.Round)
     }
 }
 

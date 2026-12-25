@@ -1177,19 +1177,27 @@ struct RinseCup: View {
     }
 }
 
-/// A little toothbrush, for the routine preview.
+/// A little toothbrush, for the brush title and the routine preview: gold grip and neck, a white head
+/// and four tufts on its side, on a 24-unit square (twin of Kotlin `ToothbrushIcon`).
 struct Toothbrush: View {
     var body: some View {
         Canvas { ctx, size in
             let s = min(size.width, size.height)
             let o = CGPoint(x: (size.width - s) / 2, y: (size.height - s) / 2)
-            func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: o.x + x * s, y: o.y + y * s) }
-            var handle = Path()
-            handle.move(to: pt(0.15, 0.85)); handle.addLine(to: pt(0.7, 0.3))
-            ctx.stroke(handle, with: .color(WatchLook.outside), style: StrokeStyle(lineWidth: s * 0.12, lineCap: .round))
-            var head = Path()
-            head.move(to: pt(0.66, 0.34)); head.addLine(to: pt(0.86, 0.14))
-            ctx.stroke(head, with: .color(.white), style: StrokeStyle(lineWidth: s * 0.14, lineCap: .round))
+            func pt(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: o.x + x / 24 * s, y: o.y + y / 24 * s) }
+            func line(_ from: CGPoint, _ to: CGPoint, _ width: Double, _ color: Color, cap: CGLineCap = .round) {
+                var path = Path()
+                path.move(to: from)
+                path.addLine(to: to)
+                ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: s * width / 24, lineCap: cap))
+            }
+            for i in 0..<4 {
+                let x = 14.6 + 1.65 * Double(i), y = 9.4 - 1.65 * Double(i)
+                line(pt(x - 1, y - 1), pt(x - 3.5, y - 3.5), 1.5, Color(red: 0.86, green: 0.92, blue: 1.0), cap: .butt)
+            }
+            line(pt(3.9, 20.1), pt(11.2, 12.8), 3.3, WatchLook.outside)
+            line(pt(11.2, 12.8), pt(15.2, 8.8), 1.9, WatchLook.outside)
+            line(pt(14.8, 9.2), pt(20.6, 3.4), 2.9, .white)
         }
         .accessibilityHidden(true)
     }
