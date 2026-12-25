@@ -206,6 +206,53 @@ describe('the Surge wave in the cab', () => {
     s.stage.dispose();
   });
 
+  it('rolls on to its end when the run is won, by that very Surge or in the middle of it, and no painted ring comes back', async () => {
+    await loadPicture();
+    for (const wonAt of [0, 0.4]) {
+      const s = poured();
+      if (wonAt) while (s.next(wonAt));
+      // Won: from here on the session's clock stands still.
+      (s.session as unknown as { completed: boolean }).completed = true;
+      const left = s.session.rinseWaveRemaining;
+      let shown = 0;
+      let last = s.stage.surgeWave.radius;
+      for (let i = 0; i < 72 * 2.6; i++) {
+        s.next(9);
+        expect(s.city.enamel.material.uniforms.uRinseStrength.value).toBe(0);
+        if (!s.stage.surgeWave.active) continue;
+        expect(s.stage.surgeWave.radius).toBeGreaterThan(last);
+        last = s.stage.surgeWave.radius;
+        if (s.mesh.visible) shown++;
+      }
+      expect(s.session.rinseWaveRemaining).toBe(left);
+      expect(shown).toBeGreaterThan(wonAt ? 40 : 60);
+      expect(s.stage.surgeWave.active).toBe(false);
+      s.stage.dispose();
+    }
+    // The table's own Surge runs out too.
+    const table = poured('table');
+    (table.session as unknown as { completed: boolean }).completed = true;
+    for (let i = 0; i < 80; i++) table.next(9);
+    expect(table.city.enamel.material.uniforms.uRinseStrength.value).toBe(0);
+    table.stage.dispose();
+  });
+
+  it('throws its drops only while it rolls: none pours out of a wave that waits in a pause', async () => {
+    await loadPicture();
+    const s = poured();
+    const { particles } = s.stage.entities as unknown as { particles: { active: boolean; ambient: boolean; age: number }[] };
+    const thrown = () => particles.filter((p) => p.active && !p.ambient).length;
+    while (s.next(0.5));
+    expect(thrown()).toBeGreaterThan(20);
+    // Held for a second and a half: what flew lands and goes, and nothing new comes.
+    for (let i = 0; i < 108; i++) s.draw();
+    expect(s.mesh.visible).toBe(true);
+    expect(thrown()).toBe(0);
+    while (s.next(0.65));
+    expect(thrown()).toBeGreaterThan(5);
+    s.stage.dispose();
+  });
+
   it('keeps every bit of foam in its own direction while the ring grows, so nothing slides past the pilot', async () => {
     await loadPicture();
     const s = poured();

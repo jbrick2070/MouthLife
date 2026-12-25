@@ -125,7 +125,7 @@ surgeStrip.texture.wrapT = THREE.ClampToEdgeWrapping;
 surgeStrip.texture.anisotropy = 4;
 
 export interface SurgeWaveFrame {
-  /** Seconds left of the game's own wave (WorldSession.rinseWaveRemaining) and how far it reaches (units). */
+  /** Seconds left of the game's own wave (WorldSession.rinseWaveRemaining; once the run is over, QuestStage counts it down) and how far it reaches (units). */
   remaining: number;
   reach: number;
   /** Where the cab is now (units): the ring rolls away from it, so a driving cab never meets its own wave. */
@@ -154,6 +154,8 @@ export class SurgeWave {
   private bounds: AABB2D = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
   private live = false;
   private age = 0;
+  /** How far the wave rolled on in the last update, in seconds of its life: 0 while the game is held. */
+  rolledSec = 0;
   /** For the street under it: the crest's distance from the cab now (metres), and how wet the street behind it is (0 to 1). */
   radius = 0;
   wet = 0;
@@ -292,13 +294,16 @@ export class SurgeWave {
 
   /** Moves the wave on. Allocates nothing, and does nothing at all without one. */
   update(f: SurgeWaveFrame): void {
+    this.rolledSec = 0;
     if (!this.live) return;
+    const from = this.age;
     this.age += f.frameDt / RINSE_WAVE_DURATION_SEC;
     if (f.remaining > 0) {
       const game = 1 - f.remaining / RINSE_WAVE_DURATION_SEC;
       this.age = Math.min(game + STEP, Math.max(game - STEP, this.age));
     } else if (this.age < 1) this.age = 1;
     const life = this.age;
+    this.rolledSec = Math.max(0, life - from) * RINSE_WAVE_DURATION_SEC;
     if (life >= 1 + SURGE_WAVE.tail) {
       this.stop();
       return;

@@ -260,6 +260,9 @@ export class QuestStage {
   private readonly push = { x: 0, z: 0, vx: 0, vz: 0 };
   /** Water due off the Surge wave's lip (a part of a drop is kept for the next frame). */
   private sprayDue = 0;
+  /** Seconds left of the Surge as it is drawn, and whether the run was still on in the last frame. */
+  private rinseLeft = 0;
+  private wasRunning = false;
   /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
   streetDetail = true;
   /** The gum walls patch in the cab (a test toggle turns it off to compare pictures). */
@@ -445,6 +448,8 @@ export class QuestStage {
     // What lies or lands on the street goes by the street as it is drawn (its grooves, the gum's folds).
     this.closeUp.sparks.mount(city.drawnGround);
     this.surgeWave.mount(this.ground, playableBounds(vr));
+    this.rinseLeft = 0;
+    this.wasRunning = false;
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
     this.entities.arcadeEntitiesGroup.visible = true;
@@ -962,8 +967,13 @@ export class QuestStage {
       session.discloseActiveRemaining > 0
         ? Math.min(1, session.discloseActiveRemaining * 1.4) * (1 - discProg * 0.55)
         : 0;
-    const rinseProg = session.rinseWaveRemaining > 0 ? 1 - session.rinseWaveRemaining / RINSE_WAVE_DURATION_SEC : 0;
-    const rinseStrength = session.rinseWaveRemaining > 0 ? session.rinseWaveRemaining : 0;
+    // The game's clock stops for good the moment the run is won: a Surge still rolling then runs out on the
+    // picture's own clock (else it would stand still, or never show, until the ending).
+    const running = session.isRunning();
+    this.rinseLeft = running || this.wasRunning ? Math.max(0, session.rinseWaveRemaining) : Math.max(0, this.rinseLeft - frameDt);
+    this.wasRunning = running;
+    const rinseStrength = this.rinseLeft;
+    const rinseProg = rinseStrength > 0 ? 1 - rinseStrength / RINSE_WAVE_DURATION_SEC : 0;
 
     // 785-797: a bubbling foam trail just ahead of the sonic head while scrubbing.
     const scrubbing = frame.scrubbing === true;
@@ -1011,7 +1021,8 @@ export class QuestStage {
       sf.reducedMotion = frame.reducedMotion;
       this.surgeWave.update(sf);
       if (!frame.reducedMotion) {
-        this.sprayDue += frameDt * SURGE_SPRAY_PER_SEC;
+        // Only as the wave rolls: none pours out of one that waits in a pause.
+        this.sprayDue += this.surgeWave.rolledSec * SURGE_SPRAY_PER_SEC;
         surgeSpray(this.entities, this.surgeWave, Math.floor(this.sprayDue), session.rinseWaveRadius / RINSE_WAVE_DURATION_SEC);
         this.sprayDue %= 1;
       }
