@@ -31,10 +31,10 @@ export const BRUSH = {
   /**
    * The boom is an arm: where the street ahead rises the brush comes nearer, by this share of the rise, and
    * where it falls it reaches farther, so the pilot sees it between the goal card and the dash on hills too
-   * (at a fixed reach the card hid most of the head in one pose out of six). It stays inside the fan the sim
-   * cleans (1.75 units).
+   * (at a fixed reach the card hid most of the head in one pose out of six). No nearer than `near`, or the
+   * bristles would sink below the pilot's view, and always inside the fan the sim cleans (1.75 units).
    */
-  arm: { share: 0.8, near: 0.72, far: 1.45, easeSec: 0.15 },
+  arm: { share: 0.8, near: 0.8, far: 1.45, easeSec: 0.15 },
   /** Riding, the tips drag behind their roots: the lean for each unit a second, and the most (radians). */
   drag: { perSpeed: 0.032, most: 0.24 },
   /** Each bristle gives this much to reach the ground under it (shares of its length). */
