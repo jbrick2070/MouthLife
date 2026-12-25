@@ -273,9 +273,12 @@ public struct MouthMap: View, Animatable {
     }
 
     /// What the camera moves in on. (Floss and rinse keep the whole mouth: an arch is too wide to
-    /// come closer without losing its back teeth.)
+    /// come closer without losing its back teeth.) `whole` fills the frame; `pulledBack` is the
+    /// whole mouth as the brush's camera draws it when it is back, for the running faces that follow
+    /// brushing, so the drawing stays where it was.
     public enum Focus: Equatable {
         case whole
+        case pulledBack
         case quarter(BrushQuadrant)
     }
 
@@ -306,20 +309,20 @@ public struct MouthMap: View, Animatable {
 
     /// The camera, from the mouth's own drawing to the view: the whole mouth at zoom 0, close on the
     /// focus at zoom 1 (its teeth with room for the side marks). Both keep the whole outside brush in
-    /// view: pulled back from a quarter, where the brush is smaller (`BrushShape.pulledBack`), the
-    /// mouth moves over, and is drawn in a little, to make it room. Close up the view may pass the
-    /// mouth's frame only as far as the brush reaches: only plain background is there.
+    /// view. Pulled back, where the brush is smaller (`BrushShape.pulledBack`), the mouth is drawn in
+    /// a little to make it room on every side: one view for all four quarters, so nothing moves when
+    /// the quarter changes or brushing gives way to floss. Close up the view may pass the mouth's
+    /// frame only as far as the brush reaches: only plain background is there.
     public static func camera(_ focus: Focus, zoom: Double, size: CGSize) -> CGAffineTransform {
-        guard size.width > 1, size.height > 1 else { return .identity }
-        guard case let .quarter(q) = focus else { return .identity }
+        guard size.width > 1, size.height > 1, focus != .whole else { return .identity }
         let u = min(size.width, size.height * 1.15)
         // (from the cache: the brush calls this on every frame of its glide)
-        let framing = PacerGeometryCache.shared.quarter(q, in: size, unit: u)
-        // pulled back: the mouth's frame and the brush beside it
-        let whole = CGRect(origin: .zero, size: size).union(framing.farReach)
+        let whole = PacerGeometryCache.shared.pulledBackBox(in: size, unit: u)
         let away = min(size.width / whole.width, size.height / whole.height)
         let awayX = size.width / 2 - away * whole.midX, awayY = size.height / 2 - away * whole.midY
-        guard zoom > 0.0005 else { return CGAffineTransform(a: away, b: 0, c: 0, d: away, tx: awayX, ty: awayY) }
+        let back = CGAffineTransform(a: away, b: 0, c: 0, d: away, tx: awayX, ty: awayY)
+        guard case let .quarter(q) = focus, zoom > 0.0005 else { return back }
+        let framing = PacerGeometryCache.shared.quarter(q, in: size, unit: u)
         let reach = framing.reach
         let box = framing.box.union(reach)
         let close = min(2.0, max(1, min(size.width / box.width, size.height / box.height)))
@@ -519,9 +522,12 @@ public struct MouthMap: View, Animatable {
         .background {
             if case .rinse = mode, !dimmed {
                 GeometryReader { geo in
-                    // (the water is drawn in by as much as the mouth above it)
+                    // (the water is drawn in by as much as the mouth above it, and moves with it)
+                    let view = Self.camera(focus, zoom: zoom, size: geo.size)
                     WatchRinsePool(elapsed: rinseElapsed, finish: rinseFinish)
                         .scaleEffect(fitsBrush ? Self.overviewFit(geo.size).a : 1)
+                        .scaleEffect(view.a, anchor: .topLeading)
+                        .offset(x: view.tx, y: view.ty)
                 }
             }
         }
@@ -1061,6 +1067,8 @@ public struct FlossPacer: View, Animatable {
     /// The gap (0 back right ... 6 middle ... 12 back left), in between while gliding.
     var position: Double
     let dimmed: Bool
+    /// The mouth's camera, so the pick stays on the teeth.
+    let focus: MouthMap.Focus
     private let fitsBrush: Bool
 
     public var animatableData: Double {
@@ -1068,8 +1076,9 @@ public struct FlossPacer: View, Animatable {
         set { position = newValue }
     }
 
-    public init(upper: Bool, position: Double, dimmed: Bool = false, fitsBrush: Bool = false) {
+    public init(upper: Bool, position: Double, focus: MouthMap.Focus = .whole, dimmed: Bool = false, fitsBrush: Bool = false) {
         self.fitsBrush = fitsBrush
+        self.focus = focus
         self.upper = upper
         self.position = position
         self.dimmed = dimmed
@@ -1095,6 +1104,7 @@ public struct FlossPacer: View, Animatable {
 
     public var body: some View {
         Canvas { ctx, size in
+            ctx.concatenate(MouthMap.camera(focus, zoom: 0, size: size))
             if fitsBrush { ctx.concatenate(MouthMap.overviewFit(size)) }
             let u = min(size.width, size.height * 1.15)
             let gaps = Self.gapsInOrder(upper: upper, size: size, unit: u)
@@ -1454,7 +1464,7 @@ public struct WatchActiveFace: View {
                                 }
                                 if ritual.stage == .floss {
                                     // the floss pick glides gap to gap (it jumps to the other arch)
-                                    FlossPacer(upper: phase.flossIsUpper, position: Double(phase.flossContactIndex), dimmed: dim)
+                                    FlossPacer(upper: phase.flossIsUpper, position: Double(phase.flossContactIndex), focus: focus, dimmed: dim)
                                         .animation(glide, value: phase.flossContactIndex)
                                         .id(phase.flossIsUpper)
                                         .transition(.identity)
@@ -1596,7 +1606,7 @@ public struct WatchActiveFace: View {
     }
 
     func cameraFocus(_ r: WatchRitual, _ p: BrushPhaseState) -> MouthMap.Focus {
-        r.stage == .brushing ? .quarter(p.quadrant) : .whole
+        r.stage == .brushing ? .quarter(p.quadrant) : .pulledBack
     }
 
     /// While pulled back before a new quarter, the next one (Q2-Q4) gets a faint "here next" outline.
@@ -2062,6 +2072,23 @@ final class PacerGeometryCache: @unchecked Sendable {
     private let lock = NSLock()
     private var quarterBy: [BrushQuadrant: Quarter] = [:]
     private var gapsBy: [Bool: (size: CGSize, unit: Double, gaps: [MouthMap.Gap])] = [:]
+    private var pulledBack: (size: CGSize, unit: Double, box: CGRect)?
+
+    /// What the pulled-back camera shows: the mouth's frame and the smaller brush beside every quarter.
+    func pulledBackBox(in size: CGSize, unit u: Double) -> CGRect {
+        lock.lock()
+        if let hit = pulledBack, hit.size == size, hit.unit == u {
+            lock.unlock()
+            return hit.box
+        }
+        lock.unlock()
+        var box = CGRect(origin: .zero, size: size)
+        for q in BrushQuadrant.allCases { box = box.union(quarter(q, in: size, unit: u).farReach) }
+        lock.lock()
+        pulledBack = (size, u, box)
+        lock.unlock()
+        return box
+    }
 
     func quarter(_ q: BrushQuadrant, in size: CGSize, unit u: Double) -> Quarter {
         lock.lock()

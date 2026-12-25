@@ -114,6 +114,22 @@ private data class FramingKey(val quadrant: BrushQuadrant, val w: Double, val h:
 
 private val framings = ConcurrentHashMap<FramingKey, Framing>()
 
+private data class ViewKey(val w: Double, val h: Double, val density: Double)
+
+private val pulledBackBoxes = ConcurrentHashMap<ViewKey, Rect>()
+
+/** What the pulled-back camera shows: the mouth's frame and the smaller brush beside every quarter. */
+internal fun pulledBackBox(w: Double, h: Double, density: Double): Rect =
+    pulledBackBoxes.getOrPut(ViewKey(w, h, density)) {
+        val reaches = BrushQuadrant.entries.map { framing(it, w, h, density).farReach }
+        Rect(
+            min(0f, reaches.minOf { it.left }),
+            min(0f, reaches.minOf { it.top }),
+            max(w.toFloat(), reaches.maxOf { it.right }),
+            max(h.toFloat(), reaches.maxOf { it.bottom }),
+        )
+    }
+
 /** The box round the outside brush at every place of its sweep, its rim included. */
 internal fun brushReach(q: BrushQuadrant, w: Double, h: Double, density: Double): Rect = framing(q, w, h, density).reach
 

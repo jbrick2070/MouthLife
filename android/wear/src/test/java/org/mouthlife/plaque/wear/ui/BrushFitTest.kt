@@ -5,6 +5,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mouthlife.plaque.wear.ritual.BrushQuadrant
 import org.mouthlife.plaque.wear.ritual.BrushSurface
+import org.mouthlife.plaque.wear.ritual.WatchRitualStage
+import kotlin.math.hypot
 import kotlin.math.max
 
 /**
@@ -68,8 +70,52 @@ class BrushFitTest {
             val box = ActiveLayout.of(screen).mouth
             for (quadrant in BrushQuadrant.entries) {
                 val away = camera(quadrant, 0f, box.width * 2.0, box.height * 2.0, 2.0).first
-                assertTrue("$screen $quadrant: the mouth stays big ($away)", away > 0.85)
+                assertTrue("$screen $quadrant: the mouth stays big ($away)", away > 0.8)
             }
+        }
+    }
+
+    /**
+     * Through the whole brush and on into floss and the rinse, a quarter of a second at a time:
+     * pulled back, no point of the mouth moves from one frame to the next (not at a new quarter, not
+     * when brushing gives way to floss), and the brush is whole in every quarter.
+     */
+    @Test
+    fun thePulledBackMouthNeverHops() {
+        for (screen in WearScreen.ALL) {
+            val box = ActiveLayout.of(screen).mouth
+            val density = 2.0
+            val w = box.width * density
+            val h = box.height * density
+            val r = Rituals.brushing(0.0)
+            var before: Triple<Double, Double, Double>? = null
+            val stages = mutableListOf<WatchRitualStage>()
+            val brushed = mutableSetOf<BrushQuadrant>()
+            var frames = 0
+            while (r.stage != WatchRitualStage.DONE && frames++ < 2000) {
+                val phase = r.phase
+                // (the face's focus: a quarter while brushing, none for floss and the rinse)
+                val focus = if (r.stage == WatchRitualStage.BRUSHING) phase.quadrant else null
+                val now = camera(focus, 0f, w, h, density)
+                before?.let { last ->
+                    // (a camera only scales and shifts, so no point moves further than a corner)
+                    for ((x, y) in listOf(0.0 to 0.0, w to h)) {
+                        val dx = (x - now.second) * now.first - (x - last.second) * last.first
+                        val dy = (y - now.third) * now.first - (y - last.third) * last.first
+                        assertTrue("$screen: a hop of ${hypot(dx, dy)} px at ${r.stage} ${r.stageElapsed} s", hypot(dx, dy) < 0.5)
+                    }
+                }
+                before = now
+                if (stages.lastOrNull() != r.stage) stages += r.stage
+                if (focus != null) brushed += focus
+                if (r.awaitingStart) r.start()
+                r.advance(0.25, Rituals.T0)
+            }
+            assertEquals(listOf(WatchRitualStage.BRUSHING, WatchRitualStage.FLOSS, WatchRitualStage.RINSE), stages)
+            assertEquals(4, brushed.size)
+            // every quarter's brush, at every tooth, under that one view
+            assertEquals("$screen", 0.0, lost(screen, BrushSurface.OUTER_CHEEK, 0f), 0.5)
+            assertEquals("$screen", 0.0, lost(screen, BrushSurface.CHEWING_GROOVES, 0f), 0.5)
         }
     }
 

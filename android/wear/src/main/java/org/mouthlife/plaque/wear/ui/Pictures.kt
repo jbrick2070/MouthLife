@@ -117,23 +117,21 @@ private fun smooth(pts: List<P>): Path {
 
 /**
  * The camera: the whole mouth at zoom 0, close on the quarter at zoom 1 (its teeth with room for the
- * side marks). Both keep the whole outside brush in view: pulled back from a quarter, where the brush
- * is smaller ([BRUSH_PULLED_BACK]), the mouth moves over, and is drawn in a little, to make it room.
- * Close up the view may pass the mouth's frame only as far as the brush reaches: only plain background
- * lies out there. Returns (scale, focus x, focus y).
+ * side marks). Both keep the whole outside brush in view. Pulled back, where the brush is smaller
+ * ([BRUSH_PULLED_BACK]), the mouth is drawn in a little to make it room on every side: one view for
+ * all four quarters, and for floss and the rinse ([focus] null), so nothing moves when the quarter
+ * changes or brushing gives way to floss. Close up the view may pass the mouth's frame only as far
+ * as the brush reaches: only plain background lies out there. Returns (scale, focus x, focus y).
  */
 internal fun camera(focus: BrushQuadrant?, zoom: Float, w: Double, h: Double, density: Double): Triple<Double, Double, Double> {
-    if (focus == null || w <= 1 || h <= 1) return Triple(1.0, w / 2, h / 2)
-    val (teeth, reach, farReach) = framing(focus, w, h, density)
-    // pulled back: the mouth's frame and the brush beside it
-    val farLeft = min(0.0, farReach.left.toDouble())
-    val farTop = min(0.0, farReach.top.toDouble())
-    val farRight = max(w, farReach.right.toDouble())
-    val farBottom = max(h, farReach.bottom.toDouble())
-    val away = min(w / (farRight - farLeft), h / (farBottom - farTop))
-    val awayX = (farLeft + farRight) / 2
-    val awayY = (farTop + farBottom) / 2
-    if (zoom <= 0.0005f) return Triple(away, awayX, awayY)
+    if (w <= 1 || h <= 1) return Triple(1.0, w / 2, h / 2)
+    // pulled back: the mouth's frame and the brush beside every quarter
+    val whole = pulledBackBox(w, h, density)
+    val away = min(w / (whole.right - whole.left), h / (whole.bottom - whole.top))
+    val awayX = (whole.left + whole.right) / 2.0
+    val awayY = (whole.top + whole.bottom) / 2.0
+    if (focus == null || zoom <= 0.0005f) return Triple(away, awayX, awayY)
+    val (teeth, reach) = framing(focus, w, h, density)
     val left = min(teeth.left, reach.left).toDouble()
     val top = min(teeth.top, reach.top).toDouble()
     val right = max(teeth.right, reach.right).toDouble()
@@ -509,30 +507,33 @@ fun MouthEdges(zoom: () -> Float, modifier: Modifier = Modifier) {
 @Composable
 fun FlossPacer(upper: Boolean, position: () -> Float, dimmed: Boolean, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val w = size.width.toDouble()
-        val h = size.height.toDouble()
-        val u = MouthGeometry.unit(w, h)
-        val gaps = MouthGeometry.flossGapsInOrder(upper, w, h)
-        if (gaps.size != 13) return@Canvas
-        val p = min(12.0, max(0.0, position().toDouble()))
-        val i0 = floor(p).toInt()
-        val i1 = min(12, i0 + 1)
-        val f = p - i0
-        val outer = P.mix(gaps[i0].outer, gaps[i1].outer, f)
-        val inner = P.mix(gaps[i0].inner, gaps[i1].inner, f)
-        val dir = (inner - outer).unit()
-        val handleEnd = inner + dir * (u * 0.13)
-        val r = max(1.6 * density, u * 0.02).toFloat()
-        if (dimmed) {
-            drawLine(Color.White, o(inner), o(handleEnd), strokeWidth = max(1.0 * density, u * 0.012).toFloat(), cap = StrokeCap.Round)
-            for (q in listOf(outer, inner)) drawCircle(Color.White, r, o(q), style = Stroke(width = max(1.0 * density, u * 0.01).toFloat()))
-        } else {
-            // a dark rim first, so the pick never melts into the teeth
-            drawLine(WatchLook.background, o(inner), o(handleEnd), strokeWidth = (u * 0.05).toFloat(), cap = StrokeCap.Round)
-            drawLine(WatchLook.brightPurple, o(inner), o(handleEnd), strokeWidth = (u * 0.032).toFloat(), cap = StrokeCap.Round)
-            for (q in listOf(outer, inner)) {
-                drawCircle(WatchLook.background, r + (u * 0.008).toFloat(), o(q))
-                drawCircle(WatchLook.brightPurple, r, o(q))
+        // the mouth's pulled-back camera (floss has no quarter to close in on)
+        withCamera(null, 0f) {
+            val w = size.width.toDouble()
+            val h = size.height.toDouble()
+            val u = MouthGeometry.unit(w, h)
+            val gaps = MouthGeometry.flossGapsInOrder(upper, w, h)
+            if (gaps.size != 13) return@withCamera
+            val p = min(12.0, max(0.0, position().toDouble()))
+            val i0 = floor(p).toInt()
+            val i1 = min(12, i0 + 1)
+            val f = p - i0
+            val outer = P.mix(gaps[i0].outer, gaps[i1].outer, f)
+            val inner = P.mix(gaps[i0].inner, gaps[i1].inner, f)
+            val dir = (inner - outer).unit()
+            val handleEnd = inner + dir * (u * 0.13)
+            val r = max(1.6 * density, u * 0.02).toFloat()
+            if (dimmed) {
+                drawLine(Color.White, o(inner), o(handleEnd), strokeWidth = max(1.0 * density, u * 0.012).toFloat(), cap = StrokeCap.Round)
+                for (q in listOf(outer, inner)) drawCircle(Color.White, r, o(q), style = Stroke(width = max(1.0 * density, u * 0.01).toFloat()))
+            } else {
+                // a dark rim first, so the pick never melts into the teeth
+                drawLine(WatchLook.background, o(inner), o(handleEnd), strokeWidth = (u * 0.05).toFloat(), cap = StrokeCap.Round)
+                drawLine(WatchLook.brightPurple, o(inner), o(handleEnd), strokeWidth = (u * 0.032).toFloat(), cap = StrokeCap.Round)
+                for (q in listOf(outer, inner)) {
+                    drawCircle(WatchLook.background, r + (u * 0.008).toFloat(), o(q))
+                    drawCircle(WatchLook.brightPurple, r, o(q))
+                }
             }
         }
     }

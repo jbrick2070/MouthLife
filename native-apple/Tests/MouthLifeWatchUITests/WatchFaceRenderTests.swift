@@ -252,6 +252,44 @@ final class WatchFaceRenderTests: XCTestCase {
         }
     }
 
+    /// Through the whole brush and on into floss and the rinse, a quarter of a second at a time:
+    /// pulled back, no point of the mouth moves from one frame to the next (not at a new quarter,
+    /// not when brushing gives way to floss), and the brush is whole in every quarter.
+    func testThePulledBackMouthNeverHops() {
+        // the smallest and the largest watch, and the content area watchOS leaves a 41 mm face
+        for face in [Self.sizes[0].1, Self.sizes[2].1, CGSize(width: 172, height: 143)] {
+            let size = CGSize(width: face.width, height: face.height * 0.54)
+            var r = ritual(at: 0, includeRinse: true)
+            var before: CGAffineTransform?
+            var stages: [WatchRitualStage] = []
+            var brushed = Set<BrushQuadrant>()
+            for _ in 0..<2000 where r.stage != .done {
+                let view = WatchActiveFace(state: WatchFaceState(ritual: r), onMore: {})
+                let focus = view.cameraFocus(r, r.phase)
+                let now = MouthMap.camera(focus, zoom: 0, size: size)
+                if let before {
+                    // (a camera only scales and shifts, so no point moves further than a corner)
+                    for corner in [CGPoint.zero, CGPoint(x: size.width, y: size.height)] {
+                        let a = corner.applying(before), b = corner.applying(now)
+                        XCTAssertLessThan(hypot(b.x - a.x, b.y - a.y), 0.5, "\(size): a hop at \(r.stage) \(r.stageElapsed) s")
+                    }
+                }
+                before = now
+                if stages.last != r.stage { stages.append(r.stage) }
+                if r.stage == .brushing, brushed.insert(r.phase.quadrant).inserted {
+                    for surface in [BrushSurface.outerCheek, .chewingGrooves] {
+                        assertWholeBrush(r.phase.quadrant, surface, size: size, now,
+                                         brush: MouthPacer.brushSize(surface, focus: focus, zoom: 0))
+                    }
+                }
+                if r.awaitingStart { _ = r.start() }
+                _ = r.advance(by: 0.25, now: Date(timeIntervalSince1970: 0))
+            }
+            XCTAssertEqual(stages, [.brushing, .floss, .rinse])
+            XCTAssertEqual(brushed.count, 4)
+        }
+    }
+
     /// On screen, the floss pick's path runs from the back right (screen right, as in a mirror)
     /// across the front to the back left, on both arches.
     func testTheFlossPathRunsRightToLeftOnScreen() {
