@@ -116,10 +116,10 @@ export const QUEST_PEARL_GLSL = /* glsl */ `
     // Warm at the foot, cool and clear at the tip.
     vec3 col = tint * mix(vec3(0.98, 0.83, 0.66), vec3(0.98, 1.02, 1.10), smoothstep(0.1, 0.75, up));
     col *= mix(skyTop, skyLow, 0.45) * 0.40 + vec3(0.30) + vec3(0.72, 0.69, 0.64) * lit;
-    // Wet polish: the sky along the edges, a broad sheen and one crisp window of light.
+    // Wet polish: the sky along the edges, a broad sheen and one soft round light.
     float shine = max(0.0, dot(r, key));
     col += mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)) * rim * 0.75;
-    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.90, 0.96, shine) * 0.55 + pow(shine, 10.0) * 0.16);
+    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.80, 1.0, shine) * 0.34 + pow(shine, 10.0) * 0.14);
   }
 `;
 
@@ -203,7 +203,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       if (surf.a < 0.5) surf.r = texture2D(uSurfaceTex, clamp((vWorldPos.xz + qcWay * (1.9 / max(length(qcWay), 1e-3))) / uWorldSize, vec2(0.001), vec2(0.999))).r;
       vec2 qcAt = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
       float qcRag = valueNoise(qcAt * vec2(1.6, 0.7) + vec2(3.7, 1.3)) * 0.42 + valueNoise(qcAt * vec2(5.2, 2.6) + vec2(9.2, 4.4)) * 0.14;
-      float qcCleft = clamp((min(1.0, 0.825 + vVertColor.b * 0.936) - vVertColor.r) * 3.0, 0.0, 1.0);
+      float qcCleft = clamp((0.72 - vVertColor.r) * 3.0, 0.0, 1.0);
       surf = vec4(surf.r * (1.0 - smoothstep(0.02, 0.42, vVertColor.b + 0.20 - qcRag - qcCleft * 0.16)), 0.0, 0.0, 0.0);
       // The seal, armour and slope reads below find nothing: they belong to the street.
       uv = vec2(0.002);

@@ -1015,6 +1015,7 @@ export class QuestStage {
     city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
     setGumScale(city.gum, frame.metresPerUnit);
     city.mouth?.arch.setScale(frame.metresPerUnit);
+    if (cab) city.mouth?.arch.update(frame.eye, nowSec);
     let cue: { start: number; density: number };
     if (city.museumMode) {
       if (cab) {

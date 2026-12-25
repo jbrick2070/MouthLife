@@ -27,12 +27,15 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+   `scripts/quest/mouth_shapes.py` cuts them and their gum from the untouched originals (Blender 5.3): close and
+   far copies with the originals' own smooth normals and a baked shade, in `assets-src/vr/mouth/`, which
+   `node scripts/quest/convertRide.mjs assets-src/vr/mouth teeth src/quest/assets/mouth` packs.
 
 ## Shipped files
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
+| `mouth/teeth.mlk` | 122,896 | `f13525bdad0ea091b96278ec6e7626aca55646ba796044a9ec4e78c9b96289ea` |
 | `ride/accra.mlk` | 1,109,644 | `bfc4d4e17155ad935b3a74fe7e24999f79293abbdfb3f60894f0359b87d5127b` |
 | `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
 | `ride/grand.mlk` | 2,221,244 | `4b9406c90db592a14221c7d58bdaaea1a734e866544188ebe92b2eb64cf7b397` |
