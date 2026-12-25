@@ -37,7 +37,8 @@ const VERT = /* glsl */ `
   varying vec3 vLocal;
   varying vec2 vArmourXZ;
   void main() {
-    float around = atan(aLocal.z, aLocal.x);
+    // At the top both are zero, where the angle has no meaning and a phone tore the shell open: the nudge gives it one.
+    float around = atan(aLocal.z, aLocal.x + 0.000001);
     float breathe = sin(uMotionTime * 2.1 + around * 3.0 + aDome.w) * sin(uMotionTime * 1.4 + aLocal.y * 5.0 + aDome.w * 2.0);
     vec3 p = position + aLocal * aDome.z * ${SLIME_DOME.wobble.toFixed(4)} * breathe * smoothstep(0.0, 0.35, aLocal.y);
     vWorldPos = (modelMatrix * vec4(p, 1.0)).xyz;

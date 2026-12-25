@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
@@ -27,6 +28,27 @@ describe("Station Aurora's slime domes on the flat stage", () => {
       }
     }
     expect([...seen].sort()).toEqual(aurora.epsDomes!.map((d) => `${d.cx},${d.cz},${d.radius.toFixed(1)}`).sort());
+  });
+
+  it('keeps its top closed: every corner that meets there breathes as one, in both editions', () => {
+    const app = readFileSync('native-apple/MouthLifeApp/Render/ProceduralMeshBuilder.swift', 'utf8');
+    const angles = [
+      domes.material.vertexShader.match(/float around = atan\(aLocal\.z, (.+)\);/)![1].replace('aLocal.x', 'x'),
+      app.match(/float turn = atan2\(unit\.z, (.+)\);/)![1].replace('unit.x', 'x'),
+    ];
+    const local = domes.geometry.getAttribute('aLocal');
+    const top = Array.from({ length: SLIME_DOME.around + 1 }, (_, i) => i);
+    for (const across of angles) {
+      const angle = new Function('x', 'z', `return Math.atan2(z, ${across});`) as (x: number, z: number) => number;
+      for (const i of top) {
+        expect(local.getY(i)).toBe(1);
+        // The corners carry +0 and -0 mixed, which the two-argument arctangent tells apart.
+        expect(angle(local.getX(i), local.getZ(i)), across).toBeCloseTo(0, 9);
+      }
+      // Elsewhere the ribs run where they did.
+      expect(angle(0.5, 0.5)).toBeCloseTo(Math.PI / 4, 5);
+      expect(angle(-0.5, 0.5)).toBeCloseTo((3 * Math.PI) / 4, 5);
+    }
   });
 
   it('is one see-through layer that opens with the game’s own armour grid', () => {
