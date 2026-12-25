@@ -113,6 +113,7 @@ async function loadPicture(url: string): Promise<THREE.Texture> {
 /**
  * The picture of the city a flight arrives at, or null where there is none (the Grand Ending). Not part of
  * `acquireRideKit`: the street during play uses the kits too and never shows this. The caller disposes the texture.
+ * A sky shader has to look it up first and test for its edges after: the other way round leaves faint dashes along its top.
  */
 export async function loadArrival(city: string): Promise<THREE.Texture | null> {
   const url = ARRIVAL_URLS[city];
