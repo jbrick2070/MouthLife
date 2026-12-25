@@ -99,6 +99,11 @@ describe('the painted sky over the flight', () => {
     expect(ahead.x * right.z - ahead.z * right.x).toBeGreaterThan(0.1);
   });
 
+  it('tokyo: has Mount Fuji just left of the way ahead, wherever the painted sky stands it', () => {
+    const fuji = Number(/^#define CONE_AZ (\S+)$/m.exec(readFileSync(resolve(__dirname, '../scripts/quest/sky/tokyo.glsl'), 'utf8'))![1]);
+    expect(way(-8, 0).applyMatrix3(paintedNight('tokyo')!.turn).distanceTo(way(fuji, 0))).toBeLessThan(1e-6);
+  });
+
   it('shows the station the whole Earth under the way ahead, lit from above left', () => {
     const { turn } = paintedNight('orbit_aurora')!;
     expect(turn.determinant()).toBeCloseTo(1, 6);

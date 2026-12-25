@@ -30,11 +30,12 @@ interface PaintedNight {
 /**
  * By the city's host id: peaks and clouds ahead. For the station the Earth stands below the way ahead, rolled so
  * that the sunlit rim is on top and the northern lights and the cities' lamps run down its right side.
+ * Tokyo's way ahead is 8 degrees right of its painted Mount Fuji (scripts/quest/sky/tokyo.glsl, CONE_AZ).
  */
 const NIGHTS: Readonly<Record<string, PaintedNight>> = {
   toronto: { spot: [102, 0], seen: [0, 0], light: 0.4, haze: [0.02, 0.029, 0.052] },
   new_orleans: { spot: [-95, 0], seen: [0, 0], light: 0.47, haze: [0.07, 0.026, 0.045] },
-  tokyo: { spot: [104, 0], seen: [0, 0], light: 0.52, haze: [0.082, 0.022, 0.078] },
+  tokyo: { spot: [-100, 0], seen: [0, 0], light: 0.52, haze: [0.082, 0.022, 0.078] },
   accra: { spot: [88, 0], seen: [0, 0], light: 0.38, haze: [0.112, 0.04, 0.024] },
   orbit_aurora: { spot: [-125, -12], seen: [-4, -43], roll: 45, light: 1.1, haze: [0.012, 0.022, 0.042] },
 };
