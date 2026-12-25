@@ -26,7 +26,7 @@ import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
 // The web edition after the graphics night of 2026-12-25: the new look of Home, the opening, the stages and the endings.
-export function parityBases(base = '3ef93de95466', indexBase) {
+export function parityBases(base = '9bb04101288e', indexBase) {
   return { base, indexBase: indexBase ?? base };
 }
 const { base: BASE, indexBase: INDEX_BASE } = parityBases(arg('--base') ?? undefined, arg('--index-base'));
