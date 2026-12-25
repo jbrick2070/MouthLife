@@ -289,36 +289,16 @@ private func meshGeometry(_ m: Finale3D.MeshData) -> SCNGeometry? {
     )
 }
 
-/// A six-sided tube through `points`; the texture coordinate's x runs 0 to 1 along it.
+/// The climb's tube (`FinaleClimbPath.tube`); the texture coordinate's x runs 0 to 1 along it.
 private func tubeGeometry(_ points: [SIMD3<Double>], radius: Double) -> SCNGeometry {
-    var positions: [SCNVector3] = []
-    var normals: [SCNVector3] = []
-    var along: [CGPoint] = []
-    var indices: [UInt16] = []
-    let sides = 6
-    for (i, p) in points.enumerated() {
-        let tangent = simd_normalize(points[min(points.count - 1, i + 1)] - points[max(0, i - 1)])
-        let across = simd_normalize(simd_cross(tangent, SIMD3<Double>(0, 0, 1)))
-        let out = simd_cross(across, tangent)
-        for k in 0..<sides {
-            let a = Double(k) / Double(sides) * 2 * Double.pi
-            let n = across * cos(a) + out * sin(a)
-            let v = p + n * radius
-            positions.append(SCNVector3(Float(v.x), Float(v.y), Float(v.z)))
-            normals.append(SCNVector3(Float(n.x), Float(n.y), Float(n.z)))
-            along.append(CGPoint(x: Double(i) / Double(points.count - 1), y: Double(k) / Double(sides)))
-        }
-    }
-    for i in 0..<(points.count - 1) {
-        for k in 0..<sides {
-            let a = UInt16(i * sides + k), b = UInt16(i * sides + (k + 1) % sides)
-            let c = a + UInt16(sides), d = b + UInt16(sides)
-            indices += [a, b, c, b, d, c]
-        }
-    }
+    let tube = FinaleClimbPath.tube(points, radius: radius)
+    func vectors(_ all: [SIMD3<Double>]) -> [SCNVector3] { all.map { SCNVector3(Float($0.x), Float($0.y), Float($0.z)) } }
     return SCNGeometry(
-        sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals), SCNGeometrySource(textureCoordinates: along)],
-        elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        sources: [
+            SCNGeometrySource(vertices: vectors(tube.positions)), SCNGeometrySource(normals: vectors(tube.normals)),
+            SCNGeometrySource(textureCoordinates: tube.along.map { CGPoint(x: $0.x, y: $0.y) }),
+        ],
+        elements: [SCNGeometryElement(indices: tube.indices, primitiveType: .triangles)]
     )
 }
 
