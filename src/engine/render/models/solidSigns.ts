@@ -1,7 +1,10 @@
 /**
  * The five cities' signs for the finale's solid badges, coins and circling signs: one clean outline to a shape, and
  * round things round. The skyline drawings' own signs (`@emblem`) are made of a few overlapping pieces and
- * twenty-sided circles: fine while they are small and flat, but a raised edge shows every seam and corner.
+ * twenty-sided circles: fine while they are small and flat, but a raised edge shows every seam and corner. So a sign
+ * is drawn twice on purpose; the stardust and the flat show keep to `@emblem`. After changing either, run
+ * `npx vite-node scripts/solid-signs.ts --write`: it writes the numbers that this file's tests and its Swift twin's
+ * (SolidSigns.swift) both read, and a changed `@emblem` fails here until its solid sign has been looked at.
  */
 import * as THREE from 'three';
 import type { SkylinePiece } from '../../../config/citySkylineGeometry';
@@ -107,7 +110,10 @@ function crescent(): Point[] {
   return [...edge(1), end(-0.905), ...edge(0.5).reverse(), end(0.905)];
 }
 
-const DRAWINGS: readonly (() => readonly (readonly [number, readonly Point[]])[])[] = [
+/** One flat shape of a sign: its colour and its closed outline. */
+export type SignShape = readonly [color: number, outline: readonly Point[]];
+
+const DRAWINGS: readonly (() => readonly SignShape[])[] = [
   // Toronto: the maple leaf on its stem
   () => [[0xb91c1c, [[-0.032, -0.3], [-0.045, -0.98], [0.075, -0.98], [0.032, -0.3]]], [0xdc2626, mapleLeafOutline()]],
   // New Orleans: the fleur-de-lis (a touch of difference between the golds keeps each petal's edge)
@@ -133,11 +139,14 @@ const DRAWINGS: readonly (() => readonly (readonly [number, readonly Point[]])[]
   () => [[0xe2e8f0, crescent()], [0xfde047, star(0.42, 0.22, 0.3)], [0x93c5fd, star(0.5, -0.36, 0.16)], [0xf8fafc, round(0.18, 0.62, 0.05)]],
 ];
 
+/** The shapes of the sign of the city at `index`, back to front; empty for any other. */
+export const signShapes = (index: number): readonly SignShape[] => DRAWINGS[index]?.() ?? [];
+
 /** The sign of the city at `index`, as pieces like the skyline drawing's; `drawn` (that drawing's sign) for any other. */
 export function solidSign(index: number, drawn: readonly SkylinePiece[]): readonly SkylinePiece[] {
   const like = drawn[0];
-  const shapes = DRAWINGS[index]?.();
-  if (!like || !shapes) return drawn;
+  const shapes = signShapes(index);
+  if (!like || shapes.length === 0) return drawn;
   return shapes.map(([color, outline]) => ({
     ...like,
     color,
