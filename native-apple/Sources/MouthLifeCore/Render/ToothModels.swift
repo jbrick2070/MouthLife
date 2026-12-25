@@ -48,6 +48,9 @@ public enum ToothModels {
     /// The quadrant value of a crown no plaque reaches: the shader keeps the board's plaque off it.
     public static let rimFlag: Float = -2
 
+    /// A stage crown's tooth number (all the first tooth): it tells the shader a crown from the floor.
+    public static let stageCrownCode: Float = 0.05
+
     /// A stage wall's crowns: their foot under the ground beside them, and their whole height.
     static let wallFoot = 0.75
     static let wallTall = 2.95
@@ -79,7 +82,8 @@ public enum ToothModels {
                         Float(alongX ? (w.minZ + w.maxZ) / 2 : w.minZ + at)
                     ),
                     half: SIMD3<Float>(Float(long / Double(n) / 2), Float(wallTall / 2), Float(short / 2)),
-                    yaw: alongX ? 0 : .pi / 2
+                    yaw: alongX ? 0 : .pi / 2,
+                    toothCode: stageCrownCode
                 ))
             }
         }
@@ -98,7 +102,8 @@ public enum ToothModels {
                     center: SIMD3<Float>(Float(at.x), Float(tall / 2 - Rim.foot), Float(at.y)),
                     half: SIMD3<Float>(Float(length / Double(n) / 2), Float(tall / 2), Float(Rim.deep / 2)),
                     yaw: yaw,
-                    quadCode: rimFlag
+                    quadCode: rimFlag,
+                    toothCode: stageCrownCode
                 ))
             }
         }
