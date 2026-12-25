@@ -265,9 +265,10 @@ const FRAGMENT_SHADER = /* glsl */ `
     if (uBrushAlong || uHomeEnamel) {
       float face = smoothstep(0.10, 0.84, NdotV);
       float pearl = dot(cleanEnamel, vec3(0.30, 0.50, 0.20));
-      // The front-facing Home light needs darker sides and room for the cool wet sheen.
+      // Home: clean teeth are ivory, about as bright as in the iPhone app. The darker sides keep the
+      // gaps visible and leave room for the wet sheen; more pearl than this turns the teeth grey.
       if (uHomeEnamel) {
-        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.64) * (0.32 + 0.44 * face);
+        cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.12) * (0.55 + 0.48 * face);
       } else {
         cleanEnamel = mix(cleanEnamel, vec3(pearl), 0.55) * (0.39 + 0.42 * face);
       }

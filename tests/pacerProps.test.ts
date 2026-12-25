@@ -112,6 +112,19 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     expect(u.uGlobalSmoothnessOverride.value).toBe(-1);
   });
 
+  it("keeps Home's clean teeth ivory: neither grey nor washed out", () => {
+    const shader = new EnamelBiophysicsMaterial().material.fragmentShader;
+    const line = /if \(uHomeEnamel\) \{\s*cleanEnamel = mix\(cleanEnamel, vec3\(pearl\), ([\d.]+)\) \* \(([\d.]+) \+ ([\d.]+) \* face\)/.exec(shader);
+    expect(line).not.toBeNull();
+    const [pearl, side, facing] = line!.slice(1).map(Number);
+    // Pictures of 2026-12-25: 0.64 pearl at 0.76 face-on read as grey; no Home shading at all had
+    // half of the front teeth near white.
+    expect(pearl).toBeLessThan(0.3);
+    expect(side).toBeLessThan(0.65);
+    expect(side + facing).toBeGreaterThan(0.95);
+    expect(side + facing).toBeLessThan(1.1);
+  });
+
   it('tracks the brushing crown and the coached wall on each side of every floss gap', () => {
     const rig = new PacerPropRig();
     rig.setHighDetail(false);
