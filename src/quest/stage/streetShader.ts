@@ -70,18 +70,23 @@ export const QUEST_POOL = {
   kick: 0.24,
 } as const;
 /**
- * Clean enamel on the cab's street. `body`: its own colour (linear). `sky`, `key`: how much of the sky's
+ * Clean enamel on the cab's street. `body`: its own colour (linear). `hollow`: its tint low down (any browner
+ * and it reads as dirt that is left). `mint`: a sealed zone's tint. `floor`:
+ * the plain light that is always there, so that it never looks dirty under a dark sky. `sky`, `key`: how much of the sky's
  * ambient and of the warm key light it takes. `nacre`: the pearl's colour play. `mirror`: the share of the
  * sky it mirrors head-on and at the flattest angle. `low`: how far the mirrored sky is dimmed near the
  * horizon, where the teeth and houses beside the street stand in the way. `lift`: the light pool on it.
  * `moon`: the moon's glitter. `shine`: the key light's own soft highlight.
  */
 export const QUEST_STREET_PEARL = {
-  body: [0.94, 0.89, 0.81],
+  body: [0.95, 0.91, 0.865],
+  hollow: [1.0, 0.95, 0.89],
+  mint: [0.965, 1.02, 1.0],
+  floor: [0.085, 0.078, 0.08],
   sky: 1.4,
   key: 1.3,
   keyTint: [1.0, 0.94, 0.84],
-  nacre: 0.055,
+  nacre: 0.034,
   mirror: [0.10, 0.78],
   gain: 1.7,
   low: 0.35,
@@ -334,14 +339,14 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         // Polished: only a trace of the fine relief is left.
         vec3 qpN = safeUnit(mix(safeUnit(vWorldNormal), N, 0.15));
         float qpKey = max(dot(qpN, L1) * 0.62 + 0.38, 0.0);
-        vec3 qpLight = qsSkyLight(normalize(qpN + vec3(0.0, 0.35, 0.0)), 5.0) * ${QUEST_STREET_PEARL.sky.toFixed(2)} + ${glslVec3(QUEST_STREET_PEARL.keyTint)} * (${QUEST_STREET_PEARL.key.toFixed(2)} * qpKey * qpKey) + vec3(0.035, 0.04, 0.05);
-        vec3 qpBody = ${glslVec3(QUEST_STREET_PEARL.body)} * mix(vec3(1.0, 0.90, 0.78), vec3(1.0), smoothstep(0.1, 0.6, hFrac));
+        vec3 qpLight = qsSkyLight(normalize(qpN + vec3(0.0, 0.35, 0.0)), 5.0) * ${QUEST_STREET_PEARL.sky.toFixed(2)} + ${glslVec3(QUEST_STREET_PEARL.keyTint)} * (${QUEST_STREET_PEARL.key.toFixed(2)} * qpKey * qpKey) + ${glslVec3(QUEST_STREET_PEARL.floor)};
+        vec3 qpBody = ${glslVec3(QUEST_STREET_PEARL.body)} * mix(${glslVec3(QUEST_STREET_PEARL.hollow)}, vec3(1.0), smoothstep(0.1, 0.6, hFrac));
         qpBody *= 1.0 + (qsGrain - 0.5) * 0.10 * qsGround;
         // Mother-of-pearl: a slow play of pale colours with the angle and along the tooth.
         vec3 qpNacre = cos(6.2832 * (vec3(0.0, 0.33, 0.67) + NdotV * 1.3 + valueNoise(vWorldPos.xz * 0.55 + vec2(2.7, 6.1)) * 0.8));
         qpBody *= 1.0 + qpNacre * ${QUEST_STREET_PEARL.nacre.toFixed(2)};
-        // A sealed zone keeps a breath of its mint.
-        qpBody *= mix(vec3(1.0), vec3(0.90, 1.05, 1.01), clamp(fluorideSeal, 0.0, 1.0) * 0.7);
+        // A sealed zone keeps a breath of its mint; more of it made grey clay of the pearl under a purple sky.
+        qpBody *= mix(vec3(1.0), ${glslVec3(QUEST_STREET_PEARL.mint)}, clamp(fluorideSeal, 0.0, 1.0));
         cleanEnamel = pow(max(qpBody * qpLight, vec3(0.0)), vec3(0.4545));
       }
     }

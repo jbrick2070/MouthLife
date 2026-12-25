@@ -39,6 +39,8 @@ const CITY_GONE_Z = CITY_END_Z - 40;
 /** The balloons and boats on the open water stay until the rings of teeth. */
 const WATER_GONE_T = RING_FLIGHT.start;
 export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
+/** How much of its modelled thickness the maple leaf keeps. */
+const LEAF_THIN = 0.42;
 /** The hug: metres ahead of the pilot, the tooth's size, and where its face sits (shares of its size). */
 const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15, apart: 14 } as const;
 export { TOOTH } from './rideLead';
@@ -408,6 +410,8 @@ export class RideWorld {
     this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.2, 0.3), SIGN.count + this.loose.count), 'sign', 0);
     // White: the teeth of the rings have colours, and the three share one program.
     this.sign.setColorAt(0, _tint.set(0xffffff));
+    // A leaf is thin: as modelled it tumbled past like a slab of plastic.
+    if (look.sign === 'maple_leaf') this.sign.geometry.scale(1, 1, LEAF_THIN);
     this.sign.geometry.computeBoundingBox();
     this.emblemMiddle = this.sign.geometry.boundingBox!.max.y / 2;
     this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);

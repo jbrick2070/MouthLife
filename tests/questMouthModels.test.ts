@@ -42,6 +42,43 @@ describe('the 3D teeth and gums', () => {
     expect(g.getIndex()!.count / 3).toBeLessThan(16_000);
   });
 
+  it.each(CITIES.map((c) => [c.id, c] as const))('%s: a crown is dark only where another one touches it, never on a side that stands free at an alley', (_id, c) => {
+    const g = buildWallTeeth(c, kit)!;
+    const at = g.getAttribute('position');
+    const shade = g.getAttribute('color');
+    const walls = [...c.wallBoxes, ...buildAlleyWalls(c)];
+    const board = boardRect(c);
+    let free = 0;
+    let first = 0;
+    for (const w of walls) {
+      const row = wallTeeth(w);
+      const mine = row.length * kit.get(row[0].model)!.near.vertexCount;
+      const along = (i: number) => (row[0].alongX ? at.getX(i) : at.getZ(i));
+      const [lo, hi] = row[0].alongX ? [w.minX, w.maxX] : [w.minZ, w.maxZ];
+      const across = row[0].alongX ? (w.minZ + w.maxZ) / 2 : (w.minX + w.maxX) / 2;
+      const half = (hi - lo) / row.length / 2;
+      for (const [end, sign] of [[lo, -1], [hi, 1]] as const) {
+        const [x, z] = row[0].alongX ? [end + sign * 0.13, across] : [across, end + sign * 0.13];
+        // The board's own edge is the arch's: only the ends on the street count.
+        if (x < board.minX || x > board.maxX || z < board.minZ || z > board.maxZ) continue;
+        const touched = walls.some((o) => o !== w && x > o.minX - 0.13 && x < o.maxX + 0.13 && z > o.minZ - 0.13 && z < o.maxZ + 0.13);
+        const side: number[] = [];
+        let top = -Infinity;
+        for (let i = first; i < first + mine; i++) top = Math.max(top, at.getY(i));
+        for (let i = first; i < first + mine; i++) if (Math.abs(along(i) - end) < half * 0.12 && at.getY(i) > top - 1.9) side.push(shade.getX(i));
+        expect(side.length).toBeGreaterThan(5);
+        if (touched) expect(Math.min(...side), `${x},${z} touches another crown`).toBeLessThan(0.7);
+        else {
+          free++;
+          expect(Math.min(...side), `${x},${z} stands free`).toBeGreaterThan(0.85);
+        }
+      }
+      first += mine;
+    }
+    expect(first).toBe(at.count);
+    expect(free).toBeGreaterThan(1);
+  });
+
   it.each(CITIES.map((c) => [c.id, c] as const))('%s: a crown wears the plaque of the street beside it, and loses it when that street is clean', (_id, c) => {
     const g = buildWallTeeth(c, kit)!;
     const at = g.getAttribute('position');

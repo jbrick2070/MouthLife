@@ -193,6 +193,9 @@ export function streetBeside(board: AABB2D, walls: readonly AABB2D[], wall: AABB
   return way;
 }
 
+/** How bright a crown's side is where its row ends at an alley, and from where to where (shares of half its width) it gets so. */
+const BARE_SIDE = { shade: 0.95, from: 0.5, to: 0.86 } as const;
+
 /** Every contact wall's crowns in one geometry, with the enamel shader's vertex colours (shade, the crown's mark, height). */
 export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGeometry | null {
   const walls = [...c.wallBoxes, ...buildAlleyWalls(c)];
@@ -204,7 +207,15 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
   const index: number[] = [];
   for (const wall of walls) {
     const ground = sampleTerrainHeight(c, (wall.minX + wall.maxX) / 2, (wall.minZ + wall.maxZ) / 2);
-    for (const t of wallTeeth(wall)) {
+    const row = wallTeeth(wall);
+    // Each crown was baked standing between two others. Where the row ends at an alley its side stands free, and
+    // the shade of a neighbour that is not there looked like a stain on it.
+    const free = (x: number, z: number) => inside(board, x, z) && !walls.some((w) => w !== wall && inside(w, x, z, CLEAR));
+    const [midX, midZ] = [(wall.minX + wall.maxX) / 2, (wall.minZ + wall.maxZ) / 2];
+    const ends = row[0].alongX ? [free(wall.minX - CLEAR, midZ), free(wall.maxX + CLEAR, midZ)] : [free(midX, wall.minZ - CLEAR), free(midX, wall.maxZ + CLEAR)];
+    for (const [k, t] of row.entries()) {
+      // The crown's own -x side, then its +x side (a row along z is turned: its own +x looks toward -z).
+      const bare = t.alongX ? [k === 0 && ends[0], k === row.length - 1 && ends[1]] : [k === row.length - 1 && ends[1], k === 0 && ends[0]];
       const m = kit.get(t.model)!.near;
       const at = positions.length / 3;
       const bx = t.box.maxX - t.box.minX;
@@ -235,7 +246,10 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
         const [outX, outZ] = streetBeside(board, walls, wall, positions[last], positions[last + 2]);
         reach.push(outX);
         // The baked shade gathers in the folds and where two crowns touch; the foot is a little darker still.
-        colors.push(Math.max(0.45, m.colors[i * 3] * Math.min(1, 0.6 + h)), QUEST_CROWN_GREEN + outZ, Math.max(0, Math.min(1, (h - 0.25) / 0.72)));
+        const out = (2 * x) / (size[0] * sx);
+        const clear = bare[out < 0 ? 0 : 1] ? THREE.MathUtils.smoothstep(Math.abs(out), BARE_SIDE.from, BARE_SIDE.to) : 0;
+        const baked = m.colors[i * 3] + Math.max(0, BARE_SIDE.shade - m.colors[i * 3]) * clear;
+        colors.push(Math.max(0.45, baked * Math.min(1, 0.6 + h)), QUEST_CROWN_GREEN + outZ, Math.max(0, Math.min(1, (h - 0.25) / 0.72)));
       }
       for (const v of m.indices) index.push(at + v);
     }
