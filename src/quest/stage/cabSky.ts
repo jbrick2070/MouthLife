@@ -46,16 +46,40 @@ function mulberry32(seed: number): () => number {
 
 /** How much a painted sky's northern lights brighten and dim. */
 const PAINTED_SHIMMER = 0.35;
+/**
+ * The opening's star, as a direction on the dome (its painted sky has it straight ahead, 35 degrees up), and how
+ * its light comes: `uFront` is how far it has run out over the unit dome, in a straight line from the star.
+ * From ALL_LIT on, which is where every other sky always is, the shaders skip all of this.
+ */
+export const OPENING_STAR = { x: 0, y: 0.5736, z: -0.8192 } as const;
+export const ALL_LIT = 3;
+/** What is left of the sky, the star and the small stars before the light comes. */
+const FRONT = { sky: 0.03, stars: 0.5 } as const;
+const REACHED = /* glsl */ `
+  uniform float uFront;
+  float fromStar(vec3 dir) {
+    return distance(dir, vec3(${OPENING_STAR.x.toFixed(1)}, ${OPENING_STAR.y}, ${OPENING_STAR.z}));
+  }
+  float reached(vec3 dir) {
+    return smoothstep(0.0, 0.50, uFront - fromStar(dir));
+  }
+`;
 /** How bright the painted sky may be (linear, its brightest channel) before the stars over it start to go, and where they are gone. */
 export const STAR_HIDE = { from: 0.05, to: 0.22 } as const;
+/** A star nearer than this (in the sky group's own units) is dust floating by. Every real one is at 36 or more. */
+const DUST_WITHIN = 20;
 const STAR_SHOWS = /* glsl */ `
   uniform samplerCube uSky;
   uniform float uSkyMix;
   uniform float uStarFloor;
+  ${REACHED}
   float starShows(vec3 dir) {
     if (dir.y < uStarFloor * length(dir)) return 0.0;
     vec3 c = texture(uSky, dir).rgb;
-    return 1.0 - uSkyMix * smoothstep(${STAR_HIDE.from.toFixed(2)}, ${STAR_HIDE.to.toFixed(2)}, max(c.r, max(c.g, c.b)));
+    float lit = uFront < ${ALL_LIT.toFixed(1)} ? mix(${FRONT.stars.toFixed(2)}, 1.0, reached(normalize(dir))) : 1.0;
+    // Dust that hangs near the player (placeSky.ts) is in front of the painted sky, so nothing outshines it.
+    if (dot(dir, dir) < ${(DUST_WITHIN * DUST_WITHIN).toFixed(1)}) return lit;
+    return lit * (1.0 - uSkyMix * smoothstep(${STAR_HIDE.from.toFixed(2)}, ${STAR_HIDE.to.toFixed(2)}, max(c.r, max(c.g, c.b))));
   }
 `;
 
@@ -77,6 +101,7 @@ const DOME_FRAG = /* glsl */ `
   uniform float uTime;
   uniform samplerCube uSky;
   uniform float uSkyMix;
+  ${REACHED}
   #ifdef QUEST_MUSEUM
     #define SKY_MUSEUM true
   #else
@@ -133,6 +158,19 @@ const DOME_FRAG = /* glsl */ `
       painted *= 1.0 + min(1.0, lights * 6.0) * ${PAINTED_SHIMMER.toFixed(2)} * sin(d.x * 9.0 + d.z * 7.0 + uTime * 0.45) * sin(d.z * 13.0 - d.x * 5.0 - uTime * 0.31);
       col = mix(col, painted, uSkyMix);
     }
+    if (uFront < ${ALL_LIT.toFixed(1)}) {
+      // The star is a deep red ember in a shadow of the sky. It turns to gold in a glow that settles again, and a thin
+      // ring of light, gold at first and blue farther out, runs through the dust with the sky waking behind it.
+      float far = fromStar(d);
+      vec3 awake = col;
+      vec3 ember = vec3(0.12, 0.036, 0.018) * (1.0 - smoothstep(0.085, 0.12, far));
+      col *= mix(${FRONT.sky.toFixed(2)} + ember, vec3(1.0), reached(d));
+      float edge = (far - uFront) / 0.04;
+      float ring = exp(-edge * edge) * smoothstep(0.12, 0.45, uFront) * (1.0 - smoothstep(0.9, 1.9, uFront));
+      col += (awake * 0.8 + mix(vec3(0.055, 0.036, 0.018), vec3(0.010, 0.027, 0.050), smoothstep(0.3, 1.0, uFront))) * ring;
+      vec3 glow = vec3(0.40, 0.21, 0.07) * exp(-far * far * 75.0) + vec3(0.090, 0.044, 0.020) * exp(-far * far * 13.0);
+      col += glow * smoothstep(0.08, 0.5, uFront) * (1.0 - smoothstep(0.7, 2.3, uFront));
+    }
     // Less than one step of noise, so the dark blends have no edges on the headset's screen.
     float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
     col += grain / 255.0 * (0.077 + 1.4 * sqrt(max(col, 0.0)));
@@ -154,7 +192,15 @@ const STAR_VERT = /* glsl */ `
     float pxPerDeg = uHalfViewportH * projectionMatrix[1][1] * ${(Math.PI / 180).toFixed(8)};
     gl_PointSize = clamp(aSizeDeg * pxPerDeg, ${STAR_PX.min.toFixed(1)}, ${STAR_PX.max.toFixed(1)});
     vBright = (1.0 + uTwinkle * sin(uTime * (0.6 + 0.8 * fract(aPhase * 7.31)) + aPhase)) * starShows(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec3 at = position;
+    float away = length(position);
+    if (away < ${DUST_WITHIN.toFixed(1)}) {
+      // Dust near the player is larger the nearer it hangs, and drifts within a hand's width, a centimetre a second.
+      gl_PointSize = clamp(aSizeDeg * (1.0 + 3.2 / away) * pxPerDeg, ${STAR_PX.min.toFixed(1)}, ${STAR_PX.max.toFixed(1)});
+      vBright *= 0.8;
+      at += 0.07 * sin(uTime * vec3(0.17, 0.13, 0.11) + aPhase * vec3(1.0, 1.7, 2.3));
+    }
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(at, 1.0);
   }
 `;
 
@@ -270,6 +316,8 @@ export interface CabSky {
   setMuseumGallery(on: boolean, skyHorizonHex: number, time?: CitySkyTime): void;
   /** Which of the sky's lights this place has: no star below `floorY` (the sine of its height; something solid is painted there), and the moon or not. */
   setLights(floorY: number, moon: boolean): void;
+  /** The opening: how far its star's light has come over the sky (0 to ALL_LIT, where every other sky stays). */
+  setFront(front: number): void;
   /** Turns the sky to city bearings against the cab's yaw (the rig's yaw about +y). */
   setYaw(rigYaw: number): void;
   /** The clocks: the ribbon's drift and the twinkles (still, and no twinkle, under Reduce Motion). */
@@ -289,6 +337,7 @@ export function buildCabSky(
   group.name = 'quest-cab-sky';
   const uStarFloor = { value: -1 };
   const uMoonShows = { value: 1 };
+  const uFront = { value: ALL_LIT };
 
   const stops = skyStops(0x14304a);
   const domeMat = new THREE.ShaderMaterial({
@@ -298,6 +347,7 @@ export function buildCabSky(
       uZenith: { value: new THREE.Color(stops.zenith) },
       uRibbonColor: { value: new THREE.Color(RIBBON.color) },
       uTime: { value: 0 },
+      uFront,
       ...painted.uniforms,
     },
     vertexShader: DOME_VERT,
@@ -331,7 +381,7 @@ export function buildCabSky(
   starGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
   starGeo.computeBoundingSphere();
   const starMat = new THREE.ShaderMaterial({
-    uniforms: { uHalfViewportH: { value: 300 }, uTime: { value: 0 }, uTwinkle: { value: 0 }, uStarFloor, ...painted.uniforms },
+    uniforms: { uHalfViewportH: { value: 300 }, uTime: { value: 0 }, uTwinkle: { value: 0 }, uStarFloor, uFront, ...painted.uniforms },
     vertexShader: STAR_VERT,
     fragmentShader: STAR_FRAG,
     transparent: true,
@@ -360,7 +410,7 @@ export function buildCabSky(
   quad.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(items.map((i) => i.cell)), 1));
   quad.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array(items.map((_i, k) => k * 2.399)), 1));
   const artMat = new THREE.ShaderMaterial({
-    uniforms: { uAtlas: { value: atlas }, uTime: { value: 0 }, uTwinkle: { value: 0 }, uStarFloor, uMoonShows, ...painted.uniforms },
+    uniforms: { uAtlas: { value: atlas }, uTime: { value: 0 }, uTwinkle: { value: 0 }, uStarFloor, uMoonShows, uFront, ...painted.uniforms },
     vertexShader: ART_VERT,
     fragmentShader: ART_FRAG,
     transparent: true,
@@ -402,6 +452,9 @@ export function buildCabSky(
       uStarFloor.value = floorY;
       uMoonShows.value = moon ? 1 : 0;
     },
+    setFront(front) {
+      uFront.value = front;
+    },
     setMuseumGallery(on, skyHorizonHex, time) {
       if (!on) {
         const s = skyStops(skyHorizonHex, time);
@@ -432,7 +485,9 @@ export function buildCabSky(
       starMat.uniforms.uTwinkle.value = twinkleAmplitude('dots', reducedMotion);
       artMat.uniforms.uTime.value = t;
       artMat.uniforms.uTwinkle.value = twinkleAmplitude('feature', reducedMotion);
-      painted.update(nowSec);
+      // A place's clock stands still under Reduce Motion, so a fade on it would never end.
+      if (reducedMotion) painted.finish();
+      else painted.update(nowSec);
     },
     dispose() {
       painted.dispose();

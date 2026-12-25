@@ -48,6 +48,13 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         await xrFrames(page, 4);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('squeeze', 1));
         grabbedRight = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.crystalHeldBy === 'right', null, `${label}: crystal grabbed by right hand`, 4000);
+        // A held crystal slides out to the fingertips; the other hand takes it where it has come to rest.
+        await until(async () => {
+          const read = () => q2(page, () => JSON.stringify(window.__MOUTHLIFE_QUEST__.prologueState.crystal));
+          const was = await read();
+          await xrFrames(page, 6);
+          return was === (await read());
+        }, 4000);
         const cryPt2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
         if (cryPt2) {
           await q2(page, (pt) => {

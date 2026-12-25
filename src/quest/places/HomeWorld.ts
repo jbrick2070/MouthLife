@@ -5,8 +5,7 @@
 // One shader program of its own (the globe, earthGlobe.ts); the rest are the cab's and the cards'.
 
 import * as THREE from 'three';
-import { CAMPAIGN_PIECES, type MolarFinish } from '../../config/cityFinale';
-import { molarCuspTop, prizeMolarMesh } from '../../config/finale3d';
+import type { MolarFinish } from '../../config/cityFinale';
 import vrHomeBenchUrl from '../assets/vr/vr_home_bench.mlp?url';
 import vrHomeBenchTexUrl from '../assets/vr/vr_home_bench.webp?url';
 import vrHomeDeckTexUrl from '../assets/vr/vr_home_deck.webp?url';
@@ -29,7 +28,7 @@ import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEa
 import { lightMaterial } from './enamelCrystal';
 import { buildHomeDeckGeometry, DECK_BELOW_HEAD_M, deckLights, deckMatcap, HOME_FURNITURE, lampMatcap, takeLampBall, type DeckPlacement } from './homeDeck';
 import type { HomeStepContext } from './homeInput';
-import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
+import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, homeMarkerPictures, loadHomeMarkerModels, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
 import {
   globeTurnFor,
   homeDistanceM,
@@ -41,6 +40,7 @@ import {
   type HomePin,
 } from './homeLayout';
 import { createPlaceHands, type PlaceHands } from './placeHands';
+import { createHomePrize, loadPrizeTooth, type HomePrize } from './prizeTooth';
 import type { PlaceSession } from './PlaceSession';
 import type { PrologueHandPose } from './PrologueWorld';
 import { createPlaceSky, type PlaceSky } from './placeSky';
@@ -50,9 +50,11 @@ export type HomeButtonId = 'travel' | 'settings' | 'results' | 'continue' | 'rep
 
 const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
 /** The Starlight Sparkle's height above the globe's radius: clear of the station's vanes when it is chosen. */
-export const HOME_SPARKLE_LIFT_M = 0.26;
+export const HOME_SPARKLE_LIFT_M = 0.158;
 /** How long the globe takes to bring another city round. */
 const GLOBE_TURN_SEC = 0.9;
+/** The side cards: how far round from straight ahead, and from the head. Nearer than their first place, whose outer half lay beyond the view. */
+const SIDE_CARD = { wM: 0.34, hM: 0.26, turnRad: (44.5 * Math.PI) / 180, distM: 0.88, y: 0.02, clearRad: (2 * Math.PI) / 180 } as const;
 /** The info card: today's 640 px of content, with a strip for `‹` and `›` at each side. */
 const INFO_CARD = { wM: 0.56, hM: 0.22, w: 816, h: 320, inner: 640, strip: 88 } as const;
 /** The atmosphere quad is this much wider than the globe's outline, with the outline painted at its inverse. */
@@ -100,9 +102,11 @@ async function settleBatch<T extends readonly unknown[] | []>(
   return Promise.all(jobs);
 }
 
-/** Home's furniture, its pictures and the deck's: fetched once and kept. */
+/** Home's furniture, its pictures and the deck's, the prize and the markers' models: fetched once and kept. */
 export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
+  void loadPrizeTooth();
+  loadHomeMarkerModels(maxAniso);
   homePropsLoading = (async () => {
     const got: THREE.Texture[] = [];
     const fetchOne = (mlp: string, webp: string, aniso: number) =>
@@ -136,7 +140,7 @@ export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null>
 }
 
 /** Their pictures once loaded, to be uploaded before a player can meet them. */
-export const homePropPictures = (): readonly THREE.Texture[] => homePropTextures;
+export const homePropPictures = (): readonly THREE.Texture[] => [...homePropTextures, ...homeMarkerPictures()];
 
 interface HomeCard {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -224,6 +228,7 @@ export class HomeWorld {
 
   private pins: HomePin[] = [];
   private markers: HomeMarkers | null = null;
+  private prize: HomePrize | null = null;
   private selectedIdx = 0;
   private hoveredPinIdx = -1;
   private hoveredBtn: HomeButtonId | null = null;
@@ -287,9 +292,6 @@ export class HomeWorld {
   private readonly tmpOrigin = new THREE.Vector3();
   private readonly tmpDir = new THREE.Vector3();
   private readonly tmpPinVec = new THREE.Vector3();
-  private readonly tmpInstMat = new THREE.Matrix4();
-  private readonly tmpInstPos = new THREE.Vector3();
-  private readonly tmpInstQuat = new THREE.Quaternion();
   private readonly centreWorld = new THREE.Vector3();
   private readonly viewerWorld = new THREE.Vector3();
   /** Handed to the markers each frame, written in place. */
@@ -308,8 +310,6 @@ export class HomeWorld {
   private turnedIdx = -1;
   /** The pins a ray or a fingertip may pick: not the ones gone round the back of the globe. */
   private pickable: HomePin[] = [];
-  private readonly tmpInstScale = new THREE.Vector3(1, 1, 1);
-  private readonly tmpColor = new THREE.Color();
   private worldPinsScratch: Array<HomePin & { pos: { x: number; y: number; z: number } }> = [];
 
   constructor(private readonly deps: HomeWorldDeps) {
@@ -522,41 +522,9 @@ export class HomeWorld {
       maxAnisotropy: this.deps.maxAnisotropy ?? 4,
     });
 
-    // 4. Starlight Sparkle tooth above the globe with 5 cusp lamps (1 InstancedMesh).
-    const molarData = prizeMolarMesh(36, 8);
-    const molarGeo = new THREE.BufferGeometry();
-    molarGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(molarData.positions), 3));
-    molarGeo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(molarData.normals), 3));
-    molarGeo.setIndex(molarData.indices);
-    const molarMat = makeOwnedMatcap(this.deps.paint, 'gloss', 0xf8fafc);
-    const molarMesh = new THREE.Mesh(molarGeo, molarMat);
-    molarMesh.name = 'quest-home-sparkle-molar';
-    molarMesh.scale.setScalar(0.075);
-    molarMesh.rotation.x = -Math.PI * 0.5;
-    this.sparkleGroup.add(molarMesh);
-    this.ownedGeos.push(molarGeo);
-    this.ownedMats.push(molarMat);
-
-    const cusps = sparkleLit(this.deps.getFinishes());
-    const cuspGeo = new THREE.SphereGeometry(0.013, 12, 10);
-    const cuspMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const cuspInst = new THREE.InstancedMesh(cuspGeo, cuspMat, CAMPAIGN_PIECES);
-    cuspInst.name = 'quest-home-cusp-lamps';
-    this.ownedGeos.push(cuspGeo);
-    this.ownedMats.push(cuspMat);
-    for (let i = 0; i < CAMPAIGN_PIECES; i++) {
-      const top = molarCuspTop(i);
-      const st = cusps[i];
-      this.tmpInstPos.set(top[0] * 0.075, top[2] * 0.075 + 0.008, -top[1] * 0.075);
-      this.tmpInstScale.setScalar(st.lit ? 1.25 : 0.72);
-      this.tmpInstMat.compose(this.tmpInstPos, this.tmpInstQuat, this.tmpInstScale);
-      cuspInst.setMatrixAt(i, this.tmpInstMat);
-      this.tmpColor.setHex(st.colorHex);
-      cuspInst.setColorAt(i, this.tmpColor);
-    }
-    cuspInst.instanceMatrix.needsUpdate = true;
-    if (cuspInst.instanceColor) cuspInst.instanceColor.needsUpdate = true;
-    this.sparkleGroup.add(cuspInst);
+    // 4. The Starlight Sparkle above the globe: the tooth, and a star round its crown for each finished city.
+    this.prize = createHomePrize(this.deps.paint, sparkleLit(this.deps.getFinishes()));
+    this.sparkleGroup.add(this.prize.group);
 
     // 4b. I1 trophy shelf stars on the rear shelf (1 InstancedMesh, 0 new shader programs).
     this.shelfGroup.clear();
@@ -570,8 +538,8 @@ export class HomeWorld {
 
     // 5. Three interactive CanvasTexture cards (left: Settings/Replay, right: Results/Continue, centre: Pin readout/Travel).
     const aniso = this.deps.maxAnisotropy ?? 4;
-    this.leftCard = makeHomeCard('quest-home-left-card', 0.34, 0.26, 512, 392, aniso);
-    this.rightCard = makeHomeCard('quest-home-right-card', 0.34, 0.26, 512, 392, aniso);
+    this.leftCard = makeHomeCard('quest-home-left-card', SIDE_CARD.wM, SIDE_CARD.hM, 512, 392, aniso);
+    this.rightCard = makeHomeCard('quest-home-right-card', SIDE_CARD.wM, SIDE_CARD.hM, 512, 392, aniso);
     this.infoCard = makeHomeCard('quest-home-info-card', INFO_CARD.wM, INFO_CARD.hM, INFO_CARD.w, INFO_CARD.h, aniso);
     this.cardList.length = 0;
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
@@ -642,13 +610,11 @@ export class HomeWorld {
   private layoutForReach(distM: number): void {
     this.globePivot.position.set(0, -0.05, -distM);
     this.sparkleGroup.position.set(0, TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M, -distM - 0.02);
-    if (this.leftCard) {
-      this.leftCard.mesh.position.set(-0.72, 0.02, -distM + 0.1);
-      this.leftCard.mesh.rotation.set(0, 0.42, 0);
-    }
-    if (this.rightCard) {
-      this.rightCard.mesh.position.set(0.72, 0.02, -distM + 0.1);
-      this.rightCard.mesh.rotation.set(0, -0.42, 0);
+    // Farther round only when a nearer globe would cover their inner edge.
+    const turn = Math.max(SIDE_CARD.turnRad, Math.asin(TUNING.homeGlobeRadiusM.value / distM) + Math.asin(SIDE_CARD.wM / 2 / SIDE_CARD.distM) + SIDE_CARD.clearRad);
+    for (const [card, side] of [[this.leftCard, -1], [this.rightCard, 1]] as const) {
+      card?.mesh.position.set(side * Math.sin(turn) * SIDE_CARD.distM, SIDE_CARD.y, -Math.cos(turn) * SIDE_CARD.distM);
+      card?.mesh.rotation.set(0, -side * turn, 0);
     }
     if (this.infoCard) {
       this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.16, -distM + 0.14);
@@ -697,7 +663,7 @@ export class HomeWorld {
     if (this.sky) this.sky.group.visible = !passthrough;
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
-      this.sparkleGroup.rotation.y = this.clockSec * 0.45;
+      this.prize?.step(this.clockSec);
       this.sparkleGroup.position.y = TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M + Math.sin(this.clockSec * 1.6) * 0.012;
       setHomeEarthClock(this.clockSec);
     }
@@ -1184,6 +1150,8 @@ export class HomeWorld {
     this.air = null;
     this.markers?.dispose();
     this.markers = null;
+    this.prize?.dispose();
+    this.prize = null;
     this.pickable = [];
     this.shelfEntries = [];
     this.rushBests = {};
