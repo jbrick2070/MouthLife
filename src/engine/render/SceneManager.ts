@@ -226,6 +226,8 @@ export class SceneManager {
   });
   private rinseWash01 = 0;
   private readonly rinseBackdrop = new RinseBackdrop();
+  /** The canvas size and pixel ratio last written, so a resize to the same ones leaves it alone. */
+  private sizeWritten = '';
   private cartridgeStage: {
     group: THREE.Group;
     dispose: () => void;
@@ -662,9 +664,14 @@ export class SceneManager {
     this.camera.updateProjectionMatrix();
 
     const spec = QUALITY_TIER_SPECS[this.activeTier];
-    const dpr = Math.min(window.devicePixelRatio || 1, spec.maxDpr) * spec.renderScale;
-    this.renderer.setPixelRatio(Math.max(0.75, dpr));
+    const dpr = Math.max(0.75, Math.min(window.devicePixelRatio || 1, spec.maxDpr) * spec.renderScale);
+    // Writing a size clears the canvas and remakes its buffers (twice: three's setPixelRatio sizes too).
+    const size = `${w}x${h}@${dpr}`;
+    if (size === this.sizeWritten) return;
+    this.sizeWritten = size;
+    this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
+    this.rinseBackdrop.drawNext();
   }
 
   /** Foldable Home hinge pose (`HINGE_MOUTH_AWAY` on flat/closed phones and non-Home screens). */
@@ -749,6 +756,18 @@ export class SceneManager {
    */
   static showsStage(mode: AppMode): boolean {
     return mode === 'ARCADE' || mode === 'PULP_RESCUE' || mode === 'REPORT';
+  }
+
+  /**
+   * The glow's strength for a screen. None in Brush-Along: it has its own close-up lighting, and bloom would
+   * brighten the enamel and bristles again. Home's teeth view keeps only a trace of it, and on a touch screen
+   * none: that trace would cost a second draw of the scene. The globe keeps the full glow.
+   */
+  static glowFor(mode: AppMode, hubFocus: HubCameraFocus, tier: QualityTier, stageShown: boolean, touchFirst: boolean): number {
+    if (mode === 'BRUSH_ALONG') return 0;
+    const teethView = mode === 'HUB' && hubFocus === 'companion';
+    if (teethView && touchFirst) return 0;
+    return GlowPass.strengthFor(tier, stageShown, touchFirst) * (teethView ? 0.18 : 1);
   }
 
   setMode(mode: AppMode): void {
@@ -1112,12 +1131,8 @@ export class SceneManager {
     );
     if (!this.rinseBackdrop.shouldDraw(params.rawFrameDt, !!this.touchFirstQuery?.matches)) return;
     this.updateSunShadow(stageShown);
-    // Brush-Along has its own close-up lighting. Bloom would brighten both the enamel and
-    // the bristles again and draw the whole mouth twice.
-    this.glow.strength = this.currentMode === 'BRUSH_ALONG'
-      ? 0
-      : GlowPass.strengthFor(this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
-    if (this.currentMode === 'HUB' && this.hubFocus === 'companion') this.glow.strength *= 0.18;
+    this.glow.strength = SceneManager.glowFor(
+      this.currentMode, this.hubFocus, this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
     this.glow.prepare(this.renderer, this.scene, this.camera);
     this.renderer.render(this.scene, this.camera);
     this.lastDrawCalls = this.renderer.info.render.calls;

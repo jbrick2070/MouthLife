@@ -842,6 +842,20 @@ export class EntityBatchRenderer {
     this.qualityTier = tier;
     this.activeParticleCap = QUALITY_TIER_SPECS[tier].particleCap;
     this.particleInst.count = this.activeParticleCap;
+    this.parkParticles(this.activeParticleCap);
+  }
+
+  /** Ends the particles in slots from `from` up: past the cap they are never stepped, so they would freeze and come back. */
+  private parkParticles(from: number): void {
+    this.dummy.position.set(0, -999, 0);
+    this.dummy.scale.setScalar(0.001);
+    this.dummy.updateMatrix();
+    for (let i = from; i < this.particles.length; i++) {
+      if (!this.particles[i].active) continue;
+      this.particles[i].active = false;
+      this.particleInst.setMatrixAt(i, this.dummy.matrix);
+      this.particleInst.instanceMatrix.needsUpdate = true;
+    }
   }
 
   /**
@@ -1049,8 +1063,11 @@ export class EntityBatchRenderer {
     let shadowCount = 0;
     this.contactShadowCount = 0;
     const pushShadow = (x: number, y: number, z: number, scale: number) => {
+      // The enamel shader draws the first ones on the surface itself (they follow every bump and are
+      // never clipped by a slope), so a flat shadow card is only for one that did not fit.
       if (this.contactShadowCount < MAX_CONTACT_SHADOWS) {
         this.contactShadows[this.contactShadowCount++].set(x, z, scale * 0.52);
+        return;
       }
       if (shadowCount >= 64) return;
       this.dummy.position.set(x, y + 0.04, z);
@@ -1439,10 +1456,7 @@ export class EntityBatchRenderer {
     }
     this.commit(this.acidPoolInst, apCount);
 
-    // The enamel shader now draws these shadows on the surface itself (they follow every bump and
-    // are never clipped by a slope), so the flat shadow cards only cover whatever did not fit.
-    this.shadowInst.count = shadowCount > MAX_CONTACT_SHADOWS ? shadowCount : 0;
-    this.shadowInst.instanceMatrix.needsUpdate = true;
+    this.commit(this.shadowInst, shadowCount);
   }
 
   /**
@@ -1487,6 +1501,8 @@ export class EntityBatchRenderer {
   }
 
   private commit(inst: THREE.InstancedMesh, count: number): void {
+    // An empty batch that was empty already has nothing to send to the graphics card.
+    if (count === 0 && inst.count === 0) return;
     inst.count = count;
     inst.instanceMatrix.needsUpdate = true;
     if (inst.instanceColor) inst.instanceColor.needsUpdate = true;

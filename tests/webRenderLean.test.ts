@@ -1,0 +1,194 @@
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { EventBus } from '../src/engine/EventBus';
+import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from '../src/engine/render/EntityBatchRenderer';
+import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
+import { GlowPass } from '../src/engine/render/GlowPass';
+import { RinseBackdrop } from '../src/engine/render/RinseBackdrop';
+import { SceneManager } from '../src/engine/render/SceneManager';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { WorldSession } from '../src/engine/sim/WorldSession';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+
+// Less drawing for the same picture: the scene is submitted once where the glow is off, a resize to the
+// same size leaves the canvas alone, and empty or capped batches cost nothing.
+
+const plaqueCity = Object.values(PLAYABLE_CARTRIDGES)[0];
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** A 2D canvas that takes every call and draws nothing: enough for the finale's painted textures. */
+function blankDocument() {
+  const paint: object = new Proxy(function () {}, {
+    get: (_t, key) => (key === Symbol.toPrimitive ? () => 0 : key === 'data' ? new Uint8ClampedArray(4) : paint),
+    set: () => true,
+    apply: () => paint,
+  });
+  return { createElement: () => ({ width: 0, height: 0, getContext: () => paint }) };
+}
+
+/** A renderer that only counts how often a given scene is drawn. */
+function counting(scene: () => THREE.Scene) {
+  const count = { scene: 0 };
+  const renderer = {
+    autoClear: true,
+    setRenderTarget: () => undefined,
+    clear: () => undefined,
+    getDrawingBufferSize: (v: THREE.Vector2) => v.set(800, 600),
+    render: (s: THREE.Scene) => {
+      if (s === scene()) count.scene++;
+    },
+  };
+  return { count, renderer: renderer as unknown as THREE.WebGLRenderer };
+}
+
+describe('scene draws per frame', () => {
+  const finaleDraws = (quality: 'low' | 'medium' | 'ultra') => {
+    vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+    // No WebGL here: the stage is built, and the fake renderer below draws it.
+    vi.stubGlobal('document', blankDocument());
+    const canvas = { addEventListener: () => undefined, getContext: () => null };
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const stage = new FinaleStage3D(canvas as unknown as HTMLCanvasElement, [], 0, [], false, undefined, { quality });
+    const inner = stage as unknown as { scene: THREE.Scene; renderer: THREE.WebGLRenderer; draw(): void };
+    const { count, renderer } = counting(() => inner.scene);
+    inner.renderer = renderer;
+    inner.draw();
+    return count.scene;
+  };
+
+  it('draws the finale once on the low level and twice (glow) above it', () => {
+    expect(finaleDraws('low')).toBe(1);
+    expect(finaleDraws('medium')).toBe(2);
+    expect(finaleDraws('ultra')).toBe(2);
+  });
+
+  const flatDraws = (focus: 'companion' | 'globe', touch: boolean, mode: 'HUB' | 'ARCADE' = 'HUB') => {
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera();
+    const { count, renderer } = counting(() => scene);
+    const glow = new GlowPass();
+    glow.strength = SceneManager.glowFor(mode, focus, 'ultra', mode === 'ARCADE', touch);
+    glow.prepare(renderer, scene, camera);
+    renderer.render(scene, camera);
+    glow.composite(renderer);
+    return { draws: count.scene, strength: glow.strength };
+  };
+
+  it('draws Home’s teeth once on a touch screen, and leaves every other screen as it was', () => {
+    expect(flatDraws('companion', true).draws).toBe(1);
+    expect(flatDraws('companion', false)).toEqual({ draws: 2, strength: 0.55 * 0.18 });
+    expect(flatDraws('globe', true)).toEqual({ draws: 2, strength: 0.55 });
+    expect(flatDraws('globe', false)).toEqual({ draws: 2, strength: 0.55 });
+    expect(flatDraws('companion', false, 'ARCADE')).toEqual({ draws: 2, strength: 0.55 });
+    expect(flatDraws('companion', true, 'ARCADE').draws).toBe(1);
+    expect(SceneManager.glowFor('BRUSH_ALONG', 'companion', 'ultra', false, false)).toBe(0);
+  });
+});
+
+describe('a resize to the size already written', () => {
+  it('writes nothing, and a real one draws the next rinse frame', () => {
+    const win = { devicePixelRatio: 2, innerWidth: 400, innerHeight: 800 };
+    vi.stubGlobal('window', win);
+    const written: string[] = [];
+    const rinse = new RinseBackdrop();
+    rinse.mesh.visible = true;
+    const scene = Object.assign(Object.create(SceneManager.prototype), {
+      webglAvailable: true, activeTier: 'ultra', canvas: {}, camera: new THREE.PerspectiveCamera(),
+      fovPunch: 0, sizeWritten: '', rinseBackdrop: rinse,
+      renderer: {
+        setPixelRatio: (r: number) => written.push(`dpr ${r}`),
+        setSize: (w: number, h: number) => written.push(`size ${w}x${h}`),
+      },
+    }) as { handleResize(): void; activeTier: string };
+    scene.handleResize();
+    expect(written).toHaveLength(2);
+    scene.handleResize();
+    scene.handleResize();
+    expect(written).toHaveLength(2);
+
+    // A 120 Hz screen in the rinse: the callback after a draw is skipped, unless the canvas was just cleared.
+    rinse.shouldDraw(1 / 120, true);
+    while (!rinse.shouldDraw(1 / 120, true));
+    win.innerHeight = 700;
+    scene.handleResize();
+    expect(rinse.shouldDraw(1 / 120, true)).toBe(true);
+    rinse.shouldDraw(1 / 120, true);
+    // The same CSS size at another pixel ratio (a quality change) is written too.
+    scene.activeTier = 'low';
+    scene.handleResize();
+    expect(written).toHaveLength(6);
+    expect(rinse.shouldDraw(1 / 120, true)).toBe(true);
+  });
+});
+
+type Batches = {
+  particles: { active: boolean }[];
+  particleInst: THREE.InstancedMesh;
+  shadowInst: THREE.InstancedMesh;
+  beaconInst: THREE.InstancedMesh;
+};
+
+describe('entity batches', () => {
+  it('ends the particles past a lowered cap, so they do not come back frozen', () => {
+    const fx = new EntityBatchRenderer();
+    const inner = fx as unknown as Batches & { particleCursor: number };
+    fx.setQualityTier('ultra');
+    const cap = inner.particleInst.count;
+    inner.particleCursor = cap - 4;
+    fx.spawnBurst({ x: 1, y: 1, z: 1, count: 4, speed: 1, colorHex: 0xffffff, life: 30 });
+    expect(inner.particles.filter((p) => p.active)).toHaveLength(4);
+    fx.setQualityTier('low');
+    fx.setQualityTier('ultra');
+    expect(inner.particles.filter((p) => p.active)).toHaveLength(0);
+    const at = new THREE.Matrix4();
+    inner.particleInst.getMatrixAt(cap - 1, at);
+    expect(at.elements[13]).toBe(-999);
+  });
+
+  const playing = (beacons: number) => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(plaqueCity, createDefaultSave(), 'ARCADE');
+    session.setRunning(true);
+    session.mutans = [];
+    session.sucroseCrystals = [];
+    session.sites = [];
+    session.beacons = Array.from({ length: beacons }, (_, i) => ({ index: i, pos: { x: 10 + i, z: 10 }, collected: false })) as unknown as WorldSession['beacons'];
+    const fx = new EntityBatchRenderer();
+    const frame = () => fx.update({ dt: 1 / 60, nowSec: 0, mode: 'ARCADE', session, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false });
+    return { fx, session, frame, inner: fx as unknown as Batches };
+  };
+
+  it('uploads an empty batch once when it empties, then not at all', () => {
+    const { session, frame, inner } = playing(2);
+    frame();
+    const version = () => inner.beaconInst.instanceMatrix.version;
+    const full = version();
+    frame();
+    expect(version()).toBe(full + 1);
+    session.beacons = [];
+    frame();
+    expect(inner.beaconInst.count).toBe(0);
+    const emptied = version();
+    expect(emptied).toBe(full + 2);
+    frame();
+    frame();
+    expect(version()).toBe(emptied);
+  });
+
+  it('draws a flat shadow card only for what the enamel shader has no room for', () => {
+    const { fx, session, frame, inner } = playing(8);
+    frame();
+    const others = fx.contactShadowCount; // the ship, crystals, beacons...
+    expect(others).toBeLessThan(MAX_CONTACT_SHADOWS);
+    expect(inner.shadowInst.count).toBe(0);
+    session.mutans = Array.from({ length: 16 }, (_, i) => ({ id: i, pos: { x: 12 + i, z: 14 }, vel: { x: 0, z: 0 }, stunRemaining: 0 })) as unknown as WorldSession['mutans'];
+    frame();
+    expect(fx.contactShadowCount).toBe(MAX_CONTACT_SHADOWS);
+    expect(inner.shadowInst.count).toBe(others + 16 - MAX_CONTACT_SHADOWS);
+  });
+});

@@ -203,6 +203,11 @@ export class RinseBackdrop {
     return true;
   }
 
+  /** The canvas was just cleared (a resize): draw on the next callback, whatever the pace. */
+  drawNext(): void {
+    this.untilDrawSec = 0;
+  }
+
   constructor() {
     this.mesh.visible = false;
     this.mesh.frustumCulled = false;

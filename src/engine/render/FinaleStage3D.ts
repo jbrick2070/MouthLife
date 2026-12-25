@@ -1679,7 +1679,8 @@ export class FinaleStage3D {
       room.dispose();
       pmrem.dispose();
     }
-    this.glow.strength = 0.7;
+    // As GlowPass.strengthFor: none on the low level, where the second draw of the show costs too much.
+    this.glow.strength = this.quality === 'low' ? 0 : 0.7;
 
     // far: the sky dome
     const skyGeo = new THREE.SphereGeometry(400, 48, 24);

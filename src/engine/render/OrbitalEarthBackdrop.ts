@@ -371,12 +371,16 @@ const EARTH_FRAG = /* glsl */ `
     float dayTerm = smoothstep(-0.18, 0.25, NdotL);
 
     vec3 lit = albedo * (0.14 + 0.92 * max(NdotL, 0.0));
-    // City lights: clustered speckle on the night side of land (dimmed under clouds, gently twinkling)
-    float metro = smoothstep(0.52, 0.8, fbm(n * 6.5 + 3.7));
-    float dots = smoothstep(0.78, 0.93, noise3(n * 38.0));
-    float twinkle = 0.78 + 0.22 * sin(uTime * 2.6 + noise3(n * 55.0) * 40.0);
-    float nightGlow = (1.0 - dayTerm) * landMask * (metro * 0.45 + dots * metro * 1.15) * (1.0 - clouds * 0.7);
-    lit += vec3(1.0, 0.78, 0.40) * nightGlow * 0.62 * twinkle;
+    // City lights: clustered speckle on the night side of land (dimmed under clouds, gently twinkling).
+    // Their noise is only worked out where they can show: nothing by day or over the sea.
+    float nightLand = (1.0 - dayTerm) * landMask;
+    if (nightLand > 0.0) {
+      float metro = smoothstep(0.52, 0.8, fbm(n * 6.5 + 3.7));
+      float dots = smoothstep(0.78, 0.93, noise3(n * 38.0));
+      float twinkle = 0.78 + 0.22 * sin(uTime * 2.6 + noise3(n * 55.0) * 40.0);
+      float nightGlow = nightLand * (metro * 0.45 + dots * metro * 1.15) * (1.0 - clouds * 0.7);
+      lit += vec3(1.0, 0.78, 0.40) * nightGlow * 0.62 * twinkle;
+    }
 
     // Ocean sun glint
     vec3 H = normalize(sunDir + V);
