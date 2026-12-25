@@ -99,7 +99,7 @@ const FRAG = /* glsl */ `
     // three quarters of the strip is sky; the water below is squeezed more the farther down it goes
     float v = vSpot.y >= 0.0
       ? 0.75 - 0.75 * min(vSpot.y / ${f(STAGE_SKY.top)}, 1.0)
-      : 0.75 + 0.25 * pow(min(-vSpot.y / ${f(STAGE_SKY.deep)}, 1.0), 0.7);
+      : 0.75 + 0.25 * pow(clamp(-vSpot.y / ${f(STAGE_SKY.deep)}, 0.0, 1.0), 0.7);
     float level = uLevels.x;
     level = mix(level, uLevels.y, smoothstep(uEdges.x - ${f(STAGE_SKY.blend)}, uEdges.x + ${f(STAGE_SKY.blend)}, vSpot.x));
     level = mix(level, uLevels.z, smoothstep(uEdges.y - ${f(STAGE_SKY.blend)}, uEdges.y + ${f(STAGE_SKY.blend)}, vSpot.x));

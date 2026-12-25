@@ -528,7 +528,7 @@ export class SceneManager {
     this.handleResize();
     this.prewarmShaders();
     this.loadToothModels();
-    void this.earthBackdrop.loadMap();
+    void this.earthBackdrop.loadMap((object) => this.warmed(object));
     // After the first screen is up, so its shader takes nothing from the start.
     window.setTimeout(() => void this.warmStageSurface(), 1200);
   }
@@ -557,7 +557,7 @@ export class SceneManager {
       this.stageSurface = material;
       await this.dressStage();
     } else {
-      (material.uniforms.uStageFilm.value as THREE.Texture | null)?.dispose();
+      for (const picture of [material.uniforms.uStageFilm, material.uniforms.uStagePolish]) (picture.value as THREE.Texture | null)?.dispose();
       material.dispose();
     }
   }

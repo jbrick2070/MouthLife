@@ -48,7 +48,7 @@ const GROUND_FRAG = /* glsl */ `
   ${AIR}
   void main() {
     vec3 v = normalize(cameraPosition - vWorld);
-    float edge = 1.0 - max(0.0, dot(normalize(vNormal), v));
+    float edge = 1.0 - clamp(dot(normalize(vNormal), v), 0.0, 1.0);
     vec3 tex = texture2D(uPicture, vUv).rgb;
     float towns = smoothstep(0.02, 0.22, tex.r - tex.b);
     // a few towns burn from the start; the rest wake with the cleaning

@@ -363,6 +363,31 @@ describe('the painted evening behind the stage', () => {
     expect(sky.standing).toBe(false);
   });
 
+  it('a city whose buildings failed to load asks for them again, and keeps its one sky', async () => {
+    const { picture, freed } = painted();
+    let asked = 0;
+    let skies = 0;
+    const hands: CityStageHands = {
+      loadKit: (city) => (asked++ === 0 ? Promise.reject(new Error('offline')) : Promise.resolve(kitOf(city))),
+      loadProps: () => (asked < 2 ? Promise.reject(new Error('offline')) : Promise.resolve(lampFiles())),
+      nextFrame: () => Promise.resolve(),
+      ready: () => Promise.resolve(),
+      loadSky: () => (skies++, Promise.resolve(picture)),
+    };
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    await settle(() => sky.standing);
+    const pieces = sky.group.children.length;
+    sky.setTier('ultra');
+    await settle(() => sky.group.children.length > pieces);
+    expect(asked).toBe(2);
+    expect(skies).toBe(1);
+    expect(sky.group.children.length).toBe(pieces + 2); // the city and its street, no second sky
+    expect(freed()).toBe(0);
+    for (const mesh of sky.drawing.group.children.slice(1, 2)) expect(mesh.visible, 'the drawn sky stays away').toBe(false);
+    sky.dispose();
+    expect(freed()).toBe(1);
+  });
+
   it('every playable city has its strip', () => {
     for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
       const file = readFileSync(`src/assets/models/sky/${cartridge.hostId}.webp`);
