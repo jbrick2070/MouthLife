@@ -858,6 +858,7 @@ public struct BrushAlongView: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var mouthwashDurationPicker: some View {
@@ -884,6 +885,7 @@ public struct BrushAlongView: View {
                 )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

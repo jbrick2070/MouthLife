@@ -125,6 +125,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
     }
 
+    /// Test builds only (`--gum-tier=medium|ultra`): the gum's detail, whatever the device's level.
+    nonisolated(unsafe) static var testGumTier: QualityTier?
+    private var companionGumTier: QualityTier?
+    private var stageGumTier: QualityTier?
+
+    /// The gum follows the quality level as the enamel does; written only when it changes.
+    private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
+        let tier = Self.testGumTier ?? qualityTier
+        guard tier != applied, let material else { return }
+        applied = tier
+        EnamelShaders.setQualityTier(material: material, tier: tier)
+    }
+
     /// A dive's sun: see `setupDiveSun`. Points from the ground toward the sun.
     /// Web twin: DIVE_KEY_DIRECTION in OralLighting.ts (the enamel and gum shaders use it too).
     static let diveKeyDirection = simd_normalize(SIMD3<Float>(-0.25, 0.70, -0.67))
@@ -605,6 +618,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             NSValue(scnVector4: RenderBridge.scnVec4(18.0, 0.085, 1.0, CitySkylineBuilder.testOldGum ? 0 : 1)),
             forKey: "depthCueVec"
         )
+        stageGumTier = nil
+        syncGumTier(stage.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
         let skyline = CitySkylineBuilder.build(
@@ -1106,6 +1121,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             // drawn as it stands (the stage's camera too: it reads the same state).
             if stageLock.try() {
                 arcadeEnamelController.setQualityTier(qualityTier)
+                syncGumTier(activeStageNodes?.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
                 updateArcadeFrame(rawDt: rawDt, dtFloat: dtFloat, motionTime: motionTime)
                 updateCameraRig(dt: dtFloat)
                 stageLock.unlock()
@@ -1113,6 +1129,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         } else {
             if appMode == .hub || appMode == .brushAlong {
                 companionEnamelController.setQualityTier(qualityTier)
+                syncGumTier(companionNodes.gingivaMaterial, applied: &companionGumTier)
                 updateCompanionFrame(dt: dtFloat, motionTime: motionTime)
             }
             updateCameraRig(dt: dtFloat)
@@ -1430,7 +1447,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             probeSpeed: Float(snap.probeSpeed),
             isScrubbing: snap.scrubActive && !arcadePaused,
             surgeFraction01: Float(snap.surgeMeter / GameConfig.surgeMax),
-            audioBass: smoothedAudioBands.x
+            audioBass: smoothedAudioBands.x,
+            reducedMotion: reducedMotion
         )
 
         // No brushing foam behind the pause card (web twin: scrubbingActive in main.ts).
@@ -1510,7 +1528,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private func syncStageEntities(snap: SessionSnapshot, cart: WorldCartridge, alpha: Double) {
         guard let stage = activeStageNodes else { return }
 
-        stage.updateSalivaSprings(audioBands: smoothedAudioBands)
+        stage.updateSalivaSprings(audioBands: smoothedAudioBands, cooldowns: activeSession?.springCooldowns ?? [])
 
         for site in snap.sites {
             stage.updateCommensalSite(
@@ -1688,7 +1706,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     /// Where the camera wants to be on this screen. The numbers are `BrushCamera`'s (MouthLifeCore),
     /// which the web's brushCamera.ts shares.
-    private func computeCameraTargets() -> (pos: SIMD3<Float>, look: SIMD3<Float>) {
+    private func computeCameraTargets(dt: Double = 0) -> (pos: SIMD3<Float>, look: SIMD3<Float>) {
         let isPortrait = BrushCamera.isPortrait(aspect: Double(viewportAspect))
 
         switch appMode {
@@ -1760,11 +1778,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 probeZ = Float(pinned.y)
             }
             let zoomTarget = Self.stageZoomChoice
-            if stageZoomShown <= 0 || reducedMotion || abs(stageZoomShown - zoomTarget) < 0.002 {
-                stageZoomShown = zoomTarget
-            } else {
-                stageZoomShown += (zoomTarget - stageZoomShown) * 0.12
-            }
+            stageZoomShown = AppFeel.stageZoom(shown: stageZoomShown, target: zoomTarget, dt: dt, reducedMotion: reducedMotion)
             let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0, zoom: stageZoomShown)
             // Test builds only: `--camera-pitch=degrees` looks at the same spot from lower down, and
             // `--camera-zoom=factor` moves the camera that much nearer (0.8 = 20% closer).
@@ -1813,7 +1827,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             // a change of screen never glides; the Earth below is placed in the same frame
             snapCameraToTarget()
         } else {
-            let targets = computeCameraTargets()
+            let targets = computeCameraTargets(dt: Double(dt))
             // Brush-Along follows a little softer (and slowly under Reduce Motion)
             let rate = BrushCamera.followRate(brushAlong: appMode == .brushAlong, reducedMotion: reducedMotion)
             let k = Float(BrushCamera.followFactor(rate: rate, dt: Double(dt)))

@@ -255,6 +255,7 @@ public struct ProfileAndSettingsSheet: View {
                                         )
                                 }
                                 .accessibilityLabel(L10n.t(swatch.label))
+                                .accessibilityAddTraits(selected ? .isSelected : [])
                             }
                         }
 
@@ -279,6 +280,7 @@ public struct ProfileAndSettingsSheet: View {
                                                 Capsule().fill(active ? MLTheme.cyanAccent : Color.white.opacity(0.08))
                                             )
                                     }
+                                    .accessibilityAddTraits(active ? .isSelected : [])
                                 }
                             }
                         }

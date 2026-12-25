@@ -781,6 +781,11 @@ public final class CartridgeStageNodes {
     }
 
     private var colonyCache: [String: ColonyNodeCache]
+    private var springCooling: [Bool]
+    private let springRings: [SCNGeometry?]
+    private let springCores: [SCNNode?]
+    private let springLiveMaterials: [SCNMaterial]
+    private let springSpentMaterials: [SCNMaterial]
     private let restoredDiffuseColor: PlatformColor
     private let restoredEmissionColor: PlatformColor
     private let beaconDiffuseColor: PlatformColor
@@ -831,6 +836,13 @@ public final class CartridgeStageNodes {
             )
         }
         self.colonyCache = cache
+
+        let rings = salivaSpringNodes.map { $0.childNodes.first?.geometry }
+        self.springRings = rings
+        self.springCores = salivaSpringNodes.map { $0.childNode(withName: "spring_core", recursively: false) }
+        self.springCooling = Array(repeating: false, count: salivaSpringNodes.count)
+        self.springLiveMaterials = rings.first??.materials ?? []
+        self.springSpentMaterials = [ProceduralMeshBuilder.makeGlossyPropMaterial(hex: 0x64748B, roughness: 0.14)]
     }
 
     public func updateCommensalSite(
@@ -864,12 +876,20 @@ public final class CartridgeStageNodes {
         }
     }
 
-    public func updateSalivaSprings(audioBands: SIMD4<Float>) {
+    /// Springs pulse with the music. One that has just healed shrinks, greys and loses its bright
+    /// core until its cooldown is over, as on the web.
+    public func updateSalivaSprings(audioBands: SIMD4<Float>, cooldowns: [Double]) {
         guard !salivaSpringNodes.isEmpty else { return }
         let s = 1.0 + audioBands.x * 0.075 + audioBands.w * 0.045
-        let scaleVec = SIMD3<Float>(s, 1.0, s)
-        for node in salivaSpringNodes {
-            node.simdScale = scaleVec
+        let live = SIMD3<Float>(s, 1.0, s)
+        let spent = SIMD3<Float>(0.72, 0.72, 0.72)
+        for (i, node) in salivaSpringNodes.enumerated() {
+            let cooling = i < cooldowns.count && cooldowns[i] > 0
+            node.simdScale = cooling ? spent : live
+            guard cooling != springCooling[i] else { continue }
+            springCooling[i] = cooling
+            springRings[i]?.materials = cooling ? springSpentMaterials : springLiveMaterials
+            springCores[i]?.isHidden = cooling
         }
     }
 }
@@ -930,7 +950,8 @@ public final class HydraProbeRig {
         probeSpeed: Float,
         isScrubbing: Bool,
         surgeFraction01: Float,
-        audioBass: Float = 0
+        audioBass: Float = 0,
+        reducedMotion: Bool = false
     ) {
         let spinRate: Float = (isScrubbing ? 12.0 : 3.2) + probeSpeed * 0.85 + audioBass * 1.4
         outerEmitterRingNode.simdEulerAngles.x += dt * spinRate
@@ -946,11 +967,8 @@ public final class HydraProbeRig {
         }
 
         // Surge core brightness & scale inside the translucent cockpit canopy
-        let surge = min(1, max(0, surgeFraction01))
-        let readyPulse: Float = surge >= 0.999
-            ? (1.16 + 0.16 * sin(nowSec * 8.0) + 0.12 * audioBass)
-            : (0.65 + 0.45 * surge + 0.09 * audioBass)
-        surgeCoreNode.simdScale = SIMD3<Float>(repeating: readyPulse)
+        let coreScale = AppFeel.surgeCoreScale(surge: surgeFraction01, nowSec: nowSec, audioBass: audioBass, reducedMotion: reducedMotion)
+        surgeCoreNode.simdScale = SIMD3<Float>(repeating: coreScale)
 
         if flossRemainingSec > 0 {
             flossRemainingSec -= dt

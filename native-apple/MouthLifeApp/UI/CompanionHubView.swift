@@ -411,6 +411,7 @@ public struct CompanionHubView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
     }
@@ -545,6 +546,7 @@ public struct CompanionHubView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSanctuaryActive ? .isSelected : [])
 
                         let isPlanetActive = (hubRadioStation == .planetOfEnamel)
                         Button {
@@ -565,6 +567,7 @@ public struct CompanionHubView: View {
                             )
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(isPlanetActive ? .isSelected : [])
 
                         ForEach(HostsAndHistory.hostCities) { host in
                             let unlocked = isWorldUnlocked(host)
@@ -608,6 +611,7 @@ public struct CompanionHubView: View {
                                 )
                             }
                             .buttonStyle(.plain)
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                 }

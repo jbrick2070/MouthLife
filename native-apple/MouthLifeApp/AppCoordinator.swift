@@ -574,7 +574,9 @@ public final class AppCoordinator {
     /// interrupted, and a first-time player still sees the Prologue.
     public func openFromWidget(_ url: URL) {
         #if os(iOS)
-        guard url.scheme == "mouthlife", save.hasSeenCosmicIntro else { return }
+        // (only a first Prologue holds it back: Erase Save also leaves "intro not seen", on Home)
+        guard url.scheme == "mouthlife",
+              AppFeel.widgetMayOpen(inPrologue: mode == .cosmicIntro, hasSeenIntro: save.hasSeenCosmicIntro) else { return }
         // not over a city finale or the ending either (Home stays underneath them)
         guard mode == .hub || mode == .cosmicIntro, finale == nil else { return }
         if url.host == "brush" {
@@ -1168,6 +1170,8 @@ public final class AppCoordinator {
                 CitySkylineBuilder.testLeanDeg = max(0, min(40, degrees))
             }
             if args.contains("--gum=old") { CitySkylineBuilder.testOldGum = true }
+            if args.contains("--gum-tier=medium") { MouthLifeSceneController.testGumTier = .medium }
+            if args.contains("--gum-tier=ultra") { MouthLifeSceneController.testGumTier = .ultra }
             if let arg = args.first(where: { $0.hasPrefix("--finale-hold=") }), let seconds = Double(arg.dropFirst("--finale-hold=".count)) {
                 // the finale stands still at this moment of its timeline (for screenshots)
                 // (below 0: in its opening flight)
