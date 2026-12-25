@@ -113,8 +113,8 @@ await frame('surge-3');
 G.step(90, {});
 
 // --- Acid puddle (placed by hand so the shot is repeatable) and a saliva spring
-S().acidPools.push({ id: 987654, pos: { x: 24.5, z: 22.5 }, radius: 1.25, remainingSec: 999 });
-await look('t-acid', 24.5, 22.5, { up: 0.1, dx: 3.7, dz: 0, frac: 0.28, ms: 1500 });
+S().acidPools.push({ id: 987654, pos: { x: 14, z: 11.5 }, radius: 1.25, remainingSec: 999 });
+await look('t-acid', 14, 11.5, { up: 0, dx: 3.3, dz: 0.4, zoom: 1.15, frac: 0.27, ms: 1500 });
 await look('t-spring', 38.5, 16.0, { side: 3, up: 0.8 });
 
 // --- Seal the back tooth: helper germs awake, and the gold edge
