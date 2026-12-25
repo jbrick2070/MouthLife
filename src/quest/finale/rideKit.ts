@@ -17,6 +17,7 @@ import orbitAuroraPictureUrl from '../assets/ride/orbit_aurora.webp?url';
 import grandKitUrl from '../assets/ride/grand.mlk?url';
 import grandPictureUrl from '../assets/ride/grand.webp?url';
 import crystalFacesUrl from '../assets/ride/crystal_faces.webp?url';
+import earthCapUrl from '../assets/ride/earth_cap.webp?url';
 import arrivalTorontoUrl from '../assets/ride/arrival_toronto.webp?url';
 import arrivalNewOrleansUrl from '../assets/ride/arrival_new_orleans.webp?url';
 import arrivalTokyoUrl from '../assets/ride/arrival_tokyo.webp?url';
@@ -124,6 +125,16 @@ export async function loadArrival(city: string): Promise<THREE.Texture | null> {
  */
 export function loadCrystalFaces(): Promise<THREE.Texture> {
   return loadPicture(crystalFacesUrl);
+}
+
+/**
+ * The Earth as Station Aurora sees it: straight down, (0, -0.8211, -0.5707) from the eye, is the picture's middle, ahead
+ * is its first row (v 0), and a place `e` radians from the middle lies e / 0.86 of the half width out. Look it up before
+ * testing for the globe's rim, not inside the test: there the chip cannot tell how fine the picture is and draws a dark
+ * dotted line round the globe. The caller disposes it.
+ */
+export function loadEarthCap(): Promise<THREE.Texture> {
+  return loadPicture(earthCapUrl);
 }
 
 function disposeSharedKit(kit: SharedRideKit): void {

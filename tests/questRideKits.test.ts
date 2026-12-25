@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ARRIVAL_URLS, decodeRideKit, loadArrival, loadCrystalFaces, RIDE_KIT_URLS, type RideKit } from '../src/quest/finale/rideKit';
+import { ARRIVAL_URLS, decodeRideKit, loadArrival, loadCrystalFaces, loadEarthCap, RIDE_KIT_URLS, type RideKit } from '../src/quest/finale/rideKit';
 import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
 import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
@@ -66,18 +66,21 @@ const pretendBrowser = (width: number, height: number) => {
   return { asked, read, close };
 };
 
-describe('the VR ending ride: the crystal mountain', () => {
+describe('the VR ending ride: the crystal mountain and the Earth below the station', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('loads its painted faces foot first, mipmapped, and frees them with the texture', async () => {
-    expect(webp('crystal_faces.webp')).toEqual({ width: 512, height: 512, clear: false });
-    const { asked, read, close } = pretendBrowser(512, 512);
-    const faces = await loadCrystalFaces();
-    expect(asked).toEqual([expect.stringMatching(/crystal_faces.*\.webp/)]);
-    // Turned over by the browser or by the texture, every crystal would be bright at the foot and dark at the tip.
+  it.each([
+    ['crystal_faces', 512, loadCrystalFaces],
+    ['earth_cap', 1536, loadEarthCap],
+  ] as const)('loads %s first row at v 0, mipmapped, and frees it with the texture', async (name, size, load) => {
+    expect(webp(`${name}.webp`)).toEqual({ width: size, height: size, clear: false });
+    const { asked, read, close } = pretendBrowser(size, size);
+    const picture = await load();
+    expect(asked).toEqual([expect.stringMatching(new RegExp(`${name}.*\\.webp`))]);
+    // Turned over by the browser or by the texture, a crystal is bright at the foot, and Panama lies north of Canada.
     expect(read.mock.calls[0][1]).toMatchObject({ imageOrientation: 'none' });
-    expect([faces.colorSpace, faces.flipY, faces.generateMipmaps]).toEqual([THREE.SRGBColorSpace, false, true]);
-    faces.dispose();
+    expect([picture.colorSpace, picture.flipY, picture.generateMipmaps]).toEqual([THREE.SRGBColorSpace, false, true]);
+    picture.dispose();
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
