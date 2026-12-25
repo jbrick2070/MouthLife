@@ -107,11 +107,13 @@ import {
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
 import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel } from './cockpit/cabBodyModel';
+import { bendFingers } from './cockpit/gloveFingers';
 import { loadVrEntityModels, vrEntityModelsNow, vrEntityModelsSettled, vrEntityModelsTextures } from './stage/germLook';
 import {
   buildGhostGlove,
   coachEventFor,
   formatCoachLine,
+  ghostFingers,
   loadCoachDone,
   translateCoachLine,
   VrCoach,
@@ -5277,6 +5279,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         shell.controls.updateGloves(
           presenting && calibReady ? lastRouted.grab.driveGlove : null,
           presenting && calibReady ? lastRouted.grab.toolGlove : null,
+          rawDt,
         );
       }
       if (coachGhostGlove) {
@@ -5289,6 +5292,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           coachGhostGlove.position.set(gp.x, gp.y, gp.z);
           coachGhostGlove.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
           coachGhostGlove.scale.set(gp.mirrored ? -gp.scale : gp.scale, gp.scale, gp.scale);
+          bendFingers(coachGhostGlove.geometry, ghostFingers(gp.step), rawDt);
         } else {
           coachGhostGlove.visible = false;
         }

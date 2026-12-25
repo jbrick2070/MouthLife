@@ -47,7 +47,8 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
   const stepOne = (g: Glove, hand: PrologueHandPose | null, dt: number): void => {
     const axes = hand?.axes ?? null;
     if (hand && axes) {
-      poseGlove(g.mesh, hand.pos, axes.forward, axes.up);
+      // Closing the hand here takes the crystal or a pin: the fingertips come together, ready to hold it.
+      poseGlove(g.mesh, hand.pos, axes.forward, axes.up, hand.held ? 'hold' : 'open', dt);
       g.seen = true;
     }
     const m = g.mesh.material;
