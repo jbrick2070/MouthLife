@@ -169,8 +169,10 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
 });
 
 describe('The town on the other three sides (CAB_CITY_RING)', () => {
-  /** Where each sky's best painted part stands (city bearings, scripts/quest/sky/<city>.glsl): Tokyo's is its snow mountain. */
-  const BEST_OF_SKY: Readonly<Record<string, number>> = { toronto: 126, new_orleans: -104, tokyo: 96, accra: 118 };
+  /** Where Tokyo's painted sky has its snow mountain (city bearing). */
+  const FUJI = Number(/^#define CONE_AZ (\S+)$/m.exec(fs.readFileSync('scripts/quest/sky/tokyo.glsl', 'utf8'))![1]);
+  /** Where each sky's best painted part stands (city bearings, scripts/quest/sky/<city>.glsl). */
+  const BEST_OF_SKY: Readonly<Record<string, number>> = { toronto: 126, new_orleans: -104, tokyo: FUJI, accra: 118 };
   const DEG = 180 / Math.PI;
   /** The smallest turn from bearing `b` to bearing `a`, degrees. */
   const turn = (a: number, b: number) => ((a - b + 540) % 360) - 180;

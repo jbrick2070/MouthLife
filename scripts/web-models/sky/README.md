@@ -1,7 +1,8 @@
 # The stage skies
 
 One strip a city, `src/assets/models/sky/<hostId>.webp` (2048x512), painted by code: clouds marched through and
-lit, no generated or photographed picture. The looks are the VR edition's skies without their crystal range;
+lit, no generated or photographed picture. The looks are the VR edition's skies without their crystal range (Tokyo's strip looks
+east, so Mount Fuji is left to the drawing);
 `aurora_strip.glsl` is Station Aurora's (Milky Way and northern lights, no Earth). The Apple app uses
 byte-identical copies.
 

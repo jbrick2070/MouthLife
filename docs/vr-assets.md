@@ -37,6 +37,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
    copies in `tokyo.mlk` changed, with `--only tk_pagoda`; the source model still has the generated spire).
    The picture's alpha is the window light. On 2026-12-25 the New Orleans houses got limits of their own there; the shipped
    `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
+   The flat game's copies (`src/assets/models/cities`) have both repairs; `tests/cityKitCopies.test.ts` compares the two.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
    `scripts/quest/mouth_shapes.py` cuts them and their gum from the untouched originals (Blender 5.3): close and
@@ -112,7 +113,7 @@ Six pictures a sky, the faces of a cube (1024 by 1024, WebP quality 90), shown b
 | `sky/prologue/` | The opening story: a dying star in its nebula | 270,794 | `db0a283be685b3f8b66c5181af14e1661a6490d2e6213d2d778640e92cd940e1` |
 | `sky/toronto/` | Toronto: aurora over a blue evening | 123,268 | `9d90fa890cdd7953bec526bd3e8298fb4af6adc84383d8e20fe4bbffda5e5f76` |
 | `sky/new_orleans/` | New Orleans | 114,738 | `6fda15b58807419a39cae2410ed86c5fb16724f77e049fa4a61f694505d833b9` |
-| `sky/tokyo/` | Tokyo | 130,710 | `6d86e41477f2f092bb11f9c1ef8170886f87b524743e61cae84c5b6de85bc55d` |
+| `sky/tokyo/` | Tokyo, Mount Fuji in the west-south-west | 131,340 | `de3d16791864f56e2d6e6b4c8e1ea87f5978073dcbae148a4247c99d749747f3` |
 | `sky/accra/` | Accra | 114,318 | `82b48c20fb1d11ec8def4a57a6f62c6605847f0fbaa5294ac8db571eac795a17` |
 | `sky/orbit_aurora/` | Station Aurora: Earth below, stars above | 252,076 | `d046a30da716e9ddef3682b379cf3b299ccdd987d2ea2ea0a4a3b4f4b0434c6e` |
 

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { SIGN_BADGE, signBadge } from '../src/engine/render/models/signBadge';
 import { mapleLeafOutline, signLines, solidSign } from '../src/engine/render/models/solidSigns';
 import type { SkylinePiece } from '../src/config/citySkylineGeometry';
+import { solidSignRows, type SolidSignRow } from '../scripts/solid-signs';
+import pinned from './fixtures/solidSigns.json';
 
 describe("the finale sign's bevel", () => {
   // a square, one triangle wound each way about
@@ -70,5 +72,16 @@ describe("the cities' signs as solid shapes", () => {
     expect(solidSign(0, [])).toHaveLength(0);
     expect([0, 1, 2, 3, 4].map((city) => signLines(city).length > 0)).toEqual([true, false, false, false, false]);
     expect(Math.max(...signLines(0).map(Math.abs))).toBeLessThan(0.9);
+  });
+
+  // SolidSignsTests.swift reads the same file, so neither edition can change a sign alone.
+  it('are the ones in the file both editions read (scripts/solid-signs.ts)', () => {
+    const shapes = (rows: readonly SolidSignRow[]) => rows.map(({ host, shapes, lines }) => ({ host, shapes, lines }));
+    expect(shapes(solidSignRows())).toEqual(shapes(pinned));
+  });
+
+  it.each(solidSignRows())("$host: the drawing's own sign is the one its solid sign was made for", ({ host, emblem }) => {
+    const hint = `@emblem in src/config/skylines/${host}.txt changed: bring solidSigns.ts and SolidSigns.swift in line, then run scripts/solid-signs.ts --write`;
+    expect(emblem, hint).toBe(pinned.find((row) => row.host === host)?.emblem);
   });
 });

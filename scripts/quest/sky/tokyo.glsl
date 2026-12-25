@@ -1,4 +1,4 @@
-// Tokyo & Chicago: neon dusk, long clouds lit from below by the city, a snow mountain in the east.
+// Tokyo & Chicago: neon dusk, long clouds lit from below by the city, Mount Fuji in the west-south-west, where Tokyo sees it.
 #define HORIZON 0xc25aa8
 #define LOW 0x6a35a4
 #define MID 0x24186a
@@ -25,6 +25,6 @@
 #define CRYSTAL_B 0xff9ae0
 #define CRYSTAL_GLOW 0xff7ad0
 #define CONE_H 17.
-#define CONE_AZ 96.
+#define CONE_AZ 252.
 #define CONE_W 31.
 #include "city.glsl"
