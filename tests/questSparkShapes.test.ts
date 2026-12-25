@@ -337,6 +337,26 @@ describe('foam round the brush', () => {
     s.stage.dispose();
   });
 
+  it('is drawn on the street from its very first frame, whatever its slot last held', async () => {
+    await load();
+    const s = ride();
+    const m = new THREE.Matrix4();
+    let born = 0;
+    for (const p of s.pool.particles) p.y = 40;
+    scrub(s, 6, (clumps) => {
+      for (const { i, p } of clumps) {
+        if (p.age > DT * 1.5) continue;
+        born++;
+        s.pool.particleInst.getMatrixAt(i, m);
+        const up = (m.elements[13] - s.city.drawnGround(m.elements[12], m.elements[14])) * MPU;
+        expect(up).toBeGreaterThan(0);
+        expect(up).toBeLessThan(0.12);
+      }
+    });
+    expect(born).toBeGreaterThan(30);
+    s.stage.dispose();
+  });
+
   it('is pushed as fast as the craft goes, though the game steps 60 times a second and the headset draws 72; a jump pushes nothing', async () => {
     await load();
     const s = ride();
