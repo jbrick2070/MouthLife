@@ -220,7 +220,7 @@ public struct DentalChartSheet: View {
                     .foregroundStyle(MLTheme.textPrimary)
 
                 HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: "hands.sparkles.fill")
+                    Image(systemName: "hand.raised.fill")
                         .foregroundStyle(MLTheme.mintClean)
                     Text(L10n.t(tooth.careTip))
                         .font(.system(.caption, design: .rounded, weight: .medium))

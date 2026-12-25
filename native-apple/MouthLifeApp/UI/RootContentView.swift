@@ -369,6 +369,9 @@ public struct RootContentView: View {
                     onDismissStoreUpdate: { coordinator.dismissStoreUpdate() },
                     onSkyTop: { top in
                         coordinator.sceneController.homeSky.withLock { $0.top = top }
+                    },
+                    onDeckBeside: { left in
+                        coordinator.sceneController.homeSky.withLock { $0.deckLeft = left }
                     }
                 )
                 .transition(.opacity)
