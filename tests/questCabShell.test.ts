@@ -210,6 +210,46 @@ describe('the paint job (G1.2)', () => {
     expect(shell.collar.visible).toBe(false);
     shell.dispose();
   });
+
+  it('wears one shader once its models are on: every painted part has vertex colours and a picture', () => {
+    const load = (name: string) => {
+      const raw = readFileSync(resolve(__dirname, `../src/quest/assets/vr/${name}.mlp`));
+      return decodeProp(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer, name);
+    };
+    const picture = new THREE.Texture();
+    const models: VrCabModelSet = {
+      glove: load('vr_cab_glove'),
+      stick: load('vr_cab_stick'),
+      lever: load('vr_cab_lever'),
+      boom: load('vr_cab_boom'),
+      gloveTexture: picture,
+      stickTexture: picture,
+      leverTexture: picture,
+      boomTexture: picture,
+    };
+    const shell = new CabShell();
+    let torus = 0;
+    let builtIn = 0;
+    shell.collar.geometry.addEventListener('dispose', () => torus++);
+    (shell.controls.stick.material as THREE.Material).addEventListener('dispose', () => builtIn++);
+    shell.controls.attachModels(models, shell.paint);
+    expect(builtIn).toBe(1);
+    shell.attachBoomModel(models);
+    shell.attachBodyModel({ mesh: load('vr_cab_body'), texture: picture });
+    // A mesh in the scene is compiled even while it is hidden, so a hidden one counts too.
+    const plain: string[] = [];
+    let painted = 0;
+    shell.group.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!(m instanceof THREE.MeshMatcapMaterial)) return;
+      painted++;
+      if (!m.vertexColors || !m.map) plain.push(o.name);
+    });
+    expect(painted).toBeGreaterThanOrEqual(8);
+    expect(plain).toEqual([]);
+    shell.dispose();
+    expect(torus).toBe(1);
+  });
 });
 
 describe('the cockpit in the ending\'s flight', () => {

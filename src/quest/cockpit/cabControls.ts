@@ -15,9 +15,11 @@ import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import type { Vec3 } from '../rig';
 import { leverRattleRad } from '../scrubFeel';
 import { TUNING } from '../tuning';
+import { DASH_BUTTON_ORDER, DASH_BUTTONS } from './cabDashButtons';
 import type { CabPaint } from './cabMaterials';
 import type { PiecesByKind } from './cabParts';
 import { ease } from './comfort';
+import { addFingers, bendFingers, cuffRing, GLOVE_DROP_M, GLOVE_SCALE_M, seatOnController, type GlovePose } from './gloveFingers';
 import { buildPropGeometry, type VrCabModelSet } from './vrCabModels';
 
 /** Where the controls stand on the shelf (cab frame, metres): each one's pivot. */
@@ -36,6 +38,16 @@ export const CONTROLS = {
   /** How long the controls take to follow (about 95% of the way), seconds. */
   settleSec: 0.08,
 } as const;
+
+/**
+ * Where a glove holding a control sits, metres above the grip point (with `gloveSnapLiftM`) and behind it:
+ * the knob and the T-bar lie in the hollow of the closed hand. `turn` is how far the hand turns out round
+ * the control, radians, so the arm comes from the player and not from the sill.
+ */
+const GLOVE_HOLD = { stick: { up: 0.001, back: 0.021, turn: 0.35 }, lever: { up: -0.009, back: 0.028, turn: 0.16 } } as const;
+/** A fingertip this near a dash button's middle makes the glove point, and it goes on until this far. */
+const POINT_NEAR_M = 0.08;
+const POINT_FAR_M = 0.1;
 
 /** The glove's fallback colour: HYDRA-1's trim. */
 export const GLOVE_COLOR = HYDRA_COLORS.trim;
@@ -152,15 +164,25 @@ function buildMeshyLeverGeometry(models: VrCabModelSet): THREE.BufferGeometry {
 /**
  * Meshy 7.5 glove geometry scaled to real 15.5 cm length, centred at palm grip (`inner: 1` left, `-1` right).
  * The model is a right hand (palm down, fingers toward -z, thumb toward -x), so the left one is mirrored.
+ * A ring closes the cuff, and the fingers bend (gloveFingers.ts); they start at rest.
  */
 export function buildMeshyGloveGeometry(models: VrCabModelSet, inner: 1 | -1): THREE.BufferGeometry {
-  return buildPropGeometry(models.glove, {
-    scaleX: 0.155,
-    scaleY: 0.155,
-    scaleZ: 0.155,
-    offsetY: -0.036,
+  const hand = buildPropGeometry(models.glove, {
+    scaleX: GLOVE_SCALE_M,
+    scaleY: GLOVE_SCALE_M,
+    scaleZ: GLOVE_SCALE_M,
+    offsetY: -GLOVE_DROP_M,
     mirrorX: inner === 1,
   });
+  const ring = cuffRing(inner === 1);
+  const glove = mergeGeometries([hand, ring], false);
+  hand.dispose();
+  ring.dispose();
+  if (!glove) throw new Error('cab controls: the glove and its cuff could not be merged');
+  glove.computeBoundingSphere();
+  addFingers(glove, inner === 1);
+  bendFingers(glove, 'open', 1);
+  return glove;
 }
 
 const gloveRight = new THREE.Vector3();
@@ -170,9 +192,17 @@ const gloveBasis = new THREE.Matrix4();
 
 /**
  * Puts a glove on a hand, in the cab and in the places outside it (placeHands.ts): fingers along `forward`,
- * the back of the hand toward `up`, in the metres of the mesh's parent. No allocations.
+ * the back of the hand toward `up`, in the metres of the mesh's parent. `fingers` is what they do, and `dt`
+ * the frame's time, over which they bend toward it (left out: at once). No allocations.
  */
-export function poseGlove(mesh: THREE.Object3D, position: Readonly<Vec3>, forward: Readonly<Vec3>, up: Readonly<Vec3>): void {
+export function poseGlove(
+  mesh: THREE.Mesh,
+  position: Readonly<Vec3>,
+  forward: Readonly<Vec3>,
+  up: Readonly<Vec3>,
+  fingers: GlovePose = 'open',
+  dt = 1,
+): void {
   mesh.position.set(position.x, position.y, position.z);
   // Orthonormal hand frame: fingers forward (-Z), dorsal up (+Y), right = up x back.
   gloveBack.set(-forward.x, -forward.y, -forward.z);
@@ -186,6 +216,7 @@ export function poseGlove(mesh: THREE.Object3D, position: Readonly<Vec3>, forwar
   else gloveRight.normalize();
   gloveUp.crossVectors(gloveBack, gloveRight).normalize();
   mesh.quaternion.setFromRotationMatrix(gloveBasis.makeBasis(gloveRight, gloveUp, gloveBack));
+  bendFingers(mesh.geometry, fingers, dt);
 }
 
 /** The controls as shown now (for the test hook): the stick's tilt and the lever's pull, degrees and 0..1. */
@@ -202,6 +233,10 @@ export interface GlovePoseInput {
   readonly position: Readonly<Vec3>;
   readonly forward: Readonly<Vec3>;
   readonly up: Readonly<Vec3>;
+  /** What the fingers of a free glove do (left out: at rest). Near a dash button it points whatever this says. */
+  readonly fingers?: GlovePose;
+  /** The pose is a controller's grip, not a tracked palm: the glove then sits as a hand does on a controller. */
+  readonly controller?: boolean;
 }
 
 export class CabControls {
@@ -224,6 +259,9 @@ export class CabControls {
 
   // Scratch for zero-alloc glove placement.
   private readonly snapLocal = new THREE.Vector3();
+  private readonly tip = new THREE.Vector3();
+  /** Whether each glove points at a dash button now. */
+  private readonly pointing = { drive: false, tool: false };
 
   /** `material`: the shell's rubber paint (vertex colours); shared, so the paint disposes it. */
   constructor(material: THREE.Material, renderOrder = -10) {
@@ -275,6 +313,7 @@ export class CabControls {
     if (models.leverTexture) this.ownedTextures.push(models.leverTexture);
     if (models.gloveTexture) this.ownedTextures.push(models.gloveTexture);
 
+    const plain = this.stick.material as THREE.Material;
     const oldStick = this.stick.geometry;
     const oldLever = this.lever.geometry;
     const oldGloveD = this.gloveDrive.geometry;
@@ -301,6 +340,8 @@ export class CabControls {
     this.gloveToolMat = gToolMat;
     this.gloveDrive.material = gDriveMat;
     this.gloveTool.material = gToolMat;
+    // Nothing wears the built-in parts' paint any more: this frees its shader program. The paint still owns it.
+    plain.dispose();
   }
 
   /** Writes the stick's resting grip centre in cab metres (for D4 grab distance checks). */
@@ -370,36 +411,59 @@ export class CabControls {
    * - Hidden when no hand/controller pose exists or `alpha <= 0.01`.
    * - Snapped cleanly onto the tilted stick knob / lever T-bar while grabbed.
    * - Following the tracked hand palm or controller grip pose freely otherwise.
+   * The fingers close round a control, point near a dash button and else do as the pose says, over `dt`
+   * (left out, or a whole second with Reduce Motion: at once).
    */
-  updateGloves(drive: GlovePoseInput | null, tool: GlovePoseInput | null): void {
-    this.placeGlove(this.gloveDrive, this.gloveDriveMat, drive, this.stick, CONTROLS.stickGripY);
-    this.placeGlove(this.gloveTool, this.gloveToolMat, tool, this.lever, CONTROLS.leverGripY);
+  updateGloves(drive: GlovePoseInput | null, tool: GlovePoseInput | null, dt = 1): void {
+    this.placeGlove('drive', drive, dt);
+    this.placeGlove('tool', tool, dt);
   }
 
-  private placeGlove(
-    mesh: THREE.Mesh,
-    mat: THREE.MeshMatcapMaterial | null,
-    pose: GlovePoseInput | null,
-    control: THREE.Mesh,
-    gripY: number,
-  ): void {
+  private placeGlove(which: 'drive' | 'tool', pose: GlovePoseInput | null, frameDt: number): void {
+    const isDrive = which === 'drive';
+    const mesh = isDrive ? this.gloveDrive : this.gloveTool;
+    const mat = isDrive ? this.gloveDriveMat : this.gloveToolMat;
     if (!pose || !pose.visible || pose.alpha <= 0.01) {
       mesh.visible = false;
+      this.pointing[which] = false;
       return;
     }
+    // A glove that was away comes back with its fingers already as they should be.
+    const dt = mesh.visible ? frameDt : 1;
     mesh.visible = true;
     if (mat) {
       const a = Math.max(0, Math.min(1, pose.alpha));
       if (Math.abs(mat.opacity - a) > 1e-3) mat.opacity = a;
     }
     if (pose.snapped) {
+      const control = isDrive ? this.stick : this.lever;
+      const gripY = isDrive ? CONTROLS.stickGripY : CONTROLS.leverGripY;
+      const hold = isDrive ? GLOVE_HOLD.stick : GLOVE_HOLD.lever;
+      const turn = -Math.sign(control.position.x) * hold.turn;
       control.updateMatrix();
-      this.snapLocal.set(0, gripY + TUNING.gloveSnapLiftM.value, 0).applyMatrix4(control.matrix);
-      mesh.position.copy(this.snapLocal);
-      mesh.rotation.copy(control.rotation);
+      this.snapLocal.set(hold.back * Math.sin(turn), gripY + TUNING.gloveSnapLiftM.value + hold.up, hold.back * Math.cos(turn));
+      mesh.position.copy(this.snapLocal.applyMatrix4(control.matrix));
+      mesh.quaternion.copy(control.quaternion);
+      mesh.rotateY(turn);
+      this.pointing[which] = false;
+      bendFingers(mesh.geometry, 'grip', dt);
       return;
     }
-    poseGlove(mesh, pose.position, pose.forward, pose.up);
+    // A controller squeezed on purpose stays a fist; a tracked hand that points has its other fingers curled.
+    const fist = pose.controller === true && pose.fingers === 'grip';
+    this.pointing[which] = !fist && this.nearButton(pose, this.pointing[which] ? POINT_FAR_M : POINT_NEAR_M);
+    poseGlove(mesh, pose.position, pose.forward, pose.up, this.pointing[which] ? 'point' : pose.fingers, dt);
+    if (pose.controller) seatOnController(mesh);
+  }
+
+  /** Whether the point a hand presses with is within `reach` of a dash button's middle. */
+  private nearButton(pose: GlovePoseInput, reach: number): boolean {
+    this.tip.set(pose.forward.x, pose.forward.y, pose.forward.z).normalize().multiplyScalar(TUNING.pokeControllerTipM.value);
+    this.tip.x += pose.position.x;
+    this.tip.y += pose.position.y;
+    this.tip.z += pose.position.z;
+    for (const id of DASH_BUTTON_ORDER) if (this.tip.distanceToSquared(DASH_BUTTONS[id].centre) < reach * reach) return true;
+    return false;
   }
 
   private apply(): void {

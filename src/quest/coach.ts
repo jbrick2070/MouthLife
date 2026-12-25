@@ -19,6 +19,7 @@ import {
   type CoachStepId,
 } from '../config/firstCityCoach';
 import type { StorageLike } from '../engine/persistence/SaveSystem';
+import { addFingers, GLOVE_DROP_M, GLOVE_SCALE_M, type GlovePose } from './cockpit/gloveFingers';
 import { buildPropGeometry } from './cockpit/vrCabModels';
 import type { ControlNames } from './input/controlLabels';
 import { vrT } from './i18n/vrText';
@@ -331,13 +332,25 @@ export class VrCoach {
 /** The real glove at ghost size, centred. The model is a right hand, palm down, fingers toward -z. */
 function ghostGloveFromModel(glove: PropMesh): THREE.BufferGeometry {
   const k = GHOST_GLOVE_LEN_M / (glove.max[2] - glove.min[2]);
-  return buildPropGeometry(glove, {
+  const offsetY = (-k * (glove.min[1] + glove.max[1])) / 2;
+  const offsetZ = (-k * (glove.min[2] + glove.max[2])) / 2;
+  const ghost = buildPropGeometry(glove, {
     scaleX: k,
     scaleY: k,
     scaleZ: k,
-    offsetY: (-k * (glove.min[1] + glove.max[1])) / 2,
-    offsetZ: (-k * (glove.min[2] + glove.max[2])) / 2,
+    offsetY,
+    offsetZ,
   });
+  // The pilot glove's own metres, scaled and moved to this one's.
+  const scale = k / GLOVE_SCALE_M;
+  addFingers(ghost, false, { scale, y: scale * GLOVE_DROP_M + offsetY, z: offsetZ });
+  return ghost;
+}
+
+/** What the teaching glove's fingers do: round the lever, one finger out to the dash, or together for the pinch. */
+export function ghostFingers(step: CoachStepId | null): GlovePose {
+  if (step === 'sweep') return 'grip';
+  return step === 'floss' ? 'hold' : 'point';
 }
 
 /** A hand-sized shape made of boxes, for when the glove model did not load. */

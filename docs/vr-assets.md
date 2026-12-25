@@ -18,6 +18,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 | What sparks look like in the cab: foam, bubble, jelly, water, star, flake, soft dot, crystal and sugar (`street/spark_shapes.webp`) | Painted by the same script (`paintEffects.mjs sparks`) | The repository's own licence |
 | The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
 | The faces of the flights' crystal mountain (`ride/crystal_faces.webp`) | One generated picture (Codex's image tool, 2026-12-25: "four flat polished faces of a big natural crystal, softly lit from inside, inner veins, neutral grey-blue"), kept as `assets-src/vr/ride/crystal_faces.webp`; `scripts/quest/paintCrystals.mjs` gives it its light, its cut edges and its size | OpenAI Terms of Use: the user owns the output, commercial use, no attribution |
+| The moulded cockpit: dash, sills and nose (`vr/vr_cab_body`) | This repository's own code: `scripts/quest/cab/cab_body.py`, shapes and picture made from numbers, the shade baked once in Blender 5.3 | The repository's own licence |
 | Crystals' shapes, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
@@ -70,6 +71,8 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
 | `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |
 | `street/surge_strip.webp` | 83,522 | `82ce48f3fd983e0dfe474e106ccdcdd907102dd10721c9433522e250e3574e53` |
+| `vr/vr_cab_body.mlp` | 72,616 | `7d488bb7be8038c9334488030fa64570681e56580555e819b7a944e12a2b97e3` |
+| `vr/vr_cab_body.webp` | 77,156 | `49d8697620a9d1d8b61ed8fd18597dcd02bf5f3156a7435aa8b3ebd79190f54b` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
@@ -161,6 +164,20 @@ text, letters, logos or brands, for all ages, five-pointed stars only).
 | `tooth_incisor` | `01a28369-97f1-73a6-aad4-da7aa8b459f2` | one human upper front incisor tooth crown, smooth pearly white enamel with soft rounded edges, a faint translucent biting edge and gentle vertical ridges, standing upright with the biting edge up, cut off flat at the bottom | `4e4353e2f74123e0b73e22dc8386af988704e3ee95430091b1abe673a535307d` |
 | `tooth_molar` | `01a28369-aff6-73d1-a35f-91875c6b443c` | one human molar tooth crown, smooth pearly white enamel with four rounded cusps and softly carved grooves on top, standing upright with the chewing side up, cut off flat at the bottom | `64514c79e90ca5d8b8171df8124dbafff6a4d4e14d0d5474959776fbfb689cc1` |
 | `tooth_premolar` | `01a2836a-e046-7277-b8fc-c1210927335a` | one human premolar tooth crown, smooth pearly white enamel with two rounded cusps and a soft groove between them on top, standing upright with the chewing side up, cut off flat at the bottom | `c140f0db3454a2030a5df3797fc4463ea43b9711a1eeec25ef0be2cdf552befa` |
+
+### The moulded cockpit (`vr/vr_cab_body`, 2026-12-25, this repository's own script)
+
+No outside service and nothing downloaded. To make it again (about 20 seconds on the processor):
+
+```bash
+blender -b --factory-startup -P scripts/quest/cab/cab_body.py -- <out dir> [--preview]
+cwebp -q 90 <out dir>/vr_cab_body.png -o src/quest/assets/vr/vr_cab_body.webp
+cp <out dir>/vr_cab_body.mlp src/quest/assets/vr/
+```
+
+3,776 triangles with colours in the vertices, and one 1024 picture that only darkens them (seams, ribs, vents,
+screws, the ship's name, baked shade). It is built to the numbers in `src/quest/cockpit/cabParts.ts`; if those
+change, change them in the script too. `--preview` also draws the cockpit from the seat.
 
 ### VR-exclusive models (`src/quest/assets/vr/`, 2026-12-18–2026-12-19, Meshy 7.5 Pro, 30 credits each)
 

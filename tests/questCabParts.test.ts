@@ -15,7 +15,7 @@ const allPieces = (): PiecesByKind => joinPieces(buildShelf(D), buildTub(), buil
 const deg = THREE.MathUtils.radToDeg;
 
 describe('the merged shell (G1.3)', () => {
-  it('is one mesh per paint, drawn first and never culled, with vertex colours and the livery on the gloss', () => {
+  it('is one mesh per paint, drawn first and never culled, with vertex colours and the livery, so all three share a shader', () => {
     const paint = new CabPaint();
     const body = buildCabBody(allPieces(), paint, -10);
     expect(body.group.children.length).toBe(3);
@@ -27,7 +27,8 @@ describe('the merged shell (G1.3)', () => {
       expect(paint.owns(m)).toBe(true);
       expect(m.vertexColors).toBe(true);
       expect(m.transparent).toBe(false);
-      expect(m.map).toBe(kind === 'gloss' ? body.livery : null);
+      // Compared as a yes or no: on a failure vitest would print both pictures.
+      expect(m.map === body.livery).toBe(true);
       for (const a of ['position', 'normal', 'uv', 'color']) expect(mesh.geometry.getAttribute(a)).toBeTruthy();
       expect(mesh.geometry.groups.length).toBe(0);
     }

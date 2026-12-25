@@ -107,12 +107,15 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
+import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel } from './cockpit/cabBodyModel';
+import { bendFingers } from './cockpit/gloveFingers';
 import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
 import { loadVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
   formatCoachLine,
+  ghostFingers,
   loadCoachDone,
   translateCoachLine,
   VrCoach,
@@ -3535,10 +3538,11 @@ function startPrewarm(fresh = true): void {
   }
   publishCabRelief();
   shell.paint.syncRelief();
-  if (!vrCabModelsSettled()) {
-    // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
+  if (!vrCabModelsSettled() || !cabBodyModelSettled()) {
+    // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play. The moulded cockpit with them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+    const anisotropy = renderer.capabilities.getMaxAnisotropy();
+    void Promise.all([loadVrCabModels(anisotropy), loadCabBodyModel(anisotropy)]).then(() => {
       testMarkPrewarmStage(gen, 'cabModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
@@ -3593,6 +3597,8 @@ function startPrewarm(fresh = true): void {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
     if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
   }
+  const cabBody = cabBodyModelNow();
+  if (cabBody && !shell.hasBodyModel) shell.attachBodyModel(cabBody);
   if (!coachGhostGlove) {
     // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
     // Plain white for a map: the glove's own dark picture would turn the pale blue into a dark lump.
@@ -3639,6 +3645,7 @@ function startPrewarm(fresh = true): void {
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
+      ...shell.bodyTextures,
       ...vrEntityModelsTextures(),
       ...homeEarthTextures(),
       gemMatcap(),
@@ -5321,6 +5328,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         shell.controls.updateGloves(
           presenting && calibReady ? lastRouted.grab.driveGlove : null,
           presenting && calibReady ? lastRouted.grab.toolGlove : null,
+          reducedMotion ? 1 : rawDt,
         );
       }
       if (coachGhostGlove) {
@@ -5333,6 +5341,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           coachGhostGlove.position.set(gp.x, gp.y, gp.z);
           coachGhostGlove.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
           coachGhostGlove.scale.set(gp.mirrored ? -gp.scale : gp.scale, gp.scale, gp.scale);
+          bendFingers(coachGhostGlove.geometry, ghostFingers(gp.step), reducedMotion ? 1 : rawDt);
         } else {
           coachGhostGlove.visible = false;
         }
@@ -6767,14 +6776,20 @@ if (TEST_HOOKS) {
       // white atlas stands in, so the program stays the same), the bezel and its rivets are triangle
       // ranges of the satin mesh (folded to nothing, then given back).
       if (name === 'cabLivery') {
-        const m = shell.body.meshes.gloss.material as THREE.MeshMatcapMaterial;
+        // All three paints wear it.
+        const wear = (from: THREE.Texture, to: THREE.Texture) => {
+          for (const mesh of Object.values(shell.body.meshes)) {
+            const m = mesh.material as THREE.MeshMatcapMaterial;
+            if (m.map === from) m.map = to;
+          }
+        };
         if (on && !layerLog.white) {
           layerLog.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
           layerLog.white.colorSpace = THREE.SRGBColorSpace;
           layerLog.white.needsUpdate = true;
-          m.map = layerLog.white;
+          wear(shell.body.livery, layerLog.white);
         } else if (!on && layerLog.white) {
-          m.map = shell.body.livery;
+          wear(layerLog.white, shell.body.livery);
           layerLog.white.dispose();
           layerLog.white = null;
         }

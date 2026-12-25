@@ -154,7 +154,7 @@ export function buildMeshyBoomGeometry(mesh: PropMesh): THREE.BufferGeometry {
   return g;
 }
 
-async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Texture | null> {
+export async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Texture | null> {
   if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return null;
   try {
     const res = await fetch(url);
@@ -181,7 +181,7 @@ async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Text
   }
 }
 
-async function fetchMlp(url: string, name: string): Promise<PropMesh | null> {
+export async function fetchMlp(url: string, name: string): Promise<PropMesh | null> {
   if (typeof fetch !== 'function') return null;
   try {
     const res = await fetch(url);
