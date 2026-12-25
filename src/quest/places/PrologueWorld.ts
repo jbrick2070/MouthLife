@@ -677,7 +677,8 @@ export class PrologueWorld {
             this.takenTurns = turns;
             this.takenTracked = tracked;
           }
-          this.heldSec += Math.min(0.05, Math.max(0, ctx.dt));
+          // While the other hand is at it, it does not slide on: a hand that reaches for it closes on it.
+          if (!this.grab.otherNear) this.heldSec += Math.min(0.05, Math.max(0, ctx.dt));
           const settled = THREE.MathUtils.smoothstep(this.heldSec, HELD_SETTLE_AFTER_SEC, HELD_SETTLE_AFTER_SEC + (reduced ? 1e-3 : HELD_SETTLE_SEC));
           this.heldOffset.lerpVectors(this.takenOffset, this.restOffset, settled);
           this.crystalMesh.position.copy(this.heldOffset).applyQuaternion(this.tmpQuat).add(this.tmpVec2);

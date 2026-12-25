@@ -159,6 +159,8 @@ const within = (a: Vec3Plain, b: Vec3Plain, r: number): boolean => Math.hypot(a.
  */
 export class PrologueCrystalGrab {
   holder: HandSide | null = null;
+  /** The hand that does not hold the crystal is near enough to take it. */
+  otherNear = false;
   private prevLeft = false;
   private prevRight = false;
   private armedLeft = true;
@@ -166,6 +168,7 @@ export class PrologueCrystalGrab {
 
   reset(): void {
     this.holder = null;
+    this.otherNear = false;
     this.prevLeft = true;
     this.prevRight = true;
     this.armedLeft = false;
@@ -199,6 +202,7 @@ export class PrologueCrystalGrab {
       if (this.armedLeft && lHeld && lNear) this.holder = 'left';
       else if (this.armedRight && rHeld && rNear) this.holder = 'right';
     }
+    this.otherNear = this.holder === 'left' ? rNear : this.holder === 'right' && lNear;
     return this.holder;
   }
 }
