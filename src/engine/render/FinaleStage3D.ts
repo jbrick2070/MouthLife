@@ -130,6 +130,7 @@ import { FINALE_SKIES, FINALE_SKY_TOP } from './models/finaleSkyStrip';
 import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { keepInPicture } from './models/shipInPicture';
+import { SIGN_BADGE, signBadge } from './models/signBadge';
 import { CLIMB_PATH, climbStretch } from './models/finaleClimbPath';
 import { FREE_LIGHT_FROM, isFreeLight } from './models/freeLights';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
@@ -1097,8 +1098,12 @@ class GlowStreaks {
 const ORBIT_VERT = /* glsl */ `
   attribute vec3 color;
   varying vec3 vColor;
+  varying vec3 vNormalView;
+  varying vec2 vFace;
   void main() {
     vColor = color;
+    vNormalView = normalMatrix * normal;
+    vFace = position.xy;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -1106,9 +1111,25 @@ const ORBIT_VERT = /* glsl */ `
 const ORBIT_FRAG = /* glsl */ `
   uniform float uGlint;
   uniform float uOpacity;
+  uniform float uSolid;
   varying vec3 vColor;
+  varying vec3 vNormalView;
+  varying vec2 vFace;
   void main() {
-    gl_FragColor = vec4(vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35, uOpacity);
+    vec3 col = vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35;
+    // the large sign (signBadge.ts): a domed face under a light from up and left, one soft highlight, never white
+    if (uSolid > 0.5) {
+      // toward the viewer whichever way a drawing's triangles were wound
+      vec3 n = normalize(vNormalView);
+      if (n.z < 0.0) n = -n;
+      n = normalize(n + vec3(vFace * 0.45, 0.0));
+      vec3 key = normalize(vec3(-0.45, 0.6, 0.65));
+      float wrap = max(0.0, (dot(n, key) + 0.5) / 1.5);
+      float shine = pow(max(0.0, dot(n, normalize(key + vec3(0.0, 0.0, 1.0)))), 24.0);
+      col = vColor * (0.22 + 1.15 * wrap * wrap) + vec3(1.0, 0.9, 0.75) * shine * 0.3 + vec3(0.86, 0.94, 1.0) * uGlint * 0.45;
+      col = min(col, vec3(0.82));
+    }
+    gl_FragColor = vec4(col, uOpacity);
     #include <colorspace_fragment>
   }
 `;
@@ -2278,7 +2299,7 @@ export class FinaleStage3D {
       vertexShader: ORBIT_VERT,
       fragmentShader: ORBIT_FRAG,
       // a still glint, set once (the circling signs only show in the ending's last scene)
-      uniforms: { uGlint: { value: 0.2 }, uOpacity: { value: 1 } },
+      uniforms: { uGlint: { value: 0.2 }, uOpacity: { value: 1 }, uSolid: { value: 0 } },
       side: THREE.DoubleSide,
     });
     this.track(orbitMat);
@@ -2300,11 +2321,16 @@ export class FinaleStage3D {
     const signMat = new THREE.ShaderMaterial({
       vertexShader: ORBIT_VERT,
       fragmentShader: ORBIT_FRAG,
-      uniforms: { uGlint: { value: 0 }, uOpacity: { value: 1 } },
+      uniforms: { uGlint: { value: 0 }, uOpacity: { value: 1 }, uSolid: { value: this.quality === 'low' ? 0 : 1 } },
       side: THREE.DoubleSide,
     });
     this.track(signMat);
-    this.sign = new THREE.Mesh(this.emblemGeos.get(worldIndex), signMat);
+    let badge = this.emblemGeos.get(worldIndex);
+    if (badge && this.quality !== 'low') {
+      badge = signBadge(emblemGeometry(emblem, SIGN_BADGE.depth, SIGN_BADGE.side), emblem);
+      this.track(badge);
+    }
+    this.sign = new THREE.Mesh(badge, signMat);
     this.sign.visible = false;
     this.sign.renderOrder = 7;
     this.signGlow = sprite(emblem[0]?.color ?? PRIZE_LOOK.starlight);
