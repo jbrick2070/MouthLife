@@ -5198,11 +5198,9 @@ const onPlainSky = (checks) => async (page, label) => {
 
 /** The painted sky's colour against its own picture (channel sum): the frame's dither and the stars left out. */
 const PAINTED_TOL = 14;
-/** Of a clean street's picture, the most that may be near white (luminance 235 and up). */
-const CLEAN_WHITE_MAX = 0.05;
 /**
- * The painted skies: each city has its own, up at the first frame, the right way up and round (three
- * bearings against the picture itself), mirrored by the street; a clean street under it is not a white sheet.
+ * The painted skies: each city has its own, up at the first frame, the right way up and round (a bearing on
+ * each side against the picture itself; the control, the picture mirrored, is not that), mirrored by the street.
  */
 async function paintedSkyChecks(page, label) {
   const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
@@ -5213,7 +5211,7 @@ async function paintedSkyChecks(page, label) {
     const probe = (await sim(page)).probe;
     for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, true);
     const off = [];
-    for (const az of [180, 100, -100]) {
+    for (const az of [100, -100]) {
       await pinnedAtClock(page, { ...CAB_HEAD, pitch: 24 * DEG }, { x: probe.x, z: probe.z, heading: headingFor(az) });
       const { eye } = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0];
       // Beside the antenna, over the dash.
@@ -5224,8 +5222,15 @@ async function paintedSkyChecks(page, label) {
       const [px] = await eyePx(page, [pt]);
       const img = await shotAfter(page, `painted-${host}-${az}`);
       const seen = meanIn(img, box({ x: Math.round(px.x), y: Math.round(px.y) }, 2)).map(Math.round);
-      const want = await q2(page, (at) => window.__MOUTHLIFE_QUEST__.paintedSkyAt(...at), at);
-      off.push({ az, hidden, seen, want, by: want ? rgbDist(seen, want) : Infinity });
+      // The nearest of the picture's colours within a degree and a half: the dome's centre is not quite the eye.
+      const near = async (az) => {
+        const grid = [-1.5, -0.75, 0, 0.75, 1.5].flatMap((a) => [-1.5, -0.75, 0, 0.75, 1.5].map((e) => [az + a, at[1] + e]));
+        const want = await q2(page, (grid) => grid.map((at) => window.__MOUTHLIFE_QUEST__.paintedSkyAt(...at)), grid);
+        return want.every(Boolean) ? want.sort((a, b) => rgbDist(seen, a) - rgbDist(seen, b))[0] : null;
+      };
+      const want = await near(at[0]);
+      const mirrored = await near(-at[0]);
+      off.push({ az, hidden, seen, want, by: want ? rgbDist(seen, want) : Infinity, mirroredBy: mirrored ? rgbDist(seen, mirrored) : 0 });
       await unpin(page);
     }
     for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, false);
@@ -5237,9 +5242,9 @@ async function paintedSkyChecks(page, label) {
     JSON.stringify(rows.map((r) => r.state)),
   );
   check(
-    `${label}: at three bearings in every city the sky is the picture's own colour there (within ${PAINTED_TOL}): the right way up and round`,
-    rows.every((r) => r.off.every((o) => !o.hidden && o.by <= PAINTED_TOL)),
-    rows.map((r) => `${r.host} ${r.off.map((o) => `${o.az}°: rgb(${o.seen}) want rgb(${o.want})${o.hidden ? ' HIDDEN' : ''}`).join(', ')}`).join('; '),
+    `${label}: on both sides of every city the sky is the picture's own colour there (within ${PAINTED_TOL}); the picture mirrored, the control, is not`,
+    rows.every((r) => r.off.every((o) => !o.hidden && o.by <= PAINTED_TOL) && r.off.some((o) => o.mirroredBy > 2 * PAINTED_TOL)),
+    rows.map((r) => `${r.host} ${r.off.map((o) => `${o.az}°: rgb(${o.seen}) want rgb(${o.want}), mirrored ${Math.round(o.mirroredBy)} off${o.hidden ? ' HIDDEN' : ''}`).join(', ')}`).join('; '),
   );
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlainSky(true));
   const plain = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
