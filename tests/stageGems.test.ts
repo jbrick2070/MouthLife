@@ -6,6 +6,7 @@ import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import { NO_SUN_SHADOW } from '../src/engine/render/SunShadowPass';
 import { acidPuddleMaterial } from '../src/engine/render/models/acidPuddle';
 import { buildCutDiamondGeometry } from '../src/engine/render/models/cutDiamond';
+import { lensGeometry, lensMaterial } from '../src/engine/render/models/stageGems';
 import type { SpriteModels } from '../src/engine/render/models/spriteModels';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { WorldSession } from '../src/engine/sim/WorldSession';
@@ -57,6 +58,34 @@ describe("the flat stage's gems", () => {
     fx.update({ dt: 1 / 60, nowSec: 2, mode: 'ARCADE', session, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false });
     expect(inner.siteInst.geometry.getAttribute('color')).toBeTruthy();
     expect(inner.siteInst.count).toBe(session.sites.length);
+  });
+});
+
+describe("the water in the flat stage's springs", () => {
+  it("catches the light where the flattened dome really faces it: its normals are right once, not corrected twice", () => {
+    const lens = lensGeometry();
+    const at = lens.getAttribute('position');
+    const normal = lens.getAttribute('normal');
+    const height = Math.max(...Array.from({ length: at.count }, (_, i) => at.getY(i)));
+    for (let i = 0; i < at.count; i++) {
+      const [x, y, z] = [at.getX(i) / 0.72 ** 2, at.getY(i) / height ** 2, at.getZ(i) / 0.72 ** 2];
+      const long = Math.hypot(x, y, z);
+      expect(normal.getX(i)).toBeCloseTo(x / long, 4);
+      expect(normal.getY(i)).toBeCloseTo(y / long, 4);
+      expect(normal.getZ(i)).toBeCloseTo(z / long, 4);
+    }
+    expect(lensMaterial().vertexShader).toContain('vNormal = mat3(modelMatrix) * mat3(instanceMatrix) * normal;');
+  });
+
+  it('is never near white, not even its glint over clean enamel', () => {
+    const { fragmentShader } = lensMaterial();
+    const most = Number(fragmentShader.match(/glint, 0\.0, (0\.\d+)\)/)![1]);
+    const colours = [...fragmentShader.matchAll(/vec3\((0\.\d+), (0\.\d+), (0\.\d+)\)/g)].map((m) => new THREE.Color(+m[1], +m[2], +m[3]).convertLinearToSRGB());
+    expect(colours).toHaveLength(3);
+    for (const c of colours) {
+      const luma = 255 * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+      expect(most * luma + (1 - most) * 245).toBeLessThan(235);
+    }
   });
 });
 

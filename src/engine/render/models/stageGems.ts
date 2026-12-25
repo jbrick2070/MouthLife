@@ -86,8 +86,8 @@ export function lensMaterial(): THREE.ShaderMaterial {
       void main() {
         vOut = length(position.xz) / 0.72;
         vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        // The dome is flattened; its normals lean out accordingly.
-        vNormal = mat3(modelMatrix) * mat3(instanceMatrix) * (normal * vec3(1.0, 2.17, 1.0));
+        // Right as they are: scale() in lensGeometry has already leaned them out for the flattened dome.
+        vNormal = mat3(modelMatrix) * mat3(instanceMatrix) * normal;
         vToEye = cameraPosition - wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
@@ -102,7 +102,8 @@ export function lensMaterial(): THREE.ShaderMaterial {
         float rim = smoothstep(0.62, 0.98, vOut);
         float glint = pow(max(dot(N, normalize(V + vec3(-0.3, 0.75, -0.25))), 0.0), 60.0);
         vec3 col = mix(vec3(0.03, 0.36, 0.56), vec3(0.5, 0.86, 0.95), rim);
-        col = mix(col, vec3(0.82, 0.95, 1.0), glint);
+        // no brighter than the rim, or it would be a white spot in the middle of the water
+        col = mix(col, vec3(0.45, 0.82, 0.92), glint);
         gl_FragColor = vec4(col, clamp(0.34 + 0.5 * rim + glint, 0.0, 0.92));
         #include <colorspace_fragment>
       }
