@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 
 /// The stage's germs, sugar crystals and restored colonies as Meshy models (docs/apple-models-plan.md),
 /// each cut to a few thousand triangles in Blender with baked colour and detail maps. The germ is curled
@@ -127,6 +128,90 @@ enum SpriteModels {
         tint(model, hex: tintHex, amount: 0.35)
         model.simdPosition = SIMD3<Float>(0, -rootLift, 0)
         root.addChildNode(model)
+    }
+
+    /// A sleeping helper colony: the same creature as the awake one, dim, small and in the beacon's colour, with
+    /// its foot at y 0. Nil where the built-up shape is kept.
+    static func sleepingColony(tintHex: UInt32) -> SCNNode? {
+        guard useModels, !testUseOld, let model = colony?.clone() else { return nil }
+        // a clone shares its geometry with every other: the sleeper takes its own, or its tint and dimming
+        // would show on the awake colonies too
+        model.enumerateHierarchy { node, _ in
+            if let own = node.geometry?.copy() as? SCNGeometry { node.geometry = own }
+        }
+        tint(model, hex: tintHex, amount: 0.7)
+        model.enumerateHierarchy { node, _ in
+            for material in node.geometry?.materials ?? [] { material.emission.intensity = 0.05 }
+        }
+        model.simdScale = SIMD3<Float>(repeating: 0.72)
+        let holder = SCNNode()
+        holder.addChildNode(model)
+        return holder
+    }
+
+    /// The supply beacon as a cut stone `radius` wide at its girdle: each facet its own shade of the beacon's
+    /// colour, bright beside dark, so it glitters as it turns. The cut is the VR edition's (cutDiamond.ts).
+    static func beaconGem(radius: Float, hex: UInt32) -> SCNGeometry {
+        let sides = 8
+        let tableRadius: Float = 0.56, tableY: Float = 0.36, culetY: Float = -0.84
+        let flash: [Float] = [1.3, 0.55, 1.05, 0.72, 1.45, 0.48, 0.9]
+        let midY = (tableY + culetY) / 2
+        let base = RenderBridge.srgbSIMD3(hex: hex)
+        var positions: [SCNVector3] = []
+        var normals: [SCNVector3] = []
+        var colors: [Float] = []
+        func at(_ step: Float, _ r: Float, _ y: Float) -> SIMD3<Float> {
+            let a = -step / Float(sides) * 2 * .pi
+            return SIMD3<Float>(cos(a) * r, y - midY, sin(a) * r) * radius
+        }
+        func facet(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ shade: Float) {
+            let n = simd_normalize(simd_cross(b - a, c - a))
+            // a bright facet leans toward white, a dark one toward black; the hue stays the beacon's
+            var rgb = base * min(shade, 1)
+            rgb += (SIMD3<Float>(repeating: 1) - rgb) * max(0, shade - 1) * 0.9
+            // vertex colours reach the renderer as linear values
+            let lit = SIMD3<Float>(pow(rgb.x, 2.2), pow(rgb.y, 2.2), pow(rgb.z, 2.2))
+            for p in [a, b, c] {
+                positions.append(SCNVector3(p.x, p.y, p.z))
+                normals.append(SCNVector3(n.x, n.y, n.z))
+                colors += [lit.x, lit.y, lit.z, 1]
+            }
+        }
+        let top = at(0, 0, tableY), culet = at(0, 0, culetY)
+        for k in 0..<sides {
+            let step = Float(k)
+            let t0 = at(step, tableRadius, tableY), t1 = at(step + 1, tableRadius, tableY)
+            let g0 = at(step, 1, 0), gm = at(step + 0.5, 1, 0), g1 = at(step + 1, 1, 0)
+            func light(_ i: Int) -> Float { flash[(k * 4 + i) % flash.count] }
+            facet(top, t0, t1, 1.15)
+            facet(t0, gm, t1, light(0))
+            facet(t0, g0, gm, light(1))
+            facet(t1, gm, g1, light(2))
+            facet(g0, culet, gm, light(3))
+            facet(gm, culet, g1, light(4))
+        }
+        let colorSource = SCNGeometrySource(
+            data: colors.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: positions.count,
+            usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16
+        )
+        let indices = (0..<UInt32(positions.count)).map { $0 }
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals), colorSource],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.locksAmbientWithDiffuse = false
+        material.ambient.contents = RenderBridge.color(hex: 0x000000)
+        // a glint on whichever facet turns toward the light from the upper left
+        material.shaderModifiers = [.fragment: """
+        #pragma body
+        float glint = pow(max(dot(normalize(_surface.normal), normalize(float3(-0.35, 0.55, 0.76))), 0.0), 24.0);
+        _output.color.rgb += float3(0.55) * glint;
+        """]
+        geometry.materials = [material]
+        return geometry
     }
 
     /// A restored colony: the crystal flower in place of the petal halo. `halo` sits `lift` above the ground.

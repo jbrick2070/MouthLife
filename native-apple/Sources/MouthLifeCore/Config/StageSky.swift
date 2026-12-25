@@ -1,0 +1,68 @@
+import Foundation
+
+/// The painted evening behind a city stage (medium and ultra) and, over Station Aurora, the real Earth.
+/// One picture strip a city, on one flat piece that stands where the drawing does; each district's part of it
+/// brightens as that district's teeth get clean. Web twin: models/stageSky.ts and stageEarth.ts.
+public enum StageSky {
+    /// Where the picture lies, in the drawing's units: the horizon is the drawing's foot, the strip's sky reaches
+    /// `top` above it and its water `deep` below. `wide` units hold the strip once across; it mirrors beyond.
+    public static let wide = 66.0
+    public static let top = 8.5
+    public static let deep = 14.0
+    /// How much of the camera's sideways travel the picture follows: 0 none, 1 all of it.
+    public static let follow = 0.6
+    /// How far past the stage the piece reaches to the left and right, and how high.
+    public static let beside = 48.0
+    public static let above = 16.0
+    /// How bright the picture is for an untouched district, as a share of its brightness at light level 1.
+    public static let dim = 0.42
+    /// How far each side of a district's edge its light blends into the next.
+    public static let blend = 3.0
+
+    /// The strip's brightness for a district's light level.
+    public static func gain(_ level: Double) -> Double { dim + (1 - dim) * level }
+
+    /// The drawn sun, moon and water the strip has of its own (drawing units).
+    public static let drawnUnderSky: [String: [SkylineDrawingBox]] = [
+        "toronto": [SkylineDrawingBox(48.5, 0.15, 57.5, 4.7), SkylineDrawingBox(45.4, 0, 70, 0.56)],
+        "new_orleans": [SkylineDrawingBox(17, 4.4, 20, 6.8), SkylineDrawingBox(48.7, 0, 70, 0.55)],
+        "tokyo": [SkylineDrawingBox(11.6, 5.2, 13.4, 7)],
+        "accra": [SkylineDrawingBox(0.2, 0.25, 7.8, 4.1), SkylineDrawingBox(-7.1, 0, 14.1, 0.5)],
+    ]
+
+    /// Whether the painted sky stands in for this drawn piece: a sky band, or a drawn sun, moon or water line.
+    public static func covers(_ piece: SkylinePiece, host: String) -> Bool {
+        if piece.group > 0 { return false }
+        if piece.isLight && piece.topColorHex != nil { return true }
+        return drawnUnderSky[host]?.contains { CitySkylineModels.isInside(piece, $0) } ?? false
+    }
+
+    /// The real Earth's middle under the stage: far below and a little behind the board.
+    public static let earthCenter = SIMD3<Double>(32, -99, -24)
+
+    /// Over Station Aurora the Earth stands, so the flat one, its ribbons, square stars and stick tooth go.
+    public static func makesWayForEarth(_ piece: SkylinePiece, plan: SkylineModelPlan) -> Bool {
+        guard let box = plan.finaleEarthBox else { return false }
+        if piece.group > 0 { return plan.finaleLeftOutGroups.contains(piece.group) }
+        var minX = Double.infinity, maxX = -Double.infinity, minY = Double.infinity, maxY = -Double.infinity
+        for i in stride(from: 0, to: piece.triangles.count - 1, by: 2) {
+            minX = min(minX, piece.triangles[i])
+            maxX = max(maxX, piece.triangles[i])
+            minY = min(minY, piece.triangles[i + 1])
+            maxY = max(maxY, piece.triangles[i + 1])
+        }
+        let small = maxX - minX <= 0.15 && maxY - minY <= 0.15
+        if (small && piece.colorHex == 0xF8FAFC) || piece.colorHex == 0x93C5FD { return true }
+        return CitySkylineModels.isInside(piece, box)
+    }
+
+    /// Without a painted sky (low quality) the lowest band of the drawn sky goes on this far below its foot:
+    /// it ended in a straight edge over the bare background.
+    public static let skirtDepth = 14.0
+
+    /// A colour (0xRRGGBB) at a share of its brightness.
+    public static func darker(_ hex: UInt32, _ share: Double) -> UInt32 {
+        func channel(_ shift: UInt32) -> UInt32 { UInt32((Double((hex >> shift) & 255) * share).rounded()) << shift }
+        return channel(16) | channel(8) | channel(0)
+    }
+}

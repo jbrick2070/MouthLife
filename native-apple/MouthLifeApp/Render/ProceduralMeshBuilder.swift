@@ -786,6 +786,9 @@ public final class CartridgeStageNodes {
         let core: SCNNode?
         let halo: SCNNode?
         let material: SCNMaterial?
+        /// The sleeping colony's ring and how far it is filled; nil where the built-up shapes are kept.
+        let fill: SCNMaterial?
+        var filled: Float? = nil
         var wasRestored: Bool?
     }
 
@@ -837,10 +840,12 @@ public final class CartridgeStageNodes {
         for (id, siteRoot) in commensalSiteNodes {
             let core = siteRoot.childNode(withName: "colony_core", recursively: false)
             let halo = siteRoot.childNode(withName: "colony_halo", recursively: false)
+            let fill = siteRoot.childNode(withName: "colony_fill", recursively: false)
             cache[id] = ColonyNodeCache(
                 core: core,
                 halo: halo,
                 material: core?.geometry?.firstMaterial,
+                fill: fill?.geometry?.firstMaterial,
                 wasRestored: nil
             )
         }
@@ -870,9 +875,17 @@ public final class CartridgeStageNodes {
                 mat.emission.contents = restored ? restoredEmissionColor : beaconEmissionColor
             }
             entry.halo?.isHidden = !restored
+            // the sleeping creature has woken into the flower (the built-up crystal stays, recoloured)
+            if entry.fill != nil { entry.core?.isHidden = restored }
             colonyCache[id] = entry
         }
         let clean01 = Float(min(1.0, max(0.0, localCleanRatio)))
+        let filled = restored ? 1 : (clean01 * 50).rounded() / 50
+        if let ring = entry.fill, entry.filled != filled {
+            entry.filled = filled
+            ring.setValue(NSNumber(value: filled), forKey: "ringFill")
+            colonyCache[id] = entry
+        }
         let beatScale = audioBands.x * 0.09 + audioBands.z * 0.05
         let scale: Float = restored
             ? (1.10 + 0.07 * sin(nowSec * 3.4) + beatScale)
@@ -2772,11 +2785,19 @@ public enum ProceduralMeshBuilder {
             siteRoot.name = "commensal_site_\(spawn.id)"
             siteRoot.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.52, Float(spawn.pos.z))
 
-            let oct = makeOctahedronGeometry(radius: 0.56)
-            oct.materials = [makeGlossyPropMaterial(hex: colors.colonyBeaconHex, emissionHex: colors.colonyBeaconHex, roughness: 0.12)]
-            let coreNode = SCNNode(geometry: oct)
-            coreNode.name = "colony_core"
-            siteRoot.addChildNode(coreNode)
+            let sleeper = SpriteModels.sleepingColony(tintHex: colors.colonyBeaconHex)
+            if let sleeper {
+                // on the ground, so growing as the ring fills keeps its foot there
+                sleeper.name = "colony_core"
+                sleeper.simdPosition = SIMD3<Float>(0, -0.52, 0)
+                siteRoot.addChildNode(sleeper)
+            } else {
+                let oct = makeOctahedronGeometry(radius: 0.56)
+                oct.materials = [makeGlossyPropMaterial(hex: colors.colonyBeaconHex, emissionHex: colors.colonyBeaconHex, roughness: 0.12)]
+                let coreNode = SCNNode(geometry: oct)
+                coreNode.name = "colony_core"
+                siteRoot.addChildNode(coreNode)
+            }
 
             let haloNode = buildCommensalCrystalHaloNode(tintHex: colors.colonyRestoredHex)
             haloNode.name = "colony_halo"
@@ -2785,10 +2806,19 @@ public enum ProceduralMeshBuilder {
             SpriteModels.dressColony(haloNode, lift: 0.18, tintHex: colors.colonyRestoredHex)
             siteRoot.addChildNode(haloNode)
 
-            let guideRing = SCNTorus(ringRadius: 0.96, pipeRadius: 0.055)
-            guideRing.materials = [makeGlossyPropMaterial(hex: 0x0F172A, emissionHex: colors.colonyBeaconHex, roughness: 0.25)]
-            let ringNode = SCNNode(geometry: guideRing)
-            ringNode.simdPosition = SIMD3<Float>(0, -0.44, 0)
+            let ringNode: SCNNode
+            if sleeper != nil {
+                ringNode = SCNNode(geometry: makeFillingRingGeometry(hex: colors.colonyBeaconHex))
+                ringNode.name = "colony_fill"
+                // drawn after the floor: it writes no depth, so a floor drawn later painted over it
+                ringNode.renderingOrder = 5
+            } else {
+                let guideRing = SCNTorus(ringRadius: 0.96, pipeRadius: 0.055)
+                guideRing.materials = [makeGlossyPropMaterial(hex: 0x0F172A, emissionHex: colors.colonyBeaconHex, roughness: 0.25)]
+                ringNode = SCNNode(geometry: guideRing)
+            }
+            // the flat ring lies higher than the thin torus did, or the floor's humps cover it
+            ringNode.simdPosition = SIMD3<Float>(0, sleeper != nil ? -0.3 : -0.44, 0)
             siteRoot.addChildNode(ringNode)
 
             rootNode.addChildNode(siteRoot)
@@ -2866,11 +2896,15 @@ public enum ProceduralMeshBuilder {
 
         // 9. Supply Relay Beacons
         var relayBeaconNodes: [SCNNode] = []
-        let beaconGeo = makeOctahedronGeometry(radius: 0.62)
+        var beaconGeo = makeOctahedronGeometry(radius: 0.62)
         // Picked per city so the pickup stands out from that city's plaque (it used to be a fixed
         // yellow, which vanished on yellow plaque). Same rule as the web edition.
         let supplyBeaconHex = pickSupplyBeaconTint(cartridge.palette)
-        beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
+        if SpriteModels.useModels && !SpriteModels.testUseOld {
+            beaconGeo = SpriteModels.beaconGem(radius: 0.62, hex: supplyBeaconHex)
+        } else {
+            beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
+        }
         for (idx, pos) in cartridge.beaconDropSlots.enumerated() {
             let y = Float(groundUnder(cartridge: cartridge, x: pos.x, z: pos.z, radius: 0.5))
             let bNode = SCNNode(geometry: beaconGeo)
@@ -3665,6 +3699,61 @@ public enum ProceduralMeshBuilder {
             mat.writesToDepthBuffer = false
         }
         return mat
+    }
+
+    /// A flat soft ring on the ground that fills with light, from the far side round, as its patch gets clean.
+    /// Its material takes `ringFill` (0 to 1).
+    static func makeFillingRingGeometry(hex: UInt32) -> SCNGeometry {
+        let steps = 64
+        var positions: [SCNVector3] = []
+        var spots: [CGPoint] = []
+        var indices: [UInt32] = []
+        for i in 0...steps {
+            let share = Float(i) / Float(steps)
+            let a = share * 2 * .pi
+            // clear of the creature's own base
+            for (across, r) in [(0, Float(0.88)), (1, Float(1.34))] {
+                positions.append(SCNVector3(sin(a) * r, 0, -cos(a) * r))
+                spots.append(CGPoint(x: CGFloat(share), y: CGFloat(across)))
+            }
+            if i < steps {
+                let at = UInt32(i * 2)
+                indices += [at, at + 1, at + 2, at + 2, at + 1, at + 3]
+            }
+        }
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(textureCoordinates: spots)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: hex)
+        material.isDoubleSided = true
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        material.shaderModifiers = [
+            .geometry: """
+            #pragma varyings
+            float2 ringSpot;
+            #pragma body
+            out.ringSpot = _geometry.texcoords[0];
+            """,
+            .fragment: """
+            #pragma arguments
+            float ringFill;
+            #pragma transparent
+            #pragma body
+            float soft = 1.0 - smoothstep(0.55, 1.0, abs(in.ringSpot.y * 2.0 - 1.0));
+            float lit = 1.0 - smoothstep(ringFill - 0.008, ringFill + 0.008, in.ringSpot.x);
+            if (ringFill <= 0.0) { lit = 0.0; }
+            // the unfilled part is a darker track, so it shows on a bright cleared floor too
+            float share = soft * mix(0.48, 0.95, lit);
+            _output.color = float4(_output.color.rgb * mix(0.45, 1.15, lit) * share, share);
+            """
+        ]
+        material.setValue(NSNumber(value: Float(0)), forKey: "ringFill")
+        geometry.materials = [material]
+        return geometry
     }
 
     public static func makeOctahedronGeometry(radius r: Float) -> SCNGeometry {

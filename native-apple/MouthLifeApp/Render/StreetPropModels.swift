@@ -149,6 +149,18 @@ enum StreetPropModels {
         material.diffuse.contents = RenderBridge.color(hex: 0x3A3326)
         material.emission.contents = RenderBridge.color(hex: 0xFFD27A)
         material.emission.intensity = 0
+        // Unlit, the bulb is frosted glass (it was a flat brown disc); it warms into its glow (web: LAMP_FRAG).
+        material.shaderModifiers = [.fragment: """
+        #pragma arguments
+        float bulbCold;
+        #pragma body
+        float3 n = normalize(_surface.normal);
+        float edge = pow(1.0 - min(abs(dot(n, normalize(_surface.view))), 1.0), 2.0);
+        float shine = pow(max(dot(n, normalize(float3(-0.35, 0.55, 0.76))), 0.0), 24.0);
+        float3 glass = float3(0.22, 0.29, 0.36) + float3(0.85, 0.93, 1.0) * shine * 0.35 + float3(0.30, 0.45, 0.60) * edge * 0.35;
+        _output.color.rgb = mix(_output.color.rgb, glass, bulbCold);
+        """]
+        material.setValue(NSNumber(value: Float(1)), forKey: "bulbCold")
         return material
     }
 

@@ -148,6 +148,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var stageGumTier: QualityTier?
     private var companionGumShadow = EnamelShaders.GumShadow()
     private var stageGumShadow = EnamelShaders.GumShadow()
+    /// Whether the stage gum's haze stands where the score screen wants it.
+    private var stageGumHazed = false
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -644,6 +646,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         stageGumTier = nil
         stageGumShadow = EnamelShaders.GumShadow()
+        stageGumHazed = false
         syncGumTier(stage.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
         spareGerms = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeGerm(on: stage) })
         sparePools = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeAcidPool(on: stage) })
@@ -1538,9 +1541,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         arcadeEnamelController.setHeadlamp(
             worldPos: SIMD3<Float>(Float(interpX), Float(interpY + 2.4), Float(interpZ)),
             weight: 0.85,
-            depthStart: 28.0,
+            depthStart: appMode == .report ? Float(BrushCamera.reportHazeStart) : 28.0,
             depthDensity: 0.045
         )
+        // The score screen's camera stands farther off than a dive's: the gum's haze starts past the board too,
+        // or restored teeth and gum read olive grey.
+        let gumHazed = appMode == .report
+        if gumHazed != stageGumHazed, let gum = activeStageNodes?.gingivaBedNode.geometry?.firstMaterial {
+            stageGumHazed = gumHazed
+            gum.setValue(
+                NSValue(scnVector4: RenderBridge.scnVec4(
+                    gumHazed ? Float(BrushCamera.reportHazeStart) : 18.0, 0.085, 1.0, CitySkylineBuilder.testOldGum ? 0 : 1
+                )),
+                forKey: "depthCueVec"
+            )
+        }
         arcadeEnamelController.setFoamSamples(foamTrail)
 
         if districtSealBirthSec.contains(where: { $0 >= 0 }) {

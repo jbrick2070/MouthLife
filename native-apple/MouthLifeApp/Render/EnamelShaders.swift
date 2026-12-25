@@ -985,7 +985,7 @@ public enum EnamelShaders {
     if (filmOn > 0.0) {
         baseColor += float3(1.0, 0.98, 0.85) * pow(max(dot(N, H2), 0.0), 40.0) * 0.25 * plaqueMask * smoothstep(0.35, 0.70, film.b);
         // Pale plaque under the ship's lamp rolls off before white, so its crests keep their colour.
-        baseColor = mix(baseColor, min(baseColor, 1.0 + (baseColor - 1.0) * 0.35), plaqueMask);
+        baseColor = mix(baseColor, min(baseColor, 1.0 + (baseColor - 1.0) * 0.8), plaqueMask);
     }
 
     // 4 B-Channel biophysical context tints
