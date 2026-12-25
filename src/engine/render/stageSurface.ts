@@ -16,9 +16,9 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ['vec4 surf = texture2D(uSurfaceTex, uv);', 'bool rim = vVertColor.g < -1.5;\n    vec4 surf = rim ? vec4(0.0) : texture2D(uSurfaceTex, uv);'],
   ['if (uGlobalSmoothnessOverride < 0.0 && uDetail > 0) {\n      vec2 tap', 'if (!rim && uDetail > 0) {\n      vec2 tap'],
   // Cleared enamel sits well under white, so its shape and sheen still show.
-  ['if (uDiveLook > 0.5) cleanEnamel *= 0.84;', 'cleanEnamel *= vec3(0.72, 0.715, 0.70) * (rim ? 0.92 : 1.0);'],
+  ['if (uDiveLook > 0.5) cleanEnamel *= 0.84;', '// The crowns keep their ivory; the flat ground goes lower, so its mirrored sky has room to read as polish.\n    cleanEnamel *= (vToothId > 0.5 ? vec3(0.72, 0.715, 0.70) : vec3(0.55, 0.53, 0.485)) * (rim ? 0.92 : 1.0);'],
   // However many lights meet on it, cleared enamel rolls off before white; plaque has its own roll-off below.
-  ['gl_FragColor = vec4(filmTone(baseColor), 1.0);', 'baseColor = mix(rollOff(baseColor * 0.92), baseColor, plaqueMask);\n    gl_FragColor = vec4(filmTone(baseColor), 1.0);'],
+  ['gl_FragColor = vec4(filmTone(baseColor), 1.0);', 'baseColor = mix(rollOff(baseColor * 0.89) * 0.955, baseColor, plaqueMask);\n    gl_FragColor = vec4(filmTone(baseColor), 1.0);'],
   // Plaque in two tones (the Apple stage has the same five steps). It covers the enamel sooner, so it reads thick.
   [
     'float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));',
@@ -43,11 +43,11 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // fine noise, so the picture's one read takes the place of work the shader already did.
   [
     'uniform sampler2D uSurfaceTex;',
-    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;',
+    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;',
   ],
   [
     'float microTex = n1 * 0.65 + n2 * 0.35;',
-    'vec3 film = texture2D(uStageFilm, vWorldPos.xz * uStageFilmLook.y).rgb;\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
+    'vec2 filmAt = vWorldPos.xz * uStageFilmLook.y;\n    // Medium bends the one read, so the swirls do not line up; ultra lays a turned, smaller second copy over it in patches.\n    if (uDetail == 1) filmAt += (vec2(valueNoise(vWorldPos.xz * 0.23), valueNoise(vWorldPos.xz * 0.23 + 7.1)) - 0.5) * 0.7 * uStageFilmLook.y;\n    vec3 film = texture2D(uStageFilm, filmAt).rgb;\n    if (uDetail > 1) {\n      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);\n      vec3 other = texture2D(uStageFilm, turn * filmAt * 0.73).rgb;\n      vec2 tilt = vec2(other.r - 0.502, 0.502 - other.g) * turn;\n      other.rg = vec2(0.502 + tilt.x, 0.502 - tilt.y);\n      film = mix(other, film, smoothstep(0.35, 0.65, valueNoise(vWorldPos.xz * 0.23) + (film.b - other.b) * 0.3));\n    }\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
   ],
   ['n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));', 'if (uStageFilmLook.x < 0.5) n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));'],
   [
@@ -56,13 +56,27 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ],
   [
     'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
-    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    if (filmOn > 0.0) plaqueLit *= 0.95;\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
+    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    if (filmOn > 0.0) plaqueLit *= 0.95;\n    // Polished enamel mirrors the city\'s evening sky. Its surface is very slightly wavy, so the glow lies on it in\n    // long soft streaks, which is what reads as polished.\n    if (plaqueMask < 0.97) {\n      vec2 wave = vec2(valueNoise(vWorldPos.xz * 0.3), valueNoise(vWorldPos.xz * 0.3 + 9.3)) - 0.5;\n      vec3 mirrored = reflect(-V, safeUnit(N + vec3(wave.x, 0.0, wave.y) * 0.4));\n      float streak = 1.0 - smoothstep(0.0, 0.26, abs(mirrored.y - 0.64));\n      cleanEnamel += mix(uStageSkyLow, uStageSkyHigh, smoothstep(0.35, 0.9, mirrored.y)) * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);\n    }\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
   ],
   // Ivory crowns, as on Home: blue shade and haze made them grey metal. Only sculpted crowns carry a tooth number.
   // The tint keeps the brightness (dark crowns are lifted by at most 22 %) and less of the blue haze lands on them.
   [
     'vec3 shaded = baseColor * ao * sunLit;\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, mouth ? 0.55 : 0.0);',
     'vec3 shaded = baseColor * ao * sunLit;\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
+  ],
+  // The same for the fine shimmer lines. Its glitter dots go: they smeared into white scratches down steep walls.
+  [
+    'float glint = pow(max(dot(N, H1), 0.0), 20.0)',
+    'perik *= perikFine;\n      float glint = pow(max(dot(N, H1), 0.0), 20.0)',
+  ],
+  [
+    'baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate',
+    '// No glitter dots on the stage: on cleared enamel they read as grit.\n      sparkle = 0.0;\n      baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate',
+  ],
+  // The broad sheen washed the whole cleared floor to one pale sheet: less of it, and a sooner roll-off.
+  [
+    'float cleanSheen = uGlobalSmoothnessOverride < 0.0 ? pow(max(dot(N, H1), 0.0), 10.0) * 0.26 : 0.0;',
+    'float cleanSheen = pow(max(dot(N, H1), 0.0), 10.0) * 0.12;',
   ],
 ];
 
@@ -83,7 +97,7 @@ export const STAGE_SURFACE_EDITS: ReadonlyArray<readonly [from: string, to: stri
   // Growth lines: on the flat tooth tops they fade to nothing, so their noise is only worked out where they show.
   [
     'float perikBand = 0.5 + 0.5 * sin(vWorldPos.y * 58.0 + valueNoise(vWorldPos.xz * 2.3) * 3.2);\n    float perikFade = smoothstep(0.12, 0.35, hFrac) * (1.0 - smoothstep(0.88, 1.0, hFrac));\n    cleanEnamel *=',
-    'float perikFade = smoothstep(0.12, 0.35, hFrac) * (1.0 - smoothstep(0.88, 1.0, hFrac));\n    float perikBand = perikFade > 0.0 ? 0.5 + 0.5 * sin(vWorldPos.y * 58.0 + valueNoise(vWorldPos.xz * 2.3) * 3.2) : 0.0;\n    cleanEnamel *=',
+    '// Growth lines stay on the steep sides (on the curved tops they drew rings) and fade when finer than the pixels.\n    float steep = 1.0 - smoothstep(0.35, 0.75, abs(safeUnit(vWorldNormal).y));\n    float perikFine = steep * (1.0 - smoothstep(1.0, 2.6, fwidth(dot(vWorldPos, vec3(0.35, 1.0, 0.22)) * 44.0)));\n    float perikFade = smoothstep(0.12, 0.35, hFrac) * (1.0 - smoothstep(0.88, 1.0, hFrac)) * steep * (1.0 - smoothstep(1.0, 2.6, fwidth(vWorldPos.y * 58.0)));\n    float perikBand = perikFade > 0.0 ? 0.5 + 0.5 * sin(vWorldPos.y * 58.0 + valueNoise(vWorldPos.xz * 2.3) * 3.2) : 0.0;\n    cleanEnamel *=',
   ],
   // Soft shadows under things: the list is filled from the front, and a spot out of reach costs no square root.
   [
@@ -128,12 +142,40 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
   if (!fragmentShader) return null;
   const material = new THREE.ShaderMaterial({
     vertexColors: shared.vertexColors,
-    uniforms: { ...shared.uniforms, uStageFilm: { value: null }, uStageFilmLook: { value: new THREE.Vector2(0, FILM_REPEATS) } },
+    uniforms: {
+      ...shared.uniforms,
+      uStageFilm: { value: null },
+      uStageFilmLook: { value: new THREE.Vector2(0, FILM_REPEATS) },
+      uStageSkyLow: STAGE_SKY.low,
+      uStageSkyHigh: STAGE_SKY.high,
+    },
     vertexShader: shared.vertexShader,
     fragmentShader,
   });
   material.defaultAttributeValues = shared.defaultAttributeValues;
   return material;
+}
+
+/**
+ * The two colours of each city's evening sky that cleared enamel mirrors (screen colours): the horizon's glow and the
+ * sky above it, lifted from the city's painted sky.
+ */
+const CITY_SKY: Readonly<Record<string, readonly [low: number, high: number]>> = {
+  toronto: [0xffa65c, 0x6f8fd8],
+  new_orleans: [0xfdba74, 0xb06ae0],
+  tokyo: [0xf472b6, 0x7c6cf0],
+  accra: [0xfdc04a, 0xe0607a],
+  orbit_aurora: [0x5eead4, 0x6f8fd8],
+};
+
+/** Shared by every stage surface, so a stage built before the surface is ready still gets its city's sky. */
+const STAGE_SKY = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() } };
+
+/** Sets the sky the city's cleared enamel mirrors. */
+export function setStageSky(hostId: string): void {
+  const [low, high] = CITY_SKY[hostId] ?? CITY_SKY.toronto;
+  STAGE_SKY.low.value.setHex(low, THREE.LinearSRGBColorSpace);
+  STAGE_SKY.high.value.setHex(high, THREE.LinearSRGBColorSpace);
 }
 
 /** How often the plaque's folds repeat in one world unit. */

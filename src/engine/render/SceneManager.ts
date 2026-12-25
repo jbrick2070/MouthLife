@@ -45,7 +45,7 @@ import type { ToothModels } from './models/mouthTeeth';
 import { loadToothModels } from './models/mouthTeethFiles';
 import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
-import { createStageSurface, loadStageFilm, shadowsInView } from './stageSurface';
+import { createStageSurface, loadStageFilm, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { RinseBackdrop } from './RinseBackdrop';
@@ -750,6 +750,7 @@ export class SceneManager {
 
     this.foamSamples = [];
     this.foamCursor = 0;
+    setStageSky(cartridge.hostId);
     this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface);
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared

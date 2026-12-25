@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
-import { createStageSurface, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
+import { createStageSurface, setStageSky, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
 
 describe('the city stage\'s cheaper surface shader', () => {
   const shared = new EnamelBiophysicsMaterial().material;
@@ -43,6 +43,21 @@ describe('the city stage\'s cheaper surface shader', () => {
     expect(stage.uniforms.uFoam.value).toBe(shared.uniforms.uFoam.value);
     expect(stage.defaultAttributeValues).toBe(shared.defaultAttributeValues);
     expect(stage.vertexColors).toBe(true);
+  });
+});
+
+describe('the sky the cleared enamel mirrors', () => {
+  const low = (material: THREE.ShaderMaterial) => (material.uniforms.uStageSkyLow.value as THREE.Color).getHex(THREE.LinearSRGBColorSpace);
+
+  it('is each city\'s own, on a surface made before or after the city is set', () => {
+    const shared = new EnamelBiophysicsMaterial().material;
+    const before = createStageSurface(shared) as THREE.ShaderMaterial;
+    const seen = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'].map((host) => {
+      setStageSky(host);
+      expect(low(before), host).toBe(low(createStageSurface(shared) as THREE.ShaderMaterial));
+      return low(before);
+    });
+    expect(new Set(seen).size).toBe(5);
   });
 });
 

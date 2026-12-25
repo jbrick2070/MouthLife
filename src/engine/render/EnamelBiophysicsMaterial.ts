@@ -387,6 +387,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       float prism = valueNoise(vWorldPos.xz * 31.0 + vWorldPos.y * 17.0);
       float glint = pow(max(dot(N, H1), 0.0), 20.0) + pow(max(dot(N, H2), 0.0), 26.0) * 0.5;
       float sparkle = smoothstep(0.84, 0.97, prism) * (0.55 + 0.45 * sin(uMotionTime * 3.2 + prism * 23.0));
+      // The brushing and Home mouths are close up: there the glitter dots read as specks on the teeth.
+      if (uBrushAlong || uHomeEnamel) sparkle = 0.0;
       baseColor += vec3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * (mouth ? 0.03 : 0.16) + sparkle * (0.12 + glint * 0.9));
     }
 
