@@ -19,6 +19,7 @@ import { CabControls, controlPieces } from './cabControls';
 import { CabLamps, lampPieces } from './cabLamps';
 import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
 import { dashButtonPieces } from './cabDashButtons';
+import { dashFacePieces } from './cabDashFace';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
 import { buildMeshyBoomGeometry, type VrCabModelSet } from './vrCabModels';
@@ -152,7 +153,8 @@ export class CabShell {
         buildBinnacle(D),
         lampPieces(),
         controlPieces(),
-        dashButtonPieces(D.topY),
+        dashButtonPieces(),
+        dashFacePieces(D),
       ),
       paint,
       SHELL_ORDER,
