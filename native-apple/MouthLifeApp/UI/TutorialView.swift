@@ -730,19 +730,52 @@ struct TutorialButtonPicture: View {
 // MARK: - The closing card's drawing
 
 /// A happy tooth, and the ? that brings the guide back. Laid out on a 320 x 180 board.
+/// The closing card's tooth: a molar on two tapered roots, in the card's 320 by 180 space (the same
+/// eight curves as the web card).
+private struct TutorialToothShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        func curve(_ c1x: CGFloat, _ c1y: CGFloat, _ c2x: CGFloat, _ c2y: CGFloat, _ x: CGFloat, _ y: CGFloat) {
+            p.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: c1x, y: c1y), control2: CGPoint(x: c2x, y: c2y))
+        }
+        p.move(to: CGPoint(x: 160, y: 43.84))
+        curve(179.84, 26.48, 204.64, 28.96, 213.32, 51.28)
+        curve(222, 71.12, 207.12, 86, 197.2, 100.88)
+        curve(192.24, 118.24, 189.76, 143.04, 179.84, 143.04)
+        curve(169.92, 143.04, 169.92, 105.84, 160, 105.84)
+        curve(150.08, 105.84, 150.08, 143.04, 140.16, 143.04)
+        curve(130.24, 143.04, 127.76, 118.24, 122.8, 100.88)
+        curve(112.88, 86, 98, 71.12, 106.68, 51.28)
+        curve(115.36, 28.96, 140.16, 26.48, 160, 43.84)
+        p.closeSubpath()
+        return p
+    }
+}
+
 private struct TutorialReadyScene: View {
     let phase: Double
 
     private static let tooth = Color(red: 0.957, green: 0.984, blue: 1.0)
     private static let ink = Color(red: 0.043, green: 0.165, blue: 0.239)
+    private static let shade = Color(red: 0.275, green: 0.412, blue: 0.529)
     private static let sparkle = Color(red: 0.992, green: 0.902, blue: 0.541)
 
     var body: some View {
         let badge = 1 + 0.14 * TutorialMotion.twinkle(phase * 3)
         return ZStack {
-            toothPart(x: 131, y: 94, width: 22, height: 46, radius: 11)
-            toothPart(x: 167, y: 94, width: 22, height: 46, radius: 11)
-            toothPart(x: 114, y: 32, width: 92, height: 84, radius: 34)
+            TutorialToothShape()
+                .fill(LinearGradient(stops: [
+                    .init(color: Self.tooth, location: 0),
+                    .init(color: Color(red: 0.902, green: 0.937, blue: 0.965), location: 0.5),
+                    .init(color: Color(red: 0.663, green: 0.753, blue: 0.824), location: 1),
+                ], startPoint: UnitPoint(x: 0.5, y: 26.48 / 180), endPoint: UnitPoint(x: 0.5, y: 143.04 / 180)))
+            TutorialToothShape()
+                .fill(RadialGradient(stops: [
+                    .init(color: Self.shade.opacity(0), location: 0.45),
+                    .init(color: Self.shade.opacity(0.38), location: 1),
+                ], center: UnitPoint(x: 0.5, y: 80.0 / 180), startRadius: 0, endRadius: 77))
+            TutorialToothShape()
+                .stroke(Color(red: 0.271, green: 0.396, blue: 0.506).opacity(0.55), lineWidth: 1.6)
             Circle().fill(Self.ink).frame(width: 9, height: 9).position(x: 143, y: 68)
             Circle().fill(Self.ink).frame(width: 9, height: 9).position(x: 177, y: 68)
             Path { path in
@@ -762,13 +795,6 @@ private struct TutorialReadyScene: View {
                 .scaleEffect(CGFloat(badge))
                 .position(x: 240, y: 44)
         }
-    }
-
-    private func toothPart(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, radius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: radius, style: .continuous)
-            .fill(Self.tooth)
-            .frame(width: width, height: height)
-            .position(x: x + width / 2, y: y + height / 2)
     }
 
     private func twinkle(x: CGFloat, y: CGFloat, size: CGFloat, glow: Double) -> some View {
