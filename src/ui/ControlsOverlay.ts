@@ -67,6 +67,7 @@ import {
   tutorialSchemeForInput,
 } from './controlsScreen';
 import { TutorialOverlay } from './TutorialOverlay';
+import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 
 /** What the screen reads and changes. The web passes InputManager's settings (main.ts). */
 export interface ControlsScreenDeps {
@@ -1060,7 +1061,10 @@ export function dismissControlsScreen(): void {
 /** InputManager.onOverlayGamepadSample: true while the screen owns the controller. */
 export function controlsScreenGamepadSample(snap: GamepadSnapshot): boolean {
   if (current) return current.handleGamepadSample(snap);
-  return tutorial !== null;
+  if (!tutorial) return false;
+  // True also for the press that closes the guide, so it cannot act on the pause sheet under it.
+  tutorial.handleGamepadSample(snap, isGraphicsFailureCardOpen());
+  return true;
 }
 
 /**
@@ -1080,6 +1084,7 @@ function openHostTutorial(returnFocus: HTMLElement | null, input: GuideInput): v
   releaseTutorialGuard = () => window.removeEventListener('keydown', guard, true);
   const overlay = new TutorialOverlay({
     scheme: tutorialSchemeForInput(input),
+    controllerPages: true,
     onSeeAllControls: () => {
       openControlsScreen({ ...reopen, startInput: input });
     },

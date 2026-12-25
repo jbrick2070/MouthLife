@@ -10,6 +10,8 @@ import {
   type TutorialPageId,
 } from '../config/tutorial';
 import type { ScrubMode } from '../engine/controls/controlBindings';
+import { fillLabels } from '../engine/controls/controlLegend';
+import { padGlyph } from '../engine/controls/padGlyphs';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { uiTranslator } from '../i18n/uiTranslator';
@@ -31,6 +33,11 @@ export interface TutorialOverlayOptions {
   startPageId?: TutorialPageId;
   /** Only the automatically opened guide can complete a pending Dive with a controller. */
   firstDive?: boolean;
+  /**
+   * The guide the Controls screen opened over a paused dive: left and right turn the cards, A presses
+   * the focused button (Next), B or Start closes. Other guides opened by hand leave the controller alone.
+   */
+  controllerPages?: boolean;
   /** Called once when the guide closes, by Done, Skip, Escape or a tap outside. */
   onClose: () => void;
   /** The player tapped a demo: play the matching game sound. */
@@ -44,6 +51,9 @@ const FOCUSABLE_SEL = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 const CONTROLLER_TARGETS = '#btn-tutorial-skip, #btn-tutorial-controls, #btn-tutorial-back, #btn-tutorial-next';
 const CONTROLLER_FOCUS = 'controller-tutorial-focus';
 const CONTROLLER_READ_STEP = 0.60;
+const DIALOG_SEL = '[role="dialog"][aria-modal="true"], dialog[open]';
+const CUE_SHOWN = '←→ Choose · ↑↓ Read · {0} Focus / Select';
+const CUE_SPOKEN = 'Use Left and Right to choose a button and Up and Down to scroll. Press {0} to focus Next or Done, or to activate the button you chose.';
 
 function isVisible(element: Element): boolean {
   return element.isConnected && !element.closest('[hidden], [inert], [aria-hidden="true"]')
@@ -219,6 +229,14 @@ export function tutorialHintsDrawn(
     .map(({ h, keys }) => ({ keys, label: h.label }));
 }
 
+/** The first-Dive guide's controller cue, naming the confirm button as this controller prints it. */
+function controllerCueHtml(): string {
+  const confirm = padGlyph(currentLegendContext().family, 0);
+  const line = (english: string, name: string): string =>
+    escapeHtml(fillLabels(uiTranslator.t(english), [uiTranslator.t(name)]));
+  return `<span aria-hidden="true">${line(CUE_SHOWN, confirm?.label ?? '')}</span><span class="sr-only">${line(CUE_SPOKEN, confirm?.spoken ?? '')}</span>`;
+}
+
 // ---------------------------------------------------------------- the guide itself
 
 export class TutorialOverlay {
@@ -232,6 +250,8 @@ export class TutorialOverlay {
   private controllerDirectionHeld = false;
   private controllerMode = false;
   private releaseCueLanguage: (() => void) | null = null;
+  /** Dialogs that were already on the page under this guide (the pause sheet): they do not cover it. */
+  private dialogsBeneath: ReadonlySet<Element> = new Set();
   /** A swipe that ends on the demo must not also count as a tap on it. */
   private ignoreDemoTapUntil = 0;
 
@@ -272,6 +292,10 @@ export class TutorialOverlay {
     this.pageIdx = opts.startPageId ? tutorialPageIndex(opts.startPageId) : 0;
   }
 
+  private get takesController(): boolean {
+    return Boolean(this.opts.firstDive || this.opts.controllerPages);
+  }
+
   isOpen(): boolean {
     return this.backdrop !== null;
   }
@@ -279,6 +303,12 @@ export class TutorialOverlay {
   private clearControllerFocus(): void {
     this.controllerFocus?.classList.remove(CONTROLLER_FOCUS);
     this.controllerFocus = null;
+  }
+
+  private ringForController(button: HTMLButtonElement | null): void {
+    this.clearControllerFocus();
+    this.controllerFocus = button;
+    button?.classList.add(CONTROLLER_FOCUS);
   }
 
   private releaseControllerOnOtherInput = (event: Event): void => {
@@ -300,6 +330,7 @@ export class TutorialOverlay {
     const cue = sheet?.querySelector<HTMLElement>('.tutorial-controller-cue');
     const viewport = sheet?.ownerDocument.defaultView;
     if (!sheet || !cue || !viewport) return;
+    cue.innerHTML = controllerCueHtml();
     const top = sheet.scrollTop;
     // Measure the card alone. A cue must never be the reason the card starts overflowing.
     cue.hidden = true;
@@ -314,26 +345,31 @@ export class TutorialOverlay {
     const doc = sheet.ownerDocument;
     const focused = doc.activeElement;
     if (focused?.matches('input') || isEditableEventTarget(focused)) return null;
-    const dialogs = doc.querySelectorAll('[role="dialog"][aria-modal="true"], dialog[open]');
-    return Array.from(dialogs).some((dialog) => dialog !== sheet && isVisible(dialog)) ? null : sheet;
+    return Array.from(doc.querySelectorAll(DIALOG_SEL))
+      .some((dialog) => dialog !== sheet && !this.dialogsBeneath.has(dialog) && isVisible(dialog)) ? null : sheet;
   }
 
   handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
-    if (!this.opts.firstDive) return;
+    if (!this.takesController) return;
+    const paging = !this.opts.firstDive;
     const sheet = sample.connected ? this.getControllerSheet(covered) : null;
     const changed = sheet !== this.controllerSheet;
     this.controllerSheet = sheet;
     if (!sheet || sample.baseline) this.clearControllerFocus();
 
     // A guide opening, a replaced card or an uncovered guide eats the first sample.
-    // B is inert even when held with A: closing this guide would start the Dive.
+    // First Dive: B is inert even when held with A, since closing that guide would start the Dive.
     const menu = readMenuGamepad(
       this.controllerDirectionHeld,
       changed ? { ...sample, baseline: true } : sample,
-      sample.backHeld || sample.backPressed,
+      paging ? sample.backPressed || sample.pausePressed : sample.backHeld || sample.backPressed,
     );
     this.controllerDirectionHeld = menu.directionHeld;
-    if (!sheet || !menu.command || menu.command === 'back') return;
+    if (!sheet || !menu.command) return;
+    if (menu.command === 'back') {
+      if (paging) this.close();
+      return;
+    }
     this.setControllerMode(true);
     if (menu.axis === 'vertical') {
       const extent = sheet.scrollHeight - sheet.clientHeight;
@@ -343,12 +379,22 @@ export class TutorialOverlay {
       sheet.scrollTo({ top: Math.min(extent, Math.max(0, sheet.scrollTop + step)), behavior: 'instant' });
       return;
     }
+    if (paging && menu.command !== 'confirm') {
+      // Ring Next on the card that follows (render keeps a ring the controller already owns).
+      this.ringForController(sheet.querySelector<HTMLButtonElement>('#btn-tutorial-next'));
+      this.go(menu.command === 'previous' ? -1 : 1);
+      return;
+    }
 
     const targets = Array.from(sheet.querySelectorAll<HTMLButtonElement>(CONTROLLER_TARGETS))
       .filter((button) => !button.matches(':disabled, [aria-disabled="true"]') && isVisible(button));
     const primary = targets.find((button) => button.id === 'btn-tutorial-next');
-    const current = targets.find((button) => button === this.controllerFocus && button === button.ownerDocument.activeElement);
+    // The pause guide presses what has focus (Next, as each card opens); the first Dive asks for a
+    // visible choice first, so that a single A cannot start the Dive.
+    const current = targets.find((button) =>
+      (paging || button === this.controllerFocus) && button === button.ownerDocument.activeElement);
     if (menu.command === 'confirm' && current && controllerTargetIsUnobscured(current)) {
+      if (paging) this.ringForController(current);
       current.click();
       return;
     }
@@ -363,9 +409,7 @@ export class TutorialOverlay {
     if (!target) return;
     target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
     if (!controllerTargetIsUnobscured(target)) return;
-    this.clearControllerFocus();
-    this.controllerFocus = target;
-    target.classList.add(CONTROLLER_FOCUS);
+    this.ringForController(target);
     target.focus({ preventScroll: true });
   }
 
@@ -377,7 +421,8 @@ export class TutorialOverlay {
     this.backdrop.addEventListener('click', (e) => {
       if (e.target === this.backdrop) this.close();
     });
-    if (this.opts.firstDive) {
+    if (this.opts.controllerPages) this.dialogsBeneath = new Set(document.querySelectorAll(DIALOG_SEL));
+    if (this.takesController) {
       this.backdrop.addEventListener('click', this.releaseControllerOnOtherInput, true);
       // Let the trusted click finish targeting and reach its action before changing the layout.
       this.backdrop.addEventListener('click', this.leaveControllerModeOnClick);
@@ -394,7 +439,7 @@ export class TutorialOverlay {
   /** Remove the guide without calling onClose (the screen under it is going away). */
   dispose(): void {
     window.removeEventListener('keydown', this.keyHandler, true);
-    if (this.opts.firstDive) {
+    if (this.takesController) {
       window.removeEventListener('pointerdown', this.releaseControllerOnOtherInput, true);
       window.removeEventListener('resize', this.updateControllerCue);
       this.releaseCueLanguage?.();
@@ -476,9 +521,7 @@ export class TutorialOverlay {
         <div class="tutorial-top">
           <span class="tutorial-count" aria-hidden="true">${this.pageIdx + 1} / ${TUTORIAL_PAGES.length}</span>
           ${isLast ? '' : `<button type="button" id="btn-tutorial-skip" class="tutorial-skip">${TUTORIAL_COPY.skip}</button>`}
-          ${this.opts.firstDive ? `<p class="tutorial-controller-cue" hidden>
-            <span aria-hidden="true">←→ Choose · ↑↓ Read · A Focus / Select</span>
-            <span class="sr-only">Use Left and Right to choose a button and Up and Down to scroll. Press A to focus Next or Done, or to activate the button you chose.</span>
+          ${this.opts.firstDive ? `<p class="tutorial-controller-cue" data-no-translate hidden>${controllerCueHtml()}
           </p>` : ''}
         </div>
         ${isList ? '' : pictureHtml}

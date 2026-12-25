@@ -1,5 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { GAMEPAD_IDLE, GamepadInput, type GamepadSnapshot } from '../src/engine/GamepadInput';
+import {
+  closeControlsScreen,
+  configureControlsScreen,
+  ControlsOverlay,
+  controlsScreenGamepadSample,
+  type ControlsScreenDeps,
+  openControlsScreen,
+  webGuideEnv,
+} from '../src/ui/ControlsOverlay';
+import { configureLegendSources, webControlTable } from '../src/ui/controlLabels';
 import { TutorialOverlay } from '../src/ui/TutorialOverlay';
 
 const neutral = { ...GAMEPAD_IDLE, connected: true };
@@ -275,4 +285,130 @@ describe('first-Dive guide controller', () => {
     sample({ menuStickX: -0.5, menuStickZ: 0.5 });
     expect(sheet.back.owned()).toBe(true);
   });
+});
+
+describe('How to Play opened from the pause sheet by controller', () => {
+  afterEach(() => {
+    closeControlsScreen();
+    closeControlsScreen();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  /** The page: the pause sheet's dialog underneath, and whatever the guide draws over it. */
+  function pausedPage() {
+    let html = '';
+    let mounted = false;
+    const ringed = new Set<string>();
+    const doc = {
+      activeElement: null as unknown,
+      defaultView: { innerWidth: 900, innerHeight: 700, getComputedStyle: () => ({ visibility: 'visible' }) },
+      querySelectorAll: (): unknown[] => (mounted ? [pauseDialog, sheet] : [pauseDialog]),
+      elementFromPoint: (x: number): unknown => buttons.find((b) => b.x + 10 === x),
+      createElement: () => backdrop,
+      body: { appendChild: () => { mounted = true; } },
+    };
+    const visible = { ownerDocument: doc, isConnected: true, closest: () => null, getClientRects: () => [1] };
+    const pauseDialog = { ...visible };
+    function makeButton(id: string, x: number) {
+      let press = (): void => {};
+      const button = {
+        id, x, ...visible,
+        matches: () => false,
+        getBoundingClientRect: () => ({ left: x, top: 0, width: 20, height: 20 }),
+        contains: (hit: unknown) => hit === button,
+        focus: () => { doc.activeElement = button; },
+        classList: { add: () => ringed.add(id), remove: () => ringed.delete(id) },
+        scrollIntoView() {},
+        addEventListener: (_: string, listener: () => void) => { press = listener; },
+        click: () => press(),
+      };
+      return button;
+    }
+    const buttons = [makeButton('btn-tutorial-skip', 0), makeButton('btn-tutorial-back', 30), makeButton('btn-tutorial-next', 60)];
+    const sheet = {
+      ...visible, clientHeight: 300, scrollHeight: 300, scrollTop: 0,
+      addEventListener() {},
+      querySelectorAll: () => buttons,
+      querySelector: () => null,
+    };
+    const backdrop = {
+      set innerHTML(value: string) { html = value; },
+      addEventListener() {},
+      querySelector: (selector: string): unknown =>
+        selector === '.tutorial-sheet' ? sheet : buttons.find((b) => `#${b.id}` === selector) ?? null,
+      remove: () => { mounted = false; },
+    };
+    vi.stubGlobal('document', doc);
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('HTMLElement', class {});
+    return { ringed: () => [...ringed], card: () => Number(/(\d+) \/ \d+/.exec(html)?.[1] ?? 0), shown: () => mounted };
+  }
+
+  /** Pause, Controls, "Play the tutorial again", A: all with one real controller. */
+  function openByController() {
+    const page = pausedPage();
+    const pad = new GamepadInput();
+    const press = (...pressed: number[]) => controlsScreenGamepadSample(pad.poll([{
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: pressed.includes(i), value: 0 })),
+    }]));
+    configureControlsScreen({
+      getTable: () => webControlTable(),
+      getEnv: () => webGuideEnv({ keyboardSeen: false, pad: null, lastGameplayInput: 'pad', padActive: true, touchSeen: false }),
+    } as unknown as ControlsScreenDeps);
+    vi.spyOn(ControlsOverlay.prototype, 'mount').mockImplementation(() => {});
+    vi.spyOn(ControlsOverlay.prototype, 'handleGamepadSample').mockImplementation(function (this: ControlsOverlay, snap) {
+      if (snap.confirmPressed) (this as unknown as { playTutorial(): void }).playTutorial();
+      return true;
+    });
+    openControlsScreen({}, {} as HTMLElement);
+    press();
+    press(0);
+    return { page, press };
+  }
+
+  it('turns the cards with A and left or right, and the opening press does nothing', () => {
+    const { page, press } = openByController();
+    expect(page.card()).toBe(1);
+    press(0); // still held
+    expect(page.card()).toBe(1);
+    press();
+    press(0); // Next has focus
+    expect(page.card()).toBe(2);
+    expect(page.ringed()).toEqual(['btn-tutorial-next']);
+    press();
+    press(15);
+    expect(page.card()).toBe(3);
+    press();
+    press(14);
+    expect(page.card()).toBe(2);
+    expect(page.shown()).toBe(true);
+  });
+
+  it.each([['B', 1], ['Start', 9]])('closes with %s, keeping that press from the sheet under it', (_, button) => {
+    const { page, press } = openByController();
+    press();
+    expect(press(button)).toBe(true);
+    expect(page.shown()).toBe(false);
+    expect(press()).toBe(false);
+  });
+});
+
+describe('the first-Dive controller cue', () => {
+  it.each([['xbox', 'A', 'A'], ['playstation', '✕', 'Cross'], ['nintendo', 'B', 'B']] as const)(
+    'names the confirm button of a %s controller',
+    (family, label, spoken) => {
+      configureLegendSources({
+        table: () => webControlTable(), scheme: () => 'wasd', family: () => family, labels: () => ({}), t: (s) => s,
+      });
+      const { sample, sheet } = guideFixture();
+      sheet.contentHeight = 800;
+      sample();
+      sample(left);
+      const cue = (sheet.cue as { innerHTML?: string }).innerHTML ?? '';
+      expect(cue).toContain(`${label} Focus / Select`);
+      expect(cue).toContain(`Press ${spoken} to focus`);
+    },
+  );
 });
