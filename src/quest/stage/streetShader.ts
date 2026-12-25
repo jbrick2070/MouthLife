@@ -231,11 +231,11 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qcRag = valueNoise(qcAt * vec2(1.6, 0.7) + vec2(3.7, 1.3)) * 0.42 + valueNoise(qcAt * vec2(5.2, 2.6) + vec2(9.2, 4.4)) * 0.14;
       float qcCleft = clamp((0.72 - vVertColor.r) * 3.0, 0.0, 1.0);
       surf = vec4(surf.r * (1.0 - smoothstep(0.02, 0.42, vVertColor.b + 0.20 - qcRag - qcCleft * 0.16)), 0.0, 0.0, 0.0);
-      // The seal, armour and slope reads below find nothing: they belong to the street.
+      // No seal, acid or armour on a crown (the read below is for the street alone), and the slope reads find nothing.
       uv = vec2(0.002);
       qsTrueUv = uv;
     }
-    if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;
+    if (qsNear > 0.0 && !qsCrown) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;
     if (QS_MUSEUM) {
       float qmW = clamp(vVertColor.g + 2.0, 0.0, 1.0);
       float qmFray = valueNoise(vWorldPos.xz * 1.7 + vec2(vWorldPos.y * 0.9, 4.1));

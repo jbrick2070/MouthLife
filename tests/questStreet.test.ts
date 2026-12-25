@@ -202,6 +202,14 @@ describe('enamel street patch: anchor guard', () => {
     expect(gold(after(30, false, 1))).toBeLessThan(0.05);
   });
 
+  it('no crown, near or far, reads the seal, the acid or the armour of the street: a sweet sip never paints the near ones alone', () => {
+    const { after } = ENAMEL_STREET_PATCHES.find((p) => p.name === 'ragged edge')!;
+    expect(after).toContain('if (qsNear > 0.0 && !qsCrown) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;');
+    // The crown's own block leaves them empty, and nothing after it reads them again without asking.
+    expect(after).toMatch(/if \(qsCrown\) \{[\s\S]*surf = vec4\([^;]*, 0\.0, 0\.0, 0\.0\);/);
+    expect(after!.match(/surf\.gba = /g)).toHaveLength(1);
+  });
+
   it('a scrubbed patch has no pale line drawn round it in the cab; a crown and the table are left alone', () => {
     const film = ENAMEL_STREET_PATCHES.find((p) => p.name === 'film and enamel specular')!.after!;
     const takesAway = /if \(!QS_MUSEUM && !qsCrown[^{]*\{[^}]*qsLine[^}]*\}/.exec(film)?.[0] ?? '';
