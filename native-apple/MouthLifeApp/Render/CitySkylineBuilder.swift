@@ -242,8 +242,9 @@ public enum CitySkylineBuilder {
             if let plan, CityDistantRow.makesWay(piece, plan: plan) { continue }
             if sky != nil, StageSky.covers(piece, host: cartridge.hostId) { continue }
             if let plan, earth != nil, StageSky.makesWayForEarth(piece, plan: plan) { continue }
+            let down = sky == nil ? 0 : StageSky.lowers(piece, host: cartridge.hostId)
             let place: (Double, Double) -> SIMD3<Double> = { x, y in
-                CitySkyline.point(x: x, y: y, order: piece.order, worldWidth: cartridge.worldWidth) + shift
+                CitySkyline.point(x: x, y: y - down, order: piece.order, worldWidth: cartridge.worldWidth) + shift
             }
             if piece.group > 0, piece.group <= art.motions.count {
                 let g = piece.group - 1

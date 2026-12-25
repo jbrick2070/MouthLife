@@ -345,6 +345,58 @@ describe('the painted evening behind the stage', () => {
     }
   });
 
+  it("Toronto's island comes down to the painted water with its lighthouse and lamp, once, also when the city comes later", async () => {
+    const ISLAND = 0x15803d;
+    const LAMP = 0xfde047;
+    const plan = skylineModelPlan('toronto')!;
+    /** World corners of the island and of the lamp: the yellow lights east of the sun. */
+    const cornersOf = (sky: CityStageSkyline, hex: number): THREE.Vector3[] => {
+      const out: THREE.Vector3[] = [];
+      sky.update(0, 0, progress(0), true);
+      sky.group.updateMatrixWorld(true);
+      sky.drawing.group.traverseVisible((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        if (!g) return;
+        const at = g.getAttribute('position');
+        const paint = g.getAttribute('color');
+        for (let i = 0; i < Math.min(at.count, g.drawRange.count); i++) {
+          const p = new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+          if (p.x > 60.5 && new THREE.Color(paint.getX(i), paint.getY(i), paint.getZ(i)).getHex() === hex) out.push(p);
+        }
+      });
+      return out;
+    };
+    const foot = (sky: CityStageSkyline, hex: number) => Math.min(...cornersOf(sky, hex).map((p) => p.y));
+    const plain = await build(TORONTO, null);
+    const painted0 = await build(TORONTO, painted().picture);
+    // The sky first, the city on a second try.
+    let asked = 0;
+    const late = new CityStageSkyline(TORONTO, 'medium', {
+      loadKit: (city) => (asked++ === 0 ? Promise.resolve(null) : Promise.resolve(kitOf(city))),
+      loadProps: () => (asked < 2 ? Promise.resolve(null) : Promise.resolve(lampFiles())),
+      nextFrame: () => Promise.resolve(),
+      ready: () => Promise.resolve(),
+      loadSky: () => Promise.resolve(painted().picture),
+    });
+    await settle(() => late.standing);
+    late.setTier('ultra');
+    await settle(() => late.group.getObjectByName('CityModels') !== undefined);
+    const waterLine = SKYLINE_PLACE.baseY + plan.backdropShift[1];
+    expect(foot(plain, ISLAND)).toBeCloseTo(waterLine + 0.5 * Math.cos(SKYLINE_PLACE.tiltRad), 1);
+    for (const sky of [painted0, late]) {
+      expect(Math.abs(foot(sky, ISLAND) - waterLine)).toBeLessThan(0.05);
+      const lamp = cornersOf(sky, LAMP);
+      const before = cornersOf(plain, LAMP);
+      expect(lamp.length).toBeGreaterThan(0);
+      expect(lamp).toHaveLength(before.length);
+      const moved = lamp[0].clone().sub(before[0]);
+      expect(moved.x).toBeCloseTo(0, 4);
+      expect(moved.y).toBeCloseTo(-0.5 * Math.cos(SKYLINE_PLACE.tiltRad), 4);
+      expect(moved.z).toBeCloseTo(0.5 * Math.sin(SKYLINE_PLACE.tiltRad), 4);
+    }
+    for (const sky of [plain, painted0, late]) sky.dispose();
+  });
+
   it('brightens district by district as the teeth get clean', async () => {
     const sky = await build(TORONTO, painted().picture);
     const mesh = sky.group.getObjectByName('PaintedSky') as THREE.Mesh;

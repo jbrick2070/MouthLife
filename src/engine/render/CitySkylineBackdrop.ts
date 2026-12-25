@@ -44,6 +44,8 @@ export interface SkylineRoom {
   replaces(piece: SkylinePiece): boolean;
   /** Whether a painted sky stands in for this piece besides the sky's bands (a drawn sun, moon, water line, ribbon). */
   underSky?(piece: SkylinePiece): boolean;
+  /** How far this piece comes down when the painted sky stands (drawing units; 0: not at all). */
+  lowered?(piece: SkylinePiece): number;
   /** Whether the real Earth stands in for this still piece. */
   underEarth?(piece: SkylinePiece): boolean;
   /** How far what is left of the panorama moves, to sit behind the models. */
@@ -75,6 +77,7 @@ interface MovingGroup {
   ownLight: THREE.MeshBasicMaterial | null;
   replaced: boolean;
   underSky: boolean;
+  lowered: number;
 }
 
 type ToWorld = (x: number, y: number, order: number) => [number, number, number];
@@ -111,6 +114,8 @@ const footColor = new THREE.Color();
 const topColor = new THREE.Color();
 /** The panorama leans back, so "turning" a group means turning about this, the plane's normal. */
 const PLANE_NORMAL = new THREE.Vector3(0, Math.sin(SKYLINE_PLACE.tiltRad), Math.cos(SKYLINE_PLACE.tiltRad));
+/** Up on the leaning panorama. */
+const PLANE_UP = new THREE.Vector3(0, Math.cos(SKYLINE_PLACE.tiltRad), -Math.sin(SKYLINE_PLACE.tiltRad));
 
 function emptyBucket(): Bucket {
   return { positions: [], colors: [], kept: 0, withProps: 0 };
@@ -156,6 +161,9 @@ export class CitySkylineBackdrop {
   private readonly skyMeshes: THREE.Mesh[] = [];
   private readonly under: Array<{ bucket: Bucket; by: 'sky' | 'earth'; from: number; to: number }> = [];
   private readonly underIn: Array<{ mesh: THREE.Mesh; by: 'sky' | 'earth'; from: number; to: number }> = [];
+  /** The corners that come down to the painted water, until they have. */
+  private readonly lowered: Array<{ bucket: Bucket; down: number; from: number; to: number }> = [];
+  private loweredIn: Array<{ mesh: THREE.Mesh; down: number; from: number; to: number }> = [];
 
   constructor(cartridge: WorldCartridge, private readonly room: SkylineRoom | null = null) {
     this.group.name = 'CitySkyline';
@@ -203,6 +211,8 @@ export class CitySkylineBackdrop {
         addPiece(bucket, drawn, panorama, null);
         const by = room?.underSky?.(piece) ? 'sky' : room?.underEarth?.(piece) ? 'earth' : null;
         if (by) this.under.push({ bucket, by, from, to: bucket.positions.length / 3 });
+        const down = room?.lowered?.(piece) ?? 0;
+        if (down) this.lowered.push({ bucket, down, from, to: bucket.positions.length / 3 });
       };
       if (room?.replaces(piece)) replaced.push(() => add(piece));
       // The sky's bands lie in one plane (the VR edition keeps its layers): a step between them showed as a dark line.
@@ -245,7 +255,10 @@ export class CitySkylineBackdrop {
       const ownLight = motion.kind === 'blink' ? this.makeMaterial(this.smooth[district]?.level ?? 1) : null;
       this.addMesh(groupLights[i], ownLight ?? this.smooth[district].material, node);
       this.group.add(node);
-      this.moving.push({ motion, node, rest: rests[i], district, ownLight, replaced: room?.replaces(members[0]) ?? false, underSky: room?.underSky?.(members[0]) ?? false });
+      this.moving.push({
+        motion, node, rest: rests[i], district, ownLight, replaced: room?.replaces(members[0]) ?? false, underSky: room?.underSky?.(members[0]) ?? false,
+        lowered: room?.lowered?.(members[0]) ?? 0,
+      });
     });
   }
 
@@ -280,6 +293,7 @@ export class CitySkylineBackdrop {
     if (parent === this.group) {
       this.still.push({ mesh, kept: bucket.kept, withProps: bucket.withProps });
       for (const hidden of this.under) if (hidden.bucket === bucket) this.underIn.push({ mesh, ...hidden });
+      for (const low of this.lowered) if (low.bucket === bucket) this.loweredIn.push({ mesh, ...low });
     }
     return mesh;
   }
@@ -313,6 +327,18 @@ export class CitySkylineBackdrop {
       const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
       (position.array as Float32Array).fill(0, from * 3, to * 3);
       position.needsUpdate = true;
+    }
+    if (sky) {
+      for (const { mesh, down, from, to } of this.loweredIn) {
+        const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+        for (let i = from; i < to; i++) position.setXYZ(i, position.getX(i), position.getY(i) - down * PLANE_UP.y, position.getZ(i) - down * PLANE_UP.z);
+        position.needsUpdate = true;
+      }
+      for (const m of this.moving) {
+        m.rest.addScaledVector(PLANE_UP, -m.lowered);
+        m.lowered = 0;
+      }
+      this.loweredIn = []; // once: the models can come after the sky, and this is called again
     }
     this.moving = this.moving.filter((m) => {
       const goes = (models && m.replaced) || (sky && m.underSky);

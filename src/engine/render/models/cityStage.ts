@@ -26,7 +26,7 @@ import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPla
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { loadFinaleEarth } from './finaleDriftArt';
 import { StageEarth } from './stageEarth';
-import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, StageSky } from './stageSky';
+import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
 import { warmObject } from './warm';
 
 /**
@@ -75,6 +75,12 @@ export function makesWayForSky(piece: SkylinePiece, plan: SkylineModelPlan, host
   if (piece.group === 0 && DRAWN_UNDER_SKY[hostId]?.some((box) => isPieceInside(piece, box))) return true;
   if (!plan.finaleEarthBox) return false;
   return (piece.group > 0 && (plan.finaleLeftOutGroups?.includes(piece.group) ?? false)) || isDrawnStar(piece);
+}
+
+/** How far a drawn piece comes down to the painted water, in drawing units. */
+export function loweredUnderSky(piece: SkylinePiece, hostId: string): number {
+  const low = LOWERED_UNDER_SKY[hostId];
+  return low && isPieceInside(piece, low.box) ? low.by : 0;
 }
 
 /** Whether a drawn piece goes once the real Earth stands: the flat one under Station Aurora. */
@@ -295,6 +301,7 @@ export class CityStageSkyline {
         ? {
             replaces: (piece) => makesWayOnStage(piece, plan),
             underSky: (piece) => makesWayForSky(piece, plan, cartridge.hostId),
+            lowered: (piece) => loweredUnderSky(piece, cartridge.hostId),
             underEarth: (piece) => makesWayForEarth(piece, plan),
             shift: plan.backdropShift,
           }

@@ -37,6 +37,14 @@ export const DRAWN_UNDER_SKY: Readonly<Record<string, readonly SkylineDrawingBox
 };
 
 /**
+ * What stood in the drawn water and comes down to the painted one, whose line is the drawing's foot: Toronto's island
+ * with its trees, lighthouse and lamp, which hung in the sky. Drawing units.
+ */
+export const LOWERED_UNDER_SKY: Readonly<Record<string, { readonly box: SkylineDrawingBox; readonly by: number }>> = {
+  toronto: { box: [60.7, 0.49, 69.9, 2.5], by: 0.5 },
+};
+
+/**
  * The haze the far row of buildings stands in, matched to the painted strip behind it: the strip's colour just
  * over its horizon at half light (a district not yet clean). The cartridge's own horizon colour belongs to the
  * drawing and left the row a blue or black seam against the painting.

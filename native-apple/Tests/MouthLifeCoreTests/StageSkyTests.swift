@@ -56,4 +56,24 @@ final class StageSkyTests: XCTestCase {
         XCTAssertLessThan(StageSky.gain(CitySkyline.lightLevel(cleanRatio: 0, sealed: false)), 0.6)
         XCTAssertEqual(StageSky.darker(0x80FF40, 0.5), 0x408020)
     }
+
+    /// Toronto's island, its trees, lighthouse and lamp come down together, so the island's foot meets the painted
+    /// water line; nothing else of any city moves. Web twin: tests/cityStage.test.ts.
+    func testTorontosIslandComesDownToThePaintedWater() throws {
+        for host in ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"] {
+            let art = try XCTUnwrap(CitySkyline.art(forHost: host))
+            let lowered = art.skyline.filter { StageSky.lowers($0, host: host) > 0 }
+            guard host == "toronto" else {
+                XCTAssertTrue(lowered.isEmpty, host)
+                continue
+            }
+            XCTAssertEqual(lowered.count, 7)
+            XCTAssertEqual(Set(lowered.map(\.group)), [0, 2], "the lamp goes with its lighthouse")
+            let feet = lowered.map { piece in
+                stride(from: 1, to: piece.triangles.count, by: 2).map { piece.triangles[$0] }.min()! - StageSky.lowers(piece, host: host)
+            }
+            XCTAssertEqual(try XCTUnwrap(feet.min()), 0, accuracy: 1e-9)
+            XCTAssertTrue(lowered.allSatisfy { !StageSky.covers($0, host: host) })
+        }
+    }
 }

@@ -37,6 +37,18 @@ public enum StageSky {
         return drawnUnderSky[host]?.contains { CitySkylineModels.isInside(piece, $0) } ?? false
     }
 
+    /// What stood in the drawn water and comes down to the painted one, whose line is the drawing's foot: Toronto's
+    /// island with its trees, lighthouse and lamp, which hung in the sky.
+    public static let loweredUnderSky: [String: (box: SkylineDrawingBox, by: Double)] = [
+        "toronto": (SkylineDrawingBox(60.7, 0.49, 69.9, 2.5), 0.5),
+    ]
+
+    /// How far a drawn piece comes down when the painted sky stands (drawing units).
+    public static func lowers(_ piece: SkylinePiece, host: String) -> Double {
+        guard let low = loweredUnderSky[host], CitySkylineModels.isInside(piece, low.box) else { return 0 }
+        return low.by
+    }
+
     /// The real Earth's middle under the stage: far below and a little behind the board.
     public static let earthCenter = SIMD3<Double>(32, -99, -24)
 
