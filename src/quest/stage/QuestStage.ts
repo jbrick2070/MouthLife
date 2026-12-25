@@ -121,6 +121,8 @@ export interface StageFrame {
   frameDt: number;
   /** The eye in cartridge units (the camera's world position). */
   eye: Vec3;
+  /** Where the head looks (cartridge axes). */
+  look?: Vec3;
   /** Metres per cartridge unit for the view (the table's RigFit.metresPerUnit, or the cab's). */
   metresPerUnit: number;
   /** The view being drawn: the cab uses cockpitLook's depth cue, the table tableLook's. */
@@ -999,6 +1001,7 @@ export class QuestStage {
     const mf = this.moundFrame;
     mf.grid = session.grid;
     mf.eye = frame.eye;
+    mf.look = frame.look;
     mf.metresPerUnit = frame.metresPerUnit;
     mf.inCab = cab;
     mf.bite = frame.bite ?? 0;
