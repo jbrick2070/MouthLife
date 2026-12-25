@@ -115,10 +115,12 @@ export const QUEST_PEARL_GLSL = /* glsl */ `
     float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     // Warm at the foot, cool and clear at the tip.
     vec3 col = tint * mix(vec3(0.98, 0.83, 0.66), vec3(0.98, 1.02, 1.10), smoothstep(0.1, 0.75, up));
-    col *= mix(skyTop, skyLow, 0.45) * 0.40 + vec3(0.30) + vec3(0.72, 0.69, 0.64) * lit;
-    // Wet polish: the sky along the edges, a broad sheen and one soft round light.
+    // The sky colours the shade and never lifts it: as much plain light goes as the sky brings.
+    vec3 sky = mix(skyLow, skyTop, clamp(0.55 + 0.45 * n.y, 0.0, 1.0)) * 0.45;
+    col *= sky + vec3(0.31 - min(0.22, dot(sky, vec3(0.2126, 0.7152, 0.0722)))) + vec3(0.72, 0.69, 0.64) * lit;
+    // Wet polish: the sky in place of the enamel along the edges, a broad sheen and one soft round light.
     float shine = max(0.0, dot(r, key));
-    col += mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)) * rim * 0.75;
+    col = mix(col, mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)), rim * 0.55);
     return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.80, 1.0, shine) * 0.34 + pow(shine, 10.0) * 0.14);
   }
 `;

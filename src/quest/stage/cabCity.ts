@@ -9,6 +9,8 @@ import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
 import type { SharedRideKit } from '../finale/rideKit';
 import { NOISE } from '../finale/rideShaders';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
+import { skyMirrorUniforms } from './paintedSky';
+import { CITY_SKY_LIGHT } from './skyLook';
 
 /** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees), optional authored district. */
 export type CabCitySpot = readonly [model: string, x: number, z: number, size: number, turn?: number, district?: number];
@@ -134,6 +136,9 @@ const FRAG = /* glsl */ `
   uniform sampler2D uPicture;
   uniform vec3 uHaze;
   uniform vec3 uSky;
+  uniform vec3 uPaintedHaze;
+  uniform vec3 uPaintedSky;
+  uniform float uQuestMirrorOn;
   uniform vec3 uEye;
   varying vec3 vNor;
   varying vec2 vUv;
@@ -164,9 +169,9 @@ const FRAG = /* glsl */ `
     col = mix(col, win, glow * min(1.0, 0.12 + 0.88 * awake * on));
     // The moon catches the glass as the head turns.
     col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, normalize(v + moon))), 42.0) * (0.06 + 0.24 * glow);
-    col += uSky * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.16;
+    col += mix(uSky, uPaintedSky, uQuestMirrorOn) * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.16;
     // The far rows and the feet sit back in the city's haze.
-    col = mix(col, uHaze, clamp((-vP.z - 12.0) * 0.008, 0.0, 0.28) + 0.24 * exp(-max(0.0, vP.y) * 0.16));
+    col = mix(col, mix(uHaze, uPaintedHaze, uQuestMirrorOn), clamp((-vP.z - 12.0) * 0.008, 0.0, 0.28) + 0.24 * exp(-max(0.0, vP.y) * 0.16));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -296,6 +301,8 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   }
 
   const eye = new THREE.Vector3();
+  // The far rows and the feet fade into the painted sky's own horizon once it is up.
+  const light = CITY_SKY_LIGHT[cartridge.hostId];
   const material = new THREE.ShaderMaterial({
     name: 'quest-cab-city',
     vertexShader: VERT,
@@ -306,6 +313,9 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
       uEye: { value: eye },
       uHaze: { value: new THREE.Color(cartridge.palette.skyHorizonHex) },
       uSky: { value: new THREE.Color(cartridge.palette.skyHorizonHex) },
+      uPaintedHaze: { value: new THREE.Color(light?.horizon ?? cartridge.palette.skyHorizonHex) },
+      uPaintedSky: { value: new THREE.Color(light?.up ?? cartridge.palette.skyHorizonHex) },
+      uQuestMirrorOn: skyMirrorUniforms.uQuestMirrorOn,
     },
   });
 

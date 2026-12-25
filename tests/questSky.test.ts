@@ -7,9 +7,11 @@ import { orbitalBiofilmDomeCartridge } from '../src/worlds/orbitalBiofilmDomeCar
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
 import { pulpRescueCartridge } from '../src/worlds/pulpRescueCartridge';
 import { FUTURE_CITY } from '../src/quest/testCity';
+import { paintedSkyUrls } from '../src/quest/stage/paintedSky';
 import { buildCabSky, CAB_SKY_RADIUS, CAB_STAR_COUNT, SKY_ATLAS, skyArtItems } from '../src/quest/stage/cabSky';
 import {
   bearingDirection,
+  CITY_SKY_LIGHT,
   CITY_SKY_TIME,
   FEATURE_STARS,
   horizonGlow,
@@ -42,6 +44,20 @@ function oldDome(elevationDeg: number): number {
 const MID_HUE = { min: 182, max: 202 };
 
 describe('cab sky colours (skyLook.ts)', () => {
+  it('a painted sky lends every city its own light: no two alike, and each has its pictures', () => {
+    const cities = Object.keys(CITY_SKY_TIME);
+    expect(Object.keys(CITY_SKY_LIGHT).sort()).toEqual([...cities].sort());
+    const apart = (a: number, b: number) => [16, 8, 0].reduce((t, s) => t + Math.abs(((a >> s) & 255) - ((b >> s) & 255)), 0);
+    for (const c of cities) {
+      expect(paintedSkyUrls(c), c).not.toBeNull();
+      for (const d of cities) {
+        if (c >= d) continue;
+        expect(apart(CITY_SKY_LIGHT[c].up, CITY_SKY_LIGHT[d].up), `${c} and ${d}, 30 degrees up`).toBeGreaterThanOrEqual(40);
+        expect(apart(CITY_SKY_LIGHT[c].horizon, CITY_SKY_LIGHT[d].horizon), `${c} and ${d}, the horizon`).toBeGreaterThanOrEqual(40);
+      }
+    }
+  });
+
   it('gives every city a horizon glow brighter than the middle and the zenith, in its own colour', () => {
     const glows = CITIES.map((c) => horizonGlow(c.palette.skyHorizonHex));
     for (const [i, c] of CITIES.entries()) {

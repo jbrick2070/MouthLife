@@ -15,7 +15,9 @@ import { buildAlleyWalls, sampleTerrainHeight } from '../../engine/physics/Colli
 import type { AABB2D, WorldCartridge } from '../../engine/types';
 import { decodeRideKit, type RideModel } from '../finale/rideKit';
 import teethUrl from '../assets/mouth/teeth.mlk?url';
+import { skyMirrorUniforms } from './paintedSky';
 import type { PropMesh } from './propAssets';
+import { CITY_SKY_LIGHT } from './skyLook';
 import { QUEST_CROWN_GREEN, QUEST_PEARL_GLSL } from './streetShader';
 
 export const TOOTH_MODELS = ['tooth_incisor', 'tooth_canine', 'tooth_premolar', 'tooth_molar'] as const;
@@ -285,6 +287,9 @@ const ARCH_FRAG = /* glsl */ `
   ${NECK_GLSL}
   uniform vec3 uSky;
   uniform vec3 uHorizon;
+  uniform vec3 uPaintedSky;
+  uniform vec3 uPaintedHorizon;
+  uniform float uQuestMirrorOn;
   uniform float uFar;
   ${QUEST_PEARL_GLSL}
   varying vec3 vPos;
@@ -298,9 +303,12 @@ const ARCH_FRAG = /* glsl */ `
     vec3 toEye = cameraPosition - vPos;
     float away = length(toEye);
     vec3 v = toEye / away;
+    // The city's painted sky, once it is up, lights the mouth in place of the plain one.
+    vec3 sky = mix(uSky, uPaintedSky, uQuestMirrorOn);
+    vec3 horizon = mix(uHorizon, uPaintedHorizon, uQuestMirrorOn);
     vec3 col;
     if (vTint.g > 0.5) {
-      col = questPearl(n, v, vTint, vUp, uSky, uHorizon);
+      col = questPearl(n, v, vTint, vUp, sky, horizon);
     } else {
       // Gum: coral, wet, lit from inside where it is thin.
       vec3 key = normalize(vec3(0.36, 0.86, 0.35));
@@ -308,9 +316,9 @@ const ARCH_FRAG = /* glsl */ `
       float lit = max(0.0, dot(n, key) * 0.6 + 0.4);
       float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
       float shine = max(0.0, dot(r, key));
-      col = vTint * (mix(uSky, uHorizon, 0.45) * 0.30 + vec3(0.22) + vec3(0.52, 0.50, 0.46) * lit);
+      col = vTint * (mix(sky, horizon, 0.45) * 0.30 + vec3(0.22) + vec3(0.52, 0.50, 0.46) * lit);
       col += vec3(0.30, 0.06, 0.07) * (rim + 0.25 * lit);
-      col += mix(uHorizon, uSky, smoothstep(-0.2, 0.6, r.y)) * rim * 0.6;
+      col += mix(horizon, sky, smoothstep(-0.2, 0.6, r.y)) * rim * 0.6;
       col += vec3(1.0, 0.95, 0.93) * (smoothstep(0.78, 1.0, shine) * 0.20 + pow(shine, 10.0) * 0.12);
       // Deeper and redder round each neck, where the tooth keeps the light out, so every tooth stands in the gum.
       float along = (fract(vNeck.x / NECK_APART + 0.5) - 0.5) * NECK_APART;
@@ -318,7 +326,7 @@ const ARCH_FRAG = /* glsl */ `
     }
     // G3: multiply the baked shade AFTER vTint.g > 0.5 so dark teeth never turn into gum.
     col *= vContact;
-    col = mix(col, uHorizon, 1.0 - exp(-away * uFar));
+    col = mix(col, horizon, 1.0 - exp(-away * uFar));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -365,6 +373,7 @@ export function buildMouthArch(c: WorldCartridge, kit: MouthKit): MouthArch {
   const farGeos = names.map((n) => plainGeometry(kit.get(n)!.far));
   const nearGeos = names.map((n) => plainGeometry(kit.get(n)!.near));
   const geos = [...farGeos, ...nearGeos];
+  const light = CITY_SKY_LIGHT[c.hostId];
   const material = new THREE.ShaderMaterial({
     name: 'quest-mouth-arch',
     vertexShader: ARCH_VERT,
@@ -372,6 +381,9 @@ export function buildMouthArch(c: WorldCartridge, kit: MouthKit): MouthArch {
     uniforms: {
       uSky: { value: new THREE.Color(c.palette.skyTopHex) },
       uHorizon: { value: new THREE.Color(c.palette.skyHorizonHex) },
+      uPaintedSky: { value: new THREE.Color(light?.up ?? c.palette.skyTopHex) },
+      uPaintedHorizon: { value: new THREE.Color(light?.horizon ?? c.palette.skyHorizonHex) },
+      uQuestMirrorOn: skyMirrorUniforms.uQuestMirrorOn,
       uFar: { value: 0.004 },
     },
   });

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
 import { decodeRideKit } from '../src/quest/finale/rideKit';
 import { ARCH, ARCH_CLOSE, ARCH_SHADE_FLOOR, archPieces, boardRect, buildMouthArch, buildWallTeeth, checkMouthKit, enamelTint, plainGeometry, toothAt, TOOTH_MODELS, wallTeeth } from '../src/quest/stage/mouthModels';
+import { skyMirrorUniforms } from '../src/quest/stage/paintedSky';
+import { CITY_SKY_LIGHT } from '../src/quest/stage/skyLook';
 import { OralSurfaceGrid } from '../src/engine/surface/OralSurfaceGrid';
 import { QUEST_CROWN_BELOW, QUEST_CROWN_GREEN } from '../src/quest/stage/streetShader';
 import { crescentSulcusCartridge } from '../src/worlds/crescentSulcusCartridge';
@@ -183,6 +186,17 @@ describe('the 3D teeth and gums', () => {
     expect(closeOnes().length).toBeGreaterThan(0);
     arch.update(away, 11);
     expect(closeOnes()).toEqual([]);
+    arch.dispose();
+  });
+
+  it.each(CITIES.map((c) => [c.id, c] as const))('%s: teeth and gums are lit by the city’s own painted sky, on the dial it comes up on', (_id, c) => {
+    const arch = buildMouthArch(c, kit);
+    const u = (arch.mesh.material as unknown as THREE.ShaderMaterial).uniforms;
+    expect((u.uPaintedHorizon.value as THREE.Color).getHex()).toBe(CITY_SKY_LIGHT[c.hostId].horizon);
+    expect((u.uPaintedSky.value as THREE.Color).getHex()).toBe(CITY_SKY_LIGHT[c.hostId].up);
+    expect(u.uQuestMirrorOn).toBe(skyMirrorUniforms.uQuestMirrorOn);
+    // Before that sky has loaded, the plain one's colours.
+    expect((u.uHorizon.value as THREE.Color).getHex()).toBe(c.palette.skyHorizonHex);
     arch.dispose();
   });
 
