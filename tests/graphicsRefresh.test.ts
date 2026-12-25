@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { UPGRADE_CATALOG } from '../src/config/upgrades';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
+import { buildCartridgeStageGroup } from '../src/engine/render/CartridgeMeshBuilder';
 import { STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type ToothModelName, type ToothModels } from '../src/engine/render/models/mouthTeeth';
 import { HOST_CITIES } from '../src/config/hostsAndHistory';
 // @ts-expect-error a plain script without types
@@ -36,6 +37,22 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
       expect(rim.length).toBeGreaterThan(10);
       expect(places.length).toBeGreaterThan(rim.length);
       for (const p of rim) expect(c.playableMaskBoxes.some((b) => p.x > b.minX && p.x < b.maxX && p.z > b.minZ && p.z < b.maxZ), c.id).toBe(false);
+    }
+  });
+
+  it('no tooth of the arch is sunk in its gum to a half-moon', () => {
+    for (const c of Object.values(PLAYABLE_CARTRIDGES)) {
+      const stage = buildCartridgeStageGroup(c, new THREE.MeshBasicMaterial() as unknown as THREE.ShaderMaterial);
+      const gum = stage.group.children.find((o) => (o as THREE.Mesh).material === stage.gingivaMaterials[0]) as THREE.Mesh;
+      const at = gum.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (const p of stageCrownPlaces(c).filter((place) => place.encodedQuad === STAGE_RIM_FLAG)) {
+        let ground = -Infinity;
+        for (let i = 0; i < at.count; i++) {
+          if (Math.abs(at.getX(i) - p.x) < 0.6 && Math.abs(at.getZ(i) - p.z) < 0.6) ground = Math.max(ground, at.getY(i));
+        }
+        expect(p.y + p.halfH - ground, `${c.id} at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBeGreaterThan(0.4);
+      }
+      stage.dispose();
     }
   });
 
