@@ -158,10 +158,12 @@ describe('the gloves in the cab', () => {
     return null;
   };
 
-  it('close round the stick and the lever, with the knob and the bar inside the hand', () => {
+  it.each([['right', false], ['left', true]] as const)('close round the stick and the lever, with the knob and the bar inside the hand: a %s-handed player', (_who, left) => {
+    c.setHanded(left);
     c.update(1, { x: 0.6, y: -0.8 }, true);
     c.updateGloves(inCab({ snapped: true }), inCab({ snapped: true }));
-    expect([poseOf(c.gloveDrive, 1), poseOf(c.gloveTool, -1)]).toEqual(['grip', 'grip']);
+    // Left-handed, the right hand drives and the left one scrubs.
+    expect([poseOf(c.gloveDrive, left ? -1 : 1), poseOf(c.gloveTool, left ? 1 : -1)]).toEqual(['grip', 'grip']);
     for (const [hand, control, heart] of [[c.gloveDrive, c.stick, new THREE.Vector3(0, 0.113, -0.007)], [c.gloveTool, c.lever, new THREE.Vector3(0, 0.117, 0)]] as const) {
       control.updateMatrix();
       hand.updateMatrix();
@@ -171,6 +173,9 @@ describe('the gloves in the cab', () => {
       expect(inHand.z).toBeLessThan(-0.018);
       expect(inHand.y).toBeGreaterThan(-0.02);
       expect(inHand.y).toBeLessThan(0.005);
+      // The arm comes from the player in the middle, not from the sill beside the control.
+      const arm = new THREE.Vector3(0, 0, 1).applyQuaternion(hand.quaternion).sub(new THREE.Vector3(0, 0, 1).applyQuaternion(control.quaternion));
+      expect(arm.x * Math.sign(control.position.x)).toBeLessThan(-0.1);
     }
   });
 
