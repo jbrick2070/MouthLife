@@ -11,8 +11,8 @@
 //   off at the table.
 // - Sparks and motes: in the cab they are small, round, soft discs that face the eye (in place of
 //   faceted icosahedra) and fade out within about a metre of it.
-// - The brush: bundles of bristles (cabBristles.ts), on the one pose the cab's brush head has too
-//   (brushPose.ts).
+// - The brush: bundles of bristles (cabBristles.ts) and a soft crescent while scrubbing (sweepArc.ts), on
+//   the one pose the cab's brush head has too (brushPose.ts).
 // - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it): the brush has
 //   one of its own there, and the creatures' contact shadows fade with them near the eye.
 // - Colonies: a glowing ring about two metres across on the ground round each colony still to restore.
@@ -26,6 +26,13 @@ import { pickColonyBeaconTint } from '../../engine/render/landmarkContrast';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
+import {
+  BRUSH_BASE_ARC_RAD,
+  BRUSH_BASS_ARC_RAD,
+  BRUSH_HYDROSONIC_ARC_RAD,
+  BRUSH_HYDROSONIC_RADIUS_MULT,
+  BRUSH_OVERDRIVE_RADIUS_MULT,
+} from '../../config/gameConfig';
 import { zoneIndexAt } from '../../ui/hudHelpers';
 import { ColonySectorSampler } from '../colonySectors';
 import {
@@ -42,6 +49,7 @@ import {
 import { occurrences, patchShaderSource } from './streetShader';
 import { BRUSH, type BrushPose, type Ground } from './brushPose';
 import { bristleBundle, BRISTLE_FIBRE_PATCH, BRISTLE_GLOW, BRISTLE_LOOK_PATCH, CAB_TUFT_Y, paintTufts, placeTufts, tipColor } from './cabBristles';
+import { SweepArc } from './sweepArc';
 
 /**
  * The brush's soft shadow on the enamel (cartridge units): two spots side by side under the wide head, `side`
@@ -522,8 +530,12 @@ export class CabCloseUp {
   private readonly cabTuftGeo: THREE.BufferGeometry;
   /** The bristles' colours in the cab: the plaque on their tips, and 1 in the cab (cabBristles.ts). */
   private readonly bristleLook: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** The crescent on the street while scrubbing, and what the table's fan is drawn with. */
+  readonly sweep = new SweepArc();
+  private readonly tableFan: { geometry: THREE.BufferGeometry; material: THREE.Material | THREE.Material[] } | null;
   /** The brush's pose this frame (null when the caller gives none: then the bristles stay where HYDRA-1 has them). */
   private brush: BrushPose | null = null;
+  private lastSec = 0;
   private readonly brushShadow = [new THREE.Vector3(), new THREE.Vector3()] as const;
   private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
   private readonly tuftLoads: [number, number, number] = [0, 0, 0];
@@ -588,6 +600,9 @@ export class CabCloseUp {
       transparent: true,
       depthWrite: false,
     });
+    this.tableFan = fx.bristleArcMesh ? { geometry: fx.bristleArcMesh.geometry, material: fx.bristleArcMesh.material } : null;
+    // A flat fan shows one side only: drawn once, not twice, it looks the same and needs one program less.
+    if (this.tableFan) (this.tableFan.material as THREE.MeshBasicMaterial).forceSinglePass = true;
     // G4.2: aTipWeight = 0 at the root, 1 at the tip (cabBristles.ts), plus per-instance aTuftLoad.
     this.cabTuftGeo = bristleBundle();
     this.tuftLoadAttr = new THREE.InstancedBufferAttribute(new Float32Array(21), 1);
@@ -767,6 +782,12 @@ export class CabCloseUp {
     ];
   }
 
+  /** The sweep in the view not drawn now, for the same prewarm (a plain mesh: it is no instanced batch). */
+  get otherFan(): THREE.Mesh[] {
+    if (!this.tableFan) return [];
+    return [this.cab ? new THREE.Mesh(this.tableFan.geometry, this.tableFan.material) : new THREE.Mesh(this.sweep.geometry, this.sweep.material)];
+  }
+
   /** Swaps the cab's looks in or the table's back (exactly the batches' own geometry and materials). */
   setCab(cab: boolean): void {
     this.cab = cab;
@@ -782,6 +803,14 @@ export class CabCloseUp {
     tuft.uEmissive.value = cab ? BRISTLE_GLOW : 0;
     this.bristleLook.value.w = cab ? 1 : 0;
     paintTufts(fx.bristleTuftInst, cab, this.color);
+    const fan = fx.bristleArcMesh;
+    if (fan && this.tableFan) {
+      fan.geometry = cab ? this.sweep.geometry : this.tableFan.geometry;
+      fan.material = cab ? this.sweep.material : this.tableFan.material;
+      fan.visible = true;
+      fan.matrixAutoUpdate = !cab;
+      this.sweep.hide();
+    }
     this.brush = null;
     if (!cab) {
       this.rings.visible = false;
@@ -905,15 +934,20 @@ export class CabCloseUp {
       probe.position.set(-BRUSH.reach, 0, 0).applyQuaternion(brush.turn).add(brush.foot);
     }
     placeTufts(tufts, brush, f.reducedMotion ? 0 : f.nowSec, scrubbing, f.reducedMotion, this.placer);
-    if (this.fx.bristleArcMesh) {
-      const arc = this.fx.bristleArcMesh;
-      const baseZ = Math.abs(arc.scale.z) > 1e-4 ? arc.scale.z : 1;
-      if (scrubbing && !f.reducedMotion) {
-        // Strip EntityBatchRenderer's fast 36 rad/s ±8% wobble down to a smooth 14 rad/s ±3% pulse.
-        const rawPulse = 1.08 + Math.sin(f.nowSec * 36) * 0.08;
-        const calmPulse = 1.04 + Math.sin(f.nowSec * 14) * 0.03;
-        arc.scale.z = (baseZ / rawPulse) * calmPulse;
-      }
+    const fan = this.fx.bristleArcMesh;
+    const dt = Math.max(0, Math.min(0.1, f.nowSec - this.lastSec));
+    this.lastSec = f.nowSec;
+    if (fan) {
+      if (brush && fan.parent) {
+        // As far and as wide as the sim's own brush cleans (WorldSession).
+        const s = f.session;
+        const reach = (s.hasHydroSonicUpgrade ? BRUSH_HYDROSONIC_RADIUS_MULT : 1) * (s.overdriveActive ? BRUSH_OVERDRIVE_RADIUS_MULT : 1);
+        const arc = s.hasBassUpgrade ? BRUSH_BASS_ARC_RAD : s.hasHydroSonicUpgrade ? BRUSH_HYDROSONIC_ARC_RAD : BRUSH_BASE_ARC_RAD;
+        this.sweep.lay(fan, brush, f.street ?? f.terrainY, scrubbing, reach, arc / 2, dt);
+        // Its points are places on the street itself, not in HYDRA-1's frame.
+        fan.parent.updateMatrix();
+        fan.matrix.copy(fan.parent.matrix).invert();
+      } else fan.visible = false;
     }
     // EntityBatchRenderer's 3 expanding hover-wake rings cycle at 3.3 Hz idle / 5.7 Hz scrubbing
     // beneath the cab floor and flash across the bottom windshield corners (exceeds XAUR < 3 Hz).
@@ -1219,6 +1253,7 @@ export class CabCloseUp {
     this.cabParticleGeo.dispose();
     this.cabParticleMat.dispose();
     this.cabTuftGeo.dispose();
+    this.sweep.dispose();
     this.rings.geometry.dispose();
     this.ringMat.dispose();
     this.rings.dispose();

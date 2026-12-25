@@ -8,7 +8,7 @@
 // table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, DISCLOSE_DURATION_SEC, DISTRICT_SEAL_CLEAN_RATIO, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
+import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD, BRUSH_HYDROSONIC_RADIUS_MULT, BRUSH_OVERDRIVE_RADIUS_MULT, CELL_SIZE, DISCLOSE_DURATION_SEC, DISTRICT_SEAL_CLEAN_RATIO, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
 import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage } from '../config/brushCoach';
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
@@ -225,6 +225,7 @@ import { QuestStage, type MountedCity, type StageFrame } from './stage/QuestStag
 import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
+import { onStreet, SWEEP } from './stage/sweepArc';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { skyColourAt, skyTimeFor } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
@@ -490,9 +491,9 @@ export interface QuestTestHook {
   /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units) and size. */
   liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
   /**
-   * G1 fix: the bristles' sweep fan (the translucent field round the tufts) as world points across its
-   * surface, at its widest while scrubbing (SWEEP_FAN_REACH): the base brush's, or with `widest` the
-   * Bass upgrade's arc and overdrive as well, for clearance checks.
+   * G1 fix: the brush's sweep (in the cab the arc on the street, at the table the fan) as world points
+   * across its surface: the base brush's, or with `widest` as far as every upgrade and overdrive take it,
+   * for clearance checks.
    */
   bristleFieldPoints(fan?: 'base' | 'widest'): Vec3[];
   /** G1 fix: each binnacle strut's axis ends (world) and its rod's radius (cartridge units). */
@@ -3534,7 +3535,7 @@ function startPrewarm(fresh = true): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     // Home's globe and sky too.
-    warmups: () => ({ objects: [...stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), new THREE.Mesh(homeEarth().geometry, homeEarth().material), ...placeSkyStandIns()], dispose: () => undefined }),
+    warmups: () => ({ objects: [...stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), ...stage.closeUp.otherFan, new THREE.Mesh(homeEarth().geometry, homeEarth().material), ...placeSkyStandIns()], dispose: () => undefined }),
     textures: () => [
       ...dash.canvasTextures,
       ...captionStrip.canvasTextures,
@@ -6885,6 +6886,18 @@ if (TEST_HOOKS) {
       return binnacleStruts(DASH_SHELF).map(({ from, to }) => ({ from: v3(cabFrame.localToWorld(from.clone())), to: v3(cabFrame.localToWorld(to.clone())), radius: STRUT_RADIUS * scale }));
     },
     bristleFieldPoints(fan: 'base' | 'widest' = 'base') {
+      const city = stage.city;
+      if (stage.closeUp.inCab && city) {
+        const reach = fan === 'widest' ? BRUSH_HYDROSONIC_RADIUS_MULT * BRUSH_OVERDRIVE_RADIUS_MULT : 1;
+        const half = (fan === 'widest' ? BRUSH_BASS_ARC_RAD : BRUSH_BASE_ARC_RAD) / 2;
+        const at = new THREE.Vector3();
+        const out: Vec3[] = [];
+        for (let i = 0; i <= 10; i++) {
+          const r = (SWEEP.inner + ((SWEEP.outer - SWEEP.inner) * i) / 10) * reach;
+          for (let j = 0; j <= 24; j++) out.push(v3(onStreet(stage.brush, city.drawnGround, r, ((j / 24) * 2 - 1) * half, at)));
+        }
+        return out;
+      }
       const arc = (stage.entities as unknown as { bristleArcMesh: THREE.Mesh }).bristleArcMesh;
       arc.updateWorldMatrix(true, false);
       const parent = arc.parent ? arc.parent.matrixWorld : new THREE.Matrix4();
