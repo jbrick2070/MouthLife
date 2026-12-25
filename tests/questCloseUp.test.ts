@@ -110,13 +110,14 @@ describe('the close-up pass on an entity batch', () => {
     expect(i.particleInst.geometry).not.toBe(table.pg);
     expect(i.particleInst.material).not.toBe(table.pm);
     expect(i.bristleTuftInst.geometry).not.toBe(table.tg);
-    // The cab's tuft is taller for its width than the flat game's.
+    // The cab's tuft is a whole bundle and still taller for its width than the flat game's one peg (its
+    // seven bristles are measured one by one in questBristles.test.ts).
     const box = (g: THREE.BufferGeometry) => (g.computeBoundingBox(), g.boundingBox!);
     const aspect = (g: THREE.BufferGeometry) => {
       const b = box(g);
       return (b.max.y - b.min.y) / (b.max.x - b.min.x);
     };
-    expect(aspect(i.bristleTuftInst.geometry)).toBeGreaterThan(aspect(table.tg) * 1.4);
+    expect(aspect(i.bristleTuftInst.geometry)).toBeGreaterThan(aspect(table.tg) * 1.1);
     pass.setCab(false);
     expect(i.particleInst.geometry).toBe(table.pg);
     expect(i.particleInst.material).toBe(table.pm);

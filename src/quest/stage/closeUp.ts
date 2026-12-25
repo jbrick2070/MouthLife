@@ -11,9 +11,10 @@
 //   off at the table.
 // - Sparks and motes: in the cab they are small, round, soft discs that face the eye (in place of
 //   faceted icosahedra) and fade out within about a metre of it.
-// - Bristles: taller, slimmer tufts, so they read as tufts from the seat, not stubs.
-// - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it), and the
-//   creatures' contact shadows fade with them near the eye.
+// - The brush: bundles of bristles (cabBristles.ts), on the one pose the cab's brush head has too
+//   (brushPose.ts).
+// - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it): the brush has
+//   one of its own there, and the creatures' contact shadows fade with them near the eye.
 // - Colonies: a glowing ring about two metres across on the ground round each colony still to restore.
 // - Aurora's slime domes: a greenhouse-size translucent shell over each dome, which opens where the sim
 //   has cleared the dome's armour (it reads the plaque grid's armour channel, so a floss cut opens it
@@ -34,12 +35,22 @@ import {
   TUFT_BUZZ_HZ,
   TUFT_FLEX_LIMIT,
   TUFT_LOAD_FLEX,
-  TUFT_LOCAL_OFFSETS,
   TUFT_SPLAY_SCALE,
   tuftGroupOf,
   tuftLocalOffset,
 } from '../scrubFeel';
 import { occurrences, patchShaderSource } from './streetShader';
+import { BRUSH, type BrushPose, type Ground } from './brushPose';
+import { bristleBundle, BRISTLE_FIBRE_PATCH, BRISTLE_GLOW, BRISTLE_LOOK_PATCH, CAB_TUFT_Y, paintTufts, placeTufts, tipColor } from './cabBristles';
+
+/**
+ * The brush's soft shadow on the enamel (cartridge units): two spots side by side under the wide head, `side`
+ * from its middle. The enamel moves every spot (0.1, 0.24) away from the light, for creatures a metre across;
+ * most of that is taken back here, so it lies at the bristles' feet.
+ */
+const BRUSH_SHADOW = { x: -0.06, z: -0.17, side: 0.15, radius: 0.4, strength: 0.58 } as const;
+/** The enamel's shader has room for this many spots. */
+const MAX_SPOTS = 16;
 
 /** World entities fade out within this flat distance of the eye (metres): gone at `hidden`, whole at `full`. */
 export const CAB_NEAR_FADE_M = { hidden: 1.15, full: 1.6 } as const;
@@ -130,9 +141,6 @@ export const NEAR_FADE_WHOLE_PATCH = [
     if (questNearFade(vQuestCentre) <= questDither()) discard;`,
   },
 ] as const;
-
-/** Cab tuft geometry Y extents (root fixed at top +0.15, tip at bottom -0.31). */
-export const CAB_TUFT_Y = { root: 0.15, tip: -0.31, height: 0.46 } as const;
 
 /**
  * G4.2: vertex shader patch for HYDRA-1's bristle tufts (applied once before prewarm).
@@ -471,6 +479,9 @@ export interface CloseUpFrame {
   bite?: number;
   /** Active Floss Zip crossing gate mouth to illuminate with a tall teal beacon in the existing column batch. */
   gateBeacon?: { readonly x: number; readonly z: number } | null;
+  /** The brush's pose this frame, and the street it stands on as it is drawn (brushPose.ts). */
+  brush?: BrushPose | null;
+  street?: Ground;
 }
 
 export class CabCloseUp {
@@ -508,12 +519,14 @@ export class CabCloseUp {
   private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
   private readonly cabParticleGeo: THREE.PlaneGeometry;
   private readonly cabParticleMat: THREE.ShaderMaterial;
-  private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly cabTuftGeo: THREE.BufferGeometry;
+  /** The bristles' colours in the cab: the plaque on their tips, and 1 in the cab (cabBristles.ts). */
+  private readonly bristleLook: THREE.IUniform<THREE.Vector4> = { value: new THREE.Vector4(0, 0, 0, 0) };
+  /** The brush's pose this frame (null when the caller gives none: then the bristles stay where HYDRA-1 has them). */
+  private brush: BrushPose | null = null;
+  private readonly brushShadow = [new THREE.Vector3(), new THREE.Vector3()] as const;
   private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
   private readonly tuftLoads: [number, number, number] = [0, 0, 0];
-  private tuftTintDirty = false;
-  private readonly tuftBaseColor = new THREE.Color();
-  private readonly tuftLoadedColor = new THREE.Color();
   private readonly ringMat: THREE.ShaderMaterial;
   private readonly domeMat: THREE.ShaderMaterial;
   private readonly domeFade: THREE.InstancedBufferAttribute;
@@ -575,16 +588,8 @@ export class CabCloseUp {
       transparent: true,
       depthWrite: false,
     });
-    // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
-    this.cabTuftGeo = new THREE.CylinderGeometry(0.024, 0.04, CAB_TUFT_Y.height, 6, 1);
-    this.cabTuftGeo.translate(0, -0.08, 0);
-    // G4.2: aTipWeight = 0 at root (y = +0.15), 1 at tip (y = -0.31), plus per-instance aTuftLoad.
-    const cabPos = this.cabTuftGeo.getAttribute('position');
-    const tipWeights = new Float32Array(cabPos.count);
-    for (let i = 0; i < cabPos.count; i++) {
-      tipWeights[i] = Math.max(0, Math.min(1, (CAB_TUFT_Y.root - cabPos.getY(i)) / CAB_TUFT_Y.height));
-    }
-    this.cabTuftGeo.setAttribute('aTipWeight', new THREE.BufferAttribute(tipWeights, 1));
+    // G4.2: aTipWeight = 0 at the root, 1 at the tip (cabBristles.ts), plus per-instance aTuftLoad.
+    this.cabTuftGeo = bristleBundle();
     this.tuftLoadAttr = new THREE.InstancedBufferAttribute(new Float32Array(21), 1);
     this.tuftLoadAttr.setUsage(THREE.DynamicDrawUsage);
     this.cabTuftGeo.setAttribute('aTuftLoad', this.tuftLoadAttr);
@@ -593,11 +598,14 @@ export class CabCloseUp {
     if (tablePos && !this.table.tuftGeo.getAttribute('aTipWeight')) {
       this.table.tuftGeo.setAttribute('aTipWeight', new THREE.BufferAttribute(new Float32Array(tablePos.count), 1));
       this.table.tuftGeo.setAttribute('aTuftLoad', new THREE.InstancedBufferAttribute(new Float32Array(21), 1));
+      this.table.tuftGeo.setAttribute('aStrand', new THREE.BufferAttribute(new Float32Array(tablePos.count * 2), 2));
     }
     const tuftMat = fx.bristleTuftInst.material as THREE.ShaderMaterial;
     if (!tuftMat.vertexShader.includes('uTuftFeedback')) {
-      tuftMat.vertexShader = patchShaderSource(tuftMat.vertexShader, TUFT_FEEDBACK_VERT_PATCH);
+      tuftMat.vertexShader = patchShaderSource(patchShaderSource(tuftMat.vertexShader, TUFT_FEEDBACK_VERT_PATCH), BRISTLE_LOOK_PATCH);
+      tuftMat.fragmentShader = patchShaderSource(tuftMat.fragmentShader, BRISTLE_FIBRE_PATCH);
       tuftMat.uniforms.uTuftFeedback = this.tuftFeedback;
+      tuftMat.uniforms.uBristleLook = this.bristleLook;
       tuftMat.needsUpdate = true;
     }
 
@@ -767,6 +775,14 @@ export class CabCloseUp {
     fx.particleInst.geometry = cab ? this.cabParticleGeo : this.table.particleGeo;
     fx.particleInst.material = cab ? this.cabParticleMat : this.table.particleMat;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
+    // The bristles in colours as written (the shared shader shows them as linear light: dark and over-vivid),
+    // and with nylon's own glow.
+    const tuft = (fx.bristleTuftInst.material as THREE.ShaderMaterial).uniforms;
+    tuft.uAsWritten.value = cab ? 1 : 0;
+    tuft.uEmissive.value = cab ? BRISTLE_GLOW : 0;
+    this.bristleLook.value.w = cab ? 1 : 0;
+    paintTufts(fx.bristleTuftInst, cab, this.color);
+    this.brush = null;
     if (!cab) {
       this.rings.visible = false;
       this.columns.visible = false;
@@ -790,13 +806,6 @@ export class CabCloseUp {
     this.tuftFeedback.value.set(0, 0, 0, 0);
     for (let i = 0; i < 21; i++) this.tuftLoadAttr.setX(i, 0);
     this.tuftLoadAttr.needsUpdate = true;
-    if (this.tuftTintDirty) {
-      for (let i = 0; i < 21; i++) {
-        this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa));
-      }
-      if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
-      this.tuftTintDirty = false;
-    }
   }
 
   /** G4.2: last sampled lateral tuft-group loads [left, middle, right] in [0..1]. */
@@ -805,8 +814,8 @@ export class CabCloseUp {
   }
 
   /** Internal refs for standalone test helper `readTuftPoseWorld` (tree-shaken from shipping build). */
-  get tuftInternals(): { inst: THREE.InstancedMesh; loads: THREE.InstancedBufferAttribute; feedback: THREE.Vector4 } {
-    return { inst: this.fx.bristleTuftInst, loads: this.tuftLoadAttr, feedback: this.tuftFeedback.value };
+  get tuftInternals(): { inst: THREE.InstancedMesh; loads: THREE.InstancedBufferAttribute; feedback: THREE.Vector4; plaque: THREE.Vector4 } {
+    return { inst: this.fx.bristleTuftInst, loads: this.tuftLoadAttr, feedback: this.tuftFeedback.value, plaque: this.bristleLook.value };
   }
 
   /**
@@ -882,32 +891,27 @@ export class CabCloseUp {
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
     const unit = 1 / f.metresPerUnit;
 
-    // Quest VR cab: calm the close-up bristle oscillation right in front of the player's face
-    // (EntityBatchRenderer uses ±24° @ 62 rad/s for the distant flat-screen camera, which feels hyperactive in VR).
-    // Applied strictly AFTER entities.update() and only in the cab; table view and web edition stay untouched.
+    // The brush, strictly AFTER entities.update() has placed HYDRA-1 for a camera far above: the bristles on
+    // the cab's own pose, with a calm swing (the flat game's ±24° at 62 rad/s is hyperactive up close).
     const scrubbing = f.scrubbing === true;
-    const motionTime = f.reducedMotion ? 0 : f.nowSec;
-    const cabTuftAmp = f.reducedMotion ? 0 : scrubbing ? 0.1 : 0.012;
-    const cabTuftFreq = scrubbing ? 18 : 3.2;
-    const cabTuftShift = f.reducedMotion ? 0 : scrubbing ? 0.008 : 0;
-    const cabTuftStretch = f.reducedMotion ? 1 : scrubbing ? 1.03 : 1;
-    for (let i = 0; i < TUFT_LOCAL_OFFSETS.length; i++) {
-      const r = TUFT_LOCAL_OFFSETS[i];
-      const ph = motionTime * cabTuftFreq + i * 1.3;
-      this.placer.position.set(r.x + Math.sin(ph) * cabTuftShift, -0.42, r.z);
-      this.placer.rotation.set(Math.sin(ph) * cabTuftAmp, 0, Math.cos(ph * 0.9) * cabTuftAmp * 0.55);
-      this.placer.scale.set(1, cabTuftStretch + (cabTuftAmp > 0.02 ? Math.sin(ph * 1.2) * 0.02 : 0), 1);
-      this.placer.updateMatrix();
-      this.fx.bristleTuftInst.setMatrixAt(i, this.placer.matrix);
+    const brush = f.brush ?? null;
+    this.brush = brush;
+    const tufts = this.fx.bristleTuftInst;
+    if (brush && tufts.parent) {
+      const probe = tufts.parent;
+      probe.quaternion.copy(brush.turn);
+      probe.scale.set(1, 1, 1);
+      // HYDRA-1's own frame has the middle of the bristles `reach` ahead of its origin.
+      probe.position.set(-BRUSH.reach, 0, 0).applyQuaternion(brush.turn).add(brush.foot);
     }
-    this.fx.bristleTuftInst.instanceMatrix.needsUpdate = true;
+    placeTufts(tufts, brush, f.reducedMotion ? 0 : f.nowSec, scrubbing, f.reducedMotion, this.placer);
     if (this.fx.bristleArcMesh) {
       const arc = this.fx.bristleArcMesh;
       const baseZ = Math.abs(arc.scale.z) > 1e-4 ? arc.scale.z : 1;
       if (scrubbing && !f.reducedMotion) {
         // Strip EntityBatchRenderer's fast 36 rad/s ±8% wobble down to a smooth 14 rad/s ±3% pulse.
-        const rawPulse = 1.08 + Math.sin(motionTime * 36) * 0.08;
-        const calmPulse = 1.04 + Math.sin(motionTime * 14) * 0.03;
+        const rawPulse = 1.08 + Math.sin(f.nowSec * 36) * 0.08;
+        const calmPulse = 1.04 + Math.sin(f.nowSec * 14) * 0.03;
         arc.scale.z = (baseZ / rawPulse) * calmPulse;
       }
     }
@@ -921,21 +925,13 @@ export class CabCloseUp {
       const bite = scrubbing ? Math.max(0, Math.min(1, f.bite ?? 0)) : 0;
       if (scrubbing) {
         sampleTuftLoads(f.session.grid, f.session.probePos, f.session.probeFacingRad, true, this.tuftLoads);
-        this.tuftLoadedColor.setHex(f.cartridge.palette.matureBiofilmHex).multiplyScalar(0.55);
-        for (let i = 0; i < 21; i++) {
-          const load = this.tuftLoads[tuftGroupOf(i)];
-          this.tuftLoadAttr.setX(i, load);
-          this.tuftBaseColor.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
-          if (load > 0) this.tuftBaseColor.lerp(this.tuftLoadedColor, load * 0.72);
-          this.fx.bristleTuftInst.setColorAt(i, this.tuftBaseColor);
-        }
+        // The plaque they pick up, on the tips only (BRISTLE_LOOK_PATCH).
+        this.color.setHex(f.cartridge.palette.matureBiofilmHex);
+        this.bristleLook.value.set(this.color.r, this.color.g, this.color.b, 1);
+        for (let i = 0; i < 21; i++) this.tuftLoadAttr.setX(i, this.tuftLoads[tuftGroupOf(i)]);
         this.tuftLoadAttr.needsUpdate = true;
-        if (this.fx.bristleTuftInst.instanceColor) this.fx.bristleTuftInst.instanceColor.needsUpdate = true;
-        this.tuftTintDirty = true;
         this.tuftFeedback.value.set(1, bite, f.reducedMotion ? 0 : f.nowSec, f.reducedMotion ? 1 : 0);
-      } else {
-        if (this.tuftTintDirty) this.resetTuftFeedback();
-      }
+      } else if (this.tuftFeedback.value.x > 0) this.resetTuftFeedback();
     } else {
       this.resetTuftFeedback();
     }
@@ -1168,7 +1164,10 @@ export class CabCloseUp {
     this.domes.visible = any;
   }
 
-  /** The contact shadows to draw on the enamel: in the cab, without HYDRA-1's own (always the first). */
+  /**
+   * The contact shadows to draw on the enamel: in the cab, without HYDRA-1's own (always the first). Its place
+   * goes to the brush's: without a shadow at their feet the bristles look laid over the street, not on it.
+   */
   contactShadows(all: readonly THREE.Vector3[], count: number): { list: readonly THREE.Vector3[]; count: number } {
     const out = this.shadowsOut;
     if (!this.cab || count === 0) {
@@ -1178,6 +1177,21 @@ export class CabCloseUp {
     }
     // The same vectors, one along, in a list kept from frame to frame (no copy, no new array).
     const list = this.shadowList;
+    const brush = this.brush;
+    if (brush) {
+      const x = brush.foot.x + BRUSH_SHADOW.x;
+      const z = brush.foot.z + BRUSH_SHADOW.z;
+      const sx = -Math.sin(brush.yaw) * BRUSH_SHADOW.side;
+      const sz = Math.cos(brush.yaw) * BRUSH_SHADOW.side;
+      list[0] = this.brushShadow[0].set(x + sx, z + sz, BRUSH_SHADOW.radius);
+      list[1] = this.brushShadow[1].set(x - sx, z - sz, BRUSH_SHADOW.radius);
+      const n = Math.min(count + 1, MAX_SPOTS);
+      for (let i = 2; i < n; i++) list[i] = all[i - 1];
+      if (list.length > n) list.length = n;
+      out.list = list;
+      out.count = n;
+      return out;
+    }
     for (let i = 1; i < count; i++) list[i - 1] = all[i];
     if (list.length > count - 1) list.length = count - 1;
     out.list = list;
@@ -1191,9 +1205,12 @@ export class CabCloseUp {
    */
   fadeContactShadows(spots: THREE.Vector4[]): void {
     if (!this.cab) return;
-    for (const s of spots) {
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
       if (s.w <= 0) continue;
-      s.w *= nearFade(Math.hypot(s.x - this.eye.x, s.y - this.eye.z) * this.near.value.y);
+      // The brush's own (contactShadows() puts them first) stay: the brush never fades.
+      if (i < 2 && this.brush) s.w = BRUSH_SHADOW.strength;
+      else s.w *= nearFade(Math.hypot(s.x - this.eye.x, s.y - this.eye.z) * this.near.value.y);
     }
   }
 
@@ -1222,7 +1239,7 @@ export function tuftFeedbackAnchorCounts(vertexShader: string): number[] {
 /**
  * G4.2 test/diagnostic helper (tree-shaken from shipping builds when only called under `if (TEST_HOOKS)`):
  * exact world-space root & tip positions for all 21 tufts using the same displacement formula as
- * TUFT_FEEDBACK_VERT_PATCH, plus each tuft's group, load, and sRGB tint.
+ * TUFT_FEEDBACK_VERT_PATCH, plus each tuft's group, load, and the sRGB colour of its tips.
  */
 export function readTuftPoseWorld(closeUp: CabCloseUp): Array<{
   index: number;
@@ -1232,7 +1249,7 @@ export function readTuftPoseWorld(closeUp: CabCloseUp): Array<{
   root: { x: number; y: number; z: number };
   tip: { x: number; y: number; z: number };
 }> {
-  const { inst: tufts, loads, feedback } = closeUp.tuftInternals;
+  const { inst: tufts, loads, feedback, plaque } = closeUp.tuftInternals;
   tufts.updateWorldMatrix(true, false);
   const enabled = feedback.x > 0.5;
   const bite = feedback.y;
@@ -1260,9 +1277,8 @@ export function readTuftPoseWorld(closeUp: CabCloseUp): Array<{
     const root = { x: rootV.x, y: rootV.y, z: rootV.z };
     const tipV = vec.set(off.dx, CAB_TUFT_Y.tip, off.dz).applyMatrix4(mat).applyMatrix4(tufts.matrixWorld);
     const tip = { x: tipV.x, y: tipV.y, z: tipV.z };
-    if (tufts.instanceColor) tufts.getColorAt(i, col);
-    else col.setHex(i % 3 === 1 ? 0x5eead4 : 0xf0fdfa);
-    out.push({ index: i, group, load, colorHex: col.getHex(), root, tip });
+    tufts.getColorAt(i, col);
+    out.push({ index: i, group, load, colorHex: tipColor(col, load, plaque).getHex(), root, tip });
   }
   return out;
 }
