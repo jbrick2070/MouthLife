@@ -71,7 +71,7 @@ function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number): TH
   return t;
 }
 
-async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
+export async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
   if (typeof createImageBitmap !== 'function') return null;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -79,7 +79,7 @@ async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Pr
   return makeTexture(bmp, srgb, maxAnisotropy);
 }
 
-async function fetchMlp(url: string): Promise<PropMesh> {
+export async function fetchMlp(url: string): Promise<PropMesh> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return decodeProp(await res.arrayBuffer());
@@ -314,7 +314,7 @@ export function helperWakeScale(ageSec: number, reducedMotion: boolean): number 
 }
 
 /** How far (units) a thing has sunk into the street when nothing of it is left. */
-const NEAR_SINK = 0.24;
+export const NEAR_SINK = 0.24;
 
 /** How far a crystal reaches from its middle, and a colony at full size (units): each starts to go as its near side comes to `CAB_NEAR_FADE_M.full`. */
 const SUGAR_REACH = 0.56;
@@ -332,7 +332,7 @@ export function nearLeft(distM: number, goneM: number, wholeM: number): number {
   return s * s;
 }
 /** Its width meanwhile, as a share: it ducks more than it narrows. */
-const nearWidth = (left: number): number => 0.4 + 0.6 * left;
+export const nearWidth = (left: number): number => 0.4 + 0.6 * left;
 
 // ---------------------------------------------------------------- single-program shader
 
@@ -421,7 +421,7 @@ function buildGeometryFromProp(mesh: PropMesh): THREE.BufferGeometry {
   return g;
 }
 
-function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<THREE.Color>, rimUniform: THREE.IUniform<number>): THREE.ShaderMaterial {
+export function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<THREE.Color>, rimUniform: THREE.IUniform<number>): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     name: ENTITY_MODEL_PROGRAM_KEY,
     vertexShader: ENTITY_VERT,
@@ -439,7 +439,7 @@ function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<
   return m;
 }
 
-function makeInst(
+export function makeInst(
   name: string,
   pair: VrEntityAssetPair,
   cap: number,

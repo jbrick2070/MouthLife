@@ -34,6 +34,8 @@ export const MIDDLE = {
   // The rings of teeth are flown through: rounder than the far copy, lighter than the giant tooth.
   tooth_hero: 700,
 };
+/** Above this height a middle copy keeps every triangle: the thinning would take the rings off the pagoda's top (pagoda_top.py). */
+const KEEP_ABOVE = { tk_pagoda: 0.735 };
 /** Neighbouring faces that lean less than this from each other are shaded as one surface. */
 const SMOOTH_DEG = 40;
 /** How far from a corner the full model's surface is read, as a share of the model's largest side. */
@@ -235,7 +237,7 @@ export function relight(mesh, cells) {
 }
 
 /** The full model thinned to about `tris` triangles; corners split only for the shading are joined first, so the seams that stay are the picture's. */
-export function thin(full, tris, maxError = 0.08) {
+export function thin(full, tris, maxError = 0.08, keepAbove = Infinity) {
   const seen = new Map();
   const pick = [];
   const to = new Uint32Array(full.n);
@@ -251,8 +253,14 @@ export function thin(full, tris, maxError = 0.08) {
   }
   const pos = new Float32Array(pick.length * 3);
   pick.forEach((v, i) => pos.set(full.pos.subarray(v * 3, v * 3 + 3), i * 3));
-  const [index] = MeshoptSimplifier.simplify(Uint32Array.from(full.index, (v) => to[v]), pos, 3, tris * 3, maxError);
-  return { ...full, index: Uint32Array.from(index, (v) => pick[v]) };
+  const whole = [];
+  const rest = [];
+  for (let t = 0; t < full.index.length; t += 3) {
+    const corners = Array.from(full.index.subarray(t, t + 3), (v) => to[v]);
+    (corners.every((v) => pos[v * 3 + 1] > keepAbove) ? whole : rest).push(...corners);
+  }
+  const [index] = MeshoptSimplifier.simplify(Uint32Array.from(rest), pos, 3, tris * 3, maxError);
+  return { ...full, index: Uint32Array.from([...index, ...whole], (v) => pick[v]) };
 }
 
 /** A kit (the .mlk file's bytes) with its light copies put right. */
@@ -269,7 +277,7 @@ export async function fixFarCopies(kit) {
     const cells = surfaceOf(full);
     const farMesh = readMesh(far, `${name}${FAR}`);
     out.push({ name, data }, { name: `${name}${FAR}`, data: relight(farMesh, cells) });
-    if (name in MIDDLE) out.push({ name: `${name}${MID}`, data: relight(thin(full, MIDDLE[name] || farMesh.index.length / 3), cells) });
+    if (name in MIDDLE) out.push({ name: `${name}${MID}`, data: relight(thin(full, MIDDLE[name] || farMesh.index.length / 3, undefined, KEEP_ABOVE[name]), cells) });
   }
   return packKit(out);
 }

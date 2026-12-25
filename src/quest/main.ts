@@ -107,7 +107,8 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { loadVrEntityModels, vrEntityModelsNow, vrEntityModelsSettled, vrEntityModelsTextures } from './stage/germLook';
+import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
+import { loadVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
@@ -234,6 +235,7 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
+import { GATE_MAP, loadGatePicture } from './stage/gateLook';
 import { sparkPicture } from './stage/sparkShapes';
 import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
@@ -241,7 +243,7 @@ import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
 import { startHeadingFor } from './stage/startViews';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
-import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
+import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, PROP_MAP_ANISOTROPY, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
@@ -3464,7 +3466,8 @@ function startPrewarm(fresh = true): void {
     if (assets) stage.attachProps(assets);
     else if (!prewarmAssets.isFallback('props')) {
       const stageT0 = TEST_HOOKS ? performance.now() : 0;
-      prewarmAssets.wait('props', loadPropAssets(), () => {
+      // With the gates' picture, which every city shares.
+      prewarmAssets.wait('props', loadPropAssets().then((a) => loadGatePicture(a, PROP_MAP_ANISOTROPY)), () => {
         if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
         testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
         // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
@@ -3541,10 +3544,10 @@ function startPrewarm(fresh = true): void {
     });
     return;
   }
-  if (!vrEntityModelsSettled()) {
-    // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+  if (!vrSpringSettled()) {
+    // G4: load Meshy 3D germ/sugar/colony models, then the springs, before prewarm so 0 shaders compile or textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+    void loadVrSpring(renderer.capabilities.getMaxAnisotropy()).then(() => {
       testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
@@ -3626,6 +3629,7 @@ function startPrewarm(fresh = true): void {
       tableHandBar.canvasTexture,
       pointerRays.fadeTexture,
       WHITE_MAP,
+      GATE_MAP.value,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
       ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value, placeSkyPicture()].filter((x) => x !== null),
@@ -6509,7 +6513,9 @@ if (TEST_HOOKS) {
           ? em.colonyMesh
           : em?.isActive && name === 'sucroseInst'
             ? em.sugarMesh
-            : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
+            : name === 'springInst' && stage.city?.springs?.isActive
+              ? stage.city.springs.basin
+              : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
       const out: { i: number; x: number; y: number; z: number; size: number; axis: number }[] = [];
       if (!inst?.isInstancedMesh || !inst.visible) return out;
       const m = new THREE.Matrix4();
@@ -6812,6 +6818,11 @@ if (TEST_HOOKS) {
       if (stage.city?.entityModels?.isActive && name === 'sucroseInst') {
         stage.city.entityModels.hideSugarOverride = on;
         stage.city.entityModels.sugarMesh.visible = !on;
+        return;
+      }
+      if (stage.city?.springs?.isActive && name === 'springInst') {
+        stage.city.springs.hidden = on;
+        stage.city.springs.group.visible = !on;
         return;
       }
       // G4.3: colony light columns and binnacle goal needle layer toggles (for on/off picture checks).

@@ -2,7 +2,9 @@
 // Turns one city's packed ride models (scripts/quest/ride_atlas.py) into the files the VR ending ships:
 // src/quest/assets/ride/<city>.mlk (every model and its light copies, each an MLP1 file) and <city>.webp.
 //
-//   node scripts/quest/convertRide.mjs <work dir> <city> [out dir]
+//   node scripts/quest/convertRide.mjs <work dir> <city> [out dir] [--only <model>]
+//
+// --only replaces that model and its far copy in the shipped .mlk; the other models and the picture stay as they are.
 //
 // The .mlk: "MLK1", uint32 JSON length, the JSON ([{ name, offset, bytes }], offsets from the end of the
 // JSON), padding to 4 bytes, then the MLP1 files, each padded to 4. Little-endian.
@@ -12,14 +14,17 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { convert, parseGlb, readAccessor } from './convertProps.mjs';
-import { fixFarCopies } from './rideFar.mjs';
+import { fixFarCopies, openKit } from './rideFar.mjs';
 
 /** A ride model's triangle cap: flown past once, close up. */
 export const RIDE_MAX_TRIANGLES = 8000;
 
-const [src, city, outArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const onlyAt = args.indexOf('--only');
+const only = onlyAt >= 0 ? args.splice(onlyAt, 2)[1] : null;
+const [src, city, outArg] = args;
 if (!src || !city) {
-  console.error('usage: node scripts/quest/convertRide.mjs <work dir> <city> [out dir]');
+  console.error('usage: node scripts/quest/convertRide.mjs <work dir> <city> [out dir] [--only <model>]');
   process.exit(2);
 }
 const outDir = resolve(outArg ?? join(import.meta.dirname, '../../src/quest/assets/ride'));
@@ -64,12 +69,21 @@ function withoutSlivers(buf, name) {
 const atlas = join(src, `${city}_atlas.png`);
 const pictured = existsSync(atlas);
 const pad4 = (b) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
+const shipped = only ? new Map(openKit(readFileSync(join(outDir, `${city}.mlk`))).map((f) => [f.name, f.data])) : null;
+if (only && !(shipped.has(only) && shipped.has(`${only}_far`))) throw new Error(`convertRide: ${city}.mlk has no ${only}`);
 const list = [];
 const bodies = [];
 let offset = 0;
-for (const file of readdirSync(src).filter((f) => f.endsWith('.glb')).sort()) {
-  const name = file.slice(0, -4);
-  const { buf, summary } = convert(withoutSlivers(readFileSync(join(src, file)), name), name, { texture: pictured, cap: RIDE_MAX_TRIANGLES });
+const names = shipped ? [...shipped.keys()] : readdirSync(src).filter((f) => f.endsWith('.glb')).map((f) => f.slice(0, -4));
+for (const name of names.sort()) {
+  const kept = shipped && name !== only && name !== `${only}_far` ? shipped.get(name) : null;
+  if (kept) {
+    list.push({ name, offset, bytes: kept.length });
+    bodies.push(pad4(kept));
+    offset += bodies.at(-1).length;
+    continue;
+  }
+  const { buf, summary } = convert(withoutSlivers(readFileSync(join(src, `${name}.glb`)), name), name, { texture: pictured, cap: RIDE_MAX_TRIANGLES });
   list.push({ name, offset, bytes: buf.length });
   bodies.push(pad4(buf));
   offset += bodies.at(-1).length;
@@ -88,6 +102,6 @@ const sha = (b) => createHash('sha256').update(b).digest('hex');
 console.log(`${city}.mlk ${kit.length} B sha256 ${sha(kit)}`);
 if (pictured) {
   const webp = join(outDir, `${city}.webp`);
-  execFileSync('cwebp', ['-quiet', '-q', '86', '-m', '6', '-sharp_yuv', '-exact', '-metadata', 'none', atlas, '-o', webp]);
+  if (!only) execFileSync('cwebp', ['-quiet', '-q', '86', '-m', '6', '-sharp_yuv', '-exact', '-metadata', 'none', atlas, '-o', webp]);
   console.log(`${city}.webp ${readFileSync(webp).length} B sha256 ${sha(readFileSync(webp))}`);
 }

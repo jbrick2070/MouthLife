@@ -136,6 +136,22 @@ describe('the VR ending ride: every city', () => {
     expect(statSync(file(`${city}.mlk`)).size + statSync(file(`${city}.webp`)).size).toBeLessThan(6_000_000);
   });
 
+  it('tokyo: the pagoda ends in round stacked rings up to its full height, its light copies too', () => {
+    const { near, mid, far } = kitOf('tokyo').models.get('tk_pagoda')!;
+    for (const [mesh, rings] of [[near, 6], [mid!, 6], [far, 3]] as const) {
+      expect(mesh.max[1]).toBeCloseTo(1, 2);
+      // Above the roof every height has one radius all the way round the axis: turned, not a lump.
+      const radii = new Map<number, number[]>();
+      for (let i = 0; i < mesh.vertexCount; i++) {
+        const y = mesh.positions[i * 3 + 1];
+        if (y > 0.78) radii.set(Math.round(y * 1000), [...(radii.get(Math.round(y * 1000)) ?? []), Math.hypot(mesh.positions[i * 3], mesh.positions[i * 3 + 2])]);
+      }
+      for (const at of radii.values()) expect(Math.max(...at) - Math.min(...at)).toBeLessThan(0.001);
+      const line = [...radii].sort(([a], [b]) => a - b).map(([, at]) => at[0]);
+      expect(line.filter((r, i) => r > (line[i - 1] ?? Infinity) && r > (line[i + 1] ?? Infinity)).length).toBeGreaterThanOrEqual(rings);
+    }
+  });
+
   // Thinned copies that kept the full models' light directions looked like crumpled glass: up to 54% lit from the wrong side.
   it.each(CITIES)('%s: the light copies take the light from the side they face', (city) => {
     for (const [name, { near, far, mid }] of kitOf(city).models) {

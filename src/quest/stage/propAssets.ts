@@ -13,7 +13,8 @@
 // A textured prop (its file has UVs) also ships its base-colour picture as WebP (PROP_TEXTURE_URLS). The
 // loader keeps only the WebP's bytes (a missing picture is null, not a failed load: that landmark draws
 // unpainted); decodePropPicture() decodes one, unflipped, when its city mounts, and the city closes it
-// when it goes. Its vertex colours are white (the foot darkening only).
+// when it goes. Its vertex colours are white (the foot darkening only). The gate's picture is the same in
+// every city: gateLook.ts decodes it once and keeps it.
 
 import kerbLampUrl from '../assets/props/kerb_lamp.mlp?url';
 import kerbLampBulbUrl from '../assets/props/kerb_lamp_bulb.mlp?url';
@@ -25,6 +26,7 @@ import tokyoVendingUrl from '../assets/props/tokyo_vending.mlp?url';
 import neworleansRiverboatUrl from '../assets/props/neworleans_riverboat.mlp?url';
 import accraCanoeUrl from '../assets/props/accra_canoe.mlp?url';
 import auroraSatelliteUrl from '../assets/props/aurora_satellite.mlp?url';
+import districtGateTextureUrl from '../assets/props/district_gate.webp?url';
 import torontoWatertowerTextureUrl from '../assets/props/toronto_watertower.webp?url';
 import tokyoVendingTextureUrl from '../assets/props/tokyo_vending.webp?url';
 import neworleansRiverboatTextureUrl from '../assets/props/neworleans_riverboat.webp?url';
@@ -49,6 +51,7 @@ export const PROP_ASSET_NAMES = Object.keys(PROP_ASSET_URLS) as PropAssetName[];
 
 /** The textured props' pictures (each file of these has UVs). */
 export const PROP_TEXTURE_URLS: Partial<Record<PropAssetName, string>> = {
+  district_gate: districtGateTextureUrl,
   toronto_watertower: torontoWatertowerTextureUrl,
   tokyo_vending: tokyoVendingTextureUrl,
   neworleans_riverboat: neworleansRiverboatTextureUrl,
