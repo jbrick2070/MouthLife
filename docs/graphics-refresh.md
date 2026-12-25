@@ -23,6 +23,8 @@ What changed in the web game (also Android and Windows) and in the iPhone, iPad 
 - `teeth/<name>.mlp`, and `<name>_stage.mlp` (light copies for the stages), come from the VR edition's Meshy originals
   (`docs/vr-assets.md`, `tooth_*`) through `scripts/web-models/exportTeeth.py`.
 - `stage/plaque_film.webp` is data, not colour: red and green are the tilt, blue is the height. Load it without sRGB.
+- `stage/enamel_polish.webp` is data too: red and green a slight tilt, blue a tone from ivory to pearl.
+  `node scripts/web-models/bakeEnamel.mjs` writes it, and the same bytes for the Apple app (needs cwebp).
 - `earth_map.webp` is data, not colour: red is the coast, green ice, blue dry land. `node scripts/web-models/buildEarthMap.mjs`
   writes it, and the same bytes for the Apple app, from Natural Earth's 1:110m land
   (`scripts/web-models/data/ne_110m_land.shp`, version 4.1.0, public domain, naturalearthdata.com). Ice and deserts are
