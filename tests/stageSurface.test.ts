@@ -51,6 +51,12 @@ describe('the city stage\'s cheaper surface shader', () => {
     expect(stageSurfaceVertex(shared.vertexShader.replace('* viewMatrix *', '*'))).toBeNull();
   });
 
+  it('dyes a crown only where its plaque is drawn, at the collar', () => {
+    const text = stageSurfaceShader(shared.fragmentShader) as string;
+    expect(text).toMatch(/plaqueMask \*= collar;/);
+    expect(text).toMatch(/float dyeAmount = smoothstep\([^;]*rawPlaque\)[^;]*\* collar;/);
+  });
+
   it('gives way to the shared shader when a line it needs is gone', () => {
     const [from] = STAGE_SURFACE_EDITS[STAGE_SURFACE_EDITS.length - 1];
     expect(stageSurfaceShader(shared.fragmentShader.replace(from, ''))).toBeNull();
