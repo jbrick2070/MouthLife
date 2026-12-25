@@ -671,6 +671,12 @@ export class StreetProps {
     }
   }
 
+  /** One gold star standing at a point from `birthSec` on for `lifeSec`; `radius` in units, as its place. */
+  starAt(owner: string, x: number, y: number, z: number, radius: number, birthSec: number, lifeSec: number): void {
+    if (!this.group.visible) return;
+    this.addGlint({ owner, group: 'glint', billboard: true, birthSec, lifeSec, x, y, z, radius, color: GLINT_COLORS.seal });
+  }
+
   private addGlint(s: LiveStar): void {
     let glintCount = 0;
     let oldestIdx = -1;

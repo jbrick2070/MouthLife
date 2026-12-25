@@ -58,6 +58,7 @@ import { canDecodePropPictures, propAssetsNow, type PropAssetName, type PropAsse
 import { groundFromGrid, placeProps, type CityProps, type PropGround } from './propPlacement';
 import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
 import { AmbientMotes, type MoteFrame } from './ambientMotes';
+import { SurgeWave, type SurgeWaveFrame } from './surgeWave';
 import { TUNING } from '../tuning';
 
 export interface MountedCity {
@@ -210,6 +211,9 @@ export class QuestStage {
   readonly closeUp: CabCloseUp;
   /** G3.3: the cab's ambient motes and fresh-clean bubbles (one draw; hidden at the table and under Reduce Motion). */
   readonly motes = new AmbientMotes();
+  /** The Surge in the cab: a wave that rolls away from it (one draw while it lives; surgeWave.ts). */
+  readonly surgeWave = new SurgeWave();
+  private readonly surgeFrame: SurgeWaveFrame = { remaining: 0, reach: 0, x: 0, z: 0, metresPerUnit: 1, frameDt: 0, reducedMotion: false };
   private readonly moteFrame: MoteFrame = { nowSec: 0, eye: { x: 0, y: 0, z: 0 }, groundY: 0, metresPerUnit: 1, cab: false, reducedMotion: false };
   private mounted: MountedCity | null = null;
   /** Reused every frame (update() allocates nothing per frame): its result and the frames it hands on. */
@@ -302,6 +306,7 @@ export class QuestStage {
     this.closeUp = new CabCloseUp(this.entities);
     arcadeEntitiesGroup.add(...this.closeUp.meshes);
     arcadeEntitiesGroup.add(this.motes.points);
+    arcadeEntitiesGroup.add(this.surgeWave.mesh);
   }
 
   get city(): MountedCity | null {
@@ -412,6 +417,7 @@ export class QuestStage {
     this.foamCursor = 0;
     this.mounted = city;
     this.closeUp.mount(vr, city.enamel.material.uniforms, city.session, this.ground, this.lastMetresPerUnit);
+    this.surgeWave.mount(this.ground, playableBounds(vr));
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
     this.entities.arcadeEntitiesGroup.visible = true;
@@ -714,15 +720,16 @@ export class QuestStage {
       heading: () => this.lastSeatHeading,
     });
     owned.push({ dispose: unwire });
-    // Capture the heading once at the pour. Both side waves stay on the road
-    // even as the pilot turns or steers. The table uses the original centre.
+    // In the cab the Surge is the wave (surgeWave.ts), poured at the heading of that moment. Without its
+    // picture, and at the table, the enamel draws its own Surge: in the cab two side pools that stay on the
+    // road even as the pilot turns or steers, at the table one from the original centre.
     const rinseCab = enamel.material.uniforms.uRinseCab.value as THREE.Vector3;
     const releaseRinse = bus.on('rinse:surged', () => {
-      if (this.cabView) {
-        rinseCab.set(Math.cos(this.lastSeatHeading), Math.sin(this.lastSeatHeading), this.lastMetresPerUnit);
-      } else {
-        rinseCab.set(0, 0, 0);
-      }
+      rinseCab.set(0, 0, 0);
+      this.surgeWave.stop();
+      if (!this.cabView) return;
+      if (this.surgeWave.ready) this.surgeWave.pour(this.lastSeatHeading);
+      else rinseCab.set(Math.cos(this.lastSeatHeading), Math.sin(this.lastSeatHeading), this.lastMetresPerUnit);
     });
     owned.push({ dispose: releaseRinse });
     const city: MountedCity = {
@@ -813,6 +820,7 @@ export class QuestStage {
     this.noShadow.dispose();
     this.closeUp.dispose();
     this.motes.dispose();
+    this.surgeWave.dispose();
     // The mounds' geometry, material and instance buffers (it leaves the entities group as it goes).
     this.mounds.dispose();
     this.entities.dispose();
@@ -883,12 +891,27 @@ export class QuestStage {
     ef.discloseOriginZ = session.discloseOrigin.z;
     ef.discloseRadius = discProg * DISCLOSE_WAVE_RADIUS;
     ef.discloseStrength = discStrength;
+    // In the cab the wave takes the place of the enamel's own Surge.
+    if (frame.view !== 'cab') this.surgeWave.stop();
+    const wave = this.surgeWave.active;
     ef.rinseOriginX = session.rinseWaveOrigin.x;
     ef.rinseOriginZ = session.rinseWaveOrigin.z;
     ef.rinseRadius = rinseProg * session.rinseWaveRadius;
-    ef.rinseStrength = rinseStrength;
+    ef.rinseStrength = wave ? 0 : rinseStrength;
     ef.bufferedRinse = session.hasBicarbRinseUpgrade;
     enamel.updateFrameUniforms(ef);
+    if (wave) {
+      const sf = this.surgeFrame;
+      sf.remaining = rinseStrength;
+      sf.reach = session.rinseWaveRadius;
+      sf.x = session.probePos.x;
+      sf.z = session.probePos.z;
+      sf.metresPerUnit = frame.metresPerUnit;
+      sf.frameDt = frameDt;
+      sf.reducedMotion = frame.reducedMotion;
+      this.surgeWave.update(sf);
+    }
+    city.street.uQuestSurge.value.set(session.probePos.x, session.probePos.z, this.surgeWave.radius / frame.metresPerUnit, this.surgeWave.wet);
     this.syncDistrictSeals(nowSec, frame.reducedMotion);
 
     // 865-877: HYDRA-1 and the entities, and their soft contact shadows on the enamel.
@@ -980,6 +1003,7 @@ export class QuestStage {
     this.poppedCrumbCells.clear();
     if (city.props) {
       city.props.setCab(cab, frame.metresPerUnit);
+      if (this.surgeWave.leavesStars()) this.surgeWave.standStars(city.props, session.probePos, this.lastSeatHeading, frame.eye.y, nowSec, frame.metresPerUnit);
       const pf = this.propFrame;
       pf.nowSec = nowSec;
       pf.eye = frame.eye;
