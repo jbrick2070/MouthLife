@@ -48,6 +48,7 @@ import { CabCloseUp, type CloseUpFrame } from './closeUp';
 import { BrushPose, drawnStreet, handOnStreet, type BrushDrive, type Ground } from './brushPose';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
+import { openGumRidges } from './gumRidge';
 import { applyGumPatch, setGumMuseum, setGumScale, type GumUniforms } from './gumShader';
 import { buildMuseumArchStageGroup, supportsMuseumArch } from './museumArch';
 import { applyStreetPatch, setStreetGive, setStreetLamp, setStreetMuseumArch, setStreetScale, type StreetUniforms } from './streetShader';
@@ -704,6 +705,8 @@ export class QuestStage {
       panelBox = plainBox(museumStage.panelBox);
     } else {
       stage = buildCartridgeStageGroup(cartridge, enamel.material);
+      const gumBed = stage.group.children.find((o) => (o as THREE.Mesh).material === stage.gingivaMaterials[0]) as THREE.Mesh;
+      openGumRidges(gumBed.geometry, cartridge, (x, z) => sampleTerrainHeight(cartridge, x, z));
       boardBox = plainBox(new THREE.Box3().setFromObject(stage.group));
       stageBox = boardBox;
     }
