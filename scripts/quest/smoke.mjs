@@ -3143,9 +3143,9 @@ async function cabHillChecks(page, label) {
   const inView = ground.map((_g, i) => i).filter((i) => Math.abs(gNdc[i].x) < 0.95 && Math.abs(gNdc[i].y) < 0.95 && gNdc[i].z > -1 && gNdc[i].z < 1);
   const byCab = inView.filter((i) => gHits[i]?.cab);
   const seen = inView.filter((i) => !gHits[i]);
-  // Only the parts out in front (the nose, the boom and the brush head's collar, the dash's shelf and
+  // Only the parts out in front (the nose, the boom and the brush's head and collar, the dash's shelf and
   // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-brush-head', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
@@ -4376,10 +4376,8 @@ async function cabStreetChecks(page, label) {
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(true));
 
   // ---- The bristles from the seat: tufts, taller than wide on screen, and drawn ----
-  // HYDRA-1 bobs 8 cm on its hover (sin 6.5 t) and the tufts swing with the visual clock: unpinned, the
-  // part of each tuft above the street changed from run to run (height/width 1.6 to 4.2), and at the low
-  // point of the bob a back tuft could sink behind the front ones. The clock is pinned at a moment where
-  // the hover is at its rest height, so the pose is the same every run.
+  // The brush stands on the street (brushPose.ts: no hover), and the tufts sway a little with the visual
+  // clock. The clock is pinned, so the pose is the same every run.
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await xrFrames(page, 4);
   release = await freezeFrame(page);
@@ -4395,7 +4393,7 @@ async function cabStreetChecks(page, label) {
   const tuftPng = await shotAfter(page, 'q3b-tufts');
   let tall = 0;
   let lit = 0;
-  let open = 0;
+  const open = new Set();
   const unlit = [];
   const ratios = [];
   try {
@@ -4430,7 +4428,7 @@ async function cabStreetChecks(page, label) {
       // a neighbour or the handle just in front does not make it open.
       const seenAt = axis.filter((_p, j) => axisPx[j].inView && (hits[j] === null || (hits[j].tuft && hits[j].instance === i && hits[j].gap <= t.radius * 1.8)));
       if (seenAt.length === 0) continue;
-      open++;
+      open.add(i);
       // Drawn: this one tuft left out of the same pinned frame changes the picture inside its silhouette's box.
       const without = await shotAfter(page, `q3b-tuft-${i}-hidden`, (j) => window.__MOUTHLIFE_QUEST__.hideTuft(j), i);
       await q2(page, () => window.__MOUTHLIFE_QUEST__.hideTuft(null));
@@ -4447,8 +4445,13 @@ async function cabStreetChecks(page, label) {
     });
     await release();
   }
-  check(`${label}: from the seat the bristles are tufts: each silhouette (above the ground) at least 1.5 times as tall as wide`, tufts.length >= 8 && tall === tufts.length, `${tall}/${tufts.length} tall (height/width ${Math.min(...ratios).toFixed(1)}-${Math.max(...ratios).toFixed(1)}), clock pinned at hover rest`);
-  check(`${label}: from the seat every tuft open to the eye is drawn (left out alone, it changes the picture in its silhouette box), and at least 12 are open`, open >= 12 && lit === open, `${lit}/${open} open tufts drawn (${tufts.length - open} wholly behind others or off screen)${unlit.length ? `; not drawn: ${unlit.join(', ')}` : ''}`);
+  check(`${label}: from the seat the bristles are tufts: each silhouette (above the ground) at least 1.5 times as tall as wide`, tufts.length >= 8 && tall === tufts.length, `${tall}/${tufts.length} tall (height/width ${Math.min(...ratios).toFixed(1)}-${Math.max(...ratios).toFixed(1)}), clock pinned`);
+  // The brush's head covers its far rows on purpose, and its round neck the middle of the row nearest the
+  // pilot (three tufts to a row across, the nearest first): the six on either side of the neck are what
+  // makes it a brush from the seat.
+  const nearRow = Array.from({ length: tufts.length / 3 }, (_v, k) => k * 3);
+  const besideNeck = nearRow.filter((i) => i !== nearRow[(nearRow.length - 1) / 2]);
+  check(`${label}: from the seat every tuft open to the eye is drawn (left out alone, it changes the picture in its silhouette box), and the near row's six beside the brush's neck are open`, besideNeck.length === 6 && besideNeck.every((i) => open.has(i)) && lit === open.size, `${lit}/${open.size} open tufts drawn (${[...open].join(', ')}; the others under the head, behind the neck or off screen)${unlit.length ? `; not drawn: ${unlit.join(', ')}` : ''}`);
 
   // ---- The skyline from the board's middle, facing north: 25-40° high on screen, the tower north ----
   await setHead(page, { ...CAB_HEAD, pitch: 0.3 });
@@ -8665,8 +8668,9 @@ async function cabBodyChecks(page, label) {
   // G1 fix: the binnacle's struts stay out of the bristles' field: in both eyes, at the seat and at a
   // lean either way, no strut sample lies over the base brush's sweep fan (at the scrub's peak) or any
   // tuft, and every seen sample keeps STRUT_MIN_GAP_PX from the fan. The frame is frozen and every
-  // hook read in one pinned state; HYDRA-1 hovers (its bob, sin(6.5 t) x 0.08, carries the fan and the
-  // tufts), so the clearance is the least over the bob at rest and at both extremes. The widest fan
+  // hook read in one pinned state. The brush stands on the street now and no longer rides HYDRA-1's hover
+  // (sin(6.5 t) x 0.08): the clearance is still the least over that bob at rest and at both extremes, so a
+  // brush that moved with it again would show. The widest fan
   // (Bass with overdrive) is measured and printed too but not gated: it spreads past both cards' outer
   // corners and behind the gauges card, so no strut from the frames can clear it without moving them.
   const strutOverlaps = [];

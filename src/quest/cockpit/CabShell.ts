@@ -330,8 +330,10 @@ export class CabShell {
       map: models.boomTexture,
     });
     // The sculpted Meshy boom carries its own cyan glowing collar ring; keep collar transform updated
-    // for tests/queries while hiding the redundant procedural torus.
+    // for tests/queries while hiding the redundant procedural torus. Out of the scene, so the prewarm
+    // builds no shader program for a part nobody sees.
     this.collar.visible = false;
+    this.collar.removeFromParent();
     if (models.brushHead) {
       if (models.brushHeadTexture) this.boomTexturesList.push(models.brushHeadTexture);
       const plain = this.head.geometry;
@@ -447,7 +449,7 @@ export class CabShell {
 
   dispose(): void {
     const seen = new Set<{ dispose(): void }>();
-    for (const root of [this.group, this.reticle]) {
+    for (const root of [this.group, this.reticle, this.collar]) {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         // The merged body releases its own geometry and livery, the lamps theirs.
