@@ -1575,8 +1575,8 @@ public enum EnamelShaders {
     float breath = 1.0 + earthTimeAndSun.y * 0.32 + earthTimeAndSun.z * 0.18;
     lit += float3(0.16, 0.58, 1.0) * pow(edge, 2.8) * 0.55 * (0.22 + 0.78 * dayTerm) * breath;
     lit += float3(0.55, 0.88, 1.0) * pow(edge, 7.0) * 0.25 * (0.30 + 0.70 * dayTerm) * breath;
-    float dusk = smoothstep(-0.10, 0.05, NdotL) * (1.0 - smoothstep(0.05, 0.30, NdotL));
-    lit *= mix(float3(1.0), float3(1.55, 0.92, 0.66), dusk * 0.75);
+    float dusk = smoothstep(-0.03, 0.01, NdotL) * (1.0 - smoothstep(0.01, 0.07, NdotL));
+    lit *= mix(float3(1.0), float3(1.55, 0.92, 0.66), dusk * 0.3);
     _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
     _surface.emission = float4(pow(clamp(lit, float3(0.0), float3(0.82)), float3(2.2)), 1.0);
     """#
@@ -1595,16 +1595,16 @@ public enum EnamelShaders {
 
     float NdotV = clamp(abs(dot(worldNormal, V)), 0.0, 1.0);
     float NdotL = dot(worldNormal, sunDir);
-    float dayWeight = smoothstep(-0.35, 0.35, NdotL) * 0.72 + 0.28;
+    float dayWeight = smoothstep(-0.35, 0.35, NdotL) * 0.92 + 0.08;
 
     // Soft outer Rayleigh scattering crown + polar aurora shimmer on musical highs & bass breath
     // How far out from the globe's middle this point of the shell shows, in globe radii: the air is brightest
     // on the globe's edge and fades to nothing at the shell's own, so it ends without a hard rim.
     float out = 1.075 * sqrt(max(0.0, 1.0 - NdotV * NdotV));
     float limbBand = out < 1.0 ? smoothstep(0.86, 1.0, out) : pow(max(0.0, (1.075 - out) / 0.075), 1.7);
-    float sunset = smoothstep(-0.22, 0.05, NdotL) * (1.0 - smoothstep(0.05, 0.38, NdotL));
+    float sunset = smoothstep(-0.03, 0.01, NdotL) * (1.0 - smoothstep(0.01, 0.07, NdotL));
     float3 rayleighColor = mix(float3(0.18, 0.72, 1.0), float3(0.52, 0.92, 1.0), limbBand);
-    rayleighColor = mix(rayleighColor, float3(1.0, 0.58, 0.34), sunset * 0.32);
+    rayleighColor = mix(rayleighColor, float3(1.0, 0.58, 0.34), sunset * 0.18);
 
     float polarAurora = smoothstep(0.66, 0.92, abs(worldNormal.y)) * atmosphereAudio.z;
     rayleighColor = mix(rayleighColor, float3(0.22, 0.96, 0.76), polarAurora * 0.42);
