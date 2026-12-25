@@ -65,12 +65,20 @@ export function gumGeometry(): THREE.BufferGeometry {
 
 /** Yellow-green, in hues from 0 to 1: a gum of that colour looks unwell. */
 const SICKLY = { from: 0.17, to: 0.38 } as const;
+/** How many of 21 steps from one hue the way `way` round the circle are sickly. */
+function sickSteps(from: number, way: number): number {
+  let sick = 0;
+  for (let i = 0; i <= 20; i++) {
+    const h = (from + (way * i) / 20 + 2) % 1;
+    if (h > SICKLY.from && h < SICKLY.to) sick++;
+  }
+  return sick;
+}
 /** The hue at `u` (0 to 1) of the way from one to another, the way round the colour circle that keeps clear of yellow-green. */
 export function hueBetween(from: number, to: number, u: number): number {
   const near = ((((to - from) % 1) + 1.5) % 1) - 0.5;
-  const ways = [near, near - Math.sign(near || 1)];
-  const sick = ways.map((way) => Array.from({ length: 21 }, (_, i) => (from + (way * i) / 20 + 2) % 1).filter((h) => h > SICKLY.from && h < SICKLY.to).length);
-  return (from + (sick[1] < sick[0] ? ways[1] : ways[0]) * u + 2) % 1;
+  const far = near - Math.sign(near || 1);
+  return (from + (sickSteps(from, far) < sickSteps(from, near) ? far : near) * u + 2) % 1;
 }
 
 const _turn = new THREE.Euler(0, 0, 0, 'ZYX');
