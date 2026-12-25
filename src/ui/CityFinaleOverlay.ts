@@ -479,9 +479,8 @@ export class CityFinaleOverlay implements OverlayView {
     return box.width > 0 && box.height > 0 && skip.contains(hit) ? skip : null;
   }
 
-  /** Toronto's city-only finale. Other finales still consume arcade input in InputManager. */
+  /** Every finale's Skip: one A to focus it, another to press it. */
   handleGamepadSample(sample: GamepadSnapshot, covered: boolean): void {
-    if (this.opts.kind !== 'city' || this.opts.worldIndex !== 0) return;
     const skip = sample.connected ? this.getControllerSkipTarget(covered) : null;
     if (skip !== this.controllerSkipTarget || sample.baseline) {
       this.resetControllerSkip();
@@ -865,6 +864,8 @@ export class CityFinaleOverlay implements OverlayView {
     this.releaseStardust();
     if (this.city && t < this.cityLength && this.total > this.cityLength) {
       this.startMs = performance.now() - this.cityLength * 1000;
+      // the ending's Skip is a new choice: it takes its own focus and press
+      this.resetControllerSkip();
       this.soundtrack.beginEnding(0);
       this.lastT = this.cityLength;
       while (this.noteIdx < this.notes.length && this.notes[this.noteIdx].t < this.cityLength) this.noteIdx++;

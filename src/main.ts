@@ -609,9 +609,11 @@ function bootstrapMouthLife(): void {
     activeCosmicIntro?.handleGamepadSample(sample, finaleActive || isGraphicsFailureCardOpen());
   };
   input.onHomeGamepadSample = (sample) => {
-    const covered = finaleActive || isGraphicsFailureCardOpen()
-      || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
-    activeHub?.handleGamepadSample(sample, covered);
+    const blocked = isGraphicsFailureCardOpen() || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();
+    // Home first: Skip ends the show at once, and that same press must not reach Home too.
+    activeHub?.handleGamepadSample(sample, finaleActive || blocked);
+    // The ending replayed from Home plays over it, so its Skip is offered from here.
+    finaleOverlay?.handleGamepadSample(sample, blocked);
   };
   input.onArcadeFinaleGamepadSample = (sample) => {
     const covered = isGraphicsFailureCardOpen() || isParentGateOpen() || isPrivacyNoticeOpen() || isBrushIntroCardOpen();

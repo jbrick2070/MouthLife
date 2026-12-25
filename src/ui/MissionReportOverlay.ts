@@ -117,7 +117,7 @@ export class MissionReportOverlay implements OverlayView {
   private controllerInvoked = false;
 
   private supportsController(): boolean {
-    return this.report.mode === 'ARCADE' && this.report.worldId === 'world_1';
+    return this.report.mode === 'ARCADE';
   }
 
   private clearControllerFocus(): void {

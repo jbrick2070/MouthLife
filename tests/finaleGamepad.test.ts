@@ -39,7 +39,7 @@ function finaleFixture(kind: CityFinaleOptions['kind'] = 'city', worldIndex = 0)
       overlay.handleGamepadSample({ ...neutral, ...delta }, covered) };
 }
 
-describe('Toronto finale controller Skip', () => {
+describe('Finale controller Skip', () => {
   beforeEach(() => vi.stubGlobal('Path2D', class {
     moveTo() {}
     lineTo() {}
@@ -115,15 +115,46 @@ describe('Toronto finale controller Skip', () => {
     expect(button.click).not.toHaveBeenCalled();
   });
 
-  it.each([['city', 1], ['city+ending', 0], ['ending', 0]] as const)('leaves %s at index %i without a controller action', (kind, index) => {
+  it.each([['city', 2], ['city', 4], ['ending', 0]] as const)('skips %s at index %i with two presses', (kind, index) => {
     const { button, owns, sample, state } = finaleFixture(kind, index);
     state.shown = true;
     sample();
     sample(a);
+    expect(owns()).toBe(true);
+    expect(button.click).not.toHaveBeenCalled();
     sample();
     sample(a);
-    expect(owns()).toBe(false);
-    expect(button.click).not.toHaveBeenCalled();
+    expect(button.click).toHaveBeenCalledOnce();
+  });
+
+  it('in the last city asks for its own focus and press for each part, and finishes once', () => {
+    const { button, overlay, owns, sample, state } = finaleFixture('city+ending', 4);
+    const show = overlay as unknown as { opts: CityFinaleOptions; startMs: number; skip(): void };
+    const onDone = vi.fn();
+    show.opts.onDone = onDone;
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    let now = 100_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    show.startMs = now - 10_000;
+    button.click.mockImplementation(() => show.skip());
+    state.shown = true;
+    const press = (): void => {
+      sample();
+      sample(a);
+    };
+    sample();
+    press();
+    press(); // the city's show is skipped, on to the ending
+    expect(button.click).toHaveBeenCalledOnce();
+    expect(onDone).not.toHaveBeenCalled();
+    now += 10_000;
+    sample();
+    press();
+    expect(owns()).toBe(true);
+    expect(button.click).toHaveBeenCalledOnce();
+    press();
+    expect(onDone).toHaveBeenCalledOnce();
+    vi.restoreAllMocks();
   });
 });
 

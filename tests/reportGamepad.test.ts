@@ -71,7 +71,7 @@ function fixture(overrides: Partial<MissionReportData> = {}) {
   };
 }
 
-describe('Toronto report controller destination selection', () => {
+describe('Report controller destination selection', () => {
   it('requires a sampled grouped A/RT release and a separate acquire before a single click', () => {
     const { sample, next, replay } = fixture();
     next.focus(); // Authored keyboard focus does not confer controller ownership.
@@ -179,15 +179,23 @@ describe('Toronto report controller destination selection', () => {
     expect(won.home.click).not.toHaveBeenCalled();
   });
 
-  it.each([{ worldId: 'world_2' }, { mode: 'PULP_RESCUE' }] as const)(
-    'leaves the route excluded for %j',
-    (report) => {
-      const { sample, next, replay } = fixture(report);
-      sample();
-      sample(a);
-      sample(down);
-      expect(next.owned()).toBe(false);
-      expect(replay.owned()).toBe(false);
-    },
-  );
+  it.each(['world_3', 'world_5'])('presses Next in %s with two presses', (worldId) => {
+    const { sample, next } = fixture({ worldId });
+    sample();
+    sample(a);
+    expect(next.owned()).toBe(true);
+    expect(next.click).not.toHaveBeenCalled();
+    sample();
+    sample(a);
+    expect(next.click).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the pulp rescue report to touch and keys', () => {
+    const { sample, next, replay } = fixture({ mode: 'PULP_RESCUE' });
+    sample();
+    sample(a);
+    sample(down);
+    expect(next.owned()).toBe(false);
+    expect(replay.owned()).toBe(false);
+  });
 });
