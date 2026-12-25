@@ -2021,7 +2021,7 @@ async function distKeyboardRound(page, label) {
   const w = await there('KeyW', 'KeyS');
   const d = await there('KeyD', 'KeyA');
   const rest = [await still()];
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 8; i++) {
     await page.waitForTimeout(500);
     rest.push(await still());
   }
@@ -2038,9 +2038,9 @@ async function distKeyboardRound(page, label) {
   check(`${label}: D (then A) moves HYDRA-1 across the screen and back (a wide blob)`, d.blob.n > 60 && d.blob.w > d.blob.h * 1.3, fmt(d.blob));
   const where = { x0: Math.min(w.blob.x0, d.blob.x0), y0: Math.min(w.blob.y0, d.blob.y0), x1: Math.max(w.blob.x0 + w.blob.w, d.blob.x0 + d.blob.w), y1: Math.max(w.blob.y0 + w.blob.h, d.blob.y0 + d.blob.h) };
   // HYDRA-1 itself, not every pixel: germs wander through this box, further the slower the machine runs.
-  // A germ that reaches it bumps it once (PROBE_KNOCKBACK_SEC, 0.3 s), so it must be still over most of
-  // the five gaps; a drift would show in all of them. The pictures after W and after D show that this
-  // measure sees a real move.
+  // A germ that reaches it bumps it (PROBE_KNOCKBACK_SEC, 0.3 s, at times across two gaps, and once in a
+  // while a second germ comes), so it must be still over half of the eight gaps; a drift would show in all
+  // of them. The pictures after W and after D show that this measure sees a real move.
   const at = [];
   for (const png of rest) at.push(await blueBody(page, png, where));
   const [afterW, afterD] = [await blueBody(page, w.b, where), await blueBody(page, d.b, where)];
@@ -2048,8 +2048,8 @@ async function distKeyboardRound(page, label) {
   const moved = at.slice(1).map((p, i) => apart(p, at[i]));
   check(
     `${label}: with no key held HYDRA-1 stays put (but for one germ's bump)`,
-    at.every((p) => p.n >= 20) && moved.filter((m) => m < 1).length >= 3 && apart(at[0], afterW) > 4 && apart(at[0], afterD) > 4,
-    `moved ${moved.map((m) => m.toFixed(2)).join(', ')} px over five half-second gaps; ${apart(at[0], afterW).toFixed(1)} px from its place after W, ${apart(at[0], afterD).toFixed(1)} px after D`,
+    at.every((p) => p.n >= 20) && moved.filter((m) => m < 1).length >= 4 && apart(at[0], afterW) > 4 && apart(at[0], afterD) > 4,
+    `moved ${moved.map((m) => m.toFixed(2)).join(', ')} px over eight half-second gaps; ${apart(at[0], afterW).toFixed(1)} px from its place after W, ${apart(at[0], afterD).toFixed(1)} px after D`,
   );
 }
 
