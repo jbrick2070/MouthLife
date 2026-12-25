@@ -1201,6 +1201,12 @@ public final class AppCoordinator {
                 let parts = arg.dropFirst("--camera-at=".count).split(separator: ",").compactMap { Double($0) }
                 if parts.count == 2 { CitySkylineBuilder.testCameraAt = SIMD2<Double>(parts[0], parts[1]) }
             }
+            if let arg = args.first(where: { $0.hasPrefix("--balloon-at=") }),
+               let progress = Double(arg.dropFirst("--balloon-at=".count)) {
+                HomeBalloonNodes.testAt = max(0, min(1, progress))
+            }
+            if args.contains("--balloon-hat=off") { HomeBalloonNodes.testHat = false }
+            if args.contains("--balloon-hat=on") { HomeBalloonNodes.testHat = true }
             #if os(macOS)
             // Home's App Store note for this version, without asking Apple (for screenshots).
             if let arg = args.first(where: { $0.hasPrefix("--store-update=") }) {

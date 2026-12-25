@@ -138,6 +138,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var homeEarthShown = (lift: 0.0, scale: BrushCamera.homeEarthScale)
     private var homeEarthSnap = true
     private var besideLensKey: SIMD2<Double>?
+    /// Home's balloon: built once, off the main thread, when Home has been up a moment; then only ever tried by the
+    /// render thread, which keeps what it found.
+    private let homeBalloonBuilt = OSAllocatedUnfairLock<HomeBalloonNodes?>(uncheckedState: nil)
+    private var homeBalloon: HomeBalloonNodes?
+    private var homeBalloonAsked = false
+    /// Render thread only: seconds since Home opened.
+    private var homeBalloonSec = 0.0
+    /// Read from the device's date when Home opens.
+    private let homeBalloonHat = OSAllocatedUnfairLock(initialState: HomeBalloonNodes.hatToday())
     public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
@@ -524,6 +533,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     @MainActor public func setMode(_ mode: AppMode, selectedCityId: String = "toronto") {
         let prevMode = appMode
         appMode = mode
+        if mode == .hub {
+            let hat = HomeBalloonNodes.hatToday()
+            homeBalloonHat.withLock { $0 = hat }
+        }
         syncDiveSunVisibility()
         let inStage = (mode == .arcade || mode == .pulpRescue || mode == .report)
         let inCompanion = (mode == .hub || mode == .brushAlong)
@@ -1194,7 +1207,91 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             updateCameraRig(dt: dtFloat)
         }
+        updateHomeBalloon(dt: rawDt)
         hasRenderedFirstFrame = true
+    }
+
+    /// The tooth in its balloon, drifting past Home's Earth (see `HomeBalloon`). Nothing is allocated here but the
+    /// one request to build it.
+    private func updateHomeBalloon(dt: Double) {
+        if homeBalloon == nil, let built = homeBalloonBuilt.withLockIfAvailableUnchecked({ $0 }) { homeBalloon = built }
+        guard appMode == .hub, qualityTier != .low else {
+            if appMode != .hub { homeBalloonSec = 0 }
+            if let balloon = homeBalloon, !balloon.node.isHidden { balloon.node.isHidden = true }
+            return
+        }
+        homeBalloonSec += dt
+        guard let balloon = homeBalloon else {
+            if !homeBalloonAsked && homeBalloonSec > 2 { buildHomeBalloon() }
+            return
+        }
+        let held = HomeBalloonNodes.testAt
+        let progress = held ?? HomeBalloon.at(sec: homeBalloonSec, reducedMotion: reducedMotion)
+        guard progress >= 0 else {
+            if !balloon.node.isHidden { balloon.node.isHidden = true }
+            return
+        }
+        let pose = HomeBalloon.pose(progress: progress, sec: homeBalloonSec, reducedMotion: reducedMotion)
+        let radius = Float(GameConfig.earthBackdropRadius) * cosmicNodes.rootNode.simdScale.x
+        let right = cameraNode.simdWorldRight, up = cameraNode.simdWorldUp, back = -cameraNode.simdWorldFront
+        let earth = cosmicNodes.rootNode.simdPosition
+        var at = earth + (right * Float(pose.offset.x) + up * Float(pose.offset.y) + back * Float(pose.offset.z)) * radius
+
+        // where things land in the picture
+        let aspect = Double(viewportAspect)
+        let fov = BrushCamera.fovDeg(aspect: aspect)
+        let shift = BrushCamera.homeBesideShift(deckLeft: homeDeckBeside, aspect: aspect)
+        let seen = cameraNode.simdConvertPosition(at, from: nil)
+        let ahead = Double(-seen.z)
+        let drawn = HomeBalloon.drawnHeight(radius: Double(radius), ahead: ahead, verticalFovDeg: fov)
+        let size = radius * Float(drawn)
+        func across(_ right: Double, _ ahead: Double) -> Double {
+            HomeBalloon.across(right: right, ahead: ahead, aspect: aspect, verticalFovDeg: fov, shift: shift)
+        }
+        let halfWidth = across(Double(seen.x) + balloon.width * Double(size) / 2, ahead) - across(Double(seen.x), ahead)
+        var grown = 1.0
+        if reducedMotion {
+            // it stands still: all of it in the picture, beside the Earth, or none
+            let middle = cameraNode.simdConvertPosition(earth, from: nil)
+            let earthAcross = across(Double(middle.x), Double(-middle.z))
+            let earthHalf = across(Double(middle.x + radius), Double(-middle.z)) - earthAcross
+            guard let move = HomeBalloon.stillShift(
+                across: across(Double(seen.x), ahead), halfWidth: halfWidth, earthAcross: earthAcross, earthHalf: earthHalf
+            ) else {
+                if !balloon.node.isHidden { balloon.node.isHidden = true }
+                return
+            }
+            at += right * Float(move * ahead * tan(fov * .pi / 360) * aspect)
+        } else {
+            // an end of the way in view: it grows out of it, or shrinks into it
+            let tanHalf = tan(fov * .pi / 360)
+            func inView(_ end: SIMD3<Double>) -> Bool {
+                let place = earth + (right * Float(end.x) + up * Float(end.y) + back * Float(end.z)) * radius
+                let p = cameraNode.simdConvertPosition(place, from: nil)
+                return abs(across(Double(p.x), Double(-p.z))) < 1 + halfWidth && abs(Double(p.y)) < 1.2 * Double(-p.z) * tanHalf
+            }
+            if progress < HomeBalloon.growShare, inView(HomeBalloon.from) { grown = HomeBalloon.grown(along: progress) }
+            if progress > 1 - HomeBalloon.growShare, inView(HomeBalloon.to) { grown = HomeBalloon.grown(along: 1 - progress) }
+        }
+        let scale = size * Float(grown)
+        let hidden = scale < size * 0.02
+        if balloon.node.isHidden != hidden { balloon.node.isHidden = hidden }
+        if let hat = homeBalloonHat.withLockIfAvailable({ $0 }), balloon.hat.isHidden == hat { balloon.hat.isHidden = !hat }
+        balloon.node.simdPosition = at
+        balloon.node.simdScale = SIMD3<Float>(repeating: max(scale, size * 0.02))
+        balloon.node.simdOrientation = cameraNode.simdWorldOrientation * simd_quatf(angle: Float(pose.lean), axis: SIMD3<Float>(0, 0, 1))
+    }
+
+    private func buildHomeBalloon() {
+        homeBalloonAsked = true
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let balloon = HomeBalloonNodes() else { return }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.scene.rootNode.addChildNode(balloon.node)
+                self.homeBalloonBuilt.withLockUnchecked { $0 = balloon }
+            }
+        }
     }
 
     private func updateCompanionFrame(dt: Float, motionTime: Float) {
