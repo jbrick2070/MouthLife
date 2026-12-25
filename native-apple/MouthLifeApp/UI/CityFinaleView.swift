@@ -187,6 +187,8 @@ final class FinaleClock {
     /// The same clock for the 3D scene's render thread.
     let sceneClock = FinaleSceneClock()
     var onDone: () -> Void = {}
+    /// Told when the show pauses or carries on.
+    var onHeld: ((Bool) -> Void)?
 
     init(request: CityFinaleRequest) {
         let hasCity = request.kind != .ending
@@ -251,11 +253,13 @@ final class FinaleClock {
         guard !finished, show.pause(at: date) else { return }
         sceneClock.freeze(at: show.time(at: date))
         NativeSoundEngine.shared.holdFinaleTrack()
+        onHeld?(true)
     }
 
     /// Back on screen: the show carries on from where it paused, with its song from the same moment.
     func resume(at date: Date) {
         guard show.resume(at: date), let start = show.start else { return }
+        onHeld?(false)
         sceneClock.setStart(start)
         if trackPart != nil {
             trackPart = nil
@@ -389,6 +393,8 @@ public struct CityFinaleView: View {
     @State private var clock: FinaleClock
     /// The show in 3D (SceneKit), built as the finale opens; the 2D layer draws over it.
     @State private var stage: FinaleScene3D?
+    /// The show is paused (see `FinaleClock.onHeld`), so nothing on the overlay moves.
+    @State private var held = false
     /// A finger is down on the show, and whether it landed on the GPU stardust (then it drives it).
     @State private var dragging = false
     @State private var touchHeld = false
@@ -408,7 +414,8 @@ public struct CityFinaleView: View {
         // safe area is read here, before the content below ignores it.
         GeometryReader { outer in
             let insets = outer.safeAreaInsets
-            TimelineView(.animation) { context in
+            // no faster than the 3D scene under it (60), and still while the show is held
+            TimelineView(.animation(minimumInterval: 1.0 / 60, paused: held)) { context in
                 let t = clock.time(at: context.date)
                 GeometryReader { geo in
                     let painter = FinalePainter(request: request, size: geo.size, clock: clock)
@@ -468,6 +475,7 @@ public struct CityFinaleView: View {
         .contentShape(Rectangle())
         .onAppear {
             clock.onDone = onDone
+            clock.onHeld = { held = $0 }
             NativeSoundEngine.shared.setFinaleDucked(true)
             // Build the 3D scene first, then start the clock and the song together with the picture.
             if stage == nil {

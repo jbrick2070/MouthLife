@@ -35,3 +35,40 @@ final class AppFeelTests: XCTestCase {
         XCTAssertGreaterThan(Set(moving).count, 1)
     }
 }
+
+final class FinaleLevelTests: XCTestCase {
+    func testLowLevelHalvesTheFinaleSmoothingAndPhonesStayAt2X() {
+        for tier in [QualityTier.low, .medium, .ultra] {
+            XCTAssertEqual(AppFeel.finaleSmoothing(isPhone: true, tier: tier), .multisampling2X)
+        }
+        XCTAssertEqual(AppFeel.finaleSmoothing(isPhone: false, tier: .low), .multisampling2X)
+        XCTAssertEqual(AppFeel.finaleSmoothing(isPhone: false, tier: .medium), .multisampling4X)
+        XCTAssertEqual(AppFeel.finaleSmoothing(isPhone: false, tier: .ultra), .multisampling4X)
+    }
+
+    func testOnlyTheLowLevelDoesWithoutBloomAndNoneGetsMore() {
+        XCTAssertEqual(AppFeel.finaleBloom(tier: .low), 0)
+        XCTAssertEqual(AppFeel.finaleBloom(tier: .medium), 0.9)
+        XCTAssertEqual(AppFeel.finaleBloom(tier: .ultra), 0.9)
+    }
+}
+
+final class SparesTests: XCTestCase {
+    private final class Thing {}
+
+    func testSparesAreUsedAgainBeforeAnythingNewIsMade() {
+        var made = 0
+        func make() -> Thing { made += 1; return Thing() }
+        var spares = Spares((0..<2).map { _ in make() })
+        let a = spares.take(orMake: make)
+        let b = spares.take(orMake: make)
+        XCTAssertEqual(made, 2)
+        _ = spares.take(orMake: make)
+        XCTAssertEqual(made, 3, "only an empty store makes more")
+        spares.giveBack(a)
+        spares.giveBack(b)
+        XCTAssertTrue(spares.take(orMake: make) === b)
+        XCTAssertTrue(spares.take(orMake: make) === a)
+        XCTAssertEqual(made, 3)
+    }
+}

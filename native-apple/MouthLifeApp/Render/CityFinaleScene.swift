@@ -1247,6 +1247,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
     }
     private var beadNodes: [SCNNode] = []
+    /// The colour each bead node was last given.
+    private var beadColors: [UInt32?] = []
     private var balloonNodes: [SCNNode] = []
     private let glowContents: CGImage?
 
@@ -1263,7 +1265,20 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         /// A credits city stands, reflection and all, for as long as it is on screen.
         var credits = false
         var preparables: [Any] = []
+        let written = ReliefWritten()
     }
+
+    /// What a relief's materials were last given, so each value is written only when it changes.
+    final class ReliefWritten {
+        var time: SIMD4<Float>?
+        var burstA: SIMD4<Float>?
+        var burstB: SIMD4<Float>?
+        var glows: [Float?] = []
+        var lightsCopied = false
+    }
+
+    /// The picture level this show was built for.
+    var qualityTier: QualityTier { request.qualityTier }
 
     init(request: CityFinaleRequest, clock: FinaleSceneClock) {
         self.request = request
@@ -1349,7 +1364,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         camera.projectionDirection = .vertical
         camera.wantsHDR = true
         camera.wantsExposureAdaptation = false
-        camera.bloomIntensity = 0.9
+        camera.bloomIntensity = CGFloat(AppFeel.finaleBloom(tier: request.qualityTier))
         camera.bloomThreshold = 1.0
         camera.bloomBlurRadius = 10
         cameraNode.camera = camera
@@ -1918,6 +1933,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let n = SCNNode(geometry: s)
             n.isHidden = true
             beadNodes.append(n)
+            beadColors.append(nil)
             scene.rootNode.addChildNode(n)
         }
         let cloth = SCNMaterial()
@@ -2464,19 +2480,30 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     }
 
     private func updateRelief(_ r: Relief, t: Double, override: Double, motionAll: Double?, burstA: SCNVector4, burstB: SCNVector4) {
-        let timeVal = NSValue(scnVector4: SCNVector4(Float(t), reducedMotion ? 1 : 0, Float(override), 0))
-        let valA = NSValue(scnVector4: burstA)
-        let valB = NSValue(scnVector4: burstB)
-        r.material.setValue(timeVal, forKey: "showTime")
-        r.material.setValue(valA, forKey: "burstA")
-        r.material.setValue(valB, forKey: "burstB")
-        r.modelShowing?.update(t: r.credits ? FinaleTour.handOver.to : t, reducedMotion: reducedMotion)
-        if let models = r.modelMaterial {
-            models.setValue(timeVal, forKey: "showTime")
-            models.setValue(valA, forKey: "burstA")
-            models.setValue(valB, forKey: "burstB")
+        // Boxed and set only when it changed: every `setValue` costs an object on the render thread.
+        let written = r.written
+        let time = SIMD4<Float>(Float(t), reducedMotion ? 1 : 0, Float(override), 0)
+        let flashA = SIMD4<Float>(Float(burstA.x), Float(burstA.y), Float(burstA.z), Float(burstA.w))
+        let flashB = SIMD4<Float>(Float(burstB.x), Float(burstB.y), Float(burstB.z), Float(burstB.w))
+        let timeVal = written.time == time ? nil : NSValue(scnVector4: SCNVector4(time.x, time.y, time.z, time.w))
+        let valA = written.burstA == flashA ? nil : NSValue(scnVector4: burstA)
+        let valB = written.burstB == flashB ? nil : NSValue(scnVector4: burstB)
+        written.time = time
+        written.burstA = flashA
+        written.burstB = flashB
+        func write(_ material: SCNMaterial) {
+            if let timeVal { material.setValue(timeVal, forKey: "showTime") }
+            if let valA { material.setValue(valA, forKey: "burstA") }
+            if let valB { material.setValue(valB, forKey: "burstB") }
         }
-        for m in r.movers {
+        write(r.material)
+        r.modelShowing?.update(t: r.credits ? FinaleTour.handOver.to : t, reducedMotion: reducedMotion)
+        if let models = r.modelMaterial { write(models) }
+        // the mirrors copy each source's lights the first time and whenever a mover's changed
+        var lightsChanged = !written.lightsCopied || written.glows.count != r.movers.count
+        if written.glows.count != r.movers.count { written.glows = Array(repeating: nil, count: r.movers.count) }
+        written.lightsCopied = true
+        for (i, m) in r.movers.enumerated() {
             var time: Double?
             if !reducedMotion {
                 if let motionAll {
@@ -2487,20 +2514,21 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 }
             }
             let state = CitySkyline.motionState(m.motion, timeSec: time)
-            m.material.setValue(timeVal, forKey: "showTime")
-            m.material.setValue(NSValue(scnVector4: SCNVector4(r.neon, Float(state.glow), 0, 0)), forKey: "cityLook")
-            m.material.setValue(valA, forKey: "burstA")
-            m.material.setValue(valB, forKey: "burstB")
+            write(m.material)
+            let glow = Float(state.glow)
+            if written.glows[i] != glow {
+                written.glows[i] = glow
+                lightsChanged = true
+                m.material.setValue(NSValue(scnVector4: SCNVector4(r.neon, glow, 0, 0)), forKey: "cityLook")
+            }
             m.node.simdPosition = m.rest + m.tangent * Float(state.dx)
             m.node.simdOrientation = simd_quatf(angle: Float(state.angleRad), axis: m.normal)
             m.mirror.simdPosition = m.node.simdPosition
             m.mirror.simdOrientation = m.node.simdOrientation
         }
         for (source, twin) in r.mirrors {
-            twin.setValue(source.value(forKey: "showTime"), forKey: "showTime")
-            twin.setValue(source.value(forKey: "cityLook"), forKey: "cityLook")
-            twin.setValue(valA, forKey: "burstA")
-            twin.setValue(valB, forKey: "burstB")
+            write(twin)
+            if lightsChanged { twin.setValue(source.value(forKey: "cityLook"), forKey: "cityLook") }
         }
     }
 
@@ -2764,7 +2792,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let p = Finale3D.skylineWorld(b.x, b.y, 0)
             node.isHidden = false
             node.simdPosition = SIMD3<Float>(Float(p.x), Float(p.y), Float(p.z + 3 + Double(i % 5) * 0.6))
-            node.geometry?.firstMaterial?.diffuse.contents = RenderBridge.color(hex: b.colorHex)
+            // the list compacts as beads go, so a node's colour can change: written only then
+            if beadColors[i] != b.colorHex {
+                beadColors[i] = b.colorHex
+                node.geometry?.firstMaterial?.diffuse.contents = RenderBridge.color(hex: b.colorHex)
+            }
         }
         let balloons = plan?.show == .balloons && !reducedMotion && showT >= 0 ? CityFinale.balloons(showT) : []
         for (i, node) in balloonNodes.enumerated() {
@@ -3089,7 +3121,7 @@ struct FinaleSceneView: UIViewRepresentable {
         view.preferredFramesPerSecond = 60
         view.rendersContinuously = true
         view.isPlaying = true
-        view.antialiasingMode = UIDevice.current.userInterfaceIdiom == .phone ? .multisampling2X : .multisampling4X
+        view.antialiasingMode = SCNAntialiasingMode(AppFeel.finaleSmoothing(isPhone: UIDevice.current.userInterfaceIdiom == .phone, tier: stage.qualityTier))
         view.backgroundColor = .black
         view.isUserInteractionEnabled = false
         view.showsStatistics = FinaleClock.testShowsStatistics
@@ -3110,7 +3142,7 @@ struct FinaleSceneView: NSViewRepresentable {
         view.preferredFramesPerSecond = 60
         view.rendersContinuously = true
         view.isPlaying = true
-        view.antialiasingMode = .multisampling4X
+        view.antialiasingMode = SCNAntialiasingMode(AppFeel.finaleSmoothing(isPhone: false, tier: stage.qualityTier))
         view.backgroundColor = .black
         return view
     }

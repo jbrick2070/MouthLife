@@ -67,7 +67,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var activeCartridgeId: String?
     private var cachedArcadeSnapshot: SessionSnapshot?
     private var cachedDistrictBoxes: [AABB2D] = []
-    private var mutansPool: [Int: SCNNode] = [:]
+    /// A germ's node, with its wheel found once.
+    private struct GermNode {
+        let node: SCNNode
+        let roll: SCNNode?
+    }
+    private var mutansPool: [Int: GermNode] = [:]
+    /// Hidden germ and acid pool nodes, made with the stage: none is built in the middle of play.
+    private var spareGerms = Spares<GermNode>()
+    private var sparePools = Spares<SCNNode>()
+    /// The spares drawn for the stage's first frames (`warmUpEffects`).
+    private var warmFramesLeft = 0
+    private var warmGerm: GermNode?
+    private var warmPool: SCNNode?
     private struct AcidPoolFootprint: Equatable {
         let x: Double
         let z: Double
@@ -129,6 +141,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     nonisolated(unsafe) static var testGumTier: QualityTier?
     private var companionGumTier: QualityTier?
     private var stageGumTier: QualityTier?
+    private var companionGumShadow = EnamelShaders.GumShadow()
+    private var stageGumShadow = EnamelShaders.GumShadow()
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -576,7 +590,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         // Tear down old stage nodes
         activeStageNodes?.rootNode.removeFromParentNode()
-        for (_, node) in mutansPool { node.removeFromParentNode() }
+        for (_, germ) in mutansPool { germ.node.removeFromParentNode() }
+        spareGerms = Spares()
+        sparePools = Spares()
+        warmGerm = nil
+        warmPool = nil
         for (_, node) in acidPoolNodes { node.removeFromParentNode() }
         mutansPool.removeAll()
         mutansRollState.removeAll()
@@ -619,7 +637,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             forKey: "depthCueVec"
         )
         stageGumTier = nil
+        stageGumShadow = EnamelShaders.GumShadow()
         syncGumTier(stage.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
+        spareGerms = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeGerm(on: stage) })
+        sparePools = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeAcidPool(on: stage) })
+        warmFramesLeft = 3
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
         let skyline = CitySkylineBuilder.build(
@@ -1313,6 +1335,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         EnamelShaders.updateGingivaMaterial(
             companionNodes.gingivaMaterial,
+            shadow: &companionGumShadow,
             motionTimeSec: motionTime,
             audioBass: smoothedAudioBands.x,
             audioHigh: smoothedAudioBands.z
@@ -1496,6 +1519,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         if let arcadeGumMat = activeStageNodes?.gingivaBedNode.geometry?.firstMaterial {
             EnamelShaders.updateGingivaMaterial(
                 arcadeGumMat,
+                shadow: &stageGumShadow,
                 motionTimeSec: motionTime,
                 audioBass: smoothedAudioBands.x,
                 audioHigh: smoothedAudioBands.z,
@@ -1523,6 +1547,66 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         syncStageEntities(snap: snap, cart: cart, alpha: alpha)
+        warmUpEffects()
+    }
+
+    /// A hidden germ, a child of the stage (whose root sits at the world origin, so world placement
+    /// is unchanged): hidden with it on Home and torn down with it on the next mount.
+    private static func makeGerm(on stage: CartridgeStageNodes) -> GermNode {
+        let node = ProceduralMeshBuilder.buildMutansNode()
+        configureShadowCasting(node)
+        node.isHidden = true
+        stage.rootNode.addChildNode(node)
+        return GermNode(node: node, roll: node.childNode(withName: SpriteModels.germRollName, recursively: false))
+    }
+
+    private static func makeAcidPool(on stage: CartridgeStageNodes) -> SCNNode {
+        let node = ProceduralMeshBuilder.buildAcidPoolNode(
+            radius: Float(GameConfig.acidPoolRadius),
+            tintHex: stage.landmarkColors.acidPoolHex
+        )
+        configureShadowCasting(node)
+        node.isHidden = true
+        stage.rootNode.addChildNode(node)
+        return node
+    }
+
+    /// SceneKit builds a material's pipeline the first time it draws it, and draws nothing that is
+    /// hidden. So for a new stage's first two frames one spare of each is drawn at the ship, far too
+    /// small to see, solid and then see-through: none of them is compiled in the middle of play.
+    private func warmUpEffects() {
+        guard warmFramesLeft > 0, let stage = activeStageNodes else { return }
+        warmFramesLeft -= 1
+        let tiny = SIMD3<Float>(repeating: 0.001)
+        let ship = SIMD3<Float>(Float(currProbePos.x), Float(currProbeY) + 0.5, Float(currProbePos.z))
+        if warmFramesLeft == 0 {
+            if let germ = warmGerm {
+                germ.node.isHidden = true
+                germ.node.simdScale = SIMD3<Float>(repeating: 1)
+                spareGerms.giveBack(germ)
+            }
+            if let pool = warmPool {
+                pool.isHidden = true
+                pool.simdScale = SIMD3<Float>(repeating: 1)
+                pool.opacity = 1
+                sparePools.giveBack(pool)
+            }
+            warmGerm = nil
+            warmPool = nil
+        } else if warmGerm == nil {
+            let germ = spareGerms.take { Self.makeGerm(on: stage) }
+            let pool = sparePools.take { Self.makeAcidPool(on: stage) }
+            for node in [germ.node, pool] {
+                node.simdPosition = ship
+                node.simdScale = tiny
+                node.isHidden = false
+            }
+            warmGerm = germ
+            warmPool = pool
+        } else {
+            // the second frame: fading, as an acid pool is drawn in play
+            warmPool?.opacity = 0.82
+        }
     }
 
     private func syncStageEntities(snap: SessionSnapshot, cart: WorldCartridge, alpha: Double) {
@@ -1597,22 +1681,22 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         liveMutansIds.removeAll(keepingCapacity: true)
         for m in snap.mutans {
             liveMutansIds.insert(m.id)
-            let node: SCNNode
+            let germ: GermNode
             if let existing = mutansPool[m.id] {
-                node = existing
+                germ = existing
             } else {
-                let created = ProceduralMeshBuilder.buildMutansNode()
-                Self.configureShadowCasting(created)
-                // A child of the stage (whose root sits at the world origin, so world placement is
-                // unchanged): hidden with it on Home and torn down with it on the next mount.
-                stage.rootNode.addChildNode(created)
-                mutansPool[m.id] = created
-                node = created
+                germ = spareGerms.take { Self.makeGerm(on: stage) }
+                // as new: a used one keeps the turn it had
+                germ.node.simdOrientation = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
+                germ.roll?.simdEulerAngles = .zero
+                germ.node.isHidden = false
+                mutansPool[m.id] = germ
             }
+            let node = germ.node
             let prev = prevMutansPos[m.id] ?? m.pos
             var mx = prev.x + (m.pos.x - prev.x) * alpha
             var mz = prev.z + (m.pos.z - prev.z) * alpha
-            let germRoll = node.childNode(withName: SpriteModels.germRollName, recursively: false)
+            let germRoll = germ.roll
             if germRoll != nil {
                 // The play bounces a germ off the teeth at 0.45; the wheel is drawn wider and the teeth a
                 // little fuller than their walls, so the drawn wheel keeps clear of them (look only).
@@ -1657,7 +1741,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 deadEntityIds.append(id)
             }
             for id in deadEntityIds {
-                mutansPool.removeValue(forKey: id)?.removeFromParentNode()
+                if let germ = mutansPool.removeValue(forKey: id) {
+                    germ.node.isHidden = true
+                    spareGerms.giveBack(germ)
+                }
                 mutansRollState.removeValue(forKey: id)
             }
         }
@@ -1673,12 +1760,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 node = existing
                 needsPlace = acidPoolFootprints[p.id] != footprint
             } else {
-                let created = ProceduralMeshBuilder.buildAcidPoolNode(
-                    radius: Float(p.radius),
-                    tintHex: stage.landmarkColors.acidPoolHex
-                )
-                Self.configureShadowCasting(created)
-                stage.rootNode.addChildNode(created)
+                let created = sparePools.take { Self.makeAcidPool(on: stage) }
+                // the spares are made at the game's one pool radius
+                let scale = Float(p.radius / GameConfig.acidPoolRadius)
+                created.simdScale = SIMD3<Float>(scale, 1, scale)
+                created.isHidden = false
                 acidPoolNodes[p.id] = created
                 node = created
                 needsPlace = true
@@ -1696,7 +1782,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 deadEntityIds.append(id)
             }
             for id in deadEntityIds {
-                acidPoolNodes.removeValue(forKey: id)?.removeFromParentNode()
+                if let pool = acidPoolNodes.removeValue(forKey: id) {
+                    pool.isHidden = true
+                    sparePools.giveBack(pool)
+                }
                 acidPoolFootprints.removeValue(forKey: id)
             }
         }

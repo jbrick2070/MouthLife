@@ -26,3 +26,29 @@ public enum AppFeel {
         return 0.65 + 0.45 * s + 0.09 * bass
     }
 }
+
+extension AppFeel {
+    /// The finale's edge smoothing: 2X on phones and on low-level iPads and Macs, else 4X.
+    public static func finaleSmoothing(isPhone: Bool, tier: QualityTier) -> SceneAntialiasing {
+        isPhone ? .multisampling2X : SceneAntialiasing.antialiasing(for: tier)
+    }
+
+    /// The finale's bloom strength. The city stage has no bloom on any level, so the low level
+    /// does without it here too.
+    public static func finaleBloom(tier: QualityTier) -> Double {
+        tier == .low ? 0 : 0.9
+    }
+}
+
+/// Things made ahead of time and used again: taking one makes a new one only when none is spare.
+public struct Spares<Item> {
+    private var items: [Item]
+
+    public init(_ items: [Item] = []) { self.items = items }
+
+    public var count: Int { items.count }
+
+    public mutating func take(orMake make: () -> Item) -> Item { items.popLast() ?? make() }
+
+    public mutating func giveBack(_ item: Item) { items.append(item) }
+}

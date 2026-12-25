@@ -1699,8 +1699,15 @@ public enum EnamelShaders {
         return mat
     }
 
+    /// What one gum material's frame values were last set to, so they are written only when changed.
+    public struct GumShadow {
+        var timeAndBreath: SIMD4<Float>?
+        var headlamp: SIMD4<Float>?
+    }
+
     public static func updateGingivaMaterial(
         _ material: SCNMaterial,
+        shadow: inout GumShadow,
         gingivaHex: UInt32? = nil,
         motionTimeSec: Float,
         breathingStrength: Float = 0.35,
@@ -1712,11 +1719,13 @@ public enum EnamelShaders {
             let base = RenderBridge.srgbSIMD3(hex: hex)
             material.setValue(NSValue(scnVector3: RenderBridge.scnVec3(base)), forKey: "gingivaBaseColor")
         }
-        material.setValue(
-            NSValue(scnVector4: RenderBridge.scnVec4(motionTimeSec, breathingStrength, audioBass, audioHigh)),
-            forKey: "gingivaTimeAndBreath"
-        )
-        if let headlamp {
+        let frame = SIMD4<Float>(motionTimeSec, breathingStrength, audioBass, audioHigh)
+        if shadow.timeAndBreath != frame {
+            shadow.timeAndBreath = frame
+            material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(frame)), forKey: "gingivaTimeAndBreath")
+        }
+        if let headlamp, shadow.headlamp != headlamp {
+            shadow.headlamp = headlamp
             material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(headlamp)), forKey: "headlampVec")
         }
     }
@@ -1736,12 +1745,13 @@ public enum EnamelShaders {
     public static func updateEarthGlobeTime(
         _ material: SCNMaterial,
         timeSec: Float,
-        audioBands: SIMD4<Float> = .zero
+        audioBands: SIMD4<Float> = .zero,
+        last: inout SIMD4<Float>?
     ) {
-        material.setValue(
-            NSValue(scnVector4: RenderBridge.scnVec4(timeSec, audioBands.x, audioBands.y, audioBands.z)),
-            forKey: "earthTimeAndSun"
-        )
+        let value = SIMD4<Float>(timeSec, audioBands.x, audioBands.y, audioBands.z)
+        guard last != value else { return }
+        last = value
+        material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(value)), forKey: "earthTimeAndSun")
     }
 
     public static func makeAtmosphereHaloMaterial() -> SCNMaterial {
@@ -1757,7 +1767,9 @@ public enum EnamelShaders {
         return mat
     }
 
-    public static func updateAtmosphereHalo(_ material: SCNMaterial, audioBands: SIMD4<Float>) {
+    public static func updateAtmosphereHalo(_ material: SCNMaterial, audioBands: SIMD4<Float>, last: inout SIMD4<Float>?) {
+        guard last != audioBands else { return }
+        last = audioBands
         material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(audioBands)), forKey: "atmosphereAudio")
     }
 
@@ -1815,6 +1827,7 @@ public final class EnamelMaterialController {
     private var lastFlossCue = SIMD4<Float>.zero
     private var lastHeadlampVec: SIMD4<Float>?
     private var lastWaveCols: simd_float4x4?
+    private var lastWorldAndTime: SIMD4<Float>?
     private var lastDistrictCols: simd_float4x4?
     private var lastDistrictAges: SIMD4<Float>?
     private var lastFoamSamples: [FoamTrailSample]?
@@ -1866,6 +1879,7 @@ public final class EnamelMaterialController {
         lastDistrictCols = nil
         lastDistrictAges = nil
         lastFoamSamples = nil
+        lastWorldAndTime = nil
 
         uploader.upload(rgbaBytes: rgbaBytes, width: gridWidth, height: gridHeight)
         material.setValue(
@@ -1970,10 +1984,11 @@ public final class EnamelMaterialController {
     }
 
     public func updateFrameUniforms(_ u: EnamelFrameUniforms) {
-        material.setValue(
-            NSValue(scnVector4: RenderBridge.scnVec4(worldWidth, worldDepth, u.nowSec, u.motionTimeSec)),
-            forKey: "worldSizeAndTime"
-        )
+        let worldAndTime = SIMD4<Float>(worldWidth, worldDepth, u.nowSec, u.motionTimeSec)
+        if lastWorldAndTime != worldAndTime {
+            lastWorldAndTime = worldAndTime
+            material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(worldAndTime)), forKey: "worldSizeAndTime")
+        }
         let c0 = SIMD4<Float>(Float(u.discloseOrigin.x), Float(u.discloseOrigin.z), u.discloseRadius, u.discloseStrength)
         let c1 = SIMD4<Float>(Float(u.rinseOrigin.x), Float(u.rinseOrigin.z), u.rinseRadius, u.rinseStrength)
         let c2 = SIMD4<Float>(Float(u.probePosition.x), Float(u.probePosition.z), u.probeFoamRadius, u.probeFoamStrength)

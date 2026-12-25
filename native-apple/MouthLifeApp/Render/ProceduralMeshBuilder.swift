@@ -580,6 +580,8 @@ public final class CosmicBackdropNodes {
     public let earthGlobeMaterial: SCNMaterial
     public let atmosphereHaloNode: SCNNode
     public let atmosphereHaloMaterial: SCNMaterial?
+    private var earthValueWritten: SIMD4<Float>?
+    private var atmosphereValueWritten: SIMD4<Float>?
     public let cityBeaconNodes: [String: SCNNode]
     public let stationOrbitPivotNode: SCNNode
     public let stationAuroraNode: SCNNode
@@ -694,9 +696,9 @@ public final class CosmicBackdropNodes {
     ) {
         let t = reducedMotion ? Float(0) : nowSec
         let audio = reducedMotion ? SIMD4<Float>.zero : audioBands
-        EnamelShaders.updateEarthGlobeTime(earthGlobeMaterial, timeSec: t, audioBands: audio)
+        EnamelShaders.updateEarthGlobeTime(earthGlobeMaterial, timeSec: t, audioBands: audio, last: &earthValueWritten)
         if let atmoMat = atmosphereHaloMaterial {
-            EnamelShaders.updateAtmosphereHalo(atmoMat, audioBands: audio)
+            EnamelShaders.updateAtmosphereHalo(atmoMat, audioBands: audio, last: &atmosphereValueWritten)
         }
         let haloBreath: Float = 1.0 + audio.x * 0.022 + audio.w * 0.014
         atmosphereHaloNode.simdScale = SIMD3<Float>(repeating: haloBreath)
