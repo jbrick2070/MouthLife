@@ -776,7 +776,17 @@ export class CabCloseUp {
     // The Surge's spray alone takes 140 sparks a second: with the table's 180 slots it ran over a sealed zone's
     // stars in mid-flight. In the cab a spark is two triangles, so every slot the pool has is in use.
     fx.activeParticleCap = fx.particleInst.count = cab ? fx.particles.length : this.table.particleCap;
-    if (!cab) fx.parkParticles(this.table.particleCap);
+    if (!cab) {
+      // The sparks still alive past the table's slots take free ones below, so parking ends only those with no room.
+      const slots = fx.particles;
+      for (let from = this.table.particleCap, to = 0; from < slots.length; from++) {
+        if (!slots[from].active) continue;
+        while (to < this.table.particleCap && slots[to].active) to++;
+        if (to === this.table.particleCap) break;
+        Object.assign(slots[to], slots[from]);
+      }
+      fx.parkParticles(this.table.particleCap);
+    }
     if (cab) this.sparks.reset(fx.particles);
     fx.shardInst.geometry = cab ? this.cabShardGeo : this.table.shardGeo;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;

@@ -136,6 +136,23 @@ describe('the close-up pass on an entity batch', () => {
     expect(i.bridgeInst.geometry).toBe(table.bg);
   });
 
+  it('going to the table moves the sparks still alive past its slots into free ones, and ends only those with no room', () => {
+    const fx = new EntityBatchRenderer();
+    const pool = fx as unknown as { particles: { active: boolean; x: number }[]; activeParticleCap: number };
+    const pass = new CabCloseUp(fx);
+    const cap = pool.activeParticleCap;
+    pass.setCab(true);
+    expect(pool.particles.length).toBeGreaterThan(cap);
+    // A seal's burst: ten slots below the table's are free, fifteen live sparks lie past them.
+    pool.particles.forEach((p, i) => Object.assign(p, { active: (i >= 10 && i < cap) || (i >= cap && i < cap + 15), x: i }));
+    pass.setCab(false);
+    const live = pool.particles.filter((p) => p.active);
+    expect(live).toHaveLength(cap);
+    expect(pool.particles.slice(cap).some((p) => p.active)).toBe(false);
+    expect(pool.particles.slice(0, 10).map((p) => p.x)).toEqual(Array.from({ length: 10 }, (_v, i) => cap + i));
+    expect(pool.particles.slice(10, cap).every((p, i) => p.x === 10 + i)).toBe(true);
+  });
+
   it('a biofilm bridge in the cab is a sagging strand from tooth to tooth, thick where it clings and thin between', () => {
     const fx = new EntityBatchRenderer();
     const cord = (fx as unknown as Internals).bridgeInst.geometry;
