@@ -37,6 +37,7 @@ import * as THREE from 'three';
 import { plaqueFilmUniforms } from './plaqueFilm';
 import { TUNING } from '../tuning';
 import { skyMirrorUniforms } from './paintedSky';
+import { NOISE_CELLS, streetNoiseUniforms } from './streetNoise';
 import { bearingDirection, MOON } from './skyLook';
 
 export interface ShaderAnchorPatch {
@@ -172,6 +173,22 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     vec3 plain = mix(uQuestSkyLow, uQuestSkyTop, smoothstep(-0.1, 0.7, d.y));
     return uQuestMirrorOn > 0.0 ? mix(plain, textureLod(uQuestMirror, d, lod).rgb, uQuestMirrorOn) : plain;
   }`,
+  },
+  {
+    name: 'noise picture',
+    // The end of the shared valueNoise(): everything below it reads the picture.
+    anchor: 'return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);\n  }',
+    after: /* glsl */ `
+  // Quest: the same noise, its cells in a small picture (streetNoise.ts), so one read does the work of four
+  // sums. A street near the eye asks for it more than ten times a pixel, twice over for the two eyes.
+  uniform sampler2D uQuestCells;
+  float qsNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return textureLod(uQuestCells, (i + f + 0.5) / vec2(${NOISE_CELLS.x.toFixed(1)}, ${NOISE_CELLS.y.toFixed(1)}), 0.0).r;
+  }
+  #define valueNoise qsNoise`,
   },
   {
     name: 'ragged edge',
@@ -334,8 +351,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     // The cab's clean street: pearl lit by its own city's sky and one warm key light. This shader's colours are the display's.
     float qsPearl = 0.0;
     if (!QS_MUSEUM && uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1 && vVertColor.g >= ${QUEST_CROWN_BELOW.toFixed(1)}) {
-      qsPearl = 1.0 - plaqueMask;
-      if (qsPearl > 0.004) {
+      // Nothing on dense plaque (its mask ends at 0.98), which would hide it and pay for it all the same.
+      qsPearl = clamp((1.0 - plaqueMask) * 1.0526 - 0.0526, 0.0, 1.0);
+      if (qsPearl > 0.0) {
         // Polished: only a trace of the fine relief is left.
         vec3 qpN = safeUnit(mix(safeUnit(vWorldNormal), N, 0.15));
         float qpKey = max(dot(qpN, L1) * 0.62 + 0.38, 0.0);
@@ -347,7 +365,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         qpBody *= 1.0 + qpNacre * ${QUEST_STREET_PEARL.nacre.toFixed(2)};
         // A sealed zone keeps a breath of its mint; more of it made grey clay of the pearl under a purple sky.
         qpBody *= mix(vec3(1.0), ${glslVec3(QUEST_STREET_PEARL.mint)}, clamp(fluorideSeal, 0.0, 1.0));
-        cleanEnamel = pow(max(qpBody * qpLight, vec3(0.0)), vec3(0.4545));
+        cleanEnamel = mix(cleanEnamel, pow(max(qpBody * qpLight, vec3(0.0)), vec3(0.4545)), min(1.0, qsPearl * 20.0));
       }
     }
     // G3.1: the lit colour before the boom lamp's lift (the cab's pool replaces it, below).
@@ -510,7 +528,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     before: /* glsl */ `// Quest G3.1: the cab street's cooler, dimmer ambient, on the finished colour.
     if (qsPoolOn > 0.5) baseColor *= ${glslVec3(QUEST_POOL.ambient)};
     // The clean street mirrors the painted sky, the more the flatter it is seen.
-    if (qsPearl > 0.004) {
+    if (qsPearl > 0.0) {
       vec3 qmN = safeUnit(mix(safeUnit(vWorldNormal), N, 0.06));
       vec3 qmR = reflect(-V, qmN);
       qmR = normalize(vec3(qmR.x, max(qmR.y, 0.03), qmR.z));
@@ -566,6 +584,8 @@ export interface StreetUniforms {
   /** The painted sky's small copy and how much of it is there; shared by every city (paintedSky.ts). */
   uQuestMirror: THREE.IUniform<THREE.CubeTexture | null>;
   uQuestMirrorOn: THREE.IUniform<number>;
+  /** The shared noise's cells as a small picture; one for the app (streetNoise.ts). */
+  uQuestCells: THREE.IUniform<THREE.Texture>;
   /** G2: plaque give state (bite, crackStrength, liftOn, giveWetSec). */
   uQuestGive: THREE.IUniform<THREE.Vector4>;
   /** G2: plaque give tuning (giveThin, giveCrackLo, giveCrackHi, giveLiftM). */
@@ -594,6 +614,7 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
     uQuestSurge: { value: new THREE.Vector4(0, 0, 0, 0) },
     ...plaqueFilmUniforms,
     ...skyMirrorUniforms,
+    ...streetNoiseUniforms,
   };
   Object.assign(material.uniforms, u);
   material.needsUpdate = true;

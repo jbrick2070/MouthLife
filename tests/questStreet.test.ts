@@ -4,6 +4,7 @@ import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsM
 import { loadPlaqueFilm, PLAQUE_FILM, plaqueFilmTexture, plaqueFilmUniforms } from '../src/quest/stage/plaqueFilm';
 import { MOUND_CAP, PlaqueMounds } from '../src/quest/stage/mounds';
 import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetGive, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
+import { NOISE_CELLS, noiseCell, streetNoiseUniforms } from '../src/quest/stage/streetNoise';
 import { applyTuneSearch, TUNING } from '../src/quest/tuning';
 import { runGlslColour } from './support/glslChannel';
 
@@ -45,7 +46,7 @@ describe('enamel street patch: anchor guard', () => {
 
   it('fails, naming the patch, when an anchor is missing or appears twice', () => {
     const src = enamel.material.fragmentShader;
-    const first = ENAMEL_STREET_PATCHES[1];
+    const first = ENAMEL_STREET_PATCHES.find((p) => p.name === 'ragged edge')!;
     expect(() => patchShaderSource(src.replace(first.anchor, ''))).toThrow(/ragged edge.*0 times/);
     expect(() => patchShaderSource(`${src}\n${first.anchor}`)).toThrow(/ragged edge.*2 times/);
   });
@@ -74,7 +75,7 @@ describe('enamel street patch: anchor guard', () => {
     expect(patched).toContain('if (uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0)');
     // Every Quest block after the gate is behind qsNear > 0.0 (except G3.1's light pool, pool ambient,
     // and the cab seal celebration which gates directly on uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0).
-    const blocks = ENAMEL_STREET_PATCHES.slice(2)
+    const blocks = ENAMEL_STREET_PATCHES.filter((p) => !['declarations', 'noise picture', 'ragged edge'].includes(p.name))
       .filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient' && !p.name.startsWith('cab seal'))
       .map((p) => `${p.before ?? ''}${p.after ?? ''}`);
     for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
@@ -87,10 +88,10 @@ describe('enamel street patch: anchor guard', () => {
     // The pool's ambient is on the finished colour, only where the pool's gate set qsPoolOn.
     const ambient = ENAMEL_STREET_PATCHES.find((p) => p.name === 'pool ambient')!;
     expect(ambient.anchor).toBe('gl_FragColor = vec4(filmTone(baseColor), 1.0);');
-    expect(ambient.before!.replace(/\/\/.*$/gm, '').trim()).toMatch(/^if \(qsPoolOn > 0\.5\) baseColor \*= vec3\([^)]*\);\s*if \(qsPearl > 0\.004\) \{[^{}]*\}$/);
+    expect(ambient.before!.replace(/\/\/.*$/gm, '').trim()).toMatch(/^if \(qsPoolOn > 0\.5\) baseColor \*= vec3\([^)]*\);\s*if \(qsPearl > 0\.0\) \{[^{}]*\}$/);
     // The pearl street (its light, its mirror) is the cab's alone: qsPearl stays 0 at the table, in the museum look, at uDetail 0 and on the crowns.
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toMatch(
-      /float qsPearl = 0\.0;\s*if \(!QS_MUSEUM && uQuestStreet > 0\.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0\.0 && uQuestLook\.x > 0\.1 && vVertColor\.g >= -2\.5\) \{\s*qsPearl = 1\.0 - plaqueMask;/,
+      /float qsPearl = 0\.0;\s*if \(!QS_MUSEUM && uQuestStreet > 0\.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0\.0 && uQuestLook\.x > 0\.1 && vVertColor\.g >= -2\.5\) \{\s*(?:\/\/.*\s*)?qsPearl = clamp\(\(1\.0 - plaqueMask\) \* 1\.0526 - 0\.0526, 0\.0, 1\.0\);/,
     );
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toContain('float qsPoolOn = 0.0;');
     // The pool's spec kick and the dense plaque are behind qsPoolV (0 off the pool) and qsGround.
@@ -99,6 +100,44 @@ describe('enamel street patch: anchor guard', () => {
     // Portable GLSL ES §8.2: no pow() on signed offsets, and the twin-lobe exponentials stay restricted to their near-field coverage.
     expect(pool.after).not.toContain('pow(');
     expect(pool.after).toContain('qa > -1.40 && qa < 9.00');
+  });
+
+  it('the noise picture holds the shared shader\'s own noise: the same cells, one whole repeat', () => {
+    // The picture is worked out in noiseCell; a change to the shared hash must be made there too.
+    expect(enamel.material.fragmentShader).toContain(`float hash21(vec2 p) {
+    p *= vec2(34.0, 21.0);
+    p = (p - 100.0 * floor((p + 0.5) * 0.01)) * 0.01;
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }`);
+    const t = streetNoiseUniforms.uQuestCells.value as THREE.DataTexture;
+    expect([t.image.width, t.image.height]).toEqual([NOISE_CELLS.x, NOISE_CELLS.y]);
+    expect([t.wrapS, t.wrapT, t.minFilter, t.magFilter]).toEqual([THREE.RepeatWrapping, THREE.RepeatWrapping, THREE.LinearFilter, THREE.LinearFilter]);
+    const data = t.image.data as Uint16Array;
+    const wrap = (v: number, n: number) => ((v % n) + n) % n;
+    const cell = (x: number, y: number) => THREE.DataUtils.fromHalfFloat(data[wrap(y, NOISE_CELLS.y) * NOISE_CELLS.x + wrap(x, NOISE_CELLS.x)]);
+    const seen: number[] = [];
+    for (const [x, y] of [[0, 0], [7, 3], [49, 99], [50, 100], [131, 407], [-1, -1], [-73, 12], [1000, -2501]]) {
+      expect(cell(x, y), `${x}, ${y}`).toBeCloseTo(noiseCell(x, y), 3);
+      expect(noiseCell(x + NOISE_CELLS.x, y), `${x}, ${y}: one repeat along x`).toBeCloseTo(noiseCell(x, y), 6);
+      expect(noiseCell(x, y + NOISE_CELLS.y), `${x}, ${y}: one repeat along y`).toBeCloseTo(noiseCell(x, y), 6);
+      seen.push(noiseCell(x, y));
+    }
+    expect(Math.max(...seen) - Math.min(...seen)).toBeGreaterThan(0.4);
+    // Every noise the street reads comes from it: the name is taken over once the shared function has ended.
+    const patched = patchShaderSource(enamel.material.fragmentShader);
+    const over = patched.indexOf('#define valueNoise qsNoise');
+    expect(over).toBeGreaterThan(patched.indexOf('float valueNoise(vec2 p) {'));
+    expect(patched.slice(0, over)).not.toMatch(/=[^;\n]*valueNoise\(/);
+    expect(patched.indexOf('void main() {')).toBeGreaterThan(over);
+  });
+
+  it('dense plaque pays nothing for the pearl it hides, and a cleaned tooth has all of it', () => {
+    const pearl = (mask: number) => Math.max(0, Math.min(1, (1 - mask) * 1.0526 - 0.0526));
+    expect(pearl(0.98)).toBe(0);
+    expect(pearl(0)).toBeCloseTo(1, 3);
+    // No step where it starts: the light that replaces the enamel fades in with it.
+    expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toContain('min(1.0, qsPearl * 20.0));');
   });
 
   it('the seal turns the crowns gold for its wave, then gives them their porcelain back; the street keeps its gold line', () => {
@@ -241,8 +280,8 @@ describe('plaque film: one shared picture for the close-up plaque', () => {
 });
 
 describe('G2: plaque give (thin, crack, lift, wet) and mound pool', () => {
-  it('keeps the exact 9 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
-    expect(ENAMEL_STREET_PATCHES).toHaveLength(9);
+  it('keeps the exact 10 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
+    expect(ENAMEL_STREET_PATCHES).toHaveLength(10);
     const e = new EnamelBiophysicsMaterial();
     const u = applyStreetPatch(e.material);
     expect(occurrences(e.material.fragmentShader, 'textureGrad(uQuestFilm')).toBe(1);
