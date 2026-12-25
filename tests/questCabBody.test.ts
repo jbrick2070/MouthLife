@@ -64,12 +64,12 @@ describe('the cockpit model in the shell', () => {
   });
 
   it('keeps every part name the built-in cab has, each in the same place', () => {
-    const before = names(plain);
+    // The dash's own screws are painted on the model.
+    const before = [...names(plain)].filter((name) => name !== 'cab-screw');
     const after = names(moulded);
-    expect([...before].filter((n) => !after.has(n))).toEqual([]);
+    expect(before.filter((n) => !after.has(n))).toEqual([]);
     for (const name of before) {
-      // The dash's own screws are painted now; its corner sweeps back to meet the sill.
-      if (name === 'cab-rivet') continue;
+      // The dash's corner sweeps back to meet the sill.
       const most = name === 'cab-dash' ? 0.12 : 0.06;
       const a = new THREE.Box3().setFromPoints(corners(plain, name));
       const b = new THREE.Box3().setFromPoints(corners(moulded, name));
@@ -81,8 +81,8 @@ describe('the cockpit model in the shell', () => {
   });
 
   it('leaves every other part exactly as it was, reading the white of the picture', () => {
-    const kept = [...names(plain)].filter((name) => name !== 'cab-rivet' && !CAB_BODY_PARTS.some((p) => p.name === name));
-    expect(kept).toEqual(expect.arrayContaining(['cab-bezel', 'cab-pillar', 'cab-roof-ring', 'cab-pod', 'cab-binnacle-strut', ...DASH_BUTTON_ORDER.map((id) => DASH_BUTTONS[id].partName)]));
+    const kept = [...names(plain)].filter((name) => name !== 'cab-screw' && !CAB_BODY_PARTS.some((p) => p.name === name));
+    expect(kept).toEqual(expect.arrayContaining(['cab-bezel', 'cab-rivet', 'cab-pillar', 'cab-roof-ring', 'cab-pod', 'cab-binnacle-strut', ...DASH_BUTTON_ORDER.map((id) => DASH_BUTTONS[id].partName)]));
     for (const name of kept) {
       const a = corners(plain, name);
       expect(a.length, name).toBeGreaterThan(0);

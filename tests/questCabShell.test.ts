@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { CabShell, DASH_SHELF, PORTHOLE, portholeOffAxisDeg, RETICLE, reticleMarkerRadius } from '../src/quest/cockpit/CabShell';
+import { dashFacePieces } from '../src/quest/cockpit/cabDashFace';
 import { lampCentres } from '../src/quest/cockpit/cabLamps';
-import { binnacleStruts, GOAL_CARD, onCard, pillarAt } from '../src/quest/cockpit/cabParts';
+import { binnacleStruts, buildBinnacle, buildShelf, GOAL_CARD, joinPieces, onCard, pillarAt, type PiecesByKind } from '../src/quest/cockpit/cabParts';
 import { decodeProp } from '../src/quest/stage/propAssets';
 import type { VrCabModelSet } from '../src/quest/cockpit/vrCabModels';
 
@@ -293,6 +294,35 @@ describe('the cockpit in the ending\'s flight', () => {
     expect({ card: seen(shell, card), rods: rods.map((r) => seen(shell, r)), boom: seen(shell, boom), roof: seen(shell, roof) }).toEqual(before);
     expect(seen(shell, jewel)).not.toBeNull();
     expect(shell.lamps.halos.count).toBe(shell.lamps.halos.instanceMatrix.count);
+    shell.dispose();
+  });
+
+  it('takes only the cards\' parts away: the whole shelf and the name plate stay, with every screw in them', () => {
+    const shell = new CabShell();
+    const at = (g: THREE.BufferGeometry, i: number) => {
+      const pos = g.getAttribute('position');
+      return `${pos.getX(i).toFixed(5)},${pos.getY(i).toFixed(5)},${pos.getZ(i).toFixed(5)}`;
+    };
+    /** The corners of every triangle the shell draws now. */
+    const drawn = () => {
+      const out = new Set<string>();
+      for (const { geometry } of Object.values(shell.body.meshes)) {
+        const index = geometry.index!;
+        const end = Math.min(index.count, geometry.drawRange.start + geometry.drawRange.count);
+        for (let i = geometry.drawRange.start; i < end; i++) out.add(at(geometry, index.getX(i)));
+      }
+      return out;
+    };
+    const corners = (pieces: PiecesByKind) => Object.values(pieces).flat().flatMap(({ geometry }) => Array.from({ length: geometry.getAttribute('position').count }, (_v, i) => at(geometry, i)));
+    const dash = corners(joinPieces(buildShelf(DASH_SHELF), dashFacePieces(DASH_SHELF)));
+    const cards = corners(buildBinnacle(DASH_SHELF));
+    const before = drawn();
+    expect([...dash, ...cards].filter((k) => !before.has(k))).toHaveLength(0);
+
+    shell.setFlightView(true);
+    const left = drawn();
+    expect(dash.filter((k) => !left.has(k))).toHaveLength(0);
+    expect(cards.filter((k) => left.has(k))).toHaveLength(0);
     shell.dispose();
   });
 
