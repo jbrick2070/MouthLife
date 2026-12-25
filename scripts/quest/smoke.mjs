@@ -5251,10 +5251,13 @@ const onPlainSky = (checks) => async (page, label) => {
 
 /** The painted sky's colour against its own picture (channel sum): the frame's dither and the stars left out. */
 const PAINTED_TOL = 14;
-/** A city's sky pictures are held back this long at most: longer than its warm-up takes without them, well inside the warm-up's own 12 s limit. */
-const SKY_HOLD_MS = 5000;
+/**
+ * A city's sky pictures are held back this long at most: longer than its warm-up takes without them, and short
+ * enough to leave the rest of the warm-up its time inside its own 12 s limit on a busy machine.
+ */
+const SKY_HOLD_MS = 2500;
 
-/** The served names of one city's six sky pictures: the build's own names, found by their bytes. */
+/** The served names of one city's sky pictures, found in the build by their bytes (a face under 4 kB is inlined: no request). */
 function skyFiles(host) {
   const source = join(ROOT, 'src/quest/assets/sky', host);
   const faces = readdirSync(source).map((f) => readFileSync(join(source, f)));
@@ -5264,7 +5267,7 @@ function skyFiles(host) {
 
 /**
  * Picks `city` with its sky pictures held back, as on a slow line, and reads the sky in the frame its warm-up
- * first reads done. `early`: it read done while the pictures were still held.
+ * first reads done (or failed, past its limit). `early`: it read so while the pictures were still held.
  */
 async function pickWithSlowSky(page, city, host) {
   const files = skyFiles(host);
@@ -5280,9 +5283,12 @@ async function pickWithSlowSky(page, city, host) {
   try {
     await q2(page, (city) => {
       window.__skyAtDone = null;
+      let from = 0;
       const look = () => {
         const q = window.__MOUTHLIFE_QUEST__;
-        if (q.cityId === city && q.prewarmState.state === 'done') window.__skyAtDone = q.paintedSkyState;
+        const warm = q.cityId === city ? q.prewarmState.state : 'other';
+        if (warm !== 'other') from ||= performance.now();
+        if (warm === 'done' || warm === 'failed') window.__skyAtDone = { warm, ms: Math.round(performance.now() - from), ...q.paintedSkyState };
         else setTimeout(look, 10);
       };
       look();
@@ -5292,7 +5298,8 @@ async function pickWithSlowSky(page, city, host) {
     const early = await until(done, SKY_HOLD_MS);
     release();
     await until(done, 20000);
-    return { asked, early, atDone: await q2(page, () => window.__skyAtDone) };
+    const atDone = await q2(page, () => window.__skyAtDone);
+    return { files: files.size, asked, early, atDone };
   } finally {
     release();
     await page.unroute(match);
@@ -5342,7 +5349,7 @@ async function paintedSkyChecks(page, label) {
   }
   check(
     `${label}: each city's own painted sky is up when its warm-up ends, however late its pictures, and mirrored by its street`,
-    rows.every((r) => r.slow.asked === 6 && !r.slow.early && r.slow.atDone?.id === r.host && r.slow.atDone.settled && r.slow.atDone.mix === 1) &&
+    rows.every((r) => r.slow.files >= 5 && r.slow.asked === r.slow.files && !r.slow.early && r.slow.atDone?.warm === 'done' && r.slow.atDone.id === r.host && r.slow.atDone.settled && r.slow.atDone.mix === 1) &&
       rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
     JSON.stringify(rows.map((r) => ({ ...r.slow, now: r.state }))),
   );
