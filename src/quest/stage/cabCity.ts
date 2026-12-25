@@ -9,7 +9,7 @@ import type { WorldCartridge } from '../../engine/types';
 import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
 import type { SharedRideKit } from '../finale/rideKit';
 import { NOISE } from '../finale/rideShaders';
-import { placeRing, RING_LIGHT_COPY, RING_TURN_SPEED } from './cabCityRing';
+import { placeRing, RING_TURN_SPEED, streetCopy } from './cabCityRing';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
 
 /** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees), optional authored district. */
@@ -296,22 +296,19 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   const geos = new Map<string, THREE.BufferGeometry>();
   let totalVerts = 0;
   let totalIdx = 0;
-  const useCopy = (key: string, model: string, copy: 'near' | 'far') => {
-    if (geos.has(key)) return;
-    const m = kit.models.get(model)?.[copy];
-    if (!m) throw new Error(`cab city: ${cartridge.hostId} has no model ${model}`);
+  for (const model of new Set([...spots.map((s) => s[0]), ...ring.map((r) => r.spot[0])])) {
+    const copies = kit.models.get(model);
+    if (!copies) throw new Error(`cab city: ${cartridge.hostId} has no model ${model}`);
+    const m = streetCopy(model, copies);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.positions), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.normals), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uvs!), 2));
     g.setIndex(new THREE.BufferAttribute(Uint16Array.from(m.indices), 1));
-    geos.set(key, g);
+    geos.set(model, g);
     totalVerts += g.getAttribute('position').count;
     totalIdx += g.getIndex()!.count;
-  };
-  for (const [model] of spots) useCopy(model, model, 'near');
-  const ringKey = (model: string) => (RING_LIGHT_COPY.has(model) ? `${model}_far` : model);
-  for (const { spot } of ring) useCopy(ringKey(spot[0]), spot[0], RING_LIGHT_COPY.has(spot[0]) ? 'far' : 'near');
+  }
 
   const dark = new THREE.Color(0, 0, 0);
   const dials: THREE.Color[] = new Array(CAB_CITY_DIAL_COUNT);
@@ -369,8 +366,9 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     const [model, _rawX, z, size, turn = 0] = spots[i];
     const assign = assignments[i];
     const rm = kit.models.get(model)!;
+    // The feet, the roofs and the lamps on them are measured on the full copy, whatever is drawn.
     const near = rm.near;
-    triangles += near.indices.length / 3;
+    triangles += streetCopy(model, rm).indices.length / 3;
 
     const footOffsetY = CAB_SKYLINE_PLACE.baseY - near.min[1] * size;
     posV.set(assign.x, footOffsetY, z);
@@ -490,12 +488,12 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   const ahead = new THREE.Vector3(0, 0, 1);
   ring.forEach(({ spot, x, district, step }, i) => {
     const [model, , z, size, turn = 0, lift = 0, lean = 0] = spot;
-    const shape = kit.models.get(model)![RING_LIGHT_COPY.has(model) ? 'far' : 'near'];
+    const shape = streetCopy(model, kit.models.get(model)!);
     triangles += shape.indices.length / 3;
     posV.set(x, CAB_SKYLINE_PLACE.baseY + lift - shape.min[1] * size, z);
     q.setFromAxisAngle(up, (turn * Math.PI) / 180).multiply(lean3.setFromAxisAngle(ahead, (lean * Math.PI) / 180));
     m4.compose(posV, q, sclV.set(size, size, size));
-    const instId = mesh.addInstance(geoIds.get(ringKey(model))!);
+    const instId = mesh.addInstance(geoIds.get(model)!);
     mesh.setMatrixAt(instId, m4);
     // Floating parts turn at speeds of their own (0.6 to 1 of RING_TURN_SPEED), so they never move as one.
     const speed = lift > 0 ? 0.6 + 0.4 * ((i * 0.37) % 1) : 0;

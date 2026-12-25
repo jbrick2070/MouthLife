@@ -19,9 +19,10 @@ import {
   CAB_CITY,
   CAB_CITY_DIAL_STEPS,
 } from '../src/quest/stage/cabCity';
-import { CAB_CITY_RING, RING_CLEAR, RING_LIGHT_COPY, RING_TURN_SPEED } from '../src/quest/stage/cabCityRing';
+import { CAB_CITY_RING, RING_CLEAR, RING_TURN_SPEED, streetCopy } from '../src/quest/stage/cabCityRing';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
 import { boardRect } from '../src/quest/stage/mouthModels';
+import type { PropMesh } from '../src/quest/stage/propAssets';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import * as skyGlowModule from '../src/quest/stage/skyGlow';
 import { BEAMS } from '../src/quest/stage/skyLife';
@@ -218,7 +219,7 @@ describe('The town on the other three sides (CAB_CITY_RING)', () => {
         for (const f of city.footFaces) expect(f.z).toBeLessThan(-2.5);
         expect(city.rearZ).toBe(Math.min(...city.blocks.map((b) => b.min.z)));
         // What the ring costs an eye if all of it were in view.
-        const triangles = ring.reduce((n, [m]) => n + kit.models.get(m)![RING_LIGHT_COPY.has(m) ? 'far' : 'near'].indices.length / 3, 0);
+        const triangles = ring.reduce((n, [m]) => n + streetCopy(m, kit.models.get(m)!).indices.length / 3, 0);
         expect(triangles).toBeLessThanOrEqual(18_000);
       } finally {
         free();
@@ -251,6 +252,20 @@ describe('The town on the other three sides (CAB_CITY_RING)', () => {
       }
     });
   }
+
+  it.each(CITY_WORLD_IDS)('%s: draws light copies, so a whole town takes at most 52,000 triangles an eye, and the roofs stay where their lamps stand', (worldId) => {
+    const { cart, kit, city, free } = build(worldId);
+    try {
+      expect(city.triangles).toBeLessThanOrEqual(52_000);
+      const top = (m: PropMesh) => m.indices.reduce((y, v) => Math.max(y, m.positions[v * 3 + 1]), -Infinity);
+      for (const [model, , , size] of CAB_CITY[cart.hostId]) {
+        const copies = kit.models.get(model)!;
+        expect(Math.abs(top(streetCopy(model, copies)) - top(copies.near)) * size, `${model}'s roof, in units`).toBeLessThan(0.35);
+      }
+    } finally {
+      free();
+    }
+  });
 
   it("only Station Aurora's floating parts turn, by the clock, and they stand still under Reduce Motion", () => {
     const { city, ring, free } = build('world_5');

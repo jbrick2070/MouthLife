@@ -10,6 +10,8 @@
 
 import type { WorldCartridge } from '../../engine/types';
 import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
+import type { RideModel } from '../finale/rideKit';
+import type { PropMesh } from './propAssets';
 
 /**
  * Model, x (units, the board is 0 to 64), z (south is plus), largest side (units), turn (degrees; 0 faces
@@ -24,12 +26,15 @@ export const RING_CLEAR = 10;
 export const RING_TURN_SPEED = 0.035;
 
 /**
- * The models drawn from their light far copies (a quarter of the triangles). The others keep their full
- * copy: made light, a glass front, a gallery or a clock face looks broken from the board.
+ * The models drawn from their light far copies (a quarter of the triangles), north of the board too. Made that
+ * light, a glass front, a gallery or a clock face looks broken from the board: those take their middle copy.
  */
-export const RING_LIGHT_COPY: ReadonlySet<string> = new Set([
+export const LIGHT_COPY: ReadonlySet<string> = new Set([
   'brick_tower', 'row_house', 'no_oak', 'no_shotgun', 'tk_neon_b', 'ac_lodge', 'ac_palm', 'ac_red_rocks', 'aurora_satellite',
 ]);
+
+/** The copy of a model that the street draws: the lightest that still looks whole from the board. */
+export const streetCopy = (model: string, copies: RideModel): PropMesh => (LIGHT_COPY.has(model) ? copies.far : copies.mid ?? copies.near);
 
 export const CAB_CITY_RING: Readonly<Record<string, readonly CabRingSpot[]>> = {
   // East first: lit houses seen through the gate, a tower either side of it, the peaks open to the right.
