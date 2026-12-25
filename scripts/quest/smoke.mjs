@@ -882,12 +882,28 @@ async function until(cond, ms) {
   return false;
 }
 
+/** The longest wait for the scripted sweep's seal, well inside the 30 minutes a `--jobs` round is given. */
+const SEAL_WAIT_MS = 20 * 60 * 1000;
+/** A game clock that stands this long is not going to reach the seal. */
+const SEAL_STALL_MS = 2 * 60 * 1000;
+/** A render-clock moment this far ahead of now is after the seal, however long the sweep waited for it (seconds). */
+const SEAL_PIN_AHEAD_SEC = SEAL_WAIT_MS / 1000 + 600;
+
 /**
  * The scripted sweep's seal, by the game's own clock (Toronto's first zone seals after about 71 s of it), so a page
- * that runs slowly on a busy machine takes longer and does not fail.
+ * that runs slowly on a busy machine takes longer and does not fail. A clock that has stopped gives up sooner.
  */
 async function untilSealed(page) {
-  await until(async () => { const s = await sim(page); return s.held.sim || s.simSec > 110; }, 1800000);
+  let simSec = -1;
+  let movedAt = Date.now();
+  await until(async () => {
+    const s = await sim(page);
+    if (s.simSec !== simSec) {
+      simSec = s.simSec;
+      movedAt = Date.now();
+    }
+    return s.held.sim || s.simSec > 110 || Date.now() - movedAt > SEAL_STALL_MS;
+  }, SEAL_WAIT_MS);
   return (await sim(page)).held.sim;
 }
 
@@ -2780,9 +2796,9 @@ async function cabSealChecks(page, label) {
   ];
   // Both pictures are drawn at one moment of the render clock, so the skyline's twinkle, its blinking
   // beacons, streetcars and clock hands, and the enamel's shimmer stand exactly as they did. The moment
-  // is 10 minutes ahead of now: the seal (a few minutes at most) starts before it, so its sweep is long
-  // over, and nothing stamped by the clock while driving (foam, the seal) is younger than it.
-  const moment = (await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null))) + 600;
+  // lies past the longest wait for the seal (SEAL_PIN_AHEAD_SEC), so the seal starts before it, its sweep is
+  // long over, and nothing stamped by the clock while driving (foam, the seal) is younger than it.
+  const moment = (await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null))) + SEAL_PIN_AHEAD_SEC;
   /** One picture at the pinned moment (frames still run, so the cab and the lights' levels settle). */
   const pinnedShot = async (name) => {
     await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), moment);
