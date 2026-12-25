@@ -175,6 +175,8 @@ const T = FINALE_TIMES;
 const E = ENDING_TIMES;
 /** How solid the faint coin on a ledge still to earn is (0.24 in the Apple app, where the same number reads clearer). */
 const LEDGE_GHOST = 0.38;
+/** How much longer a firework spark's tail is drawn than the way it flew in its last moment. */
+const SPARK_TAIL = 1.9;
 /** The climbed ledges' colour, as a share (linear light) of PRIZE_LOOK.ledge. */
 const LEDGE_TONE = 0.55;
 
@@ -952,7 +954,7 @@ const STREAK_VERT = /* glsl */ `
     float widthScale = mix(0.42, 1.0, aCorner.x);
     vec2 offset = (fwd * capExt + side * aCorner.y * ndcHalf * widthScale) / aspect;
     gl_Position = vec4(clip.xy + offset * clip.w, clip.z, clip.w);
-    vColor = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.38), 0.0);
+    vColor = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.9), 0.0);
     vAlpha = aStyle.x;
     vUv = aCorner;
   }
@@ -963,15 +965,17 @@ const STREAK_FRAG = /* glsl */ `
   varying float vAlpha;
   varying vec2 vUv;
   void main() {
+    // a thin spark that swells toward its head inside a soft glow of its own colour
     float across = abs(vUv.y);
-    float edge = 1.0 - smoothstep(0.0, 1.0, across);
-    float core = 1.0 - smoothstep(0.0, 0.45, across);
-    float tailFade = smoothstep(0.0, 0.82, vUv.x);
-    float headCap = 1.0 - smoothstep(0.76, 1.0, vUv.x);
-    float body = (edge * edge * 0.55 + core * 0.78) * tailFade * headCap;
-    float headDist = length(vec2((vUv.x - 0.80) * 5.0, vUv.y));
-    float tip = 1.0 - smoothstep(0.0, 0.95, headDist);
-    vec3 col = vColor * (body + tip * 0.95) + vec3(1.0, 0.97, 0.9) * tip * 0.55;
+    float taper = mix(0.12, 1.0, vUv.x * vUv.x);
+    float core = 1.0 - smoothstep(0.0, 0.42 * taper, across);
+    float glow = (1.0 - smoothstep(0.0, 1.0, across)) * (1.0 - across) * taper;
+    float tailFade = smoothstep(0.0, 0.7, vUv.x);
+    float headCap = 1.0 - smoothstep(0.82, 1.0, vUv.x);
+    float body = (glow * 0.6 + core * 0.9) * tailFade * headCap;
+    float headDist = length(vec2((vUv.x - 0.86) * 8.0, vUv.y * 2.2));
+    float tip = 1.0 - smoothstep(0.0, 1.0, headDist);
+    vec3 col = vColor * (body + tip * 0.6) + mix(vColor, vec3(1.0, 0.95, 0.85), 0.3) * tip * 0.2;
     float energy = (body + tip) * vAlpha;
     if (energy < 0.004) discard;
     gl_FragColor = vec4(col * vAlpha, 1.0);
@@ -2604,7 +2608,11 @@ export class FinaleStage3D {
       }
       for (const s of burstSparks3D(burst, b, showT, plan.show, center, scale)) {
         this.mixed.copy(this.colA).lerp(this.colB, s.mix);
-        this.streaks.add(s.x, s.y, s.z, s.px, s.py, s.pz, this.mixed, s.alpha * dim, (s.gen === 0 ? 0.24 : 0.16) * thick);
+        // drawn with a longer tail than it flew in one step, so it reads as a spark and not as a dash
+        const px = s.x + (s.px - s.x) * SPARK_TAIL;
+        const py = s.y + (s.py - s.y) * SPARK_TAIL;
+        const pz = s.z + (s.pz - s.z) * SPARK_TAIL;
+        this.streaks.add(s.x, s.y, s.z, px, py, pz, this.mixed, s.alpha * dim, (s.gen === 0 ? 0.24 : 0.16) * thick);
       }
     });
     // beads
