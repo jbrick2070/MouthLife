@@ -780,6 +780,8 @@ public final class CartridgeStageNodes {
     public let epsDomeNodes: [String: SCNNode]
     public let relayBeaconNodes: [SCNNode]
     public let zipReticleNode: SCNNode
+    /// The acid puddles' one shape and material, made for this city's hills.
+    var acidPuddle: SCNGeometry?
     public let landmarkColors: LandmarkPaletteColors
 
     private struct ColonyNodeCache {
@@ -2922,7 +2924,7 @@ public enum ProceduralMeshBuilder {
         zipReticleNode.isHidden = true
         rootNode.addChildNode(zipReticleNode)
 
-        return CartridgeStageNodes(
+        let nodes = CartridgeStageNodes(
             rootNode: rootNode,
             enamelTerrainNode: terrainNode,
             contactRidgesNode: contactRidgesNode,
@@ -2936,6 +2938,8 @@ public enum ProceduralMeshBuilder {
             zipReticleNode: zipReticleNode,
             landmarkColors: colors
         )
+        nodes.acidPuddle = buildAcidPuddleGeometry(hills: cartridge.heightCuspHills, tintHex: colors.acidPoolHex)
+        return nodes
     }
 
     private static func buildCartridgeEnamelTerrainGeometry(cartridge: WorldCartridge) -> SCNGeometry {
@@ -3632,31 +3636,147 @@ public enum ProceduralMeshBuilder {
         return root
     }
 
-    public static func buildAcidPoolNode(
-        radius: Float = Float(GameConfig.acidPoolRadius),
-        tintHex: UInt32 = 0xE11D48
-    ) -> SCNNode {
+    /// An acid puddle of radius 1 (the caller scales it to the pool): `geometry` is the stage's `acidPuddle`.
+    public static func buildAcidPoolNode(geometry: SCNGeometry?) -> SCNNode {
         let root = SCNNode()
         root.name = "AcidPoolDisc"
-
-        let disc = SCNCylinder(radius: CGFloat(radius), height: 0.04)
-        disc.radialSegmentCount = 24
-        let mat = makeUnlitGlowMaterial(hex: tintHex, opacity: 0.62, additive: false)
-        mat.writesToDepthBuffer = false
-        disc.materials = [mat]
-        let discNode = SCNNode(geometry: disc)
-        discNode.simdPosition = SIMD3<Float>(0, 0.03, 0)
-        discNode.renderingOrder = 3
-        root.addChildNode(discNode)
-
-        let rim = SCNTorus(ringRadius: CGFloat(radius * 0.96), pipeRadius: 0.045)
-        rim.ringSegmentCount = 28
-        rim.materials = [makeUnlitGlowMaterial(hex: tintHex, opacity: 0.85, additive: true)]
-        let rimNode = SCNNode(geometry: rim)
-        rimNode.simdPosition = SIMD3<Float>(0, 0.05, 0)
-        root.addChildNode(rimNode)
-
+        let disc = SCNNode(geometry: geometry)
+        // drawn after the floor: it is blended and writes no depth
+        disc.renderingOrder = 3
+        disc.castsShadow = false
+        root.addChildNode(disc)
         return root
+    }
+
+    /// The fizzing puddle that lies on the hills: a finely divided disc with a wobbling outline, a dark middle, a
+    /// wet rim, slow bubbles and a glint. Blended, never added. Web twin: models/acidPuddle.ts.
+    static func buildAcidPuddleGeometry(hills: [HillDef], tintHex: UInt32) -> SCNGeometry {
+        let rings = 9, segments = 48
+        var positions: [SCNVector3] = []
+        var indices: [UInt32] = []
+        for ring in 0...rings {
+            let r = max(Float(0.001), Float(ring) / Float(rings))
+            for seg in 0...segments {
+                let a = Float(seg) / Float(segments) * 2 * .pi
+                positions.append(SCNVector3(cos(a) * r, 0, sin(a) * r))
+            }
+        }
+        let row = UInt32(segments + 1)
+        for ring in 0..<UInt32(rings) {
+            for seg in 0..<UInt32(segments) {
+                let a = ring * row + seg
+                indices += [a, a + 1, a + row, a + row, a + 1, a + row + 1]
+            }
+        }
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.isDoubleSided = true
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        material.shaderModifiers = [.geometry: acidPuddleVertex, .fragment: acidPuddleFragment]
+        var slots = [SIMD4<Float>](repeating: .zero, count: 12)
+        for (i, h) in hills.prefix(12).enumerated() {
+            slots[i] = SIMD4<Float>(Float(h.cx), Float(h.cz), Float(h.radius * h.radius), Float(h.height))
+        }
+        for (i, key) in ["hillsA", "hillsB", "hillsC"].enumerated() {
+            let matrix = RenderBridge.scnMat4(slots[i * 4], slots[i * 4 + 1], slots[i * 4 + 2], slots[i * 4 + 3])
+            material.setValue(NSValue(scnMatrix4: matrix), forKey: key)
+        }
+        let tint = RenderBridge.srgbSIMD3(hex: tintHex)
+        material.setValue(
+            NSValue(scnVector3: SCNVector3(pow(tint.x, 2.2), pow(tint.y, 2.2), pow(tint.z, 2.2))), forKey: "acidTint"
+        )
+        material.setValue(NSNumber(value: Float(0)), forKey: "acidStill")
+        geometry.materials = [material]
+        return geometry
+    }
+
+    private static var acidPuddleVertex: String {
+        """
+        #pragma arguments
+        float4x4 hillsA;
+        float4x4 hillsB;
+        float4x4 hillsC;
+        float acidStill;
+        #pragma varyings
+        float2 acidAt;
+        float2 acidOff;
+        float3 acidWorld;
+        float acidSeed;
+        float acidClock;
+        #pragma body
+        float clock = scn_frame.time * (1.0 - acidStill);
+        float2 at = _geometry.position.xz;
+        float r = length(at);
+        float a = atan2(at.y, at.x);
+        float3 middle = scn_node.modelTransform[3].xyz;
+        float seed = fract(middle.x * 0.173 + middle.z * 0.319);
+        float wob = 0.075 * sin(3.0 * a + clock * 1.1 + seed * 6.3) + 0.045 * sin(5.0 * a - clock * 0.8 + seed * 19.0);
+        float2 p = at * (1.0 + wob * r * r);
+        float4 world = scn_node.modelTransform * float4(p.x, 0.0, p.y, 1.0);
+        float ground = 0.25;
+        for (int i = 0; i < 12; i++) {
+            float4 h = i < 4 ? hillsA[i] : (i < 8 ? hillsB[i - 4] : hillsC[i - 8]);
+            float2 d = world.xz - h.xy;
+            float t = max(0.0, 1.0 - dot(d, d) / max(h.z, 0.0001));
+            ground += h.w * t * t;
+        }
+        world.y = ground + 0.08 + 0.1 * (1.0 - r * r);
+        _geometry.position = scn_node.inverseModelTransform * world;
+        out.acidAt = at;
+        out.acidOff = p;
+        out.acidWorld = world.xyz;
+        out.acidSeed = seed;
+        out.acidClock = clock;
+        """
+    }
+
+    private static var acidPuddleFragment: String {
+        """
+        #pragma arguments
+        float3 acidTint;
+        #pragma transparent
+        #pragma body
+        float r = length(in.acidAt);
+        float deep = smoothstep(0.05, 0.85, r);
+        float3 col = acidTint * mix(0.18, 0.7, deep);
+        // the wet rim, and a thin dark line outside it that cuts the puddle out of any plaque
+        float rim = smoothstep(0.74, 0.85, r) * (1.0 - smoothstep(0.86, 0.93, r));
+        col = mix(col, mix(acidTint, float3(0.6), 0.4), rim * 0.85);
+        col = mix(col, acidTint * 0.25, smoothstep(0.91, 0.96, r));
+        // bubbles: each swells for a few seconds, pops and starts again somewhere else
+        for (int i = 0; i < 7; i++) {
+            float id = float(i) + in.acidSeed * 31.0;
+            float period = 2.4 + 1.6 * fract(sin(id * 127.1) * 43758.5453);
+            float turn = in.acidClock / period + fract(sin((id + 3.0) * 127.1) * 43758.5453);
+            float age = fract(turn);
+            float spot = id + floor(turn) * 7.0;
+            float ang = 6.2831853 * fract(sin((spot + 5.0) * 127.1) * 43758.5453);
+            float2 at = float2(cos(ang), sin(ang)) * 0.62 * sqrt(fract(sin((spot + 9.0) * 127.1) * 43758.5453));
+            float size = (0.07 + 0.08 * fract(sin((spot + 11.0) * 127.1) * 43758.5453)) * (0.35 + 0.65 * smoothstep(0.0, 0.8, age));
+            float pop = smoothstep(0.82, 1.0, age);
+            float d = length(in.acidAt - at) / (size * (1.0 + 0.7 * pop));
+            float skin = smoothstep(0.55, 0.85, d) * (1.0 - smoothstep(0.9, 1.05, d));
+            float body = (1.0 - smoothstep(0.85, 1.0, d)) * (1.0 - pop);
+            col = mix(col, acidTint * 0.85, body * 0.55);
+            col = mix(col, mix(acidTint, float3(0.65), 0.55), skin * (1.0 - pop * 0.8));
+            float spark = 1.0 - smoothstep(0.12, 0.3, length(in.acidAt - at - float2(-0.3, -0.35) * size) / size);
+            col = mix(col, float3(0.66), spark * (1.0 - pop) * 0.8);
+        }
+        // a soft glint on the swell; it slides as the view moves
+        float3 n = normalize(float3(in.acidOff.x * 0.45, 1.0, in.acidOff.y * 0.45));
+        float3 eye = normalize(scn_frame.inverseViewTransform[3].xyz - in.acidWorld);
+        float3 h = normalize(normalize(float3(-0.35, 0.8, -0.45)) + eye);
+        col = mix(col, mix(acidTint, float3(0.65), 0.6), pow(max(dot(n, h), 0.0), 22.0) * 0.6);
+        float edge = 1.0 - smoothstep(1.0 - max(fwidth(r) * 1.5, 0.01), 1.0, r);
+        float a = mix(0.9, 0.82, deep) * edge * _output.color.a;
+        _output.color = float4(min(col, float3(0.68)) * a, a);
+        """
     }
 
     /// Station Aurora's slime dome: a wobbling glass-green shell over one `epsDomes` entry, open wherever the
