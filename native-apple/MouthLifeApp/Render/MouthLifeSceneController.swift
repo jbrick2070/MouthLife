@@ -150,6 +150,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var stageGumShadow = EnamelShaders.GumShadow()
     /// Whether the stage gum's haze stands where the score screen wants it.
     private var stageGumHazed = false
+    private var effectsStill = false
+    private weak var effectsStillStage: CartridgeStageNodes?
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -639,6 +641,16 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         Self.useShadowReceivingLighting(stage.gingivaBedNode.geometry?.firstMaterial)
         Self.configureShadowCasting(stage.rootNode)
+        // A dome reads the enamel's own plaque grid, so it opens exactly where the armour is cracked; the floor
+        // under it keeps a faint footprint.
+        for dome in stage.epsDomeNodes.values {
+            guard let shell = dome.childNodes.first else { continue }
+            shell.castsShadow = false
+            shell.geometry?.firstMaterial?.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
+        }
+        if !stage.epsDomeNodes.isEmpty {
+            EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, domeCalm: 0.7)
+        }
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
         stage.gingivaBedNode.geometry?.firstMaterial?.setValue(
             NSValue(scnVector4: RenderBridge.scnVec4(18.0, 0.085, 1.0, CitySkylineBuilder.testOldGum ? 0 : 1)),
@@ -1809,6 +1821,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         // Dynamic Acid Pools (Zero-Alloc Set Reuse!)
         livePoolIds.removeAll(keepingCapacity: true)
+        // Reduce Motion: the domes hold still.
+        if effectsStill != reducedMotion || effectsStillStage !== stage {
+            effectsStill = reducedMotion
+            effectsStillStage = stage
+            let still = NSNumber(value: Float(reducedMotion ? 1 : 0))
+            for dome in stage.epsDomeNodes.values {
+                dome.childNodes.first?.geometry?.firstMaterial?.setValue(still, forKey: "domeStill")
+            }
+        }
         for p in snap.acidPools {
             livePoolIds.insert(p.id)
             let node: SCNNode

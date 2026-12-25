@@ -1025,8 +1025,10 @@ public enum EnamelShaders {
         // 3 = epsArmor iridescent hexagonal polysaccharide quorum shield + Floss fracture rim
         float hexA = abs(sin(worldPos.x * 4.8) * cos(worldPos.z * 4.8));
         float qHex = smoothstep(0.12, 0.55, hexA);
-        float domeCore = smoothstep(0.32, 0.90, bVal);
-        float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal));
+        // under a real dome the floor keeps only a faint footprint
+        float epsFloor = 1.0 - skyGlossMatrix[2].x;
+        float domeCore = smoothstep(0.32, 0.90, bVal) * epsFloor;
+        float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal)) * epsFloor;
         float3 iridShift = 0.5 + 0.5 * cos(6.28318 * (fresnel * 1.3 + float3(0.0, 0.33, 0.67)) + motionTime * 0.8);
         float3 epsCell = mix(epsDomeTintColor * 0.72, epsDomeTintColor * 1.18 + iridShift * 0.28, qHex);
         baseColor = mix(baseColor, epsCell, domeCore * 0.74);
@@ -1723,13 +1725,14 @@ public enum EnamelShaders {
         "orbit_aurora": (0x5EEAD4, 0x6F8FD8),
     ]
 
-    static func setStageSky(material: SCNMaterial, hostId: String) {
+    /// `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
+    static func setStageSky(material: SCNMaterial, hostId: String, domeCalm: Float = 0) {
         let sky = citySkies[hostId] ?? (low: 0xFFA65C, high: 0x6F8FD8)
         let zero = SIMD4<Float>(0, 0, 0, 0)
         let matrix = RenderBridge.scnMat4(
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
-            zero, zero
+            SIMD4<Float>(domeCalm, 0, 0, 0), zero
         )
         material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")
     }

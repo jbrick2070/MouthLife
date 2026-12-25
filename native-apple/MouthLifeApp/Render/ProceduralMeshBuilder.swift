@@ -2880,33 +2880,13 @@ public enum ProceduralMeshBuilder {
             biofilmBridgeNodes[bridge.id] = bNode
         }
 
-        // 8. EPS Quorum-Sensing Domes (World 5)
+        // 8. EPS Quorum-Sensing Domes (World 5): medium and ultra stand a real dome over each; low keeps the
+        // pattern on the floor alone.
         var epsDomeNodes: [String: SCNNode] = [:]
-        if let domes = cartridge.epsDomes {
-            let domeMat = makeGlossyPropMaterial(
-                hex: colors.epsDomeHex,
-                emissionHex: 0x38BDF8,
-                roughness: 0.12,
-                opacity: 0.44
-            )
-            domeMat.writesToDepthBuffer = false
-            for dome in domes {
-                let y = Float(sampleTerrainHeight(cartridge: cartridge, x: dome.cx, z: dome.cz))
-                let dNode = SCNNode()
+        if let domes = cartridge.epsDomes, SpriteModels.useModels, !SpriteModels.testUseOld {
+            for (index, dome) in domes.enumerated() {
+                let dNode = buildSlimeDome(cartridge: cartridge, dome: dome, phase: Float(index) * 1.7)
                 dNode.name = "eps_dome_\(dome.id)"
-                dNode.simdPosition = SIMD3<Float>(Float(dome.cx), y, Float(dome.cz))
-
-                let hemi = buildHemisphereDomeGeometry(radius: Float(dome.radius), segments: 20)
-                hemi.materials = [domeMat]
-                let hMesh = SCNNode(geometry: hemi)
-                hMesh.renderingOrder = 6
-                dNode.addChildNode(hMesh)
-
-                let baseRing = SCNTorus(ringRadius: CGFloat(dome.radius), pipeRadius: 0.08)
-                baseRing.ringSegmentCount = 32
-                baseRing.materials = [makeUnlitGlowMaterial(hex: 0x818CF8, opacity: 0.78, additive: true)]
-                dNode.addChildNode(SCNNode(geometry: baseRing))
-
                 rootNode.addChildNode(dNode)
                 epsDomeNodes[dome.id] = dNode
             }
@@ -3677,6 +3657,131 @@ public enum ProceduralMeshBuilder {
         root.addChildNode(rimNode)
 
         return root
+    }
+
+    /// Station Aurora's slime dome: a wobbling glass-green shell over one `epsDomes` entry, open wherever the
+    /// grid's armour has been cracked (the game's own texture, blue). Web twin: slimeDomes.ts.
+    static func buildSlimeDome(cartridge: WorldCartridge, dome: EpsDomeDef, phase: Float) -> SCNNode {
+        let around = 40, up = 14
+        let middle = sampleTerrainHeight(cartridge: cartridge, x: dome.cx, z: dome.cz)
+        var positions: [SCNVector3] = []
+        var normals: [SCNVector3] = []
+        var indices: [UInt32] = []
+        for iy in 0...up {
+            let theta = Double(iy) / Double(up) * .pi / 2
+            for ix in 0...around {
+                let phi = Double(ix) / Double(around) * 2 * .pi
+                let x = -cos(phi) * sin(theta)
+                let y = max(0, cos(theta))
+                let z = sin(phi) * sin(theta)
+                // the rim follows the cusps; higher up the shell eases back to a true dome over its middle
+                let under = sampleTerrainHeight(cartridge: cartridge, x: dome.cx + x * dome.radius, z: dome.cz + z * dome.radius)
+                let ground = under + (middle - under) * y
+                positions.append(SCNVector3(
+                    Float(x * dome.radius), Float(ground - 0.02 + y * dome.radius * 0.8 - middle), Float(z * dome.radius)
+                ))
+                // the unit direction: the shader makes the dome's own normal and its pattern from it
+                normals.append(SCNVector3(Float(x), Float(y), Float(z)))
+            }
+        }
+        let row = UInt32(around + 1)
+        for iy in 0..<UInt32(up) {
+            for ix in 0..<UInt32(around) {
+                let a = iy * row + ix + 1, b = iy * row + ix
+                let c = (iy + 1) * row + ix, d = (iy + 1) * row + ix + 1
+                indices += [a, b, d, b, c, d]
+            }
+        }
+        let geometry = SCNGeometry(
+            // the shared grid texture makes SceneKit ask for texture coordinates, or the shell is not drawn at all
+            sources: [
+                SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals),
+                SCNGeometrySource(textureCoordinates: [CGPoint](repeating: .zero, count: positions.count))
+            ],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.cullMode = .back
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        material.shaderModifiers = [.geometry: slimeDomeVertex, .fragment: slimeDomeFragment]
+        material.setValue(
+            NSValue(scnVector4: SCNVector4(Float(dome.cx), Float(dome.cz), Float(dome.radius), phase)), forKey: "domeVec"
+        )
+        material.setValue(
+            NSValue(scnVector3: SCNVector3(Float(cartridge.worldWidth), Float(cartridge.worldDepth), 0)), forKey: "domeWorld"
+        )
+        material.setValue(NSNumber(value: Float(0)), forKey: "domeStill")
+        geometry.materials = [material]
+        let node = SCNNode()
+        node.simdPosition = SIMD3<Float>(Float(dome.cx), Float(middle), Float(dome.cz))
+        let shell = SCNNode(geometry: geometry)
+        shell.renderingOrder = 6
+        shell.castsShadow = false
+        node.addChildNode(shell)
+        return node
+    }
+
+    private static var slimeDomeVertex: String {
+        """
+        #pragma arguments
+        float4 domeVec;
+        float domeStill;
+        #pragma varyings
+        float3 domeUnit;
+        float3 domeAt;
+        float domeClock;
+        #pragma body
+        float clock = scn_frame.time * (1.0 - domeStill);
+        float3 unit = _geometry.normal;
+        float turn = atan2(unit.z, unit.x);
+        float breathe = sin(clock * 2.1 + turn * 3.0 + domeVec.w) * sin(clock * 1.4 + unit.y * 5.0 + domeVec.w * 2.0);
+        _geometry.position.xyz += unit * domeVec.z * 0.035 * breathe * smoothstep(0.0, 0.35, unit.y);
+        out.domeUnit = unit;
+        out.domeAt = (scn_node.modelTransform * _geometry.position).xyz;
+        out.domeClock = clock;
+        """
+    }
+
+    /// Screen colours as the web writes them; the brightest is under the near-white mark, and the shell never
+    /// covers more than 85 % of what is behind it.
+    private static var slimeDomeFragment: String {
+        """
+        #pragma arguments
+        texture2d<float> surfaceMap;
+        float4 domeVec;
+        float3 domeWorld;
+        #pragma transparent
+        #pragma body
+        constexpr sampler armourSampler(filter::linear, address::clamp_to_edge);
+        float2 armourXZ = domeVec.xy + in.domeUnit.xz * domeVec.z * 0.93;
+        float2 armourUV = clamp(armourXZ / domeWorld.xy, float2(0.001), float2(0.999));
+        // the grid's texture arrives decoded as a screen colour: back to the stored value
+        float armour = pow(surfaceMap.sample(armourSampler, armourUV).b, 1.0 / 2.2);
+        if (armour < 0.5) { discard_fragment(); }
+        float3 n = normalize(float3(in.domeUnit.x, in.domeUnit.y / 0.8, in.domeUnit.z));
+        float3 v = normalize(scn_frame.inverseViewTransform[3].xyz - in.domeAt);
+        float facing = clamp(dot(n, v), 0.0, 1.0);
+        float fres = pow(1.0 - facing, 2.2);
+        // a clear line of light round the outline, so the shape reads at once against green plaque
+        float outline = 1.0 - smoothstep(0.14, 0.36, facing);
+        float turn = atan2(in.domeUnit.z, in.domeUnit.x) / 6.2831853;
+        float lon = fract(turn * 12.0);
+        float lat = fract(in.domeUnit.y * 2.6 + 0.5);
+        float rib = max(1.0 - smoothstep(0.012, 0.045, min(lon, 1.0 - lon)), 1.0 - smoothstep(0.012, 0.045, min(lat, 1.0 - lat)));
+        float foot = 1.0 - smoothstep(0.07, 0.17, in.domeUnit.y);
+        float lip = 1.0 - smoothstep(0.55, 0.85, armour);
+        float band = 0.5 + 0.5 * sin(in.domeUnit.y * 9.0 + turn * 18.85 + in.domeClock * 0.6);
+        float glint = smoothstep(0.955, 0.995, dot(n, normalize(v + float3(-0.45, 0.8, 0.2))));
+        float3 glass = mix(float3(0.04, 0.48, 0.31), float3(0.14, 0.70, 0.47), band);
+        float edge = clamp(fres * 1.2 + outline + foot + lip + rib * 0.55 + glint, 0.0, 1.0);
+        float3 col = mix(glass, float3(0.45, 0.86, 0.63), edge);
+        float a = min(0.2 + 0.55 * fres + 0.55 * outline + 0.26 * rib + 0.66 * foot + 0.66 * lip + 0.55 * glint, 0.85);
+        a *= _output.color.a;
+        _output.color = float4(pow(col, float3(2.2)) * a, a);
+        """
     }
 
     // MARK: - Low-Level Procedural Geometry & Material Primitives
