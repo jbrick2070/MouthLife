@@ -1050,7 +1050,6 @@ const cabMotionStepScratch: CabStep = {
 const cabMotionFrameScratch = createCabFrameScratch();
 const cabSeatEyeScratch: Vec3 = { x: 0, y: 0, z: 0 };
 const cabRigPoseScratch: CabRigPose = { position: { x: 0, y: 0, z: 0 }, yaw: 0, scale: 1 };
-const headingVecScratch = { x: 1, z: 0 };
 const reticleTargetScratch: Vec3 = { x: 0, y: 0, z: 0 };
 const cabLastSeatScratch = { x: 0, z: 0 };
 const reticleInputScratch: ReticleInput = {
@@ -2331,9 +2330,6 @@ if (TEST_HOOKS) {
     };
   };
 }
-const collar = new THREE.Vector3();
-const brushTurn = new THREE.Quaternion();
-const brushUp = new THREE.Vector3(0, 1, 0);
 const drawnEye = new THREE.Vector3();
 const drawnEyeR = new THREE.Vector3();
 
@@ -3217,6 +3213,9 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   shell.setCity(city.museumMode ? MUSEUM_GALLERY_SKY.cabTintHex : city.cartridge.palette.skyHorizonHex);
   cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
   cab.heading = startHeadingFor(city.cartridge);
+  // The brush starts straight ahead of the pilot, as after every turn: in Tokyo it began 55 degrees to the
+  // left, half behind the pillar.
+  session.probeFacingRad = cab.heading;
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
     cabLog.frames.length = 0;
@@ -5649,10 +5648,10 @@ function seatCab(city: MountedCity, dt: number): void {
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
   rig.updateMatrixWorld(true);
-  // The brush head stands over the bristles and follows HYDRA-1's own facing; the cab never turns by itself.
-  const fv = headingVector(s.probeFacingRad, headingVecScratch);
-  collar.set(s.probePos.x + fv.x * 1.12, s.probeY + 0.35, s.probePos.z + fv.z * 1.12);
-  shell.setBrush(collar, brushTurn.setFromAxisAngle(brushUp, -s.probeFacingRad));
+  // The brush stands on the street ahead of HYDRA-1 and follows its facing and the brushing hand (stage/
+  // brushPose.ts); its head and the boom's end go with the bristles. The cab never turns by itself.
+  const brush = stage.poseBrush(cab.heading, gestures.brush.sway, cab.metresPerUnit, reducedMotion, renderNowSec);
+  if (brush) shell.setBrush(brush.root, brush.turn);
   const r = cab.reticle;
   // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
   const reticleTarget = !overlay.isOpen ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
