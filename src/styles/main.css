@@ -222,7 +222,8 @@ textarea {
 }
 
 #mouthlife-canvas.arcade-backdrop {
-  background: radial-gradient(ellipse at 50% 46%, var(--oral-sky, #163243), #06131f 72%, #030c17);
+  /* An evening with a horizon, for where no painted sky stands: the low level, and while its picture loads. */
+  background: linear-gradient(to bottom, var(--oral-sky, #0b1a2a), var(--oral-horizon, #163243) 17%, var(--oral-sky, #0b1a2a) 30%, #06131f 72%, #030c17);
 }
 
 #ui-root {
