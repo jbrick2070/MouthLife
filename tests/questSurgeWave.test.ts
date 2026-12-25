@@ -237,6 +237,30 @@ describe('the Surge wave in the cab', () => {
     table.stage.dispose();
   });
 
+  it('under Reduce Motion the painted ring standing in for it holds one radius and only fades, in play and after the winning Surge', () => {
+    for (const won of [false, true]) {
+      const s = poured('cab', true);
+      expect(s.stage.surgeWave.active).toBe(false);
+      (s.session as unknown as { completed: boolean }).completed = won;
+      const u = s.city.enamel.material.uniforms;
+      const radius: number[] = [];
+      const strength: number[] = [];
+      while (s.next(1)) {
+        radius.push(u.uRinseRadius.value);
+        strength.push(u.uRinseStrength.value);
+      }
+      expect(new Set(radius)).toEqual(new Set([SURGE_WAVE.still.radius / MPU]));
+      strength.slice(1).forEach((v, i) => expect(v).toBeLessThan(strength[i]));
+      s.stage.dispose();
+    }
+    // With motion it travels, as before.
+    const s = poured();
+    const before = s.city.enamel.material.uniforms.uRinseRadius.value;
+    while (s.next(0.5));
+    expect(s.city.enamel.material.uniforms.uRinseRadius.value).toBeGreaterThan(before);
+    s.stage.dispose();
+  });
+
   it('throws its drops only while it rolls: none pours out of a wave that waits in a pause', async () => {
     await loadPicture();
     const s = poured();

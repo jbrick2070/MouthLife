@@ -62,7 +62,7 @@ import { groundFromGrid, placeProps, type CityProps, type PropGround } from './p
 import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
 import { AmbientMotes, type MoteFrame } from './ambientMotes';
 import { CAB_SPARK } from './sparkShapes';
-import { SurgeWave, type SurgeWaveFrame } from './surgeWave';
+import { SURGE_WAVE, SurgeWave, type SurgeWaveFrame } from './surgeWave';
 import { TUNING } from '../tuning';
 
 export interface MountedCity {
@@ -1006,7 +1006,10 @@ export class QuestStage {
     const wave = this.surgeWave.active;
     ef.rinseOriginX = session.rinseWaveOrigin.x;
     ef.rinseOriginZ = session.rinseWaveOrigin.z;
-    ef.rinseRadius = rinseProg * session.rinseWaveRadius;
+    // Under Reduce Motion the painted ring that stands in for a wave without its picture holds where the still wave
+    // would stand, and only its strength (the seconds left) fades.
+    const stillRing = frame.reducedMotion && frame.view === 'cab' && !wave;
+    ef.rinseRadius = stillRing ? SURGE_WAVE.still.radius / frame.metresPerUnit : rinseProg * session.rinseWaveRadius;
     ef.rinseStrength = wave ? 0 : rinseStrength;
     ef.bufferedRinse = session.hasBicarbRinseUpgrade;
     enamel.updateFrameUniforms(ef);
