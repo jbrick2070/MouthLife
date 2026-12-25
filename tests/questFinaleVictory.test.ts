@@ -598,7 +598,7 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     (globalThis as unknown as { document: unknown }).document = savedDoc;
   });
 
-  function makeHarness() {
+  function makeHarness(rendererExtra: Record<string, unknown> = {}) {
     const gameplayScene = new THREE.Scene();
     const rig = new THREE.Group();
     const room = new THREE.Group();
@@ -613,6 +613,7 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
       compile: () => new Set(),
       compileAsync: () => Promise.resolve(),
       xr: { isPresenting: true, getCamera: () => xrCamera },
+      ...rendererExtra,
     } as unknown as THREE.WebGLRenderer;
     const overlayCard = {
       hide: () => undefined,
@@ -667,6 +668,28 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
   const flushAsync = async () => {
     for (let i = 0; i < 16; i++) await Promise.resolve();
   };
+
+  it('warms the ride through a target with the headset colour space, so the programs are the shown ones (E2)', async () => {
+    let target: THREE.WebGLRenderTarget | null = null;
+    const drawnInto: { xr: boolean; colorSpace: string }[] = [];
+    const { session, report } = makeHarness({
+      outputColorSpace: THREE.SRGBColorSpace,
+      getRenderTarget: () => null,
+      setRenderTarget: (t: THREE.WebGLRenderTarget | null) => {
+        target = t;
+      },
+      render: () => {
+        const t = target as (THREE.WebGLRenderTarget & { isXRRenderTarget?: boolean }) | null;
+        drawnInto.push({ xr: t?.isXRRenderTarget === true, colorSpace: t?.texture.colorSpace ?? 'none' });
+      },
+    });
+    session.begin({ report, finishes: ['pristine', 'empty', 'empty', 'empty', 'empty'] });
+    for (let i = 0; i < 40 && drawnInto.length === 0; i++) await flushAsync();
+    expect(drawnInto).toEqual([{ xr: true, colorSpace: THREE.SRGBColorSpace }]);
+    // The page's own target is put back.
+    expect(target).toBeNull();
+    session.exit();
+  });
 
   it('orders vignette (1000) below Finale HUD (1002) and black veil (1005)', () => {
     const plaques = new FinalePlaques(0, ['pristine', 'empty', 'empty', 'empty', 'empty'], 8);

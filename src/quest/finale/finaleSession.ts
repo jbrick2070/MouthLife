@@ -383,6 +383,10 @@ export class FinaleSession {
           // so Three.js BatchedMesh internal matrix and indirect textures allocate & upload before the curtain opens.
           if (typeof this.deps.renderer.setRenderTarget === 'function' && typeof this.deps.renderer.render === 'function') {
             const dot = new THREE.WebGLRenderTarget(1, 1);
+            // The headset's target takes the renderer's colour space. Drawn as an ordinary (linear) target,
+            // every ride material would link a second program here that the flight never shows.
+            (dot as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+            dot.texture.colorSpace = this.deps.renderer.outputColorSpace;
             const prevTarget = this.deps.renderer.getRenderTarget?.() ?? null;
             try {
               this.deps.renderer.setRenderTarget(dot);

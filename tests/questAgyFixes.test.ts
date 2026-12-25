@@ -319,7 +319,6 @@ describe('Whole-repo agy VR fixes', () => {
     expect(main).toContain('gazeFlightSkipLeftSec = 0.65;');
 
     const fs = read('src/quest/finale/finaleSession.ts');
-    expect(fs).toContain('const dot = new THREE.WebGLRenderTarget(1, 1);');
     expect(fs).toContain('private readonly directorInputScratch = { bHeld: false, xHeld: false, aHeld: false };');
     expect(fs).toContain('private readonly celebrateOptsScratch = { won: true, roomShowing: false, still: false };');
 
