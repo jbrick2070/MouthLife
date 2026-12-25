@@ -83,6 +83,9 @@ describe('Home on its deck', () => {
     vi.restoreAllMocks();
   });
 
+  /** Lets a deck that can come arrive too. */
+  const settled = () => new Promise((r) => setTimeout(r, 0));
+
   async function openHome() {
     const paint = new CabPaint();
     const home = new HomeWorld({
@@ -96,6 +99,7 @@ describe('Home on its deck', () => {
     const step = (y: number) => home.step({ dt: 1 / 72, presenting: true, viewer: { x: 0, y, z: 0, yaw: 0 }, rays: [], actionRay: null, selectPressed: false, confirmPressed: false, stickX: 0, handTips: [] } as unknown as HomeStepContext);
     expect(home.begin({ hasUnfinishedRun: false })).toBe(true);
     await vi.waitFor(() => expect(home.hasRoomProps).toBe(true));
+    await settled();
     const find = (name: string) => {
       const o = home.activeScene!.getObjectByName(name);
       if (!o) throw new Error(`no ${name}`);
@@ -104,6 +108,32 @@ describe('Home on its deck', () => {
     const box = (name: string) => new THREE.Box3().setFromObject(find(name), true);
     return { home, paint, step, find, box };
   }
+
+  it('keeps its furniture when only the deck\'s picture does not load, and has the deck the next time', async () => {
+    const answered = globalThis.fetch;
+    let deck: 'fails' | 'hangs' | 'loads' = 'fails';
+    vi.stubGlobal('fetch', (url: string) =>
+      !url.includes('vr_home_deck') || deck === 'loads' ? answered(url) : deck === 'hangs' ? new Promise(() => undefined) : Promise.resolve({ ok: false, status: 404 }),
+    );
+    for (deck of ['fails', 'hangs'] as const) {
+      disposeHomePropTextures();
+      const { home, paint, find } = await openHome();
+      for (const name of Object.keys(HOME_FURNITURE)) expect(find(`quest-home-prop-${name}`), `the deck ${deck}`).toBeTruthy();
+      expect(home.activeScene!.getObjectByName('quest-home-deck')).toBeUndefined();
+      home.exit();
+      paint.dispose();
+    }
+    disposeHomePropTextures();
+    deck = 'fails';
+    const first = await openHome();
+    first.home.exit();
+    first.paint.dispose();
+    deck = 'loads';
+    const { home, paint, find } = await openHome();
+    await vi.waitFor(() => expect(find('quest-home-deck')).toBeTruthy());
+    home.exit();
+    paint.dispose();
+  });
 
   it('stands everything on it: nothing hovers, and the trophies stand in the shelf\'s dishes', async () => {
     const { home, paint, step, box, find } = await openHome();
