@@ -501,7 +501,8 @@ export function buildCartridgeStageGroup(
     const ridgeGeos = allWalls.map((w, idx) =>
       sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7)
     );
-    wallGeo = mergeBufferGeometriesSimple(ridgeGeos);
+    // Numbered like the sculpted crowns, so the stage's own surface draws them as teeth, not as gum under the rows.
+    wallGeo = mergeBufferGeometriesSimple(ridgeGeos, ridgeGeos.map((_g, i) => i));
     for (const g of ridgeGeos) g.dispose();
   }
   let walls = wallGeo ? new THREE.Mesh(wallGeo, enamelMaterial) : null;

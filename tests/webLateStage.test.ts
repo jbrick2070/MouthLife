@@ -69,6 +69,19 @@ describe('a stage built before its surface and teeth were ready', () => {
     expect(seen).toHaveLength(2);
   });
 
+  it('numbers the drawn ridges like the sculpted crowns: the stage surface paints what has no number as gum', () => {
+    for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
+      const stage = buildCartridgeStageGroup(cartridge, new THREE.ShaderMaterial(), null);
+      const [floor, walls] = enamel(stage);
+      expect(floor.geometry.getAttribute('aToothId'), cartridge.id).toBeUndefined();
+      if (!walls) continue;
+      const ids = walls.geometry.getAttribute('aToothId');
+      expect(ids, cartridge.id).toBeDefined();
+      expect((ids.array as Float32Array).every((id) => id > 0.5), cartridge.id).toBe(true);
+      stage.dispose();
+    }
+  });
+
   it('keeps the arch off the shared shader, which would paint the board’s plaque on it', async () => {
     const { scene, stage, shared } = game();
     scene.stageTeeth = teeth;
