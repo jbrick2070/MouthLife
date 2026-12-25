@@ -27,7 +27,7 @@ import type { GaugeModel } from '../panel/panelModel';
 import { wrapAngle } from '../rig';
 import { SYNERGY_LIGHT_COUNT, synergyLitCount } from '../scrubFeel';
 import type { PiecesByKind } from './cabParts';
-import { BINNACLE, GOAL_CARD, cardMatrix, gaugeHoodTop, onCard } from './cabParts';
+import { BINNACLE, type CardSpec, GAUGE_CARD, GOAL_CARD, cardMatrix, hoodFace, NEEDLE_DIAL, onCard } from './cabParts';
 import {
   DASH_BUTTON_ORDER,
   DASH_BUTTONS,
@@ -55,13 +55,13 @@ export const LAMPS = {
    */
   antenna: { y: 0.4, z: -0.58, height: 0.09, radius: 0.0045, outer: 0.037, inner: 0.0174, depth: 0.01 },
   /** The jewels on the gauge hood: their radius and spacing. */
-  jewel: { radius: 0.0075, spacing: 0.055 },
+  jewel: { radius: 0.0083, spacing: 0.061 },
   /** Q3c.3: small amber tight-space cap pip beside the three jewels on the gauge hood's left end. */
-  cap: { radius: 0.0062, offset: -1.72 },
-  /** G4.2: five synergy lights along the right half of the binnacle's top edge (zero extra draws). */
-  synergy: { radius: 0.0065, startX: 0.095, spacing: 0.032, liftY: 0.0055, z: 0.002 },
-  /** G4.3: binnacle goal needle at top-centre of the goal card bezel (embedded in emissive mesh: 0 draws). */
-  needle: { liftY: 0.027, z: 0.009, tipLen: 0.021, tailLen: 0.012, wingX: 0.0135, notchY: -0.003, timeConstantSec: 0.06 },
+  cap: { radius: 0.0069, offset: -1.72 },
+  /** G4.2: five synergy lights along the right half of the goal card's hood (zero extra draws). */
+  synergy: { radius: 0.0072, startX: 0.105, spacing: 0.035 },
+  /** G4.3: the goal needle on its dial at the top centre of the goal card's frame (NEEDLE_DIAL), standing a little before it (embedded in emissive mesh: 0 draws). */
+  needle: { proud: 0.002, tipLen: 0.0195, tailLen: 0.0125, wingX: 0.0142, notchY: -0.0045, timeConstantSec: 0.06 },
 } as const;
 
 /** The halos' diameters from the calibrated eye, degrees (the guard is 4°; syn stays tight so 12 halos stay < 1% at closest lean). */
@@ -158,13 +158,11 @@ export function lampPieces(): PiecesByKind {
 export function lampCentres(): Record<LampName, THREE.Vector3> {
   const P = LAMPS.pod;
   const N = LAMPS.antenna;
-  const hood = gaugeHoodTop();
-  const up = new THREE.Vector3(0, 1, 0).transformDirection(hood.matrix);
-  // Each jewel sits on the hood, a third of it sunk in.
-  const jewel = (k: number, r: number = LAMPS.jewel.radius) => hood.centre.clone().addScaledVector(hood.right, k * LAMPS.jewel.spacing).addScaledVector(up, r * 0.35);
+  // Each lamp sits in the middle of its hood's face, a third of it sunk in.
+  const onHood = (card: CardSpec, x: number, r: number) => new THREE.Vector3(x, r * 0.35, 0).applyMatrix4(hoodFace(card));
+  const jewel = (k: number, r: number = LAMPS.jewel.radius) => onHood(GAUGE_CARD, k * LAMPS.jewel.spacing, r);
   const S = LAMPS.synergy;
-  const synY = GOAL_CARD.height / 2 + BINNACLE.margin + S.liftY;
-  const syn = (k: number) => onCard(GOAL_CARD, S.startX + k * S.spacing, synY, S.z);
+  const syn = (k: number) => onHood(GOAL_CARD, S.startX + k * S.spacing, S.radius);
   return {
     'lens-left': new THREE.Vector3(-P.x, P.y, P.z - P.length / 2),
     'lens-right': new THREE.Vector3(P.x, P.y, P.z - P.length / 2),
@@ -481,7 +479,7 @@ export class CabLamps {
     // G4.3: append the 6-vertex binnacle goal needle inside the same emissive mesh (0 extra draw calls).
     const N = LAMPS.needle;
     const goalM = cardMatrix(GOAL_CARD);
-    this.needlePivot = onCard(GOAL_CARD, 0, GOAL_CARD.height / 2 + BINNACLE.margin + N.liftY, N.z);
+    this.needlePivot = onCard(GOAL_CARD, 0, GOAL_CARD.height / 2 + BINNACLE.margin + NEEDLE_DIAL.up, NEEDLE_DIAL.front + N.proud);
     this.needleRight = new THREE.Vector3(1, 0, 0).transformDirection(goalM);
     this.needleUp = new THREE.Vector3(0, 1, 0).transformDirection(goalM);
     const needleGeo = new THREE.BufferGeometry();

@@ -8,10 +8,11 @@
 // keeps a triangle-range → part lookup, so a ray that meets the merged shell still names the part.
 //
 // The dash binnacle sits just behind each floating card (DashPanel: 6 mm back, 12 mm larger round it)
-// with a satin bezel round it; the cards keep their depth test off and draw over it. The goal card leans
-// back (its bottom edge about 24.7° below the eye), so its frame ends about 25.4° down, over two degrees
-// above the far bristles' tips (about 27.7°). One short arm from low on the right pillar holds both
-// frames, to the right of the brush's column, so no line crosses the city between the pillars.
+// with a satin bezel round it; the cards keep their depth test off and draw over it. Both cards face the
+// eye, so what shows is the bezel's front, and a hood that slopes back from its top edge carries the lamps.
+// The goal card's frame ends about 25.4° below the eye, over two degrees above the far bristles' tips (about
+// 27.7°). Two short links hold it to the gauges' frame, and one short arm holds both, from low on the right
+// pillar, to the right of the brush's column, so no line crosses the city between the pillars.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -43,6 +44,14 @@ export interface ShelfSpec {
 
 /** How the binnacle frames a card: the back plate and bezel this much larger all round, this far back. */
 export const BINNACLE = { margin: 0.012, back: 0.006, plate: 0.012, lip: 0.01, lipInset: 0.002, lipProud: 0.004, rivet: 0.0045 } as const;
+/**
+ * The hood along the top of a card's frame: a strip that slopes back from the bezel. `face` is how far it runs
+ * up the slope and `slopeDeg` how far it is turned from level to the eye: far enough that the lamps on it are
+ * seen whole, not so far that it is as dark as the plate behind the card.
+ */
+export const HOOD = { face: 0.019, thick: 0.006, slopeDeg: 50 } as const;
+/** The dial the goal needle turns on: its middle this far over the goal frame's top edge, its radius, and how far its face stands before the card (metres). */
+export const NEEDLE_DIAL = { up: 0.0105, radius: 0.0225, rim: 0.002, front: 0.0065 } as const;
 /** The rounded front edge of the shelf (radius, metres). */
 export const SHELF_ROUND = 0.03;
 /**
@@ -175,6 +184,22 @@ export function bezelRims(card: CardSpec): { inner: THREE.Vector3[]; outer: THRE
   return { inner: rect(frameBox(card, BINNACLE.lipInset)), outer: rect(frameBox(card, null)) };
 }
 
+/**
+ * A card's hood (cab frame): the middle of its face, +y out of the face to the eye, +z down the slope, +x to
+ * the right. The face's lower edge lies on the bezel's top edge, a hair behind the bezel's front.
+ */
+export function hoodFace(card: CardSpec): THREE.Matrix4 {
+  const slope = THREE.MathUtils.degToRad(HOOD.slopeDeg);
+  const y = frameBox(card, null).top - 0.001 + (HOOD.face / 2) * Math.sin(slope);
+  const z = BINNACLE.lipProud - 0.0005 - (HOOD.face / 2) * Math.cos(slope);
+  return cardMatrix(card).multiply(new THREE.Matrix4().makeRotationX(slope).setPosition(0, y, z));
+}
+
+/** The hood's own strip, its face at `hoodFace`. */
+function hoodGeometry(card: CardSpec): THREE.BufferGeometry {
+  return new THREE.BoxGeometry(2 * frameBox(card, null).hw, HOOD.thick, HOOD.face).translate(0, -HOOD.thick / 2, 0).applyMatrix4(hoodFace(card));
+}
+
 /** The binnacle round one card: back plate (gloss), bezel lip (satin) and four rivets (satin). */
 function frameCard(card: CardSpec, out: PiecesByKind): void {
   const B = BINNACLE;
@@ -184,7 +209,8 @@ function frameCard(card: CardSpec, out: PiecesByKind): void {
   const W = 2 * o.hw;
   const H = o.top - o.bottom;
   const midY = (o.top + o.bottom) / 2;
-  out.gloss.push({ name: 'cab-binnacle', color: HYDRA_COLORS.hull, geometry: new THREE.BoxGeometry(W, H, B.plate).translate(0, midY, -B.back - B.plate / 2).applyMatrix4(m) });
+  // As dark as the card's glass: while a menu is open the cards are put away, and the frames look like screens that are off.
+  out.gloss.push({ name: 'cab-binnacle', color: HYDRA_COLORS.keel, geometry: new THREE.BoxGeometry(W, H, B.plate).translate(0, midY, -B.back - B.plate / 2).applyMatrix4(m) });
   // The lip: four bars between the inner and outer rims, from the plate's face to just proud of the card.
   const depth = B.back + B.lipProud;
   const zc = (B.lipProud - B.back) / 2;
@@ -229,37 +255,58 @@ export function pillarAt(D: ShelfSpec, side: number, y: number, roofY = 0.4): TH
 }
 
 /**
- * What holds the binnacle (cab frame): one short arm, from the top outer corner of the gauges' frame to
- * a clamp low on the right pillar. The goal card's frame hangs on the gauges' frame, which overlaps its
- * corner.
+ * What holds the binnacle (cab frame): one short arm, from the middle of the gauges' outer side to a clamp
+ * low on the right pillar.
  *
  * Two long rods used to run from high on both pillars to the cards, straight across the city in every
  * forward view. A post up from the dash cannot replace them: the bristles' sweep fan shows right beside
- * the goal card's left edge at a lean, and just under the gauges' lower corner at the seat, so from the
- * frames' other edges any rod comes closer to the bristles' field than this one (44 px at the seat).
+ * the goal card's left edge at a lean, and just under the gauges at the seat.
  */
 export function binnacleStruts(D: ShelfSpec): { from: THREE.Vector3; to: THREE.Vector3 }[] {
   const B = BINNACLE;
   const c = GAUGE_CARD;
-  const from = onCard(c, c.width / 2 + B.margin - 0.006, c.height / 2 + B.margin - 0.006, -B.back - B.plate / 2);
-  return [{ from, to: pillarAt(D, 1, STRUT_PILLAR_Y) }];
+  // The ball joint's middle is 6 mm out from the frame's side: seen beside the frame, and nowhere through the card.
+  return [{ from: onCard(c, c.width / 2 + B.margin + 0.006, 0, -B.back - B.plate / 2), to: pillarAt(D, 1, STRUT_PILLAR_Y) }];
 }
 
 /**
- * The dash binnacle: a frame round the goal card and one round the gauges, a hood over the gauges (where
- * the status jewels sit, G1.4), and the short arm that holds them, with a ball joint at the gauges'
- * corner and a clamp round the pillar.
+ * The two links between the frames (cab frame): the gauges are turned further to the side than the goal card
+ * reaches, so from the seat a narrow gap shows between the frames. Each link runs level across it, from
+ * within the goal card's plate into the gauges'.
+ */
+export function frameLinks(): { from: THREE.Vector3; to: THREE.Vector3 }[] {
+  const B = BINNACLE;
+  const z = -B.back - B.plate / 2;
+  const inside = B.margin - 0.004;
+  const across = onCard(GOAL_CARD, GOAL_CARD.width / 2 + inside, 0, z);
+  const up = onCard(GOAL_CARD, 0, 1, 0).sub(onCard(GOAL_CARD, 0, 0, 0));
+  return [-1, 1].map((side) => {
+    const to = onCard(GAUGE_CARD, -(GAUGE_CARD.width / 2 + inside), side * 0.022, z);
+    return { from: across.clone().addScaledVector(up, (to.y - across.y) / up.y), to };
+  });
+}
+
+/**
+ * The dash binnacle: a frame round the goal card and one round the gauges, each with its hood (the status
+ * jewels sit on the gauges', G1.4, the synergy lights and the goal needle's dial on the goal card's), the links
+ * between them, and the short arm that holds them, with a ball joint at the gauges' side and a clamp round
+ * the pillar.
  */
 export function buildBinnacle(D: ShelfSpec): PiecesByKind {
   const out = kinds();
   frameCard(GOAL_CARD, out);
   frameCard(GAUGE_CARD, out);
-  const c = GAUGE_CARD;
-  const hood = new THREE.BoxGeometry(c.width + 2 * BINNACLE.margin + 0.01, 0.006, 0.028)
-    .rotateX(THREE.MathUtils.degToRad(12))
-    .translate(0, c.height / 2 + BINNACLE.margin + 0.004, 0.012)
-    .applyMatrix4(cardMatrix(c));
-  out.gloss.push({ name: 'cab-gauge-hood', color: HYDRA_COLORS.hull, geometry: hood });
+  out.gloss.push({ name: 'cab-binnacle', color: HYDRA_COLORS.hull, geometry: hoodGeometry(GOAL_CARD) });
+  out.gloss.push({ name: 'cab-gauge-hood', color: HYDRA_COLORS.hull, geometry: hoodGeometry(GAUGE_CARD) });
+  // The needle's dial: a dark face in a bright rim, standing on the hood and the bezel.
+  const N = NEEDLE_DIAL;
+  const disc = (radius: number, front: number) => new THREE.CylinderGeometry(radius, radius, 0.01, 28)
+    .rotateX(Math.PI / 2)
+    .translate(0, frameBox(GOAL_CARD, null).top + N.up, front - 0.005)
+    .applyMatrix4(cardMatrix(GOAL_CARD));
+  out.satin.push({ name: 'cab-binnacle', color: HYDRA_COLORS.trim, geometry: disc(N.radius, N.front - 0.001) });
+  out.gloss.push({ name: 'cab-binnacle', color: HYDRA_COLORS.keel, geometry: disc(N.radius - N.rim, N.front) });
+  for (const l of frameLinks()) out.rubber.push({ name: 'cab-binnacle', color: HYDRA_COLORS.strut, geometry: rodGeometry(l.from, l.to, 0.005, 8) });
   for (const s of binnacleStruts(D)) {
     const up = pillarAt(D, 1, 1).sub(s.to).normalize().multiplyScalar(0.02);
     out.rubber.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.strut, geometry: rodGeometry(s.from, s.to, STRUT_RADIUS, 12) });
@@ -267,17 +314,6 @@ export function buildBinnacle(D: ShelfSpec): PiecesByKind {
     out.satin.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.trim, geometry: rodGeometry(s.to.clone().sub(up), s.to.clone().add(up), 0.0245, 18) });
   }
   return out;
-}
-
-/** The gauge hood's top face centre and its axes (cab frame), for lamps that sit on it. */
-export function gaugeHoodTop(): { centre: THREE.Vector3; right: THREE.Vector3; matrix: THREE.Matrix4 } {
-  const c = GAUGE_CARD;
-  const m = cardMatrix(c);
-  const local = new THREE.Matrix4().makeRotationX(THREE.MathUtils.degToRad(12)).setPosition(0, c.height / 2 + BINNACLE.margin + 0.004, 0.012);
-  const world = m.clone().multiply(local);
-  const centre = new THREE.Vector3(0, 0.003, 0).applyMatrix4(world);
-  const right = new THREE.Vector3(1, 0, 0).transformDirection(world);
-  return { centre, right, matrix: world };
 }
 
 /** Joins several builders' pieces, kind by kind. */
