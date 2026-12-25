@@ -1938,7 +1938,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         let accent = SCNMaterial()
         enamel(accent, .polished)
-        accent.emission.contents = RenderBridge.color(hex: mix(0x000000, CityFinale.finishEnamel(.polished).base, 0.16))
+        // the web's own light: the tooth's full colour at 0.16 (mixed toward black in screen colours it was a tenth of that)
+        accent.emission.contents = RenderBridge.color(hex: CityFinale.finishEnamel(.polished).base)
+        accent.emission.intensity = 0.16
         if let g = base.copy() as? SCNGeometry {
             g.materials = [accent]
             wormholeAccentGeo = g
@@ -1950,7 +1952,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let mat = SCNMaterial()
             enamel(mat, .clean)
             mat.diffuse.contents = RenderBridge.color(hex: shade)
-            mat.emission.contents = RenderBridge.color(hex: mix(0x000000, shade, 0.16))
+            mat.emission.contents = RenderBridge.color(hex: shade)
+            mat.emission.intensity = 0.16
             if let g = base.copy() as? SCNGeometry {
                 g.materials = [mat]
                 wormholeRingGeos.append(g)
