@@ -324,12 +324,18 @@ export class CabShell {
    * model on `CabPaint`'s shared satin matcap+map shader (0 extra draw calls, 0 extra WebGL programs).
    */
   attachBoomModel(models: VrCabModelSet): void {
-    if (this.boomModelAttached || !models.boom) return;
+    if (!models.boom) return;
+    if (!this.boomModelAttached) this.wearBoom(models);
+    // The head by itself: one that came late goes on the boom that is already there.
+    if (!this.headModelAttached && models.brushHead) this.wearHead(models);
+  }
+
+  private wearBoom(models: VrCabModelSet): void {
+    if (!models.boom) return;
     this.boomModelAttached = true;
     this.boomTexturesList = models.boomTexture ? [models.boomTexture] : [];
     const oldGeo = this.boom.geometry;
-    const boomGeo = buildMeshyBoomGeometry(models.boom);
-    this.boom.geometry = models.brushHead ? withBrushNeck(boomGeo) : boomGeo;
+    this.boom.geometry = buildMeshyBoomGeometry(models.boom);
     oldGeo.dispose();
     this.boom.material = this.paint.material('satin', 0xffffff, {
       vertexColors: true,
@@ -339,17 +345,21 @@ export class CabShell {
     // for tests/queries, but take the redundant torus out of the scene: a hidden mesh is compiled too.
     this.collar.visible = false;
     this.collar.removeFromParent();
-    if (models.brushHead) {
-      this.headModelAttached = true;
-      if (models.brushHeadTexture) this.boomTexturesList.push(models.brushHeadTexture);
-      const plain = this.head.geometry;
-      this.head.geometry = buildBrushHeadGeometry(models.brushHead);
-      plain.dispose();
-      // The boom's own variant of the paint with a light of its own, so the head adds no program.
-      const pearl = this.paint.material('gloss', 0xffffff, { vertexColors: true, map: models.brushHeadTexture, relief: false });
-      pearl.matcap = this.pearl = pearlMatcap();
-      this.head.material = pearl;
-    }
+  }
+
+  private wearHead(models: VrCabModelSet): void {
+    if (!models.brushHead) return;
+    this.headModelAttached = true;
+    if (models.brushHeadTexture) this.boomTexturesList.push(models.brushHeadTexture);
+    // The boom's end makes way for the head's collar (the whole boom's shape is let go).
+    this.boom.geometry = withBrushNeck(this.boom.geometry);
+    const plain = this.head.geometry;
+    this.head.geometry = buildBrushHeadGeometry(models.brushHead);
+    plain.dispose();
+    // The boom's own variant of the paint with a light of its own, so the head adds no program.
+    const pearl = this.paint.material('gloss', 0xffffff, { vertexColors: true, map: models.brushHeadTexture ?? null, relief: false });
+    pearl.matcap = this.pearl = pearlMatcap();
+    this.head.material = pearl;
   }
 
   get hasBodyModel(): boolean {

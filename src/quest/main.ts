@@ -106,8 +106,8 @@ import {
   dashButtonInvFaceMatrix,
   type DashButtonId,
 } from './cockpit/cabDashButtons';
-import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel } from './cockpit/cabBodyModel';
+import { loadVrCabModels, retryVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
+import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel, retryCabBodyModel } from './cockpit/cabBodyModel';
 import { bendFingers } from './cockpit/gloveFingers';
 import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
 import { loadVrSpring, vrSpringSettled } from './stage/springLook';
@@ -3418,6 +3418,9 @@ function startPrewarm(fresh = true): void {
   prewarmRun.presenting = presenting;
   if (fresh) {
     prewarmAssets.retry();
+    // So are the cockpit's files that failed; one that only came late is here already.
+    retryVrCabModels(renderer.capabilities.getMaxAnisotropy());
+    retryCabBodyModel(renderer.capabilities.getMaxAnisotropy());
     if (TEST_HOOKS) {
       testWarmActive = false;
       testWarmStartMs = null;
@@ -3602,7 +3605,7 @@ function startPrewarm(fresh = true): void {
   const cabModels = vrCabModelsNow();
   if (cabModels) {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
-    if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
+    shell.attachBoomModel(cabModels);
   }
   const cabBody = cabBodyModelNow();
   if (cabBody && !shell.hasBodyModel) shell.attachBodyModel(cabBody);

@@ -245,13 +245,15 @@ describe('loading the cockpit model', () => {
     expect(fresh.cabBodyModelNow()).toBeNull();
   });
 
-  it('waits five seconds at most, and lets a picture that comes later go', async () => {
+  it('waits five seconds at most, and keeps a model that comes later for the next city', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const close = vi.fn();
     let answer = () => {};
     const slow = new Promise<void>((done) => (answer = done));
+    let asked = 0;
     vi.stubGlobal('fetch', async (url: string) => {
+      asked++;
       await slow;
       return url.includes('.mlp') ? new Response(new Uint8Array(file)) : new Response(new Uint8Array(4));
     });
@@ -263,9 +265,40 @@ describe('loading the cockpit model', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(await got).toBeNull();
     expect(fresh.cabBodyModelSettled()).toBe(true);
+    // Still on its way: a fresh warm-up neither asks for it again nor waits for it again.
+    fresh.retryCabBodyModel();
+    expect(fresh.cabBodyModelSettled()).toBe(true);
+    expect(asked).toBe(2);
     answer();
     vi.useRealTimers();
-    await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
-    expect(fresh.cabBodyModelNow()).toBeNull();
+    await vi.waitFor(() => expect(fresh.cabBodyModelNow()).not.toBeNull());
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('asks again at a fresh warm-up for a file that failed, once, and not while it is asking', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let down = true;
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (url.includes('.webp')) return down ? new Response(null, { status: 503 }) : new Response(new Uint8Array(4));
+      return new Response(new Uint8Array(file));
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ close() {} }));
+    const fresh = await import('../src/quest/cockpit/cabBodyModel');
+    // Nothing was asked for yet, so there is nothing to ask again.
+    fresh.retryCabBodyModel();
+    expect(asked.length).toBe(0);
+    expect(await fresh.loadCabBodyModel()).toBeNull();
+    expect(await fresh.loadCabBodyModel()).toBeNull();
+    expect(asked.length).toBe(2);
+    down = false;
+    fresh.retryCabBodyModel();
+    fresh.retryCabBodyModel();
+    expect(fresh.cabBodyModelSettled()).toBe(false);
+    expect(await fresh.loadCabBodyModel()).not.toBeNull();
+    expect(asked.length).toBe(4);
+    fresh.retryCabBodyModel();
+    expect(asked.length).toBe(4);
   });
 });
