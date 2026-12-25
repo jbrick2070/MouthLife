@@ -96,15 +96,19 @@ final class GraphicsModelsTests: XCTestCase {
     /// The grid reaches the shader as stored, on a phone (a texture) and in the simulator (a picture in a linear space),
     /// so the shader takes it as it is. A check of the source: the app's shaders cannot be run from this package.
     func testThePlaqueGridIsReadAsStoredEverywhere() throws {
-        let source = try String(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/Render/EnamelShaders.swift"), encoding: .utf8)
+        let render = repo.appendingPathComponent("native-apple/MouthLifeApp/Render")
+        let source = try String(contentsOf: render.appendingPathComponent("EnamelShaders.swift"), encoding: .utf8)
+        let domes = try String(contentsOf: render.appendingPathComponent("ProceduralMeshBuilder.swift"), encoding: .utf8)
         let uploader = try XCTUnwrap(source.components(separatedBy: "class SurfaceTextureUploader").last?.components(separatedBy: "// MARK:").first)
         XCTAssertTrue(uploader.contains("pixelFormat: .rgba8Unorm,"))
         XCTAssertTrue(uploader.contains("colorSpace = CGColorSpace(name: CGColorSpace.linearSRGB)"))
         XCTAssertTrue(source.contains("float rawPlaque = surf.r;"))
-        for line in source.components(separatedBy: "\n") where line.contains("surfaceMap.sample(") {
-            XCTAssertFalse(line.contains("pow("), line)
+        for shader in [source, domes] {
+            let reads = shader.components(separatedBy: "\n").filter { $0.contains("surfaceMap.sample(") }
+            XCTAssertFalse(reads.isEmpty)
+            for line in reads { XCTAssertFalse(line.contains("pow("), line) }
+            XCTAssertFalse(shader.contains("enamelStored"))
         }
-        XCTAssertFalse(source.contains("enamelStored"))
     }
 
     func testTheFarRowUsesTheCitysOwnModelsWithinItsBudget() throws {
@@ -134,11 +138,19 @@ final class StageLookTests: XCTestCase {
             let rim = ToothModels.stagePlaces(cart).filter { $0.quadCode == ToothModels.rimFlag }
             XCTAssertFalse(rim.isEmpty, cart.id)
             for p in rim {
-                // the gum's own curve: it rises to a point at each seam
-                let papilla = seams.map { exp(-pow((Double(p.center.x) - $0) / 1.35, 2)) }.max() ?? 0
                 let top = Double(p.center.y + p.half.y)
-                let gum: Double = 1.05 + 0.75 * papilla
-                XCTAssertGreaterThanOrEqual(top, gum - 1e-4, "\(cart.id) at \(p.center.x), \(p.center.z)")
+                // how far the crown stands out of the gum's highest line under it, across its width
+                let clear = stride(from: -1.0, through: 1.0, by: 0.1).map { across in
+                    top - stride(from: -1.0, through: 1.0, by: 0.1).map { deep in
+                        let u = Double(p.half.x) * across, v = Double(p.half.z) * deep
+                        let x = Double(p.center.x) + u * cos(Double(p.yaw)) + v * sin(Double(p.yaw))
+                        let z = Double(p.center.z) - u * sin(Double(p.yaw)) + v * cos(Double(p.yaw))
+                        return GumBed.height(inside: GumBed.inside(cart.playableMaskBoxes, x: x, z: z), papilla: GumBed.papilla(seams, x: x))
+                    }.max()!
+                }
+                // a gum point may reach up beside it, never over it
+                XCTAssertGreaterThan(clear.min()!, 0.05, "\(cart.id) at \(p.center.x), \(p.center.z)")
+                XCTAssertGreaterThan(clear.reduce(0, +) / Double(clear.count), 0.45, "\(cart.id) at \(p.center.x), \(p.center.z)")
             }
         }
     }

@@ -100,8 +100,7 @@ public enum ToothModels {
                 let at = from + (to - from) * share
                 // The gum rises to a point at each seam between teeth: a crown standing there is lifted with it,
                 // or only a half-moon of it shows.
-                let papilla = seams.map { exp(-pow((at.x - $0) / 1.35, 2)) }.max() ?? 0
-                let lift = max(0, 1.05 + 0.75 * papilla - (tall - Rim.foot))
+                let lift = max(0, 1.05 + 0.75 * GumBed.papilla(seams, x: at.x) - (tall - Rim.foot))
                 out.append(Place(
                     name: ends || abs(share - 0.5) * 2 > 0.4 ? .molar : .premolar,
                     center: SIMD3<Float>(Float(at.x), Float(tall / 2 - Rim.foot + lift), Float(at.y)),

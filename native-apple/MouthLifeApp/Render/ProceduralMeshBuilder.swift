@@ -2550,17 +2550,6 @@ public enum ProceduralMeshBuilder {
 
     // MARK: - 4. Plaque City Cartridge Stage Builder
 
-    private static func signedDistToPlayableBoxes(_ boxes: [AABB2D], x: Double, z: Double) -> Double {
-        var best = -999.0
-        for b in boxes {
-            let dx = min(x - b.minX, b.maxX - x)
-            let dz = min(z - b.minZ, b.maxZ - z)
-            let inside = min(dx, dz)
-            if inside > best { best = inside }
-        }
-        return best
-    }
-
     private static func computeToothSeamsX(_ cartridge: WorldCartridge) -> [Double] {
         ToothSeams.seamsX(cartridge)
     }
@@ -2807,7 +2796,7 @@ public enum ProceduralMeshBuilder {
                 let u = Double(ix) / Double(segX)
                 let x = u * cartridge.worldWidth
 
-                var marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x: x, z: z)
+                var marginDist = GumBed.inside(cartridge.playableMaskBoxes, x: x, z: z)
                 var y = sampleTerrainHeight(cartridge: cartridge, x: x, z: z)
 
                 var seamProx = 0.0
@@ -3006,18 +2995,10 @@ public enum ProceduralMeshBuilder {
                 let u = Double(ix) / Double(segX)
                 let x = -pad + u * totalW
 
-                let marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x: x, z: z)
-                var papilla = 0.0
-                for sx in seams {
-                    let d = (x - sx) / 1.35
-                    papilla = max(papilla, exp(-d * d))
-                }
-                let cd = (marginDist + 0.5) / 1.6
-                let collar = exp(-cd * cd)
-                let collarWave = collar * (0.62 + 0.75 * papilla)
-                let outerFalloff = marginDist < -2.0 ? max(-2.6, (marginDist + 2.0) * 0.28) : 0.0
-                let insideDip = marginDist > 0.6 ? -1.4 : 0.0
-                let y = -0.15 + collarWave + outerFalloff + insideDip
+                let marginDist = GumBed.inside(cartridge.playableMaskBoxes, x: x, z: z)
+                let papilla = GumBed.papilla(seams, x: x)
+                let collar = GumBed.collar(inside: marginDist)
+                let y = GumBed.height(inside: marginDist, papilla: papilla)
 
                 let idx = iz * cols + ix
                 positions[idx * 3] = Float(x)

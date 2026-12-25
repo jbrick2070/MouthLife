@@ -422,6 +422,21 @@ private func glowImage() -> CGImage? {
     return ctx.makeImage()
 }
 
+/// The soft round dot every spark's glow is drawn with, tinted to its colour: made ready once for a frame, since
+/// hundreds of sparks each draw it three times.
+@MainActor
+final class FinaleSparkDot {
+    private static let image = glowImage()
+    private var resolved: GraphicsContext.ResolvedImage?
+
+    func ready(in ctx: GraphicsContext) -> GraphicsContext.ResolvedImage? {
+        if resolved == nil, let image = Self.image {
+            resolved = ctx.resolve(Image(decorative: image, scale: 1).renderingMode(.template))
+        }
+        return resolved
+    }
+}
+
 /// The stardust swarm's geometry (the web's StardustSwarm): one camera-facing quad per mote, each
 /// mote's fixed parameters (`CityFinale.stardustMote`) in its vertices, built once; the geometry
 /// shader modifier swims and faces it. Packing: texcoords 0-6 (r, w), (bob, f), (p1, p2), (p3, p4),
@@ -1003,7 +1018,9 @@ enum FinaleShaders {
     float3 key = normalize(float3(-0.45, 0.6, 0.65));
     float wrap = max(0.0, (dot(n, key) + 0.5) / 1.5);
     float shine = pow(max(0.0, dot(n, normalize(key + float3(0.0, 0.0, 1.0)))), 24.0);
-    float3 col = _output.color.rgb * (0.22 + 1.15 * wrap * wrap) + float3(1.0, 0.9, 0.75) * shine * 0.3 + float3(0.86, 0.94, 1.0) * badgeGlint * 0.45;
+    // its lights fade with it (Reduce Motion fades the sign in and out)
+    float3 light = (float3(1.0, 0.9, 0.75) * shine * 0.3 + float3(0.86, 0.94, 1.0) * badgeGlint * 0.45) * _output.color.a;
+    float3 col = _output.color.rgb * (0.22 + 1.15 * wrap * wrap) + light;
     _output.color.rgb = min(col, float3(0.82));
     """
 
@@ -3408,9 +3425,6 @@ extension FinalePainter {
         }
     }
 
-    /// The ready-made soft round dot every spark's glow is drawn with, tinted to its colour.
-    private static let softDot = glowImage()
-
     /// How much longer a firework spark's tail is drawn than the way it flew in its last moment.
     private static var sparkTail: Double { 1.9 }
 
@@ -3425,12 +3439,11 @@ extension FinalePainter {
     /// A thin spark that swells toward its head inside a soft glow of its own colour; one that is not moving
     /// is a soft round dot.
     private func sparkStroke(_ ctx: inout GraphicsContext, lens: FinaleLens, head: SIMD3<Double>, tail: SIMD3<Double>, color: Color, size: Double, alpha: Double) {
-        guard alpha > 0.004, let a = lens.project(head), let image = Self.softDot else { return }
+        guard alpha > 0.004, let a = lens.project(head), var dot = sparkDot.ready(in: ctx) else { return }
         let b = lens.project(tail) ?? a
         let px = max(1.2, lens.pixels(size, depth: a.depth))
         var c = ctx
         c.blendMode = .plusLighter
-        var dot = c.resolve(Image(decorative: image, scale: 1).renderingMode(.template))
         func soft(_ radius: Double, _ shade: Color, _ opacity: Double) {
             dot.shading = .color(shade)
             c.opacity = opacity

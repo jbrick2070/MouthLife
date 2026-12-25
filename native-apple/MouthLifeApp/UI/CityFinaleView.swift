@@ -839,6 +839,7 @@ struct FinalePainter {
     let request: CityFinaleRequest
     let size: CGSize
     let clock: FinaleClock
+    let sparkDot = FinaleSparkDot()
 
     var w: Double { Double(size.width) }
     var h: Double { Double(size.height) }
