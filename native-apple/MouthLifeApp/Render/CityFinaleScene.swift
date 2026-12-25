@@ -925,6 +925,8 @@ enum FinaleShaders {
     float sd = sweepCoord - molarFx.y;
     glow += float3(0.896, 0.955, 1.0) * exp(-sd * sd * 14.0) * molarFx.z * 0.12;
     _surface.emission.rgb += glow;
+    // the studio's bright ceiling lights it from all round: less of that, so its hollows read
+    _surface.ambientOcclusion *= 0.3;
     """
 
     /// The Pristine enamel body: a faint cool edge light (#DCEFFF x 0.06) and the snap's sweep
@@ -946,6 +948,7 @@ enum FinaleShaders {
     float3 sweep = float3(0.896, 0.955, 1.0) * exp(-sd * sd * 24.0) * molarFx.z * 0.12;
     float3 edge = float3(0.716, 0.863, 1.0) * rim * 0.06;
     _surface.emission.rgb += sweep + edge;
+    _surface.ambientOcclusion *= 0.3;
     """
 
     /// Translucent turquoise-to-ice inner glow in the crystal mountain columns + probe facet catch.
@@ -1615,6 +1618,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func enamel(_ m: SCNMaterial, _ finish: MolarFinish) {
         let e = CityFinale.finishEnamel(finish)
         pbr(m, hex: e.base, metal: 0, rough: CGFloat(e.roughness))
+        // under the stage's lamps the pale enamel burnt to plain white, and the tooth lost its shape
+        m.diffuse.intensity = 0.52
         m.clearCoat.contents = e.clearCoat
         m.clearCoatRoughness.contents = e.clearCoatRoughness
         m.emission.contents = PlatformColor.black
