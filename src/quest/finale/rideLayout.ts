@@ -285,9 +285,9 @@ function openWater(city: string): RidePlace[] {
   return out;
 }
 
-/** Past Station Aurora: three rings of modules to fly through. */
+/** Past Station Aurora: two rings of modules to fly through, and one beside the mountain, clear of the way to its summit. */
 function stationGates(): RidePlace[] {
-  const GATES = [[-0.3, 24.2, -116, 8.2, 6.6], [0.2, 22.9, -129, 6.6, 5.4], [-7.3, 28.2, -150.5, 6.4, 5.2]];
+  const GATES = [[-0.3, 24.2, -116, 8.2, 6.6], [0.2, 22.9, -129, 6.6, 5.4], [-17, 33.5, -172, 8, 6.4]];
   return GATES.flatMap(([x, y, z, radius, size]) =>
     Array.from({ length: 8 }, (_, k) => {
       const a = (k / 8) * Math.PI * 2;

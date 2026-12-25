@@ -32,8 +32,8 @@ interface PaintedNight {
  * that the sunlit rim is on top and the northern lights and the cities' lamps run down its right side.
  */
 const NIGHTS: Readonly<Record<string, PaintedNight>> = {
-  toronto: { spot: [102, 0], seen: [0, 0], light: 0.5, haze: [0.034, 0.045, 0.074] },
-  new_orleans: { spot: [-95, 0], seen: [0, 0], light: 0.56, haze: [0.096, 0.038, 0.056] },
+  toronto: { spot: [102, 0], seen: [0, 0], light: 0.4, haze: [0.02, 0.029, 0.052] },
+  new_orleans: { spot: [-95, 0], seen: [0, 0], light: 0.47, haze: [0.07, 0.026, 0.045] },
   tokyo: { spot: [104, 0], seen: [0, 0], light: 0.52, haze: [0.082, 0.022, 0.078] },
   accra: { spot: [88, 0], seen: [0, 0], light: 0.38, haze: [0.112, 0.04, 0.024] },
   orbit_aurora: { spot: [-125, -12], seen: [-4, -43], roll: 45, light: 1.1, haze: [0.012, 0.022, 0.042] },

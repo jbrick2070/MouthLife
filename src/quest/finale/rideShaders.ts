@@ -153,6 +153,13 @@ export const DOME_FRAG = /* glsl */ `
         painted += starsAt(d) * smoothstep(0.1, 0.35, abs(d.y)) * (1.0 - smoothstep(0.02, 0.06, dot(painted, vec3(0.2126, 0.7152, 0.0722))));
         // The fireworks light the air along the horizon; round the station there is none.
         painted += uFlash * exp(-abs(d.y) * 3.0) * 0.22;
+      #else
+        // The night side's clouds and the dust between the stars are painted grey. They lie in moonlight here: blue over
+        // the Earth, violet above it. What has a colour of its own, or the sun on it, stays as it is painted.
+        float most = max(painted.r, max(painted.g, painted.b));
+        float grey = 1.0 - smoothstep(0.35, 0.75, (most - min(painted.r, min(painted.g, painted.b))) / max(most, 1e-4));
+        vec3 moonlit = mix(vec3(0.5, 0.95, 1.9), vec3(1.05, 0.8, 2.1), smoothstep(-0.25, 0.05, d.y));
+        painted *= mix(vec3(1.0), moonlit, grey * (1.0 - smoothstep(0.12, 0.4, most)));
       #endif
       col = mix(col, painted, uPaintedOn);
     }

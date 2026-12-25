@@ -146,6 +146,40 @@ describe.each([['the city flights', CITY_RIDE_WITH_TOUR], ['the Grand Ending', C
   });
 });
 
+it.each(CITIES)('%s: nothing comes between the player and the tooth on the way up', (city) => {
+  const world = new RideWorld(city, kitOf(city));
+  const inside = world as unknown as Inside;
+  const at = pose();
+  const looks: { t: number; ray: THREE.Ray; far: number }[] = [];
+  for (let t = 21.5; t < 27.6; t += 0.1) {
+    world.path.at(t, at);
+    const o = leadingTooth(t, { ...pose(), size: 0 });
+    const eye = new THREE.Vector3(at.x, at.y, at.z);
+    for (const high of [0.2, 0.5, 0.8]) {
+      const to = new THREE.Vector3(o.x, o.y + o.size * high, o.z).sub(eye);
+      looks.push({ t, far: to.length(), ray: new THREE.Ray(eye, to.normalize()) });
+    }
+  }
+  const hidden = new Set<string>();
+  const [a, b, c, hit] = Array.from({ length: 4 }, () => new THREE.Vector3());
+  inside.places.forEach(({ place }, i) => {
+    const middle = new THREE.Vector3(place.x, (place.y ?? 1) + place.size / 2, place.z);
+    const by = looks.filter((l) => l.ray.distanceToPoint(middle) < place.size && l.ray.origin.distanceTo(middle) < l.far + place.size);
+    if (!by.length) return;
+    const { pos, index, from, to } = trianglesOf(inside, i);
+    inside.setPlace(place, 0);
+    const m = inside.m.clone();
+    for (let k = from; k < to; k += 3) {
+      a.fromBufferAttribute(pos, index.getX(k)).applyMatrix4(m);
+      b.fromBufferAttribute(pos, index.getX(k + 1)).applyMatrix4(m);
+      c.fromBufferAttribute(pos, index.getX(k + 2)).applyMatrix4(m);
+      for (const l of by) if (l.ray.intersectTriangle(a, b, c, false, hit) && hit.distanceTo(l.ray.origin) < l.far) hidden.add(`${place.model} at ${place.z.toFixed(0)}, ${l.t.toFixed(1)} s`);
+    }
+  });
+  expect([...hidden]).toEqual([]);
+  world.dispose();
+});
+
 it('the tooth stands where it was in the still views', () => {
   const world = new RideWorld('accra', kitOf('accra'));
   const { toothMatrix, tooth } = world as unknown as Inside;
