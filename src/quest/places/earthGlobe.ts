@@ -9,6 +9,8 @@ import { TUNING } from '../tuning';
 
 /** One turn of the clouds round the globe, in seconds. */
 export const CLOUD_TURN_SEC = 600;
+/** Where in that turn they start: a clear day over the first cities. */
+const CLOUD_START = 0.8;
 /** Limit one optional request pair, including decode. Gameplay never waits on this clock. */
 export const HOME_MAP_TIMEOUT_MS = 4000;
 /** The sun in the room's own directions: upper left, toward the player, side enough to show a night edge. */
@@ -41,7 +43,7 @@ const FRAG = /* glsl */ `
     vec3 here = texture2D(uMask, vUv).rgb * uReady;
     float clouds = texture2D(uMask, vec2(vUv.x + uCloudShift, vUv.y)).r * uReady;
     vec3 albedo = mix(vec3(0.03, 0.18, 0.38), texture2D(uColor, vUv).rgb, uReady);
-    albedo = mix(albedo, vec3(0.95, 0.98, 1.0), clouds * 0.72);
+    albedo = mix(albedo, vec3(0.86, 0.92, 0.98), clouds * 0.80);
     float lights = here.g * 1.6;
     float land = here.b;
 
@@ -51,19 +53,20 @@ const FRAG = /* glsl */ `
     float NdotV = max(dot(N, V), 0.0);
     float dayTerm = smoothstep(-0.18, 0.25, NdotL);
 
-    vec3 lit = albedo * (0.14 + 0.98 * max(NdotL, 0.0));
-    lit += vec3(1.0, 0.76, 0.36) * lights * (1.0 - dayTerm) * (1.0 - clouds * 0.7) * 1.15;
+    vec3 lit = albedo * (0.10 + 1.02 * max(NdotL, 0.0));
+    lit += vec3(1.0, 0.72, 0.32) * lights * (1.0 - dayTerm) * (1.0 - clouds * 0.7) * 1.15;
 
     // Sun on the sea: a tight glint inside a broad sheen.
     float h = max(dot(N, normalize(uSunDir + V)), 0.0);
-    lit += vec3(0.65, 0.88, 1.0) * (pow(h, 42.0) * 0.45 + pow(h, 8.0) * 0.10) * (1.0 - land) * (1.0 - clouds) * dayTerm;
+    lit += vec3(0.65, 0.88, 1.0) * (pow(h, 42.0) * 0.40 + pow(h, 8.0) * 0.08) * (1.0 - land) * (1.0 - clouds) * dayTerm;
 
     float edge = 1.0 - NdotV;
     float rim = pow(edge, 2.8);
-    lit += vec3(0.22, 0.68, 1.0) * rim * 0.82 * (0.3 + 0.7 * dayTerm);
-    lit += vec3(0.55, 0.88, 1.0) * pow(edge, 7.0) * 0.55 * (0.35 + 0.65 * dayTerm);
-    float terminator = smoothstep(-0.2, 0.0, NdotL) * (1.0 - smoothstep(0.0, 0.3, NdotL));
-    lit += vec3(1.0, 0.52, 0.28) * terminator * (rim * 0.45 + 0.05);
+    lit += vec3(0.16, 0.58, 1.0) * rim * 0.78 * (0.22 + 0.78 * dayTerm);
+    lit += vec3(0.55, 0.88, 1.0) * pow(edge, 7.0) * 0.55 * (0.30 + 0.70 * dayTerm);
+    // Dusk: what is there turns warm just before the dark. Added as light, it lay over the night as a brown stain.
+    float dusk = smoothstep(-0.10, 0.05, NdotL) * (1.0 - smoothstep(0.05, 0.30, NdotL));
+    lit *= mix(vec3(1.0), vec3(1.55, 0.92, 0.66), dusk * 0.75);
 
     gl_FragColor = vec4(lit, 1.0);
   }
@@ -91,7 +94,7 @@ export function homeEarth(): HomeEarth {
         uColor: { value: maps[0] ?? null },
         uMask: { value: maps[1] ?? null },
         uReady: { value: maps.length ? 1 : 0 },
-        uCloudShift: { value: 0 },
+        uCloudShift: { value: CLOUD_START },
         uSunDir: { value: new THREE.Vector3(HOME_SUN_DIR.x, HOME_SUN_DIR.y, HOME_SUN_DIR.z).normalize() },
       },
       vertexShader: VERT,
@@ -117,7 +120,7 @@ export function setHomeEarthSun(roomYaw: number): void {
 
 /** Moves the clouds to where they are `clockSec` after opening. */
 export function setHomeEarthClock(clockSec: number): void {
-  earthMaterial().uniforms.uCloudShift.value = (clockSec / CLOUD_TURN_SEC) % 1;
+  earthMaterial().uniforms.uCloudShift.value = (CLOUD_START + clockSec / CLOUD_TURN_SEC) % 1;
 }
 
 export function homeEarthSettled(): boolean {
