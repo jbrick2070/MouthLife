@@ -83,6 +83,16 @@ final class GraphicsModelsTests: XCTestCase {
         }
     }
 
+    /// The shader tints ivory only what carries a tooth number; its floor has none.
+    func testEveryStageCrownCarriesAToothNumber() {
+        for cart in worlds {
+            for place in ToothModels.stagePlaces(cart) {
+                XCTAssertGreaterThan(place.toothCode, 0.025, cart.id)
+                XCTAssertLessThanOrEqual(place.toothCode, 0.95, cart.id)
+            }
+        }
+    }
+
     func testTheFarRowUsesTheCitysOwnModelsWithinItsBudget() throws {
         for (city, row) in CityDistantRow.rows {
             let kit = try ModelFile.decodeKit(Data(contentsOf: repo.appendingPathComponent("src/quest/assets/ride/\(city).mlk")))

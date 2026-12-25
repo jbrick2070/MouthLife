@@ -41,7 +41,7 @@ object BrushTile {
     const val MARK = "brush_mark"
 
     /** Bumped whenever a picture the Tile uses changes, so the system fetches the new one. */
-    const val RESOURCES_VERSION = "1"
+    const val RESOURCES_VERSION = "2"
 
     private fun c(color: Color) = LayoutColor(color.toArgb())
 

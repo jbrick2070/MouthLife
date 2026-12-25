@@ -492,24 +492,33 @@ describe('G3.2 placement', () => {
 describe('G3.2 the drawn props', () => {
   const shared = () => ({ matcap: new THREE.Texture(), depthCue: { value: new THREE.Vector2(25, 0.03) }, tint: new THREE.Color(1, 1, 1) });
 
-  it('the shared star is a five-point star with 10 outline points, readable from both faces', () => {
+  it('the shared star is a five-point star with 10 outline points, readable from both faces, its arms folded so they catch the light', () => {
     const g = starPropGeometry();
     const pos = g.getAttribute('position');
     const nor = g.getAttribute('normal');
-    const front = new Set<string>();
-    let back = 0;
-    for (let i = 0; i < pos.count; i++) {
-      if (nor.getZ(i) > 0.99) {
-        const r = Math.hypot(pos.getX(i), pos.getY(i));
-        if (r > 1e-6) front.add(`${pos.getX(i).toFixed(4)},${pos.getY(i).toFixed(4)}`);
-      }
-      if (nor.getZ(i) < -0.99) back++;
+    const outline = { front: new Set<string>(), back: new Set<string>() };
+    const facets: THREE.Vector3[] = [];
+    const [a, b, c, n] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (let i = 0; i < pos.count; i += 3) {
+      n.fromBufferAttribute(nor, i);
+      a.fromBufferAttribute(pos, i);
+      b.fromBufferAttribute(pos, i + 1);
+      c.fromBufferAttribute(pos, i + 2);
+      // Every triangle is lit as it lies: its stored normal is its own, and it faces outward.
+      expect(b.clone().sub(a).cross(c.clone().sub(a)).normalize().dot(n)).toBeCloseTo(1, 5);
+      if (Math.abs(n.z) < 1e-6) continue;
+      const side = n.z > 0 ? outline.front : outline.back;
+      for (const p of [a, b, c]) if (Math.hypot(p.x, p.y) > 1e-6) side.add(`${p.x.toFixed(4)},${p.y.toFixed(4)}`);
+      if (n.z > 0) facets.push(n.clone());
     }
-    expect(front.size).toBe(10);
-    const radii = [...front].map((k) => Math.hypot(...(k.split(',').map(Number) as [number, number])));
-    expect(radii.filter((r) => Math.abs(r - 1) < 1e-3)).toHaveLength(5);
-    expect(radii.filter((r) => Math.abs(r - STAR_INNER) < 1e-3)).toHaveLength(5);
-    expect(back).toBeGreaterThan(0);
+    for (const side of [outline.front, outline.back]) {
+      expect(side.size).toBe(10);
+      const radii = [...side].map((k) => Math.hypot(...(k.split(',').map(Number) as [number, number])));
+      expect(radii.filter((r) => Math.abs(r - 1) < 1e-3)).toHaveLength(5);
+      expect(radii.filter((r) => Math.abs(r - STAR_INNER) < 1e-3)).toHaveLength(5);
+    }
+    expect(facets).toHaveLength(10);
+    facets.forEach((f, i) => expect(f.dot(facets[(i + 1) % 10])).toBeLessThan(0.95));
   });
 
   it('the static batch keeps every object’s span, and omit() leaves exactly one out of the submitted triangles', () => {

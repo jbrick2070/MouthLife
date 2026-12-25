@@ -170,7 +170,11 @@ const LAMP_FRAG = /* glsl */ `
       ${PROP_LIGHT}
       col = vColor * propLight + vec3(1.0, 0.96, 0.88) * propShine * 0.3 + vec3(0.45, 0.62, 0.8) * propEdge * 0.12;
     } else {
-      col = uBulbOff + uBulbGlow * vLevel;
+      // Unlit, the bulb is frosted glass in the same light as its post (a flat brown disc before); it warms
+      // into its glow as the lamp's level rises past the drawing's resting one.
+      ${PROP_LIGHT}
+      vec3 frost = vec3(0.22, 0.29, 0.36) * propLight + vec3(0.85, 0.93, 1.0) * propShine * 0.35 + vec3(0.30, 0.45, 0.60) * propEdge * 0.35;
+      col = mix(frost, uBulbOff + uBulbGlow * vLevel, clamp((vLevel - 0.14) / 0.68, 0.0, 1.0));
     }
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>

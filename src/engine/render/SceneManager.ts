@@ -12,6 +12,7 @@ import {
 } from '../../config/duoSplit';
 import { readCanvasViewport, rectOverlapsCanvas, type CanvasViewport } from '../canvasViewport';
 import * as THREE from 'three';
+import { hazeStart } from './OralLighting';
 import { LOSS_NOTICE_MS, shaderLog, skipShaderLogs } from './shaderLogs';
 import {
   CAMERA_BASE_FOV_DEG,
@@ -45,8 +46,9 @@ import type { ToothModels } from './models/mouthTeeth';
 import { loadToothModels } from './models/mouthTeethFiles';
 import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
-import { createStageSurface, loadStageFilm, shadowsInView } from './stageSurface';
+import { createStageSurface, loadStageFilm, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
+import { createSlimeDomes, showSlimeDomes } from './slimeDomes';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { RinseBackdrop } from './RinseBackdrop';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
@@ -230,6 +232,7 @@ export class SceneManager {
   /** The canvas size and pixel ratio last written, so a resize to the same ones leaves it alone. */
   private sizeWritten = '';
   private cartridgeStage: CartridgeStageBuild | null = null;
+  private slimeDomes: ReturnType<typeof createSlimeDomes> = null;
   /** Counts `dressStage` calls, so an older one that finishes late leaves the newer one's work alone. */
   private dressTurn = 0;
   private companionTouch: CompanionTouchSystem | null = null;
@@ -720,7 +723,9 @@ export class SceneManager {
     this.activeTier = tier;
     this.entityBatch.setQualityTier(tier);
     this.pacerRig.setHighDetail(tier !== 'low');
+    this.earthBackdrop.setLowQuality(tier === 'low');
     this.citySkyline?.setTier(tier);
+    showSlimeDomes(this.slimeDomes, this.enamelMat.material.uniforms, tier);
     this.handleResize();
     this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
   }
@@ -733,6 +738,8 @@ export class SceneManager {
     }
     this.citySkyline?.dispose();
     this.citySkyline = null;
+    this.slimeDomes?.geometry.dispose();
+    this.slimeDomes?.material.dispose();
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     // The app's stage colours: the palette as written (the VR edition keeps its own look).
@@ -750,6 +757,7 @@ export class SceneManager {
 
     this.foamSamples = [];
     this.foamCursor = 0;
+    setStageSky(cartridge.hostId, cartridge.palette.gingivaHex);
     this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface);
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
@@ -765,6 +773,10 @@ export class SceneManager {
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
+    // Added before the shaders are warmed below, so the domes are compiled before the stage shows.
+    this.slimeDomes = createSlimeDomes(cartridge, this.enamelMat.material.uniforms);
+    if (this.slimeDomes) this.cartridgeStage.group.add(this.slimeDomes);
+    showSlimeDomes(this.slimeDomes, this.enamelMat.material.uniforms, this.activeTier);
     this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
     this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);
@@ -1346,8 +1358,7 @@ export class SceneManager {
   private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
     const detail = this.activeTier === 'low' ? 0 : this.activeTier === 'medium' ? 1 : 2;
     const motionTime = this.reducedMotion ? 0 : nowSec;
-    // Keep portrait framing from dimming the entire arch as the camera backs up.
-    const fogStart = arcade ? 16 : Math.max(14, this.rigPos.distanceTo(this.currentLookAt) - 7);
+    const fogStart = hazeStart(this.currentMode === 'REPORT' ? 'report' : arcade ? 'stage' : 'mouth', this.rigPos.distanceTo(this.currentLookAt));
     const update = (material: THREE.ShaderMaterial) => {
       const u = material.uniforms;
       u.uDetail.value = detail;
@@ -1613,6 +1624,7 @@ export class SceneManager {
     this.currentLookAt.lerp(desiredLook, damp);
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);
+    if (this.currentMode === 'COSMIC_INTRO') this.earthBackdrop.fitIntro(this.camera);
     if (this.currentMode === 'HUB' && this.hubFocus === 'companion') {
       this.earthBackdrop.placeOverTeeth(this.tmpV.subVectors(this.currentLookAt, this.rigPos).normalize(), portraitView);
     }

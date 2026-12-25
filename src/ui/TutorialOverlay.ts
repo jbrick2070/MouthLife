@@ -122,12 +122,23 @@ function sparkle(x: number, y: number, n: number, scale = 1): string {
   return `<g transform="translate(${x} ${y}) scale(${scale})"><path class="tut-sparkle tut-sparkle-${n}" d="${SPARKLE}"/></g>`;
 }
 
+/** The closing card's tooth: a molar on two tapered roots (the widget's tooth, scaled to the card). */
+const READY_TOOTH =
+  'M160 43.84C179.84 26.48 204.64 28.96 213.32 51.28C222 71.12 207.12 86 197.2 100.88C192.24 118.24 189.76 143.04 179.84 143.04C169.92 143.04 169.92 105.84 160 105.84C150.08 105.84 150.08 143.04 140.16 143.04C130.24 143.04 127.76 118.24 122.8 100.88C112.88 86 98 71.12 106.68 51.28C115.36 28.96 140.16 26.48 160 43.84Z';
+
 /** The closing card is the one drawing: a happy tooth, and the ? that brings the guide back. */
 function readySceneSvg(): string {
   return `<svg class="tut-scene tut-scene-ready" viewBox="0 0 320 180" aria-hidden="true" focusable="false">
-    <rect class="tut-tooth" x="131" y="94" width="22" height="46" rx="11"/>
-    <rect class="tut-tooth" x="167" y="94" width="22" height="46" rx="11"/>
-    <rect class="tut-tooth" x="114" y="32" width="92" height="84" rx="34"/>
+    <defs>
+      <linearGradient id="tut-ready-enamel" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#f4fbff"/><stop offset="0.5" stop-color="#e6eff6"/><stop offset="1" stop-color="#a9c0d2"/>
+      </linearGradient>
+      <radialGradient id="tut-ready-shade" gradientUnits="userSpaceOnUse" cx="160" cy="80" r="77">
+        <stop offset="0.45" stop-color="#466987" stop-opacity="0"/><stop offset="1" stop-color="#466987" stop-opacity="0.38"/>
+      </radialGradient>
+    </defs>
+    <path class="tut-tooth" d="${READY_TOOTH}"/>
+    <path class="tut-tooth-shade" d="${READY_TOOTH}"/>
     <circle class="tut-eye" cx="143" cy="68" r="4.5"/>
     <circle class="tut-eye" cx="177" cy="68" r="4.5"/>
     <path class="tut-smile" d="M144 84 Q160 98 176 84"/>

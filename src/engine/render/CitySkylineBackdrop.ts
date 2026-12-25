@@ -42,6 +42,8 @@ interface Bucket {
 export interface SkylineRoom {
   /** Whether a model stands in place of this piece of the panorama (a moving group goes as a whole). */
   replaces(piece: SkylinePiece): boolean;
+  /** Whether a painted sky stands in for this piece besides the sky's bands (a drawn sun, moon, water line). */
+  underSky?(piece: SkylinePiece): boolean;
   /** How far what is left of the panorama moves, to sit behind the models. */
   shift: readonly [number, number, number];
 }
@@ -73,6 +75,34 @@ interface MovingGroup {
 }
 
 type ToWorld = (x: number, y: number, order: number) => [number, number, number];
+
+/** How far below its foot the drawn sky goes on where the stage has room for the painted one (drawing units). */
+const SKIRT_DEPTH = 14;
+
+/** A colour (0xRRGGBB) at a share of its brightness. */
+function darker(hex: number, share: number): number {
+  return (
+    (Math.round(((hex >> 16) & 255) * share) << 16) |
+    (Math.round(((hex >> 8) & 255) * share) << 8) |
+    Math.round((hex & 255) * share)
+  );
+}
+
+/**
+ * The lowest band of a sky once more, downwards: the drawing stops at its foot with a ruler-straight edge, and
+ * below it, beside the board, the bare page showed. Dim, as water under an evening sky.
+ */
+function skirtOf(piece: SkylinePiece): SkylinePiece {
+  const xs = piece.tris.filter((_v, i) => i % 2 === 0);
+  const [a, b] = [Math.min(...xs), Math.max(...xs)];
+  return {
+    ...piece,
+    color: darker(piece.color, 0.08),
+    topColor: darker(piece.color, 0.34),
+    order: 0,
+    tris: [a, -SKIRT_DEPTH, b, -SKIRT_DEPTH, b, 0, a, -SKIRT_DEPTH, b, 0, a, 0],
+  };
+}
 
 const footColor = new THREE.Color();
 const topColor = new THREE.Color();
@@ -119,6 +149,10 @@ export class CitySkylineBackdrop {
   private readonly disposables: Array<{ dispose(): void }> = [];
   /** The still meshes and what each is made of, for `makeRoom`. */
   private readonly still: Array<{ mesh: THREE.Mesh; kept: number; withProps: number }> = [];
+  /** The sky's band meshes, and the corners of the drawn sun, moon and water, which a painted sky replaces. */
+  private readonly skyMeshes: THREE.Mesh[] = [];
+  private readonly underSky: Array<{ bucket: Bucket; from: number; to: number }> = [];
+  private readonly underSkyIn: Array<{ mesh: THREE.Mesh; from: number; to: number }> = [];
 
   constructor(cartridge: WorldCartridge, private readonly room: SkylineRoom | null = null) {
     this.group.name = 'CitySkyline';
@@ -161,10 +195,17 @@ export class CitySkylineBackdrop {
         const district = districtOf(piece.cx);
         bucket = piece.topColor !== null ? skies[district] : stepped[district][skylineLightStep(index)];
       }
-      if (room?.replaces(piece)) replaced.push(() => addPiece(bucket, piece, panorama, null));
+      const add = (drawn: SkylinePiece): void => {
+        const from = bucket.positions.length / 3;
+        addPiece(bucket, drawn, panorama, null);
+        if (room?.underSky?.(piece)) this.underSky.push({ bucket, from, to: bucket.positions.length / 3 });
+      };
+      if (room?.replaces(piece)) replaced.push(() => add(piece));
       // The sky's bands lie in one plane (the VR edition keeps its layers): a step between them showed as a dark line.
-      else if (room && piece.light && piece.topColor !== null) addPiece(bucket, { ...piece, order: 0 }, panorama, null);
-      else addPiece(bucket, piece, panorama, null);
+      else if (room && piece.light && piece.topColor !== null) {
+        add({ ...piece, order: 0 });
+        if (skylinePieceSpanY(piece).minY === 0) add(skirtOf(piece));
+      } else add(piece);
     });
     markCorners('kept');
     skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth).forEach((anchor, anchorIndex) => {
@@ -182,7 +223,8 @@ export class CitySkylineBackdrop {
     districts.forEach((_d, district) => {
       const dial = this.makeDial(district, -1);
       this.smooth.push(dial);
-      this.addMesh(skies[district], dial.material, this.group);
+      const sky = this.addMesh(skies[district], dial.material, this.group);
+      if (sky) this.skyMeshes.push(sky);
       for (let step = 0; step < SKYLINE_LIGHT_STEPS; step++) {
         if (stepped[district][step].positions.length === 0) continue;
         this.addMesh(stepped[district][step], this.makeDial(district, step).material, this.group);
@@ -222,8 +264,8 @@ export class CitySkylineBackdrop {
     return material;
   }
 
-  private addMesh(bucket: Bucket, material: THREE.Material, parent: THREE.Object3D): void {
-    if (bucket.positions.length === 0) return;
+  private addMesh(bucket: Bucket, material: THREE.Material, parent: THREE.Object3D): THREE.Mesh | null {
+    if (bucket.positions.length === 0) return null;
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(bucket.positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(bucket.colors, 3));
@@ -231,15 +273,20 @@ export class CitySkylineBackdrop {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     parent.add(mesh);
-    if (parent === this.group) this.still.push({ mesh, kept: bucket.kept, withProps: bucket.withProps });
+    if (parent === this.group) {
+      this.still.push({ mesh, kept: bucket.kept, withProps: bucket.withProps });
+      for (const hidden of this.underSky) if (hidden.bucket === bucket) this.underSkyIn.push({ mesh, ...hidden });
+    }
+    return mesh;
   }
 
   /**
    * The 3D models stand now: the pieces they replace go, and what is left of the panorama moves behind them;
    * with `props`, the flat roadside pieces go too. Call it in the same frame the models are added. The lights
-   * keep the brightness they have. Needs the `SkylineRoom` given when this was built.
+   * keep the brightness they have. With `sky`, a painted sky stands too: the drawn bands, sun, moon and water
+   * go. Needs the `SkylineRoom` given when this was built.
    */
-  makeRoom(models: boolean, props: boolean): void {
+  makeRoom(models: boolean, props: boolean, sky = false): void {
     const room = this.room;
     if (!room) return;
     for (const { mesh, kept, withProps } of this.still) {
@@ -255,6 +302,14 @@ export class CitySkylineBackdrop {
       }
       position.needsUpdate = true;
       mesh.visible = mesh.geometry.drawRange.count > 0;
+    }
+    if (sky) {
+      for (const mesh of this.skyMeshes) mesh.visible = false;
+      for (const { mesh, from, to } of this.underSkyIn) {
+        const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+        (position.array as Float32Array).fill(0, from * 3, to * 3);
+        position.needsUpdate = true;
+      }
     }
     if (!models) return;
     for (const m of this.moving) {

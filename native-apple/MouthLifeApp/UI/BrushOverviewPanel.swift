@@ -5,7 +5,7 @@ import SwiftUI
 /// The overview beside the 3D close-up on a wide screen (iPad in landscape, a wide Mac window): the
 /// whole mouth from above, as on the Apple Watch, in the same mirror view as the compass (screen-right
 /// is the player's right). The toothbrush steps along the quarter being brushed and reaches every
-/// tooth; finished quarters are outlined in gold, and the next one is outlined just before it starts.
+/// tooth; finished quarters turn clean ivory, and the next one is outlined just before it starts.
 /// Floss shows the pick stepping gap by gap, the rinse shows the water. One tap folds it away for a
 /// full-screen close-up (not on the iPhone Duo, where it has a page of its own: `onHide` is nil).
 struct BrushOverviewPanel: View {
@@ -45,18 +45,18 @@ struct BrushOverviewPanel: View {
                 }
             }
             Spacer(minLength: 0)
-            MouthMap(mode: mode(phase), focus: .whole, zoom: 0)
+            MouthMap(mode: mode(phase), focus: .whole, zoom: 0, fitsBrush: true)
                 .overlay {
                     if awaiting != nil {
                         EmptyView()
                     } else if pacerStage == .brushing {
                         MouthPacer(quadrant: phase.quadrant, surface: phase.surface,
-                                   position: Double(MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec)))
+                                   position: Double(MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec)), fitsBrush: true)
                             .animation(isPaused ? nil : glide, value: MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec))
                             .id(phase.quadrant.rawValue * 3 + phase.surface.rawValue)
                             .transition(.identity)
                     } else if pacerStage == .flossBonus {
-                        FlossPacer(upper: phase.flossIsUpper, position: Double(phase.flossContactIndex))
+                        FlossPacer(upper: phase.flossIsUpper, position: Double(phase.flossContactIndex), fitsBrush: true)
                             .animation(glide, value: phase.flossContactIndex)
                             .id(phase.flossIsUpper)
                             .transition(.identity)

@@ -1,6 +1,7 @@
 // G1: The street's city in 3D: the same models the ending flights use (finale/rideKit.ts), standing
 // north of the board in place of the drawing's blocks (cabSkyline.ts). One BatchedMesh draw call,
-// sharing one ref-counted GPU texture with RideWorld.
+// sharing one ref-counted GPU texture with RideWorld. The town on the other three sides (cabCityRing.ts)
+// is in the same draw call.
 // Windows wake district by district, spread across each district's four stepped dials (uDial[24]).
 
 import * as THREE from 'three';
@@ -8,6 +9,7 @@ import type { WorldCartridge } from '../../engine/types';
 import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
 import type { SharedRideKit } from '../finale/rideKit';
 import { NOISE } from '../finale/rideShaders';
+import { placeRing, RING_LIGHT_COPY, RING_TURN_SPEED } from './cabCityRing';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
 
 /** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees), optional authored district. */
@@ -101,26 +103,44 @@ export const CAB_CITY_DIAL_COUNT = CAB_CITY_MAX_DISTRICTS * CAB_CITY_DIAL_STEPS;
 const VERT = /* glsl */ `
   #include <batching_pars_vertex>
   uniform vec3 uDial[${CAB_CITY_DIAL_COUNT}];
+  uniform float uTurn;
+  uniform vec2 uBoard;
   varying vec3 vNor;
   varying vec2 vUv;
   varying vec3 vDial;
   varying vec3 vP;
+  varying vec3 vCell;
+  varying vec3 vMoon;
   varying float vSeed;
   void main() {
     #include <batching_vertex>
     vSeed = fract(batchingMatrix[3].x * 0.731 + batchingMatrix[3].z * 0.417);
-    vec4 p = batchingMatrix * vec4(position, 1.0);
-    vNor = normalize(mat3(batchingMatrix) * normal);
-    vUv = uv;
-    vP = p.xyz;
+    vec3 at = position;
+    vec3 facing = normal;
+    vec3 inward = vec3(0.0, 1.0, 1.0);
     #ifdef USE_BATCHING_COLOR
       vec3 bc = getBatchingColor(getIndirectIndex(gl_DrawID));
       int stepIdx = clamp(int(floor(bc.r * 4.0)), 0, 3);
       int distIdx = clamp(int(floor(bc.g * 6.0)), 0, 5);
       vDial = uDial[distIdx * 4 + stepIdx];
+      // Blue is 0 in the north. On the other sides it is 0.5 or more: the light comes from over the board
+      // there too, so the walls the ride sees are the lit ones, and a quarter weaker, so the skyline
+      // stays the brightest side; what is above 0.5 is how fast a floating part turns on its own axis.
+      if (bc.b > 0.25) inward = vec3(normalize(uBoard - batchingMatrix[3].xz), 0.75);
+      float turn = uTurn * max(0.0, bc.b * 2.0 - 1.0);
+      mat2 spin = mat2(cos(turn), -sin(turn), sin(turn), cos(turn));
+      at.xz = spin * at.xz;
+      facing.xz = spin * facing.xz;
     #else
       vDial = uDial[0];
     #endif
+    vec4 p = batchingMatrix * vec4(at, 1.0);
+    vNor = normalize(mat3(batchingMatrix) * facing);
+    vUv = uv;
+    vP = p.xyz;
+    vMoon = inward.z * normalize(vec3(0.64 * inward.x - 0.45 * inward.y, 0.62, 0.45 * inward.x + 0.64 * inward.y));
+    // Each window's switch goes by where it was built, so none change as a part turns.
+    vCell = (batchingMatrix * vec4(position, 1.0)).xyz;
     gl_Position = projectionMatrix * modelViewMatrix * p;
   }
 `;
@@ -139,13 +159,15 @@ const FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vDial;
   varying vec3 vP;
+  varying vec3 vCell;
+  varying vec3 vMoon;
   varying float vSeed;
   void main() {
     vec4 tex = texture2D(uPicture, vUv);
     float glow = max(0.0, tex.a * 2.0 - 1.0);
     vec3 n = normalize(vNor);
     vec3 v = normalize(uEye - vP);
-    vec3 moon = normalize(vec3(-0.45, 0.62, 0.64));
+    vec3 moon = vMoon;
     float awake = max(vDial.r, max(vDial.g, vDial.b));
     vec3 light = mix(vec3(0.10, 0.12, 0.22), vec3(0.20, 0.26, 0.44), n.y * 0.5 + 0.5);
     light += vec3(0.62, 0.70, 0.95) * max(0.0, dot(n, moon)) * 0.42;
@@ -156,7 +178,7 @@ const FRAG = /* glsl */ `
     vec3 win = mix(lamp * (0.9 + 0.4 * tex.g), tex.rgb * 1.25, smoothstep(0.28, 0.5, vivid));
     // Each window on its own switch, as in the flight (rideShaders.ts CITY_FRAG): a few stay dark, the rest differ.
     // Still, with no flicker. Where a window is down to a few pixels the block goes back to the average, so none shimmer.
-    vec3 at = vP * vec3(0.55, 0.62, 0.55);
+    vec3 at = vCell * vec3(0.55, 0.62, 0.55);
     float own = hash1(floor(at + vSeed * 31.0));
     float each = step(0.16, own) * (WINDOW_LOW + WINDOW_SPREAD * fract(own * 7.3));
     float far = smoothstep(0.25, 0.6, length(fwidth(at)));
@@ -165,8 +187,8 @@ const FRAG = /* glsl */ `
     // The moon catches the glass as the head turns.
     col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, normalize(v + moon))), 42.0) * (0.06 + 0.24 * glow);
     col += uSky * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.16;
-    // The far rows and the feet sit back in the city's haze.
-    col = mix(col, uHaze, clamp((-vP.z - 12.0) * 0.008, 0.0, 0.28) + 0.24 * exp(-max(0.0, vP.y) * 0.16));
+    // The far rows and the feet sit back in the city's haze, on every side of the board.
+    col = mix(col, uHaze, clamp((distance(vP.xz, uEye.xz) - 28.0) * 0.008, 0.0, 0.28) + 0.24 * exp(-max(0.0, vP.y) * 0.16));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -193,9 +215,12 @@ export interface CabCity {
   readonly footFaces: ReadonlyArray<{ x0: number; x1: number; z: number }>;
   readonly roofs: readonly SkylineRoof[];
   readonly blocks: readonly CabCityBlock[];
+  /** The buildings on the other three sides (cabCityRing.ts), at rest. Nothing is built from these. */
+  readonly ringBlocks: readonly CabCityBlock[];
   readonly dials: readonly THREE.Color[];
   setCulling(on: boolean): void;
-  update(eye: THREE.Vector3): void;
+  /** Each frame: the eye, and the clock the floating parts turn by (they stand still under Reduce Motion). */
+  update(eye: THREE.Vector3, nowSec: number, reducedMotion: boolean): void;
   windowPoints(maxPerGroup?: number): CabCityWindowGroup[];
   dispose(): void;
 }
@@ -267,22 +292,26 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   if (!spots || spots.length === 0) {
     throw new Error(`cab city: no placement list for ${cartridge.hostId}`);
   }
+  const ring = placeRing(cartridge, CAB_CITY_MAX_DISTRICTS, CAB_CITY_DIAL_STEPS);
   const geos = new Map<string, THREE.BufferGeometry>();
   let totalVerts = 0;
   let totalIdx = 0;
-  for (const [model] of spots) {
-    if (geos.has(model)) continue;
-    const m = kit.models.get(model);
+  const useCopy = (key: string, model: string, copy: 'near' | 'far') => {
+    if (geos.has(key)) return;
+    const m = kit.models.get(model)?.[copy];
     if (!m) throw new Error(`cab city: ${cartridge.hostId} has no model ${model}`);
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.near.positions), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.near.normals), 3));
-    g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.near.uvs!), 2));
-    g.setIndex(new THREE.BufferAttribute(Uint16Array.from(m.near.indices), 1));
-    geos.set(model, g);
+    g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.positions), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.normals), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uvs!), 2));
+    g.setIndex(new THREE.BufferAttribute(Uint16Array.from(m.indices), 1));
+    geos.set(key, g);
     totalVerts += g.getAttribute('position').count;
     totalIdx += g.getIndex()!.count;
-  }
+  };
+  for (const [model] of spots) useCopy(model, model, 'near');
+  const ringKey = (model: string) => (RING_LIGHT_COPY.has(model) ? `${model}_far` : model);
+  for (const { spot } of ring) useCopy(ringKey(spot[0]), spot[0], RING_LIGHT_COPY.has(spot[0]) ? 'far' : 'near');
 
   const dark = new THREE.Color(0, 0, 0);
   const dials: THREE.Color[] = new Array(CAB_CITY_DIAL_COUNT);
@@ -296,6 +325,7 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   }
 
   const eye = new THREE.Vector3();
+  const uTurn = { value: 0 };
   const material = new THREE.ShaderMaterial({
     name: 'quest-cab-city',
     vertexShader: VERT,
@@ -304,12 +334,14 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
       uPicture: { value: kit.texture },
       uDial: { value: dials },
       uEye: { value: eye },
+      uTurn,
+      uBoard: { value: new THREE.Vector2(cartridge.worldWidth / 2, cartridge.worldDepth / 2) },
       uHaze: { value: new THREE.Color(cartridge.palette.skyHorizonHex) },
       uSky: { value: new THREE.Color(cartridge.palette.skyHorizonHex) },
     },
   });
 
-  const mesh = new THREE.BatchedMesh(spots.length, totalVerts, totalIdx, material);
+  const mesh = new THREE.BatchedMesh(spots.length + ring.length, totalVerts, totalIdx, material);
   mesh.name = 'cab-skyline-city';
   mesh.sortObjects = false;
   mesh.perObjectFrustumCulled = false;
@@ -453,6 +485,30 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     });
   }
 
+  const ringBlocks: CabCityBlock[] = [];
+  const lean3 = new THREE.Quaternion();
+  const ahead = new THREE.Vector3(0, 0, 1);
+  ring.forEach(({ spot, x, district, step }, i) => {
+    const [model, , z, size, turn = 0, lift = 0, lean = 0] = spot;
+    const shape = kit.models.get(model)![RING_LIGHT_COPY.has(model) ? 'far' : 'near'];
+    triangles += shape.indices.length / 3;
+    posV.set(x, CAB_SKYLINE_PLACE.baseY + lift - shape.min[1] * size, z);
+    q.setFromAxisAngle(up, (turn * Math.PI) / 180).multiply(lean3.setFromAxisAngle(ahead, (lean * Math.PI) / 180));
+    m4.compose(posV, q, sclV.set(size, size, size));
+    const instId = mesh.addInstance(geoIds.get(ringKey(model))!);
+    mesh.setMatrixAt(instId, m4);
+    // Floating parts turn at speeds of their own (0.6 to 1 of RING_TURN_SPEED), so they never move as one.
+    const speed = lift > 0 ? 0.6 + 0.4 * ((i * 0.37) % 1) : 0;
+    mesh.setColorAt(instId, tmpColor.setRGB((step + 0.5) / CAB_CITY_DIAL_STEPS, (district + 0.5) / CAB_CITY_MAX_DISTRICTS, 0.5 + 0.5 * speed));
+    const box = new THREE.Box3();
+    let top = { x, y: -Infinity, z };
+    for (let v = 0; v < shape.positions.length; v += 3) {
+      box.expandByPoint(tmpP.set(shape.positions[v], shape.positions[v + 1], shape.positions[v + 2]).applyMatrix4(m4));
+      if (tmpP.y > top.y) top = { x: tmpP.x, y: tmpP.y, z: tmpP.z };
+    }
+    ringBlocks.push({ district, min: { ...box.min }, max: { ...box.max }, top });
+  });
+
   for (const g of geos.values()) g.dispose();
   mesh.computeBoundingSphere();
 
@@ -469,12 +525,14 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     footFaces,
     roofs,
     blocks,
+    ringBlocks,
     dials,
     setCulling(on: boolean) {
       mesh.perObjectFrustumCulled = on;
     },
-    update(e: THREE.Vector3) {
+    update(e: THREE.Vector3, nowSec: number, reducedMotion: boolean) {
       eye.copy(e);
+      uTurn.value = reducedMotion ? 0 : nowSec * RING_TURN_SPEED;
     },
     windowPoints(maxPerGroup = 120): CabCityWindowGroup[] {
       const lookup = getGlow();

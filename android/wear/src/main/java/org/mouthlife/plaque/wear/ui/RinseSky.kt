@@ -198,20 +198,23 @@ private fun DrawScope.dot(at: Offset, radius: Float, color: Color, opacity: Floa
 /** Attached to the smile so the constellation scrolls away with it, never behind the reward text. */
 internal fun Modifier.rinseConstellation(points: Int): Modifier = if (points <= 0) this else drawWithCache {
     val r = size.height * .1f
-    val at = Offset(-size.width * .085f, size.height * .60f)
-    val halo = Brush.radialGradient(
-        0f to Color(0xFFF0A344), .37f to Color(0xFF953961), .66f to Color(0xFF411D6D),
-        1f to Color.Transparent, center = at, radius = r * 2.3f,
-    )
+    // the same burst on both sides of the smile, its glow kept small enough to stay on the glass
+    val sides = listOf(-size.width * .088f, size.width * 1.088f).map { x ->
+        val at = Offset(x, size.height * .60f)
+        at to Brush.radialGradient(
+            0f to Color(0xFFF0A344), .37f to Color(0xFF953961), .66f to Color(0xFF411D6D),
+            1f to Color.Transparent, center = at, radius = r * 1.5f,
+        )
+    }
     onDrawBehind {
-        drawCircle(halo, r * 2.3f, at)
-        star(at, r * 1.1f, Color(0xFFFFEC9F))
-        for (i in 0 until points) {
-            val a = 2.0 * PI * i / points
-            val spot = at + Offset(cos(a).toFloat(), sin(a).toFloat()) * (r * 1.36f)
-            dot(spot, r * .3f, Color(0xFFFFCC69))
+        for ((at, halo) in sides) {
+            drawCircle(halo, r * 1.5f, at)
+            star(at, r * 1.1f, Color(0xFFFFEC9F))
+            for (i in 0 until points) {
+                val a = 2.0 * PI * i / points
+                val spot = at + Offset(cos(a).toFloat(), sin(a).toFloat()) * (r * 1.36f)
+                dot(spot, r * .3f, Color(0xFFFFCC69))
+            }
         }
-        star(Offset(size.width - at.x, at.y), r * .93f, Color(0xFFFFD478))
-        dot(Offset(size.width - at.x - r, at.y - r), r * .43f, Color(0xFFECCAFF))
     }
 }
