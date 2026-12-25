@@ -7338,7 +7338,7 @@ async function poolChecks(page, label) {
   // Hide props, tufts, mounds, wake rings and the depthTest:false dash cards so enamel luminance is read directly without overlays.
   const poolHidden = ['g3Crumbs', 'g3Shadows', 'g3Batch', 'g3Bulbs', 'tufts', 'wakeRings', 'mounds', 'dash'];
   for (const n of poolHidden) await layerOn(page, n, false);
-  const r0 = await poolRenders(page, 'east', ['g2', 'control', 'ambient', 'pool']);
+  const r0 = await poolRenders(page, 'east', ['ambient', 'pool']);
   // Inside the pool 3-6 m ahead: a lobe's middle (the lobes stand ±0.45 m across) or between them, where
   // they overlap (at 4 m the two together still give about 0.8 of one lobe's peak), the first box that
   // neither the boom nor the binnacle strut hides; and the street 2.6 m out either side.
@@ -7361,13 +7361,20 @@ async function poolChecks(page, label) {
     !centre.hidden && sides.every((s) => !s.hidden) && cLift >= POOL_LIFT.centre && sLift.every((v) => v <= POOL_LIFT.side),
     `lobe at ${centre.d} m, ${centre.l} m across: ${cLift.toFixed(3)}${centre.hidden ? ' (HIDDEN by ' + centre.name + ')' : ''}; sides ${sLift.map((v) => v.toFixed(3)).join(', ')}${sides.some((s) => s.hidden) ? ' (HIDDEN by ' + sides.map((s) => (s.hidden ? s.name : 'ok')).join(', ') + ')' : ''}`,
   );
-  // A against B: the ambient change (cooler, about 10% dimmer) across the street, AND the original boom headlamp's lift suppressed inside its footprint.
+  // B against the control (the cab's street without the ambient change): cooler and about 10% dimmer across the street. And
+  // A against the control: the original boom headlamp's lift is suppressed inside its footprint. Measured on the plaque, which is
+  // the same film in all three: the clean street is a pearl lit by its own sky (QUEST_STREET_PEARL), which A has not.
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(false));
+  await xrFrames(page, 3);
+  const film = await poolRenders(page, 'film', ['g2', 'control', 'ambient']);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlaqueCleared(true));
+  await xrFrames(page, 3);
   const wide = { x0: 0, y0: VIEWPORT.height * 0.55, x1: VIEWPORT.width, y1: VIEWPORT.height };
-  const amb = ratio(r0.ambient, r0.g2, sides[0]);
-  const mA = meanIn(r0.g2, sides[0]);
-  const mB = meanIn(r0.ambient, sides[0]);
+  const amb = ratio(film.ambient, film.control, sides[0]);
+  const mA = meanIn(film.control, sides[0]);
+  const mB = meanIn(film.ambient, sides[0]);
   const coolerB = mB[2] / Math.max(1, mB[0]) > mA[2] / Math.max(1, mA[0]);
-  const ab = diffIn(r0.g2, r0.ambient, wide, 6).count;
+  const ab = diffIn(film.control, film.ambient, wide, 6).count;
   // Original boom headlamp sits 0.95 m ahead of probe (3.4 m radius): sample an unobstructed spot within 3.6 m of it (beside the nose or right ahead).
   let boomBox = null;
   for (const [d, l] of [[2.6, -1.2], [2.6, 1.2], [2.8, -1.1], [2.8, 1.1], [3.0, -1.0], [3.0, 1.0], [3.2, -0.9], [3.2, 0.9], [3.5, 0], [4.0, 0], [4.5, 0]]) {
@@ -7377,13 +7384,13 @@ async function poolChecks(page, label) {
       break;
     }
   }
-  const boomCtrl = boomBox ? ratio(r0.control, r0.g2, boomBox) : 1;
-  const boomRatio = boomBox ? ratio(r0.ambient, r0.g2, boomBox) : 1;
-  const boomSuppressed = !!boomBox && boomCtrl <= 0.97 && boomRatio <= amb - 0.02;
+  const boomCtrl = boomBox ? ratio(film.control, film.g2, boomBox) : 1;
+  const sideCtrl = ratio(film.control, film.g2, sides[0]);
+  const boomSuppressed = !!boomBox && boomCtrl <= 0.97 && boomCtrl <= sideCtrl - 0.02;
   check(
     `${label}: B against A: the cab street is ${POOL_AMBIENT[0]}-${POOL_AMBIENT[1]} as bright off the pool and cooler (blue over red up), and the old boom headlamp lift is suppressed`,
     amb >= POOL_AMBIENT[0] && amb <= POOL_AMBIENT[1] && coolerB && ab > 1000 && boomSuppressed,
-    `side ratio ${amb.toFixed(3)}; boom footprint (${boomBox ? `${boomBox.d}m,${boomBox.l}m` : 'none'}) control/g2 ${boomCtrl.toFixed(3)}, B/A ${boomRatio.toFixed(3)}; blue/red ${(mA[2] / mA[0]).toFixed(3)} -> ${(mB[2] / mB[0]).toFixed(3)}; ${ab} px changed by 6+ below the horizon`,
+    `side ratio ${amb.toFixed(3)}; boom footprint (${boomBox ? `${boomBox.d}m,${boomBox.l}m` : 'none'}) control/A ${boomCtrl.toFixed(3)}, beside it ${sideCtrl.toFixed(3)}; blue/red ${(mA[2] / mA[0]).toFixed(3)} -> ${(mB[2] / mB[0]).toFixed(3)}; ${ab} px changed by 6+ below the horizon`,
   );
   // A 90-degree snap with the boom fixed: from (7.5, 11) where both east (0) and south (+PI/2) rise onto the
   // north-facing (unclipped) flank of the incisor crown above the binnacle, snap the cab south while keeping
@@ -7952,6 +7959,7 @@ async function g3StillChecks(page, label) {
     await press(page, 'left', 'y-button');
     await until(async () => (await cabState(page)).view === 'table', 3000);
     await xrFrames(page, 10);
+    await page.waitForTimeout(800); // (a press during the change of view is not taken)
     await press(page, 'left', 'y-button');
     const inCab = await until(async () => (await cabState(page)).view === 'cab', 3000);
     await xrFrames(page, 30);
