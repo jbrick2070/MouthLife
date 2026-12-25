@@ -757,6 +757,8 @@ public enum EnamelShaders {
     // Low quality keeps the look it had.
     bool stageRead = globalSmoothnessOverride < 0.0 && detailTier > 0;
     float rawPlaque = surf.r;
+    // The grid's alpha says where the floor can hold plaque at all: not under a row of teeth.
+    bool stageFloor = !mouth && !rim && toothId < -0.5;
     float fluorideSeal = max(surf.g, globalFluorideGlow);
     float bVal = surf.b;
     // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases.
@@ -1051,6 +1053,8 @@ public enum EnamelShaders {
     emissionGlow += float3(0.80, 0.95, 1.0) * collarMeniscus * (0.02 + 0.26 * pow(max(dot(N, H1), 0.0), 32.0));
 
     float contourEdge = crownSide ? 0.0 : smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+    // No pale rim round the ground under a row either.
+    if (!mouth) { contourEdge *= smoothstep(0.7, 0.98, surf.a); }
     emissionGlow += float3(0.55, 0.96, 0.92) * contourEdge * 0.38;
 
     // Enamel prism micro-sparkle on mirror-clean Smooth Bask enamel (smoothness >= 85%, glints with melody highs!)
@@ -1121,6 +1125,13 @@ public enum EnamelShaders {
     float recess = 1.0 - smoothstep(0.08, 0.56, hFrac);
     float side = 1.0 - smoothstep(0.05, 0.78, N.y);
     float ao = pow(vertAo, 1.45) * (1.0 - 0.36 * recess * side);
+    // Nothing under the rows can be painted: there the floor is gum in the city's colour, not a bare grey plate.
+    // Web twin: stageSurface.ts, where the glows are in the colour already and so go with it.
+    if (stageFloor) {
+        float bare = smoothstep(0.35, 0.65, surf.a);
+        baseColor = mix(skyGlossMatrix[3].xyz * (0.45 + 0.55 * wrapDiff), baseColor, bare);
+        emissionGlow *= bare;
+    }
     // The mouth's back teeth keep more of their colour in the far haze.
     float3 shaded = baseColor * ao;
     // Stage crowns are warm ivory, also in shade and haze: the tint keeps the brightness and lifts only dark
@@ -1765,7 +1776,7 @@ public enum EnamelShaders {
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(offFoam, offFoam, zero4, zero4)), forKey: "foamAndSplatOverflow")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(offRipple, offRipple, offRipple, offRipple)), forKey: "rippleMatrix")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "splatMatrixA")
-        setStageSky(material: mat, hostId: "toronto")
+        setStageSky(material: mat, hostId: "toronto", gumHex: palette.gingivaHex)
 
         return mat
     }
@@ -1780,14 +1791,14 @@ public enum EnamelShaders {
         "orbit_aurora": (0x5EEAD4, 0x6F8FD8),
     ]
 
-    /// `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
-    static func setStageSky(material: SCNMaterial, hostId: String, domeCalm: Float = 0) {
+    /// `gumHex`: the gum under the rows of teeth. `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
+    static func setStageSky(material: SCNMaterial, hostId: String, gumHex: UInt32, domeCalm: Float = 0) {
         let sky = citySkies[hostId] ?? (low: 0xFFA65C, high: 0x6F8FD8)
-        let zero = SIMD4<Float>(0, 0, 0, 0)
         let matrix = RenderBridge.scnMat4(
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
-            SIMD4<Float>(domeCalm, Float(StageSky.folds(host: hostId)), 0, 0), zero
+            SIMD4<Float>(domeCalm, Float(StageSky.folds(host: hostId)), 0, 0),
+            SIMD4<Float>(RenderBridge.srgbSIMD3(hex: gumHex), 0)
         )
         material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")
     }
@@ -2053,7 +2064,7 @@ public final class EnamelMaterialController {
         lastWorldAndTime = nil
 
         uploader.upload(rgbaBytes: rgbaBytes, width: gridWidth, height: gridHeight)
-        EnamelShaders.setStageSky(material: material, hostId: cartridge.hostId)
+        EnamelShaders.setStageSky(material: material, hostId: cartridge.hostId, gumHex: cartridge.palette.gingivaHex)
         material.setValue(
             NSValue(scnVector4: RenderBridge.scnVec4(worldWidth, worldDepth, 0, 0)),
             forKey: "worldSizeAndTime"

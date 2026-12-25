@@ -159,6 +159,23 @@ final class StageLookTests: XCTestCase {
         XCTAssertTrue(lines.contains { $0.contains("Float(StageSky.folds(host: hostId))") })
     }
 
+    /// The grid can hold no plaque under a row of teeth and says so in its alpha: gum shows there, without a rim.
+    func testTheGroundUnderARowOfTeethIsGum() throws {
+        let cart = try XCTUnwrap(WorldRegistry.allWorlds.first { $0.hostId == "tokyo" })
+        let grid = OralSurfaceGrid(cartridge: cart)
+        _ = grid.syncRgbaBuffer(bChannelMode: cart.bChannelMode, chemistry: nil)
+        let wall = try XCTUnwrap(cart.wallBoxes.first)
+        let col = Int((wall.minX + wall.maxX) / 2 / cart.worldWidth * Double(grid.gridW))
+        let row = Int((wall.minZ + wall.maxZ) / 2 / cart.worldDepth * Double(grid.gridH))
+        XCTAssertEqual(grid.rgbaBuffer[(row * grid.gridW + col) * 4 + 3], 0)
+
+        let lines = try enamelShader()
+        XCTAssertTrue(lines.contains("bool stageFloor = !mouth && !rim && toothId < -0.5;"))
+        XCTAssertTrue(lines.contains("float bare = smoothstep(0.35, 0.65, surf.a);"))
+        XCTAssertTrue(lines.contains("baseColor = mix(skyGlossMatrix[3].xyz * (0.45 + 0.55 * wrapDiff), baseColor, bare);"))
+        XCTAssertTrue(lines.contains("if (!mouth) { contourEdge *= smoothstep(0.7, 0.98, surf.a); }"))
+    }
+
     func testNoToothOfTheArchIsSunkInItsGumToAHalfMoon() {
         for cart in WorldRegistry.allWorlds {
             let seams = ToothSeams.seamsX(cart)

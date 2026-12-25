@@ -655,7 +655,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             shell.geometry?.firstMaterial?.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
         }
         if !stage.epsDomeNodes.isEmpty {
-            EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, domeCalm: 0.7)
+            EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, gumHex: cart.palette.gingivaHex, domeCalm: 0.7)
         }
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
         stage.gingivaBedNode.geometry?.firstMaterial?.setValue(
