@@ -222,6 +222,24 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         JSON.stringify({ warmedPrograms, inHome: homeSnap.budget.programs }),
       );
 
+      // The balloon sets off 6 s after Home opens and takes 26 s to pass (config/homeBalloon.ts).
+      await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.balloon?.out === true, null, `${label}: the balloon comes`, 30000);
+      await xrFrames(page, 3);
+      const passing = await q2(page, () => ({ balloon: window.__MOUTHLIFE_QUEST__.homeState.balloon, budget: window.__MOUTHLIFE_QUEST__.drawBudget }));
+      await shoot(page, 'h2-home-balloon');
+      check(
+        `${label}: the balloon passes 6 to 32 s after Home opens, 6 m or more away, <= 110 calls, <= 250k tris, <= 55 programs`,
+        passing.balloon.out &&
+          passing.balloon.sec >= 6 &&
+          passing.balloon.sec <= 32 &&
+          passing.balloon.distM >= 6 &&
+          passing.budget.calls <= 110 &&
+          passing.budget.triangles <= 250000 &&
+          passing.budget.programs <= 55 &&
+          passing.budget.programs <= warmedPrograms,
+        JSON.stringify({ ...passing, warmedPrograms, without: homeSnap.budget }),
+      );
+
       const aimCtrlAt = async (pt, from = { x: 0, y: 1.45, z: -0.05 }) => {
         await q2(page, ({ targetPt, hand }) => {
           const d = window.__MOUTHLIFE_IWER__;
