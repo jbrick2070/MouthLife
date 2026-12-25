@@ -45,18 +45,18 @@ struct BrushOverviewPanel: View {
                 }
             }
             Spacer(minLength: 0)
-            MouthMap(mode: mode(phase), focus: .whole, zoom: 0)
+            MouthMap(mode: mode(phase), focus: .whole, zoom: 0, fitsBrush: true)
                 .overlay {
                     if awaiting != nil {
                         EmptyView()
                     } else if pacerStage == .brushing {
                         MouthPacer(quadrant: phase.quadrant, surface: phase.surface,
-                                   position: Double(MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec)))
+                                   position: Double(MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec)), fitsBrush: true)
                             .animation(isPaused ? nil : glide, value: MouthPacer.tooth(atSurfaceSecond: phase.phaseElapsedSec))
                             .id(phase.quadrant.rawValue * 3 + phase.surface.rawValue)
                             .transition(.identity)
                     } else if pacerStage == .flossBonus {
-                        FlossPacer(upper: phase.flossIsUpper, position: Double(phase.flossContactIndex))
+                        FlossPacer(upper: phase.flossIsUpper, position: Double(phase.flossContactIndex), fitsBrush: true)
                             .animation(glide, value: phase.flossContactIndex)
                             .id(phase.flossIsUpper)
                             .transition(.identity)

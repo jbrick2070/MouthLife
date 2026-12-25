@@ -622,6 +622,8 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
         // own layer, so it is not drawn again under the gliding brush
         MouthMap(m.mouth, dim, focus, { zoom }, Modifier.fillMaxSize().graphicsLayer())
         if (brushing) {
+            // (the dimmed face draws outlines only)
+            if (!dim) MouthEdges({ zoom }, Modifier.fillMaxSize())
             MouthPacer(phase.quadrant, phase.surface, { tooth }, focus, { zoom }, dim, Modifier.fillMaxSize())
         }
         m.floss?.let { f ->

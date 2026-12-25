@@ -130,27 +130,74 @@ final class WatchFaceRenderTests: XCTestCase {
         XCTAssertEqual(MouthMap.contactIndex(gap: 5, right: false), 12)
     }
 
-    /// The camera never leaves the mouth's frame, and does nothing at zoom 0.
-    func testTheCameraStaysInsideTheMouth() {
+    /// The camera does nothing at zoom 0, and otherwise passes the mouth's frame only as far as the
+    /// outside brush reaches (only plain background lies out there).
+    func testTheCameraPassesTheMouthOnlyByTheBrushsReach() {
         for (_, face) in Self.sizes {
             let size = CGSize(width: face.width, height: face.height * 0.54)
             for q in BrushQuadrant.allCases {
                 XCTAssertEqual(MouthMap.camera(.quarter(q), zoom: 0, size: size), .identity)
+                let room = CGRect(origin: .zero, size: size).union(MouthMap.brushReach(q, in: size)).insetBy(dx: -0.5, dy: -0.5)
                 for zoom in [0.25, 0.5, 1.0] {
                     let t = MouthMap.camera(.quarter(q), zoom: zoom, size: size)
                     // the view's corners, taken back into the mouth's own drawing
                     let back = t.inverted()
                     for corner in [CGPoint.zero, CGPoint(x: size.width, y: size.height)] {
                         let p = corner.applying(back)
-                        XCTAssertTrue(p.x.isFinite && p.y.isFinite)
-                        XCTAssertGreaterThanOrEqual(p.x, -0.5, "\(q) \(zoom)")
-                        XCTAssertLessThanOrEqual(p.x, size.width + 0.5, "\(q) \(zoom)")
-                        XCTAssertGreaterThanOrEqual(p.y, -0.5, "\(q) \(zoom)")
-                        XCTAssertLessThanOrEqual(p.y, size.height + 0.5, "\(q) \(zoom)")
+                        XCTAssertTrue(room.contains(p), "\(q) \(zoom) \(p)")
                     }
                 }
             }
         }
+    }
+
+    /// Every part of the brush, with its rim, is inside `frame` once `transform` has placed it.
+    private func assertWholeBrush(_ q: BrushQuadrant, _ surface: BrushSurface, size: CGSize, _ transform: CGAffineTransform, file: StaticString = #filePath, line: UInt = #line) {
+        let u = min(size.width, size.height * 1.15)
+        let teeth = MouthMap.teeth(q, in: size, unit: u)
+        var worst = 0.0
+        for step in 0...60 {
+            let b = BrushShape(teeth: teeth, surface: surface, position: Double(step) / 10, unit: u)
+            var ink = b.corners.map { ($0, b.rim / 2) }
+            ink += b.bristles.flatMap { [$0.from, $0.to] }.map { ($0, (b.bristleW + b.rim) / 2) }
+            ink.append((b.handleEnd, (b.gripW + b.rim) / 2))
+            for (point, radius) in ink {
+                let p = point.applying(transform), r = radius * transform.a
+                worst = max(worst, r - p.x, p.x + r - size.width, r - p.y, p.y + r - size.height)
+            }
+        }
+        XCTAssertLessThan(worst, 0.5, "\(q) \(surface) \(size): \(worst) pt of brush is cut off", file: file, line: line)
+    }
+
+    /// Close up, the whole toothbrush is in view on every watch, on every surface.
+    func testTheWholeBrushIsInViewCloseUp() {
+        for (_, face) in Self.sizes {
+            let size = CGSize(width: face.width, height: face.height * 0.54)
+            for q in BrushQuadrant.allCases {
+                for surface in [BrushSurface.outerCheek, .chewingGrooves, .innerTongue] {
+                    assertWholeBrush(q, surface, size: size, MouthMap.camera(.quarter(q), zoom: 1, size: size))
+                }
+            }
+        }
+    }
+
+    /// The wide screens' overview draws the mouth in far enough to keep the whole brush on the card.
+    func testTheOverviewKeepsTheWholeBrush() {
+        for size in [CGSize(width: 440, height: 352), CGSize(width: 400, height: 640), CGSize(width: 600, height: 300)] {
+            let fit = MouthMap.overviewFit(size)
+            XCTAssertGreaterThan(fit.a, 0.8, "the mouth stays big")
+            for q in BrushQuadrant.allCases { assertWholeBrush(q, .outerCheek, size: size, fit) }
+        }
+    }
+
+    /// Pulled back, the outside brush would be cut off, so it comes in with the camera.
+    func testTheOutsideBrushShowsOnlyCloseUp() {
+        let close = MouthMap.Focus.quarter(.upperRight)
+        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: close, zoom: 0), 0)
+        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: close, zoom: 0.7), 0)
+        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: close, zoom: 1), 1)
+        XCTAssertEqual(MouthPacer.alpha(.innerTongue, focus: close, zoom: 0), 1)
+        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: .whole, zoom: 0), 1)
     }
 
     /// On screen, the floss pick's path runs from the back right (screen right, as in a mirror)

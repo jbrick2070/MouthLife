@@ -285,6 +285,8 @@ public struct MouthMap: View, Animatable {
     private let rinseElapsed: Double
     private let rinseFinish: Double
     var zoom: Double
+    /// Drawn in from the edges so the whole outside toothbrush fits: the wide screens' overview.
+    private let fitsBrush: Bool
 
     public var animatableData: Double {
         get { zoom }
@@ -292,7 +294,8 @@ public struct MouthMap: View, Animatable {
     }
 
     public init(mode: Mode, dimmed: Bool = false, focus: Focus = .whole, zoom: Double = 0,
-                rinseElapsed: Double = 0, rinseFinish: Double = 0) {
+                rinseElapsed: Double = 0, rinseFinish: Double = 0, fitsBrush: Bool = false) {
+        self.fitsBrush = fitsBrush
         self.rinseElapsed = rinseElapsed
         self.rinseFinish = rinseFinish
         self.mode = mode
@@ -302,24 +305,47 @@ public struct MouthMap: View, Animatable {
     }
 
     /// The camera, from the mouth's own drawing to the view: the whole mouth at zoom 0, close on the
-    /// focus at zoom 1 (its teeth with room for the side marks and the pacer dot). Close up, the view
-    /// stays inside the mouth's frame, so its edge is never empty.
+    /// focus at zoom 1 (its teeth with room for the side marks, and the whole outside brush). It may
+    /// show past the mouth's frame only as far as the brush reaches: only plain background is there.
     public static func camera(_ focus: Focus, zoom: Double, size: CGSize) -> CGAffineTransform {
         guard zoom > 0.0005, size.width > 1, size.height > 1 else { return .identity }
         guard case let .quarter(q) = focus else { return .identity }
         let u = min(size.width, size.height * 1.15)
         // (from the cache: the brush calls this on every frame of its glide)
-        let box = PacerGeometryCache.shared.quarter(q, in: size, unit: u).box
+        let framing = PacerGeometryCache.shared.quarter(q, in: size, unit: u)
+        let reach = framing.reach
+        let box = framing.box.union(reach)
         let close = min(2.0, max(1, min(size.width / box.width, size.height / box.height)))
         let halfW = size.width / (2 * close), halfH = size.height / (2 * close)
-        let fx = min(max(box.midX, halfW), size.width - halfW)
-        let fy = min(max(box.midY, halfH), size.height - halfH)
+        let fx = min(max(box.midX, halfW + min(0, reach.minX)), size.width - halfW + max(0, reach.maxX - size.width))
+        let fy = min(max(box.midY, halfH + min(0, reach.minY)), size.height - halfH + max(0, reach.maxY - size.height))
         let k = 1 + (close - 1) * zoom
         let cx = size.width / 2 + (fx - size.width / 2) * zoom
         let cy = size.height / 2 + (fy - size.height / 2) * zoom
         return CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
             .scaledBy(x: k, y: k)
             .translatedBy(x: -cx, y: -cy)
+    }
+
+    /// The box round the outside brush at every place of its sweep, its rim included.
+    static func brushReach(_ q: BrushQuadrant, in size: CGSize) -> CGRect {
+        PacerGeometryCache.shared.quarter(q, in: size, unit: min(size.width, size.height * 1.15)).reach
+    }
+
+    /// The whole mouth drawn in about its middle just enough for the outside brush to stay inside the
+    /// frame at every tooth of every quarter.
+    static func overviewFit(_ size: CGSize) -> CGAffineTransform {
+        guard size.width > 1, size.height > 1 else { return .identity }
+        var side = 0.0, over = 0.0
+        for q in BrushQuadrant.allCases {
+            let reach = brushReach(q, in: size)
+            side = max(side, -reach.minX, reach.maxX - size.width)
+            over = max(over, -reach.minY, reach.maxY - size.height)
+        }
+        let k = min(size.width / (size.width + 2 * side), size.height / (size.height + 2 * over))
+        return CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
+            .scaledBy(x: k, y: k)
+            .translatedBy(x: -size.width / 2, y: -size.height / 2)
     }
 
     static let teethPerQuarter = 7
@@ -337,6 +363,14 @@ public struct MouthMap: View, Animatable {
         case .lowerLeft: return (0.5 * .pi, 1.0 * .pi)
         case .lowerRight: return (0.5 * .pi, 0.0)
         }
+    }
+
+    /// The same on a face of this shape: on a flat mouth the rows end a little earlier at the back,
+    /// so the upper and lower back molars do not run into each other at the corners.
+    static func angles(_ q: BrushQuadrant, in size: CGSize) -> (front: Double, back: Double) {
+        let (front, back) = angles(q)
+        let early = min(max((0.5 - size.height / max(1, size.width)) * 1.25, 0), 0.16)
+        return (front, back > front ? back - early : back + early)
     }
 
     /// One jaw: the line along the cheek side of its teeth.
@@ -383,7 +417,7 @@ public struct MouthMap: View, Animatable {
     /// The seven teeth of a quarter, placed by distance along the arch so the gaps are even.
     static func teeth(_ q: BrushQuadrant, in size: CGSize, unit u: Double) -> [Tooth] {
         let arch = arch(q.isUpper, in: size, unit: u)
-        let (front, back) = angles(q)
+        let (front, back) = angles(q, in: size)
         let n = 48
         var pts: [CGPoint] = []
         for k in 0...n { pts.append(arch.point(front + (back - front) * Double(k) / Double(n))) }
@@ -462,6 +496,7 @@ public struct MouthMap: View, Animatable {
     public var body: some View {
         Canvas { ctx, size in
             ctx.concatenate(Self.camera(focus, zoom: zoom, size: size))
+            if fitsBrush { ctx.concatenate(Self.overviewFit(size)) }
             let u = min(size.width, size.height * 1.15)
             if case .rinse = mode {
                 if dimmed { drawWaterline(&ctx, size: size, u: u) }
@@ -474,7 +509,11 @@ public struct MouthMap: View, Animatable {
         }
         .background {
             if case .rinse = mode, !dimmed {
-                WatchRinsePool(elapsed: rinseElapsed, finish: rinseFinish)
+                GeometryReader { geo in
+                    // (the water is drawn in by as much as the mouth above it)
+                    WatchRinsePool(elapsed: rinseElapsed, finish: rinseFinish)
+                        .scaleEffect(fitsBrush ? Self.overviewFit(geo.size).a : 1)
+                }
             }
         }
         .accessibilityHidden(true)
@@ -528,7 +567,7 @@ public struct MouthMap: View, Animatable {
         let geometry = PacerGeometryCache.shared.quarter(q, in: size, unit: u)
         let teeth = geometry.teeth
         let outlines = geometry.outlines
-        let (front, back) = Self.angles(q)
+        let (front, back) = Self.angles(q, in: size)
         let thin = max(1, u * 0.009)
         let mark = max(1.3, u * 0.013)
 
@@ -757,6 +796,7 @@ public struct MouthPacer: View, Animatable {
     let focus: MouthMap.Focus
     var zoom: Double
     let dimmed: Bool
+    private let fitsBrush: Bool
 
     public var animatableData: AnimatablePair<Double, Double> {
         get { AnimatablePair(zoom, position ?? 0) }
@@ -766,7 +806,8 @@ public struct MouthPacer: View, Animatable {
         }
     }
 
-    public init(quadrant: BrushQuadrant, surface: BrushSurface, position: Double?, focus: MouthMap.Focus = .whole, zoom: Double = 0, dimmed: Bool = false) {
+    public init(quadrant: BrushQuadrant, surface: BrushSurface, position: Double?, focus: MouthMap.Focus = .whole, zoom: Double = 0, dimmed: Bool = false, fitsBrush: Bool = false) {
+        self.fitsBrush = fitsBrush
         self.quadrant = quadrant
         self.surface = surface
         self.position = position
@@ -781,106 +822,229 @@ public struct MouthPacer: View, Animatable {
         return k < 7 ? k : 12 - k
     }
 
+    /// How strongly the brush shows: outside, pulled back, it would be cut off, so it fades in with
+    /// the zoom.
+    static func alpha(_ surface: BrushSurface, focus: MouthMap.Focus, zoom: Double) -> Double {
+        guard focus != .whole, surface == .outerCheek else { return 1 }
+        let t = min(max((zoom - 0.7) / 0.3, 0), 1)
+        return t * t * (3 - 2 * t)
+    }
+
     public var body: some View {
         Canvas { ctx, size in
             guard let position else { return }
+            let alpha = Self.alpha(surface, focus: focus, zoom: zoom)
+            guard alpha > 0 else { return }
             ctx.concatenate(MouthMap.camera(focus, zoom: zoom, size: size))
+            if fitsBrush { ctx.concatenate(MouthMap.overviewFit(size)) }
             let u = min(size.width, size.height * 1.15)
             let teeth = PacerGeometryCache.shared.teeth(quadrant, in: size, unit: u)
             guard teeth.count == MouthMap.teethPerQuarter else { return }
-            // where the brush is: between two teeth while it glides
-            let p = min(Double(teeth.count - 1), max(0, position))
-            let i0 = Int(p.rounded(.down)), i1 = min(teeth.count - 1, i0 + 1), f = p - Double(i0)
-            let a = teeth[i0], b = teeth[i1]
-            func mix(_ x: Double, _ y: Double) -> Double { x + (y - x) * f }
-            func unit(_ v: CGVector) -> CGVector {
-                let l = max(1e-9, (v.dx * v.dx + v.dy * v.dy).squareRoot())
-                return CGVector(dx: v.dx / l, dy: v.dy / l)
-            }
-            let edge = CGPoint(x: mix(a.edge.x, b.edge.x), y: mix(a.edge.y, b.edge.y))
-            let along = unit(CGVector(dx: mix(a.along.dx, b.along.dx), dy: mix(a.along.dy, b.along.dy)))
-            let inward = unit(CGVector(dx: mix(a.inward.dx, b.inward.dx), dy: mix(a.inward.dy, b.inward.dy)))
-            let depth = mix(a.depth, b.depth)
-            // x runs toward the back of the mouth, y in toward the tongue
-            func pt(_ x: Double, _ y: Double) -> CGPoint {
-                CGPoint(x: edge.x + along.dx * x + inward.dx * y, y: edge.y + along.dy * x + inward.dy * y)
-            }
-            // sized by the quarter's average tooth, so it does not grow on the molars
-            let s = teeth.map(\.length).reduce(0, +) / Double(teeth.count)
-            let headL = s * 1.45
-            let gap = u * 0.004
-            var head = Path()
+            let brush = BrushShape(teeth: teeth, surface: surface, position: position, unit: u)
             var neck = Path()
+            neck.move(to: brush.neckStart)
+            neck.addLine(to: brush.gripStart)
+            var grip = Path()
+            grip.move(to: brush.gripStart)
+            grip.addLine(to: brush.handleEnd)
             var bristles = Path()
+            for bristle in brush.bristles {
+                bristles.move(to: bristle.from)
+                bristles.addLine(to: bristle.to)
+            }
             var tufts = Path()
-            switch surface {
-            case .outerCheek, .innerTongue:
-                // from the side: the bristles touch the cheek side or the tongue side of the teeth
-                let outside = surface == .outerCheek
-                let headT = s * 0.42, bristleL = s * 0.38
-                let sign: Double = outside ? -1 : 1
-                let base = outside ? -gap : depth + gap
-                let y0 = base + sign * bristleL, y1 = y0 + sign * headT
-                head = Path(roundedRect: CGRect(x: -headL / 2, y: min(y0, y1), width: headL, height: headT), cornerRadius: headT * 0.45)
-                    .applying(Self.frame(edge, along, inward))
-                let mid = (y0 + y1) / 2
-                neck.move(to: pt(-headL / 2, mid))
-                neck.addLine(to: pt(-headL / 2 - s * 0.95, mid + sign * s * 0.28))
-                for k in 0..<4 {
-                    let x = (Double(k) - 1.5) * headL * 0.24
-                    bristles.move(to: pt(x, base))
-                    bristles.addLine(to: pt(x, y0))
-                }
-            case .chewingGrooves:
-                // from above: the head lies on the chewing tops, its tufts showing
-                let headW = s * 0.62
-                let cy = depth / 2
-                head = Path(roundedRect: CGRect(x: -headL / 2, y: cy - headW / 2, width: headL, height: headW), cornerRadius: headW * 0.4)
-                    .applying(Self.frame(edge, along, inward))
-                neck.move(to: pt(-headL / 2, cy))
-                neck.addLine(to: pt(-headL / 2 - s * 0.95, cy))
-                let r = s * 0.085
-                for row in [-1.0, 1.0] {
-                    for k in 0..<4 {
-                        let c = pt((Double(k) - 1.5) * headL * 0.22, cy + row * headW * 0.22)
-                        tufts.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-                    }
-                }
-            }
-            let neckW = s * 0.22, bristleW = s * 0.15
-            if dimmed {
-                let line = max(1.3, u * 0.015)
-                ctx.stroke(head, with: .color(.white), lineWidth: line)
-                ctx.stroke(neck, with: .color(.white), style: StrokeStyle(lineWidth: line, lineCap: .round))
-                ctx.stroke(bristles, with: .color(.white), style: StrokeStyle(lineWidth: line, lineCap: .round))
-                ctx.stroke(tufts, with: .color(.white), lineWidth: line * 0.8)
-                return
-            }
-            // a dark rim round everything, so the brush never melts into a tooth
-            let rim = max(1.2, u * 0.012) * 2
-            let dark = Color(red: 0.05, green: 0.04, blue: 0.07)
-            ctx.stroke(neck, with: .color(dark), style: StrokeStyle(lineWidth: neckW + rim, lineCap: .round))
-            ctx.stroke(bristles, with: .color(dark), style: StrokeStyle(lineWidth: bristleW + rim, lineCap: .round))
-            ctx.stroke(head, with: .color(dark), lineWidth: rim)
-            let bristle = Color(red: 0.86, green: 0.92, blue: 1.0)
-            ctx.stroke(bristles, with: .color(bristle), style: StrokeStyle(lineWidth: bristleW, lineCap: .round))
-            ctx.stroke(neck, with: .color(.white), style: StrokeStyle(lineWidth: neckW, lineCap: .round))
-            if surface == .chewingGrooves {
-                // a see-through head, so the grooves still show between the tufts
-                ctx.fill(head, with: .color(dark.opacity(0.4)))
-                ctx.stroke(head, with: .color(.white), lineWidth: max(1.2, u * 0.012))
-                ctx.fill(tufts, with: .color(bristle))
-            } else {
-                ctx.fill(head, with: .color(.white))
+            let r = brush.tuftR
+            for c in brush.tufts { tufts.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) }
+            // drawn as one picture, so the fade does not show the layers through each other
+            ctx.opacity = alpha
+            ctx.drawLayer { layer in
+                draw(&layer, brush: brush, neck: neck, grip: grip, bristles: bristles, tufts: tufts, unit: u)
             }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
+    private func draw(_ ctx: inout GraphicsContext, brush: BrushShape, neck: Path, grip: Path, bristles: Path, tufts: Path, unit u: Double) {
+        let head = brush.head
+        let neckW = brush.neckW, gripW = brush.gripW, bristleW = brush.bristleW
+        if dimmed {
+            let line = max(1.3, u * 0.015)
+            ctx.stroke(head, with: .color(.white), lineWidth: line)
+            ctx.stroke(neck, with: .color(.white), style: StrokeStyle(lineWidth: line, lineCap: .round))
+            ctx.stroke(grip, with: .color(.white), style: StrokeStyle(lineWidth: line, lineCap: .round))
+            ctx.stroke(bristles, with: .color(.white), style: StrokeStyle(lineWidth: line, lineCap: .round))
+            ctx.stroke(tufts, with: .color(.white), lineWidth: line * 0.8)
+            return
+        }
+        // a dark rim round everything, so the brush never melts into a tooth
+        let rim = brush.rim
+        let dark = WatchLook.background
+        ctx.stroke(neck, with: .color(dark), style: StrokeStyle(lineWidth: neckW + rim, lineCap: .round))
+        ctx.stroke(grip, with: .color(dark), style: StrokeStyle(lineWidth: gripW + rim, lineCap: .round))
+        ctx.stroke(bristles, with: .color(dark), style: StrokeStyle(lineWidth: bristleW + rim, lineCap: .round))
+        ctx.stroke(head, with: .color(dark), lineWidth: rim)
+        let bristle = Color(red: 0.86, green: 0.92, blue: 1.0)
+        ctx.stroke(bristles, with: .color(bristle), style: StrokeStyle(lineWidth: bristleW, lineCap: .round))
+        ctx.stroke(neck, with: .color(.white), style: StrokeStyle(lineWidth: neckW, lineCap: .round))
+        ctx.stroke(grip, with: .color(WatchLook.gold), style: StrokeStyle(lineWidth: gripW, lineCap: .round))
+        if surface == .chewingGrooves {
+            // a see-through head, so the grooves still show between the tufts
+            ctx.fill(head, with: .color(dark.opacity(0.4)))
+            ctx.stroke(head, with: .color(.white), lineWidth: max(1.2, u * 0.012))
+            ctx.fill(tufts, with: .color(bristle))
+        } else {
+            ctx.fill(head, with: .color(.white))
+        }
+    }
+
     /// The tooth's own frame at the brush: x toward the back, y in toward the tongue.
     static func frame(_ edge: CGPoint, _ along: CGVector, _ inward: CGVector) -> CGAffineTransform {
         CGAffineTransform(a: along.dx, b: along.dy, c: inward.dx, d: inward.dy, tx: edge.x, ty: edge.y)
+    }
+}
+
+/// Where the toothbrush is, as numbers: the drawing and the camera share them, so the camera can make
+/// room for the whole brush (twin of Kotlin `BrushShape`).
+struct BrushShape {
+    /// The handle's length past the head (times a tooth), and where its gold grip begins.
+    static let handle = 1.15
+    static let gripFrom = 0.42
+
+    struct Bristle {
+        let from: CGPoint
+        let to: CGPoint
+    }
+
+    /// The rounded head's outline, and its four corners.
+    let head: Path
+    let corners: [CGPoint]
+    /// Side view: each bristle from the tooth to the head.
+    let bristles: [Bristle]
+    /// From above: the tufts.
+    let tufts: [CGPoint]
+    /// The handle: a white neck from the head, then a thicker gold grip.
+    let neckStart: CGPoint
+    let gripStart: CGPoint
+    let handleEnd: CGPoint
+    let neckW: Double
+    let gripW: Double
+    let bristleW: Double
+    let tuftR: Double
+    let rim: Double
+
+    /// The brush on a quarter's teeth at tooth `position` (0 front ... 6 back molar, in between while
+    /// gliding).
+    init(teeth: [MouthMap.Tooth], surface: BrushSurface, position: Double, unit u: Double) {
+        let p = min(Double(teeth.count - 1), max(0, position))
+        let i0 = Int(p.rounded(.down)), i1 = min(teeth.count - 1, i0 + 1), f = p - Double(i0)
+        let a = teeth[i0], b = teeth[i1]
+        func mix(_ x: Double, _ y: Double) -> Double { x + (y - x) * f }
+        func unit(_ v: CGVector) -> CGVector {
+            let l = max(1e-9, (v.dx * v.dx + v.dy * v.dy).squareRoot())
+            return CGVector(dx: v.dx / l, dy: v.dy / l)
+        }
+        let edge = CGPoint(x: mix(a.edge.x, b.edge.x), y: mix(a.edge.y, b.edge.y))
+        let along = unit(CGVector(dx: mix(a.along.dx, b.along.dx), dy: mix(a.along.dy, b.along.dy)))
+        let inward = unit(CGVector(dx: mix(a.inward.dx, b.inward.dx), dy: mix(a.inward.dy, b.inward.dy)))
+        let depth = mix(a.depth, b.depth)
+        // x runs toward the back of the mouth, y in toward the tongue
+        func pt(_ x: Double, _ y: Double) -> CGPoint {
+            CGPoint(x: edge.x + along.dx * x + inward.dx * y, y: edge.y + along.dy * x + inward.dy * y)
+        }
+        // sized by the quarter's average tooth, so it does not grow on the molars
+        let s = teeth.map(\.length).reduce(0, +) / Double(teeth.count)
+        let headL = s * 1.45
+        let gap = u * 0.004
+        var bristles: [Bristle] = []
+        var tufts: [CGPoint] = []
+        let top: Double, thick: Double, radius: Double
+        let start: CGPoint, end: CGPoint
+        if surface == .chewingGrooves {
+            // from above: the head lies on the chewing tops, its tufts showing
+            thick = s * 0.62
+            let cy = depth / 2
+            top = cy - thick / 2
+            radius = thick * 0.4
+            start = pt(-headL / 2, cy)
+            end = pt(-headL / 2 - s * Self.handle, cy)
+            for row in [-1.0, 1.0] {
+                for k in 0..<4 { tufts.append(pt((Double(k) - 1.5) * headL * 0.22, cy + row * thick * 0.22)) }
+            }
+        } else {
+            // from the side: the bristles touch the cheek side or the tongue side of the teeth
+            let outside = surface == .outerCheek
+            thick = s * 0.42
+            let bristleL = s * 0.38
+            let sign: Double = outside ? -1 : 1
+            let base = outside ? -gap : depth + gap
+            let y0 = base + sign * bristleL, y1 = y0 + sign * thick
+            top = min(y0, y1)
+            radius = thick * 0.45
+            let mid = (y0 + y1) / 2
+            start = pt(-headL / 2, mid)
+            end = pt(-headL / 2 - s * Self.handle, mid + sign * s * 0.28)
+            for k in 0..<4 {
+                let x = (Double(k) - 1.5) * headL * 0.24
+                bristles.append(Bristle(from: pt(x, base), to: pt(x, y0)))
+            }
+        }
+        head = Path(roundedRect: CGRect(x: -headL / 2, y: top, width: headL, height: thick), cornerRadius: radius)
+            .applying(MouthPacer.frame(edge, along, inward))
+        corners = [pt(-headL / 2, top), pt(headL / 2, top), pt(headL / 2, top + thick), pt(-headL / 2, top + thick)]
+        self.bristles = bristles
+        self.tufts = tufts
+        neckStart = start
+        gripStart = CGPoint(x: start.x + (end.x - start.x) * Self.gripFrom, y: start.y + (end.y - start.y) * Self.gripFrom)
+        handleEnd = end
+        neckW = s * 0.22
+        gripW = s * 0.22 * 1.12
+        bristleW = s * 0.15
+        tuftR = s * 0.085
+        rim = max(1.2, u * 0.012) * 2
+    }
+
+    /// The box round the outside brush over its whole sweep, its rim included.
+    static func reach(teeth: [MouthMap.Tooth], unit u: Double) -> CGRect {
+        var box = CGRect.null
+        for step in 0...((teeth.count - 1) * 10) {
+            let brush = BrushShape(teeth: teeth, surface: .outerCheek, position: Double(step) / 10, unit: u)
+            func include(_ p: CGPoint, _ by: Double) {
+                box = box.union(CGRect(x: p.x - by, y: p.y - by, width: by * 2, height: by * 2))
+            }
+            brush.corners.forEach { include($0, brush.rim) }
+            include(brush.handleEnd, brush.neckW / 2 + brush.rim)
+        }
+        return box
+    }
+}
+
+/// Close on a quarter the neighbouring teeth fade out softly at the edge instead of being chopped:
+/// background-to-clear strips, drawn over the mouth and under the brush.
+struct MouthEdges: View {
+    /// How close the camera is, 0 to 1.
+    let strength: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            let solid = WatchLook.background, clear = WatchLook.background.opacity(0)
+            let x = geo.size.width * 0.07, y = geo.size.height * 0.11
+            ZStack {
+                HStack(spacing: 0) {
+                    LinearGradient(colors: [solid, clear], startPoint: .leading, endPoint: .trailing).frame(width: x)
+                    Spacer(minLength: 0)
+                    LinearGradient(colors: [clear, solid], startPoint: .leading, endPoint: .trailing).frame(width: x)
+                }
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [solid, clear], startPoint: .top, endPoint: .bottom).frame(height: y)
+                    Spacer(minLength: 0)
+                    LinearGradient(colors: [clear, solid], startPoint: .top, endPoint: .bottom).frame(height: y)
+                }
+            }
+        }
+        .opacity(strength)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -892,13 +1056,15 @@ public struct FlossPacer: View, Animatable {
     /// The gap (0 back right ... 6 middle ... 12 back left), in between while gliding.
     var position: Double
     let dimmed: Bool
+    private let fitsBrush: Bool
 
     public var animatableData: Double {
         get { position }
         set { position = newValue }
     }
 
-    public init(upper: Bool, position: Double, dimmed: Bool = false) {
+    public init(upper: Bool, position: Double, dimmed: Bool = false, fitsBrush: Bool = false) {
+        self.fitsBrush = fitsBrush
         self.upper = upper
         self.position = position
         self.dimmed = dimmed
@@ -924,6 +1090,7 @@ public struct FlossPacer: View, Animatable {
 
     public var body: some View {
         Canvas { ctx, size in
+            if fitsBrush { ctx.concatenate(MouthMap.overviewFit(size)) }
             let u = min(size.width, size.height * 1.15)
             let gaps = Self.gapsInOrder(upper: upper, size: size, unit: u)
             guard gaps.count == 13 else { return }
@@ -1255,6 +1422,12 @@ public struct WatchActiveFace: View {
                                  rinseElapsed: elapsed, rinseFinish: wet ? BrushCamera.rinseFinish01(phase) : 0)
                             .animation(!wet || ritual.paused ? nil : glide, value: elapsed)
                             .overlay {
+                                // close on the teeth, the neighbours fade out at the edge (the
+                                // dimmed face draws outlines only)
+                                if ritual.stage == .brushing && !dim {
+                                    MouthEdges(strength: zoom)
+                                        .animation(cameraMove, value: zoomed)
+                                }
                                 // the brush glides tooth to tooth (it jumps to a new surface, and with
                                 // Reduce Motion); the camera's own move wins when both change at once.
                                 // Only while brushing: the rinse swings its quarter to and fro, and an
@@ -1863,6 +2036,8 @@ final class PacerGeometryCache: @unchecked Sendable {
         let teeth: [MouthMap.Tooth]
         let outlines: [Path]
         let box: CGRect
+        /// The box round the outside brush over its whole sweep.
+        let reach: CGRect
     }
 
     private let lock = NSLock()
@@ -1877,7 +2052,12 @@ final class PacerGeometryCache: @unchecked Sendable {
         let outlines = teeth.map(MouthMap.outline)
         var box = CGRect.null
         for path in outlines { box = box.union(path.boundingRect) }
-        let built = Quarter(size: size, unit: u, teeth: teeth, outlines: outlines, box: box.insetBy(dx: -u * 0.1, dy: -u * 0.1))
+        // room for the side marks: a little less on the tongue side
+        let side = u * 0.1, tongue = u * 0.06
+        box = CGRect(x: box.minX - side, y: box.minY - (q.isUpper ? side : tongue),
+                     width: box.width + 2 * side, height: box.height + side + tongue)
+        let built = Quarter(size: size, unit: u, teeth: teeth, outlines: outlines, box: box,
+                            reach: BrushShape.reach(teeth: teeth, unit: u))
         quarterBy[q] = built
         return built
     }
