@@ -6658,12 +6658,17 @@ const QUIET_DROP = [0.06, 0.2];
  * mounds' own luminance change) in the far kerb band, measured with this smoke at the G2 head (6319cff,
  * the discard dither), per identified mound. G3's sink must take more than MOUND_CHECKER_DROP off their sum.
  *
- * Since only the mounds in front of the head are drawn (cap 192, it was 256 all round), the counts are this build's
- * own, and the cap's edge no longer falls on the mounds G2 measured there: "cap-limited" compares the mean instead.
+ * Since only the mounds in front of the head are drawn (cap 192, it was 256 all round), the counts are this build's own.
  */
 // Measured at 6319cff with this file's moundFarEnergy (--only g3mounds); only the mounds with measurable
 // checker energy there (1.0 or more) are kept: those the dither was showing on.
-const G2_MOUND_CHECKER = { ordinary: { count: 142, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 192, mean: true, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
+const G2_MOUND_CHECKER = { ordinary: { count: 142, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 192 } };
+/**
+ * The cap-limited edge no longer falls on the mounds G2 measured, so its mean checker energy, over every mound
+ * measured there, is held under a fixed limit: between the sunk mounds' (0.5) and the dithered G2 build's at the
+ * nearest seat it was measured, its cap setting the edge there too (1.4, over 35 mounds).
+ */
+const MOUND_CAPPED_MAX = 0.8;
 const MOUND_CHECKER_DROP = 0.7; // (0.8 from the old 1.0 m eye; from 1.3 m more of each mound's top shows)
 
 /** The pixels of a rect changed by at least `min` between two pictures, as a mask over the picture. */
@@ -7889,11 +7894,9 @@ async function moundSinkChecks(page, label) {
   let ok = preconditions;
   for (const r of rows) {
     const g2 = G2_MOUND_CHECKER[r.name];
-    if (g2.mean) {
-      const before = g2.per.reduce((t, p) => t + p.energy, 0) / g2.per.length;
-      const drop = 1 - r.mean / before;
-      if (!(r.per.length >= 10 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
-      notes.push(`${r.name}: ${r.per.length} mounds measured (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), mean energy ${before.toFixed(1)} -> ${r.mean.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
+    if (!g2.per) {
+      if (!(r.per.length >= 10 && r.mean < MOUND_CAPPED_MAX && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
+      notes.push(`${r.name}: ${r.per.length} mounds measured (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), mean energy ${r.mean.toFixed(2)} (limit ${MOUND_CAPPED_MAX})`);
       continue;
     }
     // Mounds G2 measured with real checker energy, matched by cell.
@@ -7904,7 +7907,7 @@ async function moundSinkChecks(page, label) {
     if (!(same.length >= 3 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
     notes.push(`${r.name}: ${same.length} mounds matched (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), energy ${before.toFixed(1)} -> ${after.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
   }
-  check(`${label}: the far mounds sink instead of dithering: their screen-door checker energy drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
+  check(`${label}: the far mounds sink instead of dithering: screen-door checker energy more than ${MOUND_CHECKER_DROP * 100}% below G2's at an ordinary uncapped edge and under ${MOUND_CAPPED_MAX} at a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
 }
 
 /** The far mounds' checker energy at the poses, printed as JSON (--only g3mounds; old hooks only, so the G2 head runs it too). */
