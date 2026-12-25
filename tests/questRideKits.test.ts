@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
@@ -146,18 +147,74 @@ describe('the VR ending ride: every city', () => {
     }
   });
 
-  it('has a middle copy for the models whose far copy lost its shape, and round teeth for the rings', () => {
+  it('has a middle copy for the models whose far copy lost its shape', () => {
     const middle = (city: string) => [...kitOf(city).models].filter(([, m]) => m.mid).map(([name]) => name);
     expect(middle('toronto')).toEqual(expect.arrayContaining(['glass_tower', 'bank_tower', 'stadium']));
     expect(middle('new_orleans')).toEqual(expect.arrayContaining(['no_bridge', 'no_townhouse', 'no_townhouse_teal', 'no_shotgun', 'neworleans_riverboat']));
     expect(middle('tokyo')).toEqual(expect.arrayContaining(['tk_neon_a', 'tk_pagoda', 'tk_clock']));
     expect(middle('accra')).toEqual(expect.arrayContaining(['ac_gate', 'ac_palm', 'ac_lighthouse']));
     expect(middle('orbit_aurora')).toEqual(expect.arrayContaining(['au_wing', 'au_module', 'au_cupola']));
-    for (const city of CITIES) {
-      const tooth = kitOf(city).models.get('tooth_hero')!;
-      expect(tooth.mid!.indexCount / 3, city).toBeLessThanOrEqual(700);
-      expect(tooth.mid!.indexCount, city).toBeGreaterThan(tooth.far.indexCount);
+  });
+
+  // The flight's portal stands 144 of them in gums, which cover a tooth up to 0.40 of its height.
+  it.each(CITIES)('%s: the portal tooth is a crown whose cut edge the gum hides, for no more triangles than the far copy', (city) => {
+    const { near, far, mid } = kitOf(city).models.get('tooth_hero')!;
+    expect(mid!.indexCount).toBeLessThanOrEqual(far.indexCount);
+    const high = (mesh: PropMesh, v: number) => mesh.positions[v * 3 + 1];
+    const every = (mesh: PropMesh) => Array.from({ length: mesh.vertexCount }, (_, v) => high(mesh, v));
+    // Whole at the top, and no triangle spent on roots that nobody sees.
+    expect(Math.max(...every(mid!))).toBeGreaterThan(Math.max(...every(near)) - 0.02);
+    expect(Math.min(...every(mid!))).toBeGreaterThan(0.2);
+    // An edge that belongs to one triangle only is the rim of a hole.
+    const spot = (v: number) => [0, 1, 2].map((k) => mid!.positions[v * 3 + k].toFixed(5)).join();
+    const edges = new Map<string, number[]>();
+    for (let i = 0; i < mid!.indexCount; i++) {
+      const [a, b] = [mid!.indices[i], mid!.indices[i % 3 === 2 ? i - 2 : i + 1]];
+      const key = [spot(a), spot(b)].sort().join(' ');
+      if (edges.has(key)) edges.set(key, []);
+      else edges.set(key, [high(mid!, a), high(mid!, b)]);
     }
+    const rim = [...edges.values()].flat();
+    expect(rim.length).toBeGreaterThan(0);
+    expect(Math.max(...rim)).toBeLessThan(0.38);
+    // It takes its colour from the tooth's own part of the picture.
+    const [from, to] = [0, 1].map((k) => [Math.min, Math.max].map((f) => f(...near.uvs!.filter((_, i) => i % 2 === k))));
+    for (let i = 0; i < mid!.vertexCount * 2; i++) {
+      const [lo, hi] = i % 2 ? to : from;
+      expect(mid!.uvs![i]).toBeGreaterThanOrEqual(lo);
+      expect(mid!.uvs![i]).toBeLessThanOrEqual(hi);
+    }
+  });
+
+  // scripts/quest/paintTooth.mjs. The windows' light has the upper half of the alpha, so the two never meet.
+  it.skipIf(spawnSync('dwebp', ['-version']).status !== 0).each(CITIES)('%s: the portal tooth has its shade in the lower half of the alpha, and nothing else has', (city) => {
+    const { mid } = kitOf(city).models.get('tooth_hero')!;
+    const raw = spawnSync('dwebp', ['-quiet', file(`${city}.webp`), '-pam', '-o', '-'], { maxBuffer: 1 << 26 }).stdout;
+    const data = raw.subarray(raw.indexOf('ENDHDR\n') + 7);
+    expect(data.length).toBe(2048 * 2048 * 4);
+    const shade = (v: number) => {
+      const [x, y] = [0, 1].map((k) => Math.floor(mid!.uvs![v * 2 + k] * 2048));
+      return data[(y * 2048 + x) * 4 + 3] / 127.5;
+    };
+    const all = Array.from({ length: mid!.vertexCount }, (_, v) => v);
+    const [x, y, z] = [0, 1, 2].map((k) => (v: number) => mid!.positions[v * 3 + k]);
+    // The four cusps are clear, the valley between them is not.
+    const top = Math.max(...all.map(y));
+    for (const v of all.filter((i) => y(i) > top - 0.015)) expect(shade(v)).toBeGreaterThan(0.9);
+    const valley = all.filter((i) => y(i) > 0.7).reduce((a, b) => (Math.hypot(x(a), z(a)) < Math.hypot(x(b), z(b)) ? a : b));
+    expect(shade(valley)).toBeLessThan(0.88);
+    // A darker spot would look like a hole in the tooth.
+    const box = [0, 1].map((k) => [Math.min, Math.max].map((f) => Math.floor(f(...mid!.uvs!.filter((_, i) => i % 2 === k)) * 2048)));
+    let darkest = 255;
+    let elsewhere = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] >= 127) continue;
+      darkest = Math.min(darkest, data[i + 3]);
+      const [px, py] = [(i / 4) % 2048, Math.floor(i / 4 / 2048)];
+      if (px < box[0][0] - 4 || px > box[0][1] + 4 || py < box[1][0] - 4 || py > box[1][1] + 4) elsewhere++;
+    }
+    expect(darkest / 127.5).toBeGreaterThan(0.4);
+    expect(elsewhere).toBe(0);
   });
 
   it.each(CITIES)('%s: nothing solid comes within reach of the pilot anywhere on the route', (city) => {
