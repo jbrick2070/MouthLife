@@ -13,6 +13,7 @@ import { shaderLog, skipShaderLogs } from './shaderLogs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   CAMPAIGN_PIECES,
+  FINALE_HOST_IDS,
   ENDING_BURSTS,
   ENDING_BURST_SCALE,
   ENDING_TIMES,
@@ -124,7 +125,8 @@ import { finaleBalloonGeometry } from './models/finaleBalloon';
 import { FinaleCityModels, drawnBesideModels, drawnRoadside, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
 import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, isPieceInside, type FinaleSun } from './models/citySkylineModels';
 import { FinaleDrift } from './models/finaleDrift';
-import { driftSheetNow, finaleEarthNow, loadCreditsCity } from './models/finaleDriftArt';
+import { driftSheetNow, finaleEarthNow, loadCreditsCity, skyStripNow } from './models/finaleDriftArt';
+import { FINALE_SKIES, FINALE_SKY_TOP } from './models/finaleSkyStrip';
 import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { keepInPicture } from './models/shipInPicture';
@@ -683,6 +685,8 @@ const SKY_FRAG = /* glsl */ `
   uniform vec3 uAuroraA;
   uniform vec3 uAuroraB;
   uniform vec4 uSun;
+  uniform sampler2D uStrip;
+  uniform vec4 uStripFx;
   varying vec3 vDir;
   float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
   // whole numbers in, rounded: a compiler may fold a neighbour cell's "+ 1.0" into the product, and the last
@@ -696,6 +700,10 @@ const SKY_FRAG = /* glsl */ `
   }
   float fbm(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 3; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
   ${SEA_GLSL}
+  // what of the strip is its open sky, how much of the rest is added, and how much the gradient steps back for it
+  const vec3 STRIP_FLOOR = vec3(0.07, 0.05, 0.16);
+  const float STRIP_LIGHT = 0.14;
+  const float STRIP_SHADE = 0.22;
   void main() {
     vec3 d = normalize(vDir);
     float h = clamp(d.y, -0.2, 1.0);
@@ -728,11 +736,22 @@ const SKY_FRAG = /* glsl */ `
     vec3 space = vec3(0.003, 0.006, 0.022);
     vec3 col = skyAt(h, level, c0, c1, c2, c3);
     float az = atan(d.x, -d.z);
+    // the city's painted clouds, as light on the evening sky (their open sky adds nothing): mirrored round the circle, their horizon on this one, gone into night above.
+    // uStripFx: from, width, repeats (0: none). Under the horizon the same picture, blurred, is in the water.
+    float painted = 0.0;
+    vec3 strip = vec3(0.0);
+    if (uStripFx.z > 0.5) {
+      float tri = abs(fract(az * uStripFx.z / 12.566370614) * 2.0 - 1.0);
+      float up = abs(d.y);
+      strip = texture2D(uStrip, vec2(uStripFx.x + uStripFx.y * tri, 0.745 * (1.0 - min(up / ${FINALE_SKY_TOP.toFixed(2)}, 1.0))), d.y < 0.0 ? 3.0 : 0.0).rgb;
+      strip = max(strip - STRIP_FLOOR, 0.0) * STRIP_LIGHT * level;
+      painted = 1.0 - smoothstep(${(FINALE_SKY_TOP * 0.45).toFixed(3)}, ${FINALE_SKY_TOP.toFixed(2)}, up);
+    }
     if (uSpace > 0.5) {
       // in orbit there is no horizon: the glow fades away downwards instead of ending on a line
       col = mix(space, col, sm((d.y + 0.03) / 0.16));
     } else if (d.y >= 0.0) {
-      col = sunOnSky(col, az, d.y, level);
+      col = sunOnSky(col * (1.0 - STRIP_SHADE * painted) + strip * painted * smoothstep(0.0, 0.09, d.y), az, d.y, level);
     } else {
       float depth = -d.y;
       float wt = uRm > 0.5 ? 0.0 : uTime;
@@ -748,6 +767,7 @@ const SKY_FRAG = /* glsl */ `
         + c0 * level * 0.08 * midBand * glints
         + sunPath(az, depth, swell, sparkle, level)
         + auroraRefl;
+      col += strip * painted * 0.4 * exp(-depth * 9.0);
     }
     // stars: soft round points at a jittered spot in each cell, warm or cool
     vec3 g = d * 260.0;
@@ -1552,6 +1572,8 @@ export class FinaleStage3D {
 
   private readonly skyUniforms = {
     uSun: { value: new THREE.Vector4() },
+    uStrip: { value: null as THREE.Texture | null },
+    uStripFx: { value: new THREE.Vector4() },
     uTime: { value: 0 },
     uAurora: { value: 0 },
     uSkyC0: { value: Array.from({ length: 5 }, () => new THREE.Color(0x1e293b)) },
@@ -2305,6 +2327,7 @@ export class FinaleStage3D {
         this.scene.add(this.drift.root);
       }
       this.standModels();
+      this.uploadSky(worldIndex);
       if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
       else if (!this.standing) this.relief(worldIndex);
       // The stand-ins use the molar's and the ledges' own shapes: three.js picks a shader variant
@@ -2425,6 +2448,7 @@ export class FinaleStage3D {
       if (this.modelsFailed) throw new Error('a shader cannot run here');
       relief.group.visible = false;
       this.creditsCity = { index, relief };
+      this.uploadSky(index);
     } catch (error) {
       console.warn('[finale] a credits city could not be built, keeping the drawing', error);
       this.modelsFailed = true;
@@ -2433,6 +2457,12 @@ export class FinaleStage3D {
     } finally {
       this.modelsWarming = false;
     }
+  }
+
+  /** The painted evening goes to the graphics card now, not in the middle of a flight. */
+  private uploadSky(index: number): void {
+    const strip = this.quality !== 'low' ? skyStripNow(index) : null;
+    if (strip) this.renderer?.initTexture(strip);
   }
 
   private relief(i: number): CityRelief | null {
@@ -2485,6 +2515,11 @@ export class FinaleStage3D {
     const sun = index >= 0 ? this.sunNow : null;
     if (sun) u.uSun.value.set((sun.x - 32) / 74, (sun.radius / 74) * 1.4, 1, 0);
     else u.uSun.value.z = 0;
+    const strip = index >= 0 && this.quality !== 'low' ? skyStripNow(index) : null;
+    const lay = FINALE_SKIES[FINALE_HOST_IDS[index] ?? ''];
+    u.uStrip.value = strip;
+    if (strip && lay) u.uStripFx.value.set(lay.from, lay.wide, lay.repeats, 0);
+    else u.uStripFx.value.z = 0;
     if (this.skyFor === index) return;
     this.skyFor = index;
     const city = index >= 0 ? this.cities[index] : null;
