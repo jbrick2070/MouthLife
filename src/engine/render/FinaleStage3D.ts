@@ -128,6 +128,8 @@ import { driftSheetNow, finaleEarthNow, loadCreditsCity } from './models/finaleD
 import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { keepInPicture } from './models/shipInPicture';
+import { CLIMB_PATH, climbStretch } from './models/finaleClimbPath';
+import { FREE_LIGHT_FROM, isFreeLight } from './models/freeLights';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
 import type { QualityTier } from '../types';
@@ -173,12 +175,17 @@ const T = FINALE_TIMES;
 const E = ENDING_TIMES;
 /** How solid the faint coin on a ledge still to earn is (0.24 in the Apple app, where the same number reads clearer). */
 const LEDGE_GHOST = 0.38;
+/** The climbed ledges' colour, as a share (linear light) of PRIZE_LOOK.ledge. */
+const LEDGE_TONE = 0.55;
 
 function hexColor(hex: number): THREE.Color {
   return new THREE.Color().setHex(hex);
 }
 
 // ---------------------------------------------------------------------------------- the relief city
+
+/** The `aKind` of a light that hangs free of any building (1 is a window, 0 a solid piece). */
+const FREE_KIND = 1.25;
 
 const RELIEF_VERT = /* glsl */ `
   attribute vec3 color;
@@ -203,6 +210,7 @@ const RELIEF_VERT = /* glsl */ `
   varying float vAlpha;
   varying vec3 vWorldPos;
   varying float vIsLight;
+  varying float vOff;
   float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
   void main() {
     bool isLight = aKind > 0.5 && aKind < 1.5;
@@ -218,6 +226,8 @@ const RELIEF_VERT = /* glsl */ `
     level *= 1.0 - 0.35 * sm((uT - 14.0) / 1.0);
     if (uOverride >= 0.0) { level = uOverride; flash = 0.0; }
     if (isLight) level *= uGlow;
+    // a light that hangs free (aKind 1.25: freeLights.ts) is not there until it is on
+    vOff = isLight && aKind > 1.1 && level < ${FREE_LIGHT_FROM.toFixed(2)} ? 1.0 : 0.0;
     vec4 wp = modelMatrix * vec4(position, 1.0);
     // Gentle living-water wave undulation on the reflection, anchored seamlessly at y = 0
     if (uMirror > 0.5 && wp.y < 0.0 && uRm < 0.5) {
@@ -260,7 +270,9 @@ const RELIEF_FRAG = /* glsl */ `
   varying float vAlpha;
   varying vec3 vWorldPos;
   varying float vIsLight;
+  varying float vOff;
   void main() {
+    if (vOff > 0.5) discard;
     float a = vAlpha;
     vec3 col = vColor;
     if (uMirror > 0.5) {
@@ -384,7 +396,7 @@ class CityRelief {
       const kind = first.light ? 1 : 0;
       const target = first.group > 0 ? moving[first.group - 1] : still.solid;
       const origin = first.group > 0 ? restOf[first.group - 1].world : null;
-      for (const piece of run) this.addPiece(target, piece, kind, cx, origin);
+      for (const piece of run) this.addPiece(target, piece, kind && isFreeLight(piece, art.skyline) ? FREE_KIND : kind, cx, origin);
       run = [];
     };
     if (stand?.plan.finaleRange) this.addRange(still.solid);
@@ -531,7 +543,7 @@ class CityRelief {
     const scale = FINALE_ROADSIDE_SCALE;
     for (const piece of prop) {
       const c = hexColor(piece.color);
-      const kind = piece.light ? 1 : 0;
+      const kind = piece.light ? (isFreeLight(piece, prop) ? FREE_KIND : 1) : 0;
       const put = (px: number, py: number, back: number, shade: number): void => {
         const d = row + piece.order * 0.01 - back;
         b.pos.push(base[0] + tx * px * scale + nx * d, py * scale, base[2] + tz * px * scale + nz * d);
@@ -1081,7 +1093,8 @@ const PATH_VERT = /* glsl */ `
   varying float vU;
   varying float vRim;
   void main() {
-    vU = clamp(position.y + 0.5, 0.0, 1.0);
+    // along the tube, from the lower ledge to the upper
+    vU = uv.x;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vec3 vn = normalize(normalMatrix * normal);
     vRim = clamp(abs(dot(vn, normalize(-mv.xyz))), 0.0, 1.0);
@@ -1101,10 +1114,10 @@ const PATH_FRAG = /* glsl */ `
     float lit = fill <= 0.001 ? 0.0 : (fill >= 0.999 ? 1.0 : 1.0 - smoothstep(fill - 0.08, fill + 0.02, vU));
     vec3 glass = vec3(0.75, 0.91, 1.0);
     // earned: #A7D8EC, brighter where it faces you; its crest #F3FAFF
-    vec3 link = vec3(0.655, 0.847, 0.925) * (0.75 + 0.45 * vRim);
+    vec3 link = vec3(0.655, 0.847, 0.925) * (0.55 + 0.4 * vRim);
     float d = (vU - shimmer) * 6.5;
     float crest = exp(-d * d) * headGlow * (lit > 0.02 || abs(vU - fill) < 0.18 ? 1.0 : 0.0);
-    vec3 col = mix(glass, link, lit) + vec3(0.953, 0.98, 1.0) * crest * 1.45;
+    vec3 col = mix(glass, link, lit) + vec3(0.953, 0.98, 1.0) * crest * 0.9;
     float a = mix(0.30, 1.0, clamp(lit + crest * 0.85, 0.0, 1.0)) * alpha;
     if (a < 0.004) discard;
     gl_FragColor = vec4(col, a);
@@ -2151,7 +2164,9 @@ export class FinaleStage3D {
     if (spire.instanceColor) spire.instanceColor.needsUpdate = true;
     this.mountain.add(spire);
     // climbed: pale enamel with a faint cool light of its own
-    this.ledgeLit = new THREE.MeshStandardMaterial({ color: PRIZE_LOOK.ledge, emissive: PRIZE_LOOK.ledgeGlow, emissiveIntensity: 0.14, metalness: 0, roughness: 0.4, envMap: this.env });
+    this.ledgeLit = new THREE.MeshStandardMaterial({ color: PRIZE_LOOK.ledge, emissive: PRIZE_LOOK.ledgeGlow, emissiveIntensity: 0.1, metalness: 0, roughness: 0.5, envMap: this.env, envMapIntensity: 0.3 });
+    // under a full key light the pale enamel burnt to plain white
+    this.ledgeLit.color.multiplyScalar(LEDGE_TONE);
     // not yet climbed: faint glass, so the way up shows without looking like pipes
     this.ledgeDim = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.2, metalness: 0, transparent: true, opacity: 0.32, depthWrite: false });
     this.track(this.ledgeLit);
@@ -2176,11 +2191,10 @@ export class FinaleStage3D {
       this.ledgeGhosts.push(ghost);
     }
     const stops = [ledge3D(-1), ...Array.from({ length: CAMPAIGN_PIECES }, (_, i) => ledge3D(i)), ledge3D(CAMPAIGN_PIECES)];
-    const pathGeo = new THREE.CylinderGeometry(0.016, 0.016, 1, 8);
-    this.track(pathGeo);
     for (let k = 0; k + 1 < stops.length; k++) {
-      const a = new THREE.Vector3(...stops[k]);
-      const b = new THREE.Vector3(...stops[k + 1]);
+      const points = climbStretch(stops[k], stops[k + 1], columns).map((p) => new THREE.Vector3(...p));
+      const pathGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), CLIMB_PATH.steps, CLIMB_PATH.radius, 6);
+      this.track(pathGeo);
       const pm = new THREE.ShaderMaterial({
         vertexShader: PATH_VERT,
         fragmentShader: PATH_FRAG,
@@ -2191,9 +2205,6 @@ export class FinaleStage3D {
       this.track(pm);
       this.pathMaterials.push(pm);
       const m = new THREE.Mesh(pathGeo, pm);
-      m.position.copy(a).add(b).multiplyScalar(0.5);
-      m.scale.set(1, a.distanceTo(b), 1);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
       m.renderOrder = 6;
       this.mountain.add(m);
     }
