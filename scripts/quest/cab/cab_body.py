@@ -31,7 +31,7 @@ WHITE_PX = 28  # the white corner (bottom right) that the cab's code-made pieces
 
 # Part name and paint (gloss paint, satin metal, rubber). Keep in step with CAB_BODY_PARTS.
 PARTS = [
-    ('cab-dash', 'gloss'), ('cab-dash', 'satin'), ('cab-dash', 'rubber'), ('cab-dash-trim', 'satin'), ('cab-grip', 'rubber'),
+    ('cab-dash', 'gloss'), ('cab-dash', 'rubber'), ('cab-dash-trim', 'satin'), ('cab-grip', 'rubber'),
     ('cab-stick-boot', 'rubber'), ('cab-lever-boot', 'rubber'),
     ('cab-sill', 'gloss'), ('cab-sill-trim', 'satin'), ('cab-sill-trim', 'rubber'),
     ('cab-nose', 'gloss'), ('cab-nose', 'satin'),
@@ -356,7 +356,7 @@ def rim_path(n_flat, n_arc, n_side, back=0.395):
 
 
 def build_dash():
-    dash, trim, matt, plated = P_('cab-dash', 'gloss'), P_('cab-dash-trim', 'satin'), P_('cab-dash', 'rubber'), P_('cab-dash', 'satin')
+    dash, trim, matt = P_('cab-dash', 'gloss'), P_('cab-dash-trim', 'satin'), P_('cab-dash', 'rubber')
     tilt = math.atan(FALL)
 
     def top_paint(s, t):
@@ -462,7 +462,7 @@ def build_dash():
     plate(trim, TRIM, fr, 0.189, 0.078, 0.0195, 0.0022, plain, bevel=0.0003)
     plate(matt, KEEL, fr, 0.183, 0.072, 0.0165, 0.0034, pair)
 
-    # The ship's name on a light plate in the middle.
+    # The ship's name on a light plate in the middle. Gloss: the satin's wide shine lies over the ink and greys it.
     W, D = 0.158, 0.043
     L = dict(w=0.0152, h=0.0235, r=0.0023, step=0.0203)
 
@@ -484,7 +484,7 @@ def build_dash():
     name = tile('name', W, D, 2300, name_paint)
     fr = frame_on(0, float(surface_y(zc)), zc, tilt)
     plate(trim, TRIM, fr, W + 0.006, D + 0.006, 0.0135, 0.0024, plain, bevel=0.0003, both=False)
-    plate(plated, PLATE, fr, W, D, 0.0115, 0.0036, name, both=False)
+    plate(dash, PLATE, fr, W, D, 0.0115, 0.0036, name, both=False)
 
     # An aqua ring and a folded rubber boot under the stick and the lever.
     c, up = np.array([STICK[0], 0, STICK[2]]), (0, 1, 0)

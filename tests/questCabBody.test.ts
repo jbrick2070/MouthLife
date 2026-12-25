@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CAB_BODY_PARTS, CAB_BODY_WHITE, cabBodyPieces, type CabBodyModel } from '../src/quest/cockpit/cabBodyModel';
 import { DASH_BUTTON_ORDER, DASH_BUTTONS, dashButtonMatrix } from '../src/quest/cockpit/cabDashButtons';
+import { MATCAP_PX, matcapPixels } from '../src/quest/cockpit/cabMaterials';
 import { CARD_PARTS } from '../src/quest/cockpit/cabParts';
 import { CabShell } from '../src/quest/cockpit/CabShell';
 import { decodeProp } from '../src/quest/stage/propAssets';
@@ -141,6 +142,42 @@ describe('the moulded cockpit from the seat', () => {
         expect(seen(at(B.rimOuterRadius * 0.97, 0.003)), id).toBe(B.rimName);
       }
     }
+  });
+
+  it('the ship\'s name stays dark on its plate: the paint lays next to no shine over the ink', () => {
+    // A paint's white shine is added over whatever is printed on the part. The satin's is wide enough to
+    // lie on the whole plate, and turned the navy letters mid grey.
+    const plate = new THREE.Color(0xe8fbff);
+    const p = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const head = new THREE.PerspectiveCamera();
+    let corners = 0;
+    for (const kind of KINDS) {
+      const g = moulded.body.meshes[kind].geometry;
+      const color = g.getAttribute('color');
+      for (let i = 0; i < color.count; i++) {
+        if (Math.hypot(color.getX(i) - plate.r, color.getY(i) - plate.g, color.getZ(i) - plate.b) > 0.01) continue;
+        n.fromBufferAttribute(g.getAttribute('normal') as THREE.BufferAttribute, i);
+        // The corners of the plate's flat face; the rest is its soft edge.
+        if (Math.abs(n.x) > 0.005 || Math.abs(n.y - 0.99) > 0.005 || n.z < 0) continue;
+        corners++;
+        p.fromBufferAttribute(g.getAttribute('position') as THREE.BufferAttribute, i);
+        head.lookAt(0, p.y, p.z);
+        head.updateMatrixWorld(true);
+        const pixels = matcapPixels(kind);
+        for (let across = -0.065; across <= 0.065; across += 0.01) {
+          // Where three's matcap shader reads its picture for this normal, seen from the seat.
+          const toEye = p.setX(across).clone().applyMatrix4(head.matrixWorldInverse).negate().normalize();
+          const normal = n.clone().transformDirection(head.matrixWorldInverse);
+          const x = new THREE.Vector3(toEye.z, 0, -toEye.x).normalize();
+          const y = toEye.clone().cross(x);
+          const at = (d: number) => Math.floor((d * 0.495 + 0.5) * MATCAP_PX);
+          const shine = pixels[(at(y.dot(normal)) * MATCAP_PX + at(x.dot(normal))) * 4 + 3] / 255;
+          expect(shine, `${kind}, ${(across * 1000).toFixed(0)} mm from the middle`).toBeLessThan(0.05);
+        }
+      }
+    }
+    expect(corners).toBeGreaterThan(1);
   });
 
   it('has nothing between the pillars from 15° under the horizon up to the roof ring', () => {

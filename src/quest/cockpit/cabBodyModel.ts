@@ -18,7 +18,6 @@ import { fetchMlp, fetchTexture } from './vrCabModels';
 /** The model's parts by number: the name a ray reports and the paint. The same list as PARTS in cab_body.py. */
 export const CAB_BODY_PARTS: readonly { readonly name: string; readonly kind: MatcapKind }[] = [
   { name: 'cab-dash', kind: 'gloss' },
-  { name: 'cab-dash', kind: 'satin' },
   { name: 'cab-dash', kind: 'rubber' },
   { name: 'cab-dash-trim', kind: 'satin' },
   { name: 'cab-grip', kind: 'rubber' },

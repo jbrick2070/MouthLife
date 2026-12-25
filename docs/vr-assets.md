@@ -66,7 +66,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
 | `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |
 | `street/surge_strip.webp` | 83,522 | `82ce48f3fd983e0dfe474e106ccdcdd907102dd10721c9433522e250e3574e53` |
-| `vr/vr_cab_body.mlp` | 72,616 | `5e0f56c52fb37b614d4d5d2313a0984dbbdb778cb24f23b212edf371aae255b1` |
+| `vr/vr_cab_body.mlp` | 72,616 | `7d488bb7be8038c9334488030fa64570681e56580555e819b7a944e12a2b97e3` |
 | `vr/vr_cab_body.webp` | 77,156 | `49d8697620a9d1d8b61ed8fd18597dcd02bf5f3156a7435aa8b3ebd79190f54b` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
