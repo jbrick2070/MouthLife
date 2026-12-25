@@ -129,15 +129,21 @@ final class StageLookTests: XCTestCase {
         }
     }
 
-    /// The grid's texture reaches the stage shader decoded as a screen colour, so plaque 0.48 read as 0.19 and
-    /// the folds were lost. A check of the shader's text: the app's shaders cannot be run from this package.
-    func testEveryStagePlaqueReadIsTakenBackToTheStoredValue() throws {
-        let source = try String(contentsOf: repo.appendingPathComponent("MouthLifeApp/Render/EnamelShaders.swift"), encoding: .utf8)
-        let reads = source.components(separatedBy: "\n").filter { $0.contains("surfaceMap.sample(") && $0.contains(").r") }
-        XCTAssertGreaterThanOrEqual(reads.count, 4)
-        for line in reads { XCTAssertTrue(line.contains("enamelStored("), line) }
-        XCTAssertTrue(source.contains("float rawPlaque = stageRead ? enamelStored(surf.r) : surf.r;"))
-        // and no test readout of the plaque is left as the picture's colour
-        XCTAssertFalse(source.contains("finalLinear = pow(float3(rawPlaque"))
+    /// On a phone the grid's texture reaches the shader as stored, and the simulator's picture is linear so it
+    /// does too: no read converts it. A check of the shaders' text: they cannot be run from this package.
+    func testNoShaderConvertsWhatItReadsFromThePlaqueGrid() throws {
+        var reads = 0
+        for name in ["EnamelShaders", "ProceduralMeshBuilder"] {
+            let file = repo.appendingPathComponent("MouthLifeApp/Render/\(name).swift")
+            let source = try String(contentsOf: file, encoding: .utf8)
+            XCTAssertFalse(source.contains("enamelStored"), name)
+            for line in source.components(separatedBy: "\n") where line.contains("surfaceMap.sample(") {
+                reads += 1
+                XCTAssertFalse(line.contains("pow("), line)
+            }
+            // and no test readout of the plaque is left as the picture's colour
+            XCTAssertFalse(source.contains("finalLinear = pow(float3(rawPlaque"), name)
+        }
+        XCTAssertGreaterThanOrEqual(reads, 8)
     }
 }

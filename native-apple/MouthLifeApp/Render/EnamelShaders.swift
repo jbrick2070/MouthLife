@@ -296,7 +296,9 @@ public final class SurfaceTextureUploader {
     private let device: MTLDevice?
     private var mtlTexture: MTLTexture?
     private var fallbackBuffer: [UInt8] = []
-    private let colorSpace = CGColorSpaceCreateDeviceRGB()
+    /// Linear, so SceneKit hands the simulator's picture of the grid to the shader as stored, as it does the
+    /// texture on a phone.
+    private let colorSpace = CGColorSpace(name: CGColorSpace.linearSRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     public init(
         width: Int = 256,
@@ -588,12 +590,6 @@ public enum EnamelShaders {
         return fract(p.x * p.y);
     }
 
-    // SceneKit hands the surface grid to the shader decoded as a colour (sRGB), so a plaque share of 0.48 read
-    // as 0.19 and thinner plaque looked like clean enamel. This gives the stored share back.
-    float enamelStored(float v) {
-        return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
-    }
-
     float enamelValueNoise(float2 p) {
         float2 i = floor(p);
         float2 f = fract(p);
@@ -759,7 +755,7 @@ public enum EnamelShaders {
 
     // Low quality keeps the look it had.
     bool stageRead = globalSmoothnessOverride < 0.0 && detailTier > 0;
-    float rawPlaque = stageRead ? enamelStored(surf.r) : surf.r;
+    float rawPlaque = surf.r;
     float fluorideSeal = max(surf.g, globalFluorideGlow);
     float bVal = surf.b;
     // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases.
@@ -810,10 +806,10 @@ public enum EnamelShaders {
     float2 plaqueGrad = float2(0.0, 0.0);
     if (!mouth && !rim && !crownSide && detailTier > 0) {
         float2 tap = float2(0.32, 0.32) / worldSize;
-        float plaqueXPos = enamelStored(surfaceMap.sample(surfSampler, uv + float2(tap.x, 0.0)).r);
-        float plaqueXNeg = enamelStored(surfaceMap.sample(surfSampler, uv - float2(tap.x, 0.0)).r);
-        float plaqueZPos = enamelStored(surfaceMap.sample(surfSampler, uv + float2(0.0, tap.y)).r);
-        float plaqueZNeg = enamelStored(surfaceMap.sample(surfSampler, uv - float2(0.0, tap.y)).r);
+        float plaqueXPos = surfaceMap.sample(surfSampler, uv + float2(tap.x, 0.0)).r;
+        float plaqueXNeg = surfaceMap.sample(surfSampler, uv - float2(tap.x, 0.0)).r;
+        float plaqueZPos = surfaceMap.sample(surfSampler, uv + float2(0.0, tap.y)).r;
+        float plaqueZNeg = surfaceMap.sample(surfSampler, uv - float2(0.0, tap.y)).r;
         plaqueGrad = float2(plaqueXPos - plaqueXNeg, plaqueZPos - plaqueZNeg);
     }
     float plaqueEdge = clamp(length(plaqueGrad) * 2.2, 0.0, 1.0);

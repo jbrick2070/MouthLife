@@ -3878,8 +3878,7 @@ public enum ProceduralMeshBuilder {
         constexpr sampler armourSampler(filter::linear, address::clamp_to_edge);
         float2 armourXZ = domeVec.xy + in.domeUnit.xz * domeVec.z * 0.93;
         float2 armourUV = clamp(armourXZ / domeWorld.xy, float2(0.001), float2(0.999));
-        // the grid's texture arrives decoded as a screen colour: back to the stored value
-        float armour = pow(surfaceMap.sample(armourSampler, armourUV).b, 1.0 / 2.2);
+        float armour = surfaceMap.sample(armourSampler, armourUV).b;
         if (armour < 0.5) { discard_fragment(); }
         float3 n = normalize(float3(in.domeUnit.x, in.domeUnit.y / 0.8, in.domeUnit.z));
         float3 v = normalize(scn_frame.inverseViewTransform[3].xyz - in.domeAt);
