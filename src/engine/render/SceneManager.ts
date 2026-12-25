@@ -480,6 +480,8 @@ export class SceneManager {
     this.scene.add(this.rinseBackdrop.mesh);
     this.scene.add(this.entityBatch.arcadeEntitiesGroup);
     this.scene.add(this.entityBatch.sharedFxGroup);
+    // Before the shaders are warmed: Home's motes are drawn with them too.
+    this.entityBatch.useSoftSparks();
     // Drifting motes and sparks are light, not solid things: they cast no shadow.
     this.entityBatch.sharedFxGroup.userData[NO_SUN_SHADOW] = true;
     if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('graphicsTest') === 'shaderError') {
@@ -1135,8 +1137,10 @@ export class SceneManager {
     const rinsing = pacer?.stage === 'mouthwashBonus';
     this.updateOralLighting(rinsing ? this.pacerRig.cameraClockSec : nowSec, stageShown, session);
 
-    // The orbital leg of a dive never needs to render the arcade batches.
-    this.entityBatch.arcadeEntitiesGroup.visible = isArcade && !!this.cartridgeStage?.group.visible;
+    // The orbital leg of a dive never needs to render the arcade batches. The score screen keeps the ship and
+    // the restored colonies.
+    const entitiesShown = isArcade || this.currentMode === 'REPORT';
+    this.entityBatch.arcadeEntitiesGroup.visible = entitiesShown && !!this.cartridgeStage?.group.visible;
     // Ease the purple rinse wash in and out so stage changes never pop.
     const washTarget = rinsing ? 1 : 0;
     if (this.currentMode !== 'BRUSH_ALONG' || this.reducedMotion) this.rinseWash01 = washTarget;
@@ -1145,7 +1149,7 @@ export class SceneManager {
     // once the camera stands where this frame is drawn from
     this.enamelMat.setContactShadows(
       this.shadowsShown,
-      isArcade
+      entitiesShown
         ? shadowsInView(this.entityBatch.contactShadows, this.entityBatch.contactShadowCount, this.camera, this.shadowsShown)
         : 0
     );

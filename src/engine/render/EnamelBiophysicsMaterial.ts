@@ -473,7 +473,8 @@ const FRAGMENT_SHADER = /* glsl */ `
         // Two small eddies flank the cab, clear of the centre console.
         float side = abs(dot(offset, vec2(-uRinseCab.y, uRinseCab.x)));
         float ahead = dot(offset, uRinseCab.xy);
-        pool = (vec2(side, ahead)*uRinseCab.z - vec2(1.74, 2.12)) * vec2(1.12, .91);
+        // Ahead is -y, as up the screen is in the flat game, so the stars point away from the seat.
+        pool = (vec2(side, ahead)*uRinseCab.z - vec2(1.74, 2.12)) * vec2(1.12, -.91);
       }
       if (dot(pool, pool) < 1.0 && N.y > .25) {
         float age = 1.0 - uRinseStrength / ${RINSE_WAVE_DURATION_SEC.toFixed(4)};

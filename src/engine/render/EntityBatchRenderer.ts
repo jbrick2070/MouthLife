@@ -228,6 +228,40 @@ const CRYSTAL_FRAG = /* glsl */ `
   }
 `;
 
+/** What the score screen lists in place of the things it leaves off: one list for every frame. */
+const NONE: readonly never[] = Object.freeze([]);
+
+// The flat game's sparks and motes: soft round lights that face the camera. Each instance gives the middle and
+// the size; its turn is ignored.
+const SPARK_VERT = /* glsl */ `
+  varying vec2 vQ;
+  varying vec3 vCol;
+  void main() {
+    vec4 mv = modelViewMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    vQ = position.xy * 2.0;
+    mv.xy += vQ * 0.3 * length(instanceMatrix[0].xyz);
+    gl_Position = projectionMatrix * mv;
+    #ifdef USE_INSTANCING_COLOR
+      vCol = instanceColor;
+    #else
+      vCol = vec3(1.0);
+    #endif
+  }
+`;
+
+const SPARK_FRAG = /* glsl */ `
+  varying vec2 vQ;
+  varying vec3 vCol;
+  void main() {
+    float r2 = dot(vQ, vQ);
+    if (r2 >= 1.0) discard;
+    // A bright heart and a faint skirt, 1 at the very middle: never brighter than the spark's own colour.
+    float light = 0.65 * (1.0 - smoothstep(0.2, 0.6, sqrt(r2))) + 0.35 * (1.0 - r2) * (1.0 - r2);
+    // Into the screen's colours first, then dimmed: the other way round the disc comes out wide and pale.
+    gl_FragColor = vec4(linearToOutputTexel(vec4(vCol, 1.0)).rgb * light, light);
+  }
+`;
+
 // Taut glowing C-curve floss filament: a strip bent in the vertex shader (no per-frame geometry).
 const FLOSS_VERT = /* glsl */ `
   uniform vec3 uA;
@@ -859,6 +893,30 @@ export class EntityBatchRenderer {
   }
 
   /**
+   * The flat game's own look for the particle batch (the VR edition keeps the constructor's, and swaps in its
+   * own in the cab). The light covers what is behind it by its own strength, so over white enamel it keeps its
+   * colour and never adds up to white. The canvas is see-through over a CSS backdrop, so its alpha stays
+   * untouched, as GlowPass leaves it.
+   */
+  useSoftSparks(): void {
+    this.particleInst.geometry.dispose();
+    this.particleInst.geometry = new THREE.PlaneGeometry(1, 1);
+    (this.particleInst.material as THREE.Material).dispose();
+    this.particleInst.material = new THREE.ShaderMaterial({
+      vertexShader: SPARK_VERT,
+      fragmentShader: SPARK_FRAG,
+      depthWrite: false,
+      transparent: true,
+      blending: THREE.CustomBlending,
+      blendEquation: THREE.AddEquation,
+      blendSrc: THREE.OneFactor,
+      blendDst: THREE.OneMinusSrcAlphaFactor,
+      blendSrcAlpha: THREE.ZeroFactor,
+      blendDstAlpha: THREE.OneFactor,
+    });
+  }
+
+  /**
    * The flat game's stages, as the app has them: beacons, springs, colonies and bridges in their colours as written
    * (`uAsWritten`), a crisp colony beacon over a dark ring, and a light in each spring.
    */
@@ -1006,6 +1064,9 @@ export class EntityBatchRenderer {
         if (session.cartridge) this.sprites?.setStage(session.cartridge.hostId);
       }
       this.syncArcadeEntities(dt, nowSec, session, params.scrubbingActive, params.reducedMotion);
+    } else if (mode === 'REPORT' && session.cartridge && this.trackedCartridge === session.cartridge) {
+      // The score screen circles the stage just played: the ship and the colonies brought back stay on it.
+      this.syncArcadeEntities(dt, nowSec, session, false, params.reducedMotion, true);
     }
 
     // Cool-Mint Smooth Bask sparkle breeze ribbons around the Companion Arch
@@ -1049,8 +1110,9 @@ export class EntityBatchRenderer {
     this.stepShards(dt);
   }
 
+  /** `report`: only HYDRA-1 and the restored colonies; everything else is left empty. */
   private syncArcadeEntities(
-    dt: number, nowSec: number, session: WorldSession, scrubbingActive: boolean, reducedMotion: boolean
+    dt: number, nowSec: number, session: WorldSession, scrubbingActive: boolean, reducedMotion: boolean, report = false
   ): void {
     const cart = session.cartridge;
     const models = this.qualityTier === 'low' ? null : this.sprites;
@@ -1143,7 +1205,7 @@ export class EntityBatchRenderer {
       this.wakeRingInst.setColorAt(i, this.tmpColor.setRGB(hydroSonic ? fade : fade * 0.6, fade, fade));
     }
     // The 3D ship has its own rings and shadow; the wake then shows only a zip and the Hydro-Sonic upgrade at work.
-    this.wakeRingInst.visible = !models || zipping || hydroSonic;
+    this.wakeRingInst.visible = !report && (!models || zipping || hydroSonic);
     this.wakeRingInst.instanceMatrix.needsUpdate = true;
     if (this.wakeRingInst.instanceColor) this.wakeRingInst.instanceColor.needsUpdate = true;
 
@@ -1164,7 +1226,7 @@ export class EntityBatchRenderer {
 
     // Projected aim / zip reticle when HYDRA-1 nears an interdental alley mouth
     const alleyHex = pickAlleyReticleTint(cart.palette);
-    const hint = zipping ? null : findNearestZipMouth(session.probePos, cart.interdentalAlleys, cart.wallBoxes);
+    const hint = zipping || report ? null : findNearestZipMouth(session.probePos, cart.interdentalAlleys, cart.wallBoxes);
     if (hint) {
       const ex = hint.exit.x - hint.entry.x;
       const ez = hint.exit.z - hint.entry.z;
@@ -1191,7 +1253,7 @@ export class EntityBatchRenderer {
     }
     this.flossVisualAge += dt;
     const flossLife = 0.42;
-    if (session.flossBeamSegment && this.flossVisualAge < flossLife) {
+    if (!report && session.flossBeamSegment && this.flossVisualAge < flossLife) {
       const { a, b } = session.flossBeamSegment;
       const u = this.flossVisualAge / flossLife;
       const ya = sampleTerrainHeight(cart, a.x, a.z) + 0.55;
@@ -1210,7 +1272,7 @@ export class EntityBatchRenderer {
     // 2. Biofilm bridges (pulsing slime cords tinted for per-world contrast)
     const bridgeHex = pickBridgeTint(cart.palette);
     let bCount = 0;
-    for (const br of session.bridges) {
+    for (const br of report ? NONE : session.bridges) {
       if (!br.intact || bCount >= 8) continue;
       const dx = br.b.x - br.a.x;
       const dz = br.b.z - br.a.z;
@@ -1231,7 +1293,7 @@ export class EntityBatchRenderer {
 
     // 3. S. mutans streptococcal chains: bouncy squash & stretch + acid aura rings
     let mCount = 0;
-    for (const m of session.mutans) {
+    for (const m of report ? NONE : session.mutans) {
       if (mCount >= 16) break;
       if (models) {
         this.placeRollingGerm(models, mCount, m, session, reducedMotion, pushShadow);
@@ -1284,6 +1346,7 @@ export class EntityBatchRenderer {
     let ringCount = 0;
     for (const site of session.sites) {
       if (sCount >= 16) break;
+      if (report && !site.restored) continue;
       const y = this.sprites ? this.standOn(site.id, cart, site.pos.x, site.pos.z, 1.05) : sampleTerrainHeight(cart, site.pos.x, site.pos.z);
       const floatY = site.restored ? 0.78 + Math.sin(motionTime * 3.4 + sCount) * 0.18 : 0.38;
       this.dummy.position.set(site.pos.x, y + floatY, site.pos.z);
@@ -1362,7 +1425,7 @@ export class EntityBatchRenderer {
     const sucroseHex = pickSucroseTint(cart.palette);
     this.activeSucroseHex = sucroseHex;
     let cCount = 0;
-    for (const c of session.sucroseCrystals) {
+    for (const c of report ? NONE : session.sucroseCrystals) {
       if (!c.intact || cCount >= 8) continue;
       const y = this.sprites ? this.standOn(c.id, cart, c.pos.x, c.pos.z, 0.88) : sampleTerrainHeight(cart, c.pos.x, c.pos.z);
       const damage = 1 - Math.max(0, Math.min(1, c.hp / 4));
@@ -1402,7 +1465,7 @@ export class EntityBatchRenderer {
     // 6. Salivary Bicarbonate / Miswak springs
     const springHex = pickSpringTint(cart.palette);
     let spCount = 0;
-    for (let i = 0; i < cart.salivaSprings.length && spCount < 8; i++) {
+    for (let i = 0; !report && i < cart.salivaSprings.length && spCount < 8; i++) {
       const sp = cart.salivaSprings[i];
       const y = this.sprites ? this.standOn(`spring${i}`, cart, sp.x, sp.z, 0.99) : sampleTerrainHeight(cart, sp.x, sp.z);
       this.dummy.position.set(sp.x, y + 0.15, sp.z);
@@ -1426,7 +1489,7 @@ export class EntityBatchRenderer {
     // 7. Ion relay beacons
     const beaconHex = pickSupplyBeaconTint(cart.palette);
     let bcCount = 0;
-    for (const bc of session.beacons) {
+    for (const bc of report ? NONE : session.beacons) {
       if (bc.collected || bcCount >= 8) continue;
       const y = this.sprites ? this.standOn(`beacon${bc.index}`, cart, bc.pos.x, bc.pos.z, 0.5) : sampleTerrainHeight(cart, bc.pos.x, bc.pos.z);
       this.dummy.position.set(bc.pos.x, y + 0.88 + Math.sin(motionTime * 4.2 + bc.index) * 0.18, bc.pos.z);
@@ -1443,7 +1506,7 @@ export class EntityBatchRenderer {
     // 8. Acid pools (palette-contrasting corrosive tint)
     const acidPoolHex = pickAcidPoolTint(cart.palette);
     let apCount = 0;
-    for (const ap of session.acidPools) {
+    for (const ap of report ? NONE : session.acidPools) {
       if (apCount >= 12) break;
       const y = this.sprites ? groundUnder(cart, ap.pos.x, ap.pos.z, ap.radius) : sampleTerrainHeight(cart, ap.pos.x, ap.pos.z);
       this.dummy.position.set(ap.pos.x, y + 0.06, ap.pos.z);

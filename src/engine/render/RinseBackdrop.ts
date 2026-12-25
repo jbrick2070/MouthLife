@@ -40,10 +40,21 @@ const FRAGMENT = /* glsl */ `
     float c = cos(a), s = sin(a);
     return mat2(c, s, -s, c);
   }
-  float star(vec2 q) {
-    q = abs(q);
-    float d = length(q) + 11.0*q.x*q.y;
-    return 1.0 - smoothstep(.06, .98, d);
+  // A star of five points, one straight up; r reaches from the middle to a tip.
+  float star(vec2 q, float r) {
+    const vec2 k = vec2(.809017, -.587785);
+    q.x = abs(q.x);
+    q -= 2.0*max(dot(k, q), 0.0)*k;
+    q -= 2.0*max(dot(vec2(-k.x, k.y), q), 0.0)*vec2(-k.x, k.y);
+    q.x = abs(q.x);
+    q.y -= r;
+    vec2 side = .45*vec2(-k.y, k.x) - vec2(0.0, 1.0);
+    float h = clamp(dot(q, side)/dot(side, side), 0.0, r);
+    return 1.0 - smoothstep(-.12, .12, length(q - side*h) * sign(q.y*side.x - q.x*side.y));
+  }
+  // The tiny lights are round: too small to show points.
+  float glint(vec2 q) {
+    return 1.0 - smoothstep(.06, .5, length(q));
   }
   float bubbles(vec2 q) {
     vec2 seed = hash(floor(q));
@@ -56,14 +67,17 @@ const FRAGMENT = /* glsl */ `
     float light = 1.0 - smoothstep(.08, .35, length(v - vec2(-.31, .43)));
     // Glints travel with the bubbles. Let a few catch the light at different times.
     float twinkle = smoothstep(.53, .98, sin(time*3.1 + seed.y*23.0));
-    float spark = star((v - vec2(-.45, .61)) * .55) * twinkle * smoothstep(.2,.8,seed.x);
+    vec2 lit = (v - vec2(-.45, .61)) * .55;
+    // five points on the large bubbles; on the small ones a dot
+    float spark = (size > .06 ? star(lit, .7) : glint(lit)) * twinkle * smoothstep(.2,.8,seed.x);
     return body * (rim + light - .07) + spark * 1.35;
   }
-  // The same small four-point lights appear in the water and in the exposed night sky.
+  // The night sky's lights: the few large ones five-pointed, the rest round.
   float stars(vec2 q) {
     vec2 seed = hash(floor(q));
     vec2 v = fract(q) - (.19 + .62 * seed);
-    return star(v / (.025 + .15 * pow(seed.x, 6.0))) * (.4 + .6 * seed.y);
+    float size = .025 + .15 * pow(seed.x, 6.0);
+    return (size > .07 ? star(v / size, .62) : glint(v / size)) * (.4 + .6 * seed.y);
   }
 
   vec3 night(float r) {
@@ -81,12 +95,13 @@ const FRAGMENT = /* glsl */ `
       vec3 col = night(r) + vec3(.46,.32,.58)*exp(-11.*r)*(1.0-shine);
       // A warm central star and a daily constellation of miniature copies.
       vec2 v = p / (.043 + .022*shine);
-      float s = star(v);
+      float s = star(v, .72);
       float sector = 6.2831853/points;
       float angle = sector * floor(a/sector+.5);
       vec2 local = turn(-angle)*v;
-      s += star((local - vec2(.83,0.)) * 4.7);
-      s += .73*star((local - vec2(1.44,0.)) * 9.);
+      // turned back, so each small star stands upright
+      s += star(turn(angle)*(local - vec2(.83,0.)) * 4.7, .72);
+      s += .73*glint((local - vec2(1.44,0.)) * 9.);
       col += shine * (vec3(1.,.79,.34)*s + vec3(.62,.28,.13)*exp(-r*19.));
       gl_FragColor = vec4(col, 1.0);
       return;
