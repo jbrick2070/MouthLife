@@ -1,4 +1,6 @@
 // The sky round Home and the opening: fetched ahead, there in the first frame, and let go again.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { OverlayController, OverlayControllerDeps } from '../src/quest/panel/overlayController';
@@ -52,6 +54,18 @@ const shows = (group: THREE.Group): number => {
 /** Lets everything that has arrived be worked through. */
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
+/** The real card controller and Home's sky, wired as main.ts wires them. */
+async function inCity() {
+  const [{ HomeSky }, { OverlayController }] = await Promise.all([import('../src/quest/places/skyVeil'), import('../src/quest/panel/overlayController')]);
+  const upload = vi.fn();
+  const quiet = () => undefined;
+  const at = { city: true, presenting: true };
+  const deps = { card: new Proxy({}, { get: () => quiet }), onStateChange: () => homeSky.sync(), rebuildVictoryModel: () => ({ buttons: [], moreButtons: [] }), isInSanctuary: () => true };
+  const overlay: OverlayController = new OverlayController(new Proxy(deps, { get: (t, name) => t[name as keyof typeof t] ?? quiet }) as unknown as OverlayControllerDeps);
+  const homeSky = new HomeSky({ card: () => overlay.mode, presenting: () => at.presenting, inCity: () => at.city, upload });
+  return { overlay, homeSky, upload, at };
+}
+
 describe('a place\'s painted sky', () => {
   it('is whole in the first frame when it was fetched ahead, and is not asked for twice', async () => {
     const done = places.readyPlaceSky('prologue');
@@ -81,12 +95,7 @@ describe('a place\'s painted sky', () => {
   });
 
   it('is put on the GPU behind Pause, kept while a card is open, and let go when the card closes', async () => {
-    const [{ homeSkyForCard }, { OverlayController }] = await Promise.all([import('../src/quest/places/skyVeil'), import('../src/quest/panel/overlayController')]);
-    const upload = vi.fn();
-    const quiet = () => undefined;
-    // The real card controller, wired as main.ts wires it.
-    const deps = { card: new Proxy({}, { get: () => quiet }), onStateChange: () => homeSkyForCard(overlay.mode, true, upload) };
-    const overlay: OverlayController = new OverlayController(new Proxy(deps, { get: (t, name) => t[name as keyof typeof t] ?? quiet }) as unknown as OverlayControllerDeps);
+    const { overlay, upload } = await inCity();
 
     overlay.openPause();
     await places.readyPlaceSky('home');
@@ -112,6 +121,71 @@ describe('a place\'s painted sky', () => {
     expect(faces).toHaveLength(12);
     expect(faces.every((f) => f.close.mock.calls.length === 1)).toBe(true);
     expect(upload).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes with the player from the report to Home, and is let go when Home does not open', async () => {
+    const { overlay, homeSky, at } = await inCity();
+    overlay.enterSanctuary();
+    await places.readyPlaceSky('home');
+    const picture = places.placeSkyPicture()!;
+    const freed = vi.fn();
+    picture.addEventListener('dispose', freed);
+    let shown = 0;
+    // As main.ts opens Home: leaving the ending closes its card first.
+    const opened = homeSky.whileOpening(() => {
+      overlay.exitSanctuary();
+      expect(overlay.mode).toBe('none');
+      shown = shows(places.createPlaceSky('home').group);
+      at.city = false;
+      return true;
+    });
+    expect(opened).toBe(true);
+    expect(shown).toBe(1);
+    expect(freed).not.toHaveBeenCalled();
+    expect(asked).toHaveLength(6);
+    overlay.close();
+    expect(freed).not.toHaveBeenCalled();
+
+    at.city = true;
+    expect(homeSky.whileOpening(() => false)).toBe(false);
+    expect(freed).toHaveBeenCalledTimes(1);
+    expect(() => homeSky.whileOpening(() => { throw new Error('no rig'); })).toThrow('no rig');
+    overlay.openPause();
+    await places.readyPlaceSky('home');
+    overlay.close();
+    expect(places.placeSkyPicture()).toBeNull();
+  });
+
+  it('is let go when VR ends or the city starts again with a card open', async () => {
+    const { overlay, homeSky, at } = await inCity();
+    // What main.ts calls after each of the two: neither tells of the card it drops.
+    for (const drop of [() => { at.presenting = false; overlay.onSessionEnd(false); }, () => overlay.reset()]) {
+      at.presenting = true;
+      overlay.openPause();
+      await places.readyPlaceSky('home');
+      expect(places.placeSkyPicture()).not.toBeNull();
+      drop();
+      homeSky.sync();
+      expect(places.placeSkyPicture()).toBeNull();
+    }
+    // Before the first session its place's sky is fetched ahead, and a city that is mounted then leaves it.
+    at.city = false;
+    await places.readyPlaceSky('prologue');
+    overlay.reset();
+    homeSky.sync();
+    expect(places.placeSkyPicture()!.name).toContain('prologue');
+  });
+
+  it('is asked for by main.ts at each of those moments, and the first session\'s own only before a session', () => {
+    const main = readFileSync(join(__dirname, '../src/quest/main.ts'), 'utf8');
+    expect(main).toMatch(/onStateChange: \(\) => \{\s*syncPause\(\);\s*homeSky\.sync\(\);/);
+    expect(main).toMatch(/overlay\.onSessionEnd\(abortedTransition\);\s*homeSky\.sync\(\);/);
+    expect(main).toMatch(/overlay\.reset\(\);\s*homeSky\.sync\(\);/);
+    expect(main).toMatch(/homeSky\.whileOpening\(\(\) => \{\s*if \(finaleSession\.stage !== 'idle'\) finaleSession\.exit\(\);[^}]*return homeWorld\.begin\(/);
+    // An erase in another tab forgets the first session while one runs: the open place keeps its own sky.
+    expect(main.match(/readyPlaceSky\(/g)).toHaveLength(1);
+    expect(main).toMatch(/const place = enteredVrOnce \|\| presenting \? null : firstPlace\(\);/);
+    expect(main).toContain('inCity: () => (enteredVrOnce || (renderer.xr.isPresenting && !state.starting)) && !homeWorld.isActive && !prologueWorld.isActive,');
   });
 
   it.each(['home', 'prologue'] as const)('has no drawn moon over the painted %s', (place) => {

@@ -17,10 +17,41 @@ function fetchSky(place: SkyPlace, upload: UploadSky): void {
   });
 }
 
-/** A card opened, changed or closed while no place is open: Pause and the report can lead Home. */
-export function homeSkyForCard(card: OverlayMode, presenting: boolean, upload: UploadSky): void {
-  if (card === 'none') releasePlaceSky();
-  else if (presenting && (card === 'pause' || card === 'victory')) fetchSky('home', upload);
+export interface HomeSkyDeps {
+  /** The card that is open now. */
+  readonly card: () => OverlayMode;
+  readonly presenting: () => boolean;
+  /** False while a place is open, and until the first session has opened its own: their skies are not touched. */
+  readonly inCity: () => boolean;
+  readonly upload: UploadSky;
+}
+
+/** Home's sky while the city is played: there while a card is open that can lead Home (Pause, the report), and let go when it closes. */
+export class HomeSky {
+  private opening = false;
+
+  constructor(private readonly deps: HomeSkyDeps) {}
+
+  /** A card opened, changed or closed. */
+  sync(): void {
+    if (this.opening || !this.deps.inCity()) return;
+    const card = this.deps.card();
+    if (card === 'none') releasePlaceSky();
+    else if (this.deps.presenting() && (card === 'pause' || card === 'victory')) fetchSky('home', this.deps.upload);
+  }
+
+  /** Runs `open`, which opens Home: the card that closes on the way there does not let the sky go. Without Home it does. */
+  whileOpening(open: () => boolean): boolean {
+    let ok = false;
+    this.opening = true;
+    try {
+      ok = open();
+    } finally {
+      this.opening = false;
+      if (!ok) this.sync();
+    }
+    return ok;
+  }
 }
 
 /** A place has just opened. If its sky is still to come it opens in the dark, and main.ts keeps it so while it `awaitsSky`. */

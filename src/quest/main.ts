@@ -174,7 +174,7 @@ import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
 import { placeSkyPicture, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
-import { homeSkyForCard, skyOnOpening } from './places/skyVeil';
+import { HomeSky, skyOnOpening } from './places/skyVeil';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -2069,7 +2069,7 @@ const overlay = new OverlayController({
   },
   onStateChange: () => {
     syncPause();
-    syncHomeSky();
+    homeSky.sync();
     panelClock = PANEL_REFRESH_SEC;
   },
 });
@@ -2236,11 +2236,13 @@ function firstPlace(): SkyPlace | null {
 const uploadPlaceSky = (picture: THREE.CubeTexture): void => {
   if (!state.contextLost) renderer.initTexture(picture);
 };
-/** Home's sky is fetched and uploaded behind the cards that lead there; closing the card lets it go. */
-function syncHomeSky(): void {
-  if (!enteredVrOnce || homeWorld.isActive || prologueWorld.isActive) return;
-  homeSkyForCard(overlay.mode, renderer.xr.isPresenting, uploadPlaceSky);
-}
+/** An erase in another tab forgets the first session in the middle of one; `starting` is a session that has not opened its place yet. */
+const homeSky = new HomeSky({
+  card: () => overlay.mode,
+  presenting: () => renderer.xr.isPresenting,
+  inCity: () => (enteredVrOnce || (renderer.xr.isPresenting && !state.starting)) && !homeWorld.isActive && !prologueWorld.isActive,
+  upload: uploadPlaceSky,
+});
 function openPrologue(): boolean {
   clearPendingWinBreath();
   if (finaleSession.stage !== 'idle') finaleSession.exit();
@@ -2259,10 +2261,12 @@ function openPrologue(): boolean {
 }
 function openHome(unfinished = hasUnfinishedRun()): boolean {
   clearPendingWinBreath();
-  if (finaleSession.stage !== 'idle') finaleSession.exit();
-  if (prologueWorld.isActive) prologueWorld.exit();
-  tableHandBar.setVisible(false);
-  const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
+  const ok = homeSky.whileOpening(() => {
+    if (finaleSession.stage !== 'idle') finaleSession.exit();
+    if (prologueWorld.isActive) prologueWorld.exit();
+    tableHandBar.setVisible(false);
+    return homeWorld.begin({ hasUnfinishedRun: unfinished });
+  });
   if (ok) {
     life.onTableSteeringAvailability(true);
     homeNeedsRecenter = renderer.xr.isPresenting;
@@ -3084,6 +3088,7 @@ function onSessionEnd(ended?: XRSession): void {
   const abortedTransition = cityTransition.isActive;
   cityTransition.reset();
   overlay.onSessionEnd(abortedTransition);
+  homeSky.sync();
   cab.calibRaw = { ...PREVIEW_CALIB };
   cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
   cab.needsCalib = false;
@@ -3236,6 +3241,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   gazeFlightCommit = null;
   gazeFlightSkipLeftSec = 0;
   overlay.reset();
+  homeSky.sync();
   pointerRays.hide();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
@@ -3428,8 +3434,9 @@ function startPrewarm(fresh = true): void {
       });
     }
     void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
-    // The first session's own sky, so its first second is not the plain one.
-    const place = enteredVrOnce ? null : firstPlace();
+    // The first session's own sky, so its first second is not the plain one. Not once a session runs: an erase in
+    // another tab makes the next session a first one again, and the place that is open now has asked for its own.
+    const place = enteredVrOnce || presenting ? null : firstPlace();
     prewarmPictures.start([
       cabSky.painted.show(cabSky.painted.id),
       ...(place ? [readyPlaceSky(place)] : []),
