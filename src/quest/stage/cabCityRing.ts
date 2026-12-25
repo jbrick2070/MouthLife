@@ -69,14 +69,14 @@ export const CAB_CITY_RING: Readonly<Record<string, readonly CabRingSpot[]>> = {
     ['no_oak', 82, 31, 20, 250],
     ['no_shotgun', 90, 8, 24, 270],
   ],
-  // Its north side is the heaviest of the five, so few here; the painted mountain in the east stays open.
+  // Its north side is the heaviest of the five, so few here: Chicago east, and Mount Fuji's side open in the west.
   tokyo: [
+    ['ch_deco', 98, 22, 44, -90],
     ['ch_clock', 84, 66, 48, 220],
     ['tk_neon_b', 26, 70, 32, 180],
     ['tk_cherry', 50, 46, 15, 190],
     ['tk_neon_a', -4, 56, 38, 150],
-    ['ch_deco', -32, 20, 44, 90],
-    ['tk_cherry', -18, 40, 15, 130],
+    ['tk_cherry', -20, 3, 15, 75],
   ],
   // East first: a lodge seen through the gate, then palms and red rock all the way round.
   accra: [
