@@ -11,6 +11,8 @@ import {
   domeShellFade,
   DOME_FADE_M,
   NEAR_FADE_BASIC,
+  NEAR_FADE_CLEAR,
+  NEAR_FADE_CLEAR_PATCH,
   NEAR_FADE_LIT,
   NEAR_FADE_PATCH,
   NEAR_FADE_WHOLE,
@@ -76,6 +78,13 @@ describe('the close-up pass on an entity batch', () => {
         expect(m.fragmentShader.replace(NEAR_FADE_WHOLE_PATCH[0].before, '').replace(NEAR_FADE_WHOLE_PATCH[0].after, ''), k).toBe(before.get(k));
         expect(occurrences(beforeVert.get(k)!, NEAR_FADE_WHOLE_VERT_PATCH[0].anchor), k).toBe(1);
         expect(m.vertexShader.replace(NEAR_FADE_WHOLE_VERT_PATCH[0].before, '').replace(NEAR_FADE_WHOLE_VERT_PATCH[0].after, ''), k).toBe(beforeVert.get(k));
+      } else if (NEAR_FADE_CLEAR.includes(k)) {
+        // See-through already, so it thins out: no pixel of it is dropped.
+        expect(m.transparent, k).toBe(true);
+        expect(occurrences(m.fragmentShader, 'gl_FragColor.a *= questNearFade(vWorldPos)'), k).toBe(1);
+        expect(m.fragmentShader, k).not.toContain('discard');
+        expect(m.fragmentShader.replace(NEAR_FADE_CLEAR_PATCH[0].before, '').replace(NEAR_FADE_CLEAR_PATCH[1].after, ''), k).toBe(before.get(k));
+        expect(m.vertexShader, k).toBe(beforeVert.get(k));
       } else {
         expect(occurrences(m.fragmentShader, 'questNearFade(vWorldPos) <= questDither()'), k).toBe(1);
         expect(m.fragmentShader.replace(NEAR_FADE_PATCH[0].before, '').replace(NEAR_FADE_PATCH[0].after, ''), k).toBe(before.get(k));

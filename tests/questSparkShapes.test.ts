@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SURGE_MAX } from '../src/config/gameConfig';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { FOAM_CLUMP, helperWakeBurst } from '../src/quest/stage/bursts';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
 import { CAB_SPARK, FOAM_TINT, sparkPicture, sparkPose, type CabSpark, type SparkPose, type SparkSlot } from '../src/quest/stage/sparkShapes';
@@ -11,7 +12,7 @@ import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // What a spark is in the cab (src/quest/stage/sparkShapes.ts), and what each event throws (bursts.ts).
 
-const MPU = 0.8;
+const MPU = CAB_METRES_PER_UNIT;
 const DT = 1 / 72;
 const cartridge = PLAYABLE_CARTRIDGES.world_1;
 const picture = { width: 512, height: 512, close: () => undefined } as unknown as ImageBitmap;

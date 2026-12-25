@@ -4,6 +4,7 @@ import { RINSE_WAVE_DURATION_SEC, SURGE_MAX } from '../src/config/gameConfig';
 import { playableBounds, sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
+import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
 import { WHITE_MAP } from '../src/quest/stage/streetProps';
 import { SURGE_WAVE, SURGE_WAVE_TRIANGLES, surgeCrestHeight, surgeOpacity, surgeStrip } from '../src/quest/stage/surgeWave';
@@ -11,7 +12,7 @@ import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // The Surge in the cab is a wave that rolls away from it (src/quest/stage/surgeWave.ts).
 
-const MPU = 0.8;
+const MPU = CAB_METRES_PER_UNIT;
 const DT = 1 / 72;
 const cartridge = PLAYABLE_CARTRIDGES.world_1;
 const picture = { width: 1024, height: 512, close: () => undefined } as unknown as ImageBitmap;

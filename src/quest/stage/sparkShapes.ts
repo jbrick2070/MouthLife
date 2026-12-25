@@ -24,6 +24,8 @@ export interface CabSpark {
   readonly cell: SparkCell;
   readonly width: number;
   readonly act: Act;
+  /** Heavier than the pool's own dust: it falls this much faster (units a second, each second) and lands on the street. */
+  readonly fall?: number;
 }
 
 export const CAB_SPARK = {
@@ -33,10 +35,10 @@ export const CAB_SPARK = {
   puff: { cell: SPARK_CELL.foam, width: 0.09, act: 'fly' },
   suds: { cell: SPARK_CELL.bubble, width: 0.08, act: 'float' },
   bubble: { cell: SPARK_CELL.bubble, width: 0.27, act: 'float' },
-  jelly: { cell: SPARK_CELL.jelly, width: 0.2, act: 'wobble' },
-  drop: { cell: SPARK_CELL.water, width: 0.2, act: 'stream' },
+  jelly: { cell: SPARK_CELL.jelly, width: 0.2, act: 'wobble', fall: 7 },
+  drop: { cell: SPARK_CELL.water, width: 0.2, act: 'stream', fall: 5 },
   /** Water off the Surge wave's lip. */
-  spray: { cell: SPARK_CELL.water, width: 0.2, act: 'stream' },
+  spray: { cell: SPARK_CELL.water, width: 0.2, act: 'stream', fall: 5 },
   star: { cell: SPARK_CELL.star, width: 0.2, act: 'stand' },
   glint: { cell: SPARK_CELL.star, width: 0.09, act: 'stand' },
   flake: { cell: SPARK_CELL.flake, width: 0.085, act: 'tumble' },
@@ -313,6 +315,16 @@ export class SparkShapes {
       way[o + 1] = streams ? p.vy : lies ? 1 : 0;
       way[o + 2] = streams ? p.vz : 0;
       way[o + 3] = lies ? -pose.stretch : pose.stretch;
+      if (kind.fall && !p.still && this.ground) {
+        p.vy -= kind.fall * dt;
+        const land = this.ground(p.x, p.z) + (width * 0.3) / metresPerUnit;
+        if (p.vy < 0 && p.y < land) {
+          p.y = land;
+          p.vx = p.vy = p.vz = 0;
+          // Jelly lies there and wobbles; water is soon gone.
+          if (streams) p.age = Math.max(p.age, p.life * 0.75);
+        }
+      }
       if (lies) {
         // Pushed along by the brush at first, it drags to a stop on the street.
         const drag = Math.exp(-1.5 * dt);

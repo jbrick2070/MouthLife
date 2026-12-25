@@ -183,6 +183,40 @@ export function helperWakeBurst(fx: EntityBatchRenderer, x: number, groundY: num
 }
 
 const fleckColor = new THREE.Color();
+/** A germ's jelly: its greens, and the orange of its spots. */
+const JELLY_HEX = [0xbef264, 0x8fd93a, 0xbef264, 0xf5b13d] as const;
+
+/**
+ * A popped germ in the cab bursts (germPop.ts): its jelly flies out all round, arcs over and lands on the
+ * street. `awayX`, `awayZ`: the way from the eye to it; what flies back toward the pilot is slower.
+ */
+export function germBurst(fx: EntityBatchRenderer, x: number, groundY: number, z: number, awayX: number, awayZ: number): void {
+  const count = 12;
+  for (let i = 0; i < count; i++) {
+    const slot = takeParticleSlot(fx);
+    if (!slot) return;
+    const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+    const back = Math.cos(a) * awayX + Math.sin(a) * awayZ < -0.3;
+    const out = (1.3 + 1.5 * Math.random()) * (back ? 0.3 : 1);
+    fleckColor.setHex(JELLY_HEX[i % JELLY_HEX.length]);
+    slot.active = true;
+    slot.ambient = false;
+    slot.still = false;
+    slot.x = x + Math.cos(a) * 0.4;
+    slot.y = groundY + 0.3;
+    slot.z = z + Math.sin(a) * 0.4;
+    slot.vx = Math.cos(a) * out;
+    slot.vy = (1.9 + 1.5 * Math.random()) * (back ? 0.8 : 1);
+    slot.vz = Math.sin(a) * out;
+    slot.age = 0;
+    slot.life = 0.6 + 0.25 * Math.random();
+    slot.size = 0.35;
+    slot.r = fleckColor.r;
+    slot.g = fleckColor.g;
+    slot.b = fleckColor.b;
+    slot.named = CAB_SPARK.jelly;
+  }
+}
 
 /**
  * G4.2: one biofilm-coloured fleck flung backward off the brush head while plaque is actively
@@ -403,6 +437,8 @@ export interface BurstViewHint {
   heading(): number;
   /** Whether the Surge just poured is a wave of its own (surgeWave.ts), which throws its own water. */
   surgeWave?(): boolean;
+  /** Whether the body of the germ popped here stays to burst (germPop.ts), and throws its own drops then. */
+  germBody?(pos: { readonly x: number; readonly z: number }): boolean;
 }
 
 // Full-sized spray can flash across the cab as the particles pass the pilot's eyes.
@@ -433,6 +469,7 @@ export function wireBursts(
       round(CAB_SPARK.bubble, { x: pos.x, y: session.probeY + 0.55, z: pos.z, count: 10, speed: 3.1, colorHex: 0x67e8f9, size: 0.36, life: 0.55 }, 0.6, 0.9);
     }),
     bus.on('mutans:popped', ({ pos }) => {
+      if (viewHint?.inCab() && viewHint.germBody?.(pos)) return;
       from(CAB_SPARK.jelly, () => fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 6, speed: 2.2, colorHex: 0xbef264, size: 0.35, life: 0.4 }));
     }),
     bus.on('floss:sliced', ({ to, zipped }) => {

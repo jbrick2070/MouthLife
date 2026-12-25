@@ -123,6 +123,7 @@ describe('G4: germLook pure math & single-program entity models', () => {
 
     const fakeFx = {
       mutansInst: { visible: true },
+      mutansAuraInst: { visible: true },
       sucroseInst: { visible: true },
       siteInst: { visible: true },
       spawnBurst: vi.fn(),
@@ -181,7 +182,7 @@ describe('G4: germLook pure math & single-program entity models', () => {
     const em = new QuestEntityModels(stubModelSet(), 0xffd2a0, 0xd8b4fe);
     const meshes = [em.germNearMesh, em.germLightMesh, em.sugarMesh, em.colonyMesh];
     const versions = () => meshes.flatMap((m) => [m.instanceMatrix.version, m.instanceColor!.version, (m.geometry.getAttribute('aExtra') as THREE.InstancedBufferAttribute).version]);
-    const fx = { mutansInst: { visible: true }, sucroseInst: { visible: true }, siteInst: { visible: true }, spawnBurst: vi.fn() };
+    const fx = { mutansInst: { visible: true }, mutansAuraInst: { visible: true }, sucroseInst: { visible: true }, siteInst: { visible: true }, spawnBurst: vi.fn() };
     const step = (session: unknown) =>
       em.update({ session: session as never, eye: { x: 10, z: 13 }, metresPerUnit: 1, nowSec: 1, dt: 1 / 60, inCab: true, reducedMotion: false, terrainY: () => 0, entities: fx as never });
     const empty = versions();

@@ -731,6 +731,7 @@ export class QuestStage {
       inCab: () => this.cabView,
       heading: () => this.lastSeatHeading,
       surgeWave: () => this.surgeWave.ready,
+      germBody: (pos) => this.mounted?.entityModels?.popGerm(pos.x, pos.z) ?? false,
     });
     owned.push({ dispose: unwire });
     // In the cab the Surge is the wave (surgeWave.ts), poured at the heading of that moment. Without its
@@ -776,8 +777,9 @@ export class QuestStage {
         if (city.entityModels) {
           city.entityModels.dispose();
           city.entityModels = null;
-          const fx = this.entities as unknown as { mutansInst: THREE.InstancedMesh; sucroseInst: THREE.InstancedMesh; siteInst: THREE.InstancedMesh };
+          const fx = this.entities as unknown as { mutansInst: THREE.InstancedMesh; mutansAuraInst: THREE.InstancedMesh; sucroseInst: THREE.InstancedMesh; siteInst: THREE.InstancedMesh };
           fx.mutansInst.visible = true;
+          fx.mutansAuraInst.visible = true;
           fx.sucroseInst.visible = true;
           fx.siteInst.visible = true;
         }
@@ -962,6 +964,7 @@ export class QuestStage {
     xf.session = session;
     xf.scrubbingActive = scrubbing;
     xf.reducedMotion = frame.reducedMotion;
+    city.entityModels?.pops.step(frameDt, frame.reducedMotion, this.entities, this.ground);
     this.entities.update(xf);
     const ground = this.ground;
     if (city.entityModels) {
