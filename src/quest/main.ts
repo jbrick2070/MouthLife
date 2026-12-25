@@ -3433,6 +3433,9 @@ function startPrewarm(fresh = true): void {
       testPrewarmTimings.result = 'running';
       testPrewarmTimings.stages = {};
     }
+    // And the Surge wave's picture and the sparks', waited for below with the city's sky.
+    surgeStrip.retry();
+    sparkPicture.retry();
     // Prime the shared globe in parallel. The stand-in below compiles with or without
     // its two maps, so it must never delay model attachment or restart a city's prewarm.
     if (!homeEarthSettled()) {

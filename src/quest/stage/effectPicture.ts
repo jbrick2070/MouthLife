@@ -1,6 +1,6 @@
-// A picture one of the cab's effects is drawn with (docs/vr-assets.md): one texture for the app, loaded once
+// A picture one of the cab's effects is drawn with (docs/vr-assets.md): one texture for the app, loaded
 // before play, shared by every city and never disposed. A failed load is reported and never thrown: the effect
-// then keeps its plain look.
+// then keeps its plain look, and a fresh warm-up asks again.
 import * as THREE from 'three';
 
 export type PictureDecoder = (bytes: ArrayBuffer) => Promise<ImageBitmap>;
@@ -57,6 +57,13 @@ export class EffectPicture {
       }
     })();
     return this.loading;
+  }
+
+  /** For a fresh warm-up: a load that ended without the picture is forgotten, so `load` asks again. */
+  retry(): void {
+    if (!this.done || this.texture.image) return;
+    this.done = false;
+    this.loading = null;
   }
 
   /** Test-only: forgets the load, as in a fresh app. */
