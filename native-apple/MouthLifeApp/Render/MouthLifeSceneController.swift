@@ -1560,16 +1560,17 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         warmUpEffects()
     }
 
-    /// Not isolated to the main thread: the session emits on the render thread.
+    /// Not isolated to the main thread: the session emits pops on the render thread. The main thread
+    /// emits other events on the same bus, so only a pop may touch `pendingPops`.
     private func listenForPops(_ events: EventBus) {
         stopListeningForPops?()
         pendingPops.removeAll(keepingCapacity: true)
         pendingPops.reserveCapacity(16)
         stopListeningForPops = events.subscribe { [weak self] event in
-            guard let self, self.pendingPops.count < 16 else { return }
+            guard let self else { return }
             switch event {
-            case .mutansPopped(let pos, _): self.pendingPops.append((.germ, pos))
-            case .sucroseShattered(_, let pos, _): self.pendingPops.append((.sugar, pos))
+            case .mutansPopped(let pos, _) where self.pendingPops.count < 16: self.pendingPops.append((.germ, pos))
+            case .sucroseShattered(_, let pos, _) where self.pendingPops.count < 16: self.pendingPops.append((.sugar, pos))
             default: break
             }
         }
