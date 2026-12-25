@@ -429,6 +429,23 @@ export class OralSurfaceGrid {
     return (this.flags[gz * this.gridW + gx] & CellFlag.EPS_ARMOR) !== 0;
   }
 
+  /** True while any cell of this round area, one slime dome, still wears EPS armor (Scan's arrows). */
+  hasEpsArmorIn(cx: number, cz: number, radius: number): boolean {
+    const minGx = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
+    const maxGx = Math.min(this.gridW - 1, Math.ceil((cx + radius) / CELL_SIZE));
+    const minGz = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
+    const maxGz = Math.min(this.gridH - 1, Math.ceil((cz + radius) / CELL_SIZE));
+    for (let gz = minGz; gz <= maxGz; gz++) {
+      for (let gx = minGx; gx <= maxGx; gx++) {
+        if ((this.flags[gz * this.gridW + gx] & CellFlag.EPS_ARMOR) === 0) continue;
+        const dx = (gx + 0.5) * CELL_SIZE - cx;
+        const dz = (gz + 0.5) * CELL_SIZE - cz;
+        if (dx * dx + dz * dz <= radius * radius) return true;
+      }
+    }
+    return false;
+  }
+
   /** True when the cell at world (x, z) has been converted into acid-defying Fluorapatite. */
   isFluorideSealedAt(x: number, z: number): boolean {
     const gx = Math.floor(x / CELL_SIZE);

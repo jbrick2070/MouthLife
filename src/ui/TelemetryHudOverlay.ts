@@ -2112,7 +2112,7 @@ export class TelemetryHudOverlay implements OverlayView {
         sites: this.session.sites,
         sealedDistricts: this.session.sealedDistricts,
         crystals: this.session.sucroseCrystals,
-        domes: cart.epsDomes ?? [],
+        domes: scanActive ? (cart.epsDomes ?? []).filter((d) => this.session.grid.hasEpsArmorIn(d.cx, d.cz, d.radius)) : [],
         domesRemaining: this.session.hasEpsDomes() && this.session.grid.getEpsArmorRemainingRatio() > 0,
         scanActive,
         probe: this.session.probePos,
