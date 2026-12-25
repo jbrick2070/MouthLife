@@ -209,7 +209,14 @@ describe('a popped germ in the cab', () => {
     const kept = s.bodies().map((b) => Math.hypot(b.x - s.session.probePos.x, b.z - s.session.probePos.z) * MPU);
     expect(kept).toHaveLength(GERM_POP_CAP);
     expect(Math.max(...kept)).toBeLessThan(3.7);
-    expect(s.jelly().length).toBeGreaterThanOrEqual(6);
+    // Every germ without a body has thrown its drops where it stood: the two that lost theirs to nearer ones too.
+    const without = at.filter((p) => !s.bodies().some((b) => Math.hypot(b.x - p.x, b.z - p.z) < 0.1));
+    expect(without).toHaveLength(at.length - GERM_POP_CAP);
+    for (const p of without) expect(s.jelly().filter((j) => Math.hypot(j.x - p.x, j.z - p.z) < 0.6).length, `drops at ${p.x.toFixed(1)}, ${p.z.toFixed(1)}`).toBeGreaterThanOrEqual(6);
+    // Once: the four that kept a body throw theirs as it bursts, and nobody throws twice.
+    const thrown = s.jelly().length;
+    s.draw();
+    expect(s.jelly()).toHaveLength(thrown);
     expect(s.em.germLightMesh.instanceMatrix.count).toBe(GERM_LIGHT_CAP + GERM_POP_CAP);
     s.stage.dispose();
   });

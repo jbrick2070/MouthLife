@@ -2,6 +2,7 @@
 // to be gone from one frame to the next. Here its body stays for a quarter of a second: it swells, squashes
 // flat and bursts into drops of jelly. Only the drawing: the score, the street and the other germs know
 // nothing of it, and it throws no shadow. germLook.ts draws it with the light germ model.
+import { MAX_MUTANS_GLOBAL } from '../../config/gameConfig';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import { germBurst } from './bursts';
 
@@ -61,11 +62,27 @@ export interface GermPopBody {
   awayZ: number;
 }
 
+/** The drops of a germ that lost its body to a nearer one before it burst: where it stood. */
+interface OwedDrops {
+  x: number;
+  z: number;
+  awayX: number;
+  awayZ: number;
+}
+/** Every germ in the street popped at once, but for the bodies that stay. */
+const OWED_CAP = MAX_MUTANS_GLOBAL - GERM_POP_CAP;
+
 /** The fixed pool of bodies. Allocates nothing after it is made. */
 export class GermPops {
+  /** Thrown at the next step: `take` promised these germs a body, so nothing else throws their drops. */
+  private readonly owed: readonly OwedDrops[] = Array.from({ length: OWED_CAP }, () => ({ x: 0, z: 0, awayX: 0, awayZ: 0 }));
+  private owedCount = 0;
   readonly bodies: readonly GermPopBody[] = Array.from({ length: GERM_POP_CAP }, () => ({ live: false, fresh: false, burst: false, x: 0, z: 0, yaw: 0, roll: 0, age: 0, distM: 0, awayX: 0, awayZ: 0 }));
 
-  /** Takes a popped germ's body, standing as it last stood. False if four nearer ones are still popping. */
+  /**
+   * Takes a popped germ's body, standing as it last stood. False if four nearer ones are still popping. With no
+   * body free it takes the farthest one's, and that germ, if it had not burst yet, bursts at the next step.
+   */
   take(x: number, z: number, yaw: number, roll: number, distM: number, awayX: number, awayZ: number): boolean {
     let slot: GermPopBody | null = null;
     for (let i = 0; i < GERM_POP_CAP; i++) {
@@ -77,6 +94,13 @@ export class GermPops {
       if (b.distM > distM && (!slot || b.distM > slot.distM)) slot = b;
     }
     if (!slot) return false;
+    if (slot.live && !slot.burst && this.owedCount < OWED_CAP) {
+      const o = this.owed[this.owedCount++];
+      o.x = slot.x;
+      o.z = slot.z;
+      o.awayX = slot.awayX;
+      o.awayZ = slot.awayZ;
+    }
     slot.live = true;
     slot.fresh = true;
     slot.burst = false;
@@ -93,6 +117,12 @@ export class GermPops {
 
   /** Moves the pops on, before the sparks' own update, so the drops are drawn in the frame they fly. */
   step(dt: number, still: boolean, fx: EntityBatchRenderer, ground: (x: number, z: number) => number): void {
+    // Under Reduce Motion the pop itself has thrown them (germLook.ts, popGerm).
+    for (let i = 0; i < this.owedCount && !still; i++) {
+      const o = this.owed[i];
+      germBurst(fx, o.x, ground(o.x, o.z), o.z, o.awayX, o.awayZ);
+    }
+    this.owedCount = 0;
     for (let i = 0; i < GERM_POP_CAP; i++) {
       const b = this.bodies[i];
       if (!b.live) continue;
@@ -110,6 +140,7 @@ export class GermPops {
   }
 
   clear(): void {
+    this.owedCount = 0;
     for (let i = 0; i < GERM_POP_CAP; i++) this.bodies[i].live = false;
   }
 }
