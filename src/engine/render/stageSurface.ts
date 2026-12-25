@@ -13,16 +13,27 @@ import { fetchModelTexture } from './models/modelFetch';
  */
 const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // The arch round the board is for show: the board's plaque, read at its nearest edge, stays off it.
-  ['vec4 surf = texture2D(uSurfaceTex, uv);', 'bool rim = vVertColor.g < -1.5;\n    vec4 surf = rim ? vec4(0.0) : texture2D(uSurfaceTex, uv);'],
-  ['if (uGlobalSmoothnessOverride < 0.0 && uDetail > 0) {\n      vec2 tap', 'if (!rim && uDetail > 0) {\n      vec2 tap'],
+  // A wall's crown fills its collision box, so its widest part read the next cell's plaque: a window with a pale rim.
+  // It reads the street a little further out along its own side instead, and wears that as a soft collar at the neck,
+  // which comes clean with the street. No read more.
+  [
+    'vec4 surf = texture2D(uSurfaceTex, uv);',
+    'bool rim = vVertColor.g < -1.5;\n    bool crownSide = !rim && vToothId > 0.5;\n    if (crownSide) uv = clamp((vWorldPos.xz + vWorldNormal.xz * 0.45) / uWorldSize, vec2(0.001), vec2(0.999));\n    vec4 surf = rim ? vec4(0.0) : texture2D(uSurfaceTex, uv);\n    float collar = crownSide ? 1.0 - smoothstep(0.02, 0.42, vVertColor.b + 0.05 * sin((vWorldPos.x + vWorldPos.z) * 3.7)) : 1.0;',
+  ],
+  ['if (uGlobalSmoothnessOverride < 0.0 && uDetail > 0) {\n      vec2 tap', 'if (!rim && !crownSide && uDetail > 0) {\n      vec2 tap'],
   // Cleared enamel sits well under white, so its shape and sheen still show.
   ['if (uDiveLook > 0.5) cleanEnamel *= 0.84;', '// The crowns keep their ivory; the flat ground goes lower, so its mirrored sky has room to read as polish.\n    cleanEnamel *= (vToothId > 0.5 ? vec3(0.72, 0.715, 0.70) : uDetail > 0 ? vec3(0.55, 0.53, 0.485) : vec3(0.66, 0.65, 0.625)) * (rim ? 0.92 : 1.0);'],
   // However many lights meet on it, cleared enamel rolls off before white; plaque has its own roll-off below.
   ['gl_FragColor = vec4(filmTone(baseColor), 1.0);', 'baseColor = mix(rollOff(baseColor * 0.89) * 0.955, baseColor, plaqueMask);\n    gl_FragColor = vec4(filmTone(baseColor), 1.0);'],
+  // No pale scrub rim on a crown: around its collar it drew the window's frame again.
+  [
+    'float contourEdge = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));',
+    'float contourEdge = crownSide ? 0.0 : smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));',
+  ],
   // Plaque in two tones (the Apple stage has the same five steps). It covers the enamel sooner, so it reads thick.
   [
     'float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));',
-    'float plaqueMask = cleanEdge * mix(0.68, 0.98, uDetail > 0 ? smoothstep(0.14, 0.40, rawPlaque) : smoothstep(0.18, 0.72, rawPlaque));',
+    'float plaqueMask = cleanEdge * mix(0.68, 0.98, uDetail > 0 ? smoothstep(0.14, 0.40, rawPlaque) : smoothstep(0.18, 0.72, rawPlaque));\n    plaqueMask *= collar;',
   ],
   // The hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
   [
@@ -84,7 +95,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // game's, and unchanged.
   [
     'float bVal = surf.b;',
-    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail > 0 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vec2(valueNoise(vWorldPos.xz * 1.3), valueNoise(vWorldPos.xz * 1.3 + 17.0)) - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }',
+    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail > 0 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vec2(valueNoise(vWorldPos.xz * 1.3), valueNoise(vWorldPos.xz * 1.3 + 17.0)) - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }\n    bVal *= collar;',
   ],
 ];
 
