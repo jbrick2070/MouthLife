@@ -39,6 +39,8 @@ const LAMP_STEP_M = 8;
 const LIGHT_CLEAR_M = 6.5;
 /** The balloons, boats and islands on the open water, and their reflections, stay until the rings of teeth. */
 const WATER_GONE_T = RING_FLIGHT.start;
+/** The quays are not drawn once all of them lie this far behind the seat (by their bounds) and nothing on them is. */
+const QUAY_BEHIND_M = 20;
 export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 /** How much of its modelled thickness the maple leaf keeps. */
 const LEAF_THIN = 0.42;
@@ -387,6 +389,7 @@ export class RideWorld {
     }
 
     this.quay = add(new THREE.Mesh(quayGeometry(this.hasTour, piers), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
+    this.quay.geometry.computeBoundingBox();
     const waterGeo = new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, 0, -100);
     this.water = add(new THREE.Mesh(waterGeo, shader('water', WATER_VERT, WATER_FRAG, { transparent: true, depthWrite: false })), 'water', 2);
     this.shore = look.space ? [this.city] : [this.city, this.mirror, this.quay];
@@ -620,6 +623,8 @@ export class RideWorld {
     const peopled = t < WATER_GONE_T;
     for (let i = 0; i < this.shore.length; i++) this.shore[i].visible = peopled;
     if (peopled) {
+      const quays = this.quay.geometry.boundingBox!;
+      let onQuays = false;
       for (let i = 0; i < this.places.length; i++) {
         const own = this.places[i];
         const { place } = own;
@@ -631,6 +636,7 @@ export class RideWorld {
           this.city.setGeometryIdAt(i, id);
         }
         const shown = place.z < pose.z + 14 + own.reach;
+        if (shown && place.z >= quays.min.z) onQuays = true;
         if (shown && place.idle) {
           this.setPlace(place, clock);
           this.city.setMatrixAt(i, this.m);
@@ -641,6 +647,13 @@ export class RideWorld {
           this.city.setVisibleAt(i, shown);
           this.mirror.setVisibleAt(i, shown);
         }
+      }
+      // The quays are one mesh that is never culled: just before the rings all of it is behind, for both eyes.
+      if (this.quay.visible && !onQuays) {
+        const [fx, fz] = [-Math.sin(pose.yaw), -Math.cos(pose.yaw)];
+        // How far ahead of the seat their farthest-ahead corner is.
+        const ahead = Math.max((quays.min.x - pose.x) * fx, (quays.max.x - pose.x) * fx) + Math.max((quays.min.z - pose.z) * fz, (quays.max.z - pose.z) * fz);
+        this.quay.visible = ahead > -QUAY_BEHIND_M;
       }
     }
     this.sparks.visible = !calm && t < RING_FLIGHT.start + 1;
