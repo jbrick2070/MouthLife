@@ -178,15 +178,17 @@ export const CITY_FRAG = /* glsl */ `
     vec3 cell = floor(vPos * vec3(0.55, 0.62, 0.55) + vSeed * 31.0);
     float own = hash1(cell);
     float on = lit * step(0.16, own) * (0.82 + 0.18 * sin(uTime * (0.4 + own) + own * 40.0));
-    vec3 lamp = mix(vec3(1.0, 0.70, 0.30), mix(vec3(1.0, 0.80, 0.46), vec3(0.46, 0.86, 1.0), step(0.62, fract(own * 7.3))), smoothstep(0.0, 0.08, tex.b - tex.r));
+    // Far away a window is a deep amber speck and nothing is polished: the full light and shine are for what is near.
+    float close1 = 1.0 - smoothstep(14.0, 32.0, away);
+    vec3 lamp = mix(vec3(0.62, 0.58, 0.55), vec3(1.0), close1) * mix(vec3(1.0, 0.70, 0.30), mix(vec3(1.0, 0.80, 0.46), vec3(0.46, 0.86, 1.0), step(0.62, fract(own * 7.3))), smoothstep(0.0, 0.08, tex.b - tex.r));
     float vivid = max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b));
     // A neon sign or a lantern balloon shines whole, in its own colour; a plain window in lamplight.
     float sign1 = smoothstep(0.28, 0.5, vivid);
     col = mix(col, mix(lamp * (1.0 + 0.45 * tex.g), tex.rgb * (1.2 - 0.35 * n.y) + 0.04, sign1), glow * mix(on, lit, sign1));
     // The toy gloss: a moon highlight and a coloured edge.
     vec3 hv = normalize(v + moon);
-    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, hv)), 42.0) * 0.5;
-    col += uRim * pow(1.0 - max(0.0, dot(n, v)), 3.2) * (0.16 + 0.16 * lit);
+    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, hv)), 42.0) * 0.5 * close1;
+    col += uRim * pow(1.0 - max(0.0, dot(n, v)), 3.2) * (0.16 + 0.16 * lit) * (0.35 + 0.65 * close1);
     #ifndef SPACE
     col = mix(col, uHaze, 1.0 - exp(-away * 0.0055));
     #endif
@@ -219,17 +221,21 @@ export const WATER_FRAG = /* glsl */ `
     vec2 p = vPos.xz;
     float fine = exp(-away * 0.022);
     vec2 slope = vec2(noise2(p * 0.8 + vec2(uTime * 0.35, uTime * 0.2)) - 0.5, noise2(p * 0.8 + vec2(7.0 - uTime * 0.28, uTime * 0.31)) - 0.5) * 0.26;
-    slope += (vec2(noise2(p * 2.9 + uTime * 0.7), noise2(p * 2.9 + 11.0 - uTime * 0.6)) - 0.5) * 0.16 * fine;
+    // Waves finer than a pixel would flicker as white dots: they grow calm where that begins (sooner from low down).
+    float fits = 620.0 * max(1.0, uEye.y) / (away * away);
+    slope *= min(1.0, fits);
+    slope += (vec2(noise2(p * 2.9 + uTime * 0.7), noise2(p * 2.9 + 11.0 - uTime * 0.6)) - 0.5) * 0.16 * fine * min(1.0, fits * 0.28);
     vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
     float facing = max(0.0, dot(n, v));
     float fresnel = 0.05 + 0.95 * pow(1.0 - facing, 4.0);
     vec3 r = reflect(-v, n);
+    r.y += 0.10 * (1.0 - min(1.0, fits));
     vec3 deep = vec3(0.004, 0.018, 0.05);
     vec3 sky = skyAt(normalize(vec3(r.x, max(0.015, r.y), r.z)), 0.0);
     float glint = pow(max(0.0, dot(r, normalize(vec3(-0.45, 0.42, -0.79)))), 260.0) * fine;
-    vec3 col = deep + sky * (0.25 + 0.5 * fresnel) + vec3(0.85, 0.92, 1.0) * glint * 0.7;
+    vec3 col = deep + sky * (0.25 + 0.5 * fresnel) + vec3(0.85, 0.92, 1.0) * glint * 0.16;
     col += uFlash * 0.10 * (0.4 + fresnel);
-    gl_FragColor = vec4(col, mix(0.72, 0.30, fresnel) + glint * 0.25);
+    gl_FragColor = vec4(col, mix(0.72, 0.30, fresnel) + glint * 0.06);
     #include <colorspace_fragment>
   }
 `;
@@ -300,6 +306,8 @@ export const SPARK_VERT = /* glsl */ `
     if (life <= 0.0) {
       // A lamp: lit for good once the wave of light has reached it.
       level = smoothstep(uWave - 2.0, uWave + 3.0, p.z) * (0.92 + 0.08 * sin(uTime * 3.0 + aLife.w * 40.0));
+      // Far lamps are softer, or a whole street of them runs together into white.
+      level *= mix(0.42, 1.0, exp(-max(0.0, length((modelViewMatrix * vec4(p, 1.0)).xyz) - 14.0) * 0.06));
     } else {
       vHeart = 0.04;
       float age = uT - birth;

@@ -19,14 +19,18 @@ import { CITY_FRAG, CITY_VERT, DOME_FRAG, DOME_VERT, GLOSS_FRAG, GLOSS_VERT, GRO
 import { SKY_DOME_ORDER } from '../stage/cabSky';
 
 const T = FINALE_TIMES;
-/** The lights reach this far ahead of the player. */
-const WAVE_LEAD_M = 30;
-/** Nearer than this a building shows its full model. */
+/** The city's lights run this far ahead of the player, in this many seconds: to the horizon while the ride sets off. */
+const WAVE_LEAD_M = 150;
+const WAVE_SEC = 5;
+/** Nearer than this a building shows its full model; from there to the next its middle copy, if it has one; then the light one. */
 const NEAR_M = 34;
+const MIDDLE_M = 60;
 const REPORT_NEAR_M = 24;
 /** The tooth's own light up close, where it is the one thing to look at. */
 const PEARL_GLOW = 0.42;
 const LAMP_STEP_M = 8;
+/** The station's floating lights keep this far from the ship's way. */
+const LIGHT_CLEAR_M = 6.5;
 /** The last of the city, and what floats on the first of the open water, is out of sight behind the player past this. */
 const CITY_GONE_Z = CITY_END_Z - 40;
 /** The balloons and boats on the open water stay until the rings of teeth. */
@@ -80,6 +84,13 @@ const SHOW_FROM_SEC = 5.6;
 const SHOW_LOOP_SEC = 11.4;
 /** The hug is close and its tooth already near white: the bursts light its sea and sky this much, to stay under the whiteness limits. */
 const HUG_FLASH = 0.3;
+
+/** One model's copies: in full, for the middle distance (not every model has one), and light. */
+interface Copies {
+  near: THREE.BufferGeometry;
+  mid: THREE.BufferGeometry | null;
+  far: THREE.BufferGeometry;
+}
 
 function propGeometry(mesh: PropMesh, place: RidePlace | null): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -210,7 +221,7 @@ export class RideWorld {
   private readonly quay: THREE.Mesh;
   private readonly water: THREE.Mesh;
   private readonly shore: THREE.Object3D[];
-  private readonly places: { place: RidePlace; nearId: number; farId: number; near: boolean; shown: boolean; reach: number }[] = [];
+  private readonly places: { place: RidePlace; nearId: number; midId: number; farId: number; nowId: number; shown: boolean; reach: number }[] = [];
   private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
   private readonly sparks: THREE.Mesh;
   /** The light each firework throws on the city and the sea: its own colour. */
@@ -308,22 +319,23 @@ export class RideWorld {
       this.looks.push({ key, from: (this.shared[key].value as THREE.Color).clone(), to: color(hex, k).value });
     }
     const placeKey = (place: RidePlace) => (place.open ? `${place.model}:open:${place.open}/${place.size}` : place.model);
-    const geos = new Map<string, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>();
+    const geos = new Map<string, Copies>();
     for (const place of places) {
       const key = placeKey(place);
       if (geos.has(key)) continue;
       const model = part(place.model);
-      geos.set(key, { near: propGeometry(model.near, place), far: propGeometry(model.far, place) });
+      geos.set(key, { near: propGeometry(model.near, place), mid: model.mid ? propGeometry(model.mid, place) : null, far: propGeometry(model.far, place) });
     }
-    const sum = (pick: (g: { near: THREE.BufferGeometry; far: THREE.BufferGeometry }) => number) => [...geos.values()].reduce((n, g) => n + pick(g), 0);
-    const count = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
-    const tris = (g: THREE.BufferGeometry) => g.getIndex()!.count;
-    this.city = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.near) + count(g.far)), sum((g) => tris(g.near) + tris(g.far)), shader('city', CITY_VERT, CITY_FRAG, {}, pictureUniform)), 'city', 0);
+    const sum = (pick: (g: Copies) => number) => [...geos.values()].reduce((n, g) => n + pick(g), 0);
+    const count = (g: THREE.BufferGeometry | null) => g?.getAttribute('position').count ?? 0;
+    const tris = (g: THREE.BufferGeometry | null) => g?.getIndex()!.count ?? 0;
+    this.city = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.near) + count(g.mid) + count(g.far)), sum((g) => tris(g.near) + tris(g.mid) + tris(g.far)), shader('city', CITY_VERT, CITY_FRAG, {}, pictureUniform)), 'city', 0);
     this.mirror = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.far)), sum((g) => tris(g.far)), shader('mirror', CITY_VERT, CITY_FRAG, { defines: { MIRROR: '' } }, pictureUniform)), 'mirror', -5);
     this.mirror.scale.y = -1;
-    const ids = new Map([...geos].map(([name, g]) => [name, { near: this.city.addGeometry(g.near), far: this.city.addGeometry(g.far), mirror: this.mirror.addGeometry(g.far) }]));
+    const ids = new Map([...geos].map(([name, g]) => [name, { near: this.city.addGeometry(g.near), mid: g.mid && this.city.addGeometry(g.mid), far: this.city.addGeometry(g.far), mirror: this.mirror.addGeometry(g.far) }]));
     for (const g of geos.values()) {
       g.near.dispose();
+      g.mid?.dispose();
       g.far.dispose();
     }
     for (const place of places) {
@@ -331,7 +343,7 @@ export class RideWorld {
       this.setPlace(place, 0);
       this.city.setMatrixAt(this.city.addInstance(id.far), this.m);
       this.mirror.setMatrixAt(this.mirror.addInstance(id.mirror), this.m);
-      this.places.push({ place, nearId: id.near, farId: id.far, near: false, shown: true, reach: place.size * 0.5 });
+      this.places.push({ place, nearId: id.near, midId: id.mid ?? id.far, farId: id.far, nowId: id.far, shown: true, reach: place.size * 0.5 });
     }
 
     this.quay = add(new THREE.Mesh(quayGeometry(this.hasTour, piers), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
@@ -421,6 +433,16 @@ export class RideWorld {
     this.m.compose(this.p.set(place.x, y, place.z), this.q.setFromEuler(this.e), this.s.setScalar(place.size));
   }
 
+  /** Whether a spot lies nearer than `metres` to the way the ship flies. */
+  private nearRoute(x: number, y: number, z: number, metres: number): boolean {
+    const at: RidePose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0 };
+    for (let t = this.path.start; t <= this.path.duration; t += 0.1) {
+      this.path.at(t, at);
+      if (Math.hypot(at.x - x, at.y - y, at.z - z) < metres) return true;
+    }
+    return false;
+  }
+
   private sparkGeometry(space: boolean, hasTour: boolean, piers: readonly { x: number; z: number; half: number }[]): THREE.InstancedBufferGeometry {
     const from: number[] = [];
     const go: number[] = [];
@@ -462,12 +484,15 @@ export class RideWorld {
         }
       }
     }
-    // Little lanterns drift on the open water past the city, or fireflies of light out in space.
+    // Little lanterns drift on the open water past the city, or fireflies of light out in space (there they
+    // hang at every height, so the ones in the ship's way are left out: up close one is a big white ball).
     for (let i = 0; i < 260; i++) {
       const x = (finaleHash(i, 11) - 0.5) * 130;
       const z = CITY_END_Z - 6 - finaleHash(i, 12) * 90;
+      const y = finaleHash(i, 13) * 60 - 12;
+      if (space && this.nearRoute(x, y, z, LIGHT_CLEAR_M)) continue;
       for (const up of space ? [1] : [1, -1]) {
-        from.push(x, space ? finaleHash(i, 13) * 60 - 12 : up * 0.35, z);
+        from.push(x, space ? y : up * 0.35, z);
         go.push(0, 0, 0);
         life.push(0, 0, (up > 0 ? 1.15 : 0.9) * (0.8 + 0.5 * finaleHash(i, 14)), finaleHash(i, 15));
         put(a, i % 4 ? 0xffa648 : this.look.auroraA, up > 0 ? 0.9 : 0.35);
@@ -512,11 +537,8 @@ export class RideWorld {
     const pose = this.path.at(eyeT, this.pose);
     u.uT.value = burstT;
     u.uTime.value = clock;
-    u.uWave.value = this.hasTour
-      ? pose.z - WAVE_LEAD_M * smooth01((t - VR_TOUR_START) / 2.2) + 8 * (1 - smooth01((t - VR_TOUR_START) / 2.2))
-      : t < 1.2
-        ? 20
-        : pose.z - WAVE_LEAD_M * smooth01((t - 1.2) / 2.2) + 14 * (1 - smooth01((t - 1.2) / 2.2));
+    const wave = smooth01((t - (this.hasTour ? VR_TOUR_START : 1.2)) / WAVE_SEC);
+    u.uWave.value = !this.hasTour && t < 1.2 ? 20 : pose.z - WAVE_LEAD_M * wave + (this.hasTour ? 8 : 14) * (1 - wave);
     (u.uEye.value as THREE.Vector3).set(pose.x, pose.y, pose.z);
     this.dome.position.set(pose.x, 0, pose.z);
 
@@ -532,10 +554,12 @@ export class RideWorld {
       for (let i = 0; i < this.places.length; i++) {
         const own = this.places[i];
         const { place } = own;
-        const near = Math.hypot(place.x - pose.x, place.z - pose.z) - own.reach < (place.size < 3 ? 16 : this.nearM) && place.z < pose.z + 6 + own.reach;
-        if (near !== own.near) {
-          own.near = near;
-          this.city.setGeometryIdAt(i, near ? own.nearId : own.farId);
+        const away = Math.hypot(place.x - pose.x, place.z - pose.z) - own.reach;
+        const near = away < (place.size < 3 ? 16 : this.nearM) && place.z < pose.z + 6 + own.reach;
+        const id = near ? own.nearId : away < MIDDLE_M ? own.midId : own.farId;
+        if (id !== own.nowId) {
+          own.nowId = id;
+          this.city.setGeometryIdAt(i, id);
         }
         const shown = place.z < pose.z + 14 + own.reach;
         if (shown && place.idle) {
