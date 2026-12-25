@@ -5,13 +5,12 @@ final class StageSkyTests: XCTestCase {
     private let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-    /// The web edition's strips, byte for byte. Before the web's are in this checkout, only that the app has its own.
+    /// The web edition's strips, byte for byte.
     func testEveryCityHasThePaintedStripOfTheWebEdition() throws {
         for host in CitySkylineArt.hostIds {
             let app = try Data(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/AppleModels/sky/\(host).webp"))
             XCTAssertFalse(app.isEmpty, host)
-            guard let web = try? Data(contentsOf: repo.appendingPathComponent("src/assets/models/sky/\(host).webp")) else { continue }
-            XCTAssertEqual(app, web, host)
+            XCTAssertEqual(app, try Data(contentsOf: repo.appendingPathComponent("src/assets/models/sky/\(host).webp")), host)
         }
     }
 

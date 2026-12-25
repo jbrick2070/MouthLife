@@ -93,6 +93,20 @@ final class GraphicsModelsTests: XCTestCase {
         }
     }
 
+    /// The grid reaches the shader as stored, on a phone (a texture) and in the simulator (a picture in a linear space),
+    /// so the shader takes it as it is. A check of the source: the app's shaders cannot be run from this package.
+    func testThePlaqueGridIsReadAsStoredEverywhere() throws {
+        let source = try String(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/Render/EnamelShaders.swift"), encoding: .utf8)
+        let uploader = try XCTUnwrap(source.components(separatedBy: "class SurfaceTextureUploader").last?.components(separatedBy: "// MARK:").first)
+        XCTAssertTrue(uploader.contains("pixelFormat: .rgba8Unorm,"))
+        XCTAssertTrue(uploader.contains("colorSpace = CGColorSpace(name: CGColorSpace.linearSRGB)"))
+        XCTAssertTrue(source.contains("float rawPlaque = surf.r;"))
+        for line in source.components(separatedBy: "\n") where line.contains("surfaceMap.sample(") {
+            XCTAssertFalse(line.contains("pow("), line)
+        }
+        XCTAssertFalse(source.contains("enamelStored"))
+    }
+
     func testTheFarRowUsesTheCitysOwnModelsWithinItsBudget() throws {
         for (city, row) in CityDistantRow.rows {
             let kit = try ModelFile.decodeKit(Data(contentsOf: repo.appendingPathComponent("src/quest/assets/ride/\(city).mlk")))
