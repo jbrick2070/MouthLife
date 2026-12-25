@@ -41,6 +41,7 @@ import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
 import { skyTimeFor } from './skyLook';
 import { QuestEntityModels, type EntityModelFrame, type VrEntityModelSet } from './germLook';
+import { QuestSprings, vrSpringNow } from './springLook';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
@@ -108,6 +109,8 @@ export interface MountedCity {
   mouth: { arch: MouthArch; walls: THREE.BufferGeometry | null } | null;
   /** G4: Meshy 3D germs, sugar, and colonies sharing one WebGL program. */
   entityModels: QuestEntityModels | null;
+  /** The saliva springs as fountains (springLook.ts); null keeps the batch's rings. */
+  springs: QuestSprings | null;
   /**
    * G3.2: the street props (streetProps.ts), cab only; null until the prop files are decoded (the first
    * city can mount before they are: QuestStage.attachProps() adds them to it then).
@@ -486,6 +489,11 @@ export class QuestStage {
     const em = new QuestEntityModels(set, sunHex, sugarHex);
     this.entities.arcadeEntitiesGroup.add(em.group);
     city.entityModels = em;
+    const spring = vrSpringNow();
+    if (spring) {
+      city.springs = new QuestSprings(spring, city.cartridge, sunHex);
+      this.entities.arcadeEntitiesGroup.add(city.springs.group);
+    }
     return em;
   }
 
@@ -750,6 +758,7 @@ export class QuestStage {
       ridges,
       mouth: null,
       entityModels: null,
+      springs: null,
       cabCity: null,
       cabCitySettled: museumMode,
       dispose: () => {
@@ -761,6 +770,8 @@ export class QuestStage {
           fx.sucroseInst.visible = true;
           fx.siteInst.visible = true;
         }
+        city.springs?.dispose(this.entities);
+        city.springs = null;
         city.mouth?.arch.dispose();
         city.mouth?.walls?.dispose();
         city.mouth = null;
@@ -928,6 +939,7 @@ export class QuestStage {
       em.terrainY = ground;
       em.entities = this.entities;
       city.entityModels.update(em);
+      city.springs?.update(em);
     }
     // The cab's close-up looks, over the batch's own update (rings, domes, the near fade's scale).
     const cf = this.closeUpFrame;

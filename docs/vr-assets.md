@@ -200,6 +200,17 @@ Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centr
 | `vr_home_rescue.mlp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | 3,000 | 78,960 | `75cebc721dea4e551851bcdd4f68c47b6adb3577249fd9841f1259f02547a8b0` |
 | `vr_home_rescue.webp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | — | 68,746 | `1da56670cd5899cbf15ea63120d6da2ea2ebcae6bb01ce39add04e5e8c030917` |
 
+### The saliva springs (`src/quest/assets/vr/`, 2026-12-25)
+
+Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). `scripts/quest/monuments.py` (Blender) cuts the raw model (raw GLB SHA-256 `942f252ee356449edd2451c154f2f975cc94dd7c09505a972d5d2c42eff5670e`; kept with the Mac's Meshy work files, not yet archived on iDream) down, adds the water and bakes both onto one colour and one normal picture; `scripts/quest/convertProps.mjs` (`{ texture: true }`) packs them, the pictures with `cwebp -q 88 -m 6 -sharp_yuv`. Drawn by `springLook.ts`: outer radius 0.98, rim 0.35 over the street; the water's own zero is its level.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_spring.mlp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | 1,060 | 26,280 | `ac1a19ee972b770cb8a7e9ac17884d59a08c170e1905dd0663c20753058631d1` |
+| `vr_spring_water.mlp` | built in `monuments.py` | 468 | 10,216 | `e326c31bbd9284f0bd092a1936a85e0a6f0678c89b774ab6a519477779d6f09d` |
+| `vr_spring.webp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | — | 61,380 | `bf0b59cc00ab0bad7bfe05126df42afcd84d48998ca31bf8db7f93cac20a0690` |
+| `vr_spring_normal.webp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | — | 38,436 | `61f2f606ee0ab01cc2accf5893da4745703ee8358b3551c24213ecc4b62a1c31` |
+
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in `licenses/quest-props.md`.
 

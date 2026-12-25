@@ -69,7 +69,7 @@ function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number): TH
   return t;
 }
 
-async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
+export async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
   if (typeof createImageBitmap !== 'function') return null;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -77,7 +77,7 @@ async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Pr
   return makeTexture(bmp, srgb, maxAnisotropy);
 }
 
-async function fetchMlp(url: string): Promise<PropMesh> {
+export async function fetchMlp(url: string): Promise<PropMesh> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return decodeProp(await res.arrayBuffer());
@@ -417,7 +417,7 @@ function buildGeometryFromProp(mesh: PropMesh): THREE.BufferGeometry {
   return g;
 }
 
-function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<THREE.Color>, rimUniform: THREE.IUniform<number>, nearUniform: THREE.IUniform<THREE.Vector4>, fadeUniform: THREE.IUniform<THREE.Vector4>): THREE.ShaderMaterial {
+export function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<THREE.Color>, rimUniform: THREE.IUniform<number>, nearUniform: THREE.IUniform<THREE.Vector4>, fadeUniform: THREE.IUniform<THREE.Vector4>): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     name: ENTITY_MODEL_PROGRAM_KEY,
     vertexShader: ENTITY_VERT,
@@ -437,7 +437,7 @@ function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<
   return m;
 }
 
-function makeInst(
+export function makeInst(
   name: string,
   pair: VrEntityAssetPair,
   cap: number,

@@ -106,7 +106,8 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { loadVrEntityModels, vrEntityModelsNow, vrEntityModelsSettled, vrEntityModelsTextures } from './stage/germLook';
+import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
+import { loadVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
@@ -3485,10 +3486,10 @@ function startPrewarm(fresh = true): void {
     });
     return;
   }
-  if (!vrEntityModelsSettled()) {
-    // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+  if (!vrSpringSettled()) {
+    // G4: load Meshy 3D germ/sugar/colony models, then the springs, before prewarm so 0 shaders compile or textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+    void loadVrSpring(renderer.capabilities.getMaxAnisotropy()).then(() => {
       testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
@@ -6427,7 +6428,9 @@ if (TEST_HOOKS) {
           ? em.colonyMesh
           : em?.isActive && name === 'sucroseInst'
             ? em.sugarMesh
-            : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
+            : name === 'springInst' && stage.city?.springs?.isActive
+              ? stage.city.springs.basin
+              : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
       const out: { i: number; x: number; y: number; z: number; size: number; axis: number }[] = [];
       if (!inst?.isInstancedMesh || !inst.visible) return out;
       const m = new THREE.Matrix4();
@@ -6727,6 +6730,11 @@ if (TEST_HOOKS) {
       if (stage.city?.entityModels?.isActive && name === 'sucroseInst') {
         stage.city.entityModels.hideSugarOverride = on;
         stage.city.entityModels.sugarMesh.visible = !on;
+        return;
+      }
+      if (stage.city?.springs?.isActive && name === 'springInst') {
+        stage.city.springs.hidden = on;
+        stage.city.springs.group.visible = !on;
         return;
       }
       // G4.3: colony light columns and binnacle goal needle layer toggles (for on/off picture checks).
