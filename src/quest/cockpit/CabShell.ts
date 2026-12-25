@@ -336,7 +336,6 @@ export class CabShell {
     // for tests/queries, but take the redundant torus out of the scene: a hidden mesh is compiled too.
     this.collar.visible = false;
     this.collar.removeFromParent();
-    this.collar.geometry.dispose();
     if (models.brushHead) {
       if (models.brushHeadTexture) this.boomTexturesList.push(models.brushHeadTexture);
       const plain = this.head.geometry;

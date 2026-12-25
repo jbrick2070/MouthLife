@@ -31,10 +31,13 @@ import {
   type FinaleKind,
 } from './finaleDirector';
 import { FinalePlaques, type FinalePillId } from './FinalePlaques';
+import { loadHostPortraits } from './hostPortraits';
 import { PlaceSession } from '../places/PlaceSession';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
 import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
+import { arrivalOf, disposeRidePictures, loadRidePictures } from './ridePictures';
+import type { RideSky } from './rideSky';
 import { RideWorld } from './RideWorld';
 
 /** Far enough for the ride's sky and the water's horizon. */
@@ -66,6 +69,8 @@ export interface FinaleSessionDeps {
   onViewModeChange?: () => void;
   /** H1: shared rig borrower across Finale, Home, and prologue (optional so unit tests keep working). */
   place?: PlaceSession;
+  /** The painted sky of the city the player is in, for its flight (without it the flight draws its own). */
+  sky?: RideSky;
 }
 
 export interface FinaleBeginOptions {
@@ -300,26 +305,40 @@ export class FinaleSession {
       this.scene = scene;
       this.plaques = plaques;
       this.startDirector(this.kind);
+      // The painted hosts go onto the plaque's canvas only, so the flight need not wait for them.
+      if (this.kind !== 'none') {
+        void loadHostPortraits().then(
+          (portraits) => (this.plaques === plaques ? plaques.setPortraits(portraits) : portraits.dispose()),
+          (err: unknown) => console.warn('finale: the hosts keep their drawn faces', err),
+        );
+      }
 
       const cam = this.deps.renderer.xr.isPresenting ? this.deps.renderer.xr.getCamera() : this.previewCam;
       // The report after a rescue or a lost run stands before the same lit city, so its kit loads too.
       const hostId = this.worldIndex >= 0 ? FINALE_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
-      const build = (name: string) =>
-        acquireRideKit(name).then((kit) => {
-          if (gen !== this.gen) {
-            releaseRideKit(name);
-            return null;
-          }
-          try {
-            const ride = new RideWorld(name, kit);
-            ride.root.visible = false;
-            this.seat.add(ride.root);
-            return ride;
-          } catch (err) {
-            releaseRideKit(name);
-            throw err;
-          }
+      const build = async (name: string) => {
+        const loading = loadRidePictures(this.kind === 'none' ? null : arrivalOf(name));
+        const kit = await acquireRideKit(name).catch((err: unknown) => {
+          void loading.then(disposeRidePictures);
+          throw err;
         });
+        const pictures = await loading;
+        if (gen !== this.gen) {
+          disposeRidePictures(pictures);
+          releaseRideKit(name);
+          return null;
+        }
+        try {
+          const ride = new RideWorld(name, kit, pictures, this.deps.sky);
+          ride.root.visible = false;
+          this.seat.add(ride.root);
+          return ride;
+        } catch (err) {
+          disposeRidePictures(pictures);
+          releaseRideKit(name);
+          throw err;
+        }
+      };
       const ready = Promise.all([
         this.kind === 'ending'
           ? null

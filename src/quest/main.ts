@@ -166,6 +166,7 @@ import {
   SETTINGS_TABS,
   type VictoryViewModel,
 } from './panel/victoryModel';
+import { FINALE_HOST_IDS } from '../config/cityFinale';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWorld';
@@ -2128,6 +2129,7 @@ const finaleSession = new FinaleSession({
   onViewModeChange: () => {
     syncEndingControl();
   },
+  sky: { get id() { return cabSky.painted.id; }, cube: cabSky.painted.uniforms.uSky, small: skyMirrorUniforms.uQuestMirror },
 });
 const tableHandBar = new TableHandBar(renderer.capabilities.getMaxAnisotropy());
 rig.add(tableHandBar.mesh);
@@ -7496,7 +7498,10 @@ if (TEST_HOOKS) {
     },
     startFlightForTest(target: string) {
       held.forceScrub = false;
-      startFinaleFlightForTest(finaleSession, target);
+      // A flight follows a win in its own city, so that city's painted sky is up.
+      finaleSession.exit();
+      const own = FINALE_HOST_IDS[QUEST_CAMPAIGN_WORLD_IDS.indexOf(target)] ?? cabSky.painted.id;
+      void cabSky.painted.show(own).then(() => startFinaleFlightForTest(finaleSession, target));
     },
     jumpFlightTimeForTest(sec: number | null) {
       jumpFinaleFlightTimeForTest(finaleSession, sec);

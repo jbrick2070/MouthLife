@@ -9,9 +9,12 @@ import * as THREE from 'three';
 import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
+import { arrivalOf, disposeRidePictures, NO_PICTURES, type RidePictures } from './ridePictures';
+import { paintedNight, type PaintedNightLook, type RideSky } from './rideSky';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
 import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
 import { leadingTooth, type LeadPose } from './rideLead';
+import { gumGeometry, gumGrowth, hueBetween, RING_TEETH, ringGum, ringOpening, ringsLeft, ringTooth, toothGrowth } from './ridePortal';
 import { canalHalf, CITY_END_Z, CITY_START_Z, PEAK, QUAY_Y, RIDE_PLACES, rideIslets, ridePiers, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
@@ -19,14 +22,18 @@ import { CITY_FRAG, CITY_VERT, DOME_FRAG, DOME_VERT, GLOSS_FRAG, GLOSS_VERT, GRO
 import { SKY_DOME_ORDER } from '../stage/cabSky';
 
 const T = FINALE_TIMES;
-/** The lights reach this far ahead of the player. */
-const WAVE_LEAD_M = 30;
-/** Nearer than this a building shows its full model. */
+/** The city's lights run this far ahead of the player, in this many seconds: to the horizon while the ride sets off. */
+const WAVE_LEAD_M = 150;
+const WAVE_SEC = 5;
+/** Nearer than this a building shows its full model; from there to the next its middle copy, if it has one; then the light one. */
 const NEAR_M = 34;
+const MIDDLE_M = 60;
 const REPORT_NEAR_M = 24;
-/** The tooth's own light up close, where it is the one thing to look at. */
-const PEARL_GLOW = 0.42;
+/** The tooth's own light up close, where it is the one thing to look at: a little more than in the flight. Any brighter and its curves burn out. */
+const PEARL_GLOW = 0.1;
 const LAMP_STEP_M = 8;
+/** The station's floating lights keep this far from the ship's way. */
+const LIGHT_CLEAR_M = 6.5;
 /** The last of the city, and what floats on the first of the open water, is out of sight behind the player past this. */
 const CITY_GONE_Z = CITY_END_Z - 40;
 /** The balloons and boats on the open water stay until the rings of teeth. */
@@ -36,8 +43,6 @@ export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15 } as const;
 export { TOOTH } from './rideLead';
 export { PEAK } from './rideLayout';
-const RING_TEETH = 12;
-const RING_FIRST_Z = RING_FLIGHT.firstZ;
 const RING_COUNT = RING_FLIGHT.count;
 
 interface RideLook {
@@ -51,14 +56,16 @@ interface RideLook {
   auroraB: number;
   rim: number;
   bursts: readonly number[];
+  /** The crystals' hues, from a mountain's foot to its summit (0 to 1 round the colour circle, and on past 1). */
+  crystal: readonly [foot: number, summit: number];
 }
 const LOOKS: Readonly<Record<string, RideLook>> = {
-  toronto: { sign: 'maple_leaf', low: 0x5b3a86, mid: 0x1d2766, high: 0x060a24, auroraA: 0x2ff3c4, auroraB: 0x9a5bff, rim: 0x7fd0ff, bursts: [0xff4d4d, 0xffc94d, 0x5ee7ff, 0xff7ad9, 0xffffff, 0x8dff8a] },
-  new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a] },
-  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c] },
-  accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff] },
-  orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9] },
-  grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff] },
+  toronto: { sign: 'maple_leaf', low: 0x5b3a86, mid: 0x1d2766, high: 0x060a24, auroraA: 0x2ff3c4, auroraB: 0x9a5bff, rim: 0x7fd0ff, bursts: [0xff4d4d, 0xffc94d, 0x5ee7ff, 0xff7ad9, 0xffffff, 0x8dff8a], crystal: [0.65, 0.5] },
+  new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a], crystal: [0.75, 1.12] },
+  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c], crystal: [0.68, 0.92] },
+  accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff], crystal: [0.98, 1.12] },
+  orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9], crystal: [0.74, 0.45] },
+  grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff], crystal: [0.55, 1.13] },
 };
 /** The order the campaign flies them in: each ride arrives under the next city's sky. */
 const CITY_ORDER = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'];
@@ -68,6 +75,12 @@ export function nextLookKey(city: string): string {
   const idx = CITY_ORDER.indexOf(city);
   return idx >= 0 ? CITY_ORDER[(idx + 1) % CITY_ORDER.length] : city;
 }
+
+/** The far wall the next city is painted on, in metres. The station is seen up in the sky instead of on the water. */
+const ARRIVAL_WALL = { wide: 940, tall: 336, foot: 0 } as const;
+const ARRIVAL_IN_THE_SKY = { wide: 780, tall: 279, foot: 44 } as const;
+/** The tunnel's swirl starts to open this long before the last ring, and takes this long. */
+const IRIS = { before: 2.9, sec: 2.7 } as const;
 
 /** When and where each firework opens: beside and above the route, a little ahead of the player. */
 export const BURSTS: readonly { t: number; x: number; y: number; z: number; size: number }[] = [
@@ -80,6 +93,13 @@ const SHOW_FROM_SEC = 5.6;
 const SHOW_LOOP_SEC = 11.4;
 /** The hug is close and its tooth already near white: the bursts light its sea and sky this much, to stay under the whiteness limits. */
 const HUG_FLASH = 0.3;
+
+/** One model's copies: in full, for the middle distance (not every model has one), and light. */
+interface Copies {
+  near: THREE.BufferGeometry;
+  mid: THREE.BufferGeometry | null;
+  far: THREE.BufferGeometry;
+}
 
 function propGeometry(mesh: PropMesh, place: RidePlace | null): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -183,18 +203,29 @@ function quayGeometry(hasTour: boolean, piers: readonly { x: number; z: number; 
   return g;
 }
 
-/** A six-sided crystal, one metre tall and wide, with a pointed tip and flat faces. */
+/** A six-sided crystal, a metre high and wide. Its sides take the four painted faces in turn (rideKit.ts loadCrystalFaces). */
 function crystalGeometry(): THREE.BufferGeometry {
   const pos: number[] = [];
+  const uv: number[] = [];
   const at = (k: number, y: number, r: number) => [Math.cos((k * Math.PI) / 3) * r, y, Math.sin((k * Math.PI) / 3) * r];
   for (let k = 0; k < 6; k++) {
     const [a, b, c, d] = [at(k, 0, 0.5), at(k + 1, 0, 0.5), at(k + 1, 0.8, 0.46), at(k, 0.8, 0.46)];
     pos.push(...a, ...c, ...b, ...a, ...d, ...c, ...d, 0.04, 1, 0.02, ...c);
+    const u = (k % 4) / 4;
+    uv.push(u, 0, u + 0.25, 0.8, u + 0.25, 0, u, 0, u, 0.8, u + 0.25, 0.8, u, 0.8, u + 0.125, 1, u + 0.25, 0.8);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+/** What crystals without their picture wear: one even grey of about its brightness. */
+function plainFaces(): THREE.Texture {
+  const grey = new THREE.DataTexture(new Uint8Array([128, 130, 134, 255]), 1, 1);
+  grey.colorSpace = THREE.SRGBColorSpace;
+  grey.needsUpdate = true;
+  return grey;
 }
 
 export class RideWorld {
@@ -210,8 +241,12 @@ export class RideWorld {
   private readonly quay: THREE.Mesh;
   private readonly water: THREE.Mesh;
   private readonly shore: THREE.Object3D[];
-  private readonly places: { place: RidePlace; nearId: number; farId: number; near: boolean; shown: boolean; reach: number }[] = [];
+  private readonly places: { place: RidePlace; nearId: number; midId: number; farId: number; nowId: number; shown: boolean; reach: number }[] = [];
   private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
+  /** The city's painted sky, how this flight shows it, and the haze of the sky the flight draws itself. */
+  private readonly sky: RideSky | null;
+  private readonly painted: PaintedNightLook | null;
+  private readonly drawnHaze: THREE.Color;
   private readonly sparks: THREE.Mesh;
   /** The light each firework throws on the city and the sea: its own colour. */
   private readonly burstColours: readonly number[];
@@ -232,9 +267,11 @@ export class RideWorld {
   /** Crystal islets standing in the open water before the mountain rises, where the sea has room for them. */
   private readonly islets: THREE.InstancedMesh | null;
   private readonly rings: THREE.InstancedMesh;
+  private readonly gums: THREE.InstancedMesh;
   private readonly picture: THREE.Texture;
   private readonly pictureBitmap: ImageBitmap;
   private readonly ownsPicture: boolean;
+  private readonly pictures: RidePictures;
   private readonly rise = { value: 0 };
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -248,7 +285,9 @@ export class RideWorld {
   private lastRingsOpen = -1;
   private lastRingsClock = -1;
 
-  constructor(city: string, kit: RideKit & { texture?: THREE.Texture }) {
+  /** Owns `pictures` from here on. `sky` belongs to the street: it is only read, and only while it is this city's. */
+  constructor(private readonly cityId: string, kit: RideKit & { texture?: THREE.Texture }, pictures: RidePictures = NO_PICTURES, sky: RideSky | null = null) {
+    const city = cityId;
     const look = LOOKS[city];
     const basePlaces = RIDE_PLACES[city];
     if (!look || !basePlaces) throw new Error(`ride: ${city} has no ride yet`);
@@ -265,8 +304,17 @@ export class RideWorld {
       uFlash: { value: new THREE.Color(0) }, uFlashFrom: { value: new THREE.Vector3(0, 40, -120) },
       uSkyLow: color(look.low, 0.62), uSkyMid: color(look.mid, 0.6), uSkyHigh: color(look.high, 0.8),
       uAuroraA: color(look.auroraA, 0.75), uAuroraB: color(look.auroraB, 0.75), uAurora: { value: 0.75 },
-      uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uLampStep: { value: LAMP_STEP_M },
+      uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uIris: { value: -1 }, uLampStep: { value: LAMP_STEP_M },
     };
+    const wall = arrivalOf(city) === 'orbit_aurora' ? ARRIVAL_IN_THE_SKY : ARRIVAL_WALL;
+    Object.assign(this.shared, { uAhead: { value: pictures.arrival }, uArrive: { value: 0 }, uAheadWall: { value: new THREE.Vector3(wall.wide, wall.tall, wall.foot) } });
+    this.painted = paintedNight(city);
+    this.sky = this.painted && sky;
+    this.drawnHaze = (this.shared.uHaze.value as THREE.Color).clone();
+    Object.assign(this.shared, {
+      uPaintedSky: this.sky?.cube ?? { value: null }, uPaintedSmall: this.sky?.small ?? { value: null }, uPaintedOn: { value: 0 },
+      uPaintedTurn: { value: this.painted?.turn ?? new THREE.Matrix3() }, uPaintedLight: { value: this.painted?.light ?? 1 },
+    });
     const shader = (name: string, vertexShader: string, fragmentShader: string, extra: THREE.ShaderMaterialParameters = {}, own: Record<string, THREE.IUniform> = {}) => {
       const used = `${vertexShader}${fragmentShader}`;
       const uniforms = Object.fromEntries(Object.entries({ ...this.shared, ...own }).filter(([k]) => used.includes(k)));
@@ -308,22 +356,23 @@ export class RideWorld {
       this.looks.push({ key, from: (this.shared[key].value as THREE.Color).clone(), to: color(hex, k).value });
     }
     const placeKey = (place: RidePlace) => (place.open ? `${place.model}:open:${place.open}/${place.size}` : place.model);
-    const geos = new Map<string, { near: THREE.BufferGeometry; far: THREE.BufferGeometry }>();
+    const geos = new Map<string, Copies>();
     for (const place of places) {
       const key = placeKey(place);
       if (geos.has(key)) continue;
       const model = part(place.model);
-      geos.set(key, { near: propGeometry(model.near, place), far: propGeometry(model.far, place) });
+      geos.set(key, { near: propGeometry(model.near, place), mid: model.mid ? propGeometry(model.mid, place) : null, far: propGeometry(model.far, place) });
     }
-    const sum = (pick: (g: { near: THREE.BufferGeometry; far: THREE.BufferGeometry }) => number) => [...geos.values()].reduce((n, g) => n + pick(g), 0);
-    const count = (g: THREE.BufferGeometry) => g.getAttribute('position').count;
-    const tris = (g: THREE.BufferGeometry) => g.getIndex()!.count;
-    this.city = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.near) + count(g.far)), sum((g) => tris(g.near) + tris(g.far)), shader('city', CITY_VERT, CITY_FRAG, {}, pictureUniform)), 'city', 0);
+    const sum = (pick: (g: Copies) => number) => [...geos.values()].reduce((n, g) => n + pick(g), 0);
+    const count = (g: THREE.BufferGeometry | null) => g?.getAttribute('position').count ?? 0;
+    const tris = (g: THREE.BufferGeometry | null) => g?.getIndex()!.count ?? 0;
+    this.city = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.near) + count(g.mid) + count(g.far)), sum((g) => tris(g.near) + tris(g.mid) + tris(g.far)), shader('city', CITY_VERT, CITY_FRAG, {}, pictureUniform)), 'city', 0);
     this.mirror = add(new THREE.BatchedMesh(places.length, sum((g) => count(g.far)), sum((g) => tris(g.far)), shader('mirror', CITY_VERT, CITY_FRAG, { defines: { MIRROR: '' } }, pictureUniform)), 'mirror', -5);
     this.mirror.scale.y = -1;
-    const ids = new Map([...geos].map(([name, g]) => [name, { near: this.city.addGeometry(g.near), far: this.city.addGeometry(g.far), mirror: this.mirror.addGeometry(g.far) }]));
+    const ids = new Map([...geos].map(([name, g]) => [name, { near: this.city.addGeometry(g.near), mid: g.mid && this.city.addGeometry(g.mid), far: this.city.addGeometry(g.far), mirror: this.mirror.addGeometry(g.far) }]));
     for (const g of geos.values()) {
       g.near.dispose();
+      g.mid?.dispose();
       g.far.dispose();
     }
     for (const place of places) {
@@ -331,7 +380,7 @@ export class RideWorld {
       this.setPlace(place, 0);
       this.city.setMatrixAt(this.city.addInstance(id.far), this.m);
       this.mirror.setMatrixAt(this.mirror.addInstance(id.mirror), this.m);
-      this.places.push({ place, nearId: id.near, farId: id.far, near: false, shown: true, reach: place.size * 0.5 });
+      this.places.push({ place, nearId: id.near, midId: id.mid ?? id.far, farId: id.far, nowId: id.far, shown: true, reach: place.size * 0.5 });
     }
 
     this.quay = add(new THREE.Mesh(quayGeometry(this.hasTour, piers), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
@@ -344,7 +393,7 @@ export class RideWorld {
 
     /** `polish` is how white the studio window shines in it. */
     const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, polish = 0.65, extra: THREE.ShaderMaterialParameters = {}) =>
-      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uPolish: { value: polish }, uRise: riseBy });
+      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uPolish: { value: polish }, uPearl: { value: 0 }, uRise: riseBy });
     const still = { value: 1 };
 
     // The city's sign: a wreath of its own emblem that the player flies through.
@@ -353,23 +402,32 @@ export class RideWorld {
       m.uniforms.uPicture = pictureUniform.uPicture;
       return m;
     };
+    this.pictures = { ...pictures, faces: pictures.faces ?? plainFaces() };
     this.loose = looseOf(look.sign);
     this.signPass = this.path.timeAtZ(SIGN.z);
     this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.2, 0.3), SIGN.count + this.loose.count), 'sign', 0);
+    // White: the teeth of the rings have colours, and the three share one program.
+    this.sign.setColorAt(0, _tint.set(0xffffff));
     this.sign.geometry.computeBoundingBox();
     this.emblemMiddle = this.sign.geometry.boundingBox!.max.y / 2;
     this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);
+    this.tooth.setColorAt(0, _tint.set(0xffffff));
     this.tooth.setMatrixAt(0, this.toothMatrix.identity());
     this.tooth.instanceMatrix.needsUpdate = true;
     this.toothGlow = (this.tooth.material as THREE.ShaderMaterial).uniforms.uGlow as { value: number };
 
     const grown = (name: string, riseBy: THREE.IUniform, list: ReturnType<RideWorld['crystals']>) => {
-      const mesh = new THREE.InstancedMesh(crystalGeometry(), gloss(name, 1, 0, riseBy), list.length);
+      const m = gloss(name, 1, 0, riseBy, 0, { defines: { TEXTURED: '' } });
+      m.uniforms.uPicture = { value: this.pictures.faces };
+      const mesh = new THREE.InstancedMesh(crystalGeometry(), m, list.length);
       const tint = new THREE.Color();
+      const [foot, summit] = look.crystal;
       list.forEach((c, i) => {
         this.e.set(c.leanX, c.turn, c.leanZ);
         mesh.setMatrixAt(i, this.m.compose(this.p.set(c.x, c.y, c.z), this.q.setFromEuler(this.e), this.s.set(c.wide, c.tall, c.wide)));
-        mesh.setColorAt(i, tint.setHSL(0.52 + 0.24 * c.shade, 0.75, 0.42 + 0.2 * c.high));
+        // Up the slope the colour runs from one to the other, each crystal a little off its neighbours.
+        const up = Math.min(1, Math.max(0, c.high + (c.shade - 0.5) * 0.34));
+        mesh.setColorAt(i, tint.setHSL((foot + (summit - foot) * smooth01(up)) % 1, 0.8, 0.36 + 0.16 * c.high));
       });
       return add(mesh, name, 0);
     };
@@ -377,9 +435,23 @@ export class RideWorld {
     const islets = rideIslets(city);
     this.islets = islets.length ? grown('islets', still, islets.flatMap((i) => this.crystals(i, 2.4))) : null;
 
-    this.rings = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').far, null), gloss('rings', 0, 0.1, still), RING_COUNT * RING_TEETH), 'rings', 0);
+    const tooth = part('tooth_hero');
+    this.rings = add(new THREE.InstancedMesh(propGeometry(tooth.mid ?? tooth.far, null), textured('rings', 0.14, 0.16), RING_COUNT * RING_TEETH), 'rings', 0);
+    (this.rings.material as THREE.ShaderMaterial).uniforms.uPearl.value = 1;
+    this.gums = add(new THREE.InstancedMesh(gumGeometry(), gloss('gums', 1, 0.06, still), RING_COUNT), 'gums', 0);
     const tint = new THREE.Color();
-    for (let i = 0; i < this.rings.count; i++) this.rings.setColorAt(i, tint.setHSL((Math.floor(i / RING_TEETH) * 0.083 + 0.5) % 1, 0.45, 0.82));
+    const hue = (hex: number) => tint.set(hex).getHSL(_hsl).h;
+    for (let k = 0; k < RING_COUNT; k++) {
+      // The two colours of the northern lights take turns, from this city's to the next one's. The Grand
+      // Ending's rings go through all five cities.
+      const key = k % 2 ? 'auroraB' : 'auroraA';
+      const visited = LOOKS[CITY_ORDER[Math.floor((k * CITY_ORDER.length) / RING_COUNT)]];
+      const h = city === 'grand' ? hue(visited[key]) : hueBetween(hue(look[key]), hue(next[key]), k / (RING_COUNT - 1));
+      const slot = RING_COUNT - 1 - k;
+      this.gums.setColorAt(slot, tint.setHSL(h, 0.88, 0.36));
+      tint.setHSL(h, 0.75, 0.5);
+      for (let i = 0; i < RING_TEETH; i++) this.rings.setColorAt(slot * RING_TEETH + i, tint);
+    }
     this.step(this.path.start, 0);
   }
 
@@ -419,6 +491,16 @@ export class RideWorld {
     }
     this.e.set(0, turn, lean);
     this.m.compose(this.p.set(place.x, y, place.z), this.q.setFromEuler(this.e), this.s.setScalar(place.size));
+  }
+
+  /** Whether a spot lies nearer than `metres` to the way the ship flies. */
+  private nearRoute(x: number, y: number, z: number, metres: number): boolean {
+    const at: RidePose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0 };
+    for (let t = this.path.start; t <= this.path.duration; t += 0.1) {
+      this.path.at(t, at);
+      if (Math.hypot(at.x - x, at.y - y, at.z - z) < metres) return true;
+    }
+    return false;
   }
 
   private sparkGeometry(space: boolean, hasTour: boolean, piers: readonly { x: number; z: number; half: number }[]): THREE.InstancedBufferGeometry {
@@ -462,12 +544,15 @@ export class RideWorld {
         }
       }
     }
-    // Little lanterns drift on the open water past the city, or fireflies of light out in space.
+    // Little lanterns drift on the open water past the city, or fireflies of light out in space (there they
+    // hang at every height, so the ones in the ship's way are left out: up close one is a big white ball).
     for (let i = 0; i < 260; i++) {
       const x = (finaleHash(i, 11) - 0.5) * 130;
       const z = CITY_END_Z - 6 - finaleHash(i, 12) * 90;
+      const y = finaleHash(i, 13) * 60 - 12;
+      if (space && this.nearRoute(x, y, z, LIGHT_CLEAR_M)) continue;
       for (const up of space ? [1] : [1, -1]) {
-        from.push(x, space ? finaleHash(i, 13) * 60 - 12 : up * 0.35, z);
+        from.push(x, space ? y : up * 0.35, z);
         go.push(0, 0, 0);
         life.push(0, 0, (up > 0 ? 1.15 : 0.9) * (0.8 + 0.5 * finaleHash(i, 14)), finaleHash(i, 15));
         put(a, i % 4 ? 0xffa648 : this.look.auroraA, up > 0 ? 0.9 : 0.35);
@@ -512,11 +597,8 @@ export class RideWorld {
     const pose = this.path.at(eyeT, this.pose);
     u.uT.value = burstT;
     u.uTime.value = clock;
-    u.uWave.value = this.hasTour
-      ? pose.z - WAVE_LEAD_M * smooth01((t - VR_TOUR_START) / 2.2) + 8 * (1 - smooth01((t - VR_TOUR_START) / 2.2))
-      : t < 1.2
-        ? 20
-        : pose.z - WAVE_LEAD_M * smooth01((t - 1.2) / 2.2) + 14 * (1 - smooth01((t - 1.2) / 2.2));
+    const wave = smooth01((t - (this.hasTour ? VR_TOUR_START : 1.2)) / WAVE_SEC);
+    u.uWave.value = !this.hasTour && t < 1.2 ? 20 : pose.z - WAVE_LEAD_M * wave + (this.hasTour ? 8 : 14) * (1 - wave);
     (u.uEye.value as THREE.Vector3).set(pose.x, pose.y, pose.z);
     this.dome.position.set(pose.x, 0, pose.z);
 
@@ -532,10 +614,12 @@ export class RideWorld {
       for (let i = 0; i < this.places.length; i++) {
         const own = this.places[i];
         const { place } = own;
-        const near = Math.hypot(place.x - pose.x, place.z - pose.z) - own.reach < (place.size < 3 ? 16 : this.nearM) && place.z < pose.z + 6 + own.reach;
-        if (near !== own.near) {
-          own.near = near;
-          this.city.setGeometryIdAt(i, near ? own.nearId : own.farId);
+        const away = Math.hypot(place.x - pose.x, place.z - pose.z) - own.reach;
+        const near = away < (place.size < 3 ? 16 : this.nearM) && place.z < pose.z + 6 + own.reach;
+        const id = near ? own.nearId : away < MIDDLE_M ? own.midId : own.farId;
+        if (id !== own.nowId) {
+          own.nowId = id;
+          this.city.setGeometryIdAt(i, id);
         }
         const shown = place.z < pose.z + 14 + own.reach;
         if (shown && place.idle) {
@@ -598,34 +682,63 @@ export class RideWorld {
     this.mountain.visible = this.rise.value > 0 && t < RING_FLIGHT.start + 1.5;
 
     const open = smooth01((t - (T.portalOpen - 1)) / 1.8);
-    this.rings.visible = open > 0;
+    const left = ringsLeft(pose.z);
+    this.rings.visible = this.gums.visible = open > 0 && left > 0;
+    this.rings.count = left * RING_TEETH;
+    this.gums.count = left;
     if (this.rings.visible && (!this.ringsBuilt || open !== this.lastRingsOpen || clock !== this.lastRingsClock)) {
       this.ringsBuilt = true;
       this.lastRingsOpen = open;
       this.lastRingsClock = clock;
       for (let k = 0; k < RING_COUNT; k++) {
-        const z = RING_FIRST_Z - k * RING_FLIGHT.spacing;
+        const z = RING_FLIGHT.firstZ - k * RING_FLIGHT.spacing;
         const at = this.ringMiddle(z);
-        const grow = smooth01((open * (RING_COUNT + 4) - k) / 4);
+        const opening = ringOpening(open, k);
         const spin = clock * (k % 2 ? -0.35 : 0.35) + k * 0.4;
-        for (let i = 0; i < RING_TEETH; i++) {
-          const a = (i / RING_TEETH) * Math.PI * 2 + spin;
-          const r = RING_FLIGHT.radius * (1.5 - 0.5 * grow);
-          this.e.set(0, 0, a + Math.PI / 2);
-          this.rings.setMatrixAt(k * RING_TEETH + i, this.m.compose(this.p.set(at.x + Math.cos(a) * r, at.y + Math.sin(a) * r, z), this.q.setFromEuler(this.e), this.s.setScalar(2.5 * grow)));
-        }
+        const slot = RING_COUNT - 1 - k;
+        this.gums.setMatrixAt(slot, ringGum(this.m, at.x, at.y, z, spin, gumGrowth(opening)));
+        for (let i = 0; i < RING_TEETH; i++) this.rings.setMatrixAt(slot * RING_TEETH + i, ringTooth(this.m, i, at.x, at.y, z, spin, toothGrowth(opening, i)));
       }
       this.rings.instanceMatrix.needsUpdate = true;
+      this.gums.instanceMatrix.needsUpdate = true;
     }
-    u.uTunnel.value = still ? 0 : smooth01((t - (RING_FLIGHT.start - 0.5)) / 1.5) * (1 - smooth01((t - RING_FLIGHT.end) / 1.5));
+    // The swirl comes up all round, then opens from its middle, so that what lies ahead is seen through the last rings.
+    const iris = smooth01((t - (RING_FLIGHT.end - IRIS.before)) / IRIS.sec);
+    const tunnel = still || iris >= 1 ? 0 : smooth01((t - (RING_FLIGHT.start - 0.5)) / 1.5);
+    u.uTunnel.value = tunnel;
+    u.uIris.value = iris * 3.6 - 0.3;
+    if (!this.look.space) this.water.visible = tunnel < 1 || iris > 0;
+    // Behind the swirl one city's sky goes and the next one stands there.
+    const beyond = still ? 0 : smooth01(t - RING_FLIGHT.start - 1);
+    u.uArrive.value = this.pictures.arrival ? beyond : 0;
 
     const arrive = still ? 0 : smooth01((t - RING_FLIGHT.start - 1) / 3);
-    for (const look of this.looks) (u[look.key].value as THREE.Color).copy(look.from).lerp(look.to, arrive);
+    for (const look of this.looks) {
+      const now = u[look.key].value as THREE.Color;
+      if (look.key.startsWith('uSky') || arrive <= 0 || arrive >= 1) now.copy(look.from).lerp(look.to, arrive);
+      else {
+        // The two lights of the swirl go round the colour circle as the rings' gums do, never through olive.
+        look.from.getHSL(_hsl);
+        look.to.getHSL(_hslTo);
+        now.setHSL(hueBetween(_hsl.h, _hslTo.h, arrive), _hsl.s + (_hslTo.s - _hsl.s) * arrive, _hsl.l + (_hslTo.l - _hsl.l) * arrive);
+      }
+    }
+    // The station's flight keeps its painted sky: it ends on the Earth.
+    const painted = this.paintedIsUp() ? (this.look.space ? 1 : 1 - beyond) : 0;
+    u.uPaintedOn.value = painted;
+    const haze = (u.uHaze.value as THREE.Color).copy(this.drawnHaze);
+    if (this.painted) haze.lerp(this.painted.haze, painted);
 
     // The player stays put; the world comes to them.
     this.e.set(0, pose.yaw, 0);
     this.m.compose(this.p.set(pose.x, pose.y, pose.z), this.q.setFromEuler(this.e), this.s.setScalar(1)).invert();
     this.m.decompose(this.root.position, this.root.quaternion, this.root.scale);
+  }
+
+  /** Whether this city's painted sky is there to be shown: never another place's, and never half of it. */
+  private paintedIsUp(): boolean {
+    const sky = this.sky;
+    return sky !== null && sky.id === this.cityId && sky.cube.value !== null && sky.small.value !== null;
   }
 
   /** A firework lights the walls, sea and sky round it, then fades. They open slower than two a second. */
@@ -752,6 +865,7 @@ export class RideWorld {
       (mesh.material as THREE.Material).dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose();
     });
+    disposeRidePictures(this.pictures);
     if (this.ownsPicture) {
       this.picture.dispose();
       this.pictureBitmap.close?.();
@@ -761,3 +875,5 @@ export class RideWorld {
 }
 
 const _tint = new THREE.Color();
+const _hsl = { h: 0, s: 0, l: 0 };
+const _hslTo = { h: 0, s: 0, l: 0 };

@@ -11,10 +11,12 @@
 //                   from the full model's surface beside each corner: walls come out flat, balloons round;
 //   <name>_mid_far  a second light copy for the middle distance, for the models in MIDDLE, whose far copy
 //                   lost too much. It is thinned here from the full model, along the picture's own seams.
+//                   The tooth's (CROWN) is its crown alone, for the portal, where the gum hides the rest.
 //
 // Nothing else in a kit changes, and running it again changes nothing. meshoptimizer comes with another
 // package; only this script uses it, never the game.
 
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
@@ -31,8 +33,21 @@ export const MIDDLE = {
   tk_neon_a: 0, tk_pagoda: 0, tk_clock: 0,
   ac_gate: 0, ac_palm: 0, ac_lighthouse: 0, ac_miswak: 0,
   au_wing: 0, au_module: 0, au_cupola: 0,
-  // The rings of teeth are flown through: rounder than the far copy, lighter than the giant tooth.
-  tooth_hero: 700,
+};
+/**
+ * The teeth of the flights' portal, 144 of them. The gum hides each one's roots, so its middle copy is the crown
+ * alone: rounder than the whole far copy with as many triangles. A crown is a dome, so it lies on the picture as
+ * one round piece without a seam, in the white of its own tile; paintTooth.mjs paints its shade there.
+ */
+export const CROWN = {
+  model: 'tooth_hero',
+  tris: 300,
+  /** The share of the tooth's height that is cut away. The gum covers 0.40 of it all round. */
+  from: 0.34,
+  /** The point inside the crown that every part of it is seen from. */
+  heart: [0, 0.62, 0],
+  /** Where it lies in the tooth's tile, in pixels of 512, and how far round from its top it reaches (radians). */
+  disc: { x: 88, y: 160, radius: 84, round: 2.45 },
 };
 /** Above this height a middle copy keeps every triangle: the thinning would take the rings off the pagoda's top (pagoda_top.py). */
 const KEEP_ABOVE = { tk_pagoda: 0.735 };
@@ -184,7 +199,7 @@ function readSurface(cells, at, facing) {
 }
 
 /** `mesh` with new light directions and no corner stored twice: its triangles and picture places stay as they are. */
-export function relight(mesh, cells) {
+export function relight(mesh, cells, smoothDeg = SMOOTH_DEG) {
   const tris = mesh.index.length / 3;
   const faces = Array.from({ length: tris }, (_, t) => faceOf(mesh, t));
   const spotKey = (v) => `${mesh.spot[v * 3]},${mesh.spot[v * 3 + 1]},${mesh.spot[v * 3 + 2]}`;
@@ -195,7 +210,7 @@ export function relight(mesh, cells) {
     if (list) list.push(i);
     else round.set(key, [i]);
   }
-  const smooth = cosOf(SMOOTH_DEG);
+  const smooth = cosOf(smoothDeg);
   const dirs = new Array(mesh.index.length);
   for (const corners of round.values()) {
     // Faces round one spot that lean little from each other are one surface; a wall and its roof are two.
@@ -263,6 +278,43 @@ export function thin(full, tris, maxError = 0.08, keepAbove = Infinity) {
   return { ...full, index: Uint32Array.from([...index, ...whole], (v) => pick[v]) };
 }
 
+/** Where a point of the tooth lies on the crown's round piece, from the piece's middle, in shares of its radius: over 1 is below the crown. */
+export function crownSpot(x, y, z) {
+  const [dx, dy, dz] = [x - CROWN.heart[0], y - CROWN.heart[1], z - CROWN.heart[2]];
+  const out = Math.atan2(Math.hypot(dx, dz), dy) / CROWN.disc.round / (Math.hypot(dx, dz) || 1);
+  return [dx * out, dz * out];
+}
+
+/** The left upper corner of a model's own tile in the picture, in pixels. */
+export function tileOf(mesh) {
+  let [u, v] = [65535, 65535];
+  for (let i = 0; i < mesh.n; i++) {
+    u = Math.min(u, mesh.uv[i * 2]);
+    v = Math.min(v, mesh.uv[i * 2 + 1]);
+  }
+  return [u, v].map((x) => Math.floor((x / 65535) * 4) * 512);
+}
+
+/** The full tooth's crown, open below, with its places on the round piece. */
+export function crownOf(full) {
+  const [tx, ty] = tileOf(full);
+  const uv = new Uint16Array(full.n * 2);
+  for (let v = 0; v < full.n; v++) {
+    const spot = crownSpot(full.pos[v * 3], full.pos[v * 3 + 1], full.pos[v * 3 + 2]);
+    const reach = Math.max(1, Math.hypot(...spot));
+    spot.forEach((x, k) => {
+      const px = [tx + CROWN.disc.x, ty + CROWN.disc.y][k] + (x / reach) * CROWN.disc.radius;
+      uv[v * 2 + k] = Math.round((px / 2048) * 65535);
+    });
+  }
+  const index = [];
+  for (let t = 0; t < full.index.length; t += 3) {
+    const corners = full.index.subarray(t, t + 3);
+    if (corners.some((v) => full.pos[v * 3 + 1] > CROWN.from)) index.push(...corners);
+  }
+  return { ...full, uv, index: Uint32Array.from(index) };
+}
+
 /** A kit (the .mlk file's bytes) with its light copies put right. */
 export async function fixFarCopies(kit) {
   await MeshoptSimplifier.ready;
@@ -278,14 +330,21 @@ export async function fixFarCopies(kit) {
     const farMesh = readMesh(far, `${name}${FAR}`);
     out.push({ name, data }, { name: `${name}${FAR}`, data: relight(farMesh, cells) });
     if (name in MIDDLE) out.push({ name: `${name}${MID}`, data: relight(thin(full, MIDDLE[name] || farMesh.index.length / 3, undefined, KEEP_ABOVE[name]), cells) });
+    if (name === CROWN.model) out.push({ name: `${name}${MID}`, data: relight(thin(crownOf(full), CROWN.tris, 0.2), cells, 180) });
   }
   return packKit(out);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dir = join(import.meta.dirname, '../../src/quest/assets/ride');
-  const kits = process.argv.slice(2);
-  for (const file of kits.length ? kits : ['accra', 'grand', 'new_orleans', 'orbit_aurora', 'tokyo', 'toronto'].map((c) => join(dir, `${c}.mlk`))) {
+  const named = process.argv.slice(2);
+  const kits = named.length ? named : ['accra', 'grand', 'new_orleans', 'orbit_aurora', 'tokyo', 'toronto'].map((c) => join(dir, `${c}.mlk`));
+  for (const file of kits) {
+    if (kits.length > 1) {
+      // A process each: what the thinning library did before moves its next answer by a few triangles.
+      execFileSync(process.execPath, [fileURLToPath(import.meta.url), file], { stdio: 'inherit' });
+      continue;
+    }
     const kit = await fixFarCopies(readFileSync(file));
     writeFileSync(file, kit);
     console.log(`${basename(file)} ${kit.length} B sha256 ${createHash('sha256').update(kit).digest('hex')}`);

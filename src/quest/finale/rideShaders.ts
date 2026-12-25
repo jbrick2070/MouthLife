@@ -29,7 +29,27 @@ const SKY = /* glsl */ `
   uniform vec3 uAuroraB;
   uniform float uAurora;
   uniform vec3 uFlash;
-  vec3 skyAt(vec3 d, float stars) {
+  // The city's painted sky (rideSky.ts): how much of it is up, and how it is turned and dimmed.
+  uniform float uPaintedOn;
+  uniform float uPaintedLight;
+  uniform mat3 uPaintedTurn;
+  vec3 paintedWay(vec3 d) {
+    vec3 q = uPaintedTurn * d;
+    #ifndef SPACE
+      // Below the horizon the pictures show dark ground. Here is water, which mirrors what is above.
+      q.y = max(abs(q.y), 0.015);
+    #endif
+    return q;
+  }
+  vec3 starsAt(vec3 d) {
+    vec3 g = d * 190.0;
+    vec3 cell = floor(g);
+    float on = step(0.9955, hash1(cell));
+    float far = length(fract(g) - 0.5);
+    float tw = 0.65 + 0.35 * sin(uTime * 1.6 + hash1(cell + 3.0) * 40.0);
+    return mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.86, 1.0), hash1(cell + 5.0)) * on * (1.0 - smoothstep(0.1, 0.42, far)) * tw * smoothstep(0.03, 0.25, abs(d.y)) * 1.5;
+  }
+  vec3 skyAt(vec3 d) {
     float h = abs(d.y);
     vec3 col = mix(uSkyLow, uSkyMid, smoothstep(0.0, 0.16, h));
     col = mix(col, uSkyHigh, smoothstep(0.12, 0.62, h));
@@ -44,16 +64,17 @@ const SKY = /* glsl */ `
       float band = smoothstep(foot - 0.05, foot + 0.04, h) * (1.0 - smoothstep(foot + 0.08, foot + 0.5, h));
       col += mix(uAuroraA, uAuroraB, smoothstep(foot, foot + 0.35, h)) * ribbon * rays * band * uAurora;
     }
-    if (stars > 0.0) {
-      vec3 g = d * 190.0;
-      vec3 cell = floor(g);
-      float on = step(0.9955, hash1(cell));
-      float far = length(fract(g) - 0.5);
-      float tw = 0.65 + 0.35 * sin(uTime * 1.6 + hash1(cell + 3.0) * 40.0);
-      col += mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.86, 1.0), hash1(cell + 5.0)) * on * (1.0 - smoothstep(0.1, 0.42, far)) * tw * smoothstep(0.03, 0.25, h) * stars * 1.5;
-    }
     return col;
   }
+`;
+
+/** The swirl between two cities: how much of it is there `out1` radians away from straight ahead. */
+const TUNNEL = /* glsl */ `
+  uniform float uTunnel;
+  // How far its middle has opened, in the same radians (below 0: closed).
+  uniform float uIris;
+  float tunnelAt(float out1) { return uTunnel * clamp((out1 - uIris) * 3.0 + 0.5, 0.0, 1.0); }
+  #define WALL_Z -700.0
 `;
 
 export const DOME_VERT = /* glsl */ `
@@ -68,11 +89,30 @@ export const DOME_VERT = /* glsl */ `
 
 export const DOME_FRAG = /* glsl */ `
   ${SKY}
-  uniform float uTunnel;
+  ${TUNNEL}
+  uniform samplerCube uPaintedSky;
+  uniform vec3 uEye;
   varying vec3 vDir;
-  void main() {
-    vec3 d = normalize(vDir);
-    vec3 col = skyAt(d, 1.0);
+  #ifndef SPACE
+    uniform sampler2D uAhead;
+    uniform float uArrive;
+    // The far wall the next city is painted on: its width and height, and how high its foot hangs over the sea.
+    uniform vec3 uAheadWall;
+    // What a look from the ship finds on that wall, or under the waterline the same picture upside down in the sea.
+    vec4 ahead(vec3 sight) {
+      vec2 q = uEye.xy + sight.xy * ((WALL_Z - uEye.z) / min(-0.02, sight.z));
+      float sea = step(q.y, 0.0);
+      q.y = abs(q.y);
+      q.x += sea * (sin(q.y * 0.55 + uTime * 1.3) * 1.6 + sin(q.y * 1.7 - uTime * 2.1) * 0.7);
+      q = vec2(q.x / uAheadWall.x + 0.5, (q.y - uAheadWall.z) / uAheadWall.y);
+      // Looked up first and its edges tested after: the other way round leaves faint dashes along its top.
+      vec4 a = texture2D(uAhead, vec2(q.x, 1.0 - q.y), -0.5);
+      return vec4(a.rgb * mix(1.0, 0.62, sea), a.a * smoothstep(0.0, 0.03, q.x) * (1.0 - smoothstep(0.97, 1.0, q.x)) * step(0.0, q.y) * step(q.y, 1.0) * step(sight.z, -0.02));
+    }
+  #endif
+  // The sky the flight draws itself, for when no painted one is up.
+  vec3 drawnSky(vec3 d) {
+    vec3 col = skyAt(d) + starsAt(d);
     #ifdef SPACE
       // Station Aurora: the Earth turns below, its cities lit, under a thin bright line of air.
       float b = dot(d, vec3(0.0, 0.82, 0.57));
@@ -101,15 +141,45 @@ export const DOME_FRAG = /* glsl */ `
         col += vec3(0.25, 0.65, 1.0) * exp(disc * 60.0) * 0.8;
       }
     #endif
+    return col;
+  }
+  void main() {
+    vec3 d = normalize(vDir);
+    vec3 col = uPaintedOn < 1.0 ? drawnSky(d) : vec3(0.0);
+    if (uPaintedOn > 0.0) {
+      vec3 painted = textureCube(uPaintedSky, paintedWay(d)).rgb * uPaintedLight;
+      #ifndef SPACE
+        // The stars twinkle where the painted sky is dark and clear, never on its clouds or peaks.
+        painted += starsAt(d) * smoothstep(0.1, 0.35, abs(d.y)) * (1.0 - smoothstep(0.02, 0.06, dot(painted, vec3(0.2126, 0.7152, 0.0722))));
+        // The fireworks light the air along the horizon; round the station there is none.
+        painted += uFlash * exp(-abs(d.y) * 3.0) * 0.22;
+      #else
+        // The night side's clouds and the dust between the stars are painted grey. They lie in moonlight here: blue over
+        // the Earth, violet above it. What has a colour of its own, or the sun on it, stays as it is painted.
+        float most = max(painted.r, max(painted.g, painted.b));
+        float grey = 1.0 - smoothstep(0.35, 0.75, (most - min(painted.r, min(painted.g, painted.b))) / max(most, 1e-4));
+        vec3 moonlit = mix(vec3(0.5, 0.95, 1.9), vec3(1.05, 0.8, 2.1), smoothstep(-0.25, 0.05, d.y));
+        painted *= mix(vec3(1.0), moonlit, grey * (1.0 - smoothstep(0.12, 0.4, most)));
+      #endif
+      col = mix(col, painted, uPaintedOn);
+    }
+    // The line of sight: the dome's middle lies at the sea's level, the ship high above it.
+    vec3 sight = normalize(vDir - vec3(0.0, uEye.y, 0.0));
+    #ifndef SPACE
+      if (uArrive > 0.0) {
+        vec4 city = ahead(sight);
+        col = mix(col, city.rgb, city.a * uArrive);
+      }
+    #endif
     if (uTunnel > 0.0) {
-      // Between cities: a slow swirl of colour round the way ahead, darkest at its rim.
-      float out1 = acos(clamp(-d.z, -1.0, 1.0));
-      float turn = atan(d.y, d.x);
+      // Between cities: a slow swirl of colour round the way ahead, darkest at its rim. It opens from the light in its middle.
+      float out1 = acos(clamp(-sight.z, -1.0, 1.0));
+      float turn = atan(sight.y, sight.x);
       float arms = fbm2(vec2(turn * 1.9 + out1 * 2.6 - uTime * 0.12, out1 * 2.2 + uTime * 0.25));
       arms = mix(arms, fbm2(vec2((turn - 6.2831853) * 1.9 + out1 * 2.6 - uTime * 0.12, out1 * 2.2 + uTime * 0.25)), smoothstep(2.2, 3.14159, turn));
-      vec3 swirl = mix(uAuroraA, uAuroraB, smoothstep(0.25, 0.7, arms)) * pow(arms, 1.6) * 1.1;
-      swirl += vec3(1.0, 0.93, 0.8) * exp(-out1 * out1 * 26.0) * 0.8;
-      col = mix(col, uSkyHigh * 0.5 + swirl * exp(-out1 * 0.55), uTunnel);
+      vec3 swirl = mix(uAuroraA, uAuroraB, smoothstep(0.25, 0.7, arms)) * pow(arms, 1.6) * 1.5;
+      swirl += vec3(1.0, 0.93, 0.8) * (exp(-out1 * out1 * 190.0) * 0.7 + exp(-out1 * out1 * 22.0) * 0.22);
+      col = mix(col, uSkyHigh * 0.5 + swirl * exp(-out1 * 0.55), tunnelAt(out1));
     }
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -167,7 +237,7 @@ export const CITY_FRAG = /* glsl */ `
     light += vec3(0.52, 0.60, 0.88) * max(0.0, dot(n, moon)) * 0.42;
     // Street lamps wash the walls from below.
     #ifdef SPACE
-      light += vec3(0.10, 0.22, 0.42) * max(0.0, -n.y) * 1.4 + vec3(0.9, 0.86, 0.78) * max(0.0, dot(n, normalize(vec3(-0.75, 0.55, 0.35)))) * 0.75;
+      light += vec3(0.10, 0.22, 0.42) * max(0.0, -n.y) * 1.4 + vec3(0.9, 0.86, 0.78) * max(0.0, dot(n, normalize(vec3(-0.75, 0.55, 0.35)))) * 0.55;
     #else
     light += vec3(1.0, 0.58, 0.26) * lit * exp(-max(0.0, vPos.y - 0.9) * 0.13) * (1.05 - 0.5 * n.y);
     #endif
@@ -178,15 +248,21 @@ export const CITY_FRAG = /* glsl */ `
     vec3 cell = floor(vPos * vec3(0.55, 0.62, 0.55) + vSeed * 31.0);
     float own = hash1(cell);
     float on = lit * step(0.16, own) * (0.82 + 0.18 * sin(uTime * (0.4 + own) + own * 40.0));
-    vec3 lamp = mix(vec3(1.0, 0.70, 0.30), mix(vec3(1.0, 0.80, 0.46), vec3(0.46, 0.86, 1.0), step(0.62, fract(own * 7.3))), smoothstep(0.0, 0.08, tex.b - tex.r));
+    // Far away a window is a deep amber speck and nothing is polished: the full light and shine are for what is near.
+    float close1 = 1.0 - smoothstep(14.0, 32.0, away);
+    vec3 lamp = mix(vec3(0.62, 0.58, 0.55), vec3(1.0), close1) * mix(vec3(1.0, 0.70, 0.30), mix(vec3(1.0, 0.80, 0.46), vec3(0.46, 0.86, 1.0), step(0.62, fract(own * 7.3))), smoothstep(0.0, 0.08, tex.b - tex.r));
     float vivid = max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b));
     // A neon sign or a lantern balloon shines whole, in its own colour; a plain window in lamplight.
     float sign1 = smoothstep(0.28, 0.5, vivid);
     col = mix(col, mix(lamp * (1.0 + 0.45 * tex.g), tex.rgb * (1.2 - 0.35 * n.y) + 0.04, sign1), glow * mix(on, lit, sign1));
     // The toy gloss: a moon highlight and a coloured edge.
     vec3 hv = normalize(v + moon);
-    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, hv)), 42.0) * 0.5;
-    col += uRim * pow(1.0 - max(0.0, dot(n, v)), 3.2) * (0.16 + 0.16 * lit);
+    float polish = 0.5 * close1;
+    #ifdef SPACE
+      polish *= 0.36; // its walls are white already
+    #endif
+    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, hv)), 42.0) * polish;
+    col += uRim * pow(1.0 - max(0.0, dot(n, v)), 3.2) * (0.16 + 0.16 * lit) * (0.35 + 0.65 * close1);
     #ifndef SPACE
     col = mix(col, uHaze, 1.0 - exp(-away * 0.0055));
     #endif
@@ -209,6 +285,9 @@ export const WATER_VERT = /* glsl */ `
 /** Laid over the upside-down city: it hides more of it the steeper you look, and adds ripples and glints. */
 export const WATER_FRAG = /* glsl */ `
   ${SKY}
+  ${TUNNEL}
+  uniform samplerCube uPaintedSmall;
+  uniform float uArrive;
   uniform vec3 uEye;
   uniform float uWave;
   varying vec3 vPos;
@@ -219,17 +298,28 @@ export const WATER_FRAG = /* glsl */ `
     vec2 p = vPos.xz;
     float fine = exp(-away * 0.022);
     vec2 slope = vec2(noise2(p * 0.8 + vec2(uTime * 0.35, uTime * 0.2)) - 0.5, noise2(p * 0.8 + vec2(7.0 - uTime * 0.28, uTime * 0.31)) - 0.5) * 0.26;
-    slope += (vec2(noise2(p * 2.9 + uTime * 0.7), noise2(p * 2.9 + 11.0 - uTime * 0.6)) - 0.5) * 0.16 * fine;
+    // Waves finer than a pixel would flicker as white dots: they grow calm where that begins (sooner from low down).
+    float fits = 620.0 * max(1.0, uEye.y) / (away * away);
+    slope *= min(1.0, fits);
+    slope += (vec2(noise2(p * 2.9 + uTime * 0.7), noise2(p * 2.9 + 11.0 - uTime * 0.6)) - 0.5) * 0.16 * fine * min(1.0, fits * 0.28);
     vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
     float facing = max(0.0, dot(n, v));
     float fresnel = 0.05 + 0.95 * pow(1.0 - facing, 4.0);
     vec3 r = reflect(-v, n);
+    r.y += 0.10 * (1.0 - min(1.0, fits));
     vec3 deep = vec3(0.004, 0.018, 0.05);
-    vec3 sky = skyAt(normalize(vec3(r.x, max(0.015, r.y), r.z)), 0.0);
+    vec3 up = normalize(vec3(r.x, max(0.015, r.y), r.z));
+    vec3 sky = uPaintedOn < 1.0 ? skyAt(up) : vec3(0.0);
+    if (uPaintedOn > 0.0) {
+      vec3 painted = textureLod(uPaintedSmall, paintedWay(up), mix(2.5, 1.0, min(1.0, fits))).rgb * uPaintedLight;
+      sky = mix(sky, painted + uFlash * exp(-up.y * 3.0) * 0.22, uPaintedOn);
+    }
     float glint = pow(max(0.0, dot(r, normalize(vec3(-0.45, 0.42, -0.79)))), 260.0) * fine;
-    vec3 col = deep + sky * (0.25 + 0.5 * fresnel) + vec3(0.85, 0.92, 1.0) * glint * 0.7;
+    vec3 col = deep + sky * (0.25 + 0.5 * fresnel) + vec3(0.85, 0.92, 1.0) * glint * 0.16;
     col += uFlash * 0.10 * (0.4 + fresnel);
-    gl_FragColor = vec4(col, mix(0.72, 0.30, fresnel) + glint * 0.25);
+    // There is no sea in the tunnel, nor behind the wall the next city is painted on: it would lie over its feet.
+    float there = (1.0 - tunnelAt(acos(clamp(v.z, -1.0, 1.0)))) * mix(1.0, step(WALL_Z, vPos.z), uArrive);
+    gl_FragColor = vec4(col, (mix(0.72, 0.30, fresnel) + glint * 0.06) * there);
     #include <colorspace_fragment>
   }
 `;
@@ -300,6 +390,8 @@ export const SPARK_VERT = /* glsl */ `
     if (life <= 0.0) {
       // A lamp: lit for good once the wave of light has reached it.
       level = smoothstep(uWave - 2.0, uWave + 3.0, p.z) * (0.92 + 0.08 * sin(uTime * 3.0 + aLife.w * 40.0));
+      // Far lamps are softer, or a whole street of them runs together into white.
+      level *= mix(0.42, 1.0, exp(-max(0.0, length((modelViewMatrix * vec4(p, 1.0)).xyz) - 14.0) * 0.06));
     } else {
       vHeart = 0.04;
       float age = uT - birth;
@@ -395,6 +487,7 @@ export const GLOSS_FRAG = /* glsl */ `
   uniform float uCrystal;
   uniform float uGlow;
   uniform float uPolish;
+  uniform float uPearl;
   uniform float uTime;
   uniform vec3 uHaze;
   varying vec3 vPos;
@@ -406,15 +499,29 @@ export const GLOSS_FRAG = /* glsl */ `
     varying vec2 vUv;
   #endif
   void main() {
-    vec3 tint = vTint;
-    #ifdef TEXTURED
-      tint *= texture2D(uPicture, vUv).rgb;
-    #endif
     vec3 n = normalize(vNor);
     vec3 toEye = uEye - vPos;
     float away = length(toEye);
     vec3 v = toEye / away;
     vec3 r = reflect(-v, n);
+    // A tooth of the rings takes its gum's colour at the neck and turns to pearl toward its crown.
+    vec3 tint = mix(vTint, vec3(0.745, 0.745, 0.79), uPearl * smoothstep(0.48, 0.96, vUp));
+    #ifdef TEXTURED
+      vec3 painted = texture2D(uPicture, vUv).rgb;
+      if (uCrystal > 0.0) {
+        // The crystals' picture is a grey one of veins and clouds. It is seen twice: on the face, and again
+        // deeper in, shifted by where the eye stands, so that each eye looks into the crystal.
+        vec3 side = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0));
+        vec2 in1 = vec2(-dot(v, side), dot(v, cross(n, side))) / max(0.3, dot(v, n));
+        float deep = texture2D(uPicture, vUv + in1 * vec2(0.07, 0.05) + vec2(0.31, -0.13)).g;
+        float veins = 0.62 * painted.g + 0.9 * deep * sqrt(deep);
+        tint *= 3.6 * veins / (1.0 + 1.1 * veins);
+      } else {
+        // The portal's crowns: the shade in their grooves is in the lower half of the picture's alpha (scripts/quest/paintTooth.mjs).
+        vec3 groove = mix(vec3(0.34, 0.30, 0.52), vec3(1.0), min(1.0, texture2D(uPicture, vUv).a * 2.0));
+        tint *= painted * mix(vec3(1.0), groove, uPearl);
+      }
+    #endif
     float rim = pow(1.0 - max(0.0, dot(n, v)), 2.6);
     vec3 moon = normalize(vec3(-0.35, 0.7, 0.62));
     float key = max(0.0, dot(n, moon));
@@ -424,9 +531,9 @@ export const GLOSS_FRAG = /* glsl */ `
     vec3 sky = mix(uAuroraB, uAuroraA, smoothstep(-0.3, 0.7, r.y));
     vec3 col = body + sky * (0.10 + 0.75 * rim) + vec3(1.0, 0.98, 0.94) * win * uPolish;
     if (uCrystal > 0.0) {
-      // Crystal glows from inside, brightest at its tips.
+      // Crystal glows from inside, brightest at its tips. Its polish keeps its colour: a face is flat, so all of it shines at once.
       float inner = pow(max(0.0, dot(n, v)), 1.5);
-      col = tint * (0.16 + 0.42 * key) + sky * (0.18 + 0.8 * rim) + tint * inner * (0.22 + 0.75 * smoothstep(0.35, 1.0, vUp)) + vec3(1.0) * win * 0.8;
+      col = tint * (0.12 + 0.40 * key) + sky * (0.12 + 0.8 * rim) + tint * inner * (0.22 + 0.42 * smoothstep(0.35, 1.0, vUp)) + mix(tint, vec3(1.0), 0.25) * win * 0.22;
       col += tint * 0.10 * sin(uTime * 0.8 + vPos.x * 0.7 + vPos.z * 0.5);
     }
     col += tint * uGlow;
