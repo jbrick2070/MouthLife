@@ -575,6 +575,7 @@ public struct MohsSpecimenDescriptor: Equatable, Sendable {
 public final class CosmicBackdropNodes {
     public let rootNode: SCNNode
     public let starfieldNode: SCNNode
+    private lazy var starGroups = starfieldNode.childNodes
     public let earthPivotNode: SCNNode
     public let earthGlobeNode: SCNNode
     public let earthGlobeMaterial: SCNMaterial
@@ -696,6 +697,12 @@ public final class CosmicBackdropNodes {
     ) {
         let t = reducedMotion ? Float(0) : nowSec
         let audio = reducedMotion ? SIMD4<Float>.zero : audioBands
+        // each group's opacity is its twinkle
+        var group = 0
+        while group < starGroups.count {
+            starGroups[group].opacity = CGFloat(AppFeel.starTwinkle(group: group, timeSec: Double(t), reducedMotion: reducedMotion))
+            group += 1
+        }
         EnamelShaders.updateEarthGlobeTime(earthGlobeMaterial, timeSec: t, audioBands: audio, last: &earthValueWritten)
         if let atmoMat = atmosphereHaloMaterial {
             EnamelShaders.updateAtmosphereHalo(atmoMat, audioBands: audio, last: &atmosphereValueWritten)
@@ -2303,63 +2310,92 @@ public enum ProceduralMeshBuilder {
         return backdrop
     }
 
+    /// The sky: round stars, a few larger and many faint, in groups that twinkle apart
+    /// (`CosmicBackdropNodes.update` sets each group's opacity).
     private static func buildStarfieldNode(starCount: Int) -> SCNNode {
-        var positions = [Float](repeating: 0, count: starCount * 3)
-        var colors = [Float](repeating: 0, count: starCount * 4)
-        var indices = [UInt32](repeating: 0, count: starCount)
-
-        for i in 0..<starCount {
-            let frac = (Double(i) * 0.61803398875).truncatingRemainder(dividingBy: 1.0)
-            let u = Float(frac * 2.0 - 1.0)
-            let theta = Float(i) * 2.3999632
-            let r = Float(95 + (i % 7) * 14)
-            let s = sqrt(max(0.0, 1.0 - u * u))
-
-            positions[i * 3] = cos(theta) * s * r
-            positions[i * 3 + 1] = u * r * 0.75 + 10.0
-            positions[i * 3 + 2] = sin(theta) * s * r
-
-            let tint = i % 3
-            colors[i * 4] = tint == 0 ? 0.85 : (tint == 1 ? 1.0 : 0.75)
-            colors[i * 4 + 1] = tint == 0 ? 0.94 : (tint == 1 ? 0.92 : 0.88)
-            colors[i * 4 + 2] = 1.0
-            colors[i * 4 + 3] = 0.92
-            indices[i] = UInt32(i)
-        }
-
-        let posData = positions.withUnsafeBufferPointer { Data(buffer: $0) }
-        let colData = colors.withUnsafeBufferPointer { Data(buffer: $0) }
-        let idxData = indices.withUnsafeBufferPointer { Data(buffer: $0) }
-
-        let posSrc = SCNGeometrySource(
-            data: posData, semantic: .vertex, vectorCount: starCount,
-            usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: 12
-        )
-        let colSrc = SCNGeometrySource(
-            data: colData, semantic: .color, vectorCount: starCount,
-            usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4,
-            dataOffset: 0, dataStride: 16
-        )
-        let elem = SCNGeometryElement(
-            data: idxData, primitiveType: .point, primitiveCount: starCount, bytesPerIndex: 4
-        )
-        elem.pointSize = 2.6
-        elem.minimumPointScreenSpaceRadius = 1.2
-        elem.maximumPointScreenSpaceRadius = 4.2
-
-        let geo = SCNGeometry(sources: [posSrc, colSrc], elements: [elem])
+        let groups = 4
+        let root = SCNNode()
+        root.name = "CosmicStarfield"
         let mat = SCNMaterial()
         mat.lightingModel = .constant
         mat.diffuse.contents = PlatformColor.white
-        mat.emission.contents = RenderBridge.color(hex: 0xE0F2FE)
         mat.writesToDepthBuffer = false
-        geo.materials = [mat]
+        mat.isDoubleSided = true
+        mat.shaderModifiers = [.geometry: starCornerModifierMSL, .fragment: starRoundModifierMSL]
 
-        let node = SCNNode(geometry: geo)
-        node.name = "CosmicStarfield"
-        return node
+        for group in 0..<groups {
+            var positions: [SCNVector3] = []
+            var corners: [CGPoint] = []
+            var radii: [CGPoint] = []
+            var colors: [Float] = []
+            var indices: [UInt32] = []
+            for i in stride(from: group, to: starCount, by: groups) {
+                let frac = (Double(i) * 0.61803398875).truncatingRemainder(dividingBy: 1.0)
+                let u = Float(frac * 2.0 - 1.0)
+                let theta = Float(i) * 2.3999632
+                let r = Float(95 + (i % 7) * 14)
+                let s = sqrt(max(0.0, 1.0 - u * u))
+                let at = SIMD3<Float>(cos(theta) * s * r, u * r * 0.75 + 10.0, sin(theta) * s * r)
+
+                // the radius in screen pixels (as the square points it replaces), and how bright
+                let radius: CGFloat
+                let light: Float
+                switch AppFeel.starSize(i) {
+                case .bright: (radius, light) = (5.7, 1.0)
+                case .middle: (radius, light) = (3.5, 0.82)
+                case .faint: (radius, light) = (2.5, 0.52)
+                }
+                let tint = i % 3
+                let rgb = SIMD3<Float>(tint == 0 ? 0.85 : (tint == 1 ? 1.0 : 0.75), tint == 0 ? 0.94 : (tint == 1 ? 0.92 : 0.88), 1.0)
+                let base = UInt32(positions.count)
+                for (x, y) in [(-1, -1), (1, -1), (1, 1), (-1, 1)] {
+                    positions.append(RenderBridge.scnVec3(at))
+                    corners.append(CGPoint(x: x, y: y))
+                    radii.append(CGPoint(x: radius, y: 0))
+                    colors += [rgb.x * light, rgb.y * light, rgb.z * light, 1]
+                }
+                indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+            }
+            let colSrc = SCNGeometrySource(
+                data: colors.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: positions.count,
+                usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4,
+                dataOffset: 0, dataStride: 16
+            )
+            let geo = SCNGeometry(
+                sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(textureCoordinates: corners),
+                          SCNGeometrySource(textureCoordinates: radii), colSrc],
+                elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+            )
+            geo.materials = [mat]
+            let node = SCNNode(geometry: geo)
+            node.castsShadow = false
+            root.addChildNode(node)
+        }
+        return root
     }
+
+    /// Opens each star's four corners (all at its centre) into a small square facing the camera,
+    /// its radius a count of screen pixels.
+    static let starCornerModifierMSL = """
+    #pragma varyings
+    float2 starCorner;
+    #pragma body
+    out.starCorner = _geometry.texcoords[0];
+    float4 seen = scn_node.modelViewTransform * float4(_geometry.position.xyz, 1.0);
+    seen.xy += _geometry.texcoords[0] * _geometry.texcoords[1].x * 2.0 * scn_frame.inverseResolution.y * max(0.0, -seen.z) / scn_frame.projectionTransform[1].y;
+    float3x3 turn = float3x3(scn_node.modelViewTransform[0].xyz, scn_node.modelViewTransform[1].xyz, scn_node.modelViewTransform[2].xyz);
+    float3 shift = seen.xyz - scn_node.modelViewTransform[3].xyz;
+    float3 size2 = float3(length_squared(turn[0]), length_squared(turn[1]), length_squared(turn[2]));
+    _geometry.position.xyz = (transpose(turn) * shift) / size2;
+    """
+
+    /// A round star with a soft edge.
+    static let starRoundModifierMSL = """
+    #pragma transparent
+    #pragma body
+    float cover = 1.0 - smoothstep(0.45, 1.0, length(in.starCorner));
+    _output.color *= cover;
+    """
 
     private static func buildStationAuroraMicroSatelliteNode() -> SCNNode {
         let root = SCNNode()
@@ -3934,5 +3970,177 @@ public enum ProceduralMeshBuilder {
         )
 
         return SCNGeometry(sources: [posSrc, normSrc, uvSrc, colSrc], elements: [element])
+    }
+}
+
+/// The bursts where a germ popped or a sugar crystal shattered: droplets or shards that fly out and
+/// fall, with a thin ring on the enamel. Everything is made with the stage; a pop only moves it.
+/// Render thread only.
+final class PopBursts {
+    enum Kind { case germ, sugar }
+
+    private final class Burst {
+        let root = SCNNode()
+        let pieces: [SCNNode]
+        let rings: [SCNNode]
+        var kind = 0
+        var age = -1.0
+
+        init(pieces: [SCNNode], rings: [SCNNode]) {
+            self.pieces = pieces
+            self.rings = rings
+            for node in pieces + rings {
+                node.isHidden = true
+                node.castsShadow = false
+                root.addChildNode(node)
+            }
+            root.isHidden = true
+        }
+    }
+
+    let rootNode = SCNNode()
+    private var bursts: [Burst] = []
+    private var next = 0
+
+    /// Germ colour and sugar colour, never white.
+    init(germHex: UInt32, sugarHex: UInt32) {
+        let hexes = [germHex, sugarHex == 0xFFFFFF ? 0x7C3AED : sugarHex]
+        let materials = hexes.map { hex -> SCNMaterial in
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            let c = RenderBridge.srgbSIMD3(hex: hex) * 0.86
+            m.diffuse.contents = PlatformColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
+            m.isDoubleSided = true
+            m.writesToDepthBuffer = false
+            return m
+        }
+        // round droplets for a germ, long shards for sugar
+        let g: Float = 1.618
+        let droplet: [SIMD3<Float>] = [
+            [-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g],
+            [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]
+        ].map { (v: SIMD3<Float>) in v * 0.052 }
+        let dropletFaces: [Int32] = [
+            0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+            3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+        ]
+        let shard: [SIMD3<Float>] = [[0, 0.22, 0], [0.08, -0.06, 0.02], [-0.06, -0.07, 0.05], [-0.01, -0.05, -0.08]]
+        let shardFaces: [Int32] = [0, 1, 2, 0, 2, 3, 0, 3, 1, 1, 3, 2]
+
+        func pieces(_ shape: [SIMD3<Float>], _ faces: [Int32], _ material: SCNMaterial, turned: Bool) -> (SCNGeometry, [SCNGeometry]) {
+            var base: [SCNVector3] = []
+            var flown: [SCNVector3] = []
+            var fallen: [SCNVector3] = []
+            var indices: [Int32] = []
+            for i in 0..<12 {
+                let angle = Float(i) * (2 * .pi / 12) + Float(i % 3) * 0.17
+                let reach = 0.75 + 0.14 * Float((i * 7) % 5)
+                let lift = 0.30 + 0.16 * Float((i * 5) % 4)
+                let tilt = turned ? simd_quatf(angle: Float(i) * 2.1, axis: simd_normalize(SIMD3<Float>(1, 0.4, 0.7))) : simd_quatf(angle: 0, axis: [0, 1, 0])
+                let first = Int32(base.count)
+                for v in shape {
+                    let p = tilt.act(v)
+                    base.append(RenderBridge.scnVec3(p))
+                    flown.append(RenderBridge.scnVec3(p + SIMD3<Float>(cos(angle) * reach, lift, sin(angle) * reach)))
+                    fallen.append(RenderBridge.scnVec3(p + SIMD3<Float>(0, -0.75, 0)))
+                }
+                indices += faces.map { $0 + first }
+            }
+            let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+            let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: base)], elements: [element])
+            geometry.materials = [material]
+            geometry.boundingBox = (SCNVector3(-2, -2, -2), SCNVector3(2, 2, 2))
+            return (geometry, [flown, fallen].map { SCNGeometry(sources: [SCNGeometrySource(vertices: $0)], elements: [element]) })
+        }
+        let drops = pieces(droplet, dropletFaces, materials[0], turned: false)
+        let shards = pieces(shard, shardFaces, materials[1], turned: true)
+
+        for _ in 0..<8 {
+            let made = [drops, shards].map { mesh, targets -> SCNNode in
+                let node = SCNNode(geometry: mesh)
+                let morpher = SCNMorpher()
+                morpher.targets = targets
+                node.morpher = morpher
+                return node
+            }
+            let rings = materials.map { material -> SCNNode in
+                let torus = SCNTorus(ringRadius: 0.9, pipeRadius: 0.035)
+                torus.ringSegmentCount = 32
+                torus.pipeSegmentCount = 6
+                torus.materials = [material]
+                return SCNNode(geometry: torus)
+            }
+            let burst = Burst(pieces: made, rings: rings)
+            rootNode.addChildNode(burst.root)
+            bursts.append(burst)
+        }
+    }
+
+    /// Starts a burst at a spot: `height` is where the pieces start, `ground` where the ring lies.
+    /// With all eight busy the oldest is used again.
+    func pop(_ kind: Kind, x: Float, height: Float, ground: Float, z: Float, reducedMotion: Bool) {
+        let burst = bursts[next]
+        next = (next + 1) % bursts.count
+        burst.kind = kind == .germ ? 0 : 1
+        burst.age = 0
+        burst.root.simdScale = SIMD3<Float>(repeating: 1)
+        burst.root.simdPosition = SIMD3<Float>(x, 0, z)
+        for i in 0..<2 {
+            burst.pieces[i].isHidden = i != burst.kind
+            burst.rings[i].isHidden = i != burst.kind
+            burst.pieces[i].simdPosition = SIMD3<Float>(0, height, 0)
+            burst.rings[i].simdPosition = SIMD3<Float>(0, ground, 0)
+        }
+        burst.root.isHidden = false
+        pose(burst, reducedMotion: reducedMotion)
+    }
+
+    /// For a new stage's first frames: one burst of each kind, a speck with its
+    /// pieces already moving, so SceneKit builds their pipelines before the first pop.
+    func warmUp(at spot: SIMD3<Float>, scale: SIMD3<Float>) {
+        for kind in 0..<2 {
+            let burst = bursts[kind]
+            burst.root.simdPosition = spot
+            burst.root.simdScale = scale
+            burst.root.opacity = 1
+            burst.root.isHidden = false
+            burst.pieces[kind].isHidden = false
+            burst.rings[kind].isHidden = false
+            burst.pieces[kind].morpher?.setWeight(0.01, forTargetAt: 0)
+            burst.pieces[kind].morpher?.setWeight(0.01, forTargetAt: 1)
+        }
+    }
+
+    /// The warm-up's second frame: see-through, as a burst is while it fades.
+    func warmFading() {
+        for burst in bursts.prefix(2) where burst.age < 0 { burst.root.opacity = 0.99 }
+    }
+
+    /// Puts the warm-up's bursts away (one a pop has taken since is left alone).
+    func endWarmUp() {
+        for burst in bursts where burst.age < 0 {
+            burst.root.isHidden = true
+            for node in burst.pieces + burst.rings { node.isHidden = true }
+        }
+    }
+
+    func update(dt: Double, reducedMotion: Bool) {
+        for burst in bursts where burst.age >= 0 {
+            burst.age += dt
+            pose(burst, reducedMotion: reducedMotion)
+        }
+    }
+
+    private func pose(_ burst: Burst, reducedMotion: Bool) {
+        guard let p = AppFeel.popBurst(age: burst.age, reducedMotion: reducedMotion) else {
+            burst.age = -1
+            burst.root.isHidden = true
+            return
+        }
+        let pieces = burst.pieces[burst.kind]
+        pieces.morpher?.setWeight(CGFloat(p.spread), forTargetAt: 0)
+        pieces.morpher?.setWeight(CGFloat(p.fall), forTargetAt: 1)
+        burst.rings[burst.kind].simdScale = SIMD3<Float>(Float(p.ring), 1, Float(p.ring))
+        burst.root.opacity = CGFloat(p.opacity)
     }
 }

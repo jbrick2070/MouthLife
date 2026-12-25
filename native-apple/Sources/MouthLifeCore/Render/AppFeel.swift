@@ -52,3 +52,42 @@ public struct Spares<Item> {
 
     public mutating func giveBack(_ item: Item) { items.append(item) }
 }
+
+extension AppFeel {
+    /// How long a popped germ's or shattered crystal's burst lasts.
+    public static let popBurstSec = 0.5
+
+    public struct PopBurstPose: Equatable, Sendable {
+        /// 0 to 1: how far the pieces have flown out.
+        public var spread: Double
+        /// 0 to 1: how far they have fallen.
+        public var fall: Double
+        public var opacity: Double
+        /// The ring's size on the enamel, as a share of its full size.
+        public var ring: Double
+    }
+
+    /// The burst at `age` seconds, nil once it is over. Reduce Motion: a still pose that fades.
+    public static func popBurst(age: Double, reducedMotion: Bool) -> PopBurstPose? {
+        guard age >= 0, age < popBurstSec else { return nil }
+        let p = age / popBurstSec
+        let opacity = 1 - p * p
+        if reducedMotion { return PopBurstPose(spread: 0.55, fall: 0, opacity: opacity, ring: 0.8) }
+        let out = 1 - (1 - p) * (1 - p)
+        return PopBurstPose(spread: out, fall: p * p, opacity: opacity, ring: 0.3 + 0.7 * out)
+    }
+
+    /// The home and opening sky: a few larger stars, more middling ones, most of them faint.
+    public enum StarSize: Sendable { case bright, middle, faint }
+
+    public static func starSize(_ index: Int) -> StarSize {
+        if index % 29 == 0 { return .bright }
+        return index % 5 == 1 ? .middle : .faint
+    }
+
+    /// A slow, slight twinkle for one of the sky's groups; all hold still under Reduce Motion.
+    public static func starTwinkle(group: Int, timeSec: Double, reducedMotion: Bool) -> Double {
+        if reducedMotion { return 0.93 }
+        return 0.93 + 0.07 * sin(timeSec * (0.7 + 0.23 * Double(group)) + 2.1 * Double(group))
+    }
+}

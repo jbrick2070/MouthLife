@@ -74,6 +74,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     }
     private var mutansPool: [Int: GermNode] = [:]
     /// Hidden germ and acid pool nodes, made with the stage: none is built in the middle of play.
+    private var popBursts: PopBursts?
+    /// Germs popped and crystals shattered since the last frame, filled by the session's events on
+    /// the render thread.
+    private var pendingPops: [(kind: PopBursts.Kind, pos: Vec2)] = []
+    private var stopListeningForPops: (() -> Void)?
     private var spareGerms = Spares<GermNode>()
     private var sparePools = Spares<SCNNode>()
     /// The spares drawn for the stage's first frames (`warmUpEffects`).
@@ -584,6 +589,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageLock.lock()
         defer { stageLock.unlock() }
         self.activeSession = session
+        listenForPops(session.events)
         stageControls.stageMounted()
         resetStageInput()
         let cart = session.cartridge
@@ -641,6 +647,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         syncGumTier(stage.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
         spareGerms = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeGerm(on: stage) })
         sparePools = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeAcidPool(on: stage) })
+        let bursts = PopBursts(germHex: 0x84CC16, sugarHex: stage.landmarkColors.sucroseHex)
+        stage.rootNode.addChildNode(bursts.rootNode)
+        popBursts = bursts
         warmFramesLeft = 3
         scene.rootNode.addChildNode(stage.rootNode)
         self.activeStageNodes = stage
@@ -1547,7 +1556,34 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         syncStageEntities(snap: snap, cart: cart, alpha: alpha)
+        updatePopBursts(dt: rawDt)
         warmUpEffects()
+    }
+
+    /// Not isolated to the main thread: the session emits on the render thread.
+    private func listenForPops(_ events: EventBus) {
+        stopListeningForPops?()
+        pendingPops.removeAll(keepingCapacity: true)
+        pendingPops.reserveCapacity(16)
+        stopListeningForPops = events.subscribe { [weak self] event in
+            guard let self, self.pendingPops.count < 16 else { return }
+            switch event {
+            case .mutansPopped(let pos, _): self.pendingPops.append((.germ, pos))
+            case .sucroseShattered(_, let pos, _): self.pendingPops.append((.sugar, pos))
+            default: break
+            }
+        }
+    }
+
+    private func updatePopBursts(dt: Double) {
+        guard let popBursts, let cart = activeSession?.cartridge else { return }
+        popBursts.update(dt: arcadePaused ? 0 : dt, reducedMotion: reducedMotion)
+        for pop in pendingPops {
+            let ground = Float(groundUnder(cartridge: cart, x: pop.pos.x, z: pop.pos.z, radius: 0.9))
+            popBursts.pop(pop.kind, x: Float(pop.pos.x), height: ground + (pop.kind == .germ ? 0.45 : 0.6),
+                          ground: ground + 0.07, z: Float(pop.pos.z), reducedMotion: reducedMotion)
+        }
+        pendingPops.removeAll(keepingCapacity: true)
     }
 
     /// A hidden germ, a child of the stage (whose root sits at the world origin, so world placement
@@ -1593,6 +1629,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             warmGerm = nil
             warmPool = nil
+            popBursts?.endWarmUp()
         } else if warmGerm == nil {
             let germ = spareGerms.take { Self.makeGerm(on: stage) }
             let pool = sparePools.take { Self.makeAcidPool(on: stage) }
@@ -1603,9 +1640,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             warmGerm = germ
             warmPool = pool
+            popBursts?.warmUp(at: ship, scale: tiny)
         } else {
-            // the second frame: fading, as an acid pool is drawn in play
+            // the second frame: fading, as a burst and an acid pool are drawn in play
             warmPool?.opacity = 0.82
+            popBursts?.warmFading()
         }
     }
 

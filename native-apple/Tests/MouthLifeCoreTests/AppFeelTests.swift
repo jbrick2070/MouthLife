@@ -72,3 +72,46 @@ final class SparesTests: XCTestCase {
         XCTAssertEqual(made, 3)
     }
 }
+
+final class PopBurstTests: XCTestCase {
+    func testABurstFliesOutFallsFadesAndEnds() throws {
+        let start = try XCTUnwrap(AppFeel.popBurst(age: 0, reducedMotion: false))
+        let late = try XCTUnwrap(AppFeel.popBurst(age: 0.4, reducedMotion: false))
+        XCTAssertEqual(start.spread, 0)
+        XCTAssertEqual(start.opacity, 1)
+        XCTAssertGreaterThan(late.spread, 0.9)
+        XCTAssertGreaterThan(late.fall, 0.5)
+        XCTAssertGreaterThan(late.ring, start.ring)
+        XCTAssertLessThan(late.opacity, 0.5)
+        XCTAssertNil(AppFeel.popBurst(age: AppFeel.popBurstSec, reducedMotion: false))
+    }
+
+    func testReduceMotionOnlyFades() throws {
+        let start = try XCTUnwrap(AppFeel.popBurst(age: 0, reducedMotion: true))
+        let late = try XCTUnwrap(AppFeel.popBurst(age: 0.4, reducedMotion: true))
+        XCTAssertEqual(start.spread, late.spread)
+        XCTAssertEqual(start.fall, late.fall)
+        XCTAssertEqual(start.ring, late.ring)
+        XCTAssertLessThan(late.opacity, start.opacity)
+        XCTAssertNil(AppFeel.popBurst(age: 0.5, reducedMotion: true))
+    }
+}
+
+final class SkyStarTests: XCTestCase {
+    func testAFewStarsAreLargeAndMostAreFaint() {
+        let sizes = (0..<340).map(AppFeel.starSize)
+        let bright = sizes.filter { $0 == .bright }.count
+        let faint = sizes.filter { $0 == .faint }.count
+        XCTAssertEqual(bright, 12)
+        XCTAssertGreaterThan(faint, 340 / 2)
+    }
+
+    func testTheTwinkleIsSlightAndStillUnderReduceMotion() {
+        let moving = (0..<200).map { AppFeel.starTwinkle(group: 1, timeSec: Double($0) * 0.1, reducedMotion: false) }
+        XCTAssertGreaterThanOrEqual(moving.min()!, 0.86 - 1e-9)
+        XCTAssertLessThanOrEqual(moving.max()!, 1)
+        XCTAssertGreaterThan(moving.max()! - moving.min()!, 0.05)
+        XCTAssertEqual(AppFeel.starTwinkle(group: 1, timeSec: 0, reducedMotion: true),
+                       AppFeel.starTwinkle(group: 2, timeSec: 9, reducedMotion: true))
+    }
+}
