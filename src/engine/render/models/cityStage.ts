@@ -28,13 +28,14 @@ import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetPro
 import { loadFinaleEarth } from './finaleDriftArt';
 import { StageEarth } from './stageEarth';
 import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
-import { warmObject } from './warm';
+import { graphicsWatch, warmObject } from './warm';
 
 /**
  * A stage's city in the flat game: the drawing at once, and on the medium and ultra tiers the 3D models and
  * street props in its place as soon as they are ready. Everything is fetched, read, built and sent to the GPU
  * behind the running game, then the change happens between two frames, with the lights as they were. If a file
- * fails, the drawing stays. Twin: `CitySkylineBuilder.swift` in the app.
+ * fails, the drawing stays. A painted sky or Earth picture that comes too late for that is readied behind the
+ * game in its turn and fades in over the drawing. Twin: `CitySkylineBuilder.swift` in the app.
  */
 
 /** A model that moves with one of the drawing's motions, about its own foot. */
@@ -209,6 +210,17 @@ export function* stageCityModelsSteps(
   }
 }
 
+/** How long a sky or Earth that came late takes to fade in. */
+export const LATE_FADE_SEC = 1;
+
+/** One of those on its way in, and the drawn pieces it is rising over. */
+interface Fade {
+  readonly part: StageSky | StageEarth;
+  readonly leaving: { dispose(): void };
+  /** 0 to 1. */
+  at: number;
+}
+
 /** What the stage's city needs from outside; the tests give their own. */
 export interface CityStageHands {
   loadKit(city: string): Promise<CityKit | null>;
@@ -220,6 +232,8 @@ export interface CityStageHands {
   /** Sends an object's pictures, shaders and shapes to the GPU, so its first frame costs no more than the next. */
   ready(object: THREE.Object3D, wanted: () => boolean): Promise<void>;
   nextFrame(): Promise<void>;
+  /** From now on, says whether the graphics have been lost, even if they are back. */
+  lossWatch?(): () => boolean;
 }
 
 /** The real ones, for a running renderer. */
@@ -230,6 +244,7 @@ export function cityStageHands(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     loadSky: loadStageSky,
     loadEarth: loadFinaleEarth,
     nextFrame: afterNextFrame,
+    lossWatch: () => graphicsWatch(renderer),
     async ready(object, wanted) {
       const runs = await warmObject(renderer, scene, camera, object, wanted);
       if (!wanted()) return;
@@ -286,6 +301,8 @@ export class CityStageSkyline {
   /** Goes up whenever the models being made are no longer wanted, so a late one is never mounted. */
   private attempt = 0;
   private making = false;
+  private tier: QualityTier;
+  private readonly fades: Fade[] = [];
 
   /** `hands` is null where no 3D can be drawn: the drawing is all there is. */
   constructor(
@@ -294,6 +311,7 @@ export class CityStageSkyline {
     private readonly hands: CityStageHands | null
   ) {
     this.group.name = 'CityStage';
+    this.tier = tier;
     const plan = (this.plan = skylineModelPlan(cartridge.hostId));
     this.art = cityArtForHost(cartridge.hostId);
     this.drawing = new CitySkylineBackdrop(
@@ -330,6 +348,7 @@ export class CityStageSkyline {
    * buildings large enough for the light ones' dents to be seen. Only the top tier gets the street landmarks.
    */
   setTier(tier: QualityTier): void {
+    this.tier = tier;
     // The sky alone does not count: a city whose models failed asks for them again.
     if (!this.hands || !this.art || !this.plan || this.models || this.props) return;
     if (tier === 'low') {
@@ -350,6 +369,14 @@ export class CityStageSkyline {
     let sky: StageSky | null = null;
     let painted: THREE.Texture | null = null;
     let earth: StageEarth | null = null;
+    // Pictures that miss the wait below arrive here, whenever that is.
+    let skyCameLate!: (picture: THREE.Texture) => void;
+    let earthCameLate!: (picture: THREE.Texture) => void;
+    const lateSky = new Promise<THREE.Texture>((resolve) => (skyCameLate = resolve));
+    const lateEarth = new Promise<THREE.Texture>((resolve) => (earthCameLate = resolve));
+    const lost = hands.lossWatch?.();
+    // Once the city is up the low tier no longer ends the attempt, but it still turns a late picture away.
+    const stillWanted = (): boolean => wanted() && this.tier !== 'low' && !lost?.();
     try {
       // Asked for with the rest, but the city does not wait long for them.
       const skyComing = this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null);
@@ -360,7 +387,7 @@ export class CityStageSkyline {
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
       ]);
       letKitGo = held && held.letGo;
-      const [picture, ground] = await Promise.all([inTime(skyComing, (late) => late.dispose()), inTime(earthComing)]);
+      const [picture, ground] = await Promise.all([inTime(skyComing, skyCameLate), inTime(earthComing, earthCameLate)]);
       painted = picture;
       if (files) {
         try {
@@ -391,6 +418,7 @@ export class CityStageSkyline {
       if (!wanted() || made.children.length === 0) return;
 
       // Between two frames: the drawing makes room and the models stand, under the same lights.
+      this.endFades(); // what is still rising goes all the way before the drawing moves
       this.group.add(...made.children);
       this.sky ??= sky;
       this.drawing.makeRoom(models !== null, props !== null, this.sky !== null, earth !== null);
@@ -413,6 +441,69 @@ export class CityStageSkyline {
       earth?.dispose();
       letKitGo?.();
       if (wanted()) this.making = false;
+      // Only now, so that it is known whether the models stand.
+      void lateSky.then((picture) => this.comeLate(hands, plan, 'sky', picture, stillWanted));
+      void lateEarth.then((picture) => this.comeLate(hands, plan, 'earth', picture, stillWanted));
+    }
+  }
+
+  /**
+   * A sky or Earth picture that came after the city went up without it: readied behind the game like the rest,
+   * then faded in over the drawn pieces it replaces. The Earth only where the models stand. A sky's picture is
+   * freed if it is not put up; the Earth's stays the ending's.
+   */
+  private async comeLate(
+    hands: CityStageHands,
+    plan: SkylineModelPlan,
+    kind: 'sky' | 'earth',
+    picture: THREE.Texture,
+    wanted: () => boolean
+  ): Promise<void> {
+    const fits = (): boolean => wanted() && (kind === 'sky' ? !this.sky : !!this.models && !this.earth);
+    if (!fits()) {
+      if (kind === 'sky') picture.dispose();
+      return;
+    }
+    let part: StageSky | StageEarth | null = null;
+    try {
+      part = kind === 'sky' ? new StageSky(this.cartridge, plan.backdropShift, picture, true) : new StageEarth(this.cartridge, picture, true);
+      const object = part instanceof StageSky ? part.mesh : part.group;
+      await hands.ready(object, wanted);
+      if (!fits()) return;
+      // Between two frames: it stands unseen, and a copy of the drawn pieces holds their place while it rises.
+      const leaving = this.drawing.leaving(kind === 'sky', kind === 'earth');
+      if (part instanceof StageSky) this.sky = part;
+      else this.earth = part;
+      this.group.add(object);
+      this.drawing.makeRoom(false, false, this.sky !== null, this.earth !== null);
+      this.fades.push({ part, leaving, at: 0 });
+      part = null;
+    } catch (error) {
+      console.warn(`models: ${this.cartridge.hostId}'s late ${kind} could not be put up; the drawing is used`, error);
+    } finally {
+      part?.dispose();
+    }
+  }
+
+  private endFades(): void {
+    for (const { part, leaving } of this.fades) {
+      part.fade(1);
+      leaving.dispose();
+    }
+    this.fades.length = 0;
+  }
+
+  private stepFades(frameDt: number, progress: SkylineProgressSource, reducedMotion: boolean): void {
+    for (let i = this.fades.length - 1; i >= 0; i--) {
+      const fade = this.fades[i];
+      // It comes in as lit as the cleaning has it by now, not easing up from the untouched level.
+      if (fade.at === 0) fade.part.update(1e3, progress);
+      // A frame held up (a tab coming back) does not jump the fade to its end.
+      fade.at = reducedMotion ? 1 : Math.min(1, fade.at + Math.min(frameDt, 0.1) / LATE_FADE_SEC);
+      fade.part.fade(fade.at * fade.at * (3 - 2 * fade.at));
+      if (fade.at < 1) continue;
+      fade.leaving.dispose();
+      this.fades.splice(i, 1);
     }
   }
 
@@ -431,6 +522,7 @@ export class CityStageSkyline {
     }
     this.models?.update(nowSec, reducedMotion);
     this.props?.update(this.windowSteps);
+    if (this.fades.length > 0) this.stepFades(frameDt, progress, reducedMotion);
     this.sky?.update(frameDt, progress);
     this.earth?.update(frameDt, progress);
   }
@@ -438,6 +530,7 @@ export class CityStageSkyline {
   dispose(): void {
     this.attempt++;
     this.making = false;
+    this.endFades();
     this.drawing.dispose();
     this.models?.dispose();
     this.props?.dispose();
