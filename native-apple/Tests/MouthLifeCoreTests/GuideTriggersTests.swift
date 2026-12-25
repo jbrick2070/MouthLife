@@ -224,6 +224,18 @@ final class GuideTriggersTests: XCTestCase {
         XCTAssertTrue(root.contains("onLaunchWorld: { wid in coordinator.diveFromHome(wid) }"))
     }
 
+    func testAnAppStoreBuildIgnoresTheScreenshotArguments() throws {
+        let coordinator = try source("native-apple/MouthLifeApp/AppCoordinator.swift")
+        let start = try XCTUnwrap(coordinator.range(of: "private func applyLaunchArgumentsIfPresent() {"))
+        let end = try XCTUnwrap(coordinator.range(of: "\n    }\n", range: start.upperBound..<coordinator.endIndex))
+        let body = coordinator[start.upperBound..<end.lowerBound]
+        let gate = try XCTUnwrap(body.range(of: "guard AppDiagnostics.isTestBuild else { return }"))
+        for loop in ["--world=", "--mode=arcade", "--win", "--finale=", "--sheet=", "--tutorial"] {
+            let first = try XCTUnwrap(body.range(of: "\"\(loop)"), loop)
+            XCTAssertTrue(first.lowerBound > gate.upperBound, "\(loop) is read before the test-build check")
+        }
+    }
+
     // MARK: A56, the guide by keyboard
 
     func testTheGuideWorksByKeyboard() throws {

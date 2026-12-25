@@ -1228,6 +1228,9 @@ public final class AppCoordinator {
             }
         }
         #endif
+        // The rest opens a screen or a city straight away, for screenshots and tests. An App Store build
+        // ignores it: it would open cities the player has not reached.
+        guard AppDiagnostics.isTestBuild else { return }
         for arg in args {
             if arg.hasPrefix("--world=") {
                 let wid = String(arg.dropFirst("--world=".count))
@@ -1251,8 +1254,8 @@ public final class AppCoordinator {
                 saveSystem.markCosmicIntroSeen()
                 save = saveSystem.getSave()
                 launchArcadeWorld(selectedWorldId)
-            } else if AppDiagnostics.isTestBuild, arg == "--win" {
-                // Test builds only: the chosen city (--world=) won at once, for its finale, score and Home.
+            } else if arg == "--win" {
+                // The chosen city (--world=) won at once, for its finale, score and Home.
                 saveSystem.markCosmicIntroSeen()
                 save = saveSystem.getSave()
                 launchArcadeWorld(selectedWorldId)
