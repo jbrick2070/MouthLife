@@ -198,7 +198,8 @@ public enum SolidSigns {
                 let a = P(t[k], t[k + 1]), b = P(t[k + 2], t[k + 3]), c = P(t[k + 4], t[k + 5])
                 func side(_ u: P, _ v: P) -> Double { (v.x - u.x) * (p.y - u.y) - (v.y - u.y) * (p.x - u.x) }
                 let x = side(a, b), y = side(b, c), z = side(c, a)
-                return (x > 0 && y > 0 && z > 0) || (x < 0 && y < 0 && z < 0)
+                let e = 1e-9
+                return (x > e && y > e && z > e) || (x < -e && y < -e && z < -e)
             }
         }
         var out: [Int] = []
@@ -207,7 +208,10 @@ public enum SolidSigns {
                 P((mine[k] + mine[k + 2] + mine[k + 4]) / 3, (mine[k + 1] + mine[k + 3] + mine[k + 5]) / 3)
             }
             var level = 0
-            for j in 0..<i where middles.contains(where: { covers(cut[j], $0) }) { level = max(level, out[j] + 1) }
+            // lying on it, or (a thin stem under a leaf) with its end poking in underneath
+            for j in 0..<i where middles.contains(where: { covers(cut[j], $0) }) || shapes[j].outline.contains(where: { covers(mine, $0) }) {
+                level = max(level, out[j] + 1)
+            }
             out.append(level)
         }
         return out
