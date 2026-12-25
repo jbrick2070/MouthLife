@@ -22,7 +22,7 @@ import { dashButtonPieces } from './cabDashButtons';
 import { dashFacePieces } from './cabDashFace';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
-import { BRUSH_COLLAR, BRUSH_HEAD_TURN, buildBrushHeadGeometry, pearlMatcap, plainBrushHead, withBrushNeck } from './brushHead';
+import { BRUSH_COLLAR, BRUSH_HEAD_TURN, buildBrushHeadGeometry, pearlMatcap, PLAIN_BRUSH_COLLAR, plainBrushHead, withBrushNeck } from './brushHead';
 import { buildMeshyBoomGeometry, type VrCabModelSet } from './vrCabModels';
 import { CAB_BODY_PARTS, CAB_BODY_WHITE, cabBodyPieces, type CabBodyModel } from './cabBodyModel';
 
@@ -138,6 +138,7 @@ export class CabShell {
   private readonly reticleLocal = new THREE.Vector3();
   private readonly vignetteSpan: [number, number] = [0, 0];
   private boomModelAttached = false;
+  private headModelAttached = false;
   private boomTexturesList: THREE.Texture[] = [];
   private flightView = false;
   /** What setFlightView hid, so it brings back exactly that. */
@@ -297,8 +298,8 @@ export class CabShell {
     }
     this.lamps.setCardLamps(!on);
     if (on) {
-      for (const o of this.group.children) {
       this.controls.rest();
+      for (const o of this.group.children) {
         if (!o.visible || !BRUSH_PARTS.includes(o.name)) continue;
         o.visible = false;
         this.putAway.push(o);
@@ -339,6 +340,7 @@ export class CabShell {
     this.collar.visible = false;
     this.collar.removeFromParent();
     if (models.brushHead) {
+      this.headModelAttached = true;
       if (models.brushHeadTexture) this.boomTexturesList.push(models.brushHeadTexture);
       const plain = this.head.geometry;
       this.head.geometry = buildBrushHeadGeometry(models.brushHead);
@@ -374,7 +376,7 @@ export class CabShell {
   }
 
   /**
-   * Puts the brush head on the bristles and the boom's end in the head's collar. `root` is the middle of
+   * Puts the brush head on the bristles and the boom's end in the head's collar (in the plain head's back, without its model). `root` is the middle of
    * the bristles at their roots and `turn` the brush's turn (x ahead, y up, z to the right), both in the
    * world, as the bristles themselves are placed.
    */
@@ -382,7 +384,7 @@ export class CabShell {
     const m = this.head.matrix.compose(root, this.headTurn.copy(turn).multiply(BRUSH_HEAD_TURN), this.headScale);
     m.premultiply(this.toCab.copy(this.group.matrixWorld).invert());
     this.head.matrixWorldNeedsUpdate = true;
-    this.setBoom(this.headCollar.copy(BRUSH_COLLAR).applyMatrix4(m));
+    this.setBoom(this.headCollar.copy(this.headModelAttached ? BRUSH_COLLAR : PLAIN_BRUSH_COLLAR).applyMatrix4(m));
   }
 
   /** Points the boom from the nose to the brush head's collar (cab frame, metres), with optional hand sway. */

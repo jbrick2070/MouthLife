@@ -76,6 +76,34 @@ describe('the brush head’s model', () => {
 });
 
 describe('the head on the bristles, the neck in its collar', () => {
+  it('has the boom end inside the stand-in too, however the brush turns, until the modelled head is on', () => {
+    const shell = new CabShell();
+    const end = () => {
+      shell.group.updateMatrixWorld(true);
+      return shell.boom.localToWorld(new THREE.Vector3(0, 0.5, 0));
+    };
+    /** Every way out of the head meets its skin once. */
+    const inside = (at: THREE.Vector3): boolean => {
+      const skin = new THREE.Mesh(shell.head.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      skin.matrixWorld.copy(shell.head.matrixWorld);
+      return [[1, 0.1, 0.2], [-1, 0.2, 0.1], [0.1, 1, 0.2], [0.2, -1, 0.1], [0.1, 0.2, 1], [0.2, 0.1, -1]].every((d) => {
+        const hits = new THREE.Raycaster(at, new THREE.Vector3(...d).normalize()).intersectObject(skin);
+        return new Set(hits.map((h) => h.distance.toFixed(5))).size === 1;
+      });
+    };
+    const place = () => {
+      for (const [yaw, pitch, roll] of [[-0.6, 0, 0], [0, 0.35, 0], [0.35, -0.35, 0.28]]) {
+        shell.setBrush(new THREE.Vector3(0.1, -0.95, -1.1), turned(-Math.PI / 2 + yaw, pitch, roll));
+        expect(inside(end()), `turned ${yaw}`).toBe(true);
+      }
+    };
+    place();
+    // The boom's model came, the head's did not.
+    shell.attachBoomModel({ ...modelSet(), brushHead: null, brushHeadTexture: null });
+    place();
+    shell.dispose();
+  });
+
   it('stands on the bristles’ roots, looks the way the brush looks, and the boom’s end is in its collar however the brush turns', () => {
     const shell = new CabShell();
     shell.attachBoomModel(modelSet());
