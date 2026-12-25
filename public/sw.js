@@ -217,6 +217,23 @@ function shellReadyForWarm(cache) {
   }).catch(() => false);
 }
 
+// The detailed models the page asked for, not yet fetched. On a first visit it asks before its own
+// page is stored, and it asks only once a visit, so the request waits here for the page.
+let wantedModels = [];
+
+function warmWantedModels(cache) {
+  return shellReadyForWarm(cache).then((ready) => {
+    if (!ready) return undefined;
+    const urls = wantedModels;
+    wantedModels = [];
+    // Serialize missing fetches so partial successes are kept and retries skip cached files.
+    return urls.reduce(
+      (chain, u) => chain.then(() => fetchAssetOnce(cache, u).catch(() => undefined)),
+      Promise.resolve()
+    );
+  });
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || !Array.isArray(data.urls)) return;
@@ -229,19 +246,12 @@ self.addEventListener('message', (event) => {
         /\.(?:mlp|webp)$/i.test(u.split('?')[0])
     );
     if (modelUrls.length === 0) return;
+    // Noted before anything is awaited, so a page stored meanwhile finds the request.
+    wantedModels = modelUrls.slice(0, 16);
     event.waitUntil(
       caches
         .open(CACHE_NAME)
-        .then((cache) =>
-          shellReadyForWarm(cache).then((ready) => {
-            if (!ready) return undefined;
-            // Serialize missing fetches so partial successes are kept and retries skip cached files.
-            return modelUrls.slice(0, 16).reduce(
-              (chain, u) => chain.then(() => fetchAssetOnce(cache, u).catch(() => undefined)),
-              Promise.resolve()
-            );
-          })
-        )
+        .then((cache) => warmWantedModels(cache))
         .catch(() => undefined)
     );
     return;
@@ -260,6 +270,8 @@ self.addEventListener('message', (event) => {
       )
         // The bundles are in, so the page that named them can be stored too.
         .then(() => storeStartedPage(cache))
+        .catch(() => undefined)
+        .then(() => warmWantedModels(cache))
         .catch(() => undefined)
     )
   );

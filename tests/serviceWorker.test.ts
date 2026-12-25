@@ -1346,3 +1346,36 @@ describe('offline copy of the game: the VR edition next door', () => {
     expect(readFileSync('public/sw.js', 'utf8')).toContain("const CACHE_NAME = 'mouthlife-shell-v8';");
   });
 });
+
+describe('offline copy of the game: detailed models on the first visit', () => {
+  it.each(['before the page is reported', 'while the page is being stored', 'after the page is stored'] as const)(
+    'stores the detailed models on the first visit when they are asked for %s',
+    async (when) => {
+      const site = new Site();
+      site.deploy('V1');
+      const phone = new Phone(site);
+      await phone.updateCheck(); // installed, with no page stored yet: its bundles are not in
+      const worker = phone.worker!;
+      expect(phone.pageAt('./index.html')).toBe('none');
+      const loaded = filesThePageLoads(await (await site.fetch(site.base)).text(), site.base).map((f) => site.address(f.url));
+      const models = [`${site.base}assets/toothbrush-H1.mlp`, `${site.base}assets/floss_pick-H1.mlp`];
+      for (const u of models) site.files.set(u.slice(site.base.length), { body: 'mesh', type: 'application/octet-stream' });
+      const warm = () => worker.message({ type: 'warm-models', urls: models });
+      const report = () => worker.message({ type: 'precache', urls: loaded });
+
+      if (when === 'before the page is reported') {
+        await warm();
+        await report();
+      } else if (when === 'while the page is being stored') {
+        await Promise.all([report(), warm()]);
+      } else {
+        await report();
+        await warm();
+      }
+      await settle(site);
+
+      expect(phone.pageAt('./index.html')).toBe('V1');
+      for (const u of models) expect(phone.has(u.slice(site.base.length)), u).toBe(true);
+    },
+  );
+});
