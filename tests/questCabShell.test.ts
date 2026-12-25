@@ -226,6 +226,8 @@ describe('the paint job (G1.2)', () => {
       stickTexture: picture,
       leverTexture: picture,
       boomTexture: picture,
+      brushHead: load('vr_cab_brush_head'),
+      brushHeadTexture: picture,
     };
     const shell = new CabShell();
     let torus = 0;

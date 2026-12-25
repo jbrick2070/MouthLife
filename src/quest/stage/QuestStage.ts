@@ -45,6 +45,7 @@ import { QuestSprings, vrSpringNow } from './springLook';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
+import { BrushPose, drawnStreet, handOnStreet, type BrushDrive, type Ground } from './brushPose';
 import { PlaqueMounds, type MoundFrame, type MoundGrid } from './mounds';
 import { cockpitDepthCue } from './cockpitLook';
 import { applyGumPatch, setGumMuseum, setGumScale, type GumUniforms } from './gumShader';
@@ -105,6 +106,8 @@ export interface MountedCity {
   readonly skylineBox: Box3Like | null;
   /** G3.2: the ground at the city's start (terrain and starting plaque), which the props are placed on. */
   readonly startGround: PropGround;
+  /** The street as it is drawn, which the cab's brush stands on (brushPose.ts). */
+  readonly drawnGround: Ground;
   /** The contact walls between crowns, drawn in the enamel (null with none, or in Museum Arch). */
   ridges: THREE.Mesh | null;
   /** The 3D teeth and gums, once their file has loaded. */
@@ -220,6 +223,10 @@ export class QuestStage {
   readonly mounds = new PlaqueMounds();
   /** The entity close-up pass for the cab (closeUp.ts): patched before anything is compiled. */
   readonly closeUp: CabCloseUp;
+  /** The cab's brush this frame (brushPose.ts): bristles, head, boom and sweep all go by this one pose. */
+  readonly brush = new BrushPose();
+  private readonly brushDrive: BrushDrive = { x: 0, y: 0, z: 0, facing: 0, heading: 0, ahead: 0, side: 0, scrubbing: false, nowSec: 0, reducedMotion: false };
+  private brushPosed = false;
   /** G3.3: the cab's ambient motes and fresh-clean bubbles (one draw; hidden at the table and under Reduce Motion). */
   readonly motes = new AmbientMotes();
   /** The Surge in the cab: a wave that rolls away from it (one draw while it lives; surgeWave.ts). */
@@ -736,6 +743,7 @@ export class QuestStage {
     }
 
     const startGround = groundFromGrid((x, z) => sampleTerrainHeight(cartridge, x, z), session.grid, CELL_SIZE);
+    const drawnGround = drawnStreet(stage.group) ?? ((x: number, z: number) => sampleTerrainHeight(cartridge, x, z));
     const root = this.root;
     const unwire = wireBursts(bus, this.entities, session, {
       inCab: () => this.cabView,
@@ -777,6 +785,7 @@ export class QuestStage {
       stageBox,
       skylineBox: museumMode ? panelBox : skyBox.isEmpty() ? null : plainBox(skyBox),
       startGround,
+      drawnGround,
       props: null,
       ridges,
       mouth: null,
@@ -864,6 +873,32 @@ export class QuestStage {
       g.removeFromParent();
     }
     for (const r of seen) r.dispose();
+  }
+
+  /**
+   * Stands the cab's brush on the street for the frame about to be drawn. main.ts asks as it seats the cab, so
+   * the head and the boom take the very pose update() gives the bristles. `sway` is the brushing hand's move
+   * (cab frame, metres). It eases by the picture's own clock, so a held picture has it in place at once.
+   * Null without a city.
+   */
+  poseBrush(heading: number, sway: Readonly<Vec3> | null, metresPerUnit: number, reducedMotion: boolean, nowSec: number): BrushPose | null {
+    const city = this.mounted;
+    if (!city) return null;
+    const s = city.session;
+    const d = this.brushDrive;
+    d.x = s.probePos.x;
+    d.y = s.probeY;
+    d.z = s.probePos.z;
+    d.facing = s.probeFacingRad;
+    d.heading = heading;
+    handOnStreet(sway, metresPerUnit, d);
+    // As the last frame had it: the press eases over 70 ms, so one frame later is not seen.
+    d.scrubbing = this.entityFrame.scrubbingActive;
+    const dt = Math.min(0.1, nowSec - d.nowSec);
+    d.nowSec = nowSec;
+    d.reducedMotion = reducedMotion;
+    this.brushPosed = true;
+    return this.brush.step(d, city.drawnGround, dt);
   }
 
   /**
@@ -1007,6 +1042,10 @@ export class QuestStage {
     cf.scrubbing = scrubbing;
     cf.bite = frame.bite ?? 0;
     cf.gateBeacon = frame.gateBeacon ?? null;
+    if (cf.cab && !this.brushPosed) this.poseBrush(frame.seat?.heading ?? session.probeFacingRad, null, frame.metresPerUnit, frame.reducedMotion, nowSec);
+    this.brushPosed = false;
+    cf.brush = cf.cab ? this.brush : null;
+    cf.street = city.drawnGround;
     this.closeUp.update(cf);
     const shadows = this.closeUp.contactShadows(this.entities.contactShadows, this.entities.contactShadowCount);
     enamel.setContactShadows(shadows.list, shadows.count);

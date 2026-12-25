@@ -22,6 +22,7 @@ import { dashButtonPieces } from './cabDashButtons';
 import { dashFacePieces } from './cabDashFace';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
+import { BRUSH_COLLAR, BRUSH_HEAD_TURN, buildBrushHeadGeometry, pearlMatcap, plainBrushHead, withBrushNeck } from './brushHead';
 import { buildMeshyBoomGeometry, type VrCabModelSet } from './vrCabModels';
 import { CAB_BODY_PARTS, CAB_BODY_WHITE, cabBodyPieces, type CabBodyModel } from './cabBodyModel';
 
@@ -105,6 +106,8 @@ export class CabShell {
   /** The boom, from the nose to the brush head's collar. */
   readonly boom: THREE.Mesh;
   readonly collar: THREE.Mesh;
+  /** The toothbrush head on the bristles' roots, at the end of the boom (brushHead.ts). */
+  readonly head: THREE.Mesh;
   /** The Porthole's closed pod with its window (hidden for the Canopy). */
   readonly pod = new THREE.Group();
   private readonly overlayMaterial: THREE.ShaderMaterial;
@@ -125,6 +128,11 @@ export class CabShell {
   /** Scratch vectors for setBoom and showReticle, which run every frame and allocate nothing. */
   private readonly boomDir = new THREE.Vector3();
   private readonly boomTarget = new THREE.Vector3();
+  private readonly headTurn = new THREE.Quaternion();
+  private readonly headCollar = new THREE.Vector3();
+  private readonly headScale = new THREE.Vector3(1, 1, 1);
+  private pearl: THREE.Texture | null = null;
+  private readonly toCab = new THREE.Matrix4();
   private readonly reticleGround = new THREE.Vector3();
   private readonly reticleMarker = new THREE.Vector3();
   private readonly reticleLocal = new THREE.Vector3();
@@ -179,8 +187,11 @@ export class CabShell {
     // The boom and its collar: placed each frame by setBoom().
     this.boom = part(new THREE.CylinderGeometry(0.032, 0.04, 1, 10), neck, 'cab-boom');
     this.collar = part(new THREE.TorusGeometry(0.06, 0.022, 8, 18), collar, 'cab-collar');
-    g.add(this.boom, this.collar);
-    this.setBoom(new THREE.Vector3(0, -0.74, -0.94));
+    // The brush head: placed each frame, with the boom's end, by setBrush().
+    this.head = part(plainBrushHead(), paint.material('gloss', 0xe3e9ef), 'cab-brush-head');
+    this.head.matrixAutoUpdate = false;
+    g.add(this.boom, this.collar, this.head);
+    this.setBrush(new THREE.Vector3(0, -0.94, -1.4), new THREE.Quaternion().setFromAxisAngle(this.up, Math.PI / 2));
 
     this.buildPod();
     g.add(this.pod);
@@ -314,7 +325,8 @@ export class CabShell {
     this.boomModelAttached = true;
     this.boomTexturesList = models.boomTexture ? [models.boomTexture] : [];
     const oldGeo = this.boom.geometry;
-    this.boom.geometry = buildMeshyBoomGeometry(models.boom);
+    const boomGeo = buildMeshyBoomGeometry(models.boom);
+    this.boom.geometry = models.brushHead ? withBrushNeck(boomGeo) : boomGeo;
     oldGeo.dispose();
     this.boom.material = this.paint.material('satin', 0xffffff, {
       vertexColors: true,
@@ -325,6 +337,16 @@ export class CabShell {
     this.collar.visible = false;
     this.collar.removeFromParent();
     this.collar.geometry.dispose();
+    if (models.brushHead) {
+      if (models.brushHeadTexture) this.boomTexturesList.push(models.brushHeadTexture);
+      const plain = this.head.geometry;
+      this.head.geometry = buildBrushHeadGeometry(models.brushHead);
+      plain.dispose();
+      // The boom's own variant of the paint with a light of its own, so the head adds no program.
+      const pearl = this.paint.material('gloss', 0xffffff, { vertexColors: true, map: models.brushHeadTexture, relief: false });
+      pearl.matcap = this.pearl = pearlMatcap();
+      this.head.material = pearl;
+    }
   }
 
   get hasBodyModel(): boolean {
@@ -348,6 +370,18 @@ export class CabShell {
     const kept = joinPieces(buildTub(), buildFrame(D), buildBinnacle(D), lampPieces(), dashButtonPieces());
     for (const kind of ['gloss', 'satin', 'rubber'] as const) kept[kind] = kept[kind].filter((p) => !CAB_BODY_PARTS.some((part) => part.name === p.name));
     this.body.adopt(cardsLast(joinPieces(cabBodyPieces(model.mesh), kept)), model.texture, CAB_BODY_WHITE);
+  }
+
+  /**
+   * Puts the brush head on the bristles and the boom's end in the head's collar. `root` is the middle of
+   * the bristles at their roots and `turn` the brush's turn (x ahead, y up, z to the right), both in the
+   * world, as the bristles themselves are placed.
+   */
+  setBrush(root: THREE.Vector3, turn: THREE.Quaternion): void {
+    const m = this.head.matrix.compose(root, this.headTurn.copy(turn).multiply(BRUSH_HEAD_TURN), this.headScale);
+    m.premultiply(this.toCab.copy(this.group.matrixWorld).invert());
+    this.head.matrixWorldNeedsUpdate = true;
+    this.setBoom(this.headCollar.copy(BRUSH_COLLAR).applyMatrix4(m));
   }
 
   /** Points the boom from the nose to the brush head's collar (cab frame, metres), with optional hand sway. */
@@ -441,7 +475,7 @@ export class CabShell {
 
   dispose(): void {
     const seen = new Set<{ dispose(): void }>();
-    for (const root of [this.group, this.reticle]) {
+    for (const root of [this.group, this.reticle, this.collar]) {
       root.traverse((o) => {
         const mesh = o as THREE.Mesh;
         // The merged body releases its own geometry and livery, the lamps theirs.
@@ -459,6 +493,7 @@ export class CabShell {
     this.body.dispose();
     this.lamps.dispose();
     this.controls.dispose();
+    this.pearl?.dispose();
     this.paint.dispose();
   }
 }

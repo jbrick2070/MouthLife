@@ -62,6 +62,7 @@ const VR_SKIP_FILES = new Set([
   'src/quest/iwerDev.ts',
   'src/quest/testCity.ts',
   'src/quest/tuning.ts',
+  'src/quest/stage/cabBristles.ts',
   'src/quest/stage/closeUp.ts',
   'src/quest/stage/gumShader.ts',
   'src/quest/stage/propPlacement.ts',

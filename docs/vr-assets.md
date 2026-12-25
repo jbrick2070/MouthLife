@@ -10,6 +10,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 | What | Made with | Licence and terms |
 |---|---|---|
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
+| The toothbrush head at the end of the cab's boom (`vr/vr_cab_brush_head`) | Modelled and painted by this repository's own Blender script, `scripts/quest/makeBrushHead.py`, after a generated reference picture (Gemini image generation through the Antigravity CLI). Meshy was tried first and its edges came out soft: nothing of that try is shipped | The repository's own licence |
 | Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
 | Cleared enamel's polish on the flat stage (`stage/enamel_polish.webp`, the Apple app's twin in `AppleModels/stage/`) | Numbers worked out by `scripts/web-models/bakeEnamel.mjs`; no picture, model or other source behind it | The project's own |
@@ -75,6 +76,8 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `vr/vr_cab_body.webp` | 77,156 | `49d8697620a9d1d8b61ed8fd18597dcd02bf5f3156a7435aa8b3ebd79190f54b` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
+| `vr/vr_cab_brush_head.mlp` | 47,994 | `d4fc0cd637692c7014df7787151632b6e3b73df6ea37b6b4a65f9be30c75751e` |
+| `vr/vr_cab_brush_head.webp` | 8,264 | `f14c2c47f6f8ed8fa80ff097448d393377c570354b6a53e08b1d0c5ee2c740eb` |
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
 | `vr/vr_cab_glove.webp` | 128,974 | `3da3aa8f24250805200f2556caa7e55572183960e6e2f99c0f5df9c9cabe1ded` |
 | `vr/vr_cab_lever.mlp` | 25,624 | `9cf95fc2cd2559703fa6f8d3a990212343c8be842442c7021e0495d4e5858a6e` |
@@ -189,6 +192,8 @@ Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-
 | `vr_cab_glove` | `01a28bd0-cc5e-761c-99ed-dc4850b27bba` | a chunky glossy friendly pilot glove for a tooth-cleaning submarine (left hand, relaxed ready grip pose, turquoise teal cuff, bright cyan and pearly white articulated shell, coral accent trim) | `032e7ea72f884e346a3098f77023db57c383e8ec82a87af9c34607a3638952fa` |
 | `vr_cab_lever` | `01a28bd0-cc4c-7487-817c-22860eef4faf` | a chunky glossy spacecraft scrub throttle T-bar lever on a round cyan collar and teal stalk, smooth pearly white ergonomic handle with subtle grip ridges and coral accent end-caps | `f57bc32b96a824cfe9cd2423cbc51861be41be36a57c41457e28867f4c2863d1` |
 | `vr_cab_stick` | `01a28bd0-cc46-7268-8917-6cf0968497c0` | a chunky glossy spacecraft control joystick with dark slate fluted stalk, bright cyan ring collar, smooth pearly white ergonomic dome grip knob with teal trim band | `822ac149bf783b1a046d9e34327e4659f934590800fb496984a5cafc45f1bd03` |
+
+`vr_cab_brush_head` (2026-12-25, 3,087 triangles, one 512 picture) has no Meshy source. `blender --background --factory-startup --disable-autoexec --python scripts/quest/makeBrushHead.py -- --out <dir>` writes the same model and picture every time; `convert()` of `scripts/quest/convertProps.mjs` makes its `.mlp` and `cwebp -q 88 -m 6` its `.webp`.
 
 ### G4 entity models (`src/quest/assets/vr/`, 2026-12-17 Meshy 7.5 Pro, carried over per `NOTE-models.md` §1 & §3)
 
