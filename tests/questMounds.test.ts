@@ -134,6 +134,41 @@ describe('mound pops', () => {
     expect(m.update(frame)).toEqual([]);
   });
 
+  it('a half-scrubbed mound is there again after the head turned away or the cab drove past it, and still pops', () => {
+    const g = grid(0.8);
+    const m = new PlaqueMounds();
+    const eye = { x: 30, z: 20 };
+    const ahead = { grid: g, eye, look: { x: 1, z: 0 }, metresPerUnit: 1, terrainY: flat, inCab: true };
+    m.update(ahead);
+    // Mounds 4 to 8 m ahead, brushed but not clean: under what a new mound needs.
+    const half = m.drawn.filter((s) => s.x - eye.x > 4 && s.x - eye.x < 8 && Math.abs(s.z - eye.z) < 3);
+    expect(half.length).toBeGreaterThan(10);
+    for (const s of half) g.density[s.cell] = 0.2;
+    const shows = () => half.filter((s) => m.drawn.some((d) => d.cell === s.cell)).length;
+    m.update(ahead);
+    expect(shows()).toBe(half.length);
+    for (const away of [{ ...ahead, look: { x: -1, z: 0 } }, { ...ahead, eye: { x: 41.5, z: 20 } }]) {
+      for (let i = 0; i < 3; i++) expect(m.update(away)).toEqual([]);
+      // Not drawn while behind, and there again.
+      expect(shows()).toBe(0);
+      expect(m.update(ahead)).toEqual([]);
+      expect(shows()).toBe(half.length);
+    }
+    for (const s of half) g.density[s.cell] = 0.05;
+    expect(m.update(ahead)).toHaveLength(half.length);
+    expect(shows()).toBe(0);
+    // Cleaned while out of sight: gone without a pop, and not back.
+    const other = m.drawn.find((s) => s.x - eye.x > 5)!;
+    m.update({ ...ahead, look: { x: -1, z: 0 } });
+    g.density[other.cell] = 0.05;
+    expect(m.update({ ...ahead, look: { x: -1, z: 0 } })).toEqual([]);
+    g.density[other.cell] = 0.2;
+    expect(m.update({ ...ahead, look: { x: -1, z: 0 } })).toEqual([]);
+    m.update(ahead);
+    expect(m.drawn.some((s) => s.cell === other.cell)).toBe(false);
+    m.dispose();
+  });
+
   it('does not pop a mound that leaves the radius, or one pushed out at the cap', () => {
     const g = grid(0.8);
     const m = new PlaqueMounds();
