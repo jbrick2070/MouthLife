@@ -6,6 +6,8 @@ const FUNCTIONS = {
   max: Math.max,
   min: Math.min,
   sin: Math.sin,
+  cos: Math.cos,
+  pow: Math.pow,
   fract: (x: number) => x - Math.floor(x),
   step: (edge: number, x: number) => (x < edge ? 0 : 1),
   clamp: (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),
@@ -26,7 +28,7 @@ export function runGlslColour(glsl: string, out: string, colour: readonly number
       .replace(/\/\/.*$/gm, '')
       .replace(/vec3\(([^(),]+),([^(),]+),([^(),]+)\)/g, (_m, ...parts: string[]) => `(${parts[channel]})`)
       .replace(/\b(?:float|vec3) (\w+) = /g, 'let $1 = ')
-      .replace(/\b([A-Za-z]\w*)\.([xyzw])\b/g, '$1_$2');
+      .replace(/\b([A-Za-z]\w*)\.([xyzwrgb])\b/g, '$1_$2');
     const names = [...Object.keys(FUNCTIONS), out, ...Object.keys(vars)];
     const run = new Function(...names, `${js}\nreturn ${out};`) as (...values: unknown[]) => number;
     return run(...Object.values(FUNCTIONS), colour[channel], ...Object.values(vars));

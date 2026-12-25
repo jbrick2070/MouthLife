@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createGingivaMaterial } from '../src/engine/render/CartridgeMeshBuilder';
-import { applyGumPatch, GINGIVA_GUM_PATCHES, patchGumSource, QUEST_GUM_M, setGumScale } from '../src/quest/stage/gumShader';
+import { applyGumPatch, GINGIVA_GUM_PATCHES, patchGumSource, QUEST_GUM_M, QUEST_GUM_ROOT_APART, setGumScale } from '../src/quest/stage/gumShader';
 import { occurrences } from '../src/quest/stage/streetShader';
+import { runGlslColour } from './support/glslChannel';
 
 // Quest graphics sprint G2.4: the gum walls patch (src/quest/stage/gumShader.ts). The anchor guard: every
 // anchor is in the shared gingiva shader exactly once, and the patched source differs from the original
@@ -94,5 +95,71 @@ describe('gum walls patch: anchor guard', () => {
     expect(QUEST_GUM_M.none).toBe(14);
     expect(QUEST_GUM_M.fold).toBeLessThanOrEqual(QUEST_GUM_M.fade);
     expect(QUEST_GUM_M.foldFull).toBeLessThan(QUEST_GUM_M.fold);
+  });
+});
+
+describe('gum walls: their own shape from the cab', () => {
+  const after = (name: string) => GINGIVA_GUM_PATCHES.find((p) => p.name === name)!.after!;
+  const luma = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const gum = [0.6, 0.2, 0.22];
+  // Everything the shape may read is given here, so a noise or a distance creeping in fails the run: the wall
+  // looks the same from the far end of the street as from beside it.
+  const shape = between(after('museum ceramic and plinth'), 'if (uQuestGum > 0.5 && !QG_MUSEUM) {', 'col += ');
+  /** The gum's colour at a baked shade (0.96 at the crest, 0.52 at the foot), a place and a way the wall faces. */
+  const wall = (shade: number, x: number, z: number, nx = 0, nz = 1) =>
+    runGlslColour(shape, 'col', gum, { vColor_r: shade, vWorldPos_x: x, vWorldPos_z: z, vNormal_x: nx, vNormal_z: nz });
+  const CREST = 0.96;
+  const FOOT = 0.52;
+  const root = 0;
+  const between2 = QUEST_GUM_ROOT_APART / 2;
+
+  it('runs from a pale lip to a deep foot that is still red, not black', () => {
+    for (const x of [root, between2]) {
+      const lip = wall(CREST, x, 0);
+      const foot = wall(FOOT, x, 0);
+      expect(luma(lip)).toBeGreaterThan(luma(gum));
+      expect(luma(foot)).toBeLessThan(luma(lip) * 0.7);
+      expect(luma(foot)).toBeGreaterThan(luma(lip) * 0.25);
+      expect(foot[0] / foot[1]).toBeGreaterThan(lip[0] / lip[1]);
+      // It only ever darkens on the way down: no bands.
+      let last = Infinity;
+      for (let s = CREST; s >= FOOT; s -= 0.02) {
+        const v = luma(wall(s, x, 0));
+        expect(v).toBeLessThanOrEqual(last + 1e-9);
+        last = v;
+      }
+    }
+  });
+
+  it('is scalloped: the border hangs lower between two roots, one after another along the wall', () => {
+    const middle = 0.76;
+    expect(luma(wall(middle, between2, 0))).toBeGreaterThan(luma(wall(middle, root, 0)) * 1.15);
+    expect(wall(middle, root + QUEST_GUM_ROOT_APART, 0)[1]).toBeCloseTo(wall(middle, root, 0)[1], 3);
+    // A wall that runs north has its roots along z, and neither has any across its own thickness.
+    expect(wall(middle, 0.4, between2, 1, 0)[1]).toBeCloseTo(wall(middle, between2, 0.4, 0, 1)[1], 6);
+    expect(wall(middle, 0, 1, 0, 1)[1]).toBeCloseTo(wall(middle, 0, 1.4, 0, 1)[1], 6);
+  });
+
+  it('turns a corner without a seam', () => {
+    for (let a = 0; a < 90; a++) {
+      const at = (deg: number) => luma(wall(0.76, 1.3, 0.2, Math.sin((deg * Math.PI) / 180), Math.cos((deg * Math.PI) / 180)));
+      expect(Math.abs(at(a + 1) - at(a))).toBeLessThan(0.02);
+    }
+  });
+
+  it('has no white glitter along the lip, in the cab only', () => {
+    const wet = after('wet sheen');
+    const cab = `if (uQuestGum > 0.5 && !QG_MUSEUM) {${between(wet, 'if (uQuestGum > 0.5 && !QG_MUSEUM) {', '}')}}`;
+    const lines = /col \+= vec3\(0\.95, 0\.98, 1\.0\) \* meniscus[^;]*;/.exec(createGingivaMaterial(0xe66c7e).fragmentShader)![0];
+    const lip = (facing: number, vars: Record<string, number | boolean> = {}) =>
+      runGlslColour(`${lines}\nfloat broad = 0.2;\n${cab}`.replaceAll('max(dot(N, H), 0.0)', 'facing'), 'col', gum, { facing, meniscus: 1, uQuestGum: 1, QG_MUSEUM: false, ...vars }).map((v, i) => v - gum[i]);
+    for (const facing of [0, 0.7, 0.95, 1]) {
+      const shared = lip(facing, { uQuestGum: 0 });
+      expect(lip(facing, { QG_MUSEUM: true })).toEqual(shared);
+      lip(facing).forEach((v, i) => {
+        expect(v).toBeGreaterThanOrEqual(0);
+        expect(v).toBeLessThan(shared[i] * 0.25);
+      });
+    }
   });
 });
