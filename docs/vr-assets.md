@@ -199,6 +199,23 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 | `vr_trophy_shelf.mlp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | 12,000 | 239,008 | `906cb0d54cc021e772f0cf9d9b80b372ca4fa2bd7fac012f85597033651fce7f` |
 | `vr_trophy_shelf.webp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | — | 109,592 | `b15ce177bb05eec392bde67938b60f393c3f165340ebf47a4a96719897c10349` |
 
+### Home's round deck (`src/quest/assets/vr/`, 2026-12-25)
+
+Made in this repo, no outside model: the shapes are code (`src/quest/places/homeDeck.ts`), and `scripts/quest/bakeHomeDeck.mjs` paints the plates and bakes the light and the furniture's soft shadows in Blender. Bake again after moving furniture.
+
+| File | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `vr_home_deck.webp` | 1024 x 1024 | 62,362 | `a10b73bb47e86299e405a1c0005bc627c400b91a82ef9e39528398f04e78a255` |
+
+### Home's globe maps (`src/quest/assets/vr/`, 2026-12-25)
+
+Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/assets/models/earth_map.webp`), no outside picture.
+
+| File | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `vr_home_earth.webp` | 2048 x 1024 | 256,256 | `7e841c2555344589f02ca6f91773270c42fe6a8db2cbdee48bb6ad015b3522d4` |
+| `vr_home_earth_mask.webp` | 2048 x 1024 | 318,660 | `09f0dbcf86a0247eb522ba8033dfe6370b19f5441eae60eb330b471b1965592e` |
+
 ### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
 
 Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centres and sizes them). The station is cut down in Blender from this repo's `assets-src/vr/models/au_skylab.glb`; the rescue molar in its life ring was generated with Meshy 7.5 from a Codex-generated reference picture (30 credits).
