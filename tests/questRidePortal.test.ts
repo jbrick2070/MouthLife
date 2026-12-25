@@ -1,0 +1,106 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import * as THREE from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
+import { RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
+import { RING_TEETH } from '../src/quest/finale/ridePortal';
+import { RideWorld } from '../src/quest/finale/RideWorld';
+
+// The portal at the end of the ending's flight: rings of teeth, each set in its gum, in the colours of two cities.
+
+const kitOf = (city: string): RideKit => {
+  const b = readFileSync(resolve(__dirname, '../src/quest/assets/ride', `${city}.mlk`));
+  return { models: decodeRideKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer), picture: { width: 4, height: 4 } as unknown as ImageBitmap };
+};
+interface Inside {
+  rings: THREE.InstancedMesh;
+  gums: THREE.InstancedMesh;
+  ringMiddle(z: number): { x: number; y: number };
+}
+const pose = (): RidePose => ({ x: 0, y: 0, z: 0, yaw: 0, speed: 0 });
+const ringZ = (k: number) => RING_FLIGHT.firstZ - k * RING_FLIGHT.spacing;
+/** Every corner of one copy, in the ride's own metres. */
+const corners = (mesh: THREE.InstancedMesh, i: number): THREE.Vector3[] => {
+  const m = new THREE.Matrix4();
+  mesh.getMatrixAt(i, m);
+  const pos = mesh.geometry.getAttribute('position');
+  return Array.from({ length: pos.count }, (_, k) => new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(m));
+};
+/** Which ring a copy belongs to: the one it hangs at. */
+const ringOf = (mesh: THREE.InstancedMesh, i: number): number => {
+  const m = new THREE.Matrix4();
+  mesh.getMatrixAt(i, m);
+  return Math.round((RING_FLIGHT.firstZ - m.elements[14]) / RING_FLIGHT.spacing);
+};
+const angleGap = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+describe('the portal of teeth', () => {
+  let world: RideWorld;
+  let inside: Inside;
+  beforeAll(() => {
+    world = new RideWorld('toronto', kitOf('toronto'));
+    inside = world as unknown as Inside;
+    world.step(27.5, 40);
+  });
+
+  it('leaves the way through wide open', () => {
+    const at = pose();
+    let nearest = Infinity;
+    for (const mesh of [inside.rings, inside.gums]) {
+      for (let i = 0; i < mesh.count; i++) {
+        for (const p of corners(mesh, i)) {
+          world.path.at(world.path.timeAtZ(p.z), at);
+          nearest = Math.min(nearest, Math.hypot(p.x - at.x, p.y - at.y));
+        }
+      }
+    }
+    expect(nearest).toBeGreaterThan(2);
+    expect(nearest).toBeLessThan(3);
+  });
+
+  it('shows every tooth by itself: neighbours do not run into each other', () => {
+    for (const k of [0, 5, 11]) {
+      const middle = inside.ringMiddle(ringZ(k));
+      const teeth = Array.from({ length: inside.rings.count }, (_, i) => i).filter((i) => ringOf(inside.rings, i) === k);
+      expect(teeth).toHaveLength(RING_TEETH);
+      for (const i of teeth) {
+        const m = new THREE.Matrix4();
+        inside.rings.getMatrixAt(i, m);
+        const own = Math.atan2(m.elements[13] - middle.y, m.elements[12] - middle.x);
+        // Half of a twelfth of the way round belongs to each side of a tooth; its rounded crown may touch the next one.
+        const widest = Math.max(...corners(inside.rings, i).map((p) => angleGap(Math.atan2(p.y - middle.y, p.x - middle.x), own)));
+        expect(widest).toBeLessThan((Math.PI / RING_TEETH) * 1.12);
+      }
+    }
+  });
+
+  it('keeps the roots inside the gum, and the crowns out of it', () => {
+    const middle = inside.ringMiddle(ringZ(0));
+    const gum = corners(inside.gums, Array.from({ length: inside.gums.count }, (_, i) => i).find((i) => ringOf(inside.gums, i) === 0)!);
+    const outside = Math.max(...gum.map((p) => Math.hypot(p.x - middle.x, p.y - middle.y)));
+    const edge = Math.min(...gum.map((p) => Math.hypot(p.x - middle.x, p.y - middle.y)));
+    const tooth = Array.from({ length: inside.rings.count }, (_, i) => i).find((i) => ringOf(inside.rings, i) === 0)!;
+    const reach = corners(inside.rings, tooth).map((p) => Math.hypot(p.x - middle.x, p.y - middle.y));
+    expect(Math.max(...reach)).toBeLessThan(outside);
+    expect(Math.min(...reach)).toBeLessThan(edge - 0.4);
+  });
+
+  it('draws only the rings that are not far behind, and none when the ship is through', () => {
+    const at = pose();
+    let before = Infinity;
+    for (let t = 27.5; t <= world.path.duration; t += 0.1) {
+      world.step(t, 40 + t);
+      world.path.at(t, at);
+      const drawn = inside.rings.visible ? inside.rings.count : 0;
+      expect(inside.gums.visible ? inside.gums.count * RING_TEETH : 0).toBe(drawn);
+      expect(drawn).toBeLessThanOrEqual(before);
+      // Every ring ahead is there.
+      const ahead = new Set(Array.from({ length: RING_FLIGHT.count }, (_, k) => k).filter((k) => ringZ(k) < at.z));
+      for (let i = 0; i < drawn; i++) ahead.delete(ringOf(inside.rings, i));
+      expect([...ahead], `t ${t}`).toEqual([]);
+      before = drawn;
+    }
+    expect(before).toBe(0);
+  });
+});

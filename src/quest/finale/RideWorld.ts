@@ -12,6 +12,7 @@ import type { RideKit } from './rideKit';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
 import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
 import { leadingTooth, type LeadPose } from './rideLead';
+import { gumGeometry, gumGrowth, RING_TEETH, ringGum, ringOpening, ringsLeft, ringTooth, toothGrowth } from './ridePortal';
 import { canalHalf, CITY_END_Z, CITY_START_Z, PEAK, QUAY_Y, RIDE_PLACES, rideIslets, ridePiers, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
@@ -40,8 +41,6 @@ export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15 } as const;
 export { TOOTH } from './rideLead';
 export { PEAK } from './rideLayout';
-const RING_TEETH = 12;
-const RING_FIRST_Z = RING_FLIGHT.firstZ;
 const RING_COUNT = RING_FLIGHT.count;
 
 interface RideLook {
@@ -243,6 +242,7 @@ export class RideWorld {
   /** Crystal islets standing in the open water before the mountain rises, where the sea has room for them. */
   private readonly islets: THREE.InstancedMesh | null;
   private readonly rings: THREE.InstancedMesh;
+  private readonly gums: THREE.InstancedMesh;
   private readonly picture: THREE.Texture;
   private readonly pictureBitmap: ImageBitmap;
   private readonly ownsPicture: boolean;
@@ -356,7 +356,7 @@ export class RideWorld {
 
     /** `polish` is how white the studio window shines in it. */
     const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, polish = 0.65, extra: THREE.ShaderMaterialParameters = {}) =>
-      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uPolish: { value: polish }, uRise: riseBy });
+      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uPolish: { value: polish }, uPearl: { value: 0 }, uRise: riseBy });
     const still = { value: 1 };
 
     // The city's sign: a wreath of its own emblem that the player flies through.
@@ -368,9 +368,12 @@ export class RideWorld {
     this.loose = looseOf(look.sign);
     this.signPass = this.path.timeAtZ(SIGN.z);
     this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.2, 0.3), SIGN.count + this.loose.count), 'sign', 0);
+    // White: the teeth of the rings have colours, and the three share one program.
+    this.sign.setColorAt(0, _tint.set(0xffffff));
     this.sign.geometry.computeBoundingBox();
     this.emblemMiddle = this.sign.geometry.boundingBox!.max.y / 2;
     this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);
+    this.tooth.setColorAt(0, _tint.set(0xffffff));
     this.tooth.setMatrixAt(0, this.toothMatrix.identity());
     this.tooth.instanceMatrix.needsUpdate = true;
     this.toothGlow = (this.tooth.material as THREE.ShaderMaterial).uniforms.uGlow as { value: number };
@@ -389,9 +392,21 @@ export class RideWorld {
     const islets = rideIslets(city);
     this.islets = islets.length ? grown('islets', still, islets.flatMap((i) => this.crystals(i, 2.4))) : null;
 
-    this.rings = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').far, null), gloss('rings', 0, 0.1, still), RING_COUNT * RING_TEETH), 'rings', 0);
+    const tooth = part('tooth_hero');
+    this.rings = add(new THREE.InstancedMesh(propGeometry(tooth.mid ?? tooth.far, null), textured('rings', 0.1, 0.14), RING_COUNT * RING_TEETH), 'rings', 0);
+    (this.rings.material as THREE.ShaderMaterial).uniforms.uPearl.value = 1;
+    this.gums = add(new THREE.InstancedMesh(gumGeometry(), gloss('gums', 0, 0.3, still, 0.16), RING_COUNT), 'gums', 0);
+    const hsl = { h: 0, s: 0, l: 0 };
     const tint = new THREE.Color();
-    for (let i = 0; i < this.rings.count; i++) this.rings.setColorAt(i, tint.setHSL((Math.floor(i / RING_TEETH) * 0.083 + 0.5) % 1, 0.45, 0.82));
+    for (let k = 0; k < RING_COUNT; k++) {
+      // The two colours of the northern lights take turns, from this city's to the next one's.
+      const sky = this.looks[k % 2 ? 4 : 3];
+      const { h } = tint.copy(sky.from).lerp(sky.to, k / (RING_COUNT - 1)).getHSL(hsl);
+      const slot = RING_COUNT - 1 - k;
+      this.gums.setColorAt(slot, tint.setHSL(h, 0.8, 0.34));
+      tint.setHSL(h, 0.7, 0.5);
+      for (let i = 0; i < RING_TEETH; i++) this.rings.setColorAt(slot * RING_TEETH + i, tint);
+    }
     this.step(this.path.start, 0);
   }
 
@@ -622,24 +637,25 @@ export class RideWorld {
     this.mountain.visible = this.rise.value > 0 && t < RING_FLIGHT.start + 1.5;
 
     const open = smooth01((t - (T.portalOpen - 1)) / 1.8);
-    this.rings.visible = open > 0;
+    const left = ringsLeft(pose.z);
+    this.rings.visible = this.gums.visible = open > 0 && left > 0;
+    this.rings.count = left * RING_TEETH;
+    this.gums.count = left;
     if (this.rings.visible && (!this.ringsBuilt || open !== this.lastRingsOpen || clock !== this.lastRingsClock)) {
       this.ringsBuilt = true;
       this.lastRingsOpen = open;
       this.lastRingsClock = clock;
       for (let k = 0; k < RING_COUNT; k++) {
-        const z = RING_FIRST_Z - k * RING_FLIGHT.spacing;
+        const z = RING_FLIGHT.firstZ - k * RING_FLIGHT.spacing;
         const at = this.ringMiddle(z);
-        const grow = smooth01((open * (RING_COUNT + 4) - k) / 4);
+        const opening = ringOpening(open, k);
         const spin = clock * (k % 2 ? -0.35 : 0.35) + k * 0.4;
-        for (let i = 0; i < RING_TEETH; i++) {
-          const a = (i / RING_TEETH) * Math.PI * 2 + spin;
-          const r = RING_FLIGHT.radius * (1.5 - 0.5 * grow);
-          this.e.set(0, 0, a + Math.PI / 2);
-          this.rings.setMatrixAt(k * RING_TEETH + i, this.m.compose(this.p.set(at.x + Math.cos(a) * r, at.y + Math.sin(a) * r, z), this.q.setFromEuler(this.e), this.s.setScalar(2.5 * grow)));
-        }
+        const slot = RING_COUNT - 1 - k;
+        this.gums.setMatrixAt(slot, ringGum(this.m, at.x, at.y, z, spin, gumGrowth(opening)));
+        for (let i = 0; i < RING_TEETH; i++) this.rings.setMatrixAt(slot * RING_TEETH + i, ringTooth(this.m, i, at.x, at.y, z, spin, toothGrowth(opening, i)));
       }
       this.rings.instanceMatrix.needsUpdate = true;
+      this.gums.instanceMatrix.needsUpdate = true;
     }
     u.uTunnel.value = still ? 0 : smooth01((t - (RING_FLIGHT.start - 0.5)) / 1.5) * (1 - smooth01((t - RING_FLIGHT.end) / 1.5));
 

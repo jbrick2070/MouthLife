@@ -167,7 +167,7 @@ export const CITY_FRAG = /* glsl */ `
     light += vec3(0.52, 0.60, 0.88) * max(0.0, dot(n, moon)) * 0.42;
     // Street lamps wash the walls from below.
     #ifdef SPACE
-      light += vec3(0.10, 0.22, 0.42) * max(0.0, -n.y) * 1.4 + vec3(0.9, 0.86, 0.78) * max(0.0, dot(n, normalize(vec3(-0.75, 0.55, 0.35)))) * 0.75;
+      light += vec3(0.10, 0.22, 0.42) * max(0.0, -n.y) * 1.4 + vec3(0.9, 0.86, 0.78) * max(0.0, dot(n, normalize(vec3(-0.75, 0.55, 0.35)))) * 0.55;
     #else
     light += vec3(1.0, 0.58, 0.26) * lit * exp(-max(0.0, vPos.y - 0.9) * 0.13) * (1.05 - 0.5 * n.y);
     #endif
@@ -187,7 +187,11 @@ export const CITY_FRAG = /* glsl */ `
     col = mix(col, mix(lamp * (1.0 + 0.45 * tex.g), tex.rgb * (1.2 - 0.35 * n.y) + 0.04, sign1), glow * mix(on, lit, sign1));
     // The toy gloss: a moon highlight and a coloured edge.
     vec3 hv = normalize(v + moon);
-    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, hv)), 42.0) * 0.5 * close1;
+    float polish = 0.5 * close1;
+    #ifdef SPACE
+      polish *= 0.36; // its walls are white already
+    #endif
+    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, hv)), 42.0) * polish;
     col += uRim * pow(1.0 - max(0.0, dot(n, v)), 3.2) * (0.16 + 0.16 * lit) * (0.35 + 0.65 * close1);
     #ifndef SPACE
     col = mix(col, uHaze, 1.0 - exp(-away * 0.0055));
@@ -403,6 +407,7 @@ export const GLOSS_FRAG = /* glsl */ `
   uniform float uCrystal;
   uniform float uGlow;
   uniform float uPolish;
+  uniform float uPearl;
   uniform float uTime;
   uniform vec3 uHaze;
   varying vec3 vPos;
@@ -414,7 +419,8 @@ export const GLOSS_FRAG = /* glsl */ `
     varying vec2 vUv;
   #endif
   void main() {
-    vec3 tint = vTint;
+    // A tooth of the rings takes its gum's colour at the neck and turns to pearl toward its crown.
+    vec3 tint = mix(vTint, vec3(0.66, 0.68, 0.74), uPearl * smoothstep(0.45, 0.86, vUp));
     #ifdef TEXTURED
       tint *= texture2D(uPicture, vUv).rgb;
     #endif
@@ -432,9 +438,9 @@ export const GLOSS_FRAG = /* glsl */ `
     vec3 sky = mix(uAuroraB, uAuroraA, smoothstep(-0.3, 0.7, r.y));
     vec3 col = body + sky * (0.10 + 0.75 * rim) + vec3(1.0, 0.98, 0.94) * win * uPolish;
     if (uCrystal > 0.0) {
-      // Crystal glows from inside, brightest at its tips.
+      // Crystal glows from inside, brightest at its tips. Its polish keeps its colour: a face is flat, so all of it shines at once.
       float inner = pow(max(0.0, dot(n, v)), 1.5);
-      col = tint * (0.16 + 0.42 * key) + sky * (0.18 + 0.8 * rim) + tint * inner * (0.22 + 0.75 * smoothstep(0.35, 1.0, vUp)) + vec3(1.0) * win * 0.8;
+      col = tint * (0.16 + 0.42 * key) + sky * (0.18 + 0.8 * rim) + tint * inner * (0.22 + 0.35 * smoothstep(0.35, 1.0, vUp)) + mix(tint, vec3(1.0), 0.25) * win * 0.22;
       col += tint * 0.10 * sin(uTime * 0.8 + vPos.x * 0.7 + vPos.z * 0.5);
     }
     col += tint * uGlow;
