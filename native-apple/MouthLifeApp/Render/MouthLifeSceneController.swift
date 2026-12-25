@@ -134,6 +134,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// The Earth's lift and size as shown, eased (render thread only).
     private var homeEarthShown = (lift: 0.0, scale: BrushCamera.homeEarthScale)
     private var homeEarthSnap = true
+    private var besideLensKey: SIMD2<Double>?
     public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
@@ -1951,7 +1952,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             up: RenderBridge.scnVec3(0, 1, 0),
             localFront: RenderBridge.scnVec3(0, 0, -1)
         )
-        turnHomeAside()
+        applyHomeLens()
     }
 
     /// The left edge of a panel standing beside Home's mouth, while Home is shown sideways.
@@ -1960,11 +1961,24 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         return homeSky.withLock { $0.deckLeft }
     }
 
-    private func turnHomeAside() {
-        guard let deckLeft = homeDeckBeside else { return }
+    /// Puts the camera that looks past a panel in place, or the plain one back. It is a camera of its own because
+    /// SceneKit keeps a hand-set lens: the plain camera's field of view and depth range stay in charge elsewhere.
+    private func applyHomeLens() {
         let aspect = Double(viewportAspect)
-        let turn = BrushCamera.homeBesideTurn(deckLeft: deckLeft, aspect: aspect, verticalFovDeg: BrushCamera.fovDeg(aspect: aspect))
-        cameraNode.simdWorldOrientation = simd_quatf(angle: -Float(turn), axis: SIMD3<Float>(0, 1, 0)) * cameraNode.simdWorldOrientation
+        let shift = BrushCamera.homeBesideShift(deckLeft: homeDeckBeside, aspect: aspect)
+        guard shift != 0 else {
+            if cameraNode.camera !== camera { cameraNode.camera = camera }
+            besideLensKey = nil
+            return
+        }
+        let key = SIMD2<Double>(aspect, shift)
+        guard besideLensKey != key, let lens = camera.copy() as? SCNCamera else { return }
+        besideLensKey = key
+        lens.projectionTransform = SCNMatrix4(BrushCamera.offCentreProjection(
+            verticalFovDeg: BrushCamera.fovDeg(aspect: aspect), aspect: aspect,
+            near: camera.zNear, far: camera.zFar, shiftX: shift
+        ))
+        cameraNode.camera = lens
     }
 
     private func updateCameraRig(dt: Float) {
@@ -1988,7 +2002,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 up: RenderBridge.scnVec3(0, 1, 0),
                 localFront: RenderBridge.scnVec3(0, 0, -1)
             )
-            turnHomeAside()
+            applyHomeLens()
         }
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits

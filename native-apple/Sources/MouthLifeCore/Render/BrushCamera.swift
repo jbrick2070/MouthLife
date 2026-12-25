@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 // MARK: - The camera: Brush-Along moment by moment, and the numbers every other screen reads
 //
@@ -376,12 +377,26 @@ public enum BrushCamera {
     }
 
     /// Home on a phone held sideways: the panel stands at the right, from `deckLeft` (0 at the picture's left edge,
-    /// 1 at its right) on. The camera steps back by `homeBesideDolly` and turns right by this many radians, so the
-    /// mouth stands in the middle of what is left. It turns where it stands: moving aside would show the arch askew.
-    public static func homeBesideTurn(deckLeft: Double, aspect: Double, verticalFovDeg: Double) -> Double {
-        atan((1 - deckLeft) * tan(verticalFovDeg * .pi / 360) * aspect)
+    /// 1 at its right) on. The camera looks as it always does, `homeBesideDolly` further back, and its lens moves the
+    /// whole picture left by this much (in -1...1 picture units), so the mouth is in the middle of what is left.
+    /// Turning or moving the camera instead would hang the arch askew. Nothing moves upright.
+    public static func homeBesideShift(deckLeft: Double?, aspect: Double) -> Double {
+        guard let deckLeft, !isPortrait(aspect: aspect) else { return 0 }
+        return clamp(deckLeft, 0.2, 1) - 1
     }
     public static let homeBesideDolly: Double = 1.8
+
+    /// A perspective lens (column-major, as `SCNMatrix4` takes it) with its picture moved `shiftX` to the right.
+    /// The vertical term is the plain lens's, which the flossing cue reads.
+    public static func offCentreProjection(verticalFovDeg: Double, aspect: Double, near: Double, far: Double, shiftX: Double) -> simd_float4x4 {
+        let f = 1 / tan(verticalFovDeg * .pi / 360)
+        return simd_float4x4(columns: (
+            SIMD4<Float>(Float(f / aspect), 0, 0, 0),
+            SIMD4<Float>(0, Float(f), 0, 0),
+            SIMD4<Float>(Float(-shiftX), 0, Float(-(far + near) / (far - near)), -1),
+            SIMD4<Float>(0, 0, Float(-2 * far * near / (far - near)), 0)
+        ))
+    }
 
     /// Home upright: the Earth in the middle of the free space over the teeth (or over a panel that covers them),
     /// and filling it. `top` and `bottom` are that space's edges, from 0 at the picture's top to 1 at its bottom.
