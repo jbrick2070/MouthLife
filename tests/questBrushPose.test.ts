@@ -99,20 +99,30 @@ describe('the brush touches the street', () => {
     const bristles = bristlesOf(c);
     let poses = 0;
     let touching = 0;
+    let jerk = 0;
     for (let z = 3; z < c.worldDepth - 2; z += 4) {
       const brush = new BrushPose();
       let nowSec = 0;
+      let last = Number.NaN;
       for (let x = 2; x < c.worldWidth - 3; x += PROBE_MOVE_SPEED * DT) {
         nowSec += DT;
-        if (!onFloor(c, x, z, PROBE_RADIUS) || !onFloor(c, x + BRUSH.reach, z, 0)) continue;
-        brush.step(drive({ x, y: sampleTerrainHeight(c, x, z), z, nowSec }), street.ground, DT);
+        if (!onFloor(c, x, z, PROBE_RADIUS) || !onFloor(c, x + BRUSH.reach, z, 0)) {
+          last = Number.NaN;
+          continue;
+        }
+        const y = sampleTerrainHeight(c, x, z);
+        brush.step(drive({ x, y, z, nowSec }), street.ground, DT);
         const { tip } = bristles.at(brush, street.ground, nowSec, false)[MIDDLE];
         poses++;
         if (Math.abs(tip.y - street.ground(tip.x, tip.z)) <= 0.05) touching++;
+        if (!Number.isNaN(last)) jerk = Math.max(jerk, Math.abs(brush.root.y - y - last));
+        last = brush.root.y - y;
       }
     }
     expect(poses).toBeGreaterThan(1000);
     expect(touching / poses).toBeGreaterThanOrEqual(0.95);
+    // Seen from the seat it never leaps, over the steep gum between two teeth neither (it was a third of a metre in one frame).
+    expect(jerk).toBeLessThan(0.07);
     bristles.dispose();
     street.dispose();
   });
@@ -152,6 +162,20 @@ describe('the brush on hills', () => {
         for (const b of brush.bristles) expect(b).toBeGreaterThanOrEqual(BRUSH.give.least - 1e-6);
       }
     }
+  });
+
+  it('takes a step in the street in a quick hop, not in one frame; put down in another place it stands there at once', () => {
+    const step: Ground = (x) => (x > 1.3 ? 0.5 : 0);
+    const brush = new BrushPose();
+    brush.step(drive(), step, DT);
+    const heights: number[] = [];
+    for (let i = 1; i <= 30; i++) heights.push(brush.step(drive({ x: i * 0.05 }), step, DT).foot.y);
+    for (let i = 1; i < heights.length; i++) expect(heights[i] - heights[i - 1]).toBeLessThanOrEqual(BRUSH.hop * DT + 1e-9);
+    expect(heights.at(-1)!).toBeCloseTo(0.5, 6);
+    expect(heights.filter((h) => h > 0.01 && h < 0.49).length).toBeLessThan(16); // under a quarter of a second
+    expect(new BrushPose().step(drive({ x: 5 }), step, DT).foot.y).toBeCloseTo(0.5, 6);
+    expect(brush.step(drive({ x: -20 }), step, DT).foot.y).toBe(0);
+    expect(brush.step(drive({ x: -20.5, reducedMotion: true }), () => 0.4, DT).foot.y).toBeCloseTo(0.4, 6);
   });
 
   it('lies along the slope, and its arm draws in uphill and reaches out downhill, inside what the sim cleans', () => {

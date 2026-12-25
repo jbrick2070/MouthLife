@@ -8,7 +8,7 @@
 // - The head follows the mean ground under its own footprint at once (a brush that trails the ground by
 //   70 ms is 17 cm off on a slope at full speed) and each bristle reaches the ground below it. What can
 //   jump is eased: the turn toward a new driving direction, the tilt, the press of a scrub and the lean of
-//   the bristles over 70 ms, the arm's reach over 150 ms.
+//   the bristles over 70 ms, the arm's reach over 150 ms, and the hop over a steep ridge of gum (BRUSH.hop).
 // - No hover: a brush at work stays on the teeth.
 //
 // No allocation per frame.
@@ -41,6 +41,12 @@ export const BRUSH = {
   give: { least: 0.45, most: 1.3 },
   /** The brush leaves HYDRA-1's own ground height by at most this. */
   maxLift: 0.75,
+  /**
+   * How fast it goes up and down against HYDRA-1 (units a second). Every slope of the teeth is slower, so there
+   * it changes nothing; over the steep gum between two teeth, at full speed, the brush would fly up and down
+   * by a third of a metre from one frame to the next, right in front of the pilot.
+   */
+  hop: 4,
   maxPitch: THREE.MathUtils.degToRad(20),
   maxRoll: THREE.MathUtils.degToRad(16),
   /** Where the slope is felt, from the middle of the head: ahead and behind, and to each side. */
@@ -146,6 +152,7 @@ export class BrushPose {
   private pitch = 0;
   private roll = 0;
   private pressed = 0;
+  private lift = 0;
   private lastX = Number.NaN;
   private lastZ = Number.NaN;
   private readonly euler = new THREE.Euler(0, 0, 0, 'YZX');
@@ -185,14 +192,17 @@ export class BrushPose {
     const mean = (ground(x, z) * 2 + front + back + right + left) / 6;
     this.pitch += (clamp(Math.atan2(front - back, 2 * A), BRUSH.maxPitch) - this.pitch) * k;
     this.roll += (clamp(Math.atan2(left - right, 2 * S), BRUSH.maxRoll) - this.roll) * k;
-    this.foot.set(x, d.y + clamp(mean - d.y, BRUSH.maxLift), z);
+    // The first frame, a jump to another place and a frame with no time in it are no ride: placed at once.
+    const riding = !d.reducedMotion && dt > 0 && Math.hypot(d.x - this.lastX, d.z - this.lastZ) < 1;
+    const lift = clamp(mean - d.y, BRUSH.maxLift);
+    this.lift = riding ? this.lift + clamp(lift - this.lift, BRUSH.hop * dt) : lift;
+    this.foot.set(x, d.y + this.lift, z);
     this.from.set(d.x, d.y, d.z);
 
-    // The drag goes by HYDRA-1's own way over the street. The first frame, a jump to another place and a frame
-    // with no time in it are no ride.
+    // The drag goes by HYDRA-1's own way over the street.
     let vx = 0;
     let vz = 0;
-    if (!d.reducedMotion && dt > 0 && Math.hypot(d.x - this.lastX, d.z - this.lastZ) < 1) {
+    if (riding) {
       vx = (d.x - this.lastX) / dt;
       vz = (d.z - this.lastZ) / dt;
     }
