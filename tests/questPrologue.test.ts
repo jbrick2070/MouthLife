@@ -10,6 +10,7 @@ import {
   orbitPoint,
 } from '../src/quest/places/enamelCrystal';
 import { buildCutDiamondGeometry } from '../src/quest/places/cutDiamond';
+import { GEM_MATCAP_PX, GEM_SPEC, GEM_VEIL_PX, gemMatcap, gemMatcapPixels, gemVeilPixels, gemVeils } from '../src/quest/places/gemPaint';
 import { WHITE_MAP } from '../src/quest/stage/streetProps';
 import {
   PROLOGUE_SAMPLES,
@@ -171,7 +172,7 @@ describe('the enamel crystal', () => {
   const positions = (c: ReturnType<typeof buildEnamelCrystal>): THREE.Vector3[] =>
     ENAMEL_ATOMS.map((_, i) => c.atomPosition(i, new THREE.Vector3()));
 
-  it('builds at most 2,000 triangles of rods with unit normals that agree with the winding and point outward', () => {
+  it('builds at most 2,000 triangles of rods whose unit normals lean from their own facet by less than 36 degrees, all outward', () => {
     const { geometry, ranges } = buildEnamelRodGeometry();
     const p = geometry.getAttribute('position');
     const n = geometry.getAttribute('normal');
@@ -188,17 +189,104 @@ describe('the enamel crystal', () => {
         a.fromBufferAttribute(p, v);
         b.fromBufferAttribute(p, v + 1);
         c.fromBufferAttribute(p, v + 2);
-        normal.fromBufferAttribute(n, v);
-        expect(normal.length()).toBeCloseTo(1, 5);
         const wound = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
-        expect(wound.dot(normal)).toBeGreaterThan(0.999);
-        expect(a.clone().add(b).add(c).divideScalar(3).sub(r.centre).dot(normal)).toBeGreaterThan(0);
+        expect(a.clone().add(b).add(c).divideScalar(3).sub(r.centre).dot(wound)).toBeGreaterThan(0);
+        for (let k = 0; k < 3; k++) {
+          normal.fromBufferAttribute(n, v + k);
+          expect(normal.length()).toBeCloseTo(1, 5);
+          expect(wound.dot(normal)).toBeGreaterThan(Math.cos((36 * Math.PI) / 180));
+        }
       }
     }
     geometry.computeBoundingBox();
     const box = geometry.boundingBox!;
     expect(box.max.y - box.min.y).toBeGreaterThan(0.19);
     expect(box.max.y - box.min.y).toBeLessThan(0.215);
+    geometry.dispose();
+  });
+
+  it('cuts each rod closed, with no gap where the shards of two faces meet', () => {
+    const { geometry, ranges } = buildEnamelRodGeometry();
+    const p = geometry.getAttribute('position');
+    const key = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((c) => Math.round(c * 1e6)).join(',');
+    for (const r of ranges) {
+      const edges = new Map<string, number>();
+      for (let v = r.start; v < r.start + r.count; v += 3) {
+        for (let k = 0; k < 3; k++) {
+          const edge = [key(v + k), key(v + ((k + 1) % 3))].sort().join('|');
+          edges.set(edge, (edges.get(edge) ?? 0) + 1);
+        }
+      }
+      expect([...edges.values()].every((c) => c === 2)).toBe(true);
+    }
+    geometry.dispose();
+  });
+
+  it('paints a sapphire: blue inside, a thin bright rim, warm toward the star, and nothing that can turn it white', () => {
+    const px = gemMatcapPixels();
+    const at = (x: number, y: number) => {
+      const i = Math.round(((x + 1) / 2) * GEM_MATCAP_PX - 0.5);
+      const j = Math.round(((y + 1) / 2) * GEM_MATCAP_PX - 0.5);
+      const k = (j * GEM_MATCAP_PX + i) * 4;
+      return { r: px[k], g: px[k + 1], b: px[k + 2] };
+    };
+    const lum = (c: { r: number; g: number; b: number }) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    for (const [x, y] of [[0, 0], [0.2, 0.3], [-0.3, -0.2], [0, -0.6]]) {
+      const c = at(x, y);
+      expect(c.b).toBeGreaterThan(c.r * 2);
+      expect(c.b).toBeGreaterThan(c.g);
+      expect(lum(at(0, -0.97))).toBeGreaterThan(lum(c) + 40);
+    }
+    const star = at(0.5, 0.82);
+    expect(star.r).toBeGreaterThan(star.b + 80);
+    // The highlight is added over the colour, so it is what could bleach the stone.
+    let spec = 0;
+    for (let i = 3; i < px.length; i += 4) spec = Math.max(spec, px[i]);
+    expect(spec / 255).toBeGreaterThan(0.2);
+    expect(spec / 255).toBeLessThanOrEqual(GEM_SPEC + 0.005);
+    expect(GEM_SPEC).toBeLessThanOrEqual(0.35);
+
+    // Seen face on, a rod's tip is still blue at the brightest part of the story, highlight and all.
+    const veils = gemVeilPixels();
+    const linear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    let brightest = 0;
+    for (let i = 0; i < veils.length; i += 4) brightest = Math.max(brightest, linear(veils[i] / 255));
+    const rods = buildEnamelRodGeometry();
+    rods.setTipLift(1);
+    const colors = rods.geometry.getAttribute('color');
+    let gain = 0;
+    for (let v = 0; v < colors.count; v++) gain = Math.max(gain, colors.getX(v));
+    expect(linear(at(0, 0).r / 255) * gain * brightest + GEM_SPEC).toBeLessThan(0.62);
+    rods.geometry.dispose();
+  });
+
+  it('puts veils inside the stone that join up round a rod, and shows each rod another part of them', () => {
+    const px = gemVeilPixels();
+    const tone = (i: number, j: number) => px[(j * GEM_VEIL_PX + i) * 4 + 1];
+    let seam = 0;
+    let beside = 0;
+    let low = 255;
+    let high = 0;
+    for (let j = 0; j < GEM_VEIL_PX; j++) {
+      seam += Math.abs(tone(0, j) - tone(GEM_VEIL_PX - 1, j));
+      beside += Math.abs(tone(101, j) - tone(100, j));
+      for (let i = 0; i < GEM_VEIL_PX; i++) {
+        low = Math.min(low, tone(i, j));
+        high = Math.max(high, tone(i, j));
+      }
+    }
+    expect(seam).toBeLessThan(beside * 2 + GEM_VEIL_PX);
+    expect(high - low).toBeGreaterThan(80);
+    const { geometry, ranges } = buildEnamelRodGeometry();
+    const uv = geometry.getAttribute('uv');
+    const shown = new Set(ranges.map((r) => (((uv.getX(r.start) % 1) + 1) % 1).toFixed(2)));
+    expect(shown.size).toBeGreaterThan(4);
+    let flat = 0;
+    for (let v = 0; v < uv.count; v += 3) {
+      const du = (uv.getX(v + 1) - uv.getX(v)) * (uv.getY(v + 2) - uv.getY(v)) - (uv.getX(v + 2) - uv.getX(v)) * (uv.getY(v + 1) - uv.getY(v));
+      if (Math.abs(du) < 1e-7) flat++;
+    }
+    expect(flat / (uv.count / 3)).toBeLessThan(0.05);
     geometry.dispose();
   });
 
@@ -412,18 +500,19 @@ describe('the enamel crystal', () => {
     }
   });
 
-  it('frees everything it made, ten times over, and leaves the shared white map alone', () => {
+  it('frees everything it made, ten times over, and leaves the shared white map and the kept gem pictures alone', () => {
     const paint = new CabPaint();
     let white = 0;
     const onWhite = () => white++;
-    WHITE_MAP.addEventListener('dispose', onWhite);
+    const kept: ReadonlySet<THREE.Texture> = new Set([WHITE_MAP, gemVeils(), gemMatcap()]);
+    for (const t of kept) t.addEventListener('dispose', onWhite);
     for (let i = 0; i < 10; i++) {
       const c = buildEnamelCrystal(paint);
       const owned = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
       c.mesh.traverse((o) => {
         const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
         owned.add(m.geometry).add(m.material);
-        if (m.material.map && m.material.map !== WHITE_MAP) owned.add(m.material.map);
+        if (m.material.map && !kept.has(m.material.map)) owned.add(m.material.map);
       });
       let freed = 0;
       for (const o of owned) (o as THREE.Material).addEventListener('dispose', () => freed++);
@@ -432,7 +521,7 @@ describe('the enamel crystal', () => {
       expect(freed).toBe(owned.size);
     }
     expect(white).toBe(0);
-    WHITE_MAP.removeEventListener('dispose', onWhite);
+    for (const t of kept) t.removeEventListener('dispose', onWhite);
     paint.dispose();
   });
 

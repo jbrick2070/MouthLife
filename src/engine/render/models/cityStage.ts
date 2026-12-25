@@ -24,6 +24,9 @@ import {
 import { afterNextFrame, runInSteps } from './inSteps';
 import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPlacing';
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
+import { loadFinaleEarth } from './finaleDriftArt';
+import { StageEarth } from './stageEarth';
+import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, StageSky } from './stageSky';
 import { warmObject } from './warm';
 
 /**
@@ -52,9 +55,23 @@ export const DISTANT_ROW: Readonly<Record<string, readonly (string | { full: str
 };
 const DISTANT = { fromX: -8, toX: 72, step: 2.7, z: -3.1, foot: -2.1, size: 3.9, spread: 1.3, haze: 0.5 } as const;
 
+/** The station's square stars (the drawing's smallest rectangles) and the tooth drawn among them in lines. */
+function isDrawnStar(piece: SkylinePiece): boolean {
+  const xs = piece.tris.filter((_v, i) => i % 2 === 0);
+  const ys = piece.tris.filter((_v, i) => i % 2 === 1);
+  const small = Math.max(...xs) - Math.min(...xs) <= 0.15 && Math.max(...ys) - Math.min(...ys) <= 0.15;
+  return (small && piece.color === 0xf8fafc) || piece.color === 0x93c5fd;
+}
+
 /** Whether a drawn piece makes way on the stage: for a model, or, as a bare slab, for the distant row. */
 export function makesWayOnStage(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
   if (isPieceReplaced(piece, plan)) return true;
+  // Over Station Aurora the real Earth and a painted sky stand: the flat Earth, ribbons and square stars go.
+  if (plan.finaleEarthBox) {
+    if (piece.group > 0 && plan.finaleLeftOutGroups?.includes(piece.group)) return true;
+    if (isDrawnStar(piece)) return true;
+    return piece.group === 0 && isPieceInside(piece, plan.finaleEarthBox);
+  }
   if (!DISTANT_ROW[plan.kit] || piece.topColor !== null || piece.group > 0) return false;
   return plan.finaleLeftOutBoxes?.some((box) => isPieceInside(piece, box)) ?? false;
 }
@@ -166,7 +183,7 @@ export function* stageCityModelsSteps(
     const far = yield* mergeModelsSteps(distantInstances(kit, plan));
     if (far) {
       const middle = windowSteps[Math.floor(windowSteps.length / 2)];
-      const look = createStageCityMaterial(kit.picture, middle, { colour: cartridge.palette.skyHorizonHex, share: DISTANT.haze });
+      const look = createStageCityMaterial(kit.picture, middle, { colour: STRIP_HAZE[cartridge.hostId] ?? cartridge.palette.skyHorizonHex, share: DISTANT.haze });
       out.disposables.push(far, look);
       const row = new THREE.Mesh(far, look);
       row.name = 'DistantRow';
@@ -183,6 +200,10 @@ export function* stageCityModelsSteps(
 export interface CityStageHands {
   loadKit(city: string): Promise<CityKit | null>;
   loadProps(hostId: string, landmarks: boolean, wanted: () => boolean): Promise<StreetPropFiles | null>;
+  /** The painted evening behind the city. Without it the drawn sky stays. */
+  loadSky?(hostId: string): Promise<THREE.Texture | null>;
+  /** The Earth under Station Aurora. The picture stays the ending's to let go. */
+  loadEarth?(): Promise<THREE.Texture | null>;
   /** Sends an object's pictures, shaders and shapes to the GPU, so its first frame costs no more than the next. */
   ready(object: THREE.Object3D, wanted: () => boolean): Promise<void>;
   nextFrame(): Promise<void>;
@@ -193,6 +214,8 @@ export function cityStageHands(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   return {
     loadKit: loadCityKit,
     loadProps: loadStreetProps,
+    loadSky: loadStageSky,
+    loadEarth: loadFinaleEarth,
     nextFrame: afterNextFrame,
     async ready(object, wanted) {
       const runs = await warmObject(renderer, scene, camera, object, wanted);
@@ -244,6 +267,8 @@ export class CityStageSkyline {
   private readonly art: CityArt | null;
   private models: StageCityModels | null = null;
   private props: StreetProps | null = null;
+  private sky: StageSky | null = null;
+  private earth: StageEarth | null = null;
   private letKitGo: (() => void) | null = null;
   /** Goes up whenever the models being made are no longer wanted, so a late one is never mounted. */
   private attempt = 0;
@@ -260,7 +285,13 @@ export class CityStageSkyline {
     this.art = cityArtForHost(cartridge.hostId);
     this.drawing = new CitySkylineBackdrop(
       cartridge,
-      plan ? { replaces: (piece) => makesWayOnStage(piece, plan), shift: plan.backdropShift } : null
+      plan
+        ? {
+            replaces: (piece) => makesWayOnStage(piece, plan),
+            underSky: (piece) => piece.group === 0 && (DRAWN_UNDER_SKY[cartridge.hostId]?.some((box) => isPieceInside(piece, box)) ?? false),
+            shift: plan.backdropShift,
+          }
+        : null
     );
     this.group.add(this.drawing.group);
     this.windowSteps = cartridge.districts.map(() => {
@@ -271,9 +302,9 @@ export class CityStageSkyline {
     this.setTier(tier);
   }
 
-  /** Whether 3D models or props stand in place of some of the drawing. */
+  /** Whether 3D models, props or the painted sky stand in place of some of the drawing. */
   get standing(): boolean {
-    return this.models !== null || this.props !== null;
+    return this.models !== null || this.props !== null || this.sky !== null;
   }
 
   /**
@@ -300,13 +331,19 @@ export class CityStageSkyline {
     let letKitGo: (() => void) | null = null;
     let models: StageCityModels | null = null;
     let props: StreetProps | null = null;
+    let sky: StageSky | null = null;
+    let painted: THREE.Texture | null = null;
+    let earth: StageEarth | null = null;
     try {
-      const [held, files] = await Promise.all([
+      const [held, files, picture, ground] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
+        hands.loadSky?.(this.cartridge.hostId).catch(() => null) ?? null,
+        (plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null) ?? null,
       ]);
       letKitGo = held && held.letGo;
+      painted = picture;
       if (files) {
         try {
           props = await runInSteps(streetPropsSteps(this.cartridge, files), wanted, hands.nextFrame);
@@ -321,26 +358,41 @@ export class CityStageSkyline {
         const job = stageCityModelsSteps(this.cartridge, plan, art, held.kit, true, this.windowSteps);
         models = await runInSteps(job, wanted, hands.nextFrame);
       }
+      if (painted) {
+        sky = new StageSky(this.cartridge, plan.backdropShift, painted);
+        painted = null;
+      }
+      // only where the flat one has made way, which it does with the models
+      if (ground && models) earth = new StageEarth(ground);
       const made = new THREE.Group();
       if (models) made.add(models.group);
       if (props) made.add(props.group);
+      if (sky) made.add(sky.mesh);
+      if (earth) made.add(earth.group);
       if (wanted() && made.children.length > 0) await hands.ready(made, wanted);
       if (!wanted() || made.children.length === 0) return;
 
       // Between two frames: the drawing makes room and the models stand, under the same lights.
       this.group.add(...made.children);
-      this.drawing.makeRoom(models !== null, props !== null);
+      this.drawing.makeRoom(models !== null, props !== null, sky !== null);
       this.models = models;
       this.props = props;
+      this.sky = sky;
+      this.earth = earth;
       this.letKitGo = letKitGo;
       models = null;
       props = null;
+      sky = null;
+      earth = null;
       letKitGo = null;
     } catch (error) {
       console.warn(`models: ${this.cartridge.hostId} could not be built; the drawing is used`, error);
     } finally {
       models?.dispose();
       props?.dispose();
+      sky?.dispose();
+      painted?.dispose();
+      earth?.dispose();
       letKitGo?.();
       if (wanted()) this.making = false;
     }
@@ -361,6 +413,8 @@ export class CityStageSkyline {
     }
     this.models?.update(nowSec, reducedMotion);
     this.props?.update(this.windowSteps);
+    this.sky?.update(frameDt, progress);
+    this.earth?.update(frameDt, progress);
   }
 
   dispose(): void {
@@ -369,9 +423,13 @@ export class CityStageSkyline {
     this.drawing.dispose();
     this.models?.dispose();
     this.props?.dispose();
+    this.sky?.dispose();
+    this.earth?.dispose();
     this.letKitGo?.();
     this.models = null;
     this.props = null;
+    this.sky = null;
+    this.earth = null;
     this.letKitGo = null;
     this.group.clear();
   }

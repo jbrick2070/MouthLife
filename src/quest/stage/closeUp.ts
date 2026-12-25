@@ -9,8 +9,8 @@
 //   than about a metre from the eye, so a fragment that could land on it is always inside the fade.
 //   The batches' own materials are patched once, before their first compile, behind a uniform that is
 //   off at the table.
-// - Sparks and motes: in the cab they are small, round, soft discs that face the eye (in place of
-//   faceted icosahedra) and fade out within about a metre of it.
+// - Sparks and motes: in the cab they are small pictures that face the eye (in place of faceted
+//   icosahedra; sparkShapes.ts) and fade out within about a metre of it.
 // - Bristles: taller, slimmer tufts, so they read as tufts from the seat, not stubs.
 // - HYDRA-1's own contact shadow is left off the enamel in the cab (the seat is inside it), and the
 //   creatures' contact shadows fade with them near the eye.
@@ -40,12 +40,15 @@ import {
   tuftGroupOf,
   tuftLocalOffset,
 } from '../scrubFeel';
+import { SparkShapes, type SparkSlot } from './sparkShapes';
 import { occurrences, patchShaderSource } from './streetShader';
 
 /** World entities fade out within this flat distance of the eye (metres): gone at `hidden`, whole at `full`. */
 export const CAB_NEAR_FADE_M = { hidden: 1.15, full: 1.6 } as const;
-/** Sparks and motes are drawn this much smaller in the cab, as round discs. */
+/** Motes are drawn this much smaller in the cab, as round discs. */
 export const CAB_PARTICLE_SCALE = 0.55;
+/** A shattered crystal's splinters are this share of the flat game's size in the cab: from the seat those are as big as a door. */
+export const CAB_SHARD_SCALE = 0.3;
 /** Sparks and motes fade out within this distance of the eye (metres). */
 export const CAB_PARTICLE_FADE_M = { hidden: 0.4, full: 1.3 } as const;
 /** A colony's ground ring, outer diameter (metres). */
@@ -185,6 +188,7 @@ interface EntityInternals {
   acidPoolInst: THREE.InstancedMesh;
   shadowInst: THREE.InstancedMesh;
   particleInst: THREE.InstancedMesh;
+  particles: SparkSlot[];
 }
 
 /** The batch names whose materials take the near fade, lit (shader patch) or basic (compile hook). */
@@ -197,43 +201,6 @@ export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] 
  * a patch of street and keeps the per-fragment fade: only the part by the eye goes.
  */
 export const NEAR_FADE_WHOLE: readonly string[] = ['mutansInst', 'mutansAuraInst', 'shadowInst'];
-
-const PARTICLE_VERT = /* glsl */ `
-  uniform vec4 uQuestNear;
-  uniform float uParticleScale;
-  uniform vec2 uParticleFade;
-  varying vec2 vQ;
-  varying vec3 vCol;
-  varying float vFade;
-  void main() {
-    vec3 centre = (modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-    // The slot's size (its matrix's scale) times the flat game's icosahedron radius, smaller in the cab.
-    float s = length((modelMatrix * instanceMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz) * 0.22 * uParticleScale;
-    vec4 mv = viewMatrix * vec4(centre, 1.0);
-    mv.xy += position.xy * 2.0 * s;
-    gl_Position = projectionMatrix * mv;
-    vQ = position.xy * 2.0;
-    #ifdef USE_INSTANCING_COLOR
-      vCol = instanceColor;
-    #else
-      vCol = vec3(1.0);
-    #endif
-    float d = distance(cameraPosition, centre) * uQuestNear.y;
-    vFade = clamp((d - uParticleFade.x) / (uParticleFade.y - uParticleFade.x), 0.0, 1.0);
-  }
-`;
-
-const PARTICLE_FRAG = /* glsl */ `
-  varying vec2 vQ;
-  varying vec3 vCol;
-  varying float vFade;
-  void main() {
-    float r2 = dot(vQ, vQ);
-    if (r2 >= 1.0 || vFade <= 0.0) discard;
-    float a = pow(1.0 - r2, 1.5) * vFade * 0.9;
-    gl_FragColor = linearToOutputTexel(vec4(vCol * (1.0 + 0.35 * (1.0 - r2)), a));
-  }
-`;
 
 const RING_VERT = /* glsl */ `
   attribute vec4 aSectors;
@@ -506,9 +473,10 @@ export class CabCloseUp {
   private readonly gateBeaconOut = { x: 0, y: 0, z: 0, width: 0, height: 0 };
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
-  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry };
-  private readonly cabParticleGeo: THREE.PlaneGeometry;
-  private readonly cabParticleMat: THREE.ShaderMaterial;
+  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
+  private readonly cabShardGeo: THREE.BufferGeometry;
+  /** What the pool's sparks are in the cab. */
+  readonly sparks: SparkShapes;
   private readonly cabTuftGeo: THREE.CylinderGeometry;
   private readonly cabBridgeGeo = biofilmStrandGeometry();
   private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
@@ -564,19 +532,9 @@ export class CabCloseUp {
       hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
     }
 
-    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry };
-    this.cabParticleGeo = new THREE.PlaneGeometry(1, 1);
-    this.cabParticleMat = new THREE.ShaderMaterial({
-      uniforms: {
-        uQuestNear: this.near,
-        uParticleScale: { value: CAB_PARTICLE_SCALE },
-        uParticleFade: { value: new THREE.Vector2(CAB_PARTICLE_FADE_M.hidden, CAB_PARTICLE_FADE_M.full) },
-      },
-      vertexShader: PARTICLE_VERT,
-      fragmentShader: PARTICLE_FRAG,
-      transparent: true,
-      depthWrite: false,
-    });
+    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry, shardGeo: fx.shardInst.geometry };
+    this.cabShardGeo = fx.shardInst.geometry.clone().scale(CAB_SHARD_SCALE, CAB_SHARD_SCALE, CAB_SHARD_SCALE);
+    this.sparks = new SparkShapes(this.near, CAB_PARTICLE_SCALE, CAB_PARTICLE_FADE_M, fx.particles.length);
     // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
     this.cabTuftGeo = new THREE.CylinderGeometry(0.024, 0.04, CAB_TUFT_Y.height, 6, 1);
     this.cabTuftGeo.translate(0, -0.08, 0);
@@ -702,6 +660,7 @@ export class CabCloseUp {
     this.domeDefs = (cartridge.epsDomes ?? []).slice(0, 8);
     this.cachedTintCartridge = cartridge;
     this.cachedTintHex = pickColonyBeaconTint(cartridge.palette);
+    this.sparks.mount(terrainY ?? null);
     this.domes.count = 0;
     this.rings.count = 0;
     this.columns.count = 0;
@@ -754,8 +713,8 @@ export class CabCloseUp {
     const cab = this.cab;
     return [
       {
-        geometry: cab ? this.table.particleGeo : this.cabParticleGeo,
-        material: (cab ? this.table.particleMat : this.cabParticleMat) as THREE.Material,
+        geometry: cab ? this.table.particleGeo : this.sparks.geometry,
+        material: (cab ? this.table.particleMat : this.sparks.material) as THREE.Material,
         instanceColor: this.fx.particleInst.instanceColor !== null,
       },
     ];
@@ -766,8 +725,10 @@ export class CabCloseUp {
     this.cab = cab;
     const fx = this.fx;
     this.near.value.x = cab ? 1 : 0;
-    fx.particleInst.geometry = cab ? this.cabParticleGeo : this.table.particleGeo;
-    fx.particleInst.material = cab ? this.cabParticleMat : this.table.particleMat;
+    fx.particleInst.geometry = cab ? this.sparks.geometry : this.table.particleGeo;
+    fx.particleInst.material = cab ? this.sparks.material : this.table.particleMat;
+    if (cab) this.sparks.reset(fx.particles);
+    fx.shardInst.geometry = cab ? this.cabShardGeo : this.table.shardGeo;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
     fx.bridgeInst.geometry = cab ? this.cabBridgeGeo : this.table.bridgeGeo;
     if (!cab) {
@@ -883,6 +844,7 @@ export class CabCloseUp {
     this.eye.z = f.eye.z;
     this.near.value.y = f.metresPerUnit;
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
+    this.sparks.update(this.fx.particles, this.fx.particleInst, f.metresPerUnit, f.reducedMotion);
     const unit = 1 / f.metresPerUnit;
 
     // Quest VR cab: calm the close-up bristle oscillation right in front of the player's face
@@ -1202,8 +1164,8 @@ export class CabCloseUp {
 
   dispose(): void {
     this.setCab(false);
-    this.cabParticleGeo.dispose();
-    this.cabParticleMat.dispose();
+    this.sparks.dispose();
+    this.cabShardGeo.dispose();
     this.cabTuftGeo.dispose();
     this.cabBridgeGeo.dispose();
     this.rings.geometry.dispose();

@@ -197,7 +197,14 @@ public enum BrushCamera {
     // MARK: Home (the companion arch)
 
     public static let hubCenter = SIMD3<Double>(32.0, 1.4, 15.6)
-    public static let hubDistPortrait: Double = 36.5
+    /// Upright, the camera stands where the whole arch is just inside the picture's sides (`hubDistPortrait`):
+    /// this much of the width stays free at each side.
+    public static let hubSideAir: Double = 0.03
+    /// The companion arch's widest places (the gum's outer edge), in the world: how far each is from the middle,
+    /// its height and its depth. The web holds the same numbers (brushCamera.ts).
+    public static let hubArchOutline: [SIMD3<Double>] = [
+        SIMD3(12.45, -0.15, 14.6), SIMD3(12.35, -0.15, 16.1), SIMD3(12.1, -0.15, 17.0), SIMD3(11.55, -0.15, 18.1),
+    ]
     public static let hubDistLandscape: Double = 22.0
     /// The look point sits this far above the orbit centre (portrait / landscape) and 1 behind it.
     public static let hubLookLiftPortrait: Double = 1.8
@@ -329,6 +336,27 @@ public enum BrushCamera {
 
     // MARK: - The other screens
 
+    /// How far an upright Home's camera stands (at rest) so the arch fills the width of a picture this shape.
+    public static func hubDistPortrait(aspect: Double) -> Double {
+        let tanAcross = tan(fovDeg(aspect: aspect) * .pi / 360) * aspect * (1 - 2 * hubSideAir)
+        let look = hubCenter + SIMD3<Double>(0, hubLookLiftPortrait, hubLookBack)
+        var dist = 40.0
+        // Each round moves by what the widest place still lacks in depth; the sight turns so little that four are plenty.
+        for _ in 0..<4 {
+            let pos = orbitPosition(look: hubCenter, yaw: hubRestYaw, pitch: hubRestPitch, dist: dist)
+            let sy = look.y - pos.y
+            let sz = look.z - pos.z
+            let length = hypot(sy, sz)
+            var short = -Double.infinity
+            for p in hubArchOutline {
+                let depth = ((p.y - pos.y) * sy + (p.z - pos.z) * sz) / length
+                short = max(short, p.x / tanAcross - depth)
+            }
+            dist += short
+        }
+        return dist
+    }
+
     /// Home: orbits the companion arch. `parallaxX/Y` is the phone's tilt in a hand (0 without a
     /// gyroscope); `dolly` (1 here) lets the web back off to fit its own panels.
     public static func hubCamera(
@@ -337,9 +365,10 @@ public enum BrushCamera {
         portrait: Bool,
         parallaxX: Double = 0,
         parallaxY: Double = 0,
-        dolly: Double = 1
+        dolly: Double = 1,
+        aspect: Double = arrivalPhoneAspect
     ) -> CameraPose {
-        let dist = (portrait ? hubDistPortrait : hubDistLandscape) * dolly
+        let dist = (portrait ? hubDistPortrait(aspect: aspect) : hubDistLandscape) * dolly
         let effYaw = yaw + parallaxX * hubGyroYawGain
         let effPitch = clamp(pitch - parallaxY * hubGyroPitchGain, hubGyroPitchMin, hubGyroPitchMax)
         return CameraPose(
@@ -381,7 +410,7 @@ public enum BrushCamera {
     /// space is too low for it.
     public static func homeEarthFit(top: Double, bottom: Double, aspect: Double, verticalFovDeg: Double) -> (lift: Double, scale: Double)? {
         guard bottom - top > 0.12 else { return nil }
-        let rest = hubCamera(yaw: hubRestYaw, pitch: hubRestPitch, portrait: true)
+        let rest = hubCamera(yaw: hubRestYaw, pitch: hubRestPitch, portrait: true, aspect: aspect)
         let now = picturePart(of: homeEarthPlace(sight: rest.look - rest.pos), pose: rest, verticalFovDeg: verticalFovDeg)
         let pictureHeight = 2 * tan(verticalFovDeg * .pi / 360) * now.depth
         let across = min((bottom - top) * 0.92, aspect * 0.80)

@@ -146,6 +146,8 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // G2: plaque give (bite, crackStrength, liftOn, giveWetSec) and tuning (giveThin, giveCrackLo, giveCrackHi, giveLiftM).
   uniform vec4 uQuestGive;
   uniform vec4 uQuestGiveTune;
+  // The Surge wave in the cab: its middle (x, z), its crest's radius (units) and how strongly it shows (0 off).
+  uniform vec4 uQuestSurge;
   // Museum Arch: frayed shoulder drape, perikymata, and warm ceramic gallery lighting.
   // Compiled in only for the museum look (setStreetMuseumArch): no other city pays for it.
   #ifdef QUEST_MUSEUM
@@ -396,6 +398,19 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         float qRCrest = smoothstep(-1.4, -0.35, qRDist) * (1.0 - smoothstep(-0.2, 0.55, qRDist));
         baseColor = mix(baseColor, vec3(0.84, 0.98, 0.97), clamp(qRCrest * uRinseStrength * 0.65, 0.0, 0.65));
       }
+      // The Surge as a wave of its own (surgeWave.ts): behind its foot the street stays wet for a moment,
+      // under thin lines of foam that dissolve, and the teeth it passes catch a little of its light.
+      if (uQuestSurge.w > 0.01) {
+        float qsBehind = uQuestSurge.z - distance(vWorldPos.xz, uQuestSurge.xy);
+        // With the Spit Buffer the foam lies there for longer.
+        float qsWave = (1.0 - smoothstep(1.8, 5.8, uBufferedRinse ? qsBehind * 0.75 : qsBehind)) * smoothstep(-0.2, 0.6, qsBehind) * uQuestSurge.w;
+        if (qsWave > 0.01) {
+          float qsLace = valueNoise(vWorldPos.xz * 2.7 + 3.1) * 0.66 + valueNoise(vWorldPos.xz * 7.3) * 0.34;
+          baseColor *= mix(vec3(1.0), vec3(0.74, 0.92, 0.97), qsWave * N.y);
+          baseColor = mix(baseColor, vec3(0.68, 0.89, 0.93), (1.0 - smoothstep(0.02, 0.09, abs(qsLace - 0.5))) * qsWave * 0.45);
+        }
+        baseColor += vec3(0.0, 0.17, 0.19) * (1.0 - smoothstep(0.0, 2.2, abs(qsBehind))) * (1.0 - clamp(N.y, 0.0, 1.0)) * uQuestSurge.w;
+      }
       qsPoolOn = uQuestLook.x > 0.5 ? 1.0 : 0.0;
       // The crowns are lit as the arch is, which the street's cooler ambient never touches.
       if (qsCrown) qsPoolOn = 0.0;
@@ -556,6 +571,8 @@ export interface StreetUniforms {
   uQuestGive: THREE.IUniform<THREE.Vector4>;
   /** G2: plaque give tuning (giveThin, giveCrackLo, giveCrackHi, giveLiftM). */
   uQuestGiveTune: THREE.IUniform<THREE.Vector4>;
+  /** The Surge wave in the cab (surgeWave.ts): its middle (x, z), its crest's radius and its strength (0 off). */
+  uQuestSurge: THREE.IUniform<THREE.Vector4>;
 }
 
 /**
@@ -575,6 +592,7 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
     uQuestSkyLow: { value: new THREE.Color(0x3a5a8a) },
     uQuestGive: { value: new THREE.Vector4(0, 1, 1, TUNING.giveWetSec.value) },
     uQuestGiveTune: { value: new THREE.Vector4(TUNING.giveThin.value, TUNING.giveCrackLo.value, TUNING.giveCrackHi.value, TUNING.giveLiftM.value) },
+    uQuestSurge: { value: new THREE.Vector4(0, 0, 0, 0) },
     ...plaqueFilmUniforms,
     ...skyMirrorUniforms,
   };

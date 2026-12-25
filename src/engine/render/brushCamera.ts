@@ -154,7 +154,21 @@ export const EASE_BACK_RATE = 2.2;
 // ---------------------------------------------------------------- Home (the companion arch)
 
 export const HUB_CENTER: Readonly<Vec3> = Object.freeze({ x: 32.0, y: 1.4, z: 15.6 });
-export const HUB_DIST_PORTRAIT = 36.5;
+/**
+ * Upright, the camera stands where the whole arch is just inside the picture's sides (`hubDistPortrait`):
+ * this much of the width stays free at each side.
+ */
+export const HUB_SIDE_AIR = 0.03;
+/**
+ * The companion arch's widest places (the gum's outer edge), in the world: how far each is from the middle, its
+ * height and its depth. A test holds the built arch inside them.
+ */
+export const HUB_ARCH_OUTLINE: ReadonlyArray<Readonly<Vec3>> = Object.freeze([
+  Object.freeze({ x: 12.45, y: -0.15, z: 14.6 }),
+  Object.freeze({ x: 12.35, y: -0.15, z: 16.1 }),
+  Object.freeze({ x: 12.1, y: -0.15, z: 17.0 }),
+  Object.freeze({ x: 11.55, y: -0.15, z: 18.1 }),
+]);
 export const HUB_DIST_LANDSCAPE = 22.0;
 /** The look point sits this far above the orbit centre (portrait / landscape) and 1 behind it. */
 export const HUB_LOOK_LIFT_PORTRAIT = 1.8;
@@ -349,6 +363,27 @@ export function arrivalOrbitDrag(yaw: number, dxPoints: number): number {
 
 // ---------------------------------------------------------------- the other screens
 
+/** How far an upright Home's camera stands (at rest) so the arch fills the width of a picture this shape. */
+export function hubDistPortrait(aspect: number): number {
+  const tanAcross = Math.tan((fovDeg(aspect) * Math.PI) / 360) * aspect * (1 - 2 * HUB_SIDE_AIR);
+  const look = vec3(HUB_CENTER.x, HUB_CENTER.y + HUB_LOOK_LIFT_PORTRAIT, HUB_CENTER.z + HUB_LOOK_BACK);
+  let dist = 40;
+  // Each round moves by what the widest place still lacks in depth; the sight turns so little that four are plenty.
+  for (let round = 0; round < 4; round++) {
+    const pos = orbitPosition(HUB_CENTER, HUB_REST_YAW, HUB_REST_PITCH, dist);
+    const sy = look.y - pos.y;
+    const sz = look.z - pos.z;
+    const length = Math.hypot(sy, sz);
+    let short = -Infinity;
+    for (const p of HUB_ARCH_OUTLINE) {
+      const depth = ((p.y - pos.y) * sy + (p.z - pos.z) * sz) / length;
+      short = Math.max(short, p.x / tanAcross - depth);
+    }
+    dist += short;
+  }
+  return dist;
+}
+
 /**
  * Home: orbits the companion arch. `parallaxX/Y` is the phone's tilt in a hand (0 without a
  * gyroscope: always 0 on the web); `dolly` lets the web back off to fit its own panels.
@@ -359,9 +394,10 @@ export function hubCamera(
   portrait: boolean,
   parallaxX = 0,
   parallaxY = 0,
-  dolly = 1
+  dolly = 1,
+  aspect = ARRIVAL_PHONE_ASPECT
 ): CameraPose {
-  const dist = (portrait ? HUB_DIST_PORTRAIT : HUB_DIST_LANDSCAPE) * dolly;
+  const dist = (portrait ? hubDistPortrait(aspect) : HUB_DIST_LANDSCAPE) * dolly;
   const effYaw = yaw + parallaxX * HUB_GYRO_YAW_GAIN;
   const effPitch = clamp(pitch - parallaxY * HUB_GYRO_PITCH_GAIN, HUB_GYRO_PITCH_MIN, HUB_GYRO_PITCH_MAX);
   return {

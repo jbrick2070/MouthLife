@@ -616,6 +616,16 @@ export class CabLamps {
     this.needleLayerVisible = visible;
   }
 
+  /**
+   * The jewels, the needle and the button pictograms, lit for driving: drawn, or left out while the cards
+   * they belong to are put away (CabShell.setFlightView). The halos after the star go with them: the
+   * jewels' own, and the beacons and kerb lamps of a street that is not there then.
+   */
+  setCardLamps(shown: boolean): void {
+    this.emissive.geometry.setDrawRange(0, shown ? Infinity : this.ranges['jewel-surge'].start);
+    this.halos.count = shown ? this.halos.instanceMatrix.count : LAMP_ORDER.indexOf('jewel-surge');
+  }
+
   /** C3: updates whether gameplay is paused and whether the dash Pause pictogram is highlighted. */
   setPauseState(paused: boolean, highlighted = false): void {
     this.pausePaused = paused;

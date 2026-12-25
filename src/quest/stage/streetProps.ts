@@ -45,8 +45,8 @@ export const CRUMB_SHOW_DENSITY = 0.4;
 export const BULB_COLORS = { unlit: 0x8a9aa0, lit: 0xffe89e } as const;
 /** A sealed district's lamps light one after another along the kerb, this far apart (seconds). */
 export const SEAL_LAMP_STEP_SEC = 0.15;
-/** Glint colours (sRGB hex): mint white for mound pops, sugar gold for crumb pops, fluoride gold for the seal. */
-export const GLINT_COLORS = { mound: 0xc8fff4, crumb: 0xffe588, seal: 0xfacc15 } as const;
+/** Glint colours (sRGB hex): mint for mound pops, sugar gold for crumb pops, fluoride gold for the seal. */
+export const GLINT_COLORS = { mound: 0x8ff0dc, crumb: 0xffe588, seal: 0xfacc15 } as const;
 /** A glint's life (seconds), its outer radius (metres), how high it floats over the ground (metres) and how far round a pop's middle the others stand (metres, clear of the middle one's tips). */
 export const GLINT = { lifeSec: 0.5, grow: 0.08, radius: 0.2, liftMin: 0.15, liftMax: 0.45, perPop: 4, spread: 0.7 } as const;
 /** The glint pool (and the stars' instance cap: the static ones come first). */
@@ -194,7 +194,10 @@ const STAR_VERT = /* glsl */ `
     vec4 wp;
     if (aStar.x > 0.5) {
       vec3 centre = (m * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-      float s = length(m[0].xyz) * k;
+      // A glint beside the brush is as near as a hand: there it is drawn no wider than about 6 degrees.
+      float s = length(m[0].xyz);
+      if (aStar.z > 0.0) s = min(s, 0.055 * distance(cameraPosition, centre));
+      s *= k;
       vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
       vec3 up = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
       vec3 back = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);
@@ -218,7 +221,8 @@ const STAR_FRAG = /* glsl */ `
     if (vAlpha <= 0.001) discard;
     vec3 n = normalize(vNormalV);
     float face = abs(n.z);
-    vec3 c = vColor * (0.78 + 0.32 * face);
+    // Lit from above and a little from the left: its facets are what makes it a star and not a paper cut-out.
+    vec3 c = vColor * (0.62 + 0.3 * face + 0.34 * dot(n.xy, vec2(-0.45, 0.89)));
     float beyond = max(0.0, distance(cameraPosition, vWorld) - uDepthCue.x);
     c = mix(vec3(0.045, 0.095, 0.145), c, exp2(-beyond * uDepthCue.y));
     gl_FragColor = vec4(c, vAlpha);
@@ -671,6 +675,12 @@ export class StreetProps {
       const lift = k === 0 ? GLINT.liftMax : GLINT.liftMin + ((GLINT.liftMax - 0.07 - GLINT.liftMin) * ((k * 7) % Math.max(1, count - 1))) / Math.max(1, count - 2);
       this.addGlint({ owner, group: 'glint', billboard: true, birthSec: nowSec, lifeSec: GLINT.lifeSec, x: x + Math.cos(a) * r, y: groundY + lift, z: z + Math.sin(a) * r, radius: GLINT.radius * (k === 0 ? 1.15 : 0.85), color });
     }
+  }
+
+  /** One gold star standing at a point from `birthSec` on for `lifeSec`; `radius` in units, as its place. */
+  starAt(owner: string, x: number, y: number, z: number, radius: number, birthSec: number, lifeSec: number): void {
+    if (!this.group.visible) return;
+    this.addGlint({ owner, group: 'glint', billboard: true, birthSec, lifeSec, x, y, z, radius, color: GLINT_COLORS.seal });
   }
 
   private addGlint(s: LiveStar): void {

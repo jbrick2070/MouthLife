@@ -1,4 +1,7 @@
 // The prologue's crystal: a cluster of six-sided enamel rods with the atoms that build it.
+// The rods are cut like a gem: each wide face is a mosaic of shards whose normals lean a little apart, as the
+// far facets of a clear stone look through its near ones, so tones cross a face as it turns. Their paint is
+// gemPaint.ts: a sapphire matcap and a picture of the veils inside.
 // Every material matches the flags of one the prologue already draws, so no shader program is added:
 // the matcap ones those of the hardness samples (vertex colours and a picture), the light ones the story card's.
 // The atoms are children of the crystal (they follow the hand), but their places are worked out in the
@@ -8,192 +11,35 @@ import * as THREE from 'three';
 import { patchMatcap, type CabPaint } from '../cockpit/cabMaterials';
 import { WHITE_MAP } from '../stage/streetProps';
 import { TUNING } from '../tuning';
+import { gemMatcap, gemVeils } from './gemPaint';
+import {
+  buildEnamelRodGeometry,
+  ENAMEL_ATOMS,
+  ENAMEL_RODS,
+  FACE_HALF_RAD,
+  ORBITS,
+  orbitPoint,
+  rodQuaternion,
+  SLOTS_PER_RING,
+  type EnamelElement,
+} from '../../engine/render/models/enamelCrystal';
 
-export interface EnamelRod {
-  readonly x: number;
-  readonly z: number;
-  readonly baseY: number;
-  readonly height: number;
-  readonly radius: number;
-  /** Direction (about Y) the rod leans toward, and how far. */
-  readonly heading: number;
-  readonly leanDeg: number;
-  readonly twist: number;
-}
-
-/** The cluster is modelled for this `prologueCrystalRadiusM` and scaled from it. */
-const MODEL_RADIUS_M = 0.075;
-const MIDDLE_H = 0.2;
-
-function outerRod(k: number, share: number, radius: number, leanDeg: number): EnamelRod {
-  const heading = (k / 6) * Math.PI * 2 + 0.26;
-  return {
-    x: Math.cos(heading) * 0.022,
-    z: Math.sin(heading) * 0.022,
-    baseY: -0.092,
-    height: MIDDLE_H * share,
-    radius,
-    heading,
-    leanDeg,
-    twist: 0.35 + k * 0.4,
-  };
-}
-
-export const ENAMEL_RODS: readonly EnamelRod[] = [
-  { x: 0, z: 0, baseY: -0.098, height: MIDDLE_H, radius: 0.028, heading: 0, leanDeg: 0, twist: 0.2 },
-  outerRod(0, 0.72, 0.021, 17),
-  outerRod(1, 0.58, 0.018, 22),
-  outerRod(2, 0.8, 0.022, 13),
-  outerRod(3, 0.62, 0.019, 20),
-  outerRod(4, 0.76, 0.021, 15),
-  outerRod(5, 0.55, 0.018, 21),
-];
-
-const SHOULDER = 0.78;
-/** Height share and radius share of the three rings under the point. */
-const RINGS: ReadonlyArray<readonly [number, number]> = [
-  [0.04, 0.78],
-  [0.45, 1],
-  [SHOULDER, 1],
-];
-/** Each wide face spans this much either side of its middle; what is left between two faces is the bevel. */
-const FACE_HALF_RAD = (24 * Math.PI) / 180;
-const FACE_SHADE: readonly number[] = [1.05, 0.78, 0.95, 0.72, 1.12, 0.86];
-/** The gloss matcap darkens a face turned from its light; this keeps the blue clear rather than steel. */
-const BODY_GAIN = 1.3;
-
-const ROOT_COLOR = new THREE.Color(0x1d4ed8);
-const MID_COLOR = new THREE.Color(0x7dd3fc);
-const TIP_COLOR = new THREE.Color(0xf8fafc);
-const WHITE = new THREE.Color(1, 1, 1);
-
-export interface EnamelRodGeometry {
-  readonly geometry: THREE.BufferGeometry;
-  /** Each rod's run of vertices and a point inside it. */
-  readonly ranges: ReadonlyArray<{ readonly start: number; readonly count: number; readonly centre: THREE.Vector3 }>;
-  /** Recolours the points: `lift` 0 as built, 1 at their brightest. */
-  setTipLift(lift: number): void;
-}
-
-function rodQuaternion(rod: EnamelRod): THREE.Quaternion {
-  const lean = (rod.leanDeg * Math.PI) / 180;
-  const axis = new THREE.Vector3(Math.sin(lean) * Math.cos(rod.heading), Math.cos(lean), Math.sin(lean) * Math.sin(rod.heading));
-  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
-  return q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rod.twist));
-}
-
-export function buildEnamelRodGeometry(): EnamelRodGeometry {
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const colors: number[] = [];
-  /** Per vertex: how far up its rod it is, for the tips' brightening. */
-  const heights: number[] = [];
-  const ranges: Array<{ start: number; count: number; centre: THREE.Vector3 }> = [];
-  const col = new THREE.Color();
-  const n = new THREE.Vector3();
-  const ab = new THREE.Vector3();
-  const ac = new THREE.Vector3();
-
-  for (const rod of ENAMEL_RODS) {
-    const q = rodQuaternion(rod);
-    const base = new THREE.Vector3(rod.x, rod.baseY, rod.z);
-    const at = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector3(x, y, z).applyQuaternion(q).add(base);
-    const start = positions.length / 3;
-
-    const tri = (
-      p: readonly [THREE.Vector3, THREE.Vector3, THREE.Vector3],
-      h: readonly [number, number, number],
-      shade: number,
-      edge: number,
-    ): void => {
-      n.crossVectors(ab.subVectors(p[1], p[0]), ac.subVectors(p[2], p[0])).normalize();
-      for (let i = 0; i < 3; i++) {
-        positions.push(p[i].x, p[i].y, p[i].z);
-        normals.push(n.x, n.y, n.z);
-        const t = h[i];
-        if (t < 0.55) col.lerpColors(ROOT_COLOR, MID_COLOR, t / 0.55);
-        else col.lerpColors(MID_COLOR, TIP_COLOR, Math.min(1, (t - 0.55) / 0.4));
-        col.multiplyScalar(shade * BODY_GAIN).lerp(WHITE, edge * (0.2 + 0.6 * t));
-        colors.push(col.r, col.g, col.b);
-        heights.push(t);
-      }
-    };
-
-    // Twelve edge angles a ring: six wide faces with a narrow bevel between each two.
-    const angles: number[] = [];
-    for (let k = 0; k < 6; k++) {
-      const mid = -(k / 6) * Math.PI * 2;
-      angles.push(mid + FACE_HALF_RAD, mid - FACE_HALF_RAD);
-    }
-    const rings = RINGS.map(([hy, hr]) =>
-      angles.map((a) => at(Math.cos(a) * rod.radius * hr, rod.height * hy, Math.sin(a) * rod.radius * hr)),
-    );
-    const root = at(0, -0.006, 0);
-    const tip = at(0, rod.height, 0);
-    for (let i = 0; i < 12; i++) {
-      const j = (i + 1) % 12;
-      const bevel = i % 2 === 1;
-      const shade = bevel ? 1 : FACE_SHADE[i / 2];
-      const edge = bevel ? 0.55 : 0;
-      tri([root, rings[0][j], rings[0][i]], [0, RINGS[0][0], RINGS[0][0]], shade * 0.8, edge * 0.5);
-      for (let r = 0; r < RINGS.length - 1; r++) {
-        const lo = RINGS[r][0];
-        const hi = RINGS[r + 1][0];
-        tri([rings[r][i], rings[r][j], rings[r + 1][j]], [lo, lo, hi], shade, edge);
-        tri([rings[r][i], rings[r + 1][j], rings[r + 1][i]], [lo, hi, hi], shade, edge);
-      }
-      // The point's facets are shaded the other way round from the faces below, so the shoulder reads.
-      const pointShade = bevel ? 1 : FACE_SHADE[(i / 2 + 3) % 6];
-      tri([rings[2][i], rings[2][j], tip], [SHOULDER, SHOULDER, 1], pointShade, edge);
-    }
-    ranges.push({ start, count: positions.length / 3 - start, centre: at(0, rod.height * 0.45, 0) });
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((positions.length / 3) * 2), 2));
-  const colorAttr = new THREE.Float32BufferAttribute(colors, 3);
-  geometry.setAttribute('color', colorAttr);
-  geometry.computeBoundingSphere();
-  const built = Float32Array.from(colors);
-  return {
-    geometry,
-    ranges,
-    setTipLift(lift: number): void {
-      const out = colorAttr.array as Float32Array;
-      for (let v = 0; v < heights.length; v++) {
-        const gain = 1 + lift * 0.9 * Math.max(0, (heights[v] - 0.55) / 0.45);
-        out[v * 3] = built[v * 3] * gain;
-        out[v * 3 + 1] = built[v * 3 + 1] * gain;
-        out[v * 3 + 2] = built[v * 3 + 2] * gain;
-      }
-      colorAttr.needsUpdate = true;
-    },
-  };
-}
+export {
+  buildEnamelRodGeometry,
+  ENAMEL_ATOMS,
+  ENAMEL_RODS,
+  orbitPoint,
+  type EnamelElement,
+  type EnamelRod,
+  type EnamelRodGeometry,
+} from '../../engine/render/models/enamelCrystal';
 
 // --- Atoms ---
-
-export type EnamelElement = 'calcium' | 'phosphate' | 'oxygen' | 'fluoride';
 const ELEMENTS: readonly EnamelElement[] = ['calcium', 'phosphate', 'oxygen', 'fluoride'];
 const ELEMENT_HEX: Record<EnamelElement, number> = { calcium: 0xfde68a, phosphate: 0xfb923c, oxygen: 0xf87171, fluoride: 0x2dd4bf };
 
-/** Radius, pitch (about X), roll (about Z) and turning speed of each ring. */
-const ORBITS: ReadonlyArray<{ r: number; pitch: number; roll: number; speed: number }> = [
-  { r: 0.15, pitch: -0.3, roll: 0.5, speed: 0.7 },
-  { r: 0.18, pitch: -0.3, roll: -0.48, speed: -0.55 },
-  { r: 0.21, pitch: -0.42, roll: 0.04, speed: 0.45 },
-];
-const SLOTS_PER_RING = 8;
-/** The eight places on a ring: six of the star atoms and two of fluoride, opposite each other. */
-const RING_ELEMENTS: readonly EnamelElement[] = [
-  'calcium', 'fluoride', 'phosphate', 'oxygen', 'calcium', 'fluoride', 'phosphate', 'oxygen',
-];
-export const ENAMEL_ATOMS: ReadonlyArray<{ readonly element: EnamelElement; readonly ring: number; readonly slot: number }> = ORBITS.flatMap(
-  (_, ring) => RING_ELEMENTS.map((element, slot) => ({ element, ring, slot })),
-);
-
+/** The cluster is modelled for this `prologueCrystalRadiusM` and scaled from it. */
+const MODEL_RADIUS_M = 0.075;
 const ATOM_RADIUS_M = 0.0085;
 const STREAM_SEC = 3;
 const STREAM_STAGGER_SEC = 1;
@@ -201,17 +47,6 @@ const FLUORIDE_EVERY_SEC = 0.5;
 const FLUORIDE_FLIGHT_SEC = 0.6;
 /** How long atoms take to move to their new places when the part changes. */
 const SETTLE_SEC = 0.8;
-
-/** A place on a ring in the room's frame, relative to the crystal. */
-export function orbitPoint(ring: number, angle: number, out: THREE.Vector3): THREE.Vector3 {
-  const o = ORBITS[ring];
-  const x = Math.cos(angle) * o.r;
-  const z = Math.sin(angle) * o.r;
-  const y = -Math.sin(o.pitch) * z;
-  const c = Math.cos(o.roll);
-  const s = Math.sin(o.roll);
-  return out.set(x * c - y * s, x * s + y * c, z * Math.cos(o.pitch));
-}
 
 /** Where each fluoride atom locks on: the outward face of each outer rod, near its shoulder. */
 function fluorideSeats(): THREE.Vector3[] {
@@ -307,6 +142,17 @@ export interface EnamelCrystal {
   dispose(): void;
 }
 
+const NO_TINT: THREE.IUniform<number> = { value: 0 };
+
+/** The rods' paint, for the crystal and the enamel sample. Its two pictures are kept; dispose only the material. */
+export function gemMaterial(paint: CabPaint): THREE.MeshMatcapMaterial {
+  const m = new THREE.MeshMatcapMaterial({ matcap: gemMatcap(), color: 0xffffff, vertexColors: true, map: gemVeils() });
+  m.name = 'prologue-paint-gem';
+  // A gem keeps its own blue: the cab's paint leans toward the city's colour, this does not.
+  patchMatcap(m, paint.tint, NO_TINT);
+  return m;
+}
+
 export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
   const gloss = (): THREE.MeshMatcapMaterial => {
     const m = new THREE.MeshMatcapMaterial({ matcap: paint.matcaps.gloss, color: 0xffffff, vertexColors: true, map: WHITE_MAP });
@@ -318,7 +164,7 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
   const rods = buildEnamelRodGeometry();
   const rodScale = TUNING.prologueCrystalRadiusM.value / MODEL_RADIUS_M;
   rods.geometry.scale(rodScale, rodScale, rodScale);
-  const mesh = new THREE.Mesh(rods.geometry, gloss());
+  const mesh = new THREE.Mesh(rods.geometry, gemMaterial(paint));
   mesh.name = 'quest-prologue-crystal';
 
   // All 24 atoms in one geometry (one draw call); their vertices are moved, never their material.

@@ -153,13 +153,15 @@ export function pylonGeometry(height: number, gold: boolean): THREE.BufferGeomet
 
 /** The star's inner radius against its outer (the cab's antenna star's proportion). */
 export const STAR_INNER = 0.45;
-/** The shared star's thickness (fraction of its outer radius). */
+/** The shared star's thickness at its edge, and how far the middle of each face stands out (fractions of its outer radius). */
 export const STAR_DEPTH = 0.12;
+export const STAR_RISE = 0.3;
 
 /**
  * The one star shape every street star is drawn with (glints, gate keystones, the pylon finial): a
- * five-point star of outer radius 1 from fivePointStar(), extruded STAR_DEPTH and centred on z = 0, with
- * a face on each side and its side walls, so it reads from in front and behind. 10 outline points.
+ * five-point star of outer radius 1 from fivePointStar(), extruded STAR_DEPTH and centred on z = 0. Both
+ * faces rise to a point in the middle, so each arm is two facets that catch the light differently, as on a
+ * badge; with its side walls it reads from in front and behind. 10 outline points.
  */
 export function starPropGeometry(): THREE.BufferGeometry {
   const outline = fivePointStar(1, STAR_INNER);
@@ -170,16 +172,21 @@ export function starPropGeometry(): THREE.BufferGeometry {
     pos.push(x, y, z);
     nor.push(n.x, n.y, n.z);
   };
-  const front = new THREE.Vector3(0, 0, 1);
-  const back = new THREE.Vector3(0, 0, -1);
+  const front = new THREE.Vector3();
+  const back = new THREE.Vector3();
   for (let i = 0; i < 10; i++) {
     const a = outline[i];
     const b = outline[(i + 1) % 10];
+    // This facet's lean away from the middle: along the outline edge's outward normal.
+    const edge = Math.hypot(b.x - a.x, b.y - a.y);
+    const reach = (a.x * b.y - a.y * b.x) / edge;
+    front.set((b.y - a.y) / edge, -(b.x - a.x) / edge, reach / STAR_RISE).normalize();
+    back.set(front.x, front.y, -front.z);
     // Front fan (counter-clockwise from +z) and back fan (reversed).
-    push(0, 0, h, front);
+    push(0, 0, h + STAR_RISE, front);
     push(a.x, a.y, h, front);
     push(b.x, b.y, h, front);
-    push(0, 0, -h, back);
+    push(0, 0, -h - STAR_RISE, back);
     push(b.x, b.y, -h, back);
     push(a.x, a.y, -h, back);
     // The side wall between a and b.
