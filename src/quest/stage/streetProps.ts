@@ -26,6 +26,7 @@ import * as THREE from 'three';
 import { CELL_SIZE, CLEAN_THRESHOLD } from '../../config/gameConfig';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { WorldCartridge } from '../../engine/types';
+import { GATE_MAP, GATE_U, plainMap, propMap } from './gateLook';
 import type { PropAssets } from './propAssets';
 import { GATE_STAR, type CityProps, type PlacedProp } from './propPlacement';
 import { pylonGeometry, shadowDiscGeometry, shapeFor, starPropGeometry } from './propShapes';
@@ -98,10 +99,11 @@ const PROP_VERT = /* glsl */ `
 // OralLighting's attenuateOralLight) and the street entities' near-fade dither. A textured shape's
 // colour is its picture (linear: the map is sRGB) times its vertex colour (white with the foot darkening);
 // the picture is sampled on every fragment and kept or not by aUv's sign, so its mip level never comes
-// from a branch. Bulbs (PROP_GLOW) glow in their instance colour instead.
+// from a branch; a gate's u starts at 2 (gateLook.ts) and picks the gates' own picture the same way. Bulbs (PROP_GLOW) glow in their instance colour instead.
 const PROP_FRAG = /* glsl */ `
   uniform sampler2D uMatcap;
   uniform sampler2D uMap;
+  uniform sampler2D uGate;
   uniform vec3 uTint;
   uniform float uTintMix;
   uniform vec2 uDepthCue;
@@ -130,7 +132,8 @@ const PROP_FRAG = /* glsl */ `
     #ifdef PROP_GLOW
       vec3 c = vColor * (0.82 + 0.18 * max(dot(n, viewDir), 0.0)) + vColor * mc.a * 0.35;
     #else
-      vec3 picture = texture2D(uMap, max(vUv, vec2(0.0))).rgb;
+      float gate = step(1.5, vUv.x);
+      vec3 picture = mix(texture2D(uMap, max(vUv, vec2(0.0))).rgb, texture2D(uGate, vec2(vUv.x - 2.0 * gate, vUv.y)).rgb, gate);
       vec3 base = vColor * mix(vec3(1.0), picture, step(0.0, vUv.x));
       vec3 c = base * mix(vec3(1.0), uTint, uTintMix) * mc.rgb + vec3(mc.a) * 0.35;
     #endif
@@ -294,27 +297,8 @@ const tmpV = new THREE.Vector3();
  * The batch's map when the city's landmark has no picture: one white texel (shared, never disposed;
  * every prewarm uploads it, so it is resident from the first city whether or not that city uses it).
  */
-export const WHITE_MAP = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-  t.name = 'quest-prop-map-white';
-  t.needsUpdate = true;
-  return t;
-})();
+export const WHITE_MAP = plainMap('quest-prop-map-white', 255, 255, 255);
 
-/** A textured landmark's map: sRGB, unflipped (glTF UVs), mipmapped, clamped. */
-function landmarkMap(image: ImageBitmap, name: string): THREE.Texture {
-  const t = new THREE.Texture(image);
-  t.name = `quest-prop-map-${name}`;
-  t.flipY = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = PROP_MAP_ANISOTROPY;
-  t.needsUpdate = true;
-  return t;
-}
 const tmpN = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 const tmpC = new THREE.Color();
@@ -397,10 +381,11 @@ export class StreetProps {
     const lmAsset = placed.landmark?.asset;
     this.picture = lmAsset ? picture : null;
     if (!this.picture) picture?.close();
-    this.map = lmAsset && this.picture ? landmarkMap(this.picture, lmAsset) : null;
+    this.map = lmAsset && this.picture ? propMap(this.picture, lmAsset, PROP_MAP_ANISOTROPY) : null;
     const map = { value: this.map ?? WHITE_MAP };
     const uniforms = () => ({
       uMap: map,
+      uGate: GATE_MAP,
       uMatcap: { value: shared.matcap },
       uTint: { value: shared.tint.clone() },
       uTintMix: { value: PROP_TINT_MIX },
@@ -588,12 +573,14 @@ export class StreetProps {
     return sampleTerrainHeight(this.cartridge, x, z);
   }
 
-  /** The gate's geometry with its banner tinted the district colour (the mask), at the gate's scale. */
+  /** The gate's geometry with its banner tinted the district colour (the mask) and its u moved to its own picture, at the gate's scale. */
   private gateGeometry(assets: PropAssets): THREE.BufferGeometry {
     const g = shapeFor('gate', assets, this.placed.gates[0].scale);
     const col = g.getAttribute('aColor') as THREE.BufferAttribute;
     const mask = g.getAttribute('aMask') as THREE.BufferAttribute | undefined;
     const tint = new THREE.Color(BANNER_TINT.color);
+    const uv = g.getAttribute('aUv') as THREE.BufferAttribute;
+    if (assets.district_gate.uvs) for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + GATE_U);
     if (mask) {
       for (let i = 0; i < col.count; i++) {
         const m = mask.getX(i) * BANNER_TINT.mix;

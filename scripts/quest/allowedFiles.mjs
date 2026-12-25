@@ -19,7 +19,7 @@ export const ALLOWED_QUEST_FILES = [
   // The bulb's is small enough for Vite to inline into the script, so it may not appear on its own.
   /^assets\/(kerb_lamp|kerb_lamp_bulb|district_gate|sugar_cubes|wrapped_sweet|toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.mlp$/,
   // The textured props' pictures (propAssets.ts PROP_TEXTURE_URLS).
-  /^assets\/(toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.webp$/,
+  /^assets\/(district_gate|toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.webp$/,
   // The plaque's close-up relief (src/quest/stage/plaqueFilm.ts) and Tatami cab paint micro-relief (src/quest/cockpit/cabRelief.ts).
   /^assets\/(plaque_film|cab_relief)-[A-Za-z0-9_-]{8}\.webp$/,
   // The painted skies' cube faces (src/quest/stage/paintedSky.ts).

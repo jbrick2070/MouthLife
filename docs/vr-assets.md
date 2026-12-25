@@ -214,6 +214,15 @@ Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). 
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in `licenses/quest-props.md`.
 
+### The district gate (`src/quest/assets/props/`, 2026-12-25)
+
+Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). It replaces the first gate (its record: `licenses/quest-props.md`). `scripts/quest/monuments.py` (Blender, `gate`) measures the raw model's outlines (raw GLB SHA-256 `f10c2e55b9114ad28e51b9782316d05897ec31f5133803caf8cbf1da289ad146`; kept with the Mac's Meshy work files, not yet archived on iDream), builds a clean shell along them with the old gate's footprint, adds the star's socket and the ribbon and bakes the raw relief onto one colour picture. The source marks the ribbon with red vertex colours; `scripts/quest/convertProps.mjs --only district_gate` turns them into the mask that takes the teal and packs both files. Drawn in the street props' batch; its picture (`gateLook.ts`) is shared by every city.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `district_gate.mlp` | `01a2ac8d-c39b-760d-a8d7-83c76cd5fd1d` | 2,280 | 42,102 | `ddf0e9e0f6ca5b004ae537d08298c0eda3a1bc6951422b1042fce6433f9a2c19` |
+| `district_gate.webp` | `01a2ac8d-c39b-760d-a8d7-83c76cd5fd1d` | — | 97,044 | `5007bc25353499e5b1de6899ac788f51fd9edf23e8b80e15da325ee4289e6121` |
+
 ### Step 8 2D Web True-Up (`src/assets/models/props/`, flat web only — NOT in `allowedFiles.mjs`)
 
 Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\{toothbrush,floss_pick}\`). Decimated, aligned to `PacerPropRig.ts`'s exact axes, and baked (1024 colour, 512 tangent-space normal) locally in Blender 5.3, packed with `scripts/quest/convertProps.mjs` (`{ texture: true, cap: 5000 }`) + `cwebp`. Combined size: **594.4 KB** (`<= 1.5 MB` cap). Enamel & gum relief tiles were **omitted** per owner rule #4 after two retries in G2 (`enamel_relief` v6 seams `2.93/1.08/7.25 > 1.5`; `gum_relief` v6 seams `0.97/1.55/4.51 > 1.5`).

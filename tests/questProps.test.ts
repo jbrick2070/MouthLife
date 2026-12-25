@@ -165,7 +165,7 @@ describe('G3.2 the compact prop files', () => {
       return Promise.resolve(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
     };
     await expect(loadPropAssets(fetchWith({ sugar_cubes: big }))).rejects.toThrow(/5001 triangles/);
-    await expect(loadPropAssets(fetchWith({ district_gate: withMaterials(2) }))).rejects.toThrow(/2 materials/);
+    await expect(loadPropAssets(fetchWith({ wrapped_sweet: withMaterials(2) }))).rejects.toThrow(/2 materials/);
     const badIndex = Buffer.from(good);
     badIndex.writeUInt16LE(65535, badIndex.length - 2);
     expect(() => decodeProp(badIndex, 'bad')).toThrow(/past its/);
@@ -324,6 +324,20 @@ describe('G3.2 the compact prop files', () => {
     const farUv = Buffer.concat([pos, nor, Buffer.from(new Float32Array([0, 0, 1.5, 0, 0.25, 1]).buffer), idx]);
     expect(() => convert(glb(textured, farUv), 'tex', { texture: true })).toThrow(/out of 0\.\.1/);
     expect(() => convert(glb(base, bin), 'tex', { texture: true })).toThrow(/attributes/);
+    // The gate's kind: textured, with COLOR_0 whose red marks the cloth. The colours still come out white, so only the mark can tell.
+    const marks = Buffer.from(new Uint16Array([65535, 0, 0, 65535, 0, 0, 0, 65535, 65535, 0, 0, 65535]).buffer);
+    const clothBin = Buffer.concat([uvBin.subarray(0, 96), marks, idx]);
+    const cloth = {
+      ...textured,
+      buffers: [{ byteLength: clothBin.length }],
+      bufferViews: [...textured.bufferViews.slice(0, 3), { buffer: 0, byteOffset: 96, byteLength: 24 }, { buffer: 0, byteOffset: 120, byteLength: 6 }],
+      accessors: [...textured.accessors.slice(0, 3), base.accessors[2], { ...base.accessors[3], bufferView: 4 }].map((a, i) => (i === 3 ? { ...a, bufferView: 3 } : a)),
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4, material: 0, mode: 4 }] }],
+    };
+    const c = decodeMlp(convert(glb(cloth, clothBin), 'cloth', { texture: true, mask: 'banner' }).buf, 'cloth');
+    expect(Array.from(c.mask!)).toEqual([255, 0, 255]);
+    expect(Array.from(c.colors)).toEqual(Array(9).fill(1));
+    expect(() => convert(glb(textured, uvBin), 'cloth', { texture: true, mask: 'banner' })).toThrow(/attributes/);
     // A landmark's cap is 20,000; a kit shape's 5,000 (the converter's per-prop cap).
     expect(() => convert(glb(base, bin), 'ok', { cap: 0 })).toThrow(/over the 0 cap/);
   });

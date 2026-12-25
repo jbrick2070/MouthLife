@@ -233,12 +233,13 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
+import { GATE_MAP, loadGatePicture } from './stage/gateLook';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
 import { startHeadingFor } from './stage/startViews';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
-import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
+import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, PROP_MAP_ANISOTROPY, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
@@ -3426,7 +3427,8 @@ function startPrewarm(fresh = true): void {
     if (assets) stage.attachProps(assets);
     else if (!prewarmAssets.isFallback('props')) {
       const stageT0 = TEST_HOOKS ? performance.now() : 0;
-      prewarmAssets.wait('props', loadPropAssets(), () => {
+      // With the gates' picture, which every city shares.
+      prewarmAssets.wait('props', loadPropAssets().then((a) => loadGatePicture(a, PROP_MAP_ANISOTROPY)), () => {
         if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
         testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
         // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
@@ -3571,6 +3573,7 @@ function startPrewarm(fresh = true): void {
       tableHandBar.canvasTexture,
       pointerRays.fadeTexture,
       WHITE_MAP,
+      GATE_MAP.value,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
       ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
