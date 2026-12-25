@@ -205,6 +205,27 @@ describe('the Surge wave in the cab', () => {
     s.stage.dispose();
   });
 
+  it('keeps every bit of foam in its own direction while the ring grows, so nothing slides past the pilot', async () => {
+    await loadPicture();
+    const s = poured();
+    while (s.next(0.25));
+    const uv = s.mesh.geometry.getAttribute('uv');
+    const across = () => Array.from({ length: 73 }, (_column, i) => uv.getX(5 * 73 + i));
+    const first = across();
+    const small = s.stage.surgeWave.radius;
+    for (let sec = 0.35; sec < 1; sec += 0.1) {
+      while (s.next(sec));
+      expect(s.mesh.visible).toBe(true);
+      expect(across()).toEqual(first);
+    }
+    expect(s.stage.surgeWave.radius).toBeGreaterThan(small * 3);
+    // The picture shows two or three times over the 100 degrees ahead of the pilot.
+    const repeats = Math.abs(first[72] - first[0]) * (100 / (((2 * 2.95) / Math.PI) * 180));
+    expect(repeats).toBeGreaterThan(1.8);
+    expect(repeats).toBeLessThan(3);
+    s.stage.dispose();
+  });
+
   it('leaves its stars once for every wave', async () => {
     await loadPicture();
     const s = poured();

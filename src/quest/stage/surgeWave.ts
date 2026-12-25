@@ -29,8 +29,12 @@ export const SURGE_WAVE = {
   back: 1.15,
   backGrows: 0.18,
   lip: 0.17,
-  /** One repeat of the picture along the ring. */
-  tile: 2.1,
+  /**
+   * One repeat of the picture along the ring, in radians: the foam keeps its direction from the pilot while the
+   * ring grows. Measured in metres it slid sideways past them, and its bright and dark patches flickered at the
+   * edges of the view (up to five turns of brightness in a second).
+   */
+  tile: 0.8,
   /** Sinks from this share of its life; what is left fades out after the game's wave has ended. */
   sinkFrom: 0.72,
   tail: 0.32,
@@ -343,7 +347,7 @@ export class SurgeWave {
       const h = height * this.taper[i] * (0.84 + 0.16 * swell) * (1 - smooth(0.1, 1.1, over));
       const back = Math.min((SURGE_WAVE.back + SURGE_WAVE.backGrows * Math.max(0, r - SURGE_WAVE.full)) * spread, r - SURGE_WAVE.clear) * (0.35 + 0.65 * this.taper[i]);
       const lip = SURGE_WAVE.lip * clamp01(h / 0.3) * (0.9 + 0.25 * swell);
-      const u = shift + (a * radius) / SURGE_WAVE.tile;
+      const u = shift + a / SURGE_WAVE.tile;
       const yFoot = this.ground(f.x + dx * (r - back) * units, f.z + dz * (r - back) * units);
       const yMid = this.ground(f.x + dx * (r - back * 0.5) * units, f.z + dz * (r - back * 0.5) * units);
       const yCrest = this.ground(f.x + dx * r * units, f.z + dz * r * units);
