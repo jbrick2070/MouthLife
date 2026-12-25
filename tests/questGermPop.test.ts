@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
-import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
+import { CAB_EYE_BACK_M, CAB_EYE_HEIGHT_M, CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { GERM_LIGHT_CAP, nearLeft, type VrEntityModelSet } from '../src/quest/stage/germLook';
 import { GERM_POP, GERM_POP_CAP, GERM_POP_STILL_SEC, germPopShape, type GermPopShape } from '../src/quest/stage/germPop';
 import type { PropMesh } from '../src/quest/stage/propAssets';
@@ -101,7 +101,10 @@ describe('a popped germ in the cab', () => {
   beforeEach(async () => {
     await sparkPicture.load(async () => new ArrayBuffer(4), async () => ({ width: 512, height: 512, close: () => undefined }) as unknown as ImageBitmap);
   });
-  afterEach(() => sparkPicture.resetForTest());
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sparkPicture.resetForTest();
+  });
 
   it('swells, squashes flat and bursts into jelly, in about a quarter of a second and never missing before', () => {
     const s = ride();
@@ -136,26 +139,39 @@ describe('a popped germ in the cab', () => {
   });
 
   it('throws its jelly out and away from the pilot, and it lands on the street', () => {
+    // Each drop is thrown by chance: thirty pops, the same thirty in every run.
+    let seed = 7;
+    vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647);
     const s = ride();
-    s.germ(1.72);
-    s.next();
-    s.next({ scrubHeld: true });
+    const probe = s.session.probePos;
     let nearest = 9;
     let lowest = 9;
     let highest = 0;
-    for (let t = 0; t < 1.1; t += DT) {
+    let popped = 0;
+    s.city.bus.on('mutans:popped', () => popped++);
+    for (let pop = 0; pop < 30; pop++) {
+      // Only this germ (the sugar breeds others as the run goes on).
+      s.session.mutans.length = 0;
+      s.germ(1.72, 0, 1000 + pop);
       s.next();
-      for (const p of s.jelly()) {
-        nearest = Math.min(nearest, Math.hypot(p.x - s.session.probePos.x, p.z - s.session.probePos.z) * MPU);
-        const up = (p.y - sampleTerrainHeight(cartridge, p.x, p.z)) * MPU;
-        lowest = Math.min(lowest, up);
-        highest = Math.max(highest, up);
+      s.next({ scrubHeld: true });
+      for (let t = 0; t < 1.1; t += DT) {
+        s.next();
+        for (const p of s.jelly()) {
+          const up = (p.y - sampleTerrainHeight(cartridge, p.x, p.z)) * MPU;
+          // The eye sits over HYDRA-1's back; the germ stands ahead of it, along +x.
+          const fromEye = Math.hypot((p.x - probe.x) * MPU + CAB_EYE_BACK_M, (p.z - probe.z) * MPU, CAB_EYE_HEIGHT_M - up);
+          nearest = Math.min(nearest, fromEye);
+          lowest = Math.min(lowest, up);
+          highest = Math.max(highest, up);
+        }
       }
     }
-    expect(nearest).toBeGreaterThan(0.9);
+    expect(popped).toBe(30);
+    expect(nearest).toBeGreaterThan(1.4);
     expect(lowest).toBeGreaterThan(0);
-    // Below the eye (1.25 m over the street).
-    expect(highest).toBeLessThan(1.1);
+    // Below the eye.
+    expect(highest).toBeLessThan(CAB_EYE_HEIGHT_M - 0.2);
     expect(highest).toBeGreaterThan(0.35);
     s.stage.dispose();
   });
