@@ -6,7 +6,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
 import { WHITE_MAP } from '../src/quest/stage/streetProps';
-import { loadSurgeStrip, resetSurgeStripForTest, SURGE_WAVE, SURGE_WAVE_TRIANGLES, surgeCrestHeight, surgeOpacity, surgeStripTexture } from '../src/quest/stage/surgeWave';
+import { SURGE_WAVE, SURGE_WAVE_TRIANGLES, surgeCrestHeight, surgeOpacity, surgeStrip } from '../src/quest/stage/surgeWave';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // The Surge in the cab is a wave that rolls away from it (src/quest/stage/surgeWave.ts).
@@ -15,7 +15,7 @@ const MPU = 0.8;
 const DT = 1 / 72;
 const cartridge = PLAYABLE_CARTRIDGES.world_1;
 const picture = { width: 1024, height: 512, close: () => undefined } as unknown as ImageBitmap;
-const loadPicture = () => loadSurgeStrip(async () => new ArrayBuffer(4), async () => picture);
+const loadPicture = () => surgeStrip.load(async () => new ArrayBuffer(4), async () => picture);
 
 const POUR = { moveX: 0, moveZ: 0, scrubHeld: false, fireFlossRequested: false, fireRinseRequested: true, fireDiscloseRequested: false, aimWorldPos: null };
 const IDLE = { ...POUR, fireRinseRequested: false };
@@ -73,7 +73,7 @@ function water(mesh: THREE.Mesh, at: { x: number; z: number }): { off: number; u
 }
 
 describe('the Surge wave in the cab', () => {
-  afterEach(() => resetSurgeStripForTest());
+  afterEach(() => surgeStrip.resetForTest());
 
   it('grows from nothing at 1.4 m, is at most 0.75 m high and has sunk when it ends', () => {
     expect(SURGE_WAVE.height).toBeLessThanOrEqual(0.75);
@@ -262,16 +262,16 @@ describe('the Surge wave in the cab', () => {
       asked++;
       return new ArrayBuffer(4);
     };
-    expect(surgeStripTexture()).toBeNull();
-    await Promise.all([loadSurgeStrip(fetcher, async () => picture), loadSurgeStrip(fetcher, async () => picture)]);
+    expect(surgeStrip.loaded).toBeNull();
+    await Promise.all([surgeStrip.load(fetcher, async () => picture), surgeStrip.load(fetcher, async () => picture)]);
     expect(asked).toBe(1);
-    const t = surgeStripTexture()!;
+    const t = surgeStrip.loaded!;
     expect([t.image, t.colorSpace, t.wrapS, t.wrapT, t.flipY]).toEqual([picture, THREE.SRGBColorSpace, THREE.RepeatWrapping, THREE.ClampToEdgeWrapping, false]);
-    resetSurgeStripForTest();
+    surgeStrip.resetForTest();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await loadSurgeStrip(() => Promise.reject(new Error('offline')), async () => picture);
+    await surgeStrip.load(() => Promise.reject(new Error('offline')), async () => picture);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(surgeStripTexture()).toBeNull();
+    expect(surgeStrip.loaded).toBeNull();
     warn.mockRestore();
   });
 });

@@ -11,9 +11,8 @@ import { RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
 import type { AABB2D } from '../../engine/types';
 import { matcapTexture, patchMatcap } from '../cockpit/cabMaterials';
 import stripUrl from '../assets/street/surge_strip.webp?url';
+import { EffectPicture } from './effectPicture';
 import type { StreetProps } from './streetProps';
-
-export const SURGE_STRIP_URL: string = stripUrl;
 
 /** The wave's shape: metres in the cab, shares of its life (0 at the pour, 1 when the game's wave ends). */
 export const SURGE_WAVE = {
@@ -111,65 +110,11 @@ function waterMatcapPixels(px: number): Uint8Array {
   return out;
 }
 
-const strip = new THREE.Texture();
-strip.name = 'quest-surge-strip';
-strip.wrapS = THREE.RepeatWrapping;
-strip.wrapT = THREE.ClampToEdgeWrapping;
-strip.minFilter = THREE.LinearMipmapLinearFilter;
-strip.magFilter = THREE.LinearFilter;
-strip.anisotropy = 4;
-strip.colorSpace = THREE.SRGBColorSpace;
-// An ImageBitmap is never flipped: the picture's top row (the lip) is at 0.
-strip.flipY = false;
-
-export type StripDecoder = (bytes: ArrayBuffer) => Promise<ImageBitmap>;
-const defaultDecoder: StripDecoder | null =
-  typeof createImageBitmap === 'function'
-    ? (bytes) => createImageBitmap(new Blob([bytes], { type: 'image/webp' }), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-    : null;
-
-let settled = false;
-let loading: Promise<void> | null = null;
-
-/** Whether the load has finished, with the picture or without it (a platform that cannot decode one has nothing to wait for). */
-export function surgeStripSettled(): boolean {
-  return settled || defaultDecoder === null;
-}
-
-/** The loaded picture, for the prewarm's first upload (null without it). */
-export function surgeStripTexture(): THREE.Texture | null {
-  return strip.image ? strip : null;
-}
-
-/** Loads the picture once. Never rejects: a failure is reported, and the Surge then shows on the street alone. */
-export function loadSurgeStrip(
-  fetcher: (url: string) => Promise<ArrayBuffer> = (url) => fetch(url).then((r) => {
-    if (!r.ok) throw new Error(`${url} answered ${r.status}`);
-    return r.arrayBuffer();
-  }),
-  decode: StripDecoder | null = defaultDecoder,
-): Promise<void> {
-  loading ??= (async () => {
-    try {
-      if (!decode) throw new Error('this platform cannot decode pictures');
-      strip.image = await decode(await fetcher(SURGE_STRIP_URL));
-      strip.needsUpdate = true;
-    } catch (err) {
-      console.warn('surge wave: its picture did not load; the Surge shows on the street alone', err);
-    } finally {
-      settled = true;
-    }
-  })();
-  return loading;
-}
-
-/** Test-only helper to reset module load state between unit tests. */
-export function resetSurgeStripForTest(): void {
-  settled = false;
-  loading = null;
-  (strip.image as ImageBitmap | null)?.close?.();
-  strip.image = null;
-}
+/** The wave's picture: its back from the foot to the foam lip, repeating round the ring. */
+export const surgeStrip = new EffectPicture(stripUrl, 'quest-surge-strip', 'the Surge shows on the street alone');
+surgeStrip.texture.wrapS = THREE.RepeatWrapping;
+surgeStrip.texture.wrapT = THREE.ClampToEdgeWrapping;
+surgeStrip.texture.anisotropy = 4;
 
 export interface SurgeWaveFrame {
   /** Seconds left of the game's own wave (WorldSession.rinseWaveRemaining) and how far it reaches (units). */
@@ -202,6 +147,8 @@ export class SurgeWave {
   /** For the street under it: the crest's distance from the cab now (metres), and how wet the street behind it is (0 to 1). */
   radius = 0;
   wet = 0;
+  /** The crest's height now (metres). */
+  private crest = 0;
   private starsLeft = true;
   private pours = 0;
 
@@ -234,7 +181,7 @@ export class SurgeWave {
       this.angle[i] = a;
       this.taper[i] = 1 - smooth(2.1, REACH_RAD, Math.abs(a));
     }
-    const material = new THREE.MeshMatcapMaterial({ matcap: this.matcap, map: strip, vertexColors: true, transparent: true });
+    const material = new THREE.MeshMatcapMaterial({ matcap: this.matcap, map: surgeStrip.texture, vertexColors: true, transparent: true });
     material.name = 'quest-surge-wave';
     patchMatcap(material, { value: new THREE.Color(1, 1, 1) }, { value: 0 });
     this.mesh = new THREE.Mesh(g, material);
@@ -248,7 +195,7 @@ export class SurgeWave {
 
   /** Whether its picture is here (without it the enamel draws the Surge, as at the table). */
   get ready(): boolean {
-    return surgeStripTexture() !== null;
+    return surgeStrip.loaded !== null;
   }
 
   /** Whether a wave is on its way. */
@@ -267,6 +214,7 @@ export class SurgeWave {
     this.live = false;
     this.mesh.visible = false;
     this.wet = 0;
+    this.crest = 0;
   }
 
   /** The Surge was poured in the cab, facing `heading` (0 is +x, a quarter turn is +z). */
@@ -306,6 +254,20 @@ export class SurgeWave {
     });
   }
 
+  /** A point on the foam lip about `angle` (radians) from straight ahead and which way the wave runs there; false while it is too low to throw anything. */
+  lipAt(angle: number, out: { x: number; y: number; z: number; dirX: number; dirZ: number }): boolean {
+    if (!this.mesh.visible || this.crest < 0.3) return false;
+    let i = 0;
+    while (i < COLS && this.angle[i] < angle) i++;
+    const v = ((ROWS - 1) * STRIDE + i) * 3;
+    out.x = this.position[v];
+    out.y = this.position[v + 1];
+    out.z = this.position[v + 2];
+    out.dirX = this.dirX[i];
+    out.dirZ = this.dirZ[i];
+    return true;
+  }
+
   /** Moves the wave on. Allocates nothing, and does nothing at all without one. */
   update(f: SurgeWaveFrame): void {
     if (!this.live) return;
@@ -327,7 +289,8 @@ export class SurgeWave {
     this.mesh.visible = opacity > 0.004 && radius >= SURGE_WAVE.start;
     if (!this.mesh.visible) return;
     this.mesh.material.opacity = opacity;
-    this.shape(f, still ? 0 : life, radius, still ? SURGE_WAVE.still.height : surgeCrestHeight(radius, life));
+    this.crest = still ? SURGE_WAVE.still.height : surgeCrestHeight(radius, life);
+    this.shape(f, still ? 0 : life, radius, this.crest);
   }
 
   /** How far (metres) the enamel reaches from the cab along column `i`. */

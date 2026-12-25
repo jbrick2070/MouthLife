@@ -231,7 +231,8 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
-import { loadSurgeStrip, surgeStripSettled, surgeStripTexture } from './stage/surgeWave';
+import { sparkPicture } from './stage/sparkShapes';
+import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
@@ -1594,7 +1595,7 @@ const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'surgeStrip' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -3437,11 +3438,11 @@ function startPrewarm(fresh = true): void {
     }
     publishPlaqueFilm();
   }
-  if (!surgeStripSettled()) {
-    // The Surge wave's picture is uploaded with the rest, so the first Surge does not stop to load it.
+  if (!surgeStrip.settled || !sparkPicture.settled) {
+    // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadSurgeStrip().then(() => {
-      testMarkPrewarmStage(gen, 'surgeStrip', performance.now() - stageT0);
+    void Promise.all([surgeStrip.load(), sparkPicture.load()]).then(() => {
+      testMarkPrewarmStage(gen, 'effectPictures', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
@@ -3530,7 +3531,6 @@ function startPrewarm(fresh = true): void {
   }
   const film = plaqueFilmTexture();
   const cabRelief = cabReliefTexture();
-  const surgeStrip = surgeStripTexture();
   // The panels' canvases are painted now, hidden, so their first upload is of what they will show.
   const model = panelModel(city.session, city.mode, t);
   dash.paint(model, gaugeModel(city.session, city.mode));
@@ -3558,7 +3558,8 @@ function startPrewarm(fresh = true): void {
       WHITE_MAP,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
-      ...(surgeStrip ? [surgeStrip] : []),
+      ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
+      ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
       stage.surgeWave.mesh.material.matcap!,
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,

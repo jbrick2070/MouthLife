@@ -1,7 +1,9 @@
-// Paints the VR edition's effect pictures from plain arithmetic, so they are the project's own art and the
-// same bytes on every machine:
+// Paints the VR edition's two effect pictures from plain arithmetic, so they are the project's own art and
+// the same bytes on every machine:
 //   node scripts/quest/paintEffects.mjs surge <out.png>    the Surge wave's strip (src/quest/stage/surgeWave.ts)
 //   cwebp -exact -alpha_q 90 -q 88 -sharp_yuv <out.png> -o src/quest/assets/street/surge_strip.webp
+//   node scripts/quest/paintEffects.mjs sparks <out.png>   what sparks look like (src/quest/stage/sparkShapes.ts)
+//   cwebp -exact -alpha_q 95 -q 90 -sharp_yuv <out.png> -o src/quest/assets/street/spark_shapes.webp
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 
@@ -240,9 +242,309 @@ function surgeStrip() {
   return png(w, h, out);
 }
 
+/**
+ * The spark shapes: 512 px square, two foam clumps of 256 px above eight cells of 128 px. Every shape is lit
+ * from above and a little from the left, and keeps clear of its cell's edge so the smaller mip levels do not mix
+ * two shapes. The foam wears its own cool greys; the rest is painted in greys that take the event's colour.
+ * Each painter gets x and y in -1..1 (y up) and answers [red, green, blue, cover] in 0..1.
+ */
+const LIGHT = [-0.36, 0.74, 0.57];
+const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const grey = (v) => [v, v, v];
+const unit = (h) => hex(h).map((v) => v / 255);
+
+/** A clump of foam: big bubbles below, smaller ones crowding over and round them, and its own soft shadow. */
+function foamClump(seed) {
+  const balls = [];
+  const add = (n, k, rx, y0, y1, r0, r1, z) => {
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.15 + 0.7 * hash(i, k, seed)) / n;
+      const x = (t * 2 - 1) * rx;
+      const top = mix(y0, y1, 1 - (x / 0.95) ** 2);
+      const y = mix(y0, top, hash(i, k + 1, seed));
+      balls.push({ x, y, r: mix(r0, r1, hash(i, k + 2, seed)), z: z - y * 0.45 + 0.1 * hash(i, k + 3, seed) });
+    }
+  };
+  add(4, 1, 0.46, -0.3, 0.16, 0.34, 0.42, 0);
+  add(8, 11, 0.64, -0.4, 0.42, 0.17, 0.26, 0.14);
+  add(13, 21, 0.74, -0.46, 0.6, 0.07, 0.12, 0.24);
+  add(12, 31, 0.78, -0.48, 0.68, 0.035, 0.06, 0.3);
+  const DARK = unit(0x7f9cc9);
+  const MID = unit(0xbdd3e4);
+  const PALE = unit(0xe0ecf0);
+  return (x, y) => {
+    let best = -9;
+    let second = -9;
+    let n = null;
+    for (const b of balls) {
+      const dx = (x - b.x) / b.r;
+      const dy = (y - b.y) / b.r;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= 1) continue;
+      const nz = Math.sqrt(1 - d2);
+      const h = b.z + nz * b.r;
+      if (h > best) {
+        second = best;
+        best = h;
+        n = [dx, dy, nz];
+      } else if (h > second) second = h;
+    }
+    if (!n) {
+      // Its shadow on the ground, so it sits there and does not hover.
+      const d = Math.hypot(x / 0.86, (y + 0.5) / 0.26);
+      return [...unit(0x26345e), 0.42 * smooth(1, 0.35, d)];
+    }
+    const pores = smooth(0.1, 0.3, cells(x * 13 + 40, y * 13 + 40, 9999, seed + 7)[0]);
+    // The whole clump is lit as one soft heap first, and each bubble a little on its own.
+    const heap = smooth(-0.6, 0.5, y - 0.25 * x);
+    let l = 0.16 + 0.34 * heap + 0.44 * Math.max(0, dot3(n, LIGHT)) + 0.08 * n[2];
+    l *= 1 - 0.3 * smooth(0.09, 0, best - second);
+    l *= mix(0.93, 1, pores);
+    let c = l < 0.5 ? mix3(DARK, MID, smooth(0.12, 0.5, l)) : mix3(MID, PALE, smooth(0.5, 0.84, l));
+    // Light off the wet ground under it.
+    c = mix3(c, unit(0x86d8dc), 0.3 * smooth(0.1, -0.55, y) * Math.max(0, -n[1]));
+    return [...c, 1];
+  };
+}
+
+/** A soap bubble: a bright rim that turns from mint to pink, a window of light, nearly clear in the middle. */
+function bubble(x, y) {
+  const r = Math.hypot(x, y) / 0.86;
+  if (r >= 1.04) return [0.7, 0.8, 0.85, 0];
+  const a = Math.atan2(y, x);
+  const hue = 0.5 + 0.5 * Math.sin(a * 2 + 0.8);
+  const rim = smooth(0.7, 0.93, r) * smooth(1.03, 0.97, r);
+  const line = smooth(0.89, 0.94, r) * smooth(1.03, 0.985, r);
+  let c = mix3(mix3(unit(0x9cf0e0), unit(0xf3b4e4), hue), grey(0.86), 0.35);
+  c = mix3(mix3(c, grey(0.56), 0.45), c, line);
+  const win = smooth(0.13, 0.03, Math.abs(Math.hypot(x, y) - 0.6)) * smooth(0.62, 0.3, Math.abs(a - 2.2));
+  const low = smooth(0.09, 0.02, Math.abs(Math.hypot(x, y) - 0.66)) * smooth(0.4, 0.12, Math.abs(a + 0.9)) * 0.7;
+  c = mix3(c, grey(1), Math.max(win, low));
+  return [...c, Math.max(0.16 * smooth(1.02, 0.96, r), rim * 0.62, line * 0.95, win, low * 0.8)];
+}
+
+/** Rounds two distances into one soft shape. */
+const melt = (a, b, k) => {
+  const h = clamp01(0.5 + (0.5 * (b - a)) / k);
+  return mix(b, a, h) - k * h * (1 - h);
+};
+/** A soft, wet body from a signed distance: how it faces, and how far inside its edge a point lies. */
+function bulge(shape, x, y, depth) {
+  const height = (px, py) => {
+    const t = clamp01(-shape(px, py) / depth);
+    return depth * Math.sqrt(Math.max(0, 1 - (1 - t) ** 2));
+  };
+  const e = 0.012;
+  const gx = (height(x + e, y) - height(x - e, y)) / (2 * e);
+  const gy = (height(x, y + e) - height(x, y - e)) / (2 * e);
+  const k = 1 / Math.hypot(gx, gy, 1);
+  return [-gx * k, -gy * k, k];
+}
+
+/** A drop of jelly: a wobbly lump with a smaller one breaking off, dark at its rim, glowing where light leaves it. */
+function jelly(x, y) {
+  const shape = (px, py) => {
+    const wob = 0.03 * Math.sin(3 * Math.atan2(py + 0.1, px + 0.1) + 0.6);
+    return Math.min(
+      melt(Math.hypot(px + 0.1, (py + 0.12) * 1.08) - 0.56 - wob, Math.hypot(px - 0.42, py - 0.32) - 0.25, 0.3),
+      Math.hypot(px + 0.5, py - 0.63) - 0.12,
+    );
+  };
+  const d = shape(x, y);
+  const n = bulge(shape, x, y, 0.42);
+  const inside = clamp01(-d / 0.42);
+  let l = 0.64 + 0.16 * Math.max(0, dot3(n, LIGHT)) + 0.3 * Math.max(0, -n[1]) * smooth(0, 0.35, inside);
+  l *= mix(0.6, 1, smooth(0.0, 0.14, -d));
+  const spot = smooth(0.9, 0.975, dot3(n, LIGHT)) * smooth(0.05, 0.14, -d);
+  const c = mix3([l * 0.98, l, l * 0.94], grey(1), spot);
+  return [...c, smooth(0.012, -0.012, d) * mix(0.96, 0.86, smooth(0.1, 0.4, -d))];
+}
+
+/** A drop of water flying up the picture: round head, drawn-out tail; clear in the middle, bright along one side. */
+function waterDrop(x, y) {
+  const half = (py) => {
+    if (py >= 0.3) return Math.sqrt(Math.max(0, 0.42 ** 2 - (py - 0.3) ** 2));
+    const t = clamp01((0.3 - py) / 1.14);
+    return 0.42 * (1 - t * t) * (1 - 0.42 * t);
+  };
+  const shape = (px, py) => {
+    if (py > 0.72) return Math.hypot(px, py - 0.3) - 0.42;
+    if (py < -0.84) return Math.hypot(px, py + 0.84);
+    return (Math.abs(px) - half(py)) * 0.92;
+  };
+  const d = shape(x, y);
+  const n = bulge(shape, x, y, 0.36);
+  const inside = clamp01(-d / 0.3);
+  let l = mix(0.5, 0.78, smooth(0, 0.6, inside));
+  l += 0.34 * Math.max(0, -n[1] * 0.7 + n[0] * 0.5) * smooth(0.06, 0.4, inside);
+  const spot = Math.max(smooth(0.86, 0.95, dot3(n, LIGHT)) * smooth(0.03, 0.08, -d), smooth(0.07, 0.03, Math.abs(x + 0.13)) * smooth(-0.62, -0.1, y) * smooth(0.32, 0.12, y) * smooth(0.02, 0.06, -d) * 0.8);
+  const c = mix3([l * 0.94, l, l * 1.03], grey(1), spot);
+  return [...c, smooth(0.012, -0.012, d) * mix(0.95, 0.72, smooth(0.3, 0.9, inside))];
+}
+
+/** A star with five rounded points, cut like a badge: each point has a lit and a shaded side. */
+function star(x, y) {
+  const R = 0.8;
+  const r = 0.43 * R;
+  const step = (Math.PI * 2) / 5;
+  const a = Math.atan2(x, y);
+  const k = Math.round(a / step);
+  const local = a - k * step;
+  const len = Math.hypot(x, y);
+  // One half of one point, folded: from its tip to the notch beside it.
+  const px = Math.abs(Math.sin(local)) * len;
+  const py = Math.cos(local) * len;
+  const nx = Math.sin(step / 2) * r;
+  const ny = Math.cos(step / 2) * r;
+  const ex = nx;
+  const ey = ny - R;
+  const cross = (px * ey - (py - R) * ex) / Math.hypot(ex, ey);
+  const t = clamp01((px * ex + (py - R) * ey) / (ex * ex + ey * ey));
+  const seg = Math.hypot(px - ex * t, py - R - ey * t);
+  const d = (cross > 0 ? -seg : seg) - 0.07;
+  // Which way this half's slope looks (its outward normal in the picture).
+  const side = Math.sign(local) || 1;
+  const na = k * step + side * (Math.PI / 2 - Math.atan2(nx, R - ny));
+  const facing = Math.sin(na) * LIGHT[0] + Math.cos(na) * LIGHT[1];
+  let l = 0.74 + 0.24 * facing;
+  l = mix(l, 0.9, smooth(0.2, 0, len) * 0.5);
+  // A darker edge, so it reads on a bright street too.
+  l *= mix(0.6, 1, smooth(0.015, 0.075, -d));
+  l = Math.min(l, 0.94);
+  return [l, l * 0.985, l * 0.93, smooth(0.012, -0.012, d)];
+}
+
+/** A flake of biofilm: a torn, curled chip with a thick lower edge and small pits. */
+function flake(x, y) {
+  const corners = [[-0.72, 0.18], [-0.38, 0.64], [0.16, 0.5], [0.66, 0.62], [0.78, 0.02], [0.4, -0.44], [-0.08, -0.36], [-0.5, -0.6]];
+  const poly = (px, py) => {
+    let d = 9;
+    let inside = false;
+    for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
+      const [ax, ay] = corners[j];
+      const [bx, by] = corners[i];
+      const ex = bx - ax;
+      const ey = by - ay;
+      const t = clamp01(((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey));
+      d = Math.min(d, Math.hypot(px - ax - ex * t, py - ay - ey * t));
+      if (ay > py !== by > py && px < ((bx - ax) * (py - ay)) / (by - ay) + ax) inside = !inside;
+    }
+    return (inside ? -d : d) - 0.05 + 0.05 * (noise(px * 6 + 20, py * 6 + 20, 9999, 5) - 0.5);
+  };
+  const top = poly(x, y);
+  const under = poly(x + 0.03, y + 0.13);
+  const d = Math.min(top, under);
+  if (top > 0.004) return [0.34, 0.33, 0.36, smooth(0.012, -0.012, d)];
+  const curl = 0.5 + 0.5 * Math.sin(x * 2.6 + y * 1.4 + 0.6);
+  let l = 0.56 + 0.26 * curl + 0.16 * smooth(0.12, 0.02, -top) * smooth(-0.3, 0.5, y - x * 0.4);
+  l *= 1 - 0.28 * smooth(0.3, 0.12, cells(x * 4 + 30, y * 4 + 30, 9999, 9)[0]);
+  l *= mix(0.86, 1, noise(x * 14 + 30, y * 14 + 30, 9999, 3));
+  return [l, l * 0.99, l * 0.96, smooth(0.012, -0.012, d)];
+}
+
+/** The soft round mote the cab has always drawn. */
+function softDot(x, y) {
+  const r2 = x * x + y * y;
+  const near = Math.max(0, 1 - r2 / 0.86 ** 2);
+  // 0.74 in linear light is a tint's own colour (sparkShapes.ts multiplies by 1.35); its middle is brighter.
+  const l = 1.055 * (0.74 + 0.26 * near) ** (1 / 2.4) - 0.055;
+  return [l, l, l, near ** 1.5 * 0.9];
+}
+
+/** A six-sided chip of crystal, cut flat on top. */
+function crystal(x, y) {
+  const tall = y * 0.82;
+  const hexa = (px, py, r) => {
+    let d = -9;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + Math.PI / 6 + 0.16;
+      d = Math.max(d, px * Math.cos(a) + py * Math.sin(a) - r);
+    }
+    return d;
+  };
+  const d = hexa(x, tall, 0.62) - 0.03;
+  const top = hexa(x, tall - 0.06, 0.33);
+  let l;
+  if (top < 0) {
+    l = 0.84;
+    const band = Math.abs(x * 0.8 + tall * 0.6 - 0.04);
+    if (band < 0.075) l = 1;
+  } else {
+    let k = 0;
+    let far = -9;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + Math.PI / 6 + 0.16;
+      const v = x * Math.cos(a) + (tall - 0.04) * Math.sin(a);
+      if (v > far) {
+        far = v;
+        k = a;
+      }
+    }
+    l = 0.6 + 0.32 * (Math.cos(k) * LIGHT[0] + Math.sin(k) * LIGHT[1]);
+  }
+  l *= mix(0.62, 1, smooth(0.0, 0.05, -d));
+  l = mix(l, 0.95, smooth(0.03, 0.0, Math.abs(top)) * 0.55);
+  return [l * 0.97, l, Math.min(1, l * 1.02), smooth(0.012, -0.012, d) * 0.95];
+}
+
+/** A little cube of sugar: three grainy faces. */
+function sugar(x, y) {
+  const c30 = Math.cos(Math.PI / 6);
+  const R = 0.78;
+  let d = -9;
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    d = Math.max(d, x * Math.cos(a) + y * Math.sin(a) - R * c30);
+  }
+  // The three faces meet in the middle: above both slopes is the top, else left or right.
+  const slope = Math.abs(x) * Math.tan(Math.PI / 6);
+  const topFace = y > slope;
+  let l = topFace ? 0.86 : x < 0 ? 0.68 : 0.47;
+  const grain = hash(Math.floor(x * 15 + 60), Math.floor(y * 15 + 60), 5);
+  l += (grain - 0.5) * 0.16 + (grain > 0.93 ? 0.14 : 0);
+  const seam = Math.min(Math.abs(y - slope) * c30, y < 0 ? Math.abs(x) : 9);
+  l = mix(l, 0.93, smooth(0.045, 0.01, seam) * 0.6);
+  l *= mix(0.62, 1, smooth(0.0, 0.05, -d));
+  return [l, l * 0.99, l * 0.97, smooth(0.012, -0.012, d)];
+}
+
+function sparkShapes() {
+  const size = 512;
+  const out = new Uint8Array(size * size * 4);
+  const FINE = 4;
+  const cell = (cx, cy, cs, paint) => {
+    for (let j = 0; j < cs; j++) {
+      for (let i = 0; i < cs; i++) {
+        let a = 0;
+        const c = [0, 0, 0];
+        const plain = [0, 0, 0];
+        for (let s = 0; s < FINE * FINE; s++) {
+          const x = ((i + ((s % FINE) + 0.5) / FINE) / cs) * 2 - 1;
+          const y = 1 - ((j + (Math.floor(s / FINE) + 0.5) / FINE) / cs) * 2;
+          const v = paint(x, y);
+          a += v[3];
+          for (let k = 0; k < 3; k++) {
+            c[k] += v[k] * v[3];
+            plain[k] += v[k];
+          }
+        }
+        const o = ((cy + j) * size + cx + i) * 4;
+        // Under a clear texel lies the shape's own colour, so no mip level bleeds a dark edge.
+        for (let k = 0; k < 3; k++) out[o + k] = Math.round(clamp01(a > 0.01 ? c[k] / a : plain[k] / (FINE * FINE)) * 255);
+        out[o + 3] = Math.round(clamp01(a / (FINE * FINE)) * 255);
+      }
+    }
+  };
+  cell(0, 0, 256, foamClump(3));
+  cell(256, 0, 256, foamClump(8));
+  [bubble, jelly, waterDrop, star, flake, softDot, crystal, sugar].forEach((paint, i) => cell((i % 4) * 128, 256 + Math.floor(i / 4) * 128, 128, paint));
+  return png(size, size, out);
+}
+
+const PAINT = { surge: surgeStrip, sparks: sparkShapes };
 const [what, file] = process.argv.slice(2);
-if (what === 'surge' && file) writeFileSync(file, surgeStrip());
+if (PAINT[what] && file) writeFileSync(file, PAINT[what]());
 else {
-  console.error('usage: node scripts/quest/paintEffects.mjs surge <out.png>');
+  console.error('usage: node scripts/quest/paintEffects.mjs surge|sparks <out.png>');
   process.exit(1);
 }

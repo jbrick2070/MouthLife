@@ -34,7 +34,7 @@ import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
 import { playableBounds, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
-import { MOMENT_DURATION_SEC, moundPopBurst, wireBursts, zoneSealDialBoost, type MomentLookState } from './bursts';
+import { FOAM_CLUMP, foamClumpBurst, MOMENT_DURATION_SEC, moundPopBurst, surgeSpray, wireBursts, zoneSealDialBoost, type MomentLookState } from './bursts';
 import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
@@ -58,6 +58,7 @@ import { canDecodePropPictures, propAssetsNow, type PropAssetName, type PropAsse
 import { groundFromGrid, placeProps, type CityProps, type PropGround } from './propPlacement';
 import { GLINT_COLORS, propMatcapTexture, StreetProps, type PropFrame } from './streetProps';
 import { AmbientMotes, type MoteFrame } from './ambientMotes';
+import { CAB_SPARK } from './sparkShapes';
 import { SurgeWave, type SurgeWaveFrame } from './surgeWave';
 import { TUNING } from '../tuning';
 
@@ -159,6 +160,11 @@ const plainBox = (b: THREE.Box3): Box3Like => ({
   max: { x: b.max.x, y: b.max.y, z: b.max.z },
 });
 
+/** How strongly the street glows under fresh foam in the cab (1 is the flat game's). */
+const CAB_FOAM_GLOW = 0.35;
+/** Drops thrown off the Surge wave's lip in a second, over the second it stands high. */
+const SURGE_SPRAY_PER_SEC = 140;
+
 /** Shared empty lists (a frame with nothing to hand on allocates nothing). */
 const NO_POPS: { cell: number; x: number; z: number }[] = [];
 const NO_CRUMB_POPS: StageFrameResult['crumbPops'] = [];
@@ -235,6 +241,12 @@ export class QuestStage {
   private foam: FoamSample[] = [];
   private foamCursor = 0;
   private foamEmitTimer = 0;
+  /** The cab's clumps of foam: until the next, how many so far, and where HYDRA-1 was last frame (its speed pushes them). */
+  private clumpTimer = 0;
+  private clumps = 0;
+  private readonly lastProbe = { x: 0, z: 0 };
+  /** Water due off the Surge wave's lip (a part of a drop is kept for the next frame). */
+  private sprayDue = 0;
   /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
   streetDetail = true;
   /** The gum walls patch in the cab (a test toggle turns it off to compare pictures). */
@@ -718,6 +730,7 @@ export class QuestStage {
     const unwire = wireBursts(bus, this.entities, session, {
       inCab: () => this.cabView,
       heading: () => this.lastSeatHeading,
+      surgeWave: () => this.surgeWave.ready,
     });
     owned.push({ dispose: unwire });
     // In the cab the Surge is the wave (surgeWave.ts), poured at the heading of that moment. Without its
@@ -881,9 +894,17 @@ export class QuestStage {
       f.x = session.probePos.x + Math.cos(session.probeFacingRad) * 0.9;
       f.z = session.probePos.z + Math.sin(session.probeFacingRad) * 0.9;
       f.t = nowSec;
-      f.s = 1;
+      // In the cab the foam is really there (the clumps below), so its painted glow only wets the street.
+      f.s = frame.view === 'cab' ? CAB_FOAM_GLOW : 1;
       this.foamCursor = (this.foamCursor + 1) % 12;
     }
+    this.clumpTimer -= frameDt;
+    if (scrubbing && frame.view === 'cab' && this.clumpTimer <= 0 && frameDt > 0) {
+      this.clumpTimer = FOAM_CLUMP.everySec;
+      foamClumpBurst(this.entities, session.probePos, session.probeFacingRad, (session.probePos.x - this.lastProbe.x) / frameDt, (session.probePos.z - this.lastProbe.z) / frameDt, this.clumps++);
+    }
+    this.lastProbe.x = session.probePos.x;
+    this.lastProbe.z = session.probePos.z;
     enamel.setFoamSamples(this.foam);
     const ef = this.enamelFrame;
     ef.nowSec = nowSec;
@@ -910,6 +931,11 @@ export class QuestStage {
       sf.frameDt = frameDt;
       sf.reducedMotion = frame.reducedMotion;
       this.surgeWave.update(sf);
+      if (!frame.reducedMotion) {
+        this.sprayDue += frameDt * SURGE_SPRAY_PER_SEC;
+        surgeSpray(this.entities, this.surgeWave, Math.floor(this.sprayDue), session.rinseWaveRadius / RINSE_WAVE_DURATION_SEC);
+        this.sprayDue %= 1;
+      }
     }
     city.street.uQuestSurge.value.set(session.probePos.x, session.probePos.z, this.surgeWave.radius / frame.metresPerUnit, this.surgeWave.wet);
     this.syncDistrictSeals(nowSec, frame.reducedMotion);
@@ -1014,7 +1040,7 @@ export class QuestStage {
       result.crumbPops = city.props.update(pf);
       for (const p of result.crumbPops) {
         this.poppedCrumbCells.add(p.cell);
-        moundPopBurst(this.entities, p.x, p.y, p.z, GLINT_COLORS.crumb);
+        moundPopBurst(this.entities, p.x, p.y, p.z, GLINT_COLORS.crumb, CAB_SPARK.sugar);
         city.props.glintsAt(p.id, p.x, p.y, p.z, GLINT_COLORS.crumb, nowSec);
         this.motes.bubblesAt(p.x, p.y, p.z, nowSec, frame.metresPerUnit);
       }
