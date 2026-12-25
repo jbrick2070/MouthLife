@@ -301,7 +301,7 @@ enum FinaleEmblemOutline {
         defer { lock.unlock() }
         if let p = cache[index] { return p }
         // the outline of all the pieces together: seams between pieces cancel out
-        let edges = boundaryEdges(art.emblem.flatMap { $0.triangles })
+        let edges = boundaryEdges(SolidSigns.pieces(index, drawn: art.emblem).flatMap { $0.triangles })
         let total = edges.reduce(0) { $0 + hypot($1.2 - $1.0, $1.3 - $1.1) }
         var out: [SIMD2<Double>] = []
         if total > 0 {
@@ -941,6 +941,35 @@ enum FinaleShaders {
     _output.color.rgb = tinted * boost + cool * glint * 1.35;
     """
 
+    /// The large sign's face position and view normal, for its light.
+    static let badgeGeometry = """
+    #pragma varyings
+    float3 badgeNormal;
+    float2 badgeFace;
+
+    #pragma body
+    out.badgeNormal = (scn_node.modelViewTransform * float4(_geometry.normal.xyz, 0.0)).xyz;
+    out.badgeFace = _geometry.position.xy;
+    """
+
+    /// The large sign: a domed face under a light from up and left, one soft highlight, never white.
+    /// The web's ORBIT_FRAG with uSolid.
+    static let badge = """
+    #pragma arguments
+    float badgeGlint;
+
+    #pragma body
+    float3 n = normalize(in.badgeNormal);
+    // toward the viewer whichever way the outline was wound
+    if (n.z < 0.0) { n = -n; }
+    n = normalize(n + float3(in.badgeFace * 0.45, 0.0));
+    float3 key = normalize(float3(-0.45, 0.6, 0.65));
+    float wrap = max(0.0, (dot(n, key) + 0.5) / 1.5);
+    float shine = pow(max(0.0, dot(n, normalize(key + float3(0.0, 0.0, 1.0)))), 24.0);
+    float3 col = _output.color.rgb * (0.22 + 1.15 * wrap * wrap) + float3(1.0, 0.9, 0.75) * shine * 0.3 + float3(0.86, 0.94, 1.0) * badgeGlint * 0.45;
+    _output.color.rgb = min(col, float3(0.82));
+    """
+
     /// Passes local vertex position to surface modifiers (avoids inverseModelTransform per fragment).
     static let localPositionGeometry = """
     #pragma varyings
@@ -1224,6 +1253,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var drift: FinaleDrift?
     /// A soft light behind the city's large sign, in its own colour.
     private var signGlow: SCNNode?
+    /// This city's large sign as a thick badge with a gold edge (not on the low level, which keeps the flat one).
+    private var signBadge: SCNNode?
+    private var badgeMaterials: [SCNMaterial] = []
+    private var badgeGlint: Float = -1
     /// This city's tallest landmarks, small, at the mountain's foot during the climb (not on the low tier,
     /// not in orbit).
     private var footLandmarks: [SCNNode] = []
@@ -1496,6 +1529,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             glow.renderingOrder = 6
             scene.rootNode.addChildNode(glow)
             signGlow = glow
+            if request.qualityTier != .low { buildBadge() }
         }
         buildBulb()
         buildShowProps()
@@ -1634,7 +1668,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var nor: [Float] = []
         var col: [Float] = []
         let depth = 0.14
-        for (k, piece) in art.emblem.enumerated() {
+        for (k, piece) in SolidSigns.pieces(index, drawn: art.emblem).enumerated() {
             let c = FinaleLook.linear(piece.colorHex)
             let z = Float(depth / 2 + Double(k) * 0.004)
             let t = piece.triangles
@@ -1668,6 +1702,61 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         g.materials = [m]
         if stamped { coinEmblemGeometries[index] = g } else { emblemGeometries[index] = g }
         return g
+    }
+
+    /// The city's sign as a thick, glossy badge: each shape extruded with its own gold edge (SolidSigns).
+    private func buildBadge() {
+        let shapes = SolidSigns.shapes(worldIndex)
+        guard !shapes.isEmpty else { return }
+        func material(_ hex: UInt32) -> SCNMaterial {
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.isDoubleSided = true
+            m.diffuse.contents = RenderBridge.color(hex: hex)
+            m.shaderModifiers = [.geometry: FinaleShaders.badgeGeometry, .fragment: FinaleShaders.badge]
+            m.setValue(NSNumber(value: Float(0)), forKey: "badgeGlint")
+            badgeMaterials.append(m)
+            return m
+        }
+        let gold = material(SolidSigns.goldHex)
+        let side = material(SolidSigns.sideHex)
+        let root = SCNNode()
+        func add(_ outlines: [[SIMD2<Double>]], color: SCNMaterial, depth: Double, z: Double, bevel: Double) {
+            for outline in outlines {
+                guard let first = outline.first else { continue }
+                #if canImport(UIKit)
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: first.x, y: first.y))
+                for p in outline.dropFirst() { path.addLine(to: CGPoint(x: p.x, y: p.y)) }
+                #else
+                let path = NSBezierPath()
+                path.move(to: CGPoint(x: first.x, y: first.y))
+                for p in outline.dropFirst() { path.line(to: CGPoint(x: p.x, y: p.y)) }
+                #endif
+                path.close()
+                path.flatness = 0.002
+                let shape = SCNShape(path: path, extrusionDepth: CGFloat(depth))
+                shape.chamferMode = .front
+                shape.chamferRadius = CGFloat(bevel)
+                // front, back, sides, front edge, back edge
+                shape.materials = [color, side, side, gold, side]
+                let node = SCNNode(geometry: shape)
+                node.simdPosition.z = Float(z)
+                root.addChildNode(node)
+            }
+        }
+        // a shape lying on another stands proud of it by a little more than the edge, so its own edge shows
+        let levels = SolidSigns.levels(shapes)
+        let step = SolidSigns.bevel + 0.004
+        for (shape, level) in zip(shapes, levels) {
+            add([shape.outline], color: material(shape.colorHex), depth: SolidSigns.depth + Double(level) * step, z: Double(level) * step / 2, bevel: SolidSigns.bevel)
+        }
+        let top = SolidSigns.depth / 2 + Double(levels.max() ?? 0) * step
+        add(SolidSigns.lines(worldIndex), color: gold, depth: 0.006, z: top, bevel: 0)
+        root.isHidden = true
+        scene.rootNode.addChildNode(root)
+        signBadge = root
+        modelPreparables.append(root)
     }
 
     /// A finish as enamel (never metal): `CityFinale.finishEnamel`, with black emission.
@@ -2643,6 +2732,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         for n in wormholeNodes { n.isHidden = true }
         drift?.root.isHidden = true
         signGlow?.isHidden = true
+        signBadge?.isHidden = true
         for node in footLandmarks { node.isHidden = true }
     }
 
@@ -2926,7 +3016,21 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         placeShowProps(art, showT: t - CityFinale.blazeEnd)
         // the city's sign: its emblem alone and large (the shared fractal of copies read as a blocky column)
         let sign = Finale3D.signEmblem(t, reducedMotion: reducedMotion, boost: FinaleFraming.signBoost)
-        placeFractal(worldIndex, t: t, only: sign.map { [$0] } ?? [], fadeByOpacity: reducedMotion)
+        placeFractal(worldIndex, t: t, only: signBadge == nil ? (sign.map { [$0] } ?? []) : [], fadeByOpacity: reducedMotion)
+        if let badge = signBadge {
+            badge.isHidden = sign == nil
+            if let e = sign {
+                badge.simdPosition = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
+                badge.simdEulerAngles = SIMD3<Float>(0, Float(e.yaw), Float(e.roll))
+                badge.simdScale = SIMD3<Float>(repeating: Float(e.scale * (reducedMotion ? 1 : max(0.001, e.alpha))))
+                badge.opacity = reducedMotion ? CGFloat(e.alpha) : 1
+                let glint = Float(e.glint)
+                if abs(glint - badgeGlint) > 0.004 {
+                    badgeGlint = glint
+                    for m in badgeMaterials { m.setValue(NSNumber(value: glint), forKey: "badgeGlint") }
+                }
+            }
+        }
         if let glow = signGlow {
             glow.isHidden = sign == nil
             if let e = sign {
