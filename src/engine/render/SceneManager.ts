@@ -1549,10 +1549,10 @@ export class SceneManager {
         this.updateHubHingeMouth(dt);
         // The browser's own fit round its panels, on top of the app's distance: landscape has spare
         // width, so back off further to fit the arch height inside the band.
-        const bandDolly =
-          1 + Math.min(portraitView ? 0.24 : 0.72, Math.max(0, 0.58 - this.hubBandFrac) * (portraitView ? 0.65 : 1.85));
+        // Upright the app's distance already fits the arch to the width, so only the side layout backs off there.
+        const bandDolly = portraitView ? 1 : 1 + Math.min(0.72, Math.max(0, 0.58 - this.hubBandFrac) * 1.85);
         const sideDolly = this.hubSideFrac > 0 ? Math.max(1, 0.52 / (this.hubSideFrac * 0.92)) : 1;
-        const pose = hubCamera(this.orbitYaw, this.orbitPitch, portraitView, 0, 0, bandDolly * sideDolly);
+        const pose = hubCamera(this.orbitYaw, this.orbitPitch, portraitView, 0, 0, bandDolly * sideDolly, this.camera.aspect);
         desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
         desiredLook.set(pose.look.x, pose.look.y, pose.look.z);
       }
