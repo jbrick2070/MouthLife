@@ -222,10 +222,10 @@ export function dashButtonPieces(shelfTopY = -0.5): PiecesByKind {
 }
 
 /**
- * Illuminated box-only pictograms standing proud of each dash button face (no `THREE.Shape`,
+ * Illuminated pictograms of plain solids standing proud of each dash button face (no `THREE.Shape`,
  * respecting `questCabLamps.test.ts`'s star-shape guard) for merging into `CabLamps.emissive`:
  * - `pause`: two vertical bars ("||")
- * - `dye`: rotated diamond droplet / reveal ring cross
+ * - `dye`: a drop (the old crossed diamond read as a four-point sparkle, which MouthLife does not use)
  * - `surge`: three rising chevron/wave bars
  * - `map`: 2x2 grid tiles
  */
@@ -238,11 +238,11 @@ export function dashButtonPictogramGeometry(id: DashButtonId): THREE.BufferGeome
   const boxes: THREE.BufferGeometry[] = [];
 
   if (id === 'dye') {
-    // Diamond outline + centre droplet (3 rotated boxes).
+    // A drop of dye: a round body and the box corner that stands out of it as the tip.
+    const r = 0.0078;
     boxes.push(
-      new THREE.BoxGeometry(0.015, 0.015, d).rotateZ(Math.PI / 4).translate(0, 0, z).applyMatrix4(m),
-      new THREE.BoxGeometry(0.005, 0.022, d).translate(0, 0, z + 0.0005).applyMatrix4(m),
-      new THREE.BoxGeometry(0.022, 0.005, d).translate(0, 0, z + 0.0005).applyMatrix4(m),
+      new THREE.CylinderGeometry(r, r, d, 14).rotateX(Math.PI / 2).translate(0, -0.0024, z).applyMatrix4(m),
+      new THREE.BoxGeometry(r, r, d).rotateZ(Math.PI / 4).scale(1, 1.25, 1).translate(0, -0.0024 + r * 0.88, z).applyMatrix4(m),
     );
   } else if (id === 'surge') {
     // Three stacked surge-wave bars (short, wide, short).
