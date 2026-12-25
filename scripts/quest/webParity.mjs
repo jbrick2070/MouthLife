@@ -1,5 +1,5 @@
 // Web parity for the VR sprint run (docs/vr-sprint-plan.md A2): the flat web edition must come out of this
-// branch matching master after the Agy and phone fixes, before the headset merge, apart from built files
+// branch matching the last approved web edition (BASE below), apart from built files
 // explicitly linked to authorized shared-file edits in `SHARED_EDITS` once those shared files actually change:
 //
 // 1. Production assets: `npm run build` at BASE (and INDEX_BASE when distinct) and here at HEAD.
@@ -25,10 +25,9 @@ import { fileURLToPath } from 'node:url';
 import { loadPlaywright, ROOT } from '../ms-store/browser.mjs';
 
 const arg = (name, fallback = null) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : fallback);
-// Keep the original pre-headset frame, HUD and assets. Only the flat JS bundle
-// follows the committed wallet, recovery and mission credit changes.
-export function parityBases(base = 'f512187c7994', indexBase) {
-  return { base, indexBase: indexBase ?? (base === 'f512187c7994' ? '1351e4de99c6' : base) };
+// The web edition as approved on 2026-12-24, after the repairs to its saves, sound, controller and pictures.
+export function parityBases(base = 'b097a58894f4', indexBase) {
+  return { base, indexBase: indexBase ?? base };
 }
 const { base: BASE, indexBase: INDEX_BASE } = parityBases(arg('--base') ?? undefined, arg('--index-base'));
 
