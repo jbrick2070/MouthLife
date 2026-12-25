@@ -166,6 +166,7 @@ import { PlaceSession } from './places/PlaceSession';
 import { HomeWorld } from './places/HomeWorld';
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
+import { gemMatcap, gemVeils } from './places/gemPaint';
 import { placeSkyStandIns } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
@@ -3578,6 +3579,8 @@ function startPrewarm(fresh = true): void {
       ...shell.boomTextures,
       ...vrEntityModelsTextures(),
       ...homeEarthTextures(),
+      gemMatcap(),
+      gemVeils(),
     ],
     current,
     onPhase: TEST_HOOKS ? (phase, elapsedMs) => testMarkPrewarmStage(gen, phase, elapsedMs) : undefined,

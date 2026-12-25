@@ -21,7 +21,7 @@ import { TUNING } from '../tuning';
 import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
-import { buildEnamelCrystal, buildEnamelRodGeometry, type EnamelCrystal } from './enamelCrystal';
+import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCrystal } from './enamelCrystal';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import {
   PROLOGUE_SAMPLES,
@@ -437,9 +437,11 @@ export class PrologueWorld {
       root.position.set(p.x, p.y, p.z);
       const drawn = i === ENAMEL_SAMPLE ? enamelSampleGeometry() : i === DIAMOND_SAMPLE ? buildCutDiamondGeometry(DIAMOND_SAMPLE_R_M) : null;
       if (drawn) this.ownedGeos.push(drawn);
-      const mat = drawn
-        ? makeOwnedMatcap(this.deps.paint, 'gloss', 0xffffff, { vertexColors: true, map: WHITE_MAP })
-        : new THREE.MeshBasicMaterial({ color: FALLBACK_SAMPLE_HEX[i] ?? 0xffffff });
+      const mat = i === ENAMEL_SAMPLE
+        ? gemMaterial(this.deps.paint)
+        : drawn
+          ? makeOwnedMatcap(this.deps.paint, 'gloss', 0xffffff, { vertexColors: true, map: WHITE_MAP })
+          : new THREE.MeshBasicMaterial({ color: FALLBACK_SAMPLE_HEX[i] ?? 0xffffff });
       const marker = new THREE.Mesh(drawn ?? sGeo, mat);
       marker.name = `quest-prologue-sample-marker-${i}`;
       root.add(marker);
