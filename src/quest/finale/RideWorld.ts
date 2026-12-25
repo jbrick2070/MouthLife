@@ -10,7 +10,9 @@ import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
-import { canalHalf, CITY_END_Z, CITY_START_Z, QUAY_Y, RIDE_PLACES, type RidePlace } from './rideLayout';
+import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
+import { leadingTooth, type LeadPose } from './rideLead';
+import { canalHalf, CITY_END_Z, CITY_START_Z, PEAK, QUAY_Y, RIDE_PLACES, rideIslets, ridePiers, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
 import { CITY_FRAG, CITY_VERT, DOME_FRAG, DOME_VERT, GLOSS_FRAG, GLOSS_VERT, GROUND_FRAG, GROUND_VERT, SPARK_FRAG, SPARK_VERT, WATER_FRAG, WATER_VERT } from './rideShaders';
@@ -25,18 +27,15 @@ const REPORT_NEAR_M = 24;
 /** The tooth's own light up close, where it is the one thing to look at. */
 const PEARL_GLOW = 0.42;
 const LAMP_STEP_M = 8;
-/** The last of the city is out of sight behind the player past this. */
-const CITY_GONE_Z = CITY_END_Z - 26;
+/** The last of the city, and what floats on the first of the open water, is out of sight behind the player past this. */
+const CITY_GONE_Z = CITY_END_Z - 40;
 /** The balloons and boats on the open water stay until the rings of teeth. */
 const WATER_GONE_T = RING_FLIGHT.start;
 export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 /** The hug: metres ahead of the pilot, the tooth's size, and where its face sits (shares of its size). */
 const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15 } as const;
-export const TOOTH = { x: 5.5, y: 20, z: -150, scale: 6.5 } as const;
-export const PEAK = { x: 3, y: 35, z: -180, foot: 34 } as const;
-const ISLETS = [
-  { x: -19, y: 15, z: -139, foot: 9 }, { x: 22, y: 19, z: -152, foot: 11 }, { x: -42, y: 24, z: -160, foot: 13 }, { x: 48, y: 27, z: -170, foot: 15 }, { x: 9, y: 6, z: -133, foot: 5 },
-] as const;
+export { TOOTH } from './rideLead';
+export { PEAK } from './rideLayout';
 const RING_TEETH = 12;
 const RING_FIRST_Z = RING_FLIGHT.firstZ;
 const RING_COUNT = RING_FLIGHT.count;
@@ -84,21 +83,52 @@ const HUG_FLASH = 0.3;
 
 function propGeometry(mesh: PropMesh, place: RidePlace | null): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
-  const pos = Float32Array.from(mesh.positions);
-  if (place?.open) {
-    const shift = place.open / place.size;
-    for (let i = 0; i < pos.length; i += 3) {
-      const inMiddle = Math.hypot(pos[i], pos[i + 2]) < 0.235 && pos[i + 1] < 0.3 && pos[i + 1] > 0.05;
-      if (inMiddle) pos[i + 1] = 0.05 + (pos[i + 1] - 0.05) * 0.6;
-      else if (Math.abs(pos[i]) > 0.02) pos[i] += Math.sign(pos[i]) * shift;
-    }
-  }
-  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new THREE.BufferAttribute(mesh.normals, 3));
-  g.setAttribute('uv', new THREE.BufferAttribute(mesh.uvs!, 2));
-  g.setIndex(new THREE.BufferAttribute(mesh.indices, 1));
+  const m = place?.open ? openedHall(mesh, place.open / place.size) : mesh;
+  g.setAttribute('position', new THREE.BufferAttribute(m === mesh ? Float32Array.from(m.positions) : m.positions, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(m.uvs!, 2));
+  g.setIndex(new THREE.BufferAttribute(m.indices, 1));
   return g;
 }
+
+/**
+ * City Hall with its two towers `shift` further out (a share of its size) and the round council chamber
+ * between them pressed flat, so that the ship passes through. The model is one skin, so every triangle
+ * moves as a whole with the part it belongs to: moving the corners one by one pulled the walls into long
+ * smears across the gap. Only the plain floor plate stretches.
+ */
+function openedHall(mesh: PropMesh, shift: number): Pick<PropMesh, 'positions' | 'normals' | 'uvs' | 'indices'> {
+  const { positions, normals, indices } = mesh;
+  const uvs = mesh.uvs!;
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const made = new Map<number, number>();
+  const corner = (i: number, part: number): number => {
+    const key = i * 4 + part;
+    const had = made.get(key);
+    if (had !== undefined) return had;
+    const [x, y, z] = [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
+    const out = part === HALL.floor ? (Math.abs(x) > 0.02 ? Math.sign(x) : 0) : part === HALL.left ? -1 : part === HALL.right ? 1 : 0;
+    pos.push(x + out * shift, part === HALL.chamber ? 0.05 + (y - 0.05) * 0.6 : y, z);
+    nor.push(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]);
+    uv.push(uvs[i * 2], uvs[i * 2 + 1]);
+    made.set(key, pos.length / 3 - 1);
+    return pos.length / 3 - 1;
+  };
+  for (let k = 0; k < indices.length; k += 3) {
+    const [a, b, c] = [indices[k], indices[k + 1], indices[k + 2]];
+    const middle = (axis: number) => (positions[a * 3 + axis] + positions[b * 3 + axis] + positions[c * 3 + axis]) / 3;
+    const flat = Math.max(positions[a * 3 + 1], positions[b * 3 + 1], positions[c * 3 + 1]) <= HALL.floorTop;
+    const round = Math.hypot(middle(0), middle(2) - HALL.chamberZ) < HALL.chamberR && middle(1) < HALL.chamberTop;
+    const part = flat ? HALL.floor : round ? HALL.chamber : middle(0) < 0 ? HALL.left : HALL.right;
+    index.push(corner(a, part), corner(b, part), corner(c, part));
+  }
+  return { positions: Float32Array.from(pos), normals: Float32Array.from(nor), uvs: Float32Array.from(uv), indices: Uint16Array.from(index) };
+}
+/** City Hall's parts, and where they are in the model (shares of its size). */
+const HALL = { floor: 0, left: 1, right: 2, chamber: 3, floorTop: 0.078, chamberZ: 0.052, chamberR: 0.224, chamberTop: 0.28 } as const;
 
 function quayGeometry(hasTour: boolean, piers: readonly { x: number; z: number; half: number }[]): THREE.BufferGeometry {
   const pos: number[] = [];
@@ -185,14 +215,22 @@ export class RideWorld {
   private readonly sparks: THREE.Mesh;
   /** The light each firework throws on the city and the sea: its own colour. */
   private readonly burstColours: readonly number[];
+  /** The wreath of the city's emblem, and the loose ones that whirl round the ship as it flies through. */
   private readonly sign: THREE.InstancedMesh;
+  private readonly loose: Loose;
+  /** The ride second the ship reaches the wreath. */
+  private readonly signPass: number;
+  /** Half an emblem's height, as a share of its size. */
+  private readonly emblemMiddle: number;
+  private readonly emblem: LooseEmblem = { x: 0, y: 0, z: 0, tumble: 0, spin: 0, roll: 0, size: 0 };
   private readonly tooth: THREE.InstancedMesh;
   private readonly toothMatrix = new THREE.Matrix4();
   private readonly toothGlow: { value: number };
+  private readonly lead: LeadPose = { x: 0, y: 0, z: 0, yaw: 0, speed: 0, size: 0 };
   private nearM = NEAR_M;
   private readonly mountain: THREE.InstancedMesh;
-  /** Crystal islets standing in the open water before the mountain rises. */
-  private readonly islets: THREE.InstancedMesh;
+  /** Crystal islets standing in the open water before the mountain rises, where the sea has room for them. */
+  private readonly islets: THREE.InstancedMesh | null;
   private readonly rings: THREE.InstancedMesh;
   private readonly picture: THREE.Texture;
   private readonly pictureBitmap: ImageBitmap;
@@ -218,7 +256,7 @@ export class RideWorld {
     this.hasTour = hasVrTour(city);
     this.path = new RidePath(this.hasTour ? CITY_RIDE_WITH_TOUR : CITY_RIDE);
     const places = this.hasTour ? [...basePlaces, ...vrTourPlaces(city)] : basePlaces;
-    const tourPiers = this.hasTour ? vrTourPiers(city) : [];
+    const piers = [...(this.hasTour ? vrTourPiers(city) : []), ...ridePiers(city)];
     this.look = look;
     this.root.name = 'ride';
     const color = (hex: number, k = 1) => ({ value: new THREE.Color(hex).multiplyScalar(k) });
@@ -296,25 +334,30 @@ export class RideWorld {
       this.places.push({ place, nearId: id.near, farId: id.far, near: false, shown: true, reach: place.size * 0.5 });
     }
 
-    this.quay = add(new THREE.Mesh(quayGeometry(this.hasTour, tourPiers), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
+    this.quay = add(new THREE.Mesh(quayGeometry(this.hasTour, piers), shader('quay', GROUND_VERT, GROUND_FRAG)), 'quay', 1);
     const waterGeo = new THREE.PlaneGeometry(1400, 1400).rotateX(-Math.PI / 2).translate(0, 0, -100);
     this.water = add(new THREE.Mesh(waterGeo, shader('water', WATER_VERT, WATER_FRAG, { transparent: true, depthWrite: false })), 'water', 2);
     this.shore = look.space ? [this.city] : [this.city, this.mirror, this.quay];
     if (look.space) for (const o of [this.mirror, this.quay, this.water]) o.visible = false;
 
-    this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true, this.hasTour, tourPiers), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
+    this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true, this.hasTour, piers), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
 
-    const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, extra: THREE.ShaderMaterialParameters = {}) =>
-      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uRise: riseBy });
+    /** `polish` is how white the studio window shines in it. */
+    const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, polish = 0.65, extra: THREE.ShaderMaterialParameters = {}) =>
+      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uPolish: { value: polish }, uRise: riseBy });
     const still = { value: 1 };
 
     // The city's sign: a wreath of its own emblem that the player flies through.
-    const textured = (name: string, glow: number) => {
-      const m = gloss(name, 0, glow, still, { defines: { TEXTURED: '' } });
+    const textured = (name: string, glow: number, polish?: number) => {
+      const m = gloss(name, 0, glow, still, polish, { defines: { TEXTURED: '' } });
       m.uniforms.uPicture = pictureUniform.uPicture;
       return m;
     };
-    this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.3), SIGN.count), 'sign', 0);
+    this.loose = looseOf(look.sign);
+    this.signPass = this.path.timeAtZ(SIGN.z);
+    this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.2, 0.3), SIGN.count + this.loose.count), 'sign', 0);
+    this.sign.geometry.computeBoundingBox();
+    this.emblemMiddle = this.sign.geometry.boundingBox!.max.y / 2;
     this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);
     this.tooth.setMatrixAt(0, this.toothMatrix.identity());
     this.tooth.instanceMatrix.needsUpdate = true;
@@ -331,7 +374,8 @@ export class RideWorld {
       return add(mesh, name, 0);
     };
     this.mountain = grown('mountain', this.rise, this.crystals());
-    this.islets = grown('islets', still, ISLETS.flatMap((i) => this.crystals(i, 2.4)));
+    const islets = rideIslets(city);
+    this.islets = islets.length ? grown('islets', still, islets.flatMap((i) => this.crystals(i, 2.4))) : null;
 
     this.rings = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').far, null), gloss('rings', 0, 0.1, still), RING_COUNT * RING_TEETH), 'rings', 0);
     const tint = new THREE.Color();
@@ -367,7 +411,8 @@ export class RideWorld {
       lean += Math.sin(clock * 3.1 + own) * 0.1;
     } else if (place.idle === 'bob') {
       y += Math.sin(clock * 1.1 + own) * 0.12;
-      lean += Math.sin(clock * 0.8 + own) * 0.05;
+      // A big ship rolls less: its mast must not swing across the way.
+      lean += Math.sin(clock * 0.8 + own) * 0.05 * Math.min(1, 9 / place.size);
     } else if (place.idle === 'float') {
       y += Math.sin(clock * 0.4 + own) * 0.7;
       turn += Math.sin(clock * 0.15 + own) * 0.12;
@@ -508,27 +553,48 @@ export class RideWorld {
     this.sparks.visible = !calm && t < RING_FLIGHT.start + 1;
 
     const signIn = smooth01((t - 8.5) / 2);
-    this.sign.visible = signIn > 0 && pose.z > SIGN.z - 3;
-    if (this.sign.visible && (!this.signBuilt || signIn !== this.lastSignIn || clock !== this.lastSignClock)) {
+    const wreath = signIn > 0 && pose.z > SIGN.z - 3;
+    // The loose emblems need the player in the flight and the clock running: never in a still view.
+    const since = t - this.signPass;
+    const storm = !still && clock > 0 && since > -STORM.lead && since < STORM.lasts;
+    this.sign.visible = wreath || storm;
+    if (this.sign.visible && (storm || !this.signBuilt || signIn !== this.lastSignIn || clock !== this.lastSignClock)) {
       this.signBuilt = true;
       this.lastSignIn = signIn;
       this.lastSignClock = clock;
-      for (let i = 0; i < SIGN.count; i++) {
-        const a = (i / SIGN.count) * Math.PI * 2 + clock * 0.18;
-        const r = SIGN.radius * (0.3 + 0.7 * signIn);
-        this.e.set(0, Math.sin(clock * 0.9 + i) * 0.35, a - Math.PI / 2);
-        this.sign.setMatrixAt(i, this.m.compose(this.p.set(SIGN.x + Math.cos(a) * r, SIGN.y + Math.sin(a) * r, SIGN.z), this.q.setFromEuler(this.e), this.s.setScalar(3.4 * signIn)));
+      let n = 0;
+      if (wreath) {
+        for (let i = 0; i < SIGN.count; i++) {
+          const a = (i / SIGN.count) * Math.PI * 2 + clock * 0.18;
+          const r = SIGN.radius * (0.3 + 0.7 * signIn);
+          this.e.set(0, Math.sin(clock * 0.9 + i) * 0.35, a - Math.PI / 2);
+          this.sign.setMatrixAt(n++, this.m.compose(this.p.set(SIGN.x + Math.cos(a) * r, SIGN.y + Math.sin(a) * r, SIGN.z), this.q.setFromEuler(this.e), this.s.setScalar(3.4 * signIn)));
+        }
       }
+      if (storm) {
+        for (let i = 0; i < this.loose.count; i++) {
+          const o = looseEmblem(i, this.loose, since, clock, SIGN, this.emblem);
+          this.e.set(o.tumble, o.spin, o.roll);
+          this.m.compose(this.p.set(o.x, o.y, o.z), this.q.setFromEuler(this.e), this.s.setScalar(o.size));
+          // The models stand on their foot: hang these by their middle.
+          const e = this.m.elements;
+          for (let k = 12; k < 15; k++) e[k] -= e[k - 8] * this.emblemMiddle;
+          this.sign.setMatrixAt(n++, this.m);
+        }
+      }
+      // Only what is there is drawn: neither the wreath behind the ship nor emblems that have not let go.
+      this.sign.count = n;
       this.sign.instanceMatrix.needsUpdate = true;
     }
 
     const toothIn = smooth01((t - 14.5) / 2);
-    this.tooth.visible = toothIn > 0 && t < 26;
-    this.setToothPose(TOOTH.x, TOOTH.y + Math.sin(clock * 0.7) * 0.4 - (1 - toothIn) * 24, TOOTH.z, -0.35 + Math.sin(clock * 0.35) * 0.35, TOOTH.scale);
+    const lead = leadingTooth(still ? 0 : t, this.lead);
+    this.tooth.visible = toothIn > 0 && (still ? t < 26 : lead.size > 0);
+    this.setToothPose(lead.x, lead.y + Math.sin(clock * 0.7) * 0.4 - (1 - toothIn) * 24, lead.z, -0.35 + Math.sin(clock * 0.35) * 0.35, lead.size);
     this.toothGlow.value = 0.06;
 
     this.rise.value = smooth01((t - 18.5) / 3);
-    this.islets.visible = t > 5 && t < RING_FLIGHT.start + 1.5;
+    if (this.islets) this.islets.visible = t > 5 && t < RING_FLIGHT.start + 1.5;
     this.mountain.visible = this.rise.value > 0 && t < RING_FLIGHT.start + 1.5;
 
     const open = smooth01((t - (T.portalOpen - 1)) / 1.8);

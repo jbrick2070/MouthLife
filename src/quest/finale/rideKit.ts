@@ -16,6 +16,12 @@ import orbitAuroraKitUrl from '../assets/ride/orbit_aurora.mlk?url';
 import orbitAuroraPictureUrl from '../assets/ride/orbit_aurora.webp?url';
 import grandKitUrl from '../assets/ride/grand.mlk?url';
 import grandPictureUrl from '../assets/ride/grand.webp?url';
+import crystalFacesUrl from '../assets/ride/crystal_faces.webp?url';
+import arrivalTorontoUrl from '../assets/ride/arrival_toronto.webp?url';
+import arrivalNewOrleansUrl from '../assets/ride/arrival_new_orleans.webp?url';
+import arrivalTokyoUrl from '../assets/ride/arrival_tokyo.webp?url';
+import arrivalAccraUrl from '../assets/ride/arrival_accra.webp?url';
+import arrivalOrbitAuroraUrl from '../assets/ride/arrival_orbit_aurora.webp?url';
 
 /** The Grand Ending's own kit: the best of all five cities. */
 export const GRAND_RIDE = 'grand';
@@ -27,6 +33,15 @@ export const RIDE_KIT_URLS: Readonly<Record<string, { kit: string; picture: stri
   accra: { kit: accraKitUrl, picture: accraPictureUrl },
   orbit_aurora: { kit: orbitAuroraKitUrl, picture: orbitAuroraPictureUrl },
   grand: { kit: grandKitUrl, picture: grandPictureUrl },
+};
+
+/** What a flight arrives at: this city lit up across the water, its foot the waterline (scripts/quest/paintArrivals.mjs). */
+export const ARRIVAL_URLS: Readonly<Record<string, string>> = {
+  toronto: arrivalTorontoUrl,
+  new_orleans: arrivalNewOrleansUrl,
+  tokyo: arrivalTokyoUrl,
+  accra: arrivalAccraUrl,
+  orbit_aurora: arrivalOrbitAuroraUrl,
 };
 
 export interface RideModel {
@@ -82,6 +97,33 @@ function makeKitTexture(picture: ImageBitmap): THREE.Texture {
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
+}
+
+/** One of the flights' painted pictures. Its first row is at v 0; `dispose()` on the texture frees the picture too. */
+async function loadPicture(url: string): Promise<THREE.Texture> {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`ride: ${url} answered ${r.status}`);
+  const picture = await createImageBitmap(await r.blob(), { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const tex = makeKitTexture(picture);
+  tex.addEventListener('dispose', () => picture.close?.());
+  return tex;
+}
+
+/**
+ * The picture of the city a flight arrives at, or null where there is none (the Grand Ending). Not part of
+ * `acquireRideKit`: the street during play uses the kits too and never shows this. The caller disposes the texture.
+ */
+export async function loadArrival(city: string): Promise<THREE.Texture | null> {
+  const url = ARRIVAL_URLS[city];
+  return url ? loadPicture(url) : null;
+}
+
+/**
+ * Four painted crystal faces, one per quarter of the width, greys for the city's tint to colour. v is 0 at a crystal's
+ * foot, 0.8 at its shoulder and 1 at its tip, where the picture's own edges lean in to the middle. The caller disposes it.
+ */
+export function loadCrystalFaces(): Promise<THREE.Texture> {
+  return loadPicture(crystalFacesUrl);
 }
 
 function disposeSharedKit(kit: SharedRideKit): void {

@@ -394,6 +394,7 @@ export const GLOSS_FRAG = /* glsl */ `
   uniform vec3 uFlash;
   uniform float uCrystal;
   uniform float uGlow;
+  uniform float uPolish;
   uniform float uTime;
   uniform vec3 uHaze;
   varying vec3 vPos;
@@ -421,7 +422,7 @@ export const GLOSS_FRAG = /* glsl */ `
     // A soft studio window and the sky, seen in the polish.
     float win = smoothstep(0.80, 0.93, dot(r, moon));
     vec3 sky = mix(uAuroraB, uAuroraA, smoothstep(-0.3, 0.7, r.y));
-    vec3 col = body + sky * (0.10 + 0.75 * rim) + vec3(1.0, 0.98, 0.94) * win * 0.65;
+    vec3 col = body + sky * (0.10 + 0.75 * rim) + vec3(1.0, 0.98, 0.94) * win * uPolish;
     if (uCrystal > 0.0) {
       // Crystal glows from inside, brightest at its tips.
       float inner = pow(max(0.0, dot(n, v)), 1.5);

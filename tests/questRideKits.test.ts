@@ -1,8 +1,8 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
-import { decodeRideKit, RIDE_KIT_URLS, type RideKit } from '../src/quest/finale/rideKit';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ARRIVAL_URLS, decodeRideKit, loadArrival, loadCrystalFaces, RIDE_KIT_URLS, type RideKit } from '../src/quest/finale/rideKit';
 import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
 import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
@@ -46,6 +46,74 @@ interface Inside {
   places: { place: RidePlace; reach: number }[];
   setPlace(place: RidePlace, clock: number): void;
 }
+
+/** A WebP's own header: its size, and whether it has see-through parts. */
+const webp = (name: string) => {
+  const b = readFileSync(file(name));
+  expect(b.toString('latin1', 0, 4) + b.toString('latin1', 8, 12)).toBe('RIFFWEBP');
+  if (b.toString('latin1', 12, 16) === 'VP8X') return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3), clear: (b[20] & 0x10) !== 0 };
+  expect(b.toString('latin1', 12, 16)).toBe('VP8 ');
+  return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff, clear: false };
+};
+
+/** Lets the loaders run without a browser: what they fetch, how they read it, and the picture they get. */
+const pretendBrowser = (width: number, height: number) => {
+  const close = vi.fn();
+  const asked: string[] = [];
+  const read = vi.fn(async (..._: unknown[]) => ({ width, height, close }));
+  vi.stubGlobal('fetch', async (url: string) => (asked.push(url), new Response(new Uint8Array(4))));
+  vi.stubGlobal('createImageBitmap', read);
+  return { asked, read, close };
+};
+
+describe('the VR ending ride: the crystal mountain', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('loads its painted faces foot first, mipmapped, and frees them with the texture', async () => {
+    expect(webp('crystal_faces.webp')).toEqual({ width: 512, height: 512, clear: false });
+    const { asked, read, close } = pretendBrowser(512, 512);
+    const faces = await loadCrystalFaces();
+    expect(asked).toEqual([expect.stringMatching(/crystal_faces.*\.webp/)]);
+    // Turned over by the browser or by the texture, every crystal would be bright at the foot and dark at the tip.
+    expect(read.mock.calls[0][1]).toMatchObject({ imageOrientation: 'none' });
+    expect([faces.colorSpace, faces.flipY, faces.generateMipmaps]).toEqual([THREE.SRGBColorSpace, false, true]);
+    faces.dispose();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the VR ending ride: the city it arrives at', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('has a picture of every city, with a clear sky, inside the download allowance of 6 MB a city', () => {
+    const cities = CITIES.filter((c) => c !== 'grand');
+    expect(Object.keys(ARRIVAL_URLS).sort()).toEqual([...cities].sort());
+    for (const city of cities) {
+      expect(webp(`arrival_${city}.webp`), city).toEqual({ width: 2048, height: 768, clear: true });
+      const size = ['.mlk', '.webp'].reduce((n, end) => n + statSync(file(`${city}${end}`)).size, statSync(file(`arrival_${city}.webp`)).size);
+      expect(size, city).toBeLessThan(6_000_000);
+    }
+  });
+
+  it('loads it as an upright, mipmapped picture that is freed with its texture, and none for the Grand Ending', async () => {
+    const { asked, read, close } = pretendBrowser(2048, 768);
+    expect(await loadArrival('grand')).toBeNull();
+    expect(asked).toEqual([]);
+    const picture = (await loadArrival('accra'))!;
+    expect(asked).toEqual([ARRIVAL_URLS.accra]);
+    // The clear parts keep their colours: premultiplied, the headset would blend a dark rim round the roofs.
+    expect(read.mock.calls[0][1]).toMatchObject({ premultiplyAlpha: 'none' });
+    expect([picture.colorSpace, picture.flipY, picture.generateMipmaps, picture.anisotropy]).toEqual([THREE.SRGBColorSpace, false, true, 4]);
+    expect(close).not.toHaveBeenCalled();
+    picture.dispose();
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('says so when the picture cannot be fetched', async () => {
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }));
+    await expect(loadArrival('tokyo')).rejects.toThrow('404');
+  });
+});
 
 describe('the VR ending ride: every city', () => {
   it('has a kit and a layout for all five cities and the Grand Ending', () => {
