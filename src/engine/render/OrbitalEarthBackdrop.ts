@@ -7,18 +7,9 @@ import {
 import { HOST_CITIES } from '../../config/hostsAndHistory';
 import { mergeBufferGeometriesSimple, sculptCrownGeometry } from './CartridgeMeshBuilder';
 import { createCrystalLitMaterial } from './EntityBatchRenderer';
+import { CLOUD_TURN_SEC, loadHomeEarthMaterial } from './models/homeEarth';
+import { buildDropGeometry, buildPoolGeometry, buildStarGeometry, createDropMaterial, createPoolMaterial, roundStars } from './models/homeSky';
 import { fetchModelTexture } from './models/modelFetch';
-
-/** Points are squares by themselves: these fade to a soft round star. */
-function roundPoints(material: THREE.PointsMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      '#include <color_fragment>\n  diffuseColor.a *= smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));'
-    );
-  };
-  material.customProgramCacheKey = () => 'round-points';
-}
 
 // Glowing lattice bond cylinders (additive, pulse travelling along each bond)
 const BOND_VERT = /* glsl */ `
@@ -410,6 +401,8 @@ export function latLonToUnitVec3(latDeg: number, lonDeg: number): THREE.Vector3 
   );
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 export class OrbitalEarthBackdrop {
   readonly rootGroup = new THREE.Group();
   readonly earthPivot = new THREE.Group();
@@ -431,9 +424,14 @@ export class OrbitalEarthBackdrop {
   private stationMarkerPivot = new THREE.Group();
   private stationMesh!: THREE.Mesh;
   private pinInst!: THREE.InstancedMesh;
+  private pinPools!: THREE.InstancedMesh;
+  private earthMesh!: THREE.Mesh;
+  private paintedEarth: THREE.ShaderMaterial | null = null;
+  private lowQuality = false;
   private groundCities = HOST_CITIES.filter((c) => !c.isOrbital);
   private selectedCityId = 'toronto';
   private tmpDummy = new THREE.Object3D();
+  private pinDirs = HOST_CITIES.filter((c) => !c.isOrbital).map((c) => latLonToUnitVec3(c.lat, c.lon));
 
   private targetEarthRotY = -0.35;
   private targetEarthRotX = 0.28;
@@ -448,27 +446,6 @@ export class OrbitalEarthBackdrop {
     );
 
     // 1. Starfield (1 single Points draw call!)
-    const starCount = 340;
-    const starPositions = new Float32Array(starCount * 3);
-    const starColors = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      // Deterministic golden-angle spherical distribution around backdrop
-      const u = ((i * 0.61803398875) % 1) * 2 - 1;
-      const theta = i * 2.3999632;
-      const r = 95 + (i % 7) * 14;
-      const s = Math.sqrt(Math.max(0, 1 - u * u));
-      starPositions[i * 3] = Math.cos(theta) * s * r;
-      starPositions[i * 3 + 1] = u * r * 0.75 + 10;
-      starPositions[i * 3 + 2] = Math.sin(theta) * s * r;
-
-      const tint = i % 3;
-      starColors[i * 3] = tint === 0 ? 0.85 : tint === 1 ? 1.0 : 0.75;
-      starColors[i * 3 + 1] = tint === 0 ? 0.94 : tint === 1 ? 0.92 : 0.88;
-      starColors[i * 3 + 2] = 1.0;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     const starMat = new THREE.PointsMaterial({
       size: 1.6,
       vertexColors: true,
@@ -476,8 +453,8 @@ export class OrbitalEarthBackdrop {
       opacity: 0.88,
       depthWrite: false,
     });
-    roundPoints(starMat);
-    this.rootGroup.add(new THREE.Points(starGeo, starMat));
+    roundStars(starMat);
+    this.rootGroup.add(new THREE.Points(buildStarGeometry(), starMat));
 
     // 2. 3D Procedural Earth Sphere + City Pins
     this.earthMaterial = new THREE.ShaderMaterial({
@@ -486,30 +463,33 @@ export class OrbitalEarthBackdrop {
       fragmentShader: EARTH_FRAG,
     });
     const earthGeo = new THREE.SphereGeometry(EARTH_BACKDROP_RADIUS, 72, 48);
-    const earthMesh = new THREE.Mesh(earthGeo, this.earthMaterial);
+    const earthMesh = (this.earthMesh = new THREE.Mesh(earthGeo, this.earthMaterial));
     this.earthPivot.add(earthMesh);
 
     // City markers batched into one InstancedMesh on Earth + orbital LEO ring
     const groundCities = HOST_CITIES.filter((c) => !c.isOrbital);
-    const pinGeo = new THREE.SphereGeometry(0.58, 12, 10);
-    const pinMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const pinInst = new THREE.InstancedMesh(pinGeo, pinMat, groundCities.length);
+    const pinInst = new THREE.InstancedMesh(buildDropGeometry(), createDropMaterial(), groundCities.length);
     this.pinInst = pinInst;
+    this.pinPools = new THREE.InstancedMesh(buildPoolGeometry(), createPoolMaterial(), groundCities.length);
     const dummy = new THREE.Object3D();
     groundCities.forEach((city, idx) => {
       const dir = latLonToUnitVec3(city.lat, city.lon);
       dummy.position.copy(dir).multiplyScalar(EARTH_BACKDROP_RADIUS + 0.35);
+      dummy.quaternion.setFromUnitVectors(UP, dir);
       dummy.scale.setScalar(city.playableInSlice ? 1.35 : 0.95);
       dummy.updateMatrix();
       pinInst.setMatrixAt(idx, dummy.matrix);
       pinInst.setColorAt(idx, new THREE.Color(city.hostAccentHex));
+      this.pinPools.setMatrixAt(idx, dummy.matrix);
+      this.pinPools.setColorAt(idx, new THREE.Color(city.hostAccentHex));
     });
     pinInst.instanceMatrix.needsUpdate = true;
     if (pinInst.instanceColor) pinInst.instanceColor.needsUpdate = true;
-    this.earthPivot.add(pinInst);
+    this.earthPivot.add(pinInst, this.pinPools);
+    dummy.quaternion.identity();
 
     // Orbital LEO ring + Station Aurora marker (408 km LEO)
-    const orbitRingGeo = new THREE.TorusGeometry(EARTH_BACKDROP_RADIUS + 2.6, 0.09, 8, 64);
+    const orbitRingGeo = new THREE.TorusGeometry(EARTH_BACKDROP_RADIUS + 2.6, 0.09, 8, 192);
     const orbitRingMat = new THREE.MeshBasicMaterial({
       color: 0x34d399,
       transparent: true,
@@ -780,8 +760,18 @@ export class OrbitalEarthBackdrop {
     this.autoSpin = true;
   }
 
+  /** Low quality keeps the noise globe; the others show the painted one once it is here. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
+    this.earthMesh.material = !low && this.paintedEarth ? this.paintedEarth : this.earthMaterial;
+  }
+
   /** Puts the real coastlines on the globe. Without the file it keeps its painted ones. */
   async loadMap(): Promise<void> {
+    void loadHomeEarthMaterial().then((painted) => {
+      this.paintedEarth = painted;
+      this.setLowQuality(this.lowQuality);
+    });
     try {
       const map = await fetchModelTexture(earthMapUrl, 'normal');
       map.wrapS = THREE.RepeatWrapping; // the date line is no edge
@@ -800,21 +790,25 @@ export class OrbitalEarthBackdrop {
   update(dt: number, nowSec: number): void {
     const t = this.reducedMotion ? 0 : nowSec;
     this.earthMaterial.uniforms.uTime.value = t;
+    if (this.paintedEarth) this.paintedEarth.uniforms.uCloudShift.value = (t / CLOUD_TURN_SEC) % 1;
     this.stationMarkerPivot.rotation.z = t * 0.38;
 
     // Pulse the selected host city pin
     if (this.rootGroup.visible) {
       this.groundCities.forEach((city, idx) => {
-        const dir = latLonToUnitVec3(city.lat, city.lon);
+        const dir = this.pinDirs[idx];
         const selected = city.id === this.selectedCityId;
         const base = city.playableInSlice ? 1.35 : 0.95;
         this.tmpDummy.position.copy(dir).multiplyScalar(EARTH_BACKDROP_RADIUS + 0.35);
-        this.tmpDummy.rotation.set(0, 0, 0);
+        this.tmpDummy.quaternion.setFromUnitVectors(UP, dir);
         this.tmpDummy.scale.setScalar(selected ? base * (1.18 + 0.12 * Math.sin(t * 5)) : base);
         this.tmpDummy.updateMatrix();
         this.pinInst.setMatrixAt(idx, this.tmpDummy.matrix);
+        this.pinPools.setMatrixAt(idx, this.tmpDummy.matrix);
       });
       this.pinInst.instanceMatrix.needsUpdate = true;
+      this.pinPools.instanceMatrix.needsUpdate = true;
+      this.tmpDummy.quaternion.identity();
       this.stationMesh.scale.setScalar(this.selectedCityId === 'orbit_aurora' ? 1.6 + 0.2 * Math.sin(t * 5) : 1);
     }
 

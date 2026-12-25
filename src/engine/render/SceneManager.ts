@@ -721,6 +721,7 @@ export class SceneManager {
     this.activeTier = tier;
     this.entityBatch.setQualityTier(tier);
     this.pacerRig.setHighDetail(tier !== 'low');
+    this.earthBackdrop.setLowQuality(tier === 'low');
     this.citySkyline?.setTier(tier);
     this.handleResize();
     this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });

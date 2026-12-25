@@ -215,3 +215,7 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\{
 | `floss_pick.mlp` | `01a290c6-8137-7246-9658-6b624e475b9e` | 4,200 | 86,336 | `5568901afda3fbddf5831ed306a68d303c96169ea787092ff43216f7a8809b73` |
 | `floss_pick.webp` | `01a290c6-8137-7246-9658-6b624e475b9e` | — | 102,070 | `7264565e08531d97d3187ada938f67e5af77f59fabfe96bb301074c4ec087070` |
 | `floss_pick_normal.webp` | `01a290c6-8137-7246-9658-6b624e475b9e` | — | 25,948 | `75a274bca8c0e300b41b4a6a25bf1799ef504a559fab540e705d34f04e199bde` |
+
+### The flat game's painted globe (`src/assets/models/home_earth*.webp`, flat web only, NOT in `allowedFiles.mjs`)
+
+Copies of the newer Home globe maps baked from the project's own coast map (no paid generation): `home_earth.webp` (2048x1024 colour, 261,286 bytes) and `home_earth_mask.webp` (red clouds, green town lights, blue land; resized to 1024x512 with `cwebp -q 86 -sharp_yuv`, 134,768 bytes).
