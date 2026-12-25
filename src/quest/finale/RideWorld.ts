@@ -29,8 +29,8 @@ const WAVE_SEC = 5;
 const NEAR_M = 34;
 const MIDDLE_M = 60;
 const REPORT_NEAR_M = 24;
-/** The tooth's own light up close, where it is the one thing to look at. */
-const PEARL_GLOW = 0.42;
+/** The tooth's own light up close, where it is the one thing to look at: a little more than in the flight. Any brighter and its curves burn out. */
+const PEARL_GLOW = 0.1;
 const LAMP_STEP_M = 8;
 /** The station's floating lights keep this far from the ship's way. */
 const LIGHT_CLEAR_M = 6.5;
