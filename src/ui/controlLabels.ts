@@ -86,8 +86,17 @@ const MOVE_STICK = { left: 'L-Stick', right: 'R-Stick' } as const;
 
 // ---------------------------------------------------------------- the web's sources
 
+/** The page's storage, or null where the browser blocks site data (naming `localStorage` throws there). */
+function pageStorage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
 /** The stored controls model's table in force: the v2 defaults since 2.12 (for the chosen preset), the player's own changes, plus Left Shift. */
-export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): BindingTable {
+export function webControlTable(storage: Pick<Storage, 'getItem'> | null = pageStorage()): BindingTable {
   return effectiveTable(parseControlModel(readRaw(storage)), 'web', CONTROLS_DEFAULTS_VERSION);
 }
 
@@ -98,7 +107,7 @@ export function webControlTable(storage: Pick<Storage, 'getItem'> | null = typeo
  */
 export function webScrubMode(
   scheme: TutorialInputScheme,
-  storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage,
+  storage: Pick<Storage, 'getItem'> | null = pageStorage(),
   version: ControlsDefaultsVersion = CONTROLS_DEFAULTS_VERSION,
 ): ScrubMode {
   const model = parseControlModel(readRaw(storage), version);
@@ -109,7 +118,7 @@ export function webScrubMode(
  * The stored Swap sticks (the value the stage plays with), for the How to Play move keycap. Native twin:
  * `StageLegend.storedSwapSticks`.
  */
-export function webSwapSticks(storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): boolean {
+export function webSwapSticks(storage: Pick<Storage, 'getItem'> | null = pageStorage()): boolean {
   return parseControlModel(readRaw(storage)).swapSticks;
 }
 
@@ -146,7 +155,7 @@ function storedPadGlyphs(storage: Pick<Storage, 'getItem'> | null) {
 }
 
 /** The glyph family: the stored choice, else the connected pad's, else the last seen, else the host's. */
-export function webPadFamily(pad: { id: string; mapping: string } | null, storage: Pick<Storage, 'getItem'> | null = typeof localStorage === 'undefined' ? null : localStorage): PadFamily {
+export function webPadFamily(pad: { id: string; mapping: string } | null, storage: Pick<Storage, 'getItem'> | null = pageStorage()): PadFamily {
   const detected = pad ? familyFromGamepadId(pad.id, pad.mapping) : null;
   if (detected) lastSeenFamily = detected;
   return resolvePadFamily({
