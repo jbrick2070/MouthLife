@@ -58,3 +58,35 @@ describe("the flat stage's gems", () => {
     expect(inner.siteInst.count).toBe(session.sites.length);
   });
 });
+
+describe("the flat stage's acid puddle", () => {
+  it('is round, keeps its size and tint, and stands still under Reduce Motion', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(Object.values(PLAYABLE_CARTRIDGES)[0], createDefaultSave(), 'ARCADE');
+    session.setRunning(true);
+    session.acidPools.length = 0;
+    session.acidPools.push({ id: 0, pos: { x: 20, z: 20 }, radius: 1.25, remainingSec: 999 });
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    const pool = (fx as unknown as { acidPoolInst: THREE.InstancedMesh }).acidPoolInst;
+    const material = pool.material as THREE.ShaderMaterial;
+    const draw = (nowSec: number, reducedMotion: boolean) => {
+      fx.update({ dt: 1 / 60, nowSec, mode: 'ARCADE', session, scrubbingActive: false, companionSmoothness: 0, reducedMotion, companionVisible: false });
+      const m = new THREE.Matrix4();
+      pool.getMatrixAt(0, m);
+      return { clock: material.uniforms.uTime.value as number, matrix: m.elements.slice() };
+    };
+    // The rim is finely divided, so no straight edge shows.
+    const at = pool.geometry.getAttribute('position');
+    let rim = 0;
+    for (let i = 0; i < at.count; i++) if (Math.hypot(at.getX(i), at.getZ(i)) > 0.999) rim++;
+    expect(rim).toBeGreaterThanOrEqual(48);
+    const still = draw(3, true);
+    expect(draw(7.7, true)).toEqual(still);
+    expect(still.clock).toBe(0);
+    expect(still.matrix[0]).toBeCloseTo(1.25);
+    expect(draw(7.7, false).clock).toBeCloseTo(7.7);
+    expect(pool.count).toBe(1);
+    expect(material.blending).toBe(THREE.NormalBlending);
+  });
+});
