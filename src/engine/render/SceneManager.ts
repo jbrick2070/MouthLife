@@ -101,6 +101,8 @@ export interface CompanionRayHit {
 
 /** How long a fleck of foam shows, in seconds (the enamel shader's own number). */
 const FOAM_LIFE_SEC = 2.4;
+/** How long the game stands at Home before the brushing models are fetched, after everything Home itself needs. */
+const HOME_SETTLED_SEC = 3;
 
 interface FoamSample {
   x: number;
@@ -292,6 +294,8 @@ export class SceneManager {
   private viewOffsetApplied = 0;
   private highlightTooth: number | null = null;
   private highlightHoldSec = 0;
+  /** Seconds spent at Home since the game opened, up to HOME_SETTLED_SEC. */
+  private homeSec = 0;
   private highlightStartSec = -1;
   private hingeMouthTarget: HingeMouthPose = HINGE_MOUTH_AWAY;
   private hingeMouthShown: HingeMouthPose = HINGE_MOUTH_AWAY;
@@ -1120,6 +1124,11 @@ export class SceneManager {
       this.currentMode === 'BRUSH_ALONG' ? (params.rinseCelebration ?? 0) : 0, this.reducedMotion);
     // Update the 3D toothbrush/floss rig first so its live contact point can drive the cutaway camera.
     this.pacerRig.update(frameDt, pacer, this.companionArch.teeth);
+    // The brush and the pick are fetched once Home has settled, so a brush starts with them in the picture.
+    if (this.currentMode === 'HUB' && this.homeSec < HOME_SETTLED_SEC) {
+      this.homeSec += frameDt;
+      if (this.homeSec >= HOME_SETTLED_SEC) this.pacerRig.preload();
+    }
     if (this.currentMode === 'BRUSH_ALONG') {
       // The two Start cards have no active quadrant. A paused brush keeps its target.
       this.enamelMat.setHighlightedTooth(params.activePacerQuadrant >= 0 ? this.pacerRig.activeCrownIndex : null, 0.78);

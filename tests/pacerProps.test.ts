@@ -260,3 +260,28 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     }
   });
 });
+
+describe('The brush and the pick are fetched before a brush starts', () => {
+  it('asks for them once at Home, and not at all on the low quality', () => {
+    const asked = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal('fetch', asked);
+    vi.stubGlobal('createImageBitmap', () => new Promise(() => {}));
+    try {
+      const low = new PacerPropRig();
+      low.setHighDetail(false);
+      low.preload();
+      expect(asked).not.toHaveBeenCalled();
+      const high = new PacerPropRig();
+      high.setHighDetail(true);
+      high.preload();
+      const first = asked.mock.calls.length;
+      expect(first).toBeGreaterThan(0);
+      high.preload();
+      expect(asked.mock.calls.length).toBe(first);
+      low.dispose();
+      high.dispose();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
