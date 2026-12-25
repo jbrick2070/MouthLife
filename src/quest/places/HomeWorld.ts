@@ -36,7 +36,9 @@ import {
   touchPin,
   type HomePin,
 } from './homeLayout';
+import { createPlaceHands, type PlaceHands } from './placeHands';
 import type { PlaceSession } from './PlaceSession';
+import type { PrologueHandPose } from './PrologueWorld';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import { buildShelf, createShelfStars, loadShelfTimes, type ShelfEntry } from './shelf';
 
@@ -184,6 +186,7 @@ export class HomeWorld {
   /** The Earth and the city pins: the part that turns. */
   private readonly globeSpin = new THREE.Group();
   private sky: PlaceSky | null = null;
+  private hands: PlaceHands | null = null;
   private air: THREE.Mesh | null = null;
   private airRadius = 0;
   private readonly roomGroup = new THREE.Group();
@@ -556,7 +559,8 @@ export class HomeWorld {
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
 
     this.anchorGroup.add(this.sky.group, this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
-    scene.add(this.anchorGroup);
+    this.hands = createPlaceHands(this.deps.paint);
+    scene.add(this.anchorGroup, this.hands.group);
     this.layoutForReach(this.currentDistM);
     this.paintCards();
 
@@ -621,6 +625,11 @@ export class HomeWorld {
     this.anchorGroup.rotation.set(0, this.anchorYaw, 0);
     this.anchorGroup.updateMatrixWorld(true);
     setHomeEarthSun(this.anchorYaw);
+  }
+
+  /** The gloves, once a frame, under an open card too. */
+  stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
+    this.hands?.step(dt, left, right, this.deps.isPassthrough());
   }
 
   step(ctx: HomeStepContext): boolean {
@@ -1120,6 +1129,8 @@ export class HomeWorld {
     // Out before the traverse below, which would release the kept sky's instance buffers.
     this.sky?.dispose();
     this.sky = null;
+    this.hands?.dispose();
+    this.hands = null;
     this.anchorGroup.traverse((node) => {
       if (node instanceof THREE.InstancedMesh) node.dispose();
     });

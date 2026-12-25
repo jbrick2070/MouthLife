@@ -22,6 +22,7 @@ import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
 import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCrystal } from './enamelCrystal';
+import { createPlaceHands, type PlaceHands } from './placeHands';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import {
   PROLOGUE_SAMPLES,
@@ -179,6 +180,12 @@ const SAMPLES_CRYSTAL_SCALE = 0.7;
 const CRYSTAL_Y_M = 0.08;
 const IDLE_TURN_RAD_S = 0.55;
 const IDLE_YAW_RAD = 0.35;
+/** A held crystal rests this far from the middle of the palm, so the glove never hides it: past the fingertips, or on an open palm. */
+const HELD_AHEAD_M = 0.115;
+const HELD_ON_PALM_M = 0.12;
+/** It is taken as it floats; after this moment it slides there, in this time (Reduce Motion: it is put there). */
+const HELD_SETTLE_AFTER_SEC = 0.1;
+const HELD_SETTLE_SEC = 0.4;
 /** The two samples drawn here; the other three are models that load. */
 const ENAMEL_SAMPLE = 2;
 const DIAMOND_SAMPLE = 4;
@@ -266,6 +273,11 @@ export class PrologueWorld {
   private takenTurns = false;
   private takenTracked = false;
   private readonly takenOffset = new THREE.Vector3();
+  /** Where a held crystal comes to rest, in the holding hand's own frame, and how long this hand has had it. */
+  private readonly restOffset = new THREE.Vector3();
+  private readonly heldOffset = new THREE.Vector3();
+  private heldSec = 0;
+  private hands: PlaceHands | null = null;
   private readonly handInv = new THREE.Quaternion();
   /** Each hand's last trigger or pinch level, so that only that hand's new press acts on what it points at. */
   private readonly prevRaySelect = { left: true, right: true };
@@ -479,7 +491,8 @@ export class PrologueWorld {
     this.cardMesh = cardMesh;
 
     this.anchorGroup.add(this.roomGroup, crystal, this.sampleGroup, cardMesh);
-    scene.add(this.anchorGroup);
+    this.hands = createPlaceHands(this.deps.paint);
+    scene.add(this.anchorGroup, this.hands.group);
     this.layoutForReach(this.currentDistM);
     this.applyBeatLook();
     crystal.position.copy(this.crystalHomeLocal);
@@ -602,11 +615,22 @@ export class PrologueWorld {
             this.handInv.copy(this.tmpQuat).invert();
             this.takenOffset.applyQuaternion(this.handInv);
             this.turnFromHand.copy(this.handInv).multiply(this.crystalMesh.quaternion);
+            // A palm held up carries it like a tray; any other hand holds it out past the fingertips.
+            if (hand.axes) {
+              const { up, forward } = hand.axes;
+              if (up.y < -0.35) this.restOffset.set(-up.x, -up.y, -up.z).multiplyScalar(HELD_ON_PALM_M);
+              else this.restOffset.set(forward.x, forward.y, forward.z).multiplyScalar(HELD_AHEAD_M);
+              this.restOffset.applyQuaternion(this.invAnchorQuat.copy(this.anchorGroup.quaternion).invert()).applyQuaternion(this.handInv);
+            } else this.restOffset.copy(this.takenOffset);
+            this.heldSec = 0;
             this.takenBy = heldBy;
             this.takenTurns = turns;
             this.takenTracked = tracked;
           }
-          this.crystalMesh.position.copy(this.takenOffset).applyQuaternion(this.tmpQuat).add(this.tmpVec2);
+          this.heldSec += Math.min(0.05, Math.max(0, ctx.dt));
+          const settled = THREE.MathUtils.smoothstep(this.heldSec, HELD_SETTLE_AFTER_SEC, HELD_SETTLE_AFTER_SEC + (reduced ? 1e-3 : HELD_SETTLE_SEC));
+          this.heldOffset.lerpVectors(this.takenOffset, this.restOffset, settled);
+          this.crystalMesh.position.copy(this.heldOffset).applyQuaternion(this.tmpQuat).add(this.tmpVec2);
           if (turns) this.crystalMesh.quaternion.copy(this.tmpQuat).multiply(this.turnFromHand);
           this.crystalBaseLocal.copy(this.crystalMesh.position);
         }
@@ -759,6 +783,11 @@ export class PrologueWorld {
       this.previewCam.updateMatrixWorld(true);
     }
     return true;
+  }
+
+  /** The gloves, once a frame, under an open card too. */
+  stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
+    this.hands?.step(dt, left, right, this.deps.isPassthrough());
   }
 
   private advance(): void {
@@ -923,6 +952,8 @@ export class PrologueWorld {
     this.deps.place.giveBack('prologue');
     this.sky?.dispose();
     this.sky = null;
+    this.hands?.dispose();
+    this.hands = null;
     this.anchorGroup.clear();
     this.roomGroup.clear();
     this.sampleGroup.clear();
