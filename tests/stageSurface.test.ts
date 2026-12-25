@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hazeStart } from '../src/engine/render/OralLighting';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
-import { createStageSurface, setStageSky, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
+import * as modelFetch from '../src/engine/render/models/modelFetch';
+import { createStageSurface, loadStageFilm, setStageSky, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
 
 describe('the city stage\'s cheaper surface shader', () => {
   const shared = new EnamelBiophysicsMaterial().material;
@@ -54,11 +55,36 @@ describe('the sky the cleared enamel mirrors', () => {
     const shared = new EnamelBiophysicsMaterial().material;
     const before = createStageSurface(shared) as THREE.ShaderMaterial;
     const seen = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'].map((host) => {
-      setStageSky(host);
+      setStageSky(host, 0xcc6677);
+      expect((before.uniforms.uStageGum.value as THREE.Color).getHex(THREE.LinearSRGBColorSpace)).toBe(0xcc6677);
       expect(low(before), host).toBe(low(createStageSurface(shared) as THREE.ShaderMaterial));
+      // gold plaque under two pictures looked alight: only Accra's folds are shallower
+      expect((before.uniforms.uStageFolds.value as number) < 1, host).toBe(host === 'accra');
       return low(before);
     });
     expect(new Set(seen).size).toBe(5);
+  });
+});
+
+describe('the stage surface\'s two pictures', () => {
+  it('turns each on by itself, so one that does not arrive leaves the other', async () => {
+    const stage = createStageSurface(new EnamelBiophysicsMaterial().material) as THREE.ShaderMaterial;
+    const film = new THREE.Texture();
+    const fetching = vi.spyOn(modelFetch, 'fetchModelTexture').mockImplementation(async (url) => {
+      if (url.includes('enamel_polish')) throw new Error('offline');
+      return film;
+    });
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await loadStageFilm(stage);
+    expect(stage.uniforms.uStageFilm.value).toBe(film);
+    expect((stage.uniforms.uStageFilmLook.value as THREE.Vector2).x).toBe(1);
+    expect(stage.uniforms.uStagePolishOn.value).toBe(0);
+    fetching.mockResolvedValue(film);
+    await loadStageFilm(stage);
+    expect(stage.uniforms.uStagePolishOn.value).toBe(1);
+    expect(film.wrapS).toBe(THREE.RepeatWrapping);
+    fetching.mockRestore();
+    warned.mockRestore();
   });
 });
 

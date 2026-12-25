@@ -537,7 +537,7 @@ const FRAGMENT_SHADER = /* glsl */ `
         // Brush-Along keeps the cue on the tooth's edge, so the faces stay ivory.
         baseColor += cue * (0.18 + 0.18 * coachPulse) * (uBrushAlong ? mix(0.35, 1.6, fresnel) : 1.0);
       } else {
-        baseColor *= mouth ? (uBrushAlong ? vec3(0.71, 0.72, 0.73) : vec3(0.66, 0.70, 0.76)) : vec3(0.76);
+        baseColor *= mouth ? (uBrushAlong ? vec3(0.64, 0.64, 0.63) : vec3(0.66, 0.70, 0.76)) : vec3(0.76);
       }
     }
 
@@ -573,7 +573,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     if (uJawDim < 0.999) {
       // Brushing: the other jaw fades to a warm dark and stays readable. Home fades its upper jaw into the old blue.
-      vec3 jawDark = uBrushAlong ? vec3(0.17, 0.158, 0.146) : vec3(0.025, 0.08, 0.14);
+      vec3 jawDark = uBrushAlong ? vec3(0.11, 0.105, 0.10) : vec3(0.025, 0.08, 0.14);
       baseColor = mix(jawDark, baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 

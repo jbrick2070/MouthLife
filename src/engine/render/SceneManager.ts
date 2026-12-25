@@ -751,7 +751,7 @@ export class SceneManager {
 
     this.foamSamples = [];
     this.foamCursor = 0;
-    setStageSky(cartridge.hostId);
+    setStageSky(cartridge.hostId, cartridge.palette.gingivaHex);
     this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface);
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
