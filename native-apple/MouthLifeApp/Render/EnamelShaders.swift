@@ -587,6 +587,12 @@ public enum EnamelShaders {
         return fract(p.x * p.y);
     }
 
+    // SceneKit hands the surface grid to the shader decoded as a colour (sRGB), so a plaque share of 0.48 read
+    // as 0.19 and thinner plaque looked like clean enamel. This gives the stored share back.
+    float enamelStored(float v) {
+        return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055;
+    }
+
     float enamelValueNoise(float2 p) {
         float2 i = floor(p);
         float2 f = fract(p);
@@ -744,7 +750,9 @@ public enum EnamelShaders {
     bool mouth = globalSmoothnessOverride >= 0.0;
     float4 surf = rim ? float4(0.0) : surfaceMap.sample(surfSampler, uv);
 
-    float rawPlaque = surf.r;
+    // Low quality keeps the look it had.
+    bool stageRead = globalSmoothnessOverride < 0.0 && detailTier > 0;
+    float rawPlaque = stageRead ? enamelStored(surf.r) : surf.r;
     float fluorideSeal = max(surf.g, globalFluorideGlow);
     float bVal = surf.b;
 
@@ -773,7 +781,9 @@ public enum EnamelShaders {
     // Crisp liquid-to-glassy contour magnification right around CLEAN_THRESHOLD = 0.10
     float cleanEdge = smoothstep(0.085, 0.135, rawPlaque);
     float matureBiofilm = smoothstep(0.52, 0.84, rawPlaque);
-    float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));
+    // On the stage (medium and ultra) plaque covers the enamel sooner, so it reads thick. Web twin: stageSurface.ts.
+    float plaqueCover = (!mouth && detailTier > 0) ? smoothstep(0.14, 0.40, rawPlaque) : smoothstep(0.18, 0.72, rawPlaque);
+    float plaqueMask = cleanEdge * mix(0.68, 0.98, plaqueCover);
 
     // Arcade stages: slope of the plaque layer from 4 neighbouring taps of the surface grid. It gives the
     // biofilm real thickness (lit and shaded edges) and a soft contact shadow on the enamel beside it.
@@ -781,10 +791,10 @@ public enum EnamelShaders {
     float2 plaqueGrad = float2(0.0, 0.0);
     if (!mouth && !rim && detailTier > 0) {
         float2 tap = float2(0.32, 0.32) / worldSize;
-        float plaqueXPos = surfaceMap.sample(surfSampler, uv + float2(tap.x, 0.0)).r;
-        float plaqueXNeg = surfaceMap.sample(surfSampler, uv - float2(tap.x, 0.0)).r;
-        float plaqueZPos = surfaceMap.sample(surfSampler, uv + float2(0.0, tap.y)).r;
-        float plaqueZNeg = surfaceMap.sample(surfSampler, uv - float2(0.0, tap.y)).r;
+        float plaqueXPos = enamelStored(surfaceMap.sample(surfSampler, uv + float2(tap.x, 0.0)).r);
+        float plaqueXNeg = enamelStored(surfaceMap.sample(surfSampler, uv - float2(tap.x, 0.0)).r);
+        float plaqueZPos = enamelStored(surfaceMap.sample(surfSampler, uv + float2(0.0, tap.y)).r);
+        float plaqueZNeg = enamelStored(surfaceMap.sample(surfSampler, uv - float2(0.0, tap.y)).r);
         plaqueGrad = float2(plaqueXPos - plaqueXNeg, plaqueZPos - plaqueZNeg);
     }
     float plaqueEdge = clamp(length(plaqueGrad) * 2.2, 0.0, 1.0);
@@ -904,21 +914,32 @@ public enum EnamelShaders {
     // Chalky matte pellicle & mature biofilm albedo
     float3 slimeAlbedo = mix(pellicleBaseColor, biofilmBaseColor * 0.84, matureBiofilm);
     slimeAlbedo *= (0.78 + 0.34 * microTex);
+    // Two tones: the hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
+    if (filmOn > 0.0) {
+        float3 hollow = mix(pellicleBaseColor, biofilmBaseColor * 0.84, 0.7);
+        slimeAlbedo = mix(hollow, slimeAlbedo, smoothstep(0.10, 0.50, film.b));
+    }
     // The lower dive sun lights flat ground a little less, and slopes facing the player hardly at all:
     // a little ambient and extra fill on those slopes keep the plaque as bright as it was.
     float plaqueDiveLift = diveLook ? (0.07 + 0.3 * fillDiff * (1.0 - wrapDiff)) : 0.0;
     float3 plaqueLit = slimeAlbedo * (0.36 + 0.60 * NdotL1 + 0.20 * fillDiff + plaqueDiveLift);
     if (detailTier > 0) {
         float3 bioSheen = mix(float3(0.12, 0.24, 0.28), float3(0.33, 0.16, 0.26), n2);
-        plaqueLit += bioSheen * (0.16 + 0.72 * fresnel) * matureBiofilm;
+        // The blue-violet sheen greyed the stage's colour.
+        plaqueLit += bioSheen * (0.16 + 0.72 * fresnel) * matureBiofilm * (filmOn > 0.0 ? 0.4 : 1.0);
     }
 
     // The folds catch the light, and their hollows sit darker.
     plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;
+    if (filmOn > 0.0) { plaqueLit *= 0.95; }
     float3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);
     // Contact shadow on clean enamel right beside a plaque edge, and a darker foot under thick biofilm.
     baseColor *= 1.0 - plaqueEdge * (0.26 * (1.0 - plaqueMask) + 0.12 * matureBiofilm);
     baseColor *= 1.0 + enamelHeadlamp(worldPos, N, camPos, headlampVec);
+    // Small wet glints on the crests of the folds.
+    if (filmOn > 0.0) {
+        baseColor += float3(1.0, 0.98, 0.85) * pow(max(dot(N, H2), 0.0), 40.0) * 0.25 * plaqueMask * smoothstep(0.35, 0.70, film.b);
+    }
 
     // 4 B-Channel biophysical context tints
     if (bChannelModeIdx == 0 && bVal > 0.10 && plaqueMask > 0.20) {
@@ -1048,7 +1069,17 @@ public enum EnamelShaders {
     float ao = pow(vertAo, 1.45) * (1.0 - 0.36 * recess * side);
     // The mouth's back teeth keep more of their colour in the far haze.
     float3 shaded = baseColor * ao;
-    baseColor = mix(enamelAttenuateOral(shaded, worldPos, camPos, depthCueVec.xy), shaded, mouth ? 0.55 : 0.0);
+    // Stage crowns are warm ivory, also in shade and haze: the tint keeps the brightness and lifts only dark
+    // crowns. Only crowns carry a tooth number there, so the floor is unchanged. Web twin: stageSurface.ts.
+    // A crown under a strong colour (acid, the gold seal, a wave) keeps it: those tell the player something.
+    float strongest = max(baseColor.r, max(baseColor.g, baseColor.b));
+    float tinted = smoothstep(0.30, 0.50, (strongest - min(baseColor.r, min(baseColor.g, baseColor.b))) / max(strongest, 0.001));
+    if (bChannelModeIdx == 2) { tinted = max(tinted, smoothstep(0.34, 0.40, bVal)); }
+    float crown = (!mouth && toothId > -0.5) ? (1.0 - plaqueMask) * (1.0 - tinted) : 0.0;
+    float shadeLight = dot(shaded, float3(0.2126, 0.7152, 0.0722));
+    float3 ivory = shadeLight * float3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, shadeLight)));
+    shaded = mix(shaded, ivory, 0.85 * crown);
+    baseColor = mix(enamelAttenuateOral(shaded, worldPos, camPos, depthCueVec.xy), shaded, mouth ? 0.55 : crown * (rim ? 0.6 : 0.35));
 
     // Disclosing Dye Scan expanding ring (#ff2ea8 vivid magenta glow on R > 0.10 plaque + violet thick biofilm)
     if (discloseWave.w > 0.001) {
