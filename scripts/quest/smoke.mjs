@@ -2823,7 +2823,6 @@ async function cabSealChecks(page, label) {
   const lights0 = await seenLightPixels(page, zones);
   check(`${label}: the dash and zones 1 and 2's skyline lights are in view from the cab`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].size >= 10 && lights0[1].size >= 10, `light pixels seen ${lights0.map((l) => l.size).join('/')} from (${POSE.x}, ${POSE.z}) heading ${POSE.heading.toFixed(2)}`);
   const { png: beforeSeal, at: beforeAt } = await pinnedShot('cab-before-seal');
-  const flashesBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   // Drive: back to the start, a Full sweep with the trigger held, held on the seal.
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await setHead(page, CAB_HEAD);
@@ -2842,6 +2841,8 @@ async function cabSealChecks(page, label) {
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
   const dashAtSeal = (await cabState(page)).dash;
+  // Surge filled up on the way here and flashed the star by itself: the seal's flash is counted from the hold.
+  const flashesAtSeal = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
@@ -2856,7 +2857,7 @@ async function cabSealChecks(page, label) {
   // The seal's stars fly into the segment first (at most 0.9 s of the visuals' clock, held at the seal); the lamps answer as they land.
   const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   check(`${label}: the zone's segment waits for the seal's stars, then turns gold`, !dashAtSeal.segments[0].sealed && dash1.segments[0].sealed, `sealed on the dash: at the seal ${dashAtSeal.segments[0].sealed}, 2.5 s on ${dash1.segments[0].sealed}`);
-  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
+  check(`${label}: the seal flashes the antenna star (G1.4)`, sealed && flashesAfter === flashesAtSeal + 1, `flashes ${flashesAtSeal} at the seal -> ${flashesAfter}`);
   const { png: afterSeal, at: afterAt } = await pinnedShot('cab-after-seal');
   const stillOverlay = (await cabState(page)).cab.overlay;
   check(`${label}: both pictures at one moment of the render clock, nothing over the view`, beforeAt === moment && afterAt === moment && stillOverlay.vignette < 0.01 && stillOverlay.fade === 0, `render clock ${beforeAt} and ${afterAt} (pinned ${moment}), vignette ${stillOverlay.vignette.toFixed(3)}, fade ${stillOverlay.fade}`);
