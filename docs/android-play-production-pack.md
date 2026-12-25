@@ -422,7 +422,7 @@ MouthLife 是一款教育遊戲及刷牙計時器，並非醫療工具。
 
 Translated with agy Neon 2026-12-25; all 11 entries are under 500 characters (the longest has 396).
 
-**Not submitted yet.** 1.2.2 (versionCode 18) and the watch app 1.2.2 (versionCode 1000003) are built from the last 1.2.2 commit on `master`; `android:check-bundle` and `android:check-wear-bundle` must pass at that commit. The owner signs both.
+**Release record:** 1.2.1 (versionCode 17) is live in production. On 2026-12-25 1.2.2 (versionCode 18), built from `c493f136` and signed by the owner, was submitted to Production: full rollout, countries unchanged, managed publishing off. `MouthLife-Android-1.2.2-18.aab` is 63,516,010 bytes, SHA-256 `7d653432037f5a7350a8f828ddcaa9a6dd68363f2e38eb96286e23c9d978648b`, with the same upload certificate as 17. The watch app 1.2.2 (versionCode 1000003, `MouthLife-Wear-1.2.2-1000003.aab`, 7,722,426 bytes, SHA-256 `efd75a83d0a43985608bbfc777e999784688671ebdd3e6cbafa2eb1da90a4896`) went to the closed Wear OS track with a short English note of its own; Play shows it as unavailable until the owner opts in to Wear OS. `android:check-bundle` and `android:check-wear-bundle` pass at that commit.
 
 ```xml
 <en-US>
