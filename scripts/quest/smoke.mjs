@@ -5283,8 +5283,10 @@ async function cabSkyChecks(page, label) {
 
   // ---- The gradient, facing south (the skyline behind): 5, 25 and 60 degrees up, each at the view's centre ----
   const south = 180;
-  // The 3D teeth reach over the low samples, so the sky is measured without them.
+  // The 3D teeth and the buildings (they stand on every side) reach over the low samples, so the sky is
+  // measured without them.
   await layer('mouthArch', true);
+  await layer('cabSkyline', true);
   const GRAD_POSE = { x: TORONTO_START.x, z: TORONTO_START.z, heading: headingFor(south) };
   await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, GRAD_POSE);
   await layer('cabSkyStars', true);
@@ -5328,11 +5330,13 @@ async function cabSkyChecks(page, label) {
   // ---- The city's horizon: Tokyo's glow 4 degrees up, facing south; Toronto's for comparison; the G1 dome fails ----
   const torontoLow = want(4);
   await layer('mouthArch', false); // Toronto's own teeth
+  await layer('cabSkyline', false);
   await freshCity(page, 'world_3');
   const tokyo = await st();
   const tProbe = (await sim(page)).probe;
   await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0 }, { x: tProbe.x, z: tProbe.z, heading: headingFor(south) });
   await layer('mouthArch', true);
+  await layer('cabSkyline', true);
   await layer('cabSkyStars', true);
   await layer('cabSkyArt', true);
   await layer('g3Batch', true);
@@ -5345,6 +5349,8 @@ async function cabSkyChecks(page, label) {
   await layer('cabSkyArt', false);
   await layer('g3Batch', false);
   await layer('g3Bulbs', false);
+  await layer('mouthArch', false);
+  await layer('cabSkyline', false);
   const tWant = want(4, tokyo);
   check(
     `${label}: Tokyo's horizon glows in Tokyo's colour (within ${SKY_COLOUR_TOL} of it, far from Toronto's); the G1 dome there, the control, is not`,
