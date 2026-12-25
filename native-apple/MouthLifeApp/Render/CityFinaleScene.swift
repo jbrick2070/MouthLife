@@ -2394,7 +2394,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return
         }
         let ship = FinaleTour.shipAt(tour, t)
-        let at = SIMD3<Float>(Float(ship.pos.x), Float(ship.pos.y), Float(ship.pos.z))
+        // on an upright screen it flew half out of the picture: kept inside, as the camera now sees it
+        var kept = ship.pos
+        if let lens = lastLens {
+            kept = ShipInPicture.keep(kept, camera: lens.pos, forward: lens.forward, right: lens.right, fovDegrees: lens.vFovDegrees, aspect: lens.w / lens.h, t: t)
+        }
+        let at = SIMD3<Float>(Float(kept.x), Float(kept.y), Float(kept.z))
         // its nose is along +x
         let turn = simd_quatf(angle: Float((ship.heading - 90) * Double.pi / 180), axis: SIMD3<Float>(0, 1, 0))
         let j = probe.isHidden ? 1 : Float(k)
