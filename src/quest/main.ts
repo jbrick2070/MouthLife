@@ -167,7 +167,7 @@ import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWor
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
-import { placeSkyStandIns } from './places/placeSky';
+import { placeSkyPicture, placeSkySettled, placeSkyStandIns, readyPlaceSky, releasePlaceSky, type SkyPlace } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -1603,7 +1603,7 @@ const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'placeSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -2051,6 +2051,7 @@ const overlay = new OverlayController({
   },
   onStateChange: () => {
     syncPause();
+    syncHomeSky();
     panelClock = PANEL_REFRESH_SEC;
   },
 });
@@ -2207,6 +2208,26 @@ const prologueWorld = new PrologueWorld({
   },
   maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
 });
+/** Where the first session opens: the prologue once, then Home (a test's `?start=city` opens neither). */
+function firstPlace(): SkyPlace | null {
+  const override = TEST_HOOKS ? startOverrideFromSearch(window.location.search) : null;
+  if (override === 'city') return null;
+  return override === 'home' || saves.getSave().hasSeenCosmicIntro ? 'home' : 'prologue';
+}
+/**
+ * Home's sky is fetched and uploaded behind the cards that lead there (Pause, the report), so Home opens with
+ * it and no visible frame waits for its 25 MB; closing the card lets it go.
+ */
+function syncHomeSky(): void {
+  if (!enteredVrOnce || homeWorld.isActive || prologueWorld.isActive) return;
+  if (overlay.mode === 'none') releasePlaceSky();
+  else if (renderer.xr.isPresenting && (overlay.mode === 'pause' || overlay.mode === 'victory')) {
+    void readyPlaceSky('home').then(() => {
+      const picture = placeSkyPicture();
+      if (picture && !homeWorld.isActive && !state.contextLost) renderer.initTexture(picture);
+    });
+  }
+}
 function openPrologue(): boolean {
   clearPendingWinBreath();
   if (finaleSession.stage !== 'idle') finaleSession.exit();
@@ -2972,13 +2993,10 @@ async function startSession(mode: QuestMode): Promise<void> {
       syncControllerPresence(started);
       if (!enteredVrOnce) {
         enteredVrOnce = true;
-        const override = TEST_HOOKS ? startOverrideFromSearch(window.location.search) : null;
-        if (override !== 'city' && !finaleSession.isActive) {
-          if (override === 'home' || saves.getSave().hasSeenCosmicIntro) {
-            openHome(false);
-          } else {
-            openPrologue();
-          }
+        const place = firstPlace();
+        if (place && !finaleSession.isActive) {
+          if (place === 'home') openHome(false);
+          else openPrologue();
         }
       }
       syncPause();
@@ -3387,6 +3405,9 @@ function startPrewarm(fresh = true): void {
       });
     }
     void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
+    // The first session's own sky, so its first second is not the plain one.
+    const place = enteredVrOnce ? null : firstPlace();
+    if (place) void readyPlaceSky(place);
   }
   prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
@@ -3467,6 +3488,14 @@ function startPrewarm(fresh = true): void {
     return;
   }
   cabSky.painted.finish();
+  if (!enteredVrOnce && !placeSkySettled()) {
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
+    void readyPlaceSky(firstPlace() ?? 'home').then(() => {
+      testMarkPrewarmStage(gen, 'placeSky', performance.now() - stageT0);
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') startPrewarm(false);
+    });
+    return;
+  }
   if (!surgeStrip.settled || !sparkPicture.settled) {
     // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3587,7 +3616,7 @@ function startPrewarm(fresh = true): void {
       WHITE_MAP,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
-      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
+      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value, placeSkyPicture()].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
       stage.surgeWave.mesh.material.matcap!,

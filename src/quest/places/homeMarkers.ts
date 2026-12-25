@@ -101,6 +101,14 @@ function loadModelOnce(kind: ModelKind, maxAniso: number): Promise<HomePropEntry
   return job;
 }
 
+/** Asks for both models ahead, so Home opens with them and never with their stand-ins. */
+export function loadHomeMarkerModels(maxAniso: number): void {
+  void loadModelOnce('station', maxAniso);
+  void loadModelOnce('rescue', maxAniso);
+}
+/** Their pictures once loaded, to be uploaded before a player can meet them. */
+export const homeMarkerPictures = (): readonly THREE.Texture[] => textures;
+
 export function disposeHomeMarkerModels(): void {
   for (const t of textures) t.dispose();
   textures.length = 0;

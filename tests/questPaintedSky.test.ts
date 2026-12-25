@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { buildCabSky } from '../src/quest/stage/cabSky';
 import { CITY_SKY_TIME } from '../src/quest/stage/skyLook';
 import { createPaintedSky, MIRROR_SIZE, paintedSkyUrls, SKY_FACES, SKY_FADE_SEC, skyMirrorUniforms } from '../src/quest/stage/paintedSky';
 
@@ -90,6 +91,22 @@ describe('showing a sky', () => {
     await done;
     sky.finish();
     expect(sky.uniforms.uSkyMix.value).toBe(1);
+  });
+
+  it('with Reduce Motion it is there as soon as it has loaded, though the place keeps no clock', async () => {
+    const gradient = { addColorStop: () => undefined };
+    const ctx = new Proxy({}, { get: (_t, name) => (String(name).startsWith('create') ? () => gradient : () => undefined), set: () => true });
+    const canvas = () => ({ width: 1, height: 1, getContext: () => ctx }) as unknown as HTMLCanvasElement;
+    const { sky: painted, waiting } = rig();
+    const dome = buildCabSky(canvas, { painted });
+    const done = painted.show('home');
+    dome.update(0, true);
+    expect(painted.uniforms.uSkyMix.value).toBe(0);
+    waiting.forEach((w) => w.arrive());
+    await done;
+    dome.update(0, true);
+    expect(painted.uniforms.uSkyMix.value).toBe(1);
+    dome.dispose();
   });
 
   it('a second place asked for meanwhile wins, whichever arrives first, and the first one is let go', async () => {

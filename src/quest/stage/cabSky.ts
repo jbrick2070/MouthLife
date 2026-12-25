@@ -432,7 +432,9 @@ export function buildCabSky(
       starMat.uniforms.uTwinkle.value = twinkleAmplitude('dots', reducedMotion);
       artMat.uniforms.uTime.value = t;
       artMat.uniforms.uTwinkle.value = twinkleAmplitude('feature', reducedMotion);
-      painted.update(nowSec);
+      // A place's clock stands still under Reduce Motion, so a fade on it would never end.
+      if (reducedMotion) painted.finish();
+      else painted.update(nowSec);
     },
     dispose() {
       painted.dispose();

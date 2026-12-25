@@ -8,8 +8,9 @@ import { instancedStandIn } from '../stage/prewarm';
 
 export const PLACE_SKY = { horizon: 0x0b2447, mid: 0x071630, zenith: 0x030817, starFloorY: -1, starCount: 2200, starScale: 1.7 } as const;
 
-/** Which lights each place's sky has. Home hangs over the night side of the Earth, whose edge is 20 degrees down; the prologue is long before there was a moon. */
-const LIGHTS = { home: { starFloorY: -0.325, moon: true }, prologue: { starFloorY: -1, moon: false } } as const;
+/** Which lights each place's sky has. Home hangs over the night side of the Earth, whose edge is 20 degrees down. Neither has the city's drawn moon: beside a painted Milky Way it is a sticker, and the prologue is long before there was one. */
+const LIGHTS = { home: { starFloorY: -0.325, moon: false }, prologue: { starFloorY: -1, moon: false } } as const;
+export type SkyPlace = keyof typeof LIGHTS;
 
 export interface PlaceSky {
   /** Add this at the place's anchor; hide it in passthrough. */
@@ -32,9 +33,20 @@ function sky(): CabSky {
   return shared;
 }
 
-export function createPlaceSky(place: 'home' | 'prologue'): PlaceSky {
+/** Fetches a place's sky ahead, so that the place opens with it. Resolves once it has loaded or failed. */
+export const readyPlaceSky = (place: SkyPlace): Promise<void> => sky().painted.show(place);
+/** False while a sky is on its way. */
+export const placeSkySettled = (): boolean => shared === null || shared.painted.settled;
+/** The sky that has loaded, to be uploaded before anyone looks. */
+export const placeSkyPicture = (): THREE.CubeTexture | null => shared?.painted.uniforms.uSky.value ?? null;
+/** Lets go of a sky that was fetched ahead and is not needed after all. Not while its place is open. */
+export const releasePlaceSky = (): void => void shared?.painted.show(null);
+
+export function createPlaceSky(place: SkyPlace): PlaceSky {
   const s = sky();
   void s.painted.show(place);
+  // Fetched ahead, it is there from the first frame; one that is still loading comes up softly.
+  s.painted.finish();
   s.setLights(LIGHTS[place].starFloorY, LIGHTS[place].moon);
   s.group.visible = true;
   return {

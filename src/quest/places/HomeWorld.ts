@@ -28,7 +28,7 @@ import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEa
 import { lightMaterial } from './enamelCrystal';
 import { buildHomeDeckGeometry, DECK_BELOW_HEAD_M, deckLights, deckMatcap, HOME_FURNITURE, lampMatcap, takeLampBall, type DeckPlacement } from './homeDeck';
 import type { HomeStepContext } from './homeInput';
-import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
+import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, homeMarkerPictures, loadHomeMarkerModels, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
 import {
   globeTurnFor,
   homeDistanceM,
@@ -100,10 +100,11 @@ async function settleBatch<T extends readonly unknown[] | []>(
   return Promise.all(jobs);
 }
 
-/** Home's furniture, its pictures and the deck's: fetched once and kept. */
+/** Home's furniture, its pictures and the deck's, the prize and the markers' models: fetched once and kept. */
 export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
   void loadPrizeTooth();
+  loadHomeMarkerModels(maxAniso);
   homePropsLoading = (async () => {
     const got: THREE.Texture[] = [];
     const fetchOne = (mlp: string, webp: string, aniso: number) =>
@@ -137,7 +138,7 @@ export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null>
 }
 
 /** Their pictures once loaded, to be uploaded before a player can meet them. */
-export const homePropPictures = (): readonly THREE.Texture[] => homePropTextures;
+export const homePropPictures = (): readonly THREE.Texture[] => [...homePropTextures, ...homeMarkerPictures()];
 
 interface HomeCard {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
