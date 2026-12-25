@@ -34,7 +34,7 @@ import {
 } from '../src/engine/canvasViewport';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { FoldMonitor } from '../src/engine/foldMonitor';
-import { drawWholeMouthMap } from '../src/ui/duo/DuoBrushOverview';
+import { drawWholeMouthMap, MAP_MAX_ASPECT } from '../src/ui/duo/DuoBrushOverview';
 import { drawStageMap } from '../src/ui/duo/DuoStagePanel';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
@@ -233,6 +233,38 @@ describe('MouthMap & StageMap pure geometry (AGENTS invariant 2 mirror alignment
       expect(poly.length).toBeGreaterThanOrEqual(20);
       expect(poly.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
     }
+  });
+
+  it('keeps the back molars apart on a card as flat as a half-open foldable gives it', () => {
+    // [width, height] of the card: Pixel 9 Pro Fold and Pixel Fold lying half open, and flatter still
+    for (const [w, h] of [[821, 234], [639, 229], [810, 215], [639, 243]]) {
+      const drawn = Math.min(w, h * MAP_MAX_ASPECT);
+      for (const [up, down] of [
+        [BrushQuadrant.upperRight, BrushQuadrant.lowerRight],
+        [BrushQuadrant.upperLeft, BrushQuadrant.lowerLeft],
+      ]) {
+        const upper = Math.max(...mouthToothOutline(mouthTeeth(up, drawn, h)[6]).map((p) => p.y));
+        const lower = Math.min(...mouthToothOutline(mouthTeeth(down, drawn, h)[6]).map((p) => p.y));
+        expect(lower - upper, `${w} x ${h}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it('draws the mouth no wider than that, in the middle of a flat card', () => {
+    const moves: number[][] = [];
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (target, key: string) =>
+        key in target ? target[key] : (...args: number[]) => {
+          if (key === 'translate') moves.push(args);
+          return { addColorStop: () => undefined };
+        },
+    }) as unknown as CanvasRenderingContext2D;
+    const state = { elapsedSec: 14, stage: 'brushing' as const, awaitingStage: null, mouthwashDurationSec: 60, paused: false, reducedMotion: false };
+    drawWholeMouthMap(ctx, 821, 234, state);
+    expect(moves[0]).toEqual([(821 - 234 * MAP_MAX_ASPECT) / 2, 0]);
+    moves.length = 0;
+    drawWholeMouthMap(ctx, 360, 288, state);
+    expect(moves[0]).toEqual([0, 0]);
   });
 
   it('orders all 13 floss contacts per arch from screen-right (0) across midline (6) to screen-left (12)', () => {

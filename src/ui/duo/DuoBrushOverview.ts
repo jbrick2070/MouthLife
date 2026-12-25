@@ -12,7 +12,7 @@ import { BRUSH_ALONG_TOTAL_SEC } from '../../config/gameConfig';
 import {
   archPoint,
   mixPoint,
-  mouthAngles,
+  mouthAnglesIn,
   mouthArch,
   mouthContactIndex,
   mouthFlossGapsInOrder,
@@ -197,6 +197,12 @@ function brushFit(w: number, h: number, u: number): number {
 let lastFit = { w: 0, h: 0, fit: 1 };
 
 /**
+ * The widest the mouth is drawn, times its height: on a flatter card (a foldable half open on a
+ * table) the back molars would run into each other, so it keeps this shape in the card's middle.
+ */
+export const MAP_MAX_ASPECT = 2.4;
+
+/**
  * Draws the 28-tooth whole-mouth mirror dental chart + toothbrush/floss/rinse pacer (twin of Swift
  * `BrushOverviewPanel` & Kotlin `MouthMap` / `MouthPacer` / `FlossPacer`). Screen-right = patient right.
  */
@@ -208,6 +214,10 @@ export function drawWholeMouthMap(
 ): void {
   ctx.clearRect(0, 0, w, h);
   if (w < 16 || h < 16) return;
+  const mapW = Math.min(w, h * MAP_MAX_ASPECT);
+  ctx.save();
+  ctx.translate((w - mapW) / 2, 0);
+  w = mapW;
 
   const shownStage: PacerStage = state.awaitingStage ?? state.stage;
   const evalElapsed = state.awaitingStage === null ? state.elapsedSec : 0;
@@ -323,7 +333,7 @@ export function drawWholeMouthMap(
     const arch = mouthArch(isUpperQuadrant(q), w, h);
     const teeth = mouthTeeth(q, w, h);
     const outlines = teeth.map(mouthToothOutline);
-    const [front, back] = mouthAngles(q);
+    const [front, back] = mouthAnglesIn(q, w, h);
 
     let fill = 'rgba(226, 232, 240, 0.24)';
     let lit = false;
@@ -490,6 +500,7 @@ export function drawWholeMouthMap(
       drawFlossPickPacer(ctx, w, h, u, phase.flossIsUpper, phase.flossContactIndex);
     }
   }
+  ctx.restore();
   ctx.restore();
 }
 

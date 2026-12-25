@@ -1231,7 +1231,8 @@ export class TelemetryHudOverlay implements OverlayView {
           this.showToast('✨ Helper germs are back! (+30% Surge)', 2.2);
         }
         // A full Surge meter takes nothing more: no "+0".
-        if (Math.round(surgeDelta) > 0) this.spawnCallout(`Colony Restored! +${Math.round(surgeDelta)} Surge`, pos, 'mint', 1.5);
+        const gain = Math.round(surgeDelta);
+        this.spawnCallout(gain > 0 ? `Colony Restored! +${gain} Surge` : 'Colony Restored!', pos, 'mint', 1.5);
       })
     );
     this.disposers.add(

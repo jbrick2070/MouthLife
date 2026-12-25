@@ -95,6 +95,17 @@ export function mouthAngles(q: BrushQuadrantIdx): [number, number] {
   }
 }
 
+/**
+ * The same on a mouth of this shape: on a flat one the rows end a little earlier at the back, so the
+ * upper and lower back molars do not run into each other at the corners (twin of Swift
+ * `MouthMap.angles(_:in:)` and Kotlin `MouthGeometry.angles`).
+ */
+export function mouthAnglesIn(q: BrushQuadrantIdx, width: number, height: number): [number, number] {
+  const [front, back] = mouthAngles(q);
+  const early = Math.min(Math.max((0.5 - height / Math.max(1, width)) * 1.25, 0), 0.16);
+  return [front, back > front ? back - early : back + early];
+}
+
 export function mouthArch(upper: boolean, width: number, height: number): MouthArch {
   const half = mouthUnit(width, height) * 0.03;
   return {
@@ -108,7 +119,7 @@ export function mouthArch(upper: boolean, width: number, height: number): MouthA
 export function mouthTeeth(q: BrushQuadrantIdx, width: number, height: number): MouthTooth[] {
   const u = mouthUnit(width, height);
   const arch = mouthArch(isUpperQuadrant(q), width, height);
-  const [front, back] = mouthAngles(q);
+  const [front, back] = mouthAnglesIn(q, width, height);
   const n = 48;
   const pts: MouthPoint[] = [];
   for (let i = 0; i <= n; i++) {

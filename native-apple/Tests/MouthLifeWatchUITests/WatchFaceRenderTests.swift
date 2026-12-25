@@ -154,14 +154,19 @@ final class WatchFaceRenderTests: XCTestCase {
         }
     }
 
-    /// The camera does nothing at zoom 0, and otherwise passes the mouth's frame only as far as the
-    /// outside brush reaches (only plain background lies out there).
+    /// The camera passes the mouth's frame only as far as the outside brush reaches (only plain
+    /// background lies out there); pulled back it shows the whole frame, a little drawn in.
     func testTheCameraPassesTheMouthOnlyByTheBrushsReach() {
         for (_, face) in Self.sizes {
             let size = CGSize(width: face.width, height: face.height * 0.54)
             for q in BrushQuadrant.allCases {
-                XCTAssertEqual(MouthMap.camera(.quarter(q), zoom: 0, size: size), .identity)
-                let room = CGRect(origin: .zero, size: size).union(MouthMap.brushReach(q, in: size)).insetBy(dx: -0.5, dy: -0.5)
+                XCTAssertEqual(MouthMap.camera(.whole, zoom: 0, size: size), .identity)
+                let far = MouthMap.camera(.quarter(q), zoom: 0, size: size)
+                XCTAssertGreaterThan(far.a, 0.88, "\(q) \(size): the mouth stays big")
+                // (pulled back, the view's edge may lie a little outside the frame)
+                let away = CGRect(origin: .zero, size: size).applying(far.inverted())
+                XCTAssertTrue(away.insetBy(dx: -0.5, dy: -0.5).contains(CGRect(origin: .zero, size: size)), "\(q): the whole mouth")
+                let room = CGRect(origin: .zero, size: size).union(MouthMap.brushReach(q, in: size)).union(away).insetBy(dx: -0.5, dy: -0.5)
                 for zoom in [0.25, 0.5, 1.0] {
                     let t = MouthMap.camera(.quarter(q), zoom: zoom, size: size)
                     // the view's corners, taken back into the mouth's own drawing
@@ -176,12 +181,12 @@ final class WatchFaceRenderTests: XCTestCase {
     }
 
     /// Every part of the brush, with its rim, is inside `frame` once `transform` has placed it.
-    private func assertWholeBrush(_ q: BrushQuadrant, _ surface: BrushSurface, size: CGSize, _ transform: CGAffineTransform, file: StaticString = #filePath, line: UInt = #line) {
+    private func assertWholeBrush(_ q: BrushQuadrant, _ surface: BrushSurface, size: CGSize, _ transform: CGAffineTransform, brush: Double = 1, file: StaticString = #filePath, line: UInt = #line) {
         let u = min(size.width, size.height * 1.15)
         let teeth = MouthMap.teeth(q, in: size, unit: u)
         var worst = 0.0
         for step in 0...60 {
-            let b = BrushShape(teeth: teeth, surface: surface, position: Double(step) / 10, unit: u)
+            let b = BrushShape(teeth: teeth, surface: surface, position: Double(step) / 10, unit: u, size: brush)
             var ink = b.corners.map { ($0, b.rim / 2) }
             ink += b.bristles.flatMap { [$0.from, $0.to] }.map { ($0, (b.bristleW + b.rim) / 2) }
             ink.append((b.handleEnd, (b.gripW + b.rim) / 2))
@@ -214,14 +219,37 @@ final class WatchFaceRenderTests: XCTestCase {
         }
     }
 
-    /// Pulled back, the outside brush would be cut off, so it comes in with the camera.
-    func testTheOutsideBrushShowsOnlyCloseUp() {
+    /// Paused, and around each new quarter, the camera is pulled back and the outside brush is still
+    /// there, smaller, and whole at every tooth.
+    func testTheOutsideBrushStaysPulledBack() throws {
         let close = MouthMap.Focus.quarter(.upperRight)
-        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: close, zoom: 0), 0)
-        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: close, zoom: 0.7), 0)
-        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: close, zoom: 1), 1)
-        XCTAssertEqual(MouthPacer.alpha(.innerTongue, focus: close, zoom: 0), 1)
-        XCTAssertEqual(MouthPacer.alpha(.outerCheek, focus: .whole, zoom: 0), 1)
+        XCTAssertEqual(MouthPacer.brushSize(.outerCheek, focus: close, zoom: 1), 1)
+        XCTAssertEqual(MouthPacer.brushSize(.innerTongue, focus: close, zoom: 0), 1)
+        XCTAssertEqual(MouthPacer.brushSize(.outerCheek, focus: .whole, zoom: 0), 1)
+        for (label, face) in Self.sizes {
+            let size = CGSize(width: face.width, height: face.height * 0.54)
+            // the whole brush, pulled back and on the way in
+            for q in BrushQuadrant.allCases {
+                for zoom in [0, 0.25, 0.5, 0.75] {
+                    assertWholeBrush(q, .outerCheek, size: size, MouthMap.camera(.quarter(q), zoom: zoom, size: size),
+                                     brush: MouthPacer.brushSize(.outerCheek, focus: .quarter(q), zoom: zoom))
+                }
+                assertWholeBrush(q, .chewingGrooves, size: size, MouthMap.camera(.quarter(q), zoom: 0, size: size))
+            }
+            for position in [0.0, 1.0, 5.0] {
+                let brush = MouthPacer(quadrant: .upperRight, surface: .outerCheek, position: position, focus: close, zoom: 0)
+                    .frame(width: size.width, height: size.height)
+                let renderer = ImageRenderer(content: brush)
+                renderer.scale = 1
+                let image = try XCTUnwrap(renderer.cgImage)
+                var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+                let context = try XCTUnwrap(CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                                      space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                let drawn = stride(from: 3, to: bytes.count, by: 4).filter { bytes[$0] > 200 }.count
+                XCTAssertGreaterThan(drawn, 40, "\(label) tooth \(position)")
+            }
+        }
     }
 
     /// On screen, the floss pick's path runs from the back right (screen right, as in a mirror)

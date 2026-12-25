@@ -305,26 +305,33 @@ public struct MouthMap: View, Animatable {
     }
 
     /// The camera, from the mouth's own drawing to the view: the whole mouth at zoom 0, close on the
-    /// focus at zoom 1 (its teeth with room for the side marks, and the whole outside brush). It may
-    /// show past the mouth's frame only as far as the brush reaches: only plain background is there.
+    /// focus at zoom 1 (its teeth with room for the side marks). Both keep the whole outside brush in
+    /// view: pulled back from a quarter, where the brush is smaller (`BrushShape.pulledBack`), the
+    /// mouth moves over, and is drawn in a little, to make it room. Close up the view may pass the
+    /// mouth's frame only as far as the brush reaches: only plain background is there.
     public static func camera(_ focus: Focus, zoom: Double, size: CGSize) -> CGAffineTransform {
-        guard zoom > 0.0005, size.width > 1, size.height > 1 else { return .identity }
+        guard size.width > 1, size.height > 1 else { return .identity }
         guard case let .quarter(q) = focus else { return .identity }
         let u = min(size.width, size.height * 1.15)
         // (from the cache: the brush calls this on every frame of its glide)
         let framing = PacerGeometryCache.shared.quarter(q, in: size, unit: u)
+        // pulled back: the mouth's frame and the brush beside it
+        let whole = CGRect(origin: .zero, size: size).union(framing.farReach)
+        let away = min(size.width / whole.width, size.height / whole.height)
+        let awayX = size.width / 2 - away * whole.midX, awayY = size.height / 2 - away * whole.midY
+        guard zoom > 0.0005 else { return CGAffineTransform(a: away, b: 0, c: 0, d: away, tx: awayX, ty: awayY) }
         let reach = framing.reach
         let box = framing.box.union(reach)
         let close = min(2.0, max(1, min(size.width / box.width, size.height / box.height)))
         let halfW = size.width / (2 * close), halfH = size.height / (2 * close)
         let fx = min(max(box.midX, halfW + min(0, reach.minX)), size.width - halfW + max(0, reach.maxX - size.width))
         let fy = min(max(box.midY, halfH + min(0, reach.minY)), size.height - halfH + max(0, reach.maxY - size.height))
-        let k = 1 + (close - 1) * zoom
-        let cx = size.width / 2 + (fx - size.width / 2) * zoom
-        let cy = size.height / 2 + (fy - size.height / 2) * zoom
-        return CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
-            .scaledBy(x: k, y: k)
-            .translatedBy(x: -cx, y: -cy)
+        // Scale and shift both run straight from the far view to the near one, so every point does
+        // too: a brush in view at both ends stays in view on the way.
+        let k = away + (close - away) * zoom
+        let tx = awayX + (size.width / 2 - close * fx - awayX) * zoom
+        let ty = awayY + (size.height / 2 - close * fy - awayY) * zoom
+        return CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: tx, ty: ty)
     }
 
     /// The box round the outside brush at every place of its sweep, its rim included.
@@ -824,25 +831,23 @@ public struct MouthPacer: View, Animatable {
         return k < 7 ? k : 12 - k
     }
 
-    /// How strongly the brush shows: outside, pulled back, it would be cut off, so it fades in with
-    /// the zoom.
-    static func alpha(_ surface: BrushSurface, focus: MouthMap.Focus, zoom: Double) -> Double {
+    /// The brush's size. On the outside with the camera pulled back from a quarter, a full one would
+    /// be cut off at the front teeth, so it is smaller there and grows as the camera closes in.
+    static func brushSize(_ surface: BrushSurface, focus: MouthMap.Focus, zoom: Double) -> Double {
         guard focus != .whole, surface == .outerCheek else { return 1 }
-        let t = min(max((zoom - 0.7) / 0.3, 0), 1)
-        return t * t * (3 - 2 * t)
+        return BrushShape.pulledBack + (1 - BrushShape.pulledBack) * min(max(zoom, 0), 1)
     }
 
     public var body: some View {
         Canvas { ctx, size in
             guard let position else { return }
-            let alpha = Self.alpha(surface, focus: focus, zoom: zoom)
-            guard alpha > 0 else { return }
             ctx.concatenate(MouthMap.camera(focus, zoom: zoom, size: size))
             if fitsBrush { ctx.concatenate(MouthMap.overviewFit(size)) }
             let u = min(size.width, size.height * 1.15)
             let teeth = PacerGeometryCache.shared.teeth(quadrant, in: size, unit: u)
             guard teeth.count == MouthMap.teethPerQuarter else { return }
-            let brush = BrushShape(teeth: teeth, surface: surface, position: position, unit: u)
+            let brush = BrushShape(teeth: teeth, surface: surface, position: position, unit: u,
+                                   size: Self.brushSize(surface, focus: focus, zoom: zoom))
             var neck = Path()
             neck.move(to: brush.neckStart)
             neck.addLine(to: brush.gripStart)
@@ -857,11 +862,7 @@ public struct MouthPacer: View, Animatable {
             var tufts = Path()
             let r = brush.tuftR
             for c in brush.tufts { tufts.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)) }
-            // drawn as one picture, so the fade does not show the layers through each other
-            ctx.opacity = alpha
-            ctx.drawLayer { layer in
-                draw(&layer, brush: brush, neck: neck, grip: grip, bristles: bristles, tufts: tufts, unit: u)
-            }
+            draw(&ctx, brush: brush, neck: neck, grip: grip, bristles: bristles, tufts: tufts, unit: u)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
@@ -912,6 +913,8 @@ struct BrushShape {
     /// The handle's length past the head (times a tooth), and where its gold grip begins.
     static let handle = 1.15
     static let gripFrom = 0.42
+    /// The outside brush's size with the camera pulled back from a quarter.
+    static let pulledBack = 0.7
 
     struct Bristle {
         let from: CGPoint
@@ -937,7 +940,7 @@ struct BrushShape {
 
     /// The brush on a quarter's teeth at tooth `position` (0 front ... 6 back molar, in between while
     /// gliding).
-    init(teeth: [MouthMap.Tooth], surface: BrushSurface, position: Double, unit u: Double) {
+    init(teeth: [MouthMap.Tooth], surface: BrushSurface, position: Double, unit u: Double, size: Double = 1) {
         let p = min(Double(teeth.count - 1), max(0, position))
         let i0 = Int(p.rounded(.down)), i1 = min(teeth.count - 1, i0 + 1), f = p - Double(i0)
         let a = teeth[i0], b = teeth[i1]
@@ -955,7 +958,7 @@ struct BrushShape {
             CGPoint(x: edge.x + along.dx * x + inward.dx * y, y: edge.y + along.dy * x + inward.dy * y)
         }
         // sized by the quarter's average tooth, so it does not grow on the molars
-        let s = teeth.map(\.length).reduce(0, +) / Double(teeth.count)
+        let s = teeth.map(\.length).reduce(0, +) / Double(teeth.count) * size
         let headL = s * 1.45
         let gap = u * 0.004
         var bristles: [Bristle] = []
@@ -1007,10 +1010,10 @@ struct BrushShape {
     }
 
     /// The box round the outside brush over its whole sweep, its rim included.
-    static func reach(teeth: [MouthMap.Tooth], unit u: Double) -> CGRect {
+    static func reach(teeth: [MouthMap.Tooth], unit u: Double, size: Double = 1) -> CGRect {
         var box = CGRect.null
         for step in 0...((teeth.count - 1) * 10) {
-            let brush = BrushShape(teeth: teeth, surface: .outerCheek, position: Double(step) / 10, unit: u)
+            let brush = BrushShape(teeth: teeth, surface: .outerCheek, position: Double(step) / 10, unit: u, size: size)
             func include(_ p: CGPoint, _ by: Double) {
                 box = box.union(CGRect(x: p.x - by, y: p.y - by, width: by * 2, height: by * 2))
             }
@@ -2052,6 +2055,8 @@ final class PacerGeometryCache: @unchecked Sendable {
         let box: CGRect
         /// The box round the outside brush over its whole sweep.
         let reach: CGRect
+        /// The same for the smaller brush of the pulled-back camera.
+        let farReach: CGRect
     }
 
     private let lock = NSLock()
@@ -2071,7 +2076,8 @@ final class PacerGeometryCache: @unchecked Sendable {
         box = CGRect(x: box.minX - side, y: box.minY - (q.isUpper ? side : tongue),
                      width: box.width + 2 * side, height: box.height + side + tongue)
         let built = Quarter(size: size, unit: u, teeth: teeth, outlines: outlines, box: box,
-                            reach: BrushShape.reach(teeth: teeth, unit: u))
+                            reach: BrushShape.reach(teeth: teeth, unit: u),
+                            farReach: BrushShape.reach(teeth: teeth, unit: u, size: BrushShape.pulledBack))
         quarterBy[q] = built
         return built
     }
