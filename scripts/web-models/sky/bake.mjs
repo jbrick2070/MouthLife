@@ -14,14 +14,14 @@ const here = dirname(fileURLToPath(import.meta.url));
  * Which stretch of each sky (middle bearing, half its width, how high it goes; degrees), and what the flat
  * game's strip adds to the look: the drawing's own colours at the horizon (`glow`: colour, bearing, how wide
  * and how high, strength), its moon (`moon`: bearing, height, radius, how much is bitten out) and its sun
- * going down (`sun`: bearing, radius).
+ * going down (`sun`: bearing, radius, height: high enough to clear the stage's wall of teeth).
  */
 const STRIPS = {
   // sunrise over Lake Ontario: the drawing's gold and orange along the water
   toronto: { az: 90, half: 50, top: 24, glow: [0xfb923c, 82, 42, 4.6, 0.95] },
-  new_orleans: { az: -75, half: 50, top: 24, moon: [-61.5, 10.5, 1.6, 0.75] },
+  new_orleans: { az: -75, half: 50, top: 24, moon: [-49, 13, 1.6, 0.75] },
   tokyo: { az: 70, half: 50, top: 24, moon: [57, 11.5, 1.7, 0] },
-  accra: { az: 96, half: 50, top: 24, glow: [0xfbbf24, 84, 24, 3.5, 0.45], sun: [84, 4.6] },
+  accra: { az: 96, half: 50, top: 24, glow: [0xfbbf24, 73, 22, 3.5, 0.5], sun: [73, 4.6, 5.8] },
   aurora_strip: { az: 20, half: 50, top: 30 },    // in space: no water, the sky just goes on below
 };
 const [look, out, widthArg = '4096', ssArg = '1'] = process.argv.slice(2);
@@ -56,7 +56,7 @@ in vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }`));
     gl.attachShader(p, mk(gl.FRAGMENT_SHADER, `#version 300 es
 precision highp float; precision highp int;
 uniform vec2 uSize; uniform int uSS; uniform vec2 uOrigin; uniform vec3 uStrip;
-uniform vec4 uGlow; uniform vec2 uGlowShape; uniform vec4 uMoon; uniform vec2 uSun; uniform vec3 uGlowColour;
+uniform vec4 uGlow; uniform vec2 uGlowShape; uniform vec4 uMoon; uniform vec3 uSun; uniform vec3 uGlowColour;
 out vec4 outColor;
 ${frag}
 vec3 stripDir(float azDeg, float elDeg) {
@@ -85,11 +85,11 @@ vec3 painted(float az, float el, bool discs) {
     c += srgb(0xfde9c0) * .07 * exp(-max(0., r - 1.) * 1.3) * (1. - disc) * (uMoon.w > 0. ? .6 : 1.);
   }
   if (discs && uSun.y > 0.) {
-    vec2 s = vec2((az - uSun.x) * across, el - .8);
+    vec2 s = vec2((az - uSun.x) * across, el - uSun.z);
     float r = length(s) / uSun.y;
-    vec3 face = mix(srgb(0xfb8a2c), srgb(0xfde27a), smoothstep(.0, 1., s.y / uSun.y));
-    c = mix(c, face, smoothstep(1.03, .97, r) * mix(.3, 1., clear));
-    c += srgb(0xffa040) * .28 * exp(-max(0., r - 1.) * 2.2) * step(1., r);
+    vec3 face = mix(srgb(0xff6a2a), srgb(0xffea92), smoothstep(-.8, .8, s.y / uSun.y));
+    c = mix(c, face, smoothstep(1.03, .97, r) * mix(.85, 1., clear));
+    c += srgb(0xffb050) * .45 * exp(-max(0., r - 1.) * 2.6) * step(1., r);
   }
   return c;
 }
@@ -134,7 +134,7 @@ void main() {
     gl.uniform4f(U('uGlow'), gAz, gWide, gHigh, gStrong);
     gl.uniform3f(U('uGlowColour'), linear((hex >> 16) & 255), linear((hex >> 8) & 255), linear(hex & 255));
     gl.uniform4f(U('uMoon'), ...(strip.moon ?? [0, 0, 0, 0]));
-    gl.uniform2f(U('uSun'), ...(strip.sun ?? [0, 0]));
+    gl.uniform3f(U('uSun'), ...(strip.sun ?? [0, 0, 0]));
     const out = new OffscreenCanvas(width, height); const g = out.getContext('2d'); const img = g.createImageData(width, height);
     const buf = new Uint8Array(TILE * TILE * 4);
     for (let y = 0; y < height; y += TILE) for (let x = 0; x < width; x += TILE) {
