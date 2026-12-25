@@ -571,6 +571,7 @@ public enum EnamelShaders {
     float4x4 foamAndSplatOverflow;
     float4x4 rippleMatrix;
     float4x4 splatMatrixA;
+    float4x4 skyGlossMatrix;
 
     #pragma declaration
     float3 enamelSafeUnit(float3 v) {
@@ -755,6 +756,17 @@ public enum EnamelShaders {
     float rawPlaque = stageRead ? enamelStored(surf.r) : surf.r;
     float fluorideSeal = max(surf.g, globalFluorideGlow);
     float bVal = surf.b;
+    // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases.
+    // Four reads round a slowly wandering point make a soft liquid edge; which cells hurt is unchanged.
+    if (bChannelModeIdx >= 2 && !rim && stageRead) {
+        float2 cell = float2(0.25) / worldSize;
+        float2 wander = float2(enamelValueNoise(worldPos.xz * 1.3), enamelValueNoise(worldPos.xz * 1.3 + 17.0)) - 0.5;
+        float2 at = uv + wander * 2.0 * cell;
+        float2 off = cell * 0.375;
+        bVal = 0.25 * (surfaceMap.sample(surfSampler, at + off).b + surfaceMap.sample(surfSampler, at - off).b
+            + surfaceMap.sample(surfSampler, at + float2(off.x, -off.y)).b
+            + surfaceMap.sample(surfSampler, at - float2(off.x, -off.y)).b);
+    }
 
     const float4 splats[6] = {
         splatMatrixA[0], splatMatrixA[1], splatMatrixA[2], splatMatrixA[3],
@@ -815,7 +827,23 @@ public enum EnamelShaders {
     float filmOn = (!mouth && detailTier > 0 && stageFilm.get_width() > 1) ? plaqueMask : 0.0;
     float3 film = float3(0.502, 0.502, 0.28);
     if (filmOn > 0.0) {
-        film = stageFilm.sample(filmSampler, worldPos.xz * 0.4, gradient2d(dfdx(worldPos.xz) * 0.4, dfdy(worldPos.xz) * 0.4)).rgb;
+        // Medium bends the one read, so the swirls do not line up; ultra lays a turned, smaller second copy over
+        // it in patches. Web twin: stageSurface.ts.
+        float2 filmAt = worldPos.xz * 0.4;
+        float2 filmDx = dfdx(worldPos.xz) * 0.4;
+        float2 filmDy = dfdy(worldPos.xz) * 0.4;
+        if (detailTier == 1) {
+            filmAt += (float2(enamelValueNoise(worldPos.xz * 0.23), enamelValueNoise(worldPos.xz * 0.23 + 7.1)) - 0.5) * 0.7 * 0.4;
+        }
+        film = stageFilm.sample(filmSampler, filmAt, gradient2d(filmDx, filmDy)).rgb;
+        if (detailTier > 1) {
+            float2x2 turn = float2x2(float2(0.8, 0.6), float2(-0.6, 0.8));
+            float3 other = stageFilm.sample(filmSampler, turn * filmAt * 0.73,
+                                            gradient2d(turn * filmDx * 0.73, turn * filmDy * 0.73)).rgb;
+            float2 tilt = float2(other.r - 0.502, 0.502 - other.g) * turn;
+            other.rg = float2(0.502 + tilt.x, 0.502 - tilt.y);
+            film = mix(other, film, smoothstep(0.35, 0.65, enamelValueNoise(worldPos.xz * 0.23) + (film.b - other.b) * 0.3));
+        }
         n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);
         n2 = mix(n2, film.b, filmOn);
     }
@@ -826,6 +854,12 @@ public enum EnamelShaders {
     float hunterSchreger = sin(worldPos.y * 26.0 + enamelValueNoise(worldPos.xz * 1.6) * 2.1);
     float perikymataWave = 0.5 + 0.5 * sin(worldPos.y * 56.0 + enamelValueNoise(worldPos.xz * 2.3) * 3.2);
     float perikFade = smoothstep(0.10, 0.34, hFrac) * (1.0 - smoothstep(0.88, 1.0, hFrac));
+    // Stage: growth lines stay on the steep sides (on the curved tops they drew rings) and fade when they are
+    // finer than the pixels. Worked out here, outside any branch, so the derivatives are sound.
+    float steep = 1.0 - smoothstep(0.35, 0.75, abs(worldNormal.y));
+    float perikFine = steep * (1.0 - smoothstep(1.0, 2.6, fwidth(dot(worldPos, float3(0.35, 1.0, 0.22)) * 44.0)));
+    float bandFine = steep * (1.0 - smoothstep(1.0, 2.6, fwidth(worldPos.y * 56.0)));
+    if (!mouth) { perikFade *= bandFine; }
 
     float3 N = worldNormal;
     float3 ridgeNormalOffset = float3(0.0, cos(worldPos.y * 26.0) * 0.022 * perikFade * cleanFactor, 0.0);
@@ -866,6 +900,8 @@ public enum EnamelShaders {
     float3 cleanEnamel = enamelBaseColor * (0.34 + 0.56 * wrapDiff + fillDiff * 0.72);
     // The cleaned ground fills the screen: kept under white, so its shape still shows.
     if (!mouth && !rim) { cleanEnamel *= mix(float3(1.0), float3(0.80, 0.81, 0.83), smoothstep(0.45, 0.8, N.y)); }
+    // The floor (no tooth number) goes lower still, so the sky it mirrors has room to read as polish.
+    if (!mouth && !rim && toothId < -0.5 && detailTier > 0) { cleanEnamel *= float3(0.764, 0.741, 0.693); }
     if (mouth) { cleanEnamel = enamelBaseColor * float3(1.16, 1.11, 1.02) * (0.46 + 0.58 * wrapDiff + fillDiff * 0.80); }
     float cervical = 1.0 - smoothstep(0.04, 0.46, hFrac);
     float3 dentinWarm = mouth ? float3(1.0, 0.82, 0.58) : float3(0.94, 0.62, 0.30);
@@ -932,6 +968,15 @@ public enum EnamelShaders {
     // The folds catch the light, and their hollows sit darker.
     plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;
     if (filmOn > 0.0) { plaqueLit *= 0.95; }
+    // Polished enamel mirrors the city's evening sky. Its surface is very slightly wavy, so the glow lies on it in
+    // long soft streaks, which is what reads as polished. Web twin: stageSurface.ts.
+    if (!mouth && detailTier > 0 && plaqueMask < 0.97) {
+        float2 wave = float2(enamelValueNoise(worldPos.xz * 0.3), enamelValueNoise(worldPos.xz * 0.3 + 9.3)) - 0.5;
+        float3 mirrored = reflect(-V, enamelSafeUnit(N + float3(wave.x, 0.0, wave.y) * 0.4));
+        float streak = 1.0 - smoothstep(0.0, 0.26, abs(mirrored.y - 0.64));
+        cleanEnamel += mix(skyGlossMatrix[0].xyz, skyGlossMatrix[1].xyz, smoothstep(0.35, 0.9, mirrored.y))
+                     * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);
+    }
     float3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);
     // Contact shadow on clean enamel right beside a plaque edge, and a darker foot under thick biofilm.
     baseColor *= 1.0 - plaqueEdge * (0.26 * (1.0 - plaqueMask) + 0.12 * matureBiofilm);
@@ -939,6 +984,8 @@ public enum EnamelShaders {
     // Small wet glints on the crests of the folds.
     if (filmOn > 0.0) {
         baseColor += float3(1.0, 0.98, 0.85) * pow(max(dot(N, H2), 0.0), 40.0) * 0.25 * plaqueMask * smoothstep(0.35, 0.70, film.b);
+        // Pale plaque under the ship's lamp rolls off before white, so its crests keep their colour.
+        baseColor = mix(baseColor, min(baseColor, 1.0 + (baseColor - 1.0) * 0.35), plaqueMask);
     }
 
     // 4 B-Channel biophysical context tints
@@ -1003,12 +1050,11 @@ public enum EnamelShaders {
     float shimmerGate = ((globalSmoothnessOverride >= 0.0) ? smoothstep(0.84, 0.90, globalSmoothnessOverride) : 1.0) * (1.0 - plaqueMask);
     if (detailTier > 1 && shimmerGate > 0.01) {
         float perik = 0.5 + 0.5 * sin(dot(worldPos, float3(0.35, 1.0, 0.22)) * 44.0 + enamelValueNoise(worldPos.xz * 1.8) * 4.0);
-        float prism = enamelValueNoise(worldPos.xz * 31.0 + worldPos.y * 17.0);
         float glint = pow(max(dot(N, H1), 0.0), 20.0) + pow(max(dot(N, H2), 0.0), 26.0) * 0.5;
-        float sparkle = smoothstep(0.84 - audioHigh * 0.05, 0.97, prism)
-                      * (0.55 + 0.45 * sin(motionTime * 3.2 + prism * 23.0))
-                      * (1.0 + audioHigh * 1.15);
-        emissionGlow += float3(0.78, 0.93, 1.0) * shimmerGate * (perik * glint * (mouth ? 0.03 : 0.14) + sparkle * (0.10 + glint * 0.75));
+        // The stage's fine lines follow the same two rules as the growth lines. No glitter dots anywhere: on
+        // cleared enamel they read as grit, and down steep walls they smeared into white scratches.
+        if (!mouth) { perik *= perikFine; }
+        emissionGlow += float3(0.78, 0.93, 1.0) * shimmerGate * perik * glint * (mouth ? 0.03 : 0.14);
     }
 
     // Active Sonic Foam sparkling cyan-white bubble ring around probe + recent scrub foam trail
@@ -1655,8 +1701,30 @@ public enum EnamelShaders {
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(offFoam, offFoam, zero4, zero4)), forKey: "foamAndSplatOverflow")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(offRipple, offRipple, offRipple, offRipple)), forKey: "rippleMatrix")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "splatMatrixA")
+        setStageSky(material: mat, hostId: "toronto")
 
         return mat
+    }
+
+    /// The two colours of each city's evening sky that cleared enamel mirrors: the horizon's glow and the sky
+    /// above it, lifted from the city's painted sky. Web twin: `CITY_SKY` in stageSurface.ts.
+    static let citySkies: [String: (low: UInt32, high: UInt32)] = [
+        "toronto": (0xFFA65C, 0x6F8FD8),
+        "new_orleans": (0xFDBA74, 0xB06AE0),
+        "tokyo": (0xF472B6, 0x7C6CF0),
+        "accra": (0xFDC04A, 0xE0607A),
+        "orbit_aurora": (0x5EEAD4, 0x6F8FD8),
+    ]
+
+    static func setStageSky(material: SCNMaterial, hostId: String) {
+        let sky = citySkies[hostId] ?? (low: 0xFFA65C, high: 0x6F8FD8)
+        let zero = SIMD4<Float>(0, 0, 0, 0)
+        let matrix = RenderBridge.scnMat4(
+            SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
+            SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
+            zero, zero
+        )
+        material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")
     }
 
     public static func configureEnamelPalette(
@@ -1913,6 +1981,7 @@ public final class EnamelMaterialController {
         lastWorldAndTime = nil
 
         uploader.upload(rgbaBytes: rgbaBytes, width: gridWidth, height: gridHeight)
+        EnamelShaders.setStageSky(material: material, hostId: cartridge.hostId)
         material.setValue(
             NSValue(scnVector4: RenderBridge.scnVec4(worldWidth, worldDepth, 0, 0)),
             forKey: "worldSizeAndTime"
