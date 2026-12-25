@@ -282,7 +282,7 @@ describe('foam round the brush', () => {
     scrub(s, 5, (clumps) => {
       most = Math.max(most, clumps.length);
       for (const { p } of clumps) {
-        const up = (p.y - sampleTerrainHeight(cartridge, p.x, p.z)) * MPU;
+        const up = (p.y - s.city.drawnGround(p.x, p.z)) * MPU;
         expect(up).toBeGreaterThan(0);
         expect(up).toBeLessThan(0.15);
         const at = born.get(p);
@@ -306,6 +306,34 @@ describe('foam round the brush', () => {
     // The brush is lifted: no more foam, and what lies there goes.
     for (let t = 0; t < FOAM_CLUMP.lifeSec + 0.1; t += DT) s.next();
     expect(s.thrown().filter(({ is }) => is === CAB_SPARK.clump)).toHaveLength(0);
+    s.stage.dispose();
+  });
+
+  it('lies on the street as it is drawn: in the grooves between teeth and on the gum folds', async () => {
+    await load();
+    const s = ride();
+    // Along the groove of a molar, and up to the open seam between two zones.
+    for (const [x, z, facing] of [[53, 19, -Math.PI / 2], [20.6, 18, 0]]) {
+      let apart = 0;
+      let seen = 0;
+      for (let t = 0; t < 3; t += DT) {
+        s.session.probePos.x = x;
+        s.session.probePos.z = z;
+        s.session.probeFacingRad = facing;
+        s.next({ scrubHeld: true });
+        for (const { p, is } of s.thrown()) {
+          if (is !== CAB_SPARK.clump) continue;
+          seen++;
+          const street = s.city.drawnGround(p.x, p.z);
+          apart = Math.max(apart, Math.abs(street - sampleTerrainHeight(cartridge, p.x, p.z)));
+          expect(p.y - street, `${x}, ${z}`).toBeGreaterThan(0);
+          expect(p.y - street, `${x}, ${z}`).toBeLessThan(0.12 / MPU);
+        }
+      }
+      expect(seen).toBeGreaterThan(500);
+      // The game's own smooth height is another one there.
+      expect(apart).toBeGreaterThan(0.08);
+    }
     s.stage.dispose();
   });
 

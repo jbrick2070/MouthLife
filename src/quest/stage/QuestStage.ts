@@ -442,6 +442,8 @@ export class QuestStage {
     this.foamCursor = 0;
     this.mounted = city;
     this.closeUp.mount(vr, city.enamel.material.uniforms, city.session, this.ground, this.lastMetresPerUnit);
+    // What lies or lands on the street goes by the street as it is drawn (its grooves, the gum's folds).
+    this.closeUp.sparks.mount(city.drawnGround);
     this.surgeWave.mount(this.ground, playableBounds(vr));
     // The mounds shade with this enamel's own palette, light, depth cue and dye (and forget the last city's).
     this.mounds.mount(city.enamel.material.uniforms);
