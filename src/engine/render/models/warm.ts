@@ -54,7 +54,7 @@ export async function warmObject(
 }
 
 /** Says whether the graphics have been lost since it was made, even if they are back: three.js then starts all its notes afresh. */
-function graphicsWatch(renderer: THREE.WebGLRenderer): () => boolean {
+export function graphicsWatch(renderer: THREE.WebGLRenderer): () => boolean {
   const notes = renderer.properties;
   return () => renderer.getContext().isContextLost() || renderer.properties !== notes;
 }

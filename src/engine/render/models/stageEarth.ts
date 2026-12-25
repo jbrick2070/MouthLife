@@ -10,7 +10,7 @@ import type { WorldCartridge } from '../../types';
 import type { SkylineProgressSource } from '../CitySkylineBackdrop';
 import { NO_SUN_SHADOW } from '../SunShadowPass';
 import { FINALE_EARTH, finaleEarthGeometry } from './finaleEarth';
-import { AT_THE_BACK, BACKDROP_ORDER, districtLight, districtsAcross } from './stageSky';
+import { AT_THE_BACK, BACKDROP_ORDER, districtLight, districtsAcross, FADES_IN } from './stageSky';
 
 /**
  * Far below and a little behind the board: from the stage's camera its edge lies about a fifth of the way down
@@ -59,6 +59,7 @@ const AIR = /* glsl */ `
 const GROUND_FRAG = /* glsl */ `
   uniform sampler2D uPicture;
   uniform float uLevel;
+  uniform float uFade;
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying vec2 vUv;
@@ -73,7 +74,7 @@ const GROUND_FRAG = /* glsl */ `
     float lit = districtLight(vWorld.x);
     vec3 col = tex * (0.6 + 0.45 * lit) + tex * towns * (0.35 + 1.85 * lit);
     col = mix(col, airColour(sunAt(-v)) * (0.3 + 0.3 * uLevel), pow(edge, 5.0) * 0.8);
-    gl_FragColor = vec4(col, 1.0);
+    gl_FragColor = vec4(col, uFade);
     #include <colorspace_fragment>
   }
 `;
@@ -81,6 +82,7 @@ const GROUND_FRAG = /* glsl */ `
 /** The thin line of air above the edge: how near each line of sight comes to the ground. */
 const AIR_FRAG = /* glsl */ `
   uniform float uLevel;
+  uniform float uFade;
   varying vec3 vWorld;
   ${AIR}
   void main() {
@@ -91,7 +93,8 @@ const AIR_FRAG = /* glsl */ `
     // only above the edge: the ground writes no depth here, so the shell's far side would veil it all
     float above = smoothstep(-0.06, 0.0, height);
     float glow = above * (exp(-max(0.0, height) * mix(9.0, 6.0, sun)) * (1.0 - smoothstep(0.6, 1.0, height)));
-    gl_FragColor = vec4(airColour(sun) * glow * (0.5 + 0.35 * uLevel), 1.0);
+    // faded by its alpha, which the adding goes by: at 1 the whole shell would be solid black over an unseen ground
+    gl_FragColor = vec4(airColour(sun) * glow * (0.5 + 0.35 * uLevel), uFade);
     #include <colorspace_fragment>
   }
 `;
@@ -105,8 +108,11 @@ export class StageEarth {
   private readonly order: number[];
   private readonly townLevels = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly disposables: Array<{ dispose(): void }> = [];
+  private readonly shown: { value: number };
 
-  constructor({ districts }: WorldCartridge, picture: THREE.Texture) {
+  /** `late`: it comes after the stage is up, so it starts unseen and `fade` brings it in. */
+  constructor({ districts }: WorldCartridge, picture: THREE.Texture, late = false) {
+    this.shown = { value: late ? 0 : 1 };
     const { order, edges } = districtsAcross(districts);
     this.order = order;
     this.towns = districts.map(() => 0);
@@ -117,13 +123,14 @@ export class StageEarth {
     const add = (lift: number, fragmentShader: string, air: boolean): void => {
       const geometry = finaleEarthGeometry(lift, STAGE_EARTH_CENTER);
       const material = new THREE.ShaderMaterial({
-        uniforms: { uPicture: { value: picture }, uLevel: this.level, uLevels: this.townLevels, uEdges: { value: edges } },
+        uniforms: { uPicture: { value: picture }, uFade: this.shown, uLevel: this.level, uLevels: this.townLevels, uEdges: { value: edges } },
         vertexShader: vert(air ? '' : AT_THE_BACK),
         fragmentShader,
         side: air ? THREE.BackSide : THREE.FrontSide,
         transparent: air,
         depthWrite: false,
         blending: air ? THREE.AdditiveBlending : THREE.NormalBlending,
+        ...(late && !air ? FADES_IN : null),
       });
       const mesh = new THREE.Mesh(geometry, material);
       // The ground over the painted sky; the air is in the see-through pass, before anything else there.
@@ -134,6 +141,11 @@ export class StageEarth {
     };
     add(0, GROUND_FRAG, false);
     add(FINALE_EARTH.air, AIR_FRAG, true);
+  }
+
+  /** How much of it shows, 0 to 1: for one that came late. */
+  fade(share: number): void {
+    this.shown.value = share;
   }
 
   /** The towns along a district come on with its steps, as fast as its windows; the air brightens with the whole stage. */

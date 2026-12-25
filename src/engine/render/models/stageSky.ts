@@ -114,6 +114,19 @@ export const districtLight = (blend: number): string => /* glsl */ `
   }
 `;
 
+/**
+ * How a backdrop that comes late is laid over what is there, by its own alpha. Still in the opaque pass, so the
+ * order among the backdrops stands (`transparent` would move it behind the Earth's turn). Its own program: build
+ * it this way before it is readied, and leave it so.
+ */
+export const FADES_IN = {
+  blending: THREE.CustomBlending,
+  blendSrc: THREE.SrcAlphaFactor,
+  blendDst: THREE.OneMinusSrcAlphaFactor,
+  blendSrcAlpha: THREE.OneFactor,
+  blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+} as const;
+
 const VERT = /* glsl */ `
   attribute vec2 aSpot;
   varying vec2 vSpot;
@@ -128,6 +141,7 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform sampler2D uSky;
   uniform float uMiddle;
+  uniform float uFade;
   varying vec2 vSpot;
   ${districtLight(STAGE_SKY.blend)}
   void main() {
@@ -139,7 +153,7 @@ const FRAG = /* glsl */ `
     float level = districtLight(vSpot.x);
     // above the strip (a tall upright screen) the sky goes on into night
     float night = 1.0 - 0.6 * smoothstep(${f(STAGE_SKY.top - 0.5)}, ${f(STAGE_SKY.top + 5)}, vSpot.y);
-    gl_FragColor = vec4(texture2D(uSky, vec2(u, v)).rgb * level * night, 1.0);
+    gl_FragColor = vec4(texture2D(uSky, vec2(u, v)).rgb * level * night, uFade);
     #include <colorspace_fragment>
     // half a level of noise, so the dimmed dark parts show no steps
     gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
@@ -156,7 +170,9 @@ export class StageSky {
   constructor(
     cartridge: WorldCartridge,
     shift: readonly [number, number, number],
-    private readonly picture: THREE.Texture
+    private readonly picture: THREE.Texture,
+    /** It comes after the stage is up: it starts unseen and `fade` brings it in. */
+    late = false
   ) {
     picture.wrapS = THREE.MirroredRepeatWrapping;
     picture.wrapT = THREE.ClampToEdgeWrapping;
@@ -187,11 +203,13 @@ export class StageSky {
         uLevels: { value: new THREE.Vector4() },
         uEdges: { value: edges },
         uMiddle: { value: worldWidth / 2 },
+        uFade: { value: late ? 0 : 1 },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
       side: THREE.DoubleSide,
       depthWrite: false,
+      ...(late ? FADES_IN : null),
     });
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = 'PaintedSky';
@@ -205,6 +223,11 @@ export class StageSky {
     for (let i = 0; i < 4; i++) {
       uniform.setComponent(i, stageSkyGain(this.levels[this.order[Math.min(i, this.order.length - 1)]]));
     }
+  }
+
+  /** How much of it shows, 0 to 1: for one that came late. */
+  fade(share: number): void {
+    this.mesh.material.uniforms.uFade.value = share;
   }
 
   /** Eases each district's part toward what its cleaning says, as the drawing's skies do. */

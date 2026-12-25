@@ -1,19 +1,19 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SKYLINE_PLACE, skylinePieceSpanY, skylineStepLevel } from '../src/config/citySkylineGeometry';
 import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, prefetchCityKit, releaseCityKit, type CityKit } from '../src/engine/render/models/cityKits';
 import { CITY_SKYLINE_MODELS, skylineModelPlan, stageGroundingDrop } from '../src/engine/render/models/citySkylineModels';
-import { CityStageSkyline, DISTANT_ROW, makesWayForEarth, makesWayForSky, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
+import { CityStageSkyline, DISTANT_ROW, LATE_FADE_SEC, makesWayForEarth, makesWayForSky, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import { OPTIONAL_PICTURE_MS } from '../src/engine/render/models/modelFetch';
 import { STAGE_EARTH_CENTER, STAGE_TOWN_BLEND, stageTownLevel } from '../src/engine/render/models/stageEarth';
 import { loadCreditsCity } from '../src/engine/render/models/finaleDriftArt';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
-import { AT_THE_BACK, BACKDROP_ORDER, DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
+import { AT_THE_BACK, BACKDROP_ORDER, FADES_IN, DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -426,11 +426,9 @@ describe('the painted evening behind the stage', () => {
     expect(sky.standing).toBe(false);
   });
 
-  it('a sky that gets no answer does not hold the city back, and is freed if it comes at last', async () => {
-    const { picture, freed } = painted();
+  it('a sky that gets no answer does not hold the city back', async () => {
     const { hands, finishLoads } = slowHands();
-    let arrive = (): void => undefined;
-    hands.loadSky = () => new Promise((resolve) => (arrive = () => resolve(picture)));
+    hands.loadSky = () => new Promise(() => undefined);
     hands.loadEarth = () => new Promise(() => undefined);
     const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_5, 'medium', hands);
     finishLoads();
@@ -439,9 +437,6 @@ describe('the painted evening behind the stage', () => {
     expect(sky.standing).toBe(true);
     expect(sky.group.getObjectByName('CityModels')).toBeDefined();
     expect(sky.group.getObjectByName('PaintedSky')).toBeUndefined();
-    arrive();
-    await settle(() => freed() > 0);
-    expect(freed()).toBe(1);
     sky.dispose();
   }, 10_000);
 
@@ -864,5 +859,222 @@ describe('the city files', () => {
     expect(asked.filter((u) => u.includes('toronto'))).toHaveLength(2);
     expect(closed).toEqual([]);
     expect(await loadCityKit('toronto')).toBe(toronto);
+  });
+});
+
+describe('a sky or Earth that comes after the city went up without it', () => {
+  const STATION = PLAYABLE_CARTRIDGES.world_5;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  const picture = () => {
+    const texture = new THREE.Texture();
+    let freed = 0;
+    texture.addEventListener('dispose', () => freed++);
+    return { texture, freed: () => freed };
+  };
+  /** A picture that comes when the test says. */
+  const held = () => {
+    const made = picture();
+    let arrive!: () => void;
+    const coming = new Promise<THREE.Texture>((resolve) => (arrive = () => resolve(made.texture)));
+    return { ...made, coming, arrive };
+  };
+  const stageHands = (over: Partial<CityStageHands> = {}) => {
+    const readied: string[] = [];
+    const hands: CityStageHands = {
+      loadKit: (city) => Promise.resolve(kitOf(city)),
+      loadProps: () => Promise.resolve(lampFiles()),
+      nextFrame: () => Promise.resolve(),
+      ready: (object) => (readied.push(object.name), Promise.resolve()),
+      ...over,
+    };
+    return { hands, readied };
+  };
+  /** A stage that has gone up without the pictures that are still on their way. */
+  const up = async (cartridge: typeof TORONTO, hands: CityStageHands, tier: 'medium' | 'ultra' = 'medium') => {
+    const sky = new CityStageSkyline(cartridge, tier, hands);
+    await wait(OPTIONAL_PICTURE_MS + 1000);
+    return sky;
+  };
+  const play = (sky: CityStageSkyline, seconds: number, reducedMotion = false) => {
+    for (let i = 0; i < Math.round(seconds * 60); i++) sky.update(1 / 60, i / 60, progress(0), reducedMotion);
+  };
+  const part = (sky: CityStageSkyline, name: string) => sky.group.getObjectByName(name);
+  const shown = (mesh: THREE.Object3D): number => ((mesh as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.uFade.value as number;
+  /** Everything about the drawing that reaches the screen. */
+  const drawing = (sky: CityStageSkyline) => {
+    sky.update(0, 10, progress(0), false); // the moving pieces at one same moment
+    return sky.drawing.group.children.map((node) => {
+      const mesh = node as THREE.Mesh;
+      // a moving piece that has gone stops where it was, which is nowhere to be seen
+      if (!mesh.isMesh) return node.visible ? { at: node.position.toArray() } : 'gone';
+      if (!mesh.visible) return 'gone';
+      return { count: mesh.geometry.drawRange.count, at: Array.from(mesh.geometry.getAttribute('position').array) };
+    });
+  };
+
+  it('a sky after 3 s rises over the drawn one on the same stage, and then the drawn pieces are gone, once', async () => {
+    for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
+      const late = held();
+      const { hands, readied } = stageHands({ loadSky: () => late.coming });
+      const sky = await up(cartridge, hands);
+      expect(sky.standing, cartridge.hostId).toBe(true);
+      play(sky, 0.5);
+      const before = drawing(sky);
+      const makeRoom = vi.spyOn(sky.drawing, 'makeRoom');
+
+      late.arrive();
+      await wait(10);
+      expect(readied, 'readied on its own, before it is added').toEqual(['', 'PaintedSky']);
+      const mesh = part(sky, 'PaintedSky')!;
+      expect(mesh).toBeDefined();
+      expect(shown(mesh)).toBe(0);
+      expect((mesh as THREE.Mesh).material).toMatchObject({ ...FADES_IN, transparent: false, depthWrite: false });
+      // The drawn pieces stand in one copy that hides nothing of what rises behind it.
+      const leaving = part(sky, 'LeavingDrawing') as THREE.Mesh;
+      expect(leaving, cartridge.hostId).toBeDefined();
+      expect((leaving.material as THREE.MeshBasicMaterial).depthWrite).toBe(false);
+      expect(leaving.geometry.getAttribute('position').count).toBeGreaterThan(0);
+
+      const steps: number[] = [];
+      for (let i = 0; i < 90; i++) {
+        sky.update(1 / 60, i / 60, progress(0), false);
+        steps.push(shown(mesh));
+      }
+      expect(steps[0]).toBeGreaterThanOrEqual(0);
+      expect(steps.every((v, i) => v <= 1 && v >= (steps[i - 1] ?? 0))).toBe(true);
+      expect(steps.findIndex((v) => v === 1)).toBeGreaterThanOrEqual(Math.floor(LATE_FADE_SEC * 60) - 1);
+      expect(steps.at(-1)).toBe(1);
+      expect(part(sky, 'LeavingDrawing')).toBeUndefined();
+      expect(makeRoom.mock.calls).toEqual([[false, false, true, false]]);
+
+      // As a stage whose sky was there from the start has it.
+      const first = await up(cartridge, stageHands({ loadSky: () => Promise.resolve(picture().texture) }).hands);
+      play(first, 0.5);
+      expect(drawing(sky), cartridge.hostId).toEqual(drawing(first));
+      expect(drawing(sky)).not.toEqual(before);
+      expect(late.freed()).toBe(0);
+      sky.dispose();
+      first.dispose();
+      expect(late.freed()).toBe(1);
+      makeRoom.mockRestore();
+    }
+  });
+
+  it('under Reduce Motion it is there at the next frame', async () => {
+    const late = held();
+    const sky = await up(TORONTO, stageHands({ loadSky: () => late.coming }).hands);
+    late.arrive();
+    await wait(10);
+    sky.update(1 / 60, 0, progress(0), true);
+    expect(shown(part(sky, 'PaintedSky')!)).toBe(1);
+    expect(part(sky, 'LeavingDrawing')).toBeUndefined();
+    sky.dispose();
+  });
+
+  it('the Earth that comes late rises under the station, before or after its sky', async () => {
+    const whole = await up(STATION, stageHands({ loadSky: () => Promise.resolve(picture().texture), loadEarth: () => Promise.resolve(picture().texture) }).hands);
+    play(whole, 2);
+    for (const first of ['sky', 'earth'] as const) {
+      for (const gapMs of [10, 2000]) {
+        const paint = held();
+        const earth = held();
+        const sky = await up(STATION, stageHands({ loadSky: () => paint.coming, loadEarth: () => earth.coming }).hands);
+        const [one, two] = first === 'sky' ? [paint, earth] : [earth, paint];
+        one.arrive();
+        await wait(gapMs);
+        play(sky, 0.5); // the second may land while the first is still rising
+        two.arrive();
+        await wait(10);
+        play(sky, 2);
+        const ground = part(sky, 'StageEarth')!;
+        expect(ground, first).toBeDefined();
+        for (const mesh of ground.children) expect(shown(mesh)).toBe(1);
+        expect(shown(part(sky, 'PaintedSky')!)).toBe(1);
+        expect(part(sky, 'LeavingDrawing')).toBeUndefined();
+        expect(drawing(sky), first).toEqual(drawing(whole));
+        sky.dispose();
+        expect(earth.freed(), "the ending's picture").toBe(0);
+        expect(paint.freed()).toBe(1);
+      }
+    }
+    whole.dispose();
+  });
+
+  it('the Earth stays away where the models do not stand', async () => {
+    const earth = held();
+    const { hands, readied } = stageHands({ loadKit: () => Promise.resolve(null), loadEarth: () => earth.coming });
+    const sky = await up(STATION, hands);
+    earth.arrive();
+    await wait(10);
+    expect(part(sky, 'StageEarth')).toBeUndefined();
+    expect(readied).toHaveLength(1);
+    sky.dispose();
+    expect(earth.freed()).toBe(0);
+  });
+
+  /** A late sky on a stage something happens to before it can be put up: freed once, and nowhere to be seen. */
+  const turnedAway = async (
+    happens: (sky: CityStageSkyline, lose: () => void) => void,
+    when: 'before it comes' | 'while it is readied',
+    over: Partial<CityStageHands> = {}
+  ) => {
+    const late = held();
+    let lost = false;
+    let asked = 0;
+    let done!: () => void;
+    const { hands } = stageHands({
+      // only the first asking brings the picture
+      loadSky: () => (asked++ === 0 ? late.coming : new Promise(() => undefined)),
+      lossWatch: () => () => lost,
+      ...over,
+    });
+    const ready = hands.ready;
+    hands.ready = (object, wanted) =>
+      object.name === 'PaintedSky' && when === 'while it is readied' ? new Promise<void>((resolve) => (done = resolve)) : ready(object, wanted);
+    const sky = await up(TORONTO, hands);
+    const group = sky.group;
+    if (when === 'before it comes') happens(sky, () => (lost = true));
+    late.arrive();
+    await wait(10);
+    if (when === 'while it is readied') {
+      expect(late.freed()).toBe(0);
+      happens(sky, () => (lost = true));
+      done();
+    }
+    await wait(OPTIONAL_PICTURE_MS + 1000);
+    expect(group.getObjectByName('PaintedSky'), when).toBeUndefined();
+    expect(group.getObjectByName('LeavingDrawing'), when).toBeUndefined();
+    expect(late.freed(), when).toBe(1);
+    sky.dispose();
+    expect(late.freed(), when).toBe(1);
+  };
+
+  for (const when of ['before it comes', 'while it is readied'] as const) {
+    it(`a stage left ${when} frees it`, () => turnedAway((sky) => sky.dispose(), when));
+    it(`a fall to the low tier ${when} frees it, the models standing`, () => turnedAway((sky) => sky.setTier('low'), when));
+    it(`a newer attempt ${when} frees it`, () =>
+      // nothing stood the first time, so a change of quality asks for everything again
+      turnedAway((sky) => sky.setTier('ultra'), when, { loadKit: () => Promise.resolve(null), loadProps: () => Promise.resolve(null) }));
+    it(`graphics lost ${when} frees it`, () => turnedAway((_sky, lose) => lose(), when));
+  }
+
+  it('a stage left while it rises frees it once, with the copy of the drawing', async () => {
+    const late = held();
+    const sky = await up(TORONTO, stageHands({ loadSky: () => late.coming }).hands);
+    late.arrive();
+    await wait(10);
+    play(sky, 0.3);
+    const leaving = part(sky, 'LeavingDrawing') as THREE.Mesh;
+    let freed = 0;
+    leaving.geometry.addEventListener('dispose', () => freed++);
+    sky.dispose();
+    expect([late.freed(), freed]).toEqual([1, 1]);
   });
 });

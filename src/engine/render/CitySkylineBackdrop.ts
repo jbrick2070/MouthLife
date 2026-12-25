@@ -78,6 +78,8 @@ interface MovingGroup {
   replaced: boolean;
   underSky: boolean;
   lowered: number;
+  /** The paint layer it was drawn in. */
+  order: number;
 }
 
 type ToWorld = (x: number, y: number, order: number) => [number, number, number];
@@ -159,8 +161,8 @@ export class CitySkylineBackdrop {
   private readonly still: Array<{ mesh: THREE.Mesh; kept: number; withProps: number }> = [];
   /** The sky's band meshes, and the corners of what a painted sky or the real Earth replaces. */
   private readonly skyMeshes: THREE.Mesh[] = [];
-  private readonly under: Array<{ bucket: Bucket; by: 'sky' | 'earth'; from: number; to: number }> = [];
-  private readonly underIn: Array<{ mesh: THREE.Mesh; by: 'sky' | 'earth'; from: number; to: number }> = [];
+  private readonly under: Array<{ bucket: Bucket; by: 'sky' | 'earth'; from: number; to: number; order: number }> = [];
+  private readonly underIn: Array<{ mesh: THREE.Mesh; by: 'sky' | 'earth'; from: number; to: number; order: number }> = [];
   /** The corners that come down to the painted water, until they have. */
   private readonly lowered: Array<{ bucket: Bucket; down: number; from: number; to: number }> = [];
   private loweredIn: Array<{ mesh: THREE.Mesh; down: number; from: number; to: number }> = [];
@@ -210,7 +212,7 @@ export class CitySkylineBackdrop {
         const from = bucket.positions.length / 3;
         addPiece(bucket, drawn, panorama, null);
         const by = room?.underSky?.(piece) ? 'sky' : room?.underEarth?.(piece) ? 'earth' : null;
-        if (by) this.under.push({ bucket, by, from, to: bucket.positions.length / 3 });
+        if (by) this.under.push({ bucket, by, from, to: bucket.positions.length / 3, order: drawn.order });
         const down = room?.lowered?.(piece) ?? 0;
         if (down) this.lowered.push({ bucket, down, from, to: bucket.positions.length / 3 });
       };
@@ -257,7 +259,7 @@ export class CitySkylineBackdrop {
       this.group.add(node);
       this.moving.push({
         motion, node, rest: rests[i], district, ownLight, replaced: room?.replaces(members[0]) ?? false, underSky: room?.underSky?.(members[0]) ?? false,
-        lowered: room?.lowered?.(members[0]) ?? 0,
+        lowered: room?.lowered?.(members[0]) ?? 0, order: members[0].order,
       });
     });
   }
@@ -349,6 +351,63 @@ export class CitySkylineBackdrop {
       else if (models) m.rest.set(m.rest.x + room.shift[0], m.rest.y + room.shift[1], m.rest.z + room.shift[2]);
       return !goes;
     });
+  }
+
+  /**
+   * For a painted sky or the real Earth that comes after the stage is up: the pieces `makeRoom` is about to take
+   * away for it, drawn once more as they are lit now, in one mesh that writes no depth. So the newcomer, which
+   * lies at the farthest depth, can rise over them. Take it just before `makeRoom`; dispose it once the newcomer
+   * is fully there. A moving piece holds still in it for that moment.
+   */
+  leaving(sky: boolean, earth: boolean): { dispose(): void } {
+    const parts: Array<{ mesh: THREE.Mesh; from: number; to: number; order: number; node: THREE.Object3D | null }> = [];
+    const whole = (mesh: THREE.Mesh, order: number, node: THREE.Object3D | null): void => {
+      parts.push({ mesh, from: 0, to: mesh.geometry.getAttribute('position').count, order, node });
+    };
+    if (sky) for (const mesh of this.skyMeshes) if (mesh.visible) whole(mesh, 0, null);
+    for (const { mesh, by, from, to, order } of this.underIn) {
+      if ((by === 'sky' ? sky : earth) && mesh.visible && !(sky && this.skyMeshes.includes(mesh))) parts.push({ mesh, from, to, order, node: null });
+    }
+    if (sky) {
+      for (const m of this.moving) {
+        if (!m.underSky || !m.node.visible) continue;
+        m.node.updateMatrix();
+        for (const child of m.node.children) whole(child as THREE.Mesh, m.order, m.node);
+      }
+    }
+    parts.sort((a, b) => a.order - b.order); // painted in the drawing's order: it has no depth of its own to sort by
+
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const at = new THREE.Vector3();
+    for (const { mesh, from, to, node } of parts) {
+      const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const paint = mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+      const light = (mesh.material as THREE.MeshBasicMaterial).color;
+      const end = Math.min(to, mesh.geometry.drawRange.count);
+      for (let i = from; i < end; i++) {
+        at.fromBufferAttribute(position, i);
+        if (node) at.applyMatrix4(node.matrix);
+        positions.push(at.x, at.y, at.z);
+        colors.push(paint.getX(i) * light.r, paint.getY(i) * light.g, paint.getZ(i) * light.b);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, toneMapped: false, depthWrite: false });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = 'LeavingDrawing';
+    mesh.renderOrder = -1; // before the pieces that stay, which then lie over it
+    mesh.frustumCulled = false;
+    if (positions.length > 0) this.group.add(mesh);
+    return {
+      dispose: () => {
+        mesh.removeFromParent();
+        geometry.dispose();
+        material.dispose();
+      },
+    };
   }
 
   /** Eases every dial toward where its district's progress puts it, and moves the groups that move. */
