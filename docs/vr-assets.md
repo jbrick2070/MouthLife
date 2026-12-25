@@ -1,7 +1,7 @@
 # MouthLife VR: every 3D model and picture, where it came from and its licence
 
 One list for the whole VR edition (`src/quest/`). The street props' longer history is in
-[`src/quest/assets/props/LICENSES.md`](../src/quest/assets/props/LICENSES.md).
+[`licenses/quest-props.md`](licenses/quest-props.md).
 
 **In short:** everything here is original to MouthLife. Nothing needs attribution, nothing is limited to
 some countries, and nothing calls a paid service while the game runs: the paid tools were used once, on
@@ -10,7 +10,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 | What | Made with | Licence and terms |
 |---|---|---|
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
-| Street props (`props/`) | See its own `LICENSES.md` | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
+| Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
 | Crystals, water, sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
@@ -185,7 +185,7 @@ Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centr
 | `vr_home_rescue.webp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | — | 68,746 | `1da56670cd5899cbf15ea63120d6da2ea2ebcae6bb01ce39add04e5e8c030917` |
 
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
-`tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in the props' `LICENSES.md`.
+`tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in `licenses/quest-props.md`.
 
 ### Step 8 2D Web True-Up (`src/assets/models/props/`, flat web only — NOT in `allowedFiles.mjs`)
 

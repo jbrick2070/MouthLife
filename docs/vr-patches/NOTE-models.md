@@ -19,7 +19,7 @@ Copy from there. Never move or edit anything in that worktree.
 - **Reading them.** Your `decodeProp` reads all four. `loadPropAssets` does not: it caps a prop at 5,000 triangles and expects one picture, so give them their own loader. `_normal.webp` is a tangent-space normal map: linear, unflipped, with mipmaps.
 - **How the flat game draws them** (same worktree): src/engine/render/models/spriteLook.ts, and `placeRollingGerm` in src/engine/render/EntityBatchRenderer.ts. Two parts do not carry over: `groundUnder` is not on your branch, and its "face the camera" rule assumes a fixed camera.
 - **Pictures** (same worktree): docs/models-captures/s7-ipad-germ-old-new.jpg and s7-ipad-crystal-colony-old-new.jpg.
-- **Licences and Meshy task numbers** (same worktree): native-apple/MouthLifeApp/AppleModels/LICENSES.md. Its checksums are for the .usdz files. Carry the rows into docs/vr-assets.md.
+- **Licences and Meshy task numbers** (same worktree): docs/licenses/apple-models.md. Its checksums are for the .usdz files. Carry the rows into docs/vr-assets.md.
 - **Full-size originals:** iDream, C:\tmp\mouthlife-3d\meshy-raw-2026-12-17\, folders germ, sugar, colony and hydra1, each with SHA256SUMS.txt. Copy only; never change or delete there.
 - **City buildings, trees and boats:** the ones already in src/quest/assets/ride/ are the newest.
 

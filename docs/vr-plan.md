@@ -422,7 +422,7 @@ stopping at level end and on pause, and translation coverage (6).
 
 **Assets.** New models are glTF 2.0, with sources in `assets-src/vr/models/` and a row each in
 `docs/vr-assets.md` for origin and licence. The ten existing props keep their compact format and their
-record in `src/quest/assets/props/LICENSES.md`, which the new log will link to.
+record in `docs/licenses/quest-props.md`, which the new log will link to.
 
 ## 8. Risks
 

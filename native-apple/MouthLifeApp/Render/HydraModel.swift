@@ -2,7 +2,7 @@ import Foundation
 import SceneKit
 
 /// HYDRA-1 as a 3D model (docs/apple-models-plan.md): a Meshy model, cut to 16,000 triangles in
-/// Blender (see AppleModels/LICENSES.md), takes the place of the ship's built-up hull, pods, spools, brush and rings. The parts that
+/// Blender (see docs/licenses/apple-models.md), takes the place of the ship's built-up hull, pods, spools, brush and rings. The parts that
 /// show game state stay as they were: the Surge Core's pulse, the sweep fan and the floss beam.
 /// Without the file, or in a test build with `--hydra=old`, the ship is built the old way.
 enum HydraModel {

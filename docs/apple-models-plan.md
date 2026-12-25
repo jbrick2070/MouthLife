@@ -382,7 +382,7 @@ before it replaces anything. A model that does not clearly win is not used.
 
 ### Built 2026-12-17, after S1
 
-- **HYDRA-1:** a new Meshy model, `AppleModels/hydra1.usdz`: floss pick and purple rinse tank, 16,000 triangles with colour and normal maps (2048) baked from Meshy's raw model, glossy paint with a cyan rim. Paint job 46 of 50 tried (owner's pick): navy top, teal body, azure side flash, orange pinstripe. The soft ground shadow shows on the stage only. Three Meshy runs (v1 to v3) cost 90 credits, the most that was approved. Licence and originals: `AppleModels/LICENSES.md`. Old ship for comparison: `--hydra=old`.
+- **HYDRA-1:** a new Meshy model, `AppleModels/hydra1.usdz`: floss pick and purple rinse tank, 16,000 triangles with colour and normal maps (2048) baked from Meshy's raw model, glossy paint with a cyan rim. Paint job 46 of 50 tried (owner's pick): navy top, teal body, azure side flash, orange pinstripe. The soft ground shadow shows on the stage only. Three Meshy runs (v1 to v3) cost 90 credits, the most that was approved. Licence and originals: `docs/licenses/apple-models.md`. Old ship for comparison: `--hydra=old`.
 - **Gum behind the teeth:** made from each city's own gum colour, coral by the teeth deepening to berry at the back, with blotches and a wet sheen, kept clear of the far haze. Old look: `--gum=old`.
 - **Cleared enamel:** solid pearl white instead of icy see-through glass. Old look: `--enamel=old`.
 - **Gold seal:** sweeps and flares four times (about 5 s), then holds. Reduce Motion skips the flashing. Test: `--sealed=<district>`.

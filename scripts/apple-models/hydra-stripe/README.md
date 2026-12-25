@@ -17,4 +17,4 @@ python3 usdzpack.py hydra1.usdz hydra1.usdc=src/hydra1.usdc textures/hydra1_norm
 
 `paint.py` must start from the colour map before this change (the one in commit `b2ec38d`), or the
 stripe widens twice. `usdzpack.py` writes the entries stored and 64-byte aligned, as USDZ needs. Then update
-the checksum in `AppleModels/LICENSES.md`.
+the checksum in `docs/licenses/apple-models.md`.

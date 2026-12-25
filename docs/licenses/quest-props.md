@@ -1,6 +1,6 @@
 # MouthLife Quest street props: provenance and licences
 
-The files in this folder are **generated geometry and colours** (positions, normals, vertex colours,
+The files in `src/quest/assets/props/` are **generated geometry and colours** (positions, normals, vertex colours,
 optional UVs, an optional banner mask and triangle indices) in MouthLife's own compact format (`MLP1`,
 see `scripts/quest/convertProps.mjs`), plus a generated base-colour picture (`.webp`) for each textured
 prop. They contain no model weights and no third-party artwork. The sugar cubes and the wrapped sweet were converted from game-ready GLBs made on the project's own PC with ComfyUI: a
