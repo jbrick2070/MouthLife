@@ -289,6 +289,39 @@ private func meshGeometry(_ m: Finale3D.MeshData) -> SCNGeometry? {
     )
 }
 
+/// A six-sided tube through `points`; the texture coordinate's x runs 0 to 1 along it.
+private func tubeGeometry(_ points: [SIMD3<Double>], radius: Double) -> SCNGeometry {
+    var positions: [SCNVector3] = []
+    var normals: [SCNVector3] = []
+    var along: [CGPoint] = []
+    var indices: [UInt16] = []
+    let sides = 6
+    for (i, p) in points.enumerated() {
+        let tangent = simd_normalize(points[min(points.count - 1, i + 1)] - points[max(0, i - 1)])
+        let across = simd_normalize(simd_cross(tangent, SIMD3<Double>(0, 0, 1)))
+        let out = simd_cross(across, tangent)
+        for k in 0..<sides {
+            let a = Double(k) / Double(sides) * 2 * Double.pi
+            let n = across * cos(a) + out * sin(a)
+            let v = p + n * radius
+            positions.append(SCNVector3(Float(v.x), Float(v.y), Float(v.z)))
+            normals.append(SCNVector3(Float(n.x), Float(n.y), Float(n.z)))
+            along.append(CGPoint(x: Double(i) / Double(points.count - 1), y: Double(k) / Double(sides)))
+        }
+    }
+    for i in 0..<(points.count - 1) {
+        for k in 0..<sides {
+            let a = UInt16(i * sides + k), b = UInt16(i * sides + (k + 1) % sides)
+            let c = a + UInt16(sides), d = b + UInt16(sides)
+            indices += [a, b, c, b, d, c]
+        }
+    }
+    return SCNGeometry(
+        sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals), SCNGeometrySource(textureCoordinates: along)],
+        elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+    )
+}
+
 /// Edges used by only one triangle of a piece: its outline, which gets a side wall.
 /// A city's emblem as evenly spaced points along its outline, scaled to fit -1...1 (for the
 /// fireworks that bloom into the emblem's shape).
@@ -301,7 +334,7 @@ enum FinaleEmblemOutline {
         defer { lock.unlock() }
         if let p = cache[index] { return p }
         // the outline of all the pieces together: seams between pieces cancel out
-        let edges = boundaryEdges(art.emblem.flatMap { $0.triangles })
+        let edges = boundaryEdges(SolidSigns.pieces(index, drawn: art.emblem).flatMap { $0.triangles })
         let total = edges.reduce(0) { $0 + hypot($1.2 - $1.0, $1.3 - $1.1) }
         var out: [SIMD2<Double>] = []
         if total > 0 {
@@ -539,6 +572,8 @@ enum FinaleShaders {
         float uGlow = cityLook.y;
         float cx = _geometry.normal.x;
         bool isLight = _geometry.normal.y > 0.5;
+        // 1.25: a light that hangs free of any building (FreeLights)
+        bool isFree = _geometry.normal.y > 1.1;
         float shade = _geometry.normal.z;
         float night = isLight ? 0.06 : 0.34;
         float ramp = (isLight ? 0.18 : 0.7) * (uRm > 0.5 ? 3.0 : 1.0);
@@ -581,6 +616,8 @@ enum FinaleShaders {
         float hazeLit = uOverride >= 0.0 ? uOverride * uOverride : (0.25 + 0.75 * smoothstep(2.5, 7.5, uT));
         float3 colOut = lit + (float3(1.0) - min(lit, float3(1.0))) * flash;
         _geometry.color = float4(mix(colOut, cityHaze.rgb * hazeLit, hazeAmt), 1.0);
+        // not there until it is on: its corners drawn together, so nothing of it shows as a dark wedge
+        if (isFree && level < \(FreeLights.from)) { _geometry.position.xyz = float3(0.0); }
         """
     }
 
@@ -601,6 +638,9 @@ enum FinaleShaders {
     float4 auroraA;
     float4 auroraB;
     float4 skyHeights;
+    float4 sunData;
+    float4 stripFx;
+    texture2d<float> skyStrip;
     float4 skyA0;
     float4 skyA1;
     float4 skyA2;
@@ -647,6 +687,33 @@ enum FinaleShaders {
         return s;
     }
     float finaleSm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+    // the sky's colour at height h of the dome, lit at 'level': the sea below mirrors it
+    float3 finaleSkyAt(float h, float level, float3 c0, float3 c1, float3 c2, float3 c3, float4 H) {
+        float3 glowSky = c0;
+        glowSky = mix(glowSky, c1, finaleSm((h - H.x) / max(1e-4, H.y - H.x)));
+        glowSky = mix(glowSky, c2, finaleSm((h - H.y) / max(1e-4, H.z - H.y)));
+        glowSky = mix(glowSky, c3, finaleSm((h - H.z) / max(1e-4, H.w - H.z)));
+        float3 night = float3(0.01, 0.022, 0.07);
+        float3 space = float3(0.003, 0.006, 0.022);
+        float3 col = mix(glowSky * level, night, finaleSm((h - H.w) / 0.14));
+        return mix(col, space, finaleSm((h - 0.3) / 0.45));
+    }
+    // the sun: a soft disc with its middle on the horizon and a small halo. sun: azimuth, radius, whether there is one.
+    float3 finaleSunOnSky(float3 col, float az, float up, float level, float4 sun) {
+        if (sun.z < 0.5) { return col; }
+        float r = length(float2(az - sun.x, up)) / sun.y;
+        float3 disc = mix(float3(0.82, 0.62, 0.3), float3(0.8, 0.4, 0.08), finaleSm(r / 0.8));
+        disc = mix(disc, float3(0.75, 0.19, 0.04), finaleSm((r - 0.7) / 0.3));
+        col += float3(1.0, 0.36, 0.08) * 0.14 * exp(-max(0.0, r - 1.0) * 3.6) * level;
+        return mix(col, disc * (0.15 + 0.85 * level), (1.0 - smoothstep(0.94, 1.04, r)) * finaleSm(level * 6.0));
+    }
+    // and the broken path of light under it, spreading toward the viewer
+    float3 finaleSunPath(float az, float depth, float swell, float sparkle, float level, float4 sun) {
+        if (sun.z < 0.5) { return float3(0.0); }
+        float across = (az - sun.x + (swell - 0.5) * 0.02) / (sun.y * (0.75 + depth * 2.2));
+        float broken = smoothstep(0.42, 0.86, swell * 0.55 + sparkle * 0.6);
+        return float3(1.0, 0.45, 0.1) * exp(-across * across) * exp(-depth * 6.0) * (0.12 + 0.75 * broken) * level;
+    }
 
     #pragma body
     float uT = skyTime.x;
@@ -677,31 +744,48 @@ enum FinaleShaders {
     level *= 1.0 - 0.3 * finaleSm(uT - 14.0);
     if (uOverride >= 0.0) { level = uOverride; }
     level *= level;
-    float3 glowSky = c0;
-    glowSky = mix(glowSky, c1, finaleSm((h - H.x) / max(1e-4, H.y - H.x)));
-    glowSky = mix(glowSky, c2, finaleSm((h - H.y) / max(1e-4, H.z - H.y)));
-    glowSky = mix(glowSky, c3, finaleSm((h - H.z) / max(1e-4, H.w - H.z)));
-    float3 night = float3(0.01, 0.022, 0.07);
     float3 space = float3(0.003, 0.006, 0.022);
-    float3 col = mix(glowSky * level, night, finaleSm((h - H.w) / 0.14));
-    col = mix(col, space, finaleSm((h - 0.3) / 0.45));
-    // living water below the horizon: gentle horizon shimmer and fine drifting glints
-    if (d.y < 0.0 && uSpace < 0.5) {
+    float3 col = finaleSkyAt(h, level, c0, c1, c2, c3, H);
+    float az = atan2(d.x, -d.z);
+    // the city's painted clouds, as light on the evening sky (their open sky adds nothing): mirrored round
+    // the circle, their horizon on this one, gone into night above. stripFx: from, width, repeats (0: none).
+    // Under the horizon the same picture, blurred, is in the water.
+    float painted = 0.0;
+    float3 strip = float3(0.0);
+    if (stripFx.z > 0.5) {
+        constexpr sampler stripSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);
+        float tri = abs(fract(az * stripFx.z / 12.566370614) * 2.0 - 1.0);
+        float up = abs(d.y);
+        float2 uv = float2(stripFx.x + stripFx.y * tri, 0.745 * (1.0 - min(up / 0.44, 1.0)));
+        strip = skyStrip.sample(stripSampler, uv, bias(d.y < 0.0 ? 3.0 : 0.0)).rgb;
+        strip = max(strip - float3(0.07, 0.05, 0.16), 0.0) * 0.14 * level;
+        painted = 1.0 - smoothstep(0.198, 0.44, up);
+    }
+    if (uSpace > 0.5) {
+        // in orbit there is no horizon: the glow fades away downwards instead of ending on a line
+        col = mix(space, col, finaleSm((d.y + 0.03) / 0.16));
+    } else if (d.y >= 0.0) {
+        col = finaleSunOnSky(col * (1.0 - 0.22 * painted) + strip * painted * smoothstep(0.0, 0.09, d.y), az, d.y, level, sunData);
+    } else {
+        // an evening sea: it mirrors the sky's own colours (deeper water looks higher into the sky),
+        // dimmer the steeper the view, with drifting glints and the sun's path
         float depth = -d.y;
-        float az = atan2(d.x, -d.z);
         float wt = uRm > 0.5 ? 0.0 : uT;
         float wz = 1.0 / (depth + 0.04);
-        float horizonBand = exp(-depth * 13.0);
         float midBand = exp(-depth * 4.2);
         float swell = 0.5 + 0.5 * sin(wz * 1.15 - wt * 1.2 + sin(az * 6.0 + wt * 0.35) * 1.4);
         // fine glints, not broad patches: broad ones read as mud
         float sparkle = finaleSkyNoise(float2(az * 110.0 + sin(wz * 0.45 + wt * 0.4) * 0.8, wz * 1.6 - wt * 0.75));
         float glints = smoothstep(0.8, 0.97, sparkle) * (0.4 + 0.6 * swell);
-        float3 horizonTint = c0 * level;
-        float3 auroraRefl = mix(auroraA.rgb, auroraB.rgb, 0.45) * uAurora * 0.10 * midBand * (0.55 + 0.45 * swell);
-        col = float3(0.002, 0.004, 0.015)
-            + horizonTint * (0.008 + 0.1 * horizonBand * (0.65 + 0.35 * swell) + 0.05 * midBand * glints)
+        float3 auroraRefl = mix(auroraA.rgb, auroraB.rgb, 0.45) * uAurora * 0.16 * midBand * (0.55 + 0.45 * swell);
+        float share = 0.06 + 0.24 * (0.05 + 0.95 * pow(clamp(1.0 - depth, 0.0, 1.0), 4.0));
+        col = float3(0.003, 0.012, 0.034) + finaleSkyAt(depth * 1.15 + 0.012 + (swell - 0.5) * 0.02, level, c0, c1, c2, c3, H) * share
+            + c0 * level * 0.08 * midBand * glints
+            + finaleSunPath(az, depth, swell, sparkle, level, sunData)
             + auroraRefl;
+        col += strip * painted * 0.4 * exp(-depth * 9.0);
+        // the web's dark water lies half over all of it (0x020617)
+        col = mix(col, float3(0.0006, 0.0018, 0.0086), 0.5);
     }
     // stars: soft round points at a jittered spot in each cell, warm or cool
     float3 g = d * 260.0;
@@ -713,7 +797,6 @@ enum FinaleShaders {
     float3 tint = mix(float3(1.0, 0.86, 0.7), float3(0.75, 0.85, 1.0), finaleSkyHash(cell + 5.0));
     col += tint * star * tw * 1.3;
     if (uAurora > 0.001 && d.y > 0.12 && d.y < 0.65) {
-        float az = atan2(d.x, -d.z);
         float warp = finaleSkyFbm(float2(az * 3.0 + skyClock * 0.04, d.y * 2.0));
         float fold = abs(sin(az * 6.0 + warp * 5.0 + skyClock * 0.15));
         float ribbon = pow(1.0 - fold, 5.0);
@@ -857,6 +940,7 @@ enum FinaleShaders {
 
     /// The city's reflection in the water: gentle horizontal ripples, crest glints, fading into deep water.
     static let mirror = """
+    #pragma transparent
     #pragma body
     float3 wp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     if (wp.y > 0.0) { discard_fragment(); }
@@ -873,7 +957,8 @@ enum FinaleShaders {
     float crest = smoothstep(0.54, 0.96, wave) * depthFade;
     float fade = 0.25 * depthFade * (0.82 + 0.18 * wave);
     float3 refl = _output.color.rgb * ripple + _output.color.rgb * crest * (isLight > 0.5 ? 0.85 : 0.35);
-    _output.color = float4(refl * fade + float3(0.003, 0.006, 0.02) * (1.0 - fade), 1.0);
+    // over the sea, which shows through where the reflection fades
+    _output.color = float4(refl * fade, fade);
     """
 
     /// Bright enough to bloom: fractal signs grow paler and brighter with depth, catching a cool light
@@ -891,6 +976,35 @@ enum FinaleShaders {
     float3 tinted = mix(base, max(base, float3(0.08, 0.1, 0.12)) * cool * 1.3 + cool * (0.12 + 0.2 * lum), depth * 0.45);
     float boost = mix(1.42, 2.05, depth);
     _output.color.rgb = tinted * boost + cool * glint * 1.35;
+    """
+
+    /// The large sign's face position and view normal, for its light.
+    static let badgeGeometry = """
+    #pragma varyings
+    float3 badgeNormal;
+    float2 badgeFace;
+
+    #pragma body
+    out.badgeNormal = (scn_node.modelViewTransform * float4(_geometry.normal.xyz, 0.0)).xyz;
+    out.badgeFace = _geometry.position.xy;
+    """
+
+    /// The large sign: a domed face under a light from up and left, one soft highlight, never white.
+    /// The web's ORBIT_FRAG with uSolid.
+    static let badge = """
+    #pragma arguments
+    float badgeGlint;
+
+    #pragma body
+    float3 n = normalize(in.badgeNormal);
+    // toward the viewer whichever way the outline was wound
+    if (n.z < 0.0) { n = -n; }
+    n = normalize(n + float3(in.badgeFace * 0.45, 0.0));
+    float3 key = normalize(float3(-0.45, 0.6, 0.65));
+    float wrap = max(0.0, (dot(n, key) + 0.5) / 1.5);
+    float shine = pow(max(0.0, dot(n, normalize(key + float3(0.0, 0.0, 1.0)))), 24.0);
+    float3 col = _output.color.rgb * (0.22 + 1.15 * wrap * wrap) + float3(1.0, 0.9, 0.75) * shine * 0.3 + float3(0.86, 0.94, 1.0) * badgeGlint * 0.45;
+    _output.color.rgb = min(col, float3(0.82));
     """
 
     /// Passes local vertex position to surface modifiers (avoids inverseModelTransform per fragment).
@@ -925,6 +1039,8 @@ enum FinaleShaders {
     float sd = sweepCoord - molarFx.y;
     glow += float3(0.896, 0.955, 1.0) * exp(-sd * sd * 14.0) * molarFx.z * 0.12;
     _surface.emission.rgb += glow;
+    // the studio's bright ceiling lights it from all round: less of that, so its hollows read
+    _surface.ambientOcclusion *= 0.3;
     """
 
     /// The Pristine enamel body: a faint cool edge light (#DCEFFF x 0.06) and the snap's sweep
@@ -946,6 +1062,7 @@ enum FinaleShaders {
     float3 sweep = float3(0.896, 0.955, 1.0) * exp(-sd * sd * 24.0) * molarFx.z * 0.12;
     float3 edge = float3(0.716, 0.863, 1.0) * rim * 0.06;
     _surface.emission.rgb += sweep + edge;
+    _surface.ambientOcclusion *= 0.3;
     """
 
     /// Translucent turquoise-to-ice inner glow in the crystal mountain columns + probe facet catch.
@@ -989,7 +1106,8 @@ enum FinaleShaders {
     float pathRim;
 
     #pragma body
-    out.pathU = clamp(_geometry.position.y + 0.5, 0.0, 1.0);
+    // along the tube, from the lower ledge to the upper
+    out.pathU = _geometry.texcoords[0].x;
     float3 vp = (scn_node.modelViewTransform * float4(_geometry.position.xyz, 1.0)).xyz;
     float3 vn = normalize((scn_node.modelViewTransform * float4(_geometry.normal.xyz, 0.0)).xyz);
     out.pathRim = clamp(abs(dot(vn, normalize(-vp))), 0.0, 1.0);
@@ -1011,10 +1129,10 @@ enum FinaleShaders {
     float alpha = pathFx.w;
     float lit = fill <= 0.001 ? 0.0 : (fill >= 0.999 ? 1.0 : 1.0 - smoothstep(fill - 0.08, fill + 0.02, vU));
     float3 glass = float3(0.75, 0.91, 1.0);
-    float3 link = float3(0.655, 0.847, 0.925) * (0.75 + 0.45 * vRim);
+    float3 link = float3(0.655, 0.847, 0.925) * (0.55 + 0.4 * vRim);
     float d = (vU - shimmer) * 6.5;
     float crest = exp(-d * d) * headGlow * (lit > 0.02 || abs(vU - fill) < 0.18 ? 1.0 : 0.0);
-    float3 col = mix(glass, link, lit) + float3(0.953, 0.98, 1.0) * crest * 1.45;
+    float3 col = mix(glass, link, lit) + float3(0.953, 0.98, 1.0) * crest * 0.9;
     float a = mix(0.30, 1.0, clamp(lit + crest * 0.85, 0.0, 1.0)) * alpha;
     if (a < 0.004) { discard_fragment(); }
     _output.color = float4(col * a, a);
@@ -1108,6 +1226,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private(set) var modelDiary = ""
     private var modelPreparables: [Any] = []
     private var skyFor = -2
+    private var sunNow: FinaleSun?
+    private var sunWritten: SIMD4<Float>?
+    /// Each city's painted evening (the stage's strip), for the cities this show looks at; none on the low level.
+    private var skyStrips: [Int: SCNMaterialProperty] = [:]
+    private var stripWritten = -2
     private var reliefs: [Int: Relief] = [:]
     /// The cleaned city with its 3D models, for its own show; `reliefs` are the drawings.
     private var standing: Relief?
@@ -1168,6 +1291,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var drift: FinaleDrift?
     /// A soft light behind the city's large sign, in its own colour.
     private var signGlow: SCNNode?
+    /// This city's large sign as a thick badge with a gold edge (not on the low level, which keeps the flat one).
+    private var signBadge: SCNNode?
+    private var badgeMaterials: [SCNMaterial] = []
+    private var badgeGlint: Float = -1
     /// This city's tallest landmarks, small, at the mountain's foot during the climb (not on the low tier,
     /// not in orbit).
     private var footLandmarks: [SCNNode] = []
@@ -1265,6 +1392,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         /// A credits city stands, reflection and all, for as long as it is on screen.
         var credits = false
         var preparables: [Any] = []
+        /// The sun this city's sky paints (nil: none, or it is drawn as a flat piece).
+        var sun: FinaleSun?
         let written = ReliefWritten()
     }
 
@@ -1398,6 +1527,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         skyMaterial.writesToDepthBuffer = false
         skyMaterial.readsFromDepthBuffer = false
         skyMaterial.shaderModifiers = [.geometry: FinaleShaders.skyGeometry, .fragment: FinaleShaders.sky]
+        loadSkyStrips()
         dome.materials = [skyMaterial]
         let domeNode = SCNNode(geometry: dome)
         domeNode.simdPosition = SIMD3<Float>(0, 0, 60)
@@ -1437,6 +1567,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             glow.renderingOrder = 6
             scene.rootNode.addChildNode(glow)
             signGlow = glow
+            if request.qualityTier != .low { buildBadge() }
         }
         buildBulb()
         buildShowProps()
@@ -1575,7 +1706,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var nor: [Float] = []
         var col: [Float] = []
         let depth = 0.14
-        for (k, piece) in art.emblem.enumerated() {
+        for (k, piece) in SolidSigns.pieces(index, drawn: art.emblem).enumerated() {
             let c = FinaleLook.linear(piece.colorHex)
             let z = Float(depth / 2 + Double(k) * 0.004)
             let t = piece.triangles
@@ -1611,10 +1742,67 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         return g
     }
 
+    /// The city's sign as a thick, glossy badge: each shape extruded with its own gold edge (SolidSigns).
+    private func buildBadge() {
+        let shapes = SolidSigns.shapes(worldIndex)
+        guard !shapes.isEmpty else { return }
+        func material(_ hex: UInt32) -> SCNMaterial {
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.isDoubleSided = true
+            m.diffuse.contents = RenderBridge.color(hex: hex)
+            m.shaderModifiers = [.geometry: FinaleShaders.badgeGeometry, .fragment: FinaleShaders.badge]
+            m.setValue(NSNumber(value: Float(0)), forKey: "badgeGlint")
+            badgeMaterials.append(m)
+            return m
+        }
+        let gold = material(SolidSigns.goldHex)
+        let side = material(SolidSigns.sideHex)
+        let root = SCNNode()
+        func add(_ outlines: [[SIMD2<Double>]], color: SCNMaterial, depth: Double, z: Double, bevel: Double) {
+            for outline in outlines {
+                guard let first = outline.first else { continue }
+                #if canImport(UIKit)
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: first.x, y: first.y))
+                for p in outline.dropFirst() { path.addLine(to: CGPoint(x: p.x, y: p.y)) }
+                #else
+                let path = NSBezierPath()
+                path.move(to: CGPoint(x: first.x, y: first.y))
+                for p in outline.dropFirst() { path.line(to: CGPoint(x: p.x, y: p.y)) }
+                #endif
+                path.close()
+                path.flatness = 0.002
+                let shape = SCNShape(path: path, extrusionDepth: CGFloat(depth))
+                shape.chamferMode = .front
+                shape.chamferRadius = CGFloat(bevel)
+                // front, back, sides, front edge, back edge
+                shape.materials = [color, side, side, gold, side]
+                let node = SCNNode(geometry: shape)
+                node.simdPosition.z = Float(z)
+                root.addChildNode(node)
+            }
+        }
+        // a shape lying on another stands proud of it by a little more than the edge, so its own edge shows
+        let levels = SolidSigns.levels(shapes)
+        let step = SolidSigns.bevel + 0.004
+        for (shape, level) in zip(shapes, levels) {
+            add([shape.outline], color: material(shape.colorHex), depth: SolidSigns.depth + Double(level) * step, z: Double(level) * step / 2, bevel: SolidSigns.bevel)
+        }
+        let top = SolidSigns.depth / 2 + Double(levels.max() ?? 0) * step
+        add(SolidSigns.lines(worldIndex), color: gold, depth: 0.006, z: top, bevel: 0)
+        root.isHidden = true
+        scene.rootNode.addChildNode(root)
+        signBadge = root
+        modelPreparables.append(root)
+    }
+
     /// A finish as enamel (never metal): `CityFinale.finishEnamel`, with black emission.
     private func enamel(_ m: SCNMaterial, _ finish: MolarFinish) {
         let e = CityFinale.finishEnamel(finish)
         pbr(m, hex: e.base, metal: 0, rough: CGFloat(e.roughness))
+        // under the stage's lamps the pale enamel burnt to plain white, and the tooth lost its shape
+        m.diffuse.intensity = 0.52
         m.clearCoat.contents = e.clearCoat
         m.clearCoatRoughness.contents = e.clearCoatRoughness
         m.emission.contents = PlatformColor.black
@@ -1863,9 +2051,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             mountain.addChildNode(SCNNode(geometry: g))
         }
         // climbed: pale enamel with a faint cool light of its own (#9DDBF4 x 0.14)
-        pbr(ledgeLit, hex: CityFinale.Look.ledge, metal: 0, rough: 0.4)
+        pbr(ledgeLit, hex: CityFinale.Look.ledge, metal: 0, rough: 0.5)
+        // under a full key light the pale enamel burnt to plain white
+        ledgeLit.diffuse.intensity = 0.55
+        ledgeLit.shaderModifiers = [.surface: "#pragma body\n_surface.ambientOcclusion *= 0.3;"]
         ledgeLit.emission.contents = RenderBridge.color(hex: CityFinale.Look.ledgeGlow)
-        ledgeLit.emission.intensity = 0.14
+        ledgeLit.emission.intensity = 0.1
         ledgeDim.lightingModel = .constant
         ledgeDim.diffuse.contents = RenderBridge.color(hex: 0xE0F2FE)
         ledgeDim.transparency = 0.32
@@ -1880,22 +2071,19 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             mountain.addChildNode(n)
         }
         let stops = [Finale3D.ledge(-1)] + (0..<CityFinale.campaignPieces).map { Finale3D.ledge($0) } + [Finale3D.ledge(CityFinale.campaignPieces)]
+        let columns = Finale3D.mountainColumns()
         for k in 0..<(stops.count - 1) {
-            let a = SIMD3<Float>(Float(stops[k].x), Float(stops[k].y), Float(stops[k].z))
-            let b = SIMD3<Float>(Float(stops[k + 1].x), Float(stops[k + 1].y), Float(stops[k + 1].z))
-            let cyl = SCNCylinder(radius: 0.016, height: 1)
             let pm = SCNMaterial()
             pm.lightingModel = .constant
             pm.blendMode = .alpha
             pm.writesToDepthBuffer = false
             pm.shaderModifiers = [.geometry: FinaleShaders.pathGeometry, .fragment: FinaleShaders.pathFragment]
             pm.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 1)), forKey: "pathFx")
-            cyl.materials = [pm]
             pathMaterials.append(pm)
-            let n = SCNNode(geometry: cyl)
-            n.simdPosition = (a + b) * 0.5
-            n.simdScale = SIMD3<Float>(1, simd_distance(a, b), 1)
-            n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: simd_normalize(b - a))
+            let points = FinaleClimbPath.stretch(SIMD3(stops[k].x, stops[k].y, stops[k].z), SIMD3(stops[k + 1].x, stops[k + 1].y, stops[k + 1].z), columns: columns)
+            let tube = tubeGeometry(points, radius: FinaleClimbPath.radius)
+            tube.materials = [pm]
+            let n = SCNNode(geometry: tube)
             n.renderingOrder = 6
             mountain.addChildNode(n)
         }
@@ -1992,10 +2180,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return (mx, my, Finale3D.skylineWorld(mx, my, order))
         }
 
-        func put(_ b: inout VertexBucket, _ p: Vec3, color: SIMD3<Float>, light: Bool, cx: Double, shade: Float) {
+        func put(_ b: inout VertexBucket, _ p: Vec3, color: SIMD3<Float>, light: Bool, free: Bool = false, cx: Double, shade: Float) {
             b.positions += [Float(p.x), Float(p.y), Float(p.z)]
             b.colors += [color.x, color.y, color.z, 1]
-            b.data += [Float(cx), light ? 1 : 0, shade]
+            b.data += [Float(cx), light ? (free ? 1.25 : 1) : 0, shade]
         }
 
         // group consecutive pieces of one drawing line, so a window grid lights as one
@@ -2028,6 +2216,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                     return foot + (top - foot) * f
                 }
                 let t = piece.triangles
+                let free = FreeLights.isFree(piece, in: art.skyline)
                 func place(_ x: Double, _ y: Double, _ back: Double) -> Vec3 { Finale3D.skylineWorld(x, y, piece.order, back: back) - origin }
                 var i = 0
                 while i + 5 < t.count {
@@ -2035,9 +2224,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                         let x = t[i + v * 2]
                         let y = t[i + v * 2 + 1]
                         if g > 0 && g <= moving.count {
-                            put(&moving[g - 1], place(x, y, 0), color: colorAt(y), light: piece.isLight, cx: cx, shade: 1)
+                            put(&moving[g - 1], place(x, y, 0), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: 1)
                         } else {
-                            put(&solid, place(x, y, 0), color: colorAt(y), light: piece.isLight, cx: cx, shade: 1)
+                            put(&solid, place(x, y, 0), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: 1)
                         }
                     }
                     i += 6
@@ -2048,9 +2237,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                     let quad: [(Double, Double, Double, Float)] = [(x1, y1, 0, 0.55), (x2, y2, 0, 0.55), (x2, y2, d, 0.4), (x1, y1, 0, 0.55), (x2, y2, d, 0.4), (x1, y1, d, 0.4)]
                     for (x, y, back, shade) in quad {
                         if g > 0 && g <= moving.count {
-                            put(&moving[g - 1], place(x, y, back), color: colorAt(y), light: piece.isLight, cx: cx, shade: shade)
+                            put(&moving[g - 1], place(x, y, back), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: shade)
                         } else {
-                            put(&solid, place(x, y, back), color: colorAt(y), light: piece.isLight, cx: cx, shade: shade)
+                            put(&solid, place(x, y, back), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: shade)
                         }
                     }
                 }
@@ -2061,19 +2250,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 put(&solid, Finale3D.skylineWorld(c.x, c.y, 0, back: c.back), color: FinaleLook.linear(c.colorHex), light: c.light, cx: c.x, shade: Float(c.shade))
             }
         }
+        // the sun behind this city with its models is painted in the sky (FinaleShaders.sky), standing on the sea
         let sun = modelPlan?.finaleSun
-        var sunUp = false
         for piece in drawn {
-            if let sun, CitySkylineModels.isInside(piece, sun.box), piece.group == 0 {
-                if !sunUp {
-                    // it brightens like the buildings: a window's flash is too much for something this big
-                    for p in CitySkylineModels.finaleSunCorners(sun) {
-                        put(&solid, Finale3D.skylineWorld(p.x, p.y, piece.order), color: FinaleLook.linear(p.colorHex), light: false, cx: sun.x, shade: 1)
-                    }
-                }
-                sunUp = true
-                continue
-            }
+            if let sun, CitySkylineModels.isInside(piece, sun.box), piece.group == 0 { continue }
             if let first = run.first, piece.order != first.order || piece.group != first.group { flush() }
             run.append(piece)
         }
@@ -2089,6 +2269,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let scale = CitySkylineModels.finaleRoadsideScale
             for piece in prop {
                 let c = FinaleLook.linear(piece.colorHex)
+                let free = FreeLights.isFree(piece, in: prop)
                 func place(_ px: Double, _ py: Double, _ back: Double) -> Vec3 {
                     let depth = row + Double(piece.order) * 0.01 - back
                     return Vec3(base.x, 0, base.z) + tg * (px * scale) + Vec3(0, py * scale, 0) + n * depth
@@ -2096,12 +2277,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 let t = piece.triangles
                 var i = 0
                 while i + 5 < t.count {
-                    for v in 0..<3 { put(&solid, place(t[i + v * 2], t[i + v * 2 + 1], 0), color: c, light: piece.isLight, cx: cx, shade: 1) }
+                    for v in 0..<3 { put(&solid, place(t[i + v * 2], t[i + v * 2 + 1], 0), color: c, light: piece.isLight, free: free, cx: cx, shade: 1) }
                     i += 6
                 }
                 for (x1, y1, x2, y2) in boundaryEdges(t) {
                     for (px, py, back, shade) in [(x1, y1, 0.0, Float(0.55)), (x2, y2, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0.12, 0.4)] {
-                        put(&solid, place(px, py, back), color: c, light: piece.isLight, cx: cx, shade: shade)
+                        put(&solid, place(px, py, back), color: c, light: piece.isLight, free: free, cx: cx, shade: shade)
                     }
                 }
             }
@@ -2126,6 +2307,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             m.shaderModifiers = mirror
                 ? [.geometry: FinaleShaders.relief(mirror: true), .fragment: FinaleShaders.mirror]
                 : [.geometry: FinaleShaders.relief(mirror: false)]
+            // one layer of reflection over the sea, however many walls stand behind one another
+            if mirror { m.transparencyMode = .singleLayer }
             m.setValue(NSValue(scnVector4: SCNVector4(0, reducedMotion ? 1 : 0, -1, 0)), forKey: "showTime")
             m.setValue(NSValue(scnVector4: SCNVector4(plan.show == .neon ? 1 : 0, glow, 0, 0)), forKey: "cityLook")
             m.setValue(hazeVec, forKey: "cityHaze")
@@ -2239,7 +2422,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             reliefRoot.addChildNode(root)
             modelPreparables += preparables
         }
-        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing, credits: credits != nil, preparables: preparables)
+        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing, credits: credits != nil, preparables: preparables, sun: sun)
     }
 
     // MARK: Frame update
@@ -2389,7 +2572,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return
         }
         let ship = FinaleTour.shipAt(tour, t)
-        let at = SIMD3<Float>(Float(ship.pos.x), Float(ship.pos.y), Float(ship.pos.z))
+        // on an upright screen it flew half out of the picture: kept inside, as the camera now sees it
+        var kept = ship.pos
+        if let lens = lastLens {
+            kept = ShipInPicture.keep(kept, camera: lens.pos, forward: lens.forward, right: lens.right, fovDegrees: lens.vFovDegrees, aspect: lens.w / lens.h, t: t)
+        }
+        let at = SIMD3<Float>(Float(kept.x), Float(kept.y), Float(kept.z))
         // its nose is along +x
         let turn = simd_quatf(angle: Float((ship.heading - 90) * Double.pi / 180), axis: SIMD3<Float>(0, 1, 0))
         let j = probe.isHidden ? 1 : Float(k)
@@ -2409,9 +2597,42 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         return lens
     }
 
+    /// Loads the painted skies now, off the render thread: this city's own, or every one for the grand ending.
+    private func loadSkyStrips() {
+        if let blank = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage() {
+            skyMaterial.setValue(SCNMaterialProperty(contents: blank), forKey: "skyStrip")
+        }
+        skyMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "stripFx")
+        guard request.qualityTier != .low else { return }
+        for i in 0..<CityFinale.campaignPieces where request.kind == .ending || i == worldIndex {
+            let host = CityFinale.hostIds[i]
+            guard FinaleSky.lays[host] != nil, let image = CityStageSky.picture(host: host) else { continue }
+            let property = SCNMaterialProperty(contents: image)
+            property.mipFilter = .linear
+            skyStrips[i] = property
+        }
+    }
+
     /// The sky over city `index` (-1: plain night), lit as at show time `t` or at `override`.
     private func setSky(_ index: Int, aurora: Double, t: Double, override: Double) {
         skyMaterial.setValue(NSValue(scnVector4: SCNVector4(Float(t), reducedMotion ? 1 : 0, Float(override), Float(aurora))), forKey: "skyTime")
+        // its azimuth as the panorama lies on the dome; a little wider than drawn, so it reads against the glow
+        let sun = index >= 0 ? sunNow.map { SIMD4<Float>(Float(($0.x - 32) / 74), Float($0.radius / 74 * 1.4), 1, 0) } ?? .zero : .zero
+        if sunWritten != sun {
+            sunWritten = sun
+            skyMaterial.setValue(NSValue(scnVector4: SCNVector4(sun.x, sun.y, sun.z, 0)), forKey: "sunData")
+        }
+        let stripNow = skyStrips[index] == nil ? -1 : index
+        if stripWritten != stripNow {
+            stripWritten = stripNow
+            var fx = SCNVector4(0, 0, 0, 0)
+            if let strip = skyStrips[stripNow], let lay = FinaleSky.lays[CityFinale.hostIds[stripNow]] {
+                skyMaterial.setValue(strip, forKey: "skyStrip")
+                fx = SCNVector4(Float(lay.from), Float(lay.wide), Float(lay.repeats), 0)
+            }
+            skyMaterial.setValue(NSValue(scnVector4: fx), forKey: "stripFx")
+        }
         guard skyFor != index else { return }
         skyFor = index
         let art = index >= 0 && index < arts.count ? arts[index] : nil
@@ -2436,9 +2657,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func showOnly(_ index: Int, show: Bool = false) -> Relief? {
         let own = show ? standing : nil
         standing?.root.isHidden = own == nil
+        sunNow = nil
         let credits = !show && creditsCity?.index == index ? creditsCity?.relief : nil
         creditsCity?.relief.root.isHidden = credits == nil
         for (i, r) in reliefs { r.root.isHidden = own != nil || credits != nil || i != index }
+        sunNow = (own ?? credits)?.sun
         if let own = own ?? credits { return own }
         guard index >= 0, let r = relief(index) else { return nil }
         r.root.isHidden = false
@@ -2549,6 +2772,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         for n in wormholeNodes { n.isHidden = true }
         drift?.root.isHidden = true
         signGlow?.isHidden = true
+        signBadge?.isHidden = true
         for node in footLandmarks { node.isHidden = true }
     }
 
@@ -2832,7 +3056,21 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         placeShowProps(art, showT: t - CityFinale.blazeEnd)
         // the city's sign: its emblem alone and large (the shared fractal of copies read as a blocky column)
         let sign = Finale3D.signEmblem(t, reducedMotion: reducedMotion, boost: FinaleFraming.signBoost)
-        placeFractal(worldIndex, t: t, only: sign.map { [$0] } ?? [], fadeByOpacity: reducedMotion)
+        placeFractal(worldIndex, t: t, only: signBadge == nil ? (sign.map { [$0] } ?? []) : [], fadeByOpacity: reducedMotion)
+        if let badge = signBadge {
+            badge.isHidden = sign == nil
+            if let e = sign {
+                badge.simdPosition = SIMD3<Float>(Float(e.x), Float(e.y), Float(e.z))
+                badge.simdEulerAngles = SIMD3<Float>(0, Float(e.yaw), Float(e.roll))
+                badge.simdScale = SIMD3<Float>(repeating: Float(e.scale * (reducedMotion ? 1 : max(0.001, e.alpha))))
+                badge.opacity = reducedMotion ? CGFloat(e.alpha) : 1
+                let glint = Float(e.glint)
+                if abs(glint - badgeGlint) > 0.004 {
+                    badgeGlint = glint
+                    for m in badgeMaterials { m.setValue(NSNumber(value: glint), forKey: "badgeGlint") }
+                }
+            }
+        }
         if let glow = signGlow {
             glow.isHidden = sign == nil
             if let e = sign {
@@ -3170,29 +3408,60 @@ extension FinalePainter {
         }
     }
 
+    /// The ready-made soft round dot every spark's glow is drawn with, tinted to its colour.
+    private static let softDot = glowImage()
+
+    /// How much longer a firework spark's tail is drawn than the way it flew in its last moment.
+    private static var sparkTail: Double { 1.9 }
+
+    /// A burst's colour made more its own, so a streak reads as that colour and not as white.
+    private func vividSpark(_ c: SIMD3<Double>) -> SIMD3<Double> {
+        let linear = SIMD3(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2))
+        let lum = simd_dot(linear, SIMD3(0.2126, 0.7152, 0.0722))
+        let v = simd_clamp(SIMD3(repeating: lum) + (linear - SIMD3(repeating: lum)) * 1.9, .zero, SIMD3(repeating: 1))
+        return SIMD3(pow(v.x, 1 / 2.2), pow(v.y, 1 / 2.2), pow(v.z, 1 / 2.2))
+    }
+
+    /// A thin spark that swells toward its head inside a soft glow of its own colour; one that is not moving
+    /// is a soft round dot.
     private func sparkStroke(_ ctx: inout GraphicsContext, lens: FinaleLens, head: SIMD3<Double>, tail: SIMD3<Double>, color: Color, size: Double, alpha: Double) {
-        guard alpha > 0.004, let a = lens.project(head) else { return }
+        guard alpha > 0.004, let a = lens.project(head), let image = Self.softDot else { return }
         let b = lens.project(tail) ?? a
         let px = max(1.2, lens.pixels(size, depth: a.depth))
         var c = ctx
         c.blendMode = .plusLighter
-        c.opacity = alpha * 0.22
-        c.fill(Path(ellipseIn: CGRect(x: a.x - px * 2.5, y: a.y - px * 2.5, width: px * 5.0, height: px * 5.0)), with: .color(color))
-        if hypot(a.x - b.x, a.y - b.y) > 0.5 {
-            var streak = Path()
-            streak.move(to: CGPoint(x: b.x, y: b.y))
-            streak.addLine(to: CGPoint(x: a.x, y: a.y))
-            c.opacity = 1
-            c.stroke(streak, with: .linearGradient(
-                Gradient(colors: [color.opacity(0), color.opacity(alpha)]),
-                startPoint: CGPoint(x: b.x, y: b.y),
-                endPoint: CGPoint(x: a.x, y: a.y)
-            ), style: StrokeStyle(lineWidth: px, lineCap: .round))
+        var dot = c.resolve(Image(decorative: image, scale: 1).renderingMode(.template))
+        func soft(_ radius: Double, _ shade: Color, _ opacity: Double) {
+            dot.shading = .color(shade)
+            c.opacity = opacity
+            c.draw(dot, in: CGRect(x: a.x - radius, y: a.y - radius, width: radius * 2, height: radius * 2))
         }
-        c.opacity = alpha * 0.9
-        c.fill(Path(ellipseIn: CGRect(x: a.x - px * 0.85, y: a.y - px * 0.85, width: px * 1.7, height: px * 1.7)), with: .color(color))
-        c.opacity = alpha * 0.65
-        c.fill(Path(ellipseIn: CGRect(x: a.x - px * 0.45, y: a.y - px * 0.45, width: px * 0.9, height: px * 0.9)), with: .color(Color(red: 1, green: 0.97, blue: 0.9)))
+        soft(px * 2.6, color, alpha * 0.3)
+        let length = hypot(a.x - b.x, a.y - b.y)
+        let moving = length > px * 0.6
+        if moving {
+            let nx = -(a.y - b.y) / length
+            let ny = (a.x - b.x) / length
+            func wedge(_ width: Double, _ opacity: Double) {
+                // an eighth as wide at the tail as at the head
+                let h = width / 2, t = h * 0.12
+                var path = Path()
+                path.move(to: CGPoint(x: b.x + nx * t, y: b.y + ny * t))
+                path.addLine(to: CGPoint(x: a.x + nx * h, y: a.y + ny * h))
+                path.addLine(to: CGPoint(x: a.x - nx * h, y: a.y - ny * h))
+                path.addLine(to: CGPoint(x: b.x - nx * t, y: b.y - ny * t))
+                path.closeSubpath()
+                c.opacity = opacity
+                c.fill(path, with: .linearGradient(
+                    Gradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.7), .init(color: color, location: 1)]),
+                    startPoint: CGPoint(x: b.x, y: b.y), endPoint: CGPoint(x: a.x, y: a.y)
+                ))
+            }
+            wedge(px * 1.7, alpha * 0.3)
+            wedge(px * 0.7, alpha * 0.9)
+        }
+        soft(px * (moving ? 1.1 : 1.5), color, alpha * (moving ? 0.7 : 0.95))
+        soft(px * 0.6, Color(red: 1, green: 0.95, blue: 0.85), alpha * 0.25)
     }
 
     /// One burst's sparks, each drawn as a tapered streak from its previous position to its head.
@@ -3208,9 +3477,14 @@ extension FinalePainter {
         }
         let now = Finale3D.burstSparks(burst, b, showT: showT, show: show, center: center, scale: scale)
         if now.isEmpty { return }
+        let v1 = vividSpark(c1)
+        let v2 = vividSpark(c2)
         for s in now {
-            let color = finaleColor(c1 + (c2 - c1) * s.mix)
-            sparkStroke(&ctx, lens: lens, head: SIMD3(s.x, s.y, s.z), tail: SIMD3(s.px, s.py, s.pz), color: color, size: s.gen == 0 ? size.0 : size.1, alpha: s.alpha * dim)
+            let color = finaleColor(v1 + (v2 - v1) * s.mix)
+            // drawn with a longer tail than it flew in one step, so it reads as a spark and not as a dash
+            let head = SIMD3(s.x, s.y, s.z)
+            let tail = head + (SIMD3(s.px, s.py, s.pz) - head) * Self.sparkTail
+            sparkStroke(&ctx, lens: lens, head: head, tail: tail, color: color, size: s.gen == 0 ? size.0 : size.1, alpha: s.alpha * dim)
         }
     }
 
