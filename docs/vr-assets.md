@@ -16,6 +16,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 | The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
 | The faces of the flights' crystal mountain (`ride/crystal_faces.webp`) | One generated picture (Codex's image tool, 2026-12-25: "four flat polished faces of a big natural crystal, softly lit from inside, inner veins, neutral grey-blue"), kept as `assets-src/vr/ride/crystal_faces.webp`; `scripts/quest/paintCrystals.mjs` gives it its light, its cut edges and its size | OpenAI Terms of Use: the user owns the output, commercial use, no attribution |
 | The Earth below Station Aurora (`ride/earth_cap.webp`) | This repository's own code: `scripts/quest/paintEarthCap.mjs`. Land colours from Home's globe (`vr/vr_home_earth.webp`; painted 2026-12-25 from that night's new maps, SHA-256 `837b54f6…` and `90448d9d…`), coasts from Natural Earth 1:110m (public domain, `scripts/web-models/data/ne_110m_land.shp`) | The repository's own licence |
+| The five cities' hosts on the thank-you badge (`ride/host_portraits.webp`) | Two generated sheets (Codex's image tool, 2026-12-25: six people and their waving arms, painted like a family film), kept in `assets-src/vr/hosts/`; the people, their skin and their colours are the game's own (`src/config/hostsAndHistory.ts`), and the first sheet, which had made the darker skins too light, was corrected to them. `scripts/quest/packHosts.mjs` packs them | OpenAI Terms of Use, as above |
 | Crystals' shapes, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
@@ -52,6 +53,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/earth_cap.webp` | 153,372 | `19f3403a9c46896c65a5fb41873fe1dea92bc21cd88129296f5cf0a921a9dd17` |
 | `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
 | `ride/grand.webp` | 959,974 | `17b9916b47b7fcdb7f72cd927f3417314e91163ef66498945a86ea9e6c3a227d` |
+| `ride/host_portraits.webp` | 94,010 | `9e12f5127be06024d832f7f4448edb7446c260afcd1f1a42003fcb67bc64a4e9` |
 | `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
 | `ride/new_orleans.webp` | 659,924 | `7d1fc7bea1b375e9a3363ea611f4140af8599d6bc0f1e2af7aa4912717a74ac3` |
 | `ride/orbit_aurora.mlk` | 1,196,420 | `7881e0da4cd58106bf5e06c0d37a528000df75d945f57ea65c0fa8a7506e8b51` |
