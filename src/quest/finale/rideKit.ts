@@ -32,6 +32,8 @@ export const RIDE_KIT_URLS: Readonly<Record<string, { kit: string; picture: stri
 export interface RideModel {
   near: PropMesh;
   far: PropMesh;
+  /** A second light copy for the middle distance, for the models whose far copy lost too much (scripts/quest/rideFar.mjs). */
+  mid?: PropMesh;
 }
 
 /** Splits a kit file into its models; throws on a bad header or a model without its far copy. */
@@ -47,7 +49,8 @@ export function decodeRideKit(data: ArrayBuffer): Map<string, RideModel> {
     if (name.endsWith('_far')) continue;
     const far = meshes.get(`${name}_far`);
     if (!far) throw new Error(`ride: ${name} has no far copy`);
-    out.set(name, { near, far });
+    const mid = meshes.get(`${name}_mid_far`);
+    out.set(name, mid ? { near, far, mid } : { near, far });
   }
   return out;
 }

@@ -7,6 +7,7 @@ import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
 import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 import { vrTourPlaces } from '../src/quest/finale/vrTour';
+import type { PropMesh } from '../src/quest/stage/propAssets';
 
 const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora', 'grand'];
 const file = (name: string) => resolve(__dirname, '../src/quest/assets/ride', name);
@@ -16,6 +17,28 @@ const kitOf = (city: string): RideKit => {
 };
 /** Nothing solid comes nearer the pilot's eye than this (metres): the cockpit's own half width and a little more. */
 const CLEAR_M = 1.5;
+/** The share of a model's surface lit from the wrong side: its stored light direction leans over 60 degrees from the way the surface faces. */
+const wrongLight = (mesh: PropMesh): number => {
+  const [a, b, c, u, v] = Array.from({ length: 5 }, () => new THREE.Vector3());
+  const nor = new THREE.Vector3();
+  let all = 0;
+  let wrong = 0;
+  for (let i = 0; i < mesh.indexCount; i += 3) {
+    a.fromArray(mesh.positions, mesh.indices[i] * 3);
+    b.fromArray(mesh.positions, mesh.indices[i + 1] * 3);
+    c.fromArray(mesh.positions, mesh.indices[i + 2] * 3);
+    const face = u.subVectors(b, a).cross(v.subVectors(c, a));
+    const area = face.length();
+    if (area === 0) continue;
+    face.divideScalar(area);
+    for (let k = 0; k < 3; k++) {
+      nor.fromArray(mesh.normals, mesh.indices[i + k] * 3).normalize();
+      all += area;
+      if (nor.dot(face) < 0.5) wrong += area;
+    }
+  }
+  return wrong / all;
+};
 
 interface Inside {
   city: THREE.BatchedMesh;
@@ -43,6 +66,30 @@ describe('the VR ending ride: every city', () => {
     expect(head.slice(0, 4) + head.slice(8)).toBe('RIFFWEBP');
     // docs/vr-plan.md 5.3: at most 6 MB added per city.
     expect(statSync(file(`${city}.mlk`)).size + statSync(file(`${city}.webp`)).size).toBeLessThan(6_000_000);
+  });
+
+  // Thinned copies that kept the full models' light directions looked like crumpled glass: up to 54% lit from the wrong side.
+  it.each(CITIES)('%s: the light copies take the light from the side they face', (city) => {
+    for (const [name, { near, far, mid }] of kitOf(city).models) {
+      expect(wrongLight(far), `${name} far copy`).toBeLessThan(0.08);
+      if (!mid) continue;
+      expect(wrongLight(mid), `${name} middle copy`).toBeLessThan(0.08);
+      expect(mid.indexCount, `${name} middle copy`).toBeLessThan(near.indexCount);
+    }
+  });
+
+  it('has a middle copy for the models whose far copy lost its shape, and round teeth for the rings', () => {
+    const middle = (city: string) => [...kitOf(city).models].filter(([, m]) => m.mid).map(([name]) => name);
+    expect(middle('toronto')).toEqual(expect.arrayContaining(['glass_tower', 'bank_tower', 'stadium']));
+    expect(middle('new_orleans')).toEqual(expect.arrayContaining(['no_bridge', 'no_townhouse', 'no_townhouse_teal', 'no_shotgun', 'neworleans_riverboat']));
+    expect(middle('tokyo')).toEqual(expect.arrayContaining(['tk_neon_a', 'tk_pagoda', 'tk_clock']));
+    expect(middle('accra')).toEqual(expect.arrayContaining(['ac_gate', 'ac_palm', 'ac_lighthouse']));
+    expect(middle('orbit_aurora')).toEqual(expect.arrayContaining(['au_wing', 'au_module', 'au_cupola']));
+    for (const city of CITIES) {
+      const tooth = kitOf(city).models.get('tooth_hero')!;
+      expect(tooth.mid!.indexCount / 3, city).toBeLessThanOrEqual(700);
+      expect(tooth.mid!.indexCount, city).toBeGreaterThan(tooth.far.indexCount);
+    }
   });
 
   it.each(CITIES)('%s: nothing solid comes within reach of the pilot anywhere on the route', (city) => {
