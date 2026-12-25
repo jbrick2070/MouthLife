@@ -22,6 +22,7 @@ import {
   type SkylineModelPlan,
 } from './citySkylineModels';
 import { afterNextFrame, runInSteps } from './inSteps';
+import { inTime } from './modelFetch';
 import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPlacing';
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { loadFinaleEarth } from './finaleDriftArt';
@@ -350,14 +351,16 @@ export class CityStageSkyline {
     let painted: THREE.Texture | null = null;
     let earth: StageEarth | null = null;
     try {
-      const [held, files, picture, ground] = await Promise.all([
+      // Asked for with the rest, but the city does not wait long for them.
+      const skyComing = this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null);
+      const earthComing = plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null;
+      const [held, files] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
-        (this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null)) ?? null,
-        (plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null) ?? null,
       ]);
       letKitGo = held && held.letGo;
+      const [picture, ground] = await Promise.all([inTime(skyComing, (late) => late.dispose()), inTime(earthComing)]);
       painted = picture;
       if (files) {
         try {

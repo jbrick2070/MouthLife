@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import filmUrl from '../../assets/models/stage/plaque_film.webp?url&no-inline';
 import polishUrl from '../../assets/models/stage/enamel_polish.webp?url&no-inline';
-import { fetchModelTexture } from './models/modelFetch';
+import { fetchModelTexture, inTime } from './models/modelFetch';
 
 /**
  * The tooth and gum surface for the city stage, drawn the same but with less work. The surface shader
@@ -258,28 +258,35 @@ export function setStageSky(hostId: string, gumHex: number): void {
 /** How often the plaque's folds repeat in one world unit. */
 const FILM_REPEATS = 0.4;
 
-/** Fetches the plaque's folds and the enamel's polish and turns each on. Without one the surface keeps its plain look. */
+/**
+ * Fetches the plaque's folds and the enamel's polish and turns each on. Without one the surface keeps its plain look;
+ * one that is long in coming is not waited for, and is turned on when it comes.
+ */
 export async function loadStageFilm(stage: THREE.ShaderMaterial): Promise<void> {
-  const fetched = async (url: string, what: string): Promise<THREE.Texture | null> => {
+  let gone = false;
+  stage.addEventListener('dispose', () => (gone = true));
+  const fetched = async (url: string, what: string, turnOn: (picture: THREE.Texture) => void): Promise<null> => {
     try {
       const picture = await fetchModelTexture(url, 'normal');
       picture.wrapS = THREE.RepeatWrapping;
       picture.wrapT = THREE.RepeatWrapping;
-      return picture;
+      if (gone) picture.dispose();
+      else turnOn(picture);
     } catch (error) {
       console.warn(`models: the ${what} could not be loaded; it keeps its plain look`, error);
-      return null;
     }
+    return null;
   };
-  const [film, polish] = await Promise.all([fetched(filmUrl, 'plaque relief'), fetched(polishUrl, "enamel's polish")]);
-  if (film) {
-    stage.uniforms.uStageFilm.value = film;
-    (stage.uniforms.uStageFilmLook.value as THREE.Vector2).x = 1;
-  }
-  if (polish) {
-    stage.uniforms.uStagePolish.value = polish;
-    stage.uniforms.uStagePolishOn.value = 1;
-  }
+  await Promise.all([
+    inTime(fetched(filmUrl, 'plaque relief', (film) => {
+      stage.uniforms.uStageFilm.value = film;
+      (stage.uniforms.uStageFilmLook.value as THREE.Vector2).x = 1;
+    })),
+    inTime(fetched(polishUrl, "enamel's polish", (polish) => {
+      stage.uniforms.uStagePolish.value = polish;
+      stage.uniforms.uStagePolishOn.value = 1;
+    })),
+  ]);
 }
 
 /** How far above and below a spot the ground it darkens can lie: the crowns' walls stand well inside this. */

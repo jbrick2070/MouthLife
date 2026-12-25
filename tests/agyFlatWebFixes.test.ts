@@ -172,7 +172,7 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
         },
       };
       cancelStage = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_1, 'ultra', cancelHands);
-      for (let i = 0; i < 6; i++) await Promise.resolve();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
       expect(cancelDispose).toHaveBeenCalledTimes(1);
       cancelStage.dispose();
 
@@ -190,7 +190,7 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
         nextFrame: () => Promise.reject(new Error('boom in streetPropsSteps')),
       };
       const throwStage = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_1, 'ultra', throwHands);
-      for (let i = 0; i < 6; i++) await Promise.resolve();
+      for (let i = 0; i < 20; i++) await Promise.resolve();
       expect(throwDispose).toHaveBeenCalledTimes(1);
       expect(warnSpy).toHaveBeenCalled();
       throwStage.dispose();

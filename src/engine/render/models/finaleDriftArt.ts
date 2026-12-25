@@ -15,7 +15,7 @@ import torontoUrl from '../../../assets/models/drift/toronto.webp?url&no-inline'
 import earthUrl from '../../../assets/models/earth.webp?url&no-inline';
 import { loadCityKit, type CityKit } from './cityKits';
 import { skylineModelPlan } from './citySkylineModels';
-import { fetchModelTexture } from './modelFetch';
+import { fetchModelTexture, inTime } from './modelFetch';
 import { FINALE_SKIES } from './finaleSkyStrip';
 import { loadStageSky } from './stageSky';
 
@@ -93,11 +93,16 @@ export function followQuality(bus: EventBus, stageNow: () => number, finishes: (
   });
 }
 
-/** A city of the grand ending's credits: its models and, for the station, the Earth. Null when it cannot be had. */
+/**
+ * A city of the grand ending's credits: its models and, unless they are long in coming, its painted evening and the
+ * station's Earth. Null when it cannot be had.
+ */
 export async function loadCreditsCity(worldIndex: number): Promise<CityKit | null> {
   const city = FINALE_HOST_IDS[worldIndex];
   if (!city) return null;
-  const [kit] = await Promise.all([loadCityKit(city), skylineModelPlan(city)?.finaleEarthBox ? load('earth') : null, load(`sky:${city}`)]);
+  const pictures = Promise.all([skylineModelPlan(city)?.finaleEarthBox ? load('earth') : null, load(`sky:${city}`)]);
+  const kit = await loadCityKit(city);
+  if (kit) await inTime(pictures);
   return kit;
 }
 

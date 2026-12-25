@@ -9,7 +9,9 @@ import { CITY_SKYLINE_MODELS, skylineModelPlan, stageGroundingDrop } from '../sr
 import { CityStageSkyline, DISTANT_ROW, makesWayForEarth, makesWayForSky, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
+import { OPTIONAL_PICTURE_MS } from '../src/engine/render/models/modelFetch';
 import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
+import { loadCreditsCity } from '../src/engine/render/models/finaleDriftArt';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
 import { AT_THE_BACK, BACKDROP_ORDER, DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
@@ -424,6 +426,41 @@ describe('the painted evening behind the stage', () => {
     expect(sky.standing).toBe(false);
   });
 
+  it('a sky that gets no answer does not hold the city back, and is freed if it comes at last', async () => {
+    const { picture, freed } = painted();
+    const { hands, finishLoads } = slowHands();
+    let arrive = (): void => undefined;
+    hands.loadSky = () => new Promise((resolve) => (arrive = () => resolve(picture)));
+    hands.loadEarth = () => new Promise(() => undefined);
+    const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_5, 'medium', hands);
+    finishLoads();
+    const from = Date.now();
+    while (!sky.standing && Date.now() - from < OPTIONAL_PICTURE_MS + 2000) await new Promise((r) => setTimeout(r, 20));
+    expect(sky.standing).toBe(true);
+    expect(sky.group.getObjectByName('CityModels')).toBeDefined();
+    expect(sky.group.getObjectByName('PaintedSky')).toBeUndefined();
+    arrive();
+    await settle(() => freed() > 0);
+    expect(freed()).toBe(1);
+    sky.dispose();
+  }, 10_000);
+
+  it('a sky that comes a little after a slow city still stands', async () => {
+    const { picture } = painted();
+    const { hands, finishLoads } = slowHands();
+    let arrive = (): void => undefined;
+    hands.loadSky = () => new Promise((resolve) => (arrive = () => resolve(picture)));
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    // The city's own files take longer than the wait for a picture.
+    await new Promise((r) => setTimeout(r, OPTIONAL_PICTURE_MS + 200));
+    finishLoads();
+    await new Promise((r) => setTimeout(r, 100));
+    arrive();
+    await settle(() => sky.standing);
+    expect(sky.group.getObjectByName('PaintedSky')).toBeDefined();
+    sky.dispose();
+  }, 10_000);
+
   it('a city whose buildings failed to load asks for them again, and keeps its one sky', async () => {
     const { picture, freed } = painted();
     let asked = 0;
@@ -762,6 +799,14 @@ describe('the city files', () => {
     await quiet();
     expect(closed).toEqual(['toronto']);
   });
+
+  it("a credits city does not wait on a painted evening that gets no answer", async () => {
+    fromDisk();
+    const fromFiles = globalThis.fetch as (url: string) => Promise<Response>;
+    vi.stubGlobal('fetch', (url: string) => (url.includes('/sky/') ? new Promise(() => undefined) : fromFiles(url)));
+    const kit = await Promise.race([loadCreditsCity(0), new Promise((r) => setTimeout(() => r('waiting'), OPTIONAL_PICTURE_MS + 2000))]);
+    expect(kit).toMatchObject({ city: 'toronto' });
+  }, 10_000);
 
   it('a file that fails gives nothing, keeps nothing, and is tried again next time', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
