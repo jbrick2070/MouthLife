@@ -602,6 +602,8 @@ enum FinaleShaders {
     float4 auroraB;
     float4 skyHeights;
     float4 sunData;
+    float4 stripFx;
+    texture2d<float> skyStrip;
     float4 skyA0;
     float4 skyA1;
     float4 skyA2;
@@ -708,11 +710,25 @@ enum FinaleShaders {
     float3 space = float3(0.003, 0.006, 0.022);
     float3 col = finaleSkyAt(h, level, c0, c1, c2, c3, H);
     float az = atan2(d.x, -d.z);
+    // the city's painted clouds, as light on the evening sky (their open sky adds nothing): mirrored round
+    // the circle, their horizon on this one, gone into night above. stripFx: from, width, repeats (0: none).
+    // Under the horizon the same picture, blurred, is in the water.
+    float painted = 0.0;
+    float3 strip = float3(0.0);
+    if (stripFx.z > 0.5) {
+        constexpr sampler stripSampler(filter::linear, mip_filter::linear, address::clamp_to_edge);
+        float tri = abs(fract(az * stripFx.z / 12.566370614) * 2.0 - 1.0);
+        float up = abs(d.y);
+        float2 uv = float2(stripFx.x + stripFx.y * tri, 0.745 * (1.0 - min(up / 0.44, 1.0)));
+        strip = skyStrip.sample(stripSampler, uv, bias(d.y < 0.0 ? 3.0 : 0.0)).rgb;
+        strip = max(strip - float3(0.07, 0.05, 0.16), 0.0) * 0.14 * level;
+        painted = 1.0 - smoothstep(0.198, 0.44, up);
+    }
     if (uSpace > 0.5) {
         // in orbit there is no horizon: the glow fades away downwards instead of ending on a line
         col = mix(space, col, finaleSm((d.y + 0.03) / 0.16));
     } else if (d.y >= 0.0) {
-        col = finaleSunOnSky(col, az, d.y, level, sunData);
+        col = finaleSunOnSky(col * (1.0 - 0.22 * painted) + strip * painted * smoothstep(0.0, 0.09, d.y), az, d.y, level, sunData);
     } else {
         // an evening sea: it mirrors the sky's own colours (deeper water looks higher into the sky),
         // dimmer the steeper the view, with drifting glints and the sun's path
@@ -730,6 +746,7 @@ enum FinaleShaders {
             + c0 * level * 0.08 * midBand * glints
             + finaleSunPath(az, depth, swell, sparkle, level, sunData)
             + auroraRefl;
+        col += strip * painted * 0.4 * exp(-depth * 9.0);
         // the web's dark water lies half over all of it (0x020617)
         col = mix(col, float3(0.0006, 0.0018, 0.0086), 0.5);
     }
@@ -1144,6 +1161,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private var skyFor = -2
     private var sunNow: FinaleSun?
     private var sunWritten: SIMD4<Float>?
+    /// Each city's painted evening (the stage's strip), for the cities this show looks at; none on the low level.
+    private var skyStrips: [Int: SCNMaterialProperty] = [:]
+    private var stripWritten = -2
     private var reliefs: [Int: Relief] = [:]
     /// The cleaned city with its 3D models, for its own show; `reliefs` are the drawings.
     private var standing: Relief?
@@ -1436,6 +1456,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         skyMaterial.writesToDepthBuffer = false
         skyMaterial.readsFromDepthBuffer = false
         skyMaterial.shaderModifiers = [.geometry: FinaleShaders.skyGeometry, .fragment: FinaleShaders.sky]
+        loadSkyStrips()
         dome.materials = [skyMaterial]
         let domeNode = SCNNode(geometry: dome)
         domeNode.simdPosition = SIMD3<Float>(0, 0, 60)
@@ -2447,6 +2468,23 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         return lens
     }
 
+    /// Loads the painted skies now, off the render thread: this city's own, or every one for the grand ending.
+    private func loadSkyStrips() {
+        if let blank = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage() {
+            skyMaterial.setValue(SCNMaterialProperty(contents: blank), forKey: "skyStrip")
+        }
+        skyMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "stripFx")
+        guard request.qualityTier != .low else { return }
+        for i in 0..<CityFinale.campaignPieces where request.kind == .ending || i == worldIndex {
+            let host = CityFinale.hostIds[i]
+            guard FinaleSky.lays[host] != nil, let image = CityStageSky.picture(host: host) else { continue }
+            let property = SCNMaterialProperty(contents: image)
+            property.mipFilter = .linear
+            skyStrips[i] = property
+        }
+    }
+
     /// The sky over city `index` (-1: plain night), lit as at show time `t` or at `override`.
     private func setSky(_ index: Int, aurora: Double, t: Double, override: Double) {
         skyMaterial.setValue(NSValue(scnVector4: SCNVector4(Float(t), reducedMotion ? 1 : 0, Float(override), Float(aurora))), forKey: "skyTime")
@@ -2455,6 +2493,16 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         if sunWritten != sun {
             sunWritten = sun
             skyMaterial.setValue(NSValue(scnVector4: SCNVector4(sun.x, sun.y, sun.z, 0)), forKey: "sunData")
+        }
+        let stripNow = skyStrips[index] == nil ? -1 : index
+        if stripWritten != stripNow {
+            stripWritten = stripNow
+            var fx = SCNVector4(0, 0, 0, 0)
+            if let strip = skyStrips[stripNow], let lay = FinaleSky.lays[CityFinale.hostIds[stripNow]] {
+                skyMaterial.setValue(strip, forKey: "skyStrip")
+                fx = SCNVector4(Float(lay.from), Float(lay.wide), Float(lay.repeats), 0)
+            }
+            skyMaterial.setValue(NSValue(scnVector4: fx), forKey: "stripFx")
         }
         guard skyFor != index else { return }
         skyFor = index
