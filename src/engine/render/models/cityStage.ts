@@ -10,7 +10,7 @@ import {
   type SkylinePiece,
 } from '../../../config/citySkylineGeometry';
 import type { QualityTier, WorldCartridge } from '../../types';
-import { CitySkylineBackdrop, type SkylineProgressSource } from '../CitySkylineBackdrop';
+import { CitySkylineBackdrop, leavingPaint, type Leaving, type SkylineProgressSource } from '../CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, type CityKit } from './cityKits';
 import { createStageCityMaterial } from './cityLook';
 import {
@@ -27,7 +27,7 @@ import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPla
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { loadFinaleEarth } from './finaleDriftArt';
 import { StageEarth } from './stageEarth';
-import { BACKDROP_ORDER, STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
+import { BACKDROP_ORDER, FADES_IN, STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
 import { graphicsWatch, warmObject } from './warm';
 
 /**
@@ -216,7 +216,7 @@ export const LATE_FADE_SEC = 1;
 /** One of those on its way in, and the drawn pieces it is rising over. */
 interface Fade {
   readonly part: StageSky | StageEarth;
-  readonly leaving: { dispose(): void };
+  readonly leaving: Leaving;
   /** 0 to 1. */
   at: number;
 }
@@ -288,6 +288,17 @@ async function drawOnceOffScreen(
 
 /** Where the drawn Earth is painted while the real one rises over it: on the painted sky, which would else hide it. */
 const UNDER_THE_EARTH = (BACKDROP_ORDER.sky + BACKDROP_ORDER.earth) / 2;
+
+/** Has a paint's shaders compiled before its first use, on a triangle that is never drawn. */
+async function readyPaint(hands: CityStageHands, paint: THREE.Material, wanted: () => boolean): Promise<void> {
+  const geometry = new THREE.BufferGeometry();
+  for (const name of ['position', 'color']) geometry.setAttribute(name, new THREE.BufferAttribute(new Float32Array(9), 3));
+  try {
+    await hands.ready(new THREE.Mesh(geometry, paint), wanted);
+  } finally {
+    geometry.dispose();
+  }
+}
 
 /** Outside `make`, whose own functions would keep the whole stage for as long as a request they wait on. */
 const nothing = (): null => null;
@@ -500,13 +511,17 @@ export class CityStageSkyline {
       return;
     }
     let part: StageSky | StageEarth | null = null;
+    // The drawn Earth reaches farther than the real one, so its copy fades as that rises. That paint is readied too.
+    let paint = kind === 'earth' ? leavingPaint(FADES_IN) : undefined;
     try {
       part = kind === 'sky' ? new StageSky(this.cartridge, plan.backdropShift, picture, true) : new StageEarth(this.cartridge, picture, true);
       const object = part instanceof StageSky ? part.mesh : part.group;
       await hands.ready(object, wanted);
+      if (paint) await readyPaint(hands, paint, wanted);
       if (!fits()) return;
       // Between two frames: it stands unseen, and a copy of the drawn pieces holds their place while it rises.
-      const leaving = this.drawing.leaving(kind === 'sky', kind === 'earth', kind === 'earth' ? UNDER_THE_EARTH : undefined);
+      const leaving = this.drawing.leaving(kind === 'sky', kind === 'earth', paint && UNDER_THE_EARTH, paint);
+      paint = undefined;
       if (part instanceof StageSky) this.sky = part;
       else this.earth = part;
       this.group.add(object);
@@ -517,6 +532,7 @@ export class CityStageSkyline {
       console.warn(`models: ${this.cartridge.hostId}'s late ${kind} could not be put up; the drawing is used`, error);
     } finally {
       part?.dispose();
+      paint?.dispose();
     }
   }
 
@@ -535,7 +551,9 @@ export class CityStageSkyline {
       if (fade.at === 0) fade.part.update(1e3, progress);
       // A frame held up (a tab coming back) does not jump the fade to its end.
       fade.at = reducedMotion ? 1 : Math.min(1, fade.at + Math.min(frameDt, 0.1) / LATE_FADE_SEC);
-      fade.part.fade(fade.at * fade.at * (3 - 2 * fade.at));
+      const share = fade.at * fade.at * (3 - 2 * fade.at);
+      fade.part.fade(share);
+      fade.leaving.fade(1 - share);
       if (fade.at < 1) continue;
       fade.leaving.dispose();
       this.fades.splice(i, 1);

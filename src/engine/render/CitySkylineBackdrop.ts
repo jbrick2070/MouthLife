@@ -150,6 +150,15 @@ function addPiece(bucket: Bucket, piece: SkylinePiece, toWorld: ToWorld, origin:
   }
 }
 
+/** The copy `leaving` makes. `fade`: how much of it shows, where its paint blends. */
+export interface Leaving {
+  fade(share: number): void;
+  dispose(): void;
+}
+/** What that copy is painted with. */
+export const leavingPaint = (blend: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial =>
+  new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, toneMapped: false, depthWrite: false, ...blend });
+
 export class CitySkylineBackdrop {
   readonly group = new THREE.Group();
   private readonly dials: LightDial[] = [];
@@ -357,9 +366,10 @@ export class CitySkylineBackdrop {
    * For a painted sky or the real Earth that comes after the stage is up: the pieces `makeRoom` is about to take
    * away for it, drawn once more as they are lit now, in one mesh that writes no depth. So the newcomer, which
    * lies at the farthest depth, can rise over them. Take it just before `makeRoom`; dispose it once the newcomer
-   * is fully there. A moving piece holds still in it for that moment.
+   * is fully there. A moving piece holds still in it for that moment. With a `material` that blends, the copy can
+   * itself fade.
    */
-  leaving(sky: boolean, earth: boolean, renderOrder = -1): { dispose(): void } {
+  leaving(sky: boolean, earth: boolean, renderOrder = -1, material = leavingPaint()): Leaving {
     const parts: Array<{ mesh: THREE.Mesh; from: number; to: number; order: number; node: THREE.Object3D | null }> = [];
     const whole = (mesh: THREE.Mesh, order: number, node: THREE.Object3D | null): void => {
       parts.push({ mesh, from: 0, to: mesh.geometry.getAttribute('position').count, order, node });
@@ -395,13 +405,15 @@ export class CitySkylineBackdrop {
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, toneMapped: false, depthWrite: false });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'LeavingDrawing';
     mesh.renderOrder = renderOrder; // unless told otherwise before the pieces that stay, which then lie over it
     mesh.frustumCulled = false;
     if (positions.length > 0) this.group.add(mesh);
     return {
+      fade: (share) => {
+        material.opacity = share;
+      },
       dispose: () => {
         mesh.removeFromParent();
         geometry.dispose();

@@ -1018,6 +1018,17 @@ describe('a sky or Earth that comes after the city went up without it', () => {
     expect(leaving.renderOrder).toBeGreaterThan(part(sky, 'PaintedSky')!.renderOrder);
     // The ground is the one that stands at the back; the air shines over everything.
     expect(leaving.renderOrder).toBeLessThan(Math.max(...part(sky, 'StageEarth')!.children.map((mesh) => mesh.renderOrder)));
+    // The drawn one is the larger: what the real one leaves uncovered goes softly, not in the last frame.
+    const paint = leaving.material as THREE.MeshBasicMaterial;
+    expect(paint.blending).not.toBe(THREE.NormalBlending);
+    let was = paint.opacity;
+    expect(was).toBe(1);
+    for (let i = 0; i < 9; i++) {
+      sky.update(0.1, 3 + i / 10, progress(0.5), false);
+      expect(paint.opacity).toBeLessThan(was);
+      was = paint.opacity;
+    }
+    expect(was).toBeLessThan(0.1);
     sky.dispose();
   });
 
