@@ -884,12 +884,28 @@ async function until(cond, ms) {
   return false;
 }
 
+/** The longest wait for the scripted sweep's seal, well inside the 30 minutes a `--jobs` round is given. */
+const SEAL_WAIT_MS = 20 * 60 * 1000;
+/** A game clock that stands this long is not going to reach the seal. */
+const SEAL_STALL_MS = 2 * 60 * 1000;
+/** A render-clock moment this far ahead of now is after the seal, however long the sweep waited for it (seconds). */
+const SEAL_PIN_AHEAD_SEC = SEAL_WAIT_MS / 1000 + 600;
+
 /**
  * The scripted sweep's seal, by the game's own clock (Toronto's first zone seals after about 71 s of it), so a page
- * that runs slowly on a busy machine takes longer and does not fail.
+ * that runs slowly on a busy machine takes longer and does not fail. A clock that has stopped gives up sooner.
  */
 async function untilSealed(page) {
-  await until(async () => { const s = await sim(page); return s.held.sim || s.simSec > 110; }, 1800000);
+  let simSec = -1;
+  let movedAt = Date.now();
+  await until(async () => {
+    const s = await sim(page);
+    if (s.simSec !== simSec) {
+      simSec = s.simSec;
+      movedAt = Date.now();
+    }
+    return s.held.sim || s.simSec > 110 || Date.now() - movedAt > SEAL_STALL_MS;
+  }, SEAL_WAIT_MS);
   return (await sim(page)).held.sim;
 }
 
@@ -2782,9 +2798,9 @@ async function cabSealChecks(page, label) {
   ];
   // Both pictures are drawn at one moment of the render clock, so the skyline's twinkle, its blinking
   // beacons, streetcars and clock hands, and the enamel's shimmer stand exactly as they did. The moment
-  // is 10 minutes ahead of now: the seal (a few minutes at most) starts before it, so its sweep is long
-  // over, and nothing stamped by the clock while driving (foam, the seal) is younger than it.
-  const moment = (await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null))) + 600;
+  // lies past the longest wait for the seal (SEAL_PIN_AHEAD_SEC), so the seal starts before it, its sweep is
+  // long over, and nothing stamped by the clock while driving (foam, the seal) is younger than it.
+  const moment = (await q2(page, () => window.__MOUTHLIFE_QUEST__.pinVisualClock(null))) + SEAL_PIN_AHEAD_SEC;
   /** One picture at the pinned moment (frames still run, so the cab and the lights' levels settle). */
   const pinnedShot = async (name) => {
     await q2(page, (t) => window.__MOUTHLIFE_QUEST__.pinVisualClock(t), moment);
@@ -2809,7 +2825,6 @@ async function cabSealChecks(page, label) {
   const lights0 = await seenLightPixels(page, zones);
   check(`${label}: the dash and zones 1 and 2's skyline lights are in view from the cab`, segBoxes.every((b) => b.inView) && goalBox.inView && lights0[0].size >= 10 && lights0[1].size >= 10, `light pixels seen ${lights0.map((l) => l.size).join('/')} from (${POSE.x}, ${POSE.z}) heading ${POSE.heading.toFixed(2)}`);
   const { png: beforeSeal, at: beforeAt } = await pinnedShot('cab-before-seal');
-  const flashesBefore = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   // Drive: back to the start, a Full sweep with the trigger held, held on the seal.
   await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
   await setHead(page, CAB_HEAD);
@@ -2828,6 +2843,8 @@ async function cabSealChecks(page, label) {
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
   const dashAtSeal = (await cabState(page)).dash;
+  // Surge filled up on the way here and flashed the star by itself: the seal's flash is counted from the hold.
+  const flashesAtSeal = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
@@ -2842,7 +2859,7 @@ async function cabSealChecks(page, label) {
   // The seal's stars fly into the segment first (at most 0.9 s of the visuals' clock, held at the seal); the lamps answer as they land.
   const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   check(`${label}: the zone's segment waits for the seal's stars, then turns gold`, !dashAtSeal.segments[0].sealed && dash1.segments[0].sealed, `sealed on the dash: at the seal ${dashAtSeal.segments[0].sealed}, 2.5 s on ${dash1.segments[0].sealed}`);
-  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
+  check(`${label}: the seal flashes the antenna star (G1.4)`, sealed && flashesAfter === flashesAtSeal + 1, `flashes ${flashesAtSeal} at the seal -> ${flashesAfter}`);
   const { png: afterSeal, at: afterAt } = await pinnedShot('cab-after-seal');
   const stillOverlay = (await cabState(page)).cab.overlay;
   check(`${label}: both pictures at one moment of the render clock, nothing over the view`, beforeAt === moment && afterAt === moment && stillOverlay.vignette < 0.01 && stillOverlay.fade === 0, `render clock ${beforeAt} and ${afterAt} (pinned ${moment}), vignette ${stillOverlay.vignette.toFixed(3)}, fade ${stillOverlay.fade}`);
@@ -5237,13 +5254,71 @@ const onPlainSky = (checks) => async (page, label) => {
 /** The painted sky's colour against its own picture (channel sum): the frame's dither and the stars left out. */
 const PAINTED_TOL = 14;
 /**
- * The painted skies: each city has its own, up at the first frame, the right way up and round (a bearing on
+ * A city's sky pictures are held back this long at most: longer than its warm-up takes without them, and short
+ * enough to leave the rest of the warm-up its time inside its own 12 s limit on a busy machine.
+ */
+const SKY_HOLD_MS = 2500;
+
+/** The served names of one city's sky pictures, found in the build by their bytes (a face under 4 kB is inlined: no request). */
+function skyFiles(host) {
+  const source = join(ROOT, 'src/quest/assets/sky', host);
+  const faces = readdirSync(source).map((f) => readFileSync(join(source, f)));
+  const assets = join(ROOT, BUILD.dir, 'assets');
+  return new Set(readdirSync(assets).filter((f) => f.endsWith('.webp') && faces.some((face) => face.equals(readFileSync(join(assets, f))))));
+}
+
+/**
+ * Picks `city` with its sky pictures held back, as on a slow line, and reads the sky in the frame its warm-up
+ * first reads done (or failed, past its limit). `early`: it read so while the pictures were still held.
+ */
+async function pickWithSlowSky(page, city, host) {
+  const files = skyFiles(host);
+  const match = (url) => files.has(url.pathname.split('/').pop());
+  let release;
+  const held = new Promise((done) => (release = done));
+  let asked = 0;
+  await page.route(match, async (route) => {
+    asked++;
+    await held;
+    await route.continue();
+  });
+  try {
+    await q2(page, (city) => {
+      window.__skyAtDone = null;
+      let from = 0;
+      const look = () => {
+        const q = window.__MOUTHLIFE_QUEST__;
+        const warm = q.cityId === city ? q.prewarmState.state : 'other';
+        if (warm !== 'other') from ||= performance.now();
+        if (warm === 'done' || warm === 'failed') window.__skyAtDone = { warm, ms: Math.round(performance.now() - from), ...q.paintedSkyState };
+        else setTimeout(look, 10);
+      };
+      look();
+    }, city);
+    await pickCity(page, city);
+    const done = () => q2(page, () => window.__skyAtDone !== null);
+    const early = await until(done, SKY_HOLD_MS);
+    release();
+    await until(done, 20000);
+    const atDone = await q2(page, () => window.__skyAtDone);
+    return { files: files.size, asked, early, atDone };
+  } finally {
+    release();
+    await page.unroute(match);
+  }
+}
+
+/**
+ * The painted skies: each city has its own, up when its warm-up ends, the right way up and round (a bearing on
  * each side against the picture itself; the control, the picture mirrored, is not that), mirrored by the street.
  */
 async function paintedSkyChecks(page, label) {
   const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
   const rows = [];
-  for (const [city, host] of [['world_1', 'toronto'], ['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora']]) {
+  // Every city is mounted anew here (Toronto last), so that its pictures have to be fetched.
+  if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_2') await freshCity(page, 'world_1');
+  for (const [city, host] of [['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora'], ['world_1', 'toronto']]) {
+    const slow = await pickWithSlowSky(page, city, host);
     await freshCity(page, city);
     const state = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
     const probe = (await sim(page)).probe;
@@ -5272,12 +5347,13 @@ async function paintedSkyChecks(page, label) {
       await unpin(page);
     }
     for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, false);
-    rows.push({ host, state, off });
+    rows.push({ host, state, off, slow });
   }
   check(
-    `${label}: each city's own painted sky is up from the first frame and mirrored by its street`,
-    rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
-    JSON.stringify(rows.map((r) => r.state)),
+    `${label}: each city's own painted sky is up when its warm-up ends, however late its pictures, and mirrored by its street`,
+    rows.every((r) => r.slow.files >= 5 && r.slow.asked === r.slow.files && !r.slow.early && r.slow.atDone?.warm === 'done' && r.slow.atDone.id === r.host && r.slow.atDone.settled && r.slow.atDone.mix === 1) &&
+      rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
+    JSON.stringify(rows.map((r) => ({ ...r.slow, now: r.state }))),
   );
   check(
     `${label}: on both sides of every city the sky is the picture's own colour there (within ${PAINTED_TOL}); the picture mirrored, the control, is not`,
@@ -6668,12 +6744,17 @@ const QUIET_DROP = [0.06, 0.2];
  * mounds' own luminance change) in the far kerb band, measured with this smoke at the G2 head (6319cff,
  * the discard dither), per identified mound. G3's sink must take more than MOUND_CHECKER_DROP off their sum.
  *
- * Since only the mounds in front of the head are drawn (cap 192, it was 256 all round), the counts are this build's
- * own, and the cap's edge no longer falls on the mounds G2 measured there: "cap-limited" compares the mean instead.
+ * Since only the mounds in front of the head are drawn (cap 192, it was 256 all round), the counts are this build's own.
  */
 // Measured at 6319cff with this file's moundFarEnergy (--only g3mounds); only the mounds with measurable
 // checker energy there (1.0 or more) are kept: those the dither was showing on.
-const G2_MOUND_CHECKER = { ordinary: { count: 142, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 192, mean: true, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
+const G2_MOUND_CHECKER = { ordinary: { count: 142, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 192 } };
+/**
+ * The cap-limited edge no longer falls on the mounds G2 measured, so its mean checker energy, over every mound
+ * measured there, is held under a fixed limit: between the sunk mounds' (0.5) and the dithered G2 build's at the
+ * nearest seat it was measured, its cap setting the edge there too (1.4, over 35 mounds).
+ */
+const MOUND_CAPPED_MAX = 0.8;
 const MOUND_CHECKER_DROP = 0.7; // (0.8 from the old 1.0 m eye; from 1.3 m more of each mound's top shows)
 
 /** The pixels of a rect changed by at least `min` between two pictures, as a mask over the picture. */
@@ -7899,11 +7980,9 @@ async function moundSinkChecks(page, label) {
   let ok = preconditions;
   for (const r of rows) {
     const g2 = G2_MOUND_CHECKER[r.name];
-    if (g2.mean) {
-      const before = g2.per.reduce((t, p) => t + p.energy, 0) / g2.per.length;
-      const drop = 1 - r.mean / before;
-      if (!(r.per.length >= 10 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
-      notes.push(`${r.name}: ${r.per.length} mounds measured (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), mean energy ${before.toFixed(1)} -> ${r.mean.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
+    if (!g2.per) {
+      if (!(r.per.length >= 10 && r.mean < MOUND_CAPPED_MAX && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
+      notes.push(`${r.name}: ${r.per.length} mounds measured (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), mean energy ${r.mean.toFixed(2)} (limit ${MOUND_CAPPED_MAX})`);
       continue;
     }
     // Mounds G2 measured with real checker energy, matched by cell.
@@ -7914,7 +7993,7 @@ async function moundSinkChecks(page, label) {
     if (!(same.length >= 3 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
     notes.push(`${r.name}: ${same.length} mounds matched (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), energy ${before.toFixed(1)} -> ${after.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
   }
-  check(`${label}: the far mounds sink instead of dithering: their screen-door checker energy drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
+  check(`${label}: the far mounds sink instead of dithering: screen-door checker energy more than ${MOUND_CHECKER_DROP * 100}% below G2's at an ordinary uncapped edge and under ${MOUND_CAPPED_MAX} at a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
 }
 
 /** The far mounds' checker energy at the poses, printed as JSON (--only g3mounds; old hooks only, so the G2 head runs it too). */
@@ -13158,6 +13237,9 @@ async function runDev(browser, url) {
   if (!ONLY || ONLY === 'cab' || ONLY === 'street') await cabPages(() => openPage(browser, `${url}?iwer=1`, { spyLayer: true }), 'cab');
 }
 
+/** Release build: Home and the city it travels to differ at least this much (median over twelve regions of the picture). */
+const DIST_TRAVEL_CHANGE = 25;
+
 async function runDist(browser, url) {
   checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: false });
   // Still: the table's picture and the picker (a normal-motion page starts in the cab: distCockpitRound).
@@ -13186,32 +13268,36 @@ async function runDist(browser, url) {
     const canEnter = await page.locator('#quest-enter-vr').isEnabled();
     if (canEnter) {
       await page.locator('#quest-enter-vr').click();
-      await page.waitForTimeout(2500);
-      const prologuePng = await page.screenshot();
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 1);
-      });
-      await page.waitForTimeout(250);
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 0);
-      });
+      const tap = async (id) => {
+        const button = (value) => page.evaluate(({ id, value }) => window.__MOUTHLIFE_IWER__?.controllers?.right?.updateButtonValue(id, value), { id, value });
+        await button(1);
+        await page.waitForTimeout(250);
+        await button(0);
+      };
+      // The release build has no hook: its save says when the opening is over. The opening ignores B until its
+      // story card can be read, so B is pressed again until then.
+      const introSeen = () => page.evaluate(() => Object.entries(window.localStorage).some(([k, v]) => k.endsWith('mouthlife_save_v2') && v.includes('"hasSeenCosmicIntro":true')));
+      await page.waitForTimeout(1000);
+      const seenBefore = await introSeen();
+      let skipped = false;
+      for (let i = 0; i < 40 && !skipped; i++) {
+        await tap('b-button');
+        await page.waitForTimeout(500);
+        skipped = await introSeen();
+      }
       // Home may stay dark for up to 1.5 s until its sky is there, and takes no press before that.
       await page.waitForTimeout(2600);
-      const homePng = await page.screenshot();
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 1);
-      });
-      await page.waitForTimeout(250);
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 0);
-      });
-      await page.waitForTimeout(2000);
-      const cityPng = await page.screenshot();
-      check('dist home: ?start=city ignored, Prologue Skip leads Home, and A travels into city', !prologuePng.equals(homePng) && !homePng.equals(cityPng));
+      const homePng = await shoot(page, 'dist-home');
+      const regions = [];
+      for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 4; gx++) regions.push({ x0: (gx * VIEWPORT.width) / 4, y0: (gy * VIEWPORT.height) / 3, x1: ((gx + 1) * VIEWPORT.width) / 4, y1: ((gy + 1) * VIEWPORT.height) / 3 });
+      let travelled = 0;
+      for (let i = 0; i < 3 && travelled < DIST_TRAVEL_CHANGE; i++) {
+        await tap('a-button');
+        await page.waitForTimeout(4000);
+        travelled = median(await boxChange(page, homePng, await shoot(page, 'dist-home-city'), regions));
+        console.log(`      (dist home: after A press ${i + 1}, the median region change from Home is ${travelled.toFixed(1)})`);
+      }
+      check('dist home: ?start=city ignored, Prologue Skip leads Home, and A travels into city', !seenBefore && skipped && travelled >= DIST_TRAVEL_CHANGE, `intro seen before ${seenBefore}, after Skip ${skipped}; A changes the picture's regions by ${travelled.toFixed(1)} (median)`);
       await page.evaluate(() => window.__MOUTHLIFE_IWER__?.activeSession?.end?.().catch(() => undefined));
       await page.waitForTimeout(400);
     } else {

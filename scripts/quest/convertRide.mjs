@@ -65,12 +65,13 @@ function withoutSlivers(buf, name) {
   return out;
 }
 
-/** The playable mouth's shapes come without a picture: their colours are a baked shade (scripts/quest/mouth_shapes.py). */
-const atlas = join(src, `${city}_atlas.png`);
-const pictured = existsSync(atlas);
 const pad4 = (b) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
 const shipped = only ? new Map(openKit(readFileSync(join(outDir, `${city}.mlk`))).map((f) => [f.name, f.data])) : null;
 if (only && !(shipped.has(only) && shipped.has(`${only}_far`))) throw new Error(`convertRide: ${city}.mlk has no ${only}`);
+// The playable mouth's shapes come without a picture: their colours are a baked shade (scripts/quest/mouth_shapes.py).
+// With --only the shipped model says which it is (its picture-places flag): ride_atlas.py --only writes no picture.
+const atlas = join(src, `${city}_atlas.png`);
+const pictured = shipped ? (shipped.get(only).readUInt32LE(20) & 2) !== 0 : existsSync(atlas);
 const list = [];
 const bodies = [];
 let offset = 0;
