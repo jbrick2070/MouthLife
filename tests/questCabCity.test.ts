@@ -219,7 +219,7 @@ describe('The town on the other three sides (CAB_CITY_RING)', () => {
         for (const f of city.footFaces) expect(f.z).toBeLessThan(-2.5);
         expect(city.rearZ).toBe(Math.min(...city.blocks.map((b) => b.min.z)));
         // What the ring costs an eye if all of it were in view.
-        const triangles = ring.reduce((n, [m]) => n + streetCopy(m, kit.models.get(m)!).indices.length / 3, 0);
+        const triangles = ring.reduce((n, [m]) => n + streetCopy(m, kit.models.get(m)!, true).indices.length / 3, 0);
         expect(triangles).toBeLessThanOrEqual(18_000);
       } finally {
         free();
@@ -253,14 +253,14 @@ describe('The town on the other three sides (CAB_CITY_RING)', () => {
     });
   }
 
-  it.each(CITY_WORLD_IDS)('%s: draws light copies, so a whole town takes at most 52,000 triangles an eye, and the roofs stay where their lamps stand', (worldId) => {
+  it.each(CITY_WORLD_IDS)('%s: draws middle copies, so a whole town takes at most 62,000 triangles an eye, and the roofs stay where their lamps stand', (worldId) => {
     const { cart, kit, city, free } = build(worldId);
     try {
-      expect(city.triangles).toBeLessThanOrEqual(52_000);
+      expect(city.triangles).toBeLessThanOrEqual(62_000);
       const top = (m: PropMesh) => m.indices.reduce((y, v) => Math.max(y, m.positions[v * 3 + 1]), -Infinity);
       for (const [model, , , size] of CAB_CITY[cart.hostId]) {
         const copies = kit.models.get(model)!;
-        expect(Math.abs(top(streetCopy(model, copies)) - top(copies.near)) * size, `${model}'s roof, in units`).toBeLessThan(0.35);
+        expect(Math.abs(top(streetCopy(model, copies, false)) - top(copies.near)) * size, `${model}'s roof, in units`).toBeLessThan(0.35);
       }
     } finally {
       free();

@@ -11,6 +11,7 @@ import type { SharedRideKit } from '../finale/rideKit';
 import { NOISE } from '../finale/rideShaders';
 import { placeRing, RING_TURN_SPEED, streetCopy } from './cabCityRing';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
+import type { PropMesh } from './propAssets';
 
 /** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees), optional authored district. */
 export type CabCitySpot = readonly [model: string, x: number, z: number, size: number, turn?: number, district?: number];
@@ -293,19 +294,21 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     throw new Error(`cab city: no placement list for ${cartridge.hostId}`);
   }
   const ring = placeRing(cartridge, CAB_CITY_MAX_DISTRICTS, CAB_CITY_DIAL_STEPS);
-  const geos = new Map<string, THREE.BufferGeometry>();
+  const geos = new Map<PropMesh, THREE.BufferGeometry>();
   let totalVerts = 0;
   let totalIdx = 0;
-  for (const model of new Set([...spots.map((s) => s[0]), ...ring.map((r) => r.spot[0])])) {
+  const drawn = (model: string, inRing: boolean) => {
     const copies = kit.models.get(model);
     if (!copies) throw new Error(`cab city: ${cartridge.hostId} has no model ${model}`);
-    const m = streetCopy(model, copies);
+    return streetCopy(model, copies, inRing);
+  };
+  for (const m of new Set([...spots.map((s) => drawn(s[0], false)), ...ring.map((r) => drawn(r.spot[0], true))])) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.positions), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.normals), 3));
     g.setAttribute('uv', new THREE.BufferAttribute(Float32Array.from(m.uvs!), 2));
     g.setIndex(new THREE.BufferAttribute(Uint16Array.from(m.indices), 1));
-    geos.set(model, g);
+    geos.set(m, g);
     totalVerts += g.getAttribute('position').count;
     totalIdx += g.getIndex()!.count;
   }
@@ -343,8 +346,8 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   mesh.sortObjects = false;
   mesh.perObjectFrustumCulled = false;
 
-  const geoIds = new Map<string, number>();
-  for (const [model, g] of geos) geoIds.set(model, mesh.addGeometry(g));
+  const geoIds = new Map<PropMesh, number>();
+  for (const [m, g] of geos) geoIds.set(m, mesh.addGeometry(g));
 
   const { assignments } = assignCityDials(cartridge, spots);
   const m4 = new THREE.Matrix4();
@@ -368,7 +371,8 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     const rm = kit.models.get(model)!;
     // The feet, the roofs and the lamps on them are measured on the full copy, whatever is drawn.
     const near = rm.near;
-    triangles += streetCopy(model, rm).indices.length / 3;
+    const shape = drawn(model, false);
+    triangles += shape.indices.length / 3;
 
     const footOffsetY = CAB_SKYLINE_PLACE.baseY - near.min[1] * size;
     posV.set(assign.x, footOffsetY, z);
@@ -376,7 +380,7 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     sclV.set(size, size, size);
     m4.compose(posV, q, sclV);
 
-    const instId = mesh.addInstance(geoIds.get(model)!);
+    const instId = mesh.addInstance(geoIds.get(shape)!);
     mesh.setMatrixAt(instId, m4);
     tmpColor.setRGB((assign.step + 0.5) / CAB_CITY_DIAL_STEPS, (assign.district + 0.5) / CAB_CITY_MAX_DISTRICTS, 0);
     mesh.setColorAt(instId, tmpColor);
@@ -488,12 +492,12 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   const ahead = new THREE.Vector3(0, 0, 1);
   ring.forEach(({ spot, x, district, step }, i) => {
     const [model, , z, size, turn = 0, lift = 0, lean = 0] = spot;
-    const shape = streetCopy(model, kit.models.get(model)!);
+    const shape = drawn(model, true);
     triangles += shape.indices.length / 3;
     posV.set(x, CAB_SKYLINE_PLACE.baseY + lift - shape.min[1] * size, z);
     q.setFromAxisAngle(up, (turn * Math.PI) / 180).multiply(lean3.setFromAxisAngle(ahead, (lean * Math.PI) / 180));
     m4.compose(posV, q, sclV.set(size, size, size));
-    const instId = mesh.addInstance(geoIds.get(model)!);
+    const instId = mesh.addInstance(geoIds.get(shape)!);
     mesh.setMatrixAt(instId, m4);
     // Floating parts turn at speeds of their own (0.6 to 1 of RING_TURN_SPEED), so they never move as one.
     const speed = lift > 0 ? 0.6 + 0.4 * ((i * 0.37) % 1) : 0;
