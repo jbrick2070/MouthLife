@@ -905,7 +905,7 @@ export class CabCloseUp {
         const s = f.session;
         const reach = (s.hasHydroSonicUpgrade ? BRUSH_HYDROSONIC_RADIUS_MULT : 1) * (s.overdriveActive ? BRUSH_OVERDRIVE_RADIUS_MULT : 1);
         const arc = s.hasBassUpgrade ? BRUSH_BASS_ARC_RAD : s.hasHydroSonicUpgrade ? BRUSH_HYDROSONIC_ARC_RAD : BRUSH_BASE_ARC_RAD;
-        this.sweep.lay(fan, brush, f.street ?? f.terrainY, scrubbing, reach, arc / 2, dt);
+        this.sweep.lay(fan, brush, f.street ?? f.terrainY, scrubbing, reach, arc / 2, dt, f.reducedMotion);
         // Its points are places on the street itself, not in HYDRA-1's frame.
         fan.parent.updateMatrix();
         fan.matrix.copy(fan.parent.matrix).invert();

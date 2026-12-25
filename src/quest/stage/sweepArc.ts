@@ -1,15 +1,20 @@
-// The mark of the brush's sweep, from the cab: while HYDRA-1 scrubs, a thin soft arc of light lies on the
-// street round the front of the brush, over the ground's own bumps, as far and as wide as the sim cleans;
-// nothing at rest. The flat green fan it takes the place of (EntityBatchRenderer, kept at the table) stood
-// in the air like a sheet of glass.
+// The mark of the brush's sweep, from the cab: while HYDRA-1 scrubs, a fine soft line of light runs over the
+// street like a ripple, from the brush to where its cleaning ends, over the ground's own bumps and as wide as
+// the sim cleans; nothing at rest. Under Reduce Motion it lies still where the cleaning ends. The flat green
+// fan it takes the place of (EntityBatchRenderer, kept at the table) stood in the air like a sheet of glass.
 //
 // The material is the dash cards' own kind (a picture, see-through, no fog), so it adds no program.
 
 import * as THREE from 'three';
 import type { BrushPose, Ground } from './brushPose';
 
-/** The arc's soft band (cartridge units from HYDRA-1's centre, for the plain brush), and how it is drawn. */
-export const SWEEP = { inner: 1.44, outer: 1.84, lift: 0.02, opacity: 0.18, fadeSec: 0.08 } as const;
+/**
+ * The arc's soft band where its run ends (cartridge units from HYDRA-1's centre, for the plain brush), how far
+ * back it starts, its runs in a second (well under the three flashes a second that are too many), and how it
+ * is drawn. `opacity` is what the fine line has at its best, halfway; at less than half of this it was lost in
+ * the plaque's own pattern. Over the whole band it comes to less than 0.09.
+ */
+export const SWEEP = { inner: 1.44, outer: 1.84, run: 0.42, perSec: 1.4, lift: 0.02, opacity: 0.4, fadeSec: 0.08 } as const;
 
 const ALONG = 32;
 const ACROSS = 4;
@@ -27,10 +32,9 @@ const LIGHT = [214, 255, 248] as const;
 const SHADE = [6, 62, 78] as const;
 
 /**
- * The arc's picture, its strength in alpha: a fine line of light round the outer side with its own soft shade
- * in front of it, and a veil of light that fades back to the brush. Light beside shade is what the eye finds
- * at so little strength, on yellow plaque and on clean enamel alike, and it whitens nothing. It fades to
- * nothing at every edge.
+ * The arc's picture, its strength in alpha: a fine line of light round the outer side with a softer shade in
+ * front of it, and a faint veil of light back towards the brush. Light beside shade is what the eye finds, on
+ * yellow plaque and on clean enamel alike, and it whitens nothing. It fades to nothing at every edge.
  */
 export function sweepPicture(w = 64, h = 64): Uint8Array {
   const out = new Uint8Array(w * h * 4);
@@ -38,8 +42,8 @@ export function sweepPicture(w = 64, h = 64): Uint8Array {
   for (let j = 0; j < h; j++) {
     const v = (j + 0.5) / h;
     const line = Math.exp(-Math.pow((v - 0.64) / 0.09, 2));
-    const shade = Math.exp(-Math.pow((v - 0.8) / 0.09, 2));
-    const veil = 0.5 * smoothstep(v, 0, 0.64) * (1 - smoothstep(v, 0.64, 0.74));
+    const shade = 0.6 * Math.exp(-Math.pow((v - 0.8) / 0.09, 2));
+    const veil = 0.22 * smoothstep(v, 0, 0.64) * (1 - smoothstep(v, 0.64, 0.74));
     const dark = smoothstep(v, 0.68, 0.78);
     for (let i = 0; i < w; i++) {
       const off = Math.abs(((i + 0.5) / w) * 2 - 1);
@@ -59,6 +63,8 @@ export class SweepArc {
   readonly material: THREE.MeshBasicMaterial;
   private readonly at = new THREE.Vector3();
   private shown = 0;
+  /** How far along its run the arc is: 0 at the brush, 1 where the cleaning ends. */
+  private ran = 0;
 
   constructor() {
     const uv: number[] = [];
@@ -101,18 +107,23 @@ export class SweepArc {
   /**
    * Lays the arc under `mesh` for this frame, and shows it only while the brush scrubs. `reach` is how much
    * farther than the plain brush the player's own cleans, `halfArc` how far to each side (radians). A frame
-   * with no time in it (a held picture) shows it at once.
+   * with no time in it (a held picture) shows it at once. `still` keeps it at the end of its run.
    */
-  lay(mesh: THREE.Mesh, brush: BrushPose, ground: Ground, scrubbing: boolean, reach: number, halfArc: number, dt: number): void {
+  lay(mesh: THREE.Mesh, brush: BrushPose, ground: Ground, scrubbing: boolean, reach: number, halfArc: number, dt: number, still: boolean): void {
     const k = dt > 0 ? 1 - Math.exp(-dt / SWEEP.fadeSec) : 1;
+    // A new scrub starts a new run, already in sight.
+    if (scrubbing && this.shown <= 0.02) this.ran = 0.3;
+    else this.ran = (this.ran + dt * SWEEP.perSec) % 1;
     this.shown += ((scrubbing ? 1 : 0) - this.shown) * k;
-    this.material.opacity = SWEEP.opacity * this.shown;
+    // It rises out of the brush's feet and is gone where the cleaning ends.
+    this.material.opacity = SWEEP.opacity * this.shown * (still ? 1 : Math.sin(Math.PI * this.ran));
     mesh.visible = this.shown > 0.02;
     if (!mesh.visible) return;
+    const back = still ? 0 : SWEEP.run * (1 - this.ran);
     const position = this.geometry.getAttribute('position') as THREE.BufferAttribute;
     let v = 0;
     for (let j = 0; j <= ACROSS; j++) {
-      const radius = (SWEEP.inner + ((SWEEP.outer - SWEEP.inner) * j) / ACROSS) * reach;
+      const radius = (SWEEP.inner - back + ((SWEEP.outer - SWEEP.inner) * j) / ACROSS) * reach;
       for (let i = 0; i <= ALONG; i++) {
         const p = onStreet(brush, ground, radius, ((i / ALONG) * 2 - 1) * halfArc, this.at);
         position.setXYZ(v++, p.x, p.y, p.z);
