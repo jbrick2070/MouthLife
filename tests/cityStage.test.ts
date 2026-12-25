@@ -561,6 +561,12 @@ describe('the Earth under Station Aurora', () => {
         expect(!!sky.group.getObjectByName('PaintedSky'), what).toBe(hasSky);
         expect(!!sky.group.getObjectByName('StageEarth'), what).toBe(hasEarth);
         const left = coloursOf(sky);
+        // A district's lights that are all gone cost no draw call.
+        sky.drawing.group.traverseVisible((o) => {
+          const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+          const drawn = g && (g.getAttribute('position').array as Float32Array).slice(0, Math.min(g.drawRange.count, 1e6) * 3);
+          if (drawn) expect(drawn.some((v) => v !== 0), `${what}: an empty mesh is drawn`).toBe(true);
+        });
         expect(left.has(0x1d4ed8), `${what}: the flat Earth`).toBe(!hasEarth);
         expect(left.has(0x2dd4bf), `${what}: the ribbons`).toBe(!hasSky);
         expect(left.has(0x93c5fd), `${what}: the tooth of stars`).toBe(!hasSky);

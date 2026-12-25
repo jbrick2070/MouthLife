@@ -325,8 +325,11 @@ export class CitySkylineBackdrop {
     for (const { mesh, by, from, to } of this.underIn) {
       if (!(by === 'sky' ? sky : earth)) continue;
       const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-      (position.array as Float32Array).fill(0, from * 3, to * 3);
+      const corners = position.array as Float32Array;
+      corners.fill(0, from * 3, to * 3);
       position.needsUpdate = true;
+      // A mesh with nothing left in it (a district's stars) is no draw call either.
+      if (mesh.visible) mesh.visible = corners.subarray(0, Math.min(position.count, mesh.geometry.drawRange.count) * 3).some((v) => v !== 0);
     }
     if (sky) {
       for (const { mesh, down, from, to } of this.loweredIn) {
