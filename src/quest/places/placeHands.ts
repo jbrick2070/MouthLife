@@ -15,8 +15,11 @@ export const GLOVE_FADE_SEC = 0.2;
 export interface PlaceHands {
   /** Add it to the place's scene itself: a hand's pose is in the world's metres there. */
   readonly group: THREE.Group;
-  /** Once a frame. A null hand fades out where it was last seen. `hidden`: passthrough, where the player sees their own. */
-  step(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null, hidden: boolean): void;
+  /**
+   * Once a frame. A null hand fades out where it was last seen. `hidden`: passthrough, where the player sees
+   * their own. With Reduce Motion the fingers are in place at once.
+   */
+  step(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null, hidden: boolean, reducedMotion?: boolean): void;
   dispose(): void;
 }
 
@@ -44,11 +47,11 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
     return { mesh, seen: false };
   };
 
-  const stepOne = (g: Glove, hand: PrologueHandPose | null, dt: number): void => {
+  const stepOne = (g: Glove, hand: PrologueHandPose | null, dt: number, bendDt: number): void => {
     const axes = hand?.axes ?? null;
     if (hand && axes) {
       // Closing the hand here takes the crystal or a pin: the fingertips come together, ready to hold it.
-      poseGlove(g.mesh, hand.pos, axes.forward, axes.up, hand.held ? 'hold' : 'open', dt);
+      poseGlove(g.mesh, hand.pos, axes.forward, axes.up, hand.held ? 'hold' : 'open', bendDt);
       g.seen = true;
     }
     const m = g.mesh.material;
@@ -59,7 +62,7 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
 
   return {
     group,
-    step(dt, left, right, hidden) {
+    step(dt, left, right, hidden, reducedMotion = false) {
       if (!gloves) {
         // The model comes with the cab's: until it is there (or has failed), there is no glove to show.
         const set = models();
@@ -67,8 +70,9 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
         gloves = [make('quest-place-glove-left', set, 1), make('quest-place-glove-right', set, -1)];
       }
       group.visible = !hidden;
-      stepOne(gloves[0], left, dt);
-      stepOne(gloves[1], right, dt);
+      const bendDt = reducedMotion ? 1 : dt;
+      stepOne(gloves[0], left, dt, bendDt);
+      stepOne(gloves[1], right, dt, bendDt);
     },
     dispose() {
       group.removeFromParent();

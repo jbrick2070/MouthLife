@@ -670,7 +670,7 @@ export class HomeWorld {
 
   /** The gloves, once a frame, under an open card too. */
   stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
-    this.hands?.step(dt, left, right, this.deps.isPassthrough());
+    this.hands?.step(dt, left, right, this.deps.isPassthrough(), this.deps.isReducedMotion());
   }
 
   step(ctx: HomeStepContext): boolean {

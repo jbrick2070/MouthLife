@@ -323,6 +323,11 @@ describe('the same fingers elsewhere', () => {
     expect(part).toBeGreaterThan(0);
     expect(part).toBeLessThan(0.4 * all);
     expect(all).toBeGreaterThan(0.008);
+    // With Reduce Motion the whole of it in one frame, while the glove itself still fades.
+    hands.step(1 / 72, { pos: at, axes, held: false }, null, false, true);
+    expect(point(mesh.geometry, MIDDLE).distanceTo(open)).toBeLessThan(1e-6);
+    hands.step(1 / 72, null, null, false, true);
+    expect((mesh.material as THREE.Material).opacity).toBeGreaterThan(0.8);
     hands.dispose();
     paint.dispose();
   });

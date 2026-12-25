@@ -411,7 +411,8 @@ export class CabControls {
    * - Hidden when no hand/controller pose exists or `alpha <= 0.01`.
    * - Snapped cleanly onto the tilted stick knob / lever T-bar while grabbed.
    * - Following the tracked hand palm or controller grip pose freely otherwise.
-   * The fingers close round a control, point near a dash button and else do as the pose says, over `dt`.
+   * The fingers close round a control, point near a dash button and else do as the pose says, over `dt`
+   * (left out, or a whole second with Reduce Motion: at once).
    */
   updateGloves(drive: GlovePoseInput | null, tool: GlovePoseInput | null, dt = 1): void {
     this.placeGlove('drive', drive, dt);
