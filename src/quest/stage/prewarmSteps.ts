@@ -1,4 +1,5 @@
-// The bookkeeping of the warm-up chain (main.ts startPrewarm): which assets fell back, and the time limit.
+// The bookkeeping of the warm-up chain (main.ts startPrewarm): which assets fell back, and the time limits.
+import { inTime, PICTURE_WAIT_MS } from './inTime';
 
 /**
  * An asset the warm-up waits for ends one of two ways: loaded, or fallen back. A fallback is remembered,
@@ -32,6 +33,38 @@ export class PrewarmAssets<Name extends string = string> {
       this.fallen.add(name);
       report(err);
       resume(null);
+    });
+  }
+}
+
+/**
+ * The skies and effect pictures: asked for together when a warm-up starts and waited for once, under one limit.
+ * One that stalls costs the steps behind it these few seconds, not the whole warm-up, and later warm-ups nothing.
+ * It is not given up: its owner still shows it when it comes.
+ */
+export class PictureWait {
+  private due: Promise<unknown> | null = null;
+  /** Loads that have used up their time. Their owners hand out the same promise for as long as they run. */
+  private readonly late = new WeakSet<Promise<unknown>>();
+
+  /** `loads` never reject. */
+  start(loads: readonly Promise<unknown>[]): void {
+    const open = new Set(loads.filter((load) => !this.late.has(load)));
+    for (const load of open) void load.then(() => open.delete(load));
+    this.due = inTime(Promise.all(open), PICTURE_WAIT_MS).then(() => open.forEach((load) => this.late.add(load)));
+  }
+
+  /** True once this warm-up's wait has ended. */
+  get over(): boolean {
+    return this.due === null;
+  }
+
+  /** Calls `resume` when the pictures are there or their time is up. */
+  wait(resume: () => void): void {
+    const due = this.due;
+    void (due ?? Promise.resolve()).then(() => {
+      if (this.due === due) this.due = null;
+      resume();
     });
   }
 }

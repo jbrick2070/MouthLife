@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AwayDeadline, PrewarmAssets } from '../src/quest/stage/prewarmSteps';
+import { AwayDeadline, PictureWait, PrewarmAssets } from '../src/quest/stage/prewarmSteps';
 
 const settle = async () => {
   for (let i = 0; i < 6; i++) await Promise.resolve();
@@ -122,5 +124,108 @@ describe('warm-up time limit (E1)', () => {
     limit.cancel();
     pass(5000);
     expect(expired).not.toHaveBeenCalled();
+  });
+});
+
+describe('the wait for the skies and effect pictures', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** The chain's shape round this step: the pictures are asked for at the start, and it runs again from the top when their wait ends. */
+  function warmUp(wait: PictureWait, pictures: () => Promise<unknown>[]) {
+    const log = { waits: 0, models: 0 };
+    const run = (fresh: boolean): void => {
+      if (fresh) wait.start(pictures());
+      if (!wait.over) {
+        log.waits++;
+        wait.wait(() => run(false));
+        return;
+      }
+      log.models++;
+    };
+    return { log, run };
+  }
+
+  it('one that never answers holds the models back for four seconds, once', async () => {
+    const hung = new Promise<void>(() => undefined);
+    const { log, run } = warmUp(new PictureWait(), () => [Promise.resolve(), hung, Promise.resolve()]);
+    run(true);
+    await vi.advanceTimersByTimeAsync(3900);
+    expect(log).toEqual({ waits: 1, models: 0 });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(log).toEqual({ waits: 1, models: 1 });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(log).toEqual({ waits: 1, models: 1 });
+  });
+
+  it('several share the one limit, which runs from the start of the warm-up', async () => {
+    const wait = new PictureWait();
+    wait.start([new Promise(() => undefined), new Promise(() => undefined), new Promise(() => undefined)]);
+    // The teeth and the props take three seconds to load first.
+    await vi.advanceTimersByTimeAsync(3000);
+    const resume = vi.fn();
+    wait.wait(resume);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(resume).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(wait.over).toBe(true);
+  });
+
+  it('pictures that are there cost no time', async () => {
+    const { log, run } = warmUp(new PictureWait(), () => [Promise.resolve(), Promise.resolve()]);
+    run(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(log).toEqual({ waits: 1, models: 1 });
+  });
+
+  it('one that has used up its time holds no later warm-up back, but a new one still gets its own', async () => {
+    const wait = new PictureWait();
+    const hung = new Promise<void>(() => undefined);
+    const resumed = vi.fn();
+    const warm = (loads: Promise<unknown>[]) => {
+      wait.start(loads);
+      wait.wait(resumed);
+    };
+    warm([hung, Promise.resolve()]);
+    await vi.advanceTimersByTimeAsync(4100);
+    expect(resumed).toHaveBeenCalledTimes(1);
+    // VR is entered, and the next city mounted: the same request is still open.
+    warm([hung, Promise.resolve()]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(resumed).toHaveBeenCalledTimes(2);
+    warm([hung, new Promise((r) => setTimeout(r, 1000))]);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(resumed).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(resumed).toHaveBeenCalledTimes(3);
+  });
+
+  it('a wait that a newer warm-up has replaced does not end the new one', async () => {
+    const wait = new PictureWait();
+    wait.start([new Promise(() => undefined)]);
+    wait.wait(() => undefined);
+    await vi.advanceTimersByTimeAsync(2000);
+    wait.start([new Promise(() => undefined)]);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(wait.over).toBe(false);
+  });
+});
+
+describe('the time limits together (main.ts startPrewarm)', () => {
+  const read = (file: string) => readFileSync(join(__dirname, '../src/quest', file), 'utf8');
+
+  it('waits for no sky or effect picture but through the one limit', () => {
+    const main = read('main.ts');
+    const chain = main.slice(main.indexOf('function startPrewarm('), main.indexOf("cityPicker.addEventListener('change'"));
+    expect(chain).not.toMatch(/show\([^)]*\)\.then|readyPlaceSky\([^)]*\)\.then|\.load\(\)\]?\)?\.then/);
+    expect(chain.match(/prewarmPictures\.wait\(/g)).toHaveLength(1);
+  });
+
+  it('a stall in two groups still leaves time before the deadline', () => {
+    const ms = (file: string, name: string) => Number(new RegExp(`const ${name} = ([\\d_]+)`).exec(read(file))![1].replace('_', ''));
+    const waits = [ms('stage/inTime.ts', 'PICTURE_WAIT_MS'), ms('cockpit/vrCabModels.ts', 'VR_CAB_LOAD_TIMEOUT_MS'), ms('stage/springLook.ts', 'LOAD_TIMEOUT_MS')].sort((a, b) => b - a);
+    expect(ms('cockpit/cabBodyModel.ts', 'LOAD_TIMEOUT_MS')).toBeLessThanOrEqual(waits[0]);
+    expect(waits[0] + waits[1]).toBeLessThanOrEqual(ms('main.ts', 'PREWARM_DEADLINE_MS') - 3000);
   });
 });

@@ -173,7 +173,7 @@ import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWor
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
-import { placeSkyPicture, placeSkySettled, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
+import { placeSkyPicture, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
 import { homeSkyForCard, skyOnOpening } from './places/skyVeil';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
@@ -252,7 +252,7 @@ import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, PROP_MAP_ANISOTROPY, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
-import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
+import { AwayDeadline, PictureWait, PrewarmAssets } from './stage/prewarmSteps';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { applyTuneSearch, setTuning, TUNING, tuningSnapshot, type TuningValues } from './tuning';
@@ -1615,10 +1615,11 @@ const prewarmRun = {
 };
 const prewarmDeadline = new AwayDeadline(PREWARM_DEADLINE_MS);
 const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
+const prewarmPictures = new PictureWait();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'placeSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'pictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -3429,7 +3430,11 @@ function startPrewarm(fresh = true): void {
     void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
     // The first session's own sky, so its first second is not the plain one.
     const place = enteredVrOnce ? null : firstPlace();
-    if (place) void readyPlaceSky(place);
+    prewarmPictures.start([
+      cabSky.painted.show(cabSky.painted.id),
+      ...(place ? [readyPlaceSky(place)] : []),
+      ...[surgeStrip, sparkPicture].filter((p) => !p.settled).map((p) => p.load()),
+    ]);
   }
   prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
@@ -3499,35 +3504,19 @@ function startPrewarm(fresh = true): void {
     }
     publishPlaqueFilm();
   }
-  if (!cabSky.painted.settled) {
-    // The city's painted sky is up before the city is first shown.
+  if (!prewarmPictures.over) {
+    // The city's painted sky is up before the city is first shown. The Surge wave's picture and the sparks' are
+    // uploaded with the rest, so the first Surge does not stop to load them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void cabSky.painted.show(cabSky.painted.id).then(() => {
+    prewarmPictures.wait(() => {
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
-        testMarkPrewarmStage(gen, 'paintedSky', performance.now() - stageT0);
+        testMarkPrewarmStage(gen, 'pictures', performance.now() - stageT0);
         startPrewarm(false);
       }
     });
     return;
   }
   cabSky.painted.finish();
-  if (!enteredVrOnce && !placeSkySettled()) {
-    const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void readyPlaceSky(firstPlace() ?? 'home').then(() => {
-      testMarkPrewarmStage(gen, 'placeSky', performance.now() - stageT0);
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') startPrewarm(false);
-    });
-    return;
-  }
-  if (!surgeStrip.settled || !sparkPicture.settled) {
-    // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
-    const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void Promise.all([surgeStrip.load(), sparkPicture.load()]).then(() => {
-      testMarkPrewarmStage(gen, 'effectPictures', performance.now() - stageT0);
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
-    });
-    return;
-  }
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
