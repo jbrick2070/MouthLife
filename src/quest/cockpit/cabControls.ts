@@ -275,6 +275,7 @@ export class CabControls {
     if (models.leverTexture) this.ownedTextures.push(models.leverTexture);
     if (models.gloveTexture) this.ownedTextures.push(models.gloveTexture);
 
+    const plain = this.stick.material as THREE.Material;
     const oldStick = this.stick.geometry;
     const oldLever = this.lever.geometry;
     const oldGloveD = this.gloveDrive.geometry;
@@ -301,6 +302,8 @@ export class CabControls {
     this.gloveToolMat = gToolMat;
     this.gloveDrive.material = gDriveMat;
     this.gloveTool.material = gToolMat;
+    // Nothing wears the built-in parts' paint any more: this frees its shader program. The paint still owns it.
+    plain.dispose();
   }
 
   /** Writes the stick's resting grip centre in cab metres (for D4 grab distance checks). */

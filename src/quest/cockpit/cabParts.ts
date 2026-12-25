@@ -408,7 +408,7 @@ export interface CabBody {
 
 /**
  * Merges the pieces into the shell body, drawn first (`renderOrder`), never culled (as the parts were),
- * with the paint's three materials (vertex colours; the gloss with the livery as its map).
+ * with the paint's three materials (vertex colours, and the livery as their map).
  */
 export function buildCabBody(pieces: PiecesByKind, paint: CabPaint, renderOrder: number, anisotropy = 4): CabBody {
   const group = new THREE.Group();
@@ -418,7 +418,8 @@ export function buildCabBody(pieces: PiecesByKind, paint: CabPaint, renderOrder:
   const ranges = {} as Record<MatcapKind, PartRanges>;
   for (const kind of ['gloss', 'satin', 'rubber'] as const) {
     const merged = mergePieces(pieces[kind]);
-    const material = paint.material(kind, 0xffffff, { vertexColors: true, map: kind === 'gloss' ? livery : null });
+    // All three wear the livery, one shader program between them; the satin and the rubber read its white corner.
+    const material = paint.material(kind, 0xffffff, { vertexColors: true, map: livery });
     const mesh = new THREE.Mesh(merged.geometry, material);
     mesh.name = `cab-body-${kind}`;
     mesh.renderOrder = renderOrder;
@@ -442,7 +443,6 @@ export function buildCabBody(pieces: PiecesByKind, paint: CabPaint, renderOrder:
         const merged = mergePieces(next[kind], white);
         meshes[kind].geometry.dispose();
         meshes[kind].geometry = merged.geometry;
-        // A new paint, not the old one changed: the built-in stick and lever share the plain rubber.
         meshes[kind].material = paint.material(kind, 0xffffff, { vertexColors: true, map: picture });
         ranges[kind] = merged.ranges;
       }

@@ -6719,7 +6719,7 @@ if (TEST_HOOKS) {
       // white atlas stands in, so the program stays the same), the bezel and its rivets are triangle
       // ranges of the satin mesh (folded to nothing, then given back).
       if (name === 'cabLivery') {
-        // The code-built cab wears it on the gloss mesh; the cockpit model on all three.
+        // All three paints wear it.
         const wear = (from: THREE.Texture, to: THREE.Texture) => {
           for (const mesh of Object.values(shell.body.meshes)) {
             const m = mesh.material as THREE.MeshMatcapMaterial;

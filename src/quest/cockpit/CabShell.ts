@@ -171,8 +171,9 @@ export class CabShell {
     // G1.4: the lamps on the headlamp pods, the antenna and the gauge hood (their housings are in the body).
     this.lamps = new CabLamps(SHELL_ORDER);
     g.add(this.lamps.group);
-    // G1.5: the stick and the lever, on the body's rubber paint (the paint owns it).
-    this.controls = new CabControls(this.body.meshes.rubber.material as THREE.Material, SHELL_ORDER);
+    // G1.5: the stick and the lever, on a plain rubber paint (the paint owns it). It is only compiled if
+    // their models don't load; the body's own rubber has the livery on it.
+    this.controls = new CabControls(paint.material('rubber', 0xffffff, { vertexColors: true }), SHELL_ORDER);
     g.add(this.controls.group);
 
     // The boom and its collar: placed each frame by setBoom().
@@ -320,8 +321,10 @@ export class CabShell {
       map: models.boomTexture,
     });
     // The sculpted Meshy boom carries its own cyan glowing collar ring; keep collar transform updated
-    // for tests/queries while hiding the redundant procedural torus.
+    // for tests/queries, but take the redundant torus out of the scene: a hidden mesh is compiled too.
     this.collar.visible = false;
+    this.collar.removeFromParent();
+    this.collar.geometry.dispose();
   }
 
   get hasBodyModel(): boolean {

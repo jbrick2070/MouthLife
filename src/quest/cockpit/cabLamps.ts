@@ -519,7 +519,8 @@ export class CabLamps {
     (merged.getAttribute('position') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
     (merged.getAttribute('color') as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
     merged.computeBoundingSphere();
-    this.emissive = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide }));
+    // No fog: the lamps are within arm's length, where it changes nothing but the shader program.
+    this.emissive = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide, fog: false }));
     this.emissive.name = 'cab-lamp-lenses';
     this.emissive.material.name = 'cab-lamps';
     this.emissive.renderOrder = renderOrder;
