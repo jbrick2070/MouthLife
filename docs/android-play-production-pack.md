@@ -418,7 +418,104 @@ MouthLife 是一款教育遊戲及刷牙計時器，並非醫療工具。
 
 ---
 
-## 5a. "What's New in 1.2.1" Release Notes (versionCode 17)
+## 5a. "What's New in 1.2.2" Release Notes (versionCode 18)
+
+Translated with agy Neon 2026-12-25; all 11 entries are under 500 characters (the longest has 364).
+
+**Not submitted yet.** 1.2.2 (versionCode 18) and the watch app 1.2.2 (versionCode 1000003) are built from the last 1.2.2 commit on `master`; `android:check-bundle` and `android:check-wear-bundle` must pass at that commit. The owner signs both.
+
+```xml
+<en-US>
+MouthLife 1.2.2 is smoother and takes better care of your progress.
+• Your progress is saved more safely.
+• The brush guide lights up the tooth you are on.
+• Acidic spots are scored more fairly.
+• Softer sparks and new five-point stars.
+• With a controller you can now play every city to the end.
+</en-US>
+<es-419>
+MouthLife 1.2.2 funciona con más fluidez y cuida mejor tu progreso.
+• Tu progreso se guarda de forma más segura.
+• La guía de cepillado ilumina el diente en el que estás.
+• Las manchas ácidas se puntúan de forma más justa.
+• Chispas más suaves y nuevas estrellas de cinco puntas.
+• Con un control ya puedes completar todas las ciudades.
+</es-419>
+<es-ES>
+MouthLife 1.2.2 va más fluido y cuida mejor tu progreso.
+• Tu progreso se guarda con más seguridad.
+• La guía de cepillado ilumina el diente en el que estás.
+• Las manchas ácidas se puntúan de forma más justa.
+• Chispas más suaves y nuevas estrellas de cinco puntas.
+• Ahora puedes completar todas las ciudades con un mando.
+</es-ES>
+<ja-JP>
+MouthLife 1.2.2はより滑らかに動作し、進行状況をより大切に守ります。
+• 進行状況がより安全に保存されます。
+• 歯磨きガイドが、今磨いている歯を光らせます。
+• 酸性になった部分の採点が、より公平になりました。
+• 火花がより柔らかくなり、星の形も新しくなりました。
+• コントローラーで、すべての街を最後までプレイできるようになりました。
+</ja-JP>
+<de-DE>
+MouthLife 1.2.2 läuft flüssiger und passt besser auf deinen Fortschritt auf.
+• Dein Fortschritt wird sicherer gespeichert.
+• Der Putz-Coach lässt den Zahn leuchten, an dem du gerade bist.
+• Säurestellen werden fairer bewertet.
+• Sanftere Funken und neue fünfzackige Sterne.
+• Mit einem Controller kannst du jetzt jede Stadt bis zum Ende spielen.
+</de-DE>
+<fr-FR>
+MouthLife 1.2.2 est plus fluide et prend mieux soin de ta progression.
+• Ta progression est enregistrée de façon plus sûre.
+• Le guide de brossage illumine la dent sur laquelle tu es.
+• Les taches acides sont notées plus équitablement.
+• Étincelles plus douces et nouvelles étoiles à cinq branches.
+• Avec une manette, tu peux désormais terminer toutes les villes.
+</fr-FR>
+<pt-BR>
+MouthLife 1.2.2 está mais fluido e cuida melhor do seu progresso.
+• Seu progresso é salvo com mais segurança.
+• O guia de escovação ilumina o dente em que você está.
+• As manchas ácidas são pontuadas de forma mais justa.
+• Faíscas mais suaves e novas estrelas de cinco pontas.
+• Com um controle, agora você pode jogar cada cidade até o fim.
+</pt-BR>
+<ko-KR>
+MouthLife 1.2.2가 더 부드러워지고 진행 상황을 더 잘 지켜줘요.
+• 진행 상황이 더 안전하게 저장돼요.
+• 양치 가이드가 지금 닦고 있는 치아를 밝혀줘요.
+• 산성 부위가 더 공정하게 채점돼요.
+• 더 부드러운 불꽃과 새로운 오각별.
+• 이제 컨트롤러로 모든 도시를 끝까지 플레이할 수 있어요.
+</ko-KR>
+<zh-CN>
+MouthLife 1.2.2 更流畅，也更妥善地守护你的进度。
+• 你的进度保存得更安全。
+• 刷牙引导会点亮你正在刷的那颗牙齿。
+• 酸性斑点评分更公平。
+• 更柔和的火花和全新五角星。
+• 现在可以用手柄把每座城市玩到最后。
+</zh-CN>
+<zh-TW>
+MouthLife 1.2.2 更流暢，也更妥善守護你的進度。
+• 你的進度儲存得更安全。
+• 刷牙引導會點亮你正在刷的那顆牙齒。
+• 酸性斑點的計分更公平。
+• 更柔和的火花與全新五角星。
+• 現在可以用控制器把每座城市玩到底。
+</zh-TW>
+<zh-HK>
+MouthLife 1.2.2 運作更流暢，並更妥善保護你的進度。
+• 你的進度儲存得更穩妥。
+• 刷牙指引會點亮你正在刷的那顆牙齒。
+• 酸性斑點的評分更公平。
+• 更柔和的火花與全新五角星。
+• 現在可以用控制器把每座城市玩到最後。
+</zh-HK>
+```
+
+## 5b. "What's New in 1.2.1" Release Notes (versionCode 17)
 
 Translated by agy Neon 2026-12-21; all 11 entries are under 500 characters.
 
