@@ -66,6 +66,8 @@ const REACHED = /* glsl */ `
 `;
 /** How bright the painted sky may be (linear, its brightest channel) before the stars over it start to go, and where they are gone. */
 export const STAR_HIDE = { from: 0.05, to: 0.22 } as const;
+/** A star nearer than this (in the sky group's own units) is dust floating by. Every real one is at 36 or more. */
+const DUST_WITHIN = 20;
 const STAR_SHOWS = /* glsl */ `
   uniform samplerCube uSky;
   uniform float uSkyMix;
@@ -75,6 +77,8 @@ const STAR_SHOWS = /* glsl */ `
     if (dir.y < uStarFloor * length(dir)) return 0.0;
     vec3 c = texture(uSky, dir).rgb;
     float lit = uFront < ${ALL_LIT.toFixed(1)} ? mix(${FRONT.stars.toFixed(2)}, 1.0, reached(normalize(dir))) : 1.0;
+    // Dust that hangs near the player (placeSky.ts) is in front of the painted sky, so nothing outshines it.
+    if (dot(dir, dir) < ${(DUST_WITHIN * DUST_WITHIN).toFixed(1)}) return lit;
     return lit * (1.0 - uSkyMix * smoothstep(${STAR_HIDE.from.toFixed(2)}, ${STAR_HIDE.to.toFixed(2)}, max(c.r, max(c.g, c.b))));
   }
 `;
@@ -188,7 +192,15 @@ const STAR_VERT = /* glsl */ `
     float pxPerDeg = uHalfViewportH * projectionMatrix[1][1] * ${(Math.PI / 180).toFixed(8)};
     gl_PointSize = clamp(aSizeDeg * pxPerDeg, ${STAR_PX.min.toFixed(1)}, ${STAR_PX.max.toFixed(1)});
     vBright = (1.0 + uTwinkle * sin(uTime * (0.6 + 0.8 * fract(aPhase * 7.31)) + aPhase)) * starShows(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vec3 at = position;
+    float away = length(position);
+    if (away < ${DUST_WITHIN.toFixed(1)}) {
+      // Dust near the player is larger the nearer it hangs, and drifts within a hand's width, a centimetre a second.
+      gl_PointSize = clamp(aSizeDeg * (1.0 + 3.2 / away) * pxPerDeg, ${STAR_PX.min.toFixed(1)}, ${STAR_PX.max.toFixed(1)});
+      vBright *= 0.8;
+      at += 0.07 * sin(uTime * vec3(0.17, 0.13, 0.11) + aPhase * vec3(1.0, 1.7, 2.3));
+    }
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(at, 1.0);
   }
 `;
 

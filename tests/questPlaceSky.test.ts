@@ -81,4 +81,36 @@ describe('a place\'s painted sky', () => {
     const art = sky.group.children.find((c) => c.name === 'quest-cab-sky-art') as unknown as { material: THREE.ShaderMaterial };
     expect(art.material.uniforms.uMoonShows.value).toBe(0);
   });
+
+  it('hangs stardust near the player in the opening alone, clear of the star and behind the card', () => {
+    // What the prewarm draws is what is on the GPU before anyone looks.
+    const warmed = places.placeSkyStandIns().map((o) => (o as THREE.Points).geometry);
+    const starsOf = (place: 'home' | 'prologue'): THREE.Vector3[] => {
+      const { geometry } = places.createPlaceSky(place).group.children.find((c) => c.name === 'quest-cab-sky-stars') as THREE.Points;
+      expect(warmed).toContain(geometry);
+      const p = geometry.getAttribute('position');
+      return Array.from({ length: p.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, i));
+    };
+    const { STARDUST } = places;
+    const opening = starsOf('prologue');
+    const dust = opening.filter((v) => v.length() < 30);
+    expect(dust).toHaveLength(STARDUST.count);
+    const star = new THREE.Vector3(0, 0.5736, -0.8192);
+    for (const v of dust) {
+      // The story card is 0.72 m away; the farthest corner of it 0.85.
+      expect(v.length()).toBeGreaterThanOrEqual(STARDUST.nearM - 1e-4);
+      expect(v.length()).toBeLessThanOrEqual(STARDUST.farM + 1e-4);
+      // The star's disc is 5.4 degrees in radius; a mote drifts 7 cm each way along each axis at most.
+      const drift = Math.asin((0.07 * Math.sqrt(3)) / v.length());
+      expect(THREE.MathUtils.radToDeg(v.angleTo(star) - drift)).toBeGreaterThan(5.4);
+    }
+    // Most of it is where the player looks, and it is spread over all distances.
+    expect(dust.filter((v) => v.z < 0).length).toBeGreaterThan(dust.length * 0.6);
+    expect(dust.filter((v) => v.length() < 3).length).toBeGreaterThan(dust.length * 0.25);
+    expect(dust.filter((v) => v.length() > 5).length).toBeGreaterThan(dust.length * 0.15);
+    const home = starsOf('home');
+    expect(home.every((v) => Math.abs(v.length() - 38) < 0.01)).toBe(true);
+    // Pulled along its own line of sight, so the picture is the same from the middle of the room.
+    home.forEach((v, i) => expect(v.angleTo(opening[i])).toBeLessThan(1e-3));
+  });
 });
