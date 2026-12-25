@@ -18,7 +18,7 @@ function makeGainParam() {
 }
 
 describe('Whole-repo agy flat-web & shared fixes', () => {
-  it('behavioral #23: two-tab SaveSystem keeps 0 stamps after cross-tab erase with generation writes blocked', () => {
+  it.each([true, false])('#23: cross-tab erase keeps 0 stamps with generation writes blocked=%s', (blocked) => {
     const map = new Map<string, string>();
     let blockGen = false;
     const storage = {
@@ -42,13 +42,17 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
     tabA.save(same);
     expect(tabA.getSave().totalBrushStamps).toBe(44);
 
-    // Tab B erases while generation key writes throw.
-    blockGen = true;
+    // The save's lineage must also protect an erase if its separate marker cannot be stored.
+    blockGen = blocked;
     expect(tabB.eraseScopedSave()).toBe(true);
     expect(tabB.getSave().totalBrushStamps).toBe(0);
     // Stale Tab A saves and must adopt 0 stamps rather than resurrecting 44.
+    const erased = new Map(map);
     const stale = tabA.save();
     expect(stale.totalBrushStamps).toBe(0);
+    expect(stale.localEraseId).toBe(tabB.getSave().localEraseId);
+    expect(map).toEqual(erased);
+    expect(new SaveSystem(new EventBus(), storage).load().totalBrushStamps).toBe(0);
   });
 
   it('behavioral N2: stopFinaleTrack(fade, true) keeps background music silenced until setFinaleDucked(false)', () => {
@@ -126,17 +130,13 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
     expect(stage3d).toContain('attr.addUpdateRange(0, Math.max(1, this.count * 4) * attr.itemSize);');
   });
 
-  it('#22/#23: CityFinaleOverlay/SoundEngine respect pause/hidden and SaveSystem guards lineage on clamp', () => {
+  it('#22: CityFinaleOverlay/SoundEngine respect pause/hidden', () => {
     const fo = read('src/ui/CityFinaleOverlay.ts');
     expect(fo).toContain('if (this.lead === 0 && this.pausedAtMs === null) this.soundtrack.begin();');
     expect(fo).toContain('if (!this.soundtrack.begun && this.pausedAtMs === null && t >= 0) this.soundtrack.begin();');
 
     const se = read('src/engine/audio/SoundEngine.ts');
     expect(se).toContain("if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {");
-
-    const ss = read('src/engine/persistence/SaveSystem.ts');
-    expect(ss).toContain('const lineageBefore = eraseIdOf(this.currentSave);');
-    expect(ss).toContain('if (this.generation === generationBefore && eraseIdOf(next) === lineageBefore)');
   });
 
   it('#47/#48: Duo releases held controls on detach/split change and rebuilds districts on language change', () => {

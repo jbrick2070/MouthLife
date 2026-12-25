@@ -317,7 +317,11 @@ describe('a brush that was never hidden', () => {
     const control = oldWay.load(start.getTime());
     HabitBank.completeBrushAlong(control, { withFlossBonus: true, withMouthwashBonus: false, fullBrush: true, rinseStepOff: true });
     oldWay.save(control);
-    expect(room.saveSys.getSave()).toEqual(oldWay.getSave());
+    // Only the device-local replay receipt is new. The portable save must match exactly.
+    const { localPaidBrushIds, ...progress } = room.saveSys.getSave();
+    expect(localPaidBrushIds).toEqual([expect.stringMatching(/.+/)]);
+    expect(progress).toEqual(oldWay.getSave());
+    expect(room.saveSys.exportSyncCode()).toBe(oldWay.exportSyncCode());
     expect(Object.keys(control.dailySlotsByDate)).toEqual(['2026-11-20']);
   });
 
