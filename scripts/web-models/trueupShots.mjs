@@ -5,10 +5,10 @@
 // captures upper brush and floss screenshots, asserts 0 console/page errors, and with `--time-gpu`
 // measures trimmed browser animation-frame intervals on the Mac GPU.
 
-import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
+import { startPreview } from '../ms-store/browser.mjs';
 
 const require = createRequire(import.meta.url);
 const pwDir = process.env.PLAYWRIGHT_DIR;
@@ -26,26 +26,9 @@ mkdirSync(OUT, { recursive: true });
 const PORT = 4189;
 const URL = `http://127.0.0.1:${PORT}/`;
 
-async function startServer() {
-  const child = spawn(
-    join(ROOT, 'node_modules/.bin/vite'),
-    ['preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'],
-    { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] },
-  );
-  let log = '';
-  child.stdout.on('data', (d) => (log += d));
-  child.stderr.on('data', (d) => (log += d));
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(URL);
-      if (r.ok) return () => child.kill();
-    } catch {
-      /* waiting */
-    }
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  child.kill();
-  throw new Error(`vite preview did not start on ${URL}\n${log}`);
+function startServer() {
+  const args = ['preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort'];
+  return startPreview(join(ROOT, 'node_modules/.bin/vite'), args, { cwd: ROOT, url: URL });
 }
 
 async function openBrushAlong(page, errors) {

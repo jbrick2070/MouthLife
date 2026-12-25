@@ -156,6 +156,19 @@ function findTestBuildMarkers(webDir) {
   return testBuildMarkers.filter((marker) => scripts.some((text) => text.includes(marker)));
 }
 
+// The Store package must come from committed source. `dirty` is null for a `git archive` copy, which
+// cannot hold local edits of its own checkout and is the documented route. An external --web folder has
+// no `builtFrom`: nothing says which revision it holds.
+function assertStoreSource(profile, builtFrom) {
+  if (!profile.store) return;
+  if (!builtFrom || builtFrom.revision === 'unknown') {
+    throw new Error('Refusing to stage a web build of unknown revision for the Store. Run without --web.');
+  }
+  if (builtFrom.workingTreeDirty === true) {
+    throw new Error('Refusing to stage uncommitted changes for the Store. Commit or remove them (untracked files count).');
+  }
+}
+
 // Use the ordered file manifest, after excluding the service worker, so identity and host
 // changes leave the web digest alone. Path, size and content are all part of the digest.
 function webPayloadSHA256(files) {
@@ -214,9 +227,10 @@ function writeStage(work, webDir, profile, manifest, tiles, builtFrom) {
   return inputs;
 }
 
-// A caller supplying its own webDir gets the same provenance as the CLI's --web option.
-function stageCandidate(options) {
-  return stageInputs(options);
+// A caller supplying its own webDir gets the same provenance as the CLI's --web option. `builtFrom` is
+// only for a caller that built that folder itself, as main() does; it must match this checkout.
+function stageCandidate(options, builtFrom) {
+  return stageInputs(options, builtFrom);
 }
 
 function stageInputs({ profileName, version, webDir, outDir, config = identity.loadIdentityConfig() }, builtFrom) {
@@ -235,6 +249,7 @@ function stageInputs({ profileName, version, webDir, outDir, config = identity.l
   if (webSecrets.length) throw new Error(`Refusing to stage secret-looking files: ${webSecrets.join(', ')}`);
   const testBuild = profile.store ? findTestBuildMarkers(source) : [];
   if (testBuild.length) throw new Error(`Refusing to stage a test web build for the Store: ${testBuild.join(', ')}`);
+  assertStoreSource(profile, builtFrom);
 
   fs.mkdirSync(output, { recursive: true });
   const work = path.join(output, '.msix-staging');
@@ -296,10 +311,12 @@ function main() {
   // Check the identity before spending time on the web build.
   const config = identity.loadIdentityConfig();
   identity.assertProfilesDistinct(config);
-  const { version } = identity.resolveProfile(config, options.profileName, { version: options.version });
+  const profile = identity.resolveProfile(config, options.profileName, { version: options.version });
+  const { version } = profile;
   let builtWeb;
   try {
     const builtFrom = options.webDir ? undefined : sourceRevision();
+    assertStoreSource(profile, builtFrom);
     if (builtFrom) builtWeb = options.webDir = buildWeb(undefined, version);
     const inputs = stageInputs(options, builtFrom);
     if (!builtFrom) console.log(`External web payload, source revision unverified, SHA-256 ${inputs.webSHA256}`);

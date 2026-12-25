@@ -241,7 +241,9 @@ test('the Store profile cannot stage with placeholders and stages once filled', 
       /placeholder/);
     assert.equal(fs.existsSync(path.join(root, 'store')), false);
   }
-  const filled = stageCandidate({ profileName: 'store', config: storeConfig(), webDir: web, outDir: path.join(root, 'filled') });
+  // As a `git archive` copy of this commit would say it: the clone running the tests may be dirty.
+  const built = { ...sourceRevision(), workingTreeDirty: null };
+  const filled = stageCandidate({ profileName: 'store', config: storeConfig(), webDir: web, outDir: path.join(root, 'filled') }, built);
   const scratch = stageCandidate({ profileName: 'scratch', config: storeConfig(), webDir: web, outDir: path.join(root, 'scratch') });
   assert.equal(filled.identity.store, true);
   assert.notEqual(filled.identity.packageFamilyName, scratch.identity.packageFamilyName);
@@ -262,6 +264,57 @@ test('a test web build is never staged for the Store', (context) => {
     assert.throws(() => stageCandidate({ profileName: 'store', webDir: web, outDir, config: storeConfig() }), /test web build/);
     assert.equal(fs.existsSync(outDir), false);
   }
+});
+
+test('the Store package is staged only from committed source', (context) => {
+  // A copy of the packaging sources, so the checkout's own state cannot decide the result.
+  const { root } = fixture(context);
+  const copy = path.join(root, 'repo');
+  for (const file of ['windows/msix', 'windows/package.json', 'windows/main.cjs', 'windows/assets.cjs',
+    'windows/outbound.json', 'public/icon-512.png']) {
+    fs.cpSync(path.join(repository, file), path.join(copy, file), { recursive: true });
+  }
+  fs.mkdirSync(path.join(copy, 'src'));
+  fs.writeFileSync(path.join(copy, '.gitignore'), 'out/\n');
+  const config = storeConfig();
+  fs.writeFileSync(path.join(copy, 'windows', 'msix', 'store-identity.json'), JSON.stringify(config));
+  const builder = path.join(root, 'fixture-build.cjs');
+  fs.writeFileSync(builder, `
+    const output = process.argv[process.argv.indexOf('--outDir') + 1];
+    require('node:fs').writeFileSync(require('node:path').join(output, 'index.html'), '<title>Built</title>');
+  `);
+  const out = path.join(copy, 'out');
+  const stage = (...args) => execFileSync(process.execPath, [path.join(copy, 'windows', 'msix', 'stage.cjs'),
+    '--profile', 'store', '--out', out, ...args], { env: { ...process.env, npm_execpath: builder }, stdio: 'pipe' });
+  const refused = (args, message) => {
+    fs.rmSync(out, { recursive: true, force: true });
+    assert.throws(() => stage(...args), message);
+    assert.equal(fs.existsSync(out), false);
+  };
+  const source = () => JSON.parse(fs.readFileSync(path.join(out, 'package-inputs.json'), 'utf8')).source;
+
+  // Neither Git nor an archive marker: the revision is unknown.
+  refused([], /unknown revision|uncommitted/);
+
+  // A `git archive` copy records the commit and no working-tree state.
+  const marker = path.join(copy, '.git-archive-revision');
+  fs.writeFileSync(marker, 'a'.repeat(40) + '\n');
+  stage();
+  assert.deepEqual(source(), { revision: 'a'.repeat(40), workingTreeDirty: null, from: 'git-archive' });
+  refused(['--web', path.join(root, 'web')], /unknown revision/);
+  fs.rmSync(marker);
+
+  if (!gitCheckout) return;
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t', '-c', 'commit.gpgsign=false',
+    ...args], { cwd: copy, stdio: 'pipe' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-qm', 'fixture');
+  fs.rmSync(out, { recursive: true, force: true });
+  stage();
+  assert.equal(source().workingTreeDirty, false);
+  fs.writeFileSync(path.join(copy, 'src', 'experiment.ts'), '// not committed');
+  refused([], /uncommitted/);
 });
 
 test('staging refuses unsafe output directories', (context) => {

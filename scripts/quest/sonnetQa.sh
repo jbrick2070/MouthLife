@@ -9,9 +9,9 @@
 # The review reads a copy of HEAD (or of the last commit) in a folder of its own, with its own node_modules and the dist-quest/ there
 # is when it starts, so the coder goes on working here meanwhile. The copy is removed at the end.
 #
-# Exit 0: the last line is exactly "VERDICT: PASS". Exit 1: exactly "VERDICT: FAIL". Exit 2: no verdict, or
-# the reviewer ran no type check or no tests: that is never a pass. Reports go to reports/vr-qa/, which Git
-# ignores.
+# Exit 0: the last line is exactly "VERDICT: PASS" and the checks line says "tsc ok" and "0 failed".
+# Exit 1: exactly "VERDICT: FAIL". Exit 2: no verdict, the reviewer ran no type check or no tests, or it
+# said PASS over a failed check: that is never a pass. Reports go to reports/vr-qa/, which Git ignores.
 # All of it is read before it starts: this file may change while a review runs.
 main() {
 set -u
@@ -63,7 +63,12 @@ grep -Eq '^[*`]*CHECKS RAN: tsc (ok|failed); vitest [1-9][0-9]* files?, ' "$REPO
 # Bold or code marks round the line are let through; any other word on it is not.
 VERDICT="$(grep -v '^[[:space:]]*$' "$REPORT" | tail -1 | sed -E 's/^[*`[:space:]]+//; s/[*`[:space:]]+$//')"
 case "$VERDICT" in
-  "VERDICT: PASS") exit 0 ;;
+  "VERDICT: PASS")
+    # The last checks line is the reviewer's own count. "10 failed" must not read as "0 failed".
+    grep -E '^[*`]*CHECKS RAN: ' "$REPORT" | tail -1 |
+      grep -Eq '^[*`]*CHECKS RAN: tsc ok; vitest [1-9][0-9]* files?, [1-9][0-9,]* passed, 0 failed([^0-9]|$)' ||
+      { echo "PASS over checks that did not all pass in $REPORT: not a pass" >&2; exit 2; }
+    exit 0 ;;
   "VERDICT: FAIL") exit 1 ;;
   *) echo "no verdict in $REPORT" >&2; exit 2 ;;
 esac

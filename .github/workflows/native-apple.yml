@@ -9,6 +9,16 @@ on:
     branches: [master, main]
     paths:
       - 'native-apple/**'
+      # What the Swift tests read outside native-apple/ (tests/nativeCiWorkflow.test.ts keeps this list).
+      - 'tests/fixtures/**'
+      - 'src/i18n/strings.en.json'
+      - 'src/config/controlsCopyPending.ts'
+      - 'src/engine/controls/controlBindings.ts'
+      - 'src/ui/controlsScreen.ts'
+      - 'src/ui/ControlsOverlay.ts'
+      - 'src/assets/models/**'
+      - 'src/quest/assets/**'
+      - 'docs/vr-assets.md'
       - '.github/workflows/native-apple.yml'
   workflow_dispatch:
 

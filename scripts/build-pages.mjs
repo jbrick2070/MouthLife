@@ -68,4 +68,19 @@ if (!/^\d{1,5}(?:\.\d{1,5}){3}$/.test(storeVersions.windows ?? '')) {
   process.exit(1);
 }
 copyFileSync(STORE_VERSIONS, STORE_VERSIONS_PUBLISHED);
+
+// The website is public: none of the test hooks may be in it (stage.cjs and the Android bundle check
+// the same for their packages).
+const TEST_MARKERS = ['__MOUTHLIFE_DEBUG__', 'data-share-test-diary', '__MOUTHLIFE_QUEST__'];
+const marked = readdirSync(join(ROOT, 'dist'), { recursive: true, withFileTypes: true })
+  .filter((entry) => entry.isFile() && /\.(?:js|mjs|html|css|json|webmanifest)$/.test(entry.name))
+  .flatMap((entry) => {
+    const file = join(entry.parentPath, entry.name);
+    const text = readFileSync(file, 'utf8');
+    return TEST_MARKERS.filter((m) => text.includes(m)).map((m) => `${relative(ROOT, file).replace(/\\/g, '/')} (${m})`);
+  });
+if (marked.length > 0) {
+  console.error(`A test build must not be published: ${marked.join(', ')}`);
+  process.exit(1);
+}
 console.log(`dist/ is ready: the web game, the VR edition in dist/vr/ (${files.length} files) and store-versions.json (Windows ${storeVersions.windows}).`);

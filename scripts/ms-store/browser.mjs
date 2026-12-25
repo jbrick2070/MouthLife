@@ -36,22 +36,38 @@ export async function serveDist(port = 4179) {
   const assets = existsSync(join(dist, 'assets')) ? readdirSync(join(dist, 'assets')).filter((f) => f.endsWith('.js')) : [];
   const hasHook = assets.some((f) => readFileSync(join(dist, 'assets', f), 'utf8').includes('__MOUTHLIFE_DEBUG__'));
   if (!hasHook) throw new Error('dist/ is not a test build: run npm run build:test first');
-  const child = spawn(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(port), '--strictPort'], {
-    cwd: ROOT,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
   const url = `http://localhost:${port}/`;
-  for (let i = 0; i < 100; i++) {
-    try {
-      const r = await fetch(url);
-      if (r.ok) return { url, stop: () => child.kill() };
-    } catch {
-      /* not up yet */
+  const stop = await startPreview(join(ROOT, 'node_modules/.bin/vite'), ['preview', '--port', String(port), '--strictPort'], { cwd: ROOT, url });
+  return { url, stop };
+}
+
+/**
+ * Starts `vite preview` and resolves to its stop() once that process has announced its address and
+ * answers there. An answer alone proves nothing: another checkout's server may hold the port, and
+ * --strictPort then ends ours a moment later, so pictures would come from the wrong build.
+ */
+export async function startPreview(command, args, { cwd, url, tries = 150 }) {
+  const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+  const child = spawn(command, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let log = '';
+  let ended = false;
+  child.stdout.on('data', (d) => (log += d));
+  child.stderr.on('data', (d) => (log += d));
+  child.on('error', (error) => ((ended = true), (log += error.message)));
+  child.on('exit', () => (ended = true));
+  for (let i = 0; i < tries && !ended; i++) {
+    if (log.replace(/\x1b\[[0-9;]*m/g, '').includes('Local:')) {
+      try {
+        const r = await fetch(url);
+        if (r.ok && !ended) return () => child.kill();
+      } catch {
+        /* not up yet */
+      }
     }
     await new Promise((r) => setTimeout(r, 100));
   }
   child.kill();
-  throw new Error(`vite preview did not answer on ${url}`);
+  throw new Error(`vite preview ${ended ? 'exited (is the port taken?)' : 'did not answer'} on ${url}\n${log}`);
 }
 
 export const CHROMIUM_ARGS = ['--mute-audio', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist'];
