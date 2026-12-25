@@ -955,9 +955,10 @@ public enum EnamelShaders {
     float3 slimeAlbedo = mix(pellicleBaseColor, biofilmBaseColor * 0.84, matureBiofilm);
     slimeAlbedo *= (0.78 + 0.34 * microTex);
     // Two tones: the hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
+    float folds = detailTier > 1 ? skyGlossMatrix[2].y : 1.0;
     if (filmOn > 0.0) {
         float3 hollow = mix(pellicleBaseColor, biofilmBaseColor * 0.84, 0.7);
-        slimeAlbedo = mix(hollow, slimeAlbedo, smoothstep(0.10, 0.50, film.b));
+        slimeAlbedo = mix(hollow, slimeAlbedo, max(smoothstep(0.10, 0.50, film.b), 1.0 - folds));
     }
     // The lower dive sun lights flat ground a little less, and slopes facing the player hardly at all:
     // a little ambient and extra fill on those slopes keep the plaque as bright as it was.
@@ -970,7 +971,7 @@ public enum EnamelShaders {
     }
 
     // The folds catch the light, and their hollows sit darker.
-    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;
+    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround * folds;
     if (filmOn > 0.0) { plaqueLit *= 0.95; }
     // Polished enamel mirrors the city's evening sky. Its surface is very slightly wavy, so the glow lies on it in
     // long soft streaks, which is what reads as polished. Web twin: stageSurface.ts.
@@ -1786,7 +1787,7 @@ public enum EnamelShaders {
         let matrix = RenderBridge.scnMat4(
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
-            SIMD4<Float>(domeCalm, 0, 0, 0), zero
+            SIMD4<Float>(domeCalm, Float(StageSky.folds(host: hostId)), 0, 0), zero
         )
         material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")
     }

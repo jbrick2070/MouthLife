@@ -34,6 +34,10 @@ public enum StageSky {
     /// cartridge's own horizon colour belongs to the drawing. Web twin: `STRIP_HAZE` in stageSky.ts.
     public static let stripHaze: [String: UInt32] = ["toronto": 0x937474, "new_orleans": 0x7F4C5D, "tokyo": 0x863C7B]
 
+    /// How deep the plaque's two laid-over pictures read on ultra. Accra's gold plaque under two pictures looked
+    /// alight, so its folds are shallower. Web twin: `setStageSky` in stageSurface.ts.
+    public static func folds(host: String) -> Double { host == "accra" ? 0.5 : 1 }
+
     /// Whether the painted sky stands in for this drawn piece: a sky band, or a drawn sun, moon or water line.
     public static func covers(_ piece: SkylinePiece, host: String) -> Bool {
         if piece.group > 0 { return false }

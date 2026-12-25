@@ -147,6 +147,18 @@ final class StageLookTests: XCTestCase {
         }
     }
 
+    /// Accra's plaque looked alight under full folds: there the web halves the hollows and the fold light, on ultra only.
+    func testAccrasFoldsAreAsShallowAsTheWebs() throws {
+        let web = try String(contentsOf: repo.deletingLastPathComponent().appendingPathComponent("src/engine/render/stageSurface.ts"), encoding: .utf8)
+        XCTAssertTrue(web.contains("STAGE_SKY.folds.value = hostId === 'accra' ? 0.5 : 1;"))
+        for host in CitySkylineArt.hostIds { XCTAssertEqual(StageSky.folds(host: host), host == "accra" ? 0.5 : 1, host) }
+        let lines = try enamelShader()
+        XCTAssertTrue(lines.contains("float folds = detailTier > 1 ? skyGlossMatrix[2].y : 1.0;"))
+        XCTAssertTrue(lines.contains { $0.hasPrefix("slimeAlbedo = mix(hollow, slimeAlbedo,") && $0.contains("1.0 - folds") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("plaqueLit *= 1.0 +") && $0.hasSuffix("* filmGround * folds;") })
+        XCTAssertTrue(lines.contains { $0.contains("Float(StageSky.folds(host: hostId))") })
+    }
+
     func testNoToothOfTheArchIsSunkInItsGumToAHalfMoon() {
         for cart in WorldRegistry.allWorlds {
             let seams = ToothSeams.seamsX(cart)
