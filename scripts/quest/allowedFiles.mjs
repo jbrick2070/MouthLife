@@ -28,6 +28,10 @@ export const ALLOWED_QUEST_FILES = [
   /^assets\/teeth-[A-Za-z0-9_-]{8}\.mlk$/,
   // The ending ride's city models and their pictures (src/quest/finale/rideKit.ts).
   /^assets\/(toronto|new_orleans|tokyo|accra|orbit_aurora|grand)-[A-Za-z0-9_-]{8}\.(mlk|webp)$/,
+  // The city each flight arrives at (scripts/quest/paintArrivals.mjs).
+  /^assets\/arrival_(toronto|new_orleans|tokyo|accra|orbit_aurora)-[A-Za-z0-9_-]{8}\.webp$/,
+  // The faces of its crystal mountain (scripts/quest/paintCrystals.mjs).
+  /^assets\/crystal_faces-[A-Za-z0-9_-]{8}\.webp$/,
   // D4+ / G4 VR-exclusive Meshy 3D models and baked textures (src/quest/assets/vr/; docs/vr-patches/NOTE-models.md).
   /^assets\/(vr_cab_glove|vr_cab_stick|vr_cab_lever|vr_cab_boom|vr_germ|vr_germ_light|vr_sugar_light|vr_colony_light|vr_home_earth|vr_home_earth_mask|vr_home_bench|vr_home_lamp|vr_home_plant|vr_home_station|vr_home_rescue|vr_sample_gold|vr_sample_iron|vr_sample_quartz|vr_trophy_shelf)(_normal)?-[A-Za-z0-9_-]{8}\.(mlp|webp)$/,
 ];
