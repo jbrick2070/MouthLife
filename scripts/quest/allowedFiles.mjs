@@ -21,7 +21,7 @@ export const ALLOWED_QUEST_FILES = [
   // The textured props' pictures (propAssets.ts PROP_TEXTURE_URLS).
   /^assets\/(toronto_watertower|tokyo_vending|neworleans_riverboat|accra_canoe|aurora_satellite)-[A-Za-z0-9_-]{8}\.webp$/,
   // The plaque's close-up relief (src/quest/stage/plaqueFilm.ts) and Tatami cab paint micro-relief (src/quest/cockpit/cabRelief.ts).
-  /^assets\/(plaque_film|cab_relief)-[A-Za-z0-9_-]{8}\.webp$/,
+  /^assets\/(plaque_film|cab_relief|surge_strip|spark_shapes|enamel_polish)-[A-Za-z0-9_-]{8}\.webp$/,
   // The painted skies' cube faces (src/quest/stage/paintedSky.ts).
   /^assets\/(px|nx|py|ny|pz|nz)-[A-Za-z0-9_-]{8}\.webp$/,
   // The playable mouth's 3D teeth and gums (src/quest/stage/mouthModels.ts).
@@ -35,7 +35,7 @@ export const ALLOWED_QUEST_FILES = [
   // The cities' hosts on the thank-you badge (scripts/quest/packHosts.mjs).
   /^assets\/host_portraits-[A-Za-z0-9_-]{8}\.webp$/,
   // D4+ / G4 VR-exclusive Meshy 3D models and baked textures (src/quest/assets/vr/; docs/vr-patches/NOTE-models.md).
-  /^assets\/(vr_cab_glove|vr_cab_stick|vr_cab_lever|vr_cab_boom|vr_germ|vr_germ_light|vr_sugar_light|vr_colony_light|vr_home_earth|vr_home_earth_mask|vr_home_bench|vr_home_lamp|vr_home_plant|vr_home_station|vr_home_rescue|vr_sample_gold|vr_sample_iron|vr_sample_quartz|vr_trophy_shelf)(_normal)?-[A-Za-z0-9_-]{8}\.(mlp|webp)$/,
+  /^assets\/(vr_cab_glove|vr_cab_stick|vr_cab_lever|vr_cab_boom|vr_germ|vr_germ_light|vr_sugar_light|vr_colony_light|vr_home_earth|vr_home_earth_mask|vr_home_bench|vr_home_deck|vr_home_lamp|vr_home_plant|vr_home_station|vr_home_rescue|vr_sample_gold|vr_sample_iron|vr_sample_quartz|vr_trophy_shelf)(_normal)?-[A-Za-z0-9_-]{8}\.(mlp|webp)$/,
 ];
 
 /** Files whose bytes are text worth scanning for banned names (never the audio). */

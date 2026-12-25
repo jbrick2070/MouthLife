@@ -934,12 +934,16 @@ function buildScallopedGingivaCollar(
     const nx = -ap.tz;
     const nz = ap.tx;
 
+    // Half the gap between two teeth, so a slice that falls into it (or just past the last tooth) still has a tooth:
+    // without this it took the default depth and stuck out as a pointed tip.
+    const reach = 0.0076;
+
     // Local neck depth (eased from tooth to tooth, so the ridge's edge has no steps) & distance to nearest contact (papilla) vs crown center (zenith)
     let neckD = 0.9;
     let zenith = 0;
     for (const sp of spans) {
-      if (sClamped >= sp.s0 && sClamped <= sp.s1) {
-        const u = (sClamped - sp.s0) / Math.max(1e-6, sp.s1 - sp.s0);
+      if (sClamped >= sp.s0 - reach && sClamped <= sp.s1 + reach) {
+        const u = Math.max(0, Math.min(1, (sClamped - sp.s0) / Math.max(1e-6, sp.s1 - sp.s0)));
         const next = spans[spans.indexOf(sp) + (u < 0.5 ? -1 : 1)] ?? sp;
         const away = Math.abs(u - 0.5); // 0 at the middle of the tooth, 0.5 where it meets the next
         neckD = (sp.halfD + (next.halfD - sp.halfD) * smoothstep(0, 1, away)) * 0.78;
@@ -949,8 +953,8 @@ function buildScallopedGingivaCollar(
     }
     let rootU = 0;
     for (const sp of spans) {
-      if (sClamped >= sp.s0 && sClamped <= sp.s1) {
-        rootU = (sClamped - sp.s0) / Math.max(1e-6, sp.s1 - sp.s0);
+      if (sClamped >= sp.s0 - reach && sClamped <= sp.s1 + reach) {
+        rootU = Math.max(0, Math.min(1, (sClamped - sp.s0) / Math.max(1e-6, sp.s1 - sp.s0)));
         break;
       }
     }

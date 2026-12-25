@@ -12,7 +12,10 @@ the owner's own account, to make the files. The app works offline with no accoun
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
 | Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
+| Cleared enamel's polish on the flat stage (`stage/enamel_polish.webp`, the Apple app's twin in `AppleModels/stage/`) | Numbers worked out by `scripts/web-models/bakeEnamel.mjs`; no picture, model or other source behind it | The project's own |
 | The painted skies round Home, the opening story and the five cities (`sky/`) | This repository's own code: `scripts/quest/sky/`, drawn once and saved as pictures | The repository's own licence |
+| The Surge wave's water and foam (`street/surge_strip.webp`) | Painted by this repository's own code (`scripts/quest/paintEffects.mjs surge`), the same picture every time | The repository's own licence |
+| What sparks look like in the cab: foam, bubble, jelly, water, star, flake, soft dot, crystal and sugar (`street/spark_shapes.webp`) | Painted by the same script (`paintEffects.mjs sparks`) | The repository's own licence |
 | The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
 | The faces of the flights' crystal mountain (`ride/crystal_faces.webp`) | One generated picture (Codex's image tool, 2026-12-25: "four flat polished faces of a big natural crystal, softly lit from inside, inner veins, neutral grey-blue"), kept as `assets-src/vr/ride/crystal_faces.webp`; `scripts/quest/paintCrystals.mjs` gives it its light, its cut edges and its size | OpenAI Terms of Use: the user owns the output, commercial use, no attribution |
 | The five cities' hosts on the thank-you badge (`ride/host_portraits.webp`) | Two generated sheets (Codex's image tool, 2026-12-25: six people and their waving arms, painted like a family film), kept in `assets-src/vr/hosts/`; the people, their skin and their colours are the game's own (`src/config/hostsAndHistory.ts`), and the first sheet, which had made the darker skins too light, was corrected to them. `scripts/quest/packHosts.mjs` packs them | OpenAI Terms of Use, as above |
@@ -66,6 +69,8 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/toronto.webp` | 971,932 | `1635088a2c7ad13f1a1d3e9e0dc1b65b07cc13b6a034bd03de91a498eb94e961` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
+| `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |
+| `street/surge_strip.webp` | 83,522 | `82ce48f3fd983e0dfe474e106ccdcdd907102dd10721c9433522e250e3574e53` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
@@ -80,6 +85,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` and `plaque_film.png` (plaque relief), plus `cab_reference.jpg` and `cab_relief.png` (cab paint micro-relief, v4: 512 by 512, seams red 1.02 / green 1.01 / height 1.09, tilt 0.005, half-shift correlation all under 0.21). To pack again:
 `cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`
 and `cwebp -q 92 -sharp_yuv assets-src/vr/street/cab_relief.png -o src/quest/assets/street/cab_relief.webp`.
+The pictures of the Surge and the sparks have no source files: `scripts/quest/paintEffects.mjs` paints them, and its first lines say how to pack them again.
 `enamel_relief` and `gum_relief` were omitted after two retries failed Tatami seam checks (`> 1.5`); clean enamel and gum walls keep their existing shading.
 
 ### Painted skies (`src/quest/assets/sky/`, 2026-12-25)
@@ -208,6 +214,23 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 | `vr_trophy_shelf.mlp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | 12,000 | 239,008 | `906cb0d54cc021e772f0cf9d9b80b372ca4fa2bd7fac012f85597033651fce7f` |
 | `vr_trophy_shelf.webp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | — | 109,592 | `b15ce177bb05eec392bde67938b60f393c3f165340ebf47a4a96719897c10349` |
 
+### Home's round deck (`src/quest/assets/vr/`, 2026-12-25)
+
+Made in this repo, no outside model: the shapes are code (`src/quest/places/homeDeck.ts`), and `scripts/quest/bakeHomeDeck.mjs` paints the plates and bakes the light and the furniture's soft shadows in Blender. Bake again after moving furniture.
+
+| File | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `vr_home_deck.webp` | 1024 x 1024 | 62,362 | `a10b73bb47e86299e405a1c0005bc627c400b91a82ef9e39528398f04e78a255` |
+
+### Home's globe maps (`src/quest/assets/vr/`, 2026-12-25)
+
+Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/assets/models/earth_map.webp`), no outside picture.
+
+| File | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `vr_home_earth.webp` | 2048 x 1024 | 256,256 | `7e841c2555344589f02ca6f91773270c42fe6a8db2cbdee48bb6ad015b3522d4` |
+| `vr_home_earth_mask.webp` | 2048 x 1024 | 318,660 | `09f0dbcf86a0247eb522ba8033dfe6370b19f5441eae60eb330b471b1965592e` |
+
 ### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
 
 Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centres and sizes them). The station is cut down in Blender from this repo's `assets-src/vr/models/au_skylab.glb`; the rescue molar in its life ring was generated with Meshy 7.5 from a Codex-generated reference picture (30 credits).
@@ -234,3 +257,11 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\{
 | `floss_pick.mlp` | `01a290c6-8137-7246-9658-6b624e475b9e` | 4,200 | 86,336 | `5568901afda3fbddf5831ed306a68d303c96169ea787092ff43216f7a8809b73` |
 | `floss_pick.webp` | `01a290c6-8137-7246-9658-6b624e475b9e` | — | 102,070 | `7264565e08531d97d3187ada938f67e5af77f59fabfe96bb301074c4ec087070` |
 | `floss_pick_normal.webp` | `01a290c6-8137-7246-9658-6b624e475b9e` | — | 25,948 | `75a274bca8c0e300b41b4a6a25bf1799ef504a559fab540e705d34f04e199bde` |
+
+### The flat game's painted globe (`src/assets/models/home_earth*.webp`, flat web only, NOT in `allowedFiles.mjs`)
+
+Copies of the newer Home globe maps baked from the project's own coast map (no paid generation): `home_earth.webp` (2048x1024 colour, 261,286 bytes) and `home_earth_mask.webp` (red clouds, green town lights, blue land; resized to 1024x512 with `cwebp -q 86 -sharp_yuv`, 134,768 bytes).
+
+### The flat game's opening (`src/assets/models/`, flat web only, NOT in `allowedFiles.mjs`)
+
+`sample_{gold,iron,quartz}.{mlp,webp}` are byte copies of `vr_sample_*` above (the web page may not import VR files). `dying_star.webp` (512x512, 28 KB) is cut from the prologue's own painted sky (`vr_sky_prologue.webp`, crop 640x640 at 704,0, soft round alpha edge; code-painted, no paid generation).

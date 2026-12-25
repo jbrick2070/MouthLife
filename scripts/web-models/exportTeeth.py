@@ -92,6 +92,14 @@ def write(name, light, shade):
     lo, hi = [(lo[i] - middle[i]) * k for i in range(3)], [(hi[i] - middle[i]) * k for i in range(3)]
     n = len(at)
     indices = [i for t in mesh.loop_triangles for i in t.vertices]
+    # A folded triangle faces away from its own corners' normals; its baked shade comes out black, a sliver in the
+    # game. Refused here: move the corner (or cut to another triangle count) and export again.
+    for t in mesh.loop_triangles:
+        a, b, c = (at[i] for i in t.vertices)
+        u, w = [b[i] - a[i] for i in range(3)], [c[i] - a[i] for i in range(3)]
+        face = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+        if sum(face[i] * sum(turned[v][i] for v in t.vertices) for i in range(3)) < 0:
+            raise SystemExit(f'TOOTH {name}: triangle {t.index} is folded, nothing written for it')
     out = bytearray(b'MLP1')
     out += struct.pack('<5I6f', CONVERTER_VERSION, n, len(indices), 1, 0, *lo, *hi)
     for p in at:

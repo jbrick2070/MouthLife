@@ -233,7 +233,8 @@ describe('the cockpit in the ending\'s flight', () => {
     const roof = new THREE.Vector3(0, 0.4, -0.3);
     const before = { card: seen(shell, card), rods: rods.map((r) => seen(shell, r)), boom: seen(shell, boom), roof: seen(shell, roof) };
     expect(before.card).toBe('cab-binnacle');
-    expect(before.rods).toEqual(['cab-binnacle-strut', 'cab-binnacle-strut']);
+    expect(before.rods.length).toBeGreaterThan(0);
+    for (const rod of before.rods) expect(rod).toBe('cab-binnacle-strut');
     expect(before.boom).toBe('cab-boom');
     expect(seen(shell, jewel)).not.toBeNull();
 

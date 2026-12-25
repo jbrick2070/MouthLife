@@ -13,6 +13,7 @@ import { shaderLog, skipShaderLogs } from './shaderLogs';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   CAMPAIGN_PIECES,
+  FINALE_HOST_IDS,
   ENDING_BURSTS,
   ENDING_BURST_SCALE,
   ENDING_TIMES,
@@ -122,11 +123,17 @@ import { GlowPass } from './GlowPass';
 import { finaleRangeCorners } from './models/finaleRange';
 import { finaleBalloonGeometry } from './models/finaleBalloon';
 import { FinaleCityModels, drawnBesideModels, drawnRoadside, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
-import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, finaleSunCorners, isPieceInside, type FinaleSun } from './models/citySkylineModels';
+import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, isPieceInside, type FinaleSun } from './models/citySkylineModels';
 import { FinaleDrift } from './models/finaleDrift';
-import { driftSheetNow, finaleEarthNow, loadCreditsCity } from './models/finaleDriftArt';
+import { driftSheetNow, finaleEarthNow, loadCreditsCity, skyStripNow } from './models/finaleDriftArt';
+import { FINALE_SKIES, FINALE_SKY_TOP } from './models/finaleSkyStrip';
 import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
+import { keepInPicture } from './models/shipInPicture';
+import { SIGN_BADGE, signBadge } from './models/signBadge';
+import { signLines, solidSign } from './models/solidSigns';
+import { CLIMB_PATH, climbStretch } from './models/finaleClimbPath';
+import { FREE_LIGHT_FROM, isFreeLight } from './models/freeLights';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
 import type { QualityTier } from '../types';
@@ -172,12 +179,19 @@ const T = FINALE_TIMES;
 const E = ENDING_TIMES;
 /** How solid the faint coin on a ledge still to earn is (0.24 in the Apple app, where the same number reads clearer). */
 const LEDGE_GHOST = 0.38;
+/** How much longer a firework spark's tail is drawn than the way it flew in its last moment. */
+const SPARK_TAIL = 1.9;
+/** The climbed ledges' colour, as a share (linear light) of PRIZE_LOOK.ledge. */
+const LEDGE_TONE = 0.55;
 
 function hexColor(hex: number): THREE.Color {
   return new THREE.Color().setHex(hex);
 }
 
 // ---------------------------------------------------------------------------------- the relief city
+
+/** The `aKind` of a light that hangs free of any building (1 is a window, 0 a solid piece). */
+const FREE_KIND = 1.25;
 
 const RELIEF_VERT = /* glsl */ `
   attribute vec3 color;
@@ -202,6 +216,7 @@ const RELIEF_VERT = /* glsl */ `
   varying float vAlpha;
   varying vec3 vWorldPos;
   varying float vIsLight;
+  varying float vOff;
   float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
   void main() {
     bool isLight = aKind > 0.5 && aKind < 1.5;
@@ -217,6 +232,8 @@ const RELIEF_VERT = /* glsl */ `
     level *= 1.0 - 0.35 * sm((uT - 14.0) / 1.0);
     if (uOverride >= 0.0) { level = uOverride; flash = 0.0; }
     if (isLight) level *= uGlow;
+    // a light that hangs free (aKind 1.25: freeLights.ts) is not there until it is on
+    vOff = isLight && aKind > 1.1 && level < ${FREE_LIGHT_FROM.toFixed(2)} ? 1.0 : 0.0;
     vec4 wp = modelMatrix * vec4(position, 1.0);
     // Gentle living-water wave undulation on the reflection, anchored seamlessly at y = 0
     if (uMirror > 0.5 && wp.y < 0.0 && uRm < 0.5) {
@@ -259,7 +276,9 @@ const RELIEF_FRAG = /* glsl */ `
   varying float vAlpha;
   varying vec3 vWorldPos;
   varying float vIsLight;
+  varying float vOff;
   void main() {
+    if (vOff > 0.5) discard;
     float a = vAlpha;
     vec3 col = vColor;
     if (uMirror > 0.5) {
@@ -324,7 +343,11 @@ class CityRelief {
   }[] = [];
   /** The city's 3D models, in place of the drawn pieces they stand for (models/finaleCityModels.ts). */
   readonly models: FinaleCityModels | null = null;
+  /** The sun behind this city with its models: painted in the sky (SEA_GLSL), so no solid one is built. */
+  readonly sun: FinaleSun | null;
+
   constructor(art: CityArt, plan: CityFinalePlan, stand: FinaleModelSource | null = null) {
+    this.sun = stand?.plan.finaleSun ?? null;
     const stops = skyStops(art);
     const midHorizon = hexColor(stops.colors[2][0]);
     const inSpace = plan.show === 'meteors';
@@ -379,18 +402,13 @@ class CityRelief {
       const kind = first.light ? 1 : 0;
       const target = first.group > 0 ? moving[first.group - 1] : still.solid;
       const origin = first.group > 0 ? restOf[first.group - 1].world : null;
-      for (const piece of run) this.addPiece(target, piece, kind, cx, origin);
+      for (const piece of run) this.addPiece(target, piece, kind && isFreeLight(piece, art.skyline) ? FREE_KIND : kind, cx, origin);
       run = [];
     };
     if (stand?.plan.finaleRange) this.addRange(still.solid);
-    const sun = stand?.plan.finaleSun;
-    let sunUp = false;
+    const sun = this.sun;
     for (const piece of stand ? drawnBesideModels(art.skyline, stand.plan, !!stand.earth) : art.skyline) {
-      if (sun && piece.group === 0 && isPieceInside(piece, sun.box)) {
-        if (!sunUp) this.addSun(still.solid, sun, piece.order);
-        sunUp = true;
-        continue;
-      }
+      if (sun && piece.group === 0 && isPieceInside(piece, sun.box)) continue;
       if (run.length && (piece.order !== run[0].order || piece.group !== run[0].group)) flush();
       run.push(piece);
     }
@@ -521,19 +539,6 @@ class CityRelief {
     }
   }
 
-  private addSun(b: ReliefBucket, sun: FinaleSun, order: number): void {
-    for (const { x, y, color } of finaleSunCorners(sun)) {
-      const c = hexColor(color);
-      b.pos.push(...skylineWorld(x, y, order, 0));
-      b.col.push(c.r, c.g, c.b);
-      // it brightens like the buildings: a window's flash is too much for something this big
-      b.kind.push(0);
-      b.cx.push(sun.x);
-      b.shade.push(1);
-      b.alpha.push(1);
-    }
-  }
-
   private addProp(b: ReliefBucket, prop: readonly SkylinePiece[], x: number, row: number): void {
     const base = skylineWorld(x, 0, 0);
     const a = skylineAngle(x);
@@ -544,7 +549,7 @@ class CityRelief {
     const scale = FINALE_ROADSIDE_SCALE;
     for (const piece of prop) {
       const c = hexColor(piece.color);
-      const kind = piece.light ? 1 : 0;
+      const kind = piece.light ? (isFreeLight(piece, prop) ? FREE_KIND : 1) : 0;
       const put = (px: number, py: number, back: number, shade: number): void => {
         const d = row + piece.order * 0.01 - back;
         b.pos.push(base[0] + tx * px * scale + nx * d, py * scale, base[2] + tz * px * scale + nz * d);
@@ -613,6 +618,47 @@ class CityRelief {
 
 // ---------------------------------------------------------------------------------- the sky
 
+/**
+ * The evening sea under the finale's sky, and the sun that stands on its horizon. The sea mirrors the sky's own
+ * colour blend (deeper water looks higher into the sky), dimmer the steeper the view. The Apple app uses the same
+ * numbers.
+ */
+const SEA_GLSL = /* glsl */ `
+  // the sky's colour at height h of the dome, lit at 'level'
+  vec3 skyAt(float h, float level, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
+    vec3 glowSky = c0;
+    glowSky = mix(glowSky, c1, sm((h - uSkyH.x) / max(1e-4, uSkyH.y - uSkyH.x)));
+    glowSky = mix(glowSky, c2, sm((h - uSkyH.y) / max(1e-4, uSkyH.z - uSkyH.y)));
+    glowSky = mix(glowSky, c3, sm((h - uSkyH.z) / max(1e-4, uSkyH.w - uSkyH.z)));
+    vec3 night = vec3(0.01, 0.022, 0.07);
+    vec3 space = vec3(0.003, 0.006, 0.022);
+    vec3 col = mix(glowSky * level, night, sm((h - uSkyH.w) / 0.14));
+    return mix(col, space, sm((h - 0.3) / 0.45));
+  }
+  vec3 seaUnder(float depth, float swell, float level, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
+    float ripple = (swell - 0.5) * 0.02;
+    float share = 0.06 + 0.24 * (0.05 + 0.95 * pow(clamp(1.0 - depth, 0.0, 1.0), 4.0));
+    return vec3(0.003, 0.012, 0.034) + skyAt(depth * 1.15 + 0.012 + ripple, level, c0, c1, c2, c3) * share;
+  }
+  // the sun: a soft disc with its middle on the horizon and a small halo. uSun: azimuth, radius, whether there is one.
+  vec3 sunOnSky(vec3 col, float az, float up, float level) {
+    if (uSun.z < 0.5) return col;
+    float r = length(vec2(az - uSun.x, up)) / uSun.y;
+    // pale gold in the middle to orange at the rim (the drawn sun's colours, in linear light)
+    vec3 disc = mix(vec3(0.82, 0.62, 0.3), vec3(0.8, 0.4, 0.08), sm(r / 0.8));
+    disc = mix(disc, vec3(0.75, 0.19, 0.04), sm((r - 0.7) / 0.3));
+    col += vec3(1.0, 0.36, 0.08) * 0.14 * exp(-max(0.0, r - 1.0) * 3.6) * level;
+    return mix(col, disc * (0.15 + 0.85 * level), (1.0 - smoothstep(0.94, 1.04, r)) * sm(level * 6.0));
+  }
+  // and the broken path of light under it, spreading toward the viewer
+  vec3 sunPath(float az, float depth, float swell, float sparkle, float level) {
+    if (uSun.z < 0.5) return vec3(0.0);
+    float across = (az - uSun.x + (swell - 0.5) * 0.02) / (uSun.y * (0.75 + depth * 2.2));
+    float broken = smoothstep(0.42, 0.86, swell * 0.55 + sparkle * 0.6);
+    return vec3(1.0, 0.45, 0.1) * exp(-across * across) * exp(-depth * 6.0) * (0.12 + 0.75 * broken) * level;
+  }
+`;
+
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -640,6 +686,9 @@ const SKY_FRAG = /* glsl */ `
   uniform float uWaveEnd;
   uniform vec3 uAuroraA;
   uniform vec3 uAuroraB;
+  uniform vec4 uSun;
+  uniform sampler2D uStrip;
+  uniform vec4 uStripFx;
   varying vec3 vDir;
   float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
   // whole numbers in, rounded: a compiler may fold a neighbour cell's "+ 1.0" into the product, and the last
@@ -652,6 +701,11 @@ const SKY_FRAG = /* glsl */ `
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
   }
   float fbm(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 3; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
+  ${SEA_GLSL}
+  // what of the strip is its open sky, how much of the rest is added, and how much the gradient steps back for it
+  const vec3 STRIP_FLOOR = vec3(0.07, 0.05, 0.16);
+  const float STRIP_LIGHT = 0.14;
+  const float STRIP_SHADE = 0.22;
   void main() {
     vec3 d = normalize(vDir);
     float h = clamp(d.y, -0.2, 1.0);
@@ -681,31 +735,41 @@ const SKY_FRAG = /* glsl */ `
     level *= 1.0 - 0.3 * sm(uT - 14.0);
     if (uOverride >= 0.0) level = uOverride;
     level *= level;
-    vec3 glowSky = c0;
-    glowSky = mix(glowSky, c1, sm((h - uSkyH.x) / max(1e-4, uSkyH.y - uSkyH.x)));
-    glowSky = mix(glowSky, c2, sm((h - uSkyH.y) / max(1e-4, uSkyH.z - uSkyH.y)));
-    glowSky = mix(glowSky, c3, sm((h - uSkyH.z) / max(1e-4, uSkyH.w - uSkyH.z)));
-    vec3 night = vec3(0.01, 0.022, 0.07);
     vec3 space = vec3(0.003, 0.006, 0.022);
-    vec3 col = mix(glowSky * level, night, sm((h - uSkyH.w) / 0.14));
-    col = mix(col, space, sm((h - 0.3) / 0.45));
-    if (d.y < 0.0 && uSpace < 0.5) {
+    vec3 col = skyAt(h, level, c0, c1, c2, c3);
+    float az = atan(d.x, -d.z);
+    // the city's painted clouds, as light on the evening sky (their open sky adds nothing): mirrored round the circle, their horizon on this one, gone into night above.
+    // uStripFx: from, width, repeats (0: none). Under the horizon the same picture, blurred, is in the water.
+    float painted = 0.0;
+    vec3 strip = vec3(0.0);
+    if (uStripFx.z > 0.5) {
+      float tri = abs(fract(az * uStripFx.z / 12.566370614) * 2.0 - 1.0);
+      float up = abs(d.y);
+      strip = texture2D(uStrip, vec2(uStripFx.x + uStripFx.y * tri, 0.745 * (1.0 - min(up / ${FINALE_SKY_TOP.toFixed(2)}, 1.0))), d.y < 0.0 ? 3.0 : 0.0).rgb;
+      strip = max(strip - STRIP_FLOOR, 0.0) * STRIP_LIGHT * level;
+      painted = 1.0 - smoothstep(${(FINALE_SKY_TOP * 0.45).toFixed(3)}, ${FINALE_SKY_TOP.toFixed(2)}, up);
+    }
+    if (uSpace > 0.5) {
+      // in orbit there is no horizon: the glow fades away downwards instead of ending on a line
+      col = mix(space, col, sm((d.y + 0.03) / 0.16));
+    } else if (d.y >= 0.0) {
+      col = sunOnSky(col * (1.0 - STRIP_SHADE * painted) + strip * painted * smoothstep(0.0, 0.09, d.y), az, d.y, level);
+    } else {
       float depth = -d.y;
-      float az = atan(d.x, -d.z);
       float wt = uRm > 0.5 ? 0.0 : uTime;
       // Perspective-foreshortened ripples: fine near the horizon, wider swells below
       float wz = 1.0 / (depth + 0.04);
-      float horizonBand = exp(-depth * 13.0);
       float midBand = exp(-depth * 4.2);
       float swell = 0.5 + 0.5 * sin(wz * 1.15 - wt * 1.2 + sin(az * 6.0 + wt * 0.35) * 1.4);
       // fine glints, not broad patches: broad ones read as mud
       float sparkle = noise(vec2(az * 110.0 + sin(wz * 0.45 + wt * 0.4) * 0.8, wz * 1.6 - wt * 0.75));
       float glints = smoothstep(0.8, 0.97, sparkle) * (0.4 + 0.6 * swell);
-      vec3 horizonTint = c0 * level;
       vec3 auroraRefl = mix(uAuroraA, uAuroraB, 0.45) * uAurora * 0.16 * midBand * (0.55 + 0.45 * swell);
-      col = vec3(0.003, 0.007, 0.024)
-        + horizonTint * (0.012 + 0.14 * horizonBand * (0.65 + 0.35 * swell) + 0.08 * midBand * glints)
+      col = seaUnder(depth, swell, level, c0, c1, c2, c3)
+        + c0 * level * 0.08 * midBand * glints
+        + sunPath(az, depth, swell, sparkle, level)
         + auroraRefl;
+      col += strip * painted * 0.4 * exp(-depth * 9.0);
     }
     // stars: soft round points at a jittered spot in each cell, warm or cool
     vec3 g = d * 260.0;
@@ -718,7 +782,6 @@ const SKY_FRAG = /* glsl */ `
     // aurora curtains
     // aurora: thin folded ribbons with fine vertical rays, high over the city
     if (uAurora > 0.001 && d.y > 0.12 && d.y < 0.65) {
-      float az = atan(d.x, -d.z);
       float warp = fbm(vec2(az * 3.0 + uTime * 0.04, d.y * 2.0));
       float fold = abs(sin(az * 6.0 + warp * 5.0 + uTime * 0.15));
       float ribbon = pow(1.0 - fold, 5.0);
@@ -913,7 +976,7 @@ const STREAK_VERT = /* glsl */ `
     float widthScale = mix(0.42, 1.0, aCorner.x);
     vec2 offset = (fwd * capExt + side * aCorner.y * ndcHalf * widthScale) / aspect;
     gl_Position = vec4(clip.xy + offset * clip.w, clip.z, clip.w);
-    vColor = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.38), 0.0);
+    vColor = max(mix(vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), color, 1.9), 0.0);
     vAlpha = aStyle.x;
     vUv = aCorner;
   }
@@ -924,15 +987,17 @@ const STREAK_FRAG = /* glsl */ `
   varying float vAlpha;
   varying vec2 vUv;
   void main() {
+    // a thin spark that swells toward its head inside a soft glow of its own colour
     float across = abs(vUv.y);
-    float edge = 1.0 - smoothstep(0.0, 1.0, across);
-    float core = 1.0 - smoothstep(0.0, 0.45, across);
-    float tailFade = smoothstep(0.0, 0.82, vUv.x);
-    float headCap = 1.0 - smoothstep(0.76, 1.0, vUv.x);
-    float body = (edge * edge * 0.55 + core * 0.78) * tailFade * headCap;
-    float headDist = length(vec2((vUv.x - 0.80) * 5.0, vUv.y));
-    float tip = 1.0 - smoothstep(0.0, 0.95, headDist);
-    vec3 col = vColor * (body + tip * 0.95) + vec3(1.0, 0.97, 0.9) * tip * 0.55;
+    float taper = mix(0.12, 1.0, vUv.x * vUv.x);
+    float core = 1.0 - smoothstep(0.0, 0.42 * taper, across);
+    float glow = (1.0 - smoothstep(0.0, 1.0, across)) * (1.0 - across) * taper;
+    float tailFade = smoothstep(0.0, 0.7, vUv.x);
+    float headCap = 1.0 - smoothstep(0.82, 1.0, vUv.x);
+    float body = (glow * 0.6 + core * 0.9) * tailFade * headCap;
+    float headDist = length(vec2((vUv.x - 0.86) * 8.0, vUv.y * 2.2));
+    float tip = 1.0 - smoothstep(0.0, 1.0, headDist);
+    vec3 col = vColor * (body + tip * 0.6) + mix(vColor, vec3(1.0, 0.95, 0.85), 0.3) * tip * 0.2;
     float energy = (body + tip) * vAlpha;
     if (energy < 0.004) discard;
     gl_FragColor = vec4(col * vAlpha, 1.0);
@@ -1034,8 +1099,12 @@ class GlowStreaks {
 const ORBIT_VERT = /* glsl */ `
   attribute vec3 color;
   varying vec3 vColor;
+  varying vec3 vNormalView;
+  varying vec2 vFace;
   void main() {
     vColor = color;
+    vNormalView = normalMatrix * normal;
+    vFace = position.xy;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -1043,9 +1112,25 @@ const ORBIT_VERT = /* glsl */ `
 const ORBIT_FRAG = /* glsl */ `
   uniform float uGlint;
   uniform float uOpacity;
+  uniform float uSolid;
   varying vec3 vColor;
+  varying vec3 vNormalView;
+  varying vec2 vFace;
   void main() {
-    gl_FragColor = vec4(vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35, uOpacity);
+    vec3 col = vColor * 1.42 + vec3(0.86, 0.94, 1.0) * uGlint * 1.35;
+    // the large sign (signBadge.ts): a domed face under a light from up and left, one soft highlight, never white
+    if (uSolid > 0.5) {
+      // toward the viewer whichever way a drawing's triangles were wound
+      vec3 n = normalize(vNormalView);
+      if (n.z < 0.0) n = -n;
+      n = normalize(n + vec3(vFace * 0.45, 0.0));
+      vec3 key = normalize(vec3(-0.45, 0.6, 0.65));
+      float wrap = max(0.0, (dot(n, key) + 0.5) / 1.5);
+      float shine = pow(max(0.0, dot(n, normalize(key + vec3(0.0, 0.0, 1.0)))), 24.0);
+      col = vColor * (0.22 + 1.15 * wrap * wrap) + vec3(1.0, 0.9, 0.75) * shine * 0.3 + vec3(0.86, 0.94, 1.0) * uGlint * 0.45;
+      col = min(col, vec3(0.82));
+    }
+    gl_FragColor = vec4(col, uOpacity);
     #include <colorspace_fragment>
   }
 `;
@@ -1054,7 +1139,8 @@ const PATH_VERT = /* glsl */ `
   varying float vU;
   varying float vRim;
   void main() {
-    vU = clamp(position.y + 0.5, 0.0, 1.0);
+    // along the tube, from the lower ledge to the upper
+    vU = uv.x;
     vec4 mv = modelViewMatrix * vec4(position, 1.0);
     vec3 vn = normalize(normalMatrix * normal);
     vRim = clamp(abs(dot(vn, normalize(-mv.xyz))), 0.0, 1.0);
@@ -1074,10 +1160,10 @@ const PATH_FRAG = /* glsl */ `
     float lit = fill <= 0.001 ? 0.0 : (fill >= 0.999 ? 1.0 : 1.0 - smoothstep(fill - 0.08, fill + 0.02, vU));
     vec3 glass = vec3(0.75, 0.91, 1.0);
     // earned: #A7D8EC, brighter where it faces you; its crest #F3FAFF
-    vec3 link = vec3(0.655, 0.847, 0.925) * (0.75 + 0.45 * vRim);
+    vec3 link = vec3(0.655, 0.847, 0.925) * (0.55 + 0.4 * vRim);
     float d = (vU - shimmer) * 6.5;
     float crest = exp(-d * d) * headGlow * (lit > 0.02 || abs(vU - fill) < 0.18 ? 1.0 : 0.0);
-    vec3 col = mix(glass, link, lit) + vec3(0.953, 0.98, 1.0) * crest * 1.45;
+    vec3 col = mix(glass, link, lit) + vec3(0.953, 0.98, 1.0) * crest * 0.9;
     float a = mix(0.30, 1.0, clamp(lit + crest * 0.85, 0.0, 1.0)) * alpha;
     if (a < 0.004) discard;
     gl_FragColor = vec4(col, a);
@@ -1507,6 +1593,9 @@ export class FinaleStage3D {
   };
 
   private readonly skyUniforms = {
+    uSun: { value: new THREE.Vector4() },
+    uStrip: { value: null as THREE.Texture | null },
+    uStripFx: { value: new THREE.Vector4() },
     uTime: { value: 0 },
     uAurora: { value: 0 },
     uSkyC0: { value: Array.from({ length: 5 }, () => new THREE.Color(0x1e293b)) },
@@ -1524,6 +1613,7 @@ export class FinaleStage3D {
     uAuroraB: { value: new THREE.Color(0xa78bfa) },
   };
   private skyFor = -2;
+  private sunNow: FinaleSun | null = null;
   private readonly reliefs = new Map<number, CityRelief>();
   /** This city with its 3D models, for its own show; `reliefs` are the drawings, which the ending's credits show. */
   private standing: CityRelief | null = null;
@@ -1697,7 +1787,7 @@ export class FinaleStage3D {
     // the dark water the city stands in, with its rippled reflection and horizon shimmer showing through
     const waterGeo = new THREE.CircleGeometry(420, 96);
     waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.55, depthWrite: false });
+    const waterMat = new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.5, depthWrite: false });
     this.track(waterGeo);
     this.track(waterMat);
     this.water = new THREE.Mesh(waterGeo, waterMat);
@@ -2030,7 +2120,7 @@ export class FinaleStage3D {
     // each city's sign as it is stamped into its piece (the ledges' faint coins below need them now)
     cities.forEach((city, i) => {
       if (!city) return;
-      const stamped = emblemGeometry(city.art.emblem, 0.14, PRIZE_LOOK.groove);
+      const stamped = emblemGeometry(solidSign(i, city.art.emblem), 0.14, PRIZE_LOOK.groove);
       this.track(stamped);
       this.coinEmblemGeos.set(i, stamped);
     });
@@ -2122,7 +2212,9 @@ export class FinaleStage3D {
     if (spire.instanceColor) spire.instanceColor.needsUpdate = true;
     this.mountain.add(spire);
     // climbed: pale enamel with a faint cool light of its own
-    this.ledgeLit = new THREE.MeshStandardMaterial({ color: PRIZE_LOOK.ledge, emissive: PRIZE_LOOK.ledgeGlow, emissiveIntensity: 0.14, metalness: 0, roughness: 0.4, envMap: this.env });
+    this.ledgeLit = new THREE.MeshStandardMaterial({ color: PRIZE_LOOK.ledge, emissive: PRIZE_LOOK.ledgeGlow, emissiveIntensity: 0.1, metalness: 0, roughness: 0.5, envMap: this.env, envMapIntensity: 0.3 });
+    // under a full key light the pale enamel burnt to plain white
+    this.ledgeLit.color.multiplyScalar(LEDGE_TONE);
     // not yet climbed: faint glass, so the way up shows without looking like pipes
     this.ledgeDim = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.2, metalness: 0, transparent: true, opacity: 0.32, depthWrite: false });
     this.track(this.ledgeLit);
@@ -2147,11 +2239,10 @@ export class FinaleStage3D {
       this.ledgeGhosts.push(ghost);
     }
     const stops = [ledge3D(-1), ...Array.from({ length: CAMPAIGN_PIECES }, (_, i) => ledge3D(i)), ledge3D(CAMPAIGN_PIECES)];
-    const pathGeo = new THREE.CylinderGeometry(0.016, 0.016, 1, 8);
-    this.track(pathGeo);
     for (let k = 0; k + 1 < stops.length; k++) {
-      const a = new THREE.Vector3(...stops[k]);
-      const b = new THREE.Vector3(...stops[k + 1]);
+      const points = climbStretch(stops[k], stops[k + 1], columns).map((p) => new THREE.Vector3(...p));
+      const pathGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), CLIMB_PATH.steps, CLIMB_PATH.radius, 6);
+      this.track(pathGeo);
       const pm = new THREE.ShaderMaterial({
         vertexShader: PATH_VERT,
         fragmentShader: PATH_FRAG,
@@ -2162,9 +2253,6 @@ export class FinaleStage3D {
       this.track(pm);
       this.pathMaterials.push(pm);
       const m = new THREE.Mesh(pathGeo, pm);
-      m.position.copy(a).add(b).multiplyScalar(0.5);
-      m.scale.set(1, a.distanceTo(b), 1);
-      m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
       m.renderOrder = 6;
       this.mountain.add(m);
     }
@@ -2212,13 +2300,13 @@ export class FinaleStage3D {
       vertexShader: ORBIT_VERT,
       fragmentShader: ORBIT_FRAG,
       // a still glint, set once (the circling signs only show in the ending's last scene)
-      uniforms: { uGlint: { value: 0.2 }, uOpacity: { value: 1 } },
+      uniforms: { uGlint: { value: 0.2 }, uOpacity: { value: 1 }, uSolid: { value: 0 } },
       side: THREE.DoubleSide,
     });
     this.track(orbitMat);
     cities.forEach((city, i) => {
       if (!city) return;
-      const geo = emblemGeometry(city.art.emblem, 0.14);
+      const geo = emblemGeometry(solidSign(i, city.art.emblem), 0.14);
       this.track(geo);
       this.emblemGeos.set(i, geo);
       const orbit = new THREE.Mesh(geo, orbitMat);
@@ -2228,20 +2316,26 @@ export class FinaleStage3D {
     });
     // this city's own large sign (under Reduce Motion it fades by opacity), the light behind it in its
     // colour, and its outline for the shells that bloom into it
-    const emblem = cities[worldIndex]?.art.emblem ?? [];
+    const emblem = solidSign(worldIndex, cities[worldIndex]?.art.emblem ?? []);
+    const signColor = cities[worldIndex]?.art.emblem[0]?.color ?? PRIZE_LOOK.starlight;
     this.outline = emblemOutline(emblem);
-    this.emblemColor.setHex(emblem[0]?.color ?? PRIZE_LOOK.starlight);
+    this.emblemColor.setHex(signColor);
     const signMat = new THREE.ShaderMaterial({
       vertexShader: ORBIT_VERT,
       fragmentShader: ORBIT_FRAG,
-      uniforms: { uGlint: { value: 0 }, uOpacity: { value: 1 } },
+      uniforms: { uGlint: { value: 0 }, uOpacity: { value: 1 }, uSolid: { value: this.quality === 'low' ? 0 : 1 } },
       side: THREE.DoubleSide,
     });
     this.track(signMat);
-    this.sign = new THREE.Mesh(this.emblemGeos.get(worldIndex), signMat);
+    let badge = this.emblemGeos.get(worldIndex);
+    if (badge && this.quality !== 'low') {
+      badge = signBadge(emblemGeometry(emblem, SIGN_BADGE.depth, SIGN_BADGE.side), emblem, signLines(worldIndex));
+      this.track(badge);
+    }
+    this.sign = new THREE.Mesh(badge, signMat);
     this.sign.visible = false;
     this.sign.renderOrder = 7;
-    this.signGlow = sprite(emblem[0]?.color ?? PRIZE_LOOK.starlight);
+    this.signGlow = sprite(signColor);
     this.signGlow.visible = false;
     this.signGlow.renderOrder = 6;
     this.scene.add(this.sign, this.signGlow);
@@ -2261,6 +2355,7 @@ export class FinaleStage3D {
         this.scene.add(this.drift.root);
       }
       this.standModels();
+      this.uploadSky(worldIndex);
       if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
       else if (!this.standing) this.relief(worldIndex);
       // The stand-ins use the molar's and the ledges' own shapes: three.js picks a shader variant
@@ -2381,6 +2476,7 @@ export class FinaleStage3D {
       if (this.modelsFailed) throw new Error('a shader cannot run here');
       relief.group.visible = false;
       this.creditsCity = { index, relief };
+      this.uploadSky(index);
     } catch (error) {
       console.warn('[finale] a credits city could not be built, keeping the drawing', error);
       this.modelsFailed = true;
@@ -2389,6 +2485,12 @@ export class FinaleStage3D {
     } finally {
       this.modelsWarming = false;
     }
+  }
+
+  /** The painted evening goes to the graphics card now, not in the middle of a flight. */
+  private uploadSky(index: number): void {
+    const strip = this.quality !== 'low' ? skyStripNow(index) : null;
+    if (strip) this.renderer?.initTexture(strip);
   }
 
   private relief(i: number): CityRelief | null {
@@ -2410,6 +2512,7 @@ export class FinaleStage3D {
     const shown = standing && this.standing ? this.standing : credits && credits.index === index ? credits.relief : index >= 0 ? this.relief(index) : null;
     if (credits) credits.relief.group.visible = credits.relief === shown;
     for (const r of this.reliefs.values()) r.group.visible = r === shown;
+    this.sunNow = shown?.sun ?? null;
     if (this.standing) this.standing.group.visible = this.standing === shown;
     return shown;
   }
@@ -2436,6 +2539,15 @@ export class FinaleStage3D {
     u.uT.value = t;
     u.uRm.value = this.reducedMotion ? 1 : 0;
     u.uOverride.value = override;
+    // its azimuth as the panorama is laid on the dome; a little wider than drawn, so it reads against the glow
+    const sun = index >= 0 ? this.sunNow : null;
+    if (sun) u.uSun.value.set((sun.x - 32) / 74, (sun.radius / 74) * 1.4, 1, 0);
+    else u.uSun.value.z = 0;
+    const strip = index >= 0 && this.quality !== 'low' ? skyStripNow(index) : null;
+    const lay = FINALE_SKIES[FINALE_HOST_IDS[index] ?? ''];
+    u.uStrip.value = strip;
+    if (strip && lay) u.uStripFx.value.set(lay.from, lay.wide, lay.repeats, 0);
+    else u.uStripFx.value.z = 0;
     if (this.skyFor === index) return;
     this.skyFor = index;
     const city = index >= 0 ? this.cities[index] : null;
@@ -2559,7 +2671,11 @@ export class FinaleStage3D {
       }
       for (const s of burstSparks3D(burst, b, showT, plan.show, center, scale)) {
         this.mixed.copy(this.colA).lerp(this.colB, s.mix);
-        this.streaks.add(s.x, s.y, s.z, s.px, s.py, s.pz, this.mixed, s.alpha * dim, (s.gen === 0 ? 0.24 : 0.16) * thick);
+        // drawn with a longer tail than it flew in one step, so it reads as a spark and not as a dash
+        const px = s.x + (s.px - s.x) * SPARK_TAIL;
+        const py = s.y + (s.py - s.y) * SPARK_TAIL;
+        const pz = s.z + (s.pz - s.z) * SPARK_TAIL;
+        this.streaks.add(s.x, s.y, s.z, px, py, pz, this.mixed, s.alpha * dim, (s.gen === 0 ? 0.24 : 0.16) * thick);
       }
     });
     // beads
@@ -2664,6 +2780,7 @@ export class FinaleStage3D {
     const craft = this.probe.getObjectByName('craft');
     // its nose is along +x
     this.shipAt.set(...pos);
+    keepInPicture(this.shipAt, this.camera, t);
     this.shipTurn.setFromAxisAngle(this.shipUp, ((heading - 90) * Math.PI) / 180);
     const j = this.probe.visible ? k : 1;
     this.probe.position.lerp(this.shipAt, j);

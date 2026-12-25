@@ -19,10 +19,13 @@ import {
   CAB_CITY,
   CAB_CITY_DIAL_STEPS,
 } from '../src/quest/stage/cabCity';
+import { CAB_CITY_RING, RING_CLEAR, RING_LIGHT_COPY, RING_TURN_SPEED } from '../src/quest/stage/cabCityRing';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
+import { boardRect } from '../src/quest/stage/mouthModels';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import * as skyGlowModule from '../src/quest/stage/skyGlow';
 import { BEAMS } from '../src/quest/stage/skyLife';
+import { startHeadingFor } from '../src/quest/stage/startViews';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { TUNING } from '../src/quest/tuning';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -155,6 +158,131 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
       }
     });
   }
+});
+
+describe('The town on the other three sides (CAB_CITY_RING)', () => {
+  /** Where each sky's best painted part stands (city bearings, scripts/quest/sky/<city>.glsl): Tokyo's is its snow mountain. */
+  const BEST_OF_SKY: Readonly<Record<string, number>> = { toronto: 126, new_orleans: -104, tokyo: 96, accra: 118 };
+  const DEG = 180 / Math.PI;
+  /** The smallest turn from bearing `b` to bearing `a`, degrees. */
+  const turn = (a: number, b: number) => ((a - b + 540) % 360) - 180;
+  /** A block seen from (x, z): the bearing of its middle, its half width and its top's height over an eye at 2.6, degrees. */
+  const seen = (b: { min: { x: number; z: number }; max: { x: number; y: number; z: number } }, x: number, z: number) => {
+    const az = Math.atan2((b.min.x + b.max.x) / 2 - x, z - (b.min.z + b.max.z) / 2) * DEG;
+    const corners = [b.min.x, b.max.x].flatMap((cx) => [b.min.z, b.max.z].map((cz) => Math.abs(turn(Math.atan2(cx - x, z - cz) * DEG, az))));
+    const far = Math.hypot((b.min.x + b.max.x) / 2 - x, (b.min.z + b.max.z) / 2 - z);
+    return { az, half: Math.max(...corners), top: Math.atan2(b.max.y - 2.6, far) * DEG };
+  };
+  const build = (worldId: (typeof CITY_WORLD_IDS)[number]) => {
+    const cart = PLAYABLE_CARTRIDGES[worldId];
+    const kit = makeFakeSharedKit(cart.hostId);
+    const skyline = new CabSkyline(cart, new CitySkylineBackdrop(cart));
+    const city = buildCabCity(cart, kit, skyline);
+    return { cart, kit, city, ring: CAB_CITY_RING[cart.hostId], free: () => { city.dispose(); skyline.dispose(); kit.texture.dispose(); } };
+  };
+
+  for (const worldId of CITY_WORLD_IDS) {
+    it(`${worldId}: stands clear of the teeth and of every other building, in the one batch, and moves nothing built from the north`, () => {
+      const { cart, kit, city, ring, free } = build(worldId);
+      try {
+        expect(ring.length).toBeGreaterThanOrEqual(6);
+        expect(ring.length).toBeLessThanOrEqual(10);
+        expect(city.ringBlocks).toHaveLength(ring.length);
+        expect(city.mesh.instanceCount).toBe(CAB_CITY[cart.hostId].length + ring.length);
+        const board = boardRect(cart);
+        ring.forEach(([model, , , size, , lift = 0], i) => {
+          const b = city.ringBlocks[i];
+          // A floating part's reach as it turns: from its axis to its farthest corner.
+          const spin = lift > 0 ? Math.hypot(b.max.x - b.min.x, b.max.z - b.min.z) / 2 : 0;
+          const [mx, mz] = [(b.min.x + b.max.x) / 2, (b.min.z + b.max.z) / 2];
+          const [x0, x1] = spin ? [mx - spin, mx + spin] : [b.min.x, b.max.x];
+          const [z0, z1] = spin ? [mz - spin, mz + spin] : [b.min.z, b.max.z];
+          const clear = Math.max(board.minX - x1, x0 - board.maxX, board.minZ - z1, z0 - board.maxZ);
+          expect(clear, `${model}[${i}] ${clear.toFixed(1)} from the board`).toBeGreaterThanOrEqual(RING_CLEAR);
+          if (lift === 0) expect(b.min.y, `${model}[${i}] foot`).toBeCloseTo(CAB_SKYLINE_PLACE.baseY, 3);
+          else expect(b.min.y, `${model}[${i}] floats`).toBeGreaterThan(5);
+          expect(size).toBeLessThanOrEqual(50);
+        });
+        const all = [...city.ringBlocks, ...city.blocks];
+        for (let i = 0; i < city.ringBlocks.length; i++) {
+          for (let j = i + 1; j < all.length; j++) {
+            const [a, b] = [all[i], all[j]];
+            const ox = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
+            const oz = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z);
+            const oy = Math.min(a.max.y, b.max.y) - Math.max(a.min.y, b.min.y);
+            expect(ox > 0.35 && oz > 0.35 && oy > 0.35, `${ring[i][0]}[${i}] stands in ${j < ring.length ? ring[j][0] : 'the north'}`).toBe(false);
+          }
+        }
+        // The haze, the roofs' lights and the beams still read the north alone.
+        expect(city.roofs).toHaveLength(city.blocks.length);
+        for (const f of city.footFaces) expect(f.z).toBeLessThan(-2.5);
+        expect(city.rearZ).toBe(Math.min(...city.blocks.map((b) => b.min.z)));
+        // What the ring costs an eye if all of it were in view.
+        const triangles = ring.reduce((n, [m]) => n + kit.models.get(m)![RING_LIGHT_COPY.has(m) ? 'far' : 'near'].indices.length / 3, 0);
+        expect(triangles).toBeLessThanOrEqual(18_000);
+      } finally {
+        free();
+      }
+    });
+
+    it(`${worldId}: a building wherever the player turns, one within 30 degrees of the first look, the painted sky's best part left open`, () => {
+      const { cart, city, free } = build(worldId);
+      try {
+        const all = [...city.blocks, ...city.ringBlocks];
+        // From the middle of the board, every view a quarter turn wide holds a top that clears the teeth (12 degrees).
+        const mid = all.map((b) => seen(b, cart.worldWidth / 2, cart.worldDepth / 2)).filter((v) => v.top >= 12);
+        for (let look = 0; look < 360; look += 5) {
+          const near = Math.min(...mid.map((v) => Math.abs(turn(v.az, look)) - v.half));
+          expect(near, `nothing to see at bearing ${look}`).toBeLessThanOrEqual(45);
+        }
+        const { x, z } = cart.probeSpawn;
+        const first = startHeadingFor(cart) * DEG + 90;
+        const start = all.map((b) => seen(b, x, z));
+        expect(Math.min(...start.filter((v) => v.top >= 9).map((v) => Math.abs(turn(v.az, first))))).toBeLessThanOrEqual(30);
+        const best = BEST_OF_SKY[cart.hostId];
+        if (best !== undefined && worldId !== 'pulp_rescue') {
+          city.ringBlocks.forEach((b, i) => {
+            const v = seen(b, x, z);
+            if (v.top > 8) expect(Math.abs(turn(v.az, best)) - v.half, `ring building ${i} stands before the sky's best part`).toBeGreaterThanOrEqual(10);
+          });
+        }
+      } finally {
+        free();
+      }
+    });
+  }
+
+  it("only Station Aurora's floating parts turn, by the clock, and they stand still under Reduce Motion", () => {
+    const { city, ring, free } = build('world_5');
+    const toronto = build('world_1');
+    try {
+      const turning = (c: typeof city, i: number) => {
+        const colour = new THREE.Color();
+        c.mesh.getColorAt(c.blocks.length + i, colour);
+        return colour.b;
+      };
+      ring.forEach(([, , , , , lift = 0], i) => {
+        expect(lift).toBeGreaterThan(0);
+        expect(turning(city, i)).toBeGreaterThan(0.75);
+        expect(turning(city, i)).toBeLessThanOrEqual(1);
+      });
+      toronto.ring.forEach((_, i) => expect(turning(toronto.city, i)).toBe(0.5));
+      const north = new THREE.Color();
+      city.mesh.getColorAt(0, north);
+      expect(north.b).toBe(0);
+      const angle = (city.mesh.material as THREE.ShaderMaterial).uniforms.uTurn;
+      const eye = new THREE.Vector3(32, 2.6, 16);
+      city.update(eye, 40, false);
+      expect(angle.value).toBeCloseTo(40 * RING_TURN_SPEED, 6);
+      city.update(eye, 41, false);
+      expect(angle.value).toBeCloseTo(41 * RING_TURN_SPEED, 6);
+      city.update(eye, 42, true);
+      expect(angle.value).toBe(0);
+    } finally {
+      free();
+      toronto.free();
+    }
+  });
 });
 
 describe('G1: Shared rideKit ref-counting, context restore, and QuestStage lifecycle', () => {
