@@ -49,7 +49,6 @@ final class HomeBalloonNodes {
         }
         node = part(parts.body)
         node.name = "home_balloon"
-        node.isHidden = true
         hat = part(parts.hat)
         node.addChildNode(hat)
         width = parts.width

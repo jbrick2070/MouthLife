@@ -1207,13 +1207,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             updateCameraRig(dt: dtFloat)
         }
-        updateHomeBalloon(dt: rawDt)
+        updateHomeBalloon(dt: rawDt, renderer: renderer)
         hasRenderedFirstFrame = true
     }
 
     /// The tooth in its balloon, drifting past Home's Earth (see `HomeBalloon`). Nothing is allocated here but the
     /// one request to build it.
-    private func updateHomeBalloon(dt: Double) {
+    private func updateHomeBalloon(dt: Double, renderer: any SCNSceneRenderer) {
         if homeBalloon == nil, let built = homeBalloonBuilt.withLockIfAvailableUnchecked({ $0 }) { homeBalloon = built }
         guard appMode == .hub, qualityTier != .low else {
             if appMode != .hub { homeBalloonSec = 0 }
@@ -1222,7 +1222,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
         homeBalloonSec += dt
         guard let balloon = homeBalloon else {
-            if !homeBalloonAsked && homeBalloonSec > 2 { buildHomeBalloon() }
+            if !homeBalloonAsked && homeBalloonSec > 2 { buildHomeBalloon(for: renderer) }
             return
         }
         let held = HomeBalloonNodes.testAt
@@ -1282,14 +1282,22 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         balloon.node.simdOrientation = cameraNode.simdWorldOrientation * simd_quatf(angle: Float(pose.lean), axis: SIMD3<Float>(0, 0, 1))
     }
 
-    private func buildHomeBalloon() {
+    /// Its shapes and shaders are readied before it joins the scene, so its first frame costs no more than the next.
+    private func buildHomeBalloon(for renderer: any SCNSceneRenderer) {
         homeBalloonAsked = true
+        nonisolated(unsafe) weak let view: (any SCNSceneRenderer)? = renderer
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            guard let balloon = HomeBalloonNodes() else { return }
+            guard let built = HomeBalloonNodes() else { return }
+            nonisolated(unsafe) let balloon = built
             DispatchQueue.main.async {
-                guard let self else { return }
-                self.scene.rootNode.addChildNode(balloon.node)
-                self.homeBalloonBuilt.withLockUnchecked { $0 = balloon }
+                view?.prepare([balloon.node]) { _ in
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        balloon.node.isHidden = true
+                        self.scene.rootNode.addChildNode(balloon.node)
+                        self.homeBalloonBuilt.withLockUnchecked { $0 = balloon }
+                    }
+                }
             }
         }
     }
