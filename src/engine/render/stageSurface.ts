@@ -25,10 +25,10 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ['if (uDiveLook > 0.5) cleanEnamel *= 0.84;', '// The crowns keep their ivory; the flat ground goes lower, so its mirrored sky has room to read as polish.\n    cleanEnamel *= (vToothId > 0.5 ? vec3(0.72, 0.715, 0.70) : uDetail > 0 ? vec3(0.55, 0.53, 0.485) : vec3(0.66, 0.65, 0.625)) * (rim ? 0.92 : 1.0);'],
   // However many lights meet on it, cleared enamel rolls off before white; plaque has its own roll-off below.
   ['gl_FragColor = vec4(filmTone(baseColor), 1.0);', 'baseColor = mix(rollOff(baseColor * 0.89) * 0.955, baseColor, plaqueMask);\n    gl_FragColor = vec4(filmTone(baseColor), 1.0);'],
-  // No pale scrub rim on a crown: around its collar it drew the window's frame again.
+  // No pale scrub rim on a crown (around its collar it drew the window's frame again), nor round the ground under a row.
   [
     'float contourEdge = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));',
-    'float contourEdge = crownSide ? 0.0 : smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));',
+    'float contourEdge = crownSide ? 0.0 : smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque)) * smoothstep(0.7, 0.98, surf.a);',
   ],
   // Plaque in two tones (the Apple stage has the same five steps). It covers the enamel sooner, so it reads thick.
   [
@@ -54,7 +54,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // fine noise, so the picture's one read takes the place of work the shader already did.
   [
     'uniform sampler2D uSurfaceTex;',
-    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;',
+    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;\n  uniform vec3 uStageGum;',
   ],
   [
     'float microTex = n1 * 0.65 + n2 * 0.35;',
@@ -74,7 +74,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // A crown under a strong colour (acid, the gold seal, a wave) keeps it: those tell the player something.
   [
     'vec3 shaded = baseColor * ao * sunLit;\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, mouth ? 0.55 : 0.0);',
-    'vec3 shaded = baseColor * ao * sunLit;\n    float strongest = max(baseColor.r, max(baseColor.g, baseColor.b));\n    float tinted = smoothstep(0.30, 0.50, (strongest - min(baseColor.r, min(baseColor.g, baseColor.b))) / max(strongest, 0.001));\n    if (uBChannelMode == 2) tinted = max(tinted, smoothstep(0.34, 0.40, bVal));\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask) * (1.0 - tinted);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
+    '// Under the rows nothing can be painted (the grid\'s alpha): there the floor is gum, not a bare grey plate.\n    if (!rim && vToothId < 0.5) baseColor = mix(uStageGum * (0.45 + 0.55 * wrapDiff), baseColor, smoothstep(0.35, 0.65, surf.a));\n    vec3 shaded = baseColor * ao * sunLit;\n    float strongest = max(baseColor.r, max(baseColor.g, baseColor.b));\n    float tinted = smoothstep(0.30, 0.50, (strongest - min(baseColor.r, min(baseColor.g, baseColor.b))) / max(strongest, 0.001));\n    if (uBChannelMode == 2) tinted = max(tinted, smoothstep(0.34, 0.40, bVal));\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask) * (1.0 - tinted);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
   ],
   // The same for the fine shimmer lines. Its glitter dots go: they smeared into white scratches down steep walls.
   [
@@ -167,6 +167,7 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
       uStageFilmLook: { value: new THREE.Vector2(0, FILM_REPEATS) },
       uStageSkyLow: STAGE_SKY.low,
       uStageSkyHigh: STAGE_SKY.high,
+      uStageGum: STAGE_SKY.gum,
     },
     vertexShader: shared.vertexShader,
     fragmentShader,
@@ -188,13 +189,14 @@ const CITY_SKY: Readonly<Record<string, readonly [low: number, high: number]>> =
 };
 
 /** Shared by every stage surface, so a stage built before the surface is ready still gets its city's sky. */
-const STAGE_SKY = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() } };
+const STAGE_SKY = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, gum: { value: new THREE.Color() } };
 
-/** Sets the sky the city's cleared enamel mirrors. */
-export function setStageSky(hostId: string): void {
+/** Sets the sky the city's cleared enamel mirrors, and the gum colour of the ground under its rows of teeth. */
+export function setStageSky(hostId: string, gumHex: number): void {
   const [low, high] = CITY_SKY[hostId] ?? CITY_SKY.toronto;
   STAGE_SKY.low.value.setHex(low, THREE.LinearSRGBColorSpace);
   STAGE_SKY.high.value.setHex(high, THREE.LinearSRGBColorSpace);
+  STAGE_SKY.gum.value.setHex(gumHex, THREE.LinearSRGBColorSpace);
 }
 
 /** How often the plaque's folds repeat in one world unit. */

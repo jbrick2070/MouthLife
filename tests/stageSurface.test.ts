@@ -54,7 +54,8 @@ describe('the sky the cleared enamel mirrors', () => {
     const shared = new EnamelBiophysicsMaterial().material;
     const before = createStageSurface(shared) as THREE.ShaderMaterial;
     const seen = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'].map((host) => {
-      setStageSky(host);
+      setStageSky(host, 0xcc6677);
+      expect((before.uniforms.uStageGum.value as THREE.Color).getHex(THREE.LinearSRGBColorSpace)).toBe(0xcc6677);
       expect(low(before), host).toBe(low(createStageSurface(shared) as THREE.ShaderMaterial));
       return low(before);
     });
