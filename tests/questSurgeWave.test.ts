@@ -141,7 +141,7 @@ describe('the Surge wave in the cab', () => {
     let first: number[] | null = null;
     while (s.next(1.6)) {
       if (!s.mesh.visible) continue;
-      shown.push(s.mesh.material.opacity);
+      shown.push(s.mesh.material[0].opacity);
       const now = Array.from(s.mesh.geometry.getAttribute('position').array);
       first ??= now;
       expect(now).toEqual(first);
@@ -152,6 +152,39 @@ describe('the Surge wave in the cab', () => {
     expect(shown[0]).toBeLessThan(0.2);
     expect(shown[shown.length - 1]).toBeLessThan(0.2);
     expect(Math.max(...water(s.mesh, s.session.probePos).map((v) => v.up))).toBeLessThan(0.6);
+    s.stage.dispose();
+  });
+
+  it('has a solid middle, drawn before the street and by the same program; its lacy edges and a fading wave are mixed in', async () => {
+    await loadPicture();
+    const s = poured();
+    const [edges, body] = s.mesh.material;
+    const { groups } = s.mesh.geometry;
+    const index = s.mesh.geometry.getIndex()!;
+    expect(groups.map((g) => g.materialIndex)).toEqual([0, 1]);
+    expect(groups[0].start).toBe(0);
+    expect(groups[1].start).toBe(groups[0].count);
+    expect(groups[1].start + groups[1].count).toBe(index.count);
+    // The picture is lace below 31 % of the way up the back and in the lip above the crest (rows 0 to 8, 73 points each).
+    const rows = (g: { start: number; count: number }) => new Set(Array.from({ length: g.count }, (_v, k) => Math.floor(index.getX(g.start + k) / 73)));
+    expect([...rows(groups[1])].sort()).toEqual([2, 3, 4, 5, 6, 7]);
+    expect([...rows(groups[0])].sort()).toEqual([0, 1, 2, 7, 8]);
+    let solid = 0;
+    let mixed = 0;
+    while (s.next(1.6)) {
+      if (!s.mesh.visible) continue;
+      expect(edges.transparent).toBe(true);
+      expect(edges.opacity).toBe(body.opacity);
+      if (body.opacity === 1) solid++;
+      else mixed++;
+      expect(body.transparent).toBe(body.opacity < 1);
+      // Three gives a solid thing with NormalBlending a program of its own.
+      expect(body.blending).toBe(body.opacity < 1 ? THREE.NormalBlending : THREE.NoBlending);
+      expect(s.mesh.renderOrder).toBeLessThan(0);
+      expect(body.depthWrite && body.depthTest).toBe(true);
+    }
+    expect(solid).toBeGreaterThan(40);
+    expect(mixed).toBeGreaterThan(5);
     s.stage.dispose();
   });
 
@@ -232,12 +265,13 @@ describe('the Surge wave in the cab', () => {
     const paint = new CabPaint();
     const glove = paint.material('satin', 0xa5f3fc, { vertexColors: true, map: WHITE_MAP, relief: false });
     glove.transparent = true;
-    const m = s.mesh.material;
-    expect(m.customProgramCacheKey()).toBe(glove.customProgramCacheKey());
-    for (const k of ['type', 'transparent', 'blending', 'side', 'alphaTest', 'alphaHash', 'alphaToCoverage', 'vertexColors', 'flatShading', 'fog', 'toneMapped', 'dithering', 'premultipliedAlpha', 'wireframe', 'forceSinglePass'] as const) {
-      expect((m as unknown as Record<string, unknown>)[k], k).toEqual((glove as unknown as Record<string, unknown>)[k]);
+    for (const m of s.mesh.material) {
+      expect(m.customProgramCacheKey()).toBe(glove.customProgramCacheKey());
+      for (const k of ['type', 'transparent', 'blending', 'side', 'alphaTest', 'alphaHash', 'alphaToCoverage', 'vertexColors', 'flatShading', 'fog', 'toneMapped', 'dithering', 'premultipliedAlpha', 'wireframe', 'forceSinglePass'] as const) {
+        expect((m as unknown as Record<string, unknown>)[k], k).toEqual((glove as unknown as Record<string, unknown>)[k]);
+      }
+      for (const k of ['map', 'matcap', 'alphaMap', 'bumpMap', 'normalMap', 'displacementMap'] as const) expect(m[k] !== null, k).toBe(glove[k] !== null);
     }
-    for (const k of ['map', 'matcap', 'alphaMap', 'bumpMap', 'normalMap', 'displacementMap'] as const) expect(m[k] !== null, k).toBe(glove[k] !== null);
     // A fourth colour component would be another program (vertex alpha).
     expect(s.mesh.geometry.getAttribute('color').itemSize).toBe(3);
     expect(s.mesh.geometry.getIndex()!.count / 3).toBe(SURGE_WAVE_TRIANGLES);

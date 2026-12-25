@@ -6,7 +6,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { FOAM_CLUMP, helperWakeBurst } from '../src/quest/stage/bursts';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
-import { CAB_SPARK, FOAM_TINT, sparkPicture, sparkPose, type CabSpark, type SparkPose, type SparkSlot } from '../src/quest/stage/sparkShapes';
+import { CAB_SPARK, FOAM_TINT, SPARK_WIDEST, sparkPicture, sparkPose, type CabSpark, type SparkPose, type SparkSlot } from '../src/quest/stage/sparkShapes';
 import { surgeStrip } from '../src/quest/stage/surgeWave';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -171,6 +171,56 @@ describe('sparks in the cab', () => {
     s.stage.setCabView(true);
     expect(s.pool.particleInst.geometry).toBe(own.geometry);
     expect(slots.filter((p) => p.named)).toHaveLength(0);
+    s.stage.dispose();
+  });
+
+  it('never loom: one that drifts past the eye gets smaller, and all of them together cover little of the view', async () => {
+    await load();
+    const s = ride();
+    const wide = (i: number) => s.stage.closeUp.sparks.geometry.getAttribute('aSpark').getY(i);
+    const slot = s.pool.particles[3];
+    const width = (metres: number) => {
+      s.clear();
+      const eye = { x: s.session.probePos.x, y: s.session.probeY + 1.6, z: s.session.probePos.z };
+      Object.assign(slot, { active: true, ambient: false, still: false, x: eye.x + metres / MPU, y: eye.y, z: eye.z, vx: 0, vy: 0, vz: 0, age: 0.1, life: 5, size: 0.3, named: CAB_SPARK.jelly });
+      s.next();
+      return wide(3);
+    };
+    expect(width(5)).toBe(width(3));
+    expect(width(3)).toBeGreaterThan(0.1);
+    expect(width(0.5)).toBeCloseTo(0.5 * SPARK_WIDEST, 3);
+    /** What the quads of everything thrown cover, as a share of an eye's view (90 by 86 degrees), overlaps counted again. */
+    const share = () => {
+      const eye = { x: s.session.probePos.x, y: s.session.probeY + 1.6, z: s.session.probePos.z };
+      let sum = 0;
+      for (const { i, p } of s.thrown()) {
+        const ahead = (p.x - eye.x) * Math.cos(s.heading) + (p.z - eye.z) * Math.sin(s.heading);
+        const off = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z) * MPU;
+        if (ahead > 0 && off > 0.4) sum += (wide(i) / off) ** 2 / 3.74;
+      }
+      return sum;
+    };
+    s.clear();
+    let scrubbing = 0;
+    for (let t = 0; t < 4; t += DT) {
+      s.next({ scrubHeld: true, moveX: 0.6 * Math.cos(s.heading), moveZ: 0.6 * Math.sin(s.heading) });
+      scrubbing = Math.max(scrubbing, share());
+    }
+    expect(scrubbing).toBeGreaterThan(0.01);
+    expect(scrubbing).toBeLessThan(0.14);
+    const emit = s.city.bus.emit.bind(s.city.bus) as (type: string, payload: object) => void;
+    for (const e of EVENTS) {
+      s.clear();
+      s.next();
+      const seat = s.session.probePos;
+      emit(e.type, e.payload(e.atCab ? { x: seat.x, z: seat.z } : { x: seat.x + 2 * Math.cos(s.heading), z: seat.z + 2 * Math.sin(s.heading) }));
+      let most = 0;
+      for (let t = 0; t < 1; t += DT) {
+        s.next();
+        most = Math.max(most, share());
+      }
+      expect(most, e.type).toBeLessThan(0.13);
+    }
     s.stage.dispose();
   });
 

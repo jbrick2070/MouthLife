@@ -34,7 +34,7 @@ export const CAB_SPARK = {
   /** Foam and suds thrown off the bristles. */
   puff: { cell: SPARK_CELL.foam, width: 0.09, act: 'fly' },
   suds: { cell: SPARK_CELL.bubble, width: 0.08, act: 'float' },
-  bubble: { cell: SPARK_CELL.bubble, width: 0.27, act: 'float' },
+  bubble: { cell: SPARK_CELL.bubble, width: 0.21, act: 'float' },
   jelly: { cell: SPARK_CELL.jelly, width: 0.2, act: 'wobble', fall: 7 },
   drop: { cell: SPARK_CELL.water, width: 0.2, act: 'stream', fall: 5 },
   /** Water off the Surge wave's lip. */
@@ -42,7 +42,7 @@ export const CAB_SPARK = {
   star: { cell: SPARK_CELL.star, width: 0.2, act: 'stand' },
   glint: { cell: SPARK_CELL.star, width: 0.09, act: 'stand' },
   flake: { cell: SPARK_CELL.flake, width: 0.085, act: 'tumble' },
-  shell: { cell: SPARK_CELL.flake, width: 0.22, act: 'tumble' },
+  shell: { cell: SPARK_CELL.flake, width: 0.2, act: 'tumble' },
   crystal: { cell: SPARK_CELL.crystal, width: 0.18, act: 'tumble' },
   sugar: { cell: SPARK_CELL.sugar, width: 0.14, act: 'tumble' },
   /** The pool's drifting motes: the soft dot, at the slot's own size. */
@@ -75,6 +75,13 @@ export interface SparkSlot {
 export const FOAM_TINT = 0.7;
 /** How far a clump's middle stands over the street, as a share of its width: about a quarter of it is in the ground. */
 const CLUMP_LIFT = 0.3;
+
+/**
+ * A flying spark is never wider than this share of its distance from the eye (about 8 degrees across): one
+ * that drifts past the pilot would otherwise loom in front of the face, and pixels are what a headset runs
+ * out of first. Foam lying on the street is never that close.
+ */
+export const SPARK_WIDEST = 0.14;
 
 const clamp01 = (v: number): number => (v < 0 ? 0 : v > 1 ? 1 : v);
 const smooth = (a: number, b: number, x: number): number => {
@@ -186,6 +193,8 @@ const SPARK_VERT = /* glsl */ `
     #endif
     float d = distance(cameraPosition, centre) * uQuestNear.y;
     if (aSparkWay.w >= 0.0) vFade *= clamp((d - uParticleFade.x) / (uParticleFade.y - uParticleFade.x), 0.0, 1.0);
+    // Faded away altogether: no size either, so it costs no pixels.
+    if (vFade <= 0.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
   }
 `;
 
@@ -261,8 +270,8 @@ export class SparkShapes {
     return this.kinds[i];
   }
 
-  /** One frame, after the pool has moved its sparks and written `inst`. Allocates nothing. */
-  update(slots: SparkSlot[], inst: Pick<THREE.InstancedMesh, 'count' | 'instanceColor'>, metresPerUnit: number, reducedMotion: boolean): void {
+  /** One frame, after the pool has moved its sparks and written `inst`, for an eye at `eye` (units). Allocates nothing. */
+  update(slots: SparkSlot[], inst: Pick<THREE.InstancedMesh, 'count' | 'instanceColor'>, eye: { readonly x: number; readonly y: number; readonly z: number }, metresPerUnit: number, reducedMotion: boolean): void {
     const picture = sparkPicture.loaded;
     this.material.uniforms.uSparkShapes.value = picture;
     this.material.uniforms.uSparkPicture.value = picture ? 1 : 0;
@@ -306,11 +315,12 @@ export class SparkShapes {
       const width = kind.width * (0.6 + 0.65 * ((i * 0.618) % 1));
       // Every other piece of foam is the second clump.
       spark[o] = kind.cell === SPARK_CELL.foam && i % 2 === 1 ? SPARK_CELL.foam2 : kind.cell;
-      spark[o + 1] = width * pose.size;
-      spark[o + 2] = pose.turn;
-      spark[o + 3] = pose.cover;
       const streams = kind.act === 'stream';
       const lies = kind.act === 'lie';
+      const off = Math.sqrt((p.x - eye.x) ** 2 + (p.y - eye.y) ** 2 + (p.z - eye.z) ** 2) * metresPerUnit;
+      spark[o + 1] = lies ? width * pose.size : Math.min(width * pose.size, off * SPARK_WIDEST);
+      spark[o + 2] = pose.turn;
+      spark[o + 3] = pose.cover;
       way[o] = streams ? p.vx : 0;
       way[o + 1] = streams ? p.vy : lies ? 1 : 0;
       way[o + 2] = streams ? p.vz : 0;

@@ -322,7 +322,7 @@ describe('Cost-aware nextGoal, gate beacon, needle & crossing haptics', () => {
     closeUp.update({
       cab: true,
       metresPerUnit: CAB_METRES_PER_UNIT,
-      eye: { x: 12, z: 16 },
+      eye: { x: 12, y: 1, z: 16 },
       session,
       cartridge: cart,
       terrainY: (x, z) => sampleTerrainHeight(cart, x, z),
@@ -340,7 +340,7 @@ describe('Cost-aware nextGoal, gate beacon, needle & crossing haptics', () => {
     closeUp.update({
       cab: true,
       metresPerUnit: CAB_METRES_PER_UNIT,
-      eye: { x: 12, z: 16 },
+      eye: { x: 12, y: 1, z: 16 },
       session,
       cartridge: cart,
       terrainY: (x, z) => sampleTerrainHeight(cart, x, z),

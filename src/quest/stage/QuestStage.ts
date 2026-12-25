@@ -227,7 +227,7 @@ export class QuestStage {
   private readonly ground = (x: number, z: number): number => (this.mounted ? sampleTerrainHeight(this.mounted.cartridge, x, z) : 0);
   private readonly entityFrame: Parameters<EntityBatchRenderer['update']>[0] = { dt: 0, nowSec: 0, mode: 'ARCADE', session: null as unknown as WorldSession, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false };
   private readonly enamelFrame: Parameters<EnamelBiophysicsMaterial['updateFrameUniforms']>[0] = { nowSec: 0, discloseOriginX: 0, discloseOriginZ: 0, discloseRadius: 0, discloseStrength: 0, rinseOriginX: 0, rinseOriginZ: 0, rinseRadius: 0, rinseStrength: 0, bufferedRinse: false };
-  private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
+  private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, y: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
   private readonly moundFrame: MoundFrame = { grid: null as unknown as MoundGrid, eye: { x: 0, z: 0 }, metresPerUnit: 1, terrainY: this.ground, inCab: false };
   private readonly sealStartSec: number[] = [];
   private readonly sealAges: number[] = [-1, -1, -1, -1];

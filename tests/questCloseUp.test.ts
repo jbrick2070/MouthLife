@@ -161,7 +161,7 @@ describe('the close-up pass on an entity batch', () => {
     expect(table.map((s) => s.w)).toEqual([0.4, 0.4, 0.4, 0]);
     const frame: CloseUpFrame = {
       cab: true,
-      eye: { x: 0, z: 0 },
+      eye: { x: 0, y: 1, z: 0 },
       metresPerUnit: 1,
       reducedMotion: false,
       nowSec: 0,

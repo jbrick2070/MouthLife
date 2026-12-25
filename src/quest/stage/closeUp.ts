@@ -441,7 +441,7 @@ export interface CloseUpFrame {
   cab: boolean;
   metresPerUnit: number;
   /** The eye, cartridge units. */
-  eye: { x: number; z: number };
+  eye: { x: number; y: number; z: number };
   session: WorldSession;
   cartridge: WorldCartridge;
   terrainY(x: number, z: number): number;
@@ -856,7 +856,7 @@ export class CabCloseUp {
     this.eye.z = f.eye.z;
     this.near.value.y = f.metresPerUnit;
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
-    this.sparks.update(this.fx.particles, this.fx.particleInst, f.metresPerUnit, f.reducedMotion);
+    this.sparks.update(this.fx.particles, this.fx.particleInst, f.eye, f.metresPerUnit, f.reducedMotion);
     const unit = 1 / f.metresPerUnit;
 
     // Quest VR cab: calm the close-up bristle oscillation right in front of the player's face

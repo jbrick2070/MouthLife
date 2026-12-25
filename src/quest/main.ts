@@ -3590,7 +3590,7 @@ function startPrewarm(fresh = true): void {
       ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
-      stage.surgeWave.mesh.material.matcap!,
+      stage.surgeWave.matcap,
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
