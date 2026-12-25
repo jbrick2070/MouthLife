@@ -75,7 +75,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/tokyo.mlk` | 2,244,584 | `4c2755d395e61d926297f86d8e5b485db83544582897ec3efe32e47db65ea5ea` |
 | `ride/tokyo.webp` | 1,094,070 | `8e0a2c24e66adcc360efc990859bed85551c0e9a627c1aa6a49d3d2d16397592` |
 | `ride/toronto.mlk` | 2,230,072 | `a1c987d33accfeea8a93e3cdd00b6ec300432692332d70a48da117aefd44f8d8` |
-| `ride/toronto.webp` | 1,041,212 | `83a72f9b7b6f60267a6f5150c3754e4a9fcbdced20d8f50b433729f20b60f388` |
+| `ride/toronto.webp` | 1,038,558 | `488dc0c9c3f4c2a164aa361d63adb135b3eecfeb416069429005078b25f8dac3` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
 | `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |

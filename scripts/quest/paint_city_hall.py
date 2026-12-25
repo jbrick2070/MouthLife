@@ -119,7 +119,8 @@ for _ in range(4):
 out[1024:] = img[1024:]
 out[:, 1024:] = img[:, 1024:]
 print('painted', int(have.sum()), 'glass', int(inner.sum()), 'concrete', int(outer.sum()), 'low', int(low.sum()))
+# rounded, not cut off: a wall's alpha of 127.5 must be stored as 128, since less than one half means shade
 with tempfile.TemporaryDirectory() as tmp:
     png = os.path.join(tmp, 'toronto.png')
-    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{N}x{N}', '-i', '-', png], input=out.clip(0, 255).astype(np.uint8).tobytes(), check=True)
+    subprocess.run(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{N}x{N}', '-i', '-', png], input=np.rint(out.clip(0, 255)).astype(np.uint8).tobytes(), check=True)
     subprocess.run(['cwebp', '-quiet', '-q', '86', '-m', '6', '-sharp_yuv', '-exact', '-metadata', 'none', png, '-o', webp], check=True)
