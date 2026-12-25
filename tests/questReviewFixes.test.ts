@@ -20,6 +20,7 @@ import { buildVictoryViewModel } from '../src/quest/panel/victoryModel';
 import type { QuestMissionReport } from '../src/quest/run';
 import { GERM_LIGHT_CAP, QuestEntityModels, type VrEntityModelSet } from '../src/quest/stage/germLook';
 import type { PropMesh } from '../src/quest/stage/propAssets';
+import { TUNING } from '../src/quest/tuning';
 
 // The fixes from the review of the VR edition before its store build. Each case fails on the code as
 // it stood before the fix it names.
@@ -386,7 +387,7 @@ describe('review fix 6: a germ keeps its own full or light model when the germ l
       });
       return { near: em.germNearMesh.count, light: em.germLightMesh.count };
     };
-    const kept = em as unknown as { trackIds: Int32Array; prevNear: Uint8Array };
+    const kept = em as unknown as { trackIds: Int32Array; prevNear: Uint8Array; tracks: { rollRad: number; yawRad: number }[] };
     return { session, draw, kept };
   }
 
@@ -443,6 +444,44 @@ describe('review fix 6: a germ keeps its own full or light model when the germ l
     expect(draw()).toEqual({ near: 0, light: 1 });
     session.mutans.push(germ(5, 5.5));
     expect(draw()).toEqual({ near: 0, light: 2 });
+  });
+
+  it('a germ rolls and turns on where it was when one listed before it is popped', () => {
+    const { session, draw, kept } = rig();
+    const speed = 2.8;
+    const ways = [0.3, 1.9, -2.2, 2.9];
+    ways.forEach((a, k) => session.mutans.push({ ...germ(k + 1, 7 + k), vel: { x: Math.cos(a) * speed, z: Math.sin(a) * speed } }));
+    const poses = () => new Map(session.mutans.map((g, i) => [g.id, { roll: kept.tracks[i].rollRad, yaw: kept.tracks[i].yawRad }]));
+    const step = () => {
+      for (const g of session.mutans) {
+        g.pos.x += g.vel.x / 72;
+        g.pos.z += g.vel.z / 72;
+      }
+      draw();
+      return poses();
+    };
+    let last = step();
+    const nextFrame = () => {
+      const now = step();
+      for (const [id, p] of now) {
+        const was = last.get(id)!;
+        const turn = Math.abs(Math.atan2(Math.sin(p.yaw - was.yaw), Math.cos(p.yaw - was.yaw)));
+        expect(turn, `germ ${id} turns`).toBeLessThanOrEqual(((TUNING.germHeadingRateDegS.value * Math.PI) / 180) / 72 + 1e-6);
+        expect(Math.abs(p.roll - was.roll), `germ ${id} rolls`).toBeLessThan(0.12);
+      }
+      last = now;
+    };
+    for (let i = 0; i < 40; i++) nextFrame();
+    expect(Math.abs(last.get(3)!.roll)).toBeGreaterThan(1);
+    // Still turning after a bounce when the first one goes.
+    session.mutans[2].vel.x *= -1;
+    nextFrame();
+    session.mutans.splice(0, 1);
+    for (let i = 0; i < 5; i++) nextFrame();
+    // Two at once, and one that stays.
+    session.mutans.splice(0, 2);
+    nextFrame();
+    expect(session.mutans.map((g) => g.id)).toEqual([4]);
   });
 });
 
