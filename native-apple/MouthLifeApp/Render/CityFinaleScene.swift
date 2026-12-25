@@ -289,6 +289,39 @@ private func meshGeometry(_ m: Finale3D.MeshData) -> SCNGeometry? {
     )
 }
 
+/// A six-sided tube through `points`; the texture coordinate's x runs 0 to 1 along it.
+private func tubeGeometry(_ points: [SIMD3<Double>], radius: Double) -> SCNGeometry {
+    var positions: [SCNVector3] = []
+    var normals: [SCNVector3] = []
+    var along: [CGPoint] = []
+    var indices: [UInt16] = []
+    let sides = 6
+    for (i, p) in points.enumerated() {
+        let tangent = simd_normalize(points[min(points.count - 1, i + 1)] - points[max(0, i - 1)])
+        let across = simd_normalize(simd_cross(tangent, SIMD3<Double>(0, 0, 1)))
+        let out = simd_cross(across, tangent)
+        for k in 0..<sides {
+            let a = Double(k) / Double(sides) * 2 * Double.pi
+            let n = across * cos(a) + out * sin(a)
+            let v = p + n * radius
+            positions.append(SCNVector3(Float(v.x), Float(v.y), Float(v.z)))
+            normals.append(SCNVector3(Float(n.x), Float(n.y), Float(n.z)))
+            along.append(CGPoint(x: Double(i) / Double(points.count - 1), y: Double(k) / Double(sides)))
+        }
+    }
+    for i in 0..<(points.count - 1) {
+        for k in 0..<sides {
+            let a = UInt16(i * sides + k), b = UInt16(i * sides + (k + 1) % sides)
+            let c = a + UInt16(sides), d = b + UInt16(sides)
+            indices += [a, b, c, b, d, c]
+        }
+    }
+    return SCNGeometry(
+        sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals), SCNGeometrySource(textureCoordinates: along)],
+        elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+    )
+}
+
 /// Edges used by only one triangle of a piece: its outline, which gets a side wall.
 /// A city's emblem as evenly spaced points along its outline, scaled to fit -1...1 (for the
 /// fireworks that bloom into the emblem's shape).
@@ -539,6 +572,8 @@ enum FinaleShaders {
         float uGlow = cityLook.y;
         float cx = _geometry.normal.x;
         bool isLight = _geometry.normal.y > 0.5;
+        // 1.25: a light that hangs free of any building (FreeLights)
+        bool isFree = _geometry.normal.y > 1.1;
         float shade = _geometry.normal.z;
         float night = isLight ? 0.06 : 0.34;
         float ramp = (isLight ? 0.18 : 0.7) * (uRm > 0.5 ? 3.0 : 1.0);
@@ -581,6 +616,8 @@ enum FinaleShaders {
         float hazeLit = uOverride >= 0.0 ? uOverride * uOverride : (0.25 + 0.75 * smoothstep(2.5, 7.5, uT));
         float3 colOut = lit + (float3(1.0) - min(lit, float3(1.0))) * flash;
         _geometry.color = float4(mix(colOut, cityHaze.rgb * hazeLit, hazeAmt), 1.0);
+        // not there until it is on: its corners drawn together, so nothing of it shows as a dark wedge
+        if (isFree && level < \(FreeLights.from)) { _geometry.position.xyz = float3(0.0); }
         """
     }
 
@@ -1069,7 +1106,8 @@ enum FinaleShaders {
     float pathRim;
 
     #pragma body
-    out.pathU = clamp(_geometry.position.y + 0.5, 0.0, 1.0);
+    // along the tube, from the lower ledge to the upper
+    out.pathU = _geometry.texcoords[0].x;
     float3 vp = (scn_node.modelViewTransform * float4(_geometry.position.xyz, 1.0)).xyz;
     float3 vn = normalize((scn_node.modelViewTransform * float4(_geometry.normal.xyz, 0.0)).xyz);
     out.pathRim = clamp(abs(dot(vn, normalize(-vp))), 0.0, 1.0);
@@ -1091,10 +1129,10 @@ enum FinaleShaders {
     float alpha = pathFx.w;
     float lit = fill <= 0.001 ? 0.0 : (fill >= 0.999 ? 1.0 : 1.0 - smoothstep(fill - 0.08, fill + 0.02, vU));
     float3 glass = float3(0.75, 0.91, 1.0);
-    float3 link = float3(0.655, 0.847, 0.925) * (0.75 + 0.45 * vRim);
+    float3 link = float3(0.655, 0.847, 0.925) * (0.55 + 0.4 * vRim);
     float d = (vU - shimmer) * 6.5;
     float crest = exp(-d * d) * headGlow * (lit > 0.02 || abs(vU - fill) < 0.18 ? 1.0 : 0.0);
-    float3 col = mix(glass, link, lit) + float3(0.953, 0.98, 1.0) * crest * 1.45;
+    float3 col = mix(glass, link, lit) + float3(0.953, 0.98, 1.0) * crest * 0.9;
     float a = mix(0.30, 1.0, clamp(lit + crest * 0.85, 0.0, 1.0)) * alpha;
     if (a < 0.004) { discard_fragment(); }
     _output.color = float4(col * a, a);
@@ -2013,9 +2051,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             mountain.addChildNode(SCNNode(geometry: g))
         }
         // climbed: pale enamel with a faint cool light of its own (#9DDBF4 x 0.14)
-        pbr(ledgeLit, hex: CityFinale.Look.ledge, metal: 0, rough: 0.4)
+        pbr(ledgeLit, hex: CityFinale.Look.ledge, metal: 0, rough: 0.5)
+        // under a full key light the pale enamel burnt to plain white
+        ledgeLit.diffuse.intensity = 0.55
+        ledgeLit.shaderModifiers = [.surface: "#pragma body\n_surface.ambientOcclusion *= 0.3;"]
         ledgeLit.emission.contents = RenderBridge.color(hex: CityFinale.Look.ledgeGlow)
-        ledgeLit.emission.intensity = 0.14
+        ledgeLit.emission.intensity = 0.1
         ledgeDim.lightingModel = .constant
         ledgeDim.diffuse.contents = RenderBridge.color(hex: 0xE0F2FE)
         ledgeDim.transparency = 0.32
@@ -2030,22 +2071,19 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             mountain.addChildNode(n)
         }
         let stops = [Finale3D.ledge(-1)] + (0..<CityFinale.campaignPieces).map { Finale3D.ledge($0) } + [Finale3D.ledge(CityFinale.campaignPieces)]
+        let columns = Finale3D.mountainColumns()
         for k in 0..<(stops.count - 1) {
-            let a = SIMD3<Float>(Float(stops[k].x), Float(stops[k].y), Float(stops[k].z))
-            let b = SIMD3<Float>(Float(stops[k + 1].x), Float(stops[k + 1].y), Float(stops[k + 1].z))
-            let cyl = SCNCylinder(radius: 0.016, height: 1)
             let pm = SCNMaterial()
             pm.lightingModel = .constant
             pm.blendMode = .alpha
             pm.writesToDepthBuffer = false
             pm.shaderModifiers = [.geometry: FinaleShaders.pathGeometry, .fragment: FinaleShaders.pathFragment]
             pm.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 1)), forKey: "pathFx")
-            cyl.materials = [pm]
             pathMaterials.append(pm)
-            let n = SCNNode(geometry: cyl)
-            n.simdPosition = (a + b) * 0.5
-            n.simdScale = SIMD3<Float>(1, simd_distance(a, b), 1)
-            n.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: simd_normalize(b - a))
+            let points = FinaleClimbPath.stretch(SIMD3(stops[k].x, stops[k].y, stops[k].z), SIMD3(stops[k + 1].x, stops[k + 1].y, stops[k + 1].z), columns: columns)
+            let tube = tubeGeometry(points, radius: FinaleClimbPath.radius)
+            tube.materials = [pm]
+            let n = SCNNode(geometry: tube)
             n.renderingOrder = 6
             mountain.addChildNode(n)
         }
@@ -2142,10 +2180,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return (mx, my, Finale3D.skylineWorld(mx, my, order))
         }
 
-        func put(_ b: inout VertexBucket, _ p: Vec3, color: SIMD3<Float>, light: Bool, cx: Double, shade: Float) {
+        func put(_ b: inout VertexBucket, _ p: Vec3, color: SIMD3<Float>, light: Bool, free: Bool = false, cx: Double, shade: Float) {
             b.positions += [Float(p.x), Float(p.y), Float(p.z)]
             b.colors += [color.x, color.y, color.z, 1]
-            b.data += [Float(cx), light ? 1 : 0, shade]
+            b.data += [Float(cx), light ? (free ? 1.25 : 1) : 0, shade]
         }
 
         // group consecutive pieces of one drawing line, so a window grid lights as one
@@ -2178,6 +2216,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                     return foot + (top - foot) * f
                 }
                 let t = piece.triangles
+                let free = FreeLights.isFree(piece, in: art.skyline)
                 func place(_ x: Double, _ y: Double, _ back: Double) -> Vec3 { Finale3D.skylineWorld(x, y, piece.order, back: back) - origin }
                 var i = 0
                 while i + 5 < t.count {
@@ -2185,9 +2224,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                         let x = t[i + v * 2]
                         let y = t[i + v * 2 + 1]
                         if g > 0 && g <= moving.count {
-                            put(&moving[g - 1], place(x, y, 0), color: colorAt(y), light: piece.isLight, cx: cx, shade: 1)
+                            put(&moving[g - 1], place(x, y, 0), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: 1)
                         } else {
-                            put(&solid, place(x, y, 0), color: colorAt(y), light: piece.isLight, cx: cx, shade: 1)
+                            put(&solid, place(x, y, 0), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: 1)
                         }
                     }
                     i += 6
@@ -2198,9 +2237,9 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                     let quad: [(Double, Double, Double, Float)] = [(x1, y1, 0, 0.55), (x2, y2, 0, 0.55), (x2, y2, d, 0.4), (x1, y1, 0, 0.55), (x2, y2, d, 0.4), (x1, y1, d, 0.4)]
                     for (x, y, back, shade) in quad {
                         if g > 0 && g <= moving.count {
-                            put(&moving[g - 1], place(x, y, back), color: colorAt(y), light: piece.isLight, cx: cx, shade: shade)
+                            put(&moving[g - 1], place(x, y, back), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: shade)
                         } else {
-                            put(&solid, place(x, y, back), color: colorAt(y), light: piece.isLight, cx: cx, shade: shade)
+                            put(&solid, place(x, y, back), color: colorAt(y), light: piece.isLight, free: free, cx: cx, shade: shade)
                         }
                     }
                 }
@@ -2230,6 +2269,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let scale = CitySkylineModels.finaleRoadsideScale
             for piece in prop {
                 let c = FinaleLook.linear(piece.colorHex)
+                let free = FreeLights.isFree(piece, in: prop)
                 func place(_ px: Double, _ py: Double, _ back: Double) -> Vec3 {
                     let depth = row + Double(piece.order) * 0.01 - back
                     return Vec3(base.x, 0, base.z) + tg * (px * scale) + Vec3(0, py * scale, 0) + n * depth
@@ -2237,12 +2277,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 let t = piece.triangles
                 var i = 0
                 while i + 5 < t.count {
-                    for v in 0..<3 { put(&solid, place(t[i + v * 2], t[i + v * 2 + 1], 0), color: c, light: piece.isLight, cx: cx, shade: 1) }
+                    for v in 0..<3 { put(&solid, place(t[i + v * 2], t[i + v * 2 + 1], 0), color: c, light: piece.isLight, free: free, cx: cx, shade: 1) }
                     i += 6
                 }
                 for (x1, y1, x2, y2) in boundaryEdges(t) {
                     for (px, py, back, shade) in [(x1, y1, 0.0, Float(0.55)), (x2, y2, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0, 0.55), (x2, y2, 0.12, 0.4), (x1, y1, 0.12, 0.4)] {
-                        put(&solid, place(px, py, back), color: c, light: piece.isLight, cx: cx, shade: shade)
+                        put(&solid, place(px, py, back), color: c, light: piece.isLight, free: free, cx: cx, shade: shade)
                     }
                 }
             }
@@ -3368,29 +3408,60 @@ extension FinalePainter {
         }
     }
 
+    /// The ready-made soft round dot every spark's glow is drawn with, tinted to its colour.
+    private static let softDot = glowImage()
+
+    /// How much longer a firework spark's tail is drawn than the way it flew in its last moment.
+    private static var sparkTail: Double { 1.9 }
+
+    /// A burst's colour made more its own, so a streak reads as that colour and not as white.
+    private func vividSpark(_ c: SIMD3<Double>) -> SIMD3<Double> {
+        let linear = SIMD3(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2))
+        let lum = simd_dot(linear, SIMD3(0.2126, 0.7152, 0.0722))
+        let v = simd_clamp(SIMD3(repeating: lum) + (linear - SIMD3(repeating: lum)) * 1.9, .zero, SIMD3(repeating: 1))
+        return SIMD3(pow(v.x, 1 / 2.2), pow(v.y, 1 / 2.2), pow(v.z, 1 / 2.2))
+    }
+
+    /// A thin spark that swells toward its head inside a soft glow of its own colour; one that is not moving
+    /// is a soft round dot.
     private func sparkStroke(_ ctx: inout GraphicsContext, lens: FinaleLens, head: SIMD3<Double>, tail: SIMD3<Double>, color: Color, size: Double, alpha: Double) {
-        guard alpha > 0.004, let a = lens.project(head) else { return }
+        guard alpha > 0.004, let a = lens.project(head), let image = Self.softDot else { return }
         let b = lens.project(tail) ?? a
         let px = max(1.2, lens.pixels(size, depth: a.depth))
         var c = ctx
         c.blendMode = .plusLighter
-        c.opacity = alpha * 0.22
-        c.fill(Path(ellipseIn: CGRect(x: a.x - px * 2.5, y: a.y - px * 2.5, width: px * 5.0, height: px * 5.0)), with: .color(color))
-        if hypot(a.x - b.x, a.y - b.y) > 0.5 {
-            var streak = Path()
-            streak.move(to: CGPoint(x: b.x, y: b.y))
-            streak.addLine(to: CGPoint(x: a.x, y: a.y))
-            c.opacity = 1
-            c.stroke(streak, with: .linearGradient(
-                Gradient(colors: [color.opacity(0), color.opacity(alpha)]),
-                startPoint: CGPoint(x: b.x, y: b.y),
-                endPoint: CGPoint(x: a.x, y: a.y)
-            ), style: StrokeStyle(lineWidth: px, lineCap: .round))
+        var dot = c.resolve(Image(decorative: image, scale: 1).renderingMode(.template))
+        func soft(_ radius: Double, _ shade: Color, _ opacity: Double) {
+            dot.shading = .color(shade)
+            c.opacity = opacity
+            c.draw(dot, in: CGRect(x: a.x - radius, y: a.y - radius, width: radius * 2, height: radius * 2))
         }
-        c.opacity = alpha * 0.9
-        c.fill(Path(ellipseIn: CGRect(x: a.x - px * 0.85, y: a.y - px * 0.85, width: px * 1.7, height: px * 1.7)), with: .color(color))
-        c.opacity = alpha * 0.65
-        c.fill(Path(ellipseIn: CGRect(x: a.x - px * 0.45, y: a.y - px * 0.45, width: px * 0.9, height: px * 0.9)), with: .color(Color(red: 1, green: 0.97, blue: 0.9)))
+        soft(px * 2.6, color, alpha * 0.3)
+        let length = hypot(a.x - b.x, a.y - b.y)
+        let moving = length > px * 0.6
+        if moving {
+            let nx = -(a.y - b.y) / length
+            let ny = (a.x - b.x) / length
+            func wedge(_ width: Double, _ opacity: Double) {
+                // an eighth as wide at the tail as at the head
+                let h = width / 2, t = h * 0.12
+                var path = Path()
+                path.move(to: CGPoint(x: b.x + nx * t, y: b.y + ny * t))
+                path.addLine(to: CGPoint(x: a.x + nx * h, y: a.y + ny * h))
+                path.addLine(to: CGPoint(x: a.x - nx * h, y: a.y - ny * h))
+                path.addLine(to: CGPoint(x: b.x - nx * t, y: b.y - ny * t))
+                path.closeSubpath()
+                c.opacity = opacity
+                c.fill(path, with: .linearGradient(
+                    Gradient(stops: [.init(color: color.opacity(0), location: 0), .init(color: color, location: 0.7), .init(color: color, location: 1)]),
+                    startPoint: CGPoint(x: b.x, y: b.y), endPoint: CGPoint(x: a.x, y: a.y)
+                ))
+            }
+            wedge(px * 1.7, alpha * 0.3)
+            wedge(px * 0.7, alpha * 0.9)
+        }
+        soft(px * (moving ? 1.1 : 1.5), color, alpha * (moving ? 0.7 : 0.95))
+        soft(px * 0.6, Color(red: 1, green: 0.95, blue: 0.85), alpha * 0.25)
     }
 
     /// One burst's sparks, each drawn as a tapered streak from its previous position to its head.
@@ -3406,9 +3477,14 @@ extension FinalePainter {
         }
         let now = Finale3D.burstSparks(burst, b, showT: showT, show: show, center: center, scale: scale)
         if now.isEmpty { return }
+        let v1 = vividSpark(c1)
+        let v2 = vividSpark(c2)
         for s in now {
-            let color = finaleColor(c1 + (c2 - c1) * s.mix)
-            sparkStroke(&ctx, lens: lens, head: SIMD3(s.x, s.y, s.z), tail: SIMD3(s.px, s.py, s.pz), color: color, size: s.gen == 0 ? size.0 : size.1, alpha: s.alpha * dim)
+            let color = finaleColor(v1 + (v2 - v1) * s.mix)
+            // drawn with a longer tail than it flew in one step, so it reads as a spark and not as a dash
+            let head = SIMD3(s.x, s.y, s.z)
+            let tail = head + (SIMD3(s.px, s.py, s.pz) - head) * Self.sparkTail
+            sparkStroke(&ctx, lens: lens, head: head, tail: tail, color: color, size: s.gen == 0 ? size.0 : size.1, alpha: s.alpha * dim)
         }
     }
 
