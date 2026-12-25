@@ -627,7 +627,8 @@ export class HomeWorld {
       card?.mesh.rotation.set(0, -side * turn, 0);
     }
     if (this.infoCard) {
-      this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.16, -distM + 0.14);
+      // As high as the globe allows: its lower edge would hide the card's upper one.
+      this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.148, -distM + 0.14);
       this.infoCard.mesh.rotation.set(-0.22, 0, 0);
     }
   }
@@ -1039,14 +1040,15 @@ export class HomeWorld {
               : `${bestGrade} • ${scoreText} • ${entry?.timeText ?? '–'} • ${finishText}`;
           g.fillStyle = '#f8fafc';
           g.font = `800 44px ${PANEL_FONT}`;
-          g.fillText(vrT(pin.cityName), W * 0.5, 68, W - 64);
+          g.fillText(vrT(pin.cityName), W * 0.5, 46, W - 64);
 
+          // The buttons come before the record: the card's foot lies below the first look.
           g.fillStyle = '#cbd5e1';
-          g.font = `600 28px ${PANEL_FONT}`;
-          g.fillText(sub, W * 0.5, 130, W - 64);
+          g.font = `600 32px ${PANEL_FONT}`;
+          g.fillText(sub, W * 0.5, 240, W - 64);
 
-          const y0 = 186;
-          const y1 = 282;
+          const y0 = 80;
+          const y1 = 176;
           if (offerRush) {
             const hot = this.hoveredBtn === 'travel';
             roundRect(g, 36, y0, 276, y1 - y0, 22);
