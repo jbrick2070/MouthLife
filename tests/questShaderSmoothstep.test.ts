@@ -5,6 +5,7 @@ import { TUNING } from '../src/quest/tuning';
 import { HALO_CORE } from '../src/quest/cockpit/cabLamps';
 import { vignetteInnerDeg, vignetteTans } from '../src/quest/cockpit/comfort';
 import { QUEST_GUM_M } from '../src/quest/stage/gumShader';
+import { STAR_HIDE } from '../src/quest/stage/cabSky';
 import { SKY_BANDS } from '../src/quest/stage/skyLook';
 import { QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
 import { MOTE_FADE_M } from '../src/quest/stage/ambientMotes';
@@ -128,6 +129,7 @@ const UNDECIDED: Record<string, string> = {
   'src/quest/cockpit/CabShell.ts: smoothstep(uInnerTan, uOuterTan, …)': 'both come from vignetteTans (checked below over every strength and the 90° off value)',
   'src/quest/stage/cabSky.ts: smoothstep(${SKY_BANDS.horizon0.toFixed(3)}, ${SKY_BANDS.horizon1.toFixed(3)}, …)': 'SKY_BANDS rise (checked below)',
   'src/quest/stage/cabSky.ts: smoothstep(${SKY_BANDS.mid0.toFixed(3)}, ${SKY_BANDS.mid1.toFixed(3)}, …)': 'SKY_BANDS rise (checked below)',
+  'src/quest/stage/cabSky.ts: smoothstep(${STAR_HIDE.from.toFixed(2)}, ${STAR_HIDE.to.toFixed(2)}, …)': 'STAR_HIDE.from < STAR_HIDE.to (checked below)',
   'src/quest/stage/gumShader.ts: smoothstep(uQuestGumNear.z, uQuestGumNear.w, …)': 'QUEST_GUM_M.fade < QUEST_GUM_M.none, both over the same metres per unit (checked below)',
   'src/quest/stage/gumShader.ts: smoothstep(uQuestGumNear.x, uQuestGumNear.y, …)': 'QUEST_GUM_M.foldFull < QUEST_GUM_M.fold (checked below)',
   'src/quest/finale/rideShaders.ts: smoothstep(foot - 0.05, foot + 0.04, …)': 'the same value, 0.05 under and 0.04 over',
@@ -178,6 +180,7 @@ describe('Quest shader smoothstep edges', () => {
 
   it('the constants behind the listed calls rise', () => {
     expect(HALO_CORE.from).toBeLessThan(HALO_CORE.to);
+    expect(STAR_HIDE.from).toBeLessThan(STAR_HIDE.to);
     expect(SKY_BANDS.horizon0).toBeLessThan(SKY_BANDS.horizon1);
     expect(SKY_BANDS.mid0).toBeLessThan(SKY_BANDS.mid1);
     expect(QUEST_GUM_M.foldFull).toBeLessThan(QUEST_GUM_M.fold);

@@ -462,7 +462,7 @@ export class HomeWorld {
     scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 0));
 
     // 1. The sky (hidden in passthrough).
-    this.sky = createPlaceSky();
+    this.sky = createPlaceSky('home');
 
     // 2. The Earth, and the air just outside its edge.
     const earth = homeEarth();

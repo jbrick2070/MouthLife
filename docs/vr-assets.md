@@ -12,7 +12,8 @@ the owner's own account, to make the files. The app works offline with no accoun
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
 | Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
-| Crystals, water, sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
+| The painted skies round Home, the opening story and the five cities (`sky/`) | This repository's own code: `scripts/quest/sky/`, drawn once and saved as pictures | The repository's own licence |
+| Crystals, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
 (up to all the credits on the account) on 2026-12-17, and VR-exclusive Meshy 7.5 models (`src/quest/assets/vr/`,
@@ -61,6 +62,21 @@ Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` and `plaque_f
 `cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`
 and `cwebp -q 92 -sharp_yuv assets-src/vr/street/cab_relief.png -o src/quest/assets/street/cab_relief.webp`.
 `enamel_relief` and `gum_relief` were omitted after two retries failed Tatami seam checks (`> 1.5`); clean enamel and gum walls keep their existing shading.
+
+### Painted skies (`src/quest/assets/sky/`, 2026-12-25)
+
+Six pictures a sky, the faces of a cube (1024 by 1024, WebP quality 90), shown by `src/quest/stage/paintedSky.ts`. To draw one again:
+`PLAYWRIGHT_DIR=<folder with playwright> node scripts/quest/sky/bakeSky.mjs <look>`. Bytes and SHA-256 are of the six files joined in the order px, nx, py, ny, pz, nz.
+
+| Sky | What it shows | Bytes | SHA-256 |
+|---|---|---|---|
+| `sky/home/` | Home: the curved Earth, city lights, dawn, aurora and Milky Way | 166,202 | `210fb4f4781b20c9da92cab5649b796c21a0b209df23fa75b5e53c33c0099db7` |
+| `sky/prologue/` | The opening story: a dying star in its nebula | 270,794 | `db0a283be685b3f8b66c5181af14e1661a6490d2e6213d2d778640e92cd940e1` |
+| `sky/toronto/` | Toronto: aurora over a blue evening | 123,268 | `9d90fa890cdd7953bec526bd3e8298fb4af6adc84383d8e20fe4bbffda5e5f76` |
+| `sky/new_orleans/` | New Orleans | 114,738 | `6fda15b58807419a39cae2410ed86c5fb16724f77e049fa4a61f694505d833b9` |
+| `sky/tokyo/` | Tokyo | 130,710 | `6d86e41477f2f092bb11f9c1ef8170886f87b524743e61cae84c5b6de85bc55d` |
+| `sky/accra/` | Accra | 114,318 | `82b48c20fb1d11ec8def4a57a6f62c6605847f0fbaa5294ac8db571eac795a17` |
+| `sky/orbit_aurora/` | Station Aurora: Earth below, stars above | 252,076 | `d046a30da716e9ddef3682b379cf3b299ccdd987d2ea2ea0a4a3b4f4b0434c6e` |
 
 ## Source models
 

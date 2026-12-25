@@ -23,6 +23,11 @@
 // the ambient change alone). Quieter dense plaque (uQuestLook.z): full plaque 12-18% darker on the near
 // street's floor (qsGround), with a low-frequency variation, independent of the pool.
 //
+// Clean street (QUEST_STREET_PEARL): polished pearl under the city's own sky, not flat mint-white. Its
+// ambient colour comes from the painted sky's softest copy, and it mirrors that sky (paintedSky.ts's
+// skyMirrorUniforms), more the flatter it is seen, as wet enamel does: the northern lights and the sunset
+// lie on a street the player has cleaned. The far street fades into that same sky. Cab only.
+//
 // The patch replaces marked anchor lines: exact substrings of the shared shader, kept here. Each anchor
 // stays in the patched source, with the Quest's lines before or after it, so taking those out gives the
 // shared source back byte for byte (tests/questStreet.test.ts checks that, and fails if a later edit to
@@ -31,6 +36,8 @@
 import * as THREE from 'three';
 import { plaqueFilmUniforms } from './plaqueFilm';
 import { TUNING } from '../tuning';
+import { skyMirrorUniforms } from './paintedSky';
+import { bearingDirection, MOON } from './skyLook';
 
 export interface ShaderAnchorPatch {
   /** A short name for test messages. */
@@ -62,8 +69,31 @@ export const QUEST_POOL = {
   tint: [1.0, 0.87, 0.66],
   kick: 0.24,
 } as const;
+/**
+ * Clean enamel on the cab's street. `body`: its own colour (linear). `sky`, `key`: how much of the sky's
+ * ambient and of the warm key light it takes. `nacre`: the pearl's colour play. `mirror`: the share of the
+ * sky it mirrors head-on and at the flattest angle. `low`: how far the mirrored sky is dimmed near the
+ * horizon, where the teeth and houses beside the street stand in the way. `lift`: the light pool on it.
+ * `moon`: the moon's glitter. `shine`: the key light's own soft highlight.
+ */
+export const QUEST_STREET_PEARL = {
+  body: [0.94, 0.89, 0.81],
+  sky: 1.4,
+  key: 1.3,
+  keyTint: [1.0, 0.94, 0.84],
+  nacre: 0.055,
+  mirror: [0.10, 0.78],
+  gain: 1.7,
+  low: 0.35,
+  lift: 0.34,
+  moon: 0.5,
+  shine: 0.3,
+} as const;
 /** A GLSL vec3 literal. */
 const glslVec3 = (v: readonly number[]) => `vec3(${v.map((x) => x.toFixed(3)).join(', ')})`;
+const moonAt = bearingDirection(MOON.azimuth, MOON.elevation);
+/** Where the moon hangs (skyLook.ts), so its glitter lies on the street under it. */
+const MOON_GLSL = glslVec3([moonAt.x, moonAt.y, moonAt.z]);
 /** G3.1/G3.4: quieter dense plaque: the darkening at full plaque (its least and most, by the variation) and the plaque range it fades in over. */
 export const QUEST_DENSE_PLAQUE = { least: 0.12, most: 0.18, from: 0.35, to: 0.85, scale: 0.45 } as const;
 
@@ -119,7 +149,14 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   // The 3D crowns between districts (mouthModels.ts): the sky's two colours, seen in their polish.
   uniform vec3 uQuestSkyTop;
   uniform vec3 uQuestSkyLow;
-  ${QUEST_PEARL_GLSL}`,
+  ${QUEST_PEARL_GLSL}
+  // The painted sky's small copy (linear light), and how much of it is there; the plain gradient until then.
+  uniform samplerCube uQuestMirror;
+  uniform float uQuestMirrorOn;
+  vec3 qsSkyLight(vec3 d, float lod) {
+    vec3 plain = mix(uQuestSkyLow, uQuestSkyTop, smoothstep(-0.1, 0.7, d.y));
+    return uQuestMirrorOn > 0.0 ? mix(plain, textureLod(uQuestMirror, d, lod).rgb, uQuestMirrorOn) : plain;
+  }`,
   },
   {
     name: 'ragged edge',
@@ -246,7 +283,29 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     // The 3D crowns (a vertex green of ${QUEST_CROWN_FLAG}): clean enamel is the arch's own pearl, so both read as one mouth.
     if (vVertColor.g < ${(QUEST_CROWN_FLAG + 0.5).toFixed(1)}) {
       // This shader's colours are already the display's (it writes them as they are), so the pearl is brought to match.
-      cleanEnamel = pow(max(questPearl(N, V, vec3(0.92, 0.89, 0.83), vVertColor.b, uQuestSkyTop, uQuestSkyLow), vec3(0.0)), vec3(0.4545));
+      vec3 qcSide = reflect(-V, N);
+      vec3 qcTop = uQuestMirrorOn > 0.0 ? qsSkyLight(vec3(0.0, 1.0, 0.0), 5.0) * 1.6 : uQuestSkyTop;
+      vec3 qcLow = uQuestMirrorOn > 0.0 ? qsSkyLight(normalize(vec3(qcSide.x, max(qcSide.y, 0.12), qcSide.z)), 3.0) * 1.6 : uQuestSkyLow;
+      cleanEnamel = pow(max(questPearl(N, V, vec3(0.92, 0.89, 0.83), vVertColor.b, qcTop, qcLow), vec3(0.0)), vec3(0.4545));
+    }
+    // The cab's clean street: pearl lit by its own city's sky and one warm key light. This shader's colours are the display's.
+    float qsPearl = 0.0;
+    if (!QS_MUSEUM && uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1 && vVertColor.g >= ${(QUEST_CROWN_FLAG + 0.5).toFixed(1)}) {
+      qsPearl = 1.0 - plaqueMask;
+      if (qsPearl > 0.004) {
+        // Polished: only a trace of the fine relief is left.
+        vec3 qpN = safeUnit(mix(safeUnit(vWorldNormal), N, 0.15));
+        float qpKey = max(dot(qpN, L1) * 0.62 + 0.38, 0.0);
+        vec3 qpLight = qsSkyLight(normalize(qpN + vec3(0.0, 0.35, 0.0)), 5.0) * ${QUEST_STREET_PEARL.sky.toFixed(2)} + ${glslVec3(QUEST_STREET_PEARL.keyTint)} * (${QUEST_STREET_PEARL.key.toFixed(2)} * qpKey * qpKey) + vec3(0.035, 0.04, 0.05);
+        vec3 qpBody = ${glslVec3(QUEST_STREET_PEARL.body)} * mix(vec3(1.0, 0.90, 0.78), vec3(1.0), smoothstep(0.1, 0.6, hFrac));
+        qpBody *= 1.0 + (qsGrain - 0.5) * 0.10 * qsGround;
+        // Mother-of-pearl: a slow play of pale colours with the angle and along the tooth.
+        vec3 qpNacre = cos(6.2832 * (vec3(0.0, 0.33, 0.67) + NdotV * 1.3 + valueNoise(vWorldPos.xz * 0.55 + vec2(2.7, 6.1)) * 0.8));
+        qpBody *= 1.0 + qpNacre * ${QUEST_STREET_PEARL.nacre.toFixed(2)};
+        // A sealed zone keeps a breath of its mint.
+        qpBody *= mix(vec3(1.0), vec3(0.90, 1.05, 1.01), clamp(fluorideSeal, 0.0, 1.0) * 0.7);
+        cleanEnamel = pow(max(qpBody * qpLight, vec3(0.0)), vec3(0.4545));
+      }
     }
     // G3.1: the lit colour before the boom lamp's lift (the cab's pool replaces it, below).
     float qsPoolV = 0.0;
@@ -294,7 +353,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
           qsPoolV = qAlong * min(qL, 1.2) * uQuestLook.y * clamp(N.y, 0.0, 1.0);
         }
       }
-      baseColor = qsUnlit * (1.0 + ${glslVec3(QUEST_POOL.tint)} * ${QUEST_POOL.lift.toFixed(2)} * qsPoolV);
+      baseColor = qsUnlit * (1.0 + ${glslVec3(QUEST_POOL.tint)} * mix(${QUEST_POOL.lift.toFixed(2)}, ${QUEST_STREET_PEARL.lift.toFixed(2)}, qsPearl) * qsPoolV);
       // G5: crisp soft foam crest along the expanding Surge rinse wave (inside existing light-pool block).
       if (uRinseStrength > 0.01) {
         float qRDist = distance(vWorldPos.xz, uRinseOrigin) - uRinseRadius;
@@ -327,6 +386,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       }
       if (qsWet > 0.01) spec += (pow(max(dot(N, H1), 0.0), 96.0) * 0.65 + pow(max(dot(N, H1), 0.0), 20.0) * 0.18) * qsWet * (1.0 - smoothstep(0.0, 0.15, plaqueMask)) * qsGround;
     }
+    // The pearl street mirrors the sky and the key light on its polished face (below): the fine relief's own
+    // sheen would only be grain on it.
+    if (qsPearl > 0.0) spec *= mix(1.0, 0.12, qsPearl);
     // Quest G3.1: a soft wet kick on clean enamel inside the pool.
     if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);
     // Museum Arch: gallery spotlight ceramic specular on flanks, ridges & gallery crowns.
@@ -361,6 +423,19 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     // the same ratio near and far (applied any earlier, the later additive terms dilute it with distance).
     before: /* glsl */ `// Quest G3.1: the cab street's cooler, dimmer ambient, on the finished colour.
     if (qsPoolOn > 0.5) baseColor *= ${glslVec3(QUEST_POOL.ambient)};
+    // The clean street mirrors the painted sky, the more the flatter it is seen.
+    if (qsPearl > 0.004) {
+      vec3 qmN = safeUnit(mix(safeUnit(vWorldNormal), N, 0.06));
+      vec3 qmR = reflect(-V, qmN);
+      qmR = normalize(vec3(qmR.x, max(qmR.y, 0.03), qmR.z));
+      float qmGraze = pow(1.0 - clamp(dot(qmN, V), 0.0, 1.0), 3.0);
+      vec3 qmSky = qsSkyLight(qmR, 1.0) * ${QUEST_STREET_PEARL.gain.toFixed(2)} * mix(${(1 - QUEST_STREET_PEARL.low).toFixed(2)}, 1.0, smoothstep(0.03, 0.30, qmR.y));
+      float qmMoon = max(dot(qmR, ${MOON_GLSL}), 0.0);
+      qmSky += vec3(1.0, 0.95, 0.82) * (pow(qmMoon, 260.0) * ${QUEST_STREET_PEARL.moon.toFixed(2)} + pow(qmMoon, 24.0) * 0.05);
+      float qmShare = mix(${QUEST_STREET_PEARL.mirror[0].toFixed(2)}, ${QUEST_STREET_PEARL.mirror[1].toFixed(2)}, qmGraze) * qsPearl;
+      baseColor = mix(baseColor, pow(max(qmSky, vec3(0.0)), vec3(0.4545)), qmShare);
+      baseColor += ${glslVec3(QUEST_STREET_PEARL.keyTint)} * pow(max(dot(qmN, H1), 0.0), 90.0) * ${QUEST_STREET_PEARL.shine.toFixed(2)} * qsPearl;
+    }
     `,
   },
 ];
@@ -402,6 +477,9 @@ export interface StreetUniforms {
   uQuestFilm: THREE.IUniform<THREE.Texture | null>;
   /** The plaque film's strength (0 until its picture has loaded) and its repeats per unit; shared by every city (plaqueFilm.ts). */
   uQuestFilmLook: THREE.IUniform<THREE.Vector2>;
+  /** The painted sky's small copy and how much of it is there; shared by every city (paintedSky.ts). */
+  uQuestMirror: THREE.IUniform<THREE.CubeTexture | null>;
+  uQuestMirrorOn: THREE.IUniform<number>;
   /** G2: plaque give state (bite, crackStrength, liftOn, giveWetSec). */
   uQuestGive: THREE.IUniform<THREE.Vector4>;
   /** G2: plaque give tuning (giveThin, giveCrackLo, giveCrackHi, giveLiftM). */
@@ -426,6 +504,7 @@ export function applyStreetPatch(material: THREE.ShaderMaterial): StreetUniforms
     uQuestGive: { value: new THREE.Vector4(0, 1, 1, TUNING.giveWetSec.value) },
     uQuestGiveTune: { value: new THREE.Vector4(TUNING.giveThin.value, TUNING.giveCrackLo.value, TUNING.giveCrackHi.value, TUNING.giveLiftM.value) },
     ...plaqueFilmUniforms,
+    ...skyMirrorUniforms,
   };
   Object.assign(material.uniforms, u);
   material.needsUpdate = true;

@@ -2110,7 +2110,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'prewarmState', 'readMsaa', 'xrMsaa', 'programOwners', 'cabPaint', 'cabLivery', 'cabBezel', 'lampState', 'lampFlash',
     'setSurge', 'haloFootprint', 'cabLamps', 'cabHalos', 'controlState', 'controlPoints', 'cabControls', 'xrLineHits',
     'sparkSlot', 'bristleFieldPoints', 'binnacleStrutAxes', 'setGumPatch', 'gumSurface', 'ridgeSurface', 'cabSkyDome',
-    'cabSkyStars', 'cabSkyArt', 'cabSkyState', 'cabSkyStarList', 'oldSkyInCab', 'skyHaze', 'hazeState', 'setSkyDials',
+    'cabSkyStars', 'cabSkyArt', 'cabSkyState', 'cabSkyStarList', 'oldSkyInCab', 'setPlainSky', 'paintedSkyState', 'paintedSkyAt', 'skyHaze', 'hazeState', 'setSkyDials',
     'skyBeacons', 'skyBeams', 'skyRibbon', 'skyLifeState', 'testLayers', 'beaconsOff', 'beaconState', 'gumBed',
     'gumMeshes', 'starSizesDeg', 'districtGlow', 'skyGlowState', 'propState', 'omitProp', 'sealFixture', 'setPlaqueCell',
     'lightPool', 'quietPlaque', 'lightPoolLook', 'quietPlaqueLook', 'setStreetLookForTest', 'registerTestRoute', 'moteState', 'kerbHalosOff',
@@ -5185,6 +5185,68 @@ function starSize(on, off, c, bright, r = 16) {
  * the clamp holds at both ends; the moon keeps its bearing to Toronto's tower through a snap turn; each
  * of the three layers changes the picture.
  */
+/** Runs checks of the plain gradient and what stands against it with the painted sky taken off (it covers the gradient). */
+const onPlainSky = (checks) => async (page, label) => {
+  const plain = (on) => q2(page, (on) => window.__MOUTHLIFE_QUEST__.setPlainSky(on), on);
+  await plain(true);
+  try {
+    await checks(page, label);
+  } finally {
+    await plain(false);
+  }
+};
+
+/** The painted sky's colour against its own picture (channel sum): the frame's dither and the stars left out. */
+const PAINTED_TOL = 14;
+/** Of a clean street's picture, the most that may be near white (luminance 235 and up). */
+const CLEAN_WHITE_MAX = 0.05;
+/**
+ * The painted skies: each city has its own, up at the first frame, the right way up and round (three
+ * bearings against the picture itself), mirrored by the street; a clean street under it is not a white sheet.
+ */
+async function paintedSkyChecks(page, label) {
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const rows = [];
+  for (const [city, host] of [['world_1', 'toronto'], ['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora']]) {
+    await freshCity(page, city);
+    const state = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
+    const probe = (await sim(page)).probe;
+    for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, true);
+    const off = [];
+    for (const az of [180, 100, -100]) {
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: 24 * DEG }, { x: probe.x, z: probe.z, heading: headingFor(az) });
+      const { eye } = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0];
+      // Beside the antenna, over the dash.
+      const at = [az - 14, 24];
+      const d = bearingDir(...at);
+      const pt = { x: eye.x + d.x * 150, y: eye.y + d.y * 150, z: eye.z + d.z * 150 };
+      const [hidden] = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrOccluded(pts), [pt]);
+      const [px] = await eyePx(page, [pt]);
+      const img = await shotAfter(page, `painted-${host}-${az}`);
+      const seen = meanIn(img, box({ x: Math.round(px.x), y: Math.round(px.y) }, 2)).map(Math.round);
+      const want = await q2(page, (at) => window.__MOUTHLIFE_QUEST__.paintedSkyAt(...at), at);
+      off.push({ az, hidden, seen, want, by: want ? rgbDist(seen, want) : Infinity });
+      await unpin(page);
+    }
+    for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, false);
+    rows.push({ host, state, off });
+  }
+  check(
+    `${label}: each city's own painted sky is up from the first frame and mirrored by its street`,
+    rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
+    JSON.stringify(rows.map((r) => r.state)),
+  );
+  check(
+    `${label}: at three bearings in every city the sky is the picture's own colour there (within ${PAINTED_TOL}): the right way up and round`,
+    rows.every((r) => r.off.every((o) => !o.hidden && o.by <= PAINTED_TOL)),
+    rows.map((r) => `${r.host} ${r.off.map((o) => `${o.az}°: rgb(${o.seen}) want rgb(${o.want})${o.hidden ? ' HIDDEN' : ''}`).join(', ')}`).join('; '),
+  );
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlainSky(true));
+  const plain = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlainSky(false));
+  check(`${label}: without its picture a city falls back to the plain sky, and its street mirrors nothing`, plain.mix === 0 && plain.mirror === 0, JSON.stringify(plain));
+}
+
 async function cabSkyChecks(page, label) {
   await freshCity(page, 'world_1');
   const st = () => q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
@@ -9529,10 +9591,11 @@ const CAB_STEPS = {
   hill: cabHillChecks,
   street: cabStreetChecks,
   gum: gumChecks,
-  sky: cabSkyChecks,
-  haze: hazeChecks,
-  trough: troughChecks,
-  'sky life': skyLifeChecks,
+  sky: onPlainSky(cabSkyChecks),
+  haze: onPlainSky(hazeChecks),
+  trough: onPlainSky(troughChecks),
+  'sky life': onPlainSky(skyLifeChecks),
+  'painted sky': paintedSkyChecks,
   budget: budgetChecks,
   seal: cabSealChecks,
   G3: g3Checks,
@@ -12891,7 +12954,7 @@ async function runDev(browser, url) {
     checkClean('uikit', errors, offDevice);
     await ctx.close();
   });
-  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
+  const ONLY_JOBS = { trough: onPlainSky(troughChecks), fill: fillLedger, life: onPlainSky(skyLifeChecks), haze: onPlainSky(hazeChecks), sky: onPlainSky(cabSkyChecks), painted: paintedSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
   if (ONLY_JOBS[ONLY]) await unit(ONLY, async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);

@@ -418,7 +418,7 @@ export class PrologueWorld {
     this.currentDistM = reachDistanceM(this.deps.getReach(), TUNING.prologueCrystalDistM.value);
 
     // 1. The same night sky as Home's.
-    this.sky = createPlaceSky();
+    this.sky = createPlaceSky('prologue');
     this.roomGroup.add(this.sky.group);
 
     // 2. Floating enamel crystal cluster, its atoms and glow.

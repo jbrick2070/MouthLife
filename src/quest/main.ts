@@ -226,7 +226,8 @@ import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
-import { skyColourAt, skyTimeFor } from './stage/skyLook';
+import { createPaintedSky, skyMirrorUniforms } from './stage/paintedSky';
+import { bearingDirection, skyColourAt, skyTimeFor } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
@@ -520,6 +521,12 @@ export interface QuestTestHook {
   cabSkyStarList(): { x: number; y: number; z: number; sizeDeg: number; bright: number }[];
   /** Test only: in the cab, the table's (G1) sky in place of the cab's (true), or the cab's again (false): the controls that must fail. */
   oldSkyInCab(on: boolean): void;
+  /** Test only: the plain gradient in place of the city's painted sky (true), or the painted sky again (false). */
+  setPlainSky(on: boolean): void;
+  /** The city's painted sky: whose it is, how much of it shows (0 to 1), how much of its small copy the street mirrors. */
+  readonly paintedSkyState: { id: string | null; settled: boolean; mix: number; mirror: number };
+  /** The colour (sRGB, 0..255 a channel) of the city's own sky picture at a bearing (degrees, 0 north) and a height (degrees). */
+  paintedSkyAt(azimuthDeg: number, elevationDeg: number): number[] | null;
   /**
    * G2.2: the haze as drawn: whether it is shown, its strips as last laid out (per column: x, z and the
    * bottom, line and top heights, world units) and the foot band's colour (sRGB hex).
@@ -1591,7 +1598,7 @@ const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -1826,7 +1833,7 @@ rig.add(room);
 const world = buildMadeWorld(room);
 // G2.1: the cab's own sky, beside the table's in the made world's sky (hidden with it in passthrough,
 // scaled with it past the skyline); only one of the two is shown.
-const cabSky = buildCabSky();
+const cabSky = buildCabSky(undefined, { painted: createPaintedSky(skyMirrorUniforms) });
 world.sky.add(cabSky.group);
 const panel = new WorldPanel();
 room.add(panel.mesh);
@@ -3109,6 +3116,13 @@ function clearPendingWinBreath(): void {
   pendingWinBreathLeftSec = 0;
 }
 
+/** Tests only: the plain gradient that a painted sky covers, for the checks of the gradient's own colours. */
+let testPlainSky = false;
+/** The mounted city's painted sky; none in the museum look, which has its own hall. */
+function showPaintedSky(): void {
+  const city = stage.city;
+  void cabSky.painted.show(!city || city.museumMode || testPlainSky ? null : city.cartridge.hostId);
+}
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
   // Recheck even on replay, which bypasses the Home confirmation card.
   saves.refreshFromStorage();
@@ -3214,6 +3228,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   syncLookControl(city.cartridge.id);
   shell.setCity(city.museumMode ? MUSEUM_GALLERY_SKY.cabTintHex : city.cartridge.palette.skyHorizonHex);
   cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
+  showPaintedSky();
   cab.heading = startHeadingFor(city.cartridge);
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
@@ -3434,6 +3449,18 @@ function startPrewarm(fresh = true): void {
     }
     publishPlaqueFilm();
   }
+  if (!cabSky.painted.settled) {
+    // The city's painted sky is up before the city is first shown.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
+    void cabSky.painted.show(cabSky.painted.id).then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+        testMarkPrewarmStage(gen, 'paintedSky', performance.now() - stageT0);
+        startPrewarm(false);
+      }
+    });
+    return;
+  }
+  cabSky.painted.finish();
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3545,6 +3572,7 @@ function startPrewarm(fresh = true): void {
       WHITE_MAP,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
+      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
@@ -6877,6 +6905,26 @@ if (TEST_HOOKS) {
     oldSkyInCab(on: boolean) {
       world.tableSky.visible = on;
       cabSky.group.visible = !on;
+    },
+    setPlainSky(on: boolean) {
+      testPlainSky = on;
+      showPaintedSky();
+    },
+    get paintedSkyState() {
+      const p = cabSky.painted;
+      return { id: p.id, settled: p.settled, mix: p.uniforms.uSkyMix.value, mirror: skyMirrorUniforms.uQuestMirrorOn.value };
+    },
+    paintedSkyAt(azimuthDeg: number, elevationDeg: number) {
+      const cube = cabSky.painted.uniforms.uSky.value;
+      if (!cube) return null;
+      // The face, and the place on it, as WebGL looks a cube up.
+      const { x, y, z } = bearingDirection(azimuthDeg, elevationDeg);
+      const [ax, ay, az] = [Math.abs(x), Math.abs(y), Math.abs(z)];
+      const [face, s, t, m] = ax >= ay && ax >= az ? (x > 0 ? [0, -z, -y, ax] : [1, z, -y, ax]) : ay >= az ? (y > 0 ? [2, x, z, ay] : [3, x, -z, ay]) : z > 0 ? [4, x, -y, az] : [5, -x, -y, az];
+      const img = (cube.image as ImageBitmap[])[face];
+      const c = new OffscreenCanvas(1, 1).getContext('2d')!;
+      c.drawImage(img, -Math.floor(((s / m + 1) / 2) * img.width), -Math.floor(((t / m + 1) / 2) * img.height));
+      return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)];
     },
     binnacleStrutAxes() {
       scene.updateMatrixWorld(true);
