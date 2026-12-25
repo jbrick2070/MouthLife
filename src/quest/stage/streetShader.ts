@@ -97,8 +97,14 @@ const MOON_GLSL = glslVec3([moonAt.x, moonAt.y, moonAt.z]);
 /** G3.1/G3.4: quieter dense plaque: the darkening at full plaque (its least and most, by the variation) and the plaque range it fades in over. */
 export const QUEST_DENSE_PLAQUE = { least: 0.12, most: 0.18, from: 0.35, to: 0.85, scale: 0.45 } as const;
 
-/** The vertex green that marks a 3D crown's corners (the drawn board's is −1; a brush quadrant's is above 0). */
-export const QUEST_CROWN_FLAG = -3;
+/** A vertex green below this marks a 3D crown's corners (the drawn board's is −1; a brush quadrant's is above 0). */
+export const QUEST_CROWN_BELOW = -2.5;
+/**
+ * A crown stands on cells no brush can reach, always clean, so its corners also say how far off the street
+ * beside its wall is (units): along x in the tooth-number attribute (the city has no numbered teeth), along
+ * z as this plus the distance in the green. The plaque at the crown's foot is read there.
+ */
+export const QUEST_CROWN_GREEN = -6;
 
 /** Polished tooth enamel, shared by the arch round the board and the crowns between districts. */
 export const QUEST_PEARL_GLSL = /* glsl */ `
@@ -183,8 +189,26 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       uv = clamp(uv * uWorldSize, uMuseumBoard.xy, uMuseumBoard.zw) / uWorldSize;
       qsTrueUv = clamp(qsTrueUv * uWorldSize, uMuseumBoard.xy, uMuseumBoard.zw) / uWorldSize;
     }
+    // The 3D crowns between districts read the street beside their wall (QUEST_CROWN_GREEN).
+    bool qsCrown = !QS_MUSEUM && vVertColor.g < ${QUEST_CROWN_BELOW.toFixed(1)};
+    vec2 qcWay = vec2(vToothId, vVertColor.g - (${QUEST_CROWN_GREEN.toFixed(1)}));
+    if (qsCrown) uv = clamp((vWorldPos.xz + qcWay) / uWorldSize, vec2(0.001), vec2(0.999));
     `,
     after: /* glsl */ `
+    if (qsCrown) {
+      // Plaque gathers at the gum line and climbs between two teeth: one ragged collar, thick at the foot
+      // and a thin film at the top, which goes when the street beside it is cleaned.
+      // Between two teeth the ways to the two sides of the wall meet, and the read falls short of the street
+      // (alpha 0): there it goes on, out past the wall.
+      if (surf.a < 0.5) surf.r = texture2D(uSurfaceTex, clamp((vWorldPos.xz + qcWay * (1.9 / max(length(qcWay), 1e-3))) / uWorldSize, vec2(0.001), vec2(0.999))).r;
+      vec2 qcAt = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
+      float qcRag = valueNoise(qcAt * vec2(1.6, 0.7) + vec2(3.7, 1.3)) * 0.42 + valueNoise(qcAt * vec2(5.2, 2.6) + vec2(9.2, 4.4)) * 0.14;
+      float qcCleft = clamp((min(1.0, 0.825 + vVertColor.b * 0.936) - vVertColor.r) * 3.0, 0.0, 1.0);
+      surf = vec4(surf.r * (1.0 - smoothstep(0.02, 0.42, vVertColor.b + 0.20 - qcRag - qcCleft * 0.16)), 0.0, 0.0, 0.0);
+      // The seal, armour and slope reads below find nothing: they belong to the street.
+      uv = vec2(0.002);
+      qsTrueUv = uv;
+    }
     if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;
     if (QS_MUSEUM) {
       float qmW = clamp(vVertColor.g + 2.0, 0.0, 1.0);
@@ -247,6 +271,14 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         N = safeUnit(N + vec3(qGiveDir.x, 0.0, qGiveDir.y) * qLift * 0.45 * qfOn);
       }
     }
+    // A crown is smooth porcelain; only its collar is soft and lumpy, with a rounded upper lip.
+    if (qsCrown) {
+      N = safeUnit(vWorldNormal);
+      if (plaqueMask > 0.01) {
+        float qcLip = cleanEdge * (1.0 - smoothstep(0.14, 0.34, rawPlaque));
+        N = safeUnit(N + vec3(n1 - 0.5, (n2 - 0.5) * 0.7 + qcLip * 0.8, n2 - 0.5) * 0.75 * plaqueMask);
+      }
+    }
     `,
   },
   {
@@ -280,17 +312,19 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         plaqueLit *= 1.0 - qsDense * mix(${QUEST_DENSE_PLAQUE.least.toFixed(2)}, ${QUEST_DENSE_PLAQUE.most.toFixed(2)}, qsSlow);
       }
     }
-    // The 3D crowns (a vertex green of ${QUEST_CROWN_FLAG}): clean enamel is the arch's own pearl, so both read as one mouth.
-    if (vVertColor.g < ${(QUEST_CROWN_FLAG + 0.5).toFixed(1)}) {
+    // The 3D crowns: clean enamel is the arch's own pearl, so both read as one mouth.
+    if (qsCrown) {
       // This shader's colours are already the display's (it writes them as they are), so the pearl is brought to match.
       vec3 qcSide = reflect(-V, N);
       vec3 qcTop = uQuestMirrorOn > 0.0 ? qsSkyLight(vec3(0.0, 1.0, 0.0), 5.0) * 1.6 : uQuestSkyTop;
       vec3 qcLow = uQuestMirrorOn > 0.0 ? qsSkyLight(normalize(vec3(qcSide.x, max(qcSide.y, 0.12), qcSide.z)), 3.0) * 1.6 : uQuestSkyLow;
       cleanEnamel = pow(max(questPearl(N, V, vec3(0.92, 0.89, 0.83), vVertColor.b, qcTop, qcLow), vec3(0.0)), vec3(0.4545));
+      // The collar stands proud of the enamel: a soft shade just above its edge.
+      cleanEnamel *= 1.0 - 0.22 * smoothstep(0.015, 0.085, rawPlaque);
     }
     // The cab's clean street: pearl lit by its own city's sky and one warm key light. This shader's colours are the display's.
     float qsPearl = 0.0;
-    if (!QS_MUSEUM && uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1 && vVertColor.g >= ${(QUEST_CROWN_FLAG + 0.5).toFixed(1)}) {
+    if (!QS_MUSEUM && uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1 && vVertColor.g >= ${QUEST_CROWN_BELOW.toFixed(1)}) {
       qsPearl = 1.0 - plaqueMask;
       if (qsPearl > 0.004) {
         // Polished: only a trace of the fine relief is left.
@@ -361,6 +395,8 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         baseColor = mix(baseColor, vec3(0.84, 0.98, 0.97), clamp(qRCrest * uRinseStrength * 0.65, 0.0, 0.65));
       }
       qsPoolOn = uQuestLook.x > 0.5 ? 1.0 : 0.0;
+      // The crowns are lit as the arch is, which the street's cooler ambient never touches.
+      if (qsCrown) qsPoolOn = 0.0;
     }`,
   },
   {
@@ -395,6 +431,14 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     if (QS_MUSEUM) {
       float qmNh = max(dot(N, safeUnit(vec3(-0.602, 0.602, 0.524) + V)), 0.0001);
       spec += (pow(qmNh, 90.0) * 0.55 + pow(qmNh, 14.0) * 0.10) * (1.0 - plaqueMask) * max(step(-0.5, vVertColor.g), 1.0 - clamp(vVertColor.g + 2.0, 0.0, 1.0));
+    }
+    // A crown's pearl has its own one highlight, so the street's glints stay off it; its collar keeps a wet
+    // sheen. Past here the shared shader rims a thin film with cyan and adds sparkle to clean enamel: neither
+    // belongs on a crown, so it is told there is no thin film and no bare street enamel.
+    if (qsCrown) {
+      spec = (dullSpec + pow(max(dot(N, H1), 0.0), 36.0) * 0.20) * plaqueMask;
+      rawPlaque = rawPlaque < 0.11 ? 0.0 : max(rawPlaque, 0.2);
+      plaqueMask = 1.0;
     }`,
   },
   {
