@@ -307,6 +307,8 @@ export class CompanionHubOverlay implements OverlayView {
   private mobileDrawerOpen = false;
   /** Why the last Sync Code or backup was refused, while that message shows (null otherwise). */
   private syncRefusal: unknown = null;
+  /** The upgrade whose purchase the save just refused: its card says so, for that one redraw. */
+  private buyRefusedId: string | null = null;
   private root: HTMLElement | null = null;
   private tutorial: TutorialOverlay | null = null;
   private controllerDiveTarget: HTMLButtonElement | null = null;
@@ -807,9 +809,10 @@ export class CompanionHubOverlay implements OverlayView {
     this.render();
     const sheet = this.container?.querySelector('.modal-sheet');
     if (sheet) sheet.scrollTop = scrollTop;
-    const equipButton = sheet?.querySelector<HTMLButtonElement>(`[data-equip-id="${CSS.escape(upgradeId)}"]`);
-    equipButton?.focus({ preventScroll: true });
-    equipButton?.scrollIntoView({ block: 'nearest' });
+    const id = CSS.escape(upgradeId);
+    const button = sheet?.querySelector<HTMLButtonElement>(`[data-equip-id="${id}"], [data-buy-id="${id}"]`);
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'nearest' });
   }
 
   /** Called when the player taps a city pin directly on the 3D Earth globe. */
@@ -1900,6 +1903,7 @@ export class CompanionHubOverlay implements OverlayView {
                             </button>`
                       }
                     </div>
+                    ${!unlocked && canAfford && this.buyRefusedId === u.id ? '<div role="alert" style="font-size:0.78rem;color:#fca5a5;margin-top:4px;">Your current progress was not changed.</div>' : ''}
                     <div style="font-size:0.78rem;color:#bae6fd;margin-top:4px;">${escapeHtml(u.tagline)}</div>
                     <div style="font-size:0.72rem;color:var(--text-muted);margin-top:3px;">${escapeHtml(u.scientificNote)}</div>
                     <div style="font-size:0.69rem;color:#5eead4;margin-top:4px;">
@@ -2415,7 +2419,8 @@ export class CompanionHubOverlay implements OverlayView {
 
     const owner = eraseIdOf(save);
     const activeHub = this.container;
-    const whileCurrent = (action: () => void) => {
+    const sayUnchanged = () => this.setStatusBanner('Your current progress was not changed.');
+    const whileCurrent = (action: () => void, refused = sayUnchanged) => {
       void withSaveWrite(() => {
         if (this.container !== activeHub) return;
         this.saveSys.refreshFromStorage();
@@ -2424,7 +2429,7 @@ export class CompanionHubOverlay implements OverlayView {
           return;
         }
         action();
-      }, () => this.setStatusBanner('Your current progress was not changed.'));
+      }, refused);
     };
 
     this.bindTouchedCrownPill();
@@ -2490,6 +2495,11 @@ export class CompanionHubOverlay implements OverlayView {
       if (claimed > 0) {
         this.actions.onPlaySparkleSfx();
         this.statusBanner = `Crystallized +${claimed} Fluoride Ions from Smooth Bask!`;
+      } else if (this.saveSys.getSave().companion.unclaimedIdleIons > 0) {
+        // Still there to claim, so no other tab took them: the save refused.
+        sayUnchanged();
+        this.container?.querySelector<HTMLElement>('#btn-claim-reservoir')?.focus({ preventScroll: true });
+        return;
       }
       this.render();
     }));
@@ -2541,7 +2551,11 @@ export class CompanionHubOverlay implements OverlayView {
     this.container.querySelector('#btn-feed-treat')?.addEventListener('click', () => whileCurrent(() => {
       this.dismissTutorialOffer();
       const res = this.saveSys.feedTreat(Date.now(), owner);
-      if (!res) return;
+      if (!res) {
+        sayUnchanged();
+        this.container?.querySelector<HTMLElement>('#btn-feed-treat')?.focus({ preventScroll: true });
+        return;
+      }
       this.actions.onPlayTreatSfx();
       const homeCity = getHostCityById(save.playerProfile.homeCityId);
       this.actions.onTreatSplat?.();
@@ -2892,12 +2906,17 @@ export class CompanionHubOverlay implements OverlayView {
 
     // A stale Lab must refresh prices and equipped state even if another tab bought the item.
     this.container.querySelectorAll<HTMLButtonElement>('[data-buy-id]').forEach((b) => {
-      b.addEventListener('click', () => whileCurrent(() => {
+      const buy = (pay: (id: string) => boolean) => {
         const id = b.dataset.buyId;
         if (!id || !this.sheetIsCurrent('lab')) return;
-        if (this.saveSys.purchaseUpgradeWithIons(id, Date.now(), owner)) this.actions.onPlaySparkleSfx();
+        if (pay(id)) this.actions.onPlaySparkleSfx();
+        else this.buyRefusedId = id; // Home's banner is behind this sheet
         this.refreshLabUpgrade(id);
-      }));
+        this.buyRefusedId = null;
+      };
+      b.addEventListener('click', () =>
+        whileCurrent(() => buy((id) => this.saveSys.purchaseUpgradeWithIons(id, Date.now(), owner)), () => buy(() => false))
+      );
     });
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-equip-id]').forEach((b) => {
