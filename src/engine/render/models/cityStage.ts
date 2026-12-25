@@ -26,7 +26,7 @@ import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPla
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { loadFinaleEarth } from './finaleDriftArt';
 import { StageEarth } from './stageEarth';
-import { DRAWN_UNDER_SKY, loadStageSky, StageSky } from './stageSky';
+import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, StageSky } from './stageSky';
 import { warmObject } from './warm';
 
 /**
@@ -183,7 +183,7 @@ export function* stageCityModelsSteps(
     const far = yield* mergeModelsSteps(distantInstances(kit, plan));
     if (far) {
       const middle = windowSteps[Math.floor(windowSteps.length / 2)];
-      const look = createStageCityMaterial(kit.picture, middle, { colour: cartridge.palette.skyHorizonHex, share: DISTANT.haze });
+      const look = createStageCityMaterial(kit.picture, middle, { colour: STRIP_HAZE[cartridge.hostId] ?? cartridge.palette.skyHorizonHex, share: DISTANT.haze });
       out.disposables.push(far, look);
       const row = new THREE.Mesh(far, look);
       row.name = 'DistantRow';

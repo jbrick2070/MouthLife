@@ -36,6 +36,17 @@ export const DRAWN_UNDER_SKY: Readonly<Record<string, readonly SkylineDrawingBox
   accra: [[0.2, 0.25, 7.8, 4.1], [-7.1, 0, 14.1, 0.5]],
 };
 
+/**
+ * The haze the far row of buildings stands in, matched to the painted strip behind it: the strip's colour just
+ * over its horizon at half light (a district not yet clean). The cartridge's own horizon colour belongs to the
+ * drawing and left the row a blue or black seam against the painting.
+ */
+export const STRIP_HAZE: Readonly<Record<string, number>> = {
+  toronto: 0x937474,
+  new_orleans: 0x7f4c5d,
+  tokyo: 0x863c7b,
+};
+
 export function loadStageSky(hostId: string): Promise<THREE.Texture | null> {
   const url = STRIPS[hostId];
   return url ? fetchModelTexture(url, 'colour') : Promise.resolve(null);

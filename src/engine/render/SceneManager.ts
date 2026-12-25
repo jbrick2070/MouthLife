@@ -780,6 +780,7 @@ export class SceneManager {
     this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);
     this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
+    this.canvas.style.setProperty('--oral-horizon', new THREE.Color(cartridge.palette.skyHorizonHex).getStyle());
     this.prewarmShaders();
   }
 
