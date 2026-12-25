@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { SIGN_BADGE, signBadge } from '../src/engine/render/models/signBadge';
+import { mapleLeafOutline, signLines, solidSign } from '../src/engine/render/models/solidSigns';
 import type { SkylinePiece } from '../src/config/citySkylineGeometry';
 
 describe("the finale sign's bevel", () => {
@@ -18,9 +19,9 @@ describe("the finale sign's bevel", () => {
       const x = pos.getX(i);
       const y = pos.getY(i);
       expect(pos.getZ(i)).toBeGreaterThan(SIGN_BADGE.depth / 2);
-      // the bevel runs inward from the edges (it may pass a corner by its own width)
-      expect(Math.min(x, y)).toBeGreaterThanOrEqual(-SIGN_BADGE.bevel);
-      expect(Math.max(x, y)).toBeLessThanOrEqual(1 + SIGN_BADGE.bevel);
+      // the bevel runs inward from the edges and meets at the corners
+      expect(Math.min(x, y)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(x, y)).toBeLessThanOrEqual(1);
       const lean = Math.hypot(nor.getX(i), nor.getY(i));
       if (lean > 0.1) expect(nor.getX(i) * (x - 0.5) + nor.getY(i) * (y - 0.5)).toBeGreaterThan(0);
     }
@@ -33,5 +34,41 @@ describe("the finale sign's bevel", () => {
     for (const name of ['position', 'color', 'normal']) body.setAttribute(name, new THREE.Float32BufferAttribute([], 3));
     // six edges round the two squares together, not the eight of each alone
     expect(signBadge(body, [left, right]).getAttribute('position').count).toBe(6 * 6);
+  });
+});
+
+describe("the cities' signs as solid shapes", () => {
+  const area = (t: readonly number[]): number =>
+    ((t[2] - t[0]) * (t[5] - t[1]) - (t[4] - t[0]) * (t[3] - t[1])) / 2;
+  const drawn = [{ tris: [], color: 1, topColor: null, group: 0 } as unknown as SkylinePiece];
+  const surface = (piece: SkylinePiece): number => {
+    let sum = 0;
+    for (let i = 0; i < piece.tris.length; i += 6) sum += Math.abs(area(piece.tris.slice(i, i + 6)));
+    return sum;
+  };
+
+  it('fill each outline once and stay within about one unit', () => {
+    for (let city = 0; city < 5; city++) {
+      const sign = solidSign(city, drawn);
+      expect(sign.length).toBeGreaterThan(1);
+      for (const piece of sign) {
+        expect(piece.tris.length % 6).toBe(0);
+        expect(surface(piece), `city ${city}`).toBeGreaterThan(0.005);
+        expect(Math.max(...piece.tris.map(Math.abs)), `city ${city}`).toBeLessThanOrEqual(1.001);
+      }
+    }
+    // the shoelace area of the leaf's outline is what its triangles cover
+    const leaf = mapleLeafOutline();
+    const lace = leaf.reduce((sum, [x, y], i) => sum + (x * leaf[(i + 1) % leaf.length][1] - leaf[(i + 1) % leaf.length][0] * y) / 2, 0);
+    expect(surface(solidSign(0, drawn)[1])).toBeCloseTo(lace, 6);
+    // the clock's rim is a circle, not a twenty-sided shape (which would cover 2.97)
+    expect(surface(solidSign(2, drawn)[0])).toBeGreaterThan(3.0);
+  });
+
+  it('come from the drawing where there is no other, and only the leaf has veins', () => {
+    expect(solidSign(9, drawn)).toBe(drawn);
+    expect(solidSign(0, [])).toHaveLength(0);
+    expect([0, 1, 2, 3, 4].map((city) => signLines(city).length > 0)).toEqual([true, false, false, false, false]);
+    expect(Math.max(...signLines(0).map(Math.abs))).toBeLessThan(0.9);
   });
 });

@@ -131,6 +131,7 @@ import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { keepInPicture } from './models/shipInPicture';
 import { SIGN_BADGE, signBadge } from './models/signBadge';
+import { signLines, solidSign } from './models/solidSigns';
 import { CLIMB_PATH, climbStretch } from './models/finaleClimbPath';
 import { FREE_LIGHT_FROM, isFreeLight } from './models/freeLights';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
@@ -2119,7 +2120,7 @@ export class FinaleStage3D {
     // each city's sign as it is stamped into its piece (the ledges' faint coins below need them now)
     cities.forEach((city, i) => {
       if (!city) return;
-      const stamped = emblemGeometry(city.art.emblem, 0.14, PRIZE_LOOK.groove);
+      const stamped = emblemGeometry(solidSign(i, city.art.emblem), 0.14, PRIZE_LOOK.groove);
       this.track(stamped);
       this.coinEmblemGeos.set(i, stamped);
     });
@@ -2305,7 +2306,7 @@ export class FinaleStage3D {
     this.track(orbitMat);
     cities.forEach((city, i) => {
       if (!city) return;
-      const geo = emblemGeometry(city.art.emblem, 0.14);
+      const geo = emblemGeometry(solidSign(i, city.art.emblem), 0.14);
       this.track(geo);
       this.emblemGeos.set(i, geo);
       const orbit = new THREE.Mesh(geo, orbitMat);
@@ -2315,9 +2316,10 @@ export class FinaleStage3D {
     });
     // this city's own large sign (under Reduce Motion it fades by opacity), the light behind it in its
     // colour, and its outline for the shells that bloom into it
-    const emblem = cities[worldIndex]?.art.emblem ?? [];
+    const emblem = solidSign(worldIndex, cities[worldIndex]?.art.emblem ?? []);
+    const signColor = cities[worldIndex]?.art.emblem[0]?.color ?? PRIZE_LOOK.starlight;
     this.outline = emblemOutline(emblem);
-    this.emblemColor.setHex(emblem[0]?.color ?? PRIZE_LOOK.starlight);
+    this.emblemColor.setHex(signColor);
     const signMat = new THREE.ShaderMaterial({
       vertexShader: ORBIT_VERT,
       fragmentShader: ORBIT_FRAG,
@@ -2327,13 +2329,13 @@ export class FinaleStage3D {
     this.track(signMat);
     let badge = this.emblemGeos.get(worldIndex);
     if (badge && this.quality !== 'low') {
-      badge = signBadge(emblemGeometry(emblem, SIGN_BADGE.depth, SIGN_BADGE.side), emblem);
+      badge = signBadge(emblemGeometry(emblem, SIGN_BADGE.depth, SIGN_BADGE.side), emblem, signLines(worldIndex));
       this.track(badge);
     }
     this.sign = new THREE.Mesh(badge, signMat);
     this.sign.visible = false;
     this.sign.renderOrder = 7;
-    this.signGlow = sprite(emblem[0]?.color ?? PRIZE_LOOK.starlight);
+    this.signGlow = sprite(signColor);
     this.signGlow.visible = false;
     this.signGlow.renderOrder = 6;
     this.scene.add(this.sign, this.signGlow);
