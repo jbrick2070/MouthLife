@@ -510,7 +510,9 @@ export const GLOSS_FRAG = /* glsl */ `
         float veins = 0.62 * painted.g + 0.9 * deep * sqrt(deep);
         tint *= 3.6 * veins / (1.0 + 1.1 * veins);
       } else {
-        tint *= painted;
+        // The portal's crowns: the shade in their grooves is in the lower half of the picture's alpha (scripts/quest/paintTooth.mjs).
+        vec3 groove = mix(vec3(0.34, 0.30, 0.52), vec3(1.0), min(1.0, texture2D(uPicture, vUv).a * 2.0));
+        tint *= painted * mix(vec3(1.0), groove, uPearl);
       }
     #endif
     float rim = pow(1.0 - max(0.0, dot(n, v)), 2.6);

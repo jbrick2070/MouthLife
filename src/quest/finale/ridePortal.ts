@@ -18,12 +18,15 @@ const GUM = { edge: 3.2, rise: 0.36, middle: 3.72, outside: 4.24, deep: 0.56, di
 /** Rings stay this far behind the ship, for a player who looks back. */
 const BEHIND_M = 12;
 
-/** How a ring opens: `gum` and `tooth(i)` go from 0 to 1, the gum first and then its teeth one after another. */
+/**
+ * How a ring opens: `gum` and `tooth(i)` go from 0 to 1, the gum first and then its teeth one after another. The teeth
+ * wait until the gum has closed in: they are crowns, and only the gum hides where they are cut.
+ */
 export function ringOpening(open: number, k: number): number {
   return Math.min(4, Math.max(0, open * (RING_FLIGHT.count + 4) - k));
 }
 export const gumGrowth = (opening: number): number => smooth01(opening / 1.6);
-export const toothGrowth = (opening: number, i: number): number => smooth01((opening - 1 - (1.6 * i) / RING_TEETH) / 1.4);
+export const toothGrowth = (opening: number, i: number): number => smooth01((opening - 1.5 - (1.2 * i) / RING_TEETH) / 1.3);
 
 /** How many rings are still drawn from `z`. They are stored last ring first, so the ones passed are simply not counted. */
 export function ringsLeft(z: number): number {
@@ -79,7 +82,7 @@ const _s = new THREE.Vector3();
 export function ringTooth(out: THREE.Matrix4, i: number, x: number, y: number, z: number, spin: number, grown: number): THREE.Matrix4 {
   const a = (i / RING_TEETH) * Math.PI * 2 + spin;
   // It comes up out of the gum, small and deep in it at first.
-  const root = RING_FLIGHT.radius + 0.25 * (1 - grown);
+  const root = RING_FLIGHT.radius + 0.1 * (1 - grown);
   _turn.set(TOOTH_LEAN, 0, a + Math.PI / 2);
   return out.compose(_p.set(x + Math.cos(a) * root, y + Math.sin(a) * root, z - 0.12), _q.setFromEuler(_turn), _s.setScalar(TOOTH_M * grown));
 }

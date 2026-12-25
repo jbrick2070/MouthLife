@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
 import { RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
-import { hueBetween, RING_TEETH } from '../src/quest/finale/ridePortal';
+import { gumGeometry, gumGrowth, hueBetween, ringGum, RING_TEETH, ringTooth, toothGrowth } from '../src/quest/finale/ridePortal';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 
 // The portal at the end of the ending's flight: rings of teeth, each set in its gum, in the colours of two cities.
@@ -84,6 +84,38 @@ describe('the portal of teeth', () => {
     const reach = corners(inside.rings, tooth).map((p) => Math.hypot(p.x - middle.x, p.y - middle.y));
     expect(Math.max(...reach)).toBeLessThan(outside);
     expect(Math.min(...reach)).toBeLessThan(edge - 0.4);
+  });
+
+  // The portal's teeth are crowns without roots (tests/questRideKits.test.ts): under the gum they are cut open.
+  it('hides the cut edge of every crown in the gum, from the first moment a tooth shows until the ring stands open', () => {
+    const { positions, indices, indexCount } = kitOf('toronto').models.get('tooth_hero')!.mid!;
+    const spot = (v: number) => [0, 1, 2].map((k) => positions[v * 3 + k].toFixed(5)).join();
+    const edges = new Map<string, number[]>();
+    for (let i = 0; i < indexCount; i++) {
+      const [a, b] = [indices[i], indices[i % 3 === 2 ? i - 2 : i + 1]];
+      const key = [spot(a), spot(b)].sort().join(' ');
+      edges.set(key, edges.has(key) ? [] : [a, b]);
+    }
+    const rim = [...new Set([...edges.values()].flat())].map((v) => new THREE.Vector3().fromArray(positions, v * 3));
+    expect(rim.length).toBeGreaterThan(6);
+    const gum = new THREE.Mesh(gumGeometry(), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    gum.matrixAutoUpdate = false;
+    const ray = new THREE.Raycaster();
+    const tooth = new THREE.Matrix4();
+    for (let opening = 1; opening <= 4; opening += 0.1) {
+      ringGum(gum.matrix, 0, 0, 0, 0, gumGrowth(opening));
+      gum.matrixWorld.copy(gum.matrix);
+      for (const i of [0, 4, 11]) {
+        const grown = toothGrowth(opening, i);
+        if (grown < 0.01) continue;
+        ringTooth(tooth, i, 0, 0, 0, 0, grown);
+        for (const p of rim) {
+          // Inside a closed body a ray meets its surface an odd number of times, whichever way it goes.
+          ray.set(p.clone().applyMatrix4(tooth), new THREE.Vector3(0.31, 0.52, 0.8).normalize());
+          expect(ray.intersectObject(gum).length % 2, `tooth ${i}, opening ${opening.toFixed(1)}, ${ray.ray.origin.toArray().map((x) => x.toFixed(2))}`).toBe(1);
+        }
+      }
+    }
   });
 
   it('draws only the rings that are not far behind, and none when the ship is through', () => {
