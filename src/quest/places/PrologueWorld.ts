@@ -14,6 +14,7 @@ import vrSampleQuartzTexUrl from '../assets/vr/vr_sample_quartz.webp?url';
 import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
 import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
+import { canvasTextMeasure } from '../panel/uiKit';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { WHITE_MAP } from '../stage/streetProps';
@@ -25,6 +26,7 @@ import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCry
 import { OpeningShot, type OpeningLook } from './openingShot';
 import { createPlaceHands, type PlaceHands } from './placeHands';
 import { createPlaceSky, type PlaceSky } from './placeSky';
+import { layoutStoryCard, STORY_CARD, type StoryText } from './storyCard';
 import {
   PROLOGUE_SAMPLES,
   PrologueCrystalGrab,
@@ -232,33 +234,12 @@ function enamelSampleGeometry(): THREE.BufferGeometry {
 /** Shown in the other samples' places until their models arrive. */
 const FALLBACK_SAMPLE_HEX: readonly number[] = [0xfbbf24, 0x94a3b8, 0xf8fafc, 0xe879f9, 0x38bdf8];
 
-function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number): number {
-  const words = text.split(/\s+/);
-  let line = '';
-  let cy = y;
-  for (let i = 0; i < words.length; i++) {
-    const test = line ? `${line} ${words[i]}` : words[i];
-    if (g.measureText(test).width > maxW && line) {
-      g.fillText(line, x, cy, maxW);
-      line = words[i];
-      cy += lineH;
-    } else {
-      line = test;
-    }
-  }
-  if (line) {
-    g.fillText(line, x, cy, maxW);
-    cy += lineH;
-  }
-  return cy;
-}
-
 const CARD_W_M = 0.62;
 const CARD_H_M = 0.38;
-const CARD_PX_W = 896;
-const CARD_PX_H = 548;
-const NEXT_BTN = { x0: 468, x1: 844, y0: 444, y1: 520 };
-const SKIP_BTN = { x0: 52, x1: 312, y0: 444, y1: 520 };
+const CARD_PX_W = STORY_CARD.w;
+const CARD_PX_H = STORY_CARD.h;
+const NEXT_BTN = { x0: 468, x1: 844, y0: STORY_CARD.buttonsY0, y1: STORY_CARD.buttonsY1 };
+const SKIP_BTN = { x0: 52, x1: 312, y0: STORY_CARD.buttonsY0, y1: STORY_CARD.buttonsY1 };
 
 export class PrologueWorld {
   private active = false;
@@ -342,6 +323,7 @@ export class PrologueWorld {
 
   // Primitive dirty-check cache (zero per-frame string allocs).
   private cardPainted = false;
+  private cardText: readonly StoryText[] = [];
   private lastLang = '';
   private lastBeat = -1;
   private lastSample = -1;
@@ -947,13 +929,16 @@ export class PrologueWorld {
     ) {
       return;
     }
+    // Pointing at a button repaints the card, but moves no text.
+    if (!this.cardPainted || lang !== this.lastLang || this.beatIdx !== this.lastBeat || this.selectedSampleIdx !== this.lastSample) {
+      this.cardText = layoutStoryCard(this.beatIdx, this.selectedSampleIdx, canvasTextMeasure(this.cardCtx));
+    }
     this.cardPainted = true;
     this.lastLang = lang;
     this.lastBeat = this.beatIdx;
     this.lastSample = this.selectedSampleIdx;
     this.lastHoverBtn = this.hoveredBtn;
 
-    const beat = this.beats[this.beatIdx];
     const g = this.cardCtx;
     g.clearRect(0, 0, CARD_PX_W, CARD_PX_H);
     roundRect(g, 8, 8, CARD_PX_W - 16, CARD_PX_H - 16, 30);
@@ -969,23 +954,10 @@ export class PrologueWorld {
     g.font = `700 22px ${PANEL_FONT}`;
     g.fillText(`${this.beatIdx + 1} / ${this.beats.length}`, CARD_PX_W * 0.5, 52, CARD_PX_W - 96);
 
-    g.fillStyle = '#f8fafc';
-    g.font = `800 38px ${PANEL_FONT}`;
-    g.fillText(vrT(beat.title), CARD_PX_W * 0.5, 110, CARD_PX_W - 88);
-
-    g.fillStyle = '#cbd5e1';
-    g.font = `600 28px ${PANEL_FONT}`;
-    const bodyBottom = wrapText(g, vrT(beat.body), CARD_PX_W * 0.5, 184, CARD_PX_W - 112, 38);
-
-    if (this.beatIdx === 1) {
-      const sample = PROLOGUE_SAMPLES[this.selectedSampleIdx] ?? PROLOGUE_SAMPLES[2];
-      const label = `${vrT(sample.name)} (${sample.hardness} • ${sample.formula})`;
-      g.fillStyle = '#facc15';
-      g.font = `800 26px ${PANEL_FONT}`;
-      g.fillText(label, CARD_PX_W * 0.5, Math.max(296, bodyBottom + 24), CARD_PX_W - 104);
-      g.fillStyle = '#e2e8f0';
-      g.font = `600 24px ${PANEL_FONT}`;
-      wrapText(g, vrT(sample.note), CARD_PX_W * 0.5, Math.max(338, bodyBottom + 66), CARD_PX_W - 112, 32);
+    for (const t of this.cardText) {
+      g.fillStyle = t.color;
+      g.font = `${t.weight} ${t.px}px ${PANEL_FONT}`;
+      t.lines.forEach((line, i) => g.fillText(line, CARD_PX_W * 0.5, t.y + i * t.lead));
     }
 
     // Skip button (always visible)
@@ -998,7 +970,7 @@ export class PrologueWorld {
     g.stroke();
     g.fillStyle = '#e2e8f0';
     g.font = `700 32px ${PANEL_FONT}`;
-    g.fillText(vrT('Skip'), (SKIP_BTN.x0 + SKIP_BTN.x1) * 0.5, (SKIP_BTN.y0 + SKIP_BTN.y1) * 0.5, 220);
+    g.fillText(vrT('Skip'), (SKIP_BTN.x0 + SKIP_BTN.x1) * 0.5, (SKIP_BTN.y0 + SKIP_BTN.y1) * 0.5, 232);
 
     // Next / Finish button (always visible)
     const nextHot = this.hoveredBtn === 'next';

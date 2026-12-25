@@ -2,6 +2,7 @@
 // Reuses COSMIC_BEATS and MOHS_SPECIMENS directly from src/ui/CosmicIntroOverlay.ts (zero duplication).
 
 import { COSMIC_BEATS, MOHS_SPECIMENS } from '../../ui/CosmicIntroOverlay';
+import { vrT } from '../i18n/vrText';
 import { buttonDown, XR_BUTTON } from '../input/QuestInput';
 import type { RoutedInput, RouterPrefs } from '../input/router';
 import { TUNING } from '../tuning';
@@ -48,6 +49,17 @@ export function prologueBeats(): PrologueBeat[] {
     body: last.body.slice(0, cut) + VR_SINK_LINE,
   };
   return out;
+}
+
+/**
+ * A page's text in the player's language. The last page's stands in no language pack as a whole: it is
+ * the first sentence of the shared text and VR's own sink line, and each of those has its translation.
+ */
+export function prologueBody(page: number): string {
+  const body = vrT(COSMIC_BEATS[page].body);
+  if (page < COSMIC_BEATS.length - 1) return body;
+  const first = /^[\s\S]*?(?:。|\.(?=\s|$))/.exec(body)?.[0] ?? body;
+  return `${first}${first.endsWith('。') ? '' : ' '}${vrT(VR_SINK_LINE.trim())}`;
 }
 
 /** The 5 Mohs hardness samples in order (gold, iron, enamel, quartz, diamond). */
