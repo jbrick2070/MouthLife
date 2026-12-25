@@ -283,7 +283,8 @@ export class CabShell {
 
   /**
    * The ending's flight is the player's reward, so the cockpit's work is put away for it: the two cards'
-   * frames with their rods, the jewels and needle that sit on them, and the brush. The roof ring with its
+   * frames with their rods, the jewels and needle that sit on them, the brush and the pilot's gloves, and the
+   * stick and the lever go to rest: nothing moves them again before the cab is back. The roof ring with its
    * star, the pillars and the dash shelf stay round the player.
    */
   setFlightView(on: boolean): void {
@@ -297,6 +298,7 @@ export class CabShell {
     this.lamps.setCardLamps(!on);
     if (on) {
       for (const o of this.group.children) {
+      this.controls.rest();
         if (!o.visible || !BRUSH_PARTS.includes(o.name)) continue;
         o.visible = false;
         this.putAway.push(o);

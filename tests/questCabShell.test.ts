@@ -326,6 +326,26 @@ describe('the cockpit in the ending\'s flight', () => {
     shell.dispose();
   });
 
+  it('puts the gloves away and the stick and lever to rest, and shows the gloves again on the first frame after', () => {
+    const shell = new CabShell();
+    const { controls } = shell;
+    const pose = { visible: true, snapped: true, alpha: 1, position: { x: 0, y: 0, z: 0 }, forward: { x: 0, y: 0, z: -1 }, up: { x: 0, y: 1, z: 0 } };
+    const rest = controls.state();
+    controls.update(1, { x: 0.8, y: -1 }, true);
+    controls.updateGloves(pose, pose);
+    expect(controls.state().lever.level).toBeGreaterThan(0.9);
+
+    // Nothing steps the controls while the flight plays: what stands here stands for all of it.
+    shell.setFlightView(true);
+    expect([controls.gloveDrive.visible, controls.gloveTool.visible]).toEqual([false, false]);
+    expect(controls.state()).toEqual(rest);
+
+    shell.setFlightView(false);
+    controls.updateGloves(pose, pose);
+    expect([controls.gloveDrive.visible, controls.gloveTool.visible]).toEqual([true, true]);
+    shell.dispose();
+  });
+
   it('brings back only what it hid: a collar the moulded boom replaced stays hidden', () => {
     const shell = new CabShell();
     shell.collar.visible = false;

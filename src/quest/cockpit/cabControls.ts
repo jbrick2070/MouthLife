@@ -419,6 +419,13 @@ export class CabControls {
     this.placeGlove('tool', tool, dt);
   }
 
+  /** Puts the controls away for the ending's flight: no gloves, and the stick and the lever at rest at once. */
+  rest(): void {
+    this.tilt.x = this.tilt.y = this.pull = this.rattleRad = 0;
+    this.apply();
+    this.updateGloves(null, null);
+  }
+
   private placeGlove(which: 'drive' | 'tool', pose: GlovePoseInput | null, frameDt: number): void {
     const isDrive = which === 'drive';
     const mesh = isDrive ? this.gloveDrive : this.gloveTool;
