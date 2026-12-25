@@ -106,11 +106,11 @@ import {
   dashButtonInvFaceMatrix,
   type DashButtonId,
 } from './cockpit/cabDashButtons';
-import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel } from './cockpit/cabBodyModel';
+import { loadVrCabModels, retryVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
+import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel, retryCabBodyModel } from './cockpit/cabBodyModel';
 import { bendFingers } from './cockpit/gloveFingers';
 import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
-import { loadVrSpring, vrSpringSettled } from './stage/springLook';
+import { loadVrSpring, retryVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
@@ -241,7 +241,7 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
-import { GATE_MAP, loadGatePicture } from './stage/gateLook';
+import { GATE_MAP, loadGatePicture, retryGatePicture } from './stage/gateLook';
 import { CAB_SPARK, sparkPicture } from './stage/sparkShapes';
 import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
@@ -3418,6 +3418,10 @@ function startPrewarm(fresh = true): void {
   prewarmRun.presenting = presenting;
   if (fresh) {
     prewarmAssets.retry();
+    // So are the cockpit's files that failed; one that only came late is here already.
+    retryVrCabModels(renderer.capabilities.getMaxAnisotropy());
+    retryCabBodyModel(renderer.capabilities.getMaxAnisotropy());
+    retryVrSpring(renderer.capabilities.getMaxAnisotropy());
     if (TEST_HOOKS) {
       testWarmActive = false;
       testWarmStartMs = null;
@@ -3430,6 +3434,9 @@ function startPrewarm(fresh = true): void {
       testPrewarmTimings.result = 'running';
       testPrewarmTimings.stages = {};
     }
+    // And the Surge wave's picture and the sparks', waited for below with the city's sky.
+    surgeStrip.retry();
+    sparkPicture.retry();
     // Prime the shared globe in parallel. The stand-in below compiles with or without
     // its two maps, so it must never delay model attachment or restart a city's prewarm.
     if (!homeEarthSettled()) {
@@ -3442,8 +3449,11 @@ function startPrewarm(fresh = true): void {
     // The first session's own sky, so its first second is not the plain one. Not once a session runs: an erase in
     // another tab makes the next session a first one again, and the place that is open now has asked for its own.
     const place = enteredVrOnce || presenting ? null : firstPlace();
+    // With the props already here, the gates' picture is asked for again only if it failed.
+    const props = propAssetsNow();
     prewarmPictures.start([
       cabSky.painted.show(cabSky.painted.id),
+      ...(props ? [retryGatePicture(props, PROP_MAP_ANISOTROPY)] : []),
       ...(place ? [readyPlaceSky(place)] : []),
       ...[surgeStrip, sparkPicture].filter((p) => !p.settled).map((p) => p.load()),
     ]);
@@ -3602,7 +3612,7 @@ function startPrewarm(fresh = true): void {
   const cabModels = vrCabModelsNow();
   if (cabModels) {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
-    if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
+    shell.attachBoomModel(cabModels);
   }
   const cabBody = cabBodyModelNow();
   if (cabBody && !shell.hasBodyModel) shell.attachBodyModel(cabBody);

@@ -4,7 +4,7 @@
 // context uploads it again).
 
 import * as THREE from 'three';
-import { decodePropPicture, type PropAssets } from './propAssets';
+import { decodePropPicture, refetchPropPicture, type PropAssets } from './propAssets';
 
 /** A picture of one texel (linear light, 0 to 255): what a shape without its picture is painted with. */
 export function plainMap(name: string, red: number, green: number, blue: number): THREE.DataTexture {
@@ -40,10 +40,30 @@ export function propMap(image: ImageBitmap, name: string, anisotropy: number): T
 
 let loading: Promise<void> | null = null;
 
+/** Puts the decoded picture on the gates. One that did not come is forgotten, so it can be tried again. */
+function show(picture: Promise<ImageBitmap | null>, anisotropy: number): Promise<void> {
+  return picture.then((image) => {
+    if (image) GATE_MAP.value = propMap(image, 'district_gate', anisotropy);
+    else loading = null;
+  });
+}
+
 /** Decodes the gate's picture once; never rejects (a picture that fails leaves the gates plain ivory, with their ribbon). */
 export function loadGatePicture(assets: PropAssets, anisotropy: number, decode: typeof decodePropPicture = decodePropPicture): Promise<void> {
-  loading ??= decode(assets.district_gate, 'district_gate').then((image) => {
-    if (image) GATE_MAP.value = propMap(image, 'district_gate', anisotropy);
-  });
+  loading ??= show(decode(assets.district_gate, 'district_gate'), anisotropy);
+  return loading;
+}
+
+/**
+ * For a fresh warm-up with the props already here: a picture that failed is asked for again, its file too if
+ * that is what failed. One that is there, or still on its way, is left alone.
+ */
+export function retryGatePicture(
+  assets: PropAssets,
+  anisotropy: number,
+  decode: typeof decodePropPicture = decodePropPicture,
+  fetcher?: (url: string) => Promise<ArrayBuffer>,
+): Promise<void> {
+  loading ??= show(refetchPropPicture(assets.district_gate, 'district_gate', fetcher).then(() => decode(assets.district_gate, 'district_gate')), anisotropy);
   return loading;
 }

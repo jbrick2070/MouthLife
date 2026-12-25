@@ -128,6 +128,27 @@ describe('the gate’s picture', () => {
     next.dispose();
   });
 
+  it('whose file failed is asked for again at a fresh warm-up, and kept once it is there', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const image = { width: 4, height: 4, close: vi.fn() } as unknown as ImageBitmap;
+    const gate: typeof GATE = { ...GATE, picture: null };
+    const assets = { ...ASSETS, district_gate: gate };
+    let down = true;
+    const fetcher = vi.fn(async () => {
+      if (down) throw new Error('offline');
+      return new ArrayBuffer(4);
+    });
+    const decode = vi.fn((mesh: typeof GATE) => Promise.resolve(mesh.picture ? image : null));
+    await look.loadGatePicture(assets, 4, decode);
+    expect(fetcher).not.toHaveBeenCalled();
+    await look.retryGatePicture(assets, 4, decode, fetcher);
+    down = false;
+    await Promise.all([look.retryGatePicture(assets, 4, decode, fetcher), look.retryGatePicture(assets, 4, decode, fetcher)]);
+    await look.retryGatePicture(assets, 4, decode, fetcher);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(look.GATE_MAP.value.image).toBe(image);
+  });
+
   it('that fails leaves the gates plain ivory, not white', async () => {
     await look.loadGatePicture(ASSETS, 4, () => Promise.resolve(null));
     const image = look.GATE_MAP.value.image as { data: Uint8Array; width: number };

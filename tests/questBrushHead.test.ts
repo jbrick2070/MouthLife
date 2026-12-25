@@ -239,6 +239,25 @@ describe('the head’s paint', () => {
     shell.dispose();
   });
 
+  it('that comes after the boom is already on goes on it, once, and the bare boom is let go', () => {
+    const late = new CabShell();
+    late.attachBoomModel({ ...modelSet(), brushHead: null, brushHeadTexture: null });
+    const bare = late.boom.geometry;
+    let gone = 0;
+    bare.addEventListener('dispose', () => gone++);
+    const models = modelSet();
+    late.attachBoomModel(models);
+    late.attachBoomModel(models);
+    const whole = new CabShell();
+    whole.attachBoomModel(modelSet());
+    expect(gone).toBe(1);
+    expect(late.boom.geometry.getIndex()!.count).toBe(whole.boom.geometry.getIndex()!.count);
+    expect(late.head.geometry.getAttribute('position').count).toBe(whole.head.geometry.getAttribute('position').count);
+    expect(late.boomTextures.length).toBe(whole.boomTextures.length);
+    late.dispose();
+    whole.dispose();
+  });
+
   it('is let go once with the shell, like the rest of the paint', () => {
     const shell = new CabShell();
     const plain = shell.head.geometry;
@@ -266,26 +285,29 @@ describe('loading the cab models', () => {
     vi.restoreAllMocks();
   });
 
-  /** The loader with every file there at once but the ones named `late`, which wait for `answer`. */
-  async function rig(late: string) {
+  /** The loader with every file there at once but the ones named `late`, which wait for `answer`, and `down`, which fail. */
+  async function rig(late: string, down: string[] = []) {
     vi.useFakeTimers();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const closed: string[] = [];
+    const asked: string[] = [];
     let answer = (): void => undefined;
     const held = new Promise<void>((r) => (answer = r));
     vi.stubGlobal('fetch', async (url: string) => {
       const name = url.split('/').pop()!.split('?')[0];
-      if (name.startsWith(late)) await held;
+      asked.push(name);
+      if (down.includes(name)) return { ok: false };
+      if (late && name.startsWith(late)) await held;
       return { ok: true, blob: async () => ({ name }), arrayBuffer: async () => new Uint8Array(readFileSync(join(VR, name))).buffer };
     });
     vi.stubGlobal('createImageBitmap', async (b: { name: string }) => ({ close: () => closed.push(b.name) }));
     vi.resetModules();
     const cab = await import('../src/quest/cockpit/vrCabModels');
-    return { cab, closed, answer };
+    return { cab, closed, asked, answer: () => answer() };
   }
 
-  it('a brush head that is late costs only itself, and its picture is freed when it comes', async () => {
-    const { cab, closed, answer } = await rig('vr_cab_brush_head');
+  it('a brush head that is late costs only itself, and is there for the next city', async () => {
+    const { cab, closed, asked, answer } = await rig('vr_cab_brush_head');
     const got = cab.loadVrCabModels();
     await vi.advanceTimersByTimeAsync(5100);
     const set = await got;
@@ -294,14 +316,20 @@ describe('loading the cab models', () => {
     expect(set?.gloveTexture).toBeTruthy();
     expect(set?.brushHead).toBeNull();
     expect(cab.vrCabModelsSettled()).toBe(true);
-    expect(closed).toEqual([]);
+    cab.retryVrCabModels();
+    expect(cab.vrCabModelsSettled()).toBe(true);
+    expect(asked.length).toBe(10);
     answer();
     await vi.advanceTimersByTimeAsync(10);
-    expect(closed).toEqual(['vr_cab_brush_head.webp']);
-    expect(cab.vrCabModelsNow()).toBe(set);
+    expect(closed).toEqual([]);
+    const next = cab.vrCabModelsNow()!;
+    expect(next.brushHead).toBeTruthy();
+    expect(next.brushHeadTexture).toBeTruthy();
+    expect(next.glove).toBe(set!.glove);
+    expect(cab.vrCabModelsNow()).toBe(next);
   });
 
-  it('a late glove leaves the built-in cab after five seconds, with every picture freed', async () => {
+  it('a late glove leaves the built-in cab after five seconds, and the models are there for the next city', async () => {
     const { cab, closed, answer } = await rig('vr_cab_glove.mlp');
     const got = cab.loadVrCabModels();
     await vi.advanceTimersByTimeAsync(4900);
@@ -310,6 +338,28 @@ describe('loading the cab models', () => {
     expect(await got).toBeNull();
     answer();
     await vi.advanceTimersByTimeAsync(10);
+    expect(closed).toEqual([]);
+    const set = cab.vrCabModelsNow()!;
+    expect([set.glove, set.stick, set.lever, set.boom, set.brushHead].every(Boolean)).toBe(true);
+  });
+
+  it('asks again only for what failed: the lever with its controls, the boom and the brush head each by itself', async () => {
+    const down = ['vr_cab_lever.mlp', 'vr_cab_boom.mlp', 'vr_cab_brush_head.mlp'];
+    const { cab, closed, asked } = await rig('', down);
+    expect(await cab.loadVrCabModels()).toBeNull();
     expect(closed.sort()).toEqual(['boom', 'brush_head', 'glove', 'lever', 'stick'].map((n) => `vr_cab_${n}.webp`));
+    asked.length = 0;
+    down.splice(0, 2);
+    cab.retryVrCabModels();
+    expect(cab.vrCabModelsSettled()).toBe(false);
+    const set = await cab.loadVrCabModels();
+    expect([set?.glove, set?.stick, set?.lever, set?.boom].every(Boolean)).toBe(true);
+    expect(set?.brushHead).toBeNull();
+    expect(asked.length).toBe(10);
+    asked.length = 0;
+    down.length = 0;
+    cab.retryVrCabModels();
+    expect((await cab.loadVrCabModels())?.brushHead).toBeTruthy();
+    expect(asked.sort()).toEqual(['vr_cab_brush_head.mlp', 'vr_cab_brush_head.webp']);
   });
 });

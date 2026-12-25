@@ -1,6 +1,6 @@
 // D4: Dedicated loader for VR-exclusive Meshy 7.5 cockpit control models (`src/quest/assets/vr/`),
 // built per docs/vr-patches/NOTE-models.md. Keeps `src/quest/assets/props/` and `propAssets.ts`
-// untouched for the flat game and Apple app. Loaded once before prewarm so 0 shaders compile and
+// untouched for the flat game and Apple app. Loaded before prewarm so 0 shaders compile and
 // 0 textures upload mid-play; falls back cleanly to procedural geometry in Node/vitest or on error.
 
 import * as THREE from 'three';
@@ -14,7 +14,7 @@ import vrCabBoomUrl from '../assets/vr/vr_cab_boom.mlp?url';
 import vrCabBoomTexUrl from '../assets/vr/vr_cab_boom.webp?url';
 import vrCabBrushHeadUrl from '../assets/vr/vr_cab_brush_head.mlp?url';
 import vrCabBrushHeadTexUrl from '../assets/vr/vr_cab_brush_head.webp?url';
-import { inTime } from '../stage/inTime';
+import { KeptLoad } from '../stage/inTime';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 
 export interface VrCabModelSet {
@@ -199,82 +199,79 @@ export async function fetchMlp(url: string, name: string): Promise<PropMesh | nu
   }
 }
 
-let loading: Promise<VrCabModelSet | null> | null = null;
-let loaded: VrCabModelSet | null = null;
-let settled = false;
-
-export function vrCabModelsNow(): VrCabModelSet | null {
-  return loaded;
-}
-
-export function vrCabModelsSettled(): boolean {
-  return settled;
+type Hands = Pick<VrCabModelSet, 'glove' | 'stick' | 'lever' | 'gloveTexture' | 'stickTexture' | 'leverTexture'>;
+interface Part {
+  readonly mesh: PropMesh;
+  readonly texture: THREE.Texture | null;
 }
 
 const VR_CAB_LOAD_TIMEOUT_MS = 5000;
 
-/** Loads the Meshy 7.5 cockpit control & boom models and their WebP maps once per page run (bounded by a timeout so a stalled fetch never blocks prewarm). */
-export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
-  if (settled) return Promise.resolve(loaded);
-  if (loading) return loading;
-  loading = (async () => {
-    const free = (parts: readonly (PropMesh | THREE.Texture | null)[]) => {
-      for (const part of parts) if (part instanceof THREE.Texture) part.dispose();
+// Each comes, and is asked for again, by itself: the cab does without its boom model or brush head.
+const hands = new KeptLoad<Hands>('[quest] the cab models are late; drawing the built-in cab for now');
+const boom = new KeptLoad<Part>('[quest] the boom model is late; the plain one for now');
+const head = new KeptLoad<Part>('[quest] the brush head is late; the boom keeps its plain one for now');
+let set: VrCabModelSet | null = null;
+
+/** The models that are there, or null without the gloves, stick and lever. The same object until one more comes. */
+export function vrCabModelsNow(): VrCabModelSet | null {
+  const got = hands.value;
+  if (!got) return null;
+  if (!set || set.boom !== (boom.value?.mesh ?? null) || set.brushHead !== (head.value?.mesh ?? null)) {
+    set = {
+      ...got,
+      boom: boom.value?.mesh ?? null,
+      boomTexture: boom.value?.texture ?? null,
+      brushHead: head.value?.mesh ?? null,
+      brushHeadTexture: head.value?.texture ?? null,
     };
-    const [res, head] = await Promise.all([
-      inTime(
-        Promise.all([
-          fetchMlp(vrCabGloveUrl, 'vr_cab_glove'),
-          fetchMlp(vrCabStickUrl, 'vr_cab_stick'),
-          fetchMlp(vrCabLeverUrl, 'vr_cab_lever'),
-          fetchMlp(vrCabBoomUrl, 'vr_cab_boom'),
-          fetchTexture(vrCabGloveTexUrl, anisotropy),
-          fetchTexture(vrCabStickTexUrl, anisotropy),
-          fetchTexture(vrCabLeverTexUrl, anisotropy),
-          fetchTexture(vrCabBoomTexUrl, anisotropy),
-        ]),
-        VR_CAB_LOAD_TIMEOUT_MS,
-        free,
-      ),
-      // By itself: the cab does without its brush head, so a late one costs only itself.
-      inTime(Promise.all([fetchMlp(vrCabBrushHeadUrl, 'vr_cab_brush_head'), fetchTexture(vrCabBrushHeadTexUrl, anisotropy)]), VR_CAB_LOAD_TIMEOUT_MS, free),
-    ]);
-    const [brushHead, brushHeadTexture] = head ?? [null, null];
-    if (!res) {
-      brushHeadTexture?.dispose();
-      console.warn('[quest] the cab models did not load in time; drawing the built-in cab');
-      loaded = null;
-      settled = true;
-      return null;
-    }
-    if (!head) console.warn('[quest] the brush head did not load in time; the boom keeps its plain one');
-    const [glove, stick, lever, boom, gloveTexture, stickTexture, leverTexture, boomTexture] = res;
-    if (glove && stick && lever) {
-      if (!boom && boomTexture) boomTexture.dispose();
-      if (!brushHead && brushHeadTexture) brushHeadTexture.dispose();
-      loaded = {
-        glove,
-        stick,
-        lever,
-        boom: boom ?? null,
-        gloveTexture,
-        stickTexture,
-        leverTexture,
-        boomTexture: boom ? boomTexture : null,
-        brushHead: brushHead ?? null,
-        brushHeadTexture: brushHead ? brushHeadTexture : null,
-      };
-    } else {
-      gloveTexture?.dispose();
-      stickTexture?.dispose();
-      leverTexture?.dispose();
-      boomTexture?.dispose();
-      brushHeadTexture?.dispose();
-      console.warn('[quest] a cab model could not be read; drawing the built-in cab');
-      loaded = null;
-    }
-    settled = true;
-    return loaded;
-  })();
-  return loading;
+  }
+  return set;
+}
+
+export function vrCabModelsSettled(): boolean {
+  return hands.settled && boom.settled && head.settled;
+}
+
+async function askHands(anisotropy: number): Promise<Hands | null> {
+  const [glove, stick, lever, gloveTexture, stickTexture, leverTexture] = await Promise.all([
+    fetchMlp(vrCabGloveUrl, 'vr_cab_glove'),
+    fetchMlp(vrCabStickUrl, 'vr_cab_stick'),
+    fetchMlp(vrCabLeverUrl, 'vr_cab_lever'),
+    fetchTexture(vrCabGloveTexUrl, anisotropy),
+    fetchTexture(vrCabStickTexUrl, anisotropy),
+    fetchTexture(vrCabLeverTexUrl, anisotropy),
+  ]);
+  if (glove && stick && lever) return { glove, stick, lever, gloveTexture, stickTexture, leverTexture };
+  gloveTexture?.dispose();
+  stickTexture?.dispose();
+  leverTexture?.dispose();
+  console.warn('[quest] a cab model could not be read; drawing the built-in cab');
+  return null;
+}
+
+async function askPart(url: string, textureUrl: string, name: string, anisotropy: number): Promise<Part | null> {
+  const [mesh, texture] = await Promise.all([fetchMlp(url, name), fetchTexture(textureUrl, anisotropy)]);
+  if (mesh) return { mesh, texture };
+  texture?.dispose();
+  console.warn(`[quest] ${name} did not load; the cab keeps its plain one`);
+  return null;
+}
+
+/**
+ * Loads the Meshy 7.5 cockpit control, boom and brush head models and their WebP maps (bounded by a timeout so
+ * a stalled fetch never blocks prewarm). What comes late is worn from the next warm-up on.
+ */
+export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
+  return Promise.all([
+    hands.load(() => askHands(anisotropy), VR_CAB_LOAD_TIMEOUT_MS),
+    boom.load(() => askPart(vrCabBoomUrl, vrCabBoomTexUrl, 'vr_cab_boom', anisotropy), VR_CAB_LOAD_TIMEOUT_MS),
+    head.load(() => askPart(vrCabBrushHeadUrl, vrCabBrushHeadTexUrl, 'vr_cab_brush_head', anisotropy), VR_CAB_LOAD_TIMEOUT_MS),
+  ]).then(vrCabModelsNow);
+}
+
+/** For a fresh warm-up: asks again for the models that failed to load. */
+export function retryVrCabModels(anisotropy = 8): void {
+  const again = [hands.retry(), boom.retry(), head.retry()];
+  if (again.includes(true)) void loadVrCabModels(anisotropy);
 }

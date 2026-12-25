@@ -32,3 +32,46 @@ export function inTime<T>(load: Promise<T>, ms: number, late?: (value: T) => voi
     );
   });
 }
+
+/**
+ * A thing the game can do without, asked for once and kept whenever it comes: the wait for it ends at the
+ * limit, and what comes after that is still here for the next time. One that failed can be asked for again,
+ * one still on its way cannot, so nothing is ever loaded twice at the same time.
+ */
+export class KeptLoad<T> {
+  /** The thing, or null before it comes and without it. */
+  value: T | null = null;
+  /** Whether the wait for it has ended. */
+  settled = false;
+  private waiting: Promise<void> | null = null;
+  private pending = false;
+
+  /** `lateMessage` is reported when the limit passes with the thing still on its way. */
+  constructor(private readonly lateMessage: string) {}
+
+  /** `ask` brings the thing or null and never rejects. `first` is waited for outside the limit. */
+  load(ask: () => Promise<T | null>, ms: number, first?: () => Promise<unknown>): Promise<void> {
+    this.waiting ??= (async () => {
+      this.pending = true;
+      await first?.();
+      await inTime(
+        ask().then((value) => {
+          this.value = value;
+          this.pending = false;
+        }),
+        ms,
+      );
+      if (this.pending) console.warn(this.lateMessage);
+      this.settled = true;
+    })();
+    return this.waiting;
+  }
+
+  /** True if the last load ended without the thing: the next `load` then asks again. */
+  retry(): boolean {
+    if (!this.waiting || this.pending || this.value !== null) return false;
+    this.waiting = null;
+    this.settled = false;
+    return true;
+  }
+}

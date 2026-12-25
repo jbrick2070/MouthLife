@@ -422,4 +422,29 @@ describe('the Surge wave in the cab', () => {
     expect(surgeStrip.loaded).toBeNull();
     warn.mockRestore();
   });
+
+  it('asks again for a picture that failed, never for one that is on its way or there', async () => {
+    let asked = 0;
+    let answer = (): void => undefined;
+    const fetcher = async () => {
+      asked++;
+      if (asked === 1) throw new Error('offline');
+      await new Promise<void>((r) => (answer = r));
+      return new ArrayBuffer(4);
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await surgeStrip.load(fetcher, async () => picture);
+    await surgeStrip.load(fetcher, async () => picture);
+    expect(asked).toBe(1);
+    surgeStrip.retry();
+    const again = surgeStrip.load(fetcher, async () => picture);
+    surgeStrip.retry();
+    expect(surgeStrip.load(fetcher, async () => picture)).toBe(again);
+    answer();
+    await again;
+    surgeStrip.retry();
+    await surgeStrip.load(fetcher, async () => picture);
+    expect([asked, surgeStrip.loaded !== null]).toEqual([2, true]);
+    warn.mockRestore();
+  });
 });
