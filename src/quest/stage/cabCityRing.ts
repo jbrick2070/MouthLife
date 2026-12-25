@@ -26,19 +26,23 @@ export const RING_CLEAR = 10;
 export const RING_TURN_SPEED = 0.035;
 
 /**
- * The ring's models drawn from their light far copies (a quarter of the triangles). Made that light, a glass
- * front, a gallery or a clock face looks broken from the board: those take their middle copy.
+ * The models drawn from their light far copies (a quarter of the triangles) east and west of the board, in the
+ * views that hold a part of the heavy northern skyline too. Made that light, a glass front, a gallery or a
+ * clock face looks broken from the board: those take their middle copy.
  */
 export const RING_LIGHT_COPY: ReadonlySet<string> = new Set([
   'brick_tower', 'row_house', 'no_oak', 'no_shotgun', 'tk_neon_b', 'ac_lodge', 'ac_palm', 'ac_red_rocks', 'aurora_satellite',
 ]);
 
 /**
- * What the street draws of a model: its middle copy if it has one (it looks like the full model from the board),
- * and in the ring the lightest that still looks whole. The north is what most rides start with, so it stays finer.
+ * What the street draws of a model: its middle copy if it has one (from the board it looks like the full model),
+ * else the full one. A far copy's windows are torn when seen large, so only a ring building `beside` the board
+ * may be one: the views north are looked at most, and the views south are the lightest of all.
  */
-export const streetCopy = (model: string, copies: RideModel, inRing: boolean): PropMesh =>
-  inRing && RING_LIGHT_COPY.has(model) ? copies.far : copies.mid ?? copies.near;
+export const streetCopy = (model: string, copies: RideModel, beside: boolean): PropMesh =>
+  beside && RING_LIGHT_COPY.has(model) ? copies.far : copies.mid ?? copies.near;
+/** A ring building east or west of the board, not south of it. */
+export const isBeside = (spot: CabRingSpot, worldDepth: number): boolean => spot[2] < worldDepth;
 
 export const CAB_CITY_RING: Readonly<Record<string, readonly CabRingSpot[]>> = {
   // East first: lit houses seen through the gate, a tower either side of it, the peaks open to the right.

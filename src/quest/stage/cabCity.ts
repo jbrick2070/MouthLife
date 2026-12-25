@@ -9,7 +9,7 @@ import type { WorldCartridge } from '../../engine/types';
 import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
 import type { SharedRideKit } from '../finale/rideKit';
 import { NOISE } from '../finale/rideShaders';
-import { placeRing, RING_TURN_SPEED, streetCopy } from './cabCityRing';
+import { isBeside, placeRing, RING_TURN_SPEED, streetCopy } from './cabCityRing';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
 import type { PropMesh } from './propAssets';
 
@@ -297,12 +297,12 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   const geos = new Map<PropMesh, THREE.BufferGeometry>();
   let totalVerts = 0;
   let totalIdx = 0;
-  const drawn = (model: string, inRing: boolean) => {
+  const drawn = (model: string, beside: boolean) => {
     const copies = kit.models.get(model);
     if (!copies) throw new Error(`cab city: ${cartridge.hostId} has no model ${model}`);
-    return streetCopy(model, copies, inRing);
+    return streetCopy(model, copies, beside);
   };
-  for (const m of new Set([...spots.map((s) => drawn(s[0], false)), ...ring.map((r) => drawn(r.spot[0], true))])) {
+  for (const m of new Set([...spots.map((s) => drawn(s[0], false)), ...ring.map((r) => drawn(r.spot[0], isBeside(r.spot, cartridge.worldDepth)))])) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(m.positions), 3));
     g.setAttribute('normal', new THREE.BufferAttribute(Float32Array.from(m.normals), 3));
@@ -492,7 +492,7 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
   const ahead = new THREE.Vector3(0, 0, 1);
   ring.forEach(({ spot, x, district, step }, i) => {
     const [model, , z, size, turn = 0, lift = 0, lean = 0] = spot;
-    const shape = drawn(model, true);
+    const shape = drawn(model, isBeside(spot, cartridge.worldDepth));
     triangles += shape.indices.length / 3;
     posV.set(x, CAB_SKYLINE_PLACE.baseY + lift - shape.min[1] * size, z);
     q.setFromAxisAngle(up, (turn * Math.PI) / 180).multiply(lean3.setFromAxisAngle(ahead, (lean * Math.PI) / 180));
