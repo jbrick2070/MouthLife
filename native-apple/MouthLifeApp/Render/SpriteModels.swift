@@ -130,33 +130,14 @@ enum SpriteModels {
         root.addChildNode(model)
     }
 
-    /// A sleeping helper colony: the same creature as the awake one, dim, small and in the beacon's colour, with
-    /// its foot at y 0. Nil where the built-up shape is kept.
-    static func sleepingColony(tintHex: UInt32) -> SCNNode? {
-        guard useModels, !testUseOld, let model = colony?.clone() else { return nil }
-        // a clone shares its geometry with every other: the sleeper takes its own, or its tint and dimming
-        // would show on the awake colonies too
-        model.enumerateHierarchy { node, _ in
-            if let own = node.geometry?.copy() as? SCNGeometry { node.geometry = own }
-        }
-        tint(model, hex: tintHex, amount: 0.7)
-        model.enumerateHierarchy { node, _ in
-            for material in node.geometry?.materials ?? [] { material.emission.intensity = 0.05 }
-        }
-        model.simdScale = SIMD3<Float>(repeating: 0.72)
-        let holder = SCNNode()
-        holder.addChildNode(model)
-        return holder
-    }
-
-    /// The supply beacon as a cut stone `radius` wide at its girdle: each facet its own shade of the beacon's
-    /// colour, bright beside dark, so it glitters as it turns. The cut is the VR edition's (cutDiamond.ts).
-    static func beaconGem(radius: Float, hex: UInt32) -> SCNGeometry {
+    /// A cut stone `radius` wide at its girdle, for a sleeping helper colony and for a supply beacon (web:
+    /// stageGems.ts and cutDiamond.ts). The facets are neutral greys, so the material's diffuse colour alone says
+    /// which of the two it is; it is lit as the web lights it.
+    static func cutStone(radius: Float, hex: UInt32) -> SCNGeometry {
         let sides = 8
         let tableRadius: Float = 0.56, tableY: Float = 0.36, culetY: Float = -0.84
         let flash: [Float] = [1.3, 0.55, 1.05, 0.72, 1.45, 0.48, 0.9]
         let midY = (tableY + culetY) / 2
-        let base = RenderBridge.srgbSIMD3(hex: hex)
         var positions: [SCNVector3] = []
         var normals: [SCNVector3] = []
         var colors: [Float] = []
@@ -164,17 +145,13 @@ enum SpriteModels {
             let a = -step / Float(sides) * 2 * .pi
             return SIMD3<Float>(cos(a) * r, y - midY, sin(a) * r) * radius
         }
-        func facet(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ shade: Float) {
+        func facet(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ shade: Float, _ depth: Float) {
             let n = simd_normalize(simd_cross(b - a, c - a))
-            // a bright facet leans toward white, a dark one toward black; the hue stays the beacon's
-            var rgb = base * min(shade, 1)
-            rgb += (SIMD3<Float>(repeating: 1) - rgb) * max(0, shade - 1) * 0.9
-            // vertex colours reach the renderer as linear values
-            let lit = SIMD3<Float>(pow(rgb.x, 2.2), pow(rgb.y, 2.2), pow(rgb.z, 2.2))
+            let grey = min(1, shade / 1.3 * (1 - 0.3 * depth))
             for p in [a, b, c] {
                 positions.append(SCNVector3(p.x, p.y, p.z))
                 normals.append(SCNVector3(n.x, n.y, n.z))
-                colors += [lit.x, lit.y, lit.z, 1]
+                colors += [grey, grey, grey, 1]
             }
         }
         let top = at(0, 0, tableY), culet = at(0, 0, culetY)
@@ -183,12 +160,12 @@ enum SpriteModels {
             let t0 = at(step, tableRadius, tableY), t1 = at(step + 1, tableRadius, tableY)
             let g0 = at(step, 1, 0), gm = at(step + 0.5, 1, 0), g1 = at(step + 1, 1, 0)
             func light(_ i: Int) -> Float { flash[(k * 4 + i) % flash.count] }
-            facet(top, t0, t1, 1.15)
-            facet(t0, gm, t1, light(0))
-            facet(t0, g0, gm, light(1))
-            facet(t1, gm, g1, light(2))
-            facet(g0, culet, gm, light(3))
-            facet(gm, culet, g1, light(4))
+            facet(top, t0, t1, 1.15, 0)
+            facet(t0, gm, t1, light(0), 0.1)
+            facet(t0, g0, gm, light(1), 0.35)
+            facet(t1, gm, g1, light(2), 0.35)
+            facet(g0, culet, gm, light(3), 0.6)
+            facet(gm, culet, g1, light(4), 0.6)
         }
         let colorSource = SCNGeometrySource(
             data: colors.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: positions.count,
@@ -201,14 +178,20 @@ enum SpriteModels {
         )
         let material = SCNMaterial()
         material.lightingModel = .constant
-        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.diffuse.contents = RenderBridge.color(hex: hex)
         material.locksAmbientWithDiffuse = false
         material.ambient.contents = RenderBridge.color(hex: 0x000000)
-        // a glint on whichever facet turns toward the light from the upper left
         material.shaderModifiers = [.fragment: """
         #pragma body
-        float glint = pow(max(dot(normalize(_surface.normal), normalize(float3(-0.35, 0.55, 0.76))), 0.0), 24.0);
-        _output.color.rgb += float3(0.55) * glint;
+        float3 n = normalize((scn_frame.inverseViewTransform * float4(normalize(_surface.normal), 0.0)).xyz);
+        float3 v = normalize((scn_frame.inverseViewTransform * float4(normalize(_surface.view), 0.0)).xyz);
+        float3 l = normalize(float3(0.42, 0.85, 0.38));
+        float spec = pow(max(dot(n, normalize(l + v)), 0.0), 46.0) * 0.65;
+        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5) * 0.38;
+        float wrap = max(0.0, (dot(n, l) + 0.5) / 1.5);
+        float3 albedo = pow(max(_output.color.rgb, float3(0.0)), float3(1.0 / 2.2));
+        float3 lit = albedo * (0.38 + 0.72 * wrap + 0.12) + float3(0.88, 0.98, 1.0) * (spec + rim);
+        _output.color.rgb = pow(clamp(lit, 0.0, 1.0), float3(2.2));
         """]
         geometry.materials = [material]
         return geometry

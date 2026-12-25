@@ -779,6 +779,8 @@ public final class CartridgeStageNodes {
     public let epsDomeNodes: [String: SCNNode]
     public let relayBeaconNodes: [SCNNode]
     public let zipReticleNode: SCNNode
+    /// The acid puddles' one shape and material, made for this city's hills.
+    var acidPuddle: SCNGeometry?
     public let landmarkColors: LandmarkPaletteColors
 
     private struct ColonyNodeCache {
@@ -869,28 +871,43 @@ public final class CartridgeStageNodes {
         let restored = restored || SpriteModels.testShowRestored
         if entry.wasRestored != restored {
             entry.wasRestored = restored
-            if let mat = entry.material {
+            // the gem's colour is set below, from how clean its patch is
+            if entry.fill == nil, let mat = entry.material {
                 mat.diffuse.contents = restored ? restoredDiffuseColor : beaconDiffuseColor
                 mat.emission.contents = restored ? restoredEmissionColor : beaconEmissionColor
             }
             entry.halo?.isHidden = !restored
-            // the sleeping creature has woken into the flower (the built-up crystal stays, recoloured)
+            // the gem has woken into the flower (the built-up crystal stays, recoloured)
             if entry.fill != nil { entry.core?.isHidden = restored }
             colonyCache[id] = entry
         }
         let clean01 = Float(min(1.0, max(0.0, localCleanRatio)))
-        let filled = restored ? 1 : (clean01 * 50).rounded() / 50
+        let filled = restored ? 1 : (min(1, clean01 / Float(GameConfig.siteRestoreCleanRatio)) * 50).rounded() / 50
         if let ring = entry.fill, entry.filled != filled {
             entry.filled = filled
             ring.setValue(NSNumber(value: filled), forKey: "ringFill")
+            // the gem takes on its colony's awake colour as the patch comes clean (mixed as light, as on the web)
+            let t = 0.15 + clean01 * 0.72
+            let asleep = RenderBridge.srgbSIMD3(hex: landmarkColors.colonyBeaconHex)
+            let awake = RenderBridge.srgbSIMD3(hex: landmarkColors.colonyRestoredHex)
+            func mixed(_ i: Int) -> UInt32 {
+                let light = pow(asleep[i], 2.2) * (1 - t) + pow(awake[i], 2.2) * t
+                return UInt32((pow(light, 1 / 2.2) * 255).rounded())
+            }
+            entry.material?.diffuse.contents = RenderBridge.color(hex: mixed(0) << 16 | mixed(1) << 8 | mixed(2))
             colonyCache[id] = entry
         }
         let beatScale = audioBands.x * 0.09 + audioBands.z * 0.05
         let scale: Float = restored
             ? (1.10 + 0.07 * sin(nowSec * 3.4) + beatScale)
             : (0.85 + 0.20 * clean01 + audioBands.w * 0.05)
-        entry.core?.simdScale = SIMD3<Float>(repeating: scale)
-        entry.core?.simdEulerAngles.y = nowSec * (restored ? 1.5 : 0.65)
+        if entry.fill != nil {
+            entry.core?.simdScale = SIMD3<Float>(repeating: 0.9 + clean01 * 0.22)
+            entry.core?.simdEulerAngles.y = nowSec * 0.35
+        } else {
+            entry.core?.simdScale = SIMD3<Float>(repeating: scale)
+            entry.core?.simdEulerAngles.y = nowSec * (restored ? 1.5 : 0.65)
+        }
         if restored {
             entry.halo?.simdEulerAngles.y = -nowSec * 0.95
             entry.halo?.simdScale = SIMD3<Float>(repeating: 1.0 + audioBands.w * 0.10)
@@ -2623,12 +2640,15 @@ public enum ProceduralMeshBuilder {
             siteRoot.name = "commensal_site_\(spawn.id)"
             siteRoot.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.52, Float(spawn.pos.z))
 
-            let sleeper = SpriteModels.sleepingColony(tintHex: colors.colonyBeaconHex)
-            if let sleeper {
-                // on the ground, so growing as the ring fills keeps its foot there
-                sleeper.name = "colony_core"
-                sleeper.simdPosition = SIMD3<Float>(0, -0.52, 0)
-                siteRoot.addChildNode(sleeper)
+            // A colony that still sleeps is a cut gem in its filling ring (web: stageGems.ts); low quality keeps
+            // the plain crystal.
+            let gems = SpriteModels.useModels && !SpriteModels.testUseOld
+            if gems {
+                let gem = SCNNode(geometry: SpriteModels.cutStone(radius: 0.66, hex: colors.colonyBeaconHex))
+                gem.name = "colony_core"
+                gem.simdPosition = SIMD3<Float>(0, -0.14, 0)
+                gem.castsShadow = false
+                siteRoot.addChildNode(gem)
             } else {
                 let oct = makeOctahedronGeometry(radius: 0.56)
                 oct.materials = [makeGlossyPropMaterial(hex: colors.colonyBeaconHex, emissionHex: colors.colonyBeaconHex, roughness: 0.12)]
@@ -2645,7 +2665,7 @@ public enum ProceduralMeshBuilder {
             siteRoot.addChildNode(haloNode)
 
             let ringNode: SCNNode
-            if sleeper != nil {
+            if gems {
                 ringNode = SCNNode(geometry: makeFillingRingGeometry(hex: colors.colonyBeaconHex))
                 ringNode.name = "colony_fill"
                 // drawn after the floor: it writes no depth, so a floor drawn later painted over it
@@ -2656,7 +2676,7 @@ public enum ProceduralMeshBuilder {
                 ringNode = SCNNode(geometry: guideRing)
             }
             // the flat ring lies higher than the thin torus did, or the floor's humps cover it
-            ringNode.simdPosition = SIMD3<Float>(0, sleeper != nil ? -0.3 : -0.44, 0)
+            ringNode.simdPosition = SIMD3<Float>(0, gems ? -0.3 : -0.44, 0)
             siteRoot.addChildNode(ringNode)
 
             rootNode.addChildNode(siteRoot)
@@ -2700,33 +2720,13 @@ public enum ProceduralMeshBuilder {
             biofilmBridgeNodes[bridge.id] = bNode
         }
 
-        // 8. EPS Quorum-Sensing Domes (World 5)
+        // 8. EPS Quorum-Sensing Domes (World 5): medium and ultra stand a real dome over each; low keeps the
+        // pattern on the floor alone.
         var epsDomeNodes: [String: SCNNode] = [:]
-        if let domes = cartridge.epsDomes {
-            let domeMat = makeGlossyPropMaterial(
-                hex: colors.epsDomeHex,
-                emissionHex: 0x38BDF8,
-                roughness: 0.12,
-                opacity: 0.44
-            )
-            domeMat.writesToDepthBuffer = false
-            for dome in domes {
-                let y = Float(sampleTerrainHeight(cartridge: cartridge, x: dome.cx, z: dome.cz))
-                let dNode = SCNNode()
+        if let domes = cartridge.epsDomes, SpriteModels.useModels, !SpriteModels.testUseOld {
+            for (index, dome) in domes.enumerated() {
+                let dNode = buildSlimeDome(cartridge: cartridge, dome: dome, phase: Float(index) * 1.7)
                 dNode.name = "eps_dome_\(dome.id)"
-                dNode.simdPosition = SIMD3<Float>(Float(dome.cx), y, Float(dome.cz))
-
-                let hemi = buildHemisphereDomeGeometry(radius: Float(dome.radius), segments: 20)
-                hemi.materials = [domeMat]
-                let hMesh = SCNNode(geometry: hemi)
-                hMesh.renderingOrder = 6
-                dNode.addChildNode(hMesh)
-
-                let baseRing = SCNTorus(ringRadius: CGFloat(dome.radius), pipeRadius: 0.08)
-                baseRing.ringSegmentCount = 32
-                baseRing.materials = [makeUnlitGlowMaterial(hex: 0x818CF8, opacity: 0.78, additive: true)]
-                dNode.addChildNode(SCNNode(geometry: baseRing))
-
                 rootNode.addChildNode(dNode)
                 epsDomeNodes[dome.id] = dNode
             }
@@ -2739,16 +2739,19 @@ public enum ProceduralMeshBuilder {
         // yellow, which vanished on yellow plaque). Same rule as the web edition.
         let supplyBeaconHex = pickSupplyBeaconTint(cartridge.palette)
         if SpriteModels.useModels && !SpriteModels.testUseOld {
-            beaconGeo = SpriteModels.beaconGem(radius: 0.62, hex: supplyBeaconHex)
+            beaconGeo = SpriteModels.cutStone(radius: 0.72 * 1.05, hex: supplyBeaconHex)
         } else {
             beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
         }
         for (idx, pos) in cartridge.beaconDropSlots.enumerated() {
             let y = Float(groundUnder(cartridge: cartridge, x: pos.x, z: pos.z, radius: 0.5))
-            let bNode = SCNNode(geometry: beaconGeo)
+            let bNode = SCNNode()
             bNode.name = "relay_beacon_\(idx)"
-            bNode.simdPosition = SIMD3<Float>(Float(pos.x), y + 0.72, Float(pos.z))
+            bNode.simdPosition = SIMD3<Float>(Float(pos.x), y + 0.88, Float(pos.z))
             bNode.isHidden = true // Shown when pendingSupplyBeacons > idx
+            let stone = SCNNode(geometry: beaconGeo)
+            stone.castsShadow = false
+            bNode.addChildNode(stone)
             rootNode.addChildNode(bNode)
             relayBeaconNodes.append(bNode)
         }
@@ -2759,7 +2762,7 @@ public enum ProceduralMeshBuilder {
         zipReticleNode.isHidden = true
         rootNode.addChildNode(zipReticleNode)
 
-        return CartridgeStageNodes(
+        let nodes = CartridgeStageNodes(
             rootNode: rootNode,
             enamelTerrainNode: terrainNode,
             contactRidgesNode: contactRidgesNode,
@@ -2773,6 +2776,8 @@ public enum ProceduralMeshBuilder {
             zipReticleNode: zipReticleNode,
             landmarkColors: colors
         )
+        nodes.acidPuddle = buildAcidPuddleGeometry(hills: cartridge.heightCuspHills, tintHex: colors.acidPoolHex)
+        return nodes
     }
 
     private static func buildCartridgeEnamelTerrainGeometry(cartridge: WorldCartridge) -> SCNGeometry {
@@ -3469,31 +3474,271 @@ public enum ProceduralMeshBuilder {
         return root
     }
 
-    public static func buildAcidPoolNode(
-        radius: Float = Float(GameConfig.acidPoolRadius),
-        tintHex: UInt32 = 0xE11D48
-    ) -> SCNNode {
+    /// An acid puddle of radius 1 (the caller scales it to the pool): `geometry` is the stage's `acidPuddle`.
+    public static func buildAcidPoolNode(geometry: SCNGeometry?) -> SCNNode {
         let root = SCNNode()
         root.name = "AcidPoolDisc"
-
-        let disc = SCNCylinder(radius: CGFloat(radius), height: 0.04)
-        disc.radialSegmentCount = 24
-        let mat = makeUnlitGlowMaterial(hex: tintHex, opacity: 0.62, additive: false)
-        mat.writesToDepthBuffer = false
-        disc.materials = [mat]
-        let discNode = SCNNode(geometry: disc)
-        discNode.simdPosition = SIMD3<Float>(0, 0.03, 0)
-        discNode.renderingOrder = 3
-        root.addChildNode(discNode)
-
-        let rim = SCNTorus(ringRadius: CGFloat(radius * 0.96), pipeRadius: 0.045)
-        rim.ringSegmentCount = 28
-        rim.materials = [makeUnlitGlowMaterial(hex: tintHex, opacity: 0.85, additive: true)]
-        let rimNode = SCNNode(geometry: rim)
-        rimNode.simdPosition = SIMD3<Float>(0, 0.05, 0)
-        root.addChildNode(rimNode)
-
+        let disc = SCNNode(geometry: geometry)
+        // drawn after the floor: it is blended and writes no depth
+        disc.renderingOrder = 3
+        disc.castsShadow = false
+        root.addChildNode(disc)
         return root
+    }
+
+    /// The fizzing puddle that lies on the hills: a finely divided disc with a wobbling outline, a dark middle, a
+    /// wet rim, slow bubbles and a glint. Blended, never added. Web twin: models/acidPuddle.ts.
+    static func buildAcidPuddleGeometry(hills: [HillDef], tintHex: UInt32) -> SCNGeometry {
+        let rings = 9, segments = 48
+        var positions: [SCNVector3] = []
+        var indices: [UInt32] = []
+        for ring in 0...rings {
+            let r = max(Float(0.001), Float(ring) / Float(rings))
+            for seg in 0...segments {
+                let a = Float(seg) / Float(segments) * 2 * .pi
+                positions.append(SCNVector3(cos(a) * r, 0, sin(a) * r))
+            }
+        }
+        let row = UInt32(segments + 1)
+        for ring in 0..<UInt32(rings) {
+            for seg in 0..<UInt32(segments) {
+                let a = ring * row + seg
+                indices += [a, a + 1, a + row, a + row, a + 1, a + row + 1]
+            }
+        }
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.isDoubleSided = true
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        material.shaderModifiers = [.geometry: acidPuddleVertex, .fragment: acidPuddleFragment]
+        var slots = [SIMD4<Float>](repeating: .zero, count: 12)
+        for (i, h) in hills.prefix(12).enumerated() {
+            slots[i] = SIMD4<Float>(Float(h.cx), Float(h.cz), Float(h.radius * h.radius), Float(h.height))
+        }
+        for (i, key) in ["hillsA", "hillsB", "hillsC"].enumerated() {
+            let matrix = RenderBridge.scnMat4(slots[i * 4], slots[i * 4 + 1], slots[i * 4 + 2], slots[i * 4 + 3])
+            material.setValue(NSValue(scnMatrix4: matrix), forKey: key)
+        }
+        let tint = RenderBridge.srgbSIMD3(hex: tintHex)
+        material.setValue(
+            NSValue(scnVector3: SCNVector3(pow(tint.x, 2.2), pow(tint.y, 2.2), pow(tint.z, 2.2))), forKey: "acidTint"
+        )
+        material.setValue(NSNumber(value: Float(0)), forKey: "acidStill")
+        geometry.materials = [material]
+        return geometry
+    }
+
+    private static var acidPuddleVertex: String {
+        """
+        #pragma arguments
+        float4x4 hillsA;
+        float4x4 hillsB;
+        float4x4 hillsC;
+        float acidStill;
+        #pragma varyings
+        float2 acidAt;
+        float2 acidOff;
+        float3 acidWorld;
+        float acidSeed;
+        float acidClock;
+        #pragma body
+        float clock = scn_frame.time * (1.0 - acidStill);
+        float2 at = _geometry.position.xz;
+        float r = length(at);
+        float a = atan2(at.y, at.x);
+        float3 middle = scn_node.modelTransform[3].xyz;
+        float seed = fract(middle.x * 0.173 + middle.z * 0.319);
+        float wob = 0.075 * sin(3.0 * a + clock * 1.1 + seed * 6.3) + 0.045 * sin(5.0 * a - clock * 0.8 + seed * 19.0);
+        float2 p = at * (1.0 + wob * r * r);
+        float4 world = scn_node.modelTransform * float4(p.x, 0.0, p.y, 1.0);
+        float ground = 0.25;
+        for (int i = 0; i < 12; i++) {
+            float4 h = i < 4 ? hillsA[i] : (i < 8 ? hillsB[i - 4] : hillsC[i - 8]);
+            float2 d = world.xz - h.xy;
+            float t = max(0.0, 1.0 - dot(d, d) / max(h.z, 0.0001));
+            ground += h.w * t * t;
+        }
+        world.y = ground + 0.08 + 0.1 * (1.0 - r * r);
+        _geometry.position = scn_node.inverseModelTransform * world;
+        out.acidAt = at;
+        out.acidOff = p;
+        out.acidWorld = world.xyz;
+        out.acidSeed = seed;
+        out.acidClock = clock;
+        """
+    }
+
+    private static var acidPuddleFragment: String {
+        """
+        #pragma arguments
+        float3 acidTint;
+        #pragma transparent
+        #pragma body
+        float r = length(in.acidAt);
+        float deep = smoothstep(0.05, 0.85, r);
+        float3 col = acidTint * mix(0.18, 0.7, deep);
+        // the wet rim, and a thin dark line outside it that cuts the puddle out of any plaque
+        float rim = smoothstep(0.74, 0.85, r) * (1.0 - smoothstep(0.86, 0.93, r));
+        col = mix(col, mix(acidTint, float3(0.6), 0.4), rim * 0.85);
+        col = mix(col, acidTint * 0.25, smoothstep(0.91, 0.96, r));
+        // bubbles: each swells for a few seconds, pops and starts again somewhere else
+        for (int i = 0; i < 7; i++) {
+            float id = float(i) + in.acidSeed * 31.0;
+            float period = 2.4 + 1.6 * fract(sin(id * 127.1) * 43758.5453);
+            float turn = in.acidClock / period + fract(sin((id + 3.0) * 127.1) * 43758.5453);
+            float age = fract(turn);
+            float spot = id + floor(turn) * 7.0;
+            float ang = 6.2831853 * fract(sin((spot + 5.0) * 127.1) * 43758.5453);
+            float2 at = float2(cos(ang), sin(ang)) * 0.62 * sqrt(fract(sin((spot + 9.0) * 127.1) * 43758.5453));
+            float size = (0.07 + 0.08 * fract(sin((spot + 11.0) * 127.1) * 43758.5453)) * (0.35 + 0.65 * smoothstep(0.0, 0.8, age));
+            float pop = smoothstep(0.82, 1.0, age);
+            float d = length(in.acidAt - at) / (size * (1.0 + 0.7 * pop));
+            float skin = smoothstep(0.55, 0.85, d) * (1.0 - smoothstep(0.9, 1.05, d));
+            float body = (1.0 - smoothstep(0.85, 1.0, d)) * (1.0 - pop);
+            col = mix(col, acidTint * 0.85, body * 0.55);
+            col = mix(col, mix(acidTint, float3(0.65), 0.55), skin * (1.0 - pop * 0.8));
+            float spark = 1.0 - smoothstep(0.12, 0.3, length(in.acidAt - at - float2(-0.3, -0.35) * size) / size);
+            col = mix(col, float3(0.66), spark * (1.0 - pop) * 0.8);
+        }
+        // a soft glint on the swell; it slides as the view moves
+        float3 n = normalize(float3(in.acidOff.x * 0.45, 1.0, in.acidOff.y * 0.45));
+        float3 eye = normalize(scn_frame.inverseViewTransform[3].xyz - in.acidWorld);
+        float3 h = normalize(normalize(float3(-0.35, 0.8, -0.45)) + eye);
+        col = mix(col, mix(acidTint, float3(0.65), 0.6), pow(max(dot(n, h), 0.0), 22.0) * 0.6);
+        float edge = 1.0 - smoothstep(1.0 - max(fwidth(r) * 1.5, 0.01), 1.0, r);
+        float a = mix(0.9, 0.82, deep) * edge * _output.color.a;
+        _output.color = float4(min(col, float3(0.68)) * a, a);
+        """
+    }
+
+    /// Station Aurora's slime dome: a wobbling glass-green shell over one `epsDomes` entry, open wherever the
+    /// grid's armour has been cracked (the game's own texture, blue). Web twin: slimeDomes.ts.
+    static func buildSlimeDome(cartridge: WorldCartridge, dome: EpsDomeDef, phase: Float) -> SCNNode {
+        let around = 40, up = 14
+        let middle = sampleTerrainHeight(cartridge: cartridge, x: dome.cx, z: dome.cz)
+        var positions: [SCNVector3] = []
+        var normals: [SCNVector3] = []
+        var indices: [UInt32] = []
+        for iy in 0...up {
+            let theta = Double(iy) / Double(up) * .pi / 2
+            for ix in 0...around {
+                let phi = Double(ix) / Double(around) * 2 * .pi
+                let x = -cos(phi) * sin(theta)
+                let y = max(0, cos(theta))
+                let z = sin(phi) * sin(theta)
+                // the rim follows the cusps; higher up the shell eases back to a true dome over its middle
+                let under = sampleTerrainHeight(cartridge: cartridge, x: dome.cx + x * dome.radius, z: dome.cz + z * dome.radius)
+                let ground = under + (middle - under) * y
+                positions.append(SCNVector3(
+                    Float(x * dome.radius), Float(ground - 0.02 + y * dome.radius * 0.8 - middle), Float(z * dome.radius)
+                ))
+                // the unit direction: the shader makes the dome's own normal and its pattern from it
+                normals.append(SCNVector3(Float(x), Float(y), Float(z)))
+            }
+        }
+        let row = UInt32(around + 1)
+        for iy in 0..<UInt32(up) {
+            for ix in 0..<UInt32(around) {
+                let a = iy * row + ix + 1, b = iy * row + ix
+                let c = (iy + 1) * row + ix, d = (iy + 1) * row + ix + 1
+                indices += [a, b, d, b, c, d]
+            }
+        }
+        let geometry = SCNGeometry(
+            // the shared grid texture makes SceneKit ask for texture coordinates, or the shell is not drawn at all
+            sources: [
+                SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals),
+                SCNGeometrySource(textureCoordinates: [CGPoint](repeating: .zero, count: positions.count))
+            ],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.cullMode = .back
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        material.shaderModifiers = [.geometry: slimeDomeVertex, .fragment: slimeDomeFragment]
+        material.setValue(
+            NSValue(scnVector4: SCNVector4(Float(dome.cx), Float(dome.cz), Float(dome.radius), phase)), forKey: "domeVec"
+        )
+        material.setValue(
+            NSValue(scnVector3: SCNVector3(Float(cartridge.worldWidth), Float(cartridge.worldDepth), 0)), forKey: "domeWorld"
+        )
+        material.setValue(NSNumber(value: Float(0)), forKey: "domeStill")
+        geometry.materials = [material]
+        let node = SCNNode()
+        node.simdPosition = SIMD3<Float>(Float(dome.cx), Float(middle), Float(dome.cz))
+        let shell = SCNNode(geometry: geometry)
+        shell.renderingOrder = 6
+        shell.castsShadow = false
+        node.addChildNode(shell)
+        return node
+    }
+
+    private static var slimeDomeVertex: String {
+        """
+        #pragma arguments
+        float4 domeVec;
+        float domeStill;
+        #pragma varyings
+        float3 domeUnit;
+        float3 domeAt;
+        float domeClock;
+        #pragma body
+        float clock = scn_frame.time * (1.0 - domeStill);
+        float3 unit = _geometry.normal;
+        float turn = atan2(unit.z, unit.x);
+        float breathe = sin(clock * 2.1 + turn * 3.0 + domeVec.w) * sin(clock * 1.4 + unit.y * 5.0 + domeVec.w * 2.0);
+        _geometry.position.xyz += unit * domeVec.z * 0.035 * breathe * smoothstep(0.0, 0.35, unit.y);
+        out.domeUnit = unit;
+        out.domeAt = (scn_node.modelTransform * _geometry.position).xyz;
+        out.domeClock = clock;
+        """
+    }
+
+    /// Screen colours as the web writes them; the brightest is under the near-white mark, and the shell never
+    /// covers more than 85 % of what is behind it.
+    private static var slimeDomeFragment: String {
+        """
+        #pragma arguments
+        texture2d<float> surfaceMap;
+        float4 domeVec;
+        float3 domeWorld;
+        #pragma transparent
+        #pragma body
+        constexpr sampler armourSampler(filter::linear, address::clamp_to_edge);
+        float2 armourXZ = domeVec.xy + in.domeUnit.xz * domeVec.z * 0.93;
+        float2 armourUV = clamp(armourXZ / domeWorld.xy, float2(0.001), float2(0.999));
+        float armour = surfaceMap.sample(armourSampler, armourUV).b;
+        if (armour < 0.5) { discard_fragment(); }
+        float3 n = normalize(float3(in.domeUnit.x, in.domeUnit.y / 0.8, in.domeUnit.z));
+        float3 v = normalize(scn_frame.inverseViewTransform[3].xyz - in.domeAt);
+        float facing = clamp(dot(n, v), 0.0, 1.0);
+        float fres = pow(1.0 - facing, 2.2);
+        // a clear line of light round the outline, so the shape reads at once against green plaque
+        float outline = 1.0 - smoothstep(0.14, 0.36, facing);
+        float turn = atan2(in.domeUnit.z, in.domeUnit.x) / 6.2831853;
+        float lon = fract(turn * 12.0);
+        float lat = fract(in.domeUnit.y * 2.6 + 0.5);
+        float rib = max(1.0 - smoothstep(0.012, 0.045, min(lon, 1.0 - lon)), 1.0 - smoothstep(0.012, 0.045, min(lat, 1.0 - lat)));
+        float foot = 1.0 - smoothstep(0.07, 0.17, in.domeUnit.y);
+        float lip = 1.0 - smoothstep(0.55, 0.85, armour);
+        float band = 0.5 + 0.5 * sin(in.domeUnit.y * 9.0 + turn * 18.85 + in.domeClock * 0.6);
+        float glint = smoothstep(0.955, 0.995, dot(n, normalize(v + float3(-0.45, 0.8, 0.2))));
+        float3 glass = mix(float3(0.04, 0.48, 0.31), float3(0.14, 0.70, 0.47), band);
+        float edge = clamp(fres * 1.2 + outline + foot + lip + rib * 0.55 + glint, 0.0, 1.0);
+        float3 col = mix(glass, float3(0.45, 0.86, 0.63), edge);
+        float a = min(0.2 + 0.55 * fres + 0.55 * outline + 0.26 * rib + 0.66 * foot + 0.66 * lip + 0.55 * glint, 0.85);
+        a *= _output.color.a;
+        _output.color = float4(pow(col, float3(2.2)) * a, a);
+        """
     }
 
     // MARK: - Low-Level Procedural Geometry & Material Primitives

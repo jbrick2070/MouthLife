@@ -122,3 +122,24 @@ final class GraphicsModelsTests: XCTestCase {
         XCTAssertTrue(CityDistantRow.places(kit: "accra").isEmpty)
     }
 }
+
+/// The stage's arch and what its enamel shader does with the plaque.
+final class StageLookTests: XCTestCase {
+    private let repo = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+
+    func testNoToothOfTheArchIsSunkInItsGumToAHalfMoon() {
+        for cart in WorldRegistry.allWorlds {
+            let seams = ToothSeams.seamsX(cart)
+            let rim = ToothModels.stagePlaces(cart).filter { $0.quadCode == ToothModels.rimFlag }
+            XCTAssertFalse(rim.isEmpty, cart.id)
+            for p in rim {
+                // the gum's own curve: it rises to a point at each seam
+                let papilla = seams.map { exp(-pow((Double(p.center.x) - $0) / 1.35, 2)) }.max() ?? 0
+                let top = Double(p.center.y + p.half.y)
+                let gum: Double = 1.05 + 0.75 * papilla
+                XCTAssertGreaterThanOrEqual(top, gum - 1e-4, "\(cart.id) at \(p.center.x), \(p.center.z)")
+            }
+        }
+    }
+}

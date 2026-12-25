@@ -746,6 +746,12 @@ public enum EnamelShaders {
     // Home and 2-Min Brush: the light and the tints that suit the sculpted teeth. Web twin: `mouth` in
     // EnamelBiophysicsMaterial.ts.
     bool mouth = globalSmoothnessOverride >= 0.0;
+    // A wall's crown fills its collision box, so its widest part read the next cell's plaque: a window with a
+    // pale rim. It reads the street a little further out along its own side instead, and wears that as a soft
+    // collar at the neck, which comes clean with the street. Web twin: stageSurface.ts.
+    bool crownSide = !mouth && !rim && toothId > -0.5 && detailTier > 0;
+    if (crownSide) { uv = clamp((worldPos.xz + worldNormal.xz * 0.45) / worldSize, float2(0.001), float2(0.999)); }
+    float collar = crownSide ? 1.0 - smoothstep(0.02, 0.42, hFrac + 0.05 * sin((worldPos.x + worldPos.z) * 3.7)) : 1.0;
     float4 surf = rim ? float4(0.0) : surfaceMap.sample(surfSampler, uv);
 
     // Low quality keeps the look it had.
@@ -764,6 +770,7 @@ public enum EnamelShaders {
             + surfaceMap.sample(surfSampler, at + float2(off.x, -off.y)).b
             + surfaceMap.sample(surfSampler, at - float2(off.x, -off.y)).b);
     }
+    bVal *= collar;
 
     const float4 splats[6] = {
         splatMatrixA[0], splatMatrixA[1], splatMatrixA[2], splatMatrixA[3],
@@ -792,13 +799,13 @@ public enum EnamelShaders {
     float matureBiofilm = smoothstep(0.52, 0.84, rawPlaque);
     // On the stage (medium and ultra) plaque covers the enamel sooner, so it reads thick. Web twin: stageSurface.ts.
     float plaqueCover = (!mouth && detailTier > 0) ? smoothstep(0.14, 0.40, rawPlaque) : smoothstep(0.18, 0.72, rawPlaque);
-    float plaqueMask = cleanEdge * mix(0.68, 0.98, plaqueCover);
+    float plaqueMask = cleanEdge * mix(0.68, 0.98, plaqueCover) * collar;
 
     // Arcade stages: slope of the plaque layer from 4 neighbouring taps of the surface grid. It gives the
     // biofilm real thickness (lit and shaded edges) and a soft contact shadow on the enamel beside it.
     // Same maths as the web edition (EnamelBiophysicsMaterial.ts) so both look alike.
     float2 plaqueGrad = float2(0.0, 0.0);
-    if (!mouth && !rim && detailTier > 0) {
+    if (!mouth && !rim && !crownSide && detailTier > 0) {
         float2 tap = float2(0.32, 0.32) / worldSize;
         float plaqueXPos = surfaceMap.sample(surfSampler, uv + float2(tap.x, 0.0)).r;
         float plaqueXNeg = surfaceMap.sample(surfSampler, uv - float2(tap.x, 0.0)).r;
@@ -1015,8 +1022,10 @@ public enum EnamelShaders {
         // 3 = epsArmor iridescent hexagonal polysaccharide quorum shield + Floss fracture rim
         float hexA = abs(sin(worldPos.x * 4.8) * cos(worldPos.z * 4.8));
         float qHex = smoothstep(0.12, 0.55, hexA);
-        float domeCore = smoothstep(0.32, 0.90, bVal);
-        float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal));
+        // under a real dome the floor keeps only a faint footprint
+        float epsFloor = 1.0 - skyGlossMatrix[2].x;
+        float domeCore = smoothstep(0.32, 0.90, bVal) * epsFloor;
+        float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal)) * epsFloor;
         float3 iridShift = 0.5 + 0.5 * cos(6.28318 * (fresnel * 1.3 + float3(0.0, 0.33, 0.67)) + motionTime * 0.8);
         float3 epsCell = mix(epsDomeTintColor * 0.72, epsDomeTintColor * 1.18 + iridShift * 0.28, qHex);
         baseColor = mix(baseColor, epsCell, domeCore * 0.74);
@@ -1040,7 +1049,7 @@ public enum EnamelShaders {
     float collarMeniscus = (1.0 - smoothstep(0.04, 0.18, hFrac)) * (1.0 - plaqueMask);
     emissionGlow += float3(0.80, 0.95, 1.0) * collarMeniscus * (0.02 + 0.26 * pow(max(dot(N, H1), 0.0), 32.0));
 
-    float contourEdge = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+    float contourEdge = crownSide ? 0.0 : smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
     emissionGlow += float3(0.55, 0.96, 0.92) * contourEdge * 0.38;
 
     // Enamel prism micro-sparkle on mirror-clean Smooth Bask enamel (smoothness >= 85%, glints with melody highs!)
@@ -1769,13 +1778,14 @@ public enum EnamelShaders {
         "orbit_aurora": (0x5EEAD4, 0x6F8FD8),
     ]
 
-    static func setStageSky(material: SCNMaterial, hostId: String) {
+    /// `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
+    static func setStageSky(material: SCNMaterial, hostId: String, domeCalm: Float = 0) {
         let sky = citySkies[hostId] ?? (low: 0xFFA65C, high: 0x6F8FD8)
         let zero = SIMD4<Float>(0, 0, 0, 0)
         let matrix = RenderBridge.scnMat4(
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
-            zero, zero
+            SIMD4<Float>(domeCalm, 0, 0, 0), zero
         )
         material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")
     }

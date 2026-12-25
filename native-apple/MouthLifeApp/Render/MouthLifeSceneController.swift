@@ -153,6 +153,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var stageGumShadow = EnamelShaders.GumShadow()
     /// Whether the stage gum's haze stands where the score screen wants it.
     private var stageGumHazed = false
+    private var effectsStill = false
+    private weak var effectsStillStage: CartridgeStageNodes?
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -645,6 +647,16 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         Self.useShadowReceivingLighting(stage.gingivaBedNode.geometry?.firstMaterial)
         Self.configureShadowCasting(stage.rootNode)
+        // A dome reads the enamel's own plaque grid, so it opens exactly where the armour is cracked; the floor
+        // under it keeps a faint footprint.
+        for dome in stage.epsDomeNodes.values {
+            guard let shell = dome.childNodes.first else { continue }
+            shell.castsShadow = false
+            shell.geometry?.firstMaterial?.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
+        }
+        if !stage.epsDomeNodes.isEmpty {
+            EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, domeCalm: 0.7)
+        }
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
         stage.gingivaBedNode.geometry?.firstMaterial?.setValue(
             NSValue(scnVector4: RenderBridge.scnVec4(18.0, 0.085, 1.0, CitySkylineBuilder.testOldGum ? 0 : 1)),
@@ -1619,11 +1631,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     }
 
     private static func makeAcidPool(on stage: CartridgeStageNodes) -> SCNNode {
-        let node = ProceduralMeshBuilder.buildAcidPoolNode(
-            radius: Float(GameConfig.acidPoolRadius),
-            tintHex: stage.landmarkColors.acidPoolHex
-        )
-        configureShadowCasting(node)
+        let node = ProceduralMeshBuilder.buildAcidPoolNode(geometry: stage.acidPuddle)
         node.isHidden = true
         stage.rootNode.addChildNode(node)
         return node
@@ -1720,8 +1728,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 if bNode.isHidden != beacon.collected {
                     bNode.isHidden = beacon.collected
                 }
-                if !beacon.collected {
-                    bNode.simdEulerAngles.y = (reducedMotion ? 0 : sceneNowSec) * 1.4
+                if !beacon.collected, let stone = bNode.childNodes.first {
+                    // Bobs and spins as on the web; Reduce Motion: it holds still.
+                    let clock = reducedMotion ? 0 : sceneNowSec
+                    stone.simdPosition.y = reducedMotion ? 0 : sin(clock * 4.2 + Float(beacon.index)) * 0.18
+                    stone.simdEulerAngles.y = clock * 2.2
                 }
             }
         }
@@ -1812,7 +1823,18 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         // Dynamic Acid Pools (Zero-Alloc Set Reuse!)
         livePoolIds.removeAll(keepingCapacity: true)
-        for p in snap.acidPools {
+        // Reduce Motion: the puddles and the domes hold still (their clocks and the size pulse stop).
+        if effectsStill != reducedMotion || effectsStillStage !== stage {
+            effectsStill = reducedMotion
+            effectsStillStage = stage
+            let still = NSNumber(value: Float(reducedMotion ? 1 : 0))
+            stage.acidPuddle?.firstMaterial?.setValue(still, forKey: "acidStill")
+            for dome in stage.epsDomeNodes.values {
+                dome.childNodes.first?.geometry?.firstMaterial?.setValue(still, forKey: "domeStill")
+            }
+        }
+        // at most as many as the web draws
+        for p in snap.acidPools.prefix(12) {
             livePoolIds.insert(p.id)
             let node: SCNNode
             let footprint = AcidPoolFootprint(x: p.pos.x, z: p.pos.z, radius: p.radius)
@@ -1822,9 +1844,6 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 needsPlace = acidPoolFootprints[p.id] != footprint
             } else {
                 let created = sparePools.take { Self.makeAcidPool(on: stage) }
-                // the spares are made at the game's one pool radius
-                let scale = Float(p.radius / GameConfig.acidPoolRadius)
-                created.simdScale = SIMD3<Float>(scale, 1, scale)
                 created.isHidden = false
                 acidPoolNodes[p.id] = created
                 node = created
@@ -1835,7 +1854,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 node.simdPosition = SIMD3<Float>(Float(p.pos.x), Float(py), Float(p.pos.z))
                 acidPoolFootprints[p.id] = footprint
             }
-            node.opacity = CGFloat(min(0.82, p.remainingSec / 1.5))
+            let swell = reducedMotion ? 1 : 1 + sin(sceneNowSec * 3 + Float(p.id)) * 0.05
+            let size = Float(p.radius) * swell
+            node.simdScale = SIMD3<Float>(size, 1, size)
+            node.opacity = CGFloat(min(1, p.remainingSec / 1.5))
         }
         if acidPoolNodes.count > livePoolIds.count {
             deadEntityIds.removeAll(keepingCapacity: true)
