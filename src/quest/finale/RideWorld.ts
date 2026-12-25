@@ -25,12 +25,15 @@ const T = FINALE_TIMES;
 /** The city's lights run this far ahead of the player, in this many seconds: to the horizon while the ride sets off. */
 const WAVE_LEAD_M = 150;
 const WAVE_SEC = 5;
+/** The wave of light this far short of the city has lit nothing. */
+const LAMPS_OUT_WAVE = 1000;
 /** Nearer than this a building shows its full model; from there to the next its middle copy, if it has one; then the light one. */
 const NEAR_M = 34;
 const MIDDLE_M = 60;
 const REPORT_NEAR_M = 24;
 /** The tooth's own light up close, where it is the one thing to look at: a little more than in the flight. Any brighter and its curves burn out. */
 const PEARL_GLOW = 0.1;
+const NOT_POKED = -10;
 const LAMP_STEP_M = 8;
 /** The station's floating lights keep this far from the ship's way. */
 const LIGHT_CLEAR_M = 6.5;
@@ -597,6 +600,8 @@ export class RideWorld {
       this.water.visible = false;
     }
     this.sparks.position.set(0, 0, 0);
+    // The clock starts again with every flight: a touch from an earlier report is not still to come.
+    if (clock < this.pokedAt) this.pokedAt = NOT_POKED;
     // Under Reduce Motion the city holds still: no hops, drifting, turning rings or fireworks.
     if (calm) clock = 0;
     const u = this.shared;
@@ -804,6 +809,8 @@ export class RideWorld {
     if (!calm) {
       this.sparks.visible = true;
       this.sparks.position.set(x, y - 22, z + 45);
+      // The street's lamps and the sea's lanterns are in the same mesh: they stay dark, away from the street and the sea.
+      this.shared.uWave.value = LAMPS_OUT_WAVE;
       this.shared.uT.value = SHOW_FROM_SEC + (clock % SHOW_LOOP_SEC);
       // On both sides of the tooth and not behind it.
       this.shared.uApart.value = HUG.apart;
@@ -849,7 +856,7 @@ export class RideWorld {
     this.tooth.instanceMatrix.needsUpdate = true;
   }
 
-  private pokedAt = -10;
+  private pokedAt = NOT_POKED;
   private readonly aim = new THREE.Ray();
   private readonly middle = new THREE.Vector3();
   /** True while `ray` (in the scene) points at the tooth beside the report; a fresh touch makes it twirl. */
