@@ -1497,6 +1497,7 @@ private final class SunoStreamDeck {
         }
     }
 
+    /// Also used when the media server restarted: the next `sync` opens fresh players.
     func stopAll() {
         lock.lock()
         let current = activePlayer
@@ -1928,7 +1929,11 @@ public final class NativeSoundEngine {
     public private(set) var coachLanguage: CoachLanguage
     public private(set) var tunedRadioWorldId: String = "world_1"
 
-    private let engine = AVAudioEngine()
+    // Replaced when iOS restarts its media server. The sequencer's queue reads it, so the
+    // reference is behind a lock, like the kernel's.
+    private let engineLock = NSLock()
+    private var installedEngine = AVAudioEngine()
+    private var engine: AVAudioEngine { engineLock.withLock { installedEngine } }
     private var sourceNode: AVAudioSourceNode?
     // A delayed first route can now publish the kernel after rendering and the
     // sequencer have started. The audio callback captures its kernel directly.
@@ -2234,6 +2239,12 @@ public final class NativeSoundEngine {
             name: AVAudioSession.interruptionNotification,
             object: AVAudioSession.sharedInstance()
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleMediaServicesReset(_:)),
+            name: AVAudioSession.mediaServicesWereResetNotification,
+            object: AVAudioSession.sharedInstance()
+        )
         #endif
     }
 
@@ -2250,7 +2261,64 @@ public final class NativeSoundEngine {
         }
     }
 
+    /// A player touched a show that a call or Siri had paused. iOS does not promise to say that
+    /// an interruption ended, so the touch ends it for the sound too.
+    public func endInterruption() {
+        guard isInterrupted else { return }
+        crumb("sound: interruption ended by a touch")
+        isInterrupted = false
+        configureAudioSessionIfNeeded()
+        if !isMuted {
+            startEngineIfNeeded(urgent: true)
+        }
+        pushMixStateToKernel()
+    }
+
     #if os(iOS)
+    /// iOS restarted its media server: the engine, its source node and every player made before
+    /// are dead. All are dropped and built again.
+    @objc private func handleMediaServicesReset(_ notification: Notification) {
+        DispatchQueue.main.async { [weak self] in
+            self?.rebuildAfterMediaServicesReset()
+        }
+    }
+
+    private func rebuildAfterMediaServicesReset() {
+        crumb("sound: media services restarted; rebuilding")
+        startLock.lock()
+        let old = engine
+        NotificationCenter.default.removeObserver(self, name: .AVAudioEngineConfigurationChange, object: old)
+        old.stop()
+        sourceNode = nil
+        kernelLock.withLock { installedKernel = nil }
+        let fresh = AVAudioEngine()
+        engineLock.withLock { installedEngine = fresh }
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleEngineConfigurationChange(_:)),
+            name: .AVAudioEngineConfigurationChange,
+            object: fresh
+        )
+        engineRetryNotBefore = 0
+        startLock.unlock()
+
+        finalePlayer = nil
+        fadingFinalePlayer = nil
+        sunoDeck.stopAll()
+
+        let wasInterrupted = isInterrupted
+        isInterrupted = false
+        configureAudioSessionIfNeeded()
+        if !isMuted {
+            startEngineIfNeeded(urgent: true)
+        }
+        // opens the current song again on a new player
+        pushMixStateToKernel()
+        // a show on screen starts its own song again, at the show's time
+        NotificationCenter.default.post(name: .mouthLifeAudioReset, object: nil)
+        if wasInterrupted { Self.postInterruption(began: false) }
+    }
+
     @objc private func handleAudioSessionInterruption(_ notification: Notification) {
         guard let info = notification.userInfo,
               let typeRaw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
@@ -2470,7 +2538,11 @@ public final class NativeSoundEngine {
         player.volume = finaleTrackVolume
         player.currentTime = max(0, offset)
         player.prepareToPlay()
-        player.play()
+        // a player that will not start is not kept: the caller tries again later
+        guard player.play() else {
+            pushMixStateToKernel()
+            return false
+        }
         finalePlayer = player
         finaleTrackHeld = false
         // where the show's clock says the song should be, for picking it up after an interruption
@@ -3719,4 +3791,6 @@ public final class NativeSoundEngine {
 public extension Notification.Name {
     /// Posted by NativeSoundEngine when a call or Siri interrupts the sound (`userInfo["began"]`).
     static let mouthLifeAudioInterruption = Notification.Name("MouthLifeAudioInterruption")
+    /// Posted on the main thread after the sound engine was rebuilt: songs from before are gone.
+    static let mouthLifeAudioReset = Notification.Name("MouthLifeAudioReset")
 }

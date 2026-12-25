@@ -301,6 +301,11 @@ final class FinaleClock {
         if NativeSoundEngine.shared.playFinaleTrack(part, offset: offset) { trackPart = part }
     }
 
+    /// The sound engine was rebuilt: the once-a-second retry in `advance` starts the song again.
+    func songWasDropped() {
+        trackPart = nil
+    }
+
     func stopTrack() {
         trackPart = nil
         NativeSoundEngine.shared.stopFinaleTrack()
@@ -447,6 +452,8 @@ public struct CityFinaleView: View {
                             // A finger means the player is back: iOS does not promise to say that
                             // an interruption ended, so it must not hold the show for good.
                             if clock.interrupted {
+                                // the sound first: the song cannot restart while it is still held
+                                NativeSoundEngine.shared.endInterruption()
                                 clock.interrupted = false
                                 carryOn()
                             }
@@ -524,6 +531,7 @@ public struct CityFinaleView: View {
                 if !clock.appAway { carryOn() }
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .mouthLifeAudioReset)) { _ in clock.songWasDropped() }
         #if os(macOS)
         // Hidden (Cmd-H) or minimised: the show pauses and carries on when the window is back.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in macAwayChanged() }
