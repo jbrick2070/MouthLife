@@ -1615,6 +1615,7 @@ export class SceneManager {
     this.currentLookAt.lerp(desiredLook, damp);
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);
+    if (this.currentMode === 'COSMIC_INTRO') this.earthBackdrop.fitIntro(this.camera);
     if (this.currentMode === 'HUB' && this.hubFocus === 'companion') {
       this.earthBackdrop.placeOverTeeth(this.tmpV.subVectors(this.currentLookAt, this.rigPos).normalize(), portraitView);
     }
