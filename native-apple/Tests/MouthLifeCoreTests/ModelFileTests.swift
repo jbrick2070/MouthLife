@@ -66,6 +66,44 @@ final class ModelFileTests: XCTestCase {
         }
     }
 
+    #if os(macOS)
+    /// The app's "City models" build phase, run here: the five cities, every model the app reads as it was, and
+    /// nothing that only the VR edition reads.
+    func testTheAppCarriesTheCitiesWithoutWhatOnlyVRReads() throws {
+        let app = Self.repo.appendingPathComponent("native-apple")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("ride-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let run = Process()
+        run.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+        run.arguments = ["python3", app.appendingPathComponent("Scripts/city_kits.py").path, Self.assets.appendingPathComponent("ride").path, out.path]
+        try run.run()
+        run.waitUntilExit()
+        XCTAssertEqual(run.terminationStatus, 0)
+
+        let names = CityFinale.hostIds.flatMap { ["\($0).mlk", "\($0).webp"] }.sorted()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.path).sorted(), names)
+        for name in names {
+            let whole = try Data(contentsOf: Self.assets.appendingPathComponent("ride/\(name)"))
+            let kept = try Data(contentsOf: out.appendingPathComponent(name))
+            if name.hasSuffix(".webp") {
+                XCTAssertEqual(kept, whole, name)
+            } else {
+                XCTAssertNotNil(whole.range(of: Data("_mid_far".utf8)), name)
+                XCTAssertNil(kept.range(of: Data("_mid_far".utf8)), name)
+                XCTAssertEqual(try ModelFile.decodeKit(kept), try ModelFile.decodeKit(whole), name)
+            }
+        }
+
+        // the folder itself is not copied any more, and Xcode knows every file the phase reads and writes
+        let project = try String(contentsOf: app.appendingPathComponent("MouthLife.xcodeproj/project.pbxproj"), encoding: .utf8)
+        XCTAssertFalse(project.contains("ride in Resources"))
+        for name in names {
+            XCTAssertTrue(project.contains("\"$(SRCROOT)/../src/quest/assets/ride/\(name)\""), name)
+            XCTAssertTrue(project.contains("\"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/\(name)\""), name)
+        }
+    }
+    #endif
+
     func testTorontoHasItsLandmarks() throws {
         let kit = try ModelFile.decodeKit(Data(contentsOf: Self.assets.appendingPathComponent("ride/toronto.mlk")))
         for name in ["cn_tower", "city_hall", "stadium", "bank_tower", "brick_tower", "glass_tower", "row_house", "streetcar", "sailboat", "maple_tree"] {
