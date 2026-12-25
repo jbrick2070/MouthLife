@@ -3321,13 +3321,20 @@ async function cabComfortChecks(page, label) {
   const sizeO = gO ? Math.max(0.12, Math.hypot(gO.x - seatO.x, gO.y - seatO.y, gO.z - seatO.z) * Math.tan((2 * Math.PI) / 180)) : 0;
   const wouldPx = gO ? (await bothEyes(page, [gO, { ...gO, y: gO.y + sizeO * 2.8 }]))[0].ndc.map(toPx) : [];
   const wouldIn = wouldPx.filter((q) => q.x >= 0 && q.x < VIEWPORT.width && q.y >= 0 && q.y < VIEWPORT.height);
-  const wouldTeal = wouldIn.length ? await colourShares(page, pOutPng, wouldIn.map((q) => box(q, 4)), [TEAL_RETICLE]) : [];
+  // The dash has teal of its own out there (the goal card's gauges), so the pixels are compared with a
+  // picture that holds no reticle: aiming at nothing, away from any mouth that would offer a zip (the pod
+  // and its dash look the same from every seat).
+  await aimRightUp(page);
+  await seatAt(page, TORONTO_START.x, TORONTO_START.z, 0);
+  await xrFrames(page, 30);
+  const pNone = (await cabState(page)).reticle;
+  const pNonePng = await shoot(page, 'cab-porthole-reticle-none');
+  const wouldChange = wouldIn.length ? await maxChange(page, pOutPng, pNonePng, wouldIn.map((q) => box(q, 4))) : [];
   check(
     `${label}: the Porthole: a destination outside the window hides the reticle (none on the pod's wall)`,
-    pOut?.shown && pOut.dest && !pOut.drawn.drawn && pOut.drawn.porthole > 22.5 && wouldIn.length >= 1 && wouldTeal.every((sh) => sh[0] === 0),
-    pOut ? `${pOut.reason}, ${pOut.drawn.porthole?.toFixed(1)}° off the window's axis, drawn ${pOut.drawn.drawn}; teal where it would be ${wouldTeal.map((sh) => `${(sh[0] * 100).toFixed(0)}%`).join(', ') || 'off screen'}` : 'none',
+    pOut?.shown && pOut.dest && !pOut.drawn.drawn && pOut.drawn.porthole > 22.5 && !pNone?.shown && !pNone?.drawn.drawn && wouldIn.length >= 1 && wouldChange.every((m) => m <= 6),
+    pOut ? `${pOut.reason}, ${pOut.drawn.porthole?.toFixed(1)}° off the window's axis, drawn ${pOut.drawn.drawn}; largest change where it would be, against a picture with no reticle (shown ${pNone?.shown}, drawn ${pNone?.drawn.drawn}), ${wouldChange.join(', ') || 'off screen'}` : 'none',
   );
-  await aimRightUp(page);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setComfort({ glass: 'canopy' }));
 
   // Leaning out of the seat: nothing at 0.38 m, fading just past 0.4 m, closed by 0.55 m.
