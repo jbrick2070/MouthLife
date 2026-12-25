@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SURGE_MAX } from '../src/config/gameConfig';
+import { QUALITY_TIER_SPECS, SURGE_MAX } from '../src/config/gameConfig';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
-import { FOAM_CLUMP, helperWakeBurst } from '../src/quest/stage/bursts';
+import { FOAM_CLUMP, helperWakeBurst, moundPopBurst } from '../src/quest/stage/bursts';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
 import { CAB_SPARK, FOAM_TINT, SPARK_WIDEST, sparkPicture, sparkPose, type CabSpark, type SparkPose, type SparkSlot } from '../src/quest/stage/sparkShapes';
 import { surgeStrip } from '../src/quest/stage/surgeWave';
@@ -236,6 +236,31 @@ describe('sparks in the cab', () => {
     s.stage.dispose();
   });
 
+  it('a sealed zone keeps its stars to the end while a Surge rolls, the brush foams and mounds pop; the table keeps its own number of sparks', async () => {
+    await load();
+    const s = ride();
+    s.session.surgeMeter = SURGE_MAX;
+    s.next({ fireRinseRequested: true, scrubHeld: true });
+    s.city.bus.emit('district:sealed', { districtIdx: 0, sealedCount: 1 } as never);
+    s.next({ scrubHeld: true });
+    const stars = s.thrown().filter(({ is }) => is === CAB_SPARK.star);
+    expect(stars).toHaveLength(60);
+    const seat = s.session.probePos;
+    for (let k = 0; k < 8; k++) moundPopBurst(s.stage.entities, seat.x + 2, s.session.probeY, seat.z + k * 0.3, 0x99aa33);
+    const born = stars.map(({ p }) => p.life);
+    for (let t = DT; t < 1.2; t += DT) {
+      s.next({ scrubHeld: true });
+      stars.forEach(({ i, p }, k) => {
+        if (t < born[k] - 3 * DT) expect(p.active && s.stage.closeUp.sparks.kindOf(i) === CAB_SPARK.star, `star ${k} of ${born[k]} s, ${t.toFixed(2)} s on`).toBe(true);
+      });
+    }
+    // At the table a spark is a little solid, and none of the cab's is left standing past its slots.
+    s.stage.setCabView(false);
+    expect(s.pool.particleInst.count).toBe(QUALITY_TIER_SPECS.medium.particleCap);
+    expect(s.pool.particles.slice(QUALITY_TIER_SPECS.medium.particleCap).some((p) => p.active)).toBe(false);
+    s.stage.dispose();
+  });
+
   it('each one ends gone, and under Reduce Motion only its strength changes', () => {
     const pose: SparkPose = { size: 1, turn: 0, stretch: 1, cover: 1 };
     for (const spark of Object.values(CAB_SPARK) as CabSpark[]) {
@@ -282,7 +307,7 @@ describe('foam round the brush', () => {
     scrub(s, 5, (clumps) => {
       most = Math.max(most, clumps.length);
       for (const { p } of clumps) {
-        const up = (p.y - sampleTerrainHeight(cartridge, p.x, p.z)) * MPU;
+        const up = (p.y - s.city.drawnGround(p.x, p.z)) * MPU;
         expect(up).toBeGreaterThan(0);
         expect(up).toBeLessThan(0.15);
         const at = born.get(p);
@@ -306,6 +331,54 @@ describe('foam round the brush', () => {
     // The brush is lifted: no more foam, and what lies there goes.
     for (let t = 0; t < FOAM_CLUMP.lifeSec + 0.1; t += DT) s.next();
     expect(s.thrown().filter(({ is }) => is === CAB_SPARK.clump)).toHaveLength(0);
+    s.stage.dispose();
+  });
+
+  it('lies on the street as it is drawn: in the grooves between teeth and on the gum folds', async () => {
+    await load();
+    const s = ride();
+    // Along the groove of a molar, and up to the open seam between two zones.
+    for (const [x, z, facing] of [[53, 19, -Math.PI / 2], [20.6, 18, 0]]) {
+      let apart = 0;
+      let seen = 0;
+      for (let t = 0; t < 3; t += DT) {
+        s.session.probePos.x = x;
+        s.session.probePos.z = z;
+        s.session.probeFacingRad = facing;
+        s.next({ scrubHeld: true });
+        for (const { p, is } of s.thrown()) {
+          if (is !== CAB_SPARK.clump) continue;
+          seen++;
+          const street = s.city.drawnGround(p.x, p.z);
+          apart = Math.max(apart, Math.abs(street - sampleTerrainHeight(cartridge, p.x, p.z)));
+          expect(p.y - street, `${x}, ${z}`).toBeGreaterThan(0);
+          expect(p.y - street, `${x}, ${z}`).toBeLessThan(0.12 / MPU);
+        }
+      }
+      expect(seen).toBeGreaterThan(500);
+      // The game's own smooth height is another one there.
+      expect(apart).toBeGreaterThan(0.08);
+    }
+    s.stage.dispose();
+  });
+
+  it('is drawn on the street from its very first frame, whatever its slot last held', async () => {
+    await load();
+    const s = ride();
+    const m = new THREE.Matrix4();
+    let born = 0;
+    for (const p of s.pool.particles) p.y = 40;
+    scrub(s, 6, (clumps) => {
+      for (const { i, p } of clumps) {
+        if (p.age > DT * 1.5) continue;
+        born++;
+        s.pool.particleInst.getMatrixAt(i, m);
+        const up = (m.elements[13] - s.city.drawnGround(m.elements[12], m.elements[14])) * MPU;
+        expect(up).toBeGreaterThan(0);
+        expect(up).toBeLessThan(0.12);
+      }
+    });
+    expect(born).toBeGreaterThan(30);
     s.stage.dispose();
   });
 

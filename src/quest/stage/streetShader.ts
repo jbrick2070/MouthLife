@@ -112,6 +112,9 @@ export const QUEST_CROWN_BELOW = -2.5;
  */
 export const QUEST_CROWN_GREEN = -6;
 
+/** A sealed zone's crowns are gold: whole until its wave is over, then fading (seconds since the seal). */
+export const QUEST_SEAL_GOLD = { whole: 2.2, gone: 4 } as const;
+
 /** Polished tooth enamel, shared by the arch round the board and the crowns between districts. */
 export const QUEST_PEARL_GLSL = /* glsl */ `
   vec3 questPearl(vec3 n, vec3 v, vec3 tint, float up, vec3 skyTop, vec3 skyLow) {
@@ -231,11 +234,11 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       float qcRag = valueNoise(qcAt * vec2(1.6, 0.7) + vec2(3.7, 1.3)) * 0.42 + valueNoise(qcAt * vec2(5.2, 2.6) + vec2(9.2, 4.4)) * 0.14;
       float qcCleft = clamp((0.72 - vVertColor.r) * 3.0, 0.0, 1.0);
       surf = vec4(surf.r * (1.0 - smoothstep(0.02, 0.42, vVertColor.b + 0.20 - qcRag - qcCleft * 0.16)), 0.0, 0.0, 0.0);
-      // The seal, armour and slope reads below find nothing: they belong to the street.
+      // No seal, acid or armour on a crown (the read below is for the street alone), and the slope reads find nothing.
       uv = vec2(0.002);
       qsTrueUv = uv;
     }
-    if (qsNear > 0.0) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;
+    if (qsNear > 0.0 && !qsCrown) surf.gba = texture2D(uSurfaceTex, qsTrueUv).gba;
     if (QS_MUSEUM) {
       float qmW = clamp(vVertColor.g + 2.0, 0.0, 1.0);
       float qmFray = valueNoise(vWorldPos.xz * 1.7 + vec2(vWorldPos.y * 0.9, 4.1));
@@ -348,6 +351,8 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       // The collar stands proud of the enamel: a soft shade just above its edge.
       cleanEnamel *= 1.0 - 0.22 * smoothstep(0.015, 0.085, rawPlaque);
     }
+    // How strongly a cue is painted here (acid, the gum's edge, a sealed zone's gold line, the Surge's foam): the sky's mirror leaves it alone.
+    float qsCue = 0.0;
     // The cab's clean street: pearl lit by its own city's sky and one warm key light. This shader's colours are the display's.
     float qsPearl = 0.0;
     if (!QS_MUSEUM && uQuestStreet > 0.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0.0 && uQuestLook.x > 0.1 && vVertColor.g >= ${QUEST_CROWN_BELOW.toFixed(1)}) {
@@ -430,7 +435,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         if (qsWave > 0.01) {
           float qsLace = valueNoise(vWorldPos.xz * 2.7 + 3.1) * 0.66 + valueNoise(vWorldPos.xz * 7.3) * 0.34;
           baseColor *= mix(vec3(1.0), vec3(0.74, 0.92, 0.97), qsWave * N.y);
-          baseColor = mix(baseColor, vec3(0.68, 0.89, 0.93), (1.0 - smoothstep(0.02, 0.09, abs(qsLace - 0.5))) * qsWave * 0.45);
+          float qsFoam = (1.0 - smoothstep(0.02, 0.09, abs(qsLace - 0.5))) * qsWave;
+          baseColor = mix(baseColor, vec3(0.68, 0.89, 0.93), qsFoam * 0.45);
+          qsCue = max(qsCue, qsFoam);
         }
         baseColor += vec3(0.0, 0.17, 0.19) * (1.0 - smoothstep(0.0, 2.2, abs(qsBehind))) * (1.0 - clamp(N.y, 0.0, 1.0)) * uQuestSurge.w;
       }
@@ -438,6 +445,16 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       // The crowns are lit as the arch is, which the street's cooler ambient never touches.
       if (qsCrown) qsPoolOn = 0.0;
     }`,
+  },
+  {
+    name: 'gum cue under the mirror',
+    anchor: 'baseColor = mix(baseColor, mix(sulcusCol, vec3(1.0, 0.90, 0.94), 0.42), sulcusEdge * dash * 0.72);',
+    after: '\n      qsCue = sulcusBand;',
+  },
+  {
+    name: 'acid cue under the mirror',
+    anchor: 'baseColor = mix(baseColor, mix(uAcidWashTint, vec3(1.0, 0.82, 0.96), 0.62), acidRim * 0.92);',
+    after: '\n      qsCue = max(acidCore, acidRim);',
   },
   {
     name: 'film and enamel specular',
@@ -506,8 +523,9 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         baseColor += vec3(0.30, 0.21, 0.03) * smoothstep(0.86, 1.0, sweep);
         // The gold passes: when the wave is over the crowns are clean porcelain again, not stained yellow. The
         // zone's fine gold line stays on the street.
-        float qsStay = 1.0 - smoothstep(2.2, 4.0, age);
+        float qsStay = 1.0 - smoothstep(${QUEST_SEAL_GOLD.whole.toFixed(1)}, ${QUEST_SEAL_GOLD.gone.toFixed(1)}, age);
         if (qsCrown) baseColor = mix(qsPlain, baseColor, qsStay);
+        qsCue = max(qsCue, max(core, bevel * 0.62));
         float qsWall = 1.0 - clamp(N.y, 0.0, 1.0);
         float qsRimWide = 1.0 - smoothstep(0.0, 1.25, abs(sd));
         baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint * qsStay;
@@ -536,7 +554,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       vec3 qmSky = qsSkyLight(qmR, 1.0) * ${QUEST_STREET_PEARL.gain.toFixed(2)} * mix(${(1 - QUEST_STREET_PEARL.low).toFixed(2)}, 1.0, smoothstep(0.03, 0.30, qmR.y));
       float qmMoon = max(dot(qmR, ${MOON_GLSL}), 0.0);
       qmSky += vec3(1.0, 0.95, 0.82) * (pow(qmMoon, 260.0) * ${QUEST_STREET_PEARL.moon.toFixed(2)} + pow(qmMoon, 24.0) * 0.05);
-      float qmShare = mix(${QUEST_STREET_PEARL.mirror[0].toFixed(2)}, ${QUEST_STREET_PEARL.mirror[1].toFixed(2)}, qmGraze) * qsPearl;
+      float qmShare = mix(${QUEST_STREET_PEARL.mirror[0].toFixed(2)}, ${QUEST_STREET_PEARL.mirror[1].toFixed(2)}, qmGraze) * qsPearl * (1.0 - qsCue);
       baseColor = mix(baseColor, pow(max(qmSky, vec3(0.0)), vec3(0.4545)), qmShare);
       baseColor += ${glslVec3(QUEST_STREET_PEARL.keyTint)} * pow(max(dot(qmN, H1), 0.0), 90.0) * ${QUEST_STREET_PEARL.shine.toFixed(2)} * qsPearl;
     }

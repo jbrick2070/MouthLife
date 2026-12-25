@@ -636,18 +636,24 @@ export class QuestEntityModels {
       const m = mutans[i];
       if (this.trackIds[i] !== m.id) {
         // A germ ahead of this one was removed and the list closed up: this germ takes its own
-        // near/light flag with it (from its old slot further on, which this loop has not reached yet),
-        // so inside the detail band it never swaps model on another germ's flag. A new germ starts light.
+        // near/light flag and its own motion with it (from its old slot further on, which this loop has not
+        // reached yet), so inside the detail band it never swaps model on another germ's flag, and it rolls
+        // and turns on where it was. A new germ starts light and upright.
         let ownFlag = 0;
+        let moved = false;
         for (let j = i + 1; j < GERM_LIGHT_CAP; j++) {
           if (this.trackIds[j] === m.id) {
             ownFlag = this.prevNear[j];
+            const own = this.tracks[j];
+            this.tracks[j] = this.tracks[i];
+            this.tracks[i] = own;
+            moved = true;
             break;
           }
         }
         this.prevNear[i] = ownFlag;
         this.trackIds[i] = m.id;
-        this.tracks[i].initialized = false;
+        if (!moved) this.tracks[i].initialized = false;
       }
       this.distM[i] = Math.hypot(m.pos.x - f.eye.x, m.pos.z - f.eye.z) * f.metresPerUnit;
     }

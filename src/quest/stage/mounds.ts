@@ -72,7 +72,9 @@ const nearerFirst = (a: MoundSite, b: MoundSite) => (a.x - sortEyeX) ** 2 + (a.z
  * first, at most `cap`. `shown` holds the cells drawn last time: those stay until their cell is clean
  * (hysteresis), new ones need MOUND_MIN_DENSITY. `out` is filled and returned, its site objects taken
  * from `pool` (kept by the caller from frame to frame, so a frame allocates no new sites). With `look`
- * (where the head looks), what is behind it farther than `behind` is left out.
+ * (where the head looks), what is behind it farther than `behind` is left out. `kept` gets the cells of
+ * `shown` that are left out though still dirty (behind the head, or over the cap): the caller remembers them
+ * as shown, so a half-scrubbed mound is there again when the head turns back.
  */
 export function selectMounds(
   grid: MoundGrid,
@@ -84,6 +86,7 @@ export function selectMounds(
   pool: MoundSite[] = [],
   look: { x: number; z: number } | undefined = undefined,
   behind = 0,
+  kept: Set<number> | undefined = undefined,
 ): MoundSite[] {
   out.length = 0;
   let n = 0;
@@ -101,14 +104,18 @@ export function selectMounds(
       const dx = p.x - eye.x;
       const dz = p.z - eye.z;
       if (dx * dx + dz * dz > r2) continue;
-      if (look && dx * look.x + dz * look.z < 0 && dx * dx + dz * dz > behind * behind) continue;
       const gx = Math.floor(p.x / CELL_SIZE);
       const gz = Math.floor(p.z / CELL_SIZE);
       if (gx < 0 || gz < 0 || gx >= grid.gridW || gz >= grid.gridH) continue;
       const cell = gz * grid.gridW + gx;
       if (grid.rgbaBuffer[cell * 4 + 3] === 0) continue;
       const d = grid.density[cell];
-      if (d < (shown.has(cell) ? MOUND_CLEAN_DENSITY : MOUND_MIN_DENSITY)) continue;
+      const was = shown.has(cell);
+      if (d < (was ? MOUND_CLEAN_DENSITY : MOUND_MIN_DENSITY)) continue;
+      if (look && dx * look.x + dz * look.z < 0 && dx * dx + dz * dz > behind * behind) {
+        if (was) kept?.add(cell);
+        continue;
+      }
       const site = pool[n] ?? (pool[n] = { cell: 0, x: 0, z: 0, density: 0 });
       site.cell = cell;
       site.x = p.x;
@@ -122,6 +129,7 @@ export function selectMounds(
     sortEyeX = eye.x;
     sortEyeZ = eye.z;
     out.sort(nearerFirst);
+    if (kept) for (let i = cap; i < out.length; i++) if (shown.has(out[i].cell)) kept.add(out[i].cell);
     out.length = cap;
   }
   return out;
@@ -347,7 +355,9 @@ export class PlaqueMounds {
    */
   private shown = new Map<number, { x: number; z: number }>();
   private spare = new Map<number, { x: number; z: number }>();
-  private readonly shownCells = new Set<number>();
+  /** The cells whose mounds stay until they are clean: those drawn, and half-scrubbed ones out of view. */
+  private shownCells = new Set<number>();
+  private spareCells = new Set<number>();
   private readonly sites: MoundSite[] = [];
   /** The site objects, reused every frame (last frame's are read for its pops before they are refilled). */
   private readonly sitePool: MoundSite[] = [];
@@ -430,6 +440,7 @@ export class PlaqueMounds {
     this.shown.clear();
     this.spare.clear();
     this.shownCells.clear();
+    this.spareCells.clear();
     this.mesh.count = 0;
     this.invalidateCache();
   }
@@ -459,10 +470,11 @@ export class PlaqueMounds {
     }
     const radius = MOUND_RADIUS_M / f.metresPerUnit;
     const pops = moundPops(f.grid, this.shown, f.eye, radius, this.pops, this.popPool);
-    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites, this.sitePool, f.look, MOUND_BEHIND_M / f.metresPerUnit);
+    const remembered = this.spareCells;
+    remembered.clear();
+    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites, this.sitePool, f.look, MOUND_BEHIND_M / f.metresPerUnit, remembered);
     const next = this.spare;
     next.clear();
-    this.shownCells.clear();
     const scale = 1 / f.metresPerUnit;
     // The outer edge the mounds fade in toward: 12 m, or the farthest one kept where the cap stops short.
     let edgeM = MOUND_RADIUS_M;
@@ -544,8 +556,10 @@ export class PlaqueMounds {
         lookDirty = true;
       }
       next.set(s.cell, s);
-      this.shownCells.add(s.cell);
+      remembered.add(s.cell);
     }
+    this.spareCells = this.shownCells;
+    this.shownCells = remembered;
     this.spare = this.shown;
     this.shown = next;
     const count = sites.length;

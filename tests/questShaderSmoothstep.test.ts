@@ -7,7 +7,7 @@ import { vignetteInnerDeg, vignetteTans } from '../src/quest/cockpit/comfort';
 import { QUEST_GUM_M } from '../src/quest/stage/gumShader';
 import { STAR_HIDE } from '../src/quest/stage/cabSky';
 import { SKY_BANDS } from '../src/quest/stage/skyLook';
-import { QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
+import { QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_SEAL_GOLD, QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
 import { MOTE_FADE_M } from '../src/quest/stage/ambientMotes';
 import { MOUND_COLLAR } from '../src/quest/stage/mounds';
 import { GLINT } from '../src/quest/stage/streetProps';
@@ -138,6 +138,7 @@ const UNDECIDED: Record<string, string> = {
   'src/quest/finale/rideShaders.ts: smoothstep(uWave - 5.0, uWave + 7.0, …)': 'the same value, 5 under and 7 over',
   'src/quest/finale/rideShaders.ts: smoothstep(uWave - 2.0, uWave + 3.0, …)': 'the same value, 2 under and 3 over',
   'src/quest/stage/mounds.ts: smoothstep(uDiscloseRadius - 1.5, uDiscloseRadius + 0.5, …)': 'the same radius, 1.5 under and 0.5 over',
+  'src/quest/stage/streetShader.ts: smoothstep(${QUEST_SEAL_GOLD.whole.toFixed(1)}, ${QUEST_SEAL_GOLD.gone.toFixed(1)}, …)': 'QUEST_SEAL_GOLD.whole < QUEST_SEAL_GOLD.gone (checked below)',
   'src/quest/stage/streetShader.ts: smoothstep(uQuestNear.x, uQuestNear.y, …)': 'QUEST_STREET_NEAR_M.full < QUEST_STREET_NEAR_M.none (checked below)',
   'src/quest/stage/skyGlow.ts: smoothstep(uEnds.x, uEnds.x + uFeather, …)': 'uFeather (GLOW_FEATHER) is positive',
   'src/quest/stage/skyGlow.ts: smoothstep(uEnds.y - uFeather, uEnds.y, …)': 'uFeather (GLOW_FEATHER) is positive',
@@ -186,6 +187,7 @@ describe('Quest shader smoothstep edges', () => {
     expect(QUEST_GUM_M.foldFull).toBeLessThan(QUEST_GUM_M.fold);
     expect(QUEST_GUM_M.fade).toBeLessThan(QUEST_GUM_M.none);
     expect(QUEST_STREET_NEAR_M.full).toBeLessThan(QUEST_STREET_NEAR_M.none);
+    expect(QUEST_SEAL_GOLD.whole).toBeLessThan(QUEST_SEAL_GOLD.gone);
     for (let i = 1; i < QUEST_POOL.reach.length; i++) expect(QUEST_POOL.reach[i - 1]).toBeLessThan(QUEST_POOL.reach[i]);
     expect(MOTE_FADE_M.near[0]).toBeLessThan(MOTE_FADE_M.near[1]);
     expect(MOTE_FADE_M.far[0]).toBeLessThan(MOTE_FADE_M.far[1]);

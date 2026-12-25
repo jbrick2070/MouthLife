@@ -276,12 +276,15 @@ export class SparkShapes {
   }
 
   /** One frame, after the pool has moved its sparks and written `inst`, for an eye at `eye` (units). Allocates nothing. */
-  update(slots: SparkSlot[], inst: Pick<THREE.InstancedMesh, 'count' | 'instanceColor'>, eye: { readonly x: number; readonly y: number; readonly z: number }, metresPerUnit: number, reducedMotion: boolean): void {
+  update(slots: SparkSlot[], inst: Pick<THREE.InstancedMesh, 'count' | 'instanceColor' | 'instanceMatrix'>, eye: { readonly x: number; readonly y: number; readonly z: number }, metresPerUnit: number, reducedMotion: boolean): void {
     const picture = sparkPicture.loaded;
     this.material.uniforms.uSparkShapes.value = picture;
     this.material.uniforms.uSparkPicture.value = picture ? 1 : 0;
     const spark = this.spark.array;
     const way = this.way.array;
+    // The pool wrote where each spark is before this gives those on the street their height: that goes in too, or a
+    // new clump would blink for one frame at the height where its slot's last spark went out.
+    const placed = inst.instanceMatrix.array;
     const pose = this.pose;
     const n = Math.min(inst.count, slots.length, this.lastAge.length);
     let any = false;
@@ -335,6 +338,7 @@ export class SparkShapes {
         const land = this.ground(p.x, p.z) + (width * 0.3) / metresPerUnit;
         if (p.vy < 0 && p.y < land) {
           p.y = land;
+          placed[i * 16 + 13] = land;
           p.vx = p.vy = p.vz = 0;
           // Jelly lies there and wobbles; water is soon gone.
           if (streams) p.age = Math.max(p.age, p.life * 0.75);
@@ -345,7 +349,10 @@ export class SparkShapes {
         const drag = Math.exp(-1.5 * dt);
         p.vx *= drag;
         p.vz *= drag;
-        if (this.ground) p.y = this.ground(p.x, p.z) + (width * pose.size * CLUMP_LIFT) / metresPerUnit;
+        if (this.ground) {
+          p.y = this.ground(p.x, p.z) + (width * pose.size * CLUMP_LIFT) / metresPerUnit;
+          placed[i * 16 + 13] = p.y;
+        }
       }
     }
     if (any) {
