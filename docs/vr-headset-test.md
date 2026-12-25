@@ -56,13 +56,13 @@ http://localhost:4173/?timer=1
 Nothing here has been seen in a headset before. Play in this order, sitting down, and stop at once if you feel unwell. For anything odd, say it aloud or run `headset.mjs note "..."` at the time.
 
 1. **Link:** the frame-time lines keep coming on the Mac while you wear the headset, also after you take it off for a minute and put it back on.
-2. **Prologue, in the headset:** stars all round, also below you. The crystal looks like clear, pointed enamel rods. Grab it, turn your wrist, and pass it to the other hand: it turns with your hand and never jumps.
-3. **Prologue samples:** the enamel and diamond pieces look like real cut stones. The card's words are easy to read without leaning in.
+2. **Prologue, in the headset:** it starts dark for a second or so, and buttons do nothing yet. Then the star lights up and its light runs out over the sky: say whether the dark start feels too long. Painted clouds and stars all round, also below you. A cluster of blue crystals grows in front of you, with atoms on their paths round it. Grab it, turn your wrist, and pass it to the other hand: it turns with your hand and never jumps.
+3. **Prologue samples:** the gold, iron, quartz, enamel and diamond pieces look like real ones. The card's words are easy to read without leaning in.
 4. **Home:** the Earth looks sharp and real, at a comfortable distance. `‹` and `›` and the stick turn it to each city smoothly; the pin you point at is the one that is picked. The pins, the small space station above and the tooth in its life ring on the right look solid, and the glow shows clearly which one is chosen.
-5. **Home, look round and down:** the bench, lamp and plant are not in the way of the globe or its card.
-6. **Toronto, in the cab:** both gloves have their thumbs on the inside. The see-through teaching glove looks like a hand and shows the move clearly.
-7. **Toronto, 5 minutes of play:** `>= 72` fps with no hitch when a germ, a card or a new effect first appears.
-8. **One flight:** comfortable, and the edge of the view closes in smoothly. The "Toronto Shines!" title passes in front of the big tooth for about 3 seconds: say whether that bothers you, or whether the title should move up.
+5. **Home, look round and down:** the painted Earth below you and the clouds behind you look right from every side. The bench, lamp and plant are not in the way of the globe or its card, and you see the Travel button at first glance.
+6. **Toronto, in the cab:** both gloves have their thumbs on the inside and close round the stick and the lever. The see-through teaching glove looks like a hand and shows the move clearly. The goal card stands upright in front of you with the gauges beside it: read both without leaning, and say whether they hide the street.
+7. **Toronto, 5 minutes of play:** `>= 72` fps with no hitch when a germ, a card or a new effect first appears. Fire a Surge: its wave runs out and leaves gold stars behind. Say whether that is easy on the eyes.
+8. **One flight:** comfortable, and the edge of the view closes in smoothly. Since 2026-12-25 it closes only in the fastest part of the flight; before, it closed for most of it. If that feels too open, choose `Strong` under Settings, Comfort edge. The titles on the mountain ("Toronto Shines!" and the two after it) stand at the big tooth's top edge: say whether you can read them, and whether they should be larger or higher.
 9. **Bare hands (5 minutes):** put both controllers down and wait until your hands appear.
    - On Home, open Settings: the line at the bottom reads "Point and pinch, or touch a button". Do both.
    - Choose Replay intro. Take the crystal with a pinch at the fingertips, then with a closed fist; pass it from hand to hand. It never jumps, and holding it never presses Next or Skip.
