@@ -197,7 +197,7 @@ fun SmileMouth(dimmed: Boolean, modifier: Modifier = Modifier) {
  * The whole mouth from above, like a dental chart: two jaws, seven teeth in each quarter, the
  * tongue. The quarter being brushed lights its teeth ("outside" adds a gold line on the cheek side,
  * "inside" a dashed line on the tongue side, "chewing" the grooves on top); floss puts a thread in
- * every gap of its arch; quarters already brushed get a gold outline. [zoom] moves the camera from
+ * every gap of its arch; quarters already brushed turn clean ivory. [zoom] moves the camera from
  * the whole mouth (0) to close on [focus] (1).
  */
 @Composable
@@ -293,6 +293,7 @@ private fun DrawScope.drawQuarter(q: BrushQuadrant, mode: MouthMode, dimmed: Boo
                 surface = mode.surface
             } else if (mode.doneMask and (1 shl q.ordinal) != 0) {
                 done = true
+                fill = WatchLook.cleanTooth
             }
             isNext = q == mode.next
         }
@@ -337,8 +338,7 @@ private fun DrawScope.drawQuarter(q: BrushQuadrant, mode: MouthMode, dimmed: Boo
             drawPath(shadow, Color.Black.copy(alpha = 0.45f))
             drawPath(path, fill)
             val b = path.getBounds()
-            drawPath(path, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.36f else 0.14f), Color.Transparent), startY = b.top, endY = b.bottom))
-            if (done) drawPath(path, WatchLook.gold.copy(alpha = 0.9f), style = Stroke(width = thin))
+            drawPath(path, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.36f else if (done) 0.22f else 0.14f), Color.Transparent), startY = b.top, endY = b.bottom))
         }
         if (surface == BrushSurface.CHEWING_GROOVES) drawGroove(t, path, u)
     }

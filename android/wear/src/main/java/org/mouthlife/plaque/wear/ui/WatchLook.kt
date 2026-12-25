@@ -30,6 +30,8 @@ object WatchLook {
     val idleFill = Color(0.36f, 0.28f, 0.5f)
     val idleLine = Color(0.58f, 0.48f, 0.74f)
     val tongue = Color(0.9f, 0.45f, 0.66f)
+    /** A quarter already brushed: clean, solid ivory, a little under the lit gold. */
+    val cleanTooth = Color(0.78f, 0.71f, 0.62f)
     val flossArch = Color(0.56f, 0.46f, 0.74f)
     val bristle = Color(0.86f, 0.92f, 1.0f)
 

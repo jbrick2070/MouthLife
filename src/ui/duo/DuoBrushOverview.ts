@@ -65,6 +65,8 @@ function traceSmoothLine(ctx: CanvasRenderingContext2D, pts: readonly MouthPoint
   }
 }
 
+/** Teeth already brushed: clean, solid ivory (the watches' `cleanTooth`). */
+const CLEAN_TOOTH = 'rgb(199, 181, 158)';
 const BRUSH_GOLD = '#fbbf24';
 /** The handle's length past the head (times a tooth), and where its gold grip begins. */
 const HANDLE = 1.15;
@@ -321,7 +323,6 @@ export function drawWholeMouthMap(
 
     let fill = 'rgba(226, 232, 240, 0.24)';
     let lit = false;
-    let done = false;
     let activeSurface: BrushSurfaceIdx | null = null;
     let flossContact: number | null = null;
 
@@ -331,7 +332,7 @@ export function drawWholeMouthMap(
         lit = true;
         activeSurface = phase.surface;
       } else if ((phase.completedQuadrantsMask & (1 << q)) !== 0) {
-        done = true;
+        fill = CLEAN_TOOTH;
       }
     } else if (shownStage === 'flossBonus') {
       if (isUpperQuadrant(q) === phase.flossIsUpper) {
@@ -378,7 +379,7 @@ export function drawWholeMouthMap(
       }
     }
 
-    // Teeth fills, subtle gloss, gold completed outline, and chewing grooves
+    // Teeth fills (ivory once brushed), subtle gloss, and chewing grooves
     const shadowDy = Math.max(1, u * 0.009);
     for (let ti = 0; ti < teeth.length; ti++) {
       const t = teeth[ti];
@@ -398,10 +399,6 @@ export function drawWholeMouthMap(
       if (lit) {
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = thin;
-        ctx.stroke();
-      } else if (done) {
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
-        ctx.lineWidth = thin * 1.25;
         ctx.stroke();
       }
 

@@ -130,6 +130,30 @@ final class WatchFaceRenderTests: XCTestCase {
         XCTAssertEqual(MouthMap.contactIndex(gap: 5, right: false), 12)
     }
 
+    /// A quarter already brushed is plain ivory: warm, light, and under the lit gold.
+    func testBrushedQuartersTurnIvory() throws {
+        let size = CGSize(width: 440, height: 352)
+        let mouth = MouthMap(mode: .brushing(quadrant: .lowerRight, surface: .outerCheek, doneMask: 0b0111, next: nil))
+            .frame(width: size.width, height: size.height)
+            .background(WatchLook.background)
+        let renderer = ImageRenderer(content: mouth)
+        renderer.scale = 1
+        let image = try XCTUnwrap(renderer.cgImage)
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = try XCTUnwrap(CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let u = min(size.width, size.height * 1.15)
+        for q in [BrushQuadrant.upperRight, .upperLeft, .lowerLeft] {
+            for tooth in MouthMap.teeth(q, in: size, unit: u) {
+                let p = tooth.at(0, tooth.depth * 0.7)
+                let i = (Int(p.y) * image.width + Int(p.x)) * 4
+                let (r, g, b) = (Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]))
+                XCTAssertTrue(r > 195 && r < 235 && g > 175 && b > 150 && r > b, "\(q) tooth \(tooth.index): \(r) \(g) \(b)")
+            }
+        }
+    }
+
     /// The camera does nothing at zoom 0, and otherwise passes the mouth's frame only as far as the
     /// outside brush reaches (only plain background lies out there).
     func testTheCameraPassesTheMouthOnlyByTheBrushsReach() {

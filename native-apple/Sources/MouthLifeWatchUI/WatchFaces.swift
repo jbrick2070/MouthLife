@@ -254,7 +254,7 @@ private struct WatchRinsePool: View, Animatable {
 ///
 /// The quarter being brushed lights its own teeth: "outside" adds a gold line along the cheek side,
 /// "inside" a dashed line along the tongue side, "chewing" the grooves on top. Floss puts a gold
-/// thread in every gap of the arch being flossed. Quarters already brushed get a gold outline. In
+/// thread in every gap of the arch being flossed. Quarters already brushed turn clean ivory. In
 /// Always On everything is drawn as outlines, the marks included.
 ///
 /// A camera can move in close on the quarter being brushed (or the arch being flossed), so its teeth
@@ -492,6 +492,8 @@ public struct MouthMap: View, Animatable {
     static let idleFill = Color(red: 0.36, green: 0.28, blue: 0.5)
     static let idleLine = Color(red: 0.58, green: 0.48, blue: 0.74)
     static let tongue = Color(red: 0.9, green: 0.45, blue: 0.66)
+    /// A quarter already brushed: clean, solid ivory, a little under the lit gold.
+    static let cleanTooth = Color(red: 0.78, green: 0.71, blue: 0.62)
 
     public var body: some View {
         Canvas { ctx, size in
@@ -590,6 +592,7 @@ public struct MouthMap: View, Animatable {
                 surface = s
             } else if doneMask & (1 << q.rawValue) != 0 {
                 done = true
+                fill = Self.cleanTooth
             }
             isNext = q == next
         case let .floss(upper, contact):
@@ -639,11 +642,10 @@ public struct MouthMap: View, Animatable {
                 ctx.fill(path, with: .color(fill))
                 let b = path.boundingRect
                 ctx.fill(path, with: .linearGradient(
-                    Gradient(colors: [.white.opacity(lit ? 0.36 : 0.14), .clear]),
+                    Gradient(colors: [.white.opacity(lit ? 0.36 : done ? 0.22 : 0.14), .clear]),
                     startPoint: CGPoint(x: b.midX, y: b.minY),
                     endPoint: CGPoint(x: b.midX, y: b.maxY)
                 ))
-                if done { ctx.stroke(path, with: .color(WatchLook.gold.opacity(0.9)), lineWidth: thin) }
             }
             if surface == .chewingGrooves { drawGroove(t, outline: path, ctx: &ctx, u: u) }
         }

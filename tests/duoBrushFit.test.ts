@@ -85,4 +85,10 @@ describe('the folding-phone brushing overview', () => {
     }
   });
 
+  it('shows brushed teeth as solid ivory, without a gold ring', () => {
+    const card = recordingCanvas();
+    drawWholeMouthMap(card.ctx, 440, 352, brushing(92));
+    expect(card.fills.filter((f) => f === 'rgb(199, 181, 158)')).toHaveLength(21);
+    expect(card.strokes).not.toContain('rgba(251, 191, 36, 0.92)');
+  });
 });
