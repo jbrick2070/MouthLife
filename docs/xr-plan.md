@@ -1,5 +1,7 @@
 # MouthLife in XR: plan (for the owner's review)
 
+> **Superseded:** a VR edition has been built in `src/quest/` (`npm run build:quest`); see `docs/vr-plan.md`.
+
 Status on `master` at `edfa1de`, 1 December 2026: **nothing XR-specific is built.** This is the
 stage 1 scoping document asked for in [`xr-scoping-prompt.md`](xr-scoping-prompt.md). It is a
 decision document, not a design. No code, no other file and no commit came with it.

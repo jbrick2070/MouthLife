@@ -7,8 +7,19 @@ Welcome! This repository contains **MouthLife**, with active development focused
 - **`native-apple/` (Primary Active Target — iOS / iPadOS / macOS):**
   - Pure Swift 6 + Metal + SceneKit + `AVAudioEngine` + `AVSpeechSynthesizer` + `CoreMotion` + `CoreHaptics` + `SwiftUI`.
   - **Strict Rule:** Keep `native-apple/` **100% native** — never introduce `WKWebView`, Capacitor, or JS bridges into the Apple app.
-- **`src/` & `tests/` (Web / Offline PWA Reference Edition):**
+- **`src/` & `tests/` (Web / Offline PWA Edition, which ships: the website, Android and Windows):**
   - TypeScript + Vite 6 + Three.js `r174`. Shares identical biophysics constants and byte-compatible `ML2:` Base64URL Sync Codes with `native-apple/`.
+
+### Every edition
+
+| Edition | Source | Build |
+|---|---|---|
+| Apple (iPhone, iPad, Mac, Apple Watch, widgets) | `native-apple/` | Xcode, `swift test` |
+| Website | `src/` | `npm run build`; `npm run build:pages` for the published site |
+| Android phone app | `src/` in `android/` (Capacitor) | `npm run android:sync`, then Gradle |
+| Wear OS watch | `android/wear/` | Gradle |
+| Windows (Microsoft Store) | `src/` in `windows/` (Electron) | `windows/msix/build-msix.ps1` |
+| Quest VR | `src/quest/`, `quest.html` | `npm run build:quest`; ships on the website at `/vr/` |
 
 ## 2. Key Architectural Invariants (`native-apple/`)
 
@@ -22,7 +33,7 @@ Welcome! This repository contains **MouthLife**, with active development focused
    - Both the 2D `MirrorArchCompassView` and the 3D pacer camera match looking into a bathroom mirror: **Screen-Left = Patient Left (`Q2` Upper-Left, `Q3` Lower-Left)** and **Screen-Right = Patient Right (`Q1` Upper-Right, `Q4` Lower-Right)**.
 3. **120Hz Zero-Allocation Render & Audio Discipline:**
    - Avoid per-frame heap allocations inside `MouthLifeSceneController.renderer(_:updateAtTime:)` (`120Hz`) and `RealtimeSynthKernel` (`AVAudioSourceNode` real-time audio thread).
-   - Keep Metal uniform updates guarded by shadow-state checks in `EnamelShaders.swift` (`EnamelUniformShadow`), and preserve the packed `float4x4 waveMatrix` slot conventions documented in [`native-apple/README.md`](native-apple/README.md).
+   - Keep Metal uniform updates guarded by shadow-state checks in `EnamelShaders.swift` (`EnamelMaterialController`'s last-value fields, such as `lastWaveCols`, `lastFoamSamples`, `lastRipples` and `lastSplats`), and preserve the packed `float4x4 waveMatrix` slot conventions documented in [`native-apple/README.md`](native-apple/README.md).
    - The render thread never asks a system media object for anything (`AVAudioPlayer`'s `currentTime`, `volume`, `isPlaying`): those getters can wait on decoding, and doing so every frame caused eight ~50 ms pauses every 10 s in the cities (owner's iPhone 16 Pro, 28 November). The music deck keeps its own `SongClock` for the visuals, updated wherever it plays, pauses or changes a song; locks shared with the render thread are only ever tried there, never waited on.
 4. **Non-Punitive Design & 100% On-Device Privacy:**
    - Zero streak-loss shaming, `90-day` Saliva Stasis floor (`>= 45%` smoothness, zero offline shield damage), non-punitive `50%` Ca(OH)₂ Pulp Rescue timeout stabilization, `NSPrivacyTracking = false` in `PrivacyInfo.xcprivacy`, and external Safari-only links for `SmileOnU.org` and the further charities in `CharityInfo.moreCharities` (`CharityInfo.swift`; verify every link on the charity's own site before adding one). The owner chose to ship with no maker contact details: do not add an email address, a `mailto:` link or a feedback form to either edition. One exception, outside the app: a Google Play listing's required developer contact email is the owner's own, typed by the owner in Play Console; never write it in the repo, in either edition or in prompts to other AIs (`docs/android-plan.md`).
@@ -81,7 +92,7 @@ Welcome! This repository contains **MouthLife**, with active development focused
 ## 3. Verification Checklist Before Committing
 
 ```bash
-# 1. Pure Swift engine, 8-language coach, 3-stage timeline & 120Hz gyro slosh tests
+# 1. Pure Swift engine, 10-language coach, 3-stage timeline & 120Hz gyro slosh tests
 cd native-apple && swift test
 # ("unable to resolve module dependency: 'XCTest'" means xcode-select points at the Command Line
 # Tools: prefix the commands with DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer)
@@ -93,6 +104,9 @@ xcodebuild -project MouthLife.xcodeproj -scheme MouthLife -configuration Release
 # 3. macOS Release compile verification (0 warnings, 0 errors)
 xcodebuild -project MouthLife.xcodeproj -scheme MouthLife -configuration Release \
   -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build
+
+# 4. From the repository root: the web, Android, Windows and VR code
+cd .. && npx tsc --noEmit && npm test   # and `npm test --prefix windows` after a change in windows/
 ```
 
 After changing a city (`src/worlds/`) or on-screen text, regenerate what the native app reads, from the repository root:

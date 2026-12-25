@@ -2,7 +2,7 @@
 
 A stylized-3D biophysical dental arcade adventure and daily **"Smooth Bask"** oral-care ritual — featuring **two complete implementations** in one repository:
 
-1. **🍎 `native-apple/` — Primary 100% Native Swift + Metal 120Hz ProMotion App (iOS / iPadOS / macOS / watchOS):** Zero WebViews, zero JS wrappers, zero third-party packages — pure Swift 6, custom Metal enamel/gingiva/Earth shaders, dual-deck hardware AAC Live Earth Radio + 48-voice `AVAudioEngine` procedural DSP synth, 8-language hands-free `AVSpeechSynthesizer` mirror coach, `CoreMotion` 120Hz gyroscope liquid-slosh spirit-level physics, `CoreHaptics` enamel feedback, Apple Watch app + Home/Lock Screen widgets, opt-in Apple Health Toothbrushing logging, and Liquid-Glass `SwiftUI` overlays.
+1. **🍎 `native-apple/` — Primary 100% Native Swift + Metal 120Hz ProMotion App (iOS / iPadOS / macOS / watchOS):** Zero WebViews, zero JS wrappers, zero third-party packages — pure Swift 6, custom Metal enamel/gingiva/Earth shaders, dual-deck hardware AAC Live Earth Radio + 48-voice `AVAudioEngine` procedural DSP synth, 10-language hands-free `AVSpeechSynthesizer` mirror coach, `CoreMotion` 120Hz gyroscope liquid-slosh spirit-level physics, `CoreHaptics` enamel feedback, Apple Watch app + Home/Lock Screen widgets, opt-in Apple Health Toothbrushing logging, and Liquid-Glass `SwiftUI` overlays.
 2. **🌐 `src/` & `android/` — Cross-Platform Web / Offline PWA & Android Edition (`TypeScript` + `Vite 6` + `Three.js r174` + `Capacitor 8`):** Runs in any desktop or mobile browser and on Android with byte-compatible `ML2:` Base64URL Sync Codes shared with `native-apple/`.
 
 ---
@@ -12,7 +12,7 @@ A stylized-3D biophysical dental arcade adventure and daily **"Smooth Bask"** or
 ```bash
 cd native-apple
 
-# 1. Run all 16 deterministic MouthLifeCore biophysics, coach & gyro unit tests
+# 1. Run all the Swift unit tests (over 800)
 swift test
 
 # 2. Open in Xcode (Simulator, Mac, or Physical 120Hz ProMotion iPhone)
@@ -31,7 +31,7 @@ See **[`native-apple/README.md`](native-apple/README.md)** and **[`AGENTS.md`](A
 
 ```bash
 npm install
-npm test          # Run all the Vitest unit tests
+npm test          # Run all the Vitest unit tests (over 5,800)
 npm run dev       # Start local Vite dev server (http://localhost:5173)
 npm run build     # Type-check & build production PWA bundle into dist/
 ```
@@ -49,7 +49,7 @@ Every edition of MouthLife (`native-apple/`, web, and Android) runs in English, 
 
 ## 🎮 Playable Modes & Features
 
-- **🪥 3-Stage Hands-Free Bathroom Mirror Ritual (`native-apple/` and web, `+100 F⁻` Total):** *(The web edition has the same timeline, mirror compass, 8-language voice coach via the browser's speech synthesis, upper + lower arches, and rewards. The web edition also shows a guided 3D toothbrush, a floss pick and a purple rinse wash. Both editions play the same bundled music tracks. Still native-only: the rinse cup model, haptics and tilt slosh on desktop.)*
+- **🪥 3-Stage Hands-Free Bathroom Mirror Ritual (`native-apple/` and web, `+100 F⁻` Total):** *(The web edition has the same timeline, mirror compass, 10-language voice coach via the browser's speech synthesis, upper + lower arches, and rewards. The web edition also shows a guided 3D toothbrush, a floss pick and a purple rinse wash. Both editions play the same bundled music tracks. Still native-only: the rinse cup model, haptics and tilt slosh on desktop.)*
   1. **Stage 1 (`2:00` Brushing, `+50 F⁻`):** Hands-free, eyes-optional progression (`12 × 10s`: `Q1 → Q2 → Q3 → Q4`, `Outer 45° Gumline → Chewing Grooves → Inner Vertical`), body-locked **Mirror Arch Compass** (`Screen-Left = Patient Left`, `Screen-Right = Patient Right`), 3D **45° Bristle Angle Wedge**, **3-State Metal Enamel Awakening**, **10-Language Minimal Voice Coach** (`EN`, `ES`, `FR`, `JA`, `ZH`, `ZH-Hant`, `ZH-HK`, `KO`, `PT`, `DE`; speaks only the quadrant number `One`–`Four`, matched by a step number beside the headline, then `Floss` / `Rinse` / `Done`; surface changes are earcons only) with `-8.4 dB` music ducking, and `3… 2… 1…` final 3-second musical anticipation.
   2. **Stage 2 (`0:45` 3D Y-Bow Floss Pick Bonus, `+25 F⁻`):** Animated 3D Y-bow floss pick (`Pick` / `String` toggle) demonstrating gentle wiggle-glide past contact points and two-wall C-hug sweeps across all 26 interdental gaps (Upper → Lower arch).
   3. **Stage 3 (`1:00` Fluoride Rinse, `+25 F⁻`):** Follows common fluoride-rinse label directions; optional, age 6+ (`10 mL`, `[60s | 30s]` toggle, 30-minute post-rinse no-water lock-in reminder) with a 3D `10 mL` pouring cup, swirling Royal Amethyst vortex + `24` `F⁻` bubbles, 28-crown purple-to-24k-gold Fluorapatite Metal shader seal, and **auto-detecting 120Hz `CoreMotion` Gyroscope Liquid Slosh + Cheek-to-Cheek Spirit-Level Bubble Gauge** when picked up during the swish!
@@ -90,7 +90,7 @@ MouthLife/
 ├── android/                              # 🤖 Capacitor Android project (API 24–36, offline WebView + on-device TTS)
 ├── docs/
 │   ├── GDD_AND_ARCHITECTURE.md           # Biophysical & engine design specification
-│   └── MAC_AND_IOS_PORTING_SPEC.md       # Native Swift + Capacitor porting blueprint
+│   └── MAC_AND_IOS_PORTING_SPEC.md       # Superseded porting plan, kept as history
 ├── public/                               # Web PWA manifest, icons, privacy.html & offline sw.js
 ├── src/                                  # 🌐 TypeScript + Three.js Web/PWA edition
 └── tests/                                # Vitest suites (deterministic web tests)

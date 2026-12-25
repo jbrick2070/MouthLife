@@ -1,5 +1,7 @@
 # MouthLife: Mac & iPhone (iOS / macOS) Porting Blueprint
 
+> **Superseded (history).** The native app is built in `native-apple/`, and `AGENTS.md` forbids a Capacitor or web view wrapper for Apple. Nothing below is authoritative.
+
 This document is the authoritative handoff guide for building **MouthLife: The Plaque Dimension** on **macOS (Xcode)** for **iPhone, iPad, and Mac** — either as a **fast Capacitor native wrapper** or as a **ground-up native Swift (`SwiftUI` + `SceneKit`/`Metal` + `AVAudioEngine` + `CoreHaptics`)** application.
 
 - **Canonical Source of Truth:** The TypeScript codebase in `src/` and its `170` unit tests in `tests/` (`npm test`) represent the **v1.0 Golden Master** simulation, chemistry, progression, dental reference chart, and UI rules.

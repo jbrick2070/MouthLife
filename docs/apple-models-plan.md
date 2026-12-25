@@ -1,5 +1,7 @@
 # MouthLife on Apple: the new 3D models and textures in the flat game
 
+> **Built since this plan:** the Apple app now bundles models (`native-apple/MouthLifeApp/AppleModels/`), and work is on `master`, not an `apple-models` branch.
+
 Plan written 2026-12-17 and agreed the same day with agy (Gemini 4 Neon, read-only review of this file
 against the code). It covers the native Apple app (`native-apple/`: iPhone, iPad, Mac). The watch and the
 widgets keep their flat drawings. Work happens on the `apple-models` branch.

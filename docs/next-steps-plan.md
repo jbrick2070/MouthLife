@@ -1,5 +1,7 @@
 # MouthLife: next steps plan (2026-11-21)
 
+> **Superseded (history).** Built long ago. The cities now have their own shapes, and `WorldCartridges.swift` is generated and tested, never written by hand (`AGENTS.md`, section 2.9).
+
 **Status: built, not committed** (on top of `master` at `6045db4`). Sprints 0 to 3 are built in
 both editions; sprint 4 is built except the word rewrites, which wait for the owner's marks on
 `docs/word-check.md`; sprint 5's reviews are done and their findings fixed ("After the build" at

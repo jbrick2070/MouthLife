@@ -1,5 +1,7 @@
 # MouthLife widgets: draft plan (for design review)
 
+> **Built since this plan:** the widgets are in `native-apple/MouthLifeWidgets/`. "No widgets yet" below describes the earlier state.
+
 Status on `master` at `071b3f6`: **MouthLife has no widgets yet.** No WidgetKit extension, no App
 Group, no entitlements file. This is the draft for what to build; it is meant to be reviewed
 before any code is written. Updated 2026-11-19 with the agy and Codex design reviews, the iPhone

@@ -1,5 +1,7 @@
 # MouthLife on iPhone Duo: plan (for the owner's review)
 
+> **Built since this plan:** Duo support is in the code (`DuoSplit.swift`, `DuoHingeMouth.swift`, `DuoHingeReader.swift`). "Nothing is built" below describes the earlier state.
+
 Status on `master` at `071b3f6`: **nothing Duo-specific is built.** This is a plan to review before
 any code is written. Scope: the iPhone Duo only (its 5.4" cover screen and its 7.6" folding inner
 screen). Android and web foldables are out of scope for now. Widgets for every iPhone, iPad, Apple
