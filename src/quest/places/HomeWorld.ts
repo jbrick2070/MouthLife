@@ -89,12 +89,11 @@ interface HomePropSet {
   readonly lamp: HomePropEntry;
   readonly plant: HomePropEntry;
   readonly shelf: HomePropEntry;
-  /** The deck's picture; null where pictures cannot be decoded, and then the deck stays away. */
-  readonly deck: THREE.Texture | null;
 }
 
 let homePropsLoading: Promise<HomePropSet | null> | null = null;
 let homePropsSet: HomePropSet | null = null;
+let homeDeckLoading: Promise<THREE.Texture | null> | null = null;
 const homePropTextures: THREE.Texture[] = [];
 
 async function settleBatch<T extends readonly unknown[] | []>(
@@ -104,8 +103,30 @@ async function settleBatch<T extends readonly unknown[] | []>(
   return Promise.all(jobs);
 }
 
+/**
+ * The deck's picture, by itself: the furniture stands without it. Null where pictures cannot be decoded or it did
+ * not load, and then the deck stays away; a failed one is asked for again next time.
+ */
+function loadHomeDeckOnce(maxAniso: number): Promise<THREE.Texture | null> {
+  homeDeckLoading ??= (async () => {
+    try {
+      const res = await fetch(vrHomeDeckTexUrl);
+      if (!res.ok) throw new Error(`HTTP ${res.status} for ${vrHomeDeckTexUrl}`);
+      const picture = await pictureTexture(res, maxAniso);
+      if (picture) homePropTextures.push(picture);
+      return picture;
+    } catch (err) {
+      console.warn('home: the deck did not load; the furniture stands without it', err);
+      homeDeckLoading = null;
+      return null;
+    }
+  })();
+  return homeDeckLoading;
+}
+
 /** Home's furniture, its pictures and the deck's, the prize and the markers' models: fetched once and kept. */
 export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
+  void loadHomeDeckOnce(maxAniso);
   if (homePropsLoading) return homePropsLoading;
   void loadPrizeTooth();
   loadHomeMarkerModels(maxAniso);
@@ -117,20 +138,14 @@ export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null>
         return entry;
       });
     try {
-      const [bench, lamp, plant, shelf, deck] = await settleBatch([
+      const [bench, lamp, plant, shelf] = await settleBatch([
         fetchOne(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
         fetchOne(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
         fetchOne(vrHomePlantUrl, vrHomePlantTexUrl, maxAniso),
         fetchOne(vrTrophyShelfUrl, vrTrophyShelfTexUrl, maxAniso),
-        fetch(vrHomeDeckTexUrl).then(async (res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status} for ${vrHomeDeckTexUrl}`);
-          const picture = await pictureTexture(res, maxAniso);
-          if (picture) got.push(picture);
-          return picture;
-        }),
       ]);
       homePropTextures.push(...got);
-      homePropsSet = { bench, lamp, plant, shelf, deck };
+      homePropsSet = { bench, lamp, plant, shelf };
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
       for (const t of got) t.dispose();
@@ -565,45 +580,48 @@ export class HomeWorld {
       if (!set || gen !== this.gen || !this.active || !this.scene) return;
       this.attachRoomProps(set);
     });
+    void loadHomeDeckOnce(aniso).then((picture) => {
+      if (!picture || gen !== this.gen || !this.active || !this.scene) return;
+      this.showProp('quest-home-deck', buildHomeDeckGeometry(), this.litPaint(deckMatcap(), picture));
+    });
     return true;
+  }
+
+  private showProp(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, at?: DeckPlacement): void {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    if (at) {
+      mesh.position.set(...at.pos);
+      mesh.rotation.y = at.yaw;
+      mesh.scale.setScalar(at.scale);
+    }
+    this.roomGroup.add(mesh);
+    this.ownedGeos.push(geo);
+    this.ownedMats.push(mat);
+  }
+
+  /** The furniture's own paint with another light on it, so its program draws these too. */
+  private litPaint(light: THREE.DataTexture, map: THREE.Texture): THREE.MeshMatcapMaterial {
+    const mat = makeOwnedMatcap(this.deps.paint, 'satin', 0xffffff, { vertexColors: true, map });
+    mat.matcap = light;
+    this.ownedTexs.push(light);
+    return mat;
   }
 
   private attachRoomProps(set: HomePropSet): void {
     if (this.propsAttached) return;
-    const { paint } = this.deps;
-    const show = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, at?: DeckPlacement): THREE.Mesh => {
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = name;
-      if (at) {
-        mesh.position.set(...at.pos);
-        mesh.rotation.y = at.yaw;
-        mesh.scale.setScalar(at.scale);
-      }
-      this.roomGroup.add(mesh);
-      this.ownedGeos.push(geo);
-      this.ownedMats.push(mat);
-      return mesh;
-    };
-    /** The furniture's own paint with another light on it, so its program draws these too. */
-    const lit = (light: THREE.DataTexture, map: THREE.Texture): THREE.MeshMatcapMaterial => {
-      const mat = makeOwnedMatcap(paint, 'satin', 0xffffff, { vertexColors: true, map });
-      mat.matcap = light;
-      this.ownedTexs.push(light);
-      return mat;
-    };
     const lamp = buildPropGeo(set.lamp.mesh);
     const ball = takeLampBall(lamp);
     const models = { vr_home_bench: set.bench, vr_home_lamp: set.lamp, vr_home_plant: set.plant, vr_trophy_shelf: set.shelf } as const;
     for (const name of Object.keys(HOME_FURNITURE) as Array<keyof typeof HOME_FURNITURE>) {
       const { mesh, color } = models[name];
-      const mat = makeOwnedMatcap(paint, 'satin', 0xffffff, { vertexColors: true, ...(color ? { map: color } : {}) });
-      show(`quest-home-prop-${name}`, name === 'vr_home_lamp' ? lamp : buildPropGeo(mesh), mat, HOME_FURNITURE[name]);
+      const mat = makeOwnedMatcap(this.deps.paint, 'satin', 0xffffff, { vertexColors: true, ...(color ? { map: color } : {}) });
+      this.showProp(`quest-home-prop-${name}`, name === 'vr_home_lamp' ? lamp : buildPropGeo(mesh), mat, HOME_FURNITURE[name]);
     }
-    show('quest-home-lamp-ball', ball, lit(lampMatcap(), WHITE_MAP), HOME_FURNITURE.vr_home_lamp);
-    if (set.deck) show('quest-home-deck', buildHomeDeckGeometry(), lit(deckMatcap(), set.deck));
+    this.showProp('quest-home-lamp-ball', ball, this.litPaint(lampMatcap(), WHITE_MAP), HOME_FURNITURE.vr_home_lamp);
     const lights = deckLights();
     this.ownedTexs.push(lights.texture);
-    show('quest-home-deck-lights', lights.geometry, lightMaterial(lights.texture));
+    this.showProp('quest-home-deck-lights', lights.geometry, lightMaterial(lights.texture));
     this.propsAttached = true;
   }
 
@@ -1207,5 +1225,6 @@ export function disposeHomePropTextures(): void {
   homePropTextures.length = 0;
   homePropsSet = null;
   homePropsLoading = null;
+  homeDeckLoading = null;
   disposeHomeMarkerModels();
 }

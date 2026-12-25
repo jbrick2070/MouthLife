@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import * as THREE from 'three';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BRUSH_COLLAR } from '../src/quest/cockpit/brushHead';
 import { CabShell } from '../src/quest/cockpit/CabShell';
 import { MATCAP_PX, matcapPixels } from '../src/quest/cockpit/cabMaterials';
@@ -254,5 +254,62 @@ describe('the head’s paint', () => {
     watch('boom', shell.boom.geometry);
     shell.dispose();
     expect(Object.fromEntries(gone)).toEqual({ light: 1, paint: 1, shape: 1, boom: 1 });
+  });
+});
+
+describe('loading the cab models', () => {
+  const VR = join(__dirname, '../src/quest/assets/vr');
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    vi.resetModules();
+    vi.restoreAllMocks();
+  });
+
+  /** The loader with every file there at once but the ones named `late`, which wait for `answer`. */
+  async function rig(late: string) {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const closed: string[] = [];
+    let answer = (): void => undefined;
+    const held = new Promise<void>((r) => (answer = r));
+    vi.stubGlobal('fetch', async (url: string) => {
+      const name = url.split('/').pop()!.split('?')[0];
+      if (name.startsWith(late)) await held;
+      return { ok: true, blob: async () => ({ name }), arrayBuffer: async () => new Uint8Array(readFileSync(join(VR, name))).buffer };
+    });
+    vi.stubGlobal('createImageBitmap', async (b: { name: string }) => ({ close: () => closed.push(b.name) }));
+    vi.resetModules();
+    const cab = await import('../src/quest/cockpit/vrCabModels');
+    return { cab, closed, answer };
+  }
+
+  it('a brush head that is late costs only itself, and its picture is freed when it comes', async () => {
+    const { cab, closed, answer } = await rig('vr_cab_brush_head');
+    const got = cab.loadVrCabModels();
+    await vi.advanceTimersByTimeAsync(5100);
+    const set = await got;
+    expect(set?.glove).toBeTruthy();
+    expect(set?.boom).toBeTruthy();
+    expect(set?.gloveTexture).toBeTruthy();
+    expect(set?.brushHead).toBeNull();
+    expect(cab.vrCabModelsSettled()).toBe(true);
+    expect(closed).toEqual([]);
+    answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(closed).toEqual(['vr_cab_brush_head.webp']);
+    expect(cab.vrCabModelsNow()).toBe(set);
+  });
+
+  it('a late glove leaves the built-in cab after five seconds, with every picture freed', async () => {
+    const { cab, closed, answer } = await rig('vr_cab_glove.mlp');
+    const got = cab.loadVrCabModels();
+    await vi.advanceTimersByTimeAsync(4900);
+    expect(cab.vrCabModelsSettled()).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await got).toBeNull();
+    answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(closed.sort()).toEqual(['boom', 'brush_head', 'glove', 'lever', 'stick'].map((n) => `vr_cab_${n}.webp`));
   });
 });

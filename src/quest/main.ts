@@ -173,8 +173,8 @@ import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWor
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
-import { placeSkyPicture, placeSkySettled, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
-import { homeSkyForCard, skyOnOpening } from './places/skyVeil';
+import { placeSkyPicture, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
+import { CitySkyVeil, HomeSky, skyOnOpening } from './places/skyVeil';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -252,7 +252,7 @@ import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, PROP_MAP_ANISOTROPY, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
-import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
+import { AwayDeadline, PictureWait, PrewarmAssets } from './stage/prewarmSteps';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { applyTuneSearch, setTuning, TUNING, tuningSnapshot, type TuningValues } from './tuning';
@@ -1615,10 +1615,11 @@ const prewarmRun = {
 };
 const prewarmDeadline = new AwayDeadline(PREWARM_DEADLINE_MS);
 const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
+const prewarmPictures = new PictureWait();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'placeSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'pictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -2068,7 +2069,7 @@ const overlay = new OverlayController({
   },
   onStateChange: () => {
     syncPause();
-    syncHomeSky();
+    homeSky.sync();
     panelClock = PANEL_REFRESH_SEC;
   },
 });
@@ -2235,11 +2236,17 @@ function firstPlace(): SkyPlace | null {
 const uploadPlaceSky = (picture: THREE.CubeTexture): void => {
   if (!state.contextLost) renderer.initTexture(picture);
 };
-/** Home's sky is fetched and uploaded behind the cards that lead there; closing the card lets it go. */
-function syncHomeSky(): void {
-  if (!enteredVrOnce || homeWorld.isActive || prologueWorld.isActive) return;
-  homeSkyForCard(overlay.mode, renderer.xr.isPresenting, uploadPlaceSky);
-}
+/** An erase in another tab forgets the first session in the middle of one; `starting` is a session that has not opened its place yet. */
+const homeSky = new HomeSky({
+  card: () => overlay.mode,
+  presenting: () => renderer.xr.isPresenting,
+  inCity: () => (enteredVrOnce || (renderer.xr.isPresenting && !state.starting)) && !homeWorld.isActive && !prologueWorld.isActive,
+  upload: uploadPlaceSky,
+});
+const citySkyPictures = () => [cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value];
+const citySky = new CitySkyVeil(cabSky.painted, citySkyPictures, recenterFade, uploadPlaceSky);
+/** True while nobody can see the city: the page's preview, another place, or a fully closed fade. */
+const cityOutOfView = (): boolean => !renderer.xr.isPresenting || placeSession.holder !== null || recenterFade.level >= 1 || cityTransition.level >= 1;
 function openPrologue(): boolean {
   clearPendingWinBreath();
   if (finaleSession.stage !== 'idle') finaleSession.exit();
@@ -2258,10 +2265,12 @@ function openPrologue(): boolean {
 }
 function openHome(unfinished = hasUnfinishedRun()): boolean {
   clearPendingWinBreath();
-  if (finaleSession.stage !== 'idle') finaleSession.exit();
-  if (prologueWorld.isActive) prologueWorld.exit();
-  tableHandBar.setVisible(false);
-  const ok = homeWorld.begin({ hasUnfinishedRun: unfinished });
+  const ok = homeSky.whileOpening(() => {
+    if (finaleSession.stage !== 'idle') finaleSession.exit();
+    if (prologueWorld.isActive) prologueWorld.exit();
+    tableHandBar.setVisible(false);
+    return homeWorld.begin({ hasUnfinishedRun: unfinished });
+  });
   if (ok) {
     life.onTableSteeringAvailability(true);
     homeNeedsRecenter = renderer.xr.isPresenting;
@@ -3083,6 +3092,7 @@ function onSessionEnd(ended?: XRSession): void {
   const abortedTransition = cityTransition.isActive;
   cityTransition.reset();
   overlay.onSessionEnd(abortedTransition);
+  homeSky.sync();
   cab.calibRaw = { ...PREVIEW_CALIB };
   cab.calib = seatCalibration(cab.calibRaw, comfortPrefs.seatHeightM);
   cab.needsCalib = false;
@@ -3235,6 +3245,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   gazeFlightCommit = null;
   gazeFlightSkipLeftSec = 0;
   overlay.reset();
+  homeSky.sync();
   pointerRays.hide();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
@@ -3389,6 +3400,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   placePreviewCamera();
   cityPicker.value = choice.id;
   startPrewarm();
+  citySky.open(renderer.xr.isPresenting && state.mode !== 'immersive-ar');
 }
 
 /**
@@ -3427,9 +3439,14 @@ function startPrewarm(fresh = true): void {
       });
     }
     void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
-    // The first session's own sky, so its first second is not the plain one.
-    const place = enteredVrOnce ? null : firstPlace();
-    if (place) void readyPlaceSky(place);
+    // The first session's own sky, so its first second is not the plain one. Not once a session runs: an erase in
+    // another tab makes the next session a first one again, and the place that is open now has asked for its own.
+    const place = enteredVrOnce || presenting ? null : firstPlace();
+    prewarmPictures.start([
+      cabSky.painted.show(cabSky.painted.id),
+      ...(place ? [readyPlaceSky(place)] : []),
+      ...[surgeStrip, sparkPicture].filter((p) => !p.settled).map((p) => p.load()),
+    ]);
   }
   prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
@@ -3499,35 +3516,20 @@ function startPrewarm(fresh = true): void {
     }
     publishPlaqueFilm();
   }
-  if (!cabSky.painted.settled) {
-    // The city's painted sky is up before the city is first shown.
+  if (!prewarmPictures.over) {
+    // The city's painted sky is up before the city is first shown. The Surge wave's picture and the sparks' are
+    // uploaded with the rest, so the first Surge does not stop to load them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void cabSky.painted.show(cabSky.painted.id).then(() => {
+    prewarmPictures.wait(() => {
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
-        testMarkPrewarmStage(gen, 'paintedSky', performance.now() - stageT0);
+        testMarkPrewarmStage(gen, 'pictures', performance.now() - stageT0);
         startPrewarm(false);
       }
     });
     return;
   }
-  cabSky.painted.finish();
-  if (!enteredVrOnce && !placeSkySettled()) {
-    const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void readyPlaceSky(firstPlace() ?? 'home').then(() => {
-      testMarkPrewarmStage(gen, 'placeSky', performance.now() - stageT0);
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') startPrewarm(false);
-    });
-    return;
-  }
-  if (!surgeStrip.settled || !sparkPicture.settled) {
-    // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
-    const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void Promise.all([surgeStrip.load(), sparkPicture.load()]).then(() => {
-      testMarkPrewarmStage(gen, 'effectPictures', performance.now() - stageT0);
-      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
-    });
-    return;
-  }
+  // In view it comes up softly, by the frame loop.
+  if (cityOutOfView()) cabSky.painted.finish();
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3643,7 +3645,7 @@ function startPrewarm(fresh = true): void {
       GATE_MAP.value,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
-      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value, placeSkyPicture()].filter((x) => x !== null),
+      ...[...citySkyPictures(), placeSkyPicture()].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
       stage.surgeWave.matcap,
@@ -5320,6 +5322,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
       if (inCab) cabSky.update(renderNowSec, reducedMotion);
+      // The table has no sky, but its street takes its colours from it.
+      else cabSky.painted.update(renderNowSec);
       // G1.5 + G4.2: the stick and the lever follow the input on real frame time; lever rattles with scrub bite.
       let scrubForStage = city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null;
       let biteForStage = simHeld ? 0 : scrubFeel.bite;
@@ -5363,8 +5367,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       cockpitSound.setHumAllowed(humLive);
       cockpitSound.setSpeed(humLive ? cab.lastSpeedMps : 0);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
-      // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
-      const recenterLevel = recenterFade.frame(frameDt, calibReady);
+      // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once, and the city's sky is up.
+      citySky.step(rawDt);
+      const recenterLevel = recenterFade.frame(frameDt, calibReady && !citySky.awaitsSky);
       const fade = Math.max(viewSwitch.level, recenterLevel, cityTransition.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
       if (TEST_HOOKS) {

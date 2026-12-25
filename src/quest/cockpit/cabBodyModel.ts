@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import bodyUrl from '../assets/vr/vr_cab_body.mlp?url';
 import bodyPictureUrl from '../assets/vr/vr_cab_body.webp?url';
+import { inTime } from '../stage/inTime';
 import type { PropMesh } from '../stage/propAssets';
 import type { MatcapKind } from './cabMaterials';
 import type { PiecesByKind } from './cabParts';
@@ -95,17 +96,12 @@ export function cabBodyModelSettled(): boolean {
 /** Loads the cockpit and its picture once a page run. A slow or broken load leaves the built-in cab, and never holds the prewarm. */
 export function loadCabBodyModel(anisotropy = 8): Promise<CabBodyModel | null> {
   loading ??= (async () => {
-    const both = Promise.all([fetchMlp(bodyUrl, 'vr_cab_body'), fetchTexture(bodyPictureUrl, anisotropy)]);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), LOAD_TIMEOUT_MS);
-    });
-    const res = await Promise.race([both, late]);
-    clearTimeout(timer);
+    // A picture that comes without its model, or too late, is let go.
+    const free = ([, picture]: readonly [unknown, THREE.Texture | null]) => picture?.dispose();
+    const res = await inTime(Promise.all([fetchMlp(bodyUrl, 'vr_cab_body'), fetchTexture(bodyPictureUrl, anisotropy)]), LOAD_TIMEOUT_MS, free);
     if (res?.[0] && res[1]) loaded = { mesh: res[0], texture: res[1] };
     else {
-      // A picture that comes without its model, or too late, is let go.
-      void both.then(([, picture]) => picture?.dispose());
+      if (res) free(res);
       console.warn('[quest] the cockpit model did not load; drawing the built-in cab');
     }
     settled = true;

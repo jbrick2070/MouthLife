@@ -13,6 +13,7 @@ import { pickSpringTint } from '../../engine/render/landmarkContrast';
 import type { WorldCartridge } from '../../engine/types';
 import { CAB_NEAR_FADE_M } from './closeUp';
 import { fetchImage, fetchMlp, loadVrEntityModels, makeEntityMaterial, makeInst, NEAR_SINK, nearLeft, nearWidth, type EntityModelFrame, type VrEntityAssetPair } from './germLook';
+import { inTime } from './inTime';
 import { contactShadowMaterial, SHADOW } from './streetProps';
 
 export const SPRING_CAP = 8;
@@ -40,6 +41,8 @@ export interface VrSpringSet {
   readonly water: VrEntityAssetPair;
 }
 
+/** The springs' four small files come after the germ models, so this limit is short: the warm-up waits for it (ms). */
+const LOAD_TIMEOUT_MS = 3000;
 let loading: Promise<VrSpringSet | null> | null = null;
 let loaded: VrSpringSet | null = null;
 let settled = false;
@@ -54,18 +57,22 @@ export function vrSpringNow(): VrSpringSet | null {
   return loaded;
 }
 
-/** Loads the entity models, then the springs; never rejects. The pictures join the entity models' list for the upload. */
+/**
+ * Loads the entity models, then the springs; never rejects. The pictures join the entity models' list for the upload.
+ * Springs that come too late are not freed: the next city has them.
+ */
 export function loadVrSpring(maxAnisotropy = 1): Promise<VrSpringSet | null> {
   loading ??= (async () => {
     try {
       if (await loadVrEntityModels(maxAnisotropy)) {
-        const [basin, water, color, normal] = await Promise.all([
+        const files = Promise.all([
           fetchMlp(basinUrl),
           fetchMlp(waterUrl),
           fetchImage(colourUrl, true, maxAnisotropy),
           fetchImage(normalUrl, false, maxAnisotropy),
-        ]);
-        loaded = { basin: { mesh: basin, color, normal }, water: { mesh: water, color, normal } };
+        ]).then(([basin, water, color, normal]): VrSpringSet => ({ basin: { mesh: basin, color, normal }, water: { mesh: water, color, normal } }));
+        loaded = await inTime(files, LOAD_TIMEOUT_MS, (late) => (loaded = late));
+        if (!loaded) console.warn('the spring models are late; the rings stay for now');
       }
     } catch (err) {
       console.warn('the spring models did not load; the rings stay', err);

@@ -145,6 +145,32 @@ describe('the springs on the stage', () => {
     return { stage, mounted, ring, frame, water, spring: vrSpringNow(), key: ENTITY_MODEL_PROGRAM_KEY };
   }
 
+  it('that stall hold the germs, the city and the cab back for three seconds at most, and are there for the next city', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.useFakeTimers();
+    let answer = (): void => undefined;
+    const held = new Promise<void>((r) => (answer = r));
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('vr_spring_water')) await held;
+      return new Response(fs.readFileSync(path.join(ROOT, url.split('?')[0])));
+    });
+    try {
+      const { loadVrSpring, vrSpringNow, vrSpringSettled } = await import('../src/quest/stage/springLook');
+      const { vrEntityModelsNow } = await import('../src/quest/stage/germLook');
+      void loadVrSpring(1);
+      await vi.waitFor(() => expect(vrEntityModelsNow()).not.toBeNull());
+      await vi.advanceTimersByTimeAsync(2800);
+      expect(vrSpringSettled()).toBe(false);
+      await vi.advanceTimersByTimeAsync(400);
+      expect(vrSpringSettled()).toBe(true);
+      expect(vrSpringNow()).toBeNull();
+      answer();
+      await vi.waitFor(() => expect(vrSpringNow()).not.toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('take the rings’ place in the cab, one basin at each spring, on the entity models’ one program', async () => {
     const { stage, mounted, ring, frame, key } = await city();
     frame(1);
