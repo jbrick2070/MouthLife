@@ -60,9 +60,10 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ],
   // Ivory crowns, as on Home: blue shade and haze made them grey metal. Only sculpted crowns carry a tooth number.
   // The tint keeps the brightness (dark crowns are lifted by at most 22 %) and less of the blue haze lands on them.
+  // A crown under a strong colour (acid, the gold seal, a wave) keeps it: those tell the player something.
   [
     'vec3 shaded = baseColor * ao * sunLit;\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, mouth ? 0.55 : 0.0);',
-    'vec3 shaded = baseColor * ao * sunLit;\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
+    'vec3 shaded = baseColor * ao * sunLit;\n    float strongest = max(baseColor.r, max(baseColor.g, baseColor.b));\n    float tinted = smoothstep(0.30, 0.50, (strongest - min(baseColor.r, min(baseColor.g, baseColor.b))) / max(strongest, 0.001));\n    if (uBChannelMode == 2) tinted = max(tinted, smoothstep(0.34, 0.40, bVal));\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask) * (1.0 - tinted);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
   ],
   // The same for the fine shimmer lines. Its glitter dots go: they smeared into white scratches down steep walls.
   [
@@ -77,6 +78,13 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   [
     'float cleanSheen = uGlobalSmoothnessOverride < 0.0 ? pow(max(dot(N, H1), 0.0), 10.0) * 0.26 : 0.0;',
     'float cleanSheen = pow(max(dot(N, H1), 0.0), 10.0) * 0.12;',
+  ],
+  // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases. Four
+  // reads around a slowly wandering point make a soft, wavy, liquid edge. Only the drawing: which cells hurt is the
+  // game's, and unchanged.
+  [
+    'float bVal = surf.b;',
+    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail > 0 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vec2(valueNoise(vWorldPos.xz * 1.3), valueNoise(vWorldPos.xz * 1.3 + 17.0)) - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }',
   ],
 ];
 
