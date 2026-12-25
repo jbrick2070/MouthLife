@@ -125,6 +125,18 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     expect(side + facing).toBeLessThan(1.1);
   });
 
+  it("takes no seal or acid from the last city's grid, which the mouth stands over", () => {
+    const shader = new EnamelBiophysicsMaterial().material.fragmentShader;
+    const mouth = shader.indexOf('if (uGlobalSmoothnessOverride >= 0.0) {');
+    const block = shader.slice(mouth, shader.indexOf('float organicPatch', mouth));
+    expect(shader.indexOf('float bVal = surf.b;')).toBeLessThan(mouth);
+    expect(block).toMatch(/fluorideSeal = uGlobalFluorideGlow;\s+bVal = 0\.0;/);
+    // Nothing else of the grid is read for the mouth: the plaque is replaced, and the slope's reads are the stage's.
+    const after = shader.slice(mouth).replace(/\/\/.*$/gm, '');
+    expect(after).not.toMatch(/\bsurf\b/);
+    expect(after).toMatch(/if \(uGlobalSmoothnessOverride < 0\.0 && uDetail > 0\) \{\s+vec2 tap/);
+  });
+
   it('tracks the brushing crown and the coached wall on each side of every floss gap', () => {
     const rig = new PacerPropRig();
     rig.setHighDetail(false);
