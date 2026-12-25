@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Packs Home's prize tooth from the model we own, with its colours and soft shade worked out per vertex:
+// Packs Home's prize tooth, the lower first molar with five cusps that scripts/quest/prize_tooth.py cuts from its
+// original, with its colours and soft shade worked out per vertex:
 //
 //   node scripts/quest/packHomeTooth.mjs
 //
-// The model's own picture is plain white on black, so it is left out. Instead each vertex gets a colour by
-// height (pearl crown, warm neck, ivory roots) times how much sky it sees, found by casting rays at the tooth itself.
+// It has no picture: each vertex gets a colour by height (pearl crown, warm neck, ivory roots) times how much sky
+// it sees, found by casting rays at the tooth itself.
 
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -12,13 +13,13 @@ import { join, resolve } from 'node:path';
 import { convert, parseGlb, readAccessor } from './convertProps.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
-const SOURCE = join(root, 'assets-src/vr/models/tooth_hero.glb');
+const SOURCE = join(root, 'assets-src/vr/models/tooth_prize.glb');
 const OUT = join(root, 'src/quest/assets/vr/vr_home_tooth.mlp');
 const RAYS = 160;
 /** Shade from farther than this (the tooth is 1 tall) does not count. */
 const REACH = 0.7;
 
-const glb = parseGlb(readFileSync(SOURCE), 'tooth_hero');
+const glb = parseGlb(readFileSync(SOURCE), 'tooth_prize');
 const prim = glb.json.meshes[0].primitives[0];
 const P = readAccessor(glb, prim.attributes.POSITION);
 const N = readAccessor(glb, prim.attributes.NORMAL);
