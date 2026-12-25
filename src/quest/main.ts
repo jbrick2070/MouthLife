@@ -239,6 +239,7 @@ import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
 import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
+import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
 import { FrameTimer, FrameTimerPageView, FrameTimerStrip, isTimerQueryEnabled, type SceneTimingStats } from './frameTimer';
 import { FUTURE_CITY, FUTURE_CITY_ROUTE } from './testCity';
 import { applyTuneSearch, setTuning, TUNING, tuningSnapshot, type TuningValues } from './tuning';
@@ -1583,10 +1584,12 @@ const prewarmRun = {
   gen: 0,
   state: 'idle' as 'idle' | 'running' | PrewarmResult | 'failed',
   presenting: false,
-  deadlineAtMs: 0,
-  timer: null as ReturnType<typeof setTimeout> | null,
 };
+const prewarmDeadline = new AwayDeadline(PREWARM_DEADLINE_MS);
+const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
+/** The city Home's Continue has already warmed up a second time. */
+let prewarmRetriedCity: MountedCity | null = null;
 type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
@@ -1601,16 +1604,11 @@ function testMarkPrewarmStage(gen: number, stageName: PrewarmStageName, elapsedM
   if (!TEST_HOOKS || gen !== prewarmRun.gen) return;
   testPrewarmTimings.stages[stageName] = elapsedMs;
 }
-function clearPrewarmTimer(): void {
-  if (prewarmRun.timer !== null) {
-    clearTimeout(prewarmRun.timer);
-    prewarmRun.timer = null;
-  }
-}
 function setWarmState(gen: number, next: typeof prewarmRun.state): void {
   if (gen !== prewarmRun.gen) return;
-  if (next !== 'running') clearPrewarmTimer();
+  if (next !== 'running') prewarmDeadline.cancel();
   if (next === 'failed') prewarmFailedCity = stage.city;
+  else if (next === 'done') prewarmFailedCity = null;
   if (TEST_HOOKS && next !== 'running' && testPrewarmTimings.result === 'running') {
     testPrewarmTimings.doneMs = performance.now();
     testPrewarmTimings.result = next;
@@ -1620,6 +1618,7 @@ function setWarmState(gen: number, next: typeof prewarmRun.state): void {
 }
 
 function syncPause(): void {
+  prewarmDeadline.setAway(life.isAway);
   // An ending is watched, not played: it runs on while the controllers are down.
   const systemPaused = (finaleSession.stage === 'idle' ? life.isPaused : life.isAway) || state.contextLost;
   const settingsPaused = overlay.isSettingsPaused;
@@ -2148,7 +2147,12 @@ const homeWorld = new HomeWorld({
     intentionallyStartedCity = true;
     homeWorld.exit();
     applyRig();
-    if (prewarmFailedCity !== stage.city && (prewarmRun.state !== 'done' || !prewarmRun.presenting)) startPrewarm();
+    // A warm-up that failed, timed out or went on without a file is tried once more, not on every Continue.
+    const short = prewarmFailedCity === stage.city || prewarmAssets.anyFallback;
+    if (short ? prewarmRetriedCity !== stage.city : prewarmRun.state !== 'done' || !prewarmRun.presenting) {
+      if (short) prewarmRetriedCity = stage.city;
+      startPrewarm();
+    }
     syncPause();
     panelClock = PANEL_REFRESH_SEC;
   },
@@ -2700,7 +2704,7 @@ renderer.xr.addEventListener('sessionend', () => syncVictoryBar());
 // The browser can take the GPU away (memory pressure, a driver reset). three.js stops drawing and
 // rebuilds on restore; the page says what is happening and the loop carries on afterwards.
 canvas.addEventListener('webglcontextlost', () => {
-  clearPrewarmTimer();
+  prewarmDeadline.cancel();
   if (state.contextLost) return;
   state.statusBeforeLoss = state.lastStatusEnglish;
   statusLine.textContent = vrT(GRAPHICS_PAUSED);
@@ -3339,8 +3343,8 @@ function startPrewarm(fresh = true): void {
   const gen = ++prewarmRun.gen;
   const presenting = renderer.xr.isPresenting;
   prewarmRun.presenting = presenting;
-  if (fresh || prewarmRun.deadlineAtMs <= 0) {
-    prewarmRun.deadlineAtMs = performance.now() + PREWARM_DEADLINE_MS;
+  if (fresh) {
+    prewarmAssets.retry();
     if (TEST_HOOKS) {
       testWarmActive = false;
       testWarmStartMs = null;
@@ -3362,14 +3366,11 @@ function startPrewarm(fresh = true): void {
       });
     }
   }
-  const remainingMs = Math.max(1, prewarmRun.deadlineAtMs - performance.now());
-  clearPrewarmTimer();
-  prewarmRun.timer = setTimeout(() => {
+  prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
     const expiredGen = ++prewarmRun.gen;
-    prewarmRun.deadlineAtMs = 0;
     setWarmState(expiredGen, 'failed');
-  }, remainingMs);
+  });
   setWarmState(gen, 'running');
   // G3.2: the street props are part of what is compiled, so the prop files are decoded first (once for
   // the page); a city mounted before they were gets its props now. A newer prewarm or another city
@@ -3378,18 +3379,13 @@ function startPrewarm(fresh = true): void {
   if (!city.museumMode && !city.mouth) {
     const kit = mouthKitNow();
     if (kit) stage.attachMouth(kit);
-    else {
+    else if (!prewarmAssets.isFallback('mouth')) {
       const stageT0 = TEST_HOOKS ? performance.now() : 0;
-      loadMouthKit().then(
-        () => {
-          testMarkPrewarmStage(gen, 'mouth', performance.now() - stageT0);
-          if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
-        },
-        (err) => {
-          setWarmState(gen, 'failed');
-          report(err);
-        },
-      );
+      // A file that fails leaves the drawn wall teeth; the rest of the warm-up still runs.
+      prewarmAssets.wait('mouth', loadMouthKit(), () => {
+        testMarkPrewarmStage(gen, 'mouth', performance.now() - stageT0);
+        if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
+      }, report);
       return;
     }
   }
@@ -3411,20 +3407,14 @@ function startPrewarm(fresh = true): void {
       return;
     }
     if (assets) stage.attachProps(assets);
-    else {
+    else if (!prewarmAssets.isFallback('props')) {
       const stageT0 = TEST_HOOKS ? performance.now() : 0;
-      loadPropAssets().then(
-        (loaded) => {
-          if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost || !loaded) return;
-          testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
-          // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
-          startPrewarm(false);
-        },
-        (err) => {
-          setWarmState(gen, 'failed');
-          report(err);
-        },
-      );
+      prewarmAssets.wait('props', loadPropAssets(), () => {
+        if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
+        testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
+        // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
+        startPrewarm(false);
+      }, report);
       return;
     }
   }
