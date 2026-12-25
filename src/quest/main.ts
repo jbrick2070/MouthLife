@@ -174,7 +174,7 @@ import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
 import { placeSkyPicture, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
-import { HomeSky, skyOnOpening } from './places/skyVeil';
+import { CitySkyVeil, HomeSky, skyOnOpening } from './places/skyVeil';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -2243,6 +2243,10 @@ const homeSky = new HomeSky({
   inCity: () => (enteredVrOnce || (renderer.xr.isPresenting && !state.starting)) && !homeWorld.isActive && !prologueWorld.isActive,
   upload: uploadPlaceSky,
 });
+const citySkyPictures = () => [cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value];
+const citySky = new CitySkyVeil(cabSky.painted, citySkyPictures, recenterFade, uploadPlaceSky);
+/** True while nobody can see the city: the page's preview, another place, or a fully closed fade. */
+const cityOutOfView = (): boolean => !renderer.xr.isPresenting || placeSession.holder !== null || recenterFade.level >= 1 || cityTransition.level >= 1;
 function openPrologue(): boolean {
   clearPendingWinBreath();
   if (finaleSession.stage !== 'idle') finaleSession.exit();
@@ -3396,6 +3400,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   placePreviewCamera();
   cityPicker.value = choice.id;
   startPrewarm();
+  citySky.open(renderer.xr.isPresenting && state.mode !== 'immersive-ar');
 }
 
 /**
@@ -3523,7 +3528,8 @@ function startPrewarm(fresh = true): void {
     });
     return;
   }
-  cabSky.painted.finish();
+  // In view it comes up softly, by the frame loop.
+  if (cityOutOfView()) cabSky.painted.finish();
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3639,7 +3645,7 @@ function startPrewarm(fresh = true): void {
       GATE_MAP.value,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
-      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value, placeSkyPicture()].filter((x) => x !== null),
+      ...[...citySkyPictures(), placeSkyPicture()].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
       stage.surgeWave.matcap,
@@ -5316,6 +5322,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       // The cab's sky hangs in city bearings (turned against the cab's yaw), on the render clock.
       if (inCab && cab.pose) cabSky.setYaw(cab.pose.yaw);
       if (inCab) cabSky.update(renderNowSec, reducedMotion);
+      // The table has no sky, but its street takes its colours from it.
+      else cabSky.painted.update(renderNowSec);
       // G1.5 + G4.2: the stick and the lever follow the input on real frame time; lever rattles with scrub bite.
       let scrubForStage = city.session.isRunning() && !simHeld && input.scrubHeld && city.session.probeZip === null;
       let biteForStage = simHeld ? 0 : scrubFeel.bite;
@@ -5359,8 +5367,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       cockpitSound.setHumAllowed(humLive);
       cockpitSound.setSpeed(humLive ? cab.lastSpeedMps : 0);
       // One fade over the view: the largest of the map switch, recenter comfort fade, city transition, blink and lean.
-      // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once.
-      const recenterLevel = recenterFade.frame(frameDt, calibReady);
+      // Hold recenterFade closed until the newly calibrated pose has been captured and drawn once, and the city's sky is up.
+      citySky.step(rawDt);
+      const recenterLevel = recenterFade.frame(frameDt, calibReady && !citySky.awaitsSky);
       const fade = Math.max(viewSwitch.level, recenterLevel, cityTransition.level, inCab ? Math.max(cab.motion.level, leanFade(cab.lean)) : 0);
       shell.setOverlay(inCab ? cab.vignette : 0, fade);
       if (TEST_HOOKS) {

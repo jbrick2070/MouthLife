@@ -532,6 +532,8 @@ async function pickCity(page, id) {
   await openOptions(page);
   await page.selectOption('#quest-city', id);
   await closeOptions(page);
+  // In a headset the city opens in the dark until its painted sky is up (skyVeil.ts CitySkyVeil).
+  await page.waitForFunction(() => { const q = window.__MOUTHLIFE_QUEST__; return !q.presenting || q.recenterState.phase === 'idle'; }, null, { timeout: 5000 }).catch(() => undefined);
 }
 
 /** Board rectangle on screen: the projected bounds of the board's four corners at crown height. */
