@@ -184,8 +184,9 @@ export class SurgeWave {
     }
     g.setIndex(new THREE.BufferAttribute(index, 1));
     const solidFrom = (ROWS - 1 - (CREST - SOLID_ROW)) * COLS * 6;
-    g.addGroup(0, solidFrom, 0);
-    g.addGroup(solidFrom, index.length - solidFrom, 1);
+    // The body first: its lace is mixed over it, and hides nothing behind its holes.
+    g.addGroup(solidFrom, index.length - solidFrom, 0);
+    g.addGroup(0, solidFrom, 1);
     for (let i = 0; i < STRIDE; i++) {
       const t = (i / COLS) * 2 - 1;
       // More columns ahead, where the pilot looks.
@@ -199,12 +200,14 @@ export class SurgeWave {
       patchMatcap(m, { value: new THREE.Color(1, 1, 1) }, { value: 0 });
       return m;
     };
-    this.mesh = new THREE.Mesh(g, [water('quest-surge-edges'), water('quest-surge-body')]);
+    const lace = water('quest-surge-edges');
+    lace.depthWrite = false;
+    this.mesh = new THREE.Mesh(g, [water('quest-surge-body'), lace]);
     this.mesh.name = 'quest-surge-wave';
     this.mesh.visible = false;
     // Its vertices move every frame it lives, so its bounds would always be a frame old.
     this.mesh.frustumCulled = false;
-    // First of the solid things and first of the see-through ones, and it fills the depth buffer: nothing behind the water is drawn.
+    // First of the solid things and first of the see-through ones, and its body fills the depth buffer: nothing behind the water is drawn.
     this.mesh.renderOrder = -9;
   }
 
@@ -303,8 +306,8 @@ export class SurgeWave {
     this.wet = still ? opacity : smooth(0, 0.12, life) * (1 - smooth(0.8, 1 + SURGE_WAVE.tail, life));
     this.mesh.visible = opacity > 0.004 && radius >= SURGE_WAVE.start;
     if (!this.mesh.visible) return;
-    const [edges, body] = this.mesh.material;
-    edges.opacity = body.opacity = opacity;
+    const [body, lace] = this.mesh.material;
+    lace.opacity = body.opacity = opacity;
     // NoBlending and not NormalBlending: with that one Three would make a second program for a solid thing.
     body.transparent = opacity < 1;
     body.blending = body.transparent ? THREE.NormalBlending : THREE.NoBlending;

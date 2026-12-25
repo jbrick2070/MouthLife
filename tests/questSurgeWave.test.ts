@@ -158,23 +158,26 @@ describe('the Surge wave in the cab', () => {
   it('has a solid middle, drawn before the street and by the same program; its lacy edges and a fading wave are mixed in', async () => {
     await loadPicture();
     const s = poured();
-    const [edges, body] = s.mesh.material;
+    const [body, lace] = s.mesh.material;
     const { groups } = s.mesh.geometry;
     const index = s.mesh.geometry.getIndex()!;
+    // The body is drawn first and hides what lies behind it; the lace is mixed over it and hides nothing behind its holes.
+    const [solidPart, lacePart] = groups;
     expect(groups.map((g) => g.materialIndex)).toEqual([0, 1]);
-    expect(groups[0].start).toBe(0);
-    expect(groups[1].start).toBe(groups[0].count);
-    expect(groups[1].start + groups[1].count).toBe(index.count);
+    expect(lacePart.start).toBe(0);
+    expect(solidPart.start).toBe(lacePart.count);
+    expect(solidPart.start + solidPart.count).toBe(index.count);
     // The picture is lace below 31 % of the way up the back and in the lip above the crest (rows 0 to 8, 73 points each).
     const rows = (g: { start: number; count: number }) => new Set(Array.from({ length: g.count }, (_v, k) => Math.floor(index.getX(g.start + k) / 73)));
-    expect([...rows(groups[1])].sort()).toEqual([2, 3, 4, 5, 6, 7]);
-    expect([...rows(groups[0])].sort()).toEqual([0, 1, 2, 7, 8]);
+    expect([...rows(solidPart)].sort()).toEqual([2, 3, 4, 5, 6, 7]);
+    expect([...rows(lacePart)].sort()).toEqual([0, 1, 2, 7, 8]);
     let solid = 0;
     let mixed = 0;
     while (s.next(1.6)) {
       if (!s.mesh.visible) continue;
-      expect(edges.transparent).toBe(true);
-      expect(edges.opacity).toBe(body.opacity);
+      expect(lace.transparent).toBe(true);
+      expect(lace.opacity).toBe(body.opacity);
+      expect(lace.depthTest && !lace.depthWrite).toBe(true);
       if (body.opacity === 1) solid++;
       else mixed++;
       expect(body.transparent).toBe(body.opacity < 1);

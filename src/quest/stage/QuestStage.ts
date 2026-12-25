@@ -29,7 +29,7 @@ import { buildCartridgeStageGroup } from '../../engine/render/CartridgeMeshBuild
 import { NO_SUN_SHADOW } from '../../engine/render/SunShadowPass';
 import { EnamelBiophysicsMaterial } from '../../engine/render/EnamelBiophysicsMaterial';
 import { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
-import { DISCLOSE_DURATION_SEC, DISCLOSE_WAVE_RADIUS, RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
+import { DISCLOSE_DURATION_SEC, DISCLOSE_WAVE_RADIUS, PROBE_MOVE_SPEED, RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
 import { WorldSession } from '../../engine/sim/WorldSession';
 import type { MouthLifeSaveV2, WorldCartridge } from '../../engine/types';
 import type { Box3Like, Vec3 } from '../rig';
@@ -253,10 +253,10 @@ export class QuestStage {
   private foam: FoamSample[] = [];
   private foamCursor = 0;
   private foamEmitTimer = 0;
-  /** The cab's clumps of foam: until the next, how many so far, and where HYDRA-1 was last frame (its speed pushes them). */
+  /** The cab's clumps of foam: until the next, how many so far, and how fast HYDRA-1 pushes them. */
   private clumpTimer = 0;
   private clumps = 0;
-  private readonly lastProbe = { x: 0, z: 0 };
+  private readonly push = { x: 0, z: 0, vx: 0, vz: 0 };
   /** Water due off the Surge wave's lip (a part of a drop is kept for the next frame). */
   private sprayDue = 0;
   /** The enamel's street detail in the cab (a test toggle turns it off to compare pictures). */
@@ -453,6 +453,31 @@ export class QuestStage {
     if (kit) this.attachMouth(kit);
     this.setCabView(this.cabView, this.cullingOn || !this.cabView);
     return city;
+  }
+
+  /**
+   * How fast HYDRA-1 goes over the street, units a second. The game moves it in steps of its own, so one frame may
+   * hold no step and the next one two: evened out over a few frames. A jump (a new city, a zip's end) is no speed.
+   */
+  private stepPush(at: { readonly x: number; readonly z: number }, dt: number): void {
+    const p = this.push;
+    const dx = at.x - p.x;
+    const dz = at.z - p.z;
+    p.x = at.x;
+    p.z = at.z;
+    if (dt <= 0) return;
+    if (Math.hypot(dx, dz) > PROBE_MOVE_SPEED * 0.1) {
+      p.vx = p.vz = 0;
+      return;
+    }
+    const k = 1 - Math.exp(-dt / 0.08);
+    p.vx += (dx / dt - p.vx) * k;
+    p.vz += (dz / dt - p.vz) * k;
+    const over = Math.hypot(p.vx, p.vz) / PROBE_MOVE_SPEED;
+    if (over > 1) {
+      p.vx /= over;
+      p.vz /= over;
+    }
   }
 
   /** The mounted city's prop placement (placed once per mounted city: the same city always gets the same props). */
@@ -949,12 +974,11 @@ export class QuestStage {
       this.foamCursor = (this.foamCursor + 1) % 12;
     }
     this.clumpTimer -= frameDt;
+    this.stepPush(session.probePos, frameDt);
     if (scrubbing && frame.view === 'cab' && this.clumpTimer <= 0 && frameDt > 0) {
       this.clumpTimer = FOAM_CLUMP.everySec;
-      foamClumpBurst(this.entities, session.probePos, session.probeFacingRad, (session.probePos.x - this.lastProbe.x) / frameDt, (session.probePos.z - this.lastProbe.z) / frameDt, this.clumps++);
+      foamClumpBurst(this.entities, session.probePos, session.probeFacingRad, this.push.vx, this.push.vz, this.clumps++);
     }
-    this.lastProbe.x = session.probePos.x;
-    this.lastProbe.z = session.probePos.z;
     enamel.setFoamSamples(this.foam);
     const ef = this.enamelFrame;
     ef.nowSec = nowSec;

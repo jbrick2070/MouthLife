@@ -44,8 +44,9 @@ function ride(view: 'cab' | 'table' = 'cab', reducedMotion = false) {
   };
   stage.setCabView(view === 'cab');
   session.setRunning(true);
-  const next = (input: Partial<typeof IDLE> = {}) => {
-    session.step(DT, { ...IDLE, ...input });
+  /** One drawn frame; the game's own steps in it (seconds each) are one of the same length unless given. */
+  const next = (input: Partial<typeof IDLE> = {}, steps: readonly number[] = [DT]) => {
+    for (const dt of steps) session.step(dt, { ...IDLE, ...input });
     frame.nowSec += DT;
     frame.seat = { ...session.probePos, heading };
     frame.eye = { ...session.probePos, y: session.probeY + 1.6 };
@@ -305,6 +306,43 @@ describe('foam round the brush', () => {
     // The brush is lifted: no more foam, and what lies there goes.
     for (let t = 0; t < FOAM_CLUMP.lifeSec + 0.1; t += DT) s.next();
     expect(s.thrown().filter(({ is }) => is === CAB_SPARK.clump)).toHaveLength(0);
+    s.stage.dispose();
+  });
+
+  it('is pushed as fast as the craft goes, though the game steps 60 times a second and the headset draws 72; a jump pushes nothing', async () => {
+    await load();
+    const s = ride();
+    const drive = { scrubHeld: true, moveX: 0.6 * Math.cos(s.heading), moveZ: 0.6 * Math.sin(s.heading) };
+    let due = 0;
+    const frame = () => {
+      due += DT * 60;
+      const steps = Math.floor(due + 1e-9);
+      due -= steps;
+      s.next(drive, new Array<number>(steps).fill(1 / 60));
+    };
+    const seen = new Set<string>();
+    const speeds: number[] = [];
+    for (let i = 0; i < 72 * 3; i++) {
+      frame();
+      if (i < 40) continue;
+      for (const { i: slot, p, is } of s.thrown()) {
+        if (is !== CAB_SPARK.clump || p.age > DT * 1.5 || seen.has(`${slot}@${i}`) || seen.has(`${slot}@${i - 1}`)) continue;
+        seen.add(`${slot}@${i}`);
+        speeds.push(Math.hypot(p.vx, p.vz) / s.session.probeSpeed);
+      }
+    }
+    expect(speeds.length).toBeGreaterThan(8);
+    for (const v of speeds) {
+      expect(v).toBeGreaterThan(0.7);
+      expect(v).toBeLessThan(1.05);
+    }
+    // The end of a zip: the craft stands somewhere else, and the foam laid there lies where it is laid.
+    for (let k = 0; k < 12; k++) {
+      s.clear();
+      s.session.probePos.x += k % 2 ? 3 : -3;
+      s.next({ scrubHeld: true }, []);
+      for (const { p, is } of s.thrown()) if (is === CAB_SPARK.clump) expect(Math.hypot(p.vx, p.vz)).toBeLessThan(0.5);
+    }
     s.stage.dispose();
   });
 
