@@ -31,6 +31,7 @@ import {
   type FinaleKind,
 } from './finaleDirector';
 import { FinalePlaques, type FinalePillId } from './FinalePlaques';
+import { loadHostPortraits } from './hostPortraits';
 import { PlaceSession } from '../places/PlaceSession';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
@@ -304,6 +305,13 @@ export class FinaleSession {
       this.scene = scene;
       this.plaques = plaques;
       this.startDirector(this.kind);
+      // The painted hosts go onto the plaque's canvas only, so the flight need not wait for them.
+      if (this.kind !== 'none') {
+        void loadHostPortraits().then(
+          (portraits) => (this.plaques === plaques ? plaques.setPortraits(portraits) : portraits.dispose()),
+          (err: unknown) => console.warn('finale: the hosts keep their drawn faces', err),
+        );
+      }
 
       const cam = this.deps.renderer.xr.isPresenting ? this.deps.renderer.xr.getCamera() : this.previewCam;
       // The report after a rescue or a lost run stands before the same lit city, so its kit loads too.
