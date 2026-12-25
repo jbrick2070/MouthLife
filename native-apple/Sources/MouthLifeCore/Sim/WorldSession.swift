@@ -224,8 +224,12 @@ public final class WorldSession {
     // World 3 — 1940 Stephan Curve acid clock
     private var stephanSipTimer: Double = 0
     public private(set) var stephanSipCount: Int = 0
+    /// A care warning from one cause (tender gum, acidic spot) costs points at most this often.
+    private static let careWarnCooldownSec = 0.6
     // World 2 — gum tender warning throttle
     private var gumWarnCooldown: Double = 0
+    // Acidic-spot care warnings, throttled at the gums' pace on their own clock
+    private var acidWarnCooldown: Double = 0
     // World 4 — Hibiscus erosion wash & Miswak/Fluorapatite lattice infusion
     private var erosionPulseTimer: Double = 0
     public private(set) var erosionWashCount: Int = 0
@@ -393,6 +397,7 @@ public final class WorldSession {
         self.stephanSipTimer = (cartridge.stephanSipIntervalSec ?? 0) > 0 ? 6.0 : 0
         self.stephanSipCount = 0
         self.gumWarnCooldown = 0
+        self.acidWarnCooldown = 0
         self.erosionWashCount = 0
         self.fluorapatiteInfusionSec = 0
         self.epsWarnCooldown = 0
@@ -520,6 +525,7 @@ public final class WorldSession {
         chemistry.step(dt: dt)
         scoring.step(dt: dt)
         gumWarnCooldown = max(0, gumWarnCooldown - dt)
+        acidWarnCooldown = max(0, acidWarnCooldown - dt)
         fluorapatiteInfusionSec = max(0, fluorapatiteInfusionSec - dt)
         epsWarnCooldown = max(0, epsWarnCooldown - dt)
         stepStephanClock(dt: dt)
@@ -678,11 +684,12 @@ public final class WorldSession {
             if res.newlyCleanedCells > 0 {
                 scoring.recordSweepingCellsCleaned(res.newlyCleanedCells, isMovingSweep: isMoving)
             }
-            if res.acidAbrasionWarnings > 0 {
+            if res.acidAbrasionWarnings > 0 && acidWarnCooldown <= 0 {
+                acidWarnCooldown = Self.careWarnCooldownSec
                 scoring.recordAcidAbrasionWarning(1)
             }
             if res.gumTenderWarnings > 0 && gumWarnCooldown <= 0 {
-                gumWarnCooldown = 0.6
+                gumWarnCooldown = Self.careWarnCooldownSec
                 scoring.recordGumTenderWarning(1)
                 events.emit(.gumTender(pos: probePos, warnings: res.gumTenderWarnings))
             }

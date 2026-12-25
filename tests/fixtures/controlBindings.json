@@ -240,71 +240,71 @@
       "web": {
         "world_1": { "steps": 7224, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
         "world_2": { "steps": 7359, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
-        "world_3": { "steps": 7195, "careBonus": 0, "careWarnings": 112, "gumIrritationTotal": 0 },
+        "world_3": { "steps": 7195, "careBonus": 150, "careWarnings": 4, "gumIrritationTotal": 0 },
         "world_4": { "steps": 7112, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
         "world_5": { "steps": 7732, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
-        "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 138, "gumIrritationTotal": 0 }
+        "pulp_rescue": { "steps": 4077, "careBonus": 100, "careWarnings": 6, "gumIrritationTotal": 0 }
       },
       "swift": {
         "world_1": { "steps": 7224, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
         "world_2": { "steps": 7359, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
-        "world_3": { "steps": 7195, "careBonus": 0, "careWarnings": 112, "gumIrritationTotal": 0 },
+        "world_3": { "steps": 7195, "careBonus": 150, "careWarnings": 4, "gumIrritationTotal": 0 },
         "world_4": { "steps": 7112, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
         "world_5": { "steps": 7732, "careBonus": 250, "careWarnings": 0, "gumIrritationTotal": 0 },
-        "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 138, "gumIrritationTotal": 0 }
+        "pulp_rescue": { "steps": 4077, "careBonus": 100, "careWarnings": 6, "gumIrritationTotal": 0 }
       }
     },
     "autoRuns": {
       "web": {
         "world_1": { "steps": 7746, "careBonus": 250, "careWarnings": 0 },
         "world_2": { "steps": 8469, "careBonus": 250, "careWarnings": 0 },
-        "world_3": { "steps": 8487, "careBonus": 0, "careWarnings": 154 },
+        "world_3": { "steps": 8487, "careBonus": 125, "careWarnings": 5 },
         "world_4": { "steps": 8780, "careBonus": 250, "careWarnings": 0 },
         "world_5": { "steps": 9147, "careBonus": 250, "careWarnings": 0 },
-        "pulp_rescue": { "steps": 4435, "careBonus": 0, "careWarnings": 161 }
+        "pulp_rescue": { "steps": 4435, "careBonus": 100, "careWarnings": 6 }
       },
       "swift": {
         "world_1": { "steps": 7746, "careBonus": 250, "careWarnings": 0 },
         "world_2": { "steps": 8469, "careBonus": 250, "careWarnings": 0 },
-        "world_3": { "steps": 8487, "careBonus": 0, "careWarnings": 154 },
+        "world_3": { "steps": 8487, "careBonus": 125, "careWarnings": 5 },
         "world_4": { "steps": 8780, "careBonus": 250, "careWarnings": 0 },
         "world_5": { "steps": 9147, "careBonus": 250, "careWarnings": 0 },
-        "pulp_rescue": { "steps": 4435, "careBonus": 0, "careWarnings": 161 }
+        "pulp_rescue": { "steps": 4435, "careBonus": 100, "careWarnings": 6 }
       },
       "toggle": {
         "web": {
           "world_1": { "steps": 7172, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
           "world_2": { "steps": 8377, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
-          "world_3": { "steps": 7422, "careBonus": 0, "careWarnings": 114, "surgeFires": 19 },
+          "world_3": { "steps": 7422, "careBonus": 150, "careWarnings": 4, "surgeFires": 19 },
           "world_4": { "steps": 7324, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
           "world_5": { "steps": 7769, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
-          "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 139, "surgeFires": 10 }
+          "pulp_rescue": { "steps": 4077, "careBonus": 100, "careWarnings": 6, "surgeFires": 10 }
         },
         "swift": {
           "world_1": { "steps": 7172, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
           "world_2": { "steps": 8377, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
-          "world_3": { "steps": 7422, "careBonus": 0, "careWarnings": 114, "surgeFires": 19 },
+          "world_3": { "steps": 7422, "careBonus": 150, "careWarnings": 4, "surgeFires": 19 },
           "world_4": { "steps": 7324, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
           "world_5": { "steps": 7769, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
-          "pulp_rescue": { "steps": 4077, "careBonus": 0, "careWarnings": 139, "surgeFires": 10 }
+          "pulp_rescue": { "steps": 4077, "careBonus": 100, "careWarnings": 6, "surgeFires": 10 }
         }
       },
       "autoRepeatFire": {
         "web": {
           "world_1": { "steps": 8407, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
           "world_2": { "steps": 7937, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
-          "world_3": { "steps": 7301, "careBonus": 0, "careWarnings": 154, "surgeFires": 20 },
+          "world_3": { "steps": 7301, "careBonus": 125, "careWarnings": 5, "surgeFires": 20 },
           "world_4": { "steps": 7525, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
           "world_5": { "steps": 7989, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
-          "pulp_rescue": { "steps": 4363, "careBonus": 0, "careWarnings": 117, "surgeFires": 9 }
+          "pulp_rescue": { "steps": 4363, "careBonus": 125, "careWarnings": 5, "surgeFires": 9 }
         },
         "swift": {
           "world_1": { "steps": 8407, "careBonus": 250, "careWarnings": 0, "surgeFires": 21 },
           "world_2": { "steps": 7937, "careBonus": 250, "careWarnings": 0, "surgeFires": 19 },
-          "world_3": { "steps": 7301, "careBonus": 0, "careWarnings": 154, "surgeFires": 20 },
+          "world_3": { "steps": 7301, "careBonus": 125, "careWarnings": 5, "surgeFires": 20 },
           "world_4": { "steps": 7525, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
           "world_5": { "steps": 7989, "careBonus": 250, "careWarnings": 0, "surgeFires": 20 },
-          "pulp_rescue": { "steps": 4363, "careBonus": 0, "careWarnings": 117, "surgeFires": 9 }
+          "pulp_rescue": { "steps": 4363, "careBonus": 125, "careWarnings": 5, "surgeFires": 9 }
         }
       }
     },

@@ -86,6 +86,9 @@ import type {
   WorldCartridge,
 } from '../types';
 
+/** A care warning from one cause (tender gum, acidic spot) costs points at most this often. */
+const CARE_WARN_COOLDOWN_SEC = 0.6;
+
 export interface SessionInputCommand {
   moveX: number; // -1..1
   moveZ: number; // -1..1
@@ -170,6 +173,8 @@ export class WorldSession {
   private stephanSipCount = 0;
   // World 2 — gum tender warning throttle
   private gumWarnCooldown = 0;
+  // Acidic-spot care warnings, throttled at the gums' pace on their own clock
+  private acidWarnCooldown = 0;
   // World 4 — Hibiscus erosion wash & Miswak/Fluorapatite lattice infusion
   private erosionPulseTimer = 0;
   private erosionWashCount = 0;
@@ -280,6 +285,7 @@ export class WorldSession {
     this.stephanSipTimer = cartridge.stephanSipIntervalSec ? 6.0 : 0;
     this.stephanSipCount = 0;
     this.gumWarnCooldown = 0;
+    this.acidWarnCooldown = 0;
     this.erosionWashCount = 0;
     this.fluorapatiteInfusionSec = 0;
     this.epsWarnCooldown = 0;
@@ -434,6 +440,7 @@ export class WorldSession {
     this.chemistry.step(dt);
     this.scoring.step(dt);
     this.gumWarnCooldown = Math.max(0, this.gumWarnCooldown - dt);
+    this.acidWarnCooldown = Math.max(0, this.acidWarnCooldown - dt);
     this.fluorapatiteInfusionSec = Math.max(0, this.fluorapatiteInfusionSec - dt);
     this.epsWarnCooldown = Math.max(0, this.epsWarnCooldown - dt);
     this.stepStephanClock(dt);
@@ -591,12 +598,13 @@ export class WorldSession {
       if (res.newlyCleanedCells > 0) {
         this.scoring.recordSweepingCellsCleaned(res.newlyCleanedCells, isMoving);
       }
-      if (res.acidAbrasionWarnings > 0) {
+      if (res.acidAbrasionWarnings > 0 && this.acidWarnCooldown <= 0) {
+        this.acidWarnCooldown = CARE_WARN_COOLDOWN_SEC;
         this.scoring.recordAcidAbrasionWarning(1);
       }
       const gumWarnings = res.gumTenderWarnings ?? 0;
       if (gumWarnings > 0 && this.gumWarnCooldown <= 0) {
-        this.gumWarnCooldown = 0.6;
+        this.gumWarnCooldown = CARE_WARN_COOLDOWN_SEC;
         this.scoring.recordAcidAbrasionWarning(1);
         this.bus.emit('gum:tender', {
           pos: { x: this.probePos.x, z: this.probePos.z },
