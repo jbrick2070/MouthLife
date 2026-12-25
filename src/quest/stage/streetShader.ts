@@ -427,6 +427,12 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     // The pearl street mirrors the sky and the key light on its polished face (below): the fine relief's own
     // sheen would only be grain on it.
     if (qsPearl > 0.0) spec *= mix(1.0, 0.12, qsPearl);
+    // The shared shader draws a pale line round every scrubbed patch, a few lines on (contourEdge). From the seat it
+    // turns the plaque into a map with drawn borders, so most of it is taken away again. A crown has no such line.
+    if (!QS_MUSEUM && !qsCrown && uQuestStreet > 0.5 && uQuestLook.x > 0.1) {
+      float qsLine = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+      baseColor -= vec3(0.55, 0.96, 0.92) * qsLine * 0.42 * 0.8;
+    }
     // Quest G3.1: a soft wet kick on clean enamel inside the pool.
     if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);
     // Museum Arch: gallery spotlight ceramic specular on flanks, ridges & gallery crowns.

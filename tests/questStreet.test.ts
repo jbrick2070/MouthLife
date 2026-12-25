@@ -133,6 +133,24 @@ describe('enamel street patch: anchor guard', () => {
     expect(gold(after(30, false, 1))).toBeLessThan(0.05);
   });
 
+  it('a scrubbed patch has no pale line drawn round it in the cab; a crown and the table are left alone', () => {
+    const film = ENAMEL_STREET_PATCHES.find((p) => p.name === 'film and enamel specular')!.after!;
+    const takesAway = /if \(!QS_MUSEUM && !qsCrown[^{]*\{[^}]*qsLine[^}]*\}/.exec(film)?.[0] ?? '';
+    const shared = /float contourEdge = [^;]*;\s*baseColor \+= [^;]*;/.exec(enamel.material.fragmentShader)![0];
+    const film0 = [0.4, 0.42, 0.2];
+    const line = (vars: Record<string, number | boolean>, rawPlaque = 0.11) =>
+      runGlslColour(`${takesAway}\n${shared}`, 'baseColor', film0, { rawPlaque, QS_MUSEUM: false, qsCrown: false, uQuestStreet: 1, uQuestLook_x: 1, ...vars }).map((v, i) => v - film0[i]);
+    const [, table] = line({ uQuestStreet: 0 });
+    expect(table).toBeGreaterThan(0.35);
+    for (const v of line({})) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(table * 0.25);
+    }
+    expect(line({ qsCrown: true })[1]).toBeCloseTo(table, 6);
+    // Away from the edge nothing changes: clean enamel and full plaque keep their colours.
+    for (const rawPlaque of [0, 0.05, 0.2, 0.9]) for (const v of line({}, rawPlaque)) expect(v).toBeCloseTo(0, 6);
+  });
+
   it('G3.1: the pool follows the seat and heading given, and test looks set only their switches', () => {
     const e = new EnamelBiophysicsMaterial();
     const u = applyStreetPatch(e.material);
