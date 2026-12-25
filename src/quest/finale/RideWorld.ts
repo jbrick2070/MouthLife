@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
-import { disposeRidePictures, NO_PICTURES, type RidePictures } from './ridePictures';
+import { arrivalOf, disposeRidePictures, NO_PICTURES, type RidePictures } from './ridePictures';
 import { paintedNight, type PaintedNightLook, type RideSky } from './rideSky';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
 import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
@@ -75,6 +75,12 @@ export function nextLookKey(city: string): string {
   const idx = CITY_ORDER.indexOf(city);
   return idx >= 0 ? CITY_ORDER[(idx + 1) % CITY_ORDER.length] : city;
 }
+
+/** The far wall the next city is painted on, in metres. The station is seen up in the sky instead of on the water. */
+const ARRIVAL_WALL = { wide: 940, tall: 336, foot: 0 } as const;
+const ARRIVAL_IN_THE_SKY = { wide: 780, tall: 279, foot: 44 } as const;
+/** The tunnel's swirl starts to open this long before the last ring, and takes this long. */
+const IRIS = { before: 2.9, sec: 2.7 } as const;
 
 /** When and where each firework opens: beside and above the route, a little ahead of the player. */
 export const BURSTS: readonly { t: number; x: number; y: number; z: number; size: number }[] = [
@@ -298,8 +304,10 @@ export class RideWorld {
       uFlash: { value: new THREE.Color(0) }, uFlashFrom: { value: new THREE.Vector3(0, 40, -120) },
       uSkyLow: color(look.low, 0.62), uSkyMid: color(look.mid, 0.6), uSkyHigh: color(look.high, 0.8),
       uAuroraA: color(look.auroraA, 0.75), uAuroraB: color(look.auroraB, 0.75), uAurora: { value: 0.75 },
-      uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uLampStep: { value: LAMP_STEP_M },
+      uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uIris: { value: -1 }, uLampStep: { value: LAMP_STEP_M },
     };
+    const wall = arrivalOf(city) === 'orbit_aurora' ? ARRIVAL_IN_THE_SKY : ARRIVAL_WALL;
+    Object.assign(this.shared, { uAhead: { value: pictures.arrival }, uArrive: { value: 0 }, uAheadWall: { value: new THREE.Vector3(wall.wide, wall.tall, wall.foot) } });
     this.painted = paintedNight(city);
     this.sky = this.painted && sky;
     this.drawnHaze = (this.shared.uHaze.value as THREE.Color).clone();
@@ -694,12 +702,29 @@ export class RideWorld {
       this.rings.instanceMatrix.needsUpdate = true;
       this.gums.instanceMatrix.needsUpdate = true;
     }
-    u.uTunnel.value = still ? 0 : smooth01((t - (RING_FLIGHT.start - 0.5)) / 1.5) * (1 - smooth01((t - RING_FLIGHT.end) / 1.5));
+    // The swirl comes up all round, then opens from its middle, so that what lies ahead is seen through the last rings.
+    const iris = smooth01((t - (RING_FLIGHT.end - IRIS.before)) / IRIS.sec);
+    const tunnel = still || iris >= 1 ? 0 : smooth01((t - (RING_FLIGHT.start - 0.5)) / 1.5);
+    u.uTunnel.value = tunnel;
+    u.uIris.value = iris * 3.6 - 0.3;
+    if (!this.look.space) this.water.visible = tunnel < 1 || iris > 0;
+    // Behind the swirl one city's sky goes and the next one stands there.
+    const beyond = still ? 0 : smooth01(t - RING_FLIGHT.start - 1);
+    u.uArrive.value = this.pictures.arrival ? beyond : 0;
 
     const arrive = still ? 0 : smooth01((t - RING_FLIGHT.start - 1) / 3);
-    for (const look of this.looks) (u[look.key].value as THREE.Color).copy(look.from).lerp(look.to, arrive);
-    // The painted sky goes behind the tunnel's swirl, before the next city's colours come up.
-    const painted = this.paintedIsUp() ? 1 - arrive : 0;
+    for (const look of this.looks) {
+      const now = u[look.key].value as THREE.Color;
+      if (look.key.startsWith('uSky') || arrive <= 0 || arrive >= 1) now.copy(look.from).lerp(look.to, arrive);
+      else {
+        // The two lights of the swirl go round the colour circle as the rings' gums do, never through olive.
+        look.from.getHSL(_hsl);
+        look.to.getHSL(_hslTo);
+        now.setHSL(hueBetween(_hsl.h, _hslTo.h, arrive), _hsl.s + (_hslTo.s - _hsl.s) * arrive, _hsl.l + (_hslTo.l - _hsl.l) * arrive);
+      }
+    }
+    // The station's flight keeps its painted sky: it ends on the Earth.
+    const painted = this.paintedIsUp() ? (this.look.space ? 1 : 1 - beyond) : 0;
     u.uPaintedOn.value = painted;
     const haze = (u.uHaze.value as THREE.Color).copy(this.drawnHaze);
     if (this.painted) haze.lerp(this.painted.haze, painted);
@@ -851,3 +876,4 @@ export class RideWorld {
 
 const _tint = new THREE.Color();
 const _hsl = { h: 0, s: 0, l: 0 };
+const _hslTo = { h: 0, s: 0, l: 0 };

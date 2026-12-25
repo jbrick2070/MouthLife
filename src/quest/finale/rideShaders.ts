@@ -68,6 +68,15 @@ const SKY = /* glsl */ `
   }
 `;
 
+/** The swirl between two cities: how much of it is there `out1` radians away from straight ahead. */
+const TUNNEL = /* glsl */ `
+  uniform float uTunnel;
+  // How far its middle has opened, in the same radians (below 0: closed).
+  uniform float uIris;
+  float tunnelAt(float out1) { return uTunnel * clamp((out1 - uIris) * 3.0 + 0.5, 0.0, 1.0); }
+  #define WALL_Z -700.0
+`;
+
 export const DOME_VERT = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -80,9 +89,27 @@ export const DOME_VERT = /* glsl */ `
 
 export const DOME_FRAG = /* glsl */ `
   ${SKY}
+  ${TUNNEL}
   uniform samplerCube uPaintedSky;
-  uniform float uTunnel;
+  uniform vec3 uEye;
   varying vec3 vDir;
+  #ifndef SPACE
+    uniform sampler2D uAhead;
+    uniform float uArrive;
+    // The far wall the next city is painted on: its width and height, and how high its foot hangs over the sea.
+    uniform vec3 uAheadWall;
+    // What a look from the ship finds on that wall, or under the waterline the same picture upside down in the sea.
+    vec4 ahead(vec3 sight) {
+      vec2 q = uEye.xy + sight.xy * ((WALL_Z - uEye.z) / min(-0.02, sight.z));
+      float sea = step(q.y, 0.0);
+      q.y = abs(q.y);
+      q.x += sea * (sin(q.y * 0.55 + uTime * 1.3) * 1.6 + sin(q.y * 1.7 - uTime * 2.1) * 0.7);
+      q = vec2(q.x / uAheadWall.x + 0.5, (q.y - uAheadWall.z) / uAheadWall.y);
+      // Looked up first and its edges tested after: the other way round leaves faint dashes along its top.
+      vec4 a = texture2D(uAhead, vec2(q.x, 1.0 - q.y), -0.5);
+      return vec4(a.rgb * mix(1.0, 0.62, sea), a.a * smoothstep(0.0, 0.03, q.x) * (1.0 - smoothstep(0.97, 1.0, q.x)) * step(0.0, q.y) * step(q.y, 1.0) * step(sight.z, -0.02));
+    }
+  #endif
   // The sky the flight draws itself, for when no painted one is up.
   vec3 drawnSky(vec3 d) {
     vec3 col = skyAt(d) + starsAt(d);
@@ -129,15 +156,23 @@ export const DOME_FRAG = /* glsl */ `
       #endif
       col = mix(col, painted, uPaintedOn);
     }
+    // The line of sight: the dome's middle lies at the sea's level, the ship high above it.
+    vec3 sight = normalize(vDir - vec3(0.0, uEye.y, 0.0));
+    #ifndef SPACE
+      if (uArrive > 0.0) {
+        vec4 city = ahead(sight);
+        col = mix(col, city.rgb, city.a * uArrive);
+      }
+    #endif
     if (uTunnel > 0.0) {
-      // Between cities: a slow swirl of colour round the way ahead, darkest at its rim.
-      float out1 = acos(clamp(-d.z, -1.0, 1.0));
-      float turn = atan(d.y, d.x);
+      // Between cities: a slow swirl of colour round the way ahead, darkest at its rim. It opens from the light in its middle.
+      float out1 = acos(clamp(-sight.z, -1.0, 1.0));
+      float turn = atan(sight.y, sight.x);
       float arms = fbm2(vec2(turn * 1.9 + out1 * 2.6 - uTime * 0.12, out1 * 2.2 + uTime * 0.25));
       arms = mix(arms, fbm2(vec2((turn - 6.2831853) * 1.9 + out1 * 2.6 - uTime * 0.12, out1 * 2.2 + uTime * 0.25)), smoothstep(2.2, 3.14159, turn));
-      vec3 swirl = mix(uAuroraA, uAuroraB, smoothstep(0.25, 0.7, arms)) * pow(arms, 1.6) * 1.1;
-      swirl += vec3(1.0, 0.93, 0.8) * exp(-out1 * out1 * 26.0) * 0.8;
-      col = mix(col, uSkyHigh * 0.5 + swirl * exp(-out1 * 0.55), uTunnel);
+      vec3 swirl = mix(uAuroraA, uAuroraB, smoothstep(0.25, 0.7, arms)) * pow(arms, 1.6) * 1.5;
+      swirl += vec3(1.0, 0.93, 0.8) * (exp(-out1 * out1 * 190.0) * 0.7 + exp(-out1 * out1 * 22.0) * 0.22);
+      col = mix(col, uSkyHigh * 0.5 + swirl * exp(-out1 * 0.55), tunnelAt(out1));
     }
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -243,7 +278,9 @@ export const WATER_VERT = /* glsl */ `
 /** Laid over the upside-down city: it hides more of it the steeper you look, and adds ripples and glints. */
 export const WATER_FRAG = /* glsl */ `
   ${SKY}
+  ${TUNNEL}
   uniform samplerCube uPaintedSmall;
+  uniform float uArrive;
   uniform vec3 uEye;
   uniform float uWave;
   varying vec3 vPos;
@@ -273,7 +310,9 @@ export const WATER_FRAG = /* glsl */ `
     float glint = pow(max(0.0, dot(r, normalize(vec3(-0.45, 0.42, -0.79)))), 260.0) * fine;
     vec3 col = deep + sky * (0.25 + 0.5 * fresnel) + vec3(0.85, 0.92, 1.0) * glint * 0.16;
     col += uFlash * 0.10 * (0.4 + fresnel);
-    gl_FragColor = vec4(col, mix(0.72, 0.30, fresnel) + glint * 0.06);
+    // There is no sea in the tunnel, nor behind the wall the next city is painted on: it would lie over its feet.
+    float there = (1.0 - tunnelAt(acos(clamp(v.z, -1.0, 1.0)))) * mix(1.0, step(WALL_Z, vPos.z), uArrive);
+    gl_FragColor = vec4(col, (mix(0.72, 0.30, fresnel) + glint * 0.06) * there);
     #include <colorspace_fragment>
   }
 `;

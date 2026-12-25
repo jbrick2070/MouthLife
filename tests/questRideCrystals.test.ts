@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
-import { disposeRidePictures, loadRidePictures } from '../src/quest/finale/ridePictures';
+import { disposeRidePictures, loadRidePictures, NO_PICTURES } from '../src/quest/finale/ridePictures';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 
 // The crystal mountain the ending climbs: painted faces, and every city's own colours.
@@ -68,7 +68,7 @@ describe('the crystal mountain', () => {
     const faces = new THREE.Texture();
     const gone = vi.fn();
     faces.addEventListener('dispose', gone);
-    const world = new RideWorld('tokyo', kitOf('tokyo'), { faces });
+    const world = new RideWorld('tokyo', kitOf('tokyo'), { ...NO_PICTURES, faces });
     expect((mountainOf(world).material as THREE.ShaderMaterial).uniforms.uPicture.value).toBe(faces);
     world.dispose();
     expect(gone).toHaveBeenCalledTimes(1);
@@ -77,7 +77,7 @@ describe('the crystal mountain', () => {
   it('is there without its picture too, when that does not load', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const pictures = await loadRidePictures();
+    const pictures = await loadRidePictures(null);
     expect(pictures.faces).toBeNull();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();

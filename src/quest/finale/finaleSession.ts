@@ -35,7 +35,7 @@ import { PlaceSession } from '../places/PlaceSession';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
 import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
-import { disposeRidePictures, loadRidePictures } from './ridePictures';
+import { arrivalOf, disposeRidePictures, loadRidePictures } from './ridePictures';
 import type { RideSky } from './rideSky';
 import { RideWorld } from './RideWorld';
 
@@ -309,7 +309,7 @@ export class FinaleSession {
       // The report after a rescue or a lost run stands before the same lit city, so its kit loads too.
       const hostId = this.worldIndex >= 0 ? FINALE_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
       const build = async (name: string) => {
-        const loading = loadRidePictures();
+        const loading = loadRidePictures(this.kind === 'none' ? null : arrivalOf(name));
         const kit = await acquireRideKit(name).catch((err: unknown) => {
           void loading.then(disposeRidePictures);
           throw err;
