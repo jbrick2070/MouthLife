@@ -346,10 +346,10 @@ export const TUNING = defineTuning({
   },
   // C6: cockpit caption strip placement and base text size
   captionBelowDeg: {
-    default: 10.5,
+    default: 9.2,
     range: [6.0, 16.0],
     unit: 'deg',
-    reason: 'Pitch below horizon for the caption strip floating above the cockpit dash.',
+    reason: 'Pitch below horizon for the caption strip: right above the goal needle\'s dial on the cockpit dash.',
   },
   captionTextPx: {
     default: 52,

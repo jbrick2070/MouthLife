@@ -3157,7 +3157,7 @@ async function cabHillChecks(page, label) {
   const seen = inView.filter((i) => !gHits[i]);
   // Only the parts out in front (the nose, the boom and the brush's head and collar, the dash's shelf and
   // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-brush-head', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-brush-head', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-screw', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
@@ -8641,7 +8641,7 @@ async function cabBodyChecks(page, label) {
   check(`${label}: the livery marks the shelf top (median change over the shelf's box at least ${LIVERY_MIN_MEDIAN}, livery on vs off)`, shelfBox.inView && liveryMedian >= LIVERY_MIN_MEDIAN, `median ${liveryMedian} over ${Math.round(shelfBox.x1 - shelfBox.x0)} x ${Math.round(shelfBox.y1 - shelfBox.y0)} px, in view ${shelfBox.inView}`);
 
   // The bezel: both eyes side by side, at the seat's head pose, the cards left out (they draw over the
-  // shell, and the gauges overlap the goal card from the seat).
+  // shell).
   await setHead(page, CAB_HEAD, 4);
   await q2(page, () => {
     window.__MOUTHLIFE_IWER__.stereoEnabled = true;
@@ -8782,7 +8782,8 @@ const STRUT_SAMPLES = 41;
 /**
  * The least gap (px, 960 x 600 per eye) between a seen strut sample and the base fan's outline. Set from
  * the measured worst case, not ahead of it: 43 px (a lean right, bobbed up, left eye), deterministic under
- * the pinned clock and pose (identical over 6 runs), rounded down to 40. The fan's outline is the hull of
+ * the pinned clock and pose (identical over 6 runs), rounded down to 40; 50 px (the seat, right eye) since
+ * the cards face the eye and the arm starts at the gauges' side. The fan's outline is the hull of
  * its seen points, which is never smaller than the real sector, so the gap it gives is conservative. The
  * widest fan (the Bass upgrade with overdrive) overlaps the struts and is printed, not judged: a
  * documented deviation, on the headset-day list.

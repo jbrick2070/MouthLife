@@ -2,7 +2,7 @@
 // Fixed Float64Array ring buffers per scene (zero per-frame heap allocations, memory only — never stored or sent).
 
 import * as THREE from 'three';
-import { DASH, placeFacingEye } from './panel/DashPanel';
+import { DASH, GAUGES, placeFacingEye } from './panel/DashPanel';
 import { PANEL_FONT, roundRect } from './panel/WorldPanel';
 
 export const FRAME_TIMER_RING_CAPACITY = 4320; // 60 s at 72 Hz
@@ -419,11 +419,12 @@ export class FrameTimerStrip {
       depthTest: false,
       depthWrite: false,
     });
-    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.094), mat);
+    this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.2656, 0.104), mat);
     this.mesh.name = 'quest-timer-strip';
     this.mesh.renderOrder = 900;
     this.mesh.frustumCulled = false;
-    placeFacingEye(this.mesh, DASH.distance, -29, 21);
+    // Across from the gauges, clear of the goal card's frame.
+    placeFacingEye(this.mesh, DASH.distance, -GAUGES.azimuthDeg, GAUGES.belowDeg);
     this.paintLines('Timer ready', 'Frm -- / -- / -- ms', 'JS  -- / -- / -- ms');
   }
 

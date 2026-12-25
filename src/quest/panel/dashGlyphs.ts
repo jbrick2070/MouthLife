@@ -1,13 +1,17 @@
 // Test hooks only: the dash goal line's glyph sizes as drawn (the 14 mm Latin / 18 mm CJK rule,
-// docs/quest-cockpit.md §1). Referenced only from main.ts's TEST_HOOKS code, so the shipping build
-// leaves it out.
+// docs/quest-cockpit.md §1). The rule is about what the eye sees, for letters 0.75 m away; the dash stands
+// further out, so every millimetre here is the size that looks the same at 0.75 m. Referenced only from
+// main.ts's TEST_HOOKS code, so the shipping build leaves it out.
 
 import { DASH, DASH_TEXT_BOX } from './DashPanel';
 import { PANEL_FONT } from './WorldPanel';
 import type { DashTextFit } from './panelModel';
 
+/** The distance the letter sizes are ruled at, metres. */
+const RULED_AT_M = 0.75;
+
 export interface GlyphMetrics {
-  /** The goal line's size, pixels, and the canvas's pixels per metre. */
+  /** The goal line's size, pixels, and the canvas's pixels per metre (as seen from 0.75 m). */
   fontPx: number;
   pxPerMetre: number;
   /** The Latin cap height ("H") and a CJK glyph's height ("漢") at that size, millimetres. */
@@ -23,7 +27,7 @@ export function glyphMetrics(g: CanvasRenderingContext2D, fit: DashTextFit): Gly
   g.font = `600 ${fit.fontPx}px ${PANEL_FONT}`;
   // Measured from the alphabetic baseline: the cap height is the ascent of "H" above it.
   g.textBaseline = 'alphabetic';
-  const pxPerMetre = DASH.px / DASH.width;
+  const pxPerMetre = (DASH.px / DASH.width) * (DASH.distance / RULED_AT_M);
   const h = g.measureText('H');
   const k = g.measureText('漢');
   g.restore();

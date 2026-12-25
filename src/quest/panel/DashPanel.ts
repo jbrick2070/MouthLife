@@ -1,8 +1,9 @@
-// The cab's dash (docs/quest-cockpit.md §1): the world panel's zone bar and goal line on a panel 0.75 m
-// from the eye, 20° below the horizon, and beside it the text-free gauges (Surge, floss ready, and the
-// city's own meter where it has one). Both are canvas textures with mipmaps and full anisotropy, sized
-// so the goal line's Latin cap height is at least 14 mm and CJK glyphs at least 18 mm (fitDashText's
-// smallest size), wrapping long lines. They hang from the cab (CabShell), in metres, facing the eye.
+// The cab's dash (docs/quest-cockpit.md §1): the world panel's zone bar and goal line on a panel 0.83 m
+// from the eye, about 20° below the horizon, and beside it the text-free gauges (Surge, floss ready, and
+// the city's own meter where it has one). Both are canvas textures with mipmaps and full anisotropy, sized
+// so the eye sees the goal line's Latin caps at least as tall as 14 mm at 0.75 m and CJK glyphs as 18 mm
+// (fitDashText's smallest size), wrapping long lines. They hang from the cab (CabShell), in metres, facing
+// the eye.
 // The table keeps its own yawing WorldPanel.
 
 import * as THREE from 'three';
@@ -10,11 +11,16 @@ import { vrT, vrTextKey } from '../i18n/vrText';
 import { fitDashText, type DashTextFit, type GaugeModel, type PanelModel } from './panelModel';
 import { barBoxes, drawCard, drawGoalLines, drawZoneBar, PANEL_FONT, panelText, rectBox, roundRect, type PanelBox } from './WorldPanel';
 
-/** The dash panel's size (metres) and canvas (pixels): 2048 pixels a metre. */
-export const DASH = { width: 0.5, height: 0.172, px: 1024, py: 352, distance: 0.75, belowDeg: 20 } as const;
-/** The gauges' panel, to the right of the dash panel. */
-export const GAUGES = { width: 0.21, height: 0.0788, px: 512, py: 192, azimuthDeg: 27, belowDeg: 22 } as const;
-/** The goal line's sizes on the dash, pixels (46 px keeps caps at 15 mm and CJK at 19 mm at 2048 px a metre; G4 starts at 68 px trying 2 balanced lines at each size). */
+/**
+ * The dash panel's size (metres) and canvas (pixels): 1850 pixels a metre. It is as wide to the eye as the
+ * 0.5 m panel at 0.75 m was, and stands a little further out, because a panel that faces the eye brings its
+ * lower edge toward the hands. Its height is the bar and three lines of text and no more: a panel that
+ * faces the eye shows all of its height, and what it covers is the street in front of the brush.
+ */
+export const DASH = { width: 0.5535, height: 0.1427, px: 1024, py: 264, distance: 0.83, belowDeg: 19.7 } as const;
+/** The gauges' panel, to the right of the dash panel and clear of its frame. */
+export const GAUGES = { width: 0.2324, height: 0.0872, px: 512, py: 192, azimuthDeg: 31.5, belowDeg: 21 } as const;
+/** The goal line's sizes on the dash, pixels (46 px shows caps as 15 mm and CJK as 19 mm at 0.75 m; G4 starts at 68 px trying 2 balanced lines at each size). */
 export const DASH_TEXT_PX = { startPx: 68, minPx: 46, maxLines: 3 } as const;
 
 const BAR = { x: 22, y: 22, w: 980, h: 52, gap: 8 };
@@ -25,8 +31,8 @@ export const DASH_ZONE_PCT_PX = 46;
 const DASH_ZONE_PCT_RIGHT_X = 1000;
 const DASH_ZONE_PCT_MID_Y = BAR.y + BAR.h / 2;
 const DASH_ZONE_PCT_MAX_W = DASH_ZONE_PCT_RIGHT_X - (BAR_WITH_PCT.x + BAR_WITH_PCT.w + 16);
-/** The goal line's box on the dash canvas, pixels: 44 px (21 mm) in from each side, so a full line never touches the frame. */
-export const DASH_TEXT_BOX = { x: 44, y: 92, w: 936, h: 248 } as const;
+/** The goal line's box on the dash canvas, pixels: 44 px (24 mm) in from each side, so a full line never touches the frame. */
+export const DASH_TEXT_BOX = { x: 44, y: 88, w: 936, h: 166 } as const;
 const TEXT = DASH_TEXT_BOX;
 /** The gauges' three dials (canvas pixels): Surge, floss, the city's meter. */
 const DIALS = [
@@ -46,8 +52,9 @@ export function placeFacingEye(mesh: THREE.Object3D, distance: number, azimuthDe
   const az = THREE.MathUtils.degToRad(azimuthDeg);
   const el = THREE.MathUtils.degToRad(-belowDeg);
   mesh.position.set(Math.sin(az) * Math.cos(el) * distance, Math.sin(el) * distance, -Math.cos(az) * Math.cos(el) * distance);
-  // Yaw toward the eye, then pitch up to face it: the plane's normal points back along the sight line.
-  mesh.rotation.set(-el, -az, 0, 'YXZ');
+  // Yaw toward the eye, then pitch to face it: the plane's normal points back along the sight line. A turn
+  // about x by a negative angle tips the normal up, so a panel below the eye (el < 0) turns by el itself.
+  mesh.rotation.set(el, -az, 0, 'YXZ');
 }
 
 function canvasTexture(px: number, py: number, anisotropy: number): { canvas: HTMLCanvasElement; g: CanvasRenderingContext2D; texture: THREE.CanvasTexture } {

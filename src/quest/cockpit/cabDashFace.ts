@@ -112,7 +112,8 @@ export function dashFacePieces(D: ShelfSpec): PiecesByKind {
   const out: PiecesByKind = { gloss: [], satin: [], rubber: [] };
   const P = NAME_PLATE;
   const plate = onShelf(D, 0, P.z);
-  // A trim-coloured rim, the light plate on it, the name on that, and a screw at each end.
+  // A trim-coloured rim, the light plate on it, the name on that, and a screw at each end. The screws have a
+  // name of their own: the rivets ('cab-rivet') are the cards', which the ending's flight puts away.
   out.satin.push({ name: 'cab-dash-trim', color: HYDRA_COLORS.trim, geometry: plateGeometry(P.width, P.depth, 0.011, 0.002).applyMatrix4(plate) });
   out.satin.push({ name: 'cab-dash', color: PLATE_COLOR, geometry: plateGeometry(P.width - 0.005, P.depth - 0.005, 0.009, 0.0032).applyMatrix4(plate) });
   out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.keel, geometry: nameGeometry(0.0036).applyMatrix4(plate) });
@@ -120,8 +121,8 @@ export function dashFacePieces(D: ShelfSpec): PiecesByKind {
   SCREWS.forEach(([x, z], i) => heads.push([onShelf(D, x, z), 0.0058, 0.4 + i * 1.1]));
   for (const [m, radius, turn] of heads) {
     const s = screw(radius, turn);
-    out.satin.push({ name: 'cab-rivet', color: STEEL, geometry: s.head.applyMatrix4(m) });
-    out.rubber.push({ name: 'cab-rivet', color: HYDRA_COLORS.collar, geometry: s.slot.applyMatrix4(m) });
+    out.satin.push({ name: 'cab-screw', color: STEEL, geometry: s.head.applyMatrix4(m) });
+    out.rubber.push({ name: 'cab-screw', color: HYDRA_COLORS.collar, geometry: s.slot.applyMatrix4(m) });
   }
   // The stick and the lever stand level at the shelf's front height; a round collar fills the step the
   // slope leaves under their boots.
