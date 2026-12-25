@@ -111,7 +111,7 @@ function waterMatcapPixels(px: number): Uint8Array {
 }
 
 /** The wave's picture: its back from the foot to the foam lip, repeating round the ring. */
-export const surgeStrip = new EffectPicture(stripUrl, 'quest-surge-strip', 'the Surge shows on the street alone');
+export const surgeStrip = new EffectPicture(stripUrl, 'quest-surge-strip');
 surgeStrip.texture.wrapS = THREE.RepeatWrapping;
 surgeStrip.texture.wrapT = THREE.ClampToEdgeWrapping;
 surgeStrip.texture.anisotropy = 4;

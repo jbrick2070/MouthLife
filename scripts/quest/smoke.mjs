@@ -2110,7 +2110,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'prewarmState', 'readMsaa', 'xrMsaa', 'programOwners', 'cabPaint', 'cabLivery', 'cabBezel', 'lampState', 'lampFlash',
     'setSurge', 'haloFootprint', 'cabLamps', 'cabHalos', 'controlState', 'controlPoints', 'cabControls', 'xrLineHits',
     'sparkSlot', 'bristleFieldPoints', 'binnacleStrutAxes', 'setGumPatch', 'gumSurface', 'ridgeSurface', 'cabSkyDome',
-    'cabSkyStars', 'cabSkyArt', 'cabSkyState', 'cabSkyStarList', 'oldSkyInCab', 'skyHaze', 'hazeState', 'setSkyDials',
+    'cabSkyStars', 'cabSkyArt', 'cabSkyState', 'cabSkyStarList', 'oldSkyInCab', 'setPlainSky', 'paintedSkyState', 'paintedSkyAt', 'skyHaze', 'hazeState', 'setSkyDials',
     'skyBeacons', 'skyBeams', 'skyRibbon', 'skyLifeState', 'testLayers', 'beaconsOff', 'beaconState', 'gumBed',
     'gumMeshes', 'starSizesDeg', 'districtGlow', 'skyGlowState', 'propState', 'omitProp', 'sealFixture', 'setPlaqueCell',
     'lightPool', 'quietPlaque', 'lightPoolLook', 'quietPlaqueLook', 'setStreetLookForTest', 'registerTestRoute', 'moteState', 'kerbHalosOff',
@@ -5185,6 +5185,74 @@ function starSize(on, off, c, bright, r = 16) {
  * the clamp holds at both ends; the moon keeps its bearing to Toronto's tower through a snap turn; each
  * of the three layers changes the picture.
  */
+/** Runs checks of the plain gradient and what stands against it with the painted sky taken off (it covers the gradient). */
+const onPlainSky = (checks) => async (page, label) => {
+  const plain = (on) => q2(page, (on) => window.__MOUTHLIFE_QUEST__.setPlainSky(on), on);
+  await plain(true);
+  try {
+    await checks(page, label);
+  } finally {
+    await plain(false);
+  }
+};
+
+/** The painted sky's colour against its own picture (channel sum): the frame's dither and the stars left out. */
+const PAINTED_TOL = 14;
+/**
+ * The painted skies: each city has its own, up at the first frame, the right way up and round (a bearing on
+ * each side against the picture itself; the control, the picture mirrored, is not that), mirrored by the street.
+ */
+async function paintedSkyChecks(page, label) {
+  const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
+  const rows = [];
+  for (const [city, host] of [['world_1', 'toronto'], ['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora']]) {
+    await freshCity(page, city);
+    const state = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
+    const probe = (await sim(page)).probe;
+    for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, true);
+    const off = [];
+    for (const az of [100, -100]) {
+      await pinnedAtClock(page, { ...CAB_HEAD, pitch: 24 * DEG }, { x: probe.x, z: probe.z, heading: headingFor(az) });
+      const { eye } = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0];
+      // Beside the antenna, over the dash.
+      const at = [az - 14, 24];
+      const d = bearingDir(...at);
+      const pt = { x: eye.x + d.x * 150, y: eye.y + d.y * 150, z: eye.z + d.z * 150 };
+      const [hidden] = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrOccluded(pts), [pt]);
+      const [px] = await eyePx(page, [pt]);
+      const img = await shotAfter(page, `painted-${host}-${az}`);
+      const seen = meanIn(img, box({ x: Math.round(px.x), y: Math.round(px.y) }, 2)).map(Math.round);
+      // The nearest of the picture's colours within a degree and a half: the dome's centre is not quite the eye.
+      const near = async (az) => {
+        const grid = [-1.5, -0.75, 0, 0.75, 1.5].flatMap((a) => [-1.5, -0.75, 0, 0.75, 1.5].map((e) => [az + a, at[1] + e]));
+        const want = await q2(page, (grid) => grid.map((at) => window.__MOUTHLIFE_QUEST__.paintedSkyAt(...at)), grid);
+        return want.every(Boolean) ? want.sort((a, b) => rgbDist(seen, a) - rgbDist(seen, b))[0] : null;
+      };
+      const want = await near(at[0]);
+      const mirrored = await near(-at[0]);
+      off.push({ az, hidden, seen, want, by: want ? rgbDist(seen, want) : Infinity, mirroredBy: mirrored ? rgbDist(seen, mirrored) : 0 });
+      await unpin(page);
+    }
+    for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, false);
+    rows.push({ host, state, off });
+  }
+  check(
+    `${label}: each city's own painted sky is up from the first frame and mirrored by its street`,
+    rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
+    JSON.stringify(rows.map((r) => r.state)),
+  );
+  check(
+    `${label}: on both sides of every city the sky is the picture's own colour there (within ${PAINTED_TOL}); the picture mirrored, the control, is not`,
+    // Tokyo's two sides are much alike, so four of the five have to tell.
+    rows.every((r) => r.off.every((o) => !o.hidden && o.by <= PAINTED_TOL)) && rows.filter((r) => r.off.some((o) => o.mirroredBy > 2 * PAINTED_TOL)).length >= 4,
+    rows.map((r) => `${r.host} ${r.off.map((o) => `${o.az}°: rgb(${o.seen}) want rgb(${o.want}), mirrored ${Math.round(o.mirroredBy)} off${o.hidden ? ' HIDDEN' : ''}`).join(', ')}`).join('; '),
+  );
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlainSky(true));
+  const plain = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
+  await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlainSky(false));
+  check(`${label}: without its picture a city falls back to the plain sky, and its street mirrors nothing`, plain.mix === 0 && plain.mirror === 0, JSON.stringify(plain));
+}
+
 async function cabSkyChecks(page, label) {
   await freshCity(page, 'world_1');
   const st = () => q2(page, () => window.__MOUTHLIFE_QUEST__.cabSkyState);
@@ -8627,8 +8695,8 @@ async function cabBodyChecks(page, label) {
             if (fan !== 'base') return;
             for (const o of e.overlaps) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} ${o}`);
             if (e.overlaps.length === 0 && e.near.d < STRUT_MIN_GAP_PX) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${e.near.strut} sample ${e.near.k} at ${e.near.d.toFixed(0)} px from the fan (at least ${STRUT_MIN_GAP_PX})`);
-            // No vacuous pass: at the seat each strut shows at least 8 samples; at a lean, the strut on the
-            // side leaned to shows at least 8 (the far one may leave the view).
+            // No vacuous pass: the one arm (on the right) shows at least 8 samples at the seat and at a
+            // lean right; at a lean left it may leave the view.
             e.seen.forEach((n, i) => n < minSeen[i] && strutShort.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${i} seen at ${n} of ${STRUT_SAMPLES} samples (at least ${minSeen[i]})`));
             if (e.fieldSeen < 3) strutFails.push(`${fan} fan, ${pose}, ${phase}: ${eye} the fan not seen (${e.fieldSeen} points)`);
           });
@@ -8651,13 +8719,13 @@ async function cabBodyChecks(page, label) {
   await setHead(page, CAB_HEAD);
 }
 
-/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples struts 0 and 1 must show per eye). */
+/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples the arm must show per eye). */
 const STRUT_FANS = ['base', 'widest'];
 const STRUT_BOB_PHASES = [['at rest', 0], ['bobbed up', Math.PI / 13], ['bobbed down', (3 * Math.PI) / 13]];
 const STRUT_POSES = [
-  ['the seat', CAB_HEAD, [8, 8]],
-  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [0, 8]],
-  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [8, 0]],
+  ['the seat', CAB_HEAD, [8]],
+  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [8]],
+  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [0]],
 ];
 const STRUT_SAMPLES = 41;
 /**
@@ -9529,10 +9597,11 @@ const CAB_STEPS = {
   hill: cabHillChecks,
   street: cabStreetChecks,
   gum: gumChecks,
-  sky: cabSkyChecks,
-  haze: hazeChecks,
-  trough: troughChecks,
-  'sky life': skyLifeChecks,
+  sky: onPlainSky(cabSkyChecks),
+  haze: onPlainSky(hazeChecks),
+  trough: onPlainSky(troughChecks),
+  'sky life': onPlainSky(skyLifeChecks),
+  'painted sky': paintedSkyChecks,
   budget: budgetChecks,
   seal: cabSealChecks,
   G3: g3Checks,
@@ -11456,11 +11525,17 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
       `startMaxLum=${veilStats.startMaxLum.toFixed(1)}, endMaxLum=${veilStats.endMaxLum.toFixed(1)}`,
     );
 
-    // 2. Mid-flight (elapsed 19.0 s = partT 6.5 s, plus opening tour check at 6.0 s): comfort vignette eases up to flight speed.
+    // 2. The way there is open: at 24.0 s (8 m/s, under three quarters of the top speed) no edge is drawn,
+    // and none of the cockpit's cards stand in the view. The edge closes over the fastest stretch, through
+    // the rings of teeth (44.0 s, 12.4 m/s).
     await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.0));
     await xrFrames(page, 4);
     if (SHOTS) await shoot(page, 'flight-tour-mid');
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(19.0));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(24.0));
+    await xrFrames(page, 30);
+    const openView = await q2(page, () => ({ vignette: window.__MOUTHLIFE_QUEST__.cab.overlay.vignette, dash: window.__MOUTHLIFE_QUEST__.dash?.visible ?? null, ghost: window.__MOUTHLIFE_QUEST__.coachState.ghostVisible }));
+    check(`${label}: the view is open on the way, with the dash cards and the see-through glove put away`, openView.vignette < 0.01 && openView.dash === false && openView.ghost === false, JSON.stringify(openView));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(44.0));
     await xrFrames(page, 15);
     await xrFrames(page, 15);
     const vigOnPng = await shoot(page, 'flight-mid-vignette-on');
@@ -12891,7 +12966,7 @@ async function runDev(browser, url) {
     checkClean('uikit', errors, offDevice);
     await ctx.close();
   });
-  const ONLY_JOBS = { trough: troughChecks, fill: fillLedger, life: skyLifeChecks, haze: hazeChecks, sky: cabSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
+  const ONLY_JOBS = { trough: onPlainSky(troughChecks), fill: fillLedger, life: onPlainSky(skyLifeChecks), haze: onPlainSky(hazeChecks), sky: onPlainSky(cabSkyChecks), painted: paintedSkyChecks, gum: gumChecks, budget: budgetChecks, shots: g1Shots, g2shots: g2Shots, paint: cabPaintChecks, body: cabBodyChecks, lamps: cabLampChecks, controls: cabControlChecks, g3: g3Checks, g3shots: g3Shots, g3mounds: g3MoundBaseline, g4shots: g4Shots };
   if (ONLY_JOBS[ONLY]) await unit(ONLY, async () => {
     const { ctx, page, errors, offDevice } = await openPage(browser, `${url}?iwer=1`, { spyLayer: true });
     await onlyRound(page, ONLY, ONLY_JOBS[ONLY]);

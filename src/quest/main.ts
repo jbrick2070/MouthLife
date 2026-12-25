@@ -31,7 +31,7 @@ import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, t
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { cabReliefSettled, cabReliefTexture, loadCabRelief, publishCabRelief } from './cockpit/cabRelief';
-import { comfortVignetteTarget, ease, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
+import { comfortVignetteTarget, ease, flightVignetteTarget, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import {
   AIM_REACH_M,
   aimWalls,
@@ -163,9 +163,10 @@ import {
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
-import { HomeWorld } from './places/HomeWorld';
+import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWorld';
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
+import { gemMatcap, gemVeils } from './places/gemPaint';
 import { placeSkyStandIns } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
@@ -226,7 +227,8 @@ import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
-import { skyColourAt, skyTimeFor } from './stage/skyLook';
+import { createPaintedSky, skyMirrorUniforms } from './stage/paintedSky';
+import { bearingDirection, skyColourAt, skyTimeFor } from './stage/skyLook';
 import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
@@ -524,6 +526,12 @@ export interface QuestTestHook {
   cabSkyStarList(): { x: number; y: number; z: number; sizeDeg: number; bright: number }[];
   /** Test only: in the cab, the table's (G1) sky in place of the cab's (true), or the cab's again (false): the controls that must fail. */
   oldSkyInCab(on: boolean): void;
+  /** Test only: the plain gradient in place of the city's painted sky (true), or the painted sky again (false). */
+  setPlainSky(on: boolean): void;
+  /** The city's painted sky: whose it is, how much of it shows (0 to 1), how much of its small copy the street mirrors. */
+  readonly paintedSkyState: { id: string | null; settled: boolean; mix: number; mirror: number };
+  /** The colour (sRGB, 0..255 a channel) of the city's own sky picture at a bearing (degrees, 0 north) and a height (degrees). */
+  paintedSkyAt(azimuthDeg: number, elevationDeg: number): number[] | null;
   /**
    * G2.2: the haze as drawn: whether it is shown, its strips as last laid out (per column: x, z and the
    * bottom, line and top heights, world units) and the foot band's colour (sRGB hex).
@@ -1595,7 +1603,7 @@ const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -1830,7 +1838,7 @@ rig.add(room);
 const world = buildMadeWorld(room);
 // G2.1: the cab's own sky, beside the table's in the made world's sky (hidden with it in passthrough,
 // scaled with it past the skyline); only one of the two is shown.
-const cabSky = buildCabSky();
+const cabSky = buildCabSky(undefined, { painted: createPaintedSky(skyMirrorUniforms) });
 world.sky.add(cabSky.group);
 const panel = new WorldPanel();
 room.add(panel.mesh);
@@ -3113,6 +3121,13 @@ function clearPendingWinBreath(): void {
   pendingWinBreathLeftSec = 0;
 }
 
+/** Tests only: the plain gradient that a painted sky covers, for the checks of the gradient's own colours. */
+let testPlainSky = false;
+/** The mounted city's painted sky; none in the museum look, which has its own hall. */
+function showPaintedSky(): void {
+  const city = stage.city;
+  void cabSky.painted.show(!city || city.museumMode || testPlainSky ? null : city.cartridge.hostId);
+}
 function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidRush' = 'normal'): void {
   // Recheck even on replay, which bypasses the Home confirmation card.
   saves.refreshFromStorage();
@@ -3218,6 +3233,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   syncLookControl(city.cartridge.id);
   shell.setCity(city.museumMode ? MUSEUM_GALLERY_SKY.cabTintHex : city.cartridge.palette.skyHorizonHex);
   cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
+  showPaintedSky();
   cab.heading = startHeadingFor(city.cartridge);
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
@@ -3370,6 +3386,7 @@ function startPrewarm(fresh = true): void {
         if (TEST_HOOKS && testPrewarmTimings.chainGen === gen) testPrewarmTimings.stages.homeEarth = performance.now() - stageT0;
       });
     }
+    void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
   }
   prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
@@ -3438,6 +3455,18 @@ function startPrewarm(fresh = true): void {
     }
     publishPlaqueFilm();
   }
+  if (!cabSky.painted.settled) {
+    // The city's painted sky is up before the city is first shown.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
+    void cabSky.painted.show(cabSky.painted.id).then(() => {
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') {
+        testMarkPrewarmStage(gen, 'paintedSky', performance.now() - stageT0);
+        startPrewarm(false);
+      }
+    });
+    return;
+  }
+  cabSky.painted.finish();
   if (!surgeStrip.settled || !sparkPicture.settled) {
     // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3558,6 +3587,7 @@ function startPrewarm(fresh = true): void {
       WHITE_MAP,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
+      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
       stage.surgeWave.mesh.material.matcap!,
@@ -3566,6 +3596,9 @@ function startPrewarm(fresh = true): void {
       ...shell.boomTextures,
       ...vrEntityModelsTextures(),
       ...homeEarthTextures(),
+      gemMatcap(),
+      gemVeils(),
+      ...homePropPictures(),
     ],
     current,
     onPhase: TEST_HOOKS ? (phase, elapsedMs) => testMarkPrewarmStage(gen, phase, elapsedMs) : undefined,
@@ -4746,6 +4779,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       gazeFlightTargetId = 0;
       gazeFlightCommit = null;
       lastFinalePlaying = finalePlayingNow;
+      // The cockpit puts its work away for the flight, and the dash is back at once after it.
+      shell.setFlightView(finalePlayingNow);
+      if (!finalePlayingNow) panelClock = PANEL_REFRESH_SEC;
     }
     if (finaleSession.stage !== 'idle') {
       const recenterLvl = finaleSession.isActive
@@ -4789,13 +4825,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleStepCtxScratch.ray = routed.rays[0] ?? null;
       finaleStepCtxScratch.secondaryRay = routed.rays[1] ?? null;
       finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);
-      // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
+      // In the flight the cockpit's frame rides along, and the comfort edge closes over the fastest stretches.
       captionStrip.show(null);
       const speed = finaleSession.rideSpeedMps;
       if (speed !== null) {
         cab.vignette = ease(
           cab.vignette,
-          comfortVignetteTarget(comfortPrefs.vignette, speed, RIDE_COMFORT.maxSpeed * 0.35, RIDE_COMFORT.maxSpeed, 0),
+          flightVignetteTarget(comfortPrefs.vignette, speed, RIDE_COMFORT.maxSpeed),
           rawDt,
           VIGNETTE_TIME_CONSTANT_SEC,
         );
@@ -4806,6 +4842,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           const model = panelModel(city.session, city.mode, t);
           dash.show({ ...model, goal: t(line), goalEnglish: line, accent: 'gold' }, gaugeModel(city.session, city.mode));
         }
+        // The cards and the coach's see-through glove would stand in the middle of the flight.
+        dash.group.visible = false;
+        if (coachGhostGlove) coachGhostGlove.visible = false;
       } else if (finaleOwnsRender) {
         cab.vignette = 0;
         shell.setOverlay(0, 0);
@@ -5087,6 +5126,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         homeNeedsRecenter = false;
       }
       homeOwnsRender = true;
+    }
+
+    if (homeWorld.isActive || prologueWorld.isActive) {
+      const prefs = inputRouter.getPrefs();
+      const left = presentingAway ? null : fillPrologueHand('left', routed, prefs, prologueLeftHandScratch);
+      const right = presentingAway ? null : fillPrologueHand('right', routed, prefs, prologueRightHandScratch);
+      homeWorld.stepHands(rawDt, left, right);
+      prologueWorld.stepHands(rawDt, left, right);
     }
 
     const inSanctuary = finaleOwnsRender && finaleSession.stage === 'sanctuary';
@@ -6896,6 +6943,26 @@ if (TEST_HOOKS) {
     oldSkyInCab(on: boolean) {
       world.tableSky.visible = on;
       cabSky.group.visible = !on;
+    },
+    setPlainSky(on: boolean) {
+      testPlainSky = on;
+      showPaintedSky();
+    },
+    get paintedSkyState() {
+      const p = cabSky.painted;
+      return { id: p.id, settled: p.settled, mix: p.uniforms.uSkyMix.value, mirror: skyMirrorUniforms.uQuestMirrorOn.value };
+    },
+    paintedSkyAt(azimuthDeg: number, elevationDeg: number) {
+      const cube = cabSky.painted.uniforms.uSky.value;
+      if (!cube) return null;
+      // The face, and the place on it, as WebGL looks a cube up.
+      const { x, y, z } = bearingDirection(azimuthDeg, elevationDeg);
+      const [ax, ay, az] = [Math.abs(x), Math.abs(y), Math.abs(z)];
+      const [face, s, t, m] = ax >= ay && ax >= az ? (x > 0 ? [0, -z, -y, ax] : [1, z, -y, ax]) : ay >= az ? (y > 0 ? [2, x, z, ay] : [3, x, -z, ay]) : z > 0 ? [4, x, -y, az] : [5, -x, -y, az];
+      const img = (cube.image as ImageBitmap[])[face];
+      const c = new OffscreenCanvas(1, 1).getContext('2d')!;
+      c.drawImage(img, -Math.floor(((s / m + 1) / 2) * img.width), -Math.floor(((t / m + 1) / 2) * img.height));
+      return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)];
     },
     binnacleStrutAxes() {
       scene.updateMatrixWorld(true);

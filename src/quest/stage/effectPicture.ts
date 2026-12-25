@@ -20,11 +20,9 @@ export class EffectPicture {
   private done = false;
   private loading: Promise<void> | null = null;
 
-  /** `without` says, in the warning, what a player sees when the picture is missing. */
   constructor(
     readonly url: string,
     name: string,
-    private readonly without: string,
   ) {
     const t = this.texture;
     t.name = name;
@@ -53,7 +51,7 @@ export class EffectPicture {
         this.texture.image = await decode(await fetcher(this.url));
         this.texture.needsUpdate = true;
       } catch (err) {
-        console.warn(`${this.texture.name} did not load; ${this.without}`, err);
+        console.warn(`${this.texture.name} did not load; the effect keeps its plain look.`, err);
       } finally {
         this.done = true;
       }

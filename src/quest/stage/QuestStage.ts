@@ -873,7 +873,7 @@ export class QuestStage {
       if (this.cabView) city.skyGlow.update();
       if (this.cabView) city.haze.update(frame.eye);
       if (this.cabView) city.searchlights.update(nowSec, frame.reducedMotion);
-      if (this.cabView && city.cabCity) city.cabCity.update(this.eyeVecScratch.set(frame.eye.x, frame.eye.y, frame.eye.z));
+      if (this.cabView && city.cabCity) city.cabCity.update(this.eyeVecScratch.set(frame.eye.x, frame.eye.y, frame.eye.z), nowSec, frame.reducedMotion);
     }
     if (session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode)) enamel.markTextureNeedsUpdate();
 

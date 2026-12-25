@@ -72,6 +72,16 @@ object MouthGeometry {
         BrushQuadrant.LOWER_RIGHT -> 0.5 * PI to 0.0
     }
 
+    /**
+     * The same on a face of this shape: on a flat mouth the rows end a little earlier at the back,
+     * so the upper and lower back molars do not run into each other at the corners.
+     */
+    fun angles(q: BrushQuadrant, width: Double, height: Double): Pair<Double, Double> {
+        val (front, back) = angles(q)
+        val early = ((0.5 - height / max(1.0, width)) * 1.25).coerceIn(0.0, 0.16)
+        return front to if (back > front) back - early else back + early
+    }
+
     /** The two jaws, the upper a touch wider, with a clear gap between their back teeth. */
     fun arch(upper: Boolean, width: Double, height: Double): Arch {
         val half = unit(width, height) * 0.03
@@ -82,7 +92,7 @@ object MouthGeometry {
     fun teeth(q: BrushQuadrant, width: Double, height: Double): List<Tooth> {
         val u = unit(width, height)
         val arch = arch(q.isUpper, width, height)
-        val (front, back) = angles(q)
+        val (front, back) = angles(q, width, height)
         val n = 48
         val pts = (0..n).map { arch.point(front + (back - front) * it / n) }
         val acc = DoubleArray(n + 1)

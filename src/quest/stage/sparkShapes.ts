@@ -10,7 +10,7 @@ import * as THREE from 'three';
 import shapesUrl from '../assets/street/spark_shapes.webp?url';
 import { EffectPicture } from './effectPicture';
 
-export const sparkPicture = new EffectPicture(shapesUrl, 'quest-spark-shapes', 'sparks in the cab are plain soft dots');
+export const sparkPicture = new EffectPicture(shapesUrl, 'quest-spark-shapes');
 
 /** The cells of the picture (scripts/quest/paintEffects.mjs `sparks`): two of 256 px over eight of 128 px. */
 export const SPARK_CELL = { foam: 0, foam2: 1, bubble: 2, jelly: 3, water: 4, star: 5, flake: 6, dot: 7, crystal: 8, sugar: 9 } as const;

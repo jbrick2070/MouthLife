@@ -86,7 +86,11 @@ describe('enamel street patch: anchor guard', () => {
     // The pool's ambient is on the finished colour, only where the pool's gate set qsPoolOn.
     const ambient = ENAMEL_STREET_PATCHES.find((p) => p.name === 'pool ambient')!;
     expect(ambient.anchor).toBe('gl_FragColor = vec4(filmTone(baseColor), 1.0);');
-    expect(ambient.before!.replace(/\/\/.*$/gm, '').trim()).toMatch(/^if \(qsPoolOn > 0\.5\) baseColor \*= vec3\([^)]*\);$/);
+    expect(ambient.before!.replace(/\/\/.*$/gm, '').trim()).toMatch(/^if \(qsPoolOn > 0\.5\) baseColor \*= vec3\([^)]*\);\s*if \(qsPearl > 0\.004\) \{[^{}]*\}$/);
+    // The pearl street (its light, its mirror) is the cab's alone: qsPearl stays 0 at the table, in the museum look, at uDetail 0 and on the crowns.
+    expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toMatch(
+      /float qsPearl = 0\.0;\s*if \(!QS_MUSEUM && uQuestStreet > 0\.5 && uDetail > 0 && uGlobalSmoothnessOverride < 0\.0 && uQuestLook\.x > 0\.1 && vVertColor\.g >= -2\.5\) \{\s*qsPearl = 1\.0 - plaqueMask;/,
+    );
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toContain('float qsPoolOn = 0.0;');
     // The pool's spec kick and the dense plaque are behind qsPoolV (0 off the pool) and qsGround.
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'film and enamel specular')!.after).toContain('if (qsPoolV > 0.0) spec +=');

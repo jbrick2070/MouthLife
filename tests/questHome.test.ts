@@ -696,8 +696,8 @@ describe('Home: the globe that turns', () => {
     const before = g.document;
     g.document = { createElement: makeStubCanvas };
     try {
-      const a = createPlaceSky();
-      expect(createPlaceSky().group).toBe(a.group);
+      const a = createPlaceSky('home');
+      expect(createPlaceSky('home').group).toBe(a.group);
       expect(a.group.visible).toBe(true);
     } finally {
       g.document = before;

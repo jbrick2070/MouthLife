@@ -97,7 +97,8 @@ export function buildShelf(save: MouthLifeSaveV2, times: ShelfTimesMap = {}): Sh
 
 /** Builds one InstancedMesh for the 5 campaign shelf stars (default fog:true matches prewarm basic instanced program). */
 export function createShelfStars(entries: readonly ShelfEntry[], spacingM = 0.16): THREE.InstancedMesh {
-  const geo = new THREE.ExtrudeGeometry(fivePointStarShape(0.026, 0.012), {
+  const outer = 0.026;
+  const geo = new THREE.ExtrudeGeometry(fivePointStarShape(outer, 0.012), {
     depth: 0.006,
     bevelEnabled: false,
     steps: 1,
@@ -114,8 +115,10 @@ export function createShelfStars(entries: readonly ShelfEntry[], spacingM = 0.16
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i];
     const u = entries.length > 1 ? i / (entries.length - 1) - 0.5 : 0;
-    pos.set(u * spacingM * Math.max(1, entries.length - 1), e.state === 'completed' ? 0.04 : 0.02, 0);
-    scale.setScalar(e.state === 'completed' ? 0.9 + Math.min(5, e.stars) * 0.09 : 0.45);
+    // An unearned star is a dark one, large enough to read as a place to fill. Each stands on its two lower points.
+    const size = e.state === 'completed' ? 0.9 + Math.min(5, e.stars) * 0.09 : 0.7;
+    pos.set(u * spacingM * Math.max(1, entries.length - 1), outer * Math.sin(Math.PI * 0.3) * size, 0);
+    scale.setScalar(size);
     m.compose(pos, quat, scale);
     mesh.setMatrixAt(i, m);
     color.setHex(e.state === 'completed' ? (e.finish === 'pristine' ? 0xfacc15 : MOLAR_FINISH_COLORS[e.finish][0]) : 0x334155);
