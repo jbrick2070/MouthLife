@@ -19,6 +19,26 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ['if (uDiveLook > 0.5) cleanEnamel *= 0.84;', 'cleanEnamel *= vec3(0.72, 0.715, 0.70) * (rim ? 0.92 : 1.0);'],
   // However many lights meet on it, cleared enamel rolls off before white; plaque has its own roll-off below.
   ['gl_FragColor = vec4(filmTone(baseColor), 1.0);', 'baseColor = mix(rollOff(baseColor * 0.92), baseColor, plaqueMask);\n    gl_FragColor = vec4(filmTone(baseColor), 1.0);'],
+  // Plaque in two tones (the Apple stage has the same five steps). It covers the enamel sooner, so it reads thick.
+  [
+    'float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));',
+    'float plaqueMask = cleanEdge * mix(0.68, 0.98, uDetail > 0 ? smoothstep(0.14, 0.40, rawPlaque) : smoothstep(0.18, 0.72, rawPlaque));',
+  ],
+  // The hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
+  [
+    'slimeAlbedo *= (0.78 + 0.34 * microTex);',
+    'slimeAlbedo *= (0.78 + 0.34 * microTex);\n    if (filmOn > 0.0) {\n      vec3 hollow = mix(uPellicleColor, uBiofilmColor * 0.84, 0.7);\n      slimeAlbedo = mix(hollow, slimeAlbedo, smoothstep(0.10, 0.50, film.b));\n    }',
+  ],
+  // The blue-violet sheen greyed the colour.
+  [
+    'plaqueLit += sheen * (0.16 + 0.72 * fresnel) * matureBiofilm;',
+    'plaqueLit += sheen * (0.16 + 0.72 * fresnel) * matureBiofilm * (filmOn > 0.0 ? 0.4 : 1.0);',
+  ],
+  // Small wet glints on the crests.
+  [
+    'baseColor *= 1.0 + headlamp(vWorldPos, N);',
+    'baseColor *= 1.0 + headlamp(vWorldPos, N);\n    if (filmOn > 0.0) baseColor += vec3(1.0, 0.98, 0.85) * pow(max(dot(N, H2), 0.0), 40.0) * 0.25 * plaqueMask * smoothstep(0.35, 0.70, film.b);',
+  ],
   // The plaque's folds (stage/plaque_film.webp: red and green the tilt, blue the height). Its height stands in for the
   // fine noise, so the picture's one read takes the place of work the shader already did.
   [
@@ -36,7 +56,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ],
   [
     'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
-    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
+    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    if (filmOn > 0.0) plaqueLit *= 0.95;\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
   ],
 ];
 
