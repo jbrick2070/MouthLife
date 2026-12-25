@@ -58,6 +58,8 @@ describe('the sky the cleared enamel mirrors', () => {
       setStageSky(host, 0xcc6677);
       expect((before.uniforms.uStageGum.value as THREE.Color).getHex(THREE.LinearSRGBColorSpace)).toBe(0xcc6677);
       expect(low(before), host).toBe(low(createStageSurface(shared) as THREE.ShaderMaterial));
+      // gold plaque under two pictures looked alight: only Accra's folds are shallower
+      expect((before.uniforms.uStageFolds.value as number) < 1, host).toBe(host === 'accra');
       return low(before);
     });
     expect(new Set(seen).size).toBe(5);

@@ -39,7 +39,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // The hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
   [
     'slimeAlbedo *= (0.78 + 0.34 * microTex);',
-    'slimeAlbedo *= (0.78 + 0.34 * microTex);\n    if (filmOn > 0.0) {\n      vec3 hollow = mix(uPellicleColor, uBiofilmColor * 0.84, 0.7);\n      slimeAlbedo = mix(hollow, slimeAlbedo, smoothstep(0.10, 0.50, film.b));\n    }',
+    'slimeAlbedo *= (0.78 + 0.34 * microTex);\n    if (filmOn > 0.0) {\n      vec3 hollow = mix(uPellicleColor, uBiofilmColor * 0.84, 0.7);\n      slimeAlbedo = mix(hollow, slimeAlbedo, max(smoothstep(0.10, 0.50, film.b), uDetail > 1 ? 1.0 - uStageFolds : 0.0));\n    }',
   ],
   // The blue-violet sheen greyed the colour.
   [
@@ -55,11 +55,11 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // fine noise, so the picture's one read takes the place of work the shader already did.
   [
     'uniform sampler2D uSurfaceTex;',
-    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;\n  uniform vec3 uStageGum;\n  // Cleared enamel\'s polish (stage/enamel_polish.webp: red and green a slight tilt, blue ivory to pearl).\n  uniform sampler2D uStagePolish;\n  uniform float uStagePolishOn;',
+    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;\n  uniform vec3 uStageGum;\n  // Cleared enamel\'s polish (stage/enamel_polish.webp: red and green a slight tilt, blue ivory to pearl).\n  uniform sampler2D uStagePolish;\n  uniform float uStagePolishOn;\n  // How deep the plaque\'s two laid-over pictures read on ultra: 1, less where they looked like molten fire.\n  uniform float uStageFolds;',
   ],
   [
     'float microTex = n1 * 0.65 + n2 * 0.35;',
-    'vec2 filmAt = vWorldPos.xz * uStageFilmLook.y;\n    // Medium bends the one read, so the swirls do not line up; ultra lays a turned, smaller second copy over it in patches.\n    if (uDetail == 1) filmAt += (vec2(valueNoise(vWorldPos.xz * 0.23), valueNoise(vWorldPos.xz * 0.23 + 7.1)) - 0.5) * 0.7 * uStageFilmLook.y;\n    vec3 film = texture2D(uStageFilm, filmAt).rgb;\n    if (uDetail > 1) {\n      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);\n      vec3 other = texture2D(uStageFilm, turn * filmAt * 0.73).rgb;\n      vec2 tilt = vec2(other.r - 0.502, 0.502 - other.g) * turn;\n      other.rg = vec2(0.502 + tilt.x, 0.502 - tilt.y);\n      film = mix(other, film, smoothstep(0.35, 0.65, valueNoise(vWorldPos.xz * 0.23) + (film.b - other.b) * 0.3));\n    }\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
+    'vec2 filmAt = vWorldPos.xz * uStageFilmLook.y;\n    // Medium bends the one read, so the swirls do not line up; ultra lays a turned, smaller second copy over it in patches.\n    if (uDetail == 1) filmAt += sin(vWorldPos.zx * vec2(0.55, 0.47) + 1.7 * sin(vWorldPos.xz * vec2(0.41, 0.36))) * 0.3 * uStageFilmLook.y;\n    vec3 film = texture2D(uStageFilm, filmAt).rgb;\n    if (uDetail > 1) {\n      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);\n      vec3 other = texture2D(uStageFilm, turn * filmAt * 0.73).rgb;\n      vec2 tilt = vec2(other.r - 0.502, 0.502 - other.g) * turn;\n      other.rg = vec2(0.502 + tilt.x, 0.502 - tilt.y);\n      film = mix(other, film, smoothstep(0.35, 0.65, valueNoise(vWorldPos.xz * 0.23) + (film.b - other.b) * 0.3));\n    }\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
   ],
   ['n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));', 'if (uStageFilmLook.x < 0.5) n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));'],
   [
@@ -68,7 +68,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   ],
   [
     'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
-    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    if (filmOn > 0.0) plaqueLit *= 0.95;\n    // Polished enamel: warm ivory running to cool pearl, with the city\'s evening sky lying on it. The sky is mixed in,\n    // never added, so it brings colour and depth without more white.\n    if (uDetail > 0 && plaqueMask < 0.97) {\n      cleanEnamel *= mix(vec3(1.05, 0.985, 0.88), vec3(0.93, 0.985, 1.08), polish.b);\n      vec3 mirrored = reflect(-V, safeUnit(N + vec3(polishTilt.x, 0.0, polishTilt.y) * 0.7));\n      float streak = 1.0 - smoothstep(0.0, 0.2, abs(mirrored.y - 0.64));\n      vec3 sky = mix(uStageSkyLow, uStageSkyHigh, smoothstep(0.35, 0.9, mirrored.y));\n      float shine = min(0.45, 0.08 + 0.6 * fresnel + 0.3 * streak * streak) * (1.0 - plaqueMask) * (vToothId > 0.5 ? 0.4 : 1.0);\n      cleanEnamel = mix(cleanEnamel, sky, shine);\n    }\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
+    '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround * (uDetail > 1 ? uStageFolds : 1.0);\n    if (filmOn > 0.0) plaqueLit *= 0.95;\n    // Polished enamel: warm ivory running to cool pearl, with the city\'s evening sky lying on it. The sky is mixed in,\n    // never added, so it brings colour and depth without more white.\n    if (uDetail > 0 && plaqueMask < 0.97) {\n      cleanEnamel *= mix(vec3(1.05, 0.985, 0.88), vec3(0.93, 0.985, 1.08), polish.b);\n      vec3 mirrored = reflect(-V, safeUnit(N + vec3(polishTilt.x, 0.0, polishTilt.y) * 0.7));\n      float streak = 1.0 - smoothstep(0.0, 0.2, abs(mirrored.y - 0.64));\n      vec3 sky = mix(uStageSkyLow, uStageSkyHigh, smoothstep(0.35, 0.9, mirrored.y));\n      float shine = min(0.45, 0.08 + 0.6 * fresnel + 0.3 * streak * streak) * (1.0 - plaqueMask) * (vToothId > 0.5 ? 0.4 : 1.0);\n      cleanEnamel = mix(cleanEnamel, sky, shine);\n    }\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
   ],
   // Ivory crowns, as on Home: blue shade and haze made them grey metal. Only sculpted crowns carry a tooth number.
   // The tint keeps the brightness (dark crowns are lifted by at most 22 %) and less of the blue haze lands on them.
@@ -94,12 +94,12 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
     'float cleanSheen = uGlobalSmoothnessOverride < 0.0 ? pow(max(dot(N, H1), 0.0), 10.0) * 0.26 : 0.0;',
     'float cleanSheen = pow(max(dot(N, H1), 0.0), 10.0) * 0.12;',
   ],
-  // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases. Four
-  // reads around a slowly wandering point make a soft, wavy, liquid edge. Only the drawing: which cells hurt is the
+  // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases. On ultra
+  // four reads around a slowly wandering point make a soft, wavy, liquid edge; medium makes do with one. Only the drawing: which cells hurt is the
   // game's, and unchanged.
   [
     'float bVal = surf.b;',
-    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail > 0 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vec2(valueNoise(vWorldPos.xz * 1.3), valueNoise(vWorldPos.xz * 1.3 + 17.0)) - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }\n    bVal *= collar;',
+    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail == 1 && !rim) {\n      // Medium: one read at a wandering point, eased between cell middles, so the edge is soft and keeps its place.\n      vec2 size = uWorldSize * 4.0;\n      vec2 wander = sin(vWorldPos.zx * vec2(2.9, 3.1) + 1.7 * sin(vWorldPos.xz * vec2(1.3, 1.1)));\n      vec2 cellAt = (uv + wander * 0.7 * vec2(0.25) / uWorldSize) * size - 0.5;\n      vec2 part = fract(cellAt);\n      bVal = texture2D(uSurfaceTex, (floor(cellAt) + part * part * (3.0 - 2.0 * part) + 0.5) / size).b;\n    } else if (uBChannelMode >= 2 && uDetail > 1 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vec2(valueNoise(vWorldPos.xz * 1.3), valueNoise(vWorldPos.xz * 1.3 + 17.0)) - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }\n    bVal *= collar;',
   ],
 ];
 
@@ -174,6 +174,7 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
       uStageGum: STAGE_SKY.gum,
       uStagePolish: { value: null },
       uStagePolishOn: { value: 0 },
+      uStageFolds: STAGE_SKY.folds,
     },
     vertexShader: shared.vertexShader,
     fragmentShader,
@@ -195,7 +196,7 @@ const CITY_SKY: Readonly<Record<string, readonly [low: number, high: number]>> =
 };
 
 /** Shared by every stage surface, so a stage built before the surface is ready still gets its city's sky. */
-const STAGE_SKY = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, gum: { value: new THREE.Color() } };
+const STAGE_SKY = { low: { value: new THREE.Color() }, high: { value: new THREE.Color() }, gum: { value: new THREE.Color() }, folds: { value: 1 } };
 
 /** Sets the sky the city's cleared enamel mirrors, and the gum colour of the ground under its rows of teeth. */
 export function setStageSky(hostId: string, gumHex: number): void {
@@ -203,6 +204,8 @@ export function setStageSky(hostId: string, gumHex: number): void {
   STAGE_SKY.low.value.setHex(low, THREE.LinearSRGBColorSpace);
   STAGE_SKY.high.value.setHex(high, THREE.LinearSRGBColorSpace);
   STAGE_SKY.gum.value.setHex(gumHex, THREE.LinearSRGBColorSpace);
+  // Accra's gold plaque under two pictures looked alight: shallower folds there.
+  STAGE_SKY.folds.value = hostId === 'accra' ? 0.5 : 1;
 }
 
 /** How often the plaque's folds repeat in one world unit. */
