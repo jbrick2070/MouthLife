@@ -635,6 +635,8 @@ export class SceneManager {
       const today = new Date();
       this.homeHat = homeBalloonHat(today.getMonth() + 1, today.getDate());
       this.homeBalloon?.wearHat(this.homeHat);
+      // One that did not come last time (its file, or the graphics lost meanwhile) is asked for once more.
+      if (!this.homeBalloon) this.homeBalloonAsked = false;
     }
     if (this.activeTier === 'low') {
       this.homeBalloon?.hide();
@@ -656,7 +658,7 @@ export class SceneManager {
     balloon.group.visible = true;
     const ready = await this.warmed(balloon.group);
     balloon.hide();
-    if (!ready) return balloon.dispose();
+    if (!ready || this.homeBalloon) return balloon.dispose();
     balloon.wearHat(this.homeHat);
     this.homeBalloon = balloon;
     this.earthBackdrop.rootGroup.add(balloon.group);

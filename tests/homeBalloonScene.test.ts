@@ -151,4 +151,16 @@ describe('when Home flies it', () => {
     expect(meshes(balloon)[1].visible).toBe(false);
     expect(balloon.group.visible).toBe(false);
   });
+
+  it('asks once a visit while there is none, and once more the next time Home opens', () => {
+    const { scene, step } = home(12);
+    scene.homeBalloon = null;
+    for (const sec of [100, 103, 110]) step(sec);
+    expect(scene.standHomeBalloon).toHaveBeenCalledTimes(1);
+    scene.currentMode = 'ARCADE';
+    step(111);
+    scene.currentMode = 'HUB';
+    for (const sec of [120, 123, 130]) step(sec);
+    expect(scene.standHomeBalloon).toHaveBeenCalledTimes(2);
+  });
 });

@@ -103,6 +103,18 @@ describe("Home's balloon", () => {
     expect(balloon.object.visible).toBe(false);
   });
 
+  it('comes under Reduce Motion however late its tooth is; in motion, a late one waits for the next pass', async () => {
+    for (const still of [true, false]) {
+      vi.stubGlobal('fetch', async () => new Response(shipped()));
+      const balloon = createHomeBalloon(new CabPaint(), true);
+      // No promise settles in here: the tooth has not come yet.
+      run((dt) => balloon.step(dt, still, false), HOME_BALLOON.firstSec + 4);
+      await new Promise((r) => setTimeout(r, 20));
+      run((dt) => balloon.step(dt, still, false), 1);
+      expect(shown(balloon.object)).toBe(still);
+    }
+  });
+
   it('stands still, full size, under Reduce Motion', async () => {
     const balloon = await ready();
     balloon.step(0.01, true, false);

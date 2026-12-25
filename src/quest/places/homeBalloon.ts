@@ -35,22 +35,25 @@ const STILL_AT = 0.5;
 /** The basket on longer ropes, so the hat stands clear of the balloon's mouth, and enamel light enough for Home's paint. */
 const SEEN_FROM_BELOW = { drop: 0.65, light: 1.4 };
 
+/** How steeply a smooth line runs through step `k`; level where the steps turn back. */
+function slope(steps: readonly number[], k: number): number {
+  const last = steps.length - 1;
+  const before = steps[k] - steps[Math.max(0, k - 1)];
+  const after = steps[Math.min(last, k + 1)] - steps[k];
+  if (k === 0) return after;
+  if (k === last) return before;
+  return before * after > 0 ? (2 * before * after) / (before + after) : 0;
+}
+
 /** A smooth line through the even steps that never swings past one of them. */
 function along(steps: readonly number[], at: number): number {
   const last = steps.length - 1;
   const x = THREE.MathUtils.clamp(at, 0, 1) * last;
   const i = Math.min(last - 1, Math.floor(x));
   const t = x - i;
-  const slope = (k: number): number => {
-    const before = steps[k] - steps[Math.max(0, k - 1)];
-    const after = steps[Math.min(last, k + 1)] - steps[k];
-    if (k === 0) return after;
-    if (k === last) return before;
-    return before * after > 0 ? (2 * before * after) / (before + after) : 0;
-  };
   const t2 = t * t;
   const t3 = t2 * t;
-  return (2 * t3 - 3 * t2 + 1) * steps[i] + (t3 - 2 * t2 + t) * slope(i) + (3 * t2 - 2 * t3) * steps[i + 1] + (t3 - t2) * slope(i + 1);
+  return (2 * t3 - 3 * t2 + 1) * steps[i] + (t3 - 2 * t2 + t) * slope(steps, i) + (3 * t2 - 2 * t3) * steps[i + 1] + (t3 - t2) * slope(steps, i + 1);
 }
 
 /** The middle of the balloon at `at` (0 to 1) of its way, from the player's head, ahead being -Z. */
@@ -121,9 +124,8 @@ export function createHomeBalloon(paint: CabPaint, hat: boolean): HomeBalloon {
       }
       const pass = builtAt < 0 || hidden ? -1 : homeBalloonAt(sec, reducedMotion);
       const at = reducedMotion && pass >= 0 ? STILL_AT : pass;
-      // The pass it would be part of must not have begun without it.
-      const begun = reducedMotion ? HOME_BALLOON.firstSec : sec - at * HOME_BALLOON.crossSec;
-      object.visible = at >= 0 && builtAt <= begun;
+      // The pass it would be part of must not have begun without it. Standing still, it may come at any time.
+      object.visible = at >= 0 && (reducedMotion || builtAt <= sec - at * HOME_BALLOON.crossSec);
       if (!object.visible) return;
       const turn = reducedMotion ? 0 : (sec / HOME_BALLOON.swaySec) * Math.PI * 2;
       homeBalloonPlace(at, object.position);
