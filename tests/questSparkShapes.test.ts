@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SURGE_MAX } from '../src/config/gameConfig';
+import { QUALITY_TIER_SPECS, SURGE_MAX } from '../src/config/gameConfig';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
-import { FOAM_CLUMP, helperWakeBurst } from '../src/quest/stage/bursts';
+import { FOAM_CLUMP, helperWakeBurst, moundPopBurst } from '../src/quest/stage/bursts';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
 import { CAB_SPARK, FOAM_TINT, SPARK_WIDEST, sparkPicture, sparkPose, type CabSpark, type SparkPose, type SparkSlot } from '../src/quest/stage/sparkShapes';
 import { surgeStrip } from '../src/quest/stage/surgeWave';
@@ -233,6 +233,31 @@ describe('sparks in the cab', () => {
     s.next();
     expect(uniforms.uSparkPicture.value).toBe(1);
     expect(uniforms.uSparkShapes.value).toBe(sparkPicture.texture);
+    s.stage.dispose();
+  });
+
+  it('a sealed zone keeps its stars to the end while a Surge rolls, the brush foams and mounds pop; the table keeps its own number of sparks', async () => {
+    await load();
+    const s = ride();
+    s.session.surgeMeter = SURGE_MAX;
+    s.next({ fireRinseRequested: true, scrubHeld: true });
+    s.city.bus.emit('district:sealed', { districtIdx: 0, sealedCount: 1 } as never);
+    s.next({ scrubHeld: true });
+    const stars = s.thrown().filter(({ is }) => is === CAB_SPARK.star);
+    expect(stars).toHaveLength(60);
+    const seat = s.session.probePos;
+    for (let k = 0; k < 8; k++) moundPopBurst(s.stage.entities, seat.x + 2, s.session.probeY, seat.z + k * 0.3, 0x99aa33);
+    const born = stars.map(({ p }) => p.life);
+    for (let t = DT; t < 1.2; t += DT) {
+      s.next({ scrubHeld: true });
+      stars.forEach(({ i, p }, k) => {
+        if (t < born[k] - 3 * DT) expect(p.active && s.stage.closeUp.sparks.kindOf(i) === CAB_SPARK.star, `star ${k} of ${born[k]} s, ${t.toFixed(2)} s on`).toBe(true);
+      });
+    }
+    // At the table a spark is a little solid, and none of the cab's is left standing past its slots.
+    s.stage.setCabView(false);
+    expect(s.pool.particleInst.count).toBe(QUALITY_TIER_SPECS.medium.particleCap);
+    expect(s.pool.particles.slice(QUALITY_TIER_SPECS.medium.particleCap).some((p) => p.active)).toBe(false);
     s.stage.dispose();
   });
 

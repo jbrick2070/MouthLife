@@ -218,6 +218,8 @@ interface EntityInternals {
   shadowInst: THREE.InstancedMesh;
   particleInst: THREE.InstancedMesh;
   particles: SparkSlot[];
+  activeParticleCap: number;
+  parkParticles(from: number): void;
 }
 
 /** The batch names whose materials take the near fade, lit (shader patch) or basic (compile hook). */
@@ -507,7 +509,7 @@ export class CabCloseUp {
   private readonly gateBeaconOut = { x: 0, y: 0, z: 0, width: 0, height: 0 };
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
-  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
+  private readonly table: { particleCap: number; particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
   private readonly cabShardGeo: THREE.BufferGeometry;
   /** What the pool's sparks are in the cab. */
   readonly sparks: SparkShapes;
@@ -572,7 +574,7 @@ export class CabCloseUp {
       hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
     }
 
-    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry, shardGeo: fx.shardInst.geometry };
+    this.table = { particleCap: fx.activeParticleCap, particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry, shardGeo: fx.shardInst.geometry };
     this.cabShardGeo = fx.shardInst.geometry.clone().scale(CAB_SHARD_SCALE, CAB_SHARD_SCALE, CAB_SHARD_SCALE);
     this.sparks = new SparkShapes(this.near, CAB_PARTICLE_SCALE, CAB_PARTICLE_FADE_M, fx.particles.length);
     this.tableFan = fx.bristleArcMesh ? { geometry: fx.bristleArcMesh.geometry, material: fx.bristleArcMesh.material } : null;
@@ -771,6 +773,10 @@ export class CabCloseUp {
     this.near.value.x = cab ? 1 : 0;
     fx.particleInst.geometry = cab ? this.sparks.geometry : this.table.particleGeo;
     fx.particleInst.material = cab ? this.sparks.material : this.table.particleMat;
+    // The Surge's spray alone takes 140 sparks a second: with the table's 180 slots it ran over a sealed zone's
+    // stars in mid-flight. In the cab a spark is two triangles, so every slot the pool has is in use.
+    fx.activeParticleCap = fx.particleInst.count = cab ? fx.particles.length : this.table.particleCap;
+    if (!cab) fx.parkParticles(this.table.particleCap);
     if (cab) this.sparks.reset(fx.particles);
     fx.shardInst.geometry = cab ? this.cabShardGeo : this.table.shardGeo;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
