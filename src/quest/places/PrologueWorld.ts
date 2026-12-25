@@ -22,6 +22,7 @@ import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
 import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCrystal } from './enamelCrystal';
+import { OpeningShot } from './openingShot';
 import { createPlaceHands, type PlaceHands } from './placeHands';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import {
@@ -234,6 +235,9 @@ export class PrologueWorld {
   private readonly anchorGroup = new THREE.Group();
   private readonly roomGroup = new THREE.Group();
   private sky: PlaceSky | null = null;
+  private readonly shot = new OpeningShot();
+  /** The crystal's size for the part of the story; the opening shot's growth comes on top. */
+  private crystalSize = 1;
   private readonly sampleGroup = new THREE.Group();
   private readonly previewCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.05, 250);
 
@@ -350,6 +354,11 @@ export class PrologueWorld {
     return this.selectedSampleIdx;
   }
 
+  /** Seconds since the opening's star began to light up. */
+  get openingSec(): number {
+    return this.shot.sec;
+  }
+
   get crystalHeldBy(): HandSide | null {
     return this.grab.holder;
   }
@@ -408,6 +417,8 @@ export class PrologueWorld {
     this.crystalBaseLocal.copy(this.crystalHomeLocal);
     this.anchorCaptured = false;
     this.clockSec = 0;
+    this.crystalSize = 1;
+    this.shot.begin();
     this.turnSec = IDLE_YAW_RAD / IDLE_TURN_RAD_S;
     this.toViewer.set(0, 0, 1);
     this.takenBy = null;
@@ -497,6 +508,7 @@ export class PrologueWorld {
     this.applyBeatLook();
     crystal.position.copy(this.crystalHomeLocal);
     crystal.rotation.set(0.18, IDLE_YAW_RAD, 0);
+    this.crystal.setHead(this.tmpVec.copy(this.crystalHomeLocal).negate());
     this.crystal.update(0, 0, this.deps.isReducedMotion());
     this.paintCard();
 
@@ -579,6 +591,11 @@ export class PrologueWorld {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
     }
     this.sky?.update(this.clockSec, reduced);
+    // One that loaded while all was dark is there at once: the shot is its fade.
+    if (!this.shot.started && this.sky?.settled) this.sky.finish();
+    const opening = this.shot.step(ctx.dt, this.sky?.settled ?? true, reduced || this.deps.isPassthrough());
+    this.sky?.setFront(opening.front);
+    if (this.cardMesh) this.cardMesh.material.opacity = opening.card;
 
     // Grab, turn, and pass the enamel crystal between hands.
     if (this.crystalMesh) {
@@ -648,13 +665,15 @@ export class PrologueWorld {
         }
       }
       const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
-      const now = this.crystalMesh.scale.x;
-      this.crystalMesh.scale.setScalar(reduced ? size : now + (size - now) * Math.min(1, ctx.dt * 6));
+      this.crystalSize = reduced ? size : this.crystalSize + (size - this.crystalSize) * Math.min(1, ctx.dt * 6);
+      this.crystalMesh.scale.setScalar(this.crystalSize * opening.crystalSize);
+      this.crystal?.setOpening(opening.crystalLight, opening.crystalSize);
       // Where the head is, seen from the crystal (the anchor itself when there is no head pose).
       if (ctx.viewer) this.toViewer.set(ctx.viewer.x, ctx.viewer.y, ctx.viewer.z).applyMatrix4(this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert());
       else this.toViewer.set(0, 0, 0);
       this.toViewer.sub(this.crystalMesh.position);
-      this.crystal?.update(this.clockSec, ctx.dt, reduced, heldBy !== null, this.toViewer);
+      // The atoms wait inside the star until it is alight, unless the player has already read on.
+      this.crystal?.update(this.clockSec, opening.atoms || this.beatIdx > 0 ? ctx.dt : 0, reduced, heldBy !== null, this.toViewer);
     }
 
     // Update Beat 2 sample world positions for ray picking & fingertip touch.
@@ -787,7 +806,7 @@ export class PrologueWorld {
 
   /** The gloves, once a frame, under an open card too. */
   stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
-    this.hands?.step(dt, left, right, this.deps.isPassthrough());
+    this.hands?.step(dt, left, right, this.deps.isPassthrough(), this.shot.look.crystalLight);
   }
 
   private advance(): void {

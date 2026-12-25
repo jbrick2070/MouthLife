@@ -3,7 +3,7 @@
 // painted sky behind them. One sky, made once and kept; only one place shows it at a time.
 
 import * as THREE from 'three';
-import { buildCabSky, type CabSky } from '../stage/cabSky';
+import { ALL_LIT, buildCabSky, type CabSky } from '../stage/cabSky';
 import { instancedStandIn } from '../stage/prewarm';
 
 export const PLACE_SKY = { horizon: 0x0b2447, mid: 0x071630, zenith: 0x030817, starFloorY: -1, starCount: 2200, starScale: 1.7 } as const;
@@ -17,6 +17,12 @@ export interface PlaceSky {
   readonly group: THREE.Group;
   /** The aurora's drift and the twinkles, both still under Reduce Motion. */
   update(nowSec: number, reducedMotion: boolean): void;
+  /** True once the sky has loaded, or could not be. */
+  readonly settled: boolean;
+  /** Shows a sky that has just loaded at once, without its fade. */
+  finish(): void;
+  /** The opening: how far its star's light has come (cabSky.ts). A sky starts out with all of it. */
+  setFront(front: number): void;
   /** Takes the sky out of its place (it is kept for the next one). */
   dispose(): void;
 }
@@ -48,11 +54,18 @@ export function createPlaceSky(place: SkyPlace): PlaceSky {
   // Fetched ahead, it is there from the first frame; one that is still loading comes up softly.
   s.painted.finish();
   s.setLights(LIGHTS[place].starFloorY, LIGHTS[place].moon);
+  s.setFront(ALL_LIT);
   s.group.visible = true;
   return {
     group: s.group,
     update: (nowSec, reducedMotion) => s.update(nowSec, reducedMotion),
+    get settled() {
+      return s.painted.settled;
+    },
+    finish: () => s.painted.finish(),
+    setFront: (front) => s.setFront(front),
     dispose: () => {
+      s.setFront(ALL_LIT);
       s.group.removeFromParent();
       // A place that has already taken the sky over keeps its own picture.
       if (s.painted.id === place) void s.painted.show(null);
