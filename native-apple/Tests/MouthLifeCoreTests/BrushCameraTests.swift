@@ -1,3 +1,4 @@
+import simd
 import XCTest
 @testable import MouthLifeCore
 
@@ -663,5 +664,20 @@ final class BrushCameraTests: XCTestCase {
         assertVec(BrushCamera.reportCamera(stageWidth: 64, stageDepth: 32, clockSec: 99, reducedMotion: true).pos, still)
         // the web's own fit backs off keeping the angle
         assertVec(BrushCamera.reportCamera(stageWidth: 64, stageDepth: 32, clockSec: 0, reducedMotion: false, dolly: 2).pos, SIMD3(32, 47.5, 60))
+    }
+}
+
+final class HomeBesideDeckTests: XCTestCase {
+    func testTheMouthStandsInTheMiddleOfWhatThePanelLeaves() {
+        let aspect = 2.17, fov = BrushCamera.fovDeg(aspect: aspect), deckLeft = 0.52
+        let pose = BrushCamera.hubCamera(yaw: 0, pitch: BrushCamera.hubRestPitch, portrait: false, dolly: BrushCamera.homeBesideDolly)
+        let turn = -BrushCamera.homeBesideTurn(deckLeft: deckLeft, aspect: aspect, verticalFovDeg: fov)
+        let to = pose.look - pose.pos
+        let ahead = SIMD3<Double>(to.x * cos(turn) + to.z * sin(turn), to.y, to.z * cos(turn) - to.x * sin(turn))
+        // where the point the camera looked at before now shows, from 0 at the left edge to 1 at the right
+        let depth = simd_dot(to, simd_normalize(ahead))
+        let right = simd_normalize(simd_cross(ahead, SIMD3<Double>(0, 1, 0)))
+        let x = 0.5 + simd_dot(to, right) / (depth * 2 * tan(fov * .pi / 360) * aspect)
+        XCTAssertEqual(x, deckLeft / 2, accuracy: 0.03)
     }
 }

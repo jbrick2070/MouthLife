@@ -375,6 +375,14 @@ public enum BrushCamera {
         return (0.5 - high / (depth * 2 * tan(verticalFovDeg * .pi / 360)), depth)
     }
 
+    /// Home on a phone held sideways: the panel stands at the right, from `deckLeft` (0 at the picture's left edge,
+    /// 1 at its right) on. The camera steps back by `homeBesideDolly` and turns right by this many radians, so the
+    /// mouth stands in the middle of what is left. It turns where it stands: moving aside would show the arch askew.
+    public static func homeBesideTurn(deckLeft: Double, aspect: Double, verticalFovDeg: Double) -> Double {
+        atan((1 - deckLeft) * tan(verticalFovDeg * .pi / 360) * aspect)
+    }
+    public static let homeBesideDolly: Double = 1.8
+
     /// Home upright: the Earth in the middle of the free space over the teeth (or over a panel that covers them),
     /// and filling it. `top` and `bottom` are that space's edges, from 0 at the picture's top to 1 at its bottom.
     /// Answers how far to lift the Earth from `homeEarthPlace` along the camera's up, and its scale; nil if the

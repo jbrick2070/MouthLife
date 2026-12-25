@@ -127,6 +127,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public struct HomeSky: Equatable, Sendable {
         public var top: Double?
         public var panelTop: Double?
+        /// The left edge of Home's panel where it stands beside the mouth (a phone held sideways; nil: none).
+        public var deckLeft: Double?
     }
     public let homeSky = OSAllocatedUnfairLock(initialState: HomeSky())
     /// The Earth's lift and size as shown, eased (render thread only).
@@ -1871,7 +1873,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 pitch: Double(hubOrbitPitch),
                 portrait: isPortrait,
                 parallaxX: Double(latestGyroSnapshot.parallaxX),
-                parallaxY: Double(latestGyroSnapshot.parallaxY)
+                parallaxY: Double(latestGyroSnapshot.parallaxY),
+                dolly: homeDeckBeside == nil ? 1 : BrushCamera.homeBesideDolly
             )
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 
@@ -1948,6 +1951,20 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             up: RenderBridge.scnVec3(0, 1, 0),
             localFront: RenderBridge.scnVec3(0, 0, -1)
         )
+        turnHomeAside()
+    }
+
+    /// The left edge of a panel standing beside Home's mouth, while Home is shown sideways.
+    private var homeDeckBeside: Double? {
+        guard appMode == .hub, !BrushCamera.isPortrait(aspect: Double(viewportAspect)) else { return nil }
+        return homeSky.withLock { $0.deckLeft }
+    }
+
+    private func turnHomeAside() {
+        guard let deckLeft = homeDeckBeside else { return }
+        let aspect = Double(viewportAspect)
+        let turn = BrushCamera.homeBesideTurn(deckLeft: deckLeft, aspect: aspect, verticalFovDeg: BrushCamera.fovDeg(aspect: aspect))
+        cameraNode.simdWorldOrientation = simd_quatf(angle: -Float(turn), axis: SIMD3<Float>(0, 1, 0)) * cameraNode.simdWorldOrientation
     }
 
     private func updateCameraRig(dt: Float) {
@@ -1971,6 +1988,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 up: RenderBridge.scnVec3(0, 1, 0),
                 localFront: RenderBridge.scnVec3(0, 0, -1)
             )
+            turnHomeAside()
         }
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits
