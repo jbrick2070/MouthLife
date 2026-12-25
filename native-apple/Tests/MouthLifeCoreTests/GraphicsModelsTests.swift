@@ -132,6 +132,21 @@ final class StageLookTests: XCTestCase {
     private let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
+    /// The enamel shader's lines, spaces evened out. A check of the source: the app's shaders cannot be run from here.
+    private func enamelShader() throws -> [String] {
+        try String(contentsOf: repo.appendingPathComponent("MouthLifeApp/Render/EnamelShaders.swift"), encoding: .utf8)
+            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// A crown reads the street's plaque and wears it only as a collar at its neck, so the Dye Scan stays there too.
+    func testTheDyeMarksOnlyTheCollarACrownWears() throws {
+        let lines = try enamelShader()
+        for name in ["plaqueMask", "dyeAmount"] {
+            let line = try XCTUnwrap(lines.first { $0.hasPrefix("float \(name) = ") })
+            XCTAssertTrue(line.contains("* collar"), line)
+        }
+    }
+
     func testNoToothOfTheArchIsSunkInItsGumToAHalfMoon() {
         for cart in WorldRegistry.allWorlds {
             let seams = ToothSeams.seamsX(cart)

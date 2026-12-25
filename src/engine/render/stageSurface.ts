@@ -36,6 +36,11 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
     'float plaqueMask = cleanEdge * mix(0.68, 0.98, smoothstep(0.18, 0.72, rawPlaque));',
     'float plaqueMask = cleanEdge * mix(0.68, 0.98, uDetail > 0 ? smoothstep(0.14, 0.40, rawPlaque) : smoothstep(0.18, 0.72, rawPlaque));\n    plaqueMask *= collar;',
   ],
+  // The dye marks the plaque a crown wears at its neck, not the street's that it reads.
+  [
+    'float dyeAmount = smoothstep(0.10, 0.24, rawPlaque) * waveMask * uDiscloseStrength;',
+    'float dyeAmount = smoothstep(0.10, 0.24, rawPlaque) * collar * waveMask * uDiscloseStrength;',
+  ],
   // The hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
   [
     'slimeAlbedo *= (0.78 + 0.34 * microTex);',

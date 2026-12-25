@@ -34,6 +34,12 @@ describe('the city stage\'s cheaper surface shader', () => {
     }
   });
 
+  it('dyes a crown only where its plaque is drawn, at the neck', () => {
+    const text = stageSurfaceShader(shared.fragmentShader) as string;
+    expect(text).toMatch(/float plaqueMask = [^;]+;\s+plaqueMask \*= collar;/);
+    expect(text).toMatch(/float dyeAmount = [^;]*\* collar[ ;]/);
+  });
+
   it('works out ultra\'s slow noises at the floor\'s corners, never at a pixel', () => {
     const vertex = stageSurfaceVertex(shared.vertexShader) as string;
     const pixel = stageSurfaceShader(shared.fragmentShader) as string;

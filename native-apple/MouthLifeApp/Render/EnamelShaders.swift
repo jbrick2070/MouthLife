@@ -1146,7 +1146,8 @@ public enum EnamelShaders {
         float3 thickViolet = float3(0.56, 0.14, 0.96);
         float violetBlend = smoothstep(0.54, 0.80, rawPlaque);
         float3 dyeColor = mix(vividMagenta, thickViolet, violetBlend);
-        float dyeAmount = smoothstep(0.10, 0.22, rawPlaque) * waveMask * dStr;
+        // A crown reads the street's plaque but wears it only at its neck: the dye marks what is drawn there.
+        float dyeAmount = smoothstep(0.10, 0.22, rawPlaque) * collar * waveMask * dStr;
         float dyeAlpha = mix(0.62, 0.84, violetBlend);
 
         baseColor = mix(baseColor, dyeColor * (0.72 + 0.34 * NdotL1), dyeAmount * dyeAlpha);
