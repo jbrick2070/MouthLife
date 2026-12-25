@@ -57,6 +57,24 @@ final class StageSkyTests: XCTestCase {
         XCTAssertEqual(StageSky.darker(0x80FF40, 0.5), 0x408020)
     }
 
+    /// The towns under Station Aurora wake in the four steps of the district they lie along. The same rows as
+    /// tests/cityStage.test.ts.
+    func testTheTownsOfADistrictComeOnInFourStepsAndFullyOnceItIsSealed() {
+        let rows: [(Double, Bool, Double)] = [
+            (0, false, 0), (0.17, false, 0), (0.18, false, 0.1977), (0.37, false, 0.3953), (0.55, false, 0.593),
+            (0.72, false, 0.7907), (1, false, 0.7907), (0, true, 1), (0.95, true, 1),
+        ]
+        for (ratio, sealed, level) in rows {
+            XCTAssertEqual(StageSky.townLevel(cleanRatio: ratio, sealed: sealed), level, accuracy: 1e-4, "\(ratio) \(sealed)")
+        }
+        XCTAssertEqual(StageSky.townBlend, 6)
+        let aurora = world5WisdomFrontier
+        let across = StageSky.districtsAcross(aurora.districts)
+        XCTAssertEqual(across.order, [0, 1, 2])
+        XCTAssertEqual(across.edges, SIMD3<Float>(19, 45, 1e6))
+        XCTAssertEqual(StageSky.districtsAcross(aurora.districts.reversed()).order, [2, 1, 0])
+    }
+
     /// Toronto's island, its trees, lighthouse and lamp come down together, so the island's foot meets the painted
     /// water line; nothing else of any city moves. Web twin: tests/cityStage.test.ts.
     func testTorontosIslandComesDownToThePaintedWater() throws {

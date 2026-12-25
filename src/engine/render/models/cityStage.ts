@@ -381,7 +381,7 @@ export class CityStageSkyline {
         painted = null;
       }
       // only where the flat one has made way, which it does with the models
-      if (ground && models) earth = new StageEarth(ground);
+      if (ground && models) earth = new StageEarth(this.cartridge, ground);
       const made = new THREE.Group();
       if (models) made.add(models.group);
       if (props) made.add(props.group);

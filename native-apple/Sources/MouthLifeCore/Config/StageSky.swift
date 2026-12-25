@@ -51,6 +51,28 @@ public enum StageSky {
 
     /// The real Earth's middle under the stage: far below and a little behind the board.
     public static let earthCenter = SIMD3<Double>(32, -99, -24)
+    /// How far each side of a district's edge its towns blend into the next's: softer than the sky, as they lie
+    /// farther off.
+    public static let townBlend = 6.0
+
+    /// How brightly the towns along a district burn (0...1): the drawn lights' four steps together, so a few more
+    /// towns' worth of light with each, and all of it once the district is sealed. 0 is the few that burn from the start.
+    public static func townLevel(cleanRatio: Double, sealed: Bool) -> Double {
+        let sum = (0..<CitySkyline.lightSteps).reduce(0.0) {
+            $0 + CitySkyline.stepLevel(cleanRatio: cleanRatio, sealed: sealed, step: $1)
+        }
+        return (sum / Double(CitySkyline.lightSteps) - CitySkyline.stepOff) / (1 - CitySkyline.stepOff)
+    }
+
+    /// The districts from west to east, the order the shaders blend them in, and where one gives way to the next.
+    public static func districtsAcross(_ districts: [DistrictDef]) -> (order: [Int], edges: SIMD3<Float>) {
+        let order = districts.indices.sorted { districts[$0].bounds.minX < districts[$1].bounds.minX }
+        var edges = SIMD3<Float>(repeating: 1e6)
+        for i in 0..<3 where i + 1 < order.count {
+            edges[i] = Float((districts[order[i]].bounds.maxX + districts[order[i + 1]].bounds.minX) / 2)
+        }
+        return (order, edges)
+    }
 
     /// Over Station Aurora the Earth stands, so the flat one, its ribbons, square stars and stick tooth go.
     public static func makesWayForEarth(_ piece: SkylinePiece, plan: SkylineModelPlan) -> Bool {

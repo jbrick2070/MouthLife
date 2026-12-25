@@ -10,7 +10,7 @@ import { CityStageSkyline, DISTANT_ROW, makesWayForEarth, makesWayForSky, makesW
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import { OPTIONAL_PICTURE_MS } from '../src/engine/render/models/modelFetch';
-import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
+import { STAGE_EARTH_CENTER, STAGE_TOWN_BLEND, stageTownLevel } from '../src/engine/render/models/stageEarth';
 import { loadCreditsCity } from '../src/engine/render/models/finaleDriftArt';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
 import { AT_THE_BACK, BACKDROP_ORDER, DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
@@ -601,10 +601,22 @@ describe('the Earth under Station Aurora', () => {
     expect(air.look.vertexShader).not.toContain(AT_THE_BACK);
     // its highest point is well under the ground
     expect(STAGE_EARTH_CENTER[1] + FINALE_EARTH.radius).toBeLessThan(-8);
-    const level = () => ((meshes[0].material as THREE.ShaderMaterial).uniforms.uLevel.value as number);
-    expect(level()).toBe(0);
+    const { uLevel: whole, uLevels: towns, uEdges: edges } = (meshes[0].material as THREE.ShaderMaterial).uniforms;
+    const lit = () => (towns.value as THREE.Vector4).toArray().map((v) => +v.toFixed(3));
+    expect(whole.value).toBe(0);
+    expect(lit(), 'untouched: only the few that burn from the start').toEqual([0, 0, 0, 0]);
+    // only the west district is sealed: its towns burn fully, the others' stay as they were, and the air is a third up
+    const west = { grid: { getDistrictCleanRatio: () => 0 }, sealedDistricts: [true, false, false] };
+    for (let i = 0; i < 300; i++) sky.update(1 / 60, i / 60, west, true);
+    expect(lit()).toEqual([1, 0, 0, 0]);
+    expect((edges.value as THREE.Vector3).toArray()).toEqual([19, 45, 1e6]);
+    expect(whole.value).toBeCloseTo(1 / 3, 2);
     for (let i = 0; i < 300; i++) sky.update(1 / 60, i / 60, progress(0.5), true);
-    expect(level()).toBeCloseTo(0.5, 2);
+    expect(lit()).toEqual(Array(4).fill(+stageTownLevel(0.5, false).toFixed(3)));
+    expect(whole.value).toBeCloseTo(0.5, 2);
+    // the shader lights land and towns by where they lie, not by the whole stage
+    expect(ground.look.fragmentShader).toContain('float lit = districtLight(vWorld.x);');
+    expect(ground.look.fragmentShader).toContain('tex * (0.6 + 0.45 * lit) + tex * towns * (0.35 + 1.85 * lit)');
     sky.dispose();
     expect(freed, 'the picture is the ending\'s to let go').toBe(0);
 
@@ -613,6 +625,20 @@ describe('the Earth under Station Aurora', () => {
     expect(toronto.group.getObjectByName('StageEarth')).toBeUndefined();
     expect(asked.n).toBe(1);
     toronto.dispose();
+  });
+
+  it("wakes a district's towns in its four steps, fully once it is sealed", () => {
+    // [clean ratio, sealed, level], the same rows as StageSkyTests.swift
+    const rows: [number, boolean, number][] = [
+      [0, false, 0], [0.17, false, 0], [0.18, false, 0.1977], [0.37, false, 0.3953], [0.55, false, 0.593],
+      [0.72, false, 0.7907], [1, false, 0.7907], [0, true, 1], [0.95, true, 1],
+    ];
+    for (const [ratio, sealed, level] of rows) expect(stageTownLevel(ratio, sealed), `${ratio} ${sealed}`).toBeCloseTo(level, 4);
+    expect(STAGE_TOWN_BLEND).toBe(6);
+    // the app's shader has the same numbers
+    const app = readFileSync('native-apple/MouthLifeApp/Render/CitySkylineBuilder.swift', 'utf8');
+    expect(app).toContain('earthTex * (0.6 + 0.45 * earthLit) + earthTex * earthTowns * (0.35 + 1.85 * earthLit)');
+    expect(app).toContain('blend: StageSky.townBlend, x: "in.earthWorld.x"');
   });
 
   it('is left out when the models are not there, so the flat Earth is never under a second one', async () => {
