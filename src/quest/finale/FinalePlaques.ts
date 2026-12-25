@@ -51,7 +51,7 @@ const TAKE_OFF_Y = 302;
  * When the line about the climb shows, in ride seconds: with the way up the mountain, and gone once the
  * rings of teeth open where it stands (the flat game's FINALE_TEXT.climb runs on into them).
  */
-const CLIMB_TITLE: readonly [number, number] = [FINALE_TIMES.molarEnd + 0.2, FINALE_TIMES.portalOpen + 0.2];
+const CLIMB_TITLE: readonly [number, number] = [FINALE_TIMES.molarEnd + 0.2, FINALE_TIMES.portalOpen - 0.4];
 const PILL_HIT_PAD_PX = 14;
 
 function pointInPillRect(r: PillRect, cx: number, cy: number): boolean {
