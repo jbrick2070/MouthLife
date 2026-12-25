@@ -23,7 +23,7 @@ import {
   type UiSlotFitCheckResult,
 } from './panel/uiKit';
 import { cityChoice, cityChoices } from './cities';
-import { CellFlag, type AppMode } from '../engine/types';
+import { CellFlag, type AppEventMap, type AppMode } from '../engine/types';
 import type { SessionInputCommand, WorldSession } from '../engine/sim/WorldSession';
 import { CabMotion, createCabFrameScratch, type CabArrival, type CabStep } from './cockpit/cabMotion';
 import { CabShell, DASH_SHELF, type GlassMode } from './cockpit/CabShell';
@@ -233,6 +233,8 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
+import { sparkPicture } from './stage/sparkShapes';
+import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
@@ -479,6 +481,8 @@ export interface QuestTestHook {
   lampFlash(): void;
   /** Test only: sets the mounted run's Surge meter (100 is full). */
   setSurge(meter: number): void;
+  /** Test only: sends one of the run's own events on the mounted city's bus, so any moment can be pictured without playing up to it. */
+  emitForTest<K extends keyof AppEventMap>(type: K, payload: AppEventMap[K]): void;
   /** Test only: each halo seen from one eye: its angle across (degrees) and its quad's share of the eye's view. */
   haloFootprint(eye: number): { name: string; deg: number; area: number }[];
   /** Test only: the objects (name, material type, parent chain) whose current program is one of these ids. */
@@ -1599,7 +1603,7 @@ const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -3462,6 +3466,15 @@ function startPrewarm(fresh = true): void {
     return;
   }
   cabSky.painted.finish();
+  if (!surgeStrip.settled || !sparkPicture.settled) {
+    // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
+    void Promise.all([surgeStrip.load(), sparkPicture.load()]).then(() => {
+      testMarkPrewarmStage(gen, 'effectPictures', performance.now() - stageT0);
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
+    });
+    return;
+  }
   if (!cabReliefSettled()) {
     // G2: load Tatami cab paint micro-relief before prewarm so 0 textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3574,6 +3587,9 @@ function startPrewarm(fresh = true): void {
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
       ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
+      ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
+      ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
+      stage.surgeWave.mesh.material.matcap!,
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
@@ -6632,6 +6648,9 @@ if (TEST_HOOKS) {
     },
     setSurge(meter: number) {
       if (stage.city) stage.city.session.surgeMeter = meter;
+    },
+    emitForTest<K extends keyof AppEventMap>(type: K, payload: AppEventMap[K]) {
+      stage.city?.bus.emit(type, payload);
     },
     haloFootprint(eyeIndex: number) {
       const cam = renderer.xr.getCamera().cameras[eyeIndex];
