@@ -53,33 +53,39 @@ public struct ToothShape: Shape {
 
 // MARK: - Teeth
 
-/// A small toothbrush, standing up (rotate it to lean): a handle, a head and four tufts.
+/// A small toothbrush, standing up (rotate it to lean): the head with four tufts on its left side,
+/// a gold neck and a thicker gold grip. Where the system paints everything one colour, small gaps
+/// between the parts keep it readable; in full colour it is one piece.
 public struct MiniBrush: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let length: CGFloat
 
     public init(length: CGFloat) {
         self.length = length
     }
 
+    /// Blue-white, as the bristles on the watch.
+    private static let bristle = Color(red: 0.86, green: 0.92, blue: 1.0)
+
     public var body: some View {
-        let w = length * 0.22
-        VStack(spacing: 0) {
-            // bristles
-            HStack(spacing: w * 0.12) {
-                ForEach(0..<4, id: \.self) { _ in
-                    Capsule().fill(Color.white).frame(width: w * 0.14, height: length * 0.14)
-                }
+        Canvas { c, size in
+            let l = length, middle = size.width / 2
+            for i in 0..<4 {
+                let tuft = CGRect(x: middle - l * 0.185, y: l * (0.065 + 0.075 * CGFloat(i)), width: l * 0.165, height: l * 0.055)
+                c.fill(Path(tuft), with: .color(Self.bristle))
             }
-            // head and handle
-            RoundedRectangle(cornerRadius: w * 0.3, style: .continuous)
-                .fill(WidgetLook.gold)
-                .frame(width: w, height: length * 0.2)
-            Capsule()
-                .fill(WidgetLook.gold)
-                .frame(width: w * 0.42, height: length * 0.66)
+            // (from the top: the head, the neck, the grip; all ends round)
+            func part(_ from: CGFloat, _ to: CGFloat, _ wide: CGFloat, _ color: Color) {
+                let rect = CGRect(x: middle - l * wide / 2, y: l * from, width: l * wide, height: l * (to - from))
+                c.fill(Path(roundedRect: rect, cornerRadius: l * wide / 2), with: .color(color))
+            }
+            let apart = renderingMode != .fullColor
+            part(apart ? 0.33 : 0.24, apart ? 0.48 : 0.58, 0.07, WidgetLook.gold)
+            part(0.06, 0.30, 0.105, .white)
+            part(0.52, 0.93, 0.125, WidgetLook.gold)
         }
+        .frame(width: length * 0.4, height: length)
         .widgetAccentable()
-        .frame(width: w, height: length)
     }
 }
 
@@ -200,8 +206,19 @@ public struct MoodTooth: View {
                     .frame(width: size * 0.62, height: size * 0.4)
                     .offset(y: -size * 0.06)
             } else {
-                ToothShape().fill(Color.white)
-                ToothShape().stroke(WidgetLook.lavender, lineWidth: size * 0.035)
+                // rounded and shaded, a little darker than the happy white tooth
+                ToothShape().fill(LinearGradient(stops: [
+                    .init(color: Color(red: 1, green: 253 / 255, blue: 248 / 255), location: 0),
+                    .init(color: Color(red: 244 / 255, green: 240 / 255, blue: 246 / 255), location: 0.5),
+                    .init(color: Color(red: 205 / 255, green: 194 / 255, blue: 226 / 255), location: 1),
+                ], startPoint: .top, endPoint: .bottom))
+                ToothShape().stroke(Color(red: 214 / 255, green: 198 / 255, blue: 240 / 255), lineWidth: size * 0.035)
+                // enamel shine
+                Capsule()
+                    .fill(Color.white.opacity(0.9))
+                    .frame(width: size * 0.07, height: size * 0.18)
+                    .rotationEffect(.degrees(-25))
+                    .offset(x: -size * 0.27, y: -size * 0.22)
                 MolarFace(mood: mood)
                     .frame(width: size * 0.62, height: size * 0.4)
                     .offset(y: -size * 0.06)
@@ -218,9 +235,9 @@ public struct MoodTooth: View {
                 .widgetAccentable()
             }
             if due {
-                MiniBrush(length: size * 0.55)
-                    .rotationEffect(.degrees(35))
-                    .offset(x: size * 0.46, y: -size * 0.3)
+                MiniBrush(length: size * 0.68)
+                    .rotationEffect(.degrees(24))
+                    .offset(x: size * 0.5, y: -size * 0.24)
             }
         }
         .frame(width: size, height: size)

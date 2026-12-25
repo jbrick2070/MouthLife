@@ -4,7 +4,8 @@
 // - The dome: the same sphere, shaded by a small shader: a three-stop gradient from the view direction's
 //   height (the city's own horizon glow, a teal-blue middle, deep navy overhead) and a soft aurora-like
 //   ribbon from two sines of azimuth and time (no texture, no loop), drifting very slowly; still under
-//   Reduce Motion.
+//   Reduce Motion. Once the place's painted sky has loaded (paintedSky.ts) it takes the gradient's and
+//   the ribbon's place, its northern lights shimmering a little; the stars fade out where it is bright.
 // - The round stars: the same points, sized in degrees, not pixels: each eye's own pixels per degree
 //   (its viewport's height and its projection, read per eye as it is drawn) times the star's angle, held
 //   to 2..9 px; a slow ±15% twinkle on each, none under Reduce Motion.
@@ -19,6 +20,7 @@
 import * as THREE from 'three';
 import { fivePointStar } from '../cockpit/fivePointStar';
 import { MUSEUM_GALLERY_SKY } from './museumGallery';
+import { createPaintedSky, type PaintedSky } from './paintedSky';
 import { setMuseumDefine } from './streetShader';
 import { bearingDirection, FEATURE_STARS, MOON, RIBBON, SKY_BANDS, skyStops, STAR_DEG, STAR_PX, twinkleAmplitude, type CitySkyTime } from './skyLook';
 
@@ -42,6 +44,21 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/** How much a painted sky's northern lights brighten and dim. */
+const PAINTED_SHIMMER = 0.35;
+/** How bright the painted sky may be (linear, its brightest channel) before the stars over it start to go, and where they are gone. */
+export const STAR_HIDE = { from: 0.05, to: 0.22 } as const;
+const STAR_SHOWS = /* glsl */ `
+  uniform samplerCube uSky;
+  uniform float uSkyMix;
+  uniform float uStarFloor;
+  float starShows(vec3 dir) {
+    if (dir.y < uStarFloor * length(dir)) return 0.0;
+    vec3 c = texture(uSky, dir).rgb;
+    return 1.0 - uSkyMix * smoothstep(${STAR_HIDE.from.toFixed(2)}, ${STAR_HIDE.to.toFixed(2)}, max(c.r, max(c.g, c.b)));
+  }
+`;
+
 const DOME_VERT = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -58,6 +75,8 @@ const DOME_FRAG = /* glsl */ `
   uniform vec3 uZenith;
   uniform vec3 uRibbonColor;
   uniform float uTime;
+  uniform samplerCube uSky;
+  uniform float uSkyMix;
   #ifdef QUEST_MUSEUM
     #define SKY_MUSEUM true
   #else
@@ -67,14 +86,16 @@ const DOME_FRAG = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     float y = d.y;
-    vec3 col = mix(uHorizon, uMid, smoothstep(${SKY_BANDS.horizon0.toFixed(3)}, ${SKY_BANDS.horizon1.toFixed(3)}, y));
+    vec3 col = vec3(0.0);
+    if (SKY_MUSEUM || uSkyMix < 1.0) {
+    col = mix(uHorizon, uMid, smoothstep(${SKY_BANDS.horizon0.toFixed(3)}, ${SKY_BANDS.horizon1.toFixed(3)}, y));
     col = mix(col, uZenith, smoothstep(${SKY_BANDS.mid0.toFixed(3)}, ${SKY_BANDS.mid1.toFixed(3)}, y));
     // The ribbon: a soft band whose height swings with two sines of the azimuth, drifting with time.
     float az = atan(d.x, -d.z);
     float el = degrees(asin(clamp(y, -1.0, 1.0)));
     float centre = ${RIBBON.elevation.toFixed(1)} + ${RIBBON.swing.toFixed(1)} * sin(2.0 * az + uTime * ${RIBBON.drift.toFixed(3)}) + ${RIBBON.swing2.toFixed(1)} * sin(3.0 * az - uTime * ${RIBBON.drift2.toFixed(3)});
     float band = (el - centre) / ${RIBBON.width.toFixed(1)};
-    float glow = exp(-band * band) * (0.55 + 0.45 * sin(az * 1.5 + uTime * 0.05));
+    float glow = exp(-band * band) * (0.55 + 0.45 * sin(az * 2.0 + uTime * 0.05));
     col += uRibbonColor * glow * ${RIBBON.strength.toFixed(2)};
     // Museum Great Hall: twelve limestone bays with pilasters & arched niches, sunlit north window,
     // 40-deg cornice, coffered vault, oculus skylight, and six warm museum track spots (0 new programs).
@@ -104,6 +125,17 @@ const DOME_FRAG = /* glsl */ `
       vec3 floorCol = uZenith * 1.2 + uHorizon * 0.10 * smoothstep(-40.0, 0.0, el) + vec3(0.50, 0.66, 0.95) * 0.10 * north * smoothstep(-30.0, -2.0, el);
       col = mix(hall, floorCol, 1.0 - smoothstep(-1.5, 0.5, el));
     }
+    }
+    if (!SKY_MUSEUM && uSkyMix > 0.0) {
+      vec3 painted = textureCube(uSky, d).rgb;
+      // Where the picture is greener than it is red, high up, are its northern lights: they breathe slowly.
+      float lights = max(0.0, painted.g - painted.r) * smoothstep(0.22, 0.5, y);
+      painted *= 1.0 + min(1.0, lights * 6.0) * ${PAINTED_SHIMMER.toFixed(2)} * sin(d.x * 9.0 + d.z * 7.0 + uTime * 0.45) * sin(d.z * 13.0 - d.x * 5.0 - uTime * 0.31);
+      col = mix(col, painted, uSkyMix);
+    }
+    // Less than one step of noise, so the dark blends have no edges on the headset's screen.
+    float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+    col += grain / 255.0 * (0.077 + 1.4 * sqrt(max(col, 0.0)));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -116,11 +148,12 @@ const STAR_VERT = /* glsl */ `
   uniform float uTime;
   uniform float uTwinkle;
   varying float vBright;
+  ${STAR_SHOWS}
   void main() {
     // Pixels per degree at this eye's middle: half its viewport's height times its projection's focal term.
     float pxPerDeg = uHalfViewportH * projectionMatrix[1][1] * ${(Math.PI / 180).toFixed(8)};
     gl_PointSize = clamp(aSizeDeg * pxPerDeg, ${STAR_PX.min.toFixed(1)}, ${STAR_PX.max.toFixed(1)});
-    vBright = 1.0 + uTwinkle * sin(uTime * (0.6 + 0.8 * fract(aPhase * 7.31)) + aPhase);
+    vBright = (1.0 + uTwinkle * sin(uTime * (0.6 + 0.8 * fract(aPhase * 7.31)) + aPhase)) * starShows(position);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -140,12 +173,14 @@ const ART_VERT = /* glsl */ `
   uniform float uTime;
   uniform float uTwinkle;
   varying vec2 vUv;
-  varying vec3 vColor;
+  varying vec4 vColor;
+  uniform float uMoonShows;
+  ${STAR_SHOWS}
   void main() {
     vUv = vec2((uv.x + aCell) / ${SKY_ATLAS.cells.toFixed(1)}, uv.y);
     // The moon (cell 0) holds still; the stars twinkle softly.
     float bright = aCell > 0.5 ? 1.0 + uTwinkle * sin(uTime * 0.7 + aPhase) : 1.0;
-    vColor = instanceColor * bright;
+    vColor = vec4(instanceColor * bright, aCell > 0.5 ? starShows(instanceMatrix[3].xyz) : uMoonShows);
     gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
   }
 `;
@@ -153,10 +188,10 @@ const ART_VERT = /* glsl */ `
 const ART_FRAG = /* glsl */ `
   uniform sampler2D uAtlas;
   varying vec2 vUv;
-  varying vec3 vColor;
+  varying vec4 vColor;
   void main() {
     vec4 t = texture2D(uAtlas, vUv);
-    gl_FragColor = vec4(t.rgb * vColor, t.a);
+    gl_FragColor = t * vColor;
     #include <colorspace_fragment>
   }
 `;
@@ -229,8 +264,12 @@ export interface CabSky {
   stars: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
   art: THREE.InstancedMesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   atlas: THREE.CanvasTexture;
+  /** The place's painted sky, over the plain gradient once it has loaded. */
+  painted: PaintedSky;
   /** Switches the cab sky between night-city and quiet deep-navy Museum Gallery dome (0 new programs). */
   setMuseumGallery(on: boolean, skyHorizonHex: number, time?: CitySkyTime): void;
+  /** Which of the sky's lights this place has: no star below `floorY` (the sine of its height; something solid is painted there), and the moon or not. */
+  setLights(floorY: number, moon: boolean): void;
   /** Turns the sky to city bearings against the cab's yaw (the rig's yaw about +y). */
   setYaw(rigYaw: number): void;
   /** The clocks: the ribbon's drift and the twinkles (still, and no twinkle, under Reduce Motion). */
@@ -244,10 +283,12 @@ export interface CabSky {
  */
 export function buildCabSky(
   makeCanvas: (w: number, h: number) => HTMLCanvasElement | OffscreenCanvas = defaultCanvas,
-  { starFloorY = -0.12, starCount = CAB_STAR_COUNT, starScale = 1 }: { starFloorY?: number; starCount?: number; starScale?: number } = {},
+  { starFloorY = -0.12, starCount = CAB_STAR_COUNT, starScale = 1, painted = createPaintedSky() }: { starFloorY?: number; starCount?: number; starScale?: number; painted?: PaintedSky } = {},
 ): CabSky {
   const group = new THREE.Group();
   group.name = 'quest-cab-sky';
+  const uStarFloor = { value: -1 };
+  const uMoonShows = { value: 1 };
 
   const stops = skyStops(0x14304a);
   const domeMat = new THREE.ShaderMaterial({
@@ -257,6 +298,7 @@ export function buildCabSky(
       uZenith: { value: new THREE.Color(stops.zenith) },
       uRibbonColor: { value: new THREE.Color(RIBBON.color) },
       uTime: { value: 0 },
+      ...painted.uniforms,
     },
     vertexShader: DOME_VERT,
     fragmentShader: DOME_FRAG,
@@ -289,7 +331,7 @@ export function buildCabSky(
   starGeo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1));
   starGeo.computeBoundingSphere();
   const starMat = new THREE.ShaderMaterial({
-    uniforms: { uHalfViewportH: { value: 300 }, uTime: { value: 0 }, uTwinkle: { value: 0 } },
+    uniforms: { uHalfViewportH: { value: 300 }, uTime: { value: 0 }, uTwinkle: { value: 0 }, uStarFloor, ...painted.uniforms },
     vertexShader: STAR_VERT,
     fragmentShader: STAR_FRAG,
     transparent: true,
@@ -318,7 +360,7 @@ export function buildCabSky(
   quad.setAttribute('aCell', new THREE.InstancedBufferAttribute(new Float32Array(items.map((i) => i.cell)), 1));
   quad.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array(items.map((_i, k) => k * 2.399)), 1));
   const artMat = new THREE.ShaderMaterial({
-    uniforms: { uAtlas: { value: atlas }, uTime: { value: 0 }, uTwinkle: { value: 0 } },
+    uniforms: { uAtlas: { value: atlas }, uTime: { value: 0 }, uTwinkle: { value: 0 }, uStarFloor, uMoonShows, ...painted.uniforms },
     vertexShader: ART_VERT,
     fragmentShader: ART_FRAG,
     transparent: true,
@@ -355,6 +397,11 @@ export function buildCabSky(
     stars,
     art,
     atlas,
+    painted,
+    setLights(floorY, moon) {
+      uStarFloor.value = floorY;
+      uMoonShows.value = moon ? 1 : 0;
+    },
     setMuseumGallery(on, skyHorizonHex, time) {
       if (!on) {
         const s = skyStops(skyHorizonHex, time);
@@ -385,8 +432,10 @@ export function buildCabSky(
       starMat.uniforms.uTwinkle.value = twinkleAmplitude('dots', reducedMotion);
       artMat.uniforms.uTime.value = t;
       artMat.uniforms.uTwinkle.value = twinkleAmplitude('feature', reducedMotion);
+      painted.update(nowSec);
     },
     dispose() {
+      painted.dispose();
       dome.geometry.dispose();
       domeMat.dispose();
       starGeo.dispose();

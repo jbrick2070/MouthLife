@@ -5,7 +5,7 @@ import { CabShell, DASH_SHELF } from '../src/quest/cockpit/CabShell';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { LIVERY_PX, LIVERY_UV, liveryPixels } from '../src/quest/cockpit/cabLivery';
 import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD } from '../src/config/gameConfig';
-import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
+import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, shelfTopAt, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
 
 // Graphics sprint G1.3: the cab's static shell merged into one mesh per paint, still naming each part
 // by triangle; the dash binnacle round the cards, kept out of the bristles' sight line; the livery atlas.
@@ -119,21 +119,29 @@ describe('the merged shell (G1.3)', () => {
     expect(checked).toBeGreaterThan(500);
     expect(worst).toBeGreaterThan(24.7);
     expect(worst).toBeLessThan(26.5);
-    // Within the brush's column, a strut sits no lower than the goal frame's top edge: the goal strut
-    // leaves from that edge (G1 fix 2), and the gauges strut stands out to the side.
-    const below = (v: THREE.Vector3) => deg(Math.atan2(-v.y, Math.hypot(v.x, v.z)));
-    const frameTop = below(onCard(GOAL_CARD, 0, GOAL_CARD.height / 2 + BINNACLE.margin, 0));
-    let inColumn = 0;
-    for (const strut of b.rubber) {
-      const pos = strut.geometry.getAttribute('position');
+  });
+
+  it('holds both cards with nothing across the view: the arm keeps to the right of the brush\'s column and under the horizon', () => {
+    // The two rods from the pillars used to cross the city in every forward view (graphics pass 2). The
+    // city stands on the horizon; its street starts about 9° below it. Whatever holds the cards stays
+    // under 15° down, and out beyond the gauges' centre (27° to the right), ending on the right pillar.
+    const arm = [...buildBinnacle(D).rubber, ...buildBinnacle(D).satin.filter((p) => p.name === 'cab-binnacle-strut')];
+    expect(arm.length).toBeGreaterThanOrEqual(3);
+    let points = 0;
+    for (const piece of arm) {
+      const pos = piece.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         const v = new THREE.Vector3().fromBufferAttribute(pos, i);
-        if (Math.abs(deg(Math.atan2(v.x, -v.z))) >= 16) continue;
-        inColumn++;
-        expect(below(v)).toBeLessThan(frameTop + 0.5);
+        expect(deg(Math.atan2(v.x, -v.z))).toBeGreaterThan(30);
+        expect(deg(Math.atan2(-v.y, Math.hypot(v.x, v.z)))).toBeGreaterThan(15);
+        points++;
       }
     }
-    expect(inColumn).toBeGreaterThan(0);
+    expect(points).toBeGreaterThan(50);
+    const struts = binnacleStruts(D);
+    expect(struts.length).toBe(1);
+    const onPillar = struts[0].to;
+    expect(onPillar.distanceTo(pillarAt(D, 1, onPillar.y))).toBeLessThan(1e-6);
   });
 
   it('disposes its geometry, the livery and the source pieces exactly once', () => {
@@ -210,8 +218,18 @@ describe('the shelf\'s rounded front edge (G1 fix)', () => {
     // The trim's underside is at or below the round's surface across its depth: it rests on the edge.
     for (const z of [t.min.z, (t.min.z + t.max.z) / 2, Math.min(t.max.z, D.frontZ + R)]) expect(t.min.y).toBeLessThanOrEqual(surfaceY(z) + 1e-6);
     expect(t.min.z).toBeGreaterThanOrEqual(D.frontZ - 1e-6);
+    // The tape lies on the slab's top, which falls a little toward the seat (SHELF_FALL): each point of
+    // its underside is on that slope.
     const g = boxOf(grip.geometry);
-    expect(Math.abs(g.min.y - D.topY)).toBeLessThan(0.001);
+    const tape = grip.geometry.getAttribute('position');
+    let under = 0;
+    for (let i = 0; i < tape.count; i++) {
+      const lift = tape.getY(i) - shelfTopAt(D, tape.getZ(i));
+      expect(lift).toBeGreaterThan(-0.0002);
+      expect(lift).toBeLessThan(0.0035);
+      if (lift < 0.0002) under++;
+    }
+    expect(under).toBeGreaterThanOrEqual(4);
     expect(g.min.z).toBeGreaterThanOrEqual(D.frontZ + R - 1e-6);
     expect(g.min.z).toBeGreaterThanOrEqual(t.max.z - 1e-6);
   });
@@ -226,7 +244,7 @@ describe('the livery atlas (G1.3)', () => {
     for (let k = 3; k < px.length; k += 4) expect(px[k]).toBe(255);
   });
 
-  it('darkens the shelf top with seams and speckle, and keeps the chevrons and the stencil at full strength', () => {
+  it('darkens the shelf top with seams and speckle, and keeps the warning band and the worn paint at full strength', () => {
     const s = LIVERY_UV.shelf;
     const counts = { seam: 0, mark: 0, ground: 0 };
     for (let y = Math.round(s.v0 * LIVERY_PX); y < Math.round(s.v1 * LIVERY_PX); y++) {
@@ -268,7 +286,7 @@ describe('the livery atlas (G1.3)', () => {
 
 // G1 fix 2: the struts against the bristles' sweep fan, in three frames the smoke's strut round recorded
 // (Quest 3 eyes, 960 x 600 px each): the seat at rest (right eye), and the leans right and left with
-// HYDRA-1 bobbed up (left eye): the worst frame of each pose for the struts below. `clip` takes a cab-frame
+// HYDRA-1 bobbed up (left eye): the worst frame of each pose for the two rods of that time. `clip` takes a cab-frame
 // point to that eye's clip space (column-major); `fan` is the outline of the fan's points that eye sees
 // (base brush at the scrub's peak), and `cards` the two dash cards' outlines, which draw over everything.
 type Px = readonly [number, number];
@@ -319,14 +337,13 @@ function strutGap(struts: { from: THREE.Vector3; to: THREE.Vector3 }[], f: (type
 }
 
 describe('the binnacle struts against the sweep fan (G1 fix 2)', () => {
-  it('keeps at least 40 px from the fan in every recorded frame, the strut on the side leaned to seen', () => {
+  it('keeps at least 40 px from the fan in every recorded frame, the arm seen at the seat and leaning to it', () => {
     const struts = binnacleStruts(D);
     for (const f of STRUT_FRAMES) {
       const { gap, seen } = strutGap(struts, f);
       expect(gap, `${f.pose}, ${f.phase}, ${f.eye}`).toBeGreaterThanOrEqual(40);
-      // No vacuous pass: the strut on the near side (both at the seat) shows at least 8 samples.
-      if (f.pose !== 'a lean right') expect(seen[0]).toBeGreaterThanOrEqual(8);
-      if (f.pose !== 'a lean left') expect(seen[1]).toBeGreaterThanOrEqual(8);
+      // No vacuous pass: the one arm (on the right) shows at least 8 samples unless the head leans away from it.
+      if (f.pose !== 'a lean left') expect(seen[0]).toBeGreaterThanOrEqual(8);
     }
   });
 

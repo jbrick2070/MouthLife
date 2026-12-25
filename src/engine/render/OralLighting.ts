@@ -29,6 +29,16 @@ export function createSunUniforms(): {
   };
 }
 
+/**
+ * How far from the camera the mouth's blue haze starts, with the camera `away` units from what it looks at.
+ * On the score screen it starts behind the middle of the stage, which is seen whole from afar: restored enamel is ivory
+ * there, not grey. In the mouth it backs up with the camera, so a tall picture does not dim the whole arch.
+ */
+export function hazeStart(view: 'stage' | 'report' | 'mouth', away: number): number {
+  if (view === 'report') return Math.max(16, away + 4);
+  return view === 'stage' ? 16 : Math.max(14, away - 7);
+}
+
 // Shared lighting for the enamel and gingiva passes. Colors match the dark oral backdrop.
 export const ORAL_LIGHTING_GLSL = /* glsl */ `
   uniform vec4 uHeadlamp;

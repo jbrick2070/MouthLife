@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CabShell, PORTHOLE, portholeOffAxisDeg, RETICLE, reticleMarkerRadius } from '../src/quest/cockpit/CabShell';
+import { CabShell, DASH_SHELF, PORTHOLE, portholeOffAxisDeg, RETICLE, reticleMarkerRadius } from '../src/quest/cockpit/CabShell';
+import { lampCentres } from '../src/quest/cockpit/cabLamps';
+import { binnacleStruts, GOAL_CARD, onCard, pillarAt } from '../src/quest/cockpit/cabParts';
 import { decodeProp } from '../src/quest/stage/propAssets';
 import type { VrCabModelSet } from '../src/quest/cockpit/vrCabModels';
 
@@ -205,6 +207,60 @@ describe('the paint job (G1.2)', () => {
     expect(shell.hasMeshyBoom).toBe(true);
     expect(shell.boom.geometry.index?.count).toBe(1499 * 3);
     expect(shell.paint.owns(shell.boom.material as THREE.Material)).toBe(true);
+    expect(shell.collar.visible).toBe(false);
+    shell.dispose();
+  });
+});
+
+describe('the cockpit in the ending\'s flight', () => {
+  /** The named part a ray from the seat meets first, through every mesh of the shell that is drawn. */
+  const seen = (shell: CabShell, to: THREE.Vector3): string | null => {
+    shell.group.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster(new THREE.Vector3(), to.clone().normalize());
+    const drawn: THREE.Object3D[] = [];
+    shell.group.traverseVisible((o) => drawn.push(o));
+    const hit = ray.intersectObjects(drawn, false)[0];
+    if (!hit) return null;
+    return shell.body.partOf(hit.object, hit.faceIndex!) ?? hit.object.name;
+  };
+
+  it('puts the cards\' frames, their rods, the jewels and the brush away, and brings all of it back', () => {
+    const shell = new CabShell();
+    const rods = binnacleStruts(DASH_SHELF).map((s) => s.from.clone().lerp(s.to, 0.5));
+    const card = onCard(GOAL_CARD, 0, 0, 0);
+    const jewel = lampCentres()['jewel-floss'];
+    const boom = new THREE.Vector3(0, -0.745, -0.86);
+    const roof = new THREE.Vector3(0, 0.4, -0.3);
+    const before = { card: seen(shell, card), rods: rods.map((r) => seen(shell, r)), boom: seen(shell, boom), roof: seen(shell, roof) };
+    expect(before.card).toBe('cab-binnacle');
+    expect(before.rods.length).toBeGreaterThan(0);
+    for (const rod of before.rods) expect(rod).toBe('cab-binnacle-strut');
+    expect(before.boom).toBe('cab-boom');
+    expect(seen(shell, jewel)).not.toBeNull();
+
+    shell.setFlightView(true);
+    for (const at of [card, jewel, boom, ...rods]) expect(seen(shell, at)).toBeNull();
+    // The frame round the player stays: the roof ring, a pillar, the dash shelf and the star on its mast.
+    expect(seen(shell, roof)).toBe(before.roof);
+    expect(seen(shell, pillarAt(DASH_SHELF, 1, 0.1))).toBe('cab-pillar');
+    expect(seen(shell, new THREE.Vector3(0.3, DASH_SHELF.topY, -0.35))).toMatch(/^cab-/);
+    expect(seen(shell, lampCentres().star)).toBe('cab-lamp-lenses');
+    expect(shell.lamps.halos.count).toBe(3);
+
+    shell.setFlightView(false);
+    expect({ card: seen(shell, card), rods: rods.map((r) => seen(shell, r)), boom: seen(shell, boom), roof: seen(shell, roof) }).toEqual(before);
+    expect(seen(shell, jewel)).not.toBeNull();
+    expect(shell.lamps.halos.count).toBe(shell.lamps.halos.instanceMatrix.count);
+    shell.dispose();
+  });
+
+  it('brings back only what it hid: a collar the moulded boom replaced stays hidden', () => {
+    const shell = new CabShell();
+    shell.collar.visible = false;
+    shell.setFlightView(true);
+    shell.setFlightView(true);
+    shell.setFlightView(false);
+    expect(shell.boom.visible).toBe(true);
     expect(shell.collar.visible).toBe(false);
     shell.dispose();
   });

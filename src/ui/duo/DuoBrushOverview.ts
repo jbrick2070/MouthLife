@@ -65,6 +65,133 @@ function traceSmoothLine(ctx: CanvasRenderingContext2D, pts: readonly MouthPoint
   }
 }
 
+/** Teeth already brushed: clean, solid ivory (the watches' `cleanTooth`). */
+const CLEAN_TOOTH = 'rgb(199, 181, 158)';
+const BRUSH_GOLD = '#fbbf24';
+/** The handle's length past the head (times a tooth), and where its gold grip begins. */
+const HANDLE = 1.15;
+const GRIP_FROM = 0.42;
+
+/** The toothbrush as points, shared by the drawing and by the fit below (twin of the watches' `BrushShape`). */
+function brushShape(
+  teeth: readonly MouthTooth[],
+  u: number,
+  surface: BrushSurfaceIdx,
+  position: number
+) {
+  const p = Math.min(teeth.length - 1, Math.max(0, position));
+  const i0 = Math.floor(p);
+  const i1 = Math.min(teeth.length - 1, i0 + 1);
+  const f = p - i0;
+  const a = teeth[i0];
+  const b = teeth[i1];
+  const edge = mixPoint(a.edge, b.edge, f);
+  const along = unitPoint(mixPoint(a.along, b.along, f));
+  const inward = unitPoint(mixPoint(a.inward, b.inward, f));
+  const depth = a.depth + (b.depth - a.depth) * f;
+  const pt = (x: number, y: number): MouthPoint => ({
+    x: edge.x + along.x * x + inward.x * y,
+    y: edge.y + along.y * x + inward.y * y,
+  });
+
+  const s = teeth.reduce((acc, t) => acc + t.length, 0) / teeth.length;
+  const headL = s * 1.45;
+  const gap = u * 0.004;
+  const bristles: [MouthPoint, MouthPoint][] = [];
+  const tufts: MouthPoint[] = [];
+  let top: number;
+  let thick: number;
+  let corner: number;
+  let neckStart: MouthPoint;
+  let handleEnd: MouthPoint;
+  if (surface === BrushSurface.chewingGrooves) {
+    thick = s * 0.62;
+    const cy = depth / 2;
+    top = cy - thick / 2;
+    corner = thick * 0.4;
+    neckStart = pt(-headL / 2, cy);
+    handleEnd = pt(-headL / 2 - s * HANDLE, cy);
+    for (const row of [-1, 1]) {
+      for (let k = 0; k < 4; k++) tufts.push(pt((k - 1.5) * headL * 0.22, cy + row * thick * 0.22));
+    }
+  } else {
+    const outside = surface === BrushSurface.outerCheek;
+    thick = s * 0.42;
+    const bristleL = s * 0.38;
+    const sign = outside ? -1 : 1;
+    const base = outside ? -gap : depth + gap;
+    const y0 = base + sign * bristleL;
+    const y1 = y0 + sign * thick;
+    top = Math.min(y0, y1);
+    corner = thick * 0.45;
+    const mid = (y0 + y1) / 2;
+    neckStart = pt(-headL / 2, mid);
+    handleEnd = pt(-headL / 2 - s * HANDLE, mid + sign * s * 0.28);
+    for (let k = 0; k < 4; k++) {
+      const x = (k - 1.5) * headL * 0.24;
+      bristles.push([pt(x, base), pt(x, y0)]);
+    }
+  }
+
+  // the head, with rounded corners
+  const head: MouthPoint[] = [];
+  const turns: [number, number, number][] = [
+    [headL / 2 - corner, top + corner, -Math.PI / 2],
+    [headL / 2 - corner, top + thick - corner, 0],
+    [-headL / 2 + corner, top + thick - corner, Math.PI / 2],
+    [-headL / 2 + corner, top + corner, Math.PI],
+  ];
+  for (const [cx, cy, a0] of turns) {
+    for (let k = 0; k <= 5; k++) {
+      const angle = a0 + (Math.PI / 2) * (k / 5);
+      head.push(pt(cx + Math.cos(angle) * corner, cy + Math.sin(angle) * corner));
+    }
+  }
+
+  const neckW = s * 0.22;
+  return {
+    head,
+    corners: [
+      pt(-headL / 2, top),
+      pt(headL / 2, top),
+      pt(headL / 2, top + thick),
+      pt(-headL / 2, top + thick),
+    ],
+    bristles,
+    tufts,
+    neckStart,
+    gripStart: mixPoint(neckStart, handleEnd, GRIP_FROM),
+    handleEnd,
+    neckW,
+    gripW: neckW * 1.12,
+    bristleW: s * 0.15,
+    tuftR: s * 0.085,
+    rim: Math.max(1.2, u * 0.012) * 2,
+  };
+}
+
+/**
+ * How far the card's mouth is drawn in from its edges (1 = not at all), so the whole outside
+ * toothbrush stays on the card at every tooth of every quarter.
+ */
+function brushFit(w: number, h: number, u: number): number {
+  let side = 0;
+  let over = 0;
+  const include = (p: MouthPoint, by: number) => {
+    side = Math.max(side, by - p.x, p.x + by - w);
+    over = Math.max(over, by - p.y, p.y + by - h);
+  };
+  for (const q of Object.values(BrushQuadrant)) {
+    const teeth = mouthTeeth(q, w, h);
+    for (let step = 0; step <= (teeth.length - 1) * 10; step++) {
+      const brush = brushShape(teeth, u, BrushSurface.outerCheek, step / 10);
+      for (const c of brush.corners) include(c, brush.rim);
+      include(brush.handleEnd, brush.neckW / 2 + brush.rim);
+    }
+  }
+  return Math.min(w / (w + 2 * side), h / (h + 2 * over));
+}
+
 /**
  * Draws the 28-tooth whole-mouth mirror dental chart + toothbrush/floss/rinse pacer (twin of Swift
  * `BrushOverviewPanel` & Kotlin `MouthMap` / `MouthPacer` / `FlossPacer`). Screen-right = patient right.
@@ -82,6 +209,13 @@ export function drawWholeMouthMap(
   const evalElapsed = state.awaitingStage === null ? state.elapsedSec : 0;
   const phase = evaluateBrushPhase(evalElapsed, shownStage, state.mouthwashDurationSec);
   const u = mouthUnit(w, h);
+
+  // the mouth and its pacer are drawn in from the edges, to leave the whole brush room
+  const fit = brushFit(w, h, u);
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(fit, fit);
+  ctx.translate(-w / 2, -h / 2);
 
   // 1. Tongue silhouette in lower jaw
   const lower = mouthArch(false, w, h);
@@ -189,7 +323,6 @@ export function drawWholeMouthMap(
 
     let fill = 'rgba(226, 232, 240, 0.24)';
     let lit = false;
-    let done = false;
     let activeSurface: BrushSurfaceIdx | null = null;
     let flossContact: number | null = null;
 
@@ -199,7 +332,7 @@ export function drawWholeMouthMap(
         lit = true;
         activeSurface = phase.surface;
       } else if ((phase.completedQuadrantsMask & (1 << q)) !== 0) {
-        done = true;
+        fill = CLEAN_TOOTH;
       }
     } else if (shownStage === 'flossBonus') {
       if (isUpperQuadrant(q) === phase.flossIsUpper) {
@@ -246,7 +379,7 @@ export function drawWholeMouthMap(
       }
     }
 
-    // Teeth fills, subtle gloss, gold completed outline, and chewing grooves
+    // Teeth fills (ivory once brushed), subtle gloss, and chewing grooves
     const shadowDy = Math.max(1, u * 0.009);
     for (let ti = 0; ti < teeth.length; ti++) {
       const t = teeth[ti];
@@ -266,10 +399,6 @@ export function drawWholeMouthMap(
       if (lit) {
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
         ctx.lineWidth = thin;
-        ctx.stroke();
-      } else if (done) {
-        ctx.strokeStyle = 'rgba(251, 191, 36, 0.92)';
-        ctx.lineWidth = thin * 1.25;
         ctx.stroke();
       }
 
@@ -357,6 +486,7 @@ export function drawWholeMouthMap(
       drawFlossPickPacer(ctx, w, h, u, phase.flossIsUpper, phase.flossContactIndex);
     }
   }
+  ctx.restore();
 }
 
 function drawChewingGroove(
@@ -407,56 +537,33 @@ function drawToothbrushPacer(
   surface: BrushSurfaceIdx,
   position: number
 ): void {
-  const teeth = mouthTeeth(quadrant, w, h);
-  const p = Math.min(teeth.length - 1, Math.max(0, position));
-  const i0 = Math.floor(p);
-  const i1 = Math.min(teeth.length - 1, i0 + 1);
-  const f = p - i0;
-  const a = teeth[i0];
-  const b = teeth[i1];
-  const edge = mixPoint(a.edge, b.edge, f);
-  const along = unitPoint(mixPoint(a.along, b.along, f));
-  const inward = unitPoint(mixPoint(a.inward, b.inward, f));
-  const depth = a.depth + (b.depth - a.depth) * f;
-  const pt = (x: number, y: number): MouthPoint => ({
-    x: edge.x + along.x * x + inward.x * y,
-    y: edge.y + along.y * x + inward.y * y,
-  });
-
-  const s = teeth.reduce((acc, t) => acc + t.length, 0) / teeth.length;
-  const headL = s * 1.45;
-  const gap = u * 0.004;
-  const rim = Math.max(1.2, u * 0.012) * 2;
-  const neckW = s * 0.22;
-  const bristleW = s * 0.15;
+  const brush = brushShape(mouthTeeth(quadrant, w, h), u, surface, position);
+  const { rim, neckW, gripW, bristleW } = brush;
+  const chewing = surface === BrushSurface.chewingGrooves;
+  const line = (from: MouthPoint, to: MouthPoint, color: string, width: number) => {
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+  };
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (surface === BrushSurface.chewingGrooves) {
-    const headW = s * 0.62;
-    const cy = depth / 2;
-    const headPts = [
-      pt(-headL / 2, cy - headW / 2),
-      pt(headL / 2, cy - headW / 2),
-      pt(headL / 2, cy + headW / 2),
-      pt(-headL / 2, cy + headW / 2),
-    ];
-    const n0 = pt(-headL / 2, cy);
-    const n1 = pt(-headL / 2 - s * 0.95, cy);
+  // a dark rim first, then bristles, white neck, gold grip and head
+  line(brush.neckStart, brush.gripStart, '#041320', neckW + rim);
+  line(brush.gripStart, brush.handleEnd, '#041320', gripW + rim);
+  for (const [from, to] of brush.bristles) line(from, to, '#041320', bristleW + rim);
+  for (const [from, to] of brush.bristles) line(from, to, '#5eead4', bristleW);
+  line(brush.neckStart, brush.gripStart, '#ffffff', neckW);
+  line(brush.gripStart, brush.handleEnd, BRUSH_GOLD, gripW);
 
-    ctx.beginPath();
-    ctx.moveTo(n0.x, n0.y);
-    ctx.lineTo(n1.x, n1.y);
-    ctx.strokeStyle = '#041320';
-    ctx.lineWidth = neckW + rim;
-    ctx.stroke();
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = neckW;
-    ctx.stroke();
-
-    tracePolygon(ctx, headPts);
+  tracePolygon(ctx, brush.head);
+  if (chewing) {
+    // a see-through head, so the grooves still show between the tufts
     ctx.fillStyle = 'rgba(4, 19, 32, 0.45)';
     ctx.fill();
     ctx.strokeStyle = '#041320';
@@ -465,59 +572,13 @@ function drawToothbrushPacer(
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = Math.max(1.2, u * 0.012);
     ctx.stroke();
-
-    const r = s * 0.085;
     ctx.fillStyle = '#5eead4';
-    for (const row of [-1, 1]) {
-      for (let k = 0; k < 4; k++) {
-        const tp = pt((k - 1.5) * headL * 0.22, cy + row * headW * 0.22);
-        ctx.beginPath();
-        ctx.arc(tp.x, tp.y, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+    for (const tuft of brush.tufts) {
+      ctx.beginPath();
+      ctx.arc(tuft.x, tuft.y, brush.tuftR, 0, Math.PI * 2);
+      ctx.fill();
     }
   } else {
-    const outside = surface === BrushSurface.outerCheek;
-    const headT = s * 0.42;
-    const bristleL = s * 0.38;
-    const sign = outside ? -1 : 1;
-    const base = outside ? -gap : depth + gap;
-    const y0 = base + sign * bristleL;
-    const y1 = y0 + sign * headT;
-    const headPts = [
-      pt(-headL / 2, Math.min(y0, y1)),
-      pt(headL / 2, Math.min(y0, y1)),
-      pt(headL / 2, Math.max(y0, y1)),
-      pt(-headL / 2, Math.max(y0, y1)),
-    ];
-    const mid = (y0 + y1) / 2;
-    const n0 = pt(-headL / 2, mid);
-    const n1 = pt(-headL / 2 - s * 0.95, mid + sign * s * 0.28);
-
-    // Dark rim + bristles + neck + head
-    for (let pass = 0; pass < 2; pass++) {
-      const isRim = pass === 0;
-      ctx.beginPath();
-      for (let k = 0; k < 4; k++) {
-        const bx = (k - 1.5) * headL * 0.24;
-        const b0 = pt(bx, base);
-        const b1 = pt(bx, y0);
-        ctx.moveTo(b0.x, b0.y);
-        ctx.lineTo(b1.x, b1.y);
-      }
-      ctx.strokeStyle = isRim ? '#041320' : '#5eead4';
-      ctx.lineWidth = isRim ? bristleW + rim : bristleW;
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(n0.x, n0.y);
-      ctx.lineTo(n1.x, n1.y);
-      ctx.strokeStyle = isRim ? '#041320' : '#ffffff';
-      ctx.lineWidth = isRim ? neckW + rim : neckW;
-      ctx.stroke();
-    }
-
-    tracePolygon(ctx, headPts);
     ctx.strokeStyle = '#041320';
     ctx.lineWidth = rim;
     ctx.stroke();
