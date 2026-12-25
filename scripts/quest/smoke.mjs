@@ -4387,6 +4387,7 @@ async function cabStreetChecks(page, label) {
   let lit = 0;
   const open = new Set();
   const unlit = [];
+  const slivers = [];
   const ratios = [];
   try {
     for (let i = 0; i < tufts.length; i++) {
@@ -4427,7 +4428,10 @@ async function cabStreetChecks(page, label) {
       const ys = [r.y, tip.y];
       const changed = diffIn(tuftPng, without, { x0: Math.round(Math.min(...xs)), x1: Math.round(Math.max(...xs)), y0: Math.round(Math.min(...ys)), y1: Math.round(Math.max(...ys)) }, 20).count;
       // A single open point can be a sliver between two others, thinner than a pixel: such a tuft counts only if it is drawn.
-      if (changed < 5 && seenAt.length === 1) continue;
+      if (changed < 5 && seenAt.length === 1) {
+        slivers.push(i);
+        continue;
+      }
       open.add(i);
       if (changed >= 5) lit++;
       else unlit.push(`${i} (${changed} px, ${seenAt.length} open points)`);
@@ -4445,7 +4449,7 @@ async function cabStreetChecks(page, label) {
   // makes it a brush from the seat.
   const nearRow = Array.from({ length: tufts.length / 3 }, (_v, k) => k * 3);
   const besideNeck = nearRow.filter((i) => i !== nearRow[(nearRow.length - 1) / 2]);
-  check(`${label}: from the seat every tuft open to the eye is drawn (left out alone, it changes the picture in its silhouette box), and the near row's six beside the brush's neck are open`, besideNeck.length === 6 && besideNeck.every((i) => open.has(i)) && lit === open.size, `${lit}/${open.size} open tufts drawn (${[...open].join(', ')}; the others under the head, behind the neck or off screen)${unlit.length ? `; not drawn: ${unlit.join(', ')}` : ''}`);
+  check(`${label}: from the seat every tuft open to the eye is drawn (left out alone, it changes the picture in its silhouette box), and the near row's six beside the brush's neck are open`, besideNeck.length === 6 && besideNeck.every((i) => open.has(i)) && lit === open.size && slivers.length <= 2, `${lit}/${open.size} open tufts drawn (${[...open].join(', ')}; the others under the head, behind the neck or off screen)${unlit.length ? `; not drawn: ${unlit.join(', ')}` : ''}${slivers.length ? `; open at one point and not drawn (2 at most): ${slivers.join(', ')}` : ''}`);
 
   // ---- The skyline from the board's middle, facing north: 25-40° high on screen, the tower north ----
   await setHead(page, { ...CAB_HEAD, pitch: 0.3 });
@@ -4954,11 +4958,12 @@ const GUM_SWAY_M = 0.02;
  * by 0 either way (the plan's median gates, off > 20 and on < 8, cannot be read at this scale); the
  * shimmer is a sparse set of glinting pixels, so it is counted. From Toronto's start, patched: 0 of 3916
  * changed, max 7. Gates: at most 2 changed and a max under 40. What the patch is for shows where the light
- * falls on the kerb toward the eye (GUM_GLINT): a 20 mm sway there changes 107 of 732 pixels unpatched
- * (max 163) and 8 patched (max 24). Until 2026-12-25 the start showed it too, on the ridge of gum that stood
- * across the street 14 m ahead (gumRidge.ts laid it low).
+ * falls on the kerb toward the eye (GUM_GLINT): there 2 mm change 5 of 732 pixels unpatched (max 28; in
+ * software 11, max 57) and none patched (max 3), and a 20 mm sway 107 (max 163) and 8 (max 24). Until
+ * 2026-12-25 the start showed it too, on the ridge of gum that stood across the street 14 m ahead
+ * (gumRidge.ts laid it low).
  */
-const GUM_SHIMMER = { onCount: 2, onMax: 40, swayOff: 30, swayShare: 0.5 };
+const GUM_SHIMMER = { onCount: 2, onMax: 40, glintOff: 3, swayOff: 30, swayShare: 0.5 };
 /** Eroded far gum pixels needed from the start (measured 3916). */
 const GUM_FAR_MIN_PX = 1500;
 /** Where the unpatched kerb glitters: 18 m from Toronto's north kerb, looking at it; the kerb's box, and the pixels needed (measured 732). */
@@ -5044,11 +5049,6 @@ async function gumChecks(page, label) {
     farMask.length >= GUM_FAR_MIN_PX && look.count >= farMask.length * 0.05,
     `${farMask.length} eroded gum pixels; patch off vs on, one pose: ${fmt(look)}`,
   );
-  check(
-    `${label}: patched, the far gum holds still under a ${GUM_SHIFT_M * 1000} mm head shift`,
-    sOn.count <= GUM_SHIMMER.onCount && sOn.max < GUM_SHIMMER.onMax && sOn.p99 <= sOff.p99,
-    `off: ${fmt(sOff)}; on: ${fmt(sOn)}`,
-  );
   // The contact ridges are enamel: the gum patch leaves them as they were (their own shimmer is printed for the record).
   check(`${label}: the contact ridges (enamel) are in view and untouched by the gum patch`, ridgeMask.length >= 500 && rOn.count === rOff.count && rOn.max === rOff.max, `${ridgeMask.length} eroded ridge pixels; ${GUM_SHIFT_M * 1000} mm shift, patch off: ${fmt(rOff)}; on: ${fmt(rOn)}`);
   console.log(`      G2.4 far shimmer (${GUM_SHIFT_M * 1000} mm): gum off ${fmt(sOff)} | gum on ${fmt(sOn)} | ridges ${fmt(rOff)}`);
@@ -5062,9 +5062,19 @@ async function gumChecks(page, label) {
   await xrFrames(page, 3);
   const glintMask = diffMask(glintBase, glintBare, GUM_MASK_MIN, GUM_ERODE_PX, await eyeBox(page, corners(...GUM_GLINT.box)));
   await patch(false);
+  const off2 = await shiftPair(GUM_FAR_HEAD, 'glint-off');
   const off20 = await shiftPair(GUM_FAR_HEAD, 'glint-off-20', GUM_SWAY_M);
   await patch(true);
+  const on2 = await shiftPair(GUM_FAR_HEAD, 'glint-on');
   const on20 = await shiftPair(GUM_FAR_HEAD, 'glint-on-20', GUM_SWAY_M);
+  const s2Off = maskChange(off2.a, off2.b, glintMask);
+  const s2On = maskChange(on2.a, on2.b, glintMask);
+  check(
+    `${label}: patched, the far gum holds still under a ${GUM_SHIFT_M * 1000} mm head shift`,
+    sOn.count <= GUM_SHIMMER.onCount && sOn.max < GUM_SHIMMER.onMax && sOn.p99 <= sOff.p99
+      && s2Off.count >= GUM_SHIMMER.glintOff && s2On.count <= s2Off.count * GUM_SHIMMER.swayShare && s2On.max <= s2Off.max * GUM_SHIMMER.swayShare,
+    `from the start, off: ${fmt(sOff)}; on: ${fmt(sOn)}. Where the kerb glitters, off: ${fmt(s2Off)}; on: ${fmt(s2On)}`,
+  );
   const s20Off = maskChange(off20.a, off20.b, glintMask);
   const s20On = maskChange(on20.a, on20.b, glintMask);
   check(

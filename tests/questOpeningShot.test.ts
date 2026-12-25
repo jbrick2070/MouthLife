@@ -233,6 +233,26 @@ describe('the opening', () => {
     world.exit();
   });
 
+  it.each([['A', 'confirmPressed'], ['B or Y', 'skipPressed']] as const)('is as deaf to %s while its card is dark', (_name, button) => {
+    const done = vi.fn();
+    const world = open(done);
+    const press = (down: boolean) => world.step({ ...idle, [button]: down });
+    press(false);
+    // Pressed again and again in the dark, and the last time held until long after the card has come up.
+    for (let i = 0; i < 4; i++) {
+      press(true);
+      press(false);
+    }
+    for (let t = 0; t < SHOT.waitSec + 2; t += 0.05) press(true);
+    expect(done).not.toHaveBeenCalled();
+    expect(world.beatIndex).toBe(0);
+    press(false);
+    press(true);
+    expect(done).toHaveBeenCalledTimes(button === 'skipPressed' ? 1 : 0);
+    expect(world.beatIndex).toBe(button === 'confirmPressed' ? 1 : 0);
+    world.exit();
+  });
+
   it('leaves the shared sky lit for Home, however early the player goes', () => {
     const world = open();
     const front = domeOf(world).material.uniforms.uFront;

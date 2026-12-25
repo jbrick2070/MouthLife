@@ -787,9 +787,11 @@ export class PrologueWorld {
 
     const selectRising = ctx.selectPressed && !this.prevSelect;
     this.prevSelect = ctx.selectPressed;
-    const confirmRising = ctx.confirmPressed && !this.prevConfirm;
+    // A button that goes down in the dark stays that press, however long it is held.
+    const deaf = this.unread;
+    const confirmRising = ctx.confirmPressed && !this.prevConfirm && !deaf;
     this.prevConfirm = ctx.confirmPressed;
-    const skipRising = ctx.skipPressed && !this.prevSkip;
+    const skipRising = ctx.skipPressed && !this.prevSkip && !deaf;
     this.prevSkip = ctx.skipPressed;
 
     if (skipRising) {
@@ -844,6 +846,11 @@ export class PrologueWorld {
     this.hands?.step(dt, left, right, this.deps.isPassthrough(), this.shot.look.crystalLight, this.deps.isReducedMotion());
   }
 
+  /** The card has not come up yet: nothing can be pressed, or the first press in the dark would end the opening. */
+  private get unread(): boolean {
+    return !this.cardMesh || this.awaitsSky || this.cardMesh.material.opacity < CARD_READABLE;
+  }
+
   private advance(): void {
     if (this.beatIdx >= this.beats.length - 1) {
       this.deps.onComplete();
@@ -868,8 +875,7 @@ export class PrologueWorld {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
   }): PrologueButtonId | null {
-    // A card that has not come up yet cannot be pressed: the first press in the dark must not end the opening.
-    if (!this.cardMesh || this.awaitsSky || this.cardMesh.material.opacity < CARD_READABLE) return null;
+    if (!this.cardMesh || this.unread) return null;
     this.invCardMat.copy(this.cardMesh.matrixWorld).invert();
     this.tmpOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invCardMat);
     this.tmpDir.set(ray.direction.x, ray.direction.y, ray.direction.z);

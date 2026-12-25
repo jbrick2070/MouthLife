@@ -254,10 +254,10 @@ describe('the opening, replayed from Home, when its sky was let go', () => {
     skyOnOpening('prologue', intro, veil, () => uploadedAt.push(veil.level));
     const uniforms = (intro.activeScene!.getObjectByName('quest-cab-sky-dome') as unknown as { material: THREE.ShaderMaterial }).material.uniforms;
     const eye = new THREE.Vector3(0, 1.45, 0);
-    /** One frame as main.ts runs it, pointing at Skip. Returns how dark the veil is. */
-    const frame = (selecting = false): number => {
+    /** One frame as main.ts runs it, pointing at Skip, with the trigger or with B. Returns how dark the veil is. */
+    const frame = (selecting = false, pressB = false): number => {
       const direction = new THREE.Vector3().copy(intro.buttonWorldCentre('skip')! as THREE.Vector3).sub(eye).normalize();
-      intro.step({ dt: FRAME, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [{ hand: 'right', origin: eye, direction, selecting }], selectPressed: selecting, confirmPressed: false, skipPressed: false, handTips: [], leftHand: null, rightHand: null });
+      intro.step({ dt: FRAME, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [{ hand: 'right', origin: eye, direction, selecting }], selectPressed: selecting, confirmPressed: false, skipPressed: pressB, handTips: [], leftHand: null, rightHand: null });
       return veil.frame(FRAME, !intro.awaitsSky);
     };
     return { frame, uniforms, done, uploadedAt, close: () => { intro.exit(); paint.dispose(); } };
@@ -266,7 +266,7 @@ describe('the opening, replayed from Home, when its sky was let go', () => {
   it('stays dark under Reduce Motion until its sky is there, and then shows all of it', async () => {
     holdPictures();
     const { frame, uniforms, done, uploadedAt, close } = await open(true);
-    for (let i = 0; i < 40; i++) expect(frame(i % 4 < 2)).toBe(1);
+    for (let i = 0; i < 40; i++) expect(frame(i % 4 < 2, i % 4 === 1)).toBe(1);
     expect(done).not.toHaveBeenCalled();
     arrive();
     await places.readyPlaceSky('prologue');

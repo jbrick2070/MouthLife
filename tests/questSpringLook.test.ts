@@ -204,16 +204,28 @@ describe('the springs on the stage', () => {
       mounted.springs!.basin.getMatrixAt(0, m);
       return { basin: m.elements[5], y: m.elements[13], water: water(0).well };
     };
+    const dark = mounted.springs!.shade.geometry.getAttribute('aShade') as THREE.BufferAttribute;
+    const each = dark.count / mounted.cartridge.salivaSprings.length;
+    const darkest = (i: number) => Math.max(...Array.from({ length: each }, (_v, k) => dark.getX(i * each + k)));
     const whole = high(4);
     expect(whole.basin).toBe(1);
     const gone = high(1);
     expect(gone.basin).toBe(0);
     expect(gone.water).toBe(0);
     expect(gone.y).toBeLessThan(whole.y);
+    // Its shade goes with it, and only its own.
+    expect(darkest(0)).toBe(0);
+    expect(darkest(1)).toBe(1);
     const half = high(2);
     expect(half.basin).toBeGreaterThan(0);
     expect(half.basin).toBeLessThan(1);
+    expect(darkest(0)).toBeCloseTo(half.basin, 5);
     expect(high(4)).toEqual(whole);
+    expect(darkest(0)).toBe(1);
+    // It goes to the GPU again only when it changes.
+    const sent = dark.version;
+    high(4.5);
+    expect(dark.version).toBe(sent);
     stage.dispose();
   });
 

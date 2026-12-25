@@ -132,6 +132,8 @@ export class QuestSprings {
   hidden = false;
 
   private readonly baseY: number[];
+  /** How much of each fountain's shade is drawn now, 0..1. */
+  private readonly shaded: number[];
   private readonly turn = new Float32Array(SPRING_CAP);
   private readonly ready = new THREE.Color(0xffffff);
   private readonly matrix = new THREE.Matrix4();
@@ -149,6 +151,7 @@ export class QuestSprings {
     this.group.visible = false;
     const springs = cartridge.salivaSprings.slice(0, SPRING_CAP);
     this.baseY = springs.map((s) => springBaseY(cartridge, s.x, s.z));
+    this.shaded = springs.map(() => 1);
     this.ready.lerp(new THREE.Color(pickSpringTint(cartridge.palette)), 0.2);
     // Half the city's own sun: all of it turns ivory to caramel under Toronto's orange light.
     const sun = { value: new THREE.Color(sunHex).lerp(new THREE.Color(0xffffff), 0.5) };
@@ -193,6 +196,7 @@ export class QuestSprings {
       const left = nearLeft(away * f.metresPerUnit, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full + SPRING_RADIUS * f.metresPerUnit);
       const wide = nearWidth(left);
       const y = this.baseY[i] - (1 - left) * NEAR_SINK;
+      this.setShade(i, left);
       this.basin.setMatrixAt(i, this.matrix.makeRotationY(i * 0.9).scale(this.scale.set(wide, left, wide)).setPosition(s.x, y, s.z));
       const fill = springFill(f.session.springCooldowns[i] ?? 0, f.reducedMotion);
       if (!f.reducedMotion) this.turn[i] = (this.turn[i] + f.dt * SPRING_TURN_SPEED * fill) % (Math.PI * 2);
@@ -212,6 +216,18 @@ export class QuestSprings {
     this.basin.instanceMatrix.needsUpdate = true;
     this.water.instanceMatrix.needsUpdate = true;
     if (this.water.instanceColor) this.water.instanceColor.needsUpdate = true;
+  }
+
+  /** A fountain's shade fades as the fountain ducks away. */
+  private setShade(i: number, left: number): void {
+    if (this.shaded[i] === left) return;
+    this.shaded[i] = left;
+    const shade = this.shade.geometry.getAttribute('aShade') as THREE.BufferAttribute;
+    const first = i * FOOT_SHADE.length * FOOT_SHADE_SIDES;
+    for (let ring = 0; ring < FOOT_SHADE.length; ring++) {
+      for (let k = 0; k < FOOT_SHADE_SIDES; k++) shade.setX(first + ring * FOOT_SHADE_SIDES + k, FOOT_SHADE[ring][1] * left);
+    }
+    shade.needsUpdate = true;
   }
 
   /** Frees both meshes and shows the batch's ring again. */
