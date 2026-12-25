@@ -259,7 +259,7 @@ enum IntroArt {
         float3 v = normalize(-_surface.position);
         float3 key = normalize(float3(0.45, 0.75, 0.5));
         float3 back = normalize(float3(-0.7, -0.15, -0.3));
-        float facing = max(dot(n, v), 0.0);
+        float facing = clamp(dot(n, v), 0.0, 1.0);
         float3 col = ballTint * (0.16 + 0.74 * max(dot(n, key), 0.0) + 0.22 * max(dot(n, back), 0.0));
         col += ballTint * pow(1.0 - facing, 2.4) * 0.6;
         col += float3(0.5) * pow(max(dot(n, normalize(key + v)), 0.0), 60.0);
@@ -369,7 +369,7 @@ enum IntroArt {
         #pragma body
         float3 n = normalize(_surface.normal);
         float3 v = normalize(-_surface.position);
-        float facing = max(dot(n, v), 0.0);
+        float facing = clamp(dot(n, v), 0.0, 1.0);
         float glint = pow(max(dot(n, normalize(v + float3(0.35, 0.7, 0.3))), 0.0), 30.0);
         float3 col = ballTint * (0.62 + 0.42 * facing) + ballTint * pow(1.0 - facing, 2.0) * 0.6 + float3(0.4) * glint;
         _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
@@ -461,7 +461,7 @@ enum IntroArt {
         float3 paint = in.gemTint.rgb * sampleTint.rgb;
         if (sampleTint.w > 0.5) { paint *= samplePaint.sample(linear, in.gemUv).rgb; }
         float metal = sampleKind.x;
-        float facing = max(dot(n, v), 0.0);
+        float facing = clamp(dot(n, v), 0.0, 1.0);
         float3 r = reflect(-v, n);
         // What a shiny thing mirrors here: a soft bright sky above, a dim floor below and a lamp at each side.
         float sky = smoothstep(-0.3, 0.9, r.y) + 0.8 * pow(max(dot(r, normalize(float3(-0.8, 0.2, 0.55))), 0.0), 10.0)
@@ -482,7 +482,10 @@ enum IntroArt {
         if let paint, let device = MTLCreateSystemDefaultDevice() {
             texture = try? MTKTextureLoader(device: device).newTexture(cgImage: paint, options: [.SRGB: true, .generateMipmaps: true])
         }
-        if let texture { m.setValue(SCNMaterialProperty(contents: texture), forKey: "samplePaint") }
+        // the tooth and the cut diamond have no picture, and a declared texture is never left unset
+        if let film = texture ?? Self.texture([255, 255, 255, 255], 1) {
+            m.setValue(SCNMaterialProperty(contents: film), forKey: "samplePaint")
+        }
         m.setValue(NSValue(scnVector4: RenderBridge.scnVec4(colour.x, colour.y, colour.z, texture == nil ? 0 : 1)), forKey: "sampleTint")
         m.setValue(NSValue(scnVector3: RenderBridge.scnVec3(SIMD3<Float>(metal, clear, 0))), forKey: "sampleKind")
         return m

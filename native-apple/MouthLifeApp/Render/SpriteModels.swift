@@ -187,7 +187,7 @@ enum SpriteModels {
         float3 v = normalize((scn_frame.inverseViewTransform * float4(normalize(_surface.view), 0.0)).xyz);
         float3 l = normalize(float3(0.42, 0.85, 0.38));
         float spec = pow(max(dot(n, normalize(l + v)), 0.0), 46.0) * 0.65;
-        float rim = pow(1.0 - max(dot(n, v), 0.0), 2.5) * 0.38;
+        float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5) * 0.38;
         float wrap = max(0.0, (dot(n, l) + 0.5) / 1.5);
         float3 albedo = pow(max(_output.color.rgb, float3(0.0)), float3(1.0 / 2.2));
         float3 lit = albedo * (0.38 + 0.72 * wrap + 0.12) + float3(0.88, 0.98, 1.0) * (spec + rim);
