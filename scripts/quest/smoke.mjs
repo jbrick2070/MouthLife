@@ -8473,7 +8473,7 @@ async function tableRefRound(browser, url, { injectIwer = false } = {}) {
     await ctx.close();
   }
   if (WRITE_TABLE_REF) {
-    writeFileSync(TABLE_REF_FILE, `${JSON.stringify({ note: 'The accepted G1 table (Quest graphics sprint G1, cdf8c81): see tableFingerprint in smoke.mjs.', clock: G2_CLOCK, heads: TABLE_REF_HEADS, ...got })}\n`);
+    writeFileSync(TABLE_REF_FILE, `${JSON.stringify({ note: 'The accepted table (first at G1; recorded anew in software drawing after the graphics night: molar crowns, soft gum folds, the sweep fan drawn once): see tableFingerprint in smoke.mjs.', clock: G2_CLOCK, heads: TABLE_REF_HEADS, ...got })}\n`);
     console.log(`      (wrote ${relative(ROOT, TABLE_REF_FILE)}: ${Object.keys(got).join(', ')})`);
     return;
   }
