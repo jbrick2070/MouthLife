@@ -185,7 +185,8 @@ describe('Astra Batch C regression tests', () => {
     expect(smoke).toContain('if (Number.isInteger(pid) && pid > 0)');
     expect(smoke).toContain("process.on('exit', () => { void server.stop(); });");
     expect(smoke).toContain("await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 4000);");
-    expect(smoke).toContain('maxReversalsInWindow(samples, visualTimes, 1, 12, 0.165, 0.35, allowOneGapSec)');
+    expect(smoke).toContain('maxReversalsInWindow(samples, visualTimes, 1, step, 0.165, 0.35, allowOneGapSec)');
+    expect(smoke).toContain('allowOneGapSec = 0.35, step = 12)');
     const capIdx = smoke.indexOf('const captureMoment = async');
     const capBody = smoke.slice(capIdx, smoke.indexOf('const measureMoment = async', capIdx));
     expect(capBody).not.toContain('if (!warmed)');

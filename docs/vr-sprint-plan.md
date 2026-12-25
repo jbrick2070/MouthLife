@@ -1903,8 +1903,8 @@ server's `ending` and `uikit`; the whole `--dist-test --jobs 2`; the web pages a
 - **While a gate runs** (`gate`, `final`, or parts of them) you may read, write code and write documents here. No `tsc`, unit tests, builds, browsers,
   reviews or commits until it ends: the rounds, and `--dist` too, fail on a busy Mac. iDream's work goes on.
 - **Translate first** (section 2's Translate), and commit it, so the gate checks the final words.
-- **Rounds that fail are run once more alone by the sweep itself.** The last line then says "passed only alone in
-  software". The same round named there in two gates running is looked at, not waved through.
+- **Rounds that fail are run once more alone by the sweep itself.** The last line then says "passed only
+  alone". The same round named there in two gates running is looked at, not waved through.
 - **A failure.** Find the commit: in a worktree of each task's commit, run
   `smoke.mjs --dist-test --only <id> --jobs 2`. Fix it at HEAD as `VR batch-<n> QA: …`, pass that check, then run the
   failed part whole again, by the name the gate printed: `scripts/quest/gate.sh gate sweep`, `… gate dist`. Log both. The next gate runs everything.

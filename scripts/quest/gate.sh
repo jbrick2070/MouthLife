@@ -93,7 +93,7 @@ if [ ${#FAILED[@]} = 0 ] && ! git diff --quiet -- scripts/quest/smokeChecks.json
     echo "smokeChecks.json has new check names: commit it with the log"
   fi
 fi
-grep -h "passed only alone in software" "$OUT"/*.log | tail -3
+grep -h "passed only alone" "$OUT"/*.log | tail -3
 if [ ${#FAILED[@]} -gt 0 ]; then echo "GATE FAIL: $KIND $SHA: ${FAILED[*]}"; exit 1; fi
 [ $WHOLE = 1 ] && echo "GATE PASS: $KIND $SHA, $((SECONDS / 60)) min" || echo "PARTIAL: $KIND $SHA: ${PARTS[*]} passed (only the whole gate counts)"
 }

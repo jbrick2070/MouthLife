@@ -15,7 +15,7 @@
 // held to its share of the processor (one browser alone takes ten cores, half of it overhead). The parent
 // merges what the rounds read, runs the end-of-run budget checks itself, and fails if a round did not
 // finish or a check named in smokeChecks.json did not run. A round that failed is run once more, alone and
-// in software, the reference: only that result counts, and the verdict names the round. Without --jobs
+// in software, the reference (a round of FRAME_ROUNDS on the GPU): only that result counts, and the verdict names the round. Without --jobs
 // nothing is split and everything is drawn in software: the last run before a push is that one.
 //
 // Dev: the preview draws with no console or page errors and survives a lost WebGL context; with
@@ -120,6 +120,11 @@ const CHROMIUM_ARGS = ['--mute-audio', '--disable-audio-output', ...(ON_GPU ? ['
  * ten calls too low.
  */
 const GPU_ROUNDS = new Set(['long', 'files', 'preview', 'cities', 'keyboard', 'tune', 'prewarm', 'flight', 'hands', ...['graphics', 'parked', 'paint', 'shell', 'lamps', 'controls', 'steering', 'map room', 'dash', 'hill', 'gum', 'sky', 'haze', 'trough', 'sky life'].map((s) => `cab:${s}`)]);
+/**
+ * Rounds that count how often the brightness turns within a second. Software draws six or seven frames in that
+ * second, too few to see it, so they run on the GPU, and alone there when they fail.
+ */
+const FRAME_ROUNDS = new Set(['vg5']);
 /** Rounds timed by the wall clock that a shared machine spoils: they run last, one at a time, in software with every core. */
 const ALONE_ROUNDS = new Set(['cab:comfort']);
 const VIEWPORT = { width: 960, height: 600 };
@@ -12819,7 +12824,7 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       }, Buffer.from(png).toString('base64'));
     };
 
-    const captureMoment = async (trigger, durationMs, checkCityProgs = true, allowOneGapSec = 0.35) => {
+    const captureMoment = async (trigger, durationMs, checkCityProgs = true, allowOneGapSec = 0.35, step = 12) => {
       const durationSec = Math.max(1.1, durationMs / 1000);
       // Warm up 2D readback BEFORE invoking trigger() so tick 0 right after trigger() captures onset with no dropped frame.
       await page.evaluate(() => {
@@ -12914,7 +12919,7 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
       );
       await trigger();
       const { samples, visualTimes, maxCalls, maxTris, maxProgs, minMeanLum } = await capPromise;
-      const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1, 12, 0.165, 0.35, allowOneGapSec);
+      const { worstRev, adequateSampling } = maxReversalsInWindow(samples, visualTimes, 1, step, 0.165, 0.35, allowOneGapSec);
       const revPerSec = worstRev;
       const budgetOk = maxCalls <= 120 && maxTris <= 400000 && maxProgs <= 55;
       const nonBlank = Number.isFinite(minMeanLum) && minMeanLum > 2.0;
@@ -12932,10 +12937,27 @@ async function vg5Round(browser, url, label, { injectIwer = false } = {}) {
     // 1. Dye Scan (full 4.0 s window covers the entire 3.8 s dye tint)
     await measureMoment('dyeScan', () => press(page, 'left', 'x-button'), 4000);
     // 2. Surge (full meter + B)
-    await measureMoment('surge', async () => {
+    const pourSurge = async () => {
       await q2(page, () => window.__MOUTHLIFE_QUEST__.setSurge(100));
       await press(page, 'right', 'b-button');
-    }, 1600);
+    };
+    await measureMoment('surge', pourSurge, 1600);
+    // The wave meets other ground and other light in every city. Held there to the standard's own step, a tenth of full white.
+    const poured = [];
+    for (const city of [...CITY_IDS.slice(1), CITY_IDS[0]]) {
+      await freshCity(page, city);
+      await q2(page, () => {
+        window.__MOUTHLIFE_QUEST__.holdSim(false);
+        window.__MOUTHLIFE_QUEST__.holdVisuals(false);
+      });
+      await xrFrames(page, 6);
+      if (city !== CITY_IDS[0]) poured.push({ city, ...(await captureMoment(pourSurge, 1600, false, 0.35, 25.5)) });
+    }
+    check(
+      `${label}: in every other city the Surge turns by a tenth of full white fewer than 3 times a second`,
+      poured.length === CITY_IDS.length - 1 && poured.every((r) => r.ok),
+      JSON.stringify(poured.map((r) => ({ city: r.city, ...r.detail }))),
+    );
     // 3. Real Zone Seal (2.0 s seal lamp, enamel wave, skyline lights) + 4. City Won (1.6 s)
     const sealRes = await captureMoment(
       () => q2(page, () => window.__MOUTHLIFE_QUEST__.sealFixture(0, true, true)),
@@ -13400,7 +13422,7 @@ async function runDistTest(browser, url) {
   await cabPages(() => openPage(browser, url, { injectIwer: true, spyLayer: true }), 'dist-test cab');
 }
 
-/** Rounds that failed at first and passed alone in software. */
+/** Rounds that failed at first and passed alone. */
 const alone = [];
 const RUNS = { dev: runDev, dist: runDist, 'dist-test': runDistTest };
 
@@ -13518,21 +13540,23 @@ async function shareOut(url) {
       const r = await run(next, how);
       finished.set(r.id, r);
       if (!r.ok) failedFirst.push(r);
-      console.log(`\n--- ${r.id}${how === 'gpu' ? ' (GPU)' : how === 'alone' ? ' (alone)' : ''}: ${r.ok ? 'ok' : 'failed here, to be run alone in software'}, ${r.sec.toFixed(0)} s (${finished.size} of ${todo.length})\n${r.ok ? r.log.trimEnd() : r.log.trimEnd().replace(/^/gm, '  | ')}`);
+      console.log(`\n--- ${r.id}${how === 'gpu' ? ' (GPU)' : how === 'alone' ? ' (alone)' : ''}: ${r.ok ? 'ok' : `failed here, to be run alone ${FRAME_ROUNDS.has(r.id) ? 'on the GPU' : 'in software'}`}, ${r.sec.toFixed(0)} s (${finished.size} of ${todo.length})\n${r.ok ? r.log.trimEnd() : r.log.trimEnd().replace(/^/gm, '  | ')}`);
     }
   };
-  const gpu = queue.filter((r) => GPU_ROUNDS.has(r.id));
+  const onGpu = (r) => GPU_ROUNDS.has(r.id) || FRAME_ROUNDS.has(r.id);
+  const gpu = queue.filter(onGpu);
   const solo = queue.filter((r) => ALONE_ROUNDS.has(r.id));
-  const software = queue.filter((r) => !GPU_ROUNDS.has(r.id) && !ALONE_ROUNDS.has(r.id));
+  const software = queue.filter((r) => !onGpu(r) && !ALONE_ROUNDS.has(r.id));
   await Promise.all([lane('gpu', gpu), ...Array.from({ length: JOBS }, () => lane('shared', software))]);
   await lane('alone', solo);
   for (const f of failedFirst) {
     // The hour-long round has no short second try: it is read, fixed and run again by hand.
     if (f.id === 'long') continue;
-    const r = await run(f, 'alone');
+    const where = FRAME_ROUNDS.has(f.id) ? 'on the GPU' : 'in software';
+    const r = await run(f, FRAME_ROUNDS.has(f.id) ? 'gpu' : 'alone');
     finished.set(r.id, r);
     if (r.ok) alone.push(r.id);
-    console.log(`\n--- ${r.id}, alone in software: ${r.ok ? 'ok' : 'FAILED'}, ${r.sec.toFixed(0)} s\n${r.log.trimEnd()}`);
+    console.log(`\n--- ${r.id}, alone ${where}: ${r.ok ? 'ok' : 'FAILED'}, ${r.sec.toFixed(0)} s\n${r.log.trimEnd()}`);
   }
   for (const { id } of todo) {
     const { got } = finished.get(id);
@@ -13632,7 +13656,7 @@ function report() {
   // when every check it ran passed.
   const verdict = failed.length > 0 ? 'FAIL' : partial ? `PARTIAL (${partial}; a full run is the check)` : 'PASS';
   for (const r of failed) if (JOBS) console.log(`FAIL  ${r.name}${r.detail ? `  (${r.detail})` : ''}`);
-  console.log(`\n${verdict}: ${results.length - failed.length}/${results.length} checks passed${alone.length ? `; passed only alone in software: ${alone.join(', ')}` : ''}`);
+  console.log(`\n${verdict}: ${results.length - failed.length}/${results.length} checks passed${alone.length ? `; passed only alone: ${alone.join(', ')}` : ''}`);
   process.exit(failed.length === 0 && results.length > 0 ? 0 : 1);
 }
 
