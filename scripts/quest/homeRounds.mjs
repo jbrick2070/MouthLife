@@ -48,13 +48,6 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         await xrFrames(page, 4);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('squeeze', 1));
         grabbedRight = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.crystalHeldBy === 'right', null, `${label}: crystal grabbed by right hand`, 4000);
-        // A held crystal slides out to the fingertips; the other hand takes it where it has come to rest.
-        await until(async () => {
-          const read = () => q2(page, () => JSON.stringify(window.__MOUTHLIFE_QUEST__.prologueState.crystal));
-          const was = await read();
-          await xrFrames(page, 6);
-          return was === (await read());
-        }, 4000);
         const cryPt2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
         if (cryPt2) {
           await q2(page, (pt) => {
@@ -251,8 +244,12 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
           const d = window.__MOUTHLIFE_IWER__;
           d.primaryInputMode = 'controller';
           d.controllers.left.updateAxes('thumbstick', 0, 0);
-          d.controllers.left.updateButtonValue('thumbstick', 1);
         });
+        // A city's clock starts once it has warmed up, a few frames after arriving and never the same number. A stick
+        // that is already down then is ignored until it is let go (QuestInput.releaseAll), so the hold starts after that.
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.sim?.paused === false, null, `${label}: the city's clock runs`);
+        await xrFrames(page, 3);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 1));
         const paused = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale?.card === 'pause', null, `${label}: Pause opened`, 6000);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 0));
         if (!paused) return { ok: false, reason: 'pause not opened' };
