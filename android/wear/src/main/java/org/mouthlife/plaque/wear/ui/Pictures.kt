@@ -117,12 +117,23 @@ private fun smooth(pts: List<P>): Path {
 
 /**
  * The camera: the whole mouth at zoom 0, close on the quarter at zoom 1 (its teeth with room for the
- * side marks, and the whole outside brush). It may show past the mouth's frame only as far as the
- * brush reaches: only plain background lies out there. Returns (scale, focus x, focus y).
+ * side marks). Both keep the whole outside brush in view: pulled back from a quarter, where the brush
+ * is smaller ([BRUSH_PULLED_BACK]), the mouth moves over, and is drawn in a little, to make it room.
+ * Close up the view may pass the mouth's frame only as far as the brush reaches: only plain background
+ * lies out there. Returns (scale, focus x, focus y).
  */
 internal fun camera(focus: BrushQuadrant?, zoom: Float, w: Double, h: Double, density: Double): Triple<Double, Double, Double> {
-    if (focus == null || zoom <= 0.0005f || w <= 1 || h <= 1) return Triple(1.0, w / 2, h / 2)
-    val (teeth, reach) = framing(focus, w, h, density)
+    if (focus == null || w <= 1 || h <= 1) return Triple(1.0, w / 2, h / 2)
+    val (teeth, reach, farReach) = framing(focus, w, h, density)
+    // pulled back: the mouth's frame and the brush beside it
+    val farLeft = min(0.0, farReach.left.toDouble())
+    val farTop = min(0.0, farReach.top.toDouble())
+    val farRight = max(w, farReach.right.toDouble())
+    val farBottom = max(h, farReach.bottom.toDouble())
+    val away = min(w / (farRight - farLeft), h / (farBottom - farTop))
+    val awayX = (farLeft + farRight) / 2
+    val awayY = (farTop + farBottom) / 2
+    if (zoom <= 0.0005f) return Triple(away, awayX, awayY)
     val left = min(teeth.left, reach.left).toDouble()
     val top = min(teeth.top, reach.top).toDouble()
     val right = max(teeth.right, reach.right).toDouble()
@@ -132,8 +143,15 @@ internal fun camera(focus: BrushQuadrant?, zoom: Float, w: Double, h: Double, de
     val halfH = h / (2 * close)
     val fx = min(max((left + right) / 2, halfW + min(0.0, reach.left.toDouble())), w - halfW + max(0.0, reach.right - w))
     val fy = min(max((top + bottom) / 2, halfH + min(0.0, reach.top.toDouble())), h - halfH + max(0.0, reach.bottom - h))
+    // Scale and shift both run straight from the far view to the near one, so every point does
+    // too: a brush in view at both ends stays in view on the way.
     val z = zoom.toDouble()
-    return Triple(1 + (close - 1) * z, w / 2 + (fx - w / 2) * z, h / 2 + (fy - h / 2) * z)
+    val k = away + (close - away) * z
+    fun focusAt(half: Double, far: Double, near: Double): Double {
+        val shift = (half - away * far) * (1 - z) + (half - close * near) * z
+        return (half - shift) / k
+    }
+    return Triple(k, focusAt(w / 2, awayX, fx), focusAt(h / 2, awayY, fy))
 }
 
 private inline fun DrawScope.withCamera(focus: BrushQuadrant?, zoom: Float, block: DrawScope.() -> Unit) {
@@ -405,17 +423,16 @@ private fun DrawScope.drawGroove(t: Tooth, outline: Path, u: Double) {
 /**
  * The toothbrush on the quarter being brushed, at tooth [position] (0 front ... 6 back molar, in
  * between while gliding): from the side on the outside and the inside (bristles against the teeth),
- * from above on the chewing tops. It follows the mouth's camera. Outside, the whole brush fits only
- * close up, so it comes in with the camera.
+ * from above on the chewing tops. It follows the mouth's camera, close up and pulled back.
  */
 @Composable
 fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: () -> Float, focus: BrushQuadrant?, zoom: () -> Float, dimmed: Boolean, modifier: Modifier = Modifier) {
-    Canvas(modifier.graphicsLayer { alpha = brushAlpha(surface, focus, zoom()) }) {
+    Canvas(modifier) {
         withCamera(focus, zoom()) {
             val w = size.width.toDouble()
             val h = size.height.toDouble()
             val u = MouthGeometry.unit(w, h)
-            val brush = brushShape(MouthGeometry.teeth(quadrant, w, h), surface, position().toDouble(), u, density.toDouble())
+            val brush = brushShape(MouthGeometry.teeth(quadrant, w, h), surface, position().toDouble(), u, density.toDouble(), brushSize(surface, focus, zoom()))
             val head = Path().polygon(brush.head)
             val neck = Path().line(listOf(brush.neckStart, brush.gripStart))
             val grip = Path().line(listOf(brush.gripStart, brush.handleEnd))
@@ -459,11 +476,13 @@ fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: () -> F
     }
 }
 
-/** How strongly the brush shows: outside, pulled back, it would be cut off, so it fades in with the zoom. */
-internal fun brushAlpha(surface: BrushSurface, focus: BrushQuadrant?, zoom: Float): Float {
-    if (focus == null || surface != BrushSurface.OUTER_CHEEK) return 1f
-    val t = ((zoom - 0.7f) / 0.3f).coerceIn(0f, 1f)
-    return t * t * (3 - 2 * t)
+/**
+ * The brush's size. On the outside with the camera pulled back from a quarter, a full one would be
+ * cut off at the front teeth, so it is smaller there and grows as the camera closes in.
+ */
+internal fun brushSize(surface: BrushSurface, focus: BrushQuadrant?, zoom: Float): Double {
+    if (focus == null || surface != BrushSurface.OUTER_CHEEK) return 1.0
+    return BRUSH_PULLED_BACK + (1 - BRUSH_PULLED_BACK) * zoom.toDouble().coerceIn(0.0, 1.0)
 }
 
 /**

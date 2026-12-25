@@ -31,7 +31,7 @@ internal data class BrushShape(
 )
 
 /** The brush on a quarter's [teeth] at tooth [position] (0 front ... 6 back molar, in between while gliding). */
-internal fun brushShape(teeth: List<Tooth>, surface: BrushSurface, position: Double, u: Double, density: Double): BrushShape {
+internal fun brushShape(teeth: List<Tooth>, surface: BrushSurface, position: Double, u: Double, density: Double, size: Double = 1.0): BrushShape {
     val p = min((teeth.size - 1).toDouble(), max(0.0, position))
     val i0 = floor(p).toInt()
     val i1 = min(teeth.size - 1, i0 + 1)
@@ -44,7 +44,7 @@ internal fun brushShape(teeth: List<Tooth>, surface: BrushSurface, position: Dou
     val depth = a.depth + (b.depth - a.depth) * f
     fun pt(x: Double, y: Double) = P(edge.x + along.x * x + inward.x * y, edge.y + along.y * x + inward.y * y)
     // sized by the quarter's average tooth, so it does not grow on the molars
-    val s = teeth.map { it.length }.average()
+    val s = teeth.map { it.length }.average() * size
     val headL = s * 1.45
     val gap = u * 0.004
     val bristles = mutableListOf<Pair<P, P>>()
@@ -101,11 +101,14 @@ internal fun brushShape(teeth: List<Tooth>, surface: BrushSurface, position: Dou
 private const val HANDLE = 1.15
 private const val GRIP_FROM = 0.42
 
+/** The outside brush's size with the camera pulled back from a quarter. */
+internal const val BRUSH_PULLED_BACK = 0.7
+
 /**
  * A quarter as the camera frames it: its teeth with room for the side marks, and the box round the
- * outside brush over its whole sweep.
+ * outside brush over its whole sweep, at full size and at the pulled-back camera's.
  */
-internal data class Framing(val teeth: Rect, val reach: Rect)
+internal data class Framing(val teeth: Rect, val reach: Rect, val farReach: Rect)
 
 private data class FramingKey(val quadrant: BrushQuadrant, val w: Double, val h: Double, val density: Double)
 
@@ -118,24 +121,27 @@ internal fun framing(q: BrushQuadrant, w: Double, h: Double, density: Double): F
     framings.getOrPut(FramingKey(q, w, h, density)) {
         val u = MouthGeometry.unit(w, h)
         val teeth = MouthGeometry.teeth(q, w, h)
-        var l = Double.MAX_VALUE
-        var t = Double.MAX_VALUE
-        var r = -Double.MAX_VALUE
-        var b = -Double.MAX_VALUE
-        fun include(p: P, by: Double) {
-            l = min(l, p.x - by); t = min(t, p.y - by); r = max(r, p.x + by); b = max(b, p.y + by)
+        fun reachOf(size: Double): Rect {
+            var l = Double.MAX_VALUE
+            var t = Double.MAX_VALUE
+            var r = -Double.MAX_VALUE
+            var b = -Double.MAX_VALUE
+            fun include(p: P, by: Double) {
+                l = min(l, p.x - by); t = min(t, p.y - by); r = max(r, p.x + by); b = max(b, p.y + by)
+            }
+            for (step in 0..(teeth.size - 1) * 10) {
+                val brush = brushShape(teeth, BrushSurface.OUTER_CHEEK, step / 10.0, u, density, size)
+                brush.corners.forEach { include(it, brush.rim) }
+                include(brush.handleEnd, brush.neckW / 2 + brush.rim)
+            }
+            return Rect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
         }
-        for (step in 0..(teeth.size - 1) * 10) {
-            val brush = brushShape(teeth, BrushSurface.OUTER_CHEEK, step / 10.0, u, density)
-            brush.corners.forEach { include(it, brush.rim) }
-            include(brush.handleEnd, brush.neckW / 2 + brush.rim)
-        }
-        val reach = Rect(l.toFloat(), t.toFloat(), r.toFloat(), b.toFloat())
         val bounds = bounds(teeth.flatMap { toothOutline(it) })
         val side = (u * 0.1).toFloat()
         val tongue = (u * 0.06).toFloat()
         Framing(
             Rect(bounds.left - side, bounds.top - if (q.isUpper) side else tongue, bounds.right + side, bounds.bottom + if (q.isUpper) tongue else side),
-            reach,
+            reachOf(1.0),
+            reachOf(BRUSH_PULLED_BACK),
         )
     }

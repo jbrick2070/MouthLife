@@ -31,6 +31,8 @@ object FaceCatalog {
             "brush-q2-inside" -> WatchFaceState(ritual = Rituals.brushing(54.0))
             "brush-outside-q3" -> WatchFaceState(ritual = Rituals.brushing(64.0))
             "paused" -> WatchFaceState(ritual = Rituals.paused(14.0))
+            // five seconds into a quarter: the brush waits on the outside, the camera pulled back
+            "paused-outside" -> WatchFaceState(ritual = Rituals.paused(5.0))
             "floss-start" -> WatchFaceState(ritual = Rituals.flossCard())
             "floss-top" -> WatchFaceState(ritual = Rituals.flossing(10.0))
             "floss-bottom" -> WatchFaceState(ritual = Rituals.flossing(30.0))
@@ -55,7 +57,7 @@ object FaceCatalog {
     val all = listOf(
         "ready", "ready-resume", "ready-install",
         "brush-start", "brush-outside", "brush-outside-molar", "brush-chewing", "brush-countdown",
-        "brush-q2-chewing", "brush-q2-inside", "brush-outside-q3", "paused",
+        "brush-q2-chewing", "brush-q2-inside", "brush-outside-q3", "paused", "paused-outside",
         "floss-start", "floss-top", "floss-bottom", "rinse-start", "rinse", "rinse-between", "rinse-drain",
         "controls", "controls-brushing",
         "done-full", "done-ions", "done-check", "done-sending", "done-saved", "done-goodtry",

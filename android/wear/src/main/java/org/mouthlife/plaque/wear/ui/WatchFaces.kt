@@ -651,7 +651,7 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
         if (brushing) {
             // (the dimmed face draws outlines only)
             if (!dim) MouthEdges({ zoom }, Modifier.fillMaxSize())
-            MouthPacer(phase.quadrant, phase.surface, { tooth }, focus, { zoom }, dim, Modifier.fillMaxSize())
+            MouthPacer(phase.quadrant, phase.surface, { tooth }, focus, { zoom }, dim, Modifier.fillMaxSize().then(quiet))
         }
         m.floss?.let { f ->
             FlossPacer(f.upper, { gap.value }, dim, Modifier.fillMaxSize().then(quiet))
