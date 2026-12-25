@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { skylinePropAnchors } from '../src/config/citySkylineGeometry';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
-import { buildHorizonHaze, footColumns, HAZE, HAZE_MAX_COLUMN_DEG, HAZE_ROW_ALPHA, hazeStrips, type HazeStrip } from '../src/quest/stage/horizonHaze';
+import { buildHorizonHaze, footColumns, HAZE, HAZE_FADE_FROM, HAZE_MAX_COLUMN_DEG, HAZE_ROW_DIAL, hazeStrips, type HazeStrip } from '../src/quest/stage/horizonHaze';
 import { skyMirrorUniforms } from '../src/quest/stage/paintedSky';
 import { CITY_SKY_LIGHT, horizonGlow, skyTimeFor } from '../src/quest/stage/skyLook';
 import { FUTURE_CITY } from '../src/quest/testCity';
@@ -135,17 +135,17 @@ describe('horizon haze: sized in degrees from the eye', () => {
       for (let x = x0; x <= x1; x += 0.25) worst = Math.max(worst, columnSpan(strips, eye, x));
       // Between two columns the strip's heights are straight lines, so its angle there can differ a little from the columns' own.
       expect(worst, JSON.stringify(eye)).toBeLessThanOrEqual(Math.min(6, HAZE_MAX_COLUMN_DEG + 0.15));
-      expect(worst).toBeGreaterThan(HAZE.footBelow + HAZE.footHold + HAZE.footAbove - 0.05);
+      expect(worst).toBeGreaterThan(HAZE_MAX_COLUMN_DEG - 0.05);
     }
   });
 
-  it('holds each row at its angle from the eye at every column: −0.4..+0.3° opaque around the feet, fading out to +2.9°', () => {
+  it('holds each row at its angle from the eye at every column: opaque from −0.25° to +1.65° around the feet, fading out to −2.45° and +3.25°', () => {
     for (const eye of CLOSE_EYES) {
       for (const s of hazeStrips(src, eye)) {
         for (const c of s.columns) {
           const el = (y: number) => elevation(eye, c.x, y, c.z);
           const feet = el(CAB_SKYLINE_PLACE.baseY);
-          expect(feet - el(c.y[0])).toBeCloseTo(HAZE.footBelow, 3);
+          expect(feet - el(c.y[0])).toBeCloseTo(HAZE.footBelow + HAZE.footFade, 3);
           expect(el(c.y[1]) - feet).toBeCloseTo(HAZE.footHold, 3);
           expect(el(c.y[2]) - el(c.y[1])).toBeCloseTo(HAZE.footAbove, 3);
         }
@@ -185,22 +185,21 @@ describe('horizon haze: the mesh', () => {
     haze.update(CLOSE_EYES[0]);
     const g = haze.mesh.geometry;
     const pos = g.getAttribute('position');
-    const alpha = g.getAttribute('aAlpha');
+    const dial = g.getAttribute('aDial');
     expect(g.getAttribute('aKind')).toBeUndefined();
     // Rows of three per column.
     let v = 0;
     for (const s of haze.strips) {
       for (const c of s.columns) {
         for (let r = 0; r < 3; r++) {
-          expect(alpha.getX(v + r)).toBeCloseTo(HAZE_ROW_ALPHA[s.kind][r], 6);
+          expect(dial.getX(v + r)).toBeCloseTo(HAZE_ROW_DIAL[s.kind][r], 6);
           expect(pos.getY(v + r)).toBeCloseTo(c.y[r], 4);
         }
         v += 3;
       }
     }
     expect(v).toBe(pos.count);
-    expect(HAZE_ROW_ALPHA.foot[2]).toBe(0);
-    expect(Object.keys(HAZE_ROW_ALPHA)).toEqual(['foot']);
+    expect(Object.keys(HAZE_ROW_DIAL)).toEqual(['foot']);
     // Every triangle faces +z (the seat's side), so FrontSide draws it from the board.
     const index = g.getIndex()!;
     const [a, b, c] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
@@ -213,6 +212,26 @@ describe('horizon haze: the mesh', () => {
     const before = pos.getY(0);
     haze.update(CLOSE_EYES[1]);
     expect(pos.getY(0)).not.toBeCloseTo(before, 3);
+    haze.dispose();
+  });
+
+  it('ends in no line at either edge, and is opaque at the feet', () => {
+    const haze = buildHorizonHaze(sky, TORONTO.palette.skyHorizonHex);
+    haze.update(START_EYE);
+    const shader = haze.mesh.material.fragmentShader;
+    const [, a, b, from, to] = shader.match(/smoothstep\(([\d.]+), ([\d.]+), vDial\) \* \(1\.0 - smoothstep\(([\d.]+), ([\d.]+), vDial\)\)/)!.map(Number);
+    const { smoothstep } = THREE.MathUtils;
+    const alpha = (dial: number) => smoothstep(dial, a, b) * (1 - smoothstep(dial, from, to));
+    const [bottom, line, top] = HAZE_ROW_DIAL.foot;
+    expect([alpha(bottom), alpha(line), alpha(top)]).toEqual([0, 1, 0]);
+    expect(from).toBeCloseTo(HAZE_FADE_FROM, 3);
+    for (const c of haze.strips[0].columns) {
+      const at = (y: number) => alpha(line + ((c.y[1] - y) / (c.y[1] - c.y[0])) * (bottom - line));
+      expect(at(CAB_SKYLINE_PLACE.baseY)).toBe(1);
+      // A tenth of a degree (two or three of the headset's pixels) never turns the band by a tenth.
+      const step = ((c.y[1] - c.y[0]) * 0.1) / (HAZE.footFade + HAZE.footBelow + HAZE.footHold);
+      for (let y = c.y[0]; y < c.y[1]; y += step) expect(Math.abs(at(y + step) - at(y))).toBeLessThan(0.1);
+    }
     haze.dispose();
   });
 

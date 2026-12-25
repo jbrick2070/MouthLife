@@ -4,11 +4,12 @@
 // standing blocks' front faces (CabSkyline.footFaces, the real face depths, not a row's back plane),
 // following them: at each x it stands before the frontmost face there, and where a nearer face gives way
 // to a deeper one it slants back across the gap on the deeper side, so the nearer block's side wall is
-// covered from the side that sees it. It runs from a little under the feet to a few degrees over them,
-// in the city's horizon glow (the dome's own colour there, plain or painted, so under the feet it is the dome itself),
-// opaque to just over the feet and fading out upward, so the towers rise out of a glow instead of ending
-// in a line.
-// The fade is eased (smoothstep of the rows' interpolated opacity): the XR framebuffer blends in linear
+// covered from the side that sees it. It runs from a few degrees under the feet to a few degrees over them,
+// in the city's horizon glow (the dome's own colour at the horizon, plain or painted),
+// opaque round the feet and fading out upward, so the towers rise out of a glow instead of ending in a line.
+// It fades out downward too: a painted sky is nearly dark just under its horizon, and there the band's own
+// lower edge would be the line.
+// The fades are eased (smoothstep of the rows' interpolated dial): the XR framebuffer blends in linear
 // light, where a straight fade from an opaque glow still shows a step in its first rows.
 // It is sized in degrees from the eye (its heights are recomputed each frame from the eye's place), so a
 // column of the view never crosses more than HAZE_MAX_COLUMN_DEG of haze, however close the seat is to
@@ -25,13 +26,13 @@ import { skyMirrorUniforms } from './paintedSky';
 import { horizonGlow, type CitySkyLight, type CitySkyTime } from './skyLook';
 
 /**
- * The foot band's angular heights (degrees from the eye): it reaches .footBelow under the blocks' feet,
- * holds opaque .footHold over them and fades out over .footAbove more. How far in front of the faces it
+ * The foot band's angular heights (degrees from the eye): it is opaque from .footBelow under the blocks' feet
+ * to .footHold over them, and fades out over .footFade more downward and .footAbove more upward. How far in front of the faces it
  * stands, the columns' spacing and its slant across a step in depth (units).
  */
-export const HAZE = { footBelow: 0.25, footHold: 1.65, footAbove: 1.15, lift: 0.1, columnStep: 3, slant: 0.3 } as const;
+export const HAZE = { footFade: 2.2, footBelow: 0.25, footHold: 1.65, footAbove: 1.6, lift: 0.1, columnStep: 3, slant: 0.3 } as const;
 /** The most haze one column of the view can cross. */
-export const HAZE_MAX_COLUMN_DEG = HAZE.footBelow + HAZE.footHold + HAZE.footAbove;
+export const HAZE_MAX_COLUMN_DEG = HAZE.footFade + HAZE.footBelow + HAZE.footHold + HAZE.footAbove;
 
 /** What the haze is laid out from: the standing blocks' front faces and their feet. */
 export interface HazeSource {
@@ -39,7 +40,7 @@ export interface HazeSource {
   baseY: number;
 }
 
-/** One strip (the foot band), and per column its x, z and three heights (bottom, line, top: opaque from bottom to line). */
+/** One strip (the foot band), and per column its x, z and three heights (bottom, line, top: opaque just under the line, faded out at both ends). */
 export interface HazeStrip {
   kind: 'foot';
   columns: { x: number; z: number; y: [number, number, number] }[];
@@ -104,7 +105,7 @@ export function stripShape(src: HazeSource, foot: ReadonlyArray<{ x: number; z: 
   return [{ kind: 'foot', columns: foot.map(({ x, z }) => ({ x, z, y: [0, 0, 0] })) }];
 }
 
-/** Fills a shape's heights for an eye, in place (no allocation: the mesh calls it every frame): from a little under the feet to over them. */
+/** Fills a shape's heights for an eye, in place (no allocation: the mesh calls it every frame): from under the feet to over them. */
 export function layOutStrips(src: HazeSource, strips: HazeStrip[], eye: Vec3): HazeStrip[] {
   const H = HAZE;
   for (let si = 0; si < strips.length; si++) {
@@ -113,7 +114,7 @@ export function layOutStrips(src: HazeSource, strips: HazeStrip[], eye: Vec3): H
       const c = s.columns[ci];
       const d = Math.max(0.5, Math.hypot(c.x - eye.x, c.z - eye.z));
       const e = elevationTo(eye, d, src.baseY);
-      c.y[0] = heightAt(eye, d, e - H.footBelow);
+      c.y[0] = heightAt(eye, d, e - H.footBelow - H.footFade);
       c.y[1] = heightAt(eye, d, e + H.footHold);
       c.y[2] = heightAt(eye, d, e + H.footHold + H.footAbove);
     }
@@ -127,17 +128,20 @@ export function hazeStrips(src: HazeSource, eye: Vec3): HazeStrip[] {
 }
 
 /**
- * Each row's opacity (bottom, line, top), eased in the fragment: opaque under the feet and to just over them, fading out above.
+ * Each row's dial (bottom, line, top), one way down the band, so the fragment knows where between the rows it is:
+ * it fades in from the top to the line, is opaque down to HAZE_FADE_FROM, and fades out to the bottom.
  * (The G2 fix tried 0.6 at the feet, as Neon item 1 suggested: the smoke's foot gate, under 60 with the haze, read 93 at
  * Toronto's tower feet, so the feet stay opaque.)
  */
-export const HAZE_ROW_ALPHA = { foot: [1, 1, 0] } as const;
+export const HAZE_ROW_DIAL = { foot: [2, 1, 0] } as const;
+/** The dial .footBelow under the feet, where the band starts to fade out downward. */
+export const HAZE_FADE_FROM = 2 - HAZE.footFade / (HAZE.footFade + HAZE.footBelow + HAZE.footHold);
 
 const VERT = /* glsl */ `
-  attribute float aAlpha;
-  varying float vAlpha;
+  attribute float aDial;
+  varying float vDial;
   void main() {
-    vAlpha = aAlpha;
+    vDial = aDial;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -146,9 +150,10 @@ const FRAG = /* glsl */ `
   uniform vec3 uGlow;
   uniform vec3 uPainted;
   uniform float uQuestMirrorOn;
-  varying float vAlpha;
+  varying float vDial;
   void main() {
-    gl_FragColor = vec4(mix(uGlow, uPainted, uQuestMirrorOn), smoothstep(0.0, 1.0, vAlpha));
+    float alpha = smoothstep(0.0, 1.0, vDial) * (1.0 - smoothstep(${HAZE_FADE_FROM.toFixed(4)}, 2.0, vDial));
+    gl_FragColor = vec4(mix(uGlow, uPainted, uQuestMirrorOn), alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -190,13 +195,13 @@ export function buildHorizonHaze(
   const first = layOutStrips(src, stripShape(src), { x: 0, y: 0, z: 1e3 });
   const count = first.reduce((n, s) => n + s.columns.length * 3, 0);
   const positions = new Float32Array(count * 3);
-  const alpha = new Float32Array(count);
+  const dial = new Float32Array(count);
   const index: number[] = [];
   let v = 0;
   for (const s of first) {
-    const rows = HAZE_ROW_ALPHA[s.kind];
+    const rows = HAZE_ROW_DIAL[s.kind];
     s.columns.forEach((_c, i) => {
-      for (let r = 0; r < 3; r++) alpha[v + r] = rows[r];
+      for (let r = 0; r < 3; r++) dial[v + r] = rows[r];
       if (i > 0) {
         for (let r = 0; r < 2; r++) {
           // Column i-1 and i, rows r and r+1, wound to face +z (the seat's side).
@@ -212,7 +217,7 @@ export function buildHorizonHaze(
   const posAttr = new THREE.BufferAttribute(positions, 3);
   posAttr.setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('position', posAttr);
-  geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+  geometry.setAttribute('aDial', new THREE.BufferAttribute(dial, 1));
   if (index.length) geometry.setIndex(index);
   // Bounds round everything the strips can cover from any seat (they move every frame).
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(32, 10, CAB_SKYLINE_PLACE.backRowZ / 2), 250);
