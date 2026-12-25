@@ -2594,7 +2594,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         return lens
     }
 
-    /// Loads the painted skies now, off the render thread: this city's own, or every one for the grand ending.
+    /// Loads the painted skies now, off the render thread: this city's own, or every one for a show with the grand ending.
     private func loadSkyStrips() {
         if let blank = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage() {
@@ -2602,7 +2602,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         skyMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "stripFx")
         guard request.qualityTier != .low else { return }
-        for i in 0..<CityFinale.campaignPieces where request.kind == .ending || i == worldIndex {
+        for i in 0..<CityFinale.campaignPieces where request.kind != .city || i == worldIndex {
             let host = CityFinale.hostIds[i]
             guard FinaleSky.lays[host] != nil, let image = CityStageSky.picture(host: host) else { continue }
             let property = SCNMaterialProperty(contents: image)
