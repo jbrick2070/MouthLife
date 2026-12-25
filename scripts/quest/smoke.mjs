@@ -877,6 +877,15 @@ async function until(cond, ms) {
   return false;
 }
 
+/**
+ * The scripted sweep's seal, by the game's own clock (Toronto's first zone seals after about 71 s of it), so a page
+ * that runs slowly on a busy machine takes longer and does not fail.
+ */
+async function untilSealed(page) {
+  await until(async () => { const s = await sim(page); return s.held.sim || s.simSec > 110; }, 1800000);
+  return (await sim(page)).held.sim;
+}
+
 /** Cartridge points to pixels in the left eye's view (what IWER shows on the page). */
 async function eyePx(page, pts) {
   const eyes = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrEyes(pts), pts);
@@ -1134,7 +1143,7 @@ async function vrPlayRound(page, label) {
     window.__MOUTHLIFE_QUEST__.holdSim(false);
   }, { cart });
   const driveStart = Date.now();
-  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+  const sealed = await untilSealed(page);
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
@@ -2807,7 +2816,7 @@ async function cabSealChecks(page, label) {
   await shoot(page, 'cab-driving');
   check(`${label}: driving from the cab at Full, the vignette is on`, driving.input.tier === 'full' && driving.cab.overlay.vignette > 0.4, `tier ${driving.input.tier}, vignette ${driving.cab.overlay.vignette.toFixed(2)}`);
   const t0 = Date.now();
-  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+  const sealed = await untilSealed(page);
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
