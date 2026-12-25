@@ -26,6 +26,10 @@ export const PRIZE = {
   starM: 0.0185,
   /** Leans its top to the player, who looks up at it. */
   leanRad: 0.4,
+  /** The tooth alone leans on, round the middle of its crown, until all five cusps show above one another. */
+  toothLeanRad: 0.6,
+  /** The finished tooth's wide light, behind the roots at every turn. */
+  glowBehindM: -0.09,
 } as const;
 
 const STAR_INNER = 0.47;
@@ -134,7 +138,7 @@ export function buildPrizeGlow(states: readonly SparkleCuspState[]): THREE.Buffe
     if (state.lit) spots.push({ at: prizeStarAt(i, states.length).setZ(PRIZE.archAheadM - PRIZE.starM * STAR_DEEP - 0.001), half: PRIZE.starM * 2.5, tint: 0 });
   });
   if (spots.length === 0) return null;
-  if (spots.length === states.length) spots.push({ at: new THREE.Vector3(0, PRIZE.archY - 0.01, -0.07), half: 0.21, tint: 1 });
+  if (spots.length === states.length) spots.push({ at: new THREE.Vector3(0, PRIZE.archY - 0.01, PRIZE.glowBehindM), half: 0.21, tint: 1 });
   const g = new THREE.BufferGeometry();
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -220,6 +224,9 @@ export function createHomePrize(paint: CabPaint, states: readonly SparkleCuspSta
 
   const tooth = new THREE.Mesh(buildStandIn(), painted('home-prize-tooth', pearl));
   tooth.name = 'quest-home-sparkle-molar';
+  // It sways round its own upright line first and leans after (Euler XYZ); the crown's middle stays in the arch's.
+  tooth.rotation.x = PRIZE.toothLeanRad;
+  tooth.position.set(0, PRIZE.archY * (1 - Math.cos(PRIZE.toothLeanRad)), -PRIZE.archY * Math.sin(PRIZE.toothLeanRad));
   const stars = new THREE.Mesh(buildPrizeStars(states), painted('home-prize-stars', paint.matcaps.gloss));
   stars.name = 'quest-home-prize-stars';
   group.add(tooth, stars);

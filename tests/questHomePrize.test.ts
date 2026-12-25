@@ -5,9 +5,11 @@ import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import type { MolarFinish } from '../src/config/cityFinale';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
-import { sparkleLit } from '../src/quest/places/homeLayout';
+import { HOME_SPARKLE_LIFT_M } from '../src/quest/places/HomeWorld';
+import { homeDistanceM, sparkleLit } from '../src/quest/places/homeLayout';
 import { buildPrizeGlow, buildPrizeStars, buildPrizeTooth, createHomePrize, pearlMatcapPixels, PRIZE, prizeStarAt } from '../src/quest/places/prizeTooth';
 import { decodeProp } from '../src/quest/stage/propAssets';
+import { TUNING } from '../src/quest/tuning';
 
 const shipped = () => {
   const b = readFileSync(new URL('../src/quest/assets/vr/vr_home_tooth.mlp', import.meta.url));
@@ -48,6 +50,18 @@ const cuspsOf = (g: THREE.BufferGeometry): THREE.Vector3[] => {
   }
   return cusps.sort(higher).map((v) => spots[v]);
 };
+/** The tooth as Home hangs it, at `turn` of its sway from -1 to 1; the player's eye is the world's origin. */
+const hung = async (turn: number, reach: 'near' | 'normal' = 'normal') => {
+  vi.stubGlobal('fetch', async () => new Response(shipped()));
+  const prize = createHomePrize(new CabPaint(), sparkleLit(NONE));
+  await vi.waitFor(() => expect(prize.hasModel).toBe(true));
+  vi.unstubAllGlobals();
+  prize.step(Math.asin(turn) / 0.4);
+  prize.group.position.set(0, TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M, -homeDistanceM(reach) - 0.02);
+  prize.group.updateMatrixWorld(true);
+  return prize.group.children[0] as THREE.Mesh;
+};
+const TURNS = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
 const NONE: MolarFinish[] = ['empty', 'empty', 'empty', 'empty', 'empty'];
 const TWO: MolarFinish[] = ['pristine', 'clean', 'empty', 'empty', 'empty'];
 const ALL: MolarFinish[] = ['pristine', 'polished', 'clean', 'polished', 'pristine'];
@@ -85,6 +99,31 @@ describe('the prize tooth', () => {
     expect(Math.min(xs[1] - xs[0], xs[2] - xs[1])).toBeGreaterThan(0.15 * PRIZE.toothM);
   });
 
+  it('shows the player, who looks up at it, all five cusps and two roots apart, however it sways', async () => {
+    for (const reach of ['near', 'normal'] as const) {
+      for (const turn of TURNS) {
+        const tooth = await hung(turn, reach);
+        const shows = (cusp: THREE.Vector3) => {
+          const to = tooth.localToWorld(cusp.clone());
+          const ray = new THREE.Raycaster(new THREE.Vector3(), to.clone().normalize(), 0, to.length() - 0.001);
+          return ray.intersectObject(tooth).length === 0;
+        };
+        expect(cuspsOf(tooth.geometry).filter(shows), `${reach}, turn ${turn}`).toHaveLength(5);
+        // Across the player's view, the lower halves of the roots leave a gap between them.
+        const p = tooth.geometry.getAttribute('position');
+        const across: number[] = [];
+        for (let i = 0; i < p.count; i++) {
+          if (p.getY(i) > 0.2 * PRIZE.toothM) continue;
+          const at = tooth.localToWorld(new THREE.Vector3().fromBufferAttribute(p, i));
+          across.push(at.x / at.length());
+        }
+        across.sort((a, b) => a - b);
+        const gap = Math.max(...across.slice(1).map((x, i) => x - across[i])) / (across[across.length - 1] - across[0]);
+        expect(gap, `${reach}, turn ${turn}`).toBeGreaterThan(0.1);
+      }
+    }
+  });
+
   it('is shaded in its grooves, softly between its roots, and nowhere pure white', () => {
     const g = fromFile();
     const p = g.getAttribute('position');
@@ -110,12 +149,16 @@ describe('the prize tooth', () => {
 });
 
 describe('its stars', () => {
-  it('are five-pointed, stand clear of the tooth however it sways, and all face the player', () => {
+  it('are five-pointed, stand clear of the tooth however it sways, and all face the player', async () => {
     const stars = buildPrizeStars(sparkleLit(TWO)).getAttribute('position');
-    const tooth = fromFile().getAttribute('position');
     const perStar = stars.count / 5;
-    let reach = 0;
-    for (let i = 0; i < tooth.count; i++) if (tooth.getY(i) > 0.4 * PRIZE.toothM) reach = Math.max(reach, Math.hypot(tooth.getX(i), tooth.getZ(i)));
+    const crown: THREE.Vector3[] = [];
+    for (const turn of TURNS) {
+      const tooth = await hung(turn);
+      const p = tooth.geometry.getAttribute('position');
+      for (let i = 0; i < p.count; i++) crown.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(tooth.matrix));
+    }
+    expect(Math.min(...crown.map((v) => v.z))).toBeGreaterThan(PRIZE.glowBehindM);
     for (let s = 0; s < 5; s++) {
       const mid = prizeStarAt(s, 5);
       const tips = new Set<string>();
@@ -123,10 +166,9 @@ describe('its stars', () => {
         const dx = stars.getX(i) - mid.x;
         const dy = stars.getY(i) - mid.y;
         if (Math.hypot(dx, dy) > PRIZE.starM * 0.98) tips.add(`${dx.toFixed(4)},${dy.toFixed(4)}`);
-        const clear = Math.abs(stars.getX(i)) > reach || stars.getY(i) > PRIZE.toothM;
-        expect(clear, `star ${s}`).toBe(true);
       }
       expect(tips.size).toBe(5);
+      expect(Math.min(...crown.map((v) => Math.hypot(v.x - mid.x, v.y - mid.y))), `star ${s}`).toBeGreaterThan(PRIZE.starM * 1.05);
     }
   });
 
