@@ -32,6 +32,9 @@ const END_SHARE = 0.08;
 /** Under Reduce Motion it stands in the middle of the clear sky (on this way, `stillAt` would be half out of view). */
 const STILL_AT = 0.5;
 
+/** The basket on longer ropes, so the hat stands clear of the balloon's mouth, and enamel light enough for Home's paint. */
+const SEEN_FROM_BELOW = { drop: 0.65, light: 1.4 };
+
 /** A smooth line through the even steps that never swings past one of them. */
 function along(steps: readonly number[], at: number): number {
   const last = steps.length - 1;
@@ -60,7 +63,7 @@ export function homeBalloonPlace(at: number, out: THREE.Vector3): THREE.Vector3 
 
 /** The flat editions' balloon, its tooth and, when asked, the hat, as one shape `heightM` high, its middle at the origin. */
 export function buildHomeBalloon(mesh: PropMesh, hat: boolean): THREE.BufferGeometry {
-  const shapes = buildHomeBalloonShapes(mesh);
+  const shapes = buildHomeBalloonShapes(mesh, SEEN_FROM_BELOW.drop, SEEN_FROM_BELOW.light);
   const g = hat ? mergeGeometries([shapes.body, shapes.hat]) : shapes.body.clone();
   shapes.body.dispose();
   shapes.hat.dispose();

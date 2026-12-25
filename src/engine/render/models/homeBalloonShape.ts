@@ -18,8 +18,8 @@ const WIDE = 1.7;
 /** The envelope's width, and the tooth's share of it. */
 const ENVELOPE_WIDE = 1.6;
 export const TOOTH_SHARE = 0.45;
-const RIM_TOP = -1.23 - DROP;
-const BOTTOM = -1.56 - DROP;
+const rimTop = (drop: number): number => -1.23 - drop;
+const bottom = (drop: number): number => -1.56 - drop;
 const TOP = 0.98;
 /** The share of the tooth that is down in the basket. */
 const SUNK = 0.3;
@@ -56,7 +56,7 @@ function add(out: Painted, shape: THREE.BufferGeometry, hex: number): void {
   shape.dispose();
 }
 
-function addBalloon(out: Painted): void {
+function addBalloon(out: Painted, drop: number): void {
   const paints = BALLOON_PAINTS.map((hex, i) => new THREE.Color(i < 2 ? HOME_BALLOON.colors[i] : hex));
   for (const c of finaleBalloonShape()) {
     let [x, y, z] = c.at;
@@ -64,24 +64,24 @@ function addBalloon(out: Painted): void {
     if (c.paint >= 4 || (c.paint === 3 && y < -1.1)) {
       x *= WIDE;
       z *= WIDE;
-      y -= DROP;
+      y -= drop;
     }
     corner(out, [x, y, z], c.normal, paints[c.paint]);
   }
 }
 
 /** Puts the molar in the basket; returns how far its front reaches at (x, y), and its top. */
-function addTooth(out: Painted, molar: ModelMesh): { front: (x: number, y: number) => number; top: number } {
+function addTooth(out: Painted, molar: ModelMesh, rim: number, light: number): { front: (x: number, y: number) => number; top: number } {
   const size = (TOOTH_SHARE * ENVELOPE_WIDE) / (molar.max[0] - molar.min[0]);
   const tall = (molar.max[1] - molar.min[1]) * size;
-  const foot = RIM_TOP - SUNK * tall;
+  const foot = rim - SUNK * tall;
   const at = new Float32Array(molar.vertexCount * 3);
   for (let i = 0; i < molar.vertexCount; i++) {
     at[i * 3] = (molar.positions[i * 3] - (molar.min[0] + molar.max[0]) / 2) * size;
     at[i * 3 + 1] = foot + (molar.positions[i * 3 + 1] - molar.min[1]) * size;
     at[i * 3 + 2] = (molar.positions[i * 3 + 2] - (molar.min[2] + molar.max[2]) / 2) * size;
   }
-  const enamel = new THREE.Color(ENAMEL);
+  const enamel = new THREE.Color(ENAMEL).multiplyScalar(light);
   const color = new THREE.Color();
   for (const i of molar.indices) {
     // the file's colours are the grooves' baked shade
@@ -107,7 +107,7 @@ function addTooth(out: Painted, molar: ModelMesh): { front: (x: number, y: numbe
 }
 
 /** The face, laid on the tooth's front: two dark oval eyes with a glint, a smile and rosy cheeks, as in the finale. */
-function addFace(out: Painted, front: (x: number, y: number) => number): void {
+function addFace(out: Painted, front: (x: number, y: number) => number, rim: number): void {
   const toPlayer = [0, 0, 1];
   const on = (x: number, y: number, lift: number): number[] => [x, y, front(x, y) + lift];
   const oval = (x: number, y: number, rx: number, ry: number, lift: number, hex: number): void => {
@@ -123,7 +123,7 @@ function addFace(out: Painted, front: (x: number, y: number) => number): void {
       for (const p of [ring(i, 0.55), ring(i, 1), ring(i + 1, 1), ring(i, 0.55), ring(i + 1, 1), ring(i + 1, 0.55)]) corner(out, p, toPlayer, color);
     }
   };
-  const eyes = RIM_TOP + 0.245;
+  const eyes = rim + 0.245;
   for (const side of [-1, 1]) {
     oval(side * 0.12, eyes, 0.052, 0.072, 0.03, INK);
     oval(side * 0.12 - 0.014, eyes + 0.024, 0.018, 0.022, 0.042, GLINT);
@@ -186,29 +186,32 @@ function faceOut({ position: p, normal: n, color }: Painted): void {
   }
 }
 
-function geometry(out: Painted): THREE.BufferGeometry {
+function geometry(out: Painted, low: number): THREE.BufferGeometry {
   faceOut(out);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(out.position, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(out.normal, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(out.color, 3));
-  const size = 1 / (TOP - BOTTOM);
-  g.translate(0, -(TOP + BOTTOM) / 2, 0);
+  const size = 1 / (TOP - low);
+  g.translate(0, -(TOP + low) / 2, 0);
   g.scale(size, size, size);
   g.computeBoundingSphere();
   return g;
 }
 
 /** Half the balloon's width, when it is one unit tall. */
-export const HOME_BALLOON_HALF_WIDTH = (ENVELOPE_WIDE / 2) / (TOP - BOTTOM);
+export const HOME_BALLOON_HALF_WIDTH = (ENVELOPE_WIDE / 2) / (TOP - bottom(DROP));
 
-/** The balloon with its tooth and face, and the hat apart (it comes and goes with the date). */
-export function buildHomeBalloonShapes(molar: ModelMesh): { body: THREE.BufferGeometry; hat: THREE.BufferGeometry } {
+/**
+ * The balloon with its tooth and face, and the hat apart (it comes and goes with the date). A headset sees it from
+ * below and under another light: it asks for more room under the mouth (`drop`) and a lighter tooth (`light`).
+ */
+export function buildHomeBalloonShapes(molar: ModelMesh, drop = DROP, light = 1): { body: THREE.BufferGeometry; hat: THREE.BufferGeometry } {
   const body = painted();
-  addBalloon(body);
-  const tooth = addTooth(body, molar);
-  addFace(body, tooth.front);
+  addBalloon(body, drop);
+  const tooth = addTooth(body, molar, rimTop(drop), light);
+  addFace(body, tooth.front, rimTop(drop));
   const hat = painted();
   addHat(hat, tooth.top);
-  return { body: geometry(body), hat: geometry(hat) };
+  return { body: geometry(body, bottom(drop)), hat: geometry(hat, bottom(drop)) };
 }
