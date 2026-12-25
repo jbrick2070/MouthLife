@@ -25,6 +25,8 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 1. `assets-src/vr/models/<name>.glb`: the finished model (glTF 2.0, a JPEG picture inside), cut to its triangle count.
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
+   The picture's alpha is the window light. On 2026-12-25 the New Orleans houses got limits of their own there; the shipped
+   `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
 4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
@@ -39,9 +41,9 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/accra.mlk` | 1,488,032 | `7bf96eff8333264459feef736cd2cabccb5516862f51459279f50ae67ff6e450` |
 | `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
 | `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
-| `ride/grand.webp` | 1,003,134 | `c7d5ddee5f4cbd50422d04cc2bee3f151f211350440f60aa561b966151699754` |
+| `ride/grand.webp` | 959,974 | `17b9916b47b7fcdb7f72cd927f3417314e91163ef66498945a86ea9e6c3a227d` |
 | `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
-| `ride/new_orleans.webp` | 872,202 | `f9931c42d60bdb5535acad78681b64416dada1055db5eec5a3f4fb3c47a595ce` |
+| `ride/new_orleans.webp` | 659,924 | `7d1fc7bea1b375e9a3363ea611f4140af8599d6bc0f1e2af7aa4912717a74ac3` |
 | `ride/orbit_aurora.mlk` | 1,196,420 | `7881e0da4cd58106bf5e06c0d37a528000df75d945f57ea65c0fa8a7506e8b51` |
 | `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
 | `ride/tokyo.mlk` | 2,237,600 | `27027a1f3dc0a3e9f78c2334f36531dbe65c5922d631d4b5c2c4e4fe546ce533` |
