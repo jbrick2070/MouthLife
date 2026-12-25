@@ -123,10 +123,14 @@ export async function loadArrival(city: string): Promise<THREE.Texture | null> {
 
 /**
  * Four painted crystal faces, one per quarter of the width, greys for the city's tint to colour. v is 0 at a crystal's
- * foot, 0.8 at its shoulder and 1 at its tip, where the picture's own edges lean in to the middle. The caller disposes it.
+ * foot, 0.8 at its shoulder and 1 at its tip, where the picture's own edges lean in to the middle. It goes round
+ * sideways, for the shifted second look into a crystal (rideShaders.ts), and not upward: its tips would show at the
+ * feet. The caller disposes it.
  */
-export function loadCrystalFaces(): Promise<THREE.Texture> {
-  return loadPicture(crystalFacesUrl);
+export async function loadCrystalFaces(): Promise<THREE.Texture> {
+  const faces = await loadPicture(crystalFacesUrl);
+  faces.wrapS = THREE.RepeatWrapping;
+  return faces;
 }
 
 function disposeSharedKit(kit: SharedRideKit): void {
