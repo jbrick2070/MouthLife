@@ -12,6 +12,7 @@ import {
 } from '../../config/duoSplit';
 import { readCanvasViewport, rectOverlapsCanvas, type CanvasViewport } from '../canvasViewport';
 import * as THREE from 'three';
+import { hazeStart } from './OralLighting';
 import { LOSS_NOTICE_MS, shaderLog, skipShaderLogs } from './shaderLogs';
 import {
   CAMERA_BASE_FOV_DEG,
@@ -1347,8 +1348,7 @@ export class SceneManager {
   private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
     const detail = this.activeTier === 'low' ? 0 : this.activeTier === 'medium' ? 1 : 2;
     const motionTime = this.reducedMotion ? 0 : nowSec;
-    // Keep portrait framing from dimming the entire arch as the camera backs up.
-    const fogStart = arcade ? 16 : Math.max(14, this.rigPos.distanceTo(this.currentLookAt) - 7);
+    const fogStart = hazeStart(this.currentMode === 'REPORT' ? 'report' : arcade ? 'stage' : 'mouth', this.rigPos.distanceTo(this.currentLookAt));
     const update = (material: THREE.ShaderMaterial) => {
       const u = material.uniforms;
       u.uDetail.value = detail;

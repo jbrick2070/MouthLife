@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { hazeStart } from '../src/engine/render/OralLighting';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 import { createStageSurface, setStageSky, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
 
@@ -91,5 +92,14 @@ describe('the soft shadows the camera can see', () => {
         if (lands) expect(shadowsInView([spot], 1, camera, out), `${x} ${z}`).toBe(1);
       }
     }
+  });
+});
+
+describe('the haze in the distance', () => {
+  it('starts behind the middle of the stage on the score screen, and close to the ship while playing', () => {
+    expect(hazeStart('report', 32)).toBeGreaterThan(32);
+    expect(hazeStart('stage', 32)).toBe(16);
+    expect(hazeStart('mouth', 32)).toBe(25);
+    expect(hazeStart('mouth', 5)).toBe(14);
   });
 });
