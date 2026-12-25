@@ -605,9 +605,7 @@ public final class CosmicBackdropNodes {
     public let stationOrbitPivotNode: SCNNode
     public let stationAuroraNode: SCNNode
     public let cosmicShowcaseNode: SCNNode
-    public let hydroxyapatiteCrystalNode: SCNNode
-    public let atomicOrbitNode: SCNNode
-    public let fluorideLockNode: SCNNode
+    let introCrystal: IntroCrystal
     public let mohsLineupNode: SCNNode
     public let mohsSpecimenNodes: [SCNNode]
     public let mohsCompanionMineralNodes: [SCNNode]
@@ -633,9 +631,7 @@ public final class CosmicBackdropNodes {
         stationOrbitPivotNode: SCNNode,
         stationAuroraNode: SCNNode,
         cosmicShowcaseNode: SCNNode,
-        hydroxyapatiteCrystalNode: SCNNode,
-        atomicOrbitNode: SCNNode,
-        fluorideLockNode: SCNNode,
+        introCrystal: IntroCrystal,
         mohsLineupNode: SCNNode,
         mohsSpecimenNodes: [SCNNode],
         mohsCompanionMineralNodes: [SCNNode],
@@ -654,9 +650,7 @@ public final class CosmicBackdropNodes {
         self.stationOrbitPivotNode = stationOrbitPivotNode
         self.stationAuroraNode = stationAuroraNode
         self.cosmicShowcaseNode = cosmicShowcaseNode
-        self.hydroxyapatiteCrystalNode = hydroxyapatiteCrystalNode
-        self.atomicOrbitNode = atomicOrbitNode
-        self.fluorideLockNode = fluorideLockNode
+        self.introCrystal = introCrystal
         self.mohsLineupNode = mohsLineupNode
         self.mohsSpecimenNodes = mohsSpecimenNodes
         self.mohsCompanionMineralNodes = mohsCompanionMineralNodes
@@ -683,10 +677,11 @@ public final class CosmicBackdropNodes {
     }
 
     public func setCosmicIntroState(visible: Bool, beatIndex: Int = 0) {
+        if visible && cosmicShowcaseNode.isHidden { introCrystal.restart() }
         cosmicShowcaseNode.isHidden = !(visible && beatIndex < 3)
         cosmicBeatIndex = beatIndex
+        introCrystal.setBeat(beatIndex)
         mohsLineupNode.isHidden = !(visible && beatIndex == 1)
-        fluorideLockNode.isHidden = !(visible && beatIndex >= 2 && beatIndex < 3)
     }
 
     public func selectMohsSpecimen(_ index: Int) {
@@ -694,7 +689,7 @@ public final class CosmicBackdropNodes {
         selectedMohsIndex = clamped
         guard clamped < mohsDescriptors.count else { return }
         let desc = mohsDescriptors[clamped]
-        mohsSelectionRingNode.simdPosition = SIMD3<Float>(desc.localCenter.x, desc.localCenter.y - 0.74, desc.localCenter.z)
+        mohsSelectionRingNode.simdPosition = SIMD3<Float>(desc.localCenter.x, desc.localCenter.y - IntroArt.sampleHalf - 0.05, desc.localCenter.z)
         if let mat = mohsSelectionRingNode.geometry?.firstMaterial {
             mat.emission.contents = RenderBridge.color(hex: desc.accentHex)
             mat.diffuse.contents = RenderBridge.color(hex: desc.accentHex)
@@ -751,23 +746,7 @@ public final class CosmicBackdropNodes {
 
         guard !cosmicShowcaseNode.isHidden else { return }
 
-        hydroxyapatiteCrystalNode.simdEulerAngles = SIMD3<Float>(0, t * 0.55, sin(t * 0.9) * 0.12)
-        atomicOrbitNode.simdEulerAngles = SIMD3<Float>(sin(t * 0.5) * 0.25, -t * 0.72, 0)
-
-        if cosmicBeatIndex == 0 {
-            let s = 0.58 + 0.10 * sin(t * 2.2) + 0.07 * audio.w
-            hydroxyapatiteCrystalNode.simdScale = SIMD3<Float>(repeating: s)
-            atomicOrbitNode.simdScale = SIMD3<Float>(repeating: 1.32 + 0.06 * audio.z)
-        } else if cosmicBeatIndex == 1 {
-            hydroxyapatiteCrystalNode.simdScale = SIMD3<Float>(repeating: 1.0 + 0.04 * audio.x)
-            atomicOrbitNode.simdScale = SIMD3<Float>(repeating: 0.95)
-        } else {
-            hydroxyapatiteCrystalNode.simdScale = SIMD3<Float>(repeating: 1.06 + 0.04 * audio.x)
-            atomicOrbitNode.simdScale = SIMD3<Float>(repeating: 0.88)
-            fluorideLockNode.simdEulerAngles.y = t * 1.35
-            let lockScale = 0.80 + 0.10 * sin(t * 3.2) + 0.09 * audio.z
-            fluorideLockNode.simdScale = SIMD3<Float>(repeating: lockScale)
-        }
+        introCrystal.update(dt: dt, clock: nowSec, still: reducedMotion)
 
         if !mohsLineupNode.isHidden {
             mohsSelectionRingNode.simdEulerAngles.y = t * 1.2
@@ -2146,7 +2125,7 @@ public enum ProceduralMeshBuilder {
         return makeSCNGeometry(positions: positions, normals: normals, uvs: uvs, colors: colors, indices: indices)
     }
 
-    // MARK: - 3. Cosmic Backdrop, Orbital Earth, City Beacons, Lattice & Mohs Specimens
+    // MARK: - 3. Cosmic Backdrop, Orbital Earth, City Beacons & Mohs Specimens
 
     public static func buildCosmicBackdropNodes(
         cities: [HostCityDef] = defaultHostCities,
@@ -2246,48 +2225,16 @@ public enum ProceduralMeshBuilder {
         cosmicShowcaseNode.isHidden = true
         rootNode.addChildNode(cosmicShowcaseNode)
 
-        let hydroxyapatiteCrystalNode = buildHydroxyapatiteLatticeNode()
-        cosmicShowcaseNode.addChildNode(hydroxyapatiteCrystalNode)
-
-        // Orbiting Stellar Nucleosynthesis Elements (20Ca Gold, 15P Violet, 8O Cyan)
-        let atomicOrbitNode = SCNNode()
-        atomicOrbitNode.name = "AtomicNucleosynthesisOrbit"
-        let atomHexes: [UInt32] = [0xFDE68A, 0xC084FC, 0x38BDF8]
-        let atomMats = atomHexes.map { makeGlossyPropMaterial(hex: $0, emissionHex: $0, roughness: 0.18) }
-        for i in 0..<18 {
-            let ang = (Float(i) / 18.0) * (.pi * 2.0)
-            let ringR: Float = 3.6 + Float(i % 3) * 0.95
-            let yOff: Float = Float((i % 5) - 2) * 0.85
-            let sphere = SCNSphere(radius: i % 3 == 0 ? 0.44 : 0.34)
-            sphere.segmentCount = 14
-            sphere.materials = [atomMats[i % 3]]
-            let atomNode = SCNNode(geometry: sphere)
-            atomNode.simdPosition = SIMD3<Float>(cos(ang) * ringR, yOff, sin(ang) * ringR)
-            atomicOrbitNode.addChildNode(atomNode)
-        }
-        cosmicShowcaseNode.addChildNode(atomicOrbitNode)
-
-        // 6 Incoming 9F Fluoride Ions locking into crystal lattice
-        let fluorideLockNode = SCNNode()
-        fluorideLockNode.name = "FluorideLatticeLock"
-        let fMat = makeGlossyPropMaterial(hex: 0x2DD4BF, emissionHex: 0x14B8A6, roughness: 0.12)
-        let fOctGeo = makeOctahedronGeometry(radius: 0.55)
-        fOctGeo.materials = [fMat]
-        for i in 0..<6 {
-            let ang = (Float(i) / 6.0) * (.pi * 2.0)
-            let fNode = SCNNode(geometry: fOctGeo)
-            fNode.simdPosition = SIMD3<Float>(
-                cos(ang) * 2.4,
-                (i % 2 == 0 ? 1.0 : -1.0) * 1.4,
-                sin(ang) * 2.4
-            )
-            fluorideLockNode.addChildNode(fNode)
-        }
-        cosmicShowcaseNode.addChildNode(fluorideLockNode)
+        let introCrystal = IntroCrystal()
+        cosmicShowcaseNode.addChildNode(introCrystal.backdropNode)
+        cosmicShowcaseNode.addChildNode(introCrystal.crystalNode)
+        cosmicShowcaseNode.addChildNode(introCrystal.orbitNode)
 
         // Mohs Scale Hardness Specimens Lineup (5 interactive benchmark pillars + Talc/Gypsum/Calcite/Fluorite mineral accents)
         let (mohsLineupNode, mohsSpecNodes, mohsCompNodes, mohsRingNode, mohsDescs) = buildMohsSpecimensLineup()
         cosmicShowcaseNode.addChildNode(mohsLineupNode)
+        IntroArt.dress(mohsSpecNodes)
+        mohsCompNodes.forEach { $0.isHidden = true }
 
         let backdrop = CosmicBackdropNodes(
             rootNode: rootNode,
@@ -2300,9 +2247,7 @@ public enum ProceduralMeshBuilder {
             stationOrbitPivotNode: stationOrbitPivotNode,
             stationAuroraNode: stationAuroraNode,
             cosmicShowcaseNode: cosmicShowcaseNode,
-            hydroxyapatiteCrystalNode: hydroxyapatiteCrystalNode,
-            atomicOrbitNode: atomicOrbitNode,
-            fluorideLockNode: fluorideLockNode,
+            introCrystal: introCrystal,
             mohsLineupNode: mohsLineupNode,
             mohsSpecimenNodes: mohsSpecNodes,
             mohsCompanionMineralNodes: mohsCompNodes,
@@ -2412,105 +2357,6 @@ public enum ProceduralMeshBuilder {
             pNode.simdPosition = SIMD3<Float>(0, 0, side * 0.95)
             root.addChildNode(pNode)
         }
-        return root
-    }
-
-    private static func buildHydroxyapatiteLatticeNode() -> SCNNode {
-        let root = SCNNode()
-        root.name = "HydroxyapatiteCrystalLattice"
-
-        // Translucent hexagonal prism (Ca10(PO4)6(OH)2)
-        let prismGeo = makeHexagonalPrismGeometry(radius: 2.15, height: 4.8)
-        prismGeo.materials = [makeGlossyPropMaterial(hex: 0xDCFCE7, emissionHex: 0x38BDF8, roughness: 0.08, opacity: 0.36)]
-        let prismNode = SCNNode(geometry: prismGeo)
-        prismNode.renderingOrder = 4
-        root.addChildNode(prismNode)
-
-        // Glowing top & bottom hex crystal rims
-        let rimMat = makeUnlitGlowMaterial(hex: 0x38BDF8, opacity: 0.88, additive: true)
-        for ySign: Float in [-1, 1] {
-            let ring = SCNTorus(ringRadius: 2.12, pipeRadius: 0.04)
-            ring.ringSegmentCount = 6
-            ring.pipeSegmentCount = 8
-            ring.materials = [rimMat]
-            let rNode = SCNNode(geometry: ring)
-            rNode.simdPosition = SIMD3<Float>(0, ySign * 2.4, 0)
-            root.addChildNode(rNode)
-        }
-
-        // 3-layer Ca2+, PO4(3-), OH- atomic lattice + bonds
-        let caMat = makeGlossyPropMaterial(hex: 0xFDE68A, emissionHex: 0xF59E0B, roughness: 0.2)
-        let pMat = makeGlossyPropMaterial(hex: 0xC084FC, emissionHex: 0x9333EA, roughness: 0.2)
-        let ohMat = makeGlossyPropMaterial(hex: 0x67E8F9, emissionHex: 0x06B6D4, roughness: 0.15)
-        let bondMat = makeUnlitGlowMaterial(hex: 0x5EEAD4, opacity: 0.72, additive: true)
-
-        let caSphere = SCNSphere(radius: 0.19); caSphere.segmentCount = 12; caSphere.materials = [caMat]
-        let pSphere = SCNSphere(radius: 0.15); pSphere.segmentCount = 12; pSphere.materials = [pMat]
-        let ohSphere = SCNSphere(radius: 0.17); ohSphere.segmentCount = 12; ohSphere.materials = [ohMat]
-
-        let layers: [Float] = [-1.6, 0.0, 1.6]
-        var layerPositions: [(ring: [SIMD3<Float>], tri: [SIMD3<Float>], oh: SIMD3<Float>)] = []
-
-        for (li, y) in layers.enumerated() {
-            var ringPts: [SIMD3<Float>] = []
-            var triPts: [SIMD3<Float>] = []
-            for k in 0..<6 {
-                let a = (Float(k) / 6.0) * (.pi * 2.0)
-                let p = SIMD3<Float>(cos(a) * 1.78, y, sin(a) * 1.78)
-                ringPts.append(p)
-                let n = SCNNode(geometry: caSphere)
-                n.simdPosition = p
-                root.addChildNode(n)
-            }
-            for k in 0..<3 {
-                let offset: Float = (li % 2 == 0) ? (.pi / 6.0) : (-.pi / 6.0)
-                let a = (Float(k) / 3.0) * (.pi * 2.0) + offset
-                let p = SIMD3<Float>(cos(a) * 0.98, y + (li % 2 == 1 ? 0.25 : -0.25), sin(a) * 0.98)
-                triPts.append(p)
-                let n = SCNNode(geometry: pSphere)
-                n.simdPosition = p
-                root.addChildNode(n)
-            }
-            let ohPt = SIMD3<Float>(0, y, 0)
-            let ohNode = SCNNode(geometry: ohSphere)
-            ohNode.simdPosition = ohPt
-            root.addChildNode(ohNode)
-            layerPositions.append((ring: ringPts, tri: triPts, oh: ohPt))
-        }
-
-        func addBond(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
-            let d = b - a
-            let len = simd_length(d)
-            guard len > 0.01 else { return }
-            let cyl = SCNCylinder(radius: 0.032, height: CGFloat(len))
-            cyl.radialSegmentCount = 6
-            cyl.materials = [bondMat]
-            let bNode = SCNNode(geometry: cyl)
-            bNode.simdPosition = (a + b) * 0.5
-            let up = SIMD3<Float>(0, 1, 0)
-            let dir = d / len
-            if abs(simd_dot(up, dir)) < 0.999 {
-                bNode.simdOrientation = simd_quatf(from: up, to: dir)
-            }
-            root.addChildNode(bNode)
-        }
-
-        for (li, L) in layerPositions.enumerated() {
-            for k in 0..<6 {
-                addBond(L.ring[k], L.ring[(k + 1) % 6])
-            }
-            for k in 0..<3 {
-                addBond(L.tri[k], L.oh)
-                addBond(L.tri[k], L.ring[(k * 2) % 6])
-                addBond(L.tri[k], L.ring[(k * 2 + 1) % 6])
-            }
-            if li > 0 {
-                let prev = layerPositions[li - 1]
-                for k in 0..<6 { addBond(prev.ring[k], L.ring[k]) }
-                addBond(prev.oh, L.oh)
-            }
-        }
-
         return root
     }
 
@@ -3909,7 +3755,7 @@ public enum ProceduralMeshBuilder {
         makeSCNGeometry(positions: b.positions, normals: b.normals, uvs: b.uvs, colors: b.colors, indices: b.indices)
     }
 
-    private static func makeSCNGeometry(
+    static func makeSCNGeometry(
         positions: [Float],
         normals: [Float],
         uvs: [Float],
