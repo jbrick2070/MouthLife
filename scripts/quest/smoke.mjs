@@ -5293,7 +5293,7 @@ async function pickWithSlowSky(page, city, host) {
         const q = window.__MOUTHLIFE_QUEST__;
         const warm = q.cityId === city ? q.prewarmState.state : 'other';
         if (warm !== 'other') from ||= performance.now();
-        if (warm === 'done' || warm === 'failed') window.__skyAtDone = { warm, ms: Math.round(performance.now() - from), ...q.paintedSkyState };
+        if (warm === 'done' || warm === 'failed') window.__skyAtDone = { warm, ms: Math.round(q.prewarmState.timings.totalMs ?? 0), ...q.paintedSkyState };
         else setTimeout(look, 10);
       };
       look();
