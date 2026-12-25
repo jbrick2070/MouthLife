@@ -27,23 +27,26 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
+   the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. It can
+   also be run alone on the shipped kits (2026-12-25: that is how today's six were made).
 
 ## Shipped files
 
 | File | Bytes | SHA-256 |
 |---|---|---|
 | `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
-| `ride/accra.mlk` | 1,109,644 | `bfc4d4e17155ad935b3a74fe7e24999f79293abbdfb3f60894f0359b87d5127b` |
+| `ride/accra.mlk` | 1,488,032 | `7bf96eff8333264459feef736cd2cabccb5516862f51459279f50ae67ff6e450` |
 | `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
-| `ride/grand.mlk` | 2,221,244 | `4b9406c90db592a14221c7d58bdaaea1a734e866544188ebe92b2eb64cf7b397` |
+| `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
 | `ride/grand.webp` | 1,003,134 | `c7d5ddee5f4cbd50422d04cc2bee3f151f211350440f60aa561b966151699754` |
-| `ride/new_orleans.mlk` | 1,666,132 | `7df4045bf8dc66af9a928817659fcdc1917c8c816faf0c7867a2e12b431b3bc0` |
+| `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
 | `ride/new_orleans.webp` | 872,202 | `f9931c42d60bdb5535acad78681b64416dada1055db5eec5a3f4fb3c47a595ce` |
-| `ride/orbit_aurora.mlk` | 939,124 | `c3897e1666f21978a4150ba76590b4a5c7366b5df3d7e0c1ea463a98076d5ca4` |
+| `ride/orbit_aurora.mlk` | 1,196,420 | `7881e0da4cd58106bf5e06c0d37a528000df75d945f57ea65c0fa8a7506e8b51` |
 | `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
-| `ride/tokyo.mlk` | 1,869,036 | `70cb29160c665730cda18a6e22bea8226d165c516bad81a4386243d036670aad` |
+| `ride/tokyo.mlk` | 2,237,600 | `27027a1f3dc0a3e9f78c2334f36531dbe65c5922d631d4b5c2c4e4fe546ce533` |
 | `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
-| `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
+| `ride/toronto.mlk` | 2,238,496 | `9c0f058cb0d8fc1743ea89bc90b0d09c948533ccf6d48ddee6b235ea940afcc7` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
