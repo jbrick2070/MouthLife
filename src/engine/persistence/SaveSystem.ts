@@ -918,7 +918,8 @@ export class SaveSystem {
    * work out the new save, and writes only while the store still holds those bytes and this tab's
    * erase marker. Other bytes are another tab's write: fold that in and decide again, three tries at
    * most. The bytes are compared with the ones just read, not with `lastSeenRaw`: a missing, damaged
-   * or superseded save is never marked as seen, and must give way to this tab's progress.
+   * or superseded save is never marked as seen, and must give way to this tab's progress. (A watch
+   * brush answers with a reason of its own, so it takes only the last look, `recheckStore`.)
    *
    * `owner` is the save the action was taken on; after an erase the action stops (`onErased`). Null
    * (an import) writes into whichever save is stored now. `decide` may run again, so it publishes
@@ -960,13 +961,35 @@ export class SaveSystem {
       const storage = this.getStorage();
       const marker = storage.getItem(SAVE_GENERATION_KEY) ?? '';
       if (marker !== this.generation) {
-        // An import still goes over this tab's own save when only the marker is gone.
-        if (marker || owner || raw !== this.lastSeenRaw) return 'refused';
+        if (marker) return 'refused';
+        if (raw) {
+          // Only the marker is gone: the save may be another tab's first one in a cleared store. An
+          // import still goes over this tab's own.
+          if (owner || raw !== this.lastSeenRaw) return 'refused';
+        } else {
+          // Another tab's first save arrived. It was made without a marker, so none is put back.
+          if (storage.getItem(SAVE_STORAGE_KEY)) return 'changed';
+          if (!this.restoreMarker(storage)) return 'refused';
+        }
       }
       return storage.getItem(SAVE_STORAGE_KEY) === raw ? 'same' : 'changed';
     } catch {
       return 'refused';
     }
+  }
+
+  /**
+   * The marker and the save are both gone: the whole store was cleared. No erase does that, since an
+   * erase leaves a new marker. This tab's marker goes back before its save, so that every tab of the
+   * same save knows it again. False if another tab's erase set its own meanwhile.
+   */
+  private restoreMarker(storage: StorageLike): boolean {
+    this.writeKey(SAVE_GENERATION_KEY, this.generation);
+    const marker = storage.getItem(SAVE_GENERATION_KEY) ?? '';
+    // A dropped marker must not lock out every later write. As after an erase, the save itself
+    // carries the erase id.
+    if (!marker) this.generation = '';
+    return marker === this.generation;
   }
 
   save(mutatedSave = this.currentSave, nowEpochMs = Date.now()): MouthLifeSaveV2 {
@@ -1311,10 +1334,11 @@ export class SaveSystem {
   settleWatchBrush(input: WatchSettleInput, nowEpochMs = Date.now()): WatchSettleResult {
     if (!beginSettling()) return { ok: false, reason: 'busy' };
     try {
-      const generation = this.generation;
-      this.absorbStoredSave(nowEpochMs);
-      if (this.persistenceSuspended) return { ok: false, reason: 'suspended' };
-      if (this.generation !== generation) return { ok: false, reason: 'generation' };
+      const owner = this.currentOwner();
+      const raw = this.persistenceSuspended ? undefined : this.readPrimary();
+      this.absorbStoredSave(nowEpochMs, raw);
+      if (this.persistenceSuspended || raw === undefined) return { ok: false, reason: 'suspended' };
+      if (this.generation !== owner.generation) return { ok: false, reason: 'generation' };
       if (!this.isOnDurableStorage()) return { ok: false, reason: 'storage' };
       const next = cloneSave(this.currentSave);
       if (next.localWatchCutoffUnknown) return { ok: false, reason: 'unknown' };
@@ -1361,7 +1385,7 @@ export class SaveSystem {
       next.lastSavedEpochMs = nowEpochMs;
       const unlocks: AppEventMap['upgrade:unlocked'][] = [];
       this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
-      if ((this.readKey(SAVE_GENERATION_KEY) ?? '') !== generation) return { ok: false, reason: 'generation' };
+      if (this.recheckStore(raw, owner) !== 'same') return { ok: false, reason: 'generation' };
       if (!this.writeSave(next)) return { ok: false, reason: 'write' };
       assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
       for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);

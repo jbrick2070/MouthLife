@@ -11,7 +11,7 @@ import {
   encodeSaveToSyncCode,
   readKeptCopy,
 } from '../src/engine/persistence/SaveSystem';
-import { eraseIdOf } from '../src/engine/persistence/watchLocal';
+import { ROOT_ERASE_ID, eraseIdOf } from '../src/engine/persistence/watchLocal';
 import type { MouthLifeSaveV2, ScoreBreakdown } from '../src/engine/types';
 
 // The browser's stored save can be cleared or damaged while the game is open. What the player does
@@ -81,7 +81,10 @@ function playedTab(erased: boolean) {
     play(saves, T0 + 3);
   }
   const guard = new ActiveStageGuard();
-  return { saves, beforeErase, guard, token: guard.begin(saves, T0 + 4), eraseId: eraseIdOf(saves.getSave()) };
+  return {
+    saves, beforeErase, guard, token: guard.begin(saves, T0 + 4),
+    eraseId: eraseIdOf(saves.getSave()), marker: marker(),
+  };
 }
 type Played = ReturnType<typeof playedTab>;
 
@@ -163,7 +166,6 @@ const ONCE = ['brush reward', 'mission', 'purchase', 'idle claim'];
 /** The action worked, over the progress the tab held, once, and the tab goes on saving. */
 function expectSaved(name: string, p: Played, now = LATER): void {
   const { run, result } = ACTIONS[name];
-  const markerBefore = marker();
   expect(run(p, now)).toBe(true);
   expect(stored()).toMatchObject({ totalBrushStamps: 1, playerProfile: { displayName: 'Maple' }, ...result });
   expect(eraseIdOf(stored())).toBe(p.eraseId);
@@ -172,7 +174,7 @@ function expectSaved(name: string, p: Played, now = LATER): void {
     expect(run(p, now)).toBe(false);
     expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(paid);
   }
-  if (markerBefore !== null) expect(marker()).toBe(markerBefore);
+  expect(marker()).toBe(p.marker);
   // Not only the first write: the tab, a reload and a tab opened later all go on from here.
   const ions = stored().fluorideIons;
   expect(p.saves.purchaseUpgradeWithIons('ptfe_ribbon_filament', now + 1, p.eraseId)).toBe(true);
@@ -213,6 +215,102 @@ describe('the stored save is lost while the game is open', () => {
     const p = playedTab(true);
     storage.setItem(SAVE_STORAGE_KEY, p.beforeErase);
     expectSaved(name, p);
+  });
+});
+
+describe('the whole store is cleared after a real erase', () => {
+  it.each(ACTION_NAMES)('%s is saved, and this tab’s erase marker is back', (name) => {
+    const p = playedTab(true);
+    storage.clear();
+    expectSaved(name, p);
+  });
+
+  it('a second open tab of the same save goes on too', () => {
+    const p = playedTab(true);
+    const second = { ...p, saves: openTab(T0 + 5) };
+    storage.clear();
+    expect(ACTIONS.mission.run(p, LATER)).toBe(true);
+    expect(ACTIONS['brush reward'].run(second, LATER + 1)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 635, totalBrushStamps: 3, worlds: { world_1: { timesCleared: 1 } } });
+  });
+
+  it('a watch brush is paid once', () => {
+    const p = playedTab(true);
+    storage.clear();
+    const settle = () => p.saves.settleWatchBrush({
+      record: {
+        version: 1, sessionId: 'watch-1', brushedSec: 120, floss: 'timed', rinse: 'skipped', rinseOffered: true,
+        completedAtMs: LATER, brushingEndedAtMs: LATER - 60_000,
+      },
+      snapshotEraseId: p.eraseId, journalCutoffMs: 0, journalIds: new Set(['watch-1']), rinseAllowed: true,
+    }, LATER);
+    expect(settle()).toMatchObject({ ok: true, kind: 'paid' });
+    const paid = stored();
+    expect(paid.totalBrushStamps).toBe(2);
+    expect(settle()).toMatchObject({ ok: true, kind: 'stored' });
+    expect(stored()).toEqual(paid);
+    expect(marker()).toBe(p.marker);
+  });
+
+  it.each(['purchase', 'brush reward', 'idle claim'])('%s queued before the erase is never paid into the save after it', (name) => {
+    const p = playedTab(true);
+    storage.clear();
+    expect(ACTIONS[name].run({ ...p, eraseId: ROOT_ERASE_ID }, LATER)).toBe(false);
+    expect(stored()).toBeNull();
+    expect(p.saves.getSave().fluorideIons).toBe(500);
+  });
+
+  it.each(ACTION_NAMES)('an erase in another tab that has set its marker by then stops %s', (name) => {
+    const p = playedTab(true);
+    storage.clear();
+    storage.setItem(SAVE_GENERATION_KEY, 'another-tab-is-erasing');
+    expectRefused(name, p);
+  });
+
+  it('a marker the browser drops does not lock the tab out, and a later erase still stops it', () => {
+    const p = playedTab(true);
+    storage.clear();
+    const write = storage.setItem;
+    storage.setItem = (k, v) => { if (k !== SAVE_GENERATION_KEY) write(k, v); };
+    expect(ACTIONS.purchase.run(p, LATER)).toBe(true);
+    storage.setItem = write;
+    expect(ACTIONS['brush reward'].run(p, LATER + 1)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 475, totalBrushStamps: 2, localEraseId: p.eraseId });
+    const other = openTab(LATER + 2);
+    other.eraseSaveAndKeptCopies(LATER + 3);
+    expectRefused('idle claim', p, LATER + 4);
+  });
+
+  it('while every write fails, a won city counts in memory and a purchase does not; both save later', () => {
+    const p = playedTab(true);
+    storage.clear();
+    const write = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    expect(ACTIONS.purchase.run(p, LATER)).toBe(false);
+    expect(ACTIONS.mission.run(p, LATER)).toBe(true);
+    expect(storage.data.size).toBe(0);
+    storage.setItem = write;
+    expect(p.saves.purchaseUpgradeWithIons('ptfe_ribbon_filament', LATER + 1, p.eraseId)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 160, localEraseId: p.eraseId, worlds: { world_1: { timesCleared: 1 } } });
+  });
+});
+
+describe('only the erase marker is gone', () => {
+  // The save may be another tab's first one in a cleared store, so this tab writes nothing until the
+  // page is loaded again. Only an import, the player's own choice, goes over the save this tab knows.
+  it.each(ACTION_NAMES.filter((name) => name !== 'import'))('%s is refused and the stored save stays', (name) => {
+    const p = playedTab(true);
+    storage.removeItem(SAVE_GENERATION_KEY);
+    expectRefused(name, p);
+    const reloaded = { ...p, saves: openTab(T0 + 5) };
+    if (name !== 'mission') expect(ACTIONS[name].run(reloaded, LATER)).toBe(true);
+  });
+
+  it('an import is saved', () => {
+    const p = playedTab(true);
+    storage.removeItem(SAVE_GENERATION_KEY);
+    expect(ACTIONS.import.run(p, LATER)).toBe(true);
+    expect(stored()).toMatchObject({ totalBrushStamps: 1, ...ACTIONS.import.result });
   });
 });
 
@@ -335,6 +433,44 @@ describe('another tab writes while this one is saving into a cleared store', () 
     expect(stored().totalBrushStamps).toBe(1);
     expect(stored().unlockedHistoryNotes).toEqual(second.getSave().unlockedHistoryNotes);
     expect(storage.getItem(SAVE_STORAGE_KEY)).toContain(name === 'import' ? 'world_2' : 'Second Tab');
+  });
+
+  it.each(ACTION_NAMES)('a first save made there by a tab that found nothing stays, and %s is refused', (name) => {
+    const p = playedTab(true);
+    storage.clear();
+    let second!: SaveSystem;
+    let theirs = '';
+    afterNextRead(() => {
+      second = openTab(T0 + 10);
+      second.getSave().playerProfile.displayName = 'Second Tab';
+      second.save(second.getSave(), T0 + 11);
+      theirs = storage.getItem(SAVE_STORAGE_KEY)!;
+    });
+    ACTIONS[name].run(p, LATER);
+    expect(theirs).toContain('Second Tab');
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(theirs);
+    expect(marker()).toBeNull();
+    // and that tab goes on saving
+    expect(ACTIONS['brush reward'].run({ ...p, saves: second, eraseId: ROOT_ERASE_ID }, LATER)).toBe(true);
+    expect(stored().playerProfile.displayName).toBe('Second Tab');
+  });
+
+  it('a tab that opens just as the marker goes back is not locked out', () => {
+    const p = playedTab(true);
+    storage.clear();
+    let second!: SaveSystem;
+    const write = storage.setItem;
+    storage.setItem = (key, value) => {
+      storage.setItem = write;
+      second = openTab(T0 + 10); // finds an empty store, before the marker is written
+      write(key, value);
+    };
+    expect(ACTIONS.purchase.run(p, LATER)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 400, totalBrushStamps: 1 });
+    second.refreshFromStorage(LATER + 1);
+    expect(second.getSave()).toMatchObject({ fluorideIons: 400, totalBrushStamps: 1 });
+    expect(ACTIONS['brush reward'].run({ ...p, saves: second }, LATER + 2)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 475, totalBrushStamps: 2 });
   });
 
   it('a brush and a city paid by two tabs of the lost save are both kept, once each', () => {
