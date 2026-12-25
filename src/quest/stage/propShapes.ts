@@ -67,9 +67,24 @@ export function propGeometry(mesh: PropMesh, placedScale = 1): THREE.BufferGeome
   return g;
 }
 
+/** Sugar: a warm white (sRGB hex), and how far its grains step down from it. */
+export const SUGAR = { white: 0xf3ecdc, grain: 0.16 } as const;
+
 /** The §5 contract's entry: a generated shape's geometry. */
 export function shapeFor(kind: ShapeKind, assets: PropAssets, placedScale = 1): THREE.BufferGeometry {
-  return propGeometry(assets[ASSET[kind]], placedScale);
+  const g = propGeometry(assets[ASSET[kind]], placedScale);
+  if (kind === 'crumbCubes') {
+    // The file's grey reads as concrete: sugar is a warm white, each grain a little lighter or darker than the next.
+    const white = new THREE.Color(SUGAR.white);
+    const [p, col] = [g.getAttribute('position'), g.getAttribute('aColor')];
+    const foot = assets.sugar_cubes.min[1];
+    for (let i = 0; i < p.count; i++) {
+      const grain = Math.abs(Math.sin(p.getX(i) * 127.1 + p.getY(i) * 311.7 + p.getZ(i) * 74.7) * 43758.5) % 1;
+      const k = footShade((p.getY(i) - foot) * placedScale) * (1 - SUGAR.grain * grain);
+      col.setXYZ(i, white.r * k, white.g * k, white.b * k);
+    }
+  }
+  return g;
 }
 
 /** Pylon look: slate body, a lighter collar; the north marker is gold. */

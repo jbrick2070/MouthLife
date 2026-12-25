@@ -15,9 +15,9 @@ import { modeFor, QuestStage } from '../src/quest/stage/QuestStage';
 import { PROP_ROUTES, registerTestRoute, routeDistance, routeFor } from '../src/quest/stage/propRoutes';
 import { decodeProp, decodePropPicture, LANDMARK_MAX_TRIANGLES, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, PROP_TEXTURE_URLS, propMaxTriangles, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
 import { FOOTPRINT, GATE_STAR, groundFromGrid, KIT_CLEARANCE_M, LANDMARK_BOUNDS, LANDMARKS, landmarkProblems, placeProps, PYLON_COUNT, type CityProps, type LandmarkAsset, type PropGround } from '../src/quest/stage/propPlacement';
-import { starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
+import { shapeFor, starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
 import { COLONY_RING_DIAMETER_M } from '../src/quest/stage/closeUp';
-import { batchTriangles, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, GLINT_COLORS, omitBatchObject, PROP_KIT_RANGE_M, StreetProps } from '../src/quest/stage/streetProps';
+import { batchTriangles, BULB_COLORS, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, GLINT_COLORS, omitBatchObject, PROP_KIT_RANGE_M, StreetProps } from '../src/quest/stage/streetProps';
 import { drawnMotes } from '../src/quest/stage/ambientMotes';
 import { convert, CONVERTER_VERSION, decodeMlp, LANDMARK_MAX_TRIANGLES as CONVERTER_LANDMARK_MAX, MAX_TRIANGLES, PROPS } from '../scripts/quest/convertProps.mjs';
 
@@ -206,6 +206,32 @@ describe('G3.2 the compact prop files', () => {
     expect(none.map).toBeNull();
     expect(close2).toHaveBeenCalledTimes(1);
     none.dispose();
+  });
+
+  it('the sugar cubes are sugar: a warm white with grains lighter and darker, and dark only at the foot', () => {
+    const g = shapeFor('crumbCubes', ASSETS, 2.35);
+    const [p, c] = [g.getAttribute('position'), g.getAttribute('aColor')];
+    const top: number[] = [];
+    for (let i = 0; i < c.count; i++) {
+      const [r, gr, b] = [c.getX(i), c.getY(i), c.getZ(i)];
+      expect(r).toBeGreaterThan(gr);
+      expect(gr).toBeGreaterThan(b);
+      // Never whiter than its own warm white: no cube may clip.
+      expect(Math.max(r, gr, b)).toBeLessThan(0.93);
+      if (p.getY(i) > ASSETS.sugar_cubes.max[1] * 0.6) top.push(gr);
+    }
+    expect(Math.min(...top)).toBeGreaterThan(0.6);
+    expect(Math.max(...top) - Math.min(...top)).toBeGreaterThan(0.08);
+    g.dispose();
+  });
+
+  it('a lamp not yet lit is pale frosted glass, and lighting it is still a plain change', () => {
+    const [off, on] = [new THREE.Color(BULB_COLORS.unlit), new THREE.Color(BULB_COLORS.lit)];
+    const bright = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    expect(bright(off)).toBeGreaterThan(0.25);
+    expect(bright(on)).toBeGreaterThan(bright(off) * 2);
+    // Glass, not blue paint: its channels lie close together.
+    expect(Math.max(off.r, off.g, off.b) / Math.min(off.r, off.g, off.b)).toBeLessThan(1.5);
   });
 
   it('the footprints, landmark bounds and gate star anchor the placement uses match the decoded shapes', () => {

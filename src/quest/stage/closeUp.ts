@@ -27,6 +27,7 @@ import type { WorldSession } from '../../engine/sim/WorldSession';
 import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
 import { zoneIndexAt } from '../../ui/hudHelpers';
 import { ColonySectorSampler } from '../colonySectors';
+import { biofilmStrandGeometry } from './biofilmStrand';
 import {
   sampleTuftLoads,
   TUFT_BITE_FLEX,
@@ -505,10 +506,11 @@ export class CabCloseUp {
   private readonly gateBeaconOut = { x: 0, y: 0, z: 0, width: 0, height: 0 };
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
-  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry };
+  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry };
   private readonly cabParticleGeo: THREE.PlaneGeometry;
   private readonly cabParticleMat: THREE.ShaderMaterial;
   private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly cabBridgeGeo = biofilmStrandGeometry();
   private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
   private readonly tuftLoads: [number, number, number] = [0, 0, 0];
   private tuftTintDirty = false;
@@ -562,7 +564,7 @@ export class CabCloseUp {
       hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
     }
 
-    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry };
+    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry };
     this.cabParticleGeo = new THREE.PlaneGeometry(1, 1);
     this.cabParticleMat = new THREE.ShaderMaterial({
       uniforms: {
@@ -767,6 +769,7 @@ export class CabCloseUp {
     fx.particleInst.geometry = cab ? this.cabParticleGeo : this.table.particleGeo;
     fx.particleInst.material = cab ? this.cabParticleMat : this.table.particleMat;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
+    fx.bridgeInst.geometry = cab ? this.cabBridgeGeo : this.table.bridgeGeo;
     if (!cab) {
       this.rings.visible = false;
       this.columns.visible = false;
@@ -1202,6 +1205,7 @@ export class CabCloseUp {
     this.cabParticleGeo.dispose();
     this.cabParticleMat.dispose();
     this.cabTuftGeo.dispose();
+    this.cabBridgeGeo.dispose();
     this.rings.geometry.dispose();
     this.ringMat.dispose();
     this.rings.dispose();
