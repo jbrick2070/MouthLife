@@ -50,12 +50,17 @@ enum ToothModelLibrary {
     }
 
     /// The stage plaque's folds as data (not colour), with mipmaps; one plain pixel where the picture is missing.
-    static func stageFilm() -> SCNMaterialProperty {
+    static func stageFilm() -> SCNMaterialProperty { repeating(film) }
+
+    /// Cleared enamel's dents and tone, as data in the same way.
+    static func stagePolish() -> SCNMaterialProperty { repeating(polish) }
+
+    private static func repeating(_ picture: MTLTexture?) -> SCNMaterialProperty {
         let property = SCNMaterialProperty()
         property.wrapS = .repeat
         property.wrapT = .repeat
         property.mipFilter = .linear
-        property.contents = film ?? plainPixel
+        property.contents = picture ?? plainPixel
         return property
     }
 
@@ -77,6 +82,7 @@ enum ToothModelLibrary {
 
     private static let device = MTLCreateSystemDefaultDevice()
     private static let film = data("plaque_film", in: "AppleModels/stage", mipmaps: true)
+    private static let polish = data("enamel_polish", in: "AppleModels/stage", mipmaps: true)
     private static let map = data("earth_map", in: "AppleModels", mipmaps: false)
 
     private static func data(_ name: String, in folder: String, mipmaps: Bool) -> MTLTexture? {

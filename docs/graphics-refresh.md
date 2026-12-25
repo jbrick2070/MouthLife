@@ -7,6 +7,7 @@ What changed in the web game (also Android and Windows) and in the iPhone, iPad 
 | Sculpted teeth on Home and in 2-Min Brush, with softer light | `models/mouthTeeth.ts`, `mouth` in `EnamelBiophysicsMaterial.ts` | `ToothModels.swift`, `ToothModelLibrary.swift`, `mouth` in `EnamelShaders.swift` |
 | Rows of teeth for the stage walls, and an arch round the board | `stageCrownPlaces` | `ToothModels.stagePlaces` |
 | Folded plaque | `stageSurface.ts` (`LOOK_EDITS`, `loadStageFilm`) | `stageFilm` in `EnamelShaders.swift` |
+| Cleared enamel's polish | `uStagePolish` in `stageSurface.ts` | `stagePolish` in `EnamelShaders.swift`; there the crowns keep their own sheen |
 | A far row of the city's own buildings, in haze | `DISTANT_ROW` in `cityStage.ts` | `CityDistantRow.swift` |
 | 3D cities in the grand ending's credits | `FinaleStage3D.prepareCredits` | `FinaleScene3D.prepareCredits` |
 | Sculpted toothbrush and floss pick | already there | `PacerToolModels.swift` |

@@ -561,6 +561,7 @@ public enum EnamelShaders {
     #pragma arguments
     texture2d<float> surfaceMap;
     texture2d<float> stageFilm;
+    texture2d<float> stagePolish;
     float4 worldSizeAndTime;
     float4 headlampVec;
     float4 flossCue;
@@ -881,6 +882,12 @@ public enum EnamelShaders {
     }
     float filmGround = filmOn * smoothstep(0.45, 0.8, N.y);
     N = enamelSafeUnit(N + float3(film.r - 0.502, 0.0, 0.502 - film.g) * 2.4 * filmGround);
+    // Cleared enamel's polish (AppleModels/stage/enamel_polish.webp: red and green a slight tilt, blue ivory to
+    // pearl). Without the picture the enamel is flat and even. Web twin: stageSurface.ts.
+    float3 polish = float3(0.502);
+    if (!mouth && detailTier > 0 && stagePolish.get_width() > 1) { polish = stagePolish.sample(filmSampler, worldPos.xz * 0.11).rgb; }
+    float2 polishTilt = float2(polish.r - 0.502, 0.502 - polish.g) * (1.0 - plaqueMask) * smoothstep(0.45, 0.8, N.y);
+    N = enamelSafeUnit(N + float3(polishTilt.x, 0.0, polishTilt.y) * 0.4);
     _surface.normal = enamelSafeUnit((scn_frame.viewTransform * float4(N, 0.0)).xyz);
 
     // A dive's sun sits low on the far side of the tooth, where the stage's dusk sky glows, so the
@@ -906,8 +913,8 @@ public enum EnamelShaders {
     float3 cleanEnamel = enamelBaseColor * (0.34 + 0.56 * wrapDiff + fillDiff * 0.72);
     // The cleaned ground fills the screen: kept under white, so its shape still shows.
     if (!mouth && !rim) { cleanEnamel *= mix(float3(1.0), float3(0.80, 0.81, 0.83), smoothstep(0.45, 0.8, N.y)); }
-    // The floor (no tooth number) goes lower still, so the sky it mirrors has room to read as polish.
-    if (!mouth && !rim && toothId < -0.5 && detailTier > 0) { cleanEnamel *= float3(0.764, 0.741, 0.693); }
+    // The floor (no tooth number) goes lower still, so the sky mixed into it has room to read as polish.
+    if (stageFloor && detailTier > 0) { cleanEnamel *= float3(0.86, 0.82, 0.74); }
     if (mouth) { cleanEnamel = enamelBaseColor * float3(1.16, 1.11, 1.02) * (0.46 + 0.58 * wrapDiff + fillDiff * 0.80); }
     float cervical = 1.0 - smoothstep(0.04, 0.46, hFrac);
     float3 dentinWarm = mouth ? float3(1.0, 0.82, 0.58) : float3(0.94, 0.62, 0.30);
@@ -975,14 +982,20 @@ public enum EnamelShaders {
     // The folds catch the light, and their hollows sit darker.
     plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround * folds;
     if (filmOn > 0.0) { plaqueLit *= 0.95; }
-    // Polished enamel mirrors the city's evening sky. Its surface is very slightly wavy, so the glow lies on it in
-    // long soft streaks, which is what reads as polished. Web twin: stageSurface.ts.
+    // Polished enamel: warm ivory running to cool pearl, with the city's evening sky lying on it. On the floor the
+    // sky is mixed in, never added, so it brings colour and depth without more white; the crowns take a little of
+    // it as light, which keeps their ivory from greying. Web twin: stageSurface.ts.
     if (!mouth && detailTier > 0 && plaqueMask < 0.97) {
-        float2 wave = float2(enamelValueNoise(worldPos.xz * 0.3), enamelValueNoise(worldPos.xz * 0.3 + 9.3)) - 0.5;
-        float3 mirrored = reflect(-V, enamelSafeUnit(N + float3(wave.x, 0.0, wave.y) * 0.4));
-        float streak = 1.0 - smoothstep(0.0, 0.26, abs(mirrored.y - 0.64));
-        cleanEnamel += mix(skyGlossMatrix[0].xyz, skyGlossMatrix[1].xyz, smoothstep(0.35, 0.9, mirrored.y))
-                     * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);
+        float3 mirrored = reflect(-V, enamelSafeUnit(N + float3(polishTilt.x, 0.0, polishTilt.y) * 0.7));
+        float streak = 1.0 - smoothstep(0.0, 0.34, abs(mirrored.y - 0.64));
+        float3 sky = mix(skyGlossMatrix[0].xyz, skyGlossMatrix[1].xyz, smoothstep(0.2, 1.0, mirrored.y));
+        if (stageFloor) {
+            cleanEnamel *= mix(float3(1.04, 0.99, 0.915), float3(0.96, 0.99, 1.04), polish.b);
+            float shine = min(0.45, 0.07 + 0.6 * fresnel + 0.16 * streak * streak) * (1.0 - plaqueMask);
+            cleanEnamel = mix(cleanEnamel, sky, shine);
+        } else {
+            cleanEnamel += sky * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);
+        }
     }
     float3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);
     // Contact shadow on clean enamel right beside a plaque edge, and a darker foot under thick biofilm.
@@ -1741,6 +1754,7 @@ public enum EnamelShaders {
 
         mat.setValue(surfaceUploader.materialProperty, forKey: "surfaceMap")
         mat.setValue(ToothModelLibrary.stageFilm(), forKey: "stageFilm")
+        mat.setValue(ToothModelLibrary.stagePolish(), forKey: "stagePolish")
 
         let detail: Float = {
             switch qualityTier {

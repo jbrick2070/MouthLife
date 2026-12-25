@@ -176,6 +176,26 @@ final class StageLookTests: XCTestCase {
         XCTAssertTrue(lines.contains("if (!mouth) { contourEdge *= smoothstep(0.7, 0.98, surf.a); }"))
     }
 
+    /// The cleared street wears the web's polish: the picture's tone, and the sky mixed in, never added.
+    func testTheClearedStreetWearsTheWebsPolish() throws {
+        let app = repo.appendingPathComponent("MouthLifeApp/Render")
+        let library = try String(contentsOf: app.appendingPathComponent("ToothModelLibrary.swift"), encoding: .utf8)
+        XCTAssertTrue(library.contains("data(\"enamel_polish\", in: \"AppleModels/stage\""))
+        let web = try String(contentsOf: repo.deletingLastPathComponent().appendingPathComponent("src/engine/render/stageSurface.ts"), encoding: .utf8)
+        let shader = try enamelShader().joined(separator: "\n")
+        XCTAssertTrue(shader.contains("forKey: \"stagePolish\""))
+        // the same numbers in both, but for the shading languages' own words
+        for line in [
+            "cleanEnamel *= mix(vec3(1.04, 0.99, 0.915), vec3(0.96, 0.99, 1.04), polish.b);",
+            "float streak = 1.0 - smoothstep(0.0, 0.34, abs(mirrored.y - 0.64));",
+            "min(0.45, 0.07 + 0.6 * fresnel + 0.16 * streak * streak) * (1.0 - plaqueMask)",
+            "cleanEnamel = mix(cleanEnamel, sky, shine);",
+        ] {
+            XCTAssertTrue(web.contains(line), line)
+            XCTAssertTrue(shader.contains(line.replacingOccurrences(of: "vec3", with: "float3")), line)
+        }
+    }
+
     func testNoToothOfTheArchIsSunkInItsGumToAHalfMoon() {
         for cart in WorldRegistry.allWorlds {
             let seams = ToothSeams.seamsX(cart)
