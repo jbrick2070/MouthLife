@@ -28,6 +28,8 @@ export interface CabPiece {
   geometry: THREE.BufferGeometry;
   /** The +y face of a box that reads this livery region (the rest reads the white corner). */
   livery?: 'shelf' | 'sill';
+  /** A part of the cockpit model: it brings its own vertex colours and picture coordinates, kept as they are. */
+  painted?: true;
 }
 export type PiecesByKind = Record<MatcapKind, CabPiece[]>;
 
@@ -329,7 +331,8 @@ export function partTriangles(ranges: PartRanges, names: readonly string[]): [nu
 const tmpColor = new THREE.Color();
 
 /** One piece made ready to merge: indexed, position/normal/uv only, its colour per vertex, its livery uvs. */
-function prepare(p: CabPiece): THREE.BufferGeometry {
+function prepare(p: CabPiece, white: { u: number; v: number }): THREE.BufferGeometry {
+  if (p.painted) return p.geometry;
   let g = p.geometry;
   if (!g.index) {
     const idx = Array.from({ length: g.getAttribute('position').count }, (_v, i) => i);
@@ -340,8 +343,8 @@ function prepare(p: CabPiece): THREE.BufferGeometry {
   if (!g.getAttribute('normal')) g.computeVertexNormals();
   const uv = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
-    uv[i * 2] = LIVERY_UV.neutral.u;
-    uv[i * 2 + 1] = LIVERY_UV.neutral.v;
+    uv[i * 2] = white.u;
+    uv[i * 2 + 1] = white.v;
   }
   const src = g.getAttribute('uv');
   if (p.livery && src) {
@@ -365,9 +368,9 @@ function prepare(p: CabPiece): THREE.BufferGeometry {
   return g;
 }
 
-/** Merges one kind's pieces: one geometry, and the range of triangles each piece became. */
-export function mergePieces(pieces: CabPiece[]): { geometry: THREE.BufferGeometry; ranges: PartRanges } {
-  const ready = pieces.map(prepare);
+/** Merges one kind's pieces: one geometry, and the range of triangles each piece became. `white` is where plain pieces read the picture. */
+export function mergePieces(pieces: CabPiece[], white: { u: number; v: number } = LIVERY_UV.neutral): { geometry: THREE.BufferGeometry; ranges: PartRanges } {
+  const ready = pieces.map((p) => prepare(p, white));
   const names: string[] = [];
   const starts: number[] = [];
   let t = 0;
@@ -391,10 +394,15 @@ export interface CabBody {
   group: THREE.Group;
   meshes: Record<MatcapKind, THREE.Mesh>;
   ranges: Record<MatcapKind, PartRanges>;
-  /** The livery atlas (owned here) on the gloss paint's map. */
-  livery: THREE.DataTexture;
+  /** The picture on the gloss paint: the livery atlas (owned here), or the cockpit model's (owned by its loader). */
+  livery: THREE.Texture;
   /** The part a ray met: the mesh it hit and the triangle. */
   partOf(mesh: THREE.Object3D, triangle: number): string | null;
+  /**
+   * Draws these pieces instead, in the same three meshes, all three with one picture: the cockpit
+   * model with the few code-built parts it leaves. `white` is the picture's white corner.
+   */
+  adopt(pieces: PiecesByKind, picture: THREE.Texture, white: { u: number; v: number }): void;
   dispose(): void;
 }
 
@@ -429,11 +437,23 @@ export function buildCabBody(pieces: PiecesByKind, paint: CabPaint, renderOrder:
       for (const k of ['gloss', 'satin', 'rubber'] as const) if (meshes[k] === mesh) return partAt(ranges[k], triangle);
       return null;
     },
+    adopt(next, picture, white) {
+      for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+        const merged = mergePieces(next[kind], white);
+        meshes[kind].geometry.dispose();
+        meshes[kind].geometry = merged.geometry;
+        // A new paint, not the old one changed: the built-in stick and lever share the plain rubber.
+        meshes[kind].material = paint.material(kind, 0xffffff, { vertexColors: true, map: picture });
+        ranges[kind] = merged.ranges;
+      }
+      livery.dispose();
+      this.livery = picture;
+    },
     dispose() {
       if (disposed) return;
       disposed = true;
       for (const m of Object.values(meshes)) m.geometry.dispose();
-      livery.dispose();
+      if (this.livery === livery) livery.dispose();
     },
   };
 }

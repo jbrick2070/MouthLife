@@ -23,6 +23,7 @@ import { dashFacePieces } from './cabDashFace';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
 import { buildMeshyBoomGeometry, type VrCabModelSet } from './vrCabModels';
+import { CAB_BODY_PARTS, CAB_BODY_WHITE, cabBodyPieces, type CabBodyModel } from './cabBodyModel';
 
 export type GlassMode = 'canopy' | 'porthole';
 
@@ -133,6 +134,7 @@ export class CabShell {
   private flightView = false;
   /** What setFlightView hid, so it brings back exactly that. */
   private readonly putAway: THREE.Object3D[] = [];
+  private bodyPicture: THREE.Texture | null = null;
 
   constructor() {
     this.group.name = 'quest-cab';
@@ -320,6 +322,29 @@ export class CabShell {
     // The sculpted Meshy boom carries its own cyan glowing collar ring; keep collar transform updated
     // for tests/queries while hiding the redundant procedural torus.
     this.collar.visible = false;
+  }
+
+  get hasBodyModel(): boolean {
+    return this.bodyPicture !== null;
+  }
+
+  /** The cockpit model's picture (for the prewarm's upload), once it is attached. */
+  get bodyTextures(): readonly THREE.Texture[] {
+    return this.bodyPicture ? [this.bodyPicture] : [];
+  }
+
+  /**
+   * Swaps the code-built dash, sills and nose for the moulded ones (cabBodyModel.ts), in the same three
+   * meshes. Everything the model has no part for stays as it was: the pontoons and spools, the pillars and
+   * the ring, the lamps, the four buttons, and the cards' frames, still last for setFlightView.
+   */
+  attachBodyModel(model: CabBodyModel): void {
+    if (this.bodyPicture) return;
+    this.bodyPicture = model.texture;
+    const D = DASH_SHELF;
+    const kept = joinPieces(buildTub(), buildFrame(D), buildBinnacle(D), lampPieces(), dashButtonPieces());
+    for (const kind of ['gloss', 'satin', 'rubber'] as const) kept[kind] = kept[kind].filter((p) => !CAB_BODY_PARTS.some((part) => part.name === p.name));
+    this.body.adopt(cardsLast(joinPieces(cabBodyPieces(model.mesh), kept)), model.texture, CAB_BODY_WHITE);
   }
 
   /** Points the boom from the nose to the brush head's collar (cab frame, metres), with optional hand sway. */
