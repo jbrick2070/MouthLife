@@ -287,6 +287,96 @@ enum IntroArt {
         return g
     }
 
+    // MARK: Home
+
+    /// The night behind Home and the opening: the web page's soft blue glow round the middle (main.css), a shade
+    /// dimmer here so the screen is not brighter than before, with a little noise in it so the slow blend shows no bands.
+    static let nightSky: CGImage? = {
+        let width = 256, height = 512
+        let stops: [(at: Double, rgb: SIMD3<Double>)] = [
+            (0, SIMD3(19, 42, 57)), (0.68, SIMD3(5, 18, 30)), (1, SIMD3(3, 12, 23)),
+        ]
+        var bytes = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            for x in 0..<width {
+                let dx = (Double(x) + 0.5) / Double(width) - 0.5, dy = (Double(y) + 0.5) / Double(height) - 0.43
+                // CSS's ellipse to the farthest corner
+                let r = min(1, ((dx / 0.5) * (dx / 0.5) + (dy / 0.57) * (dy / 0.57)).squareRoot() / 2.0.squareRoot())
+                let i = r < stops[1].at ? 0 : 1
+                let share = (r - stops[i].at) / (stops[i + 1].at - stops[i].at)
+                let rgb = stops[i].rgb + (stops[i + 1].rgb - stops[i].rgb) * share
+                let dither = Double((x &* 73 &+ y &* 151 &+ (x &* y)) % 16) / 16
+                for c in 0..<3 { bytes[(y * width + x) * 4 + c] = UInt8(min(255, rgb[c] + dither)) }
+            }
+        }
+        guard let data = CGDataProvider(data: Data(bytes) as CFData), let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4, space: space,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue), provider: data,
+                       decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }()
+
+    /// A city's pin: a drop of its colour standing on its point (+y up), in a pool of its light.
+    static func pin(_ hex: UInt32) -> [SCNNode] {
+        let drop = SCNNode(geometry: dropGeometry())
+        drop.geometry?.materials = [dropMaterial(hex: hex)]
+        let plane = SCNPlane(width: 3, height: 3)
+        plane.materials = [lightMaterial(spot, hex: hex, strength: 0.7)]
+        plane.firstMaterial?.isDoubleSided = true
+        let pool = SCNNode(geometry: plane)
+        pool.simdEulerAngles.x = -.pi / 2
+        pool.simdPosition.y = -0.14
+        drop.simdScale = SIMD3<Float>(repeating: 1.2)
+        return [drop, pool]
+    }
+
+    private static func dropGeometry() -> SCNGeometry {
+        let profile: [SIMD2<Float>] = [
+            SIMD2(0, -0.62), SIMD2(0.13, -0.38), SIMD2(0.31, -0.08), SIMD2(0.45, 0.2),
+            SIMD2(0.49, 0.42), SIMD2(0.43, 0.66), SIMD2(0.27, 0.83), SIMD2(0, 0.9),
+        ]
+        let around = 18
+        var positions: [Float] = [], normals: [Float] = [], indices: [UInt32] = []
+        for step in 0...around {
+            let a = Float(step) / Float(around) * 2 * .pi
+            for (i, p) in profile.enumerated() {
+                let along = profile[min(profile.count - 1, i + 1)] - profile[max(0, i - 1)]
+                let n = simd_normalize(SIMD2(along.y, -along.x))
+                positions += [cos(a) * p.x, p.y, sin(a) * p.x]
+                normals += [cos(a) * n.x, n.y, sin(a) * n.x]
+            }
+        }
+        let rows = UInt32(profile.count)
+        for step in 0..<UInt32(around) {
+            for i in 0..<(rows - 1) {
+                let a = step * rows + i, b = a + rows
+                indices += [a, a + 1, b, b, a + 1, b + 1]
+            }
+        }
+        let count = positions.count / 3
+        return ProceduralMeshBuilder.makeSCNGeometry(
+            positions: positions, normals: normals, uvs: [Float](repeating: 0, count: count * 2),
+            colors: [Float](repeating: 1, count: count * 4), indices: indices
+        )
+    }
+
+    /// Its own colour, brighter at the rim, with one small glint.
+    private static func dropMaterial(hex: UInt32) -> SCNMaterial {
+        let m = painted("""
+        #pragma arguments
+        float3 ballTint;
+        #pragma body
+        float3 n = normalize(_surface.normal);
+        float3 v = normalize(-_surface.position);
+        float facing = max(dot(n, v), 0.0);
+        float glint = pow(max(dot(n, normalize(v + float3(0.35, 0.7, 0.3))), 0.0), 30.0);
+        float3 col = ballTint * (0.62 + 0.42 * facing) + ballTint * pow(1.0 - facing, 2.0) * 0.6 + float3(0.4) * glint;
+        _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
+        _surface.emission = float4(min(col, float3(0.92)), 1.0);
+        """)
+        m.setValue(NSValue(scnVector3: RenderBridge.scnVec3(SIMD3<Float>(EnamelCrystalShape.linear(hex)))), forKey: "ballTint")
+        return m
+    }
+
     // MARK: Hardness samples
 
     /// Half of each sample's height, in scene units.

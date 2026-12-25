@@ -2178,19 +2178,8 @@ public enum ProceduralMeshBuilder {
             pinRoot.name = "city_pin_\(city.id)"
             pinRoot.simdPosition = dir * (rFloat + 0.36)
 
-            let beaconSphere = SCNSphere(radius: 0.56)
-            beaconSphere.segmentCount = 16
-            beaconSphere.materials = [makeUnlitGlowMaterial(hex: accentHex, opacity: 1.0)]
-            pinRoot.addChildNode(SCNNode(geometry: beaconSphere))
-
-            let haloTorus = SCNTorus(ringRadius: 0.92, pipeRadius: 0.08)
-            haloTorus.materials = [makeUnlitGlowMaterial(hex: accentHex, opacity: 0.65, additive: true)]
-            let haloNode = SCNNode(geometry: haloTorus)
-            let up = SIMD3<Float>(0, 1, 0)
-            if abs(simd_dot(up, dir)) < 0.999 {
-                haloNode.simdOrientation = simd_quatf(from: up, to: dir)
-            }
-            pinRoot.addChildNode(haloNode)
+            IntroArt.pin(accentHex).forEach(pinRoot.addChildNode)
+            pinRoot.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: dir)
 
             earthPivotNode.addChildNode(pinRoot)
             cityBeaconNodes[city.id] = pinRoot
@@ -2199,7 +2188,7 @@ public enum ProceduralMeshBuilder {
         // Orbital LEO Ring + Station Aurora Micro-Satellite (408 km LEO)
         let leoRadius = rFloat + 2.6
         let leoTorus = SCNTorus(ringRadius: CGFloat(leoRadius), pipeRadius: 0.09)
-        leoTorus.ringSegmentCount = 64
+        leoTorus.ringSegmentCount = 192
         leoTorus.pipeSegmentCount = 10
         leoTorus.materials = [makeUnlitGlowMaterial(hex: 0x34D399, opacity: 0.48, additive: true)]
         let leoRingNode = SCNNode(geometry: leoTorus)

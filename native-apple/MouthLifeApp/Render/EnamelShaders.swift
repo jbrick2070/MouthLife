@@ -1538,6 +1538,49 @@ public enum EnamelShaders {
     _surface.emission = float4(linearLit, 1.0);
     """#
 
+    /// Home's painted globe: the web's maps (colour; red clouds, green town lights, blue land) and its light, in
+    /// place of the noise continents. Web twin: models/homeEarth.ts.
+    static let paintedEarthSurfaceModifierMSL: String = #"""
+    #pragma arguments
+    float4 earthTimeAndSun;
+    texture2d<float> earthColor;
+    texture2d<float> earthMask;
+
+    #pragma body
+    float3 worldPos = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 N = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
+    float3 localNormal = normalize((scn_node.inverseModelTransform * float4(N, 0.0)).xyz);
+    constexpr sampler globe(filter::linear, mip_filter::linear, s_address::repeat, t_address::clamp_to_edge, max_anisotropy(4));
+    // Longitude and latitude as latLonToUnitSIMD3 places the pins.
+    float2 at = float2(atan2(-localNormal.z, localNormal.x) / 6.2831853 + 0.5, acos(clamp(localNormal.y, -1.0, 1.0)) / 3.1415927);
+    // The slopes are read from whichever copy of the longitude has no seam here, so the date line draws no line.
+    float other = fract(at.x + 0.5);
+    float2 dx = float2(abs(dfdx(at.x)) < abs(dfdx(other)) ? dfdx(at.x) : dfdx(other), dfdx(at.y));
+    float2 dy = float2(abs(dfdy(at.x)) < abs(dfdy(other)) ? dfdy(at.x) : dfdy(other), dfdy(at.y));
+    float3 here = earthMask.sample(globe, at, gradient2d(dx, dy)).rgb;
+    float clouds = earthMask.sample(globe, at + float2(fract(earthTimeAndSun.x / 600.0), 0.0), gradient2d(dx, dy)).r;
+    float3 albedo = earthColor.sample(globe, at, gradient2d(dx, dy)).rgb;
+    float land = here.b;
+    float3 V = normalize(scn_frame.inverseViewTransform[3].xyz - worldPos);
+    float3 sun = normalize(float3(0.55, 0.42, 0.72));
+    float NdotL = dot(N, sun);
+    float NdotV = max(dot(N, V), 0.0);
+    float dayTerm = smoothstep(-0.18, 0.25, NdotL);
+    albedo = mix(albedo, float3(0.86, 0.92, 0.98), clouds * 0.86);
+    float3 lit = albedo * (0.10 + 1.02 * max(NdotL, 0.0));
+    lit += float3(1.0, 0.72, 0.32) * here.g * 1.6 * (1.0 - dayTerm) * (1.0 - clouds * 0.7) * 1.15;
+    float h = max(dot(N, normalize(sun + V)), 0.0);
+    lit += float3(0.65, 0.88, 1.0) * (pow(h, 42.0) * 0.40 + pow(h, 8.0) * 0.08) * (1.0 - land) * (1.0 - clouds) * dayTerm;
+    float edge = 1.0 - NdotV;
+    float breath = 1.0 + earthTimeAndSun.y * 0.32 + earthTimeAndSun.z * 0.18;
+    lit += float3(0.16, 0.58, 1.0) * pow(edge, 2.8) * 0.55 * (0.22 + 0.78 * dayTerm) * breath;
+    lit += float3(0.55, 0.88, 1.0) * pow(edge, 7.0) * 0.25 * (0.30 + 0.70 * dayTerm) * breath;
+    float dusk = smoothstep(-0.10, 0.05, NdotL) * (1.0 - smoothstep(0.05, 0.30, NdotL));
+    lit *= mix(float3(1.0), float3(1.55, 0.92, 0.66), dusk * 0.75);
+    _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
+    _surface.emission = float4(pow(clamp(lit, float3(0.0), float3(0.82)), float3(2.2)), 1.0);
+    """#
+
     public static let atmosphereFragmentModifierMSL: String = #"""
     #pragma transparent
     #pragma arguments
@@ -1555,7 +1598,10 @@ public enum EnamelShaders {
     float dayWeight = smoothstep(-0.35, 0.35, NdotL) * 0.72 + 0.28;
 
     // Soft outer Rayleigh scattering crown + polar aurora shimmer on musical highs & bass breath
-    float limbBand = pow(1.0 - NdotV, 2.6) * smoothstep(0.0, 0.42, NdotV);
+    // How far out from the globe's middle this point of the shell shows, in globe radii: the air is brightest
+    // on the globe's edge and fades to nothing at the shell's own, so it ends without a hard rim.
+    float out = 1.075 * sqrt(max(0.0, 1.0 - NdotV * NdotV));
+    float limbBand = out < 1.0 ? smoothstep(0.86, 1.0, out) : pow(max(0.0, (1.075 - out) / 0.075), 1.7);
     float sunset = smoothstep(-0.22, 0.05, NdotL) * (1.0 - smoothstep(0.05, 0.38, NdotL));
     float3 rayleighColor = mix(float3(0.18, 0.72, 1.0), float3(0.52, 0.92, 1.0), limbBand);
     rayleighColor = mix(rayleighColor, float3(1.0, 0.58, 0.34), sunset * 0.32);
@@ -1564,7 +1610,7 @@ public enum EnamelShaders {
     rayleighColor = mix(rayleighColor, float3(0.22, 0.96, 0.76), polarAurora * 0.42);
 
     float audioBreath = 1.0 + atmosphereAudio.x * 0.28 + atmosphereAudio.w * 0.16;
-    float alpha = clamp(limbBand * dayWeight * 0.52 * audioBreath, 0.0, 0.64);
+    float alpha = clamp(limbBand * dayWeight * 0.34 * audioBreath, 0.0, 0.46);
     float3 linRayleigh = pow(max(rayleighColor, float3(0.0)), float3(2.15));
     _output.color = float4(linRayleigh * alpha, alpha);
     """#
@@ -1748,8 +1794,14 @@ public enum EnamelShaders {
         mat.lightingModel = .constant
         mat.diffuse.contents = PlatformColor.black
         mat.isDoubleSided = false
-        mat.shaderModifiers = [.surface: earthSurfaceModifierMSL]
-        mat.setValue(ToothModelLibrary.earthMap(), forKey: "earthMap")
+        if let painted = ToothModelLibrary.paintedEarth() {
+            mat.shaderModifiers = [.surface: paintedEarthSurfaceModifierMSL]
+            mat.setValue(painted.color, forKey: "earthColor")
+            mat.setValue(painted.mask, forKey: "earthMask")
+        } else {
+            mat.shaderModifiers = [.surface: earthSurfaceModifierMSL]
+            mat.setValue(ToothModelLibrary.earthMap(), forKey: "earthMap")
+        }
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(0, 0, 0, 0)), forKey: "earthTimeAndSun")
         return mat
     }
@@ -1773,7 +1825,7 @@ public enum EnamelShaders {
         mat.diffuse.contents = PlatformColor.clear
         mat.blendMode = .add
         mat.writesToDepthBuffer = false
-        mat.isDoubleSided = true
+        mat.isDoubleSided = false // both sides added up into a thick ring
         mat.shaderModifiers = [.fragment: atmosphereFragmentModifierMSL]
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(0, 0, 0, 0)), forKey: "atmosphereAudio")
         return mat

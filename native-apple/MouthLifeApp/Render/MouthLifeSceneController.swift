@@ -538,6 +538,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         cosmicNodes.setCosmicIntroState(visible: mode == .cosmicIntro, beatIndex: cosmicBeatIndex)
+        // Home and the opening stand in a soft night sky; everywhere else keeps the plain dark.
+        let night: CGImage? = mode == .hub || mode == .cosmicIntro ? IntroArt.nightSky : nil
+        scene.background.contents = night ?? RenderBridge.color(hex: 0x04101C) as Any
         if mode == .cosmicIntro {
             cosmicOrbitYaw = 0
             cosmicNodes.rootNode.simdPosition = SIMD3<Float>(
