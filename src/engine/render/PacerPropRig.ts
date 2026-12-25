@@ -202,6 +202,8 @@ export function sweep01(timeSec: number, periodSec: number): number {
   return tri * tri * (3 - 2 * tri);
 }
 
+type LoadState = 'wanted' | 'asked' | 'failed' | 'refused';
+
 /**
  * The guided 3D toothbrush and floss pick shown during Brush-Along, posed directly in true 3D
  * world space on either the lower mandibular arch or the inverted upper maxillary arch so the
@@ -234,7 +236,11 @@ export class PacerPropRig {
   private modelBrush: THREE.Mesh | null = null;
   private modelFloss: THREE.Mesh | null = null;
   private highDetail = true;
-  private loadStarted = false;
+  /**
+   * How far each model is: its files that did not come are asked for once more when a brush starts; one whose shader
+   * cannot run here is not.
+   */
+  private readonly loads = { brush: 'wanted' as LoadState, floss: 'wanted' as LoadState };
   private disposed = false;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
@@ -341,16 +347,18 @@ export class PacerPropRig {
   }
 
   private maybeStartModelLoad(): void {
-    if (this.loadStarted || this.disposed || !this.highDetail) return;
+    if (this.disposed || !this.highDetail || (this.loads.brush !== 'wanted' && this.loads.floss !== 'wanted')) return;
     if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return;
-    this.loadStarted = true;
     const alive = () => !this.disposed;
     const loadOne = async (
+      which: 'brush' | 'floss',
       name: string,
       mlpUrl: string,
       colUrl: string,
       normUrl: string,
     ): Promise<THREE.Mesh | null> => {
+      if (this.loads[which] !== 'wanted') return null;
+      this.loads[which] = 'asked';
       let color: THREE.Texture | null = null;
       let normal: THREE.Texture | null = null;
       let geo: THREE.BufferGeometry | null = null;
@@ -387,7 +395,9 @@ export class PacerPropRig {
         });
         const mesh = new THREE.Mesh(geo, mat);
         mesh.name = `pacer-model-${name}`;
-        if ((this.warm && !(await this.warm(mesh))) || !alive()) {
+        const runs = !this.warm || (await this.warm(mesh));
+        if (!runs) this.loads[which] = 'refused';
+        if (!runs || !alive()) {
           throw new Error('Pacer model unavailable');
         }
         this.geometries.push(geo);
@@ -396,6 +406,7 @@ export class PacerPropRig {
         if (normal) this.textures.push(normal);
         return mesh;
       } catch {
+        if (this.loads[which] === 'asked') this.loads[which] = 'failed';
         mat?.dispose();
         geo?.dispose();
         color?.dispose();
@@ -403,13 +414,13 @@ export class PacerPropRig {
         return null;
       }
     };
-    void loadOne('toothbrush', toothbrushUrl, toothbrushColorUrl, toothbrushNormalUrl).then((tb) => {
+    void loadOne('brush', 'toothbrush', toothbrushUrl, toothbrushColorUrl, toothbrushNormalUrl).then((tb) => {
       if (!tb || this.disposed) return;
       this.modelBrush = tb;
       this.brush.add(tb);
       this.applyModelVisibility();
     });
-    void loadOne('floss_pick', flossPickUrl, flossPickColorUrl, flossPickNormalUrl).then((fp) => {
+    void loadOne('floss', 'floss_pick', flossPickUrl, flossPickColorUrl, flossPickNormalUrl).then((fp) => {
       if (!fp || this.disposed) return;
       this.modelFloss = fp;
       this.floss.add(fp);
@@ -434,6 +445,9 @@ export class PacerPropRig {
       this.hasContact = false;
       this.activeCrownIndex = null;
       return;
+    }
+    if (!this.group.visible) {
+      for (const which of ['brush', 'floss'] as const) if (this.loads[which] === 'failed') this.loads[which] = 'wanted';
     }
     this.group.visible = true;
 
