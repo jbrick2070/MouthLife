@@ -24,9 +24,9 @@ export const FINALE_EARTH = {
   reach: 58,
 } as const;
 
-/** The cap, with the picture laid on it from above. `lift`: the shell of air round it. */
-export function finaleEarthGeometry(lift = 0): THREE.BufferGeometry {
-  const { radius, center, capDeg, picture } = FINALE_EARTH;
+/** The cap, with the picture laid on it from above. `lift`: the shell of air round it. `center`: the stage's own. */
+export function finaleEarthGeometry(lift = 0, center: readonly [number, number, number] = FINALE_EARTH.center): THREE.BufferGeometry {
+  const { radius, capDeg, picture } = FINALE_EARTH;
   const rings = 30;
   const turns = 72;
   const r = radius + lift;
