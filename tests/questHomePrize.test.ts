@@ -9,9 +9,44 @@ import { sparkleLit } from '../src/quest/places/homeLayout';
 import { buildPrizeGlow, buildPrizeStars, buildPrizeTooth, createHomePrize, pearlMatcapPixels, PRIZE, prizeStarAt } from '../src/quest/places/prizeTooth';
 import { decodeProp } from '../src/quest/stage/propAssets';
 
-const fromFile = () => {
+const shipped = () => {
   const b = readFileSync(new URL('../src/quest/assets/vr/vr_home_tooth.mlp', import.meta.url));
-  return buildPrizeTooth(decodeProp(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer));
+  return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+};
+const fromFile = () => buildPrizeTooth(decodeProp(shipped()));
+/** The crown's cusps, highest first: high points that stand at least 3 % of the tooth above the pass to a higher one. */
+const cuspsOf = (g: THREE.BufferGeometry): THREE.Vector3[] => {
+  const p = g.getAttribute('position');
+  const spots: THREE.Vector3[] = [];
+  const ids = new Map<string, number>();
+  const spotOf = Array.from({ length: p.count }, (_, i) => {
+    const key = [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round((v / PRIZE.toothM) * 1e4)).join();
+    if (!ids.has(key)) ids.set(key, spots.push(new THREE.Vector3().fromBufferAttribute(p, i)) - 1);
+    return ids.get(key)!;
+  });
+  const near = spots.map(() => new Set<number>());
+  const index = g.getIndex()!;
+  for (let i = 0; i < index.count; i++) {
+    const a = spotOf[index.getX(i)];
+    const b = spotOf[index.getX(i % 3 === 2 ? i - 2 : i + 1)];
+    near[a].add(b).delete(a);
+    near[b].add(a).delete(b);
+  }
+  // Let the water down from the top: an island ends where it joins a higher one.
+  const top = new Map<number, number>();
+  const topOf = (v: number): number => (top.get(v) === v ? v : topOf(top.get(v)!));
+  const higher = (a: number, b: number) => spots[b].y - spots[a].y;
+  const cusps: number[] = [];
+  for (const v of spots.map((_, i) => i).sort(higher)) {
+    const [first, ...joined] = [...new Set([...near[v]].filter((w) => top.has(w)).map(topOf))].sort(higher);
+    top.set(v, first ?? v);
+    for (const t of joined) {
+      if (spots[t].y - spots[v].y > 0.03 * PRIZE.toothM) cusps.push(t);
+      top.set(t, first);
+    }
+    if (first === undefined && top.size === 1) cusps.push(v);
+  }
+  return cusps.sort(higher).map((v) => spots[v]);
 };
 const NONE: MolarFinish[] = ['empty', 'empty', 'empty', 'empty', 'empty'];
 const TWO: MolarFinish[] = ['pristine', 'clean', 'empty', 'empty', 'empty'];
@@ -39,17 +74,33 @@ describe('the prize tooth', () => {
     expect(width(at(0.6, 0.8))).toBeGreaterThan(width(at(0, 0.2)));
   });
 
-  it('is shaded in its cleft, and nowhere pure white', () => {
+  it('has the five cusps of a lower first molar, one for each city', () => {
+    const cusps = cuspsOf(fromFile());
+    expect(cusps).toHaveLength(5);
+    // Two tall ones on the tongue's side, three on the cheek's, which faces the player; the last and lowest is the small one at the back.
+    expect(cusps.map((c) => Math.sign(c.z))).toEqual([-1, -1, 1, 1, 1]);
+    const [, , ...cheek] = cusps;
+    expect(cheek[2].x).toBe(Math.max(...cusps.map((c) => c.x)));
+    const xs = cheek.map((c) => c.x).sort((a, b) => a - b);
+    expect(Math.min(xs[1] - xs[0], xs[2] - xs[1])).toBeGreaterThan(0.15 * PRIZE.toothM);
+  });
+
+  it('is shaded in its grooves, softly between its roots, and nowhere pure white', () => {
     const g = fromFile();
     const p = g.getAttribute('position');
     const c = g.getAttribute('color');
-    const brightest = { crown: 0, cleft: Infinity };
+    const crown = { lightest: 0, darkest: Infinity };
+    let arch = Infinity;
     for (let i = 0; i < p.count; i++) {
       const y = p.getY(i) / PRIZE.toothM;
-      if (y > 0.65) brightest.crown = Math.max(brightest.crown, luma(c, i));
-      if (y > 0.25 && y < 0.5 && Math.abs(p.getX(i)) < 0.05 * PRIZE.toothM) brightest.cleft = Math.min(brightest.cleft, luma(c, i));
+      if (y > 0.65) {
+        crown.lightest = Math.max(crown.lightest, luma(c, i));
+        crown.darkest = Math.min(crown.darkest, luma(c, i));
+      }
+      if (y > 0.25 && y < 0.5 && Math.abs(p.getX(i)) < 0.05 * PRIZE.toothM) arch = Math.min(arch, luma(c, i));
     }
-    expect(brightest.cleft).toBeLessThan(brightest.crown * 0.6);
+    expect(crown.darkest).toBeLessThan(crown.lightest * 0.6);
+    expect(arch).toBeLessThan(crown.lightest * 0.85);
     const px = pearlMatcapPixels(64);
     for (let k = 0; k < px.length; k += 4) {
       const linear = Math.max(...[0, 1, 2].map((j) => new THREE.Color().setRGB(px[k + j] / 255, 0, 0, THREE.SRGBColorSpace).r)) + px[k + 3] / 255;

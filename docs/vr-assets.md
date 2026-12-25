@@ -262,11 +262,13 @@ Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/asse
 
 ### Home's prize tooth (`src/quest/assets/vr/`, 2026-12-25)
 
-`tooth_hero` from the table above, packed by `scripts/quest/packHomeTooth.mjs`: its shape as it is, its plain white picture left out, and colour and soft shade worked out per vertex.
+A lower first molar as a dentist knows it, with five cusps, one for each city: three rounded ones on the cheek's side, the last of them small and at the back, two taller pointed ones on the tongue's side, grooves in a Y between them, and two roots that part under the neck and lean back. It replaced `tooth_hero` here, which has four cusps and stays in the ending flights.
+
+Generated with Meshy 7.5 (several pictures to 3D, 30 credits) from one sheet of four views, cheek, tongue, front and top, that Codex's image tool painted over a grey guide shape made here from numbers. A first try from a single picture (task `01a2ae6f-0884-7449-be70-66cbb3b40ffd`, 30 credits) came out flat and is not used. `scripts/quest/prize_tooth.py` (Blender) widens the raw model (raw GLB SHA-256 `c7f5e121242119274da9a545927d1055258cce83a3e13b825971925762fd80d4`; kept with the Mac's Meshy work files, not yet archived on iDream) from cheek to tongue, sets the fifth cusp on the cheek's side, rounds out the grooves and cuts it down with its own smooth normals to `assets-src/vr/models/tooth_prize.glb` (SHA-256 `e47f0d6fc2821f34d7cb0ab0e7eff1f41a382ce5465957c6bd3cca22b715c6b3`), which carries no picture. `scripts/quest/packHomeTooth.mjs` works out colour and soft shade per vertex and packs it.
 
 | File | Meshy task | Tris | Bytes | SHA-256 |
 |---|---|---|---|---|
-| `vr_home_tooth.mlp` | `01a2836a-b992-732e-8876-03e4d5a9e888` | 2,500 | 30,072 | `2e782c1add58687ca16c97a5d87d827aaeec23d35e183aeb4c9737e2ed78fd86` |
+| `vr_home_tooth.mlp` | `01a2ae74-c6fb-7670-b0dc-65d58f45c865` | 2,500 | 30,072 | `0949fbbb00a6b8747d8357749edd2a71c10c915d3cc487dbfe0491c77389952d` |
 
 ### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
 
