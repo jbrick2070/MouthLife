@@ -2826,7 +2826,12 @@ async function cabSealChecks(page, label) {
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
   await page.waitForTimeout(2500);
-  const dash1 = (await cabState(page)).dash;
+  let dash1 = (await cabState(page)).dash;
+  // The seal's own line stays on the dash for 2.8 s of the visuals' clock; then the next goal comes.
+  for (let i = 0; i < 24 && dash1.goal.startsWith('★'); i++) {
+    await page.waitForTimeout(250);
+    dash1 = (await cabState(page)).dash;
+  }
   // The seal's stars fly into the segment first (at most 0.9 s of the visuals' clock, held at the seal); the lamps answer as they land.
   const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
   check(`${label}: the zone's segment waits for the seal's stars, then turns gold`, !dashAtSeal.segments[0].sealed && dash1.segments[0].sealed, `sealed on the dash: at the seal ${dashAtSeal.segments[0].sealed}, 2.5 s on ${dash1.segments[0].sealed}`);
