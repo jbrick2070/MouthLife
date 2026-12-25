@@ -64,6 +64,21 @@ public struct CompanionHubView: View {
 
     /// Where the Earth's sky begins, in shares of the screen's height: under the top row and the hint. Nil on a Duo's page.
     public let onSkyTop: (Double?) -> Void
+    /// Where the panel's left edge stands when it is beside the mouth, as a share of the screen's width; nil when it is not.
+    public let onDeckBeside: (Double?) -> Void
+    #if os(iOS)
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    #endif
+    @State private var sideDeckFrame: CGRect = .zero
+
+    /// A phone held sideways: the panel stands in the right half. Under the mouth it would cover it.
+    private var deckBeside: Bool {
+        #if os(iOS)
+        return split == nil && verticalSizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     @State private var showHint = true
     @State private var topRowFrame = CGRect.zero
@@ -101,9 +116,11 @@ public struct CompanionHubView: View {
         storeUpdateVersion: String? = nil,
         onOpenStoreUpdate: @escaping () -> Void = {},
         onDismissStoreUpdate: @escaping () -> Void = {},
-        onSkyTop: @escaping (Double?) -> Void = { _ in }
+        onSkyTop: @escaping (Double?) -> Void = { _ in },
+        onDeckBeside: @escaping (Double?) -> Void = { _ in }
     ) {
         self.onSkyTop = onSkyTop
+        self.onDeckBeside = onDeckBeside
         self.split = split
         self.brushResult = brushResult
         self.brushResultSerial = brushResultSerial
@@ -149,7 +166,11 @@ public struct CompanionHubView: View {
                 VStack(spacing: 8) {
                     topRow(isBasking: isBasking)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { topRowFrame = $0 }
-                    hubBelowTopRow(comp: comp, isBasking: isBasking, needsPulpRescue: needsPulpRescue)
+                    if deckBeside {
+                        besideLayout(comp: comp, needsPulpRescue: needsPulpRescue)
+                    } else {
+                        hubBelowTopRow(comp: comp, isBasking: isBasking, needsPulpRescue: needsPulpRescue)
+                    }
                 }
             }
         }
@@ -159,6 +180,9 @@ public struct CompanionHubView: View {
                 Color.clear
                     .onChange(of: SkyEdges(screen: geo.frame(in: .global), topRow: topRowFrame, onDuo: split != nil), initial: true) { _, now in
                         reportSkyTop(now)
+                    }
+                    .onChange(of: [geo.frame(in: .global), deckBeside ? sideDeckFrame : .zero], initial: true) { _, now in
+                        onDeckBeside(now[0].width > 1 && now[1].width > 1 ? (now[1].minX - now[0].minX) / now[0].width : nil)
                     }
             }
             .ignoresSafeArea()
@@ -225,6 +249,34 @@ public struct CompanionHubView: View {
                 .padding(.top, 6)
                 .frame(maxWidth: .infinity)
 
+        }
+    }
+
+    /// Sideways: the mouth has the left half, with the tapped crown's card over it; the panel has the right.
+    private func besideLayout(comp: CompanionState, needsPulpRescue: Bool) -> some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 8) {
+                callout(crownHere: true)
+                Spacer(minLength: 0)
+                brushResultLayer
+                    .padding(.bottom, 8)
+            }
+            .frame(maxWidth: .infinity)
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 8) {
+                    Spacer(minLength: 0)
+                    tutorialRow
+                    thumbDeck(comp: comp, needsPulpRescue: needsPulpRescue)
+                }
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 8) {
+                        tutorialRow
+                        thumbDeck(comp: comp, needsPulpRescue: needsPulpRescue)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sideDeckFrame = $0 }
         }
     }
 
@@ -532,7 +584,7 @@ public struct CompanionHubView: View {
                             onSelectSanctuary()
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: isSanctuaryActive ? "waveform" : "moon.stars.fill")
+                                Image(systemName: isSanctuaryActive ? "waveform" : "moon.fill")
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(isSanctuaryActive ? MLTheme.deepOcean : MLTheme.mintClean)
                                 Text(L10n.t("Sanctuary"))

@@ -12,6 +12,8 @@ import vrCabLeverUrl from '../assets/vr/vr_cab_lever.mlp?url';
 import vrCabLeverTexUrl from '../assets/vr/vr_cab_lever.webp?url';
 import vrCabBoomUrl from '../assets/vr/vr_cab_boom.mlp?url';
 import vrCabBoomTexUrl from '../assets/vr/vr_cab_boom.webp?url';
+import vrCabBrushHeadUrl from '../assets/vr/vr_cab_brush_head.mlp?url';
+import vrCabBrushHeadTexUrl from '../assets/vr/vr_cab_brush_head.webp?url';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 
 export interface VrCabModelSet {
@@ -23,6 +25,9 @@ export interface VrCabModelSet {
   readonly stickTexture: THREE.Texture | null;
   readonly leverTexture: THREE.Texture | null;
   readonly boomTexture?: THREE.Texture | null;
+  /** The toothbrush head at the end of the boom (brushHead.ts). */
+  readonly brushHead?: PropMesh | null;
+  readonly brushHeadTexture?: THREE.Texture | null;
 }
 
 /**
@@ -154,7 +159,7 @@ export function buildMeshyBoomGeometry(mesh: PropMesh): THREE.BufferGeometry {
   return g;
 }
 
-async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Texture | null> {
+export async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Texture | null> {
   if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return null;
   try {
     const res = await fetch(url);
@@ -181,7 +186,7 @@ async function fetchTexture(url: string, anisotropy: number): Promise<THREE.Text
   }
 }
 
-async function fetchMlp(url: string, name: string): Promise<PropMesh | null> {
+export async function fetchMlp(url: string, name: string): Promise<PropMesh | null> {
   if (typeof fetch !== 'function') return null;
   try {
     const res = await fetch(url);
@@ -221,6 +226,9 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
       fetchTexture(vrCabStickTexUrl, anisotropy),
       fetchTexture(vrCabLeverTexUrl, anisotropy),
       fetchTexture(vrCabBoomTexUrl, anisotropy),
+      // At the end: the late branch below frees the textures by their place in this list.
+      fetchMlp(vrCabBrushHeadUrl, 'vr_cab_brush_head'),
+      fetchTexture(vrCabBrushHeadTexUrl, anisotropy),
     ]);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const timeout = new Promise<null>((resolve) => {
@@ -235,15 +243,17 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
         late[5]?.dispose();
         late[6]?.dispose();
         late[7]?.dispose();
+        late[9]?.dispose();
       });
       console.warn('[quest] the cab models did not load in time; drawing the built-in cab');
       loaded = null;
       settled = true;
       return null;
     }
-    const [glove, stick, lever, boom, gloveTexture, stickTexture, leverTexture, boomTexture] = res;
+    const [glove, stick, lever, boom, gloveTexture, stickTexture, leverTexture, boomTexture, brushHead, brushHeadTexture] = res;
     if (glove && stick && lever) {
       if (!boom && boomTexture) boomTexture.dispose();
+      if (!brushHead && brushHeadTexture) brushHeadTexture.dispose();
       loaded = {
         glove,
         stick,
@@ -253,12 +263,15 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
         stickTexture,
         leverTexture,
         boomTexture: boom ? boomTexture : null,
+        brushHead: brushHead ?? null,
+        brushHeadTexture: brushHead ? brushHeadTexture : null,
       };
     } else {
       gloveTexture?.dispose();
       stickTexture?.dispose();
       leverTexture?.dispose();
       boomTexture?.dispose();
+      brushHeadTexture?.dispose();
       console.warn('[quest] a cab model could not be read; drawing the built-in cab');
       loaded = null;
     }

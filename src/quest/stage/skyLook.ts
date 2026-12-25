@@ -68,6 +68,26 @@ export function skyTimeFor(hostId: string | undefined): CitySkyTime | undefined 
   return hostId ? CITY_SKY_TIME[hostId] : undefined;
 }
 
+/** What a city's painted sky lends to what stands under it (sRGB hex). */
+export interface CitySkyLight {
+  /** Along its lowest three degrees to the north, right behind the towers' feet. */
+  readonly horizon: number;
+  /** Thirty degrees up, all the way round: what a wet tooth mirrors. */
+  readonly up: number;
+}
+
+/**
+ * Measured from the shipped pictures (scripts/quest/sky/measureSky.mjs prints these lines: run it after a new bake).
+ * The plain gradient keeps its own colours above, for the moment before a sky has loaded.
+ */
+export const CITY_SKY_LIGHT: Readonly<Record<string, CitySkyLight>> = {
+  toronto: { horizon: 0x578098, up: 0x3b5171 },
+  new_orleans: { horizon: 0xa26478, up: 0x61446e },
+  tokyo: { horizon: 0xb454a2, up: 0x4e2b79 },
+  accra: { horizon: 0xe5844b, up: 0x945962 },
+  orbit_aurora: { horizon: 0x131a28, up: 0x203545 },
+};
+
 /**
  * The horizon's glow for a city (sRGB hex): the cartridge's own sky horizon colour, its hue kept, lifted
  * to at least HORIZON_GLOW.minLightness (plus the lift), and leaned a little toward a warm light, so the

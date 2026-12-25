@@ -1,3 +1,4 @@
+import simd
 import XCTest
 @testable import MouthLifeCore
 
@@ -498,7 +499,7 @@ final class BrushCameraTests: XCTestCase {
 
     func testHomeFraming() {
         let portrait = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true)
-        assertVec(portrait.pos, SIMD3(32, 13.5723, 50.0106))
+        assertVec(portrait.pos, SIMD3(32, 16.6842, 58.8079))
         assertVec(portrait.look, SIMD3(32, 3.2, 14.6))
         let landscape = BrushCamera.hubCamera(yaw: 0, pitch: 0.34, portrait: false)
         assertVec(landscape.pos, SIMD3(32, 8.7367, 36.3406))
@@ -589,11 +590,27 @@ final class BrushCameraTests: XCTestCase {
         XCTAssertEqual(BrushCamera.arrivalBand(width: 1, height: 0.7, aspect: 0.46), 0.7)
     }
 
+    /// Home upright: the camera stands where the arch's widest places are just inside the sides, whatever the screen.
+    func testHomesArchFillsTheWidthUpright() {
+        for aspect in [360.0 / 640, 390.0 / 844, 412.0 / 892, 768.0 / 1024] {
+            let pose = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true, aspect: aspect)
+            let sight = pose.look - pose.pos
+            let f = sight / (sight.x * sight.x + sight.y * sight.y + sight.z * sight.z).squareRoot()
+            let tanAcross = tan(BrushCamera.fovDeg(aspect: aspect) * .pi / 360) * aspect
+            // across the picture, 1 at its side edge (the rest camera has no turn, so right is x)
+            let widest = BrushCamera.hubArchOutline.map { p -> Double in
+                let to = SIMD3(0, p.y, p.z) - SIMD3(0, pose.pos.y, pose.pos.z)
+                return p.x / ((to.y * f.y + to.z * f.z) * tanAcross)
+            }.max() ?? 0
+            XCTAssertEqual(widest, 1 - 2 * BrushCamera.hubSideAir, accuracy: 0.001, "aspect \(aspect)")
+        }
+    }
+
     /// Home upright: the Earth and its ring stand whole in the middle of the free sky and fill it, whatever the screen
     /// and however high a panel reaches.
     func testHomesEarthFillsTheFreeSky() throws {
-        let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true)
         for aspect in [0.46, 0.56, 0.75] {
+            let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true, aspect: aspect)
             let fov = BrushCamera.fovDeg(aspect: aspect)
             for (top, bottom) in [(0.14, 0.54), (0.14, 0.47), (0.08, 0.6)] {
                 let fit = try XCTUnwrap(BrushCamera.homeEarthFit(top: top, bottom: bottom, aspect: aspect, verticalFovDeg: fov))
@@ -663,5 +680,20 @@ final class BrushCameraTests: XCTestCase {
         assertVec(BrushCamera.reportCamera(stageWidth: 64, stageDepth: 32, clockSec: 99, reducedMotion: true).pos, still)
         // the web's own fit backs off keeping the angle
         assertVec(BrushCamera.reportCamera(stageWidth: 64, stageDepth: 32, clockSec: 0, reducedMotion: false, dolly: 2).pos, SIMD3(32, 47.5, 60))
+    }
+}
+
+final class HomeBesideDeckTests: XCTestCase {
+    func testTheMouthStandsInTheMiddleOfWhatThePanelLeaves() {
+        let aspect = 2.17, fov = BrushCamera.fovDeg(aspect: aspect), deckLeft = 0.52
+        let pose = BrushCamera.hubCamera(yaw: 0, pitch: BrushCamera.hubRestPitch, portrait: false, dolly: BrushCamera.homeBesideDolly)
+        let turn = -BrushCamera.homeBesideTurn(deckLeft: deckLeft, aspect: aspect, verticalFovDeg: fov)
+        let to = pose.look - pose.pos
+        let ahead = SIMD3<Double>(to.x * cos(turn) + to.z * sin(turn), to.y, to.z * cos(turn) - to.x * sin(turn))
+        // where the point the camera looked at before now shows, from 0 at the left edge to 1 at the right
+        let depth = simd_dot(to, simd_normalize(ahead))
+        let right = simd_normalize(simd_cross(ahead, SIMD3<Double>(0, 1, 0)))
+        let x = 0.5 + simd_dot(to, right) / (depth * 2 * tan(fov * .pi / 360) * aspect)
+        XCTAssertEqual(x, deckLeft / 2, accuracy: 0.03)
     }
 }

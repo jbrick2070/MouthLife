@@ -335,6 +335,11 @@ export class PacerPropRig {
     if (this.modelFloss) this.modelFloss.visible = showFlossModel;
   }
 
+  /** Fetches the brush and the pick ahead of time, so a brush starts with them in the picture. */
+  preload(): void {
+    this.maybeStartModelLoad();
+  }
+
   private maybeStartModelLoad(): void {
     if (this.loadStarted || this.disposed || !this.highDetail) return;
     if (typeof fetch !== 'function' || typeof createImageBitmap !== 'function') return;

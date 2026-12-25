@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 /**
  * The camera's numbers (`brushCamera.ts`). Twin: `native-apple/Tests/MouthLifeCoreTests/BrushCameraTests.swift`
  * runs the same cases on the app's `BrushCamera.swift`, so both editions put the camera in the same
@@ -27,6 +29,7 @@ import {
   followRate,
   fovDeg,
   HUB_CENTER,
+  HUB_SIDE_AIR,
   HUB_REST_PITCH,
   HUB_REST_YAW,
   hubCamera,
@@ -567,7 +570,7 @@ describe('the picture and the rig', () => {
 describe('the other screens', () => {
   it('frames Home', () => {
     const portrait = hubCamera(HUB_REST_YAW, HUB_REST_PITCH, true);
-    closeVec(portrait.pos, v(32, 13.5723, 50.0106));
+    closeVec(portrait.pos, v(32, 16.6842, 58.8079));
     closeVec(portrait.look, v(32, 3.2, 14.6));
     const landscape = hubCamera(0, 0.34, false);
     closeVec(landscape.pos, v(32, 8.7367, 36.3406));
@@ -576,6 +579,28 @@ describe('the other screens', () => {
     closeVec(hubCamera(0, 0.34, false, 1, 1).pos, orbitPosition(HUB_CENTER, 0.085, 0.292, 22));
     // the web's own fit backs off along the same line
     closeVec(hubCamera(0, 0.34, false, 0, 0, 1.5).pos, orbitPosition(HUB_CENTER, 0, 0.34, 33));
+  });
+
+  it('shows the whole arch on an upright screen, with a little air at each side', () => {
+    const arch = buildCompanionArchGroup(new EnamelBiophysicsMaterial().material);
+    arch.group.updateMatrixWorld(true);
+    const points: THREE.Vector3[] = [];
+    arch.group.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const at = o.geometry.getAttribute('position');
+      for (let i = 0; i < at.count; i++) points.push(new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld));
+    });
+    // phones of 360x640, 390x844 and 412x892, a tablet and a narrow window
+    for (const aspect of [360 / 640, 390 / 844, 412 / 892, 768 / 1024, 700 / 900]) {
+      const pose = hubCamera(HUB_REST_YAW, HUB_REST_PITCH, true, 0, 0, 1, aspect);
+      const camera = new THREE.PerspectiveCamera(fovDeg(aspect), aspect, 0.1, 500);
+      camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
+      camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
+      camera.updateMatrixWorld(true);
+      const widest = Math.max(...points.map((p) => Math.abs(p.clone().project(camera).x)));
+      expect(widest, `aspect ${aspect.toFixed(3)}`).toBeLessThanOrEqual(1 - 2 * HUB_SIDE_AIR + 1e-4);
+      expect(widest, `aspect ${aspect.toFixed(3)}`).toBeGreaterThan(1 - 2 * HUB_SIDE_AIR - 0.015);
+    }
   });
 
   it('frames each arrival beat', () => {

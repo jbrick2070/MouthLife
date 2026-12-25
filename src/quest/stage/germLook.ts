@@ -1,7 +1,7 @@
 // G4: Meshy 3D germs, sugar crystals, and restored colonies for Quest VR (docs/vr-patches/NOTE-models.md §3).
 // One shared WebGL shader program (`quest-entity-model`) renders all four instanced meshes:
 //   - `quest-germ-near`  (up to 2 nearest germs inside 5 m / 6 m hysteresis, 4,000-tri full copy)
-//   - `quest-germ-light` (remaining germs, 900-tri light copy, 512 maps)
+//   - `quest-germ-light` (remaining germs and the bodies of popped ones (germPop.ts), 900-tri light copy, 512 maps)
 //   - `quest-sugar-light` (sugar crystal clusters, 600-tri light copy, 512 maps)
 //   - `quest-colony-light` (restored colony flowers, 500-tri light copy, 512 maps)
 // Keeps `EntityBatchRenderer.ts` and `propAssets.ts` untouched; hides `mutansInst`, `sucroseInst`,
@@ -25,6 +25,7 @@ import type { WorldSession } from '../../engine/sim/WorldSession';
 import { TUNING } from '../tuning';
 import { helperWakeBurst } from './bursts';
 import { CAB_NEAR_FADE_M } from './closeUp';
+import { GERM_POP_CAP, germPopShape, GermPops, type GermPopShape } from './germPop';
 import { decodeProp, type PropMesh } from './propAssets';
 
 export const GERM_NEAR_CAP = 2;
@@ -70,7 +71,7 @@ function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number): TH
   return t;
 }
 
-async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
+export async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
   if (typeof createImageBitmap !== 'function') return null;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
@@ -78,7 +79,7 @@ async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Pr
   return makeTexture(bmp, srgb, maxAnisotropy);
 }
 
-async function fetchMlp(url: string): Promise<PropMesh> {
+export async function fetchMlp(url: string): Promise<PropMesh> {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   return decodeProp(await res.arrayBuffer());
@@ -312,6 +313,27 @@ export function helperWakeScale(ageSec: number, reducedMotion: boolean): number 
   return 1.0 + 0.35 * Math.sin(Math.PI * t) * (1.0 - t);
 }
 
+/** How far (units) a thing has sunk into the street when nothing of it is left. */
+export const NEAR_SINK = 0.24;
+
+/** How far a crystal reaches from its middle, and a colony at full size (units): each starts to go as its near side comes to `CAB_NEAR_FADE_M.full`. */
+const SUGAR_REACH = 0.56;
+const COLONY_REACH = 1.05;
+
+/**
+ * How much is left of a thing on the street as the cab comes up to it: all of it when its middle is `wholeM`
+ * metres from the eye, nothing at `goneM`. It shrinks and sinks into the street, so it never reaches into the
+ * cab, and it stays solid all the way (thinned out, it showed as a pattern of dots).
+ */
+export function nearLeft(distM: number, goneM: number, wholeM: number): number {
+  const t = Math.max(0, Math.min(1, (distM - goneM) / Math.max(0.01, wholeM - goneM)));
+  const s = t * t * (3 - 2 * t);
+  // Most of it goes at first, so little is left by the time it is under the brush.
+  return s * s;
+}
+/** Its width meanwhile, as a share: it ducks more than it narrows. */
+export const nearWidth = (left: number): number => 0.4 + 0.6 * left;
+
 // ---------------------------------------------------------------- single-program shader
 
 const ENTITY_VERT = /* glsl */ `
@@ -320,13 +342,10 @@ const ENTITY_VERT = /* glsl */ `
   varying vec3 vNormal;
   varying vec2 vUv;
   varying vec3 vTint;
-  varying vec3 vCenter;
   varying vec4 vExtra;
   void main() {
-    vec4 centerW = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
     vec4 p = modelMatrix * instanceMatrix * vec4(position, 1.0);
     vWorld = p.xyz;
-    vCenter = centerW.xyz;
     vNormal = normalize(mat3(modelMatrix) * (mat3(instanceMatrix) * normal));
     vUv = uv;
     vTint = instanceColor;
@@ -341,19 +360,11 @@ const ENTITY_FRAG = /* glsl */ `
   uniform sampler2D uNormal;
   uniform vec3 uSunColor;
   uniform float uRimStrength;
-  uniform vec4 uQuestNear;   // xy = camera xz, z = metresPerUnit, w = enabled (1 cab, 0 table)
-  uniform vec4 uNearFade;    // xy = germ (goneM, wholeM), zw = prop (goneM, wholeM)
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying vec2 vUv;
   varying vec3 vTint;
-  varying vec3 vCenter;
-  varying vec4 vExtra;       // x = blink, y = stunMix, z = rimScale, w = wholeFadeFlag
-
-  float questDither() {
-    vec2 fc = floor(gl_FragCoord.xy);
-    return fract(52.9829189 * fract(dot(fc, vec2(0.06711056, 0.00583715))));
-  }
+  varying vec4 vExtra;       // x = blink, y = stunMix, z = rimScale, w = how thin a popping germ's jelly is
 
   vec3 detailedNormal(vec3 n) {
     vec3 d = texture2D(uNormal, vUv).xyz * 2.0 - 1.0;
@@ -372,16 +383,6 @@ const ENTITY_FRAG = /* glsl */ `
   }
 
   void main() {
-    if (uQuestNear.w > 0.5) {
-      vec2 refXZ = vExtra.w > 0.5 ? vCenter.xz : vWorld.xz;
-      float distM = length(refXZ - cameraPosition.xz) * uQuestNear.z;
-      float goneM = vExtra.w > 0.5 ? uNearFade.x : uNearFade.z;
-      float wholeM = vExtra.w > 0.5 ? uNearFade.y : uNearFade.w;
-      float fade = clamp((distM - goneM) / max(0.01, wholeM - goneM), 0.0, 1.0);
-      fade = fade * fade * (3.0 - 2.0 * fade);
-      if (fade <= questDither()) discard;
-    }
-
     vec3 flatN = normalize(vNormal);
     vec3 N = detailedNormal(flatN);
     vec3 V = normalize(cameraPosition - vWorld);
@@ -403,6 +404,8 @@ const ENTITY_FRAG = /* glsl */ `
 
     vec3 lit = albedo * (0.34 + 0.72 * nl * uSunColor + 0.22 * bl * vec3(0.35, 0.82, 0.96));
     lit += uSunColor * spec + mix(vec3(0.45, 0.90, 1.0), uSunColor, 0.3) * rim;
+    // Stretched thin, jelly glows with the light behind it, in its own colour.
+    lit += albedo * vExtra.w * 0.4;
     gl_FragColor = vec4(min(lit, vec3(1.0)), 1.0);
     #include <colorspace_fragment>
   }
@@ -418,7 +421,7 @@ function buildGeometryFromProp(mesh: PropMesh): THREE.BufferGeometry {
   return g;
 }
 
-function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<THREE.Color>, rimUniform: THREE.IUniform<number>, nearUniform: THREE.IUniform<THREE.Vector4>, fadeUniform: THREE.IUniform<THREE.Vector4>): THREE.ShaderMaterial {
+export function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<THREE.Color>, rimUniform: THREE.IUniform<number>): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     name: ENTITY_MODEL_PROGRAM_KEY,
     vertexShader: ENTITY_VERT,
@@ -430,15 +433,13 @@ function makeEntityMaterial(pair: VrEntityAssetPair, sunUniform: THREE.IUniform<
       uNormal: { value: pair.normal },
       uSunColor: sunUniform,
       uRimStrength: rimUniform,
-      uQuestNear: nearUniform,
-      uNearFade: fadeUniform,
     },
   });
   m.customProgramCacheKey = () => ENTITY_MODEL_PROGRAM_KEY;
   return m;
 }
 
-function makeInst(
+export function makeInst(
   name: string,
   pair: VrEntityAssetPair,
   cap: number,
@@ -463,6 +464,8 @@ function makeInst(
 
 interface EntityVisibilityInternals {
   mutansInst: THREE.InstancedMesh;
+  /** The flat game's ring that spreads under a germ. */
+  mutansAuraInst: THREE.InstancedMesh;
   sucroseInst: THREE.InstancedMesh;
   siteInst: THREE.InstancedMesh;
 }
@@ -494,8 +497,8 @@ export class QuestEntityModels {
   private readonly materials: THREE.ShaderMaterial[];
   private readonly sunUniform: THREE.IUniform<THREE.Color>;
   private readonly rimUniform: THREE.IUniform<number>;
-  private readonly nearUniform: THREE.IUniform<THREE.Vector4>;
-  private readonly fadeUniform: THREE.IUniform<THREE.Vector4>;
+  /** Germs popped just now, whose bodies burst before they are gone. */
+  readonly pops = new GermPops();
 
   // Pooled state (zero per-frame allocations).
   private readonly tracks: GermTrack[] = Array.from({ length: GERM_LIGHT_CAP }, () => ({ x: 0, z: 0, yawRad: 0, rollRad: 0, initialized: false }));
@@ -505,6 +508,9 @@ export class QuestEntityModels {
   private readonly nextNear = new Uint8Array(GERM_LIGHT_CAP);
   private readonly wakeStartSec = new Float64Array(COLONY_CAP).fill(-100);
   private readonly motionOut: GermMotionOut = { yawRad: 0, rollRad: 0, leanRad: 0, squashY: 1, stunMix: 0 };
+  private readonly popShape: GermPopShape = { wide: 1, high: 1, deep: 1, thin: 0 };
+  /** The last drawn frame's eye, scale and Reduce Motion, for a germ popped between two frames. */
+  private readonly last = { x: 0, z: 0, metresPerUnit: 1, still: false };
 
   private readonly mTrans = new THREE.Matrix4();
   private readonly mYaw = new THREE.Matrix4();
@@ -527,25 +533,17 @@ export class QuestEntityModels {
     this.group.name = 'quest-entity-models';
     this.sunUniform = { value: new THREE.Color(sunHex) };
     this.rimUniform = { value: TUNING.germRimStrength.value };
-    this.nearUniform = { value: new THREE.Vector4(0, 0, 1, 0) };
-    this.fadeUniform = {
-      value: new THREE.Vector4(
-        TUNING.germNearFadeGoneM.value,
-        TUNING.germNearFadeWholeM.value,
-        CAB_NEAR_FADE_M.hidden,
-        CAB_NEAR_FADE_M.full,
-      ),
-    };
     this.sugarBase.setHex(sugarHex).lerp(new THREE.Color(0xffffff), 0.55);
 
-    const mNear = makeEntityMaterial(set.germNear, this.sunUniform, this.rimUniform, this.nearUniform, this.fadeUniform);
-    const mLight = makeEntityMaterial(set.germLight, this.sunUniform, this.rimUniform, this.nearUniform, this.fadeUniform);
-    const mSugar = makeEntityMaterial(set.sugarLight, this.sunUniform, this.rimUniform, this.nearUniform, this.fadeUniform);
-    const mCol = makeEntityMaterial(set.colonyLight, this.sunUniform, this.rimUniform, this.nearUniform, this.fadeUniform);
+    const mNear = makeEntityMaterial(set.germNear, this.sunUniform, this.rimUniform);
+    const mLight = makeEntityMaterial(set.germLight, this.sunUniform, this.rimUniform);
+    const mSugar = makeEntityMaterial(set.sugarLight, this.sunUniform, this.rimUniform);
+    const mCol = makeEntityMaterial(set.colonyLight, this.sunUniform, this.rimUniform);
     this.materials = [mNear, mLight, mSugar, mCol];
 
     const gn = makeInst('quest-germ-near', set.germNear, GERM_NEAR_CAP, mNear);
-    const gl = makeInst('quest-germ-light', set.germLight, GERM_LIGHT_CAP, mLight);
+    // The light germs, and the bodies of those that are popping.
+    const gl = makeInst('quest-germ-light', set.germLight, GERM_LIGHT_CAP + GERM_POP_CAP, mLight);
     const sg = makeInst('quest-sugar-light', set.sugarLight, SUGAR_CAP, mSugar);
     const co = makeInst('quest-colony-light', set.colonyLight, COLONY_CAP, mCol);
 
@@ -573,14 +571,42 @@ export class QuestEntityModels {
     if (!reducedMotion) helperWakeBurst(entities, x, y, z);
   }
 
+  /**
+   * A germ was popped at (x, z). True if its body stays to burst and throws its own drops then; false if there
+   * is no body to show (it was never drawn, it is under the cab, or four nearer ones are popping), or under
+   * Reduce Motion, where the body only shrinks away: the event throws the drops as it always has.
+   */
+  popGerm(x: number, z: number): boolean {
+    if (!this.active) return false;
+    let track = -1;
+    // Its place now is a step or so on from where it was last drawn (units).
+    let nearest = 1;
+    for (let i = 0; i < GERM_LIGHT_CAP; i++) {
+      if (this.trackIds[i] === -1) continue;
+      const d = Math.hypot(this.tracks[i].x - x, this.tracks[i].z - z);
+      if (d < nearest) {
+        nearest = d;
+        track = i;
+      }
+    }
+    if (track < 0) return false;
+    const away = Math.hypot(x - this.last.x, z - this.last.z);
+    const distM = away * this.last.metresPerUnit;
+    if (distM <= TUNING.germNearFadeGoneM.value) return false;
+    const taken = this.pops.take(x, z, this.tracks[track].yawRad, this.tracks[track].rollRad, distM, (x - this.last.x) / away, (z - this.last.z) / away);
+    return taken && !this.last.still;
+  }
+
   update(f: EntityModelFrame): void {
     if (this.disposed) return;
     const fx = f.entities as unknown as EntityVisibilityInternals;
     if (!f.inCab) {
       if (this.active) {
         this.active = false;
+        this.pops.clear();
         this.group.visible = false;
         fx.mutansInst.visible = true;
+        fx.mutansAuraInst.visible = true;
         fx.sucroseInst.visible = true;
         fx.siteInst.visible = true;
       }
@@ -591,17 +617,18 @@ export class QuestEntityModels {
     this.group.visible = true;
     // Hide EntityBatchRenderer's fallback sprites without editing EntityBatchRenderer.ts.
     fx.mutansInst.visible = false;
+    // From the seat the ring was a pale band as broad as a lane, white where it crossed clean enamel.
+    fx.mutansAuraInst.visible = false;
     fx.sucroseInst.visible = false;
     fx.siteInst.visible = false;
 
     this.rimUniform.value = TUNING.germRimStrength.value;
-    this.nearUniform.value.set(f.eye.x, f.eye.z, f.metresPerUnit, 1);
-    this.fadeUniform.value.set(
-      TUNING.germNearFadeGoneM.value,
-      TUNING.germNearFadeWholeM.value,
-      CAB_NEAR_FADE_M.hidden,
-      CAB_NEAR_FADE_M.full,
-    );
+    this.last.x = f.eye.x;
+    this.last.z = f.eye.z;
+    this.last.metresPerUnit = f.metresPerUnit;
+    this.last.still = f.reducedMotion;
+    const germGone = TUNING.germNearFadeGoneM.value;
+    const germWhole = TUNING.germNearFadeWholeM.value;
 
     const mutans = f.session.mutans;
     const mCount = Math.min(mutans.length, GERM_LIGHT_CAP);
@@ -640,7 +667,6 @@ export class QuestEntityModels {
     );
     const blinkIdx = blinkingId(f.nowSec, mCount, TUNING.germBlinkEverySec.value, TUNING.germBlinkDurSec.value, f.reducedMotion);
     const scale = TUNING.germModelScale.value;
-    const r = GERM_RADIUS_RAW * scale;
 
     let nearCount = 0;
     let lightCount = 0;
@@ -663,12 +689,16 @@ export class QuestEntityModels {
         f.reducedMotion,
         this.motionOut,
       );
-      const y = f.terrainY(m.pos.x, m.pos.z);
+      const left = nearLeft(this.distM[i], germGone, germWhole);
+      if (left <= 0) continue;
+      const wide = scale * nearWidth(left);
+      const high = scale * mo.squashY * left;
+      const y = f.terrainY(m.pos.x, m.pos.z) - (1 - left) * NEAR_SINK;
       // Squash BEFORE roll so stunned wheels never wobble as they sit.
-      this.mTrans.makeTranslation(m.pos.x, y + r * mo.squashY, m.pos.z);
+      this.mTrans.makeTranslation(m.pos.x, y + GERM_RADIUS_RAW * high, m.pos.z);
       this.mYaw.makeRotationY(mo.yawRad);
       this.mLean.makeRotationZ(mo.leanRad);
-      this.mSquash.makeScale(scale, scale * mo.squashY, scale);
+      this.mSquash.makeScale(wide, high, wide);
       this.mRoll.makeRotationZ(mo.rollRad);
       this.mOut.copy(this.mTrans).multiply(this.mYaw).multiply(this.mLean).multiply(this.mSquash).multiply(this.mRoll);
 
@@ -678,7 +708,7 @@ export class QuestEntityModels {
         nearArr[k] = blink;
         nearArr[k + 1] = mo.stunMix;
         nearArr[k + 2] = 1.0;
-        nearArr[k + 3] = 1.0; // whole-instance near fade
+        nearArr[k + 3] = 0;
         this.germNearMesh.setMatrixAt(nearCount, this.mOut);
         this.germNearMesh.setColorAt(nearCount, this.tmpColor.setRGB(1, 1, 1));
         nearCount++;
@@ -687,11 +717,36 @@ export class QuestEntityModels {
         lightArr[k] = blink;
         lightArr[k + 1] = mo.stunMix;
         lightArr[k + 2] = 1.0;
-        lightArr[k + 3] = 1.0; // whole-instance near fade
+        lightArr[k + 3] = 0;
         this.germLightMesh.setMatrixAt(lightCount, this.mOut);
         this.germLightMesh.setColorAt(lightCount, this.tmpColor.setRGB(1, 1, 1));
         lightCount++;
       }
+    }
+    // The bodies of germs popped just now.
+    for (let i = 0; i < GERM_POP_CAP; i++) {
+      const b = this.pops.bodies[i];
+      if (!b.live) continue;
+      const shape = germPopShape(b.age, f.reducedMotion, this.popShape);
+      const left = nearLeft(Math.hypot(b.x - f.eye.x, b.z - f.eye.z) * f.metresPerUnit, germGone, germWhole);
+      const high = scale * shape.high * left;
+      if (high <= 0) continue;
+      const wide = scale * nearWidth(left);
+      this.mTrans.makeTranslation(b.x, f.terrainY(b.x, b.z) - (1 - left) * NEAR_SINK + GERM_RADIUS_RAW * high, b.z);
+      this.mYaw.makeRotationY(b.yaw);
+      this.mSquash.makeScale(wide * shape.wide, high, wide * shape.deep);
+      this.mRoll.makeRotationZ(b.roll);
+      this.mOut.copy(this.mTrans).multiply(this.mYaw).multiply(this.mSquash).multiply(this.mRoll);
+      const k = lightCount * 4;
+      lightArr[k] = 0;
+      lightArr[k + 1] = 0;
+      // Flat, it is all edge and turned up to the light: without less of both it went nearly white.
+      const low = Math.min(1, shape.high);
+      lightArr[k + 2] = low + shape.thin;
+      lightArr[k + 3] = shape.thin;
+      this.germLightMesh.setMatrixAt(lightCount, this.mOut);
+      this.germLightMesh.setColorAt(lightCount, this.tmpColor.setScalar(0.72 + 0.28 * low));
+      lightCount++;
     }
     this.germNearMesh.count = nearCount;
     if (nearCount > 0) {
@@ -715,17 +770,20 @@ export class QuestEntityModels {
       for (let i = 0; i < sugars.length && sCount < SUGAR_CAP; i++) {
         const s = sugars[i];
         if (!s.intact) continue;
-        const y = f.terrainY(s.pos.x, s.pos.z);
+        const left = nearLeft(Math.hypot(s.pos.x - f.eye.x, s.pos.z - f.eye.z) * f.metresPerUnit, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full + SUGAR_REACH * f.metresPerUnit);
+        if (left <= 0) continue;
+        const y = f.terrainY(s.pos.x, s.pos.z) - (1 - left) * NEAR_SINK;
         const bob = f.reducedMotion ? 0 : Math.sin(f.nowSec * 2.0 + i * 1.1) * 0.04;
+        const wide = 0.72 * nearWidth(left);
         this.mTrans.makeTranslation(s.pos.x, y + bob, s.pos.z);
         this.mYaw.makeRotationY(i * 1.37);
-        this.mScale.makeScale(0.72, 0.72, 0.72);
+        this.mScale.makeScale(wide, 0.72 * left, wide);
         this.mOut.copy(this.mTrans).multiply(this.mYaw).multiply(this.mScale);
         const k = sCount * 4;
         sArr[k] = 0;
         sArr[k + 1] = 0;
         sArr[k + 2] = 0.8;
-        sArr[k + 3] = 0; // per-fragment near fade
+        sArr[k + 3] = 0;
         this.sugarMesh.setMatrixAt(sCount, this.mOut);
         this.sugarMesh.setColorAt(sCount, this.sugarBase);
         sCount++;
@@ -746,18 +804,21 @@ export class QuestEntityModels {
     if (!this.hideColonyOverride) {
       for (let i = 0; i < sites.length && cCount < COLONY_CAP; i++) {
         const st = sites[i];
-        const y = f.terrainY(st.pos.x, st.pos.z);
-        const stretch = st.restored ? helperWakeScale(f.nowSec - this.wakeStartSec[i], f.reducedMotion) : 1.0;
         const baseS = st.restored ? 0.68 : 0.44;
+        const left = nearLeft(Math.hypot(st.pos.x - f.eye.x, st.pos.z - f.eye.z) * f.metresPerUnit, CAB_NEAR_FADE_M.hidden, CAB_NEAR_FADE_M.full + COLONY_REACH * baseS * f.metresPerUnit);
+        if (left <= 0) continue;
+        const y = f.terrainY(st.pos.x, st.pos.z) - (1 - left) * NEAR_SINK;
+        const stretch = st.restored ? helperWakeScale(f.nowSec - this.wakeStartSec[i], f.reducedMotion) : 1.0;
         this.mTrans.makeTranslation(st.pos.x, y, st.pos.z);
         this.mYaw.makeRotationY(i * 0.91);
-        this.mScale.makeScale(baseS, baseS * stretch, baseS);
+        const wide = baseS * nearWidth(left);
+        this.mScale.makeScale(wide, baseS * stretch * left, wide);
         this.mOut.copy(this.mTrans).multiply(this.mYaw).multiply(this.mScale);
         const k = cCount * 4;
         cArr[k] = 0;
         cArr[k + 1] = 0;
         cArr[k + 2] = st.restored ? 1.1 : 0.35;
-        cArr[k + 3] = 0; // per-fragment near fade
+        cArr[k + 3] = 0;
         this.colonyMesh.setMatrixAt(cCount, this.mOut);
         this.colonyMesh.setColorAt(
           cCount,

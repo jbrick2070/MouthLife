@@ -102,16 +102,16 @@ export const TUNING = defineTuning({
     reason: 'Scale factor on vr_germ (radius 0.55 * 0.82 ≈ 0.45 play radius).',
   },
   germNearFadeGoneM: {
-    default: 1.3,
+    default: 1.15,
     range: [0.5, 2.0],
     unit: 'm',
-    reason: 'Flat distance in metres at which a germ model has completely faded out.',
+    reason: 'Flat distance in metres at which a germ model has shrunk away into the street.',
   },
   germNearFadeWholeM: {
-    default: 2.2,
+    default: 1.65,
     range: [1.4, 3.5],
     unit: 'm',
-    reason: 'Flat distance in metres at which a germ model is fully opaque.',
+    reason: 'Flat distance in metres at which a germ model is whole: the brush pushes germs out to 2.2 m from HYDRA-1, and one that is overrun is still whole while it pops.',
   },
   germDetailInM: {
     default: 5.0,

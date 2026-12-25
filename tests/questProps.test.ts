@@ -15,9 +15,9 @@ import { modeFor, QuestStage } from '../src/quest/stage/QuestStage';
 import { PROP_ROUTES, registerTestRoute, routeDistance, routeFor } from '../src/quest/stage/propRoutes';
 import { decodeProp, decodePropPicture, LANDMARK_MAX_TRIANGLES, loadPropAssets, PROP_ASSET_NAMES, PROP_MAX_MATERIALS, PROP_MAX_TRIANGLES, PROP_TEXTURE_URLS, propMaxTriangles, type PropAssetName, type PropAssets } from '../src/quest/stage/propAssets';
 import { FOOTPRINT, GATE_STAR, groundFromGrid, KIT_CLEARANCE_M, LANDMARK_BOUNDS, LANDMARKS, landmarkProblems, placeProps, PYLON_COUNT, type CityProps, type LandmarkAsset, type PropGround } from '../src/quest/stage/propPlacement';
-import { starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
+import { shapeFor, starPropGeometry, STAR_INNER } from '../src/quest/stage/propShapes';
 import { COLONY_RING_DIAMETER_M } from '../src/quest/stage/closeUp';
-import { batchTriangles, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, GLINT_COLORS, omitBatchObject, PROP_KIT_RANGE_M, StreetProps } from '../src/quest/stage/streetProps';
+import { batchTriangles, BULB_COLORS, CRUMB_CAP, CRUMB_SHOW_DENSITY, drawnCrumbs, GLINT_COLORS, omitBatchObject, PROP_KIT_RANGE_M, StreetProps } from '../src/quest/stage/streetProps';
 import { drawnMotes } from '../src/quest/stage/ambientMotes';
 import { convert, CONVERTER_VERSION, decodeMlp, LANDMARK_MAX_TRIANGLES as CONVERTER_LANDMARK_MAX, MAX_TRIANGLES, PROPS } from '../scripts/quest/convertProps.mjs';
 
@@ -165,7 +165,7 @@ describe('G3.2 the compact prop files', () => {
       return Promise.resolve(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer);
     };
     await expect(loadPropAssets(fetchWith({ sugar_cubes: big }))).rejects.toThrow(/5001 triangles/);
-    await expect(loadPropAssets(fetchWith({ district_gate: withMaterials(2) }))).rejects.toThrow(/2 materials/);
+    await expect(loadPropAssets(fetchWith({ wrapped_sweet: withMaterials(2) }))).rejects.toThrow(/2 materials/);
     const badIndex = Buffer.from(good);
     badIndex.writeUInt16LE(65535, badIndex.length - 2);
     expect(() => decodeProp(badIndex, 'bad')).toThrow(/past its/);
@@ -206,6 +206,32 @@ describe('G3.2 the compact prop files', () => {
     expect(none.map).toBeNull();
     expect(close2).toHaveBeenCalledTimes(1);
     none.dispose();
+  });
+
+  it('the sugar cubes are sugar: a warm white with grains lighter and darker, and dark only at the foot', () => {
+    const g = shapeFor('crumbCubes', ASSETS, 2.35);
+    const [p, c] = [g.getAttribute('position'), g.getAttribute('aColor')];
+    const top: number[] = [];
+    for (let i = 0; i < c.count; i++) {
+      const [r, gr, b] = [c.getX(i), c.getY(i), c.getZ(i)];
+      expect(r).toBeGreaterThan(gr);
+      expect(gr).toBeGreaterThan(b);
+      // Never whiter than its own warm white: no cube may clip.
+      expect(Math.max(r, gr, b)).toBeLessThan(0.93);
+      if (p.getY(i) > ASSETS.sugar_cubes.max[1] * 0.6) top.push(gr);
+    }
+    expect(Math.min(...top)).toBeGreaterThan(0.6);
+    expect(Math.max(...top) - Math.min(...top)).toBeGreaterThan(0.08);
+    g.dispose();
+  });
+
+  it('a lamp not yet lit is pale frosted glass, and lighting it is still a plain change', () => {
+    const [off, on] = [new THREE.Color(BULB_COLORS.unlit), new THREE.Color(BULB_COLORS.lit)];
+    const bright = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    expect(bright(off)).toBeGreaterThan(0.25);
+    expect(bright(on)).toBeGreaterThan(bright(off) * 2);
+    // Glass, not blue paint: its channels lie close together.
+    expect(Math.max(off.r, off.g, off.b) / Math.min(off.r, off.g, off.b)).toBeLessThan(1.5);
   });
 
   it('the footprints, landmark bounds and gate star anchor the placement uses match the decoded shapes', () => {
@@ -324,6 +350,20 @@ describe('G3.2 the compact prop files', () => {
     const farUv = Buffer.concat([pos, nor, Buffer.from(new Float32Array([0, 0, 1.5, 0, 0.25, 1]).buffer), idx]);
     expect(() => convert(glb(textured, farUv), 'tex', { texture: true })).toThrow(/out of 0\.\.1/);
     expect(() => convert(glb(base, bin), 'tex', { texture: true })).toThrow(/attributes/);
+    // The gate's kind: textured, with COLOR_0 whose red marks the cloth. The colours still come out white, so only the mark can tell.
+    const marks = Buffer.from(new Uint16Array([65535, 0, 0, 65535, 0, 0, 0, 65535, 65535, 0, 0, 65535]).buffer);
+    const clothBin = Buffer.concat([uvBin.subarray(0, 96), marks, idx]);
+    const cloth = {
+      ...textured,
+      buffers: [{ byteLength: clothBin.length }],
+      bufferViews: [...textured.bufferViews.slice(0, 3), { buffer: 0, byteOffset: 96, byteLength: 24 }, { buffer: 0, byteOffset: 120, byteLength: 6 }],
+      accessors: [...textured.accessors.slice(0, 3), base.accessors[2], { ...base.accessors[3], bufferView: 4 }].map((a, i) => (i === 3 ? { ...a, bufferView: 3 } : a)),
+      meshes: [{ primitives: [{ attributes: { POSITION: 0, NORMAL: 1, TEXCOORD_0: 2, COLOR_0: 3 }, indices: 4, material: 0, mode: 4 }] }],
+    };
+    const c = decodeMlp(convert(glb(cloth, clothBin), 'cloth', { texture: true, mask: 'banner' }).buf, 'cloth');
+    expect(Array.from(c.mask!)).toEqual([255, 0, 255]);
+    expect(Array.from(c.colors)).toEqual(Array(9).fill(1));
+    expect(() => convert(glb(textured, uvBin), 'cloth', { texture: true, mask: 'banner' })).toThrow(/attributes/);
     // A landmark's cap is 20,000; a kit shape's 5,000 (the converter's per-prop cap).
     expect(() => convert(glb(base, bin), 'ok', { cap: 0 })).toThrow(/over the 0 cap/);
   });

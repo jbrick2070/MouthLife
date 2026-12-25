@@ -7,7 +7,8 @@ The picture is 2048 square: one big tile (1024) for the hero, eleven middling
 (512) and four small (256). Its alpha is
 the window light, stored as 0.5 + 0.5 x glow so no pixel is ever fully see-through (WebP would drop its
 colour). Each model is written twice, <name>.glb and <name>_far.glb, its UVs already in its tile.
-scripts/quest/convertRide.mjs turns the result into the shipped files.
+scripts/quest/convertRide.mjs turns the result into the shipped files. --only <name> writes that one model's
+two copies, in its usual tile, and no picture. Tokyo's pagoda then gets its finial from pagoda_top.py.
 """
 import argparse
 import sys
@@ -75,6 +76,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--src", type=Path, required=True, nargs="+")
 parser.add_argument("--out", type=Path, required=True)
 parser.add_argument("--city", choices=sorted(CITIES), required=True)
+parser.add_argument("--only")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
 args.out.mkdir(parents=True, exist_ok=True)
 
@@ -125,6 +127,8 @@ big, middle, small = CITIES[args.city]
 assert len(middle) <= len(MIDDLE_TILES) and len(small) <= len(SMALL_TILES)
 jobs = [*zip(big, BIG_TILES), *zip(middle, MIDDLE_TILES), *zip(small, SMALL_TILES)]
 for (name, kind, far), (tx, ty, side) in jobs:
+    if args.only and name != args.only:
+        continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(next(p for p in (d / name / "out" / f"{name}.glb" for d in args.src) if p.exists())))
     obj = next(o for o in bpy.context.scene.objects if o.type == "MESH" and not o.name.startswith("Icosphere"))
@@ -181,6 +185,8 @@ for (name, kind, far), (tx, ty, side) in jobs:
     bpy.ops.object.modifier_apply(modifier="far")
     save(f"{name}_far.glb")
 
+if args.only:
+    sys.exit()
 bpy.ops.wm.read_factory_settings(use_empty=True)
 out = bpy.data.images.new("atlas", SIZE, SIZE, alpha=True)
 out.alpha_mode = "CHANNEL_PACKED"

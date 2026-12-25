@@ -55,7 +55,7 @@ describe('the controls\' mapping (G1.5)', () => {
 });
 
 describe('the controls\' meshes (G1.5 + D4)', () => {
-  it('four meshes (stick, lever, and two separate hidden-by-default gloves) on the shell\'s rubber paint, the boots in the merged shell', () => {
+  it('four meshes (stick, lever, and two separate hidden-by-default gloves) on one plain rubber paint, the boots in the merged shell', () => {
     const shell = new CabShell();
     const c = shell.controls;
     expect(c.group.parent).toBe(shell.group);
@@ -64,8 +64,13 @@ describe('the controls\' meshes (G1.5 + D4)', () => {
     expect(c.gloveTool.name).toBe('cab-glove-tool');
     expect(c.gloveDrive.visible).toBe(false);
     expect(c.gloveTool.visible).toBe(false);
+    // One plain rubber paint between them; the body's own has the livery on it. (Compared as a yes or no:
+    // on a failure vitest would print both materials, pictures and all.)
+    const rubber = c.stick.material as THREE.MeshMatcapMaterial;
+    expect([rubber.type, rubber.vertexColors, rubber.map, shell.paint.owns(rubber)]).toEqual(['MeshMatcapMaterial', true, null, true]);
+    expect(rubber.matcap === shell.paint.matcaps.rubber).toBe(true);
     for (const m of [c.stick, c.lever, c.gloveDrive, c.gloveTool]) {
-      expect(m.material).toBe(shell.body.meshes.rubber.material);
+      expect(m.material === rubber).toBe(true);
       expect(m.renderOrder).toBe(-10);
       expect(m.frustumCulled).toBe(false);
       expect(m.geometry.getAttribute('color')).toBeTruthy();

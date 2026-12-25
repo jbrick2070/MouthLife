@@ -1,0 +1,230 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { BRUSH_COLLAR } from '../src/quest/cockpit/brushHead';
+import { CabShell } from '../src/quest/cockpit/CabShell';
+import { MATCAP_PX, matcapPixels } from '../src/quest/cockpit/cabMaterials';
+import { buildMeshyBoomGeometry, type VrCabModelSet } from '../src/quest/cockpit/vrCabModels';
+import { decodeProp, type PropMesh } from '../src/quest/stage/propAssets';
+
+// Graphics night, lane B1: the head of HYDRA-1's toothbrush (src/quest/cockpit/brushHead.ts). Its model file,
+// how it stands on the bristles and how the boom's neck meets it, and its own light, which may not burn out.
+
+function model(name: string): PropMesh {
+  const raw = readFileSync(resolve(__dirname, `../src/quest/assets/vr/${name}.mlp`));
+  return decodeProp(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) as ArrayBuffer, name);
+}
+
+function modelSet(texture: THREE.Texture | null = null): VrCabModelSet {
+  const boom = model('vr_cab_boom');
+  return {
+    glove: boom,
+    stick: boom,
+    lever: boom,
+    boom,
+    gloveTexture: null,
+    stickTexture: null,
+    leverTexture: null,
+    boomTexture: texture,
+    brushHead: model('vr_cab_brush_head'),
+    brushHeadTexture: texture,
+  };
+}
+
+/** A brush's turn as the pose gives it: x ahead (at `yaw`), tipped by `pitch` and `roll`. */
+const turned = (yaw: number, pitch = 0, roll = 0): THREE.Quaternion => new THREE.Quaternion().setFromEuler(new THREE.Euler(roll, -yaw, pitch, 'YZX'));
+
+const boxOf = (mesh: THREE.Mesh): THREE.Box3 => new THREE.Box3().setFromBufferAttribute(mesh.geometry.getAttribute('position') as THREE.BufferAttribute);
+
+describe('the brush head’s model', () => {
+  it('is a chunky head of about 3,000 triangles: 0.62 m wide, at most 0.12 m thick, its underside at the bristles’ roots', () => {
+    const shell = new CabShell();
+    shell.attachBoomModel(modelSet());
+    const g = shell.head.geometry;
+    const triangles = g.getIndex()!.count / 3;
+    expect(triangles).toBeGreaterThan(2000);
+    expect(triangles).toBeLessThanOrEqual(3200);
+    // The head itself: what lies ahead of the shoulders that lead to the collar.
+    const p = g.getAttribute('position');
+    const pad = new THREE.Box3();
+    const at = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) if (at.fromBufferAttribute(p, i).z < 0.1) pad.expandByPoint(at);
+    expect(pad.max.x - pad.min.x).toBeCloseTo(0.62, 1);
+    expect(pad.max.y - pad.min.y).toBeLessThanOrEqual(0.125);
+    expect(Math.abs(pad.min.y)).toBeLessThan(0.02);
+    expect(pad.min.z).toBeCloseTo(-0.18, 1);
+    // It is the same on both sides, and its collar reaches back to the neck.
+    expect(pad.max.x + pad.min.x).toBeCloseTo(0, 2);
+    expect(boxOf(shell.head).max.z).toBeGreaterThan(BRUSH_COLLAR.z);
+    shell.dispose();
+  });
+
+  it('has a stand-in of the same size when its file does not load, and the boom keeps its own end then', () => {
+    const shell = new CabShell();
+    const size = boxOf(shell.head).getSize(new THREE.Vector3());
+    expect(size.x).toBeCloseTo(0.62, 2);
+    expect(size.z).toBeCloseTo(0.36, 2);
+    expect(size.y).toBeLessThanOrEqual(0.12);
+    const plain = shell.head.geometry;
+    shell.attachBoomModel({ ...modelSet(), brushHead: null, brushHeadTexture: null });
+    expect(shell.head.geometry).toBe(plain);
+    const boom = buildMeshyBoomGeometry(model('vr_cab_boom'));
+    expect(shell.boom.geometry.getIndex()!.count).toBe(boom.getIndex()!.count);
+    shell.dispose();
+  });
+});
+
+describe('the head on the bristles, the neck in its collar', () => {
+  it('stands on the bristles’ roots, looks the way the brush looks, and the boom’s end is in its collar however the brush turns', () => {
+    const shell = new CabShell();
+    shell.attachBoomModel(modelSet());
+    // The cab somewhere on the board, turned, and not at a scale of one.
+    const cab = new THREE.Group();
+    cab.position.set(18, 1.9, 7);
+    cab.rotation.y = 0.8;
+    cab.scale.setScalar(1.25);
+    cab.add(shell.group);
+    cab.updateMatrixWorld(true);
+    const heading = Math.PI / 2 + 0.8; // where the cab looks (0 is along +x), as the sim counts it
+    let checked = 0;
+    for (const off of [-0.6, 0, 0.35]) {
+      for (const [pitch, roll] of [[0, 0], [0.35, 0], [-0.35, 0.28], [0.2, -0.28]]) {
+        const turn = turned(-heading + off, pitch, roll);
+        const root = cab.localToWorld(new THREE.Vector3(0.1, -0.95, -1.1));
+        shell.setBrush(root, turn);
+        shell.group.updateMatrixWorld(true);
+        const middle = new THREE.Vector3().setFromMatrixPosition(shell.head.matrixWorld);
+        expect(middle.distanceTo(root)).toBeLessThan(1e-5);
+        // −z is ahead in the head's own frame, +x is ahead in the pose's.
+        const ahead = new THREE.Vector3(0, 0, -1).transformDirection(shell.head.matrixWorld);
+        expect(ahead.dot(new THREE.Vector3(1, 0, 0).applyQuaternion(turn))).toBeCloseTo(1, 5);
+        const up = new THREE.Vector3(0, 1, 0).transformDirection(shell.head.matrixWorld);
+        expect(up.dot(new THREE.Vector3(0, 1, 0).applyQuaternion(turn))).toBeCloseTo(1, 5);
+        const collar = shell.head.localToWorld(BRUSH_COLLAR.clone());
+        const end = shell.boom.localToWorld(new THREE.Vector3(0, 0.5, 0));
+        expect(end.distanceTo(collar)).toBeLessThan(1e-4);
+        checked++;
+      }
+    }
+    expect(checked).toBe(12);
+    shell.dispose();
+  });
+
+  it('has a round neck in place of the boom model’s own thin end, filling the collar’s mouth', () => {
+    const shell = new CabShell();
+    shell.attachBoomModel(modelSet());
+    /** How wide and how thick the boom is between two places along it (−0.5 at the dash, 0.5 at the head). */
+    const girth = (g: THREE.BufferGeometry, from: number, to: number): [number, number] => {
+      const p = g.getAttribute('position');
+      const box = new THREE.Box2();
+      for (const i of new Set(g.getIndex()!.array)) if (p.getY(i) >= from && p.getY(i) <= to) box.expandByPoint(new THREE.Vector2(p.getX(i), p.getZ(i)));
+      return [box.max.x - box.min.x, box.max.y - box.min.y];
+    };
+    const bare = girth(buildMeshyBoomGeometry(model('vr_cab_boom')), 0.12, 0.2);
+    expect(Math.min(...bare)).toBeLessThan(0.03); // a wire: lost beside a head 0.62 m wide
+    for (const [from, to] of [[0.12, 0.2], [0.28, 0.42], [0.48, 0.52]]) {
+      const [wide, thick] = girth(shell.boom.geometry, from, to);
+      expect(thick / wide).toBeCloseTo(1, 1);
+      expect(wide).toBeGreaterThan(0.052);
+      expect(wide).toBeLessThan(0.11);
+    }
+    // One geometry still, with colours: the boom stays one draw in its own paint.
+    expect(shell.boom.geometry.groups.length).toBe(0);
+    expect(shell.boom.geometry.getAttribute('color').count).toBe(shell.boom.geometry.getAttribute('position').count);
+    shell.dispose();
+  });
+
+  it('is placed with no new vectors, frame after frame', () => {
+    const shell = new CabShell();
+    const root = new THREE.Vector3(0, -0.9, -1.4);
+    const turn = turned(0.4, 0.1);
+    const clones = [vi.spyOn(THREE.Vector3.prototype, 'clone'), vi.spyOn(THREE.Matrix4.prototype, 'clone'), vi.spyOn(THREE.Quaternion.prototype, 'clone')];
+    try {
+      for (let i = 0; i < 5; i++) shell.setBrush(root, turn);
+      for (const c of clones) expect(c).not.toHaveBeenCalled();
+    } finally {
+      for (const c of clones) c.mockRestore();
+    }
+    expect(root.toArray()).toEqual([0, -0.9, -1.4]);
+    shell.dispose();
+  });
+});
+
+describe('the head’s paint', () => {
+  it('is the boom’s own variant of the cab paint (no program of its own), and its picture is warmed up with the boom’s', () => {
+    const shell = new CabShell();
+    const picture = new THREE.Texture();
+    shell.attachBoomModel(modelSet(picture));
+    const head = shell.head.material as THREE.MeshMatcapMaterial;
+    const boom = shell.boom.material as THREE.MeshMatcapMaterial;
+    expect(shell.paint.owns(head)).toBe(true);
+    // All that chooses a matcap material's program here: its type, its maps, vertex colours and the paint's own key.
+    const program = (m: THREE.MeshMatcapMaterial) => [m.type, m.customProgramCacheKey(), m.vertexColors, m.map !== null, m.matcap !== null, m.transparent, m.fog, m.flatShading, m.side, m.toneMapped];
+    expect(program(head)).toEqual(program(boom));
+    expect(shell.boomTextures).toEqual([picture, picture]);
+    shell.dispose();
+  });
+
+  it('never burns out: over every tilt and turn of the brush its broad pearl back stays under near-white', () => {
+    // A matcap's colour for a flat back, as three.js reads it: by the angle between the surface and the line of sight.
+    const pearl = new THREE.Color(0xeef2f6);
+    const z = new THREE.Vector3();
+    const x = new THREE.Vector3();
+    const y = new THREE.Vector3();
+    const linear = (v: number) => new THREE.Color().setRGB(v, v, v, THREE.SRGBColorSpace).r;
+    const luma = (px: Uint8Array, up: THREE.Vector3, eyeTo: THREE.Vector3): number => {
+      z.copy(eyeTo).negate().normalize();
+      x.set(z.z, 0, -z.x).normalize();
+      y.crossVectors(z, x);
+      const at = (n: number) => Math.max(0, Math.min(MATCAP_PX - 1, Math.floor((n * 0.495 + 0.5) * MATCAP_PX)));
+      const k = (at(y.dot(up)) * MATCAP_PX + at(x.dot(up))) * 4;
+      const lit = (c: number, own: number) => Math.min(1, linear(px[k + c] / 255) * own + px[k + 3] / 255);
+      const out = new THREE.Color().setRGB(lit(0, pearl.r), lit(1, pearl.g), lit(2, pearl.b));
+      const s = out.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+      return 255 * (0.2126 * s.r + 0.7152 * s.g + 0.0722 * s.b);
+    };
+    const most = (px: Uint8Array): number => {
+      let top = 0;
+      const up = new THREE.Vector3();
+      const to = new THREE.Vector3();
+      for (let yaw = -1.6; yaw <= 1.6; yaw += 0.1) {
+        for (let pitch = -0.35; pitch <= 0.351; pitch += 0.05) {
+          for (let roll = -0.28; roll <= 0.281; roll += 0.07) {
+            up.set(0, 1, 0).applyQuaternion(turned(yaw - Math.PI / 2, pitch, roll));
+            for (const [reach, down] of [[1, -1.2], [1.4, -0.95], [1.7, -0.6]]) {
+              to.set(Math.sin(yaw) * reach, down, -Math.cos(yaw) * reach);
+              top = Math.max(top, luma(px, up, to));
+            }
+          }
+        }
+      }
+      return top;
+    };
+    const shell = new CabShell();
+    shell.attachBoomModel(modelSet());
+    const own = ((shell.head.material as THREE.MeshMatcapMaterial).matcap as THREE.DataTexture).image;
+    expect(own.width).toBe(MATCAP_PX);
+    expect(most(own.data as Uint8Array)).toBeLessThan(235);
+    expect(most(own.data as Uint8Array)).toBeGreaterThan(190); // still a white brush
+    expect(most(matcapPixels('gloss'))).toBeGreaterThan(245); // the paint it has instead of
+    shell.dispose();
+  });
+
+  it('is let go once with the shell, like the rest of the paint', () => {
+    const shell = new CabShell();
+    const plain = shell.head.geometry;
+    let plainGone = 0;
+    plain.addEventListener('dispose', () => plainGone++);
+    shell.attachBoomModel(modelSet());
+    expect(plainGone).toBe(1);
+    const gone = new Map<string, number>();
+    const watch = (name: string, r: THREE.EventDispatcher<{ dispose: object }>) => r.addEventListener('dispose', () => gone.set(name, (gone.get(name) ?? 0) + 1));
+    watch('light', (shell.head.material as THREE.MeshMatcapMaterial).matcap!);
+    watch('paint', shell.head.material as THREE.Material);
+    watch('shape', shell.head.geometry);
+    watch('boom', shell.boom.geometry);
+    shell.dispose();
+    expect(Object.fromEntries(gone)).toEqual({ light: 1, paint: 1, shape: 1, boom: 1 });
+  });
+});

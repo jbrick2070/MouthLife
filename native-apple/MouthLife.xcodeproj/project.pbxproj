@@ -52,6 +52,7 @@
 		7A11C0DE5EED4B1DA5E2F0A4 /* CityModelLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F0A3 /* CityModelLibrary.swift */; };
 		7A11C0DE5EED4B1DA5E2F0A6 /* AppleModels in Resources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F0A5 /* AppleModels */; };
 		7A11C0DE5EED4B1DA5E2F0A8 /* HydraModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F0A7 /* HydraModel.swift */; };
+		7A11C0DE5EED4B1DA5E2F3A2 /* EnamelCrystalModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F3A1 /* EnamelCrystalModel.swift */; };
 		7A11C0DE5EED4B1DA5E2F0AA /* SpriteModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F0A9 /* SpriteModels.swift */; };
 		7A11C0DE5EED4B1DA5E2F0B2 /* StreetPropModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F0B1 /* StreetPropModels.swift */; };
 		7A11C0DE5EED4B1DA5E2F1D2 /* ToothModelLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A11C0DE5EED4B1DA5E2F1D1 /* ToothModelLibrary.swift */; };
@@ -165,6 +166,7 @@
 		7A11C0DE5EED4B1DA5E2F0A1 /* ride */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ride; path = ../src/quest/assets/ride; sourceTree = "<group>"; };
 		7A11C0DE5EED4B1DA5E2F0A5 /* AppleModels */ = {isa = PBXFileReference; lastKnownFileType = folder; name = AppleModels; path = MouthLifeApp/AppleModels; sourceTree = "<group>"; };
 		7A11C0DE5EED4B1DA5E2F0A7 /* HydraModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HydraModel.swift; path = MouthLifeApp/Render/HydraModel.swift; sourceTree = "<group>"; };
+		7A11C0DE5EED4B1DA5E2F3A1 /* EnamelCrystalModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = EnamelCrystalModel.swift; path = MouthLifeApp/Render/EnamelCrystalModel.swift; sourceTree = "<group>"; };
 		7A11C0DE5EED4B1DA5E2F0A9 /* SpriteModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SpriteModels.swift; path = MouthLifeApp/Render/SpriteModels.swift; sourceTree = "<group>"; };
 		7A11C0DE5EED4B1DA5E2F0B1 /* StreetPropModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = StreetPropModels.swift; path = MouthLifeApp/Render/StreetPropModels.swift; sourceTree = "<group>"; };
 		7A11C0DE5EED4B1DA5E2F1D1 /* ToothModelLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = ToothModelLibrary.swift; path = MouthLifeApp/Render/ToothModelLibrary.swift; sourceTree = "<group>"; };
@@ -256,6 +258,7 @@
 				7A11C0DE5EED4B1DA5E2F011 /* CitySkylineBuilder.swift */,
 				7A11C0DE5EED4B1DA5E2F0A3 /* CityModelLibrary.swift */,
 				7A11C0DE5EED4B1DA5E2F0A7 /* HydraModel.swift */,
+				7A11C0DE5EED4B1DA5E2F3A1 /* EnamelCrystalModel.swift */,
 				7A11C0DE5EED4B1DA5E2F0A9 /* SpriteModels.swift */,
 				7A11C0DE5EED4B1DA5E2F0B1 /* StreetPropModels.swift */,
 				7A11C0DE5EED4B1DA5E2F1D1 /* ToothModelLibrary.swift */,
@@ -511,6 +514,7 @@
 				7A11C0DE5EED4B1DA5E2F012 /* CitySkylineBuilder.swift in Sources */,
 				7A11C0DE5EED4B1DA5E2F0A4 /* CityModelLibrary.swift in Sources */,
 				7A11C0DE5EED4B1DA5E2F0A8 /* HydraModel.swift in Sources */,
+				7A11C0DE5EED4B1DA5E2F3A2 /* EnamelCrystalModel.swift in Sources */,
 				7A11C0DE5EED4B1DA5E2F0AA /* SpriteModels.swift in Sources */,
 				7A11C0DE5EED4B1DA5E2F0B2 /* StreetPropModels.swift in Sources */,
 				7A11C0DE5EED4B1DA5E2F1D2 /* ToothModelLibrary.swift in Sources */,

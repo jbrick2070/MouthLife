@@ -10,6 +10,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 | What | Made with | Licence and terms |
 |---|---|---|
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
+| The toothbrush head at the end of the cab's boom (`vr/vr_cab_brush_head`) | Modelled and painted by this repository's own Blender script, `scripts/quest/makeBrushHead.py`, after a generated reference picture (Gemini image generation through the Antigravity CLI). Meshy was tried first and its edges came out soft: nothing of that try is shipped | The repository's own licence |
 | Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
 | Cleared enamel's polish on the flat stage (`stage/enamel_polish.webp`, the Apple app's twin in `AppleModels/stage/`) | Numbers worked out by `scripts/web-models/bakeEnamel.mjs`; no picture, model or other source behind it | The project's own |
@@ -18,6 +19,8 @@ the owner's own account, to make the files. The app works offline with no accoun
 | What sparks look like in the cab: foam, bubble, jelly, water, star, flake, soft dot, crystal and sugar (`street/spark_shapes.webp`) | Painted by the same script (`paintEffects.mjs sparks`) | The repository's own licence |
 | The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
 | The faces of the flights' crystal mountain (`ride/crystal_faces.webp`) | One generated picture (Codex's image tool, 2026-12-25: "four flat polished faces of a big natural crystal, softly lit from inside, inner veins, neutral grey-blue"), kept as `assets-src/vr/ride/crystal_faces.webp`; `scripts/quest/paintCrystals.mjs` gives it its light, its cut edges and its size | OpenAI Terms of Use: the user owns the output, commercial use, no attribution |
+| The moulded cockpit: dash, sills and nose (`vr/vr_cab_body`) | This repository's own code: `scripts/quest/cab/cab_body.py`, shapes and picture made from numbers, the shade baked once in Blender 5.3 | The repository's own licence |
+| The five cities' hosts on the thank-you badge (`ride/host_portraits.webp`) | Two generated sheets (Codex's image tool, 2026-12-25: six people and their waving arms, painted like a family film), kept in `assets-src/vr/hosts/`; the people, their skin and their colours are the game's own (`src/config/hostsAndHistory.ts`), and the first sheet, which had made the darker skins too light, was corrected to them. `scripts/quest/packHosts.mjs` packs them | OpenAI Terms of Use, as above |
 | Crystals' shapes, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
@@ -30,43 +33,57 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 1. `assets-src/vr/models/<name>.glb`: the finished model (glTF 2.0, a JPEG picture inside), cut to its triangle count.
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
+   Tokyo's pagoda then gets its ringed finial from `scripts/quest/pagoda_top.py` (2026-12-25: only the pagoda's
+   copies in `tokyo.mlk` changed, with `--only tk_pagoda`; the source model still has the generated spire).
    The picture's alpha is the window light. On 2026-12-25 the New Orleans houses got limits of their own there; the shipped
    `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+   `scripts/quest/mouth_shapes.py` cuts them and their gum from the untouched originals (Blender 5.3): close and
+   far copies with the originals' own smooth normals and a baked shade, in `assets-src/vr/mouth/`, which
+   `node scripts/quest/convertRide.mjs assets-src/vr/mouth teeth src/quest/assets/mouth` packs.
 4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
-   the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. It can
-   also be run alone on the shipped kits (2026-12-25: that is how today's six were made).
+   the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. The
+   tooth's is its crown alone, for the flights' portal, where a gum hides the roots. The script can also be run alone on
+   the shipped kits (2026-12-25: that is how today's six were made).
+5. Last, `scripts/quest/paintTooth.mjs` paints that crown: a molar's grooves and the soft shade beside its neighbours and
+   at the gum, in the lower half of the alpha of all six pictures, which the windows do not use. Run it again after a
+   city's picture was made anew.
 
 ## Shipped files
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
-| `ride/accra.mlk` | 1,488,032 | `7bf96eff8333264459feef736cd2cabccb5516862f51459279f50ae67ff6e450` |
-| `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
+| `mouth/teeth.mlk` | 122,896 | `f13525bdad0ea091b96278ec6e7626aca55646ba796044a9ec4e78c9b96289ea` |
+| `ride/accra.mlk` | 1,479,612 | `dd4501ed893bfd5f56c2ac79c4e6e130a4ea0686c32f5533b1f85ce95e3e30db` |
+| `ride/accra.webp` | 651,070 | `3f00b1110ba92bb6489ba4d517062cbbaa6537d5f7dfed5d870c06ad3c920083` |
 | `ride/arrival_accra.webp` | 102,992 | `a83e120f2f3a4dcb6fab9db504dbd7d850c6f3f27bd018caf6e1c2b606e499e7` |
 | `ride/arrival_new_orleans.webp` | 108,960 | `dcb85068f545f40624bf0d0acf244aa71bcd53beae97040374cc6653cd7bf4e7` |
 | `ride/arrival_orbit_aurora.webp` | 133,784 | `f9a9d6c9b1d4575e9c7f650b0576357a0c49254f7806724bf1a47eb65d5e45b1` |
 | `ride/arrival_tokyo.webp` | 133,812 | `5204aa4a037fd1427f48a2358f4454f3510f7f1e8584124f1fda99c01880b2dd` |
 | `ride/arrival_toronto.webp` | 141,800 | `ff8f81f25de3d7ce3cc8e50794cebdbcc882f923cbe6aea85f81891bf98907d6` |
 | `ride/crystal_faces.webp` | 27,332 | `3e120f8322377e4f18bc83951eb2d61de52b171f37805a8cf9669b8bdf455f77` |
-| `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
-| `ride/grand.webp` | 959,974 | `17b9916b47b7fcdb7f72cd927f3417314e91163ef66498945a86ea9e6c3a227d` |
-| `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
-| `ride/new_orleans.webp` | 659,924 | `7d1fc7bea1b375e9a3363ea611f4140af8599d6bc0f1e2af7aa4912717a74ac3` |
-| `ride/orbit_aurora.mlk` | 1,196,420 | `7881e0da4cd58106bf5e06c0d37a528000df75d945f57ea65c0fa8a7506e8b51` |
-| `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
-| `ride/tokyo.mlk` | 2,237,600 | `27027a1f3dc0a3e9f78c2334f36531dbe65c5922d631d4b5c2c4e4fe546ce533` |
-| `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
-| `ride/toronto.mlk` | 2,238,496 | `9c0f058cb0d8fc1743ea89bc90b0d09c948533ccf6d48ddee6b235ea940afcc7` |
-| `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
+| `ride/grand.mlk` | 2,612,200 | `83dca13f114f7cc822207fa412db83a6a0690971e29827b87adc031ecfa200e5` |
+| `ride/grand.webp` | 966,404 | `6f85e4f5b187e9aa4c0c31877782d4f4fea4f7dc9cfc199c1042b7635a9e0e16` |
+| `ride/host_portraits.webp` | 94,010 | `9e12f5127be06024d832f7f4448edb7446c260afcd1f1a42003fcb67bc64a4e9` |
+| `ride/new_orleans.mlk` | 2,241,912 | `df370e1183b2f9779bc0d7141fff638b23c3146676ec47f1e48cd95b661d406c` |
+| `ride/new_orleans.webp` | 666,592 | `9374945f05deb302aceb181c68bea8e9e8c3e0b96d5c1be041fb9e3e5073ead1` |
+| `ride/orbit_aurora.mlk` | 1,187,984 | `d25c55ee8f71b45e25aa7011ea843db33e2bf7fc5fd21daf23584d78d17c27c8` |
+| `ride/orbit_aurora.webp` | 497,854 | `c47f6b33aa7dfab3f83ed1d8dad5c75d63a40ec4fc0d739b72607ceca86ad2c1` |
+| `ride/tokyo.mlk` | 2,244,584 | `4c2755d395e61d926297f86d8e5b485db83544582897ec3efe32e47db65ea5ea` |
+| `ride/tokyo.webp` | 1,094,070 | `8e0a2c24e66adcc360efc990859bed85551c0e9a627c1aa6a49d3d2d16397592` |
+| `ride/toronto.mlk` | 2,230,072 | `a1c987d33accfeea8a93e3cdd00b6ec300432692332d70a48da117aefd44f8d8` |
+| `ride/toronto.webp` | 971,932 | `1635088a2c7ad13f1a1d3e9e0dc1b65b07cc13b6a034bd03de91a498eb94e961` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
 | `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |
 | `street/surge_strip.webp` | 83,522 | `82ce48f3fd983e0dfe474e106ccdcdd907102dd10721c9433522e250e3574e53` |
+| `vr/vr_cab_body.mlp` | 72,616 | `7d488bb7be8038c9334488030fa64570681e56580555e819b7a944e12a2b97e3` |
+| `vr/vr_cab_body.webp` | 77,156 | `49d8697620a9d1d8b61ed8fd18597dcd02bf5f3156a7435aa8b3ebd79190f54b` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
+| `vr/vr_cab_brush_head.mlp` | 47,994 | `d4fc0cd637692c7014df7787151632b6e3b73df6ea37b6b4a65f9be30c75751e` |
+| `vr/vr_cab_brush_head.webp` | 8,264 | `f14c2c47f6f8ed8fa80ff097448d393377c570354b6a53e08b1d0c5ee2c740eb` |
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
 | `vr/vr_cab_glove.webp` | 128,974 | `3da3aa8f24250805200f2556caa7e55572183960e6e2f99c0f5df9c9cabe1ded` |
 | `vr/vr_cab_lever.mlp` | 25,624 | `9cf95fc2cd2559703fa6f8d3a990212343c8be842442c7021e0495d4e5858a6e` |
@@ -157,6 +174,20 @@ text, letters, logos or brands, for all ages, five-pointed stars only).
 | `tooth_molar` | `01a28369-aff6-73d1-a35f-91875c6b443c` | one human molar tooth crown, smooth pearly white enamel with four rounded cusps and softly carved grooves on top, standing upright with the chewing side up, cut off flat at the bottom | `64514c79e90ca5d8b8171df8124dbafff6a4d4e14d0d5474959776fbfb689cc1` |
 | `tooth_premolar` | `01a2836a-e046-7277-b8fc-c1210927335a` | one human premolar tooth crown, smooth pearly white enamel with two rounded cusps and a soft groove between them on top, standing upright with the chewing side up, cut off flat at the bottom | `c140f0db3454a2030a5df3797fc4463ea43b9711a1eeec25ef0be2cdf552befa` |
 
+### The moulded cockpit (`vr/vr_cab_body`, 2026-12-25, this repository's own script)
+
+No outside service and nothing downloaded. To make it again (about 20 seconds on the processor):
+
+```bash
+blender -b --factory-startup -P scripts/quest/cab/cab_body.py -- <out dir> [--preview]
+cwebp -q 90 <out dir>/vr_cab_body.png -o src/quest/assets/vr/vr_cab_body.webp
+cp <out dir>/vr_cab_body.mlp src/quest/assets/vr/
+```
+
+3,776 triangles with colours in the vertices, and one 1024 picture that only darkens them (seams, ribs, vents,
+screws, the ship's name, baked shade). It is built to the numbers in `src/quest/cockpit/cabParts.ts`; if those
+change, change them in the script too. `--preview` also draws the cockpit from the seat.
+
 ### VR-exclusive models (`src/quest/assets/vr/`, 2026-12-18–2026-12-19, Meshy 7.5 Pro, 30 credits each)
 
 Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-18\` and `meshy-raw-2026-12-19\`, SHA-256 verified before local deletion, per `docs/vr-patches/NOTE-models.md`). Shipped `.mlp` + `.webp` files are decimated and baked in Blender via `finish_prop.py` and packed with `scripts/quest/convertProps.mjs`.
@@ -167,6 +198,8 @@ Raw Meshy originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-
 | `vr_cab_glove` | `01a28bd0-cc5e-761c-99ed-dc4850b27bba` | a chunky glossy friendly pilot glove for a tooth-cleaning submarine (left hand, relaxed ready grip pose, turquoise teal cuff, bright cyan and pearly white articulated shell, coral accent trim) | `032e7ea72f884e346a3098f77023db57c383e8ec82a87af9c34607a3638952fa` |
 | `vr_cab_lever` | `01a28bd0-cc4c-7487-817c-22860eef4faf` | a chunky glossy spacecraft scrub throttle T-bar lever on a round cyan collar and teal stalk, smooth pearly white ergonomic handle with subtle grip ridges and coral accent end-caps | `f57bc32b96a824cfe9cd2423cbc51861be41be36a57c41457e28867f4c2863d1` |
 | `vr_cab_stick` | `01a28bd0-cc46-7268-8917-6cf0968497c0` | a chunky glossy spacecraft control joystick with dark slate fluted stalk, bright cyan ring collar, smooth pearly white ergonomic dome grip knob with teal trim band | `822ac149bf783b1a046d9e34327e4659f934590800fb496984a5cafc45f1bd03` |
+
+`vr_cab_brush_head` (2026-12-25, 3,087 triangles, one 512 picture) has no Meshy source. `blender --background --factory-startup --disable-autoexec --python scripts/quest/makeBrushHead.py -- --out <dir>` writes the same model and picture every time; `convert()` of `scripts/quest/convertProps.mjs` makes its `.mlp` and `cwebp -q 88 -m 6` its `.webp`.
 
 ### G4 entity models (`src/quest/assets/vr/`, 2026-12-17 Meshy 7.5 Pro, carried over per `NOTE-models.md` §1 & §3)
 
@@ -244,8 +277,28 @@ Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centr
 | `vr_home_rescue.mlp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | 3,000 | 78,960 | `75cebc721dea4e551851bcdd4f68c47b6adb3577249fd9841f1259f02547a8b0` |
 | `vr_home_rescue.webp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | — | 68,746 | `1da56670cd5899cbf15ea63120d6da2ea2ebcae6bb01ce39add04e5e8c030917` |
 
+### The saliva springs (`src/quest/assets/vr/`, 2026-12-25)
+
+Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). `scripts/quest/monuments.py` (Blender) cuts the raw model (raw GLB SHA-256 `942f252ee356449edd2451c154f2f975cc94dd7c09505a972d5d2c42eff5670e`; kept with the Mac's Meshy work files, not yet archived on iDream) down, adds the water and bakes both onto one colour and one normal picture; `scripts/quest/convertProps.mjs` (`{ texture: true }`) packs them, the pictures with `cwebp -q 88 -m 6 -sharp_yuv`. Drawn by `springLook.ts`: outer radius 0.98, rim 0.35 over the street; the water's own zero is its level.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_spring.mlp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | 1,060 | 26,280 | `ac1a19ee972b770cb8a7e9ac17884d59a08c170e1905dd0663c20753058631d1` |
+| `vr_spring_water.mlp` | built in `monuments.py` | 468 | 10,216 | `e326c31bbd9284f0bd092a1936a85e0a6f0678c89b774ab6a519477779d6f09d` |
+| `vr_spring.webp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | — | 61,380 | `bf0b59cc00ab0bad7bfe05126df42afcd84d48998ca31bf8db7f93cac20a0690` |
+| `vr_spring_normal.webp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | — | 38,436 | `61f2f606ee0ab01cc2accf5893da4745703ee8358b3551c24213ecc4b62a1c31` |
+
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in `licenses/quest-props.md`.
+
+### The district gate (`src/quest/assets/props/`, 2026-12-25)
+
+Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). It replaces the first gate (its record: `licenses/quest-props.md`). `scripts/quest/monuments.py` (Blender, `gate`) measures the raw model's outlines (raw GLB SHA-256 `f10c2e55b9114ad28e51b9782316d05897ec31f5133803caf8cbf1da289ad146`; kept with the Mac's Meshy work files, not yet archived on iDream), builds a clean shell along them with the old gate's footprint, adds the star's socket and the ribbon and bakes the raw relief onto one colour picture. The source marks the ribbon with red vertex colours; `scripts/quest/convertProps.mjs --only district_gate` turns them into the mask that takes the teal and packs both files. Drawn in the street props' batch; its picture (`gateLook.ts`) is shared by every city.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `district_gate.mlp` | `01a2ac8d-c39b-760d-a8d7-83c76cd5fd1d` | 2,280 | 42,102 | `ddf0e9e0f6ca5b004ae537d08298c0eda3a1bc6951422b1042fce6433f9a2c19` |
+| `district_gate.webp` | `01a2ac8d-c39b-760d-a8d7-83c76cd5fd1d` | — | 97,044 | `5007bc25353499e5b1de6899ac788f51fd9edf23e8b80e15da325ee4289e6121` |
 
 ### Step 8 2D Web True-Up (`src/assets/models/props/`, flat web only — NOT in `allowedFiles.mjs`)
 

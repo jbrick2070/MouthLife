@@ -127,6 +127,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public struct HomeSky: Equatable, Sendable {
         public var top: Double?
         public var panelTop: Double?
+        /// The left edge of Home's panel where it stands beside the mouth (a phone held sideways; nil: none).
+        public var deckLeft: Double?
     }
     public let homeSky = OSAllocatedUnfairLock(initialState: HomeSky())
     /// The Earth's lift and size as shown, eased (render thread only).
@@ -148,6 +150,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var stageGumTier: QualityTier?
     private var companionGumShadow = EnamelShaders.GumShadow()
     private var stageGumShadow = EnamelShaders.GumShadow()
+    /// Whether the stage gum's haze stands where the score screen wants it.
+    private var stageGumHazed = false
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -538,6 +542,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         cosmicNodes.setCosmicIntroState(visible: mode == .cosmicIntro, beatIndex: cosmicBeatIndex)
+        // Home and the opening stand in a soft night sky; everywhere else keeps the plain dark.
+        let night: CGImage? = mode == .hub || mode == .cosmicIntro ? IntroArt.nightSky : nil
+        scene.background.contents = night ?? RenderBridge.color(hex: 0x04101C) as Any
         if mode == .cosmicIntro {
             cosmicOrbitYaw = 0
             cosmicNodes.rootNode.simdPosition = SIMD3<Float>(
@@ -644,6 +651,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         stageGumTier = nil
         stageGumShadow = EnamelShaders.GumShadow()
+        stageGumHazed = false
         syncGumTier(stage.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
         spareGerms = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeGerm(on: stage) })
         sparePools = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeAcidPool(on: stage) })
@@ -1538,9 +1546,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         arcadeEnamelController.setHeadlamp(
             worldPos: SIMD3<Float>(Float(interpX), Float(interpY + 2.4), Float(interpZ)),
             weight: 0.85,
-            depthStart: 28.0,
+            depthStart: appMode == .report ? Float(BrushCamera.reportHazeStart) : 28.0,
             depthDensity: 0.045
         )
+        // The score screen's camera stands farther off than a dive's: the gum's haze starts past the board too,
+        // or restored teeth and gum read olive grey.
+        let gumHazed = appMode == .report
+        if gumHazed != stageGumHazed, let gum = activeStageNodes?.gingivaBedNode.geometry?.firstMaterial {
+            stageGumHazed = gumHazed
+            gum.setValue(
+                NSValue(scnVector4: RenderBridge.scnVec4(
+                    gumHazed ? Float(BrushCamera.reportHazeStart) : 18.0, 0.085, 1.0, CitySkylineBuilder.testOldGum ? 0 : 1
+                )),
+                forKey: "depthCueVec"
+            )
+        }
         arcadeEnamelController.setFoamSamples(foamTrail)
 
         if districtSealBirthSec.contains(where: { $0 >= 0 }) {
@@ -1868,7 +1888,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 pitch: Double(hubOrbitPitch),
                 portrait: isPortrait,
                 parallaxX: Double(latestGyroSnapshot.parallaxX),
-                parallaxY: Double(latestGyroSnapshot.parallaxY)
+                parallaxY: Double(latestGyroSnapshot.parallaxY),
+                dolly: homeDeckBeside == nil ? 1 : BrushCamera.homeBesideDolly,
+                aspect: Double(viewportAspect)
             )
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 
@@ -1945,6 +1967,20 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             up: RenderBridge.scnVec3(0, 1, 0),
             localFront: RenderBridge.scnVec3(0, 0, -1)
         )
+        turnHomeAside()
+    }
+
+    /// The left edge of a panel standing beside Home's mouth, while Home is shown sideways.
+    private var homeDeckBeside: Double? {
+        guard appMode == .hub, !BrushCamera.isPortrait(aspect: Double(viewportAspect)) else { return nil }
+        return homeSky.withLock { $0.deckLeft }
+    }
+
+    private func turnHomeAside() {
+        guard let deckLeft = homeDeckBeside else { return }
+        let aspect = Double(viewportAspect)
+        let turn = BrushCamera.homeBesideTurn(deckLeft: deckLeft, aspect: aspect, verticalFovDeg: BrushCamera.fovDeg(aspect: aspect))
+        cameraNode.simdWorldOrientation = simd_quatf(angle: -Float(turn), axis: SIMD3<Float>(0, 1, 0)) * cameraNode.simdWorldOrientation
     }
 
     private func updateCameraRig(dt: Float) {
@@ -1968,6 +2004,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 up: RenderBridge.scnVec3(0, 1, 0),
                 localFront: RenderBridge.scnVec3(0, 0, -1)
             )
+            turnHomeAside()
         }
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits
@@ -1982,7 +2019,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         var target = (lift: 0.0, scale: BrushCamera.homeEarthScale)
         if let skyTop {
             let fov = BrushCamera.fovDeg(aspect: aspect)
-            let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true)
+            let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true, aspect: aspect)
             let teeth = BrushCamera.picturePart(of: homeFrontTeethTop, pose: rest, verticalFovDeg: fov).down
             // a panel pulled all the way up leaves no sky: the Earth stays where it was
             target = BrushCamera.homeEarthFit(top: skyTop, bottom: min(teeth, sky.panelTop ?? 1), aspect: aspect, verticalFovDeg: fov)

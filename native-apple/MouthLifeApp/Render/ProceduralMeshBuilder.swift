@@ -56,6 +56,8 @@ public final class CompanionArchNodes {
     public let crownFrames: [CompanionCrownFrame]
     public let gingivaNode: SCNNode
     public let gingivaMaterial: SCNMaterial
+    private let enamelMaterial: SCNMaterial
+    private var jawShade = SIMD4<Float>(0, 0, 0, 0)
     public let sugarSplatNodes: [SCNNode]
     public let polishHaloNode: SCNNode
     public let coachBrushNode: SCNNode
@@ -76,6 +78,7 @@ public final class CompanionArchNodes {
         crownFrames: [CompanionCrownFrame],
         gingivaNode: SCNNode,
         gingivaMaterial: SCNMaterial,
+        enamelMaterial: SCNMaterial,
         sugarSplatNodes: [SCNNode],
         polishHaloNode: SCNNode,
         coachBrushNode: SCNNode,
@@ -92,6 +95,7 @@ public final class CompanionArchNodes {
         self.crownFrames = crownFrames
         self.gingivaNode = gingivaNode
         self.gingivaMaterial = gingivaMaterial
+        self.enamelMaterial = enamelMaterial
         self.sugarSplatNodes = sugarSplatNodes
         self.polishHaloNode = polishHaloNode
         self.coachBrushNode = coachBrushNode
@@ -102,6 +106,7 @@ public final class CompanionArchNodes {
     }
 
     public func setHubModeLayout() {
+        shadeJaws(upper: 1, lower: 1)
         lowerJawNode.isHidden = false
         lowerJawNode.simdPosition = .zero
         lowerJawNode.opacity = 1.0
@@ -504,6 +509,7 @@ public final class CompanionArchNodes {
     private func applyJaws(_ cam: BrushCameraTarget) {
         Self.apply(cam.upperJaw, to: upperJawNode)
         Self.apply(cam.lowerJaw, to: lowerJawNode)
+        shadeJaws(upper: cam.upperJaw.opacity, lower: cam.lowerJaw.opacity)
     }
 
     private static func apply(_ jaw: BrushCameraJaw, to node: SCNNode) {
@@ -513,7 +519,19 @@ public final class CompanionArchNodes {
         }
         node.isHidden = !jaw.visible
         node.simdPosition = SIMD3<Float>(jaw.offset)
-        node.opacity = CGFloat(jaw.opacity)
+        // The jaw stays solid: see-through, its teeth and gum showed doubled through each other.
+        // Its dimming is in the enamel and gum paint (`jawShade`).
+        node.opacity = 1
+    }
+
+    /// How far each jaw is turned toward the dark (0 as it is), for the enamel and the gum.
+    private func shadeJaws(upper: Double, lower: Double) {
+        let shade = SIMD4<Float>(Float(1 - min(1, max(0, upper))), Float(1 - min(1, max(0, lower))), 0, 0)
+        guard shade != jawShade else { return }
+        jawShade = shade
+        let value = NSValue(scnVector4: RenderBridge.scnVec4(shade))
+        enamelMaterial.setValue(value, forKey: "jawShade")
+        gingivaMaterial.setValue(value, forKey: "jawShade")
     }
 
     /// Updates 3D sticky sugar-plaque overlay blobs on the Companion Arch (0..6 active splats).
@@ -587,9 +605,7 @@ public final class CosmicBackdropNodes {
     public let stationOrbitPivotNode: SCNNode
     public let stationAuroraNode: SCNNode
     public let cosmicShowcaseNode: SCNNode
-    public let hydroxyapatiteCrystalNode: SCNNode
-    public let atomicOrbitNode: SCNNode
-    public let fluorideLockNode: SCNNode
+    let introCrystal: IntroCrystal
     public let mohsLineupNode: SCNNode
     public let mohsSpecimenNodes: [SCNNode]
     public let mohsCompanionMineralNodes: [SCNNode]
@@ -615,9 +631,7 @@ public final class CosmicBackdropNodes {
         stationOrbitPivotNode: SCNNode,
         stationAuroraNode: SCNNode,
         cosmicShowcaseNode: SCNNode,
-        hydroxyapatiteCrystalNode: SCNNode,
-        atomicOrbitNode: SCNNode,
-        fluorideLockNode: SCNNode,
+        introCrystal: IntroCrystal,
         mohsLineupNode: SCNNode,
         mohsSpecimenNodes: [SCNNode],
         mohsCompanionMineralNodes: [SCNNode],
@@ -636,9 +650,7 @@ public final class CosmicBackdropNodes {
         self.stationOrbitPivotNode = stationOrbitPivotNode
         self.stationAuroraNode = stationAuroraNode
         self.cosmicShowcaseNode = cosmicShowcaseNode
-        self.hydroxyapatiteCrystalNode = hydroxyapatiteCrystalNode
-        self.atomicOrbitNode = atomicOrbitNode
-        self.fluorideLockNode = fluorideLockNode
+        self.introCrystal = introCrystal
         self.mohsLineupNode = mohsLineupNode
         self.mohsSpecimenNodes = mohsSpecimenNodes
         self.mohsCompanionMineralNodes = mohsCompanionMineralNodes
@@ -665,10 +677,11 @@ public final class CosmicBackdropNodes {
     }
 
     public func setCosmicIntroState(visible: Bool, beatIndex: Int = 0) {
+        if visible && cosmicShowcaseNode.isHidden { introCrystal.restart() }
         cosmicShowcaseNode.isHidden = !(visible && beatIndex < 3)
         cosmicBeatIndex = beatIndex
+        introCrystal.setBeat(beatIndex)
         mohsLineupNode.isHidden = !(visible && beatIndex == 1)
-        fluorideLockNode.isHidden = !(visible && beatIndex >= 2 && beatIndex < 3)
     }
 
     public func selectMohsSpecimen(_ index: Int) {
@@ -676,7 +689,7 @@ public final class CosmicBackdropNodes {
         selectedMohsIndex = clamped
         guard clamped < mohsDescriptors.count else { return }
         let desc = mohsDescriptors[clamped]
-        mohsSelectionRingNode.simdPosition = SIMD3<Float>(desc.localCenter.x, desc.localCenter.y - 0.74, desc.localCenter.z)
+        mohsSelectionRingNode.simdPosition = SIMD3<Float>(desc.localCenter.x, desc.localCenter.y - IntroArt.sampleHalf - 0.05, desc.localCenter.z)
         if let mat = mohsSelectionRingNode.geometry?.firstMaterial {
             mat.emission.contents = RenderBridge.color(hex: desc.accentHex)
             mat.diffuse.contents = RenderBridge.color(hex: desc.accentHex)
@@ -733,23 +746,7 @@ public final class CosmicBackdropNodes {
 
         guard !cosmicShowcaseNode.isHidden else { return }
 
-        hydroxyapatiteCrystalNode.simdEulerAngles = SIMD3<Float>(0, t * 0.55, sin(t * 0.9) * 0.12)
-        atomicOrbitNode.simdEulerAngles = SIMD3<Float>(sin(t * 0.5) * 0.25, -t * 0.72, 0)
-
-        if cosmicBeatIndex == 0 {
-            let s = 0.58 + 0.10 * sin(t * 2.2) + 0.07 * audio.w
-            hydroxyapatiteCrystalNode.simdScale = SIMD3<Float>(repeating: s)
-            atomicOrbitNode.simdScale = SIMD3<Float>(repeating: 1.32 + 0.06 * audio.z)
-        } else if cosmicBeatIndex == 1 {
-            hydroxyapatiteCrystalNode.simdScale = SIMD3<Float>(repeating: 1.0 + 0.04 * audio.x)
-            atomicOrbitNode.simdScale = SIMD3<Float>(repeating: 0.95)
-        } else {
-            hydroxyapatiteCrystalNode.simdScale = SIMD3<Float>(repeating: 1.06 + 0.04 * audio.x)
-            atomicOrbitNode.simdScale = SIMD3<Float>(repeating: 0.88)
-            fluorideLockNode.simdEulerAngles.y = t * 1.35
-            let lockScale = 0.80 + 0.10 * sin(t * 3.2) + 0.09 * audio.z
-            fluorideLockNode.simdScale = SIMD3<Float>(repeating: lockScale)
-        }
+        introCrystal.update(dt: dt, clock: nowSec, still: reducedMotion)
 
         if !mohsLineupNode.isHidden {
             mohsSelectionRingNode.simdEulerAngles.y = t * 1.2
@@ -786,6 +783,9 @@ public final class CartridgeStageNodes {
         let core: SCNNode?
         let halo: SCNNode?
         let material: SCNMaterial?
+        /// The sleeping colony's ring and how far it is filled; nil where the built-up shapes are kept.
+        let fill: SCNMaterial?
+        var filled: Float? = nil
         var wasRestored: Bool?
     }
 
@@ -837,10 +837,12 @@ public final class CartridgeStageNodes {
         for (id, siteRoot) in commensalSiteNodes {
             let core = siteRoot.childNode(withName: "colony_core", recursively: false)
             let halo = siteRoot.childNode(withName: "colony_halo", recursively: false)
+            let fill = siteRoot.childNode(withName: "colony_fill", recursively: false)
             cache[id] = ColonyNodeCache(
                 core: core,
                 halo: halo,
                 material: core?.geometry?.firstMaterial,
+                fill: fill?.geometry?.firstMaterial,
                 wasRestored: nil
             )
         }
@@ -870,9 +872,17 @@ public final class CartridgeStageNodes {
                 mat.emission.contents = restored ? restoredEmissionColor : beaconEmissionColor
             }
             entry.halo?.isHidden = !restored
+            // the sleeping creature has woken into the flower (the built-up crystal stays, recoloured)
+            if entry.fill != nil { entry.core?.isHidden = restored }
             colonyCache[id] = entry
         }
         let clean01 = Float(min(1.0, max(0.0, localCleanRatio)))
+        let filled = restored ? 1 : (clean01 * 50).rounded() / 50
+        if let ring = entry.fill, entry.filled != filled {
+            entry.filled = filled
+            ring.setValue(NSNumber(value: filled), forKey: "ringFill")
+            colonyCache[id] = entry
+        }
         let beatScale = audioBands.x * 0.09 + audioBands.z * 0.05
         let scale: Float = restored
             ? (1.10 + 0.07 * sin(nowSec * 3.4) + beatScale)
@@ -1667,6 +1677,7 @@ public enum ProceduralMeshBuilder {
             crownFrames: crownFrames,
             gingivaNode: gingivaNode,
             gingivaMaterial: resolvedGumMat,
+            enamelMaterial: enamelMaterial,
             sugarSplatNodes: splatNodes,
             polishHaloNode: polishHaloNode,
             coachBrushNode: coachBrushNode,
@@ -1736,22 +1747,6 @@ public enum ProceduralMeshBuilder {
         let brushRoot = SCNNode()
         brushRoot.name = "PacerCoachToothbrush"
         brushRoot.isHidden = true
-
-        // Glowing mint-cyan contact spotlight halo + translucent 45° luminous contact plane wedge
-        let contactHalo = SCNTorus(ringRadius: 1.02, pipeRadius: 0.068)
-        contactHalo.ringSegmentCount = 36
-        contactHalo.materials = [makeUnlitGlowMaterial(hex: 0x2DD4BF, opacity: 0.90, additive: true)]
-        let haloNode = SCNNode(geometry: contactHalo)
-        haloNode.simdEulerAngles = SIMD3<Float>(.pi * 0.5, 0, 0)
-        haloNode.simdPosition = SIMD3<Float>(0, 0, 0.05)
-        brushRoot.addChildNode(haloNode)
-
-        // Luminous gold-mint bristle contact plane ribbon so the 45° / Flat / Vertical angle reads from 3 feet away!
-        let anglePlane = SCNBox(width: 1.48, height: 1.72, length: 0.04, chamferRadius: 0.02)
-        anglePlane.materials = [makeUnlitGlowMaterial(hex: 0xFBBF24, opacity: 0.34, additive: true)]
-        let anglePlaneNode = SCNNode(geometry: anglePlane)
-        anglePlaneNode.simdPosition = SIMD3<Float>(0, -0.05, 0.03)
-        brushRoot.addChildNode(anglePlaneNode)
 
         // 3 x 6 soft tapered sonic bristle tufts (tips at z=0, bases at z=+0.84)
         let bristlesGroup = SCNNode()
@@ -2052,8 +2047,9 @@ public enum ProceduralMeshBuilder {
             var neckD = 0.9
             var zenith = 0.0
             var rootU = 0.0
-            for (i, sp) in spans.enumerated() where sClamped >= sp.s0 && sClamped <= sp.s1 {
-                rootU = (sClamped - sp.s0) / max(1e-6, sp.s1 - sp.s0)
+            // A column in the gap between two teeth takes the nearer one: left unclaimed, it stood out as a fin.
+            for (i, sp) in spans.enumerated() where sClamped >= sp.s0 - 0.0076 && sClamped <= sp.s1 + 0.0076 {
+                rootU = min(1.0, max(0.0, (sClamped - sp.s0) / max(1e-6, sp.s1 - sp.s0)))
                 // eased from tooth to tooth, so the ridge's edge has no steps
                 let beside = i + (rootU < 0.5 ? -1 : 1)
                 let next = spans.indices.contains(beside) ? spans[beside] : sp
@@ -2116,7 +2112,7 @@ public enum ProceduralMeshBuilder {
 
                 colors[idx * 4] = ao
                 colors[idx * 4 + 1] = marginal
-                colors[idx * 4 + 2] = 0.0
+                colors[idx * 4 + 2] = invertVertically ? 1.0 : 0.0 // which jaw, for `jawShade`
                 colors[idx * 4 + 3] = 0.0 // < 0.95 sentinel
             }
         }
@@ -2142,7 +2138,7 @@ public enum ProceduralMeshBuilder {
         return makeSCNGeometry(positions: positions, normals: normals, uvs: uvs, colors: colors, indices: indices)
     }
 
-    // MARK: - 3. Cosmic Backdrop, Orbital Earth, City Beacons, Lattice & Mohs Specimens
+    // MARK: - 3. Cosmic Backdrop, Orbital Earth, City Beacons & Mohs Specimens
 
     public static func buildCosmicBackdropNodes(
         cities: [HostCityDef] = defaultHostCities,
@@ -2195,19 +2191,8 @@ public enum ProceduralMeshBuilder {
             pinRoot.name = "city_pin_\(city.id)"
             pinRoot.simdPosition = dir * (rFloat + 0.36)
 
-            let beaconSphere = SCNSphere(radius: 0.56)
-            beaconSphere.segmentCount = 16
-            beaconSphere.materials = [makeUnlitGlowMaterial(hex: accentHex, opacity: 1.0)]
-            pinRoot.addChildNode(SCNNode(geometry: beaconSphere))
-
-            let haloTorus = SCNTorus(ringRadius: 0.92, pipeRadius: 0.08)
-            haloTorus.materials = [makeUnlitGlowMaterial(hex: accentHex, opacity: 0.65, additive: true)]
-            let haloNode = SCNNode(geometry: haloTorus)
-            let up = SIMD3<Float>(0, 1, 0)
-            if abs(simd_dot(up, dir)) < 0.999 {
-                haloNode.simdOrientation = simd_quatf(from: up, to: dir)
-            }
-            pinRoot.addChildNode(haloNode)
+            IntroArt.pin(accentHex).forEach(pinRoot.addChildNode)
+            pinRoot.simdOrientation = simd_quatf(from: SIMD3<Float>(0, 1, 0), to: dir)
 
             earthPivotNode.addChildNode(pinRoot)
             cityBeaconNodes[city.id] = pinRoot
@@ -2216,7 +2201,7 @@ public enum ProceduralMeshBuilder {
         // Orbital LEO Ring + Station Aurora Micro-Satellite (408 km LEO)
         let leoRadius = rFloat + 2.6
         let leoTorus = SCNTorus(ringRadius: CGFloat(leoRadius), pipeRadius: 0.09)
-        leoTorus.ringSegmentCount = 64
+        leoTorus.ringSegmentCount = 192
         leoTorus.pipeSegmentCount = 10
         leoTorus.materials = [makeUnlitGlowMaterial(hex: 0x34D399, opacity: 0.48, additive: true)]
         let leoRingNode = SCNNode(geometry: leoTorus)
@@ -2242,48 +2227,16 @@ public enum ProceduralMeshBuilder {
         cosmicShowcaseNode.isHidden = true
         rootNode.addChildNode(cosmicShowcaseNode)
 
-        let hydroxyapatiteCrystalNode = buildHydroxyapatiteLatticeNode()
-        cosmicShowcaseNode.addChildNode(hydroxyapatiteCrystalNode)
-
-        // Orbiting Stellar Nucleosynthesis Elements (20Ca Gold, 15P Violet, 8O Cyan)
-        let atomicOrbitNode = SCNNode()
-        atomicOrbitNode.name = "AtomicNucleosynthesisOrbit"
-        let atomHexes: [UInt32] = [0xFDE68A, 0xC084FC, 0x38BDF8]
-        let atomMats = atomHexes.map { makeGlossyPropMaterial(hex: $0, emissionHex: $0, roughness: 0.18) }
-        for i in 0..<18 {
-            let ang = (Float(i) / 18.0) * (.pi * 2.0)
-            let ringR: Float = 3.6 + Float(i % 3) * 0.95
-            let yOff: Float = Float((i % 5) - 2) * 0.85
-            let sphere = SCNSphere(radius: i % 3 == 0 ? 0.44 : 0.34)
-            sphere.segmentCount = 14
-            sphere.materials = [atomMats[i % 3]]
-            let atomNode = SCNNode(geometry: sphere)
-            atomNode.simdPosition = SIMD3<Float>(cos(ang) * ringR, yOff, sin(ang) * ringR)
-            atomicOrbitNode.addChildNode(atomNode)
-        }
-        cosmicShowcaseNode.addChildNode(atomicOrbitNode)
-
-        // 6 Incoming 9F Fluoride Ions locking into crystal lattice
-        let fluorideLockNode = SCNNode()
-        fluorideLockNode.name = "FluorideLatticeLock"
-        let fMat = makeGlossyPropMaterial(hex: 0x2DD4BF, emissionHex: 0x14B8A6, roughness: 0.12)
-        let fOctGeo = makeOctahedronGeometry(radius: 0.55)
-        fOctGeo.materials = [fMat]
-        for i in 0..<6 {
-            let ang = (Float(i) / 6.0) * (.pi * 2.0)
-            let fNode = SCNNode(geometry: fOctGeo)
-            fNode.simdPosition = SIMD3<Float>(
-                cos(ang) * 2.4,
-                (i % 2 == 0 ? 1.0 : -1.0) * 1.4,
-                sin(ang) * 2.4
-            )
-            fluorideLockNode.addChildNode(fNode)
-        }
-        cosmicShowcaseNode.addChildNode(fluorideLockNode)
+        let introCrystal = IntroCrystal()
+        cosmicShowcaseNode.addChildNode(introCrystal.backdropNode)
+        cosmicShowcaseNode.addChildNode(introCrystal.crystalNode)
+        cosmicShowcaseNode.addChildNode(introCrystal.orbitNode)
 
         // Mohs Scale Hardness Specimens Lineup (5 interactive benchmark pillars + Talc/Gypsum/Calcite/Fluorite mineral accents)
         let (mohsLineupNode, mohsSpecNodes, mohsCompNodes, mohsRingNode, mohsDescs) = buildMohsSpecimensLineup()
         cosmicShowcaseNode.addChildNode(mohsLineupNode)
+        IntroArt.dress(mohsSpecNodes)
+        mohsCompNodes.forEach { $0.isHidden = true }
 
         let backdrop = CosmicBackdropNodes(
             rootNode: rootNode,
@@ -2296,9 +2249,7 @@ public enum ProceduralMeshBuilder {
             stationOrbitPivotNode: stationOrbitPivotNode,
             stationAuroraNode: stationAuroraNode,
             cosmicShowcaseNode: cosmicShowcaseNode,
-            hydroxyapatiteCrystalNode: hydroxyapatiteCrystalNode,
-            atomicOrbitNode: atomicOrbitNode,
-            fluorideLockNode: fluorideLockNode,
+            introCrystal: introCrystal,
             mohsLineupNode: mohsLineupNode,
             mohsSpecimenNodes: mohsSpecNodes,
             mohsCompanionMineralNodes: mohsCompNodes,
@@ -2330,12 +2281,9 @@ public enum ProceduralMeshBuilder {
             var colors: [Float] = []
             var indices: [UInt32] = []
             for i in stride(from: group, to: starCount, by: groups) {
-                let frac = (Double(i) * 0.61803398875).truncatingRemainder(dividingBy: 1.0)
-                let u = Float(frac * 2.0 - 1.0)
-                let theta = Float(i) * 2.3999632
                 let r = Float(95 + (i % 7) * 14)
-                let s = sqrt(max(0.0, 1.0 - u * u))
-                let at = SIMD3<Float>(cos(theta) * s * r, u * r * 0.75 + 10.0, sin(theta) * s * r)
+                let dir = SIMD3<Float>(AppFeel.starDirection(i))
+                let at = SIMD3<Float>(dir.x * r, dir.y * r * 0.75 + 10.0, dir.z * r)
 
                 // the radius in screen pixels (as the square points it replaces), and how bright
                 let radius: CGFloat
@@ -2411,105 +2359,6 @@ public enum ProceduralMeshBuilder {
             pNode.simdPosition = SIMD3<Float>(0, 0, side * 0.95)
             root.addChildNode(pNode)
         }
-        return root
-    }
-
-    private static func buildHydroxyapatiteLatticeNode() -> SCNNode {
-        let root = SCNNode()
-        root.name = "HydroxyapatiteCrystalLattice"
-
-        // Translucent hexagonal prism (Ca10(PO4)6(OH)2)
-        let prismGeo = makeHexagonalPrismGeometry(radius: 2.15, height: 4.8)
-        prismGeo.materials = [makeGlossyPropMaterial(hex: 0xDCFCE7, emissionHex: 0x38BDF8, roughness: 0.08, opacity: 0.36)]
-        let prismNode = SCNNode(geometry: prismGeo)
-        prismNode.renderingOrder = 4
-        root.addChildNode(prismNode)
-
-        // Glowing top & bottom hex crystal rims
-        let rimMat = makeUnlitGlowMaterial(hex: 0x38BDF8, opacity: 0.88, additive: true)
-        for ySign: Float in [-1, 1] {
-            let ring = SCNTorus(ringRadius: 2.12, pipeRadius: 0.04)
-            ring.ringSegmentCount = 6
-            ring.pipeSegmentCount = 8
-            ring.materials = [rimMat]
-            let rNode = SCNNode(geometry: ring)
-            rNode.simdPosition = SIMD3<Float>(0, ySign * 2.4, 0)
-            root.addChildNode(rNode)
-        }
-
-        // 3-layer Ca2+, PO4(3-), OH- atomic lattice + bonds
-        let caMat = makeGlossyPropMaterial(hex: 0xFDE68A, emissionHex: 0xF59E0B, roughness: 0.2)
-        let pMat = makeGlossyPropMaterial(hex: 0xC084FC, emissionHex: 0x9333EA, roughness: 0.2)
-        let ohMat = makeGlossyPropMaterial(hex: 0x67E8F9, emissionHex: 0x06B6D4, roughness: 0.15)
-        let bondMat = makeUnlitGlowMaterial(hex: 0x5EEAD4, opacity: 0.72, additive: true)
-
-        let caSphere = SCNSphere(radius: 0.19); caSphere.segmentCount = 12; caSphere.materials = [caMat]
-        let pSphere = SCNSphere(radius: 0.15); pSphere.segmentCount = 12; pSphere.materials = [pMat]
-        let ohSphere = SCNSphere(radius: 0.17); ohSphere.segmentCount = 12; ohSphere.materials = [ohMat]
-
-        let layers: [Float] = [-1.6, 0.0, 1.6]
-        var layerPositions: [(ring: [SIMD3<Float>], tri: [SIMD3<Float>], oh: SIMD3<Float>)] = []
-
-        for (li, y) in layers.enumerated() {
-            var ringPts: [SIMD3<Float>] = []
-            var triPts: [SIMD3<Float>] = []
-            for k in 0..<6 {
-                let a = (Float(k) / 6.0) * (.pi * 2.0)
-                let p = SIMD3<Float>(cos(a) * 1.78, y, sin(a) * 1.78)
-                ringPts.append(p)
-                let n = SCNNode(geometry: caSphere)
-                n.simdPosition = p
-                root.addChildNode(n)
-            }
-            for k in 0..<3 {
-                let offset: Float = (li % 2 == 0) ? (.pi / 6.0) : (-.pi / 6.0)
-                let a = (Float(k) / 3.0) * (.pi * 2.0) + offset
-                let p = SIMD3<Float>(cos(a) * 0.98, y + (li % 2 == 1 ? 0.25 : -0.25), sin(a) * 0.98)
-                triPts.append(p)
-                let n = SCNNode(geometry: pSphere)
-                n.simdPosition = p
-                root.addChildNode(n)
-            }
-            let ohPt = SIMD3<Float>(0, y, 0)
-            let ohNode = SCNNode(geometry: ohSphere)
-            ohNode.simdPosition = ohPt
-            root.addChildNode(ohNode)
-            layerPositions.append((ring: ringPts, tri: triPts, oh: ohPt))
-        }
-
-        func addBond(_ a: SIMD3<Float>, _ b: SIMD3<Float>) {
-            let d = b - a
-            let len = simd_length(d)
-            guard len > 0.01 else { return }
-            let cyl = SCNCylinder(radius: 0.032, height: CGFloat(len))
-            cyl.radialSegmentCount = 6
-            cyl.materials = [bondMat]
-            let bNode = SCNNode(geometry: cyl)
-            bNode.simdPosition = (a + b) * 0.5
-            let up = SIMD3<Float>(0, 1, 0)
-            let dir = d / len
-            if abs(simd_dot(up, dir)) < 0.999 {
-                bNode.simdOrientation = simd_quatf(from: up, to: dir)
-            }
-            root.addChildNode(bNode)
-        }
-
-        for (li, L) in layerPositions.enumerated() {
-            for k in 0..<6 {
-                addBond(L.ring[k], L.ring[(k + 1) % 6])
-            }
-            for k in 0..<3 {
-                addBond(L.tri[k], L.oh)
-                addBond(L.tri[k], L.ring[(k * 2) % 6])
-                addBond(L.tri[k], L.ring[(k * 2 + 1) % 6])
-            }
-            if li > 0 {
-                let prev = layerPositions[li - 1]
-                for k in 0..<6 { addBond(prev.ring[k], L.ring[k]) }
-                addBond(prev.oh, L.oh)
-            }
-        }
-
         return root
     }
 
@@ -2772,11 +2621,19 @@ public enum ProceduralMeshBuilder {
             siteRoot.name = "commensal_site_\(spawn.id)"
             siteRoot.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.52, Float(spawn.pos.z))
 
-            let oct = makeOctahedronGeometry(radius: 0.56)
-            oct.materials = [makeGlossyPropMaterial(hex: colors.colonyBeaconHex, emissionHex: colors.colonyBeaconHex, roughness: 0.12)]
-            let coreNode = SCNNode(geometry: oct)
-            coreNode.name = "colony_core"
-            siteRoot.addChildNode(coreNode)
+            let sleeper = SpriteModels.sleepingColony(tintHex: colors.colonyBeaconHex)
+            if let sleeper {
+                // on the ground, so growing as the ring fills keeps its foot there
+                sleeper.name = "colony_core"
+                sleeper.simdPosition = SIMD3<Float>(0, -0.52, 0)
+                siteRoot.addChildNode(sleeper)
+            } else {
+                let oct = makeOctahedronGeometry(radius: 0.56)
+                oct.materials = [makeGlossyPropMaterial(hex: colors.colonyBeaconHex, emissionHex: colors.colonyBeaconHex, roughness: 0.12)]
+                let coreNode = SCNNode(geometry: oct)
+                coreNode.name = "colony_core"
+                siteRoot.addChildNode(coreNode)
+            }
 
             let haloNode = buildCommensalCrystalHaloNode(tintHex: colors.colonyRestoredHex)
             haloNode.name = "colony_halo"
@@ -2785,10 +2642,19 @@ public enum ProceduralMeshBuilder {
             SpriteModels.dressColony(haloNode, lift: 0.18, tintHex: colors.colonyRestoredHex)
             siteRoot.addChildNode(haloNode)
 
-            let guideRing = SCNTorus(ringRadius: 0.96, pipeRadius: 0.055)
-            guideRing.materials = [makeGlossyPropMaterial(hex: 0x0F172A, emissionHex: colors.colonyBeaconHex, roughness: 0.25)]
-            let ringNode = SCNNode(geometry: guideRing)
-            ringNode.simdPosition = SIMD3<Float>(0, -0.44, 0)
+            let ringNode: SCNNode
+            if sleeper != nil {
+                ringNode = SCNNode(geometry: makeFillingRingGeometry(hex: colors.colonyBeaconHex))
+                ringNode.name = "colony_fill"
+                // drawn after the floor: it writes no depth, so a floor drawn later painted over it
+                ringNode.renderingOrder = 5
+            } else {
+                let guideRing = SCNTorus(ringRadius: 0.96, pipeRadius: 0.055)
+                guideRing.materials = [makeGlossyPropMaterial(hex: 0x0F172A, emissionHex: colors.colonyBeaconHex, roughness: 0.25)]
+                ringNode = SCNNode(geometry: guideRing)
+            }
+            // the flat ring lies higher than the thin torus did, or the floor's humps cover it
+            ringNode.simdPosition = SIMD3<Float>(0, sleeper != nil ? -0.3 : -0.44, 0)
             siteRoot.addChildNode(ringNode)
 
             rootNode.addChildNode(siteRoot)
@@ -2866,11 +2732,15 @@ public enum ProceduralMeshBuilder {
 
         // 9. Supply Relay Beacons
         var relayBeaconNodes: [SCNNode] = []
-        let beaconGeo = makeOctahedronGeometry(radius: 0.62)
+        var beaconGeo = makeOctahedronGeometry(radius: 0.62)
         // Picked per city so the pickup stands out from that city's plaque (it used to be a fixed
         // yellow, which vanished on yellow plaque). Same rule as the web edition.
         let supplyBeaconHex = pickSupplyBeaconTint(cartridge.palette)
-        beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
+        if SpriteModels.useModels && !SpriteModels.testUseOld {
+            beaconGeo = SpriteModels.beaconGem(radius: 0.62, hex: supplyBeaconHex)
+        } else {
+            beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
+        }
         for (idx, pos) in cartridge.beaconDropSlots.enumerated() {
             let y = Float(groundUnder(cartridge: cartridge, x: pos.x, z: pos.z, radius: 0.5))
             let bNode = SCNNode(geometry: beaconGeo)
@@ -3667,6 +3537,61 @@ public enum ProceduralMeshBuilder {
         return mat
     }
 
+    /// A flat soft ring on the ground that fills with light, from the far side round, as its patch gets clean.
+    /// Its material takes `ringFill` (0 to 1).
+    static func makeFillingRingGeometry(hex: UInt32) -> SCNGeometry {
+        let steps = 64
+        var positions: [SCNVector3] = []
+        var spots: [CGPoint] = []
+        var indices: [UInt32] = []
+        for i in 0...steps {
+            let share = Float(i) / Float(steps)
+            let a = share * 2 * .pi
+            // clear of the creature's own base
+            for (across, r) in [(0, Float(0.88)), (1, Float(1.34))] {
+                positions.append(SCNVector3(sin(a) * r, 0, -cos(a) * r))
+                spots.append(CGPoint(x: CGFloat(share), y: CGFloat(across)))
+            }
+            if i < steps {
+                let at = UInt32(i * 2)
+                indices += [at, at + 1, at + 2, at + 2, at + 1, at + 3]
+            }
+        }
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(textureCoordinates: spots)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: hex)
+        material.isDoubleSided = true
+        material.writesToDepthBuffer = false
+        material.blendMode = .alpha
+        material.shaderModifiers = [
+            .geometry: """
+            #pragma varyings
+            float2 ringSpot;
+            #pragma body
+            out.ringSpot = _geometry.texcoords[0];
+            """,
+            .fragment: """
+            #pragma arguments
+            float ringFill;
+            #pragma transparent
+            #pragma body
+            float soft = 1.0 - smoothstep(0.55, 1.0, abs(in.ringSpot.y * 2.0 - 1.0));
+            float lit = 1.0 - smoothstep(ringFill - 0.008, ringFill + 0.008, in.ringSpot.x);
+            if (ringFill <= 0.0) { lit = 0.0; }
+            // the unfilled part is a darker track, so it shows on a bright cleared floor too
+            float share = soft * mix(0.48, 0.95, lit);
+            _output.color = float4(_output.color.rgb * mix(0.45, 1.15, lit) * share, share);
+            """
+        ]
+        material.setValue(NSNumber(value: Float(0)), forKey: "ringFill")
+        geometry.materials = [material]
+        return geometry
+    }
+
     public static func makeOctahedronGeometry(radius r: Float) -> SCNGeometry {
         let verts: [SIMD3<Float>] = [
             SIMD3<Float>(0, r, 0),   // 0 top
@@ -3908,7 +3833,7 @@ public enum ProceduralMeshBuilder {
         makeSCNGeometry(positions: b.positions, normals: b.normals, uvs: b.uvs, colors: b.colors, indices: b.indices)
     }
 
-    private static func makeSCNGeometry(
+    static func makeSCNGeometry(
         positions: [Float],
         normals: [Float],
         uvs: [Float],

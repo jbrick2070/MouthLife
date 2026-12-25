@@ -11,7 +11,7 @@ import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
-import { DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain } from '../src/engine/render/models/stageSky';
+import { DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -363,6 +363,31 @@ describe('the painted evening behind the stage', () => {
     expect(sky.standing).toBe(false);
   });
 
+  it('a city whose buildings failed to load asks for them again, and keeps its one sky', async () => {
+    const { picture, freed } = painted();
+    let asked = 0;
+    let skies = 0;
+    const hands: CityStageHands = {
+      loadKit: (city) => (asked++ === 0 ? Promise.reject(new Error('offline')) : Promise.resolve(kitOf(city))),
+      loadProps: () => (asked < 2 ? Promise.reject(new Error('offline')) : Promise.resolve(lampFiles())),
+      nextFrame: () => Promise.resolve(),
+      ready: () => Promise.resolve(),
+      loadSky: () => (skies++, Promise.resolve(picture)),
+    };
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    await settle(() => sky.standing);
+    const pieces = sky.group.children.length;
+    sky.setTier('ultra');
+    await settle(() => sky.group.children.length > pieces);
+    expect(asked).toBe(2);
+    expect(skies).toBe(1);
+    expect(sky.group.children.length).toBe(pieces + 2); // the city and its street, no second sky
+    expect(freed()).toBe(0);
+    for (const mesh of sky.drawing.group.children.slice(1, 2)) expect(mesh.visible, 'the drawn sky stays away').toBe(false);
+    sky.dispose();
+    expect(freed()).toBe(1);
+  });
+
   it('every playable city has its strip', () => {
     for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
       const file = readFileSync(`src/assets/models/sky/${cartridge.hostId}.webp`);
@@ -483,6 +508,17 @@ describe("a city's models on the stage", () => {
       }
     });
   }
+
+  it('the far row stands in the haze of the painted sky, not of the drawing', () => {
+    const toronto = PLAYABLE_CARTRIDGES.world_1;
+    const steps = toronto.districts.map(() => new THREE.Vector4());
+    const built = runNow(stageCityModelsSteps(toronto, CITY_SKYLINE_MODELS.toronto, cityArtForHost('toronto')!, kitOf('toronto'), false, steps));
+    const row = built.group.getObjectByName('DistantRow') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const haze = row.material.uniforms.uHaze.value as THREE.Vector4;
+    expect(new THREE.Color(haze.x, haze.y, haze.z).getHex()).toBe(STRIP_HAZE.toronto);
+    expect(Object.keys(STRIP_HAZE).sort()).toEqual(Object.keys(DISTANT_ROW).sort());
+    built.dispose();
+  });
 
   it("a light copy's piers are lowered to the ground", () => {
     const far = kitOf('new_orleans').models.get('no_bridge')!.far;

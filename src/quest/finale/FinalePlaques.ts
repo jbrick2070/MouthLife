@@ -26,6 +26,7 @@ import { DEFAULT_CONTROL_NAMES, formatTakeOffLine, formatViewsButton, type Contr
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
 import { cityThemeForIndex } from './cityThemes';
+import type { HostPortraits } from './hostPortraits';
 
 export type FinalePillId = 'views' | 'skip';
 
@@ -65,6 +66,7 @@ function pointInPillRect(r: PillRect, cx: number, cy: number): boolean {
 }
 
 export interface FinaleHostInfo {
+  readonly id: string;
   readonly cityName: string;
   readonly worldTitle: string;
   readonly hostName: string;
@@ -87,6 +89,7 @@ function resolveHostInfo(cityIndex: number): FinaleHostInfo {
   const hostName = host?.hostName ?? 'City Host';
   const people = hostName.includes('&') ? 2 : 1;
   return {
+    id: hostId ?? '',
     // ("Station Aurora (408 km LEO)" is its address; the banner wants its name.)
     cityName: (host?.city ?? cart?.title ?? 'City').replace(/\s*\(.*\)$/, ''),
     worldTitle: cart?.title ?? host?.city ?? 'City',
@@ -150,6 +153,8 @@ export class FinalePlaques {
   private readonly nowMs: () => number;
   private readonly veilMat: THREE.MeshBasicMaterial;
   private readonly hosts: readonly FinaleHostInfo[];
+  /** The hosts, painted. Until the picture has loaded, and without it, the badge draws simple faces of its own. */
+  private portraits: HostPortraits | null = null;
   private readonly allGold: boolean;
   private readonly finishes: readonly MolarFinish[];
   private readonly worldIndex: number;
@@ -228,6 +233,13 @@ export class FinalePlaques {
     this.veilMesh.name = 'quest-finale-veil';
     this.veilMesh.renderOrder = 1005;
     this.veilMesh.visible = false;
+  }
+
+  /** Hands over the painted hosts, which the plaque disposes. It is drawn afresh with them at the next update. */
+  setPortraits(portraits: HostPortraits): void {
+    this.portraits?.dispose();
+    this.portraits = portraits;
+    this.hudMode = 0;
   }
 
   /** Anchors the HUD plaque cleanly 2.4 m ahead of the viewer at horizon eye level (never head-locked). */
@@ -598,6 +610,9 @@ export class FinalePlaques {
       const ps = p === 0 ? s : s * 0.88;
       const cy = footY - ps * 0.42;
       const r = ps * 0.3;
+      const toward = dir * (p === 0 ? 1 : -1);
+      const swing = p === 0 ? wave : -wave * 0.8;
+      if (this.portraits?.draw(g, info.id, p, { cx, cy, size: ps, toward, wave: swing })) continue;
 
       g.fillStyle = '#0b1530';
       g.beginPath();
@@ -643,10 +658,9 @@ export class FinalePlaques {
       g.stroke();
 
       // Waving hand reaching inward past the gold cameo rim.
-      const toward = dir * (p === 0 ? 1 : -1);
       const shx = cx + toward * ps * 0.17;
       const shy = cy + ps * 0.14;
-      const a = -1.0 + (p === 0 ? wave : -wave * 0.8);
+      const a = -1.0 + swing;
       const hx = shx + toward * Math.cos(a) * ps * 0.3;
       const hy = shy + Math.sin(a) * ps * 0.3;
       g.strokeStyle = info.skinHex;
@@ -864,6 +878,8 @@ export class FinalePlaques {
   }
 
   dispose(): void {
+    this.portraits?.dispose();
+    this.portraits = null;
     this.hudMesh.geometry.dispose();
     this.hudMesh.material.dispose();
     this.hudTex.dispose();

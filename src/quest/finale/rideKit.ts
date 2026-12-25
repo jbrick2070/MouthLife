@@ -47,7 +47,11 @@ export const ARRIVAL_URLS: Readonly<Record<string, string>> = {
 export interface RideModel {
   near: PropMesh;
   far: PropMesh;
-  /** A second light copy for the middle distance, for the models whose far copy lost too much (scripts/quest/rideFar.mjs). */
+  /**
+   * A second light copy for the middle distance, for the models whose far copy lost too much (scripts/quest/rideFar.mjs).
+   * The tooth's is its crown alone, for the portal, whose gums hide the rest. Its painted shade is in the lower half
+   * of the picture's alpha (scripts/quest/paintTooth.mjs): 1/2 is none, and at 0.23 the crown is darkest.
+   */
   mid?: PropMesh;
 }
 
@@ -112,6 +116,7 @@ async function loadPicture(url: string): Promise<THREE.Texture> {
 /**
  * The picture of the city a flight arrives at, or null where there is none (the Grand Ending). Not part of
  * `acquireRideKit`: the street during play uses the kits too and never shows this. The caller disposes the texture.
+ * A sky shader has to look it up first and test for its edges after: the other way round leaves faint dashes along its top.
  */
 export async function loadArrival(city: string): Promise<THREE.Texture | null> {
   const url = ARRIVAL_URLS[city];

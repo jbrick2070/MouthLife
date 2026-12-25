@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { ModelMesh } from './modelFile';
 import { buildAlleyWalls, sampleTerrainHeight } from '../../physics/CollisionSystem';
 import type { WorldCartridge } from '../../types';
+import { computeToothSeamsX } from '../toothSeams';
 
 /**
  * The Home and brushing mouth's sculpted teeth (scripts/web-models/exportTeeth.py). Each takes the exact place and
@@ -70,6 +71,7 @@ export function stageCrownPlaces(c: WorldCartridge): CrownPlace[] {
   const maxX = Math.max(...b.map((p) => p.maxX));
   const minZ = Math.min(...b.map((p) => p.minZ));
   const maxZ = Math.max(...b.map((p) => p.maxZ));
+  const seams = computeToothSeamsX(c);
   const row = (fromX: number, fromZ: number, toX: number, toZ: number, yaw: number, back: boolean): void => {
     const length = Math.hypot(toX - fromX, toZ - fromZ);
     const tall = back ? RIM.tallEnds : RIM.tall;
@@ -78,10 +80,15 @@ export function stageCrownPlaces(c: WorldCartridge): CrownPlace[] {
       const share = (i + 0.5) / n;
       const side = Math.abs(share - 0.5) * 2;
       const model: ToothModelName = back || side > 0.4 ? 'molar' : 'premolar';
+      const x = fromX + (toX - fromX) * share;
+      // The gum rises to a point at each seam between teeth: a crown standing there is lifted with it, or only a
+      // half-moon of it shows.
+      const papilla = Math.max(0, ...seams.map((sx) => Math.exp(-(((x - sx) / 1.35) ** 2))));
+      const lift = Math.max(0, 1.05 + 0.75 * papilla - (tall - RIM.foot));
       out.push({
         model,
-        x: fromX + (toX - fromX) * share,
-        y: -RIM.foot + tall / 2,
+        x,
+        y: -RIM.foot + tall / 2 + lift,
         z: fromZ + (toZ - fromZ) * share,
         halfW: length / n / 2,
         halfD: RIM.deep / 2,

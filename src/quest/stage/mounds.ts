@@ -14,10 +14,15 @@ import { CELL_SIZE, CLEAN_THRESHOLD } from '../../config/gameConfig';
 import { ORAL_LIGHTING_GLSL } from '../../engine/render/OralLighting';
 import { TUNING } from '../tuning';
 
-/** At most this many mounds are drawn. */
-export const MOUND_CAP = 256;
+/** At most this many mounds are drawn: 9,600 triangles an eye (it was 256 of 60 triangles, 15,360). */
+export const MOUND_CAP = 192;
 /** Only within this far of the eye (metres). */
 export const MOUND_RADIUS_M = 12;
+/**
+ * Behind the head only the mounds this near are drawn (metres), so the cap is spent on the street ahead. The view
+ * reaches 72 degrees off the head's own direction at this distance and less beyond it, even looking down.
+ */
+export const MOUND_BEHIND_M = 3;
 /** Mound sites are this many grid cells apart (4 cells: one metre). */
 export const MOUND_SPACING_CELLS = 4;
 /** A site starts to show a mound at this plaque density... */
@@ -66,7 +71,8 @@ const nearerFirst = (a: MoundSite, b: MoundSite) => (a.x - sortEyeX) ** 2 + (a.z
  * The mounds to draw for an eye at (x, z) (cartridge units): dirty sites within the radius, nearest
  * first, at most `cap`. `shown` holds the cells drawn last time: those stay until their cell is clean
  * (hysteresis), new ones need MOUND_MIN_DENSITY. `out` is filled and returned, its site objects taken
- * from `pool` (kept by the caller from frame to frame, so a frame allocates no new sites).
+ * from `pool` (kept by the caller from frame to frame, so a frame allocates no new sites). With `look`
+ * (where the head looks), what is behind it farther than `behind` is left out.
  */
 export function selectMounds(
   grid: MoundGrid,
@@ -76,6 +82,8 @@ export function selectMounds(
   cap = MOUND_CAP,
   out: MoundSite[] = [],
   pool: MoundSite[] = [],
+  look: { x: number; z: number } | undefined = undefined,
+  behind = 0,
 ): MoundSite[] {
   out.length = 0;
   let n = 0;
@@ -93,6 +101,7 @@ export function selectMounds(
       const dx = p.x - eye.x;
       const dz = p.z - eye.z;
       if (dx * dx + dz * dz > r2) continue;
+      if (look && dx * look.x + dz * look.z < 0 && dx * dx + dz * dz > behind * behind) continue;
       const gx = Math.floor(p.x / CELL_SIZE);
       const gz = Math.floor(p.z / CELL_SIZE);
       if (gx < 0 || gz < 0 || gx >= grid.gridW || gz >= grid.gridH) continue;
@@ -199,15 +208,39 @@ export function moundShape(cell: number, out: { squash: number; height: number }
 const NO_POPS: { cell: number; x: number; z: number }[] = [];
 
 /**
- * A unit lump: a smooth bell (height 1, foot radius 1) whose foot meets the ground tangentially, so it
- * reads as film heaped up rather than a disc laid on top. Its normals come from the true profile.
+ * A unit lump (height 1, foot radius 1): soft film heaped up, broad on top and never pointed, its foot
+ * meeting the ground tangentially. Not quite round: it bulges and its top sits a little to one side, and
+ * each mound is turned its own way.
  */
-function lumpGeometry(): THREE.LatheGeometry {
-  // G1.0: 10 segments round and 4 profile points, 60 triangles a mound (it was 18 x 10, 324). Up to 256
-  // are drawn per eye, most of them a few pixels high; the profile keeps the same low dome,
-  // (1 - r²)² high at radius r, sampled where it bends.
-  const pts = [1, 0.72, 0.38, 0].map((r) => new THREE.Vector2(Math.max(r, 0.0001), (1 - r * r) ** 2));
-  return new THREE.LatheGeometry(pts, 10);
+export function lumpGeometry(): THREE.BufferGeometry {
+  // 10 segments round and 4 rings, 50 triangles a mound. Up to MOUND_CAP are drawn per eye, most of them
+  // a few pixels high. The normals come from the true curve,
+  // (1 - r^2.4)^1.6 high at radius r, so four rings shade as a round top.
+  const rings = [1, 0.78, 0.44, 0];
+  const across = 10;
+  const position: number[] = [];
+  const normal: number[] = [];
+  const index: number[] = [];
+  rings.forEach((r, i) => {
+    const h = (1 - r ** 2.4) ** 1.6;
+    const fall = 1.6 * 2.4 * (1 - r ** 2.4) ** 0.6 * r ** 1.4;
+    const n = Math.hypot(1, fall);
+    for (let k = 0; k <= across; k++) {
+      const a = (k / across) * Math.PI * 2;
+      const bulge = 0.917 + 0.06 * Math.sin(2 * a + 1.1) + 0.04 * Math.sin(3 * a + 2.3);
+      position.push(Math.sin(a) * r * bulge + 0.1 * h, h, Math.cos(a) * r * bulge - 0.06 * h);
+      normal.push((Math.sin(a) * fall) / n, 1 / n, (Math.cos(a) * fall) / n);
+      if (i === 0 || k === 0) continue;
+      const [b, c] = [i * (across + 1) + k, (i - 1) * (across + 1) + k];
+      index.push(c - 1, c, b - 1);
+      if (r > 0) index.push(c, b, b - 1);
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  g.setIndex(index);
+  return g;
 }
 
 /** The enamel uniforms the mounds share (the same objects, so the city's palette, light and dye reach them). */
@@ -286,6 +319,8 @@ export interface MoundFrame {
   grid: MoundGrid;
   /** The eye, cartridge units. */
   eye: { x: number; z: number };
+  /** Where the head looks. Left out: the mounds are drawn all round the eye. */
+  look?: { x: number; z: number };
   metresPerUnit: number;
   /** The terrain height under a point (the sim's own sampler). */
   terrainY(x: number, z: number): number;
@@ -416,7 +451,7 @@ export class PlaqueMounds {
     }
     const radius = MOUND_RADIUS_M / f.metresPerUnit;
     const pops = moundPops(f.grid, this.shown, f.eye, radius, this.pops, this.popPool);
-    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites, this.sitePool);
+    const sites = selectMounds(f.grid, f.eye, radius, this.shownCells, MOUND_CAP, this.sites, this.sitePool, f.look, MOUND_BEHIND_M / f.metresPerUnit);
     const next = this.spare;
     next.clear();
     this.shownCells.clear();

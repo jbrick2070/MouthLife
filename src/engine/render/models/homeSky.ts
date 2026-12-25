@@ -72,7 +72,7 @@ const DROP_FRAG = /* glsl */ `
   void main() {
     vec3 N = normalize(vNormal);
     vec3 V = normalize(vToEye);
-    float facing = max(dot(N, V), 0.0);
+    float facing = clamp(dot(N, V), 0.0, 1.0);
     float glint = pow(max(dot(N, normalize(V + vec3(0.35, 0.7, 0.3))), 0.0), 30.0);
     vec3 col = vTint * (0.62 + 0.42 * facing) + vTint * pow(1.0 - facing, 2.0) * 0.6 + vec3(0.4) * glint;
     gl_FragColor = vec4(min(col, vec3(0.92)), 1.0);

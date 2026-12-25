@@ -3,6 +3,7 @@
 // maps active inputs into pooled VirtualPads (drive & tool), pooled UiRays (up to 4, leading hand first),
 // and pooled GripPoses with zero per-frame heap allocations. Pure (no three.js, no DOM).
 
+import type { GlovePose } from '../cockpit/gloveFingers';
 import type { HandPref } from '../comfortPrefs';
 import type { HapticPadLike } from '../haptics';
 import type { CabCalibration, Vec3 } from '../rig';
@@ -67,6 +68,10 @@ export interface RoutedGlovePose {
   visible: boolean;
   snapped: boolean;
   alpha: number;
+  /** What the glove's fingers do while it holds no control. Only for the eye: grabbing never reads it. */
+  fingers: GlovePose;
+  /** True for a controller's grip, false for a tracked palm. */
+  controller: boolean;
   readonly position: Vec3;
   readonly forward: Vec3;
   readonly up: Vec3;
@@ -467,10 +472,26 @@ function createRoutedGlovePose(): RoutedGlovePose {
     visible: false,
     snapped: false,
     alpha: 0,
+    fingers: 'open',
+    controller: false,
     position: { x: 0, y: 0, z: 0 },
     forward: { x: 0, y: 0, z: -1 },
     up: { x: 0, y: 1, z: 0 },
   };
+}
+
+/** A tracked index fingertip this far from the middle of the palm is stretched out, metres. */
+const INDEX_OUT_M = 0.075;
+
+/** What a glove's fingers do: closed with the grip or the trigger, and on a tracked hand what that hand does. */
+function gloveFingersFor(controller: boolean, closed: boolean, pad: PadLike | null, hand: HandState): GlovePose {
+  if (controller) return closed || buttonDown(pad, XR_BUTTON.trigger) ? 'grip' : 'open';
+  if (hand.pinching) return 'hold';
+  if (!closed) return 'open';
+  const tip = hand.indexTip.position;
+  const palm = hand.palm.position;
+  const out = hand.indexTip.valid && Math.hypot(tip.x - palm.x, tip.y - palm.y, tip.z - palm.z) > INDEX_OUT_M;
+  return out ? 'point' : 'grip';
 }
 
 function clearRoutedGlovePose(g: RoutedGlovePose): void {
@@ -1380,6 +1401,8 @@ export class InputRouter {
       dg.visible = true;
       dg.snapped = this.grabOut.stickHeld;
       dg.alpha = driveAlpha;
+      dg.controller = driveHasCtrl;
+      dg.fingers = gloveFingersFor(driveHasCtrl, driveClosed, this.out.drive, driveHandState);
       dg.position.x = drivePos.x;
       dg.position.y = drivePos.y;
       dg.position.z = drivePos.z;
@@ -1398,6 +1421,8 @@ export class InputRouter {
       tg.visible = true;
       tg.snapped = this.grabOut.leverHeld;
       tg.alpha = toolAlpha;
+      tg.controller = toolHasCtrl;
+      tg.fingers = gloveFingersFor(toolHasCtrl, toolClosed, this.out.tool, toolHandState);
       tg.position.x = toolPos.x;
       tg.position.y = toolPos.y;
       tg.position.z = toolPos.z;

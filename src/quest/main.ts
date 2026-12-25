@@ -8,7 +8,7 @@
 // table and back on the same live run. Nothing here talks to a network.
 
 import * as THREE from 'three';
-import { CELL_SIZE, DISCLOSE_DURATION_SEC, DISTRICT_SEAL_CLEAN_RATIO, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
+import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD, BRUSH_HYDROSONIC_RADIUS_MULT, BRUSH_OVERDRIVE_RADIUS_MULT, CELL_SIZE, DISCLOSE_DURATION_SEC, DISTRICT_SEAL_CLEAN_RATIO, FLOSS_ZIP_ASSIST_ENTRY_DIST, PROBE_KNOCKBACK_SEC, PROBE_MOVE_SPEED, SURGE_MAX } from '../config/gameConfig';
 import { COACH_LANGUAGES, COACH_LANGUAGE_INFO, isCoachLanguage } from '../config/brushCoach';
 import { EventBus } from '../engine/EventBus';
 import { HYDRA_COLORS } from '../engine/render/EntityBatchRenderer';
@@ -47,6 +47,7 @@ import {
   type ReticleInput,
 } from './cockpit/reticle';
 import { FlossStrand } from './cockpit/flossStrand';
+import { SealFlight } from './cockpit/sealFlight';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { CabAssists, type AssistStep } from './cockpit/cabAssists';
 import { solidCabWalls } from './cockpit/cabWalls';
@@ -106,11 +107,15 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { loadVrEntityModels, vrEntityModelsNow, vrEntityModelsSettled, vrEntityModelsTextures } from './stage/germLook';
+import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel } from './cockpit/cabBodyModel';
+import { bendFingers } from './cockpit/gloveFingers';
+import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
+import { loadVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
   formatCoachLine,
+  ghostFingers,
   loadCoachDone,
   translateCoachLine,
   VrCoach,
@@ -161,6 +166,7 @@ import {
   SETTINGS_TABS,
   type VictoryViewModel,
 } from './panel/victoryModel';
+import { FINALE_HOST_IDS } from '../config/cityFinale';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWorld';
@@ -226,6 +232,7 @@ import { QuestStage, type MountedCity, type StageFrame } from './stage/QuestStag
 import { supportsMuseumArch } from './stage/museumArch';
 import { MUSEUM_GALLERY_SKY } from './stage/museumGallery';
 import { readTuftPoseWorld, type NEAR_FADE_BASIC, type NEAR_FADE_LIT } from './stage/closeUp';
+import { onStreet, SWEEP } from './stage/sweepArc';
 import { buildCabSky, skyArtItems } from './stage/cabSky';
 import { createPaintedSky, skyMirrorUniforms } from './stage/paintedSky';
 import { bearingDirection, skyColourAt, skyTimeFor } from './stage/skyLook';
@@ -233,6 +240,7 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
+import { GATE_MAP, loadGatePicture } from './stage/gateLook';
 import { sparkPicture } from './stage/sparkShapes';
 import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
@@ -240,7 +248,7 @@ import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
 import { startHeadingFor } from './stage/startViews';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
-import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
+import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, PROP_MAP_ANISOTROPY, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
@@ -496,9 +504,9 @@ export interface QuestTestHook {
   /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units) and size. */
   liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
   /**
-   * G1 fix: the bristles' sweep fan (the translucent field round the tufts) as world points across its
-   * surface, at its widest while scrubbing (SWEEP_FAN_REACH): the base brush's, or with `widest` the
-   * Bass upgrade's arc and overdrive as well, for clearance checks.
+   * G1 fix: the brush's sweep (in the cab the arc on the street, at the table the fan) as world points
+   * across its surface: the base brush's, or with `widest` as far as every upgrade and overdrive take it,
+   * for clearance checks.
    */
   bristleFieldPoints(fan?: 'base' | 'widest'): Vec3[];
   /** G1 fix: each binnacle strut's axis ends (world) and its rod's radius (cartridge units). */
@@ -1064,7 +1072,6 @@ const cabMotionStepScratch: CabStep = {
 const cabMotionFrameScratch = createCabFrameScratch();
 const cabSeatEyeScratch: Vec3 = { x: 0, y: 0, z: 0 };
 const cabRigPoseScratch: CabRigPose = { position: { x: 0, y: 0, z: 0 }, yaw: 0, scale: 1 };
-const headingVecScratch = { x: 1, z: 0 };
 const reticleTargetScratch: Vec3 = { x: 0, y: 0, z: 0 };
 const cabLastSeatScratch = { x: 0, z: 0 };
 const reticleInputScratch: ReticleInput = {
@@ -1094,6 +1101,7 @@ const stageFrameScratch: StageFrame = {
   nowSec: 0,
   frameDt: 0,
   eye: { x: 0, y: 0, z: 0 },
+  look: { x: 0, y: 0, z: 0 },
   metresPerUnit: 1,
   view: 'cab',
   reducedMotion: false,
@@ -1867,6 +1875,8 @@ shell.controls.setHanded(comfortPrefs.hand === 'left');
 cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
+const sealFlight = new SealFlight();
+cabFrame.add(sealFlight.mesh);
 const captionQueue = new CaptionQueue();
 const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(captionStrip.mesh);
@@ -2119,6 +2129,7 @@ const finaleSession = new FinaleSession({
   onViewModeChange: () => {
     syncEndingControl();
   },
+  sky: { get id() { return cabSky.painted.id; }, cube: cabSky.painted.uniforms.uSky, small: skyMirrorUniforms.uQuestMirror },
 });
 const tableHandBar = new TableHandBar(renderer.capabilities.getMaxAnisotropy());
 rig.add(tableHandBar.mesh);
@@ -2366,7 +2377,6 @@ if (TEST_HOOKS) {
     };
   };
 }
-const collar = new THREE.Vector3();
 const drawnEye = new THREE.Vector3();
 const drawnEyeR = new THREE.Vector3();
 
@@ -3227,6 +3237,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   pointerRays.hide();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
+  sealFlight.clear();
   crossingNoticeText = null;
   crossingNoticeLeftSec = 0;
   crossingNoticeAccent = 'default';
@@ -3255,6 +3266,9 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   cabSky.setMuseumGallery(city.museumMode, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
   showPaintedSky();
   cab.heading = startHeadingFor(city.cartridge);
+  // The brush starts straight ahead of the pilot, as after every turn: in Tokyo it began 55 degrees to the
+  // left, half behind the pillar.
+  session.probeFacingRad = cab.heading;
   cab.motion = new CabMotion(cab.metresPerUnit);
   if (TEST_HOOKS) {
     cabLog.frames.length = 0;
@@ -3281,15 +3295,20 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     cabAudio.playMomentCue('dyeScan');
     if (renderer.xr.isPresenting) haptics.pulseDyeScan(reducedMotion);
   });
-  // Zone sealed: gold hood/star flash, celebratory haptics, and a 2.8 s gold dash banner.
-  city.bus.on('district:sealed', ({ districtName }) => {
+  // Zone sealed: celebratory haptics, a 2.8 s gold dash banner, and stars that fly into the zone's segment
+  // of the dash; the gold hood/star flash answers as they land (at once when none fly).
+  city.bus.on('district:sealed', ({ districtIdx, districtName }) => {
     const ev = coachEventFor('district:sealed');
     if (ev) vrCoach.see(ev);
-    shell.lamps.flashSeal(renderNowSec);
     cabAudio.playMomentCue('zoneSeal');
     if (renderer.xr.isPresenting) haptics.pulseZoneSeal(reducedMotion);
     const total = city.cartridge.districts.length;
     const sealedCount = city.session.sealedDistricts.filter(Boolean).length;
+    const flies = viewSwitch.view === 'cab' && !overlay.isOpen && !reducedMotion && sealedCount < total;
+    if (!flies || !sealFlight.launch(districtIdx, dash)) {
+      sealFlight.clear();
+      shell.lamps.flashSeal(renderNowSec);
+    }
     sealNoticeText = `★ ${districtName} Sealed! (${sealedCount}/${total})`;
     sealNoticeLeftSec = 2.8;
     panelClock = PANEL_REFRESH_SEC;
@@ -3454,7 +3473,8 @@ function startPrewarm(fresh = true): void {
     if (assets) stage.attachProps(assets);
     else if (!prewarmAssets.isFallback('props')) {
       const stageT0 = TEST_HOOKS ? performance.now() : 0;
-      prewarmAssets.wait('props', loadPropAssets(), () => {
+      // With the gates' picture, which every city shares.
+      prewarmAssets.wait('props', loadPropAssets().then((a) => loadGatePicture(a, PROP_MAP_ANISOTROPY)), () => {
         if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
         testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
         // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
@@ -3522,19 +3542,20 @@ function startPrewarm(fresh = true): void {
   }
   publishCabRelief();
   shell.paint.syncRelief();
-  if (!vrCabModelsSettled()) {
-    // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play.
+  if (!vrCabModelsSettled() || !cabBodyModelSettled()) {
+    // D4: Load Meshy 7.5 cockpit stick, lever, and pilot gloves before prewarm so 0 shaders compile or textures upload mid-play. The moulded cockpit with them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadVrCabModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+    const anisotropy = renderer.capabilities.getMaxAnisotropy();
+    void Promise.all([loadVrCabModels(anisotropy), loadCabBodyModel(anisotropy)]).then(() => {
       testMarkPrewarmStage(gen, 'cabModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
     return;
   }
-  if (!vrEntityModelsSettled()) {
-    // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+  if (!vrSpringSettled()) {
+    // G4: load Meshy 3D germ/sugar/colony models, then the springs, before prewarm so 0 shaders compile or textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+    void loadVrSpring(renderer.capabilities.getMaxAnisotropy()).then(() => {
       testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
@@ -3580,6 +3601,8 @@ function startPrewarm(fresh = true): void {
     if (!shell.controls.hasMeshyModels) shell.controls.attachModels(cabModels, shell.paint);
     if (!shell.hasMeshyBoom) shell.attachBoomModel(cabModels);
   }
+  const cabBody = cabBodyModelNow();
+  if (cabBody && !shell.hasBodyModel) shell.attachBodyModel(cabBody);
   if (!coachGhostGlove) {
     // H4: share D4's see-through glove matcap+map program so the ghost glove adds 0 shader programs.
     // Plain white for a map: the glove's own dark picture would turn the pale blue into a dark lump.
@@ -3606,7 +3629,7 @@ function startPrewarm(fresh = true): void {
     camera: presenting ? renderer.xr.getCamera() : previewCam(),
     // The view not in use draws the particles with another look: compiled from stand-ins.
     // Home's globe and sky too.
-    warmups: () => ({ objects: [...stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), new THREE.Mesh(homeEarth().geometry, homeEarth().material), ...placeSkyStandIns()], dispose: () => undefined }),
+    warmups: () => ({ objects: [...stage.closeUp.otherLooks.map((l) => instancedStandIn(l.geometry, l.material, l.instanceColor)), ...stage.closeUp.otherFan, new THREE.Mesh(homeEarth().geometry, homeEarth().material), ...placeSkyStandIns()], dispose: () => undefined }),
     textures: () => [
       ...dash.canvasTextures,
       ...captionStrip.canvasTextures,
@@ -3616,15 +3639,17 @@ function startPrewarm(fresh = true): void {
       tableHandBar.canvasTexture,
       pointerRays.fadeTexture,
       WHITE_MAP,
+      GATE_MAP.value,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
       ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value, placeSkyPicture()].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
-      stage.surgeWave.mesh.material.matcap!,
+      stage.surgeWave.matcap,
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
+      ...shell.bodyTextures,
       ...vrEntityModelsTextures(),
       ...homeEarthTextures(),
       gemMatcap(),
@@ -5278,6 +5303,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         firstRunPauseHintActive = firstRunPauseHint.isActive(pauseHintOptsScratch);
       }
       if (inCab && placeSession.holder === null) seatCab(city, frameDt);
+      if (sealFlight.step(frameDt, inCab && !overlay.isOpen && !reducedMotion && !finaleOwnsRender)) {
+        shell.lamps.flashSeal(renderNowSec);
+        panelClock = PANEL_REFRESH_SEC;
+      }
       // Read the eye world position before syncing beacons (and before non-cab panel facing) so beacons use this frame's eye.
       camera.getWorldPosition(eye);
       if (inCab) syncBeacons();
@@ -5303,6 +5332,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         shell.controls.updateGloves(
           presenting && calibReady ? lastRouted.grab.driveGlove : null,
           presenting && calibReady ? lastRouted.grab.toolGlove : null,
+          reducedMotion ? 1 : rawDt,
         );
       }
       if (coachGhostGlove) {
@@ -5315,6 +5345,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           coachGhostGlove.position.set(gp.x, gp.y, gp.z);
           coachGhostGlove.rotation.set(gp.rotX, gp.rotY, gp.rotZ);
           coachGhostGlove.scale.set(gp.mirrored ? -gp.scale : gp.scale, gp.scale, gp.scale);
+          bendFingers(coachGhostGlove.geometry, ghostFingers(gp.step), reducedMotion ? 1 : rawDt);
         } else {
           coachGhostGlove.visible = false;
         }
@@ -5410,6 +5441,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           }
         }
         const rawModel = panelModel(city.session, city.mode, t);
+        sealFlight.hold(rawModel.segments);
         let notice: string | null = null;
         let noticeTranslated: string | null = null;
         let accent: PanelAccent = 'default';
@@ -5531,6 +5563,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       stageFrameScratch.nowSec = renderNowSec;
       stageFrameScratch.frameDt = frameDt;
       stageFrameScratch.eye = eye;
+      worldForwardOf(camera.matrixWorld.elements, stageFrameScratch.look);
       stageFrameScratch.metresPerUnit = inCab ? cab.metresPerUnit : fit.metresPerUnit;
       stageFrameScratch.view = viewSwitch.view;
       stageFrameScratch.reducedMotion = reducedMotion;
@@ -5741,10 +5774,10 @@ function seatCab(city: MountedCity, dt: number): void {
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
   rig.updateMatrixWorld(true);
-  // The boom follows HYDRA-1's own facing to the brush head's collar; the cab never turns by itself.
-  const fv = headingVector(s.probeFacingRad, headingVecScratch);
-  collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
-  shell.setBoom(cabFrame.worldToLocal(collar), gestures.brush.sway);
+  // The brush stands on the street ahead of HYDRA-1 and follows its facing and the brushing hand (stage/
+  // brushPose.ts); its head and the boom's end go with the bristles. The cab never turns by itself.
+  const brush = stage.poseBrush(cab.heading, gestures.brush.sway, cab.metresPerUnit, reducedMotion, renderNowSec);
+  if (brush) shell.setBrush(brush.root, brush.turn);
   const r = cab.reticle;
   // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
   const reticleTarget = !overlay.isOpen ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
@@ -6493,7 +6526,9 @@ if (TEST_HOOKS) {
           ? em.colonyMesh
           : em?.isActive && name === 'sucroseInst'
             ? em.sugarMesh
-            : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
+            : name === 'springInst' && stage.city?.springs?.isActive
+              ? stage.city.springs.basin
+              : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
       const out: { i: number; x: number; y: number; z: number; size: number; axis: number }[] = [];
       if (!inst?.isInstancedMesh || !inst.visible) return out;
       const m = new THREE.Matrix4();
@@ -6745,14 +6780,20 @@ if (TEST_HOOKS) {
       // white atlas stands in, so the program stays the same), the bezel and its rivets are triangle
       // ranges of the satin mesh (folded to nothing, then given back).
       if (name === 'cabLivery') {
-        const m = shell.body.meshes.gloss.material as THREE.MeshMatcapMaterial;
+        // All three paints wear it.
+        const wear = (from: THREE.Texture, to: THREE.Texture) => {
+          for (const mesh of Object.values(shell.body.meshes)) {
+            const m = mesh.material as THREE.MeshMatcapMaterial;
+            if (m.map === from) m.map = to;
+          }
+        };
         if (on && !layerLog.white) {
           layerLog.white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
           layerLog.white.colorSpace = THREE.SRGBColorSpace;
           layerLog.white.needsUpdate = true;
-          m.map = layerLog.white;
+          wear(shell.body.livery, layerLog.white);
         } else if (!on && layerLog.white) {
-          m.map = shell.body.livery;
+          wear(layerLog.white, shell.body.livery);
           layerLog.white.dispose();
           layerLog.white = null;
         }
@@ -6796,6 +6837,11 @@ if (TEST_HOOKS) {
       if (stage.city?.entityModels?.isActive && name === 'sucroseInst') {
         stage.city.entityModels.hideSugarOverride = on;
         stage.city.entityModels.sugarMesh.visible = !on;
+        return;
+      }
+      if (stage.city?.springs?.isActive && name === 'springInst') {
+        stage.city.springs.hidden = on;
+        stage.city.springs.group.visible = !on;
         return;
       }
       // G4.3: colony light columns and binnacle goal needle layer toggles (for on/off picture checks).
@@ -7001,6 +7047,18 @@ if (TEST_HOOKS) {
       return binnacleStruts(DASH_SHELF).map(({ from, to }) => ({ from: v3(cabFrame.localToWorld(from.clone())), to: v3(cabFrame.localToWorld(to.clone())), radius: STRUT_RADIUS * scale }));
     },
     bristleFieldPoints(fan: 'base' | 'widest' = 'base') {
+      const city = stage.city;
+      if (stage.closeUp.inCab && city) {
+        const reach = fan === 'widest' ? BRUSH_HYDROSONIC_RADIUS_MULT * BRUSH_OVERDRIVE_RADIUS_MULT : 1;
+        const half = (fan === 'widest' ? BRUSH_BASS_ARC_RAD : BRUSH_BASE_ARC_RAD) / 2;
+        const at = new THREE.Vector3();
+        const out: Vec3[] = [];
+        for (let i = 0; i <= 10; i++) {
+          const r = (SWEEP.inner + ((SWEEP.outer - SWEEP.inner) * i) / 10) * reach;
+          for (let j = 0; j <= 24; j++) out.push(v3(onStreet(stage.brush, city.drawnGround, r, ((j / 24) * 2 - 1) * half, at)));
+        }
+        return out;
+      }
       const arc = (stage.entities as unknown as { bristleArcMesh: THREE.Mesh }).bristleArcMesh;
       arc.updateWorldMatrix(true, false);
       const parent = arc.parent ? arc.parent.matrixWorld : new THREE.Matrix4();
@@ -7440,7 +7498,10 @@ if (TEST_HOOKS) {
     },
     startFlightForTest(target: string) {
       held.forceScrub = false;
-      startFinaleFlightForTest(finaleSession, target);
+      // A flight follows a win in its own city, so that city's painted sky is up.
+      finaleSession.exit();
+      const own = FINALE_HOST_IDS[QUEST_CAMPAIGN_WORLD_IDS.indexOf(target)] ?? cabSky.painted.id;
+      void cabSky.painted.show(own).then(() => startFinaleFlightForTest(finaleSession, target));
     },
     jumpFlightTimeForTest(sec: number | null) {
       jumpFinaleFlightTimeForTest(finaleSession, sec);

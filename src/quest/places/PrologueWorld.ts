@@ -840,7 +840,7 @@ export class PrologueWorld {
 
   /** The gloves, once a frame, under an open card too. */
   stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
-    this.hands?.step(dt, left, right, this.deps.isPassthrough(), this.shot.look.crystalLight);
+    this.hands?.step(dt, left, right, this.deps.isPassthrough(), this.shot.look.crystalLight, this.deps.isReducedMotion());
   }
 
   private advance(): void {

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import MouthLifeCore
 import SceneKit
 import simd
@@ -43,6 +44,8 @@ public final class CitySkylineNodes {
     }
 
     public let rootNode: SCNNode
+    private var sky: CityStageSky?
+    private var earth: CityStageEarth?
     private var dials: [LightDial]
     /// Index into `dials` of each district's smooth dial, by district index.
     private let smoothDialIndex: [Int]
@@ -58,8 +61,10 @@ public final class CitySkylineNodes {
 
     fileprivate init(
         rootNode: SCNNode, dials: [LightDial], smoothDialIndex: [Int], moving: [MovingGroup], modelDials: [ModelDial],
-        bulbs: [StreetPropModels.Bulb] = []
+        bulbs: [StreetPropModels.Bulb] = [], sky: CityStageSky? = nil, earth: CityStageEarth? = nil
     ) {
+        self.sky = sky
+        self.earth = earth
         self.bulbs = bulbs
         self.bulbLevels = Array(repeating: 0, count: bulbs.count)
         self.bulbApplied = Array(repeating: 0, count: bulbs.count)
@@ -123,8 +128,11 @@ public final class CitySkylineNodes {
             if abs(level - bulbApplied[i]) > 0.005 || (level == target && bulbApplied[i] != target) {
                 bulbApplied[i] = level
                 bulbs[i].material.emission.intensity = CGFloat(level * 1.6)
+                bulbs[i].material.setValue(NSNumber(value: 1 - max(0, min(1, (Float(level) - 0.14) / 0.68))), forKey: "bulbCold")
             }
         }
+        sky?.update(glide: glide, cleanRatios: cleanRatios, sealed: sealed)
+        earth?.update(glide: glide, cleanRatios: cleanRatios, sealed: sealed)
         for i in moving.indices {
             let state = CitySkyline.motionState(moving[i].motion, timeSec: reducedMotion ? nil : Double(nowSec))
             moving[i].node.simdPosition = moving[i].rest + SIMD3<Float>(Float(state.dx), 0, 0)
@@ -211,6 +219,12 @@ public enum CitySkylineBuilder {
             districts.isEmpty ? 0 : CitySkyline.districtIndex(districts: districts, worldX: drawingX + offsetX)
         }
 
+        // Medium and ultra: the painted sky and, over Station Aurora, the real Earth. Without their pictures the
+        // drawing stays.
+        let sky = plan.flatMap { CityStageSky.build(cartridge: cartridge, shift: $0.backdropShift) }
+        let earth = plan.flatMap { $0.finaleEarthBox == nil ? nil : CityStageEarth.build() }
+        let hasPlan = CitySkylineModels.plan(forHost: cartridge.hostId) != nil
+
         var base = Bucket()
         var skies = Array(repeating: Bucket(), count: districtCount)
         var stepped = Array(repeating: Array(repeating: Bucket(), count: steps), count: districtCount)
@@ -226,6 +240,8 @@ public enum CitySkylineBuilder {
 
         for (index, piece) in art.skyline.enumerated() {
             if let plan, CityDistantRow.makesWay(piece, plan: plan) { continue }
+            if sky != nil, StageSky.covers(piece, host: cartridge.hostId) { continue }
+            if let plan, earth != nil, StageSky.makesWayForEarth(piece, plan: plan) { continue }
             let place: (Double, Double) -> SIMD3<Double> = { x, y in
                 CitySkyline.point(x: x, y: y, order: piece.order, worldWidth: cartridge.worldWidth) + shift
             }
@@ -239,7 +255,18 @@ public enum CitySkylineBuilder {
             } else if !piece.isLight {
                 add(piece, to: &base, origin: nil, place: place)
             } else if piece.topColorHex != nil {
-                add(piece, to: &skies[districtOf(piece.centerX)], origin: nil, place: place)
+                let district = districtOf(piece.centerX)
+                if hasPlan {
+                    // The sky's bands lie in one plane (a step between them showed as a dark line), and the
+                    // lowest goes on below its foot.
+                    let flat: (Double, Double) -> SIMD3<Double> = { x, y in
+                        CitySkyline.point(x: x, y: y, order: 0, worldWidth: cartridge.worldWidth) + shift
+                    }
+                    add(piece, to: &skies[district], origin: nil, place: flat)
+                    addSkirt(under: piece, to: &skies[district], place: flat)
+                } else {
+                    add(piece, to: &skies[district], origin: nil, place: place)
+                }
             } else {
                 let step = CitySkyline.lightStep(pieceIndex: index)
                 add(piece, to: &stepped[districtOf(piece.centerX)][step], origin: nil, place: place)
@@ -268,6 +295,8 @@ public enum CitySkylineBuilder {
 
         let root = SCNNode()
         root.name = "CitySkyline_\(cartridge.hostId)"
+        if let sky { root.addChildNode(sky.node) }
+        if let earth { root.addChildNode(earth.node) }
         let plain = makeMaterial(lightLevel: nil)
         addNode(base, material: plain, name: "skyline_buildings", to: root)
 
@@ -301,6 +330,7 @@ public enum CitySkylineBuilder {
             let members = art.skyline.filter { $0.group == index + 1 }
             if members.isEmpty { continue }
             if let plan, plan.replacedGroups.contains(index + 1) { continue }
+            if earth != nil, plan?.finaleLeftOutGroups.contains(index + 1) == true { continue }
             let district = districtOf(members.reduce(0) { $0 + $1.centerX } / Double(members.count))
             let rest = SIMD3<Float>(Float(rests[index].x), Float(rests[index].y), Float(rests[index].z))
             let node = SCNNode()
@@ -413,7 +443,7 @@ public enum CitySkylineBuilder {
         if let props { root.addChildNode(props.node) }
         return CitySkylineNodes(
             rootNode: root, dials: dials, smoothDialIndex: smoothDialIndex, moving: moving, modelDials: modelDials,
-            bulbs: props?.bulbs ?? []
+            bulbs: props?.bulbs ?? [], sky: sky, earth: earth
         )
     }
 
@@ -451,6 +481,24 @@ public enum CitySkylineBuilder {
                 bucket.colors += [foot.x, foot.y, foot.z, 1]
             }
             i += 2
+        }
+    }
+
+    private static func addSkirt(under piece: SkylinePiece, to bucket: inout Bucket, place: (Double, Double) -> SIMD3<Double>) {
+        guard CitySkyline.pieceSpanY(piece).minY == 0 else { return }
+        var minX = Double.infinity, maxX = -Double.infinity
+        for i in stride(from: 0, to: piece.triangles.count, by: 2) {
+            minX = min(minX, piece.triangles[i])
+            maxX = max(maxX, piece.triangles[i])
+        }
+        let foot = linearRGB(StageSky.darker(piece.colorHex, 0.08))
+        let top = linearRGB(StageSky.darker(piece.colorHex, 0.34))
+        let low = -StageSky.skirtDepth
+        for (x, y) in [(minX, low), (maxX, low), (maxX, 0), (minX, low), (maxX, 0), (minX, 0)] {
+            let p = place(x, y)
+            let c = y < 0 ? foot : top
+            bucket.positions += [Float(p.x), Float(p.y), Float(p.z)]
+            bucket.colors += [c.x, c.y, c.z, 1]
         }
     }
 
@@ -519,5 +567,245 @@ public enum CitySkylineBuilder {
             material.setValue(NSNumber(value: lightLevel), forKey: lightLevelKey)
         }
         return material
+    }
+}
+
+/// The painted evening behind a city (see `StageSky` in MouthLifeCore). Web twin: models/stageSky.ts.
+final class CityStageSky {
+    let node: SCNNode
+    private let material: SCNMaterial
+    /// Each district's light level as it eases, in district order.
+    private var levels: [Float]
+    /// The districts from west to east: the order the shader blends them in.
+    private let order: [Int]
+    private var applied = SIMD4<Float>(repeating: -1)
+
+    private init(node: SCNNode, material: SCNMaterial, order: [Int]) {
+        self.node = node
+        self.material = material
+        self.order = order
+        levels = Array(repeating: Float(CitySkyline.lightLevel(cleanRatio: 0, sealed: false)), count: order.count)
+        setLevels()
+    }
+
+    static func picture(host: String) -> CGImage? {
+        guard let url = Bundle.main.url(forResource: host, withExtension: "webp", subdirectory: "AppleModels/sky"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    static func build(cartridge: WorldCartridge, shift: SIMD3<Double>) -> CityStageSky? {
+        let districts = cartridge.districts
+        guard !districts.isEmpty, let image = picture(host: cartridge.hostId) else { return nil }
+        let order = districts.indices.sorted { districts[$0].bounds.minX < districts[$1].bounds.minX }
+        var edges = SIMD3<Float>(repeating: 1e6)
+        for i in 0..<3 where i + 1 < order.count {
+            edges[i] = Float((districts[order[i]].bounds.maxX + districts[order[i + 1]].bounds.minX) / 2)
+        }
+        let offsetX = (cartridge.worldWidth - CitySkyline.artWidth) * 0.5
+        var positions: [SCNVector3] = []
+        var spots: [CGPoint] = []
+        for y in [-StageSky.deep, StageSky.above] {
+            for x in [-StageSky.beside, cartridge.worldWidth + StageSky.beside] {
+                let p = CitySkyline.point(x: x - offsetX, y: y, order: 0, worldWidth: cartridge.worldWidth) + shift
+                positions.append(SCNVector3(Float(p.x), Float(p.y), Float(p.z)))
+                spots.append(CGPoint(x: x, y: y))
+            }
+        }
+        let indices: [UInt32] = [0, 1, 2, 2, 1, 3]
+        let geometry = SCNGeometry(
+            sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(textureCoordinates: spots)],
+            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
+        )
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+        material.locksAmbientWithDiffuse = false
+        material.ambient.contents = RenderBridge.color(hex: 0x000000)
+        material.isDoubleSided = true
+        material.writesToDepthBuffer = false
+        material.shaderModifiers = [.geometry: corner, .surface: surface]
+        let strip = SCNMaterialProperty(contents: image)
+        strip.wrapS = .mirror
+        strip.wrapT = .clamp
+        strip.mipFilter = .linear
+        material.setValue(strip, forKey: "skyPicture")
+        material.setValue(NSValue(scnVector4: SCNVector4(edges.x, edges.y, edges.z, Float(cartridge.worldWidth / 2))), forKey: "skyEdges")
+        geometry.materials = [material]
+        let node = SCNNode(geometry: geometry)
+        node.name = "skyline_painted_sky"
+        node.castsShadow = false
+        node.renderingOrder = -10
+        return CityStageSky(node: node, material: material, order: order)
+    }
+
+    /// Eases each district's part toward what its cleaning says, as the drawing's skies do.
+    func update(glide: Float, cleanRatios: [Double], sealed: [Bool]) {
+        for district in levels.indices {
+            let ratio = CitySkylineBuilder.testCityLights ?? (district < cleanRatios.count ? cleanRatios[district] : 0)
+            let isSealed = CitySkylineBuilder.testCityLights.map { $0 >= 1 } ?? (district < sealed.count ? sealed[district] : false)
+            let target = Float(CitySkyline.lightLevel(cleanRatio: ratio, sealed: isSealed))
+            levels[district] += (target - levels[district]) * glide
+        }
+        setLevels()
+    }
+
+    private func setLevels() {
+        var gains = SIMD4<Float>(repeating: 0)
+        for i in 0..<4 { gains[i] = Float(StageSky.gain(Double(levels[order[min(i, order.count - 1)]]))) }
+        guard simd_reduce_max(simd_abs(gains - applied)) > 0.005 else { return }
+        applied = gains
+        material.setValue(NSValue(scnVector4: SCNVector4(gains.x, gains.y, gains.z, gains.w)), forKey: "skyLevels")
+    }
+
+    private static var corner: String {
+        """
+        #pragma varyings
+        float2 skySpot;
+        #pragma body
+        out.skySpot = _geometry.texcoords[0];
+        """
+    }
+
+    /// `skySpot`: world x and the drawing's y. The picture's first row is its top; `skyEdges.w` is the stage's middle.
+    private static var surface: String {
+        """
+        #pragma arguments
+        texture2d<float> skyPicture;
+        float4 skyLevels;
+        float4 skyEdges;
+
+        #pragma body
+        constexpr sampler skySampler(filter::linear, mip_filter::linear, s_address::mirrored_repeat, t_address::clamp_to_edge);
+        float2 spot = in.skySpot;
+        float eyeX = scn_frame.inverseViewTransform[3].x;
+        float u = 0.5 + (spot.x - skyEdges.w - \(StageSky.follow) * (eyeX - skyEdges.w)) / \(StageSky.wide);
+        // three quarters of the strip is sky; the water below is squeezed more the farther down it goes
+        float v = spot.y >= 0.0
+            ? 0.75 - 0.75 * min(spot.y / \(StageSky.top), 1.0)
+            : 0.75 + 0.25 * pow(min(-spot.y / \(StageSky.deep), 1.0), 0.7);
+        float level = skyLevels.x;
+        level = mix(level, skyLevels.y, smoothstep(skyEdges.x - \(StageSky.blend), skyEdges.x + \(StageSky.blend), spot.x));
+        level = mix(level, skyLevels.z, smoothstep(skyEdges.y - \(StageSky.blend), skyEdges.y + \(StageSky.blend), spot.x));
+        level = mix(level, skyLevels.w, smoothstep(skyEdges.z - \(StageSky.blend), skyEdges.z + \(StageSky.blend), spot.x));
+        // above the strip (a tall upright screen) the sky goes on into night
+        float night = 1.0 - 0.6 * smoothstep(\(StageSky.top - 0.5), \(StageSky.top + 5), spot.y);
+        float3 col = skyPicture.sample(skySampler, float2(u, v)).rgb * level * night;
+        // half a level of noise in screen colours, so the dimmed dark parts show no steps
+        float noise = fract(sin(dot(_surface.position.xy, float2(1291.98, 7823.3))) * 43758.5453) - 0.5;
+        col = pow(max(pow(col, float3(1.0 / 2.2)) + noise / 255.0, float3(0.0)), float3(2.2));
+        _surface.diffuse = float4(col, 1.0);
+        """
+    }
+}
+
+/// The real night side of the Earth under Station Aurora's stage: the ending's cap and picture, placed for the
+/// stage's camera. Town lights wake as the stage gets clean. Web twin: models/stageEarth.ts.
+final class CityStageEarth {
+    let node: SCNNode
+    private let materials: [SCNMaterial]
+    private var level: Float = 0
+    private var applied: Float = 0
+
+    private init(node: SCNNode, materials: [SCNMaterial]) {
+        self.node = node
+        self.materials = materials
+    }
+
+    static func build() -> CityStageEarth? {
+        guard let image = FinaleEarth.image(),
+              let ground = FinaleEarth.geometry(lift: 0, center: StageSky.earthCenter),
+              let air = FinaleEarth.geometry(lift: FinaleEarth.air, center: StageSky.earthCenter) else { return nil }
+        func material(_ fragment: String) -> SCNMaterial {
+            let m = SCNMaterial()
+            m.lightingModel = .constant
+            m.diffuse.contents = RenderBridge.color(hex: 0xFFFFFF)
+            m.locksAmbientWithDiffuse = false
+            m.ambient.contents = RenderBridge.color(hex: 0x000000)
+            m.writesToDepthBuffer = false
+            m.shaderModifiers = [.geometry: corner, .surface: fragment]
+            m.setValue(NSNumber(value: Float(0)), forKey: "townLevel")
+            return m
+        }
+        let land = material(groundSurface)
+        let map = SCNMaterialProperty(contents: image)
+        map.wrapS = .mirror
+        map.wrapT = .mirror
+        map.mipFilter = .linear
+        map.maxAnisotropy = 8
+        land.setValue(map, forKey: "earthPicture")
+        let halo = material(airSurface)
+        halo.cullMode = .front
+        halo.blendMode = .add
+        let root = SCNNode()
+        root.name = "skyline_stage_earth"
+        for (index, (geometry, m)) in [(ground, land), (air, halo)].enumerated() {
+            geometry.materials = [m]
+            let node = SCNNode(geometry: geometry)
+            node.castsShadow = false
+            node.renderingOrder = -9 + index
+            root.addChildNode(node)
+        }
+        return CityStageEarth(node: root, materials: [land, halo])
+    }
+
+    func update(glide: Float, cleanRatios: [Double], sealed: [Bool]) {
+        var clean = 0.0
+        for i in sealed.indices { clean += sealed[i] ? 1 : (i < cleanRatios.count ? cleanRatios[i] : 0) }
+        let target = CitySkylineBuilder.testCityLights ?? (sealed.isEmpty ? 0 : clean / Double(sealed.count))
+        level += (Float(target) - level) * glide
+        guard abs(level - applied) > 0.005 else { return }
+        applied = level
+        for m in materials { m.setValue(NSNumber(value: level), forKey: "townLevel") }
+    }
+
+    private static var corner: String {
+        """
+        #pragma varyings
+        float3 earthWorld;
+        float2 earthUV;
+        #pragma body
+        out.earthWorld = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
+        out.earthUV = _geometry.texcoords[0];
+        """
+    }
+
+    private static var groundSurface: String {
+        """
+        #pragma arguments
+        texture2d<float> earthPicture;
+        float townLevel;
+
+        #pragma body
+        constexpr sampler earthSampler(filter::linear, mip_filter::linear, address::mirrored_repeat, max_anisotropy(8));
+        float3 earthDir = normalize(in.earthWorld - scn_frame.inverseViewTransform[3].xyz);
+        \(FinaleEarth.airColour)
+        float3 earthUp = normalize(in.earthWorld - float3(\(StageSky.earthCenter.x), \(StageSky.earthCenter.y), \(StageSky.earthCenter.z)));
+        float earthEdge = 1.0 - max(0.0, dot(earthUp, -earthDir));
+        float3 earthTex = earthPicture.sample(earthSampler, in.earthUV).rgb;
+        // a few towns burn from the start; the rest wake with the cleaning
+        float earthTowns = smoothstep(0.02, 0.22, earthTex.r - earthTex.b);
+        float3 earthCol = earthTex * (0.6 + 0.45 * townLevel) + earthTex * earthTowns * (0.35 + 1.85 * townLevel);
+        earthCol = mix(earthCol, earthAir * (0.3 + 0.3 * townLevel), pow(earthEdge, 5.0) * 0.8);
+        _surface.diffuse = float4(earthCol, 1.0);
+        """
+    }
+
+    /// The thin line of air above the edge; only above it, since the ground writes no depth here.
+    private static var airSurface: String {
+        """
+        #pragma arguments
+        float townLevel;
+
+        #pragma body
+        float3 earthEye = scn_frame.inverseViewTransform[3].xyz;
+        float3 earthDir = normalize(in.earthWorld - earthEye);
+        \(FinaleEarth.airColour)
+        float3 earthTo = float3(\(StageSky.earthCenter.x), \(StageSky.earthCenter.y), \(StageSky.earthCenter.z)) - earthEye;
+        float earthHeight = (length(cross(earthDir, earthTo)) - \(FinaleEarth.radius)) / \(FinaleEarth.air);
+        float above = smoothstep(-0.06, 0.0, earthHeight);
+        float earthGlow = above * exp(-max(0.0, earthHeight) * mix(9.0, 6.0, earthSun)) * (1.0 - smoothstep(0.6, 1.0, earthHeight));
+        _surface.diffuse = float4(earthAir * earthGlow * (0.5 + 0.35 * townLevel), 1.0);
+        """
     }
 }
