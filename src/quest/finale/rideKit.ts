@@ -16,6 +16,7 @@ import orbitAuroraKitUrl from '../assets/ride/orbit_aurora.mlk?url';
 import orbitAuroraPictureUrl from '../assets/ride/orbit_aurora.webp?url';
 import grandKitUrl from '../assets/ride/grand.mlk?url';
 import grandPictureUrl from '../assets/ride/grand.webp?url';
+import crystalFacesUrl from '../assets/ride/crystal_faces.webp?url';
 import arrivalTorontoUrl from '../assets/ride/arrival_toronto.webp?url';
 import arrivalNewOrleansUrl from '../assets/ride/arrival_new_orleans.webp?url';
 import arrivalTokyoUrl from '../assets/ride/arrival_tokyo.webp?url';
@@ -115,6 +116,14 @@ async function loadPicture(url: string): Promise<THREE.Texture> {
 export async function loadArrival(city: string): Promise<THREE.Texture | null> {
   const url = ARRIVAL_URLS[city];
   return url ? loadPicture(url) : null;
+}
+
+/**
+ * Four painted crystal faces, one per quarter of the width, greys for the city's tint to colour. v is 0 at a crystal's
+ * foot, 0.8 at its shoulder and 1 at its tip, where the picture's own edges lean in to the middle. The caller disposes it.
+ */
+export function loadCrystalFaces(): Promise<THREE.Texture> {
+  return loadPicture(crystalFacesUrl);
 }
 
 function disposeSharedKit(kit: SharedRideKit): void {

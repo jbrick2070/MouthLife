@@ -14,7 +14,8 @@ the owner's own account, to make the files. The app works offline with no accoun
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
 | The painted skies round Home, the opening story and the five cities (`sky/`) | This repository's own code: `scripts/quest/sky/`, drawn once and saved as pictures | The repository's own licence |
 | The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
-| Crystals, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
+| The faces of the flights' crystal mountain (`ride/crystal_faces.webp`) | One generated picture (Codex's image tool, 2026-12-25: "four flat polished faces of a big natural crystal, softly lit from inside, inner veins, neutral grey-blue"), kept as `assets-src/vr/ride/crystal_faces.webp`; `scripts/quest/paintCrystals.mjs` gives it its light, its cut edges and its size | OpenAI Terms of Use: the user owns the output, commercial use, no attribution |
+| Crystals' shapes, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
 (up to all the credits on the account) on 2026-12-17, and VR-exclusive Meshy 7.5 models (`src/quest/assets/vr/`,
@@ -46,6 +47,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/arrival_orbit_aurora.webp` | 133,784 | `f9a9d6c9b1d4575e9c7f650b0576357a0c49254f7806724bf1a47eb65d5e45b1` |
 | `ride/arrival_tokyo.webp` | 133,812 | `5204aa4a037fd1427f48a2358f4454f3510f7f1e8584124f1fda99c01880b2dd` |
 | `ride/arrival_toronto.webp` | 141,800 | `ff8f81f25de3d7ce3cc8e50794cebdbcc882f923cbe6aea85f81891bf98907d6` |
+| `ride/crystal_faces.webp` | 27,332 | `3e120f8322377e4f18bc83951eb2d61de52b171f37805a8cf9669b8bdf455f77` |
 | `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
 | `ride/grand.webp` | 959,974 | `17b9916b47b7fcdb7f72cd927f3417314e91163ef66498945a86ea9e6c3a227d` |
 | `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
