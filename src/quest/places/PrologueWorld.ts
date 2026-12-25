@@ -377,6 +377,11 @@ export class PrologueWorld {
     return this.active && this.shot.sec > 0 && !this.shot.started;
   }
 
+  /** True once the story card takes presses; until then the opening is too dark to read it. */
+  get cardReadable(): boolean {
+    return this.active && !this.unread;
+  }
+
   get crystalHeldBy(): HandSide | null {
     return this.grab.holder;
   }

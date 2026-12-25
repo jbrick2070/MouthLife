@@ -738,6 +738,8 @@ export interface QuestTestHook {
     hasSampleProps: boolean;
     /** Seconds since the opening's star began to light up. */
     openingSec: number;
+    /** The story card is lit enough to be read and pressed. */
+    cardReadable: boolean;
     hasSeenIntro: boolean;
     crystal: Vec3 | null;
     buttons: Record<'next' | 'skip', Vec3 | null>;
@@ -7743,6 +7745,7 @@ if (TEST_HOOKS) {
         crystalHeldBy: prologueWorld.crystalHeldBy,
         hasSampleProps: prologueWorld.hasSampleProps,
         openingSec: prologueWorld.openingSec,
+        cardReadable: prologueWorld.cardReadable,
         hasSeenIntro: saves.getSave().hasSeenCosmicIntro,
         crystal: prologueWorld.crystalWorldCentre(),
         buttons: {

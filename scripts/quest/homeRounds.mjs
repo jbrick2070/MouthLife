@@ -1,6 +1,9 @@
 // Shared by dev and the packaged test build. The harness owns the browser, check names,
 // screenshot directory and controller simulation. Each round closes its own contexts.
 export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check, press, checkClean, until }) {
+  // The opening takes no press while it is dark, so a press waits until the story card can be read, as a player would.
+  const cardUp = (page, what) => waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.cardReadable === true, null, `${what}: the story card can be read`, 15000);
+
   async function prologueRound(browser, url, label, { injectIwer = false } = {}) {
     const target = injectIwer ? url : `${url}?iwer=1`;
     const { ctx, page, errors, offDevice } = await openPage(browser, target, { injectIwer, prologue: true });
@@ -68,6 +71,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
       check(`${label}: crystal grabs and passes between hands`, grabbedRight && passedLeft, JSON.stringify({ grabbedRight, passedLeft }));
 
       // Advance to beat 1 (Mohs samples), point & select sample 0 (gold), then finish beats 2 -> 3 -> Home.
+      await cardUp(page, label);
       await press(page, 'right', 'a-button');
       const atBeat1 = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.beat === 1, null, `${label}: advances to beat 1`, 4000);
       await xrFrames(page, 4);
@@ -133,7 +137,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         await xrFrames(page, 6);
         await press(page, 'right', 'trigger');
         const reopened = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === true, null, `${label}: Replay intro opens Prologue`, 5000);
-        await xrFrames(page, 4);
+        await cardUp(page, `${label}: replayed`);
         await press(page, 'right', 'b-button');
         const skippedBack = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Skip returns Home`, 5000);
         replayOk = reopened && skippedBack;
@@ -156,6 +160,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
       await xrFrames(rmPage, 15);
       const c1 = await q2(rmPage, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
       const stillOk = Boolean(c0 && c1 && Math.abs(c1.y - c0.y) < 1e-4);
+      await cardUp(rmPage, `${label} rm`);
       await press(rmPage, 'right', 'b-button');
       const rmSkipped = await waitFor(rmPage, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label} rm: Skip -> Home`, 5000);
       check(`${label}: Reduce Motion holds crystal still and Skip opens Home`, stillOk && rmSkipped, JSON.stringify({ c0, c1, rmSkipped }));
