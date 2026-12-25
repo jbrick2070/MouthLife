@@ -5104,6 +5104,14 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       homeOwnsRender = true;
     }
 
+    if (homeWorld.isActive || prologueWorld.isActive) {
+      const prefs = inputRouter.getPrefs();
+      const left = presentingAway ? null : fillPrologueHand('left', routed, prefs, prologueLeftHandScratch);
+      const right = presentingAway ? null : fillPrologueHand('right', routed, prefs, prologueRightHandScratch);
+      homeWorld.stepHands(rawDt, left, right);
+      prologueWorld.stepHands(rawDt, left, right);
+    }
+
     const inSanctuary = finaleOwnsRender && finaleSession.stage === 'sanctuary';
     pointerFramePresenting = presenting;
     pointerFrameAway = presentingAway;
