@@ -128,4 +128,16 @@ final class StageLookTests: XCTestCase {
             }
         }
     }
+
+    /// The grid's texture reaches the stage shader decoded as a screen colour, so plaque 0.48 read as 0.19 and
+    /// the folds were lost. A check of the shader's text: the app's shaders cannot be run from this package.
+    func testEveryStagePlaqueReadIsTakenBackToTheStoredValue() throws {
+        let source = try String(contentsOf: repo.appendingPathComponent("MouthLifeApp/Render/EnamelShaders.swift"), encoding: .utf8)
+        let reads = source.components(separatedBy: "\n").filter { $0.contains("surfaceMap.sample(") && $0.contains(").r") }
+        XCTAssertGreaterThanOrEqual(reads.count, 4)
+        for line in reads { XCTAssertTrue(line.contains("enamelStored("), line) }
+        XCTAssertTrue(source.contains("float rawPlaque = stageRead ? enamelStored(surf.r) : surf.r;"))
+        // and no test readout of the plaque is left as the picture's colour
+        XCTAssertFalse(source.contains("finalLinear = pow(float3(rawPlaque"))
+    }
 }
