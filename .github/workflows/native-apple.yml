@@ -16,6 +16,8 @@ on:
       - 'src/engine/controls/controlBindings.ts'
       - 'src/ui/controlsScreen.ts'
       - 'src/ui/ControlsOverlay.ts'
+      - 'src/engine/render/stageSurface.ts'
+      - 'src/engine/render/models/stageSky.ts'
       - 'src/assets/models/**'
       - 'src/quest/assets/**'
       - 'docs/vr-assets.md'

@@ -30,6 +30,14 @@ public enum StageSky {
         "accra": [SkylineDrawingBox(0.2, 0.25, 7.8, 4.1), SkylineDrawingBox(-7.1, 0, 14.1, 0.5)],
     ]
 
+    /// The haze the far row of buildings stands in: the strip's colour just over its horizon at half light. The
+    /// cartridge's own horizon colour belongs to the drawing. Web twin: `STRIP_HAZE` in stageSky.ts.
+    public static let stripHaze: [String: UInt32] = ["toronto": 0x937474, "new_orleans": 0x7F4C5D, "tokyo": 0x863C7B]
+
+    /// How deep the plaque's two laid-over pictures read on ultra. Accra's gold plaque under two pictures looked
+    /// alight, so its folds are shallower. Web twin: `setStageSky` in stageSurface.ts.
+    public static func folds(host: String) -> Double { host == "accra" ? 0.5 : 1 }
+
     /// Whether the painted sky stands in for this drawn piece: a sky band, or a drawn sun, moon or water line.
     public static func covers(_ piece: SkylinePiece, host: String) -> Bool {
         if piece.group > 0 { return false }
@@ -74,10 +82,11 @@ public enum StageSky {
         return (order, edges)
     }
 
-    /// Over Station Aurora the Earth stands, so the flat one, its ribbons, square stars and stick tooth go.
+    /// Over Station Aurora the Earth stands, so the flat one, its ribbons, square stars (the
+    /// blinking ones too) and stick tooth go. Web twin: `makesWayOnStage` in models/cityStage.ts.
     public static func makesWayForEarth(_ piece: SkylinePiece, plan: SkylineModelPlan) -> Bool {
         guard let box = plan.finaleEarthBox else { return false }
-        if piece.group > 0 { return plan.finaleLeftOutGroups.contains(piece.group) }
+        if piece.group > 0, plan.finaleLeftOutGroups.contains(piece.group) { return true }
         var minX = Double.infinity, maxX = -Double.infinity, minY = Double.infinity, maxY = -Double.infinity
         for i in stride(from: 0, to: piece.triangles.count - 1, by: 2) {
             minX = min(minX, piece.triangles[i])
@@ -87,7 +96,7 @@ public enum StageSky {
         }
         let small = maxX - minX <= 0.15 && maxY - minY <= 0.15
         if (small && piece.colorHex == 0xF8FAFC) || piece.colorHex == 0x93C5FD { return true }
-        return CitySkylineModels.isInside(piece, box)
+        return piece.group == 0 && CitySkylineModels.isInside(piece, box)
     }
 
     /// Without a painted sky (low quality) the lowest band of the drawn sky goes on this far below its foot:

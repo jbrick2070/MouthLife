@@ -561,6 +561,7 @@ public enum EnamelShaders {
     #pragma arguments
     texture2d<float> surfaceMap;
     texture2d<float> stageFilm;
+    texture2d<float> stagePolish;
     float4 worldSizeAndTime;
     float4 headlampVec;
     float4 flossCue;
@@ -757,6 +758,8 @@ public enum EnamelShaders {
     // Low quality keeps the look it had.
     bool stageRead = globalSmoothnessOverride < 0.0 && detailTier > 0;
     float rawPlaque = surf.r;
+    // The grid's alpha says where the floor can hold plaque at all: not under a row of teeth.
+    bool stageFloor = !mouth && !rim && toothId < -0.5;
     float fluorideSeal = max(surf.g, globalFluorideGlow);
     float bVal = surf.b;
     // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases.
@@ -879,6 +882,12 @@ public enum EnamelShaders {
     }
     float filmGround = filmOn * smoothstep(0.45, 0.8, N.y);
     N = enamelSafeUnit(N + float3(film.r - 0.502, 0.0, 0.502 - film.g) * 2.4 * filmGround);
+    // Cleared enamel's polish (AppleModels/stage/enamel_polish.webp: red and green a slight tilt, blue ivory to
+    // pearl). Without the picture the enamel is flat and even. Web twin: stageSurface.ts.
+    float3 polish = float3(0.502);
+    if (!mouth && detailTier > 0 && stagePolish.get_width() > 1) { polish = stagePolish.sample(filmSampler, worldPos.xz * 0.11).rgb; }
+    float2 polishTilt = float2(polish.r - 0.502, 0.502 - polish.g) * (1.0 - plaqueMask) * smoothstep(0.45, 0.8, N.y);
+    N = enamelSafeUnit(N + float3(polishTilt.x, 0.0, polishTilt.y) * 0.4);
     _surface.normal = enamelSafeUnit((scn_frame.viewTransform * float4(N, 0.0)).xyz);
 
     // A dive's sun sits low on the far side of the tooth, where the stage's dusk sky glows, so the
@@ -904,8 +913,8 @@ public enum EnamelShaders {
     float3 cleanEnamel = enamelBaseColor * (0.34 + 0.56 * wrapDiff + fillDiff * 0.72);
     // The cleaned ground fills the screen: kept under white, so its shape still shows.
     if (!mouth && !rim) { cleanEnamel *= mix(float3(1.0), float3(0.80, 0.81, 0.83), smoothstep(0.45, 0.8, N.y)); }
-    // The floor (no tooth number) goes lower still, so the sky it mirrors has room to read as polish.
-    if (!mouth && !rim && toothId < -0.5 && detailTier > 0) { cleanEnamel *= float3(0.764, 0.741, 0.693); }
+    // The floor (no tooth number) goes lower still, so the sky mixed into it has room to read as polish.
+    if (stageFloor && detailTier > 0) { cleanEnamel *= float3(0.86, 0.82, 0.74); }
     if (mouth) { cleanEnamel = enamelBaseColor * float3(1.16, 1.11, 1.02) * (0.46 + 0.58 * wrapDiff + fillDiff * 0.80); }
     float cervical = 1.0 - smoothstep(0.04, 0.46, hFrac);
     float3 dentinWarm = mouth ? float3(1.0, 0.82, 0.58) : float3(0.94, 0.62, 0.30);
@@ -955,9 +964,10 @@ public enum EnamelShaders {
     float3 slimeAlbedo = mix(pellicleBaseColor, biofilmBaseColor * 0.84, matureBiofilm);
     slimeAlbedo *= (0.78 + 0.34 * microTex);
     // Two tones: the hollows of the folds are deep in colour, 70 % of the way to the city's thick-plaque colour.
+    float folds = detailTier > 1 ? skyGlossMatrix[2].y : 1.0;
     if (filmOn > 0.0) {
         float3 hollow = mix(pellicleBaseColor, biofilmBaseColor * 0.84, 0.7);
-        slimeAlbedo = mix(hollow, slimeAlbedo, smoothstep(0.10, 0.50, film.b));
+        slimeAlbedo = mix(hollow, slimeAlbedo, max(smoothstep(0.10, 0.50, film.b), 1.0 - folds));
     }
     // The lower dive sun lights flat ground a little less, and slopes facing the player hardly at all:
     // a little ambient and extra fill on those slopes keep the plaque as bright as it was.
@@ -970,16 +980,22 @@ public enum EnamelShaders {
     }
 
     // The folds catch the light, and their hollows sit darker.
-    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;
+    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround * folds;
     if (filmOn > 0.0) { plaqueLit *= 0.95; }
-    // Polished enamel mirrors the city's evening sky. Its surface is very slightly wavy, so the glow lies on it in
-    // long soft streaks, which is what reads as polished. Web twin: stageSurface.ts.
+    // Polished enamel: warm ivory running to cool pearl, with the city's evening sky lying on it. On the floor the
+    // sky is mixed in, never added, so it brings colour and depth without more white; the crowns take a little of
+    // it as light, which keeps their ivory from greying. Web twin: stageSurface.ts.
     if (!mouth && detailTier > 0 && plaqueMask < 0.97) {
-        float2 wave = float2(enamelValueNoise(worldPos.xz * 0.3), enamelValueNoise(worldPos.xz * 0.3 + 9.3)) - 0.5;
-        float3 mirrored = reflect(-V, enamelSafeUnit(N + float3(wave.x, 0.0, wave.y) * 0.4));
-        float streak = 1.0 - smoothstep(0.0, 0.26, abs(mirrored.y - 0.64));
-        cleanEnamel += mix(skyGlossMatrix[0].xyz, skyGlossMatrix[1].xyz, smoothstep(0.35, 0.9, mirrored.y))
-                     * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);
+        float3 mirrored = reflect(-V, enamelSafeUnit(N + float3(polishTilt.x, 0.0, polishTilt.y) * 0.7));
+        float streak = 1.0 - smoothstep(0.0, 0.34, abs(mirrored.y - 0.64));
+        float3 sky = mix(skyGlossMatrix[0].xyz, skyGlossMatrix[1].xyz, smoothstep(0.2, 1.0, mirrored.y));
+        if (stageFloor) {
+            cleanEnamel *= mix(float3(1.04, 0.99, 0.915), float3(0.96, 0.99, 1.04), polish.b);
+            float shine = min(0.45, 0.07 + 0.6 * fresnel + 0.16 * streak * streak) * (1.0 - plaqueMask);
+            cleanEnamel = mix(cleanEnamel, sky, shine);
+        } else {
+            cleanEnamel += sky * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);
+        }
     }
     float3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);
     // Contact shadow on clean enamel right beside a plaque edge, and a darker foot under thick biofilm.
@@ -1050,6 +1066,8 @@ public enum EnamelShaders {
     emissionGlow += float3(0.80, 0.95, 1.0) * collarMeniscus * (0.02 + 0.26 * pow(max(dot(N, H1), 0.0), 32.0));
 
     float contourEdge = crownSide ? 0.0 : smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+    // No pale rim round the ground under a row either.
+    if (!mouth) { contourEdge *= smoothstep(0.7, 0.98, surf.a); }
     emissionGlow += float3(0.55, 0.96, 0.92) * contourEdge * 0.38;
 
     // Enamel prism micro-sparkle on mirror-clean Smooth Bask enamel (smoothness >= 85%, glints with melody highs!)
@@ -1120,6 +1138,13 @@ public enum EnamelShaders {
     float recess = 1.0 - smoothstep(0.08, 0.56, hFrac);
     float side = 1.0 - smoothstep(0.05, 0.78, N.y);
     float ao = pow(vertAo, 1.45) * (1.0 - 0.36 * recess * side);
+    // Nothing under the rows can be painted: there the floor is gum in the city's colour, not a bare grey plate.
+    // Web twin: stageSurface.ts, where the glows are in the colour already and so go with it.
+    if (stageFloor) {
+        float bare = smoothstep(0.35, 0.65, surf.a);
+        baseColor = mix(skyGlossMatrix[3].xyz * (0.45 + 0.55 * wrapDiff), baseColor, bare);
+        emissionGlow *= bare;
+    }
     // The mouth's back teeth keep more of their colour in the far haze.
     float3 shaded = baseColor * ao;
     // Stage crowns are warm ivory, also in shade and haze: the tint keeps the brightness and lifts only dark
@@ -1146,7 +1171,8 @@ public enum EnamelShaders {
         float3 thickViolet = float3(0.56, 0.14, 0.96);
         float violetBlend = smoothstep(0.54, 0.80, rawPlaque);
         float3 dyeColor = mix(vividMagenta, thickViolet, violetBlend);
-        float dyeAmount = smoothstep(0.10, 0.22, rawPlaque) * waveMask * dStr;
+        // A crown reads the street's plaque but wears it only at its neck: the dye marks what is drawn there.
+        float dyeAmount = smoothstep(0.10, 0.22, rawPlaque) * collar * waveMask * dStr;
         float dyeAlpha = mix(0.62, 0.84, violetBlend);
 
         baseColor = mix(baseColor, dyeColor * (0.72 + 0.34 * NdotL1), dyeAmount * dyeAlpha);
@@ -1728,6 +1754,7 @@ public enum EnamelShaders {
 
         mat.setValue(surfaceUploader.materialProperty, forKey: "surfaceMap")
         mat.setValue(ToothModelLibrary.stageFilm(), forKey: "stageFilm")
+        mat.setValue(ToothModelLibrary.stagePolish(), forKey: "stagePolish")
 
         let detail: Float = {
             switch qualityTier {
@@ -1763,7 +1790,7 @@ public enum EnamelShaders {
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(offFoam, offFoam, zero4, zero4)), forKey: "foamAndSplatOverflow")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(offRipple, offRipple, offRipple, offRipple)), forKey: "rippleMatrix")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "splatMatrixA")
-        setStageSky(material: mat, hostId: "toronto")
+        setStageSky(material: mat, hostId: "toronto", gumHex: palette.gingivaHex)
 
         return mat
     }
@@ -1778,14 +1805,14 @@ public enum EnamelShaders {
         "orbit_aurora": (0x5EEAD4, 0x6F8FD8),
     ]
 
-    /// `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
-    static func setStageSky(material: SCNMaterial, hostId: String, domeCalm: Float = 0) {
+    /// `gumHex`: the gum under the rows of teeth. `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
+    static func setStageSky(material: SCNMaterial, hostId: String, gumHex: UInt32, domeCalm: Float = 0) {
         let sky = citySkies[hostId] ?? (low: 0xFFA65C, high: 0x6F8FD8)
-        let zero = SIMD4<Float>(0, 0, 0, 0)
         let matrix = RenderBridge.scnMat4(
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
-            SIMD4<Float>(domeCalm, 0, 0, 0), zero
+            SIMD4<Float>(domeCalm, Float(StageSky.folds(host: hostId)), 0, 0),
+            SIMD4<Float>(RenderBridge.srgbSIMD3(hex: gumHex), 0)
         )
         material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")
     }
@@ -2051,7 +2078,7 @@ public final class EnamelMaterialController {
         lastWorldAndTime = nil
 
         uploader.upload(rgbaBytes: rgbaBytes, width: gridWidth, height: gridHeight)
-        EnamelShaders.setStageSky(material: material, hostId: cartridge.hostId)
+        EnamelShaders.setStageSky(material: material, hostId: cartridge.hostId, gumHex: cartridge.palette.gingivaHex)
         material.setValue(
             NSValue(scnVector4: RenderBridge.scnVec4(worldWidth, worldDepth, 0, 0)),
             forKey: "worldSizeAndTime"

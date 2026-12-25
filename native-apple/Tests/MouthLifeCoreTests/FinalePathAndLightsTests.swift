@@ -1,4 +1,5 @@
 @testable import MouthLifeCore
+import simd
 import XCTest
 
 /// The climb's path and the lights that hang free, as in the web edition (these numbers were read from it).
@@ -19,6 +20,23 @@ final class FinalePathAndLightsTests: XCTestCase {
                 XCTAssertEqual(got.z, p.z, accuracy: 1e-5)
             }
         }
+    }
+
+    /// SceneKit leaves out faces turned away from the camera, so the tube's faces look outward.
+    func testTheClimbsTubeShowsItsOutside() {
+        var outward = 0, all = 0
+        for k in -1..<CityFinale.campaignPieces {
+            let a = Finale3D.ledge(k), b = Finale3D.ledge(k + 1)
+            let tube = FinaleClimbPath.tube(FinaleClimbPath.stretch(SIMD3(a.x, a.y, a.z), SIMD3(b.x, b.y, b.z)), radius: FinaleClimbPath.radius)
+            for t in stride(from: 0, to: tube.indices.count, by: 3) {
+                let (i, j, l) = (Int(tube.indices[t]), Int(tube.indices[t + 1]), Int(tube.indices[t + 2]))
+                let face = simd_cross(tube.positions[j] - tube.positions[i], tube.positions[l] - tube.positions[i])
+                if simd_dot(face, tube.normals[i] + tube.normals[j] + tube.normals[l]) > 0 { outward += 1 }
+                all += 1
+            }
+        }
+        // where the rock steps sharply, a few faces fold over
+        XCTAssertGreaterThan(Double(outward) / Double(all), 0.97)
     }
 
     func testAsManyLightsHangFreeAsOnTheWeb() {

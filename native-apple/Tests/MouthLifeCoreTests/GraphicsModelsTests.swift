@@ -132,6 +132,70 @@ final class StageLookTests: XCTestCase {
     private let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
+    /// The enamel shader's lines, spaces evened out. A check of the source: the app's shaders cannot be run from here.
+    private func enamelShader() throws -> [String] {
+        try String(contentsOf: repo.appendingPathComponent("MouthLifeApp/Render/EnamelShaders.swift"), encoding: .utf8)
+            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    /// A crown reads the street's plaque and wears it only as a collar at its neck, so the Dye Scan stays there too.
+    func testTheDyeMarksOnlyTheCollarACrownWears() throws {
+        let lines = try enamelShader()
+        for name in ["plaqueMask", "dyeAmount"] {
+            let line = try XCTUnwrap(lines.first { $0.hasPrefix("float \(name) = ") })
+            XCTAssertTrue(line.contains("* collar"), line)
+        }
+    }
+
+    /// Accra's plaque looked alight under full folds: there the web halves the hollows and the fold light, on ultra only.
+    func testAccrasFoldsAreAsShallowAsTheWebs() throws {
+        let web = try String(contentsOf: repo.deletingLastPathComponent().appendingPathComponent("src/engine/render/stageSurface.ts"), encoding: .utf8)
+        XCTAssertTrue(web.contains("STAGE_SKY.folds.value = hostId === 'accra' ? 0.5 : 1;"))
+        for host in CitySkylineArt.hostIds { XCTAssertEqual(StageSky.folds(host: host), host == "accra" ? 0.5 : 1, host) }
+        let lines = try enamelShader()
+        XCTAssertTrue(lines.contains("float folds = detailTier > 1 ? skyGlossMatrix[2].y : 1.0;"))
+        XCTAssertTrue(lines.contains { $0.hasPrefix("slimeAlbedo = mix(hollow, slimeAlbedo,") && $0.contains("1.0 - folds") })
+        XCTAssertTrue(lines.contains { $0.hasPrefix("plaqueLit *= 1.0 +") && $0.hasSuffix("* filmGround * folds;") })
+        XCTAssertTrue(lines.contains { $0.contains("Float(StageSky.folds(host: hostId))") })
+    }
+
+    /// The grid can hold no plaque under a row of teeth and says so in its alpha: gum shows there, without a rim.
+    func testTheGroundUnderARowOfTeethIsGum() throws {
+        let cart = try XCTUnwrap(WorldRegistry.allWorlds.first { $0.hostId == "tokyo" })
+        let grid = OralSurfaceGrid(cartridge: cart)
+        _ = grid.syncRgbaBuffer(bChannelMode: cart.bChannelMode, chemistry: nil)
+        let wall = try XCTUnwrap(cart.wallBoxes.first)
+        let col = Int((wall.minX + wall.maxX) / 2 / cart.worldWidth * Double(grid.gridW))
+        let row = Int((wall.minZ + wall.maxZ) / 2 / cart.worldDepth * Double(grid.gridH))
+        XCTAssertEqual(grid.rgbaBuffer[(row * grid.gridW + col) * 4 + 3], 0)
+
+        let lines = try enamelShader()
+        XCTAssertTrue(lines.contains("bool stageFloor = !mouth && !rim && toothId < -0.5;"))
+        XCTAssertTrue(lines.contains("float bare = smoothstep(0.35, 0.65, surf.a);"))
+        XCTAssertTrue(lines.contains("baseColor = mix(skyGlossMatrix[3].xyz * (0.45 + 0.55 * wrapDiff), baseColor, bare);"))
+        XCTAssertTrue(lines.contains("if (!mouth) { contourEdge *= smoothstep(0.7, 0.98, surf.a); }"))
+    }
+
+    /// The cleared street wears the web's polish: the picture's tone, and the sky mixed in, never added.
+    func testTheClearedStreetWearsTheWebsPolish() throws {
+        let app = repo.appendingPathComponent("MouthLifeApp/Render")
+        let library = try String(contentsOf: app.appendingPathComponent("ToothModelLibrary.swift"), encoding: .utf8)
+        XCTAssertTrue(library.contains("data(\"enamel_polish\", in: \"AppleModels/stage\""))
+        let web = try String(contentsOf: repo.deletingLastPathComponent().appendingPathComponent("src/engine/render/stageSurface.ts"), encoding: .utf8)
+        let shader = try enamelShader().joined(separator: "\n")
+        XCTAssertTrue(shader.contains("forKey: \"stagePolish\""))
+        // the same numbers in both, but for the shading languages' own words
+        for line in [
+            "cleanEnamel *= mix(vec3(1.04, 0.99, 0.915), vec3(0.96, 0.99, 1.04), polish.b);",
+            "float streak = 1.0 - smoothstep(0.0, 0.34, abs(mirrored.y - 0.64));",
+            "min(0.45, 0.07 + 0.6 * fresnel + 0.16 * streak * streak) * (1.0 - plaqueMask)",
+            "cleanEnamel = mix(cleanEnamel, sky, shine);",
+        ] {
+            XCTAssertTrue(web.contains(line), line)
+            XCTAssertTrue(shader.contains(line.replacingOccurrences(of: "vec3", with: "float3")), line)
+        }
+    }
+
     func testNoToothOfTheArchIsSunkInItsGumToAHalfMoon() {
         for cart in WorldRegistry.allWorlds {
             let seams = ToothSeams.seamsX(cart)

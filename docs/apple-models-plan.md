@@ -86,7 +86,9 @@ widgets keep their flat drawings. Work happens on the `apple-models` branch.
 - `CityModelLibrary.swift` in the app: one city's models and picture at a time, the picture as a
   mipmapped sRGB texture, the shader, and the per-district merge.
 - `CitySkylineBuilder.swift` builds the model skyline when the files and the quality tier allow.
-- Folder reference for `src/quest/assets/ride` in the app target only.
+- The five cities' files from `src/quest/assets/ride` in the app target only. Since 2026-12-25 its "City models" build
+  phase (`native-apple/Scripts/city_kits.py`) puts them in: the VR edition's own files in that folder, and the middle
+  copies inside the kits, stay out of the app.
 - Test-build switches: `--skyline=flat|models` and `--city-lights=0...1` for clean screenshots.
 - Done when: tests and both Release builds pass; matched flat and model screenshots of `world_1`
   (`--camera-at=x,z` holds the camera on one spot), plus Pulp Rescue; inside the budgets in section 6.

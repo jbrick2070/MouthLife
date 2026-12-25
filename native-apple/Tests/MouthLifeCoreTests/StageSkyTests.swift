@@ -29,6 +29,21 @@ final class StageSkyTests: XCTestCase {
         }
     }
 
+    /// The far row fades into the painted sky with the web's own colours.
+    func testTheFarRowsHazeIsTheWebs() throws {
+        let web = try String(contentsOf: repo.appendingPathComponent("src/engine/render/models/stageSky.ts"), encoding: .utf8)
+        let table = try XCTUnwrap(web.components(separatedBy: "export const STRIP_HAZE").last?.components(separatedBy: "};").first)
+        var colours: [String: UInt32] = [:]
+        for line in table.components(separatedBy: "\n") {
+            let parts = line.trimmingCharacters(in: CharacterSet(charactersIn: " ,")).components(separatedBy: ": 0x")
+            if parts.count == 2 { colours[parts[0]] = try XCTUnwrap(UInt32(parts[1], radix: 16), line) }
+        }
+        XCTAssertEqual(StageSky.stripHaze, colours)
+        XCTAssertEqual(Set(colours.keys), Set(CityDistantRow.rows.keys))
+        let builder = try String(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/Render/CitySkylineBuilder.swift"), encoding: .utf8)
+        XCTAssertTrue(builder.contains("linearRGB(horizon ?? cartridge.palette.skyHorizonHex)"))
+    }
+
     func testOnlyStationAuroraGivesUpItsFlatEarthAndStars() throws {
         for host in CitySkylineArt.hostIds {
             let art = try XCTUnwrap(CitySkyline.art(forHost: host))
@@ -36,7 +51,14 @@ final class StageSkyTests: XCTestCase {
             let gone = art.skyline.filter { StageSky.makesWayForEarth($0, plan: plan) }
             if host == "orbit_aurora" {
                 XCTAssertTrue(gone.contains { $0.group > 0 }, "the bent ribbons")
-                XCTAssertTrue(gone.contains { $0.colorHex == 0xF8FAFC }, "the square stars")
+                // every star-sized square, the three blinking groups' too
+                let squares = art.skyline.filter { piece in
+                    let xs = stride(from: 0, to: piece.triangles.count, by: 2).map { piece.triangles[$0] }
+                    let ys = stride(from: 1, to: piece.triangles.count, by: 2).map { piece.triangles[$0] }
+                    return piece.colorHex == 0xF8FAFC && xs.max()! - xs.min()! <= 0.15 && ys.max()! - ys.min()! <= 0.15
+                }
+                XCTAssertTrue(squares.contains { $0.group > 0 })
+                XCTAssertTrue(squares.allSatisfy { StageSky.makesWayForEarth($0, plan: plan) }, "the square stars")
                 XCTAssertTrue(gone.contains { $0.group == 0 && CitySkylineModels.isInside($0, plan.finaleEarthBox!) }, "the flat Earth")
             } else {
                 XCTAssertTrue(gone.isEmpty, host)
