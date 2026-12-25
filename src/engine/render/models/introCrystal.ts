@@ -124,6 +124,7 @@ function fluorideSeats(ranges: ReadonlyArray<{ centre: THREE.Vector3 }>): THREE.
 export class IntroCrystal {
   /** Everything that is sized to the picture; the caller places it. */
   readonly group = new THREE.Group();
+  /** Stands in the group once `loadCrystal` has painted it. */
   readonly crystal: THREE.Mesh;
   readonly atoms: THREE.InstancedMesh;
   private readonly halos: THREE.InstancedMesh;
@@ -143,7 +144,7 @@ export class IntroCrystal {
     const rods = buildEnamelRodGeometry();
     this.seats = fluorideSeats(rods.ranges);
     rods.geometry.scale(CRYSTAL_SCALE, CRYSTAL_SCALE, CRYSTAL_SCALE);
-    this.crystal = new THREE.Mesh(rods.geometry, createCrystalMaterial());
+    this.crystal = new THREE.Mesh(rods.geometry);
 
     this.star = new THREE.Mesh(
       new THREE.PlaneGeometry(17, 17),
@@ -180,13 +181,30 @@ export class IntroCrystal {
       new THREE.LineBasicMaterial({ color: 0x6f93d0, transparent: true, opacity: 0.34, depthWrite: false })
     );
     this.tracks.frustumCulled = false;
-    this.group.add(this.star, this.glow, this.crystal, this.tracks, this.halos, this.atoms);
+    this.group.add(this.star, this.glow, this.tracks, this.halos, this.atoms);
     this.drawTracks();
     this.update(0, 0, true);
   }
 
-  /** Fetches the painted star and shows it once `ready` says it can be drawn; without it the night stays plain. */
-  async loadStar(ready: (object: THREE.Object3D) => Promise<boolean> = () => Promise.resolve(true)): Promise<void> {
+  /**
+   * Paints the crystal's two pictures (tens of milliseconds, more on a slow phone: not before the opening is shown) and
+   * stands it once `ready` says it can be drawn. Answers whether it stands.
+   */
+  async loadCrystal(ready: (object: THREE.Object3D) => Promise<boolean> = () => Promise.resolve(true)): Promise<boolean> {
+    if (this.crystal.parent) return true;
+    const material = createCrystalMaterial();
+    this.crystal.material = material;
+    if (await ready(this.crystal)) this.group.add(this.crystal);
+    else material.dispose();
+    return this.crystal.parent !== null;
+  }
+
+  /**
+   * Fetches the painted star and shows it once `ready` says it can be drawn; without it the night stays plain.
+   * Answers whether it shows.
+   */
+  async loadStar(ready: (object: THREE.Object3D) => Promise<boolean> = () => Promise.resolve(true)): Promise<boolean> {
+    if (this.star.visible) return true;
     try {
       const map = await fetchModelTexture(dyingStarUrl, 'colour');
       // A plane's v runs up, the picture's rows run down.
@@ -198,6 +216,7 @@ export class IntroCrystal {
     } catch (error) {
       console.warn('The opening keeps its plain night:', error);
     }
+    return this.star.visible;
   }
 
   /** The point atom `i` runs through on its ring, at `clock` seconds. */

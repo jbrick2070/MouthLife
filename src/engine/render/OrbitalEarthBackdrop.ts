@@ -395,6 +395,9 @@ export class OrbitalEarthBackdrop {
   private selectedMohsIdx = 2;
   /** The real samples once they are here; until then (and if a file fails) the merged simple shapes. */
   private samples: THREE.Mesh[] | null = null;
+  /** Makes an object ready to be drawn (`loadMap`), and whether the opening's art has been asked for. */
+  private ready: ((object: THREE.Object3D) => Promise<boolean>) | null = null;
+  private openingAsked = false;
   private stationMarkerPivot = new THREE.Group();
   private stationMesh!: THREE.Mesh;
   private pinInst!: THREE.InstancedMesh;
@@ -560,7 +563,10 @@ export class OrbitalEarthBackdrop {
   setCosmicIntroState(visible: boolean, beatIndex = 0): void {
     // not on the Earth's own screen, where it would hang over the top edge (as in the app)
     const show = visible && beatIndex < 3;
-    if (show && !this.cosmicShowcaseGroup.visible) this.introCrystal.restart();
+    if (show && !this.cosmicShowcaseGroup.visible) {
+      this.introCrystal.restart();
+      void this.loadOpening();
+    }
     this.cosmicShowcaseGroup.visible = show;
     this.introCrystal.setBeat(beatIndex);
     this.cosmicBeatIndex = beatIndex;
@@ -605,32 +611,52 @@ export class OrbitalEarthBackdrop {
   }
 
   /**
-   * Puts the real coastlines on the globe. Without the file it keeps its painted ones. The painted globe, the star
-   * and the five samples are shown once `ready` says so (the scene compiles their shaders in the background first).
+   * The opening's art: the crystal, the star and the five samples, made the first time the opening is shown, as most
+   * visits start at Home and never see it. Each is shown once `ready` says so. What did not come is asked for again
+   * the next time the opening is shown.
+   */
+  private async loadOpening(): Promise<void> {
+    const ready = this.ready;
+    if (!ready || this.openingAsked) return;
+    this.openingAsked = true;
+    const all = await Promise.all([this.introCrystal.loadCrystal(ready), this.introCrystal.loadStar(ready), this.loadSamples(ready)]);
+    this.openingAsked = all.every((shown) => shown);
+  }
+
+  private async loadSamples(ready: (object: THREE.Object3D) => Promise<boolean>): Promise<boolean> {
+    if (this.samples) return true;
+    const samples = await loadIntroSamples();
+    if (!samples || !(await ready(new THREE.Group().add(...samples)))) return false;
+    this.samples = samples;
+    samples.forEach((sample, i) => sample.position.copy(this.mohsCenters[i]));
+    // The pedestal ring stays; the merged shapes go.
+    for (const child of [...this.mohsLineupGroup.children]) {
+      if (child === this.mohsRing) continue;
+      this.mohsLineupGroup.remove(child);
+      (child as THREE.Mesh).geometry.dispose();
+    }
+    this.mohsMaterial.dispose();
+    this.mohsLineupGroup.add(...samples);
+    this.setMohsSelected(this.selectedMohsIdx);
+    return true;
+  }
+
+  /**
+   * Puts the real coastlines on the globe, and then the painted globe in its place; without the files it keeps its own
+   * continents. `ready` compiles an object's shaders in the background and says whether it can be drawn.
    */
   async loadMap(ready: (object: THREE.Object3D) => Promise<boolean> = () => Promise.resolve(true)): Promise<void> {
-    void this.introCrystal.loadStar(ready);
-    void loadIntroSamples().then(async (samples) => {
-      if (!samples || !(await ready(new THREE.Group().add(...samples)))) return;
-      this.samples = samples;
-      samples.forEach((sample, i) => sample.position.copy(this.mohsCenters[i]));
-      // The pedestal ring stays; the merged shapes go.
-      for (const child of [...this.mohsLineupGroup.children]) {
-        if (child === this.mohsRing) continue;
-        this.mohsLineupGroup.remove(child);
-        (child as THREE.Mesh).geometry.dispose();
-      }
-      this.mohsMaterial.dispose();
-      this.mohsLineupGroup.add(...samples);
-      this.setMohsSelected(this.selectedMohsIdx);
-    });
+    this.ready = ready;
+    // Small, and what Home's globe needs first.
+    const coasts = fetchModelTexture(earthMapUrl, 'normal');
+    if (this.cosmicShowcaseGroup.visible) void this.loadOpening();
     void loadHomeEarthMaterial().then(async (painted) => {
       if (!painted || !(await ready(new THREE.Mesh(this.earthMesh.geometry, painted)))) return;
       this.paintedEarth = painted;
       this.setLowQuality(this.lowQuality);
     });
     try {
-      const map = await fetchModelTexture(earthMapUrl, 'normal');
+      const map = await coasts;
       map.wrapS = THREE.RepeatWrapping; // the date line is no edge
       map.generateMipmaps = false;
       map.minFilter = THREE.LinearFilter;
