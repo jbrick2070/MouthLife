@@ -156,7 +156,9 @@ describe('cab sky objects (cabSky.ts)', () => {
       expect(o.material.depthWrite, o.name).toBe(false);
       expect(o.material.depthTest, o.name).toBe(true);
     }
-    expect(sky.dome.renderOrder).toBe(-2);
+    // Last among the opaque things: behind it nothing is shaded twice (E4).
+    expect(sky.dome.renderOrder).toBeGreaterThan(0);
+    expect(sky.dome.material.transparent).toBe(false);
     expect(sky.dome.material.side).toBe(THREE.BackSide);
     expect(sky.stars.material.blending).toBe(THREE.AdditiveBlending);
     expect(sky.dome.geometry.parameters.radius).toBe(CAB_SKY_RADIUS.dome);

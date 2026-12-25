@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { WorldCartridge } from '../../engine/types';
 import { skylineDistrictIndex } from '../../config/citySkylineGeometry';
 import type { SharedRideKit } from '../finale/rideKit';
+import { NOISE } from '../finale/rideShaders';
 import { CAB_SKYLINE_PLACE, type CabSkyline, type SkylineRoof } from './cabSkyline';
 
 /** model, x (units, board is 0 to 64), z (north is minus), largest side (units), turn (degrees), optional authored district. */
@@ -104,8 +105,10 @@ const VERT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vDial;
   varying vec3 vP;
+  varying float vSeed;
   void main() {
     #include <batching_vertex>
+    vSeed = fract(batchingMatrix[3].x * 0.731 + batchingMatrix[3].z * 0.417);
     vec4 p = batchingMatrix * vec4(position, 1.0);
     vNor = normalize(mat3(batchingMatrix) * normal);
     vUv = uv;
@@ -122,7 +125,12 @@ const VERT = /* glsl */ `
   }
 `;
 
+/** A lit window's share of its district's light: from LOW up to LOW + SPREAD. */
+const WINDOW_LOOK = '#define WINDOW_LOW 0.8\n#define WINDOW_SPREAD 0.4';
+
 const FRAG = /* glsl */ `
+  ${WINDOW_LOOK}
+  ${NOISE}
   uniform sampler2D uPicture;
   uniform vec3 uHaze;
   uniform vec3 uSky;
@@ -131,6 +139,7 @@ const FRAG = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vDial;
   varying vec3 vP;
+  varying float vSeed;
   void main() {
     vec4 tex = texture2D(uPicture, vUv);
     float glow = max(0.0, tex.a * 2.0 - 1.0);
@@ -145,7 +154,16 @@ const FRAG = /* glsl */ `
     float vivid = max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b));
     vec3 lamp = mix(vec3(1.0, 0.72, 0.34), vec3(0.50, 0.86, 1.0), smoothstep(0.0, 0.08, tex.b - tex.r));
     vec3 win = mix(lamp * (0.9 + 0.4 * tex.g), tex.rgb * 1.25, smoothstep(0.28, 0.5, vivid));
-    col = mix(col, win, glow * (0.12 + 0.88 * awake));
+    // Each window on its own switch, as in the flight (rideShaders.ts CITY_FRAG): a few stay dark, the rest differ.
+    // Still, with no flicker. Where a window is down to a few pixels the block goes back to the average, so none shimmer.
+    vec3 at = vP * vec3(0.55, 0.62, 0.55);
+    float own = hash1(floor(at + vSeed * 31.0));
+    float each = step(0.16, own) * (WINDOW_LOW + WINDOW_SPREAD * fract(own * 7.3));
+    float far = smoothstep(0.25, 0.6, length(fwidth(at)));
+    float on = mix(mix(each, 0.84 * (WINDOW_LOW + 0.5 * WINDOW_SPREAD), far), 1.0, smoothstep(0.28, 0.5, vivid));
+    col = mix(col, win, glow * (0.12 + 0.88 * awake * on));
+    // The moon catches the glass as the head turns.
+    col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, normalize(v + moon))), 42.0) * (0.06 + 0.24 * glow);
     col += uSky * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.16;
     // The far rows and the feet sit back in the city's haze.
     col = mix(col, uHaze, clamp((-vP.z - 12.0) * 0.008, 0.0, 0.28) + 0.24 * exp(-max(0.0, vP.y) * 0.16));

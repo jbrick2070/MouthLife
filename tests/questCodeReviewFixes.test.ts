@@ -191,6 +191,15 @@ describe('C7: Code review bug reproductions', () => {
     ride.dispose();
   });
 
+  it('E4: the ride sky is drawn after the city it hides behind', () => {
+    const ride = new RideWorld('toronto', makeFakeRideKit('toronto'));
+    const order = (name: string) => ride.root.getObjectByName(name)!.renderOrder;
+    const dome = ride.root.getObjectByName('ride-sky') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    expect(dome.material.transparent).toBe(false);
+    for (const name of ['ride-city', 'ride-mirror']) expect(order('ride-sky')).toBeGreaterThan(order(name));
+    ride.dispose();
+  });
+
   it('Point 2: grand ending sky stays on grand look instead of drifting to Toronto', () => {
     expect(nextLookKey('grand')).toBe('grand');
     expect(nextLookKey('toronto')).toBe('new_orleans');

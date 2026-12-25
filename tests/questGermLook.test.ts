@@ -177,6 +177,26 @@ describe('G4: germLook pure math & single-program entity models', () => {
     em.dispose();
   });
 
+  it('uploads instance buffers only while there is something to draw (E4)', () => {
+    const em = new QuestEntityModels(stubModelSet(), 0xffd2a0, 0xd8b4fe);
+    const meshes = [em.germNearMesh, em.germLightMesh, em.sugarMesh, em.colonyMesh];
+    const versions = () => meshes.flatMap((m) => [m.instanceMatrix.version, m.instanceColor!.version, (m.geometry.getAttribute('aExtra') as THREE.InstancedBufferAttribute).version]);
+    const fx = { mutansInst: { visible: true }, sucroseInst: { visible: true }, siteInst: { visible: true }, spawnBurst: vi.fn() };
+    const step = (session: unknown) =>
+      em.update({ session: session as never, eye: { x: 10, z: 13 }, metresPerUnit: 1, nowSec: 1, dt: 1 / 60, inCab: true, reducedMotion: false, terrainY: () => 0, entities: fx as never });
+    const empty = versions();
+    step({ mutans: [], sucroseCrystals: [], sites: [] });
+    expect(versions()).toEqual(empty);
+    step({ mutans: [], sucroseCrystals: [{ id: 's1', pos: { x: 12, z: 10 }, intact: true }], sites: [] });
+    const withSugar = versions();
+    // Only the sugar's three buffers moved.
+    expect(withSugar.map((v, i) => v > empty[i])).toEqual([0, 1, 2, 3].flatMap((m) => [m === 2, m === 2, m === 2]));
+    step({ mutans: [], sucroseCrystals: [], sites: [] });
+    expect(versions()).toEqual(withSugar);
+    expect(em.sugarMesh.count).toBe(0);
+    em.dispose();
+  });
+
   it('snaps yaw immediately on teleport (>= 2.0 units)', () => {
     const track: GermTrack = { x: 0, z: 0, yawRad: 0, rollRad: 0, initialized: false };
     const out: GermMotionOut = { yawRad: 0, rollRad: 0, leanRad: 0, squashY: 1, stunMix: 0 };

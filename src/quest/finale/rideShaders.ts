@@ -2,7 +2,7 @@
 // and the fireworks are all worked out here. Every position is in the ride's own metres (the ride's root
 // is moved round the player, so world positions would not do).
 
-const NOISE = /* glsl */ `
+export const NOISE = /* glsl */ `
   // Whole-number cells in, the same number out on every GPU: a fractional hash here drew hard-edged
   // boxes in the aurora wherever rounding fell the other way in the next cell.
   float hash1(vec3 p) {
@@ -61,6 +61,8 @@ export const DOME_VERT = /* glsl */ `
   void main() {
     vDir = position;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // At the far end of the depth range: the dome is drawn after the city and shades only what is left of the sky.
+    gl_Position.z = gl_Position.w;
   }
 `;
 

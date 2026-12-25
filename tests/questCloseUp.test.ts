@@ -252,7 +252,13 @@ describe('colony rings and dome shells in a mounted city', () => {
     expect(p.x).toBeCloseTo(d.cx);
     expect(p.z).toBeCloseTo(d.cz);
     expect(s.x).toBeCloseTo(d.radius);
+    // Standing still, the fades are not sent again (E4); walking in sends them.
+    const fades = domes.geometry.getAttribute('aFade') as THREE.InstancedBufferAttribute;
+    const sent = fades.version;
+    at(d.cx, d.cz + d.radius + 6);
+    expect(fades.version).toBe(sent);
     at(d.cx, d.cz);
+    expect(fades.version).toBeGreaterThan(sent);
     expect(stage.closeUp.drawnState.domeFades[0]).toBe(0);
     expect(domes.boundingSphere).toBeTruthy();
     stage.dispose();

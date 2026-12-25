@@ -1141,6 +1141,7 @@ export class CabCloseUp {
     const defs = this.domeDefs;
     const placed = this.domes.count !== defs.length;
     let any = false;
+    let faded = false;
     for (let i = 0; i < defs.length; i++) {
       const d = defs[i];
       if (placed) {
@@ -1151,7 +1152,11 @@ export class CabCloseUp {
         this.domes.setMatrixAt(i, this.placer.matrix);
       }
       const fade = domeShellFade(Math.hypot(f.eye.x - d.cx, f.eye.z - d.cz) * f.metresPerUnit, d.radius * f.metresPerUnit);
-      this.domeFade.setX(i, fade);
+      // Compared as the buffer holds it (32-bit), so a shell that stands still uploads nothing.
+      if (this.domeFade.getX(i) !== Math.fround(fade)) {
+        this.domeFade.setX(i, fade);
+        faded = true;
+      }
       if (fade > 0) any = true;
     }
     if (placed) {
@@ -1159,7 +1164,7 @@ export class CabCloseUp {
       this.domes.instanceMatrix.needsUpdate = true;
       if (defs.length > 0) this.domes.computeBoundingSphere();
     }
-    this.domeFade.needsUpdate = true;
+    if (faded) this.domeFade.needsUpdate = true;
     this.domes.visible = any;
   }
 

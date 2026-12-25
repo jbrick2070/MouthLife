@@ -13,6 +13,7 @@ import { canalHalf, CITY_END_Z, CITY_START_Z, QUAY_Y, RIDE_PLACES, type RidePlac
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
 import { CITY_FRAG, CITY_VERT, DOME_FRAG, DOME_VERT, GLOSS_FRAG, GLOSS_VERT, GROUND_FRAG, GROUND_VERT, SPARK_FRAG, SPARK_VERT, WATER_FRAG, WATER_VERT } from './rideShaders';
+import { SKY_DOME_ORDER } from '../stage/cabSky';
 
 const T = FINALE_TIMES;
 /** The lights reach this far ahead of the player. */
@@ -238,7 +239,7 @@ export class RideWorld {
       return o;
     };
 
-    this.dome = add(new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), shader('sky', DOME_VERT, DOME_FRAG, { side: THREE.BackSide, depthWrite: false })), 'sky', -10);
+    this.dome = add(new THREE.Mesh(new THREE.SphereGeometry(700, 48, 32), shader('sky', DOME_VERT, DOME_FRAG, { side: THREE.BackSide, depthWrite: false })), 'sky', SKY_DOME_ORDER);
 
     // The city, and the same city upside down under the water (far copies only).
     this.pictureBitmap = kit.picture;

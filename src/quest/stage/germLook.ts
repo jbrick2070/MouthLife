@@ -705,14 +705,18 @@ export class QuestEntityModels {
       }
     }
     this.germNearMesh.count = nearCount;
-    this.germNearMesh.instanceMatrix.needsUpdate = true;
-    if (this.germNearMesh.instanceColor) this.germNearMesh.instanceColor.needsUpdate = true;
-    this.germNearExtra.needsUpdate = true;
+    if (nearCount > 0) {
+      this.germNearMesh.instanceMatrix.needsUpdate = true;
+      if (this.germNearMesh.instanceColor) this.germNearMesh.instanceColor.needsUpdate = true;
+      this.germNearExtra.needsUpdate = true;
+    }
 
     this.germLightMesh.count = lightCount;
-    this.germLightMesh.instanceMatrix.needsUpdate = true;
-    if (this.germLightMesh.instanceColor) this.germLightMesh.instanceColor.needsUpdate = true;
-    this.germLightExtra.needsUpdate = true;
+    if (lightCount > 0) {
+      this.germLightMesh.instanceMatrix.needsUpdate = true;
+      if (this.germLightMesh.instanceColor) this.germLightMesh.instanceColor.needsUpdate = true;
+      this.germLightExtra.needsUpdate = true;
+    }
 
     // Sugar crystal clusters.
     const sugars = f.session.sucroseCrystals;
@@ -740,9 +744,11 @@ export class QuestEntityModels {
     }
     this.sugarMesh.visible = !this.hideSugarOverride;
     this.sugarMesh.count = sCount;
-    this.sugarMesh.instanceMatrix.needsUpdate = true;
-    if (this.sugarMesh.instanceColor) this.sugarMesh.instanceColor.needsUpdate = true;
-    this.sugarExtra.needsUpdate = true;
+    if (sCount > 0) {
+      this.sugarMesh.instanceMatrix.needsUpdate = true;
+      if (this.sugarMesh.instanceColor) this.sugarMesh.instanceColor.needsUpdate = true;
+      this.sugarExtra.needsUpdate = true;
+    }
 
     // Beneficial colonies (helpers): wake stretch on site:restored.
     const sites = f.session.sites;
@@ -773,9 +779,11 @@ export class QuestEntityModels {
     }
     this.colonyMesh.visible = !this.hideColonyOverride;
     this.colonyMesh.count = cCount;
-    this.colonyMesh.instanceMatrix.needsUpdate = true;
-    if (this.colonyMesh.instanceColor) this.colonyMesh.instanceColor.needsUpdate = true;
-    this.colonyExtra.needsUpdate = true;
+    if (cCount > 0) {
+      this.colonyMesh.instanceMatrix.needsUpdate = true;
+      if (this.colonyMesh.instanceColor) this.colonyMesh.instanceColor.needsUpdate = true;
+      this.colonyExtra.needsUpdate = true;
+    }
   }
 
   dispose(): void {

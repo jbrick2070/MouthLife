@@ -25,6 +25,8 @@ import { bearingDirection, FEATURE_STARS, MOON, RIBBON, SKY_BANDS, skyStops, STA
 /** Sizes in the sky group's own units (it is scaled with the made world's sky). */
 export const CAB_SKY_RADIUS = { dome: 40, stars: 38, art: 36 } as const;
 export const CAB_STAR_COUNT = 1200;
+/** The domes are drawn last among the opaque things, so the city hides their pixels before they are shaded. */
+export const SKY_DOME_ORDER = 10;
 /** The atlas: two square cells side by side, the moon and the star. */
 export const SKY_ATLAS = { cell: 128, cells: 2 } as const;
 
@@ -45,6 +47,8 @@ const DOME_VERT = /* glsl */ `
   void main() {
     vDir = position;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    // At the far end of the depth range: the dome is drawn after the city and shades only what is left of the sky.
+    gl_Position.z = gl_Position.w;
   }
 `;
 
@@ -262,7 +266,8 @@ export function buildCabSky(
   domeMat.name = 'quest-cab-sky-dome';
   const dome = new THREE.Mesh(new THREE.SphereGeometry(CAB_SKY_RADIUS.dome, 32, 16), domeMat);
   dome.name = 'quest-cab-sky-dome';
-  dome.renderOrder = -2;
+  // After the city (opaque, order 0 and below); the stars and the rest of the sky are blended and follow.
+  dome.renderOrder = SKY_DOME_ORDER;
 
   const rand = mulberry32(20261207);
   const positions = new Float32Array(starCount * 3);
