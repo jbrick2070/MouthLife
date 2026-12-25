@@ -5,7 +5,7 @@ import { CabShell, DASH_SHELF } from '../src/quest/cockpit/CabShell';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { LIVERY_PX, LIVERY_UV, liveryPixels } from '../src/quest/cockpit/cabLivery';
 import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD } from '../src/config/gameConfig';
-import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
+import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, shelfTopAt, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
 
 // Graphics sprint G1.3: the cab's static shell merged into one mesh per paint, still naming each part
 // by triangle; the dash binnacle round the cards, kept out of the bristles' sight line; the livery atlas.
@@ -210,8 +210,18 @@ describe('the shelf\'s rounded front edge (G1 fix)', () => {
     // The trim's underside is at or below the round's surface across its depth: it rests on the edge.
     for (const z of [t.min.z, (t.min.z + t.max.z) / 2, Math.min(t.max.z, D.frontZ + R)]) expect(t.min.y).toBeLessThanOrEqual(surfaceY(z) + 1e-6);
     expect(t.min.z).toBeGreaterThanOrEqual(D.frontZ - 1e-6);
+    // The tape lies on the slab's top, which falls a little toward the seat (SHELF_FALL): each point of
+    // its underside is on that slope.
     const g = boxOf(grip.geometry);
-    expect(Math.abs(g.min.y - D.topY)).toBeLessThan(0.001);
+    const tape = grip.geometry.getAttribute('position');
+    let under = 0;
+    for (let i = 0; i < tape.count; i++) {
+      const lift = tape.getY(i) - shelfTopAt(D, tape.getZ(i));
+      expect(lift).toBeGreaterThan(-0.0002);
+      expect(lift).toBeLessThan(0.0035);
+      if (lift < 0.0002) under++;
+    }
+    expect(under).toBeGreaterThanOrEqual(4);
     expect(g.min.z).toBeGreaterThanOrEqual(D.frontZ + R - 1e-6);
     expect(g.min.z).toBeGreaterThanOrEqual(t.max.z - 1e-6);
   });
@@ -226,7 +236,7 @@ describe('the livery atlas (G1.3)', () => {
     for (let k = 3; k < px.length; k += 4) expect(px[k]).toBe(255);
   });
 
-  it('darkens the shelf top with seams and speckle, and keeps the chevrons and the stencil at full strength', () => {
+  it('darkens the shelf top with seams and speckle, and keeps the warning band and the worn paint at full strength', () => {
     const s = LIVERY_UV.shelf;
     const counts = { seam: 0, mark: 0, ground: 0 };
     for (let y = Math.round(s.v0 * LIVERY_PX); y < Math.round(s.v1 * LIVERY_PX); y++) {

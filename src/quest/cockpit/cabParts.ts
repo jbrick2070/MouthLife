@@ -42,8 +42,24 @@ export interface ShelfSpec {
 export const BINNACLE = { margin: 0.012, back: 0.006, plate: 0.012, lip: 0.01, lipInset: 0.002, lipProud: 0.004, rivet: 0.0045 } as const;
 /** The rounded front edge of the shelf (radius, metres). */
 export const SHELF_ROUND = 0.03;
+/**
+ * How much the shelf's top falls toward the seat (metres a metre, from the round's back edge). The dash
+ * buttons face the eye, so their near edges sit lower than their centres: on a level shelf the slab cut
+ * those edges off. A console that leans a little to its pilot leaves every button whole.
+ */
+export const SHELF_FALL = 0.15;
 /** The colour of the grip-tape strip along the shelf's front. */
 export const GRIP_COLOR = 0x1f2937;
+
+/** The shelf's top at depth z (cab frame, metres): level to the round's back edge, then falling to the seat. */
+export function shelfTopAt(D: ShelfSpec, z: number): number {
+  return D.topY - SHELF_FALL * Math.max(0, z - (D.frontZ + SHELF_ROUND));
+}
+
+/** A frame lying on the shelf's top at (x, z): +y out of the surface, +z down the slope to the seat. */
+export function onShelf(D: ShelfSpec, x: number, z: number): THREE.Matrix4 {
+  return new THREE.Matrix4().makeRotationX(Math.atan(SHELF_FALL)).setPosition(x, shelfTopAt(D, z), z);
+}
 
 const kinds = (): PiecesByKind => ({ gloss: [], satin: [], rubber: [] });
 
@@ -73,7 +89,12 @@ export function buildShelf(D: ShelfSpec): PiecesByKind {
   const R = SHELF_ROUND;
   const depth = D.backZ - D.frontZ - R;
   // The slab behind the round, its top the shelf's top; the round's top meets it and its front is the shelf's front edge.
-  out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.hull, livery: 'shelf', geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 2 * R, depth), { x: 0, y: D.topY - R, z: D.frontZ + R + depth / 2 }) });
+  // Its top falls a little toward the seat (SHELF_FALL).
+  const slab = placed(new THREE.BoxGeometry(D.halfWidth * 2, 2 * R, depth), { x: 0, y: D.topY - R, z: D.frontZ + R + depth / 2 });
+  const at = slab.getAttribute('position');
+  for (let i = 0; i < at.count; i++) if (at.getY(i) > D.topY - R) at.setY(i, shelfTopAt(D, at.getZ(i)));
+  slab.computeVertexNormals();
+  out.gloss.push({ name: 'cab-dash', color: HYDRA_COLORS.hull, livery: 'shelf', geometry: slab });
   // The round is the front half of a cylinder along x: a cylinder's vertex is (r sin θ, y, r cos θ), so
   // θ from π/2 to 3π/2 is the half with z <= 0 (forward), and the turn about z stands its axis along x.
   // It spans the slab's full height (2R), its top meets the slab's top and its front is the shelf's front.
@@ -82,7 +103,7 @@ export function buildShelf(D: ShelfSpec): PiecesByKind {
   // The trim strip sits along the crest, where the round meets the slab's top (sunk a little into both).
   out.satin.push({ name: 'cab-dash-trim', color: HYDRA_COLORS.trim, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2, 0.015, 0.02), { x: 0, y: D.topY + 0.004, z: D.frontZ + R }) });
   // The grip tape lies on the slab's top, just behind the trim.
-  out.rubber.push({ name: 'cab-grip', color: GRIP_COLOR, geometry: placed(new THREE.BoxGeometry(D.halfWidth * 2 - 0.12, 0.003, 0.035), { x: 0, y: D.topY + 0.0015, z: D.frontZ + R + 0.03 }) });
+  out.rubber.push({ name: 'cab-grip', color: GRIP_COLOR, geometry: new THREE.BoxGeometry(D.halfWidth * 2 - 0.12, 0.003, 0.035).translate(0, 0.0015, 0).applyMatrix4(onShelf(D, 0, D.frontZ + R + 0.03)) });
   return out;
 }
 
