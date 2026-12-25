@@ -2332,6 +2332,8 @@ if (TEST_HOOKS) {
   };
 }
 const collar = new THREE.Vector3();
+const brushTurn = new THREE.Quaternion();
+const brushUp = new THREE.Vector3(0, 1, 0);
 const drawnEye = new THREE.Vector3();
 const drawnEyeR = new THREE.Vector3();
 
@@ -5647,10 +5649,10 @@ function seatCab(city: MountedCity, dt: number): void {
   cabFrame.position.set(cab.calib.x, cab.calib.y, cab.calib.z);
   cabFrame.rotation.set(0, cab.calib.yaw, 0);
   rig.updateMatrixWorld(true);
-  // The boom follows HYDRA-1's own facing to the brush head's collar; the cab never turns by itself.
+  // The brush head stands over the bristles and follows HYDRA-1's own facing; the cab never turns by itself.
   const fv = headingVector(s.probeFacingRad, headingVecScratch);
-  collar.set(s.probePos.x + fv.x * 0.94, s.probeY + 0.26, s.probePos.z + fv.z * 0.94);
-  shell.setBoom(cabFrame.worldToLocal(collar), gestures.brush.sway);
+  collar.set(s.probePos.x + fv.x * 1.12, s.probeY + 0.35, s.probePos.z + fv.z * 1.12);
+  shell.setBrush(collar, brushTurn.setFromAxisAngle(brushUp, -s.probeFacingRad));
   const r = cab.reticle;
   // Show the 3D five-point star reticle either at the ray-aimed zip destination or at the nearby smart-zip far mouth.
   const reticleTarget = !overlay.isOpen ? (r?.shown && r.dest ? r.dest : cab.assists.guidance?.reticleDest ?? null) : null;
