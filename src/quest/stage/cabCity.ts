@@ -161,7 +161,7 @@ const FRAG = /* glsl */ `
     float each = step(0.16, own) * (WINDOW_LOW + WINDOW_SPREAD * fract(own * 7.3));
     float far = smoothstep(0.25, 0.6, length(fwidth(at)));
     float on = mix(mix(each, 0.84 * (WINDOW_LOW + 0.5 * WINDOW_SPREAD), far), 1.0, smoothstep(0.28, 0.5, vivid));
-    col = mix(col, win, glow * (0.12 + 0.88 * awake * on));
+    col = mix(col, win, glow * min(1.0, 0.12 + 0.88 * awake * on));
     // The moon catches the glass as the head turns.
     col += vec3(0.75, 0.85, 1.0) * pow(max(0.0, dot(n, normalize(v + moon))), 42.0) * (0.06 + 0.24 * glow);
     col += uSky * pow(1.0 - max(0.0, dot(n, v)), 3.0) * 0.16;
