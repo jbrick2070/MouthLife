@@ -146,6 +146,15 @@ describe('the opening\'s five samples', () => {
       expect(mid.y).toBeGreaterThan(box.min.y + 0.02);
       expect(mid.y).toBeLessThan(box.max.y);
     }
+    // Until those models are there a gem stands in for each: over the line too, and its middle is where it is picked.
+    for (const i of [0, 1, 3]) {
+      const gem = scene.getObjectByName(`quest-prologue-sample-marker-${i}`)!;
+      const box = new THREE.Box3().setFromObject(gem, true);
+      const mid = world.sampleWorldCentre(i)!;
+      const centre = box.getCenter(new THREE.Vector3());
+      expect(centre.distanceTo(new THREE.Vector3(mid.x, mid.y, mid.z)), `gem ${i}`).toBeLessThan(0.002);
+      expect(box.min.y).toBeGreaterThan(gem.getWorldPosition(new THREE.Vector3()).y);
+    }
     world.exit();
   });
 });
