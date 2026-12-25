@@ -64,7 +64,6 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/arrival_new_orleans.webp` | 108,960 | `dcb85068f545f40624bf0d0acf244aa71bcd53beae97040374cc6653cd7bf4e7` |
 | `ride/arrival_orbit_aurora.webp` | 133,784 | `f9a9d6c9b1d4575e9c7f650b0576357a0c49254f7806724bf1a47eb65d5e45b1` |
 | `ride/arrival_tokyo.webp` | 133,812 | `5204aa4a037fd1427f48a2358f4454f3510f7f1e8584124f1fda99c01880b2dd` |
-| `ride/arrival_toronto.webp` | 141,800 | `ff8f81f25de3d7ce3cc8e50794cebdbcc882f923cbe6aea85f81891bf98907d6` |
 | `ride/crystal_faces.webp` | 27,332 | `3e120f8322377e4f18bc83951eb2d61de52b171f37805a8cf9669b8bdf455f77` |
 | `ride/grand.mlk` | 2,612,200 | `83dca13f114f7cc822207fa412db83a6a0690971e29827b87adc031ecfa200e5` |
 | `ride/grand.webp` | 966,404 | `6f85e4f5b187e9aa4c0c31877782d4f4fea4f7dc9cfc199c1042b7635a9e0e16` |

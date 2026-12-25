@@ -380,7 +380,8 @@ try {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(() => window.ready, null, { timeout: 20000 });
   for (const [city, look] of Object.entries(CITIES)) {
-    if (wanted.length && !wanted.includes(city)) continue;
+    // No flight ends on Toronto, the first city: it is painted only when asked for by name.
+    if (wanted.length ? !wanted.includes(city) : city === 'toronto') continue;
     const [W, H] = SIZE;
     // The haze is the arriving sky's own colour near the horizon, darker: far rows sink into it.
     const sky = [16, 8, 0].map((s) => (((look.low >> s) & 255) / 255) ** 2.2);

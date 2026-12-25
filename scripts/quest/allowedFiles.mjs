@@ -29,7 +29,7 @@ export const ALLOWED_QUEST_FILES = [
   // The ending ride's city models and their pictures (src/quest/finale/rideKit.ts).
   /^assets\/(toronto|new_orleans|tokyo|accra|orbit_aurora|grand)-[A-Za-z0-9_-]{8}\.(mlk|webp)$/,
   // The city each flight arrives at (scripts/quest/paintArrivals.mjs).
-  /^assets\/arrival_(toronto|new_orleans|tokyo|accra|orbit_aurora)-[A-Za-z0-9_-]{8}\.webp$/,
+  /^assets\/arrival_(new_orleans|tokyo|accra|orbit_aurora)-[A-Za-z0-9_-]{8}\.webp$/,
   // The faces of its crystal mountain (scripts/quest/paintCrystals.mjs).
   /^assets\/crystal_faces-[A-Za-z0-9_-]{8}\.webp$/,
   // The moulded cockpit and its picture (scripts/quest/cab/cab_body.py; src/quest/cockpit/cabBodyModel.ts).

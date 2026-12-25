@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { decodeProp, type PropMesh } from '../src/quest/stage/propAssets';
-import { springBaseY, springFill, SPRING_LEVEL, SPRING_RECHARGE_SEC, SPRING_RIM, SPRING_SINK } from '../src/quest/stage/springLook';
+import { QuestStage } from '../src/quest/stage/QuestStage';
+import { QuestSprings, springBaseY, springFill, SPRING_LEVEL, SPRING_RECHARGE_SEC, SPRING_RIM, SPRING_SINK } from '../src/quest/stage/springLook';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const ROOT = path.resolve(__dirname, '..');
@@ -52,6 +53,34 @@ describe('the spring models as shipped', () => {
         expect(base + SPRING_RIM - at(0.97), `${c.id} spring ${i}: the rim over the street`).toBeGreaterThan(0.15);
         expect(at(footR) - (base + footY), `${c.id} spring ${i}: the foot in the street`).toBeGreaterThan(0.05);
       }
+    }
+  });
+
+  it('stand with their foot in the street as it is drawn too, whose cracks lie lower than the game’s ground, in a soft shade that lies on it', () => {
+    for (const c of Object.values(PLAYABLE_CARTRIDGES)) {
+      const stage = new QuestStage();
+      const city = stage.mount(c, createDefaultSave());
+      const street = city.drawnGround;
+      const model = shipped('vr_spring');
+      const pair = { mesh: model, color: new THREE.Texture(), normal: new THREE.Texture() };
+      const springs = new QuestSprings({ basin: pair, water: pair }, c, 0xffffff, street);
+      const stands = springs.basin.geometry.getAttribute('position');
+      const foot = Array.from({ length: stands.count }, (_v, i) => ({ x: stands.getX(i), y: stands.getY(i), z: stands.getZ(i), r: Math.hypot(stands.getX(i), stands.getZ(i)) })).filter((p) => p.y < -0.5);
+      for (const s of c.salivaSprings) for (const p of foot) expect(street(s.x + p.x, s.z + p.z) - springBaseY(c, s.x, s.z) - p.y).toBeGreaterThan(0.1);
+      const at = springs.shade.geometry.getAttribute('position');
+      const dark = springs.shade.geometry.getAttribute('aShade');
+      expect(at.count).toBeGreaterThan(40 * c.salivaSprings.length);
+      const footR = Math.max(...foot.map((p) => p.r));
+      for (let i = 0; i < at.count; i++) {
+        expect(at.getY(i) - street(at.getX(i), at.getZ(i))).toBeCloseTo(0.015, 3);
+        const r = Math.min(...c.salivaSprings.map((s) => Math.hypot(at.getX(i) - s.x, at.getZ(i) - s.z)));
+        // Darkest where the foot stands in the street, nothing left at its edge.
+        if (r < footR) expect(dark.getX(i)).toBe(1);
+        if (r > 1.7) expect(dark.getX(i)).toBe(0);
+      }
+      expect(springs.shade.renderOrder).toBeLessThan(0);
+      springs.dispose({ springInst: {} });
+      stage.dispose();
     }
   });
 });

@@ -54,6 +54,8 @@ const TAKE_OFF_Y = 302;
  */
 const CLIMB_TITLE: readonly [number, number] = [FINALE_TIMES.molarEnd + 0.2, FINALE_TIMES.portalOpen - 0.4];
 const PILL_HIT_PAD_PX = 14;
+/** Two hosts of one city stand this far apart on the badge (canvas pixels): their rims overlap a little, their faces not. */
+const HOSTS_APART = 118;
 
 function pointInPillRect(r: PillRect, cx: number, cy: number): boolean {
   return (
@@ -606,7 +608,7 @@ export class FinalePlaques {
     const s = 230;
 
     for (let p = info.people - 1; p >= 0; p--) {
-      const cx = baseX + dir * (info.people - 1 - p) * 76;
+      const cx = baseX + dir * (info.people - 1 - p) * HOSTS_APART;
       const ps = p === 0 ? s : s * 0.88;
       const cy = footY - ps * 0.42;
       const r = ps * 0.3;
@@ -684,7 +686,8 @@ export class FinalePlaques {
       const hostW = g.measureText(hostLine).width;
       const bw = Math.min(540, Math.max(430, Math.ceil(Math.max(bubbleW, hostW)) + 48));
       const bh = 88;
-      const bx = onRight ? baseX - (info.people > 1 ? 170 : 105) - bw : baseX + (info.people > 1 ? 170 : 105);
+      const beside = 105 + (info.people - 1) * HOSTS_APART;
+      const bx = onRight ? baseX - beside - bw : baseX + beside;
       const by = footY - 210;
       roundRect(g, bx, by, bw, bh, 22);
       g.fillStyle = 'rgba(255, 251, 235, 0.96)';

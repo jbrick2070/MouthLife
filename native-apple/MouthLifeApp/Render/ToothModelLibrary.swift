@@ -67,6 +67,14 @@ enum ToothModelLibrary {
         return property
     }
 
+    /// Home's painted globe (colour, and clouds, town lights and land); nil where a file is missing.
+    static func paintedEarth() -> (color: SCNMaterialProperty, mask: SCNMaterialProperty)? {
+        guard let color = data("home_earth", in: "AppleModels/globe", mipmaps: true),
+              let mask = data("home_earth_mask", in: "AppleModels/globe", mipmaps: true)
+        else { return nil }
+        return (SCNMaterialProperty(contents: color), SCNMaterialProperty(contents: mask))
+    }
+
     private static let device = MTLCreateSystemDefaultDevice()
     private static let film = data("plaque_film", in: "AppleModels/stage", mipmaps: true)
     private static let map = data("earth_map", in: "AppleModels", mipmaps: false)

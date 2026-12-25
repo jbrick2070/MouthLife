@@ -106,6 +106,19 @@ final class SkyStarTests: XCTestCase {
         XCTAssertGreaterThan(faint, 340 / 2)
     }
 
+    /// Cut into 6 bands of height by 6 of turn, the sky has stars in nearly every part, not in one band.
+    func testStarsFillTheWholeSky() {
+        var parts = Set<Int>()
+        for i in 0..<340 {
+            let d = AppFeel.starDirection(i)
+            let height = min(5, Int((d.y + 1) * 3))
+            let turn = min(5, Int((atan2(d.z, d.x) + .pi) / (.pi / 3)))
+            parts.insert(height * 6 + turn)
+            XCTAssertEqual((d * d).sum(), 1, accuracy: 1e-9)
+        }
+        XCTAssertGreaterThanOrEqual(parts.count, 33)
+    }
+
     func testTheTwinkleIsSlightAndStillUnderReduceMotion() {
         let moving = (0..<200).map { AppFeel.starTwinkle(group: 1, timeSec: Double($0) * 0.1, reducedMotion: false) }
         XCTAssertGreaterThanOrEqual(moving.min()!, 0.86 - 1e-9)

@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ARRIVAL_URLS, decodeRideKit, loadArrival, loadCrystalFaces, RIDE_KIT_URLS, type RideKit } from '../src/quest/finale/rideKit';
+import { arrivalOf } from '../src/quest/finale/ridePictures';
 import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
 import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
@@ -86,8 +87,9 @@ describe('the VR ending ride: the crystal mountain', () => {
 describe('the VR ending ride: the city it arrives at', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it('has a picture of every city, with a clear sky, inside the download allowance of 6 MB a city', () => {
-    const cities = CITIES.filter((c) => c !== 'grand');
+  it('has a picture of every city a flight ends on and no other, with a clear sky, inside the download allowance of 6 MB a city', () => {
+    const cities = CITIES.flatMap((c) => arrivalOf(c) ?? []);
+    expect(cities).toHaveLength(4);
     expect(Object.keys(ARRIVAL_URLS).sort()).toEqual([...cities].sort());
     for (const city of cities) {
       expect(webp(`arrival_${city}.webp`), city).toEqual({ width: 2048, height: 768, clear: true });

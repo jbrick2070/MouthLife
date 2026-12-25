@@ -322,7 +322,7 @@ export interface MoundFrame {
   /** Where the head looks. Left out: the mounds are drawn all round the eye. */
   look?: { x: number; z: number };
   metresPerUnit: number;
-  /** The terrain height under a point (the sim's own sampler). */
+  /** The height of the street as it is drawn under a point: a mound lies on what the pilot sees. */
   terrainY(x: number, z: number): number;
   /** False at the table: nothing drawn, nothing tracked. */
   inCab: boolean;
@@ -331,6 +331,10 @@ export interface MoundFrame {
   /** G2: cab seat (x, z, cartridge units) around which mounds give way during a bite. */
   seat?: { x: number; z: number } | null;
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
+/** How far to each side the slope under a mound is measured (cartridge units, about its own radius). */
+const LIE_REACH = 0.22;
 
 export class PlaqueMounds {
   readonly mesh: THREE.InstancedMesh;
@@ -355,11 +359,15 @@ export class PlaqueMounds {
   private readonly lookNow = { fade: 0, scale: 0 };
   private readonly shapeNow = { squash: 1, height: 1 };
   private readonly matScratch = new Float32Array(16);
-  /** Fixed MOUND_CAP terrain-height cache, invalidated on grid/terrain change, mount, reset, table entry, and dispose. */
+  /** Fixed MOUND_CAP cache of the ground's height and slope, invalidated on grid/terrain change, mount, reset, table entry, and dispose. */
   private readonly cachedCell = new Int32Array(MOUND_CAP).fill(-1);
   private readonly cachedX = new Float64Array(MOUND_CAP);
   private readonly cachedZ = new Float64Array(MOUND_CAP);
   private readonly cachedY = new Float64Array(MOUND_CAP);
+  /** How each mound lies: turned its own way, then leant onto the slope under it (quaternions). */
+  private readonly cachedLie = new Float64Array(MOUND_CAP * 4);
+  private readonly normal = new THREE.Vector3();
+  private readonly turn = new THREE.Quaternion();
   private cachedGrid: MoundGrid | null = null;
   private cachedTerrain: ((x: number, z: number) => number) | null = null;
   private cachedCount = 0;
@@ -500,15 +508,17 @@ export class PlaqueMounds {
       let y: number;
       if (this.cachedCell[i] === s.cell && this.cachedX[i] === s.x && this.cachedZ[i] === s.z) {
         y = this.cachedY[i];
+        this.placer.quaternion.fromArray(this.cachedLie, i * 4);
       } else {
         y = f.terrainY(s.x, s.z);
+        this.normal.set(f.terrainY(s.x - LIE_REACH, s.z) - f.terrainY(s.x + LIE_REACH, s.z), 2 * LIE_REACH, f.terrainY(s.x, s.z - LIE_REACH) - f.terrainY(s.x, s.z + LIE_REACH)).normalize();
+        this.placer.quaternion.setFromUnitVectors(UP, this.normal).multiply(this.turn.setFromAxisAngle(UP, (s.cell % 7) * 0.9)).toArray(this.cachedLie, i * 4);
         this.cachedCell[i] = s.cell;
         this.cachedX[i] = s.x;
         this.cachedZ[i] = s.z;
         this.cachedY[i] = y;
       }
       this.placer.position.set(s.x, y - 0.01 * scale, s.z);
-      this.placer.rotation.set(0, (s.cell % 7) * 0.9, 0);
       this.placer.scale.set(size.radius * k * shape.squash, size.height * k * shape.height, size.radius * k);
       this.placer.updateMatrix();
       const elems = this.placer.matrix.elements;

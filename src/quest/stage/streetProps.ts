@@ -166,6 +166,23 @@ const SHADOW_FRAG = /* glsl */ `
   }
 `;
 
+/** What the street things' contact shadows are drawn with: an instanced mesh whose points carry `aShade`, 1 (dark) to 0. */
+export function contactShadowMaterial(): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'quest-prop-shadow',
+    uniforms: { uColor: { value: new THREE.Color(SHADOW.color) }, uStrength: { value: SHADOW.strength } },
+    vertexShader: SHADOW_VERT,
+    fragmentShader: SHADOW_FRAG,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
+    side: THREE.DoubleSide,
+  });
+}
+
 // The shared star: per instance aStar = (billboard 0/1, birth time, life: 0 for ever). A billboard turns
 // to face the eye (its outline is never seen edge-on); under normal motion a glint grows in over GLINT.grow s
 // and fades/shrinks out by the end of its life; under Reduce Motion (uStill > 0.5) a live glint holds still.
@@ -512,19 +529,7 @@ export class StreetProps {
     });
 
     // ---- The contact shadows: static ones first, then a slot per drawn crumb ----
-    this.shadowMaterial = new THREE.ShaderMaterial({
-      name: 'quest-prop-shadow',
-      uniforms: { uColor: { value: new THREE.Color(SHADOW.color) }, uStrength: { value: SHADOW.strength } },
-      vertexShader: SHADOW_VERT,
-      fragmentShader: SHADOW_FRAG,
-      transparent: true,
-      depthWrite: false,
-      depthTest: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -4,
-      side: THREE.DoubleSide,
-    });
+    this.shadowMaterial = contactShadowMaterial();
     const statics: THREE.Matrix4[] = [];
     const staticOwners: number[] = [];
     const disc = (x: number, z: number, rx: number, rz: number, yaw: number) => {
