@@ -163,7 +163,7 @@ import {
 } from './panel/victoryModel';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
-import { HomeWorld } from './places/HomeWorld';
+import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWorld';
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
@@ -3382,6 +3382,7 @@ function startPrewarm(fresh = true): void {
         if (TEST_HOOKS && testPrewarmTimings.chainGen === gen) testPrewarmTimings.stages.homeEarth = performance.now() - stageT0;
       });
     }
+    void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
   }
   prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
@@ -3581,6 +3582,7 @@ function startPrewarm(fresh = true): void {
       ...homeEarthTextures(),
       gemMatcap(),
       gemVeils(),
+      ...homePropPictures(),
     ],
     current,
     onPhase: TEST_HOOKS ? (phase, elapsedMs) => testMarkPrewarmStage(gen, phase, elapsedMs) : undefined,
