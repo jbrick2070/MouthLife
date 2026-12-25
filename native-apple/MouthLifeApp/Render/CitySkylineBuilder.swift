@@ -430,7 +430,8 @@ public enum CitySkylineBuilder {
                 let middle = districtCount / 2
                 var levels = SIMD4<Float>(repeating: 0)
                 for step in 0..<4 { levels[step] = Float(CitySkyline.stepLevel(cleanRatio: 0, sealed: false, step: step)) }
-                let tint = linearRGB(cartridge.palette.skyHorizonHex)
+                let horizon = sky == nil ? nil : StageSky.stripHaze[cartridge.hostId]
+                let tint = linearRGB(horizon ?? cartridge.palette.skyHorizonHex)
                 let look = models.material(windowSteps: levels, haze: SIMD4<Float>(tint, Float(CityDistantRow.haze)))
                 modelDials.append(CitySkylineNodes.ModelDial(material: look, district: middle, levels: levels, applied: levels))
                 geometry.materials = [look]

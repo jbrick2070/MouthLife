@@ -30,6 +30,10 @@ public enum StageSky {
         "accra": [SkylineDrawingBox(0.2, 0.25, 7.8, 4.1), SkylineDrawingBox(-7.1, 0, 14.1, 0.5)],
     ]
 
+    /// The haze the far row of buildings stands in: the strip's colour just over its horizon at half light. The
+    /// cartridge's own horizon colour belongs to the drawing. Web twin: `STRIP_HAZE` in stageSky.ts.
+    public static let stripHaze: [String: UInt32] = ["toronto": 0x937474, "new_orleans": 0x7F4C5D, "tokyo": 0x863C7B]
+
     /// Whether the painted sky stands in for this drawn piece: a sky band, or a drawn sun, moon or water line.
     public static func covers(_ piece: SkylinePiece, host: String) -> Bool {
         if piece.group > 0 { return false }
