@@ -9,7 +9,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { convert, parseGlb, readAccessor } from './convertProps.mjs';
 import { fixFarCopies } from './rideFar.mjs';
@@ -60,13 +60,16 @@ function withoutSlivers(buf, name) {
   return out;
 }
 
+/** The playable mouth's shapes come without a picture: their colours are a baked shade (scripts/quest/mouth_shapes.py). */
+const atlas = join(src, `${city}_atlas.png`);
+const pictured = existsSync(atlas);
 const pad4 = (b) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
 const list = [];
 const bodies = [];
 let offset = 0;
 for (const file of readdirSync(src).filter((f) => f.endsWith('.glb')).sort()) {
   const name = file.slice(0, -4);
-  const { buf, summary } = convert(withoutSlivers(readFileSync(join(src, file)), name), name, { texture: true, cap: RIDE_MAX_TRIANGLES });
+  const { buf, summary } = convert(withoutSlivers(readFileSync(join(src, file)), name), name, { texture: pictured, cap: RIDE_MAX_TRIANGLES });
   list.push({ name, offset, bytes: buf.length });
   bodies.push(pad4(buf));
   offset += bodies.at(-1).length;
@@ -77,10 +80,14 @@ const head = Buffer.alloc(8);
 head.write('MLK1', 0, 'ascii');
 head.writeUInt32LE(json.length, 4);
 const packed = Buffer.concat([pad4(Buffer.concat([head, json])), ...bodies]);
-// The flights' light copies get their own light directions, some a middle copy too (the mouth's teeth are shaded by the game).
-const kit = city === 'mouth' ? packed : await fixFarCopies(packed);
+// The flights' light copies get their own light directions, some a middle copy too. The mouth's teeth, the kit
+// without a picture, are shaded by the game and bring the originals' own.
+const kit = pictured ? await fixFarCopies(packed) : packed;
 writeFileSync(join(outDir, `${city}.mlk`), kit);
-const webp = join(outDir, `${city}.webp`);
-execFileSync('cwebp', ['-quiet', '-q', '86', '-m', '6', '-sharp_yuv', '-exact', '-metadata', 'none', join(src, `${city}_atlas.png`), '-o', webp]);
 const sha = (b) => createHash('sha256').update(b).digest('hex');
-console.log(`${city}.mlk ${kit.length} B sha256 ${sha(kit)}\n${city}.webp ${readFileSync(webp).length} B sha256 ${sha(readFileSync(webp))}`);
+console.log(`${city}.mlk ${kit.length} B sha256 ${sha(kit)}`);
+if (pictured) {
+  const webp = join(outDir, `${city}.webp`);
+  execFileSync('cwebp', ['-quiet', '-q', '86', '-m', '6', '-sharp_yuv', '-exact', '-metadata', 'none', atlas, '-o', webp]);
+  console.log(`${city}.webp ${readFileSync(webp).length} B sha256 ${sha(readFileSync(webp))}`);
+}

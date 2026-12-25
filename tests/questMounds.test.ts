@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CELL_SIZE, CLEAN_THRESHOLD } from '../src/config/gameConfig';
 import {
+  MOUND_BEHIND_M,
   MOUND_CAP,
   MOUND_FADE_IN_M,
   MOUND_MIN_DENSITY,
@@ -76,6 +77,31 @@ describe('mound placement', () => {
     for (const s of dropped) expect(Math.hypot(s.x - eye.x, s.z - eye.z)).toBeGreaterThanOrEqual(far - 1e-9);
   });
 
+  it('draws the street the head can see, and of what is behind it only the nearest', () => {
+    const g = grid(0.8);
+    const all = selectMounds(g, eye, 12, new Set(), 10_000);
+    for (const [x, z] of [[1, 0], [0, -1], [-0.6, 0.8]]) {
+      const drawn = new Set(selectMounds(g, eye, 12, new Set(), 10_000, [], [], { x, z }, MOUND_BEHIND_M).map((s) => s.cell));
+      for (const s of all) {
+        const d = Math.hypot(s.x - eye.x, s.z - eye.z);
+        const offHead = Math.acos(((s.x - eye.x) * x + (s.z - eye.z) * z) / d);
+        // 80 degrees off the head: past the view's corners (72 degrees at most from 3 m on).
+        if (offHead < 1.4 || d < MOUND_BEHIND_M) expect(drawn.has(s.cell)).toBe(true);
+      }
+      expect(drawn.size).toBeLessThan(all.length * 0.6);
+    }
+  });
+
+  it('reaches farther ahead on solid film than 256 mounds all round did, for 11,000 fewer triangles in both eyes', () => {
+    const g = grid(0.8);
+    const reach = (sites: { x: number; z: number }[]) => Math.max(...sites.map((s) => Math.hypot(s.x - eye.x, s.z - eye.z)));
+    const m = new PlaqueMounds();
+    m.update({ grid: g, eye, look: { x: 1, z: 0 }, metresPerUnit: 1, terrainY: flat, inCab: true });
+    expect(reach(m.drawn)).toBeGreaterThan(reach(selectMounds(g, eye, 12, new Set(), 256)) + 1);
+    const triangles = m.mesh.geometry.index!.count / 3;
+    expect(2 * MOUND_CAP * triangles).toBeLessThanOrEqual(2 * 256 * 60 - 11_000);
+  });
+
   it('keeps a shown mound while its cell is still dirty (hysteresis), and drops it once clean', () => {
     const g = grid(0.8);
     const site = moundSitePoint(30, 20);
@@ -124,22 +150,23 @@ describe('mound pops', () => {
     const g2 = grid(0);
     const m2 = new PlaqueMounds();
     const eye = { x: 30, z: 20 };
-    // Dirty only the outer ring first (8-12 m): under the cap, all shown.
+    // Dirty only the outer ring first (10-12 m): under the cap, all shown.
     for (let i = 0; i < g2.density.length; i++) {
       const x = ((i % g2.gridW) + 0.5) * CELL_SIZE;
       const z = (Math.floor(i / g2.gridW) + 0.5) * CELL_SIZE;
       const r = Math.hypot(x - eye.x, z - eye.z);
-      if (r > 8 && r < 12) g2.density[i] = 0.8;
+      if (r > 10 && r < 12) g2.density[i] = 0.8;
     }
     const f2 = { grid: g2, eye, metresPerUnit: 1, terrainY: flat, inCab: true };
     m2.update(f2);
     const outer = m2.mesh.count;
     expect(outer).toBeGreaterThan(100);
+    expect(outer).toBeLessThan(MOUND_CAP);
     // Now the inner disc gets dirty too: the nearest win, the cap holds, and nothing pops.
     for (let i = 0; i < g2.density.length; i++) {
       const x = ((i % g2.gridW) + 0.5) * CELL_SIZE;
       const z = (Math.floor(i / g2.gridW) + 0.5) * CELL_SIZE;
-      if (Math.hypot(x - eye.x, z - eye.z) <= 8) g2.density[i] = 0.8;
+      if (Math.hypot(x - eye.x, z - eye.z) <= 10) g2.density[i] = 0.8;
     }
     expect(m2.update(f2)).toEqual([]);
     expect(m2.mesh.count).toBe(MOUND_CAP);
@@ -165,7 +192,7 @@ describe('mound pops', () => {
     const sphere = m.mesh.boundingSphere!;
     expect(sphere).toBeTruthy();
     expect(Math.hypot(sphere.center.x - 30, sphere.center.z - 20)).toBeLessThan(2);
-    expect(sphere.radius).toBeGreaterThan(8); // the cap reaches about 9 m on solid film
+    expect(sphere.radius).toBeGreaterThan(7); // the cap reaches about 7.8 m all round on solid film
     m.update({ grid: g, eye: { x: 10, z: 20 }, metresPerUnit: 1, terrainY: (x) => x * 0.1, inCab: true });
     expect(Math.hypot(m.mesh.boundingSphere!.center.x - 10, m.mesh.boundingSphere!.center.z - 20)).toBeLessThan(2);
     expect(m.mesh.frustumCulled).toBe(true);
@@ -270,6 +297,32 @@ describe('mound look', () => {
     expect(geo.boundingBox!.min.y).toBeCloseTo(0, 6);
     expect(geo.boundingBox!.max.y).toBeCloseTo(1, 6);
     expect(geo.boundingBox!.max.z).toBeCloseTo(1, 2);
+  });
+
+  it('is soft on top, never a cone: broad and rounded, looking straight up at its crown, every face outward', () => {
+    const geo = new PlaqueMounds().mesh.geometry;
+    const [p, n] = [geo.getAttribute('position'), geo.getAttribute('normal')];
+    let crowns = 0;
+    let shoulders = 0;
+    for (let i = 0; i < p.count; i++) {
+      if (p.getY(i) > 0.999) {
+        crowns++;
+        expect(n.getY(i)).toBeCloseTo(1, 5);
+      }
+      // Four tenths of the way out it still stands three quarters of its height (a cone: six tenths; the old bell: under two thirds).
+      if (p.getY(i) > 0.75 && p.getY(i) < 0.999 && Math.hypot(p.getX(i), p.getZ(i)) > 0.25) shoulders++;
+    }
+    expect(crowns).toBeGreaterThan(0);
+    expect(shoulders).toBeGreaterThanOrEqual(10);
+    const [a, b, c, f] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+    for (let i = 0; i < geo.index!.count; i += 3) {
+      const [x, y, z] = [0, 1, 2].map((k) => geo.index!.getX(i + k));
+      a.fromBufferAttribute(p, x);
+      b.fromBufferAttribute(p, y);
+      c.fromBufferAttribute(p, z);
+      f.crossVectors(b.sub(a), c.sub(a));
+      expect(f.y).toBeGreaterThan(0);
+    }
   });
 
   it('is a low lump: about two thirds as tall as wide, no taller than 16 cm, no wider than 44 cm', () => {
@@ -396,9 +449,9 @@ describe('G3.4 mound variety and the far sink', () => {
     const frag = (m.mesh.material as THREE.ShaderMaterial).fragmentShader;
     expect(frag).not.toMatch(/discard/);
     expect(frag).toContain(`mix(${MOUND_COLLAR.dark.toFixed(2)}, 1.0, smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, vLumpY))`);
-    expect(m.mesh.count).toBe(256); // cap-limited edge
+    expect(m.mesh.count).toBe(MOUND_CAP); // cap-limited edge
 
-    // Ordinary edge (under the 256 cap: sparse strip near the board's corner, so edgeM stays at MOUND_RADIUS_M = 12 m).
+    // Ordinary edge (under the cap: sparse strip near the board's corner, so edgeM stays at MOUND_RADIUS_M = 12 m).
     const ord = grid(0);
     for (let x = 0; x < 16; x++) {
       for (let z = 0; z < 4; z++) {
@@ -410,7 +463,7 @@ describe('G3.4 mound variety and the far sink', () => {
     const mOrd = new PlaqueMounds();
     mOrd.update({ grid: ord, eye: { x: 1, z: 1 }, metresPerUnit: 1, terrainY: flat, inCab: true });
     expect(mOrd.mesh.count).toBeGreaterThan(10);
-    expect(mOrd.mesh.count).toBeLessThan(256);
+    expect(mOrd.mesh.count).toBeLessThan(MOUND_CAP);
     const ordLook = mOrd.mesh.geometry.getAttribute('aMound') as THREE.InstancedBufferAttribute;
     let sawFade = false;
     for (let i = 0; i < mOrd.mesh.count; i++) {
@@ -450,7 +503,7 @@ describe('Sprint 16: stationary mound height cache and dirty-range uploads', () 
       origBounds();
     };
     const frame = { grid: g, eye, metresPerUnit: 1, terrainY, inCab: true };
-    // Frame 0 fills the cache (256 mounds).
+    // Frame 0 fills the cache (a full cap of mounds).
     m.update(frame);
     expect(m.mesh.count).toBe(MOUND_CAP);
     const initMat = new Float32Array(m.mesh.instanceMatrix.array);

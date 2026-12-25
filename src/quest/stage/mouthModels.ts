@@ -7,18 +7,24 @@
 //   exactly its wall's collision box, in the board's own enamel material. So plaque, dye, seals and the
 //   close-up street detail all show on them as before.
 //
-// The shapes come from one small file (scripts/quest/convertRide.mjs), from the page's own origin.
+// The shapes come from one small file (scripts/quest/mouth_shapes.py cuts them from their originals, with a
+// baked shade in their colours; scripts/quest/convertRide.mjs packs them), from the page's own origin.
 
 import * as THREE from 'three';
 import { buildAlleyWalls, sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { AABB2D, WorldCartridge } from '../../engine/types';
 import { decodeRideKit, type RideModel } from '../finale/rideKit';
 import teethUrl from '../assets/mouth/teeth.mlk?url';
+import { skyMirrorUniforms } from './paintedSky';
 import type { PropMesh } from './propAssets';
+import { CITY_SKY_LIGHT } from './skyLook';
 import { QUEST_CROWN_GREEN, QUEST_PEARL_GLSL } from './streetShader';
 
 export const TOOTH_MODELS = ['tooth_incisor', 'tooth_canine', 'tooth_premolar', 'tooth_molar'] as const;
 export type ToothModel = (typeof TOOTH_MODELS)[number];
+/** The crowns between districts: the same teeth, cut for standing in the street. */
+export const CROWN_MODELS = ['crown_premolar', 'crown_molar'] as const;
+export type CrownModel = (typeof CROWN_MODELS)[number];
 export type MouthKit = ReadonlyMap<string, RideModel>;
 
 let loading: Promise<MouthKit> | null = null;
@@ -31,7 +37,7 @@ export function mouthKitNow(): MouthKit | null {
 
 /** Checks a decoded kit has every shape; throws naming the missing one. */
 export function checkMouthKit(kit: MouthKit): MouthKit {
-  for (const name of [...TOOTH_MODELS, 'gum_ridge']) if (!kit.has(name)) throw new Error(`mouth: the teeth file has no ${name}`);
+  for (const name of [...TOOTH_MODELS, ...CROWN_MODELS, 'gum_ridge']) if (!kit.has(name)) throw new Error(`mouth: the teeth file has no ${name}`);
   return kit;
 }
 
@@ -59,7 +65,7 @@ export interface ArchPiece {
   z: number;
   /** Radians about +y; the model's front (+z) faces the board. */
   turn: number;
-  /** Metres across, up and deep. */
+  /** Metres across, up and deep: a tooth's whole size, its root end included; a ridge's by its five teeth. */
   size: [number, number, number];
 }
 
@@ -75,11 +81,17 @@ export const ARCH = {
   perRidge: 5,
   /** The sockets' middles along a ridge one unit long. */
   sockets: [-0.376, -0.188, 0, 0.188, 0.376],
-  toothFoot: -0.35,
+  toothFoot: -0.85,
 } as const;
 
-const TOOTH_TALL: Readonly<Record<ToothModel, number>> = { tooth_incisor: 5.1, tooth_canine: 5.5, tooth_premolar: 4.8, tooth_molar: 4.4 };
+const TOOTH_TALL: Readonly<Record<ToothModel, number>> = { tooth_incisor: 5.6, tooth_canine: 6, tooth_premolar: 5.3, tooth_molar: 4.9 };
 const TOOTH_DEEP: Readonly<Record<ToothModel, number>> = { tooth_incisor: 2.7, tooth_canine: 3.3, tooth_premolar: 3.6, tooth_molar: 4.1 };
+
+/**
+ * The size of one ridge of five teeth in the ridge's own shape. The shape runs on past them at both ends, exactly
+ * along the next ridge, so ridges join without a seam and the arch's corners are closed.
+ */
+const RIDGE_UNIT = [1, 0.256, 0.39] as const;
 
 /** The tooth that belongs at a share (0 the middle, 1 the end) of a side of the arch. */
 export function toothAt(share: number): ToothModel {
@@ -111,7 +123,6 @@ export function archPieces(c: Pick<WorldCartridge, 'playableMaskBoxes'>): ArchPi
     const total = n * ARCH.perRidge;
     for (let i = 0; i < n; i++) {
       const at = (i + 0.5) * each - length / 2;
-      // Neighbouring ridges run into each other, so no gap shows.
       out.push({ model: 'gum_ridge', x: midX + alongX * at, y: ARCH.foot, z: midZ + alongZ * at, turn, size: [each * 1.06, ARCH.gumTall, ARCH.gumDeep] });
       ARCH.sockets.forEach((s, k) => {
         const slot = i * ARCH.perRidge + k;
@@ -132,7 +143,7 @@ export function archPieces(c: Pick<WorldCartridge, 'playableMaskBoxes'>): ArchPi
 }
 
 export interface WallTooth {
-  model: ToothModel;
+  model: CrownModel;
   box: AABB2D;
   /** The crown's width runs along x (false: along z). */
   alongX: boolean;
@@ -150,7 +161,7 @@ export function wallTeeth(w: AABB2D): WallTooth[] {
     const a = (i / n) * long;
     const b = ((i + 1) / n) * long;
     const box = alongX ? { minX: w.minX + a, maxX: w.minX + b, minZ: w.minZ, maxZ: w.maxZ } : { minX: w.minX, maxX: w.maxX, minZ: w.minZ + a, maxZ: w.minZ + b };
-    return { model: n === 1 ? 'tooth_premolar' : 'tooth_molar', box, alongX };
+    return { model: n === 1 ? 'crown_premolar' : 'crown_molar', box, alongX };
   });
 }
 
@@ -201,10 +212,10 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
       const size = m.max.map((v, k) => v - m.min[k]);
       const sx = (t.alongX ? bx : bz) / size[0];
       const sz = (t.alongX ? bz : bx) / size[2];
-      const sy = WALL_TALL / size[1];
+      const sy = WALL_TALL / m.max[1];
       for (let i = 0; i < m.vertexCount; i++) {
         const x = (m.positions[i * 3] - (m.min[0] + m.max[0]) / 2) * sx;
-        const h = (m.positions[i * 3 + 1] - m.min[1]) / size[1];
+        const h = m.positions[i * 3 + 1] / m.max[1];
         const z = (m.positions[i * 3 + 2] - (m.min[2] + m.max[2]) / 2) * sz;
         const nx = m.normals[i * 3] / sx;
         const ny = m.normals[i * 3 + 1] / sy;
@@ -220,13 +231,11 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
           positions.push(cx + z, ground - WALL_FOOT + h * WALL_TALL, cz - x);
           normals.push(nz / nl, ny / nl, -nx / nl);
         }
-        // Shade gathers at the foot and where two crowns touch.
-        const touch = Math.abs(x) / ((size[0] * sx) / 2);
-        const foot = Math.min(1, 0.5 + h * 1.3);
         const last = positions.length - 3;
         const [outX, outZ] = streetBeside(board, walls, wall, positions[last], positions[last + 2]);
         reach.push(outX);
-        colors.push(Math.max(0.45, foot * (1 - 0.3 * Math.max(0, touch - 0.75) * 4)), QUEST_CROWN_GREEN + outZ, Math.max(0, Math.min(1, (h - 0.25) / 0.72)));
+        // The baked shade gathers in the folds and where two crowns touch; the foot is a little darker still.
+        colors.push(Math.max(0.45, m.colors[i * 3] * Math.min(1, 0.6 + h)), QUEST_CROWN_GREEN + outZ, Math.max(0, Math.min(1, (h - 0.25) / 0.72)));
       }
       for (const v of m.indices) index.push(at + v);
     }
@@ -243,17 +252,23 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
 
 // ---------------------------------------------------------------- the arch, drawn
 
-export const ARCH_CONTACT = { contactFloor: 0.62, betweenTeethFloor: 0.75 } as const;
+/** The darkest the arch's baked shade may make a tooth or the gum (deep between two teeth, at the neck). */
+export const ARCH_SHADE_FLOOR = 0.46;
+
+/** Half a tooth's neck where it goes into the gum, along and across the ridge's own shape; the sockets are 0.188 apart. */
+const NECK_GLSL = '#define NECK_X 0.078\n#define NECK_Z 0.104\n#define NECK_APART (0.188 / NECK_X)';
 
 const ARCH_VERT = /* glsl */ `
   #include <common>
   #include <batching_pars_vertex>
+  ${NECK_GLSL}
   attribute vec3 color;
   varying vec3 vPos;
   varying vec3 vNor;
   varying vec3 vTint;
   varying float vUp;
   varying float vContact;
+  varying vec2 vNeck;
   void main() {
     #include <batching_vertex>
     mat3 turn = mat3(batchingMatrix);
@@ -263,13 +278,18 @@ const ARCH_VERT = /* glsl */ `
     vNor = mat3(modelMatrix) * (turn * (normal / vec3(dot(turn[0], turn[0]), dot(turn[1], turn[1]), dot(turn[2], turn[2]))));
     vUp = position.y;
     vContact = color.r;
+    vNeck = position.xz / vec2(NECK_X, NECK_Z);
     gl_Position = projectionMatrix * viewMatrix * p;
   }
 `;
 
 const ARCH_FRAG = /* glsl */ `
+  ${NECK_GLSL}
   uniform vec3 uSky;
   uniform vec3 uHorizon;
+  uniform vec3 uPaintedSky;
+  uniform vec3 uPaintedHorizon;
+  uniform float uQuestMirrorOn;
   uniform float uFar;
   ${QUEST_PEARL_GLSL}
   varying vec3 vPos;
@@ -277,14 +297,18 @@ const ARCH_FRAG = /* glsl */ `
   varying vec3 vTint;
   varying float vUp;
   varying float vContact;
+  varying vec2 vNeck;
   void main() {
     vec3 n = normalize(vNor);
     vec3 toEye = cameraPosition - vPos;
     float away = length(toEye);
     vec3 v = toEye / away;
+    // The city's painted sky, once it is up, lights the mouth in place of the plain one.
+    vec3 sky = mix(uSky, uPaintedSky, uQuestMirrorOn);
+    vec3 horizon = mix(uHorizon, uPaintedHorizon, uQuestMirrorOn);
     vec3 col;
     if (vTint.g > 0.5) {
-      col = questPearl(n, v, vTint, vUp, uSky, uHorizon);
+      col = questPearl(n, v, vTint, vUp, sky, horizon);
     } else {
       // Gum: coral, wet, lit from inside where it is thin.
       vec3 key = normalize(vec3(0.36, 0.86, 0.35));
@@ -292,14 +316,17 @@ const ARCH_FRAG = /* glsl */ `
       float lit = max(0.0, dot(n, key) * 0.6 + 0.4);
       float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
       float shine = max(0.0, dot(r, key));
-      col = vTint * (mix(uSky, uHorizon, 0.45) * 0.30 + vec3(0.22) + vec3(0.52, 0.50, 0.46) * lit);
+      col = vTint * (mix(sky, horizon, 0.45) * 0.30 + vec3(0.22) + vec3(0.52, 0.50, 0.46) * lit);
       col += vec3(0.30, 0.06, 0.07) * (rim + 0.25 * lit);
-      col += mix(uHorizon, uSky, smoothstep(-0.2, 0.6, r.y)) * rim * 0.6;
-      col += vec3(1.0, 0.95, 0.93) * (smoothstep(0.90, 0.96, shine) * 0.42 + pow(shine, 10.0) * 0.14);
+      col += mix(horizon, sky, smoothstep(-0.2, 0.6, r.y)) * rim * 0.6;
+      col += vec3(1.0, 0.95, 0.93) * (smoothstep(0.78, 1.0, shine) * 0.20 + pow(shine, 10.0) * 0.12);
+      // Deeper and redder round each neck, where the tooth keeps the light out, so every tooth stands in the gum.
+      float along = (fract(vNeck.x / NECK_APART + 0.5) - 0.5) * NECK_APART;
+      col *= mix(vec3(0.42, 0.26, 0.29), vec3(1.0), smoothstep(0.85, 1.75, length(vec2(along, vNeck.y))));
     }
-    // G3: multiply contact darkening AFTER vTint.g > 0.5 so dark teeth never turn into gum.
+    // G3: multiply the baked shade AFTER vTint.g > 0.5 so dark teeth never turn into gum.
     col *= vContact;
-    col = mix(col, uHorizon, 1.0 - exp(-away * uFar));
+    col = mix(col, horizon, 1.0 - exp(-away * uFar));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -307,38 +334,34 @@ const ARCH_FRAG = /* glsl */ `
 
 const ENAMEL_TINT = 0xf6f2ea;
 
+/** One tooth's enamel: up to 6% darker than the brightest, a touch warmer or cooler, as no two teeth are alike. */
+export function enamelTint(index: number, out = new THREE.Color()): THREE.Color {
+  const dim = 0.94 + 0.06 * ((index * 0.618) % 1);
+  const warm = ((index * 0.382 + 0.2) % 1) - 0.5;
+  out.setHex(ENAMEL_TINT);
+  return out.setRGB(out.r * dim * (1 + warm * 0.03), out.g * dim, out.b * dim * (1 - warm * 0.07));
+}
+
+/** The teeth nearest the eye take their close shape: how many at most, how near (units), and how much farther before they give it back. */
+export const ARCH_CLOSE = { most: 5, within: 14, slack: 2, everySec: 0.5 } as const;
+
 export interface MouthArch {
   mesh: THREE.BatchedMesh;
   /** Skips teeth out of view (right only where the world is drawn at its own size: the cab). */
   setCulling(on: boolean): void;
   /** Metres per cartridge unit, for the far haze. */
   setScale(metresPerUnit: number): void;
+  /** Gives the teeth nearest the eye (units), and the gum they stand in, their close shape; looks twice a second. */
+  update(eye: { x: number; z: number }, nowSec: number): void;
   dispose(): void;
 }
 
-function smooth01(e0: number, e1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
-  return t * t * (3 - 2 * t);
-}
-
-/** G3: arch geometry with baked per-vertex contact darkening (base meets gum, sides between teeth). */
+/** G3: a shape of the arch with its baked shade (darker at the neck, in the folds and between teeth) as its colour. */
 export function plainGeometry(m: PropMesh): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(m.positions, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(m.normals, 3));
-  const ySpan = Math.max(1e-4, m.max[1] - m.min[1]);
-  const cols = new Float32Array(m.vertexCount * 3);
-  for (let i = 0; i < m.vertexCount; i++) {
-    const yNorm = Math.max(0, Math.min(1, (m.positions[i * 3 + 1] - m.min[1]) / ySpan));
-    const baseAo = ARCH_CONTACT.contactFloor + (1 - ARCH_CONTACT.contactFloor) * smooth01(0, 0.32, yNorm);
-    const side = Math.abs(m.normals[i * 3]);
-    const sideAo = 1 - (1 - ARCH_CONTACT.betweenTeethFloor) * smooth01(0.45, 0.92, side);
-    const ao = baseAo * sideAo;
-    cols[i * 3] = ao;
-    cols[i * 3 + 1] = ao;
-    cols[i * 3 + 2] = ao;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(m.colors.map((v) => ARCH_SHADE_FLOOR + (1 - ARCH_SHADE_FLOOR) * v), 3));
   g.setIndex(new THREE.BufferAttribute(m.indices, 1));
   return g;
 }
@@ -347,7 +370,10 @@ export function plainGeometry(m: PropMesh): THREE.BufferGeometry {
 export function buildMouthArch(c: WorldCartridge, kit: MouthKit): MouthArch {
   const pieces = archPieces(c);
   const names = [...new Set(pieces.map((p) => p.model))];
-  const geos = names.map((n) => plainGeometry(kit.get(n)!.far));
+  const farGeos = names.map((n) => plainGeometry(kit.get(n)!.far));
+  const nearGeos = names.map((n) => plainGeometry(kit.get(n)!.near));
+  const geos = [...farGeos, ...nearGeos];
+  const light = CITY_SKY_LIGHT[c.hostId];
   const material = new THREE.ShaderMaterial({
     name: 'quest-mouth-arch',
     vertexShader: ARCH_VERT,
@@ -355,25 +381,60 @@ export function buildMouthArch(c: WorldCartridge, kit: MouthKit): MouthArch {
     uniforms: {
       uSky: { value: new THREE.Color(c.palette.skyTopHex) },
       uHorizon: { value: new THREE.Color(c.palette.skyHorizonHex) },
+      uPaintedSky: { value: new THREE.Color(light?.up ?? c.palette.skyTopHex) },
+      uPaintedHorizon: { value: new THREE.Color(light?.horizon ?? c.palette.skyHorizonHex) },
+      uQuestMirrorOn: skyMirrorUniforms.uQuestMirrorOn,
       uFar: { value: 0.004 },
     },
   });
   const mesh = new THREE.BatchedMesh(pieces.length, geos.reduce((n, g) => n + g.attributes.position.count, 0), geos.reduce((n, g) => n + g.index!.count, 0), material);
   mesh.name = 'quest-mouth-arch';
-  const ids = new Map(names.map((n, i) => [n, mesh.addGeometry(geos[i])]));
+  const farIds = new Map(names.map((n, i) => [n, mesh.addGeometry(farGeos[i])]));
+  const nearIds = new Map(names.map((n, i) => [n, mesh.addGeometry(nearGeos[i])]));
   for (const g of geos) g.dispose();
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
-  const enamel = new THREE.Color(ENAMEL_TINT);
+  const enamel = new THREE.Color();
   const gum = new THREE.Color(c.palette.gingivaHex);
-  for (const p of pieces) {
-    const shape = kit.get(p.model)!.far;
-    const s = p.size.map((v, k) => v / (shape.max[k] - shape.min[k]));
-    const id = mesh.addInstance(ids.get(p.model)!);
-    mesh.setMatrixAt(id, m.compose(new THREE.Vector3(p.x, p.y - shape.min[1] * s[1], p.z), q.setFromAxisAngle(up, p.turn), new THREE.Vector3(s[0], s[1], s[2])));
-    mesh.setColorAt(id, p.model === 'gum_ridge' ? gum : enamel);
-  }
+  const instances = pieces.map((p, i) => {
+    // A shape's close and far copies fill one box, so one placing serves both.
+    const shape = kit.get(p.model)!.near;
+    const unit = p.model === 'gum_ridge' ? RIDGE_UNIT : [shape.max[0] - shape.min[0], shape.max[1], shape.max[2] - shape.min[2]];
+    const id = mesh.addInstance(farIds.get(p.model)!);
+    mesh.setMatrixAt(id, m.compose(new THREE.Vector3(p.x, p.y, p.z), q.setFromAxisAngle(up, p.turn), new THREE.Vector3(...p.size.map((v, k) => v / unit[k]))));
+    mesh.setColorAt(id, p.model === 'gum_ridge' ? gum : enamelTint(i, enamel));
+    return { id, far: farIds.get(p.model)!, near: nearIds.get(p.model)! };
+  });
+  // Each ridge is followed by its own five teeth (archPieces).
+  const close = new Uint8Array(pieces.length);
+  const wanted = new Uint8Array(pieces.length);
+  let lookAgainSec = -Infinity;
+  const update = (eye: { x: number; z: number }, nowSec: number): void => {
+    if (nowSec < lookAgainSec && nowSec > lookAgainSec - 2 * ARCH_CLOSE.everySec) return;
+    lookAgainSec = nowSec + ARCH_CLOSE.everySec;
+    wanted.fill(0);
+    for (let n = 0; n < ARCH_CLOSE.most; n++) {
+      let best = -1;
+      let bestFar: number = ARCH_CLOSE.within;
+      for (let i = 0; i < pieces.length; i++) {
+        if (wanted[i] || pieces[i].model === 'gum_ridge') continue;
+        const far = Math.hypot(pieces[i].x - eye.x, pieces[i].z - eye.z) - (close[i] ? ARCH_CLOSE.slack : 0);
+        if (far < bestFar) {
+          bestFar = far;
+          best = i;
+        }
+      }
+      if (best < 0) break;
+      wanted[best] = 1;
+      wanted[best - (best % (ARCH.perRidge + 1))] = 1;
+    }
+    for (let i = 0; i < pieces.length; i++) {
+      if (wanted[i] === close[i]) continue;
+      close[i] = wanted[i];
+      mesh.setGeometryIdAt(instances[i].id, close[i] ? instances[i].near : instances[i].far);
+    }
+  };
   mesh.sortObjects = false;
   mesh.perObjectFrustumCulled = false;
   return {
@@ -384,6 +445,7 @@ export function buildMouthArch(c: WorldCartridge, kit: MouthKit): MouthArch {
     setScale: (metresPerUnit) => {
       material.uniforms.uFar.value = 0.004 * metresPerUnit;
     },
+    update,
     dispose: () => {
       mesh.dispose();
       material.dispose();

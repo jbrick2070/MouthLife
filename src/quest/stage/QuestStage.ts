@@ -39,7 +39,7 @@ import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
-import { skyTimeFor } from './skyLook';
+import { CITY_SKY_LIGHT, skyTimeFor } from './skyLook';
 import { QuestEntityModels, type EntityModelFrame, type VrEntityModelSet } from './germLook';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
@@ -123,6 +123,8 @@ export interface StageFrame {
   frameDt: number;
   /** The eye in cartridge units (the camera's world position). */
   eye: Vec3;
+  /** Where the head looks (cartridge axes). */
+  look?: Vec3;
   /** Metres per cartridge unit for the view (the table's RigFit.metresPerUnit, or the cab's). */
   metresPerUnit: number;
   /** The view being drawn: the cab uses cockpitLook's depth cue, the table tableLook's. */
@@ -563,7 +565,7 @@ export class QuestStage {
       newGlow.mesh.userData[NO_SUN_SHADOW] = true;
       newGlow.mesh.frustumCulled = false;
 
-      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
+      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId), CITY_SKY_LIGHT[city.cartridge.hostId]);
       newHaze.mesh.userData[NO_SUN_SHADOW] = true;
       newHaze.mesh.renderOrder = -0.5;
       newHaze.mesh.frustumCulled = false;
@@ -688,7 +690,7 @@ export class QuestStage {
     skyGlow.mesh.userData[NO_SUN_SHADOW] = true;
     if (museumMode) skyGlow.mesh.visible = false;
     stage.group.add(skyGlow.mesh);
-    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex, skyTimeFor(cartridge.hostId));
+    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex, skyTimeFor(cartridge.hostId), CITY_SKY_LIGHT[cartridge.hostId]);
     owned.push(haze);
     haze.mesh.userData[NO_SUN_SHADOW] = true;
     // The far haze before the beams and the cab's halos (all blended, none writing depth).
@@ -1052,6 +1054,7 @@ export class QuestStage {
     const mf = this.moundFrame;
     mf.grid = session.grid;
     mf.eye = frame.eye;
+    mf.look = frame.look;
     mf.metresPerUnit = frame.metresPerUnit;
     mf.inCab = cab;
     mf.bite = frame.bite ?? 0;
@@ -1068,6 +1071,7 @@ export class QuestStage {
     city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
     setGumScale(city.gum, frame.metresPerUnit);
     city.mouth?.arch.setScale(frame.metresPerUnit);
+    if (cab) city.mouth?.arch.update(frame.eye, nowSec);
     let cue: { start: number; density: number };
     if (city.museumMode) {
       if (cab) {

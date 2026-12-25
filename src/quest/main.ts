@@ -1095,6 +1095,7 @@ const stageFrameScratch: StageFrame = {
   nowSec: 0,
   frameDt: 0,
   eye: { x: 0, y: 0, z: 0 },
+  look: { x: 0, y: 0, z: 0 },
   metresPerUnit: 1,
   view: 'cab',
   reducedMotion: false,
@@ -5545,6 +5546,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       stageFrameScratch.nowSec = renderNowSec;
       stageFrameScratch.frameDt = frameDt;
       stageFrameScratch.eye = eye;
+      worldForwardOf(camera.matrixWorld.elements, stageFrameScratch.look);
       stageFrameScratch.metresPerUnit = inCab ? cab.metresPerUnit : fit.metresPerUnit;
       stageFrameScratch.view = viewSwitch.view;
       stageFrameScratch.reducedMotion = reducedMotion;

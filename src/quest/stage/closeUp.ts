@@ -27,6 +27,7 @@ import type { WorldSession } from '../../engine/sim/WorldSession';
 import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
 import { zoneIndexAt } from '../../ui/hudHelpers';
 import { ColonySectorSampler } from '../colonySectors';
+import { biofilmStrandGeometry } from './biofilmStrand';
 import {
   sampleTuftLoads,
   TUFT_BITE_FLEX,
@@ -487,11 +488,12 @@ export class CabCloseUp {
   private readonly gateBeaconOut = { x: 0, y: 0, z: 0, width: 0, height: 0 };
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
-  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
+  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
   private readonly cabShardGeo: THREE.BufferGeometry;
   /** What the pool's sparks are in the cab. */
   readonly sparks: SparkShapes;
   private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly cabBridgeGeo = biofilmStrandGeometry();
   private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
   private readonly tuftLoads: [number, number, number] = [0, 0, 0];
   private tuftTintDirty = false;
@@ -545,7 +547,7 @@ export class CabCloseUp {
       hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
     }
 
-    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, shardGeo: fx.shardInst.geometry };
+    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry, shardGeo: fx.shardInst.geometry };
     this.cabShardGeo = fx.shardInst.geometry.clone().scale(CAB_SHARD_SCALE, CAB_SHARD_SCALE, CAB_SHARD_SCALE);
     this.sparks = new SparkShapes(this.near, CAB_PARTICLE_SCALE, CAB_PARTICLE_FADE_M, fx.particles.length);
     // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
@@ -743,6 +745,7 @@ export class CabCloseUp {
     if (cab) this.sparks.reset(fx.particles);
     fx.shardInst.geometry = cab ? this.cabShardGeo : this.table.shardGeo;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
+    fx.bridgeInst.geometry = cab ? this.cabBridgeGeo : this.table.bridgeGeo;
     if (!cab) {
       this.rings.visible = false;
       this.columns.visible = false;
@@ -1179,6 +1182,7 @@ export class CabCloseUp {
     this.sparks.dispose();
     this.cabShardGeo.dispose();
     this.cabTuftGeo.dispose();
+    this.cabBridgeGeo.dispose();
     this.rings.geometry.dispose();
     this.ringMat.dispose();
     this.rings.dispose();

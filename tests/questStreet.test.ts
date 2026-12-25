@@ -5,6 +5,7 @@ import { loadPlaqueFilm, PLAQUE_FILM, plaqueFilmTexture, plaqueFilmUniforms } fr
 import { MOUND_CAP, PlaqueMounds } from '../src/quest/stage/mounds';
 import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetGive, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
 import { applyTuneSearch, TUNING } from '../src/quest/tuning';
+import { runGlslColour } from './support/glslChannel';
 
 // Quest slice Q3b: the street detail patch (src/quest/stage/streetShader.ts). The anchor guard: every
 // anchor is in the shared enamel shader exactly once (on each material's own expanded source, the
@@ -74,7 +75,7 @@ describe('enamel street patch: anchor guard', () => {
     // Every Quest block after the gate is behind qsNear > 0.0 (except G3.1's light pool, pool ambient,
     // and the cab seal celebration which gates directly on uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0).
     const blocks = ENAMEL_STREET_PATCHES.slice(2)
-      .filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient' && p.name !== 'cab seal celebration')
+      .filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient' && !p.name.startsWith('cab seal'))
       .map((p) => `${p.before ?? ''}${p.after ?? ''}`);
     for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
     const sealPatch = ENAMEL_STREET_PATCHES.find((p) => p.name === 'cab seal celebration')!;
@@ -98,6 +99,60 @@ describe('enamel street patch: anchor guard', () => {
     // Portable GLSL ES §8.2: no pow() on signed offsets, and the twin-lobe exponentials stay restricted to their near-field coverage.
     expect(pool.after).not.toContain('pow(');
     expect(pool.after).toContain('qa > -1.40 && qa < 9.00');
+  });
+
+  it('the seal turns the crowns gold for its wave, then gives them their porcelain back; the street keeps its gold line', () => {
+    const seal = ENAMEL_STREET_PATCHES.find((p) => p.name === 'cab seal celebration')!;
+    const porcelain = [0.84, 0.83, 0.8];
+    // The seal's whole block as the street draws it: from the shared shader's gold to the end of the cab's own part.
+    const patched = patchShaderSource(enamel.material.fragmentShader);
+    const from = patched.indexOf('vec3 qsPlain = baseColor;');
+    const block = patched.slice(from, patched.indexOf(seal.after!, from) + seal.after!.length);
+    const after = (age: number, crown: boolean, sd = 0) =>
+      runGlslColour(block, 'baseColor', porcelain, {
+        age,
+        sd,
+        qsCrown: crown,
+        bevel: 1 - Math.max(0, Math.min(1, (Math.abs(sd) - 0.18) / 0.46)),
+        core: Math.abs(sd) < 0.3 ? 1 - Math.abs(sd) / 0.3 : 0,
+        goldGlint: 0.95,
+        uStageLook: 0,
+        uQuestStreet: 1,
+        uGlobalSmoothnessOverride: -1,
+        bx_x: 0,
+        bx_z: 30,
+        q_x: 12,
+        N_y: 0.2,
+        vWorldPos_y: 1,
+      });
+    const gold = (c: number[]) => c[0] - c[2];
+    for (const sd of [0, 0.5, 1]) {
+      expect(gold(after(1, true, sd))).toBeGreaterThan(gold(porcelain) + 0.1);
+      // Over by the fourth second, and under Reduce Motion (age 99) there is no gold on them at all.
+      for (const age of [4, 30, 99]) after(age, true, sd).forEach((v, i) => expect(v).toBeCloseTo(porcelain[i], 6));
+    }
+    expect(gold(after(3, true))).toBeLessThan(gold(after(2, true)));
+    expect(gold(after(30, false))).toBeGreaterThan(0.5);
+    // Off the line the street is not washed yellow either.
+    expect(gold(after(30, false, 1))).toBeLessThan(0.05);
+  });
+
+  it('a scrubbed patch has no pale line drawn round it in the cab; a crown and the table are left alone', () => {
+    const film = ENAMEL_STREET_PATCHES.find((p) => p.name === 'film and enamel specular')!.after!;
+    const takesAway = /if \(!QS_MUSEUM && !qsCrown[^{]*\{[^}]*qsLine[^}]*\}/.exec(film)?.[0] ?? '';
+    const shared = /float contourEdge = [^;]*;\s*baseColor \+= [^;]*;/.exec(enamel.material.fragmentShader)![0];
+    const film0 = [0.4, 0.42, 0.2];
+    const line = (vars: Record<string, number | boolean>, rawPlaque = 0.11) =>
+      runGlslColour(`${takesAway}\n${shared}`, 'baseColor', film0, { rawPlaque, QS_MUSEUM: false, qsCrown: false, uQuestStreet: 1, uQuestLook_x: 1, ...vars }).map((v, i) => v - film0[i]);
+    const [, table] = line({ uQuestStreet: 0 });
+    expect(table).toBeGreaterThan(0.35);
+    for (const v of line({})) {
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(table * 0.25);
+    }
+    expect(line({ qsCrown: true })[1]).toBeCloseTo(table, 6);
+    // Away from the edge nothing changes: clean enamel and full plaque keep their colours.
+    for (const rawPlaque of [0, 0.05, 0.2, 0.9]) for (const v of line({}, rawPlaque)) expect(v).toBeCloseTo(0, 6);
   });
 
   it('G3.1: the pool follows the seat and heading given, and test looks set only their switches', () => {
@@ -186,8 +241,8 @@ describe('plaque film: one shared picture for the close-up plaque', () => {
 });
 
 describe('G2: plaque give (thin, crack, lift, wet) and mound pool', () => {
-  it('keeps the exact 8 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
-    expect(ENAMEL_STREET_PATCHES).toHaveLength(8);
+  it('keeps the exact 9 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
+    expect(ENAMEL_STREET_PATCHES).toHaveLength(9);
     const e = new EnamelBiophysicsMaterial();
     const u = applyStreetPatch(e.material);
     expect(occurrences(e.material.fragmentShader, 'textureGrad(uQuestFilm')).toBe(1);

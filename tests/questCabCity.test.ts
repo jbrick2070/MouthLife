@@ -23,7 +23,9 @@ import { CAB_CITY_RING, RING_CLEAR, RING_LIGHT_COPY, RING_TURN_SPEED } from '../
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
 import { boardRect } from '../src/quest/stage/mouthModels';
 import { QuestStage } from '../src/quest/stage/QuestStage';
+import { skyMirrorUniforms } from '../src/quest/stage/paintedSky';
 import * as skyGlowModule from '../src/quest/stage/skyGlow';
+import { CITY_SKY_LIGHT } from '../src/quest/stage/skyLook';
 import { BEAMS } from '../src/quest/stage/skyLife';
 import { startHeadingFor } from '../src/quest/stage/startViews';
 import { FUTURE_CITY } from '../src/quest/testCity';
@@ -68,6 +70,11 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
       try {
         expect(cabCity.mesh.name).toBe('cab-skyline-city');
         expect((cabCity.mesh.material as THREE.ShaderMaterial).name).toBe('quest-cab-city');
+        // The far towers fade into their own painted sky, on the dial that sky comes up on.
+        const u = (cabCity.mesh.material as THREE.ShaderMaterial).uniforms;
+        expect((u.uPaintedHaze.value as THREE.Color).getHex()).toBe(CITY_SKY_LIGHT[hostId].horizon);
+        expect((u.uPaintedSky.value as THREE.Color).getHex()).toBe(CITY_SKY_LIGHT[hostId].up);
+        expect(u.uQuestMirrorOn).toBe(skyMirrorUniforms.uQuestMirrorOn);
         expect(cabCity.mesh.sortObjects).toBe(false);
         expect(cabCity.mesh.perObjectFrustumCulled).toBe(false);
         expect(cabCity.blocks).toHaveLength(spots.length);

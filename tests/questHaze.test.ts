@@ -4,7 +4,8 @@ import { skylinePropAnchors } from '../src/config/citySkylineGeometry';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
 import { buildHorizonHaze, footColumns, HAZE, HAZE_MAX_COLUMN_DEG, HAZE_ROW_ALPHA, hazeStrips, type HazeStrip } from '../src/quest/stage/horizonHaze';
-import { horizonGlow, skyTimeFor } from '../src/quest/stage/skyLook';
+import { skyMirrorUniforms } from '../src/quest/stage/paintedSky';
+import { CITY_SKY_LIGHT, horizonGlow, skyTimeFor } from '../src/quest/stage/skyLook';
 import { FUTURE_CITY } from '../src/quest/testCity';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -247,7 +248,9 @@ describe('horizon haze: the mesh', () => {
     const haze = buildHorizonHaze(sky, TORONTO.palette.skyHorizonHex);
     const u = haze.mesh.material.uniforms;
     expect((u.uGlow.value as THREE.Color).getHex()).toBe(new THREE.Color(horizonGlow(TORONTO.palette.skyHorizonHex)).getHex());
-    expect(Object.keys(u)).toEqual(['uGlow']);
+    expect(Object.keys(u)).toEqual(['uGlow', 'uPainted', 'uQuestMirrorOn']);
+    // A city with no painted sky keeps its own glow whatever another city's sky is doing.
+    expect((u.uPainted.value as THREE.Color).getHex()).toBe((u.uGlow.value as THREE.Color).getHex());
     haze.dispose();
 
     const t = skyTimeFor(TORONTO.hostId);
@@ -256,6 +259,17 @@ describe('horizon haze: the mesh', () => {
       new THREE.Color(horizonGlow(TORONTO.palette.skyHorizonHex, t)).getHex(),
     );
     timed.dispose();
+  });
+
+  it('takes the painted sky’s own horizon as that sky comes up', () => {
+    const light = CITY_SKY_LIGHT[TORONTO.hostId];
+    const haze = buildHorizonHaze(sky, TORONTO.palette.skyHorizonHex, skyTimeFor(TORONTO.hostId), light);
+    const u = haze.mesh.material.uniforms;
+    expect((u.uPainted.value as THREE.Color).getHex()).toBe(light.horizon);
+    expect((u.uGlow.value as THREE.Color).getHex()).not.toBe(light.horizon);
+    // The very dial the sky fades in on, so the two can never part.
+    expect(u.uQuestMirrorOn).toBe(skyMirrorUniforms.uQuestMirrorOn);
+    haze.dispose();
   });
 
   it('disposes its geometry and material and leaves its parent', () => {

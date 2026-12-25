@@ -5,7 +5,7 @@
 // following them: at each x it stands before the frontmost face there, and where a nearer face gives way
 // to a deeper one it slants back across the gap on the deeper side, so the nearer block's side wall is
 // covered from the side that sees it. It runs from a little under the feet to a few degrees over them,
-// in the city's horizon glow (the dome's own colour there, so under the feet it is the dome itself),
+// in the city's horizon glow (the dome's own colour there, plain or painted, so under the feet it is the dome itself),
 // opaque to just over the feet and fading out upward, so the towers rise out of a glow instead of ending
 // in a line.
 // The fade is eased (smoothstep of the rows' interpolated opacity): the XR framebuffer blends in linear
@@ -21,7 +21,8 @@
 import * as THREE from 'three';
 import type { Vec3 } from '../rig';
 import { CAB_SKYLINE_PLACE } from './cabSkyline';
-import { horizonGlow, type CitySkyTime } from './skyLook';
+import { skyMirrorUniforms } from './paintedSky';
+import { horizonGlow, type CitySkyLight, type CitySkyTime } from './skyLook';
 
 /**
  * The foot band's angular heights (degrees from the eye): it reaches .footBelow under the blocks' feet,
@@ -143,9 +144,11 @@ const VERT = /* glsl */ `
 
 const FRAG = /* glsl */ `
   uniform vec3 uGlow;
+  uniform vec3 uPainted;
+  uniform float uQuestMirrorOn;
   varying float vAlpha;
   void main() {
-    gl_FragColor = vec4(uGlow, smoothstep(0.0, 1.0, vAlpha));
+    gl_FragColor = vec4(mix(uGlow, uPainted, uQuestMirrorOn), smoothstep(0.0, 1.0, vAlpha));
     #include <colorspace_fragment>
   }
 `;
@@ -164,16 +167,17 @@ export interface HorizonHaze {
   dispose(): void;
 }
 
-/** Builds the haze for a mounted city's cab skyline (or 3D street city), in the city's horizon glow. */
+/** Builds the haze for a mounted city's cab skyline (or 3D street city), in the city's horizon glow; as its painted sky comes up (`light`), in that sky's own. */
 export function buildHorizonHaze(
   skyline: { readonly footFaces: HazeSource['footFaces'] },
   skyHorizonHex: number,
   time?: CitySkyTime,
+  light?: CitySkyLight,
 ): HorizonHaze {
   const src: HazeSource = { footFaces: skyline.footFaces, baseY: CAB_SKYLINE_PLACE.baseY };
   const glow = new THREE.Color(horizonGlow(skyHorizonHex, time));
   const material = new THREE.ShaderMaterial({
-    uniforms: { uGlow: { value: glow } },
+    uniforms: { uGlow: { value: glow }, uPainted: { value: light ? new THREE.Color(light.horizon) : glow }, uQuestMirrorOn: skyMirrorUniforms.uQuestMirrorOn },
     vertexShader: VERT,
     fragmentShader: FRAG,
     transparent: true,

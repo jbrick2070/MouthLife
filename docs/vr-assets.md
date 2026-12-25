@@ -34,6 +34,9 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
    `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+   `scripts/quest/mouth_shapes.py` cuts them and their gum from the untouched originals (Blender 5.3): close and
+   far copies with the originals' own smooth normals and a baked shade, in `assets-src/vr/mouth/`, which
+   `node scripts/quest/convertRide.mjs assets-src/vr/mouth teeth src/quest/assets/mouth` packs.
 4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
    the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. It can
    also be run alone on the shipped kits (2026-12-25: that is how today's six were made).
@@ -42,7 +45,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
+| `mouth/teeth.mlk` | 122,896 | `f13525bdad0ea091b96278ec6e7626aca55646ba796044a9ec4e78c9b96289ea` |
 | `ride/accra.mlk` | 1,488,032 | `7bf96eff8333264459feef736cd2cabccb5516862f51459279f50ae67ff6e450` |
 | `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
 | `ride/arrival_accra.webp` | 102,992 | `a83e120f2f3a4dcb6fab9db504dbd7d850c6f3f27bd018caf6e1c2b606e499e7` |
