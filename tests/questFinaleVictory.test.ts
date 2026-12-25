@@ -56,6 +56,10 @@ vi.mock('../src/quest/finale/RideWorld', () => ({
   RideWorld: class {
     readonly root = new THREE.Group();
     readonly pose = { x: 0, y: 3, z: 0, yaw: 0, speed: 9.5 };
+    pokedAt = -1;
+    forgetTouch(): void {
+      this.pokedAt = -1;
+    }
     step(): void {}
     celebrate(): void {}
     hug(): void {}
@@ -688,6 +692,21 @@ describe('A3: comfortOverlay scene parenting & flight draw order', () => {
     expect(drawnInto).toEqual([{ xr: true, colorSpace: THREE.SRGBColorSpace }]);
     // The page's own target is put back.
     expect(target).toBeNull();
+    session.exit();
+  });
+
+  it('watching the ending alone again clears an old touch on the city world, which that playback never flies', async () => {
+    const { session, report } = makeHarness();
+    const finishes: MolarFinish[] = ['pristine', 'pristine', 'pristine', 'pristine', 'pristine'];
+    session.begin({ report: { ...report, campaignMastered: true, justMastered: true }, finishes });
+    await flushAsync();
+    const own = session as unknown as { ride: { pokedAt: number }; grand: unknown };
+    expect(own.ride).toBeTruthy();
+    expect(own.grand).toBeTruthy();
+    const never = own.ride.pokedAt;
+    own.ride.pokedAt = 5;
+    session.begin({ report, finishes, forceKind: 'ending' });
+    expect(own.ride.pokedAt).toBe(never);
     session.exit();
   });
 

@@ -857,6 +857,10 @@ export class RideWorld {
   }
 
   private pokedAt = NOT_POKED;
+  /** A flight starts again: an earlier report's touch is over, also for a world this playback does not fly. */
+  forgetTouch(): void {
+    this.pokedAt = NOT_POKED;
+  }
   private readonly aim = new THREE.Ray();
   private readonly middle = new THREE.Vector3();
   /** True while `ray` (in the scene) points at the tooth beside the report; a fresh touch makes it twirl. */
