@@ -41,7 +41,10 @@ const FRAG = /* glsl */ `
 
   void main() {
     vec3 here = texture2D(uMask, vUv).rgb * uReady;
-    float clouds = texture2D(uMask, vec2(vUv.x + uCloudShift, vUv.y)).r * uReady;
+    // The packed picture smears each city's green dot into the red. Taken out here, or the drifting clouds
+    // would carry a ghost of every city over the open sea.
+    vec3 over = texture2D(uMask, vec2(vUv.x + uCloudShift, vUv.y)).rgb;
+    float clouds = max(over.r - over.g * 0.55, 0.0) * uReady;
     vec3 albedo = mix(vec3(0.03, 0.18, 0.38), texture2D(uColor, vUv).rgb, uReady);
     albedo = mix(albedo, vec3(0.86, 0.92, 0.98), clouds * 0.80);
     float lights = here.g * 1.6;
@@ -54,7 +57,7 @@ const FRAG = /* glsl */ `
     float dayTerm = smoothstep(-0.18, 0.25, NdotL);
 
     vec3 lit = albedo * (0.10 + 1.02 * max(NdotL, 0.0));
-    lit += vec3(1.0, 0.72, 0.32) * lights * (1.0 - dayTerm) * (1.0 - clouds * 0.7) * 1.15;
+    lit += vec3(1.0, 0.66, 0.26) * lights * (1.0 - smoothstep(-0.12, 0.16, NdotL)) * (1.0 - clouds * 0.7) * 1.7;
 
     // Sun on the sea: a tight glint inside a broad sheen.
     float h = max(dot(N, normalize(uSunDir + V)), 0.0);

@@ -223,7 +223,7 @@ Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/asse
 | File | Pixels | Bytes | SHA-256 |
 |---|---|---|---|
 | `vr_home_earth.webp` | 2048 x 1024 | 256,256 | `7e841c2555344589f02ca6f91773270c42fe6a8db2cbdee48bb6ad015b3522d4` |
-| `vr_home_earth_mask.webp` | 2048 x 1024 | 318,660 | `09f0dbcf86a0247eb522ba8033dfe6370b19f5441eae60eb330b471b1965592e` |
+| `vr_home_earth_mask.webp` | 1024 x 512 | 125,104 | `44f25c2ab0782f2c3877bfaeac74e9b144eea47bbfadfa60ee2dce1216a0ed21` |
 
 ### Home's prize tooth (`src/quest/assets/vr/`, 2026-12-25)
 
