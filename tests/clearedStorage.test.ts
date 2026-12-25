@@ -494,6 +494,83 @@ describe('another tab writes while this one is saving into a cleared store', () 
   });
 });
 
+describe('review findings on the shared store', () => {
+  it('a new save another tab began in the cleared store does not empty this tab’s wallet', () => {
+    const p = playedTab(false);
+    storage.clear();
+    const second = openTab(T0 + 10);
+    second.getSave().playerProfile.skinToneIndex = 4;
+    second.save(second.getSave(), T0 + 11);
+    expect(ACTIONS.mission.run(p, LATER)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 560, totalBrushStamps: 2, playerProfile: { displayName: 'Maple', skinToneIndex: 4 } });
+    // and clearing the store earns nothing: the larger wallet is kept, not both
+    second.refreshFromStorage(LATER + 1);
+    expect(second.getSave().fluorideIons).toBe(560);
+  });
+
+  it('a marker that could not go back never lets this tab write over another tab’s first save', () => {
+    const p = playedTab(true);
+    storage.clear();
+    const write = storage.setItem;
+    storage.setItem = () => { throw new Error('quota'); };
+    expect(ACTIONS.purchase.run(p, LATER)).toBe(false);
+    storage.setItem = write;
+    const second = openTab(LATER + 1);
+    second.getSave().playerProfile.displayName = 'Second Tab';
+    second.save(second.getSave(), LATER + 2);
+    const theirs = storage.getItem(SAVE_STORAGE_KEY);
+    expect(ACTIONS.purchase.run(p, LATER + 3)).toBe(false);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(theirs);
+  });
+
+  it('a won city that was stored but could not be read back is paid once', () => {
+    const p = playedTab(false);
+    const [write, read] = [storage.setItem, storage.getItem];
+    storage.setItem = (key, value) => {
+      write(key, value);
+      storage.getItem = () => { storage.getItem = read; throw new Error('blocked'); };
+    };
+    expect(ACTIONS.mission.run(p, LATER)).toBe(true);
+    storage.setItem = write;
+    expect(p.saves.getSave().fluorideIons).toBe(560);
+    p.saves.refreshFromStorage(LATER + 1);
+    expect(ACTIONS['brush reward'].run(p, LATER + 2)).toBe(true);
+    expect(stored()).toMatchObject({ fluorideIons: 635, worlds: { world_1: { timesCleared: 1 } } });
+  });
+
+  it('a watch brush whose save the browser drops is not answered as paid', () => {
+    const p = playedTab(false);
+    const write = storage.setItem;
+    const settle = () => p.saves.settleWatchBrush({
+      record: {
+        version: 1, sessionId: 'watch-1', brushedSec: 120, floss: 'timed', rinse: 'skipped', rinseOffered: true,
+        completedAtMs: LATER, brushingEndedAtMs: LATER - 60_000,
+      },
+      snapshotEraseId: p.eraseId, journalCutoffMs: 0, journalIds: new Set(['watch-1']), rinseAllowed: true,
+    }, LATER);
+    p.saves.adoptJournalErase({ eraseId: p.eraseId, cutoffMs: 0 }, LATER - 1);
+    storage.setItem = (k, v) => { if (k !== SAVE_STORAGE_KEY) write(k, v); };
+    expect(settle()).toEqual({ ok: false, reason: 'write' });
+    expect(p.saves.getSave().totalBrushStamps).toBe(1);
+    expect(p.saves.adoptJournalErase({ eraseId: p.eraseId, cutoffMs: 5 }, LATER)).toBe(false);
+    storage.setItem = write;
+    expect(settle()).toMatchObject({ ok: true, kind: 'paid' });
+    expect(stored().totalBrushStamps).toBe(2);
+  });
+
+  it('a change is stored as the page goes away, without waiting for the browser’s lock', () => {
+    const request = vi.fn(() => new Promise(() => {})); // the page is gone before the lock comes
+    vi.stubGlobal('window', { localStorage: storage, navigator: { locks: { request } } });
+    const saves = openTab();
+    saves.getSave().playerProfile.displayName = 'Maple';
+    saves.save(saves.getSave(), T0 + 1);
+    expect(request).toHaveBeenCalled();
+    expect(stored().playerProfile.displayName).not.toBe('Maple');
+    saves.flushIfChanged(T0 + 2);
+    expect(stored().playerProfile.displayName).toBe('Maple');
+  });
+});
+
 describe('a won city whose save is refused', () => {
   /** What the page is told: the outcome (its report), null (Home), or nothing. */
   function finish(p: Played, now = LATER): Array<GuardedMissionOutcome | null> {

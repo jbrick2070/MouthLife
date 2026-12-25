@@ -694,7 +694,11 @@ export class SaveSystem {
    *  when another tab's newer write has to be merged in. */
   private lastSeenRaw: string | null = null;
   private lastSeenSave: MouthLifeSaveV2 | null = null;
+  /** A finished mission's save that play went on with although it could not be read back. */
+  private unreadWrite: string | null = null;
   private generation = '';
+  /** The store dropped this tab's marker (`restoreMarker`): the next save that lands does without one. */
+  private markerDropped = false;
   /** Play continues in memory while storage is unavailable or holds a newer save. */
   private persistenceSuspended = false;
   private outcome: SaveLoadOutcome = 'new';
@@ -785,6 +789,7 @@ export class SaveSystem {
   private markSeen(rawText: string, save: MouthLifeSaveV2): void {
     this.lastSeenRaw = rawText;
     this.lastSeenSave = cloneSave(save);
+    this.unreadWrite = null;
   }
 
   load(nowEpochMs = Date.now()): MouthLifeSaveV2 {
@@ -881,6 +886,11 @@ export class SaveSystem {
       }
       return false;
     }
+    // This tab's own write did land: merging it as another tab's would pay the mission twice.
+    if (rawText === this.unreadWrite) {
+      this.markSeen(rawText, read.save);
+      return false;
+    }
     // An unstored (or completed) erase supersedes its prior lineage: never adopt or
     // merge a stale tab's write from an erased lineage back into the fresh save.
     if ((this.currentSave.localEraseSuperseded ?? []).includes(eraseIdOf(read.save))) return false;
@@ -890,7 +900,11 @@ export class SaveSystem {
     const next =
       generation !== this.generation || !this.lastSeenSave || eraseIdOf(read.save) !== eraseIdOf(this.lastSeenSave)
         ? read.save
-        : mergeConcurrentSaves(this.lastSeenSave, this.currentSave, read.save);
+        : mergeConcurrentSaves(
+            beganAfresh(this.lastSeenSave, read.save) ? freshStartBase(this.currentSave, read.save, nowEpochMs) : this.lastSeenSave,
+            this.currentSave,
+            read.save
+          );
     this.generation = generation;
     assignInPlace(
       this.currentSave as unknown as Record<string, unknown>,
@@ -957,6 +971,7 @@ export class SaveSystem {
   private recheckStore(raw: string | null, owner: SaveOwner | null): 'same' | 'changed' | 'refused' {
     // A blocked read must not look like an empty store or the original empty marker, so nothing here
     // goes through `readKey`. An erase can publish its marker before its fresh save: stop then too.
+    this.markerDropped = false;
     try {
       const storage = this.getStorage();
       const marker = storage.getItem(SAVE_GENERATION_KEY) ?? '';
@@ -986,20 +1001,20 @@ export class SaveSystem {
   private restoreMarker(storage: StorageLike): boolean {
     this.writeKey(SAVE_GENERATION_KEY, this.generation);
     const marker = storage.getItem(SAVE_GENERATION_KEY) ?? '';
-    // A dropped marker must not lock out every later write. As after an erase, the save itself
-    // carries the erase id.
-    if (!marker) this.generation = '';
-    return marker === this.generation;
+    // A dropped marker must not lock out every later write. As after an erase, the save itself carries
+    // the erase id. The marker is given up only once that save lands (`writeSave`): until then a save
+    // found in the store may be another tab's first one, which this tab must not write over.
+    this.markerDropped = !marker;
+    return !marker || marker === this.generation;
   }
 
-  save(mutatedSave = this.currentSave, nowEpochMs = Date.now()): MouthLifeSaveV2 {
+  /** `leaving`: the page may be gone before the browser hands out the lock, so write at once. */
+  save(mutatedSave = this.currentSave, nowEpochMs = Date.now(), leaving = false): MouthLifeSaveV2 {
     const stampsBefore = this.currentSave.totalBrushStamps;
     const revisionBefore = this.currentSave.saveRevision;
     const owner = this.currentOwner();
     this.currentSave = mutatedSave;
-    // Profile changes, beacon debits, settings and page-hide flushes share the wallet lock.
-    // Keep the live object (not a captured clone) so an intervening refresh or erase wins.
-    void withSaveWrite(() => {
+    const write = (): void => {
       if (this.currentSave !== mutatedSave) return;
       this.guardedWrite(nowEpochMs, owner, () => () => {
         const next = this.currentSave;
@@ -1013,7 +1028,11 @@ export class SaveSystem {
         this.bus.emit('save:updated', { save: next });
         return true;
       }, () => this.bus.emit('save:updated', { save: this.currentSave }));
-    }, () => this.refreshFromStorage());
+    };
+    // Profile changes, beacon debits and settings share the wallet lock.
+    // Keep the live object (not a captured clone) so an intervening refresh or erase wins.
+    if (leaving) write();
+    else void withSaveWrite(write, () => this.refreshFromStorage());
     return this.currentSave;
   }
 
@@ -1051,7 +1070,10 @@ export class SaveSystem {
       return () => {
         // Missions can still be played in memory when the store is unavailable. Purchases
         // and recoverable rewards, on the other hand, must not publish a failed write.
-        if (!this.persistenceSuspended && !this.writeSave(next, 'verify') && !allowVolatilePlay) return null;
+        if (!this.persistenceSuspended && !this.writeSave(next, 'verify')) {
+          if (!allowVolatilePlay) return null;
+          this.unreadWrite = JSON.stringify(next);
+        }
         assignInPlace(
           this.currentSave as unknown as Record<string, unknown>,
           next as unknown as Record<string, unknown>
@@ -1085,7 +1107,7 @@ export class SaveSystem {
   /**
    * Page hide or a hidden tab: write only if this tab holds changes the store lacks, after taking
    * in what other tabs stored. A stale tab therefore never writes old progress over a newer save
-   * or over an erase (H01).
+   * or over an erase (H01). The page may be gone right after, so this doesn't wait for the lock.
    */
   flushIfChanged(nowEpochMs = Date.now()): void {
     if (this.persistenceSuspended) return;
@@ -1098,7 +1120,7 @@ export class SaveSystem {
       }
       return;
     }
-    this.save(this.currentSave, nowEpochMs);
+    this.save(this.currentSave, nowEpochMs, true);
   }
 
   /**
@@ -1267,7 +1289,7 @@ export class SaveSystem {
       next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
       next.lastSavedEpochMs = nowEpochMs;
       return () => {
-        if (!this.writeSave(next)) return null;
+        if (!this.writeSave(next, 'verify')) return null;
         assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
         return true;
       };
@@ -1386,7 +1408,8 @@ export class SaveSystem {
       const unlocks: AppEventMap['upgrade:unlocked'][] = [];
       this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
       if (this.recheckStore(raw, owner) !== 'same') return { ok: false, reason: 'generation' };
-      if (!this.writeSave(next)) return { ok: false, reason: 'write' };
+      // Read back first: the watch lets go of its record once it has this answer.
+      if (!this.writeSave(next, 'verify')) return { ok: false, reason: 'write' };
       assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
       for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
       this.bus.emit('save:updated', { save: this.currentSave });
@@ -1406,6 +1429,10 @@ export class SaveSystem {
       } catch {
         return false;
       }
+    }
+    if (this.markerDropped) {
+      this.markerDropped = false;
+      this.generation = '';
     }
     this.markSeen(serialized, save);
     return true;
@@ -1774,6 +1801,42 @@ export function isSupersededBy(older: MouthLifeSaveV2, newer: MouthLifeSaveV2): 
   const notes = new Set(newer.unlockedHistoryNotes);
   if (older.unlockedHistoryNotes.some((id) => !notes.has(id))) return false;
   return true;
+}
+
+/**
+ * True when `theirs` cannot have grown from `base`: every write raises the revision, and stamps and
+ * upgrades are never lost. The store was cleared, and a tab that opened after that began a new save.
+ */
+function beganAfresh(base: MouthLifeSaveV2, theirs: MouthLifeSaveV2): boolean {
+  return (
+    theirs.saveRevision < base.saveRevision ||
+    theirs.totalBrushStamps < base.totalBrushStamps ||
+    base.unlockedUpgrades.some((id) => !theirs.unlockedUpgrades.includes(id))
+  );
+}
+
+/**
+ * The common ancestor for such a new save, so that a default in it never undoes this tab's choice and
+ * a choice made in it still counts. Of each balance the larger is kept, not the sum, or clearing the
+ * store would earn ions.
+ */
+function freshStartBase(ours: MouthLifeSaveV2, theirs: MouthLifeSaveV2, nowEpochMs: number): MouthLifeSaveV2 {
+  const none = createDefaultSave(nowEpochMs);
+  const before = <T>(o: T, t: T, untouched: T): T => (deepEqual(t, untouched) ? untouched : o);
+  const [o, t, d] = [ours.playerProfile, theirs.playerProfile, none.playerProfile];
+  return {
+    ...none,
+    playerProfile: {
+      displayName: before(o.displayName, t.displayName, d.displayName),
+      skinToneIndex: before(o.skinToneIndex, t.skinToneIndex, d.skinToneIndex),
+      homeCityId: before(o.homeCityId, t.homeCityId, d.homeCityId),
+    },
+    qualityPreference: before(ours.qualityPreference, theirs.qualityPreference, none.qualityPreference),
+    companion: theirs.companion,
+    fluorideIons: Math.min(ours.fluorideIons, theirs.fluorideIons),
+    pendingSupplyBeacons: Math.min(ours.pendingSupplyBeacons, theirs.pendingSupplyBeacons),
+    remineralizedOverdriveRuns: Math.min(ours.remineralizedOverdriveRuns, theirs.remineralizedOverdriveRuns),
+  };
 }
 
 /**
