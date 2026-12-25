@@ -3515,7 +3515,7 @@ public enum ProceduralMeshBuilder {
         material.setValue(
             NSValue(scnVector3: SCNVector3(pow(tint.x, 2.2), pow(tint.y, 2.2), pow(tint.z, 2.2))), forKey: "acidTint"
         )
-        material.setValue(NSNumber(value: Float(0)), forKey: "acidStill")
+        material.setValue(NSNumber(value: Float(0)), forKey: "acidTime")
         geometry.materials = [material]
         return geometry
     }
@@ -3526,7 +3526,7 @@ public enum ProceduralMeshBuilder {
         float4x4 hillsA;
         float4x4 hillsB;
         float4x4 hillsC;
-        float acidStill;
+        float acidTime;
         #pragma varyings
         float2 acidAt;
         float2 acidOff;
@@ -3534,7 +3534,7 @@ public enum ProceduralMeshBuilder {
         float acidSeed;
         float acidClock;
         #pragma body
-        float clock = scn_frame.time * (1.0 - acidStill);
+        float clock = acidTime;
         float2 at = _geometry.position.xz;
         float r = length(at);
         float a = atan2(at.y, at.x);
@@ -3657,7 +3657,7 @@ public enum ProceduralMeshBuilder {
         material.setValue(
             NSValue(scnVector3: SCNVector3(Float(cartridge.worldWidth), Float(cartridge.worldDepth), 0)), forKey: "domeWorld"
         )
-        material.setValue(NSNumber(value: Float(0)), forKey: "domeStill")
+        material.setValue(NSNumber(value: Float(0)), forKey: "domeTime")
         geometry.materials = [material]
         let node = SCNNode()
         node.simdPosition = SIMD3<Float>(Float(dome.cx), Float(middle), Float(dome.cz))
@@ -3672,13 +3672,13 @@ public enum ProceduralMeshBuilder {
         """
         #pragma arguments
         float4 domeVec;
-        float domeStill;
+        float domeTime;
         #pragma varyings
         float3 domeUnit;
         float3 domeAt;
         float domeClock;
         #pragma body
-        float clock = scn_frame.time * (1.0 - domeStill);
+        float clock = domeTime;
         float3 unit = _geometry.normal;
         // at the top both are zero, where the angle has no meaning: the nudge gives it one, or the shell tears there
         float turn = atan2(unit.z, unit.x + 0.000001);

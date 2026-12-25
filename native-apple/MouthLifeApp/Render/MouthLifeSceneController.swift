@@ -156,8 +156,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var stageGumShadow = EnamelShaders.GumShadow()
     /// Whether the stage gum's haze stands where the score screen wants it.
     private var stageGumHazed = false
-    private var effectsStill = false
-    private weak var effectsStillStage: CartridgeStageNodes?
+    /// The last clock the acid puddles and slime domes were given (nil: this stage's have none yet), and that stage's domes.
+    private var effectsClock: Float?
+    private weak var effectsStage: CartridgeStageNodes?
+    private var domeMaterials: [SCNMaterial] = []
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -1830,15 +1832,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         // Dynamic Acid Pools (Zero-Alloc Set Reuse!)
         livePoolIds.removeAll(keepingCapacity: true)
-        // Reduce Motion: the puddles and the domes hold still (their clocks and the size pulse stop).
-        if effectsStill != reducedMotion || effectsStillStage !== stage {
-            effectsStill = reducedMotion
-            effectsStillStage = stage
-            let still = NSNumber(value: Float(reducedMotion ? 1 : 0))
-            stage.acidPuddle?.firstMaterial?.setValue(still, forKey: "acidStill")
-            for dome in stage.epsDomeNodes.values {
-                dome.childNodes.first?.geometry?.firstMaterial?.setValue(still, forKey: "domeStill")
-            }
+        // The puddles and the domes move on the scene's clock: the shader's own is the system uptime as a 32-bit
+        // float, which goes in steps on a phone that has been on for days. Under Reduce Motion it stands at 0.
+        if effectsStage !== stage {
+            effectsStage = stage
+            effectsClock = nil
+            domeMaterials = stage.epsDomeNodes.values.compactMap { $0.childNodes.first?.geometry?.firstMaterial }
+        }
+        let effectsNow = reducedMotion ? 0 : sceneNowSec
+        if effectsClock != effectsNow, !snap.acidPools.isEmpty || !domeMaterials.isEmpty {
+            effectsClock = effectsNow
+            let time = NSNumber(value: effectsNow)
+            stage.acidPuddle?.firstMaterial?.setValue(time, forKey: "acidTime")
+            for material in domeMaterials { material.setValue(time, forKey: "domeTime") }
         }
         // at most as many as the web draws
         for p in snap.acidPools.prefix(12) {

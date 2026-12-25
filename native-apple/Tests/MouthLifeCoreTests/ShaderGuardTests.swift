@@ -30,4 +30,23 @@ final class ShaderGuardTests: XCTestCase {
         // still read only where there is a picture
         XCTAssertTrue(sample.contains("texture == nil ? 0 : 1"))
     }
+
+    /// `scn_frame.time` is the system uptime as a 32-bit float: on a phone that has been on for days it goes in
+    /// steps, and what moves by it jerks. The acid puddles and slime domes take the scene's own clock.
+    func testNothingMovesByTheSystemUptime() throws {
+        let folder = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("MouthLifeApp/Render")
+        for file in try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+        where file.pathExtension == "swift" {
+            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+                XCTAssertFalse(line.contains("scn_frame.time"), "\(file.lastPathComponent): \(line)")
+            }
+        }
+        let scene = try render("MouthLifeSceneController")
+        XCTAssertTrue(scene.contains("let effectsNow = reducedMotion ? 0 : sceneNowSec"))
+        XCTAssertTrue(scene.contains("setValue(time, forKey: \"acidTime\")"))
+        XCTAssertTrue(scene.contains("setValue(time, forKey: \"domeTime\")"))
+    }
 }
