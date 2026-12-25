@@ -53,15 +53,15 @@ const PAINTED_SHIMMER = 0.35;
  */
 export const OPENING_STAR = { x: 0, y: 0.5736, z: -0.8192 } as const;
 export const ALL_LIT = 3;
-/** The light's soft edge, and what is left of the sky, the star and the small stars before it comes. */
-const FRONT = { soft: 0.5, sky: 0.03, stars: 0.5 } as const;
+/** What is left of the sky, the star and the small stars before the light comes. */
+const FRONT = { sky: 0.03, stars: 0.5 } as const;
 const REACHED = /* glsl */ `
   uniform float uFront;
   float fromStar(vec3 dir) {
     return distance(dir, vec3(${OPENING_STAR.x.toFixed(1)}, ${OPENING_STAR.y}, ${OPENING_STAR.z}));
   }
   float reached(vec3 dir) {
-    return smoothstep(0.0, ${FRONT.soft.toFixed(2)}, uFront - fromStar(dir));
+    return smoothstep(0.0, 0.50, uFront - fromStar(dir));
   }
 `;
 /** How bright the painted sky may be (linear, its brightest channel) before the stars over it start to go, and where they are gone. */
