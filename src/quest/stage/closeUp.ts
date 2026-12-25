@@ -104,6 +104,19 @@ export const NEAR_FADE_PATCH = [
   },
 ] as const;
 
+/** The see-through variant, for a colony's halo: it thins out evenly, where an opaque batch can only drop pixels and shows as dots. */
+export const NEAR_FADE_CLEAR_PATCH = [
+  { name: 'near fade function', anchor: 'void main() {', before: `${NEAR_FADE_GLSL}\n  `, after: '' },
+  {
+    name: 'near fade clear',
+    anchor: 'gl_FragColor = vec4(col, uOpacity);',
+    before: '',
+    after: /* glsl */ `
+    // Quest cab: thin out as the eye comes close (closeUp.ts).
+    gl_FragColor.a *= questNearFade(vWorldPos);`,
+  },
+] as const;
+
 /**
  * The whole-instance variant for a lit batch (the germ's body): the fade reads the instance's centre, so
  * the germ dissolves as one; by its own surface, the far side of a germ by the eye would still leave a
@@ -200,6 +213,8 @@ export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] 
  * a patch of street and keeps the per-fragment fade: only the part by the eye goes.
  */
 export const NEAR_FADE_WHOLE: readonly string[] = ['mutansInst', 'mutansAuraInst', 'shadowInst'];
+/** And the one that is see-through anyway, so it can thin out. */
+export const NEAR_FADE_CLEAR: readonly string[] = ['siteHaloInst'];
 
 const RING_VERT = /* glsl */ `
   attribute vec4 aSectors;
@@ -426,7 +441,7 @@ export interface CloseUpFrame {
   cab: boolean;
   metresPerUnit: number;
   /** The eye, cartridge units. */
-  eye: { x: number; z: number };
+  eye: { x: number; y: number; z: number };
   session: WorldSession;
   cartridge: WorldCartridge;
   terrainY(x: number, z: number): number;
@@ -521,7 +536,7 @@ export class CabCloseUp {
       if (NEAR_FADE_WHOLE.includes(key)) {
         m.vertexShader = patchShaderSource(m.vertexShader, NEAR_FADE_WHOLE_VERT_PATCH);
         m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_WHOLE_PATCH);
-      } else m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_PATCH);
+      } else m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_CLEAR.includes(key) ? NEAR_FADE_CLEAR_PATCH : NEAR_FADE_PATCH);
       m.uniforms.uQuestNear = this.near;
       m.needsUpdate = true;
     }
@@ -841,7 +856,7 @@ export class CabCloseUp {
     this.eye.z = f.eye.z;
     this.near.value.y = f.metresPerUnit;
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
-    this.sparks.update(this.fx.particles, this.fx.particleInst, f.metresPerUnit, f.reducedMotion);
+    this.sparks.update(this.fx.particles, this.fx.particleInst, f.eye, f.metresPerUnit, f.reducedMotion);
     const unit = 1 / f.metresPerUnit;
 
     // Quest VR cab: calm the close-up bristle oscillation right in front of the player's face

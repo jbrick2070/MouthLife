@@ -228,6 +228,20 @@ const STAR_FRAG = /* glsl */ `
   }
 `;
 
+/** The shared star's look: for the street's own stars, and for those that fly to the dash (sealFlight.ts). */
+export function propStarMaterial(depthCue: THREE.IUniform<THREE.Vector2>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'quest-prop-star',
+    uniforms: { uTime: { value: 0 }, uGrow: { value: GLINT.grow }, uStill: { value: 0 }, uDepthCue: depthCue },
+    vertexShader: STAR_VERT,
+    fragmentShader: STAR_FRAG,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
 /** One placed object in the static batch. */
 export interface BatchObject {
   id: string;
@@ -561,16 +575,7 @@ export class StreetProps {
     this.group.add(this.shadows);
 
     // ---- The stars ----
-    this.starMaterial = new THREE.ShaderMaterial({
-      name: 'quest-prop-star',
-      uniforms: { uTime: { value: 0 }, uGrow: { value: GLINT.grow }, uStill: { value: 0 }, uDepthCue: shared.depthCue },
-      vertexShader: STAR_VERT,
-      fragmentShader: STAR_FRAG,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
+    this.starMaterial = propStarMaterial(shared.depthCue);
     const starGeo = starPropGeometry();
     starGeo.setAttribute('aStar', new THREE.InstancedBufferAttribute(new Float32Array(STAR_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.stars = new THREE.InstancedMesh(starGeo, this.starMaterial, STAR_CAP);

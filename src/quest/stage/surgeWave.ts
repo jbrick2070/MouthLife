@@ -5,7 +5,10 @@
 //
 // One mesh for the app. Its positions, normals, colours and picture coordinates are rewritten in place,
 // and only while a wave lives. It draws with the see-through glove's shader (cabMaterials.ts), so it
-// adds no program. The table and the flat game keep their own Surge, painted on the enamel.
+// adds no program. It can fill a third of an eye's view, so its solid middle is drawn before the street:
+// the street under it, the dearest thing in the picture, is then never worked out. Only the lacy foot and
+// the lip are mixed with what is behind them. The table and the flat game keep their own Surge, painted
+// on the enamel.
 import * as THREE from 'three';
 import { RINSE_WAVE_DURATION_SEC } from '../../config/gameConfig';
 import type { AABB2D } from '../../engine/types';
@@ -33,7 +36,6 @@ export const SURGE_WAVE = {
   tail: 0.32,
   /** The crest's row in the picture (0 the foot, 1 the lip's top): scripts/quest/paintEffects.mjs `crestV`. */
   crestV: 0.84,
-  opacity: 0.97,
   /**
    * The gold stars it leaves on each side of the road once its crest is `starsFrom` metres out: how far to the
    * side (degrees), how far off, how high over the ground at least and how big (metres), and how much later
@@ -60,6 +62,8 @@ const REACH_RAD = 2.95;
 /** The rows from the foot (0) to the crest (1); the lip's top is one row more. */
 const BACK = [0, 0.15, 0.31, 0.48, 0.65, 0.81, 0.93, 1] as const;
 const CREST = BACK.length - 1;
+/** The picture is solid from this row up to the crest; the foot below it is lace, and so is the lip above. */
+const SOLID_ROW = 2;
 const ROWS = BACK.length + 1;
 const STRIDE = COLS + 1;
 export const SURGE_WAVE_TRIANGLES = COLS * (ROWS - 1) * 2;
@@ -80,7 +84,7 @@ export function surgeCrestHeight(radius: number, life: number): number {
 /** How much of the wave shows: whole while it rolls, gone at the end of its tail; under Reduce Motion this fade is all that moves. */
 export function surgeOpacity(life: number, still: boolean): number {
   if (still) return SURGE_WAVE.still.opacity * smooth(0, 0.3, life) * (1 - smooth(0.75, 1 + SURGE_WAVE.tail, life));
-  return SURGE_WAVE.opacity * smooth(0.165, 0.205, life) * (1 - smooth(0.98, 1 + SURGE_WAVE.tail, life));
+  return smooth(0.165, 0.205, life) * (1 - smooth(0.98, 1 + SURGE_WAVE.tail, life));
 }
 
 /** The back's rise at a share `s` of the way from the foot to the crest: slow at the foot, steep in the middle, round at the top. */
@@ -129,7 +133,8 @@ export interface SurgeWaveFrame {
 }
 
 export class SurgeWave {
-  readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial>;
+  /** Its materials: the lacy edges, and the solid middle. */
+  readonly mesh: THREE.Mesh<THREE.BufferGeometry, [THREE.MeshMatcapMaterial, THREE.MeshMatcapMaterial]>;
   private readonly position = new Float32Array(STRIDE * ROWS * 3);
   private readonly normal = new Float32Array(STRIDE * ROWS * 3);
   private readonly color = new Float32Array(STRIDE * ROWS * 3);
@@ -139,7 +144,8 @@ export class SurgeWave {
   private readonly taper = new Float32Array(STRIDE);
   private readonly dirX = new Float32Array(STRIDE);
   private readonly dirZ = new Float32Array(STRIDE);
-  private readonly matcap = matcapTexture(waterMatcapPixels(64), 64);
+  /** Water's light: uploaded with the city, before the first Surge. */
+  readonly matcap = matcapTexture(waterMatcapPixels(64), 64);
   private ground: (x: number, z: number) => number = () => 0;
   private bounds: AABB2D = { minX: -Infinity, maxX: Infinity, minZ: -Infinity, maxZ: Infinity };
   private live = false;
@@ -161,7 +167,10 @@ export class SurgeWave {
     g.setAttribute('color', attribute(this.color, 3));
     const index = new Uint16Array(SURGE_WAVE_TRIANGLES * 3);
     let k = 0;
-    for (let j = 0; j < ROWS - 1; j++) {
+    // The edges' rows first, then the solid ones, so each is one draw.
+    const rows = Array.from({ length: ROWS - 1 }, (_row, j) => j);
+    const solid = (j: number) => j >= SOLID_ROW && j < CREST;
+    for (const j of [...rows.filter((j) => !solid(j)), ...rows.filter(solid)]) {
       for (let i = 0; i < COLS; i++) {
         const a = j * STRIDE + i;
         // Front faces look inward, at the pilot.
@@ -174,6 +183,9 @@ export class SurgeWave {
       }
     }
     g.setIndex(new THREE.BufferAttribute(index, 1));
+    const solidFrom = (ROWS - 1 - (CREST - SOLID_ROW)) * COLS * 6;
+    g.addGroup(0, solidFrom, 0);
+    g.addGroup(solidFrom, index.length - solidFrom, 1);
     for (let i = 0; i < STRIDE; i++) {
       const t = (i / COLS) * 2 - 1;
       // More columns ahead, where the pilot looks.
@@ -181,15 +193,18 @@ export class SurgeWave {
       this.angle[i] = a;
       this.taper[i] = 1 - smooth(2.1, REACH_RAD, Math.abs(a));
     }
-    const material = new THREE.MeshMatcapMaterial({ matcap: this.matcap, map: surgeStrip.texture, vertexColors: true, transparent: true });
-    material.name = 'quest-surge-wave';
-    patchMatcap(material, { value: new THREE.Color(1, 1, 1) }, { value: 0 });
-    this.mesh = new THREE.Mesh(g, material);
+    const water = (name: string) => {
+      const m = new THREE.MeshMatcapMaterial({ matcap: this.matcap, map: surgeStrip.texture, vertexColors: true, transparent: true });
+      m.name = name;
+      patchMatcap(m, { value: new THREE.Color(1, 1, 1) }, { value: 0 });
+      return m;
+    };
+    this.mesh = new THREE.Mesh(g, [water('quest-surge-edges'), water('quest-surge-body')]);
     this.mesh.name = 'quest-surge-wave';
     this.mesh.visible = false;
     // Its vertices move every frame it lives, so its bounds would always be a frame old.
     this.mesh.frustumCulled = false;
-    // First of the see-through things, and it fills the depth buffer: nothing behind the water shows through it.
+    // First of the solid things and first of the see-through ones, and it fills the depth buffer: nothing behind the water is drawn.
     this.mesh.renderOrder = -9;
   }
 
@@ -288,7 +303,11 @@ export class SurgeWave {
     this.wet = still ? opacity : smooth(0, 0.12, life) * (1 - smooth(0.8, 1 + SURGE_WAVE.tail, life));
     this.mesh.visible = opacity > 0.004 && radius >= SURGE_WAVE.start;
     if (!this.mesh.visible) return;
-    this.mesh.material.opacity = opacity;
+    const [edges, body] = this.mesh.material;
+    edges.opacity = body.opacity = opacity;
+    // NoBlending and not NormalBlending: with that one Three would make a second program for a solid thing.
+    body.transparent = opacity < 1;
+    body.blending = body.transparent ? THREE.NormalBlending : THREE.NoBlending;
     this.crest = still ? SURGE_WAVE.still.height : surgeCrestHeight(radius, life);
     this.shape(f, still ? 0 : life, radius, this.crest);
   }
@@ -391,7 +410,7 @@ export class SurgeWave {
     this.stop();
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
-    this.mesh.material.dispose();
+    for (const m of this.mesh.material) m.dispose();
     this.matcap.dispose();
   }
 }
