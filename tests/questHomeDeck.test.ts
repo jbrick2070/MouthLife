@@ -109,6 +109,19 @@ describe('Home on its deck', () => {
     return { home, paint, step, find, box };
   }
 
+  it('sends the balloon past once Home has been open a while, and frees it on leaving', async () => {
+    const { home, step, find } = await openHome();
+    const balloon = find('quest-home-balloon') as THREE.Mesh;
+    let freed = 0;
+    expect(home.balloonState.out).toBe(false);
+    for (let i = 0; i < 72 * 8; i++) step(1.5);
+    expect(home.balloonState.out).toBe(true);
+    expect(home.balloonState.distM).toBeGreaterThan(6);
+    balloon.geometry.addEventListener('dispose', () => freed++);
+    home.exit();
+    expect([freed, balloon.parent, home.balloonState.out]).toEqual([1, null, false]);
+  });
+
   it('keeps its furniture when only the deck\'s picture does not load, and has the deck the next time', async () => {
     const answered = globalThis.fetch;
     let deck: 'fails' | 'hangs' | 'loads' = 'fails';

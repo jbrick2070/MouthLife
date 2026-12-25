@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import type { MolarFinish } from '../../config/cityFinale';
+import { homeBalloonHat } from '../../config/homeBalloon';
 import vrHomeBenchUrl from '../assets/vr/vr_home_bench.mlp?url';
 import vrHomeBenchTexUrl from '../assets/vr/vr_home_bench.webp?url';
 import vrHomeDeckTexUrl from '../assets/vr/vr_home_deck.webp?url';
@@ -26,6 +27,7 @@ import { TUNING } from '../tuning';
 import { WHITE_MAP } from '../stage/streetProps';
 import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEarthSun } from './earthGlobe';
 import { lightMaterial } from './enamelCrystal';
+import { createHomeBalloon, type HomeBalloon } from './homeBalloon';
 import { buildHomeDeckGeometry, DECK_BELOW_HEAD_M, deckLights, deckMatcap, HOME_FURNITURE, lampMatcap, takeLampBall, type DeckPlacement } from './homeDeck';
 import type { HomeStepContext } from './homeInput';
 import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, homeMarkerPictures, loadHomeMarkerModels, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
@@ -248,6 +250,7 @@ export class HomeWorld {
   private pins: HomePin[] = [];
   private markers: HomeMarkers | null = null;
   private prize: HomePrize | null = null;
+  private balloon: HomeBalloon | null = null;
   private selectedIdx = 0;
   private hoveredPinIdx = -1;
   private hoveredBtn: HomeButtonId | null = null;
@@ -380,6 +383,13 @@ export class HomeWorld {
 
   get hasRoomProps(): boolean {
     return this.propsAttached;
+  }
+
+  /** The balloon as last stepped: whether it is out, its distance from the head, and the seconds since Home opened. */
+  get balloonState(): { out: boolean; sec: number; distM: number } {
+    const b = this.balloon;
+    const out = b !== null && b.object.visible && b.object.scale.x > 0;
+    return { out, sec: b?.sec ?? 0, distM: out ? b.object.position.length() : 0 };
   }
 
   /** Returns the world-space centre of a pin by `worldId` (for tests / `homeRound`). */
@@ -550,6 +560,9 @@ export class HomeWorld {
     // 4. The Starlight Sparkle above the globe: the tooth, and a star round its crown for each finished city.
     this.prize = createHomePrize(this.deps.paint, sparkleLit(this.deps.getFinishes()));
     this.sparkleGroup.add(this.prize.group);
+    // Now and then a tooth drifts past in a balloon, out beyond the deck; with its hat by today's date.
+    const today = new Date();
+    this.balloon = createHomeBalloon(this.deps.paint, homeBalloonHat(today.getMonth() + 1, today.getDate()));
 
     // 4b. I1 trophy shelf stars on the rear shelf (1 InstancedMesh, 0 new shader programs).
     this.shelfGroup.clear();
@@ -569,7 +582,7 @@ export class HomeWorld {
     this.cardList.length = 0;
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
 
-    this.anchorGroup.add(this.sky.group, this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
+    this.anchorGroup.add(this.sky.group, this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.balloon.object, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
     this.hands = createPlaceHands(this.deps.paint);
     scene.add(this.anchorGroup, this.hands.group);
     this.layoutForReach(this.currentDistM);
@@ -705,6 +718,7 @@ export class HomeWorld {
       this.guardInput();
     }
     this.sky?.update(this.clockSec, reduced);
+    this.balloon?.step(ctx.dt, reduced, passthrough || this.awaitsSky);
 
     // Stick left/right cycles city selection cleanly.
     this.stickCooldown = Math.max(0, this.stickCooldown - Math.max(0, ctx.dt));
@@ -1191,6 +1205,8 @@ export class HomeWorld {
     this.markers = null;
     this.prize?.dispose();
     this.prize = null;
+    this.balloon?.dispose();
+    this.balloon = null;
     this.pickable = [];
     this.shelfEntries = [];
     this.rushBests = {};
