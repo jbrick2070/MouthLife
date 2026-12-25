@@ -10,6 +10,7 @@ import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
+import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
 import { canalHalf, CITY_END_Z, CITY_START_Z, QUAY_Y, RIDE_PLACES, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
@@ -185,7 +186,14 @@ export class RideWorld {
   private readonly sparks: THREE.Mesh;
   /** The light each firework throws on the city and the sea: its own colour. */
   private readonly burstColours: readonly number[];
+  /** The wreath of the city's emblem, and the loose ones that whirl round the ship as it flies through. */
   private readonly sign: THREE.InstancedMesh;
+  private readonly loose: Loose;
+  /** The ride second the ship reaches the wreath. */
+  private readonly signPass: number;
+  /** Half an emblem's height, as a share of its size. */
+  private readonly emblemMiddle: number;
+  private readonly emblem: LooseEmblem = { x: 0, y: 0, z: 0, tumble: 0, spin: 0, roll: 0, size: 0 };
   private readonly tooth: THREE.InstancedMesh;
   private readonly toothMatrix = new THREE.Matrix4();
   private readonly toothGlow: { value: number };
@@ -304,17 +312,22 @@ export class RideWorld {
 
     this.sparks = add(new THREE.Mesh(this.sparkGeometry(look.space === true, this.hasTour, tourPiers), shader('sparks', SPARK_VERT, SPARK_FRAG, { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })), 'sparks', 5);
 
-    const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, extra: THREE.ShaderMaterialParameters = {}) =>
-      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uRise: riseBy });
+    /** `polish` is how white the studio window shines in it. */
+    const gloss = (name: string, crystal: number, glow: number, riseBy: THREE.IUniform, polish = 0.65, extra: THREE.ShaderMaterialParameters = {}) =>
+      shader(name, GLOSS_VERT, GLOSS_FRAG, extra, { uCrystal: { value: crystal }, uGlow: { value: glow }, uPolish: { value: polish }, uRise: riseBy });
     const still = { value: 1 };
 
     // The city's sign: a wreath of its own emblem that the player flies through.
-    const textured = (name: string, glow: number) => {
-      const m = gloss(name, 0, glow, still, { defines: { TEXTURED: '' } });
+    const textured = (name: string, glow: number, polish?: number) => {
+      const m = gloss(name, 0, glow, still, polish, { defines: { TEXTURED: '' } });
       m.uniforms.uPicture = pictureUniform.uPicture;
       return m;
     };
-    this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.3), SIGN.count), 'sign', 0);
+    this.loose = looseOf(look.sign);
+    this.signPass = this.path.timeAtZ(SIGN.z);
+    this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.2, 0.3), SIGN.count + this.loose.count), 'sign', 0);
+    this.sign.geometry.computeBoundingBox();
+    this.emblemMiddle = this.sign.geometry.boundingBox!.max.y / 2;
     this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);
     this.tooth.setMatrixAt(0, this.toothMatrix.identity());
     this.tooth.instanceMatrix.needsUpdate = true;
@@ -508,17 +521,37 @@ export class RideWorld {
     this.sparks.visible = !calm && t < RING_FLIGHT.start + 1;
 
     const signIn = smooth01((t - 8.5) / 2);
-    this.sign.visible = signIn > 0 && pose.z > SIGN.z - 3;
-    if (this.sign.visible && (!this.signBuilt || signIn !== this.lastSignIn || clock !== this.lastSignClock)) {
+    const wreath = signIn > 0 && pose.z > SIGN.z - 3;
+    // The loose emblems need the player in the flight and the clock running: never in a still view.
+    const since = t - this.signPass;
+    const storm = !still && clock > 0 && since > -STORM.lead && since < STORM.lasts;
+    this.sign.visible = wreath || storm;
+    if (this.sign.visible && (storm || !this.signBuilt || signIn !== this.lastSignIn || clock !== this.lastSignClock)) {
       this.signBuilt = true;
       this.lastSignIn = signIn;
       this.lastSignClock = clock;
-      for (let i = 0; i < SIGN.count; i++) {
-        const a = (i / SIGN.count) * Math.PI * 2 + clock * 0.18;
-        const r = SIGN.radius * (0.3 + 0.7 * signIn);
-        this.e.set(0, Math.sin(clock * 0.9 + i) * 0.35, a - Math.PI / 2);
-        this.sign.setMatrixAt(i, this.m.compose(this.p.set(SIGN.x + Math.cos(a) * r, SIGN.y + Math.sin(a) * r, SIGN.z), this.q.setFromEuler(this.e), this.s.setScalar(3.4 * signIn)));
+      let n = 0;
+      if (wreath) {
+        for (let i = 0; i < SIGN.count; i++) {
+          const a = (i / SIGN.count) * Math.PI * 2 + clock * 0.18;
+          const r = SIGN.radius * (0.3 + 0.7 * signIn);
+          this.e.set(0, Math.sin(clock * 0.9 + i) * 0.35, a - Math.PI / 2);
+          this.sign.setMatrixAt(n++, this.m.compose(this.p.set(SIGN.x + Math.cos(a) * r, SIGN.y + Math.sin(a) * r, SIGN.z), this.q.setFromEuler(this.e), this.s.setScalar(3.4 * signIn)));
+        }
       }
+      if (storm) {
+        for (let i = 0; i < this.loose.count; i++) {
+          const o = looseEmblem(i, this.loose, since, clock, SIGN, this.emblem);
+          this.e.set(o.tumble, o.spin, o.roll);
+          this.m.compose(this.p.set(o.x, o.y, o.z), this.q.setFromEuler(this.e), this.s.setScalar(o.size));
+          // The models stand on their foot: hang these by their middle.
+          const e = this.m.elements;
+          for (let k = 12; k < 15; k++) e[k] -= e[k - 8] * this.emblemMiddle;
+          this.sign.setMatrixAt(n++, this.m);
+        }
+      }
+      // Only what is there is drawn: neither the wreath behind the ship nor emblems that have not let go.
+      this.sign.count = n;
       this.sign.instanceMatrix.needsUpdate = true;
     }
 
