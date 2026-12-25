@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.foundation.rotary.rotaryScrollable
@@ -226,7 +227,8 @@ private fun FitText(
         fontSize = size,
         fontWeight = weight,
         textAlign = align,
-        lineHeight = d.fixed(sizeDp * 1.12f),
+        // (in ems, so it shrinks with the letters: two lines stay together in the pill's middle)
+        lineHeight = 1.12.em,
         shadow = shadow,
         fontFeatureSettings = if (digits) "tnum" else null,
         lineBreak = Lines,
@@ -357,6 +359,20 @@ private fun Modifier.fadeTop(heightDp: Float, bottomDp: Float = 0f): Modifier = 
             )
         }
     }
+
+/** [fadeTop] that is nothing at rest and grows to [heightDp] with the scroll (read while drawing). */
+private fun Modifier.fadeTopAsScrolled(scroll: ScrollState, heightDp: Float): Modifier =
+    graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen, clip = true)
+        .drawWithContent {
+            drawContent()
+            val h = min(scroll.value.toFloat(), heightDp * density)
+            if (h <= 0f) return@drawWithContent
+            drawRect(
+                Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = 0f, endY = h),
+                size = Size(size.width, h),
+                blendMode = BlendMode.DstIn,
+            )
+        }
 
 /** The crown (rotary input) scrolls the face, as it does every Wear OS list. */
 @Composable
@@ -517,6 +533,9 @@ private fun ReadyFace(state: WatchFaceState, screen: WearScreen, onAction: (Face
 
 // ---- The running face
 
+/** How strong the mouth is drawn behind a stage's title. */
+private const val QUIET_MOUTH = 0.45f
+
 /** The title that names a stage as it starts: its picture and one big word, nothing round them (§2.1). */
 @Composable
 fun StageTitle(word: WatchWord, lang: CoachLanguage, width: Dp, dimmed: Boolean, modifier: Modifier = Modifier) {
@@ -607,6 +626,14 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
     val contact = (m.floss?.contact ?: 0).toFloat()
     val gap = remember(m.floss?.upper) { Animatable(contact) }
     LaunchedEffect(gap, contact, glide) { gap.animateTo(contact, glide) }
+    // while a stage's title stands, the mouth waits dimly behind it, then brightens as the stage
+    // begins (the dimmed screen's thin outlines stay as they are)
+    val strength by animateFloatAsState(
+        if (m.title != null && !dim) QUIET_MOUTH else 1f,
+        if (dim || state.reduceMotion) snap() else tween(250),
+        label = "quiet",
+    )
+    val quiet = Modifier.graphicsLayer { alpha = strength }
     Box(
         Modifier.place(l.mouth)
             .clipToBounds()
@@ -620,14 +647,14 @@ private fun ActiveFace(state: WatchFaceState, screen: WearScreen, onAction: (Fac
     ) {
         // read while drawing, so a glide redraws the brush and not the whole face; the mouth keeps its
         // own layer, so it is not drawn again under the gliding brush
-        MouthMap(m.mouth, dim, focus, { zoom }, Modifier.fillMaxSize().graphicsLayer())
+        MouthMap(m.mouth, dim, focus, { zoom }, Modifier.fillMaxSize().then(quiet))
         if (brushing) {
             // (the dimmed face draws outlines only)
             if (!dim) MouthEdges({ zoom }, Modifier.fillMaxSize())
             MouthPacer(phase.quadrant, phase.surface, { tooth }, focus, { zoom }, dim, Modifier.fillMaxSize())
         }
         m.floss?.let { f ->
-            FlossPacer(f.upper, { gap.value }, dim, Modifier.fillMaxSize())
+            FlossPacer(f.upper, { gap.value }, dim, Modifier.fillMaxSize().then(quiet))
         }
     }
     // the big 3-2-1, for the eyes only: the wrist and the voice carry it, so TalkBack does not read it
@@ -801,7 +828,8 @@ private fun DoneFace(state: WatchFaceState, screen: WearScreen, onAction: (FaceA
         padH = l.padding, padTop = l.gap, padBottom = 0f, spacing = l.gap,
         center = false, glass = screen.round, fold = screen.round, inset = l.textInset,
     )
-    Box(Modifier.place(l.viewport).fadeTop(l.gap * 3)) {
+    // the soft edge under the clock grows as the face scrolls: at rest the smile's ends stay gold
+    Box(Modifier.place(l.viewport).fadeTopAsScrolled(scroll, l.gap * 3)) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).crown(scroll).testTag(FaceTags.DONE_SCROLL)) {
             FoldColumn(fold, Modifier.fillMaxWidth()) {
                 SmileMouth(

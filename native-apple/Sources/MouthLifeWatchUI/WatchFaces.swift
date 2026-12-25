@@ -1458,6 +1458,10 @@ public struct WatchActiveFace: View {
                                 }
                             }
                             .clipped()
+                            // while a stage's title stands, the mouth waits dimly behind it (the
+                            // dimmed face's thin outlines stay as they are)
+                            .opacity(stageCard(ritual) == nil || dim ? 1 : 0.45)
+                            .animation(state.reduceMotion || dim ? nil : .easeInOut(duration: 0.25), value: stageCard(ritual) == nil)
                             .rotation3DEffect(.degrees(zoomed ? 0 : 8), axis: (x: 1, y: 0, z: 0), perspective: 0.5)
                             // with Reduce Motion the two views cross-fade instead of the camera moving
                             .id(state.reduceMotion ? zoom : 0)
