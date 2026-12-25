@@ -117,11 +117,11 @@ export const QUEST_PEARL_GLSL = /* glsl */ `
     vec3 col = tint * mix(vec3(0.98, 0.83, 0.66), vec3(0.98, 1.02, 1.10), smoothstep(0.1, 0.75, up));
     // The sky colours the shade and never lifts it: as much plain light goes as the sky brings.
     vec3 sky = mix(skyLow, skyTop, clamp(0.55 + 0.45 * n.y, 0.0, 1.0)) * 0.45;
-    col *= sky + vec3(0.31 - min(0.22, dot(sky, vec3(0.2126, 0.7152, 0.0722)))) + vec3(0.72, 0.69, 0.64) * lit;
+    col *= sky + vec3(0.31 - min(0.22, dot(sky, vec3(0.2126, 0.7152, 0.0722)))) + vec3(0.64, 0.61, 0.56) * lit;
     // Wet polish: the sky in place of the enamel along the edges, a broad sheen and one soft round light.
     float shine = max(0.0, dot(r, key));
     col = mix(col, mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)), rim * 0.55);
-    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.80, 1.0, shine) * 0.34 + pow(shine, 10.0) * 0.14);
+    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.80, 1.0, shine) * 0.26 + pow(shine, 10.0) * 0.10);
   }
 `;
 
@@ -445,14 +445,34 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   },
   {
     name: 'cab seal celebration',
-    anchor: 'baseColor = mix(baseColor, vec3(0.78, 1.0, 0.93), sweep * 0.72);',
+    // From the shared shader's own gold to the end of its sweep, so a crown can have its porcelain back afterwards.
+    anchor: `baseColor = mix(baseColor, baseColor * vec3(0.94, 1.04, 1.04), 0.45);
+      baseColor = mix(baseColor, vec3(0.58, 0.36, 0.04), bevel * 0.62);
+      baseColor = mix(baseColor, vec3(1.0, 0.80, 0.14) * goldGlint, core * 0.92);
+      float sealPhase = clamp(age / 1.3, 0.0, 1.0);
+      float sealPlaying = 1.0 - step(1.5, age);
+      float sealFlare = 0.0;
+      if (uStageLook > 0.5) {
+        sealPhase = fract(age / 1.3);
+        sealPlaying = 1.0 - step(4.0 * 1.3, age);
+        sealFlare = sealPlaying * (1.0 - smoothstep(0.0, 0.6, sealPhase));
+      }
+      float sweepX = mix(bx.x, bx.z, sealPhase);
+      float sweep = (1.0 - smoothstep(0.0, 2.3, abs(q.x - sweepX))) * sealPlaying;
+      baseColor = mix(baseColor, vec3(0.78, 1.0, 0.93), sweep * 0.72);`,
+    before: /* glsl */ `vec3 qsPlain = baseColor;
+      `,
     after: /* glsl */ `
       // Quest cab: elevate zone-seal lighting onto vertical tooth walls and ridges so players
       // looking forward inside the cockpit clearly see the golden boundary and celebration wave.
       if (uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0) {
+        // The gold passes: when the wave is over the crowns are clean porcelain again, not stained yellow. The
+        // zone's fine gold line stays on the street.
+        float qsStay = 1.0 - smoothstep(2.2, 4.0, age);
+        if (qsCrown) baseColor = mix(qsPlain, baseColor, qsStay);
         float qsWall = 1.0 - clamp(N.y, 0.0, 1.0);
         float qsRimWide = 1.0 - smoothstep(0.0, 1.25, abs(sd));
-        baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint;
+        baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint * qsStay;
         if (age >= 0.0 && age < 2.2) {
           float qsFade = 1.0 - smoothstep(0.6, 2.2, age);
           float qsRiseY = mix(0.2, 3.0, clamp(age / 1.1, 0.0, 1.0));

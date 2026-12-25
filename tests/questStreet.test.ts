@@ -5,6 +5,7 @@ import { loadPlaqueFilm, PLAQUE_FILM, plaqueFilmTexture, plaqueFilmUniforms } fr
 import { MOUND_CAP, PlaqueMounds } from '../src/quest/stage/mounds';
 import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetGive, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
 import { applyTuneSearch, TUNING } from '../src/quest/tuning';
+import { runGlslColour } from './support/glslChannel';
 
 // Quest slice Q3b: the street detail patch (src/quest/stage/streetShader.ts). The anchor guard: every
 // anchor is in the shared enamel shader exactly once (on each material's own expanded source, the
@@ -98,6 +99,38 @@ describe('enamel street patch: anchor guard', () => {
     // Portable GLSL ES §8.2: no pow() on signed offsets, and the twin-lobe exponentials stay restricted to their near-field coverage.
     expect(pool.after).not.toContain('pow(');
     expect(pool.after).toContain('qa > -1.40 && qa < 9.00');
+  });
+
+  it('the seal turns the crowns gold for its wave, then gives them their porcelain back; the street keeps its gold line', () => {
+    const seal = ENAMEL_STREET_PATCHES.find((p) => p.name === 'cab seal celebration')!;
+    const porcelain = [0.84, 0.83, 0.8];
+    const after = (age: number, crown: boolean, sd = 0) =>
+      runGlslColour(`${seal.before ?? ''}${seal.anchor}${seal.after ?? ''}`, 'baseColor', porcelain, {
+        age,
+        sd,
+        qsCrown: crown,
+        bevel: 1 - Math.max(0, Math.min(1, (Math.abs(sd) - 0.18) / 0.46)),
+        core: Math.abs(sd) < 0.3 ? 1 - Math.abs(sd) / 0.3 : 0,
+        goldGlint: 0.95,
+        uStageLook: 0,
+        uQuestStreet: 1,
+        uGlobalSmoothnessOverride: -1,
+        bx_x: 0,
+        bx_z: 30,
+        q_x: 12,
+        N_y: 0.2,
+        vWorldPos_y: 1,
+      });
+    const gold = (c: number[]) => c[0] - c[2];
+    for (const sd of [0, 0.5, 1]) {
+      expect(gold(after(1, true, sd))).toBeGreaterThan(gold(porcelain) + 0.1);
+      // Over by the fourth second, and under Reduce Motion (age 99) there is no gold on them at all.
+      for (const age of [4, 30, 99]) after(age, true, sd).forEach((v, i) => expect(v).toBeCloseTo(porcelain[i], 6));
+    }
+    expect(gold(after(3, true))).toBeLessThan(gold(after(2, true)));
+    expect(gold(after(30, false))).toBeGreaterThan(0.5);
+    // Off the line the street is not washed yellow either.
+    expect(gold(after(30, false, 1))).toBeLessThan(0.05);
   });
 
   it('G3.1: the pool follows the seat and heading given, and test looks set only their switches', () => {
