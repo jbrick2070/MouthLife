@@ -3675,7 +3675,8 @@ public enum ProceduralMeshBuilder {
         #pragma body
         float clock = scn_frame.time * (1.0 - domeStill);
         float3 unit = _geometry.normal;
-        float turn = atan2(unit.z, unit.x);
+        // at the top both are zero, where the angle has no meaning: the nudge gives it one, or the shell tears there
+        float turn = atan2(unit.z, unit.x + 0.000001);
         float breathe = sin(clock * 2.1 + turn * 3.0 + domeVec.w) * sin(clock * 1.4 + unit.y * 5.0 + domeVec.w * 2.0);
         _geometry.position.xyz += unit * domeVec.z * 0.035 * breathe * smoothstep(0.0, 0.35, unit.y);
         out.domeUnit = unit;

@@ -42,8 +42,12 @@ interface Bucket {
 export interface SkylineRoom {
   /** Whether a model stands in place of this piece of the panorama (a moving group goes as a whole). */
   replaces(piece: SkylinePiece): boolean;
-  /** Whether a painted sky stands in for this piece besides the sky's bands (a drawn sun, moon, water line). */
+  /** Whether a painted sky stands in for this piece besides the sky's bands (a drawn sun, moon, water line, ribbon). */
   underSky?(piece: SkylinePiece): boolean;
+  /** How far this piece comes down when the painted sky stands (drawing units; 0: not at all). */
+  lowered?(piece: SkylinePiece): number;
+  /** Whether the real Earth stands in for this still piece. */
+  underEarth?(piece: SkylinePiece): boolean;
   /** How far what is left of the panorama moves, to sit behind the models. */
   shift: readonly [number, number, number];
 }
@@ -72,6 +76,8 @@ interface MovingGroup {
   /** A blinking group's own light material; null when its lights follow the district's. */
   ownLight: THREE.MeshBasicMaterial | null;
   replaced: boolean;
+  underSky: boolean;
+  lowered: number;
 }
 
 type ToWorld = (x: number, y: number, order: number) => [number, number, number];
@@ -108,6 +114,8 @@ const footColor = new THREE.Color();
 const topColor = new THREE.Color();
 /** The panorama leans back, so "turning" a group means turning about this, the plane's normal. */
 const PLANE_NORMAL = new THREE.Vector3(0, Math.sin(SKYLINE_PLACE.tiltRad), Math.cos(SKYLINE_PLACE.tiltRad));
+/** Up on the leaning panorama. */
+const PLANE_UP = new THREE.Vector3(0, Math.cos(SKYLINE_PLACE.tiltRad), -Math.sin(SKYLINE_PLACE.tiltRad));
 
 function emptyBucket(): Bucket {
   return { positions: [], colors: [], kept: 0, withProps: 0 };
@@ -149,10 +157,13 @@ export class CitySkylineBackdrop {
   private readonly disposables: Array<{ dispose(): void }> = [];
   /** The still meshes and what each is made of, for `makeRoom`. */
   private readonly still: Array<{ mesh: THREE.Mesh; kept: number; withProps: number }> = [];
-  /** The sky's band meshes, and the corners of the drawn sun, moon and water, which a painted sky replaces. */
+  /** The sky's band meshes, and the corners of what a painted sky or the real Earth replaces. */
   private readonly skyMeshes: THREE.Mesh[] = [];
-  private readonly underSky: Array<{ bucket: Bucket; from: number; to: number }> = [];
-  private readonly underSkyIn: Array<{ mesh: THREE.Mesh; from: number; to: number }> = [];
+  private readonly under: Array<{ bucket: Bucket; by: 'sky' | 'earth'; from: number; to: number }> = [];
+  private readonly underIn: Array<{ mesh: THREE.Mesh; by: 'sky' | 'earth'; from: number; to: number }> = [];
+  /** The corners that come down to the painted water, until they have. */
+  private readonly lowered: Array<{ bucket: Bucket; down: number; from: number; to: number }> = [];
+  private loweredIn: Array<{ mesh: THREE.Mesh; down: number; from: number; to: number }> = [];
 
   constructor(cartridge: WorldCartridge, private readonly room: SkylineRoom | null = null) {
     this.group.name = 'CitySkyline';
@@ -198,7 +209,10 @@ export class CitySkylineBackdrop {
       const add = (drawn: SkylinePiece): void => {
         const from = bucket.positions.length / 3;
         addPiece(bucket, drawn, panorama, null);
-        if (room?.underSky?.(piece)) this.underSky.push({ bucket, from, to: bucket.positions.length / 3 });
+        const by = room?.underSky?.(piece) ? 'sky' : room?.underEarth?.(piece) ? 'earth' : null;
+        if (by) this.under.push({ bucket, by, from, to: bucket.positions.length / 3 });
+        const down = room?.lowered?.(piece) ?? 0;
+        if (down) this.lowered.push({ bucket, down, from, to: bucket.positions.length / 3 });
       };
       if (room?.replaces(piece)) replaced.push(() => add(piece));
       // The sky's bands lie in one plane (the VR edition keeps its layers): a step between them showed as a dark line.
@@ -241,7 +255,10 @@ export class CitySkylineBackdrop {
       const ownLight = motion.kind === 'blink' ? this.makeMaterial(this.smooth[district]?.level ?? 1) : null;
       this.addMesh(groupLights[i], ownLight ?? this.smooth[district].material, node);
       this.group.add(node);
-      this.moving.push({ motion, node, rest: rests[i], district, ownLight, replaced: room?.replaces(members[0]) ?? false });
+      this.moving.push({
+        motion, node, rest: rests[i], district, ownLight, replaced: room?.replaces(members[0]) ?? false, underSky: room?.underSky?.(members[0]) ?? false,
+        lowered: room?.lowered?.(members[0]) ?? 0,
+      });
     });
   }
 
@@ -275,7 +292,8 @@ export class CitySkylineBackdrop {
     parent.add(mesh);
     if (parent === this.group) {
       this.still.push({ mesh, kept: bucket.kept, withProps: bucket.withProps });
-      for (const hidden of this.underSky) if (hidden.bucket === bucket) this.underSkyIn.push({ mesh, ...hidden });
+      for (const hidden of this.under) if (hidden.bucket === bucket) this.underIn.push({ mesh, ...hidden });
+      for (const low of this.lowered) if (low.bucket === bucket) this.loweredIn.push({ mesh, ...low });
     }
     return mesh;
   }
@@ -284,9 +302,9 @@ export class CitySkylineBackdrop {
    * The 3D models stand now: the pieces they replace go, and what is left of the panorama moves behind them;
    * with `props`, the flat roadside pieces go too. Call it in the same frame the models are added. The lights
    * keep the brightness they have. With `sky`, a painted sky stands too: the drawn bands, sun, moon and water
-   * go. Needs the `SkylineRoom` given when this was built.
+   * go; with `earth`, the flat Earth goes. Needs the `SkylineRoom` given when this was built.
    */
-  makeRoom(models: boolean, props: boolean, sky = false): void {
+  makeRoom(models: boolean, props: boolean, sky = false, earth = false): void {
     const room = this.room;
     if (!room) return;
     for (const { mesh, kept, withProps } of this.still) {
@@ -303,20 +321,34 @@ export class CitySkylineBackdrop {
       position.needsUpdate = true;
       mesh.visible = mesh.geometry.drawRange.count > 0;
     }
+    if (sky) for (const mesh of this.skyMeshes) mesh.visible = false;
+    for (const { mesh, by, from, to } of this.underIn) {
+      if (!(by === 'sky' ? sky : earth)) continue;
+      const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const corners = position.array as Float32Array;
+      corners.fill(0, from * 3, to * 3);
+      position.needsUpdate = true;
+      // A mesh with nothing left in it (a district's stars) is no draw call either.
+      if (mesh.visible) mesh.visible = corners.subarray(0, Math.min(position.count, mesh.geometry.drawRange.count) * 3).some((v) => v !== 0);
+    }
     if (sky) {
-      for (const mesh of this.skyMeshes) mesh.visible = false;
-      for (const { mesh, from, to } of this.underSkyIn) {
+      for (const { mesh, down, from, to } of this.loweredIn) {
         const position = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
-        (position.array as Float32Array).fill(0, from * 3, to * 3);
+        for (let i = from; i < to; i++) position.setXYZ(i, position.getX(i), position.getY(i) - down * PLANE_UP.y, position.getZ(i) - down * PLANE_UP.z);
         position.needsUpdate = true;
       }
+      for (const m of this.moving) {
+        m.rest.addScaledVector(PLANE_UP, -m.lowered);
+        m.lowered = 0;
+      }
+      this.loweredIn = []; // once: the models can come after the sky, and this is called again
     }
-    if (!models) return;
-    for (const m of this.moving) {
-      if (m.replaced) m.node.visible = false;
-      else m.rest.set(m.rest.x + room.shift[0], m.rest.y + room.shift[1], m.rest.z + room.shift[2]);
-    }
-    this.moving = this.moving.filter((m) => !m.replaced);
+    this.moving = this.moving.filter((m) => {
+      const goes = (models && m.replaced) || (sky && m.underSky);
+      if (goes) m.node.visible = false;
+      else if (models) m.rest.set(m.rest.x + room.shift[0], m.rest.y + room.shift[1], m.rest.z + room.shift[2]);
+      return !goes;
+    });
   }
 
   /** Eases every dial toward where its district's progress puts it, and moves the groups that move. */

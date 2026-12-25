@@ -51,6 +51,12 @@ describe('the city stage\'s cheaper surface shader', () => {
     expect(stageSurfaceVertex(shared.vertexShader.replace('* viewMatrix *', '*'))).toBeNull();
   });
 
+  it('dyes a crown only where its plaque is drawn, at the collar', () => {
+    const text = stageSurfaceShader(shared.fragmentShader) as string;
+    expect(text).toMatch(/plaqueMask \*= collar;/);
+    expect(text).toMatch(/float dyeAmount = smoothstep\([^;]*rawPlaque\)[^;]*\* collar;/);
+  });
+
   it('gives way to the shared shader when a line it needs is gone', () => {
     const [from] = STAGE_SURFACE_EDITS[STAGE_SURFACE_EDITS.length - 1];
     expect(stageSurfaceShader(shared.fragmentShader.replace(from, ''))).toBeNull();
@@ -120,6 +126,41 @@ describe('the stage surface\'s two pictures', () => {
     expect(film.wrapS).toBe(THREE.RepeatWrapping);
     fetching.mockRestore();
     warned.mockRestore();
+  });
+});
+
+describe('a stage picture that gets no answer', () => {
+  it('does not hold the surface back, and is turned on when it comes, or freed if the surface has gone', async () => {
+    vi.useFakeTimers();
+    const fetching = vi.spyOn(modelFetch, 'fetchModelTexture');
+    try {
+      for (const gone of [false, true]) {
+        const stage = createStageSurface(new EnamelBiophysicsMaterial().material) as THREE.ShaderMaterial;
+        const polish = new THREE.Texture();
+        const freed = vi.fn();
+        polish.addEventListener('dispose', freed);
+        let answer = (): void => undefined;
+        fetching.mockImplementation((url) =>
+          url.includes('enamel_polish') ? new Promise((resolve) => (answer = () => resolve(polish))) : Promise.resolve(new THREE.Texture())
+        );
+        let ready = false;
+        void loadStageFilm(stage).then(() => (ready = true));
+        await vi.advanceTimersByTimeAsync(modelFetch.OPTIONAL_PICTURE_MS - 100);
+        expect(ready, 'a little patience').toBe(false);
+        await vi.advanceTimersByTimeAsync(200);
+        expect(ready).toBe(true);
+        expect((stage.uniforms.uStageFilmLook.value as THREE.Vector2).x).toBe(1);
+        expect(stage.uniforms.uStagePolishOn.value).toBe(0);
+        if (gone) stage.dispose();
+        answer();
+        await vi.advanceTimersByTimeAsync(1);
+        expect(stage.uniforms.uStagePolishOn.value).toBe(gone ? 0 : 1);
+        expect(freed).toHaveBeenCalledTimes(gone ? 1 : 0);
+      }
+    } finally {
+      fetching.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

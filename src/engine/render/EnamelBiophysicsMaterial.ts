@@ -124,6 +124,9 @@ const FRAGMENT_SHADER = /* glsl */ `
     float bVal = surf.b;
 
     if (uGlobalSmoothnessOverride >= 0.0) {
+      // The mouth stands over the last city's grid, which stays bound: that city's seal and acid are not its own.
+      fluorideSeal = uGlobalFluorideGlow;
+      bVal = 0.0;
       // Plaque settles first along cervical margins & interproximal patches, not uniformly
       float organicPatch = valueNoise(vWorldPos.xz * 0.9 + vWorldPos.y * 0.7 + vec2(1.7, 3.1));
       float fuzz = clamp((0.92 - uGlobalSmoothnessOverride) / 0.75, 0.0, 1.0);

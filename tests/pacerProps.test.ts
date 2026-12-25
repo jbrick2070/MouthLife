@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { buildCompanionArchGroup, type CompanionToothFrame } from '../src/engine/render/CartridgeMeshBuilder';
@@ -123,6 +124,18 @@ describe('the brush rig holds the camera still while paused or on a Start card',
     expect(side).toBeLessThan(0.65);
     expect(side + facing).toBeGreaterThan(0.95);
     expect(side + facing).toBeLessThan(1.1);
+  });
+
+  it("takes no seal or acid from the last city's grid, which the mouth stands over", () => {
+    const shader = new EnamelBiophysicsMaterial().material.fragmentShader;
+    const mouth = shader.indexOf('if (uGlobalSmoothnessOverride >= 0.0) {');
+    const block = shader.slice(mouth, shader.indexOf('float organicPatch', mouth));
+    expect(shader.indexOf('float bVal = surf.b;')).toBeLessThan(mouth);
+    expect(block).toMatch(/fluorideSeal = uGlobalFluorideGlow;\s+bVal = 0\.0;/);
+    // Nothing else of the grid is read for the mouth: the plaque is replaced, and the slope's reads are the stage's.
+    const after = shader.slice(mouth).replace(/\/\/.*$/gm, '');
+    expect(after).not.toMatch(/\bsurf\b/);
+    expect(after).toMatch(/if \(uGlobalSmoothnessOverride < 0\.0 && uDetail > 0\) \{\s+vec2 tap/);
   });
 
   it('tracks the brushing crown and the coached wall on each side of every floss gap', () => {
@@ -281,6 +294,61 @@ describe('The brush and the pick are fetched before a brush starts', () => {
       low.dispose();
       high.dispose();
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('asks again as a brush starts for the one whose files failed at Home, once, and never for one that cannot run', async () => {
+    const asked: string[] = [];
+    let online = false;
+    // Offline, the brush's files fail; the pick's come through.
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (!online && url.includes('toothbrush')) throw new Error('offline');
+      const file = readFileSync(url.replace(/^.*?\/?src\//, 'src/').replace(/\?.*$/, ''));
+      return new Response(new Uint8Array(file));
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1, height: 1, close: () => {} }));
+    const warmed: string[] = [];
+    // The pick's shader cannot run here.
+    const rig = new PacerPropRig(async (object) => (warmed.push(object.name), !object.name.includes('floss')));
+    const brush = { stage: 'brushing', quadrant: 0, surface: 0, flossIsUpper: true, flossContactIndex: 0, flossStepIndex: 0, mouthwashProgress01: 0, paused: false, phaseElapsedSec: 5, phaseDurationSec: 10 } as const;
+    const teeth: CompanionToothFrame[] = Array.from({ length: 14 }, (_, index) => ({
+      index, kind: 'molar', center: new THREE.Vector3(index, 1.5, 0), halfW: 0.5, halfD: 0.5, halfH: 0.6, yaw: 0,
+    }));
+    const settle = async (until: () => boolean) => {
+      for (let i = 0; i < 500 && !until(); i++) await new Promise((r) => setTimeout(r, 2));
+    };
+    try {
+      rig.preload();
+      await settle(() => warmed.length > 0);
+      expect(warmed).toEqual(['pacer-model-floss_pick']);
+      const atHome = asked.length;
+
+      // Still offline: one more try for this brush, not one a frame.
+      rig.update(1 / 60, brush, teeth);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(asked.slice(atHome).map((u) => u.includes('toothbrush'))).toEqual([true, true, true]);
+      for (let i = 0; i < 5; i++) rig.update(1 / 60, brush, teeth);
+      expect(asked).toHaveLength(atHome + 3);
+
+      online = true;
+      rig.update(1 / 60, null, teeth);
+      rig.update(1 / 60, brush, teeth);
+      await settle(() => warmed.length > 1);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(warmed).toEqual(['pacer-model-floss_pick', 'pacer-model-toothbrush']);
+      const shown: string[] = [];
+      rig.group.traverseVisible((o) => shown.push(o.name));
+      expect(shown).toContain('pacer-model-toothbrush');
+
+      // Both are settled: no more questions.
+      const all = asked.length;
+      rig.update(1 / 60, null, teeth);
+      rig.update(1 / 60, brush, teeth);
+      expect(asked).toHaveLength(all);
+    } finally {
+      rig.dispose();
       vi.unstubAllGlobals();
     }
   });

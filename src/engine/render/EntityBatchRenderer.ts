@@ -598,6 +598,8 @@ export class EntityBatchRenderer {
   private trinkets: Record<'plain' | 'fine', Record<'site' | 'beacon' | 'bridge', THREE.BufferGeometry>> | null = null;
   private acidPoolInst: THREE.InstancedMesh;
   private acidPuddle: THREE.ShaderMaterial | null = null;
+  /** The water lens and the fizzing puddle, once `warmFineLook` has found that they run here. */
+  private readonly fineLook: { lens: THREE.InstancedMesh | null; puddle: THREE.InstancedMesh | null } = { lens: null, puddle: null };
   private acidHillsFor: WorldCartridge | null = null;
   private shadowInst: THREE.InstancedMesh;
   /** Ground-contact spots (x, z, radius) for the enamel shader's soft shadows; see contactShadowCount. */
@@ -924,8 +926,8 @@ export class EntityBatchRenderer {
 
   /**
    * The flat game's stages, as the app has them: beacons, springs, colonies and bridges in their colours as written
-   * (`uAsWritten`), a cut gem over a dark ring for each sleeping colony and for each beacon, and a lens of water
-   * in each spring.
+   * (`uAsWritten`), a cut gem over a dark ring for each sleeping colony and for each beacon, and a light in each
+   * spring. The lens of water and the fizzing acid come with `warmFineLook`.
    */
   useAppStageLook(): void {
     if (this.siteRingInst) return;
@@ -951,18 +953,56 @@ export class EntityBatchRenderer {
     const ring = new THREE.TorusGeometry(0.96, 0.055, 8, 40);
     ring.rotateX(Math.PI / 2);
     this.siteRingInst = this.makeInst(ring, createCrystalLitMaterial(0xffffff, 1, { emissive: 0.1 }), 16);
-    this.springLightInst = this.makeInst(lensGeometry(), lensMaterial(), 8);
-    // The acid: a fizzing puddle on the ground in place of the flat disc (the VR edition keeps its disc).
-    this.acidPoolInst.geometry.dispose();
-    (this.acidPoolInst.material as THREE.Material).dispose();
-    this.acidPoolInst.geometry = acidPuddleGeometry();
-    this.acidPoolInst.material = this.acidPuddle = acidPuddleMaterial();
+    this.springLightInst = this.makeInst(
+      new THREE.SphereGeometry(0.34, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
+      8
+    );
+    this.wearFineLook();
     this.acidPoolInst.userData[NO_SUN_SHADOW] = true;
     (this.siteRingInst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     // The soft patch under them is their shadow; a ring's own shadow only muddies the plaque.
     for (const inst of [this.siteInst, this.siteRingInst, this.springInst, this.beaconInst]) inst.userData[NO_SUN_SHADOW] = true;
     for (const inst of [this.bridgeInst, this.siteInst, this.siteHaloInst, this.springInst, this.beaconInst]) {
       (inst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
+    }
+  }
+
+  /**
+   * Makes the spring's water lens and the acid's fizzing puddle ready in the background, each by itself, and puts them
+   * in place of the plain light and disc. A device that cannot run one keeps the plain one: a shader that fails in a
+   * drawn frame would end the 3D (`warmObject`).
+   */
+  async warmFineLook(warmed: (object: THREE.Object3D) => Promise<boolean>): Promise<void> {
+    const make = async (part: 'lens' | 'puddle', geometry: THREE.BufferGeometry, material: THREE.ShaderMaterial): Promise<void> => {
+      // Instanced and with instance colours, as it is drawn: the shader is another one without.
+      const stand = new THREE.InstancedMesh(geometry, material, 1);
+      stand.setColorAt(0, this.tmpColor.setHex(0xffffff));
+      if (await warmed(stand)) {
+        this.fineLook[part] = stand;
+        this.wearFineLook();
+      } else {
+        geometry.dispose();
+        material.dispose();
+      }
+    };
+    await Promise.all([make('lens', lensGeometry(), lensMaterial()), make('puddle', acidPuddleGeometry(), acidPuddleMaterial())]);
+  }
+
+  /** Puts on what `warmFineLook` has ready, once the flat game's stage look is on. */
+  private wearFineLook(): void {
+    const wear = (inst: THREE.InstancedMesh, stand: THREE.InstancedMesh): void => {
+      if (inst.material === stand.material) return;
+      inst.geometry.dispose();
+      (inst.material as THREE.Material).dispose();
+      inst.geometry = stand.geometry;
+      inst.material = stand.material;
+    };
+    if (!this.springLightInst) return;
+    if (this.fineLook.lens) wear(this.springLightInst, this.fineLook.lens);
+    if (this.fineLook.puddle) {
+      wear(this.acidPoolInst, this.fineLook.puddle);
+      this.acidPuddle = this.fineLook.puddle.material as THREE.ShaderMaterial;
     }
   }
 
@@ -1517,8 +1557,8 @@ export class EntityBatchRenderer {
       this.springInst.setMatrixAt(spCount, this.dummy.matrix);
       this.springInst.setColorAt(spCount, this.tmpColor.setHex(ready ? springHex : 0x64748b));
       if (this.springLightInst) {
-        // The water lies in the ring and breathes with it; a spent spring is dry.
-        this.dummy.position.y = y + 0.11;
+        // The water lies in the ring and breathes with it; the plain light hangs over it. A spent spring is dry.
+        this.dummy.position.y = y + (this.fineLook.lens ? 0.11 : 0.36);
         if (!ready) this.dummy.scale.setScalar(0.001);
         this.dummy.updateMatrix();
         this.springLightInst.setMatrixAt(spCount, this.dummy.matrix);

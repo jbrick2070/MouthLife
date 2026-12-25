@@ -22,11 +22,12 @@ import {
   type SkylineModelPlan,
 } from './citySkylineModels';
 import { afterNextFrame, runInSteps } from './inSteps';
+import { inTime } from './modelFetch';
 import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPlacing';
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { loadFinaleEarth } from './finaleDriftArt';
 import { StageEarth } from './stageEarth';
-import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, StageSky } from './stageSky';
+import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
 import { warmObject } from './warm';
 
 /**
@@ -66,14 +67,26 @@ function isDrawnStar(piece: SkylinePiece): boolean {
 /** Whether a drawn piece makes way on the stage: for a model, or, as a bare slab, for the distant row. */
 export function makesWayOnStage(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
   if (isPieceReplaced(piece, plan)) return true;
-  // Over Station Aurora the real Earth and a painted sky stand: the flat Earth, ribbons and square stars go.
-  if (plan.finaleEarthBox) {
-    if (piece.group > 0 && plan.finaleLeftOutGroups?.includes(piece.group)) return true;
-    if (isDrawnStar(piece)) return true;
-    return piece.group === 0 && isPieceInside(piece, plan.finaleEarthBox);
-  }
   if (!DISTANT_ROW[plan.kit] || piece.topColor !== null || piece.group > 0) return false;
   return plan.finaleLeftOutBoxes?.some((box) => isPieceInside(piece, box)) ?? false;
+}
+
+/** Whether a drawn piece goes once the painted sky stands: a drawn sun, moon or water, or the station's ribbons and stars. */
+export function makesWayForSky(piece: SkylinePiece, plan: SkylineModelPlan, hostId: string): boolean {
+  if (piece.group === 0 && DRAWN_UNDER_SKY[hostId]?.some((box) => isPieceInside(piece, box))) return true;
+  if (!plan.finaleEarthBox) return false;
+  return (piece.group > 0 && (plan.finaleLeftOutGroups?.includes(piece.group) ?? false)) || isDrawnStar(piece);
+}
+
+/** How far a drawn piece comes down to the painted water, in drawing units. */
+export function loweredUnderSky(piece: SkylinePiece, hostId: string): number {
+  const low = LOWERED_UNDER_SKY[hostId];
+  return low && isPieceInside(piece, low.box) ? low.by : 0;
+}
+
+/** Whether a drawn piece goes once the real Earth stands: the flat one under Station Aurora. */
+export function makesWayForEarth(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
+  return piece.group === 0 && !!plan.finaleEarthBox && !isDrawnStar(piece) && isPieceInside(piece, plan.finaleEarthBox);
 }
 
 function distantInstances(kit: CityKit, plan: SkylineModelPlan): ModelInstance[] {
@@ -288,7 +301,9 @@ export class CityStageSkyline {
       plan
         ? {
             replaces: (piece) => makesWayOnStage(piece, plan),
-            underSky: (piece) => piece.group === 0 && (DRAWN_UNDER_SKY[cartridge.hostId]?.some((box) => isPieceInside(piece, box)) ?? false),
+            underSky: (piece) => makesWayForSky(piece, plan, cartridge.hostId),
+            lowered: (piece) => loweredUnderSky(piece, cartridge.hostId),
+            underEarth: (piece) => makesWayForEarth(piece, plan),
             shift: plan.backdropShift,
           }
         : null
@@ -336,14 +351,16 @@ export class CityStageSkyline {
     let painted: THREE.Texture | null = null;
     let earth: StageEarth | null = null;
     try {
-      const [held, files, picture, ground] = await Promise.all([
+      // Asked for with the rest, but the city does not wait long for them.
+      const skyComing = this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null);
+      const earthComing = plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null;
+      const [held, files] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
-        (this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null)) ?? null,
-        (plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null) ?? null,
       ]);
       letKitGo = held && held.letGo;
+      const [picture, ground] = await Promise.all([inTime(skyComing, (late) => late.dispose()), inTime(earthComing)]);
       painted = picture;
       if (files) {
         try {
@@ -364,7 +381,7 @@ export class CityStageSkyline {
         painted = null;
       }
       // only where the flat one has made way, which it does with the models
-      if (ground && models) earth = new StageEarth(ground);
+      if (ground && models) earth = new StageEarth(this.cartridge, ground);
       const made = new THREE.Group();
       if (models) made.add(models.group);
       if (props) made.add(props.group);
@@ -376,7 +393,7 @@ export class CityStageSkyline {
       // Between two frames: the drawing makes room and the models stand, under the same lights.
       this.group.add(...made.children);
       this.sky ??= sky;
-      this.drawing.makeRoom(models !== null, props !== null, this.sky !== null);
+      this.drawing.makeRoom(models !== null, props !== null, this.sky !== null, earth !== null);
       this.models = models;
       this.props = props;
       this.earth = earth;

@@ -6,10 +6,12 @@ import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, prefetchCityKit, releaseCityKit, type CityKit } from '../src/engine/render/models/cityKits';
 import { CITY_SKYLINE_MODELS, skylineModelPlan, stageGroundingDrop } from '../src/engine/render/models/citySkylineModels';
-import { CityStageSkyline, DISTANT_ROW, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
+import { CityStageSkyline, DISTANT_ROW, makesWayForEarth, makesWayForSky, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
-import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
+import { OPTIONAL_PICTURE_MS } from '../src/engine/render/models/modelFetch';
+import { STAGE_EARTH_CENTER, STAGE_TOWN_BLEND, stageTownLevel } from '../src/engine/render/models/stageEarth';
+import { loadCreditsCity } from '../src/engine/render/models/finaleDriftArt';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
 import { AT_THE_BACK, BACKDROP_ORDER, DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
@@ -345,6 +347,58 @@ describe('the painted evening behind the stage', () => {
     }
   });
 
+  it("Toronto's island comes down to the painted water with its lighthouse and lamp, once, also when the city comes later", async () => {
+    const ISLAND = 0x15803d;
+    const LAMP = 0xfde047;
+    const plan = skylineModelPlan('toronto')!;
+    /** World corners of the island and of the lamp: the yellow lights east of the sun. */
+    const cornersOf = (sky: CityStageSkyline, hex: number): THREE.Vector3[] => {
+      const out: THREE.Vector3[] = [];
+      sky.update(0, 0, progress(0), true);
+      sky.group.updateMatrixWorld(true);
+      sky.drawing.group.traverseVisible((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        if (!g) return;
+        const at = g.getAttribute('position');
+        const paint = g.getAttribute('color');
+        for (let i = 0; i < Math.min(at.count, g.drawRange.count); i++) {
+          const p = new THREE.Vector3().fromBufferAttribute(at, i).applyMatrix4(o.matrixWorld);
+          if (p.x > 60.5 && new THREE.Color(paint.getX(i), paint.getY(i), paint.getZ(i)).getHex() === hex) out.push(p);
+        }
+      });
+      return out;
+    };
+    const foot = (sky: CityStageSkyline, hex: number) => Math.min(...cornersOf(sky, hex).map((p) => p.y));
+    const plain = await build(TORONTO, null);
+    const painted0 = await build(TORONTO, painted().picture);
+    // The sky first, the city on a second try.
+    let asked = 0;
+    const late = new CityStageSkyline(TORONTO, 'medium', {
+      loadKit: (city) => (asked++ === 0 ? Promise.resolve(null) : Promise.resolve(kitOf(city))),
+      loadProps: () => (asked < 2 ? Promise.resolve(null) : Promise.resolve(lampFiles())),
+      nextFrame: () => Promise.resolve(),
+      ready: () => Promise.resolve(),
+      loadSky: () => Promise.resolve(painted().picture),
+    });
+    await settle(() => late.standing);
+    late.setTier('ultra');
+    await settle(() => late.group.getObjectByName('CityModels') !== undefined);
+    const waterLine = SKYLINE_PLACE.baseY + plan.backdropShift[1];
+    expect(foot(plain, ISLAND)).toBeCloseTo(waterLine + 0.5 * Math.cos(SKYLINE_PLACE.tiltRad), 1);
+    for (const sky of [painted0, late]) {
+      expect(Math.abs(foot(sky, ISLAND) - waterLine)).toBeLessThan(0.05);
+      const lamp = cornersOf(sky, LAMP);
+      const before = cornersOf(plain, LAMP);
+      expect(lamp.length).toBeGreaterThan(0);
+      expect(lamp).toHaveLength(before.length);
+      const moved = lamp[0].clone().sub(before[0]);
+      expect(moved.x).toBeCloseTo(0, 4);
+      expect(moved.y).toBeCloseTo(-0.5 * Math.cos(SKYLINE_PLACE.tiltRad), 4);
+      expect(moved.z).toBeCloseTo(0.5 * Math.sin(SKYLINE_PLACE.tiltRad), 4);
+    }
+    for (const sky of [plain, painted0, late]) sky.dispose();
+  });
+
   it('brightens district by district as the teeth get clean', async () => {
     const sky = await build(TORONTO, painted().picture);
     const mesh = sky.group.getObjectByName('PaintedSky') as THREE.Mesh;
@@ -371,6 +425,41 @@ describe('the painted evening behind the stage', () => {
     expect(freed()).toBe(1);
     expect(sky.standing).toBe(false);
   });
+
+  it('a sky that gets no answer does not hold the city back, and is freed if it comes at last', async () => {
+    const { picture, freed } = painted();
+    const { hands, finishLoads } = slowHands();
+    let arrive = (): void => undefined;
+    hands.loadSky = () => new Promise((resolve) => (arrive = () => resolve(picture)));
+    hands.loadEarth = () => new Promise(() => undefined);
+    const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_5, 'medium', hands);
+    finishLoads();
+    const from = Date.now();
+    while (!sky.standing && Date.now() - from < OPTIONAL_PICTURE_MS + 2000) await new Promise((r) => setTimeout(r, 20));
+    expect(sky.standing).toBe(true);
+    expect(sky.group.getObjectByName('CityModels')).toBeDefined();
+    expect(sky.group.getObjectByName('PaintedSky')).toBeUndefined();
+    arrive();
+    await settle(() => freed() > 0);
+    expect(freed()).toBe(1);
+    sky.dispose();
+  }, 10_000);
+
+  it('a sky that comes a little after a slow city still stands', async () => {
+    const { picture } = painted();
+    const { hands, finishLoads } = slowHands();
+    let arrive = (): void => undefined;
+    hands.loadSky = () => new Promise((resolve) => (arrive = () => resolve(picture)));
+    const sky = new CityStageSkyline(TORONTO, 'medium', hands);
+    // The city's own files take longer than the wait for a picture.
+    await new Promise((r) => setTimeout(r, OPTIONAL_PICTURE_MS + 200));
+    finishLoads();
+    await new Promise((r) => setTimeout(r, 100));
+    arrive();
+    await settle(() => sky.standing);
+    expect(sky.group.getObjectByName('PaintedSky')).toBeDefined();
+    sky.dispose();
+  }, 10_000);
 
   it('a city whose buildings failed to load asks for them again, and keeps its one sky', async () => {
     const { picture, freed } = painted();
@@ -434,7 +523,7 @@ describe('the Earth under Station Aurora', () => {
   it('takes the place of the flat Earth, the bent ribbons, the square stars and the drawn tooth', () => {
     const plan = skylineModelPlan('orbit_aurora')!;
     const art = cityArtForHost('orbit_aurora')!;
-    const stays = art.skyline.filter((p) => !makesWayOnStage(p, plan));
+    const stays = art.skyline.filter((p) => !makesWayOnStage(p, plan) && !makesWayForSky(p, plan, 'orbit_aurora') && !makesWayForEarth(p, plan));
     const colours = new Set(stays.map((p) => p.color));
     for (const gone of [0x1d4ed8, 0x14532d, 0x34d399, 0xf8fafc, 0x93c5fd]) {
       expect(art.skyline.some((p) => p.color === gone), gone.toString(16)).toBe(true);
@@ -443,6 +532,49 @@ describe('the Earth under Station Aurora', () => {
     // no star-sized square is left, and the Moon is
     expect(stays.filter((p) => p.color === 0xf8fafc && p.tris.length === 12 && p.tris[2] - p.tris[0] <= 0.15)).toHaveLength(0);
     expect(colours.has(0xcbd5e1)).toBe(true);
+  });
+
+  it('the flat Earth goes only for the real one, the ribbons and stars only for the painted sky', async () => {
+    /** Colours of the drawing that are still on screen; a piece folded into nothing or a hidden group has none. */
+    const coloursOf = (sky: CityStageSkyline): Set<number> => {
+      const seen = new Set<number>();
+      sky.drawing.group.traverseVisible((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        if (!g) return;
+        const at = g.getAttribute('position');
+        const paint = g.getAttribute('color');
+        for (let i = 0; i < Math.min(at.count, g.drawRange.count); i++) {
+          if (at.getX(i) || at.getY(i) || at.getZ(i)) seen.add(new THREE.Color(paint.getX(i), paint.getY(i), paint.getZ(i)).getHex());
+        }
+      });
+      return seen;
+    };
+    for (const hasSky of [true, false]) {
+      for (const hasEarth of [true, false]) {
+        const sky = new CityStageSkyline(STATION, 'medium', {
+          ...hands(new THREE.Texture(), { n: 0 }),
+          loadSky: () => (hasSky ? Promise.resolve(new THREE.Texture()) : Promise.reject(new Error('offline'))),
+          loadEarth: () => Promise.resolve(hasEarth ? new THREE.Texture() : null),
+        });
+        await settle(() => sky.standing);
+        const what = `sky ${hasSky}, Earth ${hasEarth}`;
+        expect(!!sky.group.getObjectByName('PaintedSky'), what).toBe(hasSky);
+        expect(!!sky.group.getObjectByName('StageEarth'), what).toBe(hasEarth);
+        const left = coloursOf(sky);
+        // A district's lights that are all gone cost no draw call.
+        sky.drawing.group.traverseVisible((o) => {
+          const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+          const drawn = g && (g.getAttribute('position').array as Float32Array).slice(0, Math.min(g.drawRange.count, 1e6) * 3);
+          if (drawn) expect(drawn.some((v) => v !== 0), `${what}: an empty mesh is drawn`).toBe(true);
+        });
+        expect(left.has(0x1d4ed8), `${what}: the flat Earth`).toBe(!hasEarth);
+        expect(left.has(0x2dd4bf), `${what}: the ribbons`).toBe(!hasSky);
+        expect(left.has(0x93c5fd), `${what}: the tooth of stars`).toBe(!hasSky);
+        expect(left.has(0xf8fafc), `${what}: the stars, blinking ones too`).toBe(!hasSky);
+        expect(left.has(0xcbd5e1), `${what}: the Moon`).toBe(true);
+        sky.dispose();
+      }
+    }
   });
 
   it('stands below the board under the station only, and its towns wake as the stage gets clean', async () => {
@@ -469,10 +601,22 @@ describe('the Earth under Station Aurora', () => {
     expect(air.look.vertexShader).not.toContain(AT_THE_BACK);
     // its highest point is well under the ground
     expect(STAGE_EARTH_CENTER[1] + FINALE_EARTH.radius).toBeLessThan(-8);
-    const level = () => ((meshes[0].material as THREE.ShaderMaterial).uniforms.uLevel.value as number);
-    expect(level()).toBe(0);
+    const { uLevel: whole, uLevels: towns, uEdges: edges } = (meshes[0].material as THREE.ShaderMaterial).uniforms;
+    const lit = () => (towns.value as THREE.Vector4).toArray().map((v) => +v.toFixed(3));
+    expect(whole.value).toBe(0);
+    expect(lit(), 'untouched: only the few that burn from the start').toEqual([0, 0, 0, 0]);
+    // only the west district is sealed: its towns burn fully, the others' stay as they were, and the air is a third up
+    const west = { grid: { getDistrictCleanRatio: () => 0 }, sealedDistricts: [true, false, false] };
+    for (let i = 0; i < 300; i++) sky.update(1 / 60, i / 60, west, true);
+    expect(lit()).toEqual([1, 0, 0, 0]);
+    expect((edges.value as THREE.Vector3).toArray()).toEqual([19, 45, 1e6]);
+    expect(whole.value).toBeCloseTo(1 / 3, 2);
     for (let i = 0; i < 300; i++) sky.update(1 / 60, i / 60, progress(0.5), true);
-    expect(level()).toBeCloseTo(0.5, 2);
+    expect(lit()).toEqual(Array(4).fill(+stageTownLevel(0.5, false).toFixed(3)));
+    expect(whole.value).toBeCloseTo(0.5, 2);
+    // the shader lights land and towns by where they lie, not by the whole stage
+    expect(ground.look.fragmentShader).toContain('float lit = districtLight(vWorld.x);');
+    expect(ground.look.fragmentShader).toContain('tex * (0.6 + 0.45 * lit) + tex * towns * (0.35 + 1.85 * lit)');
     sky.dispose();
     expect(freed, 'the picture is the ending\'s to let go').toBe(0);
 
@@ -481,6 +625,20 @@ describe('the Earth under Station Aurora', () => {
     expect(toronto.group.getObjectByName('StageEarth')).toBeUndefined();
     expect(asked.n).toBe(1);
     toronto.dispose();
+  });
+
+  it("wakes a district's towns in its four steps, fully once it is sealed", () => {
+    // [clean ratio, sealed, level], the same rows as StageSkyTests.swift
+    const rows: [number, boolean, number][] = [
+      [0, false, 0], [0.17, false, 0], [0.18, false, 0.1977], [0.37, false, 0.3953], [0.55, false, 0.593],
+      [0.72, false, 0.7907], [1, false, 0.7907], [0, true, 1], [0.95, true, 1],
+    ];
+    for (const [ratio, sealed, level] of rows) expect(stageTownLevel(ratio, sealed), `${ratio} ${sealed}`).toBeCloseTo(level, 4);
+    expect(STAGE_TOWN_BLEND).toBe(6);
+    // the app's shader has the same numbers
+    const app = readFileSync('native-apple/MouthLifeApp/Render/CitySkylineBuilder.swift', 'utf8');
+    expect(app).toContain('earthTex * (0.6 + 0.45 * earthLit) + earthTex * earthTowns * (0.35 + 1.85 * earthLit)');
+    expect(app).toContain('blend: StageSky.townBlend, x: "in.earthWorld.x"');
   });
 
   it('is left out when the models are not there, so the flat Earth is never under a second one', async () => {
@@ -672,6 +830,15 @@ describe('the city files', () => {
     expect(await coming).toBeNull();
     await quiet();
     expect(closed).toEqual(['toronto']);
+  });
+
+  it("a credits city does not wait on a painted evening that gets no answer", async () => {
+    fromDisk();
+    const fromFiles = globalThis.fetch as (url: string) => Promise<Response>;
+    vi.stubGlobal('fetch', (url: string) => (url.includes('/sky/') ? new Promise(() => undefined) : fromFiles(url)));
+    await loadCityKit('toronto');
+    const kit = await Promise.race([loadCreditsCity(0), new Promise((r) => setTimeout(() => r('waiting'), OPTIONAL_PICTURE_MS / 2))]);
+    expect(kit, 'the models are here: the dark moment they stand in may be next').toMatchObject({ city: 'toronto' });
   });
 
   it('a file that fails gives nothing, keeps nothing, and is tried again next time', async () => {

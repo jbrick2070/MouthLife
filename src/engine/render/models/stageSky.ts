@@ -37,6 +37,14 @@ export const DRAWN_UNDER_SKY: Readonly<Record<string, readonly SkylineDrawingBox
 };
 
 /**
+ * What stood in the drawn water and comes down to the painted one, whose line is the drawing's foot: Toronto's island
+ * with its trees, lighthouse and lamp, which hung in the sky. Drawing units.
+ */
+export const LOWERED_UNDER_SKY: Readonly<Record<string, { readonly box: SkylineDrawingBox; readonly by: number }>> = {
+  toronto: { box: [60.7, 0.49, 69.9, 2.5], by: 0.5 },
+};
+
+/**
  * The haze the far row of buildings stands in, matched to the painted strip behind it: the strip's colour just
  * over its horizon at half light (a district not yet clean). The cartridge's own horizon colour belongs to the
  * drawing and left the row a blue or black seam against the painting.
@@ -85,6 +93,27 @@ const f = (v: number): string => v.toFixed(3);
 export const AT_THE_BACK = 'gl_Position.z = gl_Position.w * 0.99999;';
 export const BACKDROP_ORDER = { sky: 40, earth: 41 } as const;
 
+/** The districts from west to east, the order the shaders blend them in, and where one gives way to the next. */
+export function districtsAcross(districts: WorldCartridge['districts']): { order: number[]; edges: THREE.Vector3 } {
+  const order = districts.map((_d, i) => i).sort((a, b) => districts[a].bounds.minX - districts[b].bounds.minX);
+  const edges = [0, 1, 2].map((i) =>
+    i + 1 < order.length ? (districts[order[i]].bounds.maxX + districts[order[i + 1]].bounds.minX) / 2 : 1e6
+  );
+  return { order, edges: new THREE.Vector3(...edges) };
+}
+
+/** Each district's light at world x: `uLevels` from west to east, blending `blend` units each side of `uEdges`. */
+export const districtLight = (blend: number): string => /* glsl */ `
+  uniform vec4 uLevels;
+  uniform vec3 uEdges;
+  float districtLight(float x) {
+    float level = uLevels.x;
+    level = mix(level, uLevels.y, smoothstep(uEdges.x - ${f(blend)}, uEdges.x + ${f(blend)}, x));
+    level = mix(level, uLevels.z, smoothstep(uEdges.y - ${f(blend)}, uEdges.y + ${f(blend)}, x));
+    return mix(level, uLevels.w, smoothstep(uEdges.z - ${f(blend)}, uEdges.z + ${f(blend)}, x));
+  }
+`;
+
 const VERT = /* glsl */ `
   attribute vec2 aSpot;
   varying vec2 vSpot;
@@ -98,20 +127,16 @@ const VERT = /* glsl */ `
 /** `vSpot`: world x and the drawing's y. The picture's first row is its top. */
 const FRAG = /* glsl */ `
   uniform sampler2D uSky;
-  uniform vec4 uLevels;
-  uniform vec3 uEdges;
   uniform float uMiddle;
   varying vec2 vSpot;
+  ${districtLight(STAGE_SKY.blend)}
   void main() {
     float u = 0.5 + (vSpot.x - uMiddle - ${f(STAGE_SKY.follow)} * (cameraPosition.x - uMiddle)) / ${f(STAGE_SKY.wide)};
     // three quarters of the strip is sky; the water below is squeezed more the farther down it goes
     float v = vSpot.y >= 0.0
       ? 0.75 - 0.75 * min(vSpot.y / ${f(STAGE_SKY.top)}, 1.0)
       : 0.75 + 0.25 * pow(clamp(-vSpot.y / ${f(STAGE_SKY.deep)}, 0.0, 1.0), 0.7);
-    float level = uLevels.x;
-    level = mix(level, uLevels.y, smoothstep(uEdges.x - ${f(STAGE_SKY.blend)}, uEdges.x + ${f(STAGE_SKY.blend)}, vSpot.x));
-    level = mix(level, uLevels.z, smoothstep(uEdges.y - ${f(STAGE_SKY.blend)}, uEdges.y + ${f(STAGE_SKY.blend)}, vSpot.x));
-    level = mix(level, uLevels.w, smoothstep(uEdges.z - ${f(STAGE_SKY.blend)}, uEdges.z + ${f(STAGE_SKY.blend)}, vSpot.x));
+    float level = districtLight(vSpot.x);
     // above the strip (a tall upright screen) the sky goes on into night
     float night = 1.0 - 0.6 * smoothstep(${f(STAGE_SKY.top - 0.5)}, ${f(STAGE_SKY.top + 5)}, vSpot.y);
     gl_FragColor = vec4(texture2D(uSky, vec2(u, v)).rgb * level * night, 1.0);
@@ -136,13 +161,9 @@ export class StageSky {
     picture.wrapS = THREE.MirroredRepeatWrapping;
     picture.wrapT = THREE.ClampToEdgeWrapping;
     const { districts, worldWidth } = cartridge;
-    this.order = districts.map((_d, i) => i).sort((a, b) => districts[a].bounds.minX - districts[b].bounds.minX);
+    const { order, edges } = districtsAcross(districts);
+    this.order = order;
     this.levels = districts.map(() => skylineLightLevel(0, false));
-    const edges = [0, 1, 2].map((i) =>
-      i + 1 < this.order.length
-        ? (districts[this.order[i]].bounds.maxX + districts[this.order[i + 1]].bounds.minX) / 2
-        : 1e6
-    );
 
     const position: number[] = [];
     const spot: number[] = [];
@@ -164,7 +185,7 @@ export class StageSky {
       uniforms: {
         uSky: { value: picture },
         uLevels: { value: new THREE.Vector4() },
-        uEdges: { value: new THREE.Vector3(...edges) },
+        uEdges: { value: edges },
         uMiddle: { value: worldWidth / 2 },
       },
       vertexShader: VERT,

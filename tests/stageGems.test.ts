@@ -4,7 +4,9 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { EventBus } from '../src/engine/EventBus';
 import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import { NO_SUN_SHADOW } from '../src/engine/render/SunShadowPass';
+import { acidPuddleMaterial } from '../src/engine/render/models/acidPuddle';
 import { buildCutDiamondGeometry } from '../src/engine/render/models/cutDiamond';
+import { lensGeometry, lensMaterial } from '../src/engine/render/models/stageGems';
 import type { SpriteModels } from '../src/engine/render/models/spriteModels';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { WorldSession } from '../src/engine/sim/WorldSession';
@@ -59,14 +61,43 @@ describe("the flat stage's gems", () => {
   });
 });
 
+describe("the water in the flat stage's springs", () => {
+  it("catches the light where the flattened dome really faces it: its normals are right once, not corrected twice", () => {
+    const lens = lensGeometry();
+    const at = lens.getAttribute('position');
+    const normal = lens.getAttribute('normal');
+    const height = Math.max(...Array.from({ length: at.count }, (_, i) => at.getY(i)));
+    for (let i = 0; i < at.count; i++) {
+      const [x, y, z] = [at.getX(i) / 0.72 ** 2, at.getY(i) / height ** 2, at.getZ(i) / 0.72 ** 2];
+      const long = Math.hypot(x, y, z);
+      expect(normal.getX(i)).toBeCloseTo(x / long, 4);
+      expect(normal.getY(i)).toBeCloseTo(y / long, 4);
+      expect(normal.getZ(i)).toBeCloseTo(z / long, 4);
+    }
+    expect(lensMaterial().vertexShader).toContain('vNormal = mat3(modelMatrix) * mat3(instanceMatrix) * normal;');
+  });
+
+  it('is never near white, not even its glint over clean enamel', () => {
+    const { fragmentShader } = lensMaterial();
+    const most = Number(fragmentShader.match(/glint, 0\.0, (0\.\d+)\)/)![1]);
+    const colours = [...fragmentShader.matchAll(/vec3\((0\.\d+), (0\.\d+), (0\.\d+)\)/g)].map((m) => new THREE.Color(+m[1], +m[2], +m[3]).convertLinearToSRGB());
+    expect(colours).toHaveLength(3);
+    for (const c of colours) {
+      const luma = 255 * (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b);
+      expect(most * luma + (1 - most) * 245).toBeLessThan(235);
+    }
+  });
+});
+
 describe("the flat stage's acid puddle", () => {
-  it('is round, keeps its size and tint, and stands still under Reduce Motion', () => {
+  it('is round, keeps its size and tint, and stands still under Reduce Motion', async () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(Object.values(PLAYABLE_CARTRIDGES)[0], createDefaultSave(), 'ARCADE');
     session.setRunning(true);
     session.acidPools.length = 0;
     session.acidPools.push({ id: 0, pos: { x: 20, z: 20 }, radius: 1.25, remainingSec: 999 });
     const fx = new EntityBatchRenderer();
+    await fx.warmFineLook(async () => true);
     fx.useAppStageLook();
     const pool = (fx as unknown as { acidPoolInst: THREE.InstancedMesh }).acidPoolInst;
     const material = pool.material as THREE.ShaderMaterial;
@@ -88,5 +119,36 @@ describe("the flat stage's acid puddle", () => {
     expect(draw(7.7, false).clock).toBeCloseTo(7.7);
     expect(pool.count).toBe(1);
     expect(material.blending).toBe(THREE.NormalBlending);
+  });
+
+  it('hashes one seed over the whole puddle, never one rounded anew in every pixel', () => {
+    const { vertexShader, fragmentShader } = acidPuddleMaterial();
+    for (const shader of [vertexShader, fragmentShader]) expect(shader.match(/^.*varying float vSeed;/m)?.[0].trim()).toBe('flat varying float vSeed;');
+  });
+
+  it('and the water lens wait until their shaders are known to run, each by itself, in either order', async () => {
+    for (const lateLook of [true, false]) {
+      for (const refused of ['none', 'lens', 'puddle']) {
+        const fx = new EntityBatchRenderer();
+        const inner = fx as unknown as { acidPoolInst: THREE.InstancedMesh; springLightInst: THREE.InstancedMesh };
+        const plain = (inst: THREE.InstancedMesh) => inst.material instanceof THREE.MeshBasicMaterial;
+        if (!lateLook) {
+          fx.useAppStageLook();
+          // What the scene draws before the check is plain, so nothing here can end the 3D.
+          expect([plain(inner.springLightInst), plain(inner.acidPoolInst)]).toEqual([true, true]);
+        }
+        const asked: THREE.InstancedMesh[] = [];
+        await fx.warmFineLook(async (object) => {
+          const stand = object as THREE.InstancedMesh;
+          asked.push(stand);
+          const puddle = 'uHills' in (stand.material as THREE.ShaderMaterial).uniforms;
+          return refused !== (puddle ? 'puddle' : 'lens');
+        });
+        // Checked as they are drawn: instanced, with a colour each.
+        expect(asked.map((a) => a.isInstancedMesh && !!a.instanceColor)).toEqual([true, true]);
+        if (lateLook) fx.useAppStageLook();
+        expect([plain(inner.springLightInst), plain(inner.acidPoolInst)], refused).toEqual([refused === 'lens', refused === 'puddle']);
+      }
+    }
   });
 });

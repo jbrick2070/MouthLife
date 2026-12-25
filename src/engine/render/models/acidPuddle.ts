@@ -26,7 +26,7 @@ const VERT = /* glsl */ `
   varying vec3 vTint;
   varying vec3 vWorld;
   varying vec2 vOff; // from the middle, in world directions, for the swell's glint
-  varying float vSeed;
+  flat varying float vSeed; // flat: some cards round a varying differently in each pixel, and the hash below would not agree
 
   void main() {
     float r = length(position.xz);
@@ -57,7 +57,7 @@ const FRAG = /* glsl */ `
   varying vec3 vTint;
   varying vec3 vWorld;
   varying vec2 vOff;
-  varying float vSeed;
+  flat varying float vSeed;
 
   float hash(float n) { return fract(sin(n * 127.1) * 43758.5453); }
 
