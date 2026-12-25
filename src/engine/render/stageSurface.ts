@@ -58,6 +58,12 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
     'vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
     '// The folds catch the light, and their hollows sit darker.\n    plaqueLit *= 1.0 + (clamp((film.b - 0.28) * 0.85, -0.18, 0.36) + clamp(dot(N, L1) - max(L1.y, 0.0), -0.5, 0.5) * 0.6) * filmGround;\n    if (filmOn > 0.0) plaqueLit *= 0.95;\n    vec3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);',
   ],
+  // Ivory crowns, as on Home: blue shade and haze made them grey metal. Only sculpted crowns carry a tooth number.
+  // The tint keeps the brightness (dark crowns are lifted by at most 22 %) and less of the blue haze lands on them.
+  [
+    'vec3 shaded = baseColor * ao * sunLit;\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, mouth ? 0.55 : 0.0);',
+    'vec3 shaded = baseColor * ao * sunLit;\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
+  ],
 ];
 
 export const STAGE_SURFACE_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
