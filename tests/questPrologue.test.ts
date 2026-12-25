@@ -169,25 +169,32 @@ describe('the enamel crystal', () => {
   const run = (c: ReturnType<typeof buildEnamelCrystal>, sec: number, reduced = false, held = false): void => {
     for (let t = 0; t < sec - 1e-9; t += 0.05) c.update(t, 0.05, reduced, held);
   };
+  const ATOM_RADIUS_M = 0.0085;
   const positions = (c: ReturnType<typeof buildEnamelCrystal>): THREE.Vector3[] =>
     ENAMEL_ATOMS.map((_, i) => c.atomPosition(i, new THREE.Vector3()));
 
-  it('seats the locked fluoride on the rods while the opening still grows them', () => {
-    /** Where the fluoride is on the rods, in their own full-size measure. */
+  it('seats the locked fluoride on the rods while the opening still grows them, its own size clear of their face', () => {
+    /** Where the fluoride is, in metres before the crystal's own growth is applied to what the atoms' mesh takes out. */
     const seated = (size: number): THREE.Vector3[] => {
       const c = buildEnamelCrystal(new CabPaint());
       c.setOpening(1, size);
       c.setBeat(2);
       run(c, 4);
-      const atoms = c.mesh.getObjectByName('quest-prologue-atoms')!;
-      atoms.updateMatrix();
-      const out = positions(c).filter((_, i) => ENAMEL_ATOMS[i].element === 'fluoride').map((p) => p.applyMatrix4(atoms.matrix));
+      const out = positions(c).filter((_, i) => ENAMEL_ATOMS[i].element === 'fluoride');
       c.dispose();
       return out;
     };
     const whole = seated(1);
     expect(whole.length).toBeGreaterThan(2);
-    for (const size of [0.6, 0.8]) seated(size).forEach((p, i) => expect(p.distanceTo(whole[i]), `atom ${i} at ${size}`).toBeLessThan(1e-6));
+    // The face grows with the rods ("on"); the atom's middle stays half its radius off it.
+    const off = ATOM_RADIUS_M * 0.5;
+    for (const size of [0.6, 0.8]) {
+      seated(size).forEach((p, i) => {
+        const gap = p.clone().addScaledVector(whole[i], -size).divideScalar(1 - size);
+        expect(gap.length(), `atom ${i} at ${size}`).toBeCloseTo(off, 6);
+        expect(gap.dot(whole[i].clone().setY(0)), `atom ${i} at ${size}: outward`).toBeGreaterThan(0);
+      });
+    }
   });
 
   it('builds at most 2,000 triangles of rods whose unit normals lean from their own facet by less than 36 degrees, all outward', () => {

@@ -168,15 +168,16 @@ describe('enamel street patch: anchor guard', () => {
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toContain('min(1.0, qsPearl * 20.0));');
   });
 
-  it('the seal turns the crowns gold for its wave, then gives them their porcelain back; the street keeps its gold line', () => {
+  it('the seal turns the crowns gold for its wave (still gold under Reduce Motion), then gives them their porcelain back; the street keeps its gold line', () => {
     const seal = ENAMEL_STREET_PATCHES.find((p) => p.name === 'cab seal celebration')!;
     const porcelain = [0.84, 0.83, 0.8];
     // The seal's whole block as the street draws it: from the shared shader's gold to the end of the cab's own part.
     const patched = patchShaderSource(enamel.material.fragmentShader);
     const from = patched.indexOf('vec3 qsPlain = baseColor;');
     const block = patched.slice(from, patched.indexOf(seal.after!, from) + seal.after!.length);
-    const after = (age: number, crown: boolean, sd = 0) =>
+    const after = (age: number, crown: boolean, sd = 0, reduced = false) =>
       runGlslColour(block, 'baseColor', porcelain, {
+        uQuestGive_z: reduced ? 0 : 1,
         age,
         sd,
         qsCue: 0,
@@ -205,6 +206,14 @@ describe('enamel street patch: anchor guard', () => {
     expect(gold(after(30, false))).toBeGreaterThan(0.5);
     // Off the line the street is not washed yellow either.
     expect(gold(after(30, false, 1))).toBeLessThan(0.05);
+    // Far inside the district, where only the travelling wave reaches a crown: still gold under Reduce Motion.
+    const far = -6;
+    expect(gold(after(QUEST_SEAL_GOLD.whole, true, far, true))).toBeGreaterThan(gold(porcelain) + 0.3);
+    expect(gold(after(3, true, far, true))).toBeLessThan(gold(after(QUEST_SEAL_GOLD.whole, true, far, true)));
+    for (const age of [4, 30]) after(age, true, far, true).forEach((v, i) => expect(v).toBeCloseTo(porcelain[i], 6));
+    // With motion, and on the street either way, nothing is different.
+    expect(gold(after(QUEST_SEAL_GOLD.whole, true, far))).toBeLessThan(gold(porcelain) + 0.05);
+    expect(after(QUEST_SEAL_GOLD.whole, false, far, true)).toEqual(after(QUEST_SEAL_GOLD.whole, false, far));
   });
 
   it('no crown, near or far, reads the seal, the acid or the armour of the street: a sweet sip never paints the near ones alone', () => {

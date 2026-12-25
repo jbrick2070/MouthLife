@@ -470,6 +470,8 @@ export class FinaleSession {
       waitForLaunch: this.forceRideMode ? false : this.deps.renderer.xr.isPresenting,
     });
     this.rideClock = 0;
+    this.ride?.forgetTouch();
+    this.grand?.forgetTouch();
   }
 
   setPaused(paused: boolean): void {

@@ -49,8 +49,11 @@ const FLUORIDE_FLIGHT_SEC = 0.6;
 /** How long atoms take to move to their new places when the part changes. */
 const SETTLE_SEC = 0.8;
 
-/** Where each fluoride atom locks on: the outward face of each outer rod, near its shoulder. */
-function fluorideSeats(): THREE.Vector3[] {
+/**
+ * Where each fluoride atom locks on: `on` the outward face of each outer rod, near its shoulder, and `off` from there
+ * to the atom's middle. The rods grow in the opening and the atoms do not, so only `on` is scaled with them.
+ */
+function fluorideSeats(): { on: THREE.Vector3; off: THREE.Vector3 }[] {
   return ENAMEL_RODS.slice(1).map((rod) => {
     const q = rodQuaternion(rod);
     const inv = q.clone().invert();
@@ -58,10 +61,12 @@ function fluorideSeats(): THREE.Vector3[] {
     // The wide face that looks most nearly away from the middle.
     const step = Math.PI / 3;
     const a = Math.round(Math.atan2(outward.z, outward.x) / step) * step;
-    const r = rod.radius * Math.cos(FACE_HALF_RAD) + ATOM_RADIUS_M * 0.5;
-    return new THREE.Vector3(Math.cos(a) * r, rod.height * 0.62, Math.sin(a) * r)
+    const r = rod.radius * Math.cos(FACE_HALF_RAD);
+    const on = new THREE.Vector3(Math.cos(a) * r, rod.height * 0.62, Math.sin(a) * r)
       .applyQuaternion(q)
       .add(new THREE.Vector3(rod.x, rod.baseY, rod.z));
+    const off = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).applyQuaternion(q).multiplyScalar(ATOM_RADIUS_M * 0.5);
+    return { on, off };
   });
 }
 
@@ -254,7 +259,8 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
 
   mesh.add(glow, atomMesh, haloMesh);
 
-  const seats = fluorideSeats().map((s) => s.multiplyScalar(rodScale));
+  const seats = fluorideSeats();
+  for (const s of seats) s.on.multiplyScalar(rodScale);
   const starts = ENAMEL_ATOMS.map((_, i) => streamStart(i, new THREE.Vector3(0, -0.08, TUNING.prologueCrystalDistM.default), new THREE.Vector3()));
   /** Each atom's own size: nothing is seen of it until it leaves the star. */
   const grown = new Float32Array(count);
@@ -355,7 +361,7 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
         const k = fluoride++;
         if (beat === 2) {
           locked = reducedMotion ? 1 : ease((beatSec - SETTLE_SEC * 0.5 - k * FLUORIDE_EVERY_SEC) / FLUORIDE_FLIGHT_SEC);
-          target.lerp(seat.copy(seats[k]).multiplyScalar(opened), locked);
+          target.lerp(seat.copy(seats[k].on).multiplyScalar(opened).add(seats[k].off), locked);
         }
       }
       const at = current[a];

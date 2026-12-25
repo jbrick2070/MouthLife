@@ -169,6 +169,37 @@ describe('mound pops', () => {
     m.dispose();
   });
 
+  it('a half-scrubbed mound is there again after the cab went far away or the table was visited, until it is clean or the city changes', () => {
+    const g = grid(0.8);
+    const m = new PlaqueMounds();
+    const near = { grid: g, eye: { x: 20, z: 20 }, metresPerUnit: 1, terrainY: flat, inCab: true };
+    m.update(near);
+    const half = m.drawn.filter((s) => Math.hypot(s.x - 20, s.z - 20) > 3 && Math.hypot(s.x - 20, s.z - 20) < 7);
+    expect(half.length).toBeGreaterThan(10);
+    for (const s of half) g.density[s.cell] = 0.2;
+    const shows = () => half.filter((s) => m.drawn.some((d) => d.cell === s.cell)).length;
+    for (const away of [{ ...near, eye: { x: 50, z: 20 } }, { ...near, inCab: false }]) {
+      for (let i = 0; i < 3; i++) expect(m.update(away)).toEqual([]);
+      expect(shows()).toBe(0);
+      expect(m.update(near)).toEqual([]);
+      expect(shows()).toBe(half.length);
+      expect(m.mesh.count).toBeLessThanOrEqual(MOUND_CAP);
+    }
+    // Cleaned while at the table: no pop on the way back, and the cell starts afresh if it gets dirty again.
+    const gone = half[0];
+    m.update({ ...near, inCab: false });
+    g.density[gone.cell] = 0.05;
+    expect(m.update(near)).toEqual([]);
+    g.density[gone.cell] = 0.2;
+    m.update(near);
+    expect(shows()).toBe(half.length - 1);
+    // A new city or run forgets them all.
+    m.reset();
+    m.update(near);
+    expect(shows()).toBe(0);
+    m.dispose();
+  });
+
   it('does not pop a mound that leaves the radius, or one pushed out at the cap', () => {
     const g = grid(0.8);
     const m = new PlaqueMounds();
