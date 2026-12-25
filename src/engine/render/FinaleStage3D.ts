@@ -122,7 +122,7 @@ import { GlowPass } from './GlowPass';
 import { finaleRangeCorners } from './models/finaleRange';
 import { finaleBalloonGeometry } from './models/finaleBalloon';
 import { FinaleCityModels, drawnBesideModels, drawnRoadside, finaleModelSource, type FinaleModelSource } from './models/finaleCityModels';
-import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, finaleSunCorners, isPieceInside, type FinaleSun } from './models/citySkylineModels';
+import { FINALE_ROADSIDE_SCALE, finaleRoadsideSpots, isPieceInside, type FinaleSun } from './models/citySkylineModels';
 import { FinaleDrift } from './models/finaleDrift';
 import { driftSheetNow, finaleEarthNow, loadCreditsCity } from './models/finaleDriftArt';
 import type { CityKit } from './models/cityKits';
@@ -324,7 +324,11 @@ class CityRelief {
   }[] = [];
   /** The city's 3D models, in place of the drawn pieces they stand for (models/finaleCityModels.ts). */
   readonly models: FinaleCityModels | null = null;
+  /** The sun behind this city with its models: painted in the sky (SEA_GLSL), so no solid one is built. */
+  readonly sun: FinaleSun | null;
+
   constructor(art: CityArt, plan: CityFinalePlan, stand: FinaleModelSource | null = null) {
+    this.sun = stand?.plan.finaleSun ?? null;
     const stops = skyStops(art);
     const midHorizon = hexColor(stops.colors[2][0]);
     const inSpace = plan.show === 'meteors';
@@ -383,14 +387,9 @@ class CityRelief {
       run = [];
     };
     if (stand?.plan.finaleRange) this.addRange(still.solid);
-    const sun = stand?.plan.finaleSun;
-    let sunUp = false;
+    const sun = this.sun;
     for (const piece of stand ? drawnBesideModels(art.skyline, stand.plan, !!stand.earth) : art.skyline) {
-      if (sun && piece.group === 0 && isPieceInside(piece, sun.box)) {
-        if (!sunUp) this.addSun(still.solid, sun, piece.order);
-        sunUp = true;
-        continue;
-      }
+      if (sun && piece.group === 0 && isPieceInside(piece, sun.box)) continue;
       if (run.length && (piece.order !== run[0].order || piece.group !== run[0].group)) flush();
       run.push(piece);
     }
@@ -521,19 +520,6 @@ class CityRelief {
     }
   }
 
-  private addSun(b: ReliefBucket, sun: FinaleSun, order: number): void {
-    for (const { x, y, color } of finaleSunCorners(sun)) {
-      const c = hexColor(color);
-      b.pos.push(...skylineWorld(x, y, order, 0));
-      b.col.push(c.r, c.g, c.b);
-      // it brightens like the buildings: a window's flash is too much for something this big
-      b.kind.push(0);
-      b.cx.push(sun.x);
-      b.shade.push(1);
-      b.alpha.push(1);
-    }
-  }
-
   private addProp(b: ReliefBucket, prop: readonly SkylinePiece[], x: number, row: number): void {
     const base = skylineWorld(x, 0, 0);
     const a = skylineAngle(x);
@@ -613,6 +599,47 @@ class CityRelief {
 
 // ---------------------------------------------------------------------------------- the sky
 
+/**
+ * The evening sea under the finale's sky, and the sun that stands on its horizon. The sea mirrors the sky's own
+ * colour blend (deeper water looks higher into the sky), dimmer the steeper the view. The Apple app uses the same
+ * numbers.
+ */
+const SEA_GLSL = /* glsl */ `
+  // the sky's colour at height h of the dome, lit at 'level'
+  vec3 skyAt(float h, float level, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
+    vec3 glowSky = c0;
+    glowSky = mix(glowSky, c1, sm((h - uSkyH.x) / max(1e-4, uSkyH.y - uSkyH.x)));
+    glowSky = mix(glowSky, c2, sm((h - uSkyH.y) / max(1e-4, uSkyH.z - uSkyH.y)));
+    glowSky = mix(glowSky, c3, sm((h - uSkyH.z) / max(1e-4, uSkyH.w - uSkyH.z)));
+    vec3 night = vec3(0.01, 0.022, 0.07);
+    vec3 space = vec3(0.003, 0.006, 0.022);
+    vec3 col = mix(glowSky * level, night, sm((h - uSkyH.w) / 0.14));
+    return mix(col, space, sm((h - 0.3) / 0.45));
+  }
+  vec3 seaUnder(float depth, float swell, float level, vec3 c0, vec3 c1, vec3 c2, vec3 c3) {
+    float ripple = (swell - 0.5) * 0.02;
+    float share = 0.06 + 0.24 * (0.05 + 0.95 * pow(clamp(1.0 - depth, 0.0, 1.0), 4.0));
+    return vec3(0.003, 0.012, 0.034) + skyAt(depth * 1.15 + 0.012 + ripple, level, c0, c1, c2, c3) * share;
+  }
+  // the sun: a soft disc with its middle on the horizon and a small halo. uSun: azimuth, radius, whether there is one.
+  vec3 sunOnSky(vec3 col, float az, float up, float level) {
+    if (uSun.z < 0.5) return col;
+    float r = length(vec2(az - uSun.x, up)) / uSun.y;
+    // pale gold in the middle to orange at the rim (the drawn sun's colours, in linear light)
+    vec3 disc = mix(vec3(0.82, 0.62, 0.3), vec3(0.8, 0.4, 0.08), sm(r / 0.8));
+    disc = mix(disc, vec3(0.75, 0.19, 0.04), sm((r - 0.7) / 0.3));
+    col += vec3(1.0, 0.36, 0.08) * 0.14 * exp(-max(0.0, r - 1.0) * 3.6) * level;
+    return mix(col, disc * (0.15 + 0.85 * level), (1.0 - smoothstep(0.94, 1.04, r)) * sm(level * 6.0));
+  }
+  // and the broken path of light under it, spreading toward the viewer
+  vec3 sunPath(float az, float depth, float swell, float sparkle, float level) {
+    if (uSun.z < 0.5) return vec3(0.0);
+    float across = (az - uSun.x + (swell - 0.5) * 0.02) / (uSun.y * (0.75 + depth * 2.2));
+    float broken = smoothstep(0.42, 0.86, swell * 0.55 + sparkle * 0.6);
+    return vec3(1.0, 0.45, 0.1) * exp(-across * across) * exp(-depth * 6.0) * (0.12 + 0.75 * broken) * level;
+  }
+`;
+
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
   void main() {
@@ -640,6 +667,7 @@ const SKY_FRAG = /* glsl */ `
   uniform float uWaveEnd;
   uniform vec3 uAuroraA;
   uniform vec3 uAuroraB;
+  uniform vec4 uSun;
   varying vec3 vDir;
   float sm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
   // whole numbers in, rounded: a compiler may fold a neighbour cell's "+ 1.0" into the product, and the last
@@ -652,6 +680,7 @@ const SKY_FRAG = /* glsl */ `
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
   }
   float fbm(vec2 p) { float s = 0.0; float a = 0.5; for (int i = 0; i < 3; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
+  ${SEA_GLSL}
   void main() {
     vec3 d = normalize(vDir);
     float h = clamp(d.y, -0.2, 1.0);
@@ -681,30 +710,28 @@ const SKY_FRAG = /* glsl */ `
     level *= 1.0 - 0.3 * sm(uT - 14.0);
     if (uOverride >= 0.0) level = uOverride;
     level *= level;
-    vec3 glowSky = c0;
-    glowSky = mix(glowSky, c1, sm((h - uSkyH.x) / max(1e-4, uSkyH.y - uSkyH.x)));
-    glowSky = mix(glowSky, c2, sm((h - uSkyH.y) / max(1e-4, uSkyH.z - uSkyH.y)));
-    glowSky = mix(glowSky, c3, sm((h - uSkyH.z) / max(1e-4, uSkyH.w - uSkyH.z)));
-    vec3 night = vec3(0.01, 0.022, 0.07);
     vec3 space = vec3(0.003, 0.006, 0.022);
-    vec3 col = mix(glowSky * level, night, sm((h - uSkyH.w) / 0.14));
-    col = mix(col, space, sm((h - 0.3) / 0.45));
-    if (d.y < 0.0 && uSpace < 0.5) {
+    vec3 col = skyAt(h, level, c0, c1, c2, c3);
+    float az = atan(d.x, -d.z);
+    if (uSpace > 0.5) {
+      // in orbit there is no horizon: the glow fades away downwards instead of ending on a line
+      col = mix(space, col, sm((d.y + 0.03) / 0.16));
+    } else if (d.y >= 0.0) {
+      col = sunOnSky(col, az, d.y, level);
+    } else {
       float depth = -d.y;
-      float az = atan(d.x, -d.z);
       float wt = uRm > 0.5 ? 0.0 : uTime;
       // Perspective-foreshortened ripples: fine near the horizon, wider swells below
       float wz = 1.0 / (depth + 0.04);
-      float horizonBand = exp(-depth * 13.0);
       float midBand = exp(-depth * 4.2);
       float swell = 0.5 + 0.5 * sin(wz * 1.15 - wt * 1.2 + sin(az * 6.0 + wt * 0.35) * 1.4);
       // fine glints, not broad patches: broad ones read as mud
       float sparkle = noise(vec2(az * 110.0 + sin(wz * 0.45 + wt * 0.4) * 0.8, wz * 1.6 - wt * 0.75));
       float glints = smoothstep(0.8, 0.97, sparkle) * (0.4 + 0.6 * swell);
-      vec3 horizonTint = c0 * level;
       vec3 auroraRefl = mix(uAuroraA, uAuroraB, 0.45) * uAurora * 0.16 * midBand * (0.55 + 0.45 * swell);
-      col = vec3(0.003, 0.007, 0.024)
-        + horizonTint * (0.012 + 0.14 * horizonBand * (0.65 + 0.35 * swell) + 0.08 * midBand * glints)
+      col = seaUnder(depth, swell, level, c0, c1, c2, c3)
+        + c0 * level * 0.08 * midBand * glints
+        + sunPath(az, depth, swell, sparkle, level)
         + auroraRefl;
     }
     // stars: soft round points at a jittered spot in each cell, warm or cool
@@ -718,7 +745,6 @@ const SKY_FRAG = /* glsl */ `
     // aurora curtains
     // aurora: thin folded ribbons with fine vertical rays, high over the city
     if (uAurora > 0.001 && d.y > 0.12 && d.y < 0.65) {
-      float az = atan(d.x, -d.z);
       float warp = fbm(vec2(az * 3.0 + uTime * 0.04, d.y * 2.0));
       float fold = abs(sin(az * 6.0 + warp * 5.0 + uTime * 0.15));
       float ribbon = pow(1.0 - fold, 5.0);
@@ -1507,6 +1533,7 @@ export class FinaleStage3D {
   };
 
   private readonly skyUniforms = {
+    uSun: { value: new THREE.Vector4() },
     uTime: { value: 0 },
     uAurora: { value: 0 },
     uSkyC0: { value: Array.from({ length: 5 }, () => new THREE.Color(0x1e293b)) },
@@ -1524,6 +1551,7 @@ export class FinaleStage3D {
     uAuroraB: { value: new THREE.Color(0xa78bfa) },
   };
   private skyFor = -2;
+  private sunNow: FinaleSun | null = null;
   private readonly reliefs = new Map<number, CityRelief>();
   /** This city with its 3D models, for its own show; `reliefs` are the drawings, which the ending's credits show. */
   private standing: CityRelief | null = null;
@@ -1697,7 +1725,7 @@ export class FinaleStage3D {
     // the dark water the city stands in, with its rippled reflection and horizon shimmer showing through
     const waterGeo = new THREE.CircleGeometry(420, 96);
     waterGeo.rotateX(-Math.PI / 2);
-    const waterMat = new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.55, depthWrite: false });
+    const waterMat = new THREE.MeshBasicMaterial({ color: 0x020617, transparent: true, opacity: 0.5, depthWrite: false });
     this.track(waterGeo);
     this.track(waterMat);
     this.water = new THREE.Mesh(waterGeo, waterMat);
@@ -2410,6 +2438,7 @@ export class FinaleStage3D {
     const shown = standing && this.standing ? this.standing : credits && credits.index === index ? credits.relief : index >= 0 ? this.relief(index) : null;
     if (credits) credits.relief.group.visible = credits.relief === shown;
     for (const r of this.reliefs.values()) r.group.visible = r === shown;
+    this.sunNow = shown?.sun ?? null;
     if (this.standing) this.standing.group.visible = this.standing === shown;
     return shown;
   }
@@ -2436,6 +2465,10 @@ export class FinaleStage3D {
     u.uT.value = t;
     u.uRm.value = this.reducedMotion ? 1 : 0;
     u.uOverride.value = override;
+    // its azimuth as the panorama is laid on the dome; a little wider than drawn, so it reads against the glow
+    const sun = index >= 0 ? this.sunNow : null;
+    if (sun) u.uSun.value.set((sun.x - 32) / 74, (sun.radius / 74) * 1.4, 1, 0);
+    else u.uSun.value.z = 0;
     if (this.skyFor === index) return;
     this.skyFor = index;
     const city = index >= 0 ? this.cities[index] : null;
