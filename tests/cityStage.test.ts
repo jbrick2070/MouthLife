@@ -9,6 +9,8 @@ import { CITY_SKYLINE_MODELS, skylineModelPlan, stageGroundingDrop } from '../sr
 import { CityStageSkyline, DISTANT_ROW, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
+import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
+import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
 import { DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -382,6 +384,69 @@ describe('the painted evening behind the stage', () => {
     expect(lowest(low.drawing.group)).toBeLessThan(lowest(bare.group) - 8);
     low.dispose();
     bare.dispose();
+  });
+});
+
+describe('the Earth under Station Aurora', () => {
+  const STATION = PLAYABLE_CARTRIDGES.world_5;
+  const hands = (picture: THREE.Texture, asked: { n: number }, kit = true): CityStageHands => ({
+    loadKit: (city) => Promise.resolve(kit ? kitOf(city) : null),
+    loadProps: () => Promise.resolve(lampFiles()),
+    nextFrame: () => Promise.resolve(),
+    ready: () => Promise.resolve(),
+    loadEarth: () => (asked.n++, Promise.resolve(picture)),
+  });
+
+  it('takes the place of the flat Earth, the bent ribbons, the square stars and the drawn tooth', () => {
+    const plan = skylineModelPlan('orbit_aurora')!;
+    const art = cityArtForHost('orbit_aurora')!;
+    const stays = art.skyline.filter((p) => !makesWayOnStage(p, plan));
+    const colours = new Set(stays.map((p) => p.color));
+    for (const gone of [0x1d4ed8, 0x14532d, 0x34d399, 0xf8fafc, 0x93c5fd]) {
+      expect(art.skyline.some((p) => p.color === gone), gone.toString(16)).toBe(true);
+    }
+    for (const gone of [0x1d4ed8, 0x93c5fd]) expect(colours.has(gone), gone.toString(16)).toBe(false);
+    // no star-sized square is left, and the Moon is
+    expect(stays.filter((p) => p.color === 0xf8fafc && p.tris.length === 12 && p.tris[2] - p.tris[0] <= 0.15)).toHaveLength(0);
+    expect(colours.has(0xcbd5e1)).toBe(true);
+  });
+
+  it('stands below the board under the station only, and its towns wake as the stage gets clean', async () => {
+    const picture = new THREE.Texture();
+    let freed = 0;
+    picture.addEventListener('dispose', () => freed++);
+    const asked = { n: 0 };
+    const sky = new CityStageSkyline(STATION, 'medium', hands(picture, asked));
+    await settle(() => sky.standing);
+    const earth = sky.group.getObjectByName('StageEarth')!;
+    expect(earth).toBeDefined();
+    const meshes = earth.children as THREE.Mesh[];
+    expect(meshes).toHaveLength(2);
+    for (const m of meshes) {
+      expect((m.material as THREE.ShaderMaterial).depthWrite).toBe(false);
+      expect(m.renderOrder).toBeLessThan(0);
+    }
+    // its highest point is well under the ground
+    expect(STAGE_EARTH_CENTER[1] + FINALE_EARTH.radius).toBeLessThan(-8);
+    const level = () => ((meshes[0].material as THREE.ShaderMaterial).uniforms.uLevel.value as number);
+    expect(level()).toBe(0);
+    for (let i = 0; i < 300; i++) sky.update(1 / 60, i / 60, progress(0.5), true);
+    expect(level()).toBeCloseTo(0.5, 2);
+    sky.dispose();
+    expect(freed, 'the picture is the ending\'s to let go').toBe(0);
+
+    const toronto = new CityStageSkyline(TORONTO, 'medium', hands(picture, asked));
+    await settle(() => toronto.standing);
+    expect(toronto.group.getObjectByName('StageEarth')).toBeUndefined();
+    expect(asked.n).toBe(1);
+    toronto.dispose();
+  });
+
+  it('is left out when the models are not there, so the flat Earth is never under a second one', async () => {
+    const sky = new CityStageSkyline(STATION, 'medium', hands(new THREE.Texture(), { n: 0 }, false));
+    await settle(() => sky.standing);
+    expect(sky.group.getObjectByName('StageEarth')).toBeUndefined();
+    sky.dispose();
   });
 });
 

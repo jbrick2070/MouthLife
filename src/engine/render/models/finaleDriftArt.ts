@@ -97,6 +97,12 @@ export async function loadCreditsCity(worldIndex: number): Promise<CityKit | nul
   return kit;
 }
 
+/** The Earth's picture, loaded if need be: the station's stage stands over it, and its ending needs it anyway. */
+export async function loadFinaleEarth(): Promise<THREE.Texture | null> {
+  await load('earth');
+  return finaleEarthNow();
+}
+
 /** The Earth's picture if it is in memory this very moment, else null. */
 export function finaleEarthNow(): THREE.Texture | null {
   return sheets.get('earth')?.picture ?? null;
