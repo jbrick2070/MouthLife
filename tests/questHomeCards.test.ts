@@ -1,5 +1,6 @@
-// What the player reads in the first places: Home's two side cards in view and clear of everything, and the
-// opening's five samples standing in one row above the story card.
+// What the player reads in the first places: Home's two side cards in view and clear of everything, the city
+// card's Travel button seen together with the Earth, and the opening's five samples standing in one row above
+// the story card.
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
@@ -67,6 +68,44 @@ describe('Home\'s side cards', () => {
         }
       }
     }
+    home.exit();
+  });
+});
+
+describe('Home\'s city card', () => {
+  it.each([['normal', false], ['normal', true], ['near', false], ['near', true]] as const)('has the whole Travel button just under the Earth (%s reach, Acid Rush offered: %s)', (reach, rush) => {
+    const save = createDefaultSave(1_700_000_000_000);
+    if (rush) for (const id of ['world_1', 'world_2', 'world_3', 'world_4', 'world_5']) save.worlds[id].completed = true;
+    let travels = 0;
+    const home = new HomeWorld({
+      place: place(), paint, getSave: () => save, getFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'],
+      getReach: () => reach, isReducedMotion: () => true, isPassthrough: () => false, onAcidRush: () => undefined,
+      onTravel: () => travels++, onOpenSettings: () => undefined, onOpenResults: () => undefined, onContinue: () => undefined, pulseUiTap: () => undefined,
+    });
+    expect(home.begin({ hasUnfinishedRun: false })).toBe(true);
+    const idle = { dt: 2, presenting: true, viewer, rays: [], actionRay: null, selectPressed: false, confirmPressed: false, handTips: [], stickX: 0 };
+    home.step(idle);
+    home.step(idle);
+    const at = new THREE.Vector3().copy(home.cardButtonWorldCentre('travel')! as THREE.Vector3).sub(head);
+    /** Whether the trigger travels when pointed from the eyes this many degrees below straight ahead. */
+    const travelsAt = (down: number): boolean => {
+      const ray = { origin: head, direction: new THREE.Vector3(at.x / -at.z, -Math.tan(THREE.MathUtils.degToRad(down)), -1).normalize() };
+      travels = 0;
+      home.step({ ...idle, rays: [ray] });
+      home.step({ ...idle, rays: [ray], actionRay: ray, selectPressed: true });
+      return travels === 1;
+    };
+    const distM = homeDistanceM(reach);
+    const earthsFoot = deg(Math.atan2(0.05, distM) + Math.asin(TUNING.homeGlobeRadiusM.value / Math.hypot(0.05, distM)));
+    const hits: number[] = [];
+    for (let down = earthsFoot + 0.25; down < 70; down += 0.25) if (travelsAt(down)) hits.push(down);
+    expect(hits[0] - earthsFoot).toBeGreaterThan(2);
+    expect(hits.at(-1)! - earthsFoot).toBeLessThan(10.5);
+    // No smaller to hit than it was, and inside what the headset shows below eye level.
+    expect(hits.at(-1)! - hits[0]).toBeGreaterThan(4);
+    if (reach === 'normal') expect(hits.at(-1)!).toBeLessThan(45);
+    if (rush) expect(home.cardButtonWorldCentre('acidRush')!.y).toBeCloseTo(home.cardButtonWorldCentre('travel')!.y, 6);
+    else expect(home.cardButtonWorldCentre('acidRush')).toBeNull();
     home.exit();
   });
 });

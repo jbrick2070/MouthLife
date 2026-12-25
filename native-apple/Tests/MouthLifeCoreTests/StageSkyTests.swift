@@ -10,8 +10,7 @@ final class StageSkyTests: XCTestCase {
         for host in CitySkylineArt.hostIds {
             let app = try Data(contentsOf: repo.appendingPathComponent("native-apple/MouthLifeApp/AppleModels/sky/\(host).webp"))
             XCTAssertFalse(app.isEmpty, host)
-            let web = try Data(contentsOf: repo.appendingPathComponent("src/assets/models/sky/\(host).webp"))
-            XCTAssertEqual(app, web, host)
+            XCTAssertEqual(app, try Data(contentsOf: repo.appendingPathComponent("src/assets/models/sky/\(host).webp")), host)
         }
     }
 

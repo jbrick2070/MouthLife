@@ -877,6 +877,15 @@ async function until(cond, ms) {
   return false;
 }
 
+/**
+ * The scripted sweep's seal, by the game's own clock (Toronto's first zone seals after about 71 s of it), so a page
+ * that runs slowly on a busy machine takes longer and does not fail.
+ */
+async function untilSealed(page) {
+  await until(async () => { const s = await sim(page); return s.held.sim || s.simSec > 110; }, 1800000);
+  return (await sim(page)).held.sim;
+}
+
 /** Cartridge points to pixels in the left eye's view (what IWER shows on the page). */
 async function eyePx(page, pts) {
   const eyes = await q2(page, (pts) => window.__MOUTHLIFE_QUEST__.xrEyes(pts), pts);
@@ -1134,7 +1143,7 @@ async function vrPlayRound(page, label) {
     window.__MOUTHLIFE_QUEST__.holdSim(false);
   }, { cart });
   const driveStart = Date.now();
-  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+  const sealed = await untilSealed(page);
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
@@ -2807,7 +2816,7 @@ async function cabSealChecks(page, label) {
   await shoot(page, 'cab-driving');
   check(`${label}: driving from the cab at Full, the vignette is on`, driving.input.tier === 'full' && driving.cab.overlay.vignette > 0.4, `tier ${driving.input.tier}, vignette ${driving.cab.overlay.vignette.toFixed(2)}`);
   const t0 = Date.now();
-  const sealed = await until(async () => (await sim(page)).held.sim, 240000);
+  const sealed = await untilSealed(page);
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
@@ -3148,7 +3157,7 @@ async function cabHillChecks(page, label) {
   const seen = inView.filter((i) => !gHits[i]);
   // Only the parts out in front (the nose, the boom and the brush's head and collar, the dash's shelf and
   // binnacle, and the sill below the view) may stand in front of the street; never a floor round the seat.
-  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-brush-head', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
+  const FRONT = ['cab-nose', 'cab-boom', 'cab-collar', 'cab-brush-head', 'cab-spool', 'cab-dash', 'cab-dash-trim', 'cab-screw', 'cab-grip', 'cab-sill', 'cab-sill-trim', 'cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-binnacle-strut', 'cab-gauge-hood', 'cab-headlamp', 'cab-headlamp-arm', 'cab-lamp-lenses', 'cab-stick', 'cab-lever', 'cab-stick-boot', 'cab-lever-boot', 'cab-pause-pod', 'cab-pause-rim', 'cab-pause-button', 'cab-dye-pod', 'cab-dye-rim', 'cab-dye-button', 'cab-surge-pod', 'cab-surge-rim', 'cab-surge-button', 'cab-map-pod', 'cab-map-rim', 'cab-map-button'];
   const cabNames = [...new Set(byCab.map((i) => gHits[i].name))];
   check(
     `${label}: on Aurora's hill, parked on the steepest climb: no floor in the cab, the street ahead and to the sides seen`,
@@ -4962,14 +4971,17 @@ const GUM_SWAY_M = 0.02;
  * The shimmer gates, calibrated on the pinned frame (every run reads the same numbers). At the
  * emulator's 5.2 px/deg a 2 mm shift moves the far kerb by about 0.04 px, so the median pixel changes
  * by 0 either way (the plan's median gates, off > 20 and on < 8, cannot be read at this scale); the
- * shimmer is a sparse set of glinting pixels, so it is counted. Measured: off 25 pixels changed (of
- * 4222), max 69, p99 9; on 0, max 11, p99 1. Gates: off at least 10 changed and a max of 40 or more; on
- * at most 2 changed and a max under 40 (one pixel on a crown reads 34 since the crowns are 3D), and a lower p99.
- * The 20 mm sway: off 452 changed, on 136 (0.30).
+ * shimmer is a sparse set of glinting pixels, so it is counted. From Toronto's start, patched: 0 of 3916
+ * changed, max 7. Gates: at most 2 changed and a max under 40. What the patch is for shows where the light
+ * falls on the kerb toward the eye (GUM_GLINT): a 20 mm sway there changes 107 of 732 pixels unpatched
+ * (max 163) and 8 patched (max 24). Until 2026-12-25 the start showed it too, on the ridge of gum that stood
+ * across the street 14 m ahead (gumRidge.ts laid it low).
  */
-const GUM_SHIMMER = { offCount: 10, offMax: 40, onCount: 2, onMax: 40, swayShare: 0.5 };
-/** Eroded far gum pixels needed (measured 4222). */
+const GUM_SHIMMER = { onCount: 2, onMax: 40, swayOff: 30, swayShare: 0.5 };
+/** Eroded far gum pixels needed from the start (measured 3916). */
 const GUM_FAR_MIN_PX = 1500;
+/** Where the unpatched kerb glitters: 18 m from Toronto's north kerb, looking at it; the kerb's box, and the pixels needed (measured 732). */
+const GUM_GLINT = { pose: { x: 12, z: 23, heading: -Math.PI / 2 }, box: [2, 22, 2.5, 5.2], minPx: 300 };
 /** Near: gum pixels needed, the folds' median change (the plan's 6; measured 15) and the fine detail kept (measured 0.96). */
 const GUM_NEAR = { minPx: 20000, foldMedian: 6, detailKept: 0.85 };
 const GUM_FAR_HEAD = { ...CAB_HEAD, pitch: -0.12 };
@@ -4979,8 +4991,9 @@ const GUM_NEAR_HEAD = { ...CAB_HEAD, pitch: -0.3 };
  * G2.4. Which surface shimmers, and the patch's effect on it: at the far pose (Toronto's start, facing
  * east: the north kerb 17-30 m off, the east kerb 53 m) two frames with the head moved 2 mm sideways,
  * orientation, sim, lights and the render clock held, patch off and on, inside the gum bed's eroded
- * visible mask (the pixels its hiding changes), and the same over the contact ridges' mask; then at 2 m
- * from the north kerb, the patch on and off (the folds) and the fine detail kept.
+ * visible mask (the pixels its hiding changes), and the same over the contact ridges' mask; a 20 mm sway
+ * where the kerb glitters; then at 2 m from the north kerb, the patch on and off (the folds) and the fine
+ * detail kept.
  */
 async function gumChecks(page, label) {
   await freshCity(page, 'world_1');
@@ -5037,12 +5050,6 @@ async function gumChecks(page, label) {
   const rOff = maskChange(off.a, off.b, ridgeMask);
   const rOn = maskChange(on.a, on.b, ridgeMask);
   const look = maskChange(off.a, on.a, farMask);
-  await patch(false);
-  const off20 = await shiftPair(GUM_FAR_HEAD, 'far-off-20', GUM_SWAY_M);
-  await patch(true);
-  const on20 = await shiftPair(GUM_FAR_HEAD, 'far-on-20', GUM_SWAY_M);
-  const s20Off = maskChange(off20.a, off20.b, farMask);
-  const s20On = maskChange(on20.a, on20.b, farMask);
   const fmt = (m) => `n ${m.n}, median ${m.median}, p90 ${m.p90}, p99 ${m.p99}, changed ${m.count} (${(m.changed * 100).toFixed(2)}%), max ${m.max}`;
   const moved = [off.moved, on.moved];
   const drift = Math.hypot(n1.x - n0.x, n1.y - n0.y);
@@ -5057,19 +5064,33 @@ async function gumChecks(page, label) {
     `${farMask.length} eroded gum pixels; patch off vs on, one pose: ${fmt(look)}`,
   );
   check(
-    `${label}: unpatched, the far gum shimmers under a ${GUM_SHIFT_M * 1000} mm head shift; patched it holds still`,
-    sOff.count >= GUM_SHIMMER.offCount && sOff.max >= GUM_SHIMMER.offMax && sOn.count <= GUM_SHIMMER.onCount && sOn.max < GUM_SHIMMER.onMax && sOn.p99 < sOff.p99,
+    `${label}: patched, the far gum holds still under a ${GUM_SHIFT_M * 1000} mm head shift`,
+    sOn.count <= GUM_SHIMMER.onCount && sOn.max < GUM_SHIMMER.onMax && sOn.p99 <= sOff.p99,
     `off: ${fmt(sOff)}; on: ${fmt(sOn)}`,
-  );
-  check(
-    `${label}: under a ${GUM_SWAY_M * 1000} mm sway the patched far gum changes on under ${GUM_SHIMMER.swayShare * 100}% as many pixels as the unpatched`,
-    s20Off.count > 0 && s20On.count <= s20Off.count * GUM_SHIMMER.swayShare,
-    `off: ${fmt(s20Off)}; on: ${fmt(s20On)}`,
   );
   // The contact ridges are enamel: the gum patch leaves them as they were (their own shimmer is printed for the record).
   check(`${label}: the contact ridges (enamel) are in view and untouched by the gum patch`, ridgeMask.length >= 500 && rOn.count === rOff.count && rOn.max === rOff.max, `${ridgeMask.length} eroded ridge pixels; ${GUM_SHIFT_M * 1000} mm shift, patch off: ${fmt(rOff)}; on: ${fmt(rOn)}`);
   console.log(`      G2.4 far shimmer (${GUM_SHIFT_M * 1000} mm): gum off ${fmt(sOff)} | gum on ${fmt(sOn)} | ridges ${fmt(rOff)}`);
-  console.log(`      G2.4 far sway (${GUM_SWAY_M * 1000} mm): gum off ${fmt(s20Off)} | gum on ${fmt(s20On)} | ridges ${fmt(maskChange(off20.a, off20.b, ridgeMask))}`);
+  await unpin(page);
+
+  // ---- Far, where the light falls on the kerb toward the eye: the glitter ----
+  await pinnedAtClock(page, GUM_FAR_HEAD, GUM_GLINT.pose);
+  const glintBase = await shotAfter(page, 'g2-gum-glint');
+  const glintBare = await shotAfter(page, 'g2-gum-glint-hidden', () => window.__MOUTHLIFE_QUEST__.hideLayer('gumSurface', true));
+  await layer('gumSurface', false);
+  await xrFrames(page, 3);
+  const glintMask = diffMask(glintBase, glintBare, GUM_MASK_MIN, GUM_ERODE_PX, await eyeBox(page, corners(...GUM_GLINT.box)));
+  await patch(false);
+  const off20 = await shiftPair(GUM_FAR_HEAD, 'glint-off-20', GUM_SWAY_M);
+  await patch(true);
+  const on20 = await shiftPair(GUM_FAR_HEAD, 'glint-on-20', GUM_SWAY_M);
+  const s20Off = maskChange(off20.a, off20.b, glintMask);
+  const s20On = maskChange(on20.a, on20.b, glintMask);
+  check(
+    `${label}: under a ${GUM_SWAY_M * 1000} mm sway the patched far gum changes on under ${GUM_SHIMMER.swayShare * 100}% as many pixels as the unpatched`,
+    glintMask.length >= GUM_GLINT.minPx && s20Off.count >= GUM_SHIMMER.swayOff && s20On.count <= s20Off.count * GUM_SHIMMER.swayShare,
+    `off: ${fmt(s20Off)}; on: ${fmt(s20On)}`,
+  );
   await unpin(page);
 
   // ---- Near: 2 m from the north kerb's crest (z 4.5), the folds ----
@@ -8620,7 +8641,7 @@ async function cabBodyChecks(page, label) {
   check(`${label}: the livery marks the shelf top (median change over the shelf's box at least ${LIVERY_MIN_MEDIAN}, livery on vs off)`, shelfBox.inView && liveryMedian >= LIVERY_MIN_MEDIAN, `median ${liveryMedian} over ${Math.round(shelfBox.x1 - shelfBox.x0)} x ${Math.round(shelfBox.y1 - shelfBox.y0)} px, in view ${shelfBox.inView}`);
 
   // The bezel: both eyes side by side, at the seat's head pose, the cards left out (they draw over the
-  // shell, and the gauges overlap the goal card from the seat).
+  // shell).
   await setHead(page, CAB_HEAD, 4);
   await q2(page, () => {
     window.__MOUTHLIFE_IWER__.stereoEnabled = true;
@@ -8761,7 +8782,8 @@ const STRUT_SAMPLES = 41;
 /**
  * The least gap (px, 960 x 600 per eye) between a seen strut sample and the base fan's outline. Set from
  * the measured worst case, not ahead of it: 43 px (a lean right, bobbed up, left eye), deterministic under
- * the pinned clock and pose (identical over 6 runs), rounded down to 40. The fan's outline is the hull of
+ * the pinned clock and pose (identical over 6 runs), rounded down to 40; 50 px (the seat, right eye) since
+ * the cards face the eye and the arm starts at the gauges' side. The fan's outline is the hull of
  * its seen points, which is never smaller than the real sector, so the gap it gives is conservative. The
  * widest fan (the Bass upgrade with overdrive) overlaps the struts and is printed, not judged: a
  * documented deviation, on the headset-day list.
@@ -13046,7 +13068,8 @@ async function runDist(browser, url) {
         const d = window.__MOUTHLIFE_IWER__;
         if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 0);
       });
-      await page.waitForTimeout(1800);
+      // Home may stay dark for up to 1.5 s until its sky is there, and takes no press before that.
+      await page.waitForTimeout(2600);
       const homePng = await page.screenshot();
       await page.evaluate(() => {
         const d = window.__MOUTHLIFE_IWER__;

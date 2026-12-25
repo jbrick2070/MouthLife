@@ -53,6 +53,8 @@ const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 
 export const HOME_SPARKLE_LIFT_M = 0.158;
 /** How long the globe takes to bring another city round. */
 const GLOBE_TURN_SEC = 0.9;
+/** A sky that takes longer than this is not waited for: Home opens under the plain one, and it fades in later. */
+const HOME_SKY_WAIT_SEC = 1.5;
 /** The side cards: how far round from straight ahead, and from the head. Nearer than their first place, whose outer half lay beyond the view. */
 const SIDE_CARD = { wM: 0.34, hM: 0.26, turnRad: (44.5 * Math.PI) / 180, distM: 0.88, y: 0.02, clearRad: (2 * Math.PI) / 180 } as const;
 /** The info card: today's 640 px of content, with a strip for `‹` and `›` at each side. */
@@ -208,6 +210,8 @@ export class HomeWorld {
   /** The Earth and the city pins: the part that turns. */
   private readonly globeSpin = new THREE.Group();
   private sky: PlaceSky | null = null;
+  /** How much longer Home stays dark for a sky that is still loading, seconds. */
+  private skyWaitSec = 0;
   private hands: PlaceHands | null = null;
   private air: THREE.Mesh | null = null;
   private airRadius = 0;
@@ -252,6 +256,11 @@ export class HomeWorld {
     this.infoPainted = false;
     this.paintCards();
     return true;
+  }
+
+  /** True while Home is to be kept dark (main.ts, the veil): its sky is on its way, and has not been for long. */
+  get awaitsSky(): boolean {
+    return this.skyWaitSec > 0;
   }
 
   /** Prevents a button, trigger, pinch, or stick held while a card or system menu closes from acting on the next frame. */
@@ -484,6 +493,7 @@ export class HomeWorld {
 
     // 1. The sky (hidden in passthrough).
     this.sky = createPlaceSky('home');
+    this.skyWaitSec = this.sky.settled || this.deps.isPassthrough() ? 0 : HOME_SKY_WAIT_SEC;
 
     // 2. The Earth, and the air just outside its edge.
     const earth = homeEarth();
@@ -617,7 +627,8 @@ export class HomeWorld {
       card?.mesh.rotation.set(0, -side * turn, 0);
     }
     if (this.infoCard) {
-      this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.16, -distM + 0.14);
+      // As high as the globe allows: its lower edge would hide the card's upper one.
+      this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.148, -distM + 0.14);
       this.infoCard.mesh.rotation.set(-0.22, 0, 0);
     }
   }
@@ -666,6 +677,14 @@ export class HomeWorld {
       this.prize?.step(this.clockSec);
       this.sparkleGroup.position.y = TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M + Math.sin(this.clockSec * 1.6) * 0.012;
       setHomeEarthClock(this.clockSec);
+    }
+    if (this.awaitsSky) {
+      const here = this.sky?.settled ?? true;
+      // One that came while all was dark is there at once, without its fade.
+      if (here) this.sky?.finish();
+      this.skyWaitSec = here ? 0 : Math.max(0, this.skyWaitSec - Math.max(0, ctx.dt));
+      // Nothing can be seen yet, so nothing can be pressed.
+      this.guardInput();
     }
     this.sky?.update(this.clockSec, reduced);
 
@@ -1021,14 +1040,15 @@ export class HomeWorld {
               : `${bestGrade} • ${scoreText} • ${entry?.timeText ?? '–'} • ${finishText}`;
           g.fillStyle = '#f8fafc';
           g.font = `800 44px ${PANEL_FONT}`;
-          g.fillText(vrT(pin.cityName), W * 0.5, 68, W - 64);
+          g.fillText(vrT(pin.cityName), W * 0.5, 46, W - 64);
 
+          // The buttons come before the record: the card's foot lies below the first look.
           g.fillStyle = '#cbd5e1';
-          g.font = `600 28px ${PANEL_FONT}`;
-          g.fillText(sub, W * 0.5, 130, W - 64);
+          g.font = `600 32px ${PANEL_FONT}`;
+          g.fillText(sub, W * 0.5, 240, W - 64);
 
-          const y0 = 186;
-          const y1 = 282;
+          const y0 = 80;
+          const y1 = 176;
           if (offerRush) {
             const hot = this.hoveredBtn === 'travel';
             roundRect(g, 36, y0, 276, y1 - y0, 22);
@@ -1136,6 +1156,7 @@ export class HomeWorld {
     // Out before the traverse below, which would release the kept sky's instance buffers.
     this.sky?.dispose();
     this.sky = null;
+    this.skyWaitSec = 0;
     this.hands?.dispose();
     this.hands = null;
     this.anchorGroup.traverse((node) => {

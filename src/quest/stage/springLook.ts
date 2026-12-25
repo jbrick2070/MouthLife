@@ -13,6 +13,7 @@ import { pickSpringTint } from '../../engine/render/landmarkContrast';
 import type { WorldCartridge } from '../../engine/types';
 import { CAB_NEAR_FADE_M } from './closeUp';
 import { fetchImage, fetchMlp, loadVrEntityModels, makeEntityMaterial, makeInst, NEAR_SINK, nearLeft, nearWidth, type EntityModelFrame, type VrEntityAssetPair } from './germLook';
+import { contactShadowMaterial, SHADOW } from './streetProps';
 
 export const SPRING_CAP = 8;
 /** The basin's outer radius and the rim's height over its own middle, as modelled (world units). */
@@ -26,6 +27,11 @@ export const SPRING_SINK = 0.13;
 export const SPRING_RECHARGE_SEC = 3;
 /** On a slope the basin stands up until at most this much of its uphill side is in the ground. */
 const UPHILL_SUNK = 0.12;
+/** The foot goes this much further down than it was modelled: the cracks of the drawn street lie lower than the game's ground. */
+const FOOT_DEEPER = 0.3;
+/** The soft shade round a fountain's foot (0.72 units wide), without which it seems to hang over a slope: radius, how dark. */
+const FOOT_SHADE: readonly (readonly [number, number])[] = [[0.6, 1], [1, 0.72], [1.4, 0.3], [1.8, 0]];
+const FOOT_SHADE_SIDES = 20;
 /** The colour a used spring's water is multiplied by. */
 const USED_WATER = new THREE.Color(0x8a93a3);
 
@@ -85,11 +91,43 @@ export function springFill(cooldownLeft: number, reducedMotion: boolean): number
   return Math.max(1 - drained, back);
 }
 
-/** One city's springs: two instanced meshes on the entity models' program. */
+/** The shade round every fountain's foot as one mesh, lying on the street as it is drawn. */
+function footShade(springs: readonly { readonly x: number; readonly z: number }[], street: (x: number, z: number) => number): THREE.BufferGeometry {
+  const at: number[] = [];
+  const shade: number[] = [];
+  const index: number[] = [];
+  for (const { x, z } of springs) {
+    const first = shade.length;
+    for (const [r, dark] of FOOT_SHADE) {
+      for (let k = 0; k < FOOT_SHADE_SIDES; k++) {
+        const a = (k / FOOT_SHADE_SIDES) * Math.PI * 2;
+        const px = x + Math.cos(a) * r;
+        const pz = z + Math.sin(a) * r;
+        at.push(px, street(px, pz) + SHADOW.lift, pz);
+        shade.push(dark);
+      }
+    }
+    for (let ring = 0; ring < FOOT_SHADE.length - 1; ring++) {
+      for (let k = 0; k < FOOT_SHADE_SIDES; k++) {
+        const a = first + ring * FOOT_SHADE_SIDES + k;
+        const b = first + ring * FOOT_SHADE_SIDES + ((k + 1) % FOOT_SHADE_SIDES);
+        index.push(a, b, b + FOOT_SHADE_SIDES, a, b + FOOT_SHADE_SIDES, a + FOOT_SHADE_SIDES);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3));
+  g.setAttribute('aShade', new THREE.Float32BufferAttribute(shade, 1));
+  g.setIndex(index);
+  return g;
+}
+
+/** One city's springs: two instanced meshes on the entity models' program, and the shade round their feet. */
 export class QuestSprings {
   readonly group = new THREE.Group();
   readonly basin: THREE.InstancedMesh;
   readonly water: THREE.InstancedMesh;
+  readonly shade: THREE.InstancedMesh;
   /** Test only: hides both, as hiding the ring batch does. */
   hidden = false;
 
@@ -105,6 +143,7 @@ export class QuestSprings {
     set: VrSpringSet,
     private readonly cartridge: WorldCartridge,
     sunHex: number,
+    street: (x: number, z: number) => number = (x, z) => sampleTerrainHeight(cartridge, x, z),
   ) {
     this.group.name = 'quest-springs';
     this.group.visible = false;
@@ -121,7 +160,16 @@ export class QuestSprings {
       return mesh;
     };
     this.basin = make('quest-spring-basin', set.basin, 0.35);
+    const at = this.basin.geometry.getAttribute('position');
+    for (let i = 0; i < at.count; i++) if (at.getY(i) < -0.5) at.setY(i, at.getY(i) - FOOT_DEEPER);
     this.water = make('quest-spring-water', set.water, 0.7);
+    this.shade = new THREE.InstancedMesh(footShade(springs, street), contactShadowMaterial(), 1);
+    this.shade.name = 'quest-spring-shade';
+    this.shade.setMatrixAt(0, this.matrix.identity());
+    this.shade.frustumCulled = false;
+    // After the opaque street, before the halos, as the props' own shadows.
+    this.shade.renderOrder = -0.2;
+    this.group.add(this.shade);
   }
 
   get isActive(): boolean {
@@ -159,6 +207,7 @@ export class QuestSprings {
     }
     this.basin.count = count;
     this.water.count = count;
+    this.shade.visible = count > 0;
     if (count === 0) return;
     this.basin.instanceMatrix.needsUpdate = true;
     this.water.instanceMatrix.needsUpdate = true;
@@ -169,7 +218,7 @@ export class QuestSprings {
   dispose(entities: object): void {
     (entities as { springInst: THREE.InstancedMesh }).springInst.visible = true;
     this.group.removeFromParent();
-    for (const mesh of [this.basin, this.water]) {
+    for (const mesh of [this.basin, this.water, this.shade]) {
       mesh.dispose();
       mesh.geometry.dispose();
       (mesh.material as THREE.Material).dispose();

@@ -17,7 +17,6 @@ import orbitAuroraPictureUrl from '../assets/ride/orbit_aurora.webp?url';
 import grandKitUrl from '../assets/ride/grand.mlk?url';
 import grandPictureUrl from '../assets/ride/grand.webp?url';
 import crystalFacesUrl from '../assets/ride/crystal_faces.webp?url';
-import arrivalTorontoUrl from '../assets/ride/arrival_toronto.webp?url';
 import arrivalNewOrleansUrl from '../assets/ride/arrival_new_orleans.webp?url';
 import arrivalTokyoUrl from '../assets/ride/arrival_tokyo.webp?url';
 import arrivalAccraUrl from '../assets/ride/arrival_accra.webp?url';
@@ -37,7 +36,6 @@ export const RIDE_KIT_URLS: Readonly<Record<string, { kit: string; picture: stri
 
 /** What a flight arrives at: this city lit up across the water, its foot the waterline (scripts/quest/paintArrivals.mjs). */
 export const ARRIVAL_URLS: Readonly<Record<string, string>> = {
-  toronto: arrivalTorontoUrl,
   new_orleans: arrivalNewOrleansUrl,
   tokyo: arrivalTokyoUrl,
   accra: arrivalAccraUrl,

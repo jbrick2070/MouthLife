@@ -28,3 +28,7 @@ pixel: no outside picture or model.
 
 `teeth/`, `stage/` and `tools/` hold the web edition's own files, byte for byte (`docs/graphics-refresh.md`; a test
 compares them). Their Meshy tasks are listed in `docs/vr-assets.md` (`tooth_*`, `toothbrush`, `floss_pick`; the same Pro plan).
+
+`samples/` (the opening's hardness line-up) holds byte copies of the VR edition's `vr_sample_{gold,iron,quartz}.{mlp,webp}`;
+their Meshy tasks and checksums are in `docs/vr-assets.md`. `globe/home_earth*.webp` (Home's painted Earth) and `intro/dying_star.webp` are the web edition's, the star cut from the
+prologue's own painted sky (code-painted, no paid generation). The crystal, the diamond and the gem's pictures are code.

@@ -179,7 +179,8 @@ describe('G4.3 CabLamps binnacle needle & larger goal text (fitDashText)', () =>
   it('larger goal text: Toronto goal fits at 68 px on 2 balanced lines (>= +25% over 48 px) with no clipping on longest Latin/CJK', () => {
     const measure = (text: string, px: number) =>
       [...text].reduce((w, ch) => w + (/[　-鿿＀-￯]/.test(ch) ? 1 : 0.55) * px, 0);
-    expect(DASH.distance).toBe(0.75);
+    // As large to the eye as on the 0.5 m card at 0.75 m, where these sizes were set.
+    expect(DASH.width / DASH.distance).toBeGreaterThanOrEqual(0.999 * (0.5 / 0.75));
     expect(DASH_TEXT_PX.startPx).toBe(68);
     expect(DASH_TEXT_PX.minPx).toBe(46);
 

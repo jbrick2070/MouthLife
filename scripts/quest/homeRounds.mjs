@@ -48,13 +48,6 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         await xrFrames(page, 4);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('squeeze', 1));
         grabbedRight = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.prologueState?.crystalHeldBy === 'right', null, `${label}: crystal grabbed by right hand`, 4000);
-        // A held crystal slides out to the fingertips; the other hand takes it where it has come to rest.
-        await until(async () => {
-          const read = () => q2(page, () => JSON.stringify(window.__MOUTHLIFE_QUEST__.prologueState.crystal));
-          const was = await read();
-          await xrFrames(page, 6);
-          return was === (await read());
-        }, 4000);
         const cryPt2 = await q2(page, () => window.__MOUTHLIFE_QUEST__.prologueState.crystal);
         if (cryPt2) {
           await q2(page, (pt) => {
@@ -110,7 +103,8 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
       await press(page, 'right', 'a-button'); // Finish -> Home
       const finishedToHome = await waitFor(
         page,
-        () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === false && window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__?.prologueState?.hasSeenIntro === true,
+        // Until its sky is there Home stays dark, and a press does nothing.
+        () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === false && window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__.homeState.awaitsSky === false && window.__MOUTHLIFE_QUEST__?.prologueState?.hasSeenIntro === true,
         null,
         `${label}: finishing prologue opens Home and persists hasSeenCosmicIntro`,
         6000,
@@ -189,7 +183,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
       const propsLoaded = await waitFor(
         page,
         // The marker models too: their pictures are part of the budget and of the memory baseline below.
-        () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true && window.__MOUTHLIFE_QUEST__.homeState.hasMarkerModels === true,
+        () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true && window.__MOUTHLIFE_QUEST__.homeState.hasMarkerModels === true && window.__MOUTHLIFE_QUEST__.homeState.awaitsSky === false,
         null,
         `${label}: Home Meshy room props and marker models loaded`,
         12000,
@@ -251,8 +245,12 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
           const d = window.__MOUTHLIFE_IWER__;
           d.primaryInputMode = 'controller';
           d.controllers.left.updateAxes('thumbstick', 0, 0);
-          d.controllers.left.updateButtonValue('thumbstick', 1);
         });
+        // A city's clock starts once it has warmed up, a few frames after arriving and never the same number. A stick
+        // that is already down then is ignored until it is let go (QuestInput.releaseAll), so the hold starts after that.
+        await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.sim?.paused === false, null, `${label}: the city's clock runs`);
+        await xrFrames(page, 3);
+        await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 1));
         const paused = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.finale?.card === 'pause', null, `${label}: Pause opened`, 6000);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.left.updateButtonValue('thumbstick', 0));
         if (!paused) return { ok: false, reason: 'pause not opened' };
@@ -279,7 +277,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1));
         await xrFrames(page, 4);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0));
-        const ok = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Pause -> Home`, 6000);
+        const ok = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__.homeState.awaitsSky === false, null, `${label}: Pause -> Home`, 6000);
         return ok ? { ok: true } : { ok: false, reason: 'home not active after A', idx, sel, buttons: info.buttons };
       };
 

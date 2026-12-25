@@ -147,18 +147,19 @@ final class ModelFileTests: XCTestCase {
         XCTAssertEqual(picture.height, 2048)
         XCTAssertEqual(picture.rgba.count, 2048 * 2048 * 4)
         // The alpha is the window light, and the shader reads it as alpha * 2 - 1: a wall is one half
-        // (128), a window is above it. Mostly walls, some windows, nothing below one half.
-        var windows = 0, walls = 0, brighterThanAlpha = 0, lowest: UInt8 = 255
+        // (128), a window is above it. Mostly walls, some windows; the little below one half is the shade on the
+        // teeth of the VR flight's portal, which `max(0, …)` leaves out here.
+        var windows = 0, walls = 0, brighterThanAlpha = 0, below = 0
         var i = 0
         while i < picture.rgba.count {
             let a = picture.rgba[i + 3]
-            lowest = min(lowest, a)
+            if a < 128 { below += 1 }
             if a > 191 { windows += 1 } else if a <= 130 { walls += 1 }
             // A colour brighter than its alpha cannot come out of a decoder that multiplied by alpha.
             if max(picture.rgba[i], picture.rgba[i + 1], picture.rgba[i + 2]) > a { brighterThanAlpha += 1 }
             i += 4
         }
-        XCTAssertEqual(lowest, 128)
+        XCTAssertLessThan(below, 2048 * 2048 / 100)
         XCTAssertGreaterThan(windows, 1000)
         XCTAssertGreaterThan(walls, windows)
         XCTAssertGreaterThan(brighterThanAlpha, walls / 4, "the colours look multiplied by the alpha")

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SEAL_FLIGHT, SEAL_FLIGHT_SEC, SealFlight } from '../src/quest/cockpit/sealFlight';
-import { DASH, DashPanel } from '../src/quest/panel/DashPanel';
+import { BINNACLE } from '../src/quest/cockpit/cabParts';
+import { DASH, DashPanel, GAUGES } from '../src/quest/panel/DashPanel';
 
 // E4: a sealed zone lands in the cab. Twelve gold stars rise from the street on both sides of the road, come in
 // below the eye line and slide over the goal card into the zone's segment of the bar, which waits for the last
@@ -132,8 +133,8 @@ describe('a sealed zone lands in the cab', () => {
         let widest = 0;
         seen.forEach((s, i) => {
           expect(elevation(s), `star ${k}`).toBeLessThan(-8);
-          // The card's own top edge is about 0.7 m from the eye.
-          expect(distance(s), `star ${k}`).toBeGreaterThan(0.65);
+          // The card is 0.83 m from the eye, and the stars slide 3 cm before it.
+          expect(distance(s), `star ${k}`).toBeGreaterThan(0.79);
           // In front of the card wherever the card is behind it (its edge about 18.4 degrees out).
           if (Math.abs(azimuth(s)) < 20) {
             p.set(s.x, s.y, s.z).sub(dash.panel.position);
@@ -146,6 +147,25 @@ describe('a sealed zone lands in the cab', () => {
         });
       }
     }
+  });
+
+  it.each([0, 1, 2])('none is hidden by the gauges on its way to zone %i: they rise under the gauges\' frame and pass in front of it', (zone) => {
+    const { frames } = fly(zone);
+    dash.gauges.updateMatrix();
+    const inverse = dash.gauges.matrix.clone().invert();
+    const eye = new THREE.Vector3().applyMatrix4(inverse);
+    let over = 0;
+    for (const s of frames.flat()) {
+      if (!s) continue;
+      // Where the sight line to the star meets the plane of the gauges, and whether that is on their frame.
+      const p = new THREE.Vector3(s.x, s.y, s.z).applyMatrix4(inverse);
+      const at = eye.clone().lerp(p, eye.z / (eye.z - p.z));
+      if (Math.abs(at.x) > GAUGES.width / 2 + BINNACLE.margin || Math.abs(at.y) > GAUGES.height / 2 + BINNACLE.margin) continue;
+      over++;
+      expect(p.z, 'a star behind the gauges').toBeGreaterThan(BINNACLE.lipProud);
+    }
+    // They do cross it.
+    expect(over).toBeGreaterThan(20);
   });
 
   it('they do not pile up: on the card at any moment, neighbours of one side stay apart', () => {

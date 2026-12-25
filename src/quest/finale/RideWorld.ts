@@ -40,7 +40,7 @@ const CITY_GONE_Z = CITY_END_Z - 40;
 const WATER_GONE_T = RING_FLIGHT.start;
 export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 /** The hug: metres ahead of the pilot, the tooth's size, and where its face sits (shares of its size). */
-const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15 } as const;
+const HUG = { away: 5, up: -1.75, size: 3, front: 0.36, crown: 0.62, face: 1.15, apart: 14 } as const;
 export { TOOTH } from './rideLead';
 export { PEAK } from './rideLayout';
 const RING_COUNT = RING_FLIGHT.count;
@@ -301,7 +301,7 @@ export class RideWorld {
     const color = (hex: number, k = 1) => ({ value: new THREE.Color(hex).multiplyScalar(k) });
     this.shared = {
       uTime: { value: 0 }, uT: { value: 0 }, uWave: { value: 0 }, uEye: { value: new THREE.Vector3() },
-      uFlash: { value: new THREE.Color(0) }, uFlashFrom: { value: new THREE.Vector3(0, 40, -120) },
+      uApart: { value: 0 }, uFlash: { value: new THREE.Color(0) }, uFlashFrom: { value: new THREE.Vector3(0, 40, -120) },
       uSkyLow: color(look.low, 0.62), uSkyMid: color(look.mid, 0.6), uSkyHigh: color(look.high, 0.8),
       uAuroraA: color(look.auroraA, 0.75), uAuroraB: color(look.auroraB, 0.75), uAurora: { value: 0.75 },
       uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uIris: { value: -1 }, uLampStep: { value: LAMP_STEP_M },
@@ -602,6 +602,7 @@ export class RideWorld {
     (u.uEye.value as THREE.Vector3).set(pose.x, pose.y, pose.z);
     this.dome.position.set(pose.x, 0, pose.z);
 
+    this.shared.uApart.value = 0;
     this.lightFromBursts(burstT, calm);
 
     const inCity = pose.z > CITY_GONE_Z;
@@ -801,6 +802,8 @@ export class RideWorld {
       this.sparks.visible = true;
       this.sparks.position.set(x, y - 22, z + 45);
       this.shared.uT.value = SHOW_FROM_SEC + (clock % SHOW_LOOP_SEC);
+      // On both sides of the tooth and not behind it.
+      this.shared.uApart.value = HUG.apart;
       // The sea and sky answer the bursts that are up now, not the ride's stopped clock.
       this.lightFromBursts(this.shared.uT.value, calm, HUG_FLASH);
     }

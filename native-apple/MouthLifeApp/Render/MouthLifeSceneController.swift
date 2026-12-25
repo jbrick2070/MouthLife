@@ -127,11 +127,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public struct HomeSky: Equatable, Sendable {
         public var top: Double?
         public var panelTop: Double?
+        /// The left edge of Home's panel where it stands beside the mouth (a phone held sideways; nil: none).
+        public var deckLeft: Double?
     }
     public let homeSky = OSAllocatedUnfairLock(initialState: HomeSky())
     /// The Earth's lift and size as shown, eased (render thread only).
     private var homeEarthShown = (lift: 0.0, scale: BrushCamera.homeEarthScale)
     private var homeEarthSnap = true
+    private var besideLensKey: SIMD2<Double>?
     public var reducedMotion: Bool = false
     private let requestedQualityTier = OSAllocatedUnfairLock(initialState: QualityTier.ultra)
     public var qualityTier: QualityTier {
@@ -542,6 +545,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
 
         cosmicNodes.setCosmicIntroState(visible: mode == .cosmicIntro, beatIndex: cosmicBeatIndex)
+        // Home and the opening stand in a soft night sky; everywhere else keeps the plain dark.
+        let night: CGImage? = mode == .hub || mode == .cosmicIntro ? IntroArt.nightSky : nil
+        scene.background.contents = night ?? RenderBridge.color(hex: 0x04101C) as Any
         if mode == .cosmicIntro {
             cosmicOrbitYaw = 0
             cosmicNodes.rootNode.simdPosition = SIMD3<Float>(
@@ -1906,6 +1912,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 portrait: isPortrait,
                 parallaxX: Double(latestGyroSnapshot.parallaxX),
                 parallaxY: Double(latestGyroSnapshot.parallaxY),
+                dolly: homeDeckBeside == nil ? 1 : BrushCamera.homeBesideDolly,
                 aspect: Double(viewportAspect)
             )
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
@@ -1983,6 +1990,33 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             up: RenderBridge.scnVec3(0, 1, 0),
             localFront: RenderBridge.scnVec3(0, 0, -1)
         )
+        applyHomeLens()
+    }
+
+    /// The left edge of a panel standing beside Home's mouth, while Home is shown sideways.
+    private var homeDeckBeside: Double? {
+        guard appMode == .hub, !BrushCamera.isPortrait(aspect: Double(viewportAspect)) else { return nil }
+        return homeSky.withLock { $0.deckLeft }
+    }
+
+    /// Puts the camera that looks past a panel in place, or the plain one back. It is a camera of its own because
+    /// SceneKit keeps a hand-set lens: the plain camera's field of view and depth range stay in charge elsewhere.
+    private func applyHomeLens() {
+        let aspect = Double(viewportAspect)
+        let shift = BrushCamera.homeBesideShift(deckLeft: homeDeckBeside, aspect: aspect)
+        guard shift != 0 else {
+            if cameraNode.camera !== camera { cameraNode.camera = camera }
+            besideLensKey = nil
+            return
+        }
+        let key = SIMD2<Double>(aspect, shift)
+        guard besideLensKey != key, let lens = camera.copy() as? SCNCamera else { return }
+        besideLensKey = key
+        lens.projectionTransform = SCNMatrix4(BrushCamera.offCentreProjection(
+            verticalFovDeg: BrushCamera.fovDeg(aspect: aspect), aspect: aspect,
+            near: camera.zNear, far: camera.zFar, shiftX: shift
+        ))
+        cameraNode.camera = lens
     }
 
     private func updateCameraRig(dt: Float) {
@@ -2006,6 +2040,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 up: RenderBridge.scnVec3(0, 1, 0),
                 localFront: RenderBridge.scnVec3(0, 0, -1)
             )
+            applyHomeLens()
         }
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits

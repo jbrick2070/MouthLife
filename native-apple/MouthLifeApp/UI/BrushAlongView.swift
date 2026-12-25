@@ -486,7 +486,7 @@ public struct BrushAlongView: View {
                 Button {
                     onCycleStation()
                 } label: {
-                    let stationIcon = stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right"
+                    let stationIcon = stationLabel == "Sanctuary" ? "moon.fill" : "dot.radiowaves.left.and.right"
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 5) {
                             Image(systemName: stationIcon)
@@ -517,7 +517,7 @@ public struct BrushAlongView: View {
                 .accessibilityShowsLargeContentViewer {
                     Label(
                         L10n.t(stationLabel),
-                        systemImage: stationLabel == "Sanctuary" ? "moon.stars.fill" : "dot.radiowaves.left.and.right"
+                        systemImage: stationLabel == "Sanctuary" ? "moon.fill" : "dot.radiowaves.left.and.right"
                     )
                 }
 

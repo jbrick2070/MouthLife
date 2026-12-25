@@ -14,6 +14,7 @@ import vrSampleQuartzTexUrl from '../assets/vr/vr_sample_quartz.webp?url';
 import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
 import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
+import { canvasTextMeasure } from '../panel/uiKit';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import { WHITE_MAP } from '../stage/streetProps';
@@ -22,9 +23,10 @@ import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
 import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCrystal } from './enamelCrystal';
-import { OpeningShot } from './openingShot';
+import { OpeningShot, type OpeningLook } from './openingShot';
 import { createPlaceHands, type PlaceHands } from './placeHands';
 import { createPlaceSky, type PlaceSky } from './placeSky';
+import { layoutStoryCard, STORY_CARD, type StoryText } from './storyCard';
 import {
   PROLOGUE_SAMPLES,
   PrologueCrystalGrab,
@@ -187,6 +189,8 @@ const HELD_ON_PALM_M = 0.12;
 /** It is taken as it floats; after this moment it slides there, in this time (Reduce Motion: it is put there). */
 const HELD_SETTLE_AFTER_SEC = 0.1;
 const HELD_SETTLE_SEC = 0.4;
+/** From this strength on the story card can be read, and pressed. */
+const CARD_READABLE = 0.5;
 /** The two samples drawn here; the other three are models that load. */
 const ENAMEL_SAMPLE = 2;
 const DIAMOND_SAMPLE = 4;
@@ -230,33 +234,12 @@ function enamelSampleGeometry(): THREE.BufferGeometry {
 /** Shown in the other samples' places until their models arrive. */
 const FALLBACK_SAMPLE_HEX: readonly number[] = [0xfbbf24, 0x94a3b8, 0xf8fafc, 0xe879f9, 0x38bdf8];
 
-function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lineH: number): number {
-  const words = text.split(/\s+/);
-  let line = '';
-  let cy = y;
-  for (let i = 0; i < words.length; i++) {
-    const test = line ? `${line} ${words[i]}` : words[i];
-    if (g.measureText(test).width > maxW && line) {
-      g.fillText(line, x, cy, maxW);
-      line = words[i];
-      cy += lineH;
-    } else {
-      line = test;
-    }
-  }
-  if (line) {
-    g.fillText(line, x, cy, maxW);
-    cy += lineH;
-  }
-  return cy;
-}
-
 const CARD_W_M = 0.62;
 const CARD_H_M = 0.38;
-const CARD_PX_W = 896;
-const CARD_PX_H = 548;
-const NEXT_BTN = { x0: 468, x1: 844, y0: 444, y1: 520 };
-const SKIP_BTN = { x0: 52, x1: 312, y0: 444, y1: 520 };
+const CARD_PX_W = STORY_CARD.w;
+const CARD_PX_H = STORY_CARD.h;
+const NEXT_BTN = { x0: 468, x1: 844, y0: STORY_CARD.buttonsY0, y1: STORY_CARD.buttonsY1 };
+const SKIP_BTN = { x0: 52, x1: 312, y0: STORY_CARD.buttonsY0, y1: STORY_CARD.buttonsY1 };
 
 export class PrologueWorld {
   private active = false;
@@ -340,6 +323,7 @@ export class PrologueWorld {
 
   // Primitive dirty-check cache (zero per-frame string allocs).
   private cardPainted = false;
+  private cardText: readonly StoryText[] = [];
   private lastLang = '';
   private lastBeat = -1;
   private lastSample = -1;
@@ -386,6 +370,11 @@ export class PrologueWorld {
   /** Seconds since the opening's star began to light up. */
   get openingSec(): number {
     return this.shot.sec;
+  }
+
+  /** True while main.ts is to keep the opening dark: with Reduce Motion it is lit from the start, but its sky is still on its way. */
+  get awaitsSky(): boolean {
+    return this.active && this.shot.sec > 0 && !this.shot.started;
   }
 
   get crystalHeldBy(): HandSide | null {
@@ -541,6 +530,11 @@ export class PrologueWorld {
     this.applyBeatLook();
     crystal.position.copy(this.crystalHomeLocal);
     crystal.rotation.set(0.18, IDLE_YAW_RAD, 0);
+    // Its first look at once: it is drawn before its first step while the head's place is not known yet, and on the
+    // frame that opens it from Home.
+    const passthrough = this.deps.isPassthrough();
+    this.roomGroup.visible = !passthrough;
+    this.showOpening(this.shot.step(0, passthrough || this.sky.settled, this.deps.isReducedMotion() || passthrough));
     this.crystal.setHead(this.tmpVec.copy(this.crystalHomeLocal).negate());
     this.crystal.update(0, 0, this.deps.isReducedMotion());
     this.paintCard();
@@ -551,6 +545,14 @@ export class PrologueWorld {
       this.attachSampleProps(set);
     });
     return true;
+  }
+
+  /** How far the opening's light has come, on everything it falls on. */
+  private showOpening(look: Readonly<OpeningLook>): void {
+    this.sky?.setFront(look.front);
+    if (this.cardMesh) this.cardMesh.material.opacity = look.card;
+    this.crystalMesh?.scale.setScalar(this.crystalSize * look.crystalSize);
+    this.crystal?.setOpening(look.crystalLight, look.crystalSize);
   }
 
   private attachSampleProps(set: SamplePropSet): void {
@@ -619,16 +621,18 @@ export class PrologueWorld {
     }
 
     const reduced = this.deps.isReducedMotion();
-    this.roomGroup.visible = !this.deps.isPassthrough();
+    const passthrough = this.deps.isPassthrough();
+    this.roomGroup.visible = !passthrough;
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
     }
     this.sky?.update(this.clockSec, reduced);
     // One that loaded while all was dark is there at once: the shot is its fade.
     if (!this.shot.started && this.sky?.settled) this.sky.finish();
-    const opening = this.shot.step(ctx.dt, this.sky?.settled ?? true, reduced || this.deps.isPassthrough());
-    this.sky?.setFront(opening.front);
-    if (this.cardMesh) this.cardMesh.material.opacity = opening.card;
+    const opening = this.shot.step(ctx.dt, passthrough || (this.sky?.settled ?? true), reduced || passthrough);
+    const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
+    this.crystalSize = reduced ? size : this.crystalSize + (size - this.crystalSize) * Math.min(1, ctx.dt * 6);
+    this.showOpening(opening);
 
     // Grab, turn, and pass the enamel crystal between hands.
     if (this.crystalMesh) {
@@ -645,7 +649,8 @@ export class PrologueWorld {
         if (hand) {
           this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert();
           this.tmpVec2.set(hand.pos.x, hand.pos.y, hand.pos.z).applyMatrix4(this.invAnchorMat);
-          const turns = Boolean(hand.axes) && !reduced;
+          // With Reduce Motion too: it is the player's own hand that turns it.
+          const turns = Boolean(hand.axes);
           this.tmpQuat.identity();
           if (hand.axes && turns) {
             const { right, up, forward } = hand.axes;
@@ -677,7 +682,8 @@ export class PrologueWorld {
             this.takenTurns = turns;
             this.takenTracked = tracked;
           }
-          this.heldSec += Math.min(0.05, Math.max(0, ctx.dt));
+          // While the other hand is at it, it does not slide on: a hand that reaches for it closes on it.
+          if (!this.grab.otherNear) this.heldSec += Math.min(0.05, Math.max(0, ctx.dt));
           const settled = THREE.MathUtils.smoothstep(this.heldSec, HELD_SETTLE_AFTER_SEC, HELD_SETTLE_AFTER_SEC + (reduced ? 1e-3 : HELD_SETTLE_SEC));
           this.heldOffset.lerpVectors(this.takenOffset, this.restOffset, settled);
           this.crystalMesh.position.copy(this.heldOffset).applyQuaternion(this.tmpQuat).add(this.tmpVec2);
@@ -697,10 +703,6 @@ export class PrologueWorld {
           this.crystalMesh.rotation.set(0.18, IDLE_YAW_RAD, 0);
         }
       }
-      const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
-      this.crystalSize = reduced ? size : this.crystalSize + (size - this.crystalSize) * Math.min(1, ctx.dt * 6);
-      this.crystalMesh.scale.setScalar(this.crystalSize * opening.crystalSize);
-      this.crystal?.setOpening(opening.crystalLight, opening.crystalSize);
       // Where the head is, seen from the crystal (the anchor itself when there is no head pose).
       if (ctx.viewer) this.toViewer.set(ctx.viewer.x, ctx.viewer.y, ctx.viewer.z).applyMatrix4(this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert());
       else this.toViewer.set(0, 0, 0);
@@ -866,7 +868,8 @@ export class PrologueWorld {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
   }): PrologueButtonId | null {
-    if (!this.cardMesh) return null;
+    // A card that has not come up yet cannot be pressed: the first press in the dark must not end the opening.
+    if (!this.cardMesh || this.awaitsSky || this.cardMesh.material.opacity < CARD_READABLE) return null;
     this.invCardMat.copy(this.cardMesh.matrixWorld).invert();
     this.tmpOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invCardMat);
     this.tmpDir.set(ray.direction.x, ray.direction.y, ray.direction.z);
@@ -926,13 +929,16 @@ export class PrologueWorld {
     ) {
       return;
     }
+    // Pointing at a button repaints the card, but moves no text.
+    if (!this.cardPainted || lang !== this.lastLang || this.beatIdx !== this.lastBeat || this.selectedSampleIdx !== this.lastSample) {
+      this.cardText = layoutStoryCard(this.beatIdx, this.selectedSampleIdx, canvasTextMeasure(this.cardCtx));
+    }
     this.cardPainted = true;
     this.lastLang = lang;
     this.lastBeat = this.beatIdx;
     this.lastSample = this.selectedSampleIdx;
     this.lastHoverBtn = this.hoveredBtn;
 
-    const beat = this.beats[this.beatIdx];
     const g = this.cardCtx;
     g.clearRect(0, 0, CARD_PX_W, CARD_PX_H);
     roundRect(g, 8, 8, CARD_PX_W - 16, CARD_PX_H - 16, 30);
@@ -948,23 +954,10 @@ export class PrologueWorld {
     g.font = `700 22px ${PANEL_FONT}`;
     g.fillText(`${this.beatIdx + 1} / ${this.beats.length}`, CARD_PX_W * 0.5, 52, CARD_PX_W - 96);
 
-    g.fillStyle = '#f8fafc';
-    g.font = `800 38px ${PANEL_FONT}`;
-    g.fillText(vrT(beat.title), CARD_PX_W * 0.5, 110, CARD_PX_W - 88);
-
-    g.fillStyle = '#cbd5e1';
-    g.font = `600 28px ${PANEL_FONT}`;
-    const bodyBottom = wrapText(g, vrT(beat.body), CARD_PX_W * 0.5, 184, CARD_PX_W - 112, 38);
-
-    if (this.beatIdx === 1) {
-      const sample = PROLOGUE_SAMPLES[this.selectedSampleIdx] ?? PROLOGUE_SAMPLES[2];
-      const label = `${vrT(sample.name)} (${sample.hardness} • ${sample.formula})`;
-      g.fillStyle = '#facc15';
-      g.font = `800 26px ${PANEL_FONT}`;
-      g.fillText(label, CARD_PX_W * 0.5, Math.max(296, bodyBottom + 24), CARD_PX_W - 104);
-      g.fillStyle = '#e2e8f0';
-      g.font = `600 24px ${PANEL_FONT}`;
-      wrapText(g, vrT(sample.note), CARD_PX_W * 0.5, Math.max(338, bodyBottom + 66), CARD_PX_W - 112, 32);
+    for (const t of this.cardText) {
+      g.fillStyle = t.color;
+      g.font = `${t.weight} ${t.px}px ${PANEL_FONT}`;
+      t.lines.forEach((line, i) => g.fillText(line, CARD_PX_W * 0.5, t.y + i * t.lead));
     }
 
     // Skip button (always visible)
@@ -977,7 +970,7 @@ export class PrologueWorld {
     g.stroke();
     g.fillStyle = '#e2e8f0';
     g.font = `700 32px ${PANEL_FONT}`;
-    g.fillText(vrT('Skip'), (SKIP_BTN.x0 + SKIP_BTN.x1) * 0.5, (SKIP_BTN.y0 + SKIP_BTN.y1) * 0.5, 220);
+    g.fillText(vrT('Skip'), (SKIP_BTN.x0 + SKIP_BTN.x1) * 0.5, (SKIP_BTN.y0 + SKIP_BTN.y1) * 0.5, 232);
 
     // Next / Finish button (always visible)
     const nextHot = this.hoveredBtn === 'next';

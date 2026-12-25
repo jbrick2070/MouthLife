@@ -5,20 +5,21 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { LEAN_FADE_START_M, leanFade, vignetteInnerDeg, vignetteTarget, VIGNETTE_MEDIUM_DEG, VIGNETTE_TIGHT_DEG } from '../src/quest/cockpit/comfort';
 import { CAB_SPEED_MPS } from '../src/quest/input/mapping';
-import { DASH, DASH_TEXT_PX } from '../src/quest/panel/DashPanel';
+import { DASH, DASH_TEXT_BOX, DASH_TEXT_PX, GAUGES } from '../src/quest/panel/DashPanel';
 import { fitDashText, gaugeModel } from '../src/quest/panel/panelModel';
 import { vrCartridge } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // Quest slice Q3a (docs/quest-cockpit.md §1, §2): the dash's goal line never drops below the size that
-// keeps Latin caps at 14 mm and CJK glyphs at 18 mm at the dash's 0.75 m, wrapping instead; its gauges
+// the eye sees as Latin caps of 14 mm and CJK glyphs of 18 mm at 0.75 m, wrapping instead; its gauges
 // read the sim; the comfort numbers (vignette by speed, the lean fade) are as agreed. The drawn glyph
 // heights are measured in the browser (scripts/quest/smoke.mjs).
 
 /** A measure like a proportional font: Latin at 0.55 em a character, CJK (and kana) a full em. */
 const measure = (text: string, px: number) => [...text].reduce((w, ch) => w + (/[　-鿿＀-￯]/.test(ch) ? 1 : 0.55) * px, 0);
 const MAX = 980;
-const PX_PER_MM = DASH.px / DASH.width / 1000;
+/** Canvas pixels to a millimetre as it looks at 0.75 m, the distance the rule is made for: the card stands further out, and is as much larger. */
+const PX_PER_MM = (DASH.px / DASH.width / 1000) * (DASH.distance / 0.75);
 
 describe('the dash goal line', () => {
   it('its smallest size keeps caps over 14 mm and CJK over 18 mm (with system fonts\' usual proportions)', () => {
@@ -26,8 +27,12 @@ describe('the dash goal line', () => {
     // A cap height is about 0.7 em in system sans fonts (0.66 at the least); a CJK glyph about 0.88 em (0.85 at the least).
     expect(emMm * 0.66).toBeGreaterThanOrEqual(14);
     expect(emMm * 0.85).toBeGreaterThanOrEqual(18);
-    expect(DASH.distance).toBe(0.75);
-    expect(DASH.belowDeg).toBe(20);
+    expect(DASH.distance).toBe(0.83);
+    expect(DASH.belowDeg).toBe(19.7);
+    // Seen from the seat a pixel is as large as it was on the 0.5 m card at 0.75 m, and as wide as it is high.
+    expect(1 / PX_PER_MM).toBeGreaterThanOrEqual(0.999 * (500 / 1024));
+    expect(DASH.height / DASH.py).toBeCloseTo(DASH.width / DASH.px, 5);
+    expect(GAUGES.height / GAUGES.py).toBeCloseTo(GAUGES.width / GAUGES.px, 5);
   });
 
   const CASES = [
@@ -49,6 +54,14 @@ describe('the dash goal line', () => {
       expect(fit.lines.join('').replace(/\s/g, '')).toBe(text.replace(/\s/g, ''));
     });
   }
+
+  it('three lines at the floor, or two at the largest size, fit in the text\'s box, under the zone bar and inside the card', () => {
+    // Lines stand 1.2 times their size apart (drawGoalLines); the bar ends 74 px down.
+    expect(3 * DASH_TEXT_PX.minPx * 1.2).toBeLessThanOrEqual(DASH_TEXT_BOX.h);
+    expect(2 * DASH_TEXT_PX.startPx * 1.2).toBeLessThanOrEqual(DASH_TEXT_BOX.h);
+    expect(DASH_TEXT_BOX.y).toBeGreaterThan(80);
+    expect(DASH_TEXT_BOX.y + DASH_TEXT_BOX.h).toBeLessThanOrEqual(DASH.py - 8);
+  });
 
   it('text past three lines at the floor is flagged, never cut or shrunk further', () => {
     const text = 'Seal the last district before the acid clock runs out — floss every alley and scrub every glowing ring on the way there and back!';

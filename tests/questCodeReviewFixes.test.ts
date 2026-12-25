@@ -189,6 +189,12 @@ describe('C7: Code review bug reproductions', () => {
       ride.celebrate(clock, { won: false, roomShowing: false, still: false });
       expect(flash.r + flash.g + flash.b).toBe(0);
     }
+    // Beside the tooth of the hug (1.3 m to each side, 5 m away) and not behind it; where they are aimed in the flight.
+    const { uApart } = (ride as unknown as { shared: Record<string, THREE.IUniform> }).shared;
+    ride.step(34, 57, 34, 34);
+    expect(uApart.value).toBe(0);
+    ride.hug(1, 57, face, false);
+    for (const b of BURSTS) expect(Math.abs(b.x + Math.sign(b.x) * uApart.value) / -(b.z + 45)).toBeGreaterThan(1.3 / 5);
     // Reduce Motion: no fireworks, no flashes.
     ride.step(34, 0, 34, 34, true);
     ride.hug(1, 57, face, true);

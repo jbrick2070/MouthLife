@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { CabShell, DASH_SHELF } from '../src/quest/cockpit/CabShell';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { LIVERY_PX, LIVERY_UV, liveryPixels } from '../src/quest/cockpit/cabLivery';
+import { GAUGES } from '../src/quest/panel/DashPanel';
 import { BRUSH_BASE_ARC_RAD, BRUSH_BASS_ARC_RAD } from '../src/config/gameConfig';
-import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, shelfTopAt, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
+import { bezelRims, BINNACLE, binnacleStruts, buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, frameLinks, GAUGE_CARD, GOAL_CARD, joinPieces, onCard, partAt, pillarAt, partTriangles, SHELF_ROUND, shelfTopAt, SWEEP_FAN_REACH, type PiecesByKind } from '../src/quest/cockpit/cabParts';
 
 // Graphics sprint G1.3: the cab's static shell merged into one mesh per paint, still naming each part
 // by triangle; the dash binnacle round the cards, kept out of the bristles' sight line; the livery atlas.
@@ -84,7 +85,7 @@ describe('the merged shell (G1.3)', () => {
 
   it('keeps the binnacle out of the bristles\' sight line: in the brush\'s column, nothing below the goal card\'s bottom', () => {
     // The far row of bristle tips is about 27.7° below the eye, within about 14° each side; the goal
-    // card leans back, its bottom edge about 24.7° down. Every point of the binnacle's surface (sampled
+    // card faces the eye, its bottom edge about 24.6° down. Every point of the binnacle's surface (sampled
     // across each triangle) within 16° each side stays above 26.5°.
     const b = buildBinnacle(D);
     let worst = 0;
@@ -125,15 +126,16 @@ describe('the merged shell (G1.3)', () => {
   it('holds both cards with nothing across the view: the arm keeps to the right of the brush\'s column and under the horizon', () => {
     // The two rods from the pillars used to cross the city in every forward view (graphics pass 2). The
     // city stands on the horizon; its street starts about 9° below it. Whatever holds the cards stays
-    // under 15° down, and out beyond the gauges' centre (27° to the right), ending on the right pillar.
-    const arm = [...buildBinnacle(D).rubber, ...buildBinnacle(D).satin.filter((p) => p.name === 'cab-binnacle-strut')];
+    // under 15° down, and out beyond the gauges' centre (31.5° to the right), ending on the right pillar.
+    const built = buildBinnacle(D);
+    const arm = [...built.rubber, ...built.satin].filter((p) => p.name === 'cab-binnacle-strut');
     expect(arm.length).toBeGreaterThanOrEqual(3);
     let points = 0;
     for (const piece of arm) {
       const pos = piece.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         const v = new THREE.Vector3().fromBufferAttribute(pos, i);
-        expect(deg(Math.atan2(v.x, -v.z))).toBeGreaterThan(30);
+        expect(deg(Math.atan2(v.x, -v.z))).toBeGreaterThan(GAUGES.azimuthDeg);
         expect(deg(Math.atan2(-v.y, Math.hypot(v.x, v.z)))).toBeGreaterThan(15);
         points++;
       }
@@ -285,16 +287,17 @@ describe('the livery atlas (G1.3)', () => {
   });
 });
 
-// G1 fix 2: the struts against the bristles' sweep fan, in three frames the smoke's strut round recorded
-// (Quest 3 eyes, 960 x 600 px each): the seat at rest (right eye), and the leans right and left with
-// HYDRA-1 bobbed up (left eye): the worst frame of each pose for the two rods of that time. `clip` takes a cab-frame
-// point to that eye's clip space (column-major); `fan` is the outline of the fan's points that eye sees
-// (base brush at the scrub's peak), and `cards` the two dash cards' outlines, which draw over everything.
+// G1 fix 2: the arm against the bristles' sweep fan, in three frames recorded the way the smoke's strut round
+// does (Quest 3 eyes, 960 x 600 px each), once more for the cards that face the eye: the seat, a lean right (the
+// eye in which the arm comes nearest to the fan) and a lean left. The brush stands on the street, so the fan is
+// the same at every moment of HYDRA-1's bob. `clip` takes a cab-frame point to that eye's clip space
+// (column-major); `fan` is the outline of the fan's points that eye sees (base brush at the scrub's peak), and
+// `cards` the two dash cards' outlines, which draw over everything.
 type Px = readonly [number, number];
 const STRUT_FRAMES: { pose: string; phase: string; eye: string; clip: number[]; fan: Px[]; cards: Px[][] }[] = [
-  { pose: 'the seat', phase: 'at rest', eye: 'R', clip: [0.625, 0, 0, 0, 0, 0.968912, -0.247481, -0.247404, 0, -0.247404, -0.969215, -0.968912, -0.0196875, 0, -0.100016, 0], fan: [[300, 364], [317, 361], [333, 359], [348, 357], [363, 355], [528, 366], [541, 367], [555, 368], [569, 369], [584, 371], [598, 373], [614, 375], [629, 378], [645, 381], [643, 391], [622, 498], [539, 508], [398, 508], [316, 498], [310, 450], [303, 391]], cards: [[[359, 301], [574, 301], [562, 355], [374, 355]], [[559, 332], [665, 349], [659, 376], [560, 357]]] },
-  { pose: 'a lean right', phase: 'bobbed up', eye: 'L', clip: [0.625, 0, 0, 0, 0, 0.939373, -0.343005, -0.342898, 0, -0.342898, -0.939666, -0.939373, -0.0553125, -0.102869, -0.381916, -0.281812], fan: [[217, 552], [231, 470], [248, 369], [613, 337], [631, 340], [650, 343], [670, 346], [668, 383], [655, 552], [609, 596], [252, 596]], cards: [[[234, 326], [597, 326], [573, 396], [286, 396]], [[570, 408], [571, 378], [768, 429], [741, 460]]] },
-  { pose: 'a lean left', phase: 'bobbed up', eye: 'L', clip: [0.625, 0, 0, 0, 0, 0.939373, -0.343005, -0.342898, 0, -0.342898, -0.939666, -0.939373, 0.0946875, -0.102869, -0.381916, -0.281812], fan: [[303, 346], [323, 343], [342, 340], [360, 337], [378, 335], [395, 333], [719, 413], [746, 442], [754, 470], [763, 506], [775, 552], [744, 596], [386, 596], [337, 552], [323, 470], [305, 357]], cards: [[[408, 326], [772, 326], [710, 396], [424, 396]], [[725, 408], [744, 378], [988, 429], [932, 460]]] },
+  { pose: 'the seat', phase: 'at rest', eye: 'R', clip: [0.625, 0, 0, 0, 0, 0.968912, -0.247481, -0.247404, 0, -0.247404, -0.969215, -0.968912, -0.0196875, 0, -0.100016, 0], fan: [[243, 425], [269, 413], [292, 403], [314, 395], [335, 388], [354, 382], [373, 377], [391, 373], [409, 369], [426, 367], [443, 365], [459, 364], [476, 364], [492, 364], [509, 365], [526, 367], [543, 369], [560, 373], [578, 377], [597, 382], [616, 388], [637, 395], [658, 403], [681, 413], [706, 425], [686, 464], [262, 464]], cards: [[[369, 302], [568, 302], [570, 354], [367, 354]], [[589, 326], [699, 344], [694, 384], [584, 359]]] },
+  { pose: 'a lean right', phase: 'at rest', eye: 'R', clip: [0.625, 0, 0, 0, 0, 0.939373, -0.343005, -0.342898, 0, -0.342898, -0.939666, -0.939373, -0.0946875, -0.102869, -0.381916, -0.281812], fan: [[187, 428], [218, 413], [246, 401], [543, 401], [696, 466], [691, 478], [199, 478], [197, 472], [196, 466], [188, 432]], cards: [[[245, 314], [549, 314], [548, 392], [246, 392]], [[578, 356], [763, 405], [748, 471], [568, 407]]] },
+  { pose: 'a lean left', phase: 'at rest', eye: 'L', clip: [0.625, 0, 0, 0, 0, 0.939373, -0.343005, -0.342898, 0, -0.342898, -0.939666, -0.939373, 0.0946875, -0.102869, -0.381916, -0.281812], fan: [[245, 428], [274, 413], [299, 401], [324, 390], [346, 381], [368, 374], [388, 368], [714, 401], [743, 413], [774, 428], [772, 432], [771, 436], [770, 441], [768, 451], [764, 466], [763, 472], [761, 478], [269, 478]], cards: [[[411, 314], [715, 314], [714, 392], [412, 392]], [[761, 356], [1001, 405], [984, 471], [750, 407]]] },
 ];
 
 /** Whether q lies inside the convex polygon (either winding). */
@@ -348,18 +351,24 @@ describe('the binnacle struts against the sweep fan (G1 fix 2)', () => {
     }
   });
 
-  it('fails the round-1 struts (roots on the frames\' sides, pillar ends at y −0.02) at a lean left', () => {
+  it('keeps the links between the frames off the fan in every recorded frame', () => {
+    for (const f of STRUT_FRAMES) {
+      const { gap, seen } = strutGap(frameLinks(), f);
+      expect(gap, `${f.pose}, ${f.eye}`).toBeGreaterThanOrEqual(15);
+      expect(Math.min(...seen), `${f.pose}, ${f.eye}`).toBeGreaterThan(0);
+    }
+  });
+
+  it('fails a post up from the dash, to the gauges or to the goal card\'s left corner, and a strut laid across the fan', () => {
+    // These read as over the fan (0 px), so an arm that stood there would be seen.
     const back = -BINNACLE.back - BINNACLE.plate / 2;
-    const side = (w: number) => w / 2 + BINNACLE.margin - 0.006;
-    const old = [
-      { from: onCard(GOAL_CARD, -side(GOAL_CARD.width), GOAL_CARD.height / 2 - 0.02, back), to: pillarAt(D, -1, -0.02) },
-      { from: onCard(GAUGE_CARD, side(GAUGE_CARD.width), GAUGE_CARD.height / 2 - 0.02, back), to: pillarAt(D, 1, -0.02) },
-    ];
-    const lean = STRUT_FRAMES.find((f) => f.pose === 'a lean left')!;
-    expect(strutGap(old, lean).gap).toBeLessThan(10);
-    // And a strut laid across the fan reads as over it (0 px).
-    const across = [{ from: new THREE.Vector3(-0.2, -0.75, -1.2), to: new THREE.Vector3(0.2, -0.75, -1.2) }];
-    expect(strutGap(across, lean).gap).toBe(0);
+    const edge = (c: typeof GOAL_CARD, x: number) => onCard(c, x, -c.height / 2 - 0.006, back);
+    const wrong = {
+      'under the gauges': { from: edge(GAUGE_CARD, 0), to: new THREE.Vector3(0.3, D.topY, D.frontZ + SHELF_ROUND) },
+      'under the goal card\'s left corner': { from: edge(GOAL_CARD, -GOAL_CARD.width / 2), to: new THREE.Vector3(-0.26, D.topY, D.frontZ + SHELF_ROUND) },
+      'across the fan': { from: new THREE.Vector3(-0.2, -0.75, -1.2), to: new THREE.Vector3(0.2, -0.75, -1.2) },
+    };
+    for (const [name, strut] of Object.entries(wrong)) expect(Math.min(...STRUT_FRAMES.map((f) => strutGap([strut], f).gap)), name).toBe(0);
   });
 
   it('measures against the widest fan the renderer can draw (SWEEP_FAN_REACH matches EntityBatchRenderer)', () => {

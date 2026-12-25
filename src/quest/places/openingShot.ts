@@ -55,7 +55,7 @@ export class OpeningShot {
   get sec(): number {
     return this.at;
   }
-  /** False while it still waits in the dark. */
+  /** False while it still waits in the dark, with Reduce Motion only for its sky. */
   get started(): boolean {
     return this.running;
   }
@@ -67,11 +67,12 @@ export class OpeningShot {
     openingLook(0, this.look);
   }
 
-  /** Once a frame. `skyReady`: the sky has loaded, or never will. Reduce Motion goes straight to the end. */
+  /** Once a frame. `skyReady`: the sky has loaded, never will, or is not shown. Reduce Motion goes straight to the end. */
   step(dt: number, skyReady: boolean, reducedMotion: boolean): OpeningLook {
     const step = Math.max(0, Math.min(0.05, dt));
     if (reducedMotion) {
-      this.running = true;
+      this.waited += step;
+      this.running ||= skyReady || this.waited >= SHOT.waitSec;
       this.at = SHOT.endSec;
     } else if (this.running) {
       this.at = Math.min(SHOT.endSec, this.at + step);

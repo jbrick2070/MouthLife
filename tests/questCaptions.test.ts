@@ -286,7 +286,8 @@ describe('C6: Cockpit Captions queue, priority, timing, repeats, language redraw
     expect(strip.canvasTextures.length).toBe(1);
     expect(strip.canvasTextures[0].generateMipmaps).toBe(true);
     expect(strip.canvasTextures[0].anisotropy).toBe(8);
-    expect(TUNING.captionBelowDeg.default).toBe(10.5);
+    // Right above the needle's dial on the goal card's frame (tests/questDashFrames.test.ts).
+    expect(TUNING.captionBelowDeg.default).toBe(9.2);
     expect(TUNING.captionTextPx.default).toBe(52);
 
     strip.show('Zone sealed', 1, false);

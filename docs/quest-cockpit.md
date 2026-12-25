@@ -19,10 +19,10 @@ in plan §1 still stands.
   pilot never sees the exterior hull.
 - **The dash.**
   - The zone bar and the goal line (the existing `WorldPanel` / `panelModel`) sit on a panel
-    0.75 m from the eye, 20° below the horizon.
+    0.83 m from the eye, 19.7° below the horizon, turned to face the eye.
   - Beside it are gauges with no text: Surge, floss ready, the city's own meter (acid clock,
     countdown) and a small flat map.
-  - Text appears only on the dash. Latin cap height is at least 14 mm and CJK at least 18 mm, with
+  - Text appears only on the dash. Latin cap height is at least 14 mm and CJK at least 18 mm as seen from 0.75 m, with
     mipmaps and anisotropy on, and long strings wrap to two lines.
 - **Lighting.** The existing headlamp from the probe acts as your own headlights. A `cockpitLook`
   sits beside `tableLook`, with depth cue starting about 25 m out.
