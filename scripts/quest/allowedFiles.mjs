@@ -32,8 +32,6 @@ export const ALLOWED_QUEST_FILES = [
   /^assets\/arrival_(toronto|new_orleans|tokyo|accra|orbit_aurora)-[A-Za-z0-9_-]{8}\.webp$/,
   // The faces of its crystal mountain (scripts/quest/paintCrystals.mjs).
   /^assets\/crystal_faces-[A-Za-z0-9_-]{8}\.webp$/,
-  // The Earth below Station Aurora (scripts/quest/paintEarthCap.mjs).
-  /^assets\/earth_cap-[A-Za-z0-9_-]{8}\.webp$/,
   // The cities' hosts on the thank-you badge (scripts/quest/packHosts.mjs).
   /^assets\/host_portraits-[A-Za-z0-9_-]{8}\.webp$/,
   // D4+ / G4 VR-exclusive Meshy 3D models and baked textures (src/quest/assets/vr/; docs/vr-patches/NOTE-models.md).
