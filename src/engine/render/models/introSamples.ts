@@ -43,7 +43,7 @@ const FRAG = /* glsl */ `
     vec3 V = normalize(vToEye);
     vec3 key = normalize(vec3(0.42, 0.85, 0.38));
     vec3 paint = texture2D(uMap, vUv).rgb * vColor * uTint;
-    float facing = max(dot(N, V), 0.0);
+    float facing = clamp(dot(N, V), 0.0, 1.0);
     vec3 R = reflect(-V, N);
     // What a shiny thing mirrors here: a soft bright sky above, dim floor below and a lamp at each side.
     float sky = smoothstep(-0.3, 0.9, R.y) + 0.8 * pow(max(dot(R, normalize(vec3(-0.8, 0.2, 0.55))), 0.0), 10.0)

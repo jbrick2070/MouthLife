@@ -19,6 +19,21 @@ describe('the city stage\'s cheaper surface shader', () => {
     expect(left).toBe(right);
   });
 
+  it('declares every value its edits bring before anything reads it', () => {
+    const text = stageSurfaceShader(shared.fragmentShader) as string;
+    const main = text.slice(text.indexOf('void main()')).replace(/\/\/.*$/gm, '');
+    const brought = new Set<string>();
+    for (const [from, to] of STAGE_SURFACE_EDITS) {
+      for (const [, name] of to.matchAll(/^ *(?:float|bool|vec2|vec3|mat2) (\w+) =/gm)) if (!new RegExp(`\\b${name} =`).test(from)) brought.add(name);
+    }
+    expect([...brought]).toEqual(expect.arrayContaining(['film', 'filmOn', 'filmGround', 'polish', 'polishTilt', 'perikFine']));
+    for (const name of brought) {
+      const first = main.search(new RegExp(`\\b${name}\\b(?!\\()`));
+      const declared = main.search(new RegExp(`\\b(?:float|bool|vec2|vec3|mat2) ${name}\\b`));
+      expect(main.slice(declared, first + name.length), name).toMatch(new RegExp(`^(?:float|bool|vec2|vec3|mat2) ${name}$`));
+    }
+  });
+
   it('gives way to the shared shader when a line it needs is gone', () => {
     const [from] = STAGE_SURFACE_EDITS[STAGE_SURFACE_EDITS.length - 1];
     expect(stageSurfaceShader(shared.fragmentShader.replace(from, ''))).toBeNull();
