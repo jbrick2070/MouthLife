@@ -672,6 +672,12 @@ export interface StorageLike {
   removeItem?(key: string): void;
 }
 
+/** The save an action was taken on: a write that belongs to it never lands in the save after an erase. */
+interface SaveOwner {
+  generation: string;
+  eraseId: string;
+}
+
 /**
  * One player's save, kept in `localStorage`, which every open tab of the game shares.
  *
@@ -902,32 +908,78 @@ export class SaveSystem {
     return true;
   }
 
+  private currentOwner(eraseId = eraseIdOf(this.currentSave)): SaveOwner {
+    return { generation: this.generation, eraseId };
+  }
+
+  /**
+   * The one guard in front of every write an open tab decides on: `save`, the wallet, an import and
+   * this device's own fields. Each try reads the stored bytes once and folds them in, lets `decide`
+   * work out the new save, and writes only while the store still holds those bytes and this tab's
+   * erase marker. Other bytes are another tab's write: fold that in and decide again, three tries at
+   * most. The bytes are compared with the ones just read, not with `lastSeenRaw`: a missing, damaged
+   * or superseded save is never marked as seen, and must give way to this tab's progress.
+   *
+   * `owner` is the save the action was taken on; after an erase the action stops (`onErased`). Null
+   * (an import) writes into whichever save is stored now. `decide` may run again, so it publishes
+   * nothing; it returns the write, or null to give up. Null back: the action did not happen.
+   */
+  private guardedWrite<T>(
+    nowEpochMs: number,
+    owner: SaveOwner | null,
+    decide: () => (() => T | null) | null,
+    onErased?: () => void
+  ): T | null {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      // While suspended, play goes on in memory and the store is left alone: only an import may
+      // replace what suspended it.
+      const raw = this.persistenceSuspended && owner ? undefined : this.readPrimary();
+      this.absorbStoredSave(nowEpochMs, raw);
+      if (owner && (this.generation !== owner.generation || eraseIdOf(this.currentSave) !== owner.eraseId)) {
+        onErased?.();
+        return null;
+      }
+      // Nothing is folded in while suspended, so an import replaces only the bytes this tab knows.
+      if (this.persistenceSuspended && raw && raw !== this.lastSeenRaw) return null;
+      const write = decide();
+      if (!write) return null;
+      if (this.persistenceSuspended && owner) return write();
+      if (raw === undefined) return null;
+      const store = this.recheckStore(raw, owner);
+      if (store === 'same') return write();
+      if (store === 'refused') return null;
+    }
+    return null;
+  }
+
+  /** Right before a write: does the store still hold this tab's erase marker, and the bytes `raw`? */
+  private recheckStore(raw: string | null, owner: SaveOwner | null): 'same' | 'changed' | 'refused' {
+    // A blocked read must not look like an empty store or the original empty marker, so nothing here
+    // goes through `readKey`. An erase can publish its marker before its fresh save: stop then too.
+    try {
+      const storage = this.getStorage();
+      const marker = storage.getItem(SAVE_GENERATION_KEY) ?? '';
+      if (marker !== this.generation) {
+        // An import still goes over this tab's own save when only the marker is gone.
+        if (marker || owner || raw !== this.lastSeenRaw) return 'refused';
+      }
+      return storage.getItem(SAVE_STORAGE_KEY) === raw ? 'same' : 'changed';
+    } catch {
+      return 'refused';
+    }
+  }
+
   save(mutatedSave = this.currentSave, nowEpochMs = Date.now()): MouthLifeSaveV2 {
     const stampsBefore = this.currentSave.totalBrushStamps;
     const revisionBefore = this.currentSave.saveRevision;
-    const generationBefore = this.generation;
-    const lineageBefore = eraseIdOf(this.currentSave);
+    const owner = this.currentOwner();
     this.currentSave = mutatedSave;
     // Profile changes, beacon debits, settings and page-hide flushes share the wallet lock.
     // Keep the live object (not a captured clone) so an intervening refresh or erase wins.
     void withSaveWrite(() => {
       if (this.currentSave !== mutatedSave) return;
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const snapshot = this.persistenceSuspended ? undefined : this.readPrimary();
-        this.absorbStoredSave(nowEpochMs, snapshot);
+      this.guardedWrite(nowEpochMs, owner, () => () => {
         const next = this.currentSave;
-        if (this.generation !== generationBefore || eraseIdOf(next) !== lineageBefore) {
-          this.bus.emit('save:updated', { save: next });
-          return;
-        }
-        if (!this.persistenceSuspended) {
-          try {
-            if ((this.getStorage().getItem(SAVE_GENERATION_KEY) ?? '') !== generationBefore) return;
-            if (this.getStorage().getItem(SAVE_STORAGE_KEY) !== snapshot) continue;
-          } catch {
-            return;
-          }
-        }
         next.totalBrushStamps = Math.max(stampsBefore, Math.floor(next.totalBrushStamps));
         next.saveRevision = Math.max(revisionBefore, next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
         next.lastSavedEpochMs = nowEpochMs;
@@ -936,8 +988,8 @@ export class SaveSystem {
         this.persistInternal(nowEpochMs);
         for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
         this.bus.emit('save:updated', { save: next });
-        return;
-      }
+        return true;
+      }, () => this.bus.emit('save:updated', { save: this.currentSave }));
     }, () => this.refreshFromStorage());
     return this.currentSave;
   }
@@ -964,12 +1016,8 @@ export class SaveSystem {
     onCommitted?: () => void,
     allowVolatilePlay = false,
   ): T | null {
-    const generation = this.generation;
-    for (let attempt = 0; attempt < 3; attempt++) {
-      this.absorbStoredSave(nowEpochMs);
-      if ((this.persistenceSuspended && !allowVolatilePlay) || this.generation !== generation ||
-          eraseIdOf(this.currentSave) !== requireEraseId) return null;
-
+    return this.guardedWrite(nowEpochMs, this.currentOwner(requireEraseId), () => {
+      if (this.persistenceSuspended && !allowVolatilePlay) return null;
       const next = cloneSave(this.currentSave);
       const result = change(next);
       if (result === null) return null;
@@ -977,31 +1025,20 @@ export class SaveSystem {
       next.lastSavedEpochMs = nowEpochMs;
       const unlocks: AppEventMap['upgrade:unlocked'][] = [];
       this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
-
-      // Missions can still be played in memory when the store is unavailable. Purchases
-      // and recoverable rewards, on the other hand, must not publish a failed write.
-      if (!this.persistenceSuspended) {
-        // A blocked read must not look like the original empty generation. An erase can publish
-        // its marker before its fresh save. In either case the old action must stop here.
-        try {
-          const storage = this.getStorage();
-          if ((storage.getItem(SAVE_GENERATION_KEY) ?? '') !== generation) return null;
-          if (storage.getItem(SAVE_STORAGE_KEY) !== this.lastSeenRaw) continue;
-        } catch {
-          return null;
-        }
-        if (!this.writeSave(next, 'verify') && !allowVolatilePlay) return null;
-      }
-      assignInPlace(
-        this.currentSave as unknown as Record<string, unknown>,
-        next as unknown as Record<string, unknown>
-      );
-      onCommitted?.();
-      for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
-      this.bus.emit('save:updated', { save: this.currentSave });
-      return result;
-    }
-    return null;
+      return () => {
+        // Missions can still be played in memory when the store is unavailable. Purchases
+        // and recoverable rewards, on the other hand, must not publish a failed write.
+        if (!this.persistenceSuspended && !this.writeSave(next, 'verify') && !allowVolatilePlay) return null;
+        assignInPlace(
+          this.currentSave as unknown as Record<string, unknown>,
+          next as unknown as Record<string, unknown>
+        );
+        onCommitted?.();
+        for (const unlocked of unlocks) this.bus.emit('upgrade:unlocked', unlocked);
+        this.bus.emit('save:updated', { save: this.currentSave });
+        return result;
+      };
+    });
   }
 
   claimIdleIons(nowEpochMs = Date.now(), eraseId?: string): number {
@@ -1200,15 +1237,18 @@ export class SaveSystem {
 
   /** A change to this device's own fields only, made on a candidate and written once. */
   private commitLocal(mutate: (save: MouthLifeSaveV2) => void, nowEpochMs: number): boolean {
-    this.absorbStoredSave(nowEpochMs);
-    if (this.persistenceSuspended) return false;
-    const next = cloneSave(this.currentSave);
-    mutate(next);
-    next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
-    next.lastSavedEpochMs = nowEpochMs;
-    if (!this.writeSave(next)) return false;
-    assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
-    return true;
+    return this.guardedWrite(nowEpochMs, this.currentOwner(), () => {
+      if (this.persistenceSuspended) return null;
+      const next = cloneSave(this.currentSave);
+      mutate(next);
+      next.saveRevision = Math.max(next.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+      next.lastSavedEpochMs = nowEpochMs;
+      return () => {
+        if (!this.writeSave(next)) return null;
+        assignInPlace(this.currentSave as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
+        return true;
+      };
+    }) ?? false;
   }
 
   /**
@@ -1506,22 +1546,21 @@ export class SaveSystem {
   importSyncCode(code: string, nowEpochMs = Date.now(), preferImported = false): MouthLifeSaveV2 {
     // An ML2: code, or the text of a downloaded backup.mouthlife.json (H08).
     const imported = decodeSaveFromText(code, nowEpochMs);
+    let unlocks: AppEventMap['upgrade:unlocked'][] = [];
     // Merge into the newest stored save, not a stale copy in this tab (H01).
-    this.absorbStoredSave(nowEpochMs);
-    if (this.persistenceSuspended && this.outcome === 'unavailable') {
-      throw new Error('Could not save the imported progress on this device.');
-    }
-    // "Import & Merge" merges: nothing either device earned is lost (see mergeSaves).
-    const merged = mergeSaves(this.currentSave, imported, preferImported);
-    CompanionArchSim.reconcileOfflineElapsed(merged.companion, nowEpochMs);
-    merged.saveRevision =
-      Math.max(this.currentSave.saveRevision, imported.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
-    merged.lastSavedEpochMs = nowEpochMs;
-    const unlocks: AppEventMap['upgrade:unlocked'][] = [];
-    this.applyThresholdAutoUnlocks(merged, (unlocked) => unlocks.push(unlocked));
-    if (this.readPrimary() !== this.lastSeenRaw || !this.writeSave(merged, 'verify')) {
-      throw new Error('Could not save the imported progress on this device.');
-    }
+    const merged = this.guardedWrite(nowEpochMs, null, () => {
+      if (this.persistenceSuspended && this.outcome === 'unavailable') return null;
+      // "Import & Merge" merges: nothing either device earned is lost (see mergeSaves).
+      const next = mergeSaves(this.currentSave, imported, preferImported);
+      CompanionArchSim.reconcileOfflineElapsed(next.companion, nowEpochMs);
+      next.saveRevision =
+        Math.max(this.currentSave.saveRevision, imported.saveRevision, this.lastSeenSave?.saveRevision ?? 0) + 1;
+      next.lastSavedEpochMs = nowEpochMs;
+      unlocks = [];
+      this.applyThresholdAutoUnlocks(next, (unlocked) => unlocks.push(unlocked));
+      return () => (this.writeSave(next, 'verify') ? next : null);
+    });
+    if (!merged) throw new Error('Could not save the imported progress on this device.');
 
     this.currentSave = merged;
     // Importing on purpose is the player's choice to replace a save this version can't read.
