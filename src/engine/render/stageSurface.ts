@@ -55,11 +55,11 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // fine noise, so the picture's one read takes the place of work the shader already did.
   [
     'uniform sampler2D uSurfaceTex;',
-    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;\n  uniform vec3 uStageGum;\n  // Cleared enamel\'s polish (stage/enamel_polish.webp: red and green a slight tilt, blue ivory to pearl).\n  uniform sampler2D uStagePolish;\n  uniform float uStagePolishOn;\n  // How deep the plaque\'s two laid-over pictures read on ultra: 1, less where they looked like molten fire.\n  uniform float uStageFolds;',
+    'uniform sampler2D uSurfaceTex;\n  uniform sampler2D uStageFilm;\n  // Strength (0 until the picture is here), repeats in a world unit.\n  uniform vec2 uStageFilmLook;\n  uniform vec3 uStageSkyLow;\n  uniform vec3 uStageSkyHigh;\n  uniform vec3 uStageGum;\n  // Cleared enamel\'s polish (stage/enamel_polish.webp: red and green a slight tilt, blue ivory to pearl).\n  uniform sampler2D uStagePolish;\n  uniform float uStagePolishOn;\n  // How deep the plaque\'s two laid-over pictures read on ultra: 1, less where they looked like molten fire.\n  uniform float uStageFolds;\n  varying vec3 vStageWander;',
   ],
   [
     'float microTex = n1 * 0.65 + n2 * 0.35;',
-    'vec2 filmAt = vWorldPos.xz * uStageFilmLook.y;\n    // Medium bends the one read, so the swirls do not line up; ultra lays a turned, smaller second copy over it in patches.\n    if (uDetail == 1) filmAt += sin(vWorldPos.zx * vec2(0.55, 0.47) + 1.7 * sin(vWorldPos.xz * vec2(0.41, 0.36))) * 0.3 * uStageFilmLook.y;\n    vec3 film = texture2D(uStageFilm, filmAt).rgb;\n    if (uDetail > 1) {\n      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);\n      vec3 other = texture2D(uStageFilm, turn * filmAt * 0.73).rgb;\n      vec2 tilt = vec2(other.r - 0.502, 0.502 - other.g) * turn;\n      other.rg = vec2(0.502 + tilt.x, 0.502 - tilt.y);\n      film = mix(other, film, smoothstep(0.35, 0.65, valueNoise(vWorldPos.xz * 0.23) + (film.b - other.b) * 0.3));\n    }\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
+    'vec2 filmAt = vWorldPos.xz * uStageFilmLook.y;\n    // Medium bends the one read, so the swirls do not line up; ultra lays a turned, smaller second copy over it in patches.\n    if (uDetail == 1) filmAt += sin(vWorldPos.zx * vec2(0.55, 0.47) + 1.7 * sin(vWorldPos.xz * vec2(0.41, 0.36))) * 0.3 * uStageFilmLook.y;\n    vec3 film = texture2D(uStageFilm, filmAt).rgb;\n    if (uDetail > 1) {\n      mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);\n      vec3 other = texture2D(uStageFilm, turn * filmAt * 0.73).rgb;\n      vec2 tilt = vec2(other.r - 0.502, 0.502 - other.g) * turn;\n      other.rg = vec2(0.502 + tilt.x, 0.502 - tilt.y);\n      film = mix(other, film, smoothstep(0.35, 0.65, vStageWander.z + (film.b - other.b) * 0.3));\n    }\n    float filmOn = uDetail > 0 ? uStageFilmLook.x * plaqueMask : 0.0;\n    n1 = mix(n1, 0.5 + (n1 - 0.5) * 0.35, filmOn);\n    n2 = mix(n2, film.b, filmOn);\n    float microTex = n1 * 0.65 + n2 * 0.35;',
   ],
   ['n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));', 'if (uStageFilmLook.x < 0.5) n2 = valueNoise(relief * 9.5 + vec2(4.2, 1.9));'],
   [
@@ -99,7 +99,7 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // game's, and unchanged.
   [
     'float bVal = surf.b;',
-    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail == 1 && !rim) {\n      // Medium: one read at a wandering point, eased between cell middles, so the edge is soft and keeps its place.\n      vec2 size = uWorldSize * 4.0;\n      vec2 wander = sin(vWorldPos.zx * vec2(2.9, 3.1) + 1.7 * sin(vWorldPos.xz * vec2(1.3, 1.1)));\n      vec2 cellAt = (uv + wander * 0.7 * vec2(0.25) / uWorldSize) * size - 0.5;\n      vec2 part = fract(cellAt);\n      bVal = texture2D(uSurfaceTex, (floor(cellAt) + part * part * (3.0 - 2.0 * part) + 0.5) / size).b;\n    } else if (uBChannelMode >= 2 && uDetail > 1 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vec2(valueNoise(vWorldPos.xz * 1.3), valueNoise(vWorldPos.xz * 1.3 + 17.0)) - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }\n    bVal *= collar;',
+    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail == 1 && !rim) {\n      // Medium: one read at a wandering point, eased between cell middles, so the edge is soft and keeps its place.\n      vec2 size = uWorldSize * 4.0;\n      vec2 wander = sin(vWorldPos.zx * vec2(2.9, 3.1) + 1.7 * sin(vWorldPos.xz * vec2(1.3, 1.1)));\n      vec2 cellAt = (uv + wander * 0.7 * vec2(0.25) / uWorldSize) * size - 0.5;\n      vec2 part = fract(cellAt);\n      bVal = texture2D(uSurfaceTex, (floor(cellAt) + part * part * (3.0 - 2.0 * part) + 0.5) / size).b;\n    } else if (uBChannelMode >= 2 && uDetail > 1 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vStageWander.xy - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }\n    bVal *= collar;',
   ],
 ];
 
@@ -145,6 +145,47 @@ export const STAGE_SURFACE_EDITS: ReadonlyArray<readonly [from: string, to: stri
   ...LOOK_EDITS,
 ];
 
+/**
+ * Ultra's slow noises, worked out at the floor's corners (half a unit apart) instead of at every pixel: x and y are the
+ * wander of the acid's and the domes' edges, z where the plaque's second picture lies. At every pixel they were the
+ * dearest new thing on a Pixel 8a.
+ */
+const WANDER_GLSL = /* glsl */ `
+  uniform int uDetail;
+  varying vec3 vStageWander;
+
+  float stageHash(vec2 p) {
+    p *= vec2(34.0, 21.0);
+    p = (p - 100.0 * floor((p + 0.5) * 0.01)) * 0.01;
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
+  float stageNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(stageHash(i), stageHash(i + vec2(1.0, 0.0)), f.x),
+      mix(stageHash(i + vec2(0.0, 1.0)), stageHash(i + vec2(1.0, 1.0)), f.x),
+      f.y
+    );
+  }
+`;
+
+/** The stage's vertex text: the shared one, and the slow noises. Null when the shared one no longer has its lines. */
+export function stageSurfaceVertex(shared: string): string | null {
+  const main = 'void main() {';
+  const last = 'gl_Position = projectionMatrix * viewMatrix * worldPosition;';
+  if (shared.split(main).length !== 2 || shared.split(last).length !== 2) return null;
+  return shared
+    .replace(main, `${WANDER_GLSL}\n  ${main}`)
+    .replace(
+      last,
+      `${last}\n    vStageWander = uDetail > 1\n      ? vec3(stageNoise(vWorldPos.xz * 1.3), stageNoise(vWorldPos.xz * 1.3 + 17.0), stageNoise(vWorldPos.xz * 0.23))\n      : vec3(0.0);`
+    );
+}
+
 /** The stage's shader text, or null when the shared shader no longer has one of the lines above. */
 export function stageSurfaceShader(shared: string): string | null {
   let text = shared;
@@ -162,7 +203,8 @@ export function stageSurfaceShader(shared: string): string | null {
  */
 export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMaterial | null {
   const fragmentShader = stageSurfaceShader(shared.fragmentShader);
-  if (!fragmentShader) return null;
+  const vertexShader = stageSurfaceVertex(shared.vertexShader);
+  if (!fragmentShader || !vertexShader) return null;
   const material = new THREE.ShaderMaterial({
     vertexColors: shared.vertexColors,
     uniforms: {
@@ -176,7 +218,7 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
       uStagePolishOn: { value: 0 },
       uStageFolds: STAGE_SKY.folds,
     },
-    vertexShader: shared.vertexShader,
+    vertexShader,
     fragmentShader,
   });
   material.defaultAttributeValues = shared.defaultAttributeValues;

@@ -78,12 +78,20 @@ export function stageSkyGain(level: number): number {
 
 const f = (v: number): string => v.toFixed(3);
 
+/**
+ * The backdrops are drawn after everything solid, at the farthest depth: only the part that still shows is worked out.
+ * Drawn first, a whole screen of sky lay under the city and cost a phone up to a sixth of its frames.
+ */
+export const AT_THE_BACK = 'gl_Position.z = gl_Position.w * 0.99999;';
+export const BACKDROP_ORDER = { sky: 40, earth: 41 } as const;
+
 const VERT = /* glsl */ `
   attribute vec2 aSpot;
   varying vec2 vSpot;
   void main() {
     vSpot = aSpot;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    ${AT_THE_BACK}
   }
 `;
 
@@ -166,7 +174,7 @@ export class StageSky {
     });
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.name = 'PaintedSky';
-    this.mesh.renderOrder = -10;
+    this.mesh.renderOrder = BACKDROP_ORDER.sky;
     this.mesh.frustumCulled = false;
     this.setLevels();
   }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { hazeStart } from '../src/engine/render/OralLighting';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 import * as modelFetch from '../src/engine/render/models/modelFetch';
-import { createStageSurface, loadStageFilm, setStageSky, shadowsInView, stageSurfaceShader, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
+import { createStageSurface, loadStageFilm, setStageSky, shadowsInView, stageSurfaceShader, stageSurfaceVertex, STAGE_SURFACE_EDITS } from '../src/engine/render/stageSurface';
 
 describe('the city stage\'s cheaper surface shader', () => {
   const shared = new EnamelBiophysicsMaterial().material;
@@ -34,6 +34,23 @@ describe('the city stage\'s cheaper surface shader', () => {
     }
   });
 
+  it('works out ultra\'s slow noises at the floor\'s corners, never at a pixel', () => {
+    const vertex = stageSurfaceVertex(shared.vertexShader) as string;
+    const pixel = stageSurfaceShader(shared.fragmentShader) as string;
+    for (const text of [vertex, pixel]) expect(text.split('varying vec3 vStageWander;').length - 1).toBe(1);
+    expect(vertex).toMatch(/vStageWander = uDetail > 1\s+\? vec3\(stageNoise/);
+    expect(vertex.split('{').length).toBe(vertex.split('}').length);
+    expect(pixel).toContain('vStageWander.xy');
+    expect(pixel).toContain('vStageWander.z');
+    // the two noises that cost a phone the most
+    expect(pixel).not.toContain('valueNoise(vWorldPos.xz * 1.3');
+    expect(pixel).not.toContain('valueNoise(vWorldPos.xz * 0.23)');
+    // the same noise as the shared shader's
+    const body = (text: string, from: string, to: string) => text.slice(text.indexOf(from) + from.length, text.indexOf(to, text.indexOf(from)));
+    expect(body(vertex, 'float stageHash(vec2 p) {', '}')).toBe(body(shared.fragmentShader, 'float hash21(vec2 p) {', '}'));
+    expect(stageSurfaceVertex(shared.vertexShader.replace('* viewMatrix *', '*'))).toBeNull();
+  });
+
   it('gives way to the shared shader when a line it needs is gone', () => {
     const [from] = STAGE_SURFACE_EDITS[STAGE_SURFACE_EDITS.length - 1];
     expect(stageSurfaceShader(shared.fragmentShader.replace(from, ''))).toBeNull();
@@ -41,6 +58,9 @@ describe('the city stage\'s cheaper surface shader', () => {
     const changed = shared.clone();
     changed.fragmentShader = 'void main() {}';
     expect(createStageSurface(changed)).toBeNull();
+    const other = shared.clone();
+    other.vertexShader = 'void main() {}';
+    expect(createStageSurface(other)).toBeNull();
   });
 
   it('builds in only settings the stage really has', () => {

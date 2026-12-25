@@ -11,7 +11,7 @@ import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
-import { DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
+import { AT_THE_BACK, BACKDROP_ORDER, DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -321,8 +321,17 @@ describe('the painted evening behind the stage', () => {
       const sky = await build(cartridge, picture);
       const mesh = sky.group.getObjectByName('PaintedSky') as THREE.Mesh;
       expect(mesh, cartridge.hostId).toBeDefined();
-      expect(mesh.renderOrder).toBeLessThan(0);
-      expect((mesh.material as THREE.ShaderMaterial).depthWrite).toBe(false);
+      // drawn after every solid thing of the city and behind it, so only what still shows of it is worked out
+      const paint = mesh.material as THREE.ShaderMaterial;
+      expect([paint.depthWrite, paint.depthTest, paint.transparent]).toEqual([false, true, false]);
+      expect(paint.vertexShader).toContain(AT_THE_BACK);
+      sky.group.traverse((o) => {
+        const solid = o as THREE.Mesh;
+        const look = solid.material as THREE.Material | undefined;
+        if (!solid.isMesh || look!.transparent || o === mesh || o.parent?.name === 'StageEarth') return;
+        expect(solid.renderOrder, `${cartridge.hostId}: ${o.name}`).toBeLessThan(mesh.renderOrder);
+        expect(look!.depthWrite, `${cartridge.hostId}: ${o.name} would be painted over`).toBe(true);
+      });
       // past both ends of the stage, and well below its foot, so no edge of it is in the picture
       mesh.geometry.computeBoundingBox();
       expect(mesh.geometry.boundingBox!.min.x).toBeLessThanOrEqual(-STAGE_SKY.beside);
@@ -449,8 +458,15 @@ describe('the Earth under Station Aurora', () => {
     expect(meshes).toHaveLength(2);
     for (const m of meshes) {
       expect((m.material as THREE.ShaderMaterial).depthWrite).toBe(false);
-      expect(m.renderOrder).toBeLessThan(0);
     }
+    // the ground over the painted sky and behind everything solid; its air before anything else that is see-through
+    const [ground, air] = meshes.map((m) => ({ order: m.renderOrder, look: m.material as THREE.ShaderMaterial }));
+    expect(ground.look.transparent).toBe(false);
+    expect(ground.order).toBeGreaterThan(BACKDROP_ORDER.sky);
+    expect(ground.look.vertexShader).toContain(AT_THE_BACK);
+    expect(air.look.transparent).toBe(true);
+    expect(air.order).toBeLessThan(0);
+    expect(air.look.vertexShader).not.toContain(AT_THE_BACK);
     // its highest point is well under the ground
     expect(STAGE_EARTH_CENTER[1] + FINALE_EARTH.radius).toBeLessThan(-8);
     const level = () => ((meshes[0].material as THREE.ShaderMaterial).uniforms.uLevel.value as number);

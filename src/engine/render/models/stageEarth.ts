@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { SkylineProgressSource } from '../CitySkylineBackdrop';
 import { NO_SUN_SHADOW } from '../SunShadowPass';
 import { FINALE_EARTH, finaleEarthGeometry } from './finaleEarth';
+import { AT_THE_BACK, BACKDROP_ORDER } from './stageSky';
 
 /**
  * Far below and a little behind the board: from the stage's camera its edge lies about a fifth of the way down
@@ -17,7 +18,7 @@ export const STAGE_EARTH_CENTER = [32, -99, -24] as const;
 
 const f = (v: number): string => v.toFixed(4);
 
-const VERT = /* glsl */ `
+const vert = (back: string): string => /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying vec2 vUv;
@@ -27,6 +28,7 @@ const VERT = /* glsl */ `
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vWorld = wp.xyz;
     gl_Position = projectionMatrix * viewMatrix * wp;
+    ${back}
   }
 `;
 
@@ -91,7 +93,7 @@ export class StageEarth {
       const geometry = finaleEarthGeometry(lift, STAGE_EARTH_CENTER);
       const material = new THREE.ShaderMaterial({
         uniforms: { uPicture: { value: picture }, uLevel: this.level },
-        vertexShader: VERT,
+        vertexShader: vert(air ? '' : AT_THE_BACK),
         fragmentShader,
         side: air ? THREE.BackSide : THREE.FrontSide,
         transparent: air,
@@ -99,7 +101,8 @@ export class StageEarth {
         blending: air ? THREE.AdditiveBlending : THREE.NormalBlending,
       });
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.renderOrder = -9;
+      // The ground over the painted sky; the air is in the see-through pass, before anything else there.
+      mesh.renderOrder = air ? -9 : BACKDROP_ORDER.earth;
       mesh.frustumCulled = false;
       this.group.add(mesh);
       this.disposables.push(geometry, material);
