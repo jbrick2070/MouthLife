@@ -1672,7 +1672,7 @@ public enum EnamelShaders {
     float3 V = normalize(scn_frame.inverseViewTransform[3].xyz - worldPos);
     float3 sun = normalize(float3(0.55, 0.42, 0.72));
     float NdotL = dot(N, sun);
-    float NdotV = max(dot(N, V), 0.0);
+    float NdotV = clamp(dot(N, V), 0.0, 1.0); // a hair over 1 would send pow below zero
     float dayTerm = smoothstep(-0.18, 0.25, NdotL);
     albedo = mix(albedo, float3(0.86, 0.92, 0.98), clouds * 0.86);
     float3 lit = albedo * (0.10 + 1.02 * max(NdotL, 0.0));

@@ -778,6 +778,8 @@ public final class CartridgeStageNodes {
     public let biofilmBridgeNodes: [String: SCNNode]
     public let epsDomeNodes: [String: SCNNode]
     public let relayBeaconNodes: [SCNNode]
+    /// Each beacon's stone, in the same order: the frame update bobs it without asking for `childNodes`.
+    var relayBeaconStones: [SCNNode] = []
     public let zipReticleNode: SCNNode
     /// The acid puddles' one shape and material, made for this city's hills.
     var acidPuddle: SCNGeometry?
@@ -2723,6 +2725,7 @@ public enum ProceduralMeshBuilder {
 
         // 9. Supply Relay Beacons
         var relayBeaconNodes: [SCNNode] = []
+        var relayBeaconStones: [SCNNode] = []
         var beaconGeo = makeOctahedronGeometry(radius: 0.62)
         // Picked per city so the pickup stands out from that city's plaque (it used to be a fixed
         // yellow, which vanished on yellow plaque). Same rule as the web edition.
@@ -2743,6 +2746,7 @@ public enum ProceduralMeshBuilder {
             bNode.addChildNode(stone)
             rootNode.addChildNode(bNode)
             relayBeaconNodes.append(bNode)
+            relayBeaconStones.append(stone)
         }
 
         // 10. Interdental Tether-Zip Reticle
@@ -2765,6 +2769,7 @@ public enum ProceduralMeshBuilder {
             zipReticleNode: zipReticleNode,
             landmarkColors: colors
         )
+        nodes.relayBeaconStones = relayBeaconStones
         nodes.acidPuddle = buildAcidPuddleGeometry(hills: cartridge.heightCuspHills, tintHex: colors.acidPoolHex)
         return nodes
     }

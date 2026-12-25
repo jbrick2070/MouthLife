@@ -131,6 +131,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         public var deckLeft: Double?
     }
     public let homeSky = OSAllocatedUnfairLock(initialState: HomeSky())
+    /// The last `homeSky` the camera read: the render thread only tries that lock. (The main thread reads it too,
+    /// but only before the first frame.)
+    private var homeSkySeen = HomeSky()
     /// The Earth's lift and size as shown, eased (render thread only).
     private var homeEarthShown = (lift: 0.0, scale: BrushCamera.homeEarthScale)
     private var homeEarthSnap = true
@@ -655,6 +658,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             shell.geometry?.firstMaterial?.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
         }
         if !stage.epsDomeNodes.isEmpty {
+            // SceneKit takes the last material given a property as its owner, without keeping it alive: set on the
+            // enamel again, or a dome freed with this stage is what a later grid size is reported to.
+            arcadeEnamelController.material.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
             EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, gumHex: cart.palette.gingivaHex, domeCalm: 0.7)
         }
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
@@ -1728,7 +1734,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 if bNode.isHidden != beacon.collected {
                     bNode.isHidden = beacon.collected
                 }
-                if !beacon.collected, let stone = bNode.childNodes.first {
+                if !beacon.collected {
+                    let stone = stage.relayBeaconStones[beacon.index]
                     // Bobs and spins as on the web; Reduce Motion: it holds still.
                     let clock = reducedMotion ? 0 : sceneNowSec
                     stone.simdPosition.y = reducedMotion ? 0 : sin(clock * 4.2 + Float(beacon.index)) * 0.18
@@ -1981,6 +1988,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     }
 
     public func snapCameraToTarget() {
+        seeHomeSky()
         let targets = computeCameraTargets()
         camCurrentPos = targets.pos
         camCurrentLookAt = targets.look
@@ -1993,10 +2001,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         applyHomeLens()
     }
 
+    private func seeHomeSky() {
+        if let sky = homeSky.withLockIfAvailable({ $0 }) { homeSkySeen = sky }
+    }
+
     /// The left edge of a panel standing beside Home's mouth, while Home is shown sideways.
     private var homeDeckBeside: Double? {
         guard appMode == .hub, !BrushCamera.isPortrait(aspect: Double(viewportAspect)) else { return nil }
-        return homeSky.withLock { $0.deckLeft }
+        return homeSkySeen.deckLeft
     }
 
     /// Puts the camera that looks past a panel in place, or the plain one back. It is a camera of its own because
@@ -2024,6 +2036,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             defer { pending = false }
             return pending
         }
+        seeHomeSky()
         if snapNow == true {
             // a change of screen never glides; the Earth below is placed in the same frame
             snapCameraToTarget()
@@ -2050,7 +2063,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private func placeHomeEarth(dt: Float, snap: Bool) {
         let aspect = Double(viewportAspect)
         let upright = BrushCamera.isPortrait(aspect: aspect)
-        let sky = homeSky.withLock { $0 }
+        let sky = homeSkySeen
         let skyTop = upright ? sky.top : nil
         var target = (lift: 0.0, scale: BrushCamera.homeEarthScale)
         if let skyTop {
