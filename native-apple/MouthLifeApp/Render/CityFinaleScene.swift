@@ -601,6 +601,7 @@ enum FinaleShaders {
     float4 auroraA;
     float4 auroraB;
     float4 skyHeights;
+    float4 sunData;
     float4 skyA0;
     float4 skyA1;
     float4 skyA2;
@@ -647,6 +648,33 @@ enum FinaleShaders {
         return s;
     }
     float finaleSm(float x) { x = clamp(x, 0.0, 1.0); return x * x * (3.0 - 2.0 * x); }
+    // the sky's colour at height h of the dome, lit at 'level': the sea below mirrors it
+    float3 finaleSkyAt(float h, float level, float3 c0, float3 c1, float3 c2, float3 c3, float4 H) {
+        float3 glowSky = c0;
+        glowSky = mix(glowSky, c1, finaleSm((h - H.x) / max(1e-4, H.y - H.x)));
+        glowSky = mix(glowSky, c2, finaleSm((h - H.y) / max(1e-4, H.z - H.y)));
+        glowSky = mix(glowSky, c3, finaleSm((h - H.z) / max(1e-4, H.w - H.z)));
+        float3 night = float3(0.01, 0.022, 0.07);
+        float3 space = float3(0.003, 0.006, 0.022);
+        float3 col = mix(glowSky * level, night, finaleSm((h - H.w) / 0.14));
+        return mix(col, space, finaleSm((h - 0.3) / 0.45));
+    }
+    // the sun: a soft disc with its middle on the horizon and a small halo. sun: azimuth, radius, whether there is one.
+    float3 finaleSunOnSky(float3 col, float az, float up, float level, float4 sun) {
+        if (sun.z < 0.5) { return col; }
+        float r = length(float2(az - sun.x, up)) / sun.y;
+        float3 disc = mix(float3(0.82, 0.62, 0.3), float3(0.8, 0.4, 0.08), finaleSm(r / 0.8));
+        disc = mix(disc, float3(0.75, 0.19, 0.04), finaleSm((r - 0.7) / 0.3));
+        col += float3(1.0, 0.36, 0.08) * 0.14 * exp(-max(0.0, r - 1.0) * 3.6) * level;
+        return mix(col, disc * (0.15 + 0.85 * level), (1.0 - smoothstep(0.94, 1.04, r)) * finaleSm(level * 6.0));
+    }
+    // and the broken path of light under it, spreading toward the viewer
+    float3 finaleSunPath(float az, float depth, float swell, float sparkle, float level, float4 sun) {
+        if (sun.z < 0.5) { return float3(0.0); }
+        float across = (az - sun.x + (swell - 0.5) * 0.02) / (sun.y * (0.75 + depth * 2.2));
+        float broken = smoothstep(0.42, 0.86, swell * 0.55 + sparkle * 0.6);
+        return float3(1.0, 0.45, 0.1) * exp(-across * across) * exp(-depth * 6.0) * (0.12 + 0.75 * broken) * level;
+    }
 
     #pragma body
     float uT = skyTime.x;
@@ -677,31 +705,33 @@ enum FinaleShaders {
     level *= 1.0 - 0.3 * finaleSm(uT - 14.0);
     if (uOverride >= 0.0) { level = uOverride; }
     level *= level;
-    float3 glowSky = c0;
-    glowSky = mix(glowSky, c1, finaleSm((h - H.x) / max(1e-4, H.y - H.x)));
-    glowSky = mix(glowSky, c2, finaleSm((h - H.y) / max(1e-4, H.z - H.y)));
-    glowSky = mix(glowSky, c3, finaleSm((h - H.z) / max(1e-4, H.w - H.z)));
-    float3 night = float3(0.01, 0.022, 0.07);
     float3 space = float3(0.003, 0.006, 0.022);
-    float3 col = mix(glowSky * level, night, finaleSm((h - H.w) / 0.14));
-    col = mix(col, space, finaleSm((h - 0.3) / 0.45));
-    // living water below the horizon: gentle horizon shimmer and fine drifting glints
-    if (d.y < 0.0 && uSpace < 0.5) {
+    float3 col = finaleSkyAt(h, level, c0, c1, c2, c3, H);
+    float az = atan2(d.x, -d.z);
+    if (uSpace > 0.5) {
+        // in orbit there is no horizon: the glow fades away downwards instead of ending on a line
+        col = mix(space, col, finaleSm((d.y + 0.03) / 0.16));
+    } else if (d.y >= 0.0) {
+        col = finaleSunOnSky(col, az, d.y, level, sunData);
+    } else {
+        // an evening sea: it mirrors the sky's own colours (deeper water looks higher into the sky),
+        // dimmer the steeper the view, with drifting glints and the sun's path
         float depth = -d.y;
-        float az = atan2(d.x, -d.z);
         float wt = uRm > 0.5 ? 0.0 : uT;
         float wz = 1.0 / (depth + 0.04);
-        float horizonBand = exp(-depth * 13.0);
         float midBand = exp(-depth * 4.2);
         float swell = 0.5 + 0.5 * sin(wz * 1.15 - wt * 1.2 + sin(az * 6.0 + wt * 0.35) * 1.4);
         // fine glints, not broad patches: broad ones read as mud
         float sparkle = finaleSkyNoise(float2(az * 110.0 + sin(wz * 0.45 + wt * 0.4) * 0.8, wz * 1.6 - wt * 0.75));
         float glints = smoothstep(0.8, 0.97, sparkle) * (0.4 + 0.6 * swell);
-        float3 horizonTint = c0 * level;
-        float3 auroraRefl = mix(auroraA.rgb, auroraB.rgb, 0.45) * uAurora * 0.10 * midBand * (0.55 + 0.45 * swell);
-        col = float3(0.002, 0.004, 0.015)
-            + horizonTint * (0.008 + 0.1 * horizonBand * (0.65 + 0.35 * swell) + 0.05 * midBand * glints)
+        float3 auroraRefl = mix(auroraA.rgb, auroraB.rgb, 0.45) * uAurora * 0.16 * midBand * (0.55 + 0.45 * swell);
+        float share = 0.06 + 0.24 * (0.05 + 0.95 * pow(clamp(1.0 - depth, 0.0, 1.0), 4.0));
+        col = float3(0.003, 0.012, 0.034) + finaleSkyAt(depth * 1.15 + 0.012 + (swell - 0.5) * 0.02, level, c0, c1, c2, c3, H) * share
+            + c0 * level * 0.08 * midBand * glints
+            + finaleSunPath(az, depth, swell, sparkle, level, sunData)
             + auroraRefl;
+        // the web's dark water lies half over all of it (0x020617)
+        col = mix(col, float3(0.0006, 0.0018, 0.0086), 0.5);
     }
     // stars: soft round points at a jittered spot in each cell, warm or cool
     float3 g = d * 260.0;
@@ -713,7 +743,6 @@ enum FinaleShaders {
     float3 tint = mix(float3(1.0, 0.86, 0.7), float3(0.75, 0.85, 1.0), finaleSkyHash(cell + 5.0));
     col += tint * star * tw * 1.3;
     if (uAurora > 0.001 && d.y > 0.12 && d.y < 0.65) {
-        float az = atan2(d.x, -d.z);
         float warp = finaleSkyFbm(float2(az * 3.0 + skyClock * 0.04, d.y * 2.0));
         float fold = abs(sin(az * 6.0 + warp * 5.0 + skyClock * 0.15));
         float ribbon = pow(1.0 - fold, 5.0);
@@ -857,6 +886,7 @@ enum FinaleShaders {
 
     /// The city's reflection in the water: gentle horizontal ripples, crest glints, fading into deep water.
     static let mirror = """
+    #pragma transparent
     #pragma body
     float3 wp = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     if (wp.y > 0.0) { discard_fragment(); }
@@ -873,7 +903,8 @@ enum FinaleShaders {
     float crest = smoothstep(0.54, 0.96, wave) * depthFade;
     float fade = 0.25 * depthFade * (0.82 + 0.18 * wave);
     float3 refl = _output.color.rgb * ripple + _output.color.rgb * crest * (isLight > 0.5 ? 0.85 : 0.35);
-    _output.color = float4(refl * fade + float3(0.003, 0.006, 0.02) * (1.0 - fade), 1.0);
+    // over the sea, which shows through where the reflection fades
+    _output.color = float4(refl * fade, fade);
     """
 
     /// Bright enough to bloom: fractal signs grow paler and brighter with depth, catching a cool light
@@ -1111,6 +1142,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private(set) var modelDiary = ""
     private var modelPreparables: [Any] = []
     private var skyFor = -2
+    private var sunNow: FinaleSun?
+    private var sunWritten: SIMD4<Float>?
     private var reliefs: [Int: Relief] = [:]
     /// The cleaned city with its 3D models, for its own show; `reliefs` are the drawings.
     private var standing: Relief?
@@ -1268,6 +1301,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         /// A credits city stands, reflection and all, for as long as it is on screen.
         var credits = false
         var preparables: [Any] = []
+        /// The sun this city's sky paints (nil: none, or it is drawn as a flat piece).
+        var sun: FinaleSun?
         let written = ReliefWritten()
     }
 
@@ -2066,19 +2101,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
                 put(&solid, Finale3D.skylineWorld(c.x, c.y, 0, back: c.back), color: FinaleLook.linear(c.colorHex), light: c.light, cx: c.x, shade: Float(c.shade))
             }
         }
+        // the sun behind this city with its models is painted in the sky (FinaleShaders.sky), standing on the sea
         let sun = modelPlan?.finaleSun
-        var sunUp = false
         for piece in drawn {
-            if let sun, CitySkylineModels.isInside(piece, sun.box), piece.group == 0 {
-                if !sunUp {
-                    // it brightens like the buildings: a window's flash is too much for something this big
-                    for p in CitySkylineModels.finaleSunCorners(sun) {
-                        put(&solid, Finale3D.skylineWorld(p.x, p.y, piece.order), color: FinaleLook.linear(p.colorHex), light: false, cx: sun.x, shade: 1)
-                    }
-                }
-                sunUp = true
-                continue
-            }
+            if let sun, CitySkylineModels.isInside(piece, sun.box), piece.group == 0 { continue }
             if let first = run.first, piece.order != first.order || piece.group != first.group { flush() }
             run.append(piece)
         }
@@ -2131,6 +2157,8 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             m.shaderModifiers = mirror
                 ? [.geometry: FinaleShaders.relief(mirror: true), .fragment: FinaleShaders.mirror]
                 : [.geometry: FinaleShaders.relief(mirror: false)]
+            // one layer of reflection over the sea, however many walls stand behind one another
+            if mirror { m.transparencyMode = .singleLayer }
             m.setValue(NSValue(scnVector4: SCNVector4(0, reducedMotion ? 1 : 0, -1, 0)), forKey: "showTime")
             m.setValue(NSValue(scnVector4: SCNVector4(plan.show == .neon ? 1 : 0, glow, 0, 0)), forKey: "cityLook")
             m.setValue(hazeVec, forKey: "cityHaze")
@@ -2244,7 +2272,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             reliefRoot.addChildNode(root)
             modelPreparables += preparables
         }
-        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing, credits: credits != nil, preparables: preparables)
+        return Relief(root: root, material: main, neon: plan.show == .neon ? 1 : 0, movers: movers, mirrors: mirrors, modelMaterial: modelMaterial, modelShowing: modelShowing, credits: credits != nil, preparables: preparables, sun: sun)
     }
 
     // MARK: Frame update
@@ -2422,6 +2450,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     /// The sky over city `index` (-1: plain night), lit as at show time `t` or at `override`.
     private func setSky(_ index: Int, aurora: Double, t: Double, override: Double) {
         skyMaterial.setValue(NSValue(scnVector4: SCNVector4(Float(t), reducedMotion ? 1 : 0, Float(override), Float(aurora))), forKey: "skyTime")
+        // its azimuth as the panorama lies on the dome; a little wider than drawn, so it reads against the glow
+        let sun = index >= 0 ? sunNow.map { SIMD4<Float>(Float(($0.x - 32) / 74), Float($0.radius / 74 * 1.4), 1, 0) } ?? .zero : .zero
+        if sunWritten != sun {
+            sunWritten = sun
+            skyMaterial.setValue(NSValue(scnVector4: SCNVector4(sun.x, sun.y, sun.z, 0)), forKey: "sunData")
+        }
         guard skyFor != index else { return }
         skyFor = index
         let art = index >= 0 && index < arts.count ? arts[index] : nil
@@ -2446,9 +2480,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func showOnly(_ index: Int, show: Bool = false) -> Relief? {
         let own = show ? standing : nil
         standing?.root.isHidden = own == nil
+        sunNow = nil
         let credits = !show && creditsCity?.index == index ? creditsCity?.relief : nil
         creditsCity?.relief.root.isHidden = credits == nil
         for (i, r) in reliefs { r.root.isHidden = own != nil || credits != nil || i != index }
+        sunNow = (own ?? credits)?.sun
         if let own = own ?? credits { return own }
         guard index >= 0, let r = relief(index) else { return nil }
         r.root.isHidden = false

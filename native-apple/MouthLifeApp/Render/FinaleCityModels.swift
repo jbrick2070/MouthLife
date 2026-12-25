@@ -377,6 +377,7 @@ extension CityModelLibrary {
         material.locksAmbientWithDiffuse = false
         material.ambient.contents = RenderBridge.color(hex: 0x000000)
         material.isDoubleSided = mirror
+        if mirror { material.transparencyMode = .singleLayer }
         material.shaderModifiers = mirror
             ? [.geometry: FinaleCityShaders.geometry(mirror: true, tour: tourLight != nil), .surface: FinaleCityShaders.surface, .fragment: FinaleShaders.mirror]
             : [.geometry: FinaleCityShaders.geometry(mirror: false, tour: tourLight != nil), .surface: FinaleCityShaders.surface]
