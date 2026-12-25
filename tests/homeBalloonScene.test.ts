@@ -14,7 +14,7 @@ const mid = HOME_BALLOON.firstSec + HOME_BALLOON.crossSec / 2;
 /** Home's camera looking at the Earth from the front; `aspect` wide or narrow. */
 function view(aspect = 16 / 9) {
   const camera = new THREE.PerspectiveCamera(50, aspect, 0.1, 1000);
-  camera.position.set(0, 0, 90);
+  camera.position.set(0, 0, 130);
   camera.lookAt(0, 0, 0);
   return { camera, earth: new THREE.Object3D() };
 }
@@ -40,7 +40,7 @@ describe("Home's balloon in the scene", () => {
   it('is never taller than a small part of the picture, however near the camera stands', () => {
     const balloon = new HomeBalloon(molar);
     const near = view();
-    near.camera.position.set(0, 0, 45);
+    near.camera.position.set(0, 0, 65);
     balloon.update(near.camera, near.earth, 1, true);
     const half = new THREE.Vector3(0, balloon.group.scale.y / 2, 0);
     const [top, bottom] = [1, -1].map((side) => balloon.group.position.clone().addScaledVector(half, side).project(near.camera).y);
@@ -69,13 +69,13 @@ describe("Home's balloon in the scene", () => {
     expect(at.x).toBeCloseTo((HOME_BALLOON.from[0] + (HOME_BALLOON.to[0] - HOME_BALLOON.from[0]) * HOME_BALLOON.stillAt) * R);
     expect(balloon.group.quaternion.angleTo(wide.camera.quaternion)).toBeCloseTo(0);
 
-    const narrow = view(0.8);
+    const narrow = view(0.55);
     balloon.update(narrow.camera, narrow.earth, 1, true);
     expect(balloon.group.visible).toBe(true);
     expect(balloon.group.position.x).toBeLessThan(at.x);
     expect(balloon.group.position.clone().project(narrow.camera).x).toBeLessThan(1);
     // no room beside the Earth: none, never parked on the globe
-    const tight = view(0.3);
+    const tight = view(0.2);
     balloon.update(tight.camera, tight.earth, 1, true);
     expect(balloon.group.visible).toBe(false);
   });

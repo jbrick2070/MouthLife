@@ -11,7 +11,7 @@ export const HOME_BALLOON = {
   /** The balloon's two colours. */
   colors: [0xf0675c, 0xffd9a0],
   /** From the bottom of the basket to the top of the balloon, in Earth radii. */
-  height: 0.62,
+  height: 0.8,
   /** The way past the Earth, in Earth radii from its middle: to the right, up, and towards the player. */
   from: [2.1, -0.28, 1.15],
   to: [-2.1, 0.3, 1.15],
