@@ -33,15 +33,16 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
 4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
-   the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. It can
-   also be run alone on the shipped kits (2026-12-25: that is how today's six were made).
+   the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. The
+   tooth's is its crown alone, for the flights' portal, where a gum hides the roots. The script can also be run alone on
+   the shipped kits (2026-12-25: that is how today's six were made).
 
 ## Shipped files
 
 | File | Bytes | SHA-256 |
 |---|---|---|
 | `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
-| `ride/accra.mlk` | 1,488,032 | `7bf96eff8333264459feef736cd2cabccb5516862f51459279f50ae67ff6e450` |
+| `ride/accra.mlk` | 1,479,612 | `dd4501ed893bfd5f56c2ac79c4e6e130a4ea0686c32f5533b1f85ce95e3e30db` |
 | `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
 | `ride/arrival_accra.webp` | 102,992 | `a83e120f2f3a4dcb6fab9db504dbd7d850c6f3f27bd018caf6e1c2b606e499e7` |
 | `ride/arrival_new_orleans.webp` | 108,960 | `dcb85068f545f40624bf0d0acf244aa71bcd53beae97040374cc6653cd7bf4e7` |
@@ -49,16 +50,16 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/arrival_tokyo.webp` | 133,812 | `5204aa4a037fd1427f48a2358f4454f3510f7f1e8584124f1fda99c01880b2dd` |
 | `ride/arrival_toronto.webp` | 141,800 | `ff8f81f25de3d7ce3cc8e50794cebdbcc882f923cbe6aea85f81891bf98907d6` |
 | `ride/crystal_faces.webp` | 27,332 | `3e120f8322377e4f18bc83951eb2d61de52b171f37805a8cf9669b8bdf455f77` |
-| `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
+| `ride/grand.mlk` | 2,612,200 | `83dca13f114f7cc822207fa412db83a6a0690971e29827b87adc031ecfa200e5` |
 | `ride/grand.webp` | 959,974 | `17b9916b47b7fcdb7f72cd927f3417314e91163ef66498945a86ea9e6c3a227d` |
 | `ride/host_portraits.webp` | 94,010 | `9e12f5127be06024d832f7f4448edb7446c260afcd1f1a42003fcb67bc64a4e9` |
-| `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
+| `ride/new_orleans.mlk` | 2,241,912 | `df370e1183b2f9779bc0d7141fff638b23c3146676ec47f1e48cd95b661d406c` |
 | `ride/new_orleans.webp` | 659,924 | `7d1fc7bea1b375e9a3363ea611f4140af8599d6bc0f1e2af7aa4912717a74ac3` |
-| `ride/orbit_aurora.mlk` | 1,196,420 | `7881e0da4cd58106bf5e06c0d37a528000df75d945f57ea65c0fa8a7506e8b51` |
+| `ride/orbit_aurora.mlk` | 1,187,984 | `d25c55ee8f71b45e25aa7011ea843db33e2bf7fc5fd21daf23584d78d17c27c8` |
 | `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
-| `ride/tokyo.mlk` | 2,237,600 | `27027a1f3dc0a3e9f78c2334f36531dbe65c5922d631d4b5c2c4e4fe546ce533` |
+| `ride/tokyo.mlk` | 2,229,180 | `2b3814272963c9bf7d7c4c38d72d72675c671e7bff08895a1fb05bb38a382565` |
 | `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
-| `ride/toronto.mlk` | 2,238,496 | `9c0f058cb0d8fc1743ea89bc90b0d09c948533ccf6d48ddee6b235ea940afcc7` |
+| `ride/toronto.mlk` | 2,230,072 | `a1c987d33accfeea8a93e3cdd00b6ec300432692332d70a48da117aefd44f8d8` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
