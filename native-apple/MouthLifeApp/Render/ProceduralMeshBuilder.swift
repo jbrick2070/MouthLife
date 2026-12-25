@@ -679,6 +679,8 @@ public final class CosmicBackdropNodes {
     public func setCosmicIntroState(visible: Bool, beatIndex: Int = 0) {
         if visible && cosmicShowcaseNode.isHidden { introCrystal.restart() }
         cosmicShowcaseNode.isHidden = !(visible && beatIndex < 3)
+        // Until the opening comes to the Earth (its last page), Home's globe, ring and pins stay out of the picture.
+        earthPivotNode.isHidden = visible && beatIndex < 3
         cosmicBeatIndex = beatIndex
         introCrystal.setBeat(beatIndex)
         mohsLineupNode.isHidden = !(visible && beatIndex == 1)

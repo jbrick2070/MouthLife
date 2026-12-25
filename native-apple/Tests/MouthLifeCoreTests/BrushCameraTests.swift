@@ -684,16 +684,34 @@ final class BrushCameraTests: XCTestCase {
 }
 
 final class HomeBesideDeckTests: XCTestCase {
-    func testTheMouthStandsInTheMiddleOfWhatThePanelLeaves() {
-        let aspect = 2.17, fov = BrushCamera.fovDeg(aspect: aspect), deckLeft = 0.52
-        let pose = BrushCamera.hubCamera(yaw: 0, pitch: BrushCamera.hubRestPitch, portrait: false, dolly: BrushCamera.homeBesideDolly)
-        let turn = -BrushCamera.homeBesideTurn(deckLeft: deckLeft, aspect: aspect, verticalFovDeg: fov)
-        let to = pose.look - pose.pos
-        let ahead = SIMD3<Double>(to.x * cos(turn) + to.z * sin(turn), to.y, to.z * cos(turn) - to.x * sin(turn))
-        // where the point the camera looked at before now shows, from 0 at the left edge to 1 at the right
-        let depth = simd_dot(to, simd_normalize(ahead))
+    /// Where a point shows, from -1 (left, bottom) to 1, through the lens, from the camera at rest.
+    private func shown(_ point: SIMD3<Double>, _ pose: CameraPose, shift: Double, aspect: Double) -> SIMD2<Float> {
+        let ahead = simd_normalize(pose.look - pose.pos)
         let right = simd_normalize(simd_cross(ahead, SIMD3<Double>(0, 1, 0)))
-        let x = 0.5 + simd_dot(to, right) / (depth * 2 * tan(fov * .pi / 360) * aspect)
-        XCTAssertEqual(x, deckLeft / 2, accuracy: 0.03)
+        let up = simd_cross(right, ahead)
+        let to = point - pose.pos
+        let eye = SIMD4<Float>(Float(simd_dot(to, right)), Float(simd_dot(to, up)), Float(-simd_dot(to, ahead)), 1)
+        let lens = BrushCamera.offCentreProjection(
+            verticalFovDeg: BrushCamera.fovDeg(aspect: aspect), aspect: aspect, near: 0.1, far: 500, shiftX: shift)
+        let clip = lens * eye
+        return SIMD2(clip.x / clip.w, clip.y / clip.w)
+    }
+
+    func testTheArchStaysLevelInTheMiddleOfWhatThePanelLeaves() {
+        let aspect = 2.17, deckLeft = 0.52
+        let pose = BrushCamera.hubCamera(yaw: 0, pitch: BrushCamera.hubRestPitch, portrait: false, dolly: BrushCamera.homeBesideDolly)
+        let shift = BrushCamera.homeBesideShift(deckLeft: deckLeft, aspect: aspect)
+        // the two ends of the arch, mirrored about its middle
+        let middle = pose.look
+        let left = shown(middle + SIMD3(-9, 0, -4), pose, shift: shift, aspect: aspect)
+        let right = shown(middle + SIMD3(9, 0, -4), pose, shift: shift, aspect: aspect)
+        XCTAssertEqual(left.y, right.y, accuracy: 0.0001)
+        // the middle of the free part, in -1...1: its left half
+        XCTAssertEqual((left.x + right.x) / 2, Float(deckLeft - 1), accuracy: 0.0001)
+    }
+
+    func testNothingMovesUprightOrWithoutAPanel() {
+        XCTAssertEqual(BrushCamera.homeBesideShift(deckLeft: 0.52, aspect: 0.46), 0)
+        XCTAssertEqual(BrushCamera.homeBesideShift(deckLeft: nil, aspect: 2.17), 0)
     }
 }

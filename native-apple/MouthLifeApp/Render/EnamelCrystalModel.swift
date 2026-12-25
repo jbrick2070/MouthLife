@@ -123,8 +123,10 @@ public final class IntroCrystal {
         }
         locked += ((beat == 2 ? 1 : 0) - locked) * step
         crystalNode.simdEulerAngles = SIMD3<Float>(0, t * 0.3, sin(t * 0.6) * 0.05)
-        // over the line-up the crystal stands higher, clear of the samples
-        crystalNode.simdPosition.y += ((beat == 1 ? 1.2 : 0) - crystalNode.simdPosition.y) * step
+        // over the line-up the crystal is a little smaller and floats higher, a clear gap over the tooth
+        crystalNode.simdPosition.y += ((beat == 1 ? 1.75 : 0) - crystalNode.simdPosition.y) * step
+        backdropNode.simdPosition.y = crystalNode.simdPosition.y // the star stays behind the crystal, out of the gap
+        crystalNode.simdScale += (SIMD3<Float>(repeating: beat == 1 ? 0.85 : 1) - crystalNode.simdScale) * step
 
         var fluoride = 0
         for i in 0..<atomNodes.count {
