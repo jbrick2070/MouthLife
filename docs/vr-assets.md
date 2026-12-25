@@ -206,6 +206,14 @@ Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/asse
 | `vr_home_earth.webp` | 2048 x 1024 | 256,256 | `7e841c2555344589f02ca6f91773270c42fe6a8db2cbdee48bb6ad015b3522d4` |
 | `vr_home_earth_mask.webp` | 2048 x 1024 | 318,660 | `09f0dbcf86a0247eb522ba8033dfe6370b19f5441eae60eb330b471b1965592e` |
 
+### Home's prize tooth (`src/quest/assets/vr/`, 2026-12-25)
+
+`tooth_hero` from the table above, packed by `scripts/quest/packHomeTooth.mjs`: its shape as it is, its plain white picture left out, and colour and soft shade worked out per vertex.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_home_tooth.mlp` | `01a2836a-b992-732e-8876-03e4d5a9e888` | 2,500 | 30,072 | `2e782c1add58687ca16c97a5d87d827aaeec23d35e183aeb4c9737e2ed78fd86` |
+
 ### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
 
 Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centres and sizes them). The station is cut down in Blender from this repo's `assets-src/vr/models/au_skylab.glb`; the rescue molar in its life ring was generated with Meshy 7.5 from a Codex-generated reference picture (30 credits).
