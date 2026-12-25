@@ -152,4 +152,29 @@ describe('the arrival picture', () => {
     expect(warn).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
+
+  it('that never answers holds the flight back for four seconds at most, and is freed if it comes after all', async () => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let answer = (): void => undefined;
+    const close = vi.fn();
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('arrival_')) await new Promise<void>((r) => (answer = r));
+      return { ok: true, status: 200, blob: async () => new Blob() };
+    });
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 2048, height: 768, close }));
+    let got: Awaited<ReturnType<typeof loadRidePictures>> | null = null;
+    void loadRidePictures('accra').then((p) => (got = p));
+    await vi.advanceTimersByTimeAsync(3900);
+    expect(got).toBeNull();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(got).toMatchObject({ arrival: null, faces: { isTexture: true } });
+    expect(close).not.toHaveBeenCalled();
+    answer();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(close).toHaveBeenCalledTimes(1);
+    disposeRidePictures(got!);
+    vi.useRealTimers();
+    warn.mockRestore();
+  });
 });
