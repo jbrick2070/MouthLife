@@ -22,5 +22,9 @@ Full-size Meshy originals and the reference pictures of HYDRA-1 versions 1 to 3 
 the three stage sprites (30 credits each, 90 in all), all 2026-12-17, are on iDream in
 `C:\tmp\mouthlife-3d\meshy-raw-2026-12-17\` (`hydra1`, `germ`, `sugar`, `colony`) with their checksums.
 
+`sky/*.webp` (the painted evening behind each city's stage) are the web edition's `src/assets/models/sky/` strips,
+byte for byte, made 2026-12-25 by this repository's own code (`scripts/web-models/sky/`), which computes every
+pixel: no outside picture or model.
+
 `teeth/`, `stage/` and `tools/` hold the web edition's own files, byte for byte (`docs/graphics-refresh.md`; a test
 compares them). Their Meshy tasks are listed in `docs/vr-assets.md` (`tooth_*`, `toothbrush`, `floss_pick`; the same Pro plan).

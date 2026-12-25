@@ -77,7 +77,7 @@ enum FinaleEarth {
     }
 
     /// The cap, with the picture laid on it from above.
-    private static func geometry(lift: Double) -> SCNGeometry? {
+    static func geometry(lift: Double, center: SIMD3<Double> = FinaleEarth.center) -> SCNGeometry? {
         let rings = 30
         let turns = 72
         let r = radius + lift
@@ -142,7 +142,7 @@ enum FinaleEarth {
     }
 
     /// The air's colour in a direction (`earthDir`, from the eye): blue, and warm where the sun is coming up.
-    private static var airColour: String {
+    static var airColour: String {
         """
         float earthTurn = (atan2(-earthDir.x, -earthDir.z) - \(sun)) / \(sunWidth);
         float earthSun = exp(-earthTurn * earthTurn);

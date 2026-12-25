@@ -526,6 +526,12 @@ public enum BrushCamera {
 
     /// The score screen circles the city stage just played (`stageWidth` x `stageDepth`, 64 x 32).
     /// `dolly` (1 here) lets the web back off to fit its own panels, keeping the angle.
+    /// Where the haze starts on the score screen: just past the middle of the board (web: `hazeStart`).
+    public static var reportHazeStart: Double {
+        let up = reportHeight - reportLookY
+        return (reportRadius * reportRadius + up * up).squareRoot() + 4
+    }
+
     public static func reportCamera(
         stageWidth: Double,
         stageDepth: Double,
