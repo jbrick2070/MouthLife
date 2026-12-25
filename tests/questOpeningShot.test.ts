@@ -6,28 +6,28 @@ import { ENAMEL_ATOMS } from '../src/quest/places/enamelCrystal';
 import { OpeningShot, openingLook, SHOT, type OpeningLook } from '../src/quest/places/openingShot';
 import { PlaceSession } from '../src/quest/places/PlaceSession';
 import { PrologueWorld } from '../src/quest/places/PrologueWorld';
-import { ALL_LIT, OPENING_STAR } from '../src/quest/stage/cabSky';
+import { ALL_LIT, buildCabSky, OPENING_STAR } from '../src/quest/stage/cabSky';
+import { runGlslColour } from './support/glslChannel';
 
 const blank = (): OpeningLook => ({ front: 0, crystalLight: 0, crystalSize: 0, card: 0, atoms: false });
-/** The dome's own sum: how much of the light has reached a direction `far` from the star. */
-const reached = (front: number, far: number): number => THREE.MathUtils.smoothstep(front - far, 0, 0.5);
+const stubPage = () => {
+  const gradient = { addColorStop: () => undefined };
+  const ctx = new Proxy({}, { get: (_t, name) => (String(name).startsWith('create') ? () => gradient : name === 'measureText' ? (s: string) => ({ width: s.length * 14 }) : () => undefined), set: () => true });
+  vi.stubGlobal('document', { createElement: () => ({ width: 1, height: 1, getContext: () => ctx }) });
+};
 
 describe('the opening shot\'s clock', () => {
-  it('only ever rises, never faster than a slow dawn, and ends just as every other sky is', () => {
+  it('only ever rises, never in a jump, and ends just as every other sky is', () => {
     const now = openingLook(0, blank());
     expect(now).toMatchObject({ front: 0, crystalLight: 0, card: 0, atoms: false });
     const was = { ...now };
     for (let i = 1; i <= Math.ceil(SHOT.endSec * 10); i++) {
       openingLook(i / 10, now);
       for (const k of ['front', 'crystalLight', 'crystalSize', 'card'] as const) expect(now[k]).toBeGreaterThanOrEqual(was[k]);
-      // In a tenth of a second no part of the picture may gain more than a fifth of its light.
-      for (const far of [0, 0.5, 1, 1.5, 2]) expect(reached(now.front, far) - reached(was.front, far)).toBeLessThan(0.23);
       expect(now.crystalLight - was.crystalLight).toBeLessThan(0.2);
       expect(now.card - was.card).toBeLessThan(0.2);
       Object.assign(was, now);
     }
-    // The farthest point of the sky is lit before the shaders drop the shot, so its end cannot be seen.
-    expect(reached(openingLook(SHOT.endSec - 0.02, blank()).front, 2)).toBe(1);
     expect(openingLook(SHOT.endSec, now)).toEqual({ front: ALL_LIT, crystalLight: 1, crystalSize: 1, card: 1, atoms: true });
   });
 
@@ -58,17 +58,92 @@ describe('the opening shot\'s clock', () => {
   });
 });
 
+describe('the light on the sky, by the dome\'s own shader', () => {
+  const luminance = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  /** Colours of the painted sky, linear: its dark, its blue and its brightest clouds. */
+  const SKY = { dark: [0.004, 0.006, 0.015], blue: [0.02, 0.05, 0.12], bright: [0.35, 0.28, 0.3] };
+  const AWAY = [0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.7, 0.9, 1.1, 1.3, 1.5, 1.7, 2];
+  let shot = '';
+  let reached = '';
+
+  beforeEach(() => {
+    stubPage();
+    // The lines the headset runs, with the direction's distance from the star as a number.
+    const glsl = buildCabSky().dome.material.fragmentShader;
+    reached = /float reached\(vec3 dir\) \{\s*return ([^;]+);/.exec(glsl)![1].replace('fromStar(dir)', 'away');
+    shot = /if \(uFront < 3\.0\) \{([\s\S]*?)\n {4}\}\n/.exec(glsl)![1].replace('fromStar(d)', 'away').replace('reached(d)', reached);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** How bright a part of the sky is at each fiftieth of a second. */
+  const overTime = (glsl: string, colour: number[], away: number): number[] => {
+    const look = blank();
+    return Array.from({ length: Math.round(SHOT.endSec * 50) + 1 }, (_, i) => {
+      openingLook(i / 50, look);
+      return look.front < ALL_LIT ? luminance(runGlslColour(glsl, 'col', colour, { uFront: look.front, away })) : luminance(colour);
+    });
+  };
+
+  it('dawns: nowhere does it come fast, and it settles slowly', () => {
+    // The ring is a thin line that passes; this is about the light that stays.
+    expect(shot).toMatch(/float ring = /);
+    const broad = shot.replace(/float ring = [^;]+;/, 'float ring = 0.0;');
+    for (const [name, colour] of Object.entries(SKY)) {
+      for (const away of AWAY) {
+        const light = overTime(broad, colour, away);
+        for (let i = 5; i < light.length; i++) {
+          const gain = light[i] - light[i - 5];
+          // In a tenth of a second: a fifth of the light this part of the sky will have, and a little more in the star's glow.
+          expect(gain, `${name}, ${away} from the star`).toBeLessThan(0.23 * luminance(colour) + (away < 0.5 ? 0.07 : 0.002));
+          expect(gain, `${name}, ${away} from the star`).toBeGreaterThan(-0.03);
+        }
+      }
+    }
+  });
+
+  it('flashes nowhere: the ring passes every part of the sky once, and nothing else turns back', () => {
+    for (const [name, colour] of Object.entries(SKY)) {
+      for (const away of AWAY) {
+        // A change counts once it is a tenth of white, which is where a flash begins.
+        let falls = 0;
+        let high = 0;
+        let low = 0;
+        let falling = false;
+        for (const l of overTime(shot, colour, away)) {
+          if (falling) {
+            low = Math.min(low, l);
+            if (l > low + 0.1) [falling, high] = [false, l];
+          } else {
+            high = Math.max(high, l);
+            if (l < high - 0.1) [falling, low, falls] = [true, l, falls + 1];
+          }
+        }
+        expect(falls, `${name}, ${away} from the star`).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
+  it('is all there before the shaders drop the shot, so its end cannot be seen', () => {
+    const { front } = openingLook(SHOT.endSec - 0.02, blank());
+    for (const colour of Object.values(SKY)) {
+      for (const away of AWAY) {
+        runGlslColour(shot, 'col', colour, { uFront: front, away }).forEach((c, i) => expect(c).toBeCloseTo(colour[i], 4));
+      }
+    }
+  });
+});
+
 describe('the opening', () => {
   let paint: CabPaint;
   let reduced = false;
+  let passthrough = false;
   let reach: 'near' | 'normal' = 'normal';
 
   beforeEach(() => {
     reduced = false;
+    passthrough = false;
     reach = 'normal';
-    const gradient = { addColorStop: () => undefined };
-    const ctx = new Proxy({}, { get: (_t, name) => (String(name).startsWith('create') ? () => gradient : name === 'measureText' ? (s: string) => ({ width: s.length * 14 }) : () => undefined), set: () => true });
-    vi.stubGlobal('document', { createElement: () => ({ width: 1, height: 1, getContext: () => ctx }) });
+    stubPage();
     vi.stubGlobal('window', { innerWidth: 1280, innerHeight: 720 });
     // Nothing ever arrives: the shot must not hang on it.
     vi.stubGlobal('fetch', () => new Promise(() => undefined));
@@ -80,12 +155,12 @@ describe('the opening', () => {
   });
 
   const idle = { dt: 0.05, presenting: true, viewer: { x: 0.3, y: 1.6, z: 0.2, yaw: 0 }, rays: [], selectPressed: false, confirmPressed: false, skipPressed: false, handTips: [], leftHand: null, rightHand: null };
-  const open = (): PrologueWorld => {
+  const open = (onComplete: () => void = () => undefined): PrologueWorld => {
     const place = new PlaceSession({
       gameplayScene: new THREE.Scene(), rig: new THREE.Group(), room: new THREE.Group(), cabFrame: new THREE.Group(),
       comfortOverlay: new THREE.Mesh(), xrCamera: new THREE.PerspectiveCamera(),
     });
-    const world = new PrologueWorld({ place, paint, getReach: () => reach, isReducedMotion: () => reduced, isPassthrough: () => false, onComplete: () => undefined, pulseUiTap: () => undefined });
+    const world = new PrologueWorld({ place, paint, getReach: () => reach, isReducedMotion: () => reduced, isPassthrough: () => passthrough, onComplete, pulseUiTap: () => undefined });
     expect(world.begin()).toBe(true);
     return world;
   };
@@ -96,11 +171,12 @@ describe('the opening', () => {
     const world = open();
     const front = domeOf(world).material.uniforms.uFront;
     const crystal = mesh(world, 'quest-prologue-crystal');
-    world.step(idle);
+    // Before its first step: it is drawn like this until the head's place is known, and on the frame that opens it from Home.
     expect(front.value).toBe(0);
     expect(crystal.scale.x).toBeLessThan(0.6);
     expect(crystal.material.color.r).toBeLessThan(0.3);
     expect(mesh(world, 'quest-prologue-card').material.opacity).toBe(0);
+    expect(mesh(world, 'quest-prologue-glow').material.opacity).toBe(0);
     const atoms = mesh(world, 'quest-prologue-atoms');
     atoms.geometry.computeBoundingBox();
     const p = atoms.geometry.getAttribute('position');
@@ -117,13 +193,43 @@ describe('the opening', () => {
     world.exit();
   });
 
-  it('is at its end in the very first frame under Reduce Motion', () => {
-    reduced = true;
+  it.each(['Reduce Motion', 'passthrough'])('is at its end before its first step under %s, and still after it', (which) => {
+    reduced = which === 'Reduce Motion';
+    passthrough = !reduced;
     const world = open();
+    for (let frame = 0; frame < 2; frame++) {
+      expect(domeOf(world).material.uniforms.uFront.value).toBe(ALL_LIT);
+      expect(mesh(world, 'quest-prologue-card').material.opacity).toBe(1);
+      expect(mesh(world, 'quest-prologue-crystal').scale.x).toBe(1);
+      // In passthrough the player's own room is the background, from the first frame on.
+      let seen: THREE.Object3D | null = domeOf(world);
+      while (seen?.visible) seen = seen.parent;
+      expect(seen === null).toBe(!passthrough);
+      world.step(idle);
+    }
+    world.exit();
+  });
+
+  it.each(['skip', 'next'] as const)('does nothing for a press on "%s" while its card is dark, and all of it once the card can be read', (id) => {
+    const done = vi.fn();
+    const world = open(done);
+    const origin = new THREE.Vector3(idle.viewer.x, 1.2, idle.viewer.z);
+    const point = (selecting: boolean) => {
+      const direction = new THREE.Vector3().copy(world.buttonWorldCentre(id)! as THREE.Vector3).sub(origin).normalize();
+      world.step({ ...idle, rays: [{ hand: 'right', origin, direction, selecting }], selectPressed: selecting });
+      return world.hitTestTarget({ origin, direction });
+    };
     world.step(idle);
-    expect(domeOf(world).material.uniforms.uFront.value).toBe(ALL_LIT);
-    expect(mesh(world, 'quest-prologue-card').material.opacity).toBe(1);
-    expect(mesh(world, 'quest-prologue-crystal').scale.x).toBe(1);
+    expect(point(false)).toBe(false);
+    expect(point(true)).toBe(false);
+    // Held until long after the card has come up, it is still the press from the dark.
+    for (let t = 0; t < SHOT.waitSec + 2; t += 0.05) point(true);
+    expect(done).not.toHaveBeenCalled();
+    expect(world.beatIndex).toBe(0);
+    expect(point(false)).toBe(true);
+    point(true);
+    expect(done).toHaveBeenCalledTimes(id === 'skip' ? 1 : 0);
+    expect(world.beatIndex).toBe(id === 'next' ? 1 : 0);
     world.exit();
   });
 

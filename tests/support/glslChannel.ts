@@ -8,6 +8,7 @@ const FUNCTIONS = {
   sin: Math.sin,
   cos: Math.cos,
   pow: Math.pow,
+  exp: Math.exp,
   fract: (x: number) => x - Math.floor(x),
   step: (edge: number, x: number) => (x < edge ? 0 : 1),
   clamp: (x: number, a: number, b: number) => Math.min(b, Math.max(a, x)),

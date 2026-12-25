@@ -86,6 +86,8 @@ export function createPaintedSky(mirror: typeof skyMirrorUniforms | null = null,
   let id: string | null = null;
   let turn = 0;
   let loading: Promise<void> | null = null;
+  /** Its own flag: a load that fails at once has ended before `show` has its promise. */
+  let busy = false;
   let shownAt = -1;
 
   const setMix = (mix: number) => {
@@ -121,7 +123,10 @@ export function createPaintedSky(mirror: typeof skyMirrorUniforms | null = null,
       for (const f of [...faces, ...copies]) f.close?.();
       if (err) console.warn(`painted sky: ${id} did not load; the plain sky stays`, err);
     } finally {
-      if (mine === turn) loading = null;
+      if (mine === turn) {
+        loading = null;
+        busy = false;
+      }
     }
   };
 
@@ -131,7 +136,7 @@ export function createPaintedSky(mirror: typeof skyMirrorUniforms | null = null,
       return id;
     },
     get settled() {
-      return loading === null;
+      return !busy;
     },
     show(next) {
       if (next === id && (loading || uniforms.uSky.value)) return loading ?? Promise.resolve();
@@ -139,6 +144,7 @@ export function createPaintedSky(mirror: typeof skyMirrorUniforms | null = null,
       release();
       id = next;
       const urls = next === null ? null : paintedSkyUrls(next);
+      busy = urls !== null;
       loading = urls ? load(urls, turn) : null;
       return loading ?? Promise.resolve();
     },
@@ -153,6 +159,7 @@ export function createPaintedSky(mirror: typeof skyMirrorUniforms | null = null,
     dispose() {
       turn++;
       loading = null;
+      busy = false;
       id = null;
       release();
     },

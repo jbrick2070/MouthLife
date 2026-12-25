@@ -160,4 +160,72 @@ describe('a held crystal and the glove', () => {
     }
     vi.restoreAllMocks();
   });
+
+  /** The opening with its crystal floating, a frame at a time. */
+  const openWithCrystal = (reduced: boolean) => {
+    const paint = new CabPaint();
+    const pw = new PrologueWorld({
+      place: new PlaceSession({ gameplayScene: new THREE.Scene(), rig: new THREE.Group(), room: new THREE.Group(), cabFrame: new THREE.Group(), comfortOverlay: new THREE.Mesh(), xrCamera: new THREE.PerspectiveCamera() }),
+      paint, getReach: () => 'normal', isReducedMotion: () => reduced, isPassthrough: () => false, onComplete: noop, pulseUiTap: noop,
+    });
+    expect(pw.begin()).toBe(true);
+    const step = (over: Partial<PrologueStepContext> = {}, frames = 1) => {
+      for (let i = 0; i < frames; i++) pw.step({ dt: 1 / 72, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [], selectPressed: false, confirmPressed: false, skipPressed: false, handTips: [], leftHand: null, rightHand: null, ...over });
+    };
+    const centre = () => { const p = pw.crystalWorldCentre()!; return new THREE.Vector3(p.x, p.y, p.z); };
+    step({}, 20);
+    return { pw, step, centre, close: () => { pw.exit(); paint.dispose(); } };
+  };
+  const ahead = new THREE.Quaternion();
+
+  it('holds still while the other hand is at it, and goes on to its place when that hand leaves', () => {
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+    for (const reduced of [false, true]) {
+      const { pw, step, centre, close } = openWithCrystal(reduced);
+      const palm = centre();
+      const rightHand = hand(palm, ahead, true);
+      step({ rightHand }, 4);
+      const seen = centre();
+      step({ rightHand, leftHand: hand(seen, ahead) }, 80);
+      expect(centre().distanceTo(seen), `reduced ${reduced}`).toBeLessThan(0.02);
+      expect(pw.crystalHeldBy).toBe('right');
+      step({ rightHand, leftHand: hand(seen.clone().add(new THREE.Vector3(-0.4, 0, 0)), ahead) }, 60);
+      expect(centre().distanceTo(palm), `reduced ${reduced}`).toBeGreaterThan(0.1);
+      close();
+    }
+    vi.restoreAllMocks();
+  });
+
+  it.each([false, true])('turns with the wrist at once (Reduce Motion: %s)', (reduced) => {
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+    const { pw, step, centre, close } = openWithCrystal(reduced);
+    const palm = centre();
+    step({ rightHand: hand(palm, ahead, true) }, 60);
+    const out = centre().sub(palm);
+    const rods = pw.activeScene!.getObjectByName('quest-prologue-crystal')!;
+    const was = rods.quaternion.clone();
+    step({ rightHand: hand(palm, wrist, true) });
+    expect(centre().sub(palm).distanceTo(out.applyQuaternion(wrist))).toBeLessThan(1e-3);
+    expect(rods.quaternion.angleTo(wrist.clone().multiply(was))).toBeLessThan(1e-3);
+    close();
+    vi.restoreAllMocks();
+  });
+
+  it('passes to a hand that closes where the crystal was seen, just after it was taken and once it is at rest', () => {
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+    for (const heldFrames of [1, 90]) {
+      const { pw, step, centre, close } = openWithCrystal(false);
+      const rightHand = hand(centre(), ahead, true);
+      step({ rightHand }, heldFrames);
+      const seen = centre();
+      // The other hand takes a second to close on it.
+      step({ rightHand, leftHand: hand(seen, ahead) }, 72);
+      const before = centre();
+      step({ rightHand, leftHand: hand(seen, ahead, true) });
+      expect(pw.crystalHeldBy, `held ${heldFrames} frames`).toBe('left');
+      expect(centre().distanceTo(before)).toBeLessThan(1e-3);
+      close();
+    }
+    vi.restoreAllMocks();
+  });
 });
