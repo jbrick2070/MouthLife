@@ -274,6 +274,10 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
   const ahead = new THREE.Vector3(0, 0, 1);
   const look3 = new THREE.Vector3();
 
+  const seat = new THREE.Vector3();
+
+  /** The rods' size in the opening. The atoms keep theirs, so a seat on the rods has to follow it. */
+  let opened = 1;
   let beat = 0;
   let beatSec = 0;
   let settle = 1;
@@ -351,7 +355,7 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
         const k = fluoride++;
         if (beat === 2) {
           locked = reducedMotion ? 1 : ease((beatSec - SETTLE_SEC * 0.5 - k * FLUORIDE_EVERY_SEC) / FLUORIDE_FLIGHT_SEC);
-          target.lerp(seats[k], locked);
+          target.lerp(seat.copy(seats[k]).multiplyScalar(opened), locked);
         }
       }
       const at = current[a];
@@ -419,6 +423,7 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
     setOpening(l: number, scale: number): void {
       light = l;
       mesh.material.color.setScalar(0.15 + 0.85 * l);
+      opened = scale;
       atomMesh.scale.setScalar(1 / scale);
       haloMesh.scale.setScalar(1 / scale);
     },
