@@ -85,6 +85,19 @@ extension AppFeel {
         return index % 5 == 1 ? .middle : .faint
     }
 
+    /// Where a star stands: a unit direction. Its height and its turn come from two separate hashes, so the sky
+    /// fills instead of showing one band or a grid. Web twin: `buildStarGeometry` in models/homeSky.ts.
+    public static func starDirection(_ index: Int) -> SIMD3<Double> {
+        func hash(_ a: Double, _ b: Double) -> Double {
+            let v = sin(Double(index) * a + b) * 43758.5453
+            return v - v.rounded(.down)
+        }
+        let u = 1 - 2 * hash(127.1, 311.7)
+        let theta = 2 * Double.pi * hash(269.5, 183.3)
+        let s = max(0, 1 - u * u).squareRoot()
+        return SIMD3<Double>(cos(theta) * s, u, sin(theta) * s)
+    }
+
     /// A slow, slight twinkle for one of the sky's groups; all hold still under Reduce Motion.
     public static func starTwinkle(group: Int, timeSec: Double, reducedMotion: Bool) -> Double {
         if reducedMotion { return 0.93 }

@@ -56,6 +56,8 @@ public final class CompanionArchNodes {
     public let crownFrames: [CompanionCrownFrame]
     public let gingivaNode: SCNNode
     public let gingivaMaterial: SCNMaterial
+    private let enamelMaterial: SCNMaterial
+    private var jawShade = SIMD4<Float>(0, 0, 0, 0)
     public let sugarSplatNodes: [SCNNode]
     public let polishHaloNode: SCNNode
     public let coachBrushNode: SCNNode
@@ -76,6 +78,7 @@ public final class CompanionArchNodes {
         crownFrames: [CompanionCrownFrame],
         gingivaNode: SCNNode,
         gingivaMaterial: SCNMaterial,
+        enamelMaterial: SCNMaterial,
         sugarSplatNodes: [SCNNode],
         polishHaloNode: SCNNode,
         coachBrushNode: SCNNode,
@@ -92,6 +95,7 @@ public final class CompanionArchNodes {
         self.crownFrames = crownFrames
         self.gingivaNode = gingivaNode
         self.gingivaMaterial = gingivaMaterial
+        self.enamelMaterial = enamelMaterial
         self.sugarSplatNodes = sugarSplatNodes
         self.polishHaloNode = polishHaloNode
         self.coachBrushNode = coachBrushNode
@@ -102,6 +106,7 @@ public final class CompanionArchNodes {
     }
 
     public func setHubModeLayout() {
+        shadeJaws(upper: 1, lower: 1)
         lowerJawNode.isHidden = false
         lowerJawNode.simdPosition = .zero
         lowerJawNode.opacity = 1.0
@@ -504,6 +509,7 @@ public final class CompanionArchNodes {
     private func applyJaws(_ cam: BrushCameraTarget) {
         Self.apply(cam.upperJaw, to: upperJawNode)
         Self.apply(cam.lowerJaw, to: lowerJawNode)
+        shadeJaws(upper: cam.upperJaw.opacity, lower: cam.lowerJaw.opacity)
     }
 
     private static func apply(_ jaw: BrushCameraJaw, to node: SCNNode) {
@@ -513,7 +519,19 @@ public final class CompanionArchNodes {
         }
         node.isHidden = !jaw.visible
         node.simdPosition = SIMD3<Float>(jaw.offset)
-        node.opacity = CGFloat(jaw.opacity)
+        // The jaw stays solid: see-through, its teeth and gum showed doubled through each other.
+        // Its dimming is in the enamel and gum paint (`jawShade`).
+        node.opacity = 1
+    }
+
+    /// How far each jaw is turned toward the dark (0 as it is), for the enamel and the gum.
+    private func shadeJaws(upper: Double, lower: Double) {
+        let shade = SIMD4<Float>(Float(1 - min(1, max(0, upper))), Float(1 - min(1, max(0, lower))), 0, 0)
+        guard shade != jawShade else { return }
+        jawShade = shade
+        let value = NSValue(scnVector4: RenderBridge.scnVec4(shade))
+        enamelMaterial.setValue(value, forKey: "jawShade")
+        gingivaMaterial.setValue(value, forKey: "jawShade")
     }
 
     /// Updates 3D sticky sugar-plaque overlay blobs on the Companion Arch (0..6 active splats).
@@ -1667,6 +1685,7 @@ public enum ProceduralMeshBuilder {
             crownFrames: crownFrames,
             gingivaNode: gingivaNode,
             gingivaMaterial: resolvedGumMat,
+            enamelMaterial: enamelMaterial,
             sugarSplatNodes: splatNodes,
             polishHaloNode: polishHaloNode,
             coachBrushNode: coachBrushNode,
@@ -1736,22 +1755,6 @@ public enum ProceduralMeshBuilder {
         let brushRoot = SCNNode()
         brushRoot.name = "PacerCoachToothbrush"
         brushRoot.isHidden = true
-
-        // Glowing mint-cyan contact spotlight halo + translucent 45° luminous contact plane wedge
-        let contactHalo = SCNTorus(ringRadius: 1.02, pipeRadius: 0.068)
-        contactHalo.ringSegmentCount = 36
-        contactHalo.materials = [makeUnlitGlowMaterial(hex: 0x2DD4BF, opacity: 0.90, additive: true)]
-        let haloNode = SCNNode(geometry: contactHalo)
-        haloNode.simdEulerAngles = SIMD3<Float>(.pi * 0.5, 0, 0)
-        haloNode.simdPosition = SIMD3<Float>(0, 0, 0.05)
-        brushRoot.addChildNode(haloNode)
-
-        // Luminous gold-mint bristle contact plane ribbon so the 45° / Flat / Vertical angle reads from 3 feet away!
-        let anglePlane = SCNBox(width: 1.48, height: 1.72, length: 0.04, chamferRadius: 0.02)
-        anglePlane.materials = [makeUnlitGlowMaterial(hex: 0xFBBF24, opacity: 0.34, additive: true)]
-        let anglePlaneNode = SCNNode(geometry: anglePlane)
-        anglePlaneNode.simdPosition = SIMD3<Float>(0, -0.05, 0.03)
-        brushRoot.addChildNode(anglePlaneNode)
 
         // 3 x 6 soft tapered sonic bristle tufts (tips at z=0, bases at z=+0.84)
         let bristlesGroup = SCNNode()
@@ -2052,8 +2055,9 @@ public enum ProceduralMeshBuilder {
             var neckD = 0.9
             var zenith = 0.0
             var rootU = 0.0
-            for (i, sp) in spans.enumerated() where sClamped >= sp.s0 && sClamped <= sp.s1 {
-                rootU = (sClamped - sp.s0) / max(1e-6, sp.s1 - sp.s0)
+            // A column in the gap between two teeth takes the nearer one: left unclaimed, it stood out as a fin.
+            for (i, sp) in spans.enumerated() where sClamped >= sp.s0 - 0.0076 && sClamped <= sp.s1 + 0.0076 {
+                rootU = min(1.0, max(0.0, (sClamped - sp.s0) / max(1e-6, sp.s1 - sp.s0)))
                 // eased from tooth to tooth, so the ridge's edge has no steps
                 let beside = i + (rootU < 0.5 ? -1 : 1)
                 let next = spans.indices.contains(beside) ? spans[beside] : sp
@@ -2116,7 +2120,7 @@ public enum ProceduralMeshBuilder {
 
                 colors[idx * 4] = ao
                 colors[idx * 4 + 1] = marginal
-                colors[idx * 4 + 2] = 0.0
+                colors[idx * 4 + 2] = invertVertically ? 1.0 : 0.0 // which jaw, for `jawShade`
                 colors[idx * 4 + 3] = 0.0 // < 0.95 sentinel
             }
         }
@@ -2330,12 +2334,9 @@ public enum ProceduralMeshBuilder {
             var colors: [Float] = []
             var indices: [UInt32] = []
             for i in stride(from: group, to: starCount, by: groups) {
-                let frac = (Double(i) * 0.61803398875).truncatingRemainder(dividingBy: 1.0)
-                let u = Float(frac * 2.0 - 1.0)
-                let theta = Float(i) * 2.3999632
                 let r = Float(95 + (i % 7) * 14)
-                let s = sqrt(max(0.0, 1.0 - u * u))
-                let at = SIMD3<Float>(cos(theta) * s * r, u * r * 0.75 + 10.0, sin(theta) * s * r)
+                let dir = SIMD3<Float>(AppFeel.starDirection(i))
+                let at = SIMD3<Float>(dir.x * r, dir.y * r * 0.75 + 10.0, dir.z * r)
 
                 // the radius in screen pixels (as the square points it replaces), and how bright
                 let radius: CGFloat

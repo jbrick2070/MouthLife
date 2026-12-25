@@ -562,6 +562,7 @@ public enum EnamelShaders {
     float4 worldSizeAndTime;
     float4 headlampVec;
     float4 flossCue;
+    float4 jawShade;
     float4 districtSealAges;
     float4x4 paletteMatrixA;
     float4x4 paletteMatrixB;
@@ -1013,7 +1014,8 @@ public enum EnamelShaders {
         foamAmount = max(foamAmount, fall * (1.0 - age / 2.4) * fm.w);
     }
     if (foamAmount > 0.01) {
-        float2 fq = worldPos.xz * 5.5 + float2(motionTime * 0.35, -motionTime * 0.22);
+        // On a standing tooth the height moves the bubbles too, or they draw upright streaks and a net of lines.
+        float2 fq = (mouth ? plaqueUv : worldPos.xz) * 5.5 + float2(motionTime * 0.35, -motionTime * 0.22);
         float b1 = enamelValueNoise(fq);
         float b2 = enamelValueNoise(fq * 2.4 + 4.1);
         float bub = b1 * 0.62 + b2 * 0.50;
@@ -1022,7 +1024,7 @@ public enum EnamelShaders {
         float boundary = 0.45 + 1.4 * contourEdge + 0.5 * (1.0 - plaqueMask);
         baseColor = mix(baseColor, float3(0.93, 1.0, 1.0), clamp(foamAmount * bubbles * 0.50 * boundary, 0.0, 0.85));
         float foamAudioBoost = 1.0 + audioBass * 0.35 + audioHigh * 0.30;
-        emissionGlow += float3(0.40, 0.95, 1.0) * foamAmount * (rimRing * 0.55 * foamAudioBoost + bubbles * 0.12);
+        emissionGlow += float3(0.40, 0.95, 1.0) * foamAmount * (rimRing * (mouth ? 0.10 : 0.55) * foamAudioBoost + bubbles * 0.12);
     }
 
     // Companion Crown Touch Specular Ripples
@@ -1159,7 +1161,9 @@ public enum EnamelShaders {
             float quadRim = pow(max(1.0 - NdotV, 0.0), 1.45);
             float3 quadCyan = mix(float3(0.08, 0.84, 0.96), float3(0.98, 0.84, 0.32), preEchoStrength * 0.45);
             baseColor = mix(baseColor, mix(baseColor, quadCyan, (0.10 + 0.20 * quadRim) * surfFocus), 0.82);
-            emissionGlow += quadCyan * surfFocus * 0.42 * (0.20 + 0.18 * coachPulse + 0.20 * grooveLift + 0.28 * quadRim);
+            // The cue sits on the tooth's edge, so its face stays ivory (as on the web).
+            float cueEdge = mix(0.35, 1.6, pow(max(1.0 - NdotV, 0.0), 3.0));
+            emissionGlow += quadCyan * surfFocus * 0.42 * (0.20 + 0.18 * coachPulse + 0.20 * grooveLift + 0.28 * quadRim) * cueEdge;
         } else if (activeSurfaceIdx <= -2) {
             // Purple Total Care Fluoride Rinse Bonus: sloshing Royal Amethyst liquid wave + live Gyro tilt meniscus + Fluorapatite seal!
             float sealProg = clamp(preEchoStrength, 0.0, 1.0);
@@ -1190,7 +1194,7 @@ public enum EnamelShaders {
             emissionGlow += float3(0.16, 0.76, 0.82) * (0.09 + 0.20 * crystalRim + audioHigh * 0.08);
         } else {
             // Upcoming Frosted Enamel (+ 0.85s pre-echo warm pulse right before switching quadrants!)
-            baseColor = mix(baseColor * float3(0.60, 0.64, 0.70), float3(0.16, 0.22, 0.28), 0.18);
+            baseColor *= float3(0.64, 0.64, 0.63); // a neutral dim ivory: the active quarter leads
             emissionGlow *= 0.20;
             if (upcomingQuadrant == vertQuad && preEchoStrength > 0.01) {
                 float prePulse = 0.65 + 0.35 * sin(motionTime * 12.0);
@@ -1219,6 +1223,9 @@ public enum EnamelShaders {
 
     // Self-contained biophysical BRDF + filmic highlight rolloff + sRGB->linear Metal encode (zero double-lighting!)
     float3 totalSrgb = baseColor + emissionGlow * 0.62;
+    // 2-Min Brush: the other jaw is a solid, neutral dim ivory (web: `uJawDim`, the same numbers).
+    float jawDim = 1.0 - (quadCode < 0.5 ? jawShade.x : jawShade.y);
+    if (hasCustomMeta && jawDim < 0.999) { totalSrgb = mix(float3(0.11, 0.105, 0.10), totalSrgb * 0.82, jawDim); }
     float3 filmic = totalSrgb / (1.0 + totalSrgb * 0.34);
     float3 finalLinear = pow(clamp(filmic, float3(0.0), float3(1.2)), float3(2.15));
 
@@ -1258,6 +1265,7 @@ public enum EnamelShaders {
     public static let gingivaSurfaceModifierMSL: String = #"""
     #pragma arguments
     float3 gingivaBaseColor;
+    float4 jawShade;
     float4 gingivaTimeAndBreath;
     float4 headlampVec;
     float4 depthCueVec;
@@ -1391,6 +1399,8 @@ public enum EnamelShaders {
 
     float3 totalGumSrgb = col + sssGlow * 0.42 + specGlow * 0.36;
     float3 gumFilmic = totalGumSrgb / (1.0 + totalGumSrgb * 0.36);
+    float jawDim = 1.0 - (hasMeta && meta.z > 0.5 ? jawShade.x : jawShade.y);
+    if (jawDim < 0.999) { gumFilmic = mix(float3(0.11, 0.105, 0.10), gumFilmic * 0.82, jawDim); }
     float3 gumLinear = pow(clamp(gumFilmic, float3(0.0), float3(1.1)), float3(2.15));
 
     _surface.diffuse = float4(0.0, 0.0, 0.0, 1.0);
@@ -1617,6 +1627,7 @@ public enum EnamelShaders {
 
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "headlampVec")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "flossCue")
+        mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "jawShade")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(-1, -1, -1, -1)), forKey: "districtSealAges")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "waveMatrix")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "districtBoxesMatrix")
@@ -1695,6 +1706,7 @@ public enum EnamelShaders {
         )
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(0, 0, 0, 0)), forKey: "headlampVec")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(18.0, 0.085, 0, 0)), forKey: "depthCueVec")
+        mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(0, 0, 0, 0)), forKey: "jawShade")
         setQualityTier(material: mat, tier: qualityTier)
         return mat
     }
