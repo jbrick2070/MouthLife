@@ -55,7 +55,7 @@ let loading: Promise<VrEntityModelSet | null> | null = null;
 let loadedSet: VrEntityModelSet | null = null;
 const allTextures: THREE.Texture[] = [];
 
-function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number): THREE.Texture {
+function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number, listed: boolean): THREE.Texture {
   const t = new THREE.Texture(bmp);
   t.addEventListener('dispose', () => bmp.close());
   t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
@@ -67,16 +67,21 @@ function makeTexture(bmp: ImageBitmap, srgb: boolean, maxAnisotropy: number): TH
   t.generateMipmaps = true;
   t.anisotropy = Math.max(1, Math.min(4, maxAnisotropy));
   t.needsUpdate = true;
-  allTextures.push(t);
+  if (listed) allTextures.push(t);
   return t;
 }
 
-export async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number): Promise<THREE.Texture | null> {
+/** Adds pictures fetched with `listed` off to the upload list, once it is known that they will be drawn. */
+export function listEntityTextures(...textures: readonly (THREE.Texture | null)[]): void {
+  for (const t of textures) if (t && !allTextures.includes(t)) allTextures.push(t);
+}
+
+export async function fetchImage(url: string, srgb: boolean, maxAnisotropy: number, listed = true): Promise<THREE.Texture | null> {
   if (typeof createImageBitmap !== 'function') return null;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   const bmp = await createImageBitmap(await res.blob());
-  return makeTexture(bmp, srgb, maxAnisotropy);
+  return makeTexture(bmp, srgb, maxAnisotropy, listed);
 }
 
 export async function fetchMlp(url: string): Promise<PropMesh> {

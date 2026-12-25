@@ -110,7 +110,7 @@ import { loadVrCabModels, retryVrCabModels, vrCabModelsNow, vrCabModelsSettled }
 import { cabBodyModelNow, cabBodyModelSettled, loadCabBodyModel, retryCabBodyModel } from './cockpit/cabBodyModel';
 import { bendFingers } from './cockpit/gloveFingers';
 import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
-import { loadVrSpring, vrSpringSettled } from './stage/springLook';
+import { loadVrSpring, retryVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
@@ -241,7 +241,7 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
-import { GATE_MAP, loadGatePicture } from './stage/gateLook';
+import { GATE_MAP, loadGatePicture, retryGatePicture } from './stage/gateLook';
 import { CAB_SPARK, sparkPicture } from './stage/sparkShapes';
 import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
@@ -3421,6 +3421,7 @@ function startPrewarm(fresh = true): void {
     // So are the cockpit's files that failed; one that only came late is here already.
     retryVrCabModels(renderer.capabilities.getMaxAnisotropy());
     retryCabBodyModel(renderer.capabilities.getMaxAnisotropy());
+    retryVrSpring(renderer.capabilities.getMaxAnisotropy());
     if (TEST_HOOKS) {
       testWarmActive = false;
       testWarmStartMs = null;
@@ -3448,8 +3449,11 @@ function startPrewarm(fresh = true): void {
     // The first session's own sky, so its first second is not the plain one. Not once a session runs: an erase in
     // another tab makes the next session a first one again, and the place that is open now has asked for its own.
     const place = enteredVrOnce || presenting ? null : firstPlace();
+    // With the props already here, the gates' picture is asked for again only if it failed.
+    const props = propAssetsNow();
     prewarmPictures.start([
       cabSky.painted.show(cabSky.painted.id),
+      ...(props ? [retryGatePicture(props, PROP_MAP_ANISOTROPY)] : []),
       ...(place ? [readyPlaceSky(place)] : []),
       ...[surgeStrip, sparkPicture].filter((p) => !p.settled).map((p) => p.load()),
     ]);

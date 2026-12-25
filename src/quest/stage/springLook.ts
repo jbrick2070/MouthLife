@@ -12,8 +12,8 @@ import { groundUnder, sampleTerrainHeight } from '../../engine/physics/Collision
 import { pickSpringTint } from '../../engine/render/landmarkContrast';
 import type { WorldCartridge } from '../../engine/types';
 import { CAB_NEAR_FADE_M } from './closeUp';
-import { fetchImage, fetchMlp, loadVrEntityModels, makeEntityMaterial, makeInst, NEAR_SINK, nearLeft, nearWidth, type EntityModelFrame, type VrEntityAssetPair } from './germLook';
-import { inTime } from './inTime';
+import { fetchImage, fetchMlp, listEntityTextures, loadVrEntityModels, makeEntityMaterial, makeInst, NEAR_SINK, nearLeft, nearWidth, vrEntityModelsNow, type EntityModelFrame, type VrEntityAssetPair } from './germLook';
+import { KeptLoad } from './inTime';
 import { contactShadowMaterial, SHADOW } from './streetProps';
 
 export const SPRING_CAP = 8;
@@ -43,18 +43,38 @@ export interface VrSpringSet {
 
 /** The springs' four small files come after the germ models, so this limit is short: the warm-up waits for it (ms). */
 const LOAD_TIMEOUT_MS = 3000;
-let loading: Promise<VrSpringSet | null> | null = null;
-let loaded: VrSpringSet | null = null;
-let settled = false;
+const springs = new KeptLoad<VrSpringSet>('[quest] the spring models are late; the rings stay for now');
 
 /** Whether the entity models and the springs have finished loading (or fell back). */
 export function vrSpringSettled(): boolean {
-  return settled;
+  return springs.settled;
 }
 
 /** The loaded springs, or null before the load or without them. */
 export function vrSpringNow(): VrSpringSet | null {
-  return loaded;
+  return springs.value;
+}
+
+/** All four files or none: a picture that came without the rest is let go, and is in no list for the upload. */
+async function askSprings(maxAnisotropy: number): Promise<VrSpringSet | null> {
+  if (!vrEntityModelsNow()) return null;
+  const jobs = [
+    fetchMlp(basinUrl),
+    fetchMlp(waterUrl),
+    fetchImage(colourUrl, true, maxAnisotropy, false),
+    fetchImage(normalUrl, false, maxAnisotropy, false),
+  ] as const;
+  // Every request has ended before the springs can be asked for again.
+  await Promise.allSettled(jobs);
+  try {
+    const [basin, water, color, normal] = await Promise.all(jobs);
+    listEntityTextures(color, normal);
+    return { basin: { mesh: basin, color, normal }, water: { mesh: water, color, normal } };
+  } catch (err) {
+    for (const job of [jobs[2], jobs[3]]) void job.then((t) => t?.dispose(), () => undefined);
+    console.warn('the spring models did not load; the rings stay', err);
+    return null;
+  }
 }
 
 /**
@@ -62,26 +82,14 @@ export function vrSpringNow(): VrSpringSet | null {
  * Springs that come too late are not freed: the next city has them.
  */
 export function loadVrSpring(maxAnisotropy = 1): Promise<VrSpringSet | null> {
-  loading ??= (async () => {
-    try {
-      if (await loadVrEntityModels(maxAnisotropy)) {
-        const files = Promise.all([
-          fetchMlp(basinUrl),
-          fetchMlp(waterUrl),
-          fetchImage(colourUrl, true, maxAnisotropy),
-          fetchImage(normalUrl, false, maxAnisotropy),
-        ]).then(([basin, water, color, normal]): VrSpringSet => ({ basin: { mesh: basin, color, normal }, water: { mesh: water, color, normal } }));
-        loaded = await inTime(files, LOAD_TIMEOUT_MS, (late) => (loaded = late));
-        if (!loaded) console.warn('the spring models are late; the rings stay for now');
-      }
-    } catch (err) {
-      console.warn('the spring models did not load; the rings stay', err);
-    } finally {
-      settled = true;
-    }
-    return loaded;
-  })();
-  return loading;
+  return springs
+    .load(() => askSprings(maxAnisotropy), LOAD_TIMEOUT_MS, () => loadVrEntityModels(maxAnisotropy))
+    .then(() => springs.value);
+}
+
+/** For a fresh warm-up: asks again for springs that failed to load. */
+export function retryVrSpring(maxAnisotropy = 1): void {
+  if (springs.retry()) void loadVrSpring(maxAnisotropy);
 }
 
 /** Where the basin's middle stands: level, up from the ground on a slope so its uphill rim stays clear. */

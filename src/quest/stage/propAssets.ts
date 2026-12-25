@@ -161,11 +161,26 @@ export type PropAssets = Readonly<Record<PropAssetName, PropMesh>>;
 let loading: Promise<PropAssets> | null = null;
 let loaded: PropAssets | null = null;
 
-/** Fetches and decodes every prop once (later calls share the same promise), with the textured ones' picture bytes. */
-export function loadPropAssets(fetcher: (url: string) => Promise<ArrayBuffer> = (url) => fetch(url).then((r) => {
+const fetchBytes = (url: string): Promise<ArrayBuffer> => fetch(url).then((r) => {
   if (!r.ok) throw new Error(`props: ${url} answered ${r.status}`);
   return r.arrayBuffer();
-})): Promise<PropAssets> {
+});
+
+/** A picture that fails to load leaves its prop unpainted, not every prop missing. */
+const fetchPicture = (url: string, name: PropAssetName, fetcher: (url: string) => Promise<ArrayBuffer>): Promise<ArrayBuffer | null> =>
+  fetcher(url).catch((err) => {
+    console.warn(`props: ${name}'s picture did not load; it draws unpainted`, err);
+    return null;
+  });
+
+/** Asks again for a picture whose file failed when the props were loaded. */
+export async function refetchPropPicture(mesh: PropMesh, name: PropAssetName, fetcher: (url: string) => Promise<ArrayBuffer> = fetchBytes): Promise<void> {
+  const url = PROP_TEXTURE_URLS[name];
+  if (mesh.picture === null && url) mesh.picture = await fetchPicture(url, name, fetcher);
+}
+
+/** Fetches and decodes every prop once (later calls share the same promise), with the textured ones' picture bytes. */
+export function loadPropAssets(fetcher: (url: string) => Promise<ArrayBuffer> = fetchBytes): Promise<PropAssets> {
   if (!loading) {
     loading = Promise.all(
       PROP_ASSET_NAMES.map(async (name) => {
@@ -173,13 +188,7 @@ export function loadPropAssets(fetcher: (url: string) => Promise<ArrayBuffer> = 
         const url = PROP_TEXTURE_URLS[name];
         if (url && !mesh.uvs) throw new Error(`props: ${name} has a picture but no UVs`);
         if (!url && mesh.uvs) throw new Error(`props: ${name} has UVs but no picture`);
-        // A picture that fails to load leaves its landmark unpainted, not every prop missing.
-        mesh.picture = url
-          ? await fetcher(url).catch((err) => {
-              console.warn(`props: ${name}'s picture did not load; it draws unpainted`, err);
-              return null;
-            })
-          : null;
+        mesh.picture = url ? await fetchPicture(url, name, fetcher) : null;
         return [name, mesh] as const;
       }),
     ).then((pairs) => {

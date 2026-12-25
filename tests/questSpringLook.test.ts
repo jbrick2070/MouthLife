@@ -268,6 +268,41 @@ describe('the springs on the stage', () => {
     stage.dispose();
   });
 
+  it('that failed are asked for again at a fresh warm-up, once, with no picture left in the upload list meanwhile', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const closed: unknown[] = [];
+    const asked: string[] = [];
+    let down = true;
+    vi.stubGlobal('createImageBitmap', async () => {
+      const bitmap = { close: () => closed.push(bitmap) };
+      return bitmap;
+    });
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url);
+      if (down && url.includes('vr_spring_normal')) return new Response(null, { status: 503 });
+      return new Response(fs.readFileSync(path.join(ROOT, url.split('?')[0])));
+    });
+    const { loadVrSpring, retryVrSpring, vrSpringNow } = await import('../src/quest/stage/springLook');
+    const { vrEntityModelsTextures } = await import('../src/quest/stage/germLook');
+    // Nothing was asked for yet, so there is nothing to ask again.
+    retryVrSpring(1);
+    expect(asked.length).toBe(0);
+    expect(await loadVrSpring(1)).toBeNull();
+    const germs = vrEntityModelsTextures().length;
+    expect(closed.length).toBe(1);
+    down = false;
+    asked.length = 0;
+    retryVrSpring(1);
+    retryVrSpring(1);
+    const set = await loadVrSpring(1);
+    expect(set).not.toBeNull();
+    expect(vrSpringNow()).toBe(set);
+    expect(asked.length).toBe(4);
+    expect(vrEntityModelsTextures().slice(germs)).toEqual([set!.basin.color, set!.basin.normal]);
+    retryVrSpring(1);
+    expect(asked.length).toBe(4);
+  });
+
   it('leave the rings where they were when a spring file does not load', async () => {
     missing = 'vr_spring_water';
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
