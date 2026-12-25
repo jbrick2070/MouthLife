@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FINALE_TIMES, type MolarFinish } from '../src/config/cityFinale';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FinalePlaques } from '../src/quest/finale/FinalePlaques';
 import { FinaleSession } from '../src/quest/finale/finaleSession';
@@ -282,6 +283,25 @@ describe('H1: bare-hand flight plaque targeting and launch-pinch guard', () => {
     const ready = written(() => plaques.updateCityHud(0, false, 'ride', false, 0, true), 1.7);
     expect(Math.abs(ready.get('Ready to Fly?')!)).toBeLessThan(15);
     plaques.dispose();
+  });
+
+  it.each([false, true])('keeps the summit\'s line up over the summit moment once every city is clean (Reduce Motion: %s)', (reduced) => {
+    const shown = (finishes: readonly MolarFinish[], t: number): string[] => {
+      const plaques = new FinalePlaques(0, finishes, 1, () => 1000);
+      const lines: string[] = [];
+      (plaques as unknown as { hudCtx: CanvasRenderingContext2D }).hudCtx.fillText = (text: string) => void lines.push(text);
+      plaques.updateCityHud(t, reduced, 'ride', true, 0, false);
+      plaques.dispose();
+      return lines;
+    };
+    const all: MolarFinish[] = ['pristine', 'clean', 'clean', 'clean', 'pristine'];
+    for (const t of [FINALE_TIMES.climbHop, FINALE_TIMES.summitHop, FINALE_TIMES.portalLift - 0.1]) expect(shown(all, t), `at ${t}`).toContain('You Reached the Summit!');
+    // Not while the ship is still low on the mountain, nor in front of the rings it flies through.
+    for (const t of [FINALE_TIMES.climbHop - 0.1, FINALE_TIMES.portalLift]) expect(shown(all, t), `at ${t}`).not.toContain('You Reached the Summit!');
+    // With a city left, the line still makes way for the first ring.
+    const four: MolarFinish[] = ['pristine', 'clean', 'clean', 'clean', 'empty'];
+    expect(shown(four, 23)).toContain('1 More City to the Summit!');
+    expect(shown(four, FINALE_TIMES.summitHop)).not.toContain('1 More City to the Summit!');
   });
 
   it('guards against the launch pinch skipping or toggling Views, then accepts fresh pinches', async () => {

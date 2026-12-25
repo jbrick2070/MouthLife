@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { buildMeshyGloveGeometry, poseGlove, standaloneGloveGeometry } from '../cockpit/cabControls';
 import { patchMatcap, type CabPaint } from '../cockpit/cabMaterials';
+import { seatOnController } from '../cockpit/gloveFingers';
 import { vrCabModelsNow, vrCabModelsSettled, type VrCabModelSet } from '../cockpit/vrCabModels';
 import { WHITE_MAP } from '../stage/streetProps';
 import type { PrologueHandPose } from './PrologueWorld';
@@ -53,6 +54,7 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
     if (hand && axes) {
       // Closing the hand here takes the crystal or a pin: the fingertips come together, ready to hold it.
       poseGlove(g.mesh, hand.pos, axes.forward, axes.up, hand.held ? 'hold' : 'open', bendDt);
+      if (hand.tracked === false) seatOnController(g.mesh);
       g.seen = true;
     }
     const m = g.mesh.material;

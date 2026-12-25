@@ -13,6 +13,8 @@ import { buildPropGeometry } from './vrCabModels';
 
 /** Where the neck ends inside the coral collar (the head's frame, metres). */
 export const BRUSH_COLLAR = new THREE.Vector3(0, 0.046, 0.285);
+/** Where the boom ends in the head that stands in for the model: inside its back, as that head has no collar. */
+export const PLAIN_BRUSH_COLLAR = new THREE.Vector3(0, 0.046, 0.15);
 /** Turns the head's frame (−z ahead) to the brush pose's (x ahead). */
 export const BRUSH_HEAD_TURN = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
 

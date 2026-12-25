@@ -95,6 +95,20 @@ describe('the open water past the city', () => {
     }
   });
 
+  it.each(CITIES.filter((c) => c !== 'orbit_aurora'))('%s: nothing on the water loses its island or its reflection while it is still drawn', (city) => {
+    const world = new RideWorld(city, kitOf(city));
+    const { quay, mirror, city: models } = world as unknown as Inside & { mirror: THREE.BatchedMesh };
+    let seen = 0;
+    for (let t = 20; t < 28.5; t += 0.05) {
+      world.step(t, 40 + t);
+      if (!models.visible || !RIDE_PLACES[city].some((_p, i) => models.getVisibleAt(i))) continue;
+      seen++;
+      expect([quay.visible, mirror.visible], `at ${t.toFixed(2)} s`).toEqual([true, true]);
+    }
+    expect(seen).toBeGreaterThan(100);
+    world.dispose();
+  });
+
   it("keeps Tokyo's stone islands until they are behind the player", () => {
     const world = new RideWorld('tokyo', kitOf('tokyo'));
     const { quay } = world as unknown as Inside;
@@ -177,6 +191,52 @@ it.each(CITIES)('%s: nothing comes between the player and the tooth on the way u
     }
   });
   expect([...hidden]).toEqual([]);
+  world.dispose();
+});
+
+it('the hug brings the fireworks along and no lit street lamps or lanterns', () => {
+  const world = new RideWorld('grand', kitOf('grand'));
+  const { shared, sparks } = world as unknown as { shared: { uWave: { value: number } }; sparks: THREE.Mesh };
+  const from = sparks.geometry.getAttribute('aFrom');
+  const life = sparks.geometry.getAttribute('aLife');
+  /** The lamps and lanterns the wave of light has reached (rideShaders.ts: lit from uWave - 2 on). */
+  const lit = () => Array.from({ length: life.count }, (_, i) => i).filter((i) => life.getY(i) <= 0 && from.getZ(i) > shared.uWave.value - 2).length;
+  world.step(14, 14);
+  expect(lit()).toBeGreaterThan(100);
+  world.step(34, 57);
+  world.hug(1, 57, new THREE.Object3D(), false);
+  expect(sparks.visible).toBe(true);
+  expect(lit()).toBe(0);
+  // The next flight has its lamps again.
+  world.step(14, 14);
+  expect(lit()).toBeGreaterThan(100);
+  world.dispose();
+});
+
+it('a touch from the first report does not spin the tooth after the flight is seen again, and it twirls again when touched', () => {
+  const world = new RideWorld('toronto', kitOf('toronto'));
+  const { toothMatrix, tooth } = world as unknown as Inside;
+  const report = { won: true, roomShowing: false, still: false };
+  const yaw = () => new THREE.Euler().setFromRotationMatrix(toothMatrix, 'YXZ').y;
+  const turnIn = (clock: number, dt: number) => {
+    world.celebrate(clock, report);
+    const a = yaw();
+    world.celebrate(clock + dt, report);
+    return Math.abs(Math.atan2(Math.sin(yaw() - a), Math.cos(yaw() - a)));
+  };
+  const touch = (clock: number) => {
+    world.root.updateMatrixWorld(true);
+    const middle = new THREE.Vector3(0, 0.5, 0).applyMatrix4(toothMatrix).applyMatrix4(tooth.matrixWorld);
+    expect(world.poke({ origin: { x: middle.x, y: middle.y, z: middle.z + 1 }, direction: { x: 0, y: 0, z: -1 } }, clock)).toBe(true);
+  };
+  const idle = 0.5 / 72;
+  world.celebrate(65, report);
+  touch(65);
+  expect(turnIn(65.1, 1 / 72)).toBeGreaterThan(idle * 4);
+  // Watched again and skipped at once: the clock is back at 4 s.
+  for (const clock of [4, 4.3, 5]) expect(turnIn(clock, 1 / 72), `at ${clock}`).toBeCloseTo(idle, 4);
+  touch(5.1);
+  expect(turnIn(5.2, 1 / 72)).toBeGreaterThan(idle * 4);
   world.dispose();
 });
 

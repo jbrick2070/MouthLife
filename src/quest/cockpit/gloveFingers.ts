@@ -29,6 +29,8 @@ const POSES: Readonly<Record<GlovePose, readonly number[]>> = {
 };
 const NUMBERS = POSES.open.length;
 const SEAT = NUMBERS - 3;
+/** How far a controller's glove that holds something sits from the grip: right, up, back, in the hand's own axes, metres. */
+export const HOLD_SEAT = new THREE.Vector3().fromArray(POSES.hold, SEAT);
 
 /** The four fingers' joints in the glove's metres, (y, z): the knuckle, the middle and the last one. */
 const JOINTS = [

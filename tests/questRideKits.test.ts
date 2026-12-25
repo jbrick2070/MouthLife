@@ -79,6 +79,8 @@ describe('the VR ending ride: the crystal mountain', () => {
     // Turned over by the browser or by the texture, every crystal would be bright at the foot and dark at the tip.
     expect(read.mock.calls[0][1]).toMatchObject({ imageOrientation: 'none' });
     expect([faces.colorSpace, faces.flipY, faces.generateMipmaps]).toEqual([THREE.SRGBColorSpace, false, true]);
+    // The shifted second look into a crystal runs past the picture's side; past its top are the tips, not the feet.
+    expect([faces.wrapS, faces.wrapT]).toEqual([THREE.RepeatWrapping, THREE.ClampToEdgeWrapping]);
     faces.dispose();
     expect(close).toHaveBeenCalledTimes(1);
   });

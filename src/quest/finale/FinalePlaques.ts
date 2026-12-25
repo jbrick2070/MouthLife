@@ -53,6 +53,8 @@ const TAKE_OFF_Y = 302;
  * rings of teeth open where it stands (the flat game's FINALE_TEXT.climb runs on into them).
  */
 const CLIMB_TITLE: readonly [number, number] = [FINALE_TIMES.molarEnd + 0.2, FINALE_TIMES.portalOpen - 0.4];
+/** With every city clean the line is about the summit: from its hop, over the show's summit moment, to the lift into the rings. */
+const SUMMIT_TITLE: readonly [number, number] = [FINALE_TIMES.climbHop, FINALE_TIMES.portalLift];
 const PILL_HIT_PAD_PX = 14;
 /** Two hosts of one city stand this far apart on the badge (canvas pixels): their rims overlap a little, their faces not. */
 const HOSTS_APART = 118;
@@ -159,6 +161,7 @@ export class FinalePlaques {
   private portraits: HostPortraits | null = null;
   private readonly allGold: boolean;
   private readonly finishes: readonly MolarFinish[];
+  private readonly atSummit: boolean;
   private readonly worldIndex: number;
 
   constructor(
@@ -171,6 +174,7 @@ export class FinalePlaques {
     const clampedAniso = Math.min(8, Math.max(1, anisotropy));
     this.worldIndex = worldIndex;
     this.finishes = finishes;
+    this.atSummit = finaleClimbStatus(finishes).left === 0;
     this.allGold = finishes.length >= 5 && finishes.every((f) => f === 'pristine');
     this.hosts = FINALE_HOST_IDS.map((_, i) => resolveHostInfo(i));
 
@@ -332,7 +336,7 @@ export class FinalePlaques {
     const showCity = finaleTextVisible(FINALE_TEXT.city, t);
     const showMolar = finaleTextVisible(FINALE_TEXT.molar, t);
     const showBubble = finaleTextVisible(FINALE_TEXT.bubble, t);
-    const showClimb = finaleTextVisible(CLIMB_TITLE, t);
+    const showClimb = finaleTextVisible(this.atSummit ? SUMMIT_TITLE : CLIMB_TITLE, t);
     const host = finaleHost(t, reducedMotion);
 
     const langKey = vrTextKey();

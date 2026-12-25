@@ -172,6 +172,24 @@ describe('the enamel crystal', () => {
   const positions = (c: ReturnType<typeof buildEnamelCrystal>): THREE.Vector3[] =>
     ENAMEL_ATOMS.map((_, i) => c.atomPosition(i, new THREE.Vector3()));
 
+  it('seats the locked fluoride on the rods while the opening still grows them', () => {
+    /** Where the fluoride is on the rods, in their own full-size measure. */
+    const seated = (size: number): THREE.Vector3[] => {
+      const c = buildEnamelCrystal(new CabPaint());
+      c.setOpening(1, size);
+      c.setBeat(2);
+      run(c, 4);
+      const atoms = c.mesh.getObjectByName('quest-prologue-atoms')!;
+      atoms.updateMatrix();
+      const out = positions(c).filter((_, i) => ENAMEL_ATOMS[i].element === 'fluoride').map((p) => p.applyMatrix4(atoms.matrix));
+      c.dispose();
+      return out;
+    };
+    const whole = seated(1);
+    expect(whole.length).toBeGreaterThan(2);
+    for (const size of [0.6, 0.8]) seated(size).forEach((p, i) => expect(p.distanceTo(whole[i]), `atom ${i} at ${size}`).toBeLessThan(1e-6));
+  });
+
   it('builds at most 2,000 triangles of rods whose unit normals lean from their own facet by less than 36 degrees, all outward', () => {
     const { geometry, ranges } = buildEnamelRodGeometry();
     const p = geometry.getAttribute('position');

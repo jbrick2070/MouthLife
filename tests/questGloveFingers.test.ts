@@ -285,6 +285,26 @@ describe('what the router says the fingers do', () => {
     expect(fingers([], [])).toEqual(['open', 'open']);
   });
 
+  it.each([['right', 'left'], ['right', 'right'], ['left', 'left'], ['left', 'right']] as const)('one-handed, tool hand %s, only the %s controller: its trigger closes its glove, and no other glove', (hand, side) => {
+    const router = start();
+    router.setPrefs({ hand, oneHanded: true });
+    const frame = { getPose: () => ({ transform: { matrix: still } }) };
+    const fingers = (...down: number[]) => {
+      const { grab } = router.sample([{
+        handedness: side,
+        targetRayMode: 'tracked-pointer',
+        targetRaySpace: {},
+        gripSpace: {},
+        profiles: ['meta-quest-touch-plus'],
+        gamepad: { mapping: 'xr-standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 7 }, (_v, i) => ({ pressed: down.includes(i), touched: false, value: down.includes(i) ? 1 : 0 })) },
+      }], frame, {}, still);
+      const [mine, other] = side === hand ? [grab.toolGlove, grab.driveGlove] : [grab.driveGlove, grab.toolGlove];
+      expect([mine.visible, mine.controller, other.visible]).toEqual([true, true, false]);
+      return mine.fingers;
+    };
+    expect([fingers(), fingers(XR_BUTTON.trigger), fingers(XR_BUTTON.squeeze), fingers()]).toEqual(['open', 'grip', 'grip', 'open']);
+  });
+
   it('on a tracked hand: what that hand does, tried on hands recorded on a Quest', () => {
     const joints = { get: (name: string) => ({ name }) };
     const recorded = (pose: unknown): Float32Array => {

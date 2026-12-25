@@ -483,9 +483,9 @@ function createRoutedGlovePose(): RoutedGlovePose {
 /** A tracked index fingertip this far from the middle of the palm is stretched out, metres. */
 const INDEX_OUT_M = 0.075;
 
-/** What a glove's fingers do: closed with the grip or the trigger, and on a tracked hand what that hand does. */
-function gloveFingersFor(controller: boolean, closed: boolean, pad: PadLike | null, hand: HandState): GlovePose {
-  if (controller) return closed || buttonDown(pad, XR_BUTTON.trigger) ? 'grip' : 'open';
+/** What a glove's fingers do: closed with its own controller's grip or trigger, and on a tracked hand what that hand does. */
+function gloveFingersFor(controller: boolean, closed: boolean, trigger: boolean, hand: HandState): GlovePose {
+  if (controller) return closed || trigger ? 'grip' : 'open';
   if (hand.pinching) return 'hold';
   if (!closed) return 'open';
   const tip = hand.indexTip.position;
@@ -1150,8 +1150,10 @@ export class InputRouter {
     rightHandState: HandState,
     leftCtrlMat: ArrayLike<number> | null,
     leftCtrlSqueeze: boolean,
+    leftCtrlTrigger: boolean,
     rightCtrlMat: ArrayLike<number> | null,
     rightCtrlSqueeze: boolean,
+    rightCtrlTrigger: boolean,
     inOneHandedMode: boolean,
   ): void {
     const driveIsLeft = this.prefs.hand !== 'left';
@@ -1402,7 +1404,7 @@ export class InputRouter {
       dg.snapped = this.grabOut.stickHeld;
       dg.alpha = driveAlpha;
       dg.controller = driveHasCtrl;
-      dg.fingers = gloveFingersFor(driveHasCtrl, driveClosed, this.out.drive, driveHandState);
+      dg.fingers = gloveFingersFor(driveHasCtrl, driveClosed, driveIsLeft ? leftCtrlTrigger : rightCtrlTrigger, driveHandState);
       dg.position.x = drivePos.x;
       dg.position.y = drivePos.y;
       dg.position.z = drivePos.z;
@@ -1422,7 +1424,7 @@ export class InputRouter {
       tg.snapped = this.grabOut.leverHeld;
       tg.alpha = toolAlpha;
       tg.controller = toolHasCtrl;
-      tg.fingers = gloveFingersFor(toolHasCtrl, toolClosed, this.out.tool, toolHandState);
+      tg.fingers = gloveFingersFor(toolHasCtrl, toolClosed, driveIsLeft ? rightCtrlTrigger : leftCtrlTrigger, toolHandState);
       tg.position.x = toolPos.x;
       tg.position.y = toolPos.y;
       tg.position.z = toolPos.z;
@@ -1723,7 +1725,7 @@ export class InputRouter {
         const leftRay = this.emitRaySlot('left', leftHandRec, leftHandRayPose, rigWorld, leftHandSelecting, leftHandEdge);
         this.currentToolRay = leftIsTool ? leftRay : rightRay;
       }
-      this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, false);
+      this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, false, null, false, false, false);
       return this.out;
     }
 
@@ -1775,7 +1777,7 @@ export class InputRouter {
         if ((leftHandEdge && !leftHandRayPose) || (rightHandEdge && !rightHandRayPose)) {
           this.out.triggerEdgeMissingRay = true;
         }
-        this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, null, false, true);
+        this.updateCabGrabsAndGloves(leftHandState, rightHandState, null, false, false, null, false, false, true);
         return this.out;
       }
 
@@ -1841,8 +1843,10 @@ export class InputRouter {
         rightHandState,
         activeHand === 'left' ? gripPose : null,
         activeHand === 'left' ? activeSqueeze : false,
+        activeHand === 'left' ? selecting : false,
         activeHand === 'right' ? gripPose : null,
         activeHand === 'right' ? activeSqueeze : false,
+        activeHand === 'right' ? selecting : false,
         true,
       );
       return this.out;
@@ -1954,8 +1958,10 @@ export class InputRouter {
       rightHandState,
       leftIsTool ? toolGripMat : driveGripMat,
       leftIsTool ? toolSqueeze : driveSqueeze,
+      leftIsTool ? toolSelecting : driveSelecting,
       leftIsTool ? driveGripMat : toolGripMat,
       leftIsTool ? driveSqueeze : toolSqueeze,
+      leftIsTool ? driveSelecting : toolSelecting,
       false,
     );
 
