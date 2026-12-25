@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 import { loadPlaqueFilm, PLAQUE_FILM, plaqueFilmTexture, plaqueFilmUniforms } from '../src/quest/stage/plaqueFilm';
 import { MOUND_CAP, PlaqueMounds } from '../src/quest/stage/mounds';
-import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_STREET_NEAR_M, setStreetGive, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
+import { applyStreetPatch, ENAMEL_STREET_PATCHES, occurrences, patchShaderSource, QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_SEAL_GOLD, QUEST_STREET_NEAR_M, setStreetGive, setStreetLamp, setStreetLookForTest, setStreetScale } from '../src/quest/stage/streetShader';
 import { NOISE_CELLS, noiseCell, streetNoiseUniforms } from '../src/quest/stage/streetNoise';
 import { applyTuneSearch, TUNING } from '../src/quest/tuning';
 import { runGlslColour } from './support/glslChannel';
@@ -193,7 +193,9 @@ describe('enamel street patch: anchor guard', () => {
     const gold = (c: number[]) => c[0] - c[2];
     for (const sd of [0, 0.5, 1]) {
       expect(gold(after(1, true, sd))).toBeGreaterThan(gold(porcelain) + 0.1);
-      // Over by the fourth second, and under Reduce Motion (age 99) there is no gold on them at all.
+      // Under Reduce Motion the seal starts here, its wave over: gold at once, as strong as anyone's.
+      if (sd < 1) expect(gold(after(QUEST_SEAL_GOLD.whole, true, sd))).toBeGreaterThan(gold(porcelain) + 0.1);
+      // Over by the fourth second.
       for (const age of [4, 30, 99]) after(age, true, sd).forEach((v, i) => expect(v).toBeCloseTo(porcelain[i], 6));
     }
     expect(gold(after(3, true))).toBeLessThan(gold(after(2, true)));

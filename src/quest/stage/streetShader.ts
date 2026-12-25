@@ -112,6 +112,9 @@ export const QUEST_CROWN_BELOW = -2.5;
  */
 export const QUEST_CROWN_GREEN = -6;
 
+/** A sealed zone's crowns are gold: whole until its wave is over, then fading (seconds since the seal). */
+export const QUEST_SEAL_GOLD = { whole: 2.2, gone: 4 } as const;
+
 /** Polished tooth enamel, shared by the arch round the board and the crowns between districts. */
 export const QUEST_PEARL_GLSL = /* glsl */ `
   vec3 questPearl(vec3 n, vec3 v, vec3 tint, float up, vec3 skyTop, vec3 skyLow) {
@@ -506,7 +509,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
         baseColor += vec3(0.30, 0.21, 0.03) * smoothstep(0.86, 1.0, sweep);
         // The gold passes: when the wave is over the crowns are clean porcelain again, not stained yellow. The
         // zone's fine gold line stays on the street.
-        float qsStay = 1.0 - smoothstep(2.2, 4.0, age);
+        float qsStay = 1.0 - smoothstep(${QUEST_SEAL_GOLD.whole.toFixed(1)}, ${QUEST_SEAL_GOLD.gone.toFixed(1)}, age);
         if (qsCrown) baseColor = mix(qsPlain, baseColor, qsStay);
         float qsWall = 1.0 - clamp(N.y, 0.0, 1.0);
         float qsRimWide = 1.0 - smoothstep(0.0, 1.25, abs(sd));

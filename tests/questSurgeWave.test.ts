@@ -6,6 +6,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
 import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 import { QuestStage, type StageFrame } from '../src/quest/stage/QuestStage';
+import { QUEST_SEAL_GOLD } from '../src/quest/stage/streetShader';
 import { WHITE_MAP } from '../src/quest/stage/streetProps';
 import { SURGE_WAVE, SURGE_WAVE_TRIANGLES, surgeCrestHeight, surgeOpacity, surgeStrip } from '../src/quest/stage/surgeWave';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -223,6 +224,23 @@ describe('the Surge wave in the cab', () => {
     const repeats = Math.abs(first[72] - first[0]) * (100 / (((2 * 2.95) / Math.PI) * 180));
     expect(repeats).toBeGreaterThan(1.8);
     expect(repeats).toBeLessThan(3);
+    s.stage.dispose();
+  });
+
+  it('a zone sealed under Reduce Motion is past its wave at once, then ages as any other, so its crowns turn gold and fade', () => {
+    const s = poured('cab', true);
+    const age = () => (s.city.enamel.material.uniforms.uSealAge.value as number[])[0];
+    expect(age()).toBe(-1);
+    s.session.sealedDistricts[0] = true;
+    const seen: number[] = [];
+    for (let i = 0; i < 72 * 5; i++) {
+      s.draw();
+      seen.push(age());
+    }
+    expect(seen[0]).toBe(QUEST_SEAL_GOLD.whole);
+    expect(seen[72 * 2]).toBe(QUEST_SEAL_GOLD.whole);
+    expect(seen[72 * 3]).toBeCloseTo(3, 1);
+    expect(seen[seen.length - 1]).toBeGreaterThan(QUEST_SEAL_GOLD.gone);
     s.stage.dispose();
   });
 

@@ -51,7 +51,7 @@ import { cockpitDepthCue } from './cockpitLook';
 import { openGumRidges } from './gumRidge';
 import { applyGumPatch, setGumMuseum, setGumScale, type GumUniforms } from './gumShader';
 import { buildMuseumArchStageGroup, supportsMuseumArch } from './museumArch';
-import { applyStreetPatch, setStreetGive, setStreetLamp, setStreetMuseumArch, setStreetScale, type StreetUniforms } from './streetShader';
+import { applyStreetPatch, QUEST_SEAL_GOLD, setStreetGive, setStreetLamp, setStreetMuseumArch, setStreetScale, type StreetUniforms } from './streetShader';
 import type { StageLook } from '../stageLook';
 import { depthCueFor, headlampFor, TABLE_DETAIL } from './tableLook';
 import { CELL_SIZE } from '../../config/gameConfig';
@@ -1191,7 +1191,8 @@ export class QuestStage {
         if (this.sealStartSec[i] === undefined) this.sealStartSec[i] = nowSec;
         const rawAge = Math.max(0, nowSec - this.sealStartSec[i]);
         rawAges[i] = rawAge;
-        ages[i] = reducedMotion ? 99 : rawAge;
+        // Under Reduce Motion the wave is over from the start: the crowns are gold at once, and only fade.
+        ages[i] = reducedMotion ? Math.max(QUEST_SEAL_GOLD.whole, rawAge) : rawAge;
       } else {
         delete this.sealStartSec[i];
         rawAges[i] = -1;
