@@ -29,6 +29,8 @@ import {
   touchPin,
 } from '../src/quest/places/homeLayout';
 import { disposeHomePropTextures, HomeWorld } from '../src/quest/places/HomeWorld';
+import { fetchPropPair } from '../src/quest/places/homeMarkers';
+import { fetchSamplePair } from '../src/quest/places/PrologueWorld';
 import { startOverrideFromSearch } from '../src/quest/places/startPlace';
 import { TUNING } from '../src/quest/tuning';
 import * as THREE from 'three';
@@ -744,7 +746,7 @@ describe('Home: the markers', () => {
 
   function makeHome(reduced = false) {
     const paint = new CabPaint();
-    const state = { reduced };
+    const state = { reduced, passthrough: false };
     const place = new PlaceSession({
       gameplayScene: new THREE.Scene(),
       rig: new THREE.Group(),
@@ -760,7 +762,7 @@ describe('Home: the markers', () => {
       getFinishes: () => ['pristine', 'empty', 'empty', 'empty', 'empty'],
       getReach: () => 'normal',
       isReducedMotion: () => state.reduced,
-      isPassthrough: () => false,
+      isPassthrough: () => state.passthrough,
       onTravel: () => undefined,
       onOpenSettings: () => undefined,
       onOpenResults: () => undefined,
@@ -843,6 +845,33 @@ describe('Home: the markers', () => {
       expectShaded(marker('world_5'));
       expectShaded(marker('pulp_rescue'));
       home.exit();
+    });
+  });
+
+  it('takes the shelf and its stars away with the room in passthrough (E3)', async () => {
+    await withWeb([], async () => {
+      const { home, state, find } = makeHome();
+      home.begin({ hasUnfinishedRun: false });
+      const shelf = () => find<THREE.Group>('quest-home-shelf');
+      home.step(frame);
+      expect(shelf().visible).toBe(true);
+      state.passthrough = true;
+      home.step(frame);
+      expect(shelf().visible).toBe(false);
+      state.passthrough = false;
+      home.step(frame);
+      expect(shelf().visible).toBe(true);
+      home.exit();
+    });
+  });
+
+  it.each([
+    ['Home prop', fetchPropPair],
+    ['prologue sample', fetchSamplePair],
+  ])('fails a %s whose picture answers an error, so it is asked for again (E3)', async (_name, fetchPair) => {
+    await withWeb(['lamp.webp'], async () => {
+      const dir = '/src/quest/assets/vr';
+      await expect(fetchPair(`${dir}/vr_home_lamp.mlp`, `${dir}/vr_home_lamp.webp`, 4)).rejects.toThrow(/404/);
     });
   });
 

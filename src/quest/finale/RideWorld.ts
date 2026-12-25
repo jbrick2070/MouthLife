@@ -75,6 +75,10 @@ export const BURSTS: readonly { t: number; x: number; y: number; z: number; size
   { t: 12.2, x: -13, y: 30, z: -134, size: 11 }, { t: 13, x: 17, y: 34, z: -140, size: 14 }, { t: 14, x: -18, y: 38, z: -146, size: 14 },
 ];
 const SPARKS_EACH = 110;
+/** The hug's and the report's firework clock runs from 6 and wraps after this: past the last burst's end (14 + 3 s), so none is cut off. */
+const SHOW_LOOP_SEC = 11;
+/** The hug is close and its tooth already near white: the bursts light its sea and sky this much, to stay under the whiteness limits. */
+const HUG_FLASH = 0.3;
 
 function propGeometry(mesh: PropMesh, place: RidePlace | null): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
@@ -474,24 +478,7 @@ export class RideWorld {
     (u.uEye.value as THREE.Vector3).set(pose.x, pose.y, pose.z);
     this.dome.position.set(pose.x, 0, pose.z);
 
-    // A firework lights the walls round it, then fades. They open slower than two a second.
-    const flash = u.uFlash.value as THREE.Color;
-    flash.setRGB(0, 0, 0);
-    if (!calm) {
-      const burstColors = this.look.bursts;
-      for (let k = 0; k < BURSTS.length; k++) {
-        const burst = BURSTS[k];
-        const age = burstT - burst.t;
-        if (age < 0 || age > 2) continue;
-        const level = smooth01(age / 0.25) * Math.exp(-age * 2) * 0.5;
-        this.p.set(burst.x, burst.y, burst.z);
-        if (level > flash.r + flash.g + flash.b) (u.uFlashFrom.value as THREE.Vector3).copy(this.p);
-        _tint.set(burstColors[k % burstColors.length]);
-        flash.r += _tint.r * level;
-        flash.g += _tint.g * level;
-        flash.b += _tint.b * level;
-      }
-    }
+    this.lightFromBursts(burstT, calm);
 
     const inCity = pose.z > CITY_GONE_Z;
     const peopled = t < WATER_GONE_T;
@@ -578,6 +565,27 @@ export class RideWorld {
     this.m.decompose(this.root.position, this.root.quaternion, this.root.scale);
   }
 
+  /** A firework lights the walls, sea and sky round it, then fades. They open slower than two a second. */
+  private lightFromBursts(burstT: number, calm: boolean, gain = 1): void {
+    const u = this.shared;
+    const flash = u.uFlash.value as THREE.Color;
+    flash.setRGB(0, 0, 0);
+    if (calm) return;
+    const burstColors = this.look.bursts;
+    for (let k = 0; k < BURSTS.length; k++) {
+      const burst = BURSTS[k];
+      const age = burstT - burst.t;
+      if (age < 0 || age > 2) continue;
+      const level = smooth01(age / 0.25) * Math.exp(-age * 2) * 0.5 * gain;
+      this.p.set(burst.x, burst.y, burst.z);
+      if (level > flash.r + flash.g + flash.b) (u.uFlashFrom.value as THREE.Vector3).copy(this.p);
+      _tint.set(burstColors[k % burstColors.length]);
+      flash.r += _tint.r * level;
+      flash.g += _tint.g * level;
+      flash.b += _tint.b * level;
+    }
+  }
+
   /** The middle of the ring at `z`: where the route passes, so every ring is threaded. */
   private ringMiddle(z: number): { x: number; y: number } {
     const cached = this.ringCache.get(z);
@@ -617,7 +625,9 @@ export class RideWorld {
     if (!calm) {
       this.sparks.visible = true;
       this.sparks.position.set(x, y - 22, z + 45);
-      this.shared.uT.value = 6 + (clock % 8);
+      this.shared.uT.value = 6 + (clock % SHOW_LOOP_SEC);
+      // The sea and sky answer the bursts that are up now, not the ride's stopped clock.
+      this.lightFromBursts(this.shared.uT.value, calm, HUG_FLASH);
     }
   }
 
@@ -630,7 +640,7 @@ export class RideWorld {
     const SHOW_T = 14;
     // The report card is drawn too: the full models start a little closer to pay for it.
     this.nearM = REPORT_NEAR_M;
-    this.step(SHOW_T, clock, this.hasTour ? 2.4 : 1.5, 6 + (clock % 10), o.still);
+    this.step(SHOW_T, clock, this.hasTour ? 2.4 : 1.5, 6 + (clock % SHOW_LOOP_SEC), o.still);
     this.nearM = NEAR_M;
     this.toothGlow.value = PEARL_GLOW;
     if (!o.won) this.sparks.visible = false;

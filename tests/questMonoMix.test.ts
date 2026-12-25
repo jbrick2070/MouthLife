@@ -247,7 +247,9 @@ describe('E3: Mono downmix and captioned-event music ducking', () => {
     ctrl.unlockOnGesture();
     ctrl.setLive(true);
 
+    // One frame of play: the duck counts down on the frame's time, then the sim steps.
     const step = (dt: number) => {
+      ctrl.pumpFrame(dt);
       ctrl.beginStep();
       ctrl.afterStep({
         dt,

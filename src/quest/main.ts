@@ -3990,7 +3990,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
   try {
   // Pump MusicSequencer directly from the unthrottled 72 Hz WebXR frame loop so Chromium's hidden-tab
   // timer throttling (1 Hz -> 1/min after 5 min) can never stutter or stop Quest audio.
-  if (cabAudio.isLive) cabAudio.pumpFrame();
+  if (cabAudio.isLive) cabAudio.pumpFrame(rawDt);
   // G5: count down the 0.8 s calm still breath on the frame clock so pause / system menu suspends it cleanly.
   if (pendingWinReport && !overlay.isOpen && !life.isAway && !homeWorld.isActive && !prologueWorld.isActive) {
     pendingWinBreathLeftSec -= rawDt;
@@ -4236,6 +4236,8 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       overlay.isOpen ||
       viewSwitch.switching ||
       finaleSession.isActive ||
+      // Home or the crystal holds the player: the city behind them is not being brushed.
+      placeSession.holder !== null ||
       session.probeZip !== null ||
       cab.lean >= LEAN_FADE_START_M;
     // The stroke's clock is renderNowSec: in a picture a test has frozen, neither strokes nor the boom's sway go on.

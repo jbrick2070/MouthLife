@@ -9,7 +9,7 @@ import { CellFlag } from '../src/engine/types';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
 import { DEFAULT_COMFORT_PREFS } from '../src/quest/comfortPrefs';
 import { FinaleSession } from '../src/quest/finale/finaleSession';
-import { nextLookKey, RideWorld } from '../src/quest/finale/RideWorld';
+import { BURSTS, nextLookKey, RideWorld } from '../src/quest/finale/RideWorld';
 import { loadRideKit, type RideKit, type RideModel } from '../src/quest/finale/rideKit';
 import { RIDE_PLACES } from '../src/quest/finale/rideLayout';
 import { DirtyPatchCache, type DirtySearchGrid } from '../src/quest/guide';
@@ -160,6 +160,34 @@ describe('C7: Code review bug reproductions', () => {
     expect(ride.root.getObjectByName('ride-mirror')?.visible).toBe(false);
     expect(ride.root.getObjectByName('ride-quay')?.visible).toBe(false);
     expect(ride.root.getObjectByName('ride-water')?.visible).toBe(false);
+    ride.dispose();
+  });
+
+  it('E3: the hug lets every burst finish, and its sea and sky flash with them', () => {
+    const ride = new RideWorld('grand', makeFakeRideKit('grand'));
+    const { uT, uFlash } = (ride as unknown as { shared: Record<string, THREE.IUniform> }).shared;
+    const flash = uFlash.value as THREE.Color;
+    const face = new THREE.Object3D();
+    const lastEnd = Math.max(...BURSTS.map((b) => b.t)) + 3;
+    for (const show of ['hug', 'celebrate'] as const) {
+      let latest = 0;
+      let lit = 0;
+      for (let clock = 55; clock < 72; clock += 0.05) {
+        if (show === 'hug') {
+          // The ride itself has stopped at its end, long after the last burst.
+          ride.step(34, clock, 34, 34);
+          ride.hug(1, clock, face, false);
+        } else ride.celebrate(clock, { won: true, roomShowing: false, still: false });
+        latest = Math.max(latest, uT.value as number);
+        if (flash.r + flash.g + flash.b > 0) lit++;
+      }
+      expect(latest).toBeGreaterThan(lastEnd - 0.1);
+      expect(lit).toBeGreaterThan(100);
+    }
+    // Reduce Motion: no fireworks, no flashes.
+    ride.step(34, 0, 34, 34, true);
+    ride.hug(1, 57, face, true);
+    expect(flash.r + flash.g + flash.b).toBe(0);
     ride.dispose();
   });
 

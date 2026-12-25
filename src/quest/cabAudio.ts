@@ -356,9 +356,16 @@ export class CabAudioController {
     }
   }
 
-  /** Pumps the sequencer from the unthrottled XR render loop while live (eliminates background setInterval throttling). */
-  pumpFrame(): void {
+  /**
+   * Pumps the sequencer from the unthrottled XR render loop while live (eliminates background setInterval throttling).
+   * The caption duck counts down here, on frame time: Home stops the sim's clock but not the music.
+   */
+  pumpFrame(dtSec = 0): void {
     if (!this.live) return;
+    if (this.captionDuckActive && Number.isFinite(dtSec) && dtSec > 0) {
+      this.captionDuckRemaining -= dtSec;
+      if (this.captionDuckRemaining <= 0) this.clearCaptionDuck();
+    }
     this.sound.pumpSequencer?.();
   }
 
@@ -552,15 +559,6 @@ export class CabAudioController {
     this.sound.setAcidTension(
       s.mode === 'ARCADE' && s.session.hasStephanClock() && s.session.chemistry.getStephanTimerSec() > 0,
     );
-
-    if (this.captionDuckActive) {
-      const dt = Number.isFinite(s.dt) && s.dt > 0 ? s.dt : 0;
-      this.captionDuckRemaining = Math.max(0, this.captionDuckRemaining - dt);
-      if (this.captionDuckRemaining <= 0) {
-        this.captionDuckActive = false;
-        this.sound.setVoiceDucked?.(false);
-      }
-    }
 
     const approach = this.germTracker.update(s.dt, s.session.mutans, s.session.probePos, s.listenerPos, s.headRight);
     if (approach) {

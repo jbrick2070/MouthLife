@@ -642,6 +642,8 @@ export class HomeWorld {
     const reduced = this.deps.isReducedMotion();
     const passthrough = this.deps.isPassthrough();
     this.roomGroup.visible = !passthrough;
+    // The shelf's stars go with the shelf model: they would hang alone in the real room.
+    this.shelfGroup.visible = !passthrough;
     if (this.sky) this.sky.group.visible = !passthrough;
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));

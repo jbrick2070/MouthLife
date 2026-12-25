@@ -23,9 +23,11 @@ export interface HomePropEntry {
 export async function fetchPropPair(mlpUrl: string, webpUrl: string, maxAniso: number): Promise<HomePropEntry> {
   const [mRes, tRes] = await Promise.all([fetch(mlpUrl), fetch(webpUrl)]);
   if (!mRes.ok) throw new Error(`HTTP ${mRes.status} for ${mlpUrl}`);
+  // A missing picture fails the pair, so it is asked for again and never kept plain white.
+  if (!tRes.ok) throw new Error(`HTTP ${tRes.status} for ${webpUrl}`);
   const mesh = decodeProp(await mRes.arrayBuffer());
   let color: THREE.Texture | null = null;
-  if (tRes.ok && typeof createImageBitmap === 'function') {
+  if (typeof createImageBitmap === 'function') {
     const bmp = await createImageBitmap(await tRes.blob());
     color = new THREE.Texture(bmp);
     color.addEventListener('dispose', () => bmp.close());

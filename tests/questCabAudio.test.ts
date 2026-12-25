@@ -177,6 +177,21 @@ class FakeAudioContext {
 
 const EAST_RIGHT = { x: 1, y: 0, z: 0 };
 
+describe('E3: the caption duck ends on frame time', () => {
+  it('gives the music back while the sim clock stands still (Home)', () => {
+    const ducked: boolean[] = [];
+    const rec = Object.assign(makeRecordingSound(), { setVoiceDucked: (on: boolean) => ducked.push(on) });
+    const ctrl = new CabAudioController(rec);
+    ctrl.setLive(true);
+    (ctrl as unknown as { emitCue(kind: string): void }).emitCue('germClose');
+    expect(ducked).toEqual([true]);
+    ctrl.pumpFrame(0.5);
+    expect(ducked).toEqual([true]);
+    for (let i = 0; i < 100; i++) ctrl.pumpFrame(0.02);
+    expect(ducked).toEqual([true, false]);
+  });
+});
+
 describe('G4.1 CabAudioController: real WorldSession scrub, events, and remount isolation', () => {
   it('distinguishes dirty vs clean scrub passes, silences on release/zip, sets mode+world, and detaches on remount', () => {
     const bus = new EventBus();
