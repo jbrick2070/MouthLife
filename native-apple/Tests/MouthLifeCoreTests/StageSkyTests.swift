@@ -51,7 +51,14 @@ final class StageSkyTests: XCTestCase {
             let gone = art.skyline.filter { StageSky.makesWayForEarth($0, plan: plan) }
             if host == "orbit_aurora" {
                 XCTAssertTrue(gone.contains { $0.group > 0 }, "the bent ribbons")
-                XCTAssertTrue(gone.contains { $0.colorHex == 0xF8FAFC }, "the square stars")
+                // every star-sized square, the three blinking groups' too
+                let squares = art.skyline.filter { piece in
+                    let xs = stride(from: 0, to: piece.triangles.count, by: 2).map { piece.triangles[$0] }
+                    let ys = stride(from: 1, to: piece.triangles.count, by: 2).map { piece.triangles[$0] }
+                    return piece.colorHex == 0xF8FAFC && xs.max()! - xs.min()! <= 0.15 && ys.max()! - ys.min()! <= 0.15
+                }
+                XCTAssertTrue(squares.contains { $0.group > 0 })
+                XCTAssertTrue(squares.allSatisfy { StageSky.makesWayForEarth($0, plan: plan) }, "the square stars")
                 XCTAssertTrue(gone.contains { $0.group == 0 && CitySkylineModels.isInside($0, plan.finaleEarthBox!) }, "the flat Earth")
             } else {
                 XCTAssertTrue(gone.isEmpty, host)

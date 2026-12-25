@@ -44,10 +44,11 @@ public enum StageSky {
     /// The real Earth's middle under the stage: far below and a little behind the board.
     public static let earthCenter = SIMD3<Double>(32, -99, -24)
 
-    /// Over Station Aurora the Earth stands, so the flat one, its ribbons, square stars and stick tooth go.
+    /// Over Station Aurora the Earth stands, so the flat one, its ribbons, square stars (the
+    /// blinking ones too) and stick tooth go. Web twin: `makesWayOnStage` in models/cityStage.ts.
     public static func makesWayForEarth(_ piece: SkylinePiece, plan: SkylineModelPlan) -> Bool {
         guard let box = plan.finaleEarthBox else { return false }
-        if piece.group > 0 { return plan.finaleLeftOutGroups.contains(piece.group) }
+        if piece.group > 0, plan.finaleLeftOutGroups.contains(piece.group) { return true }
         var minX = Double.infinity, maxX = -Double.infinity, minY = Double.infinity, maxY = -Double.infinity
         for i in stride(from: 0, to: piece.triangles.count - 1, by: 2) {
             minX = min(minX, piece.triangles[i])
@@ -57,7 +58,7 @@ public enum StageSky {
         }
         let small = maxX - minX <= 0.15 && maxY - minY <= 0.15
         if (small && piece.colorHex == 0xF8FAFC) || piece.colorHex == 0x93C5FD { return true }
-        return CitySkylineModels.isInside(piece, box)
+        return piece.group == 0 && CitySkylineModels.isInside(piece, box)
     }
 
     /// Without a painted sky (low quality) the lowest band of the drawn sky goes on this far below its foot:
