@@ -226,8 +226,37 @@ public struct WatchSession: Equatable, Sendable {
         var r = offer.ritual
         guard r.expireWaitIfStale(now: now) != nil || now >= offer.deadline else { return nil }
         resumeOffer = nil
-        if r.stage == .floss || r.stage == .rinse { _ = r.end(now: now) }
+        Self.endCutShort(&r, now: now)
         return r
+    }
+
+    /// An expired brush keeps what is finished once brushing is over; one cut short while still
+    /// brushing has nothing to send.
+    private static func endCutShort(_ r: inout WatchRitual, now: Date) {
+        if r.stage == .floss || r.stage == .rinse { _ = r.end(now: now) }
+    }
+
+    /// A ritual paused in memory expires as a saved one does, counted from the pause: a finished
+    /// brush goes to the phone dated at the pause, an unfinished one is dropped. Nil while it can
+    /// still be resumed. `showDone` keeps the finished brush on screen (the Resume tap).
+    private mutating func expirePause(now: Date, showDone: Bool) -> [WatchSessionEffect]? {
+        guard var r = engine, r.stage != .done, r.paused, let since = r.pausedAt,
+              now >= since.addingTimeInterval(Self.resumeWindow) else { return nil }
+        var fx: [WatchSessionEffect] = []
+        if armed != nil {
+            armed = nil
+            fx.append(.cancelArmTimer)
+        }
+        showControls = false
+        Self.endCutShort(&r, now: now)
+        if let record = r.record {
+            engine = showDone ? r : nil
+            fx += keep(record, now: now)
+        } else {
+            engine = nil
+            fx.append(.clearCheckpoint)
+        }
+        return fx + [.endRuntimeSoon, .show]
     }
 
     private mutating func resume(now: Date) -> [WatchSessionEffect] {
@@ -270,6 +299,7 @@ public struct WatchSession: Equatable, Sendable {
 
     private mutating func togglePause(now: Date) -> [WatchSessionEffect] {
         if let expired = expireActiveWait(now: now) { return expired }
+        if let expired = expirePause(now: now, showDone: true) { return expired }
         guard var r = engine, !r.awaitingStart else { return [] }
         // a tap that lands as the ritual ends: nothing left to pause, and nothing to run
         if r.stage == .done {
@@ -331,13 +361,10 @@ public struct WatchSession: Equatable, Sendable {
     }
 
     private mutating func cameForward(now: Date) -> [WatchSessionEffect] {
-        var fx: [WatchSessionEffect] = []
-        // a Start card left up too long while the app was away finishes the brush now
-        if var r = engine, let cue = r.expireWaitIfStale(now: now) {
-            engine = r
-            fx.append(.show)
-            fx += handle(cue: cue, now: now)
-        }
+        // a Start card left up too long while the app was away finishes the brush now, and a
+        // brush paused too long is settled
+        var fx = expireActiveWait(now: now) ?? []
+        fx += expirePause(now: now, showDone: false) ?? []
         if let expired = takeExpiredCheckpoint(now: now) {
             if let record = expired.record {
                 fx += keep(record, now: now)

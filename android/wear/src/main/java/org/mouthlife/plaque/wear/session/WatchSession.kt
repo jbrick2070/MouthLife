@@ -273,8 +273,40 @@ class WatchSession {
         val r = offer.ritual
         if (r.expireWaitIfStale(now) == null && now < offer.deadline) return null
         resumeOffer = null
-        if (r.stage == WatchRitualStage.FLOSS || r.stage == WatchRitualStage.RINSE) r.end(now)
+        endCutShort(r, now)
         return r
+    }
+
+    /** An expired brush keeps what is finished once brushing is over (Swift `endCutShort`). */
+    private fun endCutShort(r: WatchRitual, now: Double) {
+        if (r.stage == WatchRitualStage.FLOSS || r.stage == WatchRitualStage.RINSE) r.end(now)
+    }
+
+    /**
+     * A ritual paused in memory expires as a saved one does, counted from the pause: a finished
+     * brush goes to the phone dated at the pause, an unfinished one is dropped. Null while it can
+     * still be resumed. [showDone] keeps the finished brush on screen (the Resume tap).
+     */
+    private fun expirePause(now: Double, showDone: Boolean): List<WatchSessionEffect>? {
+        val r = engine?.copy() ?: return null
+        val since = r.pausedAt ?: return null
+        if (r.stage == WatchRitualStage.DONE || !r.paused || now < since + WatchTimings.RESUME_WINDOW_SEC) return null
+        val fx = mutableListOf<WatchSessionEffect>()
+        if (armed != null) {
+            armed = null
+            fx += WatchSessionEffect.CancelArmTimer
+        }
+        showControls = false
+        endCutShort(r, now)
+        val record = r.record
+        if (record != null) {
+            engine = if (showDone) r else null
+            fx += keep(record, now)
+        } else {
+            engine = null
+            fx += WatchSessionEffect.ClearCheckpoint
+        }
+        return fx + WatchSessionEffect.EndRuntimeSoon + WatchSessionEffect.Show
     }
 
     private fun resume(now: Double): List<WatchSessionEffect> {
@@ -318,6 +350,7 @@ class WatchSession {
 
     private fun togglePause(now: Double): List<WatchSessionEffect> {
         expireActiveWait(now)?.let { return it }
+        expirePause(now, showDone = true)?.let { return it }
         val r = engine?.copy() ?: return emptyList()
         if (r.awaitingStart) return emptyList()
         // a tap that lands as the ritual ends: nothing left to pause, and nothing to run
@@ -379,15 +412,10 @@ class WatchSession {
 
     private fun cameForward(now: Double): List<WatchSessionEffect> {
         val fx = mutableListOf<WatchSessionEffect>()
-        // a Start card left up too long while the app was away finishes the brush now
-        engine?.copy()?.let { r ->
-            val cue = r.expireWaitIfStale(now)
-            if (cue != null) {
-                engine = r
-                fx += WatchSessionEffect.Show
-                fx += handleCue(cue, now)
-            }
-        }
+        // a Start card left up too long while the app was away finishes the brush now, and a
+        // brush paused too long is settled
+        expireActiveWait(now)?.let { fx += it }
+        expirePause(now, showDone = false)?.let { fx += it }
         takeExpiredCheckpoint(now)?.let { expired ->
             val record = expired.record
             if (record != null) fx += keep(record, now) else fx += WatchSessionEffect.ClearCheckpoint

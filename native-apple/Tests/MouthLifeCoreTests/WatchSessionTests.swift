@@ -273,6 +273,66 @@ final class WatchSessionTests: XCTestCase {
         }
     }
 
+    /// Brushed for 2:00, 10 s into floss, then paused; returns when brushing ended and when it paused.
+    private func flossPaused() -> (WatchSession, brushed: Date, paused: Date) {
+        var s = started()
+        let (brushed, _) = tick(&s, 120, from: t0)
+        _ = s.handle(.tapStart, now: brushed)
+        let (paused, _) = tick(&s, 10, from: brushed)
+        _ = s.handle(.togglePause, now: paused)
+        return (s, brushed, paused)
+    }
+
+    func testABrushPausedInMemoryForHalfAnHourIsSentDatedAtThePause() {
+        for (event, shown) in [(WatchSessionEvent.cameForward, nil), (.togglePause, WatchRitualStage.done)] {
+            let waits: [TimeInterval] = [WatchSession.resumeWindow, 31 * 60, 9 * 3600]
+            for away in waits {
+                var (s, brushed, paused) = flossPaused()
+                _ = s.handle(.openControls, now: paused)
+                _ = s.handle(.tapEnd, now: paused)
+                let fx = s.handle(event, now: paused.addingTimeInterval(away))
+                XCTAssertEqual(s.engine?.stage, shown)
+                XCTAssertNil(s.armed)
+                XCTAssertFalse(s.showControls)
+                XCTAssertEqual(s.outbox.count, 1)
+                XCTAssertEqual(s.outbox.first?.completedAt, paused)
+                XCTAssertEqual(s.outbox.first?.brushingEndedAt, brushed)
+                XCTAssertEqual(s.outbox.first?.floss, .skipped)
+                XCTAssertTrue(fx.contains(.show))
+                XCTAssertTrue(fx.contains(.saveOutbox))
+                XCTAssertTrue(fx.contains(.clearCheckpoint))
+                XCTAssertTrue(fx.contains(.cancelArmTimer))
+                XCTAssertFalse(fx.contains(.run))
+                _ = s.handle(.togglePause, now: paused.addingTimeInterval(away + 1))
+                XCTAssertEqual(s.outbox.count, 1)
+            }
+        }
+    }
+
+    func testBrushingPausedOvernightIsDropped() {
+        for event in [WatchSessionEvent.cameForward, .togglePause] {
+            var s = started()
+            let (now, _) = tick(&s, 60, from: t0)
+            _ = s.handle(.runtimeEnded, now: now)
+            let fx = s.handle(event, now: now.addingTimeInterval(9 * 3600))
+            XCTAssertNil(s.engine)
+            XCTAssertTrue(s.outbox.isEmpty)
+            XCTAssertTrue(fx.contains(.clearCheckpoint))
+            XCTAssertTrue(fx.contains(.show))
+            XCTAssertFalse(fx.contains(.run))
+        }
+    }
+
+    func testAPauseShorterThanHalfAnHourStillResumes() {
+        var (s, _, paused) = flossPaused()
+        let back = paused.addingTimeInterval(29 * 60 + 59)
+        XCTAssertEqual(s.handle(.cameForward, now: back), [.flushOutbox])
+        XCTAssertEqual(s.engine?.paused, true)
+        XCTAssertEqual(s.handle(.togglePause, now: back), [.show, .haptic(.start), .run])
+        XCTAssertEqual(s.engine?.stage, .floss)
+        XCTAssertTrue(s.outbox.isEmpty)
+    }
+
     func testTheOutboxKeepsTheNewestFiftyAMonthAtMostWithoutDuplicates() {
         func record(_ n: Int, daysAgo: Double) -> WatchBrushRecord {
             WatchBrushRecord(sessionId: "s\(n)", brushedSec: 120, floss: .timed, rinse: .notOffered, rinseOffered: false,

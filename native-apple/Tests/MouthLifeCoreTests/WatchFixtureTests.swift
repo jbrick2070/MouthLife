@@ -754,6 +754,57 @@ enum WatchFixture {
         p.send(.loaded(settings: nil, outbox: [], checkpoint: done, savedAt: doneAt))
         out.append(p.json)
 
+        // a ritual paused while the app stays in memory expires thirty minutes after the pause
+        func flossPaused(_ name: String, at start: Double = t0) -> SessionScript {
+            var s = SessionScript(name)
+            s.now = start
+            s.send(settings(rinse: false, rev: 1))
+            s.send(.start(sessionId: id))
+            s.ticks(120)
+            s.send(.tapStart)
+            s.ticks(10)
+            s.send(.togglePause)
+            return s
+        }
+
+        var q = flossPaused("floss paused 31 minutes: the brush is sent, dated at the pause, and the watch is back at Ready")
+        q.send(.openControls)
+        q.send(.tapEnd)
+        q.wait(31 * 60)
+        q.send(.cameForward)
+        q.send(.togglePause)
+        out.append(q.json)
+
+        // the pause falls a few minutes before a UTC midnight
+        let midnight = (t0 / 86_400).rounded(.up) * 86_400
+        var r = flossPaused("floss paused past midnight: Resume shows Done for the night before", at: midnight - 300)
+        r.wait(9 * 3600)
+        r.send(.togglePause)
+        r.send(.togglePause)
+        out.append(r.json)
+
+        var t = SessionScript("brushing paused overnight is dropped")
+        t.send(.start(sessionId: id))
+        t.ticks(60)
+        t.send(.runtimeEnded)
+        t.wait(9 * 3600)
+        t.send(.cameForward)
+        t.send(.togglePause)
+        out.append(t.json)
+
+        var u = flossPaused("Resume 29:59 after the pause still resumes")
+        u.wait(29 * 60 + 59)
+        u.send(.cameForward)
+        u.send(.togglePause)
+        u.ticks(2)
+        out.append(u.json)
+
+        var v = flossPaused("Resume 30:01 after the pause does not resume")
+        v.wait(30 * 60 + 1)
+        v.send(.togglePause)
+        v.ticks(1)
+        out.append(v.json)
+
         return out
     }
 
