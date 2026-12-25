@@ -11524,11 +11524,17 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
       `startMaxLum=${veilStats.startMaxLum.toFixed(1)}, endMaxLum=${veilStats.endMaxLum.toFixed(1)}`,
     );
 
-    // 2. Mid-flight (elapsed 19.0 s = partT 6.5 s, plus opening tour check at 6.0 s): comfort vignette eases up to flight speed.
+    // 2. The way there is open: at 24.0 s (8 m/s, under three quarters of the top speed) no edge is drawn,
+    // and none of the cockpit's cards stand in the view. The edge closes over the fastest stretch, through
+    // the rings of teeth (44.0 s, 12.4 m/s).
     await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.0));
     await xrFrames(page, 4);
     if (SHOTS) await shoot(page, 'flight-tour-mid');
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(19.0));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(24.0));
+    await xrFrames(page, 30);
+    const openView = await q2(page, () => ({ vignette: window.__MOUTHLIFE_QUEST__.cab.overlay.vignette, dash: window.__MOUTHLIFE_QUEST__.dash?.visible ?? null, ghost: window.__MOUTHLIFE_QUEST__.coachState.ghostVisible }));
+    check(`${label}: the view is open on the way, with the dash cards and the see-through glove put away`, openView.vignette < 0.01 && openView.dash === false && openView.ghost === false, JSON.stringify(openView));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(44.0));
     await xrFrames(page, 15);
     await xrFrames(page, 15);
     const vigOnPng = await shoot(page, 'flight-mid-vignette-on');

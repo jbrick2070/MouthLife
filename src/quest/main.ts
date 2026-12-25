@@ -31,7 +31,7 @@ import { BEACON_SLOTS, HALO_KERB_MAX_DEG, KERB_HALO_SLOTS, LAMPS, starOutline, t
 import { bezelRims, binnacleStruts, GAUGE_CARD, GOAL_CARD, partTriangles, STRUT_RADIUS, SWEEP_FAN_REACH } from './cockpit/cabParts';
 import { flatMatcapPixels, LAMBERT_GLOW, matcapTexture, patchMatcap, type MatcapKind } from './cockpit/cabMaterials';
 import { cabReliefSettled, cabReliefTexture, loadCabRelief, publishCabRelief } from './cockpit/cabRelief';
-import { comfortVignetteTarget, ease, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
+import { comfortVignetteTarget, ease, flightVignetteTarget, LEAN_FADE_START_M, leanFade, VIGNETTE_TIME_CONSTANT_SEC } from './cockpit/comfort';
 import {
   AIM_REACH_M,
   aimWalls,
@@ -4761,6 +4761,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       gazeFlightTargetId = 0;
       gazeFlightCommit = null;
       lastFinalePlaying = finalePlayingNow;
+      // The cockpit puts its work away for the flight, and the dash is back at once after it.
+      shell.setFlightView(finalePlayingNow);
+      if (!finalePlayingNow) panelClock = PANEL_REFRESH_SEC;
     }
     if (finaleSession.stage !== 'idle') {
       const recenterLvl = finaleSession.isActive
@@ -4804,13 +4807,13 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       finaleStepCtxScratch.ray = routed.rays[0] ?? null;
       finaleStepCtxScratch.secondaryRay = routed.rays[1] ?? null;
       finaleOwnsRender = finaleSession.step(finaleStepCtxScratch);
-      // In the flight the cockpit rides along: its dash says so, and the comfort edge closes with the speed.
+      // In the flight the cockpit's frame rides along, and the comfort edge closes over the fastest stretches.
       captionStrip.show(null);
       const speed = finaleSession.rideSpeedMps;
       if (speed !== null) {
         cab.vignette = ease(
           cab.vignette,
-          comfortVignetteTarget(comfortPrefs.vignette, speed, RIDE_COMFORT.maxSpeed * 0.35, RIDE_COMFORT.maxSpeed, 0),
+          flightVignetteTarget(comfortPrefs.vignette, speed, RIDE_COMFORT.maxSpeed),
           rawDt,
           VIGNETTE_TIME_CONSTANT_SEC,
         );
@@ -4821,6 +4824,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           const model = panelModel(city.session, city.mode, t);
           dash.show({ ...model, goal: t(line), goalEnglish: line, accent: 'gold' }, gaugeModel(city.session, city.mode));
         }
+        // The cards and the coach's see-through glove would stand in the middle of the flight.
+        dash.group.visible = false;
+        if (coachGhostGlove) coachGhostGlove.visible = false;
       } else if (finaleOwnsRender) {
         cab.vignette = 0;
         shell.setOverlay(0, 0);

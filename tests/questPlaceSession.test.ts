@@ -252,6 +252,38 @@ describe('H1: bare-hand flight plaque targeting and launch-pinch guard', () => {
     plaques.dispose();
   });
 
+  it('writes the flight\'s title above its subject and keeps the buttons under it, and leaves the opening rings clear', () => {
+    const plaques = new FinalePlaques(0, ['pristine', 'empty', 'empty', 'empty', 'empty'], 1, () => 1000);
+    const lines: { text: string; y: number }[] = [];
+    const ctx = (plaques as unknown as { hudCtx: CanvasRenderingContext2D }).hudCtx;
+    ctx.fillText = (text: string, _x: number, y: number) => void lines.push({ text, y });
+    const canvas = plaques.hudMesh.material.map!.image as HTMLCanvasElement;
+    const eyeY = 1.45;
+    plaques.placeHud(0, eyeY, 0, 0, 2.4);
+    /** How far above the horizon (degrees) the lines written by `draw` stand, by their text, at the plaque's size `scale`. */
+    const written = (draw: () => void, scale = 1.2): Map<string, number> => {
+      lines.length = 0;
+      plaques.hudMesh.scale.setScalar(scale);
+      draw();
+      plaques.hudMesh.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromBufferAttribute(plaques.hudMesh.geometry.getAttribute('position') as THREE.BufferAttribute).applyMatrix4(plaques.hudMesh.matrixWorld);
+      return new Map(lines.map((l) => [l.text, (Math.atan2(box.max.y - (l.y / canvas.height) * (box.max.y - box.min.y) - eyeY, 2.4) * 180) / Math.PI]));
+    };
+    const title = (t: number) => written(() => plaques.updateCityHud(t, false, 'ride', true, 0, false));
+
+    const toronto = title(19);
+    expect(toronto.get('Toronto Shines!')).toBeGreaterThan(17);
+    expect(toronto.get('Toronto Shines!')).toBeLessThan(21);
+    expect(toronto.get('Hold B to skip')).toBeLessThan(-12);
+    // The climb's line comes with the mountain and is gone while the rings of teeth open in its place.
+    expect([...title(24).keys()].some((l) => l.includes('to the Summit!'))).toBe(true);
+    expect([...title(26.6).keys()].some((l) => l.includes('to the Summit!'))).toBe(false);
+    // The take-off line, before anything flies, stands large and nearly level.
+    const ready = written(() => plaques.updateCityHud(0, false, 'ride', false, 0, true), 1.7);
+    expect(Math.abs(ready.get('Ready to Fly?')!)).toBeLessThan(15);
+    plaques.dispose();
+  });
+
   it('guards against the launch pinch skipping or toggling Views, then accepts fresh pinches', async () => {
     saveFinaleViewMode('ride');
     const { gameplayScene, rig, room, cabFrame, comfortOverlay, xrCamera, place } = makeRigSetup();
