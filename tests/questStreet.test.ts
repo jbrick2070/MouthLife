@@ -130,11 +130,37 @@ describe('enamel street patch: anchor guard', () => {
     expect(over).toBeGreaterThan(patched.indexOf('float valueNoise(vec2 p) {'));
     expect(patched.slice(0, over)).not.toMatch(/=[^;\n]*valueNoise\(/);
     expect(patched.indexOf('void main() {')).toBeGreaterThan(over);
+
+    // What the shader reads, run from its own text and blended as a graphics chip does, is the shared function's value.
+    const patch = ENAMEL_STREET_PATCHES.find((p) => p.name === 'noise picture')!;
+    const body = /float qsNoise\(vec2 p\) \{([\s\S]*?)\n  \}/.exec(patch.after!)![1];
+    const at = [0, 1].map((channel) => {
+      const js = body
+        .replace(/vec2\(([^(),]+),([^(),]+)\)/g, (_m, ...parts: string[]) => parts[channel])
+        .replace(/vec2 (\w+) = /g, 'let $1 = ')
+        .replace(/textureLod\(uQuestCells, (.+), 0\.0\)\.r/, '$1');
+      return new Function('p', 'floor', 'fract', js) as (p: number, floor: (v: number) => number, fract: (v: number) => number) => number;
+    });
+    const fract = (v: number) => v - Math.floor(v);
+    const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+    const blend = (x: number, y: number, kx: number, ky: number, of: (x: number, y: number) => number) =>
+      mix(mix(of(x, y), of(x + 1, y), kx), mix(of(x, y + 1), of(x + 1, y + 1), kx), ky);
+    const smooth = (v: number) => v * v * (3 - 2 * v);
+    for (const [x, y] of [[0.2, 0.7], [3.5, 9.25], [49.6, 99.4], [-0.3, -12.8], [271.9, 1003.1], [18.02, 44.98]]) {
+      const tx = at[0](x, Math.floor, fract) * NOISE_CELLS.x - 0.5;
+      const ty = at[1](y, Math.floor, fract) * NOISE_CELLS.y - 0.5;
+      const read = blend(Math.floor(tx), Math.floor(ty), fract(tx), fract(ty), cell);
+      const shared = blend(Math.floor(x), Math.floor(y), smooth(fract(x)), smooth(fract(y)), noiseCell);
+      expect(read, `${x}, ${y}`).toBeCloseTo(shared, 2);
+    }
   });
 
   it('dense plaque pays nothing for the pearl it hides, and a cleaned tooth has all of it', () => {
-    const pearl = (mask: number) => Math.max(0, Math.min(1, (1 - mask) * 1.0526 - 0.0526));
+    const line = /qsPearl = clamp\([^;]+;/.exec(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before!)![0];
+    const pearl = (mask: number) => runGlslColour(line, 'qsPearl', [9, 9, 9], { plaqueMask: mask })[0];
     expect(pearl(0.98)).toBe(0);
+    expect(pearl(0.955)).toBe(0);
+    expect(pearl(0.68)).toBeGreaterThan(0.25);
     expect(pearl(0)).toBeCloseTo(1, 3);
     // No step where it starts: the light that replaces the enamel fades in with it.
     expect(ENAMEL_STREET_PATCHES.find((p) => p.name === 'grain')!.before).toContain('min(1.0, qsPearl * 20.0));');
