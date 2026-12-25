@@ -4,6 +4,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { EventBus } from '../src/engine/EventBus';
 import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import { NO_SUN_SHADOW } from '../src/engine/render/SunShadowPass';
+import { acidPuddleMaterial } from '../src/engine/render/models/acidPuddle';
 import { buildCutDiamondGeometry } from '../src/engine/render/models/cutDiamond';
 import type { SpriteModels } from '../src/engine/render/models/spriteModels';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -89,6 +90,11 @@ describe("the flat stage's acid puddle", () => {
     expect(draw(7.7, false).clock).toBeCloseTo(7.7);
     expect(pool.count).toBe(1);
     expect(material.blending).toBe(THREE.NormalBlending);
+  });
+
+  it('hashes one seed over the whole puddle, never one rounded anew in every pixel', () => {
+    const { vertexShader, fragmentShader } = acidPuddleMaterial();
+    for (const shader of [vertexShader, fragmentShader]) expect(shader.match(/^.*varying float vSeed;/m)?.[0].trim()).toBe('flat varying float vSeed;');
   });
 
   it('and the water lens wait until their shaders are known to run, each by itself, in either order', async () => {
