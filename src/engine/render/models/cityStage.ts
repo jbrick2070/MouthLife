@@ -66,14 +66,20 @@ function isDrawnStar(piece: SkylinePiece): boolean {
 /** Whether a drawn piece makes way on the stage: for a model, or, as a bare slab, for the distant row. */
 export function makesWayOnStage(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
   if (isPieceReplaced(piece, plan)) return true;
-  // Over Station Aurora the real Earth and a painted sky stand: the flat Earth, ribbons and square stars go.
-  if (plan.finaleEarthBox) {
-    if (piece.group > 0 && plan.finaleLeftOutGroups?.includes(piece.group)) return true;
-    if (isDrawnStar(piece)) return true;
-    return piece.group === 0 && isPieceInside(piece, plan.finaleEarthBox);
-  }
   if (!DISTANT_ROW[plan.kit] || piece.topColor !== null || piece.group > 0) return false;
   return plan.finaleLeftOutBoxes?.some((box) => isPieceInside(piece, box)) ?? false;
+}
+
+/** Whether a drawn piece goes once the painted sky stands: a drawn sun, moon or water, or the station's ribbons and stars. */
+export function makesWayForSky(piece: SkylinePiece, plan: SkylineModelPlan, hostId: string): boolean {
+  if (piece.group === 0 && DRAWN_UNDER_SKY[hostId]?.some((box) => isPieceInside(piece, box))) return true;
+  if (!plan.finaleEarthBox) return false;
+  return (piece.group > 0 && (plan.finaleLeftOutGroups?.includes(piece.group) ?? false)) || isDrawnStar(piece);
+}
+
+/** Whether a drawn piece goes once the real Earth stands: the flat one under Station Aurora. */
+export function makesWayForEarth(piece: SkylinePiece, plan: SkylineModelPlan): boolean {
+  return piece.group === 0 && !!plan.finaleEarthBox && !isDrawnStar(piece) && isPieceInside(piece, plan.finaleEarthBox);
 }
 
 function distantInstances(kit: CityKit, plan: SkylineModelPlan): ModelInstance[] {
@@ -288,7 +294,8 @@ export class CityStageSkyline {
       plan
         ? {
             replaces: (piece) => makesWayOnStage(piece, plan),
-            underSky: (piece) => piece.group === 0 && (DRAWN_UNDER_SKY[cartridge.hostId]?.some((box) => isPieceInside(piece, box)) ?? false),
+            underSky: (piece) => makesWayForSky(piece, plan, cartridge.hostId),
+            underEarth: (piece) => makesWayForEarth(piece, plan),
             shift: plan.backdropShift,
           }
         : null
@@ -376,7 +383,7 @@ export class CityStageSkyline {
       // Between two frames: the drawing makes room and the models stand, under the same lights.
       this.group.add(...made.children);
       this.sky ??= sky;
-      this.drawing.makeRoom(models !== null, props !== null, this.sky !== null);
+      this.drawing.makeRoom(models !== null, props !== null, this.sky !== null, earth !== null);
       this.models = models;
       this.props = props;
       this.earth = earth;

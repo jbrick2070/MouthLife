@@ -6,7 +6,7 @@ import { cityArtForHost } from '../src/config/citySkylines';
 import { CitySkylineBackdrop } from '../src/engine/render/CitySkylineBackdrop';
 import { holdCityKit, loadCityKit, prefetchCityKit, releaseCityKit, type CityKit } from '../src/engine/render/models/cityKits';
 import { CITY_SKYLINE_MODELS, skylineModelPlan, stageGroundingDrop } from '../src/engine/render/models/citySkylineModels';
-import { CityStageSkyline, DISTANT_ROW, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
+import { CityStageSkyline, DISTANT_ROW, makesWayForEarth, makesWayForSky, makesWayOnStage, stageCityModelsSteps, type CityStageHands } from '../src/engine/render/models/cityStage';
 import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
@@ -434,7 +434,7 @@ describe('the Earth under Station Aurora', () => {
   it('takes the place of the flat Earth, the bent ribbons, the square stars and the drawn tooth', () => {
     const plan = skylineModelPlan('orbit_aurora')!;
     const art = cityArtForHost('orbit_aurora')!;
-    const stays = art.skyline.filter((p) => !makesWayOnStage(p, plan));
+    const stays = art.skyline.filter((p) => !makesWayOnStage(p, plan) && !makesWayForSky(p, plan, 'orbit_aurora') && !makesWayForEarth(p, plan));
     const colours = new Set(stays.map((p) => p.color));
     for (const gone of [0x1d4ed8, 0x14532d, 0x34d399, 0xf8fafc, 0x93c5fd]) {
       expect(art.skyline.some((p) => p.color === gone), gone.toString(16)).toBe(true);
@@ -443,6 +443,43 @@ describe('the Earth under Station Aurora', () => {
     // no star-sized square is left, and the Moon is
     expect(stays.filter((p) => p.color === 0xf8fafc && p.tris.length === 12 && p.tris[2] - p.tris[0] <= 0.15)).toHaveLength(0);
     expect(colours.has(0xcbd5e1)).toBe(true);
+  });
+
+  it('the flat Earth goes only for the real one, the ribbons and stars only for the painted sky', async () => {
+    /** Colours of the drawing that are still on screen; a piece folded into nothing or a hidden group has none. */
+    const coloursOf = (sky: CityStageSkyline): Set<number> => {
+      const seen = new Set<number>();
+      sky.drawing.group.traverseVisible((o) => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        if (!g) return;
+        const at = g.getAttribute('position');
+        const paint = g.getAttribute('color');
+        for (let i = 0; i < Math.min(at.count, g.drawRange.count); i++) {
+          if (at.getX(i) || at.getY(i) || at.getZ(i)) seen.add(new THREE.Color(paint.getX(i), paint.getY(i), paint.getZ(i)).getHex());
+        }
+      });
+      return seen;
+    };
+    for (const hasSky of [true, false]) {
+      for (const hasEarth of [true, false]) {
+        const sky = new CityStageSkyline(STATION, 'medium', {
+          ...hands(new THREE.Texture(), { n: 0 }),
+          loadSky: () => (hasSky ? Promise.resolve(new THREE.Texture()) : Promise.reject(new Error('offline'))),
+          loadEarth: () => Promise.resolve(hasEarth ? new THREE.Texture() : null),
+        });
+        await settle(() => sky.standing);
+        const what = `sky ${hasSky}, Earth ${hasEarth}`;
+        expect(!!sky.group.getObjectByName('PaintedSky'), what).toBe(hasSky);
+        expect(!!sky.group.getObjectByName('StageEarth'), what).toBe(hasEarth);
+        const left = coloursOf(sky);
+        expect(left.has(0x1d4ed8), `${what}: the flat Earth`).toBe(!hasEarth);
+        expect(left.has(0x2dd4bf), `${what}: the ribbons`).toBe(!hasSky);
+        expect(left.has(0x93c5fd), `${what}: the tooth of stars`).toBe(!hasSky);
+        expect(left.has(0xf8fafc), `${what}: the stars, blinking ones too`).toBe(!hasSky);
+        expect(left.has(0xcbd5e1), `${what}: the Moon`).toBe(true);
+        sky.dispose();
+      }
+    }
   });
 
   it('stands below the board under the station only, and its towns wake as the stage gets clean', async () => {
