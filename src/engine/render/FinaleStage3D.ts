@@ -127,6 +127,7 @@ import { FinaleDrift } from './models/finaleDrift';
 import { driftSheetNow, finaleEarthNow, loadCreditsCity } from './models/finaleDriftArt';
 import type { CityKit } from './models/cityKits';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
+import { keepInPicture } from './models/shipInPicture';
 import { requestPrograms, warmForFinale } from './models/finaleWarm';
 import { QUALITY_TIER_SPECS } from '../../config/gameConfig';
 import type { QualityTier } from '../types';
@@ -2697,6 +2698,7 @@ export class FinaleStage3D {
     const craft = this.probe.getObjectByName('craft');
     // its nose is along +x
     this.shipAt.set(...pos);
+    keepInPicture(this.shipAt, this.camera, t);
     this.shipTurn.setFromAxisAngle(this.shipUp, ((heading - 90) * Math.PI) / 180);
     const j = this.probe.visible ? k : 1;
     this.probe.position.lerp(this.shipAt, j);
