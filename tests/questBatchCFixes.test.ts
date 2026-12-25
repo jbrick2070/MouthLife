@@ -200,7 +200,7 @@ describe('Astra Batch C regression tests', () => {
 
     const parity = readFileSync(join(process.cwd(), 'scripts/quest/webParity.mjs'), 'utf8');
     expect(parity).toContain("['ls-files', '--others', '--exclude-standard'");
-    expect(parityBases()).toEqual({ base: '9bb04101288e', indexBase: '9bb04101288e' });
+    expect(parityBases()).toEqual({ base: 'c493f1364f0d', indexBase: 'c493f1364f0d' });
     expect(parityBases('ownBase')).toEqual({ base: 'ownBase', indexBase: 'ownBase' });
     expect(parityBases('ownBase', 'ownIndex')).toEqual({ base: 'ownBase', indexBase: 'ownIndex' });
 
