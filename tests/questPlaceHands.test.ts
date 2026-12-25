@@ -196,6 +196,21 @@ describe('a held crystal and the glove', () => {
     vi.restoreAllMocks();
   });
 
+  it.each([false, true])('turns with the wrist at once (Reduce Motion: %s)', (reduced) => {
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+    const { pw, step, centre, close } = openWithCrystal(reduced);
+    const palm = centre();
+    step({ rightHand: hand(palm, ahead, true) }, 60);
+    const out = centre().sub(palm);
+    const rods = pw.activeScene!.getObjectByName('quest-prologue-crystal')!;
+    const was = rods.quaternion.clone();
+    step({ rightHand: hand(palm, wrist, true) });
+    expect(centre().sub(palm).distanceTo(out.applyQuaternion(wrist))).toBeLessThan(1e-3);
+    expect(rods.quaternion.angleTo(wrist.clone().multiply(was))).toBeLessThan(1e-3);
+    close();
+    vi.restoreAllMocks();
+  });
+
   it('passes to a hand that closes where the crystal was seen, just after it was taken and once it is at rest', () => {
     vi.spyOn(console, 'warn').mockImplementation(noop);
     for (const heldFrames of [1, 90]) {

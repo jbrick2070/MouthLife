@@ -173,7 +173,8 @@ import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWor
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
-import { placeSkyPicture, placeSkySettled, placeSkyStandIns, readyPlaceSky, releasePlaceSky, type SkyPlace } from './places/placeSky';
+import { placeSkyPicture, placeSkySettled, placeSkyStandIns, readyPlaceSky, type SkyPlace } from './places/placeSky';
+import { homeSkyForCard, skyOnOpening } from './places/skyVeil';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -714,6 +715,8 @@ export interface QuestTestHook {
   /** H2: read-only Home in orbit and table hand bar state (dev/test builds only). */
   readonly homeState: {
     active: boolean;
+    /** Still dark: its sky is on its way, and presses do nothing yet. */
+    awaitsSky: boolean;
     selectedWorldId: string;
     pinCount: number;
     globeDistanceM: number;
@@ -2227,19 +2230,13 @@ function firstPlace(): SkyPlace | null {
   if (override === 'city') return null;
   return override === 'home' || saves.getSave().hasSeenCosmicIntro ? 'home' : 'prologue';
 }
-/**
- * Home's sky is fetched and uploaded behind the cards that lead there (Pause, the report), so Home opens with
- * it and no visible frame waits for its 25 MB; closing the card lets it go.
- */
+const uploadPlaceSky = (picture: THREE.CubeTexture): void => {
+  if (!state.contextLost) renderer.initTexture(picture);
+};
+/** Home's sky is fetched and uploaded behind the cards that lead there; closing the card lets it go. */
 function syncHomeSky(): void {
   if (!enteredVrOnce || homeWorld.isActive || prologueWorld.isActive) return;
-  if (overlay.mode === 'none') releasePlaceSky();
-  else if (renderer.xr.isPresenting && (overlay.mode === 'pause' || overlay.mode === 'victory')) {
-    void readyPlaceSky('home').then(() => {
-      const picture = placeSkyPicture();
-      if (picture && !homeWorld.isActive && !state.contextLost) renderer.initTexture(picture);
-    });
-  }
+  homeSkyForCard(overlay.mode, renderer.xr.isPresenting, uploadPlaceSky);
 }
 function openPrologue(): boolean {
   clearPendingWinBreath();
@@ -2250,6 +2247,7 @@ function openPrologue(): boolean {
   if (ok) {
     life.onTableSteeringAvailability(true);
     prologueNeedsRecenter = renderer.xr.isPresenting;
+    skyOnOpening('prologue', prologueWorld, recenterFade, uploadPlaceSky);
     syncPause();
     pointerRays.hide();
     panelClock = PANEL_REFRESH_SEC;
@@ -2265,6 +2263,7 @@ function openHome(unfinished = hasUnfinishedRun()): boolean {
   if (ok) {
     life.onTableSteeringAvailability(true);
     homeNeedsRecenter = renderer.xr.isPresenting;
+    skyOnOpening('home', homeWorld, recenterFade, uploadPlaceSky);
     syncPause();
     pointerRays.hide();
     panelClock = PANEL_REFRESH_SEC;
@@ -5232,7 +5231,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const prologueScene = prologueOwnsRender ? prologueWorld.activeScene : null;
     if (prologueScene) {
       cockpitSound.setHumAllowed(false);
-      const recenterLvl = recenterFade.frame(frameDt, !prologueNeedsRecenter);
+      const recenterLvl = recenterFade.frame(frameDt, !prologueNeedsRecenter && !prologueWorld.awaitsSky);
       shell.setOverlay(0, Math.max(recenterLvl, cityTransition.level));
       if (presenting) {
         state.xrFrames++;
@@ -5251,7 +5250,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
     const homeScene = homeOwnsRender ? homeWorld.activeScene : null;
     if (homeScene) {
       cockpitSound.setHumAllowed(false);
-      const recenterLvl = recenterFade.frame(frameDt, !homeNeedsRecenter);
+      const recenterLvl = recenterFade.frame(frameDt, !homeNeedsRecenter && !homeWorld.awaitsSky);
       shell.setOverlay(0, Math.max(recenterLvl, cityTransition.level));
       if (presenting) {
         state.xrFrames++;
@@ -7688,6 +7687,7 @@ if (TEST_HOOKS) {
       };
       return {
         active: homeWorld.isActive,
+        awaitsSky: homeWorld.awaitsSky,
         selectedWorldId: homeWorld.selectedWorldId,
         pinCount: homeWorld.pinCount,
         globeDistanceM: homeWorld.globeDistanceM,

@@ -22,7 +22,7 @@ import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
 import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCrystal } from './enamelCrystal';
-import { OpeningShot } from './openingShot';
+import { OpeningShot, type OpeningLook } from './openingShot';
 import { createPlaceHands, type PlaceHands } from './placeHands';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import {
@@ -187,6 +187,8 @@ const HELD_ON_PALM_M = 0.12;
 /** It is taken as it floats; after this moment it slides there, in this time (Reduce Motion: it is put there). */
 const HELD_SETTLE_AFTER_SEC = 0.1;
 const HELD_SETTLE_SEC = 0.4;
+/** From this strength on the story card can be read, and pressed. */
+const CARD_READABLE = 0.5;
 /** The two samples drawn here; the other three are models that load. */
 const ENAMEL_SAMPLE = 2;
 const DIAMOND_SAMPLE = 4;
@@ -388,6 +390,11 @@ export class PrologueWorld {
     return this.shot.sec;
   }
 
+  /** True while main.ts is to keep the opening dark: with Reduce Motion it is lit from the start, but its sky is still on its way. */
+  get awaitsSky(): boolean {
+    return this.active && this.shot.sec > 0 && !this.shot.started;
+  }
+
   get crystalHeldBy(): HandSide | null {
     return this.grab.holder;
   }
@@ -541,6 +548,11 @@ export class PrologueWorld {
     this.applyBeatLook();
     crystal.position.copy(this.crystalHomeLocal);
     crystal.rotation.set(0.18, IDLE_YAW_RAD, 0);
+    // Its first look at once: it is drawn before its first step while the head's place is not known yet, and on the
+    // frame that opens it from Home.
+    const passthrough = this.deps.isPassthrough();
+    this.roomGroup.visible = !passthrough;
+    this.showOpening(this.shot.step(0, passthrough || this.sky.settled, this.deps.isReducedMotion() || passthrough));
     this.crystal.setHead(this.tmpVec.copy(this.crystalHomeLocal).negate());
     this.crystal.update(0, 0, this.deps.isReducedMotion());
     this.paintCard();
@@ -551,6 +563,14 @@ export class PrologueWorld {
       this.attachSampleProps(set);
     });
     return true;
+  }
+
+  /** How far the opening's light has come, on everything it falls on. */
+  private showOpening(look: Readonly<OpeningLook>): void {
+    this.sky?.setFront(look.front);
+    if (this.cardMesh) this.cardMesh.material.opacity = look.card;
+    this.crystalMesh?.scale.setScalar(this.crystalSize * look.crystalSize);
+    this.crystal?.setOpening(look.crystalLight, look.crystalSize);
   }
 
   private attachSampleProps(set: SamplePropSet): void {
@@ -619,16 +639,18 @@ export class PrologueWorld {
     }
 
     const reduced = this.deps.isReducedMotion();
-    this.roomGroup.visible = !this.deps.isPassthrough();
+    const passthrough = this.deps.isPassthrough();
+    this.roomGroup.visible = !passthrough;
     if (!reduced) {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
     }
     this.sky?.update(this.clockSec, reduced);
     // One that loaded while all was dark is there at once: the shot is its fade.
     if (!this.shot.started && this.sky?.settled) this.sky.finish();
-    const opening = this.shot.step(ctx.dt, this.sky?.settled ?? true, reduced || this.deps.isPassthrough());
-    this.sky?.setFront(opening.front);
-    if (this.cardMesh) this.cardMesh.material.opacity = opening.card;
+    const opening = this.shot.step(ctx.dt, passthrough || (this.sky?.settled ?? true), reduced || passthrough);
+    const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
+    this.crystalSize = reduced ? size : this.crystalSize + (size - this.crystalSize) * Math.min(1, ctx.dt * 6);
+    this.showOpening(opening);
 
     // Grab, turn, and pass the enamel crystal between hands.
     if (this.crystalMesh) {
@@ -645,7 +667,8 @@ export class PrologueWorld {
         if (hand) {
           this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert();
           this.tmpVec2.set(hand.pos.x, hand.pos.y, hand.pos.z).applyMatrix4(this.invAnchorMat);
-          const turns = Boolean(hand.axes) && !reduced;
+          // With Reduce Motion too: it is the player's own hand that turns it.
+          const turns = Boolean(hand.axes);
           this.tmpQuat.identity();
           if (hand.axes && turns) {
             const { right, up, forward } = hand.axes;
@@ -698,10 +721,6 @@ export class PrologueWorld {
           this.crystalMesh.rotation.set(0.18, IDLE_YAW_RAD, 0);
         }
       }
-      const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
-      this.crystalSize = reduced ? size : this.crystalSize + (size - this.crystalSize) * Math.min(1, ctx.dt * 6);
-      this.crystalMesh.scale.setScalar(this.crystalSize * opening.crystalSize);
-      this.crystal?.setOpening(opening.crystalLight, opening.crystalSize);
       // Where the head is, seen from the crystal (the anchor itself when there is no head pose).
       if (ctx.viewer) this.toViewer.set(ctx.viewer.x, ctx.viewer.y, ctx.viewer.z).applyMatrix4(this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert());
       else this.toViewer.set(0, 0, 0);
@@ -867,7 +886,8 @@ export class PrologueWorld {
     readonly origin: { readonly x: number; readonly y: number; readonly z: number };
     readonly direction: { readonly x: number; readonly y: number; readonly z: number };
   }): PrologueButtonId | null {
-    if (!this.cardMesh) return null;
+    // A card that has not come up yet cannot be pressed: the first press in the dark must not end the opening.
+    if (!this.cardMesh || this.awaitsSky || this.cardMesh.material.opacity < CARD_READABLE) return null;
     this.invCardMat.copy(this.cardMesh.matrixWorld).invert();
     this.tmpOrigin.set(ray.origin.x, ray.origin.y, ray.origin.z).applyMatrix4(this.invCardMat);
     this.tmpDir.set(ray.direction.x, ray.direction.y, ray.direction.z);

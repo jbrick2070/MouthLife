@@ -13046,7 +13046,8 @@ async function runDist(browser, url) {
         const d = window.__MOUTHLIFE_IWER__;
         if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 0);
       });
-      await page.waitForTimeout(1800);
+      // Home may stay dark for up to 1.5 s until its sky is there, and takes no press before that.
+      await page.waitForTimeout(2600);
       const homePng = await page.screenshot();
       await page.evaluate(() => {
         const d = window.__MOUTHLIFE_IWER__;

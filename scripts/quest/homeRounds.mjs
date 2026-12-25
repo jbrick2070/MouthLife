@@ -103,7 +103,8 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
       await press(page, 'right', 'a-button'); // Finish -> Home
       const finishedToHome = await waitFor(
         page,
-        () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === false && window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__?.prologueState?.hasSeenIntro === true,
+        // Until its sky is there Home stays dark, and a press does nothing.
+        () => window.__MOUTHLIFE_QUEST__?.prologueState?.active === false && window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__.homeState.awaitsSky === false && window.__MOUTHLIFE_QUEST__?.prologueState?.hasSeenIntro === true,
         null,
         `${label}: finishing prologue opens Home and persists hasSeenCosmicIntro`,
         6000,
@@ -182,7 +183,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
       const propsLoaded = await waitFor(
         page,
         // The marker models too: their pictures are part of the budget and of the memory baseline below.
-        () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true && window.__MOUTHLIFE_QUEST__.homeState.hasMarkerModels === true,
+        () => window.__MOUTHLIFE_QUEST__?.homeState?.hasRoomProps === true && window.__MOUTHLIFE_QUEST__.homeState.hasMarkerModels === true && window.__MOUTHLIFE_QUEST__.homeState.awaitsSky === false,
         null,
         `${label}: Home Meshy room props and marker models loaded`,
         12000,
@@ -276,7 +277,7 @@ export function createHomeRounds({ openPage, waitFor, xrFrames, q2, shoot, check
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 1));
         await xrFrames(page, 4);
         await q2(page, () => window.__MOUTHLIFE_IWER__.controllers.right.updateButtonValue('a-button', 0));
-        const ok = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true, null, `${label}: Pause -> Home`, 6000);
+        const ok = await waitFor(page, () => window.__MOUTHLIFE_QUEST__?.homeState?.active === true && window.__MOUTHLIFE_QUEST__.homeState.awaitsSky === false, null, `${label}: Pause -> Home`, 6000);
         return ok ? { ok: true } : { ok: false, reason: 'home not active after A', idx, sel, buttons: info.buttons };
       };
 

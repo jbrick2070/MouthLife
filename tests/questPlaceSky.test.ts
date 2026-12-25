@@ -1,6 +1,8 @@
 // The sky round Home and the opening: fetched ahead, there in the first frame, and let go again.
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { OverlayController, OverlayControllerDeps } from '../src/quest/panel/overlayController';
+import type { HomeWorld as HomeWorldType } from '../src/quest/places/HomeWorld';
 
 type PlaceSkyModule = typeof import('../src/quest/places/placeSky');
 type Face = { url: string; close: ReturnType<typeof vi.fn> };
@@ -8,19 +10,29 @@ type Face = { url: string; close: ReturnType<typeof vi.fn> };
 let asked: string[] = [];
 let faces: Face[] = [];
 let places: PlaceSkyModule;
+/** Pictures arrive at once, or after `holdPictures` when the test lets them. */
+let held: Promise<void> = Promise.resolve();
+let arrive: () => void = () => undefined;
+const holdPictures = () => {
+  held = new Promise((r) => (arrive = r));
+};
 
 beforeEach(async () => {
   asked = [];
   faces = [];
+  held = Promise.resolve();
   const gradient = { addColorStop: () => undefined };
-  const ctx = new Proxy({}, { get: (_t, name) => (String(name).startsWith('create') ? () => gradient : () => undefined), set: () => true });
+  const ctx = new Proxy({}, { get: (_t, name) => (String(name).startsWith('create') ? () => gradient : name === 'measureText' ? (s: string) => ({ width: s.length * 14 }) : () => undefined), set: () => true });
   vi.stubGlobal('document', { createElement: () => ({ width: 1, height: 1, getContext: () => ctx }) });
   vi.stubGlobal('fetch', async (url: string) => {
+    // Home's models are not what this is about: they never come.
+    if (!url.includes('/sky/')) return new Promise(() => undefined);
     asked.push(url);
     return { ok: true, arrayBuffer: async () => Object.assign(new ArrayBuffer(4), { url }) };
   });
   vi.stubGlobal('Blob', class { readonly url: string; constructor(parts: Array<{ url: string }>) { this.url = parts[0].url; } });
   vi.stubGlobal('createImageBitmap', async (blob: { url: string }) => {
+    await held;
     const face = { url: blob.url, width: 1024, height: 1024, close: vi.fn() };
     faces.push(face);
     return face;
@@ -36,6 +48,9 @@ const shows = (group: THREE.Group): number => {
   const dome = group.children.find((c) => c.name === 'quest-cab-sky-dome') as unknown as { material: THREE.ShaderMaterial };
   return dome.material.uniforms.uSkyMix.value as number;
 };
+
+/** Lets everything that has arrived be worked through. */
+const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe('a place\'s painted sky', () => {
   it('is whole in the first frame when it was fetched ahead, and is not asked for twice', async () => {
@@ -65,15 +80,38 @@ describe('a place\'s painted sky', () => {
     expect(shows(sky.group)).toBe(1);
   });
 
-  it('is let go again when the card that leads there closes', async () => {
+  it('is put on the GPU behind Pause, kept while a card is open, and let go when the card closes', async () => {
+    const [{ homeSkyForCard }, { OverlayController }] = await Promise.all([import('../src/quest/places/skyVeil'), import('../src/quest/panel/overlayController')]);
+    const upload = vi.fn();
+    const quiet = () => undefined;
+    // The real card controller, wired as main.ts wires it.
+    const deps = { card: new Proxy({}, { get: () => quiet }), onStateChange: () => homeSkyForCard(overlay.mode, true, upload) };
+    const overlay: OverlayController = new OverlayController(new Proxy(deps, { get: (t, name) => t[name as keyof typeof t] ?? quiet }) as unknown as OverlayControllerDeps);
+
+    overlay.openPause();
     await places.readyPlaceSky('home');
+    await settle();
+    const picture = places.placeSkyPicture()!;
+    expect(upload.mock.calls).toEqual([[picture]]);
     const freed = vi.fn();
-    places.placeSkyPicture()!.addEventListener('dispose', freed);
-    places.releasePlaceSky();
+    picture.addEventListener('dispose', freed);
+    overlay.openSettings(0.25, false, 'pause');
+    expect(freed).not.toHaveBeenCalled();
+    overlay.close();
     expect(freed).toHaveBeenCalledTimes(1);
     expect(faces.every((f) => f.close.mock.calls.length === 1)).toBe(true);
     expect(places.placeSkyPicture()).toBeNull();
     expect(places.placeSkySettled()).toBe(true);
+
+    // Closed before the pictures are there: they are let go as they come, and nothing is uploaded.
+    holdPictures();
+    overlay.openPause();
+    overlay.close();
+    arrive();
+    await settle();
+    expect(faces).toHaveLength(12);
+    expect(faces.every((f) => f.close.mock.calls.length === 1)).toBe(true);
+    expect(upload).toHaveBeenCalledTimes(1);
   });
 
   it.each(['home', 'prologue'] as const)('has no drawn moon over the painted %s', (place) => {
@@ -112,5 +150,162 @@ describe('a place\'s painted sky', () => {
     expect(home.every((v) => Math.abs(v.length() - 38) < 0.01)).toBe(true);
     // Pulled along its own line of sight, so the picture is the same from the middle of the room.
     home.forEach((v, i) => expect(v.angleTo(opening[i])).toBeLessThan(1e-3));
+  });
+});
+
+describe('Home when nothing led there, as after the opening', () => {
+  const FRAME = 1 / 72;
+  const open = async (passthrough = false) => {
+    const [{ HomeWorld }, { PlaceSession }, { RecenterFade }, { skyOnOpening }, { CabPaint }, { createDefaultSave }] = await Promise.all([
+      import('../src/quest/places/HomeWorld'), import('../src/quest/places/PlaceSession'), import('../src/quest/sessionLife'),
+      import('../src/quest/places/skyVeil'), import('../src/quest/cockpit/cabMaterials'), import('../src/engine/persistence/SaveSystem'),
+    ]);
+    const quiet = () => undefined;
+    const paint = new CabPaint();
+    const travel = vi.fn();
+    const home = new HomeWorld({
+      place: new PlaceSession({ gameplayScene: new THREE.Scene(), rig: new THREE.Group(), room: new THREE.Group(), cabFrame: new THREE.Group(), comfortOverlay: new THREE.Mesh(), xrCamera: new THREE.PerspectiveCamera() }),
+      paint, getSave: () => createDefaultSave(1_700_000_000_000), getFinishes: () => ['empty', 'empty', 'empty', 'empty', 'empty'], getReach: () => 'normal',
+      isReducedMotion: () => false, isPassthrough: () => passthrough, onTravel: travel, onOpenSettings: quiet, onOpenResults: quiet, onContinue: quiet, onReplayIntro: quiet, pulseUiTap: quiet,
+    });
+    const veil = new RecenterFade();
+    /** How dark it was each time a picture went to the GPU. */
+    const uploadedAt: number[] = [];
+    expect(home.begin({ hasUnfinishedRun: false })).toBe(true);
+    skyOnOpening('home', home, veil, () => uploadedAt.push(veil.level));
+    const ray = { origin: { x: 0, y: 1.2, z: 0 }, direction: { x: 0, y: 1, z: 0 } } as Parameters<HomeWorldType['step']>[0]['rays'][number];
+    /** One frame as main.ts runs it: Home steps, then the veil stays closed or lifts. Returns how dark it is. */
+    const frame = (pressA = false): number => {
+      home.step({ dt: FRAME, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [ray], actionRay: pressA ? ray : null, selectPressed: false, confirmPressed: pressA, handTips: [], stickX: 0 });
+      return veil.frame(FRAME, !home.awaitsSky);
+    };
+    const painted = () => (home.activeScene!.getObjectByName('quest-cab-sky-dome') as unknown as { material: THREE.ShaderMaterial }).material.uniforms.uSkyMix.value as number;
+    return { frame, painted, travel, uploadedAt, close: () => { home.exit(); paint.dispose(); } };
+  };
+
+  it('stays dark until its sky is there, takes it to the GPU behind the dark, and then shows all of it', async () => {
+    holdPictures();
+    const { frame, painted, travel, uploadedAt, close } = await open();
+    // A press in the dark does nothing, however often.
+    for (let i = 0; i < 40; i++) expect(frame(i % 4 < 2)).toBe(1);
+    expect(travel).not.toHaveBeenCalled();
+    arrive();
+    await places.readyPlaceSky('home');
+    await settle();
+    expect(uploadedAt).toEqual([1]);
+    let frames = 0;
+    for (let dark = 1; dark > 0 && frames < 60; frames++) {
+      dark = frame();
+      if (dark < 1) expect(painted()).toBe(1);
+    }
+    expect(frames * FRAME).toBeLessThan(0.3);
+    frame(true);
+    expect(travel).toHaveBeenCalledTimes(1);
+    close();
+  });
+
+  it('is not kept dark for long by a sky that does not come, which fades in when it does', async () => {
+    holdPictures();
+    const { frame, painted, close } = await open();
+    let sec = 0;
+    while (frame() === 1 && sec < 10) sec += FRAME;
+    expect(sec).toBeGreaterThan(1.4);
+    expect(sec).toBeLessThan(1.6);
+    expect(painted()).toBe(0);
+    arrive();
+    await places.readyPlaceSky('home');
+    for (let t = 0; t < 0.6; t += FRAME) frame();
+    expect(painted()).toBeGreaterThan(0.3);
+    expect(painted()).toBeLessThan(0.7);
+    close();
+  });
+
+  it('is never dark when its sky was fetched ahead, or in passthrough, which shows none', async () => {
+    holdPictures();
+    const room = await open(true);
+    expect(room.frame()).toBe(0);
+    room.close();
+    arrive();
+    await places.readyPlaceSky('home');
+    const { frame, painted, uploadedAt, close } = await open();
+    expect(frame()).toBe(0);
+    expect(painted()).toBe(1);
+    expect(uploadedAt).toEqual([]);
+    close();
+  });
+});
+
+describe('the opening, replayed from Home, when its sky was let go', () => {
+  const FRAME = 1 / 72;
+  const open = async (reduced: boolean) => {
+    const [{ PrologueWorld }, { PlaceSession }, { RecenterFade }, { skyOnOpening }, { CabPaint }] = await Promise.all([
+      import('../src/quest/places/PrologueWorld'), import('../src/quest/places/PlaceSession'), import('../src/quest/sessionLife'),
+      import('../src/quest/places/skyVeil'), import('../src/quest/cockpit/cabMaterials'),
+    ]);
+    const paint = new CabPaint();
+    const done = vi.fn();
+    const intro = new PrologueWorld({
+      place: new PlaceSession({ gameplayScene: new THREE.Scene(), rig: new THREE.Group(), room: new THREE.Group(), cabFrame: new THREE.Group(), comfortOverlay: new THREE.Mesh(), xrCamera: new THREE.PerspectiveCamera() }),
+      paint, getReach: () => 'normal', isReducedMotion: () => reduced, isPassthrough: () => false, onComplete: done, pulseUiTap: () => undefined,
+    });
+    const veil = new RecenterFade();
+    const uploadedAt: number[] = [];
+    expect(intro.begin()).toBe(true);
+    skyOnOpening('prologue', intro, veil, () => uploadedAt.push(veil.level));
+    const uniforms = (intro.activeScene!.getObjectByName('quest-cab-sky-dome') as unknown as { material: THREE.ShaderMaterial }).material.uniforms;
+    const eye = new THREE.Vector3(0, 1.45, 0);
+    /** One frame as main.ts runs it, pointing at Skip. Returns how dark the veil is. */
+    const frame = (selecting = false): number => {
+      const direction = new THREE.Vector3().copy(intro.buttonWorldCentre('skip')! as THREE.Vector3).sub(eye).normalize();
+      intro.step({ dt: FRAME, presenting: true, viewer: { x: 0, y: 1.45, z: 0, yaw: 0 }, rays: [{ hand: 'right', origin: eye, direction, selecting }], selectPressed: selecting, confirmPressed: false, skipPressed: false, handTips: [], leftHand: null, rightHand: null });
+      return veil.frame(FRAME, !intro.awaitsSky);
+    };
+    return { frame, uniforms, done, uploadedAt, close: () => { intro.exit(); paint.dispose(); } };
+  };
+
+  it('stays dark under Reduce Motion until its sky is there, and then shows all of it', async () => {
+    holdPictures();
+    const { frame, uniforms, done, uploadedAt, close } = await open(true);
+    for (let i = 0; i < 40; i++) expect(frame(i % 4 < 2)).toBe(1);
+    expect(done).not.toHaveBeenCalled();
+    arrive();
+    await places.readyPlaceSky('prologue');
+    await settle();
+    expect(uploadedAt).toEqual([1]);
+    let frames = 0;
+    for (let dark = 1; dark > 0 && frames < 60; frames++) {
+      dark = frame();
+      if (dark < 1) expect(uniforms.uSkyMix.value).toBe(1);
+    }
+    expect(frames * FRAME).toBeLessThan(0.3);
+    frame(true);
+    expect(done).toHaveBeenCalledTimes(1);
+    close();
+  });
+
+  it('is not kept dark for longer than a second and a half', async () => {
+    holdPictures();
+    const { frame, close } = await open(true);
+    let sec = 0;
+    while (frame() === 1 && sec < 10) sec += FRAME;
+    expect(sec).toBeGreaterThan(1.4);
+    expect(sec).toBeLessThan(1.6);
+    close();
+    arrive();
+  });
+
+  it('needs no veil otherwise: the shot itself starts dark, and waits for the sky', async () => {
+    holdPictures();
+    const { frame, uniforms, close } = await open(false);
+    for (let i = 0; i < 70; i++) {
+      expect(frame()).toBe(0);
+      expect(uniforms.uFront.value).toBe(0);
+    }
+    arrive();
+    await places.readyPlaceSky('prologue');
+    for (let i = 0; i < 72; i++) frame();
+    expect(uniforms.uFront.value).toBeGreaterThan(0.1);
+    expect(uniforms.uSkyMix.value).toBe(1);
+    close();
   });
 });

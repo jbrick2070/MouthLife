@@ -227,8 +227,9 @@ describe('Whole-repo agy VR fixes', () => {
     const main = read('src/quest/main.ts');
     expect(main).toContain('enteredVrOnce = false;');
     expect(main).toContain('!(overlay.mode === \'none\' && (prologueWorld.isActive || homeWorld.isActive))');
-    expect(main).toContain('const recenterLvl = recenterFade.frame(frameDt, !prologueNeedsRecenter);');
-    expect(main).toContain('const recenterLvl = recenterFade.frame(frameDt, !homeNeedsRecenter);');
+    // Each also stays dark while its sky is on its way (tests/questPlaceSky.test.ts).
+    expect(main).toContain('const recenterLvl = recenterFade.frame(frameDt, !prologueNeedsRecenter && !prologueWorld.awaitsSky);');
+    expect(main).toContain('const recenterLvl = recenterFade.frame(frameDt, !homeNeedsRecenter && !homeWorld.awaitsSky);');
     expect(main).toContain('lastCoachStep = null;');
     expect(main).toContain('showCity(worldId);\n    recenterFade.trigger();');
     expect(main).toContain("mountChoice(choice, 'acidRush');\n    recenterFade.trigger();");
