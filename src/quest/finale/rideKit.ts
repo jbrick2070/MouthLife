@@ -47,7 +47,11 @@ export const ARRIVAL_URLS: Readonly<Record<string, string>> = {
 export interface RideModel {
   near: PropMesh;
   far: PropMesh;
-  /** A second light copy for the middle distance, for the models whose far copy lost too much (scripts/quest/rideFar.mjs). */
+  /**
+   * A second light copy for the middle distance, for the models whose far copy lost too much (scripts/quest/rideFar.mjs).
+   * The tooth's is its crown alone, for the portal, whose gums hide the rest. Its painted shade is in the lower half
+   * of the picture's alpha (scripts/quest/paintTooth.mjs): 1/2 is none, and at 0.23 the crown is darkest.
+   */
   mid?: PropMesh;
 }
 
