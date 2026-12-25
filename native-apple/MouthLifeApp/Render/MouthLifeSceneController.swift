@@ -655,6 +655,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             shell.geometry?.firstMaterial?.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
         }
         if !stage.epsDomeNodes.isEmpty {
+            // SceneKit takes the last material given a property as its owner, without keeping it alive: set on the
+            // enamel again, or a dome freed with this stage is what a later grid size is reported to.
+            arcadeEnamelController.material.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
             EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, gumHex: cart.palette.gingivaHex, domeCalm: 0.7)
         }
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
