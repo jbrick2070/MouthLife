@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
 import { CITY_END_Z, RIDE_PLACES, rideIslets, ridePiers, type RidePlace } from '../src/quest/finale/rideLayout';
 import { leadingTooth, TOOTH, type LeadPose } from '../src/quest/finale/rideLead';
-import { CITY_RIDE, RING_FLIGHT, RidePath, type RidePose } from '../src/quest/finale/ridePath';
+import { CITY_RIDE, RidePath, type RidePose } from '../src/quest/finale/ridePath';
 import { PEAK, RideWorld } from '../src/quest/finale/RideWorld';
 import { CITY_RIDE_WITH_TOUR } from '../src/quest/finale/vrTour';
 
@@ -99,40 +99,13 @@ describe('the open water past the city', () => {
     const world = new RideWorld(city, kitOf(city));
     const { quay, mirror, city: models } = world as unknown as Inside & { mirror: THREE.BatchedMesh };
     let seen = 0;
-    // Where the quays and the islands end: what is drawn past there stands in the water itself.
-    const shore = new THREE.Box3().setFromObject(quay).min.z;
     for (let t = 20; t < 28.5; t += 0.05) {
       world.step(t, 40 + t);
       if (!models.visible || !RIDE_PLACES[city].some((_p, i) => models.getVisibleAt(i))) continue;
       seen++;
-      expect(mirror.visible, `at ${t.toFixed(2)} s`).toBe(true);
-      if (RIDE_PLACES[city].some((p, i) => p.z >= shore && models.getVisibleAt(i))) expect(quay.visible, `at ${t.toFixed(2)} s`).toBe(true);
+      expect([quay.visible, mirror.visible], `at ${t.toFixed(2)} s`).toEqual([true, true]);
     }
     expect(seen).toBeGreaterThan(100);
-    world.dispose();
-  });
-
-  it.each(CITIES.filter((c) => c !== 'orbit_aurora'))('%s: the quays are not drawn once all of them are behind the seat, and are back for a new flight', (city) => {
-    const world = new RideWorld(city, kitOf(city));
-    const { quay } = world as unknown as Inside;
-    const box = new THREE.Box3().setFromObject(quay);
-    let drawn = true;
-    let changes = 0;
-    // Up to the rings, with the water still up.
-    for (let t = 0; t < RING_FLIGHT.start; t += 0.05) {
-      world.step(t, 40 + t);
-      if (quay.visible !== drawn) changes++;
-      drawn = quay.visible;
-      if (drawn) continue;
-      const { x, z, yaw } = world.pose;
-      for (const cx of [box.min.x, box.max.x]) {
-        for (const cz of [box.min.z, box.max.z]) expect((cx - x) * -Math.sin(yaw) + (cz - z) * -Math.cos(yaw), `at ${t.toFixed(2)} s`).toBeLessThan(-20);
-      }
-    }
-    // Gone once, before the rings, and not flickering on the way.
-    expect([drawn, changes]).toEqual([false, 1]);
-    world.step(2, 46);
-    expect(quay.visible).toBe(true);
     world.dispose();
   });
 

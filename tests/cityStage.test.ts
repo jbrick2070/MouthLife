@@ -1,3 +1,5 @@
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1007,6 +1009,18 @@ describe('a sky or Earth that comes after the city went up without it', () => {
     whole.dispose();
   });
 
+  it('the drawn Earth holds its place on the painted sky while the real one rises over it', async () => {
+    const earth = held();
+    const sky = await up(STATION, stageHands({ loadSky: () => Promise.resolve(picture().texture), loadEarth: () => earth.coming }).hands);
+    earth.arrive();
+    await wait(10);
+    const leaving = part(sky, 'LeavingDrawing') as THREE.Mesh;
+    expect(leaving.renderOrder).toBeGreaterThan(part(sky, 'PaintedSky')!.renderOrder);
+    // The ground is the one that stands at the back; the air shines over everything.
+    expect(leaving.renderOrder).toBeLessThan(Math.max(...part(sky, 'StageEarth')!.children.map((mesh) => mesh.renderOrder)));
+    sky.dispose();
+  });
+
   it('the Earth stays away where the models do not stand', async () => {
     const earth = held();
     const { hands, readied } = stageHands({ loadKit: () => Promise.resolve(null), loadEarth: () => earth.coming });
@@ -1076,5 +1090,33 @@ describe('a sky or Earth that comes after the city went up without it', () => {
     leaving.geometry.addEventListener('dispose', () => freed++);
     sky.dispose();
     expect([late.freed(), freed]).toEqual([1, 1]);
+  });
+});
+
+describe('a request that never ends', () => {
+  it('does not hold on to a stage the player has left', async () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc') as () => void;
+    const never = new Promise<THREE.Texture>(() => undefined); // one Earth for every visit, as loadFinaleEarth hands it out
+    const visit = async (): Promise<WeakRef<CityStageSkyline>> => {
+      const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_5, 'medium', {
+        loadKit: (city) => Promise.resolve(kitOf(city)),
+        loadProps: () => Promise.resolve(lampFiles()),
+        nextFrame: () => Promise.resolve(),
+        ready: () => Promise.resolve(),
+        loadEarth: () => never,
+      });
+      await new Promise((r) => setTimeout(r, OPTIONAL_PICTURE_MS + 200));
+      expect(sky.standing).toBe(true);
+      sky.dispose();
+      return new WeakRef(sky);
+    };
+    const left = await visit();
+    for (let i = 0; i < 20 && left.deref(); i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      collect();
+    }
+    expect(left.deref()).toBeUndefined();
+    void never;
   });
 });

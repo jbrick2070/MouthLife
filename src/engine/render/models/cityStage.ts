@@ -27,7 +27,7 @@ import { mergeModelsSteps, modelTransform, type ModelInstance } from './modelPla
 import { loadStreetProps, streetPropsSteps, type StreetPropFiles, type StreetProps } from './streetProps';
 import { loadFinaleEarth } from './finaleDriftArt';
 import { StageEarth } from './stageEarth';
-import { STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
+import { BACKDROP_ORDER, STRIP_HAZE, DRAWN_UNDER_SKY, loadStageSky, LOWERED_UNDER_SKY, StageSky } from './stageSky';
 import { graphicsWatch, warmObject } from './warm';
 
 /**
@@ -286,6 +286,43 @@ async function drawOnceOffScreen(
   }
 }
 
+/** Where the drawn Earth is painted while the real one rises over it: on the painted sky, which would else hide it. */
+const UNDER_THE_EARTH = (BACKDROP_ORDER.sky + BACKDROP_ORDER.earth) / 2;
+
+/** Outside `make`, whose own functions would keep the whole stage for as long as a request they wait on. */
+const nothing = (): null => null;
+
+/**
+ * The pictures of one building of the city that came after its wait. They are kept until it is known what stands,
+ * then handed on as they come. A request may hang for good and is shared by every visit: once `close`d, nothing
+ * that waits on it holds on to the stage. A sky's picture nobody wants is freed; the Earth's stays the ending's.
+ */
+class LatePictures {
+  private readonly came: Array<['sky' | 'earth', THREE.Texture]> = [];
+  private put: ((kind: 'sky' | 'earth', picture: THREE.Texture) => void) | null = null;
+  private closed = false;
+  readonly sky = (picture: THREE.Texture): void => this.take('sky', picture);
+  readonly earth = (picture: THREE.Texture): void => this.take('earth', picture);
+
+  open(put: (kind: 'sky' | 'earth', picture: THREE.Texture) => void): void {
+    if (this.closed) return;
+    this.put = put;
+    for (const [kind, picture] of this.came.splice(0)) put(kind, picture);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.put = null;
+    for (const [kind, picture] of this.came.splice(0)) this.take(kind, picture);
+  }
+
+  private take(kind: 'sky' | 'earth', picture: THREE.Texture): void {
+    if (this.put) this.put(kind, picture);
+    else if (!this.closed) this.came.push([kind, picture]);
+    else if (kind === 'sky') picture.dispose();
+  }
+}
+
 export class CityStageSkyline {
   readonly group = new THREE.Group();
   readonly drawing: CitySkylineBackdrop;
@@ -301,6 +338,7 @@ export class CityStageSkyline {
   /** Goes up whenever the models being made are no longer wanted, so a late one is never mounted. */
   private attempt = 0;
   private making = false;
+  private late: LatePictures | null = null;
   private tier: QualityTier;
   private readonly fades: Fade[] = [];
 
@@ -370,24 +408,22 @@ export class CityStageSkyline {
     let painted: THREE.Texture | null = null;
     let earth: StageEarth | null = null;
     // Pictures that miss the wait below arrive here, whenever that is.
-    let skyCameLate!: (picture: THREE.Texture) => void;
-    let earthCameLate!: (picture: THREE.Texture) => void;
-    const lateSky = new Promise<THREE.Texture>((resolve) => (skyCameLate = resolve));
-    const lateEarth = new Promise<THREE.Texture>((resolve) => (earthCameLate = resolve));
+    this.late?.close();
+    const late = (this.late = new LatePictures());
     const lost = hands.lossWatch?.();
     // Once the city is up the low tier no longer ends the attempt, but it still turns a late picture away.
     const stillWanted = (): boolean => wanted() && this.tier !== 'low' && !lost?.();
     try {
       // Asked for with the rest, but the city does not wait long for them.
-      const skyComing = this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null);
-      const earthComing = plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null;
+      const skyComing = this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(nothing);
+      const earthComing = plan.finaleEarthBox ? hands.loadEarth?.().catch(nothing) : null;
       const [held, files] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
       ]);
       letKitGo = held && held.letGo;
-      const [picture, ground] = await Promise.all([inTime(skyComing, skyCameLate), inTime(earthComing, earthCameLate)]);
+      const [picture, ground] = await Promise.all([inTime(skyComing, late.sky), inTime(earthComing, late.earth)]);
       painted = picture;
       if (files) {
         try {
@@ -442,8 +478,7 @@ export class CityStageSkyline {
       letKitGo?.();
       if (wanted()) this.making = false;
       // Only now, so that it is known whether the models stand.
-      void lateSky.then((picture) => this.comeLate(hands, plan, 'sky', picture, stillWanted));
-      void lateEarth.then((picture) => this.comeLate(hands, plan, 'earth', picture, stillWanted));
+      late.open((kind, picture) => void this.comeLate(hands, plan, kind, picture, stillWanted));
     }
   }
 
@@ -471,7 +506,7 @@ export class CityStageSkyline {
       await hands.ready(object, wanted);
       if (!fits()) return;
       // Between two frames: it stands unseen, and a copy of the drawn pieces holds their place while it rises.
-      const leaving = this.drawing.leaving(kind === 'sky', kind === 'earth');
+      const leaving = this.drawing.leaving(kind === 'sky', kind === 'earth', kind === 'earth' ? UNDER_THE_EARTH : undefined);
       if (part instanceof StageSky) this.sky = part;
       else this.earth = part;
       this.group.add(object);
@@ -530,6 +565,8 @@ export class CityStageSkyline {
   dispose(): void {
     this.attempt++;
     this.making = false;
+    this.late?.close();
+    this.late = null;
     this.endFades();
     this.drawing.dispose();
     this.models?.dispose();

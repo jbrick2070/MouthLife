@@ -359,7 +359,7 @@ export class CitySkylineBackdrop {
    * lies at the farthest depth, can rise over them. Take it just before `makeRoom`; dispose it once the newcomer
    * is fully there. A moving piece holds still in it for that moment.
    */
-  leaving(sky: boolean, earth: boolean): { dispose(): void } {
+  leaving(sky: boolean, earth: boolean, renderOrder = -1): { dispose(): void } {
     const parts: Array<{ mesh: THREE.Mesh; from: number; to: number; order: number; node: THREE.Object3D | null }> = [];
     const whole = (mesh: THREE.Mesh, order: number, node: THREE.Object3D | null): void => {
       parts.push({ mesh, from: 0, to: mesh.geometry.getAttribute('position').count, order, node });
@@ -398,7 +398,7 @@ export class CitySkylineBackdrop {
     const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, toneMapped: false, depthWrite: false });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = 'LeavingDrawing';
-    mesh.renderOrder = -1; // before the pieces that stay, which then lie over it
+    mesh.renderOrder = renderOrder; // unless told otherwise before the pieces that stay, which then lie over it
     mesh.frustumCulled = false;
     if (positions.length > 0) this.group.add(mesh);
     return {

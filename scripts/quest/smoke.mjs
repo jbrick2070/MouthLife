@@ -533,7 +533,7 @@ async function pickCity(page, id) {
   await page.selectOption('#quest-city', id);
   await closeOptions(page);
   // In a headset the city opens in the dark until its painted sky is up (skyVeil.ts CitySkyVeil).
-  await page.waitForFunction(() => { const q = window.__MOUTHLIFE_QUEST__; return !q.presenting || q.recenterState.phase === 'idle'; }, null, { timeout: 5000 }).catch(() => undefined);
+  await page.waitForFunction(() => { const q = window.__MOUTHLIFE_QUEST__; return !q?.presenting || q.recenterState.phase === 'idle'; }, null, { timeout: 5000 }).catch(() => undefined);
 }
 
 /** Board rectangle on screen: the projected bounds of the board's four corners at crown height. */
@@ -5261,12 +5261,14 @@ const PICTURE_WAIT_MS = Number(/PICTURE_WAIT_MS = (\d+)/.exec(readFileSync(join(
  */
 const SKY_HOLD_MS = 0.7 * PICTURE_WAIT_MS;
 
-/** The served names of one city's sky pictures, found in the build by their bytes (a face under 4 kB is inlined: no request). */
+/** The addresses of one city's sky pictures: in a build found by their bytes (a face under 4 kB is inlined: no request). */
 function skyFiles(host) {
   const source = join(ROOT, 'src/quest/assets/sky', host);
-  const faces = readdirSync(source).map((f) => readFileSync(join(source, f)));
+  const names = readdirSync(source);
+  if (!BUILD) return new Set(names.map((f) => `/src/quest/assets/sky/${host}/${f}`));
+  const faces = names.map((f) => readFileSync(join(source, f)));
   const assets = join(ROOT, BUILD.dir, 'assets');
-  return new Set(readdirSync(assets).filter((f) => f.endsWith('.webp') && faces.some((face) => face.equals(readFileSync(join(assets, f))))));
+  return new Set(readdirSync(assets).filter((f) => f.endsWith('.webp') && faces.some((face) => face.equals(readFileSync(join(assets, f))))).map((f) => `/assets/${f}`));
 }
 
 /**
@@ -5275,7 +5277,7 @@ function skyFiles(host) {
  */
 async function pickWithSlowSky(page, city, host) {
   const files = skyFiles(host);
-  const match = (url) => files.has(url.pathname.split('/').pop());
+  const match = (url) => files.has(url.pathname);
   let release;
   const held = new Promise((done) => (release = done));
   let asked = 0;
@@ -5325,10 +5327,10 @@ async function paintedSkyChecks(page, label) {
   if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_2') await freshCity(page, 'world_1');
   for (const [city, host] of [['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora'], ['world_1', 'toronto']]) {
     const slow = await pickWithSlowSky(page, city, host);
-    await freshCity(page, city);
-    // So late a sky comes when the city is in view already, and fades in there (skyVeil.ts).
+    // So late a sky comes when the city is in view already, and fades in there (skyVeil.ts): on this visit, not the next.
     await until(() => q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState.mix === 1), 15000);
     const state = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
+    await freshCity(page, city);
     const probe = (await sim(page)).probe;
     for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, true);
     const off = [];
