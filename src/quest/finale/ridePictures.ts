@@ -12,15 +12,15 @@ export const NO_PICTURES: RidePictures = { faces: null };
 
 /** Never rejects. The flight that is built with them disposes them. */
 export async function loadRidePictures(): Promise<RidePictures> {
-  const soft = async (load: () => Promise<THREE.Texture | null>, what: string): Promise<THREE.Texture | null> => {
+  const soft = async (load: () => Promise<THREE.Texture | null>, name: string): Promise<THREE.Texture | null> => {
     try {
       return await load();
     } catch (err) {
-      console.warn(`finale: ${what} did not load; the flight goes without`, err);
+      console.warn(`finale: the picture ${name} did not load; the flight goes without`, err);
       return null;
     }
   };
-  return { faces: await soft(() => loadCrystalFaces(), 'the crystals\' picture') };
+  return { faces: await soft(() => loadCrystalFaces(), 'crystal-faces') };
 }
 
 export function disposeRidePictures(pictures: RidePictures): void {

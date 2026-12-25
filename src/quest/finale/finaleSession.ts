@@ -36,6 +36,7 @@ import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
 import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
 import { disposeRidePictures, loadRidePictures } from './ridePictures';
+import type { RideSky } from './rideSky';
 import { RideWorld } from './RideWorld';
 
 /** Far enough for the ride's sky and the water's horizon. */
@@ -67,6 +68,8 @@ export interface FinaleSessionDeps {
   onViewModeChange?: () => void;
   /** H1: shared rig borrower across Finale, Home, and prologue (optional so unit tests keep working). */
   place?: PlaceSession;
+  /** The painted sky of the city the player is in, for its flight (without it the flight draws its own). */
+  sky?: RideSky;
 }
 
 export interface FinaleBeginOptions {
@@ -318,7 +321,7 @@ export class FinaleSession {
           return null;
         }
         try {
-          const ride = new RideWorld(name, kit, pictures);
+          const ride = new RideWorld(name, kit, pictures, this.deps.sky);
           ride.root.visible = false;
           this.seat.add(ride.root);
           return ride;

@@ -10,6 +10,7 @@ import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
 import { disposeRidePictures, NO_PICTURES, type RidePictures } from './ridePictures';
+import { paintedNight, type PaintedNightLook, type RideSky } from './rideSky';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
 import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
 import { leadingTooth, type LeadPose } from './rideLead';
@@ -61,7 +62,7 @@ interface RideLook {
 const LOOKS: Readonly<Record<string, RideLook>> = {
   toronto: { sign: 'maple_leaf', low: 0x5b3a86, mid: 0x1d2766, high: 0x060a24, auroraA: 0x2ff3c4, auroraB: 0x9a5bff, rim: 0x7fd0ff, bursts: [0xff4d4d, 0xffc94d, 0x5ee7ff, 0xff7ad9, 0xffffff, 0x8dff8a], crystal: [0.65, 0.5] },
   new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a], crystal: [0.75, 1.12] },
-  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c], crystal: [0.78, 0.94] },
+  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c], crystal: [0.68, 0.92] },
   accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff], crystal: [0.98, 1.12] },
   orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9], crystal: [0.74, 0.45] },
   grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff], crystal: [0.55, 1.13] },
@@ -196,7 +197,6 @@ function quayGeometry(hasTour: boolean, piers: readonly { x: number; z: number; 
   return g;
 }
 
-/** A six-sided crystal, one metre tall and wide, with a pointed tip and flat faces. */
 /** A six-sided crystal, a metre high and wide. Its sides take the four painted faces in turn (rideKit.ts loadCrystalFaces). */
 function crystalGeometry(): THREE.BufferGeometry {
   const pos: number[] = [];
@@ -237,6 +237,10 @@ export class RideWorld {
   private readonly shore: THREE.Object3D[];
   private readonly places: { place: RidePlace; nearId: number; midId: number; farId: number; nowId: number; shown: boolean; reach: number }[] = [];
   private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
+  /** The city's painted sky, how this flight shows it, and the haze of the sky the flight draws itself. */
+  private readonly sky: RideSky | null;
+  private readonly painted: PaintedNightLook | null;
+  private readonly drawnHaze: THREE.Color;
   private readonly sparks: THREE.Mesh;
   /** The light each firework throws on the city and the sea: its own colour. */
   private readonly burstColours: readonly number[];
@@ -275,8 +279,9 @@ export class RideWorld {
   private lastRingsOpen = -1;
   private lastRingsClock = -1;
 
-  /** Owns `pictures` from here on. */
-  constructor(city: string, kit: RideKit & { texture?: THREE.Texture }, pictures: RidePictures = NO_PICTURES) {
+  /** Owns `pictures` from here on. `sky` belongs to the street: it is only read, and only while it is this city's. */
+  constructor(private readonly cityId: string, kit: RideKit & { texture?: THREE.Texture }, pictures: RidePictures = NO_PICTURES, sky: RideSky | null = null) {
+    const city = cityId;
     const look = LOOKS[city];
     const basePlaces = RIDE_PLACES[city];
     if (!look || !basePlaces) throw new Error(`ride: ${city} has no ride yet`);
@@ -295,6 +300,13 @@ export class RideWorld {
       uAuroraA: color(look.auroraA, 0.75), uAuroraB: color(look.auroraB, 0.75), uAurora: { value: 0.75 },
       uHaze: color(look.low, 0.4), uRim: color(look.rim, 0.7), uTunnel: { value: 0 }, uLampStep: { value: LAMP_STEP_M },
     };
+    this.painted = paintedNight(city);
+    this.sky = this.painted && sky;
+    this.drawnHaze = (this.shared.uHaze.value as THREE.Color).clone();
+    Object.assign(this.shared, {
+      uPaintedSky: this.sky?.cube ?? { value: null }, uPaintedSmall: this.sky?.small ?? { value: null }, uPaintedOn: { value: 0 },
+      uPaintedTurn: { value: this.painted?.turn ?? new THREE.Matrix3() }, uPaintedLight: { value: this.painted?.light ?? 1 },
+    });
     const shader = (name: string, vertexShader: string, fragmentShader: string, extra: THREE.ShaderMaterialParameters = {}, own: Record<string, THREE.IUniform> = {}) => {
       const used = `${vertexShader}${fragmentShader}`;
       const uniforms = Object.fromEntries(Object.entries({ ...this.shared, ...own }).filter(([k]) => used.includes(k)));
@@ -686,11 +698,22 @@ export class RideWorld {
 
     const arrive = still ? 0 : smooth01((t - RING_FLIGHT.start - 1) / 3);
     for (const look of this.looks) (u[look.key].value as THREE.Color).copy(look.from).lerp(look.to, arrive);
+    // The painted sky goes behind the tunnel's swirl, before the next city's colours come up.
+    const painted = this.paintedIsUp() ? 1 - arrive : 0;
+    u.uPaintedOn.value = painted;
+    const haze = (u.uHaze.value as THREE.Color).copy(this.drawnHaze);
+    if (this.painted) haze.lerp(this.painted.haze, painted);
 
     // The player stays put; the world comes to them.
     this.e.set(0, pose.yaw, 0);
     this.m.compose(this.p.set(pose.x, pose.y, pose.z), this.q.setFromEuler(this.e), this.s.setScalar(1)).invert();
     this.m.decompose(this.root.position, this.root.quaternion, this.root.scale);
+  }
+
+  /** Whether this city's painted sky is there to be shown: never another place's, and never half of it. */
+  private paintedIsUp(): boolean {
+    const sky = this.sky;
+    return sky !== null && sky.id === this.cityId && sky.cube.value !== null && sky.small.value !== null;
   }
 
   /** A firework lights the walls, sea and sky round it, then fades. They open slower than two a second. */

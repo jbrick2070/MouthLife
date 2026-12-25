@@ -29,7 +29,27 @@ const SKY = /* glsl */ `
   uniform vec3 uAuroraB;
   uniform float uAurora;
   uniform vec3 uFlash;
-  vec3 skyAt(vec3 d, float stars) {
+  // The city's painted sky (rideSky.ts): how much of it is up, and how it is turned and dimmed.
+  uniform float uPaintedOn;
+  uniform float uPaintedLight;
+  uniform mat3 uPaintedTurn;
+  vec3 paintedWay(vec3 d) {
+    vec3 q = uPaintedTurn * d;
+    #ifndef SPACE
+      // Below the horizon the pictures show dark ground. Here is water, which mirrors what is above.
+      q.y = max(abs(q.y), 0.015);
+    #endif
+    return q;
+  }
+  vec3 starsAt(vec3 d) {
+    vec3 g = d * 190.0;
+    vec3 cell = floor(g);
+    float on = step(0.9955, hash1(cell));
+    float far = length(fract(g) - 0.5);
+    float tw = 0.65 + 0.35 * sin(uTime * 1.6 + hash1(cell + 3.0) * 40.0);
+    return mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.86, 1.0), hash1(cell + 5.0)) * on * (1.0 - smoothstep(0.1, 0.42, far)) * tw * smoothstep(0.03, 0.25, abs(d.y)) * 1.5;
+  }
+  vec3 skyAt(vec3 d) {
     float h = abs(d.y);
     vec3 col = mix(uSkyLow, uSkyMid, smoothstep(0.0, 0.16, h));
     col = mix(col, uSkyHigh, smoothstep(0.12, 0.62, h));
@@ -43,14 +63,6 @@ const SKY = /* glsl */ `
       float foot = 0.16 + 0.07 * sin(az * 2.0 + warp * 2.0);
       float band = smoothstep(foot - 0.05, foot + 0.04, h) * (1.0 - smoothstep(foot + 0.08, foot + 0.5, h));
       col += mix(uAuroraA, uAuroraB, smoothstep(foot, foot + 0.35, h)) * ribbon * rays * band * uAurora;
-    }
-    if (stars > 0.0) {
-      vec3 g = d * 190.0;
-      vec3 cell = floor(g);
-      float on = step(0.9955, hash1(cell));
-      float far = length(fract(g) - 0.5);
-      float tw = 0.65 + 0.35 * sin(uTime * 1.6 + hash1(cell + 3.0) * 40.0);
-      col += mix(vec3(1.0, 0.85, 0.7), vec3(0.75, 0.86, 1.0), hash1(cell + 5.0)) * on * (1.0 - smoothstep(0.1, 0.42, far)) * tw * smoothstep(0.03, 0.25, h) * stars * 1.5;
     }
     return col;
   }
@@ -68,11 +80,12 @@ export const DOME_VERT = /* glsl */ `
 
 export const DOME_FRAG = /* glsl */ `
   ${SKY}
+  uniform samplerCube uPaintedSky;
   uniform float uTunnel;
   varying vec3 vDir;
-  void main() {
-    vec3 d = normalize(vDir);
-    vec3 col = skyAt(d, 1.0);
+  // The sky the flight draws itself, for when no painted one is up.
+  vec3 drawnSky(vec3 d) {
+    vec3 col = skyAt(d) + starsAt(d);
     #ifdef SPACE
       // Station Aurora: the Earth turns below, its cities lit, under a thin bright line of air.
       float b = dot(d, vec3(0.0, 0.82, 0.57));
@@ -101,6 +114,21 @@ export const DOME_FRAG = /* glsl */ `
         col += vec3(0.25, 0.65, 1.0) * exp(disc * 60.0) * 0.8;
       }
     #endif
+    return col;
+  }
+  void main() {
+    vec3 d = normalize(vDir);
+    vec3 col = uPaintedOn < 1.0 ? drawnSky(d) : vec3(0.0);
+    if (uPaintedOn > 0.0) {
+      vec3 painted = textureCube(uPaintedSky, paintedWay(d)).rgb * uPaintedLight;
+      #ifndef SPACE
+        // The stars twinkle where the painted sky is dark and clear, never on its clouds or peaks.
+        painted += starsAt(d) * smoothstep(0.1, 0.35, abs(d.y)) * (1.0 - smoothstep(0.02, 0.06, dot(painted, vec3(0.2126, 0.7152, 0.0722))));
+        // The fireworks light the air along the horizon; round the station there is none.
+        painted += uFlash * exp(-abs(d.y) * 3.0) * 0.22;
+      #endif
+      col = mix(col, painted, uPaintedOn);
+    }
     if (uTunnel > 0.0) {
       // Between cities: a slow swirl of colour round the way ahead, darkest at its rim.
       float out1 = acos(clamp(-d.z, -1.0, 1.0));
@@ -215,6 +243,7 @@ export const WATER_VERT = /* glsl */ `
 /** Laid over the upside-down city: it hides more of it the steeper you look, and adds ripples and glints. */
 export const WATER_FRAG = /* glsl */ `
   ${SKY}
+  uniform samplerCube uPaintedSmall;
   uniform vec3 uEye;
   uniform float uWave;
   varying vec3 vPos;
@@ -235,7 +264,12 @@ export const WATER_FRAG = /* glsl */ `
     vec3 r = reflect(-v, n);
     r.y += 0.10 * (1.0 - min(1.0, fits));
     vec3 deep = vec3(0.004, 0.018, 0.05);
-    vec3 sky = skyAt(normalize(vec3(r.x, max(0.015, r.y), r.z)), 0.0);
+    vec3 up = normalize(vec3(r.x, max(0.015, r.y), r.z));
+    vec3 sky = uPaintedOn < 1.0 ? skyAt(up) : vec3(0.0);
+    if (uPaintedOn > 0.0) {
+      vec3 painted = textureLod(uPaintedSmall, paintedWay(up), mix(2.5, 1.0, min(1.0, fits))).rgb * uPaintedLight;
+      sky = mix(sky, painted + uFlash * exp(-up.y * 3.0) * 0.22, uPaintedOn);
+    }
     float glint = pow(max(0.0, dot(r, normalize(vec3(-0.45, 0.42, -0.79)))), 260.0) * fine;
     vec3 col = deep + sky * (0.25 + 0.5 * fresnel) + vec3(0.85, 0.92, 1.0) * glint * 0.16;
     col += uFlash * 0.10 * (0.4 + fresnel);
