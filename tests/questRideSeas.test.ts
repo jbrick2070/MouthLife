@@ -95,6 +95,20 @@ describe('the open water past the city', () => {
     }
   });
 
+  it.each(CITIES.filter((c) => c !== 'orbit_aurora'))('%s: nothing on the water loses its island or its reflection while it is still drawn', (city) => {
+    const world = new RideWorld(city, kitOf(city));
+    const { quay, mirror, city: models } = world as unknown as Inside & { mirror: THREE.BatchedMesh };
+    let seen = 0;
+    for (let t = 20; t < 28.5; t += 0.05) {
+      world.step(t, 40 + t);
+      if (!models.visible || !RIDE_PLACES[city].some((_p, i) => models.getVisibleAt(i))) continue;
+      seen++;
+      expect([quay.visible, mirror.visible], `at ${t.toFixed(2)} s`).toEqual([true, true]);
+    }
+    expect(seen).toBeGreaterThan(100);
+    world.dispose();
+  });
+
   it("keeps Tokyo's stone islands until they are behind the player", () => {
     const world = new RideWorld('tokyo', kitOf('tokyo'));
     const { quay } = world as unknown as Inside;

@@ -34,9 +34,7 @@ const PEARL_GLOW = 0.1;
 const LAMP_STEP_M = 8;
 /** The station's floating lights keep this far from the ship's way. */
 const LIGHT_CLEAR_M = 6.5;
-/** The last of the city, and what floats on the first of the open water, is out of sight behind the player past this. */
-const CITY_GONE_Z = CITY_END_Z - 40;
-/** The balloons and boats on the open water stay until the rings of teeth. */
+/** The balloons, boats and islands on the open water, and their reflections, stay until the rings of teeth. */
 const WATER_GONE_T = RING_FLIGHT.start;
 export const SIGN = { x: 0, y: 24, z: -107, radius: 7.5, count: 10 } as const;
 /** How much of its modelled thickness the maple leaf keeps. */
@@ -614,12 +612,8 @@ export class RideWorld {
     this.shared.uApart.value = 0;
     this.lightFromBursts(burstT, calm);
 
-    const inCity = pose.z > CITY_GONE_Z;
     const peopled = t < WATER_GONE_T;
-    for (let i = 0; i < this.shore.length; i++) {
-      const o = this.shore[i];
-      o.visible = o === this.city ? peopled : inCity;
-    }
+    for (let i = 0; i < this.shore.length; i++) this.shore[i].visible = peopled;
     if (peopled) {
       for (let i = 0; i < this.places.length; i++) {
         const own = this.places[i];
