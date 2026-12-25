@@ -18,6 +18,8 @@ export const FLUORIDE_RING_RADII: readonly number[] = [2.3, 2.65, 3.0];
 export const ATOM_RADIUS = 0.3;
 /** How much of the picture's height the crystal takes, and of half its width the outermost atom may reach. */
 export const CRYSTAL_SHARE = 0.31;
+/** At most this much of the space the bar and the story card leave free, where that is lower still. */
+const BAND_SHARE = 0.9;
 const WIDTH_SHARE = 0.95;
 
 /** The same colours as the story card's chips. */
@@ -291,9 +293,12 @@ export class IntroCrystal {
     this.arrived = 0;
   }
 
-  /** The size that makes the crystal `CRYSTAL_SHARE` of the picture's height, smaller if the atoms would be cut. */
-  static fitScale(viewHeight: number, aspect: number): number {
-    const tall = (CRYSTAL_SHARE * viewHeight) / CRYSTAL_HEIGHT;
+  /**
+   * The size that makes the crystal `CRYSTAL_SHARE` of the picture's height, smaller if the atoms would be cut or the
+   * free band, `band01` of the picture's height, is too low for it.
+   */
+  static fitScale(viewHeight: number, aspect: number, band01 = 1): number {
+    const tall = (Math.min(CRYSTAL_SHARE, BAND_SHARE * band01) * viewHeight) / CRYSTAL_HEIGHT;
     const wide = (WIDTH_SHARE * viewHeight * aspect) / 2 / (RING_RADII[2] + ATOM_RADIUS);
     return Math.min(tall, wide);
   }

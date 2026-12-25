@@ -668,10 +668,11 @@ export class OrbitalEarthBackdrop {
   }
 
   /**
-   * Sizes the opening's crystal to the picture: call once the camera stands for the frame. The line-up beat keeps
-   * its own size, so the crystal stays clear of the samples under it.
+   * Sizes the opening's crystal to the picture and to the free band between its bar and card (`band01` of its height):
+   * call once the camera stands for the frame. The line-up beat keeps its own size, so the crystal stays clear of the
+   * samples under it.
    */
-  fitIntro(camera: THREE.PerspectiveCamera): void {
+  fitIntro(camera: THREE.PerspectiveCamera, band01: number): void {
     if (!this.cosmicShowcaseGroup.visible) return;
     const group = this.introCrystal.group;
     const lineup = this.cosmicBeatIndex === 1;
@@ -679,7 +680,7 @@ export class OrbitalEarthBackdrop {
     this.cosmicShowcaseGroup.getWorldPosition(this.tmpDummy.position);
     const away = camera.position.distanceTo(this.tmpDummy.position);
     const viewHeight = 2 * away * Math.tan((camera.fov * Math.PI) / 360);
-    group.scale.setScalar(lineup ? 0.95 : IntroCrystal.fitScale(viewHeight, camera.aspect));
+    group.scale.setScalar(lineup ? 0.95 : IntroCrystal.fitScale(viewHeight, camera.aspect, band01));
   }
 
   /** When true, decorative spin, pulse and shader time stay frozen. */

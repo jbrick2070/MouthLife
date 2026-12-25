@@ -292,6 +292,8 @@ export class SceneManager {
   private hubViewShiftXTarget = 0;
   private hubSideFrac = 0;
   private hubBandFrac = 1;
+  /** The same band as it really is, however low: a long card in large print can leave less than the camera backs off for. */
+  private hubFreeFrac = 1;
   private hubInsetTimer = 0;
   private viewOffsetApplied = 0;
   private highlightTooth: number | null = null;
@@ -1292,7 +1294,7 @@ export class SceneManager {
       this.hubSideFrac = side.sideFrac;
       this.hubViewShiftXTarget = side.shiftX;
       this.hubViewShiftTarget = 0;
-      this.hubBandFrac = 1;
+      this.hubBandFrac = this.hubFreeFrac = 1;
       if (this.currentMode === 'HUB' && this.hubFocus === 'globe') {
         const gTop = (calloutRect ? calloutRect.bottom - vpTop : 0) + 12;
         const gBottom = h - 12;
@@ -1321,6 +1323,7 @@ export class SceneManager {
     }
     const band = Math.max(h * 0.25, bottom - top);
     this.hubBandFrac = band / h;
+    this.hubFreeFrac = Math.max(0.05, (bottom - top) / h);
     // A little above the middle of the free band, so the front teeth clear the bottom deck; arrival's crystal and
     // Earth float, and hang exactly in the middle.
     const lift = this.currentMode === 'COSMIC_INTRO' ? 0 : Math.min(22, (bottom - top) * 0.08);
@@ -1661,7 +1664,7 @@ export class SceneManager {
     this.currentLookAt.lerp(desiredLook, damp);
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);
-    if (this.currentMode === 'COSMIC_INTRO') this.earthBackdrop.fitIntro(this.camera);
+    if (this.currentMode === 'COSMIC_INTRO') this.earthBackdrop.fitIntro(this.camera, this.hubFreeFrac);
     if (this.currentMode === 'HUB' && this.hubFocus === 'companion') {
       this.earthBackdrop.placeOverTeeth(this.tmpV.subVectors(this.currentLookAt, this.rigPos).normalize(), portraitView);
     }
