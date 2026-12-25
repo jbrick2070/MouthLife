@@ -227,11 +227,21 @@ private struct WatchRinsePool: View, Animatable {
     }
 
     static func spark(_ ctx: inout GraphicsContext, at point: CGPoint, radius: Double, tint: Color) {
+        // a five-pointed star, or a round light when tiny; both sized to light about
+        // `0.67 * radius * radius`, so the sky is no brighter for the shape
+        let outer = radius * 0.77
         var p = Path()
-        p.move(to: CGPoint(x: point.x + radius, y: point.y))
-        for i in 1...4 {
-            let a = Double(i) * .pi / 2
-            p.addQuadCurve(to: CGPoint(x: point.x + radius * cos(a), y: point.y + radius * sin(a)), control: point)
+        if outer < 3 {
+            let r = radius * 0.46
+            p.addEllipse(in: CGRect(x: point.x - r, y: point.y - r, width: 2 * r, height: 2 * r))
+        } else {
+            for i in 0..<10 {
+                let a = Double(i) * .pi / 5 - .pi / 2
+                let r = i.isMultiple(of: 2) ? outer : outer * 0.382
+                let corner = CGPoint(x: point.x + r * cos(a), y: point.y + r * sin(a))
+                if i == 0 { p.move(to: corner) } else { p.addLine(to: corner) }
+            }
+            p.closeSubpath()
         }
         ctx.fill(p, with: .color(tint))
     }

@@ -209,9 +209,9 @@ public struct MoodTooth: View {
             if pristine && !due {
                 // still stardust sparkles in starlight blue, edged in the outline colour so they hold on a light surface
                 ZStack {
-                    Image(systemName: "sparkle").font(.system(size: size * 0.22, weight: .bold)).offset(x: size * 0.42, y: -size * 0.42)
-                    Image(systemName: "sparkle").font(.system(size: size * 0.15, weight: .bold)).offset(x: -size * 0.46, y: -size * 0.36)
-                    Image(systemName: "sparkle").font(.system(size: size * 0.12, weight: .bold)).offset(x: size * 0.47, y: size * 0.02)
+                    Image(systemName: "star.fill").font(.system(size: size * 0.17, weight: .bold)).offset(x: size * 0.42, y: -size * 0.42)
+                    Image(systemName: "star.fill").font(.system(size: size * 0.115, weight: .bold)).offset(x: -size * 0.46, y: -size * 0.36)
+                    Circle().frame(width: size * 0.055, height: size * 0.055).offset(x: size * 0.47, y: size * 0.02)
                 }
                 .foregroundStyle(WidgetLook.starlight)
                 .shadow(color: renderingMode == .fullColor ? WidgetLook.keyline : .clear, radius: 0.6)

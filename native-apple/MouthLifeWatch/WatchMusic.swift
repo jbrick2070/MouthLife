@@ -16,10 +16,8 @@ final class WatchMusic {
     /// Bluetooth when the session closed 1.3 s into the fade; agy review BUG-16).
     var speechActive: () -> Bool = { false }
     private var duckTask: Task<Void, Never>?
-    /// A call, Siri or an alarm has the audio: no song tries to start until it is given back.
-    private var interrupted = false
-    /// After a song failed to start, the next try waits until this uptime (not every second).
-    private var retryAfter: TimeInterval = 0
+    /// Holds a song back while a call, Siri or an alarm has the audio, and after a failed start.
+    private var gate = WatchSongGate()
     private var interruptionObserver: NSObjectProtocol?
 
     init() {
@@ -36,9 +34,12 @@ final class WatchMusic {
     /// `follow` starts the song again at the ritual's place).
     private func interruption(began: Bool) {
         WatchLog.note("audio interruption \(began ? "began" : "ended")")
-        interrupted = began
-        if began { sessionActive = false } else { retryAfter = 0 }
+        gate.interruption(began: began)
+        if began { sessionActive = false }
     }
+
+    /// The player pressed Start or Resume: the next `follow` tries the song again.
+    func playerAsked() { gate.playerAsked() }
 
     /// The song for each stage (nil: quiet).
     static func song(_ stage: WatchRitualStage) -> String? {
@@ -69,9 +70,9 @@ final class WatchMusic {
         if abs(player.currentTime - at) > 1.5 { player.currentTime = at }
         if !player.isPlaying {
             let now = ProcessInfo.processInfo.systemUptime
-            guard !interrupted, now >= retryAfter else { return }
+            guard gate.mayTry(at: now) else { return }
             guard activate() else {
-                retryAfter = now + 5
+                gate.failed(at: now)
                 return
             }
             // a song starting mid-way (a resume, a new stage) fades in; from its start it just plays
@@ -79,10 +80,10 @@ final class WatchMusic {
             player.volume = fadeIn > 0 ? 0 : 1
             guard player.play() else {
                 WatchLog.note("song did not start")
-                retryAfter = now + 5
+                gate.failed(at: now)
                 return
             }
-            retryAfter = 0
+            gate.started()
             if fadeIn > 0 { player.setVolume(1, fadeDuration: fadeIn) }
         }
     }

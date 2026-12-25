@@ -148,8 +148,8 @@ private class RinseArt {
                         drawCircle(Color.White, .85f, b - Offset(radius * .36f, radius * .48f), alpha = fade)
                     }
                     val gleam = sin(2.2f * t + side * 2f)
-                    sparkle(Offset(if (round) 30f else 9f, 44f + 3f * flow * sign), 4f + gleam, Color(0xFFFFEDFF), fade)
-                    sparkle(Offset(41f, 168f + 3f * sign * flow), 2.7f, Color(0xFFD6C9FF), fade)
+                    star(Offset(if (round) 30f else 9f, 44f + 3f * flow * sign), 4f + gleam, Color(0xFFFFEDFF), fade)
+                    dot(Offset(41f, 168f + 3f * sign * flow), 2.7f, Color(0xFFD6C9FF), fade)
                 }
             }
             // Leave the square watch's left-aligned timer clear throughout the swing.
@@ -170,21 +170,29 @@ private class RinseArt {
     }
 }
 
-private val light by lazy {
+// A five-pointed star and, for the tiny lights, a dot. Both are sized to light about
+// 0.78 * radius * radius, so the sky is no brighter for the shape.
+private val starPath by lazy {
     Path().apply {
-        moveTo(0f, -1f)
-        quadraticTo(.08f, -.1f, .84f, 0f)
-        quadraticTo(.08f, .1f, 0f, 1f)
-        quadraticTo(-.08f, .1f, -.84f, 0f)
-        quadraticTo(-.08f, -.1f, 0f, -1f)
+        for (i in 0 until 10) {
+            val a = i * PI / 5 - PI / 2
+            val r = if (i % 2 == 0) .833 else .833 * .382
+            val x = (r * cos(a)).toFloat()
+            val y = (r * sin(a)).toFloat()
+            if (i == 0) moveTo(x, y) else lineTo(x, y)
+        }
         close()
     }
 }
 
-private fun DrawScope.sparkle(at: Offset, radius: Float, color: Color, opacity: Float = 1f) {
+private fun DrawScope.star(at: Offset, radius: Float, color: Color, opacity: Float = 1f) {
     translate(at.x, at.y) {
-        scale(radius, radius, Offset.Zero) { drawPath(light, color, alpha = opacity) }
+        scale(radius, radius, Offset.Zero) { drawPath(starPath, color, alpha = opacity) }
     }
+}
+
+private fun DrawScope.dot(at: Offset, radius: Float, color: Color, opacity: Float = 1f) {
+    drawCircle(color, radius * .5f, at, alpha = opacity)
 }
 
 /** Attached to the smile so the constellation scrolls away with it, never behind the reward text. */
@@ -197,13 +205,13 @@ internal fun Modifier.rinseConstellation(points: Int): Modifier = if (points <= 
     )
     onDrawBehind {
         drawCircle(halo, r * 2.3f, at)
-        sparkle(at, r * 1.1f, Color(0xFFFFEC9F))
+        star(at, r * 1.1f, Color(0xFFFFEC9F))
         for (i in 0 until points) {
             val a = 2.0 * PI * i / points
             val spot = at + Offset(cos(a).toFloat(), sin(a).toFloat()) * (r * 1.36f)
-            sparkle(spot, r * .3f, Color(0xFFFFCC69))
+            dot(spot, r * .3f, Color(0xFFFFCC69))
         }
-        sparkle(Offset(size.width - at.x, at.y), r * .93f, Color(0xFFFFD478))
-        sparkle(Offset(size.width - at.x - r, at.y - r), r * .43f, Color(0xFFECCAFF))
+        star(Offset(size.width - at.x, at.y), r * .93f, Color(0xFFFFD478))
+        dot(Offset(size.width - at.x - r, at.y - r), r * .43f, Color(0xFFECCAFF))
     }
 }

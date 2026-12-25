@@ -109,6 +109,8 @@ final class WatchController: NSObject {
     private func dispatch(_ event: WatchSessionEvent) {
         let fx = session.handle(event, now: Date())
         mirror()
+        // Start or Resume: an interruption whose end never arrived must not keep the song off
+        if fx.contains(.run) { music.playerAsked() }
         perform(fx)
     }
 
