@@ -80,6 +80,8 @@ import {
 import { evaluateBrushPhase } from '../../config/brushCoach';
 import { readStageZoom, writeStageZoom } from '../comfortPrefs';
 import { OrbitalEarthBackdrop } from './OrbitalEarthBackdrop';
+import { loadHomeBalloon, type HomeBalloon } from './HomeBalloon';
+import { homeBalloonHat } from '../../config/homeBalloon';
 import { createQualityGovernor, governQuality } from './qualityGovernor';
 import { releaseCityKit } from './models/cityKits';
 import { CityStageSkyline, cityStageHands } from './models/cityStage';
@@ -202,6 +204,12 @@ export class SceneManager {
 
   readonly enamelMat = new EnamelBiophysicsMaterial();
   readonly earthBackdrop = new OrbitalEarthBackdrop();
+  /** Home's balloon (HomeBalloon.ts): made once, the first time Home has been up a moment, and kept with it. */
+  private homeBalloon: HomeBalloon | null = null;
+  private homeBalloonAsked = false;
+  /** When Home opened (seconds), or -1 away from Home; and whether the date then called for the hat. */
+  private homeOpenedSec = -1;
+  private homeHat = false;
   /** The stage's city skyline, drawn or in 3D, and its street props; rebuilt with each cartridge. */
   private citySkyline: CityStageSkyline | null = null;
   readonly entityBatch = new EntityBatchRenderer();
@@ -613,6 +621,45 @@ export class SceneManager {
       console.warn('models: could not be made ready; the usual shapes are used', error);
       return false;
     }
+  }
+
+  /** Moves Home's balloon, once the camera stands for the frame. Home only, and never on the low level. */
+  private stepHomeBalloon(nowSec: number): void {
+    if (this.currentMode !== 'HUB' || this.diveActive) {
+      this.homeOpenedSec = -1;
+      this.homeBalloon?.hide();
+      return;
+    }
+    if (this.homeOpenedSec < 0) {
+      this.homeOpenedSec = nowSec;
+      const today = new Date();
+      this.homeHat = homeBalloonHat(today.getMonth() + 1, today.getDate());
+      this.homeBalloon?.wearHat(this.homeHat);
+    }
+    if (this.activeTier === 'low') {
+      this.homeBalloon?.hide();
+      return;
+    }
+    const sec = nowSec - this.homeOpenedSec;
+    if (!this.homeBalloonAsked && sec > 2) {
+      this.homeBalloonAsked = true;
+      // In an idle moment, so it takes nothing from the screen.
+      const later = window.requestIdleCallback ?? ((run: () => void) => window.setTimeout(run, 200));
+      later(() => void this.standHomeBalloon(), { timeout: 2000 });
+    }
+    this.homeBalloon?.update(this.camera, this.earthBackdrop.rootGroup, sec, this.reducedMotion);
+  }
+
+  private async standHomeBalloon(): Promise<void> {
+    const balloon = await loadHomeBalloon();
+    if (!balloon) return;
+    balloon.group.visible = true;
+    const ready = await this.warmed(balloon.group);
+    balloon.hide();
+    if (!ready) return balloon.dispose();
+    balloon.wearHat(this.homeHat);
+    this.homeBalloon = balloon;
+    this.earthBackdrop.rootGroup.add(balloon.group);
   }
 
   /**
@@ -1184,6 +1231,7 @@ export class SceneManager {
     );
     this.applyHubViewShift(frameDt);
     this.applyCameraJuice(frameDt, nowSec);
+    this.stepHomeBalloon(nowSec);
     this.updateFlossCue(pacer, params.activePacerQuadrant);
     const rinsing = pacer?.stage === 'mouthwashBonus';
     this.updateOralLighting(rinsing ? this.pacerRig.cameraClockSec : nowSec, stageShown, session);
