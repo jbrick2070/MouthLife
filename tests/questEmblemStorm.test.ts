@@ -101,3 +101,14 @@ describe('the wreath and its storm in the flight itself', () => {
     expect([sign.visible, sign.count]).toEqual([true, SIGN.count]);
   });
 });
+
+it('thins its own copy of the leaf: the kit keeps its light directions for the next ride', () => {
+  const data = readFileSync(resolve(__dirname, '../src/quest/assets/ride/toronto.mlk'));
+  const kit = { models: decodeRideKit(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) as ArrayBuffer), picture: { width: 4, height: 4 } as unknown as ImageBitmap };
+  const leaf = () => (new RideWorld('toronto', kit) as unknown as { sign: THREE.InstancedMesh }).sign.geometry;
+  const before = Float32Array.from(kit.models.get('maple_leaf')!.near.normals);
+  const first = leaf().getAttribute('normal').array;
+  expect(first).not.toEqual(before);
+  expect(kit.models.get('maple_leaf')!.near.normals).toEqual(before);
+  expect(leaf().getAttribute('normal').array).toEqual(first);
+});

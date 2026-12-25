@@ -411,7 +411,12 @@ export class RideWorld {
     // White: the teeth of the rings have colours, and the three share one program.
     this.sign.setColorAt(0, _tint.set(0xffffff));
     // A leaf is thin: as modelled it tumbled past like a slab of plastic.
-    if (look.sign === 'maple_leaf') this.sign.geometry.scale(1, 1, LEAF_THIN);
+    if (look.sign === 'maple_leaf') {
+      const leaf = this.sign.geometry;
+      // Thinning turns the light directions too: a copy, so the kit's own stay as they are for the next ride.
+      leaf.setAttribute('normal', leaf.getAttribute('normal').clone());
+      leaf.scale(1, 1, LEAF_THIN);
+    }
     this.sign.geometry.computeBoundingBox();
     this.emblemMiddle = this.sign.geometry.boundingBox!.max.y / 2;
     this.tooth = add(new THREE.InstancedMesh(propGeometry(part('tooth_hero').near, null), textured('tooth', 0.06), 1), 'tooth', 0);
