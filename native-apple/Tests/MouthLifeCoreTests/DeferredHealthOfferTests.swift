@@ -197,6 +197,37 @@ final class DeferredHealthOfferTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: keyA))
     }
 
+    /// Between an unfinished erase and its retry the app goes on running, and writes some of the erased
+    /// keys again: the Health offer on every launch, Home's tips, a brush setting.
+    func testEraseRetryRemovesKeysWrittenAgainSinceTheUnfinishedErase() {
+        let intentKey = "erase.intent", cutoffKey = "erase.cutoff", offerKey = "offer.due"
+        let defaults = FakeEraseDefaults()
+        defaults.set(true, forKey: offerKey)
+        let storage = FakeSaveStorage()
+        let saveSystem = SaveSystem(bus: EventBus(), storage: storage)
+        var played = saveSystem.load(nowEpochMs: 1_000)
+        played.playerProfile.displayName = "Old Explorer"
+        _ = saveSystem.save(played, nowEpochMs: 1_100)
+        func erase(at nowEpochMs: Int64) -> SaveEraseOutcome {
+            SaveEraseRunner.run(
+                saveSystem: saveSystem, defaults: defaults, intentKey: intentKey, watchCutoffKey: cutoffKey,
+                erasedKeys: [offerKey], now: Date(timeIntervalSince1970: 1_000), nowEpochMs: nowEpochMs
+            )
+        }
+
+        storage.discardWrites = true
+        let first = erase(at: 2_000)
+        XCTAssertFalse(first.isComplete)
+        XCTAssertTrue(first.intent.keysCleared)
+
+        storage.discardWrites = false
+        defaults.set(false, forKey: offerKey)
+        let retry = erase(at: 3_000)
+        XCTAssertTrue(retry.isComplete, "One Retry is enough; it failed: \(retry.failedSteps)")
+        XCTAssertNil(defaults.object(forKey: offerKey))
+        XCTAssertNil(SaveEraseRunner.loadIntent(from: defaults, intentKey: intentKey))
+    }
+
     func testEraseRunnerRefusesProgressWhenCutoffWriteFails() {
         let storage = FakeSaveStorage()
         let defaults = FakeEraseDefaults()

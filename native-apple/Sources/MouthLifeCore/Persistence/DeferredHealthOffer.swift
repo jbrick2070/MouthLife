@@ -207,8 +207,9 @@ public enum SaveEraseRunner {
             return SaveEraseOutcome(intent: intent, save: nil, isComplete: false, failedSteps: failedSteps)
         }
 
-        // 2. Remove device-local defaults keys and verify each one reads back nil.
-        if !intent.keysCleared {
+        // 2. Remove device-local defaults keys and verify each one reads back nil. A retry looks again:
+        // the app may have written one of them since (Home's tips, a brush setting, the Health offer).
+        if !intent.keysCleared || erasedKeys.contains(where: { defaults.object(forKey: $0) != nil }) {
             var remainingKeys = false
             for key in erasedKeys {
                 if defaults.object(forKey: key) != nil {
