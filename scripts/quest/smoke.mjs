@@ -3825,6 +3825,8 @@ const RAGGED_MIN_PX = 0.5;
  */
 const GRAIN_SPOT_RATIO = 1.1;
 const GRAIN_SPOT_SHARE = 0.75;
+/** Without the patch, a spot of clean enamel spreads 0.5 levels or less; over this many, something else is in its box. */
+const GRAIN_EDGE = 2;
 /** A near-faded entity 5 m out must change at least this many pixels round its centre when hidden. */
 const FADE_SEEN_PX = 25;
 /** How far the cab faces aside of a near-faded entity looked at from 5 m (rad); the head turns back to it. */
@@ -3841,34 +3843,17 @@ const FADE_LOOK_ASIDE = 0.6;
 const SPARK_BACKDROP_CONTRAST = 120;
 const SPARK_BACKDROP_EVEN = 60;
 const SPARK_BACKDROP_EVEN_SHARE = 0.9;
-/** A spark drawn smaller than this (its slot's scale) is too small to judge from 3 m: the next is tried. */
-const SPARK_MIN_SCALE = 0.09;
+/** A puff of foam thins out at the end of its life: only one drawn at this cover or more is judged. */
+const SPARK_MIN_COVER = 0.6;
 /**
- * Seen from 3 m: the summed change over a 9 x 9 box round its pixel (phase-invariant: wherever the dot
- * of 2 to 4 px falls between pixels, its light lands in the box) must reach SPARK_ENERGY_FLOOR, and its
- * largest change anywhere SPARK_ANYWHERE_MIN. Both floors are set the same way: a constant k read from
- * every calibration run, the worst k taken, extrapolated to the worst corner the rules let through
- * (backdrop contrast SPARK_BACKDROP_CONTRAST = 120 at scale SPARK_MIN_SCALE = 0.09), then halved (2x
- * margin there).
- *
- * The data: 15 runs. G1 fix 1's 8 runs (scale 0.108 to 0.362, contrast 150 to 448) and G1 fix 2's 7
- * (scale 0.117 to 0.128, contrast 518 to 623); every control 0.
- *
- * Energy goes as contrast times the dot's area (scale^2): k_E = energy / (contrast x scale^2) reads
- * 119.5 to 221.9 over the first 8 runs, with no trend across a 3.4x range of scale (11x of area: 0.278
- * reads 173.7, 0.362 reads 165.3, the 0.11-0.12 runs 119.5 to 221.9), and 164.5 to 170.5 over the
- * last 7. So the scale^2 model holds where it is extrapolated from, and the worst k_E is 119.5 (a teal
- * spark on green, whose summed channel contrast overstates what it changes). Corner: 119.5 x 120 x
- * 0.09^2 = 116.2; half, rounded down: 58 (every run so far sat at 351 or more, 6x).
- *
- * The largest change saturates once the dot covers a pixel (k_A = anywhere / (contrast x scale^2) falls
- * to 11.6 and 6.6 at scale 0.278 and 0.362), so below scale 0.13 the area model is the conservative way
- * down: k_A over the 13 unsaturated runs (scale 0.108 to 0.128) reads 35.5 to 84.7, worst 35.5. Corner:
- * 35.5 x 120 x 0.09^2 = 34.5; half, rounded down: 17 (every run so far sat at 168 or more, 9.9x). The control (two
- * pictures with the spark left out) reads exactly 0 and is printed as a sanity line, not judged.
+ * Seen from 3 m: the summed change over a 9 x 9 box round its pixel must reach SPARK_ENERGY_FLOOR, and its
+ * largest change anywhere SPARK_ANYWHERE_MIN. Both go with the backdrop's contrast times the puff's cover:
+ * over fifteen runs (contrast 247 to 543, cover 0.70 to 1, every control 0) the energy read 4.6 to 20 times
+ * that and the largest change 0.81 to 1.07 times. The floors are half of the worst reading at the least
+ * contrast (SPARK_BACKDROP_CONTRAST) and cover (SPARK_MIN_COVER) the rules let through.
  */
-const SPARK_ENERGY_FLOOR = 58;
-const SPARK_ANYWHERE_MIN = 17;
+const SPARK_ENERGY_FLOOR = 165;
+const SPARK_ANYWHERE_MIN = 29;
 
 /** The street look, Toronto: the plaque edge, grain, mounds, a real scrub, rings, a germ, foam, tufts, the skyline and the budget. */
 async function cabStreetChecks(page, label) {
@@ -4126,14 +4111,17 @@ async function cabStreetChecks(page, label) {
     for (let y = Math.round(c.px.y) - 8; y <= Math.round(c.px.y) + 8; y++) t += rowVariation(img, { x0: c.px.x - 10, x1: c.px.x + 10, y0: y });
     return t / 17;
   };
-  const perOn = cleanSpots.map((c) => spread(alleyOn, c));
-  const perOff = cleanSpots.map((c) => spread(alleyOff, c));
-  const tOn = perOn.reduce((a, v) => a + v, 0) / Math.max(1, cleanSpots.length);
-  const tOff = perOff.reduce((a, v) => a + v, 0) / Math.max(1, cleanSpots.length);
+  // A pillar, a card or the brush in a spot's box puts a hard edge into both pictures and says nothing of the
+  // street. Clean enamel drawn without the patch is smooth, so a spot over GRAIN_EDGE there is left out.
+  const plainSpots = cleanSpots.map((c) => ({ on: spread(alleyOn, c), off: spread(alleyOff, c) })).filter((g) => g.off <= GRAIN_EDGE);
+  const perOn = plainSpots.map((g) => g.on);
+  const perOff = plainSpots.map((g) => g.off);
+  const tOn = perOn.reduce((a, v) => a + v, 0) / Math.max(1, plainSpots.length);
+  const tOff = perOff.reduce((a, v) => a + v, 0) / Math.max(1, plainSpots.length);
   // Not only on average: most spots, each on its own, have more texture with the patch.
   const grainRatios = perOn.map((v, k) => v / Math.max(1e-9, perOff[k]));
   const finer = grainRatios.filter((r) => r >= GRAIN_SPOT_RATIO).length;
-  check(`${label}: grain: clean enamel near the nose has more fine texture with the patch than without, on average and at ${Math.round(GRAIN_SPOT_SHARE * 100)}% of the spots each (same frame and detail)`, cleanSpots.length >= 8 && tOn >= tOff * 1.12 && finer >= cleanSpots.length * GRAIN_SPOT_SHARE, `luminance spread along rows (trend removed) ${tOn.toFixed(2)} vs ${tOff.toFixed(2)} (x${(tOn / Math.max(1e-9, tOff)).toFixed(2)}) round ${cleanSpots.length} clean spots 2-6 m out (seat ${grainPose.x.toFixed(1)}, ${grainPose.z.toFixed(1)}, plaque wiped); ${finer}/${cleanSpots.length} spots at x${GRAIN_SPOT_RATIO} or more (per spot x${Math.min(Infinity, ...grainRatios).toFixed(2)}-x${Math.max(0, ...grainRatios).toFixed(2)}, median x${(grainRatios.slice().sort((a, b) => a - b)[grainRatios.length >> 1] ?? 0).toFixed(2)})`);
+  check(`${label}: grain: clean enamel near the nose has more fine texture with the patch than without, on average and at ${Math.round(GRAIN_SPOT_SHARE * 100)}% of the spots each (same frame and detail)`, plainSpots.length >= Math.max(8, cleanSpots.length / 2) && tOn >= tOff * 1.12 && finer >= plainSpots.length * GRAIN_SPOT_SHARE, `luminance spread along rows (trend removed) ${tOn.toFixed(2)} vs ${tOff.toFixed(2)} (x${(tOn / Math.max(1e-9, tOff)).toFixed(2)}) round ${plainSpots.length} of ${cleanSpots.length} clean spots 2-6 m out (the others have an edge in their box; seat ${grainPose.x.toFixed(1)}, ${grainPose.z.toFixed(1)}, plaque wiped); ${finer}/${plainSpots.length} spots at x${GRAIN_SPOT_RATIO} or more (per spot x${Math.min(Infinity, ...grainRatios).toFixed(2)}-x${Math.max(0, ...grainRatios).toFixed(2)}, median x${(grainRatios.slice().sort((a, b) => a - b)[grainRatios.length >> 1] ?? 0).toFixed(2)})`);
   const [s0, s1, c0, c1] = [share(beforeScrub, strip), share(afterScrub, strip), share(beforeScrub, control), share(afterScrub, control)];
   const [e0, e1] = [edgeRow(beforeScrub, strip), edgeRow(afterScrub, strip)];
   check(`${label}: a real scrub clears the strip it drove (plaque share before vs after) and leaves a control strip 2.5 units over as it was`, s0 >= 0.6 && s1 <= 0.25 && Math.abs(c1 - c0) <= 0.1, `strip ${(s0 * 100).toFixed(0)}% -> ${(s1 * 100).toFixed(0)}%, control ${(c0 * 100).toFixed(0)}% -> ${(c1 * 100).toFixed(0)}%`);
@@ -4252,11 +4240,11 @@ async function cabStreetChecks(page, label) {
   await q2(page, () => window.__questDriver.stop());
   const sparks = await q2(page, () => window.__MOUTHLIFE_QUEST__.liveSparks());
   const eyeF = (await bothEyes(page, [{ x: 0, y: 0, z: 0 }]))[0].eye;
-  // One foam spark (the scrub's big soft ones, not a pop's small burst sparks) looked at from 3 m, 1 m and
+  // One puff of foam (not a bubble, which is clear in the middle, nor one about to go) looked at from 3 m, 1 m and
   // 0.5 m, drawn alone: every other spark and mote is left out of both pictures of each pair, so nothing
   // else can cross the pixel measured, and the pair is that spark against no sparks at all, at one
   // pinned moment. The side to look from is one whose line to the spark meets nothing solid at 3 m.
-  const foam = sparks.filter((p) => p.size >= 0.5 && p.y > eyeF.y - 1.2);
+  const foam = sparks.filter((p) => p.kind === 'puff' && p.cover >= SPARK_MIN_COVER && p.y > eyeF.y - 1.2);
   const clearance = (p) => Math.min(Infinity, ...sparks.filter((o) => o !== p).map((o) => Math.hypot(o.x - p.x, o.y - p.y, o.z - p.z)));
   // Candidates, the most isolated first. A spark can be boxed in (under the cab, by a colony, against a
   // slope), so each is tried from eight bearings, level and from 30° above, until the lines from 3 m to
@@ -4288,24 +4276,17 @@ async function cabStreetChecks(page, label) {
     let tried = 0;
     const backdrops = [];
     let chosen = null;
-    const small = [];
     for (const cand of candidates) {
       pick = cand;
-      // Too small a spark is not judged from 3 m (the foam's sparks shrink as they age): the next is tried.
-      const slot = await q2(page, (i) => window.__MOUTHLIFE_QUEST__.sparkSlot(i), pick.slot);
-      if (slot.scale < SPARK_MIN_SCALE) {
-        small.push(`${pick.slot}: scale ${slot.scale.toFixed(3)}`);
-        continue;
-      }
+      const { color } = await q2(page, (i) => window.__MOUTHLIFE_QUEST__.sparkSlot(i), pick.slot);
       refP = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.refFromCartridge(p), pick);
       let best = null;
       for (const d of dirs) {
         tried++;
         await headAt(d, 3);
-        // The whole spark, not only its middle, must be in the clear: with its middle in the open, most of
-        // a 4 px dot can still be behind an edge (the street, a rail of the cab), and then it barely
-        // changes the picture from 3 m. Its middle and four points round it, across the line of sight,
-        // inside its disc (the spark is an icosahedron of radius 0.22 × size at birth, shrinking with age).
+        // The whole puff, not only its middle, must be in the clear: with its middle in the open, most of
+        // it can still be behind an edge (the street, a rail of the cab), and then it barely changes the
+        // picture from 3 m. Its middle and four points round it, across the line of sight.
         const len = Math.hypot(d.z, d.x) || 1;
         const R = { x: -d.z / len, y: 0, z: d.x / len };
         const U = { x: d.y * R.z - d.z * R.y, y: d.z * R.x - d.x * R.z, z: d.x * R.y - d.y * R.x };
@@ -4313,20 +4294,18 @@ async function cabStreetChecks(page, label) {
         const disc = [pick, ...[R, U].flatMap((v) => [1, -1].map((k) => ({ x: pick.x + v.x * r * k, y: pick.y + v.y * r * k, z: pick.z + v.z * r * k })))];
         const hits = await q2(page, (p) => window.__MOUTHLIFE_QUEST__.xrFirstHit(p, 0), disc);
         if (!hits.every((h) => h === null)) continue;
-        // The spark must also stand out from what is behind it. Foam sparks are white or pale cyan, and
-        // from 3 m a spark is a dot of a few pixels: against the white of the Rogers Centre's roof (or a
-        // white tower) it changes the picture by about as little as nothing (G1 QA: 21 at 3 m, though
-        // 107 at 1 m, where the larger dot spills past the roof's edge). So the backdrop round its pixel,
-        // sparks left out, must differ from the spark's own colour by SPARK_BACKDROP_CONTRAST.
+        // It must also stand out from what is behind it: foam is pale, and against the white of the Rogers
+        // Centre's roof (or a white tower) it changes the picture by about as little as nothing. So the
+        // backdrop round its pixel, sparks left out, must differ from its own colour by SPARK_BACKDROP_CONTRAST.
         // Judged per pixel over the central 3 x 3 (the least contrast) with an even 9 x 9 round it, and of
         // the lines that pass, the one with the highest least contrast is kept.
         const [bpx] = await eyePx(page, [pick]);
         const backdrop = await shotAfter(page, `q3b-spark-backdrop-${tried}`, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', true));
         await q2(page, () => window.__MOUTHLIFE_QUEST__.hideLayer('sparks', false));
-        const own = [1, 3, 5].map((k) => parseInt(slot.color.slice(k, k + 2), 16));
+        const own = [1, 3, 5].map((k) => parseInt(color.slice(k, k + 2), 16));
         const bd = backdropAround(backdrop, bpx, own);
         const passes = bpx.inView && bd.min >= SPARK_BACKDROP_CONTRAST && bd.even >= SPARK_BACKDROP_EVEN_SHARE;
-        backdrops.push(`${tried}: ${slot.color} least ${bd.min.toFixed(0)} mean ${bd.mean.toFixed(0)} even ${(bd.even * 100).toFixed(0)}%${passes ? ' (clear)' : ''}`);
+        backdrops.push(`${tried}: ${color} least ${bd.min.toFixed(0)} mean ${bd.mean.toFixed(0)} even ${(bd.even * 100).toFixed(0)}%${passes ? ' (clear)' : ''}`);
         if (passes && (!best || bd.min > best.bd.min)) best = { d, bd };
       }
       if (best) {
@@ -4364,7 +4343,7 @@ async function cabStreetChecks(page, label) {
       const bg = meanIn(hidden, box(px, 4)).map((v) => v.toFixed(0)).join(',');
       const diag = `slot ${slot.active ? 'live' : 'dead'} ${slot.shown ? 'shown' : 'hidden'} ${slot.color} on rgb ${bg} scale ${slot.scale.toFixed(3)} at ${slot.x.toFixed(2)},${slot.y.toFixed(2)},${slot.z.toFixed(2)} of ${slot.count}; px ${px.x.toFixed(0)},${px.y.toFixed(0)}${px.inView ? "" : " (out of view)"}; on the line: ${line.filter((h) => h.gap > 0.02).map((h) => `${h.name}${h.solid ? '' : '(not solid)'}${h.blended ? '(blended)' : ''}@${h.gap.toFixed(2)}`).join(' ') || 'nothing'}`;
       // Its change at its own pixel box, and anywhere in the picture (only it differs between the two).
-      return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, energy, whole, ctrl, px, diag, scale: slot.scale };
+      return { at: diffIn(shown, hidden, box(px, dist < 1 ? 8 : 3), 1).max, anywhere: d.max, energy, whole, ctrl, px, diag };
     };
     if (dir) {
       const at3 = await lookFrom(3, false, true);
@@ -4374,10 +4353,10 @@ async function cabStreetChecks(page, label) {
       // 3 m picture it was not steady: there the spark is a dot of about 4 px, so its peak change is a
       // blend with the pixels round it, 55 to 209 over runs, and a third of that a moving bar.)
       const at05Off = await lookFrom(0.5, true);
-      // Calibration line for the floor (see SPARK_ENERGY_FLOOR): backdrop contrast, scale and energy at 3 m.
-      console.log(`SPARKCAL ${label} least ${chosen.min.toFixed(0)} mean ${chosen.mean.toFixed(1)} scale ${at3.scale.toFixed(4)} energy ${at3.energy} anywhere ${at3.anywhere} control ${at3.ctrl.energy}/${at3.ctrl.max}`);
-      check(`${label}: foam: one spark drawn alone (scale at least ${SPARK_MIN_SCALE}), 3 m off against an even backdrop it stands out from (every central pixel ${SPARK_BACKDROP_CONTRAST}+), is seen (its summed change in a 9 x 9 box at least ${SPARK_ENERGY_FLOOR}, its largest anywhere at least ${SPARK_ANYWHERE_MIN}); within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.energy >= SPARK_ENERGY_FLOOR && at3.anywhere >= SPARK_ANYWHERE_MIN && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `backdrop taken: least ${chosen.min.toFixed(0)}, mean ${chosen.mean.toFixed(0)}, even ${(chosen.even * 100).toFixed(0)}%; backdrops tried ${backdrops.join('; ')}${small.length ? `; too small: ${small.join(', ')}` : ''}; max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, candidate ${candidates.indexOf(pick) + 1} of ${candidates.length}, looked at from ${dir.x.toFixed(2)},${dir.y.toFixed(2)},${dir.z.toFixed(2)} (${tried} lines tried); 3 m: ${at3.diag}; 1 m: ${at1.diag}; summed in its 9 x 9 box: 3 m ${at3.energy} (sanity, not gated: two pictures without it differ by ${at3.ctrl.energy} there, ${at3.ctrl.whole} over the whole picture, ${at3.ctrl.max} at most), 1 m ${at1.energy}; whole picture: 3 m ${at3.whole}, 0.5 m ${at05.whole}, 0.5 m no fade ${at05Off.whole}`);
-    } else check(`${label}: foam: a clear line from 3 m to one of the ${candidates.length} most isolated foam sparks, from some side, drawn at scale ${SPARK_MIN_SCALE}+, against an even backdrop it stands out from`, false, `${tried} lines tried; too small: ${small.join(', ') || 'none'}; backdrops ${backdrops.join('; ') || 'none (no clear line)'}; ${JSON.stringify(candidates)}`);
+      // Calibration line for the floors (see SPARK_ENERGY_FLOOR): backdrop contrast, cover and energy at 3 m.
+      console.log(`SPARKCAL ${label} least ${chosen.min.toFixed(0)} mean ${chosen.mean.toFixed(1)} cover ${pick.cover.toFixed(3)} energy ${at3.energy} anywhere ${at3.anywhere} control ${at3.ctrl.energy}/${at3.ctrl.max}`);
+      check(`${label}: foam: one puff drawn alone (at ${SPARK_MIN_COVER} of its cover or more), 3 m off against an even backdrop it stands out from (every central pixel ${SPARK_BACKDROP_CONTRAST}+), is seen (its summed change in a 9 x 9 box at least ${SPARK_ENERGY_FLOOR}, its largest anywhere at least ${SPARK_ANYWHERE_MIN}); within 1 m of the eye it is faded (0.5 m: under a third of its change there with the near fade off, anywhere in the picture)`, at3.energy >= SPARK_ENERGY_FLOOR && at3.anywhere >= SPARK_ANYWHERE_MIN && at05Off.anywhere >= 30 && at05.anywhere <= at05Off.anywhere / 3, `backdrop taken: least ${chosen.min.toFixed(0)}, mean ${chosen.mean.toFixed(0)}, even ${(chosen.even * 100).toFixed(0)}%; backdrops tried ${backdrops.join('; ')}; max change at its pixel: 3 m ${at3.at}, 1 m ${at1.at}, 0.5 m ${at05.at}, 0.5 m with no near fade ${at05Off.at} (anywhere: ${at3.anywhere}, ${at1.anywhere}, ${at05.anywhere}, ${at05Off.anywhere}); spark size ${pick.size.toFixed(2)}, ${sparks.length} sparks live, candidate ${candidates.indexOf(pick) + 1} of ${candidates.length}, looked at from ${dir.x.toFixed(2)},${dir.y.toFixed(2)},${dir.z.toFixed(2)} (${tried} lines tried); 3 m: ${at3.diag}; 1 m: ${at1.diag}; summed in its 9 x 9 box: 3 m ${at3.energy} (sanity, not gated: two pictures without it differ by ${at3.ctrl.energy} there, ${at3.ctrl.whole} over the whole picture, ${at3.ctrl.max} at most), 1 m ${at1.energy}; whole picture: 3 m ${at3.whole}, 0.5 m ${at05.whole}, 0.5 m no fade ${at05Off.whole}`);
+    } else check(`${label}: foam: a clear line from 3 m to one of the ${candidates.length} most isolated puffs of foam, from some side, against an even backdrop it stands out from`, false, `${tried} lines tried; backdrops ${backdrops.join('; ') || 'none (no clear line)'}; ${JSON.stringify(candidates)}`);
     await q2(page, () => window.__MOUTHLIFE_QUEST__.soloSpark(null));
   } else check(`${label}: sparks live while scrubbing at Full`, false, `${sparks.length} sparks, ${foam.length} foam`);
   await q2(page, () => {
@@ -4441,13 +4420,15 @@ async function cabStreetChecks(page, label) {
       // a neighbour or the handle just in front does not make it open.
       const seenAt = axis.filter((_p, j) => axisPx[j].inView && (hits[j] === null || (hits[j].tuft && hits[j].instance === i && hits[j].gap <= t.radius * 1.8)));
       if (seenAt.length === 0) continue;
-      open.add(i);
       // Drawn: this one tuft left out of the same pinned frame changes the picture inside its silhouette's box.
       const without = await shotAfter(page, `q3b-tuft-${i}-hidden`, (j) => window.__MOUTHLIFE_QUEST__.hideTuft(j), i);
       await q2(page, () => window.__MOUTHLIFE_QUEST__.hideTuft(null));
       const xs = [r.x, tip.x, a.x, b.x];
       const ys = [r.y, tip.y];
       const changed = diffIn(tuftPng, without, { x0: Math.round(Math.min(...xs)), x1: Math.round(Math.max(...xs)), y0: Math.round(Math.min(...ys)), y1: Math.round(Math.max(...ys)) }, 20).count;
+      // A single open point can be a sliver between two others, thinner than a pixel: such a tuft counts only if it is drawn.
+      if (changed < 5 && seenAt.length === 1) continue;
+      open.add(i);
       if (changed >= 5) lit++;
       else unlit.push(`${i} (${changed} px, ${seenAt.length} open points)`);
     }

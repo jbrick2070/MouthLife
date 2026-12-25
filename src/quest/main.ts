@@ -242,7 +242,7 @@ import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
 import { GATE_MAP, loadGatePicture } from './stage/gateLook';
-import { sparkPicture } from './stage/sparkShapes';
+import { CAB_SPARK, sparkPicture } from './stage/sparkShapes';
 import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
 import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
@@ -502,8 +502,8 @@ export interface QuestTestHook {
   readonly xrMsaa: { path: string; contextAntialias: boolean | null; layerAntialias: boolean | null; framebuffer: string; samples: number; xrFrame: number } | null;
   /** Test only: hides one of the cab's Q3b layers (or shows it again), for with-and-without pictures of one frame. */
   hideLayer(name: QuestTestLayer, on: boolean): void;
-  /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units) and size. */
-  liveSparks(): { slot: number; x: number; y: number; z: number; size: number }[];
+  /** Live burst and spark particles (not ambient motes): their slot, position (cartridge units), size, and in the cab what each is (sparkShapes.ts) and how much of it was drawn (0 to 1). */
+  liveSparks(): { slot: number; x: number; y: number; z: number; size: number; kind: string; cover: number }[];
   /**
    * G1 fix: the brush's sweep (in the cab the arc on the street, at the table the fan) as world points
    * across its surface: the base brush's, or with `widest` as far as every upgrade and overdrive take it,
@@ -6903,9 +6903,11 @@ if (TEST_HOOKS) {
     },
     liveSparks() {
       const slots = (stage.entities as unknown as { particles: { active: boolean; ambient: boolean; x: number; y: number; z: number; size: number }[] }).particles;
-      const out: { slot: number; x: number; y: number; z: number; size: number }[] = [];
+      const { sparks } = stage.closeUp;
+      const kindOf = (slot: number): string => Object.entries(CAB_SPARK).find(([, k]) => k === sparks.kindOf(slot))?.[0] ?? '';
+      const out: { slot: number; x: number; y: number; z: number; size: number; kind: string; cover: number }[] = [];
       slots.forEach((p, slot) => {
-        if (p.active && !p.ambient) out.push({ slot, x: p.x, y: p.y, z: p.z, size: p.size });
+        if (p.active && !p.ambient) out.push({ slot, x: p.x, y: p.y, z: p.z, size: p.size, kind: kindOf(slot), cover: sparks.coverOf(slot) });
       });
       return out;
     },

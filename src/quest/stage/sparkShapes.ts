@@ -270,6 +270,11 @@ export class SparkShapes {
     return this.kinds[i];
   }
 
+  /** How much of slot `i` the last frame drew, 0 to 1: a spark thins out at the end of its life (test hooks and tests). */
+  coverOf(i: number): number {
+    return this.spark.getW(i);
+  }
+
   /** One frame, after the pool has moved its sparks and written `inst`, for an eye at `eye` (units). Allocates nothing. */
   update(slots: SparkSlot[], inst: Pick<THREE.InstancedMesh, 'count' | 'instanceColor'>, eye: { readonly x: number; readonly y: number; readonly z: number }, metresPerUnit: number, reducedMotion: boolean): void {
     const picture = sparkPicture.loaded;
