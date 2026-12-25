@@ -12,6 +12,7 @@ import vrSampleIronTexUrl from '../assets/vr/vr_sample_iron.webp?url';
 import vrSampleQuartzUrl from '../assets/vr/vr_sample_quartz.mlp?url';
 import vrSampleQuartzTexUrl from '../assets/vr/vr_sample_quartz.webp?url';
 import { patchMatcap, type CabPaint, type MatcapKind } from '../cockpit/cabMaterials';
+import { HOLD_SEAT } from '../cockpit/gloveFingers';
 import type { ReachPref } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
 import { canvasTextMeasure } from '../panel/uiKit';
@@ -681,6 +682,8 @@ export class PrologueWorld {
               if (up.y < -0.35) this.restOffset.set(-up.x, -up.y, -up.z).multiplyScalar(HELD_ON_PALM_M);
               else this.restOffset.set(forward.x, forward.y, forward.z).multiplyScalar(HELD_AHEAD_M);
               this.restOffset.applyQuaternion(this.invAnchorQuat.copy(this.anchorGroup.quaternion).invert()).applyQuaternion(this.handInv);
+              // As far from the glove as in a bare hand: on a controller the glove sits lower and further back.
+              if (hand.tracked === false) this.restOffset.add(HOLD_SEAT);
             } else this.restOffset.copy(this.takenOffset);
             this.heldSec = 0;
             this.takenBy = heldBy;

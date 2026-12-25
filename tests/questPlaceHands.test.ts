@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CabControls } from '../src/quest/cockpit/cabControls';
 import { CabPaint } from '../src/quest/cockpit/cabMaterials';
+import { HOLD_SEAT } from '../src/quest/cockpit/gloveFingers';
 import type { VrCabModelSet } from '../src/quest/cockpit/vrCabModels';
 import { createPlaceHands, GLOVE_FADE_SEC } from '../src/quest/places/placeHands';
 import { PlaceSession } from '../src/quest/places/PlaceSession';
@@ -18,9 +19,9 @@ const glove = file('vr_cab_glove');
 const models: VrCabModelSet = { glove, stick: file('vr_cab_stick'), lever: file('vr_cab_lever'), gloveTexture: null, stickTexture: null, leverTexture: null };
 
 /** A hand at `at`, turned by `turn` from pointing straight ahead with its back up. */
-function hand(at: THREE.Vector3, turn: THREE.Quaternion, held = false): PrologueHandPose {
+function hand(at: THREE.Vector3, turn: THREE.Quaternion, held = false, tracked?: boolean): PrologueHandPose {
   const dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(turn);
-  return { pos: at, held, axes: { right: dir(1, 0, 0), up: dir(0, 1, 0), forward: dir(0, 0, -1) } };
+  return { pos: at, held, tracked, axes: { right: dir(1, 0, 0), up: dir(0, 1, 0), forward: dir(0, 0, -1) } };
 }
 const wrist = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, -0.4, 0.3));
 const at = new THREE.Vector3(0.2, 1.1, -0.3);
@@ -51,6 +52,26 @@ describe('the gloves in the places', () => {
     right.geometry.computeBoundingBox();
     expect(left.geometry.boundingBox!.min.x).toBeCloseTo(-right.geometry.boundingBox!.max.x, 6);
     hands.dispose();
+    cab.dispose();
+    paint.dispose();
+  });
+
+  it.each([[false, 'open'], [true, 'hold']] as const)('sit on a controller as in the cab, and in the palm of a bare hand (closed: %s)', (held, fingers) => {
+    const paint = new CabPaint();
+    const cab = new CabControls(paint.material('rubber', 0xffffff, { vertexColors: true }));
+    cab.attachModels(models, paint);
+    const axes = hand(at, wrist).axes!;
+    for (const tracked of [false, true]) {
+      const hands = createPlaceHands(paint, () => models, () => true);
+      hands.step(1, hand(at, wrist, held, tracked), hand(at, wrist, held, tracked), false);
+      const pose = { visible: true, snapped: false, alpha: 1, position: at, forward: axes.forward, up: axes.up, fingers, controller: !tracked };
+      cab.updateGloves(pose, pose);
+      for (const [mine, theirs] of [[hands.group.children[0], cab.gloveDrive], [hands.group.children[1], cab.gloveTool]]) {
+        expect(mine.position.distanceTo(theirs.position)).toBeLessThan(1e-6);
+        expect(mine.position.distanceTo(at)).toBeCloseTo(tracked ? 0 : HOLD_SEAT.length(), 5);
+      }
+      hands.dispose();
+    }
     cab.dispose();
     paint.dispose();
   });
@@ -158,6 +179,20 @@ describe('a held crystal and the glove', () => {
       pw.exit();
       paint.dispose();
     }
+    vi.restoreAllMocks();
+  });
+
+  it('stands as far from the glove on a controller as from a bare hand\'s', () => {
+    vi.spyOn(console, 'warn').mockImplementation(noop);
+    const out = [true, false].map((tracked) => {
+      const { step, centre, close } = openWithCrystal(false);
+      const palm = centre();
+      step({ rightHand: hand(palm, ahead, true, tracked) }, 90);
+      const from = centre().sub(palm);
+      close();
+      return tracked ? from : from.sub(HOLD_SEAT);
+    });
+    expect(out[1].distanceTo(out[0])).toBeLessThan(1e-3);
     vi.restoreAllMocks();
   });
 
