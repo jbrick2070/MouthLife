@@ -1,5 +1,6 @@
 import Foundation
 import Metal
+import MetalKit
 import ModelIO
 import MouthLifeCore
 import os
@@ -2605,10 +2606,16 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         skyMaterial.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "stripFx")
         guard request.qualityTier != .low else { return }
+        let loader = MTLCreateSystemDefaultDevice().map { MTKTextureLoader(device: $0) }
         for i in 0..<CityFinale.campaignPieces where request.kind != .city || i == worldIndex {
             let host = CityFinale.hostIds[i]
             guard FinaleSky.lays[host] != nil, let image = CityStageSky.picture(host: host) else { continue }
-            let property = SCNMaterialProperty(contents: image)
+            // decoded and mipmapped here: handed the lazy picture, SceneKit did both on the render thread in the
+            // first frame that showed the city
+            let texture = try? loader?.newTexture(
+                cgImage: image, options: [.SRGB: true, .generateMipmaps: true, .textureStorageMode: MTLStorageMode.private.rawValue]
+            )
+            let property = SCNMaterialProperty(contents: texture.map { $0 as Any } ?? image)
             property.mipFilter = .linear
             skyStrips[i] = property
         }
