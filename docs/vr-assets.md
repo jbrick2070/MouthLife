@@ -37,6 +37,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
    copies in `tokyo.mlk` changed, with `--only tk_pagoda`; the source model still has the generated spire).
    The picture's alpha is the window light. On 2026-12-25 the New Orleans houses got limits of their own there; the shipped
    `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
+   The flat game's copies (`src/assets/models/cities`) have both repairs; `tests/cityKitCopies.test.ts` compares the two.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
    `scripts/quest/mouth_shapes.py` cuts them and their gum from the untouched originals (Blender 5.3): close and
