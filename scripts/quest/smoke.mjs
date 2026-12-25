@@ -13151,6 +13151,9 @@ async function runDev(browser, url) {
   if (!ONLY || ONLY === 'cab' || ONLY === 'street') await cabPages(() => openPage(browser, `${url}?iwer=1`, { spyLayer: true }), 'cab');
 }
 
+/** Release build: Home and the city it travels to differ at least this much (median over twelve regions of the picture). */
+const DIST_TRAVEL_CHANGE = 25;
+
 async function runDist(browser, url) {
   checkBuildFiles(join(ROOT, BUILD.dir), { hookExpected: false });
   // Still: the table's picture and the picker (a normal-motion page starts in the cab: distCockpitRound).
@@ -13179,32 +13182,36 @@ async function runDist(browser, url) {
     const canEnter = await page.locator('#quest-enter-vr').isEnabled();
     if (canEnter) {
       await page.locator('#quest-enter-vr').click();
-      await page.waitForTimeout(2500);
-      const prologuePng = await page.screenshot();
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 1);
-      });
-      await page.waitForTimeout(250);
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('b-button', 0);
-      });
+      const tap = async (id) => {
+        const button = (value) => page.evaluate(({ id, value }) => window.__MOUTHLIFE_IWER__?.controllers?.right?.updateButtonValue(id, value), { id, value });
+        await button(1);
+        await page.waitForTimeout(250);
+        await button(0);
+      };
+      // The release build has no hook: its save says when the opening is over. The opening ignores B until its
+      // story card can be read, so B is pressed again until then.
+      const introSeen = () => page.evaluate(() => Object.entries(window.localStorage).some(([k, v]) => k.endsWith('mouthlife_save_v2') && v.includes('"hasSeenCosmicIntro":true')));
+      await page.waitForTimeout(1000);
+      const seenBefore = await introSeen();
+      let skipped = false;
+      for (let i = 0; i < 40 && !skipped; i++) {
+        await tap('b-button');
+        await page.waitForTimeout(500);
+        skipped = await introSeen();
+      }
       // Home may stay dark for up to 1.5 s until its sky is there, and takes no press before that.
       await page.waitForTimeout(2600);
-      const homePng = await page.screenshot();
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 1);
-      });
-      await page.waitForTimeout(250);
-      await page.evaluate(() => {
-        const d = window.__MOUTHLIFE_IWER__;
-        if (d?.controllers?.right) d.controllers.right.updateButtonValue('a-button', 0);
-      });
-      await page.waitForTimeout(2000);
-      const cityPng = await page.screenshot();
-      check('dist home: ?start=city ignored, Prologue Skip leads Home, and A travels into city', !prologuePng.equals(homePng) && !homePng.equals(cityPng));
+      const homePng = await shoot(page, 'dist-home');
+      const regions = [];
+      for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 4; gx++) regions.push({ x0: (gx * VIEWPORT.width) / 4, y0: (gy * VIEWPORT.height) / 3, x1: ((gx + 1) * VIEWPORT.width) / 4, y1: ((gy + 1) * VIEWPORT.height) / 3 });
+      let travelled = 0;
+      for (let i = 0; i < 3 && travelled < DIST_TRAVEL_CHANGE; i++) {
+        await tap('a-button');
+        await page.waitForTimeout(4000);
+        travelled = median(await boxChange(page, homePng, await shoot(page, 'dist-home-city'), regions));
+        console.log(`      (dist home: after A press ${i + 1}, the median region change from Home is ${travelled.toFixed(1)})`);
+      }
+      check('dist home: ?start=city ignored, Prologue Skip leads Home, and A travels into city', !seenBefore && skipped && travelled >= DIST_TRAVEL_CHANGE, `intro seen before ${seenBefore}, after Skip ${skipped}; A changes the picture's regions by ${travelled.toFixed(1)} (median)`);
       await page.evaluate(() => window.__MOUTHLIFE_IWER__?.activeSession?.end?.().catch(() => undefined));
       await page.waitForTimeout(400);
     } else {
