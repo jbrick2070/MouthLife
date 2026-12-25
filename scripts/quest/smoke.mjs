@@ -5251,14 +5251,65 @@ const onPlainSky = (checks) => async (page, label) => {
 
 /** The painted sky's colour against its own picture (channel sum): the frame's dither and the stars left out. */
 const PAINTED_TOL = 14;
+/** A city's sky pictures are held back this long at most: longer than its warm-up takes without them, well inside the warm-up's own 12 s limit. */
+const SKY_HOLD_MS = 5000;
+
+/** The served names of one city's six sky pictures: the build's own names, found by their bytes. */
+function skyFiles(host) {
+  const source = join(ROOT, 'src/quest/assets/sky', host);
+  const faces = readdirSync(source).map((f) => readFileSync(join(source, f)));
+  const assets = join(ROOT, BUILD.dir, 'assets');
+  return new Set(readdirSync(assets).filter((f) => f.endsWith('.webp') && faces.some((face) => face.equals(readFileSync(join(assets, f))))));
+}
+
 /**
- * The painted skies: each city has its own, up at the first frame, the right way up and round (a bearing on
+ * Picks `city` with its sky pictures held back, as on a slow line, and reads the sky in the frame its warm-up
+ * first reads done. `early`: it read done while the pictures were still held.
+ */
+async function pickWithSlowSky(page, city, host) {
+  const files = skyFiles(host);
+  const match = (url) => files.has(url.pathname.split('/').pop());
+  let release;
+  const held = new Promise((done) => (release = done));
+  let asked = 0;
+  await page.route(match, async (route) => {
+    asked++;
+    await held;
+    await route.continue();
+  });
+  try {
+    await q2(page, (city) => {
+      window.__skyAtDone = null;
+      const look = () => {
+        const q = window.__MOUTHLIFE_QUEST__;
+        if (q.cityId === city && q.prewarmState.state === 'done') window.__skyAtDone = q.paintedSkyState;
+        else setTimeout(look, 10);
+      };
+      look();
+    }, city);
+    await pickCity(page, city);
+    const done = () => q2(page, () => window.__skyAtDone !== null);
+    const early = await until(done, SKY_HOLD_MS);
+    release();
+    await until(done, 20000);
+    return { asked, early, atDone: await q2(page, () => window.__skyAtDone) };
+  } finally {
+    release();
+    await page.unroute(match);
+  }
+}
+
+/**
+ * The painted skies: each city has its own, up when its warm-up ends, the right way up and round (a bearing on
  * each side against the picture itself; the control, the picture mirrored, is not that), mirrored by the street.
  */
 async function paintedSkyChecks(page, label) {
   const layer = (name, on) => q2(page, ({ name, on }) => window.__MOUTHLIFE_QUEST__.hideLayer(name, on), { name, on });
   const rows = [];
-  for (const [city, host] of [['world_1', 'toronto'], ['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora']]) {
+  // Every city is mounted anew here (Toronto last), so that its pictures have to be fetched.
+  if ((await q2(page, () => window.__MOUTHLIFE_QUEST__.cityId)) === 'world_2') await freshCity(page, 'world_1');
+  for (const [city, host] of [['world_2', 'new_orleans'], ['world_3', 'tokyo'], ['world_4', 'accra'], ['world_5', 'orbit_aurora'], ['world_1', 'toronto']]) {
+    const slow = await pickWithSlowSky(page, city, host);
     await freshCity(page, city);
     const state = await q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
     const probe = (await sim(page)).probe;
@@ -5287,12 +5338,13 @@ async function paintedSkyChecks(page, label) {
       await unpin(page);
     }
     for (const l of ['mouthArch', 'cabSkyStars', 'cabSkyArt', 'cabSkyline', 'districtGlow', 'skyBeams']) await layer(l, false);
-    rows.push({ host, state, off });
+    rows.push({ host, state, off, slow });
   }
   check(
-    `${label}: each city's own painted sky is up from the first frame and mirrored by its street`,
-    rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
-    JSON.stringify(rows.map((r) => r.state)),
+    `${label}: each city's own painted sky is up when its warm-up ends, however late its pictures, and mirrored by its street`,
+    rows.every((r) => r.slow.asked === 6 && !r.slow.early && r.slow.atDone?.id === r.host && r.slow.atDone.settled && r.slow.atDone.mix === 1) &&
+      rows.every((r) => r.state.id === r.host && r.state.settled && r.state.mix === 1 && r.state.mirror === 1),
+    JSON.stringify(rows.map((r) => ({ ...r.slow, now: r.state }))),
   );
   check(
     `${label}: on both sides of every city the sky is the picture's own colour there (within ${PAINTED_TOL}); the picture mirrored, the control, is not`,

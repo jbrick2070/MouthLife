@@ -255,7 +255,7 @@
    "dist-test cab VR paint: the hull's own pixels are on screen (an eroded mask of at least 2000 pixels)",
    "dist-test cab VR paint: the paint gives the hull light and shade: its spread is at least 40 and beats the old Lambert shading; a flat matcap fails the same test",
    "dist-test cab VR paint: the painted hull is still HYDRA-1's blue (mean hue within 15° of the hull colour's)",
-   "dist-test cab VR painted sky: each city's own painted sky is up from the first frame and mirrored by its street",
+   "dist-test cab VR painted sky: each city's own painted sky is up when its warm-up ends, however late its pictures, and mirrored by its street",
    "dist-test cab VR painted sky: on both sides of every city the sky is the picture's own colour there (within 14); the picture mirrored, the control, is not",
    "dist-test cab VR painted sky: without its picture a city falls back to the plain sky, and its street mirrors nothing",
    "dist-test cab VR parked: on screen, the dash shelf's trim (HYDRA-1's cyan) along the crest of its rounded front edge",
