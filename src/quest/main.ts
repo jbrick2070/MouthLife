@@ -47,6 +47,7 @@ import {
   type ReticleInput,
 } from './cockpit/reticle';
 import { FlossStrand } from './cockpit/flossStrand';
+import { SealFlight } from './cockpit/sealFlight';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { CabAssists, type AssistStep } from './cockpit/cabAssists';
 import { solidCabWalls } from './cockpit/cabWalls';
@@ -1865,6 +1866,8 @@ shell.controls.setHanded(comfortPrefs.hand === 'left');
 cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
+const sealFlight = new SealFlight();
+cabFrame.add(sealFlight.mesh);
 const captionQueue = new CaptionQueue();
 const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(captionStrip.mesh);
@@ -3207,6 +3210,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   pointerRays.hide();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
+  sealFlight.clear();
   crossingNoticeText = null;
   crossingNoticeLeftSec = 0;
   crossingNoticeAccent = 'default';
@@ -3261,15 +3265,20 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     cabAudio.playMomentCue('dyeScan');
     if (renderer.xr.isPresenting) haptics.pulseDyeScan(reducedMotion);
   });
-  // Zone sealed: gold hood/star flash, celebratory haptics, and a 2.8 s gold dash banner.
-  city.bus.on('district:sealed', ({ districtName }) => {
+  // Zone sealed: celebratory haptics, a 2.8 s gold dash banner, and stars that fly into the zone's segment
+  // of the dash; the gold hood/star flash answers as they land (at once when none fly).
+  city.bus.on('district:sealed', ({ districtIdx, districtName }) => {
     const ev = coachEventFor('district:sealed');
     if (ev) vrCoach.see(ev);
-    shell.lamps.flashSeal(renderNowSec);
     cabAudio.playMomentCue('zoneSeal');
     if (renderer.xr.isPresenting) haptics.pulseZoneSeal(reducedMotion);
     const total = city.cartridge.districts.length;
     const sealedCount = city.session.sealedDistricts.filter(Boolean).length;
+    const flies = viewSwitch.view === 'cab' && !overlay.isOpen && !reducedMotion && sealedCount < total;
+    if (!flies || !sealFlight.launch(districtIdx, dash)) {
+      sealFlight.clear();
+      shell.lamps.flashSeal(renderNowSec);
+    }
     sealNoticeText = `★ ${districtName} Sealed! (${sealedCount}/${total})`;
     sealNoticeLeftSec = 2.8;
     panelClock = PANEL_REFRESH_SEC;
@@ -5247,6 +5256,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         firstRunPauseHintActive = firstRunPauseHint.isActive(pauseHintOptsScratch);
       }
       if (inCab && placeSession.holder === null) seatCab(city, frameDt);
+      if (sealFlight.step(frameDt, inCab && !overlay.isOpen && !reducedMotion && !finaleOwnsRender)) {
+        shell.lamps.flashSeal(renderNowSec);
+        panelClock = PANEL_REFRESH_SEC;
+      }
       // Read the eye world position before syncing beacons (and before non-cab panel facing) so beacons use this frame's eye.
       camera.getWorldPosition(eye);
       if (inCab) syncBeacons();
@@ -5379,6 +5392,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           }
         }
         const rawModel = panelModel(city.session, city.mode, t);
+        sealFlight.hold(rawModel.segments);
         let notice: string | null = null;
         let noticeTranslated: string | null = null;
         let accent: PanelAccent = 'default';

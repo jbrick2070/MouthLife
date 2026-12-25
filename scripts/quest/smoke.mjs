@@ -2811,14 +2811,17 @@ async function cabSealChecks(page, label) {
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
-  const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
-  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
+  const dashAtSeal = (await cabState(page)).dash;
   check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
   await page.waitForTimeout(2500);
   const dash1 = (await cabState(page)).dash;
+  // The seal's stars fly into the segment first (at most 0.9 s of the visuals' clock, held at the seal); the lamps answer as they land.
+  const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
+  check(`${label}: the zone's segment waits for the seal's stars, then turns gold`, !dashAtSeal.segments[0].sealed && dash1.segments[0].sealed, `sealed on the dash: at the seal ${dashAtSeal.segments[0].sealed}, 2.5 s on ${dash1.segments[0].sealed}`);
+  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
   const { png: afterSeal, at: afterAt } = await pinnedShot('cab-after-seal');
   const stillOverlay = (await cabState(page)).cab.overlay;
   check(`${label}: both pictures at one moment of the render clock, nothing over the view`, beforeAt === moment && afterAt === moment && stillOverlay.vignette < 0.01 && stillOverlay.fade === 0, `render clock ${beforeAt} and ${afterAt} (pinned ${moment}), vignette ${stillOverlay.vignette.toFixed(3)}, fade ${stillOverlay.fade}`);

@@ -459,18 +459,23 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
   {
     name: 'cab seal celebration',
     anchor: 'baseColor = mix(baseColor, vec3(0.78, 1.0, 0.93), sweep * 0.72);',
+    before: 'vec3 qsUnswept = baseColor;\n      ',
     after: /* glsl */ `
       // Quest cab: elevate zone-seal lighting onto vertical tooth walls and ridges so players
       // looking forward inside the cockpit clearly see the golden boundary and celebration wave.
       if (uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0) {
         float qsWall = 1.0 - clamp(N.y, 0.0, 1.0);
         float qsRimWide = 1.0 - smoothstep(0.0, 1.25, abs(sd));
+        // The flat game's pale mint sweep fills the view from the seat and burns white. Here it is a band of
+        // gold light as bright as the street it runs over, with a thin bright crest.
+        baseColor = qsUnswept * mix(vec3(1.0), vec3(1.14, 0.98, 0.52), sweep * 0.9);
+        baseColor += vec3(0.30, 0.21, 0.03) * smoothstep(0.86, 1.0, sweep);
         baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint;
         if (age >= 0.0 && age < 2.2) {
           float qsFade = 1.0 - smoothstep(0.6, 2.2, age);
           float qsRiseY = mix(0.2, 3.0, clamp(age / 1.1, 0.0, 1.0));
           float qsBandY = 1.0 - smoothstep(0.0, 1.1, abs(vWorldPos.y - qsRiseY));
-          float qsPulse = (0.35 + 0.65 * qsBandY) * (0.45 + 0.75 * qsWall);
+          float qsPulse = (0.35 + 0.65 * qsBandY) * (0.08 + 1.12 * qsWall);
           baseColor += vec3(1.0, 0.86, 0.32) * qsFade * qsPulse * 0.72;
         }
       }`,
