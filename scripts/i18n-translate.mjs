@@ -5,7 +5,8 @@
  *
  *   node scripts/i18n-translate.mjs es            only strings that are missing from es.json
  *   node scripts/i18n-translate.mjs es --set vr   only VR strings missing from vr-es.json
- *   node scripts/i18n-translate.mjs es --redo     translate everything again
+ *   node scripts/i18n-translate.mjs es --redo     translate everything again (a string whose new
+ *        translation does not arrive keeps its old one). Exits 1 while any string is left.
  *   node scripts/i18n-translate.mjs es --model <id>  pick the model (default gemini-4-neon-high)
  *   node scripts/i18n-translate.mjs zh-Hant --reference zh   show the model an existing translation
  *        of each string (here the Simplified one) beside the English, to keep the meaning in step
@@ -111,7 +112,7 @@ const sourcePath = isVrSet
   ? join(ROOT, 'src', 'quest', 'i18n', 'strings.en.json')
   : join(ROOT, 'src', 'i18n', 'strings.en.json');
 const source = JSON.parse(readFileSync(sourcePath, 'utf8'));
-const existing = !redo && existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : {};
+const existing = existsSync(outPath) ? JSON.parse(readFileSync(outPath, 'utf8')) : {};
 const readLocale = (code) => JSON.parse(readFileSync(join(localeDir, fileNameFor(code)), 'utf8'));
 const reference = referenceLang ? readLocale(referenceLang) : null;
 const base = fromLang ? readLocale(fromLang) : null;
@@ -130,6 +131,8 @@ function askAgy(prompt) {
     windowsHide: true,
   });
   if (res.error) throw res.error;
+  // Signed out or cut off: whatever it printed is not an answer.
+  if (res.status !== 0) throw new Error(`agy exited with ${res.status ?? res.signal}: ${`${res.stderr ?? ''}`.trim().slice(-300)}`);
   return `${res.stdout ?? ''}`;
 }
 
@@ -210,8 +213,8 @@ function translateBatch(items, glossary) {
   const prompt = `${rules(glossary)}${refNote}\n\nStrings:\n${JSON.stringify(numbered, null, 1)}`;
   const reply = askAgy(prompt);
   const obj = parseJsonObject(reply);
+  if (!obj) throw new Error('agy did not answer with JSON');
   const out = {};
-  if (!obj) return out;
   items.forEach((en, i) => {
     const tr = obj[String(i + 1)];
     if (typeof tr === 'string' && tr.trim() && slots(tr) === slots(en)) out[en] = tr;
@@ -244,7 +247,7 @@ the batch needs a change, reply {}.
 Items:
 ${JSON.stringify(numbered, null, 1)}`;
   const obj = parseJsonObject(askAgy(prompt));
-  if (!obj) return null;
+  if (!obj) throw new Error('agy did not answer with JSON');
   const out = {};
   items.forEach((en, i) => {
     const tr = obj[String(i + 1)];
@@ -272,15 +275,30 @@ dressing a dentist puts on a hurt tooth (like a bandage), not a safe place. "Sur
 each English term to its translation, and nothing else.
 
 ${JSON.stringify(GLOSSARY_TERMS)}`;
-  for (let attempt = 0; attempt < 3 && !glossary; attempt++) glossary = parseJsonObject(askAgy(prompt));
-  if (!glossary) throw new Error('agy did not return a glossary');
-  writeFileSync(glossaryPath, JSON.stringify(glossary, null, 1) + '\n');
+  let fresh = null;
+  for (let attempt = 0; attempt < 3 && !fresh; attempt++) {
+    try {
+      const reply = parseJsonObject(askAgy(prompt));
+      // An error object is JSON too: a glossary names most of the terms.
+      const named = GLOSSARY_TERMS.filter((t) => typeof reply?.[t] === 'string' && reply[t].trim()).length;
+      if (named > GLOSSARY_TERMS.length / 2) fresh = reply;
+    } catch (err) {
+      log(`glossary attempt ${attempt + 1} failed: ${err.message}`);
+    }
+  }
+  if (fresh) {
+    glossary = fresh;
+    writeFileSync(glossaryPath, JSON.stringify(glossary, null, 1) + '\n');
+  } else if (glossary) log('no new glossary; keeping the old one');
+  else throw new Error('agy did not return a glossary');
 }
 
 // 2. Batches of whatever is still missing, retried up to three rounds.
+// The old translations stay until new ones arrive; `done` is what this run does not need to ask for.
 const result = { ...existing };
+const done = new Set(redo ? [] : Object.keys(existing));
 for (let round = 1; round <= 3; round++) {
-  const missing = source.filter((s) => !(s in result) && (!base || s in base));
+  const missing = source.filter((s) => !done.has(s) && (!base || s in base));
   if (missing.length === 0) break;
   const batches = [];
   let cur = [];
@@ -298,7 +316,9 @@ for (let round = 1; round <= 3; round++) {
   log(`round ${round}: ${missing.length} strings in ${batches.length} batches`);
   for (const [bi, batch] of batches.entries()) {
     try {
-      Object.assign(result, base ? adaptBatch(batch, glossary) ?? {} : translateBatch(batch, glossary));
+      const answers = base ? adaptBatch(batch, glossary) : translateBatch(batch, glossary);
+      Object.assign(result, answers);
+      for (const s of Object.keys(answers)) done.add(s);
     } catch (err) {
       log(`batch ${bi + 1} failed: ${err.message}`);
     }
@@ -307,5 +327,9 @@ for (let round = 1; round <= 3; round++) {
     log(`batch ${bi + 1}/${batches.length} done (${Object.keys(ordered).length}/${source.length})`);
   }
 }
-const left = source.filter((s) => !(s in result)).length;
-log(left ? `finished with ${left} strings still in English` : 'finished: all strings translated');
+const left = source.filter((s) => !done.has(s));
+if (left.length) {
+  const english = left.filter((s) => !(s in result)).length;
+  log(`finished with ${left.length} strings left (${english} still in English, the rest keep their old translation)`);
+  process.exitCode = 1;
+} else log('finished: all strings translated');
