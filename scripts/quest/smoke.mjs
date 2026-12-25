@@ -8694,8 +8694,8 @@ async function cabBodyChecks(page, label) {
             if (fan !== 'base') return;
             for (const o of e.overlaps) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} ${o}`);
             if (e.overlaps.length === 0 && e.near.d < STRUT_MIN_GAP_PX) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${e.near.strut} sample ${e.near.k} at ${e.near.d.toFixed(0)} px from the fan (at least ${STRUT_MIN_GAP_PX})`);
-            // No vacuous pass: at the seat each strut shows at least 8 samples; at a lean, the strut on the
-            // side leaned to shows at least 8 (the far one may leave the view).
+            // No vacuous pass: the one arm (on the right) shows at least 8 samples at the seat and at a
+            // lean right; at a lean left it may leave the view.
             e.seen.forEach((n, i) => n < minSeen[i] && strutShort.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${i} seen at ${n} of ${STRUT_SAMPLES} samples (at least ${minSeen[i]})`));
             if (e.fieldSeen < 3) strutFails.push(`${fan} fan, ${pose}, ${phase}: ${eye} the fan not seen (${e.fieldSeen} points)`);
           });
@@ -8718,13 +8718,13 @@ async function cabBodyChecks(page, label) {
   await setHead(page, CAB_HEAD);
 }
 
-/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples struts 0 and 1 must show per eye). */
+/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples the arm must show per eye). */
 const STRUT_FANS = ['base', 'widest'];
 const STRUT_BOB_PHASES = [['at rest', 0], ['bobbed up', Math.PI / 13], ['bobbed down', (3 * Math.PI) / 13]];
 const STRUT_POSES = [
-  ['the seat', CAB_HEAD, [8, 8]],
-  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [0, 8]],
-  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [8, 0]],
+  ['the seat', CAB_HEAD, [8]],
+  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [8]],
+  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [0]],
 ];
 const STRUT_SAMPLES = 41;
 /**

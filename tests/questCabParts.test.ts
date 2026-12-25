@@ -119,21 +119,29 @@ describe('the merged shell (G1.3)', () => {
     expect(checked).toBeGreaterThan(500);
     expect(worst).toBeGreaterThan(24.7);
     expect(worst).toBeLessThan(26.5);
-    // Within the brush's column, a strut sits no lower than the goal frame's top edge: the goal strut
-    // leaves from that edge (G1 fix 2), and the gauges strut stands out to the side.
-    const below = (v: THREE.Vector3) => deg(Math.atan2(-v.y, Math.hypot(v.x, v.z)));
-    const frameTop = below(onCard(GOAL_CARD, 0, GOAL_CARD.height / 2 + BINNACLE.margin, 0));
-    let inColumn = 0;
-    for (const strut of b.rubber) {
-      const pos = strut.geometry.getAttribute('position');
+  });
+
+  it('holds both cards with nothing across the view: the arm keeps to the right of the brush\'s column and under the horizon', () => {
+    // The two rods from the pillars used to cross the city in every forward view (graphics pass 2). The
+    // city stands on the horizon; its street starts about 9° below it. Whatever holds the cards stays
+    // under 15° down, and out beyond the gauges' centre (27° to the right), ending on the right pillar.
+    const arm = [...buildBinnacle(D).rubber, ...buildBinnacle(D).satin.filter((p) => p.name === 'cab-binnacle-strut')];
+    expect(arm.length).toBeGreaterThanOrEqual(3);
+    let points = 0;
+    for (const piece of arm) {
+      const pos = piece.geometry.getAttribute('position');
       for (let i = 0; i < pos.count; i++) {
         const v = new THREE.Vector3().fromBufferAttribute(pos, i);
-        if (Math.abs(deg(Math.atan2(v.x, -v.z))) >= 16) continue;
-        inColumn++;
-        expect(below(v)).toBeLessThan(frameTop + 0.5);
+        expect(deg(Math.atan2(v.x, -v.z))).toBeGreaterThan(30);
+        expect(deg(Math.atan2(-v.y, Math.hypot(v.x, v.z)))).toBeGreaterThan(15);
+        points++;
       }
     }
-    expect(inColumn).toBeGreaterThan(0);
+    expect(points).toBeGreaterThan(50);
+    const struts = binnacleStruts(D);
+    expect(struts.length).toBe(1);
+    const onPillar = struts[0].to;
+    expect(onPillar.distanceTo(pillarAt(D, 1, onPillar.y))).toBeLessThan(1e-6);
   });
 
   it('disposes its geometry, the livery and the source pieces exactly once', () => {
@@ -278,7 +286,7 @@ describe('the livery atlas (G1.3)', () => {
 
 // G1 fix 2: the struts against the bristles' sweep fan, in three frames the smoke's strut round recorded
 // (Quest 3 eyes, 960 x 600 px each): the seat at rest (right eye), and the leans right and left with
-// HYDRA-1 bobbed up (left eye): the worst frame of each pose for the struts below. `clip` takes a cab-frame
+// HYDRA-1 bobbed up (left eye): the worst frame of each pose for the two rods of that time. `clip` takes a cab-frame
 // point to that eye's clip space (column-major); `fan` is the outline of the fan's points that eye sees
 // (base brush at the scrub's peak), and `cards` the two dash cards' outlines, which draw over everything.
 type Px = readonly [number, number];
@@ -329,14 +337,13 @@ function strutGap(struts: { from: THREE.Vector3; to: THREE.Vector3 }[], f: (type
 }
 
 describe('the binnacle struts against the sweep fan (G1 fix 2)', () => {
-  it('keeps at least 40 px from the fan in every recorded frame, the strut on the side leaned to seen', () => {
+  it('keeps at least 40 px from the fan in every recorded frame, the arm seen at the seat and leaning to it', () => {
     const struts = binnacleStruts(D);
     for (const f of STRUT_FRAMES) {
       const { gap, seen } = strutGap(struts, f);
       expect(gap, `${f.pose}, ${f.phase}, ${f.eye}`).toBeGreaterThanOrEqual(40);
-      // No vacuous pass: the strut on the near side (both at the seat) shows at least 8 samples.
-      if (f.pose !== 'a lean right') expect(seen[0]).toBeGreaterThanOrEqual(8);
-      if (f.pose !== 'a lean left') expect(seen[1]).toBeGreaterThanOrEqual(8);
+      // No vacuous pass: the one arm (on the right) shows at least 8 samples unless the head leans away from it.
+      if (f.pose !== 'a lean left') expect(seen[0]).toBeGreaterThanOrEqual(8);
     }
   });
 

@@ -10,7 +10,8 @@
 // The dash binnacle sits just behind each floating card (DashPanel: 6 mm back, 12 mm larger round it)
 // with a satin bezel round it; the cards keep their depth test off and draw over it. The goal card leans
 // back (its bottom edge about 24.7° below the eye), so its frame ends about 25.4° down, over two degrees
-// above the far bristles' tips (about 27.7°). Its struts stand out to the sides of the brush's column.
+// above the far bristles' tips (about 27.7°). One short arm from low on the right pillar holds both
+// frames, to the right of the brush's column, so no line crosses the city between the pillars.
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -203,8 +204,8 @@ function frameCard(card: CardSpec, out: PiecesByKind): void {
   }
 }
 
-/** The binnacle struts' radius (metres). */
-export const STRUT_RADIUS = 0.007;
+/** The radius of the arm that holds the binnacle (metres). */
+export const STRUT_RADIUS = 0.0085;
 /**
  * How far the bristles' sweep fan (EntityBatchRenderer's bristleArcMesh) can reach, as scales of its
  * base geometry: overdrive scales its length and width by 1.25, the Bass upgrade widens its arc from
@@ -212,15 +213,11 @@ export const STRUT_RADIUS = 0.007;
  * checks these against the renderer's source. The binnacle's struts must clear the widest of them.
  */
 export const SWEEP_FAN_REACH = { overdrive: 1.25, bassArc: BRUSH_BASS_ARC_RAD / BRUSH_BASE_ARC_RAD, scrubPeak: 1.16 } as const;
-/** How high up the pillars the binnacle's side struts meet them (cab frame y, metres). */
-export const STRUT_PILLAR_Y = 0.1;
 /**
- * How far in from its frame's top outer corner, along the frame's top edge, each strut leaves its card
- * (metres). The gauges strut leaves from the corner itself. The goal strut leaves well in from it: at a
- * lean left, the fan's far edge shows just past the goal frame's outer corner, level with its top, so a
- * root at that corner sits about 18 px from the fan; 0.15 m in it sits about 44 px from it.
+ * How high up the right pillar the binnacle's arm is clamped (cab frame y, metres): low, so the arm runs
+ * over the street beside the ship and never in front of the city.
  */
-export const STRUT_ROOT_IN = { goal: 0.15, gauges: 0 } as const;
+export const STRUT_PILLAR_Y = -0.3;
 
 /** A point on a pillar (side −1 or 1) at height y (cab frame): the pillars run from the shelf's corners to the roof ring. */
 export function pillarAt(D: ShelfSpec, side: number, y: number, roofY = 0.4): THREE.Vector3 {
@@ -230,31 +227,26 @@ export function pillarAt(D: ShelfSpec, side: number, y: number, roofY = 0.4): TH
 }
 
 /**
- * The binnacle's struts (cab frame). The cards hang between the pillars: one strut from the goal frame
- * and one from the gauges frame, each from the top edge of its frame's back plate (the gauges one at its
- * outer corner, the goal one STRUT_ROOT_IN.goal in from it), out to the pillar on that side at
- * STRUT_PILLAR_Y. The fan's far edge runs behind the cards, so the closest a strut comes to the bristles'
- * field is where it leaves its frame; a pillar end lower than about 0.08 brings the strut's middle
- * closer still at a lean left. Nothing crosses the bristles' view at the seat or leaning in.
+ * What holds the binnacle (cab frame): one short arm, from the top outer corner of the gauges' frame to
+ * a clamp low on the right pillar. The goal card's frame hangs on the gauges' frame, which overlaps its
+ * corner.
+ *
+ * Two long rods used to run from high on both pillars to the cards, straight across the city in every
+ * forward view. A post up from the dash cannot replace them: the bristles' sweep fan shows right beside
+ * the goal card's left edge at a lean, and just under the gauges' lower corner at the seat, so from the
+ * frames' other edges any rod comes closer to the bristles' field than this one (44 px at the seat).
  */
 export function binnacleStruts(D: ShelfSpec): { from: THREE.Vector3; to: THREE.Vector3 }[] {
   const B = BINNACLE;
-  const g = GOAL_CARD;
   const c = GAUGE_CARD;
-  const back = -B.back - B.plate / 2;
-  const goalSide = g.width / 2 + B.margin - 0.006;
-  const gaugeSide = c.width / 2 + B.margin - 0.006;
-  return [
-    { from: onCard(g, -goalSide + STRUT_ROOT_IN.goal, g.height / 2 + B.margin - 0.006, back), to: pillarAt(D, -1, STRUT_PILLAR_Y) },
-    { from: onCard(c, gaugeSide - STRUT_ROOT_IN.gauges, c.height / 2 + B.margin - 0.006, back), to: pillarAt(D, 1, STRUT_PILLAR_Y) },
-    // No strut between the cards: any rod there crosses the bristles' field at a lean (G1 fix), and
-    // the two frames already meet where the gauges card overlaps the goal card.
-  ];
+  const from = onCard(c, c.width / 2 + B.margin - 0.006, c.height / 2 + B.margin - 0.006, -B.back - B.plate / 2);
+  return [{ from, to: pillarAt(D, 1, STRUT_PILLAR_Y) }];
 }
 
 /**
  * The dash binnacle: a frame round the goal card and one round the gauges, a hood over the gauges (where
- * the status jewels sit, G1.4), and slim struts out to the pillars.
+ * the status jewels sit, G1.4), and the short arm that holds them, with a ball joint at the gauges'
+ * corner and a clamp round the pillar.
  */
 export function buildBinnacle(D: ShelfSpec): PiecesByKind {
   const out = kinds();
@@ -266,7 +258,12 @@ export function buildBinnacle(D: ShelfSpec): PiecesByKind {
     .translate(0, c.height / 2 + BINNACLE.margin + 0.004, 0.012)
     .applyMatrix4(cardMatrix(c));
   out.gloss.push({ name: 'cab-gauge-hood', color: HYDRA_COLORS.hull, geometry: hood });
-  for (const s of binnacleStruts(D)) out.rubber.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.strut, geometry: rodGeometry(s.from, s.to, STRUT_RADIUS, 8) });
+  for (const s of binnacleStruts(D)) {
+    const up = pillarAt(D, 1, 1).sub(s.to).normalize().multiplyScalar(0.02);
+    out.rubber.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.strut, geometry: rodGeometry(s.from, s.to, STRUT_RADIUS, 12) });
+    out.satin.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.trim, geometry: placed(new THREE.SphereGeometry(STRUT_RADIUS * 1.75, 14, 8), s.from) });
+    out.satin.push({ name: 'cab-binnacle-strut', color: HYDRA_COLORS.trim, geometry: rodGeometry(s.to.clone().sub(up), s.to.clone().add(up), 0.0245, 18) });
+  }
   return out;
 }
 
