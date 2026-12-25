@@ -870,28 +870,43 @@ public final class CartridgeStageNodes {
         let restored = restored || SpriteModels.testShowRestored
         if entry.wasRestored != restored {
             entry.wasRestored = restored
-            if let mat = entry.material {
+            // the gem's colour is set below, from how clean its patch is
+            if entry.fill == nil, let mat = entry.material {
                 mat.diffuse.contents = restored ? restoredDiffuseColor : beaconDiffuseColor
                 mat.emission.contents = restored ? restoredEmissionColor : beaconEmissionColor
             }
             entry.halo?.isHidden = !restored
-            // the sleeping creature has woken into the flower (the built-up crystal stays, recoloured)
+            // the gem has woken into the flower (the built-up crystal stays, recoloured)
             if entry.fill != nil { entry.core?.isHidden = restored }
             colonyCache[id] = entry
         }
         let clean01 = Float(min(1.0, max(0.0, localCleanRatio)))
-        let filled = restored ? 1 : (clean01 * 50).rounded() / 50
+        let filled = restored ? 1 : (min(1, clean01 / Float(GameConfig.siteRestoreCleanRatio)) * 50).rounded() / 50
         if let ring = entry.fill, entry.filled != filled {
             entry.filled = filled
             ring.setValue(NSNumber(value: filled), forKey: "ringFill")
+            // the gem takes on its colony's awake colour as the patch comes clean (mixed as light, as on the web)
+            let t = 0.15 + clean01 * 0.72
+            let asleep = RenderBridge.srgbSIMD3(hex: landmarkColors.colonyBeaconHex)
+            let awake = RenderBridge.srgbSIMD3(hex: landmarkColors.colonyRestoredHex)
+            func mixed(_ i: Int) -> UInt32 {
+                let light = pow(asleep[i], 2.2) * (1 - t) + pow(awake[i], 2.2) * t
+                return UInt32((pow(light, 1 / 2.2) * 255).rounded())
+            }
+            entry.material?.diffuse.contents = RenderBridge.color(hex: mixed(0) << 16 | mixed(1) << 8 | mixed(2))
             colonyCache[id] = entry
         }
         let beatScale = audioBands.x * 0.09 + audioBands.z * 0.05
         let scale: Float = restored
             ? (1.10 + 0.07 * sin(nowSec * 3.4) + beatScale)
             : (0.85 + 0.20 * clean01 + audioBands.w * 0.05)
-        entry.core?.simdScale = SIMD3<Float>(repeating: scale)
-        entry.core?.simdEulerAngles.y = nowSec * (restored ? 1.5 : 0.65)
+        if entry.fill != nil {
+            entry.core?.simdScale = SIMD3<Float>(repeating: 0.9 + clean01 * 0.22)
+            entry.core?.simdEulerAngles.y = nowSec * 0.35
+        } else {
+            entry.core?.simdScale = SIMD3<Float>(repeating: scale)
+            entry.core?.simdEulerAngles.y = nowSec * (restored ? 1.5 : 0.65)
+        }
         if restored {
             entry.halo?.simdEulerAngles.y = -nowSec * 0.95
             entry.halo?.simdScale = SIMD3<Float>(repeating: 1.0 + audioBands.w * 0.10)
@@ -2785,12 +2800,15 @@ public enum ProceduralMeshBuilder {
             siteRoot.name = "commensal_site_\(spawn.id)"
             siteRoot.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.52, Float(spawn.pos.z))
 
-            let sleeper = SpriteModels.sleepingColony(tintHex: colors.colonyBeaconHex)
-            if let sleeper {
-                // on the ground, so growing as the ring fills keeps its foot there
-                sleeper.name = "colony_core"
-                sleeper.simdPosition = SIMD3<Float>(0, -0.52, 0)
-                siteRoot.addChildNode(sleeper)
+            // A colony that still sleeps is a cut gem in its filling ring (web: stageGems.ts); low quality keeps
+            // the plain crystal.
+            let gems = SpriteModels.useModels && !SpriteModels.testUseOld
+            if gems {
+                let gem = SCNNode(geometry: SpriteModels.cutStone(radius: 0.66, hex: colors.colonyBeaconHex))
+                gem.name = "colony_core"
+                gem.simdPosition = SIMD3<Float>(0, -0.14, 0)
+                gem.castsShadow = false
+                siteRoot.addChildNode(gem)
             } else {
                 let oct = makeOctahedronGeometry(radius: 0.56)
                 oct.materials = [makeGlossyPropMaterial(hex: colors.colonyBeaconHex, emissionHex: colors.colonyBeaconHex, roughness: 0.12)]
@@ -2807,7 +2825,7 @@ public enum ProceduralMeshBuilder {
             siteRoot.addChildNode(haloNode)
 
             let ringNode: SCNNode
-            if sleeper != nil {
+            if gems {
                 ringNode = SCNNode(geometry: makeFillingRingGeometry(hex: colors.colonyBeaconHex))
                 ringNode.name = "colony_fill"
                 // drawn after the floor: it writes no depth, so a floor drawn later painted over it
@@ -2818,7 +2836,7 @@ public enum ProceduralMeshBuilder {
                 ringNode = SCNNode(geometry: guideRing)
             }
             // the flat ring lies higher than the thin torus did, or the floor's humps cover it
-            ringNode.simdPosition = SIMD3<Float>(0, sleeper != nil ? -0.3 : -0.44, 0)
+            ringNode.simdPosition = SIMD3<Float>(0, gems ? -0.3 : -0.44, 0)
             siteRoot.addChildNode(ringNode)
 
             rootNode.addChildNode(siteRoot)
@@ -2901,16 +2919,19 @@ public enum ProceduralMeshBuilder {
         // yellow, which vanished on yellow plaque). Same rule as the web edition.
         let supplyBeaconHex = pickSupplyBeaconTint(cartridge.palette)
         if SpriteModels.useModels && !SpriteModels.testUseOld {
-            beaconGeo = SpriteModels.beaconGem(radius: 0.62, hex: supplyBeaconHex)
+            beaconGeo = SpriteModels.cutStone(radius: 0.72 * 1.05, hex: supplyBeaconHex)
         } else {
             beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]
         }
         for (idx, pos) in cartridge.beaconDropSlots.enumerated() {
             let y = Float(groundUnder(cartridge: cartridge, x: pos.x, z: pos.z, radius: 0.5))
-            let bNode = SCNNode(geometry: beaconGeo)
+            let bNode = SCNNode()
             bNode.name = "relay_beacon_\(idx)"
-            bNode.simdPosition = SIMD3<Float>(Float(pos.x), y + 0.72, Float(pos.z))
+            bNode.simdPosition = SIMD3<Float>(Float(pos.x), y + 0.88, Float(pos.z))
             bNode.isHidden = true // Shown when pendingSupplyBeacons > idx
+            let stone = SCNNode(geometry: beaconGeo)
+            stone.castsShadow = false
+            bNode.addChildNode(stone)
             rootNode.addChildNode(bNode)
             relayBeaconNodes.append(bNode)
         }

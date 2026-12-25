@@ -1714,8 +1714,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 if bNode.isHidden != beacon.collected {
                     bNode.isHidden = beacon.collected
                 }
-                if !beacon.collected {
-                    bNode.simdEulerAngles.y = (reducedMotion ? 0 : sceneNowSec) * 1.4
+                if !beacon.collected, let stone = bNode.childNodes.first {
+                    // Bobs and spins as on the web; Reduce Motion: it holds still.
+                    let clock = reducedMotion ? 0 : sceneNowSec
+                    stone.simdPosition.y = reducedMotion ? 0 : sin(clock * 4.2 + Float(beacon.index)) * 0.18
+                    stone.simdEulerAngles.y = clock * 2.2
                 }
             }
         }
