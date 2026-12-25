@@ -650,7 +650,8 @@ export class RideWorld {
       }
       // The quays are one mesh that is never culled: just before the rings all of it is behind, for both eyes.
       if (this.quay.visible && !onQuays) {
-        const [fx, fz] = [-Math.sin(pose.yaw), -Math.cos(pose.yaw)];
+        const fx = -Math.sin(pose.yaw);
+        const fz = -Math.cos(pose.yaw);
         // How far ahead of the seat their farthest-ahead corner is.
         const ahead = Math.max((quays.min.x - pose.x) * fx, (quays.max.x - pose.x) * fx) + Math.max((quays.min.z - pose.z) * fz, (quays.max.z - pose.z) * fz);
         this.quay.visible = ahead > -QUAY_BEHIND_M;
