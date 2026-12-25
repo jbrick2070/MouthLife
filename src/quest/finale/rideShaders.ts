@@ -285,32 +285,51 @@ export const SPARK_VERT = /* glsl */ `
   uniform float uWave;
   varying vec2 vAt;
   varying vec3 vColor;
+  // How white the middle is: a lamp has a white heart, a spark keeps its own colour.
+  varying float vHeart;
   void main() {
     vAt = position.xy * 2.0;
+    vHeart = 0.35;
     float birth = aLife.x;
     float life = aLife.y;
     float size = aLife.z;
     vec3 p = aFrom;
+    vec3 tail = vec3(0.0);
     float level = 0.0;
     vColor = aColorA;
     if (life <= 0.0) {
       // A lamp: lit for good once the wave of light has reached it.
       level = smoothstep(uWave - 2.0, uWave + 3.0, p.z) * (0.92 + 0.08 * sin(uTime * 3.0 + aLife.w * 40.0));
     } else {
+      vHeart = 0.04;
       float age = uT - birth;
       float f = age / life;
       if (f > 0.0 && f < 1.0) {
+        // rideFireworks.ts marks a willow's sparks from 1 (they fall sooner) and a drawn shape's from 2
+        // (their tails are short, so its outline stays clear).
+        float drawn = step(2.0, aLife.w);
+        float willow = step(1.0, aLife.w) - drawn;
+        float drop = 0.75 + 1.6 * willow;
         float go = (1.0 - exp(-2.6 * age)) / 2.6;
         p += aGo * go;
-        p.y -= 1.5 * age * age * 0.5;
+        p.y -= drop * age * age;
+        // The streak: from where the spark was a moment ago to where it is.
+        float was = max(0.0, age - mix(0.34, 0.09, drawn));
+        tail = aGo * (go - (1.0 - exp(-2.6 * was)) / 2.6) - vec3(0.0, drop * (age * age - was * was), 0.0);
         level = min(1.0, f * 14.0) * pow(1.0 - f, 1.3) * (0.8 + 0.2 * sin(uTime * 12.0 + aLife.w * 60.0));
+        // A young burst is a dense knot: it opens dim and comes up to its full light as it spreads
+        // (a willow, which is pale gold all through, more slowly).
+        level *= mix(0.34 - 0.2 * willow, 1.0, mix(smoothstep(0.05, 0.42, age), smoothstep(0.1, 0.9, age), willow));
         vColor = mix(aColorA, aColorB, smoothstep(0.15, 0.75, f));
-        size *= 1.0 - 0.45 * f;
+        size *= 0.85 - 0.38 * f;
       }
     }
     vColor *= level;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    mv.xy += position.xy * size * step(0.002, level);
+    vec2 back = (mat3(modelViewMatrix) * tail).xy;
+    float reach = length(back);
+    vec2 dir = reach > 0.001 ? back / reach : vec2(1.0, 0.0);
+    mv.xy += (dir * (position.x * (size + reach) - 0.5 * reach) + vec2(-dir.y, dir.x) * position.y * size) * step(0.002, level);
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -318,12 +337,17 @@ export const SPARK_VERT = /* glsl */ `
 export const SPARK_FRAG = /* glsl */ `
   varying vec2 vAt;
   varying vec3 vColor;
+  varying float vHeart;
   void main() {
     float d = length(vAt);
     if (d > 1.0) discard;
     float soft = pow(1.0 - d, 2.4);
     float core = 1.0 - smoothstep(0.0, 0.30, d);
-    gl_FragColor = vec4(vColor * soft * 0.85 + (vColor + 0.35 * max(vColor.r, max(vColor.g, vColor.b))) * core, 1.0);
+    float lamp = step(0.1, vHeart);
+    vec3 heart = vColor * mix(0.55, 1.0, lamp) + vHeart * max(vColor.r, max(vColor.g, vColor.b));
+    // A spark is brightest at its head and thins out along its tail.
+    float comet = mix(0.3 + 0.9 * smoothstep(-1.0, 0.6, vAt.x), 1.0, lamp);
+    gl_FragColor = vec4((vColor * soft * 0.85 + heart * core) * comet, 1.0);
     #include <colorspace_fragment>
   }
 `;

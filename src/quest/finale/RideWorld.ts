@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
+import { fireworkColours, fireworkSparks } from './rideFireworks';
 import { canalHalf, CITY_END_Z, CITY_START_Z, QUAY_Y, RIDE_PLACES, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
@@ -75,9 +76,9 @@ export const BURSTS: readonly { t: number; x: number; y: number; z: number; size
   { t: 9.5, x: 18, y: 31, z: -116, size: 10 }, { t: 10.4, x: -20, y: 33, z: -120, size: 13 }, { t: 11.3, x: 10, y: 41, z: -128, size: 13 },
   { t: 12.2, x: -13, y: 30, z: -134, size: 11 }, { t: 13, x: 17, y: 34, z: -140, size: 14 }, { t: 14, x: -18, y: 38, z: -146, size: 14 },
 ];
-const SPARKS_EACH = 110;
-/** The hug's and the report's firework clock runs from 6 and wraps after this: past the last burst's end (14 + 3 s), so none is cut off. */
-const SHOW_LOOP_SEC = 11;
+/** The hug's and the report's firework clock runs from the first rocket's start and wraps past the last burst's end (14 + 3 s), so none is cut off. */
+const SHOW_FROM_SEC = 5.6;
+const SHOW_LOOP_SEC = 11.4;
 /** The hug is close and its tooth already near white: the bursts light its sea and sky this much, to stay under the whiteness limits. */
 const HUG_FLASH = 0.3;
 
@@ -182,6 +183,8 @@ export class RideWorld {
   private readonly places: { place: RidePlace; nearId: number; farId: number; near: boolean; shown: boolean; reach: number }[] = [];
   private readonly looks: { key: string; from: THREE.Color; to: THREE.Color }[] = [];
   private readonly sparks: THREE.Mesh;
+  /** The light each firework throws on the city and the sea: its own colour. */
+  private readonly burstColours: readonly number[];
   private readonly sign: THREE.InstancedMesh;
   private readonly tooth: THREE.InstancedMesh;
   private readonly toothMatrix = new THREE.Matrix4();
@@ -211,6 +214,7 @@ export class RideWorld {
     const look = LOOKS[city];
     const basePlaces = RIDE_PLACES[city];
     if (!look || !basePlaces) throw new Error(`ride: ${city} has no ride yet`);
+    this.burstColours = BURSTS.map((_burst, k) => fireworkColours(k, look.bursts).outer);
     this.hasTour = hasVrTour(city);
     this.path = new RidePath(this.hasTour ? CITY_RIDE_WITH_TOUR : CITY_RIDE);
     const places = this.hasTour ? [...basePlaces, ...vrTourPlaces(city)] : basePlaces;
@@ -426,20 +430,12 @@ export class RideWorld {
       }
     }
     BURSTS.forEach((burst, k) => {
-      const one = this.look.bursts[k % this.look.bursts.length];
-      const two = this.look.bursts[(k * 2 + 1) % this.look.bursts.length];
-      for (let i = 0; i < SPARKS_EACH; i++) {
-        // Spread evenly over a ball.
-        const y = 1 - (2 * (i + 0.5)) / SPARKS_EACH;
-        const r = Math.sqrt(1 - y * y);
-        const turn = i * 2.399963 + k;
-        const inner = i % 3 === 0 ? 0.55 : 1;
-        const v = burst.size * 2.6 * inner * (0.9 + 0.2 * finaleHash(i + k * 200, 2));
-        from.push(burst.x, burst.y, burst.z);
-        go.push(Math.cos(turn) * r * v, y * v, Math.sin(turn) * r * v);
-        life.push(burst.t, 2.1 + 0.9 * finaleHash(i + k * 200, 3), inner < 1 ? 1.5 : 1.15, finaleHash(i + k * 200, 4));
-        put(a, inner < 1 ? two : one, 1.1);
-        put(b, two, 0.7);
+      for (const spark of fireworkSparks(k, burst, this.look.bursts)) {
+        from.push(...spark.from);
+        go.push(...spark.go);
+        life.push(spark.birth, spark.life, spark.size, spark.mark);
+        put(a, ...spark.first);
+        put(b, ...spark.last);
       }
     });
     const g = new THREE.InstancedBufferGeometry();
@@ -572,7 +568,6 @@ export class RideWorld {
     const flash = u.uFlash.value as THREE.Color;
     flash.setRGB(0, 0, 0);
     if (calm) return;
-    const burstColors = this.look.bursts;
     for (let k = 0; k < BURSTS.length; k++) {
       const burst = BURSTS[k];
       const age = burstT - burst.t;
@@ -580,7 +575,7 @@ export class RideWorld {
       const level = smooth01(age / 0.25) * Math.exp(-age * 2) * 0.5 * gain;
       this.p.set(burst.x, burst.y, burst.z);
       if (level > flash.r + flash.g + flash.b) (u.uFlashFrom.value as THREE.Vector3).copy(this.p);
-      _tint.set(burstColors[k % burstColors.length]);
+      _tint.set(this.burstColours[k]);
       flash.r += _tint.r * level;
       flash.g += _tint.g * level;
       flash.b += _tint.b * level;
@@ -626,7 +621,7 @@ export class RideWorld {
     if (!calm) {
       this.sparks.visible = true;
       this.sparks.position.set(x, y - 22, z + 45);
-      this.shared.uT.value = 6 + (clock % SHOW_LOOP_SEC);
+      this.shared.uT.value = SHOW_FROM_SEC + (clock % SHOW_LOOP_SEC);
       // The sea and sky answer the bursts that are up now, not the ride's stopped clock.
       this.lightFromBursts(this.shared.uT.value, calm, HUG_FLASH);
     }
@@ -641,7 +636,7 @@ export class RideWorld {
     const SHOW_T = 14;
     // The report card is drawn too: the full models start a little closer to pay for it.
     this.nearM = REPORT_NEAR_M;
-    this.step(SHOW_T, clock, this.hasTour ? 2.4 : 1.5, 6 + (clock % SHOW_LOOP_SEC), o.still);
+    this.step(SHOW_T, clock, this.hasTour ? 2.4 : 1.5, SHOW_FROM_SEC + (clock % SHOW_LOOP_SEC), o.still);
     this.nearM = NEAR_M;
     this.toothGlow.value = PEARL_GLOW;
     if (!o.won) {
