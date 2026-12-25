@@ -3,8 +3,8 @@
 //
 //   PLAYWRIGHT_DIR=... node scripts/quest/bakeHomeEarth.mjs
 //
-// vr_home_earth.webp (2048 x 1024): the surface colour. vr_home_earth_mask.webp (2048 x 1024): red
-// clouds, green city lights (stored at 1/1.6), blue land. Noise is taken on the sphere, so both wrap.
+// vr_home_earth.webp (2048 x 1024): the surface colour. vr_home_earth_mask.webp (1024 x 512; clouds are
+// soft, so half the pixels do): red clouds, green city lights (stored at 1/1.6), blue land. Noise is taken on the sphere, so both wrap.
 
 import { createRequire } from 'node:module';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -126,18 +126,19 @@ const MASK = `${HEAD}
     float threads = tridge(n * 11.0 + twist * 6.0);
     float cover = smoothstep(0.535, 0.74, body + (puffs - 0.5) * 0.42 + (threads - 0.4) * 0.16);
     float clouds = cover * (0.62 + 0.75 * smoothstep(0.30, 0.70, puffs));
-    // City lights: small round dots in clusters, thicker along the coasts, none on ice or desert heart.
+    // City lights: round dots in clusters, thicker along the coasts, none on ice or desert heart. No dot is
+    // under two pixels of this map, or it would melt away.
     float metro = smoothstep(0.47, 0.72, tfbm(n * 6.5 + 3.7));
     float shore = 1.0 - smoothstep(0.0, 0.26, c);
     float dots = 0.0;
     for (int k = 0; k < 2; k++) {
-      vec3 q = TROT * n * (k == 0 ? 120.0 : 230.0);
+      vec3 q = TROT * n * (k == 0 ? 58.0 : 92.0);
       vec3 id = floor(q);
       vec3 off = fract(q) - 0.5 - (vec3(th3(id), th3(id + 5.0), th3(id + 9.0)) - 0.5) * 0.7;
-      dots += exp(-dot(off, off) * 34.0) * step(0.58, th3(id + 2.0)) * 1.7;
+      dots += exp(-dot(off, off) * 26.0) * step(0.50, th3(id + 2.0)) * 2.1;
     }
     float ice = smoothstep(0.36, 0.62, map.g);
-    float lights = land * (1.0 - ice) * (1.0 - 0.6 * map.b) * (dots * (metro * 1.2 + shore * 0.6) + metro * 0.06);
+    float lights = land * (1.0 - ice) * (1.0 - 0.6 * map.b) * (dots * (metro * 1.2 + shore * 0.7) + metro * 0.10);
     outColor = vec4(clamp(clouds, 0.0, 1.0), clamp(lights / 1.6, 0.0, 1.0), land, 1.0);
   }
 `;
@@ -211,7 +212,7 @@ async function bake(frag, width, height, quality) {
 
 for (const [name, frag, width, height, quality] of [
   ['vr_home_earth', SURFACE, 2048, 1024, 0.92],
-  ['vr_home_earth_mask', MASK, 2048, 1024, 0.9],
+  ['vr_home_earth_mask', MASK, 1024, 512, 0.9],
 ]) {
   const url = await bake(frag, width, height, quality);
   const bytes = Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');

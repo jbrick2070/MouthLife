@@ -11,6 +11,8 @@ import {
   domeShellFade,
   DOME_FADE_M,
   NEAR_FADE_BASIC,
+  NEAR_FADE_CLEAR,
+  NEAR_FADE_CLEAR_PATCH,
   NEAR_FADE_LIT,
   NEAR_FADE_PATCH,
   NEAR_FADE_WHOLE,
@@ -19,6 +21,7 @@ import {
   nearFade,
 } from '../src/quest/stage/closeUp';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
+import { biofilmStrandGeometry, STRAND } from '../src/quest/stage/biofilmStrand';
 import { occurrences } from '../src/quest/stage/streetShader';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
@@ -76,6 +79,13 @@ describe('the close-up pass on an entity batch', () => {
         expect(m.fragmentShader.replace(NEAR_FADE_WHOLE_PATCH[0].before, '').replace(NEAR_FADE_WHOLE_PATCH[0].after, ''), k).toBe(before.get(k));
         expect(occurrences(beforeVert.get(k)!, NEAR_FADE_WHOLE_VERT_PATCH[0].anchor), k).toBe(1);
         expect(m.vertexShader.replace(NEAR_FADE_WHOLE_VERT_PATCH[0].before, '').replace(NEAR_FADE_WHOLE_VERT_PATCH[0].after, ''), k).toBe(beforeVert.get(k));
+      } else if (NEAR_FADE_CLEAR.includes(k)) {
+        // See-through already, so it thins out: no pixel of it is dropped.
+        expect(m.transparent, k).toBe(true);
+        expect(occurrences(m.fragmentShader, 'gl_FragColor.a *= questNearFade(vWorldPos)'), k).toBe(1);
+        expect(m.fragmentShader, k).not.toContain('discard');
+        expect(m.fragmentShader.replace(NEAR_FADE_CLEAR_PATCH[0].before, '').replace(NEAR_FADE_CLEAR_PATCH[1].after, ''), k).toBe(before.get(k));
+        expect(m.vertexShader, k).toBe(beforeVert.get(k));
       } else {
         expect(occurrences(m.fragmentShader, 'questNearFade(vWorldPos) <= questDither()'), k).toBe(1);
         expect(m.fragmentShader.replace(NEAR_FADE_PATCH[0].before, '').replace(NEAR_FADE_PATCH[0].after, ''), k).toBe(before.get(k));
@@ -104,9 +114,10 @@ describe('the close-up pass on an entity batch', () => {
   it('swaps in the cab sparks and tufts, and puts back the batch’s very own geometry and material at the table', () => {
     const fx = new EntityBatchRenderer();
     const i = fx as unknown as Internals;
-    const table = { pg: i.particleInst.geometry, pm: i.particleInst.material, tg: i.bristleTuftInst.geometry };
+    const table = { pg: i.particleInst.geometry, pm: i.particleInst.material, tg: i.bristleTuftInst.geometry, bg: i.bridgeInst.geometry };
     const pass = new CabCloseUp(fx);
     pass.setCab(true);
+    expect(i.bridgeInst.geometry).not.toBe(table.bg);
     expect(i.particleInst.geometry).not.toBe(table.pg);
     expect(i.particleInst.material).not.toBe(table.pm);
     expect(i.bristleTuftInst.geometry).not.toBe(table.tg);
@@ -121,6 +132,49 @@ describe('the close-up pass on an entity batch', () => {
     expect(i.particleInst.geometry).toBe(table.pg);
     expect(i.particleInst.material).toBe(table.pm);
     expect(i.bristleTuftInst.geometry).toBe(table.tg);
+    expect(i.bridgeInst.geometry).toBe(table.bg);
+  });
+
+  it('a biofilm bridge in the cab is a sagging strand from tooth to tooth, thick where it clings and thin between', () => {
+    const fx = new EntityBatchRenderer();
+    const cord = (fx as unknown as Internals).bridgeInst.geometry;
+    const g = biofilmStrandGeometry();
+    cord.computeBoundingBox();
+    g.computeBoundingBox();
+    // The batch stretches either to the bridge's length: the strand reaches a little past both ends, into the teeth.
+    const past = [cord.boundingBox!.min.x - g.boundingBox!.min.x, g.boundingBox!.max.x - cord.boundingBox!.max.x];
+    for (const v of past) {
+      expect(v).toBeGreaterThan(0.05);
+      expect(v).toBeLessThan(0.15);
+    }
+    // It hangs 0.35 over the street: even at its largest throb it never reaches the ground.
+    expect(g.boundingBox!.min.y * 1.15).toBeGreaterThan(-0.3);
+    const [p, n] = [g.getAttribute('position'), g.getAttribute('normal')];
+    // The strand's own points (the finer thread beside it comes after them), by how far along they are.
+    const strand = Array.from({ length: (STRAND.rings + 1) * STRAND.sides }, (_, k) => k);
+    const from = (a: number, b: number) => strand.filter((k) => Math.abs(p.getX(k)) >= a && Math.abs(p.getX(k)) < b);
+    const [middle, clings] = [from(0, 0.08), from(0.55, STRAND.half + 0.001)];
+    for (const ks of [middle, clings]) expect(ks.length).toBeGreaterThanOrEqual(STRAND.sides);
+    const tall = (ks: number[]) => Math.max(...ks.map((k) => p.getY(k))) - Math.min(...ks.map((k) => p.getY(k)));
+    expect(tall(clings)).toBeGreaterThan(tall(middle) * 1.5);
+    // It is closed all round, ends too, so where a gap is wider still no cut end shows: every edge has a face on both sides.
+    const spot = (k: number) => [p.getX(k), p.getY(k), p.getZ(k)].map((v) => v.toFixed(4)).join();
+    const edges = new Set<string>();
+    const strandFaces = STRAND.rings * STRAND.sides * 2 + STRAND.sides * 2;
+    for (let i = 0; i < strandFaces * 3; i++) edges.add(`${spot(g.index!.getX(i))} ${spot(g.index!.getX(i - (i % 3) + ((i + 1) % 3)))}`);
+    for (const e of edges) expect(edges.has(e.split(' ').reverse().join(' '))).toBe(true);
+    // It hangs: its middle lies wholly under the line between its two ends' middles.
+    expect(Math.max(...middle.map((k) => p.getY(k)))).toBeLessThan(-0.08);
+    for (let k = 0; k < n.count; k++) expect(Math.hypot(n.getX(k), n.getY(k), n.getZ(k))).toBeCloseTo(1, 4);
+    // Every face looks out of its strand.
+    const at = (k: number) => new THREE.Vector3().fromBufferAttribute(p, k);
+    for (let i = 0; i < g.index!.count; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => g.index!.getX(i + k));
+      const face = at(b).sub(at(a)).cross(at(c).sub(at(a)));
+      expect(face.dot(new THREE.Vector3().fromBufferAttribute(n, a))).toBeGreaterThan(0);
+    }
+    expect(g.index!.count / 3).toBeLessThanOrEqual(260);
+    g.dispose();
   });
 
   it('leaves HYDRA-1’s own contact shadow off the enamel in the cab only', () => {
@@ -152,7 +206,7 @@ describe('the close-up pass on an entity batch', () => {
     expect(table.map((s) => s.w)).toEqual([0.4, 0.4, 0.4, 0]);
     const frame: CloseUpFrame = {
       cab: true,
-      eye: { x: 0, z: 0 },
+      eye: { x: 0, y: 1, z: 0 },
       metresPerUnit: 1,
       reducedMotion: false,
       nowSec: 0,

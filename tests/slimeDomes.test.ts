@@ -35,6 +35,8 @@ describe("Station Aurora's slime domes on the flat stage", () => {
     // The same uniform objects, so a new grid or a cracked cell reaches the shell.
     expect(domes.material.uniforms.uSurfaceTex).toBe(enamel.uSurfaceTex);
     expect(domes.material.uniforms.uMotionTime).toBe(enamel.uMotionTime);
+    // A cell with its armour gone is a hole: the grid's own armour channel decides.
+    expect(domes.material.fragmentShader).toMatch(/float armour = texture2D\(uSurfaceTex, .*\)\.b;\n\s*if \(armour < 0\.5\) discard;/);
   });
 
   it('gives way to the floor pattern on the low level, and calms that pattern when it stands', () => {

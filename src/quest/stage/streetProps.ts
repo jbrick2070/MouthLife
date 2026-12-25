@@ -26,6 +26,7 @@ import * as THREE from 'three';
 import { CELL_SIZE, CLEAN_THRESHOLD } from '../../config/gameConfig';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { WorldCartridge } from '../../engine/types';
+import { GATE_MAP, GATE_U, plainMap, propMap } from './gateLook';
 import type { PropAssets } from './propAssets';
 import { GATE_STAR, type CityProps, type PlacedProp } from './propPlacement';
 import { pylonGeometry, shadowDiscGeometry, shapeFor, starPropGeometry } from './propShapes';
@@ -42,7 +43,7 @@ export const CRUMB_RADIUS_M = 18;
 export const CRUMB_SHOW_DENSITY = 0.4;
 
 /** Bulb colours (sRGB hex): unlit dim slate blue, lit warm golden cream. */
-export const BULB_COLORS = { unlit: 0x3b526b, lit: 0xffe89e } as const;
+export const BULB_COLORS = { unlit: 0x8a9aa0, lit: 0xffe89e } as const;
 /** A sealed district's lamps light one after another along the kerb, this far apart (seconds). */
 export const SEAL_LAMP_STEP_SEC = 0.15;
 /** Glint colours (sRGB hex): mint for mound pops, sugar gold for crumb pops, fluoride gold for the seal. */
@@ -98,10 +99,12 @@ const PROP_VERT = /* glsl */ `
 // OralLighting's attenuateOralLight) and the street entities' near-fade dither. A textured shape's
 // colour is its picture (linear: the map is sRGB) times its vertex colour (white with the foot darkening);
 // the picture is sampled on every fragment and kept or not by aUv's sign, so its mip level never comes
-// from a branch. Bulbs (PROP_GLOW) glow in their instance colour instead.
+// from a branch; a gate's u starts at 2 (gateLook.ts) and picks the gates' own picture the same way. Lit bulbs
+// (PROP_GLOW) glow in their instance colour instead.
 const PROP_FRAG = /* glsl */ `
   uniform sampler2D uMatcap;
   uniform sampler2D uMap;
+  uniform sampler2D uGate;
   uniform vec3 uTint;
   uniform float uTintMix;
   uniform vec2 uDepthCue;
@@ -129,8 +132,11 @@ const PROP_FRAG = /* glsl */ `
     vec4 mc = texture2D(uMatcap, uv);
     #ifdef PROP_GLOW
       vec3 c = vColor * (0.82 + 0.18 * max(dot(n, viewDir), 0.0)) + vColor * mc.a * 0.35;
+      // A bulb not yet lit is frosted glass in the street's own light (its colour's red tells the two apart).
+      if (vColor.r < 0.6) c = vColor * mc.rgb + vec3(mc.a) * 0.35;
     #else
-      vec3 picture = texture2D(uMap, max(vUv, vec2(0.0))).rgb;
+      float gate = step(1.5, vUv.x);
+      vec3 picture = mix(texture2D(uMap, max(vUv, vec2(0.0))).rgb, texture2D(uGate, vec2(vUv.x - 2.0 * gate, vUv.y)).rgb, gate);
       vec3 base = vColor * mix(vec3(1.0), picture, step(0.0, vUv.x));
       vec3 c = base * mix(vec3(1.0), uTint, uTintMix) * mc.rgb + vec3(mc.a) * 0.35;
     #endif
@@ -228,6 +234,20 @@ const STAR_FRAG = /* glsl */ `
   }
 `;
 
+/** The shared star's look: for the street's own stars, and for those that fly to the dash (sealFlight.ts). */
+export function propStarMaterial(depthCue: THREE.IUniform<THREE.Vector2>): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    name: 'quest-prop-star',
+    uniforms: { uTime: { value: 0 }, uGrow: { value: GLINT.grow }, uStill: { value: 0 }, uDepthCue: depthCue },
+    vertexShader: STAR_VERT,
+    fragmentShader: STAR_FRAG,
+    transparent: true,
+    depthTest: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+}
+
 /** One placed object in the static batch. */
 export interface BatchObject {
   id: string;
@@ -298,27 +318,8 @@ const tmpV = new THREE.Vector3();
  * The batch's map when the city's landmark has no picture: one white texel (shared, never disposed;
  * every prewarm uploads it, so it is resident from the first city whether or not that city uses it).
  */
-export const WHITE_MAP = (() => {
-  const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
-  t.name = 'quest-prop-map-white';
-  t.needsUpdate = true;
-  return t;
-})();
+export const WHITE_MAP = plainMap('quest-prop-map-white', 255, 255, 255);
 
-/** A textured landmark's map: sRGB, unflipped (glTF UVs), mipmapped, clamped. */
-function landmarkMap(image: ImageBitmap, name: string): THREE.Texture {
-  const t = new THREE.Texture(image);
-  t.name = `quest-prop-map-${name}`;
-  t.flipY = false;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
-  t.magFilter = THREE.LinearFilter;
-  t.minFilter = THREE.LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.anisotropy = PROP_MAP_ANISOTROPY;
-  t.needsUpdate = true;
-  return t;
-}
 const tmpN = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 const tmpC = new THREE.Color();
@@ -401,10 +402,11 @@ export class StreetProps {
     const lmAsset = placed.landmark?.asset;
     this.picture = lmAsset ? picture : null;
     if (!this.picture) picture?.close();
-    this.map = lmAsset && this.picture ? landmarkMap(this.picture, lmAsset) : null;
+    this.map = lmAsset && this.picture ? propMap(this.picture, lmAsset, PROP_MAP_ANISOTROPY) : null;
     const map = { value: this.map ?? WHITE_MAP };
     const uniforms = () => ({
       uMap: map,
+      uGate: GATE_MAP,
       uMatcap: { value: shared.matcap },
       uTint: { value: shared.tint.clone() },
       uTintMix: { value: PROP_TINT_MIX },
@@ -561,16 +563,7 @@ export class StreetProps {
     this.group.add(this.shadows);
 
     // ---- The stars ----
-    this.starMaterial = new THREE.ShaderMaterial({
-      name: 'quest-prop-star',
-      uniforms: { uTime: { value: 0 }, uGrow: { value: GLINT.grow }, uStill: { value: 0 }, uDepthCue: shared.depthCue },
-      vertexShader: STAR_VERT,
-      fragmentShader: STAR_FRAG,
-      transparent: true,
-      depthTest: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
+    this.starMaterial = propStarMaterial(shared.depthCue);
     const starGeo = starPropGeometry();
     starGeo.setAttribute('aStar', new THREE.InstancedBufferAttribute(new Float32Array(STAR_CAP * 3), 3).setUsage(THREE.DynamicDrawUsage));
     this.stars = new THREE.InstancedMesh(starGeo, this.starMaterial, STAR_CAP);
@@ -592,12 +585,14 @@ export class StreetProps {
     return sampleTerrainHeight(this.cartridge, x, z);
   }
 
-  /** The gate's geometry with its banner tinted the district colour (the mask), at the gate's scale. */
+  /** The gate's geometry with its banner tinted the district colour (the mask) and its u moved to its own picture, at the gate's scale. */
   private gateGeometry(assets: PropAssets): THREE.BufferGeometry {
     const g = shapeFor('gate', assets, this.placed.gates[0].scale);
     const col = g.getAttribute('aColor') as THREE.BufferAttribute;
     const mask = g.getAttribute('aMask') as THREE.BufferAttribute | undefined;
     const tint = new THREE.Color(BANNER_TINT.color);
+    const uv = g.getAttribute('aUv') as THREE.BufferAttribute;
+    if (assets.district_gate.uvs) for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) + GATE_U);
     if (mask) {
       for (let i = 0; i < col.count; i++) {
         const m = mask.getX(i) * BANNER_TINT.mix;

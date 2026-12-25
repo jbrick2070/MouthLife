@@ -604,21 +604,28 @@ export class OrbitalEarthBackdrop {
     this.earthMesh.material = !low && this.paintedEarth ? this.paintedEarth : this.earthMaterial;
   }
 
-  /** Puts the real coastlines on the globe. Without the file it keeps its painted ones. */
-  async loadMap(): Promise<void> {
-    void this.introCrystal.loadStar();
-    void loadIntroSamples().then((samples) => {
-      if (!samples) return;
+  /**
+   * Puts the real coastlines on the globe. Without the file it keeps its painted ones. The painted globe, the star
+   * and the five samples are shown once `ready` says so (the scene compiles their shaders in the background first).
+   */
+  async loadMap(ready: (object: THREE.Object3D) => Promise<boolean> = () => Promise.resolve(true)): Promise<void> {
+    void this.introCrystal.loadStar(ready);
+    void loadIntroSamples().then(async (samples) => {
+      if (!samples || !(await ready(new THREE.Group().add(...samples)))) return;
       this.samples = samples;
       samples.forEach((sample, i) => sample.position.copy(this.mohsCenters[i]));
       // The pedestal ring stays; the merged shapes go.
       for (const child of [...this.mohsLineupGroup.children]) {
-        if (child !== this.mohsRing) this.mohsLineupGroup.remove(child);
+        if (child === this.mohsRing) continue;
+        this.mohsLineupGroup.remove(child);
+        (child as THREE.Mesh).geometry.dispose();
       }
+      this.mohsMaterial.dispose();
       this.mohsLineupGroup.add(...samples);
       this.setMohsSelected(this.selectedMohsIdx);
     });
-    void loadHomeEarthMaterial().then((painted) => {
+    void loadHomeEarthMaterial().then(async (painted) => {
+      if (!painted || !(await ready(new THREE.Mesh(this.earthMesh.geometry, painted)))) return;
       this.paintedEarth = painted;
       this.setLowQuality(this.lowQuality);
     });

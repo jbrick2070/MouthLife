@@ -15,8 +15,11 @@ export const GLOVE_FADE_SEC = 0.2;
 export interface PlaceHands {
   /** Add it to the place's scene itself: a hand's pose is in the world's metres there. */
   readonly group: THREE.Group;
-  /** Once a frame. A null hand fades out where it was last seen. `hidden`: passthrough, where the player sees their own. */
-  step(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null, hidden: boolean): void;
+  /**
+   * Once a frame. A null hand fades out where it was last seen. `hidden`: passthrough, where the player sees their
+   * own. `light`: how much of the place's light falls on them (0 to 1).
+   */
+  step(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null, hidden: boolean, light?: number): void;
   dispose(): void;
 }
 
@@ -44,13 +47,14 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
     return { mesh, seen: false };
   };
 
-  const stepOne = (g: Glove, hand: PrologueHandPose | null, dt: number): void => {
+  const stepOne = (g: Glove, hand: PrologueHandPose | null, dt: number, light: number): void => {
     const axes = hand?.axes ?? null;
     if (hand && axes) {
       poseGlove(g.mesh, hand.pos, axes.forward, axes.up);
       g.seen = true;
     }
     const m = g.mesh.material;
+    m.color.setScalar(0.15 + 0.85 * light);
     const way = (Math.max(0, dt) / GLOVE_FADE_SEC) * (hand && axes ? 1 : -1);
     m.opacity = Math.max(0, Math.min(1, m.opacity + way));
     g.mesh.visible = g.seen && m.opacity > 0.01;
@@ -58,7 +62,7 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
 
   return {
     group,
-    step(dt, left, right, hidden) {
+    step(dt, left, right, hidden, light = 1) {
       if (!gloves) {
         // The model comes with the cab's: until it is there (or has failed), there is no glove to show.
         const set = models();
@@ -66,8 +70,8 @@ export function createPlaceHands(paint: CabPaint, models: () => VrCabModelSet | 
         gloves = [make('quest-place-glove-left', set, 1), make('quest-place-glove-right', set, -1)];
       }
       group.visible = !hidden;
-      stepOne(gloves[0], left, dt);
-      stepOne(gloves[1], right, dt);
+      stepOne(gloves[0], left, dt, light);
+      stepOne(gloves[1], right, dt, light);
     },
     dispose() {
       group.removeFromParent();

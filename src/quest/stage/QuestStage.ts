@@ -39,8 +39,9 @@ import type { SharedRideKit } from '../finale/rideKit';
 import { buildCabCity, type CabCity } from './cabCity';
 import { CAB_SKYLINE_PLACE, CabSkyline } from './cabSkyline';
 import { buildHorizonHaze, type HorizonHaze } from './horizonHaze';
-import { skyTimeFor } from './skyLook';
+import { CITY_SKY_LIGHT, skyTimeFor } from './skyLook';
 import { QuestEntityModels, type EntityModelFrame, type VrEntityModelSet } from './germLook';
+import { QuestSprings, vrSpringNow } from './springLook';
 import { buildSkyGlow, type SkyGlow } from './skyGlow';
 import { beaconAnchors, BEAMS, buildSearchlights, type BeaconAnchor, type Searchlights } from './skyLife';
 import { CabCloseUp, type CloseUpFrame } from './closeUp';
@@ -110,6 +111,8 @@ export interface MountedCity {
   mouth: { arch: MouthArch; walls: THREE.BufferGeometry | null } | null;
   /** G4: Meshy 3D germs, sugar, and colonies sharing one WebGL program. */
   entityModels: QuestEntityModels | null;
+  /** The saliva springs as fountains (springLook.ts); null keeps the batch's rings. */
+  springs: QuestSprings | null;
   /**
    * G3.2: the street props (streetProps.ts), cab only; null until the prop files are decoded (the first
    * city can mount before they are: QuestStage.attachProps() adds them to it then).
@@ -123,6 +126,8 @@ export interface StageFrame {
   frameDt: number;
   /** The eye in cartridge units (the camera's world position). */
   eye: Vec3;
+  /** Where the head looks (cartridge axes). */
+  look?: Vec3;
   /** Metres per cartridge unit for the view (the table's RigFit.metresPerUnit, or the cab's). */
   metresPerUnit: number;
   /** The view being drawn: the cab uses cockpitLook's depth cue, the table tableLook's. */
@@ -227,7 +232,7 @@ export class QuestStage {
   private readonly ground = (x: number, z: number): number => (this.mounted ? sampleTerrainHeight(this.mounted.cartridge, x, z) : 0);
   private readonly entityFrame: Parameters<EntityBatchRenderer['update']>[0] = { dt: 0, nowSec: 0, mode: 'ARCADE', session: null as unknown as WorldSession, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false };
   private readonly enamelFrame: Parameters<EnamelBiophysicsMaterial['updateFrameUniforms']>[0] = { nowSec: 0, discloseOriginX: 0, discloseOriginZ: 0, discloseRadius: 0, discloseStrength: 0, rinseOriginX: 0, rinseOriginZ: 0, rinseRadius: 0, rinseStrength: 0, bufferedRinse: false };
-  private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
+  private readonly closeUpFrame: CloseUpFrame = { cab: false, metresPerUnit: 1, eye: { x: 0, y: 0, z: 0 }, session: null as unknown as WorldSession, cartridge: null as unknown as WorldCartridge, terrainY: this.ground, nowSec: 0, reducedMotion: false };
   private readonly moundFrame: MoundFrame = { grid: null as unknown as MoundGrid, eye: { x: 0, z: 0 }, metresPerUnit: 1, terrainY: this.ground, inCab: false };
   private readonly sealStartSec: number[] = [];
   private readonly sealAges: number[] = [-1, -1, -1, -1];
@@ -504,6 +509,11 @@ export class QuestStage {
     const em = new QuestEntityModels(set, sunHex, sugarHex);
     this.entities.arcadeEntitiesGroup.add(em.group);
     city.entityModels = em;
+    const spring = vrSpringNow();
+    if (spring) {
+      city.springs = new QuestSprings(spring, city.cartridge, sunHex);
+      this.entities.arcadeEntitiesGroup.add(city.springs.group);
+    }
     return em;
   }
 
@@ -563,7 +573,7 @@ export class QuestStage {
       newGlow.mesh.userData[NO_SUN_SHADOW] = true;
       newGlow.mesh.frustumCulled = false;
 
-      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId));
+      newHaze = buildHorizonHaze(cabCity, city.cartridge.palette.skyHorizonHex, skyTimeFor(city.cartridge.hostId), CITY_SKY_LIGHT[city.cartridge.hostId]);
       newHaze.mesh.userData[NO_SUN_SHADOW] = true;
       newHaze.mesh.renderOrder = -0.5;
       newHaze.mesh.frustumCulled = false;
@@ -688,7 +698,7 @@ export class QuestStage {
     skyGlow.mesh.userData[NO_SUN_SHADOW] = true;
     if (museumMode) skyGlow.mesh.visible = false;
     stage.group.add(skyGlow.mesh);
-    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex, skyTimeFor(cartridge.hostId));
+    const haze = buildHorizonHaze(cabSkyline, cartridge.palette.skyHorizonHex, skyTimeFor(cartridge.hostId), CITY_SKY_LIGHT[cartridge.hostId]);
     owned.push(haze);
     haze.mesh.userData[NO_SUN_SHADOW] = true;
     // The far haze before the beams and the cab's halos (all blended, none writing depth).
@@ -731,6 +741,7 @@ export class QuestStage {
       inCab: () => this.cabView,
       heading: () => this.lastSeatHeading,
       surgeWave: () => this.surgeWave.ready,
+      germBody: (pos) => this.mounted?.entityModels?.popGerm(pos.x, pos.z) ?? false,
     });
     owned.push({ dispose: unwire });
     // In the cab the Surge is the wave (surgeWave.ts), poured at the heading of that moment. Without its
@@ -770,17 +781,21 @@ export class QuestStage {
       ridges,
       mouth: null,
       entityModels: null,
+      springs: null,
       cabCity: null,
       cabCitySettled: museumMode,
       dispose: () => {
         if (city.entityModels) {
           city.entityModels.dispose();
           city.entityModels = null;
-          const fx = this.entities as unknown as { mutansInst: THREE.InstancedMesh; sucroseInst: THREE.InstancedMesh; siteInst: THREE.InstancedMesh };
+          const fx = this.entities as unknown as { mutansInst: THREE.InstancedMesh; mutansAuraInst: THREE.InstancedMesh; sucroseInst: THREE.InstancedMesh; siteInst: THREE.InstancedMesh };
           fx.mutansInst.visible = true;
+          fx.mutansAuraInst.visible = true;
           fx.sucroseInst.visible = true;
           fx.siteInst.visible = true;
         }
+        city.springs?.dispose(this.entities);
+        city.springs = null;
         city.mouth?.arch.dispose();
         city.mouth?.walls?.dispose();
         city.mouth = null;
@@ -962,6 +977,7 @@ export class QuestStage {
     xf.session = session;
     xf.scrubbingActive = scrubbing;
     xf.reducedMotion = frame.reducedMotion;
+    city.entityModels?.pops.step(frameDt, frame.reducedMotion, this.entities, this.ground);
     this.entities.update(xf);
     const ground = this.ground;
     if (city.entityModels) {
@@ -977,6 +993,7 @@ export class QuestStage {
       em.terrainY = ground;
       em.entities = this.entities;
       city.entityModels.update(em);
+      city.springs?.update(em);
     }
     // The cab's close-up looks, over the batch's own update (rings, domes, the near fade's scale).
     const cf = this.closeUpFrame;
@@ -1049,6 +1066,7 @@ export class QuestStage {
     const mf = this.moundFrame;
     mf.grid = session.grid;
     mf.eye = frame.eye;
+    mf.look = frame.look;
     mf.metresPerUnit = frame.metresPerUnit;
     mf.inCab = cab;
     mf.bite = frame.bite ?? 0;
@@ -1065,6 +1083,7 @@ export class QuestStage {
     city.gum.uQuestGum.value = cab && this.gumDetail ? 1 : 0;
     setGumScale(city.gum, frame.metresPerUnit);
     city.mouth?.arch.setScale(frame.metresPerUnit);
+    if (cab) city.mouth?.arch.update(frame.eye, nowSec);
     let cue: { start: number; density: number };
     if (city.museumMode) {
       if (cab) {

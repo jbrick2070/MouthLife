@@ -24,7 +24,7 @@ Converter: `scripts/quest/convertProps.mjs`. `CONVERTER_VERSION` 1 for `sugar_cu
 |---|---|---|---|
 | `kerb_lamp.mlp` | `kerb_lamp.glb` | `0c4c1cdf0c511aadb6e47236b754603e2a4c0c5bf0a446e69d20673402936305` | Meshy tasks `01a26806-3661-706a-aa3f-e7605f87b343` + remesh `01a2682c-fe0a-71bd-b814-4b24ee397eb6` from `concept_lamp_s31` (batch 2; the lamp body below y = 1.222 m; see below) |
 | `kerb_lamp_bulb.mlp` | `kerb_lamp_bulb.glb` | `bd3f6f7c0afda5737585b7d51a196f49b54dc428d69b908479e67b0973a8a065` | Meshy tasks `01a26806-3661-706a-aa3f-e7605f87b343` + remesh `01a2682c-fe0a-71bd-b814-4b24ee397eb6` from `concept_lamp_s31` (batch 2; the bulb above y = 1.222 m; see below) |
-| `district_gate.mlp` | `district_gate.glb` | `a3f6bbf915b7f01aa004a99e0af57742b0ca547147617c3e96fc8f9711e0da9e` | Meshy task `01a26806-3c06-7212-b611-a52479a608b7` from `concept_gate_s31` (batch 2; see below) |
+| `district_gate.mlp` | `district_gate.glb` | `a3f6bbf915b7f01aa004a99e0af57742b0ca547147617c3e96fc8f9711e0da9e` | Meshy task `01a26806-3c06-7212-b611-a52479a608b7` from `concept_gate_s31` (batch 2; see below). Replaced on 2026-12-25: today's gate is in [`../vr-assets.md`](../vr-assets.md) |
 | `sugar_cubes.mlp` | `sugar_cubes.glb` | `8b2bfa1d68996f43576560942742e2ec1ef2431c356c6ff9dd2461f1aaf4a634` | `concept_sugar_s33 (batch 2)` |
 | `wrapped_sweet.mlp` | `wrapped_sweet.glb` | `9a4a99ef73bcbd21457cbbe1329282b501f6ab3c8e69854e4571598a603224bf` | `concept_sweet_s33 (batch 2)` |
 | `toronto_watertower.mlp`, `toronto_watertower.webp` | `toronto_watertower.glb` (textured) | `0ea45de4f0c238085a1ac551a70235ab935a46f58941e0b9f494dca44f15ef4a` | Meshy task `01a268cd-9f33-7523-8750-564e03b86c3d` (see below) |

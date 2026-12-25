@@ -7,7 +7,9 @@
 // Two kinds of source: vertex-colour props (COLOR_0, NORMAL, POSITION) and textured props (NORMAL,
 // POSITION, TEXCOORD_0 and one base-colour texture; PROPS marks them). A textured prop's colours are
 // written white (the app's foot darkening still multiplies them) and its picture is written beside it as
-// <name>.webp with the `cwebp` tool (Homebrew's webp), the only outside program the converter runs.
+// <name>.webp with the `cwebp` tool (Homebrew's webp), the only outside program the converter runs. A
+// textured prop with a mask (the gate) brings COLOR_0 as well: red marks the cloth, and nothing else is
+// read from it, so its colours are written white like the others'.
 //
 // It reads each GLB's real accessors (component type, normalization, byte offset and stride: COLOR_0 in
 // these files is normalized uint16 VEC4), quantizes them, welds only exact duplicates (corners split by a
@@ -48,7 +50,7 @@ export const WEBP_QUALITY = 88;
 export const PROPS = {
   kerb_lamp: { cap: MAX_TRIANGLES },
   kerb_lamp_bulb: { cap: MAX_TRIANGLES },
-  district_gate: { mask: 'banner', cap: MAX_TRIANGLES },
+  district_gate: { texture: true, mask: 'banner', cap: MAX_TRIANGLES },
   sugar_cubes: { cap: MAX_TRIANGLES },
   wrapped_sweet: { cap: MAX_TRIANGLES },
   toronto_watertower: { texture: true, cap: LANDMARK_MAX_TRIANGLES },
@@ -119,16 +121,9 @@ export function readAccessor(glb, index, name = 'glb') {
 const toSrgb = (l) => (l <= 0.0031308 ? 12.92 * l : 1.055 * Math.pow(l, 1 / 2.4) - 0.055);
 const toLinear = (s) => (s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4));
 
-/** The gate's banner: the light grey cloth above the pillars' green collars, not the keystone disc. */
-function bannerMask(pos, col, i) {
-  const x = pos[i * 3];
-  const y = pos[i * 3 + 1];
-  const r = col[i * 4];
-  const g = col[i * 4 + 1];
-  const b = col[i * 4 + 2];
-  const grey = Math.min(r, g, b) > 0.4 && Math.max(r, g, b) - Math.min(r, g, b) < 0.3;
-  const onKeystone = Math.hypot(x, y - 3.3) < 0.4;
-  return grey && y > 1.95 && !onKeystone ? 255 : 0;
+/** The gate's banner: the vertices its source marks red (monuments.py's ribbon); the rest are black. */
+function bannerMask(marks, width, i) {
+  return marks[i * width] > 0.5 && marks[i * width + 1] < 0.5 ? 255 : 0;
 }
 
 /** Reads a GLB and returns its compact file (a Buffer) and a summary; throws on any mismatch. */
@@ -144,7 +139,8 @@ export function convert(buf, name, opts = {}) {
   if (materialCount > 1) fail(name, `${materialCount} materials, expected 1`);
   const textured = PROPS[name]?.texture === true || opts.texture === true;
   const attrs = Object.keys(prim.attributes).sort().join(',');
-  const wantAttrs = textured ? 'NORMAL,POSITION,TEXCOORD_0' : 'COLOR_0,NORMAL,POSITION';
+  const hasMask = PROPS[name]?.mask === 'banner' || opts.mask === 'banner';
+  const wantAttrs = !textured ? 'COLOR_0,NORMAL,POSITION' : hasMask ? 'COLOR_0,NORMAL,POSITION,TEXCOORD_0' : 'NORMAL,POSITION,TEXCOORD_0';
   if (attrs !== wantAttrs) fail(name, `attributes ${attrs}, expected ${wantAttrs}`);
   if (textured && json.materials?.[0]?.pbrMetallicRoughness?.baseColorTexture?.index === undefined) fail(name, 'no base colour texture');
   for (const node of json.nodes ?? []) {
@@ -156,6 +152,8 @@ export function convert(buf, name, opts = {}) {
   // A textured prop's colours are white (its picture carries the colour).
   const C = textured ? { values: new Float64Array(n * 3).fill(1), count: n, width: 3 } : readAccessor(glb, prim.attributes.COLOR_0, name);
   const T = textured ? readAccessor(glb, prim.attributes.TEXCOORD_0, name) : null;
+  const marks = hasMask ? readAccessor(glb, prim.attributes.COLOR_0, name) : null;
+  if (marks && (marks.count !== n || marks.width < 3)) fail(name, 'the cloth marks do not match the vertices');
   if (prim.indices === undefined) fail(name, 'no index buffer');
   const I = readAccessor(glb, prim.indices, name);
   if (P.width !== 3 || N.width !== 3 || N.count !== n || C.count !== n || (T && (T.width !== 2 || T.count !== n))) fail(name, 'attribute widths or counts disagree');
@@ -184,7 +182,6 @@ export function convert(buf, name, opts = {}) {
   }
   const minF = Float32Array.from(min);
   const maxF = Float32Array.from(max);
-  const hasMask = PROPS[name]?.mask === 'banner' || opts.mask === 'banner';
   const col4 = C.width === 4 ? C.values : Float64Array.from({ length: n * 4 }, (_, j) => (j % 4 === 3 ? 1 : C.values[(j >> 2) * 3 + (j % 4)]));
   // Quantize every source vertex, then weld exact duplicates (same quantized position, normal, colour and
   // mask: lossless; corners split by a colour or normal edge stay split).
@@ -212,7 +209,7 @@ export function convert(buf, name, opts = {}) {
       if (!(l >= -1e-6 && l <= 1 + 1e-6)) fail(name, `colour ${i} channel ${k} = ${l} out of 0..1`);
       qCol[i * 3 + k] = Math.round(toSrgb(Math.max(0, Math.min(1, l))) * 255);
     }
-    if (hasMask) qMask[i] = bannerMask(P.values, col4, i);
+    if (marks) qMask[i] = bannerMask(marks.values, marks.width, i);
   }
   const ids = new Map();
   const weldOf = new Uint32Array(n);

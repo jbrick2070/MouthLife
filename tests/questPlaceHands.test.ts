@@ -73,6 +73,11 @@ describe('the gloves in the places', () => {
     expect(left.visible).toBe(false);
     hands.step(1, here, here, true);
     expect(hands.group.visible).toBe(false);
+    // In the opening's first moments they are as dark as the rest; anywhere else they have their own colours.
+    hands.step(1, here, here, false, 0);
+    expect(left.material.color.r).toBeLessThan(0.25);
+    hands.step(1, here, here, false);
+    expect(left.material.color.r).toBe(1);
     hands.step(0, here, here, false);
     expect(hands.group.visible).toBe(true);
     hands.dispose();

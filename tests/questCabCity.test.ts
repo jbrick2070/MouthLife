@@ -19,11 +19,14 @@ import {
   CAB_CITY,
   CAB_CITY_DIAL_STEPS,
 } from '../src/quest/stage/cabCity';
-import { CAB_CITY_RING, RING_CLEAR, RING_LIGHT_COPY, RING_TURN_SPEED } from '../src/quest/stage/cabCityRing';
+import { CAB_CITY_RING, isBeside, RING_CLEAR, RING_TURN_SPEED, streetCopy } from '../src/quest/stage/cabCityRing';
 import { CAB_SKYLINE_PLACE, CabSkyline } from '../src/quest/stage/cabSkyline';
 import { boardRect } from '../src/quest/stage/mouthModels';
+import type { PropMesh } from '../src/quest/stage/propAssets';
 import { QuestStage } from '../src/quest/stage/QuestStage';
+import { skyMirrorUniforms } from '../src/quest/stage/paintedSky';
 import * as skyGlowModule from '../src/quest/stage/skyGlow';
+import { CITY_SKY_LIGHT } from '../src/quest/stage/skyLook';
 import { BEAMS } from '../src/quest/stage/skyLife';
 import { startHeadingFor } from '../src/quest/stage/startViews';
 import { FUTURE_CITY } from '../src/quest/testCity';
@@ -68,6 +71,11 @@ describe('G1: CAB_CITY kits, dials, and exact vertex placement rules', () => {
       try {
         expect(cabCity.mesh.name).toBe('cab-skyline-city');
         expect((cabCity.mesh.material as THREE.ShaderMaterial).name).toBe('quest-cab-city');
+        // The far towers fade into their own painted sky, on the dial that sky comes up on.
+        const u = (cabCity.mesh.material as THREE.ShaderMaterial).uniforms;
+        expect((u.uPaintedHaze.value as THREE.Color).getHex()).toBe(CITY_SKY_LIGHT[hostId].horizon);
+        expect((u.uPaintedSky.value as THREE.Color).getHex()).toBe(CITY_SKY_LIGHT[hostId].up);
+        expect(u.uQuestMirrorOn).toBe(skyMirrorUniforms.uQuestMirrorOn);
         expect(cabCity.mesh.sortObjects).toBe(false);
         expect(cabCity.mesh.perObjectFrustumCulled).toBe(false);
         expect(cabCity.blocks).toHaveLength(spots.length);
@@ -218,7 +226,7 @@ describe('The town on the other three sides (CAB_CITY_RING)', () => {
         for (const f of city.footFaces) expect(f.z).toBeLessThan(-2.5);
         expect(city.rearZ).toBe(Math.min(...city.blocks.map((b) => b.min.z)));
         // What the ring costs an eye if all of it were in view.
-        const triangles = ring.reduce((n, [m]) => n + kit.models.get(m)![RING_LIGHT_COPY.has(m) ? 'far' : 'near'].indices.length / 3, 0);
+        const triangles = ring.reduce((n, spot) => n + streetCopy(spot[0], kit.models.get(spot[0])!, isBeside(spot, cart.worldDepth)).indices.length / 3, 0);
         expect(triangles).toBeLessThanOrEqual(18_000);
       } finally {
         free();
@@ -251,6 +259,20 @@ describe('The town on the other three sides (CAB_CITY_RING)', () => {
       }
     });
   }
+
+  it.each(CITY_WORLD_IDS)('%s: draws middle copies, so a whole town takes at most 66,000 triangles an eye, and the roofs stay where their lamps stand', (worldId) => {
+    const { cart, kit, city, free } = build(worldId);
+    try {
+      expect(city.triangles).toBeLessThanOrEqual(66_000);
+      const top = (m: PropMesh) => m.indices.reduce((y, v) => Math.max(y, m.positions[v * 3 + 1]), -Infinity);
+      for (const [model, , , size] of CAB_CITY[cart.hostId]) {
+        const copies = kit.models.get(model)!;
+        expect(Math.abs(top(streetCopy(model, copies, false)) - top(copies.near)) * size, `${model}'s roof, in units`).toBeLessThan(0.35);
+      }
+    } finally {
+      free();
+    }
+  });
 
   it("only Station Aurora's floating parts turn, by the clock, and they stand still under Reduce Motion", () => {
     const { city, ring, free } = build('world_5');

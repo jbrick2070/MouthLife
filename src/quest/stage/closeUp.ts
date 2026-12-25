@@ -27,6 +27,7 @@ import type { WorldSession } from '../../engine/sim/WorldSession';
 import type { EpsDomeDef, WorldCartridge } from '../../engine/types';
 import { zoneIndexAt } from '../../ui/hudHelpers';
 import { ColonySectorSampler } from '../colonySectors';
+import { biofilmStrandGeometry } from './biofilmStrand';
 import {
   sampleTuftLoads,
   TUFT_BITE_FLEX,
@@ -101,6 +102,19 @@ export const NEAR_FADE_PATCH = [
     after: /* glsl */ `
     // Quest cab: dissolve as the eye comes close (closeUp.ts).
     if (questNearFade(vWorldPos) <= questDither()) discard;`,
+  },
+] as const;
+
+/** The see-through variant, for a colony's halo: it thins out evenly, where an opaque batch can only drop pixels and shows as dots. */
+export const NEAR_FADE_CLEAR_PATCH = [
+  { name: 'near fade function', anchor: 'void main() {', before: `${NEAR_FADE_GLSL}\n  `, after: '' },
+  {
+    name: 'near fade clear',
+    anchor: 'gl_FragColor = vec4(col, uOpacity);',
+    before: '',
+    after: /* glsl */ `
+    // Quest cab: thin out as the eye comes close (closeUp.ts).
+    gl_FragColor.a *= questNearFade(vWorldPos);`,
   },
 ] as const;
 
@@ -200,6 +214,8 @@ export const NEAR_FADE_BASIC = ['mutansAuraInst', 'acidPoolInst', 'shadowInst'] 
  * a patch of street and keeps the per-fragment fade: only the part by the eye goes.
  */
 export const NEAR_FADE_WHOLE: readonly string[] = ['mutansInst', 'mutansAuraInst', 'shadowInst'];
+/** And the one that is see-through anyway, so it can thin out. */
+export const NEAR_FADE_CLEAR: readonly string[] = ['siteHaloInst'];
 
 const RING_VERT = /* glsl */ `
   attribute vec4 aSectors;
@@ -426,7 +442,7 @@ export interface CloseUpFrame {
   cab: boolean;
   metresPerUnit: number;
   /** The eye, cartridge units. */
-  eye: { x: number; z: number };
+  eye: { x: number; y: number; z: number };
   session: WorldSession;
   cartridge: WorldCartridge;
   terrainY(x: number, z: number): number;
@@ -472,11 +488,12 @@ export class CabCloseUp {
   private readonly gateBeaconOut = { x: 0, y: 0, z: 0, width: 0, height: 0 };
   private readonly ringSiteIds: string[] = [];
   private readonly fx: EntityInternals;
-  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
+  private readonly table: { particleGeo: THREE.BufferGeometry; particleMat: THREE.Material | THREE.Material[]; tuftGeo: THREE.BufferGeometry; bridgeGeo: THREE.BufferGeometry; shardGeo: THREE.BufferGeometry };
   private readonly cabShardGeo: THREE.BufferGeometry;
   /** What the pool's sparks are in the cab. */
   readonly sparks: SparkShapes;
   private readonly cabTuftGeo: THREE.CylinderGeometry;
+  private readonly cabBridgeGeo = biofilmStrandGeometry();
   private readonly tuftLoadAttr: THREE.InstancedBufferAttribute;
   private readonly tuftLoads: [number, number, number] = [0, 0, 0];
   private tuftTintDirty = false;
@@ -521,7 +538,7 @@ export class CabCloseUp {
       if (NEAR_FADE_WHOLE.includes(key)) {
         m.vertexShader = patchShaderSource(m.vertexShader, NEAR_FADE_WHOLE_VERT_PATCH);
         m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_WHOLE_PATCH);
-      } else m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_PATCH);
+      } else m.fragmentShader = patchShaderSource(m.fragmentShader, NEAR_FADE_CLEAR.includes(key) ? NEAR_FADE_CLEAR_PATCH : NEAR_FADE_PATCH);
       m.uniforms.uQuestNear = this.near;
       m.needsUpdate = true;
     }
@@ -530,7 +547,7 @@ export class CabCloseUp {
       hookBasicNearFade(m, this.near, m.blending === THREE.AdditiveBlending, NEAR_FADE_WHOLE.includes(key));
     }
 
-    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, shardGeo: fx.shardInst.geometry };
+    this.table = { particleGeo: fx.particleInst.geometry, particleMat: fx.particleInst.material, tuftGeo: fx.bristleTuftInst.geometry, bridgeGeo: fx.bridgeInst.geometry, shardGeo: fx.shardInst.geometry };
     this.cabShardGeo = fx.shardInst.geometry.clone().scale(CAB_SHARD_SCALE, CAB_SHARD_SCALE, CAB_SHARD_SCALE);
     this.sparks = new SparkShapes(this.near, CAB_PARTICLE_SCALE, CAB_PARTICLE_FADE_M, fx.particles.length);
     // Taller and slimmer than the flat game's tuft, rising above its root as well as hanging below it.
@@ -728,6 +745,7 @@ export class CabCloseUp {
     if (cab) this.sparks.reset(fx.particles);
     fx.shardInst.geometry = cab ? this.cabShardGeo : this.table.shardGeo;
     fx.bristleTuftInst.geometry = cab ? this.cabTuftGeo : this.table.tuftGeo;
+    fx.bridgeInst.geometry = cab ? this.cabBridgeGeo : this.table.bridgeGeo;
     if (!cab) {
       this.rings.visible = false;
       this.columns.visible = false;
@@ -841,7 +859,7 @@ export class CabCloseUp {
     this.eye.z = f.eye.z;
     this.near.value.y = f.metresPerUnit;
     this.time.value = f.reducedMotion ? 0 : f.nowSec;
-    this.sparks.update(this.fx.particles, this.fx.particleInst, f.metresPerUnit, f.reducedMotion);
+    this.sparks.update(this.fx.particles, this.fx.particleInst, f.eye, f.metresPerUnit, f.reducedMotion);
     const unit = 1 / f.metresPerUnit;
 
     // Quest VR cab: calm the close-up bristle oscillation right in front of the player's face
@@ -1164,6 +1182,7 @@ export class CabCloseUp {
     this.sparks.dispose();
     this.cabShardGeo.dispose();
     this.cabTuftGeo.dispose();
+    this.cabBridgeGeo.dispose();
     this.rings.geometry.dispose();
     this.ringMat.dispose();
     this.rings.dispose();

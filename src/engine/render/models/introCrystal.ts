@@ -48,7 +48,7 @@ const BALL_FRAG = /* glsl */ `
     vec3 V = normalize(vToEye);
     vec3 key = normalize(vec3(0.45, 0.75, 0.5));
     vec3 back = normalize(vec3(-0.7, -0.15, -0.3));
-    float facing = max(dot(N, V), 0.0);
+    float facing = clamp(dot(N, V), 0.0, 1.0);
     vec3 col = vTint * (0.16 + 0.74 * max(dot(N, key), 0.0) + 0.22 * max(dot(N, back), 0.0));
     col += vTint * pow(1.0 - facing, 2.4) * 0.6;
     col += vec3(0.5) * pow(max(dot(N, normalize(key + V)), 0.0), 60.0);
@@ -185,8 +185,8 @@ export class IntroCrystal {
     this.update(0, 0, true);
   }
 
-  /** Fetches the painted star; without it the night stays plain. */
-  async loadStar(): Promise<void> {
+  /** Fetches the painted star and shows it once `ready` says it can be drawn; without it the night stays plain. */
+  async loadStar(ready: (object: THREE.Object3D) => Promise<boolean> = () => Promise.resolve(true)): Promise<void> {
     try {
       const map = await fetchModelTexture(dyingStarUrl, 'colour');
       // A plane's v runs up, the picture's rows run down.
@@ -194,7 +194,7 @@ export class IntroCrystal {
       map.offset.set(0, 1);
       this.star.material.map = map;
       this.star.material.needsUpdate = true;
-      this.star.visible = true;
+      this.star.visible = await ready(this.star);
     } catch (error) {
       console.warn('The opening keeps its plain night:', error);
     }

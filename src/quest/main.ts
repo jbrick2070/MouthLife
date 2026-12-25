@@ -47,6 +47,7 @@ import {
   type ReticleInput,
 } from './cockpit/reticle';
 import { FlossStrand } from './cockpit/flossStrand';
+import { SealFlight } from './cockpit/sealFlight';
 import { TightSpaceDetector } from './cockpit/tightSpace';
 import { CabAssists, type AssistStep } from './cockpit/cabAssists';
 import { solidCabWalls } from './cockpit/cabWalls';
@@ -106,7 +107,8 @@ import {
   type DashButtonId,
 } from './cockpit/cabDashButtons';
 import { loadVrCabModels, vrCabModelsNow, vrCabModelsSettled } from './cockpit/vrCabModels';
-import { loadVrEntityModels, vrEntityModelsNow, vrEntityModelsSettled, vrEntityModelsTextures } from './stage/germLook';
+import { vrEntityModelsNow, vrEntityModelsTextures } from './stage/germLook';
+import { loadVrSpring, vrSpringSettled } from './stage/springLook';
 import {
   buildGhostGlove,
   coachEventFor,
@@ -168,7 +170,7 @@ import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWor
 import { HomeInput } from './places/homeInput';
 import { homeEarth, homeEarthSettled, homeEarthTextures, loadHomeEarth } from './places/earthGlobe';
 import { gemMatcap, gemVeils } from './places/gemPaint';
-import { placeSkyStandIns } from './places/placeSky';
+import { placeSkyPicture, placeSkySettled, placeSkyStandIns, readyPlaceSky, releasePlaceSky, type SkyPlace } from './places/placeSky';
 import { flowAudioWarmth, flowBubbleCount, FlowChain } from './flow';
 import { acidRushCartridge, canPlayAcidRush, recordRushBest } from './modes/acidRush';
 import { MOMENT_DURATION_SEC } from './stage/bursts';
@@ -234,6 +236,7 @@ import { BEACON, BEAM_CORNERS, BEAMS, beaconStrength } from './stage/skyLife';
 import { MOUND_CAP } from './stage/mounds';
 import { loadMouthKit, mouthKitNow } from './stage/mouthModels';
 import { loadPlaqueFilm, plaqueFilmSettled, plaqueFilmTexture, publishPlaqueFilm } from './stage/plaqueFilm';
+import { GATE_MAP, loadGatePicture } from './stage/gateLook';
 import { sparkPicture } from './stage/sparkShapes';
 import { surgeStrip } from './stage/surgeWave';
 import { decodePropPicture, loadPropAssets, propAssetsNow } from './stage/propAssets';
@@ -241,7 +244,7 @@ import { GATE_STAR, landmarkCorners } from './stage/propPlacement';
 import { registerTestRoute } from './stage/propRoutes';
 import { startHeadingFor } from './stage/startViews';
 import { setStreetLookForTest, type TestLightPool } from './stage/streetShader';
-import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
+import { batchTriangles, drawnCrumbs, omitBatchObject, omittedBatchId, PROP_MAP_ANISOTROPY, propMatrix, STAR_CAP, WHITE_MAP } from './stage/streetProps';
 import { drawnMotes, MOTE_CAP, setBubblesHiddenForTest } from './stage/ambientMotes';
 import { instancedStandIn, prewarm, type PrewarmResult } from './stage/prewarm';
 import { AwayDeadline, PrewarmAssets } from './stage/prewarmSteps';
@@ -726,6 +729,8 @@ export interface QuestTestHook {
     selectedSample: number;
     crystalHeldBy: 'left' | 'right' | null;
     hasSampleProps: boolean;
+    /** Seconds since the opening's star began to light up. */
+    openingSec: number;
     hasSeenIntro: boolean;
     crystal: Vec3 | null;
     buttons: Record<'next' | 'skip', Vec3 | null>;
@@ -1093,6 +1098,7 @@ const stageFrameScratch: StageFrame = {
   nowSec: 0,
   frameDt: 0,
   eye: { x: 0, y: 0, z: 0 },
+  look: { x: 0, y: 0, z: 0 },
   metresPerUnit: 1,
   view: 'cab',
   reducedMotion: false,
@@ -1604,7 +1610,7 @@ const prewarmAssets = new PrewarmAssets<'mouth' | 'props'>();
 let prewarmFailedCity: MountedCity | null = null;
 /** The city Home's Continue has already warmed up a second time. */
 let prewarmRetriedCity: MountedCity | null = null;
-type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
+type PrewarmStageName = 'mouth' | 'props' | 'landmark' | 'plaqueFilm' | 'paintedSky' | 'placeSky' | 'effectPictures' | 'cabRelief' | 'cabModels' | 'entityModels' | 'homeEarth' | 'rideKit' | 'compile' | 'uploads';
 const testPrewarmTimings = {
   chainGen: 0,
   cityId: '' as string,
@@ -1866,6 +1872,8 @@ shell.controls.setHanded(comfortPrefs.hand === 'left');
 cabFrame.add(shell.group);
 const dash = new DashPanel(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(dash.group);
+const sealFlight = new SealFlight();
+cabFrame.add(sealFlight.mesh);
 const captionQueue = new CaptionQueue();
 const captionStrip = new CaptionStrip(renderer.capabilities.getMaxAnisotropy());
 cabFrame.add(captionStrip.mesh);
@@ -2052,6 +2060,7 @@ const overlay = new OverlayController({
   },
   onStateChange: () => {
     syncPause();
+    syncHomeSky();
     panelClock = PANEL_REFRESH_SEC;
   },
 });
@@ -2209,6 +2218,26 @@ const prologueWorld = new PrologueWorld({
   },
   maxAnisotropy: renderer.capabilities.getMaxAnisotropy(),
 });
+/** Where the first session opens: the prologue once, then Home (a test's `?start=city` opens neither). */
+function firstPlace(): SkyPlace | null {
+  const override = TEST_HOOKS ? startOverrideFromSearch(window.location.search) : null;
+  if (override === 'city') return null;
+  return override === 'home' || saves.getSave().hasSeenCosmicIntro ? 'home' : 'prologue';
+}
+/**
+ * Home's sky is fetched and uploaded behind the cards that lead there (Pause, the report), so Home opens with
+ * it and no visible frame waits for its 25 MB; closing the card lets it go.
+ */
+function syncHomeSky(): void {
+  if (!enteredVrOnce || homeWorld.isActive || prologueWorld.isActive) return;
+  if (overlay.mode === 'none') releasePlaceSky();
+  else if (renderer.xr.isPresenting && (overlay.mode === 'pause' || overlay.mode === 'victory')) {
+    void readyPlaceSky('home').then(() => {
+      const picture = placeSkyPicture();
+      if (picture && !homeWorld.isActive && !state.contextLost) renderer.initTexture(picture);
+    });
+  }
+}
 function openPrologue(): boolean {
   clearPendingWinBreath();
   if (finaleSession.stage !== 'idle') finaleSession.exit();
@@ -2974,13 +3003,10 @@ async function startSession(mode: QuestMode): Promise<void> {
       syncControllerPresence(started);
       if (!enteredVrOnce) {
         enteredVrOnce = true;
-        const override = TEST_HOOKS ? startOverrideFromSearch(window.location.search) : null;
-        if (override !== 'city' && !finaleSession.isActive) {
-          if (override === 'home' || saves.getSave().hasSeenCosmicIntro) {
-            openHome(false);
-          } else {
-            openPrologue();
-          }
+        const place = firstPlace();
+        if (place && !finaleSession.isActive) {
+          if (place === 'home') openHome(false);
+          else openPrologue();
         }
       }
       syncPause();
@@ -3209,6 +3235,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   pointerRays.hide();
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
+  sealFlight.clear();
   crossingNoticeText = null;
   crossingNoticeLeftSec = 0;
   crossingNoticeAccent = 'default';
@@ -3263,15 +3290,20 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
     cabAudio.playMomentCue('dyeScan');
     if (renderer.xr.isPresenting) haptics.pulseDyeScan(reducedMotion);
   });
-  // Zone sealed: gold hood/star flash, celebratory haptics, and a 2.8 s gold dash banner.
-  city.bus.on('district:sealed', ({ districtName }) => {
+  // Zone sealed: celebratory haptics, a 2.8 s gold dash banner, and stars that fly into the zone's segment
+  // of the dash; the gold hood/star flash answers as they land (at once when none fly).
+  city.bus.on('district:sealed', ({ districtIdx, districtName }) => {
     const ev = coachEventFor('district:sealed');
     if (ev) vrCoach.see(ev);
-    shell.lamps.flashSeal(renderNowSec);
     cabAudio.playMomentCue('zoneSeal');
     if (renderer.xr.isPresenting) haptics.pulseZoneSeal(reducedMotion);
     const total = city.cartridge.districts.length;
     const sealedCount = city.session.sealedDistricts.filter(Boolean).length;
+    const flies = viewSwitch.view === 'cab' && !overlay.isOpen && !reducedMotion && sealedCount < total;
+    if (!flies || !sealFlight.launch(districtIdx, dash)) {
+      sealFlight.clear();
+      shell.lamps.flashSeal(renderNowSec);
+    }
     sealNoticeText = `★ ${districtName} Sealed! (${sealedCount}/${total})`;
     sealNoticeLeftSec = 2.8;
     panelClock = PANEL_REFRESH_SEC;
@@ -3389,6 +3421,9 @@ function startPrewarm(fresh = true): void {
       });
     }
     void loadHomePropsOnce(renderer.capabilities.getMaxAnisotropy());
+    // The first session's own sky, so its first second is not the plain one.
+    const place = enteredVrOnce ? null : firstPlace();
+    if (place) void readyPlaceSky(place);
   }
   prewarmDeadline.arm(fresh, () => {
     // Invalidate gen so late async ride/prop/model loads are discarded instead of replacing fallback graphics mid-play.
@@ -3433,7 +3468,8 @@ function startPrewarm(fresh = true): void {
     if (assets) stage.attachProps(assets);
     else if (!prewarmAssets.isFallback('props')) {
       const stageT0 = TEST_HOOKS ? performance.now() : 0;
-      prewarmAssets.wait('props', loadPropAssets(), () => {
+      // With the gates' picture, which every city shares.
+      prewarmAssets.wait('props', loadPropAssets().then((a) => loadGatePicture(a, PROP_MAP_ANISOTROPY)), () => {
         if (gen !== prewarmRun.gen || stage.city !== city || state.contextLost) return;
         testMarkPrewarmStage(gen, 'props', performance.now() - stageT0);
         // Now decoded: this prewarm builds the props (after the landmark's picture, if it has one).
@@ -3469,6 +3505,14 @@ function startPrewarm(fresh = true): void {
     return;
   }
   cabSky.painted.finish();
+  if (!enteredVrOnce && !placeSkySettled()) {
+    const stageT0 = TEST_HOOKS ? performance.now() : 0;
+    void readyPlaceSky(firstPlace() ?? 'home').then(() => {
+      testMarkPrewarmStage(gen, 'placeSky', performance.now() - stageT0);
+      if (gen === prewarmRun.gen && stage.city === city && !state.contextLost && prewarmRun.state === 'running') startPrewarm(false);
+    });
+    return;
+  }
   if (!surgeStrip.settled || !sparkPicture.settled) {
     // The Surge wave's picture and the sparks' are uploaded with the rest, so the first Surge does not stop to load them.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
@@ -3502,10 +3546,10 @@ function startPrewarm(fresh = true): void {
     });
     return;
   }
-  if (!vrEntityModelsSettled()) {
-    // G4: load Meshy 3D germ/sugar/colony models before prewarm so 0 shaders compile or textures upload mid-play.
+  if (!vrSpringSettled()) {
+    // G4: load Meshy 3D germ/sugar/colony models, then the springs, before prewarm so 0 shaders compile or textures upload mid-play.
     const stageT0 = TEST_HOOKS ? performance.now() : 0;
-    void loadVrEntityModels(renderer.capabilities.getMaxAnisotropy()).then(() => {
+    void loadVrSpring(renderer.capabilities.getMaxAnisotropy()).then(() => {
       testMarkPrewarmStage(gen, 'entityModels', performance.now() - stageT0);
       if (gen === prewarmRun.gen && stage.city === city && !state.contextLost) startPrewarm(false);
     });
@@ -3587,12 +3631,13 @@ function startPrewarm(fresh = true): void {
       tableHandBar.canvasTexture,
       pointerRays.fadeTexture,
       WHITE_MAP,
+      GATE_MAP.value,
       ...(film ? [film] : []),
       ...(cabRelief ? [cabRelief] : []),
-      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value].filter((x) => x !== null),
+      ...[cabSky.painted.uniforms.uSky.value, skyMirrorUniforms.uQuestMirror.value, placeSkyPicture()].filter((x) => x !== null),
       ...(surgeStrip.loaded ? [surgeStrip.loaded] : []),
       ...(sparkPicture.loaded ? [sparkPicture.loaded] : []),
-      stage.surgeWave.mesh.material.matcap!,
+      stage.surgeWave.matcap,
       ...(city.cabCity ? [(city.cabCity.mesh.material as THREE.ShaderMaterial).uniforms.uPicture.value as THREE.Texture] : []),
       ...shell.controls.textures,
       ...shell.boomTextures,
@@ -5249,6 +5294,10 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         firstRunPauseHintActive = firstRunPauseHint.isActive(pauseHintOptsScratch);
       }
       if (inCab && placeSession.holder === null) seatCab(city, frameDt);
+      if (sealFlight.step(frameDt, inCab && !overlay.isOpen && !reducedMotion && !finaleOwnsRender)) {
+        shell.lamps.flashSeal(renderNowSec);
+        panelClock = PANEL_REFRESH_SEC;
+      }
       // Read the eye world position before syncing beacons (and before non-cab panel facing) so beacons use this frame's eye.
       camera.getWorldPosition(eye);
       if (inCab) syncBeacons();
@@ -5381,6 +5430,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           }
         }
         const rawModel = panelModel(city.session, city.mode, t);
+        sealFlight.hold(rawModel.segments);
         let notice: string | null = null;
         let noticeTranslated: string | null = null;
         let accent: PanelAccent = 'default';
@@ -5502,6 +5552,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
       stageFrameScratch.nowSec = renderNowSec;
       stageFrameScratch.frameDt = frameDt;
       stageFrameScratch.eye = eye;
+      worldForwardOf(camera.matrixWorld.elements, stageFrameScratch.look);
       stageFrameScratch.metresPerUnit = inCab ? cab.metresPerUnit : fit.metresPerUnit;
       stageFrameScratch.view = viewSwitch.view;
       stageFrameScratch.reducedMotion = reducedMotion;
@@ -6464,7 +6515,9 @@ if (TEST_HOOKS) {
           ? em.colonyMesh
           : em?.isActive && name === 'sucroseInst'
             ? em.sugarMesh
-            : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
+            : name === 'springInst' && stage.city?.springs?.isActive
+              ? stage.city.springs.basin
+              : (stage.entities as unknown as Record<QuestFadeBatch, THREE.InstancedMesh>)[name];
       const out: { i: number; x: number; y: number; z: number; size: number; axis: number }[] = [];
       if (!inst?.isInstancedMesh || !inst.visible) return out;
       const m = new THREE.Matrix4();
@@ -6767,6 +6820,11 @@ if (TEST_HOOKS) {
       if (stage.city?.entityModels?.isActive && name === 'sucroseInst') {
         stage.city.entityModels.hideSugarOverride = on;
         stage.city.entityModels.sugarMesh.visible = !on;
+        return;
+      }
+      if (stage.city?.springs?.isActive && name === 'springInst') {
+        stage.city.springs.hidden = on;
+        stage.city.springs.group.visible = !on;
         return;
       }
       // G4.3: colony light columns and binnacle goal needle layer toggles (for on/off picture checks).
@@ -7653,6 +7711,7 @@ if (TEST_HOOKS) {
         selectedSample: prologueWorld.selectedSample,
         crystalHeldBy: prologueWorld.crystalHeldBy,
         hasSampleProps: prologueWorld.hasSampleProps,
+        openingSec: prologueWorld.openingSec,
         hasSeenIntro: saves.getSave().hasSeenCosmicIntro,
         crystal: prologueWorld.crystalWorldCentre(),
         buttons: {

@@ -175,6 +175,7 @@ function brushShape(
  * toothbrush stays on the card at every tooth of every quarter.
  */
 function brushFit(w: number, h: number, u: number): number {
+  if (lastFit.w === w && lastFit.h === h) return lastFit.fit;
   let side = 0;
   let over = 0;
   const include = (p: MouthPoint, by: number) => {
@@ -189,8 +190,11 @@ function brushFit(w: number, h: number, u: number): number {
       include(brush.handleEnd, brush.neckW / 2 + brush.rim);
     }
   }
-  return Math.min(w / (w + 2 * side), h / (h + 2 * over));
+  lastFit = { w, h, fit: Math.min(w / (w + 2 * side), h / (h + 2 * over)) };
+  return lastFit.fit;
 }
+/** The card is drawn 15 times a second and hardly ever changes its size. */
+let lastFit = { w: 0, h: 0, fit: 1 };
 
 /**
  * Draws the 28-tooth whole-mouth mirror dental chart + toothbrush/floss/rinse pacer (twin of Swift

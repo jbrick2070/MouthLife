@@ -243,7 +243,7 @@ describe('G4.2 CabCloseUp tuft shader patch, root anchor, tint-only Reduce Motio
       closeUp.update({
         cab: true,
         metresPerUnit: 1,
-        eye: { x: 20, z: 16 },
+        eye: { x: 20, y: 1, z: 16 },
         session,
         cartridge: plaqueCityCartridge,
         terrainY: () => 0,

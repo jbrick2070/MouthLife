@@ -368,7 +368,7 @@ describe('review fix 6: a germ keeps its own full or light model when the germ l
 
   function rig() {
     const em = new QuestEntityModels(stubModelSet(), 0xffd2a0, 0xd8b4fe);
-    const fx = { mutansInst: { visible: true }, sucroseInst: { visible: true }, siteInst: { visible: true }, spawnBurst: vi.fn() };
+    const fx = { mutansInst: { visible: true }, mutansAuraInst: { visible: true }, sucroseInst: { visible: true }, siteInst: { visible: true }, spawnBurst: vi.fn() };
     const session = { mutans: [] as Germ[], sucroseCrystals: [], sites: [] };
     let nowSec = 1;
     const draw = () => {

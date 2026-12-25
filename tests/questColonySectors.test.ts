@@ -163,7 +163,7 @@ describe('G4.3 CabCloseUp instance compaction & light columns', () => {
     closeUp.update({
       cab: true,
       metresPerUnit: 1,
-      eye: { x: s0.pos.x, z: s0.pos.z },
+      eye: { x: s0.pos.x, y: 1, z: s0.pos.z },
       session,
       cartridge: plaqueCityCartridge,
       terrainY: () => 0,
@@ -183,7 +183,7 @@ describe('G4.3 CabCloseUp instance compaction & light columns', () => {
     closeUp.update({
       cab: true,
       metresPerUnit: 1,
-      eye: { x: s1.pos.x, z: s1.pos.z },
+      eye: { x: s1.pos.x, y: 1, z: s1.pos.z },
       session,
       cartridge: plaqueCityCartridge,
       terrainY: () => 0,

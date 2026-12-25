@@ -2811,14 +2811,17 @@ async function cabSealChecks(page, label) {
   await q2(page, () => window.__questDriver.stop());
   const h1 = await sim(page);
   const sealEvents = (await events(page)).filter((e) => e.type === 'district:sealed');
-  const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
-  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
+  const dashAtSeal = (await cabState(page)).dash;
   check(`${label}: the cab's sweep seals zone 1`, sealed && sealEvents.length === 1 && sealEvents[0].payload.districtIdx === 0 && h1.sealed[0] && !h1.sealed[1], `${h1.simSec.toFixed(1)} s of sim time, ${((Date.now() - t0) / 1000).toFixed(0)} s of browser time`);
   await setHead(page, { ...CAB_HEAD, pitch: -0.12 });
   await seatAt(page, POSE.x, POSE.z, POSE.heading);
   await q2(page, () => window.__MOUTHLIFE_QUEST__.holdVisuals(false));
   await page.waitForTimeout(2500);
   const dash1 = (await cabState(page)).dash;
+  // The seal's stars fly into the segment first (at most 0.9 s of the visuals' clock, held at the seal); the lamps answer as they land.
+  const flashesAfter = (await q2(page, () => window.__MOUTHLIFE_QUEST__.lampState)).flashes;
+  check(`${label}: the zone's segment waits for the seal's stars, then turns gold`, !dashAtSeal.segments[0].sealed && dash1.segments[0].sealed, `sealed on the dash: at the seal ${dashAtSeal.segments[0].sealed}, 2.5 s on ${dash1.segments[0].sealed}`);
+  check(`${label}: the seal flashes the antenna star (G1.4)`, flashesAfter >= flashesBefore + 1, `flashes ${flashesBefore} -> ${flashesAfter}`);
   const { png: afterSeal, at: afterAt } = await pinnedShot('cab-after-seal');
   const stillOverlay = (await cabState(page)).cab.overlay;
   check(`${label}: both pictures at one moment of the render clock, nothing over the view`, beforeAt === moment && afterAt === moment && stillOverlay.vignette < 0.01 && stillOverlay.fade === 0, `render clock ${beforeAt} and ${afterAt} (pinned ${moment}), vignette ${stillOverlay.vignette.toFixed(3)}, fade ${stillOverlay.fade}`);
@@ -3566,12 +3569,13 @@ async function cabCullingChecks(page, label) {
     await q2(page, () => window.__MOUTHLIFE_QUEST__.holdSim(false));
     await page.waitForTimeout(1600);
     const release = await freezeFrame(page);
-    const m = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
     const ringList = (await q2(page, () => window.__MOUTHLIFE_QUEST__.closeUpState)).rings;
     const rings = ringList.length;
     for (const yaw of [0, 1.75, 0.8, -0.8]) {
       const poseName = { 0: 'ahead', 1.75: 'left', 0.8: 'half-left', '-0.8': 'half-right' }[yaw];
       await setHead(page, { ...CAB_HEAD, yaw }, 4);
+      // The mounds follow the head: only the street in front of it is drawn.
+      const m = await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState);
       const em = await nearEdge(m.drawn);
       const er = await nearEdge(ringList);
       edgeMounds += em;
@@ -6534,11 +6538,14 @@ const QUIET_DROP = [0.06, 0.2];
 /**
  * The far mounds' screen-door checker energy (the mean absolute horizontal second difference of the
  * mounds' own luminance change) in the far kerb band, measured with this smoke at the G2 head (6319cff,
- * the discard dither), per identified mound. G3's sink must take more than 80% off their sum.
+ * the discard dither), per identified mound. G3's sink must take more than MOUND_CHECKER_DROP off their sum.
+ *
+ * Since only the mounds in front of the head are drawn (cap 192, it was 256 all round), the counts are this build's
+ * own, and the cap's edge no longer falls on the mounds G2 measured there: "cap-limited" compares the mean instead.
  */
 // Measured at 6319cff with this file's moundFarEnergy (--only g3mounds); only the mounds with measurable
 // checker energy there (1.0 or more) are kept: those the dither was showing on.
-const G2_MOUND_CHECKER = { ordinary: { count: 253, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 256, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
+const G2_MOUND_CHECKER = { ordinary: { count: 142, per: [{ cell: 14144, energy: 1.35 }, { cell: 9014, energy: 4 }, { cell: 25900, energy: 1.59 }, { cell: 7728, energy: 9.67 }, { cell: 7213, energy: 21.46 }, { cell: 25133, energy: 11.16 }, { cell: 24369, energy: 3.6 }, { cell: 25387, energy: 1.52 }, { cell: 18233, energy: 1.38 }, { cell: 24360, energy: 1.61 }] }, 'cap-limited': { count: 192, mean: true, per: [{ cell: 19109, energy: 6.83 }, { cell: 15013, energy: 4.09 }, { cell: 16805, energy: 5.81 }, { cell: 14244, energy: 15.75 }, { cell: 17829, energy: 5.66 }, { cell: 22173, energy: 12.08 }, { cell: 11936, energy: 4.76 }, { cell: 12705, energy: 2.93 }, { cell: 20128, energy: 8.87 }, { cell: 11934, energy: 3.21 }, { cell: 8851, energy: 12.6 }, { cell: 9366, energy: 6.13 }, { cell: 13473, energy: 4.37 }, { cell: 19105, energy: 2.87 }, { cell: 17570, energy: 5.66 }, { cell: 15009, energy: 3.78 }, { cell: 16801, energy: 5.81 }, { cell: 20125, energy: 1.03 }, { cell: 13726, energy: 4.04 }, { cell: 12956, energy: 2.04 }] } };
 const MOUND_CHECKER_DROP = 0.7; // (0.8 from the old 1.0 m eye; from 1.3 m more of each mound's top shows)
 
 /** The pixels of a rect changed by at least `min` between two pictures, as a mask over the picture. */
@@ -7723,16 +7730,28 @@ async function moundFarEnergy(page, name, pose, head) {
   return { name, count: ms.count, edge, band: band.length, per, mean: per.length ? per.reduce((t, v) => t + v.energy, 0) / per.length : 0 };
 }
 
-/** The far mound poses: an ordinary uncapped edge (Toronto's western start edge, 253 < 256 mounds, 12.0 m edge) and a cap-limited one (256 mounds drawn, looking down the board). */
+/**
+ * The far mound poses, both at Toronto's western start edge: an ordinary uncapped edge at the full 12 m (the street
+ * round the cab is scrubbed first, so fewer mounds than the cap are left) and a cap-limited one (all its dirt). Only
+ * the mounds in front of the head count toward the cap, so looking down the board it no longer cuts the street short.
+ */
 const MOUND_FAR_POSES = [
-  { name: 'ordinary', city: 'world_1', pose: { x: 4.5, z: 16, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 } },
-  { name: 'cap-limited', city: 'world_1', pose: { x: 32, z: 16, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 } },
+  { name: 'ordinary', city: 'world_1', pose: { x: 4.5, z: 16, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 }, scrubbed: 6 },
+  { name: 'cap-limited', city: 'world_1', pose: { x: 4.5, z: 16, heading: 0 }, head: { ...CAB_HEAD, pitch: -0.08 } },
 ];
+
+/** A fresh city for a far mound pose, its near street scrubbed where the pose asks for it (the pops' sparks gone). */
+async function moundFarCity(page, m) {
+  await freshCity(page, m.city);
+  if (!m.scrubbed) return;
+  await q2(page, ({ x, z, r }) => window.__MOUTHLIFE_QUEST__.paintPlaqueRect(x - r, z - r, x + r, z + r, 0), { x: m.pose.x, z: m.pose.z, r: m.scrubbed });
+  await page.waitForTimeout(1500);
+}
 
 async function moundSinkChecks(page, label) {
   const rows = [];
   for (const m of MOUND_FAR_POSES) {
-    await freshCity(page, m.city);
+    await moundFarCity(page, m);
     rows.push({ ...(await moundFarEnergy(page, m.name, m.pose, m.head)), cap: (await q2(page, () => window.__MOUTHLIFE_QUEST__.moundState)).cap });
   }
   for (const r of rows) console.log(`      (${label}: far mounds ${r.name}: ${r.count} drawn (cap ${r.cap}), edge ${r.edge.toFixed(1)} units, ${r.band} in the far band, ${r.per.length} measured, mean checker energy ${r.mean.toFixed(2)}; ${r.per.map((p) => `${p.cell}:${p.energy.toFixed(1)}`).join(' ')})`);
@@ -7745,6 +7764,13 @@ async function moundSinkChecks(page, label) {
   let ok = preconditions;
   for (const r of rows) {
     const g2 = G2_MOUND_CHECKER[r.name];
+    if (g2.mean) {
+      const before = g2.per.reduce((t, p) => t + p.energy, 0) / g2.per.length;
+      const drop = 1 - r.mean / before;
+      if (!(r.per.length >= 10 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
+      notes.push(`${r.name}: ${r.per.length} mounds measured (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), mean energy ${before.toFixed(1)} -> ${r.mean.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
+      continue;
+    }
     // Mounds G2 measured with real checker energy, matched by cell.
     const same = r.per.filter((p) => g2.per.some((q) => q.cell === p.cell));
     const before = same.reduce((t, p) => t + g2.per.find((q) => q.cell === p.cell).energy, 0);
@@ -7753,16 +7779,16 @@ async function moundSinkChecks(page, label) {
     if (!(same.length >= 3 && drop > MOUND_CHECKER_DROP && Math.abs(r.count - g2.count) <= g2.count * 0.05)) ok = false;
     notes.push(`${r.name}: ${same.length} mounds matched (edge ${r.edge.toFixed(1)} m, ${r.count}/${r.cap}), energy ${before.toFixed(1)} -> ${after.toFixed(1)} (${(drop * 100).toFixed(0)}% off)`);
   }
-  check(`${label}: the far mounds sink instead of dithering: the screen-door checker energy of the same far mounds drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
+  check(`${label}: the far mounds sink instead of dithering: their screen-door checker energy drops by more than ${MOUND_CHECKER_DROP * 100}% against G2, at an ordinary uncapped edge and a cap-limited edge, the mound counts within 5%`, ok, notes.join('; '));
 }
 
 /** The far mounds' checker energy at the poses, printed as JSON (--only g3mounds; old hooks only, so the G2 head runs it too). */
 async function g3MoundBaseline(page) {
   const out = {};
   for (const m of MOUND_FAR_POSES) {
-    await freshCity(page, m.city);
+    await moundFarCity(page, m);
     const r = await moundFarEnergy(page, m.name, m.pose, m.head);
-    out[m.name] = { count: r.count, per: r.per.map((p) => ({ cell: p.cell, energy: Math.round(p.energy * 100) / 100 })) };
+    out[m.name] = { count: r.count, edge: r.edge, mean: r.mean, per: r.per.map((p) => ({ cell: p.cell, energy: Math.round(p.energy * 100) / 100 })) };
   }
   console.log(`G3 MOUND CHECKER ${JSON.stringify(out)}`);
 }

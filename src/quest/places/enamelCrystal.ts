@@ -9,6 +9,7 @@
 
 import * as THREE from 'three';
 import { patchMatcap, type CabPaint } from '../cockpit/cabMaterials';
+import { OPENING_STAR } from '../stage/cabSky';
 import { WHITE_MAP } from '../stage/streetProps';
 import { TUNING } from '../tuning';
 import { gemMatcap, gemVeils } from './gemPaint';
@@ -64,12 +65,20 @@ function fluorideSeats(): THREE.Vector3[] {
   });
 }
 
-/** Where each atom comes in from: far off, always above and beyond the crystal, never past the player's face. */
-function streamStart(i: number): THREE.Vector3 {
-  const frac = (v: number) => v - Math.floor(v);
-  return new THREE.Vector3(Math.cos(i * 2.39996), 0.35 + 0.7 * frac(i * 0.618), -0.25 - 0.9 * frac(i * 0.381))
-    .normalize()
-    .multiplyScalar(1.25 + 0.5 * frac(i * 0.754));
+/** How far from the player's head the atoms leave the star, and how wide of its middle: inside its disc, which is 5 degrees to its edge. */
+const STREAM_FROM_M = 1.9;
+const STREAM_WIDE_M = 0.13;
+/**
+ * Where atom `i` comes in from: the disc of the sky's star, seen from the player's head, which is `head` away
+ * from the crystal. Always above and beyond the crystal, never past the player's face.
+ */
+export function streamStart(i: number, head: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const a = i * 2.39996;
+  const r = STREAM_WIDE_M * Math.sqrt((i + 0.5) / ENAMEL_ATOMS.length);
+  const { x, y, z } = OPENING_STAR;
+  return out
+    .set(x * STREAM_FROM_M + Math.cos(a) * r, y * STREAM_FROM_M - z * Math.sin(a) * r, z * STREAM_FROM_M + y * Math.sin(a) * r)
+    .add(head);
 }
 
 // --- Light (glow and halos) ---
@@ -132,6 +141,10 @@ const TRACK_STEPS = 48;
 export interface EnamelCrystal {
   readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshMatcapMaterial>;
   setBeat(i: number): void;
+  /** Where the player's head is, seen from the crystal at rest: the atoms leave the star as that head sees it. */
+  setHead(head: THREE.Vector3): void;
+  /** The opening: how much light falls on the crystal (0 to 1), and the mesh's own scale, which its atoms' flight must not follow. */
+  setOpening(light: number, scale: number): void;
   /**
    * Call after the mesh has been posed for the frame. `toViewer` points from the crystal to the player's
    * head, in the mesh's parent frame.
@@ -169,7 +182,7 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
 
   // All 24 atoms in one geometry (one draw call); their vertices are moved, never their material.
   const count = ENAMEL_ATOMS.length;
-  const ball = new THREE.SphereGeometry(ATOM_RADIUS_M, 10, 8);
+  const ball = new THREE.SphereGeometry(ATOM_RADIUS_M, 14, 10);
   const ballPos = Float32Array.from(ball.getAttribute('position').array);
   const ballNor = ball.getAttribute('normal').array;
   const ballIdx = ball.getIndex()!.array;
@@ -242,7 +255,9 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
   mesh.add(glow, atomMesh, haloMesh);
 
   const seats = fluorideSeats().map((s) => s.multiplyScalar(rodScale));
-  const starts = ENAMEL_ATOMS.map((_, i) => streamStart(i));
+  const starts = ENAMEL_ATOMS.map((_, i) => streamStart(i, new THREE.Vector3(0, -0.08, TUNING.prologueCrystalDistM.default), new THREE.Vector3()));
+  /** Each atom's own size: nothing is seen of it until it leaves the star. */
+  const grown = new Float32Array(count);
   const current = ENAMEL_ATOMS.map(() => new THREE.Vector3());
   const from = ENAMEL_ATOMS.map(() => new THREE.Vector3());
   /** The rings' frame inside the crystal's: undoes its turn while idle, kept as it was while held. */
@@ -268,6 +283,8 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
   let shown = 1;
   /** How wide the rings' tracks are drawn, 0 to 1. */
   let tracks = 0;
+  /** The star's light on the crystal, 0 to 1. */
+  let light = 1;
   let glowStrength = GLOW[0].strength;
   let glowScale = GLOW[0].size;
   const glowColor = glow.material.color.copy(GLOW[0].color);
@@ -309,20 +326,23 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
       const atom = ENAMEL_ATOMS[a];
       orbitPoint(atom.ring, (atom.slot / SLOTS_PER_RING) * Math.PI * 2 + atom.ring * 0.33 + phase * ORBITS[atom.ring].speed, target);
       let far = 0;
+      let seen = 1;
       if (beat === 0 && !reducedMotion) {
         const delay = ((a * 7) % count) * (STREAM_STAGGER_SEC / count);
         const e = ease((beatSec - delay) / STREAM_SEC);
         far = 1 - e;
+        // The star's glare hides an atom until it is on its way out.
+        seen = ease((e - 0.02) / 0.2);
         if (far > 0) {
-          // A spiral that tightens as the atom arrives, always kept above the straight way in.
+          // A spiral that opens as the atom leaves the star and tightens as it arrives.
           const angle = far * Math.PI * 4 + a;
           const wide = 0.22 * far * Math.min(1, e * 3);
-          offset.copy(starts[a]).multiplyScalar(far);
-          offset.x += Math.cos(angle) * wide;
-          offset.y += Math.sin(angle) * wide;
-          target.add(offset);
+          target.lerp(starts[a], far);
+          target.x += Math.cos(angle) * wide;
+          target.y += Math.sin(angle) * wide;
         }
       }
+      grown[a] = reducedMotion ? 1 : Math.min(seen, grown[a] + step * 4);
       target.applyQuaternion(frame);
 
       let locked = 0;
@@ -338,14 +358,14 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
       if (settle < 1) at.lerpVectors(from[a], target, ease(settle));
       else at.copy(target);
 
-      const size = shown * (1 + locked * 0.2);
+      const size = shown * grown[a] * (1 + locked * 0.2);
       const base = a * ballPos.length;
       for (let v = 0; v < ballPos.length; v += 3) {
         pos[base + v] = at.x + ballPos[v] * size;
         pos[base + v + 1] = at.y + ballPos[v + 1] * size;
         pos[base + v + 2] = at.z + ballPos[v + 2] * size;
       }
-      const half = shown * (HALO_HALF_M + 0.022 * far);
+      const half = shown * grown[a] * (HALO_HALF_M + 0.022 * far);
       for (let c = 0; c < 4; c++) {
         const sx = c === 1 || c === 2 ? half : -half;
         const sy = c >= 2 ? half : -half;
@@ -378,7 +398,7 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
     glowStrength += (look.strength - glowStrength) * blend;
     glowScale += (look.size - glowScale) * blend;
     const breathe = reducedMotion ? 0 : Math.sin(clockSec * 1.3) * 0.04;
-    glow.material.opacity = glowStrength;
+    glow.material.opacity = glowStrength * light;
     glow.scale.setScalar(glowScale * (1 + breathe));
     glow.position.set(0, 0.012, -GLOW_BEHIND_M).applyQuaternion(glow.quaternion);
   }
@@ -392,6 +412,15 @@ export function buildEnamelCrystal(paint: CabPaint): EnamelCrystal {
       // The first part has its own way in.
       settle = beat === 0 ? 1 : 0;
       rods.setTipLift(GLOW[beat].lift);
+    },
+    setHead(head: THREE.Vector3): void {
+      starts.forEach((s, i) => streamStart(i, head, s));
+    },
+    setOpening(l: number, scale: number): void {
+      light = l;
+      mesh.material.color.setScalar(0.15 + 0.85 * l);
+      atomMesh.scale.setScalar(1 / scale);
+      haloMesh.scale.setScalar(1 / scale);
     },
     update,
     atomPosition(i: number, out: THREE.Vector3): THREE.Vector3 {

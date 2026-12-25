@@ -147,7 +147,8 @@ export function pinPositions(
     },
   });
 
-  // Pulp Rescue (Houston) sits as a dedicated rescue marker beside the globe, never overlapping New Orleans.
+  // Pulp Rescue (Houston) sits as a dedicated rescue marker beside the globe's lower shoulder, never overlapping
+  // New Orleans, and under the right-hand card rather than in front of it.
   const houstonHost = HOST_CITIES.find((h) => h.id === 'houston' || h.worldId === 'pulp_rescue');
   const rescueCart = PLAYABLE_CARTRIDGES.pulp_rescue;
   pins.push({
@@ -160,9 +161,9 @@ export function pinPositions(
     latDeg: 29.55,
     lonDeg: -95.09,
     pos: {
-      x: globeCenter.x + globeRadiusM + 0.14,
-      y: globeCenter.y - 0.02,
-      z: globeCenter.z + 0.06,
+      x: globeCenter.x + globeRadiusM + 0.09,
+      y: globeCenter.y - 0.17,
+      z: globeCenter.z + 0.07,
     },
   });
 

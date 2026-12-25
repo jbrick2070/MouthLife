@@ -31,10 +31,15 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 1. `assets-src/vr/models/<name>.glb`: the finished model (glTF 2.0, a JPEG picture inside), cut to its triangle count.
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
+   Tokyo's pagoda then gets its ringed finial from `scripts/quest/pagoda_top.py` (2026-12-25: only the pagoda's
+   copies in `tokyo.mlk` changed, with `--only tk_pagoda`; the source model still has the generated spire).
    The picture's alpha is the window light. On 2026-12-25 the New Orleans houses got limits of their own there; the shipped
    `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+   `scripts/quest/mouth_shapes.py` cuts them and their gum from the untouched originals (Blender 5.3): close and
+   far copies with the originals' own smooth normals and a baked shade, in `assets-src/vr/mouth/`, which
+   `node scripts/quest/convertRide.mjs assets-src/vr/mouth teeth src/quest/assets/mouth` packs.
 4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
    the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. The
    tooth's is its crown alone, for the flights' portal, where a gum hides the roots. The script can also be run alone on
@@ -47,7 +52,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 | File | Bytes | SHA-256 |
 |---|---|---|
-| `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
+| `mouth/teeth.mlk` | 122,896 | `f13525bdad0ea091b96278ec6e7626aca55646ba796044a9ec4e78c9b96289ea` |
 | `ride/accra.mlk` | 1,479,612 | `dd4501ed893bfd5f56c2ac79c4e6e130a4ea0686c32f5533b1f85ce95e3e30db` |
 | `ride/accra.webp` | 651,070 | `3f00b1110ba92bb6489ba4d517062cbbaa6537d5f7dfed5d870c06ad3c920083` |
 | `ride/arrival_accra.webp` | 102,992 | `a83e120f2f3a4dcb6fab9db504dbd7d850c6f3f27bd018caf6e1c2b606e499e7` |
@@ -63,7 +68,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/new_orleans.webp` | 666,592 | `9374945f05deb302aceb181c68bea8e9e8c3e0b96d5c1be041fb9e3e5073ead1` |
 | `ride/orbit_aurora.mlk` | 1,187,984 | `d25c55ee8f71b45e25aa7011ea843db33e2bf7fc5fd21daf23584d78d17c27c8` |
 | `ride/orbit_aurora.webp` | 497,854 | `c47f6b33aa7dfab3f83ed1d8dad5c75d63a40ec4fc0d739b72607ceca86ad2c1` |
-| `ride/tokyo.mlk` | 2,229,180 | `2b3814272963c9bf7d7c4c38d72d72675c671e7bff08895a1fb05bb38a382565` |
+| `ride/tokyo.mlk` | 2,244,584 | `4c2755d395e61d926297f86d8e5b485db83544582897ec3efe32e47db65ea5ea` |
 | `ride/tokyo.webp` | 1,094,070 | `8e0a2c24e66adcc360efc990859bed85551c0e9a627c1aa6a49d3d2d16397592` |
 | `ride/toronto.mlk` | 2,230,072 | `a1c987d33accfeea8a93e3cdd00b6ec300432692332d70a48da117aefd44f8d8` |
 | `ride/toronto.webp` | 971,932 | `1635088a2c7ad13f1a1d3e9e0dc1b65b07cc13b6a034bd03de91a498eb94e961` |
@@ -229,7 +234,15 @@ Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/asse
 | File | Pixels | Bytes | SHA-256 |
 |---|---|---|---|
 | `vr_home_earth.webp` | 2048 x 1024 | 256,256 | `7e841c2555344589f02ca6f91773270c42fe6a8db2cbdee48bb6ad015b3522d4` |
-| `vr_home_earth_mask.webp` | 2048 x 1024 | 318,660 | `09f0dbcf86a0247eb522ba8033dfe6370b19f5441eae60eb330b471b1965592e` |
+| `vr_home_earth_mask.webp` | 1024 x 512 | 125,104 | `44f25c2ab0782f2c3877bfaeac74e9b144eea47bbfadfa60ee2dce1216a0ed21` |
+
+### Home's prize tooth (`src/quest/assets/vr/`, 2026-12-25)
+
+`tooth_hero` from the table above, packed by `scripts/quest/packHomeTooth.mjs`: its shape as it is, its plain white picture left out, and colour and soft shade worked out per vertex.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_home_tooth.mlp` | `01a2836a-b992-732e-8876-03e4d5a9e888` | 2,500 | 30,072 | `2e782c1add58687ca16c97a5d87d827aaeec23d35e183aeb4c9737e2ed78fd86` |
 
 ### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
 
@@ -242,8 +255,28 @@ Both stand on y = 0, face +Z and are about 1 unit across (`homeMarkers.ts` centr
 | `vr_home_rescue.mlp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | 3,000 | 78,960 | `75cebc721dea4e551851bcdd4f68c47b6adb3577249fd9841f1259f02547a8b0` |
 | `vr_home_rescue.webp` | `01a2a6dc-a238-7037-bdbe-9da34617d0a7` | — | 68,746 | `1da56670cd5899cbf15ea63120d6da2ea2ebcae6bb01ce39add04e5e8c030917` |
 
+### The saliva springs (`src/quest/assets/vr/`, 2026-12-25)
+
+Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). `scripts/quest/monuments.py` (Blender) cuts the raw model (raw GLB SHA-256 `942f252ee356449edd2451c154f2f975cc94dd7c09505a972d5d2c42eff5670e`; kept with the Mac's Meshy work files, not yet archived on iDream) down, adds the water and bakes both onto one colour and one normal picture; `scripts/quest/convertProps.mjs` (`{ texture: true }`) packs them, the pictures with `cwebp -q 88 -m 6 -sharp_yuv`. Drawn by `springLook.ts`: outer radius 0.98, rim 0.35 over the street; the water's own zero is its level.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `vr_spring.mlp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | 1,060 | 26,280 | `ac1a19ee972b770cb8a7e9ac17884d59a08c170e1905dd0663c20753058631d1` |
+| `vr_spring_water.mlp` | built in `monuments.py` | 468 | 10,216 | `e326c31bbd9284f0bd092a1936a85e0a6f0678c89b774ab6a519477779d6f09d` |
+| `vr_spring.webp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | — | 61,380 | `bf0b59cc00ab0bad7bfe05126df42afcd84d48998ca31bf8db7f93cac20a0690` |
+| `vr_spring_normal.webp` | `01a2ac8d-c393-72a1-afa5-eee24b02d165` | — | 38,436 | `61f2f606ee0ab01cc2accf5893da4745703ee8358b3551c24213ecc4b62a1c31` |
+
 The flights also reuse five landmarks from the street props (`toronto_watertower`, `neworleans_riverboat`,
 `tokyo_vending`, `accra_canoe`, `aurora_satellite`); their record is in `licenses/quest-props.md`.
+
+### The district gate (`src/quest/assets/props/`, 2026-12-25)
+
+Generated with Meshy 7.5 from a Codex-generated reference picture (30 credits). It replaces the first gate (its record: `licenses/quest-props.md`). `scripts/quest/monuments.py` (Blender, `gate`) measures the raw model's outlines (raw GLB SHA-256 `f10c2e55b9114ad28e51b9782316d05897ec31f5133803caf8cbf1da289ad146`; kept with the Mac's Meshy work files, not yet archived on iDream), builds a clean shell along them with the old gate's footprint, adds the star's socket and the ribbon and bakes the raw relief onto one colour picture. The source marks the ribbon with red vertex colours; `scripts/quest/convertProps.mjs --only district_gate` turns them into the mask that takes the teal and packs both files. Drawn in the street props' batch; its picture (`gateLook.ts`) is shared by every city.
+
+| File | Meshy task | Tris | Bytes | SHA-256 |
+|---|---|---|---|---|
+| `district_gate.mlp` | `01a2ac8d-c39b-760d-a8d7-83c76cd5fd1d` | 2,280 | 42,102 | `ddf0e9e0f6ca5b004ae537d08298c0eda3a1bc6951422b1042fce6433f9a2c19` |
+| `district_gate.webp` | `01a2ac8d-c39b-760d-a8d7-83c76cd5fd1d` | — | 97,044 | `5007bc25353499e5b1de6899ac788f51fd9edf23e8b80e15da325ee4289e6121` |
 
 ### Step 8 2D Web True-Up (`src/assets/models/props/`, flat web only — NOT in `allowedFiles.mjs`)
 

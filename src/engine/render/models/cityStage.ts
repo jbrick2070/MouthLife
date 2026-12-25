@@ -315,7 +315,8 @@ export class CityStageSkyline {
    * buildings large enough for the light ones' dents to be seen. Only the top tier gets the street landmarks.
    */
   setTier(tier: QualityTier): void {
-    if (!this.hands || !this.art || !this.plan || this.standing) return;
+    // The sky alone does not count: a city whose models failed asks for them again.
+    if (!this.hands || !this.art || !this.plan || this.models || this.props) return;
     if (tier === 'low') {
       this.attempt++;
       this.making = false;
@@ -339,7 +340,7 @@ export class CityStageSkyline {
         // held from the moment it is there, so nobody else can let its picture go in between
         hands.loadKit(plan.kit).then((kit) => kit && { kit, letGo: holdCityKit(kit) }, () => null),
         hands.loadProps(this.cartridge.hostId, landmarks, wanted).catch(() => null),
-        hands.loadSky?.(this.cartridge.hostId).catch(() => null) ?? null,
+        (this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(() => null)) ?? null,
         (plan.finaleEarthBox ? hands.loadEarth?.().catch(() => null) : null) ?? null,
       ]);
       letKitGo = held && held.letGo;
@@ -374,10 +375,10 @@ export class CityStageSkyline {
 
       // Between two frames: the drawing makes room and the models stand, under the same lights.
       this.group.add(...made.children);
-      this.drawing.makeRoom(models !== null, props !== null, sky !== null);
+      this.sky ??= sky;
+      this.drawing.makeRoom(models !== null, props !== null, this.sky !== null);
       this.models = models;
       this.props = props;
-      this.sky = sky;
       this.earth = earth;
       this.letKitGo = letKitGo;
       models = null;

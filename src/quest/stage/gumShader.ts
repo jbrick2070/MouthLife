@@ -9,6 +9,8 @@
 //   sparkle that reads them) and the glint to nothing between QUEST_GUM_M.fade and .none from the eye,
 //   and beyond .none skips their work altogether (the noise reads and the glint's pow are not run: the
 //   original lines sit inside a branch the far field never takes);
+// - gives the wall its own shape at every distance, from its baked shade and place and no noise: a pale firm lip,
+//   a scalloped border over the roots of the teeth, deeper red below, one soft wet light in place of the glitter;
 // - within QUEST_GUM_M.fold of the eye adds soft vertical folds (one low-frequency noise, stretched up
 //   the wall) to the colour and the normal, and a slow wet sheen on the broad highlight (still under
 //   Reduce Motion, whose motion clock is 0).
@@ -24,6 +26,9 @@ import { patchShaderSource, setMuseumDefine, type ShaderAnchorPatch } from './st
 
 /** Distances from the eye (metres): the folds fade out from .foldFull to .fold; the stipple and glint from .fade to .none. */
 export const QUEST_GUM_M = { foldFull: 4, fold: 6, fade: 6, none: 14 } as const;
+/** One root of the teeth above after another along the wall (cartridge units). */
+export const QUEST_GUM_ROOT_APART = 3;
+const GUM_ROOT_TURN = ((Math.PI * 2) / QUEST_GUM_ROOT_APART).toFixed(4);
 /** The folds' noise frequency across the wall and up it (per cartridge unit). */
 export const QUEST_GUM_FOLD_FREQ = { across: 1.3, up: 0.4 } as const;
 
@@ -96,7 +101,13 @@ export const GINGIVA_GUM_PATCHES: readonly ShaderAnchorPatch[] = [
     anchor: 'float broad = pow(max(dot(N, H), 0.0), 24.0) * 0.22;',
     after: /* glsl */ `
     // Quest: a slow wet sheen sliding along the folds near the eye.
-    if (qgFoldAmt > 0.0) broad *= 1.0 + 0.8 * qgFoldAmt * (0.5 + 0.5 * sin(uMotionTime * 0.7 + qgFold * 9.0));`,
+    if (qgFoldAmt > 0.0) broad *= 1.0 + 0.8 * qgFoldAmt * (0.5 + 0.5 * sin(uMotionTime * 0.7 + qgFold * 9.0));
+    // The stippled highlights made a rough white strip along the wall's top: in the cab they are only a hint, and
+    // the wall has its own smooth sheen (below).
+    if (uQuestGum > 0.5 && !QG_MUSEUM) {
+      col -= vec3(0.95, 0.98, 1.0) * meniscus * (0.1 + 0.55 * pow(max(dot(N, H), 0.0), 18.0)) * 0.85;
+      broad *= 0.35;
+    }`,
   },
   {
     name: 'glint fade',
@@ -107,7 +118,8 @@ export const GINGIVA_GUM_PATCHES: readonly ShaderAnchorPatch[] = [
     after: /* glsl */ `
       qgGlint = glint;
     }
-    float glint = qgFade < 1.0 ? qgGlint * qgFade : qgGlint;`,
+    float glint = qgFade < 1.0 ? qgGlint * qgFade : qgGlint;
+    if (uQuestGum > 0.5 && !QG_MUSEUM) glint *= 0.2;`,
   },
   {
     name: 'museum ceramic and plinth',
@@ -147,6 +159,20 @@ export const GINGIVA_GUM_PATCHES: readonly ShaderAnchorPatch[] = [
       qmSolid = mix(qmSolid, vec3(0.86, 0.63, 0.27) * (0.22 + 0.95 * qmEnv) * (0.55 + 0.45 * qmAo) + vec3(1.0, 0.86, 0.55) * (pow(qmNh, 120.0) * 1.4 + qmRim * 0.25), qmBrass);
       col = mix(qmGum, qmSolid, qmHard);
       sulcus *= (1.0 - qmHard) * 0.55;
+    }
+    if (uQuestGum > 0.5 && !QG_MUSEUM) {
+      // Quest: the wall's own shape, without noise, so it is the same at every distance. Its baked shade runs from
+      // the crest (0.96) to the foot (0.52); the roots of the teeth above swell under it, one after another.
+      float qgDown = clamp((0.96 - vColor.r) / 0.44, 0.0, 1.0);
+      // Along a wall that runs east the roots follow x, along one that runs north z, and round a corner one flows into the other.
+      float qgSide = vNormal.x * vNormal.x / (vNormal.x * vNormal.x + vNormal.z * vNormal.z + 0.02);
+      float qgRoot = 0.5 + 0.5 * mix(cos(vWorldPos.x * ${GUM_ROOT_TURN}), cos(vWorldPos.z * ${GUM_ROOT_TURN}), smoothstep(0.2, 0.8, qgSide));
+      // Pale firm gum above a scalloped border, deeper red below it, creases between the roots.
+      col *= mix(vec3(1.26, 1.34, 1.32), vec3(1.02, 0.82, 0.86), smoothstep(0.34, 0.54, qgDown + 0.5 * (qgRoot - 0.5)));
+      col *= 1.0 - 0.36 * (1.0 - qgRoot) * (1.0 - qgRoot) * qgDown;
+      // Dark where it meets the street, and one soft wet light along the lip.
+      col *= 1.0 - 0.16 * smoothstep(0.5, 1.0, qgDown);
+      col += vec3(1.0, 0.86, 0.86) * pow(max(dot(safeUnit(vNormal), H), 0.0), 22.0) * 0.16 * (0.6 + 0.4 * qgRoot);
     }`,
   },
 ];

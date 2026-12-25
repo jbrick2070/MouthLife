@@ -115,11 +115,13 @@ export const QUEST_PEARL_GLSL = /* glsl */ `
     float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     // Warm at the foot, cool and clear at the tip.
     vec3 col = tint * mix(vec3(0.98, 0.83, 0.66), vec3(0.98, 1.02, 1.10), smoothstep(0.1, 0.75, up));
-    col *= mix(skyTop, skyLow, 0.45) * 0.40 + vec3(0.30) + vec3(0.72, 0.69, 0.64) * lit;
-    // Wet polish: the sky along the edges, a broad sheen and one crisp window of light.
+    // The sky colours the shade and never lifts it: as much plain light goes as the sky brings.
+    vec3 sky = mix(skyLow, skyTop, clamp(0.55 + 0.45 * n.y, 0.0, 1.0)) * 0.45;
+    col *= sky + vec3(0.31 - min(0.22, dot(sky, vec3(0.2126, 0.7152, 0.0722)))) + vec3(0.64, 0.61, 0.56) * lit;
+    // Wet polish: the sky in place of the enamel along the edges, a broad sheen and one soft round light.
     float shine = max(0.0, dot(r, key));
-    col += mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)) * rim * 0.75;
-    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.90, 0.96, shine) * 0.55 + pow(shine, 10.0) * 0.16);
+    col = mix(col, mix(skyLow, skyTop, smoothstep(-0.2, 0.6, r.y)), rim * 0.55);
+    return col + vec3(1.0, 0.98, 0.95) * (smoothstep(0.80, 1.0, shine) * 0.26 + pow(shine, 10.0) * 0.10);
   }
 `;
 
@@ -205,7 +207,7 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
       if (surf.a < 0.5) surf.r = texture2D(uSurfaceTex, clamp((vWorldPos.xz + qcWay * (1.9 / max(length(qcWay), 1e-3))) / uWorldSize, vec2(0.001), vec2(0.999))).r;
       vec2 qcAt = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
       float qcRag = valueNoise(qcAt * vec2(1.6, 0.7) + vec2(3.7, 1.3)) * 0.42 + valueNoise(qcAt * vec2(5.2, 2.6) + vec2(9.2, 4.4)) * 0.14;
-      float qcCleft = clamp((min(1.0, 0.825 + vVertColor.b * 0.936) - vVertColor.r) * 3.0, 0.0, 1.0);
+      float qcCleft = clamp((0.72 - vVertColor.r) * 3.0, 0.0, 1.0);
       surf = vec4(surf.r * (1.0 - smoothstep(0.02, 0.42, vVertColor.b + 0.20 - qcRag - qcCleft * 0.16)), 0.0, 0.0, 0.0);
       // The seal, armour and slope reads below find nothing: they belong to the street.
       uv = vec2(0.002);
@@ -440,6 +442,12 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     // The pearl street mirrors the sky and the key light on its polished face (below): the fine relief's own
     // sheen would only be grain on it.
     if (qsPearl > 0.0) spec *= mix(1.0, 0.12, qsPearl);
+    // The shared shader draws a pale line round every scrubbed patch, a few lines on (contourEdge). From the seat it
+    // turns the plaque into a map with drawn borders, so most of it is taken away again. A crown has no such line.
+    if (!QS_MUSEUM && !qsCrown && uQuestStreet > 0.5 && uQuestLook.x > 0.1) {
+      float qsLine = smoothstep(0.07, 0.105, rawPlaque) * (1.0 - smoothstep(0.115, 0.16, rawPlaque));
+      baseColor -= vec3(0.55, 0.96, 0.92) * qsLine * 0.42 * 0.8;
+    }
     // Quest G3.1: a soft wet kick on clean enamel inside the pool.
     if (qsPoolV > 0.0) spec += pow(max(dot(N, H1), 0.0), 24.0) * ${QUEST_POOL.kick.toFixed(2)} * qsPoolV * (1.0 - plaqueMask);
     // Museum Arch: gallery spotlight ceramic specular on flanks, ridges & gallery crowns.
@@ -457,20 +465,34 @@ export const ENAMEL_STREET_PATCHES: readonly ShaderAnchorPatch[] = [
     }`,
   },
   {
+    name: 'cab seal, before its gold',
+    anchor: 'baseColor = mix(baseColor, baseColor * vec3(0.94, 1.04, 1.04), 0.45);',
+    before: 'vec3 qsPlain = baseColor;\n      ',
+  },
+  {
     name: 'cab seal celebration',
     anchor: 'baseColor = mix(baseColor, vec3(0.78, 1.0, 0.93), sweep * 0.72);',
+    before: 'vec3 qsUnswept = baseColor;\n      ',
     after: /* glsl */ `
       // Quest cab: elevate zone-seal lighting onto vertical tooth walls and ridges so players
       // looking forward inside the cockpit clearly see the golden boundary and celebration wave.
       if (uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0) {
+        // The flat game's pale mint sweep fills the view from the seat and burns white. Here it is a band of
+        // gold light as bright as the street it runs over, with a thin bright crest.
+        baseColor = qsUnswept * mix(vec3(1.0), vec3(1.14, 0.98, 0.52), sweep * 0.9);
+        baseColor += vec3(0.30, 0.21, 0.03) * smoothstep(0.86, 1.0, sweep);
+        // The gold passes: when the wave is over the crowns are clean porcelain again, not stained yellow. The
+        // zone's fine gold line stays on the street.
+        float qsStay = 1.0 - smoothstep(2.2, 4.0, age);
+        if (qsCrown) baseColor = mix(qsPlain, baseColor, qsStay);
         float qsWall = 1.0 - clamp(N.y, 0.0, 1.0);
         float qsRimWide = 1.0 - smoothstep(0.0, 1.25, abs(sd));
-        baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint;
+        baseColor += vec3(1.0, 0.82, 0.24) * qsRimWide * (0.14 + 0.34 * qsWall) * goldGlint * qsStay;
         if (age >= 0.0 && age < 2.2) {
           float qsFade = 1.0 - smoothstep(0.6, 2.2, age);
           float qsRiseY = mix(0.2, 3.0, clamp(age / 1.1, 0.0, 1.0));
           float qsBandY = 1.0 - smoothstep(0.0, 1.1, abs(vWorldPos.y - qsRiseY));
-          float qsPulse = (0.35 + 0.65 * qsBandY) * (0.45 + 0.75 * qsWall);
+          float qsPulse = (0.35 + 0.65 * qsBandY) * (0.08 + 1.12 * qsWall);
           baseColor += vec3(1.0, 0.86, 0.32) * qsFade * qsPulse * 0.72;
         }
       }`,

@@ -22,6 +22,7 @@ import { reachDistanceM } from './homeLayout';
 import type { PlaceSession } from './PlaceSession';
 import { buildCutDiamondGeometry } from './cutDiamond';
 import { buildEnamelCrystal, buildEnamelRodGeometry, gemMaterial, type EnamelCrystal } from './enamelCrystal';
+import { OpeningShot } from './openingShot';
 import { createPlaceHands, type PlaceHands } from './placeHands';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import {
@@ -175,7 +176,7 @@ function makeOwnedMatcap(
 }
 
 /** While the hardness samples are out, the crystal stands higher and smaller, clear of the row. */
-const SAMPLES_CRYSTAL_Y_M = 0.14;
+const SAMPLES_CRYSTAL_Y_M = 0.18;
 const SAMPLES_CRYSTAL_SCALE = 0.7;
 const CRYSTAL_Y_M = 0.08;
 const IDLE_TURN_RAD_S = 0.55;
@@ -193,8 +194,37 @@ const DIAMOND_SAMPLE_R_M = 0.032;
 /** The crystal's own cluster, at the size of the other samples. */
 const ENAMEL_SAMPLE_SCALE = 0.31;
 
+/** Gold, iron and quartz bring a round plinth with them, its foot on the row's line. Enamel and diamond stand on one like it, held by a small cup. */
+const PLINTH = { r: 0.039, h: 0.0125, bevel: 0.0016, cupR: 0.0085, cupH: 0.007 } as const;
+/** The middle of a sample on its plinth: where it is pointed at and touched. */
+const SAMPLE_MID_M = 0.038;
+
+export function samplePlinthGeometry(): THREE.BufferGeometry {
+  const { r, h, bevel, cupR, cupH } = PLINTH;
+  const edge = [[0, 0], [r - bevel, 0], [r, bevel], [r, h - bevel], [r - bevel, h], [cupR + 0.004, h], [cupR + 0.0015, h + cupH], [cupR - 0.001, h + cupH], [0, h + 0.001]] as const;
+  // A point just inside both ends of every side keeps the corners crisp: the normals only blend between those.
+  const outline: THREE.Vector2[] = [];
+  const colors: THREE.Color[] = [];
+  const dark = new THREE.Color(0x10131c);
+  const steel = new THREE.Color(0x5b6b86);
+  for (let i = 0; i < edge.length - 1; i++) {
+    const a = new THREE.Vector2(...edge[i]);
+    const b = new THREE.Vector2(...edge[i + 1]);
+    for (const t of [0.04, 0.96]) {
+      outline.push(a.clone().lerp(b, t));
+      colors.push(i >= 5 && i < 7 ? steel : i === 1 || i === 3 ? steel.clone().lerp(dark, 0.45) : dark);
+    }
+  }
+  const g = new THREE.LatheGeometry(outline, 40);
+  const at = g.getAttribute('position');
+  const color = new Float32Array(at.count * 3);
+  for (let v = 0; v < at.count; v++) colors[v % outline.length].toArray(color, v * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(color, 3));
+  return g;
+}
+
 function enamelSampleGeometry(): THREE.BufferGeometry {
-  return buildEnamelRodGeometry().geometry.scale(ENAMEL_SAMPLE_SCALE, ENAMEL_SAMPLE_SCALE, ENAMEL_SAMPLE_SCALE);
+  return buildEnamelRodGeometry().geometry.scale(ENAMEL_SAMPLE_SCALE, ENAMEL_SAMPLE_SCALE, ENAMEL_SAMPLE_SCALE).translate(0, PLINTH.h + 0.0302, 0);
 }
 
 /** Shown in the other samples' places until their models arrive. */
@@ -234,6 +264,9 @@ export class PrologueWorld {
   private readonly anchorGroup = new THREE.Group();
   private readonly roomGroup = new THREE.Group();
   private sky: PlaceSky | null = null;
+  private readonly shot = new OpeningShot();
+  /** The crystal's size for the part of the story; the opening shot's growth comes on top. */
+  private crystalSize = 1;
   private readonly sampleGroup = new THREE.Group();
   private readonly previewCam = new THREE.PerspectiveCamera(62, 16 / 9, 0.05, 250);
 
@@ -350,6 +383,11 @@ export class PrologueWorld {
     return this.selectedSampleIdx;
   }
 
+  /** Seconds since the opening's star began to light up. */
+  get openingSec(): number {
+    return this.shot.sec;
+  }
+
   get crystalHeldBy(): HandSide | null {
     return this.grab.holder;
   }
@@ -369,7 +407,7 @@ export class PrologueWorld {
     if (!this.active || idx < 0 || idx >= this.sampleRoots.length) return null;
     this.anchorGroup.updateMatrixWorld(true);
     this.sampleRoots[idx].getWorldPosition(this.tmpVec);
-    return { x: this.tmpVec.x, y: this.tmpVec.y, z: this.tmpVec.z };
+    return { x: this.tmpVec.x, y: this.tmpVec.y + SAMPLE_MID_M, z: this.tmpVec.z };
   }
 
   buttonWorldCentre(id: PrologueButtonId): { x: number; y: number; z: number } | null {
@@ -408,6 +446,8 @@ export class PrologueWorld {
     this.crystalBaseLocal.copy(this.crystalHomeLocal);
     this.anchorCaptured = false;
     this.clockSec = 0;
+    this.crystalSize = 1;
+    this.shot.begin();
     this.turnSec = IDLE_YAW_RAD / IDLE_TURN_RAD_S;
     this.toViewer.set(0, 0, 1);
     this.takenBy = null;
@@ -441,13 +481,16 @@ export class PrologueWorld {
     // 3. Beat 2 hardness samples row (5 samples in order: gold, iron, enamel, quartz, diamond).
     const positions = samplePositions(PROLOGUE_SAMPLES.length, TUNING.prologueSampleSpanM.value);
     const sGeo = new THREE.OctahedronGeometry(0.032, 0);
-    this.ownedGeos.push(sGeo);
+    const plinthGeo = samplePlinthGeometry();
+    const plinthMat = makeOwnedMatcap(this.deps.paint, 'satin', 0xffffff, { vertexColors: true, map: WHITE_MAP });
+    this.ownedGeos.push(sGeo, plinthGeo);
+    this.ownedMats.push(plinthMat);
     for (let i = 0; i < PROLOGUE_SAMPLES.length; i++) {
       const root = new THREE.Group();
       root.name = `quest-prologue-sample-${i}`;
       const p = positions[i];
       root.position.set(p.x, p.y, p.z);
-      const drawn = i === ENAMEL_SAMPLE ? enamelSampleGeometry() : i === DIAMOND_SAMPLE ? buildCutDiamondGeometry(DIAMOND_SAMPLE_R_M) : null;
+      const drawn = i === ENAMEL_SAMPLE ? enamelSampleGeometry() : i === DIAMOND_SAMPLE ? buildCutDiamondGeometry(DIAMOND_SAMPLE_R_M).translate(0, PLINTH.h + 0.0212, 0) : null;
       if (drawn) this.ownedGeos.push(drawn);
       const mat = i === ENAMEL_SAMPLE
         ? gemMaterial(this.deps.paint)
@@ -457,6 +500,7 @@ export class PrologueWorld {
       const marker = new THREE.Mesh(drawn ?? sGeo, mat);
       marker.name = `quest-prologue-sample-marker-${i}`;
       root.add(marker);
+      if (drawn) root.add(new THREE.Mesh(plinthGeo, plinthMat));
       this.sampleGroup.add(root);
       this.sampleRoots.push(root);
       this.sampleLocals.push({ x: p.x, y: p.y, z: p.z });
@@ -497,6 +541,7 @@ export class PrologueWorld {
     this.applyBeatLook();
     crystal.position.copy(this.crystalHomeLocal);
     crystal.rotation.set(0.18, IDLE_YAW_RAD, 0);
+    this.crystal.setHead(this.tmpVec.copy(this.crystalHomeLocal).negate());
     this.crystal.update(0, 0, this.deps.isReducedMotion());
     this.paintCard();
 
@@ -579,6 +624,11 @@ export class PrologueWorld {
       this.clockSec += Math.min(0.05, Math.max(0, ctx.dt));
     }
     this.sky?.update(this.clockSec, reduced);
+    // One that loaded while all was dark is there at once: the shot is its fade.
+    if (!this.shot.started && this.sky?.settled) this.sky.finish();
+    const opening = this.shot.step(ctx.dt, this.sky?.settled ?? true, reduced || this.deps.isPassthrough());
+    this.sky?.setFront(opening.front);
+    if (this.cardMesh) this.cardMesh.material.opacity = opening.card;
 
     // Grab, turn, and pass the enamel crystal between hands.
     if (this.crystalMesh) {
@@ -648,13 +698,15 @@ export class PrologueWorld {
         }
       }
       const size = this.beatIdx === 1 ? SAMPLES_CRYSTAL_SCALE : 1;
-      const now = this.crystalMesh.scale.x;
-      this.crystalMesh.scale.setScalar(reduced ? size : now + (size - now) * Math.min(1, ctx.dt * 6));
+      this.crystalSize = reduced ? size : this.crystalSize + (size - this.crystalSize) * Math.min(1, ctx.dt * 6);
+      this.crystalMesh.scale.setScalar(this.crystalSize * opening.crystalSize);
+      this.crystal?.setOpening(opening.crystalLight, opening.crystalSize);
       // Where the head is, seen from the crystal (the anchor itself when there is no head pose).
       if (ctx.viewer) this.toViewer.set(ctx.viewer.x, ctx.viewer.y, ctx.viewer.z).applyMatrix4(this.invAnchorMat.copy(this.anchorGroup.matrixWorld).invert());
       else this.toViewer.set(0, 0, 0);
       this.toViewer.sub(this.crystalMesh.position);
-      this.crystal?.update(this.clockSec, ctx.dt, reduced, heldBy !== null, this.toViewer);
+      // The atoms wait inside the star until it is alight, unless the player has already read on.
+      this.crystal?.update(this.clockSec, opening.atoms || this.beatIdx > 0 ? ctx.dt : 0, reduced, heldBy !== null, this.toViewer);
     }
 
     // Update Beat 2 sample world positions for ray picking & fingertip touch.
@@ -666,7 +718,7 @@ export class PrologueWorld {
         this.sampleRoots[i].getWorldPosition(this.tmpVec);
         const wp = this.sampleWorldScratch[i];
         wp.x = this.tmpVec.x;
-        wp.y = this.tmpVec.y;
+        wp.y = this.tmpVec.y + SAMPLE_MID_M;
         wp.z = this.tmpVec.z;
         const s = i === this.selectedSampleIdx ? 1.32 : 1.0;
         this.sampleRoots[i].scale.setScalar(s);
@@ -787,7 +839,7 @@ export class PrologueWorld {
 
   /** The gloves, once a frame, under an open card too. */
   stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
-    this.hands?.step(dt, left, right, this.deps.isPassthrough());
+    this.hands?.step(dt, left, right, this.deps.isPassthrough(), this.shot.look.crystalLight);
   }
 
   private advance(): void {
