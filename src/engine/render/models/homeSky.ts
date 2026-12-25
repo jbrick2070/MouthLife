@@ -85,7 +85,7 @@ const POOL_FRAG = /* glsl */ `
   varying vec2 vDisc;
   void main() {
     float fall = max(0.0, 1.0 - length(vDisc) / 1.5);
-    gl_FragColor = vec4(vTint * fall * fall * 0.9, 1.0);
+    gl_FragColor = vec4(vTint, fall * fall * 0.75);
     #include <colorspace_fragment>
   }
 `;

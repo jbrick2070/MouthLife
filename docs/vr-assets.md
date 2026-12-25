@@ -219,3 +219,7 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\{
 ### The flat game's painted globe (`src/assets/models/home_earth*.webp`, flat web only, NOT in `allowedFiles.mjs`)
 
 Copies of the newer Home globe maps baked from the project's own coast map (no paid generation): `home_earth.webp` (2048x1024 colour, 261,286 bytes) and `home_earth_mask.webp` (red clouds, green town lights, blue land; resized to 1024x512 with `cwebp -q 86 -sharp_yuv`, 134,768 bytes).
+
+### The flat game's opening (`src/assets/models/`, flat web only, NOT in `allowedFiles.mjs`)
+
+`sample_{gold,iron,quartz}.{mlp,webp}` are byte copies of `vr_sample_*` above (the web page may not import VR files). `dying_star.webp` (512x512, 28 KB) is cut from the prologue's own painted sky (`vr_sky_prologue.webp`, crop 640x640 at 704,0, soft round alpha edge; code-painted, no paid generation).
