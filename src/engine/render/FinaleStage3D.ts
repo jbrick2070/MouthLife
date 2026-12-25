@@ -1613,6 +1613,8 @@ export class FinaleStage3D {
     uAuroraB: { value: new THREE.Color(0xa78bfa) },
   };
   private skyFor = -2;
+  /** Whether the credits city on screen had its painted evening as it appeared. */
+  private creditPainted = false;
   private sunNow: FinaleSun | null = null;
   private readonly reliefs = new Map<number, CityRelief>();
   /** This city with its 3D models, for its own show; `reliefs` are the drawings, which the ending's credits show. */
@@ -2531,8 +2533,14 @@ export class FinaleStage3D {
     this.camera.updateMatrixWorld();
   }
 
-  /** The sky over city `index` (-1: plain night), lit as at show time `t` or at `override`. */
-  private setSky(index: number, aurora: number, t: number, override: number): void {
+  /** A credits city keeps the sky it appears under: a painted evening that comes later would pop in mid-flight. */
+  private setCreditSky(index: number, alpha: number, t: number): void {
+    if (this.skyFor !== index) this.creditPainted = skyStripNow(index) !== null;
+    this.setSky(index, alpha * 0.6, t, alpha, this.creditPainted);
+  }
+
+  /** The sky over city `index` (-1: plain night), lit as at show time `t` or at `override`; `painted`: with its strip. */
+  private setSky(index: number, aurora: number, t: number, override: number, painted = true): void {
     const u = this.skyUniforms;
     u.uTime.value = this.reducedMotion ? 4 : t;
     u.uAurora.value = aurora;
@@ -2543,7 +2551,7 @@ export class FinaleStage3D {
     const sun = index >= 0 ? this.sunNow : null;
     if (sun) u.uSun.value.set((sun.x - 32) / 74, (sun.radius / 74) * 1.4, 1, 0);
     else u.uSun.value.z = 0;
-    const strip = index >= 0 && this.quality !== 'low' ? skyStripNow(index) : null;
+    const strip = painted && index >= 0 && this.quality !== 'low' ? skyStripNow(index) : null;
     const lay = FINALE_SKIES[FINALE_HOST_IDS[index] ?? ''];
     u.uStrip.value = strip;
     if (strip && lay) u.uStripFx.value.set(lay.from, lay.wide, lay.repeats, 0);
@@ -3323,7 +3331,7 @@ export class FinaleStage3D {
         this.burstB.set(0, 0, 0, 0);
       }
       relief?.update(T.end, this.reducedMotion, credit.alpha, this.reducedMotion ? null : t, this.burstA, this.burstB);
-      this.setSky(credit.index, credit.alpha * 0.6, t, credit.alpha);
+      this.setCreditSky(credit.index, credit.alpha, t);
       if (city) this.drawShow(city, within - 0.6, credit.alpha);
     } else {
       this.showOnly(-1);

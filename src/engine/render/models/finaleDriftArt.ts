@@ -94,15 +94,17 @@ export function followQuality(bus: EventBus, stageNow: () => number, finishes: (
 }
 
 /**
- * A city of the grand ending's credits: its models and, unless they are long in coming, its painted evening and the
- * station's Earth. Null when it cannot be had.
+ * A city of the grand ending's credits: its models, with the station's Earth unless it is long in coming. Its painted
+ * evening is asked for too but not waited for: the show takes it if it is there as the city appears. Null when the
+ * models cannot be had.
  */
 export async function loadCreditsCity(worldIndex: number): Promise<CityKit | null> {
   const city = FINALE_HOST_IDS[worldIndex];
   if (!city) return null;
-  const pictures = Promise.all([skylineModelPlan(city)?.finaleEarthBox ? load('earth') : null, load(`sky:${city}`)]);
+  void load(`sky:${city}`);
+  const earth = skylineModelPlan(city)?.finaleEarthBox ? load('earth').then(() => null) : null;
   const kit = await loadCityKit(city);
-  if (kit) await inTime(pictures);
+  if (kit) await inTime(earth);
   return kit;
 }
 

@@ -810,9 +810,10 @@ describe('the city files', () => {
     fromDisk();
     const fromFiles = globalThis.fetch as (url: string) => Promise<Response>;
     vi.stubGlobal('fetch', (url: string) => (url.includes('/sky/') ? new Promise(() => undefined) : fromFiles(url)));
-    const kit = await Promise.race([loadCreditsCity(0), new Promise((r) => setTimeout(() => r('waiting'), OPTIONAL_PICTURE_MS + 2000))]);
-    expect(kit).toMatchObject({ city: 'toronto' });
-  }, 10_000);
+    await loadCityKit('toronto');
+    const kit = await Promise.race([loadCreditsCity(0), new Promise((r) => setTimeout(() => r('waiting'), OPTIONAL_PICTURE_MS / 2))]);
+    expect(kit, 'the models are here: the dark moment they stand in may be next').toMatchObject({ city: 'toronto' });
+  });
 
   it('a file that fails gives nothing, keeps nothing, and is tried again next time', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
