@@ -388,6 +388,25 @@ function sculptContactRidge(w: AABB2D, baseH: number, seed: number): THREE.Buffe
   return geo;
 }
 
+/** A mounted stage's enamel with another surface or teeth, made ready off the scene. */
+export interface StageRestyle {
+  /** The new meshes, to compile and upload before they are shown. */
+  stand: THREE.Group;
+  apply: () => void;
+  discard: () => void;
+}
+
+export interface CartridgeStageBuild {
+  group: THREE.Group;
+  dispose: () => void;
+  gingivaMaterials: THREE.ShaderMaterial[];
+  /**
+   * What it takes to show this stage with `material` on its enamel and, given `teeth`, the sculpted walls (and the
+   * arch, when `arch`), or null when it already does. For what arrives after the stage was built.
+   */
+  restyle: (material: THREE.ShaderMaterial, teeth: ToothModels | null, arch: boolean) => StageRestyle | null;
+}
+
 export function buildCartridgeStageGroup(
   cartridge: WorldCartridge,
   enamelMaterial: THREE.ShaderMaterial,
@@ -395,7 +414,7 @@ export function buildCartridgeStageGroup(
   teeth: ToothModels | null = null,
   /** The arch round the board needs the stage's own shader: the shared one would show the board's plaque on it. */
   arch = true
-): { group: THREE.Group; dispose: () => void; gingivaMaterials: THREE.ShaderMaterial[] } {
+): CartridgeStageBuild {
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
 
@@ -469,22 +488,52 @@ export function buildCartridgeStageGroup(
   crownGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   crownGeo.computeVertexNormals();
   disposables.push(crownGeo);
-  group.add(new THREE.Mesh(crownGeo, enamelMaterial));
+  const floor = new THREE.Mesh(crownGeo, enamelMaterial);
+  group.add(floor);
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
+  const sculpted = (models: ToothModels, withArch: boolean): THREE.BufferGeometry =>
+    buildModelCrowns(stageCrownPlaces(cartridge).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG), models);
+  let wallGeo: THREE.BufferGeometry | null = null;
   if (teeth) {
-    const crowns = buildModelCrowns(stageCrownPlaces(cartridge).filter((p) => arch || p.encodedQuad !== STAGE_RIM_FLAG), teeth);
-    disposables.push(crowns);
-    group.add(new THREE.Mesh(crowns, enamelMaterial));
+    wallGeo = sculpted(teeth, arch);
   } else if (allWalls.length > 0) {
     const ridgeGeos = allWalls.map((w, idx) =>
       sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7)
     );
-    const mergedRidges = mergeBufferGeometriesSimple(ridgeGeos);
+    wallGeo = mergeBufferGeometriesSimple(ridgeGeos);
     for (const g of ridgeGeos) g.dispose();
-    disposables.push(mergedRidges);
-    group.add(new THREE.Mesh(mergedRidges, enamelMaterial));
   }
+  let walls = wallGeo ? new THREE.Mesh(wallGeo, enamelMaterial) : null;
+  if (walls) group.add(walls);
+  /** What the walls are drawn from now: the teeth (null: drawn ridges) and whether the arch is among them. */
+  let worn = { teeth, arch: !!teeth && arch };
+
+  const restyle = (material: THREE.ShaderMaterial, models: ToothModels | null, withArch: boolean): StageRestyle | null => {
+    const next = models ? { teeth: models, arch: withArch } : worn;
+    const newGeometry = next.teeth !== worn.teeth || next.arch !== worn.arch;
+    if (!newGeometry && floor.material === material) return null;
+    const geometry = newGeometry && next.teeth ? sculpted(next.teeth, next.arch) : (walls?.geometry ?? null);
+    const stand = new THREE.Group();
+    stand.add(new THREE.Mesh(crownGeo, material));
+    if (geometry) stand.add(new THREE.Mesh(geometry, material));
+    return {
+      stand,
+      apply: () => {
+        floor.material = material;
+        if (geometry) {
+          if (!walls) group.add((walls = new THREE.Mesh(geometry, material)));
+          if (walls.geometry !== geometry) walls.geometry.dispose();
+          walls.geometry = geometry;
+          walls.material = material;
+        }
+        worn = next;
+      },
+      discard: () => {
+        if (newGeometry) geometry?.dispose();
+      },
+    };
+  };
 
   // Scalloped coral gingiva bed with interdental papillae at each tooth seam (1 draw call)
   const gumGeo = new THREE.PlaneGeometry(cartridge.worldWidth + 14, cartridge.worldDepth + 14, 96, 48);
@@ -512,11 +561,14 @@ export function buildCartridgeStageGroup(
   gumGeo.computeVertexNormals();
   const gumMat = createGingivaMaterial(cartridge.palette.gingivaHex);
   disposables.push(gumGeo, gumMat);
+  // The walls' geometry can be swapped by `restyle`, so the one worn at the end is the one to free.
+  disposables.push({ dispose: () => walls?.geometry.dispose() });
   group.add(new THREE.Mesh(gumGeo, gumMat));
 
   return {
     group,
     gingivaMaterials: [gumMat],
+    restyle,
     dispose: () => {
       for (const d of disposables) d.dispose();
     },

@@ -35,6 +35,7 @@ import {
   buildCompanionArchGroup,
   COMPANION_ARCH_ORIGIN,
   COMPANION_UPPER_MIRROR_Y,
+  type CartridgeStageBuild,
   type CompanionArchBuild,
 } from './CartridgeMeshBuilder';
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
@@ -228,11 +229,9 @@ export class SceneManager {
   private readonly rinseBackdrop = new RinseBackdrop();
   /** The canvas size and pixel ratio last written, so a resize to the same ones leaves it alone. */
   private sizeWritten = '';
-  private cartridgeStage: {
-    group: THREE.Group;
-    dispose: () => void;
-    gingivaMaterials: THREE.ShaderMaterial[];
-  } | null = null;
+  private cartridgeStage: CartridgeStageBuild | null = null;
+  /** Counts `dressStage` calls, so an older one that finishes late leaves the newer one's work alone. */
+  private dressTurn = 0;
   private companionTouch: CompanionTouchSystem | null = null;
 
   // Arcade "juice": trauma camera micro-shake & FOV punch (applied on top of the damped rig)
@@ -532,6 +531,7 @@ export class SceneManager {
     });
     void loadToothModels(true).then((models) => {
       this.stageTeeth = models;
+      void this.dressStage();
     });
   }
 
@@ -544,8 +544,28 @@ export class SceneManager {
     const stand = new THREE.Mesh(new THREE.BufferGeometry(), material);
     const ok = await this.warmed(stand);
     stand.geometry.dispose();
-    if (ok && this.graphicsState === 'ready') this.stageSurface = material;
-    else material.dispose();
+    if (ok && this.graphicsState === 'ready') {
+      this.stageSurface = material;
+      await this.dressStage();
+    } else {
+      (material.uniforms.uStageFilm.value as THREE.Texture | null)?.dispose();
+      material.dispose();
+    }
+  }
+
+  /**
+   * A stage mounted before its own surface or the sculpted teeth were ready (a dive pressed at once) gets them
+   * as they come: compiled in the background first, as ever, then swapped in between two frames.
+   */
+  private async dressStage(): Promise<void> {
+    const stage = this.cartridgeStage;
+    if (!stage || !this.webglAvailable || this.graphicsState !== 'ready') return;
+    const turn = ++this.dressTurn;
+    const next = stage.restyle(this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface);
+    if (!next) return;
+    const ok = await this.warmed(next.stand);
+    if (ok && turn === this.dressTurn && this.cartridgeStage === stage) next.apply();
+    else next.discard();
   }
 
   /** `warmObject` for something the game can do without: false too when it goes wrong. */
