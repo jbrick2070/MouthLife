@@ -47,6 +47,21 @@ export function comfortVignetteTarget(
   return Math.min(1, Math.max(base * 1.4, base + 0.32));
 }
 
+/** The ending's flight: below this share of its top speed the comfort edge stays open. */
+export const FLIGHT_EDGE_FROM = 0.75;
+
+/**
+ * The comfort edge in the ending's flight (0..1). The cockpit's frame stands still round the player all the
+ * way, so `normal` keeps the view open and closes only over the fastest quarter, as tight at the top speed
+ * as it always was. `strong` is for players who asked for more: it closes from the start, as in driving.
+ */
+export function flightVignetteTarget(pref: 'off' | 'normal' | 'strong', speedMps: number, topMps: number): number {
+  if (pref !== 'normal') return comfortVignetteTarget(pref, speedMps, topMps * 0.35, topMps);
+  const from = topMps * FLIGHT_EDGE_FROM;
+  const over = Math.min(1, Math.max(0, (speedMps - from) / (topMps - from)));
+  return over * over;
+}
+
 /** The clear half-angle (degrees) for a strength: medium at 0.5, tight at 1; nothing drawn at 0. */
 export function vignetteInnerDeg(strength: number): number {
   const s = Math.min(1, Math.max(0, strength));

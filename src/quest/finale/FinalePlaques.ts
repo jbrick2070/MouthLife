@@ -9,6 +9,7 @@ import {
   ENDING_TIMES,
   FINALE_HOST_IDS,
   FINALE_TEXT,
+  FINALE_TIMES,
   MOLAR_FINISH_COLORS,
   PRIZE_LOOK,
   finaleClimbStatus,
@@ -37,7 +38,20 @@ interface PillRect {
 }
 
 const HUD_PLANE_W = 1.92;
-const HUD_PLANE_H = 1.08;
+const HUD_PLANE_H = 1.44;
+/**
+ * The plaque stands this much above the place it is given (metres, at scale 1): the title is 19 degrees up,
+ * over the flight's subject and under the roof ring, and the buttons are 14 degrees down, under it.
+ */
+const HUD_RISE = 0.18;
+/** The title's top edge on the canvas in the flight, and the lower one of the take-off line, before anything flies. */
+const TITLE_Y = 40;
+const TAKE_OFF_Y = 302;
+/**
+ * When the line about the climb shows, in ride seconds: with the way up the mountain, and gone once the
+ * rings of teeth open where it stands (the flat game's FINALE_TEXT.climb runs on into them).
+ */
+const CLIMB_TITLE: readonly [number, number] = [FINALE_TIMES.molarEnd + 0.2, FINALE_TIMES.portalOpen - 0.4];
 const PILL_HIT_PAD_PX = 14;
 
 function pointInPillRect(r: PillRect, cx: number, cy: number): boolean {
@@ -153,10 +167,10 @@ export class FinalePlaques {
     this.allGold = finishes.length >= 5 && finishes.every((f) => f === 'pristine');
     this.hosts = FINALE_HOST_IDS.map((_, i) => resolveHostInfo(i));
 
-    // 1. World-space HUD & Host Cameo plaque (1280x720, placed 2.4 m ahead, 1.85 m wide).
+    // 1. World-space HUD & Host Cameo plaque (1280x960, placed 2.4 m ahead, 1.92 m wide).
     this.hudCanvas = document.createElement('canvas');
     this.hudCanvas.width = 1280;
-    this.hudCanvas.height = 720;
+    this.hudCanvas.height = 960;
     this.hudCtx = this.hudCanvas.getContext('2d')!;
     this.hudTex = new THREE.CanvasTexture(this.hudCanvas);
     this.hudTex.colorSpace = THREE.SRGBColorSpace;
@@ -172,7 +186,7 @@ export class FinalePlaques {
       depthTest: false,
       depthWrite: false,
     });
-    this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(HUD_PLANE_W, HUD_PLANE_H), hudMat);
+    this.hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(HUD_PLANE_W, HUD_PLANE_H).translate(0, HUD_RISE, 0), hudMat);
     this.hudMesh.name = 'quest-finale-hud';
     this.hudMesh.renderOrder = 1002;
     this.hudMesh.frustumCulled = false;
@@ -262,7 +276,7 @@ export class FinalePlaques {
       const W = this.hudCanvas.width;
       const H = this.hudCanvas.height;
       const cx = (lx / HUD_PLANE_W + 0.5) * W;
-      const cy = (0.5 - ly / HUD_PLANE_H) * H;
+      const cy = (0.5 - (ly - HUD_RISE) / HUD_PLANE_H) * H;
       if (pointInPillRect(this.skipPill, cx, cy)) return 'skip';
       if (pointInPillRect(this.viewsPill, cx, cy)) return 'views';
       return null;
@@ -281,7 +295,7 @@ export class FinalePlaques {
     const W = this.hudCanvas.width;
     const H = this.hudCanvas.height;
     const lx = ((r.x + r.w * 0.5) / W - 0.5) * HUD_PLANE_W;
-    const ly = (0.5 - (r.y + r.h * 0.5) / H) * HUD_PLANE_H;
+    const ly = HUD_RISE + (0.5 - (r.y + r.h * 0.5) / H) * HUD_PLANE_H;
     const v = new THREE.Vector3(lx, ly, 0).applyMatrix4(this.hudMesh.matrixWorld);
     return { x: v.x, y: v.y, z: v.z };
   }
@@ -304,7 +318,7 @@ export class FinalePlaques {
     const showCity = finaleTextVisible(FINALE_TEXT.city, t);
     const showMolar = finaleTextVisible(FINALE_TEXT.molar, t);
     const showBubble = finaleTextVisible(FINALE_TEXT.bubble, t);
-    const showClimb = finaleTextVisible(FINALE_TEXT.climb, t);
+    const showClimb = finaleTextVisible(CLIMB_TITLE, t);
     const host = finaleHost(t, reducedMotion);
 
     const langKey = vrTextKey();
@@ -356,19 +370,19 @@ export class FinalePlaques {
       this.drawBanner(
         g,
         W,
-        62,
+        TAKE_OFF_Y,
         vrT('Ready to Fly?'),
         formatTakeOffLine(controlNames),
         info.bannerAccent,
       );
     } else if (showMolar) {
       const f = this.finishes[this.worldIndex] ?? 'clean';
-      this.drawBanner(g, W, 62, vrT('Starlight Sparkle'), vrT(finishLabel(f)), '#e0f2fe');
+      this.drawBanner(g, W, TITLE_Y, vrT('Starlight Sparkle'), vrT(finishLabel(f)), '#e0f2fe');
     } else if (showCity) {
       this.drawBanner(
         g,
         W,
-        62,
+        TITLE_Y,
         vrT('{0} Shines!', info.cityName),
         `${vrT(info.worldTitle)} • ${vrT(info.tagline)}`,
         info.bannerAccent,
@@ -385,7 +399,7 @@ export class FinalePlaques {
       const sub = nextCityInfo
         ? vrT('Next Destination: {0}', nextCityInfo.cityName)
         : vrT('All 5 Cities Shining Together!');
-      this.drawBanner(g, W, 62, headline, sub, '#5eead4');
+      this.drawBanner(g, W, TITLE_Y, headline, sub, '#5eead4');
     }
 
     // Gold-rimmed waving host cameo (honoring city's hostSide: right for Station Aurora, left for others).
@@ -472,14 +486,14 @@ export class FinalePlaques {
         this.drawBanner(
           g,
           W,
-          62,
+          TITLE_Y,
           vrT('Starlight Sparkle Complete!'),
           vrT('All 5 Cities Reunited Among the Stars'),
           '#facc15',
         );
       } else if (creditVisible) {
         const info = this.hosts[creditIdx] ?? this.hosts[0];
-        this.drawBanner(g, W, 62, vrT(info.cityName), `${info.hostName} • ${vrT(info.hostRole)}`, info.bannerAccent);
+        this.drawBanner(g, W, TITLE_Y, vrT(info.cityName), `${info.hostName} • ${vrT(info.hostRole)}`, info.bannerAccent);
         this.drawHostCameo(g, W, info, Math.min(1, endingPose.creditAlpha), wave, null);
       } else if (showThanks) {
         const sub = showBonus
@@ -487,7 +501,7 @@ export class FinalePlaques {
             ? vrT('Every city gleaming in Fluoride Gold — a special wink for you!')
             : vrT('A hug from the Starlight Sparkle! Get gold in every city for a surprise.')
           : vrT('A Hug for You!');
-        this.drawBanner(g, W, 62, vrT('Thank You for Caring for Every Smile!'), sub, '#facc15');
+        this.drawBanner(g, W, TITLE_Y, vrT('Thank You for Caring for Every Smile!'), sub, '#facc15');
       }
 
       this.drawBottomPills(g, W, H, viewMode, reducedMotion, skipReady, skipProgress, vrT('Hold {0} to skip', controlNames.skip), formatViewsButton(controlNames), hoveredPill);
@@ -573,8 +587,8 @@ export class FinalePlaques {
     bubbleText: string | null,
   ): void {
     const onRight = info.hostSide === 'right';
-    // Sit cleanly above the bottom comfort/skip pills (y=656) on both left and right sides.
-    const footY = 586 + (1 - rise) * 140;
+    // Sit cleanly above the bottom comfort/skip pills (y=888) on both left and right sides.
+    const footY = 826 + (1 - rise) * 140;
     const baseX = onRight ? W - 165 : 165;
     const dir = onRight ? -1 : 1;
     const s = 230;

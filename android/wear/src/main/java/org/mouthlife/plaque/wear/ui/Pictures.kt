@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import org.mouthlife.plaque.wear.ritual.BrushQuadrant
 import org.mouthlife.plaque.wear.ritual.BrushSurface
 import kotlin.math.PI
@@ -45,7 +46,7 @@ private fun Path.line(points: List<P>): Path {
 private fun o(p: P) = Offset(p.x.toFloat(), p.y.toFloat())
 
 /** A rounded rectangle's outline, sampled, in a tooth's own frame. */
-private fun roundedRect(l: Double, d: Double, r: Double): List<P> {
+internal fun roundedRect(l: Double, d: Double, r: Double): List<P> {
     val out = mutableListOf<P>()
     val corners = listOf(
         Triple(l / 2 - r, r, -PI / 2), Triple(l / 2 - r, d - r, 0.0),
@@ -87,7 +88,7 @@ fun toothOutline(t: Tooth): List<P> {
     return local.map { t.at(it.x, it.y) }
 }
 
-private fun bounds(points: List<P>): Rect {
+internal fun bounds(points: List<P>): Rect {
     var l = Double.MAX_VALUE
     var tp = Double.MAX_VALUE
     var r = -Double.MAX_VALUE
@@ -116,17 +117,21 @@ private fun smooth(pts: List<P>): Path {
 
 /**
  * The camera: the whole mouth at zoom 0, close on the quarter at zoom 1 (its teeth with room for the
- * side marks), never showing past the mouth's frame. Returns (scale, focus x, focus y).
+ * side marks, and the whole outside brush). It may show past the mouth's frame only as far as the
+ * brush reaches: only plain background lies out there. Returns (scale, focus x, focus y).
  */
-private fun camera(focus: BrushQuadrant?, zoom: Float, w: Double, h: Double): Triple<Double, Double, Double> {
+internal fun camera(focus: BrushQuadrant?, zoom: Float, w: Double, h: Double, density: Double): Triple<Double, Double, Double> {
     if (focus == null || zoom <= 0.0005f || w <= 1 || h <= 1) return Triple(1.0, w / 2, h / 2)
-    val u = MouthGeometry.unit(w, h)
-    val box = bounds(MouthGeometry.teeth(focus, w, h).flatMap { toothOutline(it) }).inflate((u * 0.1).toFloat())
-    val close = min(2.0, max(1.0, min(w / box.width, h / box.height)))
+    val (teeth, reach) = framing(focus, w, h, density)
+    val left = min(teeth.left, reach.left).toDouble()
+    val top = min(teeth.top, reach.top).toDouble()
+    val right = max(teeth.right, reach.right).toDouble()
+    val bottom = max(teeth.bottom, reach.bottom).toDouble()
+    val close = min(2.0, max(1.0, min(w / (right - left), h / (bottom - top))))
     val halfW = w / (2 * close)
     val halfH = h / (2 * close)
-    val fx = min(max(box.center.x.toDouble(), halfW), w - halfW)
-    val fy = min(max(box.center.y.toDouble(), halfH), h - halfH)
+    val fx = min(max((left + right) / 2, halfW + min(0.0, reach.left.toDouble())), w - halfW + max(0.0, reach.right - w))
+    val fy = min(max((top + bottom) / 2, halfH + min(0.0, reach.top.toDouble())), h - halfH + max(0.0, reach.bottom - h))
     val z = zoom.toDouble()
     return Triple(1 + (close - 1) * z, w / 2 + (fx - w / 2) * z, h / 2 + (fy - h / 2) * z)
 }
@@ -134,7 +139,7 @@ private fun camera(focus: BrushQuadrant?, zoom: Float, w: Double, h: Double): Tr
 private inline fun DrawScope.withCamera(focus: BrushQuadrant?, zoom: Float, block: DrawScope.() -> Unit) {
     val w = size.width.toDouble()
     val h = size.height.toDouble()
-    val (k, cx, cy) = camera(focus, zoom, w, h)
+    val (k, cx, cy) = camera(focus, zoom, w, h, density.toDouble())
     withTransform({
         translate((w / 2).toFloat(), (h / 2).toFloat())
         scale(k.toFloat(), k.toFloat(), Offset.Zero)
@@ -192,7 +197,7 @@ fun SmileMouth(dimmed: Boolean, modifier: Modifier = Modifier) {
  * The whole mouth from above, like a dental chart: two jaws, seven teeth in each quarter, the
  * tongue. The quarter being brushed lights its teeth ("outside" adds a gold line on the cheek side,
  * "inside" a dashed line on the tongue side, "chewing" the grooves on top); floss puts a thread in
- * every gap of its arch; quarters already brushed get a gold outline. [zoom] moves the camera from
+ * every gap of its arch; quarters already brushed turn clean ivory. [zoom] moves the camera from
  * the whole mouth (0) to close on [focus] (1).
  */
 @Composable
@@ -265,7 +270,7 @@ private fun DrawScope.drawQuarter(q: BrushQuadrant, mode: MouthMode, dimmed: Boo
     val arch = MouthGeometry.arch(q.isUpper, w, h)
     val teeth = MouthGeometry.teeth(q, w, h)
     val outlines = teeth.map { Path().polygon(toothOutline(it)) }
-    val (front, back) = MouthGeometry.angles(q)
+    val (front, back) = MouthGeometry.angles(q, w, h)
     val thin = max(1.0 * density, u * 0.009).toFloat()
     val mark = max(1.3 * density, u * 0.013).toFloat()
 
@@ -288,6 +293,7 @@ private fun DrawScope.drawQuarter(q: BrushQuadrant, mode: MouthMode, dimmed: Boo
                 surface = mode.surface
             } else if (mode.doneMask and (1 shl q.ordinal) != 0) {
                 done = true
+                fill = WatchLook.cleanTooth
             }
             isNext = q == mode.next
         }
@@ -332,8 +338,7 @@ private fun DrawScope.drawQuarter(q: BrushQuadrant, mode: MouthMode, dimmed: Boo
             drawPath(shadow, Color.Black.copy(alpha = 0.45f))
             drawPath(path, fill)
             val b = path.getBounds()
-            drawPath(path, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.36f else 0.14f), Color.Transparent), startY = b.top, endY = b.bottom))
-            if (done) drawPath(path, WatchLook.gold.copy(alpha = 0.9f), style = Stroke(width = thin))
+            drawPath(path, Brush.verticalGradient(listOf(Color.White.copy(alpha = if (lit) 0.36f else if (done) 0.22f else 0.14f), Color.Transparent), startY = b.top, endY = b.bottom))
         }
         if (surface == BrushSurface.CHEWING_GROOVES) drawGroove(t, path, u)
     }
@@ -400,82 +405,48 @@ private fun DrawScope.drawGroove(t: Tooth, outline: Path, u: Double) {
 /**
  * The toothbrush on the quarter being brushed, at tooth [position] (0 front ... 6 back molar, in
  * between while gliding): from the side on the outside and the inside (bristles against the teeth),
- * from above on the chewing tops. It follows the mouth's camera.
+ * from above on the chewing tops. It follows the mouth's camera. Outside, the whole brush fits only
+ * close up, so it comes in with the camera.
  */
 @Composable
 fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: () -> Float, focus: BrushQuadrant?, zoom: () -> Float, dimmed: Boolean, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
+    Canvas(modifier.graphicsLayer { alpha = brushAlpha(surface, focus, zoom()) }) {
         withCamera(focus, zoom()) {
             val w = size.width.toDouble()
             val h = size.height.toDouble()
             val u = MouthGeometry.unit(w, h)
-            val teeth = MouthGeometry.teeth(quadrant, w, h)
-            val p = min((teeth.size - 1).toDouble(), max(0.0, position().toDouble()))
-            val i0 = floor(p).toInt()
-            val i1 = min(teeth.size - 1, i0 + 1)
-            val f = p - i0
-            val a = teeth[i0]
-            val b = teeth[i1]
-            val edge = P.mix(a.edge, b.edge, f)
-            val along = P.mix(a.along, b.along, f).unit()
-            val inward = P.mix(a.inward, b.inward, f).unit()
-            val depth = a.depth + (b.depth - a.depth) * f
-            fun pt(x: Double, y: Double) = Offset((edge.x + along.x * x + inward.x * y).toFloat(), (edge.y + along.y * x + inward.y * y).toFloat())
-            fun rect(x0: Double, y0: Double, x1: Double, y1: Double) = Path().apply {
-                val pts = listOf(pt(x0, y0), pt(x1, y0), pt(x1, y1), pt(x0, y1))
-                moveTo(pts[0].x, pts[0].y); pts.drop(1).forEach { lineTo(it.x, it.y) }; close()
-            }
-            // sized by the quarter's average tooth, so it does not grow on the molars
-            val s = teeth.map { it.length }.average()
-            val headL = s * 1.45
-            val gap = u * 0.004
-            val head: Path
-            val neck = Path()
+            val brush = brushShape(MouthGeometry.teeth(quadrant, w, h), surface, position().toDouble(), u, density.toDouble())
+            val head = Path().polygon(brush.head)
+            val neck = Path().line(listOf(brush.neckStart, brush.gripStart))
+            val grip = Path().line(listOf(brush.gripStart, brush.handleEnd))
             val bristles = Path()
-            val tufts = mutableListOf<Offset>()
-            val r = (s * 0.085).toFloat()
-            if (surface == BrushSurface.CHEWING_GROOVES) {
-                val headW = s * 0.62
-                val cy = depth / 2
-                head = rect(-headL / 2, cy - headW / 2, headL / 2, cy + headW / 2)
-                pt(-headL / 2, cy).let { neck.moveTo(it.x, it.y) }
-                pt(-headL / 2 - s * 0.95, cy).let { neck.lineTo(it.x, it.y) }
-                for (row in listOf(-1.0, 1.0)) for (k in 0 until 4) tufts += pt((k - 1.5) * headL * 0.22, cy + row * headW * 0.22)
-            } else {
-                val outside = surface == BrushSurface.OUTER_CHEEK
-                val headT = s * 0.42
-                val bristleL = s * 0.38
-                val sign = if (outside) -1.0 else 1.0
-                val base = if (outside) -gap else depth + gap
-                val y0 = base + sign * bristleL
-                val y1 = y0 + sign * headT
-                head = rect(-headL / 2, min(y0, y1), headL / 2, max(y0, y1))
-                val mid = (y0 + y1) / 2
-                pt(-headL / 2, mid).let { neck.moveTo(it.x, it.y) }
-                pt(-headL / 2 - s * 0.95, mid + sign * s * 0.28).let { neck.lineTo(it.x, it.y) }
-                for (k in 0 until 4) {
-                    val x = (k - 1.5) * headL * 0.24
-                    pt(x, base).let { bristles.moveTo(it.x, it.y) }
-                    pt(x, y0).let { bristles.lineTo(it.x, it.y) }
-                }
+            for ((from, to) in brush.bristles) {
+                bristles.moveTo(from.x.toFloat(), from.y.toFloat())
+                bristles.lineTo(to.x.toFloat(), to.y.toFloat())
             }
-            val neckW = (s * 0.22).toFloat()
-            val bristleW = (s * 0.15).toFloat()
+            val tufts = brush.tufts.map { o(it) }
+            val r = brush.tuftR.toFloat()
+            val neckW = brush.neckW.toFloat()
+            val gripW = brush.gripW.toFloat()
+            val bristleW = brush.bristleW.toFloat()
             if (dimmed) {
                 val line = max(1.3 * density, u * 0.015).toFloat()
                 drawPath(head, Color.White, style = Stroke(width = line, join = StrokeJoin.Round))
                 drawPath(neck, Color.White, style = Stroke(width = line, cap = StrokeCap.Round))
+                drawPath(grip, Color.White, style = Stroke(width = line, cap = StrokeCap.Round))
                 drawPath(bristles, Color.White, style = Stroke(width = line, cap = StrokeCap.Round))
                 tufts.forEach { drawCircle(Color.White, r, it, style = Stroke(width = line * 0.8f)) }
                 return@withCamera
             }
             // a dark rim round everything, so the brush never melts into a tooth
-            val rim = (max(1.2 * density, u * 0.012) * 2).toFloat()
+            val rim = brush.rim.toFloat()
             drawPath(neck, WatchLook.background, style = Stroke(width = neckW + rim, cap = StrokeCap.Round))
+            drawPath(grip, WatchLook.background, style = Stroke(width = gripW + rim, cap = StrokeCap.Round))
             drawPath(bristles, WatchLook.background, style = Stroke(width = bristleW + rim, cap = StrokeCap.Round))
             drawPath(head, WatchLook.background, style = Stroke(width = rim, join = StrokeJoin.Round))
             drawPath(bristles, WatchLook.bristle, style = Stroke(width = bristleW, cap = StrokeCap.Round))
             drawPath(neck, Color.White, style = Stroke(width = neckW, cap = StrokeCap.Round))
+            drawPath(grip, WatchLook.gold, style = Stroke(width = gripW, cap = StrokeCap.Round))
             if (surface == BrushSurface.CHEWING_GROOVES) {
                 // a see-through head, so the grooves still show between the tufts
                 drawPath(head, WatchLook.background.copy(alpha = 0.4f))
@@ -485,6 +456,33 @@ fun MouthPacer(quadrant: BrushQuadrant, surface: BrushSurface, position: () -> F
                 drawPath(head, Color.White)
             }
         }
+    }
+}
+
+/** How strongly the brush shows: outside, pulled back, it would be cut off, so it fades in with the zoom. */
+internal fun brushAlpha(surface: BrushSurface, focus: BrushQuadrant?, zoom: Float): Float {
+    if (focus == null || surface != BrushSurface.OUTER_CHEEK) return 1f
+    val t = ((zoom - 0.7f) / 0.3f).coerceIn(0f, 1f)
+    return t * t * (3 - 2 * t)
+}
+
+/**
+ * Close on a quarter the neighbouring teeth fade out softly at the edge instead of being chopped:
+ * background-to-clear strips, drawn over the mouth and under the brush.
+ */
+@Composable
+fun MouthEdges(zoom: () -> Float, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val strength = zoom().coerceIn(0f, 1f)
+        if (strength <= 0f) return@Canvas
+        val solid = WatchLook.background.copy(alpha = strength)
+        val clear = WatchLook.background.copy(alpha = 0f)
+        val x = size.width * 0.07f
+        val y = size.height * 0.11f
+        drawRect(Brush.horizontalGradient(listOf(solid, clear), startX = 0f, endX = x), size = Size(x, size.height))
+        drawRect(Brush.horizontalGradient(listOf(clear, solid), startX = size.width - x, endX = size.width), topLeft = Offset(size.width - x, 0f), size = Size(x, size.height))
+        drawRect(Brush.verticalGradient(listOf(solid, clear), startY = 0f, endY = y), size = Size(size.width, y))
+        drawRect(Brush.verticalGradient(listOf(clear, solid), startY = size.height - y, endY = size.height), topLeft = Offset(0f, size.height - y), size = Size(size.width, y))
     }
 }
 
@@ -572,16 +570,25 @@ fun RinseCupIcon(dimmed: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
-/** A little toothbrush, for the brush title and the routine preview. */
+/**
+ * A little toothbrush, for the brush title and the routine preview: gold grip and neck, a white head
+ * and four tufts on its side. The same shapes on a 24-unit square as res/drawable/brush_mark.xml.
+ */
 @Composable
 fun ToothbrushIcon(modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val s = min(size.width, size.height)
         val ox = (size.width - s) / 2
         val oy = (size.height - s) / 2
-        fun pt(x: Float, y: Float) = Offset(ox + x * s, oy + y * s)
-        drawLine(WatchLook.outside, pt(0.15f, 0.85f), pt(0.7f, 0.3f), strokeWidth = s * 0.12f, cap = StrokeCap.Round)
-        drawLine(Color.White, pt(0.66f, 0.34f), pt(0.86f, 0.14f), strokeWidth = s * 0.14f, cap = StrokeCap.Round)
+        fun pt(x: Float, y: Float) = Offset(ox + x / 24f * s, oy + y / 24f * s)
+        for (i in 0..3) {
+            val x = 14.6f + 1.65f * i
+            val y = 9.4f - 1.65f * i
+            drawLine(WatchLook.bristle, pt(x - 1f, y - 1f), pt(x - 3.5f, y - 3.5f), strokeWidth = s * 1.5f / 24f)
+        }
+        drawLine(WatchLook.outside, pt(3.9f, 20.1f), pt(11.2f, 12.8f), strokeWidth = s * 3.3f / 24f, cap = StrokeCap.Round)
+        drawLine(WatchLook.outside, pt(11.2f, 12.8f), pt(15.2f, 8.8f), strokeWidth = s * 1.9f / 24f, cap = StrokeCap.Round)
+        drawLine(Color.White, pt(14.8f, 9.2f), pt(20.6f, 3.4f), strokeWidth = s * 2.9f / 24f, cap = StrokeCap.Round)
     }
 }
 

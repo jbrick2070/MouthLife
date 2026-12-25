@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
 import { decodeRideKit } from '../src/quest/finale/rideKit';
 import { ARCH_CONTACT, archPieces, boardRect, buildMouthArch, buildWallTeeth, checkMouthKit, plainGeometry, toothAt, wallTeeth } from '../src/quest/stage/mouthModels';
-import { QUEST_CROWN_FLAG } from '../src/quest/stage/streetShader';
+import { OralSurfaceGrid } from '../src/engine/surface/OralSurfaceGrid';
+import { QUEST_CROWN_BELOW, QUEST_CROWN_GREEN } from '../src/quest/stage/streetShader';
 import { crescentSulcusCartridge } from '../src/worlds/crescentSulcusCartridge';
 import { fluorapatiteCoastCartridge } from '../src/worlds/fluorapatiteCoastCartridge';
 import { neonAcidClockCartridge } from '../src/worlds/neonAcidClockCartridge';
@@ -33,9 +34,34 @@ describe('the 3D teeth and gums', () => {
     expect(g.boundingBox!.min.x).toBeCloseTo(Math.min(...walls.map((w) => w.minX)), 3);
     expect(g.boundingBox!.max.z).toBeCloseTo(Math.max(...walls.map((w) => w.maxZ)), 3);
     const colour = g.getAttribute('color');
-    for (let i = 0; i < colour.count; i += 37) expect(colour.getY(i)).toBe(QUEST_CROWN_FLAG);
+    for (let i = 0; i < colour.count; i++) expect(colour.getY(i)).toBeLessThan(QUEST_CROWN_BELOW);
     // One eye's share of the cab's triangle budget.
     expect(g.getIndex()!.count / 3).toBeLessThan(16_000);
+  });
+
+  it.each(CITIES.map((c) => [c.id, c] as const))('%s: a crown wears the plaque of the street beside it, and loses it when that street is clean', (_id, c) => {
+    const g = buildWallTeeth(c, kit)!;
+    const at = g.getAttribute('position');
+    const reachX = g.getAttribute('aToothId');
+    const reachZ = g.getAttribute('color');
+    const grid = new OralSurfaceGrid(c.worldWidth, c.worldDepth);
+    grid.bakeFromCartridge(c);
+    const cellAt = (x: number, z: number) => Math.floor((z / c.worldDepth) * grid.gridH) * grid.gridW + Math.floor((x / c.worldWidth) * grid.gridW);
+    const reads = () => Array.from({ length: at.count }, (_, i) => grid.density[cellAt(at.getX(i) + reachX.getX(i), at.getZ(i) + reachZ.getY(i) - QUEST_CROWN_GREEN)]);
+    // Under its own foot a crown would read clean cells: no brush reaches them, so they never were dirty.
+    const under = Array.from({ length: at.count }, (_, i) => grid.density[cellAt(at.getX(i), at.getZ(i))]);
+    expect(under.filter((d) => d > 0.1).length / at.count).toBeLessThan(0.1);
+    // Beside its wall it reads a dirty street (but for the few corners buried where two walls meet).
+    expect(reads().filter((d) => d > 0.3).length / at.count).toBeGreaterThan(0.99);
+    // Brush the metre beside the walls and every crown is clean.
+    const walls = [...c.wallBoxes, ...buildAlleyWalls(c)];
+    for (let i = 0; i < grid.cellCount; i++) {
+      const x = (((i % grid.gridW) + 0.5) / grid.gridW) * c.worldWidth;
+      const z = ((Math.floor(i / grid.gridW) + 0.5) / grid.gridH) * c.worldDepth;
+      if (walls.some((w) => x > w.minX - 1 && x < w.maxX + 1 && z > w.minZ - 1 && z < w.maxZ + 1)) grid.density[i] = 0;
+    }
+    expect(Math.max(...reads())).toBe(0);
+    g.dispose();
   });
 
   it.each(CITIES.map((c) => [c.id, c] as const))('%s: the arch stands wholly outside the board', (_id, c) => {

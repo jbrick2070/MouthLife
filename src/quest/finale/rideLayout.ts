@@ -185,27 +185,122 @@ function stationPlaces(): RidePlace[] {
   return out;
 }
 
-/** Past the city the route climbs over open water: lantern-bright balloons with tooth people aboard, and little boats below. */
-function openWater(): RidePlace[] {
+/** The crystal mountain the route climbs: it rises out of the open water, and no boat floats where it will stand. */
+export const PEAK = { x: 3, y: 35, z: -180, foot: 34 } as const;
+
+/** A crystal islet standing in the open water: its middle, its height and how wide its foot reaches. */
+export interface RideIslet {
+  x: number;
+  y: number;
+  z: number;
+  foot: number;
+}
+const ISLETS: readonly RideIslet[] = [
+  { x: -19, y: 15, z: -139, foot: 9 }, { x: 22, y: 19, z: -152, foot: 11 }, { x: -42, y: 24, z: -160, foot: 13 }, { x: 48, y: 27, z: -170, foot: 15 },
+];
+const [LEFT_NEAR, RIGHT_NEAR, LEFT_FAR, RIGHT_FAR] = ISLETS;
+/** The islets of each sea: none where bigger things stand in their place, or over the station's Earth. */
+const SEA_ISLETS: Readonly<Record<string, readonly RideIslet[]>> = {
+  toronto: [LEFT_FAR, RIGHT_FAR],
+  new_orleans: [LEFT_FAR, RIGHT_FAR],
+  tokyo: [RIGHT_NEAR, RIGHT_FAR],
+  accra: [],
+  orbit_aurora: [],
+  grand: [LEFT_NEAR, RIGHT_NEAR, LEFT_FAR, RIGHT_FAR],
+};
+export const rideIslets = (city: string): readonly RideIslet[] => SEA_ISLETS[city] ?? ISLETS;
+
+/** Stone islands out on the open water, for what cannot float. */
+export interface RidePier {
+  x: number;
+  z: number;
+  half: number;
+}
+const SEA_PIERS: Readonly<Record<string, readonly RidePier[]>> = {
+  tokyo: [{ x: -13.4, z: -135, half: 12 }, { x: 14, z: -128, half: 7 }, { x: 27, z: -141, half: 8 }, { x: -27, z: -147, half: 8 }],
+};
+export const ridePiers = (city: string): readonly RidePier[] => SEA_PIERS[city] ?? [];
+
+/**
+ * Past the city the route climbs over open water (there x -8 to 0, y 21 to 43, z -118 to -186), and every
+ * flight has a sea of its own, with big things that pass two or three metres away.
+ */
+function openWater(city: string): RidePlace[] {
   const out: RidePlace[] = [];
-  const BALLOONS: readonly (readonly [x: number, y: number, z: number, size: number])[] = [
-    [-15, 18, -131, 12], [17, 24, -141, 13], [-24, 27, -149, 14], [27, 15, -157, 13], [-33, 13, -163, 15], [36, 32, -172, 16], [-13, 7, -145, 10],
-  ];
-  for (const [x, y, z, size] of BALLOONS) {
+  const balloon = (x: number, y: number, z: number, size: number) => {
     out.push({ model: 'ac_balloon', x, y, z, size, turn: x * 4, idle: 'float' });
     out.push({ model: 'tooth_citizen', x, y: y + size * 0.08, z, size: size * 0.2, turn: x > 0 ? -35 : 35, idle: 'float' });
-  }
-  for (let i = 0; i < 12; i++) {
-    out.push({ model: 'tooth_boat', x: (i % 2 ? 1 : -1) * (5 + 26 * spread(i + 300)), y: -0.6, z: -126 - i * 4.6, size: 7 + 2 * spread(i + 320), turn: 360 * spread(i + 340), idle: 'bob' });
+  };
+  const ship = (model: string, x: number, y: number, z: number, size: number, turn: number, lean = 0) => out.push({ model, x, y, z, size, turn, lean, idle: 'bob' });
+  const stand = (model: string, x: number, y: number, z: number, size: number, turn: number) => out.push({ model, x, y, z, size, turn });
+  /** Little boats on the free water between the big things. */
+  const boats = (model: string, size: number, at: readonly (readonly [x: number, z: number])[]) => at.forEach(([x, z], i) => ship(model, x, -0.55, z, size * (0.85 + 0.3 * spread(i + 320)), 360 * spread(i + 340)));
+  // On the climb one balloon hangs right over the ship, its rider waving, clear of the tooth that leads the way.
+  balloon(-3, 31.5, -149.5, 14);
+  switch (city) {
+    case 'toronto':
+      // A tall-ship race: the way leads between their sails.
+      ship('sailboat', -10.2, -0.6, -138, 37, 82, -3);
+      ship('sailboat', 11.5, -0.6, -131, 35, 100, 3);
+      ship('sailboat', -30, -0.6, -134, 27, 70, -5);
+      ship('sailboat', 33, -0.6, -141, 29, 95, 5);
+      ship('sailboat', -27, -0.6, -156, 24, 60, 5);
+      boats('sailboat', 9, [[0.5, -124], [-1.5, -139], [22.5, -132], [-20.5, -146], [24, -120.5], [-41, -127], [44, -126], [2.5, -131]]);
+      balloon(24, 25, -152, 13);
+      break;
+    case 'new_orleans':
+      // A riverboat parade: the first passes close on the left, its funnels at eye height.
+      ship('neworleans_riverboat', -10.8, -1.8, -137, 46, 84);
+      ship('neworleans_riverboat', 23, -1.4, -143, 34, 108);
+      ship('neworleans_riverboat', -31, -1.2, -160, 30, 66);
+      boats('tooth_boat', 7, [[4, -123], [9, -130], [3, -136], [8, -142], [37, -126], [-27, -127], [-33, -138], [42, -139]]);
+      balloon(28, 25, -158, 13);
+      break;
+    case 'tokyo':
+      // A lantern garden: the pagoda's eaves pass close on the left, blossom trees stand on stone islands.
+      stand('tk_pagoda', -13.4, QUAY_Y, -135, 45, 45);
+      stand('tk_cherry', 14, QUAY_Y, -128, 15, 40);
+      stand('tk_cherry', 27, QUAY_Y, -141, 18, 200);
+      stand('tk_cherry', -27, QUAY_Y, -147, 17, 120);
+      boats('tooth_boat', 6, [[3, -122], [2.5, -130], [4, -137], [8, -143], [29, -124], [39, -129], [-32, -129], [-39, -137], [43, -142]]);
+      break;
+    case 'accra':
+      // The red rocks stand in the sea like a canyon, and balloons rise between them.
+      stand('ac_red_rocks', -22.5, -3, -133, 44, 20);
+      stand('ac_red_rocks', 23.5, -3, -128, 42, 200);
+      stand('ac_red_rocks', -44, -3, -154, 50, 140);
+      stand('ac_red_rocks', 44, -3, -160, 46, 10);
+      balloon(24, 25, -146, 13);
+      balloon(-30, 19, -158, 15);
+      balloon(13, 9, -138, 10);
+      balloon(-12, 34, -166, 12);
+      balloon(17, 33, -158, 12);
+      boats('accra_canoe', 7.5, [[0.5, -122], [-1.5, -129], [2, -135], [-0.5, -142], [-47, -124], [47, -129]]);
+      break;
+    default:
+      // The Grand Ending: two lines of boats make an avenue to the mountain, under a sky of balloons.
+      for (let i = 0; i < 10; i++) ship('tooth_boat', (i % 2 ? 1 : -1) * 7.5, -0.55, -121.5 - Math.floor(i / 2) * 5.9, 5.4, 90);
+      for (const [x, y, z, size] of [[-15, 18, -131, 12], [17, 24, -141, 13], [-24, 27, -152, 14], [27, 15, -160, 13], [-33, 13, -166, 15], [36, 32, -172, 16], [-13, 7, -145, 10], [15, 8, -134, 10]]) balloon(x, y, z, size);
   }
   return out;
 }
 
+/** Past Station Aurora: three rings of modules to fly through. */
+function stationGates(): RidePlace[] {
+  const GATES = [[-0.3, 24.2, -116, 8.2, 6.6], [0.2, 22.9, -129, 6.6, 5.4], [-7.3, 28.2, -150.5, 6.4, 5.2]];
+  return GATES.flatMap(([x, y, z, radius, size]) =>
+    Array.from({ length: 8 }, (_, k) => {
+      const a = (k / 8) * Math.PI * 2;
+      return { model: 'au_module', x: x + Math.cos(a) * radius, y: y + Math.sin(a) * radius, z, size, lean: k * 45 + 90 };
+    }),
+  );
+}
+
 export const RIDE_PLACES: Readonly<Record<string, readonly RidePlace[]>> = {
-  toronto: [...TORONTO, ...openWater()],
-  new_orleans: [...NEW_ORLEANS, ...openWater()],
-  tokyo: [...TOKYO, ...openWater()],
-  accra: [...ACCRA, ...openWater()],
-  orbit_aurora: stationPlaces(),
-  grand: [...GRAND, ...openWater()],
+  toronto: [...TORONTO, ...openWater('toronto')],
+  new_orleans: [...NEW_ORLEANS, ...openWater('new_orleans')],
+  tokyo: [...TOKYO, ...openWater('tokyo')],
+  accra: [...ACCRA, ...openWater('accra')],
+  orbit_aurora: [...stationPlaces(), ...stationGates()],
+  grand: [...GRAND, ...openWater('grand')],
 };

@@ -43,6 +43,7 @@ const FRAGMENT_SHADER = /* glsl */ `
   uniform vec3 uSulcusTint;
   uniform vec3 uAcidWashTint;
   uniform vec3 uEpsDomeTint;
+  uniform float uEpsFloor;
   uniform int uBChannelMode;
 
   uniform vec2 uDiscloseOrigin;
@@ -335,8 +336,8 @@ const FRAGMENT_SHADER = /* glsl */ `
       // Zero-G quorum-sensing EPS polymer dome: rigid hexagonal shield armor + crisp Floss fracture rim
       float hexA = abs(sin(vWorldPos.x * 4.8) * cos(vWorldPos.z * 4.8));
       float qHex = smoothstep(0.12, 0.55, hexA);
-      float domeCore = smoothstep(0.32, 0.90, bVal);
-      float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal));
+      float domeCore = smoothstep(0.32, 0.90, bVal) * uEpsFloor;
+      float fractureRim = smoothstep(0.05, 0.42, bVal) * (1.0 - smoothstep(0.48, 0.88, bVal)) * uEpsFloor;
       vec3 epsCell = mix(uEpsDomeTint * 0.72, uEpsDomeTint * 1.28 + vec3(0.14, 0.18, 0.32), qHex);
       baseColor = mix(baseColor, epsCell, domeCore * 0.74);
       float domeSpec = pow(max(dot(N, H1), 0.0), 46.0) * 0.62 * domeCore;
@@ -537,7 +538,7 @@ const FRAGMENT_SHADER = /* glsl */ `
         // Brush-Along keeps the cue on the tooth's edge, so the faces stay ivory.
         baseColor += cue * (0.18 + 0.18 * coachPulse) * (uBrushAlong ? mix(0.35, 1.6, fresnel) : 1.0);
       } else {
-        baseColor *= mouth ? (uBrushAlong ? vec3(0.71, 0.72, 0.73) : vec3(0.66, 0.70, 0.76)) : vec3(0.76);
+        baseColor *= mouth ? (uBrushAlong ? vec3(0.64, 0.64, 0.63) : vec3(0.66, 0.70, 0.76)) : vec3(0.76);
       }
     }
 
@@ -573,7 +574,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     if (uJawDim < 0.999) {
       // Brushing: the other jaw fades to a warm dark and stays readable. Home fades its upper jaw into the old blue.
-      vec3 jawDark = uBrushAlong ? vec3(0.17, 0.158, 0.146) : vec3(0.025, 0.08, 0.14);
+      vec3 jawDark = uBrushAlong ? vec3(0.11, 0.105, 0.10) : vec3(0.025, 0.08, 0.14);
       baseColor = mix(jawDark, baseColor * 0.82, clamp(uJawDim, 0.0, 1.0));
     }
 
@@ -627,6 +628,8 @@ export class EnamelBiophysicsMaterial {
         uSulcusTint: { value: new THREE.Color(0xe11d48) },
         uAcidWashTint: { value: new THREE.Color(0xa21caf) },
         uEpsDomeTint: { value: new THREE.Color(0x4338ca) },
+        // How strongly the floor wears the armour's pattern: less where a real dome stands over it (the flat stage).
+        uEpsFloor: { value: 1 },
         uBChannelMode: { value: 0 },
         uDiscloseOrigin: { value: new THREE.Vector2(0, 0) },
         uDiscloseRadius: { value: 0 },

@@ -228,7 +228,7 @@ func backdrop(_ g: CGContext) {
     g.drawRadialGradient(grad([lift, lift.copy(alpha: 0)!], [0, 1]), startCenter: P(512, 250), startRadius: 0, endCenter: P(512, 250), endRadius: 700, options: [])
 }
 
-func sky(_ g: CGContext) {
+func sky(_ g: CGContext, without left: Set<Int> = []) {
     let dots: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
         (150, 205, 6, 0.9), (255, 105, 4, 0.7), (96, 420, 3.5, 0.6), (470, 90, 3, 0.6), (610, 150, 5, 0.8), (940, 560, 4, 0.7),
         (880, 760, 6, 0.85), (140, 840, 4, 0.6), (512, 925, 3.5, 0.5), (960, 330, 3, 0.55), (205, 300, 2.5, 0.5), (770, 890, 2.5, 0.45)]
@@ -236,7 +236,7 @@ func sky(_ g: CGContext) {
         shadowed(g, CGPath(ellipseIn: CGRect(x: x - r, y: y - r, width: 2 * r, height: 2 * r), transform: nil), 0, r * 3, rgb(0x9FE8FF, a), rgb(0xFFFFFF, a))
     }
     let stars: [(CGFloat, CGFloat, CGFloat, Int)] = [(190, 150, 24, 0xFFF2B8), (862, 850, 18, 0xCFF3FF), (112, 770, 14, 0xFFFFFF)]
-    for (x, y, r, color) in stars {
+    for (i, (x, y, r, color)) in stars.enumerated() where !left.contains(i) {
         let s = CGMutablePath(); s.addLines(between: starPoints(P(x, y), r, 0.1)); s.closeSubpath()
         shadowed(g, s, 0, r * 0.9, rgb(color), rgb(color))
     }
@@ -283,7 +283,7 @@ func layer(alpha: Bool, _ draw: (CGContext) -> Void) -> CGImage {
 // MARK: - Every edition's files (composed with y up, so pictures stay the right way round)
 
 let backdropLayer = layer(alpha: false, backdrop)
-let skyLayer = layer(alpha: true, sky)
+let skyLayer = layer(alpha: true) { sky($0) }
 let subjectLayer = layer(alpha: true, subject)
 let full = CGRect(x: 0, y: 0, width: 1024, height: 1024)
 
@@ -368,7 +368,9 @@ write(Data("""
 // The picture shown when the web game's link is shared
 let card = context(1200, 630, alpha: false)
 card.draw(backdropLayer, in: centred(1200, in: 1200, 630))
-for shift in [CGFloat(-430), 430] { card.draw(skyLayer, in: centred(700, in: 1200, 630).offsetBy(dx: shift, dy: 0)) }
+card.draw(skyLayer, in: centred(700, in: 1200, 630).offsetBy(dx: -430, dy: 0))
+// (without the two stars that would show through the tooth's right root and behind the gold star)
+card.draw(layer(alpha: true) { sky($0, without: [0, 2]) }, in: centred(700, in: 1200, 630).offsetBy(dx: 430, dy: 0))
 card.draw(skyLayer, in: centred(700, in: 1200, 630))
 card.draw(subjectLayer, in: centred(700, in: 1200, 630))
 write(png(card.makeImage()!), "public/og-card.png")

@@ -2118,7 +2118,7 @@ function checkBuildFiles(dir, { hookExpected }) {
     'g3Batch', 'g3Hover', 'g3Bulbs', 'g3Crumbs', 'g3Shadows', 'g3Stars', 'g3KerbHalos', 'g3Motes', 'wakeRings',
     'omitBatchObject', 'omittedBatchId', 'batchTriangles', 'drawnCrumbs', 'drawnMotes', 'future_city',
     'failNextSession', 'holdViewerPose', 'sessionLifeState', 'sessionLifeSnapshot', 'sessionLifePauseReasons', 'awaiting-pose', 'recenterState', 'tablePoseState', 'tightSpaceState', 'mountCorridorFixture',
-    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState', 'prologueState', 'openHomeForTest', 'openPrologueForTest', 'closePlacesForTest',
+    'g4Columns', 'g4Needle', 'audioState', 'resetAudioCounters', 'scrubFeelState', 'toggleTuftFeedback', 'forceScrubSample', 'tuftPoseWorld', 'pulseSynergyTool', 'stepScoring', 'guideState', 'setColonyRestored', 'sampleColonySectorsNow', 'paintPlaqueRect', 'setGermMoving', 'forceScrub', 'forceBite', 'tuningState', 'Unknown ?tune', 'Invalid ?tune', 'cityBudgetPlaces', 'primeCityBudgetPose', 'startFlightForTest', 'jumpFlightTimeForTest', 'addBudgetObjectsForTest', 'whatIsDrawn', 'frameTimerState', 'quest-timer-strip', 'quest-timer-table', 'quest-timer-copy', 'measureUiSlotsOnCanvas', 'allocProbe', 'handsState', 'wristState', 'handState', 'cabCityState', 'vg1', 'coachState', 'flightPlaquePillForTest', 'homeState', 'prologueState', 'openHomeForTest', 'openPrologueForTest', 'closePlacesForTest', 'emitForTest',
   ];
   const testHits = (text) => TEST_ONLY_NAMES.filter((name) => text.includes(name));
   const withTestOnly = files.filter((f) => testHits(bytes[f] ?? '').length > 0);
@@ -5243,7 +5243,8 @@ async function paintedSkyChecks(page, label) {
   );
   check(
     `${label}: on both sides of every city the sky is the picture's own colour there (within ${PAINTED_TOL}); the picture mirrored, the control, is not`,
-    rows.every((r) => r.off.every((o) => !o.hidden && o.by <= PAINTED_TOL) && r.off.some((o) => o.mirroredBy > 2 * PAINTED_TOL)),
+    // Tokyo's two sides are much alike, so four of the five have to tell.
+    rows.every((r) => r.off.every((o) => !o.hidden && o.by <= PAINTED_TOL)) && rows.filter((r) => r.off.some((o) => o.mirroredBy > 2 * PAINTED_TOL)).length >= 4,
     rows.map((r) => `${r.host} ${r.off.map((o) => `${o.az}°: rgb(${o.seen}) want rgb(${o.want}), mirrored ${Math.round(o.mirroredBy)} off${o.hidden ? ' HIDDEN' : ''}`).join(', ')}`).join('; '),
   );
   await q2(page, () => window.__MOUTHLIFE_QUEST__.setPlainSky(true));
@@ -8694,8 +8695,8 @@ async function cabBodyChecks(page, label) {
             if (fan !== 'base') return;
             for (const o of e.overlaps) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} ${o}`);
             if (e.overlaps.length === 0 && e.near.d < STRUT_MIN_GAP_PX) strutOverlaps.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${e.near.strut} sample ${e.near.k} at ${e.near.d.toFixed(0)} px from the fan (at least ${STRUT_MIN_GAP_PX})`);
-            // No vacuous pass: at the seat each strut shows at least 8 samples; at a lean, the strut on the
-            // side leaned to shows at least 8 (the far one may leave the view).
+            // No vacuous pass: the one arm (on the right) shows at least 8 samples at the seat and at a
+            // lean right; at a lean left it may leave the view.
             e.seen.forEach((n, i) => n < minSeen[i] && strutShort.push(`${fan} fan, ${pose}, ${phase}: ${eye} strut ${i} seen at ${n} of ${STRUT_SAMPLES} samples (at least ${minSeen[i]})`));
             if (e.fieldSeen < 3) strutFails.push(`${fan} fan, ${pose}, ${phase}: ${eye} the fan not seen (${e.fieldSeen} points)`);
           });
@@ -8718,13 +8719,13 @@ async function cabBodyChecks(page, label) {
   await setHead(page, CAB_HEAD);
 }
 
-/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples struts 0 and 1 must show per eye). */
+/** The strut clearance round's fans, bob phases (render-clock offsets from a bob rest) and head poses (with the least samples the arm must show per eye). */
 const STRUT_FANS = ['base', 'widest'];
 const STRUT_BOB_PHASES = [['at rest', 0], ['bobbed up', Math.PI / 13], ['bobbed down', (3 * Math.PI) / 13]];
 const STRUT_POSES = [
-  ['the seat', CAB_HEAD, [8, 8]],
-  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [0, 8]],
-  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [8, 0]],
+  ['the seat', CAB_HEAD, [8]],
+  ['a lean right', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: 0.12, pitch: -0.35 }, [8]],
+  ['a lean left', { ...CAB_HEAD, z: CAB_HEAD.z - 0.3, x: -0.12, pitch: -0.35 }, [0]],
 ];
 const STRUT_SAMPLES = 41;
 /**
@@ -11524,11 +11525,17 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
       `startMaxLum=${veilStats.startMaxLum.toFixed(1)}, endMaxLum=${veilStats.endMaxLum.toFixed(1)}`,
     );
 
-    // 2. Mid-flight (elapsed 19.0 s = partT 6.5 s, plus opening tour check at 6.0 s): comfort vignette eases up to flight speed.
+    // 2. The way there is open: at 24.0 s (8 m/s, under three quarters of the top speed) no edge is drawn,
+    // and none of the cockpit's cards stand in the view. The edge closes over the fastest stretch, through
+    // the rings of teeth (44.0 s, 12.4 m/s).
     await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(6.0));
     await xrFrames(page, 4);
     if (SHOTS) await shoot(page, 'flight-tour-mid');
-    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(19.0));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(24.0));
+    await xrFrames(page, 30);
+    const openView = await q2(page, () => ({ vignette: window.__MOUTHLIFE_QUEST__.cab.overlay.vignette, dash: window.__MOUTHLIFE_QUEST__.dash?.visible ?? null, ghost: window.__MOUTHLIFE_QUEST__.coachState.ghostVisible }));
+    check(`${label}: the view is open on the way, with the dash cards and the see-through glove put away`, openView.vignette < 0.01 && openView.dash === false && openView.ghost === false, JSON.stringify(openView));
+    await q2(page, () => window.__MOUTHLIFE_QUEST__.jumpFlightTimeForTest(44.0));
     await xrFrames(page, 15);
     await xrFrames(page, 15);
     const vigOnPng = await shoot(page, 'flight-mid-vignette-on');

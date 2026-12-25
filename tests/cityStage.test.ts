@@ -11,7 +11,7 @@ import { runInSteps, runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh, decodeMeshSteps } from '../src/engine/render/models/modelFile';
 import { STAGE_EARTH_CENTER } from '../src/engine/render/models/stageEarth';
 import { FINALE_EARTH } from '../src/engine/render/models/finaleEarth';
-import { DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain } from '../src/engine/render/models/stageSky';
+import { DRAWN_UNDER_SKY, STAGE_SKY, stageSkyGain, STRIP_HAZE } from '../src/engine/render/models/stageSky';
 import type { StreetPropFiles } from '../src/engine/render/models/streetProps';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -483,6 +483,17 @@ describe("a city's models on the stage", () => {
       }
     });
   }
+
+  it('the far row stands in the haze of the painted sky, not of the drawing', () => {
+    const toronto = PLAYABLE_CARTRIDGES.world_1;
+    const steps = toronto.districts.map(() => new THREE.Vector4());
+    const built = runNow(stageCityModelsSteps(toronto, CITY_SKYLINE_MODELS.toronto, cityArtForHost('toronto')!, kitOf('toronto'), false, steps));
+    const row = built.group.getObjectByName('DistantRow') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const haze = row.material.uniforms.uHaze.value as THREE.Vector4;
+    expect(new THREE.Color(haze.x, haze.y, haze.z).getHex()).toBe(STRIP_HAZE.toronto);
+    expect(Object.keys(STRIP_HAZE).sort()).toEqual(Object.keys(DISTANT_ROW).sort());
+    built.dispose();
+  });
 
   it("a light copy's piers are lowered to the ground", () => {
     const far = kitOf('new_orleans').models.get('no_bridge')!.far;

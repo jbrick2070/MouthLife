@@ -12,8 +12,13 @@ the owner's own account, to make the files. The app works offline with no accoun
 | The ending flights' buildings, boats, trees, signs and teeth (`ride/`), the playable mouth's teeth and gum ridge (`mouth/`), and VR-exclusive cockpit/world models (`vr/`) | A written prompt, a concept picture (Gemini image generation through the Antigravity CLI), then Meshy image to 3D (`meshy-7.5`, texture `meshy-7`, 2k) and Blender 5.2 | Meshy Terms of Use, **Pro plan: the customer owns the output**, commercial use worldwide, no attribution |
 | Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
+| Cleared enamel's polish on the flat stage (`stage/enamel_polish.webp`, the Apple app's twin in `AppleModels/stage/`) | Numbers worked out by `scripts/web-models/bakeEnamel.mjs`; no picture, model or other source behind it | The project's own |
 | The painted skies round Home, the opening story and the five cities (`sky/`) | This repository's own code: `scripts/quest/sky/`, drawn once and saved as pictures | The repository's own licence |
-| Crystals, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
+| The Surge wave's water and foam (`street/surge_strip.webp`) | Painted by this repository's own code (`scripts/quest/paintEffects.mjs surge`), the same picture every time | The repository's own licence |
+| What sparks look like in the cab: foam, bubble, jelly, water, star, flake, soft dot, crystal and sugar (`street/spark_shapes.webp`) | Painted by the same script (`paintEffects.mjs sparks`) | The repository's own licence |
+| The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
+| The faces of the flights' crystal mountain (`ride/crystal_faces.webp`) | One generated picture (Codex's image tool, 2026-12-25: "four flat polished faces of a big natural crystal, softly lit from inside, inner veins, neutral grey-blue"), kept as `assets-src/vr/ride/crystal_faces.webp`; `scripts/quest/paintCrystals.mjs` gives it its light, its cut edges and its size | OpenAI Terms of Use: the user owns the output, commercial use, no attribution |
+| Crystals' shapes, water, the plain sky, fireworks, lanterns, quays, the cockpit, gums, streets | Drawn by this repository's own code | The repository's own licence |
 
 The owner cleared paid 3D services and generated pictures for shipped art on 2026-12-11, this batch
 (up to all the credits on the account) on 2026-12-17, and VR-exclusive Meshy 7.5 models (`src/quest/assets/vr/`,
@@ -25,28 +30,41 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 1. `assets-src/vr/models/<name>.glb`: the finished model (glTF 2.0, a JPEG picture inside), cut to its triangle count.
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
+   The picture's alpha is the window light. On 2026-12-25 the New Orleans houses got limits of their own there; the shipped
+   `new_orleans.webp` and `grand.webp` were given the same new alpha, their colours unchanged to the byte.
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
+4. At its end it calls `scripts/quest/rideFar.mjs`, which gives every light copy (`<name>_far`) light directions read from
+   the full model, and thins a second one for the middle distance (`<name>_mid_far`) for the models that need it. It can
+   also be run alone on the shipped kits (2026-12-25: that is how today's six were made).
 
 ## Shipped files
 
 | File | Bytes | SHA-256 |
 |---|---|---|
 | `mouth/teeth.mlk` | 95,848 | `9c7efa63231505522be036db4b06cef424bba87dcda435d04040b33d60acf5f7` |
-| `ride/accra.mlk` | 1,109,644 | `bfc4d4e17155ad935b3a74fe7e24999f79293abbdfb3f60894f0359b87d5127b` |
+| `ride/accra.mlk` | 1,488,032 | `7bf96eff8333264459feef736cd2cabccb5516862f51459279f50ae67ff6e450` |
 | `ride/accra.webp` | 644,502 | `4287b2a99dd68da88a5646bd26b5cadfb80a6607cff1f14d2473b5e2daad5550` |
-| `ride/grand.mlk` | 2,221,244 | `4b9406c90db592a14221c7d58bdaaea1a734e866544188ebe92b2eb64cf7b397` |
-| `ride/grand.webp` | 1,003,134 | `c7d5ddee5f4cbd50422d04cc2bee3f151f211350440f60aa561b966151699754` |
-| `ride/new_orleans.mlk` | 1,666,132 | `7df4045bf8dc66af9a928817659fcdc1917c8c816faf0c7867a2e12b431b3bc0` |
-| `ride/new_orleans.webp` | 872,202 | `f9931c42d60bdb5535acad78681b64416dada1055db5eec5a3f4fb3c47a595ce` |
-| `ride/orbit_aurora.mlk` | 939,124 | `c3897e1666f21978a4150ba76590b4a5c7366b5df3d7e0c1ea463a98076d5ca4` |
+| `ride/arrival_accra.webp` | 102,992 | `a83e120f2f3a4dcb6fab9db504dbd7d850c6f3f27bd018caf6e1c2b606e499e7` |
+| `ride/arrival_new_orleans.webp` | 108,960 | `dcb85068f545f40624bf0d0acf244aa71bcd53beae97040374cc6653cd7bf4e7` |
+| `ride/arrival_orbit_aurora.webp` | 133,784 | `f9a9d6c9b1d4575e9c7f650b0576357a0c49254f7806724bf1a47eb65d5e45b1` |
+| `ride/arrival_tokyo.webp` | 133,812 | `5204aa4a037fd1427f48a2358f4454f3510f7f1e8584124f1fda99c01880b2dd` |
+| `ride/arrival_toronto.webp` | 141,800 | `ff8f81f25de3d7ce3cc8e50794cebdbcc882f923cbe6aea85f81891bf98907d6` |
+| `ride/crystal_faces.webp` | 27,332 | `3e120f8322377e4f18bc83951eb2d61de52b171f37805a8cf9669b8bdf455f77` |
+| `ride/grand.mlk` | 2,620,592 | `62c537e6c1eacb19bd944057794daf191a380c689162ef9c645d8496269613b1` |
+| `ride/grand.webp` | 959,974 | `17b9916b47b7fcdb7f72cd927f3417314e91163ef66498945a86ea9e6c3a227d` |
+| `ride/new_orleans.mlk` | 2,250,332 | `fd21f78bd5970f93532ea38e1fc2c630279df2d5cd04ce5493a98a8015926c63` |
+| `ride/new_orleans.webp` | 659,924 | `7d1fc7bea1b375e9a3363ea611f4140af8599d6bc0f1e2af7aa4912717a74ac3` |
+| `ride/orbit_aurora.mlk` | 1,196,420 | `7881e0da4cd58106bf5e06c0d37a528000df75d945f57ea65c0fa8a7506e8b51` |
 | `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
-| `ride/tokyo.mlk` | 1,869,036 | `70cb29160c665730cda18a6e22bea8226d165c516bad81a4386243d036670aad` |
+| `ride/tokyo.mlk` | 2,237,600 | `27027a1f3dc0a3e9f78c2334f36531dbe65c5922d631d4b5c2c4e4fe546ce533` |
 | `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
-| `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
+| `ride/toronto.mlk` | 2,238,496 | `9c0f058cb0d8fc1743ea89bc90b0d09c948533ccf6d48ddee6b235ea940afcc7` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
+| `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |
+| `street/surge_strip.webp` | 83,522 | `82ce48f3fd983e0dfe474e106ccdcdd907102dd10721c9433522e250e3574e53` |
 | `vr/vr_cab_boom.mlp` | 43,458 | `0f3d1673b31f9ad1b0df62ce88b3d3404f64a02ce56c667ff631080a3a21a9e6` |
 | `vr/vr_cab_boom.webp` | 125,162 | `2a927b53ee23a07c3560be4bc4b302cf332e80fe3ff3c75a2edcf26ae4a1d6c8` |
 | `vr/vr_cab_glove.mlp` | 41,564 | `bff70eebb0b404eff5f9e3c9ea9d2e056fbd7aca5ad5bef6a810940bc5c51986` |
@@ -61,6 +79,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 Its sources are in `assets-src/vr/street/`: `plaque_reference.jpg` and `plaque_film.png` (plaque relief), plus `cab_reference.jpg` and `cab_relief.png` (cab paint micro-relief, v4: 512 by 512, seams red 1.02 / green 1.01 / height 1.09, tilt 0.005, half-shift correlation all under 0.21). To pack again:
 `cwebp -q 92 -sharp_yuv assets-src/vr/street/plaque_film.png -o src/quest/assets/street/plaque_film.webp`
 and `cwebp -q 92 -sharp_yuv assets-src/vr/street/cab_relief.png -o src/quest/assets/street/cab_relief.webp`.
+The pictures of the Surge and the sparks have no source files: `scripts/quest/paintEffects.mjs` paints them, and its first lines say how to pack them again.
 `enamel_relief` and `gum_relief` were omitted after two retries failed Tatami seam checks (`> 1.5`); clean enamel and gum walls keep their existing shading.
 
 ### Painted skies (`src/quest/assets/sky/`, 2026-12-25)
@@ -188,6 +207,23 @@ Originals are archived on iDream (`C:\tmp\mouthlife-3d\meshy-raw-2026-12-19-v7\v
 | `vr_sample_quartz.webp` | `01a290c3-ed2f-73ac-b9bd-fa50c8e2ddf5` | — | 38,102 | `01bb899c60ed3bf5821e60ff87af623a7ab6ad5ae634f84487f08f439bd8ed1a` |
 | `vr_trophy_shelf.mlp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | 12,000 | 239,008 | `906cb0d54cc021e772f0cf9d9b80b372ca4fa2bd7fac012f85597033651fce7f` |
 | `vr_trophy_shelf.webp` | `01a290c4-ed0a-7483-9ef1-3c5ff02aaa07` | — | 109,592 | `b15ce177bb05eec392bde67938b60f393c3f165340ebf47a4a96719897c10349` |
+
+### Home's round deck (`src/quest/assets/vr/`, 2026-12-25)
+
+Made in this repo, no outside model: the shapes are code (`src/quest/places/homeDeck.ts`), and `scripts/quest/bakeHomeDeck.mjs` paints the plates and bakes the light and the furniture's soft shadows in Blender. Bake again after moving furniture.
+
+| File | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `vr_home_deck.webp` | 1024 x 1024 | 62,362 | `a10b73bb47e86299e405a1c0005bc627c400b91a82ef9e39528398f04e78a255` |
+
+### Home's globe maps (`src/quest/assets/vr/`, 2026-12-25)
+
+Drawn by `scripts/quest/bakeHomeEarth.mjs` from this repo's coast map (`src/assets/models/earth_map.webp`), no outside picture.
+
+| File | Pixels | Bytes | SHA-256 |
+|---|---|---|---|
+| `vr_home_earth.webp` | 2048 x 1024 | 256,256 | `7e841c2555344589f02ca6f91773270c42fe6a8db2cbdee48bb6ad015b3522d4` |
+| `vr_home_earth_mask.webp` | 2048 x 1024 | 318,660 | `09f0dbcf86a0247eb522ba8033dfe6370b19f5441eae60eb330b471b1965592e` |
 
 ### Home's markers (`src/quest/assets/vr/`, 2026-12-23)
 

@@ -15,7 +15,7 @@ import type { AABB2D, WorldCartridge } from '../../engine/types';
 import { decodeRideKit, type RideModel } from '../finale/rideKit';
 import teethUrl from '../assets/mouth/teeth.mlk?url';
 import type { PropMesh } from './propAssets';
-import { QUEST_CROWN_FLAG, QUEST_PEARL_GLSL } from './streetShader';
+import { QUEST_CROWN_GREEN, QUEST_PEARL_GLSL } from './streetShader';
 
 export const TOOTH_MODELS = ['tooth_incisor', 'tooth_canine', 'tooth_premolar', 'tooth_molar'] as const;
 export type ToothModel = (typeof TOOTH_MODELS)[number];
@@ -158,12 +158,38 @@ export function wallTeeth(w: AABB2D): WallTooth[] {
 const WALL_FOOT = 0.75;
 const WALL_TALL = 2.95;
 
-/** Every contact wall's crowns in one geometry, with the enamel shader's vertex colours (shade, the crown flag, height). */
+/** How far outside its wall a crown reads the plaque beside it (the middle of the narrowest alley), and how clear of any other wall (half a cell). */
+const REACH = 0.45;
+const CLEAR = 0.13;
+const inside = (b: AABB2D, x: number, z: number, grow = 0) => x > b.minX - grow && x < b.maxX + grow && z > b.minZ - grow && z < b.maxZ + grow;
+
+/**
+ * From a point on a wall's crowns, the way to the nearest stretch of street beside that wall, as [x, z]
+ * (units): straight out across one side of the wall, and back onto the board where the wall runs past it.
+ */
+export function streetBeside(board: AABB2D, walls: readonly AABB2D[], wall: AABB2D, x: number, z: number): [number, number] {
+  const onX = Math.max(board.minX + REACH, Math.min(board.maxX - REACH, x));
+  const onZ = Math.max(board.minZ + REACH, Math.min(board.maxZ - REACH, z));
+  const spots: [number, number][] = [[wall.minX - REACH, onZ], [wall.maxX + REACH, onZ], [onX, wall.minZ - REACH], [onX, wall.maxZ + REACH]];
+  let way: [number, number] = [0, 0];
+  let nearest = Infinity;
+  for (const [sx, sz] of spots) {
+    const far = Math.hypot(sx - x, sz - z);
+    if (far >= nearest || !inside(board, sx, sz) || walls.some((w) => inside(w, sx, sz, CLEAR))) continue;
+    nearest = far;
+    way = [sx - x, sz - z];
+  }
+  return way;
+}
+
+/** Every contact wall's crowns in one geometry, with the enamel shader's vertex colours (shade, the crown's mark, height). */
 export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGeometry | null {
   const walls = [...c.wallBoxes, ...buildAlleyWalls(c)];
+  const board = boardRect(c);
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
+  const reach: number[] = [];
   const index: number[] = [];
   for (const wall of walls) {
     const ground = sampleTerrainHeight(c, (wall.minX + wall.maxX) / 2, (wall.minZ + wall.maxZ) / 2);
@@ -197,7 +223,10 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
         // Shade gathers at the foot and where two crowns touch.
         const touch = Math.abs(x) / ((size[0] * sx) / 2);
         const foot = Math.min(1, 0.5 + h * 1.3);
-        colors.push(Math.max(0.45, foot * (1 - 0.3 * Math.max(0, touch - 0.75) * 4)), QUEST_CROWN_FLAG, Math.max(0, Math.min(1, (h - 0.25) / 0.72)));
+        const last = positions.length - 3;
+        const [outX, outZ] = streetBeside(board, walls, wall, positions[last], positions[last + 2]);
+        reach.push(outX);
+        colors.push(Math.max(0.45, foot * (1 - 0.3 * Math.max(0, touch - 0.75) * 4)), QUEST_CROWN_GREEN + outZ, Math.max(0, Math.min(1, (h - 0.25) / 0.72)));
       }
       for (const v of m.indices) index.push(at + v);
     }
@@ -207,6 +236,7 @@ export function buildWallTeeth(c: WorldCartridge, kit: MouthKit): THREE.BufferGe
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.setAttribute('aToothId', new THREE.Float32BufferAttribute(reach, 1));
   g.setIndex(index);
   return g;
 }

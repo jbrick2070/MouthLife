@@ -20,27 +20,31 @@ export interface HomePropEntry {
   readonly color: THREE.Texture | null;
 }
 
+/** A fetched picture as a texture whose v runs down, as the props' does. Null where pictures cannot be decoded. */
+export async function pictureTexture(res: Response, maxAniso: number): Promise<THREE.Texture | null> {
+  if (typeof createImageBitmap !== 'function') return null;
+  const bmp = await createImageBitmap(await res.blob());
+  const color = new THREE.Texture(bmp);
+  color.addEventListener('dispose', () => bmp.close());
+  color.colorSpace = THREE.SRGBColorSpace;
+  color.flipY = false;
+  color.wrapS = THREE.ClampToEdgeWrapping;
+  color.wrapT = THREE.ClampToEdgeWrapping;
+  color.minFilter = THREE.LinearMipmapLinearFilter;
+  color.magFilter = THREE.LinearFilter;
+  color.generateMipmaps = true;
+  color.anisotropy = Math.max(1, Math.min(4, maxAniso));
+  color.needsUpdate = true;
+  return color;
+}
+
 export async function fetchPropPair(mlpUrl: string, webpUrl: string, maxAniso: number): Promise<HomePropEntry> {
   const [mRes, tRes] = await Promise.all([fetch(mlpUrl), fetch(webpUrl)]);
   if (!mRes.ok) throw new Error(`HTTP ${mRes.status} for ${mlpUrl}`);
   // A missing picture fails the pair, so it is asked for again and never kept plain white.
   if (!tRes.ok) throw new Error(`HTTP ${tRes.status} for ${webpUrl}`);
   const mesh = decodeProp(await mRes.arrayBuffer());
-  let color: THREE.Texture | null = null;
-  if (typeof createImageBitmap === 'function') {
-    const bmp = await createImageBitmap(await tRes.blob());
-    color = new THREE.Texture(bmp);
-    color.addEventListener('dispose', () => bmp.close());
-    color.colorSpace = THREE.SRGBColorSpace;
-    color.flipY = false;
-    color.wrapS = THREE.ClampToEdgeWrapping;
-    color.wrapT = THREE.ClampToEdgeWrapping;
-    color.minFilter = THREE.LinearMipmapLinearFilter;
-    color.magFilter = THREE.LinearFilter;
-    color.generateMipmaps = true;
-    color.anisotropy = Math.max(1, Math.min(4, maxAniso));
-    color.needsUpdate = true;
-  }
+  const color = await pictureTexture(tRes, maxAniso);
   return { mesh, color };
 }
 

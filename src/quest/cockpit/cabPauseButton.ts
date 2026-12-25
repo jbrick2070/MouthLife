@@ -67,49 +67,68 @@ export function pauseButtonFaceCentre(out = new THREE.Vector3()): THREE.Vector3 
   return out.set(0, 0, PAUSE_BUTTON.capDepth * 0.5).applyMatrix4(pauseButtonMatrix());
 }
 
+/** How far the pod's face stands out round the collar, and how deep the pod runs back into the shelf (metres). */
+const POD = { lip: 0.0055, depth: 0.05, back: 0.006, ticks: 12, tickLength: 0.003, tickWidth: 0.0016 } as const;
+
+/** A turned part on the button's own axis: the profile runs (radius, height toward the eye) from the outside in. */
+function turned(profile: readonly (readonly [number, number])[], m: THREE.Matrix4, segments = 24): THREE.BufferGeometry {
+  return new THREE.LatheGeometry(
+    profile.map(([r, z]) => new THREE.Vector2(r, z)),
+    segments,
+  )
+    .rotateX(Math.PI / 2)
+    .applyMatrix4(m);
+}
+
+/** What one round dash button is made from: its cap and collar sizes (metres) and the names its parts report. */
+export interface RoundButtonSpec {
+  readonly partName: string;
+  readonly podName: string;
+  readonly rimName: string;
+  readonly radius: number;
+  readonly rimOuterRadius: number;
+  readonly capDepth: number;
+}
+
+/**
+ * One round button's solid parts, all turned in the button's own tilted frame `m` (+z to the eye): a
+ * rubber pod that runs back into the shelf, a rounded collar and the cap. The pod stays behind the
+ * collar at every angle. (It used to be an upright cylinder at the same spot, and cut a dark crescent
+ * out of every cap.) Twelve printed ticks go round the pod's face.
+ */
+export function roundButtonPieces(B: RoundButtonSpec, m: THREE.Matrix4): PiecesByKind {
+  const face = B.capDepth * 0.5 + 0.001;
+  const r = B.radius;
+  const R = B.rimOuterRadius * 1.04;
+  const podR = R + POD.lip;
+  const pod = turned([[podR + 0.0025, -POD.back - POD.depth], [podR, -POD.back - 0.0015], [podR - 0.0012, -POD.back], [r, -POD.back]], m);
+  const rim = turned([[R, -POD.back - 0.001], [R, 0.0008], [R - 0.0015, 0.0032], [R - 0.0034, 0.0038], [r + 0.0019, 0.003], [r + 0.0012, 0.0006], [r + 0.0012, -POD.back]], m);
+  const cap = turned([[r, -POD.back], [r, face - 0.0028], [r * 0.955, face - 0.0006], [r * 0.88, face], [0, face]], m);
+  const ticks: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < POD.ticks; k++) {
+    ticks.push(new THREE.PlaneGeometry(POD.tickWidth, POD.tickLength).translate(0, R + POD.lip * 0.45, 0).rotateZ((k / POD.ticks) * Math.PI * 2).translate(0, 0, 0.0004 - POD.back).applyMatrix4(m));
+  }
+  const tickRing = mergeGeometries(ticks, false);
+  for (const t of ticks) t.dispose();
+  if (!tickRing) throw new Error('cab dash button: the ticks could not be merged');
+  return {
+    gloss: [{ name: B.partName, color: HYDRA_COLORS.pod, geometry: cap }],
+    satin: [
+      { name: B.rimName, color: HYDRA_COLORS.trim, geometry: rim },
+      { name: B.rimName, color: HYDRA_COLORS.trim, geometry: tickRing },
+    ],
+    rubber: [{ name: B.podName, color: HYDRA_COLORS.collar, geometry: pod }],
+  };
+}
+
 /**
  * Static physical parts for the dash Pause button (`cab-pause-pod`, `cab-pause-rim`, `cab-pause-button`),
  * joined into `CabShell`'s merged `CabBody` so they add 0 draw calls while `body.partOf(mesh, tri)`
  * still identifies `'cab-pause-button'` on raycast or poke inspection.
  */
-export function pauseButtonPieces(shelfTopY = -0.5): PiecesByKind {
-  const out: PiecesByKind = { gloss: [], satin: [], rubber: [] };
-  const P = PAUSE_BUTTON;
-  const m = pauseButtonMatrix();
-
-  // Low-profile rubber console plinth anchored beneath the angled button collar (strictly below the cap face).
-  const podHeight = 0.016;
-  const pod = new THREE.CylinderGeometry(P.rimOuterRadius * 0.94, P.rimOuterRadius * 1.08, podHeight, 16)
-    .translate(P.centre.x, shelfTopY + podHeight * 0.5 - 0.008, P.centre.z - 0.004);
-  out.rubber.push({
-    name: 'cab-pause-pod',
-    color: HYDRA_COLORS.strut,
-    geometry: pod,
-  });
-
-  // Satin trim bezel collar around the button cap (+z faces the eye after rotateX(pi/2)).
-  const rim = new THREE.CylinderGeometry(P.rimOuterRadius, P.rimOuterRadius * 1.04, P.rimDepth, 20)
-    .rotateX(Math.PI / 2)
-    .translate(0, 0, -0.002)
-    .applyMatrix4(m);
-  out.satin.push({
-    name: 'cab-pause-rim',
-    color: HYDRA_COLORS.trim,
-    geometry: rim,
-  });
-
-  // Tactile round button cap standing proud of the collar so rays from the seat hit `'cab-pause-button'`.
-  const cap = new THREE.CylinderGeometry(P.radius, P.radius * 1.02, P.capDepth, 20)
-    .rotateX(Math.PI / 2)
-    .translate(0, 0, 0.001)
-    .applyMatrix4(m);
-  out.gloss.push({
-    name: 'cab-pause-button',
-    color: HYDRA_COLORS.pod,
-    geometry: cap,
-  });
-
-  return out;
+export function pauseButtonPieces(): PiecesByKind {
+  const { radius, rimOuterRadius, capDepth } = PAUSE_BUTTON;
+  return roundButtonPieces({ partName: 'cab-pause-button', podName: 'cab-pause-pod', rimName: 'cab-pause-rim', radius, rimOuterRadius, capDepth }, pauseButtonMatrix());
 }
 
 /**
