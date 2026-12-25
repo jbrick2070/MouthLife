@@ -25,8 +25,8 @@ export const DASH_ZONE_PCT_PX = 46;
 const DASH_ZONE_PCT_RIGHT_X = 1000;
 const DASH_ZONE_PCT_MID_Y = BAR.y + BAR.h / 2;
 const DASH_ZONE_PCT_MAX_W = DASH_ZONE_PCT_RIGHT_X - (BAR_WITH_PCT.x + BAR_WITH_PCT.w + 16);
-/** The goal line's box on the dash canvas, pixels. */
-export const DASH_TEXT_BOX = { x: 22, y: 92, w: 980, h: 248 } as const;
+/** The goal line's box on the dash canvas, pixels: 44 px (21 mm) in from each side, so a full line never touches the frame. */
+export const DASH_TEXT_BOX = { x: 44, y: 92, w: 936, h: 248 } as const;
 const TEXT = DASH_TEXT_BOX;
 /** The gauges' three dials (canvas pixels): Surge, floss, the city's meter. */
 const DIALS = [

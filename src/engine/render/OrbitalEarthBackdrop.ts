@@ -6,43 +6,11 @@ import {
 } from '../../config/gameConfig';
 import { HOST_CITIES } from '../../config/hostsAndHistory';
 import { mergeBufferGeometriesSimple, sculptCrownGeometry } from './CartridgeMeshBuilder';
-import { createCrystalLitMaterial } from './EntityBatchRenderer';
+import { IntroCrystal } from './models/introCrystal';
+import { loadIntroSamples, SAMPLE_HALF } from './models/introSamples';
+import { CLOUD_TURN_SEC, loadHomeEarthMaterial } from './models/homeEarth';
+import { buildDropGeometry, buildPoolGeometry, buildStarGeometry, createDropMaterial, createPoolMaterial, roundStars } from './models/homeSky';
 import { fetchModelTexture } from './models/modelFetch';
-
-/** Points are squares by themselves: these fade to a soft round star. */
-function roundPoints(material: THREE.PointsMaterial): void {
-  material.onBeforeCompile = (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      '#include <color_fragment>\n  diffuseColor.a *= smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5));'
-    );
-  };
-  material.customProgramCacheKey = () => 'round-points';
-}
-
-// Glowing lattice bond cylinders (additive, pulse travelling along each bond)
-const BOND_VERT = /* glsl */ `
-  varying float vAlong;
-  varying vec3 vInstColor;
-  void main() {
-    vAlong = position.y + 0.5;
-    vInstColor = vec3(1.0);
-    #ifdef USE_INSTANCING_COLOR
-      vInstColor = instanceColor;
-    #endif
-    gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
-  }
-`;
-const BOND_FRAG = /* glsl */ `
-  uniform float uTime;
-  uniform float uIntensity;
-  varying float vAlong;
-  varying vec3 vInstColor;
-  void main() {
-    float pulse = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(vAlong * 6.2831 - uTime * 3.4), 3.0);
-    gl_FragColor = vec4(vInstColor * pulse * uIntensity, 1.0);
-  }
-`;
 
 // Mohs specimen lineup: one merged geometry, per-vertex specimen id & pivot, spun in-shader.
 const MOHS_VERT = /* glsl */ `
@@ -410,30 +378,34 @@ export function latLonToUnitVec3(latDeg: number, lonDeg: number): THREE.Vector3 
   );
 }
 
+const UP = new THREE.Vector3(0, 1, 0);
+
 export class OrbitalEarthBackdrop {
   readonly rootGroup = new THREE.Group();
   readonly earthPivot = new THREE.Group();
   readonly cosmicShowcaseGroup = new THREE.Group();
 
   private earthMaterial: THREE.ShaderMaterial;
-  private crystalCoreMesh: THREE.Mesh;
-  private crystalCoreMat: THREE.ShaderMaterial;
-  private atomicOrbitGroup = new THREE.Group();
-  private fluorideLockGroup = new THREE.Group();
+  readonly introCrystal = new IntroCrystal();
   private mohsLineupGroup = new THREE.Group();
   private mohsMaterial!: THREE.ShaderMaterial;
   private mohsRing!: THREE.Mesh;
   private mohsRingMat!: THREE.MeshBasicMaterial;
   private mohsCenters: THREE.Vector3[] = [];
   private selectedMohsIdx = 2;
-  private bondMaterial!: THREE.ShaderMaterial;
-  private latticeGroup = new THREE.Group();
+  /** The real samples once they are here; until then (and if a file fails) the merged simple shapes. */
+  private samples: THREE.Mesh[] | null = null;
   private stationMarkerPivot = new THREE.Group();
   private stationMesh!: THREE.Mesh;
   private pinInst!: THREE.InstancedMesh;
+  private pinPools!: THREE.InstancedMesh;
+  private earthMesh!: THREE.Mesh;
+  private paintedEarth: THREE.ShaderMaterial | null = null;
+  private lowQuality = false;
   private groundCities = HOST_CITIES.filter((c) => !c.isOrbital);
   private selectedCityId = 'toronto';
   private tmpDummy = new THREE.Object3D();
+  private pinDirs = HOST_CITIES.filter((c) => !c.isOrbital).map((c) => latLonToUnitVec3(c.lat, c.lon));
 
   private targetEarthRotY = -0.35;
   private targetEarthRotX = 0.28;
@@ -448,27 +420,6 @@ export class OrbitalEarthBackdrop {
     );
 
     // 1. Starfield (1 single Points draw call!)
-    const starCount = 340;
-    const starPositions = new Float32Array(starCount * 3);
-    const starColors = new Float32Array(starCount * 3);
-    for (let i = 0; i < starCount; i++) {
-      // Deterministic golden-angle spherical distribution around backdrop
-      const u = ((i * 0.61803398875) % 1) * 2 - 1;
-      const theta = i * 2.3999632;
-      const r = 95 + (i % 7) * 14;
-      const s = Math.sqrt(Math.max(0, 1 - u * u));
-      starPositions[i * 3] = Math.cos(theta) * s * r;
-      starPositions[i * 3 + 1] = u * r * 0.75 + 10;
-      starPositions[i * 3 + 2] = Math.sin(theta) * s * r;
-
-      const tint = i % 3;
-      starColors[i * 3] = tint === 0 ? 0.85 : tint === 1 ? 1.0 : 0.75;
-      starColors[i * 3 + 1] = tint === 0 ? 0.94 : tint === 1 ? 0.92 : 0.88;
-      starColors[i * 3 + 2] = 1.0;
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     const starMat = new THREE.PointsMaterial({
       size: 1.6,
       vertexColors: true,
@@ -476,8 +427,8 @@ export class OrbitalEarthBackdrop {
       opacity: 0.88,
       depthWrite: false,
     });
-    roundPoints(starMat);
-    this.rootGroup.add(new THREE.Points(starGeo, starMat));
+    roundStars(starMat);
+    this.rootGroup.add(new THREE.Points(buildStarGeometry(), starMat));
 
     // 2. 3D Procedural Earth Sphere + City Pins
     this.earthMaterial = new THREE.ShaderMaterial({
@@ -486,30 +437,33 @@ export class OrbitalEarthBackdrop {
       fragmentShader: EARTH_FRAG,
     });
     const earthGeo = new THREE.SphereGeometry(EARTH_BACKDROP_RADIUS, 72, 48);
-    const earthMesh = new THREE.Mesh(earthGeo, this.earthMaterial);
+    const earthMesh = (this.earthMesh = new THREE.Mesh(earthGeo, this.earthMaterial));
     this.earthPivot.add(earthMesh);
 
     // City markers batched into one InstancedMesh on Earth + orbital LEO ring
     const groundCities = HOST_CITIES.filter((c) => !c.isOrbital);
-    const pinGeo = new THREE.SphereGeometry(0.58, 12, 10);
-    const pinMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const pinInst = new THREE.InstancedMesh(pinGeo, pinMat, groundCities.length);
+    const pinInst = new THREE.InstancedMesh(buildDropGeometry(), createDropMaterial(), groundCities.length);
     this.pinInst = pinInst;
+    this.pinPools = new THREE.InstancedMesh(buildPoolGeometry(), createPoolMaterial(), groundCities.length);
     const dummy = new THREE.Object3D();
     groundCities.forEach((city, idx) => {
       const dir = latLonToUnitVec3(city.lat, city.lon);
       dummy.position.copy(dir).multiplyScalar(EARTH_BACKDROP_RADIUS + 0.35);
+      dummy.quaternion.setFromUnitVectors(UP, dir);
       dummy.scale.setScalar(city.playableInSlice ? 1.35 : 0.95);
       dummy.updateMatrix();
       pinInst.setMatrixAt(idx, dummy.matrix);
       pinInst.setColorAt(idx, new THREE.Color(city.hostAccentHex));
+      this.pinPools.setMatrixAt(idx, dummy.matrix);
+      this.pinPools.setColorAt(idx, new THREE.Color(city.hostAccentHex));
     });
     pinInst.instanceMatrix.needsUpdate = true;
     if (pinInst.instanceColor) pinInst.instanceColor.needsUpdate = true;
-    this.earthPivot.add(pinInst);
+    this.earthPivot.add(pinInst, this.pinPools);
+    dummy.quaternion.identity();
 
     // Orbital LEO ring + Station Aurora marker (408 km LEO)
-    const orbitRingGeo = new THREE.TorusGeometry(EARTH_BACKDROP_RADIUS + 2.6, 0.09, 8, 64);
+    const orbitRingGeo = new THREE.TorusGeometry(EARTH_BACKDROP_RADIUS + 2.6, 0.09, 8, 192);
     const orbitRingMat = new THREE.MeshBasicMaterial({
       color: 0x34d399,
       transparent: true,
@@ -536,60 +490,7 @@ export class OrbitalEarthBackdrop {
     this.cosmicShowcaseGroup.position.set(0, 38, 0);
     this.cosmicShowcaseGroup.visible = false;
 
-    // Hexagonal Hydroxyapatite Crystal Prism (Ca10(PO4)6(OH)2)
-    const hexGeo = new THREE.CylinderGeometry(2.15, 2.15, 4.8, 6, 1);
-    this.crystalCoreMat = createCrystalLitMaterial(0xdcfce7, 0.4);
-    this.crystalCoreMat.depthWrite = false;
-    this.crystalCoreMesh = new THREE.Mesh(hexGeo, this.crystalCoreMat);
-    this.buildHydroxyapatiteLattice();
-
-    // Crisp wireframe edge overlay on crystal prism for crystallographic readability
-    const hexWire = new THREE.LineSegments(
-      new THREE.EdgesGeometry(hexGeo),
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.95 })
-    );
-    this.crystalCoreMesh.add(hexWire);
-    this.cosmicShowcaseGroup.add(this.crystalCoreMesh);
-
-    // Orbiting Nucleosynthesis Elements (Ca, P, O) in 1 InstancedMesh
-    const atomGeo = new THREE.IcosahedronGeometry(0.42, 1);
-    const atomMat = createCrystalLitMaterial(0xffffff);
-    const atomCount = 18;
-    const atomInst = new THREE.InstancedMesh(atomGeo, atomMat, atomCount);
-    const atomPalette = [
-      new THREE.Color(0xfde68a), // 20Ca Calcium (warm stellar gold)
-      new THREE.Color(0xc084fc), // 15P Phosphorus (nebula violet)
-      new THREE.Color(0x38bdf8), // 8O Oxygen (cyan)
-    ];
-    for (let i = 0; i < atomCount; i++) {
-      const ang = (i / atomCount) * Math.PI * 2;
-      const ringR = 3.6 + (i % 3) * 0.95;
-      const yOff = ((i % 5) - 2) * 0.85;
-      dummy.position.set(Math.cos(ang) * ringR, yOff, Math.sin(ang) * ringR);
-      dummy.scale.setScalar(i % 3 === 0 ? 1.15 : 0.85);
-      dummy.updateMatrix();
-      atomInst.setMatrixAt(i, dummy.matrix);
-      atomInst.setColorAt(i, atomPalette[i % 3]);
-    }
-    atomInst.instanceMatrix.needsUpdate = true;
-    if (atomInst.instanceColor) atomInst.instanceColor.needsUpdate = true;
-    this.atomicOrbitGroup.add(atomInst);
-    this.cosmicShowcaseGroup.add(this.atomicOrbitGroup);
-
-    // Incoming 9F Fluoride Ions locking into crystal lattice on Beat 3
-    const fGeo = new THREE.OctahedronGeometry(0.55, 0);
-    const fMat = createCrystalLitMaterial(0x2dd4bf);
-    const fInst = new THREE.InstancedMesh(fGeo, fMat, 6);
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      dummy.position.set(Math.cos(ang) * 2.4, (i % 2 === 0 ? 1 : -1) * 1.4, Math.sin(ang) * 2.4);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      fInst.setMatrixAt(i, dummy.matrix);
-    }
-    fInst.instanceMatrix.needsUpdate = true;
-    this.fluorideLockGroup.add(fInst);
-    this.cosmicShowcaseGroup.add(this.fluorideLockGroup);
+    this.cosmicShowcaseGroup.add(this.introCrystal.group);
 
     // Mohs Scale 5-Specimen lineup (Gold 2.5, Iron 4.0, Enamel 5.0, Quartz 7.0, Diamond 10.0)
     for (let i = 0; i < 5; i++) this.mohsCenters.push(new THREE.Vector3((i - 2) * 2.5, -3.7, 2.2));
@@ -625,91 +526,6 @@ export class OrbitalEarthBackdrop {
     this.focusOnCity('toronto');
   }
 
-  /**
-   * Glowing Ca10(PO4)6(OH)2 unit-cell lattice: Ca hexagon rings, PO4 triangles, OH column
-   * and pulsing bond cylinders — 2 instanced draw calls inside the translucent prism.
-   */
-  private buildHydroxyapatiteLattice(): void {
-    const layers = [-1.6, 0, 1.6];
-    const nodes: Array<{ p: THREE.Vector3; kind: 'Ca' | 'P' | 'OH' }> = [];
-    const layerIdx: Array<{ ring: number[]; tri: number[]; oh: number }> = [];
-    layers.forEach((y, li) => {
-      const ring: number[] = [];
-      const tri: number[] = [];
-      for (let k = 0; k < 6; k++) {
-        const a = (k / 6) * Math.PI * 2;
-        ring.push(nodes.length);
-        nodes.push({ p: new THREE.Vector3(Math.cos(a) * 1.78, y, Math.sin(a) * 1.78), kind: 'Ca' });
-      }
-      for (let k = 0; k < 3; k++) {
-        const a = (k / 3) * Math.PI * 2 + (li % 2 === 0 ? Math.PI / 6 : -Math.PI / 6);
-        tri.push(nodes.length);
-        nodes.push({ p: new THREE.Vector3(Math.cos(a) * 0.98, y + (li % 2 ? 0.25 : -0.25), Math.sin(a) * 0.98), kind: 'P' });
-      }
-      const oh = nodes.length;
-      nodes.push({ p: new THREE.Vector3(0, y, 0), kind: 'OH' });
-      layerIdx.push({ ring, tri, oh });
-    });
-
-    const bonds: Array<[number, number, number]> = [];
-    layerIdx.forEach((L, li) => {
-      for (let k = 0; k < 6; k++) bonds.push([L.ring[k], L.ring[(k + 1) % 6], 0xfde68a]);
-      for (let k = 0; k < 3; k++) {
-        bonds.push([L.tri[k], L.oh, 0x67e8f9]);
-        bonds.push([L.tri[k], L.ring[(k * 2) % 6], 0xc084fc]);
-        bonds.push([L.tri[k], L.ring[(k * 2 + 1) % 6], 0xc084fc]);
-      }
-      if (li > 0) {
-        const P = layerIdx[li - 1];
-        for (let k = 0; k < 6; k++) bonds.push([P.ring[k], L.ring[k], 0x5eead4]);
-        bonds.push([P.oh, L.oh, 0x99f6e4]);
-      }
-    });
-
-    const nodeGeo = new THREE.IcosahedronGeometry(0.17, 1);
-    const nodeMat = createCrystalLitMaterial(0xffffff, 1, { emissive: 0.55 });
-    const nodeInst = new THREE.InstancedMesh(nodeGeo, nodeMat, nodes.length);
-    const kindColor = { Ca: 0xfde68a, P: 0xc084fc, OH: 0x67e8f9 } as const;
-    nodes.forEach((n, i) => {
-      this.tmpDummy.position.copy(n.p);
-      this.tmpDummy.rotation.set(0, 0, 0);
-      this.tmpDummy.scale.setScalar(n.kind === 'Ca' ? 1.15 : n.kind === 'OH' ? 1.0 : 0.85);
-      this.tmpDummy.updateMatrix();
-      nodeInst.setMatrixAt(i, this.tmpDummy.matrix);
-      nodeInst.setColorAt(i, new THREE.Color(kindColor[n.kind]));
-    });
-    nodeInst.instanceMatrix.needsUpdate = true;
-    this.latticeGroup.add(nodeInst);
-
-    this.bondMaterial = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uIntensity: { value: 1.0 } },
-      vertexShader: BOND_VERT,
-      fragmentShader: BOND_FRAG,
-      transparent: true,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-    const bondGeo = new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true);
-    const bondInst = new THREE.InstancedMesh(bondGeo, this.bondMaterial, bonds.length);
-    const up = new THREE.Vector3(0, 1, 0);
-    bonds.forEach(([a, b, hex], i) => {
-      const pa = nodes[a].p;
-      const pb = nodes[b].p;
-      const dir = new THREE.Vector3().subVectors(pb, pa);
-      const len = dir.length();
-      this.tmpDummy.position.copy(pa).addScaledVector(dir, 0.5);
-      this.tmpDummy.quaternion.setFromUnitVectors(up, dir.normalize());
-      this.tmpDummy.scale.set(1, len, 1);
-      this.tmpDummy.updateMatrix();
-      bondInst.setMatrixAt(i, this.tmpDummy.matrix);
-      bondInst.setColorAt(i, new THREE.Color(hex));
-    });
-    bondInst.instanceMatrix.needsUpdate = true;
-    bondInst.renderOrder = 2;
-    this.latticeGroup.add(bondInst);
-    this.crystalCoreMesh.add(this.latticeGroup);
-  }
-
   /** Highlights a Mohs specimen: spins faster, lifts, scales up and gains a glowing pedestal ring. */
   setMohsSelected(idx: number): void {
     this.selectedMohsIdx = Math.max(0, Math.min(4, idx));
@@ -717,7 +533,7 @@ export class OrbitalEarthBackdrop {
     const ringColors = [0xfbbf24, 0xcbd5e1, 0x5eead4, 0xc4b5fd, 0x67e8f9];
     if (this.mohsRing) {
       const c = this.mohsCenters[this.selectedMohsIdx];
-      this.mohsRing.position.set(c.x, c.y - 0.72, c.z);
+      this.mohsRing.position.set(c.x, c.y - (this.samples ? SAMPLE_HALF + 0.05 : 0.72), c.z);
       this.mohsRingMat.color.setHex(ringColors[this.selectedMohsIdx]);
     }
   }
@@ -743,10 +559,12 @@ export class OrbitalEarthBackdrop {
 
   setCosmicIntroState(visible: boolean, beatIndex = 0): void {
     // not on the Earth's own screen, where it would hang over the top edge (as in the app)
-    this.cosmicShowcaseGroup.visible = visible && beatIndex < 3;
+    const show = visible && beatIndex < 3;
+    if (show && !this.cosmicShowcaseGroup.visible) this.introCrystal.restart();
+    this.cosmicShowcaseGroup.visible = show;
+    this.introCrystal.setBeat(beatIndex);
     this.cosmicBeatIndex = beatIndex;
     this.mohsLineupGroup.visible = visible && beatIndex === 1;
-    this.fluorideLockGroup.visible = visible && beatIndex >= 2;
   }
 
   /** Out in space, where arrival, the globe and a dive's start see it. */
@@ -780,8 +598,30 @@ export class OrbitalEarthBackdrop {
     this.autoSpin = true;
   }
 
+  /** Low quality keeps the noise globe; the others show the painted one once it is here. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
+    this.earthMesh.material = !low && this.paintedEarth ? this.paintedEarth : this.earthMaterial;
+  }
+
   /** Puts the real coastlines on the globe. Without the file it keeps its painted ones. */
   async loadMap(): Promise<void> {
+    void this.introCrystal.loadStar();
+    void loadIntroSamples().then((samples) => {
+      if (!samples) return;
+      this.samples = samples;
+      samples.forEach((sample, i) => sample.position.copy(this.mohsCenters[i]));
+      // The pedestal ring stays; the merged shapes go.
+      for (const child of [...this.mohsLineupGroup.children]) {
+        if (child !== this.mohsRing) this.mohsLineupGroup.remove(child);
+      }
+      this.mohsLineupGroup.add(...samples);
+      this.setMohsSelected(this.selectedMohsIdx);
+    });
+    void loadHomeEarthMaterial().then((painted) => {
+      this.paintedEarth = painted;
+      this.setLowQuality(this.lowQuality);
+    });
     try {
       const map = await fetchModelTexture(earthMapUrl, 'normal');
       map.wrapS = THREE.RepeatWrapping; // the date line is no edge
@@ -794,27 +634,46 @@ export class OrbitalEarthBackdrop {
     }
   }
 
+  /**
+   * Sizes the opening's crystal to the picture: call once the camera stands for the frame. The line-up beat keeps
+   * its own size, so the crystal stays clear of the samples under it.
+   */
+  fitIntro(camera: THREE.PerspectiveCamera): void {
+    if (!this.cosmicShowcaseGroup.visible) return;
+    const group = this.introCrystal.group;
+    const lineup = this.cosmicBeatIndex === 1;
+    group.position.y = lineup ? 1.0 : 0;
+    this.cosmicShowcaseGroup.getWorldPosition(this.tmpDummy.position);
+    const away = camera.position.distanceTo(this.tmpDummy.position);
+    const viewHeight = 2 * away * Math.tan((camera.fov * Math.PI) / 360);
+    group.scale.setScalar(lineup ? 0.95 : IntroCrystal.fitScale(viewHeight, camera.aspect));
+  }
+
   /** When true, decorative spin, pulse and shader time stay frozen. */
   reducedMotion = false;
 
   update(dt: number, nowSec: number): void {
     const t = this.reducedMotion ? 0 : nowSec;
     this.earthMaterial.uniforms.uTime.value = t;
+    if (this.paintedEarth) this.paintedEarth.uniforms.uCloudShift.value = (t / CLOUD_TURN_SEC) % 1;
     this.stationMarkerPivot.rotation.z = t * 0.38;
 
     // Pulse the selected host city pin
     if (this.rootGroup.visible) {
       this.groundCities.forEach((city, idx) => {
-        const dir = latLonToUnitVec3(city.lat, city.lon);
+        const dir = this.pinDirs[idx];
         const selected = city.id === this.selectedCityId;
         const base = city.playableInSlice ? 1.35 : 0.95;
         this.tmpDummy.position.copy(dir).multiplyScalar(EARTH_BACKDROP_RADIUS + 0.35);
-        this.tmpDummy.rotation.set(0, 0, 0);
+        this.tmpDummy.quaternion.setFromUnitVectors(UP, dir);
         this.tmpDummy.scale.setScalar(selected ? base * (1.18 + 0.12 * Math.sin(t * 5)) : base);
         this.tmpDummy.updateMatrix();
         this.pinInst.setMatrixAt(idx, this.tmpDummy.matrix);
+        this.pinPools.setMatrixAt(idx, this.tmpDummy.matrix);
       });
       this.pinInst.instanceMatrix.needsUpdate = true;
+      this.pinPools.instanceMatrix.needsUpdate = true;
+      this.tmpDummy.quaternion.identity();
       this.stationMesh.scale.setScalar(this.selectedCityId === 'orbit_aurora' ? 1.6 + 0.2 * Math.sin(t * 5) : 1);
     }
 
@@ -829,37 +688,16 @@ export class OrbitalEarthBackdrop {
     }
 
     if (this.cosmicShowcaseGroup.visible) {
-      this.bondMaterial.uniforms.uTime.value = t;
-      this.bondMaterial.uniforms.uIntensity.value = this.cosmicBeatIndex === 0 ? 0.45 : 1.0;
+      this.introCrystal.update(dt, nowSec, this.reducedMotion);
       this.mohsMaterial.uniforms.uTime.value = t;
       this.mohsRing.rotation.y = t * 1.2;
       this.mohsRingMat.opacity = 0.65 + 0.3 * Math.sin(t * 4.0);
-      this.crystalCoreMesh.rotation.y = t * 0.55;
-      this.crystalCoreMesh.rotation.z = Math.sin(t * 0.9) * 0.12;
-      this.atomicOrbitGroup.rotation.y = -t * 0.72;
-      this.atomicOrbitGroup.rotation.x = Math.sin(t * 0.5) * 0.25;
-
-      // Beat-responsive crystal appearance
-      if (this.cosmicBeatIndex === 0) {
-        // Supernova nucleosynthesis: expanded atomic cloud, nascent crystal core
-        const s = 0.55 + 0.1 * Math.sin(t * 2.2);
-        this.crystalCoreMesh.scale.setScalar(s);
-        this.atomicOrbitGroup.scale.setScalar(1.35);
-        (this.crystalCoreMat.uniforms.uBaseColor.value as THREE.Color).setHex(0xe0f2fe);
-      } else if (this.cosmicBeatIndex === 1) {
-        // Mohs 5.0 Hydroxyapatite lattice: full gleaming prism + Mohs pedestal row
-        this.crystalCoreMesh.scale.setScalar(1.0);
-        this.atomicOrbitGroup.scale.setScalar(0.95);
-        (this.crystalCoreMat.uniforms.uBaseColor.value as THREE.Color).setHex(0xf0f9ff);
-      } else {
-        // Beat 2..3: Acid challenge vs 9F Fluorapatite turquoise lattice lock!
-        this.crystalCoreMesh.scale.setScalar(1.06);
-        this.atomicOrbitGroup.scale.setScalar(0.88);
-        this.fluorideLockGroup.rotation.y = t * 1.35;
-        const lockScale = 0.78 + 0.12 * Math.sin(t * 3.2);
-        this.fluorideLockGroup.scale.setScalar(lockScale);
-        (this.crystalCoreMat.uniforms.uBaseColor.value as THREE.Color).setHex(0x99f6e4);
-      }
+      this.samples?.forEach((sample, i) => {
+        const chosen = i === this.selectedMohsIdx;
+        sample.rotation.y = t * (chosen ? 1.1 : 0.45) + i * 1.3;
+        sample.scale.setScalar(chosen ? 1.3 : 1);
+        sample.position.y = this.mohsCenters[i].y + (chosen ? 0.35 : 0);
+      });
     }
   }
 }

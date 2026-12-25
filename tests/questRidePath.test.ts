@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FINALE_HOST_IDS, FINALE_TIMES } from '../src/config/cityFinale';
 import { FINALE_TOURS } from '../src/config/finaleTourCities';
+import { comfortVignetteTarget, FLIGHT_EDGE_FROM, flightVignetteTarget } from '../src/quest/cockpit/comfort';
 import { BURSTS, PEAK, SIGN, TOOTH } from '../src/quest/finale/RideWorld';
 import { CITY_RIDE, RIDE_COMFORT, RIDE_STILLS, RING_FLIGHT, RidePath, type RidePose } from '../src/quest/finale/ridePath';
 import { CITY_RIDE_WITH_TOUR, VR_TOUR_LEAD, VR_TOUR_SLOTS, VR_TOUR_START, VR_TOUR_STILLS, vrTourPlaces } from '../src/quest/finale/vrTour';
@@ -188,5 +189,33 @@ describe('the VR opening landmark tour flight (CITY_RIDE_WITH_TOUR)', () => {
       expect(v.forward).toBeGreaterThan(15);
       expect(v.horizDeg).toBeLessThan(40);
     }
+  });
+});
+
+describe('the comfort edge in the flight', () => {
+  const top = RIDE_COMFORT.maxSpeed;
+  it('is open for at least two thirds of the way, closes over the fastest quarter, and is tight at the top speed', () => {
+    for (const mps of [0, 1.5, top * 0.35, top * FLIGHT_EDGE_FROM]) expect(flightVignetteTarget('normal', mps, top), `${mps} m/s`).toBe(0);
+    let last = 0;
+    for (let mps = top * FLIGHT_EDGE_FROM + 0.1; mps < top; mps += 0.1) {
+      const now = flightVignetteTarget('normal', mps, top);
+      expect(now).toBeGreaterThan(last);
+      last = now;
+    }
+    expect(flightVignetteTarget('normal', top, top)).toBe(1);
+    const path = new RidePath(CITY_RIDE_WITH_TOUR);
+    const at = pose();
+    let open = 0;
+    let all = 0;
+    for (let t = path.start; t <= path.duration; t += 0.1, all++) if (flightVignetteTarget('normal', path.at(t, at).speed, top) === 0) open++;
+    expect(open / all).toBeGreaterThan(2 / 3);
+  });
+
+  it('is never there when switched off, and the strong setting closes from the start as it does while driving', () => {
+    for (const mps of [0, 4, 9, top]) {
+      expect(flightVignetteTarget('off', mps, top)).toBe(0);
+      expect(flightVignetteTarget('strong', mps, top)).toBe(comfortVignetteTarget('strong', mps, top * 0.35, top));
+    }
+    expect(flightVignetteTarget('strong', 4, top)).toBeGreaterThan(0.6);
   });
 });

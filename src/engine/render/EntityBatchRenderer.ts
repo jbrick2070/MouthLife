@@ -27,6 +27,7 @@ import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
 import type { SpriteModels } from './models/spriteModels';
 import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
+import { BEACON_GEM_RADIUS, gemGeometry, lensGeometry, lensMaterial, SITE_GEM_RADIUS, strandGeometry, whitened } from './models/stageGems';
 
 interface ParticleSlot {
   active: boolean;
@@ -592,6 +593,8 @@ export class EntityBatchRenderer {
   private shardCursor = 0;
   private springInst: THREE.InstancedMesh;
   private beaconInst: THREE.InstancedMesh;
+  /** The flat game's gem and strand shapes, and the plain ones they stand in for (`useAppStageLook`). */
+  private trinkets: Record<'plain' | 'fine', Record<'site' | 'beacon' | 'bridge', THREE.BufferGeometry>> | null = null;
   private acidPoolInst: THREE.InstancedMesh;
   private shadowInst: THREE.InstancedMesh;
   /** Ground-contact spots (x, z, radius) for the enamel shader's soft shadows; see contactShadowCount. */
@@ -918,29 +921,49 @@ export class EntityBatchRenderer {
 
   /**
    * The flat game's stages, as the app has them: beacons, springs, colonies and bridges in their colours as written
-   * (`uAsWritten`), a crisp colony beacon over a dark ring, and a light in each spring.
+   * (`uAsWritten`), a cut gem over a dark ring for each sleeping colony and for each beacon, and a lens of water
+   * in each spring.
    */
   useAppStageLook(): void {
     if (this.siteRingInst) return;
     this.siteInst.geometry.dispose();
-    this.siteInst.geometry = new THREE.OctahedronGeometry(0.56, 0);
-    const gem = (this.siteInst.material as THREE.ShaderMaterial).uniforms;
-    gem.uIridescence.value = 0;
-    gem.uEmissive.value = 0.35;
+    this.beaconInst.geometry.dispose();
+    this.trinkets = {
+      plain: {
+        site: whitened(new THREE.OctahedronGeometry(0.56, 0)),
+        beacon: whitened(new THREE.OctahedronGeometry(0.62, 0)),
+        bridge: this.bridgeInst.geometry,
+      },
+      fine: { site: gemGeometry(SITE_GEM_RADIUS), beacon: gemGeometry(BEACON_GEM_RADIUS), bridge: strandGeometry() },
+    };
+    this.dressTrinkets(false);
+    // The same program as the germs' chains (vertex and instance colours), which the prewarm already builds.
+    for (const inst of [this.siteInst, this.beaconInst]) {
+      const material = inst.material as THREE.ShaderMaterial;
+      material.vertexColors = true;
+      material.needsUpdate = true;
+      material.uniforms.uIridescence.value = 0;
+      material.uniforms.uEmissive.value = 0.12;
+    }
     const ring = new THREE.TorusGeometry(0.96, 0.055, 8, 40);
     ring.rotateX(Math.PI / 2);
     this.siteRingInst = this.makeInst(ring, createCrystalLitMaterial(0xffffff, 1, { emissive: 0.1 }), 16);
-    this.springLightInst = this.makeInst(
-      new THREE.SphereGeometry(0.34, 16, 12),
-      new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }),
-      8
-    );
+    this.springLightInst = this.makeInst(lensGeometry(), lensMaterial(), 8);
     (this.siteRingInst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     // The soft patch under them is their shadow; a ring's own shadow only muddies the plaque.
     for (const inst of [this.siteInst, this.siteRingInst, this.springInst, this.beaconInst]) inst.userData[NO_SUN_SHADOW] = true;
     for (const inst of [this.bridgeInst, this.siteInst, this.siteHaloInst, this.springInst, this.beaconInst]) {
       (inst.material as THREE.ShaderMaterial).uniforms.uAsWritten.value = 1;
     }
+  }
+
+  /** Gems and strands where the 3D models are drawn; the plain shapes on low quality and until they are here. */
+  private dressTrinkets(fine: boolean): void {
+    if (!this.trinkets) return;
+    const set = fine ? this.trinkets.fine : this.trinkets.plain;
+    this.siteInst.geometry = set.site;
+    this.beaconInst.geometry = set.beacon;
+    this.bridgeInst.geometry = set.bridge;
   }
 
   /**
@@ -951,6 +974,8 @@ export class EntityBatchRenderer {
     this.sprites = models;
     this.probeGroup.add(models.ship, models.core);
     this.arcadeEntitiesGroup.add(models.germs, models.sugars, models.sugarRings, models.colonies);
+    // A helper on a slope would drag a long ragged shadow down the hill; its soft patch stays.
+    models.colonies.userData[NO_SUN_SHADOW] = true;
     if (this.trackedCartridge) models.setStage(this.trackedCartridge.hostId);
   }
 
@@ -1269,6 +1294,8 @@ export class EntityBatchRenderer {
       this.flossMesh.visible = false;
     }
 
+    this.dressTrinkets(!!models);
+
     // 2. Biofilm bridges (pulsing slime cords tinted for per-world contrast)
     const bridgeHex = pickBridgeTint(cart.palette);
     let bCount = 0;
@@ -1341,6 +1368,7 @@ export class EntityBatchRenderer {
     const colonyBeaconHex = pickColonyBeaconTint(cart.palette);
     const colonyRestoredHex = pickColonyRestoredTint(cart.palette);
     let sCount = 0;
+    let gemCount = 0;
     let hCount = 0;
     let flowerCount = 0;
     let ringCount = 0;
@@ -1349,15 +1377,19 @@ export class EntityBatchRenderer {
       if (report && !site.restored) continue;
       const y = this.sprites ? this.standOn(site.id, cart, site.pos.x, site.pos.z, 1.05) : sampleTerrainHeight(cart, site.pos.x, site.pos.z);
       const floatY = site.restored ? 0.78 + Math.sin(motionTime * 3.4 + sCount) * 0.18 : 0.38;
-      this.dummy.position.set(site.pos.x, y + floatY, site.pos.z);
-      this.dummy.rotation.set(0, motionTime * (site.restored ? 1.6 : 0.35), 0);
-      this.dummy.scale.setScalar(site.restored ? 1.14 : 0.9 + site.localCleanRatio * 0.22);
-      this.dummy.updateMatrix();
-      this.siteInst.setMatrixAt(sCount, this.dummy.matrix);
-      this.tmpColor
-        .setHex(colonyBeaconHex)
-        .lerp(this.tmpColorB.setHex(colonyRestoredHex), site.restored ? 1 : 0.15 + site.localCleanRatio * 0.72);
-      this.siteInst.setColorAt(sCount, this.tmpColor);
+      // A helper that is back wears its flower, not a gem.
+      if (!(models && site.restored)) {
+        this.dummy.position.set(site.pos.x, y + floatY, site.pos.z);
+        this.dummy.rotation.set(0, motionTime * (site.restored ? 1.6 : 0.35), 0);
+        this.dummy.scale.setScalar(site.restored ? 1.14 : 0.9 + site.localCleanRatio * 0.22);
+        this.dummy.updateMatrix();
+        this.siteInst.setMatrixAt(gemCount, this.dummy.matrix);
+        this.tmpColor
+          .setHex(colonyBeaconHex)
+          .lerp(this.tmpColorB.setHex(colonyRestoredHex), site.restored ? 1 : 0.15 + site.localCleanRatio * 0.72);
+        this.siteInst.setColorAt(gemCount, this.tmpColor);
+        gemCount++;
+      }
       pushShadow(site.pos.x, y, site.pos.z, 1.25);
       sCount++;
 
@@ -1416,7 +1448,7 @@ export class EntityBatchRenderer {
         hCount++;
       }
     }
-    this.commit(this.siteInst, sCount);
+    this.commit(this.siteInst, gemCount);
     this.commit(this.siteHaloInst, hCount);
     if (this.siteRingInst) this.commit(this.siteRingInst, ringCount);
     if (models) this.commit(models.colonies, flowerCount);
@@ -1476,8 +1508,9 @@ export class EntityBatchRenderer {
       this.springInst.setMatrixAt(spCount, this.dummy.matrix);
       this.springInst.setColorAt(spCount, this.tmpColor.setHex(ready ? springHex : 0x64748b));
       if (this.springLightInst) {
-        this.dummy.position.y = y + 0.36;
-        this.dummy.scale.setScalar(ready ? 1 : 0.001);
+        // The water lies in the ring and breathes with it; a spent spring is dry.
+        this.dummy.position.y = y + 0.11;
+        if (!ready) this.dummy.scale.setScalar(0.001);
         this.dummy.updateMatrix();
         this.springLightInst.setMatrixAt(spCount, this.dummy.matrix);
       }

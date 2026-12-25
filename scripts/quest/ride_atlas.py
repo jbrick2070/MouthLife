@@ -31,7 +31,7 @@ CITIES = {
     "new_orleans": (
         [("no_cathedral", "warm", 1300)],
         [("no_townhouse", "warm", 1000), ("no_townhouse_teal", "warm", 1000), ("no_shotgun", "warm", 600),
-         ("no_superdome", "warm", 700), ("no_oak", "none", 600), ("no_bridge", "none", 1200), ("no_trumpet", "none", 500),
+         ("no_superdome", "none", 700), ("no_oak", "none", 600), ("no_bridge", "none", 1200), ("no_trumpet", "none", 500),
          ("neworleans_riverboat", "warm", 1000), *SHARED],
         [("tooth_boat", "none", 400), ("ac_balloon", "neon", 400)],
     ),
@@ -85,14 +85,32 @@ def ramp(x, lo, hi):
     return np.clip((x - lo) / (hi - lo), 0, 1)
 
 
-def window_light(rgb, kind):
+# Houses whose walls or trims are as warm and bright as a lit pane: they glowed whole, like lanterns. Each gets a
+# limit of its own, on top of the shared ones (which stay as they are: the brick tower's windows need them).
+PANES = {
+    "no_shotgun": lambda glow, r, b: opened(glow * ramp(b, 0.46, 0.54)),  # yellow walls, cream panes
+    "no_townhouse": lambda glow, r, b: glow * ramp(r - b, 0.15, 0.21),  # beige trims, amber panes
+    "no_townhouse_teal": lambda glow, r, b: glow * ramp(r - b, 0.17, 0.23),  # cream trims, amber panes
+}
+
+
+def opened(glow):
+    """Drops lines thinner than three pixels: where a yellow wall meets white trim the blend is cream too."""
+    for pick in (np.min, np.max):
+        pad = np.pad(glow, 1, mode="edge")
+        glow = pick([pad[1 + y:pad.shape[0] - 1 + y, 1 + x:pad.shape[1] - 1 + x] for y in (-1, 0, 1) for x in (-1, 0, 1)], axis=0)
+    return glow
+
+
+def window_light(rgb, kind, name=""):
     """How much each pixel is a lit window, from its display colour."""
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     warm = ramp(r - b, 0.06, 0.16) * ramp(np.minimum(r, g), 0.45, 0.62) * ramp(0.28 - (r - g), 0.0, 0.10)
     cool = ramp(b - r, 0.05, 0.14) * ramp(b, 0.22, 0.42)
     top, low = rgb[..., :3].max(axis=-1), rgb[..., :3].min(axis=-1)
     neon = np.maximum(ramp(top - low, 0.32, 0.5) * ramp(top, 0.6, 0.8), warm)
-    return {"neon": neon, "warm": warm, "cool": cool, "both": np.maximum(warm, cool), "none": warm * 0}[kind]
+    glow = {"neon": neon, "warm": warm, "cool": cool, "both": np.maximum(warm, cool), "none": warm * 0}[kind]
+    return PANES[name](glow, r, b) if name in PANES else glow
 
 
 def shrink(pixels, side):
@@ -119,7 +137,7 @@ for (name, kind, far), (tx, ty, side) in jobs:
     buf = np.empty(w * h * 4, dtype=np.float32)
     image.pixels.foreach_get(buf)
     tile = shrink(buf.reshape(h, w, 4), side)  # Blender's rows run from the bottom
-    tile[..., 3] = 0.5 + 0.5 * window_light(tile, kind)
+    tile[..., 3] = 0.5 + 0.5 * window_light(tile, kind, name)
     bottom = SIZE - ty - side
     atlas[bottom:bottom + side, tx:tx + side] = tile
 

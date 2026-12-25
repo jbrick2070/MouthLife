@@ -6,7 +6,6 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import { TUNING } from '../tuning';
 import type { PiecesByKind } from './cabParts';
 import {
@@ -16,6 +15,7 @@ import {
   pauseButtonPieces,
   pausePictogramGeometry,
   pausePictogramHex,
+  roundButtonPieces,
 } from './cabPauseButton';
 
 export type DashButtonId = 'pause' | 'dye' | 'surge' | 'map';
@@ -194,29 +194,14 @@ export function cabTipToDashButtonLocal(
  * `CabShell`'s 3 `CabBody` meshes (0 extra draw calls) while `body.partOf(mesh, tri)` still names
  * each button cap (`cab-pause-button`, `cab-dye-button`, `cab-surge-button`, `cab-map-button`).
  */
-export function dashButtonPieces(shelfTopY = -0.5): PiecesByKind {
-  const out = pauseButtonPieces(shelfTopY);
-  const podHeight = 0.016;
+export function dashButtonPieces(): PiecesByKind {
+  const out = pauseButtonPieces();
   for (const id of DASH_BUTTON_ORDER) {
     if (id === 'pause') continue;
-    const B = DASH_BUTTONS[id];
-    const m = dashButtonMatrix(id);
-
-    const pod = new THREE.CylinderGeometry(B.rimOuterRadius * 0.94, B.rimOuterRadius * 1.08, podHeight, 16)
-      .translate(B.centre.x, shelfTopY + podHeight * 0.5 - 0.008, B.centre.z - 0.004);
-    out.rubber.push({ name: B.podName, color: HYDRA_COLORS.strut, geometry: pod });
-
-    const rim = new THREE.CylinderGeometry(B.rimOuterRadius, B.rimOuterRadius * 1.04, B.rimDepth, 20)
-      .rotateX(Math.PI / 2)
-      .translate(0, 0, -0.002)
-      .applyMatrix4(m);
-    out.satin.push({ name: B.rimName, color: HYDRA_COLORS.trim, geometry: rim });
-
-    const cap = new THREE.CylinderGeometry(B.radius, B.radius * 1.02, B.capDepth, 20)
-      .rotateX(Math.PI / 2)
-      .translate(0, 0, 0.001)
-      .applyMatrix4(m);
-    out.gloss.push({ name: B.partName, color: HYDRA_COLORS.pod, geometry: cap });
+    const button = roundButtonPieces(DASH_BUTTONS[id], dashButtonMatrix(id));
+    out.gloss.push(...button.gloss);
+    out.satin.push(...button.satin);
+    out.rubber.push(...button.rubber);
   }
   return out;
 }

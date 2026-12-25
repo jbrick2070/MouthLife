@@ -153,7 +153,7 @@ function buildMeshyLeverGeometry(models: VrCabModelSet): THREE.BufferGeometry {
  * Meshy 7.5 glove geometry scaled to real 15.5 cm length, centred at palm grip (`inner: 1` left, `-1` right).
  * The model is a right hand (palm down, fingers toward -z, thumb toward -x), so the left one is mirrored.
  */
-function buildMeshyGloveGeometry(models: VrCabModelSet, inner: 1 | -1): THREE.BufferGeometry {
+export function buildMeshyGloveGeometry(models: VrCabModelSet, inner: 1 | -1): THREE.BufferGeometry {
   return buildPropGeometry(models.glove, {
     scaleX: 0.155,
     scaleY: 0.155,
@@ -161,6 +161,31 @@ function buildMeshyGloveGeometry(models: VrCabModelSet, inner: 1 | -1): THREE.Bu
     offsetY: -0.036,
     mirrorX: inner === 1,
   });
+}
+
+const gloveRight = new THREE.Vector3();
+const gloveUp = new THREE.Vector3();
+const gloveBack = new THREE.Vector3();
+const gloveBasis = new THREE.Matrix4();
+
+/**
+ * Puts a glove on a hand, in the cab and in the places outside it (placeHands.ts): fingers along `forward`,
+ * the back of the hand toward `up`, in the metres of the mesh's parent. No allocations.
+ */
+export function poseGlove(mesh: THREE.Object3D, position: Readonly<Vec3>, forward: Readonly<Vec3>, up: Readonly<Vec3>): void {
+  mesh.position.set(position.x, position.y, position.z);
+  // Orthonormal hand frame: fingers forward (-Z), dorsal up (+Y), right = up x back.
+  gloveBack.set(-forward.x, -forward.y, -forward.z);
+  if (gloveBack.lengthSq() < 1e-6) gloveBack.set(0, 0, 1);
+  else gloveBack.normalize();
+  gloveUp.set(up.x, up.y, up.z);
+  if (gloveUp.lengthSq() < 1e-6) gloveUp.set(0, 1, 0);
+  else gloveUp.normalize();
+  gloveRight.crossVectors(gloveUp, gloveBack);
+  if (gloveRight.lengthSq() < 1e-6) gloveRight.set(1, 0, 0);
+  else gloveRight.normalize();
+  gloveUp.crossVectors(gloveBack, gloveRight).normalize();
+  mesh.quaternion.setFromRotationMatrix(gloveBasis.makeBasis(gloveRight, gloveUp, gloveBack));
 }
 
 /** The controls as shown now (for the test hook): the stick's tilt and the lever's pull, degrees and 0..1. */
@@ -197,11 +222,7 @@ export class CabControls {
   private gloveDriveMat: THREE.MeshMatcapMaterial | null = null;
   private gloveToolMat: THREE.MeshMatcapMaterial | null = null;
 
-  // Scratch objects for zero-alloc glove placement.
-  private readonly basisRight = new THREE.Vector3();
-  private readonly basisUp = new THREE.Vector3();
-  private readonly basisBack = new THREE.Vector3();
-  private readonly basisMat = new THREE.Matrix4();
+  // Scratch for zero-alloc glove placement.
   private readonly snapLocal = new THREE.Vector3();
 
   /** `material`: the shell's rubber paint (vertex colours); shared, so the paint disposes it. */
@@ -378,23 +399,7 @@ export class CabControls {
       mesh.rotation.copy(control.rotation);
       return;
     }
-    mesh.position.set(pose.position.x, pose.position.y, pose.position.z);
-    // Build orthonormal hand frame: fingers forward (-Z), dorsal up (+Y), right = forward x up.
-    this.basisBack.set(-pose.forward.x, -pose.forward.y, -pose.forward.z);
-    if (this.basisBack.lengthSq() < 1e-6) this.basisBack.set(0, 0, 1);
-    else this.basisBack.normalize();
-    this.basisUp.set(pose.up.x, pose.up.y, pose.up.z);
-    if (this.basisUp.lengthSq() < 1e-6) this.basisUp.set(0, 1, 0);
-    else this.basisUp.normalize();
-    this.basisRight.crossVectors(this.basisUp, this.basisBack);
-    if (this.basisRight.lengthSq() < 1e-6) {
-      this.basisRight.set(1, 0, 0);
-    } else {
-      this.basisRight.normalize();
-    }
-    this.basisUp.crossVectors(this.basisBack, this.basisRight).normalize();
-    this.basisMat.makeBasis(this.basisRight, this.basisUp, this.basisBack);
-    mesh.quaternion.setFromRotationMatrix(this.basisMat);
+    poseGlove(mesh, pose.position, pose.forward, pose.up);
   }
 
   private apply(): void {

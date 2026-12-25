@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Turns one city's packed ride models (scripts/quest/ride_atlas.py) into the files the VR ending ships:
-// src/quest/assets/ride/<city>.mlk (every model and its far copy, each an MLP1 file) and <city>.webp.
+// src/quest/assets/ride/<city>.mlk (every model and its light copies, each an MLP1 file) and <city>.webp.
 //
 //   node scripts/quest/convertRide.mjs <work dir> <city> [out dir] [--only <model>]
 //
@@ -14,6 +14,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { convert, parseGlb, readAccessor } from './convertProps.mjs';
+import { fixFarCopies, openKit } from './rideFar.mjs';
 
 /** A ride model's triangle cap: flown past once, close up. */
 export const RIDE_MAX_TRIANGLES = 8000;
@@ -65,14 +66,7 @@ function withoutSlivers(buf, name) {
 }
 
 const pad4 = (b) => Buffer.concat([b, Buffer.alloc((4 - (b.length % 4)) % 4)]);
-/** The files of a shipped .mlk, by name. */
-function shippedFiles(path) {
-  const b = readFileSync(path);
-  const jsonBytes = b.readUInt32LE(4);
-  const start = Math.ceil((8 + jsonBytes) / 4) * 4;
-  return new Map(JSON.parse(b.subarray(8, 8 + jsonBytes).toString('utf8')).map((e) => [e.name, b.subarray(start + e.offset, start + e.offset + e.bytes)]));
-}
-const shipped = only ? shippedFiles(join(outDir, `${city}.mlk`)) : null;
+const shipped = only ? new Map(openKit(readFileSync(join(outDir, `${city}.mlk`))).map((f) => [f.name, f.data])) : null;
 if (only && !(shipped.has(only) && shipped.has(`${only}_far`))) throw new Error(`convertRide: ${city}.mlk has no ${only}`);
 const list = [];
 const bodies = [];
@@ -96,7 +90,9 @@ const json = Buffer.from(JSON.stringify(list), 'utf8');
 const head = Buffer.alloc(8);
 head.write('MLK1', 0, 'ascii');
 head.writeUInt32LE(json.length, 4);
-const kit = Buffer.concat([pad4(Buffer.concat([head, json])), ...bodies]);
+const packed = Buffer.concat([pad4(Buffer.concat([head, json])), ...bodies]);
+// The flights' light copies get their own light directions, some a middle copy too (the mouth's teeth are shaded by the game).
+const kit = city === 'mouth' ? packed : await fixFarCopies(packed);
 writeFileSync(join(outDir, `${city}.mlk`), kit);
 const webp = join(outDir, `${city}.webp`);
 if (!only) execFileSync('cwebp', ['-quiet', '-q', '86', '-m', '6', '-sharp_yuv', '-exact', '-metadata', 'none', join(src, `${city}_atlas.png`), '-o', webp]);

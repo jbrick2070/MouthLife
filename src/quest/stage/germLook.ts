@@ -23,6 +23,7 @@ import vrColonyLightNormUrl from '../assets/vr/vr_colony_light_normal.webp?url';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
 import { TUNING } from '../tuning';
+import { helperWakeBurst } from './bursts';
 import { CAB_NEAR_FADE_M } from './closeUp';
 import { decodeProp, type PropMesh } from './propAssets';
 
@@ -569,19 +570,7 @@ export class QuestEntityModels {
     if (siteIdx >= 0 && siteIdx < COLONY_CAP) {
       this.wakeStartSec[siteIdx] = nowSec;
     }
-    if (!reducedMotion) {
-      entities.spawnBurst({
-        x,
-        y: y + 0.35,
-        z,
-        count: 14,
-        speed: 3.0,
-        colorHex: 0x6ee7b7,
-        size: 0.48,
-        life: 0.65,
-        upward: 1.8,
-      });
-    }
+    if (!reducedMotion) helperWakeBurst(entities, x, y, z);
   }
 
   update(f: EntityModelFrame): void {

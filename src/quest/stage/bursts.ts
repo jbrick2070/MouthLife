@@ -11,6 +11,8 @@ import type { EventBus } from '../../engine/EventBus';
 import { sampleTerrainHeight } from '../../engine/physics/CollisionSystem';
 import type { EntityBatchRenderer } from '../../engine/render/EntityBatchRenderer';
 import type { WorldSession } from '../../engine/sim/WorldSession';
+import { CAB_SPARK, FOAM_TINT, type CabSpark, type SparkSlot } from './sparkShapes';
+import type { SurgeWave } from './surgeWave';
 
 /** G5: the four signature moments. */
 export type MomentKind = 'zoneSeal' | 'cityWon' | 'surge' | 'dyeScan';
@@ -112,30 +114,72 @@ export function zoneSealDialBoost(
   return 1 + 0.55 * wave * look.intensity;
 }
 
-/**
- * A plaque mound scrubbed clean in the cab (mounds.ts): a small puff of film-coloured flecks at its
- * cell, the size of the scrub's own sparks. Quest only; the flat game has no mounds.
- */
-export function moundPopBurst(fx: EntityBatchRenderer, x: number, groundY: number, z: number, colorHex: number): void {
-  fx.spawnBurst({ x, y: groundY + 0.12, z, count: 7, speed: 1.6, colorHex, size: 0.18, life: 0.45 });
+interface SparkPool {
+  particles?: SparkSlot[];
+  particleCursor?: number;
+  activeParticleCap?: number;
+  reducedMotion?: boolean;
 }
 
-interface FleckSlot {
-  active: boolean;
-  ambient: boolean;
-  still: boolean;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  age: number;
-  life: number;
-  size: number;
-  r: number;
-  g: number;
-  b: number;
+/** Where the cab stands (units), which way it faces, and the street round it. */
+interface CabPlace {
+  readonly x: number;
+  readonly z: number;
+  readonly heading: number;
+  readonly ground: (x: number, z: number) => number;
+}
+
+/**
+ * Where an event at the cab itself shows its sparks: under the pilot they would be out of sight, so they rise
+ * from the street on both sides of the road, this far to the side (radians) and this far off (units), clear of
+ * both cards on the dash.
+ */
+const BESIDE = { from: 0.42, span: 0.5, near: 1.75, far: 2.5, up: 0.35 } as const;
+
+/**
+ * Spawns sparks and says what they are in the cab (sparkShapes.ts); the table draws them as it always has.
+ * `out` and `up` change how the cab's sparks fly: shares of the burst's own speed over the street and upward.
+ */
+function named(fx: EntityBatchRenderer, spark: CabSpark, spawn: () => void, out = 1, up = 1, beside: CabPlace | null = null): void {
+  const pool = fx as unknown as SparkPool;
+  const from = pool.particleCursor;
+  spawn();
+  const to = pool.particleCursor;
+  const cap = pool.activeParticleCap;
+  if (from === undefined || to === undefined || !pool.particles || !cap) return;
+  const count = (to - from + cap) % cap;
+  for (let n = 0; n < count; n++) {
+    const slot = pool.particles[(from + n) % cap];
+    if (!slot) return;
+    slot.named = spark;
+    slot.vx *= out;
+    slot.vz *= out;
+    slot.vy *= up;
+    if (!beside) continue;
+    const side = n % 2 === 0 ? 1 : -1;
+    const a = beside.heading + side * (BESIDE.from + BESIDE.span * ((n * 0.618) % 1));
+    const off = BESIDE.near + (BESIDE.far - BESIDE.near) * ((n * 0.382) % 1);
+    const speed = Math.hypot(slot.vx, slot.vz);
+    slot.x = beside.x + Math.cos(a) * off;
+    slot.z = beside.z + Math.sin(a) * off;
+    slot.y = beside.ground(slot.x, slot.z) + BESIDE.up;
+    slot.vx = Math.cos(a) * speed;
+    slot.vz = Math.sin(a) * speed;
+  }
+}
+
+/**
+ * A plaque mound scrubbed clean in the cab (mounds.ts): a small puff of film-coloured flakes at its
+ * cell, the size of the scrub's own sparks. Quest only; the flat game has no mounds. A sugar crumb pops
+ * the same way, into sugar.
+ */
+export function moundPopBurst(fx: EntityBatchRenderer, x: number, groundY: number, z: number, colorHex: number, spark: CabSpark = CAB_SPARK.flake): void {
+  named(fx, spark, () => fx.spawnBurst({ x, y: groundY + 0.12, z, count: 7, speed: 1.6, colorHex, size: 0.18, life: 0.45 }));
+}
+
+/** A helper wakes (germLook.ts): in the cab small stars rise among the bubbles that `site:restored` throws. */
+export function helperWakeBurst(fx: EntityBatchRenderer, x: number, groundY: number, z: number): void {
+  named(fx, CAB_SPARK.glint, () => fx.spawnBurst({ x, y: groundY + 0.35, z, count: 14, speed: 3.0, colorHex: 0x6ee7b7, size: 0.48, life: 0.65, upward: 1.8 }));
 }
 
 const fleckColor = new THREE.Color();
@@ -155,7 +199,7 @@ export function scrubFleckBurst(
   phaseIndex: number,
 ): void {
   const internal = fx as unknown as {
-    particles?: FleckSlot[];
+    particles?: SparkSlot[];
     particleCursor?: number;
     activeParticleCap?: number;
     reducedMotion?: boolean;
@@ -188,19 +232,14 @@ export function scrubFleckBurst(
   slot.r = fleckColor.r;
   slot.g = fleckColor.g;
   slot.b = fleckColor.b;
+  slot.named = CAB_SPARK.flake;
 }
 
-interface InternalParticlePool {
-  particles?: FleckSlot[];
-  particleCursor?: number;
-  activeParticleCap?: number;
-  reducedMotion?: boolean;
-}
-
-function takeParticleSlot(fx: EntityBatchRenderer): FleckSlot | null {
-  const internal = fx as unknown as InternalParticlePool;
+/** The pool's next slot. Under Reduce Motion there is none, except for what lies still (`atRest`). */
+function takeParticleSlot(fx: EntityBatchRenderer, atRest = false): SparkSlot | null {
+  const internal = fx as unknown as SparkPool;
   if (!internal.particles || internal.particleCursor === undefined || !internal.activeParticleCap) return null;
-  if (internal.reducedMotion) return null;
+  if (internal.reducedMotion && !atRest) return null;
   const cap = Math.max(1, internal.activeParticleCap);
   const idx = internal.particleCursor % cap;
   internal.particleCursor = (internal.particleCursor + 1) % cap;
@@ -243,6 +282,81 @@ export function foamStrokeBurst(
     slot.r = fleckColor.r;
     slot.g = fleckColor.g;
     slot.b = fleckColor.b;
+    slot.named = CAB_SPARK.suds;
+  }
+}
+
+/** Foam lying on the street round the brush in the cab: how long a clump lasts, how often one is laid, so at most 12 lie there. */
+export const FOAM_CLUMP = { lifeSec: 1.75, everySec: 0.15, max: 12 } as const;
+
+/**
+ * One clump of toothpaste foam at the edge of the brush, in front of it and to both sides in turn: what lies
+ * behind the brush is under the dash, and what lies close before it is behind the brush head. The brush pushes
+ * it along at first (`vx`, `vz`: the cab's own speed, units a second), so it piles up; under Reduce Motion it
+ * only appears where it lies and fades.
+ */
+export function foamClumpBurst(fx: EntityBatchRenderer, probe: { readonly x: number; readonly z: number }, facingRad: number, vx: number, vz: number, k: number): void {
+  const slot = takeParticleSlot(fx, true);
+  if (!slot) return;
+  const push = (fx as unknown as SparkPool).reducedMotion ? 0 : 0.92;
+  const side = k % 2 === 0 ? 1 : -1;
+  // From nearly straight ahead round to beside the bristles, never twice in the same place.
+  const turn = side * (0.12 + 1.6 * ((k * 0.618) % 1));
+  const out = (k * 0.382) % 1;
+  const ahead = 1.12 + Math.cos(turn) * (0.7 + 0.25 * out);
+  const aside = Math.sin(turn) * (0.5 + 0.28 * out);
+  slot.active = true;
+  slot.ambient = false;
+  slot.still = true;
+  slot.x = probe.x + Math.cos(facingRad) * ahead - Math.sin(facingRad) * aside;
+  slot.z = probe.z + Math.sin(facingRad) * ahead + Math.cos(facingRad) * aside;
+  slot.vx = vx * push;
+  slot.vy = 0;
+  slot.vz = vz * push;
+  slot.age = 0;
+  slot.life = FOAM_CLUMP.lifeSec;
+  slot.size = 0.45;
+  slot.r = FOAM_TINT;
+  slot.g = FOAM_TINT * 1.03;
+  slot.b = FOAM_TINT * 1.05;
+  slot.named = CAB_SPARK.clump;
+}
+
+const crest = { x: 0, y: 0, z: 0, dirX: 0, dirZ: 0 };
+/** Where along the lip the water is breaking now (radians from straight ahead). */
+let breaking = 0;
+
+/**
+ * Water and foam thrown off the Surge wave's lip while it stands high: they travel with it, arc over and fall
+ * behind it, a few from one spot and then a few from the next. `count` this frame; none under Reduce Motion.
+ */
+export function surgeSpray(fx: EntityBatchRenderer, wave: SurgeWave, count: number, waveSpeed: number): void {
+  fleckColor.setHex(0x8fe6ea);
+  for (let i = 0; i < count; i++) {
+    // Where the pilot sees it: up to about 80 degrees to either side.
+    if (Math.random() < 0.22) breaking = (Math.random() * 2 - 1) * 1.4;
+    if (!wave.lipAt(breaking + (Math.random() - 0.5) * 0.06, crest)) return;
+    const slot = takeParticleSlot(fx);
+    if (!slot) return;
+    const foam = Math.random() < 0.3;
+    const along = waveSpeed * (0.78 + 0.3 * Math.random());
+    const aside = (Math.random() * 2 - 1) * 1.1;
+    slot.active = true;
+    slot.ambient = false;
+    slot.still = false;
+    slot.x = crest.x;
+    slot.y = crest.y;
+    slot.z = crest.z;
+    slot.vx = crest.dirX * along - crest.dirZ * aside;
+    slot.vy = 0.9 + 1.9 * Math.random();
+    slot.vz = crest.dirZ * along + crest.dirX * aside;
+    slot.age = 0;
+    slot.life = 0.42 + 0.25 * Math.random();
+    slot.size = 0.3;
+    slot.r = foam ? FOAM_TINT : fleckColor.r;
+    slot.g = foam ? FOAM_TINT * 1.03 : fleckColor.g;
+    slot.b = foam ? FOAM_TINT * 1.05 : fleckColor.b;
+    slot.named = foam ? CAB_SPARK.puff : CAB_SPARK.spray;
   }
 }
 
@@ -279,6 +393,7 @@ export function patchGlintBurst(
     slot.r = fleckColor.r;
     slot.g = fleckColor.g;
     slot.b = fleckColor.b;
+    slot.named = CAB_SPARK.glint;
   }
 }
 
@@ -286,6 +401,8 @@ export function patchGlintBurst(
 export interface BurstViewHint {
   inCab(): boolean;
   heading(): number;
+  /** Whether the Surge just poured is a wave of its own (surgeWave.ts), which throws its own water. */
+  surgeWave?(): boolean;
 }
 
 // Full-sized spray can flash across the cab as the particles pass the pilot's eyes.
@@ -300,25 +417,37 @@ export function wireBursts(
   viewHint?: BurstViewHint,
 ): () => void {
   const ground = (x: number, z: number, fallback: number) => (session.cartridge ? sampleTerrainHeight(session.cartridge, x, z) : fallback);
+  type Burst = Parameters<EntityBatchRenderer['spawnBurst']>[0];
+  /** Sparks from a thing on the street (a germ, a crystal, a colony, the floss's end): they fly from it. */
+  const from = (spark: CabSpark, spawn: () => void, out = 1, up = 1) => {
+    if (viewHint?.inCab()) named(fx, spark, spawn, out, up);
+    else spawn();
+  };
+  /** Sparks of an event at the cab itself (a spring driven over, the dye, a sealed zone): in the cab they rise beside the road (BESIDE). */
+  const round = (spark: CabSpark, params: Burst, out = 1, up = 1) => {
+    if (!viewHint?.inCab()) fx.spawnBurst(params);
+    else named(fx, spark, () => fx.spawnBurst(params), out, up, { ...session.probePos, heading: viewHint.heading(), ground: (x, z) => ground(x, z, session.probeY) });
+  };
   const off = [
     bus.on('spring:triggered', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.55, z: pos.z, count: 10, speed: 3.1, colorHex: 0x67e8f9, size: 0.36, life: 0.55 });
+      round(CAB_SPARK.bubble, { x: pos.x, y: session.probeY + 0.55, z: pos.z, count: 10, speed: 3.1, colorHex: 0x67e8f9, size: 0.36, life: 0.55 }, 0.6, 0.9);
     }),
     bus.on('mutans:popped', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 6, speed: 2.2, colorHex: 0xbef264, size: 0.35, life: 0.4 });
+      from(CAB_SPARK.jelly, () => fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 6, speed: 2.2, colorHex: 0xbef264, size: 0.35, life: 0.4 }));
     }),
     bus.on('floss:sliced', ({ to, zipped }) => {
-      fx.spawnBurst({ x: to.x, y: session.probeY + 0.6, z: to.z, count: zipped ? 16 : 9, speed: 4.5, colorHex: 0x67e8f9 });
+      from(CAB_SPARK.drop, () => fx.spawnBurst({ x: to.x, y: session.probeY + 0.6, z: to.z, count: zipped ? 16 : 9, speed: 4.5, colorHex: 0x67e8f9 }), 0.5, 0.8);
     }),
     bus.on('rinse:surged', ({ origin }) => {
+      if (viewHint?.inCab() && viewHint.surgeWave?.()) return;
       const heading = session.probeFacingRad;
       const fwdX = Math.cos(heading);
       const fwdZ = Math.sin(heading);
       const rightX = -fwdZ;
       const rightZ = fwdX;
-      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, size: viewHint?.inCab() ? CAB_SPRAY_SIZE : 1, life: 0.9 });
+      from(CAB_SPARK.drop, () => fx.spawnBurst({ x: origin.x, y: session.probeY + 0.7, z: origin.z, count: 28, speed: 6.2, colorHex: 0x2dd4bf, size: viewHint?.inCab() ? CAB_SPRAY_SIZE : 1, life: 0.9 }));
       // F4: two rolling side waves flanking the probe's heading, ending in one slow calm mist burst.
-      fx.spawnBurst({
+      from(CAB_SPARK.drop, () => fx.spawnBurst({
         x: origin.x + fwdX * 0.8 - rightX * 1.6,
         y: session.probeY + 0.65,
         z: origin.z + fwdZ * 0.8 - rightZ * 1.6,
@@ -327,8 +456,8 @@ export function wireBursts(
         colorHex: 0x5eead4,
         size: CAB_SPRAY_SIZE,
         life: 0.95,
-      });
-      fx.spawnBurst({
+      }));
+      from(CAB_SPARK.drop, () => fx.spawnBurst({
         x: origin.x + fwdX * 0.8 + rightX * 1.6,
         y: session.probeY + 0.65,
         z: origin.z + fwdZ * 0.8 + rightZ * 1.6,
@@ -337,8 +466,8 @@ export function wireBursts(
         colorHex: 0x5eead4,
         size: CAB_SPRAY_SIZE,
         life: 0.95,
-      });
-      fx.spawnBurst({
+      }));
+      from(CAB_SPARK.drop, () => fx.spawnBurst({
         x: origin.x,
         y: session.probeY + 0.9,
         z: origin.z,
@@ -347,17 +476,17 @@ export function wireBursts(
         colorHex: 0x99f6e4,
         size: 0.3,
         life: 1.6,
-      });
+      }));
     }),
     bus.on('disclose:pulsed', ({ origin }) => {
-      fx.spawnBurst({ x: origin.x, y: session.probeY + 0.6, z: origin.z, count: 14, speed: 5.0, colorHex: 0xf472b6 });
+      round(CAB_SPARK.drop, { x: origin.x, y: session.probeY + 0.6, z: origin.z, count: 14, speed: 5.0, colorHex: 0xf472b6 }, 0.6, 0.8);
     }),
     bus.on('site:restored', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: 1.5, z: pos.z, count: 18, speed: 4.2, colorHex: 0x5eead4 });
+      from(CAB_SPARK.bubble, () => fx.spawnBurst({ x: pos.x, y: 1.5, z: pos.z, count: 18, speed: 4.2, colorHex: 0x5eead4 }), 0.35, 0.6);
     }),
     bus.on('district:sealed', () => {
       const cab = viewHint?.inCab() ? viewHint : null;
-      fx.spawnBurst({ x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, size: cab ? CAB_SPRAY_SIZE : 1, life: 1.0 });
+      round(CAB_SPARK.star, { x: session.probePos.x, y: session.probeY + 0.8, z: session.probePos.z, count: 36, speed: 7.5, colorHex: 0x5eead4, size: cab ? CAB_SPRAY_SIZE : 1, life: 1.0 });
       if (cab) {
         // Also spawn a 24k gold celebration fountain ~2.2 m ahead at elevated eye height (outside
         // CAB_PARTICLE_FADE_M 0.4-1.3 m and clear of close ridges) directly in forward cockpit view.
@@ -365,26 +494,30 @@ export function wireBursts(
         const fxX = session.probePos.x + Math.cos(h) * 2.2;
         const fxZ = session.probePos.z + Math.sin(h) * 2.2;
         const fxY = ground(fxX, fxZ, session.probeY) + 1.55;
-        fx.spawnBurst({ x: fxX, y: fxY, z: fxZ, count: 24, speed: 6.2, colorHex: 0xfacc15, size: 0.42, life: 1.25 });
+        from(CAB_SPARK.star, () => fx.spawnBurst({ x: fxX, y: fxY, z: fxZ, count: 24, speed: 6.2, colorHex: 0xfacc15, size: 0.42, life: 1.25 }));
       }
     }),
     bus.on('sucrose:shattered', ({ pos }) => {
-      fx.spawnShatter(pos.x, ground(pos.x, pos.z, 0.5), pos.z, 12);
+      from(CAB_SPARK.sugar, () => fx.spawnShatter(pos.x, ground(pos.x, pos.z, 0.5), pos.z, 12), 0.5, 0.8);
     }),
     bus.on('stephan:buffered', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.6, z: pos.z, count: 16, speed: 3.8, colorHex: 0x38bdf8 });
+      round(CAB_SPARK.drop, { x: pos.x, y: session.probeY + 0.6, z: pos.z, count: 16, speed: 3.8, colorHex: 0x38bdf8 }, 0.7, 0.8);
     }),
     bus.on('eps:deflected', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 8, speed: 2.8, colorHex: 0xa78bfa, size: 0.35, life: 0.4 });
+      // The brush slides off the hard dome: chips, not a germ's jelly.
+      round(CAB_SPARK.shell, { x: pos.x, y: session.probeY + 0.5, z: pos.z, count: 8, speed: 2.8, colorHex: 0xa78bfa, size: 0.35, life: 0.4 });
     }),
     bus.on('eps:cracked', ({ pos, via }) => {
-      fx.spawnBurst({ x: pos.x, y: ground(pos.x, pos.z, 0.6) + 0.6, z: pos.z, count: via === 'rinse' ? 24 : 18, speed: 5.2, colorHex: 0x34d399, life: 0.75 });
+      const pieces = { x: pos.x, y: ground(pos.x, pos.z, 0.6) + 0.6, z: pos.z, count: via === 'rinse' ? 24 : 18, speed: 5.2, colorHex: 0x34d399, life: 0.75 };
+      // The Surge cracks a dome from the cab's own place.
+      if (via === 'rinse') round(CAB_SPARK.shell, pieces, 0.6, 0.8);
+      else from(CAB_SPARK.shell, () => fx.spawnBurst(pieces), 0.6, 0.8);
     }),
     bus.on('fluorapatite:infused', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: session.probeY + 0.65, z: pos.z, count: 20, speed: 4.4, colorHex: 0x2dd4bf, life: 0.8 });
+      round(CAB_SPARK.crystal, { x: pos.x, y: session.probeY + 0.65, z: pos.z, count: 20, speed: 4.4, colorHex: 0x2dd4bf, life: 0.8 }, 0.6, 0.8);
     }),
     bus.on('beacon:collected', ({ pos }) => {
-      fx.spawnBurst({ x: pos.x, y: 1.4, z: pos.z, count: 16, speed: 4.0, colorHex: 0xfde047 });
+      round(CAB_SPARK.star, { x: pos.x, y: 1.4, z: pos.z, count: 16, speed: 4.0, colorHex: 0xfde047 }, 0.6, 0.9);
     }),
   ];
   return () => {

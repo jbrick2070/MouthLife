@@ -16,6 +16,8 @@ import earthUrl from '../../../assets/models/earth.webp?url&no-inline';
 import { loadCityKit, type CityKit } from './cityKits';
 import { skylineModelPlan } from './citySkylineModels';
 import { fetchModelTexture } from './modelFetch';
+import { FINALE_SKIES } from './finaleSkyStrip';
+import { loadStageSky } from './stageSky';
 
 const ART: Readonly<Record<string, string>> = {
   toronto: torontoUrl,
@@ -33,16 +35,18 @@ interface Sheet {
 }
 const sheets = new Map<string, Sheet>();
 
+/** `sky:<city>`: the city's painted evening (the stage's strip, a copy of its own). */
 function load(city: string): Promise<void> {
+  const sky = city.startsWith('sky:') ? city.slice(4) : null;
   const url = ART[city];
-  if (!url) return Promise.resolve();
+  if (!url && !(sky && FINALE_SKIES[sky])) return Promise.resolve();
   const have = sheets.get(city);
   if (have) return have.loading;
   const sheet: Sheet = { picture: null, loading: Promise.resolve(), wanted: true };
-  sheet.loading = fetchModelTexture(url, 'colour')
+  sheet.loading = (sky ? loadStageSky(sky) : fetchModelTexture(url, 'colour'))
     .then((picture) => {
       if (sheet.wanted) sheet.picture = picture;
-      else picture.dispose();
+      else picture?.dispose();
     })
     .catch((error: unknown) => {
       console.warn(`models: the ending's ${city} picture could not be loaded; it goes without`, error);
@@ -70,12 +74,12 @@ export function preloadCityEnding(worldIndex: number, finishes: readonly MolarFi
   const next = FINALE_HOST_IDS[driftNextCity(worldIndex, finishes)];
   const earth = skylineModelPlan(city)?.finaleEarthBox ? 'earth' : undefined;
   for (const [name, sheet] of sheets) {
-    if (name === city || name === next || name === earth) continue;
+    if (name === city || name === next || name === earth || name === `sky:${city}`) continue;
     sheet.wanted = false;
     sheet.picture?.dispose();
     sheets.delete(name);
   }
-  return Promise.all([loadCityKit(city), load(city), next ? load(next) : null, earth ? load(earth) : null]);
+  return Promise.all([loadCityKit(city), load(city), next ? load(next) : null, earth ? load(earth) : null, load(`sky:${city}`)]);
 }
 
 /**
@@ -93,8 +97,14 @@ export function followQuality(bus: EventBus, stageNow: () => number, finishes: (
 export async function loadCreditsCity(worldIndex: number): Promise<CityKit | null> {
   const city = FINALE_HOST_IDS[worldIndex];
   if (!city) return null;
-  const [kit] = await Promise.all([loadCityKit(city), skylineModelPlan(city)?.finaleEarthBox ? load('earth') : null]);
+  const [kit] = await Promise.all([loadCityKit(city), skylineModelPlan(city)?.finaleEarthBox ? load('earth') : null, load(`sky:${city}`)]);
   return kit;
+}
+
+/** The Earth's picture, loaded if need be: the station's stage stands over it, and its ending needs it anyway. */
+export async function loadFinaleEarth(): Promise<THREE.Texture | null> {
+  await load('earth');
+  return finaleEarthNow();
 }
 
 /** The Earth's picture if it is in memory this very moment, else null. */
@@ -105,4 +115,9 @@ export function finaleEarthNow(): THREE.Texture | null {
 /** City `worldIndex`'s drift if it is in memory this very moment, else null. */
 export function driftSheetNow(worldIndex: number): THREE.Texture | null {
   return sheets.get(FINALE_HOST_IDS[worldIndex] ?? '')?.picture ?? null;
+}
+
+/** City `worldIndex`'s painted evening if it is in memory this very moment, else null. */
+export function skyStripNow(worldIndex: number): THREE.Texture | null {
+  return sheets.get(`sky:${FINALE_HOST_IDS[worldIndex] ?? ''}`)?.picture ?? null;
 }

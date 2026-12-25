@@ -9,6 +9,7 @@ import { CAMPAIGN_PIECES, type MolarFinish } from '../../config/cityFinale';
 import { molarCuspTop, prizeMolarMesh } from '../../config/finale3d';
 import vrHomeBenchUrl from '../assets/vr/vr_home_bench.mlp?url';
 import vrHomeBenchTexUrl from '../assets/vr/vr_home_bench.webp?url';
+import vrHomeDeckTexUrl from '../assets/vr/vr_home_deck.webp?url';
 import vrHomeLampUrl from '../assets/vr/vr_home_lamp.mlp?url';
 import vrHomeLampTexUrl from '../assets/vr/vr_home_lamp.webp?url';
 import vrHomePlantUrl from '../assets/vr/vr_home_plant.mlp?url';
@@ -23,9 +24,12 @@ import { vrT, vrTextKey } from '../i18n/vrText';
 import { acidRushRules, canPlayAcidRush, loadRushBests, type RushBestsMap } from '../modes/acidRush';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
 import { TUNING } from '../tuning';
+import { WHITE_MAP } from '../stage/streetProps';
 import { homeEarth, loadHomeEarth, paintAtmosphere, setHomeEarthClock, setHomeEarthSun } from './earthGlobe';
+import { lightMaterial } from './enamelCrystal';
+import { buildHomeDeckGeometry, DECK_BELOW_HEAD_M, deckLights, deckMatcap, HOME_FURNITURE, lampMatcap, takeLampBall, type DeckPlacement } from './homeDeck';
 import type { HomeStepContext } from './homeInput';
-import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
+import { buildPropGeo, createHomeMarkers, disposeHomeMarkerModels, fetchPropPair, pictureTexture, type HomeMarkers, type HomeMarkersFrame, type HomePropEntry } from './homeMarkers';
 import {
   globeTurnFor,
   homeDistanceM,
@@ -36,7 +40,9 @@ import {
   touchPin,
   type HomePin,
 } from './homeLayout';
+import { createPlaceHands, type PlaceHands } from './placeHands';
 import type { PlaceSession } from './PlaceSession';
+import type { PrologueHandPose } from './PrologueWorld';
 import { createPlaceSky, type PlaceSky } from './placeSky';
 import { buildShelf, createShelfStars, loadShelfTimes, type ShelfEntry } from './shelf';
 
@@ -51,6 +57,8 @@ const GLOBE_TURN_SEC = 0.9;
 const INFO_CARD = { wM: 0.56, hM: 0.22, w: 816, h: 320, inner: 640, strip: 88 } as const;
 /** The atmosphere quad is this much wider than the globe's outline, with the outline painted at its inverse. */
 const AIR_SPREAD = 1.2;
+/** The trophy stars, fitted to the shelf model's five round dishes (its own units): how far apart, how deep, how large. */
+const SHELF_DISHES = { apart: 0.179, y: 0.236, starScale: 1.9 } as const;
 export interface HomeWorldDeps {
   readonly place: PlaceSession;
   readonly paint: CabPaint;
@@ -77,6 +85,8 @@ interface HomePropSet {
   readonly lamp: HomePropEntry;
   readonly plant: HomePropEntry;
   readonly shelf: HomePropEntry;
+  /** The deck's picture; null where pictures cannot be decoded, and then the deck stays away. */
+  readonly deck: THREE.Texture | null;
 }
 
 let homePropsLoading: Promise<HomePropSet | null> | null = null;
@@ -90,7 +100,8 @@ async function settleBatch<T extends readonly unknown[] | []>(
   return Promise.all(jobs);
 }
 
-function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
+/** Home's furniture, its pictures and the deck's: fetched once and kept. */
+export function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   if (homePropsLoading) return homePropsLoading;
   homePropsLoading = (async () => {
     const got: THREE.Texture[] = [];
@@ -100,14 +111,20 @@ function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
         return entry;
       });
     try {
-      const [bench, lamp, plant, shelf] = await settleBatch([
+      const [bench, lamp, plant, shelf, deck] = await settleBatch([
         fetchOne(vrHomeBenchUrl, vrHomeBenchTexUrl, maxAniso),
         fetchOne(vrHomeLampUrl, vrHomeLampTexUrl, maxAniso),
         fetchOne(vrHomePlantUrl, vrHomePlantTexUrl, maxAniso),
         fetchOne(vrTrophyShelfUrl, vrTrophyShelfTexUrl, maxAniso),
+        fetch(vrHomeDeckTexUrl).then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status} for ${vrHomeDeckTexUrl}`);
+          const picture = await pictureTexture(res, maxAniso);
+          if (picture) got.push(picture);
+          return picture;
+        }),
       ]);
       homePropTextures.push(...got);
-      homePropsSet = { bench, lamp, plant, shelf };
+      homePropsSet = { bench, lamp, plant, shelf, deck };
     } catch (err) {
       console.warn('home: room props did not load; continuing with minimal orbital room', err);
       for (const t of got) t.dispose();
@@ -117,6 +134,9 @@ function loadHomePropsOnce(maxAniso: number): Promise<HomePropSet | null> {
   })();
   return homePropsLoading;
 }
+
+/** Their pictures once loaded, to be uploaded before a player can meet them. */
+export const homePropPictures = (): readonly THREE.Texture[] => homePropTextures;
 
 interface HomeCard {
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -184,6 +204,7 @@ export class HomeWorld {
   /** The Earth and the city pins: the part that turns. */
   private readonly globeSpin = new THREE.Group();
   private sky: PlaceSky | null = null;
+  private hands: PlaceHands | null = null;
   private air: THREE.Mesh | null = null;
   private airRadius = 0;
   private readonly roomGroup = new THREE.Group();
@@ -541,9 +562,9 @@ export class HomeWorld {
     this.shelfGroup.clear();
     this.shelfEntries = buildShelf(this.deps.getSave(), loadShelfTimes(this.deps.getShelfStorage?.()));
     this.rushBests = loadRushBests(this.deps.getShelfStorage?.());
-    const shelfStars = createShelfStars(this.shelfEntries, 0.14);
+    const shelfStars = createShelfStars(this.shelfEntries, (SHELF_DISHES.apart * HOME_FURNITURE.vr_trophy_shelf.scale) / SHELF_DISHES.starScale);
     this.shelfGroup.add(shelfStars);
-    this.shelfGroup.position.set(0, -0.32, -1.05);
+    this.layDeck(this.anchorPos.y);
     this.ownedGeos.push(shelfStars.geometry);
     this.ownedMats.push(shelfStars.material as THREE.Material);
 
@@ -556,7 +577,8 @@ export class HomeWorld {
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
 
     this.anchorGroup.add(this.sky.group, this.roomGroup, this.globePivot, this.sparkleGroup, this.shelfGroup, this.leftCard.mesh, this.rightCard.mesh, this.infoCard.mesh);
-    scene.add(this.anchorGroup);
+    this.hands = createPlaceHands(this.deps.paint);
+    scene.add(this.anchorGroup, this.hands.group);
     this.layoutForReach(this.currentDistM);
     this.paintCards();
 
@@ -570,29 +592,51 @@ export class HomeWorld {
 
   private attachRoomProps(set: HomePropSet): void {
     if (this.propsAttached) return;
-    const placements: ReadonlyArray<{ name: string; entry: HomePropEntry; pos: [number, number, number]; scale: number; yaw: number }> = [
-      // Low round the floor, so the globe and the card below it stand clear.
-      { name: 'vr_home_bench', entry: set.bench, pos: [0, -1.45, -0.75], scale: 1.45, yaw: 0 },
-      { name: 'vr_home_lamp', entry: set.lamp, pos: [-1.1, -1.3, -1.1], scale: 0.72, yaw: 0.35 },
-      { name: 'vr_home_plant', entry: set.plant, pos: [1.1, -1.3, -1.15], scale: 0.68, yaw: -0.45 },
-      { name: 'vr_trophy_shelf', entry: set.shelf, pos: [0, -0.38, -1.05], scale: 0.9, yaw: 0 },
-    ];
-    for (const pl of placements) {
-      const geo = buildPropGeo(pl.entry.mesh);
-      const mat = makeOwnedMatcap(this.deps.paint, 'satin', 0xffffff, {
-        vertexColors: true,
-        ...(pl.entry.color ? { map: pl.entry.color } : {}),
-      });
+    const { paint } = this.deps;
+    const show = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, at?: DeckPlacement): THREE.Mesh => {
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.name = `quest-home-prop-${pl.name}`;
-      mesh.position.set(pl.pos[0], pl.pos[1], pl.pos[2]);
-      mesh.rotation.y = pl.yaw;
-      mesh.scale.setScalar(pl.scale);
+      mesh.name = name;
+      if (at) {
+        mesh.position.set(...at.pos);
+        mesh.rotation.y = at.yaw;
+        mesh.scale.setScalar(at.scale);
+      }
       this.roomGroup.add(mesh);
       this.ownedGeos.push(geo);
       this.ownedMats.push(mat);
+      return mesh;
+    };
+    /** The furniture's own paint with another light on it, so its program draws these too. */
+    const lit = (light: THREE.DataTexture, map: THREE.Texture): THREE.MeshMatcapMaterial => {
+      const mat = makeOwnedMatcap(paint, 'satin', 0xffffff, { vertexColors: true, map });
+      mat.matcap = light;
+      this.ownedTexs.push(light);
+      return mat;
+    };
+    const lamp = buildPropGeo(set.lamp.mesh);
+    const ball = takeLampBall(lamp);
+    const models = { vr_home_bench: set.bench, vr_home_lamp: set.lamp, vr_home_plant: set.plant, vr_trophy_shelf: set.shelf } as const;
+    for (const name of Object.keys(HOME_FURNITURE) as Array<keyof typeof HOME_FURNITURE>) {
+      const { mesh, color } = models[name];
+      const mat = makeOwnedMatcap(paint, 'satin', 0xffffff, { vertexColors: true, ...(color ? { map: color } : {}) });
+      show(`quest-home-prop-${name}`, name === 'vr_home_lamp' ? lamp : buildPropGeo(mesh), mat, HOME_FURNITURE[name]);
     }
+    show('quest-home-lamp-ball', ball, lit(lampMatcap(), WHITE_MAP), HOME_FURNITURE.vr_home_lamp);
+    if (set.deck) show('quest-home-deck', buildHomeDeckGeometry(), lit(deckMatcap(), set.deck));
+    const lights = deckLights();
+    this.ownedTexs.push(lights.texture);
+    show('quest-home-deck-lights', lights.geometry, lightMaterial(lights.texture));
     this.propsAttached = true;
+  }
+
+  /** Puts the deck and all that stands on it under a head at this height above the real floor. */
+  private layDeck(headM: number): void {
+    const y = -THREE.MathUtils.clamp(headM, DECK_BELOW_HEAD_M.min, DECK_BELOW_HEAD_M.max);
+    const shelf = HOME_FURNITURE.vr_trophy_shelf;
+    this.roomGroup.position.set(0, y, 0);
+    this.shelfGroup.position.set(shelf.pos[0], y + shelf.pos[1] + SHELF_DISHES.y * shelf.scale, shelf.pos[2]);
+    this.shelfGroup.rotation.y = shelf.yaw;
+    this.shelfGroup.scale.setScalar(SHELF_DISHES.starScale);
   }
 
   private layoutForReach(distM: number): void {
@@ -619,8 +663,14 @@ export class HomeWorld {
     this.anchorCaptured = true;
     this.anchorGroup.position.copy(this.anchorPos);
     this.anchorGroup.rotation.set(0, this.anchorYaw, 0);
+    this.layDeck(viewer.y);
     this.anchorGroup.updateMatrixWorld(true);
     setHomeEarthSun(this.anchorYaw);
+  }
+
+  /** The gloves, once a frame, under an open card too. */
+  stepHands(dt: number, left: PrologueHandPose | null, right: PrologueHandPose | null): void {
+    this.hands?.step(dt, left, right, this.deps.isPassthrough());
   }
 
   step(ctx: HomeStepContext): boolean {
@@ -1120,6 +1170,8 @@ export class HomeWorld {
     // Out before the traverse below, which would release the kept sky's instance buffers.
     this.sky?.dispose();
     this.sky = null;
+    this.hands?.dispose();
+    this.hands = null;
     this.anchorGroup.traverse((node) => {
       if (node instanceof THREE.InstancedMesh) node.dispose();
     });

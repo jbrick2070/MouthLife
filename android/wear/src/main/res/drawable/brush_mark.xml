@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The MouthLife brush mark (W4b): the Ready face's toothbrush (ToothbrushIcon in Pictures.kt),
-     a gold handle and a white head, in the same unit square. Used by the "Brush" Tile and the
+     a gold grip and neck, a white head and four blue-white tufts on its side, in the same square. Used by the "Brush" Tile and the
      complication's small image. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -8,13 +8,23 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:pathData="M3.6,20.4L16.8,7.2"
+        android:pathData="M13.60,8.40L11.10,5.90M15.25,6.75L12.75,4.25M16.90,5.10L14.40,2.60M18.55,3.45L16.05,0.95"
+        android:strokeColor="#FFDBEBFF"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="butt" />
+    <path
+        android:pathData="M3.9,20.1L11.2,12.8"
         android:strokeColor="#FFFDB927"
-        android:strokeWidth="2.88"
+        android:strokeWidth="3.3"
         android:strokeLineCap="round" />
     <path
-        android:pathData="M15.84,8.16L20.64,3.36"
+        android:pathData="M11.2,12.8L15.2,8.8"
+        android:strokeColor="#FFFDB927"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M14.8,9.2L20.6,3.4"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.36"
+        android:strokeWidth="2.9"
         android:strokeLineCap="round" />
 </vector>

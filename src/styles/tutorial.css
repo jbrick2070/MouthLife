@@ -403,7 +403,12 @@
 
 /* ---- The closing card's drawing: a happy tooth, and where to find the guide again ---- */
 .tut-tooth {
-  fill: #f4fbff;
+  fill: url(#tut-ready-enamel);
+  stroke: rgba(69, 101, 129, 0.55);
+  stroke-width: 1.6;
+}
+.tut-tooth-shade {
+  fill: url(#tut-ready-shade);
 }
 .tut-sparkle {
   fill: #fde68a;

@@ -1868,7 +1868,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 pitch: Double(hubOrbitPitch),
                 portrait: isPortrait,
                 parallaxX: Double(latestGyroSnapshot.parallaxX),
-                parallaxY: Double(latestGyroSnapshot.parallaxY)
+                parallaxY: Double(latestGyroSnapshot.parallaxY),
+                aspect: Double(viewportAspect)
             )
             return (SIMD3<Float>(pose.pos), SIMD3<Float>(pose.look))
 
@@ -1982,7 +1983,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         var target = (lift: 0.0, scale: BrushCamera.homeEarthScale)
         if let skyTop {
             let fov = BrushCamera.fovDeg(aspect: aspect)
-            let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true)
+            let rest = BrushCamera.hubCamera(yaw: BrushCamera.hubRestYaw, pitch: BrushCamera.hubRestPitch, portrait: true, aspect: aspect)
             let teeth = BrushCamera.picturePart(of: homeFrontTeethTop, pose: rest, verticalFovDeg: fov).down
             // a panel pulled all the way up leaves no sky: the Earth stays where it was
             target = BrushCamera.homeEarthFit(top: skyTop, bottom: min(teeth, sky.panelTop ?? 1), aspect: aspect, verticalFovDeg: fov)
