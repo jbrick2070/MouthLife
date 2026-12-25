@@ -53,6 +53,8 @@ const CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 
 export const HOME_SPARKLE_LIFT_M = 0.158;
 /** How long the globe takes to bring another city round. */
 const GLOBE_TURN_SEC = 0.9;
+/** The side cards: how far round from straight ahead, and from the head. Nearer than their first place, whose outer half lay beyond the view. */
+const SIDE_CARD = { wM: 0.34, hM: 0.26, turnRad: (44.5 * Math.PI) / 180, distM: 0.88, y: 0.02, clearRad: (2 * Math.PI) / 180 } as const;
 /** The info card: today's 640 px of content, with a strip for `‹` and `›` at each side. */
 const INFO_CARD = { wM: 0.56, hM: 0.22, w: 816, h: 320, inner: 640, strip: 88 } as const;
 /** The atmosphere quad is this much wider than the globe's outline, with the outline painted at its inverse. */
@@ -536,8 +538,8 @@ export class HomeWorld {
 
     // 5. Three interactive CanvasTexture cards (left: Settings/Replay, right: Results/Continue, centre: Pin readout/Travel).
     const aniso = this.deps.maxAnisotropy ?? 4;
-    this.leftCard = makeHomeCard('quest-home-left-card', 0.34, 0.26, 512, 392, aniso);
-    this.rightCard = makeHomeCard('quest-home-right-card', 0.34, 0.26, 512, 392, aniso);
+    this.leftCard = makeHomeCard('quest-home-left-card', SIDE_CARD.wM, SIDE_CARD.hM, 512, 392, aniso);
+    this.rightCard = makeHomeCard('quest-home-right-card', SIDE_CARD.wM, SIDE_CARD.hM, 512, 392, aniso);
     this.infoCard = makeHomeCard('quest-home-info-card', INFO_CARD.wM, INFO_CARD.hM, INFO_CARD.w, INFO_CARD.h, aniso);
     this.cardList.length = 0;
     this.cardList.push(this.leftCard, this.rightCard, this.infoCard);
@@ -608,13 +610,11 @@ export class HomeWorld {
   private layoutForReach(distM: number): void {
     this.globePivot.position.set(0, -0.05, -distM);
     this.sparkleGroup.position.set(0, TUNING.homeGlobeRadiusM.value + HOME_SPARKLE_LIFT_M, -distM - 0.02);
-    if (this.leftCard) {
-      this.leftCard.mesh.position.set(-0.72, 0.02, -distM + 0.1);
-      this.leftCard.mesh.rotation.set(0, 0.42, 0);
-    }
-    if (this.rightCard) {
-      this.rightCard.mesh.position.set(0.72, 0.02, -distM + 0.1);
-      this.rightCard.mesh.rotation.set(0, -0.42, 0);
+    // Farther round only when a nearer globe would cover their inner edge.
+    const turn = Math.max(SIDE_CARD.turnRad, Math.asin(TUNING.homeGlobeRadiusM.value / distM) + Math.asin(SIDE_CARD.wM / 2 / SIDE_CARD.distM) + SIDE_CARD.clearRad);
+    for (const [card, side] of [[this.leftCard, -1], [this.rightCard, 1]] as const) {
+      card?.mesh.position.set(side * Math.sin(turn) * SIDE_CARD.distM, SIDE_CARD.y, -Math.cos(turn) * SIDE_CARD.distM);
+      card?.mesh.rotation.set(0, -side * turn, 0);
     }
     if (this.infoCard) {
       this.infoCard.mesh.position.set(0, -TUNING.homeGlobeRadiusM.value - 0.16, -distM + 0.14);
