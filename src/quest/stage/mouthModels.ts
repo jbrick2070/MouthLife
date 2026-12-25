@@ -259,9 +259,9 @@ export const ARCH_SHADE_FLOOR = 0.46;
 const NECK_GLSL = '#define NECK_X 0.078\n#define NECK_Z 0.104\n#define NECK_APART (0.188 / NECK_X)';
 
 const ARCH_VERT = /* glsl */ `
-  ${NECK_GLSL}
   #include <common>
   #include <batching_pars_vertex>
+  ${NECK_GLSL}
   attribute vec3 color;
   varying vec3 vPos;
   varying vec3 vNor;
