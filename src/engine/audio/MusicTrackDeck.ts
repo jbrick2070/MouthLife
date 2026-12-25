@@ -30,6 +30,8 @@ interface Deck {
 export interface PreloadedTrack {
   el: HTMLAudioElement;
   file: string;
+  /** The download failed while the device was offline. */
+  failedOffline?: boolean;
 }
 
 /**
@@ -41,14 +43,30 @@ export function preloadOpeningTrack(baseUrl: string, file: string): PreloadedTra
   const el = new Audio();
   el.loop = true;
   el.preload = 'auto';
+  const opener: PreloadedTrack = { el, file };
+  el.addEventListener('error', () => {
+    opener.failedOffline = isNetworkFailure(el);
+  });
   el.src = baseUrl + encodeURIComponent(file);
-  return { el, file };
+  return opener;
+}
+
+const isOffline = (): boolean => typeof navigator !== 'undefined' && navigator.onLine === false;
+
+/**
+ * The connection's fault, not the file's. A browser that is offline often calls a fetch that never
+ * happened "source not supported", so the offline flag counts as well as MEDIA_ERR_NETWORK.
+ */
+function isNetworkFailure(el: HTMLAudioElement): boolean {
+  return el.error?.code === 2 || isOffline();
 }
 
 export class MusicTrackDeck {
   private readonly decks: Deck[] = [];
   private active = -1;
   private readonly failed = new Set<string>();
+  /** The failures the network caused: tried once more each time the device comes back online. */
+  private readonly failedByNetwork = new Set<string>();
   private primeSeq = 0;
   /** What the last sync() asked of the active deck: playing, or held. */
   private wantPlaying = false;
@@ -56,6 +74,8 @@ export class MusicTrackDeck {
   onTrackFailed: ((file: string) => void) | null = null;
   /** Fires when the active recording starts sounding, so the synth can hand over to it. */
   onAudibleChanged: (() => void) | null = null;
+  /** Fires when recordings lost to the network may be tried again. */
+  onTracksRetried: (() => void) | null = null;
 
   constructor(
     private readonly ctx: AudioContext,
@@ -65,9 +85,14 @@ export class MusicTrackDeck {
     preloaded: PreloadedTrack | null = null
   ) {
     if (typeof Audio === 'undefined' || files.length === 0) return;
+    if (typeof window !== 'undefined') window.addEventListener?.('online', () => this.retryNetworkFailures());
     for (let i = 0; i < 2; i++) {
       // A preload that already failed (offline, say) is not adopted: the synth plays that theme.
-      if (i === 0 && preloaded?.el.error) this.failed.add(preloaded.file);
+      // One lost to being offline, with the connection now back, is simply fetched again when wanted.
+      if (i === 0 && preloaded?.el.error && !(preloaded.failedOffline && !isOffline())) {
+        this.failed.add(preloaded.file);
+        if (preloaded.failedOffline || preloaded.el.error.code === 2) this.failedByNetwork.add(preloaded.file);
+      }
       const early =
         i === 0 && preloaded && !preloaded.el.error && files.includes(preloaded.file) ? preloaded : null;
       const el = early?.el ?? new Audio();
@@ -244,10 +269,18 @@ export class MusicTrackDeck {
     }, TRACK_CROSSFADE_SEC * 1000 + 120);
   }
 
+  private retryNetworkFailures(): void {
+    if (this.failedByNetwork.size === 0) return;
+    for (const file of this.failedByNetwork) this.failed.delete(file);
+    this.failedByNetwork.clear();
+    this.onTracksRetried?.();
+  }
+
   private markFailed(deck: Deck): void {
     const file = deck.file;
     if (file === null || this.failed.has(file)) return;
     this.failed.add(file);
+    if (isNetworkFailure(deck.el)) this.failedByNetwork.add(file);
     deck.el.pause();
     deck.file = null;
     deck.audible = false;

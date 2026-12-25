@@ -29,6 +29,23 @@ export function isGraphicsFailureCardOpen(): boolean {
 }
 
 /**
+ * Everything else on the page stops taking Tab, clicks and screen readers. Held, not set once: a
+ * dialog of the game's that closes underneath gives back what it had made inert.
+ */
+function holdBehind(card: HTMLElement): void {
+  const hold = (): void => {
+    for (const el of Array.from(document.body.children) as HTMLElement[]) {
+      const inert = el !== card;
+      if (el.inert !== inert) el.inert = inert;
+    }
+  };
+  hold();
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(hold).observe(document.body, { childList: true, subtree: true, attributeFilter: ['inert'] });
+  }
+}
+
+/**
  * Shows the terminal card in its own layer above the game, without touching what is mounted
  * underneath (a running 2-Min Brush keeps its timer, chimes and voice). Safe to call repeatedly.
  */
@@ -41,6 +58,7 @@ export function mountGraphicsFailureCard(): void {
   host.innerHTML = graphicsCardHtml('failed');
   document.body.appendChild(host);
   mounted = host;
+  holdBehind(host);
   const reload = host.querySelector<HTMLButtonElement>('.graphics-card-reload');
   reload?.addEventListener('click', () => window.location.reload());
   reload?.focus();

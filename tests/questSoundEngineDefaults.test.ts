@@ -266,6 +266,41 @@ describe('SoundEngine web defaults and G4 narrow options', () => {
     expect(ctx.suspend.mock.calls.length).toBe(suspendsAfterFirst);
   });
 
+  it('a covered app never restarts the audio, and sound comes back with the app', () => {
+    const { contexts } = installFakeAudioEnv(false);
+    const engine = new SoundEngine(makeMemoryStorage(), { disableRecordings: true });
+    engine.unlockOnGesture();
+    const ctx = contexts[0];
+    engine.setAppBackgrounded(true);
+    expect(ctx.state).toBe('suspended');
+
+    engine.unlockOnGesture();
+    engine.playDistrictSealed(); // the brush's next chime, while its clock runs on
+    expect(ctx.resume).not.toHaveBeenCalled();
+
+    engine.setAppBackgrounded(false);
+    expect(ctx.resume).toHaveBeenCalled();
+    const oscBefore = ctx.oscillators.length;
+    engine.playDistrictSealed();
+    expect(ctx.oscillators.length).toBeGreaterThan(oscBefore);
+  });
+
+  it('a covered app makes no audio context at all', () => {
+    const { contexts } = installFakeAudioEnv(false);
+    const engine = new SoundEngine(makeMemoryStorage(), { disableRecordings: true });
+    engine.setAppBackgrounded(true);
+    engine.unlockOnGesture();
+    expect(contexts).toHaveLength(0);
+  });
+
+  it('still unlocks the VR engine inside the Enter VR click, before the run opens it', () => {
+    const { contexts } = installFakeAudioEnv(false);
+    const engine = new SoundEngine(makeMemoryStorage(), { disableRecordings: true, ignoreDocumentHidden: true });
+    engine.setAppBackgrounded(true);
+    engine.unlockOnGesture();
+    expect(contexts).toHaveLength(1);
+  });
+
   /** The new oscillators' start times, relative to the moment the cue was asked for. */
   function cueStarts(ctx: FakeAudioContext, cue: () => void): number[] {
     const before = ctx.oscillators.length;

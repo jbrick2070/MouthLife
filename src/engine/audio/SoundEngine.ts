@@ -278,6 +278,15 @@ export class SoundEngine {
     return this.ignoreDocumentHidden && this.hidden;
   }
 
+  /**
+   * The app is behind another one while its page may still read as visible (Android): nothing may
+   * restart the audio. Not the VR engine, which starts backgrounded and is unlocked inside the Enter
+   * VR click, before setLive(true) opens it.
+   */
+  private get coveredApp(): boolean {
+    return !this.ignoreDocumentHidden && this.appBackgrounded;
+  }
+
   /** Suspend or resume audio when the native app moves to/from the background. */
   setAppBackgrounded(backgrounded: boolean): void {
     if (this.appBackgrounded === backgrounded && (!this.ignoreDocumentHidden || !backgrounded || this.ctx?.state !== 'running')) return;
@@ -332,7 +341,7 @@ export class SoundEngine {
   }
 
   unlockOnGesture(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.coveredApp) return;
     if (!this.hasUserActivation()) return;
     const wasUninitializedOrSuspended = !this.ctx || this.isContextSuspendedOrInterrupted(this.ctx);
     if (this.awaitingFirstUserAudioStart && wasUninitializedOrSuspended) {
@@ -447,6 +456,7 @@ export class SoundEngine {
     );
     this.openingTrack = null;
     this.trackDeck.onTrackFailed = () => this.applyPlaybackState();
+    this.trackDeck.onTracksRetried = () => this.applyPlaybackState();
     this.trackDeck.onAudibleChanged = () => this.applyPlaybackState();
 
     // A finale's own song: straight to the master, at the music level, never ducked by the finale.
@@ -1157,13 +1167,13 @@ export class SoundEngine {
 
   /** Runs `fn(t)` once audio is live (resumes suspended contexts), skipping when gated-hidden, muted or sfxVolume=0. */
   private run(fn: (out: VoiceOut, t: number) => void): void {
-    if (this.gatedHidden || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+    if (this.coveredApp || this.gatedHidden || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
     const target = this.placedDest;
     this.unlockOnGesture();
     if (!this.ctx || !this.sfxOut) return;
     if (target !== null) this.placedScheduled = true;
     const go = () => {
-      if (this.gatedHidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
+      if (this.coveredApp || this.gatedHidden || !this.ctx || !this.sfxOut || this.prefs.muted || this.prefs.sfxVolume <= 0.001) return;
       const out: VoiceOut = target
         ? {
             ctx: this.sfxOut.ctx,

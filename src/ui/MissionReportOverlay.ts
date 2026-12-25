@@ -11,6 +11,7 @@ import type { OverlayView, ScoreBreakdown } from '../engine/types';
 import { uiTranslator } from '../i18n/uiTranslator';
 import { formatClock, isEditableEventTarget } from './hudHelpers';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
+import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 
 export interface MissionReportData {
   mode: 'ARCADE' | 'PULP_RESCUE';
@@ -200,7 +201,7 @@ export class MissionReportOverlay implements OverlayView {
   }
 
   private readonly keyHandler = (e: KeyboardEvent): void => {
-    if (!this.container) return;
+    if (!this.container || isGraphicsFailureCardOpen()) return;
     this.releaseControllerOnOtherInput(e);
     if (e.key === 'Escape') {
       const openLesson = this.container.querySelector<HTMLDetailsElement>('details.report-lesson[open]');

@@ -6,6 +6,7 @@ import type { OverlayView } from '../engine/types';
 import { isEditableEventTarget } from './hudHelpers';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
 import { SOUND_OFF_ICON_SVG, SOUND_ON_ICON_SVG } from './homeIcon';
+import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 
 const PRIMARY_ACTION = '#btn-next-beat, #btn-finish-cosmic';
 const INTRO_CONTROLLER_TARGETS = [
@@ -151,7 +152,7 @@ export class CosmicIntroOverlay implements OverlayView {
   ) {}
 
   private keyHandler = (e: KeyboardEvent): void => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isGraphicsFailureCardOpen()) return;
     if (this.restoreSheet) {
       if (e.key === 'Escape' && !e.isComposing) this.closeRestore();
       return; // typing a code must not turn the pages

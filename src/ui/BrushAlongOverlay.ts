@@ -67,6 +67,7 @@ import {
   SOUND_ON_ICON_SVG,
 } from './homeIcon';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
+import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 
 // Same preference names as the native app (it keeps these outside the save too).
 
@@ -240,6 +241,8 @@ export class BrushAlongOverlay implements OverlayView {
   } | null = null;
 
   private readonly keyHandler = (e: KeyboardEvent): void => {
+    // The graphics-failure card is on top: the brush runs on behind it and no key ends it.
+    if (isGraphicsFailureCardOpen()) return;
     if (e.key === 'Escape') {
       e.preventDefault();
       this.exitToHub();

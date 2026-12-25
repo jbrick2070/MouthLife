@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MusicTrackDeck, preloadOpeningTrack } from '../src/engine/audio/MusicTrackDeck';
 
 /** Just enough of an <audio> element to drive the deck: events, play/pause, and what was loaded. */
@@ -195,5 +195,90 @@ describe('music deck: preloaded opener and the synth hand-over', () => {
     (pre.el as unknown as FakeAudio).error = { code: 4 };
     const deck = new MusicTrackDeck(fakeCtx(), {} as AudioNode, '/music/', FILES, pre);
     expect(deck.resolve('cosmic')).not.toBe('cosmic.m4a');
+  });
+});
+
+describe('music deck: a recording lost to the network', () => {
+  let savedWindow: unknown;
+  let online = true;
+  beforeEach(() => {
+    savedAudio = g.Audio;
+    savedWindow = g.window;
+    g.Audio = FakeAudio;
+    g.window = Object.assign(new EventTarget(), { setTimeout: () => 0 });
+    online = true;
+    vi.stubGlobal('navigator', { get onLine() { return online; } });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    if (savedAudio === undefined) delete g.Audio;
+    else g.Audio = savedAudio;
+    if (savedWindow === undefined) delete g.window;
+    else g.window = savedWindow;
+  });
+  const reconnect = (): void => {
+    online = true;
+    (g.window as EventTarget).dispatchEvent(new Event('online'));
+  };
+
+  /** The element now holding the recording. */
+  const playing = (deck: MusicTrackDeck): FakeAudio =>
+    (deck as unknown as { decks: { el: FakeAudio; file: string | null }[] }).decks
+      .find((d) => d.file === 'cosmic.m4a')!.el;
+
+  function failedDeck(code: number, offline: boolean) {
+    const deck = new MusicTrackDeck(fakeCtx(), {} as AudioNode, '/music/', FILES);
+    let retries = 0;
+    deck.onTracksRetried = () => retries++;
+    deck.sync('cosmic.m4a', true);
+    const el = playing(deck);
+    online = !offline;
+    el.error = { code };
+    el.fire('error');
+    expect(deck.resolve('cosmic')).not.toBe('cosmic.m4a');
+    return { deck, retries: () => retries };
+  }
+
+  it.each([['a network error', 2, false], ['a fetch while offline', 4, true]] as const)(
+    'is tried once more after %s when the device is back online',
+    (_, code, offline) => {
+      const { deck, retries } = failedDeck(code, offline);
+      reconnect();
+      expect(deck.resolve('cosmic')).toBe('cosmic.m4a');
+      expect(retries()).toBe(1);
+
+      // tried again, and the connection lets it down again: it waits for the next reconnection
+      deck.sync('cosmic.m4a', true);
+      online = !offline;
+      const el = playing(deck);
+      el.error = { code };
+      el.fire('error');
+      expect(deck.resolve('cosmic')).not.toBe('cosmic.m4a');
+      expect(retries()).toBe(1);
+      reconnect();
+      expect(deck.resolve('cosmic')).toBe('cosmic.m4a');
+      expect(retries()).toBe(2);
+    },
+  );
+
+  it('stays failed when the file cannot be decoded', () => {
+    const { deck, retries } = failedDeck(3, false);
+    reconnect();
+    expect(deck.resolve('cosmic')).not.toBe('cosmic.m4a');
+    expect(retries()).toBe(0);
+  });
+
+  it('includes an opener that could not be fetched offline, before or after the reconnection', () => {
+    for (const reconnectFirst of [true, false]) {
+      online = false;
+      const pre = preloadOpeningTrack('/music/', 'cosmic.m4a')!;
+      const el = pre.el as unknown as FakeAudio;
+      el.error = { code: 4 };
+      el.fire('error');
+      if (reconnectFirst) online = true;
+      const deck = new MusicTrackDeck(fakeCtx(), {} as AudioNode, '/music/', FILES, pre);
+      if (!reconnectFirst) reconnect();
+      expect(deck.resolve('cosmic'), String(reconnectFirst)).toBe('cosmic.m4a');
+    }
   });
 });
