@@ -14,6 +14,7 @@ import vrCabBoomUrl from '../assets/vr/vr_cab_boom.mlp?url';
 import vrCabBoomTexUrl from '../assets/vr/vr_cab_boom.webp?url';
 import vrCabBrushHeadUrl from '../assets/vr/vr_cab_brush_head.mlp?url';
 import vrCabBrushHeadTexUrl from '../assets/vr/vr_cab_brush_head.webp?url';
+import { inTime } from '../stage/inTime';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 
 export interface VrCabModelSet {
@@ -217,40 +218,37 @@ export function loadVrCabModels(anisotropy = 8): Promise<VrCabModelSet | null> {
   if (settled) return Promise.resolve(loaded);
   if (loading) return loading;
   loading = (async () => {
-    const fetchAll = Promise.all([
-      fetchMlp(vrCabGloveUrl, 'vr_cab_glove'),
-      fetchMlp(vrCabStickUrl, 'vr_cab_stick'),
-      fetchMlp(vrCabLeverUrl, 'vr_cab_lever'),
-      fetchMlp(vrCabBoomUrl, 'vr_cab_boom'),
-      fetchTexture(vrCabGloveTexUrl, anisotropy),
-      fetchTexture(vrCabStickTexUrl, anisotropy),
-      fetchTexture(vrCabLeverTexUrl, anisotropy),
-      fetchTexture(vrCabBoomTexUrl, anisotropy),
-      // At the end: the late branch below frees the textures by their place in this list.
-      fetchMlp(vrCabBrushHeadUrl, 'vr_cab_brush_head'),
-      fetchTexture(vrCabBrushHeadTexUrl, anisotropy),
+    const free = (parts: readonly (PropMesh | THREE.Texture | null)[]) => {
+      for (const part of parts) if (part instanceof THREE.Texture) part.dispose();
+    };
+    const [res, head] = await Promise.all([
+      inTime(
+        Promise.all([
+          fetchMlp(vrCabGloveUrl, 'vr_cab_glove'),
+          fetchMlp(vrCabStickUrl, 'vr_cab_stick'),
+          fetchMlp(vrCabLeverUrl, 'vr_cab_lever'),
+          fetchMlp(vrCabBoomUrl, 'vr_cab_boom'),
+          fetchTexture(vrCabGloveTexUrl, anisotropy),
+          fetchTexture(vrCabStickTexUrl, anisotropy),
+          fetchTexture(vrCabLeverTexUrl, anisotropy),
+          fetchTexture(vrCabBoomTexUrl, anisotropy),
+        ]),
+        VR_CAB_LOAD_TIMEOUT_MS,
+        free,
+      ),
+      // By itself: the cab does without its brush head, so a late one costs only itself.
+      inTime(Promise.all([fetchMlp(vrCabBrushHeadUrl, 'vr_cab_brush_head'), fetchTexture(vrCabBrushHeadTexUrl, anisotropy)]), VR_CAB_LOAD_TIMEOUT_MS, free),
     ]);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const timeout = new Promise<null>((resolve) => {
-      timer = setTimeout(() => resolve(null), VR_CAB_LOAD_TIMEOUT_MS);
-    });
-    const res = await Promise.race([fetchAll, timeout]);
-    if (timer !== null) clearTimeout(timer);
+    const [brushHead, brushHeadTexture] = head ?? [null, null];
     if (!res) {
-      // Timed out: clean up any textures if the fetch later resolves, and fall back to procedural meshes.
-      void fetchAll.then((late) => {
-        late[4]?.dispose();
-        late[5]?.dispose();
-        late[6]?.dispose();
-        late[7]?.dispose();
-        late[9]?.dispose();
-      });
+      brushHeadTexture?.dispose();
       console.warn('[quest] the cab models did not load in time; drawing the built-in cab');
       loaded = null;
       settled = true;
       return null;
     }
-    const [glove, stick, lever, boom, gloveTexture, stickTexture, leverTexture, boomTexture, brushHead, brushHeadTexture] = res;
+    if (!head) console.warn('[quest] the brush head did not load in time; the boom keeps its plain one');
+    const [glove, stick, lever, boom, gloveTexture, stickTexture, leverTexture, boomTexture] = res;
     if (glove && stick && lever) {
       if (!boom && boomTexture) boomTexture.dispose();
       if (!brushHead && brushHeadTexture) brushHeadTexture.dispose();
