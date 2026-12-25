@@ -6,7 +6,7 @@ import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { CellFlag } from '../src/engine/types';
-import { bristleBundle, CAB_TUFT_Y, paintTufts, tuftColor } from '../src/quest/stage/cabBristles';
+import { bristleBundle, BRISTLE_LOOK_PATCH, CAB_TUFT_Y, paintTufts, tuftColor } from '../src/quest/stage/cabBristles';
 import { CabCloseUp, readTuftPoseWorld } from '../src/quest/stage/closeUp';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -139,6 +139,18 @@ describe('the bristles’ colours', () => {
     for (let i = 0; i < TUFTS; i++) expect(far(after[i], clean[i])).toBeLessThan(1e-3);
     pass.dispose();
     fx.dispose();
+  });
+
+  it('are drawn with the plaque on the tips alone: a loaded bristle is as clean at its root as an unloaded one', () => {
+    // The vertex shader's own lines for the shade, run here for one colour channel (1 is white, the plaque is dark).
+    const lines = BRISTLE_LOOK_PATCH.flatMap((p) => ('after' in p ? [...p.after.matchAll(/vInstColor \*?= [^;]+;/g)] : [])).map((m) => m[0]);
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    const run = new Function('vInstColor', 'aTipWeight', 'aTuftLoad', 'aStrand', 'uBristleLook', 'mix', 'smoothstep', 'clamp', `${lines.join('\n')}\nreturn vInstColor;`);
+    const shade = (weight: number, load: number): number =>
+      run(1, weight, load, { x: 1 }, { rgb: 0.1 }, THREE.MathUtils.lerp, (a: number, b: number, v: number) => THREE.MathUtils.smoothstep(v, a, b), (v: number, a: number, b: number) => Math.min(b, Math.max(a, v)));
+    for (const w of [0, 0.15, 0.3]) expect(shade(w, 1)).toBeCloseTo(shade(w, 0), 6);
+    expect(shade(0.6, 1) / shade(0.6, 0)).toBeLessThan(0.95);
+    expect(shade(0.95, 1) / shade(0.95, 0)).toBeLessThan(0.5);
   });
 
   it('leave the table’s bristles exactly as the flat game made them', () => {

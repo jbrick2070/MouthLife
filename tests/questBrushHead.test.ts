@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { BRUSH_COLLAR, pearlPixels } from '../src/quest/cockpit/brushHead';
+import { BRUSH_COLLAR } from '../src/quest/cockpit/brushHead';
 import { CabShell } from '../src/quest/cockpit/CabShell';
 import { MATCAP_PX, matcapPixels } from '../src/quest/cockpit/cabMaterials';
 import { buildMeshyBoomGeometry, type VrCabModelSet } from '../src/quest/cockpit/vrCabModels';
@@ -201,9 +201,14 @@ describe('the head’s paint', () => {
       }
       return top;
     };
-    expect(most(pearlPixels())).toBeLessThan(235);
-    expect(most(pearlPixels())).toBeGreaterThan(190); // still a white brush
+    const shell = new CabShell();
+    shell.attachBoomModel(modelSet());
+    const own = ((shell.head.material as THREE.MeshMatcapMaterial).matcap as THREE.DataTexture).image;
+    expect(own.width).toBe(MATCAP_PX);
+    expect(most(own.data as Uint8Array)).toBeLessThan(235);
+    expect(most(own.data as Uint8Array)).toBeGreaterThan(190); // still a white brush
     expect(most(matcapPixels('gloss'))).toBeGreaterThan(245); // the paint it has instead of
+    shell.dispose();
   });
 
   it('is let go once with the shell, like the rest of the paint', () => {
