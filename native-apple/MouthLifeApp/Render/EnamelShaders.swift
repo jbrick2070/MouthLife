@@ -615,9 +615,19 @@ public enum EnamelShaders {
     }
 
     // Twin of src/engine/render/rinseSurge.ts. The water is fixed to the enamel in world space.
+    // Five points, rounded, the tip toward +y; a small round light for tiny ones. Each gives the
+    // same light as the shape it replaced. (The star fold is Inigo Quilez's.)
     float rinseStar(float2 p) {
-      float2 a = abs(p);
-      return 1.0 - smoothstep(.10, 1.0, length(a) + 9.0*a.x*a.y);
+      float2 k1 = float2(.809017, -.587785);
+      float2 k2 = float2(-k1.x, k1.y);
+      p.x = abs(p.x);
+      p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+      p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+      float d = max(p.y + 2.405 * abs(p.x), length(p) / .9) / .874;
+      return 1.0 - smoothstep(.10, 1.0, d);
+    }
+    float rinseDot(float2 p) {
+      return 1.0 - smoothstep(.10, 1.0, length(p) / .563);
     }
 
     // p spans a unit disc, age is normalized wave time. Return straight alpha.
@@ -652,19 +662,21 @@ public enum EnamelShaders {
         col += skin * (float3(.48, .36, .46)*rim + float3(.86, .82, .97)*glare*light);
         col += float3(.46, .37, .49) * (1.0 - smoothstep(.0, .046, abs(crest - .84)));
 
-        // Glass bubbles and a few tiny four-point reflections travel with the current.
+        // Glass bubbles and a few tiny round reflections travel with the current.
         float2 b = p * (3.1 / radius) + float2(.37, .61)*t;
         float2 cell = floor(b);
         float seed = fract(dot(cell, float2(.357, .731)) + .41);
         float2 v = (fract(b) - .30 - .40*float2(seed, fract(3.71*seed))) / (.095 + .15*seed);
         float d = length(v);
         float bubble = smoothstep(.49, .89, d) * (1.0 - smoothstep(.87, 1.14, d));
-        float spark = rinseStar((v + float2(.48, .50)) * (.64 + .88*seed));
+        float spark = rinseDot((v + float2(.48, .50)) * (.64 + .88*seed));
         col += float3(.76, .82, 1.0) * (.61*bubble + 1.25*spark);
       }
       // Side stars still show around HYDRA-1 when parked over the centre.
-      float2 side = abs(p) - float2(.43, .26);
-      float star = rinseStar(p / .51) + rinseStar(side / .20);
+      // +p.y is down the screen here, so it is turned over to stand the stars tip up
+      float2 side = float2(abs(p.x) - .43, p.y - (p.y < 0.0 ? -.26 : .26));
+      float2 up = float2(1.0, -1.0);
+      float star = rinseStar(p * up / .51) + rinseStar(side * up / .20);
       float night = (1.0 - smoothstep(.16, .71, r));
       float3 reward = mix(ink, float3(1.0, .66, .12), smoothstep(.0, .56, star)) + float3(.43, .43, .58)*star*star;
       float pool = .87*water*(1.0 - shine);

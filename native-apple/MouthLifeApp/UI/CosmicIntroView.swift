@@ -184,7 +184,7 @@ public struct CosmicIntroView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Text(L10n.t(idx + 1 < beats.count ? "Next" : "Get Started"))
-                        Image(systemName: idx + 1 < beats.count ? "arrow.right" : "sparkles")
+                        Image(systemName: idx + 1 < beats.count ? "arrow.right" : "star.fill")
                     }
                 }
                 .buttonStyle(MLPrimaryButtonStyle(accent: idx + 1 < beats.count ? MLTheme.cyanAccent : MLTheme.mintClean))

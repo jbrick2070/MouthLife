@@ -197,7 +197,7 @@ public struct CompanionHubView: View {
                             Button {
                                 onClaimIdleIons()
                             } label: {
-                                Label(L10n.t("Claim +\(comp.unclaimedIdleIons) Ions"), systemImage: "sparkles")
+                                Label(L10n.t("Claim +\(comp.unclaimedIdleIons) Ions"), systemImage: "star.fill")
                             }
                             .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.fluorapatiteGold, darkText: true))
                         }
@@ -285,7 +285,7 @@ public struct CompanionHubView: View {
                         Button {
                             onClaimIdleIons()
                         } label: {
-                            Label("+\(comp.unclaimedIdleIons) F⁻", systemImage: "sparkles")
+                            Label("+\(comp.unclaimedIdleIons) F⁻", systemImage: "star.fill")
                                 .font(.system(size: 13, weight: .heavy, design: .rounded))
                                 .foregroundStyle(MLTheme.deepOcean)
                                 .lineLimit(1)
@@ -451,7 +451,7 @@ public struct CompanionHubView: View {
                 onOpenSheet(.dentalChart)
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: "sparkle.magnifyingglass")
+                    Image(systemName: "magnifyingglass")
                         .foregroundStyle(MLTheme.cyanAccent)
                     Text(L10n.t("\(L10n.t(crown.toothTypeLabel)) • Upper #\(crown.upperTooth.universal) (FDI \(crown.upperTooth.fdi))"))
                         .font(.system(.caption2, design: .rounded, weight: .bold))
@@ -553,7 +553,7 @@ public struct CompanionHubView: View {
                             onSelectPlanet()
                         } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: isPlanetActive ? "waveform" : "sparkles")
+                                Image(systemName: isPlanetActive ? "waveform" : "star.fill")
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundStyle(isPlanetActive ? MLTheme.deepOcean : MLTheme.fluorapatiteGold)
                                 Text(L10n.t("Planet"))
@@ -711,7 +711,7 @@ public struct CompanionHubView: View {
         }
         if keep >= 3 {
             MLStatChip(
-                icon: isBasking ? "sparkles" : "drop.fill",
+                icon: isBasking ? "star.fill" : "drop.fill",
                 label: isBasking ? "Smooth Bask" : "Saliva Stasis",
                 value: "\(Int(save.companion.smoothnessIndex.rounded()))%",
                 tint: isBasking ? MLTheme.fluorapatiteGold : MLTheme.cyanAccent,
@@ -1044,7 +1044,7 @@ enum HubShortcut: String, CaseIterable, Identifiable {
         case .upgrades: return "wrench.and.screwdriver.fill"
         case .almanac: return "book.closed.fill"
         case .sync: return "arrow.triangle.2.circlepath"
-        case .intro: return "sparkles"
+        case .intro: return "star.fill"
         case .howToPlay: return "questionmark.circle.fill"
         case .controls: return "gamecontroller.fill"
         case .charity: return "heart.fill"

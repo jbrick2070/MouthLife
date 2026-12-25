@@ -254,3 +254,23 @@ public struct MLShieldBar: View {
         }
     }
 }
+
+/// The app's one star: five points, rounded tips (`FiveStar`), filling the circle of `radius`.
+struct FiveStarShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        Self.path(center: CGPoint(x: rect.midX, y: rect.midY), radius: min(rect.width, rect.height) / 2)
+    }
+
+    static func path(center: CGPoint, radius: CGFloat) -> Path {
+        func cg(_ p: FiveStar.Point) -> CGPoint { CGPoint(x: p.x, y: p.y) }
+        var path = Path()
+        let tips = FiveStar.tips(centerX: Double(center.x), centerY: Double(center.y), radius: Double(radius))
+        for (i, star) in tips.enumerated() {
+            if i == 0 { path.move(to: cg(star.enter)) } else { path.addLine(to: cg(star.enter)) }
+            path.addQuadCurve(to: cg(star.leave), control: cg(star.tip))
+            path.addLine(to: cg(star.valley))
+        }
+        path.closeSubpath()
+        return path
+    }
+}

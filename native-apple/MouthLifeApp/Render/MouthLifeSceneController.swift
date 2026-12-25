@@ -2024,10 +2024,19 @@ private final class RinseBackdrop {
         float c = cos(a), s = sin(a);
         return float2x2(float2(c, s), float2(-s, c));
       }
+      // Five points, tip up, rounded. Its scale (.835, and .54 for the round one) keeps the light
+      // each gives the same as the shape it replaced. (The star fold is Inigo Quilez's.)
       float mlRinseStar(float2 q) {
-        q = abs(q);
-        float d = length(q) + 11.0 * q.x * q.y;
+        float2 k1 = float2(.809017, -.587785);
+        float2 k2 = float2(-k1.x, k1.y);
+        q.x = abs(q.x);
+        q -= 2.0 * max(dot(k1, q), 0.0) * k1;
+        q -= 2.0 * max(dot(k2, q), 0.0) * k2;
+        float d = max(q.y + 2.405 * abs(q.x), length(q) / .9) / .835;
         return 1.0 - smoothstep(.06, .98, d);
+      }
+      float mlRinseDot(float2 q) {
+        return 1.0 - smoothstep(.06, .98, length(q) / .54);
       }
       float mlRinseBubbles(float2 q, float clock) {
         float2 seed = mlRinseHash(floor(q));
@@ -2039,14 +2048,18 @@ private final class RinseBackdrop {
         float light = 1.0 - smoothstep(.08, .35, length(v - float2(-.31, .43)));
         // The highlights travel with the bubbles and catch the light at different times.
         float twinkle = smoothstep(.53, .98, sin(clock * 3.1 + seed.y * 23.0));
-        float spark = mlRinseStar((v - float2(-.45, .61)) * .55) * twinkle * smoothstep(.2, .8, seed.x);
+        float2 glint = (v - float2(-.45, .61)) * .55;
+        // only the big bubbles' glints are large enough to have points
+        float spark = (seed.x > .8 ? mlRinseStar(glint) : mlRinseDot(glint)) * twinkle * smoothstep(.2, .8, seed.x);
         return body * (rim + light - .07) + spark * 1.35;
       }
-      // The same small four-point lights appear in the water and in the exposed night sky.
+      // Small lights in the water and in the exposed night sky: a few larger five-point stars, the
+      // tiny ones round.
       float mlRinseStars(float2 q) {
         float2 seed = mlRinseHash(floor(q));
         float2 v = fract(q) - (.19 + .62 * seed);
-        return mlRinseStar(v / (.025 + .15 * pow(seed.x, 6.0))) * (.4 + .6 * seed.y);
+        float2 q2 = v / (.025 + .15 * pow(seed.x, 6.0));
+        return (seed.x > .8 ? mlRinseStar(q2) : mlRinseDot(q2)) * (.4 + .6 * seed.y);
       }
 
       float3 mlRinseNight(float r, float2 p) {

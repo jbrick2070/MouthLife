@@ -210,7 +210,7 @@ public struct DentalChartSheet: View {
                     // ("3 Wurzels", "3本の根s" before; agy review BUG-17).
                     Label(L10n.t(tooth.roots == 1 ? "1 root" : "\(tooth.roots) roots"), systemImage: "arrow.down.to.line")
                     Label(L10n.t(tooth.cusps == 0 ? "Incisal ridge" : tooth.cusps == 1 ? "1 cusp" : "\(tooth.cusps) cusps"), systemImage: "mountain.2.fill")
-                    Label(L10n.t(tooth.category.rawValue.capitalized), systemImage: "sparkles")
+                    Label(L10n.t(tooth.category.rawValue.capitalized), systemImage: "star.fill")
                 }
                 .font(.system(.caption, design: .rounded, weight: .semibold))
                 .foregroundStyle(MLTheme.textSecondary)

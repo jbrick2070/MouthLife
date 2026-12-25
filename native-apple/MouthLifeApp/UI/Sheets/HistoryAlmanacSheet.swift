@@ -65,7 +65,7 @@ public struct HistoryAlmanacSheet: View {
                                     .fixedSize(horizontal: false, vertical: true)
 
                                 HStack(alignment: .top, spacing: 8) {
-                                    Image(systemName: "sparkles")
+                                    Image(systemName: "star.fill")
                                         .font(.system(size: 13, weight: .bold))
                                         .foregroundStyle(MLTheme.mintClean)
                                         .padding(.top, 2)

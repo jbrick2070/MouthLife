@@ -773,9 +773,9 @@ private struct TutorialReadyScene: View {
 
     private func twinkle(x: CGFloat, y: CGFloat, size: CGFloat, glow: Double) -> some View {
         let g = min(1, max(0, glow))
-        return Image(systemName: "sparkle")
-            .font(.system(size: size, weight: .bold))
-            .foregroundStyle(Self.sparkle)
+        return FiveStarShape()
+            .fill(Self.sparkle)
+            .frame(width: size, height: size)
             .scaleEffect(CGFloat(0.45 + 0.65 * g))
             .opacity(0.25 + 0.75 * g)
             .position(x: x, y: y)

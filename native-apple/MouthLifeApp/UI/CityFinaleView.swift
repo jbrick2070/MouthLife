@@ -1893,14 +1893,7 @@ public struct PrizeMolarBadge: View {
             for (x, y, sr) in Self.sparkles.prefix(stars) {
                 let cxs = ox + x * u
                 let cys = oy + y * u
-                let rs = sr * u
-                var star = Path()
-                star.move(to: CGPoint(x: cxs, y: cys - rs))
-                star.addQuadCurve(to: CGPoint(x: cxs + rs, y: cys), control: CGPoint(x: cxs, y: cys))
-                star.addQuadCurve(to: CGPoint(x: cxs, y: cys + rs), control: CGPoint(x: cxs, y: cys))
-                star.addQuadCurve(to: CGPoint(x: cxs - rs, y: cys), control: CGPoint(x: cxs, y: cys))
-                star.addQuadCurve(to: CGPoint(x: cxs, y: cys - rs), control: CGPoint(x: cxs, y: cys))
-                star.closeSubpath()
+                let star = FiveStarShape.path(center: CGPoint(x: cxs, y: cys), radius: sr * u)
                 ctx.fill(star, with: .color(.white))
                 ctx.stroke(star, with: .color(finaleHex(CityFinale.Look.keyline)), style: StrokeStyle(lineWidth: 0.35 * u, lineJoin: .round))
             }

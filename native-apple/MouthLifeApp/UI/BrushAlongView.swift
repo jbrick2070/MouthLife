@@ -962,7 +962,7 @@ struct BrushCueRows: View {
                 }
                 HStack(spacing: 7) {
                     let direction = BrushCamera.flossCueDirection(phase)
-                    Image(systemName: direction > 0 ? "arrow.right" : direction < 0 ? "arrow.left" : "sparkles")
+                    Image(systemName: direction > 0 ? "arrow.right" : direction < 0 ? "arrow.left" : "star.fill")
                         .font(.system(size: 13, weight: .heavy))
                         .foregroundStyle(MLTheme.mintClean)
                         .accessibilityHidden(true)

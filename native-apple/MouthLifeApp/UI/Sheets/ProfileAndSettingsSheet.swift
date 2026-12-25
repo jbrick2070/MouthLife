@@ -540,7 +540,7 @@ public struct ProfileAndSettingsSheet: View {
                             dismiss()
                             onReplayCosmicIntro()
                         } label: {
-                            Label(L10n.t("Replay the Star Story Intro"), systemImage: "sparkles.tv.fill")
+                            Label(L10n.t("Replay the Star Story Intro"), systemImage: "play.tv.fill")
                                 .frame(maxWidth: .infinity)
                         }
                         .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.fluorapatiteGold))
