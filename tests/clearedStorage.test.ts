@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
-import { ActiveStageGuard, completeGuardedStageMission } from '../src/engine/persistence/activeStageGuard';
+import {
+  ActiveStageGuard,
+  completeGuardedStageMission,
+  finishGuardedStageMission,
+  type GuardedMissionOutcome,
+} from '../src/engine/persistence/activeStageGuard';
 import { clearBrushNotes, settleBrush } from '../src/engine/persistence/pendingBrush';
 import {
   SAVE_GENERATION_KEY,
@@ -59,7 +64,7 @@ const openTab = (now = T0): SaveSystem => {
   return saves;
 };
 const stored = (): MouthLifeSaveV2 => JSON.parse(storage.getItem(SAVE_STORAGE_KEY) ?? 'null');
-const marker = (): string | null => storage.getItem(SAVE_GENERATION_KEY);
+const marker = (): string | null => storage.data.get(SAVE_GENERATION_KEY) ?? null;
 
 /** One brush, 500 ions and a name, in the store and in the tab. */
 function play(saves: SaveSystem, now: number): void {
@@ -80,13 +85,15 @@ function playedTab(erased: boolean) {
     expect(marker()).toBeTruthy();
     play(saves, T0 + 3);
   }
-  const guard = new ActiveStageGuard();
-  return {
-    saves, beforeErase, guard, token: guard.begin(saves, T0 + 4),
-    eraseId: eraseIdOf(saves.getSave()), marker: marker(),
-  };
+  return { ...diving(saves), beforeErase };
 }
-type Played = ReturnType<typeof playedTab>;
+
+/** A dive under way in `saves`. */
+function diving(saves: SaveSystem) {
+  const guard = new ActiveStageGuard();
+  return { saves, guard, token: guard.begin(saves, T0 + 4), eraseId: eraseIdOf(saves.getSave()), marker: marker() };
+}
+type Played = ReturnType<typeof diving>;
 
 interface Action {
   /** Does it; true when the game was told it worked. */
@@ -104,11 +111,11 @@ const IMPORTED = encodeSaveToSyncCode({
   },
 });
 
-const finishCity = ({ guard, token, saves }: Played, now: number) =>
-  completeGuardedStageMission({
-    guard, token, saveSys: saves, mode: 'ARCADE', worldId: 'world_1', won: true, breakdown: WIN,
-    historyNoteIds: [], overdriveActive: false, nowMs: now,
-  }, ['world_1']);
+const wonCity = ({ guard, token, saves }: Played, now: number) => ({
+  guard, token, saveSys: saves, mode: 'ARCADE' as const, worldId: 'world_1', won: true, breakdown: WIN,
+  historyNoteIds: [], overdriveActive: false, nowMs: now,
+});
+const finishCity = (p: Played, now: number) => completeGuardedStageMission(wonCity(p, now), ['world_1']);
 
 const ACTIONS: Record<string, Action> = {
   save: {
@@ -484,5 +491,135 @@ describe('another tab writes while this one is saving into a cleared store', () 
     expect(stored()).toMatchObject({ fluorideIons: 635, totalBrushStamps: 3, localPaidBrushIds: ['brush-1'], worlds: { world_1: { timesCleared: 1 } } });
     second.saves.refreshFromStorage(LATER + 1);
     expect(second.saves.getSave().fluorideIons).toBe(635);
+  });
+});
+
+describe('a won city whose save is refused', () => {
+  /** What the page is told: the outcome (its report), null (Home), or nothing. */
+  function finish(p: Played, now = LATER): Array<GuardedMissionOutcome | null> {
+    const told: Array<GuardedMissionOutcome | null> = [];
+    finishGuardedStageMission(wonCity(p, now), ['world_1'], (outcome) => told.push(outcome));
+    return told;
+  }
+  const PAID = { fluorideIons: 560, totalBrushStamps: 2, worlds: { world_1: { completed: true, timesCleared: 1 } } };
+
+  /** The next look at the erase marker, the last thing before a write, is blocked; `then` runs with it. */
+  function blockNextMarkerRead(then: () => void = () => {}): void {
+    const read = storage.getItem;
+    storage.getItem = (key) => {
+      if (key !== SAVE_GENERATION_KEY) return read(key);
+      storage.getItem = read;
+      then();
+      throw new Error('blocked');
+    };
+  }
+
+  it('is paid by the second try, and never again', () => {
+    const p = playedTab(true);
+    blockNextMarkerRead();
+    expect(finish(p)).toMatchObject([{ prevBest: 0, clearedBefore: 0 }]);
+    expect(stored()).toMatchObject(PAID);
+    expect(finish(p, LATER + 1)).toEqual([null]);
+    expect(finishCity(p, LATER + 2)).toBeNull();
+    expect(stored()).toMatchObject(PAID);
+  });
+
+  it('is paid once when another tab kept saving through the whole first try', () => {
+    const p = playedTab(true);
+    const other = openTab(T0 + 5);
+    const read = storage.getItem;
+    let writes = 0;
+    let busy = false;
+    storage.getItem = (key) => {
+      const value = read(key);
+      // Seven looks at the save: the guard's, then two in each of the three attempts.
+      if (key === SAVE_STORAGE_KEY && !busy && writes < 7) {
+        busy = true;
+        other.getSave().playerProfile.displayName = `Maple ${++writes}`;
+        other.save(other.getSave(), T0 + 10 + writes);
+        busy = false;
+      }
+      return value;
+    };
+    const record = vi.spyOn(p.saves, 'recordMissionCompletion');
+    expect(finish(p)[0]).not.toBeNull();
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(stored()).toMatchObject({ ...PAID, playerProfile: { displayName: 'Maple 7' } });
+  });
+
+  it('still gets its report, in memory only, when the store stays blocked', () => {
+    const p = playedTab(true);
+    const bytes = storage.getItem(SAVE_STORAGE_KEY);
+    const read = storage.getItem;
+    blockNextMarkerRead(() => { storage.getItem = () => { throw new Error('blocked'); }; });
+    expect(finish(p)[0]).not.toBeNull();
+    expect(p.saves.getSave()).toMatchObject(PAID);
+    storage.getItem = read;
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(bytes);
+  });
+
+  it('pays nothing when another tab erases between the two tries', () => {
+    const p = playedTab(true);
+    const other = openTab(T0 + 5);
+    let fresh = '';
+    blockNextMarkerRead(() => {
+      other.eraseSaveAndKeptCopies(LATER);
+      fresh = storage.getItem(SAVE_STORAGE_KEY)!;
+    });
+    expect(finish(p)).toEqual([null]);
+    expect(storage.getItem(SAVE_STORAGE_KEY)).toBe(fresh);
+    expect(p.saves.getSave()).toMatchObject({ fluorideIons: 0, totalBrushStamps: 0 });
+  });
+
+  it('is tried twice at most', () => {
+    const p = playedTab(true);
+    storage.removeItem(SAVE_GENERATION_KEY); // refused every time
+    const record = vi.spyOn(p.saves, 'recordMissionCompletion');
+    expect(finish(p)).toEqual([null]);
+    expect(finish(p, LATER + 1)).toEqual([null]);
+    expect(record).toHaveBeenCalledTimes(2);
+    // The next dive has two tries of its own.
+    p.guard.begin(p.saves, LATER + 2);
+    storage.setItem(SAVE_GENERATION_KEY, p.marker!);
+    blockNextMarkerRead();
+    expect(finish({ ...p, token: p.guard.currentToken() }, LATER + 3)[0]).not.toBeNull();
+  });
+
+  describe('with a refused save lock', () => {
+    const refuseLocks = () => vi.stubGlobal('window', {
+      localStorage: storage,
+      navigator: { locks: { request: () => Promise.reject(new Error('refused')) } },
+    });
+
+    it('ends in memory where the browser blocks storage and locks alike', async () => {
+      const read = storage.getItem;
+      storage.getItem = () => { throw new Error('blocked'); };
+      refuseLocks();
+      const p = diving(openTab());
+      const told = finish(p);
+      await vi.waitFor(() => expect(told).toHaveLength(1));
+      expect(told[0]).not.toBeNull();
+      expect(p.saves.getSave().worlds.world_1).toMatchObject({ completed: true, timesCleared: 1 });
+      storage.getItem = read;
+      expect(stored()).toBeNull();
+    });
+
+    it('writes nothing where storage works', async () => {
+      const p = playedTab(true);
+      const before = new Map(storage.data);
+      refuseLocks();
+      const told = finish(p);
+      await vi.waitFor(() => expect(told).toEqual([null]));
+      expect(storage.data).toEqual(before);
+    });
+
+    it('says nothing about a dive the player has already left', async () => {
+      const p = playedTab(true);
+      refuseLocks();
+      const told = finish(p);
+      p.guard.clear();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(told).toEqual([]);
+    });
   });
 });

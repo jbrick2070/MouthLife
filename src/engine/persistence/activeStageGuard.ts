@@ -1,5 +1,6 @@
 import type { ScoreBreakdown } from '../types';
 import type { SaveSystem } from './SaveSystem';
+import { withSaveWrite } from './saveWrite';
 
 /**
  * Binds an active Arcade Dive or Pulp Rescue run to the save erase lineage it launched from.
@@ -10,11 +11,19 @@ export class ActiveStageGuard {
   private eraseId: string | null = null;
   private token = 0;
   private completedToken = -1;
+  private retriedToken = -1;
 
   takeCompletion(token: number): boolean {
     if (token !== this.token || token === this.completedToken || this.eraseId === null) return false;
     this.completedToken = token;
     return true;
+  }
+
+  /** The save refused this finish, so nothing was paid: it may be taken once more, and only once. */
+  returnCompletion(token: number): void {
+    if (token !== this.completedToken || token === this.retriedToken) return;
+    this.retriedToken = token;
+    this.completedToken = -1;
   }
 
   begin(saveSys: SaveSystem, nowMs = Date.now()): number {
@@ -95,6 +104,36 @@ export function completeGuardedStageMission(
     nowEpochMs: nowMs,
   });
 
-  if (!applied || !guard.matchesToken(token, saveSys, nowMs)) return null;
+  if (!applied) {
+    guard.returnCompletion(token);
+    return null;
+  }
+  if (!guard.matchesToken(token, saveSys, nowMs)) return null;
   return { ...applied, prevBest, clearedBefore };
+}
+
+/**
+ * Ends a finished stage: records it under the save lock and hands `done` the outcome, or null when
+ * the stage no longer belongs to this save or its save was refused. A refused save (a last read that
+ * failed, a store that kept changing) paid nothing and is tried once more. The guard never lets a
+ * stage that was paid, or one from before an erase, through again. `done` is not called for a stage
+ * that was left while it waited for the lock.
+ */
+export function finishGuardedStageMission(
+  params: GuardedMissionParams,
+  campaignWorldIds: readonly string[],
+  done: (outcome: GuardedMissionOutcome | null) => void
+): void {
+  const { guard, saveSys, token } = params;
+  const finish = (): void => {
+    // A tab may have erased the save or a different dive may have started while queued.
+    if (guard.currentToken() !== token) return;
+    done(completeGuardedStageMission(params, campaignWorldIds) ?? completeGuardedStageMission(params, campaignWorldIds));
+  };
+  void withSaveWrite(finish, () => {
+    // A browser that blocks storage refuses its locks too. Nothing is written then, so the stage can
+    // end in memory without one.
+    if (saveSys.isPersistenceSuspended()) finish();
+    else if (guard.currentToken() === token) done(null);
+  });
 }

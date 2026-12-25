@@ -10,11 +10,10 @@ import { sampleTerrainHeight } from './engine/physics/CollisionSystem';
 import { SAVE_GENERATION_KEY, SAVE_STORAGE_KEY, SaveSystem } from './engine/persistence/SaveSystem';
 import {
   ActiveStageGuard,
-  completeGuardedStageMission,
   consumeGuardedStageBeacon,
+  finishGuardedStageMission,
 } from './engine/persistence/activeStageGuard';
 import { markHasSeenBrushIntro, readHasSeenBrushIntro, readIncludeRinse } from './engine/persistence/pacerPrefs';
-import { withSaveWrite } from './engine/persistence/saveWrite';
 import { WatchSettlement } from './engine/persistence/watchImport';
 import { WatchSettingsPush, readWatchSettings, startWatchLink } from './engine/watchLink';
 import * as diary from './engine/diagnostics/testDiary';
@@ -848,24 +847,18 @@ function bootstrapMouthLife(): void {
 
     const cart = getCartridgeById(worldId);
     const overdriveActive = session.overdriveActive;
-    void withSaveWrite(() => {
-      // A tab may have erased the save or a different dive may have started while queued.
-      if (stageGuard.currentToken() !== token) return;
-      const outcome = completeGuardedStageMission(
-        {
-          token,
-          guard: stageGuard,
-          saveSys,
-          mode,
-          worldId,
-          won,
-          breakdown,
-          historyNoteIds: cart.historyNoteIds,
-          overdriveActive,
-          nowMs,
-        },
-        CAMPAIGN_WORLD_IDS
-      );
+    finishGuardedStageMission({
+      token,
+      guard: stageGuard,
+      saveSys,
+      mode,
+      worldId,
+      won,
+      breakdown,
+      historyNoteIds: cart.historyNoteIds,
+      overdriveActive,
+      nowMs,
+    }, CAMPAIGN_WORLD_IDS, (outcome) => {
       if (!outcome) {
         abandonStaleStageToHome();
         return;
@@ -915,8 +908,6 @@ function bootstrapMouthLife(): void {
         return;
       }
       switchMode('REPORT');
-    }, () => {
-      if (stageGuard.currentToken() === token) abandonStaleStageToHome();
     });
   });
 
