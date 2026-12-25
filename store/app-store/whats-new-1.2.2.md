@@ -12,3 +12,5 @@ MouthLife 1.2.2 has a new look and takes better care of your progress.
 • Germs and crystals now burst into droplets and shards.
 • Acidic spots are scored more fairly.
 ```
+
+**Submission record:** 1.2.2 (build 26), built from `3e71bc34`, went to App Review for iOS (iPhone, iPad and Apple Watch) and macOS on 2026-12-25 with the owner's approval. Both release by themselves once approved, as before. Only this text and the build changed on the listing.
