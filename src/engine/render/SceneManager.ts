@@ -235,6 +235,8 @@ export class SceneManager {
   private sizeWritten = '';
   private cartridgeStage: CartridgeStageBuild | null = null;
   private slimeDomes: ReturnType<typeof createSlimeDomes> = null;
+  /** The city on stage while its slime domes have not been asked for yet. */
+  private domeCity: WorldCartridge | null = null;
   /** Counts `dressStage` calls, so an older one that finishes late leaves the newer one's work alone. */
   private dressTurn = 0;
   private companionTouch: CompanionTouchSystem | null = null;
@@ -530,7 +532,10 @@ export class SceneManager {
     this.loadToothModels();
     void this.earthBackdrop.loadMap((object) => this.warmed(object));
     // After the first screen is up, so its shader takes nothing from the start.
-    window.setTimeout(() => void this.warmStageSurface(), 1200);
+    window.setTimeout(() => {
+      void this.warmStageSurface();
+      void this.entityBatch.warmFineLook((object) => this.warmed(object));
+    }, 1200);
   }
 
   /** The mouth's sculpted teeth. They use the enamel shader the built-up crowns are drawn with, so there is nothing to warm. */
@@ -575,6 +580,27 @@ export class SceneManager {
     const ok = await this.warmed(next.stand);
     if (ok && turn === this.dressTurn && this.cartridgeStage === stage) next.apply();
     else next.discard();
+  }
+
+  /**
+   * Stands the city's slime domes once their shader is known to run; until then, on a device that cannot run it and on
+   * the low quality level, the floor's own pattern marks them. Asked for once a stage, when the level is above low.
+   */
+  private async standSlimeDomes(): Promise<void> {
+    const stage = this.cartridgeStage;
+    const city = this.domeCity;
+    if (!stage || !city || this.activeTier === 'low' || !this.webglAvailable) return;
+    this.domeCity = null;
+    const domes = createSlimeDomes(city, this.enamelMat.material.uniforms);
+    if (!domes) return;
+    if ((await this.warmed(domes)) && this.cartridgeStage === stage) {
+      this.slimeDomes = domes;
+      stage.group.add(domes);
+      showSlimeDomes(domes, this.enamelMat.material.uniforms, this.activeTier);
+    } else {
+      domes.geometry.dispose();
+      domes.material.dispose();
+    }
   }
 
   /** `warmObject` for something the game can do without: false too when it goes wrong. */
@@ -730,6 +756,7 @@ export class SceneManager {
     this.earthBackdrop.setLowQuality(tier === 'low');
     this.citySkyline?.setTier(tier);
     showSlimeDomes(this.slimeDomes, this.enamelMat.material.uniforms, tier);
+    void this.standSlimeDomes();
     this.handleResize();
     this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
   }
@@ -744,6 +771,8 @@ export class SceneManager {
     this.citySkyline = null;
     this.slimeDomes?.geometry.dispose();
     this.slimeDomes?.material.dispose();
+    this.slimeDomes = null;
+    this.domeCity = cartridge;
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     // The app's stage colours: the palette as written (the VR edition keeps its own look).
@@ -777,10 +806,8 @@ export class SceneManager {
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
-    // Added before the shaders are warmed below, so the domes are compiled before the stage shows.
-    this.slimeDomes = createSlimeDomes(cartridge, this.enamelMat.material.uniforms);
-    if (this.slimeDomes) this.cartridgeStage.group.add(this.slimeDomes);
-    showSlimeDomes(this.slimeDomes, this.enamelMat.material.uniforms, this.activeTier);
+    showSlimeDomes(null, this.enamelMat.material.uniforms, this.activeTier);
+    void this.standSlimeDomes();
     this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
     this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);

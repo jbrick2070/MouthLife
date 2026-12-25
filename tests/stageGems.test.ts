@@ -60,13 +60,14 @@ describe("the flat stage's gems", () => {
 });
 
 describe("the flat stage's acid puddle", () => {
-  it('is round, keeps its size and tint, and stands still under Reduce Motion', () => {
+  it('is round, keeps its size and tint, and stands still under Reduce Motion', async () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(Object.values(PLAYABLE_CARTRIDGES)[0], createDefaultSave(), 'ARCADE');
     session.setRunning(true);
     session.acidPools.length = 0;
     session.acidPools.push({ id: 0, pos: { x: 20, z: 20 }, radius: 1.25, remainingSec: 999 });
     const fx = new EntityBatchRenderer();
+    await fx.warmFineLook(async () => true);
     fx.useAppStageLook();
     const pool = (fx as unknown as { acidPoolInst: THREE.InstancedMesh }).acidPoolInst;
     const material = pool.material as THREE.ShaderMaterial;
@@ -88,5 +89,31 @@ describe("the flat stage's acid puddle", () => {
     expect(draw(7.7, false).clock).toBeCloseTo(7.7);
     expect(pool.count).toBe(1);
     expect(material.blending).toBe(THREE.NormalBlending);
+  });
+
+  it('and the water lens wait until their shaders are known to run, each by itself, in either order', async () => {
+    for (const lateLook of [true, false]) {
+      for (const refused of ['none', 'lens', 'puddle']) {
+        const fx = new EntityBatchRenderer();
+        const inner = fx as unknown as { acidPoolInst: THREE.InstancedMesh; springLightInst: THREE.InstancedMesh };
+        const plain = (inst: THREE.InstancedMesh) => inst.material instanceof THREE.MeshBasicMaterial;
+        if (!lateLook) {
+          fx.useAppStageLook();
+          // What the scene draws before the check is plain, so nothing here can end the 3D.
+          expect([plain(inner.springLightInst), plain(inner.acidPoolInst)]).toEqual([true, true]);
+        }
+        const asked: THREE.InstancedMesh[] = [];
+        await fx.warmFineLook(async (object) => {
+          const stand = object as THREE.InstancedMesh;
+          asked.push(stand);
+          const puddle = 'uHills' in (stand.material as THREE.ShaderMaterial).uniforms;
+          return refused !== (puddle ? 'puddle' : 'lens');
+        });
+        // Checked as they are drawn: instanced, with a colour each.
+        expect(asked.map((a) => a.isInstancedMesh && !!a.instanceColor)).toEqual([true, true]);
+        if (lateLook) fx.useAppStageLook();
+        expect([plain(inner.springLightInst), plain(inner.acidPoolInst)], refused).toEqual([refused === 'lens', refused === 'puddle']);
+      }
+    }
   });
 });

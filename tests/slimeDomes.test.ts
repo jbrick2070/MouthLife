@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
+import { SceneManager } from '../src/engine/render/SceneManager';
 import { createSlimeDomes, FLOOR_UNDER_DOME, showSlimeDomes, SLIME_DOME } from '../src/engine/render/slimeDomes';
 import { orbitalBiofilmDomeCartridge as aurora } from '../src/worlds/orbitalBiofilmDomeCartridge';
 
@@ -50,5 +51,45 @@ describe("Station Aurora's slime domes on the flat stage", () => {
 
   it('draws none in a city without domes', () => {
     expect(createSlimeDomes({ ...aurora, epsDomes: undefined }, enamel)).toBeNull();
+  });
+
+  describe('on a stage', () => {
+    function game(warmed: () => Promise<boolean>, tier: string) {
+      const asked = vi.fn(warmed);
+      const uniforms = new EnamelBiophysicsMaterial().material.uniforms;
+      const stage = { group: new THREE.Group() };
+      const scene = Object.assign(Object.create(SceneManager.prototype), {
+        webglAvailable: true, activeTier: tier, enamelMat: { material: { uniforms } }, cartridgeStage: stage, domeCity: aurora, slimeDomes: null, warmed: asked,
+      }) as { activeTier: string; cartridgeStage: unknown; slimeDomes: unknown; standSlimeDomes(): Promise<void> };
+      return { scene, stage, asked, floor: () => uniforms.uEpsFloor.value as number };
+    }
+
+    it('stand only once their shader is known to run; else the floor keeps its pattern', async () => {
+      for (const runs of [true, false]) {
+        const { scene, stage, floor } = game(async () => (expect(stage.group.children).toHaveLength(0), runs), 'medium');
+        await scene.standSlimeDomes();
+        expect(stage.group.children.map((c) => c.name)).toEqual(runs ? ['slime-domes'] : []);
+        expect(floor()).toBe(runs ? FLOOR_UNDER_DOME : 1);
+      }
+    });
+
+    it('are not even made on the low level, and come once when it rises', async () => {
+      const { scene, stage, asked } = game(async () => true, 'low');
+      await scene.standSlimeDomes();
+      expect(asked).not.toHaveBeenCalled();
+      scene.activeTier = 'medium';
+      await Promise.all([scene.standSlimeDomes(), scene.standSlimeDomes()]);
+      await scene.standSlimeDomes();
+      expect(asked).toHaveBeenCalledTimes(1);
+      expect(stage.group.children).toHaveLength(1);
+    });
+
+    it('stay away from a stage that has gone meanwhile', async () => {
+      const { scene, stage, floor } = game(async () => ((scene.cartridgeStage = null), true), 'medium');
+      await scene.standSlimeDomes();
+      expect(stage.group.children).toHaveLength(0);
+      expect(scene.slimeDomes).toBeNull();
+      expect(floor()).toBe(1);
+    });
   });
 });
