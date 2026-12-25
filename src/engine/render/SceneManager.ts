@@ -101,6 +101,8 @@ export interface CompanionRayHit {
 
 /** How long a fleck of foam shows, in seconds (the enamel shader's own number). */
 const FOAM_LIFE_SEC = 2.4;
+/** How long the game stands at Home before the brushing models are fetched, after everything Home itself needs. */
+const HOME_SETTLED_SEC = 3;
 
 interface FoamSample {
   x: number;
@@ -292,6 +294,8 @@ export class SceneManager {
   private viewOffsetApplied = 0;
   private highlightTooth: number | null = null;
   private highlightHoldSec = 0;
+  /** Seconds spent at Home since the game opened, up to HOME_SETTLED_SEC. */
+  private homeSec = 0;
   private highlightStartSec = -1;
   private hingeMouthTarget: HingeMouthPose = HINGE_MOUTH_AWAY;
   private hingeMouthShown: HingeMouthPose = HINGE_MOUTH_AWAY;
@@ -781,6 +785,7 @@ export class SceneManager {
     this.loadSpriteModels();
     this.scene.add(this.cartridgeStage.group);
     this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
+    this.canvas.style.setProperty('--oral-horizon', new THREE.Color(cartridge.palette.skyHorizonHex).getStyle());
     this.prewarmShaders();
   }
 
@@ -1119,6 +1124,11 @@ export class SceneManager {
       this.currentMode === 'BRUSH_ALONG' ? (params.rinseCelebration ?? 0) : 0, this.reducedMotion);
     // Update the 3D toothbrush/floss rig first so its live contact point can drive the cutaway camera.
     this.pacerRig.update(frameDt, pacer, this.companionArch.teeth);
+    // The brush and the pick are fetched once Home has settled, so a brush starts with them in the picture.
+    if (this.currentMode === 'HUB' && this.homeSec < HOME_SETTLED_SEC) {
+      this.homeSec += frameDt;
+      if (this.homeSec >= HOME_SETTLED_SEC) this.pacerRig.preload();
+    }
     if (this.currentMode === 'BRUSH_ALONG') {
       // The two Start cards have no active quadrant. A paused brush keeps its target.
       this.enamelMat.setHighlightedTooth(params.activePacerQuadrant >= 0 ? this.pacerRig.activeCrownIndex : null, 0.78);
@@ -1550,10 +1560,10 @@ export class SceneManager {
         this.updateHubHingeMouth(dt);
         // The browser's own fit round its panels, on top of the app's distance: landscape has spare
         // width, so back off further to fit the arch height inside the band.
-        const bandDolly =
-          1 + Math.min(portraitView ? 0.24 : 0.72, Math.max(0, 0.58 - this.hubBandFrac) * (portraitView ? 0.65 : 1.85));
+        // Upright the app's distance already fits the arch to the width, so only the side layout backs off there.
+        const bandDolly = portraitView ? 1 : 1 + Math.min(0.72, Math.max(0, 0.58 - this.hubBandFrac) * 1.85);
         const sideDolly = this.hubSideFrac > 0 ? Math.max(1, 0.52 / (this.hubSideFrac * 0.92)) : 1;
-        const pose = hubCamera(this.orbitYaw, this.orbitPitch, portraitView, 0, 0, bandDolly * sideDolly);
+        const pose = hubCamera(this.orbitYaw, this.orbitPitch, portraitView, 0, 0, bandDolly * sideDolly, this.camera.aspect);
         desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
         desiredLook.set(pose.look.x, pose.look.y, pose.look.z);
       }
