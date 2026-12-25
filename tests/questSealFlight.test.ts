@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { SEAL_FLIGHT, SEAL_FLIGHT_SEC, SealFlight } from '../src/quest/cockpit/sealFlight';
+import { SEAL_FLIGHT, SEAL_FLIGHT_SEC, SEAL_FLIGHTS, SealFlight } from '../src/quest/cockpit/sealFlight';
 import { BINNACLE } from '../src/quest/cockpit/cabParts';
 import { DASH, DashPanel, GAUGES } from '../src/quest/panel/DashPanel';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 // E4: a sealed zone lands in the cab. Twelve gold stars rise from the street on both sides of the road, come in
 // below the eye line and slide over the goal card into the zone's segment of the bar, which waits for the last
@@ -202,16 +203,51 @@ describe('a sealed zone lands in the cab', () => {
     expect(flight.mesh.visible).toBe(false);
   });
 
-  it('a second seal takes the stars over: the first zone waits no longer', () => {
+  it.each([
+    ['in one step', 0],
+    ['0.3 s apart', 22],
+  ])('two zones sealed %s both land: twelve stars each on its own segment, and an answer for each', (_when, apart) => {
+    const alone = [fly(0).frames, fly(1).frames];
     const flight = new SealFlight();
-    flight.launch(0, dash);
-    for (let i = 0; i < 20; i++) flight.step(DT, true);
-    flight.launch(1, dash);
-    const s = segments([true, true, false]);
-    flight.hold(s);
-    expect(s.map((x) => x.sealed)).toEqual([true, false, false]);
-    let sec = 0;
-    while (!flight.step(DT, true)) sec += DT;
-    expect(sec).toBeGreaterThan(0.8);
+    expect(flight.launch(0, dash)).toBe(true);
+    const lands = Math.ceil(SEAL_FLIGHT_SEC / DT);
+    const answers: number[] = [];
+    for (let i = 0; i < lands + apart + 5; i++) {
+      if (i === apart) expect(flight.launch(1, dash)).toBe(true);
+      if (flight.step(DT, true)) answers.push(i + 1);
+      const s = segments([true, true, false]);
+      flight.hold(s);
+      expect(s.map((x) => x.sealed), `frame ${i}`).toEqual([i + 1 >= lands, i < apart || i + 1 >= lands + apart, false]);
+      // Each flight is what it would be alone, from its first star to its last.
+      const seen = stars(flight);
+      const none = Array.from({ length: SEAL_FLIGHT.stars }, () => null);
+      expect(seen.slice(0, 12), `frame ${i}`).toEqual(alone[0][i] ? alone[0][i].slice(0, 12) : none);
+      expect(seen.slice(12), `frame ${i}`).toEqual((i >= apart && alone[1][i - apart]?.slice(0, 12)) || none);
+      expect(flight.mesh.visible).toBe(i + 1 < lands + apart);
+    }
+    // Together they are one answer, in the frame both land.
+    expect(answers).toEqual(apart ? [lands, lands + apart] : [lands]);
+  });
+
+  it('two flights are enough: every city has at most one zone more, and the one that wins it never flies', () => {
+    for (const c of Object.values(PLAYABLE_CARTRIDGES)) expect(c.districts.length - 1).toBeLessThanOrEqual(SEAL_FLIGHTS);
+  });
+
+  it('when they may not fly on, or a new run starts, both are over', () => {
+    const flight = new SealFlight();
+    const waiting = () => {
+      const s = segments([true, true, true]);
+      flight.hold(s);
+      return s.filter((x) => !x.sealed).length;
+    };
+    for (const end of [() => expect(flight.step(DT, false)).toBe(true), () => flight.clear()]) {
+      flight.launch(0, dash);
+      flight.launch(1, dash);
+      expect(waiting()).toBe(2);
+      end();
+      expect(waiting()).toBe(0);
+      expect(flight.mesh.visible).toBe(false);
+      expect(flight.step(DT, true)).toBe(false);
+    }
   });
 });

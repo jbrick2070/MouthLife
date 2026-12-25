@@ -475,7 +475,8 @@ export class PrologueWorld {
 
     // 3. Beat 2 hardness samples row (5 samples in order: gold, iron, enamel, quartz, diamond).
     const positions = samplePositions(PROLOGUE_SAMPLES.length, TUNING.prologueSampleSpanM.value);
-    const sGeo = new THREE.OctahedronGeometry(0.032, 0);
+    // The stand-in gem of a sample whose model is not there (yet): its middle where the hand and the ray look for it.
+    const sGeo = new THREE.OctahedronGeometry(0.032, 0).translate(0, SAMPLE_MID_M, 0);
     const plinthGeo = samplePlinthGeometry();
     const plinthMat = makeOwnedMatcap(this.deps.paint, 'satin', 0xffffff, { vertexColors: true, map: WHITE_MAP });
     this.ownedGeos.push(sGeo, plinthGeo);

@@ -9,6 +9,7 @@ import { STAR_HIDE } from '../src/quest/stage/cabSky';
 import { SKY_BANDS } from '../src/quest/stage/skyLook';
 import { QUEST_DENSE_PLAQUE, QUEST_POOL, QUEST_SEAL_GOLD, QUEST_STREET_NEAR_M } from '../src/quest/stage/streetShader';
 import { MOTE_FADE_M } from '../src/quest/stage/ambientMotes';
+import { HAZE_FADE_FROM } from '../src/quest/stage/horizonHaze';
 import { MOUND_COLLAR } from '../src/quest/stage/mounds';
 import { GLINT } from '../src/quest/stage/streetProps';
 
@@ -150,6 +151,7 @@ const UNDECIDED: Record<string, string> = {
   'src/quest/stage/ambientMotes.ts: smoothstep(${MOTE_FADE_M.near[0].toFixed(2)}, ${MOTE_FADE_M.near[1].toFixed(2)}, …)': 'MOTE_FADE_M.near rises (checked below)',
   'src/quest/stage/ambientMotes.ts: smoothstep(${MOTE_FADE_M.far[0].toFixed(2)}, ${MOTE_FADE_M.far[1].toFixed(2)}, …)': 'MOTE_FADE_M.far rises (checked below)',
   'src/quest/stage/mounds.ts: smoothstep(0.0, ${MOUND_COLLAR.top.toFixed(2)}, …)': 'MOUND_COLLAR.top is positive (checked below)',
+  'src/quest/stage/horizonHaze.ts: smoothstep(${HAZE_FADE_FROM.toFixed(4)}, 2.0, …)': 'HAZE_FADE_FROM < 2 (checked below)',
   'src/quest/stage/streetProps.ts: smoothstep(0.0, uGrow, …)': 'uGrow (GLINT.grow) is positive (checked below)',
   'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.55, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.55 of a positive life, under it',
   'src/quest/stage/streetProps.ts: smoothstep(aStar.z * 0.45, aStar.z, …)': 'only inside `if (aStar.z > 0.0)`: 0.45 of a positive life, under it',
@@ -193,6 +195,7 @@ describe('Quest shader smoothstep edges', () => {
     expect(MOTE_FADE_M.far[0]).toBeLessThan(MOTE_FADE_M.far[1]);
     expect(MOUND_COLLAR.top).toBeGreaterThan(0);
     expect(GLINT.grow).toBeGreaterThan(0);
+    expect(HAZE_FADE_FROM).toBeLessThan(2);
     expect(QUEST_DENSE_PLAQUE.from).toBeLessThan(QUEST_DENSE_PLAQUE.to);
     expect(TUNING.giveLiftM.default).toBeGreaterThan(0);
     expect(TUNING.giveCrackLo.default).toBeLessThan(TUNING.giveCrackHi.default);
