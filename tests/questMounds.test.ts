@@ -185,6 +185,34 @@ describe('mound pops', () => {
     expect(m.drawn).toHaveLength(0);
   });
 
+  it('lies on the slope: its foot touches the street all round, on any side of a hill', () => {
+    const g = grid(0.8);
+    const m = new PlaqueMounds();
+    const hill = (x: number, z: number) => 1.6 * Math.exp(-((x - 30) ** 2 + (z - 20) ** 2) / 14);
+    m.update({ grid: g, eye: { x: 30, z: 20 }, metresPerUnit: 1, terrainY: hill, inCab: true });
+    const at = m.mesh.geometry.getAttribute('position');
+    const foot = Array.from({ length: at.count }, (_v, i) => new THREE.Vector3().fromBufferAttribute(at, i)).filter((p) => p.y < 1e-3 && Math.hypot(p.x, p.z) > 0.6);
+    expect(foot.length).toBeGreaterThan(8);
+    const mat = new THREE.Matrix4();
+    const p = new THREE.Vector3();
+    let steep = 0;
+    for (let i = 0; i < m.mesh.count; i++) {
+      m.mesh.getMatrixAt(i, mat);
+      let low = Infinity;
+      let high = -Infinity;
+      for (const q of foot) {
+        p.copy(q).applyMatrix4(mat);
+        low = Math.min(low, p.y);
+        high = Math.max(high, p.y);
+        expect(p.y - hill(p.x, p.z)).toBeLessThan(0.02);
+        expect(p.y - hill(p.x, p.z)).toBeGreaterThan(-0.05);
+      }
+      steep = Math.max(steep, high - low);
+    }
+    expect(steep).toBeGreaterThan(0.1); // some of them on a real slope
+    m.dispose();
+  });
+
   it('stands on the terrain and keeps its bounds true to the instances drawn', () => {
     const g = grid(0.8);
     const m = new PlaqueMounds();
@@ -551,7 +579,7 @@ describe('Sprint 16: stationary mound height cache and dirty-range uploads', () 
     terrainCalls = 0;
     m.mount({});
     m.update(frame);
-    expect(terrainCalls).toBe(MOUND_CAP);
+    expect(terrainCalls).toBe(MOUND_CAP * 5); // the height, and the slope from four sides
 
     // Changing terrain provider invalidates cache even at same coordinates.
     terrainCalls = 0;
@@ -560,26 +588,26 @@ describe('Sprint 16: stationary mound height cache and dirty-range uploads', () 
       return 1.25 + x * 0.01 + z * 0.01;
     };
     m.update({ ...frame, terrainY: terrainY2 });
-    expect(terrainCalls).toBe(MOUND_CAP);
+    expect(terrainCalls).toBe(MOUND_CAP * 5); // the height, and the slope from four sides
 
     // Explicit reset() invalidates cache.
     terrainCalls = 0;
     m.reset();
     m.update({ ...frame, terrainY: terrainY2 });
-    expect(terrainCalls).toBe(MOUND_CAP);
+    expect(terrainCalls).toBe(MOUND_CAP * 5); // the height, and the slope from four sides
 
     // Table entry (inCab: false -> inCab: true) invalidates cache.
     terrainCalls = 0;
     m.update({ ...frame, terrainY: terrainY2, inCab: false });
     expect(m.mesh.count).toBe(0);
     m.update({ ...frame, terrainY: terrainY2, inCab: true });
-    expect(terrainCalls).toBe(MOUND_CAP);
+    expect(terrainCalls).toBe(MOUND_CAP * 5); // the height, and the slope from four sides
 
     // Switching MoundGrid object (with same terrainY function) invalidates cache.
     terrainCalls = 0;
     const g2 = grid(0.8);
     m.update({ ...frame, grid: g2, terrainY: terrainY2 });
-    expect(terrainCalls).toBe(MOUND_CAP);
+    expect(terrainCalls).toBe(MOUND_CAP * 5); // the height, and the slope from four sides
     m.dispose();
   });
 });

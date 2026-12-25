@@ -543,7 +543,7 @@ export class QuestStage {
     city.entityModels = em;
     const spring = vrSpringNow();
     if (spring) {
-      city.springs = new QuestSprings(spring, city.cartridge, sunHex);
+      city.springs = new QuestSprings(spring, city.cartridge, sunHex, city.drawnGround);
       this.entities.arcadeEntitiesGroup.add(city.springs.group);
     }
     return em;
@@ -1131,6 +1131,7 @@ export class QuestStage {
     mf.eye = frame.eye;
     mf.look = frame.look;
     mf.metresPerUnit = frame.metresPerUnit;
+    mf.terrainY = city.drawnGround;
     mf.inCab = cab;
     mf.bite = frame.bite ?? 0;
     mf.seat = frame.seat ?? this.fallbackSeat;

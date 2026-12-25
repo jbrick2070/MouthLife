@@ -99,6 +99,7 @@ export const DOME_FRAG = /* glsl */ `
     // The far wall the next city is painted on: its width and height, and how high its foot hangs over the sea.
     uniform vec3 uAheadWall;
     // What a look from the ship finds on that wall, or under the waterline the same picture upside down in the sea.
+    // The station hangs far above the sea, so the sea shows the sky's lights and not the station.
     vec4 ahead(vec3 sight) {
       vec2 q = uEye.xy + sight.xy * ((WALL_Z - uEye.z) / min(-0.02, sight.z));
       float sea = step(q.y, 0.0);
@@ -107,7 +108,7 @@ export const DOME_FRAG = /* glsl */ `
       q = vec2(q.x / uAheadWall.x + 0.5, (q.y - uAheadWall.z) / uAheadWall.y);
       // Looked up first and its edges tested after: the other way round leaves faint dashes along its top.
       vec4 a = texture2D(uAhead, vec2(q.x, 1.0 - q.y), -0.5);
-      return vec4(a.rgb * mix(1.0, 0.62, sea), a.a * smoothstep(0.0, 0.03, q.x) * (1.0 - smoothstep(0.97, 1.0, q.x)) * step(0.0, q.y) * step(q.y, 1.0) * step(sight.z, -0.02));
+      return vec4(a.rgb * mix(1.0, 0.62, sea), a.a * smoothstep(0.0, 0.03, q.x) * (1.0 - smoothstep(0.97, 1.0, q.x)) * step(0.0, q.y) * step(q.y, 1.0) * step(sight.z, -0.02) * (1.0 - sea * step(0.5, uAheadWall.z)));
     }
   #endif
   // The sky the flight draws itself, for when no painted one is up.
@@ -373,6 +374,8 @@ export const SPARK_VERT = /* glsl */ `
   uniform float uT;
   uniform float uTime;
   uniform float uWave;
+  // How far (metres) the fireworks stand further to their own side, for the tooth between them.
+  uniform float uApart;
   varying vec2 vAt;
   varying vec3 vColor;
   // How white the middle is: a lamp has a white heart, a spark keeps its own colour.
@@ -404,6 +407,7 @@ export const SPARK_VERT = /* glsl */ `
         float drop = 0.75 + 1.6 * willow;
         float go = (1.0 - exp(-2.6 * age)) / 2.6;
         p += aGo * go;
+        p.x += sign(aFrom.x) * uApart;
         p.y -= drop * age * age;
         // The streak: from where the spark was a moment ago to where it is.
         float was = max(0.0, age - mix(0.34, 0.09, drawn));
