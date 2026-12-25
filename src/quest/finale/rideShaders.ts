@@ -419,16 +419,27 @@ export const GLOSS_FRAG = /* glsl */ `
     varying vec2 vUv;
   #endif
   void main() {
-    // A tooth of the rings takes its gum's colour at the neck and turns to pearl toward its crown.
-    vec3 tint = mix(vTint, vec3(0.66, 0.68, 0.74), uPearl * smoothstep(0.45, 0.86, vUp));
-    #ifdef TEXTURED
-      tint *= texture2D(uPicture, vUv).rgb;
-    #endif
     vec3 n = normalize(vNor);
     vec3 toEye = uEye - vPos;
     float away = length(toEye);
     vec3 v = toEye / away;
     vec3 r = reflect(-v, n);
+    // A tooth of the rings takes its gum's colour at the neck and turns to pearl toward its crown.
+    vec3 tint = mix(vTint, vec3(0.745, 0.745, 0.79), uPearl * smoothstep(0.48, 0.96, vUp));
+    #ifdef TEXTURED
+      vec3 painted = texture2D(uPicture, vUv).rgb;
+      if (uCrystal > 0.0) {
+        // The crystals' picture is a grey one of veins and clouds. It is seen twice: on the face, and again
+        // deeper in, shifted by where the eye stands, so that each eye looks into the crystal.
+        vec3 side = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 0.0));
+        vec2 in1 = vec2(-dot(v, side), dot(v, cross(n, side))) / max(0.3, dot(v, n));
+        float deep = texture2D(uPicture, vUv + in1 * vec2(0.07, 0.05) + vec2(0.31, -0.13)).g;
+        float veins = 0.62 * painted.g + 0.9 * deep * sqrt(deep);
+        tint *= 3.6 * veins / (1.0 + 1.1 * veins);
+      } else {
+        tint *= painted;
+      }
+    #endif
     float rim = pow(1.0 - max(0.0, dot(n, v)), 2.6);
     vec3 moon = normalize(vec3(-0.35, 0.7, 0.62));
     float key = max(0.0, dot(n, moon));
@@ -440,7 +451,7 @@ export const GLOSS_FRAG = /* glsl */ `
     if (uCrystal > 0.0) {
       // Crystal glows from inside, brightest at its tips. Its polish keeps its colour: a face is flat, so all of it shines at once.
       float inner = pow(max(0.0, dot(n, v)), 1.5);
-      col = tint * (0.16 + 0.42 * key) + sky * (0.18 + 0.8 * rim) + tint * inner * (0.22 + 0.35 * smoothstep(0.35, 1.0, vUp)) + mix(tint, vec3(1.0), 0.25) * win * 0.22;
+      col = tint * (0.12 + 0.40 * key) + sky * (0.12 + 0.8 * rim) + tint * inner * (0.22 + 0.42 * smoothstep(0.35, 1.0, vUp)) + mix(tint, vec3(1.0), 0.25) * win * 0.22;
       col += tint * 0.10 * sin(uTime * 0.8 + vPos.x * 0.7 + vPos.z * 0.5);
     }
     col += tint * uGlow;

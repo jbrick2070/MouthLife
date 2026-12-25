@@ -35,6 +35,7 @@ import { PlaceSession } from '../places/PlaceSession';
 import { FinaleSong } from './finaleSong';
 import { endingHudPose } from './endingPose';
 import { acquireRideKit, GRAND_RIDE, releaseRideKit } from './rideKit';
+import { disposeRidePictures, loadRidePictures } from './ridePictures';
 import { RideWorld } from './RideWorld';
 
 /** Far enough for the ride's sky and the water's horizon. */
@@ -304,22 +305,29 @@ export class FinaleSession {
       const cam = this.deps.renderer.xr.isPresenting ? this.deps.renderer.xr.getCamera() : this.previewCam;
       // The report after a rescue or a lost run stands before the same lit city, so its kit loads too.
       const hostId = this.worldIndex >= 0 ? FINALE_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
-      const build = (name: string) =>
-        acquireRideKit(name).then((kit) => {
-          if (gen !== this.gen) {
-            releaseRideKit(name);
-            return null;
-          }
-          try {
-            const ride = new RideWorld(name, kit);
-            ride.root.visible = false;
-            this.seat.add(ride.root);
-            return ride;
-          } catch (err) {
-            releaseRideKit(name);
-            throw err;
-          }
+      const build = async (name: string) => {
+        const loading = loadRidePictures();
+        const kit = await acquireRideKit(name).catch((err: unknown) => {
+          void loading.then(disposeRidePictures);
+          throw err;
         });
+        const pictures = await loading;
+        if (gen !== this.gen) {
+          disposeRidePictures(pictures);
+          releaseRideKit(name);
+          return null;
+        }
+        try {
+          const ride = new RideWorld(name, kit, pictures);
+          ride.root.visible = false;
+          this.seat.add(ride.root);
+          return ride;
+        } catch (err) {
+          disposeRidePictures(pictures);
+          releaseRideKit(name);
+          throw err;
+        }
+      };
       const ready = Promise.all([
         this.kind === 'ending'
           ? null

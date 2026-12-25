@@ -264,13 +264,17 @@ describe('C7: Code review bug reproductions', () => {
     await expect(loadRideKit('toronto')).rejects.toThrow(/500/);
     expect(rejectClosed).toBe(1);
 
-    // Missing model throws in RideWorld, and FinaleSession.begin catches and closes kit.picture.
+    // Missing model throws in RideWorld, and FinaleSession.begin catches and closes every picture it had
+    // decoded (the kit's and the flight's own), each once.
     stubCanvas2D();
-    let sessionPicClosed = 0;
-    const sessionBitmap = { width: 4, height: 4, close: () => { sessionPicClosed++; } } as unknown as ImageBitmap;
+    const sessionPicClosed: number[] = [];
+    const sessionBitmap = () => {
+      const i = sessionPicClosed.push(0) - 1;
+      return { width: 4, height: 4, close: () => { sessionPicClosed[i]++; } } as unknown as ImageBitmap;
+    };
     // Valid MLK1 header with empty JSON list `[]` -> loadRideKit succeeds, new RideWorld throws missing model.
     const emptyMlk = new Uint8Array([0x4d, 0x4c, 0x4b, 0x31, 2, 0, 0, 0, 0x5b, 0x5d]);
-    vi.stubGlobal('createImageBitmap', vi.fn(async () => sessionBitmap));
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => sessionBitmap()));
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => ({
@@ -322,7 +326,8 @@ describe('C7: Code review bug reproductions', () => {
     });
     // Wait for loadRideKit -> new RideWorld throw -> catch -> kit.picture.close().
     await new Promise((r) => setTimeout(r, 20));
-    expect(sessionPicClosed).toBe(1);
+    expect(sessionPicClosed.length).toBeGreaterThan(0);
+    expect(sessionPicClosed).toEqual(sessionPicClosed.map(() => 1));
     fs.exit();
     warnSpy.mockRestore();
     const fsSrc = readFileSync(join(ROOT, 'src/quest/finale/finaleSession.ts'), 'utf8');

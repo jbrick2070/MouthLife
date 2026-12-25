@@ -13,8 +13,8 @@ export const RING_TEETH = 12;
 const TOOTH_M = 1.75;
 /** The crowns lean toward the player, so that their rounded tops catch the light. */
 const TOOTH_LEAN = 0.24;
-/** The gum in metres from the ring's middle: its edge at a tooth, how far it rises between two, its outside, and half its depth. */
-const GUM = { edge: 3.18, rise: 0.34, outside: 4.34, deep: 0.58, dip: 0.1 } as const;
+/** The gum in metres from the ring's middle: its edge at a tooth, how far it rises between two, its thickest line, its outside, and half its depth. */
+const GUM = { edge: 3.2, rise: 0.36, middle: 3.72, outside: 4.24, deep: 0.56, dip: 0.12 } as const;
 /** Rings stay this far behind the ship, for a player who looks back. */
 const BEHIND_M = 12;
 
@@ -31,21 +31,24 @@ export function ringsLeft(z: number): number {
   return RING_FLIGHT.count - Math.min(RING_FLIGHT.count, Math.max(0, passed));
 }
 
-/** The gum of one ring, its teeth at every twelfth of the way round: its edge rises between two teeth, as a real one does. */
+/**
+ * The gum of one ring, its teeth at every twelfth of the way round: its edge rises between two teeth, as a real one
+ * does. It lies flat, its front up and at height 1, where the crystals' light (which it shares) glows brightest.
+ */
 export function gumGeometry(): THREE.BufferGeometry {
   const round = RING_TEETH * 6;
-  const sides = 8;
+  const sides = 12;
   const positions: number[] = [];
   const index: number[] = [];
   for (let i = 0; i < round; i++) {
     const a = (i / round) * Math.PI * 2;
     const between = Math.sin((a * RING_TEETH) / 2) ** 2;
-    const inside = GUM.edge - GUM.rise * between;
-    const deep = GUM.deep - GUM.dip * between;
     for (let j = 0; j < sides; j++) {
       const b = (j / sides) * Math.PI * 2;
-      const r = (inside + GUM.outside) / 2 + ((GUM.outside - inside) / 2) * Math.cos(b);
-      positions.push(Math.cos(a) * r, Math.sin(a) * r, deep * Math.sin(b));
+      const out = Math.cos(b);
+      // Only its inner side follows the teeth: outside it is one round ring.
+      const r = GUM.middle + (out > 0 ? GUM.outside - GUM.middle : GUM.middle - GUM.edge + GUM.rise * between) * out;
+      positions.push(Math.cos(a) * r, (1 - (GUM.dip / GUM.deep) * between * Math.max(0, -out)) * Math.sin(b), -Math.sin(a) * r);
       const [i1, j1] = [(i + 1) % round, (j + 1) % sides];
       index.push(i * sides + j, i1 * sides + j, i * sides + j1, i1 * sides + j, i1 * sides + j1, i * sides + j1);
     }
@@ -55,6 +58,16 @@ export function gumGeometry(): THREE.BufferGeometry {
   g.setIndex(index);
   g.computeVertexNormals();
   return g;
+}
+
+/** Yellow-green, in hues from 0 to 1: a gum of that colour looks unwell. */
+const SICKLY = { from: 0.17, to: 0.38 } as const;
+/** The hue at `u` (0 to 1) of the way from one to another, the way round the colour circle that keeps clear of yellow-green. */
+export function hueBetween(from: number, to: number, u: number): number {
+  const near = ((((to - from) % 1) + 1.5) % 1) - 0.5;
+  const ways = [near, near - Math.sign(near || 1)];
+  const sick = ways.map((way) => Array.from({ length: 21 }, (_, i) => (from + (way * i) / 20 + 2) % 1).filter((h) => h > SICKLY.from && h < SICKLY.to).length);
+  return (from + (sick[1] < sick[0] ? ways[1] : ways[0]) * u + 2) % 1;
 }
 
 const _turn = new THREE.Euler(0, 0, 0, 'ZYX');
@@ -73,7 +86,7 @@ export function ringTooth(out: THREE.Matrix4, i: number, x: number, y: number, z
 
 /** Places the gum of a ring. */
 export function ringGum(out: THREE.Matrix4, x: number, y: number, z: number, spin: number, grown: number): THREE.Matrix4 {
-  _turn.set(0, 0, spin);
+  _turn.set(Math.PI / 2, 0, spin);
   // It closes in from outside as it grows.
-  return out.compose(_p.set(x, y, z), _q.setFromEuler(_turn), _s.set((1.4 - 0.4 * grown) * grown, (1.4 - 0.4 * grown) * grown, grown));
+  return out.compose(_p.set(x, y, z), _q.setFromEuler(_turn), _s.set((1.4 - 0.4 * grown) * grown, GUM.deep * grown, (1.4 - 0.4 * grown) * grown));
 }

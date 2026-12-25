@@ -9,10 +9,11 @@ import * as THREE from 'three';
 import { FINALE_TIMES, finaleHash, smooth01 } from '../../config/cityFinale';
 import type { PropMesh } from '../stage/propAssets';
 import type { RideKit } from './rideKit';
+import { disposeRidePictures, NO_PICTURES, type RidePictures } from './ridePictures';
 import { fireworkColours, fireworkSparks } from './rideFireworks';
 import { looseEmblem, looseOf, STORM, type Loose, type LooseEmblem } from './rideStorm';
 import { leadingTooth, type LeadPose } from './rideLead';
-import { gumGeometry, gumGrowth, RING_TEETH, ringGum, ringOpening, ringsLeft, ringTooth, toothGrowth } from './ridePortal';
+import { gumGeometry, gumGrowth, hueBetween, RING_TEETH, ringGum, ringOpening, ringsLeft, ringTooth, toothGrowth } from './ridePortal';
 import { canalHalf, CITY_END_Z, CITY_START_Z, PEAK, QUAY_Y, RIDE_PLACES, rideIslets, ridePiers, type RidePlace } from './rideLayout';
 import { RING_FLIGHT, RidePath, CITY_RIDE, type RidePose } from './ridePath';
 import { CITY_RIDE_WITH_TOUR, hasVrTour, VR_TOUR_SHORE_X, VR_TOUR_START, VR_TOUR_START_Z, vrTourPiers, vrTourPlaces } from './vrTour';
@@ -54,14 +55,16 @@ interface RideLook {
   auroraB: number;
   rim: number;
   bursts: readonly number[];
+  /** The crystals' hues, from a mountain's foot to its summit (0 to 1 round the colour circle, and on past 1). */
+  crystal: readonly [foot: number, summit: number];
 }
 const LOOKS: Readonly<Record<string, RideLook>> = {
-  toronto: { sign: 'maple_leaf', low: 0x5b3a86, mid: 0x1d2766, high: 0x060a24, auroraA: 0x2ff3c4, auroraB: 0x9a5bff, rim: 0x7fd0ff, bursts: [0xff4d4d, 0xffc94d, 0x5ee7ff, 0xff7ad9, 0xffffff, 0x8dff8a] },
-  new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a] },
-  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c] },
-  accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff] },
-  orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9] },
-  grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff] },
+  toronto: { sign: 'maple_leaf', low: 0x5b3a86, mid: 0x1d2766, high: 0x060a24, auroraA: 0x2ff3c4, auroraB: 0x9a5bff, rim: 0x7fd0ff, bursts: [0xff4d4d, 0xffc94d, 0x5ee7ff, 0xff7ad9, 0xffffff, 0x8dff8a], crystal: [0.65, 0.5] },
+  new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a], crystal: [0.75, 1.12] },
+  tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c], crystal: [0.78, 0.94] },
+  accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff], crystal: [0.98, 1.12] },
+  orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9], crystal: [0.74, 0.45] },
+  grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff], crystal: [0.55, 1.13] },
 };
 /** The order the campaign flies them in: each ride arrives under the next city's sky. */
 const CITY_ORDER = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'];
@@ -194,17 +197,29 @@ function quayGeometry(hasTour: boolean, piers: readonly { x: number; z: number; 
 }
 
 /** A six-sided crystal, one metre tall and wide, with a pointed tip and flat faces. */
+/** A six-sided crystal, a metre high and wide. Its sides take the four painted faces in turn (rideKit.ts loadCrystalFaces). */
 function crystalGeometry(): THREE.BufferGeometry {
   const pos: number[] = [];
+  const uv: number[] = [];
   const at = (k: number, y: number, r: number) => [Math.cos((k * Math.PI) / 3) * r, y, Math.sin((k * Math.PI) / 3) * r];
   for (let k = 0; k < 6; k++) {
     const [a, b, c, d] = [at(k, 0, 0.5), at(k + 1, 0, 0.5), at(k + 1, 0.8, 0.46), at(k, 0.8, 0.46)];
     pos.push(...a, ...c, ...b, ...a, ...d, ...c, ...d, 0.04, 1, 0.02, ...c);
+    const u = (k % 4) / 4;
+    uv.push(u, 0, u + 0.25, 0.8, u + 0.25, 0, u, 0, u, 0.8, u + 0.25, 0.8, u, 0.8, u + 0.125, 1, u + 0.25, 0.8);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   g.computeVertexNormals();
   return g;
+}
+/** What crystals without their picture wear: one even grey of about its brightness. */
+function plainFaces(): THREE.Texture {
+  const grey = new THREE.DataTexture(new Uint8Array([128, 130, 134, 255]), 1, 1);
+  grey.colorSpace = THREE.SRGBColorSpace;
+  grey.needsUpdate = true;
+  return grey;
 }
 
 export class RideWorld {
@@ -246,6 +261,7 @@ export class RideWorld {
   private readonly picture: THREE.Texture;
   private readonly pictureBitmap: ImageBitmap;
   private readonly ownsPicture: boolean;
+  private readonly pictures: RidePictures;
   private readonly rise = { value: 0 };
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
@@ -259,7 +275,8 @@ export class RideWorld {
   private lastRingsOpen = -1;
   private lastRingsClock = -1;
 
-  constructor(city: string, kit: RideKit & { texture?: THREE.Texture }) {
+  /** Owns `pictures` from here on. */
+  constructor(city: string, kit: RideKit & { texture?: THREE.Texture }, pictures: RidePictures = NO_PICTURES) {
     const look = LOOKS[city];
     const basePlaces = RIDE_PLACES[city];
     if (!look || !basePlaces) throw new Error(`ride: ${city} has no ride yet`);
@@ -365,6 +382,7 @@ export class RideWorld {
       m.uniforms.uPicture = pictureUniform.uPicture;
       return m;
     };
+    this.pictures = { ...pictures, faces: pictures.faces ?? plainFaces() };
     this.loose = looseOf(look.sign);
     this.signPass = this.path.timeAtZ(SIGN.z);
     this.sign = add(new THREE.InstancedMesh(propGeometry(part(look.sign).near, null), textured('sign', 0.2, 0.3), SIGN.count + this.loose.count), 'sign', 0);
@@ -379,12 +397,17 @@ export class RideWorld {
     this.toothGlow = (this.tooth.material as THREE.ShaderMaterial).uniforms.uGlow as { value: number };
 
     const grown = (name: string, riseBy: THREE.IUniform, list: ReturnType<RideWorld['crystals']>) => {
-      const mesh = new THREE.InstancedMesh(crystalGeometry(), gloss(name, 1, 0, riseBy), list.length);
+      const m = gloss(name, 1, 0, riseBy, 0, { defines: { TEXTURED: '' } });
+      m.uniforms.uPicture = { value: this.pictures.faces };
+      const mesh = new THREE.InstancedMesh(crystalGeometry(), m, list.length);
       const tint = new THREE.Color();
+      const [foot, summit] = look.crystal;
       list.forEach((c, i) => {
         this.e.set(c.leanX, c.turn, c.leanZ);
         mesh.setMatrixAt(i, this.m.compose(this.p.set(c.x, c.y, c.z), this.q.setFromEuler(this.e), this.s.set(c.wide, c.tall, c.wide)));
-        mesh.setColorAt(i, tint.setHSL(0.52 + 0.24 * c.shade, 0.75, 0.42 + 0.2 * c.high));
+        // Up the slope the colour runs from one to the other, each crystal a little off its neighbours.
+        const up = Math.min(1, Math.max(0, c.high + (c.shade - 0.5) * 0.34));
+        mesh.setColorAt(i, tint.setHSL((foot + (summit - foot) * smooth01(up)) % 1, 0.8, 0.36 + 0.16 * c.high));
       });
       return add(mesh, name, 0);
     };
@@ -393,18 +416,20 @@ export class RideWorld {
     this.islets = islets.length ? grown('islets', still, islets.flatMap((i) => this.crystals(i, 2.4))) : null;
 
     const tooth = part('tooth_hero');
-    this.rings = add(new THREE.InstancedMesh(propGeometry(tooth.mid ?? tooth.far, null), textured('rings', 0.1, 0.14), RING_COUNT * RING_TEETH), 'rings', 0);
+    this.rings = add(new THREE.InstancedMesh(propGeometry(tooth.mid ?? tooth.far, null), textured('rings', 0.14, 0.16), RING_COUNT * RING_TEETH), 'rings', 0);
     (this.rings.material as THREE.ShaderMaterial).uniforms.uPearl.value = 1;
-    this.gums = add(new THREE.InstancedMesh(gumGeometry(), gloss('gums', 0, 0.3, still, 0.16), RING_COUNT), 'gums', 0);
-    const hsl = { h: 0, s: 0, l: 0 };
+    this.gums = add(new THREE.InstancedMesh(gumGeometry(), gloss('gums', 1, 0.06, still), RING_COUNT), 'gums', 0);
     const tint = new THREE.Color();
+    const hue = (hex: number) => tint.set(hex).getHSL(_hsl).h;
     for (let k = 0; k < RING_COUNT; k++) {
-      // The two colours of the northern lights take turns, from this city's to the next one's.
-      const sky = this.looks[k % 2 ? 4 : 3];
-      const { h } = tint.copy(sky.from).lerp(sky.to, k / (RING_COUNT - 1)).getHSL(hsl);
+      // The two colours of the northern lights take turns, from this city's to the next one's. The Grand
+      // Ending's rings go through all five cities.
+      const key = k % 2 ? 'auroraB' : 'auroraA';
+      const visited = LOOKS[CITY_ORDER[Math.floor((k * CITY_ORDER.length) / RING_COUNT)]];
+      const h = city === 'grand' ? hue(visited[key]) : hueBetween(hue(look[key]), hue(next[key]), k / (RING_COUNT - 1));
       const slot = RING_COUNT - 1 - k;
-      this.gums.setColorAt(slot, tint.setHSL(h, 0.8, 0.34));
-      tint.setHSL(h, 0.7, 0.5);
+      this.gums.setColorAt(slot, tint.setHSL(h, 0.88, 0.36));
+      tint.setHSL(h, 0.75, 0.5);
       for (let i = 0; i < RING_TEETH; i++) this.rings.setColorAt(slot * RING_TEETH + i, tint);
     }
     this.step(this.path.start, 0);
@@ -792,6 +817,7 @@ export class RideWorld {
       (mesh.material as THREE.Material).dispose();
       if ((o as THREE.InstancedMesh).isInstancedMesh || (o as THREE.BatchedMesh).isBatchedMesh) (o as THREE.InstancedMesh).dispose();
     });
+    disposeRidePictures(this.pictures);
     if (this.ownsPicture) {
       this.picture.dispose();
       this.pictureBitmap.close?.();
@@ -801,3 +827,4 @@ export class RideWorld {
 }
 
 const _tint = new THREE.Color();
+const _hsl = { h: 0, s: 0, l: 0 };

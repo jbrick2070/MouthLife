@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
 import { RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
-import { RING_TEETH } from '../src/quest/finale/ridePortal';
+import { hueBetween, RING_TEETH } from '../src/quest/finale/ridePortal';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 
 // The portal at the end of the ending's flight: rings of teeth, each set in its gum, in the colours of two cities.
@@ -102,5 +102,28 @@ describe('the portal of teeth', () => {
       before = drawn;
     }
     expect(before).toBe(0);
+  });
+
+  it.each(['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora', 'grand'])('%s: neighbouring rings differ in colour, and no gum is yellow-green', (city) => {
+    const own = new RideWorld(city, kitOf(city)) as unknown as Inside;
+    const c = new THREE.Color();
+    const hues = Array.from({ length: RING_FLIGHT.count }, (_, k) => {
+      own.gums.getColorAt(RING_FLIGHT.count - 1 - k, c);
+      return c.getHSL({ h: 0, s: 0, l: 0 }).h;
+    });
+    for (const h of hues) expect(h < 0.17 || h > 0.38, `hue ${h}`).toBe(true);
+    // The first pair and the last wear the two cities' own colours, which always differ.
+    for (const k of [0, RING_FLIGHT.count - 2]) expect(Math.abs(hues[k] - hues[k + 1])).toBeGreaterThan(0.04);
+    // The Grand Ending's rings visit all five cities.
+    if (city === 'grand') expect(new Set(hues.map((h) => h.toFixed(2))).size).toBeGreaterThanOrEqual(7);
+  });
+
+  it('turns from one hue to another without a detour where the short way is fine', () => {
+    expect(hueBetween(0.5, 0.7, 0)).toBeCloseTo(0.5);
+    expect(hueBetween(0.5, 0.7, 0.5)).toBeCloseTo(0.6);
+    expect(hueBetween(0.95, 0.05, 0.5) % 1).toBeCloseTo(0, 5);
+    // From mint to amber: by way of blue, violet and red.
+    expect(hueBetween(0.46, 0.11, 0.5)).toBeCloseTo(0.785);
+    expect(hueBetween(0.46, 0.11, 1)).toBeCloseTo(0.11);
   });
 });
