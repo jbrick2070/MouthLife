@@ -138,6 +138,8 @@ describe.skipIf(process.platform === 'win32')('a code review passes only over ch
     'CHECKS RAN: tsc failed; vitest 3 files, 40 passed, 0 failed',
     'CHECKS RAN: tsc ok; vitest 3 files, 39 passed, 1 failed',
     'CHECKS RAN: tsc ok; vitest 3 files, 30 passed, 10 failed',
+    'CHECKS RAN: tsc ok; vitest 3 files, 40 passed, 0 failed tests, 1 failed suite',
+    `${'CHECKS RAN: tsc ok; vitest 3 files, 40 passed, 0 failed'}\nNot checked: the browser rounds.`,
   ])('never passes "%s"', async (checks) => {
     expect(await review(checks, 'VERDICT: PASS')).toBe(2);
   });

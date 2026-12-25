@@ -1190,6 +1190,7 @@ function syncAudioControls(): void {
 soundEngine.onPrefsChanged = () => syncAudioControls();
 syncAudioControls();
 window.addEventListener('online', () => {
+  soundEngine.onConnectionChanged();
   syncAudioControls();
   panelClock = PANEL_REFRESH_SEC;
 });

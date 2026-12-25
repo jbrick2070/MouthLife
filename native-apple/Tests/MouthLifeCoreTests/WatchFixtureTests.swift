@@ -805,6 +805,24 @@ enum WatchFixture {
         v.ticks(1)
         out.append(v.json)
 
+        var w = flossPaused("Skip pressed 30:01 after the pause, on controls opened before it ran out, sends the brush as it was")
+        w.wait(29 * 60)
+        w.send(.cameForward)
+        w.send(.openControls)
+        w.wait(61)
+        w.send(.tapSkip)
+        w.send(.tapSkip)
+        out.append(w.json)
+
+        var x = SessionScript("End pressed 30:01 after brushing was paused keeps nothing")
+        x.send(.start(sessionId: id))
+        x.ticks(60)
+        x.send(.togglePause)
+        x.wait(30 * 60 + 1)
+        x.send(.tapEnd)
+        x.send(.tapEnd)
+        out.append(x.json)
+
         return out
     }
 

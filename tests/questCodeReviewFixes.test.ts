@@ -184,6 +184,11 @@ describe('C7: Code review bug reproductions', () => {
       expect(latest).toBeGreaterThan(lastEnd - 0.1);
       expect(lit).toBeGreaterThan(100);
     }
+    // A lost city has no fireworks, so nothing lights the walls.
+    for (let clock = 55; clock < 72; clock += 0.05) {
+      ride.celebrate(clock, { won: false, roomShowing: false, still: false });
+      expect(flash.r + flash.g + flash.b).toBe(0);
+    }
     // Reduce Motion: no fireworks, no flashes.
     ride.step(34, 0, 34, 34, true);
     ride.hug(1, 57, face, true);

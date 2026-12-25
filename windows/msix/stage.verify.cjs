@@ -315,6 +315,13 @@ test('the Store package is staged only from committed source', (context) => {
   assert.equal(source().workingTreeDirty, false);
   fs.writeFileSync(path.join(copy, 'src', 'experiment.ts'), '// not committed');
   refused([], /uncommitted/);
+  fs.rmSync(path.join(copy, 'src', 'experiment.ts'));
+
+  // A host file edited while the web build runs is not in the commit either.
+  fs.appendFileSync(builder, `require('node:fs').appendFileSync(${JSON.stringify(path.join(copy, 'windows', 'main.cjs'))}, '// late');`);
+  fs.rmSync(out, { recursive: true, force: true });
+  assert.throws(() => stage(), /uncommitted/);
+  assert.equal(fs.existsSync(path.join(out, 'stage')), false);
 });
 
 test('staging refuses unsafe output directories', (context) => {

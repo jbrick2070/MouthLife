@@ -49,6 +49,23 @@ describe('warm-up assets (E1)', () => {
     expect(c.log.asked).toEqual({ mouth: 2, props: 1 });
     expect(assets.anyFallback).toBe(false);
   });
+
+  it('a load the last warm-up gave up on cannot fail the next one', async () => {
+    const assets = new PrewarmAssets<'mouth' | 'props'>();
+    let failLate = (_: Error): void => {};
+    const late = new Promise<boolean>((_, reject) => { failLate = reject; });
+    const mouth = [Promise.reject<boolean>(new Error('offline')), Promise.resolve(true)];
+    const props = [late, Promise.resolve(true)];
+    const c = chain(assets, { mouth: () => mouth.shift()!, props: () => props.shift()! });
+    c.run(true);
+    await settle(); // the mouth fell back, the props are still on their way
+    c.run(true);
+    failLate(new Error('offline'));
+    await settle();
+    expect(c.have).toEqual({ mouth: true, props: true });
+    expect(c.log.errors).toBe(1);
+    expect(assets.anyFallback).toBe(false);
+  });
 });
 
 describe('warm-up time limit (E1)', () => {

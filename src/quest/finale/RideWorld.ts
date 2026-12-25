@@ -644,7 +644,11 @@ export class RideWorld {
     this.step(SHOW_T, clock, this.hasTour ? 2.4 : 1.5, 6 + (clock % SHOW_LOOP_SEC), o.still);
     this.nearM = NEAR_M;
     this.toothGlow.value = PEARL_GLOW;
-    if (!o.won) this.sparks.visible = false;
+    if (!o.won) {
+      // no fireworks, and so none of their light on the walls and the sea
+      this.sparks.visible = false;
+      (this.shared.uFlash.value as THREE.Color).setRGB(0, 0, 0);
+    }
     if (o.roomShowing) for (const c of this.root.children) c.visible = false;
     this.tooth.visible = true;
     const twirl = Math.max(0, 1 - (clock - this.pokedAt) / 0.9);

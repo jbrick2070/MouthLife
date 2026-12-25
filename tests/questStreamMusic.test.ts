@@ -272,6 +272,8 @@ describe('E1: readStreamMusic, musicSource, and SoundEngine recordings option', 
 
     // Network returns: next city gets both its streaming track and its finale track from ../music/!
     online = true;
+    engine.onConnectionChanged();
+    expect(engine.getDebugInfo().recordedTrack).toBe('toronto.m4a');
     engine.setWorldContext('world_2');
     expect(engine.getDebugInfo().recordedTrack).toBe('new_orleans.m4a');
     const deckUrls = audios.flatMap((a) => a.srcHistory).filter((u) => u.includes('new_orleans.m4a'));

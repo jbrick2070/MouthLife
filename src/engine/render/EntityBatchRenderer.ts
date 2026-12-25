@@ -895,8 +895,8 @@ export class EntityBatchRenderer {
   /**
    * The flat game's own look for the particle batch (the VR edition keeps the constructor's, and swaps in its
    * own in the cab). The light covers what is behind it by its own strength, so over white enamel it keeps its
-   * colour and never adds up to white. The canvas is see-through over a CSS backdrop, so its alpha stays
-   * untouched, as GlowPass leaves it.
+   * colour and never adds up to white. The canvas is see-through over a CSS backdrop, so its alpha rises by the
+   * same strength: the light covers the backdrop just as it covers the stage.
    */
   useSoftSparks(): void {
     this.particleInst.geometry.dispose();
@@ -911,8 +911,8 @@ export class EntityBatchRenderer {
       blendEquation: THREE.AddEquation,
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
-      blendSrcAlpha: THREE.ZeroFactor,
-      blendDstAlpha: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     });
   }
 

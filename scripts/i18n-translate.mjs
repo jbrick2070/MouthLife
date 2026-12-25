@@ -247,11 +247,14 @@ the batch needs a change, reply {}.
 Items:
 ${JSON.stringify(numbered, null, 1)}`;
   const obj = parseJsonObject(askAgy(prompt));
-  if (!obj) throw new Error('agy did not answer with JSON');
+  // An item left out means "no change", so an error object must not pass for an answer.
+  if (!obj || !Object.keys(obj).every((k) => Object.hasOwn(numbered, k))) throw new Error('agy did not answer with numbered JSON');
   const out = {};
   items.forEach((en, i) => {
     const tr = obj[String(i + 1)];
-    out[en] = typeof tr === 'string' && tr.trim() && slots(tr) === slots(en) ? tr : base[en];
+    if (tr === undefined) out[en] = base[en];
+    // A broken answer is asked for again; until then the string keeps what it had.
+    else if (typeof tr === 'string' && tr.trim() && slots(tr) === slots(en)) out[en] = tr;
   });
   return out;
 }

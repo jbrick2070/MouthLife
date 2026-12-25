@@ -238,7 +238,7 @@ public struct WatchSession: Equatable, Sendable {
 
     /// A ritual paused in memory expires as a saved one does, counted from the pause: a finished
     /// brush goes to the phone dated at the pause, an unfinished one is dropped. Nil while it can
-    /// still be resumed. `showDone` keeps the finished brush on screen (the Resume tap).
+    /// still be resumed. `showDone` keeps the finished brush on screen (a tap on Resume, Next, Floss, Skip or End).
     private mutating func expirePause(now: Date, showDone: Bool) -> [WatchSessionEffect]? {
         guard var r = engine, r.stage != .done, r.paused, let since = r.pausedAt,
               now >= since.addingTimeInterval(Self.resumeWindow) else { return nil }
@@ -331,7 +331,7 @@ public struct WatchSession: Equatable, Sendable {
     }
 
     private mutating func tapEnd(now: Date) -> [WatchSessionEffect] {
-        if let expired = expireActiveWait(now: now) { return expired }
+        if let expired = expireActiveWait(now: now) ?? expirePause(now: now, showDone: true) { return expired }
         // In the first 20 s of brushing there is nothing to keep (`endKeepsNothing`): the second tap
         // drops the brush, as Home does on the phone. Later, End keeps a "good try".
         if armed == .end, engine?.endKeepsNothing == true {
@@ -343,7 +343,7 @@ public struct WatchSession: Equatable, Sendable {
 
     /// Next, Floss, Skip and End ask for a second tap within a few seconds.
     private mutating func confirm(_ what: WatchArm, now: Date, _ action: (inout WatchRitual, Date) -> WatchCue?) -> [WatchSessionEffect] {
-        if let expired = expireActiveWait(now: now) { return expired }
+        if let expired = expireActiveWait(now: now) ?? expirePause(now: now, showDone: true) { return expired }
         guard armed == what else {
             armed = what
             return [.armTimer, .haptic(.click)]

@@ -96,6 +96,7 @@ import { stardustDebug } from '../engine/render/FinaleStardustGpu';
 import { createStardustKillSwitch, stardustKillSwitchFrame, stardustTier, STARDUST_KILL_SWITCH, type StardustSegment } from '../config/stardustSim';
 import { isNativeAndroid } from '../engine/nativePlatform';
 import * as diary from '../engine/diagnostics/testDiary';
+import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 import { fivePointStarPath } from './homeIcon';
 import { isEditableEventTarget } from './hudHelpers';
 
@@ -606,6 +607,7 @@ export class CityFinaleOverlay implements OverlayView {
   }
 
   private readonly onKey = (e: KeyboardEvent): void => {
+    if (isGraphicsFailureCardOpen()) return;
     if (e.isTrusted) this.releaseControllerSkipFocus();
     if (e.key === 'Escape' || e.key === ' ') {
       if (this.elapsed() < this.skipAfter()) return;

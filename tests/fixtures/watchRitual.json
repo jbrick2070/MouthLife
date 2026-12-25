@@ -20177,6 +20177,811 @@
           "now" : 1800001932
         }
       ]
+    },
+    {
+      "name" : "Skip pressed 30:01 after the pause, on controls opened before it ran out, sends the brush as it was",
+      "steps" : [
+        {
+          "event" : {
+            "settings" : {
+              "kind" : "settings",
+              "rev" : 1,
+              "rinse" : false,
+              "rinseSec" : 60
+            },
+            "type" : "settings"
+          },
+          "expect" : {
+            "effects" : [
+              "saveSettings"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : null,
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000000
+        },
+        {
+          "event" : {
+            "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+            "type" : "start"
+          },
+          "expect" : {
+            "effects" : [
+              "clearCheckpoint",
+              "show",
+              "haptic:start",
+              "speak:brush",
+              "run"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 0,
+                "brushingEndedAt" : null,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : false,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "brushing",
+                "stageElapsed" : 0,
+                "stageEndedAt" : null,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000000
+        },
+        {
+          "event" : {
+            "seconds" : 120,
+            "step" : 0.5,
+            "type" : "ticks"
+          },
+          "expect" : {
+            "cues" : [
+              "surface",
+              "surface",
+              "countdown:3",
+              "countdown:2",
+              "countdown:1",
+              "quadrant",
+              "surface",
+              "surface",
+              "countdown:3",
+              "countdown:2",
+              "countdown:1",
+              "quadrant",
+              "surface",
+              "surface",
+              "countdown:3",
+              "countdown:2",
+              "countdown:1",
+              "quadrant",
+              "surface",
+              "surface",
+              "countdown:3",
+              "countdown:2",
+              "countdown:1",
+              "awaitStart:floss"
+            ],
+            "effects" : [
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:directionUp",
+              "speak:quadrant:1",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:directionUp",
+              "speak:quadrant:2",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:directionUp",
+              "speak:quadrant:3",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:notification",
+              "stopClock",
+              "stopVoice",
+              "endRuntimeSoon",
+              "checkpoint:force"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "floss",
+                "stageElapsed" : 0,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : 1800000120
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000120
+        },
+        {
+          "event" : {
+            "type" : "tapStart"
+          },
+          "expect" : {
+            "effects" : [
+              "show",
+              "haptic:start",
+              "speak:floss",
+              "checkpoint:force",
+              "run"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "floss",
+                "stageElapsed" : 0,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000120
+        },
+        {
+          "event" : {
+            "seconds" : 10,
+            "step" : 0.5,
+            "type" : "ticks"
+          },
+          "expect" : {
+            "cues" : [
+
+            ],
+            "effects" : [
+
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "floss",
+                "stageElapsed" : 10,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000130
+        },
+        {
+          "event" : {
+            "type" : "togglePause"
+          },
+          "expect" : {
+            "effects" : [
+              "show",
+              "haptic:stop",
+              "stopClock",
+              "stopVoice",
+              "endRuntime",
+              "checkpoint:force"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : true,
+                "pausedAt" : 1800000130,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "floss",
+                "stageElapsed" : 10,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000130
+        },
+        {
+          "event" : {
+            "seconds" : 1740,
+            "type" : "wait"
+          },
+          "now" : 1800001870
+        },
+        {
+          "event" : {
+            "type" : "cameForward"
+          },
+          "expect" : {
+            "effects" : [
+              "flushOutbox"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : true,
+                "pausedAt" : 1800000130,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "floss",
+                "stageElapsed" : 10,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001870
+        },
+        {
+          "event" : {
+            "type" : "openControls"
+          },
+          "expect" : {
+            "effects" : [
+
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : true,
+                "pausedAt" : 1800000130,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "floss",
+                "stageElapsed" : 10,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : true
+            }
+          },
+          "now" : 1800001870
+        },
+        {
+          "event" : {
+            "seconds" : 61,
+            "type" : "wait"
+          },
+          "now" : 1800001931
+        },
+        {
+          "event" : {
+            "type" : "tapSkip"
+          },
+          "expect" : {
+            "effects" : [
+              "saveOutbox",
+              "clearCheckpoint",
+              "flushOutbox",
+              "endRuntimeSoon",
+              "show"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : 1800000130,
+                "floss" : "skipped",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : 1800000130,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "done",
+                "stageElapsed" : 0,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+                {
+                  "at" : 1800000130,
+                  "brushAt" : 1800000120,
+                  "brushed" : 120,
+                  "floss" : "skipped",
+                  "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                  "kind" : "brush",
+                  "rinse" : "notOffered",
+                  "rinseOffered" : false,
+                  "v" : 1
+                }
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001931
+        },
+        {
+          "event" : {
+            "type" : "tapSkip"
+          },
+          "expect" : {
+            "effects" : [
+              "armTimer",
+              "haptic:click"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : "skip",
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 120,
+                "brushingEndedAt" : 1800000120,
+                "completedAt" : 1800000130,
+                "floss" : "skipped",
+                "fullBrush" : true,
+                "includeRinse" : false,
+                "paused" : false,
+                "pausedAt" : 1800000130,
+                "rinse" : "notOffered",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "done",
+                "stageElapsed" : 0,
+                "stageEndedAt" : 1800000120,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+                {
+                  "at" : 1800000130,
+                  "brushAt" : 1800000120,
+                  "brushed" : 120,
+                  "floss" : "skipped",
+                  "id" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                  "kind" : "brush",
+                  "rinse" : "notOffered",
+                  "rinseOffered" : false,
+                  "v" : 1
+                }
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 1,
+                "rinse" : false,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001931
+        }
+      ]
+    },
+    {
+      "name" : "End pressed 30:01 after brushing was paused keeps nothing",
+      "steps" : [
+        {
+          "event" : {
+            "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+            "type" : "start"
+          },
+          "expect" : {
+            "effects" : [
+              "clearCheckpoint",
+              "show",
+              "haptic:start",
+              "speak:brush",
+              "run"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 0,
+                "brushingEndedAt" : null,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : false,
+                "includeRinse" : true,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "pending",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "brushing",
+                "stageElapsed" : 0,
+                "stageEndedAt" : null,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000000
+        },
+        {
+          "event" : {
+            "seconds" : 60,
+            "step" : 0.5,
+            "type" : "ticks"
+          },
+          "expect" : {
+            "cues" : [
+              "surface",
+              "surface",
+              "countdown:3",
+              "countdown:2",
+              "countdown:1",
+              "quadrant",
+              "surface",
+              "surface",
+              "countdown:3",
+              "countdown:2",
+              "countdown:1",
+              "quadrant"
+            ],
+            "effects" : [
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:directionUp",
+              "speak:quadrant:1",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:click",
+              "haptic:directionUp",
+              "speak:quadrant:2"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 60,
+                "brushingEndedAt" : null,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : false,
+                "includeRinse" : true,
+                "paused" : false,
+                "pausedAt" : null,
+                "rinse" : "pending",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "brushing",
+                "stageElapsed" : 60,
+                "stageEndedAt" : null,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000060
+        },
+        {
+          "event" : {
+            "type" : "togglePause"
+          },
+          "expect" : {
+            "effects" : [
+              "show",
+              "haptic:stop",
+              "stopClock",
+              "stopVoice",
+              "endRuntime",
+              "checkpoint:force"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : {
+                "brushedSec" : 60,
+                "brushingEndedAt" : null,
+                "completedAt" : null,
+                "floss" : "pending",
+                "fullBrush" : false,
+                "includeRinse" : true,
+                "paused" : true,
+                "pausedAt" : 1800000060,
+                "rinse" : "pending",
+                "rinseSec" : 60,
+                "sessionId" : "6F1C2A4E-0B7D-4C3A-9E51-2D8F7A6B5C40",
+                "stage" : "brushing",
+                "stageElapsed" : 60,
+                "stageEndedAt" : null,
+                "startedAt" : 1800000000,
+                "waitingSince" : null
+              },
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800000060
+        },
+        {
+          "event" : {
+            "seconds" : 1801,
+            "type" : "wait"
+          },
+          "now" : 1800001861
+        },
+        {
+          "event" : {
+            "type" : "tapEnd"
+          },
+          "expect" : {
+            "effects" : [
+              "clearCheckpoint",
+              "endRuntimeSoon",
+              "show"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : null,
+              "companionInstalled" : false,
+              "engine" : null,
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001861
+        },
+        {
+          "event" : {
+            "type" : "tapEnd"
+          },
+          "expect" : {
+            "effects" : [
+              "armTimer",
+              "haptic:click"
+            ],
+            "state" : {
+              "ack" : null,
+              "armed" : "end",
+              "companionInstalled" : false,
+              "engine" : null,
+              "outbox" : [
+
+              ],
+              "resumable" : null,
+              "settings" : {
+                "kind" : "settings",
+                "rev" : 0,
+                "rinse" : true,
+                "rinseSec" : 60
+              },
+              "showControls" : false
+            }
+          },
+          "now" : 1800001861
+        }
+      ]
     }
   ],
   "timings" : {

@@ -6,6 +6,7 @@
  */
 export class PrewarmAssets<Name extends string = string> {
   private readonly fallen = new Set<Name>();
+  private run = 0;
 
   isFallback(name: Name): boolean {
     return this.fallen.has(name);
@@ -15,14 +16,19 @@ export class PrewarmAssets<Name extends string = string> {
     return this.fallen.size > 0;
   }
 
-  /** A new warm-up may ask for the fallen files again. */
+  /** A new warm-up may ask for the fallen files again. A load the last one still waits for no longer counts. */
   retry(): void {
+    this.run++;
     this.fallen.clear();
   }
 
   /** Calls `resume` when the load ends, either way; a failure is reported and marks the asset first. */
   wait<T>(name: Name, load: Promise<T>, resume: (value: T | null) => void, report: (err: unknown) => void): void {
-    void load.then(resume, (err: unknown) => {
+    const run = this.run;
+    void load.then((value) => {
+      if (run === this.run) resume(value);
+    }, (err: unknown) => {
+      if (run !== this.run) return;
       this.fallen.add(name);
       report(err);
       resume(null);

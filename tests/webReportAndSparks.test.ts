@@ -9,7 +9,7 @@ import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 type Batches = Record<string, THREE.InstancedMesh> & { probeGroup: THREE.Group; zipReticle: THREE.Mesh; flossMesh: THREE.Mesh };
 
 describe('the flat game’s sparks', () => {
-  it('are switched on by the flat scene only, in the same batch, and leave the canvas’s alpha alone', () => {
+  it('are switched on by the flat scene only, in the same batch, and cover the page behind the canvas as they cover the stage', () => {
     const fx = new EntityBatchRenderer();
     const batch = (fx as unknown as Batches).particleInst;
     const lumps = batch.geometry;
@@ -25,7 +25,7 @@ describe('the flat game’s sparks', () => {
     expect(batch.geometry).not.toBe(lumps);
     const m = batch.material as THREE.ShaderMaterial;
     expect([m.blending, m.blendSrcAlpha, m.blendDstAlpha, m.depthWrite]).toEqual([
-      THREE.CustomBlending, THREE.ZeroFactor, THREE.OneFactor, false,
+      THREE.CustomBlending, m.blendSrc, m.blendDst, false,
     ]);
   });
 });

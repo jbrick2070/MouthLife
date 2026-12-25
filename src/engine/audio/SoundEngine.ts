@@ -926,6 +926,11 @@ export class SoundEngine {
     this.applyPlaybackState();
   }
 
+  /** The connection came back or went: an edition that streams its recordings picks what to play again. */
+  onConnectionChanged(): void {
+    this.applyPlaybackState();
+  }
+
   /** Bus gains/filter + scheduler on/off for pause + hidden-tab ducking (no backlog on resume). */
   private applyPlaybackState(): void {
     if (!this.ctx || !this.musicBus || !this.musicFilter || !this.seq) return;

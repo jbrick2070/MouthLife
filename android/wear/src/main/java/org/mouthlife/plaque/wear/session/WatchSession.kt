@@ -285,7 +285,8 @@ class WatchSession {
     /**
      * A ritual paused in memory expires as a saved one does, counted from the pause: a finished
      * brush goes to the phone dated at the pause, an unfinished one is dropped. Null while it can
-     * still be resumed. [showDone] keeps the finished brush on screen (the Resume tap).
+     * still be resumed. [showDone] keeps the finished brush on screen (a tap on Resume,
+     * Next, Floss, Skip or End).
      */
     private fun expirePause(now: Double, showDone: Boolean): List<WatchSessionEffect>? {
         val r = engine?.copy() ?: return null
@@ -383,6 +384,7 @@ class WatchSession {
 
     private fun tapEnd(now: Double): List<WatchSessionEffect> {
         expireActiveWait(now)?.let { return it }
+        expirePause(now, showDone = true)?.let { return it }
         // in the first 20 s of brushing the second tap drops the brush; later End keeps a good try
         if (armed == WatchArm.END && engine?.endKeepsNothing == true) {
             armed = null
@@ -394,6 +396,7 @@ class WatchSession {
     /** Next, Floss, Skip and End ask for a second tap within a few seconds. */
     private fun confirm(what: WatchArm, now: Double, action: (WatchRitual, Double) -> WatchCue?): List<WatchSessionEffect> {
         expireActiveWait(now)?.let { return it }
+        expirePause(now, showDone = true)?.let { return it }
         if (armed != what) {
             armed = what
             return listOf(WatchSessionEffect.ArmTimer, WatchSessionEffect.Haptic(WatchHaptic.CLICK))

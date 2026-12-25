@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BrushAlongOverlay } from '../src/ui/BrushAlongOverlay';
+import { CityFinaleOverlay } from '../src/ui/CityFinaleOverlay';
+import { ControlsOverlay } from '../src/ui/ControlsOverlay';
 import { CosmicIntroOverlay } from '../src/ui/CosmicIntroOverlay';
 import { mountGraphicsFailureCard } from '../src/ui/graphicsFailureCard';
 import { MissionReportOverlay, type MissionReportData } from '../src/ui/MissionReportOverlay';
@@ -39,6 +41,7 @@ describe('the graphics-failure card', () => {
 
   beforeAll(() => {
     vi.stubGlobal('Element', class {});
+    vi.stubGlobal('Path2D', class { moveTo() {} lineTo() {} closePath() {} addPath() {} });
     vi.stubGlobal('MutationObserver', class {
       constructor(callback: () => void) {
         changed = callback;
@@ -67,6 +70,21 @@ describe('the graphics-failure card', () => {
     const { press, spies } = screens();
     for (const key of ['Escape', ' ', 'ArrowRight', 'Tab']) press(key);
     for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('keeps Enter for Reload over a waiting Controls screen, and Space from skipping the show', () => {
+    mountGraphicsFailureCard();
+    const enter = { key: 'Enter', code: 'Enter', isTrusted: true, target: null, preventDefault: vi.fn(), stopPropagation: vi.fn(), stopImmediatePropagation: vi.fn() };
+    const controls = Object.assign(new ControlsOverlay({ getEnv: () => ({ platform: 'web', fine: true }), getTable: () => ({}) } as never, { onClose() {} } as never), {
+      backdrop: {}, panel: { kind: 'capture', cls: 'kbm' },
+    });
+    (controls as unknown as { keyHandler(e: unknown): void }).keyHandler(enter);
+    expect(enter.preventDefault).not.toHaveBeenCalled();
+    const show = new CityFinaleOverlay({ kind: 'city', worldIndex: 0, finishes: [], reducedMotion: true, onNotes() {}, onDone() {} });
+    const skip = vi.spyOn(show as unknown as { skip(): void }, 'skip').mockImplementation(() => {});
+    Object.assign(show, { elapsed: () => 99, skipAfter: () => 1, releaseControllerSkipFocus() {} });
+    (show as unknown as { onKey(e: unknown): void }).onKey({ ...enter, key: ' ', code: 'Space' });
+    expect(skip).not.toHaveBeenCalled();
   });
 
   it('takes Tab and clicks away from everything behind it, and keeps them away', () => {

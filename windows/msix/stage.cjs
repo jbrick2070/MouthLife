@@ -199,6 +199,8 @@ function writeStage(work, webDir, profile, manifest, tiles, builtFrom) {
   if (builtFrom && (builtFrom.revision !== packagingSource.revision || builtFrom.from !== packagingSource.from)) {
     throw new Error('The source revision changed during the web build. Stage the package again.');
   }
+  // The host files were copied just now, so look again for edits made since the first check.
+  if (builtFrom?.workingTreeDirty === false) assertStoreSource(profile, packagingSource);
   const inputs = {
     schema: 1,
     identity: {

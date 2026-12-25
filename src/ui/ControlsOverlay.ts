@@ -755,7 +755,8 @@ export class ControlsOverlay {
   // ---------------------------------------------------------------- page
 
   private readonly keyHandler = (e: KeyboardEvent): void => {
-    if (!this.backdrop) return;
+    // The graphics card over this screen owns the keys: Enter presses its Reload.
+    if (!this.backdrop || isGraphicsFailureCardOpen()) return;
     if (e.isTrusted) this.clearControllerFocus();
     if (e.isTrusted) this.setFooter('keys');
     if (!e.repeat) this.keysDown.add(e.code);
@@ -1060,7 +1061,7 @@ export function dismissControlsScreen(): void {
 
 /** InputManager.onOverlayGamepadSample: true while the screen owns the controller. */
 export function controlsScreenGamepadSample(snap: GamepadSnapshot): boolean {
-  if (current) return current.handleGamepadSample(snap);
+  if (current) return isGraphicsFailureCardOpen() || current.handleGamepadSample(snap);
   if (!tutorial) return false;
   // True also for the press that closes the guide, so it cannot act on the pause sheet under it.
   tutorial.handleGamepadSample(snap, isGraphicsFailureCardOpen());

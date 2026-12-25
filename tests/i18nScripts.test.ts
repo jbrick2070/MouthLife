@@ -32,26 +32,32 @@ function run(args: string[], cwd: string, env: NodeJS.ProcessEnv = {}) {
 
 const EN = ['Brush', 'Floss', 'Rinse'];
 const OLD = { Brush: 'Cepilla', Floss: 'Usa hilo', Rinse: 'Enjuaga' };
+const BASE = { Brush: 'base 1', Floss: 'base 2', Rinse: 'base 3' };
 const OLD_GLOSSARY = { floss: 'hilo' };
 
 /** `agy` answers the glossary prompt and the batch prompt with these two replies. */
 async function translate(reply: { glossary?: string; batch: string; status?: number }, ...flags: string[]) {
+  return translateTo('es', reply, ...flags);
+}
+
+async function translateTo(lang: string, reply: { glossary?: string; batch: string; again?: string; status?: number }, ...flags: string[]) {
   const root = copyOf('scripts/i18n-translate.mjs', {
     'src/i18n/strings.en.json': JSON.stringify(EN),
-    'src/i18n/locales/es.json': JSON.stringify(OLD),
-    'src/i18n/locales/es.glossary.json': JSON.stringify(OLD_GLOSSARY),
+    [`src/i18n/locales/${lang}.json`]: JSON.stringify(OLD),
+    [`src/i18n/locales/${lang}.glossary.json`]: JSON.stringify(OLD_GLOSSARY),
+    'src/i18n/locales/zh-Hant.json': JSON.stringify(BASE),
     'bin/agy': `#!/usr/bin/env node
       const prompt = process.argv[process.argv.length - 1];
-      process.stdout.write(prompt.includes('These are game terms') ? ${JSON.stringify(reply.glossary ?? 'no')} : prompt.includes('"3":') ? ${JSON.stringify(reply.batch)} : '{}');
+      process.stdout.write(prompt.includes('These are game terms') ? ${JSON.stringify(reply.glossary ?? 'no')} : prompt.includes('"3":') ? ${JSON.stringify(reply.batch)} : ${JSON.stringify(reply.again ?? '{}')});
       process.exit(${reply.status ?? 0});`,
   });
   chmodSync(join(root, 'bin/agy'), 0o755);
-  const result = await run([join(root, 'scripts/i18n-translate.mjs'), 'es', ...flags], root, {
+  const result = await run([join(root, 'scripts/i18n-translate.mjs'), lang, ...flags], root, {
     PATH: `${join(root, 'bin')}:${process.env.PATH}`,
     TMPDIR: root,
   });
   const read = (file: string) => JSON.parse(readFileSync(join(root, 'src/i18n/locales', file), 'utf8'));
-  return { ...result, strings: read('es.json'), glossary: read('es.glossary.json') };
+  return { ...result, strings: read(`${lang}.json`), glossary: read(`${lang}.glossary.json`) };
 }
 
 describe.skipIf(process.platform === 'win32')('a translation run cannot empty a language', () => {
@@ -85,5 +91,17 @@ describe.skipIf(process.platform === 'win32')('a translation run cannot empty a 
     const result = await translate({ glossary: '{"error":"quota"}', batch: '{"1":"A","2":"B","3":"C"}' }, '--redo');
     expect(result.glossary).toEqual(OLD_GLOSSARY);
     expect(result.out).toContain('keeping the old one');
+  });
+
+  it('adapting another region does not take an error object for "no change"', async () => {
+    const result = await translateTo('zh-HK', { batch: '{"error":"quota"}' }, '--from', 'zh-Hant', '--redo');
+    expect(result.strings).toEqual(OLD);
+    expect(result.code).toBe(1);
+  });
+
+  it('adapting keeps the old text for a broken answer, and takes the other region’s where nothing changes', async () => {
+    const result = await translateTo('zh-HK', { batch: '{"1":"new {0}","2":"new 2"}', again: '{"1":"new {0}"}' }, '--from', 'zh-Hant', '--redo');
+    expect(result.strings).toEqual({ Brush: OLD.Brush, Floss: 'new 2', Rinse: BASE.Rinse });
+    expect(result.code).toBe(1);
   });
 });

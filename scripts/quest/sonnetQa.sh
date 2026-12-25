@@ -59,14 +59,15 @@ command -v timeout >/dev/null && LIMIT=(timeout 1500)
   <<<"$PROMPT") >"$REPORT" || { echo "the review did not run, or took over 25 minutes; see $REPORT" >&2; exit 2; }
 
 cat "$REPORT"
-grep -Eq '^[*`]*CHECKS RAN: tsc (ok|failed); vitest [1-9][0-9]* files?, ' "$REPORT" || { echo "no line of checks that ran in $REPORT: not a review" >&2; exit 2; }
-# Bold or code marks round the line are let through; any other word on it is not.
-VERDICT="$(grep -v '^[[:space:]]*$' "$REPORT" | tail -1 | sed -E 's/^[*`[:space:]]+//; s/[*`[:space:]]+$//')"
+# The last two lines. Bold or code marks round them are let through; any other word is not.
+LAST_TWO="$(grep -v '^[[:space:]]*$' "$REPORT" | tail -2 | sed -E 's/^[*`[:space:]]+//; s/[*`[:space:]]+$//')"
+CHECKS="$(head -1 <<<"$LAST_TWO")"
+VERDICT="$(tail -1 <<<"$LAST_TWO")"
+grep -Eq '^CHECKS RAN: tsc (ok|failed); vitest [1-9][0-9]* files?, ' <<<"$CHECKS" || { echo "no line of checks that ran before the verdict in $REPORT: not a review" >&2; exit 2; }
 case "$VERDICT" in
   "VERDICT: PASS")
-    # The last checks line is the reviewer's own count. "10 failed" must not read as "0 failed".
-    grep -E '^[*`]*CHECKS RAN: ' "$REPORT" | tail -1 |
-      grep -Eq '^[*`]*CHECKS RAN: tsc ok; vitest [1-9][0-9]* files?, [1-9][0-9,]* passed, 0 failed([^0-9]|$)' ||
+    # "10 failed" must not read as "0 failed", nor may a failed suite follow it.
+    grep -Eq '^CHECKS RAN: tsc ok; vitest [1-9][0-9]* files?, [1-9][0-9,]* passed, 0 failed\.?$' <<<"$CHECKS" ||
       { echo "PASS over checks that did not all pass in $REPORT: not a pass" >&2; exit 2; }
     exit 0 ;;
   "VERDICT: FAIL") exit 1 ;;
