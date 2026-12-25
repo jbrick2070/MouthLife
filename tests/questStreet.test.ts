@@ -76,9 +76,11 @@ describe('enamel street patch: anchor guard', () => {
     // Every Quest block after the gate is behind qsNear > 0.0 (except G3.1's light pool, pool ambient,
     // and the cab seal celebration which gates directly on uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0).
     const blocks = ENAMEL_STREET_PATCHES.filter((p) => !['declarations', 'noise picture', 'ragged edge'].includes(p.name))
-      .filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient' && !p.name.startsWith('cab seal'))
+      .filter((p) => p.name !== 'light pool' && p.name !== 'pool ambient' && !p.name.startsWith('cab seal') && !p.name.endsWith('cue under the mirror'))
       .map((p) => `${p.before ?? ''}${p.after ?? ''}`);
     for (const b of blocks) expect(b).toMatch(/if \(qs(Near|Ground) > 0\.0\)/);
+    // The two cue notes change no colour: the mirror alone reads them, and only on the pearl street.
+    for (const p of ENAMEL_STREET_PATCHES.filter((q) => q.name.endsWith('cue under the mirror'))) expect(`${p.before ?? ''}${p.after}`.trim()).toMatch(/^qsCue = [^;]+;$/);
     const sealPatch = ENAMEL_STREET_PATCHES.find((p) => p.name === 'cab seal celebration')!;
     expect(sealPatch.after).toContain('if (uQuestStreet > 0.5 && uGlobalSmoothnessOverride < 0.0)');
     const pool = ENAMEL_STREET_PATCHES.find((p) => p.name === 'light pool')!;
@@ -177,6 +179,7 @@ describe('enamel street patch: anchor guard', () => {
       runGlslColour(block, 'baseColor', porcelain, {
         age,
         sd,
+        qsCue: 0,
         qsCrown: crown,
         bevel: 1 - Math.max(0, Math.min(1, (Math.abs(sd) - 0.18) / 0.46)),
         core: Math.abs(sd) < 0.3 ? 1 - Math.abs(sd) / 0.3 : 0,
@@ -210,6 +213,39 @@ describe('enamel street patch: anchor guard', () => {
     // The crown's own block leaves them empty, and nothing after it reads them again without asking.
     expect(after).toMatch(/if \(qsCrown\) \{[\s\S]*surf = vec4\([^;]*, 0\.0, 0\.0, 0\.0\);/);
     expect(after!.match(/surf\.gba = /g)).toHaveLength(1);
+  });
+
+  it('the sky mirror leaves the cues alone: acid, the gum band, a zone\'s gold line and the Surge\'s foam', () => {
+    const patched = patchShaderSource(enamel.material.fragmentShader);
+    const cut = (from: string, to: string) => {
+      const a = patched.indexOf(from);
+      const b = patched.indexOf(to, a);
+      expect(a, from).toBeGreaterThan(-1);
+      expect(b, to).toBeGreaterThan(a);
+      return patched.slice(a, b + to.length);
+    };
+    const mirror = cut('float qmShare = ', ';');
+    /** How much of the street the mirror covers seen flat, after the shader's own lines for a cue. */
+    const share = (glsl: string, vars: Record<string, number | boolean>) =>
+      runGlslColour(`${glsl}\n${mirror}`, 'qsCue', [0, 0, 0], { qmGraze: 0.7, qsPearl: 1, ...vars, qmShareOut: 0 })[0];
+    const covers = (cue: number) => runGlslColour(mirror.replace('float qmShare = ', 'out = '), 'out', [0, 0, 0], { qmGraze: 0.7, qsPearl: 1, qsCue: cue })[0];
+    expect(covers(0)).toBeGreaterThan(0.5);
+    expect(covers(1)).toBe(0);
+
+    const acid = cut('float acidCore = ', ';') + cut('float acidRim = ', ';') + cut('qsCue = max(acidCore, acidRim)', ';');
+    expect(covers(share(acid, { unsealedAcid: 0.7 }))).toBeLessThan(0.02);
+    expect(covers(share(acid, { unsealedAcid: 0.3 }))).toBe(covers(0));
+    const gum = cut('float sulcusBand = ', ';') + cut('qsCue = sulcusBand', ';');
+    expect(covers(share(gum, { bVal: 0.16 }))).toBeLessThan(0.02);
+    expect(covers(share(gum, { bVal: 0.02 }))).toBe(covers(0));
+    const seal = cut('qsCue = max(qsCue, max(core', ';');
+    expect(covers(share(seal, { core: 1, bevel: 1 }))).toBe(0);
+    expect(covers(share(seal, { core: 0, bevel: 0 }))).toBe(covers(0));
+    const surge = cut('float qsFoam = ', ';') + cut('qsCue = max(qsCue, qsFoam)', ';');
+    expect(covers(share(surge, { qsLace: 0.5, qsWave: 1 }))).toBe(0);
+    expect(covers(share(surge, { qsLace: 0.7, qsWave: 1 }))).toBe(covers(0));
+    // Off every cue it is 0, and it is there before the first of them.
+    expect(patched.indexOf('float qsCue = 0.0;')).toBeLessThan(patched.indexOf('qsCue = sulcusBand;'));
   });
 
   it('a scrubbed patch has no pale line drawn round it in the cab; a crown and the table are left alone', () => {
@@ -316,8 +352,8 @@ describe('plaque film: one shared picture for the close-up plaque', () => {
 });
 
 describe('G2: plaque give (thin, crack, lift, wet) and mound pool', () => {
-  it('keeps the exact 10 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
-    expect(ENAMEL_STREET_PATCHES).toHaveLength(10);
+  it('keeps the exact 12 patch entries and exactly one uQuestFilm read, wires uQuestGive and honours Reduce Motion', () => {
+    expect(ENAMEL_STREET_PATCHES).toHaveLength(12);
     const e = new EnamelBiophysicsMaterial();
     const u = applyStreetPatch(e.material);
     expect(occurrences(e.material.fragmentShader, 'textureGrad(uQuestFilm')).toBe(1);
