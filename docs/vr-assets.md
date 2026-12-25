@@ -25,6 +25,8 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 
 1. `assets-src/vr/models/<name>.glb`: the finished model (glTF 2.0, a JPEG picture inside), cut to its triangle count.
 2. `scripts/quest/ride_atlas.py` packs a city's models into one picture and makes each a light far copy.
+   Tokyo's pagoda then gets its ringed finial from `scripts/quest/pagoda_top.py` (2026-12-25: only the pagoda's
+   two copies in `tokyo.mlk` changed, with `--only tk_pagoda`; the source model still has the generated spire).
 3. `scripts/quest/convertRide.mjs` writes `<city>.mlk` (positions, normals, UVs, triangles) and `<city>.webp`.
    The playable mouth's teeth carry no picture: the game's own enamel shader paints them.
 
@@ -41,7 +43,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/new_orleans.webp` | 872,202 | `f9931c42d60bdb5535acad78681b64416dada1055db5eec5a3f4fb3c47a595ce` |
 | `ride/orbit_aurora.mlk` | 939,124 | `c3897e1666f21978a4150ba76590b4a5c7366b5df3d7e0c1ea463a98076d5ca4` |
 | `ride/orbit_aurora.webp` | 493,294 | `4330134de036dba2cd7f3f174960d9762a011ce4805b36b4811700e6206e4885` |
-| `ride/tokyo.mlk` | 1,869,036 | `70cb29160c665730cda18a6e22bea8226d165c516bad81a4386243d036670aad` |
+| `ride/tokyo.mlk` | 1,877,104 | `3dcb7ff23a06967fe2610ae3314ab00b0f1c1f031e1d279872d23a6cb0f6d7ec` |
 | `ride/tokyo.webp` | 1,087,284 | `b2515e44778a30376a38673a1b5b236eefbe4f32ec93a95e513b30c753b6d214` |
 | `ride/toronto.mlk` | 1,753,004 | `fa13db29525ce829382c9c567dd1daae3ef7616972f53760206d37e4581d30b0` |
 | `ride/toronto.webp` | 965,350 | `9392408b8684d3b1ee47c7293635f99f817658aadcf69e42d7fb3326c46d71f0` |
