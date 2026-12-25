@@ -13,7 +13,7 @@ const ICE = new THREE.Color(0xdbeafe);
 const DEEP = new THREE.Color(0x60a5fa);
 
 /** A stone `radius` wide at its girdle, centred, flat-shaded, with the attributes the gloss paint needs. */
-export function buildCutDiamondGeometry(radius: number): THREE.BufferGeometry {
+export function buildCutDiamondGeometry(radius: number, neutral = false): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const colors: number[] = [];
@@ -27,7 +27,9 @@ export function buildCutDiamondGeometry(radius: number): THREE.BufferGeometry {
   const color = new THREE.Color();
   const facet = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, shade: number, depth: number): void => {
     const n = ab.subVectors(b, a).cross(ac.subVectors(c, a)).normalize();
-    color.lerpColors(ICE, DEEP, depth).multiplyScalar(shade);
+    // `neutral`: greys no brighter than white, for a stone that takes its colour from whoever draws it.
+    if (neutral) color.setScalar(Math.min(1, (shade / 1.3) * (1 - 0.3 * depth)));
+    else color.lerpColors(ICE, DEEP, depth).multiplyScalar(shade);
     for (const p of [a, b, c]) {
       positions.push(p.x, p.y, p.z);
       normals.push(n.x, n.y, n.z);
