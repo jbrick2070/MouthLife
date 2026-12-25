@@ -6265,7 +6265,13 @@ async function lifeMotionCheck(page, label, still) {
     ['beams', 'skyBeams', 30],
   ];
   const rows = [];
+  const painted = () => q2(page, () => window.__MOUTHLIFE_QUEST__.paintedSkyState);
+  const plain = (on) => q2(page, (on) => window.__MOUTHLIFE_QUEST__.setPlainSky(on), on);
   for (const [name, lay] of parts) {
+    // A city's painted sky stands in the ribbon's place, so the ribbon is measured on the plain sky it
+    // belongs to (what shows while the picture loads, or if it never does).
+    const covered = name === 'ribbon' && (await painted()).mix > 0;
+    if (covered) await plain(true);
     const pics = [];
     for (const [i, t] of [t1, t2].entries()) {
       await pinnedAtClock(page, { ...CAB_HEAD, pitch: 0.55 }, LIFE_POSE, t);
@@ -6277,6 +6283,11 @@ async function lifeMotionCheck(page, label, still) {
       await layer(lay, false);
       await unpin(page);
       pics.push({ on, off, again });
+    }
+    if (covered) {
+      await plain(false);
+      // The other parts are measured with the painted sky back over the dome, as the player has it.
+      await waitFor(page, () => { const p = window.__MOUTHLIFE_QUEST__.paintedSkyState; return p.settled && p.mix === 1; }, null, `${label}: the painted sky is back`);
     }
     // The footprint: pixels the part changes by at least `min` at either moment.
     const min = 8;
