@@ -17,7 +17,7 @@ import { HYDRA_COLORS } from '../../engine/render/EntityBatchRenderer';
 import { CabPaint } from './cabMaterials';
 import { CabControls, controlPieces } from './cabControls';
 import { CabLamps, lampPieces } from './cabLamps';
-import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, joinPieces, type CabBody } from './cabParts';
+import { buildBinnacle, buildCabBody, buildFrame, buildShelf, buildTub, CARD_PARTS, cardsLast, joinPieces, type CabBody } from './cabParts';
 import { dashButtonPieces } from './cabDashButtons';
 import { fivePointStarShape } from './fivePointStar';
 import { vignetteInnerDeg, vignetteTans } from './comfort';
@@ -50,6 +50,9 @@ export function portholeOffAxisDeg(p: { x: number; y: number; z: number }): numb
   const cos = (p.y * -Math.sin(t) + p.z * -Math.cos(t)) / len;
   return THREE.MathUtils.radToDeg(Math.acos(Math.max(-1, Math.min(1, cos))));
 }
+
+/** The brush at work, by the names of its meshes: put away for the ending's flight (setFlightView). */
+const BRUSH_PARTS: readonly string[] = ['cab-boom', 'cab-collar', 'cab-brush-head'];
 
 /** The shell draws before the sky (−2), the Porthole's pod after it, the world after both. */
 const SHELL_ORDER = -10;
@@ -126,6 +129,9 @@ export class CabShell {
   private readonly vignetteSpan: [number, number] = [0, 0];
   private boomModelAttached = false;
   private boomTexturesList: THREE.Texture[] = [];
+  private flightView = false;
+  /** What setFlightView hid, so it brings back exactly that. */
+  private readonly putAway: THREE.Object3D[] = [];
 
   constructor() {
     this.group.name = 'quest-cab';
@@ -145,7 +151,7 @@ export class CabShell {
     // mesh per paint, drawn first and never culled, as the parts were. A ray that meets it still names
     // the part (body.partOf).
     this.body = buildCabBody(
-      joinPieces(
+      cardsLast(joinPieces(
         buildShelf(D),
         buildTub(),
         buildFrame(D),
@@ -153,7 +159,7 @@ export class CabShell {
         lampPieces(),
         controlPieces(),
         dashButtonPieces(D.topY),
-      ),
+      )),
       paint,
       SHELL_ORDER,
     );
@@ -257,6 +263,32 @@ export class CabShell {
   setGlass(mode: GlassMode): void {
     this.glassMode = mode;
     this.pod.visible = mode === 'porthole';
+  }
+
+  /**
+   * The ending's flight is the player's reward, so the cockpit's work is put away for it: the two cards'
+   * frames with their rods, the jewels and needle that sit on them, and the brush. The roof ring with its
+   * star, the pillars and the dash shelf stay round the player.
+   */
+  setFlightView(on: boolean): void {
+    if (this.flightView === on) return;
+    this.flightView = on;
+    for (const kind of ['gloss', 'satin', 'rubber'] as const) {
+      const { names, starts } = this.body.ranges[kind];
+      const card = names.findIndex((name) => CARD_PARTS.includes(name));
+      this.body.meshes[kind].geometry.setDrawRange(0, on && card >= 0 ? starts[card] * 3 : Infinity);
+    }
+    this.lamps.setCardLamps(!on);
+    if (on) {
+      for (const o of this.group.children) {
+        if (!o.visible || !BRUSH_PARTS.includes(o.name)) continue;
+        o.visible = false;
+        this.putAway.push(o);
+      }
+    } else {
+      for (const o of this.putAway) o.visible = true;
+      this.putAway.length = 0;
+    }
   }
 
   get hasMeshyBoom(): boolean {

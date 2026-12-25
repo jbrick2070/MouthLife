@@ -267,6 +267,17 @@ export function joinPieces(...sets: PiecesByKind[]): PiecesByKind {
   return out;
 }
 
+/** The parts that hold up the two dash cards: their frames, the gauges' hood, and the rods out to the pillars. */
+export const CARD_PARTS: readonly string[] = ['cab-binnacle', 'cab-bezel', 'cab-rivet', 'cab-gauge-hood', 'cab-binnacle-strut'];
+
+/** The same pieces with the cards' parts last, so a merged mesh leaves them out by drawing a little less of itself. */
+export function cardsLast(pieces: PiecesByKind): PiecesByKind {
+  const holdsCard = (p: CabPiece) => CARD_PARTS.includes(p.name);
+  const out = kinds();
+  for (const k of Object.keys(out) as MatcapKind[]) out[k].push(...pieces[k].filter((p) => !holdsCard(p)), ...pieces[k].filter(holdsCard));
+  return out;
+}
+
 /** A merged geometry's parts: the name of each triangle range, in order. */
 export interface PartRanges {
   names: string[];

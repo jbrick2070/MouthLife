@@ -742,8 +742,6 @@ export class FinaleSession {
     if (ending && !f.waiting) {
       const pose = endingHudPose(f.partT, reduced, this.finishes.every((x) => x === 'pristine'));
       plaques.updateEndingHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, pose, ctrlNames, this.hoveredPill);
-      // The thanks move up, off the tooth's face.
-      plaques.hudMesh.position.y += 0.45 * pose.faceAlpha;
       ride.hug(pose.faceAlpha, this.rideClock, plaques.faceMesh, reduced);
     } else {
       plaques.updateCityHud(f.partT, reduced, f.viewMode, f.skipReady, f.skipProgress, f.waiting, ctrlNames, this.hoveredPill);
