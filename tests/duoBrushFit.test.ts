@@ -76,10 +76,18 @@ describe('the folding-phone brushing overview', () => {
         for (let second = 0; second < 10; second++) {
           const card = recordingCanvas();
           drawWholeMouthMap(card.ctx, w, h, brushing(quarter * 30 + second + 0.5));
+          // One check of the point farthest out: thousands of `expect` calls are what makes a test slow.
+          let farthest = -Infinity;
+          let color = '';
           for (const p of card.points) {
             const out = Math.max(p.r - p.x, p.x + p.r - w, p.r - p.y, p.y + p.r - h);
-            expect(out, `${w}x${h} at ${quarter * 30 + second} s (${p.color})`).toBeLessThan(0.5);
+            if (out <= farthest) continue;
+            farthest = out;
+            color = p.color;
           }
+          expect(card.points.length).toBeGreaterThan(0);
+          expect(card.points.every((p) => Number.isFinite(p.x + p.y + p.r))).toBe(true);
+          expect(farthest, `${w}x${h} at ${quarter * 30 + second} s (${color})`).toBeLessThan(0.5);
         }
       }
     }

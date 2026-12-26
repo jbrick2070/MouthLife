@@ -198,6 +198,9 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     setupFiles: ['tests/setup.ts'],
+    // No test measures speed by this. GitHub's machines take up to eight times as long as a desktop,
+    // and with the usual 5 s a slow moment there stopped the website from being published.
+    testTimeout: 30_000,
     // Agents work in copies of the repository under .claude/worktrees; their tests are not ours.
     // Saved agent reports under reports/ are not tests either.
     exclude: [...configDefaults.exclude, '**/.claude/**', 'reports/**'],

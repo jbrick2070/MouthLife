@@ -45,11 +45,13 @@ describe("Home's balloon", () => {
       turned.makeRotationY(Math.atan2(-at.x, -at.z)).setPosition(at);
       // The head half a metre toward it is still 6 m off, at the bottom of its bob too.
       const toward = at.clone().setLength(0.5);
+      let nearest = Infinity;
       for (let k = 0; k < p.count; k += 7) {
         v.fromBufferAttribute(p, k).applyMatrix4(turned);
         v.y -= (HOME_BALLOON.bob / HOME_BALLOON.height) * BALLOON_WAY.heightM;
-        expect(v.distanceTo(toward)).toBeGreaterThan(6);
+        nearest = Math.min(nearest, v.distanceTo(toward));
       }
+      expect(nearest).toBeGreaterThan(6);
     }
     // From right to left.
     expect(homeBalloonPlace(0, at).x).toBeGreaterThan(0);
@@ -65,20 +67,25 @@ describe("Home's balloon", () => {
     // The Earth as the eyes see it (homeDistanceM, a little below them), and the right-hand card's top edge.
     const earth = new THREE.Vector3(0, -0.05, -0.65);
     const earthHalf = Math.asin(0.32 / earth.length());
+    // The extremes of every corner, checked once at the end: an `expect` per corner took seconds on GitHub.
+    const seen = new THREE.Box2();
+    const dir = new THREE.Vector2();
+    let nearEarth = Infinity;
     for (let i = 0; i <= 20; i++) {
       homeBalloonPlace(1 / 3 + i / 60, at);
       turned.makeRotationY(Math.atan2(-at.x, -at.z)).setPosition(at);
       for (let k = 0; k < p.count; k += 3) {
         v.fromBufferAttribute(p, k).applyMatrix4(turned);
-        const az = deg(Math.atan2(v.x, -v.z));
-        const el = deg(Math.asin(v.y / v.length()));
-        expect(az).toBeGreaterThan(20);
-        expect(az).toBeLessThan(52);
-        expect(el).toBeGreaterThan(11);
-        expect(el).toBeLessThan(42);
-        expect(v.angleTo(earth)).toBeGreaterThan(earthHalf);
+        seen.expandByPoint(dir.set(deg(Math.atan2(v.x, -v.z)), deg(Math.asin(v.y / v.length()))));
+        nearEarth = Math.min(nearEarth, v.angleTo(earth));
       }
     }
+    // Across, then up, in degrees.
+    expect(seen.min.x).toBeGreaterThan(20);
+    expect(seen.max.x).toBeLessThan(52);
+    expect(seen.min.y).toBeGreaterThan(11);
+    expect(seen.max.y).toBeLessThan(42);
+    expect(nearEarth).toBeGreaterThan(earthHalf);
   });
 
   it('comes when the config says, grows in and shrinks away, and faces the player', async () => {
