@@ -204,8 +204,11 @@ public enum SolidSigns {
         }
         var out: [Int] = []
         for (i, mine) in cut.enumerated() {
-            let middles = stride(from: 0, to: mine.count - 5, by: 6).map { k in
-                P((mine[k] + mine[k + 2] + mine[k + 4]) / 3, (mine[k + 1] + mine[k + 3] + mine[k + 5]) / 3)
+            // in small typed steps: Swift 6.1 (GitHub's Xcode 16.4) gives up on it as one expression
+            let middles: [P] = stride(from: 0, to: mine.count - 5, by: 6).map { (k: Int) -> P in
+                let x: Double = mine[k] + mine[k + 2] + mine[k + 4]
+                let y: Double = mine[k + 1] + mine[k + 3] + mine[k + 5]
+                return P(x / 3, y / 3)
             }
             var level = 0
             // lying on it, or (a thin stem under a leaf) with its end poking in underneath
