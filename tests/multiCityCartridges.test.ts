@@ -706,6 +706,71 @@ describe('World 4 - Fluorapatite Coast (Hibiscus Erosion & Miswak/1901â€“1945 Fâ
   });
 });
 
+describe('Prism Vault smart Floss', () => {
+  const vault = getCartridgeById('world_8');
+  const tap = { ...IDLE, fireFlossRequested: true };
+  const ready = (s: WorldSession) => {
+    for (let i = 0; i < 20; i++) s.step(1 / 60, IDLE);
+  };
+
+  it('opens both sides after the center, with a fresh press and a normal length cast each time', () => {
+    for (const { cx, cz } of vault.epsDomes!) {
+      const { bus, session: s } = makeSession(vault);
+      s.probePos = { x: cx, z: cz + 3.55 };
+      s.probeFacingRad = -Math.PI / 2;
+      const cracks: number[] = [];
+      bus.on('floss:sliced', ({ from, to, epsCellsCracked, zipped }) => {
+        expect(zipped).toBe(false);
+        expect(Math.hypot(to.x - from.x, to.z - from.z)).toBeCloseTo(4, 8);
+        cracks.push(epsCellsCracked);
+      });
+      s.step(1 / 60, tap);
+      expect(s.grid.isEpsArmoredAt(cx, cz)).toBe(false);
+      expect(s.probeFacingRad).toBeCloseTo(-Math.PI / 2);
+      s.step(1 / 60, tap);
+      expect(cracks).toHaveLength(1);
+      ready(s);
+      s.step(1 / 60, tap);
+      expect(Math.cos(s.probeFacingRad)).toBeLessThan(0);
+      ready(s);
+      s.step(1 / 60, tap);
+      expect(Math.cos(s.probeFacingRad)).toBeGreaterThan(0);
+      expect(cracks).toHaveLength(3);
+      expect(cracks.every(n => n > 0)).toBe(true);
+    }
+  });
+
+  it('preserves a productive heading and only turns toward reachable armor', () => {
+    const { session: s } = makeSession(vault);
+    const dome = vault.epsDomes![0];
+    const north = { x: 0, z: -1 };
+    const aim = (x: number, z: number) => s.grid.aimAtDomeEdge(dome, { x, z }, north);
+    expect(aim(10.125, 20.125)).toEqual(north); // an armored cell centered on the probe
+    expect(aim(10, 25)).toEqual(north); // the existing shockwave reaches beyond the tip
+    s.grid.applyFlossSegment(10, 23.55, 10, 19.55, 0.16);
+    expect(aim(10, 25)).toBeNull(); // only the distant sides and back remain
+    expect(aim(7.5, 23)).toEqual(north); // already aimed at the left edge
+    s.grid.applyFlossSegment(10, 20, 10, 20, 3);
+    expect(aim(10, 23)).toBeNull();
+  });
+
+  it('keeps a deliberate cast, keeps an empty heading facing away and leaves Aurora alone', () => {
+    for (const [city, x, z] of [[vault, 10, 20], [orbitalBiofilmDomeCartridge, 15.5, 16]] as const) {
+      const { session: s } = makeSession(city);
+      s.probePos = { x, z: z + 3.55 };
+      s.step(1 / 60, tap);
+      const left = s.grid.getEpsArmorRemainingRatio();
+      ready(s);
+      s.step(1 / 60, { ...tap, aimWorldPos: { x, z } });
+      expect(s.grid.getEpsArmorRemainingRatio()).toBe(left);
+      ready(s);
+      s.probeFacingRad = city === vault ? Math.PI / 2 : -Math.PI / 2;
+      s.step(1 / 60, tap);
+      expect(s.grid.getEpsArmorRemainingRatio()).toBe(left);
+    }
+  });
+});
+
 describe('World 5 - Quorum Dome (1973 Skylab & 1978 EPS Biofilm Armor)', () => {
   it('EPS domes deflect raw Sonic Bristles until fractured by Polymer Floss or Fluoride Surge', () => {
     const { bus, session } = makeSession(orbitalBiofilmDomeCartridge);

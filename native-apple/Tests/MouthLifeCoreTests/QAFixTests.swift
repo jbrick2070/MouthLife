@@ -73,6 +73,64 @@ final class QAFixTests: XCTestCase {
         XCTAssertEqual(session.probeFacingRad, 0, accuracy: 1e-6)
     }
 
+    // Twin of Prism Vault smart Floss in tests/multiCityCartridges.test.ts.
+    func testVaultTapsCutTheCenterThenEachFlank() throws {
+        let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_8"))
+        let tap = SessionInputCommand(fireFlossRequested: true)
+        for dome in try XCTUnwrap(cart.epsDomes) {
+            let s = WorldSession(cartridge: cart, save: SaveSystem.createDefaultSave(), mode: .arcade, events: EventBus())
+            s.probePos = Vec2(x: dome.cx, z: dome.cz + 3.55)
+            s.probeFacingRad = -.pi / 2
+            s.step(dt: 1.0 / 60, input: tap)
+            XCTAssertFalse(s.grid.isEpsArmoredAt(x: dome.cx, z: dome.cz))
+            XCTAssertEqual(s.probeFacingRad, -.pi / 2, accuracy: 1e-7)
+            let left = s.grid.epsArmorCount
+            s.step(dt: 1.0 / 60, input: tap)
+            XCTAssertEqual(s.grid.epsArmorCount, left)
+            for side in [-1.0, 1.0] {
+                for _ in 0..<20 { s.step(dt: 1.0 / 60) }
+                let before = s.grid.epsArmorCount
+                s.step(dt: 1.0 / 60, input: tap)
+                XCTAssertLessThan(s.grid.epsArmorCount, before)
+                XCTAssertGreaterThan(side * cos(s.probeFacingRad), 0)
+            }
+        }
+    }
+
+    func testVaultOnlyRedirectsToReachableArmor() throws {
+        let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_8"))
+        let dome = try XCTUnwrap(cart.epsDomes?.first)
+        let grid = WorldSession(cartridge: cart, save: SaveSystem.createDefaultSave(), mode: .arcade, events: EventBus()).grid
+        let north = Vec2(x: 0, z: -1)
+        func aim(_ x: Double, _ z: Double) -> Vec2? {
+            grid.aimAtDomeEdge(dome, from: Vec2(x: x, z: z), forward: north)
+        }
+        XCTAssertEqual(aim(10.125, 20.125), north)
+        XCTAssertEqual(aim(10, 25), north)
+        _ = grid.applyFlossSegment(x0: 10, z0: 23.55, x1: 10, z1: 19.55, halfWidth: 0.16)
+        XCTAssertNil(aim(10, 25))
+        XCTAssertEqual(aim(7.5, 23), north)
+        _ = grid.applyFlossSegment(x0: 10, z0: 20, x1: 10, z1: 20, halfWidth: 3)
+        XCTAssertNil(aim(10, 23))
+    }
+
+    func testVaultKeepsExplicitAimAndDoesNotTurnBackwards() throws {
+        let vault = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_8"))
+        for (cart, x, z) in [(vault, 10.0, 20.0), (WorldRegistry.world5, 15.5, 16.0)] {
+            let s = WorldSession(cartridge: cart, save: SaveSystem.createDefaultSave(), mode: .arcade, events: EventBus())
+            s.probePos = Vec2(x: x, z: z + 3.55)
+            s.step(dt: 1.0 / 60, input: SessionInputCommand(fireFlossRequested: true))
+            let left = s.grid.epsArmorCount
+            s.flossCooldown = 0
+            s.step(dt: 1.0 / 60, input: SessionInputCommand(aimWorldPos: Vec2(x: x, z: z), fireFlossRequested: true))
+            XCTAssertEqual(s.grid.epsArmorCount, left)
+            s.flossCooldown = 0
+            s.probeFacingRad = cart.id == vault.id ? .pi / 2 : -.pi / 2
+            s.step(dt: 1.0 / 60, input: SessionInputCommand(fireFlossRequested: true))
+            XCTAssertEqual(s.grid.epsArmorCount, left)
+        }
+    }
+
     /// Twin of "the Spit Buffer upgrade" in tests/worldSession.test.ts (owner's pick, 29 November).
     func testSpitBufferWidensTheRinseWave() {
         func run(_ equipped: Bool) -> (radius: Double, pools: Int) {

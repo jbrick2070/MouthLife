@@ -7,6 +7,7 @@ import {
   EPS_CRACKED_SLURRY_CAP,
   EPS_FLOSS_CRACK_HALF_WIDTH,
   EPS_RINSE_BIOFILM_CHIP,
+  FLOSS_LENGTH,
   GUM_TENDER_THRESHOLD,
   HYDROSONIC_MARGIN_BOOST,
   SULCUS_MOVING_IRRITATION_MULT,
@@ -20,7 +21,9 @@ import {
   type BChannelMode,
   type BrushApplyParams,
   CellFlag,
+  type EpsDomeDef,
   type ToolApplyResult,
+  type Vec2,
   type WorldCartridge,
 } from '../types';
 import type { OralChemistrySim } from './OralChemistrySim';
@@ -444,6 +447,41 @@ export class OralSurfaceGrid {
       }
     }
     return false;
+  }
+
+  /** After a center cut, keep a productive heading. Otherwise take the smallest turn
+   * toward remaining armor in front, within the filament's reach. Only queried on a cast.
+   * Row order breaks symmetric ties the same way on Swift and JS. */
+  aimAtDomeEdge(dome: EpsDomeDef, from: Vec2, forward: Vec2): Vec2 | null {
+    if (!this.activeEpsCells) return null;
+    const { cx, cz, radius } = dome;
+    const x0 = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
+    const x1 = Math.min(this.gridW - 1, Math.floor((cx + radius) / CELL_SIZE));
+    const z0 = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
+    const z1 = Math.min(this.gridH - 1, Math.floor((cz + radius) / CELL_SIZE));
+    const endX = from.x + forward.x * FLOSS_LENGTH;
+    const endZ = from.z + forward.z * FLOSS_LENGTH;
+    let best = 0, aimX = 0, aimZ = 0;
+    for (let z = z0; z <= z1; z++) {
+      for (let x = x0; x <= x1; x++) {
+        if (!(this.flags[z * this.gridW + x] & CellFlag.EPS_ARMOR)) continue;
+        const wx = (x + 0.5) * CELL_SIZE, wz = (z + 0.5) * CELL_SIZE;
+        if ((wx - cx) ** 2 + (wz - cz) ** 2 > radius * radius) continue;
+        // The fracture is wider than the cleaning thread, including at both ends.
+        if (distancePointToSegmentSq2D(wx, wz, from.x, from.z, endX, endZ) <= EPS_FLOSS_CRACK_HALF_WIDTH ** 2) return forward;
+        const dx = wx - from.x, dz = wz - from.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > FLOSS_LENGTH * FLOSS_LENGTH) continue;
+        const d = Math.sqrt(d2); // any cell at the origin already returned forward
+        const alignment = (dx * forward.x + dz * forward.z) / d;
+        if (alignment > best + 1e-9) {
+          best = alignment;
+          aimX = dx / d;
+          aimZ = dz / d;
+        }
+      }
+    }
+    return best > 0 ? { x: aimX, z: aimZ } : null;
   }
 
   /** True when the cell at world (x, z) has been converted into acid-defying Fluorapatite. */

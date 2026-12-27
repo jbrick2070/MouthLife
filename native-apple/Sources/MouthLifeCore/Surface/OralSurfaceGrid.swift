@@ -554,6 +554,39 @@ public final class OralSurfaceGrid {
         return flags[gz * gridW + gx].contains(.epsArmor)
     }
 
+    /// Preserve a cast that can crack armor. Otherwise turn as little as possible toward
+    /// a remaining cell in front and within reach. Row order settles ties as on the web.
+    func aimAtDomeEdge(_ dome: EpsDomeDef, from: Vec2, forward: Vec2) -> Vec2? {
+        guard activeEpsCells > 0 else { return nil }
+        let size = GameConfig.cellSize, reach = GameConfig.flossLength, width = GameConfig.epsFlossCrackHalfWidth
+        let x0 = max(0, Int(floor((dome.cx - dome.radius) / size)))
+        let x1 = min(gridW - 1, Int(floor((dome.cx + dome.radius) / size)))
+        let z0 = max(0, Int(floor((dome.cz - dome.radius) / size)))
+        let z1 = min(gridH - 1, Int(floor((dome.cz + dome.radius) / size)))
+        guard x0 <= x1, z0 <= z1 else { return nil }
+        let end = Vec2(x: from.x + forward.x * reach, z: from.z + forward.z * reach)
+        var best = 0.0
+        var aim: Vec2?
+        for z in z0...z1 {
+            for x in x0...x1 where flags[z * gridW + x].contains(.epsArmor) {
+                let p = Vec2(x: (Double(x) + 0.5) * size, z: (Double(z) + 0.5) * size)
+                let rx = p.x - dome.cx, rz = p.z - dome.cz
+                if rx * rx + rz * rz > dome.radius * dome.radius { continue }
+                if distancePointToSegmentSq2D(p, from, end) <= width * width { return forward }
+                let dx = p.x - from.x, dz = p.z - from.z
+                let d2 = dx * dx + dz * dz
+                if d2 > reach * reach { continue }
+                let d = sqrt(d2) // any cell at the origin already returned forward
+                let alignment = (dx * forward.x + dz * forward.z) / d
+                if alignment > best + 1e-9 {
+                    best = alignment
+                    aim = Vec2(x: dx / d, z: dz / d)
+                }
+            }
+        }
+        return aim
+    }
+
     public func isFluorideSealedAt(x: Double, z: Double) -> Bool {
         let gx = Int(floor(x / GameConfig.cellSize))
         let gz = Int(floor(z / GameConfig.cellSize))

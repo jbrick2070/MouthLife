@@ -1095,8 +1095,9 @@ public final class WorldSession {
             }
         }
 
+        let domeRange = 5.2
         if bestDir == nil, let epsDomes = cartridge.epsDomes {
-            var bestDomeDist = 5.2
+            var bestDomeDist = domeRange
             for dome in epsDomes {
                 if !grid.isEpsArmoredAt(x: dome.cx, z: dome.cz) { continue }
                 let d = hypot(dome.cx - probePos.x, dome.cz - probePos.z)
@@ -1107,10 +1108,14 @@ public final class WorldSession {
             }
         }
 
-        if let bestDir {
-            return bestDir
+        if let bestDir { return bestDir }
+        let forward = Vec2(x: cos(probeFacingRad), z: sin(probeFacingRad))
+        if hydraII, cartridge.hostId == "prism_vault", let domes = cartridge.epsDomes {
+            for dome in domes where hypot(dome.cx - probePos.x, dome.cz - probePos.z) < domeRange {
+                if let edge = grid.aimAtDomeEdge(dome, from: probePos, forward: forward) { return edge }
+            }
         }
-        return Vec2(x: cos(probeFacingRad), z: sin(probeFacingRad))
+        return forward
     }
 
     private func stepStephanClock(dt: Double) {

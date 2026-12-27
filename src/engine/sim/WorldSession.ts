@@ -1004,8 +1004,9 @@ export class WorldSession {
       }
     }
 
+    const domeRange = 5.2;
     if (!bestDir && this.cartridge.epsDomes) {
-      let bestDomeDist = 5.2;
+      let bestDomeDist = domeRange;
       for (const dome of this.cartridge.epsDomes) {
         if (!this.grid.isEpsArmoredAt(dome.cx, dome.cz)) continue;
         const d = Math.hypot(dome.cx - this.probePos.x, dome.cz - this.probePos.z);
@@ -1020,7 +1021,15 @@ export class WorldSession {
     }
 
     if (bestDir) return bestDir;
-    return { x: Math.cos(this.probeFacingRad), z: Math.sin(this.probeFacingRad) };
+    const forward = { x: Math.cos(this.probeFacingRad), z: Math.sin(this.probeFacingRad) };
+    if (this.hydraII && this.cartridge.hostId === 'prism_vault' && this.cartridge.epsDomes) {
+      for (const dome of this.cartridge.epsDomes) {
+        if (Math.hypot(dome.cx - this.probePos.x, dome.cz - this.probePos.z) >= domeRange) continue;
+        const edge = this.grid.aimAtDomeEdge(dome, this.probePos, forward);
+        if (edge) return edge;
+      }
+    }
+    return forward;
   }
 
   private stepStephanClock(dt: number): void {
