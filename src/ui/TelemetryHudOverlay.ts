@@ -917,33 +917,33 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   /** The first cut at Star Dock opens a clear line to the still-unrestored gem. */
-  private dockGem(): Vec2 | null {
+  private dockGem(minAhead = 3.5): Vec2 | null {
     const { cartridge, probePos, sites } = this.session;
     if (cartridge?.hostId !== 'prism_vault' || this.mode !== 'ARCADE') return null;
     const site = sites[0];
-    if (!site || site.restored || probePos.z - site.pos.z < 3.5 || Math.abs(probePos.x - site.pos.x) > 3) return null;
+    if (!site || site.restored || probePos.z - site.pos.z < minAhead || Math.abs(probePos.x - site.pos.x) > 3) return null;
     return site.pos;
   }
 
-  /** Reserve the gem only while the Surge gain needs placing. */
-  private protectDockGem(boxes: ScreenBox[]): void {
-    const gem = this.dockGem();
-    if (!gem) return;
+  /** Keep the approach clear until the brush has swept past the gem. */
+  private dockGemBox(): ScreenBox | null {
+    const gem = this.dockGem(-0.75);
+    if (!gem) return null;
     const y = sampleTerrainHeight(this.session.cartridge, gem.x, gem.z);
     const far = this.sceneMgr.worldToScreen(gem.x - 0.65, y + 1, gem.z - 0.4);
     const near = this.sceneMgr.worldToScreen(gem.x + 0.65, y, gem.z + 0.55);
-    if (far.visible && near.visible) {
-      boxes.push({
-        cx: (far.x + near.x) / 2, cy: (far.y + near.y) / 2,
-        halfW: (near.x - far.x) / 2, halfH: (near.y - far.y) / 2,
-      });
-    }
+    if (!far.visible || !near.visible) return null;
+    return {
+      cx: (far.x + near.x) / 2, cy: (far.y + near.y) / 2,
+      halfW: (near.x - far.x) / 2 + 4, halfH: (near.y - far.y) / 2 + 3,
+    };
   }
 
   private tickCallouts(dt: number): void {
     const reduced = this.sceneMgr.isReducedMotion();
     const { w, hudBottom, deckTop } = this.frameBounds;
     const calloutBoxes: ScreenBox[] = [...this.frameOccupiedBoxes];
+    let dock: ScreenBox | null | undefined;
 
     for (const c of this.callouts) {
       if (!c.active) continue;
@@ -965,9 +965,22 @@ export class TelemetryHudOverlay implements OverlayView {
         continue;
       }
       const { w: pillW, h: pillH } = this.labelSize(c.el, `${c.el.className}|${c.el.textContent}`, 168, 28);
-      if (c.dockCut) this.protectDockGem(calloutBoxes);
+      // Project once for the whole group, only on frames with a visible label.
+      if (dock === undefined) {
+        dock = this.dockGemBox();
+        if (dock) calloutBoxes.push(dock);
+      }
+      let x = sp.x;
+      if (dock && w > this.frameBounds.h) {
+        // On a sideways phone there is no free row between the dome and
+        // the wings. Put each gain on the side of the cut that earned it.
+        const gap = dock.halfW + pillW * 0.55 + 8;
+        const side = sp.x < dock.cx - 1 ? -1 : 1;
+        const beside = dock.cx + side * gap;
+        if (beside > pillW / 2 + 8 && beside < w - pillW / 2 - 8 && Math.abs(x - dock.cx) < gap) x = beside;
+      }
       const placed = placeWorldCallout({
-        x: sp.x,
+        x,
         bottomY: sp.y,
         width: pillW,
         height: pillH,

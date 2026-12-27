@@ -227,6 +227,31 @@ describe('HYDRA-II', () => {
     expect(shown()).toHaveLength(4);
   });
 
+  it('leaves the gem visible when the combo rises during the approach on a sideways phone', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    session.probePos = { x: 10, z: 22.3 };
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const style = { transform: '' };
+    Object.assign(hud, {
+      session, mode: 'ARCADE', frameBounds: { w: 844, h: 390, hudBottom: 81, deckTop: 296 },
+      frameOccupiedBoxes: [], labelSize: () => ({ w: 112, h: 20 }),
+      callouts: [{ el: { style }, wx: 10, wy: 4, wz: 22.3, age: 0, life: 1.3, active: true }],
+      sceneMgr: {
+        isReducedMotion: () => true,
+        worldToScreen: (x: number, _y: number, z: number) =>
+          ({ x: 422 + (x - 10) * 50, y: z === 22.3 ? 130 : 120 + (z - 20) * 40, visible: true }),
+      },
+    });
+    const leftEdge = () => {
+      hud.tickCallouts(1 / 60);
+      return Number(style.transform.split('(')[1].split('px')[0]) - 56;
+    };
+    expect(leftEdge()).toBeGreaterThan(455);
+    session.probePos.z = 18;
+    expect(leftEdge()).toBe(366);
+  });
+
   it('separates exploration, dome hits and actual Surge gains on return trips', () => {
     const bus = new EventBus();
     const session = new WorldSession(bus);
