@@ -3,7 +3,7 @@ import { SMILE_ON_U_CHARITY } from '../config/charityInfo';
 import { getWorldDentalLesson } from '../config/dentalChart';
 import { homeBrushLabelLines } from '../config/homeDeck';
 import { HOME_ICON_SVG, SOUND_OFF_ICON_SVG, SOUND_ON_ICON_SVG } from './homeIcon';
-import { getHistoryNoteById } from '../config/hostsAndHistory';
+import { BONUS_CITIES, bonusCityIndex, getHistoryNoteById } from '../config/hostsAndHistory';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
@@ -30,6 +30,7 @@ export interface MissionReportData {
   /** Home's 2-Minute Brush label, in English ("2-Min Brush • Floss"). */
   brushLabel?: string;
   campaignMastered?: boolean;
+  journeyClears?: readonly string[];
   unlockedUpgradeNames?: string[];
 }
 
@@ -274,6 +275,22 @@ export class MissionReportOverlay implements OverlayView {
     root.appendChild(this.container);
 
     const { breakdown, won, mode } = this.report;
+    const stop = bonusCityIndex(this.report.worldId);
+    const journey = won && mode === 'ARCADE' && (stop >= 0 || this.report.campaignMastered);
+    if (journey) this.container.classList.add('journey-report');
+    const route = journey ? `<div class="journey-route">
+        <div class="journey-top"><strong data-no-translate>HYDRA-II</strong>
+          <span>${this.report.campaignMastered ? 'For the bold adventurer' : 'Explore the Dental Universe.'}</span>
+        </div>
+        <ol>${BONUS_CITIES.map((city) => {
+          const done = (this.report.journeyClears ?? []).includes(city.worldId);
+          const next = city.worldId === this.report.nextWorldId;
+          return `<li class="${done ? 'charted' : next ? 'up-next' : ''}">
+            <b aria-hidden="true">${done ? '✓' : '◆'}</b>
+            <span>${esc(city.city)}</span></li>`;
+        }).join('')}</ol>
+        ${this.report.campaignMastered ? '<span>Zip through a new gap to gain up to 6% Surge.</span>' : ''}
+      </div>` : '';
     const note = this.report.unlockedHistoryNoteId
       ? getHistoryNoteById(this.report.unlockedHistoryNoteId)
       : undefined;
@@ -303,6 +320,21 @@ export class MissionReportOverlay implements OverlayView {
             </div>
           </div>`
         : '';
+    const discovery = note
+              ? `<details id="report-field-note" class="report-lesson" open>
+                  <summary>📜 Field note unlocked: ${esc(note.title)}</summary>
+                  <div class="report-lesson-body">
+                    <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;"><span>${esc(note.yearLabel)}</span> • <span>${esc(dentalLesson.focusTeethBadge)}</span></div>
+                    <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.summary)}</div>
+                  </div>
+                </details>`
+              : `<details id="report-dental-lesson" class="report-lesson"${journey ? ' open' : ''}>
+                  <summary>🦷 Dental pearl: ${esc(dentalLesson.headline)}</summary>
+                  <div class="report-lesson-body">
+                    <div style="font-size:0.7rem;color:#5eead4;font-weight:700;">${esc(dentalLesson.focusTeethBadge)}</div>
+                    <div style="font-size:0.75rem;color:#cbd5e1;line-height:1.36;margin-top:3px;">${esc(dentalLesson.lesson)}</div>
+                  </div>
+                </details>`;
     const upgrades = this.report.unlockedUpgradeNames ?? [];
     const nextDive =
       won && mode === 'ARCADE' && this.report.nextWorldId && this.report.nextWorldTitle
@@ -345,6 +377,8 @@ export class MissionReportOverlay implements OverlayView {
       <div class="cosmic-card glass-card ui-interactive report-flex-card">
         <div class="report-scroll-body">
           ${cityHero}
+          ${route}
+          ${journey && stop >= 0 ? discovery : ''}
           <h2 id="report-headline" tabindex="-1" style="margin:0 0 6px 0;font-size:1.1rem;color:#fff;">${headline}</h2>
           ${
             this.report.newBest
@@ -353,7 +387,7 @@ export class MissionReportOverlay implements OverlayView {
           }
           ${
             this.report.campaignMastered
-              ? '<div id="badge-campaign-mastery" class="pill-badge" style="border-color:#5eead4;color:#99f6e4;margin-bottom:6px;display:inline-block;">🛰️ ALL 5 WORLDS CLEAN - You did it!</div><div class="report-invite"><strong>For the bold adventurer</strong><span>Explore the Dental Universe.</span></div>'
+              ? '<div id="badge-campaign-mastery" class="pill-badge" style="border-color:#5eead4;color:#99f6e4;margin-bottom:6px;display:inline-block;">🛰️ ALL 5 WORLDS CLEAN - You did it!</div>'
               : ''
           }
           ${
@@ -388,23 +422,7 @@ export class MissionReportOverlay implements OverlayView {
             </span>
           </div>
 
-          ${
-            note
-              ? `<details id="report-field-note" class="report-lesson" open>
-                  <summary>📜 Field note unlocked: ${esc(note.title)}</summary>
-                  <div class="report-lesson-body">
-                    <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;"><span>${esc(note.yearLabel)}</span> • <span>${esc(dentalLesson.focusTeethBadge)}</span></div>
-                    <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.summary)}</div>
-                  </div>
-                </details>`
-              : `<details id="report-dental-lesson" class="report-lesson">
-                  <summary>🦷 Dental pearl: ${esc(dentalLesson.headline)}</summary>
-                  <div class="report-lesson-body">
-                    <div style="font-size:0.7rem;color:#5eead4;font-weight:700;">${esc(dentalLesson.focusTeethBadge)}</div>
-                    <div style="font-size:0.75rem;color:#cbd5e1;line-height:1.36;margin-top:3px;">${esc(dentalLesson.lesson)}</div>
-                  </div>
-                </details>`
-          }
+          ${journey && stop >= 0 ? '' : discovery}
 
           <div id="report-charity-cta" class="charity-cta-strip">
             <span class="charity-cta-copy">

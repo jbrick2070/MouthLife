@@ -946,6 +946,10 @@ public func isCampaignWorldUnlocked(
 ) -> Bool {
     if worldId == "world_1" { return true }
     if let rec = worlds[worldId], rec.unlocked || rec.completed { return true }
+    if let stop = WorldRegistry.bonusWorldIds.firstIndex(of: worldId) {
+        return WorldRegistry.campaignWorldIds.allSatisfy { worlds[$0]?.completed == true }
+            && WorldRegistry.bonusWorldIds.prefix(stop).allSatisfy { worlds[$0]?.completed == true }
+    }
     if totalBrushStamps >= unlockStampsRequired { return true }
     if let idx = campaignWorldIds.firstIndex(of: worldId), idx > 0 {
         let prevId = campaignWorldIds[idx - 1]

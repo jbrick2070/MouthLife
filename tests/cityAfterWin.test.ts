@@ -3,7 +3,7 @@ import { createDefaultSave, createDefaultWorldRecord, decodeSaveFromSyncCode, en
 import { BONUS_CITIES, getHistoryNoteById, HOST_CITIES } from '../src/config/hostsAndHistory';
 import { getWorldDentalLesson } from '../src/config/dentalChart';
 import { BONUS_WORLD_IDS, getCartridgeById } from '../src/worlds/worldRegistry';
-import { cityAfterWin, reportNextCity } from '../src/ui/hudHelpers';
+import { cityAfterWin, isCampaignWorldUnlocked, reportNextCity } from '../src/ui/hudHelpers';
 
 const cleaned = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { completed: true }]));
 
@@ -38,6 +38,17 @@ describe('the optional journeys after the five-city victory', () => {
     expect(next('world_7', ...campaign, ...BONUS_WORLD_IDS)).toBeNull();
     expect(next('pulp_rescue', ...campaign)).toBeNull();
     expect(next('world_5', ...campaign, 'world_6')).toBe('world_8');
+  });
+
+  it('reveals the route in order, without making old clears depend on stamp counts', () => {
+    const open = (id: string, ...done: string[]) => isCampaignWorldUnlocked(id, cleaned(...done), 999, 0);
+    for (const [i, id] of BONUS_WORLD_IDS.entries()) {
+      expect(open(id)).toBe(false);
+      expect(open(id, ...campaign.slice(1), ...BONUS_WORLD_IDS.slice(0, i))).toBe(false);
+      expect(open(id, ...campaign, ...BONUS_WORLD_IDS.slice(0, i))).toBe(true);
+      expect(open(id, id)).toBe(true);
+      if (i) expect(open(id, ...campaign)).toBe(false);
+    }
   });
 
   it('links each stop to its own discovery, also on a replay', () => {

@@ -57,6 +57,20 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public let cosmicNodes: CosmicBackdropNodes
     public let companionNodes: CompanionArchNodes
     public let probeRig: HydraProbeRig
+    private let hydraFoils = HydraFoils()
+    private let zipLanding: SCNNode = {
+        let ring = SCNTorus(ringRadius: 0.49, pipeRadius: 0.05)
+        ring.ringSegmentCount = 32
+        ring.pipeSegmentCount = 5
+        let gold = SCNMaterial()
+        gold.lightingModel = .constant
+        gold.diffuse.contents = RenderBridge.color(hex: 0xFFF4B0)
+        ring.materials = [gold]
+        let node = SCNNode(geometry: ring)
+        node.castsShadow = false
+        node.isHidden = true
+        return node
+    }()
     /// The biting edge of a front tooth: the lower end of Home's sky.
     private let homeFrontTeethTop: SIMD3<Double>
     private let companionCrownAnchors: [TouchHit]
@@ -433,6 +447,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         scene.rootNode.addChildNode(probeRig.rootNode)
         scene.rootNode.addChildNode(probeRig.flossBeamNode)
         Self.configureShadowCasting(probeRig.rootNode)
+        probeRig.hullNode.addChildNode(hydraFoils.wings)
         probeRig.flossBeamNode.enumerateHierarchy { node, _ in node.castsShadow = false }
         probeRig.rootNode.isHidden = true
         probeRig.flossBeamNode.isHidden = true
@@ -658,6 +673,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         SpriteModels.useModels = qualityTier != .low
         SpriteModels.preload()
+        hydraFoils.wings.isHidden = !session.hydraII
+        hydraFoils.drive(speed: 0, zip: false, charged: false, still: true)
         HydraModel.setStageLook(aurora: cart.hostId == "orbit_aurora", on: probeRig)
         let stage = ProceduralMeshBuilder.buildCartridgeStageNodes(
             cartridge: cart,
@@ -665,6 +682,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         Self.useShadowReceivingLighting(stage.gingivaBedNode.geometry?.firstMaterial)
         Self.configureShadowCasting(stage.rootNode)
+        zipLanding.removeFromParentNode()
+        zipLanding.isHidden = true
+        if session.hydraII { stage.rootNode.addChildNode(zipLanding) }
         // A dome reads the enamel's own plaque grid, so it opens exactly where the armour is cracked; the floor
         // under it keeps a faint footprint.
         for dome in stage.epsDomeNodes.values {
@@ -1607,6 +1627,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         if cachedArcadeSnapshot == nil {
             cachedArcadeSnapshot = snap
         }
+        hydraFoils.drive(speed: snap.probeSpeed, zip: snap.probeZip != nil, charged: snap.hydraCharge > 0,
+                         still: reducedMotion || arcadePaused || appMode == .report)
         probeRig.updateAnimation(
             dt: dtFloat,
             nowSec: sceneNowSec,
@@ -1673,7 +1695,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             worldPos: SIMD3<Float>(Float(interpX), Float(interpY + 2.4), Float(interpZ)),
             weight: 0.85,
             depthStart: appMode == .report ? Float(BrushCamera.reportHazeStart) : 28.0,
-            depthDensity: 0.045
+            depthDensity: appMode == .report || !session.hydraII ? 0.045
+                : (cart.hostId == "geyser_reef" ? 0.055 : cart.hostId == "prism_vault" ? 0.036 : 0.049)
         )
         // The score screen's camera stands farther off than a dive's: the gum's haze starts past the board too,
         // or restored teeth and gum read olive grey.
@@ -1851,7 +1874,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
         }
 
+        zipLanding.isHidden = true
         if let zipHint = snap.nearestZipMouth, zipHint.distToEntry <= GameConfig.zipPromptRadius {
+            if !hydraFoils.wings.isHidden && snap.probeZip == nil && zipHint.inZipRange && appMode != .report {
+                let p = zipHint.exit
+                let h = groundUnder(cartridge: cart, x: p.x, z: p.z, radius: 0.6) + 0.35
+                zipLanding.simdPosition = SIMD3<Float>(Float(p.x), Float(h), Float(p.z))
+                zipLanding.isHidden = false
+            }
             if stage.zipReticleNode.isHidden { stage.zipReticleNode.isHidden = false }
             let y = Float(groundUnder(cartridge: cart, x: zipHint.entry.x, z: zipHint.entry.z, radius: 0.6) + 0.35)
             stage.zipReticleNode.simdPosition = SIMD3<Float>(Float(zipHint.entry.x), y, Float(zipHint.entry.z))

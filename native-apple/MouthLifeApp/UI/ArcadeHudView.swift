@@ -1211,6 +1211,14 @@ public struct ArcadeHudView: View {
                     lineWidth: surgeReady ? 2.2 : 1.3
                 )
             )
+            .overlay(alignment: .top) {
+                if snapshot.hydraCharge >= 1 {
+                    Text(verbatim: "+\(Int(snapshot.hydraCharge))%")
+                        .font(.caption.bold()).foregroundStyle(MLTheme.deepOcean)
+                        .padding(.horizontal, 6).background(MLTheme.fluorapatiteGold, in: Capsule())
+                        .offset(y: -12).allowsHitTesting(false)
+                }
+            }
             .shadow(color: surgeReady ? MLTheme.mintClean.opacity(0.75) : .clear, radius: 12)
         }
         .buttonStyle(.plain)

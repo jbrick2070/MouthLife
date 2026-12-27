@@ -1,6 +1,7 @@
 /** Pure HUD helpers (no DOM) so timers, wayfinders and hint persistence are unit-testable. */
 
 import { type BindingTable, CONTROL_ACTIONS, type ControlActionName, hidFromCode, hidToken } from '../engine/controls/controlBindings';
+import { BONUS_CITIES, bonusCityIndex, HOST_CITIES } from '../config/hostsAndHistory';
 import { fillLabels } from '../engine/controls/controlLegend';
 
 export function formatClock(totalSec: number, pad = false): string {
@@ -567,6 +568,11 @@ export function isCampaignWorldUnlocked(
   if (worldId === 'world_1') return true;
   const rec = worlds[worldId];
   if (rec?.unlocked || rec?.completed) return true;
+  const stop = bonusCityIndex(worldId);
+  if (stop >= 0) {
+    return HOST_CITIES.every((c) => worlds[c.worldId]?.completed)
+      && BONUS_CITIES.slice(0, stop).every((c) => worlds[c.worldId]?.completed);
+  }
   if (totalBrushStamps >= unlockStampsRequired) return true;
   const idx = campaignWorldIds.indexOf(worldId);
   if (idx > 0 && worlds[campaignWorldIds[idx - 1]]?.completed) return true;

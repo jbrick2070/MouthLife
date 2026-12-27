@@ -123,6 +123,7 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var effectiveBrushArcRad: Double
     public var scrubActive: Bool
     public var surgeMeter: Double
+    public var hydraCharge: Double = 0
     public var flossCooldown: Double
     public var discloseCooldown: Double
     public var discloseActiveRemaining: Double
@@ -181,6 +182,10 @@ public final class WorldSession {
     public var probeFacingRad: Double = 0
     public var probeSpeed: Double = 0
     public var probeZip: ProbeZipState? = nil
+    private var crossedGaps: Set<String> = []
+    public private(set) var hydraII = false
+    private var lastHydraCharge: Double = 0
+    private var hydraChargeAt = -Double.infinity
     private var knockbackVel: Vec2 = .zero
     private var knockbackTimer: Double = 0
 
@@ -326,6 +331,10 @@ public final class WorldSession {
         self.probeFacingRad = cartridge.probeSpawnFacingRad ?? 0
         self.probeSpeed = 0
         self.probeZip = nil
+        hydraII = mode == .arcade && WorldRegistry.bonusWorldIds.contains(cartridge.id)
+        crossedGaps.removeAll(keepingCapacity: true)
+        lastHydraCharge = 0
+        hydraChargeAt = -Double.infinity
         self.knockbackTimer = 0
         self.knockbackVel = .zero
         self.lastScrubHeld = false
@@ -769,6 +778,7 @@ public final class WorldSession {
             // A finished stage no longer brushes (no foam, no sound), even if the button is still held.
             scrubActive: lastScrubHeld && !isCompleted,
             surgeMeter: surgeMeter,
+            hydraCharge: elapsedSec - hydraChargeAt < 0.5 ? lastHydraCharge : 0,
             flossCooldown: flossCooldown,
             discloseCooldown: discloseCooldown,
             discloseActiveRemaining: discloseActiveRemaining,
@@ -1015,7 +1025,13 @@ public final class WorldSession {
             Double(targetsHit) * perTargetSurge +
             Double(gridRes.newlyCleanedCells) * GameConfig.surgePerCleanedCell +
             Double(epsCracked) * GameConfig.surgePerEpsCellCracked
-        let surgeDelta = addSurge(rawSurge)
+        var surgeDelta = addSurge(rawSurge)
+        // One small Surge lift per new crossing. A return zip or a full meter cannot bank charge.
+        if hydraII, let zipCandidate, crossedGaps.insert(zipCandidate.alley.id).inserted {
+            lastHydraCharge = addSurge(6)
+            hydraChargeAt = elapsedSec
+            surgeDelta += lastHydraCharge
+        }
 
         scoring.recordFlossSlice(targetsHit: targetsHit, cellsCleaned: gridRes.newlyCleanedCells)
 

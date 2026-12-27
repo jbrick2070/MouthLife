@@ -691,7 +691,10 @@ public struct CompanionHubView: View {
                         // The story line lives in the Almanac; here it only shows when it tells you
                         // something you need (how to unlock this world).
                         if !activeUnlocked {
-                            Text(L10n.t("Needs \(activeHost.unlockStampsRequired) Habit Stamps, or finish the city before it"))
+                            let campaignDone = WorldRegistry.campaignWorldIds.allSatisfy { save.worlds[$0]?.completed == true }
+                            let hint = campaignDone ? "Finish the previous stop first." : "Finish all five cities first."
+                            Text(L10n.t(WorldRegistry.bonusWorldIds.contains(activeHost.worldId) ? hint
+                                : "Needs \(activeHost.unlockStampsRequired) Habit Stamps, or finish the city before it"))
                                 .font(.system(.caption2, design: .rounded))
                                 .foregroundStyle(MLTheme.amberWarn)
                                 .lineLimit(1)
@@ -739,7 +742,9 @@ public struct CompanionHubView: View {
     private func isWorldUnlocked(_ host: HostCityDef) -> Bool {
         if host.worldId == "world_1" { return true }
         if save.worlds[host.worldId]?.unlocked == true { return true }
-        return save.totalBrushStamps >= host.unlockStampsRequired
+        return isCampaignWorldUnlocked(worldId: host.worldId, worlds: save.worlds,
+                                       totalBrushStamps: save.totalBrushStamps,
+                                       unlockStampsRequired: host.unlockStampsRequired)
     }
 
     /// The top strip's readouts. `keep` drops the least important ones on narrow phones (3 = all);

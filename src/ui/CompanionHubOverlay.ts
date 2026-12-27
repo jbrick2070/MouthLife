@@ -823,6 +823,7 @@ export class CompanionHubOverlay implements OverlayView {
     this.actions.onPlayUiTap();
     this.actions.onTabChanged('globe', this.selectedCityId);
     this.render();
+    this.focusCityPill(this.selectedCityId);
   }
 
   /** Re-render drops focus; put keyboard players back on the city they just picked. */
@@ -1463,6 +1464,8 @@ export class CompanionHubOverlay implements OverlayView {
       isCampaignWorldUnlocked(c.worldId, save.worlds, save.totalBrushStamps, c.unlockStampsRequired, campaignIds);
     const worldUnlocked = isCityUnlocked(city);
     const stageIdx = campaignIds.indexOf(city.worldId);
+    const bonusLocked = stageIdx < 0 && !worldUnlocked;
+    const journeyHint = cleared < campaignIds.length ? 'Finish all five cities first.' : 'Finish the previous stop first.';
     const prevWorldTitle =
       stageIdx > 0 && isPlayableWorld(campaignIds[stageIdx - 1])
         ? getCartridgeById(campaignIds[stageIdx - 1]).title
@@ -1529,6 +1532,7 @@ export class CompanionHubOverlay implements OverlayView {
               ? `<strong style="color:#5eead4;">${escapeHtml(getCartridgeById(city.worldId).title)}</strong><span class="mob-hide"> • ${escapeHtml(
                   getCartridgeById(city.worldId).challengeBlurb ?? '3 Zones • Brush + Floss Zip + Fluoride Surge'
                 )}</span><span class="mob-only"> • ${escapeHtml(city.hostName)}</span>`
+              : bonusLocked ? `🔒 <span>${journeyHint}</span>`
               : city.playableInSlice && isPlayableWorld(city.worldId)
                 ? `<strong style="color:#fde68a;">🔒 ${escapeHtml(getCartridgeById(city.worldId).title)}</strong> • Clear ${escapeHtml(prevWorldTitle)} or ${city.unlockStampsRequired} Stamps (${save.totalBrushStamps}/${city.unlockStampsRequired})`
                 : `<span class="mob-hide">Coming Soon • </span>${stampUnlocked ? 'Milestone Reached!' : `Unlocks at ${city.unlockStampsRequired} Stamps`}`

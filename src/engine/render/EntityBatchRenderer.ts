@@ -26,6 +26,7 @@ import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
 import type { SpriteModels } from './models/spriteModels';
 import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
+import { hydraIIMesh } from './models/hydraII';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
 import { acidPuddleGeometry, acidPuddleMaterial, setAcidHills } from './models/acidPuddle';
 import { BEACON_GEM_RADIUS, gemGeometry, lensGeometry, lensMaterial, SITE_GEM_RADIUS, strandGeometry, whitened } from './models/stageGems';
@@ -552,6 +553,12 @@ export class EntityBatchRenderer {
 
   // HYDRA-1 articulated micro-dental craft
   private probeGroup = new THREE.Group();
+  private foils?: ReturnType<typeof hydraIIMesh>;
+  private jetWash?: ReturnType<typeof hydraIIMesh>;
+  private zipLanding = new THREE.Mesh(
+    new THREE.RingGeometry(0.44, 0.54, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0xfff4b0, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false }),
+  );
   /** The ship's built-up parts (hull, dome, brush tufts): hidden while the 3D model stands in for them. */
   private readonly builtUpShip: THREE.Object3D[] = [];
   /** The flat game's 3D models (`setSpriteModels`); the VR edition never sets them. */
@@ -750,7 +757,10 @@ export class EntityBatchRenderer {
     this.zipReticle = new THREE.Mesh(buildZipReticleGeometry(), this.zipReticleMat);
     this.zipReticle.visible = false;
     this.zipReticle.frustumCulled = false;
-    this.arcadeEntitiesGroup.add(this.zipReticle);
+    this.zipLanding.visible = false;
+    this.zipLanding.material.forceSinglePass = true;
+    this.zipLanding.userData[NO_SUN_SHADOW] = true;
+    this.arcadeEntitiesGroup.add(this.zipReticle, this.zipLanding);
 
     // Taut glowing C-curve floss filament
     this.flossMat = new THREE.ShaderMaterial({
@@ -1228,6 +1238,20 @@ export class EntityBatchRenderer {
     const zipStretch = zipping ? 1.25 : 1.0;
     this.probeGroup.scale.set(zipStretch, zipping ? 0.85 : 1.0, zipping ? 0.9 : 1.0);
 
+    if (session.hydraII && !this.foils) {
+      this.foils = hydraIIMesh(false);
+      this.jetWash = hydraIIMesh(true);
+      this.probeGroup.add(this.foils, this.jetWash);
+    }
+    if (this.foils && this.jetWash) {
+      this.foils.visible = session.hydraII;
+      const charged = session.hydraCharge > 0;
+      const throttle = zipping || charged ? 1 : Math.min(1, Math.abs(session.probeSpeed) / 9.2);
+      this.jetWash.visible = session.hydraII && !report && !reducedMotion && dt > 0 && throttle >= 0.08;
+      this.jetWash.scale.x = (charged ? 1.35 : 0.88) * throttle;
+      this.jetWash.material.opacity = 0.35 + 0.6 * throttle;
+    }
+
     const sonicAmp = scrubbingActive ? 0.42 : 0.07;
     const sonicFreq = scrubbingActive ? 62 : 9;
     for (let i = 0; i < this.tuftRest.length; i++) {
@@ -1301,10 +1325,17 @@ export class EntityBatchRenderer {
     // Projected aim / zip reticle when HYDRA-1 nears an interdental alley mouth
     const alleyHex = pickAlleyReticleTint(cart.palette);
     const hint = zipping || report ? null : findNearestZipMouth(session.probePos, cart.interdentalAlleys, cart.wallBoxes);
+    this.zipLanding.visible = session.hydraII && !!hint?.inZipRange;
     if (hint) {
+      if (this.zipLanding.visible) {
+        const { x, z } = hint.exit;
+        this.zipLanding.position.set(x, groundUnder(cart, x, z, 0.6) + 0.35, z);
+      }
       const ex = hint.exit.x - hint.entry.x;
       const ez = hint.exit.z - hint.entry.z;
-      const y = sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 0.12;
+      const y = session.hydraII
+        ? groundUnder(cart, hint.entry.x, hint.entry.z, 0.6) + 0.35
+        : sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 0.12;
       this.zipReticle.visible = true;
       this.zipReticle.position.set(hint.entry.x, y, hint.entry.z);
       this.zipReticle.rotation.set(0, -Math.atan2(ez, ex), 0);
@@ -1343,7 +1374,8 @@ export class EntityBatchRenderer {
       this.flossMesh.visible = false;
     }
 
-    this.dressTrinkets(!!models);
+    // Cut gems are local geometry. Keep them visible while the larger model pack downloads.
+    this.dressTrinkets(this.qualityTier !== 'low');
 
     // 2. Biofilm bridges (pulsing slime cords tinted for per-world contrast)
     const bridgeHex = pickBridgeTint(cart.palette);
@@ -1744,6 +1776,10 @@ export class EntityBatchRenderer {
   }
 
   dispose(): void {
+    for (const mesh of [this.foils, this.jetWash, this.zipLanding]) {
+      mesh?.geometry.dispose();
+      mesh?.material.dispose();
+    }
     this.probeHullShadowMat.dispose();
     this.shadowTex.dispose();
   }

@@ -57,6 +57,22 @@ final class CityAfterWinTests: XCTestCase {
         XCTAssertEqual(restored.unlockedHistoryNotes, save.unlockedHistoryNotes)
     }
 
+    func testJourneyHasItsOwnOrderEvenWithManyStamps() {
+        var worlds = cleaned("world_1", "world_2", "world_3", "world_4")
+        func open(_ id: String) -> Bool {
+            isCampaignWorldUnlocked(worldId: id, worlds: worlds, totalBrushStamps: 999, unlockStampsRequired: 0)
+        }
+        XCTAssertFalse(open("world_6"))
+        worlds["world_5"] = cleaned("world_5")["world_5"]
+        for (i, id) in WorldRegistry.bonusWorldIds.enumerated() {
+            XCTAssertTrue(open(id))
+            for locked in WorldRegistry.bonusWorldIds.dropFirst(i + 1) { XCTAssertFalse(open(locked)) }
+            worlds[id] = cleaned(id)[id]
+        }
+        worlds = cleaned("world_7")
+        XCTAssertTrue(open("world_7"))
+    }
+
     func testARescueLeadsNowhere() {
         XCTAssertNil(cityAfterWin(worldId: "pulp_rescue", worlds: [:]))
     }

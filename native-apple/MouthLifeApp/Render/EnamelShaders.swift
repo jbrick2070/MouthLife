@@ -996,6 +996,8 @@ public enum EnamelShaders {
         } else {
             cleanEnamel += sky * (0.06 + 0.5 * fresnel + 0.11 * streak * streak) * (1.0 - plaqueMask);
         }
+        float rim = skyGlossMatrix[2].z * streak * streak * (1.0 - plaqueMask);
+        cleanEnamel = mix(cleanEnamel, sky, 0.16 * rim) + float3(0.10, 0.12, 0.14) * rim * rim;
     }
     float3 baseColor = mix(cleanEnamel, plaqueLit, plaqueMask);
     // Contact shadow on clean enamel right beside a plaque edge, and a darker foot under thick biofilm.
@@ -1803,6 +1805,9 @@ public enum EnamelShaders {
         "tokyo": (0xF472B6, 0x7C6CF0),
         "accra": (0xFDC04A, 0xE0607A),
         "orbit_aurora": (0x5EEAD4, 0x6F8FD8),
+        "geyser_reef": (0x6EFFDB, 0x3066AF),
+        "prism_vault": (0xFF9BD9, 0x8069FD),
+        "lantern_canals": (0xFFBB57, 0x9555BE),
     ]
 
     /// `gumHex`: the gum under the rows of teeth. `domeCalm`: how much of the slime armour's floor pattern gives way to a real dome standing over it.
@@ -1811,7 +1816,8 @@ public enum EnamelShaders {
         let matrix = RenderBridge.scnMat4(
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.low), 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: sky.high), 0),
-            SIMD4<Float>(domeCalm, Float(StageSky.folds(host: hostId)), 0, 0),
+            SIMD4<Float>(domeCalm, Float(StageSky.folds(host: hostId)),
+                         ["geyser_reef", "prism_vault", "lantern_canals"].contains(hostId) ? 1 : 0, 0),
             SIMD4<Float>(RenderBridge.srgbSIMD3(hex: gumHex), 0)
         )
         material.setValue(NSValue(scnMatrix4: matrix), forKey: "skyGlossMatrix")

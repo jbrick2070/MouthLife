@@ -826,16 +826,38 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
-.report-invite {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
+.journey-route {
+  background: radial-gradient(ellipse at 5% 130%, #15596d 0%, transparent 70%),
+    linear-gradient(120deg, #0c1b35, #261c4e);
   color: #e0f2fe;
-  font-size: 0.84rem;
-  margin: 4px 0 12px;
+  border: 1px solid #8576bb;
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  font-size: 0.8rem;
+  line-height: 1.34;
 }
-.report-invite strong { color: #fde68a; }
+.journey-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
+.journey-top strong { font-size: 0.97rem; letter-spacing: 0.08em; color: #ffda89; }
+.journey-top span { font-weight: 700; }
+.journey-route ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 4px;
+}
+.journey-route li { position: relative; display: grid; justify-items: center; gap: 3px; padding: 0 2px; text-align: center; font-size: 0.73rem; color: #d8d5f1; }
+.journey-route li:not(:last-child)::before { content: ''; position: absolute; left: 50%; top: 10px; width: 100%; height: 1px; background: #938dcd; }
+.journey-route b { position: relative; z-index: 1; display: grid; place-content: center; border-radius: 50%; width: 21px; height: 21px; background: #0b1631; border: 1px solid currentColor; }
+.journey-route .charted { color: #83ffdf; font-weight: 700; }
+.journey-route .up-next { color: #ffe29e; font-weight: 700; }
+.journey-route .up-next b { box-shadow: 0 0 10px #fcba5475; }
+@media (orientation: portrait) {
+  .hub-shell.journey-report .cosmic-card.report-flex-card {
+    max-height: min(72dvh, calc(100dvh - var(--safe-top) - var(--safe-bottom) - 82px));
+  }
+}
 
 .city-strip {
   display: flex;
@@ -2956,6 +2978,21 @@ textarea:focus-visible {
     transparent var(--surge-pct)
   ) !important;
 }
+.surge-meter-btn[data-lift] { position: relative; overflow: visible; }
+.surge-meter-btn[data-lift]::after {
+  content: attr(data-lift);
+  position: absolute;
+  inset: auto auto calc(100% - 4px) 50%;
+  transform: translateX(-50%);
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: #ffda89;
+  color: #091b35;
+  font-size: 0.78rem;
+  font-weight: 800;
+  pointer-events: none;
+}
+
 .surge-meter-btn.surge-ready {
   border-color: #5eead4 !important;
   box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.32), 0 0 14px rgba(45, 212, 191, 0.48);

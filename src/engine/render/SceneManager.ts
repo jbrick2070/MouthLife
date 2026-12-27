@@ -1448,12 +1448,16 @@ export class SceneManager {
   private updateOralLighting(nowSec: number, arcade: boolean, session: WorldSession): void {
     const detail = this.activeTier === 'low' ? 0 : this.activeTier === 'medium' ? 1 : 2;
     const motionTime = this.reducedMotion ? 0 : nowSec;
+    // Steam softens the far reef. Inside the vault, let the distant gates stay sharp.
+    const fogDensity = !arcade ? 0.095 : session.hydraII && this.currentMode !== 'REPORT'
+      ? (session.cartridge.hostId === 'geyser_reef' ? 0.064 : session.cartridge.hostId === 'prism_vault' ? 0.042 : 0.058)
+      : 0.053;
     const fogStart = hazeStart(this.currentMode === 'REPORT' ? 'report' : arcade ? 'stage' : 'mouth', this.rigPos.distanceTo(this.currentLookAt));
     const update = (material: THREE.ShaderMaterial) => {
       const u = material.uniforms;
       u.uDetail.value = detail;
       u.uMotionTime.value = motionTime;
-      u.uDepthCue.value.set(fogStart, arcade ? 0.053 : 0.095);
+      u.uDepthCue.value.set(fogStart, fogDensity);
       u.uHeadlamp.value.set(
         session.probePos.x + Math.cos(session.probeFacingRad) * 0.95,
         session.probeY + 1.35,

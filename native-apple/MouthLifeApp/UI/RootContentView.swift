@@ -464,6 +464,7 @@ public struct RootContentView: View {
                         unlockedHistoryNoteId: coordinator.lastUnlockedNoteId,
                         newlyUnlockedUpgradeIds: coordinator.lastUnlockedUpgradeIds,
                         nextWorldId: coordinator.cityAfterReport,
+                        journeyClears: Set(WorldRegistry.bonusWorldIds.filter { coordinator.save.worlds[$0]?.completed == true }),
                         brushLabel: L10n.t(BrushCoachCopy.hubStartBrushLabel(for: coordinator.coachLanguage, rinse: coordinator.includeRinse)),
                         onBrush: { coordinator.brushFromReport() },
                         onPlayNextWorld: { nextId in coordinator.launchArcadeWorld(nextId) },

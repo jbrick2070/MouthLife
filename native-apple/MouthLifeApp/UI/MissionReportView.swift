@@ -9,6 +9,7 @@ public struct MissionReportView: View {
     public let unlockedHistoryNoteId: String?
     public let newlyUnlockedUpgradeIds: [String]
     public let nextWorldId: String?
+    public let journeyClears: Set<String>
     /// Home's 2-Minute Brush label, translated ("2-Min Brush • Floss").
     public let brushLabel: String
 
@@ -32,6 +33,7 @@ public struct MissionReportView: View {
         unlockedHistoryNoteId: String?,
         newlyUnlockedUpgradeIds: [String],
         nextWorldId: String?,
+        journeyClears: Set<String> = [],
         brushLabel: String,
         onBrush: @escaping () -> Void,
         onPlayNextWorld: @escaping (String) -> Void,
@@ -45,6 +47,7 @@ public struct MissionReportView: View {
         self.unlockedHistoryNoteId = unlockedHistoryNoteId
         self.newlyUnlockedUpgradeIds = newlyUnlockedUpgradeIds
         self.nextWorldId = nextWorldId
+        self.journeyClears = journeyClears
         self.brushLabel = brushLabel
         self.onBrush = onBrush
         self.onPlayNextWorld = onPlayNextWorld
@@ -58,7 +61,8 @@ public struct MissionReportView: View {
     private var cityHero: some View {
         let restored = L10n.t("ARCH RESTORED • \(L10n.t(cartridge.title).uppercased())")
             .components(separatedBy: " • ").first ?? ""
-        let place = HostsAndHistory.host(forWorldId: cartridge.id)?.city
+        let host = HostsAndHistory.host(forWorldId: cartridge.id)?.city
+        let place = host == cartridge.title ? nil : host
         return VStack(alignment: .leading, spacing: 8) {
             Text(L10n.t(cartridge.title))
                 .font(.system(.largeTitle, design: .rounded, weight: .black))
@@ -103,9 +107,54 @@ public struct MissionReportView: View {
             && nextWorldId.map { WorldRegistry.bonusWorldIds.contains($0) } == true
     }
 
-    public var body: some View {
-        let lesson = DentalChart.worldLesson(forWorldId: cartridge.id, mode: mode)
+    private var discovery: Bool { won && WorldRegistry.bonusWorldIds.contains(cartridge.id) }
 
+    private var journey: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: "HYDRA-II")
+                .font(.system(.headline, design: .rounded, weight: .black))
+                .tracking(1.4)
+                .foregroundStyle(MLTheme.fluorapatiteGold)
+            Text(L10n.t(offersJourney ? "For the bold adventurer" : "Explore the Dental Universe."))
+                .font(.subheadline.bold())
+            HStack(alignment: .top, spacing: 4) {
+                ForEach(HostsAndHistory.bonusCities) { city in
+                    let done = journeyClears.contains(city.worldId)
+                    let current = city.worldId == nextWorldId
+                    VStack(spacing: 3) {
+                        Image(systemName: done ? "checkmark.circle.fill" : current ? "diamond.fill" : "diamond")
+                        Text(L10n.t(city.city)).font(.caption.bold()).multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(done ? MLTheme.mintClean : current ? MLTheme.fluorapatiteGold : MLTheme.textPrimary)
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            if offersJourney {
+                Text(L10n.t("Zip through a new gap to gain up to 6% Surge.")).font(.caption)
+            }
+        }
+        .padding(12)
+        .background(LinearGradient(colors: [Color.indigo.opacity(0.56), Color.teal.opacity(0.25)],
+                                   startPoint: .topTrailing, endPoint: .bottomLeading), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var dentalStory: some View {
+        let lesson = DentalChart.worldLesson(forWorldId: cartridge.id, mode: mode)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.t(lesson.focusTeethBadge).uppercased())
+                .font(.system(.caption2, design: .rounded, weight: .heavy))
+                .foregroundStyle(MLTheme.cyanAccent)
+            Text(L10n.t(lesson.headline))
+                .font(.system(.subheadline, design: .rounded, weight: .bold))
+                .foregroundStyle(MLTheme.textPrimary)
+            Text(L10n.t(lesson.lesson))
+                .font(.system(.caption, design: .rounded))
+                .foregroundStyle(MLTheme.textSecondary)
+        }
+        .mlGlassCard()
+    }
+
+    public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if !actionsPinned { nextSteps }
@@ -134,15 +183,9 @@ public struct MissionReportView: View {
                             )
                     }
 
-                    if offersJourney {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Label(L10n.t("For the bold adventurer"), systemImage: "sparkles")
-                                .font(.headline)
-                                .foregroundStyle(MLTheme.fluorapatiteGold)
-                            Text(L10n.t("Explore the Dental Universe."))
-                                .font(.subheadline)
-                                .foregroundStyle(MLTheme.textPrimary)
-                        }
+                    if offersJourney || (won && WorldRegistry.bonusWorldIds.contains(cartridge.id)) {
+                        journey
+                        if discovery { dentalStory }
                     }
 
                     HStack(alignment: .firstTextBaseline) {
@@ -173,7 +216,7 @@ public struct MissionReportView: View {
                 .mlGlassCard(borderColor: MLTheme.fluorapatiteGold.opacity(0.45))
 
                 // Newly Unlocked Almanac Note / Upgrade Callouts
-                if let noteId = unlockedHistoryNoteId,
+                if !discovery, let noteId = unlockedHistoryNoteId,
                    let note = HostsAndHistory.historicalFieldNotes.first(where: { $0.id == noteId }) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L10n.t("NEW FIELD NOTE UNLOCKED • \(L10n.t(note.yearLabel).uppercased())"))
@@ -182,7 +225,7 @@ public struct MissionReportView: View {
                         Text(L10n.t(note.title))
                             .font(.system(.subheadline, design: .rounded, weight: .bold))
                             .foregroundStyle(MLTheme.textPrimary)
-                        Text(L10n.t(WorldRegistry.bonusWorldIds.contains(cartridge.id) ? note.enamelLesson : note.summary))
+                        Text(L10n.t(note.summary))
                             .font(.system(.caption, design: .rounded))
                             .foregroundStyle(MLTheme.textSecondary)
                     }
@@ -205,19 +248,7 @@ public struct MissionReportView: View {
                     .mlGlassCard()
                 }
 
-                // Clinical Dental Lesson Card
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.t(lesson.focusTeethBadge).uppercased())
-                        .font(.system(.caption2, design: .rounded, weight: .heavy))
-                        .foregroundStyle(MLTheme.cyanAccent)
-                    Text(L10n.t(lesson.headline))
-                        .font(.system(.subheadline, design: .rounded, weight: .bold))
-                        .foregroundStyle(MLTheme.textPrimary)
-                    Text(L10n.t(lesson.lesson))
-                        .font(.system(.caption, design: .rounded))
-                        .foregroundStyle(MLTheme.textSecondary)
-                }
-                .mlGlassCard()
+                if !discovery { dentalStory }
 
                 if !actionsPinned { leaveRow }
             }

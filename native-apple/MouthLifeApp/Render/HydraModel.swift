@@ -168,3 +168,95 @@ enum HydraModel {
         return context.makeImage()
     }
 }
+
+/// The same faceted HYDRA-II rails as the flat web game. One geometry for both wings and a second
+/// for the exhaust. They share the base ship's local axes and add no physics bodies or shadow passes.
+final class HydraFoils {
+    private struct Rail: Decodable {
+        let finish: String
+        let stations: [[Float]]
+        init(from decoder: Decoder) throws {
+            var list = try decoder.unkeyedContainer()
+            finish = try list.decode(String.self)
+            stations = try list.decode([[Float]].self)
+        }
+    }
+    private struct Kit: Decodable {
+        let finishes: [String: [String]]
+        let foils: [Rail]
+        let wash: [Rail]
+    }
+
+    let wings = SCNNode()
+    private let wash = SCNNode()
+
+    init() {
+        wings.name = "hydra_ii"
+        wings.isHidden = true
+        guard let url = Bundle.main.url(forResource: "hydra-ii", withExtension: "json", subdirectory: "AppleModels"),
+              let data = try? Data(contentsOf: url), let kit = try? JSONDecoder().decode(Kit.self, from: data) else { return }
+        wings.geometry = Self.geometry(kit.foils, kit)
+        wash.geometry = Self.geometry(kit.wash, kit)
+        wash.geometry?.firstMaterial?.writesToDepthBuffer = false
+        wash.simdPosition.x = -0.93
+        wash.isHidden = true
+        for node in [wings, wash] {
+            node.castsShadow = false
+            node.renderingOrder = 42
+        }
+        wings.addChildNode(wash)
+    }
+
+    func drive(speed: Double, zip: Bool, charged: Bool, still: Bool) {
+        guard !wings.isHidden else { return }
+        let throttle = Float(zip || charged ? 1 : min(1, abs(speed) / 9.2))
+        wash.isHidden = still || throttle < 0.08
+        if !wash.isHidden {
+            wash.simdScale.x = (charged ? 1.35 : 0.88) * throttle
+            wash.opacity = CGFloat(0.35 + 0.6 * throttle)
+        }
+    }
+
+    private static func geometry(_ rails: [Rail], _ kit: Kit) -> SCNGeometry {
+        let profile: [(Float, Float)] = [(-0.6,1),(0.6,1),(1,0.55),(1,-0.55),(0.6,-1),(-0.6,-1),(-1,-0.55),(-1,0.55)]
+        var points: [SCNVector3] = []
+        var colors: [Float] = []
+        for rail in rails {
+            let stations = rail.stations
+            guard stations.count >= 2, stations.allSatisfy({ $0.count == 5 }),
+                  let swatch = kit.finishes[rail.finish], swatch.count == 5 else { continue }
+            let tints = swatch.map { RenderBridge.linearSIMD3(hex: UInt32($0, radix: 16) ?? 0xffffff) }
+            for sign: Float in [-1, 1] {
+                func emit(_ index: Int, _ side: Int, _ tint: Int) {
+                    let s = stations[index], (u, v) = profile[side % 8], c = tints[tint]
+                    points.append(SCNVector3(s[0], s[1] + s[3] * v, sign * (s[2] + s[4] * u)))
+                    colors += [c.x, c.y, c.z, 1]
+                }
+                for i in 0..<8 {
+                    let t = min(i, 8 - i)
+                    for j in 1..<stations.count {
+                        emit(j-1,i,t); emit(j-1,i+1,t); emit(j,i,t)
+                        emit(j,i,t); emit(j-1,i+1,t); emit(j,i+1,t)
+                    }
+                    if i > 0 && i < 7 {
+                        for end in [0, stations.count - 1] {
+                            emit(end,0,1); emit(end,i,1); emit(end,i+1,1)
+                        }
+                    }
+                }
+            }
+        }
+        let color = SCNGeometrySource(
+            data: colors.withUnsafeBufferPointer { Data(buffer: $0) }, semantic: .color, vectorCount: points.count,
+            usesFloatComponents: true, componentsPerVector: 4, bytesPerComponent: 4, dataOffset: 0, dataStride: 16
+        )
+        let faces = SCNGeometryElement(indices: Array(0..<UInt32(points.count)), primitiveType: .triangles)
+        let geometry = SCNGeometry(sources: [SCNGeometrySource(vertices: points), color], elements: [faces])
+        let paint = SCNMaterial()
+        paint.lightingModel = .constant
+        paint.diffuse.contents = RenderBridge.color(hex: 0xffffff)
+        paint.isDoubleSided = true
+        geometry.materials = [paint]
+        return geometry
+    }
+}

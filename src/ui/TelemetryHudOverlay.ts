@@ -1715,6 +1715,14 @@ export class TelemetryHudOverlay implements OverlayView {
       );
     }
     this.lastSurgeReady = surgeReady;
+    const lift = Math.floor(this.session.hydraCharge);
+    if (lift || this.surgeBtnEl?.dataset.lift || this.surgeDeskBtnEl?.dataset.lift) {
+      for (const button of [this.surgeBtnEl, this.surgeDeskBtnEl]) {
+        if (!button) continue;
+        if (lift) button.dataset.lift = `+${lift}%`;
+        else delete button.dataset.lift;
+      }
+    }
     if (this.surgeBtnEl) {
       const compact = this.isCompactScreen();
       if (compact) {

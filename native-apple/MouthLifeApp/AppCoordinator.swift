@@ -909,7 +909,9 @@ public final class AppCoordinator {
         if worldId == "world_1" { return true }
         if save.worlds[worldId]?.unlocked == true { return true }
         guard let host = HostsAndHistory.host(forWorldId: worldId) else { return false }
-        return save.totalBrushStamps >= host.unlockStampsRequired
+        return isCampaignWorldUnlocked(worldId: worldId, worlds: save.worlds,
+                                       totalBrushStamps: save.totalBrushStamps,
+                                       unlockStampsRequired: host.unlockStampsRequired)
     }
 
     private func labelForStation(_ station: RadioStation) -> String {

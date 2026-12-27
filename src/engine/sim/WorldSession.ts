@@ -57,6 +57,7 @@ import {
   SURGE_PER_FLOSS_TARGET,
   SURGE_PER_SITE_RESTORED,
 } from '../../config/gameConfig';
+import { bonusCityIndex } from '../../config/hostsAndHistory';
 import type { EventBus } from '../EventBus';
 import {
   buildAlleyWalls,
@@ -126,6 +127,14 @@ export class WorldSession {
   private simProbeY = 0;
   private framesSinceStep = 0;
   probeZip: ProbeZipState | null = null;
+  // HYDRA-II rewards exploration once per passage in this dive, in either direction.
+  private readonly crossedGaps = new Set<string>();
+  hydraII = false;
+  private lastHydraCharge = 0;
+  private hydraChargeAt = -Infinity;
+  get hydraCharge(): number {
+    return this.elapsedSec - this.hydraChargeAt < 0.5 ? this.lastHydraCharge : 0;
+  }
   private knockbackVel: Vec2 = { x: 0, z: 0 };
   private knockbackTimer = 0;
 
@@ -219,6 +228,10 @@ export class WorldSession {
     this.prevProbeZ = this.probePos.z;
     this.prevProbeY = this.probeY;
     this.probeZip = null;
+    this.hydraII = mode === 'ARCADE' && bonusCityIndex(cartridge.id) >= 0;
+    this.crossedGaps.clear();
+    this.lastHydraCharge = 0;
+    this.hydraChargeAt = -Infinity;
     this.knockbackTimer = 0;
     this.knockbackVel = { x: 0, z: 0 };
 
@@ -913,7 +926,13 @@ export class WorldSession {
       targetsHit * perTargetSurge +
       gridRes.newlyCleanedCells * SURGE_PER_CLEANED_CELL +
       epsCracked * SURGE_PER_EPS_CELL_CRACKED;
-    const surgeDelta = this.addSurge(rawSurge);
+    let surgeDelta = this.addSurge(rawSurge);
+    if (this.hydraII && zipCandidate && !this.crossedGaps.has(zipCandidate.alley.id)) {
+      this.crossedGaps.add(zipCandidate.alley.id);
+      this.lastHydraCharge = this.addSurge(6);
+      this.hydraChargeAt = this.elapsedSec;
+      surgeDelta += this.lastHydraCharge;
+    }
 
     this.scoring.recordFlossSlice(targetsHit, gridRes.newlyCleanedCells);
 

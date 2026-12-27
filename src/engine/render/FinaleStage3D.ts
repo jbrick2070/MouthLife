@@ -129,6 +129,7 @@ import { FinaleDrift } from './models/finaleDrift';
 import { driftSheetNow, finaleEarthNow, loadCreditsCity, skyStripNow } from './models/finaleDriftArt';
 import { FINALE_SKIES, FINALE_SKY_TOP } from './models/finaleSkyStrip';
 import type { CityKit } from './models/cityKits';
+import { hydraIIMesh } from './models/hydraII';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { keepInPicture } from './models/shipInPicture';
 import { SIGN_BADGE, signBadge } from './models/signBadge';
@@ -1908,6 +1909,14 @@ export class FinaleStage3D {
     // its 3D model instead, when the stage has it in memory
     this.ship = this.renderer ? finaleShip(this.quality) : null;
     this.showShip(craft);
+    if (this.signIndex >= FINALE_HOST_IDS.length) {
+      const wings = hydraIIMesh(false);
+      wings.visible = true;
+      wings.renderOrder = 10;
+      this.track(wings.material);
+      this.track(wings.geometry);
+      craft.add(wings);
+    }
     const probeGlow = sprite(0x5eead4);
     probeGlow.scale.setScalar(3.4);
     (probeGlow.material as THREE.SpriteMaterial).opacity = PROBE_GLOW;
@@ -2199,9 +2208,14 @@ export class FinaleStage3D {
     this.track(prism);
     this.track(this.mountainMat);
     const spire = new THREE.InstancedMesh(prism, this.mountainMat, columns.length);
-    const deep = new THREE.Color(0x1e1b4b);
-    const sea = new THREE.Color(0x0e7490);
-    const ivory = new THREE.Color(PRIZE_LOOK.summitCrystal);
+    // Let the crew take the last city's colour up the mountain. Only the bonus climbs change.
+    const shades: Record<string, number[]> = {
+      geyser_reef: [0x062d58, 0x13b09d, 0xdefff1],
+      prism_vault: [0x281644, 0x9552db, 0xffddfb],
+      lantern_canals: [0x360f46, 0xe26638, 0xffefba],
+    };
+    const ramp = shades[cities[worldIndex]?.hostId ?? ''] ?? [0x1e1b4b, 0x0e7490, PRIZE_LOOK.summitCrystal];
+    const [deep, sea, ivory] = ramp.map((hex) => new THREE.Color(hex));
     const bottom = MOUNTAIN_3D.footY - 0.3;
     columns.forEach((c, i) => {
       const height = c.top - bottom;
@@ -2386,7 +2400,7 @@ export class FinaleStage3D {
       }
       // the built-up ship is only drawn when its model is missing, so its shaders are left out of the batch
       const craft = this.ship?.root.parent;
-      const spare = craft ? craft.children.filter((part) => part !== this.ship?.root) : [];
+      const spare = craft ? craft.children.filter((part) => part !== this.ship?.root && !part.visible) : [];
       for (const part of spare) part.removeFromParent();
       try {
         requestPrograms(this.renderer, this.scene, this.camera, fading);

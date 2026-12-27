@@ -1686,6 +1686,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private func buildProbe() {
         let rig = ProceduralMeshBuilder.buildHydraProbe()
         probeRig = rig
+        if request.bonusHostId != nil {
+            let foils = HydraFoils()
+            foils.wings.isHidden = false
+            rig.hullNode.addChildNode(foils.wings)
+        }
         let craft = rig.rootNode
         craft.name = "craft"
         probe.addChildNode(craft)
@@ -2008,9 +2013,16 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var pos: [Float] = []
         var nor: [Float] = []
         var col: [Float] = []
-        let deep = FinaleLook.linear(0x1E1B4B)
-        let sea = FinaleLook.linear(0x0E7490)
-        let ivory = FinaleLook.linear(CityFinale.Look.summitCrystal)
+        let ramp: (UInt32, UInt32, UInt32)
+        switch request.bonusHostId {
+        case "geyser_reef": ramp = (0x062D58, 0x13B09D, 0xDEFFF1)
+        case "prism_vault": ramp = (0x281644, 0x9552DB, 0xFFDDFB)
+        case "lantern_canals": ramp = (0x360F46, 0xE26638, 0xFFEFBA)
+        default: ramp = (0x1E1B4B, 0x0E7490, CityFinale.Look.summitCrystal)
+        }
+        let deep = FinaleLook.linear(ramp.0)
+        let sea = FinaleLook.linear(ramp.1)
+        let ivory = FinaleLook.linear(ramp.2)
         let bottom = Finale3D.mountainFootY - 0.3
         for (i, c) in Finale3D.mountainColumns().enumerated() {
             let f = Float(c.height)
