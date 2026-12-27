@@ -407,6 +407,33 @@ export interface CartridgeStageBuild {
   restyle: (material: THREE.ShaderMaterial, teeth: ToothModels | null, arch: boolean) => StageRestyle | null;
 }
 
+/** A rotated plane repeats the same x coordinates in every row. Keep full precision until the final
+ * vertex write. The gum has its own width and column count, so sample each plane separately. */
+function seamProfile(plane: THREE.PlaneGeometry, seams: readonly number[], width: number): Float64Array {
+  const weights = new Float64Array(plane.parameters.widthSegments + 1);
+  for (let col = 0; col < weights.length; col++) {
+    const x = plane.attributes.position.getX(col);
+    for (const sx of seams) weights[col] = Math.max(weights[col], Math.exp(-Math.pow((x - sx) / width, 2)));
+  }
+  return weights;
+}
+
+const WALL_SHADE_REACH = 1.3;
+
+/** Only nearby walls can shade a column of enamel. Cache their horizontal distance, including
+ * the walls on either side of each floss gap. The vertical distance still varies down the column. */
+function wallsByColumn(plane: THREE.PlaneGeometry, walls: readonly AABB2D[]) {
+  return Array.from({ length: plane.parameters.widthSegments + 1 }, (_, col) => {
+    const x = plane.attributes.position.getX(col);
+    const nearby: { dx: number; minZ: number; maxZ: number }[] = [];
+    for (const w of walls) {
+      const dx = x - Math.max(w.minX, Math.min(x, w.maxX));
+      if (Math.abs(dx) <= WALL_SHADE_REACH) nearby.push({ dx, minZ: w.minZ, maxZ: w.maxZ });
+    }
+    return nearby;
+  });
+}
+
 export function buildCartridgeStageGroup(
   cartridge: WorldCartridge,
   enamelMaterial: THREE.ShaderMaterial,
@@ -434,7 +461,10 @@ export function buildCartridgeStageGroup(
   let maxHill = 0.25;
   for (const h of cartridge.heightCuspHills) maxHill = Math.max(maxHill, 0.25 + h.height);
 
+  const crownSeams = seamProfile(crownGeo, seams, 1.5);
+  const wallColumns = wallsByColumn(crownGeo, allWalls);
   for (let i = 0; i < vertCount; i++) {
+    const col = i % crownSeams.length;
     const x = pos.getX(i);
     const z = pos.getZ(i);
 
@@ -442,9 +472,7 @@ export function buildCartridgeStageGroup(
     let y = sampleTerrainHeight(cartridge, x, z);
 
     // Embrasure pinch: the crown outline necks in at each interproximal seam (scalloped arch)
-    let seamProx = 0;
-    for (const sx of seams) seamProx = Math.max(seamProx, Math.exp(-Math.pow((x - sx) / 1.5, 2)));
-    if (marginDist < 2.2) marginDist -= 0.95 * seamProx;
+    if (marginDist < 2.2) marginDist -= 0.95 * crownSeams[col];
 
     // Carve anatomical fissure grooves along marginBands
     let fissureAo = 1.0;
@@ -470,11 +498,11 @@ export function buildCartridgeStageGroup(
 
     // Cavity AO near interproximal enamel walls
     let wallAo = 1.0;
-    for (const w of allWalls) {
-      const cx = Math.max(w.minX, Math.min(x, w.maxX));
-      const cz = Math.max(w.minZ, Math.min(z, w.maxZ));
-      const d = Math.hypot(x - cx, z - cz);
-      if (d < 1.3) wallAo = Math.min(wallAo, 0.46 + 0.54 * (d / 1.3));
+    for (const w of wallColumns[col]) {
+      const dz = z - Math.max(w.minZ, Math.min(z, w.maxZ));
+      if (Math.abs(dz) > WALL_SHADE_REACH) continue;
+      const d = Math.hypot(w.dx, dz);
+      if (d < WALL_SHADE_REACH) wallAo = Math.min(wallAo, 0.46 + 0.54 * (d / WALL_SHADE_REACH));
     }
 
     pos.setY(i, y);
@@ -540,14 +568,14 @@ export function buildCartridgeStageGroup(
   const gumGeo = new THREE.PlaneGeometry(cartridge.worldWidth + 14, cartridge.worldDepth + 14, 96, 48);
   gumGeo.rotateX(-Math.PI / 2);
   gumGeo.translate(cartridge.worldWidth * 0.5, 0, cartridge.worldDepth * 0.5);
+  const gumSeams = seamProfile(gumGeo, seams, 1.35);
   const gPos = gumGeo.attributes.position;
   const gCols = new Float32Array(gPos.count * 3);
   for (let i = 0; i < gPos.count; i++) {
     const x = gPos.getX(i);
     const z = gPos.getZ(i);
     const marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
-    let papilla = 0;
-    for (const sx of seams) papilla = Math.max(papilla, Math.exp(-Math.pow((x - sx) / 1.35, 2)));
+    const papilla = gumSeams[i % gumSeams.length];
     const collar = Math.exp(-Math.pow((marginDist + 0.5) / 1.6, 2));
     const collarWave = collar * (0.62 + 0.75 * papilla);
     const outerFalloff = marginDist < -2.0 ? Math.max(-2.6, (marginDist + 2.0) * 0.28) : 0;

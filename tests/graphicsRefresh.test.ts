@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { UPGRADE_CATALOG } from '../src/config/upgrades';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
+import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
 import { buildCartridgeStageGroup } from '../src/engine/render/CartridgeMeshBuilder';
 import { STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type ToothModelName, type ToothModels } from '../src/engine/render/models/mouthTeeth';
 import { HOST_CITIES } from '../src/config/hostsAndHistory';
@@ -16,6 +17,76 @@ import { CATALOG, drawnArtFiles } from '../scripts/apple-models/drawnArt';
 const NAMES: ToothModelName[] = ['incisor', 'canine', 'premolar', 'molar'];
 const teeth = (end: string): ToothModels =>
   new Map(NAMES.map((n) => [n, decodeMesh(new Uint8Array(readFileSync(`src/assets/models/teeth/${n}${end}.mlp`)), n)]));
+
+describe('the enamel floor and gum', () => {
+  it('keeps the closest wall shadow at every vertex, including corners and both sides of floss gaps', () => {
+    const city = {
+      ...PLAYABLE_CARTRIDGES.world_6,
+      // Isolate the shadow channel from fissures and edge shading.
+      playableMaskBoxes: [{ minX: -4, maxX: 68, minZ: -4, maxZ: 36 }],
+      marginBands: [],
+    };
+    const walls = [...city.wallBoxes, ...buildAlleyWalls(city)];
+    const material = new THREE.ShaderMaterial();
+    const stage = buildCartridgeStageGroup(city, material);
+    try {
+      const { position, color } = (stage.group.children[0] as THREE.Mesh).geometry.attributes;
+      let mismatches = 0;
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), z = position.getZ(i);
+        let nearest = Infinity;
+        for (const wall of walls) {
+          const dx = Math.max(wall.minX - x, 0, x - wall.maxX);
+          const dz = Math.max(wall.minZ - z, 0, z - wall.maxZ);
+          nearest = Math.min(nearest, Math.hypot(dx, dz));
+        }
+        const shade = nearest < 1.3 ? 0.46 + 0.54 * (nearest / 1.3) : 1;
+        if (color.getX(i) !== Math.fround(shade)) mismatches++;
+      }
+      expect(mismatches).toBe(0);
+    } finally {
+      stage.dispose();
+      material.dispose();
+    }
+  });
+
+  it('pinches each row of the crown and the wider gum at the same world x', () => {
+    const [left, right] = PLAYABLE_CARTRIDGES.world_6.districts;
+    const seam = 3.7;
+    const city = {
+      ...PLAYABLE_CARTRIDGES.world_6,
+      worldWidth: 10.25, worldDepth: 6,
+      wallBoxes: [], interdentalAlleys: [], marginBands: [], heightCuspHills: [],
+      playableMaskBoxes: [{ minX: -20, maxX: 30, minZ: 0, maxZ: 6 }],
+      districts: [left, { ...right, bounds: { ...right.bounds, minX: seam } }],
+    };
+    const material = new THREE.ShaderMaterial();
+    const stage = buildCartridgeStageGroup(city, material);
+    try {
+      const [floor, gum] = stage.group.children as THREE.Mesh[];
+      const crown = floor.geometry.attributes.position;
+      const { position, color } = gum.geometry.attributes;
+      let mismatches = 0;
+      for (let i = 0; i < crown.count; i++) {
+        const z = crown.getZ(i);
+        const pinch = Math.exp(-Math.pow((crown.getX(i) - seam) / 1.5, 2));
+        const margin = Math.min(z, 6 - z) - 0.95 * pinch;
+        const bevel = Math.min(1, Math.max(0, (0.8 - margin) / 2.2));
+        if (crown.getY(i) !== Math.fround(0.25 - bevel * bevel * 2.1)) mismatches++;
+      }
+      for (let i = 0; i < position.count; i++) {
+        const z = position.getZ(i);
+        const papilla = Math.exp(-Math.pow((position.getX(i) - seam) / 1.35, 2));
+        const collar = Math.exp(-Math.pow((Math.min(z, 6 - z) + 0.5) / 1.6, 2));
+        if (color.getY(i) !== Math.fround(collar * (0.6 + 0.4 * papilla))) mismatches++;
+      }
+      expect(mismatches).toBe(0);
+    } finally {
+      stage.dispose();
+      material.dispose();
+    }
+  });
+});
 
 describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
   for (const [what, models] of [['close', teeth('')], ['stage', teeth('_stage')]] as const) {
