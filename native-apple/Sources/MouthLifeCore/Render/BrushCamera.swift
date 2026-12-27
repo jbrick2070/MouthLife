@@ -585,13 +585,14 @@ public enum BrushCamera {
 
     public static func stageCamera(
         probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0,
-        zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720
+        zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720,
+        deckTop: Double? = nil
     ) -> CameraPose {
         // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
         // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south
         // and sideways the tooth's own edges, so the gum takes the same share of the picture).
         let z1 = stageZoomNearness(zoom)
-        let side = stageGumSide + ((portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) - stageGumSide) / z1
+        var side = stageGumSide + ((portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) - stageGumSide) / z1
         // See over the two canal banks from the south, keeping the first bridge in frame.
         let canals = !portrait && hostId == "lantern_canals"
         // Keep the far bank in view at 2× and leave room below the HUD on short screens.
@@ -600,10 +601,34 @@ public enum BrushCamera {
             ? min(9.45 / z1 + (3 - tight) * (1 - 1 / z1), probeZ + 3.8 - tight)
             : stageFollowNorthMargin / z1
         let south = stageGumSouth + ((portrait ? stageFollowSouthMargin : canals ? 6.6 : stageFollowSouthMarginLandscape) - stageGumSouth) / z1
+        var z = max(north, min(probeZ, stageDepth - south) + 0.7 * tight / z1)
+        let approach = stageDepth - stageFollowSouthMargin - 2
+        if portrait && hostId == "lantern_canals" && probeZ > approach {
+            // Trace the ray at the top of the controls to the low tip of HYDRA-II.
+            // Follow only as far as needed, keeping pitch and zoom fixed.
+            let bank = stageDepth - 5.65
+            let up = stageHeightPortrait - stageLookY
+            let back = stageBackPortrait - stageLookAhead
+            let row = clamp(2 * (deckTop ?? (height - 94)) / max(1, height) - 1, 0, 1)
+            let slope = row * tan(fovDeg(aspect: aspect) * .pi / 360)
+            let reach = (stageLookY + up / z1 - 0.15) * (back - up * slope) / (up + back * slope)
+            let stop = max(stageDepth - south, bank + 1.24 + reach - stageBackPortrait / z1)
+            // A tall stack of controls may need up to a quarter unit past the bank.
+            let entering = smoothstep(approach, bank, probeZ)
+            if stop < bank {
+                let ramp = min(bank - stop, 2 / z1)
+                let overlap = max(0, ramp - abs(probeZ - stop))
+                z = min(probeZ, stop) - overlap * overlap / (4 * ramp)
+            } else {
+                z = probeZ + entering * min(stop - bank, 0.25)
+            }
+            // Bring the outer wing inside a narrow screen on the way into the corner.
+            let room = max(0, 5 * (aspect - 0.35) - (z1 - 1))
+            side -= max(0, side - 3.65 - room) * entering
+        }
         let x = canals
             ? canalFollowX(probeX, width: stageWidth, near: z1, aspect: aspect, height: height)
             : clamp(probeX, side, max(side, stageWidth - side))
-        let z = max(north, min(probeZ, stageDepth - south) + 0.7 * tight / z1)
         let ahead = portrait ? stageLookAhead : canals ? -1.4 : stageLookAheadLandscape
         // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)

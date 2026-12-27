@@ -679,8 +679,38 @@ describe('the other screens', () => {
         expect(pos.x).toBe(look.x);
         expect(pos.z).toBeGreaterThan(look.z);
         expect((pos.y - look.y) / (pos.z - look.z)).toBeCloseTo(8.6 / 7.4, 8);
-        expect(canal(z, zoom, true)).toEqual(stageCamera(9, z, true, 64, 32, zoom));
+        if (z <= 21) expect(canal(z, zoom, true)).toEqual(stageCamera(9, z, true, 64, 32, zoom));
         expect(stageCamera(9, z, false, 64, 32, zoom, 'prism_vault')).toEqual(stageCamera(9, z, false, 64, 32, zoom));
+      }
+    }
+  });
+
+  it('keeps the stern above the portrait controls without rushing past the last canal locks', () => {
+    const pose = (x: number, z: number, zoom: number, w: number, h: number, deck: number) =>
+      stageCamera(x, z, true, 64, 32, zoom, 'lantern_canals', w / h, h, deck);
+    closeVec(pose(3.65, 26.35, 1, 320, 568, 474).pos, v(4.71690, 7.03, 32.26350));
+    closeVec(pose(3.65, 26.35, 2, 390, 844, 750).pos, v(3.65, 4.61875, 30.08284));
+    for (const [w, h, deck] of [[320, 568, 448], [390, 844, 750], [390, 844, 575], [768, 1024, 876], [768, 1024, 778]]) {
+      for (const zoom of [1, 1.5, 2]) {
+        const { pos, look } = pose(3.65, 26.35, zoom, w, h, deck);
+        const cam = new PerspectiveCamera(fovDeg(w / h), w / h);
+        cam.position.set(pos.x, pos.y, pos.z);
+        cam.lookAt(look.x, look.y, look.z);
+        cam.updateMatrixWorld();
+        // The low stern at the south wall, including the full 1.24 unit overhang.
+        const tip = new Vector3(3.65, 0.15, 26.35 + 1.24).project(cam);
+        expect((1 - tip.y) * h / 2).toBeLessThanOrEqual(deck + TOL);
+        close(pos.x + pose(60.35, 26.35, zoom, w, h, deck).pos.x, 64);
+        close((pos.y - look.y) / (pos.z - look.z), 6.43 / 9.18);
+        // At most 0.25 extra over 5.95 units, eased with peak slope 1.5.
+        const pace = deck < 0.77 * h && zoom === 2 ? 1 + 1.5 * 0.25 / 5.95 : 1;
+        let last = pose(25, 20, zoom, w, h, deck).pos.z;
+        for (let i = 1; i <= 127; ++i) {
+          const next = pose(25, 20 + i * 0.05, zoom, w, h, deck).pos.z;
+          expect(next - last).toBeGreaterThanOrEqual(-TOL);
+          expect(next - last).toBeLessThanOrEqual(0.05 * pace + TOL);
+          last = next;
+        }
       }
     }
   });

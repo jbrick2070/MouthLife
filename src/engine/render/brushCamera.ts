@@ -534,13 +534,14 @@ export function stageCamera(
   zoom = 1,
   hostId?: string,
   aspect = 16 / 9,
-  height = 720
+  height = 720,
+  deckTop = height - 94
 ): CameraPose {
   // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
   // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south and
   // sideways the tooth's own edges, so the gum takes the same share of the picture).
   const z1 = stageZoomNearness(zoom);
-  const side = STAGE_GUM_SIDE + ((portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) - STAGE_GUM_SIDE) / z1;
+  let side = STAGE_GUM_SIDE + ((portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) - STAGE_GUM_SIDE) / z1;
   // Look over Baltimore’s two transverse banks. Keep the pitch fixed through a zip
   // and both zooms. The first green bridge still fits below the ship at 1×.
   const canals = !portrait && hostId === 'lantern_canals';
@@ -551,8 +552,34 @@ export function stageCamera(
     ? Math.min(9.45 / z1 + (3 - tight) * (1 - 1 / z1), probeZ + 3.8 - tight)
     : STAGE_FOLLOW_NORTH_MARGIN / z1;
   const south = STAGE_GUM_SOUTH + ((portrait ? STAGE_FOLLOW_SOUTH_MARGIN : canals ? 6.6 : STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE) - STAGE_GUM_SOUTH) / z1;
+  let z = Math.max(north, Math.min(probeZ, stageDepth - south) + 0.7 * tight / z1);
+  const approach = stageDepth - STAGE_FOLLOW_SOUTH_MARGIN - 2;
+  if (portrait && hostId === 'lantern_canals' && probeZ > approach) {
+    // The last canal runs right along the south wall. Trace the ray at the top
+    // of the controls to the low tip of HYDRA-II (1.24 behind, y = 0.15).
+    // Only move the follow limit as far as needed. Keep pitch and zoom fixed.
+    const bank = stageDepth - 5.65;
+    const up = STAGE_HEIGHT_PORTRAIT - STAGE_LOOK_Y;
+    const back = STAGE_BACK_PORTRAIT - STAGE_LOOK_AHEAD;
+    const row = clamp(2 * deckTop / Math.max(1, height) - 1, 0, 1);
+    const slope = row * Math.tan(fovDeg(aspect) * Math.PI / 360);
+    const reach = (STAGE_LOOK_Y + up / z1 - 0.15) * (back - up * slope) / (up + back * slope);
+    const stop = Math.max(stageDepth - south, bank + 1.24 + reach - STAGE_BACK_PORTRAIT / z1);
+    // Ease into the stop. A tall stack of desktop keys can put its ray just
+    // beyond the bank, so ease in at most a quarter unit of extra clearance.
+    const entering = smoothstep(approach, bank, probeZ);
+    if (stop < bank) {
+      const ramp = Math.min(bank - stop, 2 / z1);
+      const overlap = Math.max(0, ramp - Math.abs(probeZ - stop));
+      z = Math.min(probeZ, stop) - overlap * overlap / (4 * ramp);
+    } else {
+      z = probeZ + entering * Math.min(stop - bank, 0.25);
+    }
+    // Let the outer wing come inside a narrow screen as we enter either corner.
+    const room = Math.max(0, 5 * (aspect - 0.35) - (z1 - 1));
+    side -= Math.max(0, side - 3.65 - room) * entering;
+  }
   const x = canals ? canalFollowX(probeX, stageWidth, z1, aspect, height) : clamp(probeX, side, Math.max(side, stageWidth - side));
-  const z = Math.max(north, Math.min(probeZ, stageDepth - south) + 0.7 * tight / z1);
   const ahead = portrait ? STAGE_LOOK_AHEAD : canals ? -1.4 : STAGE_LOOK_AHEAD_LANDSCAPE;
   // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);

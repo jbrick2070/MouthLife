@@ -643,8 +643,41 @@ final class BrushCameraTests: XCTestCase {
                 XCTAssertEqual(axis.x, 0)
                 XCTAssertGreaterThan(axis.z, 0)
                 XCTAssertEqual(axis.y / axis.z, 8.6 / 7.4, accuracy: 1e-8)
-                let upright = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom)
-                assertVec(BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom, hostId: host).pos, upright.pos)
+                if z <= 21 {
+                    let upright = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom)
+                    assertVec(BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom, hostId: host).pos, upright.pos)
+                }
+            }
+        }
+    }
+
+    func testPortraitCanalSternClearsControlsAndApproachKeepsPace() {
+        func pose(_ x: Double, _ z: Double, _ zoom: Double, _ w: Double, _ h: Double, _ deck: Double) -> CameraPose {
+            BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: true, zoom: zoom,
+                                    hostId: "lantern_canals", aspect: w / h, height: h, deckTop: deck)
+        }
+        assertVec(pose(3.65, 26.35, 1, 320, 568, 474).pos, SIMD3(4.71690, 7.03, 32.26350))
+        assertVec(pose(3.65, 26.35, 2, 390, 844, 750).pos, SIMD3(3.65, 4.61875, 30.08284))
+        let sizes: [(Double, Double, Double)] = [(320, 568, 448), (390, 844, 750), (390, 844, 575),
+                                                  (768, 1024, 876), (768, 1024, 778)]
+        for (w, h, deck) in sizes {
+            for zoom in [1.0, 1.5, 2.0] {
+                let camera = pose(3.65, 26.35, zoom, w, h, deck)
+                let tip = BrushCamera.picturePart(of: SIMD3(3.65, 0.15, 26.35 + 1.24), pose: camera,
+                                                  verticalFovDeg: BrushCamera.fovDeg(aspect: w / h))
+                XCTAssertLessThanOrEqual(tip.down * h, deck + tol)
+                XCTAssertEqual(camera.pos.x + pose(60.35, 26.35, zoom, w, h, deck).pos.x, 64, accuracy: tol)
+                let axis = camera.pos - camera.look
+                XCTAssertEqual(axis.y / axis.z, 6.43 / 9.18, accuracy: tol)
+                // At most 0.25 extra over 5.95 units, eased with peak slope 1.5.
+                let pace = deck < 0.77 * h && zoom == 2 ? 1 + 1.5 * 0.25 / 5.95 : 1
+                var last = pose(25, 20, zoom, w, h, deck).pos.z
+                for i in 1...127 {
+                    let next = pose(25, 20 + Double(i) * 0.05, zoom, w, h, deck).pos.z
+                    XCTAssertGreaterThanOrEqual(next - last, -tol)
+                    XCTAssertLessThanOrEqual(next - last, 0.05 * pace + tol)
+                    last = next
+                }
             }
         }
     }

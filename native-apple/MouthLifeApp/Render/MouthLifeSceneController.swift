@@ -2144,7 +2144,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 stageWidth: activeSession?.cartridge.worldWidth ?? 64.0,
                 stageDepth: activeSession?.cartridge.worldDepth ?? 32.0,
                 zoom: stageZoomShown, hostId: activeSession?.cartridge.hostId,
-                aspect: Double(viewportAspect), height: Double(viewportHeightPoints)
+                aspect: Double(viewportAspect), height: Double(viewportHeightPoints), deckTop: Double(stageDeckTop)
             )
             // Test builds only: `--camera-pitch=degrees` looks at the same spot from lower down, and
             // `--camera-zoom=factor` moves the camera that much nearer (0.8 = 20% closer).

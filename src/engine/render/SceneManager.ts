@@ -258,6 +258,7 @@ export class SceneManager {
   /** The canvas size and pixel ratio last written, so a resize to the same ones leaves it alone. */
   private sizeWritten = '';
   private stageViewHeight = 720;
+  private stageViewTop = 0;
   private cartridgeStage: CartridgeStageBuild | null = null;
   private reefSpray: ReefSpray | null = null;
   private slimeDomes: ReturnType<typeof createSlimeDomes> = null;
@@ -825,6 +826,7 @@ export class SceneManager {
     const aspect = w / h;
     this.camera.aspect = aspect;
     this.stageViewHeight = h;
+    this.stageViewTop = vp.top;
     // Rotating during the flight changes where we need to meet the stage camera.
     const city = this.cartridgeStage?.cartridge;
     if (this.diveActive && city?.hostId === 'lantern_canals') {
@@ -1357,7 +1359,8 @@ export class SceneManager {
       nowSec,
       session,
       params.activePacerQuadrant,
-      pacer
+      pacer,
+      params.stageDeckTop
     );
     this.applyHubViewShift(frameDt);
     this.applyCameraJuice(frameDt, nowSec);
@@ -1679,7 +1682,8 @@ export class SceneManager {
     nowSec: number,
     session: WorldSession,
     activeQuadrant: number,
-    pacer: PacerVisualState | null = null
+    pacer: PacerVisualState | null = null,
+    deckTop?: number
   ): void {
     // 1. Bounded Powers-of-Ten Dive Transition
     if (this.diveActive) {
@@ -1861,7 +1865,8 @@ export class SceneManager {
         this.stageZoomShown,
         session.cartridge?.hostId,
         this.camera.aspect,
-        this.stageViewHeight
+        this.stageViewHeight,
+        deckTop === undefined ? undefined : deckTop - this.stageViewTop
       );
       desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       desiredLook.set(pose.look.x, pose.look.y, pose.look.z);
