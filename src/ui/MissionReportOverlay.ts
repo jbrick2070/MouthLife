@@ -37,6 +37,27 @@ export interface MissionReportData {
 const esc = (t: string): string =>
   t.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] ?? ch);
 
+/** Top view of the new ship. Each inlay lights from the same saved clear as its route mark.
+ * SwiftUI twin in MissionReportView. The text and ticks work without colour or motion. */
+function hydraInsignia(clears: readonly string[]): string {
+  const facet = (i: number, color: string) => clears.includes(BONUS_CITIES[i].worldId) ? color : '#334268';
+  const foil = (color: string) => `
+      <path fill="#ffe3a0" d="M2 30L25 7L32 14L29 32L12 38L4 37Z"/>
+      <path fill="${color}" d="M5 30L25 10L30 15L27 30L12 36L6 35Z"/>
+      <path fill="#fff" opacity=".55" d="M5 30L25 10L19 23Z"/>
+      <path fill="#0a1133" opacity=".45" d="M5 30L19 23L27 30L12 36Z"/>
+      <path fill="#ccfaff" d="M13 35L22 32L19 40L14 40Z"/>`;
+  return `<svg class="journey-ship" viewBox="0 0 80 44" aria-hidden="true" focusable="false">
+    ${foil(facet(0, '#39edcc'))}
+    <g transform="translate(80 0) scale(-1 1)">${foil(facet(2, '#ffb437'))}</g>
+    <path fill="#ffe3a0" d="M40 1L53 19L49 34L40 42L31 34L27 19Z"/>
+    <path fill="${facet(1, '#cb9cff')}" d="M40 5L51 19L47 33L40 39L33 33L29 19Z"/>
+    <path fill="#fff" opacity=".68" d="M40 5L40 22L29 19Z"/>
+    <path fill="#0a1133" opacity=".52" d="M29 19L40 22L51 19L40 39Z"/>
+    <path fill="#efffff" d="M40 11L44 18L40 24L36 18Z"/>
+  </svg>`;
+}
+
 const REPORT_REVEAL_MS = 520;
 const REPORT_FOCUSABLE_SEL =
   'button:not([disabled]), summary, a[href], [tabindex]:not([tabindex="-1"])';
@@ -278,18 +299,25 @@ export class MissionReportOverlay implements OverlayView {
     const stop = bonusCityIndex(this.report.worldId);
     const journey = won && mode === 'ARCADE' && (stop >= 0 || this.report.campaignMastered);
     if (journey) this.container.classList.add('journey-report');
-    const route = journey ? `<div class="journey-route">
-        <div class="journey-top"><strong data-no-translate>HYDRA-II</strong>
-          <span>${this.report.campaignMastered ? 'For the bold adventurer' : 'Explore the Dental Universe.'}</span>
+    const clears = this.report.journeyClears ?? [];
+    const complete = journey && BONUS_CITIES.every(({ worldId }) => clears.includes(worldId));
+    const invitation = this.report.campaignMastered && !complete;
+    const nextLabel = this.report.nextWorldId && clears.includes(this.report.nextWorldId)
+      ? 'Replay' : invitation ? 'Keep exploring' : 'Next World';
+    const route = journey ? `<div class="journey-route${complete ? ' journey-complete' : ''}">
+        <div class="journey-top">${hydraInsignia(clears)}
+          <div><strong data-no-translate>HYDRA-II</strong>
+            <span>${complete ? 'You found all three stories!' : invitation ? 'For the bold adventurer' : 'Explore the Dental Universe.'}</span>
+          </div>
         </div>
         <ol>${BONUS_CITIES.map((city) => {
-          const done = (this.report.journeyClears ?? []).includes(city.worldId);
+          const done = clears.includes(city.worldId);
           const next = city.worldId === this.report.nextWorldId;
           return `<li class="${done ? 'charted' : next ? 'up-next' : ''}">
             <b aria-hidden="true">${done ? '✓' : '◆'}</b>
             <span>${esc(city.city)}</span></li>`;
         }).join('')}</ol>
-        ${this.report.campaignMastered ? '<span>Zip through a new gap to gain up to 6% Surge.</span>' : ''}
+        ${invitation ? '<span>Zip through a new gap to gain up to 6% Surge.</span>' : ''}
       </div>` : '';
     const note = this.report.unlockedHistoryNoteId
       ? getHistoryNoteById(this.report.unlockedHistoryNoteId)
@@ -324,7 +352,7 @@ export class MissionReportOverlay implements OverlayView {
               ? `<details id="report-field-note" class="report-lesson" open>
                   <summary>📜 Field note unlocked: ${esc(note.title)}</summary>
                   <div class="report-lesson-body">
-                    <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;"><span>${esc(note.yearLabel)}</span> • <span>${esc(dentalLesson.focusTeethBadge)}</span></div>
+                    <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;">${stop >= 0 ? '' : `<span>${esc(note.yearLabel)}</span> • `}<span>${esc(dentalLesson.focusTeethBadge)}</span></div>
                     <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.summary)}</div>
                   </div>
                 </details>`
@@ -338,7 +366,7 @@ export class MissionReportOverlay implements OverlayView {
     const upgrades = this.report.unlockedUpgradeNames ?? [];
     const nextDive =
       won && mode === 'ARCADE' && this.report.nextWorldId && this.report.nextWorldTitle
-        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>${this.report.campaignMastered ? 'Keep exploring' : 'Next World'}</span>${
+        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>${nextLabel}</span>${
             this.report.nextCityName ? ` <span aria-hidden="true">·</span> <span>${esc(this.report.nextCityName)}</span>` : ''
           } <span aria-hidden="true">→</span></button>`
         : '';

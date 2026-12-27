@@ -263,6 +263,33 @@ describe.each(['de', 'ja'] as const)('text joined from parts is shown in the pla
     vi.restoreAllMocks();
   });
 
+  it('lights HYDRA-II from saved stops and celebrates the whole route, even after sync or replay', () => {
+    const reef = { worldId: 'world_6', journeyClears: ['world_6'], nextWorldId: 'world_8', nextWorldTitle: 'Prism Vault' };
+    const one = reportHtml(reef);
+    expect(one).toContain('journey-ship');
+    expect(one).toContain('#39edcc');
+    expect(one).not.toContain('#cb9cff');
+    expect(shown(one)).toContain(tr('Explore the Dental Universe.'));
+    const two = reportHtml({ ...reef, worldId: 'world_8', journeyClears: ['world_8', 'world_6'] });
+    expect(two).toContain('#cb9cff');
+    expect(two).not.toContain('#ffb437');
+    expect(two).not.toContain('journey-complete');
+    const full = { worldId: 'world_7', journeyClears: ['world_7', 'world_6', 'world_8'] };
+    const last = reportHtml({ ...full, unlockedHistoryNoteId: '1840_baltimore_college' });
+    expect(last).toContain('journey-complete');
+    expect(last).toContain('#ffb437');
+    expect(last).not.toContain('1840 Baltimore');
+    expect(shown(last)).toContain(tr('You found all three stories!'));
+    expect(shown(reportHtml(full))).toContain(tr('You found all three stories!'));
+    const replay = reportHtml({ ...reef, ...full, worldId: 'world_5', campaignMastered: true });
+    expect(replay).toContain('<span>Replay</span>');
+    expect(replay).not.toContain('Zip through a new gap');
+    expect(reportHtml({ ...full, journeyClears: ['world_7', 'world_7', 'world_8'] })).not.toContain('journey-complete');
+    expect(reportHtml({ ...full, won: false })).not.toContain('journey-route');
+    expect(reportHtml({ ...full, mode: 'PULP_RESCUE' })).not.toContain('journey-route');
+    expect(reportHtml({ worldId: 'world_1' })).not.toContain('journey-route');
+  });
+
   it('the Lab names each slot, the Swap button and the city to clear', () => {
     const hub = hubOffPage((save) => {
       // both brush upgrades owned, one in use: the other one offers "Swap"

@@ -103,20 +103,64 @@ public struct MissionReportView: View {
     }
 
     private var offersJourney: Bool {
-        won && WorldRegistry.campaignWorldIds.contains(cartridge.id)
+        won && mode == .arcade && WorldRegistry.campaignWorldIds.contains(cartridge.id)
             && nextWorldId.map { WorldRegistry.bonusWorldIds.contains($0) } == true
     }
 
-    private var discovery: Bool { won && WorldRegistry.bonusWorldIds.contains(cartridge.id) }
+    private var discovery: Bool { won && mode == .arcade && WorldRegistry.bonusWorldIds.contains(cartridge.id) }
+    private var journeyComplete: Bool { WorldRegistry.bonusWorldIds.allSatisfy(journeyClears.contains) }
+
+    // The hull in the middle and its two foils follow the route from left to right.
+    // Web twin in MissionReportOverlay.hydraInsignia. No separate save or animation.
+    private var hydraInsignia: some View {
+        let cleared = WorldRegistry.bonusWorldIds.map(journeyClears.contains)
+        return Canvas { context, size in
+            guard cleared.count >= 3 else { return }
+            context.scaleBy(x: size.width / 80, y: size.height / 44)
+            let gold = Color(red: 1, green: 0.89, blue: 0.63)
+            let dim = Color(red: 0.2, green: 0.26, blue: 0.41)
+            let shade = Color(red: 0.04, green: 0.07, blue: 0.2).opacity(0.5)
+            func face(_ color: Color, _ points: [(CGFloat, CGFloat)], mirror: Bool = false) {
+                var path = Path()
+                path.addLines(points.map { CGPoint(x: mirror ? 80 - $0.0 : $0.0, y: $0.1) })
+                path.closeSubpath()
+                context.fill(path, with: .color(color))
+            }
+            for right in [false, true] {
+                let light = right ? Color(red: 1, green: 0.71, blue: 0.22) : MLTheme.mintClean
+                face(gold, [(2,30),(25,7),(32,14),(29,32),(12,38),(4,37)], mirror: right)
+                face(cleared[right ? 2 : 0] ? light : dim, [(5,30),(25,10),(30,15),(27,30),(12,36),(6,35)], mirror: right)
+                face(.white.opacity(0.55), [(5,30),(25,10),(19,23)], mirror: right)
+                face(shade, [(5,30),(19,23),(27,30),(12,36)], mirror: right)
+                face(.white, [(13,35),(22,32),(19,40),(14,40)], mirror: right)
+            }
+            face(gold, [(40,1),(53,19),(49,34),(40,42),(31,34),(27,19)])
+            let prism = Color(red: 0.8, green: 0.61, blue: 1)
+            face(cleared[1] ? prism : dim, [(40,5),(51,19),(47,33),(40,39),(33,33),(29,19)])
+            face(.white.opacity(0.68), [(40,5),(40,22),(29,19)])
+            face(shade, [(29,19),(40,22),(51,19),(40,39)])
+            face(.white, [(40,11),(44,18),(40,24),(36,18)])
+        }
+        .frame(width: 72, height: 40)
+        .shadow(color: MLTheme.fluorapatiteGold.opacity(journeyComplete ? 0.48 : 0), radius: 5)
+        .accessibilityHidden(true)
+    }
 
     private var journey: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: "HYDRA-II")
-                .font(.system(.headline, design: .rounded, weight: .black))
-                .tracking(1.4)
-                .foregroundStyle(MLTheme.fluorapatiteGold)
-            Text(L10n.t(offersJourney ? "For the bold adventurer" : "Explore the Dental Universe."))
-                .font(.subheadline.bold())
+            HStack(spacing: 12) {
+                if !dynamicTypeSize.isAccessibilitySize { hydraInsignia }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: "HYDRA-II")
+                        .font(.system(.headline, design: .rounded, weight: .black))
+                        .tracking(1.4)
+                        .foregroundStyle(MLTheme.fluorapatiteGold)
+                    Text(L10n.t(journeyComplete ? "You found all three stories!" :
+                                  offersJourney ? "For the bold adventurer" : "Explore the Dental Universe."))
+                        .font(.subheadline.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             HStack(alignment: .top, spacing: 4) {
                 ForEach(HostsAndHistory.bonusCities) { city in
                     let done = journeyClears.contains(city.worldId)
@@ -129,13 +173,15 @@ public struct MissionReportView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            if offersJourney {
+            if offersJourney && !journeyComplete {
                 Text(L10n.t("Zip through a new gap to gain up to 6% Surge.")).font(.caption)
             }
         }
         .padding(12)
         .background(LinearGradient(colors: [Color.indigo.opacity(0.56), Color.teal.opacity(0.25)],
                                    startPoint: .topTrailing, endPoint: .bottomLeading), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12)
+            .stroke(MLTheme.fluorapatiteGold.opacity(journeyComplete ? 0.9 : 0), lineWidth: 1))
     }
 
     private var dentalStory: some View {
@@ -183,7 +229,7 @@ public struct MissionReportView: View {
                             )
                     }
 
-                    if offersJourney || (won && WorldRegistry.bonusWorldIds.contains(cartridge.id)) {
+                    if offersJourney || discovery {
                         journey
                         if discovery { dentalStory }
                     }
@@ -234,7 +280,7 @@ public struct MissionReportView: View {
 
                 if !newlyUnlockedUpgradeIds.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(L10n.t("HYDRA-1 UPGRADE UNLOCKED & EQUIPPED!"))
+                        Text(L10n.t(offersJourney || discovery ? "🔧 New Lab Upgrade:" : "HYDRA-1 UPGRADE UNLOCKED & EQUIPPED!"))
                             .font(.system(.caption2, design: .rounded, weight: .heavy))
                             .foregroundStyle(MLTheme.mintClean)
                         ForEach(newlyUnlockedUpgradeIds, id: \.self) { id in
@@ -355,7 +401,8 @@ public struct MissionReportView: View {
     /// "Next World · New Orleans", from words already translated.
     private func nextWorldLabel(_ worldId: String) -> String {
         guard let city = HostsAndHistory.host(forWorldId: worldId)?.city else { return L10n.t("Next World") }
-        return "\(L10n.t(offersJourney ? "Keep exploring" : "Next World")) · \(L10n.t(shortCityName(city)))"
+        let action = journeyClears.contains(worldId) ? "Replay" : offersJourney ? "Keep exploring" : "Next World"
+        return "\(L10n.t(action)) · \(L10n.t(shortCityName(city)))"
     }
 
     private func pillarRow(_ label: String, pts: Int, maxPts: Int, tint: Color) -> some View {

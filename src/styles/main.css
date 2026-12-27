@@ -837,7 +837,16 @@ textarea:focus-visible {
   font-size: 0.8rem;
   line-height: 1.34;
 }
-.journey-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; }
+.journey-top { display: flex; align-items: center; gap: 12px; }
+.journey-ship { width: min(24%, 78px); flex: none; }
+.journey-top strong, .journey-top span { display: block; }
+.journey-complete {
+  border-color: #f4cf7d;
+  background: radial-gradient(ellipse at 10% 5%, #594172 0%, transparent 62%),
+    linear-gradient(120deg, #142343, #203046);
+}
+.journey-complete .journey-ship { filter: drop-shadow(0 0 5px #f5c97478); }
+.journey-complete .journey-top span { color: #ffedb8; }
 .journey-top strong { font-size: 0.97rem; letter-spacing: 0.08em; color: #ffda89; }
 .journey-top span { font-weight: 700; }
 .journey-route ol {

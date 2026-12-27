@@ -1376,7 +1376,8 @@ enum L10nCatalogs {
 "Opens the Microsoft Store.":"Öffnet den Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Code eingefügt. Tippe auf „Sync-Code anwenden“, um ihn zu nutzen.",
 "This week":"Diese Woche",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"Du hast alle drei Geschichten entdeckt!"
 }
 """###
 
@@ -2736,7 +2737,8 @@ enum L10nCatalogs {
 "Opens the Microsoft Store.":"Abre Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Código pegado. Toca Aplicar Código de enlace para usarlo.",
 "This week":"Esta semana",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"¡Descubriste las tres historias!"
 }
 """###
 
@@ -4096,7 +4098,8 @@ enum L10nCatalogs {
 "Opens the Microsoft Store.":"Ouvre le Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Code collé. Appuie sur Appliquer le Code synchro pour l'utiliser.",
 "This week":"Cette semaine",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"Tu as trouvé les trois histoires !"
 }
 """###
 
@@ -5456,7 +5459,8 @@ enum L10nCatalogs {
 "Opens the Microsoft Store.":"Microsoft Storeを開きます。",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ コードを貼り付けました。使うには「同期コードを適用」をタップしてください。",
 "This week":"今週",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"3つの物語を全部見つけたよ！"
 }
 """###
 
@@ -6816,7 +6820,8 @@ enum L10nCatalogs {
 "Opens the Microsoft Store.":"Microsoft Store를 열어요.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 코드를 붙여넣었어요. 사용하려면 연동 코드 적용을 눌러 주세요.",
 "This week":"이번 주",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"이야기 세 편을 모두 찾았어요!"
 }
 """###
 
@@ -8176,7 +8181,8 @@ enum L10nCatalogs {
 "Opens the Microsoft Store.":"Abre a Microsoft Store.",
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Código colado. Toque em Aplicar Código de Sincronia para usá-lo.",
 "This week":"Esta semana",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"Você encontrou as três histórias!"
 }
 """###
 
@@ -9536,7 +9542,8 @@ enum L10nCatalogs {
 "Tiny turns between crystals help steer cracks off course. The turns between the vault rooms follow the same idea.":"晶体之间的微小角度差会让裂缝改变方向。宝库各房间之间的转弯也运用了同样的巧思。",
 "Why does the vault keep turning? The answer is hidden inside a tooth.":"宝库里的路为什么一直转弯？答案就藏在一颗牙齿里。",
 "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools.":"用牙线滑索前往任一座礁石。触碰转角的泉水，让牙刷沾上氟化物，再去刷净酸池。",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"你找到了全部三个故事！"
 }
 """###
 
@@ -10896,7 +10903,8 @@ enum L10nCatalogs {
 "Tiny turns between crystals help steer cracks off course. The turns between the vault rooms follow the same idea.":"晶體之間的微小角度差會讓裂縫改變方向。寶庫各房間之間的轉彎也運用了同樣的巧思。",
 "Why does the vault keep turning? The answer is hidden inside a tooth.":"寶庫裏的路為什麼一直轉彎？答案就藏在一顆牙齒裏。",
 "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools.":"用牙線滑索前往任一座礁石。觸碰轉角的泉水，讓牙刷沾上氟化物，再去刷淨酸池。",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"你找到了全部三個故事！"
 }
 """###
 
@@ -12256,7 +12264,8 @@ enum L10nCatalogs {
 "Tiny turns between crystals help steer cracks off course. The turns between the vault rooms follow the same idea.":"晶體之間的微小角度差會讓裂縫改變方向。寶庫各房間之間的轉彎也運用了同樣的巧思。",
 "Why does the vault keep turning? The answer is hidden inside a tooth.":"寶庫裡的路為什麼一直轉彎？答案就藏在一顆牙齒裡。",
 "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools.":"用牙線滑索前往任一座礁石。觸碰轉角的泉水，讓牙刷沾上氟化物，再去刷淨酸池。",
-"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·"
+"MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
+"You found all three stories!":"你找到了全部三個故事！"
 }
 """###
 }
