@@ -693,6 +693,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         Self.useShadowReceivingLighting(stage.gingivaBedNode.geometry?.firstMaterial)
         Self.configureShadowCasting(stage.rootNode)
+        if let spray = ReefSpray(city: cart) {
+            stage.reefSpray = spray
+            stage.rootNode.addChildNode(spray.node)
+        }
         zipLandingTarget = nil
         zipLanding.removeFromParentNode()
         zipLanding.isHidden = true
@@ -1743,6 +1747,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             arcadeEnamelController.setDistrictSealAges(ages)
         }
 
+        // Use the simulation clock, including while the pause card is up.
+        activeStageNodes?.reefSpray?.update(age: appMode == .arcade ? session.erosionWashAgeSec : -1,
+            sealed: snap.sealedDistricts, still: reducedMotion, warm: warmFramesLeft > 1)
         syncStageEntities(snap: snap, cart: cart, alpha: alpha)
         updatePopBursts(dt: rawDt)
         warmUpEffects()

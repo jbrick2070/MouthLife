@@ -327,6 +327,12 @@ export class WorldSession {
     return Boolean(this.cartridge?.erosionZones && this.cartridge.erosionZones.length > 0);
   }
 
+  /** Time since a real wash, on the fixed-step clock. Loading the initial acid is silent. */
+  get erosionWashAgeSec(): number {
+    if (!this.erosionWashCount) return -1;
+    return (this.cartridge.erosionPulseIntervalSec ?? HIBISCUS_DEFAULT_PULSE_SEC) - this.erosionPulseTimer;
+  }
+
   getFluorapatiteInfusionSec(): number {
     return this.fluorapatiteInfusionSec;
   }

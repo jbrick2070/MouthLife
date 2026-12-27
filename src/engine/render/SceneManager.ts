@@ -48,6 +48,7 @@ import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
 import { createStageSurface, loadStageFilm, setHydraSight, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
+import { ReefSpray } from './ReefSpray';
 import { createSlimeDomes, hasVaultShell, showSlimeDomes } from './slimeDomes';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { RinseBackdrop } from './RinseBackdrop';
@@ -251,6 +252,7 @@ export class SceneManager {
   /** The canvas size and pixel ratio last written, so a resize to the same ones leaves it alone. */
   private sizeWritten = '';
   private cartridgeStage: CartridgeStageBuild | null = null;
+  private reefSpray: ReefSpray | null = null;
   private slimeDomes: ReturnType<typeof createSlimeDomes> = null;
   /** The city on stage while its slime domes have not been asked for yet. */
   private domeCity: WorldCartridge | null = null;
@@ -849,6 +851,19 @@ export class SceneManager {
     this.bus.emit('quality:changed', { tier, fps: Math.round(fps) });
   }
 
+  private async prepareReefSpray(city: WorldCartridge): Promise<void> {
+    const stage = this.cartridgeStage;
+    if (!stage || !this.webglAvailable || city.hostId !== 'geyser_reef') return;
+    const spray = new ReefSpray(city);
+    if (await this.warmed(spray, () => this.cartridgeStage === stage) && this.cartridgeStage === stage) {
+      spray.visible = false;
+      this.reefSpray = spray;
+      stage.group.add(spray);
+    } else {
+      spray.dispose();
+    }
+  }
+
   mountCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
     if (this.cartridgeStage) {
       this.scene.remove(this.cartridgeStage.group);
@@ -857,6 +872,8 @@ export class SceneManager {
     }
     this.citySkyline?.dispose();
     this.citySkyline = null;
+    this.reefSpray?.dispose();
+    this.reefSpray = null;
     this.slimeDomes?.geometry.dispose();
     this.slimeDomes?.material.dispose();
     this.slimeDomes = null;
@@ -896,6 +913,7 @@ export class SceneManager {
     // The skyline is a far-off painted backdrop; it must not throw shadows across the gum.
     this.citySkyline.group.userData[NO_SUN_SHADOW] = true;
     this.cartridgeStage.group.add(this.citySkyline.group);
+    void this.prepareReefSpray(cartridge);
     showSlimeDomes(null, this.enamelMat.material.uniforms, this.activeTier);
     void this.standSlimeDomes();
     this.cartridgeStage.group.visible = SceneManager.showsStage(this.currentMode);
@@ -1134,6 +1152,7 @@ export class SceneManager {
 
     if (stageShown && session.cartridge) {
       this.citySkyline?.update(frameDt, nowSec, session, this.reducedMotion);
+      this.reefSpray?.update(isArcade ? session.erosionWashAgeSec : -1, session.sealedDistricts, this.reducedMotion);
       // Skip the transparent pass once the last pane has cracked.
       if (this.slimeDomes?.userData.vaultShell) {
         this.slimeDomes.visible = session.grid.getEpsArmorRemainingRatio() > 0;

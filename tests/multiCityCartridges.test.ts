@@ -433,6 +433,32 @@ describe('bonus city routes', () => {
     }
   });
 
+  it('runs the reef spray clock from actual washes and resets it across dives', () => {
+    const reef = getCartridgeById('world_6');
+    const { session, bus, saveSys } = makeSession(reef);
+    const events: number[] = [];
+    bus.on('erosion:wash', e => events.push(e.washIndex));
+    for (let i = 0; i < 2; i++) {
+      for (let frame = 0; frame < 12 * 60 - 1; frame++) session.step(1 / 60, IDLE);
+      if (i === 0) {
+        expect(session.erosionWashAgeSec).toBeLessThan(0);
+        expect(events).toHaveLength(0);
+      }
+      session.step(1 / 60, IDLE);
+      expect(events).toHaveLength(i + 1);
+      expect(session.erosionWashAgeSec).toBe(0);
+      session.setRunning(false);
+      session.step(1 / 60, IDLE);
+      expect(session.erosionWashAgeSec).toBe(0);
+      session.setRunning(true);
+    }
+    for (let frame = 0; frame < 36; frame++) session.step(1 / 60, IDLE);
+    expect(session.erosionWashAgeSec).toBeCloseTo(0.6);
+    session.loadCartridge(reef, saveSys.getSave(), 'ARCADE');
+    expect(session.erosionWashAgeSec).toBeLessThan(0);
+    expect(events).toEqual([1, 2]);
+  });
+
   it('faces the first vault dome without auto-scrubbing it, then cracks it with a tap', () => {
     const vault = getCartridgeById('world_8');
     const dock = vault.epsDomes![0];

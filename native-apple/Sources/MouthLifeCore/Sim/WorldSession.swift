@@ -239,6 +239,12 @@ public final class WorldSession {
     // World 4 — Hibiscus erosion wash & Miswak/Fluorapatite lattice infusion
     private var erosionPulseTimer: Double = 0
     public private(set) var erosionWashCount: Int = 0
+
+    /// Age on the fixed-step clock. The initial acid application is silent.
+    public var erosionWashAgeSec: Double {
+        guard erosionWashCount > 0 else { return -1 }
+        return (cartridge.erosionPulseIntervalSec ?? GameConfig.hibiscusDefaultPulseSec) - erosionPulseTimer
+    }
     public var fluorapatiteInfusionSec: Double = 0
     // World 5 — Quorum-sensing EPS armor deflection throttle
     private var epsWarnCooldown: Double = 0

@@ -18,6 +18,30 @@ final class HydraIITests: XCTestCase {
         }
     }
 
+    func testReefWashClockFreezesOnPauseAndResetsOnReplay() throws {
+        let city = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_6"))
+        let reef = WorldSession(cartridge: city)
+        for i in 1...2 {
+            for _ in 0..<(12 * 60 - 1) { reef.step(dt: 1 / 60) }
+            if i == 1 {
+                XCTAssertLessThan(reef.erosionWashAgeSec, 0)
+                XCTAssertEqual(reef.erosionWashCount, 0)
+            }
+            reef.step(dt: 1 / 60)
+            XCTAssertEqual(reef.erosionWashCount, i)
+            XCTAssertEqual(reef.erosionWashAgeSec, 0)
+            reef.setRunning(false)
+            reef.step(dt: 1 / 60)
+            XCTAssertEqual(reef.erosionWashAgeSec, 0)
+            reef.setRunning(true)
+        }
+        for _ in 0..<36 { reef.step(dt: 1 / 60) }
+        XCTAssertEqual(reef.erosionWashAgeSec, 0.6, accuracy: 1e-8)
+        reef.loadCartridge(city, save: SaveSystem.createDefaultSave())
+        XCTAssertLessThan(reef.erosionWashAgeSec, 0)
+        XCTAssertEqual(reef.erosionWashCount, 0)
+    }
+
     func testReefArmorOutlastsTheBrushAndAccraKeepsItsOwnBadge() throws {
         let reef = WorldSession(cartridge: try XCTUnwrap(WorldRegistry.cartridge(forId: "world_6")))
         XCTAssertEqual(formatWorldMechanicPill(for: reef)?.text, "Fluoride armor 0%")

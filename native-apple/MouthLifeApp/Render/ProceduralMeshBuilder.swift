@@ -783,6 +783,7 @@ public final class CartridgeStageNodes {
     public let zipReticleNode: SCNNode
     /// The acid puddles' one shape and material, made for this city's hills.
     var acidPuddle: SCNGeometry?
+    var reefSpray: ReefSpray?
     public let landmarkColors: LandmarkPaletteColors
 
     private struct ColonyNodeCache {
@@ -4191,6 +4192,171 @@ public enum ProceduralMeshBuilder {
 
         return SCNGeometry(sources: [posSrc, normSrc, uvSrc, colSrc], elements: [element])
     }
+}
+
+/// The five acid basins of Geyser Reef. Each district's morph target supplies
+/// the wash age to just its own jets. A fourth supplies the common fade, so
+/// pausing and Reduce Motion need neither actions nor boxed material updates.
+/// Web twin in ReefSpray.ts.
+final class ReefSpray {
+    let node: SCNNode
+    private let inputs = SCNMorpher()
+    private var last = SIMD4<Float>(repeating: .nan)
+
+    init?(city: WorldCartridge) {
+        guard city.hostId == "geyser_reef", let pools = city.erosionZones, city.districts.count == 3 else { return nil }
+        var data: [Float] = []
+        var districts: [Int] = []
+        var indices: [Int32] = []
+        for pool in pools {
+            guard let di = city.districts.firstIndex(where: { $0.bounds.contains(x: pool.cx, z: pool.cz) }) else { continue }
+            func point(_ angle: Double, _ r: Double) -> SIMD3<Float> {
+                let x = pool.cx + cos(angle) * r, z = pool.cz + sin(angle) * r
+                let y = ProceduralMeshBuilder.sampleTerrainHeight(cartridge: city, x: x, z: z)
+                return [Float(x), Float(y + 0.04), Float(z)]
+            }
+            for i in 0..<5 {
+                let angle = (Double(i * 2) + 0.74) * .pi / 5
+                let delay = Double(i * 3 % 5) * 0.028
+                let duration = 0.86 - 0.075 * sin(angle) - (i == 1 ? 0.16 : 0)
+                let from = point(angle, 0.42 * pool.radius)
+                func vertex(_ to: SIMD3<Float>, _ lag: Double, _ life: Double, _ size: Float, _ u: Float, _ v: Float) {
+                    data += [from.x, from.y, from.z, to.x, to.y, to.z, Float(delay + lag), Float(life), size, 0, u, v]
+                    districts.append(di)
+                }
+                let end = point(angle, 0.88 * pool.radius)
+                for j in 0...16 {
+                    let b = Int32(districts.count)
+                    vertex(end, 0, duration, -0.145, -1, Float(j) / 16)
+                    vertex(end, 0, duration, -0.145, 1, Float(j) / 16)
+                    if j > 0 { indices += [b - 2, b, b - 1, b - 1, b, b + 1] }
+                }
+                for j in 0..<8 {
+                    let side = j % 2 == 1 ? -1.0 : 1.0
+                    let to = point(angle + side * (0.11 + 0.045 * Double(j)), (j % 3 == 0 ? 0.94 : 0.79) * pool.radius)
+                    let lag = Double(j) * 0.069
+                    let life = duration * (j % 3 == 0 ? 1.06 : j % 3 == 1 ? 0.79 : 0.55)
+                    let size: Float = j % 3 == 0 ? 0.115 : 0.076
+                    let b = Int32(districts.count)
+                    vertex(to, lag, life, size, -1, -1)
+                    vertex(to, lag, life, size, 1, -1)
+                    vertex(to, lag, life, size, 1, 1)
+                    vertex(to, lag, life, size, -1, 1)
+                    indices += [b, b + 1, b + 2, b, b + 2, b + 3]
+                }
+            }
+        }
+        guard !indices.isEmpty else { return nil }
+        let element = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+        let buffer = data.withUnsafeBufferPointer { Data(buffer: $0) }
+        var sources = [SCNGeometrySource(vertices: Array(repeating: SCNVector3Zero, count: districts.count))]
+        for i in 0..<6 {
+            sources.append(SCNGeometrySource(data: buffer, semantic: .texcoord, vectorCount: districts.count,
+                usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4, dataOffset: i * 8, dataStride: 48))
+        }
+        let g = SCNGeometry(sources: sources, elements: [element])
+        g.boundingBox = (SCNVector3(0, -1, 0), SCNVector3(64, 8, 32))
+        let m = SCNMaterial()
+        m.lightingModel = .constant
+        m.writesToDepthBuffer = false
+        m.isDoubleSided = true
+        m.shaderModifiers = [.geometry: Self.vertexShader, .fragment: Self.fragmentShader]
+        g.materials = [m]
+        node = SCNNode(geometry: g)
+        node.name = "ReefSpray"
+        node.castsShadow = false
+        node.renderingOrder = 3
+        node.isHidden = true
+        inputs.targets = (0..<4).map { i in
+            let positions = districts.map { d in i == 3 ? SCNVector3(0, 1, 0) : SCNVector3(d == i ? 1 : 0, 0, 0) }
+            return SCNGeometry(sources: [SCNGeometrySource(vertices: positions)], elements: [element])
+        }
+        inputs.calculationMode = .additive
+        node.morpher = inputs
+    }
+
+    func update(age: Double, sealed: [Bool], still: Bool, warm: Bool) {
+        guard sealed.count == 3, warm || (age > 0 && age < 1.6 && !(sealed[0] && sealed[1] && sealed[2])) else {
+            if !node.isHidden { node.isHidden = true }
+            return
+        }
+        if node.isHidden { node.isHidden = false }
+        let t: Float = still || warm ? 0.57 : Float(age)
+        let fade: Float = warm ? 0 : Float(0.95 * min(1, age / 0.24, (1.6 - age) / 0.32))
+        let values = SIMD4<Float>(sealed[0] ? 0 : t, sealed[1] ? 0 : t, sealed[2] ? 0 : t, fade)
+        for i in 0..<4 where values[i] != last[i] {
+            inputs.setWeight(CGFloat(values[i]), forTargetAt: i)
+        }
+        last = values
+    }
+
+    private static let vertexShader = """
+    #pragma varyings
+    float2 jetCorner;
+    float jetFade;
+    float jetStream;
+    #pragma body
+    float2 a = _geometry.texcoords[0], b = _geometry.texcoords[1], c = _geometry.texcoords[2];
+    float3 start = float3(a.xy, b.x);
+    float3 landing = float3(b.y, c.xy);
+    float2 timing = _geometry.texcoords[3];
+    float size = _geometry.texcoords[4].x;
+    float2 corner = _geometry.texcoords[5];
+    float age = _geometry.position.x - timing.x;
+    float strength = _geometry.position.y;
+    float head = saturate(age / timing.y);
+    float tail = saturate((age - 0.56) / timing.y);
+    bool stream = size < 0.0;
+    float t = stream ? clamp(corner.y, tail, head) : head;
+    float lift = 9.0 * timing.y * timing.y;
+    float3 p = mix(start, landing, t);
+    p.y += lift * t * (1.0 - t);
+    float4 view = scn_node.modelViewTransform * float4(p, 1.0);
+    float2 shift;
+    if (stream) {
+        float3 tangent = landing - start;
+        tangent.y += lift * (1.0 - 2.0 * t);
+        float2 dir = (scn_node.modelViewTransform * float4(tangent, 0.0)).xy;
+        float2 across = float2(-dir.y, dir.x) / max(length(dir), 0.01);
+        float tip = smoothstep(0.0, 0.14, head - t);
+        float root = smoothstep(0.0, 0.12, t - (age - 0.56) / timing.y);
+        float width = -size * (1.0 - 0.55 * t) * tip * root;
+        shift = across * corner.x * width;
+    } else {
+        float life = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.80, 1.0, t));
+        shift = corner * (life * size);
+    }
+    view.xy += shift;
+    float4 clip = scn_frame.projectionTransform * view;
+    float screenY = clip.y / max(clip.w, 0.001);
+    out.jetFade = strength * smoothstep(-0.64, -0.38, screenY) * (1.0 - smoothstep(0.56, 0.74, screenY));
+    out.jetCorner = float2(corner.x, stream ? t : corner.y);
+    out.jetStream = stream ? 1.0 : 0.0;
+    _geometry.position = scn_node.inverseModelViewTransform * view;
+    """
+
+    private static let fragmentShader = """
+    #pragma transparent
+    #pragma body
+    float2 q = in.jetCorner;
+    float3 coral = float3(1.0, 0.18, 0.34);
+    float rim;
+    float3 col;
+    if (in.jetStream > 0.5) {
+        rim = 0.8 * (1.0 - smoothstep(0.68, 1.0, abs(q.x)));
+        col = mix(coral, float3(1.0, 0.65, 0.24), smoothstep(0.05, 0.55, q.y));
+        col = mix(col, float3(1.0, 0.95, 0.82), 1.0 - smoothstep(0.06, 0.42, abs(q.x - 0.32)));
+    } else {
+        float r2 = dot(q, q);
+        rim = 1.0 - smoothstep(0.55, 1.0, r2);
+        float2 shine = q - float2(-0.29, 0.35);
+        col = mix(coral, float3(1.0, 0.89, 0.63), smoothstep(-0.65, 0.58, q.y));
+        col = mix(col, float3(1.0), 1.0 - smoothstep(0.03, 0.17, dot(shine, shine)));
+    }
+    // Match the browser colors in SceneKit's premultiplied linear output.
+    float alpha = rim * in.jetFade;
+    _output.color = float4(pow(col, float3(2.2)) * alpha, alpha);
+    """
 }
 
 /// The bursts where a germ popped or a sugar crystal shattered: droplets or shards that fly out and
