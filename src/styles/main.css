@@ -2082,6 +2082,24 @@ textarea:focus-visible {
   line-height: 1.4;
 }
 
+/* On a narrow phone the clock and Zoom can leave only 52px for the next action.
+   Give it an implicit third row. The buttons spanning 1 / -1 stay in the first two. */
+@media (max-width: 520px), (orientation: landscape) and (max-height: 520px) {
+  .hud-top.hydra-ii .hud-objective {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    margin: 3px 0;
+    text-align: center;
+    text-wrap: balance;
+  }
+  /* Attached keyboard or controller. Keep its status out of the timer column. */
+  .hud-top.hydra-ii .hud-auto-scrub-pill {
+    grid-column: 1 / -1;
+    justify-self: center;
+    margin: 0 0 3px;
+  }
+}
+
 /* Keep the playing field open on phones and narrow tablets (~70–85% 3D viewport).
    Progressive disclosure tucks secondary Hub menus into a bottom drawer, converts
    modals into partial-height bottom sheets, and collapses the arcade controls into

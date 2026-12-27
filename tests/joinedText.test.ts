@@ -376,6 +376,16 @@ describe.each(['de', 'ja'] as const)('text joined from parts is shown in the pla
     }
   });
 
+  it('gives only HYDRA-II dives a separate phone goal row and keeps the translated stage tip', () => {
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      const city = hudOffPage(id, 'ARCADE');
+      expect(city.topBar).toMatch(/class="hud-top [^"]*hydra-ii"/);
+      expect(city.toast).toBe(`🎯 ${tr(getCartridgeById(id).challengeBlurb ?? '')}`);
+    }
+    expect(hudOffPage('world_1', 'ARCADE').topBar).not.toContain('hydra-ii');
+    expect(hudOffPage('pulp_rescue', 'PULP_RESCUE').topBar).not.toContain('hydra-ii');
+  });
+
   it('a stage shows its name, its opening tip and its lesson heading', () => {
     const lesson = getWorldDentalLesson('world_2', 'ARCADE');
     const city = hudOffPage('world_2', 'ARCADE');

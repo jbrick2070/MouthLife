@@ -629,7 +629,7 @@ export class TelemetryHudOverlay implements OverlayView {
         : '';
 
     this.container.innerHTML = `
-      <div class="hud-top glass-card ui-interactive${zoneSegments ? ' has-zone-bar' : ''}">
+      <div class="hud-top glass-card ui-interactive${zoneSegments ? ' has-zone-bar' : ''}${this.session.hydraII ? ' hydra-ii' : ''}">
         <div class="row-between hud-top-row">
           <div class="hud-nav">
             <button type="button" id="btn-hud-exit" class="btn btn-sm btn-home" aria-label="Exit to Hub" title="Exit to Hub">${HOME_ICON_SVG}<span class="btn-home-label">Hub</span></button>
