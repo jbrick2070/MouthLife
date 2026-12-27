@@ -921,6 +921,91 @@ describe('a sky or Earth that comes after the city went up without it', () => {
     });
   };
 
+  it('keeps a single compact journey sky on low and adds buildings independently on a rise', async () => {
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      const city = PLAYABLE_CARTRIDGES[id];
+      const late = held();
+      const { hands, log, finishLoads } = slowHands();
+      const fetchSky = vi.fn(() => late.coming);
+      hands.loadSky = fetchSky;
+      const sky = new CityStageSkyline(city, 'low', hands);
+      expect(fetchSky).toHaveBeenCalledWith(city.hostId, true);
+      expect(log).toEqual({ kits: [], landmarks: [], readied: 0 });
+      expect(drawn(sky)).toBeGreaterThan(0);
+      late.arrive();
+      await wait(5);
+      play(sky, 0.1, true);
+      expect(shown(part(sky, 'PaintedSky')!)).toBe(1);
+      expect(part(sky, 'LeavingDrawing')).toBeUndefined();
+      expect(log).toEqual({ kits: [], landmarks: [], readied: 1 });
+      sky.setTier('medium');
+      finishLoads();
+      await wait(30);
+      expect(part(sky, 'CityModels')).toBeDefined();
+      sky.setTier('low');
+      expect(sky.group.children.filter((c) => c.name === 'PaintedSky')).toHaveLength(1);
+      expect(fetchSky).toHaveBeenCalledTimes(1);
+      sky.dispose();
+      expect(late.freed()).toBe(1);
+    }
+  });
+
+  it('retries a missing journey strip on the next quality rise, even with buildings already up', async () => {
+    const good = picture();
+    const load = vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(good.texture);
+    const { hands } = stageHands({ loadSky: load });
+    const sky = await up(PLAYABLE_CARTRIDGES.world_7, hands);
+    expect(part(sky, 'CityModels')).toBeDefined();
+    expect(part(sky, 'PaintedSky')).toBeUndefined();
+    sky.setTier('ultra');
+    await wait(20);
+    expect(part(sky, 'PaintedSky')).toBeDefined();
+    sky.setTier('low');
+    expect(load).toHaveBeenCalledTimes(2);
+    sky.dispose();
+    expect(good.freed()).toBe(1);
+  });
+
+  it('retains an in-flight journey strip on downgrade without admitting canceled models', async () => {
+    const late = held();
+    const { hands, finishLoads } = slowHands();
+    const load = vi.fn(() => late.coming);
+    hands.loadSky = load;
+    const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_8, 'medium', hands);
+    sky.setTier('low');
+    finishLoads();
+    late.arrive();
+    await wait(50);
+    play(sky, 1.2);
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(sky.group.children.map((c) => c.name)).toEqual(['CitySkyline', 'PaintedSky']);
+    sky.dispose();
+    expect(late.freed()).toBe(1);
+  });
+
+  it('turns away a journey sky after disposal or graphics loss, and keeps the drawing when offline', async () => {
+    for (const reason of ['leave', 'loss', 'offline']) {
+      const late = held();
+      let lost = false;
+      const { hands, readied } = stageHands({
+        lossWatch: () => () => lost,
+        loadSky: () => reason === 'offline' ? Promise.reject(new Error('offline')) : late.coming,
+      });
+      const sky = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_6, 'low', hands);
+      if (reason === 'leave') sky.dispose();
+      if (reason === 'loss') lost = true;
+      if (reason !== 'offline') late.arrive();
+      await wait(10);
+      expect(readied).toEqual([]);
+      expect(sky.standing).toBe(false);
+      if (reason !== 'leave') {
+        expect(drawn(sky)).toBeGreaterThan(0);
+        sky.dispose();
+      }
+      if (reason !== 'offline') expect(late.freed()).toBe(1);
+    }
+  });
+
   it('a sky after 3 s rises over the drawn one on the same stage, and then the drawn pieces are gone, once', async () => {
     for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
       const late = held();

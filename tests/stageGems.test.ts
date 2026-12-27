@@ -37,6 +37,67 @@ describe("the flat stage's gems", () => {
     expect(tones.size).toBeGreaterThanOrEqual(3);
   });
 
+  it('retains cut stones and one orbit per sugar in the light journey without turning on model bridges', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    const sprites = models();
+    fx.setSpriteModels(sprites);
+    const inner = fx as unknown as {
+      siteInst: THREE.InstancedMesh; beaconInst: THREE.InstancedMesh;
+      bridgeInst: THREE.InstancedMesh; sugarOrbits?: THREE.InstancedMesh;
+    };
+    const frame = (time: number, mode: 'ARCADE' | 'REPORT' = 'ARCADE') =>
+      fx.update({ dt: 1 / 60, nowSec: time, mode, session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+    const start = (id: string) => {
+      session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave(), 'ARCADE');
+      fx.setQualityTier('low');
+      frame(1);
+    };
+    start('world_1');
+    const plain = inner.bridgeInst.geometry;
+    const plainGem = inner.siteInst.geometry;
+    expect(inner.sugarOrbits).toBeUndefined();
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      start(id);
+      const gem = inner.siteInst.geometry;
+      const ring = inner.sugarOrbits!;
+      expect(gem).not.toBe(plainGem);
+      expect(inner.beaconInst.geometry.getAttribute('position').count).toBe(144);
+      expect(inner.bridgeInst.geometry).toBe(plain);
+      expect(ring.count).toBe(session.sucroseCrystals.length);
+      const still = ring.instanceMatrix.array.slice();
+      frame(4);
+      expect(ring.instanceMatrix.array).toEqual(still);
+      session.sucroseCrystals[0].intact = false;
+      frame(5);
+      expect(ring.count).toBe(session.sucroseCrystals.length - 1);
+      fx.setQualityTier('medium');
+      frame(6);
+      expect(inner.siteInst.geometry).toBe(gem);
+      expect(inner.bridgeInst.geometry).not.toBe(plain);
+      expect(ring.count).toBe(0);
+      expect(sprites.sugarRings.count).toBe(session.sucroseCrystals.length - 1);
+      fx.setQualityTier('low');
+      frame(7);
+      expect(inner.sugarOrbits).toBe(ring);
+      expect(inner.siteInst.geometry).toBe(gem);
+      expect(sprites.sugarRings.visible).toBe(false);
+      expect(ring.count).toBe(session.sucroseCrystals.length - 1);
+      frame(8, 'REPORT');
+      expect(ring.count).toBe(0);
+    }
+    const ring = inner.sugarOrbits!;
+    let freed = 0;
+    ring.geometry.addEventListener('dispose', () => freed++);
+    start('world_1');
+    expect(inner.siteInst.geometry).toBe(plainGem);
+    expect(ring.parent).toBeNull();
+    expect(freed).toBe(1);
+    fx.dispose();
+  });
+
   it('leave no gem over a helper that is back, and take no shadow from its flower', () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(Object.values(PLAYABLE_CARTRIDGES)[0], createDefaultSave(), 'ARCADE');

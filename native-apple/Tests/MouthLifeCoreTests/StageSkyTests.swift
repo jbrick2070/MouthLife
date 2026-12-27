@@ -5,6 +5,15 @@ final class StageSkyTests: XCTestCase {
     private let repo = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
+    func testOnlyTheThreeJourneySkiesKeepACompactStripBehindDrawnBuildings() {
+        for id in WorldRegistry.bonusWorldIds {
+            XCTAssertEqual(StageSky.compactWidth(for: id), 1024, id)
+        }
+        for id in WorldRegistry.campaignWorldIds + ["pulp_rescue", "future_city"] {
+            XCTAssertNil(StageSky.compactWidth(for: id), id)
+        }
+    }
+
     /// The web edition's strips, byte for byte.
     func testEveryCityHasThePaintedStripOfTheWebEdition() throws {
         for host in CitySkylineArt.hostIds {

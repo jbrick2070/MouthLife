@@ -11,6 +11,7 @@ import hydraDetailUrl from '../../../assets/models/hydra1_normal.webp?url&no-inl
 import sugarMeshUrl from '../../../assets/models/sugar.mlp?url&no-inline';
 import sugarPictureUrl from '../../../assets/models/sugar.webp?url&no-inline';
 import sugarDetailUrl from '../../../assets/models/sugar_normal.webp?url&no-inline';
+import { buildOrbitRing, orbitMaterial } from './stageGems';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
 import { decodeMesh } from './modelFile';
 import { MAX_COLONIES, MAX_GERMS, MAX_SUGARS } from './spriteSizes';
@@ -57,44 +58,6 @@ async function loadOne(mesh: string, picture: string, detail: string, finish: Fi
   }
 }
 
-/** A thin ring of light with eight small spikes, leaning round each sugar crystal (`sucrose_orbit_ring`). */
-function buildOrbitRing(): THREE.BufferGeometry {
-  const parts: Array<{ geometry: THREE.BufferGeometry; hex: number }> = [
-    { geometry: new THREE.TorusGeometry(1.05, 0.035, 6, 36).rotateX(Math.PI / 2), hex: 0xc084fc },
-  ];
-  for (let i = 0; i < 8; i++) {
-    const angle = (i / 8) * Math.PI * 2;
-    const spike = new THREE.ConeGeometry(0.1, 0.3, 4);
-    spike.applyMatrix4(
-      new THREE.Matrix4().compose(
-        new THREE.Vector3(Math.cos(angle) * 1.12, 0.08, Math.sin(angle) * 1.12),
-        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -angle, -0.45, 'ZYX')),
-        new THREE.Vector3(1, 1, 1)
-      )
-    );
-    parts.push({ geometry: spike, hex: i % 2 === 0 ? 0xe879f9 : 0x67e8f9 });
-  }
-  const positions: number[] = [];
-  const colors: number[] = [];
-  const colour = new THREE.Color();
-  for (const { geometry, hex } of parts) {
-    const flat = geometry.toNonIndexed();
-    const p = flat.getAttribute('position');
-    colour.setHex(hex);
-    for (let i = 0; i < p.count; i++) {
-      positions.push(p.getX(i), p.getY(i), p.getZ(i));
-      colors.push(colour.r, colour.g, colour.b);
-    }
-    flat.dispose();
-    geometry.dispose();
-  }
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  merged.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.34, 0, -0.26, 'ZYX')));
-  return merged;
-}
-
 /** HYDRA-1's shape and paint. */
 export interface ShipModel {
   readonly geometry: THREE.BufferGeometry;
@@ -134,7 +97,7 @@ export class SpriteModels {
     this.sugars = this.batch(parts.sugar.geometry, parts.sugar.material, MAX_SUGARS);
     this.sugarRings = this.batch(
       buildOrbitRing(),
-      new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false }),
+      orbitMaterial(),
       MAX_SUGARS
     );
     this.colonies = this.batch(parts.colony.geometry, parts.colony.material, MAX_COLONIES);

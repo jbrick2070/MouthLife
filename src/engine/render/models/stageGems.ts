@@ -4,7 +4,7 @@ import { buildCutDiamondGeometry } from './cutDiamond';
 /**
  * The flat game's stage trinkets, simple shapes built in code: a cut gem over a sleeping colony and for a beacon,
  * the clear lens of water in a spring, and a sagging, dripping strand of slime. The gem and the strand are drawn
- * on medium and ultra; low keeps the plain octahedron and capsule.
+ * on medium and ultra. Low keeps the capsule and uses cut gems only on the three HYDRA-II stages.
  */
 
 export const SITE_GEM_RADIUS = 0.66;
@@ -67,6 +67,48 @@ export function strandGeometry(): THREE.BufferGeometry {
   merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   merged.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   return merged;
+}
+
+/** A thin ring of light with eight small spikes, leaning round each sugar crystal (`sucrose_orbit_ring`). */
+export function buildOrbitRing(light = false): THREE.BufferGeometry {
+  const parts: Array<{ geometry: THREE.BufferGeometry; hex: number }> = [
+    { geometry: new THREE.TorusGeometry(1.05, 0.035, light ? 4 : 6, light ? 20 : 36).rotateX(Math.PI / 2), hex: 0xc084fc },
+  ];
+  for (let i = 0; i < 8; i++) {
+    const angle = (i / 8) * Math.PI * 2;
+    const spike = new THREE.ConeGeometry(0.1, 0.3, 4);
+    spike.applyMatrix4(
+      new THREE.Matrix4().compose(
+        new THREE.Vector3(Math.cos(angle) * 1.12, 0.08, Math.sin(angle) * 1.12),
+        new THREE.Quaternion().setFromEuler(new THREE.Euler(0, -angle, -0.45, 'ZYX')),
+        new THREE.Vector3(1, 1, 1)
+      )
+    );
+    parts.push({ geometry: spike, hex: i % 2 === 0 ? 0xe879f9 : 0x67e8f9 });
+  }
+  const positions: number[] = [];
+  const colors: number[] = [];
+  const colour = new THREE.Color();
+  for (const { geometry, hex } of parts) {
+    const flat = geometry.toNonIndexed();
+    const p = flat.getAttribute('position');
+    colour.setHex(hex);
+    for (let i = 0; i < p.count; i++) {
+      positions.push(p.getX(i), p.getY(i), p.getZ(i));
+      colors.push(colour.r, colour.g, colour.b);
+    }
+    flat.dispose();
+    geometry.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  merged.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.34, 0, -0.26, 'ZYX')));
+  return merged;
+}
+
+export function orbitMaterial(): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.88, depthWrite: false });
 }
 
 /** A dome of water filling the spring's ring. */

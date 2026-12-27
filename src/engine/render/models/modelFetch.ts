@@ -45,12 +45,15 @@ export function inTime<T>(coming: Promise<T | null> | null | undefined, late?: (
  * The browser must not touch it: a city picture's alpha is its window light, so the colours may not be
  * multiplied by it, and a normal map is directions, not colours.
  */
-export async function fetchModelTexture(url: string, kind: 'colour' | 'normal'): Promise<THREE.Texture> {
+export async function fetchModelTexture(
+  url: string, kind: 'colour' | 'normal', resize?: { width: number; height: number }
+): Promise<THREE.Texture> {
   const bytes = await fetchModelBytes(url);
   const picture = await createImageBitmap(new Blob([bytes], { type: 'image/webp' }), {
     imageOrientation: 'none',
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
+    ...(resize && { resizeWidth: resize.width, resizeHeight: resize.height }),
   });
   const texture = new THREE.Texture(picture);
   texture.flipY = false;
@@ -59,7 +62,7 @@ export async function fetchModelTexture(url: string, kind: 'colour' | 'normal'):
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = 4;
+  texture.anisotropy = resize ? 1 : 4;
   texture.needsUpdate = true;
   // The decoded picture is kept until the texture goes: a lost graphics context uploads it again.
   texture.addEventListener('dispose', () => picture.close());

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bonusCityIndex } from '../../../config/hostsAndHistory';
 import { cityArtForHost } from '../../../config/citySkylines';
 import {
   SKYLINE_LIGHT_STEPS,
@@ -226,7 +227,7 @@ export interface CityStageHands {
   loadKit(city: string): Promise<CityKit | null>;
   loadProps(hostId: string, landmarks: boolean, wanted: () => boolean): Promise<StreetPropFiles | null>;
   /** The painted evening behind the city. Without it the drawn sky stays. */
-  loadSky?(hostId: string): Promise<THREE.Texture | null>;
+  loadSky?(hostId: string, compact?: boolean): Promise<THREE.Texture | null>;
   /** The Earth under Station Aurora. The picture stays the ending's to let go. */
   loadEarth?(): Promise<THREE.Texture | null>;
   /** Sends an object's pictures, shaders and shapes to the GPU, so its first frame costs no more than the next. */
@@ -313,6 +314,12 @@ class LatePictures {
   private put: ((kind: 'sky' | 'earth', picture: THREE.Texture) => void) | null = null;
   private closed = false;
   readonly sky = (picture: THREE.Texture): void => this.take('sky', picture);
+  /** Journey sky only. A failed fetch can be retried when the quality changes. */
+  readonly journey = (picture: THREE.Texture | null): void => {
+    if (picture) this.sky(picture);
+    else this.close();
+  };
+  get pending(): boolean { return !this.closed; }
   readonly earth = (picture: THREE.Texture): void => this.take('earth', picture);
 
   open(put: (kind: 'sky' | 'earth', picture: THREE.Texture) => void): void {
@@ -350,6 +357,8 @@ export class CityStageSkyline {
   private attempt = 0;
   private making = false;
   private late: LatePictures | null = null;
+  // A journey's sky belongs to the stage, even on a device that never loads the city models.
+  private journeySky: LatePictures | null = null;
   private tier: QualityTier;
   private readonly fades: Fade[] = [];
 
@@ -390,7 +399,7 @@ export class CityStageSkyline {
   }
 
   /**
-   * The quality in force, now and whenever it changes. The low tier keeps the drawing. A stage that opens on
+   * The quality in force, now and whenever it changes. The low tier keeps drawn buildings. A stage that opens on
    * it gets the models when the quality rises. Once they stand they stay until the stage ends, whatever the
    * quality does: a city that changes shape in the middle of play would look like a fault. Medium also gets the
    * full copies (about 60,000 triangles for a whole city): every player starts on medium, and a phone shows the
@@ -398,13 +407,27 @@ export class CityStageSkyline {
    */
   setTier(tier: QualityTier): void {
     this.tier = tier;
+    const { hands, plan, art } = this;
+    if (!hands || !art || !plan) return;
+    // Fix the resolution at first request so a governor change never swaps a good
+    // texture or starts another decode. A later tier can retry an offline start.
+    if (!this.sky && !this.journeySky?.pending && hands.loadSky && bonusCityIndex(this.cartridge.id) >= 0) {
+      const inbox = (this.journeySky = new LatePictures());
+      const lost = hands.lossWatch?.();
+      const wanted = () => this.journeySky === inbox && !lost?.();
+      inbox.open((kind, picture) => {
+        void this.comeLate(hands, plan, kind, picture, wanted).finally(() => inbox.close());
+      });
+      // A stalled request retains only the inbox after dispose() has closed it.
+      void hands.loadSky(this.cartridge.hostId, tier === 'low').catch(nothing).then(inbox.journey);
+    }
     // The sky alone does not count: a city whose models failed asks for them again.
-    if (!this.hands || !this.art || !this.plan || this.models || this.props) return;
+    if (this.models || this.props) return;
     if (tier === 'low') {
       this.attempt++;
       this.making = false;
     } else if (!this.making) {
-      void this.make(this.hands, this.plan, this.art, tier === 'ultra');
+      void this.make(hands, plan, art, tier === 'ultra');
     }
   }
 
@@ -426,7 +449,7 @@ export class CityStageSkyline {
     const stillWanted = (): boolean => wanted() && this.tier !== 'low' && !lost?.();
     try {
       // Asked for with the rest, but the city does not wait long for them.
-      const skyComing = this.sky ? null : hands.loadSky?.(this.cartridge.hostId).catch(nothing);
+      const skyComing = this.sky || this.journeySky ? null : hands.loadSky?.(this.cartridge.hostId).catch(nothing);
       const earthComing = plan.finaleEarthBox ? hands.loadEarth?.().catch(nothing) : null;
       const [held, files] = await Promise.all([
         // held from the moment it is there, so nobody else can let its picture go in between
@@ -585,6 +608,8 @@ export class CityStageSkyline {
     this.making = false;
     this.late?.close();
     this.late = null;
+    this.journeySky?.close();
+    this.journeySky = null;
     this.endFades();
     this.drawing.dispose();
     this.models?.dispose();

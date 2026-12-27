@@ -2633,6 +2633,9 @@ public enum ProceduralMeshBuilder {
         }
 
         // 5. Commensal Colony Ring Beacons (S. sanguinis)
+        // The cut stone is just 48 triangles. Keep it for HYDRA-II even when the
+        // larger sprite pack and the high-detail bridge strands are off.
+        let gems = !SpriteModels.testUseOld && (SpriteModels.useModels || WorldRegistry.bonusWorldIds.contains(cartridge.id))
         var commensalSiteNodes: [String: SCNNode] = [:]
         for spawn in cartridge.commensalSiteSpawns {
             let y = Float(groundUnder(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z, radius: 1.05))
@@ -2640,9 +2643,6 @@ public enum ProceduralMeshBuilder {
             siteRoot.name = "commensal_site_\(spawn.id)"
             siteRoot.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.52, Float(spawn.pos.z))
 
-            // A colony that still sleeps is a cut gem in its filling ring (web: stageGems.ts); low quality keeps
-            // the plain crystal.
-            let gems = SpriteModels.useModels && !SpriteModels.testUseOld
             if gems {
                 let gem = SCNNode(geometry: SpriteModels.cutStone(radius: 0.66, hex: colors.colonyBeaconHex))
                 gem.name = "colony_core"
@@ -2739,7 +2739,7 @@ public enum ProceduralMeshBuilder {
         // Picked per city so the pickup stands out from that city's plaque (it used to be a fixed
         // yellow, which vanished on yellow plaque). Same rule as the web edition.
         let supplyBeaconHex = pickSupplyBeaconTint(cartridge.palette)
-        if SpriteModels.useModels && !SpriteModels.testUseOld {
+        if gems {
             beaconGeo = SpriteModels.cutStone(radius: 0.72 * 1.05, hex: supplyBeaconHex)
         } else {
             beaconGeo.materials = [makeGlossyPropMaterial(hex: supplyBeaconHex, emissionHex: supplyBeaconHex, roughness: 0.14, metalness: 0.35)]

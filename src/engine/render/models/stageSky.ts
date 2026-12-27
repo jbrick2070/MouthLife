@@ -1,9 +1,10 @@
 /**
- * The painted evening behind a city stage on the medium and ultra tiers: clouds, a glowing horizon and water
+ * The painted evening behind a city stage: clouds, a glowing horizon and water
  * running on below it, in place of the drawing's flat bands. One picture strip a city (baked by
  * scripts/web-models/sky), on one flat piece that stands where the drawing does. It slides a little slower than
  * the city while you drive, which gives the street depth, and each district's part of it brightens as that
- * district's teeth get clean. Low quality keeps the drawing. Twin: the Apple app's sky.
+ * district's teeth get clean. On low the three journeys use a quarter of the pixels behind the drawn
+ * buildings. The original cities keep their drawn skies. Twin: the Apple app's sky.
  */
 import * as THREE from 'three';
 import { skylineLightLevel, skylinePoint, SKYLINE_ART_WIDTH } from '../../../config/citySkylineGeometry';
@@ -63,9 +64,11 @@ export const STRIP_HAZE: Readonly<Record<string, number>> = {
   tokyo: 0x863c7b,
 };
 
-export function loadStageSky(hostId: string): Promise<THREE.Texture | null> {
+const COMPACT_STRIP = { width: 1024, height: 256 };
+
+export function loadStageSky(hostId: string, compact = false): Promise<THREE.Texture | null> {
   const url = STRIPS[hostId];
-  return url ? fetchModelTexture(url, 'colour') : Promise.resolve(null);
+  return url ? fetchModelTexture(url, 'colour', compact ? COMPACT_STRIP : undefined) : Promise.resolve(null);
 }
 
 /**

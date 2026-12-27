@@ -29,7 +29,7 @@ import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/s
 import { hydraIIMesh } from './models/hydraII';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
 import { acidPuddleGeometry, acidPuddleMaterial, setAcidHills } from './models/acidPuddle';
-import { BEACON_GEM_RADIUS, gemGeometry, lensGeometry, lensMaterial, SITE_GEM_RADIUS, strandGeometry, whitened } from './models/stageGems';
+import { BEACON_GEM_RADIUS, buildOrbitRing, gemGeometry, lensGeometry, lensMaterial, orbitMaterial, SITE_GEM_RADIUS, strandGeometry, whitened } from './models/stageGems';
 
 interface ParticleSlot {
   active: boolean;
@@ -595,6 +595,7 @@ export class EntityBatchRenderer {
   private springLightInst: THREE.InstancedMesh | null = null;
   private siteHaloMat: THREE.ShaderMaterial;
   private sucroseInst: THREE.InstancedMesh;
+  private sugarOrbits?: THREE.InstancedMesh;
   private sucroseMat: THREE.ShaderMaterial;
   private shardInst: THREE.InstancedMesh;
   private shards: ShardSlot[] = [];
@@ -1016,13 +1017,14 @@ export class EntityBatchRenderer {
     }
   }
 
-  /** Gems and strands where the 3D models are drawn; the plain shapes on low quality and until they are here. */
-  private dressTrinkets(fine: boolean): void {
+  /** The journey keeps its small cut stones on low, without the heavier strands. */
+  private dressTrinkets(fine: boolean, journey = false): void {
     if (!this.trinkets) return;
-    const set = fine ? this.trinkets.fine : this.trinkets.plain;
-    this.siteInst.geometry = set.site;
-    this.beaconInst.geometry = set.beacon;
-    this.bridgeInst.geometry = set.bridge;
+    const { plain, fine: detailed } = this.trinkets;
+    const stones = fine || journey ? detailed : plain;
+    this.siteInst.geometry = stones.site;
+    this.beaconInst.geometry = stones.beacon;
+    this.bridgeInst.geometry = fine ? detailed.bridge : plain.bridge;
   }
 
   /**
@@ -1376,7 +1378,7 @@ export class EntityBatchRenderer {
     }
 
     // Cut gems are local geometry. Keep them visible while the larger model pack downloads.
-    this.dressTrinkets(this.qualityTier !== 'low');
+    this.dressTrinkets(this.qualityTier !== 'low', session.hydraII);
 
     // 2. Biofilm bridges (pulsing slime cords tinted for per-world contrast)
     const bridgeHex = pickBridgeTint(cart.palette);
@@ -1538,6 +1540,13 @@ export class EntityBatchRenderer {
     // 5. Faceted refractive Sucrose crystal clusters (cracking jitter as HP drops)
     const sucroseHex = pickSucroseTint(cart.palette);
     this.activeSucroseHex = sucroseHex;
+    // In Prism Vault both uncollected sugar and sleeping colonies can be yellow.
+    // Keep the model's spiked orbit around the light sugar too, as on Apple.
+    const lightSugar = !models && !report && session.hydraII && !!this.trinkets;
+    if (lightSugar && !this.sugarOrbits) {
+      this.sugarOrbits = this.makeInst(buildOrbitRing(true), orbitMaterial(), 8);
+      this.sugarOrbits.userData[NO_SUN_SHADOW] = true;
+    }
     let cCount = 0;
     for (const c of report ? NONE : session.sucroseCrystals) {
       if (!c.intact || cCount >= 8) continue;
@@ -1567,10 +1576,18 @@ export class EntityBatchRenderer {
         cCount,
         this.tmpColor.setHex(sucroseHex).lerp(this.tmpColorB.setHex(0xffffff), 0.25 - damage * 0.2)
       );
+      if (lightSugar && this.sugarOrbits) {
+        this.dummy.position.y = y + 0.58;
+        this.dummy.rotation.set(0, motionTime * 0.9 + cCount, 0);
+        this.dummy.scale.setScalar(1 - damage * 0.22);
+        this.dummy.updateMatrix();
+        this.sugarOrbits.setMatrixAt(cCount, this.dummy.matrix);
+      }
       pushShadow(c.pos.x, y, c.pos.z, 1.5);
       cCount++;
     }
     this.commit(this.sucroseInst, models ? 0 : cCount);
+    if (this.sugarOrbits) this.commit(this.sugarOrbits, lightSugar ? cCount : 0);
     if (models) {
       this.commit(models.sugars, cCount);
       this.commit(models.sugarRings, cCount);
@@ -1778,6 +1795,13 @@ export class EntityBatchRenderer {
 
   /** The renderer lives across city changes. Give the campaign its original GPU footprint back. */
   private releaseFoils(): void {
+    if (this.sugarOrbits) {
+      this.sugarOrbits.removeFromParent();
+      this.sugarOrbits.geometry.dispose();
+      (this.sugarOrbits.material as THREE.Material).dispose();
+      this.sugarOrbits.dispose();
+      this.sugarOrbits = undefined;
+    }
     if (!this.foils && !this.jetWash) return;
     for (const mesh of [this.foils, this.jetWash]) {
       mesh?.removeFromParent();

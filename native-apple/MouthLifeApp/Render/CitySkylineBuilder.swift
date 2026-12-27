@@ -219,9 +219,12 @@ public enum CitySkylineBuilder {
             districts.isEmpty ? 0 : CitySkyline.districtIndex(districts: districts, worldX: drawingX + offsetX)
         }
 
-        // Medium and ultra: the painted sky and, over Station Aurora, the real Earth. Without their pictures the
-        // drawing stays.
-        let sky = plan.flatMap { CityStageSky.build(cartridge: cartridge, shift: $0.backdropShift) }
+        // The journey's low tier needs only the strip, never a full 3D city kit.
+        // Use the drawing's own shift, and keep its sky if the image cannot be decoded.
+        let compact = plan == nil && !testForceFlat ? StageSky.compactWidth(for: cartridge.id) : nil
+        let sky = plan != nil || compact != nil
+            ? CityStageSky.build(cartridge: cartridge, shift: shift, maxPixelSize: compact)
+            : nil
         let earth = plan.flatMap { $0.finaleEarthBox == nil ? nil : CityStageEarth.build(districts: districts) }
         let hasPlan = CitySkylineModels.plan(forHost: cartridge.hostId) != nil
 
@@ -593,15 +596,22 @@ final class CityStageSky {
         setLevels()
     }
 
-    static func picture(host: String) -> CGImage? {
+    static func picture(host: String, maxPixelSize: Int? = nil) -> CGImage? {
         guard let url = Bundle.main.url(forResource: host, withExtension: "webp", subdirectory: "AppleModels/sky"),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        if let maxPixelSize {
+            return CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixelSize
+            ] as CFDictionary)
+        }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
-    static func build(cartridge: WorldCartridge, shift: SIMD3<Double>) -> CityStageSky? {
+    static func build(cartridge: WorldCartridge, shift: SIMD3<Double>, maxPixelSize: Int?) -> CityStageSky? {
         let districts = cartridge.districts
-        guard !districts.isEmpty, let image = picture(host: cartridge.hostId) else { return nil }
+        guard !districts.isEmpty,
+              let image = picture(host: cartridge.hostId, maxPixelSize: maxPixelSize) else { return nil }
         let (order, edges) = StageSky.districtsAcross(districts)
         let offsetX = (cartridge.worldWidth - CitySkyline.artWidth) * 0.5
         var positions: [SCNVector3] = []

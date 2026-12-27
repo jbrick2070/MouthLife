@@ -1,9 +1,15 @@
 import Foundation
 
-/// The painted evening behind a city stage (medium and ultra) and, over Station Aurora, the real Earth.
+/// The painted evening behind a city stage and, over Station Aurora, the real Earth.
 /// One picture strip a city, on one flat piece that stands where the drawing does; each district's part of it
 /// brightens as that district's teeth get clean. Web twin: models/stageSky.ts and stageEarth.ts.
 public enum StageSky {
+    /// On low the journey keeps the painted strip behind the drawn buildings. The
+    /// original cities retain the plain drawing. A nil size means no thumbnail.
+    public static func compactWidth(for worldID: String) -> Int? {
+        WorldRegistry.bonusWorldIds.contains(worldID) ? 1024 : nil
+    }
+
     /// Where the picture lies, in the drawing's units: the horizon is the drawing's foot, the strip's sky reaches
     /// `top` above it and its water `deep` below. `wide` units hold the strip once across; it mirrors beyond.
     public static let wide = 66.0
