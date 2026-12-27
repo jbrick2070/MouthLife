@@ -242,6 +242,7 @@ public final class AppCoordinator {
     /// Counts the cards shown, so a new result replaces the one up, even with the same words.
     public private(set) var brushResultSerial = 0
     public var arcadeToast: String?
+    public private(set) var arcadeToastIsIntro = false
     /// The first-city coach (a new player's city 1 only); nil when it does not apply or has finished.
     public private(set) var coach: FirstCityCoach.State?
     /// One-time hints already shown on this device (web twin: `mouthlife.hintsSeen` in localStorage).
@@ -1672,7 +1673,7 @@ public final class AppCoordinator {
             ? FirstCityCoach.State()
             : nil
         if let blurb = cart.challengeBlurb, shouldShowDiveIntroToast(mode: .arcade, worldId: cart.id, world1Completed: world1Done) {
-            showArcadeToast("🎯 \(blurb)", seconds: 4.2)
+            showArcadeToast("🎯 \(blurb)", seconds: 4.2, intro: true)
         }
     }
 
@@ -3077,10 +3078,11 @@ public final class AppCoordinator {
         let viewLabel = kind == .pad && !context.shown ? ConnectionToast.viewLabel(ControlLegendProvider.context(scheme: .pad)) : nil
         guard let text = ConnectionToast.text(kind, context, viewLabel: viewLabel, translate: { L10n.t($0) }) else { return }
         connectionToastsShown.insert(kind)
-        showArcadeToast(text, translated: true)
+        showArcadeToast(text, translated: true, intro: true)
     }
 
-    private func showArcadeToast(_ text: String, seconds: Double = 2.8, translated: Bool = false) {
+    private func showArcadeToast(_ text: String, seconds: Double = 2.8, translated: Bool = false, intro: Bool = false) {
+        arcadeToastIsIntro = intro
         arcadeToast = translated ? text : L10n.t(text)
         arcadeToastClearTask?.cancel()
         arcadeToastClearTask = Task { @MainActor in

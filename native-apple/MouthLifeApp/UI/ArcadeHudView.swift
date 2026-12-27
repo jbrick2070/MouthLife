@@ -8,6 +8,7 @@ public struct ArcadeHudView: View {
     public let cartridge: WorldCartridge
     public let snapshot: SessionSnapshot
     public let toastMessage: String?
+    private let toastIsIntro: Bool
     /// The first-city coach's progress (nil when it does not apply): its line replaces the goal.
     public let coach: FirstCityCoach.State?
 
@@ -206,6 +207,7 @@ public struct ArcadeHudView: View {
         cartridge: WorldCartridge,
         snapshot: SessionSnapshot,
         toastMessage: String?,
+        toastIsIntro: Bool = false,
         coach: FirstCityCoach.State? = nil,
         onFireFlossSmart: @escaping () -> Void,
         onFireFlossDirection: @escaping (Vec2) -> Void,
@@ -250,6 +252,7 @@ public struct ArcadeHudView: View {
         self.cartridge = cartridge
         self.snapshot = snapshot
         self.toastMessage = toastMessage
+        self.toastIsIntro = toastIsIntro
         self.coach = coach
         self.onFireFlossSmart = onFireFlossSmart
         self.onFireFlossDirection = onFireFlossDirection
@@ -530,6 +533,10 @@ public struct ArcadeHudView: View {
         if let split {
             duoLayout(split)
         } else {
+            // Keep the opening hint and controller greeting off the gem at Star Dock.
+            // A gameplay message takes its usual place as soon as it replaces either.
+            let dockHint = toastIsIntro && toastMessage != nil && cartridge.hostId == "prism_vault" && snapshot.activeMode == .arcade
+            let below = dockHint && !goalInStrip && horizontalSizeClass == .compact
             VStack(spacing: 8) {
                 topStrip
                 if !goalInStrip { goalLine }
@@ -537,7 +544,13 @@ public struct ArcadeHudView: View {
                 if showsKeyLegends && legendAutoScrubOn { autoScrubPill }
                 if scrubToggleOn { scrubTogglePill }
                 subPills
-                toastPill
+                if dockHint && goalInStrip {
+                    toastPill
+                        .frame(maxWidth: 190)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if !below {
+                    toastPill
+                }
                 #if os(macOS)
                 if let keyboardFocus {
                     Button {
@@ -557,6 +570,7 @@ public struct ArcadeHudView: View {
 
                 Spacer()
 
+                if below { toastPill }
                 HStack(alignment: .bottom) {
                     stick
                     Spacer()

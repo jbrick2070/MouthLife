@@ -200,6 +200,33 @@ describe('HYDRA-II', () => {
     expect(callouts).toHaveLength(0);
   });
 
+  it('keeps just the latest gain beside the exposed Star Dock gem, without swallowing other events', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const callouts = Array.from({ length: 4 }, () => ({ active: false, el: { textContent: '' } }));
+    Object.assign(hud, {
+      bus, session, callouts, mode: 'ARCADE', disposers: { add() {} }, coachSaw() {},
+      isTouchUi: () => false, isCompactScreen: () => false, showToast() {},
+    });
+    hud.bindBusEvents();
+    const cut = (surgeDelta: number) => bus.emit('floss:sliced', {
+      from: session.probePos, to: session.sites[0].pos, targetsHit: 0, zipped: false, surgeDelta, epsCellsCracked: 20,
+    });
+    const shown = () => callouts.filter(c => c.active).map(c => c.el.textContent);
+    cut(22);
+    cut(5);
+    cut(4);
+    expect(shown()).toEqual(['💥 Dome cracked! +4 Surge']);
+    bus.emit('sucrose:shattered', { crystalId: 'test', via: 'brush', pos: session.sucroseCrystals[0].pos });
+    expect(shown()).toHaveLength(2);
+    session.probePos = { x: 28, z: 13 };
+    cut(8);
+    cut(3);
+    expect(shown()).toHaveLength(4);
+  });
+
   it('separates exploration, dome hits and actual Surge gains on return trips', () => {
     const bus = new EventBus();
     const session = new WorldSession(bus);
@@ -257,6 +284,7 @@ describe('HYDRA-II', () => {
     expect(ring('world_7', 9, 8.94, 1)).toBe(true);
     expect(ring('world_7', 9, 8.94, 1, 80)).toBe(false);
     for (const zoom of [1, 2]) {
+      expect(ring('world_8', 17.2, 10, zoom)).toBe(true);
       // Southbound landings are below the controls on a short landscape phone.
       expect(ring('world_7', 9, 8.94, zoom, 0, true)).toBe(false);
       expect(ring('world_7', 10, 15, zoom, 0, true)).toBe(true);

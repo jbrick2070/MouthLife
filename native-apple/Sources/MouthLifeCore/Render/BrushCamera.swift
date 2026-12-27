@@ -630,14 +630,26 @@ public enum BrushCamera {
             ? canalFollowX(probeX, width: stageWidth, near: z1, aspect: aspect, height: height)
             : clamp(probeX, side, max(side, stageWidth - side))
         let ahead = portrait ? stageLookAhead : canals ? -1.4 : stageLookAheadLandscape
-        // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
+        // See the shielded gem at Star Dock without changing pitch. Ease out
+        // of the wider view before the first gate, as in brushCamera.ts.
+        var rise = 0.0
+        if hostId == "prism_vault" && probeZ > 14 && probeX < 18 {
+            let dock = smoothstep(14, 25, probeZ) * (1 - smoothstep(11, 18, probeX))
+            let close = min(1, (1 - 1 / z1) / (1 - 1 / stageZoomNearness(2)))
+            let short = clamp((680 - height) / 112, 0, 1)
+            rise = dock * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close)
+            z -= dock * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close)
+        }
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         let away = SIMD3<Double>(
             0,
             (portrait ? stageHeightPortrait : canals ? 9.2 : stageHeightLandscape) - stageLookY,
             (portrait ? stageBackPortrait : canals ? 6 : stageBackLandscape) - ahead
         )
-        return CameraPose(pos: look + away / z1, look: look)
+        var pos = look + away / z1
+        pos.y += rise
+        pos.z += rise * away.z / away.y
+        return CameraPose(pos: pos, look: look)
     }
 
     /// The score screen circles the city stage just played (`stageWidth` x `stageDepth`, 64 x 32).

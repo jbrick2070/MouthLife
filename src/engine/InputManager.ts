@@ -158,6 +158,7 @@ export class InputManager {
   private mouseButtons = 0;
   private cursorNdc = new THREE.Vector2(0, 0);
   private hasCursorMoved = false;
+  private cursorOnCanvas = false;
 
   // Virtual mobile thumb controls
   private virtualMoveX = 0;
@@ -661,7 +662,16 @@ export class InputManager {
       this.virtualFlossSmartAim = true;
     });
 
+    // Captured drags still target the canvas. A pointer parked on a control
+    // must not turn HYDRA-II away from the opening it just cut in the glass.
+    this.canvas.addEventListener('pointerenter', (e) => {
+      if (e.pointerType === 'mouse') this.cursorOnCanvas = true;
+    });
+    this.canvas.addEventListener('pointerleave', (e) => {
+      if (e.pointerType === 'mouse') this.cursorOnCanvas = false;
+    });
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') this.cursorOnCanvas = true;
       this.onUserGesture?.();
       const mode = this.currentModeGetter();
       this.updateCursorNdc(e.clientX, e.clientY);
@@ -747,6 +757,7 @@ export class InputManager {
         const mode = this.currentModeGetter();
         const inPlay = mode === 'ARCADE' || mode === 'PULP_RESCUE';
         const overCanvas = e.target === this.canvas;
+        this.cursorOnCanvas = overCanvas;
         // e.g. right-click Floss while still holding left to scrub
         this.mouseButtonsChanged(prev, e.buttons, inPlay && overCanvas);
         if ((e.buttons & 1) !== 0 && (prev & 1) === 0 && inPlay && overCanvas) {
@@ -969,6 +980,7 @@ export class InputManager {
   }
 
   private suspendInput(): void {
+    this.cursorOnCanvas = false;
     this.suspendGamepad();
     this.releaseAllInput();
   }
@@ -1209,7 +1221,7 @@ export class InputManager {
     probeY: number,
     gatedByTransition: boolean,
     dt: number,
-    session?: { zipActive: boolean; surgeAutoReady: boolean }
+    session?: { zipActive: boolean; surgeAutoReady: boolean; canvasAimOnly?: boolean }
   ): SessionInputCommand {
     // The input and the fixed step share this thread: publish right before the step takes.
     this.resolver.publish(this.mailbox, this.analog());
@@ -1269,7 +1281,7 @@ export class InputManager {
         x: probePos.x + this.virtualFlossAim.x * FLOSS_AIM_LENGTH,
         z: probePos.z + this.virtualFlossAim.z * FLOSS_AIM_LENGTH,
       };
-    } else if (!this.virtualFlossSmartAim && this.hasCursorMoved) {
+    } else if (!this.virtualFlossSmartAim && this.hasCursorMoved && (!session?.canvasAimOnly || this.cursorOnCanvas)) {
       this.groundPlane.constant = -probeY;
       this.raycaster.setFromCamera(this.cursorNdc, camera);
       if (this.raycaster.ray.intersectPlane(this.groundPlane, this.hitVec3)) {

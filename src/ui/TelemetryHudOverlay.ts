@@ -163,6 +163,7 @@ type CalloutTone = 'mint' | 'gold' | 'rose' | 'violet' | 'cyan';
 
 interface WorldCallout {
   el: HTMLElement;
+  dockCut?: boolean;
   wx: number;
   wy: number;
   wz: number;
@@ -620,8 +621,10 @@ export class TelemetryHudOverlay implements OverlayView {
     // A Controls press from before this stage is not this stage's.
     this.input.takeControlsOverlayRequest?.();
     this.container = document.createElement('div');
-    const canals = this.mode === 'ARCADE' && this.session.cartridge?.hostId === 'lantern_canals';
-    this.container.className = canals ? 'hub-shell canal-stage' : 'hub-shell';
+    const host = this.mode === 'ARCADE' ? this.session.cartridge?.hostId : undefined;
+    this.container.className = 'hub-shell';
+    if (host === 'lantern_canals') this.container.className += ' canal-stage';
+    if (host === 'prism_vault') this.container.className += ' vault-stage';
     root.appendChild(this.container);
 
     this.legend = this.legendNow();
@@ -892,15 +895,18 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   /** Spawns a crisp floating callout anchored to a world position (rises & fades). */
-  spawnCallout(text: string, pos: Vec2, tone: CalloutTone = 'mint', life = 1.25, yOffset = 1.6): void {
+  spawnCallout(text: string, pos: Vec2, tone: CalloutTone = 'mint', life = 1.25, yOffset = 1.6, dockCut = false): void {
     // translate first, then shorten: the shortened English is not in the language files
     const displayMsg = compactToastText(uiTranslator.t(text), this.isTouchUi());
+    // Three quick cuts earn different amounts. Replace the fading amount
+    // instead of stacking two labels over the opening in the glass.
     const slot =
-      this.callouts.find((c) => c.active && c.el.textContent === displayMsg) ??
+      this.callouts.find((c) => c.active && ((dockCut && c.dockCut) || c.el.textContent === displayMsg)) ??
       this.callouts.find((c) => !c.active) ??
       this.callouts.reduce((a, b) => (a.age > b.age ? a : b));
     const cart = this.session.cartridge;
     slot.active = true;
+    slot.dockCut = dockCut;
     slot.age = 0;
     slot.life = this.isCompactScreen() ? Math.min(life, 1.05) : life;
     slot.wx = pos.x;
@@ -908,6 +914,30 @@ export class TelemetryHudOverlay implements OverlayView {
     slot.wy = (cart ? sampleTerrainHeight(cart, pos.x, pos.z) : 0.5) + yOffset;
     slot.el.textContent = displayMsg;
     slot.el.className = `world-callout tone-${tone}`;
+  }
+
+  /** The first cut at Star Dock opens a clear line to the still-unrestored gem. */
+  private dockGem(): Vec2 | null {
+    const { cartridge, probePos, sites } = this.session;
+    if (cartridge?.hostId !== 'prism_vault' || this.mode !== 'ARCADE') return null;
+    const site = sites[0];
+    if (!site || site.restored || probePos.z - site.pos.z < 3.5 || Math.abs(probePos.x - site.pos.x) > 3) return null;
+    return site.pos;
+  }
+
+  /** Reserve the gem only while the Surge gain needs placing. */
+  private protectDockGem(boxes: ScreenBox[]): void {
+    const gem = this.dockGem();
+    if (!gem) return;
+    const y = sampleTerrainHeight(this.session.cartridge, gem.x, gem.z);
+    const far = this.sceneMgr.worldToScreen(gem.x - 0.65, y + 1, gem.z - 0.4);
+    const near = this.sceneMgr.worldToScreen(gem.x + 0.65, y, gem.z + 0.55);
+    if (far.visible && near.visible) {
+      boxes.push({
+        cx: (far.x + near.x) / 2, cy: (far.y + near.y) / 2,
+        halfW: (near.x - far.x) / 2, halfH: (near.y - far.y) / 2,
+      });
+    }
   }
 
   private tickCallouts(dt: number): void {
@@ -935,6 +965,7 @@ export class TelemetryHudOverlay implements OverlayView {
         continue;
       }
       const { w: pillW, h: pillH } = this.labelSize(c.el, `${c.el.className}|${c.el.textContent}`, 168, 28);
+      if (c.dockCut) this.protectDockGem(calloutBoxes);
       const placed = placeWorldCallout({
         x: sp.x,
         bottomY: sp.y,
@@ -1382,14 +1413,16 @@ export class TelemetryHudOverlay implements OverlayView {
     );
     this.disposers.add(
       this.bus.on('eps:cracked', ({ pos, via }) => {
+        const dock = !!this.dockGem();
         this.showToast(
           via === 'rinse'
             ? '💥 Surge broke the dome, scrub clean!'
             : '💥 Floss cracked the dome, scrub clean!',
-          2.8
+          2.8,
+          dock
         );
         if (via === 'rinse') {
-          this.spawnCallout('💥 Dome cracked!', pos, 'mint', 1.35);
+          this.spawnCallout('💥 Dome cracked!', pos, 'mint', 1.35, 1.6, dock);
         }
       })
     );
@@ -1475,7 +1508,9 @@ export class TelemetryHudOverlay implements OverlayView {
             `💥 Dome cracked!${extra}${surge > 0 ? ` +${surge} Surge` : ''}`,
             to,
             'mint',
-            1.35
+            1.35,
+            1.6,
+            !!this.dockGem()
           );
         } else if (bridges > 0) {
           this.showToast(`🧵 Floss cut ${bridges} plaque bridge${bridges > 1 ? 's' : ''}!`);
@@ -1500,7 +1535,7 @@ export class TelemetryHudOverlay implements OverlayView {
     );
   }
 
-  showToast(msg: string, durationSec = 2.6): void {
+  showToast(msg: string, durationSec = 2.6, dockHint = false): void {
     if (!this.toastEl) return;
     if (!msg || durationSec <= 0) {
       this.toastEl.style.opacity = '0';
@@ -1508,6 +1543,7 @@ export class TelemetryHudOverlay implements OverlayView {
       return;
     }
     this.toastEl.classList.remove('hud-arrival');
+    this.toastEl.classList.toggle('hud-dock-tip', dockHint);
     const compact = this.isCompactScreen();
     // translated here (the toast is data-no-translate), its emoji kept from the screen reader
     setTextHidingEmoji(this.toastEl, compactToastText(uiTranslator.t(msg), this.isTouchUi()));
@@ -1525,7 +1561,7 @@ export class TelemetryHudOverlay implements OverlayView {
       if (!(kind === 'pad' ? this.input.isGamepadConnected() : this.input.hasSeenKeyboard())) continue;
       const touchFirst = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches);
       const msg = takeConnectionToast(kind, { touchFirst, finale, capture: isControlsCaptureActive() });
-      if (msg) this.showToast(msg, 3.4);
+      if (msg) this.showToast(msg, 3.4, !!this.dockGem());
     }
   }
 

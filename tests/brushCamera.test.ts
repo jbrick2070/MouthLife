@@ -669,6 +669,38 @@ describe('the other screens', () => {
     }
   });
 
+  it('keeps the Star Dock gem ahead of both wings through zoom, then rejoins the normal camera', () => {
+    const dock = (w: number, h: number, zoom: number) =>
+      stageCamera(10, 25.18, w < h, 64, 32, zoom, 'prism_vault', w / h, h);
+    // Same samples as BrushCameraTests.swift, including a frame mid-zoom.
+    closeVec(dock(320, 568, 1).pos, v(10, 10.18, 34.87720));
+    closeVec(dock(390, 844, 1.5).pos, v(10, 7.55, 31.80316));
+    closeVec(dock(844, 390, 2).pos, v(10, 5.5, 31.26913));
+    for (const [w, h] of [[320, 568], [390, 844], [768, 1024], [844, 390], [568, 320], [768, 600], [1280, 720]]) {
+      const upright = w < h;
+      let last = Infinity;
+      for (const zoom of [1, 1.25, 1.5, 1.75, 2]) {
+        const { pos, look } = dock(w, h, zoom);
+        expect(pos.x).toBe(look.x);
+        close((pos.y - look.y) / (pos.z - look.z), upright ? 6.43 / 9.18 : 5.52 / 10.38);
+        expect(pos.z).toBeLessThan(last);
+        last = pos.z;
+        const cam = new PerspectiveCamera(fovDeg(w / h), w / h);
+        cam.position.set(pos.x, pos.y, pos.z);
+        cam.lookAt(look.x, look.y, look.z);
+        cam.updateMatrixWorld();
+        const row = (y: number, z: number) => (1 - new Vector3(10, y, z).project(cam).y) / 2;
+        expect(row(2.7, 20)).toBeGreaterThan(0.19);
+        expect(row(1.4, 20) + 0.12).toBeLessThan(row(1.5, 25.18));
+        expect(row(0.18, 25.45)).toBeLessThan(0.81);
+        for (const [x, z] of [[10, 14], [17.2, 10], [18, 25.18], [37, 13.25]]) {
+          expect(stageCamera(x, z, upright, 64, 32, zoom, 'prism_vault', w / h, h))
+            .toEqual(stageCamera(x, z, upright, 64, 32, zoom));
+        }
+      }
+    }
+  });
+
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
     const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals');
     closeVec(canal(7.4, 1).pos, v(9.80222, 9.2, 15.45));
@@ -680,7 +712,6 @@ describe('the other screens', () => {
         expect(pos.z).toBeGreaterThan(look.z);
         expect((pos.y - look.y) / (pos.z - look.z)).toBeCloseTo(8.6 / 7.4, 8);
         if (z <= 21) expect(canal(z, zoom, true)).toEqual(stageCamera(9, z, true, 64, 32, zoom));
-        expect(stageCamera(9, z, false, 64, 32, zoom, 'prism_vault')).toEqual(stageCamera(9, z, false, 64, 32, zoom));
       }
     }
   });

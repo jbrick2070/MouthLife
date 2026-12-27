@@ -498,7 +498,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
 
   it.each(['world_6', 'world_8', 'world_7'])('keeps Earth, then the ship, in frame all the way into %s', (id) => {
     const { x, z } = getCartridgeById(id).probeSpawn;
-    for (const [width, height] of [[390, 844], [1280, 720], [844, 390], [568, 320]]) for (const zoom of [1, 2]) {
+    for (const [width, height] of [[320, 568], [390, 844], [1280, 720], [844, 390], [568, 320]]) for (const zoom of [1, 2]) {
       const aspect = width / height;
       const { scene, arrived } = sceneAboutToDive(false, aspect, zoom, x, z, id, height);
       const end = stageCamera(x, z, isPortrait(aspect), 64, 32, zoom, getCartridgeById(id).hostId, aspect, height);

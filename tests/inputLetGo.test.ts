@@ -3,6 +3,9 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ClockController } from '../src/engine/ClockController';
 import { EventBus } from '../src/engine/EventBus';
+import { WorldSession } from '../src/engine/sim/WorldSession';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { getCartridgeById } from '../src/worlds/worldRegistry';
 import type { GamepadLike } from '../src/engine/GamepadInput';
 import { InputManager, type CanvasPointerPhase } from '../src/engine/InputManager';
 import type { AppMode } from '../src/engine/types';
@@ -98,6 +101,9 @@ function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visib
     },
     keyUp(code: string, modifiers: KeyModifiers = {}): void {
       win.fire('keyup', { code, ...modifiers });
+    },
+    hover(x: number, y: number, hud = false): void {
+      win.fire('pointermove', { ...pointer(1, x, y, 'mouse', 0), target: hud ? null : canvas });
     },
     downOnHud(id: number): void {
       win.fire('pointerdown', { ...pointer(id, 0, 0, 'touch', 1), target: null });
@@ -624,6 +630,35 @@ describe('desktop browser shortcuts', () => {
     p.keyUp('KeyR');
     expect(p.keyDown('KeyR').defaultPrevented).toBe(true);
     expect(p.sample().fireDiscloseRequested).toBe(true);
+  });
+});
+
+describe('repeated Floss clicks at Star Dock', () => {
+  it('stays on the dome over the button and resumes manual aim on the canvas', () => {
+    const p = page();
+    const s = new WorldSession(new EventBus());
+    s.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const camera = new THREE.PerspectiveCamera(58, 390 / 844);
+    camera.position.set(10, 10, 33);
+    camera.lookAt(10, 1, 21);
+    camera.updateMatrixWorld();
+    const sample = (canvasAimOnly = true) => p.input.sampleSessionCommand(camera, s.probePos, s.probeY, false, 1 / 60, {
+      zipActive: false, surgeAutoReady: false, canvasAimOnly,
+    });
+    p.hover(195, 350);
+    expect(sample().aimWorldPos).not.toBeNull();
+    p.hover(350, 760, true);
+    expect(sample(false).aimWorldPos).not.toBeNull();
+    expect(sample().aimWorldPos).toBeNull();
+    for (const remaining of [2012 - 218, 2012 - 238, 2012 - 258]) {
+      p.input.triggerVirtualFloss(null);
+      for (let i = 0; i < 40; i++) s.step(1 / 60, sample());
+      expect(s.grid.getEpsArmorRemainingRatio()).toBeCloseTo(remaining / 2012, 8);
+    }
+    p.hover(300, 400);
+    expect(sample().aimWorldPos?.x).toBeGreaterThan(s.probePos.x);
+    p.blur();
+    expect(sample().aimWorldPos).toBeNull();
   });
 });
 

@@ -631,6 +631,41 @@ final class BrushCameraTests: XCTestCase {
         XCTAssertNil(BrushCamera.homeEarthFit(top: 0.14, bottom: 0.1, aspect: 0.46, verticalFovDeg: 60))
     }
 
+    func testStarDockGemAndWingsThroughZoom() {
+        func dock(_ w: Double, _ h: Double, _ zoom: Double) -> CameraPose {
+            BrushCamera.stageCamera(probeX: 10, probeZ: 25.18, portrait: w < h, zoom: zoom,
+                                    hostId: "prism_vault", aspect: w / h, height: h)
+        }
+        assertVec(dock(320, 568, 1).pos, SIMD3(10, 10.18, 34.87720))
+        assertVec(dock(390, 844, 1.5).pos, SIMD3(10, 7.55, 31.80316))
+        assertVec(dock(844, 390, 2).pos, SIMD3(10, 5.5, 31.26913))
+        let sizes: [(Double, Double)] = [(320, 568), (390, 844), (768, 1024), (844, 390), (568, 320), (768, 600), (1280, 720)]
+        for (w, h) in sizes {
+            var last = Double.infinity
+            for zoom in [1.0, 1.25, 1.5, 1.75, 2] {
+                let camera = dock(w, h, zoom)
+                let axis = camera.pos - camera.look
+                XCTAssertEqual(axis.x, 0)
+                XCTAssertEqual(axis.y / axis.z, w < h ? 6.43 / 9.18 : 5.52 / 10.38, accuracy: tol)
+                XCTAssertLessThan(camera.pos.z, last)
+                last = camera.pos.z
+                func row(_ y: Double, _ z: Double) -> Double {
+                    BrushCamera.picturePart(of: SIMD3(10, y, z), pose: camera, verticalFovDeg: BrushCamera.fovDeg(aspect: w / h)).down
+                }
+                XCTAssertGreaterThan(row(2.7, 20), 0.19)
+                XCTAssertLessThan(row(1.4, 20) + 0.12, row(1.5, 25.18))
+                XCTAssertLessThan(row(0.18, 25.45), 0.81)
+                for (x, z) in [(10.0, 14.0), (17.2, 10.0), (18.0, 25.18), (37.0, 13.25)] {
+                    let regular = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom)
+                    let vault = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom,
+                                                        hostId: "prism_vault", aspect: w / h, height: h)
+                    assertVec(vault.pos, regular.pos)
+                    assertVec(vault.look, regular.look)
+                }
+            }
+        }
+    }
+
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
         let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host)

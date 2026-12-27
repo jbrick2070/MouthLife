@@ -1259,7 +1259,11 @@ function bootstrapMouthLife(): void {
           session.probeY,
           sceneMgr.isTransitioning(),
           fixedDt,
-          { zipActive: session.probeZip !== null, surgeAutoReady: session.surgeAutoFireReady }
+          {
+            zipActive: session.probeZip !== null,
+            surgeAutoReady: session.surgeAutoFireReady,
+            canvasAimOnly: session.hydraII && session.cartridge.hostId === 'prism_vault',
+          }
         );
         session.step(fixedDt, cmd);
         // Sealing the last zone (or running out of time) ends the stage inside step(): the finale or

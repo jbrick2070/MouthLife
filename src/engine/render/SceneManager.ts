@@ -829,7 +829,7 @@ export class SceneManager {
     this.stageViewTop = vp.top;
     // Rotating during the flight changes where we need to meet the stage camera.
     const city = this.cartridgeStage?.cartridge;
-    if (this.diveActive && city?.hostId === 'lantern_canals') {
+    if (this.diveActive && (city?.hostId === 'lantern_canals' || city?.hostId === 'prism_vault')) {
       this.frameDiveEnd(city.probeSpawn.x, city.probeSpawn.z, city.worldWidth, city.worldDepth);
     }
 

@@ -581,12 +581,24 @@ export function stageCamera(
   }
   const x = canals ? canalFollowX(probeX, stageWidth, z1, aspect, height) : clamp(probeX, side, Math.max(side, stageWidth - side));
   const ahead = portrait ? STAGE_LOOK_AHEAD : canals ? -1.4 : STAGE_LOOK_AHEAD_LANDSCAPE;
-  // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
+  // At Star Dock the first dome is five units ahead. Pull back along the
+  // same sight line and aim a little farther down the lane, so both the
+  // gem and the brush fit at 2×. Ease back to normal before the first gate.
+  let rise = 0;
+  if (hostId === 'prism_vault' && probeZ > 14 && probeX < 18) {
+    const dock = smoothstep(14, 25, probeZ) * (1 - smoothstep(11, 18, probeX));
+    // Match the dolly's distance curve so the view never backs up mid-zoom.
+    const close = Math.min(1, (1 - 1 / z1) / (1 - 1 / stageZoomNearness(2)));
+    // The same thumb deck and two-line arrival need more room on a short phone.
+    const short = clamp((680 - height) / 112, 0, 1);
+    rise = dock * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close);
+    z -= dock * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close);
+  }
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : canals ? 9.2 : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
   const awayZ = (portrait ? STAGE_BACK_PORTRAIT : canals ? 6 : STAGE_BACK_LANDSCAPE) - ahead;
   return {
-    pos: vec3(look.x, look.y + awayY / z1, look.z + awayZ / z1),
+    pos: vec3(look.x, look.y + awayY / z1 + rise, look.z + awayZ / z1 + rise * awayZ / awayY),
     look,
   };
 }

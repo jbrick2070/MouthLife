@@ -2149,7 +2149,8 @@ textarea:focus-visible {
 /* The top strip leaves its right side free on a phone held sideways. A centered
    arrival would sit over the ship's wings at the first canal lock. */
 @media (orientation: landscape) and (min-width: 550px) and (max-height: 520px) {
-  html:not([data-duo-axis]) .hud-toast.hud-arrival {
+  html:not([data-duo-axis]) .hud-toast.hud-arrival,
+  html:not([data-duo-axis]) .vault-stage .hud-toast.hud-dock-tip {
     position: absolute;
     top: max(6px, var(--safe-top));
     right: max(8px, var(--safe-right));
@@ -3780,20 +3781,20 @@ textarea:focus-visible {
   /* When larger text wraps, the arrival still fits to the left of the wings. */
   html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { align-self: flex-start; max-width: 32%; }
 }
-/* Leave the canal lane open between the keyboard controls and keep the
-   short, localized direction above the ship during the flight into Baltimore. */
+/* Leave the lane open between the keyboard controls and keep the
+   short, localized direction above the ship during the flight into either city. */
 @media (min-width: 640px) and (max-width: 1179px) and (min-height: 521px) and (orientation: landscape) and (pointer: fine) and (hover: hover) {
-  html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { padding: 4px 10px; }
-  html:not([data-duo-axis]) .canal-stage .hud-arrival .journey-ship { width: 38px; }
-  html:not([data-duo-axis]) .canal-stage .hud-arrival .arrival-hint { display: block; }
-  html:not([data-duo-axis]) .canal-stage .hud-arrival .arrival-detail { display: none; }
-  html:not([data-duo-axis]) .canal-stage .hud-bottom {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-toast.hud-arrival { padding: 4px 10px; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-arrival .journey-ship { width: 38px; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-arrival .arrival-hint { display: block; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-arrival .arrival-detail { display: none; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-bottom {
     flex-direction: row-reverse;
     justify-content: space-between;
     align-items: flex-end;
   }
-  html:not([data-duo-axis]) .canal-stage .thumb-deck { width: auto; margin: 0; }
-  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .thumb-deck { width: auto; margin: 0; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-self: flex-end;
@@ -3810,18 +3811,75 @@ textarea:focus-visible {
     box-shadow: none;
     pointer-events: none;
   }
-  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar .pill-badge {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar .pill-badge {
     background: rgba(4, 16, 28, 0.85);
     white-space: normal;
   }
-  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar button {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar button {
     pointer-events: auto;
     max-width: 100%;
     white-space: normal;
   }
-  html:not([data-duo-axis]) .canal-stage #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
-  html:not([data-duo-axis]) .canal-stage #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
-  html:not([data-duo-axis]) .canal-stage #btn-desk-scan { grid-area: 3 / 1; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-scan { grid-area: 3 / 1; }
+}
+/* Star Dock. The gem under the dome is dead ahead. Keep the arrival out
+   of the flight path and the controls on their usual sides. */
+@media (orientation: portrait) and (max-width: 539px) {
+  html:not([data-duo-axis]) .vault-stage .hud-toast:is(.hud-arrival, .hud-dock-tip) { margin-block: auto 4px; }
+}
+/* On a narrow desktop the full-width keyboard panel above the stick
+   hides the brush. Keep both groups on the same row. */
+@media (orientation: portrait) and (min-width: 640px) and (max-width: 999px) and (pointer: fine) and (hover: hover) {
+  html:not([data-duo-axis]) .vault-stage .hud-bottom { flex-direction: row-reverse; align-items: flex-end; justify-content: space-between; }
+  html:not([data-duo-axis]) .vault-stage .thumb-deck { width: auto; margin: 0; }
+  html:not([data-duo-axis]) .vault-stage .desktop-hotkey-bar {
+    align-self: flex-end;
+    max-width: calc(100% - 128px);
+    padding-block: 3px;
+    row-gap: 4px;
+    margin: 0;
+  }
+}
+@media (orientation: portrait) and (max-height: 640px) {
+  html:not([data-duo-axis]) .vault-stage .hud-arrival .journey-ship { width: 28px; }
+  html:not([data-duo-axis]) .vault-stage .hud-toast.hud-arrival { padding: 3px 6px; column-gap: 4px; max-width: 100%; }
+}
+@media (orientation: landscape) and (max-height: 520px) and (min-width: 550px) {
+  html:not([data-duo-axis]) .vault-stage .hud-top { max-width: min(460px, 50vw - 34px - max(8px, var(--safe-left))); }
+}
+/* Narrow windows and touch tablets need the district totals below the
+   meter so the status strip doesn't wrap down over the dome. */
+@media (min-width: 701px) and (max-width: 999px) and (min-height: 521px) {
+  html:not([data-duo-axis]) .vault-stage .hud-top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) fit-content(38%);
+    align-items: center;
+    gap: 3px 8px;
+    padding: 4px 8px;
+  }
+  html:not([data-duo-axis]) .vault-stage .hud-top-row { display: contents; }
+  html:not([data-duo-axis]) .vault-stage .hud-nav { grid-area: 1 / 1; }
+  html:not([data-duo-axis]) .vault-stage .hud-progress-row { grid-area: 1 / 2; flex-wrap: wrap; gap: 3px; }
+  html:not([data-duo-axis]) .vault-stage .hud-action-pills { grid-area: 1 / 3; justify-content: flex-end; }
+  html:not([data-duo-axis]) .vault-stage .hud-telemetry-pills { grid-area: 2 / 1 / auto / -1; gap: 4px; }
+  html:not([data-duo-axis]) .vault-stage .hud-objective { grid-area: 3 / 1 / auto / 3; margin: 0; }
+  html:not([data-duo-axis]) .vault-stage .hud-auto-scrub-pill { grid-area: 3 / 3; justify-self: end; margin: 0; }
+  /* Keep the zone bar beside the percentage, above the three district totals. */
+  html:not([data-duo-axis]) .vault-stage #hud-clean-progress { flex-basis: 40px; }
+  html:not([data-duo-axis]) .vault-stage #hud-districts { flex-basis: 100%; gap: 3px; }
+  html:not([data-duo-axis]) .vault-stage #hud-districts .pill-badge { padding-inline: 4px; }
+  html:not([data-duo-axis]) .vault-stage .hud-top .pill-badge { padding-block: 2px; }
+  html:not([data-duo-axis]) .vault-stage .hud-arrival .journey-ship { width: 38px; }
+  html:not([data-duo-axis]) .vault-stage .hud-arrival .arrival-hint { display: block; }
+  html:not([data-duo-axis]) .vault-stage .hud-arrival .arrival-detail { display: none; }
+}
+@media (min-width: 540px) and (min-height: 521px) {
+  html:not([data-duo-axis]) .vault-stage .hud-toast:is(.hud-arrival, .hud-dock-tip) {
+    align-self: flex-start;
+    max-width: min(31%, 28rem);
+  }
 }
 /* Big desktop monitors: grow all rem-sized HUD text and pills so they stay readable from a chair.
    Phones and laptops are untouched. */

@@ -83,8 +83,12 @@ final class HydraIITests: XCTestCase {
             session.probePos = Vec2(x: x, z: z)
             let p = try XCTUnwrap(session.nearestZipMouthHint).exit
             let h = groundUnder(cartridge: cart, x: p.x, z: p.z, radius: 0.6) + 0.35
-            let pose = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: true, zoom: zoom)
+            let pose = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: true, zoom: zoom,
+                                               hostId: cart.hostId, aspect: 390 / 844, height: 844, deckTop: 716)
             return BrushCamera.zipLandingOpacity(at: SIMD3(p.x, h, p.z), pose: pose, aspect: 390 / 844, height: 844, deckTop: 716)
+        }
+        for zoom in [1.0, 2.0] {
+            XCTAssertEqual(try ring("world_8", 17.2, 10, zoom: zoom), 1)
         }
         XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: 1), 0)
         XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: 2), 0)

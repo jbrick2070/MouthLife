@@ -424,6 +424,7 @@ public struct RootContentView: View {
                         cartridge: coordinator.activeCartridge,
                         snapshot: snap,
                         toastMessage: coordinator.arcadeToast,
+                        toastIsIntro: coordinator.arcadeToastIsIntro,
                         coach: coordinator.coach,
                         onFireFlossSmart: { coordinator.sceneController.requestSmartFloss() },
                         onFireFlossDirection: { dir in coordinator.sceneController.requestDirectionalFloss(dir: dir) },
