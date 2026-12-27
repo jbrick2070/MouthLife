@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CAMPAIGN_PIECES, FINALE_HOST_IDS, FINALE_TIMES, PRIZE_MOLAR, finaleMountain } from '../src/config/cityFinale';
-import { cityArtForHost } from '../src/config/citySkylines';
+import { cityArtForHost, SKYLINE_HOST_IDS } from '../src/config/citySkylines';
 import { EMBLEM_WORLD, STAGE, finaleCamera3D, ledge3D, skylineWorld, stageWorld, wormholeWindow, type Vec3 } from '../src/config/finale3d';
 import {
   COIN_BOOST,
@@ -294,7 +294,7 @@ describe("the city's hero moment", () => {
 
     it(`${name}: every shell bursts in the picture, large`, () => {
       const tall = tallness(w / h);
-      FINALE_HOST_IDS.forEach((host) => {
+      SKYLINE_HOST_IDS.forEach((host) => {
         const plan = cityArtForHost(host)!.finale!;
         plan.bursts.forEach((burst, b) => {
           const at = T.blazeEnd + burst.t + (plan.show === 'meteors' ? 0 : 0.9);
@@ -443,6 +443,33 @@ describe('what is drawn or touched over the 3D show takes the same framing', () 
       }
     });
   }
+
+  it('keeps the whole HYDRA-II firework in portrait as the skyline pans or cuts beneath it', () => {
+    for (const [w, h] of [PHONE, [320, 568], [360, 800], [320, 740], [412, 700], TABLET]) {
+      const tall = tallness(w / h);
+      for (const host of SKYLINE_HOST_IDS.slice(FINALE_HOST_IDS.length)) {
+        const plan = cityArtForHost(host)!.finale!;
+        plan.bursts.forEach((burst, b) => {
+          if (!isShapedBurst(b)) return;
+          const at = T.blazeEnd + burst.t + (plan.show === 'meteors' ? 0 : 0.9);
+          const shape = { fly: 0, lag: 0, core: 0, fade: 0, droop: 0 };
+          for (const still of [false, true]) {
+            for (let age = 0; age < SHAPED_BURST_LIFE; age += 0.05) {
+              if (!shapedBurst(age, still, shape) || !shape.fade) continue;
+              const t = at + age;
+              const [x, y, z] = heroSkyAt(heroBurstX(burst.x, true), burst.y, at, tall, still, t);
+              const extent = 2.1 * heroSky('burst', tall) * heroSky('shape', tall) * shape.fly;
+              const left = shown(t, w, h, [x - extent, y - shape.droop, z], still);
+              const right = shown(t, w, h, [x + extent, y - shape.droop, z], still);
+              const label = [host, b, w, h, still, t].join(' ');
+              expect(left.x * w, label).toBeGreaterThan(4);
+              expect(right.x * w, label).toBeLessThan(w - 4);
+            }
+          }
+        });
+      }
+    }
+  });
 
   it('keeps the bursts and the sign on an upright screen', () => {
     const [w, h] = PHONE;

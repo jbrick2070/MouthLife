@@ -2647,7 +2647,9 @@ export class FinaleStage3D {
       if (str <= bestB) continue;
       this.colA.setHex(burst.color);
       // the light falls under the shell where drawShow draws it
-      const x = hero === null ? burst.x : heroSkyX(heroBurstX(burst.x, this.isShaped(b)), T.blazeEnd + burst.t + delay, hero, false);
+      const shaped = hero !== null && this.isShaped(b);
+      const emblemTime = shaped && this.signIndex >= FINALE_HOST_IDS.length ? T.blazeEnd + showT : undefined;
+      const x = hero === null ? burst.x : heroSkyX(heroBurstX(burst.x, shaped), T.blazeEnd + burst.t + delay, hero, false, emblemTime);
       if (str > bestA) {
         bestB = bestA;
         this.burstB.copy(this.burstA);
@@ -2685,7 +2687,8 @@ export class FinaleStage3D {
       const shared = burstWorld(burst, b);
       // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
       const from = heroBurstX(burst.x, shaped);
-      const center = hero === null ? shared : heroSkyAt(from, burst.y, T.blazeEnd + burst.t + delay, hero, this.reducedMotion);
+      const emblemTime = shaped && this.signIndex >= FINALE_HOST_IDS.length ? T.blazeEnd + showT : undefined;
+      const center = hero === null ? shared : heroSkyAt(from, burst.y, T.blazeEnd + burst.t + delay, hero, this.reducedMotion, emblemTime);
       const age = showT - burst.t - delay;
       if (this.reducedMotion) {
         if (shaped) {

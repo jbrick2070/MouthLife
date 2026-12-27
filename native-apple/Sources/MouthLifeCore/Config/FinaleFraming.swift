@@ -197,13 +197,19 @@ extension FinaleFraming {
     }
 
     /// Where along the skyline something over `x` is in the hero shot's sky at show time `at`.
-    public static func heroSkyX(_ x: Double, at: Double, tall: Double, reducedMotion: Bool) -> Double {
-        heroLooksAt(at, reducedMotion: reducedMotion) + (x - 32) / 32 * heroSky(HeroSky.spread, tall)
+    public static func heroSkyX(_ x: Double, at: Double, tall: Double, reducedMotion: Bool, emblemTime: Double? = nil) -> Double {
+        let launch = heroLooksAt(at, reducedMotion: reducedMotion) + (x - 32) / 32 * heroSky(HeroSky.spread, tall)
+        guard let emblemTime, tall > 0 else { return launch }
+        // Keep the whole HYDRA-II emblem through a pan or a cut, as in finaleFraming.ts.
+        let t = max(at, emblemTime)
+        let center = 32 + (heroLooksAt(t, reducedMotion: reducedMotion) - 32) * heroShare(t, reducedMotion: reducedMotion)
+        let offset = launch - center
+        return launch + (5 * tanh(offset / 5) - offset) * CityFinale.smooth01(tall)
     }
 
     /// The place in the hero shot's sky of something over the city at `x`, `y` (drawing units) at show time `at`.
-    public static func heroSkyAt(_ x: Double, _ y: Double, at: Double, tall: Double, reducedMotion: Bool) -> Finale3D.Vec3 {
-        Finale3D.skylineWorld(heroSkyX(x, at: at, tall: tall, reducedMotion: reducedMotion), y + heroSky(HeroSky.rise, tall), 0, back: HeroSky.back)
+    public static func heroSkyAt(_ x: Double, _ y: Double, at: Double, tall: Double, reducedMotion: Bool, emblemTime: Double? = nil) -> Finale3D.Vec3 {
+        Finale3D.skylineWorld(heroSkyX(x, at: at, tall: tall, reducedMotion: reducedMotion, emblemTime: emblemTime), y + heroSky(HeroSky.rise, tall), 0, back: HeroSky.back)
     }
 
     /// The height of a rocket at `y` on its shared climb from `ground` to a burst at `burstY`, moved to climb to

@@ -122,6 +122,22 @@ final class FinaleFramingTests: XCTestCase {
         XCTAssertEqual(FinaleFraming.camera(CityFinale.showEnd, aspect: upright, reducedMotion: true), Finale3D.finaleCamera(CityFinale.showEnd, reducedMotion: true))
     }
 
+    func testVaultDiamondFollowsThePortraitFrameAndHoldsBetweenCuts() {
+        // The same Prism Vault shell as the browser, 1.85 s into the meteor display.
+        let x = FinaleFraming.heroBurstX(54, shaped: true)
+        let tall = FinaleFraming.tallness(390.0 / 844.0)
+        func center(_ t: Double, still: Bool) -> Double {
+            FinaleFraming.heroSkyX(x, at: 9.85, tall: tall, reducedMotion: still, emblemTime: t)
+        }
+        XCTAssertEqual(center(11, still: false), 25.337254282758067, accuracy: 1e-8)
+        XCTAssertEqual(center(10.24, still: true), center(11, still: true))
+        XCTAssertEqual(center(11, still: true), 27.002661780706575, accuracy: 1e-8)
+        XCTAssertEqual(center(11.81, still: true), 46.95606885673975, accuracy: 1e-8)
+        XCTAssertEqual(center(11.81, still: true), center(12.1, still: true))
+        XCTAssertEqual(FinaleFraming.heroSkyX(x, at: 9.85, tall: 0, reducedMotion: false, emblemTime: 11),
+                       FinaleFraming.heroSkyX(x, at: 9.85, tall: 0, reducedMotion: false))
+    }
+
     func testTheFireworksBurnBehindThePartOfTheCityInThePicture() {
         for tall in [0.0, 1.0] {
             for at in [8.5, 10.0, 12.0] {

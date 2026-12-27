@@ -2715,8 +2715,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             if str <= bestB { continue }
             let c = FinaleLook.linear(burst.colorHex)
             let s = Float(str)
-            let from = FinaleFraming.heroBurstX(burst.x, shaped: shapes && FinaleShapedBursts.isShaped(b))
-            let x = hero.map { FinaleFraming.heroSkyX(from, at: CityFinale.blazeEnd + burst.t + delay, tall: $0, reducedMotion: false) } ?? burst.x
+            let shaped = shapes && FinaleShapedBursts.isShaped(b)
+            let from = FinaleFraming.heroBurstX(burst.x, shaped: shaped)
+            let emblemTime = shaped && request.bonusHostId != nil ? CityFinale.blazeEnd + showT : nil
+            let x = hero.map { FinaleFraming.heroSkyX(from, at: CityFinale.blazeEnd + burst.t + delay, tall: $0, reducedMotion: false, emblemTime: emblemTime) } ?? burst.x
             let v = SCNVector4(c.x * s, c.y * s, c.z * s, Float(x))
             if str > bestA {
                 bestB = bestA
@@ -3595,7 +3597,8 @@ extension FinalePainter {
                 // a shaped shell climbs and blooms nearer the middle, so the whole shape stays on screen
                 let shaped = FinaleShapedBursts.isShaped(b) && !outline.isEmpty
                 let from = FinaleFraming.heroBurstX(burst.x, shaped: shaped)
-                let center = FinaleFraming.heroSkyAt(from, burst.y, at: CityFinale.blazeEnd + burst.t + delay, tall: tall, reducedMotion: rm)
+                let emblemTime = shaped && request.bonusHostId != nil ? t : nil
+                let center = FinaleFraming.heroSkyAt(from, burst.y, at: CityFinale.blazeEnd + burst.t + delay, tall: tall, reducedMotion: rm, emblemTime: emblemTime)
                 if rm {
                     if shaped {
                         // under Reduce Motion the shape fades in fully formed and out again

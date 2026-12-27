@@ -263,13 +263,20 @@ export function heroSky(of: 'rise' | 'spread' | 'burst' | 'shape' | 'spark', tal
 }
 
 /** Where along the skyline something over `x` is in the hero shot's sky at show time `at`. */
-export function heroSkyX(x: number, at: number, tall: number, reducedMotion: boolean): number {
-  return heroLooksAt(at, reducedMotion) + ((x - 32) / 32) * heroSky('spread', tall);
+export function heroSkyX(x: number, at: number, tall: number, reducedMotion: boolean, emblemTime?: number): number {
+  const launch = heroLooksAt(at, reducedMotion) + ((x - 32) / 32) * heroSky('spread', tall);
+  if (emblemTime === undefined || tall <= 0) return launch;
+  // A HYDRA-II emblem lasts across the pan (or a cut under Reduce Motion). Ease its drift
+  // near a phone's edges and follow the handoff to the centered shot. Preserve the rocket's aim.
+  const t = Math.max(at, emblemTime);
+  const center = 32 + (heroLooksAt(t, reducedMotion) - 32) * heroShare(t, reducedMotion);
+  const offset = launch - center;
+  return launch + (5 * Math.tanh(offset / 5) - offset) * smooth01(tall);
 }
 
 /** The place in the hero shot's sky of something over the city at `x`, `y` (drawing units) at show time `at`. */
-export function heroSkyAt(x: number, y: number, at: number, tall: number, reducedMotion: boolean): Vec3 {
-  return skylineWorld(heroSkyX(x, at, tall, reducedMotion), y + heroSky('rise', tall), 0, HERO_SKY.back);
+export function heroSkyAt(x: number, y: number, at: number, tall: number, reducedMotion: boolean, emblemTime?: number): Vec3 {
+  return skylineWorld(heroSkyX(x, at, tall, reducedMotion, emblemTime), y + heroSky('rise', tall), 0, HERO_SKY.back);
 }
 
 /**
