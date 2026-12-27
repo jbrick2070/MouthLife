@@ -15,7 +15,7 @@ import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
 import { SceneManager, cameraGlide01, diveProgress01 } from '../src/engine/render/SceneManager';
 import { fovDeg, isPortrait, stageCamera } from '../src/engine/render/brushCamera';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
-import { FinaleSoundtrack, finaleScore, holdModalFocus } from '../src/ui/CityFinaleOverlay';
+import { CityFinaleOverlay, FinaleSoundtrack, finaleScore, holdModalFocus } from '../src/ui/CityFinaleOverlay';
 
 const plans = FINALE_HOST_IDS.map((h) => cityArtForHost(h)!.finale!);
 const CITY: number = FINALE_TIMES.end;
@@ -128,6 +128,88 @@ class FakeEl {
     this.focused++;
   }
 }
+
+describe('the opening card gives the browser a turn between setup and playback', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  // The no-WebGL path uses the same timers, clock and soundtrack as the 3D show.
+  function mount() {
+    vi.useFakeTimers();
+    const prepare = vi.fn(() => ({}));
+    const track = vi.fn();
+    const frame = vi.fn(() => 1);
+    const done = vi.fn();
+    const shell = Object.assign(new EventTarget(), {
+      setAttribute() {}, prepend() {}, remove() {}, querySelectorAll: () => [],
+      querySelector: (s: string) => s === '.finale-canvas2d' ? { getContext: prepare } : null,
+    });
+    vi.stubGlobal('Path2D', class { moveTo() {} lineTo() {} closePath() {} });
+    vi.stubGlobal('document', Object.assign(new EventTarget(), {
+      createElement: () => shell, visibilityState: 'visible',
+    }));
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('requestAnimationFrame', frame);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const overlay = new CityFinaleOverlay({
+      kind: 'city', worldIndex: 0, reducedMotion: true, finishes: [], onNotes() {}, onDone: done,
+      hasTrack: () => true, onTrack: track,
+    });
+    overlay.mount({ appendChild() {} } as unknown as HTMLElement);
+    return { overlay, prepare, track, frame, done };
+  }
+
+  it('lets the card fade in, then prepares without starting Skip, the song or the clock early', () => {
+    const { overlay, prepare, track, frame, done } = mount();
+    vi.advanceTimersByTime(240);
+    expect(prepare).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(59);
+    expect(prepare).toHaveBeenCalledOnce();
+    overlay.handleBackPress();
+    expect(done).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+    expect(frame).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(track.mock.calls).toEqual([['city', 0]]);
+    expect(frame).toHaveBeenCalledOnce();
+    overlay.dispose();
+  });
+
+  it.each([50, 280])('can leave the card at %i ms without starting a discarded show', (ms) => {
+    const { overlay, frame, track } = mount();
+    vi.advanceTimersByTime(ms);
+    overlay.dispose();
+    vi.runAllTimers();
+    expect(frame).not.toHaveBeenCalled();
+    expect(track).not.toHaveBeenCalled();
+  });
+
+  it.each([50, 280])('a test seek at %i ms completes setup once and holds the requested pose', (ms) => {
+    const { overlay, prepare, track, frame } = mount();
+    vi.advanceTimersByTime(ms);
+    overlay.seekForTesting(11);
+    vi.advanceTimersByTime(2000);
+    expect(prepare).toHaveBeenCalledOnce();
+    expect(frame).toHaveBeenCalledOnce();
+    expect(track.mock.calls).toEqual([['city', 0]]);
+    expect((overlay as unknown as { elapsed(): number }).elapsed()).toBe(11);
+    overlay.dispose();
+  });
+
+  it('respects an Android pause arriving after preparation and before playback', () => {
+    const { overlay, prepare, track } = mount();
+    vi.advanceTimersByTime(280);
+    expect(prepare).toHaveBeenCalledOnce();
+    overlay.setAppAway(true);
+    vi.advanceTimersByTime(5000);
+    expect(track).not.toHaveBeenCalled();
+    overlay.setAppAway(false);
+    expect((overlay as unknown as { elapsed(): number }).elapsed()).toBe(0);
+    overlay.dispose();
+  });
+});
 
 describe('M17: the ending replay holds keyboard focus until it ends', () => {
   function page() {

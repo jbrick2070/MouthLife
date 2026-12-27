@@ -103,7 +103,8 @@ import { isEditableEventTarget } from './hudHelpers';
 /** The five campaign cities, in order. */
 export const FINALE_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'] as const;
 const CONTROLLER_SKIP_FOCUS = 'controller-finale-focus';
-/** How long the opening card takes to cover the game before the set-up starts (its fade in main.css, and a frame or two). */
+/** The opening card fades in over 240 ms in main.css. Give it another frame before building the scene. */
+const PREPARE_AFTER_MS = 260;
 const CARD_MS = 300;
 const HIDDEN_OR_INERT = '[hidden], [inert], [aria-hidden="true"]';
 
@@ -380,7 +381,7 @@ export class CityFinaleOverlay implements OverlayView {
   /**
    * The opening card: the city's name on the night sky. Setting the show up holds the page still, for several seconds
    * the first time on a phone (its shader programs are linked then, and kept), and that used to look like a frozen
-   * game. The show fades in over the card. The timer starts the set-up once the card has covered the game.
+   * game. Keep the clock and Skip at zero across both setup tasks. The show fades in over the card.
    */
   private card: HTMLElement | null = null;
   private cardTimer: ReturnType<typeof setTimeout> | null = null;
@@ -721,18 +722,24 @@ export class CityFinaleOverlay implements OverlayView {
     card.innerHTML = `<div class="finale-card-name">${this.city ? escapeHtml(this.city.cityName) : 'Starlight Sparkle'}</div>`;
     shell.prepend(card);
     this.card = card;
-    this.cardTimer = setTimeout(() => this.begin(), CARD_MS);
+    const earliest = performance.now() + CARD_MS;
+    this.cardTimer = setTimeout(() => {
+      this.prepareStage();
+      // Let the browser handle input and paint between building the reflections and shaders
+      // and drawing the first frame. A fast device still gets the full opening card.
+      this.cardTimer = setTimeout(() => this.begin(), Math.max(0, earliest - performance.now()));
+    }, PREPARE_AFTER_MS);
   }
 
-  /** Sets the show up (the long part) and starts its clock. */
-  private begin(): void {
-    this.cardTimer = null;
+  private prepareStage(): void {
     const shell = this.shell;
     if (!shell) return;
     this.canvas = shell.querySelector('.finale-canvas2d');
     this.ctx = this.canvas?.getContext('2d') ?? null;
     this.canvas3d = shell.querySelector('.finale-canvas3d');
     if (this.canvas3d) {
+      // A new opaque WebGL canvas would cover the card in black between the two tasks.
+      this.canvas3d.style.opacity = '0';
       try {
         // the GPU stardust's tier, chosen once from the game's tier (at most Medium on Android)
         const android = isNativeAndroid() || /Android/i.test(navigator.userAgent);
@@ -764,11 +771,16 @@ export class CityFinaleOverlay implements OverlayView {
         this.canvas3d = null;
       }
     }
+  }
+
+  private begin(): void {
+    if (!this.shell) return;
+    // Graphics may have been lost while the browser had control. The clock is still at zero.
+    if (this.stage3d && !this.stage3d.ok) this.drop3DStage();
     // One hidden frame first, so the GPU sets up its buffers (the glow's among them) before the show's
     // clock starts, not on its first visible frame.
     if (this.stage3d && this.canvas3d) {
       this.resize();
-      this.canvas3d.style.opacity = '0';
       try {
         if (this.city) this.stage3d.renderCity(-this.stage3d.tourLead, this.w, this.h);
         else this.stage3d.renderEnding(0, this.w, this.h, this.allGold);
@@ -778,6 +790,7 @@ export class CityFinaleOverlay implements OverlayView {
     }
     this.lead = this.city ? this.stage3d?.tourLead ?? 0 : 0;
     if (this.lead > 0 && this.city) this.notes.unshift(...tourNotes(this.city.plan.tonic, this.lead, this.opts.reducedMotion));
+    this.cardTimer = null;
     this.startMs = performance.now() + this.lead * 1000;
     this.lastT = -this.lead - 1;
     this.pausedAtMs = null;
@@ -845,6 +858,7 @@ export class CityFinaleOverlay implements OverlayView {
     if (!import.meta.env.DEV && !diary.TEST_BUILD) return;
     if (this.cardTimer !== null) {
       clearTimeout(this.cardTimer);
+      if (!this.canvas) this.prepareStage();
       this.begin();
     }
     const now = performance.now();
