@@ -9,8 +9,10 @@ import {
   MARGIN_BASE_PENALTY,
 } from '../src/config/gameConfig';
 import { OralChemistrySim } from '../src/engine/surface/OralChemistrySim';
-import { OralSurfaceGrid } from '../src/engine/surface/OralSurfaceGrid';
-import { CellFlag, type WorldCartridge } from '../src/engine/types';
+import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { distancePointToSegmentSq2D, OralSurfaceGrid } from '../src/engine/surface/OralSurfaceGrid';
+import { CellFlag, type AABB2D, type Vec2, type WorldCartridge } from '../src/engine/types';
 
 function createTestCartridge(): WorldCartridge {
   return {
@@ -72,6 +74,97 @@ function createTestCartridge(): WorldCartridge {
 }
 
 describe('OralSurfaceGrid', () => {
+  it.each(Object.values(PLAYABLE_CARTRIDGES))('matches direct point tests across every cell of $id', (cart) => {
+    const grid = new OralSurfaceGrid(cart.worldWidth, cart.worldDepth);
+    grid.bakeFromCartridge(cart);
+    const walls = [...cart.wallBoxes, ...buildAlleyWalls(cart)];
+    // No bounds shortcuts here. Every cell must agree with the original shape tests.
+    const mismatch = grid.flags.findIndex((actual, i) => {
+      const x = (i % grid.gridW + 0.5) * CELL_SIZE;
+      const z = (Math.floor(i / grid.gridW) + 0.5) * CELL_SIZE;
+      const inside = (b: AABB2D) => x >= b.minX && x <= b.maxX && z >= b.minZ && z <= b.maxZ;
+      if (!cart.playableMaskBoxes.some(inside) || walls.some(inside)) {
+        return actual !== CellFlag.NONE || grid.density[i] !== 0 || grid.districtIdxMap[i] !== -1;
+      }
+      const near = (a: Vec2, b: Vec2, r: number) =>
+        distancePointToSegmentSq2D(x, z, a.x, a.z, b.x, b.z) <= r * r;
+      let flags = CellFlag.PAINTABLE;
+      let density = cart.basePellicleDensity;
+      for (const band of cart.marginBands) {
+        if (!near(band.a, band.b, band.radius)) continue;
+        flags |= CellFlag.MARGIN_FISSURE;
+        density = Math.max(density, band.initialDensity);
+      }
+      for (const band of cart.sulcusBands ?? []) {
+        if (!near(band.a, band.b, band.radius)) continue;
+        flags |= CellFlag.SULCUS;
+        density = Math.max(density, band.initialDensity);
+      }
+      if (cart.interdentalAlleys.some(a => near(a.endpointA, a.endpointB, a.width / 2))) {
+        flags |= CellFlag.INTERDENTAL;
+        density = Math.max(density, 0.78);
+      } else {
+        for (const dome of cart.epsDomes ?? []) {
+          if ((x - dome.cx) ** 2 + (z - dome.cz) ** 2 > dome.radius ** 2) continue;
+          flags |= CellFlag.EPS_ARMOR;
+          density = Math.max(density, dome.initialDensity);
+        }
+      }
+      return actual !== flags || grid.density[i] !== Math.fround(Math.max(0, Math.min(1, density))) ||
+        grid.districtIdxMap[i] !== cart.districts.findIndex(d => inside(d.bounds));
+    });
+    expect(mismatch).toBe(-1);
+  });
+
+  it('includes cell centres on mask edges, removes walls and gives the first district a shared edge', () => {
+    const cart = createTestCartridge();
+    const row = { minX: -1, maxX: 1.125, minZ: 0.125, maxZ: 0.125 };
+    cart.playableMaskBoxes = [row, { ...row, minX: 0.875, maxX: 1.375 }];
+    cart.wallBoxes = [
+      { ...row, minX: 0.375, maxX: 0.375 },
+      { ...row, maxX: -0.25 }, // no negative spans wrapped round from the far end of the grid
+    ];
+    cart.districts = [
+      { ...cart.districts[0], bounds: { ...row, maxX: 0.625 } },
+      { ...cart.districts[0], bounds: { ...row, minX: 0.625 } },
+    ];
+    const grid = new OralSurfaceGrid(2, 1);
+    grid.bakeFromCartridge(cart);
+    expect([...grid.flags.slice(0, 8)]).toEqual([1, 0, 1, 1, 1, 1, 0, 0]);
+    expect([...grid.districtIdxMap.slice(0, 8)]).toEqual([0, -1, 0, 1, 1, -1, -1, -1]);
+    expect(grid.flags.slice(8).every(f => f === CellFlag.NONE)).toBe(true);
+    grid.sealDistrict(0);
+    expect(grid.getWorldCleanRatio()).toBe(2 / 5);
+  });
+
+  it('layers bands at exact radii, keeps floss free of armor and clears the previous bake', () => {
+    const cart = createTestCartridge();
+    const centre = { x: 0.125, z: 0.125 };
+    const band = { a: centre, b: centre, radius: 0.5, initialDensity: 0.89 };
+    cart.playableMaskBoxes = [{ minX: 0, maxX: 1, minZ: 0, maxZ: 1 }];
+    cart.basePellicleDensity = 0;
+    cart.marginBands = [band];
+    cart.sulcusBands = [{ ...band, initialDensity: 0.75 }];
+    cart.interdentalAlleys = [{ ...cart.interdentalAlleys[0], endpointA: centre, endpointB: centre, width: 0.5 }];
+    const dome = { id: 'a', cx: centre.x, cz: centre.z, radius: 0.5, initialDensity: 0.95 };
+    cart.epsDomes = [dome, { ...dome, id: 'b', initialDensity: 0.1 }];
+    const grid = new OralSurfaceGrid(1, 1);
+    grid.bakeFromCartridge(cart);
+    const both = CellFlag.PAINTABLE | CellFlag.MARGIN_FISSURE | CellFlag.SULCUS;
+    expect(grid.flags[1]).toBe(both | CellFlag.INTERDENTAL);
+    expect(grid.density[1]).toBe(Math.fround(0.89));
+    expect(grid.flags[2]).toBe(both | CellFlag.EPS_ARMOR);
+    expect(grid.density[2]).toBe(Math.fround(0.95));
+    expect(grid.getInitialEpsArmorCount()).toBe(3);
+    expect(grid.getWorldCleanRatio()).toBe(10 / 16);
+
+    grid.bakeFromCartridge({ ...cart, marginBands: [], sulcusBands: [], interdentalAlleys: [], epsDomes: [] });
+    expect(grid.flags.every(f => f === CellFlag.PAINTABLE)).toBe(true);
+    expect(grid.density.every(d => d === 0)).toBe(true);
+    expect(grid.getInitialEpsArmorCount()).toBe(0);
+    expect(grid.getWorldCleanRatio()).toBe(1);
+  });
+
   it('handles out-of-bounds actuator calls safely and tracks O(1) clean ratios', () => {
     const cart = createTestCartridge();
     const grid = new OralSurfaceGrid(cart.worldWidth, cart.worldDepth);

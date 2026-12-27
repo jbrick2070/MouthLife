@@ -18,6 +18,7 @@ import {
 } from '../../config/gameConfig';
 import { buildAlleyWalls } from '../physics/CollisionSystem';
 import {
+  type AABB2D,
   type BChannelMode,
   type BrushApplyParams,
   CellFlag,
@@ -95,13 +96,48 @@ export class OralSurfaceGrid {
     this.rgbaBuffer = new Uint8Array(this.cellCount * 4);
   }
 
+  /** Boxes include both edges. Convert from world coordinates to cell centres before clipping each row. */
+  private fillBox(box: AABB2D, flag: CellFlag): void {
+    const x0 = Math.max(0, Math.ceil(box.minX / CELL_SIZE - 0.5));
+    const x1 = Math.min(this.gridW - 1, Math.floor(box.maxX / CELL_SIZE - 0.5));
+    if (x0 > x1) return;
+    const z0 = Math.max(0, Math.ceil(box.minZ / CELL_SIZE - 0.5));
+    const z1 = Math.min(this.gridH - 1, Math.floor(box.maxZ / CELL_SIZE - 0.5));
+    for (let z = z0; z <= z1; z++) {
+      const row = z * this.gridW;
+      this.flags.fill(flag, row + x0, row + x1 + 1);
+    }
+  }
+
+  /** Only visit cells under the band's bounding box. The exact segment test still decides every edge. */
+  private stampBand(a: Vec2, b: Vec2, radius: number, flag: CellFlag, density: number): void {
+    const r = Math.abs(radius);
+    const x0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - r) / CELL_SIZE));
+    const x1 = Math.min(this.gridW - 1, Math.floor((Math.max(a.x, b.x) + r) / CELL_SIZE));
+    const z0 = Math.max(0, Math.floor((Math.min(a.z, b.z) - r) / CELL_SIZE));
+    const z1 = Math.min(this.gridH - 1, Math.floor((Math.max(a.z, b.z) + r) / CELL_SIZE));
+    for (let gz = z0; gz <= z1; gz++) {
+      const wz = (gz + 0.5) * CELL_SIZE;
+      for (let gx = x0; gx <= x1; gx++) {
+        const idx = gz * this.gridW + gx;
+        if (!(this.flags[idx] & CellFlag.PAINTABLE)) continue;
+        if (flag === CellFlag.EPS_ARMOR && (this.flags[idx] & CellFlag.INTERDENTAL)) continue;
+        const wx = (gx + 0.5) * CELL_SIZE;
+        if (distancePointToSegmentSq2D(wx, wz, a.x, a.z, b.x, b.z) <= r * r) {
+          this.flags[idx] |= flag;
+          // Float32 rounding preserves order, so rounding each maximum gives the same final maximum.
+          this.density[idx] = Math.max(this.density[idx], density);
+        }
+      }
+    }
+  }
+
   bakeFromCartridge(cartridge: WorldCartridge): void {
     this.density.fill(0);
     this.flags.fill(CellFlag.NONE);
     this.districtIdxMap.fill(-1);
 
     const districtCount = cartridge.districts.length;
-    const alleyWallBoxes = buildAlleyWalls(cartridge);
     this.totalPaintableAll = 0;
     this.cleanPaintableAll = 0;
     this.totalPaintableByDistrict = new Array(districtCount).fill(0);
@@ -110,99 +146,39 @@ export class OralSurfaceGrid {
     this.activeEpsCells = 0;
     this.fluorideSealedCells = 0;
 
+    // Paint the union first. Solid walls and the sides of a floss gap always win.
+    for (const box of cartridge.playableMaskBoxes) this.fillBox(box, CellFlag.PAINTABLE);
+    for (const wall of cartridge.wallBoxes) this.fillBox(wall, CellFlag.NONE);
+    for (const wall of buildAlleyWalls(cartridge)) this.fillBox(wall, CellFlag.NONE);
+
+    for (const band of cartridge.marginBands) {
+      this.stampBand(band.a, band.b, band.radius, CellFlag.MARGIN_FISSURE, band.initialDensity);
+    }
+    for (const band of cartridge.sulcusBands ?? []) {
+      this.stampBand(band.a, band.b, band.radius, CellFlag.SULCUS, band.initialDensity);
+    }
+    for (const alley of cartridge.interdentalAlleys) {
+      this.stampBand(alley.endpointA, alley.endpointB, alley.width * 0.5, CellFlag.INTERDENTAL, 0.78);
+    }
+    // A dome is a zero-length band. Stamp it last so it cannot armor an interdental cell.
+    for (const dome of cartridge.epsDomes ?? []) {
+      const centre = { x: dome.cx, z: dome.cz };
+      this.stampBand(centre, centre, dome.radius, CellFlag.EPS_ARMOR, dome.initialDensity);
+    }
+
+    // Count each cell once, including where bands overlap.
     for (let gz = 0; gz < this.gridH; gz++) {
       const wz = (gz + 0.5) * CELL_SIZE;
       for (let gx = 0; gx < this.gridW; gx++) {
-        const wx = (gx + 0.5) * CELL_SIZE;
         const idx = gz * this.gridW + gx;
-
-        const inPlayable = cartridge.playableMaskBoxes.some(
-          (b) => wx >= b.minX && wx <= b.maxX && wz >= b.minZ && wz <= b.maxZ
-        );
-        if (!inPlayable) continue;
-
-        const inSolidWall =
-          cartridge.wallBoxes.some(
-            (w) => wx >= w.minX && wx <= w.maxX && wz >= w.minZ && wz <= w.maxZ
-          ) ||
-          alleyWallBoxes.some(
-            (w) => wx >= w.minX && wx <= w.maxX && wz >= w.minZ && wz <= w.maxZ
-          );
-        if (inSolidWall) continue;
-
-        let f = CellFlag.PAINTABLE;
-        let d = cartridge.basePellicleDensity;
-
-        // Margin / fissure higher-density bands
-        for (const band of cartridge.marginBands) {
-          const distSq = distancePointToSegmentSq2D(
-            wx,
-            wz,
-            band.a.x,
-            band.a.z,
-            band.b.x,
-            band.b.z
-          );
-          if (distSq <= band.radius * band.radius) {
-            f |= CellFlag.MARGIN_FISSURE;
-            d = Math.max(d, band.initialDensity);
-          }
-        }
-
-        // Gingival sulcus margins (World 2): tender tissue that punishes heavy stationary scrubbing
-        if (cartridge.sulcusBands) {
-          for (const band of cartridge.sulcusBands) {
-            const distSq = distancePointToSegmentSq2D(
-              wx,
-              wz,
-              band.a.x,
-              band.a.z,
-              band.b.x,
-              band.b.z
-            );
-            if (distSq <= band.radius * band.radius) {
-              f |= CellFlag.SULCUS;
-              d = Math.max(d, band.initialDensity);
-            }
-          }
-        }
-
-        // Single-source Interdental Alley stamping from cartridge.interdentalAlleys[]
-        for (const alley of cartridge.interdentalAlleys) {
-          const halfW = alley.width * 0.5;
-          const distSq = distancePointToSegmentSq2D(
-            wx,
-            wz,
-            alley.endpointA.x,
-            alley.endpointA.z,
-            alley.endpointB.x,
-            alley.endpointB.z
-          );
-          if (distSq <= halfW * halfW) {
-            f |= CellFlag.INTERDENTAL;
-            d = Math.max(d, 0.78);
-          }
-        }
-
-        // Zero-G quorum-sensing EPS biofilm domes (World 5): deflect Sonic Brush until cracked
-        if (cartridge.epsDomes && (f & CellFlag.INTERDENTAL) === 0) {
-          for (const dome of cartridge.epsDomes) {
-            const dx = wx - dome.cx;
-            const dz = wz - dome.cz;
-            if (dx * dx + dz * dz <= dome.radius * dome.radius) {
-              f |= CellFlag.EPS_ARMOR;
-              d = Math.max(d, dome.initialDensity);
-            }
-          }
-        }
-
-        if ((f & CellFlag.EPS_ARMOR) !== 0) {
+        const f = this.flags[idx];
+        if (!(f & CellFlag.PAINTABLE)) continue;
+        const wx = (gx + 0.5) * CELL_SIZE;
+        if (f & CellFlag.EPS_ARMOR) {
           this.initialEpsCells++;
           this.activeEpsCells++;
         }
-
-        this.flags[idx] = f;
-        this.density[idx] = Math.max(0, Math.min(1, d));
+        this.density[idx] = Math.min(1, Math.max(cartridge.basePellicleDensity, this.density[idx]));
 
         // Assign district index
         let assignedDistrict = -1;
