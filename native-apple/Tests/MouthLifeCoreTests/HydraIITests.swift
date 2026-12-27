@@ -2,6 +2,21 @@ import XCTest
 @testable import MouthLifeCore
 
 final class HydraIITests: XCTestCase {
+    func testReefArmorOutlastsTheBrushAndAccraKeepsItsOwnBadge() throws {
+        let reef = WorldSession(cartridge: try XCTUnwrap(WorldRegistry.cartridge(forId: "world_6")))
+        XCTAssertEqual(formatWorldMechanicPill(for: reef)?.text, "Fluoride armor 0%")
+        reef.probePos = try XCTUnwrap(reef.cartridge.salivaSprings.first)
+        reef.step(dt: 1 / 60)
+        let snap = reef.makeSnapshot()
+        XCTAssertGreaterThan(snap.fluorapatiteRatio, 0)
+        let pct = Int((snap.fluorapatiteRatio * 100).rounded())
+        XCTAssertEqual(formatWorldMechanicPill(for: reef)?.text, "Armor \(pct)% • Brush 9s")
+        XCTAssertEqual(reefArmorLabel(ratio: 0.25, infusionSec: 0.01), "Armor 25% • Brush 1s")
+        XCTAssertEqual(reefArmorLabel(ratio: 0.25, infusionSec: 0), "Fluoride armor 25%")
+        let accra = WorldSession(cartridge: try XCTUnwrap(WorldRegistry.cartridge(forId: "world_4")))
+        XCTAssertEqual(formatWorldMechanicPill(for: accra)?.text, "🌺 Hibiscus • 💎 0%")
+    }
+
     func testHeadingPointsThroughEveryGapAndReversesOnArrival() throws {
         for id in WorldRegistry.bonusWorldIds {
             let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))

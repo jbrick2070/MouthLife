@@ -3,6 +3,7 @@ import { PerspectiveCamera } from 'three';
 import { findNearestZipMouth, zipHeading } from '../src/engine/physics/CollisionSystem';
 import { fovDeg, stageCamera, zipLandingOpacity } from '../src/engine/render/brushCamera';
 import { uiTranslator } from '../src/i18n/uiTranslator';
+import { reefArmorLabel } from '../src/ui/hudHelpers';
 import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 import { EventBus } from '../src/engine/EventBus';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
@@ -24,6 +25,24 @@ function cross(s: WorldSession, gap = 0, reverse = false) {
 }
 
 describe('HYDRA-II', () => {
+  it('keeps the reef armor total after the timed brush expires', () => {
+    const session = new WorldSession(new EventBus());
+    const reef = getCartridgeById('world_6');
+    session.loadCartridge(reef, createDefaultSave(), 'ARCADE');
+    const badge = () => reefArmorLabel(session.grid.getFluorapatiteRatio(), session.getFluorapatiteInfusionSec());
+    expect(badge()).toBe('Fluoride armor 0%');
+    session.probePos = { ...reef.salivaSprings[0] };
+    session.step(1 / 60, idle);
+    const percent = Math.round(session.grid.getFluorapatiteRatio() * 100);
+    expect(percent).toBeGreaterThan(0);
+    expect(badge()).toBe(`Armor ${percent}% • Brush 9s`);
+    session.probePos = { ...reef.probeSpawn };
+    for (let i = 0; i < 9 * 60 - 1; i++) session.step(1 / 60, idle);
+    expect(badge()).toBe(`Armor ${percent}% • Brush 1s`);
+    session.step(1 / 60, idle);
+    expect(badge()).toBe(`Fluoride armor ${percent}%`);
+  });
+
   it('points through each gap and reverses on arrival, independent of the ship’s heading', () => {
     for (const id of BONUS_WORLD_IDS) {
       const cart = getCartridgeById(id);

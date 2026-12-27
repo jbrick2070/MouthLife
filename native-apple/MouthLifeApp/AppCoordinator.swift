@@ -1440,9 +1440,18 @@ public final class AppCoordinator {
             HapticsEngine.shared.handleGameEvent(event)
         }
 
+        let reef = originRun?.worldId == "world_6" && originRun?.runToken == diveRunTracker.activeRun?.runToken
         switch event {
-        case let .actuatorScrub(_, newlyCleaned, _, _):
+        case let .actuatorScrub(_, newlyCleaned, _, acidWarn):
             if newlyCleaned > 0 { coachSaw(.scrub(newlyCleaned: newlyCleaned)) }
+            if reef && acidWarn { showHintOnce("acid_reef", "Acid! Touch a spring or use Surge.") }
+
+        case .erosionWash where reef && arcadeToast == nil:
+            showArcadeToast("Geyser burst! Acid in the pools.")
+
+        case let .fluorapatiteInfused(_, _, seconds) where reef:
+            // Either a spring or Surge can coat the brush.
+            showArcadeToast("Fluoride brush for \(Int(ceil(seconds)))s. Sweep the pools!")
 
         case let .flossSliced(_, _, _, _, zipped, _):
             if zipped { coachSaw(.zipped) }

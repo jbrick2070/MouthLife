@@ -469,6 +469,13 @@ public struct WorldMechanicPill: Equatable, Sendable {
     }
 }
 
+/// Reef armor stays on the enamel. Only the brush infusion counts down.
+/// The view supplies snapshot values, never the live session. Web twin in hudHelpers.ts.
+public func reefArmorLabel(ratio: Double, infusionSec: Double) -> String {
+    let percent = Int((ratio * 100).rounded())
+    return infusionSec > 0 ? "Armor \(percent)% • Brush \(Int(ceil(infusionSec)))s" : "Fluoride armor \(percent)%"
+}
+
 public func formatWorldMechanicPill(
     hasStephanClock: Bool = false,
     stephanTimerSec: Double = 0,
@@ -476,6 +483,7 @@ public func formatWorldMechanicPill(
     hasSulcusCare: Bool = false,
     maxGumIrritation: Float = 0,
     hasErosionChallenge: Bool = false,
+    isGeyserReef: Bool = false,
     fluorapatiteInfusionSec: Double = 0,
     fluorapatiteRatio: Double = 0,
     hasEpsDomes: Bool = false,
@@ -521,6 +529,13 @@ public func formatWorldMechanicPill(
             textHex: warn ? 0xFDE68A : 0xE0F2FE
         )
     } else if hasErosionChallenge {
+        if isGeyserReef {
+            return WorldMechanicPill(
+                kind: .miswakFluorapatite,
+                text: reefArmorLabel(ratio: fluorapatiteRatio, infusionSec: fluorapatiteInfusionSec),
+                warn: false, borderHex: 0x38BDF8, textHex: 0xBAE6FD
+            )
+        }
         let faPct = Int((fluorapatiteRatio * 100.0).rounded())
         if fluorapatiteInfusionSec > 0 {
             return WorldMechanicPill(
@@ -570,6 +585,7 @@ public func formatWorldMechanicPill(for session: WorldSession) -> WorldMechanicP
         hasSulcusCare: session.hasSulcusCare,
         maxGumIrritation: session.chemistry.maxGumIrritation,
         hasErosionChallenge: session.hasErosionChallenge,
+        isGeyserReef: session.cartridge.id == "world_6",
         fluorapatiteInfusionSec: session.fluorapatiteInfusionSec,
         fluorapatiteRatio: session.grid.fluorapatiteRatio,
         hasEpsDomes: session.hasEpsDomes,

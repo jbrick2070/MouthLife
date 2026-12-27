@@ -1310,7 +1310,7 @@ public struct ArcadeHudView: View {
         let input = objectiveInput(snapshot: snapshot, cartridge: cartridge)
         guard input.sealed.contains(false) else { return false }
         switch cartridge.bChannelMode {
-        case .localPh: return cartridge.id != "world_4" && input.acidLockSec > 0
+        case .localPh: return (cartridge.stephanSipIntervalSec ?? 0) > 0 && input.acidLockSec > 0
         case .epsArmor: return input.acidLockSec <= 0 && input.domesRemaining
         case .marginDensity: return input.acidLockSec <= 0 && !input.domesRemaining && input.sitesLeftOpen > 0
         case .gumIrritation: return false
@@ -1323,6 +1323,9 @@ public struct ArcadeHudView: View {
             let pct = Int(((1.0 - min(1.0, Double(snapshot.maxGumIrritation))) * 100.0).rounded())
             return ("Gum Comfort \(pct)% • Sweep Gently", snapshot.maxGumIrritation >= GameConfig.gumTenderThreshold * 0.85)
         case .localPh:
+            if cartridge.id == "world_6" {
+                return (reefArmorLabel(ratio: snapshot.fluorapatiteRatio, infusionSec: snapshot.fluorapatiteInfusionSec), false)
+            }
             if cartridge.id == "world_4" {
                 let faPct = Int((snapshot.fluorapatiteRatio * 100.0).rounded())
                 let inf = snapshot.fluorapatiteInfusionSec > 0 ? String(format: " • Miswak %.0fs", snapshot.fluorapatiteInfusionSec) : ""

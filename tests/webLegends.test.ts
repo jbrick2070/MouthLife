@@ -120,6 +120,7 @@ describe('legacy legends read as before (US labels, Xbox pad)', () => {
     expect(deskScanText(c, 0)).toBe('🔍 Dye Bio-Scan [R]');
     expect(deskScanText(c, 7)).toBe('🔍 Dye Bio-Scan (7s) [R]');
     expect(surgeReadyCallout(c)).toBe('🌊 Surge Ready! [Q]');
+    expect(acidPoolHint(c, true)).toBe('Acid! Touch a spring or use Surge [Q].');
     expect(acidPoolHint(c)).toBe('🌺 Acid pool! Touch a Miswak Spring or fire Surge [Q] to add fluoride.');
     expect(firstDiveHint(c)).toBe('🕹️ Drag on the tooth (or WASD + Space) to scrub • E / 🧵 Floss cleans the narrow gaps!');
     expect(surgeFullHint(c)).toBe('🌊 Surge is full! Press Q or tap Surge to blast a fluoride wave.');

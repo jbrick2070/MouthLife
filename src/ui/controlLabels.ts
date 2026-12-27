@@ -290,7 +290,8 @@ export function surgeReadyCallout(ctx: LegendContext): string {
   return fillLabels(ctx.t('🌊 Surge Ready! [{0}]'), [label('surge', ctx)]);
 }
 
-export function acidPoolHint(ctx: LegendContext): string {
+export function acidPoolHint(ctx: LegendContext, reef = false): string {
+  if (reef) return fillLabels(ctx.t('Acid! Touch a spring or use Surge [{0}].'), [label('surge', ctx)]);
   return fillLabels(ctx.t('🌺 Acid pool! Touch a Miswak Spring or fire Surge [{0}] to add fluoride.'), [label('surge', ctx)]);
 }
 

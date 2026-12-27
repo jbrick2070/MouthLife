@@ -270,6 +270,12 @@ export function pauseKeyToggles(e: KeyChord, target: unknown, paused: boolean, a
   return e.code === 'Escape' || !isEditableEventTarget(target);
 }
 
+/** Enamel stays armored. Only the reef brush counts down. Twin in HudHelpers.swift. */
+export function reefArmorLabel(ratio: number, infusionSec: number): string {
+  const percent = Math.round(ratio * 100);
+  return infusionSec > 0 ? `Armor ${percent}% • Brush ${Math.ceil(infusionSec)}s` : `Fluoride armor ${percent}%`;
+}
+
 /**
  * Progressive onboarding: on a new player's very first dive into World 1, suppress the
  * multi-mechanic intro toast on frame 0 so the single top objective ("Restore 10 colonies —

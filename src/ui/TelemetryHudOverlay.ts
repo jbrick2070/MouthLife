@@ -35,6 +35,7 @@ import {
   clampToScreen,
   compactToastText,
   setTextHidingEmoji,
+  reefArmorLabel,
   formatZipPromptText,
   isCompactViewport,
   pauseKeyToggles,
@@ -1230,6 +1231,7 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   private bindBusEvents(): void {
+    const inReef = () => this.session.cartridge.id === 'world_6';
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteLabels()));
     this.disposers.add(uiTranslator.onLanguageChange(() => this.redrawCodeTranslatedText()));
     // A label learned or a layout read relabels the legends at once (2.3c).
@@ -1312,7 +1314,9 @@ export class TelemetryHudOverlay implements OverlayView {
     this.disposers.add(
       this.bus.on('actuator:scrub', ({ acidWarn, newlyCleaned }) => {
         if (newlyCleaned > 0) this.coachSaw({ type: 'scrub', newlyCleaned });
-        if (acidWarn) {
+        if (acidWarn && inReef()) {
+          this.maybeHint('acid_reef', this.isTouchUi() ? 'Acid! Touch a spring or use Surge.' : acidPoolHint(this.legend, true));
+        } else if (acidWarn) {
           this.maybeHint(
             this.session.hasErosionChallenge() ? 'acid_erosion' : 'acid',
             this.session.hasErosionChallenge()
@@ -1325,7 +1329,7 @@ export class TelemetryHudOverlay implements OverlayView {
         if (acidWarn && this.acidCalloutCooldown <= 0) {
           this.acidCalloutCooldown = 1.8;
           this.spawnCallout(
-            this.session.hasErosionChallenge()
+            !inReef() && this.session.hasErosionChallenge()
               ? '🌺 Acid! Touch Miswak Spring'
               : 'Acid! Touch Saliva Spring',
             this.session.probePos,
@@ -1366,6 +1370,12 @@ export class TelemetryHudOverlay implements OverlayView {
     );
     this.disposers.add(
       this.bus.on('fluorapatite:infused', ({ pos, durationSec }) => {
+        if (inReef()) {
+          // A spring and Surge both coat the brush. Either can also raise the armor total.
+          this.showToast(`Fluoride brush for ${Math.ceil(durationSec)}s. Sweep the pools!`, 3);
+          this.spawnCallout(reefArmorLabel(this.session.grid.getFluorapatiteRatio(), 0), pos, 'cyan', 1.45);
+          return;
+        }
         this.showToast(
           `💎 Miswak + fluoride boost (${Math.round(durationSec)}s)! Your brush now adds fluoride armor!`,
           3.0
@@ -1375,6 +1385,11 @@ export class TelemetryHudOverlay implements OverlayView {
     );
     this.disposers.add(
       this.bus.on('erosion:wash', () => {
+        if (inReef()) {
+          // A timed eruption should never overwrite the result of a move.
+          if (this.toastTimerSec <= 0) this.showToast('Geyser burst! Acid in the pools.', 2.8);
+          return;
+        }
         this.showToast('🌺 Hibiscus splash! Open pools turned acid.', 2.8);
         this.spawnCallout('🌺 Hibiscus acid', this.session.probePos, 'gold', 1.35, 2.1);
       })
@@ -1919,10 +1934,12 @@ export class TelemetryHudOverlay implements OverlayView {
         this.mechanicBadgeEl.style.color = warn ? '#fde68a' : '#e0f2fe';
       } else if (this.session.hasErosionChallenge()) {
         const infSec = this.session.getFluorapatiteInfusionSec();
-        const faPct = Math.round(this.session.grid.getFluorapatiteRatio() * 100);
+        const ratio = this.session.grid.getFluorapatiteRatio();
+        const faPct = Math.round(ratio * 100);
+        const reef = this.session.cartridge.id === 'world_6';
         this.mechanicBadgeEl.style.display = '';
-        if (infSec > 0) {
-          this.writeStat(this.mechanicBadgeEl, `💎 F⁻ ${Math.ceil(infSec)}s • ${faPct}%`);
+        if (reef || infSec > 0) {
+          this.writeStat(this.mechanicBadgeEl, reef ? reefArmorLabel(ratio, infSec) : `💎 F⁻ ${Math.ceil(infSec)}s • ${faPct}%`);
           this.mechanicBadgeEl.style.borderColor = '#38bdf8';
           this.mechanicBadgeEl.style.color = '#bae6fd';
         } else {

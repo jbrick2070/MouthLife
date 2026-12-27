@@ -2685,6 +2685,12 @@ textarea:focus-visible {
     white-space: nowrap;
     flex-shrink: 0;
   }
+  /* A long name such as Prismengewölbe needs a line of its own beside large controls.
+     Keep Resume and the close button together, and focused content below the sticky rows. */
+  .hud-top.hydra-ii ~ #hud-pause-sheet .modal-header-sticky { flex-wrap: wrap; }
+  .hud-top.hydra-ii ~ #hud-pause-sheet #pause-sheet-title { flex: 1 1 auto; overflow-wrap: anywhere; }
+  .hud-top.hydra-ii ~ #hud-pause-sheet .modal-header-sticky .row-wrap { margin-left: auto; }
+  .hud-top.hydra-ii ~ #hud-pause-sheet .modal-sheet { scroll-padding-top: calc(70px + 1.1rem); }
   .pause-objective {
     font-size: 0.72rem;
     padding: 5px 8px;
