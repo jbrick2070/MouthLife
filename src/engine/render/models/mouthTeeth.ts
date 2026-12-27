@@ -41,7 +41,8 @@ export const STAGE_RIM_FLAG = -2;
  * A stage's teeth: every wall between two districts as a row of crowns that fills its collision box exactly, and the
  * dental arch round the far side and both ends of the board (for show: nothing reaches it).
  */
-export function stageCrownPlaces(c: WorldCartridge): CrownPlace[] {
+export function stageCrownPlaces(c: WorldCartridge, wallScale = 1): CrownPlace[] {
+  const tall = WALL_TALL * wallScale;
   const out: CrownPlace[] = [];
   for (const w of [...c.wallBoxes, ...buildAlleyWalls(c)]) {
     const dx = w.maxX - w.minX;
@@ -56,11 +57,11 @@ export function stageCrownPlaces(c: WorldCartridge): CrownPlace[] {
       out.push({
         model: n === 1 ? 'premolar' : 'molar',
         x: alongX ? w.minX + at : (w.minX + w.maxX) / 2,
-        y: ground - WALL_FOOT + WALL_TALL / 2,
+        y: ground - WALL_FOOT + tall / 2,
         z: alongX ? (w.minZ + w.maxZ) / 2 : w.minZ + at,
         halfW: long / n / 2,
         halfD: short / 2,
-        halfH: WALL_TALL / 2,
+        halfH: tall / 2,
         yaw: alongX ? 0 : Math.PI / 2,
         encodedQuad: -1,
       });

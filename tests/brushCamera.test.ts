@@ -669,6 +669,22 @@ describe('the other screens', () => {
     }
   });
 
+  it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
+    const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals');
+    closeVec(canal(7.4, 1).pos, v(9, 9.2, 15.45));
+    closeVec(canal(7.4, 1).look, v(9, 0.6, 8.05));
+    for (const zoom of [1, 1.5, 2]) {
+      for (const z of [5.65, 12, 21, 26.35]) {
+        const { pos, look } = canal(z, zoom);
+        expect(pos.x).toBe(look.x);
+        expect(pos.z).toBeGreaterThan(look.z);
+        expect((pos.y - look.y) / (pos.z - look.z)).toBeCloseTo(8.6 / 7.4, 8);
+        expect(canal(z, zoom, true)).toEqual(stageCamera(9, z, true, 64, 32, zoom));
+        expect(stageCamera(9, z, false, 64, 32, zoom, 'prism_vault')).toEqual(stageCamera(9, z, false, 64, 32, zoom));
+      }
+    }
+  });
+
   it('frames a city stage and circles it on the score screen', () => {
     const upright = stageCamera(10, 16, true);
     closeVec(upright.pos, v(10, 7.03, 24.18));

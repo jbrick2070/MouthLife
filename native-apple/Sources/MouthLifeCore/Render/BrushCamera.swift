@@ -570,23 +570,25 @@ public enum BrushCamera {
         1 + (max(1, zoom) - 1) * 0.6
     }
 
-    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1) -> CameraPose {
+    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1, hostId: String? = nil) -> CameraPose {
         // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
         // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south
         // and sideways the tooth's own edges, so the gum takes the same share of the picture).
         let z1 = stageZoomNearness(zoom)
         let side = stageGumSide + ((portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) - stageGumSide) / z1
-        let north = stageFollowNorthMargin / z1
-        let south = stageGumSouth + ((portrait ? stageFollowSouthMargin : stageFollowSouthMarginLandscape) - stageGumSouth) / z1
+        // See over the two canal banks from the south, keeping the first bridge in frame.
+        let canals = !portrait && hostId == "lantern_canals"
+        let north = (canals ? 9.45 : stageFollowNorthMargin) / z1
+        let south = stageGumSouth + ((portrait ? stageFollowSouthMargin : canals ? 6.6 : stageFollowSouthMarginLandscape) - stageGumSouth) / z1
         let x = clamp(probeX, side, max(side, stageWidth - side))
         let z = clamp(probeZ, north, max(north, stageDepth - south))
-        let ahead = portrait ? stageLookAhead : stageLookAheadLandscape
+        let ahead = portrait ? stageLookAhead : canals ? -1.4 : stageLookAheadLandscape
         // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         let away = SIMD3<Double>(
             0,
-            (portrait ? stageHeightPortrait : stageHeightLandscape) - stageLookY,
-            (portrait ? stageBackPortrait : stageBackLandscape) - ahead
+            (portrait ? stageHeightPortrait : canals ? 9.2 : stageHeightLandscape) - stageLookY,
+            (portrait ? stageBackPortrait : canals ? 6 : stageBackLandscape) - ahead
         )
         return CameraPose(pos: look + away / z1, look: look)
     }

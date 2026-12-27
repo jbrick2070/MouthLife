@@ -2139,7 +2139,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
             let zoomTarget = Self.stageZoomChoice
             stageZoomShown = AppFeel.stageZoom(shown: stageZoomShown, target: zoomTarget, dt: dt, reducedMotion: reducedMotion)
-            let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0, zoom: stageZoomShown)
+            let pose = BrushCamera.stageCamera(probeX: Double(probeX), probeZ: Double(probeZ), portrait: isPortrait, stageWidth: activeSession?.cartridge.worldWidth ?? 64.0, stageDepth: activeSession?.cartridge.worldDepth ?? 32.0, zoom: stageZoomShown, hostId: activeSession?.cartridge.hostId)
             // Test builds only: `--camera-pitch=degrees` looks at the same spot from lower down, and
             // `--camera-zoom=factor` moves the camera that much nearer (0.8 = 20% closer).
             if CitySkylineBuilder.testCameraPitchDeg != nil || CitySkylineBuilder.testCameraZoom != nil {

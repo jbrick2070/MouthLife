@@ -101,6 +101,34 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
     });
   }
 
+  it('lowers the flat canal banks around their buried feet with or without the tooth files', () => {
+    const material = new THREE.ShaderMaterial();
+    const city = PLAYABLE_CARTRIDGES.world_7;
+    for (const models of [null, teeth('_stage')]) {
+      const flat = buildCartridgeStageGroup(city, material, models, true, 'flat');
+      const table = buildCartridgeStageGroup(city, material, models, true);
+      const geometry = (stage: typeof flat) => (stage.group.children[1] as THREE.Mesh).geometry;
+      const bounds = (g: THREE.BufferGeometry) => {
+        const p = g.getAttribute('position');
+        const id = g.getAttribute('aToothId');
+        const b = new THREE.Box3();
+        for (let i = 0; i < p.count; ++i) {
+          if (id.getX(i) === 1) b.expandByPoint(new THREE.Vector3().fromBufferAttribute(p, i));
+        }
+        return b;
+      };
+      const a = bounds(geometry(flat)), b = bounds(geometry(table));
+      expect(a.isEmpty()).toBe(false);
+      expect(a.min.toArray()).toEqual(b.min.toArray());
+      expect(a.max.x).toBe(b.max.x);
+      expect(a.max.z).toBe(b.max.z);
+      expect(a.max.y - a.min.y).toBeCloseTo((b.max.y - b.min.y) * 0.65, 5);
+      flat.dispose();
+      table.dispose();
+    }
+    material.dispose();
+  });
+
   it("a stage's arch stands off the board, and its walls stand on it", () => {
     for (const c of Object.values(PLAYABLE_CARTRIDGES)) {
       const places = stageCrownPlaces(c);

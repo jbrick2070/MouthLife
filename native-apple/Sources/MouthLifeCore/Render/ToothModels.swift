@@ -55,6 +55,11 @@ public enum ToothModels {
     static let wallFoot = 0.75
     static let wallTall = 2.95
 
+    /// Lower only the interior canal banks, leaving the arch and collision footprints intact.
+    public static func wallHeightScale(_ cartridge: WorldCartridge) -> Double {
+        cartridge.hostId == "lantern_canals" ? 0.65 : 1
+    }
+
     /// The teeth behind the board, where the gum meets the city: low, so the landmarks stand clear above them.
     enum Rim {
         static let out = 0.95, foot = 0.8, tall = 1.95, tallEnds = 2.15, deep = 1.8, wide = 2.5
@@ -64,6 +69,7 @@ public enum ToothModels {
     /// the dental arch round the far side and both ends of the board (for show: nothing reaches it).
     public static func stagePlaces(_ cartridge: WorldCartridge) -> [Place] {
         var out: [Place] = []
+        let tall = wallTall * wallHeightScale(cartridge)
         for w in cartridge.wallBoxes + buildAlleyWalls(cartridge) {
             let dx = w.maxX - w.minX
             let dz = w.maxZ - w.minZ
@@ -78,10 +84,10 @@ public enum ToothModels {
                     name: n == 1 ? .premolar : .molar,
                     center: SIMD3<Float>(
                         Float(alongX ? w.minX + at : (w.minX + w.maxX) / 2),
-                        Float(ground - wallFoot + wallTall / 2),
+                        Float(ground - wallFoot + tall / 2),
                         Float(alongX ? (w.minZ + w.maxZ) / 2 : w.minZ + at)
                     ),
-                    half: SIMD3<Float>(Float(long / Double(n) / 2), Float(wallTall / 2), Float(short / 2)),
+                    half: SIMD3<Float>(Float(long / Double(n) / 2), Float(tall / 2), Float(short / 2)),
                     yaw: alongX ? 0 : .pi / 2,
                     toothCode: stageCrownCode
                 ))

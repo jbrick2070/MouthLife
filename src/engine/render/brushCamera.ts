@@ -515,22 +515,26 @@ export function stageCamera(
   portrait: boolean,
   stageWidth = 64,
   stageDepth = 32,
-  zoom = 1
+  zoom = 1,
+  hostId?: string
 ): CameraPose {
   // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
   // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south and
   // sideways the tooth's own edges, so the gum takes the same share of the picture).
   const z1 = stageZoomNearness(zoom);
   const side = STAGE_GUM_SIDE + ((portrait ? STAGE_FOLLOW_SIDE_MARGIN : STAGE_FOLLOW_SIDE_MARGIN_LANDSCAPE) - STAGE_GUM_SIDE) / z1;
-  const north = STAGE_FOLLOW_NORTH_MARGIN / z1;
-  const south = STAGE_GUM_SOUTH + ((portrait ? STAGE_FOLLOW_SOUTH_MARGIN : STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE) - STAGE_GUM_SOUTH) / z1;
+  // Look over Baltimore’s two transverse banks. Keep the pitch fixed through a zip
+  // and both zooms. The first green bridge still fits below the ship at 1×.
+  const canals = !portrait && hostId === 'lantern_canals';
+  const north = (canals ? 9.45 : STAGE_FOLLOW_NORTH_MARGIN) / z1;
+  const south = STAGE_GUM_SOUTH + ((portrait ? STAGE_FOLLOW_SOUTH_MARGIN : canals ? 6.6 : STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE) - STAGE_GUM_SOUTH) / z1;
   const x = Math.min(Math.max(probeX, side), Math.max(side, stageWidth - side));
   const z = Math.min(Math.max(probeZ, north), Math.max(north, stageDepth - south));
-  const ahead = portrait ? STAGE_LOOK_AHEAD : STAGE_LOOK_AHEAD_LANDSCAPE;
+  const ahead = portrait ? STAGE_LOOK_AHEAD : canals ? -1.4 : STAGE_LOOK_AHEAD_LANDSCAPE;
   // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
-  const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
-  const awayZ = (portrait ? STAGE_BACK_PORTRAIT : STAGE_BACK_LANDSCAPE) - ahead;
+  const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : canals ? 9.2 : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
+  const awayZ = (portrait ? STAGE_BACK_PORTRAIT : canals ? 6 : STAGE_BACK_LANDSCAPE) - ahead;
   return {
     pos: vec3(look.x, look.y + awayY / z1, look.z + awayZ / z1),
     look,

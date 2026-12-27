@@ -398,7 +398,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
   const FRAME = 1 / 60;
 
   /** Just the parts of the scene the dive touches, with the Home screen showing. */
-  function sceneAboutToDive(reducedMotion: boolean, aspect = 1, zoom = 1, x = 10, z = 12) {
+  function sceneAboutToDive(reducedMotion: boolean, aspect = 1, zoom = 1, x = 10, z = 12, id = 'world_1') {
     const arrived = vi.fn();
     const scene = {
       reducedMotion,
@@ -420,7 +420,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       stageZoomChoice: zoom,
       canvas: { classList: { toggle: vi.fn() } },
       companionArch: { group: { visible: true } },
-      cartridgeStage: { group: { visible: true } },
+      cartridgeStage: { cartridge: getCartridgeById(id), group: { visible: true } },
       earthBackdrop: { placeInSpace: () => {}, rootGroup: { visible: false }, setCosmicIntroState: () => undefined },
       syncStageVisibility: rig.syncStageVisibility,
     };
@@ -495,9 +495,9 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
 
   it.each(['world_6', 'world_8', 'world_7'])('keeps Earth, then the ship, in frame all the way into %s', (id) => {
     const { x, z } = getCartridgeById(id).probeSpawn;
-    for (const aspect of [390 / 844, 16 / 9]) for (const zoom of [1, 2]) {
-      const { scene, arrived } = sceneAboutToDive(false, aspect, zoom, x, z);
-      const end = stageCamera(x, z, isPortrait(aspect), 64, 32, zoom);
+    for (const aspect of [390 / 844, 16 / 9, 844 / 390]) for (const zoom of [1, 2]) {
+      const { scene, arrived } = sceneAboutToDive(false, aspect, zoom, x, z, id);
+      const end = stageCamera(x, z, isPortrait(aspect), 64, 32, zoom, getCartridgeById(id).hostId);
       const look = new THREE.Vector3(end.look.x, end.look.y, end.look.z);
       const eye = new THREE.Vector3(end.pos.x, end.pos.y, end.pos.z);
       let previous = Infinity;

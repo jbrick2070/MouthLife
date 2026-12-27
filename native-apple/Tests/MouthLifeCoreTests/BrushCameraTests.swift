@@ -631,6 +631,24 @@ final class BrushCameraTests: XCTestCase {
         XCTAssertNil(BrushCamera.homeEarthFit(top: 0.14, bottom: 0.1, aspect: 0.46, verticalFovDeg: 60))
     }
 
+    func testCanalBanksStayBelowTheLandscapeView() {
+        let host = "lantern_canals"
+        let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host)
+        assertVec(start.pos, SIMD3(9, 9.2, 15.45))
+        assertVec(start.look, SIMD3(9, 0.6, 8.05))
+        for zoom in [1.0, 1.5, 2.0] {
+            for z in [5.65, 12, 21, 26.35] {
+                let camera = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: false, zoom: zoom, hostId: host)
+                let axis = camera.pos - camera.look
+                XCTAssertEqual(axis.x, 0)
+                XCTAssertGreaterThan(axis.z, 0)
+                XCTAssertEqual(axis.y / axis.z, 8.6 / 7.4, accuracy: 1e-8)
+                let upright = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom)
+                assertVec(BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom, hostId: host).pos, upright.pos)
+            }
+        }
+    }
+
     func testStageAndScoreScreen() {
         let upright = BrushCamera.stageCamera(probeX: 10, probeZ: 16, portrait: true)
         assertVec(upright.pos, SIMD3(10, 7.03, 24.18))

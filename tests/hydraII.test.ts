@@ -237,24 +237,30 @@ describe('HYDRA-II', () => {
   it('keeps the first Baltimore landing and clears the controls at both vault zooms', () => {
     const session = new WorldSession(new EventBus());
     const batch = new EntityBatchRenderer();
-    const aspect = 390 / 844;
-    const camera = new PerspectiveCamera(fovDeg(aspect), aspect, 0.1, 100);
-    function ring(id: string, x: number, z: number, zoom: number, top = 0) {
+    function ring(id: string, x: number, z: number, zoom: number, top = 0, sideways = false) {
+      const width = sideways ? 844 : 390, height = sideways ? 390 : 844;
+      const aspect = width / height;
+      const camera = new PerspectiveCamera(fovDeg(aspect), aspect, 0.1, 100);
       session.loadCartridge(getCartridgeById(id), createDefaultSave());
       session.probePos = { x, z };
       batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
         companionSmoothness: 0, reducedMotion: true, companionVisible: false });
-      const pose = stageCamera(x, z, true, 64, 32, zoom);
+      const pose = stageCamera(x, z, !sideways, 64, 32, zoom, session.cartridge.hostId);
       camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
       camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
       expect(batch.hasZipLanding).toBe(true);
-      batch.fitZipLanding(camera, { top, left: 0, width: 390, height: 844 }, 750);
+      batch.fitZipLanding(camera, { top, left: 0, width, height }, height - 94);
       return batch.hasZipLanding;
     }
     expect(ring('world_8', 37, 13.25, 1)).toBe(false);
     expect(ring('world_8', 37, 13.25, 2)).toBe(false);
     expect(ring('world_7', 9, 8.94, 1)).toBe(true);
     expect(ring('world_7', 9, 8.94, 1, 80)).toBe(false);
+    for (const zoom of [1, 2]) {
+      // Southbound landings are below the controls on a short landscape phone.
+      expect(ring('world_7', 9, 8.94, zoom, 0, true)).toBe(false);
+      expect(ring('world_7', 10, 15, zoom, 0, true)).toBe(true);
+    }
     expect(zipLandingOpacity(738, 750)).toBe(0.5);
     expect(zipLandingOpacity(746, 750)).toBe(0);
     batch.dispose();

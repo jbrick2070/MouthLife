@@ -2134,6 +2134,17 @@ textarea:focus-visible {
   }
 }
 
+/* In the wide layout the timer sits in the left column. Use the open space
+   below the objective so the Baltimore arrival clears the tips of both wings. */
+@media (orientation: landscape) and (min-width: 1180px) and (min-height: 650px) {
+  html:not([data-duo-axis]) .hud-toast.hud-arrival[data-arrival-host="lantern_canals"] {
+    position: absolute;
+    top: calc(var(--safe-top) + 108px);
+    max-width: min(50%, 39rem);
+    margin: 0;
+  }
+}
+
 /* The top strip leaves its right side free on a phone held sideways. A centered
    arrival would sit over the ship's wings at the first canal lock. */
 @media (orientation: landscape) and (min-width: 550px) and (max-height: 520px) {

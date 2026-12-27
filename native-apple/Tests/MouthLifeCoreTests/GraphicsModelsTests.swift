@@ -8,6 +8,20 @@ final class GraphicsModelsTests: XCTestCase {
     }
     private var worlds: [WorldCartridge] { WorldRegistry.allWorlds }
 
+    func testLowCanalCrownsKeepTheirBuriedFeet() throws {
+        let canal = try XCTUnwrap(worlds.first { $0.id == "world_7" })
+        for world in worlds {
+            let scale = world.id == canal.id ? 0.65 : 1.0
+            XCTAssertEqual(ToothModels.wallHeightScale(world), scale)
+            for p in ToothModels.stagePlaces(world) where p.quadCode != ToothModels.rimFlag {
+                XCTAssertEqual(Double(p.half.y) * 2, 2.95 * scale, accuracy: 1e-6)
+            }
+        }
+        let first = try XCTUnwrap(ToothModels.stagePlaces(canal).first)
+        let ground = sampleTerrainHeight(cartridge: canal, x: 4.6, z: 12)
+        XCTAssertEqual(Double(first.center.y - first.half.y), ground - 0.75, accuracy: 1e-6)
+    }
+
     func testTheAppShipsTheWebsOwnFiles() throws {
         let pairs = [("src/assets/models/teeth", "teeth"), ("src/assets/models/stage", "stage")]
         for (web, apple) in pairs {

@@ -947,7 +947,7 @@ export class SceneManager {
     this.foamSamples = [];
     this.foamCursor = 0;
     setStageSky(cartridge.hostId, cartridge.palette.gingivaHex);
-    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface);
+    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface, 'flat');
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
     // materials, so the VR edition, which builds the same stage, is unchanged.
@@ -1114,7 +1114,7 @@ export class SceneManager {
     // The dive ends exactly where the stage camera stands, so there is nothing to glide afterwards.
     {
       this.stageZoomShown = this.stageZoomChoice;
-      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth, this.stageZoomShown);
+      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth, this.stageZoomShown, this.cartridgeStage?.cartridge.hostId);
       this.diveEndPos.set(endCam.pos.x, endCam.pos.y, endCam.pos.z);
       this.diveEndLook.set(endCam.look.x, endCam.look.y, endCam.look.z);
     }
@@ -1845,7 +1845,8 @@ export class SceneManager {
         portraitView,
         session.cartridge?.worldWidth ?? 64,
         session.cartridge?.worldDepth ?? 32,
-        this.stageZoomShown
+        this.stageZoomShown,
+        session.cartridge?.hostId
       );
       desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       desiredLook.set(pose.look.x, pose.look.y, pose.look.z);

@@ -140,7 +140,7 @@ describe('the street props', () => {
           for (const zoom of [1, 2])
             for (let x = field.minX; x <= field.maxX; x += 2)
               for (const z of [field.minZ, (field.minZ + field.maxZ) / 2, field.maxZ]) {
-                const eye = stageCamera(x, z, portrait, cartridge.worldWidth, cartridge.worldDepth, zoom).pos;
+                const eye = stageCamera(x, z, portrait, cartridge.worldWidth, cartridge.worldDepth, zoom, cartridge.hostId).pos;
                 for (const corner of corners) {
                   if (corner.y <= 0 || corner.y >= eye.y) continue;
                   // where the line of sight past this point meets the tooth (ground level)

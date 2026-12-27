@@ -885,6 +885,7 @@ export class TelemetryHudOverlay implements OverlayView {
     detail.className = 'arrival-detail';
     detail.textContent = uiTranslator.t(challengeBlurb);
     toast.replaceChildren(badge, city, hint, detail);
+    toast.dataset.arrivalHost = this.session.cartridge.hostId;
     toast.style.setProperty('--arrival-accent', stop.hostAccentHex);
     return true;
   }
@@ -1048,7 +1049,14 @@ export class TelemetryHudOverlay implements OverlayView {
       const zipKey = `${this.zipPromptEl.textContent}|${hint.inZipRange}|${direction !== null}|${crossed}`;
       const { w: promptW, h: promptH } = this.labelSize(this.zipPromptEl, zipKey, 240, 40);
       const halfW = Math.min(w * 0.46, promptW * 0.5);
-      const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x));
+      // The canal locks run vertically. In landscape, put the button beside the
+      // lock, leaving the hull and the path to the landing ring visible at both zooms.
+      const sidewaysLock = cart.hostId === 'lantern_canals' && w > this.frameBounds.h;
+      const beside = Math.min(this.frameBounds.h * 0.27, w * 0.18) + halfW;
+      const leftFits = sp.x - beside >= halfW + 8;
+      const rightFits = sp.x + beside <= w - halfW - 8;
+      const offset = sidewaysLock ? (leftFits ? -beside : rightFits ? beside : 0) : 0;
+      const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x + offset));
       const minBottomY = hudBottom + promptH + 8;
       const maxBottomY = Math.max(minBottomY, deckTop - 8);
       const clampedY = Math.max(minBottomY, Math.min(maxBottomY, sp.y));

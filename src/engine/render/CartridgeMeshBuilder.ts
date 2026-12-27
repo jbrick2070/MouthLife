@@ -342,7 +342,7 @@ function signedDistToPlayableBoxes(boxes: readonly AABB2D[], x: number, z: numbe
  * Organically sculpted enamel cusp ridge for an interproximal contact wall (replaces boxy pillars).
  * Rounded superellipsoid body sinking into the crown, marginal-ridge crest and gentle cusp lobes.
  */
-function sculptContactRidge(w: AABB2D, baseH: number, seed: number): THREE.BufferGeometry {
+function sculptContactRidge(w: AABB2D, baseH: number, seed: number, wallScale: number): THREE.BufferGeometry {
   const halfW = Math.max(0.3, (w.maxX - w.minX) * 0.5) * 1.06;
   const halfD = Math.max(0.3, (w.maxZ - w.minZ) * 0.5) * 1.04;
   const halfH = 1.45;
@@ -375,6 +375,8 @@ function sculptContactRidge(w: AABB2D, baseH: number, seed: number): THREE.Buffe
     const t = smoothstep(0.25, 1.0, uy);
     y += t * (0.2 * Math.sin(along * Math.PI * 1.6 + seed) + 0.16 * (1 - across * across) - 0.1);
 
+    // Match the loaded model by scaling around the buried foot, before computing normals.
+    if (wallScale !== 1) y = (y + halfH) * wallScale - halfH;
     pos.setXYZ(i, x, y, z);
     const ao = h < 0.35 ? 0.55 + 0.45 * (h / 0.35) : 0.98;
     cols[i * 3] = ao;
@@ -397,6 +399,7 @@ export interface StageRestyle {
 }
 
 export interface CartridgeStageBuild {
+  readonly cartridge: WorldCartridge;
   group: THREE.Group;
   dispose: () => void;
   gingivaMaterials: THREE.ShaderMaterial[];
@@ -440,8 +443,12 @@ export function buildCartridgeStageGroup(
   /** The flat game's sculpted teeth, for the walls and the arch round the board; without them, the drawn ridges. */
   teeth: ToothModels | null = null,
   /** The arch round the board needs the stage's own shader: the shared one would show the board's plaque on it. */
-  arch = true
+  arch = true,
+  view: 'flat' | 'quest' = 'quest'
 ): CartridgeStageBuild {
+  // A full crown hides the next lane at Baltimore's locks. Keep the arch, footprint
+  // and Quest's independently framed stage intact, even while the models load.
+  const wallScale = view === 'flat' && cartridge.hostId === 'lantern_canals' ? 0.65 : 1;
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
 
@@ -521,13 +528,13 @@ export function buildCartridgeStageGroup(
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
   const sculpted = (models: ToothModels, withArch: boolean): THREE.BufferGeometry =>
-    buildModelCrowns(stageCrownPlaces(cartridge).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG), models);
+    buildModelCrowns(stageCrownPlaces(cartridge, wallScale).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG), models);
   let wallGeo: THREE.BufferGeometry | null = null;
   if (teeth) {
     wallGeo = sculpted(teeth, arch);
   } else if (allWalls.length > 0) {
     const ridgeGeos = allWalls.map((w, idx) =>
-      sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7)
+      sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7, wallScale)
     );
     // Numbered like the sculpted crowns, so the stage's own surface draws them as teeth, not as gum under the rows.
     wallGeo = mergeBufferGeometriesSimple(ridgeGeos, ridgeGeos.map((_g, i) => i));
@@ -596,6 +603,7 @@ export function buildCartridgeStageGroup(
 
   return {
     group,
+    cartridge,
     gingivaMaterials: [gumMat],
     restyle,
     dispose: () => {
