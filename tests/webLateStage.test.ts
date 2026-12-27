@@ -10,6 +10,7 @@ import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsM
 import { decodeMesh } from '../src/engine/render/models/modelFile';
 import type { ToothModelName, ToothModels } from '../src/engine/render/models/mouthTeeth';
 import { SceneManager } from '../src/engine/render/SceneManager';
+import { SunShadowPass } from '../src/engine/render/SunShadowPass';
 import * as stageSurface from '../src/engine/render/stageSurface';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
@@ -46,6 +47,82 @@ function game(warm: (stand: THREE.Object3D) => Promise<boolean> = async () => tr
   };
   return { scene, stage, shared: enamelMat.material };
 }
+
+describe('skyline material ownership between dives', () => {
+  it.each(['success', 'build', 'warm'])('holds the old paint through the next draw and releases it on %s', (path) => {
+    const paint = new THREE.MeshBasicMaterial();
+    const release = vi.spyOn(paint, 'dispose');
+    const skyline = {
+      group: new THREE.Group(), dispose: vi.fn(), drawing: { takePlainPaint: () => paint },
+    };
+    const manager = Object.assign(Object.create(SceneManager.prototype), {
+      citySkyline: skyline,
+      buildCartridgeMesh() {
+        expect(release).not.toHaveBeenCalled();
+        if (path === 'build') throw new Error('build');
+      },
+      prewarmShaders() {
+        expect(release).not.toHaveBeenCalled();
+        if (path === 'warm') throw new Error('warm');
+      },
+    });
+    // Going through Home removes the skyline early. A direct swap removes it inside mount.
+    if (path !== 'warm') manager.removeCitySkyline();
+    const mount = () => manager.mountCartridgeMesh(city, {});
+    if (path === 'success') mount();
+    else expect(mount).toThrow(path);
+    expect(skyline.dispose).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(manager.previousSkylinePaint).toBeNull();
+  });
+});
+
+describe('shadow checks on stage entry', () => {
+  it('draws even a hidden caster at startup and on Low, reserving full maps for shadowed stages', () => {
+    const sunShadow = new SunShadowPass();
+    const scene = new THREE.Scene();
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial());
+    mesh.visible = false;
+    scene.add(mesh);
+    const initial = new THREE.WebGLRenderTarget(8, 8);
+    let target = initial;
+    const widths: number[] = [];
+    const renderer = {
+      getRenderTarget: () => target,
+      setRenderTarget: (next: THREE.WebGLRenderTarget) => { target = next; },
+      compile: vi.fn(),
+      clear: vi.fn(),
+      render: (_scene: THREE.Scene, camera: THREE.Camera) => {
+        expect(mesh.visible && mesh.layers.test(camera.layers)).toBe(true);
+        expect(mesh.frustumCulled).toBe(false);
+        expect(target.depthTexture).toBe(sunShadow.texture);
+        widths.push(target.width);
+      },
+    };
+    const glow = { strength: 0, prepare: vi.fn(), discardPrepared: vi.fn() };
+    const manager = Object.assign(Object.create(SceneManager.prototype), {
+      webglAvailable: true, graphicsState: 'ready', camera: new THREE.PerspectiveCamera(),
+      currentLookAt: new THREE.Vector3(), applySunUniforms: vi.fn(), scene, renderer, sunShadow, glow,
+    });
+    for (const [activeTier, cartridgeStage] of [
+      ['medium', null], ['low', {}], ['medium', {}], ['ultra', {}], ['low', {}],
+    ]) {
+      Object.assign(manager, { activeTier, cartridgeStage });
+      manager.prewarmShaders();
+      expect(mesh.visible).toBe(false);
+      expect(mesh.frustumCulled).toBe(true);
+      expect(target).toBe(initial);
+      expect(glow.strength).toBe(0);
+    }
+    expect(widths).toEqual([1, 1, 1024, 2048, 1]);
+    expect(glow.prepare).toHaveBeenCalledTimes(widths.length);
+    expect(glow.discardPrepared).toHaveBeenCalledTimes(widths.length);
+    sunShadow.dispose();
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+    initial.dispose();
+  });
+});
 
 describe('a stage built before its surface and teeth were ready', () => {
   it('gets the surface, then the teeth and the arch, each compiled before it is shown', async () => {

@@ -69,6 +69,47 @@ const drawn = (sky: CityStageSkyline): number => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("the stage's city", () => {
+  it('can hand over the plain paint while releasing the lights and geometry of each city', () => {
+    const seen = new Set<THREE.Material>();
+    for (const city of [PLAYABLE_CARTRIDGES.world_6, PLAYABLE_CARTRIDGES.world_8, PLAYABLE_CARTRIDGES.world_7]) {
+      const sky = new CityStageSkyline(city, 'low', null);
+      const paints = new Set<THREE.MeshBasicMaterial>();
+      const geometries = new Set<THREE.BufferGeometry>();
+      sky.drawing.group.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          paints.add(o.material);
+          geometries.add(o.geometry);
+        }
+      });
+      for (const paint of paints) {
+        expect(seen.has(paint)).toBe(false);
+        seen.add(paint);
+      }
+      const plain = sky.drawing.takePlainPaint()!;
+      const released = vi.spyOn(plain, 'dispose');
+      expect(sky.drawing.takePlainPaint()).toBeNull();
+      expect(paints.delete(plain)).toBe(true);
+      expect(paints.size).toBeGreaterThan(0);
+      const levels = [...paints].map((m) => m.color.r);
+      sky.update(1, 0, progress(1, true), true);
+      expect([...paints].map((m) => m.color.r)).not.toEqual(levels);
+      expect(plain.color.toArray()).toEqual([1, 1, 1]);
+      const disposals = [...paints, ...geometries].map((resource) => vi.spyOn(resource, 'dispose'));
+      sky.dispose();
+      for (const dispose of disposals) expect(dispose).toHaveBeenCalledTimes(1);
+      expect(released).not.toHaveBeenCalled();
+      plain.dispose();
+    }
+  });
+
+  it('keeps ownership of the plain material when the backdrop stands alone', () => {
+    const sky = new CitySkylineBackdrop(PLAYABLE_CARTRIDGES.world_8);
+    const base = sky.group.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    const release = vi.spyOn(base.material, 'dispose');
+    sky.dispose();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('draws at once, and the models take the place of the drawn pieces when they are ready', async () => {
     const { hands, log, finishLoads } = slowHands();
     const sky = new CityStageSkyline(TORONTO, 'ultra', hands);

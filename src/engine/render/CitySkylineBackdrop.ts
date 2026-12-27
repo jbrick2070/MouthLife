@@ -159,6 +159,17 @@ export interface Leaving {
 export const leavingPaint = (blend: THREE.MeshBasicMaterialParameters = {}): THREE.MeshBasicMaterial =>
   new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: false, toneMapped: false, depthWrite: false, ...blend });
 
+/** Only the unlit shapes keep the same white tint across cities. Windows and sky bands have their own dials. */
+function skylinePaint(level: number): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    color: new THREE.Color(level, level, level),
+    side: THREE.DoubleSide,
+    fog: false,
+    toneMapped: false,
+  });
+}
+
 export class CitySkylineBackdrop {
   readonly group = new THREE.Group();
   private readonly dials: LightDial[] = [];
@@ -175,6 +186,8 @@ export class CitySkylineBackdrop {
   /** The corners that come down to the painted water, until they have. */
   private readonly lowered: Array<{ bucket: Bucket; down: number; from: number; to: number }> = [];
   private loweredIn: Array<{ mesh: THREE.Mesh; down: number; from: number; to: number }> = [];
+
+  private plainPaint: THREE.MeshBasicMaterial | null = null;
 
   constructor(cartridge: WorldCartridge, private readonly room: SkylineRoom | null = null) {
     this.group.name = 'CitySkyline';
@@ -243,7 +256,7 @@ export class CitySkylineBackdrop {
     markCorners('withProps');
     for (const add of replaced) add();
 
-    const plain = this.makeMaterial(1);
+    const plain = (this.plainPaint = skylinePaint(1));
     this.addMesh(base, plain, this.group);
     districts.forEach((_d, district) => {
       const dial = this.makeDial(district, -1);
@@ -281,13 +294,7 @@ export class CitySkylineBackdrop {
   }
 
   private makeMaterial(level: number): THREE.MeshBasicMaterial {
-    const material = new THREE.MeshBasicMaterial({
-      vertexColors: true,
-      color: new THREE.Color(level, level, level),
-      side: THREE.DoubleSide,
-      fog: false,
-      toneMapped: false,
-    });
+    const material = skylinePaint(level);
     this.disposables.push(material);
     return material;
   }
@@ -443,7 +450,16 @@ export class CitySkylineBackdrop {
     }
   }
 
+  /** Transfer just the untextured base material to the renderer before disposing this drawing. */
+  takePlainPaint(): THREE.MeshBasicMaterial | null {
+    const paint = this.plainPaint;
+    this.plainPaint = null;
+    return paint;
+  }
+
   dispose(): void {
+    this.plainPaint?.dispose();
+    this.plainPaint = null;
     for (const d of this.disposables) d.dispose();
     this.group.clear();
   }

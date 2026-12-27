@@ -221,6 +221,7 @@ export class SceneManager {
   private homeHat = false;
   /** The stage's city skyline, drawn or in 3D, and its street props; rebuilt with each cartridge. */
   private citySkyline: CityStageSkyline | null = null;
+  private previousSkylinePaint: THREE.MeshBasicMaterial | null = null;
   readonly entityBatch = new EntityBatchRenderer('packed');
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
@@ -759,8 +760,10 @@ export class SceneManager {
       this.renderer.compile(this.scene, this.camera);
       // GlowPass draws the scene and its own passes into its off-screen targets.
       this.glow.strength = Math.max(prevStrength, 0.42);
-      // The shadow map draws every solid object with its own depth-only shader: check that too.
-      this.sunShadow.render(this.renderer, this.scene, this.currentLookAt, SUN_SHADOW_HALF_EXTENT, SUN_SHADOW_MAP_SIZE.medium, 1, 1.25);
+      // Draw every depth shader too. At startup and on Low we only need one texel to check the
+      // programs. On a shadowed stage use the actual map so the first frame can reuse its allocation.
+      const size = this.cartridgeStage && this.activeTier !== 'low' ? SUN_SHADOW_MAP_SIZE[this.activeTier] : 1;
+      this.sunShadow.render(this.renderer, this.scene, this.currentLookAt, SUN_SHADOW_HALF_EXTENT, size, 1, 1.25);
       this.applySunUniforms(true);
       this.glow.prepare(this.renderer, this.scene, this.camera);
       this.glow.discardPrepared(this.renderer);
@@ -873,14 +876,33 @@ export class SceneManager {
     }
   }
 
+  private removeCitySkyline(): void {
+    if (!this.citySkyline) return;
+    // Keep one reference to the screen and glow programs until the next drawing has both. Each city
+    // still needs its own material ID because Three uses it to sort opaque meshes.
+    this.previousSkylinePaint = this.citySkyline.drawing.takePlainPaint();
+    this.citySkyline.dispose();
+    this.citySkyline.group.removeFromParent();
+    this.citySkyline = null;
+  }
+
   mountCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
     if (this.cartridgeStage) {
       this.scene.remove(this.cartridgeStage.group);
       this.cartridgeStage.dispose();
       this.cartridgeStage = null;
     }
-    this.citySkyline?.dispose();
-    this.citySkyline = null;
+    this.removeCitySkyline();
+    try {
+      this.buildCartridgeMesh(cartridge, session);
+      this.prewarmShaders();
+    } finally {
+      this.previousSkylinePaint?.dispose();
+      this.previousSkylinePaint = null;
+    }
+  }
+
+  private buildCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
     this.reefSpray?.dispose();
     this.reefSpray = null;
     this.slimeDomes?.geometry.dispose();
@@ -935,7 +957,6 @@ export class SceneManager {
     this.scene.add(this.cartridgeStage.group);
     this.canvas.style.setProperty('--oral-sky', new THREE.Color(cartridge.palette.skyTopHex).getStyle());
     this.canvas.style.setProperty('--oral-horizon', new THREE.Color(cartridge.palette.skyHorizonHex).getStyle());
-    this.prewarmShaders();
   }
 
   /**
@@ -974,9 +995,7 @@ export class SceneManager {
       this.releaseCompactSprites();
     }
     if (!SceneManager.showsStage(mode) && this.citySkyline) {
-      this.citySkyline.dispose();
-      this.citySkyline.group.removeFromParent();
-      this.citySkyline = null;
+      this.removeCitySkyline();
       releaseCityKit();
     }
     if (this.diveActive && !SceneManager.showsStage(mode)) {
