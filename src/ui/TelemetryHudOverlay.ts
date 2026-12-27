@@ -16,7 +16,7 @@ import {
 import { uiTranslator } from '../i18n/uiTranslator';
 import { controlActionName } from './controlsScreen';
 import { DISTRICT_SEAL_CLEAN_RATIO, GUM_TENDER_THRESHOLD, PULP_RESCUE_WIN_CLEAN_RATIO, SURGE_MAX } from '../config/gameConfig';
-import { findNearestZipMouth, sampleTerrainHeight, zipHeading } from '../engine/physics/CollisionSystem';
+import { findNearestZipMouth, groundUnder, sampleTerrainHeight, zipHeading } from '../engine/physics/CollisionSystem';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { InputManager } from '../engine/InputManager';
@@ -2237,6 +2237,31 @@ export class TelemetryHudOverlay implements OverlayView {
     if (open) warn.querySelector<HTMLElement>('#btn-pause-shift-confirm')?.focus();
   }
 
+  /** Give the nearest visible restored helper room, so a distant Colony arrow doesn't mark it as a target. */
+  private nearbyFlowerBox(): ScreenBox | null {
+    const { probePos, sites, cartridge } = this.session;
+    const { w, h } = this.frameBounds;
+    let closest: ScreenBox | null = null;
+    let best = 4 * 4;
+    for (const { pos: { x, z }, restored } of sites) {
+      if (!restored) continue;
+      const d2 = (x - probePos.x) ** 2 + (z - probePos.z) ** 2;
+      if (d2 >= best) continue;
+      // The fixed camera looks along -Z. Project the far petals and the near rim at the current zoom.
+      const r = 1.05;
+      const y = groundUnder(cartridge, x, z, r);
+      const far = this.sceneMgr.worldToScreen(x - r, y + 0.62, z - r);
+      const near = this.sceneMgr.worldToScreen(x + r, y, z + r);
+      if (!far.visible || !near.visible || far.x >= w || near.x <= 0 || far.y >= h || near.y <= 0) continue;
+      best = d2;
+      closest = {
+        cx: (far.x + near.x) / 2, cy: (far.y + near.y) / 2,
+        halfW: (near.x - far.x) / 2, halfH: (near.y - far.y) / 2,
+      };
+    }
+    return closest;
+  }
+
   /** Pooled DOM wayfinders (zero draw calls): edge-clamped pills toward remaining objectives. */
   private tickWayfinders(): void {
     const cart = this.session.cartridge;
@@ -2255,6 +2280,7 @@ export class TelemetryHudOverlay implements OverlayView {
       },
       maxSlots
     );
+    const flower = this.session.hydraII && !this.paused && targets.length ? this.nearbyFlowerBox() : null;
     const occupied: ScreenBox[] = [];
     if (this.zipScreenBox.active) {
       occupied.push(this.zipScreenBox);
@@ -2288,12 +2314,14 @@ export class TelemetryHudOverlay implements OverlayView {
       const halfW = Math.min(w * 0.45, pillW * 0.5);
       const halfH = pillH * 0.5;
       const clampedX = Math.max(halfW + 6, Math.min(w - halfW - 6, c.x));
-      const labelY = findWayfinderLabelY(
-        { cx: clampedX, cy: c.onScreen ? c.y - 18 : c.y, halfW, halfH },
-        hudBottom,
-        deckTop,
-        occupied
-      );
+      const anchor = { cx: clampedX, cy: c.onScreen ? c.y - 18 : c.y, halfW, halfH };
+      let labelY = findWayfinderLabelY(anchor, hudBottom, deckTop, occupied);
+      // Prefer the side the arrow points toward. If space is tight, keep the original direction visible.
+      if (flower && !c.onScreen && labelY !== null &&
+          Math.abs(clampedX - flower.cx) < halfW + flower.halfW && Math.abs(labelY - flower.cy) < halfH + flower.halfH) {
+        anchor.cy = flower.cy + (c.y < h / 2 ? -flower.halfH : flower.halfH);
+        labelY = findWayfinderLabelY(anchor, hudBottom, deckTop, [...occupied, flower]) ?? labelY;
+      }
       if (labelY === null) {
         slot.el.style.opacity = '0';
         continue;
