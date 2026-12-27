@@ -100,7 +100,8 @@ enum StreetPropModels {
 
     // MARK: - Geometry and looks
 
-    private static func geometry(_ mesh: ModelMesh) -> SCNGeometry {
+    /// Shared with the compact sugar model, which has the same MLP vertex layout.
+    static func geometry(_ mesh: ModelMesh) -> SCNGeometry {
         let n = mesh.vertexCount
         var sources = [
             SCNGeometrySource(

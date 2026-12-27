@@ -11,6 +11,9 @@ import hydraDetailUrl from '../../../assets/models/hydra1_normal.webp?url&no-inl
 import sugarMeshUrl from '../../../assets/models/sugar.mlp?url&no-inline';
 import sugarPictureUrl from '../../../assets/models/sugar.webp?url&no-inline';
 import sugarDetailUrl from '../../../assets/models/sugar_normal.webp?url&no-inline';
+import lightSugarMeshUrl from '../../../assets/models/sugar_light.mlp?url&no-inline';
+import lightSugarPictureUrl from '../../../assets/models/sugar_light.webp?url&no-inline';
+import lightSugarDetailUrl from '../../../assets/models/sugar_light_normal.webp?url&no-inline';
 import { buildOrbitRing, orbitMaterial } from './stageGems';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
 import { decodeMesh } from './modelFile';
@@ -20,7 +23,7 @@ import { COOL_RIM, createSpriteMaterial, WARM_RIM, type SpriteLook } from './spr
 /**
  * HYDRA-1, the rolling germ, the sugar crystal and the colony flower as 3D models, the Apple app's own meshes
  * (scripts/web-models/exportSprites.py). `EntityBatchRenderer` draws them in place of its built-up shapes once
- * they are here; the low quality level, and a device where a file fails, keep the shapes.
+ * they are here. On Low, only HYDRA-II's compact sugar loads. The built-up shapes stay if a file fails.
  */
 
 type Finish = Omit<SpriteLook, 'colour' | 'normal'>;
@@ -93,26 +96,46 @@ export class SpriteModels {
       new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false })
     );
     this.core.position.set(0.24, 0.28, 0);
-    this.germs = this.batch(parts.germ.geometry, parts.germ.material, MAX_GERMS);
-    this.sugars = this.batch(parts.sugar.geometry, parts.sugar.material, MAX_SUGARS);
-    this.sugarRings = this.batch(
+    this.germs = SpriteModels.batch(parts.germ.geometry, parts.germ.material, MAX_GERMS);
+    this.sugars = SpriteModels.batch(parts.sugar.geometry, parts.sugar.material, MAX_SUGARS);
+    this.sugarRings = SpriteModels.batch(
       buildOrbitRing(),
       orbitMaterial(),
       MAX_SUGARS
     );
-    this.colonies = this.batch(parts.colony.geometry, parts.colony.material, MAX_COLONIES);
-    this.group.add(this.ship, this.core);
+    this.colonies = SpriteModels.batch(parts.colony.geometry, parts.colony.material, MAX_COLONIES);
+    this.group.add(this.germs, this.sugars, this.sugarRings, this.colonies, this.ship, this.core);
   }
 
-  private batch(geometry: THREE.BufferGeometry, material: THREE.Material, count: number): THREE.InstancedMesh {
+  private static batch(geometry: THREE.BufferGeometry, material: THREE.Material, count: number): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(geometry, material, count);
     const white = new THREE.Color(1, 1, 1);
     for (let i = 0; i < count; i++) mesh.setColorAt(i, white);
     mesh.count = 0;
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.group.add(mesh);
     return mesh;
+  }
+
+  /** Just the 600-triangle cut and its two 512px maps. The Low stage already has its own orbit. */
+  static async loadLightSugar(): Promise<THREE.InstancedMesh | null> {
+    try {
+      const { geometry, material } = await loadOne(lightSugarMeshUrl, lightSugarPictureUrl, lightSugarDetailUrl, TOY);
+      const batch = SpriteModels.batch(geometry, material, MAX_SUGARS);
+      const colour: THREE.Texture = material.uniforms.uColour.value;
+      const detail: THREE.Texture = material.uniforms.uDetail.value;
+      colour.anisotropy = detail.anisotropy = 1;
+      batch.addEventListener('dispose', () => {
+        geometry.dispose();
+        colour.dispose();
+        detail.dispose();
+        material.dispose();
+      });
+      return batch;
+    } catch (error) {
+      console.warn('models: compact sugar unavailable, keeping the built-up crystals', error);
+      return null;
+    }
   }
 
   /** The four models, or null when a file is missing or unreadable (the built-up shapes stay). */

@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SceneManager } from '../src/engine/render/SceneManager';
+import { SpriteModels } from '../src/engine/render/models/spriteModels';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
 import { groundUnder, sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
@@ -85,5 +87,89 @@ describe('the 3D ship, germ, sugar crystal and colony', () => {
       );
     const real = named('src').filter((f) => !/import type \{ SpriteModels \}/.test(readFileSync(f, 'utf8')));
     expect(real).toEqual([join('src', 'engine', 'render', 'SceneManager.ts')]);
+  });
+});
+
+describe('compact sugar on Low', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('ships independent copies of the same art as Quest and Apple', () => {
+    for (const file of ['sugar_light.mlp', 'sugar_light.webp', 'sugar_light_normal.webp']) {
+      const flat = readFileSync(MODELS + '/' + file);
+      expect(flat.equals(readFileSync('src/quest/assets/vr/vr_' + file)), file).toBe(true);
+    }
+  });
+
+  it('loads only the compact cluster, shares its maps across all intact crystals and releases both pictures', async () => {
+    const requests: string[] = [];
+    vi.stubGlobal('fetch', async (path: string) => {
+      requests.push(path);
+      return { ok: true, arrayBuffer: async () => readFileSync(MODELS + '/sugar_light.mlp') };
+    });
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512, close }));
+    const batch = (await SpriteModels.loadLightSugar())!;
+    expect(requests).toHaveLength(3);
+    expect(requests.every(path => path.includes('sugar_light'))).toBe(true);
+    expect(batch.geometry.index!.count / 3).toBe(600);
+    expect(batch.geometry.getAttribute('uv').count).toBe(batch.geometry.getAttribute('position').count);
+    expect(batch.count).toBe(0);
+    expect(batch.instanceColor).toBeTruthy();
+    const freeGeometry = vi.spyOn(batch.geometry, 'dispose');
+    const freeMaterial = vi.spyOn(batch.material as THREE.Material, 'dispose');
+    batch.dispose();
+    expect(freeGeometry).toHaveBeenCalledOnce();
+    expect(freeMaterial).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the fallback and closes the surviving map if the second picture fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('fetch', async (path: string) => ({
+      ok: !path.includes('_normal'), status: 404, arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => ({ close }));
+    expect(await SpriteModels.loadLightSugar()).toBeNull();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('ignores late arrivals after leaving, tries failed files again, and never draws a failed shader', async () => {
+    const make = () => new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 8);
+    const late = make(), bad = make(), fresh = make();
+    const lateFree = vi.spyOn(late, 'dispose'), badFree = vi.spyOn(bad, 'dispose');
+    const request = vi.spyOn(SpriteModels, 'loadLightSugar').mockResolvedValueOnce(late)
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(bad).mockResolvedValueOnce(fresh);
+    const full = vi.spyOn(SpriteModels, 'load').mockResolvedValue(null);
+    const set = vi.fn(), warmed = vi.fn(async (mesh: THREE.InstancedMesh) => mesh !== bad);
+    const scene = Object.assign(Object.create(SceneManager.prototype), {
+      spriteModels: null, webglAvailable: true, graphicsState: 'ready', activeTier: 'low',
+      journeyStage: false, lightSugarLoad: null, entityBatch: { setLightSugar: set }, warmed,
+    }) as { journeyStage: boolean; lightSugarLoad: Promise<void> | null; loadSpriteModels(): void; releaseLightSugar(): void };
+    scene.loadSpriteModels();
+    expect(request).not.toHaveBeenCalled();
+    scene.journeyStage = true;
+    scene.loadSpriteModels();
+    scene.loadSpriteModels();
+    expect(request).toHaveBeenCalledOnce();
+    const first = scene.lightSugarLoad;
+    scene.releaseLightSugar();
+    scene.loadSpriteModels();
+    await Promise.all([first, scene.lightSugarLoad]);
+    expect(lateFree).toHaveBeenCalledOnce();
+    expect(warmed).not.toHaveBeenCalled();
+    expect(scene.lightSugarLoad).toBeNull();
+    scene.loadSpriteModels();
+    await scene.lightSugarLoad;
+    expect(badFree).toHaveBeenCalledOnce();
+    expect(set).not.toHaveBeenCalledWith(bad);
+    expect(scene.lightSugarLoad).toBeNull();
+    scene.loadSpriteModels();
+    await scene.lightSugarLoad;
+    expect(set).toHaveBeenLastCalledWith(fresh);
+    expect(full).not.toHaveBeenCalled();
   });
 });

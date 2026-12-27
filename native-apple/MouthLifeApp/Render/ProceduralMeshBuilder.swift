@@ -2635,7 +2635,8 @@ public enum ProceduralMeshBuilder {
         // 5. Commensal Colony Ring Beacons (S. sanguinis)
         // The cut stone is just 48 triangles. Keep it for HYDRA-II even when the
         // larger sprite pack and the high-detail bridge strands are off.
-        let gems = !SpriteModels.testUseOld && (SpriteModels.useModels || WorldRegistry.bonusWorldIds.contains(cartridge.id))
+        let journey = WorldRegistry.bonusWorldIds.contains(cartridge.id)
+        let gems = !SpriteModels.testUseOld && (SpriteModels.useModels || journey)
         var commensalSiteNodes: [String: SCNNode] = [:]
         for spawn in cartridge.commensalSiteSpawns {
             let y = Float(groundUnder(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z, radius: 1.05))
@@ -2687,7 +2688,7 @@ public enum ProceduralMeshBuilder {
         var sucroseCrystalNodes: [String: SCNNode] = [:]
         for spawn in cartridge.sucroseSpawns {
             let y = Float(groundUnder(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z, radius: 0.88))
-            let crystalNode = buildSucroseCrystalNode(tintHex: colors.sucroseHex)
+            let crystalNode = buildSucroseCrystalNode(tintHex: colors.sucroseHex, journey: journey)
             crystalNode.name = "sucrose_\(spawn.id)"
             crystalNode.simdPosition = SIMD3<Float>(Float(spawn.pos.x), y + 0.58, Float(spawn.pos.z))
             rootNode.addChildNode(crystalNode)
@@ -3074,7 +3075,7 @@ public enum ProceduralMeshBuilder {
     }
 
     /// Faceted purple/magenta Sucrose Crystal cluster with inner glow core + tilted spiked orbital ring!
-    public static func buildSucroseCrystalNode(tintHex: UInt32 = 0x9333EA) -> SCNNode {
+    public static func buildSucroseCrystalNode(tintHex: UInt32 = 0x9333EA, journey: Bool = false) -> SCNNode {
         let root = SCNNode()
 
         // Rich purple-violet refractive crystal material matching polish captures
@@ -3145,7 +3146,7 @@ public enum ProceduralMeshBuilder {
         }
         root.addChildNode(ringPivot)
 
-        SpriteModels.dressSugar(root, rootLift: 0.58, tintHex: gemHex)
+        SpriteModels.dressSugar(root, rootLift: 0.58, tintHex: gemHex, journey: journey)
         return root
     }
 

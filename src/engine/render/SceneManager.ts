@@ -222,6 +222,8 @@ export class SceneManager {
   readonly entityBatch = new EntityBatchRenderer();
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
+  private journeyStage = false;
+  private lightSugarLoad: Promise<void> | null = null;
 
   private companionArch!: CompanionArchBuild;
   /** The stage's light copies of the teeth; null until they are here. */
@@ -621,9 +623,10 @@ export class SceneManager {
   }
 
   /** `warmObject` for something the game can do without: false too when it goes wrong. */
-  private async warmed(object: THREE.Object3D): Promise<boolean> {
+  private async warmed(object: THREE.Object3D, wanted?: () => boolean): Promise<boolean> {
     try {
-      return await warmObject(this.renderer, this.scene, this.camera, object, () => this.graphicsState === 'ready');
+      return await warmObject(this.renderer, this.scene, this.camera, object,
+        () => this.graphicsState === 'ready' && (wanted?.() ?? true));
     } catch (error) {
       console.warn('models: could not be made ready; the usual shapes are used', error);
       return false;
@@ -674,11 +677,16 @@ export class SceneManager {
   /**
    * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
    * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
-   * Not on the low quality level, which never draws them; asked again at each stage, in case the level went up or a
-   * file that failed comes through this time. A device that cannot run their shaders is not asked again.
+   * On Low, HYDRA-II gets just the small crystal. No ship, germ or colony files are needed for it.
    */
   private loadSpriteModels(): void {
-    if (this.spriteModels || !this.webglAvailable || this.graphicsState !== 'ready' || this.activeTier === 'low') return;
+    if (!this.webglAvailable || this.graphicsState !== 'ready') return;
+    if (this.activeTier === 'low') {
+      if (this.journeyStage && !this.lightSugarLoad) this.loadLightSugar();
+      return;
+    }
+    this.releaseLightSugar();
+    if (this.spriteModels) return;
     this.spriteModels = SpriteModels.load().then(async (models) => {
       if (!models) {
         this.spriteModels = null;
@@ -687,6 +695,27 @@ export class SceneManager {
       if ((await this.warmed(models.group)) && this.graphicsState === 'ready') this.entityBatch.setSpriteModels(models);
       else models.dispose();
     });
+  }
+
+  private loadLightSugar(): void {
+    const pending = SpriteModels.loadLightSugar().then(async (mesh) => {
+      // A tier change or return to Home can interrupt the fetch or any band of the GPU upload.
+      const current = (): boolean => this.lightSugarLoad === pending;
+      const ready = mesh && current() && await this.warmed(mesh, current);
+      if (mesh && ready && current() && this.graphicsState === 'ready') {
+        this.entityBatch.setLightSugar(mesh);
+      } else {
+        mesh?.dispose();
+        if (current()) this.lightSugarLoad = null;
+      }
+    });
+    this.lightSugarLoad = pending;
+  }
+
+  private releaseLightSugar(): void {
+    if (!this.lightSugarLoad) return;
+    this.lightSugarLoad = null;
+    this.entityBatch.setLightSugar(null);
   }
 
   /**
@@ -810,6 +839,7 @@ export class SceneManager {
   private applyQualityTier(tier: QualityTier, fps = 60): void {
     this.activeTier = tier;
     this.entityBatch.setQualityTier(tier);
+    if (this.journeyStage) this.loadSpriteModels();
     this.pacerRig.setHighDetail(tier !== 'low');
     this.earthBackdrop.setLowQuality(tier === 'low');
     this.citySkyline?.setTier(tier);
@@ -831,6 +861,8 @@ export class SceneManager {
     this.slimeDomes?.material.dispose();
     this.slimeDomes = null;
     this.domeCity = cartridge;
+    this.journeyStage = session.hydraII;
+    if (!this.journeyStage) this.releaseLightSugar();
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     // The app's stage colours: the palette as written (the VR edition keeps its own look).
@@ -905,6 +937,10 @@ export class SceneManager {
     this.currentMode = mode;
     // Off the stage screens the city and its picture (about 22 MB of graphics memory) go, as on Apple:
     // every stage mounts afresh.
+    if (!SceneManager.showsStage(mode) && this.journeyStage) {
+      this.journeyStage = false;
+      this.releaseLightSugar();
+    }
     if (!SceneManager.showsStage(mode) && this.citySkyline) {
       this.citySkyline.dispose();
       this.citySkyline.group.removeFromParent();

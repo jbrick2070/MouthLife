@@ -98,6 +98,57 @@ describe("the flat stage's gems", () => {
     fx.dispose();
   });
 
+  it('draws each light crystal once, with the full cluster’s footing and damage, and retires its orbit on shatter', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    const full = models();
+    fx.setSpriteModels(full);
+    const light = batch();
+    const inner = fx as unknown as { sucroseInst: THREE.InstancedMesh; sugarOrbits: THREE.InstancedMesh };
+    let freed = 0;
+    light.addEventListener('dispose', () => freed++);
+    const frame = (time: number, mode: 'ARCADE' | 'REPORT' = 'ARCADE') =>
+      fx.update({ dt: 1 / 60, nowSec: time, mode, session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+    fx.setLightSugar(light);
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave());
+      const n = session.sucroseCrystals.length;
+      fx.setQualityTier('low');
+      frame(1);
+      expect([inner.sucroseInst.count, light.count, inner.sugarOrbits.count]).toEqual([0, n, n]);
+      expect(light.userData[NO_SUN_SHADOW]).toBe(true);
+      const still = light.instanceMatrix.array.slice();
+      frame(3);
+      expect(light.instanceMatrix.array).toEqual(still);
+      session.sucroseCrystals[0].hp = 1;
+      frame(4);
+      const damaged = light.instanceMatrix.array.slice(0, 16);
+      expect(damaged[0]).toBeLessThan(still[0]);
+      expect(inner.sugarOrbits.instanceMatrix.array[13]).toBeCloseTo(damaged[13] + 0.58);
+      fx.setQualityTier('medium');
+      frame(5);
+      expect(light.count).toBe(0);
+      expect(full.sugars.instanceMatrix.array.slice(0, 16)).toEqual(damaged);
+      expect(full.sugars.instanceColor!.array.slice(0, 3)).toEqual(light.instanceColor!.array.slice(0, 3));
+      fx.setQualityTier('low');
+      session.sucroseCrystals[0].intact = false;
+      frame(6);
+      expect([inner.sucroseInst.count, light.count, inner.sugarOrbits.count]).toEqual([0, n - 1, n - 1]);
+      frame(7, 'REPORT');
+      expect([inner.sucroseInst.count, light.count, inner.sugarOrbits.count]).toEqual([0, 0, 0]);
+    }
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    frame(8);
+    expect(light.count).toBe(0);
+    expect(inner.sucroseInst.count).toBe(session.sucroseCrystals.length);
+    fx.setLightSugar(null);
+    expect(light.parent).toBeNull();
+    fx.dispose();
+    expect(freed).toBe(1);
+  });
+
   it('leave no gem over a helper that is back, and take no shadow from its flower', () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(Object.values(PLAYABLE_CARTRIDGES)[0], createDefaultSave(), 'ARCADE');

@@ -97,7 +97,7 @@ describe('Whole-repo agy flat-web & shared fixes', () => {
   });
   it('#17/#18: SceneManager guards warmObject, disposes stand geometry, and cancels dive on setMode', () => {
     const sm = read('src/engine/render/SceneManager.ts');
-    expect(sm).toContain("warmObject(this.renderer, this.scene, this.camera, object, () => this.graphicsState === 'ready')");
+    expect(sm).toMatch(/warmObject\(this\.renderer, this\.scene, this\.camera, object,\s*\(\) => this\.graphicsState === 'ready' && \(wanted\?\.\(\) \?\? true\)\)/);
     expect(sm).toContain('stand.geometry.dispose();');
     expect(sm).toContain('if (this.diveActive && !SceneManager.showsStage(mode))');
   });

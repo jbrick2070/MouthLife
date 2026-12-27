@@ -622,6 +622,7 @@ export class EntityBatchRenderer {
   private springLightInst: THREE.InstancedMesh | null = null;
   private siteHaloMat: THREE.ShaderMaterial;
   private sucroseInst: THREE.InstancedMesh;
+  private lightSugar: THREE.InstancedMesh | null = null;
   private sugarOrbits?: THREE.InstancedMesh;
   private sucroseMat: THREE.ShaderMaterial;
   private shardInst: THREE.InstancedMesh;
@@ -1065,6 +1066,18 @@ export class EntityBatchRenderer {
     // A helper on a slope would drag a long ragged shadow down the hill; its soft patch stays.
     models.colonies.userData[NO_SUN_SHADOW] = true;
     if (this.trackedCartridge) models.setStage(this.trackedCartridge.hostId);
+  }
+
+  /** This warm batch owns its two textures. Never enable the full sprite pack for it. */
+  setLightSugar(mesh: THREE.InstancedMesh | null): void {
+    if (mesh === this.lightSugar) return;
+    this.lightSugar?.removeFromParent();
+    this.lightSugar?.dispose();
+    this.lightSugar = mesh;
+    if (mesh) {
+      mesh.userData[NO_SUN_SHADOW] = true;
+      this.arcadeEntitiesGroup.add(mesh);
+    }
   }
 
   /** The ground under something that stands still, worked out once a stage. */
@@ -1573,22 +1586,26 @@ export class EntityBatchRenderer {
       this.sugarOrbits = this.makeInst(buildOrbitRing(true), orbitMaterial(), 8);
       this.sugarOrbits.userData[NO_SUN_SHADOW] = true;
     }
+    const cluster = models?.sugars ?? (lightSugar && this.qualityTier === 'low' ? this.lightSugar : null);
+    const orbit = models?.sugarRings ?? this.sugarOrbits;
     let cCount = 0;
     for (const c of report ? NONE : session.sucroseCrystals) {
       if (!c.intact || cCount >= 8) continue;
-      const y = this.sprites ? this.standOn(c.id, cart, c.pos.x, c.pos.z, 0.88) : sampleTerrainHeight(cart, c.pos.x, c.pos.z);
+      const y = this.sprites || lightSugar
+        ? this.standOn(c.id, cart, c.pos.x, c.pos.z, 0.88)
+        : sampleTerrainHeight(cart, c.pos.x, c.pos.z);
       const damage = 1 - Math.max(0, Math.min(1, c.hp / 4));
       const jitter = damage > 0.05 ? Math.sin(motionTime * 60 + cCount) * 0.04 * damage : 0;
-      if (models) {
+      if (cluster && orbit) {
         this.dummy.position.set(c.pos.x + jitter, y, c.pos.z);
         this.dummy.rotation.set(0, motionTime * 0.9 + cCount, 0);
         this.dummy.scale.setScalar(1 - damage * 0.22);
         this.dummy.updateMatrix();
-        models.sugars.setMatrixAt(cCount, this.dummy.matrix);
-        models.sugars.setColorAt(cCount, tintOver(this.tmpColor, sucroseHex, SUGAR_TINT));
+        cluster.setMatrixAt(cCount, this.dummy.matrix);
+        cluster.setColorAt(cCount, tintOver(this.tmpColor, sucroseHex, SUGAR_TINT));
         this.dummy.position.y = y + 0.58;
         this.dummy.updateMatrix();
-        models.sugarRings.setMatrixAt(cCount, this.dummy.matrix);
+        orbit.setMatrixAt(cCount, this.dummy.matrix);
         pushShadow(c.pos.x, y, c.pos.z, 1.7);
         cCount++;
         continue;
@@ -1612,7 +1629,8 @@ export class EntityBatchRenderer {
       pushShadow(c.pos.x, y, c.pos.z, 1.5);
       cCount++;
     }
-    this.commit(this.sucroseInst, models ? 0 : cCount);
+    this.commit(this.sucroseInst, cluster ? 0 : cCount);
+    if (this.lightSugar) this.commit(this.lightSugar, cluster === this.lightSugar ? cCount : 0);
     if (this.sugarOrbits) this.commit(this.sugarOrbits, lightSugar ? cCount : 0);
     if (models) {
       this.commit(models.sugars, cCount);
@@ -1856,6 +1874,7 @@ export class EntityBatchRenderer {
 
   dispose(): void {
     this.releaseFoils();
+    this.setLightSugar(null);
     this.probeHullShadowMat.dispose();
     this.shadowTex.dispose();
   }

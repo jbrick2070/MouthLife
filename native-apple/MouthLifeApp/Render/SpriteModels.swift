@@ -1,4 +1,6 @@
 import Foundation
+import ImageIO
+import MouthLifeCore
 import SceneKit
 import simd
 
@@ -12,8 +14,7 @@ enum SpriteModels {
     /// Test builds only (`--colonies=restored`): every colony shows as restored, to look at the model.
     static let testShowRestored = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--colonies=restored")
 
-    /// Set when a stage mounts: false on the low quality tier, which keeps the light built-up shapes
-    /// (as the skyline keeps its drawing there).
+    /// The full models are off on Low. HYDRA-II can still use the compact crystal.
     nonisolated(unsafe) static var useModels = true
 
     /// Reads the germ's file now, while the stage mounts, so the first germ of a dive does not load it
@@ -120,10 +121,42 @@ enum SpriteModels {
         return true
     }
 
+    /// The same 600-triangle cluster as on Quest, already sized and grounded for the flat stage.
+    /// Load once at stage mount. A missing file leaves the built-up shards in place.
+    private static let lightSugar: SCNGeometry? = {
+        func picture(_ name: String) -> CGImage? {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "webp"),
+                  let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }
+        let name = "vr_sugar_light"
+        guard let url = Bundle.main.url(forResource: name, withExtension: "mlp"),
+              let mesh = try? ModelFile.decodeMesh(Data(contentsOf: url, options: .mappedIfSafe)), mesh.uvs != nil,
+              let colour = picture(name), let normal = picture(name + "_normal") else { return nil }
+        let geometry = StreetPropModels.geometry(mesh)
+        let material = SCNMaterial()
+        material.diffuse.contents = colour
+        material.diffuse.mipFilter = .linear
+        material.normal.contents = normal
+        material.normal.mipFilter = .linear
+        gloss(material)
+        geometry.materials = [material]
+        return geometry
+    }()
+
     /// A sugar crystal: the model in place of the built-up shards and core; the orbit ring stays.
     /// `root` sits `rootLift` above the ground.
-    static func dressSugar(_ root: SCNNode, rootLift: Float, tintHex: UInt32) {
-        guard useModels, !testUseOld, let model = sugar?.clone() else { return }
+    static func dressSugar(_ root: SCNNode, rootLift: Float, tintHex: UInt32, journey: Bool) {
+        guard !testUseOld else { return }
+        let model: SCNNode
+        if useModels {
+            guard let full = sugar?.clone() else { return }
+            model = full
+        } else {
+            guard journey, let geometry = lightSugar?.copy() as? SCNGeometry else { return }
+            model = SCNNode(geometry: geometry)
+            model.name = "sugar_light"
+        }
         for child in root.childNodes where child.name != "sucrose_orbit_ring" { child.removeFromParentNode() }
         tint(model, hex: tintHex, amount: 0.35)
         model.simdPosition = SIMD3<Float>(0, -rootLift, 0)

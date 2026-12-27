@@ -48,6 +48,27 @@ final class ModelFileTests: XCTestCase {
         }
     }
 
+    func testLightSugarKeepsTheFullClustersFootprintAndFitsItsRing() throws {
+        let url = Self.assets.appendingPathComponent("vr/vr_sugar_light.mlp")
+        let mesh = try ModelFile.decodeMesh(Data(contentsOf: url))
+        check(mesh, url.lastPathComponent)
+        XCTAssertNotNil(mesh.uvs)
+        XCTAssertLessThanOrEqual(mesh.triangleCount, 600)
+        XCTAssertEqual(mesh.boundsMin.y, 0, accuracy: 0.005)
+        XCTAssertEqual(mesh.size.y, 1.75, accuracy: 0.005)
+        for axis in [0, 2] {
+            XCTAssertEqual((mesh.boundsMin[axis] + mesh.boundsMax[axis]) * 0.5, 0, accuracy: 0.005)
+            XCTAssertLessThan(mesh.size[axis], 2.1)
+        }
+        #if canImport(ImageIO)
+        for name in ["vr_sugar_light.webp", "vr_sugar_light_normal.webp"] {
+            let map = try ModelPictureFile.load(Self.assets.appendingPathComponent("vr/" + name))
+            XCTAssertEqual(map.width, 512)
+            XCTAssertEqual(map.height, 512)
+        }
+        #endif
+    }
+
     func testEveryCityKitDecodes() throws {
         let kits = try files("ride", "mlk")
         XCTAssertEqual(kits.map { $0.deletingPathExtension().lastPathComponent },
