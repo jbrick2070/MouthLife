@@ -1456,6 +1456,11 @@ public final class AppCoordinator {
         case let .flossSliced(_, _, _, _, zipped, _):
             if zipped { coachSaw(.zipped) }
 
+        case let .gapExplored(count, total):
+            if let originRun, originRun.runToken == diveRunTracker.activeRun?.runToken {
+                showArcadeToast(count == total ? "All gaps explored!" : "Gaps explored • \(count)/\(total)", seconds: 2)
+            }
+
         case .rinseSurged:
             usedSurgeThisStage = true
             coachSaw(.surgeFired)

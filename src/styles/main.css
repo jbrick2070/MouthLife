@@ -1645,6 +1645,17 @@ textarea:focus-visible {
   stroke-width: 3.4;
 }
 
+.zip-prompt.zip-crossed::after {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 7px;
+  margin-inline-start: 7px;
+  border-left: 3px solid #82ffd1;
+  border-bottom: 3px solid #82ffd1;
+  transform: translateY(-2px) rotate(-45deg);
+}
+
 .zip-prompt.ready {
   border-color: #fde047;
   color: #fef9c3;

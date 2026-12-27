@@ -154,6 +154,7 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var epsArmorRemainingRatio: Double
     public var activeEpsDomeMask: UInt64? = nil
     public var nearestZipMouth: ZipMouthHint?
+    public var nearestGapCrossed: Bool = false
     /// Film cells cleaned since the stage began (it only grows). The brush sound takes the
     /// difference between two snapshots, so it never depends on events arriving in order.
     public var cellsCleanedTotal: Int = 0
@@ -761,6 +762,7 @@ public final class WorldSession {
             elapsedSec: elapsedSec,
             parTimeSec: cartridge.parTimeSec
         )
+        let mouth = nearestZipMouthHint
         return SessionSnapshot(
             activeMode: activeMode,
             isRunning: isRunning,
@@ -807,7 +809,8 @@ public final class WorldSession {
             maxGumIrritation: chemistry.maxGumIrritation,
             epsArmorRemainingRatio: grid.epsArmorRemainingRatio,
             activeEpsDomeMask: grid.activeEpsDomeMask,
-            nearestZipMouth: nearestZipMouthHint,
+            nearestZipMouth: mouth,
+            nearestGapCrossed: mouth.map { crossedGaps.contains($0.alley.id) } ?? false,
             cellsCleanedTotal: cellsCleanedTotal
         )
     }
@@ -1031,6 +1034,7 @@ public final class WorldSession {
             lastHydraCharge = addSurge(6)
             hydraChargeAt = elapsedSec
             surgeDelta += lastHydraCharge
+            events.emit(.gapExplored(count: crossedGaps.count, total: cartridge.interdentalAlleys.count))
         }
 
         scoring.recordFlossSlice(targetsHit: targetsHit, cellsCleaned: gridRes.newlyCleanedCells)

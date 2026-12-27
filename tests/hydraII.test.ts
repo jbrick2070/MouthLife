@@ -64,11 +64,16 @@ describe('HYDRA-II', () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
     const attrs = new Map<string, string>();
+    const classes = new Set<string>();
     const prompt = {
+      ariaHidden: 'true',
       innerHTML: '',
       style: { setProperty: attrs.set.bind(attrs), removeProperty: attrs.delete.bind(attrs) },
       setAttribute: attrs.set.bind(attrs), removeAttribute: attrs.delete.bind(attrs),
-      classList: { toggle() {}, remove() {} },
+      classList: {
+        toggle(key: string, enabled: boolean) { if (enabled) classes.add(key); else classes.delete(key); },
+        remove(key: string) { classes.delete(key); },
+      },
     };
     const hud = Object.create(TelemetryHudOverlay.prototype);
     Object.assign(hud, {
@@ -89,13 +94,87 @@ describe('HYDRA-II', () => {
       hud.tickZipPrompt();
       expect(attrs.get('aria-description')).toBe(uiTranslator.t('Move up'));
       expect(parseFloat(attrs.get('--zip-turn')!)).toBeCloseTo(-Math.PI / 4);
+      expect(prompt.ariaHidden).toBe('false');
+      expect(classes.has('zip-crossed')).toBe(false);
+      // Leave and return facing the same way between HUD ticks.
+      const gap = session.cartridge.interdentalAlleys.findIndex(g => g.endpointA.z !== g.endpointB.z);
+      cross(session, gap);
+      for (let i = 0; i < 60; i++) session.step(1 / 60, idle);
+      session.probePos = { x: 38, z: 17.8 };
+      hud.tickZipPrompt();
+      expect(classes.has('zip-crossed')).toBe(true);
+      expect(attrs.get('aria-description')).toBe(uiTranslator.t('Move up') + ' • Ya lo cruzaste');
       hud.paused = true;
       hud.tickZipPrompt();
       expect(attrs.has('--zip-turn')).toBe(false);
       expect(attrs.has('aria-description')).toBe(false);
+      expect(classes.has('zip-crossed')).toBe(false);
+      expect(prompt.ariaHidden).toBe('true');
     } finally {
       await uiTranslator.setLanguage('en');
     }
+  });
+
+  it('tracks every gap in both directions even at full charge, then forgets it on a new dive', () => {
+    for (const id of BONUS_WORLD_IDS) {
+      const bus = new EventBus();
+      const s = new WorldSession(bus);
+      const counts: number[] = [];
+      bus.on('floss:sliced', ({ newGapCount }) => { if (newGapCount !== undefined) counts.push(newGapCount); });
+      const cart = getCartridgeById(id);
+      s.loadCartridge(cart, createDefaultSave());
+      cart.interdentalAlleys.forEach(({ id }, index) => {
+        expect(s.hasCrossedGap(id)).toBe(false);
+        for (const reverse of [true, false]) {
+          s.surgeMeter = 100;
+          cross(s, index, reverse);
+          expect(s.hydraCharge).toBe(0);
+          expect(s.hasCrossedGap(id)).toBe(true);
+          expect(counts).toEqual(Array.from({ length: index + 1 }, (_, i) => i + 1));
+          for (let i = 0; i < 60; i++) s.step(1 / 60, idle);
+        }
+      });
+      s.loadCartridge(cart, createDefaultSave());
+      expect(cart.interdentalAlleys.some(g => s.hasCrossedGap(g.id))).toBe(false);
+      s.loadCartridge(getCartridgeById('world_1'), createDefaultSave());
+      cross(s);
+      expect(s.hasCrossedGap(s.cartridge.interdentalAlleys[0].id)).toBe(false);
+      expect(counts).toHaveLength(cart.interdentalAlleys.length);
+    }
+  });
+
+  it('separates exploration, dome hits and actual Surge gains on return trips', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const toasts: string[] = [], callouts: string[] = [];
+    Object.assign(hud, {
+      bus, session, disposers: { add() {} }, coachSaw() {},
+      showToast: (text: string) => toasts.push(text), spawnCallout: (text: string) => callouts.push(text),
+    });
+    hud.bindBusEvents();
+    const zip = (surgeDelta: number, newGapCount?: number, epsCellsCracked = 0) =>
+      bus.emit('floss:sliced', { from: session.probePos, to: session.probePos, targetsHit: 0, zipped: true,
+        surgeDelta, newGapCount, epsCellsCracked });
+    session.surgeMeter = 30.36;
+    zip(30.36, 1);
+    expect(toasts.pop()).toBe('Gaps explored • 1/3');
+    expect(callouts.pop()).toBe('Zipped! +30 Surge');
+    zip(0);
+    expect(toasts.pop()).toBe('🧵 Floss Zip between the teeth!');
+    expect(callouts).toHaveLength(0);
+    zip(0.12);
+    expect(callouts).toHaveLength(0);
+    zip(3.24);
+    expect(callouts.pop()).toBe('Zipped! +3 Surge');
+    session.surgeMeter = 100;
+    zip(0, 2);
+    expect(toasts.pop()).toBe('Gaps explored • 2/3');
+    expect(callouts.pop()).toBe('Zipped! Surge Full');
+    zip(0, 3, 1);
+    expect(toasts.pop()).toBe('All gaps explored!');
+    expect(callouts.pop()).toBe('💥 Dome cracked!');
   });
 
   it('keeps the first Baltimore landing and clears the controls at both vault zooms', () => {

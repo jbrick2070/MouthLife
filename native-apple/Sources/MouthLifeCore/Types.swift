@@ -985,6 +985,7 @@ public enum GameEvent: Sendable {
     case modeChanged(from: AppMode, to: AppMode)
     case actuatorScrub(cleanRatio: Double, newlyCleaned: Int, surgeDelta: Double, acidWarn: Bool)
     case flossSliced(from: Vec2, to: Vec2, targetsHit: Int, surgeDelta: Double, zipped: Bool, epsCellsCracked: Int)
+    case gapExplored(count: Int, total: Int)
     case rinseSurged(origin: Vec2, cellsSealed: Int, buffered: Bool = false)
     case disclosePulsed(origin: Vec2, durationSec: Double)
     case siteRestored(siteId: String, pos: Vec2, districtIdx: Int, surgeDelta: Double)

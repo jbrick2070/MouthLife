@@ -397,6 +397,8 @@ export interface AppEventMap {
     targetsHit: number;
     surgeDelta: number;
     zipped: boolean;
+    /** Only on a first HYDRA-II crossing in this dive, even if the meter was full. */
+    newGapCount?: number;
     epsCellsCracked: number;
   };
   'rinse:surged': {

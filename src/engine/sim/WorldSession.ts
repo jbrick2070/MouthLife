@@ -132,6 +132,9 @@ export class WorldSession {
   hydraII = false;
   private lastHydraCharge = 0;
   private hydraChargeAt = -Infinity;
+  hasCrossedGap(id: string): boolean {
+    return this.crossedGaps.has(id);
+  }
   get hydraCharge(): number {
     return this.elapsedSec - this.hydraChargeAt < 0.5 ? this.lastHydraCharge : 0;
   }
@@ -927,8 +930,9 @@ export class WorldSession {
       gridRes.newlyCleanedCells * SURGE_PER_CLEANED_CELL +
       epsCracked * SURGE_PER_EPS_CELL_CRACKED;
     let surgeDelta = this.addSurge(rawSurge);
-    if (this.hydraII && zipCandidate && !this.crossedGaps.has(zipCandidate.alley.id)) {
-      this.crossedGaps.add(zipCandidate.alley.id);
+    let newGapCount: number | undefined;
+    if (this.hydraII && zipCandidate && !this.hasCrossedGap(zipCandidate.alley.id)) {
+      newGapCount = this.crossedGaps.add(zipCandidate.alley.id).size;
       this.lastHydraCharge = this.addSurge(6);
       this.hydraChargeAt = this.elapsedSec;
       surgeDelta += this.lastHydraCharge;
@@ -953,6 +957,7 @@ export class WorldSession {
       targetsHit,
       surgeDelta,
       zipped: Boolean(zipCandidate),
+      newGapCount,
       epsCellsCracked: epsCracked,
     });
   }

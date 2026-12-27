@@ -1096,6 +1096,10 @@ public struct ArcadeHudView: View {
                                 .accessibilityHidden(true)
                         }
                         Text(showHeading && line.hasPrefix("🧵 ") ? String(line.dropFirst(2)) : line)
+                        if showHeading && snapshot.nearestGapCrossed {
+                            Image(systemName: "checkmark")
+                                .accessibilityHidden(true)
+                        }
                     }
                     .font(.system(size: 11, weight: .heavy, design: .rounded))
                     .lineLimit(1)
@@ -1115,7 +1119,8 @@ public struct ArcadeHudView: View {
     private func zipDirectionName(_ hint: ZipMouthHint) -> String {
         let dx = hint.exit.x - hint.entry.x, dz = hint.exit.z - hint.entry.z
         let move: ControlAction = abs(dx) > abs(dz) ? (dx > 0 ? .moveRight : .moveLeft) : (dz > 0 ? .moveDown : .moveUp)
-        return L10n.t(ControlsScreenCopy.actionName(move))
+        let heading = L10n.t(ControlsScreenCopy.actionName(move))
+        return snapshot.nearestGapCrossed ? heading + " • " + L10n.t("Already crossed") : heading
     }
 
     @ViewBuilder

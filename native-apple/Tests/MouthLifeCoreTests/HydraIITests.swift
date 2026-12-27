@@ -69,6 +69,38 @@ final class HydraIITests: XCTestCase {
         XCTAssertEqual(BrushCamera.zipLandingOpacity(rimY: 746, deckTop: 750), 0)
     }
 
+    func testCrossingHistoryTracksBothEndsEvenAtFullCharge() throws {
+        for id in WorldRegistry.bonusWorldIds {
+            let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))
+            let session = WorldSession(cartridge: cart)
+            var counts: [Int] = []
+            session.events.subscribe { event in
+                if case let .gapExplored(count, total) = event {
+                    counts.append(count)
+                    XCTAssertEqual(total, cart.interdentalAlleys.count)
+                }
+            }
+            for (index, gap) in cart.interdentalAlleys.enumerated() {
+                for reverse in [false, true] {
+                    let (a, b) = reverse ? (gap.endpointB, gap.endpointA) : (gap.endpointA, gap.endpointB)
+                    let k = 0.8 / hypot(a.x - b.x, a.z - b.z)
+                    session.probePos = Vec2(x: a.x + (a.x - b.x) * k, z: a.z + (a.z - b.z) * k)
+                    XCTAssertEqual(session.makeSnapshot().nearestGapCrossed, reverse)
+                    session.surgeMeter = 100
+                    session.step(dt: 1 / 60, input: .init(aimWorldPos: b, fireFlossRequested: true))
+                    XCTAssertNotNil(session.probeZip)
+                    XCTAssertEqual(session.makeSnapshot().hydraCharge, 0)
+                    XCTAssertEqual(counts, Array(1...(index + 1)))
+                    for _ in 0..<60 { session.step(dt: 1 / 60) }
+                    XCTAssertTrue(session.makeSnapshot().nearestGapCrossed)
+                }
+            }
+            session.loadCartridge(cart, save: SaveSystem.createDefaultSave())
+            session.probePos = cart.interdentalAlleys[0].endpointA
+            XCTAssertFalse(session.makeSnapshot().nearestGapCrossed)
+        }
+    }
+
     func testOnlyFirstVisitsChargeInEachDive() throws {
         for id in WorldRegistry.bonusWorldIds {
             let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))

@@ -227,6 +227,8 @@ export class TelemetryHudOverlay implements OverlayView {
   private callouts: WorldCallout[] = [];
   private zipPromptEl: HTMLElement | null = null;
   private zipDirection: number | null = null;
+  private zipCrossed = false;
+  private zipLanguageChanged = false;
   /** What the Zip prompt and the hotkey bar's Surge and Scan say now: they are redrawn only when it changes. */
   private zipTextShown = '';
   private surgeDeskTextShown = '';
@@ -807,10 +809,12 @@ export class TelemetryHudOverlay implements OverlayView {
     this.zipPromptEl = document.createElement('div');
     this.zipPromptEl.className = 'zip-prompt';
     this.zipDirection = null;
+    this.zipCrossed = false;
     this.zipTextShown = zipReadyText(this.legend);
     this.zipPromptEl.innerHTML = leadIconHtml(this.zipTextShown);
     this.zipPromptEl.style.opacity = '0';
     this.zipPromptEl.setAttribute('role', 'button');
+    if (this.session.hydraII) this.zipPromptEl.ariaHidden = 'true';
     this.zipPromptEl.setAttribute('aria-label', 'Zip floss through the gap between teeth');
     this.zipPromptEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -1009,7 +1013,11 @@ export class TelemetryHudOverlay implements OverlayView {
         : findNearestZipMouth(this.session.probePos, cart.interdentalAlleys, cart.wallBoxes);
     const show = Boolean(hint && hint.blockedToWalking);
     const direction = this.session.hydraII && hint?.inZipRange && show ? zipHeading(hint) : null;
-    if (direction !== this.zipDirection) {
+    const crossed = direction !== null && !!hint && this.session.hasCrossedGap(hint.alley.id);
+    if (direction !== this.zipDirection || crossed !== this.zipCrossed || this.zipLanguageChanged) {
+      this.zipLanguageChanged = false;
+      this.zipCrossed = crossed;
+      this.zipPromptEl.classList.toggle('zip-crossed', crossed);
       this.zipDirection = direction;
       this.zipPromptEl.classList.toggle('zip-bearing', direction !== null);
       if (direction !== null && hint) {
@@ -1017,7 +1025,8 @@ export class TelemetryHudOverlay implements OverlayView {
         this.zipPromptEl.style.setProperty('--zip-turn', String(direction + Math.PI / 4) + 'rad');
         const dx = hint.exit.x - hint.entry.x, dz = hint.exit.z - hint.entry.z;
         const move = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'moveRight' : 'moveLeft') : (dz > 0 ? 'moveDown' : 'moveUp');
-        this.zipPromptEl.setAttribute('aria-description', uiTranslator.t(controlActionName(move)));
+        const heading = uiTranslator.t(controlActionName(move));
+        this.zipPromptEl.setAttribute('aria-description', crossed ? heading + ' • ' + uiTranslator.t('Already crossed') : heading);
       } else {
         this.zipPromptEl.style.removeProperty('--zip-turn');
         this.zipPromptEl.removeAttribute('aria-description');
@@ -1036,7 +1045,7 @@ export class TelemetryHudOverlay implements OverlayView {
       const y = sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 2.1;
       const sp = this.sceneMgr.worldToScreen(hint.entry.x, y, hint.entry.z);
       const { w, hudBottom, deckTop } = this.frameBounds;
-      const zipKey = `${this.zipPromptEl.textContent}|${hint.inZipRange}|${direction !== null}`;
+      const zipKey = `${this.zipPromptEl.textContent}|${hint.inZipRange}|${direction !== null}|${crossed}`;
       const { w: promptW, h: promptH } = this.labelSize(this.zipPromptEl, zipKey, 240, 40);
       const halfW = Math.min(w * 0.46, promptW * 0.5);
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x));
@@ -1059,6 +1068,11 @@ export class TelemetryHudOverlay implements OverlayView {
       this.zipPromptEl.style.pointerEvents = 'none';
       this.zipPromptEl.classList.remove('ready');
       this.zipScreenBox.active = false;
+    }
+    // Opacity alone leaves a hidden button in the accessibility tree.
+    if (this.session.hydraII) {
+      const hidden = this.zipPromptEl.style.pointerEvents === 'auto' ? 'false' : 'true';
+      if (this.zipPromptEl.ariaHidden !== hidden) this.zipPromptEl.ariaHidden = hidden;
     }
     const ready = Boolean(hint && hint.inZipRange);
     this.flossRingEl?.classList.toggle('zip-ready', ready);
@@ -1422,14 +1436,21 @@ export class TelemetryHudOverlay implements OverlayView {
       })
     );
     this.disposers.add(
-      this.bus.on('floss:sliced', ({ zipped, targetsHit, surgeDelta, to, epsCellsCracked }) => {
+      this.bus.on('floss:sliced', ({ zipped, targetsHit, surgeDelta, to, epsCellsCracked, newGapCount }) => {
         const surge = Math.round(surgeDelta);
         if (zipped) {
-          this.showToast(
-            epsCellsCracked > 0
-              ? '💥 Floss Zip cracked the slime dome!'
-              : '🧵 Floss Zip between the teeth!'
-          );
+          if (newGapCount !== undefined) {
+            const total = this.session.cartridge.interdentalAlleys.length;
+            this.showToast(newGapCount === total ? 'All gaps explored!' : `Gaps explored • ${newGapCount}/${total}`, 2);
+            if (epsCellsCracked > 0) {
+              this.spawnCallout('💥 Dome cracked!', to, 'mint', 1.35);
+              return;
+            }
+          } else {
+            this.showToast(epsCellsCracked > 0 ? '💥 Floss Zip cracked the slime dome!' : '🧵 Floss Zip between the teeth!');
+          }
+          // A HYDRA-II return can still clean plaque, or give nothing on a clean path.
+          if (this.session.hydraII && !surge && this.session.surgeMeter < SURGE_MAX) return;
           this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35);
         } else if (epsCellsCracked > 0) {
           const extra = targetsHit > 0 ? ` +×${targetsHit}` : '';
@@ -2282,6 +2303,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
   /** After a language change: the lines translated in code are written again in the new language. */
   private redrawCodeTranslatedText(): void {
+    this.zipLanguageChanged = true;
     this.syncTouchAbilityDescriptions(this.scanDescriptionSec, this.surgeDescriptionPct, true);
     if (this.toastTimerSec > 0 && this.toastEl?.classList.contains('hud-arrival')) this.writeArrival(this.toastEl);
     const title = this.container?.querySelector<HTMLElement>('.hud-world-title');
