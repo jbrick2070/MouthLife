@@ -881,6 +881,8 @@ export class WorldSession {
       }
     }
 
+    const bridgesCut = targetsHit;
+
     // Fracture Sucrose Crystals instantly with Floss!
     for (const crystal of this.sucroseCrystals) {
       if (!crystal.intact) continue;
@@ -906,7 +908,8 @@ export class WorldSession {
       }
     }
 
-    // Pop Mutans along filament line
+    // A germ counts as a hit for feedback but earns no bridge points.
+    let germPopped = false;
     for (let i = this.mutans.length - 1; i >= 0; i--) {
       const m = this.mutans[i];
       if (
@@ -919,6 +922,7 @@ export class WorldSession {
           segEnd.z
         ) <= 0.55
       ) {
+        germPopped = true;
         this.bus.emit('mutans:popped', { pos: { x: m.pos.x, z: m.pos.z }, via: 'floss' });
         this.mutans.splice(i, 1);
       }
@@ -961,6 +965,8 @@ export class WorldSession {
       from: segStart,
       to: segEnd,
       targetsHit,
+      bridgesCut,
+      germPopped,
       surgeDelta,
       zipped: Boolean(zipCandidate),
       newGapCount,

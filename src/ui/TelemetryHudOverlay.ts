@@ -1321,7 +1321,9 @@ export class TelemetryHudOverlay implements OverlayView {
       })
     );
     this.disposers.add(
-      this.bus.on('sucrose:shattered', ({ pos }) => {
+      this.bus.on('sucrose:shattered', ({ pos, via }) => {
+        // HYDRA-II announces the whole cast once its bridge and zip results are known.
+        if (via === 'floss' && this.session.hydraII) return;
         this.spawnCallout('Crystal Shattered!', pos, 'violet', 1.1);
       })
     );
@@ -1436,8 +1438,14 @@ export class TelemetryHudOverlay implements OverlayView {
       })
     );
     this.disposers.add(
-      this.bus.on('floss:sliced', ({ zipped, targetsHit, surgeDelta, to, epsCellsCracked, newGapCount }) => {
+      this.bus.on('floss:sliced', (slice) => {
+        const { zipped, targetsHit, surgeDelta, to, epsCellsCracked, newGapCount } = slice;
         const surge = Math.round(surgeDelta);
+        const bridges = this.session.hydraII ? (slice.bridgesCut ?? targetsHit) : targetsHit;
+        const shattered = bridges < targetsHit;
+        if (shattered && (zipped || epsCellsCracked > 0 || bridges > 0)) {
+          this.spawnCallout('Crystal Shattered!', to, 'violet', 1.1);
+        }
         if (zipped) {
           if (newGapCount !== undefined) {
             const total = this.session.cartridge.interdentalAlleys.length;
@@ -1460,9 +1468,15 @@ export class TelemetryHudOverlay implements OverlayView {
             'mint',
             1.35
           );
-        } else if (targetsHit > 0) {
-          this.showToast(`🧵 Floss cut ${targetsHit} plaque bridge${targetsHit > 1 ? 's' : ''}!`);
-          this.spawnCallout(`Severed ×${targetsHit}${surge > 0 ? ` +${surge} Surge` : ''}`, to, 'mint', 1.2);
+        } else if (bridges > 0) {
+          this.showToast(`🧵 Floss cut ${bridges} plaque bridge${bridges > 1 ? 's' : ''}!`);
+          this.spawnCallout(`Severed ×${bridges}${surge > 0 ? ` +${surge} Surge` : ''}`, to, 'mint', 1.2);
+        } else if (shattered) {
+          this.showToast('Crystal Shattered!', 1.8);
+          if (surge > 0) this.spawnCallout(`+${surge} Surge`, to, 'violet', 1.2);
+        } else if (this.session.hydraII && slice.germPopped) {
+          // The pop already has its own callout.
+          return;
         } else if (shouldHintFlossMiss(zipped, targetsHit, epsCellsCracked, this.zipScreenBox.active)) {
           this.spawnCallout('No hit, aim at gem or alley', this.session.probePos, 'cyan', 1.35);
         }

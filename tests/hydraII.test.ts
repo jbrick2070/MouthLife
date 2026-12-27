@@ -143,6 +143,63 @@ describe('HYDRA-II', () => {
     }
   });
 
+  it('names only the targets Floss hit and leaves the scoring count alone', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const toasts: string[] = [], callouts: string[] = [], scores: number[] = [];
+    Object.assign(hud, {
+      bus, session, disposers: { add() {} }, coachSaw() {}, mutansPopCalloutCooldown: 0,
+      zipScreenBox: { active: false },
+      showToast: (text: string) => toasts.push(text), spawnCallout: (text: string) => callouts.push(text),
+    });
+    hud.bindBusEvents();
+    bus.on('floss:sliced', e => scores.push(e.targetsHit));
+    const cast = () => {
+      toasts.length = callouts.length = 0;
+      session.step(1 / 60, { ...idle, fireFlossRequested: true, aimWorldPos: { x: 32, z: 19.5 } });
+      for (let i = 0; i < 20; i++) session.step(1 / 60, idle);
+    };
+    const bridge = () => ({ id: 'test', a: { x: 31, z: 21 }, b: { x: 33, z: 21 }, intact: true });
+    const crystal = session.sucroseCrystals[1];
+    cast();
+    expect(crystal.intact).toBe(false);
+    expect(toasts).toEqual(['Crystal Shattered!']);
+    expect(callouts).toEqual(['+' + Math.round(session.surgeMeter) + ' Surge']);
+    session.mutans.push({ id: 99, pos: { x: 32, z: 21 }, vel: { x: 1, z: 0 }, hopPhase: 0,
+      hp: 2, stunRemaining: 1, acidDropCooldown: 4, parentSucroseId: crystal.id });
+    cast();
+    expect(callouts).toEqual(['🦠 Cavity germ popped!']);
+    expect(toasts).toHaveLength(0);
+    cast();
+    expect(callouts).toEqual(['No hit, aim at gem or alley']);
+    session.bridges.push(bridge());
+    cast();
+    expect(toasts).toEqual(['🧵 Floss cut 1 plaque bridge!']);
+    expect(callouts[0]).toMatch(/^Severed ×1/);
+    session.bridges = [bridge()];
+    crystal.intact = true;
+    crystal.hp = 4;
+    session.surgeMeter = 100;
+    cast();
+    expect(toasts).toEqual(['🧵 Floss cut 1 plaque bridge!']);
+    expect(callouts).toEqual(['Crystal Shattered!', 'Severed ×1']);
+    expect(scores).toEqual([1, 0, 0, 1, 2]);
+    callouts.length = 0;
+    bus.emit('sucrose:shattered', { crystalId: crystal.id, via: 'brush', pos: crystal.pos });
+    expect(callouts).toEqual(['Crystal Shattered!']);
+    callouts.length = toasts.length = 0;
+    const slice = { from: session.probePos, to: crystal.pos, targetsHit: 1, bridgesCut: 0, surgeDelta: 0 };
+    bus.emit('floss:sliced', { ...slice, zipped: true, newGapCount: 1, epsCellsCracked: 2 });
+    expect(toasts).toEqual(['Gaps explored • 1/4']);
+    expect(callouts).toEqual(['Crystal Shattered!', '💥 Dome cracked!']);
+    callouts.length = toasts.length = 0;
+    bus.emit('floss:sliced', { ...slice, zipped: false, epsCellsCracked: 0 });
+    expect(toasts).toEqual(['Crystal Shattered!']);
+    expect(callouts).toHaveLength(0);
+  });
+
   it('separates exploration, dome hits and actual Surge gains on return trips', () => {
     const bus = new EventBus();
     const session = new WorldSession(bus);

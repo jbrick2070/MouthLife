@@ -394,7 +394,10 @@ export interface AppEventMap {
   'floss:sliced': {
     from: Vec2;
     to: Vec2;
+    /** Scored targets are bridges and crystals. Germ pops are separate. */
     targetsHit: number;
+    bridgesCut?: number;
+    germPopped?: boolean;
     surgeDelta: number;
     zipped: boolean;
     /** Only on a first HYDRA-II crossing in this dive, even if the meter was full. */
