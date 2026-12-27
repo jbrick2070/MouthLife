@@ -322,6 +322,7 @@ function bootstrapMouthLife(): void {
     if (inlays) sceneMgr.entityBatch.setHydraInlays(inlays);
     const overlay = new CityFinaleOverlay({
       inlays,
+      compactHull: bonusWorldId ? () => sceneMgr.entityBatch.compactHull : undefined,
       kind,
       bonusWorldId,
       worldIndex,

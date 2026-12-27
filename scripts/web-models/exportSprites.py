@@ -2,6 +2,8 @@
 
   /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P scripts/web-models/exportSprites.py
 
+Append `-- --compact-hydra` to export only the Low hull for HYDRA-II.
+
 For each model, src/assets/models/<name>.mlp (the mesh, see src/engine/render/models/modelFile.ts), <name>.webp (its
 colours) and <name>_normal.webp (its baked detail). The meshes come out placed as the app places them
 (HydraModel.swift, SpriteModels.swift), so the game draws them without any further turning or scaling:
@@ -28,7 +30,7 @@ HYDRA = {'length': 2.15, 'centre_x': 0.16, 'bottom_y': -0.62}
 LARGEST = {'germ': 1.1, 'sugar': 1.75, 'colony': 2.1}
 
 
-def corners(name):
+def corners(name, compact=False):
     """Every triangle corner as (position, normal, uv), y up, v down from the picture's top."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.wm.usd_import(filepath=os.path.join(SOURCE, f'{name}.usdz'))
@@ -36,6 +38,13 @@ def corners(name):
     for obj in bpy.data.objects:
         if obj.type != 'MESH':
             continue
+        if compact:
+            # Keep the painted UVs and panel normals on the original hull. Only one ship
+            # is in view, but it can fill most of a phone screen at 2x.
+            modifier = obj.modifiers.new('Low hull', 'DECIMATE')
+            modifier.ratio = 0.30
+            modifier.use_collapse_triangulate = True
+            obj = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = obj.data
         mesh.calc_loop_triangles()
         uv = mesh.uv_layers.active.data
@@ -51,10 +60,11 @@ def corners(name):
     return found
 
 
-def placed(name, found):
-    def bounds(list_):
-        return [min(c[0][i] for c in list_) for i in range(3)], [max(c[0][i] for c in list_) for i in range(3)]
+def bounds(found):
+    return [min(c[0][i] for c in found) for i in range(3)], [max(c[0][i] for c in found) for i in range(3)]
 
+
+def placed(name, found):
     lo, hi = bounds(found)
     if name == 'hydra1':
         found = [((-p[0], p[1], -p[2]), (-n[0], n[1], -n[2]), t) for p, n, t in found]
@@ -72,9 +82,19 @@ def placed(name, found):
     return [(tuple((p[i] - base[i]) * scale + move[i] for i in range(3)), n, t) for p, n, t in found]
 
 
+def compact_hull():
+    # Collapsing edges moves the outermost vertices. Fit back to the original
+    # dimensions so the wings, light and feet line up at either quality level.
+    base, top = bounds(placed('hydra1', corners('hydra1')))
+    light = placed('hydra1', corners('hydra1', compact=True))
+    lo, hi = bounds(light)
+    scale = [(top[i] - base[i]) / (hi[i] - lo[i]) for i in range(3)]
+    return [(tuple(base[i] + (p[i] - lo[i]) * scale[i] for i in range(3)),
+             tuple(n[i] / scale[i] for i in range(3)), t) for p, n, t in light]
+
+
 def write_mesh(name, found):
-    lo = [min(c[0][i] for c in found) for i in range(3)]
-    hi = [max(c[0][i] for c in found) for i in range(3)]
+    lo, hi = bounds(found)
     assert all(-1e-4 <= v <= 1 + 1e-4 for c in found for v in c[2]), f'{name}: a uv outside the picture'
 
     def q(corner):
@@ -115,22 +135,29 @@ def write_mesh(name, found):
     print(f'{name}.mlp {n} vertices, {len(indices) // 3} triangles, {len(out)} bytes, {[round(v, 3) for v in lo]} to {[round(v, 3) for v in hi]}')
 
 
-def write_pictures(name):
+def write_pictures(name, compact=False):
     with zipfile.ZipFile(os.path.join(SOURCE, f'{name}.usdz')) as z, tempfile.TemporaryDirectory() as tmp:
         for entry in z.namelist():
             if not entry.endswith('.png'):
                 continue
             normal = '_normal' in entry
             png = z.extract(entry, tmp)
-            out = os.path.join(OUT, f'{name}{"_normal" if normal else ""}.webp')
+            stem = name + '_light' if compact else name
+            out = os.path.join(OUT, f'{stem}{"_normal" if normal else ""}.webp')
             # a normal picture is directions: less loss, and no sharpening of its colour planes
             quality = ['-q', '92', '-m', '6', '-sharp_yuv'] if normal else ['-q', '88', '-m', '6', '-sharp_yuv']
+            if compact:
+                quality += ['-resize', '768', '768']
             subprocess.run(['cwebp', '-quiet', *quality, '-noalpha', '-metadata', 'none', png, '-o', out], check=True)
             print(f'{os.path.basename(out)} {os.path.getsize(out)} bytes')
 
 
 os.makedirs(OUT, exist_ok=True)
-for model in ('hydra1', 'germ', 'sugar', 'colony'):
-    write_mesh(model, placed(model, corners(model)))
-    write_pictures(model)
+if '--compact-hydra' in sys.argv:
+    write_mesh('hydra1_light', compact_hull())
+    write_pictures('hydra1', compact=True)
+else:
+    for model in ('hydra1', 'germ', 'sugar', 'colony'):
+        write_mesh(model, placed(model, corners(model)))
+        write_pictures(model)
 sys.stdout.flush()

@@ -7,7 +7,7 @@ import { NO_SUN_SHADOW } from '../src/engine/render/SunShadowPass';
 import { acidPuddleMaterial } from '../src/engine/render/models/acidPuddle';
 import { buildCutDiamondGeometry } from '../src/engine/render/models/cutDiamond';
 import { lensGeometry, lensMaterial } from '../src/engine/render/models/stageGems';
-import type { SpriteModels } from '../src/engine/render/models/spriteModels';
+import { CompactShip, type SpriteModels } from '../src/engine/render/models/spriteModels';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 
@@ -95,6 +95,51 @@ describe("the flat stage's gems", () => {
     expect(inner.siteInst.geometry).toBe(plainGem);
     expect(ring.parent).toBeNull();
     expect(freed).toBe(1);
+    fx.dispose();
+  });
+
+  it('shows just one hull, keeps the wings and Surge light, and restores the brush after unloading', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    const inner = fx as unknown as {
+      builtUpShip: THREE.Object3D[]; bristleTuftInst: THREE.InstancedMesh; foils: THREE.Mesh; probeGroup: THREE.Group;
+    };
+    const light = new CompactShip({
+      geometry: new THREE.BoxGeometry(),
+      material: new THREE.ShaderMaterial({ uniforms: {
+        uColour: { value: new THREE.Texture() }, uDetail: { value: new THREE.Texture() },
+      } }),
+    });
+    const frame = () => fx.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+      companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+    fx.setQualityTier('low');
+    fx.setCompactShip(light);
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave());
+      const version = inner.bristleTuftInst.instanceMatrix.version;
+      frame();
+      expect(inner.bristleTuftInst.instanceMatrix.version).toBe(version);
+      expect(inner.builtUpShip.every(part => !part.visible)).toBe(true);
+      expect(light.parent).toBe(inner.probeGroup);
+      expect(light.visible && inner.foils.visible).toBe(true);
+      const low = light.core.scale.x;
+      session.surgeMeter = 100;
+      frame();
+      expect(light.core.scale.x).toBeGreaterThan(low);
+    }
+    for (const id of ['world_1', 'world_5']) {
+      session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave());
+      frame();
+      expect(light.visible).toBe(false);
+      expect(inner.builtUpShip.every(part => part.visible)).toBe(true);
+    }
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_8, createDefaultSave());
+    frame();
+    fx.setCompactShip(null);
+    frame();
+    expect(light.parent).toBeNull();
+    expect(inner.builtUpShip.every(part => part.visible)).toBe(true);
     fx.dispose();
   });
 

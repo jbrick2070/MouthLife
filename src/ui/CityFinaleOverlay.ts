@@ -91,7 +91,7 @@ import { ALL_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import type { OverlayView, QualityTier } from '../engine/types';
-import { FinaleStage3D } from '../engine/render/FinaleStage3D';
+import { type FinaleLookOptions, FinaleStage3D } from '../engine/render/FinaleStage3D';
 import { stardustDebug } from '../engine/render/FinaleStardustGpu';
 import { createStardustKillSwitch, stardustKillSwitchFrame, stardustTier, STARDUST_KILL_SWITCH, type StardustSegment } from '../config/stardustSim';
 import { isNativeAndroid } from '../engine/nativePlatform';
@@ -118,8 +118,7 @@ function backOutN(x: number): number {
   return 1 + 2.7 * u * u * u + 1.7 * u * u;
 }
 
-export interface CityFinaleOptions {
-  inlays?: import('../engine/render/models/hydraII').HydraInlays;
+export interface CityFinaleOptions extends Pick<FinaleLookOptions, 'inlays' | 'compactHull'> {
   /** 'city': one city's finale. 'ending': the ending alone. 'city+ending': the last city, then the ending. */
   kind: 'city' | 'ending' | 'city+ending';
   /** Campaign index (0..4) of the city just cleaned; ignored for 'ending'. */
@@ -752,7 +751,10 @@ export class CityFinaleOverlay implements OverlayView {
           this.opts.finishes,
           this.opts.reducedMotion,
           { tier: stardustDebug.forceClosedForm ? null : tier, parts },
-          { quality: this.opts.quality, withEnding: parts.includes('ending'), inlays: this.opts.inlays }
+          {
+            quality: this.opts.quality, withEnding: parts.includes('ending'),
+            inlays: this.opts.inlays, compactHull: this.opts.compactHull,
+          }
         );
         if (stage.ok) {
           this.stage3d = stage;

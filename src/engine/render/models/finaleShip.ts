@@ -9,7 +9,7 @@ import { shipModelNow, type ShipModel } from './spriteModels';
  * ship and the trail are the ending's and stay). Always the cool edge light: a stage's choice never reaches here.
  *
  * Decided once as the show starts, and only when the stage already has the model in memory: the ending never
- * waits, and never swaps ships in mid show. The low tier keeps the built-up ship.
+ * waits, and never swaps ships in mid show. On Low only the bonus flights offer a compact hull.
  */
 export class FinaleShip {
   readonly root = new THREE.Group();
@@ -61,7 +61,11 @@ export function shipPictures(paint: THREE.ShaderMaterial): THREE.Texture[] {
 }
 
 /** The ship for an ending that starts now, or null for the built-up one. */
-export function finaleShip(tier: QualityTier, modelNow: () => ShipModel | null = shipModelNow): FinaleShip | null {
-  const model = tier === 'low' ? null : modelNow();
+export function finaleShip(
+  tier: QualityTier,
+  modelNow: () => ShipModel | null = shipModelNow,
+  compactNow?: () => ShipModel | null
+): FinaleShip | null {
+  const model = tier === 'low' ? compactNow?.() : modelNow();
   return model ? new FinaleShip(model) : null;
 }

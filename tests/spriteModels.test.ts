@@ -85,8 +85,61 @@ describe('the 3D ship, germ, sugar crystal and colony', () => {
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? named(join(dir, e.name)) : e.name.endsWith('.ts') && /from '.*models\/spriteModels'/.test(readFileSync(join(dir, e.name), 'utf8')) ? [join(dir, e.name)] : []
       );
-    const real = named('src').filter((f) => !/import type \{ SpriteModels \}/.test(readFileSync(f, 'utf8')));
+    const real = named('src').filter((f) => /^import (?!type ).*from '.*models\/spriteModels'/m.test(readFileSync(f, 'utf8')));
     expect(real).toEqual([join('src', 'engine', 'render', 'SceneManager.ts')]);
+  });
+});
+
+describe('the compact HYDRA-II hull', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('uses the same painted footprint for both hulls, with a smaller mesh and maps on Low', () => {
+    const light = mesh('hydra1_light');
+    const full = mesh('hydra1');
+    expect(light.min).toEqual(full.min);
+    expect(light.max).toEqual(full.max);
+    expect(light.indices.length / 3).toBe(4800);
+    expect(light.uvs?.length).toBe(light.vertexCount * 2);
+    const size = ['.mlp', '.webp', '_normal.webp'].reduce(
+      (bytes, suffix) => bytes + readFileSync(MODELS + '/hydra1_light' + suffix).length, 0
+    );
+    expect(size).toBeLessThan(420_000);
+  });
+
+  it('loads only its own files and releases the hull, the Surge light and both pictures', async () => {
+    const paths: string[] = [];
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 768, height: 768, close }));
+    vi.stubGlobal('fetch', async (path: string) => {
+      paths.push(path);
+      return { ok: true, arrayBuffer: async () => readFileSync(MODELS + '/hydra1_light.mlp') };
+    });
+    const ship = (await SpriteModels.loadCompactShip())!;
+    expect(paths).toHaveLength(3);
+    expect(paths.every(path => path.includes('hydra1_light'))).toBe(true);
+    expect(ship.material.defines.SHIP).toBe(1);
+    expect(ship.core.parent).toBe(ship);
+    const freed = vi.fn();
+    for (const part of [ship.geometry, ship.material, ship.core.geometry, ship.core.material]) {
+      part.addEventListener('dispose', freed);
+    }
+    ship.dispose();
+    expect(freed).toHaveBeenCalledTimes(4);
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the built-up ship when a map fails and closes the surviving map', async () => {
+    const close = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('createImageBitmap', async () => ({ close }));
+    vi.stubGlobal('fetch', async (path: string) => ({
+      ok: !path.includes('_normal'), status: 404, arrayBuffer: async () => new ArrayBuffer(8),
+    }));
+    expect(await SpriteModels.loadCompactShip()).toBeNull();
+    expect(close).toHaveBeenCalledOnce();
   });
 });
 
@@ -168,12 +221,13 @@ describe.each(['sugar', 'germ', 'colony'] as const)('compact %s on Low', kind =>
     const lateFree = vi.spyOn(late, 'dispose'), badFree = vi.spyOn(bad, 'dispose');
     const request = vi.fn().mockResolvedValueOnce(late)
       .mockResolvedValueOnce(null).mockResolvedValueOnce(bad).mockResolvedValueOnce(fresh);
+    vi.spyOn(SpriteModels, 'loadCompactShip').mockResolvedValue(null);
     vi.spyOn(SpriteModels, 'loadCompact').mockImplementation(k => k === kind ? request() : Promise.resolve(null));
     const full = vi.spyOn(SpriteModels, 'load').mockResolvedValue(null);
     const set = vi.fn(), warmed = vi.fn(async (mesh: THREE.InstancedMesh) => mesh !== bad);
     const scene = Object.assign(Object.create(SceneManager.prototype), {
       spriteModels: null, webglAvailable: true, graphicsState: 'ready', activeTier: 'low',
-      journeyStage: false, compactLoads: { sugar: null, germ: null, colony: null }, entityBatch: { setCompact: set }, warmed,
+      journeyStage: false, compactLoads: { ship: null, sugar: null, germ: null, colony: null }, entityBatch: { setCompact: set, setCompactShip: vi.fn() }, warmed,
     }) as { journeyStage: boolean; compactLoads: Record<typeof kind, Promise<void> | null>; loadSpriteModels(): void; releaseCompactSprites(): void };
     scene.loadSpriteModels();
     expect(request).not.toHaveBeenCalled();

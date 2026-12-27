@@ -275,8 +275,8 @@ describe('the 3D ship and germs', () => {
     const set = vi.fn();
     const scene = Object.assign(Object.create(SceneManager.prototype), {
       spriteModels: null, webglAvailable: true, graphicsState: 'ready', activeTier: 'medium',
-      compactLoads: { sugar: null, germ: null, colony: null },
-      entityBatch: { setSpriteModels: set, setCompact: vi.fn() }, warmed: () => Promise.resolve(warmed),
+      compactLoads: { ship: null, sugar: null, germ: null, colony: null },
+      entityBatch: { setSpriteModels: set, setCompact: vi.fn(), setCompactShip: vi.fn() }, warmed: () => Promise.resolve(warmed),
     }) as {
       spriteModels: unknown; loadSpriteModels(): void; releaseCompactSprites(): void;
       activeTier: string; journeyStage: boolean; entityBatch: { setCompact: ReturnType<typeof vi.fn> };
@@ -297,6 +297,7 @@ describe('the 3D ship and germs', () => {
     let finish!: (mesh: THREE.InstancedMesh) => void;
     const delayed = new Promise<THREE.InstancedMesh>((resolve) => { finish = resolve; });
     let retry = false;
+    vi.spyOn(SpriteModels, 'loadCompactShip').mockResolvedValue(null);
     const load = vi.spyOn(SpriteModels, 'loadCompact').mockImplementation(async (kind) =>
       kind === 'sugar' ? sugar : kind === 'colony' ? colony : retry ? delayed : null
     );
@@ -317,7 +318,7 @@ describe('the 3D ship and germs', () => {
     await pending;
     expect(disposed).toHaveBeenCalledTimes(1);
     expect(scene.entityBatch.setCompact).not.toHaveBeenCalledWith('germ', germ);
-    expect(scene.compactLoads).toEqual({ sugar: null, germ: null, colony: null });
+    expect(scene.compactLoads).toEqual({ ship: null, sugar: null, germ: null, colony: null });
   });
 
   it('are asked for again at the next stage when a file did not come through', async () => {

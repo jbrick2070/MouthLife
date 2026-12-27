@@ -11,6 +11,9 @@ import hydraDetailUrl from '../../../assets/models/hydra1_normal.webp?url&no-inl
 import sugarMeshUrl from '../../../assets/models/sugar.mlp?url&no-inline';
 import sugarPictureUrl from '../../../assets/models/sugar.webp?url&no-inline';
 import sugarDetailUrl from '../../../assets/models/sugar_normal.webp?url&no-inline';
+import lightHull from '../../../assets/models/hydra1_light.mlp?url&no-inline';
+import lightPaint from '../../../assets/models/hydra1_light.webp?url&no-inline';
+import lightDetail from '../../../assets/models/hydra1_light_normal.webp?url&no-inline';
 import lightColonyMeshUrl from '../../../assets/models/colony_light.mlp?url&no-inline';
 import lightColonyPictureUrl from '../../../assets/models/colony_light.webp?url&no-inline';
 import lightColonyDetailUrl from '../../../assets/models/colony_light_normal.webp?url&no-inline';
@@ -29,7 +32,7 @@ import { COOL_RIM, createSpriteMaterial, WARM_RIM, type SpriteLook } from './spr
 /**
  * HYDRA-1, the rolling germ, the sugar crystal and the colony flower as 3D models, the Apple app's own meshes
  * (scripts/web-models/exportSprites.py). `EntityBatchRenderer` draws them in place of its built-up shapes once
- * they are here. On Low, HYDRA-II loads the three compact sprites independently, with a fallback for each.
+ * they are here. On Low, HYDRA-II loads the hull and three compact sprites independently, with a fallback for each.
  */
 
 type Finish = Omit<SpriteLook, 'colour' | 'normal'>;
@@ -86,6 +89,34 @@ export function shipModelNow(): ShipModel | null {
   return shipInMemory;
 }
 
+function surgeCore() {
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.14, 0),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  core.position.set(0.24, 0.28, 0);
+  return core;
+}
+
+/** Low owns just the painted hull and its light. The wings and exhaust stay on the probe. */
+export class CompactShip extends THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+  readonly core = surgeCore();
+
+  constructor(model: ShipModel) {
+    super(model.geometry, model.material);
+    this.add(this.core);
+  }
+
+  dispose(): void {
+    this.material.uniforms.uColour.value.dispose();
+    this.material.uniforms.uDetail.value.dispose();
+    this.material.dispose();
+    this.geometry.dispose();
+    this.core.material.dispose();
+    this.core.geometry.dispose();
+  }
+}
+
 export class SpriteModels {
   /** Everything here, off until `EntityBatchRenderer` takes it in. */
   readonly group = new THREE.Group();
@@ -103,11 +134,7 @@ export class SpriteModels {
     this.group.name = 'sprite_models';
     this.shipMaterial = parts.ship.material;
     this.ship = new THREE.Mesh(parts.ship.geometry, parts.ship.material);
-    this.core = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.14, 0),
-      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.98, blending: THREE.AdditiveBlending, depthWrite: false })
-    );
-    this.core.position.set(0.24, 0.28, 0);
+    this.core = surgeCore();
     this.germs = SpriteModels.batch(parts.germ.geometry, parts.germ.material, MAX_GERMS);
     this.sugars = SpriteModels.batch(parts.sugar.geometry, parts.sugar.material, MAX_SUGARS);
     this.sugarRings = SpriteModels.batch(
@@ -127,6 +154,17 @@ export class SpriteModels {
     mesh.frustumCulled = false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     return mesh;
+  }
+
+  static async loadCompactShip(): Promise<CompactShip | null> {
+    try {
+      const model = await loadOne(lightHull, lightPaint, lightDetail, SHIP);
+      model.material.uniforms.uColour.value.anisotropy = model.material.uniforms.uDetail.value.anisotropy = 1;
+      return new CompactShip(model);
+    } catch (error) {
+      console.warn('models: compact hull unavailable, keeping the built-up ship', error);
+      return null;
+    }
   }
 
   /** Low uses a 900-triangle wheel, 600-triangle cluster and 500-triangle flower, each with two shared 512px maps. */

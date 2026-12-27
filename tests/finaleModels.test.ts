@@ -575,11 +575,28 @@ describe('HYDRA-1 in the endings', () => {
     return { geometry, material };
   };
 
-  it('is the 3D model only on medium and ultra, and only if the stage has it in memory', () => {
+  it('uses the full hull only on medium and ultra, and only if the stage has it in memory', () => {
     expect(shipModelNow()).toBeNull();
     expect(finaleShip('ultra')).toBeNull();
     expect(finaleShip('low', shipModel)).toBeNull();
     for (const tier of ['medium', 'ultra'] as const) expect(finaleShip(tier, shipModel)?.root.children.length).toBe(2);
+  });
+
+  it('uses the ready compact hull for a Low bonus flight without waiting for it or loading the full model', () => {
+    const stage = shipModel();
+    const full = vi.fn(shipModel);
+    const light = vi.fn(() => stage);
+    expect(finaleShip('low', full, () => null)).toBeNull();
+    const flight = finaleShip('low', full, light)!;
+    expect(light).toHaveBeenCalledOnce();
+    expect(full).not.toHaveBeenCalled();
+    const mesh = flight.root.children[0] as THREE.Mesh;
+    expect(mesh.geometry).not.toBe(stage.geometry);
+    expect(mesh.geometry.index).toBe(stage.geometry.index);
+    flight.dispose();
+    finaleShip('medium', full, light)!.dispose();
+    expect(light).toHaveBeenCalledOnce();
+    expect(full).toHaveBeenCalledOnce();
   });
 
   it('keeps the cool edge light, and lets go of its own copies only', () => {

@@ -263,6 +263,8 @@ describe('the cab around the rig', () => {
     // The bristle tufts (instanced) and their sweep arc stay.
     expect(others.length).toBe(2);
     stage.setCabView(true);
+    // Updating the shared probe must never turn its outside hull back on around the player.
+    stage.update({ frameDt: 1 / 72, nowSec: 1, eye: new THREE.Vector3(10, 2, 12), metresPerUnit: 1, reducedMotion: true });
     expect(hull!.visible).toBe(false);
     expect(dome!.visible).toBe(false);
     expect(others.every((o) => o.visible)).toBe(true);

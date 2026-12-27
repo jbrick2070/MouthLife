@@ -228,7 +228,9 @@ export class SceneManager {
   private journeyStage = false;
   // Both flower batches hold this one colour, including a batch that finishes loading after a city switch.
   private readonly flowerAccent = new THREE.Vector4(0, 0, 0, 0);
-  private readonly compactLoads: Record<CompactSprite, Promise<void> | null> = { germ: null, sugar: null, colony: null };
+  private readonly compactLoads: Record<CompactSprite | 'ship', Promise<void> | null> = {
+    ship: null, germ: null, sugar: null, colony: null,
+  };
 
   private companionArch!: CompanionArchBuild;
   /** The stage's light copies of the teeth; null until they are here. */
@@ -683,14 +685,19 @@ export class SceneManager {
   /**
    * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
    * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
-   * On Low, HYDRA-II loads only the compact wheel and crystal, never the full sprite pack.
+   * On Low, HYDRA-II loads the small hull and its neighbours independently, never the full sprite pack.
    */
   private loadSpriteModels(): void {
     if (!this.webglAvailable || this.graphicsState !== 'ready') return;
     if (this.activeTier === 'low') {
       if (this.journeyStage) {
+        if (!this.compactLoads.ship) {
+          this.loadCompact('ship', SpriteModels.loadCompactShip(), ship => this.entityBatch.setCompactShip(ship));
+        }
         for (const kind of COMPACT_SPRITES) {
-          if (!this.compactLoads[kind]) this.loadCompact(kind);
+          if (!this.compactLoads[kind]) {
+            this.loadCompact(kind, SpriteModels.loadCompact(kind, this.flowerAccent), mesh => this.entityBatch.setCompact(kind, mesh));
+          }
         }
       }
       return;
@@ -707,13 +714,15 @@ export class SceneManager {
     });
   }
 
-  private loadCompact(kind: CompactSprite): void {
-    const pending = SpriteModels.loadCompact(kind, this.flowerAccent).then(async (mesh) => {
+  private loadCompact<T extends THREE.Object3D & { dispose(): void }>(
+    kind: CompactSprite | 'ship', request: Promise<T | null>, install: (mesh: T) => void
+  ): void {
+    const pending = request.then(async (mesh) => {
       // A tier change or return to Home can interrupt the fetch or any band of the GPU upload.
       const current = (): boolean => this.compactLoads[kind] === pending;
       const ready = mesh && current() && await this.warmed(mesh, current);
       if (mesh && ready && current() && this.graphicsState === 'ready') {
-        this.entityBatch.setCompact(kind, mesh);
+        install(mesh);
       } else {
         mesh?.dispose();
         if (current()) this.compactLoads[kind] = null;
@@ -723,6 +732,10 @@ export class SceneManager {
   }
 
   private releaseCompactSprites(): void {
+    if (this.compactLoads.ship) {
+      this.compactLoads.ship = null;
+      this.entityBatch.setCompactShip(null);
+    }
     for (const kind of COMPACT_SPRITES) {
       if (!this.compactLoads[kind]) continue;
       this.compactLoads[kind] = null;

@@ -19,6 +19,24 @@ What changed in the web game (also Android and Windows) and in the iPhone, iPad 
 | Home's globe in the middle of its free sky, clear of an open panel | `measureHubBand` in `SceneManager.ts` (no panel lift) | `homeEarthFit` in `BrushCamera.swift` (from build 25) |
 | Round stars | `OrbitalEarthBackdrop.ts` | already round |
 
+## HYDRA-II on Low
+
+The browser, Android and Windows draw the compact hull in Geyser Reef, Prism Vault and Baltimore.
+It comes from the [painted Meshy model](licenses/apple-models.md) in `AppleModels/hydra1.usdz`.
+The native Apple game and higher flat graphics settings already use the 16,000-triangle hull.
+Quest uses its own cockpit, brush and exterior. Keep the flat model files out of the headset bundle.
+
+To rebuild just the compact hull, run this from the project root with Blender and `cwebp` installed.
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup --python-exit-code 1 -P scripts/web-models/exportSprites.py -- --compact-hydra
+```
+
+The export fits 4,800 triangles to the original dimensions and writes `hydra1_light.mlp`,
+`hydra1_light.webp` and `hydra1_light_normal.webp` under `src/assets/models/`. Both maps are 768 × 768.
+The wings, earned colors and exhaust stay separate. A victory flight takes the warmed hull once at
+startup. If the hull is unavailable, it keeps the fallback for the whole flight.
+
 ## Files
 
 - `teeth/<name>.mlp`, and `<name>_stage.mlp` (light copies for the stages), come from the VR edition's Meshy originals

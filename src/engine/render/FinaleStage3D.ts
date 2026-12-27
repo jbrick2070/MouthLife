@@ -162,6 +162,8 @@ export interface FinaleCity3D {
 /** How the show is drawn: the game's quality tier (default Ultra), and whether the ending plays. */
 export interface FinaleLookOptions {
   inlays?: HydraInlays;
+  /** Read once, when a bonus flight starts. No request or mid-flight replacement. */
+  compactHull?: () => import('./models/spriteModels').ShipModel | null;
   quality?: QualityTier;
   withEnding?: boolean;
 }
@@ -1935,7 +1937,7 @@ export class FinaleStage3D {
     thruster.scale.setScalar(1.6);
     craft.add(core, dome, thruster);
     // its 3D model instead, when the stage has it in memory
-    this.ship = this.renderer ? finaleShip(this.quality) : null;
+    this.ship = this.renderer ? finaleShip(this.quality, undefined, look.compactHull) : null;
     this.showShip(craft);
     if (this.signIndex >= FINALE_HOST_IDS.length) {
       const wings = hydraIIMesh(false, look.inlays);

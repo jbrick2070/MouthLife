@@ -27,7 +27,7 @@ import { zipLandingOpacity } from './brushCamera';
 import type { WorldSession } from '../sim/WorldSession';
 import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
-import type { SpriteModels } from './models/spriteModels';
+import type { CompactShip, SpriteModels } from './models/spriteModels';
 import { COLONY_TINT, COMPACT_SPRITES, type CompactSprite, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
 import { hydraIIGeometry, hydraIIMesh, hydraInlays, type HydraInlays } from './models/hydraII';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
@@ -591,6 +591,7 @@ export class EntityBatchRenderer {
   private readonly builtUpShip: THREE.Object3D[] = [];
   /** The flat game's 3D models (`setSpriteModels`); the VR edition never sets them. */
   private sprites: SpriteModels | null = null;
+  private compactShip: CompactShip | null = null;
   private readonly germRolls = new Map<number, GermRoll>();
   /** Where things that never move stand, by id: the ground under their whole footprint. */
   private readonly standing = new Map<string, number>();
@@ -1076,6 +1077,22 @@ export class EntityBatchRenderer {
     if (this.trackedCartridge) models.setStage(this.trackedCartridge.hostId);
   }
 
+  /** A bonus victory may borrow this hull only after the stage has warmed it. */
+  get compactHull(): CompactShip | null { return this.compactShip; }
+
+  setCompactShip(ship: CompactShip | null): void {
+    if (ship === this.compactShip) return;
+    this.compactShip?.removeFromParent();
+    this.compactShip?.dispose();
+    this.compactShip = ship;
+    if (ship) {
+      ship.visible = false; // sync the first pose before showing it
+      this.probeGroup.add(ship);
+    } else if (!this.sprites) {
+      for (const part of this.builtUpShip) part.visible = true;
+    }
+  }
+
   /** This warm batch owns its two textures. Never enable the full sprite pack for it. */
   setCompact(kind: CompactSprite, mesh: THREE.InstancedMesh | null): void {
     const old = this.compact[kind];
@@ -1252,8 +1269,13 @@ export class EntityBatchRenderer {
   ): void {
     const cart = session.cartridge;
     const models = this.qualityTier === 'low' ? null : this.sprites;
+    const hull = models ?? (session.hydraII && this.qualityTier === 'low' ? this.compactShip : null);
+    // Quest controls its own exterior visibility from the seat. Only flat games install replacements.
+    if (this.sprites || this.compactShip) {
+      if (this.compactShip) this.compactShip.visible = hull === this.compactShip;
+      for (const part of this.builtUpShip) part.visible = !hull;
+    }
     if (this.sprites) {
-      for (const part of this.builtUpShip) part.visible = !models;
       for (const part of [this.sprites.ship, this.sprites.core, this.sprites.germs, this.sprites.sugars, this.sprites.sugarRings, this.sprites.colonies]) {
         part.visible = !!models;
       }
@@ -1281,12 +1303,12 @@ export class EntityBatchRenderer {
     const hover = Math.sin(motionTime * 6.5) * 0.08;
     const bank = Math.max(-0.35, Math.min(0.35, (session.probeSpeed / 9.2) * 0.22));
     this.probeGroup.position.set(session.probePos.x, session.probeY + 0.62 + hover, session.probePos.z);
-    if (models) {
+    if (hull) {
       // The model's floats rest on the tooth, over the bumps under its whole hull.
       const ground = Math.max(session.probeY, groundUnder(cart, session.probePos.x, session.probePos.z, PROBE_RADIUS));
       this.probeGroup.position.y = ground + 0.52;
     }
-    this.probeGroup.rotation.set(zipping ? 0.25 : models ? 0 : bank * Math.sin(motionTime * 2.0) * 0.3, -session.probeFacingRad, zipping ? -0.18 : 0);
+    this.probeGroup.rotation.set(zipping ? 0.25 : hull ? 0 : bank * Math.sin(motionTime * 2.0) * 0.3, -session.probeFacingRad, zipping ? -0.18 : 0);
     const zipStretch = zipping ? 1.25 : 1.0;
     this.probeGroup.scale.set(zipStretch, zipping ? 0.85 : 1.0, zipping ? 0.9 : 1.0);
 
@@ -1304,18 +1326,21 @@ export class EntityBatchRenderer {
       this.jetWash.material.opacity = 0.35 + 0.6 * throttle;
     }
 
-    const sonicAmp = scrubbingActive ? 0.42 : 0.07;
-    const sonicFreq = scrubbingActive ? 62 : 9;
-    for (let i = 0; i < this.tuftRest.length; i++) {
-      const r = this.tuftRest[i];
-      const ph = motionTime * sonicFreq + i * 1.7;
-      this.dummy.position.set(r.x + Math.sin(ph) * 0.02 * (scrubbingActive ? 1 : 0.3), -0.42, r.z);
-      this.dummy.rotation.set(Math.sin(ph) * sonicAmp, 0, Math.cos(ph * 0.9) * sonicAmp * 0.6);
-      this.dummy.scale.set(1, scrubbingActive ? 1.08 + Math.sin(ph * 1.3) * 0.08 : 1, 1);
-      this.dummy.updateMatrix();
-      this.bristleTuftInst.setMatrixAt(i, this.dummy.matrix);
+    // Only the fallback hull uses the individual moving bristles.
+    if (!hull) {
+      const sonicAmp = scrubbingActive ? 0.42 : 0.07;
+      const sonicFreq = scrubbingActive ? 62 : 9;
+      for (let i = 0; i < this.tuftRest.length; i++) {
+        const r = this.tuftRest[i];
+        const ph = motionTime * sonicFreq + i * 1.7;
+        this.dummy.position.set(r.x + Math.sin(ph) * 0.02 * (scrubbingActive ? 1 : 0.3), -0.42, r.z);
+        this.dummy.rotation.set(Math.sin(ph) * sonicAmp, 0, Math.cos(ph * 0.9) * sonicAmp * 0.6);
+        this.dummy.scale.set(1, scrubbingActive ? 1.08 + Math.sin(ph * 1.3) * 0.08 : 1, 1);
+        this.dummy.updateMatrix();
+        this.bristleTuftInst.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.bristleTuftInst.instanceMatrix.needsUpdate = true;
     }
-    this.bristleTuftInst.instanceMatrix.needsUpdate = true;
 
     // Counter-rotating sonic rings (fast + blurred while scrubbing) and reactive Surge core
     if (!reducedMotion) this.ringSpin = (this.ringSpin + dt * (scrubbingActive ? 34 : 3.2)) % (Math.PI * 40);
@@ -1327,9 +1352,9 @@ export class EntityBatchRenderer {
     hullUniforms.uCoreScale.value = corePulse;
     (hullUniforms.uCoreColor.value as THREE.Color).setHex(0x14b8a6).lerp(this.tmpColor.setHex(surgeReady ? 0xfde047 : 0x67e8f9), surgeReady ? 1 : surge01);
 
-    if (models) {
-      models.core.scale.setScalar(surgeReady ? (reducedMotion ? 1.16 : 1.16 + 0.16 * Math.sin(nowSec * 8)) : 0.65 + 0.45 * surge01);
-      models.core.material.color.copy(hullUniforms.uCoreColor.value as THREE.Color);
+    if (hull) {
+      hull.core.scale.setScalar(surgeReady ? (reducedMotion ? 1.16 : 1.16 + 0.16 * Math.sin(nowSec * 8)) : 0.65 + 0.45 * surge01);
+      hull.core.material.color.copy(hullUniforms.uCoreColor.value as THREE.Color);
     }
 
     const arcScale = session.hasBassUpgrade ? BRUSH_BASS_ARC_RAD / BRUSH_BASE_ARC_RAD : 1.0;
@@ -1339,7 +1364,7 @@ export class EntityBatchRenderer {
       1,
       overdriveScale * arcScale * (scrubbingActive ? 1.08 + Math.sin(motionTime * 36) * 0.08 : 0.92)
     );
-    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : this.sprites ? (scrubbingActive ? 0.35 : 0.07) : scrubbingActive ? 0.62 : 0.22;
+    (this.bristleArcMesh.material as THREE.MeshBasicMaterial).opacity = zipping ? 0 : this.sprites || hull ? (scrubbingActive ? 0.35 : 0.07) : scrubbingActive ? 0.62 : 0.22;
 
     // Hover wake rings expanding beneath the craft
     const hydroSonic = scrubbingActive && !zipping && session.hasHydroSonicUpgrade;
@@ -1355,7 +1380,7 @@ export class EntityBatchRenderer {
       this.wakeRingInst.setColorAt(i, this.tmpColor.setRGB(hydroSonic ? fade : fade * 0.6, fade, fade));
     }
     // The 3D ship has its own rings and shadow; the wake then shows only a zip and the Hydro-Sonic upgrade at work.
-    this.wakeRingInst.visible = !report && (!models || zipping || hydroSonic);
+    this.wakeRingInst.visible = !report && (!hull || zipping || hydroSonic);
     this.wakeRingInst.instanceMatrix.needsUpdate = true;
     if (this.wakeRingInst.instanceColor) this.wakeRingInst.instanceColor.needsUpdate = true;
 
@@ -1896,6 +1921,7 @@ export class EntityBatchRenderer {
 
   dispose(): void {
     this.releaseFoils();
+    this.setCompactShip(null);
     for (const kind of COMPACT_SPRITES) this.setCompact(kind, null);
     this.probeHullShadowMat.dispose();
     this.shadowTex.dispose();
