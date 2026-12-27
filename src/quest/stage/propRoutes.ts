@@ -42,7 +42,7 @@ export const PROP_ROUTES: Readonly<Record<string, PropRoute>> = {
   // Canals: descend the west locks and double back through the upper terrace to the east pair.
   world_7: {
     points: [
-      p(6, 8.5), p(10, 9.2), p(10, 14.8), p(14.5, 15.5), p(20.5, 17.5), p(25, 18.2), p(25, 23.8),
+      p(9, 7.4), p(10, 9.2), p(10, 14.8), p(14.5, 15.5), p(20.5, 17.5), p(25, 18.2), p(25, 23.8),
       p(25, 18.2), p(20.5, 17.5), p(14.5, 15.5), p(10, 14.8), p(10, 9.2), p(20, 5.7), p(34, 5.7),
       p(39, 8.2), p(39, 13.8), p(43.5, 14.5), p(49.5, 16.5), p(54, 17.2), p(54, 22.8),
     ],

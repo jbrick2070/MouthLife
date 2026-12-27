@@ -433,6 +433,20 @@ describe('bonus city routes', () => {
     }
   });
 
+  it('gives the opening view of the pier a quiet start before the first zip prompt', () => {
+    const canal = getCartridgeById('world_7');
+    const { session } = makeSession(canal);
+    const hint = () => findNearestZipMouth(session.probePos, canal.interdentalAlleys, canal.wallBoxes);
+    expect(hint()).toBeNull();
+    // Let the player read the goal with auto-scrub on, without inflaming the bank.
+    for (let i = 0; i < 180; i++) session.step(1 / 60, { ...IDLE, scrubHeld: true });
+    expect(session.chemistry.getMaxGumIrritation()).toBe(0);
+    expect(hint()).toBeNull();
+    // A short move toward the foreground brings the lock into range.
+    for (let i = 0; i < 12; i++) session.step(1 / 60, { ...IDLE, moveZ: 1 });
+    expect(hint()?.alley.id).toBe('alley_pier');
+  });
+
   it('keeps both canal banks tender and leaves the lock floors safe for scrubbing', () => {
     const { session } = makeSession(getCartridgeById('world_7'));
     for (const x of [10, 54]) {

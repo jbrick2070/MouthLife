@@ -1073,7 +1073,8 @@ public let world7LanternCanals = WorldCartridge(
     parTimeSec: 320.0,
     basePellicleDensity: 0.49,
     baselinePh: 7.0,
-    probeSpawn: Vec2(x: 6.0, z: 8.5),
+    probeSpawn: Vec2(x: 9.0, z: 7.4),
+    probeSpawnFacingRad: 1.5707963267948966,
     districts: [
         DistrictDef(
             id: "canal_west",

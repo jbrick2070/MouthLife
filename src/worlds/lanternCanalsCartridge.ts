@@ -18,7 +18,10 @@ export const lanternCanalsCartridge: WorldCartridge = {
   parTimeSec: 320,
   basePellicleDensity: 0.49,
   baselinePh: 7,
-  probeSpawn: { x: 6, z: 8.5 },
+  // See the first lock between the teeth. Face away from the tender bank,
+  // just outside the zip prompt so the player can see both wings at launch.
+  probeSpawn: { x: 9, z: 7.4 },
+  probeSpawnFacingRad: Math.PI / 2,
   challengeBlurb:
     'Keep moving as you brush the pink banks. Zip down through one canal lock and back up through the other.',
   districts: [
