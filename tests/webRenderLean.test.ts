@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from '../src/engine/render/EntityBatchRenderer';
-import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
+import { FinaleStage3D, type FinaleCity3D } from '../src/engine/render/FinaleStage3D';
+import { cityArtForHost } from '../src/config/citySkylines';
+import { FINALE_TIMES, finaleBeads, finaleMeteors } from '../src/config/cityFinale';
 import { GlowPass } from '../src/engine/render/GlowPass';
 import { RinseBackdrop } from '../src/engine/render/RinseBackdrop';
 import { SceneManager } from '../src/engine/render/SceneManager';
@@ -44,6 +46,113 @@ function counting(scene: () => THREE.Scene) {
   };
   return { count, renderer: renderer as unknown as THREE.WebGLRenderer };
 }
+
+describe('victory prop uploads', () => {
+  function city(hostId: string): FinaleCity3D {
+    const art = cityArtForHost(hostId)!;
+    return { hostId, art, plan: art.finale! };
+  }
+
+  function stage(hostId: string, withEnding = false) {
+    vi.stubGlobal('window', { devicePixelRatio: 1, matchMedia: () => ({ matches: false }) });
+    vi.stubGlobal('document', blankDocument());
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const canvas = { addEventListener() {}, removeEventListener() {}, getContext: () => null };
+    const show = new FinaleStage3D(canvas as unknown as HTMLCanvasElement, [city(hostId)], 0, [], false, undefined, { withEnding });
+    return show as unknown as {
+      beads: THREE.InstancedMesh | null;
+      balloons: THREE.Mesh[];
+      meteorLines: THREE.LineSegments | null;
+      wormholePorcelain: THREE.InstancedMesh;
+      wormholeAccent: THREE.InstancedMesh;
+      hideStage(): void;
+      placeWormhole(t: number): void;
+      drawShow(city: FinaleCity3D, time: number, dim: number, hero: number | null): void;
+      setReducedMotion(reduced: boolean): void;
+      dispose(): void;
+    };
+  }
+
+  it('keeps the tunnel buffers idle until the portal opens and on seeking back out', () => {
+    const fx = stage('geyser_reef');
+    expect(fx.balloons).toHaveLength(0);
+    expect(fx.beads).toBeNull();
+    expect(fx.meteorLines).toBeNull();
+    const { wormholePorcelain: white, wormholeAccent: accent } = fx;
+    const attributes = [white.instanceMatrix, white.instanceColor!, accent.instanceMatrix];
+    const versions = () => attributes.map(a => a.version);
+    const frame = (t: number) => { fx.hideStage(); fx.placeWormhole(t); };
+    const idle = versions();
+    frame(11);
+    frame(FINALE_TIMES.portalOpen);
+    expect(versions()).toEqual(idle);
+    frame(FINALE_TIMES.dive + 0.8);
+    expect(white.count).toBeGreaterThan(0);
+    expect(accent.count).toBeGreaterThan(0);
+    for (const attr of attributes) {
+      const count = attr === accent.instanceMatrix ? accent.count : white.count;
+      expect(attr.updateRanges).toEqual([{ start: 0, count: attr.itemSize * count }]);
+    }
+    const active = versions();
+    frame(4);
+    expect(versions()).toEqual(active);
+    expect(white.count + accent.count).toBe(0);
+    fx.dispose();
+  });
+
+  it('uploads only the live meteor endpoints and hides them on a seek or Reduce Motion', () => {
+    const fx = stage('prism_vault');
+    const lines = fx.meteorLines!;
+    const position = lines.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const plan = city('prism_vault');
+    const draw = (t: number) => fx.drawShow(plan, t, 1, 1);
+    for (const t of [1.3, 3, 0.8]) {
+      draw(t);
+      const count = 2 * finaleMeteors(t).length;
+      expect(lines.visible).toBe(true);
+      expect(lines.geometry.drawRange.count).toBe(count);
+      expect(position.updateRanges).toEqual([{ start: 0, count: count * 3 }]);
+    }
+    const version = position.version;
+    for (const t of [-1, 12]) {
+      draw(t);
+      expect(lines.visible).toBe(false);
+    }
+    fx.setReducedMotion(true);
+    draw(3);
+    expect(lines.visible).toBe(false);
+    expect(position.version).toBe(version);
+    fx.setReducedMotion(false);
+    draw(3);
+    expect(lines.visible).toBe(true);
+    expect(position.version).toBe(version + 1);
+    fx.dispose();
+  });
+
+  it('resets props between credit flyovers and does not stream empty bead buffers', () => {
+    const fx = stage('lantern_canals', true);
+    const beads = fx.beads!;
+    const draw = (id: string, t = 3) => fx.drawShow(city(id), t, 1, null);
+    draw('lantern_canals');
+    expect(beads.count).toBe(finaleBeads(3).length);
+    for (const attr of [beads.instanceMatrix, beads.instanceColor!]) {
+      expect(attr.updateRanges).toEqual([{ start: 0, count: attr.itemSize * beads.count }]);
+    }
+    const version = beads.instanceMatrix.version;
+    draw('lantern_canals', 12);
+    expect(beads.count).toBe(0);
+    expect(beads.instanceMatrix.version).toBe(version);
+    draw('orbit_aurora');
+    expect(fx.meteorLines!.visible).toBe(true);
+    draw('accra');
+    expect(fx.meteorLines!.visible).toBe(false);
+    expect(fx.balloons.some(b => b.visible)).toBe(true);
+    draw('new_orleans');
+    expect(fx.balloons.some(b => b.visible)).toBe(false);
+    expect(beads.count).toBe(finaleBeads(3).length);
+    fx.dispose();
+  });
+});
 
 describe('scene draws per frame', () => {
   const finaleDraws = (quality: 'low' | 'medium' | 'ultra') => {

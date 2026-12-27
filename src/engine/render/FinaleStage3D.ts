@@ -1524,6 +1524,20 @@ function buildCoin(emblem: THREE.BufferGeometry, finish: MolarFinish, env: THREE
 /** How bright the ship's soft glow is. */
 const PROBE_GLOW = 0.45;
 
+/** The rest of the buffer belongs to earlier frames. Only send the part drawn now. */
+function uploadPrefix(attribute: THREE.BufferAttribute, count: number): void {
+  if (!count) return;
+  attribute.clearUpdateRanges();
+  attribute.addUpdateRange(0, count * attribute.itemSize);
+  attribute.needsUpdate = true;
+}
+
+function showInstances(batch: THREE.InstancedMesh, count: number): void {
+  batch.count = count;
+  uploadPrefix(batch.instanceMatrix, count);
+  if (batch.instanceColor) uploadPrefix(batch.instanceColor, count);
+}
+
 export class FinaleStage3D {
   private renderer: THREE.WebGLRenderer | null = null;
 
@@ -1626,9 +1640,9 @@ export class FinaleStage3D {
   private readonly sparks = new GlowPoints(4000);
   private readonly streaks = new GlowStreaks(4500);
   private readonly water: THREE.Mesh;
-  private readonly beads: THREE.InstancedMesh;
+  private readonly beads: THREE.InstancedMesh | null = null;
   private readonly balloons: THREE.Mesh[] = [];
-  private readonly meteorLines: THREE.LineSegments;
+  private readonly meteorLines: THREE.LineSegments | null = null;
   private readonly meteorPos = new Float32Array(12 * 6);
   /** Bonus shows share a camera slot with a campaign crew, while keeping their own art. */
   private readonly signIndex: number;
@@ -1817,41 +1831,50 @@ export class FinaleStage3D {
     this.scene.add(this.sparks.points);
     this.scene.add(this.streaks.mesh);
 
-    // beads, balloons and meteor streaks for the shows that have them
-    const beadGeo = new THREE.SphereGeometry(0.2, 10, 8);
-    const beadMat = new THREE.MeshStandardMaterial({ metalness: 0.4, roughness: 0.3, envMap: this.env });
-    this.track(beadGeo);
-    this.track(beadMat);
-    this.beads = new THREE.InstancedMesh(beadGeo, beadMat, 60);
-    this.beads.count = 0;
-    this.beads.frustumCulled = false;
-    this.scene.add(this.beads);
-    const cloth = new THREE.MeshStandardMaterial({ roughness: 0.6, vertexColors: true, side: THREE.DoubleSide });
-    // lit a little from inside, by its burner
-    cloth.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor * 0.35;');
-    };
-    this.track(cloth);
-    // late in their flight all of them are up
-    for (const { color, color2 } of finaleBalloons(60)) {
-      const geometry = finaleBalloonGeometry(color, color2);
-      this.track(geometry);
-      const g = new THREE.Mesh(geometry, cloth);
-      g.visible = false;
-      this.balloons.push(g);
-      this.scene.add(g);
+    // Credits visit all five shows. A single victory only needs its own props and shaders.
+    // Prepare them even under Reduce Motion in case the player switches it off mid-show.
+    const show = cities[worldIndex]?.plan.show;
+    if (look.withEnding || show === 'beads') {
+      const beadGeo = new THREE.SphereGeometry(0.2, 10, 8);
+      const beadMat = new THREE.MeshStandardMaterial({ metalness: 0.4, roughness: 0.3, envMap: this.env });
+      this.track(beadGeo);
+      this.track(beadMat);
+      this.beads = new THREE.InstancedMesh(beadGeo, beadMat, 60);
+      this.beads.count = 0;
+      this.beads.frustumCulled = false;
+      this.scene.add(this.beads);
     }
-    const meteorGeo = new THREE.BufferGeometry();
-    meteorGeo.setAttribute('position', new THREE.BufferAttribute(this.meteorPos, 3).setUsage(THREE.DynamicDrawUsage));
-    const meteorCol = new Float32Array(12 * 6);
-    for (let i = 0; i < 12; i++) meteorCol.set([1, 1, 1, 0, 0, 0], i * 6);
-    meteorGeo.setAttribute('color', new THREE.BufferAttribute(meteorCol, 3));
-    const meteorMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    this.track(meteorGeo);
-    this.track(meteorMat);
-    this.meteorLines = new THREE.LineSegments(meteorGeo, meteorMat);
-    this.meteorLines.frustumCulled = false;
-    this.scene.add(this.meteorLines);
+    if (look.withEnding || show === 'balloons') {
+      const cloth = new THREE.MeshStandardMaterial({ roughness: 0.6, vertexColors: true, side: THREE.DoubleSide });
+      // lit a little from inside, by its burner
+      cloth.onBeforeCompile = (shader) => {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += vColor * 0.35;');
+      };
+      this.track(cloth);
+      // late in their flight all of them are up
+      for (const { color, color2 } of finaleBalloons(60)) {
+        const geometry = finaleBalloonGeometry(color, color2);
+        this.track(geometry);
+        const g = new THREE.Mesh(geometry, cloth);
+        g.visible = false;
+        this.balloons.push(g);
+        this.scene.add(g);
+      }
+    }
+    if (look.withEnding || show === 'meteors') {
+      const meteorGeo = new THREE.BufferGeometry();
+      meteorGeo.setAttribute('position', new THREE.BufferAttribute(this.meteorPos, 3).setUsage(THREE.DynamicDrawUsage));
+      const meteorCol = new Float32Array(12 * 6);
+      for (let i = 0; i < 12; i++) meteorCol.set([1, 1, 1, 0, 0, 0], i * 6);
+      meteorGeo.setAttribute('color', new THREE.BufferAttribute(meteorCol, 3));
+      const meteorMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+      this.track(meteorGeo);
+      this.track(meteorMat);
+      this.meteorLines = new THREE.LineSegments(meteorGeo, meteorMat);
+      this.meteorLines.frustumCulled = false;
+      this.scene.add(this.meteorLines);
+      this.meteorLines.visible = false;
+    }
 
     // a soft round glow, for sprites
     const glowCanvas = document.createElement('canvas');
@@ -2639,10 +2662,9 @@ export class FinaleStage3D {
 
   /** No beads, balloons or shooting stars on screen (before a city's show, or under another city's credit). */
   private clearShowProps(): void {
-    this.beads.count = 0;
+    if (this.beads) this.beads.count = 0;
     for (const b of this.balloons) b.visible = false;
-    this.meteorPos.fill(0);
-    (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    if (this.meteorLines) this.meteorLines.visible = false;
   }
 
   /**
@@ -2652,10 +2674,8 @@ export class FinaleStage3D {
    */
   private drawShow(city: FinaleCity3D, showT: number, dim: number, hero: number | null = null): void {
     const plan = city.plan;
-    if (showT < 0) {
-      this.clearShowProps();
-      return;
-    }
+    this.clearShowProps();
+    if (showT < 0) return;
     const delay = plan.show === 'meteors' ? 0 : 0.9;
     const scale = hero === null ? 1 : heroSky('burst', hero);
     const thick = hero === null ? 1 : heroSky('spark', hero);
@@ -2708,43 +2728,48 @@ export class FinaleStage3D {
         this.streaks.add(s.x, s.y, s.z, px, py, pz, this.mixed, s.alpha * dim, (s.gen === 0 ? 0.24 : 0.16) * thick);
       }
     });
-    // beads
-    if (plan.show === 'beads' && !this.reducedMotion) {
+    if (this.reducedMotion) return;
+    // Credits can switch between all three kinds of props, including on a backwards seek.
+    if (plan.show === 'beads' && this.beads) {
+      const batch = this.beads;
       const beads = finaleBeads(showT);
-      this.beads.count = beads.length;
       beads.forEach((bead, i) => {
         const p = skylineWorld(bead.x, bead.y, 0);
         this.tmpM.makeTranslation(p[0], p[1], p[2] + 3 + (i % 5) * 0.6);
-        this.beads.setMatrixAt(i, this.tmpM);
-        this.beads.setColorAt(i, this.colA.setHex(bead.color));
+        batch.setMatrixAt(i, this.tmpM);
+        batch.setColorAt(i, this.colA.setHex(bead.color));
       });
-      this.beads.instanceMatrix.needsUpdate = true;
-      if (this.beads.instanceColor) this.beads.instanceColor.needsUpdate = true;
-    } else {
-      this.beads.count = 0;
-    }
-    // balloons
-    const balloons = plan.show === 'balloons' ? finaleBalloons(showT) : [];
-    this.balloons.forEach((g, i) => {
-      const b = balloons[i];
-      g.visible = Boolean(b) && !this.reducedMotion;
-      if (!b) return;
-      const p = skylineWorld(b.x, b.y, 0);
-      g.position.set(p[0], p[1], p[2] + 4 + i * 0.7);
-      g.rotation.y = 0.25 * showT + i;
-    });
-    // shooting stars
-    const meteors = plan.show === 'meteors' && !this.reducedMotion ? finaleMeteors(showT) : [];
-    this.meteorPos.fill(0);
-    meteors.forEach((m, i) => {
+      showInstances(batch, beads.length);
+    } else if (plan.show === 'balloons') {
+      finaleBalloons(showT).forEach((b, i) => {
+        const g = this.balloons[i];
+        const p = skylineWorld(b.x, b.y, 0);
+        g.visible = true;
+        g.position.set(p[0], p[1], p[2] + 4 + i * 0.7);
+        g.rotation.y = 0.25 * showT + i;
+      });
+    } else if (plan.show === 'meteors' && this.meteorLines) {
+      const meteors = finaleMeteors(showT);
+      if (!meteors.length) return;
       const at = T.blazeEnd + showT;
-      const a = hero === null ? skylineWorld(m.x, m.y, 0) : heroSkyAt(m.x, m.y, at, hero, false);
-      const b = hero === null ? skylineWorld(m.tailX, m.tailY, 0) : heroSkyAt(m.tailX, m.tailY, at, hero, false);
-      this.meteorPos.set([a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4], i * 6);
-      // a hairline is lost in the hero shot's sky: a streak of light over it there
-      if (hero !== null) this.streaks.add(a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4, this.sparkWhite, m.alpha, 0.2 * thick);
-    });
-    (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      meteors.forEach((m, i) => {
+        const a = hero === null ? skylineWorld(m.x, m.y, 0) : heroSkyAt(m.x, m.y, at, hero, false);
+        const b = hero === null ? skylineWorld(m.tailX, m.tailY, 0) : heroSkyAt(m.tailX, m.tailY, at, hero, false);
+        const j = i * 6;
+        this.meteorPos[j] = a[0];
+        this.meteorPos[j + 1] = a[1];
+        this.meteorPos[j + 2] = a[2] - 4;
+        this.meteorPos[j + 3] = b[0];
+        this.meteorPos[j + 4] = b[1];
+        this.meteorPos[j + 5] = b[2] - 4;
+        // The hero shot also lays a streak of light over the hairline.
+        if (hero !== null) this.streaks.add(a[0], a[1], a[2] - 4, b[0], b[1], b[2] - 4, this.sparkWhite, m.alpha, 0.2 * thick);
+      });
+      const geometry = this.meteorLines.geometry;
+      geometry.setDrawRange(0, meteors.length * 2);
+      uploadPrefix(geometry.getAttribute('position') as THREE.BufferAttribute, meteors.length * 2);
+      this.meteorLines.visible = true;
+    }
   }
 
   /**
@@ -3120,6 +3145,8 @@ export class FinaleStage3D {
 
   /** The wormhole's teeth, each crown turned toward the tunnel's middle. */
   private placeWormhole(t: number): void {
+    // hideStage already reset both counts. The portal only opens in the final seconds.
+    if (t < T.portalOpen) return;
     const teeth = wormholeTeeth(t, this.reducedMotion);
     const next = finaleClimbStatus(this.finishes).next;
     const tint = this.colB.setHex(WORMHOLE_TINTS[next] ?? WORMHOLE_TINT_ENDING);
@@ -3144,11 +3171,8 @@ export class FinaleStage3D {
         porcelain++;
       }
     }
-    this.wormholePorcelain.count = porcelain;
-    this.wormholeAccent.count = accent;
-    this.wormholePorcelain.instanceMatrix.needsUpdate = true;
-    this.wormholeAccent.instanceMatrix.needsUpdate = true;
-    if (this.wormholePorcelain.instanceColor) this.wormholePorcelain.instanceColor.needsUpdate = true;
+    showInstances(this.wormholePorcelain, porcelain);
+    showInstances(this.wormholeAccent, accent);
   }
 
   /**
@@ -3358,10 +3382,7 @@ export class FinaleStage3D {
     } else {
       this.showOnly(-1);
       this.setSky(-1, t >= E.finaleStart ? 1 : 0.35, t, 1);
-      this.beads.count = 0;
-      for (const b of this.balloons) b.visible = false;
-      this.meteorPos.fill(0);
-      (this.meteorLines.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      this.clearShowProps();
     }
 
     // the molar, its pieces flying in, then a light sweep across it on snap (all Pristine: it turns
@@ -3767,7 +3788,7 @@ export class FinaleStage3D {
     this.sparks.dispose();
     this.streaks.dispose();
     this.glow.dispose();
-    this.beads.dispose();
+    this.beads?.dispose();
     this.mountain.traverse((o) => {
       if (o instanceof THREE.InstancedMesh) o.dispose();
     });
