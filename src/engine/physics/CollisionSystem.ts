@@ -284,6 +284,11 @@ export interface ZipMouthHint {
   blockedToWalking: boolean;
 }
 
+/** The stage never turns. East is right and south is down, clockwise from the right. */
+export function zipHeading(hint: Pick<ZipMouthHint, 'entry' | 'exit'>): number {
+  return Math.atan2(hint.exit.z - hint.entry.z, hint.exit.x - hint.entry.x);
+}
+
 /**
  * Finds the nearest interdental alley mouth around HYDRA-1 for the contextual Zip prompt & 3D reticle.
  * Only reports mouths whose far exit is clear of solid walls (the same rule tryStartCapillaryZip uses).

@@ -1318,6 +1318,7 @@ function bootstrapMouthLife(): void {
       sceneMgr.renderFrame({
         frameDt,
         rawFrameDt,
+        stageDeckTop: activeTelemetryHud?.stageDeckTop,
         nowSec,
         session,
         companion: saveSys.getSave().companion,

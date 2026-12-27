@@ -12,8 +12,9 @@ import {
   type CoachStepId,
 } from '../config/firstCityCoach';
 import { uiTranslator } from '../i18n/uiTranslator';
+import { controlActionName } from './controlsScreen';
 import { DISTRICT_SEAL_CLEAN_RATIO, GUM_TENDER_THRESHOLD, PULP_RESCUE_WIN_CLEAN_RATIO, SURGE_MAX } from '../config/gameConfig';
-import { findNearestZipMouth, sampleTerrainHeight } from '../engine/physics/CollisionSystem';
+import { findNearestZipMouth, sampleTerrainHeight, zipHeading } from '../engine/physics/CollisionSystem';
 import * as diary from '../engine/diagnostics/testDiary';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { InputManager } from '../engine/InputManager';
@@ -215,6 +216,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private calloutLayer: HTMLElement | null = null;
   private callouts: WorldCallout[] = [];
   private zipPromptEl: HTMLElement | null = null;
+  private zipDirection: number | null = null;
   /** What the Zip prompt and the hotkey bar's Surge and Scan say now: they are redrawn only when it changes. */
   private zipTextShown = '';
   private surgeDeskTextShown = '';
@@ -337,6 +339,9 @@ export class TelemetryHudOverlay implements OverlayView {
    * a resize forgets every size (a new screen can change the fonts).
    */
   private labelSizes = new WeakMap<HTMLElement, { key: string; w: number; h: number }>();
+
+  /** Already measured before drawing the HUD. The landing ring must leave this row clear. */
+  get stageDeckTop(): number { return this.frameBounds.deckTop; }
 
   private measureFrameBounds(): void {
     const b = this.frameBounds;
@@ -790,6 +795,7 @@ export class TelemetryHudOverlay implements OverlayView {
     }
     this.zipPromptEl = document.createElement('div');
     this.zipPromptEl.className = 'zip-prompt';
+    this.zipDirection = null;
     this.zipTextShown = zipReadyText(this.legend);
     this.zipPromptEl.innerHTML = leadIconHtml(this.zipTextShown);
     this.zipPromptEl.style.opacity = '0';
@@ -799,6 +805,13 @@ export class TelemetryHudOverlay implements OverlayView {
       e.stopPropagation();
       e.preventDefault();
       this.input.triggerVirtualFloss(null);
+    });
+    // Assistive technology can activate the ready direction prompt with a click alone.
+    // A real tap already fired on pointerdown and has a nonzero click count.
+    this.zipPromptEl.addEventListener('click', (event) => {
+      if (event.detail === 0 && this.zipDirection !== null && this.zipPromptEl?.style.pointerEvents === 'auto') {
+        this.input.triggerVirtualFloss(null);
+      }
     });
     this.calloutLayer.appendChild(this.zipPromptEl);
     this.steerHaloEl = document.createElement('div');
@@ -957,16 +970,35 @@ export class TelemetryHudOverlay implements OverlayView {
         ? null
         : findNearestZipMouth(this.session.probePos, cart.interdentalAlleys, cart.wallBoxes);
     const show = Boolean(hint && hint.blockedToWalking);
+    const direction = this.session.hydraII && hint?.inZipRange && show ? zipHeading(hint) : null;
+    if (direction !== this.zipDirection) {
+      this.zipDirection = direction;
+      this.zipPromptEl.classList.toggle('zip-bearing', direction !== null);
+      if (direction !== null && hint) {
+        // The existing Floss glyph points north-east, so rotate it a further eighth turn.
+        this.zipPromptEl.style.setProperty('--zip-turn', String(direction + Math.PI / 4) + 'rad');
+        const dx = hint.exit.x - hint.entry.x, dz = hint.exit.z - hint.entry.z;
+        const move = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'moveRight' : 'moveLeft') : (dz > 0 ? 'moveDown' : 'moveUp');
+        this.zipPromptEl.setAttribute('aria-description', uiTranslator.t(controlActionName(move)));
+      } else {
+        this.zipPromptEl.style.removeProperty('--zip-turn');
+        this.zipPromptEl.removeAttribute('aria-description');
+      }
+    }
     if (hint && show) {
-      const wantText = formatZipPromptText(hint.inZipRange, this.isTouchUi(), zipReadyText(this.legend));
+      const touch = this.isTouchUi();
+      const line = formatZipPromptText(hint.inZipRange, touch, zipReadyText(this.legend));
+      // Translate the entire line before replacing its thread with the directional icon.
+      const wantText = direction !== null && touch ? uiTranslator.t(line) : line;
       if (this.zipTextShown !== wantText) {
         this.zipTextShown = wantText;
-        this.zipPromptEl.innerHTML = leadIconHtml(wantText);
+        const fallback = direction !== null && !wantText.startsWith('🧵') ? FLOSS_ICON_SVG : '';
+        this.zipPromptEl.innerHTML = fallback + leadIconHtml(wantText);
       }
       const y = sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 2.1;
       const sp = this.sceneMgr.worldToScreen(hint.entry.x, y, hint.entry.z);
       const { w, hudBottom, deckTop } = this.frameBounds;
-      const zipKey = `${this.zipPromptEl.textContent}|${this.zipPromptEl.classList.contains('ready')}`;
+      const zipKey = `${this.zipPromptEl.textContent}|${hint.inZipRange}|${direction !== null}`;
       const { w: promptW, h: promptH } = this.labelSize(this.zipPromptEl, zipKey, 240, 40);
       const halfW = Math.min(w * 0.46, promptW * 0.5);
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x));

@@ -502,6 +502,12 @@ export function arrivalCameraInBand(
   };
 }
 
+/** Fade the landing ring over the last 16 CSS pixels before the controls, leaving 4 clear.
+ * Distance only, so it stays still when the player stops. Swift twin in BrushCamera. */
+export function zipLandingOpacity(rimY: number, deckTop: number): number {
+  return clamp((deckTop - rimY - 4) / 16, 0, 1);
+}
+
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
 export function stageCamera(
   probeX: number,

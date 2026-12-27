@@ -544,6 +544,21 @@ public enum BrushCamera {
         isPortrait(aspect: aspect) ? height : min(height, width * aspect * 0.55)
     }
 
+    /// The fixed south view puts the near rim at +Z. Include the thickness of the torus below it.
+    public static func zipLandingOpacity(
+        at center: SIMD3<Double>, pose: CameraPose, aspect: Double, height: Double, deckTop: Double
+    ) -> Double {
+        let rim = center + SIMD3(0, -0.05, 0.54)
+        let projected = picturePart(of: rim, pose: pose, verticalFovDeg: fovDeg(aspect: aspect))
+        return zipLandingOpacity(rimY: projected.down * height, deckTop: deckTop)
+    }
+
+    /// Fade the landing ring over the last 16 points before the controls, leaving 4 clear.
+    /// Distance only, so it stays still when the player stops. Web twin in brushCamera.ts.
+    public static func zipLandingOpacity(rimY: Double, deckTop: Double) -> Double {
+        clamp((deckTop - rimY - 4) / 16, 0, 1)
+    }
+
     /// A city stage, upright or sideways: south of the ship, looking down and a little ahead of it.
     /// The player's zoom choices for a city stage, as the button shows them: 1x is the camera above; 2x
     /// is the close-up (owner, 2026-12-17; 3x was tried and was too close).

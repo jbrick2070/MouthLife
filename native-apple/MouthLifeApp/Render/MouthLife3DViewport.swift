@@ -218,7 +218,7 @@ public final class InteractiveMetalSCNView: SCNView {
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        controller?.updateViewportSize(bounds.size)
+        controller?.updateViewportSize(bounds.size, safeBottom: safeAreaInsets.bottom)
         // Rotation, Stage Manager, split view or an iPhone Duo split change: held keys and controller
         // buttons let go and need a fresh press. A layout pass with the same size changes nothing, and
         // the owning finger keeps steering.

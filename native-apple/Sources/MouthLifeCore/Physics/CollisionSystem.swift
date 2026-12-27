@@ -11,6 +11,9 @@ public struct ZipCandidate: Equatable, Sendable {
 }
 
 public struct ZipMouthHint: Equatable, Sendable {
+    /// The stage never turns. East is right and south is down, clockwise from the right.
+    public var heading: Double { atan2(exit.z - entry.z, exit.x - entry.x) }
+
     public var alley: InterdentalAlleyDef
     public var entry: Vec2
     public var exit: Vec2

@@ -20,7 +20,9 @@ import {
   SMOOTH_BASK_THRESHOLD,
   SURGE_MAX,
 } from '../../config/gameConfig';
-import { findNearestZipMouth, groundUnder, resolveCircleCollisions, sampleTerrainHeight } from '../physics/CollisionSystem';
+import type { CanvasViewport } from '../canvasViewport';
+import { findNearestZipMouth, groundUnder, resolveCircleCollisions, sampleTerrainHeight, zipHeading } from '../physics/CollisionSystem';
+import { zipLandingOpacity } from './brushCamera';
 import type { WorldSession } from '../sim/WorldSession';
 import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
@@ -547,6 +549,8 @@ function buildZipReticleGeometry(): THREE.BufferGeometry {
 /** How many soft contact shadows the enamel shader can draw at once. */
 export const MAX_CONTACT_SHADOWS = 16;
 
+const LANDING_OPACITY = 0.88;
+
 export class EntityBatchRenderer {
   readonly arcadeEntitiesGroup = new THREE.Group();
   readonly sharedFxGroup = new THREE.Group();
@@ -559,10 +563,28 @@ export class EntityBatchRenderer {
 
   private foils?: ReturnType<typeof hydraIIMesh>;
   private jetWash?: ReturnType<typeof hydraIIMesh>;
-  private zipLanding = new THREE.Mesh(
+  private readonly landingRim = new THREE.Vector3();
+  private readonly zipLanding = new THREE.Mesh(
     new THREE.RingGeometry(0.44, 0.54, 32).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: 0xfff4b0, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ color: 0xfff4b0, side: THREE.DoubleSide, transparent: true, opacity: LANDING_OPACITY, depthWrite: false }),
   );
+
+  get hasZipLanding(): boolean { return this.zipLanding.visible; }
+
+  /** Flat screens only. Once the camera has followed the ship, project the lowest rim
+   * (+Z in the fixed south view). Keep the destination anchored to the real exit. */
+  fitZipLanding(camera: THREE.PerspectiveCamera, vp: Readonly<CanvasViewport>, deckTop: number): void {
+    if (!this.zipLanding.visible) return;
+    camera.updateMatrixWorld();
+    const rim = this.landingRim.copy(this.zipLanding.position);
+    rim.z += this.zipLanding.geometry.parameters.outerRadius;
+    rim.project(camera);
+    const bottom = vp.top + (1 - rim.y) * 0.5 * vp.height;
+    const alpha = zipLandingOpacity(bottom, Math.min(deckTop, vp.top + vp.height));
+    this.zipLanding.material.opacity = LANDING_OPACITY * alpha;
+    this.zipLanding.visible = alpha > 0;
+  }
+
   /** The ship's built-up parts (hull, dome, brush tufts): hidden while the 3D model stands in for them. */
   private readonly builtUpShip: THREE.Object3D[] = [];
   /** The flat game's 3D models (`setSpriteModels`); the VR edition never sets them. */
@@ -1335,17 +1357,16 @@ export class EntityBatchRenderer {
     this.zipLanding.visible = session.hydraII && !!hint?.inZipRange;
     if (hint) {
       if (this.zipLanding.visible) {
+        this.zipLanding.material.opacity = LANDING_OPACITY;
         const { x, z } = hint.exit;
         this.zipLanding.position.set(x, groundUnder(cart, x, z, 0.6) + 0.35, z);
       }
-      const ex = hint.exit.x - hint.entry.x;
-      const ez = hint.exit.z - hint.entry.z;
       const y = session.hydraII
         ? groundUnder(cart, hint.entry.x, hint.entry.z, 0.6) + 0.35
         : sampleTerrainHeight(cart, hint.entry.x, hint.entry.z) + 0.12;
       this.zipReticle.visible = true;
       this.zipReticle.position.set(hint.entry.x, y, hint.entry.z);
-      this.zipReticle.rotation.set(0, -Math.atan2(ez, ex), 0);
+      this.zipReticle.rotation.set(0, -zipHeading(hint), 0);
       const pulse = hint.inZipRange ? 1.04 + Math.sin(motionTime * 10) * 0.12 : 0.88 + Math.sin(motionTime * 4) * 0.05;
       this.zipReticle.scale.setScalar(pulse);
       this.zipReticleMat.color.setHex(alleyHex);

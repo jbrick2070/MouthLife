@@ -1,4 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { PerspectiveCamera } from 'three';
+import { findNearestZipMouth, zipHeading } from '../src/engine/physics/CollisionSystem';
+import { fovDeg, stageCamera, zipLandingOpacity } from '../src/engine/render/brushCamera';
+import { uiTranslator } from '../src/i18n/uiTranslator';
+import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 import { EventBus } from '../src/engine/EventBus';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
@@ -19,6 +24,87 @@ function cross(s: WorldSession, gap = 0, reverse = false) {
 }
 
 describe('HYDRA-II', () => {
+  it('points through each gap and reverses on arrival, independent of the ship’s heading', () => {
+    for (const id of BONUS_WORLD_IDS) {
+      const cart = getCartridgeById(id);
+      for (const { endpointA: a, endpointB: b } of cart.interdentalAlleys) {
+        for (const [from, to] of [[a, b], [b, a]]) {
+          const hint = findNearestZipMouth(from, cart.interdentalAlleys, cart.wallBoxes)!;
+          expect(hint.inZipRange && hint.blockedToWalking).toBe(true);
+          expect(hint.exit).toEqual(to);
+          const angle = zipHeading(hint);
+          const length = Math.hypot(to.x - from.x, to.z - from.z);
+          expect(Math.cos(angle)).toBeCloseTo((to.x - from.x) / length);
+          expect(Math.sin(angle)).toBeCloseTo((to.z - from.z) / length);
+        }
+      }
+    }
+  });
+
+  it('translates the complete touch prompt, turns on the return and clears the direction on pause', async () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const attrs = new Map<string, string>();
+    const prompt = {
+      innerHTML: '',
+      style: { setProperty: attrs.set.bind(attrs), removeProperty: attrs.delete.bind(attrs) },
+      setAttribute: attrs.set.bind(attrs), removeAttribute: attrs.delete.bind(attrs),
+      classList: { toggle() {}, remove() {} },
+    };
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    Object.assign(hud, {
+      session, input: {}, paused: false, zipPromptEl: prompt, isTouchUi: () => true,
+      frameBounds: { w: 390, h: 844, hudBottom: 80, deckTop: 750 },
+      labelSize: () => ({ w: 140, h: 40 }),
+      sceneMgr: { worldToScreen: () => ({ x: 260, y: 305, visible: true }) },
+    });
+    await uiTranslator.setLanguage('es');
+    try {
+      hud.legend = hud.legendNow();
+      session.probePos = { x: 37, z: 13.25 };
+      hud.tickZipPrompt();
+      expect(prompt.innerHTML).toContain('¡Toca para lanzar!');
+      expect(attrs.get('aria-description')).toBe(uiTranslator.t('Move down'));
+      expect(parseFloat(attrs.get('--zip-turn')!)).toBeCloseTo(3 * Math.PI / 4);
+      session.probePos = { x: 38, z: 17.8 };
+      hud.tickZipPrompt();
+      expect(attrs.get('aria-description')).toBe(uiTranslator.t('Move up'));
+      expect(parseFloat(attrs.get('--zip-turn')!)).toBeCloseTo(-Math.PI / 4);
+      hud.paused = true;
+      hud.tickZipPrompt();
+      expect(attrs.has('--zip-turn')).toBe(false);
+      expect(attrs.has('aria-description')).toBe(false);
+    } finally {
+      await uiTranslator.setLanguage('en');
+    }
+  });
+
+  it('keeps the first Baltimore landing and clears the controls at both vault zooms', () => {
+    const session = new WorldSession(new EventBus());
+    const batch = new EntityBatchRenderer();
+    const aspect = 390 / 844;
+    const camera = new PerspectiveCamera(fovDeg(aspect), aspect, 0.1, 100);
+    function ring(id: string, x: number, z: number, zoom: number, top = 0) {
+      session.loadCartridge(getCartridgeById(id), createDefaultSave());
+      session.probePos = { x, z };
+      batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+      const pose = stageCamera(x, z, true, 64, 32, zoom);
+      camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
+      camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
+      expect(batch.hasZipLanding).toBe(true);
+      batch.fitZipLanding(camera, { top, left: 0, width: 390, height: 844 }, 750);
+      return batch.hasZipLanding;
+    }
+    expect(ring('world_8', 37, 13.25, 1)).toBe(false);
+    expect(ring('world_8', 37, 13.25, 2)).toBe(false);
+    expect(ring('world_7', 9, 8.94, 1)).toBe(true);
+    expect(ring('world_7', 9, 8.94, 1, 80)).toBe(false);
+    expect(zipLandingOpacity(738, 750)).toBe(0.5);
+    expect(zipLandingOpacity(746, 750)).toBe(0);
+    batch.dispose();
+  });
+
   for (const id of BONUS_WORLD_IDS) {
     it(id + ' pays once per crossing, resets between dives, and never banks overflow', () => {
       const s = new WorldSession(new EventBus());

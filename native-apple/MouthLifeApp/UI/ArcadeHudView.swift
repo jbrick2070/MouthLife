@@ -1083,22 +1083,39 @@ public struct ArcadeHudView: View {
             // floss can reach, then the button (web twin: `tickZipPrompt`).
             if showsZipPill, let zipHint = snapshot.nearestZipMouth {
                 let ready = zipHint.inZipRange
+                let showHeading = ready && snapshot.activeMode == .arcade && WorldRegistry.bonusWorldIds.contains(cartridge.id)
+                let line = ready ? zipReadyLine : L10n.t("🦷 Closer to Zip")
                 Button {
                     onFireFlossSmart()
                 } label: {
-                    Text(ready ? zipReadyLine : L10n.t("🦷 Closer to Zip"))
-                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .foregroundStyle(ready ? MLTheme.deepOcean : MLTheme.textPrimary)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(ready ? MLTheme.fluorapatiteGold : MLTheme.cardBg))
+                    HStack(spacing: 5) {
+                        if showHeading {
+                            Image(systemName: "arrow.right.circle.fill")
+                                .font(.system(size: 16, weight: .heavy))
+                                .rotationEffect(.radians(zipHint.heading))
+                                .accessibilityHidden(true)
+                        }
+                        Text(showHeading && line.hasPrefix("🧵 ") ? String(line.dropFirst(2)) : line)
+                    }
+                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(ready ? MLTheme.deepOcean : MLTheme.textPrimary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(ready ? MLTheme.fluorapatiteGold : MLTheme.cardBg))
                 }
                 .buttonStyle(.plain)
+                .accessibilityValue(Text(verbatim: showHeading ? zipDirectionName(zipHint) : ""))
                 .disabled(!ready)
             }
         }
+    }
+
+    private func zipDirectionName(_ hint: ZipMouthHint) -> String {
+        let dx = hint.exit.x - hint.entry.x, dz = hint.exit.z - hint.entry.z
+        let move: ControlAction = abs(dx) > abs(dz) ? (dx > 0 ? .moveRight : .moveLeft) : (dz > 0 ? .moveDown : .moveUp)
+        return L10n.t(ControlsScreenCopy.actionName(move))
     }
 
     @ViewBuilder

@@ -2,6 +2,42 @@ import XCTest
 @testable import MouthLifeCore
 
 final class HydraIITests: XCTestCase {
+    func testHeadingPointsThroughEveryGapAndReversesOnArrival() throws {
+        for id in WorldRegistry.bonusWorldIds {
+            let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))
+            let session = WorldSession(cartridge: cart)
+            for gap in cart.interdentalAlleys {
+                let a = gap.endpointA, b = gap.endpointB
+                for (from, to) in [(a, b), (b, a)] {
+                    session.probePos = from
+                    let hint = try XCTUnwrap(session.nearestZipMouthHint)
+                    XCTAssertTrue(hint.inZipRange && hint.blockedToWalking)
+                    XCTAssertEqual(hint.exit, to)
+                    let length = hypot(to.x - from.x, to.z - from.z)
+                    XCTAssertEqual(cos(hint.heading), (to.x - from.x) / length, accuracy: 1e-8)
+                    XCTAssertEqual(sin(hint.heading), (to.z - from.z) / length, accuracy: 1e-8)
+                }
+            }
+        }
+    }
+
+    func testLandingClearsTheControlsAtBothVaultZoomsAndStaysAtThePier() throws {
+        func ring(_ id: String, _ x: Double, _ z: Double, zoom: Double) throws -> Double {
+            let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))
+            let session = WorldSession(cartridge: cart)
+            session.probePos = Vec2(x: x, z: z)
+            let p = try XCTUnwrap(session.nearestZipMouthHint).exit
+            let h = groundUnder(cartridge: cart, x: p.x, z: p.z, radius: 0.6) + 0.35
+            let pose = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: true, zoom: zoom)
+            return BrushCamera.zipLandingOpacity(at: SIMD3(p.x, h, p.z), pose: pose, aspect: 390 / 844, height: 844, deckTop: 716)
+        }
+        XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: 1), 0)
+        XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: 2), 0)
+        XCTAssertEqual(try ring("world_7", 9, 8.94, zoom: 1), 1)
+        XCTAssertEqual(BrushCamera.zipLandingOpacity(rimY: 738, deckTop: 750), 0.5)
+        XCTAssertEqual(BrushCamera.zipLandingOpacity(rimY: 746, deckTop: 750), 0)
+    }
+
     func testOnlyFirstVisitsChargeInEachDive() throws {
         for id in WorldRegistry.bonusWorldIds {
             let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))

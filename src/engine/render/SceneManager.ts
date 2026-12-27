@@ -1070,7 +1070,10 @@ export class SceneManager {
     /** Live Brush-Along timeline state, or null when no session is running. */
     pacer?: PacerVisualState | null;
     rinseCelebration?: number;
+    stageDeckTop?: number;
   }): void {
+    // A Zip prompt projected by the HUD before this frame already measured the canvas.
+    const hudViewport = this.labelViewportFresh ? this.labelViewportRect : null;
     this.labelViewportFresh = false;
     // Nothing to draw while the context is lost, and nothing ever again once the 3D has failed.
     if (!this.webglAvailable || this.lostWatchdog.lost || this.graphicsState !== 'ready') return;
@@ -1233,6 +1236,9 @@ export class SceneManager {
     );
     this.applyHubViewShift(frameDt);
     this.applyCameraJuice(frameDt, nowSec);
+    if (this.entityBatch.hasZipLanding && params.stageDeckTop !== undefined) {
+      this.entityBatch.fitZipLanding(this.camera, hudViewport ?? this.labelViewport(), params.stageDeckTop);
+    }
     this.stepHomeBalloon(nowSec);
     this.updateFlossCue(pacer, params.activePacerQuadrant);
     const rinsing = pacer?.stage === 'mouthwashBonus';

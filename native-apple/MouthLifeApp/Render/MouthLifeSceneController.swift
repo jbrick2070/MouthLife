@@ -58,6 +58,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public let companionNodes: CompanionArchNodes
     public let probeRig: HydraProbeRig
     private let hydraFoils = HydraFoils()
+    private var zipLandingTarget: SIMD3<Float>?
+    private var stageDeckTop: Float = 0
     private let zipLanding: SCNNode = {
         let ring = SCNTorus(ringRadius: 0.49, pipeRadius: 0.05)
         ring.ringSegmentCount = 32
@@ -682,6 +684,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
         Self.useShadowReceivingLighting(stage.gingivaBedNode.geometry?.firstMaterial)
         Self.configureShadowCasting(stage.rootNode)
+        zipLandingTarget = nil
         zipLanding.removeFromParentNode()
         zipLanding.isHidden = true
         if session.hydraII { stage.rootNode.addChildNode(zipLanding) }
@@ -954,9 +957,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
     // MARK: - Direct Viewport Touch / Pointer Handling (120Hz Responsive)
 
-    public func updateViewportSize(_ size: CGSize) {
+    public func updateViewportSize(_ size: CGSize, safeBottom: CGFloat = 0) {
         guard size.width > 1, size.height > 1 else { return }
         viewportHeightPoints = Float(size.height)
+        // ArcadeHudView puts the 82-point stick and action buttons 12 points above the safe edge.
+        stageDeckTop = viewportHeightPoints - Float(safeBottom) - 82 - 12
         viewportAspect = Float(size.width / size.height)
         // Automatically widen vertical FOV in portrait on iPhone so the full 14-crown arch stays lushly framed
         camera.fieldOfView = CGFloat(BrushCamera.fovDeg(aspect: Double(viewportAspect)))
@@ -1217,6 +1222,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 syncGumTier(activeStageNodes?.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
                 updateArcadeFrame(rawDt: rawDt, dtFloat: dtFloat, motionTime: motionTime)
                 updateCameraRig(dt: dtFloat)
+                updateZipLanding()
                 stageLock.unlock()
             }
         } else {
@@ -1877,21 +1883,18 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             }
         }
 
-        zipLanding.isHidden = true
+        zipLandingTarget = nil
         if let zipHint = snap.nearestZipMouth, zipHint.distToEntry <= GameConfig.zipPromptRadius {
             if !hydraFoils.wings.isHidden && snap.probeZip == nil && zipHint.inZipRange && appMode != .report {
                 let p = zipHint.exit
                 let h = groundUnder(cartridge: cart, x: p.x, z: p.z, radius: 0.6) + 0.35
-                zipLanding.simdPosition = SIMD3<Float>(Float(p.x), Float(h), Float(p.z))
-                zipLanding.isHidden = false
+                zipLandingTarget = SIMD3<Float>(Float(p.x), Float(h), Float(p.z))
             }
             if stage.zipReticleNode.isHidden { stage.zipReticleNode.isHidden = false }
             let y = Float(groundUnder(cartridge: cart, x: zipHint.entry.x, z: zipHint.entry.z, radius: 0.6) + 0.35)
             stage.zipReticleNode.simdPosition = SIMD3<Float>(Float(zipHint.entry.x), y, Float(zipHint.entry.z))
             // The chevrons point through the gap (as on the web), whichever way the gap runs.
-            let ex = zipHint.exit.x - zipHint.entry.x
-            let ez = zipHint.exit.z - zipHint.entry.z
-            stage.zipReticleNode.simdEulerAngles.y = Float(-atan2(ez, ex))
+            stage.zipReticleNode.simdEulerAngles.y = Float(-zipHint.heading)
         } else if !stage.zipReticleNode.isHidden {
             stage.zipReticleNode.isHidden = true
         }
@@ -2202,6 +2205,24 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         // Keep 3D Orbital Earth & starfield gracefully framed behind the arch with cosmic parallax as user orbits
         if appMode == .hub || appMode == .brushAlong { placeHomeEarth(dt: dt, snap: snapNow == true) }
+    }
+
+    /// Project the near rim after the camera follows the ship, including during a zoom.
+    private func updateZipLanding() {
+        guard let target = zipLandingTarget, appMode == .arcade else {
+            if !zipLanding.isHidden { zipLanding.isHidden = true }
+            return
+        }
+        let alpha = BrushCamera.zipLandingOpacity(
+            at: SIMD3<Double>(target),
+            pose: CameraPose(pos: SIMD3<Double>(camCurrentPos), look: SIMD3<Double>(camCurrentLookAt)),
+            aspect: Double(viewportAspect), height: Double(viewportHeightPoints), deckTop: Double(stageDeckTop)
+        )
+        if zipLanding.isHidden != (alpha == 0) { zipLanding.isHidden = alpha == 0 }
+        if alpha > 0 {
+            if zipLanding.simdPosition != target { zipLanding.simdPosition = target }
+            if zipLanding.opacity != CGFloat(alpha) { zipLanding.opacity = CGFloat(alpha) }
+        }
     }
 
     private func placeHomeEarth(dt: Float, snap: Bool) {
