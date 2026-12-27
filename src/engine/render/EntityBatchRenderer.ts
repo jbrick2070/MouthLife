@@ -22,6 +22,7 @@ import {
 } from '../../config/gameConfig';
 import type { CanvasViewport } from '../canvasViewport';
 import { findNearestZipMouth, groundUnder, resolveCircleCollisions, sampleTerrainHeight, zipHeading } from '../physics/CollisionSystem';
+import { showInstances } from './instanceUploads';
 import { zipLandingOpacity } from './brushCamera';
 import type { WorldSession } from '../sim/WorldSession';
 import type { AppMode, QualityTier, WorldCartridge } from '../types';
@@ -664,7 +665,8 @@ export class EntityBatchRenderer {
   private tmpMat = new THREE.Matrix4();
   private timedMaterials: THREE.ShaderMaterial[] = [];
 
-  constructor() {
+  /** Quest addresses particles by pool slot. Flat screens can draw and upload just the live prefix. */
+  constructor(private readonly layout: 'slots' | 'packed' = 'slots') {
     // The hull, counter-rotating rings and Surge core share one opaque draw.
     const parts = [
       buildHydraHullGeometry(),
@@ -901,7 +903,9 @@ export class EntityBatchRenderer {
       this.particleInst.setMatrixAt(i, this.dummy.matrix);
       this.particleInst.setColorAt(i, this.tmpColor.setHex(0xffffff));
     }
-    this.particleInst.count = this.activeParticleCap;
+    // Warm one parked spark before the first update. Three caches its centre to sort the transparent
+    // batch behind the wake and shards. An empty batch would sort at the origin instead.
+    this.particleInst.count = this.layout === 'packed' ? 1 : this.activeParticleCap;
     this.sharedFxGroup.add(this.particleInst);
   }
 
@@ -922,7 +926,7 @@ export class EntityBatchRenderer {
   setQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
     this.activeParticleCap = QUALITY_TIER_SPECS[tier].particleCap;
-    this.particleInst.count = this.activeParticleCap;
+    if (this.layout === 'slots') this.particleInst.count = this.activeParticleCap;
     this.parkParticles(this.activeParticleCap);
   }
 
@@ -934,6 +938,10 @@ export class EntityBatchRenderer {
     for (let i = from; i < this.particles.length; i++) {
       if (!this.particles[i].active) continue;
       this.particles[i].active = false;
+      if (this.layout === 'packed') {
+        this.particleInst.count = 0; // Repack surviving slots on the next update.
+        continue;
+      }
       this.particleInst.setMatrixAt(i, this.dummy.matrix);
       this.particleInst.instanceMatrix.needsUpdate = true;
     }
@@ -1751,6 +1759,7 @@ export class EntityBatchRenderer {
   }
 
   private commit(inst: THREE.InstancedMesh, count: number): void {
+    if (this.layout === 'packed') return showInstances(inst, count);
     // An empty batch that was empty already has nothing to send to the graphics card.
     if (count === 0 && inst.count === 0) return;
     inst.count = count;
@@ -1793,6 +1802,7 @@ export class EntityBatchRenderer {
       this.shardInst.setColorAt(live, this.tmpColor);
       live++;
     }
+    if (this.layout === 'packed') return showInstances(this.shardInst, live);
     this.shardInst.count = live;
     if (live > 0) {
       this.shardInst.instanceMatrix.needsUpdate = true;
@@ -1803,7 +1813,8 @@ export class EntityBatchRenderer {
   private stepParticles(dt: number, showMotes: boolean): void {
     const cap = this.activeParticleCap;
     let dirty = false;
-    let anyActive = false;
+    const packed = this.layout === 'packed';
+    let live = 0;
     for (let i = 0; i < cap; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
@@ -1811,13 +1822,16 @@ export class EntityBatchRenderer {
       p.age += dt;
       if (p.age >= p.life || (p.ambient && !showMotes)) {
         p.active = false;
+        if (packed) continue;
         this.dummy.position.set(0, -999, 0);
         this.dummy.scale.setScalar(0.001);
         this.dummy.updateMatrix();
         this.particleInst.setMatrixAt(i, this.dummy.matrix);
         continue;
       }
-      anyActive = true;
+      // Keep pool indices for simulation and slot order for alpha blending, even across a cursor wrap.
+      const index = packed ? live : i;
+      live++;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
@@ -1829,11 +1843,12 @@ export class EntityBatchRenderer {
       this.dummy.rotation.set(p.age * 3, p.age * 2, 0);
       this.dummy.scale.setScalar(s);
       this.dummy.updateMatrix();
-      this.particleInst.setMatrixAt(i, this.dummy.matrix);
+      this.particleInst.setMatrixAt(index, this.dummy.matrix);
       this.tmpColor.setRGB(p.r, p.g, p.b);
-      this.particleInst.setColorAt(i, this.tmpColor);
+      this.particleInst.setColorAt(index, this.tmpColor);
     }
-    this.particleInst.visible = anyActive;
+    this.particleInst.visible = live > 0;
+    if (packed) return showInstances(this.particleInst, live);
     if (dirty) {
       this.particleInst.instanceMatrix.needsUpdate = true;
       if (this.particleInst.instanceColor) this.particleInst.instanceColor.needsUpdate = true;

@@ -120,6 +120,7 @@ import {
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
 import { SKYLINE_HOST_IDS } from '../../config/citySkylines';
+import { showInstances, uploadPrefix } from './instanceUploads';
 import { GlowPass } from './GlowPass';
 import { finaleRangeCorners } from './models/finaleRange';
 import { finaleBalloonGeometry } from './models/finaleBalloon';
@@ -1540,20 +1541,6 @@ function buildCoin(emblem: THREE.BufferGeometry, finish: MolarFinish, env: THREE
 
 /** How bright the ship's soft glow is. */
 const PROBE_GLOW = 0.45;
-
-/** The rest of the buffer belongs to earlier frames. Only send the part drawn now. */
-function uploadPrefix(attribute: THREE.BufferAttribute, count: number): void {
-  if (!count) return;
-  attribute.clearUpdateRanges();
-  attribute.addUpdateRange(0, count * attribute.itemSize);
-  attribute.needsUpdate = true;
-}
-
-function showInstances(batch: THREE.InstancedMesh, count: number): void {
-  batch.count = count;
-  uploadPrefix(batch.instanceMatrix, count);
-  if (batch.instanceColor) uploadPrefix(batch.instanceColor, count);
-}
 
 export class FinaleStage3D {
   private renderer: THREE.WebGLRenderer | null = null;

@@ -293,6 +293,10 @@ describe('a resize to the size already written', () => {
 type Batches = {
   particles: { active: boolean }[];
   particleInst: THREE.InstancedMesh;
+  shardInst: THREE.InstancedMesh;
+  activeParticleCap: number;
+  particleCursor: number;
+  stepParticles(dt: number, showMotes: boolean): void;
   shadowInst: THREE.InstancedMesh;
   beaconInst: THREE.InstancedMesh;
 };
@@ -300,7 +304,7 @@ type Batches = {
 describe('entity batches', () => {
   it('ends the particles past a lowered cap, so they do not come back frozen', () => {
     const fx = new EntityBatchRenderer();
-    const inner = fx as unknown as Batches & { particleCursor: number };
+    const inner = fx as unknown as Batches;
     fx.setQualityTier('ultra');
     const cap = inner.particleInst.count;
     inner.particleCursor = cap - 4;
@@ -314,7 +318,75 @@ describe('entity batches', () => {
     expect(at.elements[13]).toBe(-999);
   });
 
-  const playing = (beacons: number) => {
+  function expectPacked(batch: THREE.InstancedMesh, count: number) {
+    expect(batch.count).toBe(count);
+    for (const buffer of [batch.instanceMatrix, batch.instanceColor]) {
+      if (buffer) expect(buffer.updateRanges).toEqual([{ start: 0, count: count * buffer.itemSize }]);
+    }
+  }
+
+  it('keeps the original transparent sort depth when prewarming the flat spark shader', () => {
+    const centre = (fx: EntityBatchRenderer) => {
+      fx.useSoftSparks();
+      fx.setQualityTier('medium');
+      const batch = (fx as unknown as Batches).particleInst;
+      batch.computeBoundingSphere();
+      return batch.boundingSphere!.center;
+    };
+    expect(centre(new EntityBatchRenderer('packed'))).toEqual(centre(new EntityBatchRenderer()));
+  });
+
+  it('packs only live sparks in blend order, even after wrapping and before a pending upload', () => {
+    const fx = new EntityBatchRenderer('packed');
+    fx.useSoftSparks();
+    fx.setQualityTier('low');
+    const pool = fx as unknown as Batches;
+    const sparks = pool.particleInst;
+    pool.particleCursor = pool.activeParticleCap - 2;
+    const burst = { y: 2, z: 3, count: 2, speed: 0, upward: 0 };
+    fx.spawnBurst({ ...burst, x: 8, colorHex: 0xff0000, life: 0.3 });
+    fx.spawnBurst({ ...burst, x: 6, colorHex: 0x00ff00, life: 0.1 });
+    pool.stepParticles(0.01, false);
+    expectPacked(sparks, 4);
+    const at = (i: number) => {
+      const m = new THREE.Matrix4(), c = new THREE.Color();
+      sparks.getMatrixAt(i, m);
+      sparks.getColorAt(i, c);
+      return [m.elements[12], c.getHex()];
+    };
+    expect([0, 1, 2, 3].map(at)).toEqual([[6, 0x00ff00], [6, 0x00ff00], [8, 0xff0000], [8, 0xff0000]]);
+    pool.stepParticles(0.1, false);
+    expectPacked(sparks, 2);
+    expect(at(0)).toEqual([8, 0xff0000]);
+    const version = sparks.instanceMatrix.version;
+    pool.stepParticles(0.3, false);
+    expect(sparks.visible).toBe(false);
+    expect(sparks.count).toBe(0);
+    expect(sparks.instanceMatrix.version).toBe(version);
+    fx.spawnBurst({ ...burst, x: 4, colorHex: 0xffffff, count: 1 });
+    pool.stepParticles(0.01, false);
+    expect(sparks.visible).toBe(true);
+    expectPacked(sparks, 1);
+    expect(at(0)).toEqual([4, 0xffffff]);
+  });
+
+  it('drops clipped slots without parking over a packed survivor or reviving stale sparks', () => {
+    const fx = new EntityBatchRenderer('packed');
+    fx.setQualityTier('ultra');
+    const pool = fx as unknown as Batches;
+    pool.particleCursor = pool.activeParticleCap - 1;
+    fx.spawnBurst({ x: 3, y: 1, z: 2, count: 2, speed: 1, colorHex: 0xffffff });
+    pool.stepParticles(0.01, false);
+    expectPacked(pool.particleInst, 2);
+    fx.setQualityTier('low');
+    fx.setQualityTier('ultra');
+    pool.stepParticles(0.01, false);
+    expectPacked(pool.particleInst, 1);
+    expect(pool.particles[0].active).toBe(true);
+    expect(pool.particles.filter(p => p.active)).toHaveLength(1);
+  });
+
+  const playing = (beacons: number, fx = new EntityBatchRenderer()) => {
     const bus = new EventBus();
     const session = new WorldSession(bus);
     session.loadCartridge(plaqueCity, createDefaultSave(), 'ARCADE');
@@ -323,10 +395,26 @@ describe('entity batches', () => {
     session.sucroseCrystals = [];
     session.sites = [];
     session.beacons = Array.from({ length: beacons }, (_, i) => ({ index: i, pos: { x: 10 + i, z: 10 }, collected: false })) as unknown as WorldSession['beacons'];
-    const fx = new EntityBatchRenderer();
     const frame = () => fx.update({ dt: 1 / 60, nowSec: 0, mode: 'ARCADE', session, scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false });
     return { fx, session, frame, inner: fx as unknown as Batches };
   };
+
+  it('limits flat landmark and crystal fragment updates to the visible instances', () => {
+    const { fx, session, frame, inner } = playing(2, new EntityBatchRenderer('packed'));
+    fx.spawnShatter(1, 2, 3, 5);
+    frame();
+    expectPacked(inner.shardInst, 5);
+    expectPacked(inner.beaconInst, 2);
+    const beacons = session.beacons;
+    session.beacons = [];
+    const version = inner.beaconInst.instanceMatrix.version;
+    frame();
+    expect(inner.beaconInst.count).toBe(0);
+    expect(inner.beaconInst.instanceMatrix.version).toBe(version);
+    session.beacons = beacons.slice(0, 1);
+    frame();
+    expectPacked(inner.beaconInst, 1);
+  });
 
   it('uploads an empty batch once when it empties, then not at all', () => {
     const { session, frame, inner } = playing(2);

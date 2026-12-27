@@ -221,7 +221,7 @@ export class SceneManager {
   private homeHat = false;
   /** The stage's city skyline, drawn or in 3D, and its street props; rebuilt with each cartridge. */
   private citySkyline: CityStageSkyline | null = null;
-  readonly entityBatch = new EntityBatchRenderer();
+  readonly entityBatch = new EntityBatchRenderer('packed');
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
   private journeyStage = false;
