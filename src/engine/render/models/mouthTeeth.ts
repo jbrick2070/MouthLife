@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SKYLINE_PROP_PLACE } from '../../../config/citySkylineGeometry';
 import type { ModelMesh } from './modelFile';
 import { buildAlleyWalls, sampleTerrainHeight } from '../../physics/CollisionSystem';
 import type { WorldCartridge } from '../../types';
@@ -31,6 +32,7 @@ export interface CrownPlace {
 /** A stage wall's crowns: their foot under the ground beside them, and their whole height. */
 const WALL_FOOT = 0.75;
 const WALL_TALL = 2.95;
+export const CANAL_WALL_SCALE = 0.65;
 
 /** The teeth behind the board, where the gum meets the city: low, so the landmarks stand clear above them. */
 const RIM = { out: 0.95, foot: 0.8, tall: 1.95, tallEnds: 2.15, deep: 1.8, wide: 2.5 } as const;
@@ -41,8 +43,8 @@ export const STAGE_RIM_FLAG = -2;
  * A stage's teeth: every wall between two districts as a row of crowns that fills its collision box exactly, and the
  * dental arch round the far side and both ends of the board (for show: nothing reaches it).
  */
-export function stageCrownPlaces(c: WorldCartridge, wallScale = 1): CrownPlace[] {
-  const tall = WALL_TALL * wallScale;
+export function stageCrownPlaces(c: WorldCartridge, canals = c.hostId === 'lantern_canals'): CrownPlace[] {
+  const tall = WALL_TALL * (canals ? CANAL_WALL_SCALE : 1);
   const out: CrownPlace[] = [];
   for (const w of [...c.wallBoxes, ...buildAlleyWalls(c)]) {
     const dx = w.maxX - w.minX;
@@ -100,8 +102,24 @@ export function stageCrownPlaces(c: WorldCartridge, wallScale = 1): CrownPlace[]
     }
   };
   row(minX, minZ - RIM.out, maxX, minZ - RIM.out, 0, false);
-  row(minX - RIM.out, minZ, minX - RIM.out, maxZ, Math.PI / 2, true);
-  row(maxX + RIM.out, minZ, maxX + RIM.out, maxZ, -Math.PI / 2, true);
+  if (canals) {
+    // The foils sweep 1.73 units around the hull. Leave 1.80 from its closest
+    // approach to either bank and break the row around each harbor lantern.
+    // The final lantern ends the arch. The 0.30 units beyond it cannot fit a crown.
+    const inset = 2.05;
+    const lanternRoom = 0.78;
+    let start = minZ;
+    for (const fraction of SKYLINE_PROP_PLACE.depthFractions) {
+      const lantern = c.worldDepth * fraction;
+      const end = lantern - lanternRoom;
+      row(minX - inset, start, minX - inset, end, Math.PI / 2, true);
+      row(maxX + inset, start, maxX + inset, end, -Math.PI / 2, true);
+      start = lantern + lanternRoom;
+    }
+  } else {
+    row(minX - RIM.out, minZ, minX - RIM.out, maxZ, Math.PI / 2, true);
+    row(maxX + RIM.out, minZ, maxX + RIM.out, maxZ, -Math.PI / 2, true);
+  }
   return out;
 }
 

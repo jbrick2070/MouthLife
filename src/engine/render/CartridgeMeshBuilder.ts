@@ -3,7 +3,7 @@ import { ORAL_LIGHTING_GLSL, createSunUniforms } from './OralLighting';
 import { buildAlleyWalls, sampleTerrainHeight } from '../physics/CollisionSystem';
 import { distancePointToSegmentSq2D } from '../surface/OralSurfaceGrid';
 import { computeToothSeamsX } from './toothSeams';
-import { STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type CrownPlace, type ToothModels } from './models/mouthTeeth';
+import { CANAL_WALL_SCALE, STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type CrownPlace, type ToothModels } from './models/mouthTeeth';
 import type { AABB2D, WorldCartridge } from '../types';
 
 // ---------------------------------------------------------------------------------------------
@@ -446,9 +446,9 @@ export function buildCartridgeStageGroup(
   arch = true,
   view: 'flat' | 'quest' = 'quest'
 ): CartridgeStageBuild {
-  // A full crown hides the next lane at Baltimore's locks. Keep the arch, footprint
-  // and Quest's independently framed stage intact, even while the models load.
-  const wallScale = view === 'flat' && cartridge.hostId === 'lantern_canals' ? 0.65 : 1;
+  // Frame the canal lanes only in the flat game. Quest has its own viewpoint.
+  const canals = view === 'flat' && cartridge.hostId === 'lantern_canals';
+  const wallScale = canals ? CANAL_WALL_SCALE : 1;
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
 
@@ -528,7 +528,7 @@ export function buildCartridgeStageGroup(
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
   const sculpted = (models: ToothModels, withArch: boolean): THREE.BufferGeometry =>
-    buildModelCrowns(stageCrownPlaces(cartridge, wallScale).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG), models);
+    buildModelCrowns(stageCrownPlaces(cartridge, canals).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG), models);
   let wallGeo: THREE.BufferGeometry | null = null;
   if (teeth) {
     wallGeo = sculpted(teeth, arch);

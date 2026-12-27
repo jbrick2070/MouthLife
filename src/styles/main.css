@@ -2136,7 +2136,8 @@ textarea:focus-visible {
 
 /* In the wide layout the timer sits in the left column. Use the open space
    below the objective so the Baltimore arrival clears the tips of both wings. */
-@media (orientation: landscape) and (min-width: 1180px) and (min-height: 650px) {
+@media (orientation: landscape) and (min-width: 1180px) and (min-height: 650px),
+       (orientation: landscape) and (min-width: 1000px) and (min-height: 521px) and (pointer: fine) and (hover: hover) {
   html:not([data-duo-axis]) .hud-toast.hud-arrival[data-arrival-host="lantern_canals"] {
     position: absolute;
     top: calc(var(--safe-top) + 108px);
@@ -3757,6 +3758,70 @@ textarea:focus-visible {
     width: auto;
     margin: 0;
   }
+}
+/* Between the phone layout and the wide desktop layout the city name, timer
+   and comfort meter can wrap to four lines between the buttons. Give them a row. */
+@media (min-width: 701px) and (max-width: 999px) and (min-height: 521px) and (orientation: landscape) and (pointer: fine) and (hover: hover) {
+  html:not([data-duo-axis]) .canal-stage .hud-top {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) fit-content(38%);
+    align-items: center;
+    gap: 3px 8px;
+    padding: 4px 8px;
+  }
+  html:not([data-duo-axis]) .canal-stage .hud-top-row { display: contents; }
+  html:not([data-duo-axis]) .canal-stage .hud-nav { grid-area: 1 / 1; }
+  html:not([data-duo-axis]) .canal-stage .hud-progress-row { grid-area: 1 / 2; flex-wrap: wrap; gap: 3px; }
+  html:not([data-duo-axis]) .canal-stage #hud-clean-progress { order: 1; flex-basis: 100%; }
+  html:not([data-duo-axis]) .canal-stage .hud-action-pills { grid-area: 1 / 3; justify-content: flex-end; }
+  html:not([data-duo-axis]) .canal-stage .hud-telemetry-pills { grid-area: 2 / 1 / auto / -1; gap: 4px; }
+  html:not([data-duo-axis]) .canal-stage .hud-objective { grid-area: 3 / 1 / auto / 3; margin: 0; }
+  html:not([data-duo-axis]) .canal-stage .hud-auto-scrub-pill { grid-area: 3 / 3; justify-self: end; margin: 0; }
+  /* When larger text wraps, the arrival still fits to the left of the wings. */
+  html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { align-self: flex-start; max-width: 32%; }
+}
+/* Leave the canal lane open between the keyboard controls and keep the
+   short, localized direction above the ship during the flight into Baltimore. */
+@media (min-width: 640px) and (max-width: 1179px) and (min-height: 521px) and (orientation: landscape) and (pointer: fine) and (hover: hover) {
+  html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { padding: 4px 10px; }
+  html:not([data-duo-axis]) .canal-stage .hud-arrival .journey-ship { width: 38px; }
+  html:not([data-duo-axis]) .canal-stage .hud-arrival .arrival-hint { display: block; }
+  html:not([data-duo-axis]) .canal-stage .hud-arrival .arrival-detail { display: none; }
+  html:not([data-duo-axis]) .canal-stage .hud-bottom {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    align-items: flex-end;
+  }
+  html:not([data-duo-axis]) .canal-stage .thumb-deck { width: auto; margin: 0; }
+  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-self: flex-end;
+    align-items: end;
+    justify-items: start;
+    width: calc(100% - 140px);
+    gap: 4px 8px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: none;
+    pointer-events: none;
+  }
+  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar .pill-badge {
+    background: rgba(4, 16, 28, 0.85);
+    white-space: normal;
+  }
+  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar button {
+    pointer-events: auto;
+    max-width: 100%;
+    white-space: normal;
+  }
+  html:not([data-duo-axis]) .canal-stage #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
+  html:not([data-duo-axis]) .canal-stage #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
+  html:not([data-duo-axis]) .canal-stage #btn-desk-scan { grid-area: 3 / 1; }
 }
 /* Big desktop monitors: grow all rem-sized HUD text and pills so they stay readable from a chair.
    Phones and laptops are untouched. */

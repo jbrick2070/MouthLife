@@ -570,7 +570,23 @@ public enum BrushCamera {
         1 + (max(1, zoom) - 1) * 0.6
     }
 
-    public static func stageCamera(probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0, zoom: Double = 1, hostId: String? = nil) -> CameraPose {
+    /// Ease toward the end of the lane. Reserve room for a wing and the steering pad.
+    private static func canalFollowX(_ x: Double, width: Double, near: Double, aspect: Double, height: Double) -> Double {
+        let room = 7.25 * (aspect * 0.5 - 145 / max(1, height))
+        // A turned wing needs more space on screen in the close-up.
+        let stop = clamp(3.65 + room - 1.4 * (near - 1), 4.9, 8.3)
+        let side = stageGumSide + (stop - stageGumSide) / near
+        let edge = min(x, width - x)
+        let ramp = 4.5 / near
+        let overlap = max(0, ramp - abs(edge - side))
+        let center = max(side, edge) + overlap * overlap / (4 * ramp)
+        return x < width * 0.5 ? center : width - center
+    }
+
+    public static func stageCamera(
+        probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0,
+        zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720
+    ) -> CameraPose {
         // What the camera follows is clamped (see `stageFollowNorthMargin`), so it never shows past the
         // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south
         // and sideways the tooth's own edges, so the gum takes the same share of the picture).
@@ -578,10 +594,16 @@ public enum BrushCamera {
         let side = stageGumSide + ((portrait ? stageFollowSideMargin : stageFollowSideMarginLandscape) - stageGumSide) / z1
         // See over the two canal banks from the south, keeping the first bridge in frame.
         let canals = !portrait && hostId == "lantern_canals"
-        let north = (canals ? 9.45 : stageFollowNorthMargin) / z1
+        // Keep the far bank in view at 2× and leave room below the HUD on short screens.
+        let tight = canals ? clamp(max((1.6 - aspect) / 0.4, (430 - height) / 110), 0, 1) : 0
+        let north = canals
+            ? min(9.45 / z1 + (3 - tight) * (1 - 1 / z1), probeZ + 3.8 - tight)
+            : stageFollowNorthMargin / z1
         let south = stageGumSouth + ((portrait ? stageFollowSouthMargin : canals ? 6.6 : stageFollowSouthMarginLandscape) - stageGumSouth) / z1
-        let x = clamp(probeX, side, max(side, stageWidth - side))
-        let z = clamp(probeZ, north, max(north, stageDepth - south))
+        let x = canals
+            ? canalFollowX(probeX, width: stageWidth, near: z1, aspect: aspect, height: height)
+            : clamp(probeX, side, max(side, stageWidth - side))
+        let z = max(north, min(probeZ, stageDepth - south) + 0.7 * tight / z1)
         let ahead = portrait ? stageLookAhead : canals ? -1.4 : stageLookAheadLandscape
         // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)

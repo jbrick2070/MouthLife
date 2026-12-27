@@ -118,8 +118,22 @@ public enum ToothModels {
             }
         }
         row([minX, minZ - Rim.out], [maxX, minZ - Rim.out], yaw: 0, ends: false)
-        row([minX - Rim.out, minZ], [minX - Rim.out, maxZ], yaw: .pi / 2, ends: true)
-        row([maxX + Rim.out, minZ], [maxX + Rim.out, maxZ], yaw: -.pi / 2, ends: true)
+        if cartridge.hostId == "lantern_canals" {
+            // Leave 1.80 units for HYDRA-II's foils, with a break at each harbor lantern.
+            // The final lantern ends the arch. The 0.30 units beyond it cannot fit a crown.
+            let inset = 2.05, lanternRoom = 0.78
+            var start = minZ
+            for fraction in CitySkyline.propDepthFractions {
+                let lantern = cartridge.worldDepth * fraction
+                let end = lantern - lanternRoom
+                row([minX - inset, start], [minX - inset, end], yaw: .pi / 2, ends: true)
+                row([maxX + inset, start], [maxX + inset, end], yaw: -.pi / 2, ends: true)
+                start = lantern + lanternRoom
+            }
+        } else {
+            row([minX - Rim.out, minZ], [minX - Rim.out, maxZ], yaw: .pi / 2, ends: true)
+            row([maxX + Rim.out, minZ], [maxX + Rim.out, maxZ], yaw: -.pi / 2, ends: true)
+        }
         return out
     }
 

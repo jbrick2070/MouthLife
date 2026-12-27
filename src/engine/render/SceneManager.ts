@@ -257,6 +257,7 @@ export class SceneManager {
   private readonly rinseBackdrop = new RinseBackdrop();
   /** The canvas size and pixel ratio last written, so a resize to the same ones leaves it alone. */
   private sizeWritten = '';
+  private stageViewHeight = 720;
   private cartridgeStage: CartridgeStageBuild | null = null;
   private reefSpray: ReefSpray | null = null;
   private slimeDomes: ReturnType<typeof createSlimeDomes> = null;
@@ -823,6 +824,12 @@ export class SceneManager {
     const h = Math.max(1, Math.round(vp.height));
     const aspect = w / h;
     this.camera.aspect = aspect;
+    this.stageViewHeight = h;
+    // Rotating during the flight changes where we need to meet the stage camera.
+    const city = this.cartridgeStage?.cartridge;
+    if (this.diveActive && city?.hostId === 'lantern_canals') {
+      this.frameDiveEnd(city.probeSpawn.x, city.probeSpawn.z, city.worldWidth, city.worldDepth);
+    }
 
     // Portrait-smart FOV adaptation so narrow 9:19.5 mobile screens frame the full arch & HUD
     // (the native app's widening; the stage's FOV punch rides on top).
@@ -1089,6 +1096,17 @@ export class SceneManager {
     return this.diveActive;
   }
 
+  /** Meet the gameplay camera at the spawn so there is no extra glide after landing. */
+  private frameDiveEnd(x: number, z: number, width: number, depth: number): void {
+    const { aspect } = this.camera;
+    const end = stageCamera(
+      x, z, isPortrait(aspect), width, depth, this.stageZoomShown,
+      this.cartridgeStage?.cartridge.hostId, aspect, this.stageViewHeight
+    );
+    this.diveEndPos.set(end.pos.x, end.pos.y, end.pos.z);
+    this.diveEndLook.set(end.look.x, end.look.y, end.look.z);
+  }
+
   /**
    * Executes the 1.35s bounded Powers-of-Ten dive from 3D Orbital Earth into the Dental Arch!
    * Under Reduce Motion it is a cut instead (diveProgress01).
@@ -1111,13 +1129,8 @@ export class SceneManager {
       EARTH_BACKDROP_POS.z
     );
 
-    // The dive ends exactly where the stage camera stands, so there is nothing to glide afterwards.
-    {
-      this.stageZoomShown = this.stageZoomChoice;
-      const endCam = stageCamera(targetProbeX, targetProbeZ, isPortrait(this.camera.aspect), stageWidth, stageDepth, this.stageZoomShown, this.cartridgeStage?.cartridge.hostId);
-      this.diveEndPos.set(endCam.pos.x, endCam.pos.y, endCam.pos.z);
-      this.diveEndLook.set(endCam.look.x, endCam.look.y, endCam.look.z);
-    }
+    this.stageZoomShown = this.stageZoomChoice;
+    this.frameDiveEnd(targetProbeX, targetProbeZ, stageWidth, stageDepth);
 
     this.companionArch.group.visible = false;
     if (this.cartridgeStage) this.cartridgeStage.group.visible = false;
@@ -1846,7 +1859,9 @@ export class SceneManager {
         session.cartridge?.worldWidth ?? 64,
         session.cartridge?.worldDepth ?? 32,
         this.stageZoomShown,
-        session.cartridge?.hostId
+        session.cartridge?.hostId,
+        this.camera.aspect,
+        this.stageViewHeight
       );
       desiredPos.set(pose.pos.x, pose.pos.y, pose.pos.z);
       desiredLook.set(pose.look.x, pose.look.y, pose.look.z);

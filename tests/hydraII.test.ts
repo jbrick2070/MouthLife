@@ -245,7 +245,7 @@ describe('HYDRA-II', () => {
       session.probePos = { x, z };
       batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
         companionSmoothness: 0, reducedMotion: true, companionVisible: false });
-      const pose = stageCamera(x, z, !sideways, 64, 32, zoom, session.cartridge.hostId);
+      const pose = stageCamera(x, z, !sideways, 64, 32, zoom, session.cartridge.hostId, aspect, height);
       camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
       camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
       expect(batch.hasZipLanding).toBe(true);
@@ -318,6 +318,10 @@ describe('HYDRA-II', () => {
       expect(pos.count).toBe(colors.count);
       expect(pos.array.every(Number.isFinite) && colors.array.every(Number.isFinite)).toBe(true);
       expect(pos.array.subarray(0, base.array.length)).toEqual(base.array);
+      // All idle headings must fit the 1.80-unit clearance at Baltimore's two ends.
+      let reach = 0;
+      for (let i = 0; i < pos.count; i++) reach = Math.max(reach, Math.hypot(pos.getX(i), pos.getZ(i)));
+      expect(reach).toBeLessThan(1.79);
       const repainted = new Set<number>();
       for (let i = 0; i < base.count; i++) {
         const j = 3 * i;

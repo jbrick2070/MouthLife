@@ -508,6 +508,22 @@ export function zipLandingOpacity(rimY: number, deckTop: number): number {
   return clamp((deckTop - rimY - 4) / 16, 0, 1);
 }
 
+/** Slow the camera as the ship approaches the end of the lane.
+ * Measure room from the nearer edge and mirror the result in the east. */
+function canalFollowX(x: number, width: number, near: number, aspect: number, height: number): number {
+  // At the southern bank the ship can move about 7.25 world units per screen
+  // height. Reserve 145 points for a wing and the steering pad on a short phone.
+  const room = 7.25 * (aspect * 0.5 - 145 / Math.max(1, height));
+  // The wing grows on screen as we zoom. Leave room for it even in a turn.
+  const stop = clamp(3.65 + room - 1.4 * (near - 1), 4.9, 8.3);
+  const side = STAGE_GUM_SIDE + (stop - STAGE_GUM_SIDE) / near;
+  const edge = Math.min(x, width - x);
+  const ramp = 4.5 / near;
+  const overlap = Math.max(0, ramp - Math.abs(edge - side));
+  const center = Math.max(side, edge) + overlap * overlap / (4 * ramp);
+  return x < width * 0.5 ? center : width - center;
+}
+
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
 export function stageCamera(
   probeX: number,
@@ -516,7 +532,9 @@ export function stageCamera(
   stageWidth = 64,
   stageDepth = 32,
   zoom = 1,
-  hostId?: string
+  hostId?: string,
+  aspect = 16 / 9,
+  height = 720
 ): CameraPose {
   // What the camera follows is clamped (see STAGE_FOLLOW_NORTH_MARGIN), so it never shows past the
   // world's edge; zoomed in, it sees less, so it follows the ship that much nearer the edges (south and
@@ -526,10 +544,15 @@ export function stageCamera(
   // Look over Baltimore’s two transverse banks. Keep the pitch fixed through a zip
   // and both zooms. The first green bridge still fits below the ship at 1×.
   const canals = !portrait && hostId === 'lantern_canals';
-  const north = (canals ? 9.45 : STAGE_FOLLOW_NORTH_MARGIN) / z1;
+  // At 2× keep the far bank in frame. A short display needs room for the top
+  // bar and the thumb buttons, including when pointing down at the south wall.
+  const tight = canals ? clamp(Math.max((1.6 - aspect) / 0.4, (430 - height) / 110), 0, 1) : 0;
+  const north = canals
+    ? Math.min(9.45 / z1 + (3 - tight) * (1 - 1 / z1), probeZ + 3.8 - tight)
+    : STAGE_FOLLOW_NORTH_MARGIN / z1;
   const south = STAGE_GUM_SOUTH + ((portrait ? STAGE_FOLLOW_SOUTH_MARGIN : canals ? 6.6 : STAGE_FOLLOW_SOUTH_MARGIN_LANDSCAPE) - STAGE_GUM_SOUTH) / z1;
-  const x = Math.min(Math.max(probeX, side), Math.max(side, stageWidth - side));
-  const z = Math.min(Math.max(probeZ, north), Math.max(north, stageDepth - south));
+  const x = canals ? canalFollowX(probeX, stageWidth, z1, aspect, height) : clamp(probeX, side, Math.max(side, stageWidth - side));
+  const z = Math.max(north, Math.min(probeZ, stageDepth - south) + 0.7 * tight / z1);
   const ahead = portrait ? STAGE_LOOK_AHEAD : canals ? -1.4 : STAGE_LOOK_AHEAD_LANDSCAPE;
   // Zoomed in, the look-ahead shrinks with the view, so the ship stays clear of the bottom controls.
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);

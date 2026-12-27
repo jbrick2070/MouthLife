@@ -671,8 +671,8 @@ describe('the other screens', () => {
 
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
     const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals');
-    closeVec(canal(7.4, 1).pos, v(9, 9.2, 15.45));
-    closeVec(canal(7.4, 1).look, v(9, 0.6, 8.05));
+    closeVec(canal(7.4, 1).pos, v(9.80222, 9.2, 15.45));
+    closeVec(canal(7.4, 1).look, v(9.80222, 0.6, 8.05));
     for (const zoom of [1, 1.5, 2]) {
       for (const z of [5.65, 12, 21, 26.35]) {
         const { pos, look } = canal(z, zoom);
@@ -682,6 +682,26 @@ describe('the other screens', () => {
         expect(canal(z, zoom, true)).toEqual(stageCamera(9, z, true, 64, 32, zoom));
         expect(stageCamera(9, z, false, 64, 32, zoom, 'prism_vault')).toEqual(stageCamera(9, z, false, 64, 32, zoom));
       }
+    }
+  });
+
+  it('eases into both canal banks and keeps the camera clear of the controls', () => {
+    const eye = (x: number, z: number, zoom: number, w: number, h: number) =>
+      stageCamera(x, z, false, 64, 32, zoom, 'lantern_canals', w / h, h).pos;
+    closeVec(eye(3.65, 5.65, 1, 568, 320), v(6.90059, 9.2, 14.45));
+    closeVec(eye(3.65, 5.65, 2, 844, 390), v(5.939027, 5.975, 10.64489));
+    closeVec(eye(60.35, 26.35, 2, 1024, 768), v(58.912395, 5.975, 30.22917));
+    for (const zoom of [1, 1.5, 2]) {
+      let previous = eye(3.65, 16, zoom, 844, 390).x;
+      for (let x = 3.75; x <= 14; x += 0.1) {
+        const west = eye(x, 16, zoom, 844, 390).x;
+        const east = eye(64 - x, 16, zoom, 844, 390).x;
+        close(west + east, 64);
+        expect(west).toBeGreaterThanOrEqual(previous);
+        expect(west - previous).toBeLessThanOrEqual(0.1 + TOL);
+        previous = west;
+      }
+      expect(eye(14, 16, zoom, 844, 390).x).toBe(14);
     }
   });
 

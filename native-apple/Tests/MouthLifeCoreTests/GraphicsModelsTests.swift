@@ -22,6 +22,24 @@ final class GraphicsModelsTests: XCTestCase {
         XCTAssertEqual(Double(first.center.y - first.half.y), ground - 0.75, accuracy: 1e-6)
     }
 
+    func testBaltimoreSideTeethClearBothFoilsAndLanterns() throws {
+        let canal = try XCTUnwrap(worlds.first { $0.id == "world_7" })
+        let sides = ToothModels.stagePlaces(canal).filter { $0.quadCode == ToothModels.rimFlag && $0.yaw != 0 }
+        for west in [true, false] {
+            let row = sides.filter { ($0.center.x < 32) == west }
+            XCTAssertEqual(row.count, 8)
+            for tooth in row {
+                let bank = west ? 3.0 : 61.0
+                let clearance = abs(Double(tooth.center.x) - bank) + GameConfig.probeRadius - Double(tooth.half.z)
+                XCTAssertGreaterThanOrEqual(clearance, 1.79)
+                for f in CitySkyline.propDepthFractions {
+                    let gap = abs(Double(tooth.center.z) - f * canal.worldDepth) - Double(tooth.half.x)
+                    XCTAssertGreaterThanOrEqual(gap, 0.77)
+                }
+            }
+        }
+    }
+
     func testTheAppShipsTheWebsOwnFiles() throws {
         let pairs = [("src/assets/models/teeth", "teeth"), ("src/assets/models/stage", "stage")]
         for (web, apple) in pairs {

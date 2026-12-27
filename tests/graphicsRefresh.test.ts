@@ -3,6 +3,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { SKYLINE_PROP_PLACE } from '../src/config/citySkylineGeometry';
+import { PROBE_RADIUS } from '../src/config/gameConfig';
 import { UPGRADE_CATALOG } from '../src/config/upgrades';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
 import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
@@ -127,6 +129,22 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
       table.dispose();
     }
     material.dispose();
+  });
+
+  it('leaves clearance for both foils and all eight lanterns at the Baltimore banks', () => {
+    const city = PLAYABLE_CARTRIDGES.world_7;
+    const sides = stageCrownPlaces(city).filter(p => p.encodedQuad === STAGE_RIM_FLAG && p.yaw !== 0);
+    for (const west of [true, false]) {
+      const row = sides.filter(p => (p.x < 32) === west);
+      expect(row).toHaveLength(8);
+      for (const tooth of row) {
+        const bank = west ? 3 : 61;
+        expect(Math.abs(tooth.x - bank) + PROBE_RADIUS - tooth.halfD).toBeGreaterThanOrEqual(1.79);
+        for (const fraction of SKYLINE_PROP_PLACE.depthFractions) {
+          expect(Math.abs(tooth.z - fraction * city.worldDepth) - tooth.halfW).toBeGreaterThanOrEqual(0.77);
+        }
+      }
+    }
   });
 
   it("a stage's arch stands off the board, and its walls stand on it", () => {

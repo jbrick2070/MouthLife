@@ -620,7 +620,8 @@ export class TelemetryHudOverlay implements OverlayView {
     // A Controls press from before this stage is not this stage's.
     this.input.takeControlsOverlayRequest?.();
     this.container = document.createElement('div');
-    this.container.className = 'hub-shell';
+    const canals = this.mode === 'ARCADE' && this.session.cartridge?.hostId === 'lantern_canals';
+    this.container.className = canals ? 'hub-shell canal-stage' : 'hub-shell';
     root.appendChild(this.container);
 
     this.legend = this.legendNow();

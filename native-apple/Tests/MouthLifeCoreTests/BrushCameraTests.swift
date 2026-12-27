@@ -634,8 +634,8 @@ final class BrushCameraTests: XCTestCase {
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
         let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host)
-        assertVec(start.pos, SIMD3(9, 9.2, 15.45))
-        assertVec(start.look, SIMD3(9, 0.6, 8.05))
+        assertVec(start.pos, SIMD3(9.80222, 9.2, 15.45))
+        assertVec(start.look, SIMD3(9.80222, 0.6, 8.05))
         for zoom in [1.0, 1.5, 2.0] {
             for z in [5.65, 12, 21, 26.35] {
                 let camera = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: false, zoom: zoom, hostId: host)
@@ -646,6 +646,28 @@ final class BrushCameraTests: XCTestCase {
                 let upright = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom)
                 assertVec(BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom, hostId: host).pos, upright.pos)
             }
+        }
+    }
+
+    func testCanalCameraEasesIntoBothBanksAndClearsTheControls() {
+        func eye(_ x: Double, _ z: Double, _ zoom: Double, _ w: Double, _ h: Double) -> SIMD3<Double> {
+            BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: false, zoom: zoom,
+                                    hostId: "lantern_canals", aspect: w / h, height: h).pos
+        }
+        assertVec(eye(3.65, 5.65, 1, 568, 320), SIMD3(6.90059, 9.2, 14.45))
+        assertVec(eye(3.65, 5.65, 2, 844, 390), SIMD3(5.939027, 5.975, 10.64489))
+        assertVec(eye(60.35, 26.35, 2, 1024, 768), SIMD3(58.912395, 5.975, 30.22917))
+        for zoom in [1.0, 1.5, 2.0] {
+            var previous = eye(3.65, 16, zoom, 844, 390).x
+            for x in stride(from: 3.75, through: 14, by: 0.1) {
+                let west = eye(x, 16, zoom, 844, 390).x
+                let east = eye(64 - x, 16, zoom, 844, 390).x
+                XCTAssertEqual(west + east, 64, accuracy: tol)
+                XCTAssertGreaterThanOrEqual(west, previous)
+                XCTAssertLessThanOrEqual(west - previous, 0.1 + tol)
+                previous = west
+            }
+            XCTAssertEqual(eye(14, 16, zoom, 844, 390).x, 14)
         }
     }
 
