@@ -1389,7 +1389,14 @@ enum L10nCatalogs {
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Code eingefügt. Tippe auf „Sync-Code anwenden“, um ihn zu nutzen.",
 "This week":"Diese Woche",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"Du hast alle drei Geschichten entdeckt!"
+"You found all three stories!":"Du hast alle drei Geschichten entdeckt!",
+"💥 Dome hit!":"💥 Kuppel getroffen!",
+"🛡️ Brush blocked!":"🛡️ Bürste blockiert!",
+"Floss [{0}] around the edges!":"Zahnseide [{0}] am Rand nutzen!",
+"Floss around the edges!":"Zahnseide am Rand nutzen!",
+"Move closer to the dome":"Näher an die Kuppel",
+"Scrub the glowing ring!":"Schrubb den Leuchtring!",
+"Turn toward the rim!":"Dreh dich zum Rand!"
 }
 """###
 
@@ -2762,7 +2769,14 @@ enum L10nCatalogs {
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Código pegado. Toca Aplicar Código de enlace para usarlo.",
 "This week":"Esta semana",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"¡Descubriste las tres historias!"
+"You found all three stories!":"¡Descubriste las tres historias!",
+"💥 Dome hit!":"💥 ¡Golpe al domo!",
+"🛡️ Brush blocked!":"🛡️ ¡Cepillo bloqueado!",
+"Floss [{0}] around the edges!":"¡Usa hilo dental [{0}] en los bordes!",
+"Floss around the edges!":"¡Pasa el hilo por los bordes!",
+"Move closer to the dome":"Acércate al domo",
+"Scrub the glowing ring!":"¡Frota el aro brillante!",
+"Turn toward the rim!":"¡Gira hacia el borde!"
 }
 """###
 
@@ -4135,7 +4149,14 @@ enum L10nCatalogs {
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Code collé. Appuie sur Appliquer le Code synchro pour l'utiliser.",
 "This week":"Cette semaine",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"Tu as trouvé les trois histoires !"
+"You found all three stories!":"Tu as trouvé les trois histoires !",
+"💥 Dome hit!":"💥 Dôme touché !",
+"🛡️ Brush blocked!":"🛡️ Brosse bloquée !",
+"Floss [{0}] around the edges!":"Passe le fil [{0}] sur les bords !",
+"Floss around the edges!":"Passe le fil sur les bords !",
+"Move closer to the dome":"Approche-toi du dôme",
+"Scrub the glowing ring!":"Frotte l’anneau lumineux !",
+"Turn toward the rim!":"Tourne-toi vers le bord !"
 }
 """###
 
@@ -5508,7 +5529,14 @@ enum L10nCatalogs {
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ コードを貼り付けました。使うには「同期コードを適用」をタップしてください。",
 "This week":"今週",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"3つの物語を全部見つけたよ！"
+"You found all three stories!":"3つの物語を全部見つけたよ！",
+"💥 Dome hit!":"💥 ドームに命中！",
+"🛡️ Brush blocked!":"🛡️ ブラシがはじかれた！",
+"Floss [{0}] around the edges!":"縁に沿ってフロス [{0}] を使おう！",
+"Floss around the edges!":"縁に沿ってフロスを使おう！",
+"Move closer to the dome":"ドームに近づこう",
+"Scrub the glowing ring!":"光る輪を磨こう！",
+"Turn toward the rim!":"縁のほうを向こう！"
 }
 """###
 
@@ -6881,7 +6909,14 @@ enum L10nCatalogs {
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ 코드를 붙여넣었어요. 사용하려면 연동 코드 적용을 눌러 주세요.",
 "This week":"이번 주",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"이야기 세 편을 모두 찾았어요!"
+"You found all three stories!":"이야기 세 편을 모두 찾았어요!",
+"💥 Dome hit!":"💥 돔에 명중!",
+"🛡️ Brush blocked!":"🛡️ 칫솔이 막혔어요!",
+"Floss [{0}] around the edges!":"가장자리에 치실 [{0}]을 쓰세요!",
+"Floss around the edges!":"가장자리에 치실을 쓰세요!",
+"Move closer to the dome":"돔에 더 가까이 가세요",
+"Scrub the glowing ring!":"빛나는 고리를 닦으세요!",
+"Turn toward the rim!":"가장자리로 방향을 돌려요!"
 }
 """###
 
@@ -8254,7 +8289,14 @@ enum L10nCatalogs {
 "✓ Code pasted. Tap Apply Sync Code to use it.":"✓ Código colado. Toque em Aplicar Código de Sincronia para usá-lo.",
 "This week":"Esta semana",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"Você encontrou as três histórias!"
+"You found all three stories!":"Você encontrou as três histórias!",
+"💥 Dome hit!":"💥 Domo atingido!",
+"🛡️ Brush blocked!":"🛡️ Escova bloqueada!",
+"Floss [{0}] around the edges!":"Passe o fio dental [{0}] nas bordas!",
+"Floss around the edges!":"Passe o fio nas bordas!",
+"Move closer to the dome":"Chegue mais perto do domo",
+"Scrub the glowing ring!":"Esfregue o anel luminoso!",
+"Turn toward the rim!":"Vire em direção à borda!"
 }
 """###
 
@@ -9627,7 +9669,14 @@ enum L10nCatalogs {
 "Why does the vault keep turning? The answer is hidden inside a tooth.":"宝库里的路为什么一直转弯？答案就藏在一颗牙齿里。",
 "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools.":"用牙线滑索前往任一座礁石。触碰转角的泉水，让牙刷沾上氟化物，再去刷净酸池。",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"你找到了全部三个故事！"
+"You found all three stories!":"你找到了全部三个故事！",
+"💥 Dome hit!":"💥 击中了黏液罩！",
+"🛡️ Brush blocked!":"🛡️ 牙刷被挡住了！",
+"Floss [{0}] around the edges!":"沿边缘使用牙线 [{0}]！",
+"Floss around the edges!":"沿边缘使用牙线！",
+"Move closer to the dome":"再靠近黏液罩一点",
+"Scrub the glowing ring!":"刷洗发光的圆环！",
+"Turn toward the rim!":"转向边缘！"
 }
 """###
 
@@ -11000,7 +11049,14 @@ enum L10nCatalogs {
 "Why does the vault keep turning? The answer is hidden inside a tooth.":"寶庫裏的路為什麼一直轉彎？答案就藏在一顆牙齒裏。",
 "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools.":"用牙線滑索前往任一座礁石。觸碰轉角的泉水，讓牙刷沾上氟化物，再去刷淨酸池。",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"你找到了全部三個故事！"
+"You found all three stories!":"你找到了全部三個故事！",
+"💥 Dome hit!":"💥 擊中了黏液罩！",
+"🛡️ Brush blocked!":"🛡️ 牙刷被擋住了！",
+"Floss [{0}] around the edges!":"沿邊緣使用牙線 [{0}]！",
+"Floss around the edges!":"沿邊緣使用牙線！",
+"Move closer to the dome":"再靠近黏液罩一點",
+"Scrub the glowing ring!":"刷洗發光的圓環！",
+"Turn toward the rim!":"轉向邊緣！"
 }
 """###
 
@@ -12373,7 +12429,14 @@ enum L10nCatalogs {
 "Why does the vault keep turning? The answer is hidden inside a tooth.":"寶庫裡的路為什麼一直轉彎？答案就藏在一顆牙齒裡。",
 "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools.":"用牙線滑索前往任一座礁石。觸碰轉角的泉水，讓牙刷沾上氟化物，再去刷淨酸池。",
 "MouthLife v3 Alpha ·":"MouthLife v3 Alpha ·",
-"You found all three stories!":"你找到了全部三個故事！"
+"You found all three stories!":"你找到了全部三個故事！",
+"💥 Dome hit!":"💥 擊中了黏液罩！",
+"🛡️ Brush blocked!":"🛡️ 牙刷被擋住了！",
+"Floss [{0}] around the edges!":"沿邊緣使用牙線 [{0}]！",
+"Floss around the edges!":"沿邊緣使用牙線！",
+"Move closer to the dome":"再靠近黏液罩一點",
+"Scrub the glowing ring!":"刷洗發光的圓環！",
+"Turn toward the rim!":"轉向邊緣！"
 }
 """###
 }

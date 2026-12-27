@@ -533,8 +533,8 @@ public struct ArcadeHudView: View {
         if let split {
             duoLayout(split)
         } else {
-            // Keep the opening hint and controller greeting off the gem at Star Dock.
-            // A gameplay message takes its usual place as soon as it replaces either.
+            // Keep the opening hint, controller greeting and Vault feedback
+            // off the gem at Star Dock. Other events use the usual toast position.
             let dockHint = toastIsIntro && toastMessage != nil && cartridge.hostId == "prism_vault" && snapshot.activeMode == .arcade
             let below = dockHint && !goalInStrip && horizontalSizeClass == .compact
             VStack(spacing: 8) {

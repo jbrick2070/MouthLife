@@ -57,6 +57,64 @@ final class HydraIITests: XCTestCase {
         XCTAssertEqual(formatWorldMechanicPill(for: accra)?.text, "🌺 Hibiscus • 💎 0%")
     }
 
+    func testDockGoalTracksLocalArmorFromSnapshots() throws {
+        let city = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_8"))
+        let session = WorldSession(cartridge: city)
+        func goal() -> String {
+            let snap = session.makeSnapshot()
+            XCTAssertEqual(computeObjectiveBreadcrumb(for: session), computeObjectiveBreadcrumb(snapshot: snap, cartridge: city))
+            return compactObjectiveBreadcrumb(objectiveInput(snapshot: snap, cartridge: city), keys: false)
+        }
+        XCTAssertTrue(goal().contains("Crack the dome"))
+        for _ in 0..<3 {
+            session.step(dt: 1 / 60, input: SessionInputCommand(fireFlossRequested: true))
+            for _ in 0..<37 { session.step(dt: 1 / 60) }
+            XCTAssertEqual(goal(), "Move closer to the dome")
+        }
+        for _ in 0..<32 { session.step(dt: 1 / 60, input: SessionInputCommand(moveZ: -1, scrubHeld: true)) }
+        XCTAssertEqual(goal(), "Floss around the edges!")
+        let partial = session.makeSnapshot()
+        let keys = ObjectiveKeys(floss: "L", surge: "P")
+        XCTAssertEqual(computeObjectiveBreadcrumb(objectiveInput(snapshot: partial, cartridge: city), keys: keys),
+                       "Floss [L] around the edges!")
+        session.surgeMeter = 100
+        XCTAssertTrue(goal().contains("Surge"))
+        session.step(dt: 1 / 60, input: SessionInputCommand(fireRinseRequested: true))
+        XCTAssertGreaterThan(session.grid.epsArmorCount, 0)
+        XCTAssertEqual(goal(), "Scrub the glowing ring!")
+        XCTAssertEqual(computeObjectiveBreadcrumb(snapshot: partial, cartridge: city, keys: false), "Floss around the edges!")
+        session.sites[0].restored = true
+        XCTAssertEqual(goal(), "Restore 9 colonies")
+        session.probePos = Vec2(x: 28, z: 10)
+        XCTAssertTrue(goal().contains("Crack the dome"))
+    }
+
+    func testVaultGoalsCheckAllFourRimsAndPartialSurge() throws {
+        let city = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_8"))
+        let session = WorldSession(cartridge: city)
+        for dome in try XCTUnwrap(city.epsDomes) {
+            session.loadCartridge(city, save: SaveSystem.createDefaultSave())
+            session.probePos = Vec2(x: dome.cx, z: dome.cz)
+            XCTAssertNil(session.makeSnapshot().vaultGoal)
+            _ = session.grid.applyFlossSegment(x0: dome.cx, z0: dome.cz, x1: dome.cx, z1: dome.cz, halfWidth: 0.16)
+            XCTAssertEqual(session.makeSnapshot().vaultGoal, .edges)
+            session.surgeMeter = 100
+            session.step(dt: 1 / 60, input: SessionInputCommand(fireRinseRequested: true))
+            XCTAssertEqual(session.makeSnapshot().vaultGoal, .ring)
+        }
+        session.loadCartridge(city, save: SaveSystem.createDefaultSave())
+        session.probePos = Vec2(x: 10, z: 12)
+        session.surgeMeter = 100
+        session.step(dt: 1 / 60, input: SessionInputCommand(fireRinseRequested: true))
+        XCTAssertNil(session.makeSnapshot().vaultGoal)
+        session.probePos.z = 20
+        XCTAssertEqual(session.makeSnapshot().vaultGoal, .edges)
+        session.loadCartridge(WorldRegistry.world5, save: SaveSystem.createDefaultSave())
+        session.probePos = Vec2(x: 15.5, z: 16)
+        _ = session.grid.applyFlossSegment(x0: 15.5, z0: 16, x1: 15.5, z1: 16, halfWidth: 0.16)
+        XCTAssertNil(session.makeSnapshot().vaultGoal)
+    }
+
     func testHeadingPointsThroughEveryGapAndReversesOnArrival() throws {
         for id in WorldRegistry.bonusWorldIds {
             let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))

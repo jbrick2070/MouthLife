@@ -595,6 +595,28 @@ public func formatWorldMechanicPill(for session: WorldSession) -> WorldMechanicP
 
 // MARK: - Objective Breadcrumb & Onboarding Helpers
 
+public enum VaultGoal: Equatable, Sendable {
+    case closer, edges, ring, restored
+}
+
+/// Run on the simulation side. A lane through the center can still leave armor on
+/// the rim. Each Vault dome has one helper under its center. Web twin: vaultGoal.
+func vaultGoal(for session: WorldSession) -> VaultGoal? {
+    guard session.cartridge.hostId == "prism_vault", let domes = session.cartridge.epsDomes else { return nil }
+    for (index, dome) in domes.enumerated() {
+        let distance = hypot(session.probePos.x - dome.cx, session.probePos.z - dome.cz)
+        guard distance < 5.2 else { continue } // same reach as smart dome aim
+        if session.grid.isEpsArmoredAt(x: dome.cx, z: dome.cz) { return nil }
+        if session.grid.activeEpsDomeMask & (UInt64(1) << index) != 0 {
+            return distance > dome.radius ? .closer : .edges
+        }
+        if let site = session.sites.first(where: { $0.pos.x == dome.cx && $0.pos.z == dome.cz }) {
+            return site.restored || session.sealedDistricts[site.districtIdx] ? .restored : .ring
+        }
+    }
+    return nil
+}
+
 public struct ObjectiveInput: Equatable, Sendable {
     public var mode: ActivePlayMode
     public var worldCleanRatio: Double
@@ -602,6 +624,7 @@ public struct ObjectiveInput: Equatable, Sendable {
     public var sealed: [Bool]
     public var sitesLeftOpen: Int
     public var domesRemaining: Bool
+    public var vaultGoal: VaultGoal?
     public var surgeReady: Bool
     public var sealRatio: Double
     public var rescueTargetRatio: Double
@@ -615,6 +638,7 @@ public struct ObjectiveInput: Equatable, Sendable {
         sealed: [Bool],
         sitesLeftOpen: Int,
         domesRemaining: Bool,
+        vaultGoal: VaultGoal? = nil,
         surgeReady: Bool,
         sealRatio: Double = GameConfig.districtSealCleanRatio,
         rescueTargetRatio: Double = GameConfig.pulpRescueWinCleanRatio,
@@ -627,6 +651,7 @@ public struct ObjectiveInput: Equatable, Sendable {
         self.sealed = sealed
         self.sitesLeftOpen = sitesLeftOpen
         self.domesRemaining = domesRemaining
+        self.vaultGoal = vaultGoal
         self.surgeReady = surgeReady
         self.sealRatio = sealRatio
         self.rescueTargetRatio = rescueTargetRatio
@@ -672,7 +697,14 @@ public func computeObjectiveBreadcrumb(_ inp: ObjectiveInput, keys k: ObjectiveK
     if inp.acidLockSec > 0 {
         return "Acid clock \(Int(ceil(inp.acidLockSec)))s, use Saliva Spring!"
     }
-    if inp.domesRemaining {
+    if inp.vaultGoal == .ring { return "Scrub the glowing ring!" }
+    if !inp.surgeReady {
+        if inp.vaultGoal == .closer { return "Move closer to the dome" }
+        if inp.vaultGoal == .edges {
+            return k.map { ControlLegend.fillLabels("Floss [{0}] around the edges!", [$0.floss]) } ?? "Floss around the edges!"
+        }
+    }
+    if inp.domesRemaining && (inp.vaultGoal != .restored || inp.sitesLeftOpen == 0) {
         return k.map { ControlLegend.fillLabels("🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!", [$0.floss, $0.surge]) } ?? "🛡️ Crack the dome: Floss or Surge!"
     }
     if inp.sitesLeftOpen == 1 {
@@ -722,6 +754,7 @@ public func computeObjectiveBreadcrumb(for session: WorldSession) -> String {
             sealed: session.sealedDistricts,
             sitesLeftOpen: sitesLeftOpen,
             domesRemaining: session.hasEpsDomes && session.grid.epsArmorRemainingRatio > 0,
+            vaultGoal: vaultGoal(for: session),
             surgeReady: surgeReady,
             rescueRemainingSec: session.activeMode == .pulpRescue ? session.remainingRescueSec : nil,
             acidLockSec: session.hasStephanClock ? session.chemistry.stephanTimerSec : 0
@@ -746,6 +779,7 @@ public func objectiveInput(snapshot: SessionSnapshot, cartridge: WorldCartridge)
         sealed: sealed,
         sitesLeftOpen: sitesLeftOpen,
         domesRemaining: hasDomes && snapshot.epsArmorRemainingRatio > 0,
+        vaultGoal: snapshot.vaultGoal,
         surgeReady: snapshot.surgeMeter >= GameConfig.surgeMax,
         rescueRemainingSec: snapshot.activeMode == .pulpRescue ? snapshot.remainingRescueSec : nil,
         acidLockSec: hasAcidClock ? snapshot.stephanTimerSec : 0

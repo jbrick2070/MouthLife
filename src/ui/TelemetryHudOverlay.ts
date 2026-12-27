@@ -36,6 +36,7 @@ import {
   compactToastText,
   setTextHidingEmoji,
   reefArmorLabel,
+  vaultGoal,
   formatZipPromptText,
   isCompactViewport,
   pauseKeyToggles,
@@ -221,6 +222,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private qualityBtnEl: HTMLButtonElement | null = null;
 
   private toastTimerSec = 0;
+  private vaultNotice: 'hint' | 'impact' | 'reward' | null = null;
   private hudAccumSec = 0;
 
   // Floating 3D→2D world callouts & contextual Zip prompt
@@ -614,7 +616,9 @@ export class TelemetryHudOverlay implements OverlayView {
     if (this.seenHints.has(key)) return;
     this.seenHints.add(key);
     saveSeenHints(this.seenHints);
-    this.showToast(msg, 4.2);
+    const dome = key === 'eps' && this.session.cartridge?.hostId === 'prism_vault';
+    this.showToast(msg, 4.2, dome);
+    if (dome) this.vaultNotice = 'hint';
   }
 
   mount(root: HTMLElement): void {
@@ -1298,6 +1302,7 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   private bindBusEvents(): void {
+    const inVault = () => this.session.cartridge?.hostId === 'prism_vault';
     const inReef = () => this.session.cartridge.id === 'world_6';
     this.disposers.add(this.bus.on('audio:changed', () => this.syncMuteLabels()));
     this.disposers.add(uiTranslator.onLanguageChange(() => this.redrawCodeTranslatedText()));
@@ -1361,6 +1366,16 @@ export class TelemetryHudOverlay implements OverlayView {
     this.disposers.add(
       this.bus.on('site:restored', ({ pos, surgeDelta }) => {
         this.coachSaw({ type: 'helperRestored' });
+        const gain = Math.round(surgeDelta);
+        const reward = gain > 0 ? `Colony Restored! +${gain} Surge` : 'Colony Restored!';
+        if (inVault()) {
+          // The last cut can leave less than 30 free on the meter. Show the
+          // actual gain once, off the flower, and retire the ring instruction.
+          this.hudAccumSec = 0.1;
+          this.showToast(reward, 2.2, true);
+          this.vaultNotice = 'reward';
+          return;
+        }
         if (!this.seenHints.has('first_colony')) {
           this.seenHints.add('first_colony');
           saveSeenHints(this.seenHints);
@@ -1368,9 +1383,7 @@ export class TelemetryHudOverlay implements OverlayView {
         } else {
           this.showToast('✨ Helper germs are back! (+30% Surge)', 2.2);
         }
-        // A full Surge meter takes nothing more: no "+0".
-        const gain = Math.round(surgeDelta);
-        this.spawnCallout(gain > 0 ? `Colony Restored! +${gain} Surge` : 'Colony Restored!', pos, 'mint', 1.5);
+        this.spawnCallout(reward, pos, 'mint', 1.5);
       })
     );
     this.disposers.add(
@@ -1419,23 +1432,32 @@ export class TelemetryHudOverlay implements OverlayView {
     this.disposers.add(
       this.bus.on('eps:deflected', ({ pos }) => {
         if (this.epsCalloutCooldown <= 0) {
+          if (inVault()) {
+            if (!this.showVaultImpact('blocked')) return;
+          } else {
+            this.spawnCallout('🛡️ Slime dome! Cut it with Floss!', pos, 'violet', 1.35);
+          }
           this.epsCalloutCooldown = 1.6;
-          this.spawnCallout('🛡️ Slime dome! Cut it with Floss!', pos, 'violet', 1.35);
         }
       })
     );
     this.disposers.add(
       this.bus.on('eps:cracked', ({ pos, via }) => {
-        const dock = !!this.dockGem();
+        // Even a one-cell hit fires this event. In the Vault the goal line gives
+        // the next move from the current armor, including after a partial Surge.
+        if (inVault()) {
+          this.hudAccumSec = 0.1; // refresh the goal on the next render, after the entire step
+          this.showVaultImpact('hit');
+          return;
+        }
         this.showToast(
           via === 'rinse'
             ? '💥 Surge broke the dome, scrub clean!'
             : '💥 Floss cracked the dome, scrub clean!',
-          2.8,
-          dock
+          2.8
         );
         if (via === 'rinse') {
-          this.spawnCallout('💥 Dome cracked!', pos, 'mint', 1.35, 1.6, dock);
+          this.spawnCallout('💥 Dome cracked!', pos, 'mint', 1.35);
         }
       })
     );
@@ -1506,24 +1528,28 @@ export class TelemetryHudOverlay implements OverlayView {
             const total = this.session.cartridge.interdentalAlleys.length;
             this.showToast(newGapCount === total ? 'All gaps explored!' : `Gaps explored • ${newGapCount}/${total}`, 2);
             if (epsCellsCracked > 0) {
-              this.spawnCallout('💥 Dome cracked!', to, 'mint', 1.35);
+              this.spawnCallout(inVault() ? '💥 Dome hit!' : '💥 Dome cracked!', to, 'mint', 1.35);
               return;
             }
           } else {
-            this.showToast(epsCellsCracked > 0 ? '💥 Floss Zip cracked the slime dome!' : '🧵 Floss Zip between the teeth!');
+            this.showToast(epsCellsCracked > 0 && !inVault() ? '💥 Floss Zip cracked the slime dome!' : '🧵 Floss Zip between the teeth!');
           }
           // A HYDRA-II return can still clean plaque, or give nothing on a clean path.
           if (this.session.hydraII && !surge && this.session.surgeMeter < SURGE_MAX) return;
           this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35);
+        } else if (epsCellsCracked > 0 && inVault()) {
+          if (bridges > 0) {
+            this.spawnCallout(`Severed ×${bridges}${surge > 0 ? ` +${surge} Surge` : ''}`, to, 'mint', 1.35);
+          } else if (surge > 0) {
+            this.spawnCallout(`+${surge} Surge`, to, 'mint', 1.35, 1.6, !!this.dockGem());
+          }
         } else if (epsCellsCracked > 0) {
           const extra = targetsHit > 0 ? ` +×${targetsHit}` : '';
           this.spawnCallout(
             `💥 Dome cracked!${extra}${surge > 0 ? ` +${surge} Surge` : ''}`,
             to,
             'mint',
-            1.35,
-            1.6,
-            !!this.dockGem()
+            1.35
           );
         } else if (bridges > 0) {
           this.showToast(`🧵 Floss cut ${bridges} plaque bridge${bridges > 1 ? 's' : ''}!`);
@@ -1535,7 +1561,10 @@ export class TelemetryHudOverlay implements OverlayView {
           // The pop already has its own callout.
           return;
         } else if (shouldHintFlossMiss(zipped, targetsHit, epsCellsCracked, this.zipScreenBox.active)) {
-          this.spawnCallout('No hit, aim at gem or alley', this.session.probePos, 'cyan', 1.35);
+          // A missed follow-up can mean the last piece is behind the ship.
+          const goal = vaultGoal(this.session);
+          if (goal === 'edges') this.showVaultImpact('turn');
+          else if (!goal || goal === 'restored') this.spawnCallout('No hit, aim at gem or alley', this.session.probePos, 'cyan', 1.35);
         }
       })
     );
@@ -1548,7 +1577,19 @@ export class TelemetryHudOverlay implements OverlayView {
     );
   }
 
+  // Use one live status slot for the most recent impact. A hit retires the
+  // first explanation too, but neither event takes over an unrelated reward.
+  private showVaultImpact(event: 'hit' | 'blocked' | 'turn'): boolean {
+    const replace = this.vaultNotice === 'impact' || (event === 'hit' && this.vaultNotice === 'hint');
+    if (this.toastTimerSec > 0 && !replace && !this.toastEl?.classList.contains('hud-arrival')) return false;
+    const message = event === 'turn' ? 'Turn toward the rim!' : event === 'hit' ? '💥 Dome hit!' : '🛡️ Brush blocked!';
+    this.showToast(message, 1.2, true);
+    this.vaultNotice = 'impact';
+    return true;
+  }
+
   showToast(msg: string, durationSec = 2.6, dockHint = false): void {
+    this.vaultNotice = null;
     if (!this.toastEl) return;
     if (!msg || durationSec <= 0) {
       this.toastEl.style.opacity = '0';
@@ -1827,6 +1868,7 @@ export class TelemetryHudOverlay implements OverlayView {
           sealed: this.session.cartridge.districts.map((_d, i) => Boolean(sealedArr[i])),
           sitesLeftOpen: this.session.sites.filter((st) => !st.restored && !sealedArr[st.districtIdx]).length,
           domesRemaining: this.session.hasEpsDomes() && this.session.grid.getEpsArmorRemainingRatio() > 0,
+          vaultGoal: vaultGoal(this.session),
           surgeReady,
           acidLockSec: this.session.hasStephanClock() ? this.session.chemistry.getStephanTimerSec() : 0,
           rescueRemainingSec: this.mode === 'PULP_RESCUE' ? this.session.getRemainingRescueSec() : undefined,
@@ -1885,7 +1927,10 @@ export class TelemetryHudOverlay implements OverlayView {
         '🔍 Dye shows plaque: pink = new and thin • purple = old and thick. Scrub purple first!'
       );
     }
-    if (surgeReady && !this.lastSurgeReady && !this.usedSurge && !this.coach) {
+    // If restoring the helper filled the meter, let its reward finish before
+    // offering the one-time Surge lesson. Recheck readiness at that point.
+    const waitForReward = this.vaultNotice === 'reward' && this.toastTimerSec > 0;
+    if (!waitForReward && surgeReady && !this.lastSurgeReady && !this.usedSurge && !this.coach) {
       this.maybeHint(
         'surge',
         this.isTouchUi()
@@ -1893,7 +1938,7 @@ export class TelemetryHudOverlay implements OverlayView {
           : surgeFullHint(this.legend)
       );
     }
-    this.lastSurgeReady = surgeReady;
+    if (!waitForReward || !surgeReady) this.lastSurgeReady = surgeReady;
     const lift = Math.floor(this.session.hydraCharge);
     if (lift || this.surgeBtnEl?.dataset.lift || this.surgeDeskBtnEl?.dataset.lift) {
       for (const button of [this.surgeBtnEl, this.surgeDeskBtnEl]) {

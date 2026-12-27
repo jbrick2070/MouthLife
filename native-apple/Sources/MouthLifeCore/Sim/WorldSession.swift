@@ -153,6 +153,7 @@ public struct SessionSnapshot: Equatable, Sendable {
     public var maxGumIrritation: Float
     public var epsArmorRemainingRatio: Double
     public var activeEpsDomeMask: UInt64? = nil
+    public var vaultGoal: VaultGoal? = nil
     public var nearestZipMouth: ZipMouthHint?
     public var nearestGapCrossed: Bool = false
     /// Film cells cleaned since the stage began (it only grows). The brush sound takes the
@@ -815,6 +816,7 @@ public final class WorldSession {
             maxGumIrritation: chemistry.maxGumIrritation,
             epsArmorRemainingRatio: grid.epsArmorRemainingRatio,
             activeEpsDomeMask: grid.activeEpsDomeMask,
+            vaultGoal: vaultGoal(for: self),
             nearestZipMouth: mouth,
             nearestGapCrossed: mouth.map { crossedGaps.contains($0.alley.id) } ?? false,
             cellsCleanedTotal: cellsCleanedTotal

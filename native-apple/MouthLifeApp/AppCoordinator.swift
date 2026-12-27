@@ -243,6 +243,7 @@ public final class AppCoordinator {
     public private(set) var brushResultSerial = 0
     public var arcadeToast: String?
     public private(set) var arcadeToastIsIntro = false
+    private var domeMayReplaceToast = false
     /// The first-city coach (a new player's city 1 only); nil when it does not apply or has finished.
     public private(set) var coach: FirstCityCoach.State?
     /// One-time hints already shown on this device (web twin: `mouthlife.hintsSeen` in localStorage).
@@ -1480,9 +1481,13 @@ public final class AppCoordinator {
             coachSaw(.zoneSealed)
             showArcadeToast("🌊 \(name) sealed with fluoride!")
 
-        case .siteRestored:
+        case let .siteRestored(_, _, _, surgeDelta):
             coachSaw(.helperRestored)
-            if seenHints.contains("first_colony") {
+            if originRun?.worldId == "world_8" {
+                guard originRun?.runToken == diveRunTracker.activeRun?.runToken else { return }
+                let gain = Int(surgeDelta.rounded())
+                showArcadeToast(gain > 0 ? "Colony Restored! +\(gain) Surge" : "Colony Restored!", seconds: 2.2, intro: true)
+            } else if seenHints.contains("first_colony") {
                 showArcadeToast("✨ Helper germs are back! (+30% Surge)")
             } else {
                 markHintSeen("first_colony")
@@ -1496,11 +1501,24 @@ public final class AppCoordinator {
                 showArcadeToast("💗 Gentle on the gumline! Keep sweeping smoothly.")
             }
 
+        case .epsCracked where originRun?.worldId == "world_8":
+            guard originRun?.runToken == diveRunTracker.activeRun?.runToken else { return }
+            guard arcadeToast == nil || domeMayReplaceToast else { return }
+            showArcadeToast("💥 Dome hit!", seconds: 1.2, intro: true)
+            domeMayReplaceToast = true
+
         case .epsDeflected:
+            if let originRun, originRun.runToken != diveRunTracker.activeRun?.runToken { return }
             let now = ProcessInfo.processInfo.systemUptime
             if now - lastDomeToastUptime >= 6 {
+                if originRun?.worldId == "world_8" {
+                    guard arcadeToast == nil || domeMayReplaceToast else { return }
+                    showArcadeToast("🛡️ Brush blocked!", seconds: 1.2, intro: true)
+                    domeMayReplaceToast = true
+                } else {
+                    showArcadeToast("🛡️ Slime dome! Crack it with Floss or Surge first.")
+                }
                 lastDomeToastUptime = now
-                showArcadeToast("🛡️ Slime dome! Crack it with Floss or Surge first.")
             }
 
         case let .missionComplete(playMode, worldId, won, breakdown, _):
@@ -1674,6 +1692,7 @@ public final class AppCoordinator {
             : nil
         if let blurb = cart.challengeBlurb, shouldShowDiveIntroToast(mode: .arcade, worldId: cart.id, world1Completed: world1Done) {
             showArcadeToast("🎯 \(blurb)", seconds: 4.2, intro: true)
+            domeMayReplaceToast = true
         }
     }
 
@@ -3083,6 +3102,7 @@ public final class AppCoordinator {
 
     private func showArcadeToast(_ text: String, seconds: Double = 2.8, translated: Bool = false, intro: Bool = false) {
         arcadeToastIsIntro = intro
+        domeMayReplaceToast = false
         arcadeToast = translated ? text : L10n.t(text)
         arcadeToastClearTask?.cancel()
         arcadeToastClearTask = Task { @MainActor in

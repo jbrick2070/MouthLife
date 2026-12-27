@@ -3,6 +3,7 @@
 import { type BindingTable, CONTROL_ACTIONS, type ControlActionName, hidFromCode, hidToken } from '../engine/controls/controlBindings';
 import { BONUS_CITIES, bonusCityIndex, HOST_CITIES } from '../config/hostsAndHistory';
 import { fillLabels } from '../engine/controls/controlLegend';
+import type { WorldSession } from '../engine/sim/WorldSession';
 
 export function formatClock(totalSec: number, pad = false): string {
   const s = Math.max(0, Math.floor(totalSec));
@@ -291,6 +292,26 @@ export function shouldShowDiveIntroToast(
   return world1Completed;
 }
 
+type VaultGoal = 'closer' | 'edges' | 'ring' | 'restored';
+
+/** Each Vault dome covers one helper. A center hit opens a lane, not necessarily the rim.
+ * Only check the nearby footprint, at HUD refresh rate, after the center is exposed.
+ * Swift twin: vaultGoal(for:). */
+export function vaultGoal(session: WorldSession): VaultGoal | undefined {
+  const { cartridge, probePos, grid } = session;
+  if (cartridge.hostId !== 'prism_vault') return;
+  for (const { cx, cz, radius } of cartridge.epsDomes ?? []) {
+    const distance = Math.hypot(probePos.x - cx, probePos.z - cz);
+    if (distance >= 5.2) continue; // same reach as smart dome aim
+    if (grid.isEpsArmoredAt(cx, cz)) return;
+    // From the rim a forward cast reaches across the dome. At the limit
+    // of smart aim, the far side can still be out of reach.
+    if (grid.hasEpsArmorIn(cx, cz, radius)) return distance > radius ? 'closer' : 'edges';
+    const site = session.sites.find(s => s.pos.x === cx && s.pos.z === cz);
+    if (site) return site.restored || session.sealedDistricts[site.districtIdx] ? 'restored' : 'ring';
+  }
+}
+
 export interface ObjectiveInput {
   mode: 'ARCADE' | 'PULP_RESCUE';
   worldCleanRatio: number;
@@ -299,6 +320,7 @@ export interface ObjectiveInput {
   /** Unrestored Commensal sites located in districts that are not yet sealed. */
   sitesLeftOpen: number;
   domesRemaining: boolean;
+  vaultGoal?: VaultGoal;
   surgeReady: boolean;
   sealRatio?: number;
   rescueTargetRatio?: number;
@@ -341,7 +363,12 @@ export function computeObjectiveBreadcrumb(inp: ObjectiveInput, keys: boolean | 
   });
   if (inp.sealed.length > 0 && openIdx.length === 0) return '✨ All zones sealed, you did it!';
   if ((inp.acidLockSec ?? 0) > 0) return `Acid clock ${Math.ceil(inp.acidLockSec!)}s, use Saliva Spring!`;
-  if (inp.domesRemaining) return k ? fillLabels('🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!', [k.floss, k.surge]) : '🛡️ Crack the dome: Floss or Surge!';
+  if (inp.vaultGoal === 'ring') return 'Scrub the glowing ring!';
+  if (!inp.surgeReady) {
+    if (inp.vaultGoal === 'closer') return 'Move closer to the dome';
+    if (inp.vaultGoal === 'edges') return k ? fillLabels('Floss [{0}] around the edges!', [k.floss]) : 'Floss around the edges!';
+  }
+  if (inp.domesRemaining && (inp.vaultGoal !== 'restored' || !inp.sitesLeftOpen)) return k ? fillLabels('🛡️ Crack the dome: Floss [{0}] or Surge [{1}]!', [k.floss, k.surge]) : '🛡️ Crack the dome: Floss or Surge!';
   if (inp.sitesLeftOpen === 1) return '1 helper colony left, follow ➤ Colony!';
   if (inp.sitesLeftOpen > 1) return `Restore ${inp.sitesLeftOpen} colonies, scrub glowing rings!`;
   const worst = openIdx.reduce(

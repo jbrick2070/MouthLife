@@ -3,7 +3,7 @@ import { PerspectiveCamera } from 'three';
 import { findNearestZipMouth, zipHeading } from '../src/engine/physics/CollisionSystem';
 import { fovDeg, stageCamera, zipLandingOpacity } from '../src/engine/render/brushCamera';
 import { uiTranslator } from '../src/i18n/uiTranslator';
-import { reefArmorLabel } from '../src/ui/hudHelpers';
+import { computeObjectiveBreadcrumb, reefArmorLabel, vaultGoal } from '../src/ui/hudHelpers';
 import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 import { EventBus } from '../src/engine/EventBus';
 import { createDefaultSave, createDefaultWorldRecord } from '../src/engine/persistence/SaveSystem';
@@ -200,6 +200,101 @@ describe('HYDRA-II', () => {
     expect(callouts).toHaveLength(0);
   });
 
+  it('keeps one instruction from the first Vault cut through deflection, clearance and restoration', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const toasts: string[] = [], labels: string[] = [];
+    Object.assign(hud, {
+      bus, session, mode: 'ARCADE', disposers: { add() {} }, coachSaw() {}, epsCalloutCooldown: 0,
+      seenHints: new Set(['first_colony']), toastTimerSec: 0, zipScreenBox: { active: false },
+      isCompactScreen: () => false, isTouchUi: () => false,
+      toastEl: {
+        style: {}, classList: { remove() {}, toggle() {}, contains: () => false },
+        ownerDocument: { createElement: () => ({ setAttribute() {} }), createTextNode: (textContent: string) => ({ textContent }) },
+        replaceChildren: (...nodes: { textContent: string }[]) => toasts.push(nodes.map(n => n.textContent).join('')),
+      },
+      spawnCallout: (text: string) => labels.push(text),
+    });
+    hud.bindBusEvents();
+    const goal = (keys = false) => computeObjectiveBreadcrumb({
+      mode: 'ARCADE', sealed: session.sealedDistricts, districtClean: [0, 0, 0],
+      worldCleanRatio: session.grid.getWorldCleanRatio(), sitesLeftOpen: session.sites.filter(s => !s.restored).length,
+      domesRemaining: session.grid.getEpsArmorRemainingRatio() > 0, surgeReady: session.surgeMeter >= 100,
+      vaultGoal: vaultGoal(session),
+    }, keys ? { floss: 'L', surge: 'P' } : false);
+    expect(goal()).toContain('Crack the dome');
+    for (let i = 0; i < 3; i++) {
+      session.step(1 / 60, { ...idle, fireFlossRequested: true });
+      for (let n = 0; n < 37; n++) session.step(1 / 60, idle);
+      expect(goal()).toBe('Move closer to the dome');
+    }
+    expect(toasts).toEqual(Array(3).fill('💥 Dome hit!'));
+    for (let i = 0; i < 32; i++) session.step(1 / 60, { ...idle, scrubHeld: true, moveZ: -1 });
+    expect(toasts[3]).toBe('🛡️ Brush blocked!');
+    expect(labels.join(' ')).not.toMatch(/scrub|dome|blocked/i);
+    expect(goal()).toBe('Floss around the edges!');
+    expect(goal(true)).toBe('Floss [L] around the edges!');
+    // The northbound brush went beyond the near rim. A third follow-up
+    // misses the sliver behind it. Clearing it must retire the hint.
+    const cast = () => {
+      session.step(1 / 60, { ...idle, fireFlossRequested: true });
+      for (let n = 0; n < 37; n++) session.step(1 / 60, idle);
+    };
+    cast();
+    cast();
+    cast();
+    expect(toasts.at(-1)).toBe('Turn toward the rim!');
+    expect(labels.join(' ')).not.toContain('alley');
+    session.surgeMeter = 100;
+    expect(goal(true)).toContain('Surge [P]');
+    session.step(1 / 60, { ...idle, fireRinseRequested: true });
+    expect(session.grid.getEpsArmorRemainingRatio()).toBeGreaterThan(0);
+    expect(goal()).toBe('Scrub the glowing ring!');
+    expect(toasts.at(-1)).toBe('💥 Dome hit!');
+    expect(toasts.join(' ')).not.toContain('scrub clean');
+    session.sites[0].restored = true;
+    expect(goal()).toContain('Restore 9 colonies');
+    session.probePos = { x: 28, z: 10 };
+    expect(goal()).toContain('Crack the dome');
+    hud.epsCalloutCooldown = 0;
+    const restored = { pos: session.sites[0].pos, siteId: session.sites[0].id, districtIdx: 0 };
+    bus.emit('site:restored', { ...restored, surgeDelta: 0 });
+    expect(toasts.at(-1)).toBe('Colony Restored!');
+    bus.emit('site:restored', { ...restored, surgeDelta: 20.8 });
+    bus.emit('eps:deflected', { pos: session.probePos, warnings: 1 });
+    bus.emit('eps:cracked', { pos: session.probePos, via: 'floss', cellsCracked: 3 });
+    expect(toasts.at(-1)).toBe('Colony Restored! +21 Surge');
+    expect(hud.epsCalloutCooldown).toBe(0);
+  });
+
+  it('checks each Vault rim independently and never treats a partial Surge as a full clear', () => {
+    const session = new WorldSession(new EventBus());
+    const vault = getCartridgeById('world_8');
+    for (const { cx, cz } of vault.epsDomes!) {
+      session.loadCartridge(vault, createDefaultSave());
+      session.probePos = { x: cx, z: cz };
+      expect(vaultGoal(session)).toBeUndefined();
+      session.grid.applyFlossSegment(cx, cz, cx, cz, 0.16);
+      expect(vaultGoal(session)).toBe('edges');
+      session.surgeMeter = 100;
+      session.step(1 / 60, { ...idle, fireRinseRequested: true });
+      expect(vaultGoal(session)).toBe('ring');
+    }
+    session.loadCartridge(vault, createDefaultSave());
+    session.probePos = { x: 10, z: 12 };
+    session.surgeMeter = 100;
+    session.step(1 / 60, { ...idle, fireRinseRequested: true });
+    expect(vaultGoal(session)).toBeUndefined();
+    session.probePos.z = 20;
+    expect(vaultGoal(session)).toBe('edges');
+    session.loadCartridge(getCartridgeById('world_5'), createDefaultSave());
+    session.probePos = { x: 15.5, z: 16 };
+    session.grid.applyFlossSegment(15.5, 16, 15.5, 16, 0.16);
+    expect(vaultGoal(session)).toBeUndefined();
+  });
+
   it('keeps just the latest gain beside the exposed Star Dock gem, without swallowing other events', () => {
     const bus = new EventBus();
     const session = new WorldSession(bus);
@@ -218,7 +313,7 @@ describe('HYDRA-II', () => {
     cut(22);
     cut(5);
     cut(4);
-    expect(shown()).toEqual(['💥 Dome cracked! +4 Surge']);
+    expect(shown()).toEqual(['+4 Surge']);
     bus.emit('sucrose:shattered', { crystalId: 'test', via: 'brush', pos: session.sucroseCrystals[0].pos });
     expect(shown()).toHaveLength(2);
     session.probePos = { x: 28, z: 13 };
@@ -283,7 +378,7 @@ describe('HYDRA-II', () => {
     expect(callouts.pop()).toBe('Zipped! Surge Full');
     zip(0, 3, 1);
     expect(toasts.pop()).toBe('All gaps explored!');
-    expect(callouts.pop()).toBe('💥 Dome cracked!');
+    expect(callouts.pop()).toBe('💥 Dome hit!');
   });
 
   it('keeps the first Baltimore landing and clears the controls at both vault zooms', () => {
