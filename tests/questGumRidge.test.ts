@@ -13,7 +13,7 @@ const cities = Object.values(PLAYABLE_CARTRIDGES).filter((c) => districtSeams(c.
 
 describe('the gum between two districts', () => {
   it('lies low where the seam is open, with no hole in the street, and HYDRA-1 no longer goes through a wall of it', () => {
-    expect(cities.length).toBe(5);
+    expect(cities.length).toBe(8);
     let before = 0;
     let after = 0;
     for (const c of cities) {

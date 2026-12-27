@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// The five cities' signs for the finale's solid badge, coins and circling signs: one clean outline to a shape,
+/// The cities' signs for the finale's solid badge, coins and circling signs: one clean outline to a shape,
 /// and round things round. The skyline drawings' own signs are made of a few overlapping pieces and
 /// twenty-sided circles: fine while they are small and flat, but a raised edge shows every seam and corner.
 /// Web twin: models/solidSigns.ts (the same numbers).
@@ -160,6 +160,25 @@ public enum SolidSigns {
             return [
                 s(0xE2E8F0, crescent()), s(0xFDE047, star(0.42, 0.22, 0.3)),
                 s(0x93C5FD, star(0.5, -0.36, 0.16)), s(0xF8FAFC, round(0.18, 0.62, 0.05)),
+            ]
+        case 5: // Geyser Reef
+            return [
+                s(0x18B7B1, round(0, 0.12, 0.53, 180, 360) + [P(0, 1)]), s(0xE0FFF9, round(-0.15, 0.08, 0.19)),
+                s(0x0E758A, band(0.77, 0.16, 208, 332)), s(0xFA925B, band(1, 0.13, 226, 314)),
+            ]
+        case 6: // Lantern Canals
+            return [
+                s(0xD74737, round(0, 0.11, 0.71)), s(0xFFA839, round(0, 0.11, 0.52)),
+                s(0xFFF1A1, points([-0.16, -0.47, 0.16, -0.47, 0.16, 0.69, -0.16, 0.69])),
+                s(0x843650, points([-0.39, 0.69, 0.39, 0.69, 0.39, 0.88, -0.39, 0.88])),
+                s(0x843650, points([-0.39, -0.66, 0.39, -0.66, 0.39, -0.47, -0.39, -0.47])),
+                s(0xE16538, points([-0.22, -0.98, 0.22, -0.98, 0.09, -0.66, -0.09, -0.66])),
+            ]
+        case 7: // Prism Vault
+            return [
+                s(0x61D9F9, points([-0.87, 0, 0, 1, -0.31, 0])), s(0xD7FBFF, points([-0.31, 0, 0, 1, 0.31, 0])),
+                s(0xF298FF, points([0.31, 0, 0, 1, 0.87, 0])), s(0x4851B8, points([-0.87, 0, -0.31, 0, 0, -1])),
+                s(0x338CDF, points([-0.31, 0, 0.31, 0, 0, -1])), s(0x8B58CC, points([0.31, 0, 0.87, 0, 0, -1])),
             ]
         default:
             return []

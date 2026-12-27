@@ -306,7 +306,7 @@ export class MissionReportOverlay implements OverlayView {
     const upgrades = this.report.unlockedUpgradeNames ?? [];
     const nextDive =
       won && mode === 'ARCADE' && this.report.nextWorldId && this.report.nextWorldTitle
-        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>Next World</span>${
+        ? `<button type="button" id="btn-report-next" class="btn btn-primary" style="grid-column:1 / -1;"><span>${this.report.campaignMastered ? 'Keep exploring' : 'Next World'}</span>${
             this.report.nextCityName ? ` <span aria-hidden="true">·</span> <span>${esc(this.report.nextCityName)}</span>` : ''
           } <span aria-hidden="true">→</span></button>`
         : '';
@@ -353,7 +353,7 @@ export class MissionReportOverlay implements OverlayView {
           }
           ${
             this.report.campaignMastered
-              ? '<div id="badge-campaign-mastery" class="pill-badge" style="border-color:#5eead4;color:#99f6e4;margin-bottom:6px;display:inline-block;">🛰️ ALL 5 WORLDS CLEAN - You did it!</div>'
+              ? '<div id="badge-campaign-mastery" class="pill-badge" style="border-color:#5eead4;color:#99f6e4;margin-bottom:6px;display:inline-block;">🛰️ ALL 5 WORLDS CLEAN - You did it!</div><div class="report-invite"><strong>For the bold adventurer</strong><span>Explore the Dental Universe.</span></div>'
               : ''
           }
           ${
@@ -390,11 +390,11 @@ export class MissionReportOverlay implements OverlayView {
 
           ${
             note
-              ? `<details id="report-field-note" class="report-lesson">
+              ? `<details id="report-field-note" class="report-lesson" open>
                   <summary>📜 Field note unlocked: ${esc(note.title)}</summary>
                   <div class="report-lesson-body">
                     <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;"><span>${esc(note.yearLabel)}</span> • <span>${esc(dentalLesson.focusTeethBadge)}</span></div>
-                    <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.enamelLesson)}</div>
+                    <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.summary)}</div>
                   </div>
                 </details>`
               : `<details id="report-dental-lesson" class="report-lesson">

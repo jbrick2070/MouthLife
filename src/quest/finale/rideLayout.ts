@@ -205,6 +205,9 @@ const SEA_ISLETS: Readonly<Record<string, readonly RideIslet[]>> = {
   new_orleans: [LEFT_FAR, RIGHT_FAR],
   tokyo: [RIGHT_NEAR, RIGHT_FAR],
   accra: [],
+  geyser_reef: [],
+  lantern_canals: [LEFT_FAR, RIGHT_FAR],
+  prism_vault: [],
   orbit_aurora: [],
   grand: [LEFT_NEAR, RIGHT_NEAR, LEFT_FAR, RIGHT_FAR],
 };
@@ -301,6 +304,39 @@ export const RIDE_PLACES: Readonly<Record<string, readonly RidePlace[]>> = {
   new_orleans: [...NEW_ORLEANS, ...openWater('new_orleans')],
   tokyo: [...TOKYO, ...openWater('tokyo')],
   accra: [...ACCRA, ...openWater('accra')],
+  // Twin beacons above the hot springs. Leave open water behind them for the crystal climb.
+  geyser_reef: streets(
+    [
+      { model: 'ac_lighthouse', x: -22, z: -44, size: 25, clearX: 9, clearZ: 9 },
+      { model: 'ac_lighthouse', x: 24, z: -77, size: 36, clearX: 10, clearZ: 10 },
+      { model: 'ac_balloon', x: -28, z: -90, y: 26, size: 15, idle: 'float' },
+      { model: 'ac_balloon', x: 31, z: -53, y: 28, size: 12, idle: 'float' },
+      ...boats('accra_canoe', 7),
+    ],
+    [{ model: 'ac_palm', size: 12, wide: 0.75 }, { model: 'ac_miswak', size: 10, wide: 0.95 }],
+    [{ model: 'ac_red_rocks', size: 31, wide: 1 }, { model: 'ac_palm', size: 18, wide: 0.75 }],
+    8100,
+  ),
+  // Parallel banks of row houses, tied together by the bridge over the Inner Harbor.
+  lantern_canals: streets(
+    [
+      { model: 'no_bridge', x: 1, z: -40, y: -1, size: 78, clearX: 45, clearZ: 8 },
+      { model: 'neworleans_riverboat', x: 16, z: -5, y: -0.6, size: 13, turn: -30, idle: 'bob' },
+      ...boats('tooth_boat', 5),
+    ],
+    [{ model: 'no_townhouse_teal', size: 14, wide: 0.9 }, { model: 'no_townhouse', size: 14, wide: 0.92 }],
+    [{ model: 'no_oak', size: 18, wide: 1 }, { model: 'no_townhouse', size: 20, wide: 0.92 }],
+    8800,
+  ),
+  // Split the orbital wings into mirrored chambers around the flight path.
+  prism_vault: [
+    ...stationPlaces().filter((p) => Math.abs(p.x) > 32 || p.size <= 2),
+    ...[-24, -54, -84].flatMap((z, i) => [-1, 1].map((side): RidePlace => ({
+      model: i === 1 ? 'au_cupola' : 'au_wing', x: side * 21, y: i * 6, z,
+      size: 22, turn: side < 0 ? 0 : 180, lean: -52, idle: 'float',
+    }))),
+    ...stationGates(),
+  ],
   orbit_aurora: [...stationPlaces(), ...stationGates()],
   grand: [...GRAND, ...openWater('grand')],
 };

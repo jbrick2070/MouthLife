@@ -166,7 +166,7 @@ import {
   SETTINGS_TABS,
   type VictoryViewModel,
 } from './panel/victoryModel';
-import { FINALE_HOST_IDS } from '../config/cityFinale';
+import { cityThemeForWorld, QUEST_FLIGHT_HOST_IDS } from './finale/cityThemes';
 import { FinaleSession, jumpFinaleFlightTimeForTest, startFinaleFlightForTest, type FinaleStepContext } from './finale/finaleSession';
 import { PlaceSession } from './places/PlaceSession';
 import { homePropPictures, HomeWorld, loadHomePropsOnce } from './places/HomeWorld';
@@ -221,7 +221,7 @@ import { createGoalTargetScratch, DirtyPatchCache, nextGoal, type GoalTarget } f
 import { LastBitGlints, ScrubFeel, type PatchSpot } from './scrubFeel';
 import { foamStrokeBurst, patchGlintBurst, scrubFleckBurst } from './stage/bursts';
 import { exitedStatus, hasTableSteeringRoute, RecenterFade, reentryView, SessionLife, sessionLifeSnapshot, TABLE_STEERING_LINE, type SessionLifeSnapshot, type SessionVisibility } from './sessionLife';
-import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
+import { firstQuestStartCityId, QUEST_CAMPAIGN_WORLD_IDS, QUEST_FLIGHT_WORLD_IDS, questMolarFinishes, QuestRun, type QuestMissionReport, type RunEvent } from './run';
 import { isBrowserOnline, musicSource, musicSourcePageLabel, readStreamMusic } from './streamMusic';
 import { bindQuestControls, questRenderer, questSaveNotice } from './startup';
 import { SAVE_STORAGE_KEY } from '../engine/persistence/SaveSystem';
@@ -672,7 +672,7 @@ export interface QuestTestHook {
   cityBudgetPlaces(): { x: number; z: number }[];
   /** A2: seats the cab at (x, z, headingRad) with live germs, active foam, and a running Dye Scan. */
   primeCityBudgetPose(x: number, z: number, headingRad: number): void;
-  /** A2: starts any city's flight ('world_1'..'world_5') or the grand 'ending' in ride mode. */
+  /** A2: starts any city's flight ('world_1'..'world_8') or the grand 'ending' in ride mode. */
   startFlightForTest(target: string): void;
   /** A2: jumps the active flight to `sec` (or unpins with null). */
   jumpFlightTimeForTest(sec: number | null): void;
@@ -2603,7 +2603,9 @@ function syncVictoryBar(): void {
   const secondary = vm.buttons.find((b) => b.id === 'secondary');
   if (primary) {
     victoryPrimaryBtn.hidden = false;
-    victoryPrimaryBtn.textContent = vrT(primary.label);
+    victoryPrimaryBtn.textContent = vm.nextDestination
+      ? [vrT(primary.label), vrT(vm.nextDestination)].join(' • ')
+      : vrT(primary.label);
   } else {
     victoryPrimaryBtn.hidden = true;
   }
@@ -3128,18 +3130,22 @@ arButton.addEventListener('click', () => onButton('immersive-ar'));
 // test builds also list a made-up future city with no skyline drawing.
 const cityPicker = document.getElementById('quest-city') as HTMLSelectElement;
 const CITIES = cityChoices();
-/** The 5 campaign cities + Pulp Rescue shown inside the in-VR All-Cities selector (excludes synthetic test cities). */
+/** The campaign, bonuses and Pulp Rescue shown inside the in-VR All-Cities selector (excludes synthetic test cities). */
 const PLAYABLE_CITIES = CITIES.slice();
 if (TEST_HOOKS) {
   CITIES.push(cityChoice(FUTURE_CITY.id, FUTURE_CITY));
   registerTestRoute(FUTURE_CITY.id, FUTURE_CITY_ROUTE);
 }
-for (const c of CITIES) cityPicker.add(new Option(vrT(c.label), c.id));
+function cityOptionLabel(c: { label: string; id: string }): string {
+  const title = vrT(c.label);
+  return c.id === 'world_7' ? [vrT(cityThemeForWorld(c.id).shortCity), title].join(' • ') : title;
+}
+for (const c of CITIES) cityPicker.add(new Option(cityOptionLabel(c), c.id));
 function syncCityPickerOptions(): void {
   for (let i = 0; i < cityPicker.options.length; i++) {
     const opt = cityPicker.options[i];
     const found = CITIES.find((c) => c.id === opt.value);
-    if (found) opt.textContent = vrT(found.label);
+    if (found) opt.textContent = cityOptionLabel(found);
   }
 }
 
@@ -7519,7 +7525,7 @@ if (TEST_HOOKS) {
       held.forceScrub = false;
       // A flight follows a win in its own city, so that city's painted sky is up.
       finaleSession.exit();
-      const own = FINALE_HOST_IDS[QUEST_CAMPAIGN_WORLD_IDS.indexOf(target)] ?? cabSky.painted.id;
+      const own = QUEST_FLIGHT_HOST_IDS[QUEST_FLIGHT_WORLD_IDS.indexOf(target)] ?? cabSky.painted.id;
       void cabSky.painted.show(own).then(() => startFinaleFlightForTest(finaleSession, target));
     },
     jumpFlightTimeForTest(sec: number | null) {

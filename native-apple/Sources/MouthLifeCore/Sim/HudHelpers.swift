@@ -999,6 +999,16 @@ public func cityAfterWin(
     return place + 1 < campaignWorldIds.count ? campaignWorldIds[place + 1] : nil
 }
 
+/// The victory screen can offer another journey without extending the five-city campaign.
+public func reportNextCity(worldId: String, worlds: [String: WorldRecord]) -> String? {
+    let campaign = WorldRegistry.campaignWorldIds
+    let bonus = WorldRegistry.bonusWorldIds
+    if campaign.contains(worldId), campaign.allSatisfy({ worlds[$0]?.completed == true }) {
+        return bonus.first { worlds[$0]?.completed != true } ?? bonus.first
+    }
+    return cityAfterWin(worldId: worldId, worlds: worlds, campaignWorldIds: bonus.contains(worldId) ? bonus : campaign)
+}
+
 /// A campaign city's place (1-5) for Home's "Dive 4 of 5", taken from the world the button launches;
 /// nil for anything outside the campaign. Web twin: `campaignStageNumber` in `src/ui/hudHelpers.ts`.
 public func campaignStageNumber(

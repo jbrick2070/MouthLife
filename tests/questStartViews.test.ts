@@ -6,7 +6,7 @@ import { LANDMARKS } from '../src/quest/stage/propPlacement';
 import { routeFor } from '../src/quest/stage/propRoutes';
 import { START_HEADINGS, startHeadingFor } from '../src/quest/stage/startViews';
 import { FUTURE_CITY } from '../src/quest/testCity';
-import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { BONUS_WORLD_IDS, PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const CITY_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'] as const;
 const MAX_BEARING_RAD = Math.PI / 3; // 60 degrees
@@ -14,7 +14,7 @@ const MAX_CAPTURE_BYTES = 400 * 1024;
 const CAPTURES_DIR = path.resolve(__dirname, '../docs/vr-captures');
 
 describe('G6: VR first-view start headings and city captures', () => {
-  for (const id of CITY_IDS) {
+  for (const id of [...CITY_IDS, ...BONUS_WORLD_IDS]) {
     it(`${id}: places both the landmark and the first route leg within 60° of startHeadingFor`, () => {
       const cart = PLAYABLE_CARTRIDGES[id];
       expect(START_HEADINGS[id]).toBeDefined();

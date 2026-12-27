@@ -2,6 +2,7 @@ import { MAX_OVERDRIVE_RUNS, MAX_SUPPLY_BEACONS } from '../../config/gameConfig'
 import {
   HISTORY_NOTE_IDS,
   HOST_CITIES,
+  ALL_CITIES,
   HOST_CITY_IDS,
   REALISTIC_SKIN_TONES,
 } from '../../config/hostsAndHistory';
@@ -474,7 +475,7 @@ export function migrateSave(raw: unknown, nowEpochMs = Date.now()): MouthLifeSav
       : (obj.worlds as Record<string, unknown> | undefined);
 
   if (rawWorlds && typeof rawWorlds === 'object') {
-    for (const city of HOST_CITIES) {
+    for (const city of ALL_CITIES) {
       const wid = city.worldId;
       const entry = rawWorlds[wid];
       if (entry && typeof entry === 'object') {

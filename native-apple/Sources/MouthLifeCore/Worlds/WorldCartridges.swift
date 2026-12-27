@@ -766,6 +766,452 @@ public let pulpRescueStage = WorldCartridge(
     challengeBlurb: "90 seconds: hit Saliva Springs, smash Sugar Crystals, and clean 85% before time runs out. You can’t lose the tooth!"
 )
 
+/// Geyser Reef. Twin bypass loops with a spring at each outer bend.
+public let world6GeyserReef = WorldCartridge(
+    id: "world_6",
+    title: "Geyser Reef",
+    subtitle: "Hot springs and twin coral reefs",
+    hostId: "geyser_reef",
+    historyNoteIds: ["2019_urchin_teeth"],
+    worldWidth: 64.0,
+    worldDepth: 32.0,
+    bChannelMode: .localPh,
+    parTimeSec: 330.0,
+    basePellicleDensity: 0.48,
+    baselinePh: 6.65,
+    probeSpawn: Vec2(x: 32.0, z: 23.5),
+    probeSpawnFacingRad: -1.5707963267948966,
+    districts: [
+        DistrictDef(
+            id: "reef_west",
+            name: "Coral Hook",
+            subtitle: "Round the spring",
+            bounds: AABB2D(minX: 2.5, minZ: 4.5, maxX: 21.3, maxZ: 27.5)
+        ),
+        DistrictDef(
+            id: "reef_centre",
+            name: "Steam Garden",
+            subtitle: "Choose a reef",
+            bounds: AABB2D(minX: 21.3, minZ: 4.5, maxX: 42.7, maxZ: 27.5)
+        ),
+        DistrictDef(
+            id: "reef_east",
+            name: "Bubble Point",
+            subtitle: "Sweep both pools",
+            bounds: AABB2D(minX: 42.7, minZ: 4.5, maxX: 61.5, maxZ: 27.5)
+        )
+    ],
+    playableMaskBoxes: [
+        AABB2D(minX: 3.0, minZ: 5.0, maxX: 21.3, maxZ: 27.0),
+        AABB2D(minX: 21.3, minZ: 5.0, maxX: 42.7, maxZ: 27.0),
+        AABB2D(minX: 42.7, minZ: 5.0, maxX: 61.0, maxZ: 27.0)
+    ],
+    wallBoxes: [
+        AABB2D(minX: 19.89, minZ: 4.5, maxX: 22.71, maxZ: 6.7),
+        AABB2D(minX: 19.89, minZ: 13.3, maxX: 22.71, maxZ: 18.7),
+        AABB2D(minX: 19.89, minZ: 25.3, maxX: 22.71, maxZ: 27.5),
+        AABB2D(minX: 41.29, minZ: 4.5, maxX: 44.11, maxZ: 6.7),
+        AABB2D(minX: 41.29, minZ: 13.3, maxX: 44.11, maxZ: 18.7),
+        AABB2D(minX: 41.29, minZ: 25.3, maxX: 44.11, maxZ: 27.5),
+        AABB2D(minX: 11.0, minZ: 14.59, maxX: 19.89, maxZ: 17.41),
+        AABB2D(minX: 44.11, minZ: 14.59, maxX: 53.0, maxZ: 17.41),
+        AABB2D(minX: 28.0, minZ: 14.59, maxX: 36.0, maxZ: 17.41)
+    ],
+    interdentalAlleys: [
+        InterdentalAlleyDef(
+            id: "alley_reef_sw",
+            endpointA: Vec2(x: 19.5, z: 22.0),
+            endpointB: Vec2(x: 23.1, z: 22.0),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_reef_sw"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_reef_nw",
+            endpointA: Vec2(x: 19.5, z: 10.0),
+            endpointB: Vec2(x: 23.1, z: 10.0),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_reef_nw"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_reef_se",
+            endpointA: Vec2(x: 40.900000000000006, z: 22.0),
+            endpointB: Vec2(x: 44.5, z: 22.0),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_reef_se"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_reef_ne",
+            endpointA: Vec2(x: 40.900000000000006, z: 10.0),
+            endpointB: Vec2(x: 44.5, z: 10.0),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_reef_ne"
+        )
+    ],
+    marginBands: [
+        Capsule2D(a: Vec2(x: 4.5, z: 12.0), b: Vec2(x: 4.5, z: 20.0), radius: 1.1, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 25.0, z: 25.5), b: Vec2(x: 39.0, z: 25.5), radius: 1.0, initialDensity: 0.82),
+        Capsule2D(a: Vec2(x: 59.5, z: 12.0), b: Vec2(x: 59.5, z: 20.0), radius: 1.1, initialDensity: 0.8)
+    ],
+    heightCuspHills: [
+        HillDef(cx: 13.0, cz: 10.0, radius: 6.0, height: 1.8),
+        HillDef(cx: 11.0, cz: 22.0, radius: 6.0, height: 1.4),
+        HillDef(cx: 25.5, cz: 16.0, radius: 5.0, height: 1.1),
+        HillDef(cx: 32.0, cz: 9.5, radius: 6.0, height: 2.1),
+        HillDef(cx: 38.5, cz: 16.0, radius: 5.0, height: 1.1),
+        HillDef(cx: 53.0, cz: 10.0, radius: 6.0, height: 1.4),
+        HillDef(cx: 51.0, cz: 22.0, radius: 6.0, height: 1.8)
+    ],
+    commensalSiteSpawns: [
+        CommensalSpawnDef(id: "reef_d0_1", pos: Vec2(x: 11.0, z: 22.0), districtIdx: 0),
+        CommensalSpawnDef(id: "reef_d0_2", pos: Vec2(x: 6.0, z: 9.0), districtIdx: 0),
+        CommensalSpawnDef(id: "reef_d0_3", pos: Vec2(x: 13.0, z: 10.0), districtIdx: 0),
+        CommensalSpawnDef(id: "reef_d1_1", pos: Vec2(x: 26.0, z: 22.0), districtIdx: 1),
+        CommensalSpawnDef(id: "reef_d1_2", pos: Vec2(x: 32.0, z: 9.5), districtIdx: 1),
+        CommensalSpawnDef(id: "reef_d1_3", pos: Vec2(x: 38.0, z: 22.0), districtIdx: 1),
+        CommensalSpawnDef(id: "reef_d2_1", pos: Vec2(x: 51.0, z: 22.0), districtIdx: 2),
+        CommensalSpawnDef(id: "reef_d2_2", pos: Vec2(x: 58.0, z: 23.5), districtIdx: 2),
+        CommensalSpawnDef(id: "reef_d2_3", pos: Vec2(x: 53.0, z: 10.0), districtIdx: 2)
+    ],
+    sucroseSpawns: [
+        SucroseSpawnDef(id: "reef_pearl_w", pos: Vec2(x: 16.0, z: 24.0), districtIdx: 0),
+        SucroseSpawnDef(id: "reef_pearl_c", pos: Vec2(x: 32.0, z: 19.5), districtIdx: 1),
+        SucroseSpawnDef(id: "reef_pearl_e", pos: Vec2(x: 48.0, z: 8.0), districtIdx: 2)
+    ],
+    biofilmBridges: [
+        BridgeDef(id: "bridge_reef_sw", a: Vec2(x: 21.3, z: 21.3), b: Vec2(x: 21.3, z: 22.7), intact: true),
+        BridgeDef(id: "bridge_reef_nw", a: Vec2(x: 21.3, z: 9.3), b: Vec2(x: 21.3, z: 10.7), intact: true),
+        BridgeDef(id: "bridge_reef_se", a: Vec2(x: 42.7, z: 21.3), b: Vec2(x: 42.7, z: 22.7), intact: true),
+        BridgeDef(id: "bridge_reef_ne", a: Vec2(x: 42.7, z: 9.3), b: Vec2(x: 42.7, z: 10.7), intact: true)
+    ],
+    salivaSprings: [
+        Vec2(x: 7.0, z: 16.0),
+        Vec2(x: 25.5, z: 15.0),
+        Vec2(x: 38.5, z: 15.0),
+        Vec2(x: 57.0, z: 16.0)
+    ],
+    beaconDropSlots: [
+        Vec2(x: 6.0, z: 23.5),
+        Vec2(x: 26.0, z: 8.0),
+        Vec2(x: 38.0, z: 8.0),
+        Vec2(x: 58.5, z: 8.0)
+    ],
+    palette: WorldVisualPalette(
+        enamelBaseHex: 0xf1fffa,
+        pellicleSlimeHex: 0xffac86,
+        matureBiofilmHex: 0xb74739,
+        gingivaHex: 0xdd5a70,
+        skyTopHex: 0x032333,
+        skyHorizonHex: 0x09676c
+    ),
+    erosionZones: [
+        ErosionZoneDef(id: "geyser_nw", cx: 13.0, cz: 10.0, radius: 3.5, targetPh: 4.95),
+        ErosionZoneDef(id: "geyser_sw", cx: 11.0, cz: 22.0, radius: 3.8, targetPh: 4.95),
+        ErosionZoneDef(id: "geyser_centre", cx: 32.0, cz: 9.5, radius: 4.0, targetPh: 4.95),
+        ErosionZoneDef(id: "geyser_ne", cx: 53.0, cz: 10.0, radius: 3.8, targetPh: 4.95),
+        ErosionZoneDef(id: "geyser_se", cx: 51.0, cz: 22.0, radius: 3.5, targetPh: 4.95)
+    ],
+    erosionPulseIntervalSec: 12.0,
+    challengeBlurb: "Zip out to either reef. Touch a spring at the bend to coat your brush with fluoride, then sweep the acid pools."
+)
+
+/// Prism Vault. Four chambers in orbit, each guarding a slime dome.
+public let world8PrismVault = WorldCartridge(
+    id: "world_8",
+    title: "Prism Vault",
+    subtitle: "Four crystal rooms in orbit",
+    hostId: "prism_vault",
+    historyNoteIds: ["2019_enamel_prisms"],
+    worldWidth: 64.0,
+    worldDepth: 32.0,
+    bChannelMode: .epsArmor,
+    parTimeSec: 345.0,
+    basePellicleDensity: 0.5,
+    baselinePh: 6.9,
+    probeSpawn: Vec2(x: 8.0, z: 13.0),
+    probeSpawnFacingRad: 1.5707963267948966,
+    districts: [
+        DistrictDef(
+            id: "vault_port",
+            name: "Star Dock",
+            subtitle: "Crack the first dome",
+            bounds: AABB2D(minX: 2.5, minZ: 4.5, maxX: 19.0, maxZ: 27.5)
+        ),
+        DistrictDef(
+            id: "vault_split",
+            name: "Split Prism",
+            subtitle: "One dome on each floor",
+            bounds: AABB2D(minX: 19.0, minZ: 4.5, maxX: 45.0, maxZ: 27.5)
+        ),
+        DistrictDef(
+            id: "vault_lens",
+            name: "Crystal Lens",
+            subtitle: "Break the big dome",
+            bounds: AABB2D(minX: 45.0, minZ: 4.5, maxX: 61.5, maxZ: 27.5)
+        )
+    ],
+    playableMaskBoxes: [
+        AABB2D(minX: 3.0, minZ: 5.0, maxX: 19.0, maxZ: 27.0),
+        AABB2D(minX: 19.0, minZ: 5.0, maxX: 45.0, maxZ: 27.0),
+        AABB2D(minX: 45.0, minZ: 5.0, maxX: 61.0, maxZ: 27.0)
+    ],
+    wallBoxes: [
+        AABB2D(minX: 17.59, minZ: 4.5, maxX: 20.41, maxZ: 6.7),
+        AABB2D(minX: 17.59, minZ: 13.3, maxX: 20.41, maxZ: 27.5),
+        AABB2D(minX: 20.41, minZ: 14.59, maxX: 34.7, maxZ: 17.41),
+        AABB2D(minX: 41.3, minZ: 14.59, maxX: 43.59, maxZ: 17.41),
+        AABB2D(minX: 43.59, minZ: 4.5, maxX: 46.41, maxZ: 18.7),
+        AABB2D(minX: 43.59, minZ: 25.3, maxX: 46.41, maxZ: 27.5)
+    ],
+    interdentalAlleys: [
+        InterdentalAlleyDef(
+            id: "alley_vault_entry",
+            endpointA: Vec2(x: 17.2, z: 10.0),
+            endpointB: Vec2(x: 20.8, z: 10.0),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_vault_entry"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_prism_drop",
+            endpointA: Vec2(x: 38.0, z: 14.2),
+            endpointB: Vec2(x: 38.0, z: 17.8),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_prism_drop"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_vault_exit",
+            endpointA: Vec2(x: 43.2, z: 22.0),
+            endpointB: Vec2(x: 46.8, z: 22.0),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_vault_exit"
+        )
+    ],
+    marginBands: [
+        Capsule2D(a: Vec2(x: 5.0, z: 6.5), b: Vec2(x: 15.0, z: 6.5), radius: 1.0, initialDensity: 0.82),
+        Capsule2D(a: Vec2(x: 23.0, z: 12.5), b: Vec2(x: 33.0, z: 7.0), radius: 1.0, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 23.0, z: 19.5), b: Vec2(x: 33.0, z: 25.0), radius: 1.0, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 49.0, z: 25.5), b: Vec2(x: 59.0, z: 25.5), radius: 1.0, initialDensity: 0.84)
+    ],
+    heightCuspHills: [
+        HillDef(cx: 11.0, cz: 8.0, radius: 6.0, height: 1.1),
+        HillDef(cx: 10.0, cz: 20.0, radius: 7.0, height: 1.5),
+        HillDef(cx: 28.0, cz: 10.0, radius: 5.5, height: 1.6),
+        HillDef(cx: 30.0, cz: 22.0, radius: 5.5, height: 1.8),
+        HillDef(cx: 39.0, cz: 9.0, radius: 5.0, height: 1.1),
+        HillDef(cx: 39.0, cz: 23.0, radius: 5.0, height: 1.1),
+        HillDef(cx: 54.0, cz: 13.0, radius: 7.0, height: 2.1),
+        HillDef(cx: 54.0, cz: 23.0, radius: 5.5, height: 1.4)
+    ],
+    commensalSiteSpawns: [
+        CommensalSpawnDef(id: "vault_d0_1", pos: Vec2(x: 10.0, z: 20.0), districtIdx: 0),
+        CommensalSpawnDef(id: "vault_d0_2", pos: Vec2(x: 14.0, z: 13.0), districtIdx: 0),
+        CommensalSpawnDef(id: "vault_d0_3", pos: Vec2(x: 6.0, z: 8.0), districtIdx: 0),
+        CommensalSpawnDef(id: "vault_d1_1", pos: Vec2(x: 28.0, z: 10.0), districtIdx: 1),
+        CommensalSpawnDef(id: "vault_d1_2", pos: Vec2(x: 40.0, z: 8.0), districtIdx: 1),
+        CommensalSpawnDef(id: "vault_d1_3", pos: Vec2(x: 30.0, z: 22.0), districtIdx: 1),
+        CommensalSpawnDef(id: "vault_d1_4", pos: Vec2(x: 23.0, z: 24.0), districtIdx: 1),
+        CommensalSpawnDef(id: "vault_d2_1", pos: Vec2(x: 54.0, z: 13.0), districtIdx: 2),
+        CommensalSpawnDef(id: "vault_d2_2", pos: Vec2(x: 49.0, z: 8.0), districtIdx: 2),
+        CommensalSpawnDef(id: "vault_d2_3", pos: Vec2(x: 57.0, z: 23.5), districtIdx: 2)
+    ],
+    sucroseSpawns: [
+        SucroseSpawnDef(id: "vault_shard_w", pos: Vec2(x: 11.0, z: 8.0), districtIdx: 0),
+        SucroseSpawnDef(id: "vault_shard_n", pos: Vec2(x: 34.0, z: 8.0), districtIdx: 1),
+        SucroseSpawnDef(id: "vault_shard_s", pos: Vec2(x: 36.0, z: 24.0), districtIdx: 1),
+        SucroseSpawnDef(id: "vault_shard_e", pos: Vec2(x: 58.0, z: 18.5), districtIdx: 2)
+    ],
+    biofilmBridges: [
+        BridgeDef(id: "bridge_vault_entry", a: Vec2(x: 19.0, z: 9.3), b: Vec2(x: 19.0, z: 10.7), intact: true),
+        BridgeDef(id: "bridge_prism_drop", a: Vec2(x: 37.3, z: 16.0), b: Vec2(x: 38.7, z: 16.0), intact: true),
+        BridgeDef(id: "bridge_vault_exit", a: Vec2(x: 45.0, z: 21.3), b: Vec2(x: 45.0, z: 22.7), intact: true)
+    ],
+    salivaSprings: [
+        Vec2(x: 15.0, z: 23.5),
+        Vec2(x: 23.0, z: 7.0),
+        Vec2(x: 24.0, z: 19.5),
+        Vec2(x: 50.0, z: 18.0)
+    ],
+    beaconDropSlots: [
+        Vec2(x: 6.0, z: 24.0),
+        Vec2(x: 33.0, z: 12.0),
+        Vec2(x: 40.0, z: 24.0),
+        Vec2(x: 53.0, z: 22.0)
+    ],
+    palette: WorldVisualPalette(
+        enamelBaseHex: 0xf4f6ff,
+        pellicleSlimeHex: 0xb2a1ff,
+        matureBiofilmHex: 0x6740ab,
+        gingivaHex: 0xdf547a,
+        skyTopHex: 0x0b0c32,
+        skyHorizonHex: 0x41308c
+    ),
+    epsDomes: [
+        EpsDomeDef(id: "dome_dock", cx: 10.0, cz: 20.0, radius: 2.8, initialDensity: 0.84),
+        EpsDomeDef(id: "dome_upper_prism", cx: 28.0, cz: 10.0, radius: 3.0, initialDensity: 0.86),
+        EpsDomeDef(id: "dome_lower_prism", cx: 30.0, cz: 22.0, radius: 3.2, initialDensity: 0.88),
+        EpsDomeDef(id: "dome_lens", cx: 54.0, cz: 13.0, radius: 3.6, initialDensity: 0.9)
+    ],
+    challengeBlurb: "Find a slime dome in each room. Cut it open with Floss or use Surge. Check behind you after the drop!"
+)
+
+/// Lantern Canals, Baltimore. Two staggered locks join the long gumline terraces.
+public let world7LanternCanals = WorldCartridge(
+    id: "world_7",
+    title: "Lantern Canals",
+    subtitle: "Baltimore, Maryland • A night market on three terraces",
+    hostId: "lantern_canals",
+    historyNoteIds: ["1840_baltimore_college"],
+    worldWidth: 64.0,
+    worldDepth: 32.0,
+    bChannelMode: .gumIrritation,
+    parTimeSec: 320.0,
+    basePellicleDensity: 0.49,
+    baselinePh: 7.0,
+    probeSpawn: Vec2(x: 6.0, z: 8.5),
+    districts: [
+        DistrictDef(
+            id: "canal_west",
+            name: "College Wharf",
+            subtitle: "First lock",
+            bounds: AABB2D(minX: 2.5, minZ: 4.5, maxX: 17.5, maxZ: 27.5)
+        ),
+        DistrictDef(
+            id: "canal_centre",
+            name: "Harbor Market",
+            subtitle: "Cross the terraces",
+            bounds: AABB2D(minX: 17.5, minZ: 4.5, maxX: 46.5, maxZ: 27.5)
+        ),
+        DistrictDef(
+            id: "canal_east",
+            name: "Moon Bridge",
+            subtitle: "Sweep the far bank",
+            bounds: AABB2D(minX: 46.5, minZ: 4.5, maxX: 61.5, maxZ: 27.5)
+        )
+    ],
+    playableMaskBoxes: [
+        AABB2D(minX: 3.0, minZ: 5.0, maxX: 17.5, maxZ: 27.0),
+        AABB2D(minX: 17.5, minZ: 5.0, maxX: 46.5, maxZ: 27.0),
+        AABB2D(minX: 46.5, minZ: 5.0, maxX: 61.0, maxZ: 27.0)
+    ],
+    wallBoxes: [
+        AABB2D(minX: 2.5, minZ: 10.59, maxX: 6.7, maxZ: 13.41),
+        AABB2D(minX: 13.3, minZ: 10.59, maxX: 32.0, maxZ: 13.41),
+        AABB2D(minX: 2.5, minZ: 19.59, maxX: 21.7, maxZ: 22.41),
+        AABB2D(minX: 28.3, minZ: 19.59, maxX: 32.0, maxZ: 22.41),
+        AABB2D(minX: 32.0, minZ: 9.59, maxX: 35.7, maxZ: 12.41),
+        AABB2D(minX: 42.3, minZ: 9.59, maxX: 61.5, maxZ: 12.41),
+        AABB2D(minX: 32.0, minZ: 18.59, maxX: 50.7, maxZ: 21.41),
+        AABB2D(minX: 57.3, minZ: 18.59, maxX: 61.5, maxZ: 21.41),
+        AABB2D(minX: 30.59, minZ: 11.0, maxX: 33.41, maxZ: 21.0)
+    ],
+    interdentalAlleys: [
+        InterdentalAlleyDef(
+            id: "alley_pier",
+            endpointA: Vec2(x: 10.0, z: 10.2),
+            endpointB: Vec2(x: 10.0, z: 13.8),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_pier"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_market_west",
+            endpointA: Vec2(x: 25.0, z: 19.2),
+            endpointB: Vec2(x: 25.0, z: 22.8),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_market_west"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_moon_bridge",
+            endpointA: Vec2(x: 54.0, z: 18.2),
+            endpointB: Vec2(x: 54.0, z: 21.8),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_moon_bridge"
+        ),
+        InterdentalAlleyDef(
+            id: "alley_market_east",
+            endpointA: Vec2(x: 39.0, z: 9.2),
+            endpointB: Vec2(x: 39.0, z: 12.8),
+            width: 0.9,
+            wallThickness: 2.95,
+            bridgeId: "bridge_market_east"
+        )
+    ],
+    marginBands: [
+        Capsule2D(a: Vec2(x: 6.0, z: 16.5), b: Vec2(x: 27.0, z: 16.5), radius: 1.0, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 37.0, z: 15.5), b: Vec2(x: 58.0, z: 15.5), radius: 1.0, initialDensity: 0.8)
+    ],
+    heightCuspHills: [
+        HillDef(cx: 15.0, cz: 8.0, radius: 5.0, height: 1.0),
+        HillDef(cx: 16.0, cz: 16.5, radius: 5.5, height: 1.4),
+        HillDef(cx: 10.0, cz: 24.0, radius: 5.0, height: 1.1),
+        HillDef(cx: 24.0, cz: 8.0, radius: 5.0, height: 1.2),
+        HillDef(cx: 32.0, cz: 24.0, radius: 6.0, height: 1.3),
+        HillDef(cx: 40.0, cz: 24.0, radius: 5.0, height: 1.2),
+        HillDef(cx: 54.0, cz: 8.0, radius: 5.0, height: 1.1),
+        HillDef(cx: 48.0, cz: 15.5, radius: 5.5, height: 1.4),
+        HillDef(cx: 49.0, cz: 24.0, radius: 5.0, height: 1.0)
+    ],
+    commensalSiteSpawns: [
+        CommensalSpawnDef(id: "canal_d0_1", pos: Vec2(x: 15.0, z: 7.5), districtIdx: 0),
+        CommensalSpawnDef(id: "canal_d0_2", pos: Vec2(x: 6.0, z: 16.5), districtIdx: 0),
+        CommensalSpawnDef(id: "canal_d0_3", pos: Vec2(x: 10.0, z: 24.5), districtIdx: 0),
+        CommensalSpawnDef(id: "canal_d1_1", pos: Vec2(x: 23.0, z: 8.0), districtIdx: 1),
+        CommensalSpawnDef(id: "canal_d1_2", pos: Vec2(x: 21.0, z: 16.5), districtIdx: 1),
+        CommensalSpawnDef(id: "canal_d1_3", pos: Vec2(x: 32.0, z: 24.5), districtIdx: 1),
+        CommensalSpawnDef(id: "canal_d1_4", pos: Vec2(x: 43.0, z: 15.5), districtIdx: 1),
+        CommensalSpawnDef(id: "canal_d2_1", pos: Vec2(x: 49.0, z: 24.0), districtIdx: 2),
+        CommensalSpawnDef(id: "canal_d2_2", pos: Vec2(x: 58.0, z: 15.5), districtIdx: 2),
+        CommensalSpawnDef(id: "canal_d2_3", pos: Vec2(x: 54.0, z: 7.5), districtIdx: 2)
+    ],
+    sucroseSpawns: [
+        SucroseSpawnDef(id: "canal_sweet_w", pos: Vec2(x: 15.0, z: 16.5), districtIdx: 0),
+        SucroseSpawnDef(id: "canal_sweet_n", pos: Vec2(x: 32.0, z: 7.5), districtIdx: 1),
+        SucroseSpawnDef(id: "canal_sweet_s", pos: Vec2(x: 40.0, z: 24.5), districtIdx: 1),
+        SucroseSpawnDef(id: "canal_sweet_e", pos: Vec2(x: 49.0, z: 15.5), districtIdx: 2)
+    ],
+    biofilmBridges: [
+        BridgeDef(id: "bridge_pier", a: Vec2(x: 9.3, z: 12.0), b: Vec2(x: 10.7, z: 12.0), intact: true),
+        BridgeDef(id: "bridge_market_west", a: Vec2(x: 24.3, z: 21.0), b: Vec2(x: 25.7, z: 21.0), intact: true),
+        BridgeDef(id: "bridge_moon_bridge", a: Vec2(x: 53.3, z: 20.0), b: Vec2(x: 54.7, z: 20.0), intact: true),
+        BridgeDef(id: "bridge_market_east", a: Vec2(x: 38.3, z: 11.0), b: Vec2(x: 39.7, z: 11.0), intact: true)
+    ],
+    salivaSprings: [
+        Vec2(x: 18.0, z: 24.5),
+        Vec2(x: 27.5, z: 16.5),
+        Vec2(x: 36.5, z: 15.5),
+        Vec2(x: 46.0, z: 7.5)
+    ],
+    beaconDropSlots: [
+        Vec2(x: 5.5, z: 24.5),
+        Vec2(x: 19.0, z: 8.5),
+        Vec2(x: 45.0, z: 23.5),
+        Vec2(x: 58.5, z: 7.5)
+    ],
+    palette: WorldVisualPalette(
+        enamelBaseHex: 0xfff6e5,
+        pellicleSlimeHex: 0xf7c456,
+        matureBiofilmHex: 0xae682b,
+        gingivaHex: 0xce526a,
+        skyTopHex: 0x211334,
+        skyHorizonHex: 0x89344d
+    ),
+    sulcusBands: [
+        Capsule2D(a: Vec2(x: 4.0, z: 5.8), b: Vec2(x: 29.0, z: 5.8), radius: 1.1, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 35.0, z: 5.8), b: Vec2(x: 60.0, z: 5.8), radius: 1.1, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 4.0, z: 26.2), b: Vec2(x: 29.0, z: 26.2), radius: 1.1, initialDensity: 0.8),
+        Capsule2D(a: Vec2(x: 35.0, z: 26.2), b: Vec2(x: 60.0, z: 26.2), radius: 1.1, initialDensity: 0.8)
+    ],
+    challengeBlurb: "Keep moving as you brush the pink banks. Zip down through one canal lock and back up through the other."
+)
+
 // The web edition's names for the same stages
 public let plaqueCityCartridge = world1AnteriorIncisors
 public let crescentSulcusCartridge = world2PremolarAlley
@@ -773,6 +1219,9 @@ public let neonAcidClockCartridge = world3FirstMolarCitadel
 public let fluorapatiteCoastCartridge = world4FluorideFjord
 public let orbitalBiofilmDomeCartridge = world5WisdomFrontier
 public let pulpRescueCartridge = pulpRescueStage
+public let geyserReefCartridge = world6GeyserReef
+public let prismVaultCartridge = world8PrismVault
+public let lanternCanalsCartridge = world7LanternCanals
 
 public enum WorldRegistry {
     public static let world1 = world1AnteriorIncisors
@@ -780,6 +1229,9 @@ public enum WorldRegistry {
     public static let world3 = world3FirstMolarCitadel
     public static let world4 = world4FluorideFjord
     public static let world5 = world5WisdomFrontier
+    public static let world6 = world6GeyserReef
+    public static let world7 = world7LanternCanals
+    public static let world8 = world8PrismVault
     public static let pulpRescue = pulpRescueStage
 
     public static let campaignWorlds: [WorldCartridge] = [
@@ -792,13 +1244,24 @@ public enum WorldRegistry {
 
     public static let campaignWorldIds: [String] = campaignWorlds.map(\.id)
 
+    public static let bonusWorlds: [WorldCartridge] = [
+        world6GeyserReef,
+        world8PrismVault,
+        world7LanternCanals
+    ]
+
+    public static let bonusWorldIds: [String] = bonusWorlds.map(\.id)
+
     public static let allWorlds: [WorldCartridge] = [
         world1AnteriorIncisors,
         world2PremolarAlley,
         world3FirstMolarCitadel,
         world4FluorideFjord,
         world5WisdomFrontier,
-        pulpRescueStage
+        pulpRescueStage,
+        world6GeyserReef,
+        world8PrismVault,
+        world7LanternCanals
     ]
 
     public static let byId: [String: WorldCartridge] = Dictionary(

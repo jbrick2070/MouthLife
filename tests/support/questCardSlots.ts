@@ -208,7 +208,7 @@ export const CARD_SLOTS: readonly SlotTemplate[] = [
   {
     card: 'cities',
     slot: 'cityTileTitle',
-    w: 612,
+    w: 409,
     h: 88,
     sizePx: UI_TYPE.button,
     weight: 800,
@@ -223,17 +223,17 @@ export const CARD_SLOTS: readonly SlotTemplate[] = [
     sizePx: UI_TYPE.small,
     weight: 600,
     keys: [
-      'All 5 Campaign Cities + Emergency Pulp Rescue',
-      '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)',
+      '5 campaign cities • 3 bonus cities • Pulp Rescue',
+      'Starlight Sparkle: {0}/5 Cusps • {1} Pristine',
     ],
   },
   {
     card: 'cities',
     slot: 'cityTileTagline',
-    w: 462,
-    h: 76,
-    sizePx: UI_TYPE.small,
-    weight: 600,
+    w: 409,
+    h: 88,
+    sizePx: UI_TYPE.button,
+    weight: 800,
     keys: [
       'Lakefront Fireworks',
       'Mardi Gras Second Line',
@@ -241,6 +241,9 @@ export const CARD_SLOTS: readonly SlotTemplate[] = [
       'Coastal Lanterns & Balloons',
       'Orbital Northern Lights',
       'Emergency Enamel Shield',
+      'Twin hot springs',
+      'Lantern parade',
+      'Crystal chambers',
     ],
   },
   {

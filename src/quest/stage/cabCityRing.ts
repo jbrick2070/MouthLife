@@ -1,6 +1,6 @@
 // The rest of each town: buildings east, south and west of the board, so there is a city wherever the
-// player looks and first of all where the ride starts looking (startViews.ts; three of the five cities do
-// not start facing the northern skyline). They are the skyline's own models, drawn in its one batch
+// player looks and first of all where the ride starts looking (startViews.ts). These are the skyline's
+// own models, drawn in its one batch
 // (cabCity.ts): they cost triangles only, no draw call, program or download, and each is left out of a
 // view it is not in, so the views that already hold the northern skyline stay as light as they were.
 //
@@ -88,6 +88,34 @@ export const CAB_CITY_RING: Readonly<Record<string, readonly CabRingSpot[]>> = {
     ['ac_palm', -44, 62, 21, 130],
     ['ac_red_rocks', -50, 30, 38, 100],
     ['ac_palm', -22, 10, 20, 90],
+  ],
+  geyser_reef: [
+    ['ac_palm', -22, 10, 20, 90],
+    ['ac_red_rocks', -52, 32, 37, 100],
+    ['ac_palm', -15, 58, 23, 150],
+    ['ac_red_rocks', 14, 92, 36, 190],
+    ['ac_lodge', 39, 53, 22, 180],
+    ['ac_palm', 66, 51, 17, -110],
+    ['ac_red_rocks', 109, 43, 44, -90],
+    ['ac_palm', 87, 8, 20, -90],
+  ],
+  lantern_canals: [
+    ['no_oak', -31, 3, 20, 80],
+    ['no_townhouse_teal', -26, 34, 26, 90],
+    ['no_townhouse', 1, 58, 25, 155],
+    ['no_oak', 27, 49, 18, 180],
+    ['no_shotgun', 50, 54, 23, 180],
+    ['no_townhouse', 87, 58, 26, 210],
+    ['no_oak', 85, 27, 17, 240],
+    ['no_townhouse_teal', 94, 3, 24, 270],
+  ],
+  prism_vault: [
+    ['au_cupola', -29, 12, 22, 80, 18, -32],
+    ['au_wing', -50, 66, 35, 60, 25, 27],
+    ['aurora_satellite', 6, 52, 17, 120, 16, -5],
+    ['aurora_satellite', 65, 55, 17, 220, 15, 25],
+    ['au_wing', 112, 65, 34, -30, 25, -27],
+    ['au_cupola', 94, 13, 21, 245, 18, 32],
   ],
   // Nothing stands in orbit: the station's other parts float round it, the cupolas' windows to the board.
   orbit_aurora: [

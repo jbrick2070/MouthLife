@@ -24,6 +24,8 @@ public enum StageSky {
 
     /// The drawn sun, moon and water the strip has of its own (drawing units).
     public static let drawnUnderSky: [String: [SkylineDrawingBox]] = [
+        "geyser_reef": [SkylineDrawingBox(17, 2.9, 20.8, 6.6)],
+        "lantern_canals": [SkylineDrawingBox(39.1, 4.4, 42.1, 7.3)],
         "toronto": [SkylineDrawingBox(48.5, 0.15, 57.5, 4.7), SkylineDrawingBox(45.4, 0, 70, 0.56)],
         "new_orleans": [SkylineDrawingBox(17, 4.4, 20, 6.8), SkylineDrawingBox(48.7, 0, 70, 0.55)],
         "tokyo": [SkylineDrawingBox(11.6, 5.2, 13.4, 7)],

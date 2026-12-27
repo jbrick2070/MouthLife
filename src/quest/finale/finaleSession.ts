@@ -17,7 +17,7 @@ import type { QuestHaptics } from '../haptics';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
 import type { OverlayCard } from '../panel/OverlayCard';
 import { VICTORY_SHOW_DELAY_SEC } from '../panel/victoryModel';
-import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
+import { QUEST_FLIGHT_WORLD_IDS, type QuestMissionReport } from '../run';
 import { compileAndWait, instancedStandIn, materialTextures, textureReady } from '../stage/prewarm';
 import {
   ENDING_RIDE_RATE,
@@ -30,6 +30,7 @@ import {
   type FinaleHapticCue,
   type FinaleKind,
 } from './finaleDirector';
+import { QUEST_FLIGHT_HOST_IDS } from './cityThemes';
 import { FinalePlaques, type FinalePillId } from './FinalePlaques';
 import { loadHostPortraits } from './hostPortraits';
 import { PlaceSession } from '../places/PlaceSession';
@@ -236,7 +237,7 @@ export class FinaleSession {
     const { report, finishes } = opts;
     this.report = report;
     this.finishes = [...finishes];
-    this.worldIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(report.worldId);
+    this.worldIndex = QUEST_FLIGHT_WORLD_IDS.indexOf(report.worldId);
     this.kind = opts.noFlight ? 'none' : (opts.forceKind ?? pickFinaleKind(report));
     if (TEST_HOOKS) {
       this.forceRideMode = Boolean(opts.testRide);
@@ -249,7 +250,7 @@ export class FinaleSession {
       const sound = this.deps.soundEngine;
       if (typeof sound.prepareFinaleTrack !== 'function') return Promise.resolve();
       const tasks: Promise<boolean>[] = [];
-      if (wantsCity && this.worldIndex >= 0) {
+      if (wantsCity && this.worldIndex >= 0 && this.worldIndex < CAMPAIGN_PIECES) {
         tasks.push(sound.prepareFinaleTrack(this.worldIndex, prepareWaitMs).catch(() => false));
       }
       if (wantsEnding) {
@@ -262,7 +263,7 @@ export class FinaleSession {
     if (opts.forceKind && this.plaques && (!wantsEnding || this.grand) && (!wantsCity || this.ride)) {
       const sound = this.deps.soundEngine;
       const bundled = Number(sound.getDebugInfo?.().bundledTracks ?? 0);
-      const cityNeedsPrep = wantsCity && this.worldIndex >= 0 && !sound.hasFinaleTrack?.(this.worldIndex);
+      const cityNeedsPrep = wantsCity && this.worldIndex >= 0 && this.worldIndex < CAMPAIGN_PIECES && !sound.hasFinaleTrack?.(this.worldIndex);
       const endingNeedsPrep = wantsEnding && !sound.hasFinaleTrack?.(-1);
       const needsAsyncTrack =
         prepareWaitMs > 0 && bundled > 0 && typeof sound.prepareFinaleTrack === 'function' && (cityNeedsPrep || endingNeedsPrep);
@@ -315,7 +316,7 @@ export class FinaleSession {
 
       const cam = this.deps.renderer.xr.isPresenting ? this.deps.renderer.xr.getCamera() : this.previewCam;
       // The report after a rescue or a lost run stands before the same lit city, so its kit loads too.
-      const hostId = this.worldIndex >= 0 ? FINALE_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
+      const hostId = this.worldIndex >= 0 ? QUEST_FLIGHT_HOST_IDS[this.worldIndex] : FINALE_HOST_IDS[0];
       const build = async (name: string) => {
         const loading = loadRidePictures(this.kind === 'none' ? null : arrivalOf(name));
         const kit = await acquireRideKit(name).catch((err: unknown) => {
@@ -449,7 +450,7 @@ export class FinaleSession {
   private startDirector(kind: FinaleKind): void {
     this.director = null;
     if (kind === 'none' || kind === 'pulp') return;
-    const hostId = this.worldIndex >= 0 ? FINALE_HOST_IDS[this.worldIndex] : null;
+    const hostId = this.worldIndex >= 0 ? QUEST_FLIGHT_HOST_IDS[this.worldIndex] : null;
     const art = hostId ? cityArtForHost(hostId) : null;
     const allPlans = FINALE_HOST_IDS.map((id) => cityArtForHost(id)?.finale).filter(
       (p): p is NonNullable<typeof p> => Boolean(p),
@@ -534,7 +535,7 @@ export class FinaleSession {
     this.handPinchSeenReleased = false;
     this.prevHandViewsPinch = false;
     this.prevWaiting = false;
-    const decided = this.song.decide(this.worldIndex, this.kind);
+    const decided = this.song.decide(this.worldIndex < CAMPAIGN_PIECES ? this.worldIndex : -1, this.kind);
     this.director?.useSongs(decided);
     this.deps.soundEngine.setFinaleDucked(true);
     this.stage = 'playing';
@@ -831,11 +832,11 @@ export class FinaleSession {
   }
 }
 
-/** Test-only helper (A2): starts any campaign city's flight ('world_1'..'world_5') or the 'ending' grand flight. */
+/** Test-only helper (A2): starts any city's flight ('world_1'..'world_8') or the 'ending' grand flight. */
 export function startFinaleFlightForTest(session: FinaleSession, target: string): void {
   session.exit();
   const isEnding = target === 'ending';
-  const worldId = isEnding ? 'world_5' : QUEST_CAMPAIGN_WORLD_IDS.includes(target) ? target : 'world_1';
+  const worldId = isEnding ? 'world_5' : QUEST_FLIGHT_WORLD_IDS.includes(target) ? target : 'world_1';
   const report: QuestMissionReport = {
     mode: 'ARCADE',
     worldId,

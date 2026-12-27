@@ -3,13 +3,13 @@
 // No DOM, no three.js, no WebXR — fully unit-testable in vitest.
 
 import { getWorldDentalLesson } from '../../config/dentalChart';
-import { HOST_CITIES, getHistoryNoteById } from '../../config/hostsAndHistory';
+import { ALL_CITIES, getHistoryNoteById } from '../../config/hostsAndHistory';
 import { molarFinishForGrade, type MolarFinish } from '../../config/cityFinale';
 import type { MouthLifeSaveV2 } from '../../engine/types';
 import { cityThemeForWorld } from '../finale/cityThemes';
 import { formatVrNumber } from '../i18n/vrText';
 import { DEFAULT_CONTROL_NAMES, type ControlNames } from '../input/controlLabels';
-import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
+import { QUEST_CAMPAIGN_WORLD_IDS, QUEST_FLIGHT_WORLD_IDS, type QuestMissionReport } from '../run';
 import { musicSourceRowValue, type MusicSourceKind } from '../streamMusic';
 import { TUNING } from '../tuning';
 import {
@@ -61,6 +61,7 @@ export type VictoryButtonId =
   | 'primary'
   | 'secondary'
   | 'more'
+  | 'rescue'
   | 'finale'
   | 'cities'
   | 'view'
@@ -106,6 +107,7 @@ export interface VictoryLessonSpec {
 export interface VictoryViewModel {
   title: string;
   subtitle: string;
+  nextDestination?: string;
   heroBadge: string;
   hostCityLabel: string | null;
   themeAccent: string;
@@ -324,7 +326,7 @@ export function buildVictoryViewModel(
   const nextCity = report.nextWorldId ? availableCities.find((c) => c.id === report.nextWorldId) ?? null : null;
   const pulpCity = availableCities.find((c) => c.id === 'pulp_rescue') ?? null;
 
-  const host = HOST_CITIES.find((h) => h.worldId === report.worldId) ?? null;
+  const host = ALL_CITIES.find((h) => h.worldId === report.worldId) ?? null;
   const rawHostLabel = host ? `${host.city}, ${host.country}` : null;
   const theme = cityThemeForWorld(report.worldId);
   const hostCityLabel = rawHostLabel && rawHostLabel.length > 36 ? theme.shortCity : rawHostLabel;
@@ -346,9 +348,9 @@ export function buildVictoryViewModel(
       subtitle = 'Calcium hydroxide shielded the tooth at 50%.';
       heroBadge = 'SAFE PATCH APPLIED';
     }
-  } else if (report.campaignMastered && !nextCity) {
+  } else if (report.campaignMastered) {
     title = 'All 5 Cities Cleared!';
-    subtitle = `${currentCity.label} is clean — Smooth Bask is back everywhere!`;
+    subtitle = nextCity ? 'For the bold adventurer' : `${currentCity.label} is clean — Smooth Bask is back everywhere!`;
     heroBadge = '✓ ALL 5 ARCHES RESTORED';
   } else {
     title = `${currentCity.label} Clear!`;
@@ -374,15 +376,18 @@ export function buildVictoryViewModel(
   ];
 
   const dentalLesson = getWorldDentalLesson(report.worldId, mode);
-  const note = report.unlockedHistoryNoteId ? getHistoryNoteById(report.unlockedHistoryNoteId) : undefined;
+  // Show each bonus field note again on later visits.
+  const revisit = host && !QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId) && won && !report.acidRush;
+  const noteId = report.unlockedHistoryNoteId ?? (revisit ? host.historyNoteId : null);
+  const note = noteId ? getHistoryNoteById(noteId) : undefined;
   const lesson: VictoryLessonSpec = note
     ? {
         kind: 'note',
-        badge: 'FIELD NOTE UNLOCKED',
+        badge: report.unlockedHistoryNoteId ? 'FIELD NOTE UNLOCKED' : 'DENTAL PEARL',
         title: note.title,
         yearLabel: note.yearLabel,
         meta: dentalLesson.focusTeethBadge,
-        body: note.enamelLesson,
+        body: revisit ? note.summary : note.enamelLesson,
       }
     : {
         kind: 'pearl',
@@ -408,7 +413,7 @@ export function buildVictoryViewModel(
   if (nextCity) {
     primaryButton = {
       id: 'primary',
-      label: 'Next city',
+      label: report.campaignMastered ? 'Keep exploring' : 'Next city',
       hint: controls.confirm,
       primary: true,
       action: { kind: 'city', cityId: nextCity.id },
@@ -466,8 +471,8 @@ export function buildVictoryViewModel(
   ];
 
   const moreButtons: VictoryButtonSpec[] = [];
-  const isCampaignWin = mode === 'ARCADE' && won && QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId);
-  if (canWatchFinale && isCampaignWin && !report.acidRush) {
+  const isCityWin = mode === 'ARCADE' && won && QUEST_FLIGHT_WORLD_IDS.includes(report.worldId);
+  if (canWatchFinale && isCityWin && !report.acidRush) {
     moreButtons.push({
       id: 'finale',
       label: 'Watch the flight again',
@@ -483,6 +488,15 @@ export function buildVictoryViewModel(
       hint: controls.confirm,
       primary: false,
       action: { kind: 'openCities' },
+    });
+  }
+  if (report.campaignMastered && nextCity && pulpCity) {
+    moreButtons.push({
+      id: 'rescue',
+      label: 'Try Pulp Rescue',
+      hint: controls.confirm,
+      primary: false,
+      action: { kind: 'city', cityId: pulpCity.id },
     });
   }
   if (allowViewToggle) {
@@ -519,6 +533,7 @@ export function buildVictoryViewModel(
   return {
     title,
     subtitle,
+    nextDestination: report.campaignMastered && nextCity ? cityThemeForWorld(nextCity.id).shortCity : undefined,
     heroBadge,
     hostCityLabel,
     themeAccent: theme.accentCss,
@@ -936,8 +951,10 @@ export function buildCityPickerItems(
     let finish: MolarFinish | 'rescue';
     let statusText: string;
     let slotLabel: string;
-    if (campaignIdx >= 0) {
-      slotLabel = `CITY ${campaignIdx + 1} • ${theme.shortCity.toUpperCase()}`;
+    if (QUEST_FLIGHT_WORLD_IDS.includes(c.id)) {
+      slotLabel = campaignIdx >= 0
+        ? `CITY ${campaignIdx + 1} • ${theme.shortCity.toUpperCase()}`
+        : `BONUS • ${theme.shortCity.toUpperCase()}`;
       finish = molarFinishForGrade(rec?.bestGrade, Boolean(rec?.completed));
       if (finish === 'pristine') statusText = 'Pristine';
       else if (finish === 'polished') statusText = 'Polished';

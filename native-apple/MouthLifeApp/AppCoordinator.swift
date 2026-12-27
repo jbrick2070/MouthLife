@@ -1507,7 +1507,7 @@ public final class AppCoordinator {
             self.save = saveSystem.getSave()
             self.lastReportMode = playMode
             self.lastReportWon = won
-            self.cityAfterReport = playMode == .arcade && won ? cityAfterWin(worldId: worldId, worlds: save.worlds) : nil
+            self.cityAfterReport = playMode == .arcade && won ? reportNextCity(worldId: worldId, worlds: save.worlds) : nil
             self.lastBreakdown = breakdown
             self.lastUnlockedNoteId = outcome.unlockedHistoryNoteId
             self.lastUnlockedUpgradeIds = outcome.newlyUnlockedUpgradeIds
@@ -1516,6 +1516,13 @@ public final class AppCoordinator {
                 let clearedAfter = CityFinale.worldIds.filter { save.worlds[$0]?.completed == true }.count
                 let justMastered = clearedBefore < CityFinale.campaignPieces && clearedAfter >= CityFinale.campaignPieces
                 playFinale(justMastered ? .cityThenEnding : .city, worldIndex: index, thenReport: true)
+            } else if playMode == .arcade, won, WorldRegistry.bonusWorldIds.contains(worldId),
+                      let host = HostsAndHistory.host(forWorldId: worldId),
+                      let slot = CitySkylineArt.finaleSlot(forHost: host.id) {
+                // A standalone medal on a plain enamel display, never a campaign award.
+                var display = Array(repeating: MolarFinish.clean, count: CityFinale.campaignPieces)
+                display[slot] = CityFinale.finish(for: save.worlds[worldId]?.bestGrade, completed: true)
+                playFinale(.city, worldIndex: slot, thenReport: true, finishes: display, bonusHostId: host.id)
             } else {
                 transition(to: .report)
             }
@@ -1535,7 +1542,7 @@ public final class AppCoordinator {
         }
     }
 
-    private func playFinale(_ kind: CityFinaleRequest.Kind, worldIndex: Int, thenReport: Bool, finishes: [MolarFinish]? = nil) {
+    private func playFinale(_ kind: CityFinaleRequest.Kind, worldIndex: Int, thenReport: Bool, finishes: [MolarFinish]? = nil, bonusHostId: String? = nil) {
         NativeSoundEngine.shared.stopScrub()
         // The finale takes the pause card's place: its music must not play dulled as if paused.
         setStagePause(false, by: #"a finale"#)
@@ -1546,7 +1553,7 @@ public final class AppCoordinator {
         withAnimation(.easeOut(duration: 0.2)) {
             finale = CityFinaleRequest(
                 kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion,
-                qualityTier: pictureQuality
+                qualityTier: pictureQuality, bonusHostId: bonusHostId
             )
         }
         // A show lasts 30 to 90 s and needs no touch: the screen must not dim and lock over it.

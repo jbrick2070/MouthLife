@@ -4,7 +4,7 @@ import {
   EARTH_BACKDROP_POS,
   EARTH_BACKDROP_RADIUS,
 } from '../../config/gameConfig';
-import { HOST_CITIES } from '../../config/hostsAndHistory';
+import { ALL_CITIES } from '../../config/hostsAndHistory';
 import { mergeBufferGeometriesSimple, sculptCrownGeometry } from './CartridgeMeshBuilder';
 import { IntroCrystal } from './models/introCrystal';
 import { loadIntroSamples, SAMPLE_HALF } from './models/introSamples';
@@ -400,15 +400,16 @@ export class OrbitalEarthBackdrop {
   private openingAsked = false;
   private stationMarkerPivot = new THREE.Group();
   private stationMesh!: THREE.Mesh;
+  private vaultMesh!: THREE.Mesh;
   private pinInst!: THREE.InstancedMesh;
   private pinPools!: THREE.InstancedMesh;
   private earthMesh!: THREE.Mesh;
   private paintedEarth: THREE.ShaderMaterial | null = null;
   private lowQuality = false;
-  private groundCities = HOST_CITIES.filter((c) => !c.isOrbital);
+  private groundCities = ALL_CITIES.filter((c) => !c.isOrbital);
   private selectedCityId = 'toronto';
   private tmpDummy = new THREE.Object3D();
-  private pinDirs = HOST_CITIES.filter((c) => !c.isOrbital).map((c) => latLonToUnitVec3(c.lat, c.lon));
+  private pinDirs = ALL_CITIES.filter((c) => !c.isOrbital).map((c) => latLonToUnitVec3(c.lat, c.lon));
 
   private targetEarthRotY = -0.35;
   private targetEarthRotX = 0.28;
@@ -444,7 +445,7 @@ export class OrbitalEarthBackdrop {
     this.earthPivot.add(earthMesh);
 
     // City markers batched into one InstancedMesh on Earth + orbital LEO ring
-    const groundCities = HOST_CITIES.filter((c) => !c.isOrbital);
+    const groundCities = ALL_CITIES.filter((c) => !c.isOrbital);
     const pinInst = new THREE.InstancedMesh(buildDropGeometry(), createDropMaterial(), groundCities.length);
     this.pinInst = pinInst;
     this.pinPools = new THREE.InstancedMesh(buildPoolGeometry(), createPoolMaterial(), groundCities.length);
@@ -483,7 +484,11 @@ export class OrbitalEarthBackdrop {
     ));
     stationMesh.position.set(EARTH_BACKDROP_RADIUS + 2.6, 0, 0);
     this.stationMarkerPivot.rotation.copy(orbitRing.rotation);
-    this.stationMarkerPivot.add(stationMesh);
+    // The cut crystal and Aurora ride opposite sides of the same orbit.
+    this.vaultMesh = new THREE.Mesh(stationMesh.geometry, new THREE.MeshBasicMaterial({ color: 0xbd9aff }));
+    this.vaultMesh.position.copy(stationMesh.position).negate();
+    this.vaultMesh.rotation.z = Math.PI / 4;
+    this.stationMarkerPivot.add(stationMesh, this.vaultMesh);
     this.earthPivot.add(this.stationMarkerPivot);
 
     this.rootGroup.add(this.earthPivot);
@@ -544,6 +549,7 @@ export class OrbitalEarthBackdrop {
   /** World-space position of a host city's globe pin (or the orbital station marker). */
   getCityWorldPosition(cityId: string, out = new THREE.Vector3()): THREE.Vector3 | null {
     this.rootGroup.updateMatrixWorld(true);
+    if (cityId === 'prism_vault') return this.vaultMesh.getWorldPosition(out);
     if (cityId === 'orbit_aurora') {
       return this.stationMesh.getWorldPosition(out);
     }
@@ -590,7 +596,7 @@ export class OrbitalEarthBackdrop {
   }
 
   focusOnCity(cityId: string): void {
-    const city = HOST_CITIES.find((c) => c.id === cityId) ?? HOST_CITIES[0];
+    const city = ALL_CITIES.find((c) => c.id === cityId) ?? ALL_CITIES[0];
     this.selectedCityId = city.id;
     this.autoSpin = false;
     // Rotate globe so (lat, lon) faces toward camera direction (+Z / -Y tilt)
@@ -708,6 +714,7 @@ export class OrbitalEarthBackdrop {
       this.pinInst.instanceMatrix.needsUpdate = true;
       this.pinPools.instanceMatrix.needsUpdate = true;
       this.tmpDummy.quaternion.identity();
+      this.vaultMesh.scale.setScalar(this.selectedCityId === 'prism_vault' ? 1.6 + 0.2 * Math.sin(t * 5) : 1);
       this.stationMesh.scale.setScalar(this.selectedCityId === 'orbit_aurora' ? 1.6 + 0.2 * Math.sin(t * 5) : 1);
     }
 

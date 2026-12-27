@@ -37,6 +37,10 @@ const NIGHTS: Readonly<Record<string, PaintedNight>> = {
   new_orleans: { spot: [-95, 0], seen: [0, 0], light: 0.47, haze: [0.07, 0.026, 0.045] },
   tokyo: { spot: [-100, 0], seen: [0, 0], light: 0.52, haze: [0.082, 0.022, 0.078] },
   accra: { spot: [88, 0], seen: [0, 0], light: 0.38, haze: [0.112, 0.04, 0.024] },
+  // Frame the Reef's aurora and the canal's evening glow down the length of each flight.
+  geyser_reef: { spot: [104, 0], seen: [0, 0], light: 0.38, haze: [0.025, 0.086, 0.09] },
+  lantern_canals: { spot: [95, 0], seen: [0, 0], light: 0.42, haze: [0.098, 0.039, 0.045] },
+  prism_vault: { spot: [36, 0], seen: [0, 0], light: 0.92, haze: [0.032, 0.022, 0.098] },
   orbit_aurora: { spot: [-125, -12], seen: [-4, -43], roll: 45, light: 1.1, haze: [0.012, 0.022, 0.042] },
 };
 

@@ -50,7 +50,7 @@ describe("the cities' signs as solid shapes", () => {
   };
 
   it('fill each outline once and stay within about one unit', () => {
-    for (let city = 0; city < 5; city++) {
+    for (let city = 0; city < pinned.length; city++) {
       const sign = solidSign(city, drawn);
       expect(sign.length).toBeGreaterThan(1);
       for (const piece of sign) {

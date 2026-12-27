@@ -1,9 +1,8 @@
-// Per-city visual & celebratory themes for all 5 MouthLife Quest VR campaign cities + Pulp Rescue.
+// Per-city visual & celebratory themes for the campaign, bonus cities and Pulp Rescue.
 // Pure data & lookup helpers (no DOM, no three.js, no WebXR) shared by FinalePlaques,
 // Victory Report cards, and the in-VR All-Cities selector.
 
-import { FINALE_HOST_IDS } from '../../config/cityFinale';
-import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
+import { QUEST_FLIGHT_WORLD_IDS } from '../run';
 
 export interface QuestCityTheme {
   readonly worldId: string;
@@ -56,6 +55,30 @@ export const QUEST_CITY_THEMES: Readonly<Record<string, QuestCityTheme>> = {
     accentCss: '#67e8f9',
     accentSecondaryCss: '#34d399',
   },
+  world_6: {
+    worldId: 'world_6',
+    hostId: 'geyser_reef',
+    shortCity: 'Geyser Reef',
+    tagline: 'Twin hot springs',
+    accentCss: '#47f7df',
+    accentSecondaryCss: '#ff9973',
+  },
+  world_7: {
+    worldId: 'world_7',
+    hostId: 'lantern_canals',
+    shortCity: 'Baltimore',
+    tagline: 'Lantern parade',
+    accentCss: '#ffc65c',
+    accentSecondaryCss: '#ff87bb',
+  },
+  world_8: {
+    worldId: 'world_8',
+    hostId: 'prism_vault',
+    shortCity: 'Prism Vault',
+    tagline: 'Crystal chambers',
+    accentCss: '#b8a6ff',
+    accentSecondaryCss: '#6be8ff',
+  },
   pulp_rescue: {
     worldId: 'pulp_rescue',
     hostId: 'toronto',
@@ -66,16 +89,18 @@ export const QUEST_CITY_THEMES: Readonly<Record<string, QuestCityTheme>> = {
   },
 };
 
+export const QUEST_FLIGHT_HOST_IDS: readonly string[] = QUEST_FLIGHT_WORLD_IDS.map((id) => QUEST_CITY_THEMES[id].hostId);
+
 export function cityThemeForWorld(worldId: string): QuestCityTheme {
   return QUEST_CITY_THEMES[worldId] ?? QUEST_CITY_THEMES.world_1;
 }
 
 export function cityThemeForIndex(cityIndex: number): QuestCityTheme {
-  const worldId = QUEST_CAMPAIGN_WORLD_IDS[cityIndex];
+  const worldId = QUEST_FLIGHT_WORLD_IDS[cityIndex];
   if (worldId && QUEST_CITY_THEMES[worldId]) return QUEST_CITY_THEMES[worldId];
   return QUEST_CITY_THEMES.pulp_rescue;
 }
 
 export function cityIndexForHost(hostId: string): number {
-  return FINALE_HOST_IDS.indexOf(hostId as (typeof FINALE_HOST_IDS)[number]);
+  return QUEST_FLIGHT_HOST_IDS.indexOf(hostId);
 }

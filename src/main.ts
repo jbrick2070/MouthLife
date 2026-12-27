@@ -32,7 +32,8 @@ import { WorldSession } from './engine/sim/WorldSession';
 import { SoundEngine } from './engine/audio/SoundEngine';
 import { scrubMayPlay } from './engine/audio/scrubGate';
 import { synergyRankIndex } from './engine/audio/musicTheory';
-import { HOST_CITIES } from './config/hostsAndHistory';
+import { skylineFinaleSlot } from './config/citySkylines';
+import { ALL_CITIES, bonusCityIndex } from './config/hostsAndHistory';
 import { getUpgradeById } from './config/upgrades';
 import { TutorialGate, type TutorialPageId } from './config/tutorial';
 import type { AppMode, OverlayView } from './engine/types';
@@ -82,8 +83,8 @@ import { stardustDebug } from './engine/render/FinaleStardustGpu';
 import { graphicsCardHtml, isGraphicsFailureCardOpen, mountGraphicsFailureCard } from './ui/graphicsFailureCard';
 import { PACER_PROP_ASSET_URLS } from './engine/render/PacerPropRig';
 import { molarFinishForGrade, type MolarFinish } from './config/cityFinale';
-import { cityAfterWin, globalKeyAction, shortCityName } from './ui/hudHelpers';
-import { getCartridgeById } from './worlds/worldRegistry';
+import { reportNextCity, globalKeyAction, shortCityName } from './ui/hudHelpers';
+import { BONUS_WORLD_IDS, getCartridgeById } from './worlds/worldRegistry';
 import { installZoomGuard } from './engine/zoomGuard';
 import { FoldMonitor, readDuoFoldSeen } from './engine/foldMonitor';
 import { DuoScreenHost } from './ui/duo/DuoScreenHost';
@@ -293,7 +294,8 @@ function bootstrapMouthLife(): void {
     kind: 'city' | 'ending' | 'city+ending',
     worldIndex: number,
     finishes: MolarFinish[],
-    then: () => void
+    then: () => void,
+    bonusWorldId?: string
   ): void {
     finaleOverlay?.dispose();
     dismissControlsScreen();
@@ -316,6 +318,7 @@ function bootstrapMouthLife(): void {
     sound.setFinaleDucked(true);
     const overlay = new CityFinaleOverlay({
       kind,
+      bonusWorldId,
       worldIndex,
       finishes,
       reducedMotion: sceneMgr.isReducedMotion(),
@@ -324,10 +327,10 @@ function bootstrapMouthLife(): void {
       onCovered: (covered) => {
         sceneHidden = covered;
       },
-      hasTrack: (part) => sound.hasFinaleTrack(part === 'ending' ? -1 : worldIndex),
+      hasTrack: (part) => !bonusWorldId && sound.hasFinaleTrack(part === 'ending' ? -1 : worldIndex),
       onTrack: (part, offsetSec) => {
         if (part === null) sound.stopFinaleTrack();
-        else sound.playFinaleTrack(part === 'ending' ? -1 : worldIndex, offsetSec);
+        else if (!bonusWorldId) sound.playFinaleTrack(part === 'ending' ? -1 : worldIndex, offsetSec);
       },
       onDone: () => {
         diary.finaleOver();
@@ -870,9 +873,11 @@ function bootstrapMouthLife(): void {
       const { bonusRescueIons, prevBest, clearedBefore, unlockedHistoryNoteId } = outcome;
       const after = saveSys.getSave();
       const clearedCount = CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
-      const nextId =
-        mode === 'ARCADE' && won ? cityAfterWin(worldId, after.worlds, CAMPAIGN_WORLD_IDS) : null;
-      const hostLabel = HOST_CITIES.filter((h) => h.worldId === worldId)
+      const bonus = bonusCityIndex(worldId) >= 0;
+      const nextId = mode === 'ARCADE' && won
+        ? reportNextCity(worldId, after.worlds, CAMPAIGN_WORLD_IDS, BONUS_WORLD_IDS)
+        : null;
+      const hostLabel = ALL_CITIES.filter((h) => h.worldId === worldId)
         .map((h) => h.city)
         .join(' & ');
       lastReport = {
@@ -887,26 +892,31 @@ function bootstrapMouthLife(): void {
         newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,
         nextWorldId: nextId,
         nextWorldTitle: nextId ? getCartridgeById(nextId).title : null,
-        nextCityName: shortCityName(HOST_CITIES.find((h) => h.worldId === nextId)?.city ?? '') || null,
+        nextCityName: shortCityName(ALL_CITIES.find((h) => h.worldId === nextId)?.city ?? '') || null,
         brushLabel: readIncludeRinse() ? '🪥 2-Min Brush • Floss • Rinse' : '🪥 2-Min Brush • Floss',
-        campaignMastered: mode === 'ARCADE' && won && clearedCount >= CAMPAIGN_WORLD_IDS.length,
+        campaignMastered: mode === 'ARCADE' && won && !bonus && clearedCount >= CAMPAIGN_WORLD_IDS.length,
         unlockedUpgradeNames: missionUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
       };
       missionUpgradeIds.length = 0;
 
       // A cleaned city puts on its finale before the score; the fifth one also plays the ending.
-      const worldIndex = CAMPAIGN_WORLD_IDS.indexOf(worldId);
+      const worldIndex = bonus ? skylineFinaleSlot(cart.hostId) : CAMPAIGN_WORLD_IDS.indexOf(worldId);
       if (mode === 'ARCADE' && won && worldIndex >= 0) {
-        const justMastered = clearedBefore < CAMPAIGN_WORLD_IDS.length && clearedCount >= CAMPAIGN_WORLD_IDS.length;
+        const justMastered = !bonus && clearedBefore < CAMPAIGN_WORLD_IDS.length && clearedCount >= CAMPAIGN_WORLD_IDS.length;
         stageFinaleGuardToken = token;
-        playFinale(justMastered ? 'city+ending' : 'city', worldIndex, molarFinishes(), () => {
+        // Side trips present their own medal on plain enamel. The five campaign
+        // finishes remain unchanged, and only the campaign can trigger the credits.
+        const finishes: MolarFinish[] = bonus
+          ? CAMPAIGN_WORLD_IDS.map((_, i) => i === worldIndex ? molarFinishForGrade(after.worlds[worldId]?.bestGrade, true) : 'clean')
+          : molarFinishes();
+        playFinale(justMastered ? 'city+ending' : 'city', worldIndex, finishes, () => {
           stageFinaleGuardToken = null;
           if (!stageGuard.matchesToken(token, saveSys, Date.now())) {
             if (currentMode !== 'HUB') switchMode('HUB');
             return;
           }
           switchMode('REPORT');
-        });
+        }, bonus ? worldId : undefined);
         return;
       }
       switchMode('REPORT');

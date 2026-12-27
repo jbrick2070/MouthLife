@@ -98,6 +98,11 @@ public struct MissionReportView: View {
         }
     }
 
+    private var offersJourney: Bool {
+        won && WorldRegistry.campaignWorldIds.contains(cartridge.id)
+            && nextWorldId.map { WorldRegistry.bonusWorldIds.contains($0) } == true
+    }
+
     public var body: some View {
         let lesson = DentalChart.worldLesson(forWorldId: cartridge.id, mode: mode)
 
@@ -127,6 +132,17 @@ public struct MissionReportView: View {
                                     breakdown.grade == .fluorapatiteGold ? MLTheme.fluorapatiteGold : MLTheme.cyanAccent
                                 )
                             )
+                    }
+
+                    if offersJourney {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Label(L10n.t("For the bold adventurer"), systemImage: "sparkles")
+                                .font(.headline)
+                                .foregroundStyle(MLTheme.fluorapatiteGold)
+                            Text(L10n.t("Explore the Dental Universe."))
+                                .font(.subheadline)
+                                .foregroundStyle(MLTheme.textPrimary)
+                        }
                     }
 
                     HStack(alignment: .firstTextBaseline) {
@@ -166,7 +182,7 @@ public struct MissionReportView: View {
                         Text(L10n.t(note.title))
                             .font(.system(.subheadline, design: .rounded, weight: .bold))
                             .foregroundStyle(MLTheme.textPrimary)
-                        Text(L10n.t(note.enamelLesson))
+                        Text(L10n.t(WorldRegistry.bonusWorldIds.contains(cartridge.id) ? note.enamelLesson : note.summary))
                             .font(.system(.caption, design: .rounded))
                             .foregroundStyle(MLTheme.textSecondary)
                     }
@@ -308,7 +324,7 @@ public struct MissionReportView: View {
     /// "Next World · New Orleans", from words already translated.
     private func nextWorldLabel(_ worldId: String) -> String {
         guard let city = HostsAndHistory.host(forWorldId: worldId)?.city else { return L10n.t("Next World") }
-        return "\(L10n.t("Next World")) · \(L10n.t(shortCityName(city)))"
+        return "\(L10n.t(offersJourney ? "Keep exploring" : "Next World")) · \(L10n.t(shortCityName(city)))"
     }
 
     private func pillarRow(_ label: String, pts: Int, maxPts: Int, tint: Color) -> some View {

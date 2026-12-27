@@ -25,8 +25,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FINALE_HOST_IDS } from '../src/config/cityFinale';
-import { cityArtForHost } from '../src/config/citySkylines';
+import { SKYLINE_HOST_IDS, cityArtForHost } from '../src/config/citySkylines';
 import type { SkylinePiece } from '../src/config/citySkylineGeometry';
 import * as SS from '../src/config/stardustSim';
 
@@ -197,10 +196,10 @@ export function constellationShape(): Pt[] {
   );
 }
 
-/** Every shape in table order: the five cities (campaign order), the smile, the constellation. */
+/** Every shape in table order: the city signs (SKYLINE_HOST_IDS order), the smile, the constellation. */
 export function stardustShapeTable(): number[][] {
   const out: number[][] = [];
-  for (const host of FINALE_HOST_IDS) out.push(flatten(emblemShape(cityArtForHost(host)?.emblem ?? [])));
+  for (const host of SKYLINE_HOST_IDS) out.push(flatten(emblemShape(cityArtForHost(host)?.emblem ?? [])));
   out.push(flatten(smileShape()));
   out.push(flatten(constellationShape()));
   return out;
@@ -230,7 +229,7 @@ export function shapeTableChecksum(table: readonly (readonly number[])[]): numbe
   return h >>> 0;
 }
 
-const NAMES = ['toronto', 'newOrleans', 'tokyo', 'accra', 'aurora', 'smile', 'constellation'];
+const NAMES = ['toronto', 'newOrleans', 'tokyo', 'accra', 'aurora', 'geyserReef', 'lanternCanals', 'prismVault', 'smile', 'constellation'];
 
 function hex(c: number): string {
   return '0x' + c.toString(16).padStart(6, '0');
@@ -258,7 +257,7 @@ export const STARDUST_SHAPE_POINTS = ${SHAPE_POINTS};
 /** Checksum over the whole table (the Swift twin pins the same number). */
 export const STARDUST_SHAPES_CHECKSUM = ${sum};
 
-/** The shapes in table order: the five cities in campaign order, then the smile and the constellation. */
+/** The shapes in table order: the city signs in SKYLINE_HOST_IDS order, then the smile and the constellation. */
 export const STARDUST_SHAPES: readonly (readonly number[])[] = [
 ${table.map((s, i) => `  // ${NAMES[i]}\n  [\n${rows(s).replace(/^ {4}/gm, '    ')}\n  ],`).join('\n')}
 ];
@@ -277,7 +276,7 @@ public enum StardustShapes {
     public static let points = ${SHAPE_POINTS}
     /// Checksum over the whole table (the web pins the same number).
     public static let checksum: UInt32 = ${sum}
-    /// The shapes in table order: the five cities in campaign order, then the smile and the constellation.
+    /// The shapes in table order: the city signs in SKYLINE_HOST_IDS order, then the smile and the constellation.
     public static let table: [[Double]] = [
 ${table.map((s, i) => `        // ${NAMES[i]}\n        [\n${rows(s).replace(/^ {4}/gm, '            ')}\n        ],`).join('\n')}
     ]

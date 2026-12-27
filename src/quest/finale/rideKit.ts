@@ -3,6 +3,7 @@
 // Loaded only when an ending is coming, from the page's own origin.
 
 import * as THREE from 'three';
+import { sceneryFor } from '../stage/cityAssets';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import torontoKitUrl from '../assets/ride/toronto.mlk?url';
 import torontoPictureUrl from '../assets/ride/toronto.webp?url';
@@ -204,7 +205,7 @@ export function rideKitRefCount(city: string): number {
 }
 
 export async function loadRideKit(city: string): Promise<RideKit> {
-  const urls = RIDE_KIT_URLS[city];
+  const urls = RIDE_KIT_URLS[sceneryFor(city)];
   if (!urls) throw new Error(`ride: no models for ${city}`);
   const get = async (url: string) => {
     const r = await fetch(url);

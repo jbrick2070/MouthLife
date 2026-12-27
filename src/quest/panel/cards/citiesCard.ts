@@ -42,7 +42,7 @@ const BACK_BUTTON_RECT: UiRect = { x: UI_CARD.px - 420, y: 34, w: 360, h: 96 };
 
 /** Computes all hit boxes for the All-Cities card (`0..items.length - 1` city tiles, `items.length` Back button). */
 export function computeCitiesHitRects(itemCount: number): UiRect[] {
-  const cols = 2;
+  const cols = itemCount > 6 ? 3 : 2;
   const rows = Math.max(1, Math.ceil(Math.max(1, itemCount) / cols));
   const padX = 60;
   const colGap = 28;
@@ -51,7 +51,7 @@ export function computeCitiesHitRects(itemCount: number): UiRect[] {
   const rowGap = UI_BUTTON.minGap;
   const gridTop = 166;
   const gridBottom = 984;
-  const cardW = Math.floor((UI_CARD.px - padX * 2 - colGap) / cols);
+  const cardW = Math.floor((UI_CARD.px - padX * 2 - (cols - 1) * colGap) / cols);
   const cardH = Math.max(
     UI_BUTTON.minHeight,
     Math.min(264, Math.floor((gridBottom - gridTop - rowGap * (rows - 1)) / rows)),
@@ -131,19 +131,18 @@ export function drawCitiesCard(
     const stripe = g.createLinearGradient(r.x, r.y + 18, r.x, r.y + r.h - 18);
     stripe.addColorStop(0, item.accentCss);
     stripe.addColorStop(1, item.secondaryCss);
-    roundRect(g, r.x + 14, r.y + 18, 12, r.h - 36, 6);
+    roundRect(g, r.x + 10, r.y + 18, 8, r.h - 36, 6);
     g.fillStyle = stripe;
     g.fill();
 
-    // Top-right status pill, and the slot label beside it: both hold two lines at the 32 px floor
-    // ("Rescue Mode" and "CITY 2 • NEW ORLEANS" already wrap in English).
-    // The pill widens for a long status word ("Impeccable"), and the slot label gives up the room.
+    // Nine destinations fit in three rows without shrinking the type. Keep both lines
+    // full width and give the status and location badges their own rail below.
     const status = vrT(item.statusText);
     const starred = item.finish === 'pristine';
     const pillW = uiPillWidthFor(status, 228, 258, starred, measure);
     const pillH = UI_PILL_TWO_LINE_H;
-    const pillX = r.x + r.w - pillW - 18;
-    const pillY = r.y + 10;
+    const pillX = r.x + 26;
+    const pillY = r.y + r.h - pillH - 10;
     drawUiPill(
       g,
       { x: pillX, y: pillY, w: pillW, h: pillH },
@@ -164,7 +163,7 @@ export function drawCitiesCard(
       : /^BONUS • /.test(item.slotLabel)
         ? vrT('BONUS • {0}', vrT(item.shortCity)).toLocaleUpperCase()
         : vrT(item.slotLabel);
-    const slotRect: UiRect = { x: r.x + 42, y: pillY, w: r.w - pillW - 76, h: pillH };
+    const slotRect: UiRect = { x: r.x + 30, y: r.y + 10, w: r.w - 44, h: UI_TWO_LINE_H };
     const slotFit = fitText(
       slotText,
       slotRect,
@@ -178,9 +177,9 @@ export function drawCitiesCard(
     });
 
     // City world name.
-    const nameRect: UiRect = { x: r.x + 42, y: r.y + 88, w: r.w - 64, h: 88 };
+    const nameRect: UiRect = { x: r.x + 30, y: r.y + 82, w: r.w - 44, h: 88 };
     const nameFit = fitText(
-      vrT(item.label),
+      vrT(item.label === item.shortCity ? item.tagline : item.label),
       nameRect,
       { sizePx: UI_TYPE.button, textSize, weight: 800 },
       measure,
@@ -191,30 +190,10 @@ export function drawCitiesCard(
       color: itemPalette.titleFg,
     });
 
-    // Tagline + optional HERE badge.
-    const hereSpace = item.isCurrent ? 168 : 0;
-    const tagRect: UiRect = {
-      x: r.x + 42,
-      y: r.y + 178,
-      w: r.w - 64 - hereSpace,
-      h: Math.max(44, r.h - 186),
-    };
-    const tagFit = fitText(
-      vrT(item.tagline),
-      tagRect,
-      { sizePx: UI_TYPE.small, textSize, weight: 600 },
-      measure,
-    );
-    drawFittedText(g, tagFit, tagRect, {
-      align: 'left',
-      vAlign: 'middle',
-      color: itemPalette.bodyFg,
-    });
-
     if (item.isCurrent) {
       drawUiPill(
         g,
-        { x: r.x + r.w - 166, y: r.y + r.h - 68, w: 148, h: 52 },
+        { x: r.x + r.w - 158, y: pillY + 12, w: 148, h: 52 },
         vrT('HERE'),
         itemPalette,
         { variant: 'accent', textSize, baseFontPx: UI_TYPE.small },

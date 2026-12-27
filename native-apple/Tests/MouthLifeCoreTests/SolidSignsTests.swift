@@ -32,7 +32,7 @@ final class SolidSignsTests: XCTestCase {
 
     func testEveryShapeIsTheWebsShape() throws {
         let web = try webSigns()
-        XCTAssertEqual(web.count, CityFinale.campaignPieces)
+        XCTAssertEqual(web.map(\.host), CitySkylineArt.signHostIds)
         for (city, sign) in web.enumerated() {
             let shapes = SolidSigns.shapes(city)
             XCTAssertEqual(shapes.map(\.colorHex), sign.shapes.map(\.color), sign.host)
@@ -46,7 +46,7 @@ final class SolidSignsTests: XCTestCase {
     }
 
     func testTheShapesAreCutIntoTrianglesWithoutLoss() {
-        for city in 0..<CityFinale.campaignPieces {
+        for city in CitySkylineArt.signHostIds.indices {
             for shape in SolidSigns.shapes(city) {
                 let t = SolidSigns.triangles(shape.outline)
                 var sum = 0.0

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { cityArtForHost } from '../src/config/citySkylines';
+import { SKYLINE_HOST_IDS, cityArtForHost, skylineFinaleSlot } from '../src/config/citySkylines';
 import { FINALE_SHOW_SECONDS, parseCityArt } from '../src/config/citySkylineGeometry';
 import {
   CAMPAIGN_PIECES,
@@ -71,7 +71,17 @@ describe('city finale drawings', () => {
     FINALE_HOST_IDS.forEach((host, i) => expect(getCartridgeById(`world_${i + 1}`).hostId).toBe(host));
   });
 
-  it.each(FINALE_HOST_IDS)('%s has a sign and a show', (host) => {
+  it('keeps the bonus signs keyed to hosts when the route changes order', () => {
+    for (const [world, sign, slot] of [['world_6', 5, 3], ['world_8', 7, 4], ['world_7', 6, 1]] as const) {
+      const { hostId } = getCartridgeById(world);
+      expect(SKYLINE_HOST_IDS[sign]).toBe(hostId);
+      expect(skylineFinaleSlot(hostId)).toBe(slot);
+      expect(hostId).not.toBe(FINALE_HOST_IDS[slot]);
+    }
+    expect(skylineFinaleSlot('no_city')).toBe(-1);
+  });
+
+  it.each(SKYLINE_HOST_IDS)('%s has a sign and a show', (host) => {
     const art = cityArtForHost(host)!;
     expect(art.emblem.length).toBeGreaterThan(3);
     // the sign is drawn round 0,0, about one unit each way

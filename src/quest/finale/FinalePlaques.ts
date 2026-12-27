@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import {
   ENDING_TIMES,
-  FINALE_HOST_IDS,
+  CAMPAIGN_PIECES,
   FINALE_TEXT,
   FINALE_TIMES,
   MOLAR_FINISH_COLORS,
@@ -18,14 +18,14 @@ import {
   type MolarFinish,
 } from '../../config/cityFinale';
 import { cityArtForHost } from '../../config/citySkylines';
-import { HOST_CITIES } from '../../config/hostsAndHistory';
+import { ALL_CITIES } from '../../config/hostsAndHistory';
 import { PLAYABLE_CARTRIDGES } from '../../worlds/worldRegistry';
 import type { FinaleViewMode } from '../comfortPrefs';
 import { vrT, vrTextKey } from '../i18n/vrText';
 import { DEFAULT_CONTROL_NAMES, formatTakeOffLine, formatViewsButton, type ControlNames } from '../input/controlLabels';
 import { PANEL_FONT, roundRect } from '../panel/WorldPanel';
-import { QUEST_CAMPAIGN_WORLD_IDS } from '../run';
-import { cityThemeForIndex } from './cityThemes';
+import { QUEST_FLIGHT_WORLD_IDS } from '../run';
+import { cityThemeForIndex, QUEST_FLIGHT_HOST_IDS } from './cityThemes';
 import type { HostPortraits } from './hostPortraits';
 
 export type FinalePillId = 'views' | 'skip';
@@ -84,9 +84,9 @@ export interface FinaleHostInfo {
 }
 
 function resolveHostInfo(cityIndex: number): FinaleHostInfo {
-  const hostId = FINALE_HOST_IDS[cityIndex];
-  const worldId = QUEST_CAMPAIGN_WORLD_IDS[cityIndex];
-  const host = HOST_CITIES.find((h) => h.id === hostId || h.worldId === worldId);
+  const hostId = QUEST_FLIGHT_HOST_IDS[cityIndex];
+  const worldId = QUEST_FLIGHT_WORLD_IDS[cityIndex];
+  const host = ALL_CITIES.find((h) => h.id === hostId || h.worldId === worldId);
   const cart = worldId ? PLAYABLE_CARTRIDGES[worldId] : undefined;
   const art = hostId ? cityArtForHost(hostId) : null;
   const theme = cityThemeForIndex(cityIndex);
@@ -176,7 +176,7 @@ export class FinalePlaques {
     this.finishes = finishes;
     this.atSummit = finaleClimbStatus(finishes).left === 0;
     this.allGold = finishes.length >= 5 && finishes.every((f) => f === 'pristine');
-    this.hosts = FINALE_HOST_IDS.map((_, i) => resolveHostInfo(i));
+    this.hosts = QUEST_FLIGHT_HOST_IDS.map((_, i) => resolveHostInfo(i));
 
     // 1. World-space HUD & Host Cameo plaque (1280x960, placed 2.4 m ahead, 1.92 m wide).
     this.hudCanvas = document.createElement('canvas');
@@ -393,6 +393,9 @@ export class FinalePlaques {
         formatTakeOffLine(controlNames),
         info.bannerAccent,
       );
+    } else if (this.worldIndex >= CAMPAIGN_PIECES && (showMolar || showClimb)) {
+      // A bonus win celebrates its own city. No sixth cusp or campaign summit is awarded.
+      this.drawBanner(g, W, TITLE_Y, vrT(info.cityName), vrT('All zones sealed — Smooth Bask is back!'), info.bannerAccent);
     } else if (showMolar) {
       const f = this.finishes[this.worldIndex] ?? 'clean';
       this.drawBanner(g, W, TITLE_Y, vrT('Starlight Sparkle'), vrT(finishLabel(f)), '#e0f2fe');
@@ -401,7 +404,7 @@ export class FinalePlaques {
         g,
         W,
         TITLE_Y,
-        vrT('{0} Shines!', info.cityName),
+        vrT('{0} Shines!', vrT(info.cityName)),
         `${vrT(info.worldTitle)} • ${vrT(info.tagline)}`,
         info.bannerAccent,
       );
@@ -422,7 +425,7 @@ export class FinalePlaques {
 
     // Gold-rimmed waving host cameo (honoring city's hostSide: right for Station Aurora, left for others).
     if (host.rise > 0.02) {
-      this.drawHostCameo(g, W, info, host.rise, host.wave, showBubble ? vrT('Thank you from {0}!', info.cityName) : null);
+      this.drawHostCameo(g, W, info, host.rise, host.wave, showBubble ? vrT('Thank you from {0}!', vrT(info.cityName)) : null);
     }
 
     // Bottom comfort & skip controls bar.

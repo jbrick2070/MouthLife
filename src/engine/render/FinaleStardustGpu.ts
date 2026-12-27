@@ -432,9 +432,10 @@ export class FinaleStardustGpu {
     readonly tier: StardustTier,
     type: THREE.TextureDataType,
     pointScale: { value: number },
-    camera: THREE.Camera
+    camera: THREE.Camera,
+    signIndex?: number
   ) {
-    const L = stardustLayout(segment, worldIndex, finishes, tier);
+    const L = stardustLayout(segment, worldIndex, finishes, tier, signIndex);
     this.layout = L;
     this.wasReduced = reducedMotion;
     this.activeFrom = segment === 'city' ? FINALE_TIMES.meet - 1 : 0;

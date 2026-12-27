@@ -117,14 +117,24 @@ describe('GPU stardust: the shared spec (the Swift twin pins the same numbers: S
   });
 
   it('carries one table of shapes, the same in both editions (run npx vite-node scripts/stardust-shapes.ts --write)', () => {
-    expect(STARDUST_SHAPES.length).toBe(7);
+    expect(STARDUST_SHAPES.length).toBe(10);
     for (const shape of STARDUST_SHAPES) expect(shape.length).toBe(STARDUST_SHAPE_POINTS * 3);
     expect(shapeTableChecksum(STARDUST_SHAPES)).toBe(STARDUST_SHAPES_CHECKSUM);
     expect(shapeTableChecksum(stardustShapeTable())).toBe(STARDUST_SHAPES_CHECKSUM);
-    expect(STARDUST_SHAPES_CHECKSUM).toBe(2549578006);
+    expect(STARDUST_SHAPES_CHECKSUM).toBe(2410165311);
     const cli = join(ROOT, 'node_modules', 'vite-node', 'vite-node.mjs');
     const res = spawnSync(process.execPath, [cli, 'scripts/stardust-shapes.ts', '--check'], { cwd: ROOT, encoding: 'utf8' });
     expect(res.status, res.stderr).toBe(0);
+  });
+
+  it('stages bonus signs on the host ledges without moving the five prize emitters', () => {
+    for (const [sign, slot] of [[5, 3], [6, 1], [7, 4]]) {
+      const base = stardustLayout('city', slot, ALL, 'low');
+      const bonus = stardustLayout('city', slot, ALL, 'low', sign);
+      expect(bonus.shapes).toEqual([sign, sign]);
+      expect(bonus.join).toEqual(base.join);
+      expect(bonus.shapeColor0).not.toEqual(base.shapeColor0);
+    }
   });
 
   it('spreads any first points of a shape over the whole shape (a Low tier still reads)', () => {

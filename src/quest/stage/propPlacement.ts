@@ -100,6 +100,9 @@ export const LANDMARKS: Readonly<Record<string, LandmarkSpot>> = {
   world_2: { asset: 'neworleans_riverboat', x: 6, z: 20.5, yaw: 1.3, pitch: 0, hoverY: 0, scale: 0.75 },
   // By the south kerb in district 1, broadside to the shore street, clear of the x = 24 and x = 42 gate crossings.
   world_4: { asset: 'accra_canoe', x: 38.9, z: 26, yaw: 0, pitch: 0, hoverY: 0, scale: 0.5 },
+  world_6: { asset: 'accra_canoe', x: 17.5, z: 6.5, yaw: 0, pitch: 0, hoverY: 0, scale: 0.35 },
+  world_7: { asset: 'neworleans_riverboat', x: 28.25, z: 9.3, yaw: 0, pitch: 0, hoverY: 0, scale: 0.18 },
+  world_8: { asset: 'aurora_satellite', x: 56.4, z: 5.8, yaw: 0, pitch: 0.12, hoverY: 3, scale: 0.32 },
   // Over the cupola deck's south side, hovering 3 m up, face turned north toward the route.
   world_5: { asset: 'aurora_satellite', x: 18, z: 24.5, yaw: Math.PI - 0.4, pitch: 0.12, hoverY: 3, scale: 0.6 },
 };

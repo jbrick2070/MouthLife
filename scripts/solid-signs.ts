@@ -12,8 +12,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { FINALE_HOST_IDS } from '../src/config/cityFinale';
-import { cityArtForHost } from '../src/config/citySkylines';
+import { SKYLINE_HOST_IDS, cityArtForHost } from '../src/config/citySkylines';
 import type { SkylinePiece } from '../src/config/citySkylineGeometry';
 import { signLines, signShapes } from '../src/engine/render/models/solidSigns';
 
@@ -38,7 +37,7 @@ export function emblemFingerprint(emblem: readonly SkylinePiece[]): string {
 }
 
 export function solidSignRows(): SolidSignRow[] {
-  return FINALE_HOST_IDS.map((host, city) => ({
+  return SKYLINE_HOST_IDS.map((host, city) => ({
     host,
     emblem: emblemFingerprint(cityArtForHost(host)?.emblem ?? []),
     shapes: signShapes(city).map(([color, outline]) => ({ color, outline: outline.flatMap(([x, y]) => [round6(x), round6(y)]) })),

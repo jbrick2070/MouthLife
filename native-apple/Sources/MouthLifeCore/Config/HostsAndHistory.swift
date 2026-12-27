@@ -82,6 +82,36 @@ public enum HostsAndHistory {
             scientistOrCulture: "NASA Skylab Mouth Germ Team & J.W. Costerton",
             summary: "On NASA’s 1973 Skylab flights, scientists saw that cavity germs grew faster in space, where astronauts had no sink to spit in. In 1978, J.W. Costerton named these sticky germ cities “biofilms”. The germs work together inside a slimy shield.",
             enamelLesson: "Old plaque works like a team shield. Cleaning your teeth every day, on Earth or in space, stops a thin film of germs from growing into a fort."
+        ),
+        // https://www.amnh.org/research/science-conservation/projects/case-studies/echinoderms
+        HistoricalFieldNote(
+            id: "2019_urchin_teeth",
+            yearLabel: "2019 • Sea Urchin Teeth",
+            locationLabel: "The reef floor",
+            title: "Five Teeth That Sharpen Themselves",
+            scientistOrCulture: "Northwestern University and UC San Diego",
+            summary: "How does a sea urchin scrape rocks without wearing its teeth flat? It has five teeth. Tiny chips break away along weak spots, leaving a fresh cutting edge. In 2019, researchers watched this happen under a microscope.",
+            enamelLesson: "A sea urchin sharpens its five teeth by losing tiny chips. In the reef, protect your enamel by looping past the springs."
+        ),
+        // https://pubmed.ncbi.nlm.nih.gov/31558712/
+        HistoricalFieldNote(
+            id: "2019_enamel_prisms",
+            yearLabel: "2019 • Inside Enamel",
+            locationLabel: "A human tooth under the microscope",
+            title: "The Crack That Turned a Corner",
+            scientistOrCulture: "The hidden structure of human enamel",
+            summary: "A straight crack has an easy path. Inside a rod of enamel, tiny crystals tilt in slightly different directions. In 2019, scientists mapped those angles. Their computer model showed a crack changing course at each tilt.",
+            enamelLesson: "Tiny turns between crystals help steer cracks off course. The turns between the vault rooms follow the same idea."
+        ),
+        // https://www.dental.umaryland.edu/about/
+        HistoricalFieldNote(
+            id: "1840_baltimore_college",
+            yearLabel: "1840 Baltimore",
+            locationLabel: "Baltimore, Maryland, USA",
+            title: "The World’s First Dental College",
+            scientistOrCulture: "Horace Hayden and Chapin Harris",
+            summary: "In 1840, Maryland chartered the Baltimore College of Dental Surgery. It was the world’s first dental college. Today its story continues at the University of Maryland School of Dentistry.",
+            enamelLesson: "The world’s first dental college opened in Baltimore in 1840. Its legacy lives on at the University of Maryland School of Dentistry."
         )
     ]
 
@@ -208,11 +238,40 @@ public enum HostsAndHistory {
         )
     ]
 
+    /// The five campaign hosts keep their places. Three teams also lead optional dives.
+    public static let bonusCities: [HostCityDef] = [
+        expedition(3, "geyser_reef", "2019_urchin_teeth", "world_6", "Geyser Reef", "Iceland", 64.15, -21.94, "#39e5cb",
+                   "Five teeth, always sharp. What grazes on the reef below the springs?"),
+        expedition(4, "prism_vault", "2019_enamel_prisms", "world_8", "Prism Vault", "Orbit", -23.0, -67.75, "#bd9aff",
+                   "Why does the vault keep turning? The answer is hidden inside a tooth."),
+        expedition(1, "lantern_canals", "1840_baltimore_college", "world_7", "Baltimore", "Maryland, USA", 39.29, -76.62, "#ffb257",
+                   "Follow the lanterns to College Wharf. What opened in Baltimore in 1840?")
+    ]
+
+    private static func expedition(_ team: Int, _ id: String, _ note: String, _ world: String, _ city: String,
+                                   _ country: String, _ lat: Double, _ lon: Double, _ accent: String,
+                                   _ brief: String) -> HostCityDef {
+        var stop = hostCities[team]
+        stop.id = id
+        stop.worldId = world
+        stop.city = city
+        stop.country = country
+        stop.lat = lat
+        stop.lon = lon
+        stop.hostAccentHex = accent
+        stop.unlockStampsRequired = 0
+        stop.scenarioSummary = brief
+        stop.historyNoteId = note
+        return stop
+    }
+
+    public static let allCities = hostCities + bonusCities
+
     public static let hostCityIds: Set<String> = Set(hostCities.map(\.id))
     public static let historyNoteIds: Set<String> = Set(historicalFieldNotes.map(\.id))
 
     public static func host(byId id: String) -> HostCityDef? {
-        hostCities.first { $0.id == id }
+        allCities.first { $0.id == id }
     }
 
     public static func hostOrDefault(byId id: String) -> HostCityDef {
@@ -220,7 +279,7 @@ public enum HostsAndHistory {
     }
 
     public static func host(forWorldId worldId: String) -> HostCityDef? {
-        hostCities.first { $0.worldId == worldId }
+        allCities.first { $0.worldId == worldId }
     }
 
     public static func note(byId id: String) -> HistoricalFieldNote? {

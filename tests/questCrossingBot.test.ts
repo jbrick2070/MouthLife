@@ -1,5 +1,5 @@
 // Direct gameplay verification that inter-section navigation & Floss Zip crossings are effortless
-// across ALL 5 campaign cities (Toronto, New Orleans, Tokyo, Accra, Station Aurora) using the real,
+// across all 8 campaign and bonus cities using the real,
 // unmodified WorldSession, CityWayfinder, nextGoal(costFn), CabAssists (the module main.ts drives with),
 // CabCloseUp gate beacon, CabLamps gate needle, and QuestHaptics.pulseCrossing.
 
@@ -22,7 +22,7 @@ import { QuestHaptics } from '../src/quest/haptics';
 import { createFlossPullResult, FlossPull, type GestureHand } from '../src/quest/input/gestures';
 import { QuestInput } from '../src/quest/input/QuestInput';
 import { CityWayfinder, createRouteResultScratch } from '../src/quest/nav/wayfinding';
-import { QUEST_CAMPAIGN_WORLD_IDS } from '../src/quest/run';
+import { QUEST_FLIGHT_WORLD_IDS } from '../src/quest/run';
 import { CabCloseUp, COLUMN_CAP, COLUMN_HEIGHT_M } from '../src/quest/stage/closeUp';
 import { CAB_METRES_PER_UNIT } from '../src/quest/rig';
 
@@ -41,13 +41,13 @@ function ridgeVertices(cartridge: WorldCartridge): THREE.Vector3[] {
   return out;
 }
 
-describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () => {
-  it('reaches every walking area and visits every colony across all 5 campaign cities by simply following the needle and pressing A on ready/glide', () => {
+describe('8-City Inter-Section Crossing Bot (real unmodified WorldSession)', () => {
+  it('reaches every walking area and visits every colony across all 8 cities by simply following the needle and pressing A on ready/glide', () => {
     const dt = 1 / 60;
     const goalScratch = createGoalTargetScratch();
     const routeScratch = createRouteResultScratch();
 
-    for (const worldId of QUEST_CAMPAIGN_WORLD_IDS) {
+    for (const worldId of QUEST_FLIGHT_WORLD_IDS) {
       const cart = PLAYABLE_CARTRIDGES[worldId];
       const bus = new EventBus();
       const session = new WorldSession(bus);
@@ -124,7 +124,7 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
     }
   }, 30_000);
 
-  it('F3: crosses every gap in all 5 campaign cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs', () => {
+  it('F3: crosses every gap in all 8 cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs', () => {
     const dt = 1 / 60;
     const goalScratch = createGoalTargetScratch();
     const routeScratch = createRouteResultScratch();
@@ -134,7 +134,7 @@ describe('5-City Inter-Section Crossing Bot (real unmodified WorldSession)', () 
     const boardCentre = { x: 32, y: 0, z: 16 };
     const head = { x: 0, y: 1.5, z: 0 };
 
-    for (const worldId of QUEST_CAMPAIGN_WORLD_IDS) {
+    for (const worldId of QUEST_FLIGHT_WORLD_IDS) {
       const cart = PLAYABLE_CARTRIDGES[worldId];
       const bus = new EventBus();
       const session = new WorldSession(bus);

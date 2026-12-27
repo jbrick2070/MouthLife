@@ -651,13 +651,13 @@ describe("a city's models on the stage", () => {
     it(`${host}: one mesh for each district, in full or light copies`, () => {
       const cartridge = Object.values(PLAYABLE_CARTRIDGES).find((c) => c.hostId === host)!;
       const steps = cartridge.districts.map(() => new THREE.Vector4());
-      const kit = kitOf(host);
+      const kit = kitOf(plan.kit);
       for (const full of [false, true]) {
         const built = runNow(stageCityModelsSteps(cartridge, plan, cityArtForHost(host)!, kit, full, steps));
         const movers = plan.placements.filter((p) => p.group).length;
         expect(built.movers).toHaveLength(movers);
         const row = built.group.children.filter((c) => c.name === 'DistantRow');
-        expect(row, 'a row far behind where the drawing had only slabs').toHaveLength(DISTANT_ROW[host] ? 1 : 0);
+        expect(row, 'a row far behind where the drawing had only slabs').toHaveLength(DISTANT_ROW[plan.kit] ? 1 : 0);
         expect(built.group.children.length - row.length).toBeLessThanOrEqual(cartridge.districts.length + movers);
         let triangles = 0;
         built.group.traverse((o) => {

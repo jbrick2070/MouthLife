@@ -1,5 +1,5 @@
 /**
- * The five cities' signs for the finale's solid badges, coins and circling signs: one clean outline to a shape, and
+ * The cities' signs for the finale's solid badges, coins and circling signs: one clean outline to a shape, and
  * round things round. The skyline drawings' own signs (`@emblem`) are made of a few overlapping pieces and
  * twenty-sided circles: fine while they are small and flat, but a raised edge shows every seam and corner. So a sign
  * is drawn twice on purpose; the stardust and the flat show keep to `@emblem`. After changing either, run
@@ -137,6 +137,25 @@ const DRAWINGS: readonly (() => readonly SignShape[])[] = [
   ],
   // Station Aurora: a crescent Moon and stars
   () => [[0xe2e8f0, crescent()], [0xfde047, star(0.42, 0.22, 0.3)], [0x93c5fd, star(0.5, -0.36, 0.16)], [0xf8fafc, round(0.18, 0.62, 0.05)]],
+  // Geyser Reef: the drop and two rings on the water.
+  () => [
+    [0x18b7b1, [...round(0, 0.12, 0.53, 180, 360), [0, 1]]], [0xe0fff9, round(-0.15, 0.08, 0.19)],
+    [0x0e758a, band(0.77, 0.16, 208, 332)], [0xfa925b, band(1, 0.13, 226, 314)],
+  ],
+  // Lantern Canals: bronze caps and a silk tassel.
+  () => [
+    [0xd74737, round(0, 0.11, 0.71)], [0xffa839, round(0, 0.11, 0.52)],
+    [0xfff1a1, [[-0.16, -0.47], [0.16, -0.47], [0.16, 0.69], [-0.16, 0.69]]],
+    [0x843650, [[-0.39, 0.69], [0.39, 0.69], [0.39, 0.88], [-0.39, 0.88]]],
+    [0x843650, [[-0.39, -0.66], [0.39, -0.66], [0.39, -0.47], [-0.39, -0.47]]],
+    [0xe16538, [[-0.22, -0.98], [0.22, -0.98], [0.09, -0.66], [-0.09, -0.66]]],
+  ],
+  // Prism Vault: the edges of the six facets meet exactly at the equator.
+  () => [
+    [0x61d9f9, [[-0.87, 0], [0, 1], [-0.31, 0]]], [0xd7fbff, [[-0.31, 0], [0, 1], [0.31, 0]]],
+    [0xf298ff, [[0.31, 0], [0, 1], [0.87, 0]]], [0x4851b8, [[-0.87, 0], [-0.31, 0], [0, -1]]],
+    [0x338cdf, [[-0.31, 0], [0.31, 0], [0, -1]]], [0x8b58cc, [[0.31, 0], [0.87, 0], [0, -1]]],
+  ],
 ];
 
 /** The shapes of the sign of the city at `index`, back to front; empty for any other. */

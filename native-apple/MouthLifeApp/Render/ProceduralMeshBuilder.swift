@@ -2240,6 +2240,15 @@ public enum ProceduralMeshBuilder {
         stationAuroraNode.simdPosition = SIMD3<Float>(leoRadius, 0, 0)
         stationOrbitPivotNode.addChildNode(stationAuroraNode)
         cityBeaconNodes["orbit_aurora"] = stationAuroraNode
+        if let vault = cities.first(where: { $0.id == "prism_vault" }) {
+            let pin = SCNNode()
+            pin.name = "city_pin_prism_vault"
+            pin.simdPosition = SIMD3<Float>(-leoRadius, 0, 0)
+            IntroArt.pin(RenderBridge.parseHex(vault.hostAccentHex)).forEach(pin.addChildNode)
+            pin.simdEulerAngles.z = .pi / 2
+            stationOrbitPivotNode.addChildNode(pin)
+            cityBeaconNodes[vault.id] = pin
+        }
 
         // 3. Cosmic Intro Showcase (World 32, 148, 16)
         let cosmicShowcaseNode = SCNNode()

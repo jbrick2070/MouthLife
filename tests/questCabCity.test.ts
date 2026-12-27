@@ -26,6 +26,7 @@ import type { PropMesh } from '../src/quest/stage/propAssets';
 import { QuestStage } from '../src/quest/stage/QuestStage';
 import { skyMirrorUniforms } from '../src/quest/stage/paintedSky';
 import * as skyGlowModule from '../src/quest/stage/skyGlow';
+import { sceneryFor } from '../src/quest/stage/cityAssets';
 import { CITY_SKY_LIGHT } from '../src/quest/stage/skyLook';
 import { BEAMS } from '../src/quest/stage/skyLife';
 import { startHeadingFor } from '../src/quest/stage/startViews';
@@ -34,10 +35,10 @@ import { TUNING } from '../src/quest/tuning';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const RIDE_DIR = path.resolve(__dirname, '../src/quest/assets/ride');
-const CITY_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'] as const;
+const CITY_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue', 'world_6', 'world_8', 'world_7'] as const;
 
 function loadRawKitFromDisk(hostId: string): RideKit {
-  const buf = fs.readFileSync(path.join(RIDE_DIR, `${hostId}.mlk`));
+  const buf = fs.readFileSync(path.join(RIDE_DIR, `${sceneryFor(hostId)}.mlk`));
   const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
   return {
     models: decodeRideKit(ab),

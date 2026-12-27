@@ -486,13 +486,18 @@ describe('G3.2 placement', () => {
       world_3: [0, 2],
       world_4: [1, 2],
       world_5: [0, 1],
+      world_6: [0, 2],
+      world_7: [1, 2],
+      // The upper Prism chamber has a spring and a dome at the entry. No legal pillars
+      // fit between those and the wall. Leave the mouth open and mark the lower exit.
+      world_8: [2],
       pulp_rescue: [],
       future_city: [1],
     };
     // Cities whose route drives across every district border place every gate right on the border (0.00 m);
-    // New Orleans crosses both walled borders via Floss alleys, so its gates stand strictly inside the entered
+    // Walled borders crossed by Floss alleys need room for the zip. Their gates stand inside the entered
     // district right past the alley exit (<= 5.0 m from the border).
-    const walledZipCities = new Set(['world_2']);
+    const walledZipCities = new Set(['world_2', 'world_6', 'world_8']);
     for (const c of CITIES) {
       const gates = placed.get(c.id)!.gates;
       const districts = gates.map((g) => g.district).sort((a, b) => a - b);

@@ -273,7 +273,9 @@ public enum CitySkylineBuilder {
                 add(piece, to: &stepped[districtOf(piece.centerX)][step], origin: nil, place: place)
             }
         }
-        let props = streetProps ? StreetPropModels.build(cartridge: cartridge, landmarks: landmarks) : nil
+        // Keep the bonus cities' light-up coral, lanterns and prism locks on every tier.
+        let useModels = streetProps && CityStreetProps.landmark(forHost: cartridge.hostId) != nil
+        let props = useModels ? StreetPropModels.build(cartridge: cartridge, landmarks: landmarks) : nil
         let anchors = props == nil
             ? CitySkyline.propAnchors(worldWidth: cartridge.worldWidth, worldDepth: cartridge.worldDepth)
             : []

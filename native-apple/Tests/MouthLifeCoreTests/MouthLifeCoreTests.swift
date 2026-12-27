@@ -524,7 +524,7 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertTrue(CharityInfo.notEndorsedNote.contains("not affiliated with, sponsored by or endorsed by"))
         let partnerLinkIds = CharityInfo.moreCharities.flatMap { $0.links.map(\.id) }
         XCTAssertEqual(Set(partnerLinkIds).count, partnerLinkIds.count)
-        XCTAssertEqual(WorldRegistry.allWorlds.count, 6)
+        XCTAssertEqual(WorldRegistry.allWorlds.count, 9)
 
         // Step WorldSession deterministically
         let bus = EventBus()
@@ -1158,7 +1158,7 @@ final class MouthLifeCoreTests: XCTestCase {
     func testCitySkylineReaderBuildsTheSameShapesAsTheWeb() {
         // CitySkylineArt is generated from the web's drawings and carries what the web parser made
         // of each one. The same triangles here means both editions show the same skyline.
-        XCTAssertEqual(CitySkylineArt.hostIds, ["accra", "new_orleans", "orbit_aurora", "tokyo", "toronto"])
+        XCTAssertEqual(CitySkylineArt.hostIds, Set(WorldRegistry.allWorlds.map(\.hostId)).sorted())
         for host in CitySkylineArt.hostIds {
             guard let art = CitySkyline.art(forHost: host),
                   let wantSkyline = CitySkylineArt.expectedSkyline(forHost: host),
@@ -1227,8 +1227,9 @@ final class MouthLifeCoreTests: XCTestCase {
     func testFinale3DMatchesTheWebNumberForNumber() {
         // The 3D finale's camera path, fireworks, fractal signs, molar and crystal mountain: the same
         // numbers as src/config/finale3d.ts, so both editions film the same movie.
-        for (index, host) in CityFinale.hostIds.enumerated() {
-            guard let plan = CitySkyline.art(forHost: host)?.finale, let want = CitySkylineArt.expectedFinale3D[host] else {
+        for host in CitySkylineArt.signHostIds {
+            guard let index = CitySkylineArt.finaleSlot(forHost: host),
+                  let plan = CitySkyline.art(forHost: host)?.finale, let want = CitySkylineArt.expectedFinale3D[host] else {
                 XCTFail("\(host): no 3D finale checksum")
                 continue
             }
@@ -1249,8 +1250,9 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertEqual(CityFinale.hash(1, 2), CitySkylineArt.expectedHash[0])
         XCTAssertEqual(CityFinale.hash(77, 301), CitySkylineArt.expectedHash[1])
         XCTAssertEqual(CityFinale.hash(0, 0), CitySkylineArt.expectedHash[2])
-        for (slot, host) in CityFinale.hostIds.enumerated() {
-            guard let art = CitySkyline.art(forHost: host),
+        for host in CitySkylineArt.signHostIds {
+            guard let slot = CitySkylineArt.finaleSlot(forHost: host),
+                  let art = CitySkyline.art(forHost: host),
                   let plan = art.finale,
                   let want = CitySkylineArt.expectedFinale(forHost: host),
                   let wantEmblem = CitySkylineArt.expectedEmblem(forHost: host)

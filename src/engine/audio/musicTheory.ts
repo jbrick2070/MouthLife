@@ -410,6 +410,9 @@ export function selectTheme(ctx: ThemeSelectContext): ThemeId {
       return 'pulp';
     case 'ARCADE': {
       const w = ctx.worldId ?? 'world_1';
+      if (w === 'world_6') return 'world_4';
+      if (w === 'world_7') return 'world_2';
+      if (w === 'world_8') return 'world_5';
       if (w === 'world_2' || w === 'world_3' || w === 'world_4' || w === 'world_5') return w;
       return 'world_1';
     }

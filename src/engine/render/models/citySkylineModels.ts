@@ -263,12 +263,77 @@ const ORBIT_AURORA: SkylineModelPlan = {
   finaleEarthBox: [-24.2, -6.1, 88.2, 2.8],
   finaleRoadside: { box: [-1.8, 0, 1.8, 3.1] },
 };
+
+// Cold-weather cabins, volcanic rocks and the observatory. Leave all three jets clear.
+const GEYSER_REEF: SkylineModelPlan = {
+  kit: 'accra',
+  placements: [
+    { model: 'ac_lodge', x: -3.2, y: -0.55, z: 0, size: 3.3, turnDeg: 15 },
+    { model: 'ac_red_rocks', x: 4, y: -0.55, z: 0.2, size: 2.1, turnDeg: -20, hasWindows: false },
+    { model: 'ac_lodge', x: 14.1, y: -0.6, z: 0, size: 3.1, turnDeg: -8 },
+    { model: 'ac_red_rocks', x: 21.5, y: -0.5, z: 0.4, size: 2.8, turnDeg: 13, hasWindows: false },
+    { model: 'ac_red_rocks', x: 26.8, y: -0.4, z: 0.2, size: 2.2, turnDeg: 38, hasWindows: false },
+    { model: 'ac_red_rocks', x: 37.2, y: -0.4, z: 0.2, size: 2.2, turnDeg: -27, hasWindows: false },
+    { model: 'ac_lodge', x: 44, y: -0.7, z: -0.2, size: 3.4, turnDeg: 8 },
+    { model: 'ac_red_rocks', x: 53, y: -0.5, z: 0.4, size: 2.6, turnDeg: -14, hasWindows: false },
+    { model: 'ac_lodge', x: 65, y: -0.7, z: -0.25, size: 3.8, turnDeg: 12 },
+  ],
+  replacedBoxes: [[19.79, 0, 22.9, 1.23], [25.9, 0, 28, 1.1], [36, 0, 38.2, 1.1]],
+  replacedGroups: [],
+  backdropShift: [0, -1.6, -5.4],
+  leanDeg: 0,
+};
+
+// Brick quay, deciduous trees and the sailing sloop on the lower canal. Keep the central arch open.
+const LANTERN_CANALS: SkylineModelPlan = {
+  kit: 'toronto',
+  placements: [
+    { model: 'brick_tower', x: -1.5, y: -0.65, z: 0.1, size: 3.5, turnDeg: 8 },
+    { model: 'maple_tree', x: 2.2, y: -0.5, z: 0.75, size: 2.1, turnDeg: -23, hasWindows: false },
+    { model: 'sailboat', x: 12, y: -0.45, z: 0.85, size: 3, turnDeg: 0, group: 4, hasWindows: false },
+    { model: 'brick_tower', x: 17.7, y: -0.6, z: 0.1, size: 4.1, turnDeg: 5 },
+    { model: 'maple_tree', x: 21, y: -0.45, z: 0.82, size: 2.35, turnDeg: 25, hasWindows: false },
+    { model: 'row_house', x: 24, y: -0.6, z: 0.63, size: 2.4, turnDeg: -8 },
+    { model: 'row_house', x: 40, y: -0.6, z: 0.62, size: 2.6, turnDeg: 10 },
+    { model: 'brick_tower', x: 46, y: -0.65, z: 0.1, size: 4, turnDeg: -9 },
+    { model: 'maple_tree', x: 51.1, y: -0.46, z: 0.7, size: 2.33, turnDeg: 30, hasWindows: false },
+    { model: 'row_house', x: 60.4, y: -0.53, z: 0.55, size: 2.6, turnDeg: 5 },
+    { model: 'row_house', x: 63.2, y: -0.55, z: 0.5, size: 2.5, turnDeg: -12 },
+  ],
+  replacedBoxes: [[15.37, 2.37, 20.04, 4.91], [44.04, 2.35, 47.83, 5.2]],
+  replacedGroups: [4],
+  backdropShift: [0, -1.6, -5.4],
+  leanDeg: 0,
+};
+
+// Orbital service modules between the jewel locks. No Earth or station hardware over the keys.
+const PRISM_VAULT: SkylineModelPlan = {
+  kit: 'orbit_aurora',
+  placements: [
+    { model: 'au_cupola', x: 3.8, y: -0.39, z: 0, size: 1.9, turnDeg: 8 },
+    { model: 'au_module', x: 17.9, y: -0.4, z: -0.3, size: 3.3, turnDeg: 0 },
+    { model: 'au_module', x: 22.6, y: -0.4, z: -0.5, size: 3.8, turnDeg: 180 },
+    { model: 'au_cupola', x: 26.7, y: -0.37, z: 0, size: 1.9, turnDeg: -15 },
+    { model: 'au_cupola', x: 37.3, y: -0.37, z: 0, size: 1.9, turnDeg: 15 },
+    { model: 'au_module', x: 41.4, y: -0.4, z: -0.5, size: 3.8, turnDeg: 0 },
+    { model: 'au_module', x: 46.1, y: -0.4, z: -0.3, size: 3.3, turnDeg: 180 },
+    { model: 'au_cupola', x: 59.3, y: -0.39, z: 0, size: 1.9, turnDeg: -9 },
+  ],
+  replacedBoxes: [[15.1, 1, 25.3, 2.86], [38.78, 1, 48.95, 2.86]],
+  replacedGroups: [],
+  backdropShift: [0, -1.6, -5.4],
+  leanDeg: 0,
+};
+
 export const CITY_SKYLINE_MODELS: Readonly<Record<string, SkylineModelPlan>> = {
   toronto: TORONTO,
   new_orleans: NEW_ORLEANS,
   tokyo: TOKYO,
   accra: ACCRA,
   orbit_aurora: ORBIT_AURORA,
+  geyser_reef: GEYSER_REEF,
+  lantern_canals: LANTERN_CANALS,
+  prism_vault: PRISM_VAULT,
 };
 
 export function skylineModelPlan(hostId: string): SkylineModelPlan | null {

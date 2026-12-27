@@ -13,7 +13,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseCityArt, type CityFinalePlan, type SkylinePiece } from '../src/config/citySkylineGeometry';
-import { CITY_SKYLINE_TEXT } from '../src/config/citySkylines';
+import { CITY_SKYLINE_TEXT, SKYLINE_HOST_IDS, skylineFinaleSlot } from '../src/config/citySkylines';
 import { FINALE_HOST_IDS, checksumFinishes, endingChecksum, finaleChecksum, finaleHash, finaleNotes } from '../src/config/cityFinale';
 import { finale3DChecksum } from '../src/config/finale3d';
 
@@ -51,7 +51,7 @@ const constName = (hostId: string): string => hostId.replace(/_([a-z])/g, (_m, c
 function finaleSummary(hostId: string): string {
   const art = parseCityArt(CITY_SKYLINE_TEXT[hostId]);
   const plan = art.finale as CityFinalePlan;
-  const slot = (FINALE_HOST_IDS as readonly string[]).indexOf(hostId);
+  const slot = skylineFinaleSlot(hostId);
   return (
     `FinaleExpected(voice: "${plan.voice}", tonic: ${plan.tonic}, show: "${plan.show}", hostSide: "${plan.hostSide}", ` +
     `bursts: ${plan.bursts.length}, notes: ${finaleNotes(plan, checksumFinishes(slot), slot, false).length}, ` +
@@ -86,6 +86,15 @@ public enum CitySkylineArt {
     }
 
     public static let hostIds: [String] = [${hosts.map((h) => `"${h}"`).join(', ')}]
+
+    /// One sign per playable city, in stable sign order. Bonus cities have their own art on an existing ledge.
+    public static let signHostIds: [String] = [${SKYLINE_HOST_IDS.map((h) => `"${h}"`).join(', ')}]
+    public static func finaleSlot(forHost hostId: String) -> Int? {
+        switch hostId {
+${SKYLINE_HOST_IDS.map((h) => `        case "${h}": return ${skylineFinaleSlot(h)}`).join('\n')}
+        default: return nil
+        }
+    }
 
     /// The drawing for a host city (WorldCartridge.hostId), in the format CitySkyline.parse reads.
     public static func text(forHost hostId: String) -> String? {
@@ -146,7 +155,7 @@ ${hosts.map((h) => `        case "${h}": return ${finaleSummary(h)}`).join('\n')
 
     /// The 3D finale's checksum for each city (see src/config/finale3d.ts and Finale3D.swift).
     public static let expectedFinale3D: [String: Double] = [
-${FINALE_HOST_IDS.map((h, i) => `        "${h}": ${finale3DSummary(h, i)},`).join('\n')}
+${SKYLINE_HOST_IDS.map((h) => `        "${h}": ${finale3DSummary(h, skylineFinaleSlot(h))},`).join('\n')}
     ]
 `;
   for (const host of hosts) {

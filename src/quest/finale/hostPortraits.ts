@@ -5,7 +5,11 @@
 import sheetUrl from '../assets/ride/host_portraits.webp?url';
 
 /** Who is where in the picture, by host city. New Orleans has two hosts: Marcus in front, Celine behind. */
-const PLACES: Readonly<Record<string, readonly number[]>> = { toronto: [0], new_orleans: [1, 2], tokyo: [3], accra: [4], orbit_aurora: [5] };
+const PLACES: Readonly<Record<string, readonly number[]>> = {
+  toronto: [0], new_orleans: [1, 2], tokyo: [3], accra: [4], orbit_aurora: [5],
+  // The guest expeditions are led by the same field teams.
+  geyser_reef: [4], lantern_canals: [1, 2], prism_vault: [5],
+};
 
 export interface BadgeSpot {
   /** The middle of the ring, and the size everything in the badge is measured by (the ring's radius is 0.3 of it). */

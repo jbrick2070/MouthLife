@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { FLOSS_ZIP_ENTRY_DIST, PROBE_RADIUS, STEPHAN_RECOVERY_SEC, ZIP_PROMPT_RADIUS } from '../src/config/gameConfig';
-import { HOST_CITIES, getHistoryNoteById } from '../src/config/hostsAndHistory';
+import {
+  CELL_SIZE,
+  CRITICAL_PH_HYDROXYAPATITE,
+  FLOSS_ZIP_ENTRY_DIST,
+  PROBE_RADIUS,
+  STEPHAN_RECOVERY_SEC,
+  ZIP_PROMPT_RADIUS,
+} from '../src/config/gameConfig';
+import { ALL_CITIES, BONUS_CITIES, HOST_CITIES, getHistoryNoteById } from '../src/config/hostsAndHistory';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import {
@@ -25,7 +32,11 @@ import { fluorapatiteCoastCartridge } from '../src/worlds/fluorapatiteCoastCartr
 import { neonAcidClockCartridge } from '../src/worlds/neonAcidClockCartridge';
 import { orbitalBiofilmDomeCartridge } from '../src/worlds/orbitalBiofilmDomeCartridge';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
-import { getCartridgeById, isPlayableWorld, PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { BONUS_WORLD_IDS, getCartridgeById, isPlayableWorld, PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { holdCommand, runCompletionBot } from './support/completionBot';
+
+const BONUS_CARTS = BONUS_WORLD_IDS.map(getCartridgeById);
+const CITY_CARTS = [...HOST_CITIES.map((city) => getCartridgeById(city.worldId)), ...BONUS_CARTS];
 
 const IDLE: SessionInputCommand = {
   moveX: 0,
@@ -54,10 +65,10 @@ function inAnyBox(boxes: readonly AABB2D[], p: Vec2): boolean {
 
 /**
  * Flood-fills walkable HYDRA-1 positions on a 0.5u lattice (the gum is solid, as in the game),
- * optionally adding Capillary Tether-Zip edges across every interdental alley, and returns a
- * reachability predicate.
+ * adding Capillary Tether-Zip edges across each open alley. Closing a gap removes only
+ * that edge in both directions, so the walking regions stay the same.
  */
-function buildReachability(cart: WorldCartridge, zips = true): (p: Vec2, tol: number) => boolean {
+function buildReachability(cart: WorldCartridge, closedGapId?: string): (p: Vec2, tol: number) => boolean {
   const walls = [...cart.wallBoxes, ...buildAlleyWalls(cart), ...buildGumWalls(cart)];
   const step = 0.5;
   const nx = Math.floor(cart.worldWidth / step);
@@ -82,13 +93,14 @@ function buildReachability(cart: WorldCartridge, zips = true): (p: Vec2, tol: nu
 
   const zipJump = (fromX: number, fromZ: number) => {
     for (const alley of cart.interdentalAlleys) {
+      if (alley.id === closedGapId) continue;
       for (const [entry, exit] of [
         [alley.endpointA, alley.endpointB],
         [alley.endpointB, alley.endpointA],
       ] as const) {
         if (Math.hypot(fromX - entry.x, fromZ - entry.z) > FLOSS_ZIP_ENTRY_DIST) continue;
         const aim = { x: exit.x - fromX, z: exit.z - fromZ };
-        if (tryStartCapillaryZip({ x: fromX, z: fromZ }, aim, cart.interdentalAlleys, cart.wallBoxes)) {
+        if (tryStartCapillaryZip({ x: fromX, z: fromZ }, aim, cart.interdentalAlleys, cart.wallBoxes)?.alley.id === alley.id) {
           // Land on the nearest walkable lattice node around the exit
           for (let r = 0; r <= 3; r++) {
             for (let dx = -r; dx <= r; dx++) {
@@ -110,7 +122,7 @@ function buildReachability(cart: WorldCartridge, zips = true): (p: Vec2, tol: nu
     push(ix - 1, iz);
     push(ix, iz + 1);
     push(ix, iz - 1);
-    if (zips) zipJump(ix * step, iz * step);
+    zipJump(ix * step, iz * step);
   }
 
   return (p, tol) => {
@@ -127,8 +139,13 @@ function buildReachability(cart: WorldCartridge, zips = true): (p: Vec2, tol: nu
  * How many separate walking regions each city's walls make (each needs the floss to cross):
  * city 1 two halves; city 2 three rooms; city 3 north and south of its crossing wall; city 4 the
  * beach, the lagoon and the pocket behind the jetty; city 5 the ring and its core.
+ * The reef has a central pool and two loops, the canals two banks and two locks,
+ * and the vault four chambers.
  */
-const WALK_REGIONS: Record<string, number> = { world_1: 2, world_2: 3, world_3: 2, world_4: 3, world_5: 2 };
+const WALK_REGIONS: Record<string, number> = {
+  world_1: 2, world_2: 3, world_3: 2, world_4: 3, world_5: 2,
+  world_6: 3, world_7: 4, world_8: 4,
+};
 
 /** Splits the walkable enamel (gum solid, no floss) into regions and counts those holding a colony or sugar. */
 function walkRegionsHoldingTargets(cart: WorldCartridge): number {
@@ -169,7 +186,7 @@ function walkRegionsHoldingTargets(cart: WorldCartridge): number {
 }
 
 describe('Multi-City Cartridge Registry', () => {
-  it('registers all 5 playable worlds (Toronto, New Orleans, Tokyo/Chicago, Accra/Colorado, Station Aurora) and wires them to globe cities', () => {
+  it('links five campaign cities and three bonus cities to playable stages and field notes', () => {
     expect(isPlayableWorld('world_2')).toBe(true);
     expect(isPlayableWorld('world_3')).toBe(true);
     expect(isPlayableWorld('world_4')).toBe(true);
@@ -179,7 +196,15 @@ describe('Multi-City Cartridge Registry', () => {
     expect(getCartridgeById('world_4').bChannelMode).toBe('localPh');
     expect(getCartridgeById('world_5').bChannelMode).toBe('epsArmor');
 
-    for (const city of HOST_CITIES) {
+    expect(HOST_CITIES.map((c) => c.worldId)).toEqual(['world_1', 'world_2', 'world_3', 'world_4', 'world_5']);
+    expect(BONUS_CITIES.map((c) => c.worldId)).toEqual(BONUS_WORLD_IDS);
+    expect(BONUS_CARTS.map((cart) => cart.bChannelMode)).toEqual(['localPh', 'epsArmor', 'gumIrritation']);
+    expect(BONUS_CARTS.map((cart) => cart.historyNoteIds)).toEqual([
+      ['2019_urchin_teeth'],
+      ['2019_enamel_prisms'],
+      ['1840_baltimore_college'],
+    ]);
+    for (const city of ALL_CITIES) {
       if (!city.playableInSlice) continue;
       const cart = PLAYABLE_CARTRIDGES[city.worldId];
       expect(cart, `playable city ${city.id} must resolve a cartridge`).toBeDefined();
@@ -188,19 +213,11 @@ describe('Multi-City Cartridge Registry', () => {
         expect(getHistoryNoteById(noteId)).toBeDefined();
       }
     }
-    const playableIds = HOST_CITIES.filter((c) => c.playableInSlice).map((c) => c.worldId);
-    expect(playableIds).toEqual(
-      expect.arrayContaining(['world_1', 'world_2', 'world_3', 'world_4', 'world_5'])
-    );
+    const playableIds = ALL_CITIES.filter((c) => c.playableInSlice).map((c) => c.worldId);
+    expect(playableIds).toEqual(CITY_CARTS.map((cart) => cart.id));
   });
 
-  for (const cart of [
-    plaqueCityCartridge,
-    crescentSulcusCartridge,
-    neonAcidClockCartridge,
-    fluorapatiteCoastCartridge,
-    orbitalBiofilmDomeCartridge,
-  ]) {
+  for (const cart of CITY_CARTS) {
     it(`${cart.title}: every entity sits on playable enamel, clear of walls, and is reachable (walk + zip)`, () => {
       const walls = [...cart.wallBoxes, ...buildAlleyWalls(cart)];
       const reachable = buildReachability(cart);
@@ -216,7 +233,7 @@ describe('Multi-City Cartridge Registry', () => {
         expect(walls.some((w) => circleIntersectsAABB(p.x, p.z, 0.3, w)), `${id} clear of walls`).toBe(false);
         expect(reachable(p, 1.5), `${id} reachable`).toBe(true);
       }
-      for (const s of cart.commensalSiteSpawns) {
+      for (const s of [...cart.commensalSiteSpawns, ...cart.sucroseSpawns]) {
         expect(inAnyBox([cart.districts[s.districtIdx].bounds], s.pos)).toBe(true);
       }
       for (const br of cart.biofilmBridges) {
@@ -227,13 +244,7 @@ describe('Multi-City Cartridge Registry', () => {
     });
   }
 
-  for (const cart of [
-    plaqueCityCartridge,
-    crescentSulcusCartridge,
-    neonAcidClockCartridge,
-    fluorapatiteCoastCartridge,
-    orbitalBiofilmDomeCartridge,
-  ]) {
+  for (const cart of CITY_CARTS) {
     it(`${cart.title}: the gum is solid, so the far side of a divider needs the floss`, () => {
       // Every full divider splits the walkable enamel; one that could be walked round (on the gum,
       // say) would merge two of these regions.
@@ -255,7 +266,7 @@ describe('Multi-City Cartridge Registry', () => {
   }
 
   it('every city keeps the rules a layout must keep (AGENTS.md, "A City Is Written Once")', () => {
-    for (const cart of [plaqueCityCartridge, crescentSulcusCartridge, neonAcidClockCartridge, fluorapatiteCoastCartridge, orbitalBiofilmDomeCartridge]) {
+    for (const cart of CITY_CARTS) {
       const id = cart.id;
       // the same world and the same tooth outline in every city
       expect([cart.worldWidth, cart.worldDepth], id).toEqual([64, 32]);
@@ -309,12 +320,11 @@ describe('Multi-City Cartridge Registry', () => {
     }
   });
 
-  it('each city starts somewhere of its own, and two of them have gaps that run north-south', () => {
-    const carts = [plaqueCityCartridge, crescentSulcusCartridge, neonAcidClockCartridge, fluorapatiteCoastCartridge, orbitalBiofilmDomeCartridge];
-    const starts = carts.map((c) => `${c.probeSpawn.x},${c.probeSpawn.z},${c.probeSpawnFacingRad ?? 0}`);
-    expect(new Set(starts).size).toBe(5);
+  it('each city starts somewhere of its own and keeps its north-south crossings', () => {
+    const starts = CITY_CARTS.map((c) => `${c.probeSpawn.x},${c.probeSpawn.z},${c.probeSpawnFacingRad ?? 0}`);
+    expect(new Set(starts).size).toBe(CITY_CARTS.length);
     const northSouth = (c: WorldCartridge) => c.interdentalAlleys.filter((a) => Math.abs(a.endpointB.z - a.endpointA.z) > Math.abs(a.endpointB.x - a.endpointA.x)).length;
-    expect(carts.map(northSouth)).toEqual([0, 0, 3, 2, 2]);
+    expect(CITY_CARTS.map(northSouth)).toEqual([0, 0, 3, 2, 2, 0, 1, 4]);
     // City 1 is the teaching city and stays exactly as the How to Play pictures show it.
     expect(plaqueCityCartridge.probeSpawn).toEqual({ x: 7.5, z: 16 });
     expect(plaqueCityCartridge.probeSpawnFacingRad).toBeUndefined();
@@ -404,6 +414,58 @@ describe('Multi-City Cartridge Registry', () => {
     expect(east?.alley.id).toBe('alley_premolar_south');
     expect(east?.entry.x).toBeCloseTo(33.8);
   });
+});
+
+describe('bonus city routes', () => {
+  it('puts five helpers in the acid pools and gives both reef tips a working spring', () => {
+    const { session } = makeSession(getCartridgeById('world_6'));
+    const { chemistry } = session;
+    const inAcid = session.sites.filter(({ pos }) => {
+      const cell = Math.floor(pos.z / CELL_SIZE) * chemistry.gridW + Math.floor(pos.x / CELL_SIZE);
+      return chemistry.getCellPh(cell) < CRITICAL_PH_HYDROXYAPATITE;
+    });
+    expect(inAcid).toHaveLength(5);
+    for (const x of [7, 57]) {
+      const { session: dive } = makeSession(getCartridgeById('world_6'));
+      dive.probePos = { x, z: 16 };
+      dive.step(1 / 60, IDLE);
+      expect(dive.getFluorapatiteInfusionSec()).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps both canal banks tender and leaves the lock floors safe for scrubbing', () => {
+    const { session } = makeSession(getCartridgeById('world_7'));
+    for (const x of [10, 54]) {
+      expect(session.grid.isSulcusAt(x, 5.8)).toBe(true);
+      expect(session.grid.isSulcusAt(x, 16)).toBe(false);
+      expect(session.grid.isSulcusAt(x, 26.2)).toBe(true);
+    }
+  });
+
+  it('shields four helpers in the vault, including two on opposite sides of the middle wall', () => {
+    const { session } = makeSession(getCartridgeById('world_8'));
+    const covered = session.sites.filter(({ pos }) => session.grid.isEpsArmoredAt(pos.x, pos.z));
+    expect(covered.map((s) => s.districtIdx)).toEqual([0, 1, 1, 2]);
+    expect(covered[1].pos.z).toBeLessThan(16);
+    expect(covered[2].pos.z).toBeGreaterThan(16);
+  });
+
+  for (const cart of BONUS_CARTS) {
+    const hasDetour = cart.id !== 'world_8';
+    it(`${cart.title}: ${hasDetour ? 'each crossing has a detour' : 'all three gates are necessary'}`, () => {
+      // Remove only the zip edge, leaving both flanking walls in place.
+      for (const gap of cart.interdentalAlleys) {
+        const reachable = buildReachability(cart, gap.id);
+        const allHelpers = cart.commensalSiteSpawns.every((s) => reachable(s.pos, 1.5));
+        expect(allHelpers, gap.id).toBe(hasDetour);
+      }
+    });
+
+    it(`${cart.title}: the completion bot can seal every zone using real inputs`, () => {
+      const run = runCompletionBot(cart, 'ARCADE', holdCommand, 60 * 60 * 10);
+      expect(run.won, JSON.stringify(run)).toBe(true);
+    }, 60_000);
+  }
 });
 
 describe('World 2 - Crescent Sulcus (1819 Parmly & 1948 Bass gumIrritation)', () => {

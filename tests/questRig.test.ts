@@ -47,8 +47,8 @@ const near = (a: Vec3, b: Vec3, eps = 1e-9) =>
   expect(Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.z - b.z))).toBeLessThan(eps);
 
 describe('every city fits the table', () => {
-  it('lists all six registry cities', () => {
-    expect(Object.keys(PLAYABLE_CARTRIDGES)).toHaveLength(6);
+  it('lists five campaign cities, Pulp Rescue and three bonuses', () => {
+    expect(Object.keys(PLAYABLE_CARTRIDGES)).toHaveLength(9);
   });
 
   for (const cartridge of CITIES) {

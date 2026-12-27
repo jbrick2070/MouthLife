@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { SKYLINE_PROP_PLACE, skylineDistrictIndex, skylinePropAnchors, skylinePropStep } from '../src/config/citySkylineGeometry';
-import { CITY_SKYLINE_TEXT } from '../src/config/citySkylines';
+import { SKYLINE_PROP_PLACE, skylineDistrictIndex, skylinePropAnchors, skylinePropPoint, skylinePropStep } from '../src/config/citySkylineGeometry';
+import { FINALE_HOST_IDS } from '../src/config/cityFinale';
+import { cityArtForHost } from '../src/config/citySkylines';
 import { playableBounds } from '../src/engine/physics/CollisionSystem';
 import { stageCamera } from '../src/engine/render/brushCamera';
 import { runNow } from '../src/engine/render/models/inSteps';
 import { decodeMesh, type ModelMesh } from '../src/engine/render/models/modelFile';
 import {
+  loadStreetProps,
   lampScale,
   landmarkScale,
   STREET_LANDMARKS,
@@ -17,7 +19,7 @@ import {
   streetPropTransform,
   streetPropTurnDeg,
 } from '../src/engine/render/models/streetProps';
-import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { BONUS_WORLD_IDS, PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const SWIFT = readFileSync('native-apple/Sources/MouthLifeCore/Config/CityStreetProps.swift', 'utf8');
 const SWIFT_LOOK = readFileSync('native-apple/MouthLifeApp/Render/StreetPropModels.swift', 'utf8');
@@ -59,13 +61,23 @@ describe("the street props are the app's", () => {
 });
 
 describe('the street props', () => {
-  it('every city has a landmark with a picture to paint it', () => {
-    expect(Object.keys(STREET_LANDMARKS).sort()).toEqual(Object.keys(CITY_SKYLINE_TEXT).sort());
+  it('every campaign city has a landmark with a picture to paint it', () => {
+    expect(Object.keys(STREET_LANDMARKS).sort()).toEqual([...FINALE_HOST_IDS].sort());
     for (const name of Object.values(STREET_LANDMARKS)) {
       const m = mesh(name);
       expect(m.uvs, name).not.toBeNull();
       expect(m.indices.length / 3, name).toBeLessThanOrEqual(20_000);
       expect(readFileSync(`src/assets/models/props/${name}.webp`).length, name).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps each bonus city’s own light-up drawings on both model tiers', async () => {
+    for (const id of BONUS_WORLD_IDS) {
+      const { hostId } = PLAYABLE_CARTRIDGES[id];
+      expect(cityArtForHost(hostId)?.prop.some((p) => p.light)).toBe(true);
+      for (const landmarks of [true, false]) {
+        expect(await loadStreetProps(hostId, landmarks, () => true)).toBeNull();
+      }
     }
   });
 
@@ -98,36 +110,49 @@ describe('the street props', () => {
   it('never come between the camera and a germ or a sugar crystal', () => {
     for (const cartridge of Object.values(PLAYABLE_CARTRIDGES)) {
       const field = playableBounds(cartridge);
-      const corner = new THREE.Vector3();
-      const landmark = mesh(STREET_LANDMARKS[cartridge.hostId]);
+      const name = STREET_LANDMARKS[cartridge.hostId];
+      const landmark = name && mesh(name);
+      const drawing = cityArtForHost(cartridge.hostId)!.prop;
       skylinePropAnchors(cartridge.worldWidth, cartridge.worldDepth).forEach((anchor, index) => {
         const isLandmark = streetLandmarkAt(index, cartridge.hostId, true) !== null;
-        const shapes: Array<[ModelMesh, number]> = isLandmark
-          ? [[landmark, landmarkScale(landmark)], [lamp, lampScale(lamp, bulb)], [bulb, lampScale(lamp, bulb)]]
-          : [[lamp, lampScale(lamp, bulb)], [bulb, lampScale(lamp, bulb)]];
-        for (const [shape, scale] of shapes) {
-          const origin = shape === bulb ? lamp : shape;
-          const transform = streetPropTransform(anchor, origin, scale);
-          let inward = anchor.mirrored ? Infinity : -Infinity;
-          for (const portrait of [true, false])
-            for (const zoom of [1, 2])
-              for (let x = field.minX; x <= field.maxX; x += 2)
-                for (const z of [field.minZ, (field.minZ + field.maxZ) / 2, field.maxZ]) {
-                  const eye = stageCamera(x, z, portrait, cartridge.worldWidth, cartridge.worldDepth, zoom).pos;
-                  for (let i = 0; i < shape.vertexCount; i += 7) {
-                    corner.fromArray(shape.positions, i * 3).applyMatrix4(transform);
-                    if (corner.y <= 0 || corner.y >= eye.y) continue;
-                    // where the line of sight past this point meets the tooth (ground level)
-                    const groundX = eye.x + ((corner.x - eye.x) * eye.y) / (eye.y - corner.y);
-                    const groundZ = eye.z + ((corner.z - eye.z) * eye.y) / (eye.y - corner.y);
-                    if (groundZ < field.minZ || groundZ > field.maxZ) continue;
-                    inward = anchor.mirrored ? Math.min(inward, groundX) : Math.max(inward, groundX);
-                  }
-                }
-          const where = `${cartridge.id} ${isLandmark ? cartridge.hostId : 'lamp'} ${index}`;
-          if (anchor.mirrored) expect(inward, where).toBeGreaterThan(field.maxX);
-          else expect(inward, where).toBeLessThan(field.minX);
+        // Include the drawn props on every stage, also used as fallback on low tiers.
+        const corners: THREE.Vector3[] = [];
+        for (const p of drawing) {
+          for (let i = 0; i < p.tris.length; i += 2) {
+            const x = anchor.mirrored ? -p.tris[i] : p.tris[i];
+            corners.push(new THREE.Vector3(...skylinePropPoint(x, p.tris[i + 1], p.order, anchor.x, anchor.z)));
+          }
         }
+        if (landmark) {
+          const shapes: Array<[ModelMesh, number]> = [[lamp, lampScale(lamp, bulb)], [bulb, lampScale(lamp, bulb)]];
+          if (isLandmark) shapes.push([landmark, landmarkScale(landmark)]);
+          for (const [shape, scale] of shapes) {
+            const origin = shape === bulb ? lamp : shape;
+            const transform = streetPropTransform(anchor, origin, scale);
+            for (let i = 0; i < shape.vertexCount; i += 7) {
+              corners.push(new THREE.Vector3().fromArray(shape.positions, i * 3).applyMatrix4(transform));
+            }
+          }
+        }
+        expect(corners.length).toBeGreaterThan(0);
+        let inward = anchor.mirrored ? Infinity : -Infinity;
+        for (const portrait of [true, false])
+          for (const zoom of [1, 2])
+            for (let x = field.minX; x <= field.maxX; x += 2)
+              for (const z of [field.minZ, (field.minZ + field.maxZ) / 2, field.maxZ]) {
+                const eye = stageCamera(x, z, portrait, cartridge.worldWidth, cartridge.worldDepth, zoom).pos;
+                for (const corner of corners) {
+                  if (corner.y <= 0 || corner.y >= eye.y) continue;
+                  // where the line of sight past this point meets the tooth (ground level)
+                  const groundX = eye.x + ((corner.x - eye.x) * eye.y) / (eye.y - corner.y);
+                  const groundZ = eye.z + ((corner.z - eye.z) * eye.y) / (eye.y - corner.y);
+                  if (groundZ < field.minZ || groundZ > field.maxZ) continue;
+                  inward = anchor.mirrored ? Math.min(inward, groundX) : Math.max(inward, groundX);
+                }
+              }
+        const where = `${cartridge.id} ${isLandmark ? cartridge.hostId : 'lamp'} ${index}`;
+        if (anchor.mirrored) expect(inward, where).toBeGreaterThan(field.maxX);
+        else expect(inward, where).toBeLessThan(field.minX);
       });
     }
   });

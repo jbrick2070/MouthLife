@@ -8,8 +8,8 @@ final class CityStreetPropsTests: XCTestCase {
         try ModelFile.decodeMesh(Data(contentsOf: ModelFileTests.assets.appendingPathComponent("props/\(name).mlp")))
     }
 
-    func testEveryStageCityHasALandmarkThatLoadsWithItsPicture() throws {
-        let hosts = Set(WorldRegistry.allWorlds.map(\.hostId))
+    func testEveryCampaignCityHasALandmarkThatLoadsWithItsPicture() throws {
+        let hosts = Set(WorldRegistry.campaignWorlds.map(\.hostId))
         XCTAssertEqual(hosts, ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"])
         for host in hosts {
             let name = try XCTUnwrap(CityStreetProps.landmark(forHost: host), host)
@@ -19,6 +19,14 @@ final class CityStreetPropsTests: XCTestCase {
             XCTAssertLessThanOrEqual(model.triangleCount, 20_000, name)
         }
         XCTAssertNil(CityStreetProps.landmark(forHost: "nowhere"))
+    }
+
+    func testBonusCitiesUseTheirOwnLitRoadsideDrawings() throws {
+        for world in WorldRegistry.bonusWorlds {
+            let art = try XCTUnwrap(CitySkyline.art(forHost: world.hostId))
+            XCTAssertNil(CityStreetProps.landmark(forHost: world.hostId))
+            XCTAssertTrue(art.prop.contains(where: \.isLight))
+        }
     }
 
     func testTheLampAndItsBulbLoadAndTheBulbSitsOnThePost() throws {

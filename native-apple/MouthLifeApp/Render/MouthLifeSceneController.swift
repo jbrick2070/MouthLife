@@ -340,7 +340,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         )
 
         self.cosmicNodes = ProceduralMeshBuilder.buildCosmicBackdropNodes(
-            cities: HostsAndHistory.hostCities
+            cities: HostsAndHistory.allCities
         )
         let builtCompanion = ProceduralMeshBuilder.buildCompanionArchSceneNodes(
             enamelMaterial: companionEnamelController.material

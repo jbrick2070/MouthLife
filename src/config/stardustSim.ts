@@ -198,8 +198,8 @@ export const STARDUST_SHAPE_CUES = {
   constellation: { start: 65.4, rise: 0.8, hold: 2.0, fall: 0.8 },
 } as const;
 
-/** The shapes, by their row in STARDUST_SHAPES: the five cities, then these. */
-export const STARDUST_SHAPE = { smile: 5, constellation: 6 } as const;
+/** The shapes, by their row in STARDUST_SHAPES: one sign per city, then these. */
+export const STARDUST_SHAPE = { smile: STARDUST_SHAPES.length - 2, constellation: STARDUST_SHAPES.length - 1 } as const;
 
 /** The touch counts from when the tooth's swarm has gathered until just before the ending fades. */
 export const STARDUST_TOUCH_WINDOW = { from: ENDING_TIMES.snap + 1.4, to: ENDING_TIMES.end - 0.8 } as const;
@@ -312,7 +312,7 @@ export function stardustEndingSeat(i: number): number {
  * in) and the sign's motes. The ending: each piece's school, all of which join the tooth's swarm as
  * it snaps together, and the rest of the swarm, within the tooth's cap.
  */
-export function stardustLayout(segment: StardustSegment, worldIndex: number, finishes: readonly MolarFinish[], tier: StardustTier): StardustLayout {
+export function stardustLayout(segment: StardustSegment, worldIndex: number, finishes: readonly MolarFinish[], tier: StardustTier, signIndex?: number): StardustLayout {
   const E = STARDUST_EMITTER;
   const roles = new Int32Array(E.count).fill(-1);
   const seats = new Float64Array(E.count).fill(-1);
@@ -344,7 +344,9 @@ export function stardustLayout(segment: StardustSegment, worldIndex: number, fin
     groups.push({ emitter: E.prize, count: schoolCount(prizeRole, tier), join: wi, joinCue: FINALE_TIMES.slot });
     roles[E.shape] = STARDUST_ROLE.shape;
     groups.push({ emitter: E.shape, count: STARDUST_SIM.tiers[tier].shape, join: -1, joinCue: -1 });
-    shapes = [wi, wi];
+    // A bonus show uses its own emblem on a host team's five-piece prize.
+    const sign = signIndex !== undefined && Number.isInteger(signIndex) && signIndex >= 0 && signIndex < STARDUST_SHAPE.smile ? signIndex : wi;
+    shapes = [sign, sign];
     morphEmitter = E.shape;
   } else {
     const snap = ENDING_TIMES.snap;

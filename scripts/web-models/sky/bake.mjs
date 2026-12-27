@@ -22,6 +22,9 @@ const STRIPS = {
   new_orleans: { az: -75, half: 50, top: 24, moon: [-49, 13, 1.6, 0.75] },
   tokyo: { az: 70, half: 50, top: 24, moon: [57, 11.5, 1.7, 0] },
   accra: { az: 96, half: 50, top: 24, glow: [0xfbbf24, 73, 22, 3.5, 0.5], sun: [73, 4.6, 5.8] },
+  geyser_reef: { az: 90, half: 50, top: 24, glow: [0xffce81, 70, 21, 5, 0.48], sun: [70, 4.25, 14.1] },
+  lantern_canals: { az: 90, half: 50, top: 24, glow: [0xffad58, 95, 35, 4, 0.45], moon: [103, 17.3, 3.4, 0.7] },
+  prism_vault: { az: 0, half: 50, top: 31 },
   aurora_strip: { az: 20, half: 50, top: 30 },    // in space: no water, the sky just goes on below
 };
 const [look, out, widthArg = '4096', ssArg = '1'] = process.argv.slice(2);

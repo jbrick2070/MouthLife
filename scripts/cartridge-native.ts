@@ -14,9 +14,12 @@ import { join } from 'node:path';
 import type { AABB2D, Capsule2D, Vec2, WorldCartridge } from '../src/engine/types';
 import { crescentSulcusCartridge } from '../src/worlds/crescentSulcusCartridge';
 import { fluorapatiteCoastCartridge } from '../src/worlds/fluorapatiteCoastCartridge';
+import { geyserReefCartridge } from '../src/worlds/geyserReefCartridge';
+import { lanternCanalsCartridge } from '../src/worlds/lanternCanalsCartridge';
 import { neonAcidClockCartridge } from '../src/worlds/neonAcidClockCartridge';
 import { orbitalBiofilmDomeCartridge } from '../src/worlds/orbitalBiofilmDomeCartridge';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
+import { prismVaultCartridge } from '../src/worlds/prismVaultCartridge';
 import { pulpRescueCartridge } from '../src/worlds/pulpRescueCartridge';
 
 export const CARTRIDGE_SWIFT_PATH = join(
@@ -37,7 +40,7 @@ interface Stage {
   cartridge: WorldCartridge;
 }
 
-const STAGES: Stage[] = [
+const CAMPAIGN: Stage[] = [
   {
     swiftName: 'world1AnteriorIncisors',
     webName: 'plaqueCityCartridge',
@@ -82,6 +85,31 @@ const STAGES: Stage[] = [
     ],
     cartridge: orbitalBiofilmDomeCartridge,
   },
+];
+
+const BONUS: Stage[] = [
+  {
+    swiftName: 'world6GeyserReef',
+    webName: 'geyserReefCartridge',
+    doc: ['Geyser Reef. Twin bypass loops with a spring at each outer bend.'],
+    cartridge: geyserReefCartridge,
+  },
+  {
+    swiftName: 'world8PrismVault',
+    webName: 'prismVaultCartridge',
+    doc: ['Prism Vault. Four chambers in orbit, each guarding a slime dome.'],
+    cartridge: prismVaultCartridge,
+  },
+  {
+    swiftName: 'world7LanternCanals',
+    webName: 'lanternCanalsCartridge',
+    doc: ['Lantern Canals, Baltimore. Two staggered locks join the long gumline terraces.'],
+    cartridge: lanternCanalsCartridge,
+  },
+];
+
+const STAGES: Stage[] = [
+  ...CAMPAIGN,
   {
     swiftName: 'pulpRescueStage',
     webName: 'pulpRescueCartridge',
@@ -90,12 +118,12 @@ const STAGES: Stage[] = [
     ],
     cartridge: pulpRescueCartridge,
   },
+  ...BONUS,
 ];
 
-/** The campaign's cities, in order (everything but the rescue stage). */
-const CAMPAIGN = STAGES.filter((s) => s.cartridge.id !== 'pulp_rescue');
 /** The order the native app plays the campaign in (a test holds it to the web's). */
 export const NATIVE_CAMPAIGN_WORLD_IDS: readonly string[] = CAMPAIGN.map((s) => s.cartridge.id);
+export const NATIVE_BONUS_WORLD_IDS: readonly string[] = BONUS.map((s) => s.cartridge.id);
 
 // ---------------------------------------------------------------- Swift literals
 
@@ -294,6 +322,9 @@ public enum WorldRegistry {
     public static let world3 = world3FirstMolarCitadel
     public static let world4 = world4FluorideFjord
     public static let world5 = world5WisdomFrontier
+    public static let world6 = world6GeyserReef
+    public static let world7 = world7LanternCanals
+    public static let world8 = world8PrismVault
     public static let pulpRescue = pulpRescueStage
 
     public static let campaignWorlds: [WorldCartridge] = [
@@ -301,6 +332,12 @@ ${names(CAMPAIGN, '        ')}
     ]
 
     public static let campaignWorldIds: [String] = campaignWorlds.map(\\.id)
+
+    public static let bonusWorlds: [WorldCartridge] = [
+${names(BONUS, '        ')}
+    ]
+
+    public static let bonusWorldIds: [String] = bonusWorlds.map(\\.id)
 
     public static let allWorlds: [WorldCartridge] = [
 ${names(STAGES, '        ')}

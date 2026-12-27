@@ -826,6 +826,17 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.report-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: #e0f2fe;
+  font-size: 0.84rem;
+  margin: 4px 0 12px;
+}
+.report-invite strong { color: #fde68a; }
+
 .city-strip {
   display: flex;
   gap: 6px;

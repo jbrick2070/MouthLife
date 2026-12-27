@@ -14,7 +14,7 @@ the owner's own account, to make the files. The app works offline with no accoun
 | Street props (`props/`) | See [`licenses/quest-props.md`](licenses/quest-props.md) | Meshy Pro as above; TRELLIS.2 (MIT) with DINOv3 for two sweets |
 | The plaque's close-up relief (`street/plaque_film.webp`) and cab paint micro-relief (`street/cab_relief.webp`) | Generated reference pictures (Gemini image generation through the Antigravity CLI), then Comfy Tatami on the owner's own PC, which made tilt and height pictures; packed into one | Comfy Tatami and the Qwen-Image-Edit-2509 model it builds on: Apache 2.0, commercial use, no limit by country. Only the pictures ship, no model |
 | Cleared enamel's polish on the flat stage (`stage/enamel_polish.webp`, the Apple app's twin in `AppleModels/stage/`) | Numbers worked out by `scripts/web-models/bakeEnamel.mjs`; no picture, model or other source behind it | The project's own |
-| The painted skies round Home, the opening story and the five cities (`sky/`) | This repository's own code: `scripts/quest/sky/`, drawn once and saved as pictures | The repository's own licence |
+| The painted skies round Home, the opening story and the eight cities (`sky/`) | This repository's own code: `scripts/quest/sky/`, drawn once and saved as pictures | The repository's own licence |
 | The Surge wave's water and foam (`street/surge_strip.webp`) | Painted by this repository's own code (`scripts/quest/paintEffects.mjs surge`), the same picture every time | The repository's own licence |
 | What sparks look like in the cab: foam, bubble, jelly, water, star, flake, soft dot, crystal and sugar (`street/spark_shapes.webp`) | Painted by the same script (`paintEffects.mjs sparks`) | The repository's own licence |
 | The city each flight arrives at (`ride/arrival_<city>.webp`) | This repository's own code: `scripts/quest/paintArrivals.mjs` photographs the models of `ride/` above, set up like a postcard | As the models: Meshy Terms of Use, Pro plan, the customer owns the output |
@@ -116,6 +116,12 @@ Six pictures a sky, the faces of a cube (1024 by 1024, WebP quality 90), shown b
 | `sky/tokyo/` | Tokyo, Mount Fuji in the west-south-west | 131,340 | `de3d16791864f56e2d6e6b4c8e1ea87f5978073dcbae148a4247c99d749747f3` |
 | `sky/accra/` | Accra | 114,318 | `82b48c20fb1d11ec8def4a57a6f62c6605847f0fbaa5294ac8db571eac795a17` |
 | `sky/orbit_aurora/` | Station Aurora: Earth below, stars above | 252,076 | `d046a30da716e9ddef3682b379cf3b299ccdd987d2ea2ea0a4a3b4f4b0434c6e` |
+| `sky/geyser_reef/` | Geyser Reef under a turquoise aurora with curling coral and mint rings | 128,630 | `27e6a18245bf85afc42149c689613f861b1f20a6234c34b46f523aec907b18fd` |
+| `sky/prism_vault/` | Prism Vault beneath cyan and violet nebulae with nested diamond facets | 369,030 | `72fdfe63fa60afaffcfb32959a8a8fb51fff06948254617865f98055c151306c` |
+| `sky/lantern_canals/` | Baltimore’s Lantern Canals under rose clouds and branching lantern chains | 131,734 | `828576370dd11f307a8f13d09a52b179c814a5f79d3ede53416d2cda72e05bb5` |
+
+The three bonus skies share their procedural shading with the flat stages in `scripts/web-models/sky/`.
+After a bake, run `node scripts/quest/sky/measureSky.mjs` to refresh `CITY_SKY_LIGHT` in `src/quest/stage/skyLook.ts`.
 
 ## Source models
 

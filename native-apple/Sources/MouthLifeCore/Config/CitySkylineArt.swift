@@ -13,14 +13,33 @@ public enum CitySkylineArt {
         public let motions: Int
     }
 
-    public static let hostIds: [String] = ["accra", "new_orleans", "orbit_aurora", "tokyo", "toronto"]
+    public static let hostIds: [String] = ["accra", "geyser_reef", "lantern_canals", "new_orleans", "orbit_aurora", "prism_vault", "tokyo", "toronto"]
+
+    /// One sign per playable city, in stable sign order. Bonus cities have their own art on an existing ledge.
+    public static let signHostIds: [String] = ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora", "geyser_reef", "lantern_canals", "prism_vault"]
+    public static func finaleSlot(forHost hostId: String) -> Int? {
+        switch hostId {
+        case "toronto": return 0
+        case "new_orleans": return 1
+        case "tokyo": return 2
+        case "accra": return 3
+        case "orbit_aurora": return 4
+        case "geyser_reef": return 3
+        case "lantern_canals": return 1
+        case "prism_vault": return 4
+        default: return nil
+        }
+    }
 
     /// The drawing for a host city (WorldCartridge.hostId), in the format CitySkyline.parse reads.
     public static func text(forHost hostId: String) -> String? {
         switch hostId {
         case "accra": return accra
+        case "geyser_reef": return geyserReef
+        case "lantern_canals": return lanternCanals
         case "new_orleans": return newOrleans
         case "orbit_aurora": return orbitAurora
+        case "prism_vault": return prismVault
         case "tokyo": return tokyo
         case "toronto": return toronto
         default: return nil
@@ -30,8 +49,11 @@ public enum CitySkylineArt {
     public static func expectedSkyline(forHost hostId: String) -> Expected? {
         switch hostId {
         case "accra": return Expected(pieces: 134, lightPieces: 50, triangles: 894, checksum: 89923.973, shadedPieces: 9, movingPieces: 42, motions: 9)
+        case "geyser_reef": return Expected(pieces: 155, lightPieces: 97, triangles: 818, checksum: 89364.384, shadedPieces: 9, movingPieces: 24, motions: 4)
+        case "lantern_canals": return Expected(pieces: 199, lightPieces: 135, triangles: 844, checksum: 92752.537, shadedPieces: 9, movingPieces: 24, motions: 5)
         case "new_orleans": return Expected(pieces: 253, lightPieces: 154, triangles: 1086, checksum: 133053.135, shadedPieces: 9, movingPieces: 22, motions: 6)
         case "orbit_aurora": return Expected(pieces: 162, lightPieces: 105, triangles: 823, checksum: 92541.542, shadedPieces: 0, movingPieces: 44, motions: 11)
+        case "prism_vault": return Expected(pieces: 181, lightPieces: 139, triangles: 658, checksum: 73604.077, shadedPieces: 9, movingPieces: 14, motions: 4)
         case "tokyo": return Expected(pieces: 280, lightPieces: 162, triangles: 980, checksum: 109346.943, shadedPieces: 9, movingPieces: 22, motions: 11)
         case "toronto": return Expected(pieces: 236, lightPieces: 165, triangles: 674, checksum: 70957.198, shadedPieces: 9, movingPieces: 16, motions: 5)
         default: return nil
@@ -41,8 +63,11 @@ public enum CitySkylineArt {
     public static func expectedProp(forHost hostId: String) -> Expected? {
         switch hostId {
         case "accra": return Expected(pieces: 8, lightPieces: 1, triangles: 124, checksum: 1352.889, shadedPieces: 0, movingPieces: 0, motions: 0)
+        case "geyser_reef": return Expected(pieces: 8, lightPieces: 3, triangles: 70, checksum: 627.095, shadedPieces: 0, movingPieces: 0, motions: 0)
+        case "lantern_canals": return Expected(pieces: 8, lightPieces: 2, triangles: 51, checksum: 384.847, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "new_orleans": return Expected(pieces: 5, lightPieces: 1, triangles: 9, checksum: 64.252, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "orbit_aurora": return Expected(pieces: 9, lightPieces: 4, triangles: 54, checksum: 504.379, shadedPieces: 0, movingPieces: 0, motions: 0)
+        case "prism_vault": return Expected(pieces: 7, lightPieces: 3, triangles: 11, checksum: 61.778, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "tokyo": return Expected(pieces: 10, lightPieces: 1, triangles: 38, checksum: 204.91, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "toronto": return Expected(pieces: 7, lightPieces: 1, triangles: 86, checksum: 410.715, shadedPieces: 0, movingPieces: 0, motions: 0)
         default: return nil
@@ -52,8 +77,11 @@ public enum CitySkylineArt {
     public static func expectedEmblem(forHost hostId: String) -> Expected? {
         switch hostId {
         case "accra": return Expected(pieces: 5, lightPieces: 0, triangles: 80, checksum: 1.644, shadedPieces: 0, movingPieces: 0, motions: 0)
+        case "geyser_reef": return Expected(pieces: 5, lightPieces: 0, triangles: 79, checksum: -97.283, shadedPieces: 0, movingPieces: 0, motions: 0)
+        case "lantern_canals": return Expected(pieces: 6, lightPieces: 0, triangles: 48, checksum: 13.926, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "new_orleans": return Expected(pieces: 11, lightPieces: 0, triangles: 146, checksum: 188.437, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "orbit_aurora": return Expected(pieces: 4, lightPieces: 0, triangles: 68, checksum: 56.065, shadedPieces: 0, movingPieces: 0, motions: 0)
+        case "prism_vault": return Expected(pieces: 6, lightPieces: 0, triangles: 6, checksum: 0, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "tokyo": return Expected(pieces: 11, lightPieces: 0, triangles: 204, checksum: 2.702, shadedPieces: 0, movingPieces: 0, motions: 0)
         case "toronto": return Expected(pieces: 13, lightPieces: 0, triangles: 20, checksum: 11.868, shadedPieces: 0, movingPieces: 0, motions: 0)
         default: return nil
@@ -75,8 +103,11 @@ public enum CitySkylineArt {
     public static func expectedFinale(forHost hostId: String) -> FinaleExpected? {
         switch hostId {
         case "accra": return FinaleExpected(voice: "pluck", tonic: 55, show: "balloons", hostSide: "left", bursts: 6, notes: 155, checksum: 5417.331, reducedChecksum: 4615.739)
+        case "geyser_reef": return FinaleExpected(voice: "marimba", tonic: 65, show: "fireworks", hostSide: "left", bursts: 7, notes: 158, checksum: 5480.589, reducedChecksum: 4678.885)
+        case "lantern_canals": return FinaleExpected(voice: "pluck", tonic: 60, show: "beads", hostSide: "right", bursts: 6, notes: 148, checksum: 5205.297, reducedChecksum: 4400.511)
         case "new_orleans": return FinaleExpected(voice: "reed", tonic: 58, show: "beads", hostSide: "left", bursts: 6, notes: 148, checksum: 5560.338, reducedChecksum: 4755.575)
         case "orbit_aurora": return FinaleExpected(voice: "bell", tonic: 62, show: "meteors", hostSide: "right", bursts: 6, notes: 155, checksum: 5250.142, reducedChecksum: 4449.425)
+        case "prism_vault": return FinaleExpected(voice: "celesta", tonic: 67, show: "meteors", hostSide: "left", bursts: 6, notes: 155, checksum: 5093.502, reducedChecksum: 4292.718)
         case "tokyo": return FinaleExpected(voice: "celesta", tonic: 64, show: "neon", hostSide: "left", bursts: 7, notes: 150, checksum: 5593.97, reducedChecksum: 4788.076)
         case "toronto": return FinaleExpected(voice: "rhodes", tonic: 60, show: "fireworks", hostSide: "left", bursts: 9, notes: 164, checksum: 6217.137, reducedChecksum: 5391.854)
         default: return nil
@@ -99,6 +130,9 @@ public enum CitySkylineArt {
         "tokyo": 18079.645,
         "accra": 17392.996,
         "orbit_aurora": 16729.713,
+        "geyser_reef": 17879.129,
+        "lantern_canals": 19713.464,
+        "prism_vault": 16634.799,
     ]
 
     static let accra = #"""
@@ -294,6 +328,346 @@ burst 1.7 26 12.8 peony #16a34a #fde047
 burst 2.5 53 13.6 willow #fde68a #f97316
 burst 3.3 40 12.4 ring #dc2626 #16a34a
 burst 4.1 64 12.6 peony #a78bfa #fde047
+"""#
+
+    static let geyserReef = #"""
+; Geyser Reef. A ring of basalt stacks breaks the surface around the hot springs.
+; The observatory domes face the great vent. Coral cradles the lights on each shore.
+@skyline
+; The sky is split along the same faults as the three districts.
+g -34 0 55.3 2.2 #ffd389 #0ea6ac
+g -34 2.2 55.3 3.2 #0ea6ac #194565
+g -34 5.4 55.3 2.4 #194565 #000000
+g 21.3 0 21.4 2.2 #ffd389 #0ea6ac
+g 21.3 2.2 21.4 3.2 #0ea6ac #194565
+g 21.3 5.4 21.4 2.4 #194565 #000000
+g 42.7 0 55.3 2.2 #ffd389 #0ea6ac
+g 42.7 2.2 55.3 3.2 #0ea6ac #194565
+g 42.7 5.4 55.3 2.4 #194565 #000000
+; Sun and a thin ribbon of cloud
+C 18.9 4.75 1.76 #fb9369
+c 18.9 4.75 1.54 #fff1b0
+~slide 2.4 29
+R 14.4 4.46 4.9 0.12 #cfeef0
+R 16.2 4.24 2.4 0.07 #fff4d3
+R 18.3 4.65 2.6 0.07 #ffe8d1
+~end
+; Distant broken caldera, shaded slopes
+P -18 0 -9 4 -2 3.2 6 0 #265876
+P -6 0 0 4.6 4.5 4.2 13 0 #17405a
+P 0 4.6 4.5 4.2 13 0 8 0 #227388
+P 9 0 18 2.9 21 2.9 29 0 #286282
+P 21 0 25 4.4 26.5 4.4 30 0 #235675
+P 26.5 4.4 30 0 27.9 0 #173855
+P 32 0 38.2 3.5 43 3.5 51 0 #22597a
+P 43 3.5 51 0 45 0 #183853
+P 48 0 59 5.2 62 5.2 75 0 #286582
+P 62 5.2 75 0 67 0 #1c4768
+P 63 0 73 2.3 77 2.3 84 0 #143653
+; The water carries broken bars of sunlight
+R -19 -0.6 103 1.55 #125a6d
+l -10 0.93 11 0.93 0.09 #73f4d9
+l 11 0.93 26 0.93 0.09 #ffb475
+l 38 0.93 47 0.93 0.09 #8bf2ff
+l 47 0.93 72 0.93 0.09 #54d9cb
+r 15.9 0.75 6 0.09 #fba564
+r 18.1 0.56 1.6 0.09 #fec76f
+r 17.4 0.36 3 0.09 #fff7ae
+; West-side reef houses on stilts
+R 5.1 0.3 0.4 1.7 #122d42
+R 8.6 0.3 0.4 1.7 #122d42
+R 10.6 0.3 0.4 1.7 #122d42
+R 13.5 0.3 0.4 1.7 #122d42
+R 4.5 1.4 10 0.7 #23445a
+r 4.4 1.9 10.2 0.12 #ffe49a
+H 7 2.1 2.1 #81d8de
+H 7 2.1 1.82 #17435f
+a 7 2.1 1.56 0.17 12 84 #8bffed
+a 7 2.1 1.56 0.17 96 168 #8bffed
+w 5.6 2.2 6 1 0.24 0.4 0.26 0 #ffffb8
+H 12.2 2.1 1.66 #ceffee
+H 12.2 2.1 1.43 #153650
+w 11.05 2.34 4 1 0.41 0.55 0.19 0 #ffbf84
+; Split basalt ledge in front of the two vents
+P 19.8 0 20.4 0.92 21.84 1.22 22.87 0 #793b48
+P 20.4 0.92 21.84 1.22 21.41 0.62 20.78 0.43 #d17768
+P 25.92 0 26.26 0.93 27.2 1.05 27.95 0 #7f4c57
+P 36.05 0 36.82 1.05 37.72 0.89 38.17 0 #7f4c57
+; Twin vents behind the main cone
+P 20 0 22.7 2.4 24 2.4 26 0 #132d46
+P 38 0 40 2.7 41.6 2.7 43.6 0 #162f49
+~sway 23.4 2.4 -4 9
+P 23.2 2.4 23.6 2.4 23.96 4.6 22.9 4.6 #46a9b1
+l 23.3 2.4 23.04 4.66 0.14 #aafff5
+l 23.5 2.4 23.84 4.66 0.11 #ecffff
+c 23.22 5.04 0.14 #aefff9
+c 23.67 5.38 0.11 #aefff9
+~end
+~sway 40.8 2.7 3.4 11
+P 40.6 2.7 41 2.7 41.55 5.2 40.4 5.2 #5dd4d4
+l 40.75 2.7 40.66 5.08 0.12 #aafff5
+l 40.85 2.7 41.45 5.16 0.16 #aefff9
+c 40.9 5.6 0.16 #ddfffe
+c 41.56 5.86 0.09 #aafff5
+~end
+; The plume splits into two curling jets. Bright seams mark the vent's terraces.
+~sway 32 3.5 2.6 8
+P 31.45 3.3 32.55 3.3 33.05 6.05 30.95 6.05 #35aeb6
+P 31.8 3.3 32.2 3.3 32.7 6.22 31.3 6.22 #9be7e7
+a 30 5.1 1.77 0.23 3 157 #c2fff8
+a 34 5.1 1.77 0.23 23 177 #c2fff8
+a 30 5.1 1.28 0.15 0 151 #72faee
+a 34 5.1 1.28 0.15 29 180 #72faee
+p 31.8 3.3 32.2 3.3 32.43 6.55 31.57 6.55 #eeffff
+c 28.3 5.22 0.14 #94fdff
+c 35.72 5.18 0.14 #94fdff
+c 31.83 6.99 0.18 #b9fcff
+c 32.52 7.43 0.12 #a2faff
+~end
+P 24 0 26.6 1.5 37.4 1.5 40 0 #133450
+P 26.8 1.5 28.7 2.65 35.3 2.65 37.2 1.5 #274c63
+P 29 2.6 30.66 3.65 33.34 3.65 35 2.6 #225268
+r 26.4 1.39 11.2 0.17 #7ff6da
+r 28.48 2.51 7.04 0.17 #9bfadf
+r 30.55 3.51 2.9 0.17 #fff0bb
+w 27.4 0.53 10 1 0.39 0.35 0.58 0 #ffa677
+w 29.5 1.84 5 1 0.39 0.32 0.76 0 #fdfeca
+; The east glasshouse and its banded signal stack
+R 44 0 8.8 2 #19364b
+H 48.4 2 3.56 #96e5df
+H 48.4 2 3.22 #255874
+A 48.4 2 2.94 0.16 6 174 #447e98
+a 48.4 2 2.62 0.14 18 162 #7ff6da
+L 48.4 2 48.4 5.55 0.17 #aae5df
+w 46.25 2.35 6 2 0.46 0.44 0.31 0.31 #fff5af
+w 44.4 0.62 11 1 0.44 0.59 0.31 0 #59f5eb
+r 43.95 1.8 8.9 0.2 #ff9f73
+P 54.8 0 57.6 0 57.08 3.83 55.32 3.83 #da725d
+R 55.34 3.75 1.72 0.98 #16314b
+r 55.56 3.92 1.28 0.64 #fff79f
+P 55 4.73 57.4 4.73 56.2 5.42 #fe9572
+R 55.18 2.34 2.04 0.37 #fff1d0
+R 54.95 0.84 2.5 0.37 #fff1d0
+; Two branching fans crowned with bioluminescent polyps
+L 2.4 0 2.4 2.45 0.39 #f07060
+L 2.4 0.98 0.6 2.03 0.29 #f07060
+L 0.6 1.91 0.6 3.41 0.28 #f07060
+L 2.4 1.55 3.95 2.64 0.29 #f07060
+L 3.95 2.52 3.95 3.64 0.26 #f07060
+c 2.4 2.5 0.24 #ffbc86
+c 0.6 3.44 0.22 #ffeeac
+c 3.95 3.65 0.2 #ffb97d
+L 61.8 0 61.8 3.6 0.4 #f07060
+L 61.8 1.25 60 2.3 0.28 #f07060
+L 60 2.18 60 3.09 0.27 #f07060
+L 61.8 1.88 63.5 2.84 0.29 #f07060
+L 63.5 2.72 63.5 4.16 0.29 #f07060
+c 61.8 3.68 0.24 #ffe4a4
+c 60 3.13 0.22 #ffbc86
+c 63.5 4.17 0.22 #ffeeac
+@prop
+P -0.75 0 0.75 0 0.58 0.64 -0.58 0.64 #1b4757
+L 0 0.5 0 2.62 0.22 #f07060
+L 0 1.1 -0.72 1.67 0.2 #f07060
+L -0.72 1.58 -0.72 2.17 0.18 #f07060
+L 0 1.47 0.66 2.04 0.19 #f07060
+c 0 2.68 0.23 #7ffff2
+c -0.72 2.24 0.19 #ffc887
+c 0.66 2.12 0.18 #ffc887
+@emblem
+; Rising water drop above two ripples
+P -0.53 0.12 0.53 0.12 0 1 #18b7b1
+C 0 0.12 0.53 #18b7b1
+C -0.15 0.08 0.19 #e0fff9
+A 0 0 0.77 0.16 208 332 #0e758a
+A 0 0 1 0.13 226 314 #fa925b
+@finale
+voice marimba 65
+show fireworks
+host left
+burst 0.25 23 10.3 willow #8dffeb #fcf5ac
+burst 0.9 41 11.3 willow #a1fff2 #ffbb8a
+burst 1.75 32 12.2 ring #f5fff5 #6ee7f6
+burst 2.6 9 10.7 peony #ff9266 #ffe8a3
+burst 3.15 54 10.4 peony #fcb792 #f9f5aa
+burst 4 24 11.4 ring #51f3d9 #b6f8ff
+burst 4.4 40 11.4 ring #51f3d9 #b6f8ff
+"""#
+
+    static let lanternCanals = #"""
+; Lantern Canals. Three water levels, a brick harbor, a festival bridge and a sailing sloop.
+@skyline
+g -34 0 51.5 2 #ffc16d #c44d51
+g -34 2 51.5 2.8 #c44d51 #612749
+g -34 4.8 51.5 3 #612749 #000000
+g 17.5 0 29 2 #ffc16d #c44d51
+g 17.5 2 29 2.8 #c44d51 #612749
+g 17.5 4.8 29 3 #612749 #000000
+g 46.5 0 51.5 2 #ffc16d #c44d51
+g 46.5 2 51.5 2.8 #c44d51 #612749
+g 46.5 4.8 51.5 3 #612749 #000000
+; The last crescent over the east lock
+N 40.6 5.85 1.37 0.72 217 #fff6bd
+~slide 3 31
+R 35.2 5.12 4.4 0.07 #cf849e
+R 36.5 4.94 1.6 0.07 #faaca4
+~end
+; Distant tiered hills
+P -17 0 -10 3.9 1.3 3.9 8 0 #42274f
+P 2 0 13.5 5.4 16 5.4 23 0 #55294c
+P 12 0 22.5 3.6 25 3.6 33 0 #412044
+P 28 0 37.5 3.2 42.8 3.2 53 0 #4d2646
+P 41 0 48.7 4.8 51 4.8 61 0 #482249
+P 54 0 66 3.5 73 3.5 83 0 #402650
+; A ribbon of small lights at the top landing and two shorter landings below
+R -12 -0.5 90 1.8 #163d55
+R 0 1.2 14 0.72 #331b42
+R 14 1.2 7.9 1.2 #39214d
+R 21.9 1.2 5 1.8 #351e43
+R 37.1 1.2 6.6 1.8 #351e43
+R 43.7 1.2 7 1.2 #39214d
+R 50.7 1.2 16 0.72 #331b42
+r 0 1.79 14 0.13 #70deca
+r 14 2.27 7.9 0.13 #70deca
+r 21.9 2.87 5 0.13 #70deca
+r 37.1 2.87 6.6 0.13 #70deca
+r 43.7 2.27 7 0.13 #70deca
+r 50.7 1.79 16 0.13 #70deca
+w 0.3 1.37 11 1 0.48 0.14 0.77 0 #ffb451
+w 14.4 1.68 6 1 0.52 0.28 0.75 0 #ffc77e
+w 22.4 2.1 4 1 0.48 0.32 0.7 0 #ffae53
+w 37.54 2.1 5 1 0.48 0.32 0.75 0 #ffae53
+w 44.04 1.68 5 1 0.52 0.28 0.75 0 #ffc77e
+w 51.2 1.37 12 1 0.48 0.14 0.77 0 #ffd872
+; A red-brick clock tower above the west quay. Oxidized copper spire.
+R 2.5 1.92 8.1 2.42 #973c46
+R 2.26 4.27 8.58 0.26 #57293f
+w 2.94 2.26 9 2 0.38 0.61 0.46 0.33 #ffcb7a
+R 5.25 1.92 2.6 3.88 #be574e
+R 5.42 2.1 0.17 3.61 #e19872
+R 7.51 2.1 0.17 3.61 #e19872
+w 5.98 2.48 2 2 0.36 0.58 0.43 0.34 #ffe69c
+R 5.07 5.73 2.96 0.19 #ffce93
+C 6.55 4.81 0.8 #612842
+c 6.55 4.81 0.66 #fff1ac
+L 6.55 4.81 6.55 5.31 0.11 #222744
+L 6.55 4.81 6.91 4.68 0.1 #222744
+P 5.22 5.92 7.88 5.92 7.22 6.56 5.88 6.56 #309995
+P 5.88 6.56 7.22 6.56 6.55 7.25 #5cada4
+L 6.55 7.2 6.55 7.58 0.12 #ffc675
+; Dock warehouses facing one another
+R 15.6 2.4 4.18 2.32 #a74f4d
+w 16 2.65 5 2 0.36 0.68 0.38 0.32 #ffb756
+R 15.47 4.61 4.44 0.25 #75323c
+r 15.47 4.73 4.44 0.1 #ffe3a2
+R 22.28 3 2.62 1.9 #9a3c4c
+w 22.68 3.32 3 1 0.36 1.27 0.38 0 #ffe09e
+R 22.07 4.85 3.04 0.24 #74344b
+R 22.4 5.08 0.54 1.08 #a8524a
+R 22.32 6.11 0.7 0.16 #edb78a
+R 44.36 2.4 3.2 1.8 #b54b4b
+w 44.75 2.67 3 1 0.54 1.14 0.43 0 #ffd18b
+P 44.16 4.2 47.76 4.2 45.96 5.15 #126772
+l 44.16 4.2 47.76 4.2 0.12 #73f1b3
+; Curving bridge across the harbor. Water shows through the arch.
+A 32 0 5.96 0.76 12 168 #7b3652
+a 32 0 5.94 0.13 16 164 #ffbe67
+a 32 0 5.27 0.12 16 164 #f58160
+A 32 0 6.5 0.14 24 156 #d16a48
+L 27.47 3.86 27.07 4.23 0.13 #ef8a57
+L 29.02 5.16 28.75 5.63 0.13 #ef8a57
+L 32 5.96 32 6.5 0.13 #ef8a57
+L 34.98 5.16 35.25 5.63 0.13 #ef8a57
+L 36.53 3.86 36.93 4.23 0.13 #ef8a57
+; The great hanging lantern and two pendants
+~sway 32 5.22 4.1 8.8
+L 32 5.22 32 4.53 0.09 #8d2d36
+C 32 3.56 1.1 #cc473d
+c 32 3.56 0.84 #ffac43
+p 31.65 2.63 32.35 2.63 32.35 4.49 31.65 4.49 #ffe591
+R 31.46 4.46 1.08 0.24 #53234a
+R 31.46 2.42 1.08 0.24 #53234a
+l 32 2.42 32 1.85 0.17 #ffd573
+~end
+L 29.48 4.68 29.48 3.86 0.07 #e56948
+L 34.52 4.68 34.52 3.86 0.07 #e56948
+c 29.48 3.55 0.44 #ff9854
+c 34.52 3.55 0.44 #ff9854
+r 29.34 3.2 0.28 0.7 #ffea92
+r 34.38 3.2 0.28 0.7 #ffea92
+; East lock. The waterwheel turns behind a row of painted storehouses.
+~spin 55 3.59 46
+A 55 3.59 2.8 0.34 0 360 #d46b51
+a 55 3.59 2.7 0.1 0 360 #ffdb88
+L 52.43 3.59 57.57 3.59 0.19 #c05f50
+L 55 1.02 55 6.16 0.19 #c05f50
+L 53.15 1.74 56.85 5.44 0.19 #c05f50
+L 53.15 5.44 56.85 1.74 0.19 #c05f50
+~end
+C 55 3.59 0.64 #583148
+c 55 3.59 0.37 #feef9b
+R 58.6 1.92 6.2 1.72 #9d3849
+w 59.1 2.16 6 1 0.45 1.18 0.49 0 #ffd491
+P 58 3.64 65.4 3.64 63.22 4.54 60.18 4.54 #187d79
+l 58 3.64 65.4 3.64 0.13 #80d7b8
+; Lanterns on a sagging cable
+L 8.2 5 12.1 3.72 0.06 #e27250
+L 12.1 3.72 16 4.7 0.06 #e27250
+c 9.66 4.13 0.31 #ff9941
+c 11.2 3.64 0.33 #fec667
+c 12.87 3.55 0.32 #ff9351
+c 14.43 3.94 0.34 #fff3a5
+; A sailing sloop and a candle boat glide across the reflections
+~slide 7 27
+P 10 0.96 14 0.96 13.35 0.48 10.65 0.48 #311f37
+L 12 0.96 12 3.14 0.08 #a7704f
+P 10.52 1.19 11.85 1.19 11.85 2.99 #ffebd3
+P 12.14 1.19 13.31 1.19 12.14 2.59 #f5986e
+r 11.88 3.08 0.24 0.18 #ffd95d
+r 11.39 0.22 1.22 0.07 #ffb65b
+~end
+~slide -4.5 23
+P 46 1.08 50.5 1.08 49.8 0.64 46.7 0.64 #211931
+r 47.98 1.08 0.54 0.54 #fff1b3
+r 47.78 0.31 0.94 0.09 #ffd76f
+~end
+r 4.22 0.82 4.66 0.14 #f49354
+r 5.08 0.46 2.9 0.1 #fcc17c
+r 5.61 0.18 1.87 0.07 #fff1b7
+r 28.93 1.13 6.14 0.13 #d4624f
+r 30.18 0.87 3.64 0.12 #ff984d
+r 31.02 0.59 1.96 0.08 #ffe382
+r 30.74 0.41 2.52 0.08 #f89448
+r 31.43 0.19 1.14 0.08 #ffc686
+r 58.8 0.71 5.8 0.14 #fd9b52
+r 60.2 0.4 3 0.11 #ffe079
+@prop
+R -0.43 0 0.86 0.48 #624051
+L 0 0.35 0 2.54 0.16 #9a573d
+C 0 1.9 0.73 #d74942
+c 0 1.9 0.56 #ffbc55
+r -0.17 1.26 0.34 1.28 #fff6b5
+R -0.42 1.06 0.84 0.22 #66334c
+R -0.42 2.52 0.84 0.22 #66334c
+P -0.68 2.74 0.68 2.74 0 3.12 #29877f
+@emblem
+; A festival lantern with bronze caps and a tassel
+C 0 0.11 0.71 #d74737
+C 0 0.11 0.52 #ffa839
+R -0.16 -0.47 0.32 1.16 #fff1a1
+R -0.39 0.69 0.78 0.19 #843650
+R -0.39 -0.66 0.78 0.19 #843650
+P -0.22 -0.98 0.22 -0.98 0.09 -0.66 -0.09 -0.66 #e16538
+@finale
+voice pluck 60
+show beads
+host right
+burst 0.2 9 10.8 ring #ff8a57 #fff3ba
+burst 1 18 11.4 peony #fcca6a #e8693c
+burst 1.8 32 12.2 willow #ffec84 #fe7992
+burst 2.6 46 11.4 peony #fcca6a #e8693c
+burst 3.4 55 10.8 ring #ff8a57 #fff3ba
+burst 4.2 32 11.9 willow #fdfbb6 #ffbc57
 """#
 
     static let newOrleans = #"""
@@ -759,6 +1133,157 @@ burst 2 12 11.8 ring #34d399 #5eead4
 burst 2.8 56 10.8 peony #a78bfa #f0abfc
 burst 3.6 34 12.2 ring #f8fafc #67e8f9
 burst 4.4 64 11.6 willow #93c5fd #f8fafc
+"""#
+
+    static let prismVault = #"""
+; Prism Vault. Three faceted locks on a space elevator's upper deck. The split
+; beacon on the central spire turns inside its gimbal as freight lifts pass.
+@skyline
+g -34 0 53 2.1 #c878ff #6239b4
+g -34 2.1 53 2.7 #6239b4 #262067
+g -34 4.8 53 3 #262067 #000000
+g 19 0 26 2.1 #c878ff #6239b4
+g 19 2.1 26 2.7 #6239b4 #262067
+g 19 4.8 26 3 #262067 #000000
+g 45 0 53 2.1 #c878ff #6239b4
+g 45 2.1 53 2.7 #6239b4 #262067
+g 45 4.8 53 3 #262067 #000000
+; Violet giant, back ring then the lit front arc
+L 43 4.55 51.6 7.26 0.22 #9f9aea
+C 47.3 5.9 1.68 #8a62dc
+N 47.34 5.9 1.68 0.67 -14 #efc7ff
+l 43 4.55 51.6 7.26 0.13 #a1ebff
+l 43.6 4.56 51.13 6.93 0.07 #f6faff
+; Pin stars between the locks
+~blink 5.7 0.78
+s 2.5 6.4 0.24 #f1f7ff
+s 15 7.2 0.23 #f4c5ff
+s 22 5.4 0.18 #aceeff
+s 40 7.1 0.26 #fff8da
+s 60.6 5.9 0.23 #aceeff
+~end
+r -4 4.6 0.15 0.15 #b6f3ff
+r 4.5 5.8 0.12 0.12 #fdf3ff
+r 17.5 6.2 0.15 0.15 #dcd1fc
+r 20.2 7.5 0.1 0.1 #fdf3ff
+r 26.1 6.4 0.14 0.14 #dcd1fc
+r 38.5 5.8 0.15 0.15 #fdf3ff
+r 42 4.2 0.11 0.11 #f1fbff
+r 51.8 5.3 0.14 0.14 #f1fbff
+r 63.5 6.7 0.16 0.16 #b6f3ff
+; The dark outer hull and radio masts
+P -18 -3 82 -3 82 0 62 0.7 47 1.2 32 1.37 17 1.2 2 0.7 -18 0 #151640
+P -13 -1 77 -1 77 0.56 58 1.41 42 1.73 22 1.73 6 1.41 -13 0.56 #36366e
+l -5 0.94 6 1.41 0.09 #8bfcff
+l 6 1.41 22 1.73 0.09 #8bfcff
+l 22 1.73 42 1.73 0.09 #f4cbff
+l 42 1.73 58 1.41 0.09 #8bfcff
+l 58 1.41 69 0.94 0.09 #8bfcff
+L 3.8 1.27 3.8 4.6 0.18 #989dd9
+L 3.26 4.28 4.34 4.28 0.15 #989dd9
+c 3.8 4.72 0.13 #f3b2ea
+L 59.3 1.36 59.3 4.6 0.18 #989dd9
+L 58.76 4.28 59.84 4.28 0.15 #989dd9
+c 59.3 4.72 0.13 #98fcff
+; West lock, a violet rhombus held in a split fork
+P 5 1 7.6 1 9.7 2.86 6.6 2.86 #211c51
+P 12.4 1 15 1 13.4 2.86 10.3 2.86 #211c51
+L 6.76 2.65 6.38 4.38 0.36 #5c509e
+L 13.24 2.65 13.62 4.38 0.36 #5c509e
+l 6.75 2.69 7.19 4.38 0.15 #d794ff
+l 13.25 2.69 12.81 4.38 0.15 #d794ff
+P 7.7 4.38 10 6.87 12.3 4.38 10 2.28 #7650d5
+P 7.7 4.38 10 6.87 9.23 4.38 #ea9fff
+P 9.23 4.38 10 6.87 10.77 4.38 #f8deff
+P 10.77 4.38 12.3 4.38 10 2.28 #4e31bb
+p 9.23 4.38 10.77 4.38 10 2.28 #da99ff
+l 7.7 4.38 12.3 4.38 0.12 #fdf7ff
+; Central aperture. Three prongs ride the bearing clockwise.
+P 25.7 1.4 38.3 1.4 36.9 2.8 27.1 2.8 #201d57
+P 26.6 2.37 27.19 2.97 28.46 3.53 29.6 2.37 #9188dd
+P 34.4 2.37 35.54 3.53 36.81 2.97 37.4 2.37 #9188dd
+A 32 4.38 3.09 0.47 0 360 #6256b8
+a 32 4.38 2.87 0.13 0 360 #a0ebff
+~spin 32 4.38 -55
+a 32 4.38 3.31 0.24 10 72 #ffabf9
+a 32 4.38 3.31 0.24 130 192 #82f8ff
+a 32 4.38 3.31 0.24 250 312 #f5deff
+~end
+P 30.13 4.38 32 6.6 33.87 4.38 32 2.16 #7c64ee
+P 30.13 4.38 32 6.6 31.34 4.38 #abf6ff
+P 31.34 4.38 32 6.6 32.66 4.38 #fdf2ff
+P 32.66 4.38 32 6.6 33.87 4.38 #f49cff
+P 30.13 4.38 31.34 4.38 32 2.16 #3e4dae
+p 31.34 4.38 32.66 4.38 32 2.16 #4cd1ff
+l 30.13 4.38 33.87 4.38 0.12 #ffffff
+; Split beams reach binary receivers on opposite banks
+l 12.3 4.38 28.29 4.38 0.08 #92edff
+l 35.71 4.38 51.9 4.38 0.08 #e79eff
+P 17.28 1.54 18.81 1.54 18.52 5.2 17.57 5.2 #524388
+P 45.19 1.54 46.72 1.54 46.43 5.2 45.48 5.2 #524388
+c 18.04 4.38 0.31 #acf9ff
+c 45.96 4.38 0.31 #ffcaf4
+; East lock. A pair of blue crystals rise behind the dock.
+P 49.6 3.1 51.1 4.5 52.6 3.1 51.1 1.37 #3486cb
+P 49.6 3.1 51.1 4.5 51.6 3.1 #88e2fa
+p 49.6 3.1 51.6 3.1 51.1 1.37 #78b4ff
+P 52 4.38 54.26 6.77 56.52 4.38 54.26 1.42 #3762b8
+P 52 4.38 54.26 6.77 53.49 4.38 #6ec9fa
+P 53.49 4.38 54.26 6.77 55.03 4.38 #a5f5ff
+P 55.03 4.38 54.26 6.77 56.52 4.38 #70a2fe
+p 53.49 4.38 55.03 4.38 54.26 1.42 #4ee4ff
+l 51.9 4.38 56.52 4.38 0.12 #ebffff
+; Docked modules, blue windows and orange locator bars
+R 15.12 1.04 10.08 1.79 #272651
+R 38.8 1.04 10.08 1.79 #272651
+w 15.69 1.51 11 2 0.46 0.34 0.38 0.17 #9dbaff
+w 39.41 1.51 11 2 0.46 0.34 0.38 0.17 #a8f9ff
+r 15.12 2.68 3.61 0.17 #ffb071
+r 45.27 2.68 3.61 0.17 #ffb071
+P 2.2 0 4.1 1.54 14.2 1.54 15.4 0 #1f2145
+P 48.6 0 49.8 1.54 59.9 1.54 61.8 0 #1f2145
+w 4.56 0.72 12 1 0.39 0.5 0.38 0 #bba7ff
+w 50.22 0.72 12 1 0.39 0.5 0.38 0 #72e9ff
+R 25.2 0 13.6 1.28 #1b1640
+w 25.86 0.62 16 1 0.3 0.43 0.49 0 #ffd1f7
+; Two shuttles share a glass guideway
+L 11.36 0.17 52.64 0.17 0.12 #8a87dc
+~slide 11.25 30
+P 15 0.26 18.25 0.26 17.41 0.92 15.55 0.92 #eae9ff
+r 15.7 0.53 1.68 0.24 #549bd4
+l 14.11 0.48 15.25 0.48 0.12 #97f2ff
+~end
+~slide -10.5 25
+P 45.4 0.26 48.6 0.26 48.05 0.92 46.25 0.92 #f2d9ff
+r 46.35 0.53 1.48 0.24 #c756da
+l 48.34 0.48 49.5 0.48 0.12 #e2b3ff
+~end
+@prop
+P -0.61 0 0.61 0 0.45 0.62 -0.45 0.62 #504293
+r -0.48 0.32 0.96 0.13 #fece9d
+P -0.78 1.93 0 3.15 0.78 1.93 0 0.72 #8c63ef
+P -0.78 1.93 0 3.15 -0.22 1.93 #80def4
+P -0.22 1.93 0 3.15 0.22 1.93 #e0feff
+p -0.22 1.93 0.22 1.93 0 0.72 #75f7ff
+r -0.77 1.87 1.54 0.12 #f8fcff
+@emblem
+; Six facets around the equator of the vault key
+P -0.87 0 0 1 -0.31 0 #61d9f9
+P -0.31 0 0 1 0.31 0 #d7fbff
+P 0.31 0 0 1 0.87 0 #f298ff
+P -0.87 0 -0.31 0 0 -1 #4851b8
+P -0.31 0 0.31 0 0 -1 #338cdf
+P 0.31 0 0.87 0 0 -1 #8b58cc
+@finale
+voice celesta 67
+show meteors
+host left
+burst 0.35 32 12.3 ring #acfbff #ffa5ff
+burst 1.1 10 10.2 peony #ffd1f4 #d3a6fd
+burst 1.85 54 10.2 peony #93e8ff #5fd7f8
+burst 2.6 21 11.5 ring #ebe8ff #ffadff
+burst 3.3 43 11.5 ring #ebe8ff #83eeff
+burst 4.2 32 12.4 willow #d4ebff #c472ff
 """#
 
     static let tokyo = #"""

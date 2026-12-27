@@ -621,13 +621,14 @@ public struct CompanionHubView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(isPlanetActive ? .isSelected : [])
 
-                        ForEach(HostsAndHistory.hostCities) { host in
+                        ForEach(HostsAndHistory.allCities) { host in
                             let unlocked = isWorldUnlocked(host)
                             let selected = selectedWorldId == host.worldId
                             let isTuning = (hubRadioStation == .city(host.worldId)) && unlocked
                             let rec = save.worlds[host.worldId]
                             let iconName: String = {
                                 if !unlocked { return "lock.fill" }
+                                if WorldRegistry.bonusWorldIds.contains(host.worldId) { return "sparkles" }
                                 if isTuning { return "waveform" }
                                 return rec?.completed == true ? "checkmark.circle.fill" : "globe.americas.fill"
                             }()
@@ -669,7 +670,7 @@ public struct CompanionHubView: View {
                 }
 
                 // Selected World Summary + Primary Actions
-                let activeHost = HostsAndHistory.hostCities.first { $0.worldId == selectedWorldId } ?? HostsAndHistory.hostCities[0]
+                let activeHost = HostsAndHistory.host(forWorldId: selectedWorldId) ?? HostsAndHistory.hostCities[0]
                 let activeUnlocked = isWorldUnlocked(activeHost)
                 let activeCart = WorldRegistry.cartridgeOrDefault(forId: activeHost.worldId)
                 // Dive names its city and the city's place in the campaign, from the world it launches

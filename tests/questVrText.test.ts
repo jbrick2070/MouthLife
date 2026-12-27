@@ -541,10 +541,10 @@ describe('B5: VR translation layer, extraction, fillText guard, offline precache
       expect(drawnTexts).toContain('Spielen');
 
       vrTranslator.installCatalog('en', null);
-      card.showCities(SAMPLE_CITIES, 'All 5 Campaign Cities + Emergency Pulp Rescue', 0, null);
+      card.showCities(SAMPLE_CITIES, '5 campaign cities • 3 bonus cities • Pulp Rescue', 0, null);
       drawnTexts.length = 0;
       vrTranslator.installCatalog('de', dePack);
-      card.showCities(SAMPLE_CITIES, 'All 5 Campaign Cities + Emergency Pulp Rescue', 0, null);
+      card.showCities(SAMPLE_CITIES, '5 campaign cities • 3 bonus cities • Pulp Rescue', 0, null);
       expect(drawnTexts).toContain('Beliebige Stadt wählen');
 
       vrTranslator.installCatalog('en', null);

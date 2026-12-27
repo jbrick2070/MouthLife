@@ -2756,6 +2756,9 @@ public final class NativeSoundEngine {
 
     private func themeForWorld(_ worldId: String) -> MusicThemeId {
         let w = worldId.lowercased()
+        if w == "world_6" { return .world4 }
+        if w == "world_7" { return .world2 }
+        if w == "world_8" { return .world5 }
         if w.contains("2") || w.contains("orleans") || w.contains("nola") || w.contains("lagos_2") { return .world2 }
         if w.contains("3") || w.contains("tokyo") || w.contains("chicago") { return .world3 }
         if w.contains("4") || w.contains("accra") || w.contains("lagos") { return .world4 }

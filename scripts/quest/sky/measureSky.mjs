@@ -29,7 +29,7 @@ function mean(faces, size, [west, east], [low, high]) {
   return `0x${sum.map((c) => Math.round(encoded(c / n) * 255).toString(16).padStart(2, '0')).join('')}`;
 }
 
-for (const city of ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora']) {
+for (const city of ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora', 'geyser_reef', 'prism_vault', 'lantern_canals']) {
   const faces = {};
   for (const f of ['px', 'nx', 'py', 'ny', 'pz', 'nz']) {
     faces[f] = execFileSync('ffmpeg', ['-v', 'error', '-i', join(SKIES, city, `${f}.webp`), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1 << 28 });

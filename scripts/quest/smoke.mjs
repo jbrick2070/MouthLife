@@ -131,8 +131,8 @@ const VIEWPORT = { width: 960, height: 600 };
 const RESIZED = { width: 800, height: 500 };
 const IWER_UMD = join(ROOT, 'node_modules/iwer/build/iwer.min.js');
 
-/** The picker's cities in dev and test builds: the registry's six, then the made-up future city. */
-const CITY_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue', 'future_city'];
+/** The picker's cities in dev and test builds: the registry's nine, then the made-up future city. */
+const CITY_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue', 'world_6', 'world_8', 'world_7', 'future_city'];
 
 const results = [];
 function check(name, ok, detail = '') {
@@ -1872,15 +1872,15 @@ function buildUiKitBrowserSlots() {
   const templates = [
     { id: 'victory.heroBadge', w: 460, h: 68, sizePx: 32, weight: 800, keys: ['✓ ALL 5 ARCHES RESTORED', '✓ PULP PROTECTED', 'SAFE PATCH APPLIED', '✓ ARCH RESTORED'] },
     { id: 'victory.title', w: 1416, h: 66, sizePx: 64, weight: 800, keys: ['All 5 Cities Cleared!', 'Pulp Stabilized!', 'Pulp Rescued!', '{0} Clear!'] },
-    { id: 'victory.praiseLine', w: 1304, h: 168, sizePx: 38, weight: 600, multiline: true, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', '5 Campaign Cities + Pulp Rescue • Starlight Sparkle: {0}/5 Cusps ({1} Pristine)'] },
+    { id: 'victory.praiseLine', w: 1304, h: 168, sizePx: 38, weight: 600, multiline: true, keys: ['Tooth saved — enamel restored and pulp protected!', 'Calcium hydroxide shielded the tooth at 50%.', 'All zones sealed — Smooth Bask is back!', 'Starlight Sparkle: {0}/5 Cusps • {1} Pristine'] },
     { id: 'victory.pillarLabel', w: 620, h: 74, sizePx: 34, weight: 700, keys: ['Surface Restoration', 'Gentle Brushing & Combos', 'Helper Germs ({0}/{1})', 'Par Time ({0})'] },
-    { id: 'victory.actionButton', w: 373, h: 84, sizePx: 38, weight: 800, keys: ['Next city', 'Try Pulp Rescue', 'Try again', 'Play Again', 'Replay', 'More', 'Result', 'Details', 'Did you know', 'Map Room', 'Back to Cab'] },
+    { id: 'victory.actionButton', w: 373, h: 84, sizePx: 38, weight: 800, keys: ['Next city', 'Keep exploring', 'Try Pulp Rescue', 'Try again', 'Play Again', 'Replay', 'More', 'Result', 'Details', 'Did you know', 'Map Room', 'Back to Cab'] },
     { id: 'pause.menuButton', w: 992, h: 84, sizePx: 40, weight: 800, keys: ['Resume', 'Restart city', 'Cities', 'Settings', 'Home', 'One-handed play', 'Keep playing', 'Switch City', 'Cities, Comfort & Sound', 'Play Again', 'Watch the flight again', 'All cities', 'Back'] },
     { id: 'settings.tabButton', w: 289, h: 84, sizePx: 38, weight: 800, keys: ['Play', 'Comfort', 'Sound', 'Access'] },
     { id: 'settings.rowLabel', w: 648, h: 86, sizePx: 40, weight: 700, keys: ['Hand', 'One-handed', 'Full speed', 'Drive speed', 'Quality', 'City look', 'Turning', 'Comfort edge', 'Glass', 'Ending', 'Seat height', 'Reset my seat', 'Music volume', 'Effects volume', 'Mono', 'Mute', 'Vibration', 'Text size', 'High contrast', 'Captions', 'Language'] },
     { id: 'settings.rowValue', w: 620, h: 86, sizePx: 40, weight: 800, keys: ['Right', 'Left', 'On', 'Off', 'Hold', 'Toggle', 'Gentle (3.5 m/s)', 'Cruise (4.5 m/s)', 'Standard (scale next VR)', 'High (scale next VR)', 'Canopy', 'Porthole', 'Flight', 'Still views', 'Still views (Reduce Motion)', 'Muted', 'Sound on', 'Standard (100%)', 'Medium (120%)', 'Large (140%)'] },
-    { id: 'cities.cityTileTitle', w: 612, h: 88, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue'] },
-    { id: 'cities.cityTileTagline', w: 462, h: 76, sizePx: 32, weight: 600, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield'] },
+    { id: 'cities.cityTileTitle', w: 409, h: 88, sizePx: 40, weight: 800, keys: ['Toronto', 'New Orleans', 'Tokyo & Chicago', 'Accra & Colorado', 'Station Aurora', 'Pulp Rescue', 'Geyser Reef', 'Prism Vault', 'Baltimore'] },
+    { id: 'cities.cityTileTagline', w: 409, h: 88, sizePx: 40, weight: 800, keys: ['Lakefront Fireworks', 'Mardi Gras Second Line', 'Midnight Neon Pulse', 'Coastal Lanterns & Balloons', 'Orbital Northern Lights', 'Emergency Enamel Shield', 'Twin hot springs', 'Crystal chambers'] },
     { id: 'cities.statusPill', w: 188, h: 68, sizePx: 32, weight: 800, keys: ['Pristine', 'Polished', '✓ Clean', 'Ready', '✓ Rescued', 'Rescue Mode'] },
     { id: 'victory.touchFooter', w: 1416, h: 64, sizePx: 32, weight: 600, keys: ['Point and pinch, or touch a button'] },
     { id: 'pause.touchFooter', w: 1408, h: 68, sizePx: 32, weight: 600, keys: ['Point and pinch, or touch a button'] },
@@ -2080,7 +2080,7 @@ async function distKeyboardRound(page, label) {
 async function distCityRounds(page, label) {
   await checkPickerTakesPointer(page, label);
   const ids = await page.$$eval('#quest-city option', (os) => os.map((o) => o.value));
-  check(`${label}: picker lists the six registry cities (no test city)`, ids.length === 6 && !ids.includes('future_city'), ids.join(' '));
+  check(`${label}: picker lists the nine registry cities (no test city)`, ids.join() === CITY_IDS.slice(0, -1).join(), ids.join(' '));
   let last = null;
   for (const id of ids) {
     await pickCity(page, id);
@@ -2338,6 +2338,23 @@ async function emulatedRounds(page, label) {
       await tableRestoreChecks(page, `${label} VR table restore`);
       await vrPlayRound(page, `${label} VR play`);
       await handTrackingChecks(page, `${label} VR hands`);
+      // Exercise the actual selector, asynchronous model/cubemap loading and both eyes in WebXR.
+      for (const [city, host] of [['world_6', 'geyser_reef'], ['world_8', 'prism_vault'], ['world_7', 'lantern_canals']]) {
+        await freshCity(page, city);
+        await page.waitForFunction(() => {
+          const q = window.__MOUTHLIFE_QUEST__;
+          return q.cabCityState?.settled && q.paintedSkyState.settled;
+        }, null, { timeout: 15000 });
+        const frame = await q2(page, () => {
+          const q = window.__MOUTHLIFE_QUEST__;
+          return { city: q.cityId, sky: q.paintedSkyState.id, models: q.cabCityState, eyes: q.xrEyes([{ x: 32, y: 0.25, z: 16 }]), world: q.cityWorld };
+        });
+        const stereo = frame.eyes.length === 2 && frame.eyes.every((eye) => Object.values(eye.ndc[0]).every(Number.isFinite));
+        check(`${label} VR ${city}: stereo view, 64 × 32 stage and lit skyline`,
+          stereo && frame.city === city && frame.world.width === 64 && frame.world.depth === 32 &&
+          frame.sky === host && frame.models?.attached && frame.models.triangles > 0, JSON.stringify(frame));
+      }
+      await freshCity(page, 'world_1');
     },
   });
   if (ar) {
@@ -11923,15 +11940,18 @@ async function flightRound(browser, url, label, { injectIwer = false } = {}) {
   }
 }
 
-// ---- A2: budget across all six levels, five city flights, and the grand ending ----
+// ---- A2: budget across all nine levels, eight city flights, and the grand ending ----
 
-const PLAYABLE_BUDGET_LEVELS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5', 'pulp_rescue'];
+const PLAYABLE_BUDGET_LEVELS = CITY_IDS.slice(0, -1);
 const FLIGHT_BUDGET_TARGETS = [
   { target: 'world_1', durationSec: 48.5 },
   { target: 'world_2', durationSec: 48.5 },
   { target: 'world_3', durationSec: 48.5 },
   { target: 'world_4', durationSec: 48.5 },
   { target: 'world_5', durationSec: 48.5 },
+  { target: 'world_6', durationSec: 30 },
+  { target: 'world_8', durationSec: 30 },
+  { target: 'world_7', durationSec: 30 },
   { target: 'ending', durationSec: 72 },
 ];
 const BUDGET_HEADINGS = [
@@ -11949,7 +11969,7 @@ async function cityBudgetRound(browser, url, label, { injectIwer = false } = {})
   const allErrors = [];
   const allOffDevice = [];
 
-  // Part 1: all 6 playable levels (12 fixed places inside playableMaskBoxes x 4 headings) + 40-object negative control
+  // Part 1: all 9 playable levels (12 fixed places inside playableMaskBoxes x 4 headings) + 40-object negative control
   {
     const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true });
     try {
@@ -12053,7 +12073,7 @@ async function cityBudgetRound(browser, url, label, { injectIwer = false } = {})
     }
   }
 
-  // Part 2: all 5 city flights and the grand ending, sampled every half second (2 flights per software-GL context)
+  // Part 2: all 8 city flights and the grand ending, sampled every half second (2 flights per software-GL context)
   for (let gi = 0; gi < FLIGHT_BUDGET_TARGETS.length; gi += 2) {
     const batch = FLIGHT_BUDGET_TARGETS.slice(gi, gi + 2);
     const { ctx, page, errors, offDevice } = await openPage(browser, injectIwer ? url : `${url}?iwer=1`, { injectIwer, spyLayer: true });
@@ -12883,6 +12903,9 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
       { cid: 'world_4', north: [32, 22], ne: [18, 22] },
       { cid: 'world_5', north: [32, 16], ne: [16, 18] },
       { cid: 'pulp_rescue', north: [16, 16], ne: [12, 18] },
+      { cid: 'world_6', north: [32, 23.5], ne: [8, 20] },
+      { cid: 'world_8', north: [32, 22], ne: [8, 13] },
+      { cid: 'world_7', north: [32, 24], ne: [6, 8.5] },
     ];
     const rows = [];
     for (const { cid, north, ne, south } of cities) {
@@ -12909,7 +12932,7 @@ async function vg1Round(browser, url, label, { injectIwer = false } = {}) {
       rows.push({ cid, cc, blocks: blocks.length, northTris: northBudget.triangles, southTris: southBudget?.triangles ?? null, programs: northBudget.programs });
     }
     check(
-      `${label}: all 5 cities and pulp_rescue attach 3D buildings with culling on and <= 55 programs`,
+      `${label}: all 8 cities and pulp_rescue attach 3D buildings with culling on and <= 55 programs`,
       rows.every((r) => r.cc?.attached && r.cc.settled && r.cc.culled && r.blocks > 0 && r.programs <= 55),
       JSON.stringify(rows),
     );
@@ -13330,7 +13353,7 @@ async function runDist(browser, url) {
 
 /**
  * J3: Long-run soak round (invoked ONLY via `--only long` / `gate.sh long`, never in a whole sweep).
- * Loops through all 5 campaign cities (~20 s sweep each), all 5 city flights + `'ending'`,
+ * Loops through all 9 levels (~20 s sweep each), all 8 city flights + `'ending'`,
  * Pause via left stick click, Home, and Prologue, returning to `world_1` cab after each lap.
  * Set `LONG_LAPS=1` for a dry run; otherwise runs at least 3,600 s wall clock.
  */

@@ -62,6 +62,18 @@ const CITY_SEGMENTS: Record<string, { openStart: { x: number; z: number }; slide
     openStart: { x: 52, z: 10 },
     slide: { segment: 'core east wall east face (x=43.0)', start: { x: 43.75, z: 18.0 }, heading: (-3 * Math.PI) / 4, wallKind: 'interior', normalAxis: 'x' },
   },
+  world_6: {
+    openStart: { x: 28, z: 22 },
+    slide: { segment: 'reef tip south face', start: { x: 28.7, z: 18.16 }, heading: -Math.PI / 4, wallKind: 'interior', normalAxis: 'z' },
+  },
+  world_7: {
+    openStart: { x: 15, z: 16 },
+    slide: { segment: 'west lock south face', start: { x: 16, z: 14.16 }, heading: -Math.PI / 4, wallKind: 'interior', normalAxis: 'z' },
+  },
+  world_8: {
+    openStart: { x: 9, z: 16 },
+    slide: { segment: 'upper vault south face', start: { x: 23, z: 18.16 }, heading: -Math.PI / 4, wallKind: 'interior', normalAxis: 'z' },
+  },
   pulp_rescue: {
     openStart: { x: 10, z: 16 },
     slide: { segment: 'north gum boundary (z=4.0)', start: { x: 10.0, z: 4.75 }, heading: -Math.PI / 4, wallKind: 'gum', normalAxis: 'z' },
@@ -81,6 +93,9 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
       'world_4',
       'world_5',
       'pulp_rescue',
+      'world_6',
+      'world_8',
+      'world_7',
       'future_city',
     ]);
     const ledger: string[] = [];
@@ -274,12 +289,12 @@ describe('Q3c.4 per-city timed mechanics and Gentle completion check', () => {
       ).toBe(true);
       // Confirm each city's real mechanics actually fired during the winning Gentle route.
       if (id.startsWith('world_')) expect(out.zips, `${id}: expected >= 1 alley zip`).toBeGreaterThanOrEqual(1);
-      if (id === 'world_4') expect(out.infusions, `${id}: expected Fluorapatite infusion`).toBeGreaterThanOrEqual(1);
-      if (id === 'world_5') expect(out.domesCracked, `${id}: expected EPS domes cracked`).toBeGreaterThanOrEqual(1);
+      if (cartridge.erosionZones?.length) expect(out.infusions, `${id}: expected Fluorapatite infusion`).toBeGreaterThanOrEqual(1);
+      if (cartridge.epsDomes?.length) expect(out.domesCracked, `${id}: expected EPS domes cracked`).toBeGreaterThanOrEqual(1);
       rows.push(
         `${id.padEnd(11)} mode=${modeFor(cartridge).padEnd(11)} won=${out.won} t=${out.elapsedSec.toFixed(1)}s (par ${cartridge.parTimeSec}s) zips=${out.zips} domes=${out.domesCracked} inf=${out.infusions} surges=${out.surges} clean=${(out.cleanRatio * 100).toFixed(1)}% mechanics=${JSON.stringify(mechanics)}`,
       );
     }
-    console.log(`Q3c.4 Gentle completion ledger (all 7 cities):\n${rows.join('\n')}`);
+    console.log(`Q3c.4 Gentle completion ledger (all ${ALL_CITIES.length} cities):\n${rows.join('\n')}`);
   }, 120_000);
 });

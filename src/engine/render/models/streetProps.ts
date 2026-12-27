@@ -99,6 +99,9 @@ export async function loadStreetProps(
   landmarks: boolean,
   wanted: () => boolean
 ): Promise<StreetPropFiles | null> {
+  // Cities without a modelled landmark have their own light-up drawings at every
+  // anchor (coral, hanging lanterns, prism locks). Keep those on every quality tier.
+  if (!STREET_LANDMARKS[hostId]) return null;
   const name = landmarks ? STREET_LANDMARKS[hostId] : undefined;
   const urls = name ? LANDMARK_URLS[name] : undefined;
   const pictureComing = urls ? fetchModelTexture(urls.picture, 'colour').catch(() => null) : Promise.resolve(null);

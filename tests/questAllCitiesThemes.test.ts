@@ -1,11 +1,11 @@
-// End-to-end invariant tests verifying that ALL 5 campaign cities + Pulp Rescue exist in Quest VR,
+// End-to-end invariant tests verifying that all eight cities + Pulp Rescue exist in Quest VR,
 // each has its own distinct visual/musical/finale theme,
 // themes its Victory card, and appears accurately in the in-VR All-Cities selector.
 
 import { describe, expect, it } from 'vitest';
 import { FINALE_HOST_IDS } from '../src/config/cityFinale';
 import { cityArtForHost } from '../src/config/citySkylines';
-import { HOST_CITIES } from '../src/config/hostsAndHistory';
+import { BONUS_CITIES, getHistoryNoteById, HOST_CITIES } from '../src/config/hostsAndHistory';
 import { selectTheme } from '../src/engine/audio/musicTheory';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { cityChoices } from '../src/quest/cities';
@@ -46,8 +46,20 @@ function makeReport(worldId: string, overrides: Partial<QuestMissionReport> = {}
   };
 }
 
-describe('All 5 Quest VR campaign cities + Pulp Rescue themes & registry', () => {
+describe('All eight Quest VR cities + Pulp Rescue themes & registry', () => {
   const choices = cityChoices();
+
+  it.each(BONUS_CITIES)('offers the $city field note and a replayable flight on both first clear and revisit', (host) => {
+    const c = choices.find((c) => c.id === host.worldId)!;
+    const note = getHistoryNoteById(host.historyNoteId)!;
+    expect(cityThemeForIndex(cityIndexForHost(host.id)).worldId).toBe(c.id);
+    expect(c.cartridge.historyNoteIds).toContain(host.historyNoteId);
+    for (const unlockedHistoryNoteId of [host.historyNoteId, null]) {
+      const vm = buildVictoryViewModel(makeReport(c.id, { unlockedHistoryNoteId }), c, choices, true, true, undefined, true);
+      expect(vm.lesson).toMatchObject({ title: note.title, body: note.summary });
+      expect(vm.moreButtons?.find((b) => b.id === 'finale')?.action).toEqual({ kind: 'watchFinale', ending: false });
+    }
+  });
 
   it('ships all 5 campaign cities + Pulp Rescue in order with unique skylines, palettes, landmarks, routes, and music themes', () => {
     expect(choices.map((c) => c.id)).toEqual([
@@ -57,6 +69,9 @@ describe('All 5 Quest VR campaign cities + Pulp Rescue themes & registry', () =>
       'world_4',
       'world_5',
       'pulp_rescue',
+      'world_6',
+      'world_8',
+      'world_7',
     ]);
 
     const horizons = new Set<number>();
@@ -150,7 +165,7 @@ describe('All 5 Quest VR campaign cities + Pulp Rescue themes & registry', () =>
         action: { kind: 'openCities' },
       });
     }
-    expect(seenTaglines.size).toBe(6);
+    expect(seenTaglines.size).toBe(9);
 
     // Single-city list omits All Cities button.
     const soloVm = buildVictoryViewModel(makeReport('world_1'), summaries[0], [summaries[0]], true, true);
@@ -196,12 +211,16 @@ describe('All 5 Quest VR campaign cities + Pulp Rescue themes & registry', () =>
     };
 
     const items = buildCityPickerItems(summaries, save, 'world_4');
-    expect(items).toHaveLength(6);
+    expect(items).toHaveLength(9);
     expect(items[0]).toMatchObject({ id: 'world_1', slotLabel: 'CITY 1 • TORONTO', finish: 'pristine', statusText: 'Pristine', isCurrent: false });
     expect(items[1]).toMatchObject({ id: 'world_2', slotLabel: 'CITY 2 • NEW ORLEANS', finish: 'polished', statusText: 'Polished', isCurrent: false });
     expect(items[2]).toMatchObject({ id: 'world_3', slotLabel: 'CITY 3 • TOKYO & CHICAGO', finish: 'clean', statusText: '✓ Clean', isCurrent: false });
     expect(items[3]).toMatchObject({ id: 'world_4', slotLabel: 'CITY 4 • ACCRA & COLORADO', finish: 'empty', statusText: 'Ready', isCurrent: true });
     expect(items[4]).toMatchObject({ id: 'world_5', slotLabel: 'CITY 5 • STATION AURORA', finish: 'empty', statusText: 'Ready', isCurrent: false });
     expect(items[5]).toMatchObject({ id: 'pulp_rescue', slotLabel: 'BONUS • PULP RESCUE', finish: 'rescue', statusText: '✓ Rescued', isCurrent: false });
+    for (const item of items.slice(6)) {
+      expect(item.slotLabel).toBe(`BONUS • ${item.shortCity.toUpperCase()}`);
+      expect(item).toMatchObject({ finish: 'empty', statusText: 'Ready' });
+    }
   });
 });

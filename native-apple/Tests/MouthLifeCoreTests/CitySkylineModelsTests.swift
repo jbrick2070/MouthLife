@@ -9,11 +9,26 @@ final class CitySkylineModelsTests: XCTestCase {
     }
 
     func testEveryStageCityHasAPlan() {
-        for host in ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"] {
+        for host in CitySkylineArt.hostIds {
             XCTAssertNotNil(CitySkylineModels.plan(forHost: host), host)
         }
         for host in ["nowhere"] {
             XCTAssertNil(CitySkylineModels.plan(forHost: host), host)
+        }
+    }
+
+    func testBonusBuildingsStayNorthOfThePlayField() throws {
+        for world in WorldRegistry.bonusWorlds {
+            let plan = try XCTUnwrap(CitySkylineModels.plan(forHost: world.hostId))
+            let kit = try ModelFile.decodeKit(Data(contentsOf: ModelFileTests.assets.appendingPathComponent("ride/\(plan.kit).mlk")))
+            for p in plan.placements {
+                let model = try XCTUnwrap(kit.models[p.model], p.model)
+                for mesh in [model.near, model.far] {
+                    let half = CitySkylineModels.halfDepth(width: Double(mesh.size.x), depth: Double(mesh.size.z), turnDeg: p.turnDeg) * p.size
+                    XCTAssertLessThanOrEqual(p.z + half, CitySkylineModels.frontLimitZ + 1e-9, p.model)
+                }
+                XCTAssertLessThanOrEqual(p.y, CitySkyline.baseY, p.model)
+            }
         }
     }
 
@@ -95,7 +110,7 @@ final class CitySkylineModelsTests: XCTestCase {
         XCTAssertEqual(CitySkylineModels.stageGroundingDrop(lowestShare: -0.01, size: 5), 0, "a copy that dips below its foot is not raised")
         XCTAssertEqual(CitySkylineModels.stageGroundingDrop(lowestShare: 0.2, size: 5), 1, accuracy: 1e-12)
         var bridgeDrop = 0.0
-        for host in ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"] {
+        for host in CitySkylineArt.hostIds {
             let plan = try XCTUnwrap(CitySkylineModels.plan(forHost: host))
             let kit = try ModelFile.decodeKit(Data(contentsOf: ModelFileTests.assets.appendingPathComponent("ride/\(plan.kit).mlk")))
             for p in plan.placements {

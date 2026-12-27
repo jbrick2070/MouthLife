@@ -26,7 +26,7 @@ import {
   RINSE_WAVE_DURATION_SEC,
   ZOOM_TRANSITION_SEC,
 } from '../../config/gameConfig';
-import { HOST_CITIES } from '../../config/hostsAndHistory';
+import { ALL_CITIES } from '../../config/hostsAndHistory';
 import type { CompanionTouchSystem } from '../companion/CompanionTouchSystem';
 import type { EventBus } from '../EventBus';
 import type { WorldSession } from '../sim/WorldSession';
@@ -1896,7 +1896,7 @@ export class SceneManager {
     const earthCenter = this.earthBackdrop.getEarthCenter(new THREE.Vector3());
     let bestId: string | null = null;
     let bestD = radiusPx;
-    for (const city of HOST_CITIES) {
+    for (const city of ALL_CITIES) {
       const pos = this.earthBackdrop.getCityWorldPosition(city.id, new THREE.Vector3());
       if (!pos) continue;
       const outward = this.tmpV2.subVectors(pos, earthCenter).normalize();

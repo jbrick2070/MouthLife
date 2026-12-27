@@ -118,7 +118,7 @@ public enum StardustSim {
         public static let constellation = Cue(start: 65.4, rise: 0.8, hold: 2.0, fall: 0.8)
     }
     public enum Shape {
-        public static let smile = 5, constellation = 6
+        public static let smile = StardustShapes.table.count - 2, constellation = StardustShapes.table.count - 1
     }
     public static let touchWindow = (from: CityFinale.Ending.snap + 1.4, to: CityFinale.Ending.end - 0.8)
 
@@ -202,7 +202,7 @@ public enum StardustSim {
     /// The web's stardustLayout: a city's part (each seated piece's school, the prize's school that
     /// joins its cusp at slot, the sign's motes) or the ending (each piece's school, all joining the
     /// tooth's swarm at the snap, and the rest of the swarm within the tooth's cap).
-    public static func layout(_ segment: Segment, worldIndex: Int, finishes: [MolarFinish], tier: Tier) -> Layout {
+    public static func layout(_ segment: Segment, worldIndex: Int, finishes: [MolarFinish], tier: Tier, signIndex: Int? = nil) -> Layout {
         let wi = Int(clamp(Double(worldIndex), 0, Double(CityFinale.campaignPieces - 1)))
         var roles = [Int](repeating: -1, count: Emitter.count)
         var seats = [Double](repeating: -1, count: Emitter.count)
@@ -232,7 +232,9 @@ public enum StardustSim {
             groups.append((Emitter.prize, schoolCount(prizeRole, tier), wi, CityFinale.slot))
             roles[Emitter.shape] = RoleIndex.shape
             groups.append((Emitter.shape, caps(tier).shape, -1, -1))
-            shapes = (wi, wi)
+            // A bonus show uses its own emblem on a host team's five-piece prize.
+            let sign = signIndex.flatMap { (0..<Shape.smile).contains($0) ? $0 : nil } ?? wi
+            shapes = (sign, sign)
             morph = Emitter.shape
         } else {
             let snap = CityFinale.Ending.snap

@@ -5,13 +5,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
 import { NO_PICTURES } from '../src/quest/finale/ridePictures';
 import { paintedNight, type RideSky } from '../src/quest/finale/rideSky';
+import { sceneryFor } from '../src/quest/stage/cityAssets';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 
 // The flights under their city's own painted sky, the one that is up over its streets.
 
+const BONUS = ['geyser_reef', 'prism_vault', 'lantern_canals'];
 const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra'];
 const kitOf = (city: string): RideKit => {
-  const b = readFileSync(resolve(__dirname, '../src/quest/assets/ride', `${city}.mlk`));
+  const b = readFileSync(resolve(__dirname, '../src/quest/assets/ride', `${sceneryFor(city)}.mlk`));
   return { models: decodeRideKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer), picture: { width: 4, height: 4 } as unknown as ImageBitmap };
 };
 const skyOf = (id: string | null) => ({ id, cube: { value: new THREE.CubeTexture() as THREE.CubeTexture | null }, small: { value: new THREE.CubeTexture() as THREE.CubeTexture | null } });
@@ -88,7 +90,16 @@ describe('the painted sky over the flight', () => {
     expect(dome.uPaintedOn.value).toBe(1);
   });
 
-  it.each(CITIES)('%s: is turned level and the right way round, with its best side ahead', (city) => {
+  it.each(BONUS)('%s uses its own sky during the flight, even when borrowing the mesh kit', (city) => {
+    const sky = skyOf(city);
+    const { world, dome } = flight(city, sky);
+    world.step(5, 5);
+    expect(dome.uPaintedOn.value).toBe(1);
+    expect(dome.uPaintedSky.value).toBe(sky.cube.value);
+    world.dispose();
+  });
+
+  it.each([...CITIES, ...BONUS])('%s: is turned level and the right way round, with its best side ahead', (city) => {
     const { turn } = paintedNight(city)!;
     expect(turn.determinant()).toBeCloseTo(1, 6);
     for (const az of [0, 70, 160, -120]) expect(way(az, 0).applyMatrix3(turn).y).toBeCloseTo(0, 6);

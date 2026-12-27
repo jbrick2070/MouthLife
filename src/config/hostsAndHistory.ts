@@ -81,6 +81,36 @@ export const HISTORICAL_FIELD_NOTES: readonly HistoricalFieldNote[] = [
     enamelLesson:
       'Old plaque works like a team shield. Cleaning your teeth every day, on Earth or in space, stops a thin film of germs from growing into a fort.',
   },
+  // https://www.amnh.org/research/science-conservation/projects/case-studies/echinoderms
+  {
+    id: '2019_urchin_teeth',
+    yearLabel: '2019 • Sea Urchin Teeth',
+    locationLabel: 'The reef floor',
+    title: 'Five Teeth That Sharpen Themselves',
+    scientistOrCulture: 'Northwestern University and UC San Diego',
+    summary: 'How does a sea urchin scrape rocks without wearing its teeth flat? It has five teeth. Tiny chips break away along weak spots, leaving a fresh cutting edge. In 2019, researchers watched this happen under a microscope.',
+    enamelLesson: 'A sea urchin sharpens its five teeth by losing tiny chips. In the reef, protect your enamel by looping past the springs.',
+  },
+  // https://pubmed.ncbi.nlm.nih.gov/31558712/
+  {
+    id: '2019_enamel_prisms',
+    yearLabel: '2019 • Inside Enamel',
+    locationLabel: 'A human tooth under the microscope',
+    title: 'The Crack That Turned a Corner',
+    scientistOrCulture: 'The hidden structure of human enamel',
+    summary: 'A straight crack has an easy path. Inside a rod of enamel, tiny crystals tilt in slightly different directions. In 2019, scientists mapped those angles. Their computer model showed a crack changing course at each tilt.',
+    enamelLesson: 'Tiny turns between crystals help steer cracks off course. The turns between the vault rooms follow the same idea.',
+  },
+  // https://www.dental.umaryland.edu/about/
+  {
+    id: '1840_baltimore_college',
+    yearLabel: '1840 Baltimore',
+    locationLabel: 'Baltimore, Maryland, USA',
+    title: 'The World’s First Dental College',
+    scientistOrCulture: 'Horace Hayden and Chapin Harris',
+    summary: 'In 1840, Maryland chartered the Baltimore College of Dental Surgery. It was the world’s first dental college. Today its story continues at the University of Maryland School of Dentistry.',
+    enamelLesson: 'The world’s first dental college opened in Baltimore in 1840. Its legacy lives on at the University of Maryland School of Dentistry.',
+  },
 ];
 
 export const HOST_CITIES: readonly HostCityDef[] = [
@@ -207,11 +237,41 @@ export const HOST_CITIES: readonly HostCityDef[] = [
   },
 ];
 
+// The same field teams take a second route. These dives are optional, so the
+// five campaign stops, Home choices and Starlight Sparkle never change order.
+export const BONUS_CITIES: readonly HostCityDef[] = [
+  {
+    ...HOST_CITIES[3], id: 'geyser_reef', worldId: 'world_6', city: 'Geyser Reef',
+    historyNoteId: '2019_urchin_teeth',
+    lat: 64.15, lon: -21.94, country: 'Iceland', hostAccentHex: '#39e5cb', unlockStampsRequired: 0,
+    scenarioSummary: 'Five teeth, always sharp. What grazes on the reef below the springs?',
+  },
+  {
+    ...HOST_CITIES[4], id: 'prism_vault', worldId: 'world_8', city: 'Prism Vault',
+    historyNoteId: '2019_enamel_prisms',
+    lat: -23.0, lon: -67.75, country: 'Orbit', hostAccentHex: '#bd9aff', unlockStampsRequired: 0,
+    scenarioSummary: 'Why does the vault keep turning? The answer is hidden inside a tooth.',
+  },
+  {
+    ...HOST_CITIES[1], id: 'lantern_canals', worldId: 'world_7', city: 'Baltimore',
+    historyNoteId: '1840_baltimore_college',
+    lat: 39.29, lon: -76.62, country: 'Maryland, USA', hostAccentHex: '#ffb257', unlockStampsRequired: 0,
+    scenarioSummary: 'Follow the lanterns to College Wharf. What opened in Baltimore in 1840?',
+  },
+];
+
+export const ALL_CITIES: readonly HostCityDef[] = [...HOST_CITIES, ...BONUS_CITIES];
+
+export function bonusCityIndex(worldId: string): number {
+  return BONUS_CITIES.findIndex((city) => city.worldId === worldId);
+}
+
+// Only campaign cities are valid profile homes, including in older ML2 saves.
 export const HOST_CITY_IDS = new Set(HOST_CITIES.map((h) => h.id));
 export const HISTORY_NOTE_IDS = new Set(HISTORICAL_FIELD_NOTES.map((n) => n.id));
 
 export function getHostCityById(id: string): HostCityDef {
-  return HOST_CITIES.find((h) => h.id === id) ?? HOST_CITIES[0];
+  return ALL_CITIES.find((h) => h.id === id) ?? HOST_CITIES[0];
 }
 
 export function getHistoryNoteById(id: string): HistoricalFieldNote | undefined {

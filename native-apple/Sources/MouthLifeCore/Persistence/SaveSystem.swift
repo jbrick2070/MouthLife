@@ -604,7 +604,7 @@ public final class SaveSystem {
         // Worlds migration (V1 worldProgress vs V2 worlds)
         let rawWorlds = (version == 1 ? obj["worldProgress"] : obj["worlds"]) as? [String: Any]
         if let rawWorlds {
-            for city in HostsAndHistory.hostCities {
+            for city in HostsAndHistory.allCities {
                 let wid = city.worldId
                 if let w = rawWorlds[wid] as? [String: Any] {
                     let completed = jsonTruthy(w["completed"])

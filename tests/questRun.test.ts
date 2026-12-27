@@ -319,9 +319,9 @@ describe('the Quest run and its save', () => {
     q.stage.dispose();
   });
 
-  it('A10: nextWorldId follows cityAfterWin until all 5 are done (then null -> All 5 Cities Cleared!), null on loss/Pulp Rescue, and start city picks first unfinished', () => {
+  it('A10: nextWorldId follows cityAfterWin until all 5 are done (then offers a bonus city), null on loss/Pulp Rescue, and start city picks first unfinished', () => {
     const cities: CitySummary[] = [
-      ...QUEST_CAMPAIGN_WORLD_IDS.map((id) => ({ id, label: PLAYABLE_CARTRIDGES[id].title })),
+      ...[...QUEST_CAMPAIGN_WORLD_IDS, 'world_6', 'world_8', 'world_7'].map((id) => ({ id, label: PLAYABLE_CARTRIDGES[id].title })),
       { id: 'pulp_rescue', label: PLAYABLE_CARTRIDGES.pulp_rescue.title },
     ];
 
@@ -345,7 +345,7 @@ describe('the Quest run and its save', () => {
     expect(q2.run.report?.nextWorldId).toBe('world_2');
     expect(q2.run.report?.campaignMastered).toBe(false);
 
-    // 4. Win 4 last of all (with 1, 2, 3, 5 already done) -> gives null and "All 5 Cities Cleared!", and start city wraps to world_1.
+    // 4. Win 4 last of all (with 1, 2, 3, 5 already done) -> offers Geyser Reef and "All 5 Cities Cleared!", and start city wraps to world_1.
     const q3 = quest();
     for (const id of ['world_1', 'world_2', 'world_3', 'world_5']) {
       finishClean(q3.show(id).session);
@@ -353,17 +353,30 @@ describe('the Quest run and its save', () => {
     expect(firstQuestStartCityId(q3.saves.getSave())).toBe('world_4');
     finishClean(q3.show('world_4').session);
     const lastReport = q3.run.report!;
-    expect(lastReport.nextWorldId).toBeNull();
+    expect(lastReport.nextWorldId).toBe('world_6');
     expect(lastReport.campaignMastered).toBe(true);
     expect(lastReport.justMastered).toBe(true);
-    const vm = buildVictoryViewModel(lastReport, cities[3], cities, true, true);
+    const vm = buildVictoryViewModel(lastReport, cities[3], cities, true, true, undefined, true, undefined, true);
+    expect(vm.subtitle).toBe('For the bold adventurer');
+    expect(vm.nextDestination).toBe('Geyser Reef');
+    expect(vm.buttons[0]).toMatchObject({ label: 'Keep exploring', action: { kind: 'city', cityId: 'world_6' } });
+    expect(vm.moreButtons?.map((button) => button.id)).toEqual(['finale', 'cities', 'rescue', 'view', 'home', 'back']);
     expect(vm.title).toBe('All 5 Cities Cleared!');
     expect(firstQuestStartCityId(q3.saves.getSave())).toBe('world_1');
 
-    // Replaying world_1 when all 5 are already done still gives nextWorldId = null and "All 5 Cities Cleared!".
+    // Replaying world_1 when all 5 are already done still offers Geyser Reef and "All 5 Cities Cleared!".
     finishClean(q3.show('world_1').session);
-    expect(q3.run.report?.nextWorldId).toBeNull();
+    expect(q3.run.report?.nextWorldId).toBe('world_6');
     expect(buildVictoryViewModel(q3.run.report!, cities[0], cities, true, true).title).toBe('All 5 Cities Cleared!');
+
+    // Bonus wins never award a sixth cusp. Baltimore is the last stop, even with its stable world_7 id.
+    for (const [id, nextWorldId] of [['world_6', 'world_8'], ['world_8', 'world_7'], ['world_7', null]] as const) {
+      finishClean(q3.show(id).session);
+      expect(q3.run.report).toMatchObject({ worldId: id, won: true, campaignMastered: false, justMastered: false, nextWorldId });
+      expect(q3.saves.getSave().worlds[id]?.completed).toBe(true);
+    }
+    finishClean(q3.show('world_5').session);
+    expect(q3.run.report).toMatchObject({ campaignMastered: true, justMastered: false, nextWorldId: 'world_6' });
 
     // 5. An Arcade loss and Pulp Rescue (win or loss) give nextWorldId = null.
     const q4 = quest();

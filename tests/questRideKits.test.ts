@@ -9,12 +9,14 @@ import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
 import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 import { vrTourPlaces } from '../src/quest/finale/vrTour';
+import { sceneryFor } from '../src/quest/stage/cityAssets';
 import type { PropMesh } from '../src/quest/stage/propAssets';
 
+const BONUS = ['geyser_reef', 'prism_vault', 'lantern_canals'];
 const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora', 'grand'];
 const file = (name: string) => resolve(__dirname, '../src/quest/assets/ride', name);
 const kitOf = (city: string): RideKit => {
-  const b = readFileSync(file(`${city}.mlk`));
+  const b = readFileSync(file(`${sceneryFor(city)}.mlk`));
   return { models: decodeRideKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer), picture: { width: 4, height: 4 } as unknown as ImageBitmap };
 };
 /** Nothing solid comes nearer the pilot's eye than this (metres): the cockpit's own half width and a little more. */
@@ -121,12 +123,12 @@ describe('the VR ending ride: the city it arrives at', () => {
 });
 
 describe('the VR ending ride: every city', () => {
-  it('has a kit and a layout for all five cities and the Grand Ending', () => {
+  it('has a kit and a layout for all eight cities and the Grand Ending', () => {
     expect(Object.keys(RIDE_KIT_URLS).sort()).toEqual([...CITIES].sort());
-    expect(Object.keys(RIDE_PLACES).sort()).toEqual([...CITIES].sort());
+    expect(Object.keys(RIDE_PLACES).sort()).toEqual([...CITIES, ...BONUS].sort());
   });
 
-  it.each(CITIES)('%s: the kit holds every model its layout uses, each with a lighter far copy and one picture', (city) => {
+  it.each([...CITIES, ...BONUS])('%s: the kit holds every model its layout uses, each with a lighter far copy and one picture', (city) => {
     const kit = kitOf(city);
     const allPlaces = [...RIDE_PLACES[city], ...vrTourPlaces(city)];
     for (const name of new Set(allPlaces.map((p) => p.model))) {
@@ -135,10 +137,10 @@ describe('the VR ending ride: every city', () => {
       expect(model!.near.uvs, `${name} picture places`).not.toBeNull();
       expect(model!.far.indexCount, `${name} far copy`).toBeLessThan(model!.near.indexCount);
     }
-    const head = readFileSync(file(`${city}.webp`)).subarray(0, 12).toString('latin1');
+    const head = readFileSync(file(`${sceneryFor(city)}.webp`)).subarray(0, 12).toString('latin1');
     expect(head.slice(0, 4) + head.slice(8)).toBe('RIFFWEBP');
     // docs/vr-plan.md 5.3: at most 6 MB added per city.
-    expect(statSync(file(`${city}.mlk`)).size + statSync(file(`${city}.webp`)).size).toBeLessThan(6_000_000);
+    expect(statSync(file(`${sceneryFor(city)}.mlk`)).size + statSync(file(`${sceneryFor(city)}.webp`)).size).toBeLessThan(6_000_000);
   });
 
   it('tokyo: the pagoda ends in round stacked rings up to its full height, its light copies too', () => {
@@ -237,7 +239,7 @@ describe('the VR ending ride: every city', () => {
     expect(elsewhere).toBe(0);
   });
 
-  it.each(CITIES)('%s: nothing solid comes within reach of the pilot anywhere on the route', (city) => {
+  it.each([...CITIES, ...BONUS])('%s: nothing solid comes within reach of the pilot anywhere on the route', (city) => {
     const kit = kitOf(city);
     const world = new RideWorld(city, kit);
     const inside = world as unknown as Inside;
@@ -281,7 +283,7 @@ describe('the VR ending ride: every city', () => {
   });
 
   it('steps every city from start to end without a broken number', () => {
-    for (const city of CITIES) {
+    for (const city of [...CITIES, ...BONUS]) {
       const world = new RideWorld(city, kitOf(city));
       for (let t = world.path.start; t <= RIDE_END_SEC; t += 0.5) {
         world.step(t, Math.max(0, t - world.path.start));

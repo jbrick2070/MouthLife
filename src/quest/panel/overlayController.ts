@@ -692,9 +692,9 @@ export class OverlayController {
     const summary =
       earned > 0
         ? pristine > 0
-          ? `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps (${pristine} Pristine)`
-          : `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps`
-        : 'All 5 Campaign Cities + Emergency Pulp Rescue';
+          ? `Starlight Sparkle: ${earned}/5 Cusps • ${pristine} Pristine`
+          : `Starlight Sparkle: ${earned}/5 Cusps Shining`
+        : '5 campaign cities • 3 bonus cities • Pulp Rescue';
     this.cachedCityItems = items;
     this.cachedCitiesSummary = summary;
     this.cachedCitiesCityId = city.id;

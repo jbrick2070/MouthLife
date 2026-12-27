@@ -615,6 +615,19 @@ export function cityAfterWin(
   return unfinished ?? campaignWorldIds[place + 1] ?? null;
 }
 
+// The victory screen offers a side trip once all five campaign cities are clean.
+export function reportNextCity(
+  worldId: string,
+  worlds: Readonly<Record<string, { completed?: boolean } | undefined>>,
+  campaignIds: readonly string[],
+  bonusIds: readonly string[]
+): string | null {
+  if (campaignIds.includes(worldId) && campaignIds.every((id) => worlds[id]?.completed)) {
+    return bonusIds.find((id) => !worlds[id]?.completed) ?? bonusIds[0] ?? null;
+  }
+  return cityAfterWin(worldId, worlds, bonusIds.includes(worldId) ? bonusIds : campaignIds);
+}
+
 /**
  * A campaign city's place (1-5) for the Home button's "Dive 4 of 5", taken from the world the button
  * launches; null for anything outside the campaign. Native twin: `campaignStageNumber` in HudHelpers.swift.

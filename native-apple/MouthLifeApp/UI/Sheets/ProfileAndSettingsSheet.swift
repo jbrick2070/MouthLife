@@ -582,7 +582,7 @@ public struct ProfileAndSettingsSheet: View {
 
                         if let version = Bundle.main.object(forInfoDictionaryKey: #"CFBundleShortVersionString"#) as? String,
                            let build = Bundle.main.object(forInfoDictionaryKey: #"CFBundleVersion"#) as? String {
-                            Text(verbatim: #"MouthLife \#(version) (\#(build))"#)
+                            Text(verbatim: #"MouthLife v3 Alpha · \#(version) (\#(build))"#)
                                 .font(.system(.caption, design: .rounded))
                                 .foregroundStyle(MLTheme.textSecondary)
                                 .textSelection(.enabled)

@@ -146,6 +146,13 @@ function victoryReports(): { name: string; cityId: string; report: QuestMissionR
     });
     out.push({ name: `rush ${c.id}`, cityId: c.id, report: report({ worldId: c.id, acidRush: true }) });
   });
+  for (const nextWorldId of ['world_6', 'world_8', 'world_7']) {
+    out.push({
+      name: `campaign invitation to ${nextWorldId}`,
+      cityId: 'world_5',
+      report: report({ worldId: 'world_5', nextWorldId, campaignMastered: true, justMastered: true }),
+    });
+  }
   for (const grade of GRADES) {
     out.push({ name: `grade ${grade}`, cityId: 'world_1', report: report({ grade }) });
     out.push({ name: `rush grade ${grade}`, cityId: 'world_1', report: report({ grade, acidRush: true }) });
@@ -176,9 +183,9 @@ function victoryReports(): { name: string; cityId: string; report: QuestMissionR
 /** The All-Cities card's summary line, as overlayController.ts writes it (the test below checks the wording is still there). */
 const CITIES_SUMMARY = {
   some: (earned: number, pristine: number) =>
-    `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps (${pristine} Pristine)`,
-  none: (earned: number) => `5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps`,
-  fresh: 'All 5 Campaign Cities + Emergency Pulp Rescue',
+    `Starlight Sparkle: ${earned}/5 Cusps • ${pristine} Pristine`,
+  none: (earned: number) => `Starlight Sparkle: ${earned}/5 Cusps Shining`,
+  fresh: '5 campaign cities • 3 bonus cities • Pulp Rescue',
 };
 
 const NAME_SETS = [
@@ -449,8 +456,8 @@ describe('VR cards: every drawn text in its drawn box', () => {
 
   it('writes the All-Cities summary with the wording drawn here', () => {
     const src = readFileSync(join(__dirname, '..', 'src/quest/panel/overlayController.ts'), 'utf8');
-    expect(src).toContain('`5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps (${pristine} Pristine)`');
-    expect(src).toContain('`5 Campaign Cities + Pulp Rescue  •  Starlight Sparkle: ${earned}/5 Cusps`');
+    expect(src).toContain('`Starlight Sparkle: ${earned}/5 Cusps • ${pristine} Pristine`');
+    expect(src).toContain('`Starlight Sparkle: ${earned}/5 Cusps Shining`');
     expect(src).toContain(`'${CITIES_SUMMARY.fresh}'`);
     expect(vrT(CITIES_SUMMARY.fresh)).toBe(CITIES_SUMMARY.fresh);
   });

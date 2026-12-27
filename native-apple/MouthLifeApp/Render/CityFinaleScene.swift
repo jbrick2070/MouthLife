@@ -303,7 +303,13 @@ private func tubeGeometry(_ points: [SIMD3<Double>], radius: Double) -> SCNGeome
     )
 }
 
-/// Edges used by only one triangle of a piece: its outline, which gets a side wall.
+private extension CityFinaleRequest {
+    // Cache each team's bonus emblem separately from its campaign emblem.
+    var signIndex: Int {
+        bonusHostId.flatMap { CitySkylineArt.signHostIds.firstIndex(of: $0) } ?? worldIndex
+    }
+}
+
 /// A city's emblem as evenly spaced points along its outline, scaled to fit -1...1 (for the
 /// fireworks that bloom into the emblem's shape).
 enum FinaleEmblemOutline {
@@ -1210,6 +1216,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     private let allGold: Bool
     private let atTop: Bool
     private let worldIndex: Int
+    private let hostIds: [String]
     private let arts: [CityArt?]
 
     private let skyMaterial = SCNMaterial()
@@ -1416,10 +1423,13 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         allGold = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine }
         atTop = CityFinale.climbStatus(request.finishes).left == 0
         worldIndex = max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))
-        arts = CityFinale.hostIds.map { CitySkyline.art(forHost: $0) }
+        var hosts = CityFinale.hostIds
+        if let bonus = request.bonusHostId { hosts[worldIndex] = bonus }
+        hostIds = hosts
+        arts = hosts.map { CitySkyline.art(forHost: $0) }
         // A city's own show stands its models; the grand ending's credits load theirs as they go (prepareCredits).
         modelLibrary = request.kind != .ending
-            ? CitySkylineBuilder.models(forHost: CityFinale.hostIds[max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))], tier: request.qualityTier, ending: true)
+            ? CitySkylineBuilder.models(forHost: hosts[worldIndex], tier: request.qualityTier, ending: true)
             : nil
         tour = modelLibrary.flatMap { FinaleCityModels.tourPlan(worldIndex: request.worldIndex, library: $0) }
         glowContents = glowImage()
@@ -1457,11 +1467,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             return
         }
         if reducedMotion {
-            stillParts = segments.map { StardustStillParts(segment: $0, worldIndex: worldIndex, finishes: request.finishes, tier: tier) }
+            stillParts = segments.map { StardustStillParts(segment: $0, worldIndex: worldIndex, finishes: request.finishes, tier: tier, signIndex: request.signIndex) }
             for p in stillParts { stardustRoot.addChildNode(p.root) }
             note("still pose (Reduce Motion)")
         } else {
-            let parts = segments.compactMap { StardustMetalPart(device: device, segment: $0, worldIndex: worldIndex, finishes: request.finishes, tier: tier) }
+            let parts = segments.compactMap { StardustMetalPart(device: device, segment: $0, worldIndex: worldIndex, finishes: request.finishes, tier: tier, signIndex: request.signIndex) }
             guard parts.count == segments.count else {
                 note("closed form: Metal setup failed")
                 return
@@ -1551,15 +1561,15 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let across = Finale3D.Vec3(1, 0, 0)
             let up = Finale3D.Vec3(axis.y * across.z - axis.z * across.y, axis.z * across.x - axis.x * across.z, axis.x * across.y - axis.y * across.x)
             let center = Finale3D.wormholeCenter()
-            drift = FinaleDrift(
+            drift = request.bonusHostId == nil ? FinaleDrift(
                 cityIndex: worldIndex, nextIndex: CityFinale.climbStatus(request.finishes).next,
                 tier: request.qualityTier, reducedMotion: reducedMotion,
                 mountainFoot: f(foot), mistTint: SIMD3<Float>(1.0, 0.52, 0.28),
                 ring: FinaleDrift.Ring(center: f(center), axis: f(axis), across: f(across), up: f(up),
                                        window: f(center + axis * Finale3D.wormholeWindowDistance()))
-            )
+            ) : nil
             if let drift { scene.rootNode.addChildNode(drift.root) }
-            if let art = arts[worldIndex] { _ = FinaleEmblemOutline.points(worldIndex, art: art) }
+            if let art = arts[worldIndex] { _ = FinaleEmblemOutline.points(request.signIndex, art: art) }
             let glow = glowNode(arts[worldIndex]?.emblem.first?.colorHex ?? CityFinale.Look.starlight, size: 1)
             glow.isHidden = true
             glow.renderingOrder = 6
@@ -1704,7 +1714,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var nor: [Float] = []
         var col: [Float] = []
         let depth = 0.14
-        for (k, piece) in SolidSigns.pieces(index, drawn: art.emblem).enumerated() {
+        for (k, piece) in SolidSigns.pieces(index == worldIndex ? request.signIndex : index, drawn: art.emblem).enumerated() {
             let c = FinaleLook.linear(piece.colorHex)
             let z = Float(depth / 2 + Double(k) * 0.004)
             let t = piece.triangles
@@ -1742,7 +1752,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
 
     /// The city's sign as a thick, glossy badge: each shape extruded with its own gold edge (SolidSigns).
     private func buildBadge() {
-        let shapes = SolidSigns.shapes(worldIndex)
+        let shapes = SolidSigns.shapes(request.signIndex)
         guard !shapes.isEmpty else { return }
         func material(_ hex: UInt32) -> SCNMaterial {
             let m = SCNMaterial()
@@ -1788,7 +1798,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             add([shape.outline], color: material(shape.colorHex), depth: SolidSigns.depth + Double(level) * step, z: Double(level) * step / 2, bevel: SolidSigns.bevel)
         }
         let top = SolidSigns.depth / 2 + Double(levels.max() ?? 0) * step
-        add(SolidSigns.lines(worldIndex), color: gold, depth: 0.006, z: top, bevel: 0)
+        add(SolidSigns.lines(request.signIndex), color: gold, depth: 0.006, z: top, bevel: 0)
         root.isHidden = true
         scene.rootNode.addChildNode(root)
         signBadge = root
@@ -2164,7 +2174,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let source = credits ?? modelLibrary
         var preparables: [Any] = []
         let modelPlan: SkylineModelPlan? = !models ? nil : source.flatMap { library in
-            CitySkylineModels.finalePlan(forHost: CityFinale.hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
+            CitySkylineModels.finalePlan(forHost: hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
         }
         if models && modelPlan == nil { return nil }
         let earthImage = modelPlan?.finaleEarthBox == nil ? nil : FinaleEarth.image()
@@ -2608,7 +2618,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         guard request.qualityTier != .low else { return }
         let loader = MTLCreateSystemDefaultDevice().map { MTKTextureLoader(device: $0) }
         for i in 0..<CityFinale.campaignPieces where request.kind != .city || i == worldIndex {
-            let host = CityFinale.hostIds[i]
+            let host = hostIds[i]
             guard FinaleSky.lays[host] != nil, let image = CityStageSky.picture(host: host) else { continue }
             // decoded and mipmapped here: handed the lazy picture, SceneKit did both on the render thread in the
             // first frame that showed the city
@@ -2634,7 +2644,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         if stripWritten != stripNow {
             stripWritten = stripNow
             var fx = SCNVector4(0, 0, 0, 0)
-            if let strip = skyStrips[stripNow], let lay = FinaleSky.lays[CityFinale.hostIds[stripNow]] {
+            if let strip = skyStrips[stripNow], let lay = FinaleSky.lays[hostIds[stripNow]] {
                 skyMaterial.setValue(strip, forKey: "skyStrip")
                 fx = SCNVector4(Float(lay.from), Float(lay.wide), Float(lay.repeats), 0)
             }
@@ -2685,7 +2695,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         var outA = zero
         var outB = zero
         // the hero shot's light falls under the shell where drawCity3DOverlay draws it
-        let shapes = hero != nil && arts[worldIndex].map { !FinaleEmblemOutline.points(worldIndex, art: $0).isEmpty } ?? false
+        let shapes = hero != nil && arts[worldIndex].map { !FinaleEmblemOutline.points(request.signIndex, art: $0).isEmpty } ?? false
         for (b, burst) in plan.bursts.enumerated() {
             let age = showT - burst.t - delay
             if age < 0 || age > 0.72 { continue }
@@ -3565,7 +3575,7 @@ extension FinalePainter {
         let thick = FinaleFraming.heroSky(FinaleFraming.HeroSky.spark, tall)
         let delay = CityFinale.burstDelay(plan.show)
         // every third shell blooms into the city's emblem, in its colour
-        let outline = FinaleEmblemOutline.points(request.worldIndex, art: city.art)
+        let outline = FinaleEmblemOutline.points(request.signIndex, art: city.art)
         let emblemColor = finaleRGB(city.art.emblem.first?.colorHex ?? CityFinale.Look.starlight)
         if showT >= 0 {
             for (b, burst) in plan.bursts.enumerated() {
@@ -4105,8 +4115,8 @@ final class StardustMetalPart {
     /// Shows its motes this frame (the kill switch counts only those frames).
     private(set) var visible = false
 
-    init?(device: MTLDevice, segment: StardustSim.Segment, worldIndex: Int, finishes: [MolarFinish], tier: StardustSim.Tier) {
-        let L = StardustSim.layout(segment, worldIndex: worldIndex, finishes: finishes, tier: tier)
+    init?(device: MTLDevice, segment: StardustSim.Segment, worldIndex: Int, finishes: [MolarFinish], tier: StardustSim.Tier, signIndex: Int) {
+        let L = StardustSim.layout(segment, worldIndex: worldIndex, finishes: finishes, tier: tier, signIndex: signIndex)
         guard L.count > 0, let pipelines = StardustPipelines.shared(device) else { return nil }
         self.device = device
         self.layout = L
@@ -4260,12 +4270,12 @@ final class StardustStillParts {
     private var rest: [(emitter: Int, node: SCNNode, morpher: SCNMorpher, shaped: Bool)] = []
     private var shapes: [(node: SCNNode, morpher: SCNMorpher)] = []
 
-    init(segment: StardustSim.Segment, worldIndex: Int, finishes: [MolarFinish], tier: StardustSim.Tier) {
+    init(segment: StardustSim.Segment, worldIndex: Int, finishes: [MolarFinish], tier: StardustSim.Tier, signIndex: Int) {
         typealias S = StardustSim
         self.segment = segment
         self.worldIndex = worldIndex
         self.finishes = finishes
-        let L = S.layout(segment, worldIndex: worldIndex, finishes: finishes, tier: tier)
+        let L = S.layout(segment, worldIndex: worldIndex, finishes: finishes, tier: tier, signIndex: signIndex)
         layout = L
         let still = S.initial(L, 0)
         let twinkle = CityFinale.Stardust.twinkleRate * CityFinale.Stardust.stillTime

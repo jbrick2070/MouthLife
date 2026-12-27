@@ -250,8 +250,8 @@ describe('cab sky objects (cabSky.ts)', () => {
     expect(sky.art.material.uniforms.uTwinkle.value).toBe(0);
   });
 
-  it('G3: gives each of the 5 host cities its own time of day, zenith lightness < 0.1, mid hue 182..202', () => {
-    expect(Object.keys(CITY_SKY_TIME).sort()).toEqual(['accra', 'new_orleans', 'orbit_aurora', 'tokyo', 'toronto']);
+  it('G3: gives each of the 8 host cities its own time of day, zenith lightness < 0.1, mid hue 182..202', () => {
+    expect(Object.keys(CITY_SKY_TIME).sort()).toEqual(['accra', 'geyser_reef', 'lantern_canals', 'new_orleans', 'orbit_aurora', 'prism_vault', 'tokyo', 'toronto']);
     expect(skyTimeFor(undefined)).toBeUndefined();
     for (const c of CITIES) {
       const t = skyTimeFor(c.hostId);

@@ -87,7 +87,7 @@ import {
   type MolarFinish,
 } from '../config/cityFinale';
 import { tourNotes } from '../config/finaleTour';
-import { HOST_CITIES } from '../config/hostsAndHistory';
+import { ALL_CITIES } from '../config/hostsAndHistory';
 import { getCartridgeById } from '../worlds/worldRegistry';
 import type { GamepadSnapshot } from '../engine/GamepadInput';
 import type { OverlayView, QualityTier } from '../engine/types';
@@ -122,6 +122,8 @@ export interface CityFinaleOptions {
   kind: 'city' | 'ending' | 'city+ending';
   /** Campaign index (0..4) of the city just cleaned; ignored for 'ending'. */
   worldIndex: number;
+  /** Standalone victory using the crew’s camera slot, with its own art and badge. */
+  bonusWorldId?: string;
   /** Each campaign piece's finish once this clear is counted. */
   finishes: readonly MolarFinish[];
   reducedMotion: boolean;
@@ -244,7 +246,7 @@ function cityInfo(worldId: string): CityInfo | null {
   if (cached) return cached;
   const cart = getCartridgeById(worldId);
   const art = cityArtForHost(cart.hostId);
-  const host = HOST_CITIES.find((h) => h.worldId === worldId);
+  const host = ALL_CITIES.find((h) => h.worldId === worldId);
   if (!art || !art.finale || !host) return null;
   const info: CityInfo = {
     worldId,
@@ -618,6 +620,7 @@ export class CityFinaleOverlay implements OverlayView {
 
   constructor(private readonly opts: CityFinaleOptions) {
     this.cities = FINALE_WORLD_IDS.map((id) => cityInfo(id));
+    if (opts.bonusWorldId && opts.kind === 'city') this.cities[opts.worldIndex] = cityInfo(opts.bonusWorldId);
     const hasCity = opts.kind !== 'ending';
     this.city = hasCity ? this.cities[Math.max(0, Math.min(CAMPAIGN_PIECES - 1, opts.worldIndex))] : null;
     this.cityLength = this.city ? FINALE_TIMES.end : 0;
@@ -676,7 +679,7 @@ export class CityFinaleOverlay implements OverlayView {
       <canvas class="finale-canvas finale-canvas2d" aria-hidden="true"></canvas>
       <div class="finale-text finale-top">
         <div class="finale-line finale-city" data-text="city">${city ? escapeHtml(city.cityName) : ''}</div>
-        <div class="finale-line finale-sub" data-text="molar">Starlight Sparkle: ${pieces} of 5</div>
+        <div class="finale-line finale-sub" data-text="molar">${this.opts.bonusWorldId ? 'For the bold adventurer' : `Starlight Sparkle: ${pieces} of 5`}</div>
         <div class="finale-line finale-badge finale-badge-${finish}" data-text="badge">${FINISH_LABEL[finish]}</div>
         <div class="finale-line finale-ending-title" data-text="endingTitle">Starlight Sparkle</div>
       </div>
@@ -736,7 +739,7 @@ export class CityFinaleOverlay implements OverlayView {
         const parts: StardustSegment[] = this.opts.kind === 'city' ? ['city'] : this.opts.kind === 'ending' ? ['ending'] : ['city', 'ending'];
         const stage = new FinaleStage3D(
           this.canvas3d,
-          this.cities.map((c) => (c ? { art: c.art, plan: c.plan } : null)),
+          this.cities.map((c) => (c ? { art: c.art, plan: c.plan, hostId: getCartridgeById(c.worldId).hostId } : null)),
           Math.max(0, Math.min(CAMPAIGN_PIECES - 1, this.opts.worldIndex)),
           this.opts.finishes,
           this.opts.reducedMotion,

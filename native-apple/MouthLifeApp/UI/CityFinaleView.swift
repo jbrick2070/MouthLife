@@ -14,6 +14,7 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     public let kind: Kind
     /// Campaign index (0...4) of the city just cleaned; ignored for `.ending`.
     public let worldIndex: Int
+    public let bonusHostId: String?
     /// Each campaign piece's finish once this clear is counted.
     public let finishes: [MolarFinish]
     public let reducedMotion: Bool
@@ -21,9 +22,10 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     /// stand the 3D models in the city's ending where it has them (docs/apple-models-plan.md, S4).
     public let qualityTier: QualityTier
 
-    public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool, qualityTier: QualityTier = .ultra) {
+    public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool, qualityTier: QualityTier = .ultra, bonusHostId: String? = nil) {
         self.kind = kind
         self.worldIndex = worldIndex
+        self.bonusHostId = bonusHostId
         self.finishes = finishes
         self.reducedMotion = reducedMotion
         self.qualityTier = qualityTier
@@ -81,7 +83,7 @@ func finaleColor(_ c: SIMD3<Double>, level: Double = 1, flash: Double = 0, alpha
 
 @MainActor
 enum FinaleModels {
-    private static var cache: [Int: FinaleCityModel] = [:]
+    private static var cache: [String: FinaleCityModel] = [:]
     private static var moteCache: [Int: [CityFinale.StardustMote]] = [:]
 
     /// A swarm kind's motes for the flat drawing, built once.
@@ -93,12 +95,13 @@ enum FinaleModels {
         return built
     }
 
-    static func city(_ index: Int) -> FinaleCityModel? {
-        if let hit = cache[index] { return hit }
-        guard index >= 0, index < CityFinale.hostIds.count,
-              let art = CitySkyline.art(forHost: CityFinale.hostIds[index]),
+    static func city(_ index: Int, bonusHostId: String? = nil) -> FinaleCityModel? {
+        guard CityFinale.hostIds.indices.contains(index) else { return nil }
+        let hostId = bonusHostId ?? CityFinale.hostIds[index]
+        if let hit = cache[hostId] { return hit }
+        guard let art = CitySkyline.art(forHost: hostId),
               let plan = art.finale,
-              let host = HostsAndHistory.host(forWorldId: CityFinale.worldIds[index])
+              let host = HostsAndHistory.host(byId: hostId)
         else { return nil }
         var name = host.city
         if let paren = name.range(of: " (") { name = String(name[..<paren.lowerBound]) }
@@ -115,7 +118,7 @@ enum FinaleModels {
             accent: finaleRGB(host.hostAccentHex),
             people: host.hostName.contains("&") ? 2 : 1
         )
-        cache[index] = model
+        cache[hostId] = model
         return model
     }
 
@@ -181,6 +184,7 @@ final class FinaleClock {
     let cityLength: Double
     let total: Double
     let worldIndex: Int
+    let bonusHostId: String?
     private let reducedMotion: Bool
     /// Whose song is playing: the city's campaign index, -1 for the ending, nil for none.
     private var trackPart: Int?
@@ -194,16 +198,17 @@ final class FinaleClock {
         let hasCity = request.kind != .ending
         let hasEnding = request.kind != .city
         worldIndex = request.worldIndex
+        bonusHostId = request.bonusHostId
         reducedMotion = request.reducedMotion
         cityLength = hasCity ? CityFinale.end : 0
         total = cityLength + (hasEnding ? CityFinale.Ending.end : 0)
         show = FinaleShowTime(cityLength: cityLength, total: total)
         // With a recorded song for a part, only the score's sound effects play over it (and, in the
         // ending, the lullaby that starts where the song ends).
-        let cityHasTrack = hasCity && NativeSoundEngine.shared.hasFinaleTrack(request.worldIndex)
+        let cityHasTrack = hasCity && bonusHostId == nil && NativeSoundEngine.shared.hasFinaleTrack(request.worldIndex)
         let endingHasTrack = hasEnding && NativeSoundEngine.shared.hasFinaleTrack(-1)
         var all: [FinaleNote] = []
-        if hasCity, let city = FinaleModels.city(request.worldIndex) {
+        if hasCity, let city = FinaleModels.city(request.worldIndex, bonusHostId: request.bonusHostId) {
             all += CityFinale.notes(city.plan, finishes: request.finishes, slotIndex: request.worldIndex, reducedMotion: request.reducedMotion)
                 .filter { !cityHasTrack || CityFinale.effectVoices.contains($0.voice) }
         }
@@ -223,7 +228,7 @@ final class FinaleClock {
 
     /// The stage is built: the show begins with its opening flight, `lead` seconds before time 0, which has notes of its own.
     func setLead(_ lead: Double) {
-        guard !show.started, lead > 0, show.lead == 0, let city = FinaleModels.city(worldIndex) else { return }
+        guard !show.started, lead > 0, show.lead == 0, let city = FinaleModels.city(worldIndex, bonusHostId: bonusHostId) else { return }
         show.lead = lead
         notes = FinaleTour.notes(tonic: city.plan.tonic, lead: lead, reducedMotion: reducedMotion) + notes
         sceneClock.wait(at: -lead)
@@ -300,7 +305,7 @@ final class FinaleClock {
     /// Starts a part's song. A song that could not start yet (muted, or the sound still interrupted
     /// after a call) is tried again from `advance` a second later, so a show never carries on silent.
     private func startTrack(_ part: Int, offset: Double, at t: Double) {
-        guard trackPart != part else { return }
+        guard bonusHostId == nil, trackPart != part else { return }
         lastTrackTryT = t
         if NativeSoundEngine.shared.playFinaleTrack(part, offset: offset) { trackPart = part }
     }
@@ -548,7 +553,7 @@ public struct CityFinaleView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didDeminiaturizeNotification)) { _ in macAwayChanged() }
         #endif
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "Starlight Sparkle" : (FinaleModels.city(request.worldIndex)?.cityName ?? ""))))
+        .accessibilityLabel(Text(L10n.t(request.kind == .ending ? "Starlight Sparkle" : (FinaleModels.city(request.worldIndex, bonusHostId: request.bonusHostId)?.cityName ?? ""))))
     }
 
     #if os(macOS)
@@ -641,7 +646,7 @@ public struct CityFinaleView: View {
         let finish = request.worldIndex < request.finishes.count ? request.finishes[request.worldIndex] : .clean
         let pieces = request.finishes.filter { $0 != .empty }.count
         let allGold = painter.allGold
-        let city = FinaleModels.city(request.worldIndex)
+        let city = FinaleModels.city(request.worldIndex, bonusHostId: request.bonusHostId)
 
         let skipShown = t >= clock.skipAfter(at: t)
         let lineWidth = max(0, size.width - 32)
@@ -660,7 +665,7 @@ public struct CityFinaleView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 16)
                         .opacity(fade(true, from: CityFinale.cityText.from, to: CityFinale.cityText.to, t: t))
-                    Text(L10n.t("Starlight Sparkle: \(pieces) of 5"))
+                    Text(request.bonusHostId == nil ? L10n.t("Starlight Sparkle: \(pieces) of 5") : L10n.t("For the bold adventurer"))
                         .font(.system(size: 17, weight: .bold, design: .rounded))
                         .foregroundStyle(finaleHex(CityFinale.Look.caption))
                         .lineLimit(2)
@@ -845,7 +850,7 @@ struct FinalePainter {
     var h: Double { Double(size.height) }
     var unit: Double { min(w, h) / 2 }
     var rm: Bool { request.reducedMotion }
-    var city: FinaleCityModel? { request.kind == .ending ? nil : FinaleModels.city(request.worldIndex) }
+    var city: FinaleCityModel? { request.kind == .ending ? nil : FinaleModels.city(request.worldIndex, bonusHostId: request.bonusHostId) }
     /// Gold in every city: every piece Pristine (the surprise, and the Pristine body).
     var allGold: Bool { request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine } }
     /// Every city is clean once this one is: the probe climbs to the top.
@@ -1225,7 +1230,7 @@ struct FinalePainter {
                     style: StrokeStyle(lineWidth: max(1, r * 0.07), dash: [max(2, r * 0.18), max(2, r * 0.14)])
                 )
             } else {
-                paintPiece(&ctx, FinaleModels.city(i), finish: f, x: x, y: y, radius: r, alpha: alpha, shine: i == shineIndex ? shine : 0)
+                paintPiece(&ctx, FinaleModels.city(i, bonusHostId: i == request.worldIndex ? request.bonusHostId : nil), finish: f, x: x, y: y, radius: r, alpha: alpha, shine: i == shineIndex ? shine : 0)
                 // its school of stardust, puffing out as the piece seats
                 typealias E = CityFinale.Ending
                 let seat: Double? = endingSeats ? E.firstPiece + Double(i) * E.pieceGap + E.pieceFlight : (request.kind != .ending && i == request.worldIndex ? CityFinale.slot : nil)
@@ -1438,7 +1443,7 @@ struct FinalePainter {
                 } else {
                     pop = 1
                 }
-                paintPiece(&ctx, FinaleModels.city(i), finish: finish(i) == .empty ? .clean : finish(i), x: cx, y: cy, radius: coinR * pop, alpha: m.alpha)
+                paintPiece(&ctx, FinaleModels.city(i, bonusHostId: i == request.worldIndex ? request.bonusHostId : nil), finish: finish(i) == .empty ? .clean : finish(i), x: cx, y: cy, radius: coinR * pop, alpha: m.alpha)
             } else {
                 c.stroke(
                     Path(ellipseIn: CGRect(x: cx - coinR * 0.9, y: cy - coinR * 0.9, width: coinR * 1.8, height: coinR * 1.8)),
@@ -1710,7 +1715,7 @@ struct FinalePainter {
             if p.arrived || p.alpha <= 0 { continue }
             let r = CityFinale.Molar.cuspRadius * place.scale * p.scale * unit
             paintFinishGlow(&ctx, finish: finish(i), x: sx(p.x), y: sy(p.y), radius: r * 2.4, alpha: p.alpha)
-            paintPiece(&ctx, FinaleModels.city(i), finish: finish(i), x: sx(p.x), y: sy(p.y), radius: r, spin: p.spin, alpha: p.alpha)
+            paintPiece(&ctx, FinaleModels.city(i, bonusHostId: i == request.worldIndex ? request.bonusHostId : nil), finish: finish(i), x: sx(p.x), y: sy(p.y), radius: r, spin: p.spin, alpha: p.alpha)
         }
 
         if t >= E.finaleStart {
@@ -1726,7 +1731,7 @@ struct FinalePainter {
             }
             for i in 0..<CityFinale.campaignPieces {
                 let o = CityFinale.endingEmblemOrbit(i, t: t, reducedMotion: rm)
-                guard let c = FinaleModels.city(i), o.alpha > 0 else { continue }
+                guard let c = FinaleModels.city(i, bonusHostId: i == request.worldIndex ? request.bonusHostId : nil), o.alpha > 0 else { continue }
                 paintGlow(&ctx, x: sx(o.x), y: sy(o.y), radius: 0.2 * unit, color: finaleHex(CityFinale.Look.starlight, 0.45), alpha: o.alpha)
                 paintEmblem(&ctx, c, x: sx(o.x), y: sy(o.y), radius: 0.11 * unit, alpha: o.alpha)
             }

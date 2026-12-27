@@ -1,3 +1,5 @@
+import { BONUS_CITIES, getHistoryNoteById } from './hostsAndHistory';
+
 /**
  * Clinical Dental Anatomy & Tooth Numbering Reference Engine.
  *
@@ -438,6 +440,14 @@ export const WORLD_DENTAL_LESSONS: Record<string, WorldDentalLesson> = {
       'Hard outer enamel has no nerves. The dentin under it has tiny tubes that lead to the living pulp. A gentle dental liner calms the pulp and helps it heal.',
   },
 };
+
+// The discovery stays on the report when the field note is already unlocked.
+for (const city of BONUS_CITIES) {
+  const note = getHistoryNoteById(city.historyNoteId)!;
+  WORLD_DENTAL_LESSONS[city.worldId] = {
+    id: city.worldId, focusTeethBadge: note.locationLabel, headline: note.title, lesson: note.summary,
+  };
+}
 
 export function getWorldDentalLesson(
   worldId: string,

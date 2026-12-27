@@ -9,6 +9,9 @@ import * as THREE from 'three';
 import { skylineLightLevel, skylinePoint, SKYLINE_ART_WIDTH } from '../../../config/citySkylineGeometry';
 import type { WorldCartridge } from '../../types';
 import type { SkylineProgressSource } from '../CitySkylineBackdrop';
+import geyserReefUrl from '../../../assets/models/sky/geyser_reef.webp?url&no-inline';
+import lanternCanalsUrl from '../../../assets/models/sky/lantern_canals.webp?url&no-inline';
+import prismVaultUrl from '../../../assets/models/sky/prism_vault.webp?url&no-inline';
 import accraUrl from '../../../assets/models/sky/accra.webp?url&no-inline';
 import newOrleansUrl from '../../../assets/models/sky/new_orleans.webp?url&no-inline';
 import auroraUrl from '../../../assets/models/sky/orbit_aurora.webp?url&no-inline';
@@ -23,6 +26,9 @@ const STRIPS: Readonly<Record<string, string>> = {
   tokyo: tokyoUrl,
   accra: accraUrl,
   orbit_aurora: auroraUrl,
+  geyser_reef: geyserReefUrl,
+  lantern_canals: lanternCanalsUrl,
+  prism_vault: prismVaultUrl,
 };
 
 /**
@@ -30,6 +36,8 @@ const STRIPS: Readonly<Record<string, string>> = {
  * strip has its own, and the flat ones would lie on top of its clouds.
  */
 export const DRAWN_UNDER_SKY: Readonly<Record<string, readonly SkylineDrawingBox[]>> = {
+  geyser_reef: [[17, 2.9, 20.8, 6.6]],
+  lantern_canals: [[39.1, 4.4, 42.1, 7.3]],
   toronto: [[48.5, 0.15, 57.5, 4.7], [45.4, 0, 70, 0.56]],
   new_orleans: [[17, 4.4, 20, 6.8], [48.7, 0, 70, 0.55]],
   tokyo: [[11.6, 5.2, 13.4, 7]],

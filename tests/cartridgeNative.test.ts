@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CARTRIDGE_SWIFT_PATH, NATIVE_CAMPAIGN_WORLD_IDS, num, renderCartridgeSwift, renderStageSwift } from '../scripts/cartridge-native';
+import { CARTRIDGE_SWIFT_PATH, NATIVE_BONUS_WORLD_IDS, NATIVE_CAMPAIGN_WORLD_IDS, num, renderCartridgeSwift, renderStageSwift } from '../scripts/cartridge-native';
 import { TOOTH_SEAM_GUM_REACH, TOOTH_SEAM_MAX_WALL_WIDTH, computeToothSeamsX } from '../src/engine/render/toothSeams';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { plaqueCityCartridge } from '../src/worlds/plaqueCityCartridge';
 import { pulpRescueCartridge } from '../src/worlds/pulpRescueCartridge';
-import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
+import { BONUS_WORLD_IDS, PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 describe('one source for the stages', () => {
   it('the native app carries the same stages (run npx vite-node scripts/cartridge-native.ts --write after changes)', () => {
@@ -31,6 +31,13 @@ describe('one source for the stages', () => {
     const main = readFileSync('src/main.ts', 'utf8');
     const ids = /export const CAMPAIGN_WORLD_IDS = \[([^\]]+)\]/.exec(main)?.[1].match(/world_\d/g);
     expect(NATIVE_CAMPAIGN_WORLD_IDS).toEqual(ids);
+  });
+
+  it('adds the three bonus stages without extending the five-city campaign', () => {
+    expect(NATIVE_CAMPAIGN_WORLD_IDS).toEqual(['world_1', 'world_2', 'world_3', 'world_4', 'world_5']);
+    expect(NATIVE_BONUS_WORLD_IDS).toEqual(['world_6', 'world_8', 'world_7']);
+    expect(NATIVE_BONUS_WORLD_IDS).toEqual(BONUS_WORLD_IDS);
+    expect(Object.keys(PLAYABLE_CARTRIDGES)).toEqual([...NATIVE_CAMPAIGN_WORLD_IDS, 'pulp_rescue', ...BONUS_WORLD_IDS]);
   });
 
   it('refuses to drop a field it does not know, at any depth', () => {
@@ -71,6 +78,9 @@ describe('tooth seams', () => {
     expect(seams('world_3')).toEqual([20, 44]);
     expect(seams('world_4')).toEqual([24, 42]);
     expect(seams('world_5')).toEqual([19, 45]);
+    expect(seams('world_6')).toEqual([21.3, 42.7]);
+    expect(seams('world_7')).toEqual([17.5, 46.5]);
+    expect(seams('world_8')).toEqual([19, 45]);
     expect(computeToothSeamsX(pulpRescueCartridge)).toEqual([]);
   });
 

@@ -1,4 +1,4 @@
-// Pure tests for Quest VR wall-aware CityWayfinder across all 5 campaign cities + Pulp Rescue.
+// Pure tests for Quest VR wall-aware CityWayfinder across all 8 cities + Pulp Rescue.
 
 import { describe, expect, it } from 'vitest';
 import { PROBE_RADIUS } from '../src/config/gameConfig';
@@ -10,7 +10,7 @@ import {
   segmentClearOfWalls,
 } from '../src/quest/nav/wayfinding';
 
-describe('CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and hysteresis across all 6 worlds', () => {
+describe('CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and hysteresis across all 9 worlds', () => {
   it('detects exact walking areas, crossing gates, enclosed cores, and skips walkable-around stubs in every city', () => {
     const expected: Record<string, { regions: number; gateAlleys: number; cores: number }> = {
       world_1: { regions: 2, gateAlleys: 2, cores: 0 }, // skips molar crevice stub
@@ -18,6 +18,9 @@ describe('CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and 
       world_3: { regions: 2, gateAlleys: 3, cores: 0 }, // 3 N-S gaps across E-W wall
       world_4: { regions: 3, gateAlleys: 3, cores: 0 }, // shore gaps 1 & 2 + north jetty
       world_5: { regions: 2, gateAlleys: 2, cores: 1 }, // outer ring + enclosed central core
+      world_6: { regions: 3, gateAlleys: 4, cores: 0 }, // high and low bypass in both reef walls
+      world_8: { regions: 4, gateAlleys: 3, cores: 0 }, // one zip to the next vault chamber
+      world_7: { regions: 4, gateAlleys: 4, cores: 0 }, // two locks connecting the terraces
       pulp_rescue: { regions: 1, gateAlleys: 0, cores: 0 }, // open crown with stub
     };
 

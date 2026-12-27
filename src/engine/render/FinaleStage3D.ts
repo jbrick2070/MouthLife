@@ -119,6 +119,7 @@ import {
   type CityFinalePlan,
   type SkylinePiece,
 } from '../../config/citySkylineGeometry';
+import { SKYLINE_HOST_IDS } from '../../config/citySkylines';
 import { GlowPass } from './GlowPass';
 import { finaleRangeCorners } from './models/finaleRange';
 import { finaleBalloonGeometry } from './models/finaleBalloon';
@@ -151,6 +152,7 @@ import {
 import { buildHydraHullGeometry, buildSonicRingGeometry } from './EntityBatchRenderer';
 
 export interface FinaleCity3D {
+  hostId?: string;
   art: CityArt;
   plan: CityFinalePlan;
 }
@@ -1626,6 +1628,8 @@ export class FinaleStage3D {
   private readonly balloons: THREE.Mesh[] = [];
   private readonly meteorLines: THREE.LineSegments;
   private readonly meteorPos = new Float32Array(12 * 6);
+  /** Bonus shows share a camera slot with a campaign crew, while keeping their own art. */
+  private readonly signIndex: number;
   private readonly emblemGeos = new Map<number, THREE.BufferGeometry>();
   /** The same signs with groove-coloured sides, as stamped on the pieces. */
   private readonly coinEmblemGeos = new Map<number, THREE.BufferGeometry>();
@@ -1731,6 +1735,8 @@ export class FinaleStage3D {
     stardust: FinaleStardustOptions = { tier: null, parts: [] },
     look: FinaleLookOptions = {}
   ) {
+    const sign = SKYLINE_HOST_IDS.indexOf(cities[worldIndex]?.hostId ?? '');
+    this.signIndex = sign < 0 ? worldIndex : sign;
     this.quality = look.quality ?? 'ultra';
     try {
       // the game's quality tier: no multisampling on Low (agy review OPT-08)
@@ -2069,7 +2075,7 @@ export class FinaleStage3D {
         for (const part of stardust.parts) {
           this.stardustCompiling = true;
           try {
-            const gpu = new FinaleStardustGpu(r, part, worldIndex, finishes, reducedMotion, stardust.tier, probe.type, pointScale, this.camera);
+            const gpu = new FinaleStardustGpu(r, part, worldIndex, finishes, reducedMotion, stardust.tier, probe.type, pointScale, this.camera, this.signIndex);
             if (gpu.ok && !this.stardustShaderFailed) this.gpuParts.push(gpu);
             else {
               gpu.dispose();
@@ -2122,7 +2128,7 @@ export class FinaleStage3D {
     // each city's sign as it is stamped into its piece (the ledges' faint coins below need them now)
     cities.forEach((city, i) => {
       if (!city) return;
-      const stamped = emblemGeometry(solidSign(i, city.art.emblem), 0.14, PRIZE_LOOK.groove);
+      const stamped = emblemGeometry(solidSign(i === worldIndex ? this.signIndex : i, city.art.emblem), 0.14, PRIZE_LOOK.groove);
       this.track(stamped);
       this.coinEmblemGeos.set(i, stamped);
     });
@@ -2308,7 +2314,7 @@ export class FinaleStage3D {
     this.track(orbitMat);
     cities.forEach((city, i) => {
       if (!city) return;
-      const geo = emblemGeometry(solidSign(i, city.art.emblem), 0.14);
+      const geo = emblemGeometry(solidSign(i === worldIndex ? this.signIndex : i, city.art.emblem), 0.14);
       this.track(geo);
       this.emblemGeos.set(i, geo);
       const orbit = new THREE.Mesh(geo, orbitMat);
@@ -2318,7 +2324,7 @@ export class FinaleStage3D {
     });
     // this city's own large sign (under Reduce Motion it fades by opacity), the light behind it in its
     // colour, and its outline for the shells that bloom into it
-    const emblem = solidSign(worldIndex, cities[worldIndex]?.art.emblem ?? []);
+    const emblem = solidSign(this.signIndex, cities[worldIndex]?.art.emblem ?? []);
     const signColor = cities[worldIndex]?.art.emblem[0]?.color ?? PRIZE_LOOK.starlight;
     this.outline = emblemOutline(emblem);
     this.emblemColor.setHex(signColor);
@@ -2331,7 +2337,7 @@ export class FinaleStage3D {
     this.track(signMat);
     let badge = this.emblemGeos.get(worldIndex);
     if (badge && this.quality !== 'low') {
-      badge = signBadge(emblemGeometry(emblem, SIGN_BADGE.depth, SIGN_BADGE.side), emblem, signLines(worldIndex));
+      badge = signBadge(emblemGeometry(emblem, SIGN_BADGE.depth, SIGN_BADGE.side), emblem, signLines(this.signIndex));
       this.track(badge);
     }
     this.sign = new THREE.Mesh(badge, signMat);
@@ -2346,7 +2352,7 @@ export class FinaleStage3D {
     // built now too (the ending shows all five), and the materials swapped in later are compiled
     // on a hidden stand-in, so nothing is built or compiled mid-show (agy review BUG-19).
     if (this.renderer) {
-      if (this.quality !== 'low' && stardust.parts.includes('city')) {
+      if (this.quality !== 'low' && this.signIndex === worldIndex && stardust.parts.includes('city')) {
         this.modelSource = finaleModelSource(worldIndex, this.quality, undefined, finaleEarthNow);
         this.drift = new FinaleDrift({
           tier: this.quality,
@@ -2357,7 +2363,7 @@ export class FinaleStage3D {
         this.scene.add(this.drift.root);
       }
       this.standModels();
-      this.uploadSky(worldIndex);
+      if (this.signIndex === worldIndex) this.uploadSky(worldIndex);
       if (look.withEnding) for (let i = 0; i < this.cities.length; i++) this.relief(i);
       else if (!this.standing) this.relief(worldIndex);
       // The stand-ins use the molar's and the ledges' own shapes: three.js picks a shader variant
@@ -2551,7 +2557,8 @@ export class FinaleStage3D {
     const sun = index >= 0 ? this.sunNow : null;
     if (sun) u.uSun.value.set((sun.x - 32) / 74, (sun.radius / 74) * 1.4, 1, 0);
     else u.uSun.value.z = 0;
-    const strip = painted && index >= 0 && this.quality !== 'low' ? skyStripNow(index) : null;
+    const ownSky = index !== this.worldIndex || index === this.signIndex;
+    const strip = painted && ownSky && index >= 0 && this.quality !== 'low' ? skyStripNow(index) : null;
     const lay = FINALE_SKIES[FINALE_HOST_IDS[index] ?? ''];
     u.uStrip.value = strip;
     if (strip && lay) u.uStripFx.value.set(lay.from, lay.wide, lay.repeats, 0);

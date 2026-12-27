@@ -88,7 +88,7 @@ final class StardustSimTests: XCTestCase {
     }
 
     func testTheShapeTableIsTheWebs() {
-        XCTAssertEqual(StardustShapes.table.count, 7)
+        XCTAssertEqual(StardustShapes.table.count, 10)
         for shape in StardustShapes.table { XCTAssertEqual(shape.count, StardustShapes.points * 3) }
         // the web's shapeTableChecksum, step for step
         var h: UInt32 = 2_166_136_261
@@ -100,7 +100,20 @@ final class StardustSimTests: XCTestCase {
             }
         }
         XCTAssertEqual(h, StardustShapes.checksum)
-        XCTAssertEqual(StardustShapes.checksum, 2_549_578_006)
+        XCTAssertEqual(StardustShapes.checksum, 2_410_165_311)
+    }
+
+    func testBonusSignsShareOnlyTheLedge() throws {
+        for world in WorldRegistry.bonusWorlds {
+            let slot = try XCTUnwrap(CitySkylineArt.finaleSlot(forHost: world.hostId))
+            let sign = try XCTUnwrap(CitySkylineArt.signHostIds.firstIndex(of: world.hostId))
+            let campaign = S.layout(.city, worldIndex: slot, finishes: Self.all, tier: .low)
+            let bonus = S.layout(.city, worldIndex: slot, finishes: Self.all, tier: .low, signIndex: sign)
+            XCTAssertEqual(bonus.shapes.0, sign)
+            XCTAssertEqual(bonus.shapes.1, sign)
+            XCTAssertEqual(bonus.join, campaign.join)
+            XCTAssertNotEqual(bonus.shapeColor0, campaign.shapeColor0)
+        }
     }
 
     func testEveryForceAndFrameMatchesTheWeb() {

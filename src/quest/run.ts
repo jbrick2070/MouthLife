@@ -13,8 +13,9 @@
 // the score screen (`switchMode('REPORT')`; Q2 shows the goal line's own "all sealed" line), and
 // everything tied to Sync Codes, the watch or real brushing (none of it runs on the headset).
 
+import { BONUS_WORLD_IDS } from '../worlds/worldRegistry';
 import { getUpgradeById } from '../config/upgrades';
-import { cityAfterWin } from '../ui/hudHelpers';
+import { reportNextCity } from '../ui/hudHelpers';
 import { molarFinishForGrade, type MolarFinish } from '../config/cityFinale';
 import { withSaveWrite } from '../engine/persistence/saveWrite';
 import type { EventBus, Unsubscribe } from '../engine/EventBus';
@@ -24,6 +25,9 @@ import type { AppEventMap, MouthLifeSaveV2, WorldCartridge } from '../engine/typ
 
 /** The five campaign cities in order (src/main.ts CAMPAIGN_WORLD_IDS; tests/questRun.test.ts checks they match). */
 export const QUEST_CAMPAIGN_WORLD_IDS: readonly string[] = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+
+/** Flight indices include the bonus destinations. The five campaign indices alone own cusps. */
+export const QUEST_FLIGHT_WORLD_IDS: readonly string[] = [...QUEST_CAMPAIGN_WORLD_IDS, ...BONUS_WORLD_IDS];
 
 /** First unfinished campaign city in the Quest save, or the first campaign city when all five are finished. */
 export function firstQuestStartCityId(save: MouthLifeSaveV2): string {
@@ -91,13 +95,10 @@ export function recordQuestMission(
   const { unlockedHistoryNoteId, bonusRescueIons } = applied;
   const after = saves.getSave();
   const cleared = QUEST_CAMPAIGN_WORLD_IDS.filter((id) => after.worlds[id]?.completed).length;
-  const allCampaignDone = cleared >= QUEST_CAMPAIGN_WORLD_IDS.length;
-  const nextWorldId =
-    mode === 'ARCADE' && won
-      ? allCampaignDone
-        ? null
-        : cityAfterWin(worldId, after.worlds, QUEST_CAMPAIGN_WORLD_IDS)
-      : null;
+  const allCampaignDone = QUEST_CAMPAIGN_WORLD_IDS.includes(worldId) && cleared >= QUEST_CAMPAIGN_WORLD_IDS.length;
+  const nextWorldId = mode === 'ARCADE' && won
+    ? reportNextCity(worldId, after.worlds, QUEST_CAMPAIGN_WORLD_IDS, BONUS_WORLD_IDS)
+    : null;
   return {
     ...done,
     unlockedHistoryNoteId,
@@ -108,8 +109,8 @@ export function recordQuestMission(
     justMastered:
       mode === 'ARCADE' &&
       won &&
-      clearedBefore < QUEST_CAMPAIGN_WORLD_IDS.length &&
-      cleared >= QUEST_CAMPAIGN_WORLD_IDS.length,
+      allCampaignDone &&
+      clearedBefore < QUEST_CAMPAIGN_WORLD_IDS.length,
     unlockedUpgradeNames: unlockedUpgradeIds.map((id) => getUpgradeById(id)?.name ?? id),
   };
 }

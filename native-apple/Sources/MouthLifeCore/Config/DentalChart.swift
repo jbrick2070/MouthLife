@@ -764,6 +764,11 @@ public enum DentalChart {
         if mode == .pulpRescue {
             return worldLessons["pulp_rescue"]!
         }
+        if let host = HostsAndHistory.bonusCities.first(where: { $0.worldId == worldId }),
+           let note = HostsAndHistory.note(byId: host.historyNoteId) {
+            return WorldDentalLesson(id: worldId, focusTeethBadge: note.locationLabel,
+                                     headline: note.title, lesson: note.summary)
+        }
         return worldLessons[worldId] ?? worldLessons["world_1"]!
     }
 

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import type { SkylinePiece } from '../src/config/citySkylineGeometry';
+import { SKYLINE_PLACE, type SkylinePiece } from '../src/config/citySkylineGeometry';
 import { CITY_SKYLINE_TEXT, cityArtForHost } from '../src/config/citySkylines';
 import { FINALE_TIMES } from '../src/config/cityFinale';
 import { decodeKit } from '../src/engine/render/models/modelFile';
@@ -25,12 +25,15 @@ const SWIFT = 'native-apple/Sources/MouthLifeCore/Config/';
 const main = readFileSync(`${SWIFT}CitySkylineModels.swift`, 'utf8');
 const FILES: Record<string, string> = {
   toronto: main,
+  geyser_reef: readFileSync(`${SWIFT}CitySkylineModels+GeyserReef.swift`, 'utf8'),
+  lantern_canals: readFileSync(`${SWIFT}CitySkylineModels+LanternCanals.swift`, 'utf8'),
+  prism_vault: readFileSync(`${SWIFT}CitySkylineModels+PrismVault.swift`, 'utf8'),
   new_orleans: readFileSync(`${SWIFT}CitySkylineModels+NewOrleans.swift`, 'utf8'),
   tokyo: readFileSync(`${SWIFT}CitySkylineModels+Tokyo.swift`, 'utf8'),
   accra: readFileSync(`${SWIFT}CitySkylineModels+Accra.swift`, 'utf8'),
   orbit_aurora: readFileSync(`${SWIFT}CitySkylineModels+OrbitAurora.swift`, 'utf8'),
 };
-const nums = (s: string): number[] => s.split(',').map((v) => Number(v.trim()));
+const nums = (s: string): number[] => s.trim() ? s.split(',').map((v) => Number(v.trim())) : [];
 const kitOf = (host: string) => {
   const b = readFileSync(`src/assets/models/cities/${host}.mlk`);
   return decodeKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer, host);
@@ -109,7 +112,7 @@ describe('the 3D skylines', () => {
     });
 
     it(`${host}: every model is in the kit, with a picture's UVs and both copies`, () => {
-      const kit = kitOf(host);
+      const kit = kitOf(plan.kit);
       for (const p of plan.placements) {
         const model = kit.get(p.model);
         expect(model, p.model).toBeDefined();
@@ -130,7 +133,7 @@ describe('the 3D skylines', () => {
     });
 
     it(`${host}: in the ending every model's front stays inside its limit`, () => {
-      const kit = kitOf(host);
+      const kit = kitOf(plan.kit);
       for (const p of plan.placements) {
         const m = kit.get(p.model)!.near;
         const stand = finaleStand(p, { width: m.max[0] - m.min[0], depth: m.max[2] - m.min[2], height: m.max[1] - m.min[1] }, plan);
@@ -142,6 +145,24 @@ describe('the 3D skylines', () => {
       }
     });
   }
+
+  it('keeps new buildings grounded and behind the play field on both model tiers', () => {
+    for (const host of ['geyser_reef', 'prism_vault', 'lantern_canals']) {
+      const plan = CITY_SKYLINE_MODELS[host];
+      const kit = kitOf(plan.kit);
+      for (const p of plan.placements) {
+        const model = kit.get(p.model)!;
+        const angle = (p.turnDeg ?? 0) * Math.PI / 180;
+        for (const mesh of [model.near, model.far]) {
+          const width = mesh.max[0] - mesh.min[0];
+          const depth = mesh.max[2] - mesh.min[2];
+          const half = (Math.abs(Math.sin(angle)) * width + Math.abs(Math.cos(angle)) * depth) * p.size / 2;
+          expect.soft(p.z + half, p.model + ' @ ' + p.x).toBeLessThanOrEqual(SKYLINE_PLACE.baseZ);
+        }
+        expect(p.y, p.model).toBeLessThanOrEqual(SKYLINE_PLACE.baseY);
+      }
+    }
+  });
 
   it("the ending's rules are the Apple app's", () => {
     const scale = main.slice(main.indexOf('finaleModelScale'), main.indexOf('finaleKeepsFullCopy'));
@@ -171,7 +192,7 @@ describe('the 3D skylines', () => {
       }
       if (plan.finaleRoadside) {
         expect(art.prop.some((p) => isPieceInside(p, plan.finaleRoadside!.box)), host).toBe(true);
-        if (plan.finaleRoadside.model) expect(kitOf(host).has(plan.finaleRoadside.model), host).toBe(true);
+        if (plan.finaleRoadside.model) expect(kitOf(plan.kit).has(plan.finaleRoadside.model), host).toBe(true);
       }
       // the drawn Earth goes only when the real one is there
       const earth = art.skyline.filter((p) => gone(p, true) && !gone(p));

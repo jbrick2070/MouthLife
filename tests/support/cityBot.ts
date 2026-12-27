@@ -221,6 +221,36 @@ export function roomsForCity(id: string): RoomGoal[] {
       { inRoom: inCore },
     ];
   }
+  if (id === 'world_6') {
+    // Visit the west reef through the low gap, return high, then leave the pool heading east.
+    const centre = (x: number) => x > 22.71 && x < 41.29;
+    return [
+      { inRoom: centre, sealBeforeExit: [1], exitZip: { entry: { x: 23.5, z: 22 }, exit: { x: 19.5, z: 22 } } },
+      { inRoom: (x) => x < 19.89, sealBeforeExit: [0], exitZip: { entry: { x: 19.1, z: 10 }, exit: { x: 23.1, z: 10 } } },
+      { inRoom: centre, exitZip: { entry: { x: 40.5, z: 10 }, exit: { x: 44.5, z: 10 } } },
+      { inRoom: (x) => x > 44.11 },
+    ];
+  }
+  if (id === 'world_7') {
+    // The top and bottom terraces each span both banks, but the middle lock has a dry divider.
+    return [
+      { inRoom: (x, z) => z < (x < 32 ? 10.6 : 9.6), exitZip: { entry: { x: 10, z: 9.8 }, exit: { x: 10, z: 13.8 } } },
+      { inRoom: (x, z) => x < 30.6 && z > 13.4 && z < 19.6, exitZip: { entry: { x: 25, z: 18.8 }, exit: { x: 25, z: 22.8 } } },
+      { inRoom: (x, z) => z > (x < 32 ? 22.4 : 21.4), sealBeforeExit: [0], exitZip: { entry: { x: 54, z: 22.2 }, exit: { x: 54, z: 18.2 } } },
+      { inRoom: (x, z) => x > 33.4 && z > 12.4 && z < 18.6, exitZip: { entry: { x: 39, z: 13.2 }, exit: { x: 39, z: 9.2 } } },
+      // Revisit the still-live middle district after the full loop to sweep up any regrowth.
+      { inRoom: (x, z) => z < (x < 32 ? 10.6 : 9.6), exitZip: { entry: { x: 10, z: 9.8 }, exit: { x: 10, z: 13.8 } } },
+      { inRoom: (x, z) => x < 30.6 && z > 13.4 && z < 19.6 },
+    ];
+  }
+  if (id === 'world_8') {
+    return [
+      { inRoom: (x) => x < 17.6, sealBeforeExit: [0], exitZip: { entry: { x: 16.8, z: 10 }, exit: { x: 20.8, z: 10 } } },
+      { inRoom: (x, z) => x > 20.4 && x < 43.6 && z < 14.6, exitZip: { entry: { x: 38, z: 13.8 }, exit: { x: 38, z: 17.8 } } },
+      { inRoom: (x, z) => x > 20.4 && x < 43.6 && z > 17.4, sealBeforeExit: [1], exitZip: { entry: { x: 42.8, z: 22 }, exit: { x: 46.8, z: 22 } } },
+      { inRoom: (x) => x > 46.4 },
+    ];
+  }
   return [{ inRoom: () => true }];
 }
 
@@ -287,6 +317,16 @@ function segmentHitsBox(a: { x: number; z: number }, b: { x: number; z: number }
  * ridge, world_5 ring around core, world_1/world_2 small crevices).
  */
 function steerAroundObstacle(cartridge: WorldCartridge, pos: { x: number; z: number }, target: { x: number; z: number }): { x: number; z: number } {
+  if (cartridge.id === 'world_6' && (pos.z - 16) * (target.z - 16) < 0) {
+    // Clear the reef tips before turning north or south. A pair of waypoints prevents a
+    // diagonal approach from getting pinned halfway along a spur.
+    const x = pos.x < 21 ? 8.5 : pos.x > 43 ? 55.5 : pos.x < 32 ? 25.5 : 38.5;
+    const west = pos.x < 21 ? 11 : pos.x > 43 ? 44.11 : 28;
+    const east = pos.x < 21 ? 19.89 : pos.x > 43 ? 53 : 36;
+    if (segmentHitsBox(pos, target, west - 0.7, east + 0.7, 13.9, 18.1)) {
+      return { x, z: Math.abs(pos.x - x) > 1.5 ? (pos.z < 16 ? 12 : 20) : target.z };
+    }
+  }
   if (cartridge.id === 'world_5') {
     const inCore = (p: { x: number; z: number }) => p.x > 23.2 && p.x < 40.8 && p.z > 12.0 && p.z < 20.0;
     if (!inCore(pos) && !inCore(target) && segmentHitsBox(pos, target, 20.3, 43.7, 9.1, 22.9)) {

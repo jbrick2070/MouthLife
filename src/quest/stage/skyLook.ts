@@ -60,6 +60,9 @@ export const CITY_SKY_TIME: Readonly<Record<string, CitySkyTime>> = {
   new_orleans: { horizonWarm: 0.28, zenithHex: 0x080a1c, sunHex: 0xffb86c },
   tokyo: { horizonWarm: 0.1, zenithHex: 0x0b061d, sunHex: 0xd8a8ff },
   accra: { horizonWarm: 0.24, zenithHex: 0x040f22, sunHex: 0xffe09c },
+  geyser_reef: { horizonWarm: 0.08, zenithHex: 0x031820, sunHex: 0xaaffde },
+  lantern_canals: { horizonWarm: 0.36, zenithHex: 0x170819, sunHex: 0xffaf65 },
+  prism_vault: { horizonWarm: 0.05, zenithHex: 0x0d0520, sunHex: 0xc6b8ff },
   orbit_aurora: { horizonWarm: 0.06, zenithHex: 0x020718, sunHex: 0x8ae8ff },
 };
 
@@ -85,6 +88,9 @@ export const CITY_SKY_LIGHT: Readonly<Record<string, CitySkyLight>> = {
   new_orleans: { horizon: 0xa26478, up: 0x61446e },
   tokyo: { horizon: 0xb454a2, up: 0x4e2b79 },
   accra: { horizon: 0xe5844b, up: 0x945962 },
+  geyser_reef: { horizon: 0x75cec7, up: 0x2e7d75 },
+  lantern_canals: { horizon: 0xdf697f, up: 0x703458 },
+  prism_vault: { horizon: 0x6052b4, up: 0x261a3b },
   orbit_aurora: { horizon: 0x131a28, up: 0x203545 },
 };
 

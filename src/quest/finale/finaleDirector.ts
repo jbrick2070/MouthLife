@@ -17,7 +17,7 @@ import {
 import { tourNotes } from '../../config/finaleTour';
 import type { CityFinalePlan } from '../../config/citySkylineGeometry';
 import type { FinaleViewMode } from '../comfortPrefs';
-import { QUEST_CAMPAIGN_WORLD_IDS, type QuestMissionReport } from '../run';
+import { QUEST_CAMPAIGN_WORLD_IDS, QUEST_FLIGHT_WORLD_IDS, type QuestMissionReport } from '../run';
 import { RIDE_END_SEC, RIDE_STILLS, RING_FLIGHT, RidePath, ringTimes, CITY_RIDE } from './ridePath';
 import { VR_TOUR_LEAD, VR_TOUR_START, VR_TOUR_STILLS } from './vrTour';
 
@@ -91,8 +91,8 @@ export function pickFinaleKind(
   report: Pick<QuestMissionReport, 'mode' | 'worldId' | 'won' | 'justMastered'>,
 ): FinaleKind {
   if (report.mode === 'PULP_RESCUE') return 'pulp';
-  if (report.mode === 'ARCADE' && report.won && QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId)) {
-    return report.justMastered ? 'city+ending' : 'city';
+  if (report.mode === 'ARCADE' && report.won && QUEST_FLIGHT_WORLD_IDS.includes(report.worldId)) {
+    return report.justMastered && QUEST_CAMPAIGN_WORLD_IDS.includes(report.worldId) ? 'city+ending' : 'city';
   }
   return 'none';
 }
@@ -180,6 +180,8 @@ export class FinaleDirector {
 
   private part: FinalePart;
   private partT = 0;
+  /** Bonus flights play the core 30-second show, without a campaign landmark tour or ring lap. */
+  private readonly cityStart: number;
   private totalT = 0;
   private paused = false;
   private completedEmitted = false;
@@ -241,9 +243,10 @@ export class FinaleDirector {
     const hasEnding = cfg.kind === 'ending' || cfg.kind === 'city+ending';
     const allGold = cfg.finishes.length >= 5 && cfg.finishes.every((f) => f === 'pristine');
     this.waiting = (hasCity || hasEnding) && this.viewMode === 'ride' && cfg.waitForLaunch === true;
-    this.cityTourNotes = hasCity && cfg.plan ? tourNotes(cfg.plan.tonic, VR_TOUR_LEAD, cfg.reducedMotion) : [];
+    this.cityStart = cfg.worldIndex >= QUEST_CAMPAIGN_WORLD_IDS.length ? 0 : VR_TOUR_START;
+    this.cityTourNotes = hasCity && this.cityStart < 0 && cfg.plan ? tourNotes(cfg.plan.tonic, VR_TOUR_LEAD, cfg.reducedMotion) : [];
     this.cityBaseNotes = hasCity && cfg.plan ? finaleNotes(cfg.plan, cfg.finishes, cfg.worldIndex, cfg.reducedMotion) : [];
-    this.cityRingNotes = hasCity && cfg.plan ? ringNotes(cfg.plan.tonic) : [];
+    this.cityRingNotes = hasCity && this.cityStart < 0 && cfg.plan ? ringNotes(cfg.plan.tonic) : [];
     this.cityScore =
       hasCity && cfg.plan
         ? [...this.cityTourNotes, ...this.cityBaseNotes, ...this.cityRingNotes].sort((a, b) => a.t - b.t)
@@ -254,8 +257,8 @@ export class FinaleDirector {
 
     if (cfg.kind === 'city' || cfg.kind === 'city+ending') {
       this.part = 'city';
-      this.partT = VR_TOUR_START;
-      const vp = cityViewpointAt(VR_TOUR_START);
+      this.partT = this.cityStart;
+      const vp = cityViewpointAt(this.cityStart);
       this.snapEye(vp);
     } else if (cfg.kind === 'ending') {
       this.part = 'ending';
@@ -282,7 +285,7 @@ export class FinaleDirector {
 
   /** The flight runs on through the rings of teeth; the still views end with the show. */
   private get cityEnd(): number {
-    return this.currentViewMode === 'ride' ? RIDE_END_SEC : FINALE_TIMES.end;
+    return this.currentViewMode === 'ride' && this.cityStart < 0 ? RIDE_END_SEC : FINALE_TIMES.end;
   }
 
   get currentViewMode(): FinaleViewMode {
@@ -330,7 +333,7 @@ export class FinaleDirector {
     ).sort((a, b) => a.t - b.t);
     this.cityNoteIdx =
       this.part === 'city'
-        ? this.firstNoteIndex(this.cityScore, this.partT, this.partT <= VR_TOUR_START)
+        ? this.firstNoteIndex(this.cityScore, this.partT, this.partT <= this.cityStart)
         : this.part === 'ending' || this.part === 'done'
           ? this.cityScore.length
           : 0;
@@ -467,7 +470,7 @@ export class FinaleDirector {
     // Skip handling: B must be released first, then held 0.5 s after skipAfter from part start.
     const skipReady =
       this.part === 'city'
-        ? this.partT >= VR_TOUR_START + FINALE_TIMES.skipAfter
+        ? this.partT >= this.cityStart + FINALE_TIMES.skipAfter
         : this.partT >= ENDING_TIMES.skipAfter;
 
     if (!input.bHeld) {

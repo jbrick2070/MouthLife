@@ -67,6 +67,9 @@ const LOOKS: Readonly<Record<string, RideLook>> = {
   new_orleans: { sign: 'no_trumpet', low: 0x7a3478, mid: 0x341d68, high: 0x0a0622, auroraA: 0xffb838, auroraB: 0xb04dff, rim: 0xffd27f, bursts: [0xffcf3d, 0xb45cff, 0x3ddc84, 0xffe9a8, 0xff7ad9, 0x8dff8a], crystal: [0.75, 1.12] },
   tokyo: { sign: 'blossom', low: 0x9a2f72, mid: 0x2b1b68, high: 0x060524, auroraA: 0xff5fb0, auroraB: 0x4dd8ff, rim: 0xff9ad8, bursts: [0xff5fb0, 0x4dd8ff, 0xffffff, 0xffe14d, 0xc58bff, 0xff8a5c], crystal: [0.68, 0.92] },
   accra: { sign: 'gold_star', low: 0xc4602f, mid: 0x55266a, high: 0x0c0a2c, auroraA: 0xffb03d, auroraB: 0x3df0a0, rim: 0xffc27a, bursts: [0xff4d4d, 0xffd23d, 0x3ddc84, 0xffffff, 0xff9a3d, 0x5ee7ff], crystal: [0.98, 1.12] },
+  geyser_reef: { sign: 'gold_star', low: 0x25989c, mid: 0x12586d, high: 0x031820, auroraA: 0x47ffe9, auroraB: 0xff9655, rim: 0x84ffe0, bursts: [0x37ffd5, 0xffb480, 0xfef4d8, 0x4ebaff, 0x47ff93, 0xff8084], crystal: [0.55, 1.1] },
+  lantern_canals: { sign: 'no_trumpet', low: 0xd77342, mid: 0x782f51, high: 0x170819, auroraA: 0xff965c, auroraB: 0xff7aa8, rim: 0xffcf91, bursts: [0xffb941, 0xff7290, 0xfff4a9, 0xe0bcff, 0xff8351, 0xe0ffd8], crystal: [0.98, 1.0] },
+  prism_vault: { sign: 'gold_star', space: true, low: 0x503ca3, mid: 0x251854, high: 0x0d0520, auroraA: 0xde83ff, auroraB: 0x6be8ff, rim: 0xc4a3ff, bursts: [0xce91ff, 0x63d9ff, 0xcafff2, 0xffa6ed, 0x9d8aff, 0xffffff], crystal: [0.79, 1.14] },
   orbit_aurora: { sign: 'gold_star', space: true, low: 0x17397a, mid: 0x0b1746, high: 0x04061a, auroraA: 0x2ff3c4, auroraB: 0x5a8bff, rim: 0x8fd8ff, bursts: [0x5ee7ff, 0xffffff, 0xffd23d, 0x9a8bff, 0x2ff3c4, 0xff7ad9], crystal: [0.74, 0.45] },
   grand: { sign: 'gold_star', low: 0xb0487a, mid: 0x3a2278, high: 0x080620, auroraA: 0x5ff0d0, auroraB: 0xffb84d, rim: 0xffd9a0, bursts: [0xff4d4d, 0xffcf3d, 0xff5fb0, 0x3ddc84, 0x5ee7ff, 0xffffff], crystal: [0.55, 1.13] },
 };

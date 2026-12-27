@@ -29,6 +29,7 @@ import {
   getHistoryNoteById,
   getHostCityById,
   HISTORICAL_FIELD_NOTES,
+  ALL_CITIES,
   HOST_CITIES,
   REALISTIC_SKIN_TONES,
 } from '../config/hostsAndHistory';
@@ -1485,7 +1486,7 @@ export class CompanionHubOverlay implements OverlayView {
         </div>
       </div>
       <div class="city-strip">
-        ${HOST_CITIES.map((c) => {
+        ${ALL_CITIES.map((c) => {
           const unlockedPill = isCityUnlocked(c);
           return `
           <button
@@ -1494,7 +1495,7 @@ export class CompanionHubOverlay implements OverlayView {
             data-city-id="${c.id}"
             aria-pressed="${c.id === city.id ? 'true' : 'false'}"
           >
-            ${unlockedPill ? (c.isOrbital ? '🛰️' : '📍') : '🔒'} ${escapeHtml(c.city)}${gradeBadge(c.worldId)}
+            ${unlockedPill ? (!campaignIds.includes(c.worldId) ? '✦' : c.isOrbital ? '🛰️' : '📍') : '🔒'} ${escapeHtml(c.city)}${gradeBadge(c.worldId)}
           </button>
         `;
         }).join('')}
@@ -2702,7 +2703,7 @@ export class CompanionHubOverlay implements OverlayView {
     if (versionLabel) {
       const showVersion = (version: string, build?: string) => {
         if (!versionLabel.isConnected || !version) return;
-        const parts = ['MouthLife', version];
+        const parts = ['MouthLife v3 Alpha ·', version];
         if (build) parts.push('(' + build + ')');
         versionLabel.textContent = parts.join(' ');
         versionLabel.hidden = false;

@@ -244,7 +244,7 @@ function drawResultView(
   // Row 3: Single clear line of praise (never cut).
   const praiseRect: UiRect = { x: bx + 56, y: by + 344, w: bw - 112, h: bh - 368 };
   const praiseFit = fitText(
-    vrT(vm.subtitle),
+    vm.nextDestination ? [vrT(vm.subtitle), vrT(vm.nextDestination)].join('  •  ') : vrT(vm.subtitle),
     praiseRect,
     { sizePx: UI_TYPE.body, textSize, weight: 600, multiline: true },
     measure,
@@ -432,7 +432,7 @@ export function victoryViewModelKey(vm: VictoryViewModel): string {
   const moreBtnsKey = (vm.moreButtons ?? []).map((b) => `${b.id}:${b.label}`).join('|');
   return [
     vm.title,
-    vm.subtitle,
+    vm.subtitle, vm.nextDestination,
     vm.heroBadge,
     vm.hostCityLabel,
     vm.themeAccent,

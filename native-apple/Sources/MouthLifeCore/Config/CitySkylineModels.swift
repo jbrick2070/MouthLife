@@ -125,6 +125,9 @@ public enum CitySkylineModels {
         case "tokyo": return tokyo
         case "accra": return accra
         case "orbit_aurora": return orbitAurora
+        case "geyser_reef": return geyserReef
+        case "lantern_canals": return lanternCanals
+        case "prism_vault": return prismVault
         default: return nil
         }
     }
