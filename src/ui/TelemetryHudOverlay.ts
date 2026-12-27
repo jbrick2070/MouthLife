@@ -1,3 +1,5 @@
+import { BONUS_CITIES } from '../config/hostsAndHistory';
+import { hydraInsignia } from './hydraInsignia';
 import { getWorldDentalLesson } from '../config/dentalChart';
 import {
   COACH_DONE_HINT_KEY,
@@ -100,6 +102,13 @@ import {
   STEER_ICON_SVG,
   SURGE_ICON_SVG,
 } from './homeIcon';
+
+// Short enough for the orbital approach on a small phone. Pause carries the full challenge.
+const ARRIVAL_HINTS: Readonly<Record<string, string>> = {
+  geyser_reef: 'Zip to either reef. Find a spring.',
+  prism_vault: 'Look behind you after the drop!',
+  lantern_canals: 'Zip down through the first lock.',
+};
 
 /** Must match the compact HUD media query in styles/main.css. */
 const COMPACT_HUD_QUERY = '(max-width: 700px), (orientation: landscape) and (max-height: 520px)';
@@ -461,6 +470,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.pauseBtnEl?.setAttribute('aria-expanded', p ? 'true' : 'false');
     if (this.pauseSheetEl) this.pauseSheetEl.style.display = p ? '' : 'none';
     if (p) {
+      if (this.toastEl?.classList.contains('hud-arrival')) this.showToast('');
       this.releaseHeldControls();
       // Resume requires a fresh key press or touch on the tooth.
       this.input.releaseAllInput();
@@ -827,10 +837,11 @@ export class TelemetryHudOverlay implements OverlayView {
 
     this.bindControls();
     this.bindBusEvents();
+    const world1Done = Boolean(this.saveSys.getSave().worlds.world_1?.completed);
     this.coach = coachApplies(
       this.session.cartridge.id,
       this.mode === 'PULP_RESCUE' ? 'PULP_RESCUE' : 'ARCADE',
-      Boolean(this.saveSys.getSave().worlds.world_1?.completed),
+      world1Done,
       this.seenHints
     )
       ? newCoachState()
@@ -839,12 +850,38 @@ export class TelemetryHudOverlay implements OverlayView {
     this.lastSynergy = this.session.scoring.getSynergyMultiplier();
 
     const blurb = this.session.cartridge.challengeBlurb;
-    const world1Done = Boolean(this.saveSys.getSave().worlds.world_1?.completed);
-    if (blurb && shouldShowDiveIntroToast(this.mode, this.session.cartridge.id, world1Done)) {
+    if (this.toastEl && this.session.hydraII && this.writeArrival(this.toastEl)) {
+      this.toastEl.classList.add('hud-arrival');
+      this.toastEl.style.opacity = '1';
+      this.toastTimerSec = 4.2;
+    } else if (blurb && shouldShowDiveIntroToast(this.mode, this.session.cartridge.id, world1Done)) {
       // Translated before the icon is put in front: a line that starts with a number
       // ("90 seconds: ...") is not recognised behind an icon.
       this.showToast(`🎯 ${uiTranslator.t(blurb)}`, 4.2);
     }
+  }
+
+  /** A late language load can redraw the two layouts without restarting the flight or timer. */
+  private writeArrival(toast: HTMLElement): boolean {
+    const { id, challengeBlurb } = this.session.cartridge;
+    const stop = BONUS_CITIES.find((city) => city.worldId === id);
+    if (!stop || !challengeBlurb || !ARRIVAL_HINTS[stop.id]) return false;
+    // Keep one polite status. A real event replaces the entire arrival, including the ship.
+    const worlds = this.saveSys.getSave().worlds;
+    const clears = BONUS_CITIES.filter(({ worldId }) => worlds[worldId]?.completed).map(({ worldId }) => worldId);
+    const badge = document.createElement('span');
+    badge.innerHTML = hydraInsignia(clears);
+    const city = document.createElement('strong');
+    city.textContent = uiTranslator.t(stop.city);
+    const hint = document.createElement('span');
+    hint.className = 'arrival-hint';
+    hint.textContent = uiTranslator.t(ARRIVAL_HINTS[stop.id]);
+    const detail = document.createElement('span');
+    detail.className = 'arrival-detail';
+    detail.textContent = uiTranslator.t(challengeBlurb);
+    toast.replaceChildren(badge, city, hint, detail);
+    toast.style.setProperty('--arrival-accent', stop.hostAccentHex);
+    return true;
   }
 
   /** Spawns a crisp floating callout anchored to a world position (rises & fades). */
@@ -1411,6 +1448,7 @@ export class TelemetryHudOverlay implements OverlayView {
       this.toastTimerSec = 0;
       return;
     }
+    this.toastEl.classList.remove('hud-arrival');
     const compact = this.isCompactScreen();
     // translated here (the toast is data-no-translate), its emoji kept from the screen reader
     setTextHidingEmoji(this.toastEl, compactToastText(uiTranslator.t(msg), this.isTouchUi()));
@@ -1491,17 +1529,18 @@ export class TelemetryHudOverlay implements OverlayView {
     if (!this.paused && !this.seenHints.has('first_dive') && this.mode === 'ARCADE') {
       this.onboardingElapsed += frameDt;
       if (this.onboardingElapsed >= 5.3) {
-        if (this.session.grid.getWorldCleanRatio() < 0.05 && !this.coach) {
-          // Touch screens get their own words (the shortened keyboard line is English only).
-          this.maybeHint(
-            'first_dive',
-            this.isTouchUi()
-              ? '🕹️ Use the stick or drag on the tooth to scrub • 🧵 Floss cleans the narrow gaps!'
-              : firstDiveHint(this.legend)
-          );
-        } else {
+        // A synced player may be flying HYDRA-II on a new device. Keep a timely zip or
+        // the game's response to their first move ahead of the generic movement reminder.
+        const busy = this.session.hydraII && (this.zipScreenBox.active || this.session.probeZip || this.toastTimerSec > 0);
+        if (this.coach || this.session.grid.getWorldCleanRatio() >= 0.05) {
           this.seenHints.add('first_dive');
           saveSeenHints(this.seenHints);
+        } else if (!busy) {
+          // Touch screens get their own words (the shortened keyboard line is English only).
+          const touchHint = this.session.hydraII
+            ? 'Drag to scrub a tooth'
+            : '🕹️ Use the stick or drag on the tooth to scrub • 🧵 Floss cleans the narrow gaps!';
+          this.maybeHint('first_dive', this.isTouchUi() ? touchHint : firstDiveHint(this.legend));
         }
       }
     }
@@ -1947,6 +1986,9 @@ export class TelemetryHudOverlay implements OverlayView {
     // joined into one line first, they would match nothing in the language files.
     const dentalLesson = getWorldDentalLesson(this.session.cartridge.id, this.mode);
     const escTxt = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // Keep the icon out of the journey tip's text node. Otherwise the page matcher
+    // can translate just "or" in the middle of the Vault instructions.
+    const routeTip = this.session.hydraII ? `<span>${escTxt(tip)}</span>` : escTxt(tip);
     const muted = a.isMuted();
     const reduced = a.isReducedMotion();
     const steer = this.input.isPointerSteerEnabled();
@@ -1994,7 +2036,7 @@ export class TelemetryHudOverlay implements OverlayView {
         <details id="pause-dental-lesson" class="report-lesson"${openLessonAttr}>
           <summary>🦷 ${escTxt(uiTranslator.t(dentalLesson.headline))} • ${escTxt(uiTranslator.t(dentalLesson.focusTeethBadge))}</summary>
           <div class="report-lesson-body">
-            <div id="pause-tip" style="font-size:0.73rem;color:#99f6e4;margin-bottom:4px;">🎯 ${escTxt(tip)}</div>
+            <div id="pause-tip" style="font-size:0.73rem;color:#99f6e4;margin-bottom:4px;">🎯 ${routeTip}</div>
             <div style="font-size:0.73rem;color:#cbd5e1;line-height:1.36;">${escTxt(dentalLesson.lesson)}</div>
           </div>
         </details>
@@ -2224,6 +2266,7 @@ export class TelemetryHudOverlay implements OverlayView {
   /** After a language change: the lines translated in code are written again in the new language. */
   private redrawCodeTranslatedText(): void {
     this.syncTouchAbilityDescriptions(this.scanDescriptionSec, this.surgeDescriptionPct, true);
+    if (this.toastTimerSec > 0 && this.toastEl?.classList.contains('hud-arrival')) this.writeArrival(this.toastEl);
     const title = this.container?.querySelector<HTMLElement>('.hud-world-title');
     if (title) title.textContent = this.worldTitleLabel();
     const summary = this.pauseSheetEl?.querySelector<HTMLElement>('#pause-dental-lesson > summary');

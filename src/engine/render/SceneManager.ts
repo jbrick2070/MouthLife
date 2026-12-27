@@ -124,6 +124,13 @@ function systemReducedMotionQuery(): MediaQueryList | null {
   }
 }
 
+const DIVE_SWAP = 0.55;
+// Earth starts inside the short edge and grows just past it before the cut.
+const ORBIT_START_SHARE = 0.74;
+const ORBIT_END_SHARE = 1.15;
+// At the cut, keep the ship in frame. A modest pullback keeps the gum behind the controls.
+const JOURNEY_PULLBACK = 0.24;
+
 export type GraphicsState = 'ready' | 'unavailable' | 'failed';
 export type GraphicsFailureReason = 'compile' | 'context-timeout';
 /**
@@ -1562,16 +1569,35 @@ export class SceneManager {
       // Under Reduce Motion this is 1 at once: the stage is swapped in and the dive finished
       // below, in this same frame, before anything is drawn. A cut, with no Earth frame.
       const u = diveProgress01(this.diveElapsed, this.reducedMotion);
-      const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
 
-      if (!this.diveSwapped && u >= 0.55) {
+      if (!this.diveSwapped && u >= DIVE_SWAP) {
         this.diveSwapped = true;
         if (this.cartridgeStage) this.cartridgeStage.group.visible = true;
         this.earthBackdrop.rootGroup.visible = false;
       }
 
-      this.rigPos.lerpVectors(this.diveStartPos, this.diveEndPos, ease);
-      this.currentLookAt.lerpVectors(this.diveStartLook, this.diveEndLook, ease);
+      if (session?.hydraII) {
+        // Two shots. A straight line between the two worlds leaves both subjects off screen at the cut.
+        // Keep looking at Earth until the swap, then come down the stage camera's own sight line.
+        if (!this.diveSwapped) {
+          const t = u / DIVE_SWAP;
+          const share = THREE.MathUtils.lerp(ORBIT_START_SHARE, ORBIT_END_SHARE, t * t);
+          // A tangent to the globe sets its apparent radius, even on a narrow portrait screen.
+          const slope = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * Math.min(1, this.camera.aspect);
+          const distance = Math.min(this.camera.far - EARTH_BACKDROP_RADIUS, EARTH_BACKDROP_RADIUS * Math.hypot(1, 1 / (share * slope)));
+          this.currentLookAt.copy(this.diveStartLook);
+          this.rigPos.subVectors(this.diveStartPos, this.diveStartLook).setLength(distance).add(this.currentLookAt);
+        } else {
+          const remaining = (1 - u) / (1 - DIVE_SWAP);
+          this.currentLookAt.copy(this.diveEndLook);
+          this.rigPos.subVectors(this.diveEndPos, this.diveEndLook)
+            .multiplyScalar(JOURNEY_PULLBACK * remaining * remaining).add(this.diveEndPos);
+        }
+      } else {
+        const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+        this.rigPos.lerpVectors(this.diveStartPos, this.diveEndPos, ease);
+        this.currentLookAt.lerpVectors(this.diveStartLook, this.diveEndLook, ease);
+      }
       this.camera.position.copy(this.rigPos);
       this.camera.lookAt(this.currentLookAt);
 

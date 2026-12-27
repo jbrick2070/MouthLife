@@ -9,11 +9,12 @@ import {
   checksumFinishes,
   type FinaleNote,
 } from '../src/config/cityFinale';
-import { ZOOM_TRANSITION_SEC } from '../src/config/gameConfig';
+import { EARTH_BACKDROP_RADIUS, ZOOM_TRANSITION_SEC } from '../src/config/gameConfig';
 import { SoundEngine } from '../src/engine/audio/SoundEngine';
 import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
 import { SceneManager, cameraGlide01, diveProgress01 } from '../src/engine/render/SceneManager';
-import { isPortrait, stageCamera } from '../src/engine/render/brushCamera';
+import { fovDeg, isPortrait, stageCamera } from '../src/engine/render/brushCamera';
+import { getCartridgeById } from '../src/worlds/worldRegistry';
 import { FinaleSoundtrack, finaleScore, holdModalFocus } from '../src/ui/CityFinaleOverlay';
 
 const plans = FINALE_HOST_IDS.map((h) => cityArtForHost(h)!.finale!);
@@ -315,7 +316,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
   const FRAME = 1 / 60;
 
   /** Just the parts of the scene the dive touches, with the Home screen showing. */
-  function sceneAboutToDive(reducedMotion: boolean) {
+  function sceneAboutToDive(reducedMotion: boolean, aspect = 1, zoom = 1, x = 10, z = 12) {
     const arrived = vi.fn();
     const scene = {
       reducedMotion,
@@ -333,13 +334,15 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       diveEndLook: new THREE.Vector3(),
       rigPos: new THREE.Vector3(32, 20, 40),
       currentLookAt: new THREE.Vector3(32, 2, 16),
-      camera: new THREE.PerspectiveCamera(46, 1, 0.5, 320),
+      camera: new THREE.PerspectiveCamera(fovDeg(aspect), aspect, 0.5, 320),
+      stageZoomChoice: zoom,
+      canvas: { classList: { toggle: vi.fn() } },
       companionArch: { group: { visible: true } },
       cartridgeStage: { group: { visible: true } },
       earthBackdrop: { placeInSpace: () => {}, rootGroup: { visible: false }, setCosmicIntroState: () => undefined },
       syncStageVisibility: rig.syncStageVisibility,
     };
-    SceneManager.prototype.beginDiveTransition.call(scene as unknown as SceneManager, 10, 12, 64, 32, arrived);
+    SceneManager.prototype.beginDiveTransition.call(scene as unknown as SceneManager, x, z, 64, 32, arrived);
     return { scene, arrived };
   }
 
@@ -406,6 +409,59 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
     expect(frames).toBeLessThanOrEqual(wholeFlight + 1);
     expect(scene.cartridgeStage.group.visible).toBe(true);
     expect(scene.earthBackdrop.rootGroup.visible).toBe(false);
+  });
+
+  it.each(['world_6', 'world_8', 'world_7'])('keeps Earth, then the ship, in frame all the way into %s', (id) => {
+    const { x, z } = getCartridgeById(id).probeSpawn;
+    for (const aspect of [390 / 844, 16 / 9]) for (const zoom of [1, 2]) {
+      const { scene, arrived } = sceneAboutToDive(false, aspect, zoom, x, z);
+      const end = stageCamera(x, z, isPortrait(aspect), 64, 32, zoom);
+      const look = new THREE.Vector3(end.look.x, end.look.y, end.look.z);
+      const eye = new THREE.Vector3(end.pos.x, end.pos.y, end.pos.z);
+      let previous = Infinity;
+      for (const u of [0, 0.3, 0.54, 0.55, 0.75, 0.99, 1]) {
+        scene.diveElapsed = u * ZOOM_TRANSITION_SEC;
+        rig.updateCameraRig.call(scene, 0, 0, { hydraII: true }, -1);
+        scene.camera.updateMatrixWorld();
+        expect(scene.earthBackdrop.rootGroup.visible).toBe(u < 0.55);
+        expect(scene.cartridgeStage.group.visible).toBe(u >= 0.55);
+        expect(arrived).toHaveBeenCalledTimes(u === 1 ? 1 : 0);
+        if (u < 0.55) {
+          expect(scene.currentLookAt.equals(scene.diveStartLook)).toBe(true);
+          const distance = scene.camera.position.distanceTo(scene.diveStartLook);
+          expect(distance).toBeLessThan(previous);
+          previous = distance;
+          const radius = EARTH_BACKDROP_RADIUS / Math.sqrt(distance ** 2 - EARTH_BACKDROP_RADIUS ** 2);
+          const share = radius / (Math.tan(THREE.MathUtils.degToRad(scene.camera.fov / 2)) * Math.min(1, aspect));
+          expect(share).toBeGreaterThan(0.7);
+          expect(share).toBeLessThan(u === 0 ? 0.85 : 1.2);
+        } else {
+          expect(scene.currentLookAt.equals(look)).toBe(true);
+          const ship = new THREE.Vector3(x, 0.6, z).project(scene.camera);
+          expect(Math.abs(ship.x)).toBeLessThan(0.5);
+          expect(Math.abs(ship.y)).toBeLessThan(0.7);
+          expect(Math.abs(ship.z)).toBeLessThan(1);
+          const remaining = scene.camera.position.distanceTo(eye);
+          expect(remaining).toBeLessThan(previous);
+          previous = remaining;
+        }
+      }
+      expect(scene.camera.position.equals(eye)).toBe(true);
+    }
+  });
+
+  it('cuts straight to HYDRA-II under Reduce Motion and discards an interrupted flight', () => {
+    const { scene, arrived } = sceneAboutToDive(true);
+    rig.updateCameraRig.call(scene, 0, 0, { hydraII: true }, -1);
+    expect(scene.camera.position.equals(scene.diveEndPos)).toBe(true);
+    expect(scene.currentLookAt.equals(scene.diveEndLook)).toBe(true);
+    expect(arrived).toHaveBeenCalledOnce();
+    const interrupted = sceneAboutToDive(false);
+    rig.updateCameraRig.call(interrupted.scene, 0.8, 0, { hydraII: true }, -1);
+    SceneManager.prototype.setMode.call(interrupted.scene as unknown as SceneManager, 'HUB');
+    expect(interrupted.scene.diveActive).toBe(false);
+    expect(interrupted.scene.diveOnComplete).toBeNull();
+    expect(interrupted.arrived).not.toHaveBeenCalled();
   });
 
   it('a change of screen is a cut, as in the app; inside a screen the camera follows at the app rates', () => {

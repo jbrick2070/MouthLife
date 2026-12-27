@@ -119,8 +119,11 @@ function standInElement(): StandInElement {
     addEventListener: nothing,
     removeEventListener: nothing,
     appendChild: (child: unknown) => child,
-    // the toast is written as text and emoji spans (setTextHidingEmoji): its words are read back whole
-    replaceChildren(this: StandInElement, ...nodes: { textContent: string }[]) {
+    // Read the arrival's short and full layouts separately, and ordinary toasts as a single line.
+    replaceChildren(this: StandInElement, ...nodes: StandInElement[]) {
+      if (nodes.some((n) => n.className === 'arrival-hint')) {
+        this.arrival = nodes.map((n) => n.innerHTML || n.textContent);
+      }
       this.textContent = nodes.map((n) => n.textContent).join('');
     },
     remove: nothing,
@@ -204,10 +207,13 @@ function reportHtml(over: Partial<MissionReportData>): string {
   return html;
 }
 
-function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): { topBar: string; pauseHeading: string; toast: string } {
+function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE', clears: string[] = []) {
   const created = standInPage();
   const bus = new EventBus();
   const saveSys = memorySave();
+  const save = saveSys.getSave();
+  for (const id of clears) save.worlds[id] = { ...save.worlds.world_1, unlocked: true, completed: true };
+  if (clears.length) saveSys.save(save);
   const session = new WorldSession(bus);
   session.loadCartridge(getCartridgeById(worldId), saveSys.getSave(), mode);
   const nothing = (): void => undefined;
@@ -232,6 +238,8 @@ function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE'): { topBar: 
   const pause = created.find((el) => el.innerHTML.includes('pause-sheet-title'));
   const result = {
     topBar: top.innerHTML,
+    arrival: top.querySelector('#hud-toast')?.arrival as string[] | undefined,
+    pauseTip: /id="pause-tip"[^>]*>(.*?)<\/div>/.exec(pause?.innerHTML ?? '')?.[1],
     pauseHeading: /id="pause-dental-lesson"[^>]*>\s*<summary>([\s\S]*?)<\/summary>/.exec(pause?.innerHTML ?? '')?.[1] ?? '',
     toast: top.querySelector('#hud-toast')?.textContent ?? '',
   };
@@ -376,14 +384,35 @@ describe.each(['de', 'ja'] as const)('text joined from parts is shown in the pla
     }
   });
 
-  it('gives only HYDRA-II dives a separate phone goal row and keeps the translated stage tip', () => {
-    for (const id of ['world_6', 'world_8', 'world_7']) {
+  it('lands with the translated short clue and keeps the complete challenge on desktop and Pause', () => {
+    const stops = [
+      ['world_6', 'Geyser Reef', 'Zip to either reef. Find a spring.'],
+      ['world_8', 'Prism Vault', 'Look behind you after the drop!'],
+      ['world_7', 'Baltimore', 'Zip down through the first lock.'],
+    ];
+    for (const [id, name, clue] of stops) {
       const city = hudOffPage(id, 'ARCADE');
+      const full = getCartridgeById(id).challengeBlurb ?? '';
       expect(city.topBar).toMatch(/class="hud-top [^"]*hydra-ii"/);
-      expect(city.toast).toBe(`🎯 ${tr(getCartridgeById(id).challengeBlurb ?? '')}`);
+      const title = lang === 'de' && name === 'Baltimore' ? name : tr(name);
+      expect(city.arrival).toEqual([expect.stringContaining('journey-ship'), title, tr(clue), tr(full)]);
+      expect(city.arrival?.[2]).not.toBe(clue);
+      expect(shown(city.pauseTip ?? '')).toBe(`🎯 ${tr(full)}`);
     }
-    expect(hudOffPage('world_1', 'ARCADE').topBar).not.toContain('hydra-ii');
-    expect(hudOffPage('pulp_rescue', 'PULP_RESCUE').topBar).not.toContain('hydra-ii');
+    for (const stage of [hudOffPage('world_1', 'ARCADE'), hudOffPage('pulp_rescue', 'PULP_RESCUE')]) {
+      expect(stage.topBar).not.toContain('hydra-ii');
+      expect(stage.arrival).toBeUndefined();
+    }
+  });
+
+  it('lights the arrival inlays from saved discoveries, including a replay out of order', () => {
+    const first = hudOffPage('world_6', 'ARCADE').arrival?.[0];
+    expect(first).not.toMatch(/#39edcc|#cb9cff|#ffb437/);
+    const vault = hudOffPage('world_8', 'ARCADE', ['world_6']).arrival?.[0];
+    expect(vault).toContain('#39edcc');
+    expect(vault).not.toMatch(/#cb9cff|#ffb437/);
+    const replay = hudOffPage('world_6', 'ARCADE', ['world_8', 'world_6', 'world_7']).arrival?.[0];
+    for (const colour of ['#39edcc', '#cb9cff', '#ffb437']) expect(replay).toContain(colour);
   });
 
   it('a stage shows its name, its opening tip and its lesson heading', () => {
