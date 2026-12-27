@@ -176,8 +176,12 @@ export class QuestHaptics {
   }
 
   /** Gentle double-pulse on both hands when landing in a new walking section after a Floss Zip crossing. */
-  pulseCrossing(): void {
+  pulseCrossing(reducedMotion = false): void {
     if (!this.enabled) return;
+    if (reducedMotion) {
+      this.emitNow('both', 0.19, 42);
+      return;
+    }
     this.emitNow('both', 0.3, 25);
     this.enqueue(0.09, 'both', 0.3, 25);
   }
@@ -239,6 +243,7 @@ export class QuestHaptics {
 
   private emitNow(hand: HapticHand, strength: number, durationMs: number): void {
     if (hand === 'left' || hand === 'both') fireOnPad(this.leftPad, strength, durationMs);
-    if (hand === 'right' || hand === 'both') fireOnPad(this.rightPad, strength, durationMs);
+    // In one-handed mode the drive and tool can be routed to the same actuator.
+    if (hand === 'right' || (hand === 'both' && this.leftPad !== this.rightPad)) fireOnPad(this.rightPad, strength, durationMs);
   }
 }

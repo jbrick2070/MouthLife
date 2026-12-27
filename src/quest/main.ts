@@ -3246,6 +3246,7 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   lastDistrictIdx = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
   gateBeaconSuppressedUntilMs = 0;
   shell.lamps.setSynergy(session.scoring.getSynergyMultiplier());
+  shell.lamps.setJourneyLight(session.hydraII ? cityThemeForWorld(city.cartridge.id).accentCss : null);
   resetAllPokeState();
   gazeFlightTarget = null;
   gazeFlightTargetId = 0;
@@ -3257,8 +3258,9 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
   sealNoticeText = null;
   sealNoticeLeftSec = 0;
   sealFlight.clear();
-  crossingNoticeText = null;
-  crossingNoticeLeftSec = 0;
+  // Keep the first sight of the city still. The arrival line shares the existing single goal slot.
+  crossingNoticeText = session.hydraII ? cityThemeForWorld(city.cartridge.id).shortCity : null;
+  crossingNoticeLeftSec = session.hydraII ? 1.8 : 0;
   crossingNoticeAccent = 'default';
   zipReadyWasShown = false;
   haptics.reset();
@@ -3984,7 +3986,9 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
       navClock = NAV_REFRESH_SEC;
       const newReg = wayfinder ? wayfinder.regionAt(session.probePos.x, session.probePos.z, 1.5) : -1;
       const newDist = zoneIndexAt(session.probePos.x, session.probePos.z, city.cartridge.districts);
-      if (newReg >= 0 && lastWalkingRegion >= 0 && newReg !== lastWalkingRegion) {
+      const newCharge = session.hydraCharge;
+      if (newCharge > 0) shell.lamps.chargeFoils(renderNowSec);
+      if (newCharge > 0 || (newReg >= 0 && lastWalkingRegion >= 0 && newReg !== lastWalkingRegion)) {
         let openInDist = 0;
         for (let si = 0; si < session.sites.length; si++) {
           if (!session.sites[si].restored && session.sites[si].districtIdx === newDist) openInDist++;
@@ -4001,7 +4005,7 @@ function stepSimFrame(dt: number, take: (out?: SessionInputCommand) => SessionIn
         crossingNoticeAccent = 'zip';
         crossingNoticeLeftSec = 2.0;
         zipReadyWasShown = true; // prevent immediate reverse-mouth pulseZipReady right after pulseCrossing
-        if (stepCtx.presenting) haptics.pulseCrossing();
+        if (stepCtx.presenting) haptics.pulseCrossing(reducedMotion);
         panelClock = PANEL_REFRESH_SEC;
       }
       if (newReg >= 0) lastWalkingRegion = newReg;
@@ -5400,7 +5404,7 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
         sealNoticeLeftSec = Math.max(0, sealNoticeLeftSec - rawDt);
         if (sealNoticeLeftSec <= 0) sealNoticeText = null;
       }
-      if (crossingNoticeText) {
+      if (crossingNoticeText && !cityTransition.isActive && !life.isPaused && !overlay.isOpen && fade < 0.5) {
         crossingNoticeLeftSec = Math.max(0, crossingNoticeLeftSec - rawDt);
         if (crossingNoticeLeftSec <= 0) crossingNoticeText = null;
       }
@@ -5492,6 +5496,9 @@ function drawFrame(timeMs: number, frame: XRFrame | null): void {
           accent = 'zip';
         } else if (crossingNoticeText) {
           notice = crossingNoticeText;
+          if (city.session.hydraII && notice === cityThemeForWorld(city.cartridge.id).shortCity) {
+            noticeTranslated = vrT('HYDRA-II · {0}', vrT(notice));
+          }
           accent = crossingNoticeAccent;
         } else if (
           inCab &&

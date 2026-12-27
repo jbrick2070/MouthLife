@@ -884,7 +884,7 @@ export class QuestStage {
 
   /**
    * Disposes the mounted city and everything the presenter owns: the stand-in shadow texture and the
-   * entity batch (whose own dispose() releases only two of its resources, so its geometries and
+   * entity batch (whose own dispose() releases its private resources, so the shared geometries and
    * materials are released here too).
    */
   dispose(): void {
@@ -1177,7 +1177,7 @@ export class QuestStage {
         cue = depthCueFor(frame.eye, city.stageBox, frame.metresPerUnit, this.cueScratch);
       }
     } else if (cab) {
-      cue = cockpitDepthCue(frame.metresPerUnit, this.cueScratch);
+      cue = cockpitDepthCue(frame.metresPerUnit, this.cueScratch, city.cartridge.hostId);
     } else {
       cue = depthCueFor(frame.eye, city.boardBox, frame.metresPerUnit, this.cueScratch);
     }

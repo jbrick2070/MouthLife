@@ -15,9 +15,13 @@ export const COCKPIT_DEPTH_CUE_HALF_M = 1 / 0.053;
 export function cockpitDepthCue(
   metresPerUnit: number,
   out?: { start: number; density: number },
+  hostId?: string,
 ): { start: number; density: number } {
   const start = COCKPIT_DEPTH_CUE_START_M / metresPerUnit;
-  const density = metresPerUnit / COCKPIT_DEPTH_CUE_HALF_M;
+  // Change only the far plane falloff, keeping the near 25 metres clear for gates and hands.
+  const haze = hostId === 'geyser_reef' ? 0.064 : hostId === 'prism_vault' ? 0.042
+    : hostId === 'lantern_canals' ? 0.058 : 1 / COCKPIT_DEPTH_CUE_HALF_M;
+  const density = metresPerUnit * haze;
   if (out) {
     out.start = start;
     out.density = density;

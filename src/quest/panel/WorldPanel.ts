@@ -236,6 +236,11 @@ export function drawZoneBar(g: CanvasRenderingContext2D, segments: PanelModel['s
       g.stroke();
     }
     if (seg.here) {
+      // An ink keyline behind the white rim stays legible against full gold and bright teal.
+      roundRect(g, x - 5 * k, bar.y - 5 * k, w + 10 * k, bar.h + 10 * k, 18 * k);
+      g.lineWidth = 10 * k;
+      g.strokeStyle = '#041425';
+      g.stroke();
       roundRect(g, x - 5 * k, bar.y - 5 * k, w + 10 * k, bar.h + 10 * k, 18 * k);
       g.lineWidth = 5 * k;
       g.strokeStyle = '#f8fafc';

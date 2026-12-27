@@ -45,6 +45,8 @@ export type MissionComplete = AppEventMap['mission:complete'];
 
 /** What a finished run reports (the web's MissionReport facts that the save decides). */
 export interface QuestMissionReport extends MissionComplete {
+  /** The medal used for this flight alone. It never becomes a sixth campaign cusp. */
+  journeyFinish?: MolarFinish;
   bonusRescueIons: number;
   newBest: boolean;
   nextWorldId: string | null;
@@ -101,6 +103,9 @@ export function recordQuestMission(
     : null;
   return {
     ...done,
+    ...(won && QUEST_FLIGHT_WORLD_IDS.indexOf(worldId) >= QUEST_CAMPAIGN_WORLD_IDS.length
+      ? { journeyFinish: molarFinishForGrade(after.worlds[worldId]?.bestGrade ?? breakdown.grade, true) }
+      : {}),
     unlockedHistoryNoteId,
     bonusRescueIons,
     newBest: mode === 'ARCADE' && won && breakdown.totalScore > prevBest,

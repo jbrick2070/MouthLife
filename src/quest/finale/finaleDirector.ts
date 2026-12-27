@@ -157,6 +157,7 @@ export interface FinaleDirectorConfig {
   kind: FinaleKind;
   worldIndex: number;
   plan: CityFinalePlan | null;
+  journeyFinish?: MolarFinish;
   /** All 5 campaign cities' finale plans (for Grand Ending procedural score). */
   allPlans?: readonly CityFinalePlan[];
   finishes: readonly MolarFinish[];
@@ -245,7 +246,12 @@ export class FinaleDirector {
     this.waiting = (hasCity || hasEnding) && this.viewMode === 'ride' && cfg.waitForLaunch === true;
     this.cityStart = cfg.worldIndex >= QUEST_CAMPAIGN_WORLD_IDS.length ? 0 : VR_TOUR_START;
     this.cityTourNotes = hasCity && this.cityStart < 0 && cfg.plan ? tourNotes(cfg.plan.tonic, VR_TOUR_LEAD, cfg.reducedMotion) : [];
-    this.cityBaseNotes = hasCity && cfg.plan ? finaleNotes(cfg.plan, cfg.finishes, cfg.worldIndex, cfg.reducedMotion) : [];
+    // Score a bonus flight from its own medal. The first five slots still control the original ending.
+    const scoreFinishes = [...cfg.finishes];
+    if (cfg.journeyFinish && cfg.worldIndex >= QUEST_CAMPAIGN_WORLD_IDS.length) {
+      scoreFinishes[cfg.worldIndex] = cfg.journeyFinish;
+    }
+    this.cityBaseNotes = hasCity && cfg.plan ? finaleNotes(cfg.plan, scoreFinishes, cfg.worldIndex, cfg.reducedMotion) : [];
     this.cityRingNotes = hasCity && this.cityStart < 0 && cfg.plan ? ringNotes(cfg.plan.tonic) : [];
     this.cityScore =
       hasCity && cfg.plan

@@ -463,6 +463,7 @@ export class FinaleSession {
       kind,
       worldIndex: Math.max(0, this.worldIndex),
       plan: art?.finale ?? null,
+      journeyFinish: this.report?.journeyFinish,
       allPlans,
       finishes: this.finishes,
       reducedMotion: rm,

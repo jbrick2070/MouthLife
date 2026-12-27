@@ -3,6 +3,7 @@ import { EventBus } from '../src/engine/EventBus';
 import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { BONUS_WORLD_IDS, getCartridgeById } from '../src/worlds/worldRegistry';
+import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import { hydraIIMesh } from '../src/engine/render/models/hydraII';
 
 const idle = { moveX: 0, moveZ: 0, scrubHeld: false, aimWorldPos: null,
@@ -54,6 +55,36 @@ describe('HYDRA-II', () => {
       expect(s.hydraCharge).toBe(0);
     });
   }
+  it('releases both foils and the wake on the return to Toronto, then equips a fresh kit', () => {
+    const session = new WorldSession(new EventBus());
+    const batch = new EntityBatchRenderer();
+    const visit = (id: string) => {
+      session.loadCartridge(getCartridgeById(id), createDefaultSave());
+      batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion: false, companionVisible: false });
+    };
+    const rig = batch as unknown as { foils?: ReturnType<typeof hydraIIMesh>; jetWash?: ReturnType<typeof hydraIIMesh> };
+    visit('world_6');
+    const first = rig.foils!;
+    const jets = rig.jetWash!;
+    let freed = 0;
+    for (const mesh of [first, jets]) {
+      mesh.geometry.addEventListener('dispose', () => freed++);
+      mesh.material.addEventListener('dispose', () => freed++);
+    }
+    visit('world_8');
+    expect(rig.foils).toBe(first);
+    expect(freed).toBe(0);
+    visit('world_1');
+    expect(freed).toBe(4);
+    expect(first.parent).toBeNull();
+    expect(jets.parent).toBeNull();
+    visit('world_7');
+    expect(rig.foils).not.toBe(first);
+    expect(rig.foils?.visible).toBe(true);
+    batch.dispose();
+  });
+
   it('keeps the mirrored hull and wake finite and bounded on the phone', () => {
     for (const wash of [true, false]) {
       const mesh = hydraIIMesh(wash);

@@ -429,10 +429,13 @@ export class CabAudioController {
         this.playPlaced(pos, 1.0, 1.5, () => this.sound.playDistrictSealed());
         this.emitCue('zoneSealed');
       }),
-      bus.on('floss:sliced', ({ targetsHit, zipped, epsCellsCracked }) => {
+      bus.on('floss:sliced', ({ to, targetsHit, zipped, epsCellsCracked }) => {
         if (!this.live) return;
         this.counters.floss++;
-        this.sound.playFlossSnap(targetsHit + (epsCellsCracked > 0 ? 1 : 0), zipped, session.hasPtfeFlossUpgrade);
+        // The snap comes from the far mouth. The placement bus falls back to centred audio in mono.
+        const snap = () => this.sound.playFlossSnap(targetsHit + (epsCellsCracked > 0 ? 1 : 0), zipped, session.hasPtfeFlossUpgrade);
+        if (zipped && session.hydraII) this.playPlaced(to, 0.85, 0.45, snap);
+        else snap();
       }),
       bus.on('rinse:surged', () => {
         if (!this.live) return;

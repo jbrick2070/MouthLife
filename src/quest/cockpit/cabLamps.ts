@@ -439,6 +439,22 @@ export class CabLamps {
   private pauseHighlighted = false;
   private readonly buttonColor = new THREE.Color();
   private flashAtSec = -Infinity;
+  private liftAt = -Infinity;
+  private readonly journeyLight = new THREE.Color(LAMP_COLORS.lens);
+
+  /** Reuse the two existing pod lenses. Re-entering the campaign restores the normal lamp colour. */
+  setJourneyLight(tint: string | null): void {
+    this.liftAt = -Infinity;
+    if (tint) this.journeyLight.set(tint);
+    else this.journeyLight.setHex(LAMP_COLORS.lens);
+    for (const name of ['lens-left', 'lens-right'] as const) {
+      this.looks[name].color.copy(this.journeyLight);
+    }
+  }
+
+  chargeFoils(nowSec: number): void {
+    this.liftAt = nowSec;
+  }
   private sealFlashAtSec = -Infinity;
   private flashes = 0;
   private disposed = false;
@@ -708,6 +724,13 @@ export class CabLamps {
     const L = this.looks;
     starLook(nowSec, reducedMotion, this.flashAtSec, L.star);
     jewelLooks(this.gauges, this.jewelTrio);
+    // A steady colour change on the two pods confirms new charge without covering the wayfinder.
+    const lifted = nowSec >= this.liftAt && nowSec - this.liftAt < 0.55;
+    const left = L['lens-left'], right = L['lens-right'];
+    if (lifted) left.color.setHex(0xffedab);
+    else left.color.copy(this.journeyLight);
+    right.color.copy(left.color);
+    left.halo = right.halo = lifted && !reducedMotion ? 0.76 : 0.55;
     capLook(this.speedCapped, L['jewel-cap']);
     this.synergyLit = synergyLooks(this.synergyMultiplier, nowSec, reducedMotion, this.synergyRow);
     const sealFlashing = nowSec >= this.sealFlashAtSec && nowSec - this.sealFlashAtSec < SEAL_FLASH_SEC;

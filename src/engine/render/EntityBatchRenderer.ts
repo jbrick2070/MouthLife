@@ -1142,6 +1142,7 @@ export class EntityBatchRenderer {
     if (inArcade) {
       if (this.trackedCartridge !== session.cartridge) {
         this.trackedCartridge = session.cartridge;
+        if (!session.hydraII) this.releaseFoils();
         this.siteRestoredAt.clear();
         this.standing.clear();
         this.germRolls.clear();
@@ -1775,11 +1776,24 @@ export class EntityBatchRenderer {
     this.shadowTex.needsUpdate = true;
   }
 
-  dispose(): void {
-    for (const mesh of [this.foils, this.jetWash, this.zipLanding]) {
+  /** The renderer lives across city changes. Give the campaign its original GPU footprint back. */
+  private releaseFoils(): void {
+    if (!this.foils && !this.jetWash) return;
+    for (const mesh of [this.foils, this.jetWash]) {
+      mesh?.removeFromParent();
       mesh?.geometry.dispose();
       mesh?.material.dispose();
     }
+    this.foils = undefined;
+    this.jetWash = undefined;
+    this.zipLanding.visible = false;
+    // Three uploads the same ring again on the next journey's first in-range approach.
+    this.zipLanding.geometry.dispose();
+    this.zipLanding.material.dispose();
+  }
+
+  dispose(): void {
+    this.releaseFoils();
     this.probeHullShadowMat.dispose();
     this.shadowTex.dispose();
   }

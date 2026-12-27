@@ -175,17 +175,40 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
   const allPlans = FINALE_HOST_IDS.map((id) => cityArtForHost(id)!.finale!);
   const allGold: MolarFinish[] = ['pristine', 'pristine', 'pristine', 'pristine', 'pristine'];
 
+  it('scores the extra flight from its own medal without changing campaign medals', () => {
+    const score = (journeyFinish: MolarFinish) => {
+      const dir = new FinaleDirector({
+        kind: 'city', worldIndex: QUEST_FLIGHT_WORLD_IDS.indexOf('world_7'),
+        plan: cityArtForHost('lantern_canals')!.finale!, finishes: allGold,
+        journeyFinish, reducedMotion: false, viewMode: 'lookouts', atTop: true,
+      });
+      const played: FinaleNote[] = [];
+      for (let i = 0; i < 31 * 72 && !dir.isDone; i++) {
+        const notes: FinaleNote[] = [];
+        dir.step(1 / 72, { bHeld: false, xHeld: false, aHeld: false }, notes, []);
+        played.push(...notes);
+      }
+      expect(dir.finishes).toEqual(Array(5).fill('pristine'));
+      return played;
+    };
+    expect(score('pristine')).not.toEqual(score('clean'));
+  });
+
   it.each(['world_6', 'world_8', 'world_7'])('%s earns a 30-second flight in either view and leaves all five cusps unchanged', (id) => {
     const saves = loadQuestSave(new EventBus(), memoryStorage(), 1_760_000_000_000);
     const city = PLAYABLE_CARTRIDGES[id];
     const rep = recordQuestMission(saves, makeDone(id, 'S'), city, [], 1_760_000_001_000);
     expect(pickFinaleKind(rep)).toBe('city');
     expect(rep.campaignMastered).toBe(false);
+    expect(rep.journeyFinish).toBe('polished');
+    const replay = recordQuestMission(saves, makeDone(id, 'B'), city, [], 1_760_000_002_000);
+    expect(replay.journeyFinish).toBe('polished');
     expect(questMolarFinishes(saves.getSave())).toEqual(Array(5).fill('empty'));
     const plan = cityArtForHost(city.hostId)!.finale!;
     for (const viewMode of ['lookouts', 'ride'] as const) {
       const dir = new FinaleDirector({
         kind: 'city', worldIndex: QUEST_FLIGHT_WORLD_IDS.indexOf(id), plan, finishes: questMolarFinishes(saves.getSave()),
+        journeyFinish: rep.journeyFinish,
         reducedMotion: false, viewMode, atTop: false,
       });
       const released = { bHeld: false, xHeld: false, aHeld: false };
