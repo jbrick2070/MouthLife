@@ -72,13 +72,13 @@ final class SceneAntialiasingTests: XCTestCase {
         let brushViewSrc = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/UI/BrushAlongView.swift"), encoding: .utf8)
 
         // dressGerm returns Bool and buildMutansNode returns early on clone success before fallback geometry.
-        XCTAssertTrue(spriteSrc.contains("static func dressGerm(_ root: SCNNode, rootLift: Float) -> Bool"))
+        XCTAssertTrue(spriteSrc.contains("static func dressGerm(_ root: SCNNode, rootLift: Float, compact: SCNGeometry?) -> Bool"))
         guard let mutansStart = meshSrc.range(of: "public static func buildMutansNode("),
               let mutansEnd = meshSrc.range(of: "public static func buildAcidPoolNode(", range: mutansStart.upperBound..<meshSrc.endIndex) else {
             return XCTFail("Missing buildMutansNode")
         }
         let mutansBody = String(meshSrc[mutansStart.lowerBound..<mutansEnd.lowerBound])
-        guard let dressIdx = mutansBody.range(of: "if SpriteModels.dressGerm(root, rootLift: 0.34)")?.lowerBound,
+        guard let dressIdx = mutansBody.range(of: "if SpriteModels.dressGerm(root, rootLift: 0.34, compact: compact)")?.lowerBound,
               let fallbackIdx = mutansBody.range(of: "let headSphere = SCNSphere")?.lowerBound else {
             return XCTFail("buildMutansNode must call dressGerm before creating fallback geometry")
         }

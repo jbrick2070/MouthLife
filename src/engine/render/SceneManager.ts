@@ -224,7 +224,7 @@ export class SceneManager {
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
   private journeyStage = false;
-  private lightSugarLoad: Promise<void> | null = null;
+  private readonly compactLoads: Record<'germ' | 'sugar', Promise<void> | null> = { germ: null, sugar: null };
 
   private companionArch!: CompanionArchBuild;
   /** The stage's light copies of the teeth; null until they are here. */
@@ -679,15 +679,18 @@ export class SceneManager {
   /**
    * Brings in the 3D ship, germs, sugar crystals and colonies while the game runs: fetched, decoded and warmed in the
    * background, then drawn from the next frame on. Until then, and if a file fails, the built-up shapes are drawn.
-   * On Low, HYDRA-II gets just the small crystal. No ship, germ or colony files are needed for it.
+   * On Low, HYDRA-II loads only the compact wheel and crystal, never the full sprite pack.
    */
   private loadSpriteModels(): void {
     if (!this.webglAvailable || this.graphicsState !== 'ready') return;
     if (this.activeTier === 'low') {
-      if (this.journeyStage && !this.lightSugarLoad) this.loadLightSugar();
+      if (this.journeyStage) {
+        if (!this.compactLoads.sugar) this.loadCompact('sugar');
+        if (!this.compactLoads.germ) this.loadCompact('germ');
+      }
       return;
     }
-    this.releaseLightSugar();
+    this.releaseCompactSprites();
     if (this.spriteModels) return;
     this.spriteModels = SpriteModels.load().then(async (models) => {
       if (!models) {
@@ -699,25 +702,27 @@ export class SceneManager {
     });
   }
 
-  private loadLightSugar(): void {
-    const pending = SpriteModels.loadLightSugar().then(async (mesh) => {
+  private loadCompact(kind: 'sugar' | 'germ'): void {
+    const pending = SpriteModels.loadCompact(kind).then(async (mesh) => {
       // A tier change or return to Home can interrupt the fetch or any band of the GPU upload.
-      const current = (): boolean => this.lightSugarLoad === pending;
+      const current = (): boolean => this.compactLoads[kind] === pending;
       const ready = mesh && current() && await this.warmed(mesh, current);
       if (mesh && ready && current() && this.graphicsState === 'ready') {
-        this.entityBatch.setLightSugar(mesh);
+        this.entityBatch.setCompact(kind, mesh);
       } else {
         mesh?.dispose();
-        if (current()) this.lightSugarLoad = null;
+        if (current()) this.compactLoads[kind] = null;
       }
     });
-    this.lightSugarLoad = pending;
+    this.compactLoads[kind] = pending;
   }
 
-  private releaseLightSugar(): void {
-    if (!this.lightSugarLoad) return;
-    this.lightSugarLoad = null;
-    this.entityBatch.setLightSugar(null);
+  private releaseCompactSprites(): void {
+    for (const kind of ['sugar', 'germ'] as const) {
+      if (!this.compactLoads[kind]) continue;
+      this.compactLoads[kind] = null;
+      this.entityBatch.setCompact(kind, null);
+    }
   }
 
   /**
@@ -879,7 +884,7 @@ export class SceneManager {
     this.slimeDomes = null;
     this.domeCity = cartridge;
     this.journeyStage = session.hydraII;
-    if (!this.journeyStage) this.releaseLightSugar();
+    if (!this.journeyStage) this.releaseCompactSprites();
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     // The app's stage colours: the palette as written (the VR edition keeps its own look).
@@ -957,7 +962,7 @@ export class SceneManager {
     // every stage mounts afresh.
     if (!SceneManager.showsStage(mode) && this.journeyStage) {
       this.journeyStage = false;
-      this.releaseLightSugar();
+      this.releaseCompactSprites();
     }
     if (!SceneManager.showsStage(mode) && this.citySkyline) {
       this.citySkyline.dispose();

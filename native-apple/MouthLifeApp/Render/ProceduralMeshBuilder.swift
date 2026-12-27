@@ -784,6 +784,7 @@ public final class CartridgeStageNodes {
     /// The acid puddles' one shape and material, made for this city's hills.
     var acidPuddle: SCNGeometry?
     var reefSpray: ReefSpray?
+    var compactGerm: SCNGeometry?
     public let landmarkColors: LandmarkPaletteColors
 
     private struct ColonyNodeCache {
@@ -3407,12 +3408,12 @@ public enum ProceduralMeshBuilder {
 
     /// Builds a cute, expressive hopping `S. mutans` diplococcus/chain node with glossy eyes,
     /// bioluminescent slime aura ring (`"mutans_aura"`), plus companion acid pool builder.
-    public static func buildMutansNode(tintHex: UInt32 = 0xA3E635) -> SCNNode {
+    public static func buildMutansNode(tintHex: UInt32 = 0xA3E635, compact: SCNGeometry? = nil) -> SCNNode {
         let root = SCNNode()
         root.name = "MutansEntity"
 
         // Try the cloned 3D model before constructing fallback spheres, eyes, and aura geometry.
-        if SpriteModels.dressGerm(root, rootLift: 0.34) {
+        if SpriteModels.dressGerm(root, rootLift: 0.34, compact: compact) {
             return root
         }
 

@@ -724,6 +724,9 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         stageGumShadow = EnamelShaders.GumShadow()
         stageGumHazed = false
         syncGumTier(stage.gingivaBedNode.geometry?.firstMaterial, applied: &stageGumTier)
+        if session.hydraII && !SpriteModels.useModels && !SpriteModels.testUseOld {
+            stage.compactGerm = SpriteModels.lightGerm
+        }
         spareGerms = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeGerm(on: stage) })
         sparePools = Spares((0..<GameConfig.maxMutansGlobal).map { _ in Self.makeAcidPool(on: stage) })
         let bursts = PopBursts(germHex: 0x84CC16, sugarHex: stage.landmarkColors.sucroseHex)
@@ -1785,7 +1788,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     /// A hidden germ, a child of the stage (whose root sits at the world origin, so world placement
     /// is unchanged): hidden with it on Home and torn down with it on the next mount.
     private static func makeGerm(on stage: CartridgeStageNodes) -> GermNode {
-        let node = ProceduralMeshBuilder.buildMutansNode()
+        let node = ProceduralMeshBuilder.buildMutansNode(compact: stage.compactGerm)
         configureShadowCasting(node)
         node.isHidden = true
         stage.rootNode.addChildNode(node)

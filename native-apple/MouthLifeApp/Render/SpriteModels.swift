@@ -109,27 +109,38 @@ enum SpriteModels {
     /// A germ: the rolling wheel in place of the bead chain. `root` sits `rootLift` above the ground.
     /// Returns `true` when the 3D model clone was attached, or `false` when callers should build the fallback.
     @discardableResult
-    static func dressGerm(_ root: SCNNode, rootLift: Float) -> Bool {
-        guard useModels, !testUseOld, let model = germ?.clone() else { return false }
+    static func dressGerm(_ root: SCNNode, rootLift: Float, compact: SCNGeometry?) -> Bool {
+        guard !testUseOld else { return false }
+        let model: SCNNode
+        if let compact {
+            // The light mesh is already centered on its axle. Only the full
+            // USDZ has its origin at ground level.
+            model = SCNNode(geometry: compact)
+        } else {
+            guard useModels, let full = germ?.clone() else { return false }
+            model = full
+            model.simdPosition = SIMD3<Float>(0, -germRadius, 0)
+        }
         for child in root.childNodes { child.removeFromParentNode() }
         let roll = SCNNode()
         roll.name = germRollName
         roll.simdPosition = SIMD3<Float>(0, germRadius - rootLift, 0)
-        model.simdPosition = SIMD3<Float>(0, -germRadius, 0)
         roll.addChildNode(model)
         root.addChildNode(roll)
         return true
     }
 
-    /// The same 600-triangle cluster as on Quest, already sized and grounded for the flat stage.
-    /// Load once at stage mount. A missing file leaves the built-up shards in place.
-    private static let lightSugar: SCNGeometry? = {
+    /// The Quest meshes are sized for the flat stage. Load at mount, once
+    /// per asset. A missing file leaves just that sprite on its fallback.
+    static let lightGerm = compactGeometry("vr_germ_light")
+    private static let lightSugar = compactGeometry("vr_sugar_light")
+
+    private static func compactGeometry(_ name: String) -> SCNGeometry? {
         func picture(_ name: String) -> CGImage? {
             guard let url = Bundle.main.url(forResource: name, withExtension: "webp"),
                   let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
             return CGImageSourceCreateImageAtIndex(source, 0, nil)
         }
-        let name = "vr_sugar_light"
         guard let url = Bundle.main.url(forResource: name, withExtension: "mlp"),
               let mesh = try? ModelFile.decodeMesh(Data(contentsOf: url, options: .mappedIfSafe)), mesh.uvs != nil,
               let colour = picture(name), let normal = picture(name + "_normal") else { return nil }
@@ -142,7 +153,7 @@ enum SpriteModels {
         gloss(material)
         geometry.materials = [material]
         return geometry
-    }()
+    }
 
     /// A sugar crystal: the model in place of the built-up shards and core; the orbit ring stays.
     /// `root` sits `rootLift` above the ground.

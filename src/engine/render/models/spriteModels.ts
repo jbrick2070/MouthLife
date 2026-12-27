@@ -11,6 +11,9 @@ import hydraDetailUrl from '../../../assets/models/hydra1_normal.webp?url&no-inl
 import sugarMeshUrl from '../../../assets/models/sugar.mlp?url&no-inline';
 import sugarPictureUrl from '../../../assets/models/sugar.webp?url&no-inline';
 import sugarDetailUrl from '../../../assets/models/sugar_normal.webp?url&no-inline';
+import lightGermMeshUrl from '../../../assets/models/germ_light.mlp?url&no-inline';
+import lightGermPictureUrl from '../../../assets/models/germ_light.webp?url&no-inline';
+import lightGermDetailUrl from '../../../assets/models/germ_light_normal.webp?url&no-inline';
 import lightSugarMeshUrl from '../../../assets/models/sugar_light.mlp?url&no-inline';
 import lightSugarPictureUrl from '../../../assets/models/sugar_light.webp?url&no-inline';
 import lightSugarDetailUrl from '../../../assets/models/sugar_light_normal.webp?url&no-inline';
@@ -23,7 +26,7 @@ import { COOL_RIM, createSpriteMaterial, WARM_RIM, type SpriteLook } from './spr
 /**
  * HYDRA-1, the rolling germ, the sugar crystal and the colony flower as 3D models, the Apple app's own meshes
  * (scripts/web-models/exportSprites.py). `EntityBatchRenderer` draws them in place of its built-up shapes once
- * they are here. On Low, only HYDRA-II's compact sugar loads. The built-up shapes stay if a file fails.
+ * they are here. On Low, HYDRA-II loads the compact germ and sugar independently, with a fallback for each.
  */
 
 type Finish = Omit<SpriteLook, 'colour' | 'normal'>;
@@ -117,11 +120,13 @@ export class SpriteModels {
     return mesh;
   }
 
-  /** Just the 600-triangle cut and its two 512px maps. The Low stage already has its own orbit. */
-  static async loadLightSugar(): Promise<THREE.InstancedMesh | null> {
+  /** Low uses a 900-triangle wheel or 600-triangle cluster, each with two shared 512px maps. */
+  static async loadCompact(kind: 'sugar' | 'germ'): Promise<THREE.InstancedMesh | null> {
     try {
-      const { geometry, material } = await loadOne(lightSugarMeshUrl, lightSugarPictureUrl, lightSugarDetailUrl, TOY);
-      const batch = SpriteModels.batch(geometry, material, MAX_SUGARS);
+      const { geometry, material } = kind === 'germ'
+        ? await loadOne(lightGermMeshUrl, lightGermPictureUrl, lightGermDetailUrl, TOY)
+        : await loadOne(lightSugarMeshUrl, lightSugarPictureUrl, lightSugarDetailUrl, TOY);
+      const batch = SpriteModels.batch(geometry, material, kind === 'germ' ? MAX_GERMS : MAX_SUGARS);
       const colour: THREE.Texture = material.uniforms.uColour.value;
       const detail: THREE.Texture = material.uniforms.uDetail.value;
       colour.anisotropy = detail.anisotropy = 1;
@@ -133,7 +138,7 @@ export class SpriteModels {
       });
       return batch;
     } catch (error) {
-      console.warn('models: compact sugar unavailable, keeping the built-up crystals', error);
+      console.warn('models: compact sprite unavailable, keeping the built-up shape', kind, error);
       return null;
     }
   }

@@ -111,7 +111,7 @@ describe("the flat stage's gems", () => {
     const frame = (time: number, mode: 'ARCADE' | 'REPORT' = 'ARCADE') =>
       fx.update({ dt: 1 / 60, nowSec: time, mode, session, scrubbingActive: false,
         companionSmoothness: 0, reducedMotion: true, companionVisible: false });
-    fx.setLightSugar(light);
+    fx.setCompact('sugar', light);
     for (const id of ['world_6', 'world_8', 'world_7']) {
       session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave());
       const n = session.sucroseCrystals.length;
@@ -143,7 +143,66 @@ describe("the flat stage's gems", () => {
     frame(8);
     expect(light.count).toBe(0);
     expect(inner.sucroseInst.count).toBe(session.sucroseCrystals.length);
-    fx.setLightSugar(null);
+    fx.setCompact('sugar', null);
+    expect(light.parent).toBeNull();
+    fx.dispose();
+    expect(freed).toBe(1);
+  });
+
+  it('rolls one compact germ per enemy, independently of crystal loading, and respects Reduce Motion', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    const full = models();
+    fx.setSpriteModels(full);
+    const light = batch();
+    const inner = fx as unknown as { mutansInst: THREE.InstancedMesh; mutansAuraInst: THREE.InstancedMesh };
+    const frame = (reducedMotion = true, mode: 'ARCADE' | 'REPORT' = 'ARCADE') => {
+      fx.update({ dt: 1 / 60, nowSec: 3, mode, session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion, companionVisible: false });
+      return [inner.mutansInst.count, inner.mutansAuraInst.count, light.parent ? light.count : 0,
+        full.germs.visible ? full.germs.count : 0];
+    };
+    const spawn = () => {
+      const germ = { id: 701, pos: { x: session.probePos.x - 0.85, z: session.probePos.z - 2.35 },
+        vel: { x: 1, z: 0 }, hopPhase: 1, hp: 2, stunRemaining: 0, acidDropCooldown: 4.5,
+        parentSucroseId: session.sucroseCrystals[0].id };
+      session.mutans.push(germ);
+      return germ;
+    };
+    let freed = 0;
+    light.addEventListener('dispose', () => freed++);
+    fx.setQualityTier('low');
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_6, createDefaultSave());
+    const germ = spawn();
+    expect(frame()).toEqual([1, 1, 0, 0]);
+    fx.setCompact('germ', light);
+    expect(frame()).toEqual([0, 0, 1, 0]);
+    expect(light.userData[NO_SUN_SHADOW]).toBe(true);
+    const rotation = () => light.instanceMatrix.array.slice(0, 12);
+    const still = rotation();
+    germ.pos.x += 0.35;
+    expect(frame()).toEqual([0, 0, 1, 0]);
+    expect(rotation()).toEqual(still);
+    germ.pos.x += 0.35;
+    frame(false);
+    expect(rotation()).not.toEqual(still);
+    germ.stunRemaining = 1;
+    frame();
+    expect(light.instanceColor!.array[2]).toBeGreaterThan(1);
+    fx.setQualityTier('medium');
+    expect(frame()).toEqual([0, 0, 0, 1]);
+    expect(full.germs.instanceMatrix.array.slice(0, 16)).toEqual(light.instanceMatrix.array.slice(0, 16));
+    expect(full.germs.instanceColor!.array.slice(0, 3)).toEqual(light.instanceColor!.array.slice(0, 3));
+    fx.setQualityTier('low');
+    expect(frame()).toEqual([0, 0, 1, 0]);
+    expect(frame(true, 'REPORT')).toEqual([0, 0, 0, 0]);
+    session.mutans.length = 0;
+    expect(frame()).toEqual([0, 0, 0, 0]);
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    spawn();
+    expect(frame()).toEqual([1, 1, 0, 0]);
+    fx.setCompact('germ', null);
     expect(light.parent).toBeNull();
     fx.dispose();
     expect(freed).toBe(1);

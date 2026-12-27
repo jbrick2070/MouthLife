@@ -275,11 +275,46 @@ describe('the 3D ship and germs', () => {
     const set = vi.fn();
     const scene = Object.assign(Object.create(SceneManager.prototype), {
       spriteModels: null, webglAvailable: true, graphicsState: 'ready', activeTier: 'medium',
-      entityBatch: { setSpriteModels: set }, warmed: () => Promise.resolve(warmed),
-    }) as { spriteModels: unknown; loadSpriteModels(): void };
+      compactLoads: { sugar: null, germ: null },
+      entityBatch: { setSpriteModels: set, setCompact: vi.fn() }, warmed: () => Promise.resolve(warmed),
+    }) as {
+      spriteModels: unknown; loadSpriteModels(): void; releaseCompactSprites(): void;
+      activeTier: string; journeyStage: boolean; entityBatch: { setCompact: ReturnType<typeof vi.fn> };
+      compactLoads: Record<'germ' | 'sugar', Promise<void> | null>;
+    };
     return { scene, set };
   };
   const models = () => ({ group: new THREE.Group(), dispose: vi.fn() }) as unknown as SpriteModels;
+
+  it('retries only the missing Low sprite and discards a late wheel when the stage is gone', async () => {
+    const { scene } = game(true);
+    scene.activeTier = 'low';
+    scene.journeyStage = true;
+    const sugar = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);
+    const germ = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);
+    const disposed = vi.spyOn(germ, 'dispose');
+    let finish!: (mesh: THREE.InstancedMesh) => void;
+    const delayed = new Promise<THREE.InstancedMesh>((resolve) => { finish = resolve; });
+    let retry = false;
+    const load = vi.spyOn(SpriteModels, 'loadCompact').mockImplementation(async (kind) =>
+      kind === 'sugar' ? sugar : retry ? delayed : null
+    );
+    scene.loadSpriteModels();
+    scene.loadSpriteModels();
+    await Promise.all(Object.values(scene.compactLoads));
+    expect(scene.entityBatch.setCompact.mock.calls).toEqual([['sugar', sugar]]);
+    retry = true;
+    scene.loadSpriteModels();
+    expect(load.mock.calls.filter(([kind]) => kind === 'germ')).toHaveLength(2);
+    expect(load.mock.calls.filter(([kind]) => kind === 'sugar')).toHaveLength(1);
+    const pending = scene.compactLoads.germ;
+    scene.releaseCompactSprites();
+    finish(germ);
+    await pending;
+    expect(disposed).toHaveBeenCalledTimes(1);
+    expect(scene.entityBatch.setCompact).not.toHaveBeenCalledWith('germ', germ);
+    expect(scene.compactLoads).toEqual({ sugar: null, germ: null });
+  });
 
   it('are asked for again at the next stage when a file did not come through', async () => {
     const load = vi.spyOn(SpriteModels, 'load').mockResolvedValueOnce(null).mockResolvedValue(models());

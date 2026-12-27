@@ -623,6 +623,7 @@ export class EntityBatchRenderer {
   private siteHaloMat: THREE.ShaderMaterial;
   private sucroseInst: THREE.InstancedMesh;
   private lightSugar: THREE.InstancedMesh | null = null;
+  private lightGerm: THREE.InstancedMesh | null = null;
   private sugarOrbits?: THREE.InstancedMesh;
   private sucroseMat: THREE.ShaderMaterial;
   private shardInst: THREE.InstancedMesh;
@@ -1069,11 +1070,12 @@ export class EntityBatchRenderer {
   }
 
   /** This warm batch owns its two textures. Never enable the full sprite pack for it. */
-  setLightSugar(mesh: THREE.InstancedMesh | null): void {
-    if (mesh === this.lightSugar) return;
-    this.lightSugar?.removeFromParent();
-    this.lightSugar?.dispose();
-    this.lightSugar = mesh;
+  setCompact(kind: 'sugar' | 'germ', mesh: THREE.InstancedMesh | null): void {
+    const key = kind === 'germ' ? 'lightGerm' : 'lightSugar';
+    if (mesh === this[key]) return;
+    this[key]?.removeFromParent();
+    this[key]?.dispose();
+    this[key] = mesh;
     if (mesh) {
       mesh.userData[NO_SUN_SHADOW] = true;
       this.arcadeEntitiesGroup.add(mesh);
@@ -1442,11 +1444,12 @@ export class EntityBatchRenderer {
     this.commit(this.bridgeInst, bCount);
 
     // 3. S. mutans streptococcal chains: bouncy squash & stretch + acid aura rings
+    const wheels = models?.germs ?? (session.hydraII && this.qualityTier === 'low' ? this.lightGerm : null);
     let mCount = 0;
     for (const m of report ? NONE : session.mutans) {
       if (mCount >= 16) break;
-      if (models) {
-        this.placeRollingGerm(models, mCount, m, session, reducedMotion, pushShadow);
+      if (wheels) {
+        this.placeRollingGerm(wheels, mCount, m, session, reducedMotion, pushShadow);
         mCount++;
         continue;
       }
@@ -1478,10 +1481,11 @@ export class EntityBatchRenderer {
       pushShadow(m.pos.x, y, m.pos.z, 1.2 * (1 - hop * 0.4));
       mCount++;
     }
-    this.commit(this.mutansInst, models ? 0 : mCount);
-    this.commit(this.mutansAuraInst, models ? 0 : mCount);
-    if (models) {
-      this.commit(models.germs, mCount);
+    this.commit(this.mutansInst, wheels ? 0 : mCount);
+    this.commit(this.mutansAuraInst, wheels ? 0 : mCount);
+    if (this.lightGerm && wheels !== this.lightGerm) this.commit(this.lightGerm, 0);
+    if (wheels) {
+      this.commit(wheels, mCount);
       if (this.germRolls.size > mCount) {
         for (const id of this.germRolls.keys()) if (!session.mutans.some((m) => m.id === id)) this.germRolls.delete(id);
       }
@@ -1708,7 +1712,7 @@ export class EntityBatchRenderer {
    * and the teeth a little fuller than their walls, so the drawn wheel keeps clear of them. Look only.
    */
   private placeRollingGerm(
-    models: SpriteModels,
+    wheels: THREE.InstancedMesh,
     index: number,
     m: WorldSession['mutans'][number],
     session: WorldSession,
@@ -1737,9 +1741,9 @@ export class EntityBatchRenderer {
     this.dummy.scale.setScalar(1);
     this.dummy.updateMatrix();
     this.dummy.rotation.order = 'XYZ';
-    models.germs.setMatrixAt(index, this.dummy.matrix);
+    wheels.setMatrixAt(index, this.dummy.matrix);
     // A germ the rinse has stopped turns icy blue, as before.
-    models.germs.setColorAt(index, m.stunRemaining > 0 ? this.tmpColor.setRGB(0.36, 0.85, 1.5) : this.tmpColor.setRGB(1, 1, 1));
+    wheels.setColorAt(index, m.stunRemaining > 0 ? this.tmpColor.setRGB(0.36, 0.85, 1.5) : this.tmpColor.setRGB(1, 1, 1));
     pushShadow(at.x, y, at.z, 1.2);
   }
 
@@ -1874,7 +1878,8 @@ export class EntityBatchRenderer {
 
   dispose(): void {
     this.releaseFoils();
-    this.setLightSugar(null);
+    this.setCompact('sugar', null);
+    this.setCompact('germ', null);
     this.probeHullShadowMat.dispose();
     this.shadowTex.dispose();
   }
