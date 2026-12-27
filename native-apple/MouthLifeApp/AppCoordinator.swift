@@ -1560,11 +1560,13 @@ public final class AppCoordinator {
         sceneController.resetStageInput()
         NativeSoundEngine.shared.setFinaleDucked(true)
         reportAfterFinale = thenReport
+        let inlays = bonusHostId == nil ? HydraInlays() : HydraInlays(worlds: save.worlds)
+        if bonusHostId != nil { sceneController.setHydraInlays(inlays) }
         crumb(#"finale starts (\#(kind), city \#(worldIndex))"#)
         withAnimation(.easeOut(duration: 0.2)) {
             finale = CityFinaleRequest(
                 kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion,
-                qualityTier: pictureQuality, bonusHostId: bonusHostId
+                qualityTier: pictureQuality, bonusHostId: bonusHostId, inlays: inlays
             )
         }
         // A show lasts 30 to 90 s and needs no touch: the screen must not dim and lock over it.
@@ -1654,7 +1656,7 @@ public final class AppCoordinator {
         // The stage is built for the quality it will be shown at, not the last screen's.
         applyAutomaticQuality()
         setStagePause(false, by: #"a new stage"#)
-        sceneController.mountStage(for: session)
+        sceneController.mountStage(for: session, inlays: HydraInlays(worlds: currentSave.worlds))
         NativeSoundEngine.shared.playOrbitalDive()
         transition(to: .arcade)
         // A new player's city 1 gets the coach, one thing at a time, instead of the city's whole

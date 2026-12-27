@@ -225,7 +225,10 @@ final class BetaFeedbackTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let coord = try String(contentsOf: root.appendingPathComponent("MouthLifeApp/AppCoordinator.swift"), encoding: .utf8)
-        for fn in ["public func launchArcadeWorld(", "public func launchPulpRescue("] {
+        for (fn, mount) in [
+            ("public func launchArcadeWorld(", "sceneController.mountStage(for: session, inlays: HydraInlays(worlds: currentSave.worlds))"),
+            ("public func launchPulpRescue(", "sceneController.mountStage(for: session)")
+        ] {
             guard let start = coord.range(of: fn),
                   let end = coord.range(of: "\n    }\n", range: start.upperBound..<coord.endIndex) else {
                 return XCTFail("Missing \(fn)")
@@ -233,7 +236,7 @@ final class BetaFeedbackTests: XCTestCase {
             let body = String(coord[start.lowerBound..<end.lowerBound])
             guard let resolveIdx = body.range(of: "applyAutomaticQuality(resolved: resolvedQuality)")?.lowerBound,
                   let pendingIdx = body.range(of: "pendingLaunchQuality = resolvedQuality")?.lowerBound,
-                  let mountIdx = body.range(of: "sceneController.mountStage(for: session)")?.lowerBound,
+                  let mountIdx = body.range(of: mount)?.lowerBound,
                   let transIdx = body.range(of: "transition(to: ")?.lowerBound else {
                 return XCTFail("\(fn) must resolve quality once, stash pendingLaunchQuality, mount, and transition")
             }

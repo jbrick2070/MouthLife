@@ -129,7 +129,7 @@ import { FinaleDrift } from './models/finaleDrift';
 import { driftSheetNow, finaleEarthNow, loadCreditsCity, skyStripNow } from './models/finaleDriftArt';
 import { FINALE_SKIES, FINALE_SKY_TOP } from './models/finaleSkyStrip';
 import type { CityKit } from './models/cityKits';
-import { hydraIIMesh } from './models/hydraII';
+import { hydraIIMesh, type HydraInlays } from './models/hydraII';
 import { finaleShip, type FinaleShip } from './models/finaleShip';
 import { keepInPicture } from './models/shipInPicture';
 import { SIGN_BADGE, signBadge } from './models/signBadge';
@@ -160,6 +160,7 @@ export interface FinaleCity3D {
 
 /** How the show is drawn: the game's quality tier (default Ultra), and whether the ending plays. */
 export interface FinaleLookOptions {
+  inlays?: HydraInlays;
   quality?: QualityTier;
   withEnding?: boolean;
 }
@@ -1910,7 +1911,7 @@ export class FinaleStage3D {
     this.ship = this.renderer ? finaleShip(this.quality) : null;
     this.showShip(craft);
     if (this.signIndex >= FINALE_HOST_IDS.length) {
-      const wings = hydraIIMesh(false);
+      const wings = hydraIIMesh(false, look.inlays);
       wings.visible = true;
       wings.renderOrder = 10;
       this.track(wings.material);

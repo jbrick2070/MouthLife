@@ -2,6 +2,22 @@ import XCTest
 @testable import MouthLifeCore
 
 final class HydraIITests: XCTestCase {
+    func testInlaysOnlyFollowIndividualClearsEvenWithMissingRecords() {
+        XCTAssertEqual(HydraInlays(worlds: ["world_6": createDefaultWorldRecord(unlocked: true)]), HydraInlays())
+        for mask in 0..<8 {
+            var worlds: [String: WorldRecord] = [:]
+            for (index, id) in WorldRegistry.bonusWorldIds.enumerated() where (mask & (1 << index)) != 0 {
+                var record = createDefaultWorldRecord(unlocked: true)
+                record.completed = true
+                worlds[id] = record
+            }
+            let inlays = HydraInlays(worlds: worlds)
+            XCTAssertEqual(inlays.reef, (mask & 1) != 0)
+            XCTAssertEqual(inlays.vault, (mask & 2) != 0)
+            XCTAssertEqual(inlays.baltimore, (mask & 4) != 0)
+        }
+    }
+
     func testReefArmorOutlastsTheBrushAndAccraKeepsItsOwnBadge() throws {
         let reef = WorldSession(cartridge: try XCTUnwrap(WorldRegistry.cartridge(forId: "world_6")))
         XCTAssertEqual(formatWorldMechanicPill(for: reef)?.text, "Fluoride armor 0%")

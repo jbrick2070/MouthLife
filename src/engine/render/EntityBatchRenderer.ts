@@ -28,7 +28,7 @@ import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
 import type { SpriteModels } from './models/spriteModels';
 import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
-import { hydraIIMesh } from './models/hydraII';
+import { hydraIIGeometry, hydraIIMesh, hydraInlays, type HydraInlays } from './models/hydraII';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
 import { acidPuddleGeometry, acidPuddleMaterial, setAcidHills } from './models/acidPuddle';
 import { BEACON_GEM_RADIUS, buildOrbitRing, gemGeometry, lensGeometry, lensMaterial, orbitMaterial, SITE_GEM_RADIUS, strandGeometry, whitened } from './models/stageGems';
@@ -561,6 +561,7 @@ export class EntityBatchRenderer {
   /** Includes hover on Low and clearance under the model on slopes. */
   get hullHeight(): number { return this.probeGroup.position.y; }
 
+  private inlays = hydraInlays();
   private foils?: ReturnType<typeof hydraIIMesh>;
   private jetWash?: ReturnType<typeof hydraIIMesh>;
   private readonly landingRim = new THREE.Vector3();
@@ -1268,7 +1269,7 @@ export class EntityBatchRenderer {
     this.probeGroup.scale.set(zipStretch, zipping ? 0.85 : 1.0, zipping ? 0.9 : 1.0);
 
     if (session.hydraII && !this.foils) {
-      this.foils = hydraIIMesh(false);
+      this.foils = hydraIIMesh(false, this.inlays);
       this.jetWash = hydraIIMesh(true);
       this.probeGroup.add(this.foils, this.jetWash);
     }
@@ -1816,6 +1817,18 @@ export class EntityBatchRenderer {
 
   markTexturesNeedsUpdate(): void {
     this.shadowTex.needsUpdate = true;
+  }
+
+  /** A launch or a win can change the paint even on the same cartridge. Keep the rig and jets. */
+  setHydraInlays(marks: HydraInlays): void {
+    const old = this.inlays;
+    if (old.reef === marks.reef && old.vault === marks.vault && old.baltimore === marks.baltimore) return;
+    this.inlays = marks;
+    if (this.foils) {
+      const last = this.foils.geometry;
+      this.foils.geometry = hydraIIGeometry(false, marks);
+      last.dispose();
+    }
   }
 
   /** The renderer lives across city changes. Give the campaign its original GPU footprint back. */

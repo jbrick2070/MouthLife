@@ -118,6 +118,7 @@ function backOutN(x: number): number {
 }
 
 export interface CityFinaleOptions {
+  inlays?: import('../engine/render/models/hydraII').HydraInlays;
   /** 'city': one city's finale. 'ending': the ending alone. 'city+ending': the last city, then the ending. */
   kind: 'city' | 'ending' | 'city+ending';
   /** Campaign index (0..4) of the city just cleaned; ignored for 'ending'. */
@@ -744,7 +745,7 @@ export class CityFinaleOverlay implements OverlayView {
           this.opts.finishes,
           this.opts.reducedMotion,
           { tier: stardustDebug.forceClosedForm ? null : tier, parts },
-          { quality: this.opts.quality, withEnding: parts.includes('ending') }
+          { quality: this.opts.quality, withEnding: parts.includes('ending'), inlays: this.opts.inlays }
         );
         if (stage.ok) {
           this.stage3d = stage;

@@ -628,7 +628,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         }
     }
 
-    @MainActor public func mountStage(for session: WorldSession) {
+    /// Update the ship circling the report with the discovery just earned.
+    @MainActor func setHydraInlays(_ inlays: HydraInlays) {
+        stageLock.lock()
+        defer { stageLock.unlock() }
+        hydraFoils.apply(inlays)
+    }
+
+    @MainActor public func mountStage(for session: WorldSession, inlays: HydraInlays = HydraInlays()) {
         // The render thread may be in the middle of the old stage's frame (see `stageLock`): wait
         // for that frame to end, then keep it out until the new stage is whole.
         stageLock.lock()
@@ -675,6 +682,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
 
         SpriteModels.useModels = qualityTier != .low
         SpriteModels.preload()
+        if session.hydraII { hydraFoils.apply(inlays) }
         hydraFoils.wings.isHidden = !session.hydraII
         hydraFoils.drive(speed: 0, zip: false, charged: false, still: true)
         HydraModel.setStageLook(aurora: cart.hostId == "orbit_aurora", on: probeRig)

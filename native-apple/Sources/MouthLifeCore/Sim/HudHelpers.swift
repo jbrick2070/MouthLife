@@ -1019,6 +1019,20 @@ public func cityAfterWin(
     return place + 1 < campaignWorldIds.count ? campaignWorldIds[place + 1] : nil
 }
 
+/// The victory report's three discoveries, carried into the next flight.
+/// Old saves can lack any or all of these records. An unlock alone earns no paint.
+public struct HydraInlays: Equatable, Sendable {
+    public let reef: Bool
+    public let vault: Bool
+    public let baltimore: Bool
+
+    public init(worlds: [String: WorldRecord] = [:]) {
+        reef = worlds["world_6"]?.completed == true
+        vault = worlds["world_8"]?.completed == true
+        baltimore = worlds["world_7"]?.completed == true
+    }
+}
+
 /// The victory screen can offer another journey without extending the five-city campaign.
 public func reportNextCity(worldId: String, worlds: [String: WorldRecord]) -> String? {
     let campaign = WorldRegistry.campaignWorldIds

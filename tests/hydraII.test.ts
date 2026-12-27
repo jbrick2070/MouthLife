@@ -6,11 +6,11 @@ import { uiTranslator } from '../src/i18n/uiTranslator';
 import { reefArmorLabel } from '../src/ui/hudHelpers';
 import { TelemetryHudOverlay } from '../src/ui/TelemetryHudOverlay';
 import { EventBus } from '../src/engine/EventBus';
-import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { createDefaultSave, createDefaultWorldRecord } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
 import { BONUS_WORLD_IDS, getCartridgeById } from '../src/worlds/worldRegistry';
 import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
-import { hydraIIMesh } from '../src/engine/render/models/hydraII';
+import { hydraIIMesh, hydraInlays } from '../src/engine/render/models/hydraII';
 
 const idle = { moveX: 0, moveZ: 0, scrubHeld: false, aimWorldPos: null,
   fireFlossRequested: false, fireRinseRequested: false, fireDiscloseRequested: false };
@@ -160,6 +160,72 @@ describe('HYDRA-II', () => {
       expect(s.hydraCharge).toBe(0);
     });
   }
+  it('puts each discovery on its own part of the ship, even with missing or out-of-order clears', () => {
+    const plain = hydraIIMesh(false);
+    const base = plain.geometry.getAttribute('position');
+    const paint = plain.geometry.getAttribute('color').array;
+    expect(hydraInlays({ world_6: createDefaultWorldRecord(true) })).toEqual(hydraInlays());
+    for (let mask = 0; mask < 8; mask++) {
+      const worlds = Object.fromEntries(BONUS_WORLD_IDS
+        .filter((_, i) => mask & (1 << i))
+        .map(id => [id, { ...createDefaultWorldRecord(true), completed: true }]));
+      const mesh = hydraIIMesh(false, hydraInlays(worlds));
+      const pos = mesh.geometry.getAttribute('position');
+      const colors = mesh.geometry.getAttribute('color');
+      expect(pos.count / 3).toBeLessThan(1600);
+      expect(pos.count).toBe(colors.count);
+      expect(pos.array.every(Number.isFinite) && colors.array.every(Number.isFinite)).toBe(true);
+      expect(pos.array.subarray(0, base.array.length)).toEqual(base.array);
+      const repainted = new Set<number>();
+      for (let i = 0; i < base.count; i++) {
+        const j = 3 * i;
+        if (colors.array[j] !== paint[j] || colors.array[j+1] !== paint[j+1] || colors.array[j+2] !== paint[j+2]) {
+          repainted.add(Math.sign(base.getZ(i)));
+        }
+      }
+      expect(repainted.has(-1)).toBe(!!(mask & 1));
+      expect(repainted.has(1)).toBe(!!(mask & 4));
+      expect(pos.count > base.count).toBe(!!(mask & 2));
+      for (let i = base.count; i < pos.count; i++) {
+        // The trim surrounds the glass and stays inside the wings.
+        expect(Math.abs(pos.getZ(i))).toBeLessThan(0.5);
+        expect(Math.hypot(pos.getX(i) - 0.24, pos.getZ(i))).toBeGreaterThan(0.22);
+      }
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    }
+    plain.geometry.dispose();
+    plain.material.dispose();
+  });
+
+  it('refreshes a first win and replay in place, and drops earned colors on reset', () => {
+    const batch = new EntityBatchRenderer();
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
+    batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+      companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+    const rig = batch as unknown as { foils: ReturnType<typeof hydraIIMesh>; jetWash: ReturnType<typeof hydraIIMesh> };
+    const { foils, jetWash } = rig;
+    const old = foils.geometry;
+    let freed = 0;
+    old.addEventListener('dispose', () => freed++);
+    const earned = hydraInlays({ world_6: { ...createDefaultWorldRecord(true), completed: true } });
+    batch.setHydraInlays(earned);
+    const fresh = foils.geometry;
+    expect(freed).toBe(1);
+    expect(fresh.getAttribute('color').array).not.toEqual(old.getAttribute('color').array);
+    batch.setHydraInlays({ ...earned });
+    expect(foils.geometry).toBe(fresh);
+    fresh.addEventListener('dispose', () => freed++);
+    batch.setHydraInlays(hydraInlays());
+    expect(foils.geometry.getAttribute('color').array).toEqual(old.getAttribute('color').array);
+    expect(freed).toBe(2);
+    expect(rig.foils).toBe(foils);
+    expect(rig.jetWash).toBe(jetWash);
+    expect(jetWash.visible).toBe(false);
+    batch.dispose();
+  });
+
   it('releases both foils and the wake on the return to Toronto, then equips a fresh kit', () => {
     const session = new WorldSession(new EventBus());
     const batch = new EntityBatchRenderer();

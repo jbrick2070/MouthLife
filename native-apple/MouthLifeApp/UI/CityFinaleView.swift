@@ -15,6 +15,7 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     /// Campaign index (0...4) of the city just cleaned; ignored for `.ending`.
     public let worldIndex: Int
     public let bonusHostId: String?
+    public let inlays: HydraInlays
     /// Each campaign piece's finish once this clear is counted.
     public let finishes: [MolarFinish]
     public let reducedMotion: Bool
@@ -22,10 +23,12 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     /// stand the 3D models in the city's ending where it has them (docs/apple-models-plan.md, S4).
     public let qualityTier: QualityTier
 
-    public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool, qualityTier: QualityTier = .ultra, bonusHostId: String? = nil) {
+    public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool, qualityTier: QualityTier = .ultra, bonusHostId: String? = nil,
+                inlays: HydraInlays = HydraInlays()) {
         self.kind = kind
         self.worldIndex = worldIndex
         self.bonusHostId = bonusHostId
+        self.inlays = inlays
         self.finishes = finishes
         self.reducedMotion = reducedMotion
         self.qualityTier = qualityTier

@@ -1687,7 +1687,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let rig = ProceduralMeshBuilder.buildHydraProbe()
         probeRig = rig
         if request.bonusHostId != nil {
-            let foils = HydraFoils()
+            let foils = HydraFoils(inlays: request.inlays)
             foils.wings.isHidden = false
             rig.hullNode.addChildNode(foils.wings)
         }

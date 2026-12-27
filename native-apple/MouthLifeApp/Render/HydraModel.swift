@@ -1,4 +1,5 @@
 import Foundation
+import MouthLifeCore
 import SceneKit
 
 /// HYDRA-1 as a 3D model (docs/apple-models-plan.md): a Meshy model, cut to 16,000 triangles in
@@ -172,7 +173,7 @@ enum HydraModel {
 /// The same faceted HYDRA-II rails as the flat web game. One geometry for both wings and a second
 /// for the exhaust. They share the base ship's local axes and add no physics bodies or shadow passes.
 final class HydraFoils {
-    private struct Rail: Decodable {
+    private struct Rail: Decodable, Sendable {
         let finish: String
         let stations: [[Float]]
         init(from decoder: Decoder) throws {
@@ -181,21 +182,29 @@ final class HydraFoils {
             stations = try list.decode([[Float]].self)
         }
     }
-    private struct Kit: Decodable {
+    private struct Kit: Decodable, Sendable {
         let finishes: [String: [String]]
         let foils: [Rail]
         let wash: [Rail]
+        let canopy: [[Float]]
+        let canopyColors: [[String]]
     }
 
+    private static let kit: Kit? = {
+        guard let url = Bundle.main.url(forResource: "hydra-ii", withExtension: "json", subdirectory: "AppleModels"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(Kit.self, from: data)
+    }()
+    private var inlays: HydraInlays
     let wings = SCNNode()
     private let wash = SCNNode()
 
-    init() {
+    init(inlays: HydraInlays = HydraInlays()) {
+        self.inlays = inlays
         wings.name = "hydra_ii"
         wings.isHidden = true
-        guard let url = Bundle.main.url(forResource: "hydra-ii", withExtension: "json", subdirectory: "AppleModels"),
-              let data = try? Data(contentsOf: url), let kit = try? JSONDecoder().decode(Kit.self, from: data) else { return }
-        wings.geometry = Self.geometry(kit.foils, kit)
+        guard let kit = Self.kit else { return }
+        wings.geometry = Self.geometry(kit.foils, kit, inlays: inlays)
         wash.geometry = Self.geometry(kit.wash, kit)
         wash.geometry?.firstMaterial?.writesToDepthBuffer = false
         wash.simdPosition.x = -0.93
@@ -205,6 +214,13 @@ final class HydraFoils {
             node.renderingOrder = 42
         }
         wings.addChildNode(wash)
+    }
+
+    // Only at mount or a first clear, under the stage lock. The jets never change.
+    func apply(_ marks: HydraInlays) {
+        guard marks != inlays, let kit = Self.kit else { return }
+        inlays = marks
+        wings.geometry = Self.geometry(kit.foils, kit, inlays: marks)
     }
 
     func drive(speed: Double, zip: Bool, charged: Bool, still: Bool) {
@@ -217,16 +233,28 @@ final class HydraFoils {
         }
     }
 
-    private static func geometry(_ rails: [Rail], _ kit: Kit) -> SCNGeometry {
+    private static func paint(_ finish: String, sign: Float, inlays: HydraInlays) -> String {
+        // Port is -Z. Keep the marks on the same physical wing through a turn.
+        if sign < 0 && inlays.reef {
+            return finish == "iris" ? "lagoon" : finish == "pearl" ? "foam" : finish
+        }
+        if sign > 0 && inlays.baltimore {
+            return finish == "iris" ? "amber" : finish == "pearl" ? "sun" : finish
+        }
+        return finish
+    }
+
+    private static func geometry(_ rails: [Rail], _ kit: Kit, inlays: HydraInlays = HydraInlays()) -> SCNGeometry {
         let profile: [(Float, Float)] = [(-0.6,1),(0.6,1),(1,0.55),(1,-0.55),(0.6,-1),(-0.6,-1),(-1,-0.55),(-1,0.55)]
         var points: [SCNVector3] = []
         var colors: [Float] = []
         for rail in rails {
             let stations = rail.stations
-            guard stations.count >= 2, stations.allSatisfy({ $0.count == 5 }),
-                  let swatch = kit.finishes[rail.finish], swatch.count == 5 else { continue }
-            let tints = swatch.map { RenderBridge.linearSIMD3(hex: UInt32($0, radix: 16) ?? 0xffffff) }
+            guard stations.count >= 2, stations.allSatisfy({ $0.count == 5 }) else { continue }
             for sign: Float in [-1, 1] {
+                let finish = Self.paint(rail.finish, sign: sign, inlays: inlays)
+                guard let swatch = kit.finishes[finish], swatch.count == 5 else { continue }
+                let tints = swatch.map { RenderBridge.linearSIMD3(hex: UInt32($0, radix: 16) ?? 0xffffff) }
                 func emit(_ index: Int, _ side: Int, _ tint: Int) {
                     let s = stations[index], (u, v) = profile[side % 8], c = tints[tint]
                     points.append(SCNVector3(s[0], s[1] + s[3] * v, sign * (s[2] + s[4] * u)))
@@ -242,6 +270,27 @@ final class HydraFoils {
                         for end in [0, stations.count - 1] {
                             emit(end,0,1); emit(end,i,1); emit(end,i+1,1)
                         }
+                    }
+                }
+            }
+        }
+        // Match the two creases in hydraII.ts. The jewel sits outside the live Surge Core.
+        if inlays.vault, kit.canopy.count >= 2, kit.canopy.allSatisfy({ $0.count == 5 }),
+           kit.canopyColors.count == 4, kit.canopyColors.allSatisfy({ $0.count == kit.canopy.count }) {
+            let enamel = kit.canopyColors.map { row in
+                row.map { RenderBridge.linearSIMD3(hex: UInt32($0, radix: 16) ?? 0xffffff) }
+            }
+            for sign: Float in [-1, 1] {
+                for side: Float in [-1, 1] {
+                    func emit(_ index: Int, _ edge: Int) {
+                        let s = kit.canopy[index], e = Float(edge)
+                        let c = enamel[side < 0 ? 1 - edge : 2 + edge][index]
+                        points.append(SCNVector3(s[0], s[1] - e * s[3], sign * (s[2] + e * side * s[4])))
+                        colors += [c.x, c.y, c.z, 1]
+                    }
+                    for i in 1..<kit.canopy.count {
+                        emit(i-1,0); emit(i-1,1); emit(i,0)
+                        emit(i,0); emit(i-1,1); emit(i,1)
                     }
                 }
             }

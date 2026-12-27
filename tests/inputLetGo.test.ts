@@ -973,8 +973,13 @@ describe('everything that holds a finger is told to let go', () => {
     // one writer of the stage's pause
     expect(coordinator.match(/sceneController\.arcadePaused = /g)?.length).toBe(1);
     // both launches take the pause off before the stage is mounted
-    const mounts = coordinator.match(/setStagePause\(false, by: #"a new stage"#\)\n\s*sceneController\.mountStage\(for: session\)/g);
-    expect(mounts?.length).toBe(2);
+    const mounts = Array.from(coordinator.matchAll(
+      /setStagePause\(false, by: #"a new stage"#\)\n\s*sceneController\.mountStage\((.*)\)/g
+    ), match => match[1]);
+    expect(mounts.sort()).toEqual([
+      'for: session',
+      'for: session, inlays: HydraInlays(worlds: currentSave.worlds)',
+    ]);
     expect(coordinator.match(/sceneController\.mountStage\(/g)?.length).toBe(2);
     // ...and so do going Home, every change of screen and a finale
     expect(between(coordinator, '    public func returnToHub() {', '\n    }\n')).toContain('setStagePause(false, by:');

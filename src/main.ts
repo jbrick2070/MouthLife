@@ -19,6 +19,7 @@ import { WatchSettingsPush, readWatchSettings, startWatchLink } from './engine/w
 import * as diary from './engine/diagnostics/testDiary';
 import { closeBrushIntroCard, isBrushIntroCardOpen, showBrushIntroCard } from './ui/brushIntroCard';
 import { requestMotionPermissionIfNeeded } from './engine/motionPermission';
+import { hydraInlays } from './engine/render/models/hydraII';
 import { SceneManager } from './engine/render/SceneManager';
 import {
   applyTextSize,
@@ -316,7 +317,11 @@ function bootstrapMouthLife(): void {
     if (currentMode === 'ARCADE' && kind !== 'ending') input.resetGamepadForScreenChange();
     sound.stopScrub();
     sound.setFinaleDucked(true);
+    // The award is already saved. Wear it in the victory flight and on the report's circling ship.
+    const inlays = bonusWorldId ? hydraInlays(saveSys.getSave().worlds) : undefined;
+    if (inlays) sceneMgr.entityBatch.setHydraInlays(inlays);
     const overlay = new CityFinaleOverlay({
+      inlays,
       kind,
       bonusWorldId,
       worldIndex,
@@ -940,7 +945,9 @@ function bootstrapMouthLife(): void {
       if (molarFinishes().filter((f) => f === 'empty').length <= 1) sound.preloadFinaleTrack(-1);
     }
     const cartridge = getCartridgeById(worldId);
-    session.loadCartridge(cartridge, saveSys.getSave(), mode);
+    const launchSave = saveSys.getSave();
+    session.loadCartridge(cartridge, launchSave, mode);
+    if (session.hydraII) sceneMgr.entityBatch.setHydraInlays(hydraInlays(launchSave.worlds));
     sceneMgr.mountCartridgeMesh(cartridge, session);
     // The same for the pictures of its 3D ending (asking for a city lets the last one's go, so after the mount).
     if (mode === 'ARCADE') void preloadCityEnding(campaignIndex, molarFinishes(), sceneMgr.getActiveQualityTier());
