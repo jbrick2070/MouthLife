@@ -449,8 +449,8 @@ export class OralSurfaceGrid {
     return false;
   }
 
-  /** After a center cut, keep a productive heading. Otherwise take the smallest turn
-   * toward remaining armor in front, within the filament's reach. Only queried on a cast.
+  /** After a center cut, keep a productive heading. Otherwise favor a small turn
+   * toward armor in front that the normal fracture wave reaches. Only queried on a cast.
    * Row order breaks symmetric ties the same way on Swift and JS. */
   aimAtDomeEdge(dome: EpsDomeDef, from: Vec2, forward: Vec2): Vec2 | null {
     if (!this.activeEpsCells) return null;
@@ -461,24 +461,30 @@ export class OralSurfaceGrid {
     const z1 = Math.min(this.gridH - 1, Math.floor((cz + radius) / CELL_SIZE));
     const endX = from.x + forward.x * FLOSS_LENGTH;
     const endZ = from.z + forward.z * FLOSS_LENGTH;
+    const widthSq = EPS_FLOSS_CRACK_HALF_WIDTH ** 2;
     let best = 0, aimX = 0, aimZ = 0;
     for (let z = z0; z <= z1; z++) {
       for (let x = x0; x <= x1; x++) {
-        if (!(this.flags[z * this.gridW + x] & CellFlag.EPS_ARMOR)) continue;
+        const flags = this.flags[z * this.gridW + x];
+        if (!(flags & CellFlag.EPS_ARMOR) || !(flags & CellFlag.PAINTABLE)) continue;
         const wx = (x + 0.5) * CELL_SIZE, wz = (z + 0.5) * CELL_SIZE;
         if ((wx - cx) ** 2 + (wz - cz) ** 2 > radius * radius) continue;
         // The fracture is wider than the cleaning thread, including at both ends.
-        if (distancePointToSegmentSq2D(wx, wz, from.x, from.z, endX, endZ) <= EPS_FLOSS_CRACK_HALF_WIDTH ** 2) return forward;
+        if (distancePointToSegmentSq2D(wx, wz, from.x, from.z, endX, endZ) <= widthSq) return forward;
         const dx = wx - from.x, dz = wz - from.z;
-        const d2 = dx * dx + dz * dz;
-        if (d2 > FLOSS_LENGTH * FLOSS_LENGTH) continue;
-        const d = Math.sqrt(d2); // any cell at the origin already returned forward
-        const alignment = (dx * forward.x + dz * forward.z) / d;
-        if (alignment > best + 1e-9) {
-          best = alignment;
-          aimX = dx / d;
-          aimZ = dz / d;
-        }
+        const d = Math.sqrt(dx * dx + dz * dz); // the origin already returned forward
+        const ux = dx / d, uz = dz / d;
+        // Direct hits outrank tip hits. For a direct hit turn as little as possible.
+        // Otherwise aim for the closest edge and check the real fracture capsule.
+        const alignment = ux * forward.x + uz * forward.z;
+        if (alignment <= 1e-9) continue;
+        const score = d <= FLOSS_LENGTH ? 1 + alignment : FLOSS_LENGTH / d;
+        if (score <= best + 1e-9) continue;
+        const tipX = from.x + ux * FLOSS_LENGTH, tipZ = from.z + uz * FLOSS_LENGTH;
+        if (distancePointToSegmentSq2D(wx, wz, from.x, from.z, tipX, tipZ) > widthSq) continue;
+        best = score;
+        aimX = ux;
+        aimZ = uz;
       }
     }
     return best > 0 ? { x: aimX, z: aimZ } : null;

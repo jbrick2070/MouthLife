@@ -18,8 +18,10 @@ export const prismVaultCartridge: WorldCartridge = {
   parTimeSec: 345,
   basePellicleDensity: 0.5,
   baselinePh: 6.9,
-  probeSpawn: { x: 8, z: 13 },
-  probeSpawnFacingRad: Math.PI / 2,
+  // Face the dome just inside smart aim (5.2). The closest armored row is at
+  // z = 22.625, beyond even the 2.5375 reach of an overdriven Hydro-Sonic brush.
+  probeSpawn: { x: 10, z: 25.18 },
+  probeSpawnFacingRad: -Math.PI / 2,
   challengeBlurb:
     'Find a slime dome in each room. Cut it open with Floss or use Surge. Check behind you after the drop!',
   districts: [

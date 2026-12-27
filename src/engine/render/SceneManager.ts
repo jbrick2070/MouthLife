@@ -48,7 +48,7 @@ import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
 import { createStageSurface, loadStageFilm, setHydraSight, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
-import { createSlimeDomes, showSlimeDomes } from './slimeDomes';
+import { createSlimeDomes, hasVaultShell, showSlimeDomes } from './slimeDomes';
 import { ContextLossWatchdog } from './contextLossWatchdog';
 import { RinseBackdrop } from './RinseBackdrop';
 import { PacerPropRig, type PacerVisualState } from './PacerPropRig';
@@ -602,13 +602,13 @@ export class SceneManager {
   }
 
   /**
-   * Stands the city's slime domes once their shader is known to run; until then, on a device that cannot run it and on
-   * the low quality level, the floor's own pattern marks them. Asked for once a stage, when the level is above low.
+   * Until the shader is ready, the floor pattern marks the armor. Only the static
+   * panes in Prism Vault stand on Low. Warm them once, including across tier changes.
    */
   private async standSlimeDomes(): Promise<void> {
     const stage = this.cartridgeStage;
     const city = this.domeCity;
-    if (!stage || !city || this.activeTier === 'low' || !this.webglAvailable) return;
+    if (!stage || !city || !this.webglAvailable || (this.activeTier === 'low' && !hasVaultShell(city))) return;
     this.domeCity = null;
     const domes = createSlimeDomes(city, this.enamelMat.material.uniforms);
     if (!domes) return;
@@ -1134,6 +1134,10 @@ export class SceneManager {
 
     if (stageShown && session.cartridge) {
       this.citySkyline?.update(frameDt, nowSec, session, this.reducedMotion);
+      // Skip the transparent pass once the last pane has cracked.
+      if (this.slimeDomes?.userData.vaultShell) {
+        this.slimeDomes.visible = session.grid.getEpsArmorRemainingRatio() > 0;
+      }
       this.enamelMat.setCompanionOverride({ active: false });
       this.enamelMat.setHighlightedTooth(null);
       if (session.grid.syncRgbaBuffer(session.chemistry, session.cartridge.bChannelMode)) {

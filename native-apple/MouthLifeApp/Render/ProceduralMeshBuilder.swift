@@ -2724,7 +2724,8 @@ public enum ProceduralMeshBuilder {
         // 8. EPS Quorum-Sensing Domes (World 5): medium and ultra stand a real dome over each; low keeps the
         // pattern on the floor alone.
         var epsDomeNodes: [String: SCNNode] = [:]
-        if let domes = cartridge.epsDomes, SpriteModels.useModels, !SpriteModels.testUseOld {
+        if let domes = cartridge.epsDomes,
+           SpriteModels.useModels || cartridge.hostId == "prism_vault", !SpriteModels.testUseOld {
             for (index, dome) in domes.enumerated() {
                 let dNode = buildSlimeDome(cartridge: cartridge, dome: dome, phase: Float(index) * 1.7)
                 dNode.name = "eps_dome_\(dome.id)"
@@ -3615,10 +3616,12 @@ public enum ProceduralMeshBuilder {
         """
     }
 
-    /// Station Aurora's slime dome: a wobbling glass-green shell over one `epsDomes` entry, open wherever the
-    /// grid's armour has been cracked (the game's own texture, blue). Web twin: slimeDomes.ts.
+    /// The vault has rigid panes. Aurora has soft glass. Both open where the armor grid
+    /// is cracked (the game texture's blue channel). Web twin: slimeDomes.ts.
     static func buildSlimeDome(cartridge: WorldCartridge, dome: EpsDomeDef, phase: Float) -> SCNNode {
-        let around = 40, up = 14
+        let vault = cartridge.hostId == "prism_vault"
+        let around = vault ? 18 : 40, up = vault ? 5 : 14
+        var corners: [CGPoint] = []
         let middle = sampleTerrainHeight(cartridge: cartridge, x: dome.cx, z: dome.cz)
         var positions: [SCNVector3] = []
         var normals: [SCNVector3] = []
@@ -3626,7 +3629,11 @@ public enum ProceduralMeshBuilder {
         for iy in 0...up {
             let theta = Double(iy) / Double(up) * .pi / 2
             for ix in 0...around {
-                let phi = Double(ix) / Double(around) * 2 * .pi
+                let stagger = vault ? 0.5 * Double(iy) : 0
+                let phi = (Double(ix) - stagger) / Double(around) * 2 * .pi
+                // Every triangle has all three corner weights, including the fan at the top.
+                let corner = (ix + iy) % 3
+                corners.append(vault ? CGPoint(x: corner == 0 ? 1 : 0, y: corner == 1 ? 1 : 0) : .zero)
                 let x = -cos(phi) * sin(theta)
                 let y = max(0, cos(theta))
                 let z = sin(phi) * sin(theta)
@@ -3652,7 +3659,7 @@ public enum ProceduralMeshBuilder {
             // the shared grid texture makes SceneKit ask for texture coordinates, or the shell is not drawn at all
             sources: [
                 SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals),
-                SCNGeometrySource(textureCoordinates: [CGPoint](repeating: .zero, count: positions.count))
+                SCNGeometrySource(textureCoordinates: corners)
             ],
             elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
         )
@@ -3662,14 +3669,16 @@ public enum ProceduralMeshBuilder {
         material.cullMode = .back
         material.writesToDepthBuffer = false
         material.blendMode = .alpha
-        material.shaderModifiers = [.geometry: slimeDomeVertex, .fragment: slimeDomeFragment]
+        material.shaderModifiers = vault
+            ? [.geometry: vaultDomeVertex, .fragment: vaultDomeFragment]
+            : [.geometry: slimeDomeVertex, .fragment: slimeDomeFragment]
         material.setValue(
             NSValue(scnVector4: SCNVector4(Float(dome.cx), Float(dome.cz), Float(dome.radius), phase)), forKey: "domeVec"
         )
         material.setValue(
             NSValue(scnVector3: SCNVector3(Float(cartridge.worldWidth), Float(cartridge.worldDepth), 0)), forKey: "domeWorld"
         )
-        material.setValue(NSNumber(value: Float(0)), forKey: "domeTime")
+        if !vault { material.setValue(NSNumber(value: Float(0)), forKey: "domeTime") }
         geometry.materials = [material]
         let node = SCNNode()
         node.simdPosition = SIMD3<Float>(Float(dome.cx), Float(middle), Float(dome.cz))
@@ -3679,6 +3688,46 @@ public enum ProceduralMeshBuilder {
         node.addChildNode(shell)
         return node
     }
+
+    // The same static, single-sample glass on all graphics tiers. Skip the clock even
+    // when Reduce Motion is off. SceneKit expects linear, premultiplied output.
+    private static let vaultDomeVertex = """
+    #pragma arguments
+    float4 domeVec;
+    float3 domeWorld;
+    #pragma varyings
+    float2 paneUV;
+    float3 paneCorner;
+    float3 paneUnit;
+    #pragma body
+    float2 corner = _geometry.texcoords[0];
+    out.paneCorner = float3(corner, 1.0 - corner.x - corner.y);
+    out.paneUnit = _geometry.normal;
+    out.paneUV = (domeVec.xy + _geometry.normal.xz * domeVec.z * 0.96) / domeWorld.xy;
+    """
+
+    private static let vaultDomeFragment = """
+    #pragma arguments
+    texture2d<float> surfaceMap;
+    #pragma transparent
+    #pragma body
+    constexpr sampler armourSampler(filter::linear, address::clamp_to_edge);
+    float3 pixels = in.paneCorner / max(fwidth(in.paneCorner), float3(0.0001));
+    float3 pane = normalize(cross(dfdx(in.paneUnit), dfdy(in.paneUnit)));
+    float armour = surfaceMap.sample(armourSampler, in.paneUV).b;
+    if (armour < 0.5) { discard_fragment(); }
+    float seam = 1.0 - smoothstep(0.18, 1.02, min(pixels.x, min(pixels.y, pixels.z)));
+    float foot = 1.0 - smoothstep(0.025, 0.075, in.paneUnit.y);
+    float lip = (1.0 - smoothstep(0.57, 0.95, armour)) * smoothstep(0.065, 0.20, in.paneUnit.y);
+    float light = abs(dot(pane, float3(-0.50, 0.78, 0.37)));
+    float glint = smoothstep(0.90, 0.99, light);
+    float3 glass = mix(float3(0.06, 0.21, 0.64), float3(0.08, 0.96, 0.74), light);
+    float3 col = mix(glass, float3(0.56, 0.96, 1.0), max(max(seam, foot), glint));
+    col = mix(col, float3(1.0, 0.82, 0.33), lip);
+    float a = 0.14 + light * 0.17 + 0.27 * seam + 0.54 * foot + 0.53 * lip + 0.20 * glint;
+    a = min(a, 0.78) * _output.color.a;
+    _output.color = float4(pow(col, float3(2.2)) * a, a);
+    """
 
     private static var slimeDomeVertex: String {
         """

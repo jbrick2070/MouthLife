@@ -23,7 +23,8 @@ export const START_HEADINGS: Readonly<Record<string, number>> = {
   // Look across the west reef at the canoe, down the canal at the riverboat and east into the vault.
   world_6: -2.62,
   world_7: 0.09,
-  world_8: -0.37,
+  // Star Dock: split the view between the dome due north and the satellite to the east.
+  world_8: -1.15,
   // Pulp Rescue: south-southeast toward the fissure stubs & watertower; route leg +49.4 deg (delta 24.6 deg), watertower +99.0 deg (delta 25.0 deg).
   pulp_rescue: 1.29,
 };

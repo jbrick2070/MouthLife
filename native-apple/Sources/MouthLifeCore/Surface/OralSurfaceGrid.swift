@@ -554,8 +554,8 @@ public final class OralSurfaceGrid {
         return flags[gz * gridW + gx].contains(.epsArmor)
     }
 
-    /// Preserve a cast that can crack armor. Otherwise turn as little as possible toward
-    /// a remaining cell in front and within reach. Row order settles ties as on the web.
+    /// Preserve a cast that can crack armor. Otherwise prefer a small turn to a direct
+    /// hit, then the closest edge the tip can crack. Row order settles ties as on the web.
     func aimAtDomeEdge(_ dome: EpsDomeDef, from: Vec2, forward: Vec2) -> Vec2? {
         guard activeEpsCells > 0 else { return nil }
         let size = GameConfig.cellSize, reach = GameConfig.flossLength, width = GameConfig.epsFlossCrackHalfWidth
@@ -568,20 +568,22 @@ public final class OralSurfaceGrid {
         var best = 0.0
         var aim: Vec2?
         for z in z0...z1 {
-            for x in x0...x1 where flags[z * gridW + x].contains(.epsArmor) {
+            for x in x0...x1 where flags[z * gridW + x].contains([.epsArmor, .paintable]) {
                 let p = Vec2(x: (Double(x) + 0.5) * size, z: (Double(z) + 0.5) * size)
                 let rx = p.x - dome.cx, rz = p.z - dome.cz
                 if rx * rx + rz * rz > dome.radius * dome.radius { continue }
                 if distancePointToSegmentSq2D(p, from, end) <= width * width { return forward }
                 let dx = p.x - from.x, dz = p.z - from.z
-                let d2 = dx * dx + dz * dz
-                if d2 > reach * reach { continue }
-                let d = sqrt(d2) // any cell at the origin already returned forward
-                let alignment = (dx * forward.x + dz * forward.z) / d
-                if alignment > best + 1e-9 {
-                    best = alignment
-                    aim = Vec2(x: dx / d, z: dz / d)
-                }
+                let d = sqrt(dx * dx + dz * dz) // the origin already returned forward
+                let unit = Vec2(x: dx / d, z: dz / d)
+                let alignment = unit.x * forward.x + unit.z * forward.z
+                if alignment <= 1e-9 { continue }
+                let score = d <= reach ? 1 + alignment : reach / d
+                if score <= best + 1e-9 { continue }
+                let tip = Vec2(x: from.x + unit.x * reach, z: from.z + unit.z * reach)
+                if distancePointToSegmentSq2D(p, from, tip) > width * width { continue }
+                best = score
+                aim = unit
             }
         }
         return aim

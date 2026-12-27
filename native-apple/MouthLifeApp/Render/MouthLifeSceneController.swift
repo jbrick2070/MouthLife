@@ -185,6 +185,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     private var effectsClock: Float?
     private weak var effectsStage: CartridgeStageNodes?
     private var domeMaterials: [SCNMaterial] = []
+    private var lastVaultArmor: Double?
 
     /// The gum follows the quality level as the enamel does; written only when it changes.
     private func syncGumTier(_ material: SCNMaterial?, applied: inout QualityTier?) {
@@ -707,7 +708,8 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             // SceneKit takes the last material given a property as its owner, without keeping it alive: set on the
             // enamel again, or a dome freed with this stage is what a later grid size is reported to.
             arcadeEnamelController.material.setValue(arcadeEnamelController.uploader.materialProperty, forKey: "surfaceMap")
-            EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId, gumHex: cart.palette.gingivaHex, domeCalm: 0.7)
+            EnamelShaders.setStageSky(material: arcadeEnamelController.material, hostId: cart.hostId,
+                                      gumHex: cart.palette.gingivaHex, domeCalm: cart.hostId == "prism_vault" ? 0.42 : 0.7)
         }
         // Tells the stage gum's shader to take the dive's far-side sun (see gingivaSurfaceModifierMSL).
         stage.gingivaBedNode.geometry?.firstMaterial?.setValue(
@@ -1986,14 +1988,26 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         if effectsStage !== stage {
             effectsStage = stage
             effectsClock = nil
+            lastVaultArmor = nil
             domeMaterials = stage.epsDomeNodes.values.compactMap { $0.childNodes.first?.geometry?.firstMaterial }
         }
+        // A static pane has no clock to refresh its binding when the uploader swaps
+        // images. Rebind only when the armor changes, leaving the enamel as owner.
+        let vault = cart.hostId == "prism_vault"
+        if vault, !domeMaterials.isEmpty, lastVaultArmor != snap.epsArmorRemainingRatio {
+            lastVaultArmor = snap.epsArmorRemainingRatio
+            let map = arcadeEnamelController.uploader.materialProperty
+            for material in domeMaterials { material.setValue(map, forKey: "surfaceMap") }
+            arcadeEnamelController.material.setValue(map, forKey: "surfaceMap")
+        }
         let effectsNow = reducedMotion ? 0 : sceneNowSec
-        if effectsClock != effectsNow, !snap.acidPools.isEmpty || !domeMaterials.isEmpty {
+        if effectsClock != effectsNow, !snap.acidPools.isEmpty || (!vault && !domeMaterials.isEmpty) {
             effectsClock = effectsNow
             let time = NSNumber(value: effectsNow)
             stage.acidPuddle?.firstMaterial?.setValue(time, forKey: "acidTime")
-            for material in domeMaterials { material.setValue(time, forKey: "domeTime") }
+            if !vault {
+                for material in domeMaterials { material.setValue(time, forKey: "domeTime") }
+            }
         }
         // at most as many as the web draws
         for p in snap.acidPools.prefix(12) {

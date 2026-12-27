@@ -433,6 +433,35 @@ describe('bonus city routes', () => {
     }
   });
 
+  it('faces the first vault dome without auto-scrubbing it, then cracks it with a tap', () => {
+    const vault = getCartridgeById('world_8');
+    const dock = vault.epsDomes![0];
+    const { session, bus } = makeSession(vault, save => {
+      save.unlockedUpgrades.push('hydro_sonic_pulse');
+      save.equippedUpgrades.brush = 'hydro_sonic_pulse';
+      save.remineralizedOverdriveRuns = 1;
+    });
+    expect(session.hasHydroSonicUpgrade && session.overdriveActive).toBe(true);
+    expect(session.probeFacingRad).toBeCloseTo(-Math.PI / 2);
+    expect(session.probePos.x).toBe(dock.cx);
+    expect(session.probePos.z).toBeGreaterThan(dock.cz + dock.radius);
+    let blocked = 0;
+    bus.on('eps:deflected', () => blocked++);
+    for (let i = 0; i < 180; i++) session.step(1 / 60, { ...IDLE, scrubHeld: true });
+    expect(blocked).toBe(0);
+    expect(session.grid.isEpsArmoredAt(dock.cx, dock.cz)).toBe(true);
+    session.step(1 / 60, { ...IDLE, fireFlossRequested: true });
+    expect(session.grid.isEpsArmoredAt(dock.cx, dock.cz)).toBe(false);
+    // Both flanks are beyond the tip, but the normal fracture wave still reaches.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 20; i++) session.step(1 / 60, IDLE);
+      const before = session.grid.getEpsArmorRemainingRatio();
+      session.step(1 / 60, { ...IDLE, fireFlossRequested: true });
+      expect(session.grid.getEpsArmorRemainingRatio()).toBeLessThan(before);
+      expect(side * Math.cos(session.probeFacingRad)).toBeGreaterThan(0);
+    }
+  });
+
   it('gives the opening view of the pier a quiet start before the first zip prompt', () => {
     const canal = getCartridgeById('world_7');
     const { session } = makeSession(canal);
@@ -748,7 +777,8 @@ describe('Prism Vault smart Floss', () => {
     expect(aim(10.125, 20.125)).toEqual(north); // an armored cell centered on the probe
     expect(aim(10, 25)).toEqual(north); // the existing shockwave reaches beyond the tip
     s.grid.applyFlossSegment(10, 23.55, 10, 19.55, 0.16);
-    expect(aim(10, 25)).toBeNull(); // only the distant sides and back remain
+    expect(aim(10, 25)?.x).toBeLessThan(0); // a side is within the tip's fracture radius
+    expect(aim(10, 28)).toBeNull();
     expect(aim(7.5, 23)).toEqual(north); // already aimed at the left edge
     s.grid.applyFlossSegment(10, 20, 10, 20, 3);
     expect(aim(10, 23)).toBeNull();

@@ -108,10 +108,27 @@ final class QAFixTests: XCTestCase {
         XCTAssertEqual(aim(10.125, 20.125), north)
         XCTAssertEqual(aim(10, 25), north)
         _ = grid.applyFlossSegment(x0: 10, z0: 23.55, x1: 10, z1: 19.55, halfWidth: 0.16)
-        XCTAssertNil(aim(10, 25))
+        XCTAssertLessThan(try XCTUnwrap(aim(10, 25)).x, 0)
+        XCTAssertNil(aim(10, 28))
         XCTAssertEqual(aim(7.5, 23), north)
         _ = grid.applyFlossSegment(x0: 10, z0: 20, x1: 10, z1: 20, halfWidth: 3)
         XCTAssertNil(aim(10, 23))
+    }
+
+    func testThreeFlossTapsFromStarDockReachTheCenterAndBothSides() throws {
+        let vault = try XCTUnwrap(WorldRegistry.cartridge(forId: "world_8"))
+        let s = WorldSession(cartridge: vault, save: SaveSystem.createDefaultSave(), mode: .arcade, events: EventBus())
+        for side in [0.0, -1.0, 1.0] {
+            for _ in 0..<20 { s.step(dt: 1.0 / 60) }
+            let before = s.grid.epsArmorCount
+            s.step(dt: 1.0 / 60, input: SessionInputCommand(fireFlossRequested: true))
+            XCTAssertLessThan(s.grid.epsArmorCount, before)
+            if side == 0 {
+                XCTAssertFalse(s.grid.isEpsArmoredAt(x: 10, z: 20))
+            } else {
+                XCTAssertGreaterThan(side * cos(s.probeFacingRad), 0)
+            }
+        }
     }
 
     func testVaultKeepsExplicitAimAndDoesNotTurnBackwards() throws {

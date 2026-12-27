@@ -931,8 +931,8 @@ public let world8PrismVault = WorldCartridge(
     parTimeSec: 345.0,
     basePellicleDensity: 0.5,
     baselinePh: 6.9,
-    probeSpawn: Vec2(x: 8.0, z: 13.0),
-    probeSpawnFacingRad: 1.5707963267948966,
+    probeSpawn: Vec2(x: 10.0, z: 25.18),
+    probeSpawnFacingRad: -1.5707963267948966,
     districts: [
         DistrictDef(
             id: "vault_port",

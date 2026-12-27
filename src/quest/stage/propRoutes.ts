@@ -50,8 +50,8 @@ export const PROP_ROUTES: Readonly<Record<string, PropRoute>> = {
   },
   // Vault: enter high, cut across the inner prism, then take the lower exit.
   world_8: {
-    points: [p(8, 13), p(12, 10), p(16.2, 10), p(21.8, 10), p(32, 10), p(38, 13.2), p(38, 18.8), p(39, 22), p(42.2, 22), p(47.8, 22), p(53.3, 23.5), p(54, 13)],
-    zips: [2, 5, 8],
+    points: [p(10, 25.18), p(10, 20), p(12, 10), p(16.2, 10), p(21.8, 10), p(32, 10), p(38, 13.2), p(38, 18.8), p(39, 22), p(42.2, 22), p(47.8, 22), p(53.3, 23.5), p(54, 13)],
+    zips: [3, 6, 9],
   },
   // Pulp Rescue: round the fissure vent's stubs and a loop of the crown.
   pulp_rescue: { points: [p(8, 16), p(11, 19.5), p(21, 19.5), p(25, 12), p(16, 8.5), p(8, 12)], zips: [] },

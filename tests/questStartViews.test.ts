@@ -22,6 +22,7 @@ describe('G6: VR first-view start headings and city captures', () => {
       const start = cart.probeSpawn;
       const route = routeFor(cart);
       expect(route.points.length).toBeGreaterThanOrEqual(2);
+      expect(route.points[0]).toEqual(start);
       const p1 = route.points[1];
       const legBearing = Math.atan2(p1.z - start.z, p1.x - start.x);
       const legDelta = Math.abs(wrapAngle(legBearing - heading));

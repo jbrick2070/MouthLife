@@ -4,10 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 import { SceneManager } from '../src/engine/render/SceneManager';
-import { createSlimeDomes, FLOOR_UNDER_DOME, showSlimeDomes, SLIME_DOME } from '../src/engine/render/slimeDomes';
+import { createSlimeDomes, FLOOR_UNDER_DOME, showSlimeDomes, SLIME_DOME, VAULT_SHELL } from '../src/engine/render/slimeDomes';
+import { prismVaultCartridge as vault } from '../src/worlds/prismVaultCartridge';
 import { orbitalBiofilmDomeCartridge as aurora } from '../src/worlds/orbitalBiofilmDomeCartridge';
 
-describe("Station Aurora's slime domes on the flat stage", () => {
+describe('Slime domes on the flat stage', () => {
   const enamel = new EnamelBiophysicsMaterial().material.uniforms;
   const domes = createSlimeDomes(aurora, enamel)!;
 
@@ -75,13 +76,37 @@ describe("Station Aurora's slime domes on the flat stage", () => {
     expect(createSlimeDomes({ ...aurora, epsDomes: undefined }, enamel)).toBeNull();
   });
 
+  it('gives every pane in the vault three distinct corners and keeps the shield anchored to its own hill', () => {
+    const panes = createSlimeDomes(vault, enamel)!;
+    const pos = panes.geometry.getAttribute('position');
+    const unit = panes.geometry.getAttribute('aLocal');
+    const uv = panes.geometry.getAttribute('uv');
+    const index = panes.geometry.index!;
+    expect(index.count / 3).toBe(648);
+    for (let i = 0; i < index.count; i += 3) {
+      const corners = [0, 1, 2].map(k => index.getX(i + k));
+      const weights = corners.map(v => uv.getX(v) + 2 * uv.getY(v));
+      expect(weights.sort()).toEqual([0, 1, 2]);
+    }
+    for (let i = 0; i < pos.count; i++) {
+      if (unit.getY(i) > 1e-6) continue;
+      expect(pos.getY(i)).toBeCloseTo(sampleTerrainHeight(vault, pos.getX(i), pos.getZ(i)) - SLIME_DOME.sink, 4);
+    }
+    expect(panes.material.uniforms.uSurfaceTex).toBe(enamel.uSurfaceTex);
+    expect(panes.material.transparent).toBe(true);
+    expect(panes.material.depthWrite).toBe(false);
+    expect(panes.material.side).toBe(THREE.FrontSide);
+    expect(panes.material.vertexShader + panes.material.fragmentShader).not.toContain('uMotionTime');
+    expect(panes.material.fragmentShader).toContain('if (armour < 0.5) discard;');
+  });
+
   describe('on a stage', () => {
-    function game(warmed: () => Promise<boolean>, tier: string) {
+    function game(warmed: () => Promise<boolean>, tier: string, city = aurora) {
       const asked = vi.fn(warmed);
       const uniforms = new EnamelBiophysicsMaterial().material.uniforms;
       const stage = { group: new THREE.Group() };
       const scene = Object.assign(Object.create(SceneManager.prototype), {
-        webglAvailable: true, activeTier: tier, enamelMat: { material: { uniforms } }, cartridgeStage: stage, domeCity: aurora, slimeDomes: null, warmed: asked,
+        webglAvailable: true, activeTier: tier, enamelMat: { material: { uniforms } }, cartridgeStage: stage, domeCity: city, slimeDomes: null, warmed: asked,
       }) as { activeTier: string; cartridgeStage: unknown; slimeDomes: unknown; standSlimeDomes(): Promise<void> };
       return { scene, stage, asked, floor: () => uniforms.uEpsFloor.value as number };
     }
@@ -104,6 +129,24 @@ describe("Station Aurora's slime domes on the flat stage", () => {
       await scene.standSlimeDomes();
       expect(asked).toHaveBeenCalledTimes(1);
       expect(stage.group.children).toHaveLength(1);
+    });
+
+    it('keeps one static vault shell across tier changes, or the full footprint if warming fails', async () => {
+      for (const runs of [true, false]) {
+        const { scene, stage, asked, floor } = game(async () => runs, 'low', vault);
+        const pending = scene.standSlimeDomes();
+        scene.activeTier = 'medium';
+        await Promise.all([pending, scene.standSlimeDomes()]);
+        expect(asked).toHaveBeenCalledTimes(1);
+        expect(stage.group.children).toHaveLength(runs ? 1 : 0);
+        expect(floor()).toBe(runs ? VAULT_SHELL.floor : 1);
+        const shell = stage.group.children[0] ?? null;
+        for (const tier of ['low', 'ultra', 'low'] as const) {
+          showSlimeDomes(shell, enamel, tier);
+          expect(!!shell?.visible).toBe(runs);
+          expect(enamel.uEpsFloor.value).toBe(runs ? VAULT_SHELL.floor : 1);
+        }
+      }
     });
 
     it('stay away from a stage that has gone meanwhile', async () => {
