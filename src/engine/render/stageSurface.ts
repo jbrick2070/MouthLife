@@ -12,7 +12,70 @@ import { fetchModelTexture, inTime } from './models/modelFetch';
  * The shared shader's text stays as it is: the VR edition patches it by its exact lines. This makes a second text
  * from it. Each edit must find its line exactly once; if one does not, the stage keeps the shared shader.
  */
+// Flat game only. Metal twin in EnamelShaders.swift.
+const HYDRA_SIGHT = /* glsl */ `
+uniform vec3 uHydraCenter;
+uniform vec2 uHydraAxis;
+// The wall stays opaque. Measure the distance from its view ray to a short
+// stroke of HYDRA-II in ship space. Only strokes behind this pixel can light it.
+float hydraStroke(vec3 p, vec3 eye, vec3 start, vec3 end) {
+    vec3 a = p - start;
+    vec3 b = end - start;
+    vec3 projected = b - eye * dot(b, eye);
+    float along = clamp(dot(a, projected) / max(dot(projected, projected), 0.0001), 0.0, 1.0);
+    vec3 gap = a - b * along;
+    float behind = dot(gap, eye);
+    return length(gap - eye * behind) + 0.5 * (1.0 - smoothstep(0.0, 0.28, behind));
+}
+
+// Project the two swept foils, cockpit and brush onto the occluding enamel.
+// A dark keyline keeps the mint edges visible even on freshly polished teeth.
+vec3 hydraSight(vec3 enamel, vec3 offset, vec3 eye, vec2 axis) {
+    float depth = dot(offset, eye);
+    vec3 side = offset - eye * depth;
+    if (depth < -1.2 || dot(side, side) > 3.61) return enamel;
+    vec2 across = vec2(-axis.y, axis.x);
+    vec3 p = vec3(dot(offset.xz, axis), offset.y, dot(offset.xz, across));
+    vec3 v = vec3(dot(eye.xz, axis), eye.y, dot(eye.xz, across));
+    float hull = hydraStroke(p, v, vec3(-0.43, 0.0, 0.0), vec3(0.32, 0.0, 0.0)) - 0.36;
+    float wingL = hydraStroke(p, v, vec3(0.35, 0.06, -0.72), vec3(-0.88, 0.38, -1.20));
+    float wingR = hydraStroke(p, v, vec3(0.35, 0.06, 0.72), vec3(-0.88, 0.38, 1.20));
+    float spar = hydraStroke(p, v, vec3(-0.40, 0.13, -0.98), vec3(-0.40, 0.13, 0.98));
+    float stem = hydraStroke(p, v, vec3(0.36, -0.07, 0.0), vec3(1.10, -0.32, 0.0));
+    float brush = hydraStroke(p, v, vec3(1.10, -0.32, -0.26), vec3(1.10, -0.32, 0.26)) - 0.105;
+    float edge = min(min(hull, brush), min(min(wingL, wingR) - 0.125, min(spar, stem) - 0.068));
+    if (edge > 0.085) return enamel;
+
+    // A glassy blue fill leaves the tooth's shading visible. The gold brush
+    // has a stripe of white bristles on its leading side.
+    vec3 ink = vec3(0.028, 0.094, 0.21);
+    vec3 ice = vec3(0.57, 1.0, 0.98);
+    vec3 tint = mix(vec3(0.02, 0.12, 0.34), vec3(0.04, 0.61, 0.75), smoothstep(-0.32, -0.025, edge));
+    vec3 fill = mix(enamel, tint, 0.76);
+    vec3 glass = mix(fill, ice, 1.0 - smoothstep(0.006, 0.033, abs(edge + 0.055)));
+    vec3 canopy = p - vec3(0.22, 0.16, 0.0);
+    float lens = length(canopy - v * dot(canopy, v));
+    glass = mix(glass, ice, (1.0 - smoothstep(0.04, 0.15, lens)) * 0.85);
+    // Measure across the head perpendicular to both the sight line and
+    // the brush bar, so turning the ship never moves the stripe off the bar.
+    vec2 normal = vec2(v.y, -v.x) / max(length(v.xy), 0.001);
+    float tip = smoothstep(-0.035, 0.031, dot(p.xy - vec2(1.10, -0.32), normal));
+    vec3 gold = mix(vec3(1.0, 0.62, 0.12), vec3(1.0, 0.98, 0.73), tip);
+    vec3 mark = mix(glass, gold, 1.0 - smoothstep(-0.039, -0.004, brush));
+    mark = mix(mark, ink, smoothstep(-0.022, 0.012, edge));
+    return mix(mark, enamel, smoothstep(0.023, 0.061, edge));
+}
+`;
+
 const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
+  [
+    'gl_FragColor.rgb = mix(gl_FragColor.rgb, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);',
+    `gl_FragColor.rgb = mix(gl_FragColor.rgb, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);
+    if (crownSide && uHydraCenter.x > 0.0 && abs(vWorldPos.x - uHydraCenter.x) < 4.0
+        && vWorldPos.z > uHydraCenter.z - 1.8 && vWorldPos.z < uHydraCenter.z + 7.0) {
+      gl_FragColor.rgb = hydraSight(gl_FragColor.rgb, vWorldPos - uHydraCenter, V, uHydraAxis);
+    }`,
+  ],
   // The arch round the board is for show: the board's plaque, read at its nearest edge, stays off it.
   // A wall's crown fills its collision box, so its widest part read the next cell's plaque: a window with a pale rim.
   // It reads the street a little further out along its own side instead, and wears that as a soft collar at the neck,
@@ -199,7 +262,7 @@ export function stageSurfaceShader(shared: string): string | null {
     if (at < 0 || text.indexOf(from, at + 1) >= 0) return null;
     text = text.slice(0, at) + to + text.slice(at + from.length);
   }
-  return text;
+  return HYDRA_SIGHT + text;
 }
 
 /**
@@ -214,6 +277,8 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
     vertexColors: shared.vertexColors,
     uniforms: {
       ...shared.uniforms,
+      uHydraCenter: { value: new THREE.Vector3() },
+      uHydraAxis: { value: new THREE.Vector2() },
       uStageFilm: { value: null },
       uStageFilmLook: { value: new THREE.Vector2(0, FILM_REPEATS) },
       uStageSkyLow: STAGE_SKY.low,
@@ -229,6 +294,19 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
   });
   material.defaultAttributeValues = shared.defaultAttributeValues;
   return material;
+}
+
+/** Disabled by a zero centre. All playable positions have positive X. */
+export function setHydraSight(
+  material: THREE.ShaderMaterial, active: boolean, x: number, y: number, z: number, facing: number
+): void {
+  const center = material.uniforms.uHydraCenter.value as THREE.Vector3;
+  if (!active) {
+    center.set(0, 0, 0);
+    return;
+  }
+  center.set(x, y, z);
+  (material.uniforms.uHydraAxis.value as THREE.Vector2).set(Math.cos(facing), Math.sin(facing));
 }
 
 /**

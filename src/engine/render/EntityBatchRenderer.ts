@@ -553,6 +553,10 @@ export class EntityBatchRenderer {
 
   // HYDRA-1 articulated micro-dental craft
   private probeGroup = new THREE.Group();
+
+  /** Includes hover on Low and clearance under the model on slopes. */
+  get hullHeight(): number { return this.probeGroup.position.y; }
+
   private foils?: ReturnType<typeof hydraIIMesh>;
   private jetWash?: ReturnType<typeof hydraIIMesh>;
   private zipLanding = new THREE.Mesh(

@@ -46,7 +46,7 @@ import type { ToothModels } from './models/mouthTeeth';
 import { loadToothModels } from './models/mouthTeethFiles';
 import { SpriteModels } from './models/spriteModels';
 import { warmObject } from './models/warm';
-import { createStageSurface, loadStageFilm, setStageSky, shadowsInView } from './stageSurface';
+import { createStageSurface, loadStageFilm, setHydraSight, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { createSlimeDomes, showSlimeDomes } from './slimeDomes';
 import { ContextLossWatchdog } from './contextLossWatchdog';
@@ -1465,6 +1465,10 @@ export class SceneManager {
         arcade ? 1 : 0
       );
     };
+    if (this.stageSurface) {
+      setHydraSight(this.stageSurface, arcade && this.currentMode === 'ARCADE' && session.hydraII,
+        session.probePos.x, this.entityBatch.hullHeight, session.probePos.z, session.probeFacingRad);
+    }
     update(this.enamelMat.material);
     update(this.companionArch.gingivaMaterial);
     for (const material of this.cartridgeStage?.gingivaMaterials ?? []) update(material);

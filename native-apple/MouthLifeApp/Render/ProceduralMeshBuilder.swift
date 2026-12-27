@@ -2913,6 +2913,8 @@ public enum ProceduralMeshBuilder {
         let worldW = max(0.01, Float(cartridge.worldWidth))
         let worldD = max(0.01, Float(cartridge.worldDepth))
 
+        // If the kit is missing, the journey still distinguishes walls from the floor for HYDRA-II.
+        let crownCode: Float = WorldRegistry.bonusWorldIds.contains(cartridge.id) ? ToothModels.stageCrownCode : 0
         for (wIdx, w) in walls.enumerated() {
             let baseOffset = UInt32(wIdx * vertsPerRidge)
             let cx = Float((w.minX + w.maxX) * 0.5)
@@ -2968,7 +2970,7 @@ public enum ProceduralMeshBuilder {
 
                     let ao: Float = h < 0.35 ? (0.55 + 0.45 * (h / 0.35)) : 0.98
                     let hFrac = min(1.0, max(0.0, (h - 0.30) / 0.70))
-                    allCols.append(contentsOf: [ao, 0.0, hFrac, 0.0])
+                    allCols.append(contentsOf: [ao, 0.0, hFrac, crownCode])
                 }
             }
 

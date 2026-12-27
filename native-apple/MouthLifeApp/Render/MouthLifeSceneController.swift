@@ -1613,7 +1613,10 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         // The ship's model rides over the bumps under its whole hull, not just the point under its middle
         // (owner, 2026-12-18): look only, the play keeps the point.
         let hullGround = groundUnder(cartridge: cart, x: interpX, z: interpZ, radius: GameConfig.probeRadius)
-        probeRig.rootNode.simdPosition = SIMD3<Float>(Float(interpX), Float(max(interpY, hullGround) + 0.52), Float(interpZ))
+        let hullHeight = Float(max(interpY, hullGround) + 0.52)
+        probeRig.rootNode.simdPosition = SIMD3<Float>(Float(interpX), hullHeight, Float(interpZ))
+        arcadeEnamelController.setHydraSight(active: appMode == .arcade && session.hydraII,
+                                             height: hullHeight, facing: Float(interpFacing))
         probeRig.rootNode.simdEulerAngles = SIMD3<Float>(0, Float(-interpFacing), 0)
 
         let snap = cachedArcadeSnapshot ?? session.makeSnapshot()

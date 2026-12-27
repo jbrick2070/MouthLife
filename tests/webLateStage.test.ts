@@ -2,6 +2,10 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildCartridgeStageGroup } from '../src/engine/render/CartridgeMeshBuilder';
+import { EventBus } from '../src/engine/EventBus';
+import { createDefaultSave } from '../src/engine/persistence/SaveSystem';
+import { WorldSession } from '../src/engine/sim/WorldSession';
+import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
 import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsMaterial';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
 import type { ToothModelName, ToothModels } from '../src/engine/render/models/mouthTeeth';
@@ -38,6 +42,7 @@ function game(warm: (stand: THREE.Object3D) => Promise<boolean> = async () => tr
     cartridgeStage: Stage | null;
     dressStage(): Promise<void>;
     warmStageSurface(): Promise<void>;
+    updateOralLighting(time: number, stage: boolean, s: WorldSession): void;
   };
   return { scene, stage, shared: enamelMat.material };
 }
@@ -67,6 +72,46 @@ describe('a stage built before its surface and teeth were ready', () => {
     // Nothing left to change.
     await scene.dressStage();
     expect(seen).toHaveLength(2);
+  });
+
+  it('tracks the actual hull when the wall surface arrives, and clears the mark on reports and old cities', async () => {
+    const { scene, stage, shared } = game();
+    const batch = new EntityBatchRenderer();
+    const session = new WorldSession(new EventBus());
+    const view = Object.assign(scene, {
+      rigPos: new THREE.Vector3(0, 10, 14), currentLookAt: new THREE.Vector3(),
+      entityBatch: batch, companionArch: { gingivaMaterial: shared }, currentMode: 'ARCADE',
+    });
+    const start = (id: string) => {
+      session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave(), 'ARCADE');
+      view.currentMode = 'ARCADE';
+      batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+      view.updateOralLighting(1, true, session);
+    };
+    start('world_6');
+    const surface = stageSurface.createStageSurface(shared)!;
+    scene.stageSurface = surface;
+    await scene.dressStage();
+    const center = surface.uniforms.uHydraCenter.value as THREE.Vector3;
+    const axis = surface.uniforms.uHydraAxis.value as THREE.Vector2;
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      start(id);
+      expect(center.toArray()).toEqual([session.probePos.x, session.probeY + 0.62, session.probePos.z]);
+      expect(axis.x).toBeCloseTo(Math.cos(session.probeFacingRad));
+      expect(axis.y).toBeCloseTo(Math.sin(session.probeFacingRad));
+      view.currentMode = 'REPORT';
+      view.updateOralLighting(2, true, session);
+      expect(center.lengthSq()).toBe(0);
+    }
+    start('world_7');
+    start('world_1');
+    expect(center.lengthSq()).toBe(0);
+    expect(shared.uniforms.uHydraCenter).toBeUndefined();
+    expect(shared.fragmentShader).not.toContain('hydraSight');
+    stage.dispose();
+    batch.dispose();
+    surface.dispose();
   });
 
   it('numbers the drawn ridges like the sculpted crowns: the stage surface paints what has no number as gum', () => {

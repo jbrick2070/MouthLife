@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { hazeStart } from '../src/engine/render/OralLighting';
@@ -17,6 +18,19 @@ describe('the city stage\'s cheaper surface shader', () => {
     const [open, close, left, right] = braces(text as string);
     expect(open).toBe(close);
     expect(left).toBe(right);
+  });
+
+  it('keeps the projected HYDRA-II silhouette identical on Metal and WebGL', () => {
+    const metal = readFileSync('native-apple/MouthLifeApp/Render/EnamelShaders.swift', 'utf8');
+    const pixel = stageSurfaceShader(shared.fragmentShader)!;
+    const strokes = (text: string) => {
+      const block = text.match(/float hydraStroke\([\s\S]*?return mix\(mark, enamel,[^;]+;/)?.[0];
+      expect(block).toBeDefined();
+      return block!.replace(/float([23])\b/g, 'vec$1').replace(/\s+/g, ' ');
+    };
+    expect(strokes(pixel)).toBe(strokes(metal));
+    expect(pixel).toContain('if (crownSide && uHydraCenter.x > 0.0');
+    expect(metal).toContain('!mouth && !rim && toothId >= 0.0');
   });
 
   it('declares every value its edits bring before anything reads it', () => {

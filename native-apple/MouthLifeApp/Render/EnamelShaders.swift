@@ -565,6 +565,7 @@ public enum EnamelShaders {
     float4 worldSizeAndTime;
     float4 headlampVec;
     float4 flossCue;
+    float4 hydraPose;
     float4 jawShade;
     float4 districtSealAges;
     float4x4 paletteMatrixA;
@@ -578,6 +579,57 @@ public enum EnamelShaders {
     float4x4 skyGlossMatrix;
 
     #pragma declaration
+    // Flat arcade stages only. GLSL twin in stageSurface.ts.
+    // The wall stays opaque. Measure the distance from its view ray to a short
+    // stroke of HYDRA-II in ship space. Only strokes behind this pixel can light it.
+    float hydraStroke(float3 p, float3 eye, float3 start, float3 end) {
+        float3 a = p - start;
+        float3 b = end - start;
+        float3 projected = b - eye * dot(b, eye);
+        float along = clamp(dot(a, projected) / max(dot(projected, projected), 0.0001), 0.0, 1.0);
+        float3 gap = a - b * along;
+        float behind = dot(gap, eye);
+        return length(gap - eye * behind) + 0.5 * (1.0 - smoothstep(0.0, 0.28, behind));
+    }
+
+    // Project the two swept foils, cockpit and brush onto the occluding enamel.
+    // A dark keyline keeps the mint edges visible even on freshly polished teeth.
+    float3 hydraSight(float3 enamel, float3 offset, float3 eye, float2 axis) {
+        float depth = dot(offset, eye);
+        float3 side = offset - eye * depth;
+        if (depth < -1.2 || dot(side, side) > 3.61) return enamel;
+        float2 across = float2(-axis.y, axis.x);
+        float3 p = float3(dot(offset.xz, axis), offset.y, dot(offset.xz, across));
+        float3 v = float3(dot(eye.xz, axis), eye.y, dot(eye.xz, across));
+        float hull = hydraStroke(p, v, float3(-0.43, 0.0, 0.0), float3(0.32, 0.0, 0.0)) - 0.36;
+        float wingL = hydraStroke(p, v, float3(0.35, 0.06, -0.72), float3(-0.88, 0.38, -1.20));
+        float wingR = hydraStroke(p, v, float3(0.35, 0.06, 0.72), float3(-0.88, 0.38, 1.20));
+        float spar = hydraStroke(p, v, float3(-0.40, 0.13, -0.98), float3(-0.40, 0.13, 0.98));
+        float stem = hydraStroke(p, v, float3(0.36, -0.07, 0.0), float3(1.10, -0.32, 0.0));
+        float brush = hydraStroke(p, v, float3(1.10, -0.32, -0.26), float3(1.10, -0.32, 0.26)) - 0.105;
+        float edge = min(min(hull, brush), min(min(wingL, wingR) - 0.125, min(spar, stem) - 0.068));
+        if (edge > 0.085) return enamel;
+
+        // A glassy blue fill leaves the tooth's shading visible. The gold brush
+        // has a stripe of white bristles on its leading side.
+        float3 ink = float3(0.028, 0.094, 0.21);
+        float3 ice = float3(0.57, 1.0, 0.98);
+        float3 tint = mix(float3(0.02, 0.12, 0.34), float3(0.04, 0.61, 0.75), smoothstep(-0.32, -0.025, edge));
+        float3 fill = mix(enamel, tint, 0.76);
+        float3 glass = mix(fill, ice, 1.0 - smoothstep(0.006, 0.033, abs(edge + 0.055)));
+        float3 canopy = p - float3(0.22, 0.16, 0.0);
+        float lens = length(canopy - v * dot(canopy, v));
+        glass = mix(glass, ice, (1.0 - smoothstep(0.04, 0.15, lens)) * 0.85);
+        // Measure across the head perpendicular to both the sight line and
+        // the brush bar, so turning the ship never moves the stripe off the bar.
+        float2 normal = float2(v.y, -v.x) / max(length(v.xy), 0.001);
+        float tip = smoothstep(-0.035, 0.031, dot(p.xy - float2(1.10, -0.32), normal));
+        float3 gold = mix(float3(1.0, 0.62, 0.12), float3(1.0, 0.98, 0.73), tip);
+        float3 mark = mix(glass, gold, 1.0 - smoothstep(-0.039, -0.004, brush));
+        mark = mix(mark, ink, smoothstep(-0.022, 0.012, edge));
+        return mix(mark, enamel, smoothstep(0.023, 0.061, edge));
+    }
+
     float3 enamelSafeUnit(float3 v) {
         return v * rsqrt(max(dot(v, v), 0.000001));
     }
@@ -1337,6 +1389,13 @@ public enum EnamelShaders {
     float jawDim = 1.0 - (quadCode < 0.5 ? jawShade.x : jawShade.y);
     if (hasCustomMeta && jawDim < 0.999) { totalSrgb = mix(float3(0.11, 0.105, 0.10), totalSrgb * 0.82, jawDim); }
     float3 filmic = totalSrgb / (1.0 + totalSrgb * 0.34);
+    // Only mark foreground wall crowns, never the floor, far arch or companion.
+    if (hydraPose.w > 0.5 && !mouth && !rim && toothId >= 0.0
+        && abs(worldPos.x - probeFoamVec.x) < 4.0
+        && worldPos.z > probeFoamVec.y - 1.8 && worldPos.z < probeFoamVec.y + 7.0) {
+        float3 center = float3(probeFoamVec.x, hydraPose.x, probeFoamVec.y);
+        filmic = hydraSight(filmic, worldPos - center, V, hydraPose.yz);
+    }
     float3 finalLinear = pow(clamp(filmic, float3(0.0), float3(1.2)), float3(2.15));
 
     // Draw on the visible enamel only. The other arch can have the same tooth ID, so check
@@ -1784,6 +1843,7 @@ public enum EnamelShaders {
 
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "headlampVec")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "flossCue")
+        mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "hydraPose")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "jawShade")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(-1, -1, -1, -1)), forKey: "districtSealAges")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "waveMatrix")
@@ -2027,6 +2087,7 @@ public final class EnamelMaterialController {
 
     // Cached uniform shadows to avoid redundant SceneKit KVO/lock & NSValue boxing at 120Hz
     private var lastFlossCue = SIMD4<Float>.zero
+    private var lastHydraPose = SIMD4<Float>.zero
     private var lastHeadlampVec: SIMD4<Float>?
     private var lastWaveCols: simd_float4x4?
     private var lastWorldAndTime: SIMD4<Float>?
@@ -2063,6 +2124,8 @@ public final class EnamelMaterialController {
         gridWidth: Int,
         gridHeight: Int
     ) {
+        // A new stage can be mounted before its first interpolated frame.
+        setHydraSight(active: false, height: 0, facing: 0)
         worldWidth = Float(cartridge.worldWidth)
         worldDepth = Float(cartridge.worldDepth)
         arcadePalette = cartridge.palette
@@ -2162,6 +2225,14 @@ public final class EnamelMaterialController {
         guard cue != lastFlossCue else { return }
         lastFlossCue = cue
         material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(cue)), forKey: "flossCue")
+    }
+
+    /// The interpolated XZ is already in waveMatrix. Only height, heading and visibility are new.
+    func setHydraSight(active: Bool, height: Float, facing: Float) {
+        let pose = active ? SIMD4<Float>(height, cos(facing), sin(facing), 1) : .zero
+        guard pose != lastHydraPose else { return }
+        lastHydraPose = pose
+        material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(pose)), forKey: "hydraPose")
     }
 
     public func setHighlightedCrown(index: Int?, pulse01: Float = 1.0) {
