@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EventBus } from '../src/engine/EventBus';
 import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from '../src/engine/render/EntityBatchRenderer';
 import { FinaleStage3D, type FinaleCity3D } from '../src/engine/render/FinaleStage3D';
-import { cityArtForHost } from '../src/config/citySkylines';
+import { cityArtForHost, SKYLINE_HOST_IDS } from '../src/config/citySkylines';
+import { RELIEF_DEPTH, skylineWorld } from '../src/config/finale3d';
 import { FINALE_TIMES, finaleBeads, finaleMeteors } from '../src/config/cityFinale';
 import { GlowPass } from '../src/engine/render/GlowPass';
 import { RinseBackdrop } from '../src/engine/render/RinseBackdrop';
@@ -60,6 +61,8 @@ describe('victory prop uploads', () => {
     const canvas = { addEventListener() {}, removeEventListener() {}, getContext: () => null };
     const show = new FinaleStage3D(canvas as unknown as HTMLCanvasElement, [city(hostId)], 0, [], false, undefined, { withEnding });
     return show as unknown as {
+      cities: FinaleCity3D[];
+      relief(i: number): { geometries: THREE.BufferGeometry[] };
       beads: THREE.InstancedMesh | null;
       balloons: THREE.Mesh[];
       meteorLines: THREE.LineSegments | null;
@@ -72,6 +75,59 @@ describe('victory prop uploads', () => {
       dispose(): void;
     };
   }
+
+  it('shares corners within a cutout but keeps face, sides and coincident lights distinct', () => {
+    const fx = stage('geyser_reef');
+    const tris = [30, 0, 32, 0, 32, 2, 30, 0, 32, 2, 30, 2];
+    const card = { tris, order: 1, cx: 31, group: 0, light: false, color: 0xff0000, topColor: 0 };
+    fx.cities[0].art = {
+      ...fx.cities[0].art, prop: [], motions: [],
+      skyline: [card, { ...card, light: true, color: 0x00ff00, topColor: null }],
+    };
+    const [geo] = fx.relief(0).geometries;
+    // Two rectangles, each with 4 face corners and 4 pairs of side corners.
+    expect(geo.getAttribute('position').count).toBe(24);
+    expect(geo.index?.count).toBe(60);
+    const flat = geo.toNonIndexed();
+    const read = (name: string, i: number) => new THREE.Vector3().fromBufferAttribute(flat.getAttribute(name), i).toArray();
+    for (let i = 0; i < tris.length; i += 2) {
+      expect(read('position', i / 2)).toEqual(skylineWorld(tris[i], tris[i + 1], 1).map(Math.fround));
+    }
+    expect(read('position', 6)).toEqual(read('position', 0));
+    expect(read('position', 8)).toEqual(skylineWorld(32, 0, 1, RELIEF_DEPTH).map(Math.fround));
+    expect(read('position', 38)).toEqual(skylineWorld(32, 0, 1, 0.02).map(Math.fround));
+    expect(Array.from(flat.getAttribute('aShade').array.slice(6, 12))).toEqual([0.55, 0.55, 0.4, 0.55, 0.4, 0.4].map(Math.fround));
+    expect(flat.getAttribute('aAlpha').getX(2)).toBe(0);
+    expect(flat.getAttribute('aAlpha').getX(32)).toBe(1);
+    expect(read('color', 0)).toEqual([1, 0, 0]);
+    expect(read('color', 30)).toEqual([0, 1, 0]);
+    flat.dispose();
+    fx.dispose();
+  });
+
+  it('keeps all eight waterfronts and moving groups indexed and in bounds', () => {
+    for (const host of SKYLINE_HOST_IDS) {
+      const fx = stage(host);
+      const { geometries } = fx.relief(0);
+      expect(geometries.length).toBeGreaterThan(0);
+      let bytes = 0, expanded = 0;
+      for (const g of geometries) {
+        const indices = g.getIndex()!;
+        expect(indices, host).not.toBeNull();
+        const count = g.getAttribute('position').count;
+        expect(indices.count % 3).toBe(0);
+        expect(indices.array.every((i) => i < count)).toBe(true);
+        bytes += indices.array.byteLength;
+        for (const a of Object.values(g.attributes)) {
+          expect(a.count).toBe(count);
+          bytes += a.array.byteLength;
+          expanded += indices.count * a.itemSize * a.array.BYTES_PER_ELEMENT;
+        }
+      }
+      expect(bytes, host).toBeLessThan(expanded * 0.6);
+      fx.dispose();
+    }
+  });
 
   it('keeps the tunnel buffers idle until the portal opens and on seeking back out', () => {
     const fx = stage('geyser_reef');

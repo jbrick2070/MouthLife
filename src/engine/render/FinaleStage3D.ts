@@ -306,6 +306,7 @@ const RELIEF_FRAG = /* glsl */ `
 `;
 
 interface ReliefBucket {
+  indices: number[];
   pos: number[];
   col: number[];
   kind: number[];
@@ -315,7 +316,7 @@ interface ReliefBucket {
 }
 
 function emptyBucket(): ReliefBucket {
-  return { pos: [], col: [], kind: [], cx: [], shade: [], alpha: [] };
+  return { indices: [], pos: [], col: [], kind: [], cx: [], shade: [], alpha: [] };
 }
 
 function bucketGeometry(b: ReliefBucket): THREE.BufferGeometry | null {
@@ -323,11 +324,54 @@ function bucketGeometry(b: ReliefBucket): THREE.BufferGeometry | null {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+  g.setIndex(b.indices);
   g.setAttribute('aKind', new THREE.Float32BufferAttribute(b.kind, 1));
   g.setAttribute('aCx', new THREE.Float32BufferAttribute(b.cx, 1));
   g.setAttribute('aShade', new THREE.Float32BufferAttribute(b.shade, 1));
   g.setAttribute('aAlpha', new THREE.Float32BufferAttribute(b.alpha, 1));
   return g;
+}
+
+/** Index one cutout at a time. Even coincident pieces can have different lighting or motion. */
+function addCutout(
+  b: ReliefBucket,
+  tris: readonly number[],
+  depth: number,
+  put: (x: number, y: number, back: number, shade: number) => void,
+  edges = boundaryEdges(tris),
+): void {
+  // Most pieces are four-corner windows. Compare their drawing coordinates exactly, before projection.
+  const corners: number[] = [];
+  const corner = (x: number, y: number, wall: boolean): number => {
+    for (let i = 0; i < corners.length; i += 3) {
+      if (corners[i] === x && corners[i + 1] === y) return corners[i + 2];
+    }
+    const index = b.kind.length;
+    corners.push(x, y, index);
+    put(x, y, 0, wall ? 0.55 : 1);
+    if (wall) put(x, y, depth, 0.4);
+    return index;
+  };
+  for (let i = 0; i < tris.length; i += 2) b.indices.push(corner(tris[i], tris[i + 1], false));
+
+  // The sides have darker front edges. Store the front and back as a pair for both adjoining walls.
+  corners.length = 0;
+  for (const [x1, y1, x2, y2] of edges) {
+    const a = corner(x1, y1, true);
+    const c = corner(x2, y2, true);
+    b.indices.push(a, c, c + 1, a, c + 1, a + 1);
+  }
+}
+
+/** Work out the silhouette and lighting once for all the copies along this waterfront. */
+function roadsideDrawing(prop: readonly SkylinePiece[]) {
+  return prop.map((piece) => ({
+    tris: piece.tris,
+    order: piece.order,
+    color: hexColor(piece.color),
+    kind: piece.light ? (isFreeLight(piece, prop) ? FREE_KIND : 1) : 0,
+    edges: boundaryEdges(piece.tris),
+  }));
 }
 
 class CityRelief {
@@ -419,7 +463,7 @@ class CityRelief {
     flush();
     // the near layer: the city's roadside prop along the waterfront, in two staggered rows, the
     // middle left open for the stage
-    const prop = stand ? drawnRoadside(art.prop, stand.plan) : art.prop;
+    const prop = roadsideDrawing(stand ? drawnRoadside(art.prop, stand.plan) : art.prop);
     for (const { x, row } of finaleRoadsideSpots()) this.addProp(still.solid, prop, x, row);
 
     const make = (transparent: boolean, mirror: boolean, glow: THREE.IUniform): THREE.ShaderMaterial => {
@@ -512,28 +556,15 @@ class CityRelief {
       b.shade.push(shade);
       b.alpha.push(alpha);
     };
-    const t = piece.tris;
-    for (let i = 0; i + 5 < t.length; i += 6) {
-      put(t[i], t[i + 1], 0, 1);
-      put(t[i + 2], t[i + 3], 0, 1);
-      put(t[i + 4], t[i + 5], 0, 1);
-    }
-    // windows and light stripes are thin; buildings get the full cut-paper depth
-    const depth = piece.light ? 0.02 : RELIEF_DEPTH;
-    for (const [x1, y1, x2, y2] of boundaryEdges(t)) {
-      put(x1, y1, 0, 0.55);
-      put(x2, y2, 0, 0.55);
-      put(x2, y2, depth, 0.4);
-      put(x1, y1, 0, 0.55);
-      put(x2, y2, depth, 0.4);
-      put(x1, y1, depth, 0.4);
-    }
+    // Windows and light stripes are thin. Buildings get the full cut-paper depth.
+    addCutout(b, piece.tris, piece.light ? 0.02 : RELIEF_DEPTH, put);
   }
 
-  /** One roadside prop, standing at panorama x `x`, `row` units in front of the skyline. */
   private addRange(b: ReliefBucket): void {
     for (const { x, y, back, color, shade, light } of finaleRangeCorners()) {
       const c = hexColor(color);
+      // The mountain range already supplies individual triangle corners.
+      b.indices.push(b.kind.length);
       b.pos.push(...skylineWorld(x, y, 0, back));
       b.col.push(c.r, c.g, c.b);
       b.kind.push(light ? 1 : 0);
@@ -543,7 +574,8 @@ class CityRelief {
     }
   }
 
-  private addProp(b: ReliefBucket, prop: readonly SkylinePiece[], x: number, row: number): void {
+  /** One roadside prop, standing at panorama x `x`, `row` units in front of the skyline. */
+  private addProp(b: ReliefBucket, prop: ReturnType<typeof roadsideDrawing>, x: number, row: number): void {
     const base = skylineWorld(x, 0, 0);
     const a = skylineAngle(x);
     const nx = Math.sin(a);
@@ -551,32 +583,17 @@ class CityRelief {
     const tx = Math.cos(a);
     const tz = -Math.sin(a);
     const scale = FINALE_ROADSIDE_SCALE;
-    for (const piece of prop) {
-      const c = hexColor(piece.color);
-      const kind = piece.light ? (isFreeLight(piece, prop) ? FREE_KIND : 1) : 0;
+    for (const { tris, order, color, kind, edges } of prop) {
       const put = (px: number, py: number, back: number, shade: number): void => {
-        const d = row + piece.order * 0.01 - back;
+        const d = row + order * 0.01 - back;
         b.pos.push(base[0] + tx * px * scale + nx * d, py * scale, base[2] + tz * px * scale + nz * d);
-        b.col.push(c.r, c.g, c.b);
+        b.col.push(color.r, color.g, color.b);
         b.kind.push(kind);
         b.cx.push(x);
         b.shade.push(shade);
         b.alpha.push(1);
       };
-      const t = piece.tris;
-      for (let i = 0; i + 5 < t.length; i += 6) {
-        put(t[i], t[i + 1], 0, 1);
-        put(t[i + 2], t[i + 3], 0, 1);
-        put(t[i + 4], t[i + 5], 0, 1);
-      }
-      for (const [x1, y1, x2, y2] of boundaryEdges(t)) {
-        put(x1, y1, 0, 0.55);
-        put(x2, y2, 0, 0.55);
-        put(x2, y2, 0.12, 0.4);
-        put(x1, y1, 0, 0.55);
-        put(x2, y2, 0.12, 0.4);
-        put(x1, y1, 0.12, 0.4);
-      }
+      addCutout(b, tris, 0.12, put, edges);
     }
   }
 
