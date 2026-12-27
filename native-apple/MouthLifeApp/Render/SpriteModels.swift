@@ -14,7 +14,7 @@ enum SpriteModels {
     /// Test builds only (`--colonies=restored`): every colony shows as restored, to look at the model.
     static let testShowRestored = AppDiagnostics.isTestBuild && ProcessInfo.processInfo.arguments.contains("--colonies=restored")
 
-    /// The full models are off on Low. HYDRA-II can still use the compact crystal.
+    /// The full models are off on Low. HYDRA-II can still use the compact crystal, wheel and flower.
     nonisolated(unsafe) static var useModels = true
 
     /// Reads the germ's file now, while the stage mounts, so the first germ of a dive does not load it
@@ -133,6 +133,7 @@ enum SpriteModels {
     /// The Quest meshes are sized for the flat stage. Load at mount, once
     /// per asset. A missing file leaves just that sprite on its fallback.
     static let lightGerm = compactGeometry("vr_germ_light")
+    private static let lightColony = compactGeometry("vr_colony_light")
     private static let lightSugar = compactGeometry("vr_sugar_light")
 
     private static func compactGeometry(_ name: String) -> SCNGeometry? {
@@ -241,12 +242,75 @@ enum SpriteModels {
         return geometry
     }
 
-    /// A restored colony: the crystal flower in place of the petal halo. `halo` sits `lift` above the ground.
-    static func dressColony(_ halo: SCNNode, lift: Float, tintHex: UInt32) {
-        guard useModels, !testUseOld, let model = colony?.clone() else { return }
-        for child in halo.childNodes { child.removeFromParentNode() }
-        tint(model, hex: tintHex, amount: 0.08)
+    /// Prepare the flower once for the stage, before cloning it for each helper.
+    /// Each stage owns its finish. The stored USDZ and compact geometry keep their original paint.
+    static func colonyHalo(lift: Float, tintHex: UInt32, discovery: UInt32?) -> SCNNode? {
+        guard !testUseOld else { return nil }
+        let model: SCNNode
+        if useModels {
+            guard let full = colony?.clone() else { return nil }
+            model = full
+        } else {
+            guard discovery != nil, let geometry = lightColony else { return nil }
+            model = SCNNode(geometry: geometry)
+        }
+        model.enumerateHierarchy { child, _ in
+            if let geometry = child.geometry { child.geometry = geometry.copy() as? SCNGeometry }
+        }
+        if let discovery {
+            glazeFlower(model, accent: RenderBridge.linearSIMD3(hex: discovery))
+        } else {
+            tint(model, hex: tintHex, amount: 0.08)
+        }
         model.simdPosition = SIMD3<Float>(0, -lift, 0)
+        let halo = SCNNode()
         halo.addChildNode(model)
+        return halo
     }
+
+    /// Paint in the grounded, 2.1-unit flower's coordinates. The USDZ carries a scale and
+    /// translation under its root, while the compact mesh is already in these coordinates.
+    private static func glazeFlower(_ model: SCNNode, accent: SIMD3<Float>) {
+        let toFlower = model.simdWorldTransform.inverse
+        let dye = NSValue(scnVector3: RenderBridge.scnVec3(accent.x, accent.y, accent.z))
+        model.enumerateHierarchy { child, _ in
+            guard let geometry = child.geometry else { return }
+            let local = NSValue(scnMatrix4: SCNMatrix4(toFlower * child.simdWorldTransform))
+            geometry.materials = geometry.materials.map { original in
+                let material = original.copy() as! SCNMaterial
+                material.shaderModifiers = [.geometry: flowerGeometry, .surface: flowerSurface]
+                material.setValue(local, forKey: "toFlower")
+                material.setValue(dye, forKey: "flowerAccent")
+                return material
+            }
+        }
+    }
+
+    private static let flowerGeometry = """
+    #pragma arguments
+    float4x4 toFlower;
+    #pragma varyings
+    float3 flowerPos;
+    #pragma body
+    out.flowerPos = (toFlower * _geometry.position).xyz;
+    """
+
+    // Same pearl petals, city tips and gold centre as flowerGlaze in spriteLook.ts.
+    private static let flowerSurface = """
+    #pragma arguments
+    float3 flowerAccent;
+    #pragma body
+    float3 p = in.flowerPos;
+    float r2 = dot(p.xz, p.xz);
+    float3 dye = flowerAccent * flowerAccent;
+    float3 gold = float3(1.00, 0.52, 0.065);
+    float band = 1.0 - smoothstep(0.012, 0.034, abs(p.y - 0.113));
+    float3 base = mix(float3(0.024, 0.04, 0.11) + dye * 0.21, gold, band);
+    float3 petals = mix(float3(1.03, 1.00, 0.95), dye * 1.18, smoothstep(0.21, 0.87, r2));
+    float heart = 1.0 - smoothstep(0.046, 0.088, r2);
+    float3 flower = mix(base, mix(petals, gold * 1.25, heart), smoothstep(0.185, 0.27, p.y));
+    float3 enamel = flower * (0.26 + _surface.diffuse.g);
+    _surface.diffuse.rgb = enamel;
+    _surface.emission.rgb = enamel * 0.28;
+    """
 }

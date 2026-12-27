@@ -27,7 +27,7 @@ import type { WorldSession } from '../sim/WorldSession';
 import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
 import type { SpriteModels } from './models/spriteModels';
-import { COLONY_TINT, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
+import { COLONY_TINT, COMPACT_SPRITES, type CompactSprite, GERM_CLEARANCE, GERM_RADIUS, SUGAR_TINT } from './models/spriteSizes';
 import { hydraIIGeometry, hydraIIMesh, hydraInlays, type HydraInlays } from './models/hydraII';
 import { NO_SUN_SHADOW, SUN_DEPTH_MATERIAL, SUN_DEPTH_MATERIAL_OPTIONS } from './SunShadowPass';
 import { acidPuddleGeometry, acidPuddleMaterial, setAcidHills } from './models/acidPuddle';
@@ -622,8 +622,7 @@ export class EntityBatchRenderer {
   private springLightInst: THREE.InstancedMesh | null = null;
   private siteHaloMat: THREE.ShaderMaterial;
   private sucroseInst: THREE.InstancedMesh;
-  private lightSugar: THREE.InstancedMesh | null = null;
-  private lightGerm: THREE.InstancedMesh | null = null;
+  private readonly compact: Record<CompactSprite, THREE.InstancedMesh | null> = { sugar: null, germ: null, colony: null };
   private sugarOrbits?: THREE.InstancedMesh;
   private sucroseMat: THREE.ShaderMaterial;
   private shardInst: THREE.InstancedMesh;
@@ -1058,7 +1057,7 @@ export class EntityBatchRenderer {
 
   /**
    * Takes in the 3D ship, germs, sugar crystals and colonies (loaded and warmed). Medium and ultra draw them; the
-   * low quality level keeps the built-up shapes.
+   * low quality level can load the smaller batches independently.
    */
   setSpriteModels(models: SpriteModels): void {
     this.sprites = models;
@@ -1070,12 +1069,12 @@ export class EntityBatchRenderer {
   }
 
   /** This warm batch owns its two textures. Never enable the full sprite pack for it. */
-  setCompact(kind: 'sugar' | 'germ', mesh: THREE.InstancedMesh | null): void {
-    const key = kind === 'germ' ? 'lightGerm' : 'lightSugar';
-    if (mesh === this[key]) return;
-    this[key]?.removeFromParent();
-    this[key]?.dispose();
-    this[key] = mesh;
+  setCompact(kind: CompactSprite, mesh: THREE.InstancedMesh | null): void {
+    const old = this.compact[kind];
+    if (mesh === old) return;
+    old?.removeFromParent();
+    old?.dispose();
+    this.compact[kind] = mesh;
     if (mesh) {
       mesh.userData[NO_SUN_SHADOW] = true;
       this.arcadeEntitiesGroup.add(mesh);
@@ -1444,7 +1443,7 @@ export class EntityBatchRenderer {
     this.commit(this.bridgeInst, bCount);
 
     // 3. S. mutans streptococcal chains: bouncy squash & stretch + acid aura rings
-    const wheels = models?.germs ?? (session.hydraII && this.qualityTier === 'low' ? this.lightGerm : null);
+    const wheels = models?.germs ?? (session.hydraII && this.qualityTier === 'low' ? this.compact.germ : null);
     let mCount = 0;
     for (const m of report ? NONE : session.mutans) {
       if (mCount >= 16) break;
@@ -1483,7 +1482,7 @@ export class EntityBatchRenderer {
     }
     this.commit(this.mutansInst, wheels ? 0 : mCount);
     this.commit(this.mutansAuraInst, wheels ? 0 : mCount);
-    if (this.lightGerm && wheels !== this.lightGerm) this.commit(this.lightGerm, 0);
+    if (this.compact.germ && wheels !== this.compact.germ) this.commit(this.compact.germ, 0);
     if (wheels) {
       this.commit(wheels, mCount);
       if (this.germRolls.size > mCount) {
@@ -1497,15 +1496,18 @@ export class EntityBatchRenderer {
     let sCount = 0;
     let gemCount = 0;
     let hCount = 0;
+    const flowers = models?.colonies ?? (session.hydraII && this.qualityTier === 'low' ? this.compact.colony : null);
     let flowerCount = 0;
     let ringCount = 0;
     for (const site of session.sites) {
       if (sCount >= 16) break;
       if (report && !site.restored) continue;
-      const y = this.sprites ? this.standOn(site.id, cart, site.pos.x, site.pos.z, 1.05) : sampleTerrainHeight(cart, site.pos.x, site.pos.z);
+      const y = this.sprites || (flowers && site.restored)
+        ? this.standOn(site.id, cart, site.pos.x, site.pos.z, 1.05)
+        : sampleTerrainHeight(cart, site.pos.x, site.pos.z);
       const floatY = site.restored ? 0.78 + Math.sin(motionTime * 3.4 + sCount) * 0.18 : 0.38;
       // A helper that is back wears its flower, not a gem.
-      if (!(models && site.restored)) {
+      if (!(flowers && site.restored)) {
         this.dummy.position.set(site.pos.x, y + floatY, site.pos.z);
         this.dummy.rotation.set(0, motionTime * (site.restored ? 1.6 : 0.35), 0);
         this.dummy.scale.setScalar(site.restored ? 1.14 : 0.9 + site.localCleanRatio * 0.22);
@@ -1552,13 +1554,13 @@ export class EntityBatchRenderer {
         if (!this.siteRestoredAt.has(site.id)) this.siteRestoredAt.set(site.id, nowSec);
         const age = Math.max(0, nowSec - (this.siteRestoredAt.get(site.id) ?? nowSec));
         const bloom = !reducedMotion && age < 0.9 ? 1 - Math.pow(1 - age / 0.9, 3) * Math.cos(age * 9) : 1;
-        if (models) {
+        if (flowers) {
           this.dummy.position.set(site.pos.x, y, site.pos.z);
           this.dummy.rotation.set(0, -motionTime * 0.95 + flowerCount, 0);
           this.dummy.scale.set(bloom, Math.max(0.05, bloom), bloom);
           this.dummy.updateMatrix();
-          models.colonies.setMatrixAt(flowerCount, this.dummy.matrix);
-          models.colonies.setColorAt(flowerCount, tintOver(this.tmpColor, colonyRestoredHex, COLONY_TINT));
+          flowers.setMatrixAt(flowerCount, this.dummy.matrix);
+          flowers.setColorAt(flowerCount, tintOver(this.tmpColor, colonyRestoredHex, COLONY_TINT));
           flowerCount++;
           continue;
         }
@@ -1578,7 +1580,8 @@ export class EntityBatchRenderer {
     this.commit(this.siteInst, gemCount);
     this.commit(this.siteHaloInst, hCount);
     if (this.siteRingInst) this.commit(this.siteRingInst, ringCount);
-    if (models) this.commit(models.colonies, flowerCount);
+    if (this.compact.colony) this.commit(this.compact.colony, flowers === this.compact.colony ? flowerCount : 0);
+    if (this.sprites) this.commit(this.sprites.colonies, models ? flowerCount : 0);
 
     // 5. Faceted refractive Sucrose crystal clusters (cracking jitter as HP drops)
     const sucroseHex = pickSucroseTint(cart.palette);
@@ -1590,7 +1593,7 @@ export class EntityBatchRenderer {
       this.sugarOrbits = this.makeInst(buildOrbitRing(true), orbitMaterial(), 8);
       this.sugarOrbits.userData[NO_SUN_SHADOW] = true;
     }
-    const cluster = models?.sugars ?? (lightSugar && this.qualityTier === 'low' ? this.lightSugar : null);
+    const cluster = models?.sugars ?? (lightSugar && this.qualityTier === 'low' ? this.compact.sugar : null);
     const orbit = models?.sugarRings ?? this.sugarOrbits;
     let cCount = 0;
     for (const c of report ? NONE : session.sucroseCrystals) {
@@ -1634,7 +1637,7 @@ export class EntityBatchRenderer {
       cCount++;
     }
     this.commit(this.sucroseInst, cluster ? 0 : cCount);
-    if (this.lightSugar) this.commit(this.lightSugar, cluster === this.lightSugar ? cCount : 0);
+    if (this.compact.sugar) this.commit(this.compact.sugar, cluster === this.compact.sugar ? cCount : 0);
     if (this.sugarOrbits) this.commit(this.sugarOrbits, lightSugar ? cCount : 0);
     if (models) {
       this.commit(models.sugars, cCount);
@@ -1878,8 +1881,7 @@ export class EntityBatchRenderer {
 
   dispose(): void {
     this.releaseFoils();
-    this.setCompact('sugar', null);
-    this.setCompact('germ', null);
+    for (const kind of COMPACT_SPRITES) this.setCompact(kind, null);
     this.probeHullShadowMat.dispose();
     this.shadowTex.dispose();
   }

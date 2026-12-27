@@ -11,6 +11,9 @@ import hydraDetailUrl from '../../../assets/models/hydra1_normal.webp?url&no-inl
 import sugarMeshUrl from '../../../assets/models/sugar.mlp?url&no-inline';
 import sugarPictureUrl from '../../../assets/models/sugar.webp?url&no-inline';
 import sugarDetailUrl from '../../../assets/models/sugar_normal.webp?url&no-inline';
+import lightColonyMeshUrl from '../../../assets/models/colony_light.mlp?url&no-inline';
+import lightColonyPictureUrl from '../../../assets/models/colony_light.webp?url&no-inline';
+import lightColonyDetailUrl from '../../../assets/models/colony_light_normal.webp?url&no-inline';
 import lightGermMeshUrl from '../../../assets/models/germ_light.mlp?url&no-inline';
 import lightGermPictureUrl from '../../../assets/models/germ_light.webp?url&no-inline';
 import lightGermDetailUrl from '../../../assets/models/germ_light_normal.webp?url&no-inline';
@@ -20,18 +23,24 @@ import lightSugarDetailUrl from '../../../assets/models/sugar_light_normal.webp?
 import { buildOrbitRing, orbitMaterial } from './stageGems';
 import { fetchModelBytes, fetchModelTexture } from './modelFetch';
 import { decodeMesh } from './modelFile';
-import { MAX_COLONIES, MAX_GERMS, MAX_SUGARS } from './spriteSizes';
+import { type CompactSprite, MAX_COLONIES, MAX_GERMS, MAX_SUGARS } from './spriteSizes';
 import { COOL_RIM, createSpriteMaterial, WARM_RIM, type SpriteLook } from './spriteLook';
 
 /**
  * HYDRA-1, the rolling germ, the sugar crystal and the colony flower as 3D models, the Apple app's own meshes
  * (scripts/web-models/exportSprites.py). `EntityBatchRenderer` draws them in place of its built-up shapes once
- * they are here. On Low, HYDRA-II loads the compact germ and sugar independently, with a fallback for each.
+ * they are here. On Low, HYDRA-II loads the three compact sprites independently, with a fallback for each.
  */
 
 type Finish = Omit<SpriteLook, 'colour' | 'normal'>;
 const SHIP: Finish = { glow: 0.24, normalStrength: 1.25, roughness: 0.16, clearCoat: 0.85, clearCoatRoughness: 0.06, ship: true };
 const TOY: Finish = { glow: 0.28, normalStrength: 1.2, roughness: 0.22, clearCoat: 0.6, clearCoatRoughness: 0.08 };
+
+const COMPACT_FILES: Record<CompactSprite, readonly [string, string, string, number]> = {
+  sugar: [lightSugarMeshUrl, lightSugarPictureUrl, lightSugarDetailUrl, MAX_SUGARS],
+  germ: [lightGermMeshUrl, lightGermPictureUrl, lightGermDetailUrl, MAX_GERMS],
+  colony: [lightColonyMeshUrl, lightColonyPictureUrl, lightColonyDetailUrl, MAX_COLONIES],
+};
 
 async function loadOne(mesh: string, picture: string, detail: string, finish: Finish): Promise<{ geometry: THREE.BufferGeometry; material: THREE.ShaderMaterial }> {
   const [bytesRes, colourRes, normalRes] = await Promise.allSettled([
@@ -120,13 +129,12 @@ export class SpriteModels {
     return mesh;
   }
 
-  /** Low uses a 900-triangle wheel or 600-triangle cluster, each with two shared 512px maps. */
-  static async loadCompact(kind: 'sugar' | 'germ'): Promise<THREE.InstancedMesh | null> {
+  /** Low uses a 900-triangle wheel, 600-triangle cluster and 500-triangle flower, each with two shared 512px maps. */
+  static async loadCompact(kind: CompactSprite, flowerAccent?: THREE.Vector4): Promise<THREE.InstancedMesh | null> {
     try {
-      const { geometry, material } = kind === 'germ'
-        ? await loadOne(lightGermMeshUrl, lightGermPictureUrl, lightGermDetailUrl, TOY)
-        : await loadOne(lightSugarMeshUrl, lightSugarPictureUrl, lightSugarDetailUrl, TOY);
-      const batch = SpriteModels.batch(geometry, material, kind === 'germ' ? MAX_GERMS : MAX_SUGARS);
+      const [mesh, picture, normal, capacity] = COMPACT_FILES[kind];
+      const { geometry, material } = await loadOne(mesh, picture, normal, kind === 'colony' ? { ...TOY, flowerAccent } : TOY);
+      const batch = SpriteModels.batch(geometry, material, capacity);
       const colour: THREE.Texture = material.uniforms.uColour.value;
       const detail: THREE.Texture = material.uniforms.uDetail.value;
       colour.anisotropy = detail.anisotropy = 1;
@@ -144,13 +152,13 @@ export class SpriteModels {
   }
 
   /** The four models, or null when a file is missing or unreadable (the built-up shapes stay). */
-  static async load(): Promise<SpriteModels | null> {
+  static async load(flowerAccent?: THREE.Vector4): Promise<SpriteModels | null> {
     try {
       const results = await Promise.allSettled([
         loadOne(hydraMeshUrl, hydraPictureUrl, hydraDetailUrl, SHIP),
         loadOne(germMeshUrl, germPictureUrl, germDetailUrl, TOY),
         loadOne(sugarMeshUrl, sugarPictureUrl, sugarDetailUrl, TOY),
-        loadOne(colonyMeshUrl, colonyPictureUrl, colonyDetailUrl, TOY),
+        loadOne(colonyMeshUrl, colonyPictureUrl, colonyDetailUrl, { ...TOY, flowerAccent }),
       ]);
       const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
       if (failed) {

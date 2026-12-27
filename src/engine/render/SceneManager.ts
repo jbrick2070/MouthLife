@@ -45,6 +45,7 @@ import { GlowPass } from './GlowPass';
 import type { ToothModels } from './models/mouthTeeth';
 import { loadToothModels } from './models/mouthTeethFiles';
 import { SpriteModels } from './models/spriteModels';
+import { COMPACT_SPRITES, type CompactSprite } from './models/spriteSizes';
 import { warmObject } from './models/warm';
 import { createStageSurface, loadStageFilm, setHydraSight, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
@@ -224,7 +225,9 @@ export class SceneManager {
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
   private journeyStage = false;
-  private readonly compactLoads: Record<'germ' | 'sugar', Promise<void> | null> = { germ: null, sugar: null };
+  // Both flower batches hold this one colour, including a batch that finishes loading after a city switch.
+  private readonly flowerAccent = new THREE.Vector4(0, 0, 0, 0);
+  private readonly compactLoads: Record<CompactSprite, Promise<void> | null> = { germ: null, sugar: null, colony: null };
 
   private companionArch!: CompanionArchBuild;
   /** The stage's light copies of the teeth; null until they are here. */
@@ -685,14 +688,15 @@ export class SceneManager {
     if (!this.webglAvailable || this.graphicsState !== 'ready') return;
     if (this.activeTier === 'low') {
       if (this.journeyStage) {
-        if (!this.compactLoads.sugar) this.loadCompact('sugar');
-        if (!this.compactLoads.germ) this.loadCompact('germ');
+        for (const kind of COMPACT_SPRITES) {
+          if (!this.compactLoads[kind]) this.loadCompact(kind);
+        }
       }
       return;
     }
     this.releaseCompactSprites();
     if (this.spriteModels) return;
-    this.spriteModels = SpriteModels.load().then(async (models) => {
+    this.spriteModels = SpriteModels.load(this.flowerAccent).then(async (models) => {
       if (!models) {
         this.spriteModels = null;
         return;
@@ -702,8 +706,8 @@ export class SceneManager {
     });
   }
 
-  private loadCompact(kind: 'sugar' | 'germ'): void {
-    const pending = SpriteModels.loadCompact(kind).then(async (mesh) => {
+  private loadCompact(kind: CompactSprite): void {
+    const pending = SpriteModels.loadCompact(kind, this.flowerAccent).then(async (mesh) => {
       // A tier change or return to Home can interrupt the fetch or any band of the GPU upload.
       const current = (): boolean => this.compactLoads[kind] === pending;
       const ready = mesh && current() && await this.warmed(mesh, current);
@@ -718,7 +722,7 @@ export class SceneManager {
   }
 
   private releaseCompactSprites(): void {
-    for (const kind of ['sugar', 'germ'] as const) {
+    for (const kind of COMPACT_SPRITES) {
       if (!this.compactLoads[kind]) continue;
       this.compactLoads[kind] = null;
       this.entityBatch.setCompact(kind, null);
@@ -884,6 +888,11 @@ export class SceneManager {
     this.slimeDomes = null;
     this.domeCity = cartridge;
     this.journeyStage = session.hydraII;
+    const stop = this.journeyStage && ALL_CITIES.find(city => city.worldId === cartridge.id);
+    if (stop) {
+      const accent = new THREE.Color(stop.hostAccentHex);
+      this.flowerAccent.set(accent.r, accent.g, accent.b, 1);
+    } else this.flowerAccent.set(0, 0, 0, 0);
     if (!this.journeyStage) this.releaseCompactSprites();
 
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);

@@ -793,6 +793,8 @@ public final class CartridgeStageNodes {
         let material: SCNMaterial?
         /// The sleeping colony's ring and how far it is filled; nil where the built-up shapes are kept.
         let fill: SCNMaterial?
+        /// The discovery flower has its own gold rim. Keep the guide for the shard fallback.
+        let sleepRing: SCNNode?
         var filled: Float? = nil
         var wasRestored: Bool?
     }
@@ -815,6 +817,7 @@ public final class CartridgeStageNodes {
         gingivaBedNode: SCNNode,
         salivaSpringNodes: [SCNNode],
         commensalSiteNodes: [String: SCNNode],
+        hasDiscoveryFlower: Bool = false,
         sucroseCrystalNodes: [String: SCNNode],
         biofilmBridgeNodes: [String: SCNNode],
         epsDomeNodes: [String: SCNNode],
@@ -851,6 +854,7 @@ public final class CartridgeStageNodes {
                 halo: halo,
                 material: core?.geometry?.firstMaterial,
                 fill: fill?.geometry?.firstMaterial,
+                sleepRing: hasDiscoveryFlower ? fill : nil,
                 wasRestored: nil
             )
         }
@@ -881,9 +885,15 @@ public final class CartridgeStageNodes {
                 mat.emission.contents = restored ? restoredEmissionColor : beaconEmissionColor
             }
             entry.halo?.isHidden = !restored
+            entry.sleepRing?.isHidden = restored
             // the gem has woken into the flower (the built-up crystal stays, recoloured)
             if entry.fill != nil { entry.core?.isHidden = restored }
             colonyCache[id] = entry
+        }
+        if restored {
+            entry.halo?.simdEulerAngles.y = -nowSec * 0.95
+            entry.halo?.simdScale = SIMD3<Float>(repeating: 1.0 + audioBands.w * 0.10)
+            if entry.sleepRing != nil { return }
         }
         let clean01 = Float(min(1.0, max(0.0, localCleanRatio)))
         let filled = restored ? 1 : (min(1, clean01 / Float(GameConfig.siteRestoreCleanRatio)) * 50).rounded() / 50
@@ -911,10 +921,6 @@ public final class CartridgeStageNodes {
         } else {
             entry.core?.simdScale = SIMD3<Float>(repeating: scale)
             entry.core?.simdEulerAngles.y = nowSec * (restored ? 1.5 : 0.65)
-        }
-        if restored {
-            entry.halo?.simdEulerAngles.y = -nowSec * 0.95
-            entry.halo?.simdScale = SIMD3<Float>(repeating: 1.0 + audioBands.w * 0.10)
         }
     }
 
@@ -2639,6 +2645,8 @@ public enum ProceduralMeshBuilder {
         // larger sprite pack and the high-detail bridge strands are off.
         let journey = WorldRegistry.bonusWorldIds.contains(cartridge.id)
         let gems = !SpriteModels.testUseOld && (SpriteModels.useModels || journey)
+        let discovery = journey ? HostsAndHistory.host(forWorldId: cartridge.id).map { RenderBridge.parseHex($0.hostAccentHex) } : nil
+        let flower = SpriteModels.colonyHalo(lift: 0.18, tintHex: colors.colonyRestoredHex, discovery: discovery)
         var commensalSiteNodes: [String: SCNNode] = [:]
         for spawn in cartridge.commensalSiteSpawns {
             let y = Float(groundUnder(cartridge: cartridge, x: spawn.pos.x, z: spawn.pos.z, radius: 1.05))
@@ -2660,11 +2668,10 @@ public enum ProceduralMeshBuilder {
                 siteRoot.addChildNode(coreNode)
             }
 
-            let haloNode = buildCommensalCrystalHaloNode(tintHex: colors.colonyRestoredHex)
+            let haloNode = flower?.clone() ?? buildCommensalCrystalHaloNode(tintHex: colors.colonyRestoredHex)
             haloNode.name = "colony_halo"
             haloNode.simdPosition = SIMD3<Float>(0, -0.34, 0)
             haloNode.isHidden = true
-            SpriteModels.dressColony(haloNode, lift: 0.18, tintHex: colors.colonyRestoredHex)
             siteRoot.addChildNode(haloNode)
 
             let ringNode: SCNNode
@@ -2775,6 +2782,7 @@ public enum ProceduralMeshBuilder {
             gingivaBedNode: gumNode,
             salivaSpringNodes: salivaSpringNodes,
             commensalSiteNodes: commensalSiteNodes,
+            hasDiscoveryFlower: discovery != nil && flower != nil,
             sucroseCrystalNodes: sucroseCrystalNodes,
             biofilmBridgeNodes: biofilmBridgeNodes,
             epsDomeNodes: epsDomeNodes,

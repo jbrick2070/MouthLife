@@ -208,6 +208,60 @@ describe("the flat stage's gems", () => {
     expect(freed).toBe(1);
   });
 
+  it('replaces only restored gems with a flower through late loading, reports, quality switches and replay', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    fx.setQualityTier('low');
+    const inner = fx as unknown as {
+      siteInst: THREE.InstancedMesh; siteHaloInst: THREE.InstancedMesh; siteRingInst: THREE.InstancedMesh;
+    };
+    const full = models();
+    const flower = batch();
+    let freed = 0;
+    flower.addEventListener('dispose', () => freed++);
+    function draw(nowSec: number, reducedMotion = true, mode: 'ARCADE' | 'REPORT' = 'ARCADE') {
+      fx.update({ dt: 1 / 60, nowSec, mode, session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion, companionVisible: false });
+      return [inner.siteInst.count, inner.siteRingInst.count, inner.siteHaloInst.count,
+        flower.parent ? flower.count : 0, full.colonies.parent ? full.colonies.count : 0];
+    }
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_6, createDefaultSave());
+    const n = session.sites.length;
+    session.sites[0].restored = true;
+    expect(draw(1, false)).toEqual([n, n - 1, 1, 0, 0]);
+    fx.setCompact('colony', flower);
+    expect(draw(3, false)).toEqual([n - 1, n - 1, 0, 1, 0]);
+    expect(flower.instanceMatrix.array[5]).toBeCloseTo(1);
+    expect(flower.userData[NO_SUN_SHADOW]).toBe(true);
+    expect(draw(4, true, 'REPORT')).toEqual([0, 0, 0, 1, 0]);
+    const still = flower.instanceMatrix.array.slice(0, 16);
+    draw(6);
+    expect(flower.instanceMatrix.array.slice(0, 16)).toEqual(still);
+    fx.setSpriteModels(full);
+    fx.setQualityTier('medium');
+    expect(draw(7)).toEqual([n - 1, n - 1, 0, 0, 1]);
+    expect(full.colonies.instanceMatrix.array.slice(0, 16)).toEqual(still);
+    fx.setQualityTier('low');
+    for (const id of ['world_6', 'world_8', 'world_7']) {
+      session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave());
+      const total = session.sites.length;
+      expect(draw(10)).toEqual([total, total, 0, 0, 0]);
+      session.sites.forEach(site => site.restored = true);
+      expect(draw(11, false)).toEqual([0, 0, 0, total, 0]);
+      expect(flower.instanceMatrix.array[5]).toBeCloseTo(0.05);
+      draw(12, false);
+      expect(flower.instanceMatrix.array[5]).toBeCloseTo(1);
+    }
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_1, createDefaultSave());
+    session.sites[0].restored = true;
+    expect(draw(15)).toEqual([session.sites.length, session.sites.length - 1, 1, 0, 0]);
+    fx.setCompact('colony', null);
+    expect(flower.parent).toBeNull();
+    fx.dispose();
+    expect(freed).toBe(1);
+  });
+
   it('leave no gem over a helper that is back, and take no shadow from its flower', () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(Object.values(PLAYABLE_CARTRIDGES)[0], createDefaultSave(), 'ARCADE');

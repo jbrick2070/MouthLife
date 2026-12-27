@@ -90,7 +90,7 @@ describe('the 3D ship, germ, sugar crystal and colony', () => {
   });
 });
 
-describe.each(['sugar', 'germ'] as const)('compact %s on Low', kind => {
+describe.each(['sugar', 'germ', 'colony'] as const)('compact %s on Low', kind => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -112,10 +112,26 @@ describe.each(['sugar', 'germ'] as const)('compact %s on Low', kind => {
     });
     const close = vi.fn();
     vi.stubGlobal('createImageBitmap', async () => ({ width: 512, height: 512, close }));
-    const batch = (await SpriteModels.loadCompact(kind))!;
+    const accent = new THREE.Vector4(0.08, 0.9, 0.5, 1);
+    const batch = (await SpriteModels.loadCompact(kind, accent))!;
     expect(requests).toHaveLength(3);
     expect(requests.every(path => path.includes(kind + '_light'))).toBe(true);
-    expect(batch.geometry.index!.count / 3).toBe(kind === 'sugar' ? 600 : 900);
+    expect(batch.geometry.index!.count / 3).toBe({ sugar: 600, germ: 900, colony: 500 }[kind]);
+    const paint = batch.material as THREE.ShaderMaterial;
+    if (kind === 'colony') {
+      expect(paint.defines.FLOWER).toBe(1);
+      expect(paint.uniforms.uFlowerAccent.value).toBe(accent);
+      expect(batch.instanceMatrix.count).toBe(16);
+      const flower = mesh('colony_light');
+      const full = mesh('colony');
+      for (let i = 0; i < 3; i++) {
+        expect(Math.abs(flower.min[i] - full.min[i])).toBeLessThan(0.03);
+        expect(Math.abs(flower.max[i] - full.max[i])).toBeLessThan(0.03);
+      }
+    } else {
+      expect(paint.defines.FLOWER).toBeUndefined();
+      expect(paint.uniforms.uFlowerAccent).toBeUndefined();
+    }
     if (kind === 'germ') {
       const wheel = mesh('germ_light');
       for (let i = 0; i < 3; i++) {
@@ -157,7 +173,7 @@ describe.each(['sugar', 'germ'] as const)('compact %s on Low', kind => {
     const set = vi.fn(), warmed = vi.fn(async (mesh: THREE.InstancedMesh) => mesh !== bad);
     const scene = Object.assign(Object.create(SceneManager.prototype), {
       spriteModels: null, webglAvailable: true, graphicsState: 'ready', activeTier: 'low',
-      journeyStage: false, compactLoads: { sugar: null, germ: null }, entityBatch: { setCompact: set }, warmed,
+      journeyStage: false, compactLoads: { sugar: null, germ: null, colony: null }, entityBatch: { setCompact: set }, warmed,
     }) as { journeyStage: boolean; compactLoads: Record<typeof kind, Promise<void> | null>; loadSpriteModels(): void; releaseCompactSprites(): void };
     scene.loadSpriteModels();
     expect(request).not.toHaveBeenCalled();

@@ -19,6 +19,8 @@ export interface SpriteLook {
   clearCoatRoughness: number;
   /** HYDRA-1 only: the coloured edge light, the lifted body blue and the purple tank's own glow. */
   ship?: boolean;
+  /** Only the restored flower. Linear RGB of the discovery, w=0 for the original five cities. */
+  flowerAccent?: THREE.Vector4;
 }
 
 const VERT = /* glsl */ `
@@ -26,7 +28,13 @@ const VERT = /* glsl */ `
   varying vec3 vNormal;
   varying vec2 vUv;
   varying vec3 vTint;
+  #ifdef FLOWER
+    varying vec3 vFlower;
+  #endif
   void main() {
+    #ifdef FLOWER
+      vFlower = position;
+    #endif
     vec4 at = vec4(position, 1.0);
     vec3 n = normal;
     vTint = vec3(1.0);
@@ -54,10 +62,29 @@ const FRAG = /* glsl */ `
   uniform vec2 uRoughness; // the paint's, the clear coat's
   uniform float uCoat;
   uniform vec3 uRimTint;
+  #ifdef FLOWER
+    // Both flower meshes are 2.1 units wide, with the foot at y=0. Work before the
+    // instance's bloom and spin. Keep baked shading, without multiplying amber by mint.
+    uniform vec4 uFlowerAccent;
+    vec3 flowerGlaze(vec3 p, float shade) {
+      float r2 = dot(p.xz, p.xz);
+      vec3 dye = uFlowerAccent.rgb * uFlowerAccent.rgb;
+      vec3 gold = vec3(1.00, 0.52, 0.065);
+      float band = 1.0 - smoothstep(0.012, 0.034, abs(p.y - 0.113));
+      vec3 base = mix(vec3(0.024, 0.04, 0.11) + dye * 0.21, gold, band);
+      vec3 petals = mix(vec3(1.03, 1.00, 0.95), dye * 1.18, smoothstep(0.21, 0.87, r2));
+      float heart = 1.0 - smoothstep(0.046, 0.088, r2);
+      vec3 flower = mix(base, mix(petals, gold * 1.25, heart), smoothstep(0.185, 0.27, p.y));
+      return flower * (0.26 + shade);
+    }
+  #endif
   varying vec3 vWorld;
   varying vec3 vNormal;
   varying vec2 vUv;
   varying vec3 vTint;
+  #ifdef FLOWER
+    varying vec3 vFlower;
+  #endif
 
   const vec3 KEY_DIR = vec3(0.2798, 0.7956, 0.5373);
   const vec3 KEY = vec3(1.0, 0.930, 0.831) * 0.54;
@@ -113,7 +140,11 @@ const FRAG = /* glsl */ `
     vec3 V = normalize(cameraPosition - vWorld);
     float nv = max(dot(N, V), 0.001);
     float flatNv = max(dot(flatN, V), 0.001);
-    vec3 paint = texture2D(uColour, vUv).rgb * vTint;
+    vec3 baked = texture2D(uColour, vUv).rgb;
+    vec3 paint = baked * vTint;
+    #ifdef FLOWER
+      if (uFlowerAccent.w > 0.5) paint = flowerGlaze(vFlower, baked.g);
+    #endif
     vec3 glow = paint * uGlow;
     #ifdef SHIP
       // lifts the deep body blue a little, darks more than lights, so its panels read
@@ -146,8 +177,9 @@ export const WARM_RIM = new THREE.Vector3(1.0, 0.8, 0.52);
 
 export function createSpriteMaterial(look: SpriteLook): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    defines: look.ship ? { SHIP: 1 } : {},
+    defines: look.ship ? { SHIP: 1 } : look.flowerAccent ? { FLOWER: 1 } : {},
     uniforms: {
+      ...(look.flowerAccent && { uFlowerAccent: { value: look.flowerAccent } }),
       uColour: { value: look.colour },
       uDetail: { value: look.normal },
       uGlow: { value: look.glow },

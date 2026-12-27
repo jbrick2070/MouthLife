@@ -8,6 +8,8 @@ export const GERM_CLEARANCE = 0.62;
 /** How much of the city's own colour goes over the crystal and the flower. */
 export const SUGAR_TINT = 0.35;
 export const COLONY_TINT = 0.08;
+export const COMPACT_SPRITES = ['sugar', 'germ', 'colony'] as const;
+export type CompactSprite = typeof COMPACT_SPRITES[number];
 export const MAX_GERMS = 16;
 export const MAX_SUGARS = 8;
 export const MAX_COLONIES = 16;
