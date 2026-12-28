@@ -163,7 +163,7 @@ describe('HYDRA-II', () => {
     };
     const hud = Object.create(TelemetryHudOverlay.prototype);
     Object.assign(hud, {
-      session, input: {}, paused: false, zipPromptEl: prompt, isTouchUi: () => true,
+      session, input: {}, paused: false, zipPromptEl: prompt, zipScreenBox: { active: false }, isTouchUi: () => true,
       frameBounds: { w: 390, h: 844, hudBottom: 80, deckTop: 750 },
       labelSize: () => ({ w: 140, h: 40 }),
       sceneMgr: { worldToScreen: () => ({ x: 260, y: 305, visible: true }) },
@@ -190,6 +190,99 @@ describe('HYDRA-II', () => {
       const { cx, halfW } = hud.zipScreenBox;
       expect((cx - 260) * Math.sign(exit.x - entry.x)).toBeGreaterThan(halfW);
       expect(Math.min(cx, 568 - cx)).toBeGreaterThan(halfW);
+    }
+  });
+
+  it('keeps the return tap but retires Closer to Zip while leaving either Reef bank', () => {
+    for (const reverse of [false, true]) {
+      const session = new WorldSession(new EventBus());
+      session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
+      const { hud, prompt, classes } = zipHud(session);
+      hud.mode = 'ARCADE';
+      hud.legend = hud.legendNow();
+      const { endpointA, endpointB } = session.cartridge.interdentalAlleys[2];
+      const exit = reverse ? endpointA : endpointB;
+      const dx = reverse ? -1 : 1;
+      const move = (distance: number) => {
+        session.probePos = { x: exit.x + dx * distance, z: exit.z };
+        hud.tickZipPrompt();
+      };
+      move(2);
+      expect(hud.zipScreenBox.active).toBe(true); // first approach
+      cross(session, 2, reverse);
+      hud.tickZipPrompt();
+      expect(prompt.style).toMatchObject({ visibility: 'hidden', pointerEvents: 'none' });
+      for (let i = 0; session.probeZip && i < 30; i++) session.step(1 / 60, idle);
+      expect(session.probeZip).toBeNull();
+      move(1.6);
+      expect(classes.has('zip-crossed')).toBe(true);
+      expect(prompt.ariaHidden).toBe('false');
+      expect(prompt.style).toMatchObject({ visibility: '', pointerEvents: 'auto' });
+      move(1.7);
+      move(2.2);
+      move(2.2); // a stationary frame must not bring back the hint
+      expect(hud.zipScreenBox.active).toBe(false);
+      expect(prompt.ariaHidden).toBe('true');
+      expect(prompt.style).toMatchObject({ visibility: 'hidden', pointerEvents: 'none' });
+      move(2.1);
+      expect(hud.zipScreenBox.active).toBe(true);
+      expect(prompt.style).toMatchObject({ visibility: '', pointerEvents: 'none' });
+      move(1.5);
+      expect(prompt.ariaHidden).toBe('false');
+      expect(classes.has('ready')).toBe(true);
+    }
+  });
+
+  it('allows fresh approaches after leaving the Reef mouth, changing gaps or pausing', () => {
+    for (const reset of ['distance', 'other', 'pause']) {
+      const session = new WorldSession(new EventBus());
+      session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
+      const { hud } = zipHud(session);
+      hud.mode = 'ARCADE';
+      hud.legend = hud.legendNow();
+      cross(session, 2);
+      hud.tickZipPrompt();
+      for (let i = 0; session.probeZip && i < 30; i++) session.step(1 / 60, idle);
+      expect(session.probeZip).toBeNull();
+      session.probePos = { x: 46.5, z: 22 };
+      hud.tickZipPrompt();
+      expect(hud.zipScreenBox.active).toBe(false);
+      if (reset === 'pause') hud.paused = true;
+      else session.probePos = { x: reset === 'other' ? 46.5 : 51.86, z: reset === 'other' ? 10 : 22 };
+      hud.tickZipPrompt();
+      expect(hud.zipScreenBox.active).toBe(reset === 'other');
+      hud.paused = false;
+      session.probePos = { x: 46.6, z: 22 };
+      hud.tickZipPrompt();
+      expect(hud.zipScreenBox.active).toBe(true);
+    }
+  });
+
+  it('shows one current Reef multiplier beside its zip gain and clear of the centre', () => {
+    const bus = new EventBus(), session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
+    const { hud } = zipHud(session);
+    const labels = Array.from({ length: 3 }, () => ({
+      active: false, el: { style: { transform: '' }, textContent: '' },
+    }));
+    Object.assign(hud, {
+      bus, mode: 'ARCADE', disposers: { add() {} }, coachSaw() {}, showToast() {},
+      callouts: labels, frameOccupiedBoxes: [], isCompactScreen: () => true,
+      frameBounds: { w: 844, h: 390, stripLeft: 8, stripRight: 468, hudBottom: 81, deckTop: 296 },
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 422, y: 190, visible: true }) },
+    });
+    hud.bindBusEvents();
+    hud.spawnCallout('1.25x Synergy!', session.probePos, 'gold', 1.3, 2.4, 'combo');
+    cross(session, 2);
+    hud.spawnCallout('1.50x Synergy!', session.probePos, 'gold', 1.3, 2.4, 'combo');
+    hud.tickCallouts(1 / 60);
+    const active = labels.filter(c => c.active);
+    expect(active).toHaveLength(2);
+    expect(active.some(c => c.el.textContent.includes('1.50'))).toBe(true);
+    expect(active.some(c => c.el.textContent.includes('Surge'))).toBe(true);
+    for (const label of active) {
+      const x = parseFloat(label.el.style.transform.split('(')[1]);
+      expect(Math.abs(x - 422)).toBeGreaterThan(250);
     }
   });
 

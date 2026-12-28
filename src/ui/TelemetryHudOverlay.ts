@@ -167,7 +167,7 @@ interface WorldCallout {
   el: HTMLElement;
   pilotRight?: boolean;
   combo?: boolean;
-  placement?: 'dock' | 'lock' | 'east' | 'west' | 'pilot';
+  placement?: 'dock' | 'lock' | 'east' | 'west' | 'pilot' | 'reef';
   wx: number;
   wy: number;
   wz: number;
@@ -237,6 +237,9 @@ export class TelemetryHudOverlay implements OverlayView {
   private zipPromptEl: HTMLElement | null = null;
   private zipDirection: number | null = null;
   private zipCrossed = false;
+  private reefExit: Vec2 | null = null;
+  private reefExitDistance = 0;
+  private reefNoticeRect: DOMRect | null = null;
   private zipLanguageChanged = false;
   /** What the Zip prompt and the hotkey bar's Surge and Scan say now: they are redrawn only when it changes. */
   private zipTextShown = '';
@@ -838,6 +841,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.zipPromptEl.className = 'zip-prompt';
     this.zipDirection = null;
     this.zipCrossed = false;
+    this.reefExit = null;
     this.zipTextShown = zipReadyText(this.legend);
     this.zipPromptEl.innerHTML = leadIconHtml(this.zipTextShown);
     this.zipPromptEl.style.opacity = '0';
@@ -922,9 +926,8 @@ export class TelemetryHudOverlay implements OverlayView {
   spawnCallout(text: string, pos: Vec2, tone: CalloutTone = 'mint', life = 1.25, yOffset = 1.6, placement?: WorldCallout['placement'] | 'combo'): void {
     // translate first, then shorten: the shortened English is not in the language files
     const displayMsg = compactToastText(uiTranslator.t(text), this.isTouchUi());
-    // Reuse the dock gain for successive cuts. On narrow phones replace
-    // the previous multiplier too, keeping the new one clear of the ship.
-    const advanceCombo = placement === 'combo' && this.narrowVault;
+    // The newest multiplier replaces the old one, never the Surge gain.
+    const advanceCombo = placement === 'combo' && (this.narrowVault || this.reefArcade);
     const slot =
       this.callouts.find((c) => c.active && (
         (placement === 'dock' && c.placement === 'dock') ||
@@ -936,10 +939,21 @@ export class TelemetryHudOverlay implements OverlayView {
     const cart = this.session.cartridge;
     slot.active = true;
     slot.combo = placement === 'combo';
-    slot.placement = placement === 'combo' ? 'pilot' : placement;
+    slot.placement = placement === 'combo' ? (this.reefArcade ? 'reef' : 'pilot') : placement;
     slot.pilotRight = placement === 'east';
-    const pilot = slot.placement === 'pilot' && this.usesPilotStack;
-    if (pilot) {
+    const pilot = slot.placement === 'reef' || (slot.placement === 'pilot' && this.usesPilotStack);
+    if (slot.placement === 'reef') {
+      // Separate the Surge gain from its multiplier. On phones the
+      // landing side has the most room. On tablets the wing banks
+      // through that corner, so put the longer gain on the takeoff side.
+      const zip = this.session.probeZip;
+      if (zip) {
+        const gainRight = this.isCompactScreen() ? zip.to.x > zip.from.x : zip.to.x < zip.from.x;
+        slot.pilotRight = slot.combo ? !gainRight : gainRight;
+      } else {
+        slot.pilotRight = pos.x < cart.worldWidth / 2;
+      }
+    } else if (pilot) {
       // Start a zip combo on the landing side, away from the return ring.
       // Between gates, keep new gains together with the existing stack.
       const zip = this.session.probeZip;
@@ -989,6 +1003,10 @@ export class TelemetryHudOverlay implements OverlayView {
     return this.frameBounds.w < 500 && this.compactVault && this.mode === 'ARCADE';
   }
 
+  private get reefArcade(): boolean {
+    return this.mode === 'ARCADE' && this.session.cartridge?.hostId === 'geyser_reef';
+  }
+
   private get usesPilotStack(): boolean {
     const host = this.session.cartridge?.hostId;
     return this.mode === 'ARCADE' && (host === 'prism_vault' || host === 'lantern_canals');
@@ -1012,6 +1030,14 @@ export class TelemetryHudOverlay implements OverlayView {
     return { cx: centre.x, cy: centre.y, halfW: radius, halfH: radius };
   }
 
+  /** Only reserve the acid advice where it actually sits. In a shallow
+   * window a second full row would push the return tap onto the wing. */
+  private reefTop(cx: number, halfW: number): number {
+    const notice = this.reefNoticeRect;
+    return notice && (cx + halfW < notice.left || cx - halfW > notice.right)
+      ? this.frameBounds.stripBottom : this.frameBounds.hudBottom;
+  }
+
   /** Keep the centre clear on a climb or return. A full column can spill
    * to the opposite side before falling back to the world position. */
   private pilotSlot(c: WorldCallout, width: number, height: number, occupied: ScreenBox[]) {
@@ -1024,16 +1050,25 @@ export class TelemetryHudOverlay implements OverlayView {
     // Use the bank opposite the room where the reward was earned.
     // Keeping the original side of the drop avoids jumping between
     // the top and bottom corners as the ship turns.
+    const reef = c.placement === 'reef';
     const above = this.vaultTablet && c.wz >= 16;
-    const anchor = { cx: margin + halfW, cy: above ? hudBottom : deckTop, halfW, halfH };
+    const anchor = { cx: margin + halfW, cy: reef ? 0 : above ? hudBottom : deckTop, halfW, halfH };
     if (anchor.cx + halfW > w - margin) return null;
+    // On a wide display the gap count and reward fit side by side.
+    // A second row would meet the wing during a fast bank.
+    const notice = reef && !this.reefNotice && this.reefNoticeRect;
     if (c.pilotRight) anchor.cx = w - anchor.cx;
+    else if (notice && this.frameBounds.h >= 650 && notice.right + 8 + 2 * halfW < w / 2) {
+      anchor.cx = Math.max(anchor.cx, notice.right + 8 + halfW);
+    }
     const { stripRight, stripBottom, cornerBottom } = this.frameBounds;
     // A zip, two combos and a germ can arrive together. Fill the
     // opposite corner before the upper column reaches the wings.
     const bottom = above ? hudBottom + (deckTop - hudBottom) / 3 : deckTop;
-    const column = () => findWayfinderLabelY(anchor,
-      (anchor.cx - halfW > stripRight ? cornerBottom : hudBottom) + 4, bottom - 4, occupied);
+    const column = () => {
+      const top = anchor.cx - halfW > stripRight ? cornerBottom : reef ? this.reefTop(anchor.cx, halfW) : hudBottom;
+      return findWayfinderLabelY(anchor, top + (reef ? 0 : 4), bottom - 4, occupied);
+    };
     let cy = column();
     if (cy === null) {
       anchor.cx = w - anchor.cx;
@@ -1085,7 +1120,7 @@ export class TelemetryHudOverlay implements OverlayView {
       if (dock === undefined) {
         dock = this.dockGemBox();
         if (dock) calloutBoxes.push(dock);
-        if (this.usesPilotStack) {
+        if (this.usesPilotStack || this.reefArcade) {
           const landing = this.zipDestination ?? this.session.probeZip?.to;
           if (landing) calloutBoxes.push(this.landingBox(landing));
           // On a narrow portrait phone a third row can reach the wings.
@@ -1102,8 +1137,8 @@ export class TelemetryHudOverlay implements OverlayView {
       const reward = c.placement === 'east' || c.placement === 'west' || c.placement === 'lock';
       const stackReward = reward && (this.vaultTablet || (w < this.frameBounds.h && pillW * 2 + 20 > w));
       const previousSide = c.pilotRight;
-      const pilot = (c.placement === 'pilot' || stackReward) && this.usesPilotStack
-        ? this.pilotSlot(c, pillW, pillH, calloutBoxes) : null;
+      const stack = c.placement === 'reef' || ((c.placement === 'pilot' || stackReward) && this.usesPilotStack);
+      const pilot = stack ? this.pilotSlot(c, pillW, pillH, calloutBoxes) : null;
       // Finish a fading message when a new landing needs its spot.
       // Don't send it across the screen and over the new Zip reward.
       if (pilot && u > 0.7 && previousSide !== c.pilotRight && this.narrowVault) {
@@ -1213,8 +1248,10 @@ export class TelemetryHudOverlay implements OverlayView {
     this.frameBounds.cornerBottom = strip?.top ?? 0;
     let bottom = (strip?.bottom ?? 0) + (this.stripMargin ?? 0);
     this.frameBounds.stripBottom = bottom;
+    this.reefNoticeRect = null;
     if (this.toastTimerSec > 0 && this.toastEl) {
       const tr = this.toastEl.getBoundingClientRect();
+      if (this.reefArcade) this.reefNoticeRect = tr;
       if (tr.height > 0 && tr.top < bottom) this.frameBounds.cornerBottom = tr.bottom;
       if (tr.height > 0 && tr.bottom < window.innerHeight * 0.45) {
         bottom = Math.max(bottom, tr.bottom);
@@ -1252,7 +1289,23 @@ export class TelemetryHudOverlay implements OverlayView {
       !cart || this.session.probeZip || this.paused
         ? null
         : findNearestZipMouth(this.session.probePos, cart.interdentalAlleys, cart.wallBoxes);
-    const show = Boolean(hint && hint.blockedToWalking);
+    // Once the pilot leaves a Reef gap, the spring is ahead. Keep the
+    // return tap while it works, then wait for a turn back before
+    // offering “Closer to Zip” for that same mouth.
+    if (!this.reefArcade || this.paused) {
+      this.reefExit = null;
+    } else if (this.session.probeZip) {
+      this.reefExit = this.session.probeZip.to;
+      this.reefExitDistance = 0;
+    } else if (this.reefExit) {
+      if (!hint || hint.entry.x !== this.reefExit.x || hint.entry.z !== this.reefExit.z ||
+          hint.distToEntry < this.reefExitDistance) {
+        this.reefExit = null;
+      } else {
+        this.reefExitDistance = hint.distToEntry;
+      }
+    }
+    const show = Boolean(hint?.blockedToWalking && (hint.inZipRange || !this.reefExit));
     const direction = this.session.hydraII && hint?.inZipRange && show ? zipHeading(hint) : null;
     // The HUD ticks before the scene. Reserve the last visible rim for
     // one more frame when the pilot moves out of range.
@@ -1318,9 +1371,10 @@ export class TelemetryHudOverlay implements OverlayView {
         : Math.sign(hint.exit.x - hint.entry.x) * across * (halfW + wing);
       const edge = Math.max(8, this.frameBounds.sideInset ?? 0);
       const clampedX = Math.max(halfW + edge, Math.min(w - halfW - edge, sp.x + offset));
-      const minBottomY = hudBottom + promptH + 8;
+      const reefReturn = this.reefExit && w > this.frameBounds.h;
+      const minBottomY = (reefReturn ? this.reefTop(clampedX, halfW) + 4 : hudBottom + 8) + promptH;
       const maxBottomY = Math.max(minBottomY, deckTop - 8);
-      let bottomY = sidewaysLock ? sp.y : sp.y - lift;
+      let bottomY = reefReturn ? minBottomY : sidewaysLock ? sp.y : sp.y - lift;
       // In portrait, looking back up a canal puts the far rim directly
       // behind the return button. Keep it visible before and after a tap.
       if (!sidewaysLock && cart.hostId === 'lantern_canals' && hint.entry.z > hint.exit.z) {
@@ -1347,7 +1401,7 @@ export class TelemetryHudOverlay implements OverlayView {
     }
     // Once the button gives up its slot the reward may use it on this
     // very frame. Don't let the old prompt fade across the new text.
-    if (this.usesPilotStack) this.zipPromptEl.style.visibility = this.zipScreenBox.active ? '' : 'hidden';
+    if (this.usesPilotStack || this.reefArcade) this.zipPromptEl.style.visibility = this.zipScreenBox.active ? '' : 'hidden';
     // Opacity alone leaves a hidden button in the accessibility tree.
     if (this.session.hydraII) {
       const hidden = this.zipPromptEl.style.pointerEvents === 'auto' ? 'false' : 'true';
@@ -1763,6 +1817,7 @@ export class TelemetryHudOverlay implements OverlayView {
           if (this.session.hydraII && !surge && this.session.surgeMeter < SURGE_MAX) return;
           const zip = this.session.hydraII && this.session.probeZip;
           const placement = !zip ? undefined : isDepthZip(zip) ? 'lock'
+            : this.reefArcade ? 'reef'
             : inVault() ? (zip.to.x > zip.from.x ? 'east' : 'west') : undefined;
           this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35, 1.6, placement);
         } else if (epsCellsCracked > 0 && inVault()) {
