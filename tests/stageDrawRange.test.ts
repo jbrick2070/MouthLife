@@ -8,6 +8,7 @@ import { skylineModelPlan } from '../src/engine/render/models/citySkylineModels'
 import { runNow } from '../src/engine/render/models/inSteps';
 import { decodeKit, decodeMesh } from '../src/engine/render/models/modelFile';
 import { type ToothModelName, type ToothModels } from '../src/engine/render/models/mouthTeeth';
+import type { WorldCartridge } from '../src/engine/types';
 import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 
 const names: ToothModelName[] = ['incisor', 'canine', 'premolar', 'molar'];
@@ -45,28 +46,31 @@ function skipped(mesh: THREE.Mesh, camera: THREE.Camera): number {
   return index.count - count;
 }
 
+function expectMatchingSurfaces(city: WorldCartridge) {
+  const stage = buildCartridgeStageGroup(city, material, teeth, true, 'flat');
+  // Quest samples every hill and fissure and uses Three's transforms and normals. Its walls differ.
+  const reference = buildCartridgeStageGroup(city, material, teeth, true, 'quest');
+  const bytes = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+  try {
+    for (const i of [0, 2]) {
+      const actual = (stage.group.children[i] as THREE.Mesh).geometry;
+      const expected = (reference.group.children[i] as THREE.Mesh).geometry;
+      expect(bytes(actual.index!.array).equals(bytes(expected.index!.array))).toBe(true);
+      for (const key of ['position', 'normal', 'color', 'uv']) {
+        const a = actual.getAttribute(key).array, b = expected.getAttribute(key).array;
+        expect(bytes(a).equals(bytes(b)), `${i === 0 ? 'floor' : 'gum'} ${key}`).toBe(true);
+      }
+    }
+  } finally {
+    stage.dispose();
+    reference.dispose();
+  }
+}
+
 describe('one draw per merged surface in the three extra cities', () => {
   for (const id of ['world_7', 'world_6', 'world_8']) {
     it(`${id} matches Three's original floor and gum buffers byte for byte`, () => {
-      const city = PLAYABLE_CARTRIDGES[id];
-      const stage = buildCartridgeStageGroup(city, material, teeth, true, 'flat');
-      // Quest still uses Three's rotate, translate and normal passes. Its walls differ.
-      const reference = buildCartridgeStageGroup(city, material, teeth, true, 'quest');
-      const bytes = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
-      try {
-        for (const i of [0, 2]) {
-          const actual = (stage.group.children[i] as THREE.Mesh).geometry;
-          const expected = (reference.group.children[i] as THREE.Mesh).geometry;
-          expect(bytes(actual.index!.array).equals(bytes(expected.index!.array))).toBe(true);
-          for (const key of ['position', 'normal', 'color', 'uv']) {
-            const a = actual.getAttribute(key).array, b = expected.getAttribute(key).array;
-            expect(bytes(a).equals(bytes(b)), `${i === 0 ? 'floor' : 'gum'} ${key}`).toBe(true);
-          }
-        }
-      } finally {
-        stage.dispose();
-        reference.dispose();
-      }
+      expectMatchingSurfaces(PLAYABLE_CARTRIDGES[id]);
     });
 
     it(`${id} keeps every visible face through a turn, a shadow pass and a late arch`, () => {
@@ -111,6 +115,21 @@ describe('one draw per merged surface in the three extra cities', () => {
       }
     });
   }
+
+  it('keeps overlapping hills, reversed grooves and rounded ends at column boundaries', () => {
+    expectMatchingSurfaces({
+      ...PLAYABLE_CARTRIDGES.world_8,
+      heightCuspHills: [
+        { cx: 17.5, cz: 12, radius: 5, height: 1.4 },
+        { cx: 20, cz: 14, radius: 4.75, height: 1.9 },
+        { cx: 19.25, cz: 11, radius: 3.25, height: 0.6 },
+      ],
+      marginBands: [
+        { a: { x: 22, z: 14 }, b: { x: 15.5, z: 10 }, radius: 1, initialDensity: 0.8 },
+        { a: { x: 18, z: 12 }, b: { x: 18, z: 12 }, radius: 1.25, initialDensity: 0.7 },
+      ],
+    });
+  });
 
   it('leaves the original campaign and the Quest table on their full buffers', () => {
     for (const [id, view] of [['world_1', 'flat'], ['world_7', 'quest']] as const) {

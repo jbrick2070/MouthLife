@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { ORAL_LIGHTING_GLSL, createSunUniforms } from './OralLighting';
-import { buildAlleyWalls, sampleTerrainHeight } from '../physics/CollisionSystem';
+import { buildAlleyWalls, sampleHillsHeight, sampleTerrainHeight } from '../physics/CollisionSystem';
 import { distancePointToSegmentSq2D } from '../surface/OralSurfaceGrid';
 import { bonusCityIndex } from '../../config/hostsAndHistory';
 import { limitStageDraw, limitStageRows } from './stageDrawRange';
@@ -425,18 +425,15 @@ function seamProfile(plane: THREE.PlaneGeometry, seams: readonly number[], width
 
 const WALL_SHADE_REACH = 1.3;
 
-/** Only nearby walls can shade a column of enamel. Cache their horizontal distance, including
- * the walls on either side of each floss gap. The vertical distance still varies down the column. */
-function wallsByColumn(plane: THREE.PlaneGeometry, walls: readonly AABB2D[]) {
-  return Array.from({ length: plane.parameters.widthSegments + 1 }, (_, col) => {
-    const x = plane.attributes.position.getX(col);
-    const nearby: { dx: number; minZ: number; maxZ: number }[] = [];
-    for (const w of walls) {
-      const dx = x - Math.max(w.minX, Math.min(x, w.maxX));
-      if (Math.abs(dx) <= WALL_SHADE_REACH) nearby.push({ dx, minZ: w.minZ, maxZ: w.maxZ });
-    }
-    return nearby;
-  });
+/** Horizontal distances for the walls that can shade this column, including
+ * the two sides of a floss gap. Vertical distance still varies down the column. */
+function nearbyWalls(walls: readonly AABB2D[], x: number) {
+  const nearby: { dx: number; minZ: number; maxZ: number }[] = [];
+  for (const w of walls) {
+    const dx = x - Math.max(w.minX, Math.min(x, w.maxX));
+    if (Math.abs(dx) <= WALL_SHADE_REACH) nearby.push({ dx, minZ: w.minZ, maxZ: w.maxZ });
+  }
+  return nearby;
 }
 
 /** Both planes are sculpted before their first upload. Turn XY into XZ and centre
@@ -508,60 +505,73 @@ export function buildCartridgeStageGroup(
   const allWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
   const seams = computeToothSeamsX(cartridge);
 
+  const { heightCuspHills, marginBands } = cartridge;
   let maxHill = 0.25;
-  for (const h of cartridge.heightCuspHills) maxHill = Math.max(maxHill, 0.25 + h.height);
+  for (const h of heightCuspHills) maxHill = Math.max(maxHill, 0.25 + h.height);
 
   const crownSeams = seamProfile(crownGeo, seams, 1.5);
-  const wallColumns = wallsByColumn(crownGeo, allWalls);
-  for (let i = 0; i < vertCount; i++) {
-    const col = i % crownSeams.length;
-    const x = pos.getX(i);
-    const z = pos.getZ(i);
 
-    let marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
-    let y = sampleTerrainHeight(cartridge, x, z);
+  // All vertices in a column share x. On HYDRA-II stages, keep only hills and
+  // fissures that can reach it. Filter in map order so overlapping heights add
+  // up exactly as they do under the ship.
+  crownSeams.forEach((seam, col) => {
+    const x = pos.getX(col);
+    const walls = nearbyWalls(allWalls, x);
+    const hills = journey ? heightCuspHills.filter(h => Math.abs(x - h.cx) <= h.radius) : heightCuspHills;
+    const bands = journey
+      ? marginBands.filter(({ a, b, radius }) => x >= Math.min(a.x, b.x) - radius && x <= Math.max(a.x, b.x) + radius)
+      : marginBands;
 
-    // Embrasure pinch: the crown outline necks in at each interproximal seam (scalloped arch)
-    if (marginDist < 2.2) marginDist -= 0.95 * crownSeams[col];
+    for (let i = col; i < vertCount; i += crownSeams.length) {
+      const z = pos.getZ(i);
 
-    // Carve anatomical fissure grooves along marginBands
-    let fissureAo = 1.0;
-    for (const band of cartridge.marginBands) {
-      const dSq = distancePointToSegmentSq2D(x, z, band.a.x, band.a.z, band.b.x, band.b.z);
-      const rSq = band.radius * band.radius;
-      if (dSq < rSq) {
-        const k = 1 - dSq / rSq;
-        y -= 0.18 * k;
-        fissureAo = Math.min(fissureAo, 1.0 - 0.37 * k);
+      let marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
+      let y = sampleHillsHeight(hills, x, z);
+
+      // Embrasure pinch: the crown outline necks in at each interproximal seam (scalloped arch)
+      if (marginDist < 2.2) marginDist -= 0.95 * seam;
+
+      // Carve anatomical fissure grooves along marginBands
+      let fissureAo = 1.0;
+      for (let j = 0; j < bands.length; j++) {
+        const band = bands[j];
+        const dSq = distancePointToSegmentSq2D(x, z, band.a.x, band.a.z, band.b.x, band.b.z);
+        const rSq = band.radius * band.radius;
+        if (dSq < rSq) {
+          const k = 1 - dSq / rSq;
+          y -= 0.18 * k;
+          fissureAo = Math.min(fissureAo, 1.0 - 0.37 * k);
+        }
       }
-    }
 
-    // Rounded cervical bevel below the gingiva outside playable boxes
-    let edgeAo = 1.0;
-    if (marginDist < 0.8) {
-      const t = Math.max(0, Math.min(1, (0.8 - marginDist) / 2.2));
-      y -= t * t * 2.1;
-      edgeAo = 1.0 - 0.32 * t;
-    }
-    // The crease where the crown tucks under the gum collar gathers shade: a soft band along the rim.
-    edgeAo *= 1.0 - 0.3 * (1 - smoothstep(0.5, 1.8, marginDist));
+      // Rounded cervical bevel below the gingiva outside playable boxes
+      let edgeAo = 1.0;
+      if (marginDist < 0.8) {
+        const t = Math.max(0, Math.min(1, (0.8 - marginDist) / 2.2));
+        y -= t * t * 2.1;
+        edgeAo = 1.0 - 0.32 * t;
+      }
+      // The crease where the crown tucks under the gum collar gathers shade: a soft band along the rim.
+      edgeAo *= 1.0 - 0.3 * (1 - smoothstep(0.5, 1.8, marginDist));
 
-    // Cavity AO near interproximal enamel walls
-    let wallAo = 1.0;
-    for (const w of wallColumns[col]) {
-      const dz = z - Math.max(w.minZ, Math.min(z, w.maxZ));
-      if (Math.abs(dz) > WALL_SHADE_REACH) continue;
-      const d = Math.hypot(w.dx, dz);
-      if (d < WALL_SHADE_REACH) wallAo = Math.min(wallAo, 0.46 + 0.54 * (d / WALL_SHADE_REACH));
-    }
+      // Cavity AO near interproximal enamel walls
+      let wallAo = 1.0;
+      for (let j = 0; j < walls.length; j++) {
+        const w = walls[j];
+        const dz = z - Math.max(w.minZ, Math.min(z, w.maxZ));
+        if (Math.abs(dz) > WALL_SHADE_REACH) continue;
+        const d = Math.hypot(w.dx, dz);
+        if (d < WALL_SHADE_REACH) wallAo = Math.min(wallAo, 0.46 + 0.54 * (d / WALL_SHADE_REACH));
+      }
 
-    pos.setY(i, y);
-    const ao = Math.max(0.33, fissureAo * edgeAo * wallAo);
-    colors[i * 3] = ao;
-    colors[i * 3 + 1] = -1; // not a Brush-Along quadrant tooth
-    // Height fraction: cusp tips read pearly-translucent, fissures & cervical bevel dentin-warm
-    colors[i * 3 + 2] = Math.max(0, Math.min(1, (y + 0.4) / (maxHill + 0.4)));
-  }
+      pos.setY(i, y);
+      const ao = Math.max(0.33, fissureAo * edgeAo * wallAo);
+      colors[i * 3] = ao;
+      colors[i * 3 + 1] = -1; // not a Brush-Along quadrant tooth
+      // Height fraction: cusp tips read pearly-translucent, fissures & cervical bevel dentin-warm
+      colors[i * 3 + 2] = Math.max(0, Math.min(1, (y + 0.4) / (maxHill + 0.4)));
+    }
+  });
 
   crownGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   shadeStagePlane(crownGeo, journey);
