@@ -86,6 +86,28 @@ describe('HYDRA-II', () => {
     batch.dispose();
   });
 
+  it('holds the wings level through flat locks and keeps the dive in Quest and east-west gaps', () => {
+    const session = new WorldSession(new EventBus());
+    for (const flat of [false, true]) {
+      const batch = new EntityBatchRenderer();
+      if (flat) batch.useAppStageLook(true);
+      const { probeGroup } = batch as unknown as { probeGroup: Mesh };
+      for (const id of BONUS_WORLD_IDS) {
+        const city = getCartridgeById(id);
+        city.interdentalAlleys.forEach(({ endpointA, endpointB }, index) => {
+          session.loadCartridge(city, createDefaultSave(), 'ARCADE');
+          cross(session, index);
+          batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+            companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+          const lock = flat && endpointA.x === endpointB.x;
+          expect([probeGroup.rotation.x, probeGroup.rotation.z, probeGroup.scale.x])
+            .toEqual(lock ? [0, 0, 1] : [0.25, -0.18, 1.25]);
+        });
+      }
+      batch.dispose();
+    }
+  });
+
   function zipHud(session: WorldSession) {
     const attrs = new Map<string, string>();
     const classes = new Set<string>();
@@ -348,6 +370,31 @@ describe('HYDRA-II', () => {
     session.probePos = { x: 15.5, z: 16 };
     session.grid.applyFlossSegment(15.5, 16, 15.5, 16, 0.16);
     expect(vaultGoal(session)).toBeUndefined();
+  });
+
+  it('leaves the drop open between the Prism Vault return button and the Surge reward', () => {
+    const bus = new EventBus(), session = new WorldSession(bus);
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud } = zipHud(session);
+    const style = { transform: '' };
+    Object.assign(hud, {
+      bus, mode: 'ARCADE', disposers: { add() {} }, coachSaw() {}, isCompactScreen: () => true, showToast() {},
+      frameOccupiedBoxes: [], frameBounds: { w: 844, h: 390, hudBottom: 81, deckTop: 296 },
+      callouts: [{ active: false, el: { style } }],
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 422, y: 224, visible: true }) },
+    });
+    hud.legend = hud.legendNow();
+    hud.bindBusEvents();
+    session.probePos = { ...session.cartridge.interdentalAlleys[1].endpointA };
+    hud.tickZipPrompt();
+    expect(hud.zipScreenBox.cx + hud.zipScreenBox.halfW).toBeLessThan(320);
+    cross(session, 1);
+    hud.tickCallouts(1 / 60);
+    expect(Number(style.transform.split('(')[1].split('px')[0]) - 70).toBeGreaterThan(550);
+    hud.frameBounds = { w: 390, h: 844, hudBottom: 110, deckTop: 750 };
+    hud.sceneMgr.worldToScreen = () => ({ x: 195, y: 450, visible: true });
+    hud.tickCallouts(1 / 60);
+    expect(Number(style.transform.split(', ')[1].split('px')[0])).toBeLessThan(300);
   });
 
   it('keeps just the latest gain beside the exposed Star Dock gem, without swallowing other events', () => {

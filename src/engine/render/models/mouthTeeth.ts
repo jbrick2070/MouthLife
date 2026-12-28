@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { SKYLINE_PROP_PLACE } from '../../../config/citySkylineGeometry';
 import type { ModelMesh } from './modelFile';
 import { buildAlleyWalls, sampleTerrainHeight } from '../../physics/CollisionSystem';
-import type { WorldCartridge } from '../../types';
+import type { AABB2D, WorldCartridge } from '../../types';
 import { computeToothSeamsX } from '../toothSeams';
 
 /**
@@ -34,7 +34,18 @@ export interface CrownPlace {
 /** A stage wall's crowns: their foot under the ground beside them, and their whole height. */
 const WALL_FOOT = 0.75;
 const WALL_TALL = 2.95;
-export const CANAL_WALL_SCALE = 0.65;
+
+/** Match the inside face of either flanking wall, as built by buildAlleyWalls.
+ * Keep both below the foils, even when they trail over the north landing. */
+export function flatWallScale(c: WorldCartridge, wall: AABB2D): number {
+  const canals = c.hostId === 'lantern_canals';
+  if (!canals && c.hostId !== 'prism_vault') return 1;
+  for (const { endpointA: a, endpointB: b, width } of c.interdentalAlleys) {
+    if (a.x !== b.x || wall.minZ <= Math.min(a.z, b.z) || wall.maxZ >= Math.max(a.z, b.z)) continue;
+    if (wall.maxX === a.x - width / 2 || wall.minX === a.x + width / 2) return 0.36;
+  }
+  return canals ? 0.65 : 1;
+}
 
 /** The teeth behind the board, where the gum meets the city: low, so the landmarks stand clear above them. */
 const RIM = { out: 0.95, foot: 0.8, tall: 1.95, tallEnds: 2.15, deep: 1.8, wide: 2.5 } as const;
@@ -45,10 +56,11 @@ export const STAGE_RIM_FLAG = -2;
  * A stage's teeth: every wall between two districts as a row of crowns that fills its collision box exactly, and the
  * dental arch round the far side and both ends of the board (for show: nothing reaches it).
  */
-export function stageCrownPlaces(c: WorldCartridge, canals = c.hostId === 'lantern_canals'): CrownPlace[] {
-  const tall = WALL_TALL * (canals ? CANAL_WALL_SCALE : 1);
+export function stageCrownPlaces(c: WorldCartridge, flat = true): CrownPlace[] {
+  const canals = flat && c.hostId === 'lantern_canals';
   const out: CrownPlace[] = [];
   for (const w of [...c.wallBoxes, ...buildAlleyWalls(c)]) {
+    const tall = WALL_TALL * (flat ? flatWallScale(c, w) : 1);
     const dx = w.maxX - w.minX;
     const dz = w.maxZ - w.minZ;
     const alongX = dx >= dz;

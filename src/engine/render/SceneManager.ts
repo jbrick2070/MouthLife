@@ -76,6 +76,7 @@ import {
   easeStageZoom,
   STAGE_ZOOM_LEVELS,
   canalPanCatchUp,
+  lockFollowZ,
   stageCamera,
   type BrushCameraTarget,
   type CameraPose,
@@ -1906,6 +1907,11 @@ export class SceneManager {
     this.screenChanged = false;
     this.rigPos.lerp(desiredPos, damp);
     this.currentLookAt.lerp(desiredLook, damp);
+    if (this.currentMode === 'ARCADE' && session.hydraII && session.probeZip) {
+      const move = lockFollowZ(session.probeZip, session.probePos.z, this.currentLookAt.z, desiredLook.z, dt);
+      this.rigPos.z += move;
+      this.currentLookAt.z += move;
+    }
     if (this.currentMode === 'ARCADE' && portraitView && session.cartridge?.hostId === 'lantern_canals') {
       const extra = canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt);
       this.rigPos.x += (desiredPos.x - this.rigPos.x) * extra;

@@ -23,7 +23,7 @@ import type { InputManager } from '../engine/InputManager';
 import type { PauseMenuGamepadCommand } from '../engine/pauseMenuGamepad';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import { readStageZoom } from '../engine/comfortPrefs';
-import { nextStageZoom } from '../engine/render/brushCamera';
+import { isDepthZip, nextStageZoom } from '../engine/render/brushCamera';
 import type { SceneManager } from '../engine/render/SceneManager';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import type { OverlayView, QualityTier, Vec2 } from '../engine/types';
@@ -164,7 +164,7 @@ type CalloutTone = 'mint' | 'gold' | 'rose' | 'violet' | 'cyan';
 
 interface WorldCallout {
   el: HTMLElement;
-  dockCut?: boolean;
+  placement?: 'dock' | 'lock';
   wx: number;
   wy: number;
   wz: number;
@@ -899,18 +899,18 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   /** Spawns a crisp floating callout anchored to a world position (rises & fades). */
-  spawnCallout(text: string, pos: Vec2, tone: CalloutTone = 'mint', life = 1.25, yOffset = 1.6, dockCut = false): void {
+  spawnCallout(text: string, pos: Vec2, tone: CalloutTone = 'mint', life = 1.25, yOffset = 1.6, placement?: WorldCallout['placement']): void {
     // translate first, then shorten: the shortened English is not in the language files
     const displayMsg = compactToastText(uiTranslator.t(text), this.isTouchUi());
     // Three quick cuts earn different amounts. Replace the fading amount
     // instead of stacking two labels over the opening in the glass.
     const slot =
-      this.callouts.find((c) => c.active && ((dockCut && c.dockCut) || c.el.textContent === displayMsg)) ??
+      this.callouts.find((c) => c.active && ((placement === 'dock' && c.placement === 'dock') || c.el.textContent === displayMsg)) ??
       this.callouts.find((c) => !c.active) ??
       this.callouts.reduce((a, b) => (a.age > b.age ? a : b));
     const cart = this.session.cartridge;
     slot.active = true;
-    slot.dockCut = dockCut;
+    slot.placement = placement;
     slot.age = 0;
     slot.life = this.isCompactScreen() ? Math.min(life, 1.05) : life;
     slot.wx = pos.x;
@@ -975,6 +975,15 @@ export class TelemetryHudOverlay implements OverlayView {
         if (dock) calloutBoxes.push(dock);
       }
       let x = sp.x;
+      let bottomY = sp.y;
+      if (c.placement === 'lock') {
+        // The reward belongs beside the landing, opposite the return
+        // prompt. On a narrow phone give it a row above the cockpit.
+        const gap = this.frameBounds.h * 0.35 + pillW * 0.55;
+        if (x + gap + pillW / 2 + 8 <= w) x += gap;
+        else if (x - gap - pillW / 2 - 8 >= 0) x -= gap;
+        else bottomY = Math.min(bottomY, this.frameBounds.h * 0.3);
+      }
       if (dock && w > this.frameBounds.h) {
         // On a sideways phone there is no free row between the dome and
         // the wings. Put each gain on the side of the cut that earned it.
@@ -985,7 +994,7 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       const placed = placeWorldCallout({
         x,
-        bottomY: sp.y,
+        bottomY,
         width: pillW,
         height: pillH,
         viewportW: w,
@@ -1100,7 +1109,7 @@ export class TelemetryHudOverlay implements OverlayView {
       const halfW = Math.min(w * 0.46, promptW * 0.5);
       // The canal locks run vertically. In landscape, put the button beside the
       // lock, leaving the hull and the path to the landing ring visible at both zooms.
-      const sidewaysLock = cart.hostId === 'lantern_canals' && w > this.frameBounds.h;
+      const sidewaysLock = this.session.hydraII && hint.entry.x === hint.exit.x && w > this.frameBounds.h;
       const beside = Math.min(this.frameBounds.h * 0.27, w * 0.18) + halfW;
       const leftFits = sp.x - beside >= halfW + 8;
       const rightFits = sp.x + beside <= w - halfW - 8;
@@ -1541,12 +1550,13 @@ export class TelemetryHudOverlay implements OverlayView {
           }
           // A HYDRA-II return can still clean plaque, or give nothing on a clean path.
           if (this.session.hydraII && !surge && this.session.surgeMeter < SURGE_MAX) return;
-          this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35);
+          const lock = this.session.hydraII && this.session.probeZip && isDepthZip(this.session.probeZip);
+          this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35, 1.6, lock ? 'lock' : undefined);
         } else if (epsCellsCracked > 0 && inVault()) {
           if (bridges > 0) {
             this.spawnCallout(`Severed ×${bridges}${surge > 0 ? ` +${surge} Surge` : ''}`, to, 'mint', 1.35);
           } else if (surge > 0) {
-            this.spawnCallout(`+${surge} Surge`, to, 'mint', 1.35, 1.6, !!this.dockGem());
+            this.spawnCallout(`+${surge} Surge`, to, 'mint', 1.35, 1.6, this.dockGem() ? 'dock' : undefined);
           }
         } else if (epsCellsCracked > 0) {
           const extra = targetsHit > 0 ? ` +×${targetsHit}` : '';

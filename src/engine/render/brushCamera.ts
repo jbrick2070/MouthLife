@@ -22,6 +22,7 @@
  * `flossContactLocal`) so both editions follow the same point.
  */
 import { CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS, EARTH_BACKDROP_RADIUS } from '../../config/gameConfig';
+import type { ProbeZipState } from '../types';
 import type { PacerStage } from '../../config/brushCoach';
 
 export interface Vec3 {
@@ -530,6 +531,25 @@ function canalFollowX(x: number, width: number, near: number, aspect: number, he
 export function canalPanCatchUp(lookZ: number, zoom: number, dt: number): number {
   const lane = 1 - smoothstep(10.5, 16, lookZ);
   return followFactor(11 * lane * clamp(zoom - 1, 0, 1), dt);
+}
+
+/** A north-south zip can start a little to either side of the mouth. */
+export function isDepthZip(zip: ProbeZipState): boolean {
+  return Math.abs(zip.to.z - zip.from.z) > Math.abs(zip.to.x - zip.from.x);
+}
+
+/** Translation along Z after the ordinary glide. Apply equally to eye and aim
+ * to keep pitch, zoom and east-west steering fixed. Use the rendered position
+ * so even frames between simulation steps follow the hull. */
+export function lockFollowZ(zip: ProbeZipState, probeZ: number, lookZ: number, targetZ: number, dt: number): number {
+  if (!isDepthZip(zip) || dt <= 0) return 0;
+  const span = zip.to.z - zip.from.z;
+  const t = clamp((probeZ - zip.from.z) / span, 0, 1);
+  // The near bank magnifies the brush. Give it room early going south
+  // and late coming back. The extra space vanishes at both ends.
+  const room = Math.abs(span) * t * (1 - t) * 0.9 * (span > 0 ? 1 - t : t);
+  // Take up the remaining walking lag over the first fifth of the crossing.
+  return (targetZ - lookZ + room) * followFactor(95, dt) * Math.min(1, 5 * t);
 }
 
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */

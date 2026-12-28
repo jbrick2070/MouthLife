@@ -812,6 +812,50 @@ final class BrushCameraTests: XCTestCase {
         XCTAssertEqual(BrushCamera.canalPanCatchUp(lookZ: 16, zoom: 2, dt: 1.0 / 60), 0)
     }
 
+    func testVerticalZipFraming() {
+        let aspect = 844.0 / 390
+        let fov = BrushCamera.fovDeg(aspect: aspect)
+        let locks: [(Double, Double)] = [(10, 12), (25, 21), (54, 20), (39, 11), (38, 16)]
+        for (x, center) in locks {
+            let host = x == 38 ? "prism_vault" : "lantern_canals"
+            for zoom in [1.0, 2.0] {
+                func at(_ z: Double) -> CameraPose {
+                    BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: false, zoom: zoom,
+                                            hostId: host, aspect: aspect, height: 390)
+                }
+                for fps in [30, 60, 120] {
+                    let dt = 1.0 / Double(fps)
+                    let glide = BrushCamera.followFactor(rate: BrushCamera.followRateOther, dt: dt)
+                    for dir in [-1.0, 1.0] {
+                        let from = Vec2(x: x, z: center - 3.4 * dir), to = Vec2(x: x, z: center + 1.8 * dir)
+                        var zip = ProbeZipState(from: from, to: to, duration: GameConfig.flossZipDurationSec)
+                        var rig = at(from.z)
+                        while zip.elapsed < zip.duration {
+                            let step = stepCapillaryZip(&zip, dt: dt)
+                            let z = step.pos.z, goal = at(step.pos.z)
+                            rig.pos += (goal.pos - rig.pos) * glide
+                            rig.look += (goal.look - rig.look) * glide
+                            let move = step.done ? 0 : BrushCamera.lockFollowZ(
+                                zip: zip, probeZ: z, lookZ: rig.look.z, targetZ: goal.look.z, dt: dt)
+                            rig.pos.z += move
+                            rig.look.z += move
+                            for point in [SIMD3(x, 0.15, z + 1.24 * dir), SIMD3(x, 1.2, z - dir)] {
+                                let row = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).down
+                                XCTAssertTrue(row > 0 && row < 1, "x=\(x) zoom=\(zoom) fps=\(fps) row=\(row)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var zip = ProbeZipState(from: Vec2(x: 15, z: 11), to: Vec2(x: 21, z: 10), elapsed: 0.11, duration: 0.22)
+        XCTAssertEqual(BrushCamera.lockFollowZ(zip: zip, probeZ: 10.5, lookZ: 8, targetZ: 10, dt: 1.0 / 60), 0)
+        zip.to = Vec2(x: 15, z: 17)
+        XCTAssertEqual(BrushCamera.lockFollowZ(zip: zip, probeZ: 14, lookZ: 8, targetZ: 10, dt: 0), 0)
+        XCTAssertEqual(BrushCamera.lockFollowZ(zip: zip, probeZ: 14, lookZ: 8, targetZ: 10, dt: 1.0 / 60),
+                       2.675 * (1 - exp(-95.0 / 60)), accuracy: 1e-10)
+    }
+
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
         let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host, aspect: 844.0 / 390, height: 390)

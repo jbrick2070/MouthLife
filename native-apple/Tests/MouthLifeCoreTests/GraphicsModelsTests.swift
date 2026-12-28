@@ -12,10 +12,21 @@ final class GraphicsModelsTests: XCTestCase {
         let canal = try XCTUnwrap(worlds.first { $0.id == "world_7" })
         for world in worlds {
             let scale = world.id == canal.id ? 0.65 : 1.0
-            XCTAssertEqual(ToothModels.wallHeightScale(world), scale)
-            for p in ToothModels.stagePlaces(world) where p.quadCode != ToothModels.rimFlag {
-                XCTAssertEqual(Double(p.half.y) * 2, 2.95 * scale, accuracy: 1e-6)
+            for wall in world.wallBoxes {
+                XCTAssertEqual(ToothModels.wallHeightScale(world, wall: wall), scale)
             }
+            let crowns = ToothModels.stagePlaces(world).filter { $0.quadCode != ToothModels.rimFlag }
+            var low = 0
+            for p in crowns {
+                let lock = world.interdentalAlleys.contains { gap in
+                    let a = gap.endpointA, b = gap.endpointB
+                    return (world.id == "world_7" || world.id == "world_8") && a.x == b.x
+                        && abs(Double(p.center.z) - (a.z + b.z) / 2) < 0.01 && abs(Double(p.center.x) - a.x) < 2
+                }
+                if lock { low += 1 }
+                XCTAssertEqual(Double(p.half.y) * 2, 2.95 * (lock ? 0.36 : scale), accuracy: 1e-6)
+            }
+            XCTAssertEqual(low, world.id == "world_7" ? 8 : world.id == "world_8" ? 2 : 0)
         }
         let first = try XCTUnwrap(ToothModels.stagePlaces(canal).first)
         let ground = sampleTerrainHeight(cartridge: canal, x: 4.6, z: 12)

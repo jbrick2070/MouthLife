@@ -2927,8 +2927,8 @@ public enum ProceduralMeshBuilder {
 
         // If the kit is missing, the journey still distinguishes walls from the floor for HYDRA-II.
         let crownCode: Float = WorldRegistry.bonusWorldIds.contains(cartridge.id) ? ToothModels.stageCrownCode : 0
-        let wallScale = Float(ToothModels.wallHeightScale(cartridge))
         for (wIdx, w) in walls.enumerated() {
+            let wallScale = Float(ToothModels.wallHeightScale(cartridge, wall: w))
             let baseOffset = UInt32(wIdx * vertsPerRidge)
             let cx = Float((w.minX + w.maxX) * 0.5)
             let cz = Float((w.minZ + w.maxZ) * 0.5)

@@ -131,6 +131,44 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
     material.dispose();
   });
 
+  it('lowers only the flanking pairs at all five locks, including the fallback ridges', () => {
+    const material = new THREE.ShaderMaterial();
+    for (const city of [PLAYABLE_CARTRIDGES.world_7, PLAYABLE_CARTRIDGES.world_8]) {
+      const gaps = city.interdentalAlleys;
+      for (const models of [null, teeth('_stage')]) {
+        const flat = buildCartridgeStageGroup(city, material, models, true, 'flat');
+        const table = buildCartridgeStageGroup(city, material, models, true, 'quest');
+        const bounds = (stage: typeof flat) => {
+          const geo = (stage.group.children[1] as THREE.Mesh).geometry;
+          const pos = geo.getAttribute('position'), ids = geo.getAttribute('aToothId');
+          const boxes: THREE.Box3[] = [];
+          const v = new THREE.Vector3();
+          for (let i = 0; i < pos.count; ++i) {
+            (boxes[ids.getX(i) - 1] ??= new THREE.Box3()).expandByPoint(v.fromBufferAttribute(pos, i));
+          }
+          return boxes;
+        };
+        // Each flanking wall fills a single crown. The arch follows the last gap.
+        const first = models ? stageCrownPlaces(city).findIndex(p => p.encodedQuad === STAGE_RIM_FLAG) - gaps.length * 2
+          : city.wallBoxes.length;
+        const small = bounds(flat), full = bounds(table);
+        gaps.forEach((gap, n) => {
+          for (const side of [0, 1]) {
+            const index = first + 2 * n + side;
+            const a = small[index], b = full[index];
+            expect(a.min.toArray()).toEqual(b.min.toArray());
+            expect([a.max.x, a.max.z]).toEqual([b.max.x, b.max.z]);
+            const scale = gap.endpointA.x === gap.endpointB.x ? 0.36 : 1;
+            expect(a.max.y - a.min.y).toBeCloseTo((b.max.y - b.min.y) * scale, 5);
+          }
+        });
+        flat.dispose();
+        table.dispose();
+      }
+    }
+    material.dispose();
+  });
+
   it('leaves clearance for both foils and all eight lanterns at the Baltimore banks', () => {
     const city = PLAYABLE_CARTRIDGES.world_7;
     const sides = stageCrownPlaces(city).filter(p => p.encodedQuad === STAGE_RIM_FLAG && p.yaw !== 0);

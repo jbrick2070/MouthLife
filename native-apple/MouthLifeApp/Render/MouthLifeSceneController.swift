@@ -2239,6 +2239,15 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             let k = Float(BrushCamera.followFactor(rate: rate, dt: Double(dt)))
             camCurrentPos += (targets.pos - camCurrentPos) * k
             camCurrentLookAt += (targets.look - camCurrentLookAt) * k
+            if appMode == .arcade, activeSession?.hydraII == true,
+               let zip = cachedArcadeSnapshot?.probeZip, CitySkylineBuilder.testCameraAt == nil {
+                let z = probeRig.rootNode.isHidden ? currProbePos.z : Double(probeRig.rootNode.simdPosition.z)
+                let move = Float(BrushCamera.lockFollowZ(
+                    zip: zip, probeZ: z, lookZ: Double(camCurrentLookAt.z), targetZ: Double(targets.look.z), dt: Double(dt)
+                ))
+                camCurrentPos.z += move
+                camCurrentLookAt.z += move
+            }
             if appMode == .arcade, BrushCamera.isPortrait(aspect: Double(viewportAspect)),
                activeSession?.cartridge.hostId == "lantern_canals" {
                 let extra = Float(BrushCamera.canalPanCatchUp(

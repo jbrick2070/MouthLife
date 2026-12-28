@@ -23,7 +23,7 @@ import {
 import type { CanvasViewport } from '../canvasViewport';
 import { findNearestZipMouth, groundUnder, resolveCircleCollisions, sampleTerrainHeight, zipHeading } from '../physics/CollisionSystem';
 import { showInstances } from './instanceUploads';
-import { zipLandingOpacity } from './brushCamera';
+import { isDepthZip, zipLandingOpacity } from './brushCamera';
 import type { WorldSession } from '../sim/WorldSession';
 import type { AppMode, QualityTier, WorldCartridge } from '../types';
 import { mergeBufferGeometriesSimple } from './CartridgeMeshBuilder';
@@ -1326,8 +1326,13 @@ export class EntityBatchRenderer {
       const ground = Math.max(session.probeY, groundUnder(cart, session.probePos.x, session.probePos.z, PROBE_RADIUS));
       this.probeGroup.position.y = ground + 0.52;
     }
-    this.probeGroup.rotation.set(zipping ? 0.25 : hull ? 0 : bank * Math.sin(motionTime * 2.0) * 0.3, -session.probeFacingRad, zipping ? -0.18 : 0);
-    const zipStretch = zipping ? 1.25 : 1.0;
+    // Hold the foils level through the low gates. The flat game still has
+    // the jet wash and squeeze. Quest keeps its usual exterior pose.
+    const level = !report && this.trinkets && session.hydraII && session.probeZip && isDepthZip(session.probeZip);
+    const dive = zipping && !level;
+    const pitch = dive ? 0.25 : hull || level ? 0 : bank * Math.sin(motionTime * 2.0) * 0.3;
+    this.probeGroup.rotation.set(pitch, -session.probeFacingRad, dive ? -0.18 : 0);
+    const zipStretch = dive ? 1.25 : 1.0;
     this.probeGroup.scale.set(zipStretch, zipping ? 0.85 : 1.0, zipping ? 0.9 : 1.0);
 
     if (session.hydraII && !this.foils) {

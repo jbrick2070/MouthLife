@@ -55,9 +55,17 @@ public enum ToothModels {
     static let wallFoot = 0.75
     static let wallTall = 2.95
 
-    /// Lower only the interior canal banks, leaving the arch and collision footprints intact.
-    public static func wallHeightScale(_ cartridge: WorldCartridge) -> Double {
-        cartridge.hostId == "lantern_canals" ? 0.65 : 1
+    /// Match each wall by its inside face. The wings trail across the
+    /// lowered pair when landing at the north end of a lock.
+    public static func wallHeightScale(_ cartridge: WorldCartridge, wall: AABB2D) -> Double {
+        let canals = cartridge.hostId == "lantern_canals"
+        guard canals || cartridge.hostId == "prism_vault" else { return 1 }
+        for gap in cartridge.interdentalAlleys {
+            let a = gap.endpointA, b = gap.endpointB
+            guard a.x == b.x, wall.minZ > min(a.z, b.z), wall.maxZ < max(a.z, b.z) else { continue }
+            if wall.maxX == a.x - gap.width / 2 || wall.minX == a.x + gap.width / 2 { return 0.36 }
+        }
+        return canals ? 0.65 : 1
     }
 
     /// The teeth behind the board, where the gum meets the city: low, so the landmarks stand clear above them.
@@ -69,8 +77,8 @@ public enum ToothModels {
     /// the dental arch round the far side and both ends of the board (for show: nothing reaches it).
     public static func stagePlaces(_ cartridge: WorldCartridge) -> [Place] {
         var out: [Place] = []
-        let tall = wallTall * wallHeightScale(cartridge)
         for w in cartridge.wallBoxes + buildAlleyWalls(cartridge) {
+            let tall = wallTall * wallHeightScale(cartridge, wall: w)
             let dx = w.maxX - w.minX
             let dz = w.maxZ - w.minZ
             let alongX = dx >= dz

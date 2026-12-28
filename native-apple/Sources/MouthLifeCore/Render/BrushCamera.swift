@@ -590,6 +590,17 @@ public enum BrushCamera {
         return followFactor(rate: 11 * lane * clamp(zoom - 1, 0, 1), dt: dt)
     }
 
+    /// Apply the same Z correction to eye and aim after the walking glide.
+    /// Rendered travel keeps it continuous between simulation steps.
+    public static func lockFollowZ(zip: ProbeZipState, probeZ: Double, lookZ: Double, targetZ: Double, dt: Double) -> Double {
+        let span = zip.to.z - zip.from.z
+        guard abs(span) > abs(zip.to.x - zip.from.x), dt > 0 else { return 0 }
+        let t = clamp((probeZ - zip.from.z) / span, 0, 1)
+        // Give the brush more room on the near bank. Take up walking lag over the first fifth.
+        let room = abs(span) * t * (1 - t) * 0.9 * (span > 0 ? 1 - t : t)
+        return (targetZ - lookZ + room) * followFactor(rate: 95, dt: dt) * min(1, 5 * t)
+    }
+
     public static func stageCamera(
         probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0,
         zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720,

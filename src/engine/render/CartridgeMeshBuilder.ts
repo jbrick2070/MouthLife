@@ -5,7 +5,7 @@ import { distancePointToSegmentSq2D } from '../surface/OralSurfaceGrid';
 import { bonusCityIndex } from '../../config/hostsAndHistory';
 import { limitStageDraw, limitStageRows } from './stageDrawRange';
 import { computeToothSeamsX } from './toothSeams';
-import { CANAL_WALL_SCALE, STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type CrownPlace, type ToothModels } from './models/mouthTeeth';
+import { STAGE_RIM_FLAG, buildModelCrowns, flatWallScale, stageCrownPlaces, type CrownPlace, type ToothModels } from './models/mouthTeeth';
 import type { AABB2D, WorldCartridge } from '../types';
 
 // ---------------------------------------------------------------------------------------------
@@ -487,9 +487,8 @@ export function buildCartridgeStageGroup(
   view: 'flat' | 'quest' = 'quest'
 ): CartridgeStageBuild {
   // Frame the canal lanes only in the flat game. Quest has its own viewpoint.
-  const canals = view === 'flat' && cartridge.hostId === 'lantern_canals';
-  const journey = view === 'flat' && bonusCityIndex(cartridge.id) >= 0;
-  const wallScale = canals ? CANAL_WALL_SCALE : 1;
+  const flat = view === 'flat';
+  const journey = flat && bonusCityIndex(cartridge.id) >= 0;
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
 
@@ -582,7 +581,7 @@ export function buildCartridgeStageGroup(
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
   const sculpted = (models: ToothModels, withArch: boolean) => {
-    const places = stageCrownPlaces(cartridge, canals).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG);
+    const places = stageCrownPlaces(cartridge, flat).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG);
     if (!journey) return { geometry: buildModelCrowns(places, models), parts: null };
     const ordered = places.map((p, i) => ({ ...p, toothId: i + 1 })).sort((a, b) => a.x - b.x);
     const geometry = buildModelCrowns(ordered, models);
@@ -598,7 +597,8 @@ export function buildCartridgeStageGroup(
   let wallGeo = initial?.geometry ?? null;
   if (!wallGeo && allWalls.length > 0) {
     const ridgeGeos = allWalls.map((w, idx) =>
-      sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7, wallScale)
+      sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5),
+        idx * 1.7, flat ? flatWallScale(cartridge, w) : 1)
     );
     // Numbered like the sculpted crowns, so the stage's own surface draws them as teeth, not as gum under the rows.
     wallGeo = mergeBufferGeometriesSimple(ridgeGeos, ridgeGeos.map((_g, i) => i));

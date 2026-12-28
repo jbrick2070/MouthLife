@@ -10,6 +10,8 @@ import { EnamelBiophysicsMaterial } from '../src/engine/render/EnamelBiophysicsM
  */
 import { Box3, Group, Mesh, PerspectiveCamera, ShaderMaterial, Triangle, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { FLOSS_ZIP_DURATION_SEC } from '../src/config/gameConfig';
+import { stepCapillaryZip } from '../src/engine/physics/CollisionSystem';
 import { buildCompanionArchGroup } from '../src/engine/render/CartridgeMeshBuilder';
 import {
   advanceCameraClock,
@@ -20,6 +22,7 @@ import {
   brushContactLocal,
   brushOrbitDrag,
   canalPanCatchUp,
+  lockFollowZ,
   easeBackOffset,
   flossArchIntro01,
   flossCloseYaw,
@@ -837,6 +840,44 @@ describe('the other screens', () => {
     }
     expect(canalPanCatchUp(7, 1, 1 / 60)).toBe(0);
     expect(canalPanCatchUp(16, 2, 1 / 60)).toBe(0);
+  });
+
+  it('keeps the brush tip and foils on screen through each vertical zip at both zooms', () => {
+    const aspect = 844 / 390;
+    const camera = new PerspectiveCamera(fovDeg(aspect), aspect);
+    for (const [x, center] of [[10, 12], [25, 21], [54, 20], [39, 11], [38, 16]]) {
+      const host = x === 38 ? 'prism_vault' : 'lantern_canals';
+      for (const zoom of [1, 2]) for (const fps of [30, 60, 120]) for (const dir of [-1, 1]) {
+        const at = (z: number) => stageCamera(x, z, false, 64, 32, zoom, host, aspect, 390);
+        const dt = 1 / fps, glide = followFactor(followRate(false, false), dt);
+        const from = { x, z: center - 3.4 * dir }, to = { x, z: center + 1.8 * dir };
+        const zip = { from, to, elapsed: 0, duration: FLOSS_ZIP_DURATION_SEC };
+        const rig = at(from.z);
+        let clearance = 1;
+        while (zip.elapsed < zip.duration) {
+          const { pos: { z }, done } = stepCapillaryZip(zip, dt);
+          const goal = at(z);
+          for (const key of ['pos', 'look'] as const) {
+            for (const axis of ['x', 'y', 'z'] as const) rig[key][axis] += (goal[key][axis] - rig[key][axis]) * glide;
+          }
+          const move = done ? 0 : lockFollowZ(zip, z, rig.look.z, goal.look.z, dt);
+          rig.pos.z += move;
+          rig.look.z += move;
+          camera.position.set(rig.pos.x, rig.pos.y, rig.pos.z);
+          camera.lookAt(rig.look.x, rig.look.y, rig.look.z);
+          camera.updateMatrixWorld();
+          const bow = new Vector3(x, 0.15, z + 1.24 * dir).project(camera);
+          const wing = new Vector3(x, 1.2, z - dir).project(camera);
+          clearance = Math.min(clearance, 1 - Math.abs(bow.y), 1 - Math.abs(wing.y));
+        }
+        expect(clearance, [host, x, zoom, fps, dir].join('/')).toBeGreaterThan(0);
+      }
+    }
+    const zip = { from: { x: 15, z: 11 }, to: { x: 21, z: 10 }, elapsed: 0.11, duration: 0.22 };
+    expect(lockFollowZ(zip, 10.5, 8, 10, 1 / 60)).toBe(0);
+    zip.to = { x: 15, z: 17 };
+    expect(lockFollowZ(zip, 14, 8, 10, 0)).toBe(0);
+    expect(lockFollowZ(zip, 14, 8, 10, 1 / 60)).toBeCloseTo(2.675 * (1 - Math.exp(-95 / 60)), 10);
   });
 
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
