@@ -54,6 +54,44 @@ describe('L05 Steer OFF shows the thumbstick on a desktop', () => {
   });
 });
 
+describe('Geyser Reef on a landscape touch tablet', () => {
+  const reef = () => mediaBlock(
+    read('src/styles/main.css'),
+    '(min-width: 701px) and (min-height: 521px) and (orientation: landscape) and (pointer: coarse)'
+  );
+
+  it('keeps the ring beside the tools and the stick clear of the banked wings', () => {
+    const rules = reef();
+    expect(rules).toMatch(/html:not\(\[data-duo-axis\]\) \.reef-stage \.thumb-deck\s*\{[^}]*max-width:\s*none/);
+    expect(rules).toMatch(/\.actuator-cluster\s*\{[^}]*flex-direction:\s*row\b[^}]*align-items:\s*flex-end/);
+    expect(rules).toMatch(/\.actuator-secondary-row button\s*\{[^}]*min-height:\s*44px/);
+    // Let the HUD keep deciding when to show the pad. Its diameter sets the stick travel.
+    expect(rules).not.toMatch(/\.pad-hidden|\.virtual-pad|#pad-move|\.desktop-hotkey-bar/);
+  });
+
+  it('leaves room for translated Floss labels and shows the short arrival direction', () => {
+    const rules = reef();
+    const ring = rules.match(/\.floss-ring\s*\{([^}]*)\}/)?.[1] ?? '';
+    const width = ring.match(/\bwidth:\s*([^;]+)/)?.[1];
+    expect(width).toMatch(/^clamp\(88px, [\d.]+rem, 118px\)$/);
+    expect(ring.match(/\bheight:\s*([^;]+)/)?.[1]).toBe(width);
+    expect(rules).toMatch(/\.arrival-hint\s*\{[^}]*display:\s*block/);
+    expect(rules).toMatch(/\.arrival-detail\s*\{[^}]*display:\s*none/);
+
+    const compact = mediaBlock(
+      read('src/styles/main.css'),
+      '(min-width: 701px) and (max-width: 999px) and (min-height: 521px) and (max-height: 649px) and (orientation: landscape) and (pointer: coarse)'
+    );
+    // Hide the redundant percentages only alongside the segmented bar.
+    // Rescue uses the same element for its countdown and has no segments.
+    expect(compact).toMatch(/\.zone-bar \+ #hud-districts\s*\{[^}]*display:\s*none/);
+    expect(compact).not.toMatch(/\.reef-stage #hud-districts|#hud-clean-progress|#hud-timer/);
+    expect(compact).toMatch(/\.reef-action\s*\{[^}]*display:\s*inline/);
+    expect(compact).toContain('.hud-top:not(:has(.hud-auto-scrub-pill:not([hidden]))) .hud-objective');
+    expect(compact).toMatch(/\.reef-stage \.hud-arrival\s*\{[^}]*grid-template-columns:\s*auto auto minmax\(0, 1fr\)/);
+  });
+});
+
 describe('L12 How to Play uses the same input the game HUD sees', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
