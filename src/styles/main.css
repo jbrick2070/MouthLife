@@ -3982,7 +3982,7 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
 /* Small landscape screens need room for the whole Zoom button, the
    percentage and a two-line goal. Keep the gap count beside the card
    and leave both wings clear as the pilot banks out of the last gate. */
-@media (orientation: landscape) and (min-width: 500px) and (max-width: 700px) and (max-height: 520px) {
+@media (orientation: landscape) and (min-width: 464px) and (max-width: 700px) and (max-height: 520px) {
   html:not([data-duo-axis]) .vault-stage {
     --vault-strip: max(264px, 50vw - 34px - max(8px, var(--safe-left)));
   }
@@ -4055,6 +4055,35 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
     letter-spacing: normal;
   }
   html:not([data-duo-axis]) .vault-stage ~ .callout-layer .zip-prompt { max-width: min(30vw, 176px); }
+
+  /* At 464px, a 280px strip and two 24px insets still leave 128px
+     for the gap count. Keep the enlarged combo beside it as the
+     ship banks, and the direction and check mark inside Zip. */
+  @media (width < 500px) {
+    html:not([data-duo-axis]) .vault-stage #btn-mob-scan {
+      width: clamp(52px, 17.5vh, 54px);
+      min-height: clamp(52px, 17.5vh, 54px);
+    }
+    html:not([data-duo-axis]) .vault-stage ~ .callout-layer .world-callout.tone-cyan {
+      max-width: 78px;
+      padding-inline: 1px;
+      letter-spacing: normal;
+    }
+    html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer {
+      --vault-side: 70px;
+    }
+    html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer .world-callout.pilot-feedback {
+      padding: 0;
+      hyphens: auto;
+      letter-spacing: normal;
+    }
+    html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer .zip-prompt {
+      padding-inline: 1px;
+      letter-spacing: normal;
+    }
+    html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer .zip-bearing .home-ico { margin-inline-end: 2px; }
+    html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer .zip-crossed::after { margin-inline-start: 2px; }
+  }
 }
 
 /* Larger text on short phones. Let the button and reward wrap beside

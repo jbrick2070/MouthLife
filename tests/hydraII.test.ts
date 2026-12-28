@@ -457,6 +457,54 @@ describe('HYDRA-II', () => {
     expect(vaultGoal(session)).toBeUndefined();
   });
 
+  it('shows the latest Vault multiplier on narrow screens without replacing the zip reward', () => {
+    for (const width of [464, 480, 499, 500]) {
+      const session = new WorldSession(new EventBus());
+      session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+      const { hud } = zipHud(session);
+      const labels = Array.from({ length: 3 }, () => ({ active: false, el: { className: '', textContent: '' } }));
+      Object.assign(hud, {
+        mode: 'ARCADE', isCompactScreen: () => true, callouts: labels,
+        frameBounds: { w: width, h: 320 },
+      });
+      hud.spawnCallout('2.25x Synergy!', session.probePos, 'gold', 1.3, 2.4, 'combo');
+      hud.spawnCallout('Zipped! +34 Surge', session.probePos, 'cyan', 1.35, 1.6, 'east');
+      hud.spawnCallout('2.50x Synergy!', session.probePos, 'gold', 1.3, 2.4, 'combo');
+      const active = labels.filter(c => c.active);
+      const combos = active.filter(c => c.el.className.includes('combo-feedback'));
+      expect(combos).toHaveLength(width < 500 ? 1 : 2);
+      expect(combos.at(-1)?.el.textContent).toContain('2.50');
+      expect(active.some(c => c.el.textContent.includes('34'))).toBe(true);
+    }
+  });
+
+  it('ends a fading gain only when the Vault return button displaces it on a narrow phone', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    session.probePos = { x: 43, z: 22 };
+    const { hud } = zipHud(session);
+    const style = { transform: '', opacity: '' };
+    const label = { active: false, el: { style }, pilotRight: false };
+    Object.assign(hud, {
+      mode: 'ARCADE', isCompactScreen: () => true, callouts: [label],
+      frameBounds: { w: 480, h: 320, stripLeft: 24, stripRight: 304, stripBottom: 90,
+        hudBottom: 90, cornerBottom: 40, deckTop: 226, sideInset: 24 },
+      frameOccupiedBoxes: [], labelSize: () => ({ w: 70, h: 73 }),
+      sceneMgr: { isReducedMotion: () => false, worldToScreen: () => ({ x: 240, y: 140, visible: true }) },
+    });
+    hud.spawnCallout('Slime Boing!', session.probePos, 'gold', 1, 1.7, 'pilot');
+    label.pilotRight = true;
+    hud.tickCallouts(0.12);
+    expect(style.transform).toContain('scale(1.000)');
+    hud.tickCallouts(0.72);
+    expect(label.active).toBe(true);
+    expect(Number(style.opacity)).toBeGreaterThan(0);
+    hud.frameOccupiedBoxes.push({ cx: 384, cy: 137, halfW: 72, halfH: 40 });
+    hud.tickCallouts(1 / 60);
+    expect(label.active).toBe(false);
+    expect(style.opacity).toBe('0');
+  });
+
   it('keeps both directions of the last Vault zip clear of the banking wing on a small phone', () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());

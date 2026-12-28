@@ -166,6 +166,7 @@ type CalloutTone = 'mint' | 'gold' | 'rose' | 'violet' | 'cyan';
 interface WorldCallout {
   el: HTMLElement;
   pilotRight?: boolean;
+  combo?: boolean;
   placement?: 'dock' | 'lock' | 'east' | 'west' | 'pilot';
   wx: number;
   wy: number;
@@ -921,14 +922,20 @@ export class TelemetryHudOverlay implements OverlayView {
   spawnCallout(text: string, pos: Vec2, tone: CalloutTone = 'mint', life = 1.25, yOffset = 1.6, placement?: WorldCallout['placement'] | 'combo'): void {
     // translate first, then shorten: the shortened English is not in the language files
     const displayMsg = compactToastText(uiTranslator.t(text), this.isTouchUi());
-    // Three quick cuts earn different amounts. Replace the fading amount
-    // instead of stacking two labels over the opening in the glass.
+    // Reuse the dock gain for successive cuts. On narrow phones replace
+    // the previous multiplier too, keeping the new one clear of the ship.
+    const advanceCombo = placement === 'combo' && this.narrowVault;
     const slot =
-      this.callouts.find((c) => c.active && ((placement === 'dock' && c.placement === 'dock') || c.el.textContent === displayMsg)) ??
+      this.callouts.find((c) => c.active && (
+        (placement === 'dock' && c.placement === 'dock') ||
+        (advanceCombo && c.combo) ||
+        c.el.textContent === displayMsg
+      )) ??
       this.callouts.find((c) => !c.active) ??
       this.callouts.reduce((a, b) => (a.age > b.age ? a : b));
     const cart = this.session.cartridge;
     slot.active = true;
+    slot.combo = placement === 'combo';
     slot.placement = placement === 'combo' ? 'pilot' : placement;
     slot.pilotRight = placement === 'east';
     const pilot = slot.placement === 'pilot' && this.usesPilotStack;
@@ -946,7 +953,7 @@ export class TelemetryHudOverlay implements OverlayView {
     slot.wz = pos.z;
     slot.wy = (cart ? sampleTerrainHeight(cart, pos.x, pos.z) : 0.5) + yOffset;
     slot.el.textContent = displayMsg;
-    slot.el.className = `world-callout tone-${tone}` + (pilot ? ' pilot-feedback' : '') + (pilot && placement === 'combo' ? ' combo-feedback' : '');
+    slot.el.className = `world-callout tone-${tone}` + (pilot ? ' pilot-feedback' : '') + (pilot && slot.combo ? ' combo-feedback' : '');
   }
 
   /** The first cut at Star Dock opens a clear line to the still-unrestored gem. */
@@ -975,7 +982,11 @@ export class TelemetryHudOverlay implements OverlayView {
   // Keep the small landscape layout in sync with the Vault HUD in main.css.
   private get compactVault(): boolean {
     const { w, h } = this.frameBounds;
-    return this.session.cartridge?.hostId === 'prism_vault' && w > h && w >= 500 && w <= 700 && h <= 520;
+    return this.session.cartridge?.hostId === 'prism_vault' && w > h && w >= 464 && w <= 700 && h <= 520;
+  }
+
+  private get narrowVault(): boolean {
+    return this.frameBounds.w < 500 && this.compactVault && this.mode === 'ARCADE';
   }
 
   private get usesPilotStack(): boolean {
@@ -1005,7 +1016,10 @@ export class TelemetryHudOverlay implements OverlayView {
    * to the opposite side before falling back to the world position. */
   private pilotSlot(c: WorldCallout, width: number, height: number, occupied: ScreenBox[]) {
     const { stripLeft, hudBottom, deckTop, w } = this.frameBounds;
-    const halfW = width * 0.55, halfH = height * 0.55; // include the pop
+    // Reserve space for the animation. On the narrowest screens
+    // feedback grows to full size without overshooting the safe area.
+    const extent = this.narrowVault ? 0.5 : 0.55;
+    const halfW = width * extent, halfH = height * extent;
     const margin = Math.max(10, stripLeft, this.frameBounds.sideInset ?? 0);
     // Use the bank opposite the room where the reward was earned.
     // Keeping the original side of the drop avoids jumping between
@@ -1087,8 +1101,16 @@ export class TelemetryHudOverlay implements OverlayView {
       // upper corner. Share the combo stack as on a narrow phone.
       const reward = c.placement === 'east' || c.placement === 'west' || c.placement === 'lock';
       const stackReward = reward && (this.vaultTablet || (w < this.frameBounds.h && pillW * 2 + 20 > w));
+      const previousSide = c.pilotRight;
       const pilot = (c.placement === 'pilot' || stackReward) && this.usesPilotStack
         ? this.pilotSlot(c, pillW, pillH, calloutBoxes) : null;
+      // Finish a fading message when a new landing needs its spot.
+      // Don't send it across the screen and over the new Zip reward.
+      if (pilot && u > 0.7 && previousSide !== c.pilotRight && this.narrowVault) {
+        c.active = false;
+        c.el.style.opacity = '0';
+        continue;
+      }
       let top = hudBottom;
       if (c.placement === 'east' || c.placement === 'west') {
         // The ship flies through the reward's world position. Keep it
@@ -1153,7 +1175,8 @@ export class TelemetryHudOverlay implements OverlayView {
         : u < 0.12
           ? 0.85 + (u / 0.12) * 0.23
           : 1.08 - Math.min(0.08, (u - 0.12) * 0.4);
-      c.el.style.transform = `translate3d(${placed.x.toFixed(1)}px, ${placed.bottomY.toFixed(1)}px, 0) translate(-50%, -100%) scale(${pop.toFixed(3)})`;
+      const scale = pilot && this.narrowVault ? Math.min(1, pop) : pop;
+      c.el.style.transform = `translate3d(${placed.x.toFixed(1)}px, ${placed.bottomY.toFixed(1)}px, 0) translate(-50%, -100%) scale(${scale.toFixed(3)})`;
       c.el.style.opacity = String(u > 0.7 ? Math.max(0, (1 - u) / 0.3) : 1);
     }
   }
