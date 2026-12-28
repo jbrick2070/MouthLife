@@ -955,6 +955,9 @@ function bootstrapMouthLife(): void {
     session.loadCartridge(cartridge, launchSave, mode);
     if (session.hydraII) sceneMgr.entityBatch.setHydraInlays(hydraInlays(launchSave.worlds));
     sceneMgr.mountCartridgeMesh(cartridge, session);
+    // A failed warm-up already opened Reload. Switching modes would start a fresh,
+    // unpaused mission behind it, even when the previous HUD was paused.
+    if (sceneMgr.graphicsState !== 'ready') return;
     // The same for the pictures of its 3D ending (asking for a city lets the last one's go, so after the mount).
     if (mode === 'ARCADE') void preloadCityEnding(campaignIndex, molarFinishes(), sceneMgr.getActiveQualityTier());
 

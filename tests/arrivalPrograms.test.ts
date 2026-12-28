@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import { EntityBatchRenderer } from '../src/engine/render/EntityBatchRenderer';
+import { CityStageSkyline } from '../src/engine/render/models/cityStage';
+import { PLAYABLE_CARTRIDGES } from '../src/worlds/worldRegistry';
 import { checkArrivalPrograms } from '../src/engine/render/models/warm';
 
 function arrival() {
@@ -25,7 +27,8 @@ function arrival() {
     properties: { get: () => held },
     compile,
   } as unknown as THREE.WebGLRenderer;
-  const check = () => checkArrivalPrograms(renderer, scene, camera, entities, () => ready);
+  const check = (skyline?: CityStageSkyline) =>
+    checkArrivalPrograms(renderer, scene, camera, entities, () => ready, skyline?.drawing.arrivalMesh(camera));
   return { entities, first, camera, scene, screen, glow, held, compile, target, check,
     fail: () => { ready = false; }, lose: () => { lost = true; } };
 }
@@ -50,6 +53,51 @@ describe('HYDRA-II arrival shader checks', () => {
     expect(a.glow.getUniforms).not.toHaveBeenCalled();
   });
 
+  it.each(['world_6', 'world_8', 'world_7'] as const)('checks one remaining skyline batch in %s with or without models', id => {
+    const a = arrival();
+    a.first.visible = false;
+    const city = new CityStageSkyline(PLAYABLE_CARTRIDGES[id], 'low', null);
+    a.scene.add(city.group);
+    for (const loaded of [false, true]) {
+      if (loaded) city.drawing.makeRoom(true, true, true);
+      const mesh = city.drawing.arrivalMesh(a.camera);
+      expect(mesh?.visible).toBe(true);
+      expect(mesh?.parent).toBe(city.drawing.group);
+      a.check(city);
+      expect(a.compile).toHaveBeenCalledExactlyOnceWith(mesh, a.camera, a.scene);
+      a.compile.mockClear();
+    }
+    expect(a.screen.getUniforms).toHaveBeenCalledTimes(2);
+    expect(a.glow.getUniforms).not.toHaveBeenCalled();
+    city.dispose();
+  });
+
+  it('leaves a hidden, overridden or empty skyline alone and stops after an entity failure', () => {
+    const a = arrival();
+    const city = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_7, 'low', null);
+    a.scene.add(city.group);
+    a.first.visible = false;
+    city.group.visible = false;
+    a.check(city);
+    city.group.visible = true;
+    a.camera.layers.set(1);
+    a.check(city);
+    a.camera.layers.set(0);
+    a.scene.overrideMaterial = a.first.material;
+    a.check(city);
+    a.scene.overrideMaterial = null;
+    expect(a.compile).not.toHaveBeenCalled();
+    a.first.visible = true;
+    a.screen.getUniforms.mockImplementationOnce(a.fail);
+    a.check(city);
+    expect(a.compile).toHaveBeenCalledExactlyOnceWith(a.first, a.camera, a.scene);
+    for (const mesh of city.drawing.group.children) {
+      if (mesh instanceof THREE.Mesh) mesh.geometry.setDrawRange(0, 0);
+    }
+    expect(city.drawing.arrivalMesh(a.camera)).toBeUndefined();
+    city.dispose();
+  });
+
   it('leaves pending links, off-screen passes and uncompiled models to the regular renderer', () => {
     const a = arrival();
     a.target.mockReturnValueOnce(new THREE.WebGLRenderTarget());
@@ -69,11 +117,14 @@ describe('HYDRA-II arrival shader checks', () => {
     a.check();
     expect(a.compile).toHaveBeenCalledTimes(1);
     const b = arrival();
+    const city = new CityStageSkyline(PLAYABLE_CARTRIDGES.world_6, 'low', null);
+    b.scene.add(city.group);
     b.entities.add(b.first.clone());
     b.screen.isReady.mockImplementation(() => { b.lose(); return true; });
-    b.check();
-    expect(b.compile).toHaveBeenCalledTimes(1);
+    b.check(city);
+    expect(b.compile).toHaveBeenCalledExactlyOnceWith(b.first, b.camera, b.scene);
     expect(b.screen.getUniforms).not.toHaveBeenCalled();
+    city.dispose();
   });
 
   it('draws both faces of the flat sweep together only for the extra cities', () => {

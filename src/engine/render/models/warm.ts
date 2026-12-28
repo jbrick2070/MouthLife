@@ -109,7 +109,7 @@ function programsOf(renderer: THREE.WebGLRenderer, material: THREE.Material): Pr
  */
 export function checkArrivalPrograms(
   renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera,
-  entities: THREE.Group, ready: () => boolean
+  entities: THREE.Group, ready: () => boolean, skyline?: THREE.Mesh
 ): void {
   if (!ready() || renderer.getRenderTarget() || scene.overrideMaterial) return;
   camera.updateMatrixWorld();
@@ -118,7 +118,7 @@ export function checkArrivalPrograms(
     new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
   );
   const lost = graphicsWatch(renderer);
-  entities.traverseVisible((node) => {
+  const check = (node: THREE.Object3D) => {
     if (!ready() || !(node instanceof THREE.Mesh) || node.children.length || !node.layers.test(camera.layers)) return;
     const m = node.material;
     if (Array.isArray(m) || !m.visible || (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass)) return;
@@ -130,7 +130,9 @@ export function checkArrivalPrograms(
     renderer.compile(node, camera, scene);
     const program = held.currentProgram;
     if (ready() && !lost() && program?.isReady() && !lost()) program.getUniforms();
-  });
+  };
+  entities.traverseVisible(check);
+  if (skyline) check(skyline);
 }
 
 /** Rows of a picture sent to the GPU at a time. */

@@ -1403,7 +1403,11 @@ export class SceneManager {
       // Reduce Motion cuts straight to play, with no flight for the links to finish.
       if (this.journeyStage && !this.reducedMotion) {
         const ready = () => this.graphicsState === 'ready' && !this.lostWatchdog.lost;
-        checkArrivalPrograms(this.renderer, this.scene, this.camera, this.entityBatch.arcadeEntitiesGroup, ready);
+        checkArrivalPrograms(
+          this.renderer, this.scene, this.camera, this.entityBatch.arcadeEntitiesGroup, ready,
+          // On Low the drawing already comes first, with no shadow pass to wait for.
+          this.activeTier === 'low' ? undefined : this.citySkyline?.drawing.arrivalMesh(this.camera)
+        );
         if (!ready()) return;
       }
     }

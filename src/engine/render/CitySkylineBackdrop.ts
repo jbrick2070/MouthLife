@@ -450,6 +450,19 @@ export class CitySkylineBackdrop {
     }
   }
 
+  /** The still pieces share one shader even when lit differently. Pick one that
+   * will draw after any arriving models and painted sky have replaced their pieces. */
+  arrivalMesh(camera: THREE.Camera): THREE.Mesh | undefined {
+    for (let node: THREE.Object3D | null = this.group; node; node = node.parent) {
+      if (!node.visible) return;
+    }
+    for (const { mesh } of this.still) {
+      if (!mesh.visible || !mesh.layers.test(camera.layers) || Array.isArray(mesh.material) || !mesh.material.visible) continue;
+      const { start, count } = mesh.geometry.drawRange;
+      if (count >= 3 && start + 3 <= mesh.geometry.getAttribute('position').count) return mesh;
+    }
+  }
+
   /** Transfer just the untextured base material to the renderer before disposing this drawing. */
   takePlainPaint(): THREE.MeshBasicMaterial | null {
     const paint = this.plainPaint;

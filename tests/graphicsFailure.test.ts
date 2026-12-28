@@ -212,6 +212,17 @@ describe('graphics failure card', () => {
     expect(startupFail).toContain('.focus()');
   });
 
+  it('stops after a failed stage warm-up before playing the dive or replacing the paused HUD', () => {
+    const main = readFileSync(join(root, 'src/main.ts'), 'utf8');
+    const mount = main.indexOf('sceneMgr.mountCartridgeMesh(');
+    const guard = main.indexOf("if (sceneMgr.graphicsState !== 'ready') return;", mount);
+    expect(mount).toBeGreaterThan(-1);
+    expect(guard).toBeGreaterThan(mount);
+    for (const step of ['sound.playOrbitalDive()', 'switchMode(mode)', 'sceneMgr.beginDiveTransition(']) {
+      expect(main.indexOf(step, mount)).toBeGreaterThan(guard);
+    }
+  });
+
   it('keeps the shader-failure test switch out of production builds', () => {
     const src = readFileSync(join(root, 'src/engine/render/SceneManager.ts'), 'utf8');
     const line = src.split('\n').find((l) => l.includes("'graphicsTest'"));
