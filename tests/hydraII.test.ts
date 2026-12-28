@@ -217,6 +217,22 @@ describe('HYDRA-II', () => {
     expect(hud.zipScreenBox.cy - hud.zipScreenBox.halfH).toBeGreaterThan(127);
   });
 
+  it('keeps the return button above the Baltimore landing ring on a portrait phone', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_7'), createDefaultSave());
+    const { hud } = zipHud(session);
+    hud.legend = hud.legendNow();
+    const { endpointA: a, endpointB: b } = session.cartridge.interdentalAlleys[0];
+    session.probePos = { ...b };
+    // The entry projects below the top of the far rim at both zooms.
+    hud.sceneMgr.worldToScreen = (x: number, _y: number, z: number) =>
+      ({ x: 195 + (x - a.x) * 42, y: z === a.z ? 343 : 352, visible: true });
+    hud.tickZipPrompt();
+    expect(hud.zipScreenBox.active).toBe(true);
+    expect(hud.zipScreenBox.cy + hud.zipScreenBox.halfH).toBeLessThan(343 - 23);
+    expect(hud.zipScreenBox.cy - hud.zipScreenBox.halfH).toBeGreaterThan(80);
+  });
+
   it('translates the complete touch prompt, turns on the return and clears the direction on pause', async () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
@@ -509,6 +525,70 @@ describe('HYDRA-II', () => {
     expect(leftEdge()).toBeGreaterThan(455);
     session.probePos.z = 18;
     expect(leftEdge()).toBe(366);
+  });
+
+  it('stacks pilot feedback above the stick without moving feedback in the earlier cities', () => {
+    for (const id of ['world_1', 'world_6', 'world_7', 'world_8']) {
+      const bus = new EventBus(), session = new WorldSession(bus);
+      session.loadCartridge(getCartridgeById(id), createDefaultSave());
+      const hud = Object.create(TelemetryHudOverlay.prototype);
+      const styles = [{ transform: '' }, { transform: '' }];
+      Object.assign(hud, {
+        session, bus, mode: 'ARCADE', disposers: { add() {} }, mutansCalloutCooldown: 0,
+        isTouchUi: () => true, isCompactScreen: () => true,
+        frameBounds: { w: 844, h: 390, stripLeft: 47, hudBottom: 81, deckTop: 296 },
+        frameOccupiedBoxes: [], labelSize: () => ({ w: 112, h: 20 }),
+        callouts: styles.map(style => ({ el: { style }, active: false })),
+        sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 422, y: 190, visible: true }) },
+      });
+      session.probePos = { x: 22, z: 10 };
+      hud.bindBusEvents();
+      hud.spawnCallout('1.50x Synergy!', session.probePos, 'gold', 1.3, 2.4, 'pilot');
+      bus.emit('mutans:bumped', { pos: session.probePos });
+      hud.tickCallouts(1 / 60);
+      const [[x, y], [x2, y2]] = styles.map(style => style.transform.split('(')[1].split(',').map(parseFloat));
+      if (id === 'world_1' || id === 'world_6') {
+        expect([x, y, x2]).toEqual([422, 190, 422]);
+      } else {
+        expect(x - 56).toBeGreaterThanOrEqual(47);
+        expect(x + 56).toBeLessThan(180);
+        expect(x2).toBe(x);
+        expect(y).toBeLessThan(296);
+        expect(y2).toBeLessThan(y - 20);
+      }
+    }
+  });
+
+  it('moves a combo across when a return button and its landing fill the left column', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud, prompt } = zipHud(session);
+    const style = { transform: '' };
+    const { endpointA, endpointB } = session.cartridge.interdentalAlleys[2];
+    session.probePos = { ...endpointB };
+    hud.legend = hud.legendNow();
+    Object.assign(hud, {
+      mode: 'ARCADE', frameBounds: { w: 568, h: 320, stripLeft: 8, hudBottom: 81, deckTop: 226 },
+      labelSize: (el: unknown) => el === prompt ? { w: 140, h: 40 } : { w: 110, h: 20 },
+      callouts: [{ el: { style }, wx: endpointB.x, wy: 2, wz: endpointB.z, age: 0, life: 1.3, active: true, placement: 'pilot' }],
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: (x: number) =>
+        ({ x: 95 + (x - endpointA.x) * 58, y: x === endpointB.x ? 124 : 177, visible: true }) },
+    });
+    hud.tickZipPrompt();
+    expect(hud.zipDestination).toEqual(endpointA);
+    hud.frameOccupiedBoxes = [hud.zipScreenBox];
+    hud.tickCallouts(1 / 60);
+    const x = Number(style.transform.split('(')[1].split('px')[0]);
+    expect(x - 55).toBeGreaterThan(420);
+    expect(x + 55).toBeLessThan(568);
+    session.probePos = { x: 54, z: 22 };
+    hud.tickZipPrompt();
+    expect(hud.zipDestination).toBeNull();
+    expect(hud.zipScreenBox.active).toBe(false);
+    expect(hud.zipPromptEl.style.visibility).toBe('hidden');
+    session.probePos = { ...endpointB };
+    hud.tickZipPrompt();
+    expect(hud.zipPromptEl.style.visibility).toBe('');
   });
 
   it('puts both rewards beside the vault drop and below the return button on short phones', () => {

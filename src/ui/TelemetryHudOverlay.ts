@@ -165,7 +165,8 @@ type CalloutTone = 'mint' | 'gold' | 'rose' | 'violet' | 'cyan';
 
 interface WorldCallout {
   el: HTMLElement;
-  placement?: 'dock' | 'lock' | 'east' | 'west';
+  pilotRight?: boolean;
+  placement?: 'dock' | 'lock' | 'east' | 'west' | 'pilot';
   wx: number;
   wy: number;
   wz: number;
@@ -240,6 +241,7 @@ export class TelemetryHudOverlay implements OverlayView {
   private zipTextShown = '';
   private surgeDeskTextShown = '';
   private scanDeskTextShown = '';
+  private zipDestination: Vec2 | null = null;
   private zipScreenBox = { cx: 0, cy: 0, halfW: 0, halfH: 0, active: false };
   private frameOccupiedBoxes: ScreenBox[] = [];
   private steerHaloEl: HTMLElement | null = null;
@@ -351,7 +353,7 @@ export class TelemetryHudOverlay implements OverlayView {
    * frame writes any styles. Reading them later, after a write, made the browser lay the whole page
    * out again, several times a frame (a Pixel 8a, December 2026).
    */
-  private frameBounds = { w: 1, h: 1, hudBottom: 0, stripBottom: 0, deckTop: 1, keysTop: 1 };
+  private frameBounds = { w: 1, h: 1, hudBottom: 0, stripLeft: 0, stripBottom: 0, deckTop: 1, keysTop: 1 };
   /**
    * Each floating label's size, read again only when its text or look changes. The key holds the
    * label's text as shown, so a translation swapped in after the first read is measured again, and
@@ -922,13 +924,22 @@ export class TelemetryHudOverlay implements OverlayView {
     const cart = this.session.cartridge;
     slot.active = true;
     slot.placement = placement;
+    const pilot = placement === 'pilot' && this.usesPilotStack;
+    if (pilot) {
+      // Start a zip combo on the landing side, away from the return ring.
+      // Between gates, keep new gains together with the existing stack.
+      const zip = this.session.probeZip;
+      slot.pilotRight = zip ? zip.to.x > zip.from.x : this.zipDestination
+        ? this.zipDestination.x < pos.x
+        : this.callouts.some(c => c !== slot && c.active && c.placement === 'pilot' && c.pilotRight);
+    }
     slot.age = 0;
     slot.life = this.isCompactScreen() ? Math.min(life, 1.05) : life;
     slot.wx = pos.x;
     slot.wz = pos.z;
     slot.wy = (cart ? sampleTerrainHeight(cart, pos.x, pos.z) : 0.5) + yOffset;
     slot.el.textContent = displayMsg;
-    slot.el.className = `world-callout tone-${tone}`;
+    slot.el.className = `world-callout tone-${tone}` + (pilot ? ' pilot-feedback' : '');
   }
 
   /** The first cut at Star Dock opens a clear line to the still-unrestored gem. */
@@ -952,6 +963,41 @@ export class TelemetryHudOverlay implements OverlayView {
       cx: (far.x + near.x) / 2, cy: (far.y + near.y) / 2,
       halfW: (near.x - far.x) / 2 + 4, halfH: (near.y - far.y) / 2 + 3,
     };
+  }
+
+  private get usesPilotStack(): boolean {
+    const host = this.session.cartridge?.hostId;
+    return this.mode === 'ARCADE' && (host === 'prism_vault' || host === 'lantern_canals');
+  }
+
+  /** The return ring can sweep through the corner as the camera catches
+   * up. Allow a little room around the rim for the next frame of travel. */
+  private landingBox(exit: Vec2): ScreenBox {
+    const y = groundUnder(this.session.cartridge, exit.x, exit.z, 0.6) + 0.35;
+    const centre = this.sceneMgr.worldToScreen(exit.x, y, exit.z);
+    const edge = this.sceneMgr.worldToScreen(exit.x + 0.7, y, exit.z);
+    const radius = Math.abs(edge.x - centre.x) + 4;
+    return { cx: centre.x, cy: centre.y, halfW: radius, halfH: radius };
+  }
+
+  /** Keep the centre clear on a climb or return. A full column can spill
+   * to the opposite side before falling back to the world position. */
+  private pilotSlot(c: WorldCallout, width: number, height: number, occupied: ScreenBox[]) {
+    const { stripLeft, hudBottom, deckTop, w } = this.frameBounds;
+    const halfW = width * 0.55, halfH = height * 0.55; // include the pop
+    const margin = Math.max(10, stripLeft);
+    const anchor = { cx: margin + halfW, cy: deckTop, halfW, halfH };
+    if (anchor.cx + halfW > w - margin) return null;
+    if (c.pilotRight) anchor.cx = w - anchor.cx;
+    let cy = findWayfinderLabelY(anchor, hudBottom + 4, deckTop - 4, occupied);
+    if (cy === null) {
+      anchor.cx = w - anchor.cx;
+      cy = findWayfinderLabelY(anchor, hudBottom + 4, deckTop - 4, occupied);
+    }
+    if (cy === null) return null;
+    // Stay on this side when a previously occupied row opens up.
+    c.pilotRight = anchor.cx > w / 2;
+    return { x: anchor.cx, bottomY: cy + halfH };
   }
 
   private tickCallouts(dt: number): void {
@@ -989,9 +1035,12 @@ export class TelemetryHudOverlay implements OverlayView {
       if (dock === undefined) {
         dock = this.dockGemBox();
         if (dock) calloutBoxes.push(dock);
+        if (this.zipDestination && this.usesPilotStack) calloutBoxes.push(this.landingBox(this.zipDestination));
       }
       let x = sp.x;
       let bottomY = sp.y;
+      const pilot = c.placement === 'pilot' && this.usesPilotStack
+        ? this.pilotSlot(c, pillW, pillH, calloutBoxes) : null;
       if (c.placement === 'east' || c.placement === 'west') {
         // The ship flies through the reward's world position. Keep it
         // above the landing, on the far side from the return button.
@@ -1007,7 +1056,7 @@ export class TelemetryHudOverlay implements OverlayView {
         else bottomY = Math.min(bottomY, this.frameBounds.h * 0.3);
       }
       let top = hudBottom;
-      if (drop && c.placement !== 'lock') {
+      if (!pilot && drop && c.placement !== 'lock') {
         const beside = this.frameBounds.h * 0.27 + pillW * 0.55;
         if (w / 2 - beside > pillW / 2 + 8 && Math.abs(x - w / 2) < beside) {
           x = w / 2 - beside;
@@ -1017,7 +1066,7 @@ export class TelemetryHudOverlay implements OverlayView {
           }
         }
       }
-      if (dock && w > this.frameBounds.h) {
+      if (!pilot && dock && w > this.frameBounds.h) {
         // On a sideways phone there is no free row between the dome and
         // the wings. Put each gain on the side of the cut that earned it.
         const gap = dock.halfW + pillW * 0.55 + 8;
@@ -1025,7 +1074,7 @@ export class TelemetryHudOverlay implements OverlayView {
         const beside = dock.cx + side * gap;
         if (beside > pillW / 2 + 8 && beside < w - pillW / 2 - 8 && Math.abs(x - dock.cx) < gap) x = beside;
       }
-      const placed = placeWorldCallout({
+      const placed = pilot ?? placeWorldCallout({
         x,
         bottomY,
         width: pillW,
@@ -1071,7 +1120,9 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   private measureTopClearanceBottom(): number {
-    let bottom = this.container?.querySelector('.hud-top')?.getBoundingClientRect().bottom ?? 0;
+    const strip = this.container?.querySelector('.hud-top')?.getBoundingClientRect();
+    this.frameBounds.stripLeft = strip?.left ?? 0;
+    let bottom = strip?.bottom ?? 0;
     this.frameBounds.stripBottom = bottom;
     if (this.toastTimerSec > 0 && this.toastEl) {
       const tr = this.toastEl.getBoundingClientRect();
@@ -1108,6 +1159,9 @@ export class TelemetryHudOverlay implements OverlayView {
         : findNearestZipMouth(this.session.probePos, cart.interdentalAlleys, cart.wallBoxes);
     const show = Boolean(hint && hint.blockedToWalking);
     const direction = this.session.hydraII && hint?.inZipRange && show ? zipHeading(hint) : null;
+    // The HUD ticks before the scene. Reserve the last visible rim for
+    // one more frame when the pilot moves out of range.
+    this.zipDestination = hint && (direction !== null || this.zipDirection !== null) ? hint.exit : null;
     const crossed = direction !== null && !!hint && this.session.hasCrossedGap(hint.alley.id);
     if (direction !== this.zipDirection || crossed !== this.zipCrossed || this.zipLanguageChanged) {
       this.zipLanguageChanged = false;
@@ -1166,7 +1220,14 @@ export class TelemetryHudOverlay implements OverlayView {
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x + offset));
       const minBottomY = hudBottom + promptH + 8;
       const maxBottomY = Math.max(minBottomY, deckTop - 8);
-      const clampedY = Math.max(minBottomY, Math.min(maxBottomY, sidewaysLock ? sp.y : sp.y - lift));
+      let bottomY = sidewaysLock ? sp.y : sp.y - lift;
+      // In portrait, looking back up a canal puts the far rim directly
+      // behind the return button. Keep it visible before and after a tap.
+      if (!sidewaysLock && cart.hostId === 'lantern_canals' && hint.entry.z > hint.exit.z) {
+        const rim = this.landingBox(hint.exit);
+        bottomY = Math.min(bottomY, rim.cy - rim.halfH - 6);
+      }
+      const clampedY = Math.max(minBottomY, Math.min(maxBottomY, bottomY));
       this.zipPromptEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -100%)`;
       this.zipPromptEl.style.opacity = sp.visible ? '1' : '0';
       this.zipPromptEl.style.pointerEvents = sp.visible && hint.inZipRange ? 'auto' : 'none';
@@ -1184,6 +1245,9 @@ export class TelemetryHudOverlay implements OverlayView {
       this.zipPromptEl.classList.remove('ready');
       this.zipScreenBox.active = false;
     }
+    // Once the button gives up its slot the reward may use it on this
+    // very frame. Don't let the old prompt fade across the new text.
+    if (this.usesPilotStack) this.zipPromptEl.style.visibility = this.zipScreenBox.active ? '' : 'hidden';
     // Opacity alone leaves a hidden button in the accessibility tree.
     if (this.session.hydraII) {
       const hidden = this.zipPromptEl.style.pointerEvents === 'auto' ? 'false' : 'true';
@@ -1371,7 +1435,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.disposers.add(this.bus.on('mission:complete', () => this.retireCoach()));
     this.disposers.add(
       this.bus.on('surge:ready', () => {
-        this.spawnCallout(surgeReadyCallout(this.legend), this.session.probePos, 'cyan', 1.45, 2.3);
+        this.spawnCallout(surgeReadyCallout(this.legend), this.session.probePos, 'cyan', 1.45, 2.3, 'pilot');
       })
     );
     this.disposers.add(
@@ -1385,7 +1449,7 @@ export class TelemetryHudOverlay implements OverlayView {
       this.bus.on('mutans:bumped', () => {
         if (this.mutansCalloutCooldown <= 0) {
           this.mutansCalloutCooldown = 1.5;
-          this.spawnCallout('🦠 Slime Boing!', this.session.probePos, 'gold', 1.05, 1.7);
+          this.spawnCallout('🦠 Slime Boing!', this.session.probePos, 'gold', 1.05, 1.7, 'pilot');
         }
       })
     );
@@ -1393,7 +1457,7 @@ export class TelemetryHudOverlay implements OverlayView {
       this.bus.on('mutans:popped', ({ pos, via }) => {
         if (via !== 'seal' && this.mutansPopCalloutCooldown <= 0) {
           this.mutansPopCalloutCooldown = 0.6;
-          this.spawnCallout('🦠 Cavity germ popped!', pos, 'mint', 1.05, 1.5);
+          this.spawnCallout('🦠 Cavity germ popped!', pos, 'mint', 1.05, 1.5, via === 'brush' ? 'pilot' : undefined);
         }
       })
     );
@@ -1801,7 +1865,7 @@ export class TelemetryHudOverlay implements OverlayView {
     // Synergy multiplier step-ups pop a floating callout over HYDRA-1
     const syn = this.session.scoring.getSynergyMultiplier();
     if (syn > this.lastSynergy + 1e-3) {
-      this.spawnCallout(`${syn.toFixed(2)}x Synergy!`, this.session.probePos, 'gold', 1.3, 2.4);
+      this.spawnCallout(`${syn.toFixed(2)}x Synergy!`, this.session.probePos, 'gold', 1.3, 2.4, 'pilot');
     }
     this.lastSynergy = syn;
 
