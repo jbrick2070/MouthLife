@@ -12,9 +12,9 @@ The reef and vault are fictional settings. Baltimore’s canal course is an imag
 
 ## Current progress
 
-**Returning to Baltimore took less setup work.** At 844 × 390, median stage setup fell from 19.80 to 17.80 ms across 12 paired returns on Low and Ultra. All 1,600 rendered frames through the first lock matched. Open `reports/vr-gate/overnight-local/dock28/Replay.html` on this Mac to compare both zooms and six cities. The change is in `592fe5ab`.
+**Both Geyser Reef turns are clear of the touch controls.** At 1280 × 720 and 2×, the stick covered a wing on the east turn on 44 of 147 frames. Scan and Surge covered the other wing on 83 of 147. Both dropped to zero. The landing ring appeared before all 64 Floss taps in the main comparison, up from 54. Open `reports/vr-gate/overnight-local/fin28/Reef-Turn.html` on this Mac for both zooms. The six-city comparison is still in `dock28/Replay.html`.
 
-**Next playtest** — On a 1280 × 720 touch screen in Geyser Reef, steer to the ring near (37.36, 22.16) at 2× and release. The stick covers 216 of 60,631 ship pixels at the tip of a fin in both builds. Measure the whole turn at both zooms and nearby screen sizes before adjusting the framing. Check Baltimore at 844 × 390 first. Physical phone and headset checks remain open.
+**Next playtest** — At 844 × 390 on Low, zip east at 2× and hold right toward the spring. Around (46.19, 22), a floating message crosses the wing. At (51.86, 22), release and check whether “Closer to Zip” points back to a gap you just left. Repeat west and at 1×, then try German Larger at 701 × 521. Keep the return route available and the acid advice readable. Use `fin28/alpha-exit-*.json` and the Spring views in the comparison as the baseline.
 
 ## What changed
 
@@ -966,17 +966,35 @@ In `592fe5ab`, immediately replaying Geyser Reef, Prism Vault or Baltimore copie
 - **What stayed in view** — A seeded replay matched all 336 sampled WebGL frames across the three new cities, Toronto, New Orleans and Tokyo. All 1,600 consecutive frames through the first lock matched in eight crossings. The ship landed at (10, 13.8) every time. The separately animated interface differed in 46 of 280 paired screenshots. Both zooms matched on 144 measurements of the floor, gum, teeth and empty space, 3,992 steering steps and 32 mouse aim checks. The small touch overlap in Geyser Reef and brief contact between teeth and the edge of the ship in Baltimore were present in both builds.
 - **Checks** — Four new tests cover independent copies, terrain edits, a failed shader warm-up and the original stage paths. Fresh and replay comparisons each matched 1,702 buffers across 115 builds. All 550 focused tests passed. Eleven Quest city and plaque captures matched the previous Alpha. Local timings and captures are in `reports/vr-gate/overnight-local/dock28/`. These are browser measurements on this Mac. The data volume had about 4 GiB free during testing. I removed this run’s temporary package copies and preview builds.
 
+### Geyser Reef · clearing the turns
+
+In `6ee53651`, landscape touch screens at least 701 × 521 use the space at the sides for the stick and Floss. Scan and Surge sit beside Floss and stack at 720 px tall. The ring grows with the text. The short arrival direction gives the pilot a clearer view of the bend. In shallow windows with enlarged text, the segmented zone bar replaces the extra row of percentages. Home keeps its icon and accessible name. The Pulp Rescue countdown keeps its own row.
+
+**What the player can see** — In matched Chrome runs on this Mac, I steered onto each ring, scrubbed, released and turned back. On a second route I tapped Floss, passed through the gap and reached the spring. I counted frames where the visible ship intersected the four control shapes. A separate count includes the top bar and status card. The floating zip and reward notices are excluded from both columns.
+
+| Touch replay against `36931bba` | Paired frames | Controls over ship | Controls or status over ship |
+| --- | ---: | ---: | ---: |
+| Both turns, 32 configurations at 1× and 2× | 18,816 | 1,556 → 0 | 1,736 → 0 |
+| Both crossings to the springs, 16 configurations at both zooms | 16,384 | 680 → 0 | 1,440 → 0 |
+| Eight additional sizes and settings around the layout changes | 4,704 | 1,243 → 0 | 1,414 → 0 |
+| Additional crossings with German and French Larger | 2,048 | 522 → 0 | 980 → 224 |
+
+- **At the ring** — On the 1280 × 720 Ultra replay, releasing the stick at 2× used to leave 216 of 60,631 ship pixels behind it on the east turn and 2,281 of 61,701 behind the tools on the west turn. Neither fin touches a control now. The main 35,200 comparisons kept identical ship bounds and area, tooth overlap and full-frame proportions of floor, gum, teeth and open space. Steering differed by less than one millionth of a world unit. Every crossing reached the same landing and triggered fluoride at the same step.
+- **Small-window tradeoff** — At 701 × 521 in German and 960 × 540 in French with Larger text, the landing marker appeared before six of eight taps, up from two. Both remaining misses were French at 2×. All eight trips worked. The shorter top bar lets the existing camera follow the ship up to 46 px higher after a zip. Teeth covered 0.47% of sampled ship pixels across these trips, up from 0.43%. Some status text and temporary notices can still cross a wing. No camera or input code changed.
+- **Text and controls** — Ten languages, three text sizes and seven layouts gave 210 checks. Floss label overflows fell from 28 to zero. At 1280 × 720 the stick label stayed on screen at full left travel in every language. All four controls remained reachable and at least 44 px tall. Tap, diagonal aim and downward aim worked in every language. The fine-pointer touch laptop comparison matched across 588 frames.
+- **Other stages and checks** — All 336 sampled 3D frames matched across Toronto, New Orleans, Tokyo and the three new stages after repeating the Ultra samples in isolation. The first concurrent pass differed on seven pixels across three images. All 1,600 frames through Baltimore’s first lock and 32 mouse aim checks matched. All 559 focused tests passed. The local gallery opens offline with 320 captures. These are simulated screens and inputs. Physical touch, headset and native device play remain unverified for this pass.
+
 ## Verification
 
 | Check | Result |
 | --- | --- |
-| TypeScript and web tests | TypeScript passed. All 7,034 tests in 330 files passed with the conditional translation check enabled. |
+| TypeScript and web tests | TypeScript passed. All 7,036 tests in 330 files passed with the conditional translation check enabled. |
 | Web and Quest builds | Both production builds succeeded. Vite warned about chunks above 600 kB in both. |
 | Swift core | All 946 core, 23 watch and two widget XCTest cases passed. The separate Swift Testing runner found no additional cases. |
 | Apple Release builds | Fresh unsigned iOS and macOS Release builds passed. Xcode warned that it skipped metadata extraction where AppIntents is absent. The final incremental builds on both platforms passed with zero warnings and zero errors. |
 | Android phone and Wear OS | 43 phone and 299 Wear tests passed. Both isolated debug APKs built and their signatures verified. All 161 web files in the phone APK matched the production output byte for byte. Kotlin flagged deprecated APIs and test warnings in the unchanged Wear code. |
 | Windows | 62 of 62 tests passed using the locked dependencies and NSIS toolset in an isolated cache. Verified all 173 staging inputs and 160 web files against the build. Scratch packaging intentionally omits the web service worker. |
-| Headless WebXR | Rebuilt both Quest versions and reran the browser checks. All 186 selected checks for files, cities, keyboard, IWER and flight and all 56 production checks passed. The full headset suite remains open. |
+| Headless WebXR | Rebuilt both Quest versions. All 356 files matched the previously tested builds byte for byte, so the earlier browser checks still apply. All 186 selected checks for files, cities, keyboard, IWER and flight and all 56 production checks passed. The full headset suite remains open. |
 | Stage traversal | All three 64 × 32 maps report “everything can be reached (walk + floss)”. Tests also check the 3/61/5/27 play bounds, connected west-to-east districts, wall clearances and slime dome clearance at every mouth. |
 
 The appendix includes the current test and build outputs, the three stage maps and the full Swift run for this change.
@@ -1059,7 +1077,7 @@ The command output below combines standard output and standard error. The headle
 ### `npx tsc --noEmit`
 
 <details>
-<summary>dock28-type.log</summary>
+<summary>fin28-type.log</summary>
 
 ```text
 ```
@@ -1069,7 +1087,7 @@ The command output below combines standard output and standard error. The headle
 ### `MOUTHLIFE_RELEASE=1 npm test`
 
 <details>
-<summary>dock28-npm.log</summary>
+<summary>fin28-npm.log</summary>
 
 ```text
 
@@ -1112,94 +1130,107 @@ future_city gentle acid=1.65 u/s  wall=gum      slide=2.47 u/s (n=0.000, t=0.58,
 future_city cruise acid=1.89 u/s  wall=gum      slide=3.18 u/s (n=0.000, t=0.74, north gum boundary (z=5.0))
 future_city full   acid=3.86 u/s  wall=gum      slide=6.51 u/s (n=0.000, t=1.52, north gum boundary (z=5.0))
 
- ✓ tests/toolChecks.test.ts (13 tests) 4482ms
-   ✓ capture scripts never picture another checkout > refuses when its own server dies on a taken port, although the port answers  783ms
-   ✓ capture scripts never picture another checkout > serves once its own server has announced itself and answers  315ms
-   ✓ a code review passes only over checks that passed > passes a clean run  725ms
-   ✓ a code review passes only over checks that passed > keeps a FAIL a FAIL  315ms
-   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc failed; vitest 3 files, 40 passed, 0 failed"  331ms
+ ✓ tests/toolChecks.test.ts (13 tests) 4853ms
+   ✓ capture scripts never picture another checkout > refuses when its own server dies on a taken port, although the port answers  726ms
+   ✓ capture scripts never picture another checkout > serves once its own server has announced itself and answers  531ms
+   ✓ a code review passes only over checks that passed > passes a clean run  696ms
+   ✓ a code review passes only over checks that passed > keeps a FAIL a FAIL  302ms
+   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc failed; vitest 3 files, 40 passed, 0 failed"  358ms
    ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 39 passed, 1 failed"  385ms
-   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 30 passed, 10 failed"  324ms
-   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 40 passed, 0 failed tests, 1 failed suite"  316ms
+   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 30 passed, 10 failed"  314ms
+   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 40 passed, 0 failed tests, 1 failed suite"  387ms
    ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 40 passed, 0 failed
-Not checked: the browser rounds."  313ms
+Not checked: the browser rounds."  402ms
 stdout | tests/questCityRoutes.test.ts > Q3c.4 per-city timed mechanics and Gentle completion check > Pulp Rescue (pulp_rescue): achieves mission:complete.won === true within 90 sim seconds at Gentle, Cruise, and Full
 Q3c.4 Pulp Rescue timed check:
 pulp_rescue gentle won=true in 86.5s / 90s (clean 100.0%)
 pulp_rescue cruise won=true in 84.7s / 90s (clean 100.0%)
 pulp_rescue full   won=true in 60.9s / 90s (clean 100.0%)
 
- ✓ tests/questCardFit.test.ts (8 tests) 5428ms
- ✓ tests/multiCityCartridges.test.ts (54 tests) 6702ms
-   ✓ bonus city routes > Geyser Reef: the completion bot can seal every zone using real inputs  1607ms
-   ✓ bonus city routes > Prism Vault: the completion bot can seal every zone using real inputs  1972ms
-   ✓ bonus city routes > Lantern Canals: the completion bot can seal every zone using real inputs  2128ms
- ✓ tests/questSparkShapes.test.ts (16 tests) 6094ms
-   ✓ sparks in the cab > never loom: one that drifts past the eye gets smaller, and all of them together cover little of the view  1951ms
-   ✓ foam round the brush > lies on the street in front of the brush and beside it, at most 12 clumps, and is pushed along  986ms
-   ✓ foam round the brush > lies on the street as it is drawn: in the grooves between teeth and on the gum folds  800ms
-   ✓ foam round the brush > is drawn on the street from its very first frame, whatever its slot last held  772ms
-   ✓ foam round the brush > is pushed as fast as the craft goes, though the game steps 60 times a second and the headset draws 72; a jump pushes nothing  412ms
-   ✓ foam round the brush > under Reduce Motion lies still  311ms
- ✓ tests/questCrossingBot.test.ts (4 tests) 6861ms
-   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > reaches every walking area and visits every colony across all 8 cities by simply following the needle and pressing A on ready/glide  2331ms
-   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > F3: crosses every gap in all 8 cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs  4241ms
+ ✓ tests/questCardFit.test.ts (8 tests) 5427ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_1 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_1: steps 1790, Surge fired 5 times
 
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_2 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_2: steps 2351, Surge fired 6 times
 
- ✓ tests/androidReleaseGuard.test.ts (10 tests) 4057ms
-   ✓ android-check-bundle.mjs and files Git does not know > keeps its existing pass and fail cases on a clean bundle  955ms
-   ✓ android-check-bundle.mjs and files Git does not know > reads --min-version-code as the highest PHONE code, and refuses any code in the watch band (wearos-plan §4)  1018ms
-   ✓ android-check-bundle.mjs and files Git does not know > fails a bundle built with an untracked file in public/, naming the file  457ms
-   ✓ android-check-bundle.mjs and files Git does not know > still fails once the untracked file is deleted, because the bundle carries it and Git never did  409ms
-   ✓ android-check-bundle.mjs and files Git does not know > fails a bundle whose copy of a committed file differs from Git at its revision  428ms
-   ✓ android-check-bundle.mjs and files Git does not know > fails while an untracked source file sits in src/, even if the bundle does not show it  411ms
-   ✓ android-check-bundle.mjs and files Git does not know > ignores .gitignored files such as .DS_Store, in the checkout and in the bundle  375ms
+ ✓ tests/multiCityCartridges.test.ts (54 tests) 7352ms
+   ✓ bonus city routes > Geyser Reef: the completion bot can seal every zone using real inputs  1654ms
+   ✓ bonus city routes > Prism Vault: the completion bot can seal every zone using real inputs  2217ms
+   ✓ bonus city routes > Lantern Canals: the completion bot can seal every zone using real inputs  2481ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_3 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_3: steps 2047, Surge fired 6 times
 
- ✓ tests/i18nScripts.test.ts (7 tests) 3453ms
-   ✓ a translation run cannot empty a language > keeps every string when agy is signed out, and says so  544ms
-   ✓ a translation run cannot empty a language > keeps every string when agy is not answering with JSON, and says so  559ms
-   ✓ a translation run cannot empty a language > --redo replaces what arrives, keeps the rest and reports them  546ms
-   ✓ a translation run cannot empty a language > does not take an error object for a glossary  431ms
-   ✓ a translation run cannot empty a language > adapting another region does not take an error object for "no change"  509ms
-   ✓ a translation run cannot empty a language > adapting keeps the old text for a broken answer, and takes the other region’s where nothing changes  579ms
- ✓ tests/cityStage.test.ts (64 tests) 8947ms
-   ✓ the painted evening behind the stage > a sky that gets no answer does not hold the city back  2023ms
-   ✓ the painted evening behind the stage > a sky that comes a little after a slow city still stands  2311ms
-   ✓ work in small steps > gives the same mesh, and stops when it is no longer wanted  360ms
-   ✓ a request that never ends > does not hold on to a stage the player has left  2213ms
- ✓ tests/questRun.test.ts (18 tests) 2236ms
-   ✓ the Quest run and its save > a Pulp Rescue timeout: no ions, the companion lifted to the safe floor (never lowered); kept on reload  475ms
-   ✓ the Quest run and its save > A10: nextWorldId follows cityAfterWin until all 5 are done (then offers a bonus city), null on loss/Pulp Rescue, and start city picks first unfinished  523ms
- ✓ tests/questHomePrize.test.ts (7 tests) 1786ms
-   ✓ the prize tooth > shows the player, who looks up at it, all five cusps and two roots apart, however it sways  1191ms
-   ✓ its stars > are five-pointed, stand clear of the tooth however it sways, and all face the player  549ms
+ ✓ tests/questSparkShapes.test.ts (16 tests) 6806ms
+   ✓ sparks in the cab > never loom: one that drifts past the eye gets smaller, and all of them together cover little of the view  2353ms
+   ✓ foam round the brush > lies on the street in front of the brush and beside it, at most 12 clumps, and is pushed along  884ms
+   ✓ foam round the brush > lies on the street as it is drawn: in the grooves between teeth and on the gum folds  843ms
+   ✓ foam round the brush > is drawn on the street from its very first frame, whatever its slot last held  923ms
+   ✓ foam round the brush > is pushed as fast as the craft goes, though the game steps 60 times a second and the headset draws 72; a jump pushes nothing  570ms
+   ✓ foam round the brush > under Reduce Motion lies still  411ms
+ ✓ tests/questCrossingBot.test.ts (4 tests) 7496ms
+   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > reaches every walking area and visits every colony across all 8 cities by simply following the needle and pressing A on ready/glide  2636ms
+   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > F3: crosses every gap in all 8 cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs  4631ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_4 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_4: steps 4143, Surge fired 6 times
 
-stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
-A14-auto web world_1: steps 7746 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
-
- ✓ tests/questSurgeWave.test.ts (16 tests) 1996ms
-   ✓ the Surge wave in the cab > rolls away from the cab in step with the game’s wave, over the ground, and never comes near the seat  537ms
- ✓ tests/questRideKits.test.ts (53 tests) 1309ms
- ✓ tests/androidWearBundle.test.ts (28 tests) 1266ms
-   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 naming each failure, for the wearqa debug manifest and for QA code in the dex  504ms
-   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 for a code Play has seen, and 2 for missing or phone-sized floors  481ms
+ ✓ tests/cityStage.test.ts (64 tests) 9194ms
+   ✓ the painted evening behind the stage > a sky that gets no answer does not hold the city back  2010ms
+   ✓ the painted evening behind the stage > a sky that comes a little after a slow city still stands  2309ms
+   ✓ work in small steps > gives the same mesh, and stops when it is no longer wanted  363ms
+   ✓ the city files > a city on screen keeps its picture when another one is asked for, until it is gone  411ms
+   ✓ a request that never ends > does not hold on to a stage the player has left  2221ms
+ ✓ tests/i18nScripts.test.ts (7 tests) 4147ms
+   ✓ a translation run cannot empty a language > keeps every string when agy is signed out, and says so  749ms
+   ✓ a translation run cannot empty a language > keeps every string when agy is not answering with JSON, and says so  681ms
+   ✓ a translation run cannot empty a language > --redo replaces what arrives, keeps the rest and reports them  612ms
+   ✓ a translation run cannot empty a language > does not take an error object for a glossary  505ms
+   ✓ a translation run cannot empty a language > adapting another region does not take an error object for "no change"  637ms
+   ✓ a translation run cannot empty a language > adapting keeps the old text for a broken answer, and takes the other region’s where nothing changes  669ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_5: steps 4794, Surge fired 8 times
 
- ✓ tests/controlSessions.test.ts (16 tests) 4436ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_1 near seal with an empty meter refills, auto-fires and seals  584ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_2 near seal with an empty meter refills, auto-fires and seals  630ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_3 near seal with an empty meter refills, auto-fires and seals  580ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_4 near seal with an empty meter refills, auto-fires and seals  1194ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals  1284ms
+ ✓ tests/controlSessions.test.ts (16 tests) 5209ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_1 near seal with an empty meter refills, auto-fires and seals  480ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_2 near seal with an empty meter refills, auto-fires and seals  1013ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_3 near seal with an empty meter refills, auto-fires and seals  719ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_4 near seal with an empty meter refills, auto-fires and seals  1244ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals  1528ms
+ ✓ tests/questRun.test.ts (18 tests) 2594ms
+   ✓ the Quest run and its save > a Pulp Rescue timeout: no ions, the companion lifted to the safe floor (never lowered); kept on reload  549ms
+   ✓ the Quest run and its save > discards a pre-erase normal finish, including shelf and rush records (flush before finish: false)  310ms
+   ✓ the Quest run and its save > A10: nextWorldId follows cityAfterWin until all 5 are done (then offers a bonus city), null on loss/Pulp Rescue, and start city picks first unfinished  584ms
+ ✓ tests/questSurgeWave.test.ts (16 tests) 2290ms
+   ✓ the Surge wave in the cab > rolls away from the cab in step with the game’s wave, over the ground, and never comes near the seat  672ms
+   ✓ the Surge wave in the cab > keeps its distance from a cab at top speed  362ms
+ ✓ tests/androidReleaseGuard.test.ts (10 tests) 3850ms
+   ✓ android-check-bundle.mjs and files Git does not know > keeps its existing pass and fail cases on a clean bundle  847ms
+   ✓ android-check-bundle.mjs and files Git does not know > reads --min-version-code as the highest PHONE code, and refuses any code in the watch band (wearos-plan §4)  1022ms
+   ✓ android-check-bundle.mjs and files Git does not know > fails a bundle built with an untracked file in public/, naming the file  439ms
+   ✓ android-check-bundle.mjs and files Git does not know > still fails once the untracked file is deleted, because the bundle carries it and Git never did  386ms
+   ✓ android-check-bundle.mjs and files Git does not know > fails a bundle whose copy of a committed file differs from Git at its revision  446ms
+   ✓ android-check-bundle.mjs and files Git does not know > fails while an untracked source file sits in src/, even if the bundle does not show it  357ms
+   ✓ android-check-bundle.mjs and files Git does not know > ignores .gitignored files such as .DS_Store, in the checkout and in the bundle  351ms
+ ✓ tests/questConvertRide.test.ts (1 test) 1294ms
+   ✓ convertRide.mjs --only > replaces one textured model in a work folder that holds no city picture (the recipe in pagoda_top.py)  1291ms
+stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
+A14-auto web world_1: steps 7746 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
+
+ ✓ tests/questGermPop.test.ts (8 tests) 1899ms
+   ✓ a popped germ in the cab > throws its jelly out and away from the pilot, and it lands on the street  1270ms
+ ✓ tests/questHomePrize.test.ts (7 tests) 1842ms
+   ✓ the prize tooth > shows the player, who looks up at it, all five cusps and two roots apart, however it sways  1202ms
+   ✓ its stars > are five-pointed, stand clear of the tooth however it sways, and all face the player  571ms
+ ✓ tests/questPlaceSky.test.ts (15 tests) 1802ms
+   ✓ Home when nothing led there, as after the opening > is not kept dark for long by a sky that does not come, which fades in when it does  356ms
+ ✓ tests/qualityGovernor.test.ts (33 tests) 1995ms
+   ✓ quality governor: no flipping between a level that is too slow and one that is fast enough > the wait doubles from a minute to ten minutes and then stays there  547ms
+ ✓ tests/questRideKits.test.ts (53 tests) 1454ms
+stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
+A14-auto web world_2: steps 8469 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
+
+ ✓ tests/questCabParts.test.ts (16 tests) 1693ms
+   ✓ the livery atlas (G1.3) > leaves every face but the shelf and sill tops as they were (a white corner)  1514ms
 stderr | tests/questHome.test.ts > Acid Rush launch from the painted Home card > checks the displayed city and completion on select (stick -1, still eligible false)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1235,6 +1266,8 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
+ ✓ tests/questSpringLook.test.ts (13 tests) 1606ms
+   ✓ the spring models as shipped > stand with their foot in the street as it is drawn too, whose cracks lie lower than the game’s ground, in a soft shade that lies on it  487ms
 stderr | tests/questHome.test.ts > Acid Rush launch from the painted Home card > checks the displayed city and completion on confirm (stick 1, still eligible false)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1305,17 +1338,6 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
-stderr | tests/reviewFixes.test.ts
-models: orbit_aurora could not be loaded; the drawing is used Error: models: orbit_aurora is not an MLK1 file
-    at decodeKitSteps (/Users/jab/MouthLife/src/engine/render/models/modelFile.ts:102:62)
-    at decodeKitSteps.next (<anonymous>)
-    at runInSteps (/Users/jab/MouthLife/src/engine/render/models/inSteps.ts:51:24)
-    at readCityKit (/Users/jab/MouthLife/src/engine/render/models/cityKits.ts:83:20)
-
- ✓ tests/reviewFixes.test.ts (14 tests) 1426ms
-   ✓ a model on its way to the GPU when the phone takes the graphics away > is made ready for the screen and the glow, and says whether its shaders run  542ms
-   ✓ a model on its way to the GPU when the phone takes the graphics away > starts again once they are back, whether or not it noticed them go  301ms
-   ✓ a model on its way to the GPU when the phone takes the graphics away > is not given up when the browser calls its shaders failed just before it tells that the graphics are gone  531ms
 stderr | tests/questHome.test.ts > Acid Rush launch from the painted Home card > checks the displayed city and completion on confirm (stick 0, still eligible false)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1643,8 +1665,6 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
- ✓ tests/questCabParts.test.ts (16 tests) 1702ms
-   ✓ the livery atlas (G1.3) > leaves every face but the shelf and sill tops as they were (a white corner)  1481ms
 stderr | tests/questHome.test.ts > Home: the globe that turns > uses only the pressing controller even with reversed ray order (true)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1680,6 +1700,11 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
+stdout | tests/questDrive.test.ts > driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)
+zone 1 sealed after 70.6 s of sim time
+
+ ✓ tests/questDrive.test.ts (1 test) 1087ms
+   ✓ driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)  1087ms
 stderr | tests/questHome.test.ts > Home: the globe that turns > A/X can confirm the city with the left controller, without accepting another ray
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1969,57 +1994,37 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
-stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
-A14-auto web world_2: steps 8469 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
-
- ✓ tests/cityKitCopies.test.ts (17 tests) 1148ms
- ✓ tests/questHome.test.ts (36 tests) 1509ms
-   ✓ Home: the markers > frees every marker, glow and material it made, ten times over  589ms
- ✓ tests/questPlaceSky.test.ts (15 tests) 1391ms
- ✓ tests/questSpringLook.test.ts (13 tests) 1444ms
-   ✓ the spring models as shipped > stand with their foot in the street as it is drawn too, whose cracks lie lower than the game’s ground, in a soft shade that lies on it  564ms
- ✓ tests/questGermPop.test.ts (8 tests) 1795ms
-   ✓ a popped germ in the cab > throws its jelly out and away from the pilot, and it lands on the street  1283ms
- ✓ tests/questRescueClock.test.ts (3 tests) 1597ms
-   ✓ F6: VR clock for Pulp Rescue (flat unchanged at 90 s; VR 120 s and 1.15x par) > leaves the shared pulp_rescue cartridge untouched (90 s timeout, par 90, no rescueDurationSec field)  348ms
-   ✓ F6: VR clock for Pulp Rescue (flat unchanged at 90 s; VR 120 s and 1.15x par) > gives a vrCartridge Pulp Rescue run 120 s, par 103.5 s, 20 s warning starting at 100 s, and VR par scoring  1247ms
- ✓ tests/questConvertRide.test.ts (1 test) 1128ms
-   ✓ convertRide.mjs --only > replaces one textured model in a work folder that holds no city picture (the recipe in pagoda_top.py)  1127ms
- ✓ tests/stardustSim.test.ts (20 tests) 1310ms
-   ✓ GPU stardust: the shared spec (the Swift twin pins the same numbers: StardustSimTests) > carries one table of shapes, the same in both editions (run npx vite-node scripts/stardust-shapes.ts --write)  590ms
-   ✓ GPU stardust: what the player sees, on the CPU reference > keeps every mote out of the tooth after every step of the whole ending, finite and within reach  351ms
+ ✓ tests/questRescueClock.test.ts (3 tests) 1738ms
+   ✓ F6: VR clock for Pulp Rescue (flat unchanged at 90 s; VR 120 s and 1.15x par) > leaves the shared pulp_rescue cartridge untouched (90 s timeout, par 90, no rescueDurationSec field)  313ms
+   ✓ F6: VR clock for Pulp Rescue (flat unchanged at 90 s; VR 120 s and 1.15x par) > gives a vrCartridge Pulp Rescue run 120 s, par 103.5 s, 20 s warning starting at 100 s, and VR par scoring  1423ms
+ ✓ tests/cityKitCopies.test.ts (17 tests) 1516ms
+ ✓ tests/finaleModels.test.ts (45 tests) 768ms
+ ✓ tests/questHome.test.ts (36 tests) 1696ms
+   ✓ Home: the markers > frees every marker, glow and material it made, ten times over  581ms
+ ✓ tests/stardustSim.test.ts (20 tests) 1308ms
+   ✓ GPU stardust: the shared spec (the Swift twin pins the same numbers: StardustSimTests) > carries one table of shapes, the same in both editions (run npx vite-node scripts/stardust-shapes.ts --write)  647ms
+   ✓ GPU stardust: what the player sees, on the CPU reference > keeps every mote out of the tooth after every step of the whole ending, finite and within reach  354ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web world_3: steps 8487 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), gum irritation 0 (hold 0)
 
- ✓ tests/serviceWorker.test.ts (68 tests) 1473ms
-(node:38429) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questCabCity.test.ts (39 tests) 1439ms
-   ✓ G1: Shared rideKit ref-counting, context restore, and QuestStage lifecycle > attachCity detaches drawn blocks, moves beams/glow behind rearZ, keeps fallback, and leaks nothing over 10 mounts  731ms
- ✓ tests/questProps.test.ts (23 tests) 1443ms
-   ✓ G3.2 the compact prop files > every shipped shape decodes within its cap (5,000 triangles for kit shapes, 20,000 for a landmark) and one material  754ms
- ✓ tests/qualityGovernor.test.ts (33 tests) 2302ms
-   ✓ quality governor: no flipping between a level that is too slow and one that is fast enough > the wait doubles from a minute to ten minutes and then stays there  623ms
- ✓ tests/hydraII.test.ts (37 tests) 1337ms
- ✓ tests/questMuseumArch.test.ts (11 tests) 1355ms
-   ✓ Museum Arch Round 2 (world_1 giant hinged typodont) > gives free flanks outward normals, keeps upper jaw x >= 62 in z=[4.5..27.5], keeps gallery hFrac <= 0.52 (>=85%), and maintains tight arch contacts  791ms
- ✓ tests/questWayfinding.test.ts (6 tests) 1504ms
-   ✓ CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and hysteresis across all 9 worlds > guarantees clear line-of-sight from probe to waypoint across 500 sampled positions per city  1275ms
- ✓ tests/questGumRidge.test.ts (3 tests) 1251ms
-   ✓ the gum between two districts > lies low where the seam is open, with no hole in the street, and HYDRA-1 no longer goes through a wall of it  769ms
-   ✓ the gum between two districts > keeps its full ridge under the rows of teeth and at the gum round the board, and never steps  480ms
-stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
-A14-auto web world_4: steps 8780 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
+stderr | tests/reviewFixes.test.ts
+models: orbit_aurora could not be loaded; the drawing is used Error: models: orbit_aurora is not an MLK1 file
+    at decodeKitSteps (/Users/jab/MouthLife/src/engine/render/models/modelFile.ts:102:62)
+    at decodeKitSteps.next (<anonymous>)
+    at runInSteps (/Users/jab/MouthLife/src/engine/render/models/inSteps.ts:51:24)
+    at readCityKit (/Users/jab/MouthLife/src/engine/render/models/cityKits.ts:83:20)
 
-stdout | tests/questDrive.test.ts > driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)
-zone 1 sealed after 70.6 s of sim time
-
- ✓ tests/questDrive.test.ts (1 test) 1103ms
-   ✓ driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)  1102ms
- ✓ tests/questBrushPose.test.ts (22 tests) 1260ms
- ✓ tests/questHomeDeck.test.ts (8 tests) 875ms
- ✓ tests/questStage.test.ts (46 tests) 1101ms
- ✓ tests/finaleModels.test.ts (45 tests) 1092ms
+ ✓ tests/reviewFixes.test.ts (14 tests) 1442ms
+   ✓ a model on its way to the GPU when the phone takes the graphics away > is made ready for the screen and the glow, and says whether its shaders run  535ms
+   ✓ a model on its way to the GPU when the phone takes the graphics away > starts again once they are back, whether or not it noticed them go  303ms
+   ✓ a model on its way to the GPU when the phone takes the graphics away > is not given up when the browser calls its shaders failed just before it tells that the graphics are gone  532ms
+ ✓ tests/androidWearBundle.test.ts (28 tests) 1430ms
+   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 naming each failure, for the wearqa debug manifest and for QA code in the dex  569ms
+   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 for a code Play has seen, and 2 for missing or phone-sized floors  572ms
+ ✓ tests/questWayfinding.test.ts (6 tests) 2175ms
+   ✓ CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and hysteresis across all 9 worlds > guarantees clear line-of-sight from probe to waypoint across 500 sampled positions per city  1860ms
+ ✓ tests/questD5WristAndHands.test.ts (8 tests) 1692ms
+   ✓ D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, quick-pinch floss, toolRay) > unlocks QuestInput.holdUntilNeutral on open tracked hands and seals Toronto District 1 at cab Cruise speed  1668ms
 stderr | tests/questOpeningShot.test.ts > the opening > starts dark and small with no atom in sight, and all of it is there five seconds later
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2072,6 +2077,9 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
 
+ ✓ tests/questProps.test.ts (23 tests) 2315ms
+   ✓ G3.2 the compact prop files > every shipped shape decodes within its cap (5,000 triangles for kit shapes, 20,000 for a landmark) and one material  1177ms
+   ✓ G3 QuestStage payoffs and city replacement > deduplicates cleaning payoffs when a crumb and a mound share a cell, and clears bubbles on city replacement  301ms
 stderr | tests/questOpeningShot.test.ts > the opening > does nothing for a press on "next" while its card is dark, and all of it once the card can be read
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2148,23 +2156,102 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
     at new Promise (<anonymous>)
 
- ✓ tests/questOpeningShot.test.ts (14 tests) 968ms
-   ✓ the light on the sky, by the dome's own shader > dawns: nowhere does it come fast, and it settles slowly  339ms
- ✓ tests/questRideSeas.test.ts (28 tests) 886ms
- ✓ tests/cityFinale.test.ts (48 tests) 684ms
-   ✓ city finale drawings > generated Swift matches the drawings and finales (run npx vite-node scripts/skyline-native.ts --write)  503ms
- ✓ tests/questD5WristAndHands.test.ts (8 tests) 1027ms
-   ✓ D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, quick-pinch floss, toolRay) > unlocks QuestInput.holdUntilNeutral on open tracked hands and seals Toronto District 1 at cab Cruise speed  1001ms
- ✓ tests/questHomeBalloon.test.ts (9 tests) 600ms
+ ✓ tests/questOpeningShot.test.ts (14 tests) 1505ms
+   ✓ the light on the sky, by the dome's own shader > dawns: nowhere does it come fast, and it settles slowly  705ms
+   ✓ the light on the sky, by the dome's own shader > flashes nowhere: the ring passes every part of the sky once, and nothing else turns back  371ms
+ ✓ tests/questBrushPose.test.ts (22 tests) 1926ms
+   ✓ the brush touches the street > world_2: parked anywhere on the floor, the middle tuft’s tip is within 5 cm of the enamel in 95 % of poses  317ms
+ ✓ tests/questCabCity.test.ts (39 tests) 2459ms
+   ✓ G1: Shared rideKit ref-counting, context restore, and QuestStage lifecycle > attachCity detaches drawn blocks, moves beams/glow behind rearZ, keeps fallback, and leaks nothing over 10 mounts  1068ms
+(node:63532) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
+A14-auto web world_4: steps 8780 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
+
+ ✓ tests/questHomeDeck.test.ts (8 tests) 1036ms
+ ✓ tests/questRideSeas.test.ts (28 tests) 1246ms
+ ✓ tests/hydraII.test.ts (37 tests) 1885ms
+   ✓ HYDRA-II > puts each discovery on its own part of the ship, even with missing or out-of-order clears  452ms
+ ✓ tests/questCabBody.test.ts (13 tests) 1414ms
+   ✓ the cockpit model in the shell > leaves every other part exactly as it was, reading the white of the picture  490ms
+   ✓ the moulded cockpit from the seat > every dash button is a whole circle  420ms
+ ✓ tests/questGumRidge.test.ts (3 tests) 1693ms
+   ✓ the gum between two districts > lies low where the seam is open, with no hole in the street, and HYDRA-1 no longer goes through a wall of it  1059ms
+   ✓ the gum between two districts > keeps its full ridge under the rows of teeth and at the gum round the board, and never steps  631ms
+ ✓ tests/questMuseumArch.test.ts (11 tests) 1785ms
+   ✓ Museum Arch Round 2 (world_1 giant hinged typodont) > gives free flanks outward normals, keeps upper jaw x >= 62 in z=[4.5..27.5], keeps gallery hFrac <= 0.52 (>=85%), and maintains tight arch contacts  1370ms
+ ✓ tests/serviceWorker.test.ts (68 tests) 1069ms
+stdout | tests/questCabSpeeds.test.ts > Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession
+Q3c.2 cab speeds (target >= 1.65 u/s):
+0.80 m/u gentle open forward  4.375 u/s (3.50 m/s)
+0.80 m/u gentle open sideways 2.625 u/s (2.10 m/s)
+0.80 m/u gentle open diag-fr  3.608 u/s (2.89 m/s)
+0.80 m/u gentle acid forward  3.062 u/s (2.45 m/s)
+0.80 m/u gentle acid sideways 1.838 u/s (1.47 m/s)
+0.80 m/u gentle acid diag-fr  2.525 u/s (2.02 m/s)
+0.80 m/u cruise open forward  5.625 u/s (4.50 m/s)
+0.80 m/u cruise open sideways 3.375 u/s (2.70 m/s)
+0.80 m/u cruise open diag-fr  4.638 u/s (3.71 m/s)
+0.80 m/u cruise acid forward  3.938 u/s (3.15 m/s)
+0.80 m/u cruise acid sideways 2.362 u/s (1.89 m/s)
+0.80 m/u cruise acid diag-fr  3.247 u/s (2.60 m/s)
+0.80 m/u full   open forward  9.200 u/s (7.36 m/s)
+0.80 m/u full   open sideways 5.520 u/s (4.42 m/s)
+0.80 m/u full   open diag-fr  7.587 u/s (6.07 m/s)
+0.80 m/u full   acid forward  6.440 u/s (5.15 m/s)
+0.80 m/u full   acid sideways 3.864 u/s (3.09 m/s)
+0.80 m/u full   acid diag-fr  5.311 u/s (4.25 m/s)
+1.00 m/u gentle open forward  3.500 u/s (3.50 m/s)
+1.00 m/u gentle open sideways 2.357 u/s (2.36 m/s)
+1.00 m/u gentle open diag-fr  2.984 u/s (2.98 m/s)
+1.00 m/u gentle acid forward  2.450 u/s (2.45 m/s)
+1.00 m/u gentle acid sideways 1.650 u/s (1.65 m/s)
+1.00 m/u gentle acid diag-fr  2.089 u/s (2.09 m/s)
+1.00 m/u cruise open forward  4.500 u/s (4.50 m/s)
+1.00 m/u cruise open sideways 2.700 u/s (2.70 m/s)
+1.00 m/u cruise open diag-fr  3.711 u/s (3.71 m/s)
+1.00 m/u cruise acid forward  3.150 u/s (3.15 m/s)
+1.00 m/u cruise acid sideways 1.890 u/s (1.89 m/s)
+1.00 m/u cruise acid diag-fr  2.598 u/s (2.60 m/s)
+1.00 m/u full   open forward  9.200 u/s (9.20 m/s)
+1.00 m/u full   open sideways 5.520 u/s (5.52 m/s)
+1.00 m/u full   open diag-fr  7.587 u/s (7.59 m/s)
+1.00 m/u full   acid forward  6.440 u/s (6.44 m/s)
+1.00 m/u full   acid sideways 3.864 u/s (3.86 m/s)
+1.00 m/u full   acid diag-fr  5.311 u/s (5.31 m/s)
+1.25 m/u gentle open forward  2.800 u/s (3.50 m/s)
+1.25 m/u gentle open sideways 2.357 u/s (2.95 m/s)
+1.25 m/u gentle open diag-fr  2.588 u/s (3.24 m/s)
+1.25 m/u gentle acid forward  1.960 u/s (2.45 m/s)
+1.25 m/u gentle acid sideways 1.650 u/s (2.06 m/s)
+1.25 m/u gentle acid diag-fr  1.812 u/s (2.26 m/s)
+1.25 m/u cruise open forward  3.600 u/s (4.50 m/s)
+1.25 m/u cruise open sideways 2.357 u/s (2.95 m/s)
+1.25 m/u cruise open diag-fr  3.043 u/s (3.80 m/s)
+1.25 m/u cruise acid forward  2.520 u/s (3.15 m/s)
+1.25 m/u cruise acid sideways 1.650 u/s (2.06 m/s)
+1.25 m/u cruise acid diag-fr  2.130 u/s (2.66 m/s)
+1.25 m/u full   open forward  7.360 u/s (9.20 m/s)
+1.25 m/u full   open sideways 4.416 u/s (5.52 m/s)
+1.25 m/u full   open diag-fr  6.069 u/s (7.59 m/s)
+1.25 m/u full   acid forward  5.152 u/s (6.44 m/s)
+1.25 m/u full   acid sideways 3.091 u/s (3.86 m/s)
+1.25 m/u full   acid diag-fr  4.248 u/s (5.31 m/s)
+
+ ✓ tests/questCabSpeeds.test.ts (5 tests) 690ms
+   ✓ Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession  650ms
+ ✓ tests/worldSessionBrushSpeed.test.ts (4 tests) 21189ms
+   ✓ F1: WorldSession.brushSpeed > gives identical completion-bot results across all 6 stages with brushSpeed: 0 as without the field  21119ms
+ ✓ tests/cityFinale.test.ts (48 tests) 768ms
+   ✓ city finale drawings > generated Swift matches the drawings and finales (run npx vite-node scripts/skyline-native.ts --write)  538ms
+ ✓ tests/questRidePortal.test.ts (12 tests) 744ms
+   ✓ the portal of teeth > hides the cut edge of every crown in the gum, from the first moment a tooth shows until the ring stands open  455ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web world_5: steps 9147 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
 
- ✓ tests/parentGate.test.ts (30 tests) 606ms
-   ✓ the grown-up question: the sum and its four answers > offers four different answers above zero, in rising order, the right one among them  415ms
- ✓ tests/questCabBody.test.ts (13 tests) 925ms
-   ✓ the cockpit model in the shell > leaves every other part exactly as it was, reading the white of the picture  345ms
- ✓ tests/questVrText.test.ts (7 tests) 837ms
-   ✓ B5: VR translation layer, extraction, fillText guard, offline precache, and async redraw > passes both i18n-extract --check and --check --set vr, keeps the two string lists apart, and validates all 9 VR packs  466ms
+ ✓ tests/watchSettlement.test.ts (114 tests) 790ms
+ ✓ tests/questVrText.test.ts (7 tests) 1068ms
+   ✓ B5: VR translation layer, extraction, fillText guard, offline precache, and async redraw > passes both i18n-extract --check and --check --set vr, keeps the two string lists apart, and validates all 9 VR packs  698ms
 stderr | tests/questPrologue.test.ts > H3: PrologueWorld lifecycle, release guard, and Reduce Motion > completes 10 begin/exit cycles with zero CabPaint leaks and ignores held buttons on entry
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2295,14 +2382,15 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/worldSessionBrushSpeed.test.ts (4 tests) 19170ms
-   ✓ F1: WorldSession.brushSpeed > gives identical completion-bot results across all 6 stages with brushSpeed: 0 as without the field  19114ms
- ✓ tests/watchSettlement.test.ts (114 tests) 699ms
+ ✓ tests/questDash.test.ts (13 tests) 712ms
+   ✓ the dash gauges > the rescue countdown in Pulp Rescue (flat 90 s and VR 120 s)  627ms
+ ✓ tests/parentGate.test.ts (30 tests) 1412ms
+   ✓ the grown-up question: the sum and its four answers > offers four different answers above zero, in rising order, the right one among them  1056ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web pulp_rescue: steps 4435 (hold 4077), care warnings 6 (hold 6), care bonus 100 (hold 100), gum irritation 0 (hold 0)
 
-(node:38513) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questPlacedSound.test.ts (5 tests) 1307ms
+   ✓ E2: SoundEngine.playAt and PlacedSoundPool spatialization > reuses 8 pooled panners across 1,000 sounds, assigns nearest 4 HRTF + rest equalpower, and evicts quietest when full  978ms
 stderr | tests/questPrologue.test.ts > the enamel crystal > turns on from where it was after being held, without a snap
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2323,8 +2411,9 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPlacedSound.test.ts (5 tests) 567ms
-   ✓ E2: SoundEngine.playAt and PlacedSoundPool spatialization > reuses 8 pooled panners across 1,000 sounds, assigns nearest 4 HRTF + rest equalpower, and evicts quietest when full  392ms
+(node:63667) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/webRenderLean.test.ts (15 tests) 601ms
 stderr | tests/questPrologue.test.ts > the enamel crystal > keeps atoms and their tracks off the story card and the crystal off the samples, at every reach
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2356,78 +2445,9 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPrologue.test.ts (17 tests) 848ms
-stdout | tests/questCabSpeeds.test.ts > Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession
-Q3c.2 cab speeds (target >= 1.65 u/s):
-0.80 m/u gentle open forward  4.375 u/s (3.50 m/s)
-0.80 m/u gentle open sideways 2.625 u/s (2.10 m/s)
-0.80 m/u gentle open diag-fr  3.608 u/s (2.89 m/s)
-0.80 m/u gentle acid forward  3.062 u/s (2.45 m/s)
-0.80 m/u gentle acid sideways 1.838 u/s (1.47 m/s)
-0.80 m/u gentle acid diag-fr  2.525 u/s (2.02 m/s)
-0.80 m/u cruise open forward  5.625 u/s (4.50 m/s)
-0.80 m/u cruise open sideways 3.375 u/s (2.70 m/s)
-0.80 m/u cruise open diag-fr  4.638 u/s (3.71 m/s)
-0.80 m/u cruise acid forward  3.938 u/s (3.15 m/s)
-0.80 m/u cruise acid sideways 2.362 u/s (1.89 m/s)
-0.80 m/u cruise acid diag-fr  3.247 u/s (2.60 m/s)
-0.80 m/u full   open forward  9.200 u/s (7.36 m/s)
-0.80 m/u full   open sideways 5.520 u/s (4.42 m/s)
-0.80 m/u full   open diag-fr  7.587 u/s (6.07 m/s)
-0.80 m/u full   acid forward  6.440 u/s (5.15 m/s)
-0.80 m/u full   acid sideways 3.864 u/s (3.09 m/s)
-0.80 m/u full   acid diag-fr  5.311 u/s (4.25 m/s)
-1.00 m/u gentle open forward  3.500 u/s (3.50 m/s)
-1.00 m/u gentle open sideways 2.357 u/s (2.36 m/s)
-1.00 m/u gentle open diag-fr  2.984 u/s (2.98 m/s)
-1.00 m/u gentle acid forward  2.450 u/s (2.45 m/s)
-1.00 m/u gentle acid sideways 1.650 u/s (1.65 m/s)
-1.00 m/u gentle acid diag-fr  2.089 u/s (2.09 m/s)
-1.00 m/u cruise open forward  4.500 u/s (4.50 m/s)
-1.00 m/u cruise open sideways 2.700 u/s (2.70 m/s)
-1.00 m/u cruise open diag-fr  3.711 u/s (3.71 m/s)
-1.00 m/u cruise acid forward  3.150 u/s (3.15 m/s)
-1.00 m/u cruise acid sideways 1.890 u/s (1.89 m/s)
-1.00 m/u cruise acid diag-fr  2.598 u/s (2.60 m/s)
-1.00 m/u full   open forward  9.200 u/s (9.20 m/s)
-1.00 m/u full   open sideways 5.520 u/s (5.52 m/s)
-1.00 m/u full   open diag-fr  7.587 u/s (7.59 m/s)
-1.00 m/u full   acid forward  6.440 u/s (6.44 m/s)
-1.00 m/u full   acid sideways 3.864 u/s (3.86 m/s)
-1.00 m/u full   acid diag-fr  5.311 u/s (5.31 m/s)
-1.25 m/u gentle open forward  2.800 u/s (3.50 m/s)
-1.25 m/u gentle open sideways 2.357 u/s (2.95 m/s)
-1.25 m/u gentle open diag-fr  2.588 u/s (3.24 m/s)
-1.25 m/u gentle acid forward  1.960 u/s (2.45 m/s)
-1.25 m/u gentle acid sideways 1.650 u/s (2.06 m/s)
-1.25 m/u gentle acid diag-fr  1.812 u/s (2.26 m/s)
-1.25 m/u cruise open forward  3.600 u/s (4.50 m/s)
-1.25 m/u cruise open sideways 2.357 u/s (2.95 m/s)
-1.25 m/u cruise open diag-fr  3.043 u/s (3.80 m/s)
-1.25 m/u cruise acid forward  2.520 u/s (3.15 m/s)
-1.25 m/u cruise acid sideways 1.650 u/s (2.06 m/s)
-1.25 m/u cruise acid diag-fr  2.130 u/s (2.66 m/s)
-1.25 m/u full   open forward  7.360 u/s (9.20 m/s)
-1.25 m/u full   open sideways 4.416 u/s (5.52 m/s)
-1.25 m/u full   open diag-fr  6.069 u/s (7.59 m/s)
-1.25 m/u full   acid forward  5.152 u/s (6.44 m/s)
-1.25 m/u full   acid sideways 3.091 u/s (3.86 m/s)
-1.25 m/u full   acid diag-fr  4.248 u/s (5.31 m/s)
-
- ✓ tests/questCabSpeeds.test.ts (5 tests) 649ms
-   ✓ Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession  596ms
- ✓ tests/questRidePortal.test.ts (12 tests) 850ms
-   ✓ the portal of teeth > hides the cut edge of every crown in the gum, from the first moment a tooth shows until the ring stands open  465ms
- ✓ tests/wearModule.test.ts (24 tests) 496ms
- ✓ tests/questCabSkyline.test.ts (49 tests) 843ms
- ✓ tests/stageWait.test.ts (52 tests) 721ms
- ✓ tests/brushCamera.test.ts (42 tests) 464ms
- ✓ tests/citySkylines.test.ts (13 tests) 668ms
-   ✓ city skylines for every stage > drawings stay inside the frame and are light enough to draw  511ms
- ✓ tests/questBrushHead.test.ts (13 tests) 500ms
- ✓ tests/streetProps.test.ts (10 tests) 466ms
-   ✓ the street props > never come between the camera and a germ or a sugar crystal  437ms
- ✓ tests/controlStrings.test.ts (1918 tests) 439ms
+ ✓ tests/questPrologue.test.ts (17 tests) 1253ms
+   ✓ H3: PrologueWorld lifecycle, release guard, and Reduce Motion > completes 10 begin/exit cycles with zero CabPaint leaks and ignores held buttons on entry  565ms
+ ✓ tests/questHomeBalloon.test.ts (9 tests) 685ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in en
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2439,7 +2459,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/questCabShell.test.ts (13 tests) 419ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in de
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2472,9 +2491,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at /Users/jab/MouthLife/tests/questStoryCard.test.ts:95:43
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
-
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_1: steps 7172 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
 
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in ja
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
@@ -2509,6 +2525,7 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
+ ✓ tests/questStage.test.ts (46 tests) 1441ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in zh
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2520,7 +2537,7 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/questIsolation.test.ts (16 tests) 472ms
+ ✓ tests/wearModule.test.ts (24 tests) 536ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in zh-HK
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2532,7 +2549,7 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/openingArt.test.ts (4 tests) 340ms
+ ✓ tests/stageWait.test.ts (52 tests) 646ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in zh-Hant
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2554,14 +2571,8 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at /Users/jab/MouthLife/tests/questStoryCard.test.ts:138:20
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/questStoryCard.test.ts (12 tests) 548ms
- ✓ tests/webLateStage.test.ts (15 tests) 387ms
- ✓ tests/i18n.test.ts (31 tests) 291ms
- ✓ tests/questGateLook.test.ts (8 tests) 429ms
- ✓ tests/webRenderLean.test.ts (15 tests) 599ms
-   ✓ victory prop uploads > keeps all eight waterfronts and moving groups indexed and in bounds  311ms
- ✓ tests/questMouthModels.test.ts (42 tests) 475ms
- ✓ tests/questRideArrival.test.ts (14 tests) 398ms
+ ✓ tests/questStoryCard.test.ts (12 tests) 490ms
+ ✓ tests/questSkyLife.test.ts (22 tests) 284ms
 stderr | tests/questPlaceHands.test.ts > a held crystal and the glove > comes to rest past the fingertips, or on an open palm, and stays there as the hand moves
 prologue: hardness sample props did not load; keeping procedural markers Error: HTTP 404 for /src/quest/assets/vr/vr_sample_gold.mlp
     at fetchSamplePair (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:102:23)
@@ -2569,6 +2580,7 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
+ ✓ tests/questCabShell.test.ts (13 tests) 391ms
 stderr | tests/questPlaceHands.test.ts > a held crystal and the glove > stands as far from the glove on a controller as from a bare hand's
 prologue: hardness sample props did not load; keeping procedural markers TypeError: Cannot read properties of undefined (reading 'ok')
     at fetchSamplePair (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:102:13)
@@ -2604,8 +2616,14 @@ prologue: hardness sample props did not load; keeping procedural markers TypeErr
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPlaceHands.test.ts (11 tests) 493ms
- ✓ tests/graphicsRefresh.test.ts (21 tests) 516ms
+ ✓ tests/questPlaceHands.test.ts (11 tests) 430ms
+ ✓ tests/questGestures.test.ts (28 tests) 264ms
+ ✓ tests/questRideArrival.test.ts (14 tests) 353ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_1: steps 7172 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
+
+ ✓ tests/questCabRun.test.ts (3 tests) 358ms
+ ✓ tests/questCulling.test.ts (2 tests) 285ms
 stderr | tests/questHomeCards.test.ts > Home's side cards > face the player, in view, and cover neither the globe nor a marker (normal reach)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2632,6 +2650,7 @@ painted sky: home did not load; the plain sky stays Error: this platform cannot 
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
     at new Promise (<anonymous>)
 
+ ✓ tests/finaleFraming.test.ts (40 tests) 645ms
 stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (normal reach, Acid Rush offered: false)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2684,10 +2703,6 @@ painted sky: home did not load; the plain sky stays Error: this platform cannot 
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
     at new Promise (<anonymous>)
 
- ✓ tests/questSweepArc.test.ts (7 tests) 372ms
-(node:38784) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/finaleFraming.test.ts (40 tests) 483ms
 stderr | tests/questHomeCards.test.ts > the opening's five samples > stand on one line, clear of the story card and of the crystal at its lowest (normal reach)
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2701,7 +2716,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
     at new Promise (<anonymous>)
 
- ✓ tests/stageDrawRange.test.ts (8 tests) 393ms
 stderr | tests/questHomeCards.test.ts > the opening's five samples > stand on one line, clear of the story card and of the crystal at its lowest (near reach)
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2715,21 +2729,11 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
     at new Promise (<anonymous>)
 
- ✓ tests/questHomeCards.test.ts (8 tests) 405ms
- ✓ tests/pendingBrush.test.ts (67 tests) 291ms
- ✓ tests/questCloseUp.test.ts (11 tests) 415ms
- ✓ tests/questRideSkyline.test.ts (9 tests) 377ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_2: steps 8377 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
-
-stderr | tests/questCodeReviewFixes.test.ts > C7: Code review bug reproductions > Point 3: RideWorld.dispose closes its bitmap and loadRideKit closes decoded bitmap on decode failure
-finale: the ending could not be built; opening the report instead Error: ride: toronto has no model city_hall
-    at part (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:357:25)
-    at new RideWorld (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:369:21)
-    at build (/Users/jab/MouthLife/src/quest/finale/finaleSession.ts:333:24)
-    at async Promise.all (index 0)
-    at async Promise.all (index 0)
-
+ ✓ tests/questMouthModels.test.ts (42 tests) 785ms
+ ✓ tests/questHomeCards.test.ts (8 tests) 720ms
+ ✓ tests/questGloveFingers.test.ts (21 tests) 474ms
+ ✓ tests/finaleTour.test.ts (13 tests) 460ms
+ ✓ tests/questRideSkyline.test.ts (9 tests) 667ms
 stderr | tests/questPrologueHands.test.ts > taking the crystal with a pinch > takes it between the fingertips, well in front of the palm, and not by the palm alone
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2751,7 +2755,6 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questCabRun.test.ts (3 tests) 312ms
 stderr | tests/questPrologueHands.test.ts > taking the crystal with a pinch > does not move it on the frame it is taken or passed
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2812,7 +2815,8 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questGloveFingers.test.ts (21 tests) 309ms
+(node:63833) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
 stderr | tests/questPrologueHands.test.ts > the card while the crystal is held > does not press what the other hand only points at, when this hand takes or passes the crystal
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2833,23 +2837,40 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPrologueHands.test.ts (8 tests) 242ms
- ✓ tests/questCodeReviewFixes.test.ts (12 tests) 322ms
- ✓ tests/questGestures.test.ts (28 tests) 270ms
- ✓ tests/questSkyLife.test.ts (22 tests) 308ms
-(node:38803) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questDash.test.ts (13 tests) 294ms
- ✓ tests/lateBrush.test.ts (24 tests) 185ms
- ✓ tests/musicAudio.test.ts (29 tests) 259ms
- ✓ tests/questRideSky.test.ts (17 tests) 228ms
- ✓ tests/clearedStorage.test.ts (116 tests) 238ms
- ✓ tests/stageGems.test.ts (13 tests) 273ms
- ✓ tests/questStreamMusic.test.ts (12 tests) 187ms
- ✓ tests/finaleTour.test.ts (13 tests) 284ms
- ✓ tests/questCab.test.ts (25 tests) 276ms
- ✓ tests/controlsScreen.test.ts (43 tests) 97ms
- ✓ tests/questSkylineBatch.test.ts (11 tests) 214ms
+ ✓ tests/questPrologueHands.test.ts (8 tests) 273ms
+ ✓ tests/questBrushHead.test.ts (13 tests) 536ms
+ ✓ tests/pendingBrush.test.ts (67 tests) 272ms
+ ✓ tests/controlStrings.test.ts (1918 tests) 312ms
+ ✓ tests/questGateLook.test.ts (8 tests) 431ms
+ ✓ tests/citySkylines.test.ts (13 tests) 764ms
+   ✓ city skylines for every stage > drawings stay inside the frame and are light enough to draw  634ms
+ ✓ tests/questCab.test.ts (25 tests) 264ms
+ ✓ tests/streetProps.test.ts (10 tests) 418ms
+   ✓ the street props > never come between the camera and a germ or a sugar crystal  384ms
+ ✓ tests/questIsolation.test.ts (16 tests) 405ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_2: steps 8377 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
+
+ ✓ tests/musicAudio.test.ts (29 tests) 261ms
+ ✓ tests/questCabSkyline.test.ts (49 tests) 945ms
+ ✓ tests/openingArt.test.ts (4 tests) 332ms
+ ✓ tests/webLateStage.test.ts (15 tests) 500ms
+ ✓ tests/stageDrawRange.test.ts (8 tests) 476ms
+ ✓ tests/i18n.test.ts (31 tests) 294ms
+ ✓ tests/questCloseUp.test.ts (11 tests) 500ms
+ ✓ tests/brushCamera.test.ts (42 tests) 647ms
+ ✓ tests/controlsScreen.test.ts (43 tests) 252ms
+ ✓ tests/questDashFace.test.ts (7 tests) 429ms
+stderr | tests/questCodeReviewFixes.test.ts > C7: Code review bug reproductions > Point 3: RideWorld.dispose closes its bitmap and loadRideKit closes decoded bitmap on decode failure
+finale: the ending could not be built; opening the report instead Error: ride: toronto has no model city_hall
+    at part (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:357:25)
+    at new RideWorld (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:369:21)
+    at build (/Users/jab/MouthLife/src/quest/finale/finaleSession.ts:333:24)
+    at async Promise.all (index 0)
+    at async Promise.all (index 0)
+
+ ✓ tests/clearedStorage.test.ts (116 tests) 225ms
+ ✓ tests/questCodeReviewFixes.test.ts (12 tests) 405ms
 stderr | tests/questFinaleVictory.test.ts > A3: comfortOverlay scene parenting & flight draw order > warms the ride through a target with the headset colour space, so the programs are the shown ones (E2)
 finale: the picture crystal-faces did not load; the flight goes without Error: [vitest] No "loadCrystalFaces" export is defined on the "../src/quest/finale/rideKit" mock. Did you forget to return it from "vi.mock"?
 If you need to partially mock a module, you can use "importOriginal" helper inside:
@@ -3057,7 +3078,6 @@ finale: the hosts keep their drawn faces [TypeError: Failed to parse URL from /s
   }
 }
 
- ✓ tests/questHandsHints.test.ts (19 tests) 230ms
 stderr | tests/questFinaleVictory.test.ts > A3: comfortOverlay scene parenting & flight draw order > keeps comfortOverlay in gameplayScene on exit() during curtain, a second begin() during curtain, or a failed compile
 finale: the picture crystal-faces did not load; the flight goes without Error: [vitest] No "loadCrystalFaces" export is defined on the "../src/quest/finale/rideKit" mock. Did you forget to return it from "vi.mock"?
 If you need to partially mock a module, you can use "importOriginal" helper inside:
@@ -3355,46 +3375,33 @@ finale: the hosts keep their drawn faces [TypeError: Failed to parse URL from /s
   }
 }
 
- ✓ tests/questFinaleVictory.test.ts (26 tests) 219ms
- ✓ tests/questMounds.test.ts (25 tests) 148ms
- ✓ tests/questDashFace.test.ts (7 tests) 278ms
- ✓ tests/pacerProps.test.ts (14 tests) 161ms
- ✓ tests/oralSurfaceGrid.test.ts (18 tests) 179ms
- ✓ tests/msStoreListing.test.ts (5 tests) 116ms
- ✓ tests/chineseLocales.test.ts (36 tests) 135ms
+ ✓ tests/questFinaleVictory.test.ts (26 tests) 275ms
+ ✓ tests/questMounds.test.ts (25 tests) 214ms
+ ✓ tests/questSweepArc.test.ts (7 tests) 393ms
+ ✓ tests/questRinse.test.ts (1 test) 154ms
+ ✓ tests/questCabLamps.test.ts (14 tests) 171ms
+ ✓ tests/questRideSky.test.ts (17 tests) 239ms
+ ✓ tests/questStreamMusic.test.ts (12 tests) 175ms
+ ✓ tests/questRideCrystals.test.ts (4 tests) 173ms
+ ✓ tests/stageGems.test.ts (13 tests) 267ms
+(node:63991) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questZeroAlloc.test.ts (6 tests) 169ms
+ ✓ tests/questHandsHints.test.ts (19 tests) 247ms
+(node:63995) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web toggle world_3: steps 7422 (hold 7195), care warnings 4 (hold 4), care bonus 150 (hold 150), Surge fired 19 times
 
- ✓ tests/questCabLamps.test.ts (14 tests) 160ms
-(node:38841) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questCulling.test.ts (2 tests) 248ms
- ✓ tests/ritualReliability.test.ts (33 tests) 126ms
-(node:38851) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questRinse.test.ts (1 test) 151ms
- ✓ tests/questSoundEngineDefaults.test.ts (10 tests) 108ms
- ✓ tests/questUiKit.test.ts (13 tests) 162ms
- ✓ tests/questPanel.test.ts (13 tests) 191ms
- ✓ tests/finale3d.test.ts (6 tests) 159ms
- ✓ tests/careWarningPace.test.ts (2 tests) 129ms
- ✓ tests/questRideCrystals.test.ts (4 tests) 185ms
- ✓ tests/modelFiles.test.ts (4 tests) 76ms
- ✓ tests/questZeroAlloc.test.ts (6 tests) 220ms
- ✓ tests/joinedText.test.ts (21 tests) 167ms
- ✓ tests/homeBalloonScene.test.ts (9 tests) 182ms
- ✓ tests/questSkyGlow.test.ts (9 tests) 163ms
- ✓ tests/questEmblemStorm.test.ts (10 tests) 142ms
- ✓ tests/noticeRemoved.test.ts (10 tests) 79ms
- ✓ tests/questHaze.test.ts (13 tests) 129ms
- ✓ tests/worldSession.test.ts (7 tests) 104ms
- ✓ tests/questD4GrabStick.test.ts (9 tests) 110ms
- ✓ tests/questCabBlink.test.ts (10 tests) 75ms
- ✓ tests/questScrubFeel.test.ts (13 tests) 119ms
- ✓ tests/citySkylineModels.test.ts (37 tests) 68ms
- ✓ tests/questD3Poke.test.ts (8 tests) 106ms
- ✓ tests/questGuide.test.ts (6 tests) 131ms
- ✓ tests/questSealFlight.test.ts (16 tests) 81ms
+ ✓ tests/lateBrush.test.ts (24 tests) 209ms
+ ✓ tests/careWarningPace.test.ts (2 tests) 136ms
+ ✓ tests/questSoundEngineDefaults.test.ts (10 tests) 132ms
+ ✓ tests/oralSurfaceGrid.test.ts (18 tests) 204ms
+ ✓ tests/questUiKit.test.ts (13 tests) 133ms
+ ✓ tests/joinedText.test.ts (21 tests) 118ms
+ ✓ tests/questGuide.test.ts (6 tests) 155ms
+ ✓ tests/questSkylineBatch.test.ts (11 tests) 294ms
+ ✓ tests/questPanel.test.ts (13 tests) 177ms
 stdout | tests/questShaderSmoothstep.test.ts > Quest shader smoothstep edges > lists every call it can’t decide from the text, and each is one already looked at
 smoothstep calls with edges that aren't both literals (35):
   src/quest/cockpit/CabShell.ts:91 smoothstep(uInnerTan, uOuterTan, …)
@@ -3433,7 +3440,36 @@ smoothstep calls with edges that aren't both literals (35):
   src/quest/stage/streetShader.ts:415 smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, …)
   src/quest/stage/streetShader.ts:529 smoothstep(${QUEST_SEAL_GOLD.whole.toFixed(1)}, ${QUEST_SEAL_GOLD.gone.toFixed(1)}, …)
 
- ✓ tests/questShaderSmoothstep.test.ts (5 tests) 133ms
+ ✓ tests/questShaderSmoothstep.test.ts (5 tests) 140ms
+ ✓ tests/chineseLocales.test.ts (36 tests) 174ms
+ ✓ tests/questD4GrabStick.test.ts (9 tests) 250ms
+ ✓ tests/pacerProps.test.ts (14 tests) 266ms
+ ✓ tests/worldSession.test.ts (7 tests) 171ms
+ ✓ tests/questEmblemStorm.test.ts (10 tests) 133ms
+ ✓ tests/msStoreListing.test.ts (5 tests) 200ms
+ ✓ tests/homeBalloonScene.test.ts (9 tests) 323ms
+ ✓ tests/graphicsRefresh.test.ts (21 tests) 629ms
+ ✓ tests/questCabBlink.test.ts (10 tests) 110ms
+ ✓ tests/questSkyGlow.test.ts (9 tests) 116ms
+ ✓ tests/questGumSingle.test.ts (1 test) 155ms
+ ✓ tests/finaleGamepad.test.ts (9 tests) 58ms
+ ✓ tests/questScrubFeel.test.ts (13 tests) 147ms
+ ✓ tests/finale3d.test.ts (6 tests) 156ms
+ ✓ tests/questD3Poke.test.ts (8 tests) 103ms
+ ✓ tests/questHaze.test.ts (13 tests) 154ms
+ ✓ tests/questRig.test.ts (87 tests) 226ms
+ ✓ tests/questAgyFixes.test.ts (14 tests) 35ms
+ ✓ tests/shipInPicture.test.ts (4 tests) 47ms
+ ✓ tests/questHomeEarth.test.ts (4 tests) 24ms
+(node:64052) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/ritualReliability.test.ts (33 tests) 112ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_4: steps 7324 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
+
+ ✓ tests/questCabControls.test.ts (8 tests) 112ms
+ ✓ tests/questDashFrames.test.ts (10 tests) 59ms
+ ✓ tests/citySkylineModels.test.ts (37 tests) 99ms
 stdout | tests/questColonySectors.test.ts > G4.3 ColonySectorSampler: four world-aligned sectors, empty=clean, 4 Hz cadence, worst-city bound > samples at 4 Hz (0.25 s interval) and records worst-city cells per tick across every shipped city + FUTURE_CITY
 G4.3 colony sector cells/tick (worst=2080):
 world_1: 10 sites, 2080 cells/tick
@@ -3447,12 +3483,24 @@ world_8: 10 sites, 2080 cells/tick
 world_7: 10 sites, 2080 cells/tick
 future_city: 1 sites, 208 cells/tick
 
- ✓ tests/questGumSingle.test.ts (1 test) 167ms
- ✓ tests/questColonySectors.test.ts (3 tests) 84ms
-(node:38903) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questColonySectors.test.ts (3 tests) 93ms
+ ✓ tests/noticeRemoved.test.ts (10 tests) 130ms
+ ✓ tests/testDiary.test.ts (18 tests) 148ms
+ ✓ tests/questSettingsTabs.test.ts (4 tests) 101ms
+(node:64071) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/inputLetGo.test.ts (76 tests) 69ms
- ✓ tests/questRig.test.ts (87 tests) 107ms
+ ✓ tests/modelFiles.test.ts (4 tests) 129ms
+ ✓ tests/inputLetGo.test.ts (76 tests) 143ms
+ ✓ tests/questPause.test.ts (8 tests) 107ms
+(node:64078) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/reefSpray.test.ts (2 tests) 68ms
+ ✓ tests/questEraseSave.test.ts (11 tests) 17ms
+ ✓ tests/questCockpitSound.test.ts (4 tests) 88ms
+ ✓ tests/watchLocalFields.test.ts (28 tests) 81ms
+ ✓ tests/questSky.test.ts (16 tests) 47ms
+ ✓ tests/webLegends.test.ts (34 tests) 66ms
+ ✓ tests/homeDeck.test.ts (8 tests) 42ms
 stderr | tests/questPlaceSession.test.ts > H1: bare-hand flight plaque targeting and launch-pinch guard > guards against the launch pinch skipping or toggling Views, then accepts fresh pinches
 finale: the picture crystal-faces did not load; the flight goes without Error: [vitest] No "loadCrystalFaces" export is defined on the "../src/quest/finale/rideKit" mock. Did you forget to return it from "vi.mock"?
 If you need to partially mock a module, you can use "importOriginal" helper inside:
@@ -3515,26 +3563,11 @@ finale: the hosts keep their drawn faces [TypeError: Failed to parse URL from /s
   }
 }
 
- ✓ tests/questPlaceSession.test.ts (8 tests) 69ms
- ✓ tests/questCabControls.test.ts (8 tests) 106ms
- ✓ tests/questPause.test.ts (8 tests) 105ms
-(node:38913) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_4: steps 7324 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
-
- ✓ tests/questCockpitSound.test.ts (4 tests) 66ms
- ✓ tests/questSettingsTabs.test.ts (4 tests) 66ms
-(node:38912) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/tokyoSky.test.ts (4 tests) 63ms
- ✓ tests/refusedNotice.test.ts (12 tests) 58ms
- ✓ tests/spriteModels.test.ts (22 tests) 60ms
- ✓ tests/questReticle.test.ts (11 tests) 56ms
- ✓ tests/profileErase.test.ts (28 tests) 61ms
- ✓ tests/eraseSave.test.ts (43 tests) 110ms
- ✓ tests/testDiary.test.ts (18 tests) 77ms
- ✓ tests/questPlaytestFixes.test.ts (11 tests) 63ms
+ ✓ tests/questPlaceSession.test.ts (8 tests) 80ms
+ ✓ tests/guideTriggers.test.ts (82 tests) 34ms
+ ✓ tests/questFireworks.test.ts (3 tests) 40ms
+ ✓ tests/autoScrubUi.test.ts (19 tests) 52ms
+ ✓ tests/questSealFlight.test.ts (16 tests) 84ms
 stdout | tests/questTightSpace.test.ts > Q3c.3 SpeedCapRamp and real WorldSession corridor speed check > audits narrow passages across all shipped cartridges + FUTURE_CITY and verifies Toronto north alley and Tokyo crossing gap approach-zip-release
 Q3c.3 city narrow passages:
 world_1: 3 narrow (0 walkable, 3 impassable alleys)
@@ -3548,75 +3581,22 @@ world_8: 3 narrow (0 walkable, 3 impassable alleys)
 world_7: 4 narrow (0 walkable, 4 impassable alleys)
 future_city: 0 narrow (0 walkable, 0 impassable alleys)
 
- ✓ tests/questTightSpace.test.ts (8 tests) 76ms
- ✓ tests/gumAndTeeth.test.ts (2 tests) 46ms
- ✓ tests/questCabPaint.test.ts (7 tests) 41ms
- ✓ tests/questSessionLife.test.ts (24 tests) 56ms
- ✓ tests/shipInPicture.test.ts (4 tests) 47ms
- ✓ tests/saveIntegrity.test.ts (55 tests) 71ms
- ✓ tests/questReviewFixes.test.ts (27 tests) 54ms
-(node:38979) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questTightSpace.test.ts (8 tests) 75ms
+ ✓ tests/questBristles.test.ts (6 tests) 67ms
+ ✓ tests/questStartup.test.ts (12 tests) 32ms
+ ✓ tests/questReticle.test.ts (11 tests) 62ms
+ ✓ tests/controlsRemapWeb.test.ts (31 tests) 45ms
+ ✓ tests/saveIntegrity.test.ts (55 tests) 54ms
+(node:64113) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questCabAudio.test.ts (9 tests) 70ms
- ✓ tests/questDashFrames.test.ts (10 tests) 68ms
- ✓ tests/autoScrubUi.test.ts (19 tests) 87ms
- ✓ tests/duoBrushFit.test.ts (2 tests) 55ms
- ✓ tests/questBristles.test.ts (6 tests) 42ms
- ✓ tests/watchLocalFields.test.ts (28 tests) 74ms
- ✓ tests/questInput.test.ts (28 tests) 48ms
- ✓ tests/accessibilityComfort.test.ts (24 tests) 45ms
-(node:38994) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/stageSurface.test.ts (15 tests) 41ms
- ✓ tests/reefSpray.test.ts (2 tests) 55ms
- ✓ tests/duoSplit.test.ts (19 tests) 49ms
-(node:38990) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/finalePlayback.test.ts (47 tests) 75ms
- ✓ tests/slimeDomes.test.ts (10 tests) 75ms
- ✓ tests/questPrewarm.test.ts (7 tests) 42ms
- ✓ tests/homeDeck.test.ts (8 tests) 47ms
- ✓ tests/questStreet.test.ts (21 tests) 39ms
- ✓ tests/controlsRemapWeb.test.ts (31 tests) 39ms
- ✓ tests/questFireworks.test.ts (3 tests) 41ms
-(node:39014) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/androidPhase1.test.ts (14 tests) 31ms
- ✓ tests/questMonoMix.test.ts (3 tests) 34ms
- ✓ tests/controlsFollowUps212.test.ts (24 tests) 27ms
- ✓ tests/webReportAndSparks.test.ts (2 tests) 57ms
- ✓ tests/introCrystal.test.ts (5 tests) 41ms
- ✓ tests/questD1Controls.test.ts (10 tests) 58ms
- ✓ tests/watchJournal.test.ts (26 tests) 28ms
- ✓ tests/questTuning.test.ts (5 tests) 22ms
- ✓ tests/questHomeEarth.test.ts (4 tests) 45ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_5: steps 7769 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
-
- ✓ tests/arrivalPrograms.test.ts (8 tests) 34ms
- ✓ tests/controlRuntime.test.ts (88 tests) 28ms
- ✓ tests/controlScrubDefault.test.ts (69 tests) 32ms
- ✓ tests/questStartup.test.ts (12 tests) 46ms
- ✓ tests/walletConcurrency.test.ts (13 tests) 32ms
- ✓ tests/questPaintedSky.test.ts (11 tests) 33ms
- ✓ tests/pauseMenuGamepad.test.ts (33 tests) 28ms
- ✓ tests/privacyNotice.test.ts (13 tests) 30ms
- ✓ tests/brushResultCard.test.ts (12 tests) 29ms
- ✓ tests/questOverlayController.test.ts (12 tests) 20ms
- ✓ tests/guideTriggers.test.ts (82 tests) 54ms
- ✓ tests/questAllCitiesThemes.test.ts (6 tests) 29ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle pulp_rescue: steps 4077 (hold 4077), care warnings 6 (hold 6), care bonus 100 (hold 100), Surge fired 10 times
-
- ✓ tests/questSky.test.ts (16 tests) 37ms
- ✓ tests/brushCoach.test.ts (42 tests) 31ms
- ✓ tests/zoomGuard.test.ts (17 tests) 14ms
- ✓ tests/webStageRouting.test.ts (20 tests) 25ms
- ✓ tests/fkaLine.test.ts (19 tests) 40ms
-(node:39058) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/agyFlatWebFixes.test.ts (10 tests) 30ms
- ✓ tests/controlModel.test.ts (102 tests) 26ms
+ ✓ tests/duoSplit.test.ts (19 tests) 41ms
+ ✓ tests/profileErase.test.ts (28 tests) 88ms
+ ✓ tests/duoBrushFit.test.ts (2 tests) 71ms
+ ✓ tests/spriteModels.test.ts (22 tests) 127ms
+ ✓ tests/gumAndTeeth.test.ts (2 tests) 67ms
+ ✓ tests/questReviewFixes.test.ts (27 tests) 79ms
+ ✓ tests/questCabPaint.test.ts (7 tests) 66ms
+ ✓ tests/slimeDomes.test.ts (10 tests) 49ms
 stdout | tests/questAcidRush.test.ts > I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)
 I2 Acid Rush Gentle ledger:
 rush world_1: won=true t=357.3s/466s sugars=6/6 sips=13 clean=100.0%
@@ -3625,152 +3605,187 @@ rush world_3: won=true t=292.8s/518s sugars=6/6 sips=4 clean=100.0%
 rush world_4: won=true t=426.5s/543s sugars=5/5 sips=20 clean=100.0%
 rush world_5: won=true t=531.9s/569s sugars=6/6 sips=28 clean=100.0%
 
- ✓ tests/questAcidRush.test.ts (4 tests) 28988ms
-   ✓ I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)  28976ms
- ✓ tests/questCardText.test.ts (3 tests) 51ms
- ✓ tests/questCabInput.test.ts (10 tests) 12ms
- ✓ tests/questMotes.test.ts (4 tests) 24ms
- ✓ tests/questOfflineWorker.test.ts (20 tests) 35ms
- ✓ tests/questInputRouter.test.ts (14 tests) 21ms
-(node:39080) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/webLegends.test.ts (34 tests) 30ms
- ✓ tests/tutorial.test.ts (31 tests) 22ms
- ✓ tests/questHostBadge.test.ts (5 tests) 19ms
- ✓ tests/questAgyFixes.test.ts (14 tests) 26ms
- ✓ tests/questSave.test.ts (6 tests) 17ms
- ✓ tests/clockHiddenGap.test.ts (3 tests) 16ms
- ✓ tests/questRidePath.test.ts (12 tests) 21ms
- ✓ tests/cartridgeNative.test.ts (12 tests) 29ms
- ✓ tests/controlSettings.test.ts (61 tests) 17ms
- ✓ tests/nativeParityRules.test.ts (12 tests) 19ms
- ✓ tests/questD2Hands.test.ts (8 tests) 21ms
- ✓ tests/questCitySkyVeil.test.ts (7 tests) 26ms
- ✓ tests/finaleGamepad.test.ts (9 tests) 27ms
- ✓ tests/questLoop.test.ts (10 tests) 17ms
- ✓ tests/saveAndHabit.test.ts (7 tests) 23ms
- ✓ tests/holdOptionsWeb.test.ts (20 tests) 22ms
- ✓ tests/questGum.test.ts (11 tests) 13ms
- ✓ tests/flowerWayfinder.test.ts (4 tests) 19ms
- ✓ tests/controlsGuide.test.ts (55 tests) 16ms
- ✓ tests/swapSticks.test.ts (12 tests) 11ms
- ✓ tests/syncResilience.test.ts (10 tests) 16ms
- ✓ tests/questEraseSave.test.ts (11 tests) 26ms
-(node:39119) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questBatchCFixes.test.ts (10 tests) 13ms
- ✓ tests/questCaptions.test.ts (6 tests) 16ms
- ✓ tests/signBadge.test.ts (13 tests) 17ms
-(node:39128) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/tutorialGamepad.test.ts (15 tests) 15ms
- ✓ tests/questComfortPrefs.test.ts (5 tests) 16ms
- ✓ tests/vrLink.test.ts (4 tests) 5ms
- ✓ tests/questCoach.test.ts (11 tests) 17ms
- ✓ tests/leftShiftUi.test.ts (7 tests) 13ms
- ✓ tests/firstCityCoach.test.ts (12 tests) 14ms
- ✓ tests/controlSettingsIsolation.test.ts (5 tests) 17ms
- ✓ tests/questBatchBFixes.test.ts (4 tests) 15ms
- ✓ tests/controlBindings.test.ts (5 tests) 12ms
- ✓ tests/questSmokeSealWait.test.ts (2 tests) 11ms
- ✓ tests/graphicsFailure.test.ts (15 tests) 8ms
- ✓ tests/jaStyle.test.ts (18 tests) 15ms
- ✓ tests/homeSky.test.ts (4 tests) 3ms
- ✓ tests/renderInterpolation.test.ts (3 tests) 12ms
- ✓ tests/dentalChart.test.ts (10 tests) 9ms
-stderr | tests/questXrGraphics.test.ts > graphics settings at session start > a scale set after the session starts is too late for its layer (why the order matters)
-THREE.WebXRManager: Cannot change framebuffer scale while presenting.
+ ✓ tests/questAcidRush.test.ts (4 tests) 32768ms
+   ✓ I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)  32748ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_5: steps 7769 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
 
- ✓ tests/questXrGraphics.test.ts (9 tests) 10ms
- ✓ tests/questJourney.test.ts (3 tests) 16ms
- ✓ tests/storeUpdateNotice.test.ts (9 tests) 11ms
- ✓ tests/cityAfterWin.test.ts (8 tests) 19ms
- ✓ tests/charityInfo.test.ts (6 tests) 13ms
- ✓ tests/oralChemistrySim.test.ts (4 tests) 10ms
- ✓ tests/autoScrub.test.ts (9 tests) 15ms
+ ✓ tests/questCardText.test.ts (3 tests) 32ms
+ ✓ tests/webReportAndSparks.test.ts (2 tests) 47ms
+(node:64146) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questSessionLife.test.ts (24 tests) 47ms
+ ✓ tests/questCabAudio.test.ts (9 tests) 47ms
+ ✓ tests/tokyoSky.test.ts (4 tests) 54ms
+ ✓ tests/eraseSave.test.ts (43 tests) 63ms
+ ✓ tests/questPlaytestFixes.test.ts (11 tests) 92ms
+ ✓ tests/watchJournal.test.ts (26 tests) 34ms
+ ✓ tests/questStreet.test.ts (21 tests) 38ms
+ ✓ tests/arrivalPrograms.test.ts (8 tests) 57ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle pulp_rescue: steps 4077 (hold 4077), care warnings 6 (hold 6), care bonus 100 (hold 100), Surge fired 10 times
+
+ ✓ tests/questInput.test.ts (28 tests) 49ms
+ ✓ tests/pointerSteer.test.ts (6 tests) 7ms
+ ✓ tests/introCrystal.test.ts (5 tests) 49ms
+ ✓ tests/stageSurface.test.ts (15 tests) 40ms
+(node:64158) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questMotes.test.ts (4 tests) 41ms
+ ✓ tests/refusedNotice.test.ts (12 tests) 53ms
+ ✓ tests/androidPhase1.test.ts (14 tests) 42ms
+ ✓ tests/controlModel.test.ts (102 tests) 35ms
+ ✓ tests/questD1Controls.test.ts (10 tests) 57ms
+(node:64211) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questPrewarm.test.ts (7 tests) 41ms
+ ✓ tests/controlRuntime.test.ts (88 tests) 30ms
+ ✓ tests/walletConcurrency.test.ts (13 tests) 36ms
+ ✓ tests/questMonoMix.test.ts (3 tests) 61ms
+ ✓ tests/brushCoach.test.ts (42 tests) 24ms
+(node:64206) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/finalePlayback.test.ts (47 tests) 77ms
+ ✓ tests/questSave.test.ts (6 tests) 24ms
+ ✓ tests/privacyNotice.test.ts (13 tests) 29ms
+(node:64227) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/tutorial.test.ts (31 tests) 18ms
+ ✓ tests/graphicsCardKeys.test.ts (4 tests) 10ms
+ ✓ tests/questTuning.test.ts (5 tests) 28ms
+ ✓ tests/controlSettingsIsolation.test.ts (5 tests) 14ms
+ ✓ tests/accessibilityComfort.test.ts (24 tests) 48ms
+ ✓ tests/brushResultCard.test.ts (12 tests) 36ms
+ ✓ tests/voiceCoach.test.ts (12 tests) 12ms
+ ✓ tests/fkaLine.test.ts (19 tests) 41ms
+ ✓ tests/controlsFollowUps212.test.ts (24 tests) 42ms
+ ✓ tests/holdOptionsWeb.test.ts (20 tests) 23ms
+ ✓ tests/questInputRouter.test.ts (14 tests) 38ms
+(node:64238) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/agyFlatWebFixes.test.ts (10 tests) 35ms
+ ✓ tests/questHandPoses.test.ts (8 tests) 5ms
+ ✓ tests/questLoop.test.ts (10 tests) 20ms
+ ✓ tests/questOfflineWorker.test.ts (20 tests) 50ms
+ ✓ tests/questPaintedSky.test.ts (11 tests) 20ms
+ ✓ tests/webStageRouting.test.ts (20 tests) 24ms
+ ✓ tests/flowerWayfinder.test.ts (4 tests) 18ms
+ ✓ tests/questRidePath.test.ts (12 tests) 27ms
+ ✓ tests/questOverlayController.test.ts (12 tests) 54ms
+ ✓ tests/nativeParityRules.test.ts (12 tests) 18ms
  ✓ tests/leftShift.test.ts (7 tests) 10ms
- ✓ tests/questHeadsetLink.test.ts (14 tests) 7ms
- ✓ tests/questPrewarmSteps.test.ts (13 tests) 17ms
- ✓ tests/questHostPortraits.test.ts (6 tests) 8ms
- ✓ tests/questMoments.test.ts (5 tests) 12ms
- ✓ tests/voiceCoach.test.ts (12 tests) 15ms
+ ✓ tests/controlScrubDefault.test.ts (69 tests) 23ms
+ ✓ tests/pauseMenuGamepad.test.ts (33 tests) 27ms
+ ✓ tests/questAllCitiesThemes.test.ts (6 tests) 31ms
+ ✓ tests/cartridgeNative.test.ts (12 tests) 19ms
+ ✓ tests/questCoach.test.ts (11 tests) 32ms
+ ✓ tests/questD2Hands.test.ts (8 tests) 22ms
+ ✓ tests/cityAfterWin.test.ts (8 tests) 15ms
+ ✓ tests/zoomGuard.test.ts (17 tests) 25ms
+ ✓ tests/signBadge.test.ts (13 tests) 76ms
+(node:64309) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/tutorialGamepad.test.ts (15 tests) 17ms
+ ✓ tests/questGum.test.ts (11 tests) 15ms
+ ✓ tests/saveAndHabit.test.ts (7 tests) 27ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire world_1: steps 8407 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
 
- ✓ tests/chineseHongKong.test.ts (5 tests) 5ms
- ✓ tests/rinseBackdrop.test.ts (11 tests) 9ms
- ✓ tests/questGestureIsolation.test.ts (3 tests) 8ms
- ✓ tests/questBatchAFixes.test.ts (6 tests) 9ms
- ✓ tests/graphicsCardKeys.test.ts (4 tests) 26ms
- ✓ tests/webGlobalKeys.test.ts (15 tests) 11ms
- ✓ tests/questFrameBurst.test.ts (8 tests) 9ms
- ✓ tests/missionReport.test.ts (4 tests) 6ms
- ✓ tests/brushDays.test.ts (14 tests) 16ms
- ✓ tests/gamepadAndHitStop.test.ts (13 tests) 9ms
- ✓ tests/scanDomes.test.ts (1 test) 11ms
- ✓ tests/pointerOwner.test.ts (11 tests) 15ms
- ✓ tests/finaleClimbPath.test.ts (2 tests) 8ms
- ✓ tests/questGermLook.test.ts (8 tests) 14ms
- ✓ tests/questFrameTimer.test.ts (6 tests) 6ms
- ✓ tests/questPlayClock.test.ts (6 tests) 7ms
- ✓ tests/rinseTilt.test.ts (9 tests) 8ms
- ✓ tests/controlHoldOptions.test.ts (25 tests) 19ms
- ✓ tests/questDashFacing.test.ts (4 tests) 13ms
- ✓ tests/landmarkContrast.test.ts (7 tests) 9ms
- ✓ tests/questPointerRay.test.ts (5 tests) 7ms
- ✓ tests/questFlow.test.ts (5 tests) 5ms
- ✓ tests/nativeGamepadWindowFocus.test.ts (6 tests) 5ms
- ✓ tests/inputAndLayoutReview.test.ts (7 tests) 7ms
- ✓ tests/companionTouch.test.ts (5 tests) 8ms
- ✓ tests/questHandPoses.test.ts (8 tests) 9ms
- ✓ tests/nativeWatchJournal.test.ts (9 tests) 7ms
- ✓ tests/questXrSupport.test.ts (14 tests) 11ms
- ✓ tests/reportGamepad.test.ts (7 tests) 5ms
- ✓ tests/musicTrackDeck.test.ts (8 tests) 9ms
- ✓ tests/sideLayoutFraming.test.ts (12 tests) 13ms
- ✓ tests/questPage.test.ts (4 tests) 7ms
- ✓ tests/controlsLinks.test.ts (11 tests) 6ms
- ✓ tests/rewardEconomy.test.ts (6 tests) 4ms
- ✓ tests/questShelf.test.ts (2 tests) 6ms
- ✓ tests/sunShadowPass.test.ts (3 tests) 5ms
- ✓ tests/companionArch.test.ts (7 tests) 4ms
- ✓ tests/controlMerge.test.ts (13 tests) 3ms
- ✓ tests/musicTracks.test.ts (7 tests) 4ms
- ✓ tests/homeTopBarNarrow.test.ts (3 tests) 2ms
- ✓ tests/finaleWarm.test.ts (7 tests) 7ms
- ✓ tests/cosmicGamepad.test.ts (4 tests) 5ms
- ✓ tests/glowPass.test.ts (4 tests) 6ms
- ✓ tests/menuNav.test.ts (24 tests) 3ms
- ✓ tests/qaParity.test.ts (4 tests) 5ms
- ✓ tests/questStartViews.test.ts (11 tests) 5ms
- ✓ tests/collisionSystem.test.ts (7 tests) 4ms
- ✓ tests/homeBalloon.test.ts (4 tests) 3ms
+ ✓ tests/leftShiftUi.test.ts (7 tests) 24ms
+ ✓ tests/controlsLinks.test.ts (11 tests) 5ms
+ ✓ tests/questBatchBFixes.test.ts (4 tests) 13ms
+ ✓ tests/menuNav.test.ts (24 tests) 14ms
+ ✓ tests/firstCityCoach.test.ts (12 tests) 53ms
+ ✓ tests/questHostBadge.test.ts (5 tests) 44ms
+ ✓ tests/questCaptions.test.ts (6 tests) 15ms
+ ✓ tests/questComfortPrefs.test.ts (5 tests) 15ms
+ ✓ tests/homeSky.test.ts (4 tests) 6ms
+ ✓ tests/dentalChart.test.ts (10 tests) 9ms
+ ✓ tests/finaleClimbPath.test.ts (2 tests) 9ms
+ ✓ tests/syncResilience.test.ts (10 tests) 108ms
+ ✓ tests/chineseHongKong.test.ts (5 tests) 9ms
+ ✓ tests/questXrSupport.test.ts (14 tests) 14ms
+ ✓ tests/questHostPortraits.test.ts (6 tests) 6ms
+ ✓ tests/renderInterpolation.test.ts (3 tests) 14ms
+(node:64353) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questBatchCFixes.test.ts (10 tests) 14ms
+ ✓ tests/questGermLook.test.ts (8 tests) 11ms
+ ✓ tests/oralChemistrySim.test.ts (4 tests) 10ms
+ ✓ tests/questCitySkyVeil.test.ts (7 tests) 20ms
+ ✓ tests/questGestureIsolation.test.ts (3 tests) 13ms
+ ✓ tests/questHeadsetLink.test.ts (14 tests) 9ms
+ ✓ tests/inputAndLayoutReview.test.ts (9 tests) 8ms
+ ✓ tests/homeGamepad.test.ts (3 tests) 4ms
+ ✓ tests/questPrewarmSteps.test.ts (13 tests) 10ms
+ ✓ tests/jaStyle.test.ts (18 tests) 17ms
+ ✓ tests/gamepadAndHitStop.test.ts (13 tests) 12ms
+ ✓ tests/questCabInput.test.ts (10 tests) 11ms
+ ✓ tests/webGlobalKeys.test.ts (15 tests) 9ms
+ ✓ tests/clockHiddenGap.test.ts (3 tests) 15ms
+ ✓ tests/questMoments.test.ts (5 tests) 12ms
+stderr | tests/questXrGraphics.test.ts > graphics settings at session start > a scale set after the session starts is too late for its layer (why the order matters)
+THREE.WebXRManager: Cannot change framebuffer scale while presenting.
+
+ ✓ tests/questXrGraphics.test.ts (9 tests) 11ms
+ ✓ tests/vrLink.test.ts (4 tests) 5ms
+ ✓ tests/swapSticks.test.ts (12 tests) 12ms
+ ✓ tests/rinseTilt.test.ts (9 tests) 6ms
+ ✓ tests/storeUpdateNotice.test.ts (9 tests) 9ms
+ ✓ tests/questJourney.test.ts (3 tests) 16ms
+ ✓ tests/controlSettings.test.ts (61 tests) 15ms
  ✓ tests/objectiveBreadcrumb.test.ts (18 tests) 6ms
- ✓ tests/zoneBar.test.ts (7 tests) 3ms
- ✓ tests/pointerSteer.test.ts (6 tests) 4ms
- ✓ tests/brushIntro.test.ts (3 tests) 3ms
- ✓ tests/brushCheckpoint.test.ts (4 tests) 3ms
- ✓ tests/watchLink.test.ts (6 tests) 6ms
- ✓ tests/warmPictures.test.ts (4 tests) 5ms
- ✓ tests/appVersion.test.ts (1 test) 6ms
- ✓ tests/colonyCallout.test.ts (2 tests) 8ms
+ ✓ tests/autoScrub.test.ts (9 tests) 11ms
+ ✓ tests/questBatchAFixes.test.ts (6 tests) 11ms
+ ✓ tests/controlsGuide.test.ts (55 tests) 12ms
+ ✓ tests/controlMerge.test.ts (13 tests) 5ms
+ ✓ tests/controlBindings.test.ts (5 tests) 10ms
+ ✓ tests/charityInfo.test.ts (6 tests) 6ms
+ ✓ tests/rinseBackdrop.test.ts (11 tests) 9ms
+ ✓ tests/graphicsFailure.test.ts (15 tests) 8ms
+ ✓ tests/nativeWatchJournal.test.ts (9 tests) 10ms
+ ✓ tests/questFrameBurst.test.ts (8 tests) 10ms
+ ✓ tests/scanDomes.test.ts (1 test) 8ms
+ ✓ tests/nativeGamepadWindowFocus.test.ts (6 tests) 9ms
+ ✓ tests/controlHoldOptions.test.ts (25 tests) 21ms
+ ✓ tests/questDashFacing.test.ts (4 tests) 9ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire world_2: steps 7937 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
 
- ✓ tests/questHeadsetDoc.test.ts (1 test) 2ms
- ✓ tests/homeGamepad.test.ts (3 tests) 4ms
- ✓ tests/questSmokeSkyHold.test.ts (1 test) 4ms
- ✓ tests/finaleSky.test.ts (4 tests) 4ms
- ✓ tests/questFlash.test.ts (3 tests) 4ms
+ ✓ tests/landmarkContrast.test.ts (7 tests) 8ms
+ ✓ tests/finaleWarm.test.ts (7 tests) 5ms
+ ✓ tests/musicTrackDeck.test.ts (8 tests) 8ms
+ ✓ tests/questFrameTimer.test.ts (6 tests) 9ms
+ ✓ tests/questPointerRay.test.ts (5 tests) 8ms
+ ✓ tests/questPlayClock.test.ts (6 tests) 7ms
+ ✓ tests/questSmokeSealWait.test.ts (2 tests) 6ms
+ ✓ tests/missionReport.test.ts (4 tests) 7ms
+ ✓ tests/sideLayoutFraming.test.ts (12 tests) 8ms
+ ✓ tests/glowPass.test.ts (4 tests) 4ms
+ ✓ tests/reportGamepad.test.ts (7 tests) 6ms
+ ✓ tests/brushDays.test.ts (14 tests) 10ms
+ ✓ tests/nativeCiWorkflow.test.ts (4 tests) 5ms
+ ✓ tests/watchLink.test.ts (6 tests) 5ms
+ ✓ tests/pointerOwner.test.ts (11 tests) 7ms
+ ✓ tests/questPage.test.ts (4 tests) 3ms
+ ✓ tests/questShelf.test.ts (2 tests) 6ms
+ ✓ tests/rewardEconomy.test.ts (6 tests) 5ms
+ ✓ tests/qaParity.test.ts (4 tests) 4ms
+ ✓ tests/cosmicGamepad.test.ts (4 tests) 4ms
+ ✓ tests/companionArch.test.ts (7 tests) 4ms
+ ✓ tests/collisionSystem.test.ts (7 tests) 4ms
+ ✓ tests/companionTouch.test.ts (5 tests) 7ms
+ ✓ tests/questStartViews.test.ts (11 tests) 7ms
+ ✓ tests/sunShadowPass.test.ts (3 tests) 5ms
+ ✓ tests/questFlow.test.ts (5 tests) 3ms
  ✓ tests/rightClickFallback.test.ts (5 tests) 5ms
- ✓ tests/scoringEngine.test.ts (2 tests) 2ms
- ✓ tests/nativeCiWorkflow.test.ts (4 tests) 3ms
- ✓ tests/blockedStorageLabels.test.ts (1 test) 3ms
- ✓ tests/scrubGate.test.ts (3 tests) 2ms
- ✓ tests/cosmicFocus.test.ts (3 tests) 2ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web autoRepeatFire world_3: steps 7301 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), Surge fired 20 times
-
+ ✓ tests/musicTracks.test.ts (7 tests) 4ms
+ ✓ tests/zoneBar.test.ts (7 tests) 5ms
+ ✓ tests/warmPictures.test.ts (4 tests) 4ms
+ ✓ tests/questSmokeSkyHold.test.ts (1 test) 2ms
+ ✓ tests/questFlash.test.ts (3 tests) 4ms
+ ✓ tests/appVersion.test.ts (1 test) 5ms
+ ✓ tests/questHeadsetDoc.test.ts (1 test) 3ms
 stdout | tests/questCityRoutes.test.ts > Q3c.4 per-city timed mechanics and Gentle completion check > Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)
 Q3c.4 Gentle completion ledger (all 10 cities):
 world_1     mode=ARCADE      won=true t=254.8s (par 270s) zips=1 domes=0 inf=0 surges=25 clean=100.0% mechanics={"alleys":"3","springs":"3","sugar":"4","acidClock":"absent","erosion":"absent","epsDomes":"absent","rescue":"absent"}
@@ -3784,11 +3799,24 @@ world_8     mode=ARCADE      won=true t=191.5s (par 345s) zips=3 domes=15 inf=0 
 world_7     mode=ARCADE      won=true t=233.0s (par 320s) zips=3 domes=0 inf=0 surges=21 clean=100.0% mechanics={"alleys":"4","springs":"4","sugar":"4","acidClock":"absent","erosion":"absent","epsDomes":"absent","rescue":"absent"}
 future_city mode=ARCADE      won=true t=181.4s (par 90s) zips=0 domes=0 inf=0 surges=21 clean=100.0% mechanics={"alleys":"absent","springs":"absent","sugar":"absent","acidClock":"absent","erosion":"absent","epsDomes":"absent","rescue":"absent"}
 
- ✓ tests/questCityRoutes.test.ts (4 tests) 33808ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > enumerates all shipped cartridges plus FUTURE_CITY through production modeFor() and maintains >= 1.5 u/s sweep in acid and along walls across Gentle, Cruise, and Full  340ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Tokyo (world_3) acid clock: witnesses a real sip and player-caused spring buffer + sugar crystal cutoff at Gentle, Cruise, and Full  1407ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Pulp Rescue (pulp_rescue): achieves mission:complete.won === true within 90 sim seconds at Gentle, Cruise, and Full  2328ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)  29732ms
+ ✓ tests/questCityRoutes.test.ts (4 tests) 37915ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > enumerates all shipped cartridges plus FUTURE_CITY through production modeFor() and maintains >= 1.5 u/s sweep in acid and along walls across Gentle, Cruise, and Full  339ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Tokyo (world_3) acid clock: witnesses a real sip and player-caused spring buffer + sugar crystal cutoff at Gentle, Cruise, and Full  1759ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Pulp Rescue (pulp_rescue): achieves mission:complete.won === true within 90 sim seconds at Gentle, Cruise, and Full  2219ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)  33597ms
+ ✓ tests/homeBalloon.test.ts (4 tests) 4ms
+ ✓ tests/scoringEngine.test.ts (2 tests) 1ms
+ ✓ tests/brushCheckpoint.test.ts (4 tests) 2ms
+ ✓ tests/scrubGate.test.ts (3 tests) 2ms
+ ✓ tests/homeTopBarNarrow.test.ts (3 tests) 2ms
+ ✓ tests/brushIntro.test.ts (3 tests) 2ms
+ ✓ tests/finaleSky.test.ts (4 tests) 2ms
+ ✓ tests/cosmicFocus.test.ts (3 tests) 1ms
+ ✓ tests/blockedStorageLabels.test.ts (1 test) 2ms
+ ✓ tests/colonyCallout.test.ts (2 tests) 1ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web autoRepeatFire world_3: steps 7301 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), Surge fired 20 times
+
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire world_4: steps 7525 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
 
@@ -3798,40 +3826,40 @@ A14-modes web autoRepeatFire world_5: steps 7989 (hold 7732), care warnings 0 (h
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire pulp_rescue: steps 4363 (hold 4077), care warnings 5 (hold 6), care bonus 125 (hold 100), Surge fired 9 times
 
- ✓ tests/completionBot.test.ts (28 tests) 36453ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_1 and matches its pin  1427ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_2 and matches its pin  1835ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_3 and matches its pin  1820ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_4 and matches its pin  1827ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_5 and matches its pin  1621ms
-   ✓ completion bot, hold mode (A14-hold) > wins pulp_rescue and matches its pin  420ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1516ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1828ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1984ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  2333ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  2234ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  587ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1604ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1821ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1955ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  2145ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1953ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin  530ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  2012ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1660ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1040ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1045ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  975ms
- ✓ tests/questCabAssists.test.ts (10 tests) 39017ms
-   ✓ pushing at walls and gap mouths > never shakes the cab: a held stick reverses her at most twice, at every mouth and outer corner of every level  25052ms
-   ✓ pushing at walls and gap mouths > takes a diagonal push out of the notch and past the gap, where the raw stick stays stuck  2994ms
-   ✓ the Press-A prompt and the glide > zips whenever the dash says to press A, in every level, whichever way the stick is held and at every speed  5313ms
-   ✓ gaps need the floss > never lets her into another walking area without a zip, with the assists on and the stick held any way  5606ms
+ ✓ tests/completionBot.test.ts (28 tests) 41183ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_1 and matches its pin  1341ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_2 and matches its pin  2128ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_3 and matches its pin  1735ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_4 and matches its pin  2182ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_5 and matches its pin  2071ms
+   ✓ completion bot, hold mode (A14-hold) > wins pulp_rescue and matches its pin  449ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1882ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1796ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1971ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  3298ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  2713ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1225ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1523ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  2344ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  2234ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  2556ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  2089ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin  512ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1939ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1710ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1335ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  970ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  905ms
+ ✓ tests/questCabAssists.test.ts (10 tests) 43518ms
+   ✓ pushing at walls and gap mouths > never shakes the cab: a held stick reverses her at most twice, at every mouth and outer corner of every level  28965ms
+   ✓ pushing at walls and gap mouths > takes a diagonal push out of the notch and past the gap, where the raw stick stays stuck  3254ms
+   ✓ the Press-A prompt and the glide > zips whenever the dash says to press A, in every level, whichever way the stick is held and at every speed  5504ms
+   ✓ gaps need the floss > never lets her into another walking area without a zip, with the assists on and the stick held any way  5686ms
 
  Test Files  330 passed (330)
-      Tests  7034 passed (7034)
-   Start at  11:24:19
-   Duration  39.75s (transform 5.43s, setup 1.17s, collect 44.21s, tests 285.95s, environment 28ms, prepare 9.39s)
+      Tests  7036 passed (7036)
+   Start at  12:19:05
+   Duration  44.12s (transform 5.52s, setup 1.22s, collect 52.25s, tests 324.35s, environment 36ms, prepare 12.05s)
 
 ```
 
@@ -3840,7 +3868,7 @@ A14-modes web autoRepeatFire pulp_rescue: steps 4363 (hold 4077), care warnings 
 ### `npm run build`
 
 <details>
-<summary>dock28-build.log</summary>
+<summary>fin28-build.log</summary>
 
 ```text
 
@@ -3854,8 +3882,8 @@ rendering chunks...
 computing gzip size...
 dist/index.html                                     2.04 kB │ gzip:   0.78 kB
 dist/assets/kerb_lamp_bulb-ZEIZ2y1Q.mlp             2.12 kB
-dist/assets/incisor_stage-CDZT88wh.mlp              4.39 kB
 dist/assets/canine_stage-DAAZOX7G.mlp               4.39 kB
+dist/assets/incisor_stage-CDZT88wh.mlp              4.39 kB
 dist/assets/premolar_stage-BQ7DQWq8.mlp             5.11 kB
 dist/assets/t-seal-pQuBkYae.jpg                     6.24 kB
 dist/assets/molar_stage-BAE_QJuY.mlp                6.31 kB
@@ -3872,8 +3900,8 @@ dist/assets/t-sugar-09dEYaOv.jpg                   15.41 kB
 dist/assets/t-dome-BERmzsYM.jpg                    16.38 kB
 dist/assets/plaque_film-DK3eG_58.webp              17.00 kB
 dist/assets/enamel_polish-TEz0HOvs.webp            17.54 kB
-dist/assets/incisor-YjFl8tbv.mlp                   20.47 kB
 dist/assets/canine-5xKt0VUP.mlp                    20.47 kB
+dist/assets/incisor-YjFl8tbv.mlp                   20.47 kB
 dist/assets/tokyo-XjWP0cIJ.webp                    22.28 kB
 dist/assets/toronto-q3IRHJ3v.webp                  22.86 kB
 dist/assets/premolar-DUWN4vwA.mlp                  22.87 kB
@@ -3993,7 +4021,7 @@ dist/music/toronto.m4a                          4,219.59 kB
 dist/music/sanctuary.m4a                        4,406.59 kB
 dist/music/aurora.m4a                           4,472.01 kB
 dist/music/tokyo.m4a                            4,834.85 kB
-dist/assets/index-B4tVHcwQ.css                    105.95 kB │ gzip:  21.66 kB
+dist/assets/index-DEcbxlDo.css                    108.03 kB │ gzip:  21.96 kB
 dist/assets/zh-CD5w3BZe.js                        107.24 kB │ gzip:  47.60 kB
 dist/assets/zh-Hant-i59uyoBL.js                   107.50 kB │ gzip:  47.80 kB
 dist/assets/zh-HK-CArJe6XG.js                     107.64 kB │ gzip:  47.84 kB
@@ -4004,13 +4032,13 @@ dist/assets/fr-BPggPnXK.js                        116.05 kB │ gzip:  45.95 kB
 dist/assets/ko-Cyw-s9Gu.js                        120.65 kB │ gzip:  48.51 kB
 dist/assets/ja-DE8KaJ0g.js                        128.09 kB │ gzip:  49.63 kB
 dist/assets/three-D_00WAnK.js                     527.34 kB │ gzip: 132.69 kB
-dist/assets/index-4WTCjBu_.js                   1,426.19 kB │ gzip: 460.11 kB
+dist/assets/index-CUwpwVIp.js                   1,426.19 kB │ gzip: 460.11 kB
 
 (!) Some chunks are larger than 600 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 1.46s
+✓ built in 1.26s
 ```
 
 </details>
@@ -4018,7 +4046,7 @@ dist/assets/index-4WTCjBu_.js                   1,426.19 kB │ gzip: 460.11 kB
 ### `npm run build:quest`
 
 <details>
-<summary>dock28-quest.log</summary>
+<summary>fin28-quest.log</summary>
 
 ```text
 
@@ -4209,7 +4237,7 @@ dist-quest/assets/main-rGYI6Q7D.js                      1,204.29 kB │ gzip: 40
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 1.61s
+✓ built in 1.15s
 ```
 
 </details>
@@ -4217,114 +4245,114 @@ dist-quest/assets/main-rGYI6Q7D.js                      1,204.29 kB │ gzip: 40
 ### `cd native-apple && swift test`
 
 <details>
-<summary>dock28-swift.log</summary>
+<summary>fin28-swift.log</summary>
 
 ```text
 Building for debugging...
-[Using on-disk description]
+[Computing dependencies]
 [1 / 1]
-Build complete! (0.68 sec)
-Test Suite 'All tests' started at 2026-12-28 11:22:22.475.
-Test Suite 'MouthLifeWidgetUITests.xctest' started at 2026-12-28 11:22:22.476.
-Test Suite 'WidgetRenderTests' started at 2026-12-28 11:22:22.476.
+Build complete! (0.69 sec)
+Test Suite 'All tests' started at 2026-12-28 12:03:58.024.
+Test Suite 'MouthLifeWidgetUITests.xctest' started at 2026-12-28 12:03:58.025.
+Test Suite 'WidgetRenderTests' started at 2026-12-28 12:03:58.025.
 Test Case '-[MouthLifeWidgetUITests.WidgetRenderTests testTodayAtEachMomentLanguageAndWithoutBackground]' started.
-Test Case '-[MouthLifeWidgetUITests.WidgetRenderTests testTodayAtEachMomentLanguageAndWithoutBackground]' passed (0.340 seconds).
+Test Case '-[MouthLifeWidgetUITests.WidgetRenderTests testTodayAtEachMomentLanguageAndWithoutBackground]' passed (0.290 seconds).
 Test Case '-[MouthLifeWidgetUITests.WidgetRenderTests testWeekAndLockScreen]' started.
-Test Case '-[MouthLifeWidgetUITests.WidgetRenderTests testWeekAndLockScreen]' passed (0.012 seconds).
-Test Suite 'WidgetRenderTests' passed at 2026-12-28 11:22:22.828.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.352 (0.352) seconds
-Test Suite 'MouthLifeWidgetUITests.xctest' passed at 2026-12-28 11:22:22.828.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.352 (0.352) seconds
-Test Suite 'All tests' passed at 2026-12-28 11:22:22.828.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.352 (0.353) seconds
-Test Suite 'All tests' started at 2026-12-28 11:22:22.951.
-Test Suite 'MouthLifeWatchUITests.xctest' started at 2026-12-28 11:22:22.952.
-Test Suite 'WatchA0LayoutTests' started at 2026-12-28 11:22:22.952.
+Test Case '-[MouthLifeWidgetUITests.WidgetRenderTests testWeekAndLockScreen]' passed (0.013 seconds).
+Test Suite 'WidgetRenderTests' passed at 2026-12-28 12:03:58.329.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.303 (0.304) seconds
+Test Suite 'MouthLifeWidgetUITests.xctest' passed at 2026-12-28 12:03:58.329.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.303 (0.304) seconds
+Test Suite 'All tests' passed at 2026-12-28 12:03:58.329.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.303 (0.305) seconds
+Test Suite 'All tests' started at 2026-12-28 12:03:58.427.
+Test Suite 'MouthLifeWatchUITests.xctest' started at 2026-12-28 12:03:58.427.
+Test Suite 'WatchA0LayoutTests' started at 2026-12-28 12:03:58.427.
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testCaptureA0Faces]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testCaptureA0Faces]' passed (1.434 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testCaptureA0Faces]' passed (1.707 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneLayoutScalesWithTheScreen]' started.
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneLayoutScalesWithTheScreen]' passed (0.000 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneLeavesTheClockAndCornersClearAndFits]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneLeavesTheClockAndCornersClearAndFits]' passed (6.520 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneLeavesTheClockAndCornersClearAndFits]' passed (9.096 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneReadsTheRewardInWords]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneReadsTheRewardInWords]' passed (0.023 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneReadsTheRewardInWords]' passed (0.031 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneSmileFillsTheWidth]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneSmileFillsTheWidth]' passed (0.175 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneSmileFillsTheWidth]' passed (0.249 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneStatusFollowsTheIPhone]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneStatusFollowsTheIPhone]' passed (0.008 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneStatusFollowsTheIPhone]' passed (0.010 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneTextFollowsTheTextSize]' started.
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneTextFollowsTheTextSize]' passed (0.000 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneWordsFitInEveryLanguage]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneWordsFitInEveryLanguage]' passed (0.192 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testDoneWordsFitInEveryLanguage]' passed (0.157 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testNewWordsAreTranslated]' started.
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testNewWordsAreTranslated]' passed (0.000 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testRinseCurrentAndTimedConstellation]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testRinseCurrentAndTimedConstellation]' passed (0.064 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testRinseCurrentAndTimedConstellation]' passed (0.131 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testRinseWhileSendingKeepsTheSmileBig]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testRinseWhileSendingKeepsTheSmileBig]' passed (0.577 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testRinseWhileSendingKeepsTheSmileBig]' passed (1.015 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testScrollingDoneStaysBelowTheClock]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testScrollingDoneStaysBelowTheClock]' passed (0.783 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testScrollingDoneStaysBelowTheClock]' passed (1.119 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testStageTitleHasNoButtonShape]' started.
-Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testStageTitleHasNoButtonShape]' passed (0.396 seconds).
-Test Suite 'WatchA0LayoutTests' passed at 2026-12-28 11:22:33.124.
-	 Executed 13 tests, with 0 failures (0 unexpected) in 10.171 (10.172) seconds
-Test Suite 'WatchFaceRenderTests' started at 2026-12-28 11:22:33.124.
+Test Case '-[MouthLifeWatchUITests.WatchA0LayoutTests testStageTitleHasNoButtonShape]' passed (0.509 seconds).
+Test Suite 'WatchA0LayoutTests' passed at 2026-12-28 12:04:12.455.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 14.026 (14.028) seconds
+Test Suite 'WatchFaceRenderTests' started at 2026-12-28 12:04:12.455.
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testBrushedQuartersTurnIvory]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testBrushedQuartersTurnIvory]' passed (0.004 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testBrushedQuartersTurnIvory]' passed (0.003 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testEveryFaceRendersAtBothSizes]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testEveryFaceRendersAtBothSizes]' passed (0.334 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testEveryFaceRendersAtBothSizes]' passed (0.574 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testFlossGapsRunFromBackRightToBackLeft]' started.
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testFlossGapsRunFromBackRightToBackLeft]' passed (0.000 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheBrushSweepsEveryToothInEverySurface]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheBrushSweepsEveryToothInEverySurface]' passed (1.101 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheBrushSweepsEveryToothInEverySurface]' passed (1.247 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheCameraPassesTheMouthOnlyByTheBrushsReach]' started.
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheCameraPassesTheMouthOnlyByTheBrushsReach]' passed (0.005 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheFlossPathRunsRightToLeftOnScreen]' started.
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheFlossPathRunsRightToLeftOnScreen]' passed (0.000 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheOutsideBrushStaysPulledBack]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheOutsideBrushStaysPulledBack]' passed (0.064 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheOutsideBrushStaysPulledBack]' passed (0.056 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheOverviewKeepsTheWholeBrush]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheOverviewKeepsTheWholeBrush]' passed (0.009 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheOverviewKeepsTheWholeBrush]' passed (0.010 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testThePulledBackMouthNeverHops]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testThePulledBackMouthNeverHops]' passed (0.024 seconds).
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testThePulledBackMouthNeverHops]' passed (0.029 seconds).
 Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheWholeBrushIsInViewCloseUp]' started.
-Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheWholeBrushIsInViewCloseUp]' passed (0.018 seconds).
-Test Suite 'WatchFaceRenderTests' passed at 2026-12-28 11:22:34.687.
-	 Executed 10 tests, with 0 failures (0 unexpected) in 1.561 (1.562) seconds
-Test Suite 'MouthLifeWatchUITests.xctest' passed at 2026-12-28 11:22:34.687.
-	 Executed 23 tests, with 0 failures (0 unexpected) in 11.733 (11.735) seconds
-Test Suite 'All tests' passed at 2026-12-28 11:22:34.687.
-	 Executed 23 tests, with 0 failures (0 unexpected) in 11.733 (11.736) seconds
-Test Suite 'All tests' started at 2026-12-28 11:22:34.824.
-Test Suite 'MouthLifeCoreTests.xctest' started at 2026-12-28 11:22:34.824.
-Test Suite 'AppFeelTests' started at 2026-12-28 11:22:34.824.
+Test Case '-[MouthLifeWatchUITests.WatchFaceRenderTests testTheWholeBrushIsInViewCloseUp]' passed (0.021 seconds).
+Test Suite 'WatchFaceRenderTests' passed at 2026-12-28 12:04:14.403.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 1.946 (1.948) seconds
+Test Suite 'MouthLifeWatchUITests.xctest' passed at 2026-12-28 12:04:14.403.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 15.972 (15.975) seconds
+Test Suite 'All tests' passed at 2026-12-28 12:04:14.403.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 15.972 (15.976) seconds
+Test Suite 'All tests' started at 2026-12-28 12:04:14.530.
+Test Suite 'MouthLifeCoreTests.xctest' started at 2026-12-28 12:04:14.531.
+Test Suite 'AppFeelTests' started at 2026-12-28 12:04:14.531.
 Test Case '-[MouthLifeCoreTests.AppFeelTests testStageZoomSnapsOnTheFirstFrameAndUnderReduceMotion]' started.
-Test Case '-[MouthLifeCoreTests.AppFeelTests testStageZoomSnapsOnTheFirstFrameAndUnderReduceMotion]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.AppFeelTests testStageZoomSnapsOnTheFirstFrameAndUnderReduceMotion]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.AppFeelTests testStageZoomTakesTheSameTimeAtAnyFrameRate]' started.
 Test Case '-[MouthLifeCoreTests.AppFeelTests testStageZoomTakesTheSameTimeAtAnyFrameRate]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.AppFeelTests testSurgeCoreHoldsStillUnderReduceMotion]' started.
 Test Case '-[MouthLifeCoreTests.AppFeelTests testSurgeCoreHoldsStillUnderReduceMotion]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.AppFeelTests testWidgetIsHeldBackOnlyByAFirstPrologue]' started.
 Test Case '-[MouthLifeCoreTests.AppFeelTests testWidgetIsHeldBackOnlyByAFirstPrologue]' passed (0.000 seconds).
-Test Suite 'AppFeelTests' passed at 2026-12-28 11:22:34.826.
-	 Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
-Test Suite 'AudioOutputGuardTests' started at 2026-12-28 11:22:34.826.
+Test Suite 'AppFeelTests' passed at 2026-12-28 12:04:14.533.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'AudioOutputGuardTests' started at 2026-12-28 12:04:14.533.
 Test Case '-[MouthLifeCoreTests.AudioOutputGuardTests testFloatBufferBounds]' started.
 Test Case '-[MouthLifeCoreTests.AudioOutputGuardTests testFloatBufferBounds]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.AudioOutputGuardTests testSourceRateMatchesKernelEvenOnUnusualRoutes]' started.
 Test Case '-[MouthLifeCoreTests.AudioOutputGuardTests testSourceRateMatchesKernelEvenOnUnusualRoutes]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.AudioOutputGuardTests testUnavailableOutputIsSkippedUntilAValidRouteAppears]' started.
 Test Case '-[MouthLifeCoreTests.AudioOutputGuardTests testUnavailableOutputIsSkippedUntilAValidRouteAppears]' passed (0.000 seconds).
-Test Suite 'AudioOutputGuardTests' passed at 2026-12-28 11:22:34.827.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'AuroraDomeTests' started at 2026-12-28 11:22:34.827.
+Test Suite 'AudioOutputGuardTests' passed at 2026-12-28 12:04:14.535.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'AuroraDomeTests' started at 2026-12-28 12:04:14.535.
 Test Case '-[MouthLifeCoreTests.AuroraDomeTests testClearedDomeScan]' started.
-Test Case '-[MouthLifeCoreTests.AuroraDomeTests testClearedDomeScan]' passed (0.970 seconds).
+Test Case '-[MouthLifeCoreTests.AuroraDomeTests testClearedDomeScan]' passed (1.322 seconds).
 Test Case '-[MouthLifeCoreTests.AuroraDomeTests testPartialOverlapRepeatStrikesAllClearedNoScanAndRebake]' started.
-Test Case '-[MouthLifeCoreTests.AuroraDomeTests testPartialOverlapRepeatStrikesAllClearedNoScanAndRebake]' passed (0.049 seconds).
-Test Suite 'AuroraDomeTests' passed at 2026-12-28 11:22:35.846.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 1.019 (1.019) seconds
-Test Suite 'BetaFeedbackTests' started at 2026-12-28 11:22:35.846.
+Test Case '-[MouthLifeCoreTests.AuroraDomeTests testPartialOverlapRepeatStrikesAllClearedNoScanAndRebake]' passed (0.079 seconds).
+Test Suite 'AuroraDomeTests' passed at 2026-12-28 12:04:15.936.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 1.401 (1.401) seconds
+Test Suite 'BetaFeedbackTests' started at 2026-12-28 12:04:15.936.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testABrushUnderTwentySecondsIsNotKept]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testABrushUnderTwentySecondsIsNotKept]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAClockThatSteppedBackIsDue]' started.
@@ -4334,46 +4362,46 @@ Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testACoolDeviceOnFullPowerGets
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testADiaryWithNowhereToWriteDoesNothing]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testADiaryWithNowhereToWriteDoesNothing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testALaterLaunchCountsWhatAnEarlierOneLeft]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testALaterLaunchCountsWhatAnEarlierOneLeft]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testALaterLaunchCountsWhatAnEarlierOneLeft]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAnAnsweringMainThreadIsNeverReported]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAnAnsweringMainThreadIsNeverReported]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testANoteCountsAsFullByTheSameGraceAsAFinishedStage]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testANoteCountsAsFullByTheSameGraceAsAFinishedStage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testANoteIsAlwaysOneLine]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testANoteIsAlwaysOneLine]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testANoteIsAlwaysOneLine]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAnUnarmedWatchNeverPingsOrReports]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAnUnarmedWatchNeverPingsOrReports]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAQuietNoteIsWrittenButDoesNotReplaceTheLastNote]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAQuietNoteIsWrittenButDoesNotReplaceTheLastNote]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAQuietNoteIsWrittenButDoesNotReplaceTheLastNote]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAStalledMainThreadIsReportedAtTwoTenAndThirtySeconds]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAStalledMainThreadIsReportedAtTwoTenAndThirtySeconds]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testASuspendedAppIsNotAHang]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testASuspendedAppIsNotAHang]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAWarmDeviceGetsMediumAndAHotOneLow]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAWarmDeviceGetsMediumAndAHotOneLow]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAWarmDeviceGetsMediumAndAHotOneLow]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAWatchdogLineIsOnDiskAtOnceAndDoesNotReplaceTheLastNote]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAWatchdogLineIsOnDiskAtOnceAndDoesNotReplaceTheLastNote]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testAWatchdogLineIsOnDiskAtOnceAndDoesNotReplaceTheLastNote]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testClearEmptiesTheDiary]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testClearEmptiesTheDiary]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testClearEmptiesTheDiary]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLaunchFunctionsResolveQualityOnceBeforeMountAndReuseInTransition]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLaunchFunctionsResolveQualityOnceBeforeMountAndReuseInTransition]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLaunchFunctionsResolveQualityOnceBeforeMountAndReuseInTransition]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLeavingTheScreenForgetsAStallInProgress]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLeavingTheScreenForgetsAStallInProgress]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLowPowerModeGivesAtMostMedium]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testLowPowerModeGivesAtMostMedium]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testManyThreadsCanWriteAtOnce]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testManyThreadsCanWriteAtOnce]' passed (0.005 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testManyThreadsCanWriteAtOnce]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testQualityNeverRisesAsTheDeviceGetsHotter]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testQualityNeverRisesAsTheDeviceGetsHotter]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheDiaryIsTrimmedToItsNewestLines]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheDiaryIsTrimmedToItsNewestLines]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheDiaryKeepsLinesInOrderAndRemembersTheLast]' started.
-Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheDiaryKeepsLinesInOrderAndRemembersTheLast]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheDiaryKeepsLinesInOrderAndRemembersTheLast]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheFirstNoteIsDueAtOnceAndThenEveryTenSeconds]' started.
 Test Case '-[MouthLifeCoreTests.BetaFeedbackTests testTheFirstNoteIsDueAtOnceAndThenEveryTenSeconds]' passed (0.000 seconds).
-Test Suite 'BetaFeedbackTests' passed at 2026-12-28 11:22:35.862.
-	 Executed 23 tests, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
-Test Suite 'BrushCameraTests' started at 2026-12-28 11:22:35.862.
+Test Suite 'BetaFeedbackTests' passed at 2026-12-28 12:04:15.969.
+	 Executed 23 tests, with 0 failures (0 unexpected) in 0.030 (0.033) seconds
+Test Suite 'BrushCameraTests' started at 2026-12-28 12:04:15.969.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testArrivalBesideTheCard]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testArrivalBesideTheCard]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testArrivalFramingPerBeat]' started.
@@ -4397,7 +4425,7 @@ Test Case '-[MouthLifeCoreTests.BrushCameraTests testCollegeWharfFramesBothTarge
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testFingerLimitsAndGains]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testFingerLimitsAndGains]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testFirstLockStaysInViewAllTheWayToTheCollegeWharfHelper]' started.
-Test Case '-[MouthLifeCoreTests.BrushCameraTests testFirstLockStaysInViewAllTheWayToTheCollegeWharfHelper]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.BrushCameraTests testFirstLockStaysInViewAllTheWayToTheCollegeWharfHelper]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testFlossArchZoomOutHoldsThenEasesIn]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testFlossArchZoomOutHoldsThenEasesIn]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testFlossCloseYawPerGap]' started.
@@ -4423,7 +4451,7 @@ Test Case '-[MouthLifeCoreTests.BrushCameraTests testHomesArchFillsTheWidthUprig
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testHomesEarthFillsTheFreeSky]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testHomesEarthFillsTheFreeSky]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testMovingPastCollegeWharfAndBackKeepsTheShipInFrameAndTheLockAtTheGem]' started.
-Test Case '-[MouthLifeCoreTests.BrushCameraTests testMovingPastCollegeWharfAndBackKeepsTheShipInFrameAndTheLockAtTheGem]' passed (0.008 seconds).
+Test Case '-[MouthLifeCoreTests.BrushCameraTests testMovingPastCollegeWharfAndBackKeepsTheShipInFrameAndTheLockAtTheGem]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testPatientRightIsScreenRightForEveryQuadrantAndForFloss]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testPatientRightIsScreenRightForEveryQuadrantAndForFloss]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testPausedOrStartCardGivesAStillLookPoint]' started.
@@ -4451,7 +4479,7 @@ Test Case '-[MouthLifeCoreTests.BrushCameraTests testStageAndScoreScreen]' passe
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testStarDockGemAndWingsThroughZoom]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testStarDockGemAndWingsThroughZoom]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testStarDockRimFitsTallPhones]' started.
-Test Case '-[MouthLifeCoreTests.BrushCameraTests testStarDockRimFitsTallPhones]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.BrushCameraTests testStarDockRimFitsTallPhones]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testSweepFitsWhileSteeringSouthAfterLanding]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testSweepFitsWhileSteeringSouthAfterLanding]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testVaultFollowAndLevelDrop]' started.
@@ -4460,9 +4488,9 @@ Test Case '-[MouthLifeCoreTests.BrushCameraTests testVerticalZipFraming]' starte
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testVerticalZipFraming]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testViewportFieldOfViewAndPortraitCutOff]' started.
 Test Case '-[MouthLifeCoreTests.BrushCameraTests testViewportFieldOfViewAndPortraitCutOff]' passed (0.000 seconds).
-Test Suite 'BrushCameraTests' passed at 2026-12-28 11:22:35.891.
-	 Executed 43 tests, with 0 failures (0 unexpected) in 0.027 (0.029) seconds
-Test Suite 'BrushDaysTests' started at 2026-12-28 11:22:35.891.
+Test Suite 'BrushCameraTests' passed at 2026-12-28 12:04:16.005.
+	 Executed 43 tests, with 0 failures (0 unexpected) in 0.033 (0.036) seconds
+Test Suite 'BrushDaysTests' started at 2026-12-28 12:04:16.005.
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testABrushBeforeFiveDoesNotCancelTodaysReminders]' started.
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testABrushBeforeFiveDoesNotCancelTodaysReminders]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testAMorningBrushStaysAMorningBrushAfterFlyingWest]' started.
@@ -4470,9 +4498,9 @@ Test Case '-[MouthLifeCoreTests.BrushDaysTests testAMorningBrushStaysAMorningBru
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testAnEarlyMorningTimeEndsTheNightEarlier]' started.
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testAnEarlyMorningTimeEndsTheNightEarlier]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testRemindersCoverThirtyDaysAndStayQuietOnceBrushed]' started.
-Test Case '-[MouthLifeCoreTests.BrushDaysTests testRemindersCoverThirtyDaysAndStayQuietOnceBrushed]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.BrushDaysTests testRemindersCoverThirtyDaysAndStayQuietOnceBrushed]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testReversedTimesMeanTheSameToRemindersAndTheWidget]' started.
-Test Case '-[MouthLifeCoreTests.BrushDaysTests testReversedTimesMeanTheSameToRemindersAndTheWidget]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.BrushDaysTests testReversedTimesMeanTheSameToRemindersAndTheWidget]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testTheNewestSixBrushTimesAreKeptEachOnce]' started.
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testTheNewestSixBrushTimesAreKeptEachOnce]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testThePlanIsThirtyDaysLongAndStaysUnderTheSystemLimit]' started.
@@ -4481,9 +4509,9 @@ Test Case '-[MouthLifeCoreTests.BrushDaysTests testTheTimeKeptIsWhenTheBrushingE
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testTheTimeKeptIsWhenTheBrushingEnded]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testTheWeekShowsSevenDaysOldestFirstAndCountsUpToTwo]' started.
 Test Case '-[MouthLifeCoreTests.BrushDaysTests testTheWeekShowsSevenDaysOldestFirstAndCountsUpToTwo]' passed (0.000 seconds).
-Test Suite 'BrushDaysTests' passed at 2026-12-28 11:22:35.897.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
-Test Suite 'BrushEndTimeTests' started at 2026-12-28 11:22:35.897.
+Test Suite 'BrushDaysTests' passed at 2026-12-28 12:04:16.013.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+Test Suite 'BrushEndTimeTests' started at 2026-12-28 12:04:16.013.
 Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testABrushLeftOvernightIsPaidForTheEveningItWasBrushed]' started.
 Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testABrushLeftOvernightIsPaidForTheEveningItWasBrushed]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testABrushThatWasNeverLeftEndedNow]' started.
@@ -4494,9 +4522,9 @@ Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testEnteringRinseDatesFlossBef
 Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testEnteringRinseDatesFlossBeforeChangingTheClockOrUnpausing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testHowFarBackABrushIsDatedFollowsTheWatchRule]' started.
 Test Case '-[MouthLifeCoreTests.BrushEndTimeTests testHowFarBackABrushIsDatedFollowsTheWatchRule]' passed (0.002 seconds).
-Test Suite 'BrushEndTimeTests' passed at 2026-12-28 11:22:35.900.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
-Test Suite 'BrushResultCardTests' started at 2026-12-28 11:22:35.900.
+Test Suite 'BrushEndTimeTests' passed at 2026-12-28 12:04:16.018.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+Test Suite 'BrushResultCardTests' started at 2026-12-28 12:04:16.018.
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testAGoodTryWithIonsSplitsAtTheBullet]' started.
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testAGoodTryWithIonsSplitsAtTheBullet]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testAMessageWithoutABulletIsAllHeadline]' started.
@@ -4508,7 +4536,7 @@ Test Case '-[MouthLifeCoreTests.BrushResultCardTests testAShortWatchBrushKeepsTh
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testEdges]' started.
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testEdges]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testEveryLanguageKeepsTheEmojiAndTheBreak]' started.
-Test Case '-[MouthLifeCoreTests.BrushResultCardTests testEveryLanguageKeepsTheEmojiAndTheBreak]' passed (0.082 seconds).
+Test Case '-[MouthLifeCoreTests.BrushResultCardTests testEveryLanguageKeepsTheEmojiAndTheBreak]' passed (0.123 seconds).
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testOnlyAGoodTryThatNeverReachedFlossInvitesFlossing]' started.
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testOnlyAGoodTryThatNeverReachedFlossInvitesFlossing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testOnlyAWordWithoutLettersOrDigitsIsAnIcon]' started.
@@ -4525,25 +4553,25 @@ Test Case '-[MouthLifeCoreTests.BrushResultCardTests testTheRinseSeal]' started.
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testTheRinseSeal]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testTranslationsSplitTheSameWay]' started.
 Test Case '-[MouthLifeCoreTests.BrushResultCardTests testTranslationsSplitTheSameWay]' passed (0.000 seconds).
-Test Suite 'BrushResultCardTests' passed at 2026-12-28 11:22:35.985.
-	 Executed 14 tests, with 0 failures (0 unexpected) in 0.084 (0.085) seconds
-Test Suite 'CareWarningPaceTests' started at 2026-12-28 11:22:35.985.
+Test Suite 'BrushResultCardTests' passed at 2026-12-28 12:04:16.144.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.126 (0.127) seconds
+Test Suite 'CareWarningPaceTests' started at 2026-12-28 12:04:16.144.
 Test Case '-[MouthLifeCoreTests.CareWarningPaceTests testAcidCostsTwentyFiveThenTwentyFiveForEachFurtherSixTenths]' started.
-Test Case '-[MouthLifeCoreTests.CareWarningPaceTests testAcidCostsTwentyFiveThenTwentyFiveForEachFurtherSixTenths]' passed (1.117 seconds).
+Test Case '-[MouthLifeCoreTests.CareWarningPaceTests testAcidCostsTwentyFiveThenTwentyFiveForEachFurtherSixTenths]' passed (1.818 seconds).
 Test Case '-[MouthLifeCoreTests.CareWarningPaceTests testGumAndAcidCountApartAndStartAfreshWithTheStage]' started.
-Test Case '-[MouthLifeCoreTests.CareWarningPaceTests testGumAndAcidCountApartAndStartAfreshWithTheStage]' passed (0.500 seconds).
-Test Suite 'CareWarningPaceTests' passed at 2026-12-28 11:22:37.602.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 1.617 (1.617) seconds
-Test Suite 'ChineseHongKongTests' started at 2026-12-28 11:22:37.602.
+Test Case '-[MouthLifeCoreTests.CareWarningPaceTests testGumAndAcidCountApartAndStartAfreshWithTheStage]' passed (0.472 seconds).
+Test Suite 'CareWarningPaceTests' passed at 2026-12-28 12:04:18.435.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 2.291 (2.291) seconds
+Test Suite 'ChineseHongKongTests' started at 2026-12-28 12:04:18.435.
 Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongCatalogIsBundledInStandardWrittenChinese]' started.
-Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongCatalogIsBundledInStandardWrittenChinese]' passed (0.010 seconds).
+Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongCatalogIsBundledInStandardWrittenChinese]' passed (0.012 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongScreensAreWrittenAndItsVoiceSpeaksCantonese]' started.
-Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongScreensAreWrittenAndItsVoiceSpeaksCantonese]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongScreensAreWrittenAndItsVoiceSpeaksCantonese]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongSpokenCuesMatchTheAudioCheck]' started.
 Test Case '-[MouthLifeCoreTests.ChineseHongKongTests testHongKongSpokenCuesMatchTheAudioCheck]' passed (0.000 seconds).
-Test Suite 'ChineseHongKongTests' passed at 2026-12-28 11:22:37.615.
+Test Suite 'ChineseHongKongTests' passed at 2026-12-28 12:04:18.448.
 	 Executed 3 tests, with 0 failures (0 unexpected) in 0.013 (0.013) seconds
-Test Suite 'ChineseLocaleTests' started at 2026-12-28 11:22:37.615.
+Test Suite 'ChineseLocaleTests' started at 2026-12-28 12:04:18.448.
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testAppTargetsDeclareAllThreeChineseLocalizations]' started.
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testAppTargetsDeclareAllThreeChineseLocalizations]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testBestVoiceRanksTierBeforeQuality]' started.
@@ -4553,7 +4581,7 @@ Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testDetectionReadsTheScriptFi
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testNoFlagBesideAnyChineseEntry]' started.
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testNoFlagBesideAnyChineseEntry]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testTaiwanCatalogIsBundledAndTraditional]' started.
-Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testTaiwanCatalogIsBundledAndTraditional]' passed (0.014 seconds).
+Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testTaiwanCatalogIsBundledAndTraditional]' passed (0.018 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testTaiwanCopyHasNoSimplifiedCharacters]' started.
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testTaiwanCopyHasNoSimplifiedCharacters]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testTaiwanHasItsOwnCopyAndHongKongReadsItWhereItWritesTheSame]' started.
@@ -4566,9 +4594,9 @@ Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testVoicesAreMainlandTaiwanMa
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testVoicesAreMainlandTaiwanMandarinAndCantonese]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testVoiceTiersPutTheExactRegionFirstAndCantoneseLastForMandarin]' started.
 Test Case '-[MouthLifeCoreTests.ChineseLocaleTests testVoiceTiersPutTheExactRegionFirstAndCantoneseLastForMandarin]' passed (0.000 seconds).
-Test Suite 'ChineseLocaleTests' passed at 2026-12-28 11:22:37.633.
-	 Executed 11 tests, with 0 failures (0 unexpected) in 0.017 (0.018) seconds
-Test Suite 'CityAfterWinTests' started at 2026-12-28 11:22:37.633.
+Test Suite 'ChineseLocaleTests' passed at 2026-12-28 12:04:18.469.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.021 (0.021) seconds
+Test Suite 'CityAfterWinTests' started at 2026-12-28 12:04:18.469.
 Test Case '-[MouthLifeCoreTests.CityAfterWinTests testARescueLeadsNowhere]' started.
 Test Case '-[MouthLifeCoreTests.CityAfterWinTests testARescueLeadsNowhere]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CityAfterWinTests testEachWinLeadsToTheNextCity]' started.
@@ -4583,34 +4611,34 @@ Test Case '-[MouthLifeCoreTests.CityAfterWinTests testReplayingAFinishedCitySkip
 Test Case '-[MouthLifeCoreTests.CityAfterWinTests testReplayingAFinishedCitySkipsTheOthersAlreadyFinished]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CityAfterWinTests testTheCityOfferedIsUnlockedByTheWin]' started.
 Test Case '-[MouthLifeCoreTests.CityAfterWinTests testTheCityOfferedIsUnlockedByTheWin]' passed (0.000 seconds).
-Test Suite 'CityAfterWinTests' passed at 2026-12-28 11:22:37.635.
-	 Executed 7 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
-Test Suite 'CitySkylineModelsAccraAuroraTests' started at 2026-12-28 11:22:37.635.
+Test Suite 'CityAfterWinTests' passed at 2026-12-28 12:04:18.472.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'CitySkylineModelsAccraAuroraTests' started at 2026-12-28 12:04:18.472.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testEveryDistrictHasWindowsToLight]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testEveryDistrictHasWindowsToLight]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testEveryDistrictHasWindowsToLight]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testEveryModelIsInTheKitAndBehindThePlayField]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testEveryModelIsInTheKitAndBehindThePlayField]' passed (0.141 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testEveryModelIsInTheKitAndBehindThePlayField]' passed (0.162 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testFarCopiesStayInsideTheTriangleBudget]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testFarCopiesStayInsideTheTriangleBudget]' passed (0.132 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testFarCopiesStayInsideTheTriangleBudget]' passed (0.162 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testOnlyReplacedPiecesLeaveTheDrawing]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testOnlyReplacedPiecesLeaveTheDrawing]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testOnlyReplacedPiecesLeaveTheDrawing]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testTheMovingGroupsAreTheOnesTheNotesName]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testTheMovingGroupsAreTheOnesTheNotesName]' passed (0.003 seconds).
-Test Suite 'CitySkylineModelsAccraAuroraTests' passed at 2026-12-28 11:22:37.915.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.280 (0.280) seconds
-Test Suite 'CitySkylineModelsFinaleTests' started at 2026-12-28 11:22:37.915.
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsAccraAuroraTests testTheMovingGroupsAreTheOnesTheNotesName]' passed (0.004 seconds).
+Test Suite 'CitySkylineModelsAccraAuroraTests' passed at 2026-12-28 12:04:18.806.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.334 (0.335) seconds
+Test Suite 'CitySkylineModelsFinaleTests' started at 2026-12-28 12:04:18.807.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testAccrasMountainsHaveTheWebEditionsShape]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testAccrasMountainsHaveTheWebEditionsShape]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testBonusVictoriesUseTheirHostPlansOutsideTheCampaignCredits]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testBonusVictoriesUseTheirHostPlansOutsideTheCampaignCredits]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testBonusVictoriesUseTheirHostPlansOutsideTheCampaignCredits]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEachModelFacesAlongTheReliefsCurve]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEachModelFacesAlongTheReliefsCurve]' passed (0.465 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEachModelFacesAlongTheReliefsCurve]' passed (0.649 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEveryCityStandsModelsInItsEnding]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEveryCityStandsModelsInItsEnding]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEveryModelStandsOnTheWaterlineBehindTheShowAndTheProps]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEveryModelStandsOnTheWaterlineBehindTheShowAndTheProps]' passed (0.383 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testEveryModelStandsOnTheWaterlineBehindTheShowAndTheProps]' passed (0.757 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testLightFromStartModelsBelongToTheirCitys]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testLightFromStartModelsBelongToTheirCitys]' passed (0.418 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testLightFromStartModelsBelongToTheirCitys]' passed (0.578 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testOnlyTheBigBurstCitiesDropTheReflectionAtTheBurst]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testOnlyTheBigBurstCitiesDropTheReflectionAtTheBurst]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testOnlyTheStationStandsAnythingOnItsEdge]' started.
@@ -4618,71 +4646,71 @@ Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testOnlyTheStationS
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testReduceMotionChangesTheModelsOnlyWhenTheCameraCuts]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testReduceMotionChangesTheModelsOnlyWhenTheCameraCuts]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheEndingLeavesOutTheBareShapesTheCameraComesCloseTo]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheEndingLeavesOutTheBareShapesTheCameraComesCloseTo]' passed (0.178 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheEndingLeavesOutTheBareShapesTheCameraComesCloseTo]' passed (0.288 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheHotAirBalloonsHaveTheWebEditionsShape]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheHotAirBalloonsHaveTheWebEditionsShape]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheHotAirBalloonsHaveTheWebEditionsShape]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheModelsStayInTheirShareOfTheEndingsTriangleBudget]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheModelsStayInTheirShareOfTheEndingsTriangleBudget]' passed (0.400 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheModelsStayInTheirShareOfTheEndingsTriangleBudget]' passed (0.731 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheMovingModelsKeepTheirDrawingsGroups]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheMovingModelsKeepTheirDrawingsGroups]' passed (0.005 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheMovingModelsKeepTheirDrawingsGroups]' passed (0.007 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheNormalShowsModelTimesAreUnchanged]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheNormalShowsModelTimesAreUnchanged]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheRiverboatKeepsItsFullCopyAndTheBridgeMeetsTheWater]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheRiverboatKeepsItsFullCopyAndTheBridgeMeetsTheWater]' passed (0.099 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheRiverboatKeepsItsFullCopyAndTheBridgeMeetsTheWater]' passed (0.145 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheStationHangsWhereTheDrawingDrewIt]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheStationHangsWhereTheDrawingDrewIt]' passed (0.051 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTheStationHangsWhereTheDrawingDrewIt]' passed (0.079 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTorontoStandsAsItDid]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTorontoStandsAsItDid]' passed (0.113 seconds).
-Test Suite 'CitySkylineModelsFinaleTests' passed at 2026-12-28 11:22:40.041.
-	 Executed 17 tests, with 0 failures (0 unexpected) in 2.125 (2.126) seconds
-Test Suite 'CitySkylineModelsNewOrleansTokyoTests' started at 2026-12-28 11:22:40.041.
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsFinaleTests testTorontoStandsAsItDid]' passed (0.203 seconds).
+Test Suite 'CitySkylineModelsFinaleTests' passed at 2026-12-28 12:04:22.259.
+	 Executed 17 tests, with 0 failures (0 unexpected) in 3.450 (3.452) seconds
+Test Suite 'CitySkylineModelsNewOrleansTokyoTests' started at 2026-12-28 12:04:22.259.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testBothCitiesHaveAPlanFromTheirOwnKit]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testBothCitiesHaveAPlanFromTheirOwnKit]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testEveryDistrictOfEveryStageHasWindowsToLight]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testEveryDistrictOfEveryStageHasWindowsToLight]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testEveryModelIsInTheKitAndBehindThePlayField]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testEveryModelIsInTheKitAndBehindThePlayField]' passed (0.201 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testEveryModelIsInTheKitAndBehindThePlayField]' passed (0.337 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testFarCopiesStayInsideTheTriangleBudget]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testFarCopiesStayInsideTheTriangleBudget]' passed (0.205 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testFarCopiesStayInsideTheTriangleBudget]' passed (0.253 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testOnlyReplacedPiecesLeaveTheDrawing]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testOnlyReplacedPiecesLeaveTheDrawing]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testWhatNoModelStandsInForKeepsMoving]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsNewOrleansTokyoTests testWhatNoModelStandsInForKeepsMoving]' passed (0.000 seconds).
-Test Suite 'CitySkylineModelsNewOrleansTokyoTests' passed at 2026-12-28 11:22:40.451.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.410 (0.411) seconds
-Test Suite 'CitySkylineModelsTests' started at 2026-12-28 11:22:40.451.
+Test Suite 'CitySkylineModelsNewOrleansTokyoTests' passed at 2026-12-28 12:04:22.854.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.594 (0.595) seconds
+Test Suite 'CitySkylineModelsTests' started at 2026-12-28 12:04:22.854.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testALightCopyThatStopsShortOfItsFootIsLoweredToTouchIt]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testALightCopyThatStopsShortOfItsFootIsLoweredToTouchIt]' passed (0.612 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testALightCopyThatStopsShortOfItsFootIsLoweredToTouchIt]' passed (0.981 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testBonusBuildingsStayNorthOfThePlayField]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testBonusBuildingsStayNorthOfThePlayField]' passed (0.139 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testBonusBuildingsStayNorthOfThePlayField]' passed (0.167 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryDistrictOfBothTorontoStagesHasWindowsToLight]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryDistrictOfBothTorontoStagesHasWindowsToLight]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryStageCityHasAPlan]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryStageCityHasAPlan]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryTorontoModelIsInTheKitAndBehindThePlayField]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryTorontoModelIsInTheKitAndBehindThePlayField]' passed (0.099 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testEveryTorontoModelIsInTheKitAndBehindThePlayField]' passed (0.121 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testFarCopiesStayInsideTheTriangleBudget]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testFarCopiesStayInsideTheTriangleBudget]' passed (0.097 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testFarCopiesStayInsideTheTriangleBudget]' passed (0.162 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testOnlyReplacedPiecesLeaveTheDrawing]' started.
-Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testOnlyReplacedPiecesLeaveTheDrawing]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testOnlyReplacedPiecesLeaveTheDrawing]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testPlacementsFollowTheStagesWidth]' started.
 Test Case '-[MouthLifeCoreTests.CitySkylineModelsTests testPlacementsFollowTheStagesWidth]' passed (0.000 seconds).
-Test Suite 'CitySkylineModelsTests' passed at 2026-12-28 11:22:41.401.
-	 Executed 8 tests, with 0 failures (0 unexpected) in 0.949 (0.949) seconds
-Test Suite 'CityStreetPropsTests' started at 2026-12-28 11:22:41.401.
+Test Suite 'CitySkylineModelsTests' passed at 2026-12-28 12:04:24.291.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 1.436 (1.437) seconds
+Test Suite 'CityStreetPropsTests' started at 2026-12-28 12:04:24.291.
 Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testBonusCitiesUseTheirOwnLitRoadsideDrawings]' started.
-Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testBonusCitiesUseTheirOwnLitRoadsideDrawings]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testBonusCitiesUseTheirOwnLitRoadsideDrawings]' passed (0.007 seconds).
 Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testBothRowsTurnToFaceTheStage]' started.
-Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testBothRowsTurnToFaceTheStage]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testBothRowsTurnToFaceTheStage]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testEveryCampaignCityHasALandmarkThatLoadsWithItsPicture]' started.
-Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testEveryCampaignCityHasALandmarkThatLoadsWithItsPicture]' passed (0.132 seconds).
+Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testEveryCampaignCityHasALandmarkThatLoadsWithItsPicture]' passed (0.199 seconds).
 Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testOneLandmarkEachSideAtOneDepthAndLampsElsewhere]' started.
 Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testOneLandmarkEachSideAtOneDepthAndLampsElsewhere]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testTheLampAndItsBulbLoadAndTheBulbSitsOnThePost]' started.
-Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testTheLampAndItsBulbLoadAndTheBulbSitsOnThePost]' passed (0.002 seconds).
-Test Suite 'CityStreetPropsTests' passed at 2026-12-28 11:22:41.538.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.137 (0.137) seconds
-Test Suite 'CompanionTouchSystemTests' started at 2026-12-28 11:22:41.538.
+Test Case '-[MouthLifeCoreTests.CityStreetPropsTests testTheLampAndItsBulbLoadAndTheBulbSitsOnThePost]' passed (0.003 seconds).
+Test Suite 'CityStreetPropsTests' passed at 2026-12-28 12:04:24.502.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.209 (0.210) seconds
+Test Suite 'CompanionTouchSystemTests' started at 2026-12-28 12:04:24.502.
 Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testEveryEntryPointWorksUnderTheLock]' started.
 Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testEveryEntryPointWorksUnderTheLock]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRenderFillsMatchTheArraysAndKeepTheirCapacity]' started.
@@ -4690,29 +4718,29 @@ Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRenderFillsMatchTh
 Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRenderValuesKeepTheirShape]' started.
 Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRenderValuesKeepTheirShape]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRubbingWhileTheRendererStepsPaysEachSplatOnce]' started.
-Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRubbingWhileTheRendererStepsPaysEachSplatOnce]' passed (0.027 seconds).
-Test Suite 'CompanionTouchSystemTests' passed at 2026-12-28 11:22:41.566.
-	 Executed 4 tests, with 0 failures (0 unexpected) in 0.028 (0.028) seconds
-Test Suite 'CompletionBotTests' started at 2026-12-28 11:22:41.566.
+Test Case '-[MouthLifeCoreTests.CompanionTouchSystemTests testRubbingWhileTheRendererStepsPaysEachSplatOnce]' passed (0.040 seconds).
+Test Suite 'CompanionTouchSystemTests' passed at 2026-12-28 12:04:24.543.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.041 (0.042) seconds
+Test Suite 'CompletionBotTests' started at 2026-12-28 12:04:24.543.
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoCommandExercisesBothSidesOfTheThreshold]' started.
-Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoCommandExercisesBothSidesOfTheThreshold]' passed (0.073 seconds).
+Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoCommandExercisesBothSidesOfTheThreshold]' passed (0.127 seconds).
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoRepeatFireWinsEveryStageAndMatchesItsPin]' started.
-Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoRepeatFireWinsEveryStageAndMatchesItsPin]' passed (44.533 seconds).
+Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoRepeatFireWinsEveryStageAndMatchesItsPin]' passed (62.706 seconds).
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoScrubWinsEveryStageWithinAQuarterMoreStepsThanHoldAndMatchesItsPin]' started.
-Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoScrubWinsEveryStageWithinAQuarterMoreStepsThanHoldAndMatchesItsPin]' passed (44.471 seconds).
+Test Case '-[MouthLifeCoreTests.CompletionBotTests testAutoScrubWinsEveryStageWithinAQuarterMoreStepsThanHoldAndMatchesItsPin]' passed (62.137 seconds).
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testEveryModeIsPinnedInBothEditions]' started.
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testEveryModeIsPinnedInBothEditions]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testEveryStageIsPinnedInBothEditions]' started.
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testEveryStageIsPinnedInBothEditions]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testHoldModeWinsEveryStageAndMatchesItsPin]' started.
-Test Case '-[MouthLifeCoreTests.CompletionBotTests testHoldModeWinsEveryStageAndMatchesItsPin]' passed (51.392 seconds).
+Test Case '-[MouthLifeCoreTests.CompletionBotTests testHoldModeWinsEveryStageAndMatchesItsPin]' passed (62.994 seconds).
 Test Case '-[MouthLifeCoreTests.CompletionBotTests testToggleModeWinsEveryStageAndMatchesItsPin]' started.
-Test Case '-[MouthLifeCoreTests.CompletionBotTests testToggleModeWinsEveryStageAndMatchesItsPin]' passed (42.702 seconds).
-Test Suite 'CompletionBotTests' passed at 2026-12-28 11:25:44.737.
-	 Executed 7 tests, with 0 failures (0 unexpected) in 183.171 (183.172) seconds
-Test Suite 'ControlBindingsTests' started at 2026-12-28 11:25:44.737.
+Test Case '-[MouthLifeCoreTests.CompletionBotTests testToggleModeWinsEveryStageAndMatchesItsPin]' passed (53.984 seconds).
+Test Suite 'CompletionBotTests' passed at 2026-12-28 12:08:26.492.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 241.948 (241.949) seconds
+Test Suite 'ControlBindingsTests' started at 2026-12-28 12:08:26.492.
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testEveryRowRoundTripsBetweenCodeHIDAndKeyCode]' started.
-Test Case '-[MouthLifeCoreTests.ControlBindingsTests testEveryRowRoundTripsBetweenCodeHIDAndKeyCode]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ControlBindingsTests testEveryRowRoundTripsBetweenCodeHIDAndKeyCode]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testGameControllerKeyCodesAreHIDUsages]' started.
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testGameControllerKeyCodesAreHIDUsages]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testKeyCodesAreCarbonsVirtualKeys]' started.
@@ -4720,18 +4748,18 @@ Test Case '-[MouthLifeCoreTests.ControlBindingsTests testKeyCodesAreCarbonsVirtu
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testLegacyMacDefaults]' started.
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testLegacyMacDefaults]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testMacKeyboardReadsThePhysicalKey]' started.
-Test Case '-[MouthLifeCoreTests.ControlBindingsTests testMacKeyboardReadsThePhysicalKey]' passed (0.006 seconds).
+Test Case '-[MouthLifeCoreTests.ControlBindingsTests testMacKeyboardReadsThePhysicalKey]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testMacKeysAreReadByPhysicalCode]' started.
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testMacKeysAreReadByPhysicalCode]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testShiftNoLongerBlocksMacKeys]' started.
-Test Case '-[MouthLifeCoreTests.ControlBindingsTests testShiftNoLongerBlocksMacKeys]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.ControlBindingsTests testShiftNoLongerBlocksMacKeys]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testTableMatchesTheSharedFixture]' started.
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testTableMatchesTheSharedFixture]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testUnknownKeysHaveNoUsage]' started.
 Test Case '-[MouthLifeCoreTests.ControlBindingsTests testUnknownKeysHaveNoUsage]' passed (0.000 seconds).
-Test Suite 'ControlBindingsTests' passed at 2026-12-28 11:25:44.750.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 0.012 (0.012) seconds
-Test Suite 'ControlHoldOptionsTests' started at 2026-12-28 11:25:44.750.
+Test Suite 'ControlBindingsTests' passed at 2026-12-28 12:08:26.504.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.011 (0.012) seconds
+Test Suite 'ControlHoldOptionsTests' started at 2026-12-28 12:08:26.504.
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testA42BothEditionsPlayTheV2Defaults]' started.
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testA42BothEditionsPlayTheV2Defaults]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testDefaultsVersionMatchesTheWeb]' started.
@@ -4741,12 +4769,12 @@ Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testFireWhenFullHoldBack
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testTheResolverStoresFirstThenResetsScrubWithTheNewMode]' started.
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testTheResolverStoresFirstThenResetsScrubWithTheNewMode]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testToggleAutoScrubReadModifyWrite]' started.
-Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testToggleAutoScrubReadModifyWrite]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testToggleAutoScrubReadModifyWrite]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testTogglingTwiceComesBackToTheSameMode]' started.
 Test Case '-[MouthLifeCoreTests.ControlHoldOptionsTests testTogglingTwiceComesBackToTheSameMode]' passed (0.000 seconds).
-Test Suite 'ControlHoldOptionsTests' passed at 2026-12-28 11:25:44.754.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
-Test Suite 'ControlMergeTests' started at 2026-12-28 11:25:44.754.
+Test Suite 'ControlHoldOptionsTests' passed at 2026-12-28 12:08:26.507.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'ControlMergeTests' started at 2026-12-28 12:08:26.507.
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testAutoOnPauseResumeStillScrubs]' started.
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testAutoOnPauseResumeStillScrubs]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testAutoOnSurvivesAStageMountAndAFocusOrControllerRelease]' started.
@@ -4758,7 +4786,7 @@ Test Case '-[MouthLifeCoreTests.ControlMergeTests testHudStickAndPointerKeepScru
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testKeyboardMovementScrubsOnlyWithAutoOn]' started.
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testKeyboardMovementScrubsOnlyWithAutoOn]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testSceneControllerKeepsTheSettingThroughResetStageInput]' started.
-Test Case '-[MouthLifeCoreTests.ControlMergeTests testSceneControllerKeepsTheSettingThroughResetStageInput]' passed (0.007 seconds).
+Test Case '-[MouthLifeCoreTests.ControlMergeTests testSceneControllerKeepsTheSettingThroughResetStageInput]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testSharedVectors]' started.
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testSharedVectors]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testTakeKeepsLevelsAndDropsEdges]' started.
@@ -4766,10 +4794,10 @@ Test Case '-[MouthLifeCoreTests.ControlMergeTests testTakeKeepsLevelsAndDropsEdg
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testUsesTheWebStickThresholdComparedWithGreaterThan]' started.
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testUsesTheWebStickThresholdComparedWithGreaterThan]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlMergeTests testWalkingWithAutoScrubCleansAndWithoutItDoesNot]' started.
-Test Case '-[MouthLifeCoreTests.ControlMergeTests testWalkingWithAutoScrubCleansAndWithoutItDoesNot]' passed (3.956 seconds).
-Test Suite 'ControlMergeTests' passed at 2026-12-28 11:25:48.720.
-	 Executed 10 tests, with 0 failures (0 unexpected) in 3.966 (3.967) seconds
-Test Suite 'ControlModelTests' started at 2026-12-28 11:25:48.720.
+Test Case '-[MouthLifeCoreTests.ControlMergeTests testWalkingWithAutoScrubCleansAndWithoutItDoesNot]' passed (2.974 seconds).
+Test Suite 'ControlMergeTests' passed at 2026-12-28 12:08:29.490.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 2.983 (2.983) seconds
+Test Suite 'ControlModelTests' started at 2026-12-28 12:08:29.490.
 Test Case '-[MouthLifeCoreTests.ControlModelTests testActionsAndScopes]' started.
 Test Case '-[MouthLifeCoreTests.ControlModelTests testActionsAndScopes]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlModelTests testDefaultTables]' started.
@@ -4784,11 +4812,11 @@ Test Case '-[MouthLifeCoreTests.ControlModelTests testReadModifyWrite]' started.
 Test Case '-[MouthLifeCoreTests.ControlModelTests testReadModifyWrite]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlModelTests testValidation]' started.
 Test Case '-[MouthLifeCoreTests.ControlModelTests testValidation]' passed (0.002 seconds).
-Test Suite 'ControlModelTests' passed at 2026-12-28 11:25:48.725.
-	 Executed 7 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
-Test Suite 'ControlRuntimeTests' started at 2026-12-28 11:25:48.725.
+Test Suite 'ControlModelTests' passed at 2026-12-28 12:08:29.496.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+Test Suite 'ControlRuntimeTests' started at 2026-12-28 12:08:29.496.
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testGlyphFamilies]' started.
-Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testGlyphFamilies]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testGlyphFamilies]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testLabels]' started.
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testLabels]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testLegends]' started.
@@ -4805,9 +4833,9 @@ Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testResolver]' started.
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testResolver]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testResolverScrubByClass]' started.
 Test Case '-[MouthLifeCoreTests.ControlRuntimeTests testResolverScrubByClass]' passed (0.001 seconds).
-Test Suite 'ControlRuntimeTests' passed at 2026-12-28 11:25:48.738.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 0.013 (0.013) seconds
-Test Suite 'ControlScrubDefaultTests' started at 2026-12-28 11:25:48.738.
+Test Suite 'ControlRuntimeTests' passed at 2026-12-28 12:08:29.511.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.015 (0.015) seconds
+Test Suite 'ControlScrubDefaultTests' started at 2026-12-28 12:08:29.511.
 Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testADeliberateWriterReadsTheModeInForce]' started.
 Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testADeliberateWriterReadsTheModeInForce]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testScrubModeInForce]' started.
@@ -4820,38 +4848,38 @@ Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testTheGenericWriterMar
 Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testTheGenericWriterMarksAScrubModeChange]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testTheResolverToggleTakesTheVersionAndTheClass]' started.
 Test Case '-[MouthLifeCoreTests.ControlScrubDefaultTests testTheResolverToggleTakesTheVersionAndTheClass]' passed (0.001 seconds).
-Test Suite 'ControlScrubDefaultTests' passed at 2026-12-28 11:25:48.742.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
-Test Suite 'ControlSessionTests' started at 2026-12-28 11:25:48.742.
+Test Suite 'ControlScrubDefaultTests' passed at 2026-12-28 12:08:29.514.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'ControlSessionTests' started at 2026-12-28 12:08:29.514.
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7AHoldAcrossALetGoStops]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7AHoldAcrossALetGoStops]' passed (0.103 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7AHoldAcrossALetGoStops]' passed (0.100 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7FlossHeldOneSecondFiresAsOftenAsTheCooldownAllows]' started.
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7FlossHeldOneSecondFiresAsOftenAsTheCooldownAllows]' passed (0.093 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7TapModeGivesOne]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7TapModeGivesOne]' passed (0.097 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7TapModeGivesOne]' passed (0.089 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7ZipRuleOneZipPerHold]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7ZipRuleOneZipPerHold]' passed (0.261 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA7ZipRuleOneZipPerHold]' passed (0.245 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8FiresOnTheFirstFullStepAndNeverTwiceForTheSameFill]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8FiresOnTheFirstFullStepAndNeverTwiceForTheSameFill]' passed (0.231 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8FiresOnTheFirstFullStepAndNeverTwiceForTheSameFill]' passed (0.242 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8HeldBackAStoredAutoFireActsAsPress]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8HeldBackAStoredAutoFireActsAsPress]' passed (0.094 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8HeldBackAStoredAutoFireActsAsPress]' passed (0.108 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8OverdriveStartsFullAndWaitsForThePlayer]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8OverdriveStartsFullAndWaitsForThePlayer]' passed (0.192 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8OverdriveStartsFullAndWaitsForThePlayer]' passed (0.176 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8PressModeIsUnchanged]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8PressModeIsUnchanged]' passed (0.098 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8PressModeIsUnchanged]' passed (0.090 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8SealReachabilityInEveryCity]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8SealReachabilityInEveryCity]' passed (19.554 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testA8SealReachabilityInEveryCity]' passed (18.531 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testAModeChangeLetsGoOfTheLatchAndAHeldFloss]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testAModeChangeLetsGoOfTheLatchAndAHeldFloss]' passed (0.072 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testAModeChangeLetsGoOfTheLatchAndAHeldFloss]' passed (0.071 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testTheMacMergesControlsOnlyInTheStageStep]' started.
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testTheMacMergesControlsOnlyInTheStageStep]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSessionTests testTwoMinuteBrushCodeNeverReadsTheControlsLanes]' started.
-Test Case '-[MouthLifeCoreTests.ControlSessionTests testTwoMinuteBrushCodeNeverReadsTheControlsLanes]' passed (0.016 seconds).
-Test Suite 'ControlSessionTests' passed at 2026-12-28 11:26:09.558.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 20.815 (20.816) seconds
-Test Suite 'ControlSettingsIsolationTests' started at 2026-12-28 11:26:09.558.
+Test Case '-[MouthLifeCoreTests.ControlSessionTests testTwoMinuteBrushCodeNeverReadsTheControlsLanes]' passed (0.015 seconds).
+Test Suite 'ControlSessionTests' passed at 2026-12-28 12:08:49.280.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 19.764 (19.765) seconds
+Test Suite 'ControlSettingsIsolationTests' started at 2026-12-28 12:08:49.280.
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testAChosenHoldStaysOutOfTheCodeAndTheSave]' started.
-Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testAChosenHoldStaysOutOfTheCodeAndTheSave]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testAChosenHoldStaysOutOfTheCodeAndTheSave]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testEraseSaveKeepsTheControlsSettings]' started.
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testEraseSaveKeepsTheControlsSettings]' passed (0.007 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testNeitherTheCodeNorTheStoredSaveMentionsTheControls]' started.
@@ -4859,10 +4887,10 @@ Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testNeitherTheCode
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testTheSaveCodeNeverReadsTheKey]' started.
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testTheSaveCodeNeverReadsTheKey]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testTheSyncCodeDecodesToTheSameSaveWithAndWithoutTheControlsKey]' started.
-Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testTheSyncCodeDecodesToTheSameSaveWithAndWithoutTheControlsKey]' passed (0.002 seconds).
-Test Suite 'ControlSettingsIsolationTests' passed at 2026-12-28 11:26:09.575.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.017 (0.017) seconds
-Test Suite 'ControlSettingsTests' started at 2026-12-28 11:26:09.575.
+Test Case '-[MouthLifeCoreTests.ControlSettingsIsolationTests testTheSyncCodeDecodesToTheSameSaveWithAndWithoutTheControlsKey]' passed (0.003 seconds).
+Test Suite 'ControlSettingsIsolationTests' passed at 2026-12-28 12:08:49.296.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
+Test Suite 'ControlSettingsTests' started at 2026-12-28 12:08:49.296.
 Test Case '-[MouthLifeCoreTests.ControlSettingsTests testA4RmwEndToEndWithLeftShift]' started.
 Test Case '-[MouthLifeCoreTests.ControlSettingsTests testA4RmwEndToEndWithLeftShift]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSettingsTests testAChangeIsWrittenByReadModifyWrite]' started.
@@ -4887,13 +4915,13 @@ Test Case '-[MouthLifeCoreTests.ControlSettingsTests testReadModifyWriteVectors]
 Test Case '-[MouthLifeCoreTests.ControlSettingsTests testReadModifyWriteVectors]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlSettingsTests testTheTwoSettingsChangeIndependently]' started.
 Test Case '-[MouthLifeCoreTests.ControlSettingsTests testTheTwoSettingsChangeIndependently]' passed (0.000 seconds).
-Test Suite 'ControlSettingsTests' passed at 2026-12-28 11:26:09.582.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 0.006 (0.007) seconds
-Test Suite 'ControlsFollowUps212Tests' started at 2026-12-28 11:26:09.582.
+Test Suite 'ControlSettingsTests' passed at 2026-12-28 12:08:49.302.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.005 (0.006) seconds
+Test Suite 'ControlsFollowUps212Tests' started at 2026-12-28 12:08:49.302.
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testASpaceConflictOnAMacWarnsFirstThenOffersReplace]' started.
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testASpaceConflictOnAMacWarnsFirstThenOffersReplace]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testByDefaultTheKeycapReadsTheStoredSwapSticks]' started.
-Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testByDefaultTheKeycapReadsTheStoredSwapSticks]' passed (0.165 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testByDefaultTheKeycapReadsTheStoredSwapSticks]' passed (0.237 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testEnterShowsItsWarningEverywhereAndCancelChangesNothing]' started.
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testEnterShowsItsWarningEverywhereAndCancelChangesNothing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testEveryLanePStringIsInTheCatalogAndNoLongerPending]' started.
@@ -4915,7 +4943,7 @@ Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testTheOptionNamesAreT
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetCopy]' started.
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetCopy]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetRowIsInTheFocusOrderAfterTheOptionsAndBeforeTheResets]' started.
-Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetRowIsInTheFocusOrderAfterTheOptionsAndBeforeTheResets]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetRowIsInTheFocusOrderAfterTheOptionsAndBeforeTheResets]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetRowShowsOnlyUnderTheNewDefaults]' started.
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testThePresetRowShowsOnlyUnderTheNewDefaults]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testTheScreenDrawsThePresetRowAndTheWarningWords]' started.
@@ -4930,9 +4958,9 @@ Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testWithNoOwnKeysThePr
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testWithNoOwnKeysThePresetSwitchesAtOnceAndSaysSo]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testWithOwnKeysThePresetAsksFirstAndCancelChangesNothing]' started.
 Test Case '-[MouthLifeCoreTests.ControlsFollowUps212Tests testWithOwnKeysThePresetAsksFirstAndCancelChangesNothing]' passed (0.000 seconds).
-Test Suite 'ControlsFollowUps212Tests' passed at 2026-12-28 11:26:09.765.
-	 Executed 20 tests, with 0 failures (0 unexpected) in 0.181 (0.182) seconds
-Test Suite 'ControlsGuideTests' started at 2026-12-28 11:26:09.765.
+Test Suite 'ControlsFollowUps212Tests' passed at 2026-12-28 12:08:49.555.
+	 Executed 20 tests, with 0 failures (0 unexpected) in 0.252 (0.253) seconds
+Test Suite 'ControlsGuideTests' started at 2026-12-28 12:08:49.555.
 Test Case '-[MouthLifeCoreTests.ControlsGuideTests testAPhantomControllerGivesTouchOnIPadUntilItIsTheLastGameplayInput]' started.
 Test Case '-[MouthLifeCoreTests.ControlsGuideTests testAPhantomControllerGivesTouchOnIPadUntilItIsTheLastGameplayInput]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsGuideTests testHowButtonsWork]' started.
@@ -4950,10 +4978,10 @@ Test Case '-[MouthLifeCoreTests.ControlsGuideTests testTheGuideSchemeOfEachInput
 Test Case '-[MouthLifeCoreTests.ControlsGuideTests testThePadNameComesFromTheFirstControllerWithAnExtendedGamepad]' started.
 Test Case '-[MouthLifeCoreTests.ControlsGuideTests testThePadNameComesFromTheFirstControllerWithAnExtendedGamepad]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsGuideTests testTodaysMacInputEqualsTheLegacyDefaults]' started.
-Test Case '-[MouthLifeCoreTests.ControlsGuideTests testTodaysMacInputEqualsTheLegacyDefaults]' passed (0.017 seconds).
-Test Suite 'ControlsGuideTests' passed at 2026-12-28 11:26:09.783.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 0.018 (0.019) seconds
-Test Suite 'ControlsHowButtonsTests' started at 2026-12-28 11:26:09.783.
+Test Case '-[MouthLifeCoreTests.ControlsGuideTests testTodaysMacInputEqualsTheLegacyDefaults]' passed (0.018 seconds).
+Test Suite 'ControlsGuideTests' passed at 2026-12-28 12:08:49.575.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.020 (0.020) seconds
+Test Suite 'ControlsHowButtonsTests' started at 2026-12-28 12:08:49.575.
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testEachChoiceRowIsACursorStopInOrder]' started.
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testEachChoiceRowIsACursorStopInOrder]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testEachSectionsScrubRowUsesItsOwnMode]' started.
@@ -4967,51 +4995,51 @@ Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheBlockShowsWhatIsI
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheChoiceWordsAndHelpLines]' started.
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheChoiceWordsAndHelpLines]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheScreenDrawsAndStoresEveryChoice]' started.
-Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheScreenDrawsAndStoresEveryChoice]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheScreenDrawsAndStoresEveryChoice]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheWordsAreTranslatedAndNoLongerPending]' started.
 Test Case '-[MouthLifeCoreTests.ControlsHowButtonsTests testTheWordsAreTranslatedAndNoLongerPending]' passed (0.001 seconds).
-Test Suite 'ControlsHowButtonsTests' passed at 2026-12-28 11:26:09.789.
-	 Executed 8 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
-Test Suite 'ControlsLinksNativeTests' started at 2026-12-28 11:26:09.789.
+Test Suite 'ControlsHowButtonsTests' passed at 2026-12-28 12:08:49.583.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+Test Suite 'ControlsLinksNativeTests' started at 2026-12-28 12:08:49.583.
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testEachSectionOpensTheTutorialOnItsScheme]' started.
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testEachSectionOpensTheTutorialOnItsScheme]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testEveryLanguageTranslatesTheLinks]' started.
-Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testEveryLanguageTranslatesTheLinks]' passed (0.009 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testEveryLanguageTranslatesTheLinks]' passed (0.011 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheHubControlsSheetOpensAtFullHeight]' started.
-Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheHubControlsSheetOpensAtFullHeight]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheHubControlsSheetOpensAtFullHeight]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheHubHasAControlsShortcutBesideHowToPlay]' started.
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheHubHasAControlsShortcutBesideHowToPlay]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheScreenOpensTheTutorialOnItsSectionAndComesBack]' started.
-Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheScreenOpensTheTutorialOnItsSectionAndComesBack]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheScreenOpensTheTutorialOnItsSectionAndComesBack]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheTutorialLinksToTheControlsScreen]' started.
-Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheTutorialLinksToTheControlsScreen]' passed (0.002 seconds).
-Test Suite 'ControlsLinksNativeTests' passed at 2026-12-28 11:26:09.806.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
-Test Suite 'ControlsPadCursorTests' started at 2026-12-28 11:26:09.806.
+Test Case '-[MouthLifeCoreTests.ControlsLinksNativeTests testTheTutorialLinksToTheControlsScreen]' passed (0.003 seconds).
+Test Suite 'ControlsLinksNativeTests' passed at 2026-12-28 12:08:49.603.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.019 (0.020) seconds
+Test Suite 'ControlsPadCursorTests' started at 2026-12-28 12:08:49.603.
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testEveryIdIsRegisteredByTheScreen]' started.
-Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testEveryIdIsRegisteredByTheScreen]' passed (0.005 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testEveryIdIsRegisteredByTheScreen]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testMenuOrBClosesOnlyTheScreen]' started.
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testMenuOrBClosesOnlyTheScreen]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testNothingTheControllerMustReachIsASystemDialog]' started.
-Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testNothingTheControllerMustReachIsASystemDialog]' passed (0.006 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testNothingTheControllerMustReachIsASystemDialog]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testTheCursorDrawsItsOwnOutlineScrollsAndMovesVoiceOver]' started.
-Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testTheCursorDrawsItsOwnOutlineScrollsAndMovesVoiceOver]' passed (0.012 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testTheCursorDrawsItsOwnOutlineScrollsAndMovesVoiceOver]' passed (0.017 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testTheFocusOrderFollowsTheDesign]' started.
 Test Case '-[MouthLifeCoreTests.ControlsPadCursorTests testTheFocusOrderFollowsTheDesign]' passed (0.000 seconds).
-Test Suite 'ControlsPadCursorTests' passed at 2026-12-28 11:26:09.830.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.023 (0.024) seconds
-Test Suite 'ControlsPauseCardTests' started at 2026-12-28 11:26:09.830.
+Test Suite 'ControlsPadCursorTests' passed at 2026-12-28 12:08:49.632.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.029 (0.029) seconds
+Test Suite 'ControlsPauseCardTests' started at 2026-12-28 12:08:49.632.
 Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testEveryLanguageTranslatesTheLine]' started.
-Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testEveryLanguageTranslatesTheLine]' passed (0.009 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testEveryLanguageTranslatesTheLine]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testTheCoordinatorWiresTheToggleToTheSetting]' started.
 Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testTheCoordinatorWiresTheToggleToTheSetting]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testThePauseCardCarriesTheLineOnTheMacOnly]' started.
 Test Case '-[MouthLifeCoreTests.ControlsPauseCardTests testThePauseCardCarriesTheLineOnTheMacOnly]' passed (0.005 seconds).
-Test Suite 'ControlsPauseCardTests' passed at 2026-12-28 11:26:09.844.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.014 (0.014) seconds
-Test Suite 'ControlsRemapTests' started at 2026-12-28 11:26:09.844.
+Test Suite 'ControlsPauseCardTests' passed at 2026-12-28 12:08:49.648.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.015 (0.016) seconds
+Test Suite 'ControlsRemapTests' started at 2026-12-28 12:08:49.648.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testAControllerCanChangeAKeyThroughEveryDialog]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testAControllerCanChangeAKeyThroughEveryDialog]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testAControllerCanChangeAKeyThroughEveryDialog]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testAddPThenRemoveEscLeavesP]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testAddPThenRemoveEscLeavesP]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testAFullRowOffersNoAdd]' started.
@@ -5025,17 +5053,17 @@ Test Case '-[MouthLifeCoreTests.ControlsRemapTests testButtonNamesChoicesAndBran
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testCancelGoesOneStepBack]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testCancelGoesOneStepBack]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testCaptureListensOnlyInsideTheApp]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testCaptureListensOnlyInsideTheApp]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testCaptureListensOnlyInsideTheApp]' passed (0.007 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testConfirmResetWithoutTheQuestionDoesNothing]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testConfirmResetWithoutTheQuestionDoesNothing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEachRowIsOneAccessibleElementWithItsChipsAsActions]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEachRowIsOneAccessibleElementWithItsChipsAsActions]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEachRowIsOneAccessibleElementWithItsChipsAsActions]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryEditVectorRoundTripsThroughTheStoredValue]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryEditVectorRoundTripsThroughTheStoredValue]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryEditVectorRoundTripsThroughTheStoredValue]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryRemapStringIsInTheCatalogAndNoLongerPending]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryRemapStringIsInTheCatalogAndNoLongerPending]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryRemapStringIsInTheCatalogAndNoLongerPending]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryValidateVectorLandsWhereTheSharedCheckSays]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryValidateVectorLandsWhereTheSharedCheckSays]' passed (0.026 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testEveryValidateVectorLandsWhereTheSharedCheckSays]' passed (0.033 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testMoveOpensAsFourDirectionRows]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testMoveOpensAsFourDirectionRows]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testReplaceIsWithheldWhereItWouldEmptyAnActionWithADefault]' started.
@@ -5045,34 +5073,34 @@ Test Case '-[MouthLifeCoreTests.ControlsRemapTests testResetAllResetsEveryContro
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testResetThisRowResetsOneAction]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testResetThisRowResetsOneAction]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testResettingOneInputKeepsTheOther]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testResettingOneInputKeepsTheOther]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testResettingOneInputKeepsTheOther]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testSwapIsOfferedOnlyWhenChangingASlot]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testSwapIsOfferedOnlyWhenChangingASlot]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testSwapIsOfferedOnlyWhenChangingASlot]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheDefaultsComeFromTheDefaultsVersion]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheDefaultsComeFromTheDefaultsVersion]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheDefaultsComeFromTheDefaultsVersion]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheFocusOrderWithRemapRows]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheFocusOrderWithRemapRows]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheLastKeyOfAnActionWithADefaultCannotBeRemoved]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheLastKeyOfAnActionWithADefaultCannotBeRemoved]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheListOffersOnlyWhatTheCheckAccepts]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheListOffersOnlyWhatTheCheckAccepts]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheListOffersOnlyWhatTheCheckAccepts]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheModelAndResetFollowTheScreensVersion]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheModelAndResetFollowTheScreensVersion]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheRemapCopy]' started.
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheRemapCopy]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheScreenRegistersEveryRowAndDialogControl]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheScreenRegistersEveryRowAndDialogControl]' passed (0.011 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheScreenRegistersEveryRowAndDialogControl]' passed (0.014 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheShiftWarningNamesItsKeyAndCancelChangesNothing]' started.
-Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheShiftWarningNamesItsKeyAndCancelChangesNothing]' passed (0.000 seconds).
-Test Suite 'ControlsRemapTests' passed at 2026-12-28 11:26:09.907.
-	 Executed 27 tests, with 0 failures (0 unexpected) in 0.062 (0.063) seconds
-Test Suite 'ControlsScreenNativeTests' started at 2026-12-28 11:26:09.907.
+Test Case '-[MouthLifeCoreTests.ControlsRemapTests testTheShiftWarningNamesItsKeyAndCancelChangesNothing]' passed (0.001 seconds).
+Test Suite 'ControlsRemapTests' passed at 2026-12-28 12:08:49.733.
+	 Executed 27 tests, with 0 failures (0 unexpected) in 0.083 (0.085) seconds
+Test Suite 'ControlsScreenNativeTests' started at 2026-12-28 12:08:49.733.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testAListOfNamesReadsAsOneSentence]' started.
-Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testAListOfNamesReadsAsOneSentence]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testAListOfNamesReadsAsOneSentence]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testChipsCarryTheirSpokenNames]' started.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testChipsCarryTheirSpokenNames]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testEveryLanguageTranslatesTheNativeStrings]' started.
-Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testEveryLanguageTranslatesTheNativeStrings]' passed (0.009 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testEveryLanguageTranslatesTheNativeStrings]' passed (0.013 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testEveryRowHasAName]' started.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testEveryRowHasAName]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testIPhoneTouchRowsNameTheHudsControlsAndTheWayWithoutAGesture]' started.
@@ -5090,22 +5118,22 @@ Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheMoveRowReadsWAS
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheNewXcodeFileIsInTheAppTarget]' started.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheNewXcodeFileIsInTheAppTarget]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testThePauseCardOpensTheScreenAsASheetOnEveryOS]' started.
-Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testThePauseCardOpensTheScreenAsASheetOnEveryOS]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testThePauseCardOpensTheScreenAsASheetOnEveryOS]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testThePictureCalloutsAreNumberedInTheDesignsOrder]' started.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testThePictureCalloutsAreNumberedInTheDesignsOrder]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheScreenIsBuiltFromTheGuideModelAndStandardControls]' started.
-Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheScreenIsBuiltFromTheGuideModelAndStandardControls]' passed (0.007 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheScreenIsBuiltFromTheGuideModelAndStandardControls]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTouchGuideMatchesTheHud]' started.
-Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTouchGuideMatchesTheHud]' passed (0.008 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTouchGuideMatchesTheHud]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTouchPictureIsDecorative]' started.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTouchPictureIsDecorative]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTutorialPartsAreOpenedUpForTheScreen]' started.
-Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTutorialPartsAreOpenedUpForTheScreen]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheTutorialPartsAreOpenedUpForTheScreen]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheWebKeepsItsOwnTouchWords]' started.
 Test Case '-[MouthLifeCoreTests.ControlsScreenNativeTests testTheWebKeepsItsOwnTouchWords]' passed (0.000 seconds).
-Test Suite 'ControlsScreenNativeTests' passed at 2026-12-28 11:26:09.941.
-	 Executed 18 tests, with 0 failures (0 unexpected) in 0.033 (0.034) seconds
-Test Suite 'DeferredHealthOfferTests' started at 2026-12-28 11:26:09.941.
+Test Suite 'ControlsScreenNativeTests' passed at 2026-12-28 12:08:49.772.
+	 Executed 18 tests, with 0 failures (0 unexpected) in 0.038 (0.039) seconds
+Test Suite 'DeferredHealthOfferTests' started at 2026-12-28 12:08:49.772.
 Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testCandidateKeepsLatestAndExpiresAtOneHourIndependentlyOfOfferFlag]' started.
 Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testCandidateKeepsLatestAndExpiresAtOneHourIndependentlyOfOfferFlag]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testDeferredOfferPersistsAcrossUnansweredPresentationAndRelaunch]' started.
@@ -5116,32 +5144,32 @@ Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testEraseRunnerPersists
 Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testEraseRunnerPersistsIntentReusesCutoffAndRetriesOnlyUnfinishedSteps]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testEraseRunnerRefusesProgressWhenCutoffWriteFails]' started.
 Test Case '-[MouthLifeCoreTests.DeferredHealthOfferTests testEraseRunnerRefusesProgressWhenCutoffWriteFails]' passed (0.000 seconds).
-Test Suite 'DeferredHealthOfferTests' passed at 2026-12-28 11:26:09.942.
+Test Suite 'DeferredHealthOfferTests' passed at 2026-12-28 12:08:49.774.
 	 Executed 5 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
-Test Suite 'DentalChartQuizL10nTests' started at 2026-12-28 11:26:09.942.
+Test Suite 'DentalChartQuizL10nTests' started at 2026-12-28 12:08:49.774.
 Test Case '-[MouthLifeCoreTests.DentalChartQuizL10nTests testQuizPromptNamesTheToothInSpanish]' started.
-Test Case '-[MouthLifeCoreTests.DentalChartQuizL10nTests testQuizPromptNamesTheToothInSpanish]' passed (0.009 seconds).
+Test Case '-[MouthLifeCoreTests.DentalChartQuizL10nTests testQuizPromptNamesTheToothInSpanish]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.DentalChartQuizL10nTests testQuizPromptStaysEnglishByDefault]' started.
 Test Case '-[MouthLifeCoreTests.DentalChartQuizL10nTests testQuizPromptStaysEnglishByDefault]' passed (0.000 seconds).
-Test Suite 'DentalChartQuizL10nTests' passed at 2026-12-28 11:26:09.951.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.009) seconds
-Test Suite 'DentalChartSideTests' started at 2026-12-28 11:26:09.951.
+Test Suite 'DentalChartQuizL10nTests' passed at 2026-12-28 12:08:49.785.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.010 (0.010) seconds
+Test Suite 'DentalChartSideTests' started at 2026-12-28 12:08:49.785.
 Test Case '-[MouthLifeCoreTests.DentalChartSideTests testCrownNamesFollowTheMirror]' started.
 Test Case '-[MouthLifeCoreTests.DentalChartSideTests testCrownNamesFollowTheMirror]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DentalChartSideTests testEveryCrownHasOneUpperAndOneLowerTooth]' started.
 Test Case '-[MouthLifeCoreTests.DentalChartSideTests testEveryCrownHasOneUpperAndOneLowerTooth]' passed (0.000 seconds).
-Test Suite 'DentalChartSideTests' passed at 2026-12-28 11:26:09.952.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
-Test Suite 'DiveSpendTests' started at 2026-12-28 11:26:09.952.
+Test Suite 'DentalChartSideTests' passed at 2026-12-28 12:08:49.785.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'DiveSpendTests' started at 2026-12-28 12:08:49.785.
 Test Case '-[MouthLifeCoreTests.DiveSpendTests testDiveRunTrackerHandlesBeaconsDuplicatesDelayedDeliveryRetryAndErase]' started.
-Test Case '-[MouthLifeCoreTests.DiveSpendTests testDiveRunTrackerHandlesBeaconsDuplicatesDelayedDeliveryRetryAndErase]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.DiveSpendTests testDiveRunTrackerHandlesBeaconsDuplicatesDelayedDeliveryRetryAndErase]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.DiveSpendTests testNativeUnspentBeaconDebitsEvenWithZeroSurgeDelta]' started.
-Test Case '-[MouthLifeCoreTests.DiveSpendTests testNativeUnspentBeaconDebitsEvenWithZeroSurgeDelta]' passed (0.158 seconds).
+Test Case '-[MouthLifeCoreTests.DiveSpendTests testNativeUnspentBeaconDebitsEvenWithZeroSurgeDelta]' passed (0.149 seconds).
 Test Case '-[MouthLifeCoreTests.DiveSpendTests testWatchOverdriveArrivesDuringDive]' started.
-Test Case '-[MouthLifeCoreTests.DiveSpendTests testWatchOverdriveArrivesDuringDive]' passed (0.147 seconds).
-Test Suite 'DiveSpendTests' passed at 2026-12-28 11:26:10.257.
+Test Case '-[MouthLifeCoreTests.DiveSpendTests testWatchOverdriveArrivesDuringDive]' passed (0.156 seconds).
+Test Suite 'DiveSpendTests' passed at 2026-12-28 12:08:50.091.
 	 Executed 3 tests, with 0 failures (0 unexpected) in 0.305 (0.306) seconds
-Test Suite 'DuoHingeMouthTests' started at 2026-12-28 11:26:10.257.
+Test Suite 'DuoHingeMouthTests' started at 2026-12-28 12:08:50.091.
 Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testAJawGoingAwayKeepsItsGapWhileItFades]' started.
 Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testAJawGoingAwayKeepsItsGapWhileItFades]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testAJawThatIsNotShowingFadesInAtTheHingesGap]' started.
@@ -5152,9 +5180,9 @@ Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testOnlyAPartlyOpenHingeShows
 Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testOnlyAPartlyOpenHingeShowsTheUpperJaw]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testTheGapFollowsTheHinge]' started.
 Test Case '-[MouthLifeCoreTests.DuoHingeMouthTests testTheGapFollowsTheHinge]' passed (0.000 seconds).
-Test Suite 'DuoHingeMouthTests' passed at 2026-12-28 11:26:10.258.
+Test Suite 'DuoHingeMouthTests' passed at 2026-12-28 12:08:50.092.
 	 Executed 5 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
-Test Suite 'DuoSplitTests' started at 2026-12-28 11:26:10.258.
+Test Suite 'DuoSplitTests' started at 2026-12-28 12:08:50.092.
 Test Case '-[MouthLifeCoreTests.DuoSplitTests testABookFoldSplitsSideBySideWithAClearGutter]' started.
 Test Case '-[MouthLifeCoreTests.DuoSplitTests testABookFoldSplitsSideBySideWithAClearGutter]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DuoSplitTests testAStageInABookPlaysOnTheRightPageOrTheLeftForALeftHandedPlayer]' started.
@@ -5165,18 +5193,18 @@ Test Case '-[MouthLifeCoreTests.DuoSplitTests testATabletopFoldStacksTheUprightP
 Test Case '-[MouthLifeCoreTests.DuoSplitTests testATabletopFoldStacksTheUprightPageFirst]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.DuoSplitTests testNoSplitWithoutAUsableFold]' started.
 Test Case '-[MouthLifeCoreTests.DuoSplitTests testNoSplitWithoutAUsableFold]' passed (0.000 seconds).
-Test Suite 'DuoSplitTests' passed at 2026-12-28 11:26:10.259.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
-Test Suite 'EnamelCrystalShapeTests' started at 2026-12-28 11:26:10.259.
+Test Suite 'DuoSplitTests' passed at 2026-12-28 12:08:50.092.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'EnamelCrystalShapeTests' started at 2026-12-28 12:08:50.092.
 Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheAtomsStayInsideAnUprightPhone]' started.
-Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheAtomsStayInsideAnUprightPhone]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheAtomsStayInsideAnUprightPhone]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheCrystalFitsTheOpeningsCameraBox]' started.
-Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheCrystalFitsTheOpeningsCameraBox]' passed (0.007 seconds).
+Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheCrystalFitsTheOpeningsCameraBox]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheGemsHighlightStaysDim]' started.
-Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheGemsHighlightStaysDim]' passed (0.012 seconds).
-Test Suite 'EnamelCrystalShapeTests' passed at 2026-12-28 11:26:10.279.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.020 (0.020) seconds
-Test Suite 'FinaleFramingTests' started at 2026-12-28 11:26:10.279.
+Test Case '-[MouthLifeCoreTests.EnamelCrystalShapeTests testTheGemsHighlightStaysDim]' passed (0.013 seconds).
+Test Suite 'EnamelCrystalShapeTests' passed at 2026-12-28 12:08:50.117.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.025 (0.025) seconds
+Test Suite 'FinaleFramingTests' started at 2026-12-28 12:08:50.117.
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testARocketStillClimbsFromItsStartToItsBurst]' started.
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testARocketStillClimbsFromItsStartToItsBurst]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testAShellThatBloomsIntoTheEmblemIsDrawnInTowardsTheMiddle]' started.
@@ -5188,7 +5216,7 @@ Test Case '-[MouthLifeCoreTests.FinaleFramingTests testSidewaysPhoneLiftsThePriz
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheFireworksBurnBehindThePartOfTheCityInThePicture]' started.
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheFireworksBurnBehindThePartOfTheCityInThePicture]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheHeroShotFliesWithNoJumpAndHandsOverForTheSign]' started.
-Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheHeroShotFliesWithNoJumpAndHandsOverForTheSign]' passed (0.013 seconds).
+Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheHeroShotFliesWithNoJumpAndHandsOverForTheSign]' passed (0.014 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheHeroShotStandsCloseAndFacesEveryBuilding]' started.
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheHeroShotStandsCloseAndFacesEveryBuilding]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testTheShowBeforeTheEmblemKeepsTheSharedFraming]' started.
@@ -5205,25 +5233,25 @@ Test Case '-[MouthLifeCoreTests.FinaleFramingTests testVaultDiamondFollowsThePor
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testVaultDiamondFollowsThePortraitFrameAndHoldsBetweenCuts]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testWithMotionTheFramingEasesWithNoJump]' started.
 Test Case '-[MouthLifeCoreTests.FinaleFramingTests testWithMotionTheFramingEasesWithNoJump]' passed (0.002 seconds).
-Test Suite 'FinaleFramingTests' passed at 2026-12-28 11:26:10.298.
-	 Executed 14 tests, with 0 failures (0 unexpected) in 0.018 (0.019) seconds
-Test Suite 'FinaleLevelTests' started at 2026-12-28 11:26:10.298.
+Test Suite 'FinaleFramingTests' passed at 2026-12-28 12:08:50.139.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.021 (0.022) seconds
+Test Suite 'FinaleLevelTests' started at 2026-12-28 12:08:50.139.
 Test Case '-[MouthLifeCoreTests.FinaleLevelTests testLowLevelHalvesTheFinaleSmoothingAndPhonesStayAt2X]' started.
 Test Case '-[MouthLifeCoreTests.FinaleLevelTests testLowLevelHalvesTheFinaleSmoothingAndPhonesStayAt2X]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleLevelTests testOnlyTheLowLevelDoesWithoutBloomAndNoneGetsMore]' started.
 Test Case '-[MouthLifeCoreTests.FinaleLevelTests testOnlyTheLowLevelDoesWithoutBloomAndNoneGetsMore]' passed (0.000 seconds).
-Test Suite 'FinaleLevelTests' passed at 2026-12-28 11:26:10.298.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'FinalePathAndLightsTests' started at 2026-12-28 11:26:10.298.
+Test Suite 'FinaleLevelTests' passed at 2026-12-28 12:08:50.139.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+Test Suite 'FinalePathAndLightsTests' started at 2026-12-28 12:08:50.140.
 Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testAsManyLightsHangFreeAsOnTheWeb]' started.
-Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testAsManyLightsHangFreeAsOnTheWeb]' passed (0.061 seconds).
+Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testAsManyLightsHangFreeAsOnTheWeb]' passed (0.075 seconds).
 Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testTheClimbsTubeShowsItsOutside]' started.
-Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testTheClimbsTubeShowsItsOutside]' passed (0.041 seconds).
+Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testTheClimbsTubeShowsItsOutside]' passed (0.076 seconds).
 Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testThePathLiesOnTheRockAsOnTheWeb]' started.
-Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testThePathLiesOnTheRockAsOnTheWeb]' passed (0.014 seconds).
-Test Suite 'FinalePathAndLightsTests' passed at 2026-12-28 11:26:10.414.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.116 (0.116) seconds
-Test Suite 'FinaleShowTimeTests' started at 2026-12-28 11:26:10.414.
+Test Case '-[MouthLifeCoreTests.FinalePathAndLightsTests testThePathLiesOnTheRockAsOnTheWeb]' passed (0.021 seconds).
+Test Suite 'FinalePathAndLightsTests' passed at 2026-12-28 12:08:50.312.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.172 (0.172) seconds
+Test Suite 'FinaleShowTimeTests' started at 2026-12-28 12:08:50.312.
 Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testAnOpeningFlightComesBeforeTimeZeroAndTheSongWaitsForIt]' started.
 Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testAnOpeningFlightComesBeforeTimeZeroAndTheSongWaitsForIt]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testASongThatWouldNotStartIsTriedAgainOnceASecond]' started.
@@ -5242,39 +5270,39 @@ Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testTheSongDueEitherSideOfTh
 Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testTheSongDueEitherSideOfTheHandOverToTheEnding]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testTimeIsZeroBeforeTheShowAndHoldsStillWhilePaused]' started.
 Test Case '-[MouthLifeCoreTests.FinaleShowTimeTests testTimeIsZeroBeforeTheShowAndHoldsStillWhilePaused]' passed (0.000 seconds).
-Test Suite 'FinaleShowTimeTests' passed at 2026-12-28 11:26:10.415.
+Test Suite 'FinaleShowTimeTests' passed at 2026-12-28 12:08:50.313.
 	 Executed 9 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'FinaleSkyStripsTests' started at 2026-12-28 11:26:10.415.
+Test Suite 'FinaleSkyStripsTests' started at 2026-12-28 12:08:50.313.
 Test Case '-[MouthLifeCoreTests.FinaleSkyStripsTests testTheCreditsSkiesAreDecodedBeforeTheShow]' started.
-Test Case '-[MouthLifeCoreTests.FinaleSkyStripsTests testTheCreditsSkiesAreDecodedBeforeTheShow]' passed (0.005 seconds).
-Test Suite 'FinaleSkyStripsTests' passed at 2026-12-28 11:26:10.420.
-	 Executed 1 test, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
-Test Suite 'FinaleSkyTests' started at 2026-12-28 11:26:10.420.
+Test Case '-[MouthLifeCoreTests.FinaleSkyStripsTests testTheCreditsSkiesAreDecodedBeforeTheShow]' passed (0.006 seconds).
+Test Suite 'FinaleSkyStripsTests' passed at 2026-12-28 12:08:50.320.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+Test Suite 'FinaleSkyTests' started at 2026-12-28 12:08:50.320.
 Test Case '-[MouthLifeCoreTests.FinaleSkyTests testEveryCityOnTheGroundHasItsEveningAndItJoinsUp]' started.
-Test Case '-[MouthLifeCoreTests.FinaleSkyTests testEveryCityOnTheGroundHasItsEveningAndItJoinsUp]' passed (0.005 seconds).
+Test Case '-[MouthLifeCoreTests.FinaleSkyTests testEveryCityOnTheGroundHasItsEveningAndItJoinsUp]' passed (0.007 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleSkyTests testEveryShowWithTheCreditsLoadsEveryCitysSky]' started.
-Test Case '-[MouthLifeCoreTests.FinaleSkyTests testEveryShowWithTheCreditsLoadsEveryCitysSky]' passed (0.005 seconds).
-Test Suite 'FinaleSkyTests' passed at 2026-12-28 11:26:10.429.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.009) seconds
-Test Suite 'FinaleTourTests' started at 2026-12-28 11:26:10.429.
+Test Case '-[MouthLifeCoreTests.FinaleSkyTests testEveryShowWithTheCreditsLoadsEveryCitysSky]' passed (0.006 seconds).
+Test Suite 'FinaleSkyTests' passed at 2026-12-28 12:08:50.333.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.013 (0.013) seconds
+Test Suite 'FinaleTourTests' started at 2026-12-28 12:08:50.333.
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItFliesAsTheWebEditionDoes]' started.
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItFliesAsTheWebEditionDoes]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItHandsOverToTheShowExactly]' started.
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItHandsOverToTheShowExactly]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItNeverJumps]' started.
-Test Case '-[MouthLifeCoreTests.FinaleTourTests testItNeverJumps]' passed (0.011 seconds).
+Test Case '-[MouthLifeCoreTests.FinaleTourTests testItNeverJumps]' passed (0.015 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItsNotesEndBeforeTheShowsOwnMusic]' started.
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testItsNotesEndBeforeTheShowsOwnMusic]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FinaleTourTests testReduceMotionCutsBetweenStillViews]' started.
-Test Case '-[MouthLifeCoreTests.FinaleTourTests testReduceMotionCutsBetweenStillViews]' passed (0.004 seconds).
-Test Suite 'FinaleTourTests' passed at 2026-12-28 11:26:10.446.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.016 (0.017) seconds
-Test Suite 'FinaleTunnelLightTests' started at 2026-12-28 11:26:10.446.
+Test Case '-[MouthLifeCoreTests.FinaleTourTests testReduceMotionCutsBetweenStillViews]' passed (0.005 seconds).
+Test Suite 'FinaleTourTests' passed at 2026-12-28 12:08:50.355.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.022 (0.022) seconds
+Test Suite 'FinaleTunnelLightTests' started at 2026-12-28 12:08:50.355.
 Test Case '-[MouthLifeCoreTests.FinaleTunnelLightTests testTheTunnelsTeethGlowAsTheWebsDo]' started.
-Test Case '-[MouthLifeCoreTests.FinaleTunnelLightTests testTheTunnelsTeethGlowAsTheWebsDo]' passed (0.005 seconds).
-Test Suite 'FinaleTunnelLightTests' passed at 2026-12-28 11:26:10.451.
-	 Executed 1 test, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
-Test Suite 'FirstCityCoachTests' started at 2026-12-28 11:26:10.451.
+Test Case '-[MouthLifeCoreTests.FinaleTunnelLightTests testTheTunnelsTeethGlowAsTheWebsDo]' passed (0.007 seconds).
+Test Suite 'FinaleTunnelLightTests' passed at 2026-12-28 12:08:50.362.
+	 Executed 1 test, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+Test Suite 'FirstCityCoachTests' started at 2026-12-28 12:08:50.362.
 Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testEveryStepHasAShortLineThatFitsAPhone]' started.
 Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testEveryStepHasAShortLineThatFitsAPhone]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testIgnoresBadNumbers]' started.
@@ -5293,14 +5321,14 @@ Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testTicksThingsOffInAnyOrder
 Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testTicksThingsOffInAnyOrderAndNeverUnticksThem]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testWalksAFirstZoneInOrder]' started.
 Test Case '-[MouthLifeCoreTests.FirstCityCoachTests testWalksAFirstZoneInOrder]' passed (0.000 seconds).
-Test Suite 'FirstCityCoachTests' passed at 2026-12-28 11:26:10.452.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'FiveStarTests' started at 2026-12-28 11:26:10.452.
+Test Suite 'FirstCityCoachTests' passed at 2026-12-28 12:08:50.365.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'FiveStarTests' started at 2026-12-28 12:08:50.365.
 Test Case '-[MouthLifeCoreTests.FiveStarTests testFiveTipsOneUpEvenlyAroundWithValleysBetween]' started.
 Test Case '-[MouthLifeCoreTests.FiveStarTests testFiveTipsOneUpEvenlyAroundWithValleysBetween]' passed (0.000 seconds).
-Test Suite 'FiveStarTests' passed at 2026-12-28 11:26:10.452.
+Test Suite 'FiveStarTests' passed at 2026-12-28 12:08:50.365.
 	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'FrameMeterTests' started at 2026-12-28 11:26:10.452.
+Test Suite 'FrameMeterTests' started at 2026-12-28 12:08:50.365.
 Test Case '-[MouthLifeCoreTests.FrameMeterTests testAMissedRefreshIsLateAndALongGapIsAStall]' started.
 Test Case '-[MouthLifeCoreTests.FrameMeterTests testAMissedRefreshIsLateAndALongGapIsAStall]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FrameMeterTests testASteady60IsNotLateOnceTheMeterHasFollowedIt]' started.
@@ -5313,9 +5341,9 @@ Test Case '-[MouthLifeCoreTests.FrameMeterTests testTheBackgroundStartsANewWindo
 Test Case '-[MouthLifeCoreTests.FrameMeterTests testTheBackgroundStartsANewWindowAndCountsNothing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.FrameMeterTests testTheFramesOwnWorkAndTheMusicWaitAreKept]' started.
 Test Case '-[MouthLifeCoreTests.FrameMeterTests testTheFramesOwnWorkAndTheMusicWaitAreKept]' passed (0.000 seconds).
-Test Suite 'FrameMeterTests' passed at 2026-12-28 11:26:10.453.
+Test Suite 'FrameMeterTests' passed at 2026-12-28 12:08:50.367.
 	 Executed 6 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'GraphicsModelsTests' started at 2026-12-28 11:26:10.453.
+Test Suite 'GraphicsModelsTests' started at 2026-12-28 12:08:50.367.
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testAStagesTeethFillTheWallsAndTheArchIsOnlyForShow]' started.
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testAStagesTeethFillTheWallsAndTheArchIsOnlyForShow]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testBaltimoreSideTeethClearBothFoilsAndLanterns]' started.
@@ -5323,52 +5351,52 @@ Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testBaltimoreSideTeethClearB
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testEveryStageCrownCarriesAToothNumber]' started.
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testEveryStageCrownCarriesAToothNumber]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testEveryToothFillsItsPlaceWithItsFacesOutward]' started.
-Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testEveryToothFillsItsPlaceWithItsFacesOutward]' passed (0.057 seconds).
+Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testEveryToothFillsItsPlaceWithItsFacesOutward]' passed (0.081 seconds).
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testLoweredCrownsKeepTheirBuriedFeet]' started.
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testLoweredCrownsKeepTheirBuriedFeet]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testTheAppShipsTheWebsOwnFiles]' started.
-Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testTheAppShipsTheWebsOwnFiles]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testTheAppShipsTheWebsOwnFiles]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testTheFarRowUsesTheCitysOwnModelsWithinItsBudget]' started.
-Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testTheFarRowUsesTheCitysOwnModelsWithinItsBudget]' passed (0.394 seconds).
+Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testTheFarRowUsesTheCitysOwnModelsWithinItsBudget]' passed (0.426 seconds).
 Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testThePlaqueGridIsReadAsStoredEverywhere]' started.
-Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testThePlaqueGridIsReadAsStoredEverywhere]' passed (0.020 seconds).
-Test Suite 'GraphicsModelsTests' passed at 2026-12-28 11:26:10.931.
-	 Executed 8 tests, with 0 failures (0 unexpected) in 0.477 (0.478) seconds
-Test Suite 'GroundUnderTests' started at 2026-12-28 11:26:10.931.
+Test Case '-[MouthLifeCoreTests.GraphicsModelsTests testThePlaqueGridIsReadAsStoredEverywhere]' passed (0.015 seconds).
+Test Suite 'GraphicsModelsTests' passed at 2026-12-28 12:08:50.898.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.530 (0.531) seconds
+Test Suite 'GroundUnderTests' started at 2026-12-28 12:08:50.898.
 Test Case '-[MouthLifeCoreTests.GroundUnderTests testNeverBelowThePointUnderTheCentreAndEqualToItWithNoRadius]' started.
-Test Case '-[MouthLifeCoreTests.GroundUnderTests testNeverBelowThePointUnderTheCentreAndEqualToItWithNoRadius]' passed (0.012 seconds).
+Test Case '-[MouthLifeCoreTests.GroundUnderTests testNeverBelowThePointUnderTheCentreAndEqualToItWithNoRadius]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.GroundUnderTests testOnTheFlankOfAHillTheFootprintReachesTheUphillGround]' started.
 Test Case '-[MouthLifeCoreTests.GroundUnderTests testOnTheFlankOfAHillTheFootprintReachesTheUphillGround]' passed (0.000 seconds).
-Test Suite 'GroundUnderTests' passed at 2026-12-28 11:26:10.944.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.012 (0.013) seconds
-Test Suite 'GuideTriggersTests' started at 2026-12-28 11:26:10.944.
+Test Suite 'GroundUnderTests' passed at 2026-12-28 12:08:50.907.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.009) seconds
+Test Suite 'GuideTriggersTests' started at 2026-12-28 12:08:50.907.
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testAnAppStoreBuildIgnoresTheScreenshotArguments]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testAnAppStoreBuildIgnoresTheScreenshotArguments]' passed (0.006 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testAnAppStoreBuildIgnoresTheScreenshotArguments]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testEveryButtonPictureStatesItsScrubMode]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testEveryButtonPictureStatesItsScrubMode]' passed (0.049 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testEveryButtonPictureStatesItsScrubMode]' passed (0.029 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testEveryHomeEntryAndEveryDiveGoesThroughTheGuide]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testEveryHomeEntryAndEveryDiveGoesThroughTheGuide]' passed (0.014 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testEveryHomeEntryAndEveryDiveGoesThroughTheGuide]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheAutoScrubKeyRefIsItsAction]' started.
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheAutoScrubKeyRefIsItsAction]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheCardsFollowTheScrubMode]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheCardsFollowTheScrubMode]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheCardsFollowTheScrubMode]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheControlsCardFollowsTheScrubMode]' started.
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheControlsCardFollowsTheScrubMode]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheEditionIsTheWebsAndEarlierEditionsAreOfferedAgain]' started.
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheEditionIsTheWebsAndEarlierEditionsAreOfferedAgain]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideDrawsTheV2Keys]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideDrawsTheV2Keys]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideDrawsTheV2Keys]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideOpensOnTheControlsScreensInput]' started.
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideOpensOnTheControlsScreensInput]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideWorksByKeyboard]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideWorksByKeyboard]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheGuideWorksByKeyboard]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheHomeGuideAndTheControlsScreenReadOneRule]' started.
-Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheHomeGuideAndTheControlsScreenReadOneRule]' passed (0.010 seconds).
+Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheHomeGuideAndTheControlsScreenReadOneRule]' passed (0.007 seconds).
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheHomeOfferVectors]' started.
 Test Case '-[MouthLifeCoreTests.GuideTriggersTests testTheHomeOfferVectors]' passed (0.000 seconds).
-Test Suite 'GuideTriggersTests' passed at 2026-12-28 11:26:11.031.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 0.086 (0.087) seconds
-Test Suite 'HomeBalloonTests' started at 2026-12-28 11:26:11.031.
+Test Suite 'GuideTriggersTests' passed at 2026-12-28 12:08:50.963.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 0.055 (0.056) seconds
+Test Suite 'HomeBalloonTests' started at 2026-12-28 12:08:50.963.
 Test Case '-[MouthLifeCoreTests.HomeBalloonTests testItGrowsAndShrinksAtTheEnds]' started.
 Test Case '-[MouthLifeCoreTests.HomeBalloonTests testItGrowsAndShrinksAtTheEnds]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HomeBalloonTests testItIsNeverDrawnTallerThanItsShareOfThePicture]' started.
@@ -5382,17 +5410,17 @@ Test Case '-[MouthLifeCoreTests.HomeBalloonTests testTheHatByDate]' passed (0.00
 Test Case '-[MouthLifeCoreTests.HomeBalloonTests testTheWayAlongItsPathAndStillUnderReduceMotion]' started.
 Test Case '-[MouthLifeCoreTests.HomeBalloonTests testTheWayAlongItsPathAndStillUnderReduceMotion]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HomeBalloonTests testTwoMeshesWithinTheBudgetOneUnitTall]' started.
-Test Case '-[MouthLifeCoreTests.HomeBalloonTests testTwoMeshesWithinTheBudgetOneUnitTall]' passed (0.017 seconds).
-Test Suite 'HomeBalloonTests' passed at 2026-12-28 11:26:11.049.
-	 Executed 7 tests, with 0 failures (0 unexpected) in 0.017 (0.018) seconds
-Test Suite 'HomeBesideDeckTests' started at 2026-12-28 11:26:11.049.
+Test Case '-[MouthLifeCoreTests.HomeBalloonTests testTwoMeshesWithinTheBudgetOneUnitTall]' passed (0.014 seconds).
+Test Suite 'HomeBalloonTests' passed at 2026-12-28 12:08:50.978.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.015 (0.015) seconds
+Test Suite 'HomeBesideDeckTests' started at 2026-12-28 12:08:50.978.
 Test Case '-[MouthLifeCoreTests.HomeBesideDeckTests testNothingMovesUprightOrWithoutAPanel]' started.
 Test Case '-[MouthLifeCoreTests.HomeBesideDeckTests testNothingMovesUprightOrWithoutAPanel]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HomeBesideDeckTests testTheArchStaysLevelInTheMiddleOfWhatThePanelLeaves]' started.
 Test Case '-[MouthLifeCoreTests.HomeBesideDeckTests testTheArchStaysLevelInTheMiddleOfWhatThePanelLeaves]' passed (0.000 seconds).
-Test Suite 'HomeBesideDeckTests' passed at 2026-12-28 11:26:11.049.
+Test Suite 'HomeBesideDeckTests' passed at 2026-12-28 12:08:50.978.
 	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'HomeDeckTests' started at 2026-12-28 11:26:11.049.
+Test Suite 'HomeDeckTests' started at 2026-12-28 12:08:50.978.
 Test Case '-[MouthLifeCoreTests.HomeDeckTests testAFlossOnlyRunPaysNothingAndKeepsNoNote]' started.
 Test Case '-[MouthLifeCoreTests.HomeDeckTests testAFlossOnlyRunPaysNothingAndKeepsNoNote]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HomeDeckTests testLabelEdges]' started.
@@ -5405,23 +5433,23 @@ Test Case '-[MouthLifeCoreTests.HomeDeckTests testTheBrushLabelSplitsInEveryLang
 Test Case '-[MouthLifeCoreTests.HomeDeckTests testTheBrushLabelSplitsInEveryLanguage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HomeDeckTests testWhatFollowsFloss]' started.
 Test Case '-[MouthLifeCoreTests.HomeDeckTests testWhatFollowsFloss]' passed (0.000 seconds).
-Test Suite 'HomeDeckTests' passed at 2026-12-28 11:26:11.050.
+Test Suite 'HomeDeckTests' passed at 2026-12-28 12:08:50.979.
 	 Executed 6 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'HudZoneBarTests' started at 2026-12-28 11:26:11.050.
+Test Suite 'HudZoneBarTests' started at 2026-12-28 12:08:50.979.
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testASealedZoneIsFullWhateverItsCleanShareReads]' started.
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testASealedZoneIsFullWhateverItsCleanShareReads]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testGoalLinesWithoutKeyboardHintsAreWholeSentences]' started.
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testGoalLinesWithoutKeyboardHintsAreWholeSentences]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheGoalLineFromASnapshotMatchesTheLiveSession]' started.
-Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheGoalLineFromASnapshotMatchesTheLiveSession]' passed (0.684 seconds).
+Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheGoalLineFromASnapshotMatchesTheLiveSession]' passed (0.690 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testThePhoneGoalLineKeepsJustTheGoal]' started.
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testThePhoneGoalLineKeepsJustTheGoal]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotArrowPointsAtTheNearestTarget]' started.
-Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotArrowPointsAtTheNearestTarget]' passed (0.361 seconds).
+Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotArrowPointsAtTheNearestTarget]' passed (0.382 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotCarriesEveryGoalInput]' started.
-Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotCarriesEveryGoalInput]' passed (0.220 seconds).
+Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotCarriesEveryGoalInput]' passed (0.223 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotCountsEveryCleanedCellOnce]' started.
-Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotCountsEveryCleanedCellOnce]' passed (0.429 seconds).
+Test Case '-[MouthLifeCoreTests.HudZoneBarTests testTheSnapshotCountsEveryCleanedCellOnce]' passed (0.503 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testToastsDropKeyboardHintsOnTouchScreens]' started.
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testToastsDropKeyboardHintsOnTouchScreens]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testZoneBarFillsTowardTheSealAndMarksWhereHydraIs]' started.
@@ -5432,34 +5460,34 @@ Test Case '-[MouthLifeCoreTests.HudZoneBarTests testZoneIndexGivesASharedEdgeToT
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testZoneIndexGivesASharedEdgeToTheFirstZoneAndOffTheToothToTheNearest]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testZoneIndexNamesTheZoneAPointIsInside]' started.
 Test Case '-[MouthLifeCoreTests.HudZoneBarTests testZoneIndexNamesTheZoneAPointIsInside]' passed (0.000 seconds).
-Test Suite 'HudZoneBarTests' passed at 2026-12-28 11:26:12.745.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 1.694 (1.695) seconds
-Test Suite 'HydraIITests' started at 2026-12-28 11:26:12.745.
+Test Suite 'HudZoneBarTests' passed at 2026-12-28 12:08:52.778.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 1.798 (1.799) seconds
+Test Suite 'HydraIITests' started at 2026-12-28 12:08:52.778.
 Test Case '-[MouthLifeCoreTests.HydraIITests testCrossingHistoryTracksBothEndsEvenAtFullCharge]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testCrossingHistoryTracksBothEndsEvenAtFullCharge]' passed (1.979 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testCrossingHistoryTracksBothEndsEvenAtFullCharge]' passed (2.105 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testDockGoalTracksLocalArmorFromSnapshots]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testDockGoalTracksLocalArmorFromSnapshots]' passed (0.141 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testDockGoalTracksLocalArmorFromSnapshots]' passed (0.146 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testHeadingPointsThroughEveryGapAndReversesOnArrival]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testHeadingPointsThroughEveryGapAndReversesOnArrival]' passed (0.242 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testHeadingPointsThroughEveryGapAndReversesOnArrival]' passed (0.279 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testInlaysOnlyFollowIndividualClearsEvenWithMissingRecords]' started.
 Test Case '-[MouthLifeCoreTests.HydraIITests testInlaysOnlyFollowIndividualClearsEvenWithMissingRecords]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testLandingClearsTheControlsAtBothVaultZoomsAndStaysAtThePier]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testLandingClearsTheControlsAtBothVaultZoomsAndStaysAtThePier]' passed (0.755 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testLandingClearsTheControlsAtBothVaultZoomsAndStaysAtThePier]' passed (0.900 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testOnlyFirstVisitsChargeInEachDive]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testOnlyFirstVisitsChargeInEachDive]' passed (2.085 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testOnlyFirstVisitsChargeInEachDive]' passed (2.311 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testReefArmorOutlastsTheBrushAndAccraKeepsItsOwnBadge]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testReefArmorOutlastsTheBrushAndAccraKeepsItsOwnBadge]' passed (0.161 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testReefArmorOutlastsTheBrushAndAccraKeepsItsOwnBadge]' passed (0.175 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testReefWashClockFreezesOnPauseAndResetsOnReplay]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testReefWashClockFreezesOnPauseAndResetsOnReplay]' passed (3.646 seconds).
+Test Case '-[MouthLifeCoreTests.HydraIITests testReefWashClockFreezesOnPauseAndResetsOnReplay]' passed (3.922 seconds).
 Test Case '-[MouthLifeCoreTests.HydraIITests testVaultGoalsCheckAllFourRimsAndPartialSurge]' started.
-Test Case '-[MouthLifeCoreTests.HydraIITests testVaultGoalsCheckAllFourRimsAndPartialSurge]' passed (0.485 seconds).
-Test Suite 'HydraIITests' passed at 2026-12-28 11:26:22.240.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 9.495 (9.495) seconds
-Test Suite 'IOSControllerTests' started at 2026-12-28 11:26:22.240.
+Test Case '-[MouthLifeCoreTests.HydraIITests testVaultGoalsCheckAllFourRimsAndPartialSurge]' passed (0.536 seconds).
+Test Suite 'HydraIITests' passed at 2026-12-28 12:09:03.153.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 10.374 (10.375) seconds
+Test Suite 'IOSControllerTests' started at 2026-12-28 12:09:03.153.
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheGlyphsAndTheSourceFollowTheStoredSettingsOnIOS]' started.
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheGlyphsAndTheSourceFollowTheStoredSettingsOnIOS]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheInfoPlistDeclaresOnlyTheExtendedGamepadProfile]' started.
-Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheInfoPlistDeclaresOnlyTheExtendedGamepadProfile]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheInfoPlistDeclaresOnlyTheExtendedGamepadProfile]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheIOSViewportOwnsTheControllerThroughTheRoute]' started.
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheIOSViewportOwnsTheControllerThroughTheRoute]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheOnePadOwnerIsBuiltForIOS]' started.
@@ -5472,11 +5500,11 @@ Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheStageRouteIsLiveOnlyWh
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testTheStageRouteIsLiveOnlyWhenTheStageIsAtPlayInFront]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testX14OnThePureCoreOnIPhoneAndIPad]' started.
 Test Case '-[MouthLifeCoreTests.IOSControllerTests testX14OnThePureCoreOnIPhoneAndIPad]' passed (0.006 seconds).
-Test Suite 'IOSControllerTests' passed at 2026-12-28 11:26:22.251.
-	 Executed 8 tests, with 0 failures (0 unexpected) in 0.010 (0.010) seconds
-Test Suite 'IOSKeyboardTests' started at 2026-12-28 11:26:22.251.
+Test Suite 'IOSControllerTests' passed at 2026-12-28 12:09:03.165.
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.012 (0.012) seconds
+Test Suite 'IOSKeyboardTests' started at 2026-12-28 12:09:03.165.
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testA44TheAppFillsTheLabelAndThePendingEntryHasItsCaller]' started.
-Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testA44TheAppFillsTheLabelAndThePendingEntryHasItsCaller]' passed (0.007 seconds).
+Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testA44TheAppFillsTheLabelAndThePendingEntryHasItsCaller]' passed (0.008 seconds).
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testA44TheControllerToastNamesTheControlsButton]' started.
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testA44TheControllerToastNamesTheControlsButton]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testA44TheLabelIsTheFirstPadSlotOfTheControlsActionInTheLiveTable]' started.
@@ -5502,7 +5530,7 @@ Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testTheConnectionToastShowsOnce
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testTheControlsScreenOffersKeyboardAndControllerOnIOS]' started.
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testTheControlsScreenOffersKeyboardAndControllerOnIOS]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testThePlayfieldHoldsTheSystemFocusWhileItOwnsTheKeyboard]' started.
-Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testThePlayfieldHoldsTheSystemFocusWhileItOwnsTheKeyboard]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testThePlayfieldHoldsTheSystemFocusWhileItOwnsTheKeyboard]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testThePlayfieldTakesPressesOnLaneUIPressAsFirstResponder]' started.
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testThePlayfieldTakesPressesOnLaneUIPressAsFirstResponder]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testTheSamePhysicalKeysGiveTheSameTokensUnderEveryLayout]' started.
@@ -5517,89 +5545,89 @@ Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testTodaysIOSKeysAreTheMacLegac
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testTodaysIOSKeysAreTheMacLegacyTable]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testUIKeyCodesAreTheHIDUsageAndMapToTheirTokens]' started.
 Test Case '-[MouthLifeCoreTests.IOSKeyboardTests testUIKeyCodesAreTheHIDUsageAndMapToTheirTokens]' passed (0.000 seconds).
-Test Suite 'IOSKeyboardTests' passed at 2026-12-28 11:26:22.273.
-	 Executed 21 tests, with 0 failures (0 unexpected) in 0.021 (0.022) seconds
-Test Suite 'LaunchMotionTests' started at 2026-12-28 11:26:22.273.
+Test Suite 'IOSKeyboardTests' passed at 2026-12-28 12:09:03.190.
+	 Executed 21 tests, with 0 failures (0 unexpected) in 0.024 (0.025) seconds
+Test Suite 'LaunchMotionTests' started at 2026-12-28 12:09:03.190.
 Test Case '-[MouthLifeCoreTests.LaunchMotionTests testIntroNeverUsesSensorsIncludingOnReturningLaunch]' started.
 Test Case '-[MouthLifeCoreTests.LaunchMotionTests testIntroNeverUsesSensorsIncludingOnReturningLaunch]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.LaunchMotionTests testOnlyForegroundHomeAndBrushUseTiltWithMotionEnabled]' started.
 Test Case '-[MouthLifeCoreTests.LaunchMotionTests testOnlyForegroundHomeAndBrushUseTiltWithMotionEnabled]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.LaunchMotionTests testPhoneBundleDeclaresMotionPurpose]' started.
 Test Case '-[MouthLifeCoreTests.LaunchMotionTests testPhoneBundleDeclaresMotionPurpose]' passed (0.000 seconds).
-Test Suite 'LaunchMotionTests' passed at 2026-12-28 11:26:22.273.
+Test Suite 'LaunchMotionTests' passed at 2026-12-28 12:09:03.190.
 	 Executed 3 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'LeftShiftTests' started at 2026-12-28 11:26:22.273.
+Test Suite 'LeftShiftTests' started at 2026-12-28 12:09:03.190.
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testA27FlagsChangedSides]' started.
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testA27FlagsChangedSides]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testAReleaseLetsGoBeforeTheSettingIsRead]' started.
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testAReleaseLetsGoBeforeTheSettingIsRead]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testEveryLanguageTranslatesIt]' started.
-Test Case '-[MouthLifeCoreTests.LeftShiftTests testEveryLanguageTranslatesIt]' passed (0.010 seconds).
+Test Case '-[MouthLifeCoreTests.LeftShiftTests testEveryLanguageTranslatesIt]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testLeftShiftScrubsOnlyWhenAdded]' started.
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testLeftShiftScrubsOnlyWhenAdded]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testThePauseCardAndSettingsOfferIt]' started.
-Test Case '-[MouthLifeCoreTests.LeftShiftTests testThePauseCardAndSettingsOfferIt]' passed (0.015 seconds).
+Test Case '-[MouthLifeCoreTests.LeftShiftTests testThePauseCardAndSettingsOfferIt]' passed (0.016 seconds).
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testThePlayfieldReadsLeftShiftFromFlagsChanged]' started.
-Test Case '-[MouthLifeCoreTests.LeftShiftTests testThePlayfieldReadsLeftShiftFromFlagsChanged]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.LeftShiftTests testThePlayfieldReadsLeftShiftFromFlagsChanged]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.LeftShiftTests testTheShiftWarningMovesFocusAndAnnouncesLikeTheWeb]' started.
-Test Case '-[MouthLifeCoreTests.LeftShiftTests testTheShiftWarningMovesFocusAndAnnouncesLikeTheWeb]' passed (0.006 seconds).
-Test Suite 'LeftShiftTests' passed at 2026-12-28 11:26:22.308.
-	 Executed 7 tests, with 0 failures (0 unexpected) in 0.035 (0.035) seconds
-Test Suite 'MenuNavigatorTests' started at 2026-12-28 11:26:22.308.
+Test Case '-[MouthLifeCoreTests.LeftShiftTests testTheShiftWarningMovesFocusAndAnnouncesLikeTheWeb]' passed (0.008 seconds).
+Test Suite 'LeftShiftTests' passed at 2026-12-28 12:09:03.227.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.036 (0.037) seconds
+Test Suite 'MenuNavigatorTests' started at 2026-12-28 12:09:03.227.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testAFreshPressIsNeededAfterEntry]' started.
-Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testAFreshPressIsNeededAfterEntry]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testAFreshPressIsNeededAfterEntry]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testAHeldConfirmDoesNotCarryIntoTheNextScreen]' started.
-Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testAHeldConfirmDoesNotCarryIntoTheNextScreen]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testAHeldConfirmDoesNotCarryIntoTheNextScreen]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testCommandsGoToTheControlOrTheScreen]' started.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testCommandsGoToTheControlOrTheScreen]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testNewIdsKeepTheCursorWhereItCan]' started.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testNewIdsKeepTheCursorWhereItCan]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testRepeatTiming]' started.
-Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testRepeatTiming]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testRepeatTiming]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testSharedSamples]' started.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testSharedSamples]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheCursorWrapsBothWays]' started.
-Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheCursorWrapsBothWays]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheCursorWrapsBothWays]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testThePadMapIsFixedAndNeverReadsTheRemapTable]' started.
-Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testThePadMapIsFixedAndNeverReadsTheRemapTable]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testThePadMapIsFixedAndNeverReadsTheRemapTable]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheRepeatRunsOnTheInjectedClockNotOnFrames]' started.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheRepeatRunsOnTheInjectedClockNotOnFrames]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheStandardPadValuesGiveTheFixedMenuSample]' started.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testTheStandardPadValuesGiveTheFixedMenuSample]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testX14OnThePureCore]' started.
 Test Case '-[MouthLifeCoreTests.MenuNavigatorTests testX14OnThePureCore]' passed (0.000 seconds).
-Test Suite 'MenuNavigatorTests' passed at 2026-12-28 11:26:22.313.
-	 Executed 11 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
-Test Suite 'ModelFileTests' started at 2026-12-28 11:26:22.313.
+Test Suite 'MenuNavigatorTests' passed at 2026-12-28 12:09:03.236.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.007 (0.009) seconds
+Test Suite 'ModelFileTests' started at 2026-12-28 12:09:03.236.
 Test Case '-[MouthLifeCoreTests.ModelFileTests testBadFilesAreRefused]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testBadFilesAreRefused]' passed (0.005 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testBadFilesAreRefused]' passed (0.008 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testCityPictureKeepsItsColoursUnderTheWindowLight]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testCityPictureKeepsItsColoursUnderTheWindowLight]' passed (0.228 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testCityPictureKeepsItsColoursUnderTheWindowLight]' passed (0.296 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testEveryCityKitDecodes]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testEveryCityKitDecodes]' passed (1.074 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testEveryCityKitDecodes]' passed (1.163 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testEveryPropAndTheTeethDecode]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testEveryPropAndTheTeethDecode]' passed (0.145 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testEveryPropAndTheTeethDecode]' passed (0.172 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testKitTableOutsideTheFileIsRefused]' started.
 Test Case '-[MouthLifeCoreTests.ModelFileTests testKitTableOutsideTheFileIsRefused]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testLightColonySharesTheGroundedFlowersPaintCoordinates]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testLightColonySharesTheGroundedFlowersPaintCoordinates]' passed (0.042 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testLightColonySharesTheGroundedFlowersPaintCoordinates]' passed (0.043 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testLightGermCentersTheWheelOnTheAxle]' started.
 Test Case '-[MouthLifeCoreTests.ModelFileTests testLightGermCentersTheWheelOnTheAxle]' passed (0.046 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testLightSugarKeepsTheFullClustersFootprintAndFitsItsRing]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testLightSugarKeepsTheFullClustersFootprintAndFitsItsRing]' passed (0.045 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testLightSugarKeepsTheFullClustersFootprintAndFitsItsRing]' passed (0.044 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testPictureReadsTheSameWithAndWithoutRowPadding]' started.
 Test Case '-[MouthLifeCoreTests.ModelFileTests testPictureReadsTheSameWithAndWithoutRowPadding]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testShippedFilesMatchTheAssetList]' started.
 Test Case '-[MouthLifeCoreTests.ModelFileTests testShippedFilesMatchTheAssetList]' passed (0.018 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testTheAppCarriesTheCitiesWithoutWhatOnlyVRReads]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testTheAppCarriesTheCitiesWithoutWhatOnlyVRReads]' passed (1.232 seconds).
+Test Case '-[MouthLifeCoreTests.ModelFileTests testTheAppCarriesTheCitiesWithoutWhatOnlyVRReads]' passed (1.312 seconds).
 Test Case '-[MouthLifeCoreTests.ModelFileTests testTorontoHasItsLandmarks]' started.
-Test Case '-[MouthLifeCoreTests.ModelFileTests testTorontoHasItsLandmarks]' passed (0.218 seconds).
-Test Suite 'ModelFileTests' passed at 2026-12-28 11:26:25.367.
-	 Executed 12 tests, with 0 failures (0 unexpected) in 3.054 (3.055) seconds
-Test Suite 'MouthLifeCoreTests' started at 2026-12-28 11:26:25.367.
+Test Case '-[MouthLifeCoreTests.ModelFileTests testTorontoHasItsLandmarks]' passed (0.230 seconds).
+Test Suite 'ModelFileTests' passed at 2026-12-28 12:09:06.570.
+	 Executed 12 tests, with 0 failures (0 unexpected) in 3.332 (3.334) seconds
+Test Suite 'MouthLifeCoreTests' started at 2026-12-28 12:09:06.570.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testAlleyWallsBlockProbeAndAllowCapillaryZip]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testAlleyWallsBlockProbeAndAllowCapillaryZip]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testAlleyWallsBlockProbeAndAllowCapillaryZip]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testAPolishBanksTheIdleIonsEarnedSinceTheLastCheck]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testAPolishBanksTheIdleIonsEarnedSinceTheLastCheck]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testATreatTimeAheadOfNowNeverBlocksTheTreatBonus]' started.
@@ -5607,9 +5635,9 @@ Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testATreatTimeAheadOfNowNever
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testBrushPhaseMirrorTimelineAndMultilingualCoachCopy]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testBrushPhaseMirrorTimelineAndMultilingualCoachCopy]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testBrushSweepingBeatsStationaryAndInterdentalBlocksBristles]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testBrushSweepingBeatsStationaryAndInterdentalBlocksBristles]' passed (0.064 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testBrushSweepingBeatsStationaryAndInterdentalBlocksBristles]' passed (0.065 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCityFinaleMatchesTheWebNumberForNumber]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCityFinaleMatchesTheWebNumberForNumber]' passed (0.063 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCityFinaleMatchesTheWebNumberForNumber]' passed (0.055 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCitySkylineReaderBuildsTheSameShapesAsTheWeb]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCitySkylineReaderBuildsTheSameShapesAsTheWeb]' passed (0.017 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCitySkylineShapesPlacementAndLights]' started.
@@ -5617,17 +5645,17 @@ Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCitySkylineShapesPlacemen
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCitySkylineSkiesAndMotion]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCitySkylineSkiesAndMotion]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCriticalPhAbrasionLockAndFluorapatiteShield]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCriticalPhAbrasionLockAndFluorapatiteShield]' passed (0.049 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testCriticalPhAbrasionLockAndFluorapatiteShield]' passed (0.058 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testDentalChartCharityAndWorldSessionStep]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testDentalChartCharityAndWorldSessionStep]' passed (0.087 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testDentalChartCharityAndWorldSessionStep]' passed (0.085 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testDirtySubRectRgbaSyncParityAndEquilibriumChemistryFastPath]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testDirtySubRectRgbaSyncParityAndEquilibriumChemistryFastPath]' passed (0.507 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testDirtySubRectRgbaSyncParityAndEquilibriumChemistryFastPath]' passed (0.586 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testEarlyTapThroughEarnsGoodTryTipAndKeepsFullRewardsForFullBrush]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testEarlyTapThroughEarnsGoodTryTipAndKeepsFullRewardsForFullBrush]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testEarlyTapThroughLabelsDropThePromisedAmounts]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testEarlyTapThroughLabelsDropThePromisedAmounts]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testFinale3DMatchesTheWebNumberForNumber]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testFinale3DMatchesTheWebNumberForNumber]' passed (0.173 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testFinale3DMatchesTheWebNumberForNumber]' passed (0.190 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testFlossPaysFlossPlusRinseWhileTheRinseStepWaitsForAGrownUp]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testFlossPaysFlossPlusRinseWhileTheRinseStepWaitsForAGrownUp]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testGyroSloshCounterVsHandheldAndLiquidPhysics]' started.
@@ -5639,13 +5667,13 @@ Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testImportedCountersAreClampe
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testImportMergesWithoutErasingNewerProgress]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testImportMergesWithoutErasingNewerProgress]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish]' passed (0.073 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testL10nLoadsEveryBundledLanguageAndFallsBackToEnglish]' passed (0.100 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testL10nMatcherTranslatesExactPatternsNamesAndIconPrefixes]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testL10nMatcherTranslatesExactPatternsNamesAndIconPrefixes]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testLeeuwenhoekRinseLawAndEpsDomeCracking]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testLeeuwenhoekRinseLawAndEpsDomeCracking]' passed (0.063 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testLeeuwenhoekRinseLawAndEpsDomeCracking]' passed (0.078 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testOralSurfaceGridDimensionsAndBoundsSafety]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testOralSurfaceGridDimensionsAndBoundsSafety]' passed (0.045 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testOralSurfaceGridDimensionsAndBoundsSafety]' passed (0.057 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testPurpleTotalCareMouthwashBonusStageAndRewards]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testPurpleTotalCareMouthwashBonusStageAndRewards]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testScoringBreakdownParFloorAndFluorapatiteGold]' started.
@@ -5655,7 +5683,7 @@ Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testSmoothBaskAndNinetyDaySal
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStartCardsAreWrittenInEveryLanguage]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStartCardsAreWrittenInEveryLanguage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStephanCurveAndSalivaSpringBuffering]' started.
-Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStephanCurveAndSalivaSpringBuffering]' passed (0.019 seconds).
+Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStephanCurveAndSalivaSpringBuffering]' passed (0.020 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStringFlossHasItsOwnLinesInEveryLanguage]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testStringFlossHasItsOwnLinesInEveryLanguage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testSupplyBeaconColourStandsOutFromPlaqueInEveryCity]' started.
@@ -5672,30 +5700,30 @@ Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testTutorialGuidePicturesFiel
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testTutorialGuidePicturesFieldGuidesAndControls]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testTutorialOfferShowsOnFirstThreeLaunchesThenStops]' started.
 Test Case '-[MouthLifeCoreTests.MouthLifeCoreTests testTutorialOfferShowsOnFirstThreeLaunchesThenStops]' passed (0.000 seconds).
-Test Suite 'MouthLifeCoreTests' passed at 2026-12-28 11:26:26.538.
-	 Executed 37 tests, with 0 failures (0 unexpected) in 1.169 (1.171) seconds
-Test Suite 'NoticeRemovedTests' started at 2026-12-28 11:26:26.538.
+Test Suite 'MouthLifeCoreTests' passed at 2026-12-28 12:09:07.890.
+	 Executed 37 tests, with 0 failures (0 unexpected) in 1.318 (1.321) seconds
+Test Suite 'NoticeRemovedTests' started at 2026-12-28 12:09:07.890.
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testAStoredLayoutNoticeSeenIsKeptAsAnUnknownFieldAndNeverAdded]' started.
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testAStoredLayoutNoticeSeenIsKeptAsAnUnknownFieldAndNeverAdded]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testNoNoticeCodeIsLeftInEitherEdition]' started.
-Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testNoNoticeCodeIsLeftInEitherEdition]' passed (3.534 seconds).
+Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testNoNoticeCodeIsLeftInEitherEdition]' passed (3.889 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheAppHasNoNoticeAndTheCardResumesWithReturn]' started.
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheAppHasNoNoticeAndTheCardResumesWithReturn]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheAutoScrubPillShowsOnlyWithKeyLegendsInTheLegendsClass]' started.
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheAutoScrubPillShowsOnlyWithKeyLegendsInTheLegendsClass]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheCoordinatorKeepsTheKeyboardAndTheControllerApart]' started.
-Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheCoordinatorKeepsTheKeyboardAndTheControllerApart]' passed (0.011 seconds).
+Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheCoordinatorKeepsTheKeyboardAndTheControllerApart]' passed (0.013 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheNoticeFilesAreDeleted]' started.
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheNoticeFilesAreDeleted]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheRetiredCopyFileIsGoneAndItsLinesStillTranslateThroughTheirTemplates]' started.
-Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheRetiredCopyFileIsGoneAndItsLinesStillTranslateThroughTheirTemplates]' passed (0.124 seconds).
+Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheRetiredCopyFileIsGoneAndItsLinesStillTranslateThroughTheirTemplates]' passed (0.140 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheStoredValueGivesEachClassItsOwnAutoScrub]' started.
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheStoredValueGivesEachClassItsOwnAutoScrub]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheStoreWritesTheValueAsItIs]' started.
-Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheStoreWritesTheValueAsItIs]' passed (0.003 seconds).
-Test Suite 'NoticeRemovedTests' passed at 2026-12-28 11:26:30.217.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 3.678 (3.679) seconds
-Test Suite 'PacerSessionClockTests' started at 2026-12-28 11:26:30.217.
+Test Case '-[MouthLifeCoreTests.NoticeRemovedTests testTheStoreWritesTheValueAsItIs]' passed (0.005 seconds).
+Test Suite 'NoticeRemovedTests' passed at 2026-12-28 12:09:11.945.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 4.055 (4.055) seconds
+Test Suite 'PacerSessionClockTests' started at 2026-12-28 12:09:11.945.
 Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testAJumpAheadCarriesNothingAndAClockSetBackNeverRunsItBackwards]' started.
 Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testAJumpAheadCarriesNothingAndAClockSetBackNeverRunsItBackwards]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testFromOneFifteenToThreeMinutesLandsFifteenSecondsIntoTheRinse]' started.
@@ -5706,9 +5734,9 @@ Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testSwitchingTheRinseLeng
 Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testSwitchingTheRinseLengthKeepsTheSameFractionDone]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testTwentySecondsLockedAtOneFiftyComesBackTenSecondsIntoFloss]' started.
 Test Case '-[MouthLifeCoreTests.PacerSessionClockTests testTwentySecondsLockedAtOneFiftyComesBackTenSecondsIntoFloss]' passed (0.000 seconds).
-Test Suite 'PacerSessionClockTests' passed at 2026-12-28 11:26:30.218.
+Test Suite 'PacerSessionClockTests' passed at 2026-12-28 12:09:11.946.
 	 Executed 5 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
-Test Suite 'PadCaptureTests' started at 2026-12-28 11:26:30.218.
+Test Suite 'PadCaptureTests' started at 2026-12-28 12:09:11.946.
 Test Case '-[MouthLifeCoreTests.PadCaptureTests testABHeldAtTheStartCancelsOnlyOnAFreshPress]' started.
 Test Case '-[MouthLifeCoreTests.PadCaptureTests testABHeldAtTheStartCancelsOnlyOnAFreshPress]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PadCaptureTests testAButtonHeldAtTheStartWaitsForItsReleaseWhileOthersCapture]' started.
@@ -5737,9 +5765,9 @@ Test Case '-[MouthLifeCoreTests.PadCaptureTests testTwoPressesInOneReadCaptureTh
 Test Case '-[MouthLifeCoreTests.PadCaptureTests testTwoPressesInOneReadCaptureTheFirstPosition]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PadCaptureTests testViewAndMenuAreValidTargets]' started.
 Test Case '-[MouthLifeCoreTests.PadCaptureTests testViewAndMenuAreValidTargets]' passed (0.000 seconds).
-Test Suite 'PadCaptureTests' passed at 2026-12-28 11:26:30.225.
-	 Executed 14 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
-Test Suite 'PadInputSourceTests' started at 2026-12-28 11:26:30.225.
+Test Suite 'PadCaptureTests' passed at 2026-12-28 12:09:11.954.
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.007 (0.008) seconds
+Test Suite 'PadInputSourceTests' started at 2026-12-28 12:09:11.954.
 Test Case '-[MouthLifeCoreTests.PadInputSourceTests testAReadingBecomesTheSameSampleAsTheMappedProfile]' started.
 Test Case '-[MouthLifeCoreTests.PadInputSourceTests testAReadingBecomesTheSameSampleAsTheMappedProfile]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PadInputSourceTests testASwitchLetsGoAndAButtonHeldAcrossItNeedsAFreshPress]' started.
@@ -5760,9 +5788,9 @@ Test Case '-[MouthLifeCoreTests.PadInputSourceTests testTheSamplerTakesAWholeSam
 Test Case '-[MouthLifeCoreTests.PadInputSourceTests testTheSamplerTakesAWholeSample]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PadInputSourceTests testTheSourceIsMappedWithNoOverridesAndUnmappedWithOverrides]' started.
 Test Case '-[MouthLifeCoreTests.PadInputSourceTests testTheSourceIsMappedWithNoOverridesAndUnmappedWithOverrides]' passed (0.000 seconds).
-Test Suite 'PadInputSourceTests' passed at 2026-12-28 11:26:30.229.
+Test Suite 'PadInputSourceTests' passed at 2026-12-28 12:09:11.957.
 	 Executed 10 tests, with 0 failures (0 unexpected) in 0.003 (0.004) seconds
-Test Suite 'PadRouteTests' started at 2026-12-28 11:26:30.229.
+Test Suite 'PadRouteTests' started at 2026-12-28 12:09:11.957.
 Test Case '-[MouthLifeCoreTests.PadRouteTests testAHeldDirectionIntoTheControlsScreenMovesNothing]' started.
 Test Case '-[MouthLifeCoreTests.PadRouteTests testAHeldDirectionIntoTheControlsScreenMovesNothing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PadRouteTests testAnAHeldIntoTheControlsScreenActivatesNothing]' started.
@@ -5788,29 +5816,29 @@ Test Case '-[MouthLifeCoreTests.PadRouteTests testThePadOwnerFeedsTheCursorOfThe
 Test Case '-[MouthLifeCoreTests.PadRouteTests testThePauseCardRegistersControlsResumeAndExit]' started.
 Test Case '-[MouthLifeCoreTests.PadRouteTests testThePauseCardRegistersControlsResumeAndExit]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PadRouteTests testThePauseCardRegistersItsButtonsWithItsCursor]' started.
-Test Case '-[MouthLifeCoreTests.PadRouteTests testThePauseCardRegistersItsButtonsWithItsCursor]' passed (0.001 seconds).
-Test Suite 'PadRouteTests' passed at 2026-12-28 11:26:30.237.
-	 Executed 13 tests, with 0 failures (0 unexpected) in 0.008 (0.008) seconds
-Test Suite 'ParentGateTests' started at 2026-12-28 11:26:30.237.
+Test Case '-[MouthLifeCoreTests.PadRouteTests testThePauseCardRegistersItsButtonsWithItsCursor]' passed (0.002 seconds).
+Test Suite 'PadRouteTests' passed at 2026-12-28 12:09:11.966.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.008 (0.009) seconds
+Test Suite 'ParentGateTests' started at 2026-12-28 12:09:11.966.
 Test Case '-[MouthLifeCoreTests.ParentGateTests testAWrongAnswerLocksTheQuestionForThirtySeconds]' started.
 Test Case '-[MouthLifeCoreTests.ParentGateTests testAWrongAnswerLocksTheQuestionForThirtySeconds]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ParentGateTests testEveryWrongAnswerIsUsedAsOftenAsTheNext]' started.
-Test Case '-[MouthLifeCoreTests.ParentGateTests testEveryWrongAnswerIsUsedAsOftenAsTheNext]' passed (0.033 seconds).
+Test Case '-[MouthLifeCoreTests.ParentGateTests testEveryWrongAnswerIsUsedAsOftenAsTheNext]' passed (0.038 seconds).
 Test Case '-[MouthLifeCoreTests.ParentGateTests testFourDifferentAnswersInRisingOrderWithTheRightOneAmongThem]' started.
-Test Case '-[MouthLifeCoreTests.ParentGateTests testFourDifferentAnswersInRisingOrderWithTheRightOneAmongThem]' passed (0.188 seconds).
+Test Case '-[MouthLifeCoreTests.ParentGateTests testFourDifferentAnswersInRisingOrderWithTheRightOneAmongThem]' passed (0.214 seconds).
 Test Case '-[MouthLifeCoreTests.ParentGateTests testNoLockMeansNoWaitAndAWaitIsNeverLongerThanOneLock]' started.
 Test Case '-[MouthLifeCoreTests.ParentGateTests testNoLockMeansNoWaitAndAWaitIsNeverLongerThanOneLock]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ParentGateTests testTheRightAnswerIsAsOftenFirstSecondThirdOrLast]' started.
-Test Case '-[MouthLifeCoreTests.ParentGateTests testTheRightAnswerIsAsOftenFirstSecondThirdOrLast]' passed (0.029 seconds).
+Test Case '-[MouthLifeCoreTests.ParentGateTests testTheRightAnswerIsAsOftenFirstSecondThirdOrLast]' passed (0.031 seconds).
 Test Case '-[MouthLifeCoreTests.ParentGateTests testTheSameRandomNumbersGiveTheSameQuestion]' started.
 Test Case '-[MouthLifeCoreTests.ParentGateTests testTheSameRandomNumbersGiveTheSameQuestion]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ParentGateTests testTheSumIsTwelveToNineteenTimesThreeToNine]' started.
-Test Case '-[MouthLifeCoreTests.ParentGateTests testTheSumIsTwelveToNineteenTimesThreeToNine]' passed (0.006 seconds).
-Test Suite 'ParentGateTests' passed at 2026-12-28 11:26:30.494.
-	 Executed 7 tests, with 0 failures (0 unexpected) in 0.257 (0.257) seconds
-Test Suite 'PauseCardCopyTests' started at 2026-12-28 11:26:30.494.
+Test Case '-[MouthLifeCoreTests.ParentGateTests testTheSumIsTwelveToNineteenTimesThreeToNine]' passed (0.007 seconds).
+Test Suite 'ParentGateTests' passed at 2026-12-28 12:09:12.258.
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.292 (0.292) seconds
+Test Suite 'PauseCardCopyTests' started at 2026-12-28 12:09:12.258.
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testEveryLanguageHasTheTextTheCardShows]' started.
-Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testEveryLanguageHasTheTextTheCardShows]' passed (0.011 seconds).
+Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testEveryLanguageHasTheTextTheCardShows]' passed (0.012 seconds).
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testTheKeysLineFollowsThePresetTheLayoutAndARemap]' started.
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testTheKeysLineFollowsThePresetTheLayoutAndARemap]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testTheKeysLineIsTranslatedWholeThenFilled]' started.
@@ -5829,13 +5857,13 @@ Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testThePointerHintIsTranslate
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testThePointerHintIsTranslatedWholeThenFilled]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testThePointerHintNamesFlossesFirstMouseButton]' started.
 Test Case '-[MouthLifeCoreTests.PauseCardCopyTests testThePointerHintNamesFlossesFirstMouseButton]' passed (0.000 seconds).
-Test Suite 'PauseCardCopyTests' passed at 2026-12-28 11:26:30.510.
-	 Executed 10 tests, with 0 failures (0 unexpected) in 0.015 (0.016) seconds
-Test Suite 'PlayfieldFocusTests' started at 2026-12-28 11:26:30.510.
+Test Suite 'PauseCardCopyTests' passed at 2026-12-28 12:09:12.275.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.017 (0.017) seconds
+Test Suite 'PlayfieldFocusTests' started at 2026-12-28 12:09:12.275.
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testALiveStageTakesTheKeyboardBack]' started.
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testALiveStageTakesTheKeyboardBack]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testAMacKeyThatLandsElsewhereInPlayGoesToThePlayfield]' started.
-Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testAMacKeyThatLandsElsewhereInPlayGoesToThePlayfield]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testAMacKeyThatLandsElsewhereInPlayGoesToThePlayfield]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testASheetLeavingIsWaitedForOnlyWhenNothingElseBlocks]' started.
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testASheetLeavingIsWaitedForOnlyWhenNothingElseBlocks]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testATextFieldKeepsItsTyping]' started.
@@ -5858,16 +5886,16 @@ Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testTheOwnersPathEndsWithThe
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testTheOwnersPathEndsWithThePlayfieldTakingTheKeyboard]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testThePauseCardLeavesNoSwiftUIFocusBehind]' started.
 Test Case '-[MouthLifeCoreTests.PlayfieldFocusTests testThePauseCardLeavesNoSwiftUIFocusBehind]' passed (0.001 seconds).
-Test Suite 'PlayfieldFocusTests' passed at 2026-12-28 11:26:30.522.
-	 Executed 13 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
-Test Suite 'PopBurstTests' started at 2026-12-28 11:26:30.522.
+Test Suite 'PlayfieldFocusTests' passed at 2026-12-28 12:09:12.285.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.009 (0.010) seconds
+Test Suite 'PopBurstTests' started at 2026-12-28 12:09:12.285.
 Test Case '-[MouthLifeCoreTests.PopBurstTests testABurstFliesOutFallsFadesAndEnds]' started.
 Test Case '-[MouthLifeCoreTests.PopBurstTests testABurstFliesOutFallsFadesAndEnds]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PopBurstTests testReduceMotionOnlyFades]' started.
 Test Case '-[MouthLifeCoreTests.PopBurstTests testReduceMotionOnlyFades]' passed (0.000 seconds).
-Test Suite 'PopBurstTests' passed at 2026-12-28 11:26:30.522.
+Test Suite 'PopBurstTests' passed at 2026-12-28 12:09:12.286.
 	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'PrizeFinishTests' started at 2026-12-28 11:26:30.522.
+Test Suite 'PrizeFinishTests' started at 2026-12-28 12:09:12.286.
 Test Case '-[MouthLifeCoreTests.PrizeFinishTests testEachGradeEarnsAFinishAndACityNotYetCleanedNone]' started.
 Test Case '-[MouthLifeCoreTests.PrizeFinishTests testEachGradeEarnsAFinishAndACityNotYetCleanedNone]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PrizeFinishTests testPristineHasAFullSchoolPolishedAFewFaintMotesTheFinishedToothOneBigSwarm]' started.
@@ -5884,11 +5912,11 @@ Test Case '-[MouthLifeCoreTests.PrizeFinishTests testTheSameMotesAreBuilt]' star
 Test Case '-[MouthLifeCoreTests.PrizeFinishTests testTheSameMotesAreBuilt]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.PrizeFinishTests testWhiteFinishesBrightenTowardPristineAndNeverTurnGold]' started.
 Test Case '-[MouthLifeCoreTests.PrizeFinishTests testWhiteFinishesBrightenTowardPristineAndNeverTurnGold]' passed (0.000 seconds).
-Test Suite 'PrizeFinishTests' passed at 2026-12-28 11:26:30.523.
+Test Suite 'PrizeFinishTests' passed at 2026-12-28 12:09:12.287.
 	 Executed 8 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'QAFixTests' started at 2026-12-28 11:26:30.523.
+Test Suite 'QAFixTests' started at 2026-12-28 12:09:12.287.
 Test Case '-[MouthLifeCoreTests.QAFixTests testBrushKnockbackCannotPushAGermOntoTheGum]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testBrushKnockbackCannotPushAGermOntoTheGum]' passed (0.107 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testBrushKnockbackCannotPushAGermOntoTheGum]' passed (0.115 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testDamagedSyncCodesGetOnePlainMessage]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testDamagedSyncCodesGetOnePlainMessage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testDiveLabelNamesTheCityAndItsPlace]' started.
@@ -5896,11 +5924,11 @@ Test Case '-[MouthLifeCoreTests.QAFixTests testDiveLabelNamesTheCityAndItsPlace]
 Test Case '-[MouthLifeCoreTests.QAFixTests testFlossGapsLandOnTheToothSurface]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testFlossGapsLandOnTheToothSurface]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testGermsBounceOffTheGumEdge]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testGermsBounceOffTheGumEdge]' passed (0.128 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testGermsBounceOffTheGumEdge]' passed (0.142 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testHydraCannotDriveAlongTheGumRoundADivider]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testHydraCannotDriveAlongTheGumRoundADivider]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testHydraFacesEastUnlessTheStageSaysOtherwise]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testHydraFacesEastUnlessTheStageSaysOtherwise]' passed (0.140 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testHydraFacesEastUnlessTheStageSaysOtherwise]' passed (0.166 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testMohsSpecimensMatchTheWeb]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testMohsSpecimensMatchTheWeb]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testPrologueRestoreKeepsTheCodesToothOnABrandNewSave]' started.
@@ -5908,31 +5936,31 @@ Test Case '-[MouthLifeCoreTests.QAFixTests testPrologueRestoreKeepsTheCodesTooth
 Test Case '-[MouthLifeCoreTests.QAFixTests testScrubGatePlaysOnlyDuringALiveStage]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testScrubGatePlaysOnlyDuringALiveStage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testSmartFlossAimsAtAnIntactBridge]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testSmartFlossAimsAtAnIntactBridge]' passed (0.051 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testSmartFlossAimsAtAnIntactBridge]' passed (0.077 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testSoundEffectsStartAQuarterQuieterAndASavedOldDefaultMoves]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testSoundEffectsStartAQuarterQuieterAndASavedOldDefaultMoves]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testSpitBufferWidensTheRinseWave]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testSpitBufferWidensTheRinseWave]' passed (0.147 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testSpitBufferWidensTheRinseWave]' passed (0.163 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testThreeFlossTapsFromStarDockReachTheCenterAndBothSides]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testThreeFlossTapsFromStarDockReachTheCenterAndBothSides]' passed (0.103 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testThreeFlossTapsFromStarDockReachTheCenterAndBothSides]' passed (0.108 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testToothSeamsComeOnlyFromZoneBoundariesAndNarrowDividers]' started.
 Test Case '-[MouthLifeCoreTests.QAFixTests testToothSeamsComeOnlyFromZoneBoundariesAndNarrowDividers]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testVaultKeepsExplicitAimAndDoesNotTurnBackwards]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testVaultKeepsExplicitAimAndDoesNotTurnBackwards]' passed (0.166 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testVaultKeepsExplicitAimAndDoesNotTurnBackwards]' passed (0.169 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testVaultOnlyRedirectsToReachableArmor]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testVaultOnlyRedirectsToReachableArmor]' passed (0.084 seconds).
+Test Case '-[MouthLifeCoreTests.QAFixTests testVaultOnlyRedirectsToReachableArmor]' passed (0.087 seconds).
 Test Case '-[MouthLifeCoreTests.QAFixTests testVaultTapsCutTheCenterThenEachFlank]' started.
-Test Case '-[MouthLifeCoreTests.QAFixTests testVaultTapsCutTheCenterThenEachFlank]' passed (0.396 seconds).
-Test Suite 'QAFixTests' passed at 2026-12-28 11:26:31.850.
-	 Executed 18 tests, with 0 failures (0 unexpected) in 1.326 (1.327) seconds
-Test Suite 'RenderThreadReadsTests' started at 2026-12-28 11:26:31.850.
+Test Case '-[MouthLifeCoreTests.QAFixTests testVaultTapsCutTheCenterThenEachFlank]' passed (0.421 seconds).
+Test Suite 'QAFixTests' passed at 2026-12-28 12:09:13.741.
+	 Executed 18 tests, with 0 failures (0 unexpected) in 1.452 (1.454) seconds
+Test Suite 'RenderThreadReadsTests' started at 2026-12-28 12:09:13.741.
 Test Case '-[MouthLifeCoreTests.RenderThreadReadsTests testHomesSkyIsOnlyTried]' started.
 Test Case '-[MouthLifeCoreTests.RenderThreadReadsTests testHomesSkyIsOnlyTried]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.RenderThreadReadsTests testTheBeaconsStonesAreKeptNotAskedForEachFrame]' started.
-Test Case '-[MouthLifeCoreTests.RenderThreadReadsTests testTheBeaconsStonesAreKeptNotAskedForEachFrame]' passed (0.006 seconds).
-Test Suite 'RenderThreadReadsTests' passed at 2026-12-28 11:26:31.859.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.009 (0.010) seconds
-Test Suite 'RightClickFallbackNativeTests' started at 2026-12-28 11:26:31.859.
+Test Case '-[MouthLifeCoreTests.RenderThreadReadsTests testTheBeaconsStonesAreKeptNotAskedForEachFrame]' passed (0.008 seconds).
+Test Suite 'RenderThreadReadsTests' passed at 2026-12-28 12:09:13.753.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.012 (0.012) seconds
+Test Suite 'RightClickFallbackNativeTests' started at 2026-12-28 12:09:13.753.
 Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testLegacyDefaultsWithRightClickBoundLeaveItToTheTable]' started.
 Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testLegacyDefaultsWithRightClickBoundLeaveItToTheTable]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testLegacyDefaultsWithRightClickUnboundFallBackToFloss]' started.
@@ -5942,14 +5970,14 @@ Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testNewDefaultsLis
 Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testTheLegendsReadTheSameRule]' started.
 Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testTheLegendsReadTheSameRule]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testTheViewportAndTheLegendsNameNoDefaultsVersion]' started.
-Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testTheViewportAndTheLegendsNameNoDefaultsVersion]' passed (0.002 seconds).
-Test Suite 'RightClickFallbackNativeTests' passed at 2026-12-28 11:26:31.863.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
-Test Suite 'SaveIntegrityTests' started at 2026-12-28 11:26:31.863.
+Test Case '-[MouthLifeCoreTests.RightClickFallbackNativeTests testTheViewportAndTheLegendsNameNoDefaultsVersion]' passed (0.003 seconds).
+Test Suite 'RightClickFallbackNativeTests' passed at 2026-12-28 12:09:13.758.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+Test Suite 'SaveIntegrityTests' started at 2026-12-28 12:09:13.758.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testADayTheNewerSaveStillHoldsIsComparedHoweverOld]' started.
-Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testADayTheNewerSaveStillHoldsIsComparedHoweverOld]' passed (0.002 seconds).
+Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testADayTheNewerSaveStillHoldsIsComparedHoweverOld]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testALongNameIsCutOnTheCodePathAndRepairsAtLoad]' started.
-Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testALongNameIsCutOnTheCodePathAndRepairsAtLoad]' passed (0.016 seconds).
+Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testALongNameIsCutOnTheCodePathAndRepairsAtLoad]' passed (0.019 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testANameIsTrimmedExactlyAsTheWebTrimsIt]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testANameIsTrimmedExactlyAsTheWebTrimsIt]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testANameStopsAt24CharactersOr256Units]' started.
@@ -5985,7 +6013,7 @@ Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testEraseAllSavedDataVerified
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testErasePreservesSuspensionOnDroppedPrimaryWriteAndDoesNotDeleteCopy]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testErasePreservesSuspensionOnDroppedPrimaryWriteAndDoesNotDeleteCopy]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testEraseSaveWordsAreAlreadyInEveryLanguage]' started.
-Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testEraseSaveWordsAreAlreadyInEveryLanguage]' passed (0.075 seconds).
+Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testEraseSaveWordsAreAlreadyInEveryLanguage]' passed (0.079 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testImportAndCloudReconcileKeepThisDevicesPaidWatchSessions]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testImportAndCloudReconcileKeepThisDevicesPaidWatchSessions]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testKeepsTheFortyFiveLatestValidDays]' started.
@@ -5993,11 +6021,11 @@ Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testKeepsTheFortyFiveLatestVa
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testLocalBrushCanRetryFailedWriteAndCannotPayTwiceAfterRestart]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testLocalBrushCanRetryFailedWriteAndCannotPayTwiceAfterRestart]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testMissingWatchAnswerDoesNotBlockANewerBrushInTheOutbox]' started.
-Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testMissingWatchAnswerDoesNotBlockANewerBrushInTheOutbox]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testMissingWatchAnswerDoesNotBlockANewerBrushInTheOutbox]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testNewerVersionSaveIsLeftExactlyAsStored]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testNewerVersionSaveIsLeftExactlyAsStored]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testOldCodeDoesNotRefundOnceABrushHasPrunedItsOldestDay]' started.
-Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testOldCodeDoesNotRefundOnceABrushHasPrunedItsOldestDay]' passed (0.007 seconds).
+Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testOldCodeDoesNotRefundOnceABrushHasPrunedItsOldestDay]' passed (0.008 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testOldSyncCodeDoesNotRefundSpentBalances]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testOldSyncCodeDoesNotRefundSpentBalances]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testOnlyAMissingSaveStartsANewStoredSave]' started.
@@ -6022,9 +6050,9 @@ Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testWatchReceiptRetriesFinalL
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testWatchReceiptRetriesFinalLedgerWriteWithoutPayingAgain]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testWatchReceiptWithheldWhenNewerSaveIsReadOnly]' started.
 Test Case '-[MouthLifeCoreTests.SaveIntegrityTests testWatchReceiptWithheldWhenNewerSaveIsReadOnly]' passed (0.000 seconds).
-Test Suite 'SaveIntegrityTests' passed at 2026-12-28 11:26:31.987.
-	 Executed 38 tests, with 0 failures (0 unexpected) in 0.123 (0.124) seconds
-Test Suite 'SceneAntialiasingTests' started at 2026-12-28 11:26:31.987.
+Test Suite 'SaveIntegrityTests' passed at 2026-12-28 12:09:13.886.
+	 Executed 38 tests, with 0 failures (0 unexpected) in 0.127 (0.128) seconds
+Test Suite 'SceneAntialiasingTests' started at 2026-12-28 12:09:13.886.
 Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testIOSViewUsesTheSharedChoice]' started.
 Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testIOSViewUsesTheSharedChoice]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testMacViewIsMadeWithTheQualitysAntialiasing]' started.
@@ -6034,10 +6062,10 @@ Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testMacViewUpdateWritesOn
 Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testQualityPicksTheAntialiasing]' started.
 Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testQualityPicksTheAntialiasing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testSprint17SceneAndUiContracts]' started.
-Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testSprint17SceneAndUiContracts]' passed (0.009 seconds).
-Test Suite 'SceneAntialiasingTests' passed at 2026-12-28 11:26:31.998.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.010 (0.011) seconds
-Test Suite 'ScenePointerOwnerTests' started at 2026-12-28 11:26:31.998.
+Test Case '-[MouthLifeCoreTests.SceneAntialiasingTests testSprint17SceneAndUiContracts]' passed (0.010 seconds).
+Test Suite 'SceneAntialiasingTests' passed at 2026-12-28 12:09:13.898.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.012 (0.012) seconds
+Test Suite 'ScenePointerOwnerTests' started at 2026-12-28 12:09:13.898.
 Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testACancelledTouchLetsGoLikeALiftedOne]' started.
 Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testACancelledTouchLetsGoLikeALiftedOne]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testAFingerLandsDrivesAndLifts]' started.
@@ -6060,75 +6088,75 @@ Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testTakeMakesAnOwnerWitho
 Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testTakeMakesAnOwnerWithoutAsking]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testTheOwnersIdentityBeginningAgainIsANewTouch]' started.
 Test Case '-[MouthLifeCoreTests.ScenePointerOwnerTests testTheOwnersIdentityBeginningAgainIsANewTouch]' passed (0.000 seconds).
-Test Suite 'ScenePointerOwnerTests' passed at 2026-12-28 11:26:31.999.
-	 Executed 11 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'ShaderGuardTests' started at 2026-12-28 11:26:31.999.
+Test Suite 'ScenePointerOwnerTests' passed at 2026-12-28 12:09:13.900.
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
+Test Suite 'ShaderGuardTests' started at 2026-12-28 12:09:13.900.
 Test Case '-[MouthLifeCoreTests.ShaderGuardTests testEveryHardnessSampleSetsItsPicture]' started.
 Test Case '-[MouthLifeCoreTests.ShaderGuardTests testEveryHardnessSampleSetsItsPicture]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ShaderGuardTests testFacingStaysWithinNoneAndOneBeforeAPower]' started.
-Test Case '-[MouthLifeCoreTests.ShaderGuardTests testFacingStaysWithinNoneAndOneBeforeAPower]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.ShaderGuardTests testFacingStaysWithinNoneAndOneBeforeAPower]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.ShaderGuardTests testNothingMovesByTheSystemUptime]' started.
-Test Case '-[MouthLifeCoreTests.ShaderGuardTests testNothingMovesByTheSystemUptime]' passed (0.032 seconds).
-Test Suite 'ShaderGuardTests' passed at 2026-12-28 11:26:32.035.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.036 (0.036) seconds
-Test Suite 'SharedEnamelPropertyTests' started at 2026-12-28 11:26:32.035.
+Test Case '-[MouthLifeCoreTests.ShaderGuardTests testNothingMovesByTheSystemUptime]' passed (0.044 seconds).
+Test Suite 'ShaderGuardTests' passed at 2026-12-28 12:09:13.949.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.049 (0.049) seconds
+Test Suite 'SharedEnamelPropertyTests' started at 2026-12-28 12:09:13.949.
 Test Case '-[MouthLifeCoreTests.SharedEnamelPropertyTests testTheEnamelOwnsItsSurfaceMapAgainAfterTheDomesHaveShared]' started.
 Test Case '-[MouthLifeCoreTests.SharedEnamelPropertyTests testTheEnamelOwnsItsSurfaceMapAgainAfterTheDomesHaveShared]' passed (0.003 seconds).
-Test Suite 'SharedEnamelPropertyTests' passed at 2026-12-28 11:26:32.038.
+Test Suite 'SharedEnamelPropertyTests' passed at 2026-12-28 12:09:13.952.
 	 Executed 1 test, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
-Test Suite 'ShipInPictureTests' started at 2026-12-28 11:26:32.038.
+Test Suite 'ShipInPictureTests' started at 2026-12-28 12:09:13.952.
 Test Case '-[MouthLifeCoreTests.ShipInPictureTests testAWideScreenIsLeftAlone]' started.
 Test Case '-[MouthLifeCoreTests.ShipInPictureTests testAWideScreenIsLeftAlone]' passed (0.019 seconds).
 Test Case '-[MouthLifeCoreTests.ShipInPictureTests testTheShipStaysWholeOnAnUprightScreen]' started.
-Test Case '-[MouthLifeCoreTests.ShipInPictureTests testTheShipStaysWholeOnAnUprightScreen]' passed (0.028 seconds).
-Test Suite 'ShipInPictureTests' passed at 2026-12-28 11:26:32.085.
-	 Executed 2 tests, with 0 failures (0 unexpected) in 0.047 (0.047) seconds
-Test Suite 'SkyStarTests' started at 2026-12-28 11:26:32.085.
+Test Case '-[MouthLifeCoreTests.ShipInPictureTests testTheShipStaysWholeOnAnUprightScreen]' passed (0.032 seconds).
+Test Suite 'ShipInPictureTests' passed at 2026-12-28 12:09:14.003.
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.051 (0.051) seconds
+Test Suite 'SkyStarTests' started at 2026-12-28 12:09:14.003.
 Test Case '-[MouthLifeCoreTests.SkyStarTests testAFewStarsAreLargeAndMostAreFaint]' started.
 Test Case '-[MouthLifeCoreTests.SkyStarTests testAFewStarsAreLargeAndMostAreFaint]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SkyStarTests testStarsFillTheWholeSky]' started.
 Test Case '-[MouthLifeCoreTests.SkyStarTests testStarsFillTheWholeSky]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SkyStarTests testTheTwinkleIsSlightAndStillUnderReduceMotion]' started.
 Test Case '-[MouthLifeCoreTests.SkyStarTests testTheTwinkleIsSlightAndStillUnderReduceMotion]' passed (0.000 seconds).
-Test Suite 'SkyStarTests' passed at 2026-12-28 11:26:32.086.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
-Test Suite 'SolidSignsTests' started at 2026-12-28 11:26:32.086.
+Test Suite 'SkyStarTests' passed at 2026-12-28 12:09:14.004.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'SolidSignsTests' started at 2026-12-28 12:09:14.004.
 Test Case '-[MouthLifeCoreTests.SolidSignsTests testEveryShapeIsTheWebsShape]' started.
-Test Case '-[MouthLifeCoreTests.SolidSignsTests testEveryShapeIsTheWebsShape]' passed (0.005 seconds).
+Test Case '-[MouthLifeCoreTests.SolidSignsTests testEveryShapeIsTheWebsShape]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.SolidSignsTests testShapesOnTopStandProud]' started.
-Test Case '-[MouthLifeCoreTests.SolidSignsTests testShapesOnTopStandProud]' passed (0.009 seconds).
+Test Case '-[MouthLifeCoreTests.SolidSignsTests testShapesOnTopStandProud]' passed (0.011 seconds).
 Test Case '-[MouthLifeCoreTests.SolidSignsTests testTheShapesAreCutIntoTrianglesWithoutLoss]' started.
 Test Case '-[MouthLifeCoreTests.SolidSignsTests testTheShapesAreCutIntoTrianglesWithoutLoss]' passed (0.004 seconds).
-Test Suite 'SolidSignsTests' passed at 2026-12-28 11:26:32.104.
-	 Executed 3 tests, with 0 failures (0 unexpected) in 0.018 (0.018) seconds
-Test Suite 'SparesTests' started at 2026-12-28 11:26:32.104.
+Test Suite 'SolidSignsTests' passed at 2026-12-28 12:09:14.024.
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.020 (0.020) seconds
+Test Suite 'SparesTests' started at 2026-12-28 12:09:14.024.
 Test Case '-[MouthLifeCoreTests.SparesTests testSparesAreUsedAgainBeforeAnythingNewIsMade]' started.
 Test Case '-[MouthLifeCoreTests.SparesTests testSparesAreUsedAgainBeforeAnythingNewIsMade]' passed (0.000 seconds).
-Test Suite 'SparesTests' passed at 2026-12-28 11:26:32.104.
+Test Suite 'SparesTests' passed at 2026-12-28 12:09:14.024.
 	 Executed 1 test, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'Sprint17SceneHarnessTests' started at 2026-12-28 11:26:32.104.
+Test Suite 'Sprint17SceneHarnessTests' started at 2026-12-28 12:09:14.024.
 Test Case '-[MouthLifeCoreTests.Sprint17SceneHarnessTests testCloneBeforeFallbackSkipsProceduralChildrenWhenAvailable]' started.
 Test Case '-[MouthLifeCoreTests.Sprint17SceneHarnessTests testCloneBeforeFallbackSkipsProceduralChildrenWhenAvailable]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.Sprint17SceneHarnessTests testStationaryAcidPoolsQueryGroundOnceAcrossSixtyFrames]' started.
 Test Case '-[MouthLifeCoreTests.Sprint17SceneHarnessTests testStationaryAcidPoolsQueryGroundOnceAcrossSixtyFrames]' passed (0.000 seconds).
-Test Suite 'Sprint17SceneHarnessTests' passed at 2026-12-28 11:26:32.105.
+Test Suite 'Sprint17SceneHarnessTests' passed at 2026-12-28 12:09:14.025.
 	 Executed 2 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
-Test Suite 'StageAutoScrubToggleTests' started at 2026-12-28 11:26:32.105.
+Test Suite 'StageAutoScrubToggleTests' started at 2026-12-28 12:09:14.025.
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testRBOnTheControllerTogglesAndItsLabelNamesTheWayBack]' started.
-Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testRBOnTheControllerTogglesAndItsLabelNamesTheWayBack]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testRBOnTheControllerTogglesAndItsLabelNamesTheWayBack]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheActionFlipsScrubAndKeepsMovementGoing]' started.
-Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheActionFlipsScrubAndKeepsMovementGoing]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheActionFlipsScrubAndKeepsMovementGoing]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheCoordinatorStoresRetablesAndToastsTheWayBack]' started.
-Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheCoordinatorStoresRetablesAndToastsTheWayBack]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheCoordinatorStoresRetablesAndToastsTheWayBack]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheHudShowsTheScrubOnPillAndTheAutoScrubPill]' started.
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheHudShowsTheScrubOnPillAndTheAutoScrubPill]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheKeyboardMouseAndControllerForwardTheAction]' started.
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testTheKeyboardMouseAndControllerForwardTheAction]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testToggleModeComesBackAndItsLatchGoesOff]' started.
 Test Case '-[MouthLifeCoreTests.StageAutoScrubToggleTests testToggleModeComesBackAndItsLatchGoesOff]' passed (0.001 seconds).
-Test Suite 'StageAutoScrubToggleTests' passed at 2026-12-28 11:26:32.115.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.009 (0.010) seconds
-Test Suite 'StageControlsTests' started at 2026-12-28 11:26:32.115.
+Test Suite 'StageAutoScrubToggleTests' passed at 2026-12-28 12:09:14.036.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
+Test Suite 'StageControlsTests' started at 2026-12-28 12:09:14.036.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testA26MacMouseButtonNumbers]' started.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testA26MacMouseButtonNumbers]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testA42WithNoKeyLSemiQuoteEQRAndCXZFireFlossSurgeAndScan]' started.
@@ -6150,9 +6178,9 @@ Test Case '-[MouthLifeCoreTests.StageControlsTests testASticksHeldThroughALetGoS
 Test Case '-[MouthLifeCoreTests.StageControlsTests testAutoScrubToggleRetablesAndEveryLetGoKeepsIt]' started.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testAutoScrubToggleRetablesAndEveryLetGoKeepsIt]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testEveryMacLetGoTriggerReachesTheOwner]' started.
-Test Case '-[MouthLifeCoreTests.StageControlsTests testEveryMacLetGoTriggerReachesTheOwner]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.StageControlsTests testEveryMacLetGoTriggerReachesTheOwner]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testImmediateActionsFromAStoredTableChangeNoInput]' started.
-Test Case '-[MouthLifeCoreTests.StageControlsTests testImmediateActionsFromAStoredTableChangeNoInput]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.StageControlsTests testImmediateActionsFromAStoredTableChangeNoInput]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testLeftShiftScrubsFromTheStoredTableAndRightShiftDoesNothing]' started.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testLeftShiftScrubsFromTheStoredTableAndRightShiftDoesNothing]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testLegacyKeysLDoesNothingEFlossesARepeatDoesNothing]' started.
@@ -6168,20 +6196,20 @@ Test Case '-[MouthLifeCoreTests.StageControlsTests testRightClickInTheLegacyGapI
 Test Case '-[MouthLifeCoreTests.StageControlsTests testSpaceScrubsWhileHeldAndEscPauses]' started.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testSpaceScrubsWhileHeldAndEscPauses]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheMacMouseButtonsGoThroughTheTable]' started.
-Test Case '-[MouthLifeCoreTests.StageControlsTests testTheMacMouseButtonsGoThroughTheTable]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.StageControlsTests testTheMacMouseButtonsGoThroughTheTable]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheRuntimeTableIsTheEffectiveTableUnderTheDefaultsInForce]' started.
-Test Case '-[MouthLifeCoreTests.StageControlsTests testTheRuntimeTableIsTheEffectiveTableUnderTheDefaultsInForce]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.StageControlsTests testTheRuntimeTableIsTheEffectiveTableUnderTheDefaultsInForce]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheShipOneTogglesRetableTheStage]' started.
-Test Case '-[MouthLifeCoreTests.StageControlsTests testTheShipOneTogglesRetableTheStage]' passed (0.006 seconds).
+Test Case '-[MouthLifeCoreTests.StageControlsTests testTheShipOneTogglesRetableTheStage]' passed (0.010 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheStageReadsTheScrubModeInForceForItsOwnVersion]' started.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheStageReadsTheScrubModeInForceForItsOwnVersion]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheToggleRetablesAndAReleaseAlwaysEndsTheHold]' started.
 Test Case '-[MouthLifeCoreTests.StageControlsTests testTheToggleRetablesAndAReleaseAlwaysEndsTheHold]' passed (0.000 seconds).
-Test Suite 'StageControlsTests' passed at 2026-12-28 11:26:32.135.
-	 Executed 24 tests, with 0 failures (0 unexpected) in 0.019 (0.020) seconds
-Test Suite 'StageLegendTests' started at 2026-12-28 11:26:32.135.
+Test Suite 'StageControlsTests' passed at 2026-12-28 12:09:14.074.
+	 Executed 24 tests, with 0 failures (0 unexpected) in 0.034 (0.037) seconds
+Test Suite 'StageLegendTests' started at 2026-12-28 12:09:14.074.
 Test Case '-[MouthLifeCoreTests.StageLegendTests testAFilledGoalLineTranslatesByPatternInGermanAndJapanese]' started.
-Test Case '-[MouthLifeCoreTests.StageLegendTests testAFilledGoalLineTranslatesByPatternInGermanAndJapanese]' passed (0.017 seconds).
+Test Case '-[MouthLifeCoreTests.StageLegendTests testAFilledGoalLineTranslatesByPatternInGermanAndJapanese]' passed (0.026 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testMacPrintableKeysAreNormalisedLikeTheLearnedLabels]' started.
 Test Case '-[MouthLifeCoreTests.StageLegendTests testMacPrintableKeysAreNormalisedLikeTheLearnedLabels]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testSpokenNamesReadThePrintedLabelUnlessTheTableNamesIt]' started.
@@ -6189,11 +6217,11 @@ Test Case '-[MouthLifeCoreTests.StageLegendTests testSpokenNamesReadThePrintedLa
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheGoalLineNamesKeysOnlyOnceAKeyboardOrControllerIsInUse]' started.
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheGoalLineNamesKeysOnlyOnceAKeyboardOrControllerIsInUse]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheHudTemplatesItsLegendsAndNamesNoKeys]' started.
-Test Case '-[MouthLifeCoreTests.StageLegendTests testTheHudTemplatesItsLegendsAndNamesNoKeys]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.StageLegendTests testTheHudTemplatesItsLegendsAndNamesNoKeys]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheLabelerGivesTheFixtureLabels]' started.
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheLabelerGivesTheFixtureLabels]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheLayoutIsReadOnlyByTheKeyLabelProvider]' started.
-Test Case '-[MouthLifeCoreTests.StageLegendTests testTheLayoutIsReadOnlyByTheKeyLabelProvider]' passed (0.178 seconds).
+Test Case '-[MouthLifeCoreTests.StageLegendTests testTheLayoutIsReadOnlyByTheKeyLabelProvider]' passed (0.208 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheMoveLegendIsTranslatedWholeThenFilled]' started.
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheMoveLegendIsTranslatedWholeThenFilled]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheMoveLegendNamesTheLiveKeysAndButtons]' started.
@@ -6206,9 +6234,9 @@ Test Case '-[MouthLifeCoreTests.StageLegendTests testTheTutorialKeycapsComeFromT
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheTutorialKeycapsComeFromTheLiveTable]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheZipPromptNamesTheLiveFlossSlot]' started.
 Test Case '-[MouthLifeCoreTests.StageLegendTests testTheZipPromptNamesTheLiveFlossSlot]' passed (0.000 seconds).
-Test Suite 'StageLegendTests' passed at 2026-12-28 11:26:32.339.
-	 Executed 13 tests, with 0 failures (0 unexpected) in 0.203 (0.204) seconds
-Test Suite 'StageLookTests' started at 2026-12-28 11:26:32.339.
+Test Suite 'StageLegendTests' passed at 2026-12-28 12:09:14.319.
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.244 (0.245) seconds
+Test Suite 'StageLookTests' started at 2026-12-28 12:09:14.319.
 Test Case '-[MouthLifeCoreTests.StageLookTests testAccrasFoldsAreAsShallowAsTheWebs]' started.
 Test Case '-[MouthLifeCoreTests.StageLookTests testAccrasFoldsAreAsShallowAsTheWebs]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.StageLookTests testNoToothOfTheArchIsSunkInItsGumToAHalfMoon]' started.
@@ -6218,10 +6246,10 @@ Test Case '-[MouthLifeCoreTests.StageLookTests testTheClearedStreetWearsTheWebsP
 Test Case '-[MouthLifeCoreTests.StageLookTests testTheDyeMarksOnlyTheCollarACrownWears]' started.
 Test Case '-[MouthLifeCoreTests.StageLookTests testTheDyeMarksOnlyTheCollarACrownWears]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageLookTests testTheGroundUnderARowOfTeethIsGum]' started.
-Test Case '-[MouthLifeCoreTests.StageLookTests testTheGroundUnderARowOfTeethIsGum]' passed (0.036 seconds).
-Test Suite 'StageLookTests' passed at 2026-12-28 11:26:32.447.
-	 Executed 5 tests, with 0 failures (0 unexpected) in 0.107 (0.107) seconds
-Test Suite 'StagePadTests' started at 2026-12-28 11:26:32.447.
+Test Case '-[MouthLifeCoreTests.StageLookTests testTheGroundUnderARowOfTeethIsGum]' passed (0.042 seconds).
+Test Suite 'StageLookTests' passed at 2026-12-28 12:09:14.434.
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.114 (0.115) seconds
+Test Suite 'StagePadTests' started at 2026-12-28 12:09:14.434.
 Test Case '-[MouthLifeCoreTests.StagePadTests testAStickHeldAtBaselineAlsoKeepsThePadUnarmed]' started.
 Test Case '-[MouthLifeCoreTests.StagePadTests testAStickHeldAtBaselineAlsoKeepsThePadUnarmed]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StagePadTests testBaselineAndHeldControlsRequireAnObservedRelease]' started.
@@ -6242,30 +6270,30 @@ Test Case '-[MouthLifeCoreTests.StagePadTests testStickDeadzoneYAxisAndDpadOverr
 Test Case '-[MouthLifeCoreTests.StagePadTests testStickDeadzoneYAxisAndDpadOverride]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StagePadTests testTriggerUsesExplicitHysteresisAndCombinesWithA]' started.
 Test Case '-[MouthLifeCoreTests.StagePadTests testTriggerUsesExplicitHysteresisAndCombinesWithA]' passed (0.002 seconds).
-Test Suite 'StagePadTests' passed at 2026-12-28 11:26:32.451.
-	 Executed 10 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
-Test Suite 'StageSkyTests' started at 2026-12-28 11:26:32.451.
+Test Suite 'StagePadTests' passed at 2026-12-28 12:09:14.439.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+Test Suite 'StageSkyTests' started at 2026-12-28 12:09:14.439.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testAnUntouchedDistrictIsDimmerAndASealedOneShowsThePictureAsPainted]' started.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testAnUntouchedDistrictIsDimmerAndASealedOneShowsThePictureAsPainted]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testEveryCityHasThePaintedStripOfTheWebEdition]' started.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testEveryCityHasThePaintedStripOfTheWebEdition]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testOnlyStationAuroraGivesUpItsFlatEarthAndStars]' started.
-Test Case '-[MouthLifeCoreTests.StageSkyTests testOnlyStationAuroraGivesUpItsFlatEarthAndStars]' passed (0.008 seconds).
+Test Case '-[MouthLifeCoreTests.StageSkyTests testOnlyStationAuroraGivesUpItsFlatEarthAndStars]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testOnlyTheThreeJourneySkiesKeepACompactStripBehindDrawnBuildings]' started.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testOnlyTheThreeJourneySkiesKeepACompactStripBehindDrawnBuildings]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTheFarRowsHazeIsTheWebs]' started.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTheFarRowsHazeIsTheWebs]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testThePaintedSkyStandsInForTheDrawnBandsSunAndWaterOnly]' started.
-Test Case '-[MouthLifeCoreTests.StageSkyTests testThePaintedSkyStandsInForTheDrawnBandsSunAndWaterOnly]' passed (0.008 seconds).
+Test Case '-[MouthLifeCoreTests.StageSkyTests testThePaintedSkyStandsInForTheDrawnBandsSunAndWaterOnly]' passed (0.009 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTheScoreScreensHazeStartsPastTheMiddleOfTheBoard]' started.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTheScoreScreensHazeStartsPastTheMiddleOfTheBoard]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTheTownsOfADistrictComeOnInFourStepsAndFullyOnceItIsSealed]' started.
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTheTownsOfADistrictComeOnInFourStepsAndFullyOnceItIsSealed]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StageSkyTests testTorontosIslandComesDownToThePaintedWater]' started.
-Test Case '-[MouthLifeCoreTests.StageSkyTests testTorontosIslandComesDownToThePaintedWater]' passed (0.005 seconds).
-Test Suite 'StageSkyTests' passed at 2026-12-28 11:26:32.478.
-	 Executed 9 tests, with 0 failures (0 unexpected) in 0.026 (0.026) seconds
-Test Suite 'StardustSimTests' started at 2026-12-28 11:26:32.478.
+Test Case '-[MouthLifeCoreTests.StageSkyTests testTorontosIslandComesDownToThePaintedWater]' passed (0.006 seconds).
+Test Suite 'StageSkyTests' passed at 2026-12-28 12:09:14.467.
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.028 (0.029) seconds
+Test Suite 'StardustSimTests' started at 2026-12-28 12:09:14.468.
 Test Case '-[MouthLifeCoreTests.StardustSimTests testBonusSignsShareOnlyTheLedge]' started.
 Test Case '-[MouthLifeCoreTests.StardustSimTests testBonusSignsShareOnlyTheLedge]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StardustSimTests testCueCrossingsTheClockAndTheTierRuleMatchTheWeb]' started.
@@ -6277,18 +6305,18 @@ Test Case '-[MouthLifeCoreTests.StardustSimTests testReduceMotionHoldsStillAndTh
 Test Case '-[MouthLifeCoreTests.StardustSimTests testSeedsAndLayoutsMatchTheWeb]' started.
 Test Case '-[MouthLifeCoreTests.StardustSimTests testSeedsAndLayoutsMatchTheWeb]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StardustSimTests testTheMetalKernelStepsAsTheCPUReferenceDoes]' started.
-Test Case '-[MouthLifeCoreTests.StardustSimTests testTheMetalKernelStepsAsTheCPUReferenceDoes]' passed (0.278 seconds).
+Test Case '-[MouthLifeCoreTests.StardustSimTests testTheMetalKernelStepsAsTheCPUReferenceDoes]' passed (0.346 seconds).
 Test Case '-[MouthLifeCoreTests.StardustSimTests testTheRestingPoseAndTheReferenceStepsMatchTheWeb]' started.
-Test Case '-[MouthLifeCoreTests.StardustSimTests testTheRestingPoseAndTheReferenceStepsMatchTheWeb]' passed (0.266 seconds).
+Test Case '-[MouthLifeCoreTests.StardustSimTests testTheRestingPoseAndTheReferenceStepsMatchTheWeb]' passed (0.390 seconds).
 Test Case '-[MouthLifeCoreTests.StardustSimTests testTheShapeTableIsTheWebs]' started.
-Test Case '-[MouthLifeCoreTests.StardustSimTests testTheShapeTableIsTheWebs]' passed (0.000 seconds).
+Test Case '-[MouthLifeCoreTests.StardustSimTests testTheShapeTableIsTheWebs]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.StardustSimTests testTheToothKeepsEveryMoteOutAfterEveryStepAndTheShapesForm]' started.
-Test Case '-[MouthLifeCoreTests.StardustSimTests testTheToothKeepsEveryMoteOutAfterEveryStepAndTheShapesForm]' passed (0.114 seconds).
+Test Case '-[MouthLifeCoreTests.StardustSimTests testTheToothKeepsEveryMoteOutAfterEveryStepAndTheShapesForm]' passed (0.148 seconds).
 Test Case '-[MouthLifeCoreTests.StardustSimTests testTheTouchRuleMatchesTheWeb]' started.
 Test Case '-[MouthLifeCoreTests.StardustSimTests testTheTouchRuleMatchesTheWeb]' passed (0.000 seconds).
-Test Suite 'StardustSimTests' passed at 2026-12-28 11:26:33.140.
-	 Executed 10 tests, with 0 failures (0 unexpected) in 0.662 (0.662) seconds
-Test Suite 'StoreUpdateTests' started at 2026-12-28 11:26:33.140.
+Test Suite 'StardustSimTests' passed at 2026-12-28 12:09:15.358.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.890 (0.891) seconds
+Test Suite 'StoreUpdateTests' started at 2026-12-28 12:09:15.358.
 Test Case '-[MouthLifeCoreTests.StoreUpdateTests testAFailedLookupKeepsTheLastAnswerAndStillCountsAsTheDaysCheck]' started.
 Test Case '-[MouthLifeCoreTests.StoreUpdateTests testAFailedLookupKeepsTheLastAnswerAndStillCountsAsTheDaysCheck]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.StoreUpdateTests testANewerVersionShowsUntilItIsWavedAway]' started.
@@ -6309,9 +6337,9 @@ Test Case '-[MouthLifeCoreTests.StoreUpdateTests testVersionPartsAcceptsOneToFou
 Test Case '-[MouthLifeCoreTests.StoreUpdateTests testVersionPartsAcceptsOneToFourWholeNumbers]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.StoreUpdateTests testWhatIsKeptStaysOnThisDevice]' started.
 Test Case '-[MouthLifeCoreTests.StoreUpdateTests testWhatIsKeptStaysOnThisDevice]' passed (0.000 seconds).
-Test Suite 'StoreUpdateTests' passed at 2026-12-28 11:26:33.145.
-	 Executed 10 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
-Test Suite 'SwapSticksTests' started at 2026-12-28 11:26:33.145.
+Test Suite 'StoreUpdateTests' passed at 2026-12-28 12:09:15.363.
+	 Executed 10 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
+Test Suite 'SwapSticksTests' started at 2026-12-28 12:09:15.363.
 Test Case '-[MouthLifeCoreTests.SwapSticksTests testArmingChecksEachStickAgainstItsJob]' started.
 Test Case '-[MouthLifeCoreTests.SwapSticksTests testArmingChecksEachStickAgainstItsJob]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.SwapSticksTests testTheFixedStickRowsReadTheStickTheGuideGivesThem]' started.
@@ -6324,36 +6352,36 @@ Test Case '-[MouthLifeCoreTests.SwapSticksTests testTheStageRouteAndTheScreenRea
 Test Case '-[MouthLifeCoreTests.SwapSticksTests testTheStageRouteAndTheScreenReadTheOption]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.SwapSticksTests testWhichStickMovesAndWhichAims]' started.
 Test Case '-[MouthLifeCoreTests.SwapSticksTests testWhichStickMovesAndWhichAims]' passed (0.000 seconds).
-Test Suite 'SwapSticksTests' passed at 2026-12-28 11:26:33.148.
-	 Executed 6 tests, with 0 failures (0 unexpected) in 0.002 (0.003) seconds
-Test Suite 'ToothArchLayoutTests' started at 2026-12-28 11:26:33.148.
+Test Suite 'SwapSticksTests' passed at 2026-12-28 12:09:15.366.
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'ToothArchLayoutTests' started at 2026-12-28 12:09:15.366.
 Test Case '-[MouthLifeCoreTests.ToothArchLayoutTests testEveryToothStandsOnceInOrder]' started.
 Test Case '-[MouthLifeCoreTests.ToothArchLayoutTests testEveryToothStandsOnceInOrder]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.ToothArchLayoutTests testNoTwoCrownsOverlapAndEveryToothStaysOnTheChart]' started.
 Test Case '-[MouthLifeCoreTests.ToothArchLayoutTests testNoTwoCrownsOverlapAndEveryToothStaysOnTheChart]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.ToothArchLayoutTests testTheArchesMirrorEachOther]' started.
 Test Case '-[MouthLifeCoreTests.ToothArchLayoutTests testTheArchesMirrorEachOther]' passed (0.000 seconds).
-Test Suite 'ToothArchLayoutTests' passed at 2026-12-28 11:26:33.149.
+Test Suite 'ToothArchLayoutTests' passed at 2026-12-28 12:09:15.367.
 	 Executed 3 tests, with 0 failures (0 unexpected) in 0.001 (0.002) seconds
-Test Suite 'TutorialEditionTests' started at 2026-12-28 11:26:33.149.
+Test Suite 'TutorialEditionTests' started at 2026-12-28 12:09:15.367.
 Test Case '-[MouthLifeCoreTests.TutorialEditionTests testAnEarlierEditionIsOfferedAgain]' started.
 Test Case '-[MouthLifeCoreTests.TutorialEditionTests testAnEarlierEditionIsOfferedAgain]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.TutorialEditionTests testTheCurrentEditionCountsAsUsual]' started.
 Test Case '-[MouthLifeCoreTests.TutorialEditionTests testTheCurrentEditionCountsAsUsual]' passed (0.000 seconds).
-Test Suite 'TutorialEditionTests' passed at 2026-12-28 11:26:33.150.
+Test Suite 'TutorialEditionTests' passed at 2026-12-28 12:09:15.368.
 	 Executed 2 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'WatchFixtureTests' started at 2026-12-28 11:26:33.150.
+Test Suite 'WatchFixtureTests' started at 2026-12-28 12:09:15.368.
 Test Case '-[MouthLifeCoreTests.WatchFixtureTests testEveryWearWordExistsInEveryLanguage]' started.
 Test Case '-[MouthLifeCoreTests.WatchFixtureTests testEveryWearWordExistsInEveryLanguage]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheFixtureCoversThePlannedCases]' started.
-Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheFixtureCoversThePlannedCases]' passed (0.027 seconds).
+Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheFixtureCoversThePlannedCases]' passed (0.025 seconds).
 Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheFixtureFileIsCurrent]' started.
-Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheFixtureFileIsCurrent]' passed (0.038 seconds).
+Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheFixtureFileIsCurrent]' passed (0.035 seconds).
 Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheSystemDefaultPairsSayWhatSwiftPicks]' started.
 Test Case '-[MouthLifeCoreTests.WatchFixtureTests testTheSystemDefaultPairsSayWhatSwiftPicks]' passed (0.000 seconds).
-Test Suite 'WatchFixtureTests' passed at 2026-12-28 11:26:33.216.
-	 Executed 4 tests, with 0 failures (0 unexpected) in 0.066 (0.066) seconds
-Test Suite 'WatchReceiptStoreTests' started at 2026-12-28 11:26:33.216.
+Test Suite 'WatchFixtureTests' passed at 2026-12-28 12:09:15.429.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.061 (0.062) seconds
+Test Suite 'WatchReceiptStoreTests' started at 2026-12-28 12:09:15.429.
 Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testDamagedCopiesRespectEraseCutoffWithoutBlockingNewDeliveries]' started.
 Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testDamagedCopiesRespectEraseCutoffWithoutBlockingNewDeliveries]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testLostLedgerAndFiftyNewerPaymentsCannotChangeTheOriginalAnswer]' started.
@@ -6362,11 +6390,11 @@ Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testMalformedPrimaryRecov
 Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testMalformedPrimaryRecoversLegacyAnswerAndRepairsBothCopies]' passed (0.002 seconds).
 Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testRelaunchAtEveryPersistenceBoundaryPaysAndAcknowledgesOnce]' started.
 Test Case '-[MouthLifeCoreTests.WatchReceiptStoreTests testRelaunchAtEveryPersistenceBoundaryPaysAndAcknowledgesOnce]' passed (0.001 seconds).
-Test Suite 'WatchReceiptStoreTests' passed at 2026-12-28 11:26:33.236.
-	 Executed 4 tests, with 0 failures (0 unexpected) in 0.020 (0.020) seconds
-Test Suite 'WatchRitualTests' started at 2026-12-28 11:26:33.236.
+Test Suite 'WatchReceiptStoreTests' passed at 2026-12-28 12:09:15.449.
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.019 (0.019) seconds
+Test Suite 'WatchRitualTests' started at 2026-12-28 12:09:15.449.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testABrushEndedFromAPauseEndedAtThePause]' started.
-Test Case '-[MouthLifeCoreTests.WatchRitualTests testABrushEndedFromAPauseEndedAtThePause]' passed (0.001 seconds).
+Test Case '-[MouthLifeCoreTests.WatchRitualTests testABrushEndedFromAPauseEndedAtThePause]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAFullRitualTapsAtEveryChangeAndEndsWithAFullBrush]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAFullRitualTapsAtEveryChangeAndEndsWithAFullBrush]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testALateTickPlaysOneCueNotABacklog]' started.
@@ -6376,7 +6404,7 @@ Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStageEndedFromAPauseEndedA
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardLeftTooLongFinishesTheBrush]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardLeftTooLongFinishesTheBrush]' passed (0.011 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardSurvivesACheckpoint]' started.
-Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardSurvivesACheckpoint]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardSurvivesACheckpoint]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardWaitsForItsTap]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAStartCardWaitsForItsTap]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testAWatchBrushIsFullFromTheSameGraceAsThePhone]' started.
@@ -6390,7 +6418,7 @@ Test Case '-[MouthLifeCoreTests.WatchRitualTests testEveryWatchWordExistsInEvery
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testFlossCanBeStartedEarlyWhileBrushing]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testFlossCanBeStartedEarlyWhileBrushing]' passed (0.006 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testFlossWaitsForTheWholeBrush]' started.
-Test Case '-[MouthLifeCoreTests.WatchRitualTests testFlossWaitsForTheWholeBrush]' passed (0.039 seconds).
+Test Case '-[MouthLifeCoreTests.WatchRitualTests testFlossWaitsForTheWholeBrush]' passed (0.038 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testPauseStopsTheClockAndBadTicksAreIgnored]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testPauseStopsTheClockAndBadTicksAreIgnored]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testRecordsSurviveTheTripAsADictionary]' started.
@@ -6400,11 +6428,11 @@ Test Case '-[MouthLifeCoreTests.WatchRitualTests testRinseRunsOnlyWhenTheGrownUp
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testSettingsRevisionKeepsRisingWhenTheClockGoesBack]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testSettingsRevisionKeepsRisingWhenTheClockGoesBack]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testSkipAndEndRecordWhatWasLeftOut]' started.
-Test Case '-[MouthLifeCoreTests.WatchRitualTests testSkipAndEndRecordWhatWasLeftOut]' passed (0.004 seconds).
+Test Case '-[MouthLifeCoreTests.WatchRitualTests testSkipAndEndRecordWhatWasLeftOut]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheBigCountdownShowsOnlyWhenTheWristTapsIt]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheBigCountdownShowsOnlyWhenTheWristTapsIt]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheFaceCanLookAheadForTheDimmedScreen]' started.
-Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheFaceCanLookAheadForTheDimmedScreen]' passed (0.003 seconds).
+Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheFaceCanLookAheadForTheDimmedScreen]' passed (0.004 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testThePhonePaysEachWatchBrushOnceWithTheSameFairRules]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testThePhonePaysEachWatchBrushOnceWithTheSameFairRules]' passed (0.005 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testThePhoneReservesBeforePayingAndKeepsToItsOwnRinseSetting]' started.
@@ -6413,9 +6441,9 @@ Test Case '-[MouthLifeCoreTests.WatchRitualTests testThePhonesVoiceSwitchReaches
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testThePhonesVoiceSwitchReachesTheWatch]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheRecordKnowsWhenTheBrushingItselfEnded]' started.
 Test Case '-[MouthLifeCoreTests.WatchRitualTests testTheRecordKnowsWhenTheBrushingItselfEnded]' passed (0.004 seconds).
-Test Suite 'WatchRitualTests' passed at 2026-12-28 11:26:33.347.
-	 Executed 24 tests, with 0 failures (0 unexpected) in 0.111 (0.112) seconds
-Test Suite 'WatchSessionTests' started at 2026-12-28 11:26:33.347.
+Test Suite 'WatchRitualTests' passed at 2026-12-28 12:09:15.559.
+	 Executed 24 tests, with 0 failures (0 unexpected) in 0.109 (0.110) seconds
+Test Suite 'WatchSessionTests' started at 2026-12-28 12:09:15.559.
 Test Case '-[MouthLifeCoreTests.WatchSessionTests testABrushCutShortDuringFlossIsSentWhenItIsTooOldToResume]' started.
 Test Case '-[MouthLifeCoreTests.WatchSessionTests testABrushCutShortDuringFlossIsSentWhenItIsTooOldToResume]' passed (0.003 seconds).
 Test Case '-[MouthLifeCoreTests.WatchSessionTests testABrushPausedInMemoryForHalfAnHourIsSentDatedAtThePause]' started.
@@ -6472,18 +6500,18 @@ Test Case '-[MouthLifeCoreTests.WatchSessionTests testTheOutboxKeepsTheNewestFif
 Test Case '-[MouthLifeCoreTests.WatchSessionTests testTheOutboxKeepsTheNewestFiftyAMonthAtMostWithoutDuplicates]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchSessionTests testThePhonesVoiceSwitchSilencesTheWordsNotTheTaps]' started.
 Test Case '-[MouthLifeCoreTests.WatchSessionTests testThePhonesVoiceSwitchSilencesTheWordsNotTheTaps]' passed (0.000 seconds).
-Test Suite 'WatchSessionTests' passed at 2026-12-28 11:26:33.369.
+Test Suite 'WatchSessionTests' passed at 2026-12-28 12:09:15.580.
 	 Executed 28 tests, with 0 failures (0 unexpected) in 0.020 (0.021) seconds
-Test Suite 'WatchSongGateTests' started at 2026-12-28 11:26:33.369.
+Test Suite 'WatchSongGateTests' started at 2026-12-28 12:09:15.580.
 Test Case '-[MouthLifeCoreTests.WatchSongGateTests testAFailedTryWaitsFiveSecondsAndKeepsBeingRetried]' started.
 Test Case '-[MouthLifeCoreTests.WatchSongGateTests testAFailedTryWaitsFiveSecondsAndKeepsBeingRetried]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchSongGateTests testANewInterruptionBlocksAgainAndItsEndClearsTheWait]' started.
 Test Case '-[MouthLifeCoreTests.WatchSongGateTests testANewInterruptionBlocksAgainAndItsEndClearsTheWait]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WatchSongGateTests testAPressTriesAgainWhenTheSystemNeverSaidTheInterruptionEnded]' started.
 Test Case '-[MouthLifeCoreTests.WatchSongGateTests testAPressTriesAgainWhenTheSystemNeverSaidTheInterruptionEnded]' passed (0.000 seconds).
-Test Suite 'WatchSongGateTests' passed at 2026-12-28 11:26:33.369.
+Test Suite 'WatchSongGateTests' passed at 2026-12-28 12:09:15.580.
 	 Executed 3 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
-Test Suite 'WidgetSnapshotTests' started at 2026-12-28 11:26:33.369.
+Test Suite 'WidgetSnapshotTests' started at 2026-12-28 12:09:15.580.
 Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testABrushJustPastMidnightLeavesTheDaysBrushesAskedFor]' started.
 Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testABrushJustPastMidnightLeavesTheDaysBrushesAskedFor]' passed (0.001 seconds).
 Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testAnEarlyMorningBrushIsTodaysEvenBeforeFive]' started.
@@ -6514,12 +6542,12 @@ Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testWeekIsSevenDaysOldestFir
 Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testWeekIsSevenDaysOldestFirstTodayLast]' passed (0.000 seconds).
 Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testWordsExistInEveryLanguageAndNeverScold]' started.
 Test Case '-[MouthLifeCoreTests.WidgetSnapshotTests testWordsExistInEveryLanguageAndNeverScold]' passed (0.004 seconds).
-Test Suite 'WidgetSnapshotTests' passed at 2026-12-28 11:26:33.393.
-	 Executed 15 tests, with 0 failures (0 unexpected) in 0.023 (0.023) seconds
-Test Suite 'MouthLifeCoreTests.xctest' passed at 2026-12-28 11:26:33.393.
-	 Executed 946 tests, with 0 failures (0 unexpected) in 238.516 (238.568) seconds
-Test Suite 'All tests' passed at 2026-12-28 11:26:33.393.
-	 Executed 946 tests, with 0 failures (0 unexpected) in 238.516 (238.569) seconds
+Test Suite 'WidgetSnapshotTests' passed at 2026-12-28 12:09:15.603.
+	 Executed 15 tests, with 0 failures (0 unexpected) in 0.022 (0.023) seconds
+Test Suite 'MouthLifeCoreTests.xctest' passed at 2026-12-28 12:09:15.603.
+	 Executed 946 tests, with 0 failures (0 unexpected) in 301.003 (301.073) seconds
+Test Suite 'All tests' passed at 2026-12-28 12:09:15.603.
+	 Executed 946 tests, with 0 failures (0 unexpected) in 301.003 (301.073) seconds
 A14-modes swift autoRepeatFire world_1: steps 8407 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
 A14-modes swift autoRepeatFire world_2: steps 7937 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
 A14-modes swift autoRepeatFire world_3: steps 7301 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), Surge fired 20 times
@@ -6691,78 +6719,78 @@ everything can be reached (walk + floss)
 ### `npm test --prefix windows`
 
 <details>
-<summary>dock28-windows.log</summary>
+<summary>fin28-windows.log</summary>
 
 ```text
 
 > mouthlife-windows-qa@0.1.3 test
 > node --test assets.verify.cjs build.verify.cjs main.verify.cjs msix/identity.verify.cjs msix/stage.verify.cjs msix/package-check.verify.cjs
 
-✔ only local files are served and typical media requests support byte ranges (34.215541ms)
+✔ only local files are served and typical media requests support byte ranges (18.242459ms)
 Removed Electron leftovers: resources/default_app.asar, version
-ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-4CPmBU/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-4CPmBU/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
-ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-4CPmBU/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-4CPmBU/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
-✔ the NSIS build removes Electron's default app and version file before the installer is made (4.894334ms)
-✔ the NSIS build stops if the unpacked app still has Electron or installer leftovers (4.276917ms)
-✔ the NSIS build loads and names its commit from a git archive without Git (81.513583ms)
-✔ the NSIS build names the checkout commit when Git is available (53.064042ms)
-✔ every package the Windows scripts require is pinned in package.json and the lockfile (1.744917ms)
-✔ the NSIS QA installer keeps its product name and version (0.642834ms)
-✔ layout.cjs exports its helpers before it runs, so build.cjs gets them when layout.cjs loads it (55.917292ms)
-✔ on Windows the NSIS build finds the toolset electron-builder downloaded and its makensis.exe (1.323542ms)
-✔ the NSIS build leaves ELECTRON_BUILDER_NSIS_DIR alone off Windows or when it is already set (1.029583ms)
-✔ the NSIS build stops with a clear message when the toolset has no makensis.exe (2.040334ms)
-✔ the NSIS build sets ELECTRON_BUILDER_NSIS_DIR only while electron-builder runs (1.246708ms)
-✔ electron-builder 26.18 resolves the NSIS toolset through makensis.cmd from its own app-builder-lib (118.455125ms)
-✔ electron-builder's own Windows lookup gives build.cjs the toolset folder with Bin\makensis.exe (346.954125ms)
-✔ the game may copy, go full screen and keep the screen on, and nothing else (18.34825ms)
-✔ Ctrl + / Ctrl - / Ctrl 0 zoom the page without a menu bar, within limits (0.655458ms)
-✔ only the game page itself may load again (0.398791ms)
-✔ a renderer crash retries once and gives a native error if the renderer exits again (1.145292ms)
-✔ a repeated initial load failure shows the native error without a retry loop (2.000417ms)
-✔ verified MSIX uses its LocalState profile and suggests an external Downloads directory (1.471708ms)
-✔ MSIX uses the ordinary picker if Downloads is invalid or within the package family (8.308792ms)
-✔ NSIS retains its profile and its Downloads override (0.559625ms)
-✔ evidence failure does not affect startup, request replies, or Save As (1.601459ms)
-✔ an identity mismatch or unavailable assets still prevents startup (0.960792ms)
-✔ scratch and Store package families keep saves in LocalState and backups outside package data (4.784583ms)
-✔ the NSIS QA build and a scratch package never ask about Store updates (3.441167ms)
-✔ a Store package asks the website once a day and names a newer version as Settings does (3.1315ms)
-✔ the Store check reaches the one website address in its own session, and the game still cannot (1.02525ms)
-✔ any failure is silent, keeps the last answer and still waits a day (12.452875ms)
-✔ the host answers only a GET at its Store address; other ~ paths are not files (0.993833ms)
-✔ the Store page opens only from the Store package, and only through the authored list (2.278791ms)
-✔ the Store page in outbound.json is the Store profile's product (0.711667ms)
-✔ publisher ID and package family name follow the Windows algorithm (0.589709ms)
-✔ every computed family satisfies the identity pattern main.cjs enforces (1.36075ms)
-✔ the checked-in scratch profile is complete and records its own family (0.111667ms)
-✔ the Store profile refuses placeholders and a family that differs from Partner Center (0.387ms)
-✔ identity values are validated before any manifest is rendered (0.805292ms)
-✔ the template renders well-formed XML with every placeholder filled (1.117833ms)
-✔ template placeholders and rendered values are strict (0.225458ms)
-✔ the scratch and Store profiles never collide (0.378625ms)
-✔ the XML checker rejects malformed documents (0.142959ms)
-✔ the unpacked MSIX matches the verified layout and the staged inputs file by file (244.27975ms)
-✔ a package that differs from the layout or the staged identity is refused (178.697875ms)
-✔ scratch staging collects every package input with a content hash manifest (235.801959ms)
-✔ only a web build run by staging inherits the checkout revision (605.564583ms)
-✔ staging is reproducible and replaces stale output (497.117583ms)
-✔ tiles have the required MSIX sizes and come from the shipped icon (138.696833ms)
-✔ tiles stay under the certification kit image limit and decode to the resampled pixels (484.423666ms)
-✔ the tile deflate round-trips through zlib, including long runs and empty input (9.166042ms)
-✔ secret-looking files stop staging (675.585875ms)
-✔ the Store profile cannot stage with placeholders and stages once filled (269.906417ms)
-✔ a test web build is never staged for the Store (145.153042ms)
-✔ the Store package is staged only from committed source (1038.149375ms)
-✔ staging refuses unsafe output directories (1.91525ms)
-✔ staging leaves an unrecognized nonempty output directory intact (63.271208ms)
-✔ the assembled Windows layout is checked against the staged inputs (157.123417ms)
-✔ tracked Windows packaging files hold no signing material and ignore it locally (49.494667ms)
-✔ a source archive without Git lists the same packaging files and names its commit (38.29775ms)
-✔ the web build and staging read the archive revision that git archive writes (68.5525ms)
-✔ Electron files that electron-builder keeps for a custom archive are removed from the layout (1.09575ms)
-✔ the Windows-side script builds, packs and certifies without secrets on the command line (0.170041ms)
-✔ the Windows-side script runs in Windows PowerShell 5.1 and writes JSON without a BOM (0.254417ms)
+ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-P0yuP6/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-P0yuP6/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
+ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-P0yuP6/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-P0yuP6/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
+✔ the NSIS build removes Electron's default app and version file before the installer is made (3.257625ms)
+✔ the NSIS build stops if the unpacked app still has Electron or installer leftovers (2.120416ms)
+✔ the NSIS build loads and names its commit from a git archive without Git (62.620375ms)
+✔ the NSIS build names the checkout commit when Git is available (46.800542ms)
+✔ every package the Windows scripts require is pinned in package.json and the lockfile (1.047458ms)
+✔ the NSIS QA installer keeps its product name and version (0.276166ms)
+✔ layout.cjs exports its helpers before it runs, so build.cjs gets them when layout.cjs loads it (44.977959ms)
+✔ on Windows the NSIS build finds the toolset electron-builder downloaded and its makensis.exe (1.39425ms)
+✔ the NSIS build leaves ELECTRON_BUILDER_NSIS_DIR alone off Windows or when it is already set (0.845125ms)
+✔ the NSIS build stops with a clear message when the toolset has no makensis.exe (2.14175ms)
+✔ the NSIS build sets ELECTRON_BUILDER_NSIS_DIR only while electron-builder runs (1.191958ms)
+✔ electron-builder 26.18 resolves the NSIS toolset through makensis.cmd from its own app-builder-lib (100.626417ms)
+✔ electron-builder's own Windows lookup gives build.cjs the toolset folder with Bin\makensis.exe (221.4535ms)
+✔ the game may copy, go full screen and keep the screen on, and nothing else (12.66775ms)
+✔ Ctrl + / Ctrl - / Ctrl 0 zoom the page without a menu bar, within limits (0.671708ms)
+✔ only the game page itself may load again (0.459667ms)
+✔ a renderer crash retries once and gives a native error if the renderer exits again (0.689916ms)
+✔ a repeated initial load failure shows the native error without a retry loop (0.595166ms)
+✔ verified MSIX uses its LocalState profile and suggests an external Downloads directory (0.717917ms)
+✔ MSIX uses the ordinary picker if Downloads is invalid or within the package family (4.501334ms)
+✔ NSIS retains its profile and its Downloads override (0.436625ms)
+✔ evidence failure does not affect startup, request replies, or Save As (0.979875ms)
+✔ an identity mismatch or unavailable assets still prevents startup (0.613542ms)
+✔ scratch and Store package families keep saves in LocalState and backups outside package data (3.131541ms)
+✔ the NSIS QA build and a scratch package never ask about Store updates (1.968625ms)
+✔ a Store package asks the website once a day and names a newer version as Settings does (1.66725ms)
+✔ the Store check reaches the one website address in its own session, and the game still cannot (0.525958ms)
+✔ any failure is silent, keeps the last answer and still waits a day (6.315833ms)
+✔ the host answers only a GET at its Store address; other ~ paths are not files (0.584375ms)
+✔ the Store page opens only from the Store package, and only through the authored list (1.292166ms)
+✔ the Store page in outbound.json is the Store profile's product (0.486708ms)
+✔ publisher ID and package family name follow the Windows algorithm (0.610917ms)
+✔ every computed family satisfies the identity pattern main.cjs enforces (1.433416ms)
+✔ the checked-in scratch profile is complete and records its own family (0.141333ms)
+✔ the Store profile refuses placeholders and a family that differs from Partner Center (0.414083ms)
+✔ identity values are validated before any manifest is rendered (0.747583ms)
+✔ the template renders well-formed XML with every placeholder filled (1.076ms)
+✔ template placeholders and rendered values are strict (0.380583ms)
+✔ the scratch and Store profiles never collide (0.4295ms)
+✔ the XML checker rejects malformed documents (0.148209ms)
+✔ the unpacked MSIX matches the verified layout and the staged inputs file by file (138.80775ms)
+✔ a package that differs from the layout or the staged identity is refused (128.279709ms)
+✔ scratch staging collects every package input with a content hash manifest (160.1165ms)
+✔ only a web build run by staging inherits the checkout revision (417.586625ms)
+✔ staging is reproducible and replaces stale output (314.641958ms)
+✔ tiles have the required MSIX sizes and come from the shipped icon (84.739333ms)
+✔ tiles stay under the certification kit image limit and decode to the resampled pixels (331.822875ms)
+✔ the tile deflate round-trips through zlib, including long runs and empty input (3.464417ms)
+✔ secret-looking files stop staging (436.405167ms)
+✔ the Store profile cannot stage with placeholders and stages once filled (173.020375ms)
+✔ a test web build is never staged for the Store (99.012083ms)
+✔ the Store package is staged only from committed source (784.642542ms)
+✔ staging refuses unsafe output directories (2.082084ms)
+✔ staging leaves an unrecognized nonempty output directory intact (48.273417ms)
+✔ the assembled Windows layout is checked against the staged inputs (122.359166ms)
+✔ tracked Windows packaging files hold no signing material and ignore it locally (37.436959ms)
+✔ a source archive without Git lists the same packaging files and names its commit (23.35175ms)
+✔ the web build and staging read the archive revision that git archive writes (50.2835ms)
+✔ Electron files that electron-builder keeps for a custom archive are removed from the layout (0.76775ms)
+✔ the Windows-side script builds, packs and certifies without secrets on the command line (0.135292ms)
+✔ the Windows-side script runs in Windows PowerShell 5.1 and writes JSON without a BOM (0.209625ms)
 ℹ tests 62
 ℹ suites 0
 ℹ pass 62
@@ -6770,7 +6798,7 @@ ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-4CPmBU/nsis@1.2.1/nsis-bundl
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 4587.95375
+ℹ duration_ms 3161.672
 ```
 
 </details>
