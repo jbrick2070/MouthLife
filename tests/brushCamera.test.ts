@@ -19,6 +19,7 @@ import {
   brushCameraTarget,
   brushContactLocal,
   brushOrbitDrag,
+  canalPanCatchUp,
   easeBackOffset,
   flossArchIntro01,
   flossCloseYaw,
@@ -804,6 +805,40 @@ describe('the other screens', () => {
     }
   });
 
+  it('keeps the moving ship in frame past College Wharf and back without losing the lock', () => {
+    for (const [w, h] of [[390, 844], [320, 812], [768, 1024]]) {
+      const camera = new PerspectiveCamera(fovDeg(w / h), w / h);
+      for (const zoom of [1, 1.25, 1.5, 1.75, 2]) for (const fps of [30, 60, 120]) {
+        const at = (x: number) => stageCamera(x, 7.4, true, 64, 32, zoom, 'lantern_canals', w / h, h);
+        const dt = 1 / fps, glide = followFactor(followRate(false, false), dt);
+        const rig = at(9);
+        let margin = Infinity, lock = Infinity;
+        const clearance = (point: Vector3) => (1 - Math.abs(point.project(camera).x)) * w / 2;
+        // Cross both hills at full stick speed. A static pose misses the lag during the descent.
+        for (let i = 1; i <= 3 * fps; i++) {
+          const x = 9 + 9.2 * (1.5 - Math.abs(i * dt - 1.5));
+          const goal = at(x);
+          const extra = canalPanCatchUp(goal.look.z, zoom, dt);
+          for (const key of ['pos', 'look'] as const) {
+            for (const axis of ['x', 'y', 'z'] as const) rig[key][axis] += (goal[key][axis] - rig[key][axis]) * glide;
+            rig[key].x += (goal[key].x - rig[key].x) * extra;
+          }
+          const { pos, look } = rig;
+          camera.position.set(pos.x, pos.y, pos.z);
+          camera.lookAt(look.x, look.y, look.z);
+          camera.updateMatrixWorld();
+          margin = Math.min(margin, clearance(new Vector3(x - 1.25, 2.1, 7.6)), clearance(new Vector3(x + 1.25, 2.1, 7.6)));
+          if (i * dt <= 1.5 && x <= 15) lock = Math.min(lock, clearance(new Vector3(9.3, 0.18, 12.18)));
+          if (w === 390 && zoom === 2 && fps === 60 && i === 90) closeVec(pos, v(22.375428, 6.193586, 14.781761));
+        }
+        expect(margin).toBeGreaterThan(w === 320 ? 2 : 12);
+        expect(lock).toBeGreaterThan(8);
+      }
+    }
+    expect(canalPanCatchUp(7, 1, 1 / 60)).toBe(0);
+    expect(canalPanCatchUp(16, 2, 1 / 60)).toBe(0);
+  });
+
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
     const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals', 844 / 390, 390);
     closeVec(canal(7.4, 1).pos, v(9.80222, 9.2, 15.45));
@@ -814,8 +849,8 @@ describe('the other screens', () => {
         expect(pos.x).toBe(look.x);
         expect(pos.z).toBeGreaterThan(look.z);
         expect((pos.y - look.y) / (pos.z - look.z)).toBeCloseTo(8.6 / 7.4, 8);
-        if (z <= 21) {
-          // Beyond College Wharf the regular portrait view is unchanged.
+        if (z <= 21 && (zoom === 1 || z >= 18)) {
+          // The upper canal only gets extra room in portrait close-ups.
           expect(stageCamera(18, z, true, 64, 32, zoom, 'lantern_canals', 390 / 844, 844))
             .toEqual(stageCamera(18, z, true, 64, 32, zoom));
         }

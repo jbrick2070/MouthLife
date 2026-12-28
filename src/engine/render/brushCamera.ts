@@ -524,6 +524,14 @@ function canalFollowX(x: number, width: number, near: number, aspect: number, he
   return x < width * 0.5 ? center : width - center;
 }
 
+/** Shorten just the sideways glide when leaving the lock for the narrow upper canal.
+ * At 9.2 units/s the regular follow trails by about 1.2 units. In the close-up leave
+ * half a unit instead, without speeding up the descent or changing the sight line. */
+export function canalPanCatchUp(lookZ: number, zoom: number, dt: number): number {
+  const lane = 1 - smoothstep(10.5, 16, lookZ);
+  return followFactor(11 * lane * clamp(zoom - 1, 0, 1), dt);
+}
+
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
 export function stageCamera(
   probeX: number,
@@ -633,6 +641,19 @@ export function stageCamera(
     const hold = wharf * (1 - smoothstep(15, 17.5, probeX));
     rise = hold * (eye - STAGE_LOOK_Y - awayY / z1);
     z += hold * (aim + Math.max(0, probeZ - start) + Math.min(0, probeZ - 7.4) - ahead / z1 - z);
+  }
+  // In portrait let the lens settle farther back over the second hill. Size
+  // the room for the turning foils by the horizontal field of view. Taper
+  // it away as the ship leaves the upper canal, keeping the pitch fixed.
+  if (portrait && hostId === 'lantern_canals' && probeX > 15 && probeZ < 18 && z1 > 1) {
+    const slope = aspect * Math.tan(fovDeg(aspect) * Math.PI / 360);
+    // Allow 2.8 units on each side of the aim point at 2×. Cap the
+    // extra height below the 2.41-unit difference between zoom settings.
+    const full = stageZoomNearness(2);
+    const sinPitch = awayY / Math.hypot(awayY, STAGE_BACK_PORTRAIT - ahead);
+    const lift = clamp(2.8 * sinPitch / Math.max(0.01, slope) - awayY / full, 0, 2.1);
+    const lane = smoothstep(15, 17.5, probeX) * (1 - smoothstep(10, 18, probeZ));
+    rise += lift * lane * (1 - 1 / z1) / (1 - 1 / full);
   }
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayZ = (portrait ? STAGE_BACK_PORTRAIT : canals ? 6 : STAGE_BACK_LANDSCAPE) - ahead;

@@ -2239,6 +2239,14 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             let k = Float(BrushCamera.followFactor(rate: rate, dt: Double(dt)))
             camCurrentPos += (targets.pos - camCurrentPos) * k
             camCurrentLookAt += (targets.look - camCurrentLookAt) * k
+            if appMode == .arcade, BrushCamera.isPortrait(aspect: Double(viewportAspect)),
+               activeSession?.cartridge.hostId == "lantern_canals" {
+                let extra = Float(BrushCamera.canalPanCatchUp(
+                    lookZ: Double(targets.look.z), zoom: stageZoomShown, dt: Double(dt)
+                ))
+                camCurrentPos.x += (targets.pos.x - camCurrentPos.x) * extra
+                camCurrentLookAt.x += (targets.look.x - camCurrentLookAt.x) * extra
+            }
             cameraNode.simdPosition = camCurrentPos
             cameraNode.look(
                 at: RenderBridge.scnVec3(camCurrentLookAt),

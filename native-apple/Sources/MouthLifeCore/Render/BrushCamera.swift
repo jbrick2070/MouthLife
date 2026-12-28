@@ -583,6 +583,13 @@ public enum BrushCamera {
         return x < width * 0.5 ? center : width - center
     }
 
+    /// Leave half a unit of sideways lag at speed on the upper canal, without
+    /// hurrying the descent. Apply to eye and aim after their normal glide.
+    public static func canalPanCatchUp(lookZ: Double, zoom: Double, dt: Double) -> Double {
+        let lane = 1 - smoothstep(10.5, 16, lookZ)
+        return followFactor(rate: 11 * lane * clamp(zoom - 1, 0, 1), dt: dt)
+    }
+
     public static func stageCamera(
         probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0,
         zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720,
@@ -681,6 +688,16 @@ public enum BrushCamera {
             let hold = wharf * (1 - smoothstep(15, 17.5, probeX))
             rise = hold * (eye - stageLookY - away.y / z1)
             z += hold * (aim + max(0, probeZ - start) + min(0, probeZ - 7.4) - ahead / z1 - z)
+        }
+        // Allow 2.8 units either side of the aim over the second hill. Cap
+        // the height gain below the 2.41-unit difference between zooms.
+        if portrait && hostId == "lantern_canals" && probeX > 15 && probeZ < 18 && z1 > 1 {
+            let slope = aspect * tan(fovDeg(aspect: aspect) * .pi / 360)
+            let full = stageZoomNearness(2)
+            let sinPitch = away.y / hypot(away.y, away.z)
+            let lift = clamp(2.8 * sinPitch / max(0.01, slope) - away.y / full, 0, 2.1)
+            let lane = smoothstep(15, 17.5, probeX) * (1 - smoothstep(10, 18, probeZ))
+            rise += lift * lane * (1 - 1 / z1) / (1 - 1 / full)
         }
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         var pos = look + away / z1

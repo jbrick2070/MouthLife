@@ -75,6 +75,7 @@ import {
   reportCamera,
   easeStageZoom,
   STAGE_ZOOM_LEVELS,
+  canalPanCatchUp,
   stageCamera,
   type BrushCameraTarget,
   type CameraPose,
@@ -1884,6 +1885,11 @@ export class SceneManager {
     this.screenChanged = false;
     this.rigPos.lerp(desiredPos, damp);
     this.currentLookAt.lerp(desiredLook, damp);
+    if (this.currentMode === 'ARCADE' && portraitView && session.cartridge?.hostId === 'lantern_canals') {
+      const extra = canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt);
+      this.rigPos.x += (desiredPos.x - this.rigPos.x) * extra;
+      this.currentLookAt.x += (desiredLook.x - this.currentLookAt.x) * extra;
+    }
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);
     if (this.currentMode === 'COSMIC_INTRO') this.earthBackdrop.fitIntro(this.camera, this.hubFreeFrac);

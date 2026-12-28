@@ -769,6 +769,49 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
+    func testMovingPastCollegeWharfAndBackKeepsTheShipInFrameAndTheLockAtTheGem() {
+        for (w, h) in [(390.0, 844.0), (320.0, 812.0), (768.0, 1024.0)] {
+            let fov = BrushCamera.fovDeg(aspect: w / h)
+            let focal = h / (2 * tan(fov * .pi / 360))
+            for zoom in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                func at(_ x: Double) -> CameraPose {
+                    BrushCamera.stageCamera(probeX: x, probeZ: 7.4, portrait: true, zoom: zoom,
+                                            hostId: "lantern_canals", aspect: w / h, height: h)
+                }
+                for fps in [30, 60, 120] {
+                    let dt = 1.0 / Double(fps)
+                    let glide = BrushCamera.followFactor(rate: BrushCamera.followRateOther, dt: dt)
+                    var rig = at(9)
+                    var margin = Double.infinity, lock = Double.infinity
+                    func clearance(_ point: SIMD3<Double>) -> Double {
+                        let depth = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).depth
+                        return w / 2 - abs(point.x - rig.pos.x) * focal / depth
+                    }
+                    // Full stick speed out and back, including the descent and the direction change.
+                    for i in 1...(3 * fps) {
+                        let t = Double(i) * dt
+                        let x = 9 + 9.2 * (1.5 - abs(t - 1.5))
+                        let goal = at(x)
+                        let extra = BrushCamera.canalPanCatchUp(lookZ: goal.look.z, zoom: zoom, dt: dt)
+                        rig.pos += (goal.pos - rig.pos) * glide
+                        rig.look += (goal.look - rig.look) * glide
+                        rig.pos.x += (goal.pos.x - rig.pos.x) * extra
+                        rig.look.x += (goal.look.x - rig.look.x) * extra
+                        margin = min(margin, clearance(SIMD3(x - 1.25, 2.1, 7.6)), clearance(SIMD3(x + 1.25, 2.1, 7.6)))
+                        if t <= 1.5 && x <= 15 { lock = min(lock, clearance(SIMD3(9.3, 0.18, 12.18))) }
+                        if w == 390 && zoom == 2 && fps == 60 && i == 90 {
+                            assertVec(rig.pos, SIMD3(22.375428, 6.193586, 14.781761))
+                        }
+                    }
+                    XCTAssertGreaterThan(margin, w == 320 ? 2 : 12)
+                    XCTAssertGreaterThan(lock, 8)
+                }
+            }
+        }
+        XCTAssertEqual(BrushCamera.canalPanCatchUp(lookZ: 7, zoom: 1, dt: 1.0 / 60), 0)
+        XCTAssertEqual(BrushCamera.canalPanCatchUp(lookZ: 16, zoom: 2, dt: 1.0 / 60), 0)
+    }
+
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
         let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host, aspect: 844.0 / 390, height: 390)
@@ -781,7 +824,8 @@ final class BrushCameraTests: XCTestCase {
                 XCTAssertEqual(axis.x, 0)
                 XCTAssertGreaterThan(axis.z, 0)
                 XCTAssertEqual(axis.y / axis.z, 8.6 / 7.4, accuracy: 1e-8)
-                if z <= 21 {
+                if z <= 21 && (zoom == 1 || z >= 18) {
+                    // The upper canal only gets extra room in portrait close-ups.
                     let upright = BrushCamera.stageCamera(probeX: 18, probeZ: z, portrait: true, zoom: zoom)
                     let market = BrushCamera.stageCamera(probeX: 18, probeZ: z, portrait: true, zoom: zoom,
                                                          hostId: host, aspect: 390.0 / 844, height: 844)
