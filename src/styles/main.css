@@ -4070,6 +4070,57 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
     max-width: min(31%, 28rem);
   }
 }
+/* A sideways turn in the Vault reaches well past the landing. Trade
+   meter padding for clearance below it so the camera holds steady.
+   Let the rewards wrap beside the wings and the approach fit beside the drop. */
+@media (orientation: landscape) and (min-height: 521px) and (min-width: 701px) and (max-width: 999px),
+       (orientation: landscape) and (min-height: 521px) and (min-width: 1000px) and (pointer: coarse) {
+  html:not([data-duo-axis]) .vault-stage { --vault-advice: 8px; }
+  html:not([data-duo-axis]) .vault-stage .hud-top { margin-bottom: var(--vault-advice); }
+  html:not([data-duo-axis]) .vault-stage .hud-toast:not(.hud-arrival) {
+    max-width: 100%;
+    line-height: 1.12;
+    margin-top: calc(1px - var(--vault-advice));
+    padding: 1px 8px;
+    text-wrap: balance;
+  }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer :where(.world-callout.tone-cyan, .world-callout.pilot-feedback, .zip-prompt) {
+    white-space: normal;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+    text-align: center;
+    border-radius: var(--radius-md);
+    line-height: 1.12;
+  }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer :where(.world-callout.tone-cyan, .world-callout.pilot-feedback) {
+    max-width: 12vw;
+    padding: 1px 3px;
+  }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer .world-callout.combo-feedback { word-break: keep-all; }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer .zip-prompt { max-width: 28vw; }
+  @media (max-width: 999px) {
+    html:not([data-text-size], [data-duo-axis]) .vault-stage .hud-top {
+      row-gap: 1px;
+      padding-block: 2px;
+      grid-template-columns: auto minmax(0, 1fr) fit-content(41%);
+    }
+    html:not([data-text-size], [data-duo-axis]) .vault-stage .hud-action-pills { gap: 4px; }
+    html:not([data-text-size], [data-duo-axis]) .vault-stage .hud-top .pill-badge { padding-inline: 5px; }
+  }
+  @media (min-width: 1000px) {
+    /* Follow the edges of the screen. The reward stack aligns to this card. */
+    html:not([data-duo-axis]) .vault-stage .hud-top {
+      max-width: none;
+      padding-block: 4px;
+    }
+  }
+  html:not([data-duo-axis]) .vault-stage .floss-ring {
+    width: min(8rem, 150px);
+    height: auto;
+    min-height: min(3.5rem, 76px);
+    border-radius: 24px;
+  }
+}
 /* With enlarged text in the Vault, keep the controls within reach and
    the first turn in view. In landscape, Pause holds the detailed readings.
    Portrait tablets have room for those readings below the meter. */
