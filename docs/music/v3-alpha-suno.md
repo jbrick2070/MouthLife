@@ -1,5 +1,7 @@
 # MouthLife v3 Alpha · Beyond the five cities
 
+[Take two](v3-alpha-suno-take-two.md) pairs these instruments with a light electronic voice and matches the keys of the current in-game themes.
+
 Jeffrey, these are six original Suno briefs. Use Instrumental mode with no vocals, spoken words, quoted tunes or sound effects. Leave room in the middle of the mix for the scrub, floss and Surge sounds. Give HYDRA-II a recognizable sound across the three stops by pairing two short glass taps with a soft, low reply. Change the instrument that answers in each city.
 
 The filenames below are proposed handoff names. Keep the lossless masters. Once we have the tracks, listen for loop seams and edit each victory take to exactly 30 seconds before wiring it in. A duration prompt alone cannot guarantee a sample-accurate cut. The original five-city finale and credits keep their music.
