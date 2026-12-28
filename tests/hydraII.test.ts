@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PerspectiveCamera } from 'three';
+import { type BufferGeometry, type Mesh, type MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { findNearestZipMouth, zipHeading } from '../src/engine/physics/CollisionSystem';
 import { fovDeg, stageCamera, zipLandingOpacity } from '../src/engine/render/brushCamera';
 import { uiTranslator } from '../src/i18n/uiTranslator';
@@ -58,6 +58,32 @@ describe('HYDRA-II', () => {
         }
       }
     }
+  });
+
+  it('keeps the flat zip marker pointing through the lock and hides it during the crossing', () => {
+    const batch = new EntityBatchRenderer('packed');
+    batch.useAppStageLook(true);
+    const { zipReticle } = batch as unknown as { zipReticle: Mesh<BufferGeometry, MeshBasicMaterial> };
+    const session = new WorldSession(new EventBus());
+    const update = () => batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session,
+      scrubbingActive: false, companionSmoothness: 0, reducedMotion: false, companionVisible: false });
+    for (const id of BONUS_WORLD_IDS) {
+      const city = getCartridgeById(id);
+      for (const reverse of [false, true]) {
+        session.loadCartridge(city, createDefaultSave(), 'ARCADE');
+        const { endpointA: a, endpointB: b } = city.interdentalAlleys[0];
+        const [entry, exit] = reverse ? [b, a] : [a, b];
+        session.probePos = { ...entry };
+        update();
+        expect([zipReticle.visible, batch.hasZipLanding]).toEqual([true, true]);
+        expect(zipReticle.material.opacity).toBe(1);
+        expect(zipReticle.rotation.y).toBeCloseTo(-zipHeading({ entry, exit }));
+        cross(session, 0, reverse);
+        update();
+        expect([zipReticle.visible, batch.hasZipLanding]).toEqual([false, false]);
+      }
+    }
+    batch.dispose();
   });
 
   function zipHud(session: WorldSession) {

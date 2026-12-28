@@ -127,13 +127,26 @@ describe('HYDRA-II arrival shader checks', () => {
     city.dispose();
   });
 
-  it('draws both faces of the flat sweep together only for the extra cities', () => {
+  it('draws the flat sweep and zip marker in one pass only on HYDRA-II stages', () => {
     const batch = new EntityBatchRenderer('packed');
-    const arc = (batch as unknown as { bristleArcMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> }).bristleArcMesh;
+    const { bristleArcMesh, zipReticle } = batch as unknown as {
+      bristleArcMesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      zipReticle: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+    };
+    // The Quest table uses the original defaults and never switches to the flat look.
+    const materials = [bristleArcMesh.material, zipReticle.material];
+    const colors = zipReticle.geometry.getAttribute('color');
+    expect(colors.array.every(value => value === 1)).toBe(true);
+    for (const material of materials) expect(material.forceSinglePass).toBe(false);
     for (const journey of [false, true, true, false]) {
+      const versions = materials.map(m => m.version + Number(m.forceSinglePass !== journey));
       batch.useAppStageLook(journey);
-      expect(arc.material.side).toBe(THREE.DoubleSide);
-      expect(arc.material.forceSinglePass).toBe(journey);
+      expect(zipReticle.material.vertexColors).toBe(!journey);
+      expect(materials.map(m => m.version)).toEqual(versions);
+      for (const material of materials) {
+        expect(material.side).toBe(THREE.DoubleSide);
+        expect(material.forceSinglePass).toBe(journey);
+      }
     }
     batch.dispose();
   });

@@ -984,6 +984,14 @@ export class EntityBatchRenderer {
       sweep.forceSinglePass = journey;
       sweep.needsUpdate = true;
     }
+    // The zip ring and arrows are flat with white vertices. HYDRA-II can tint them
+    // with the material alone and reuse the sweep's shader from the first hint.
+    const vertexColors = !journey;
+    if (this.zipReticleMat.forceSinglePass !== journey || this.zipReticleMat.vertexColors !== vertexColors) {
+      this.zipReticleMat.forceSinglePass = journey;
+      this.zipReticleMat.vertexColors = vertexColors;
+      this.zipReticleMat.needsUpdate = true;
+    }
     if (this.siteRingInst) return;
     this.siteInst.geometry.dispose();
     this.beaconInst.geometry.dispose();
