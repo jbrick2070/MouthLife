@@ -401,6 +401,8 @@ export interface StageRestyle {
 }
 
 export interface CartridgeStageBuild {
+  /** Take a fresh copy before disposal, only for the same flat journey. */
+  copyTerrain?: (next: WorldCartridge) => StageTerrain | undefined;
   readonly cartridge: WorldCartridge;
   group: THREE.Group;
   dispose: () => void;
@@ -477,21 +479,25 @@ function shadeStagePlane(plane: THREE.PlaneGeometry, journey: boolean): void {
   plane.attributes.normal.needsUpdate = true;
 }
 
-export function buildCartridgeStageGroup(
-  cartridge: WorldCartridge,
-  enamelMaterial: THREE.ShaderMaterial,
-  /** The flat game's sculpted teeth, for the walls and the arch round the board; without them, the drawn ridges. */
-  teeth: ToothModels | null = null,
-  /** The arch round the board needs the stage's own shader: the shared one would show the board's plaque on it. */
-  arch = true,
-  view: 'flat' | 'quest' = 'quest'
-): CartridgeStageBuild {
-  // Frame the canal lanes only in the flat game. Quest has its own viewpoint.
-  const flat = view === 'flat';
-  const journey = flat && bonusCityIndex(cartridge.id) >= 0;
-  const group = new THREE.Group();
-  const disposables: Array<{ dispose(): void }> = [];
+/** Only these two surfaces survive a replay as independent CPU copies. The
+ * session grid, materials, wall models and visibility callbacks are rebuilt. */
+export interface StageTerrain {
+  readonly cartridge: WorldCartridge;
+  readonly floor: THREE.PlaneGeometry;
+  readonly gum: THREE.PlaneGeometry;
+}
 
+// All inputs to the static surfaces. Map IDs alone don't catch an edited hill,
+// a district edge moving the gum seam or an alley changing the wall shading.
+function terrainKey(city: WorldCartridge, seams = computeToothSeamsX(city)): string {
+  return JSON.stringify([
+    city.id, city.hostId, city.worldWidth, city.worldDepth, city.playableMaskBoxes,
+    city.wallBoxes, city.interdentalAlleys, city.heightCuspHills, city.marginBands,
+    seams,
+  ]);
+}
+
+function buildStageFloor(cartridge: WorldCartridge, journey: boolean, allWalls: AABB2D[], seams: number[]): THREE.PlaneGeometry {
   const segX = Math.min(144, Math.round(cartridge.worldWidth * 2));
   const segZ = Math.min(96, Math.round(cartridge.worldDepth * 2));
 
@@ -501,8 +507,6 @@ export function buildCartridgeStageGroup(
   const pos = crownGeo.attributes.position;
   const vertCount = pos.count;
   const colors = new Float32Array(vertCount * 3);
-  const allWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
-  const seams = computeToothSeamsX(cartridge);
 
   const { heightCuspHills, marginBands } = cartridge;
   let maxHill = 0.25;
@@ -574,6 +578,71 @@ export function buildCartridgeStageGroup(
 
   crownGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   shadeStagePlane(crownGeo, journey);
+  return crownGeo;
+}
+
+function buildStageGum(cartridge: WorldCartridge, flat: boolean, journey: boolean, seams: number[]): THREE.PlaneGeometry {
+  // Scalloped coral gingiva bed with interdental papillae at each tooth seam (1 draw call)
+  const gumGeo = new THREE.PlaneGeometry(cartridge.worldWidth + 14, cartridge.worldDepth + 14, 96, 48);
+  placeStagePlane(gumGeo, cartridge, journey);
+  const gumSeams = seamProfile(gumGeo, seams, 1.35);
+  const gPos = gumGeo.attributes.position;
+  const gCols = new Float32Array(gPos.count * 3);
+  for (let i = 0; i < gPos.count; i++) {
+    const x = gPos.getX(i);
+    const z = gPos.getZ(i);
+    const marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
+    const papilla = gumSeams[i % gumSeams.length];
+    const collar = Math.exp(-Math.pow((marginDist + 0.5) / 1.6, 2));
+    const collarWave = collar * (0.62 + 0.75 * papilla);
+    const outerFalloff = marginDist < -2.0 ? Math.max(-2.6, (marginDist + 2.0) * 0.28) : 0;
+    const insideDip = marginDist > 0.6 ? -1.4 : 0;
+    let crest = -0.15 + collarWave + outerFalloff + insideDip;
+    // Adjoining masks put a second gum crest across east–west bridges.
+    // Dip the seam under the floss, leaving the outer collar alone.
+    if (flat && (cartridge.hostId === 'geyser_reef' || cartridge.hostId === 'prism_vault') && crest > 0.1) {
+      for (const { endpointA: a, endpointB: b } of cartridge.interdentalAlleys) {
+        if (a.z !== b.z) continue;
+        const dz = Math.abs(z - a.z);
+        if (dz < 4.6 && Math.abs(x - (a.x + b.x) / 2) < 1) {
+          // Rise again under the tall divider, past the two low teeth.
+          crest = 0.1 + (crest - 0.1) * smoothstep(3.4, 4.6, dz);
+          break;
+        }
+      }
+    }
+    gPos.setY(i, crest);
+    // Shade deepens down the collar's inner slope, darkest in the crease where it meets the crown.
+    gCols[i * 3] = 0.96 - 0.44 * smoothstep(-0.45, 0.6, marginDist);
+    gCols[i * 3 + 1] = Math.min(1, collar * (0.6 + 0.4 * papilla));
+    gCols[i * 3 + 2] = 0;
+  }
+  gumGeo.setAttribute('color', new THREE.BufferAttribute(gCols, 3));
+  shadeStagePlane(gumGeo, journey);
+  return gumGeo;
+}
+
+export function buildCartridgeStageGroup(
+  cartridge: WorldCartridge,
+  enamelMaterial: THREE.ShaderMaterial,
+  /** The flat game's sculpted teeth, for the walls and the arch round the board; without them, the drawn ridges. */
+  teeth: ToothModels | null = null,
+  /** The arch round the board needs the stage's own shader: the shared one would show the board's plaque on it. */
+  arch = true,
+  view: 'flat' | 'quest' = 'quest',
+  /** A single-use copy from the stage leaving the scene. */
+  replay?: StageTerrain
+): CartridgeStageBuild {
+  // Frame the canal lanes only in the flat game. Quest has its own viewpoint.
+  const flat = view === 'flat';
+  const journey = flat && bonusCityIndex(cartridge.id) >= 0;
+  const group = new THREE.Group();
+  const disposables: Array<{ dispose(): void }> = [];
+
+  const previous = journey && replay?.cartridge === cartridge ? replay : null;
+  const allWalls = [...cartridge.wallBoxes, ...buildAlleyWalls(cartridge)];
+  const seams = computeToothSeamsX(cartridge);
+  const crownGeo = previous?.floor ?? buildStageFloor(cartridge, journey, allWalls, seams);
   disposables.push(crownGeo);
   const floor = new THREE.Mesh(crownGeo, enamelMaterial);
   if (journey) limitStageRows(floor);
@@ -638,43 +707,7 @@ export function buildCartridgeStageGroup(
     };
   };
 
-  // Scalloped coral gingiva bed with interdental papillae at each tooth seam (1 draw call)
-  const gumGeo = new THREE.PlaneGeometry(cartridge.worldWidth + 14, cartridge.worldDepth + 14, 96, 48);
-  placeStagePlane(gumGeo, cartridge, journey);
-  const gumSeams = seamProfile(gumGeo, seams, 1.35);
-  const gPos = gumGeo.attributes.position;
-  const gCols = new Float32Array(gPos.count * 3);
-  for (let i = 0; i < gPos.count; i++) {
-    const x = gPos.getX(i);
-    const z = gPos.getZ(i);
-    const marginDist = signedDistToPlayableBoxes(cartridge.playableMaskBoxes, x, z);
-    const papilla = gumSeams[i % gumSeams.length];
-    const collar = Math.exp(-Math.pow((marginDist + 0.5) / 1.6, 2));
-    const collarWave = collar * (0.62 + 0.75 * papilla);
-    const outerFalloff = marginDist < -2.0 ? Math.max(-2.6, (marginDist + 2.0) * 0.28) : 0;
-    const insideDip = marginDist > 0.6 ? -1.4 : 0;
-    let crest = -0.15 + collarWave + outerFalloff + insideDip;
-    // Adjoining masks put a second gum crest across east–west bridges.
-    // Dip the seam under the floss, leaving the outer collar alone.
-    if (flat && (cartridge.hostId === 'geyser_reef' || cartridge.hostId === 'prism_vault') && crest > 0.1) {
-      for (const { endpointA: a, endpointB: b } of cartridge.interdentalAlleys) {
-        if (a.z !== b.z) continue;
-        const dz = Math.abs(z - a.z);
-        if (dz < 4.6 && Math.abs(x - (a.x + b.x) / 2) < 1) {
-          // Rise again under the tall divider, past the two low teeth.
-          crest = 0.1 + (crest - 0.1) * smoothstep(3.4, 4.6, dz);
-          break;
-        }
-      }
-    }
-    gPos.setY(i, crest);
-    // Shade deepens down the collar's inner slope, darkest in the crease where it meets the crown.
-    gCols[i * 3] = 0.96 - 0.44 * smoothstep(-0.45, 0.6, marginDist);
-    gCols[i * 3 + 1] = Math.min(1, collar * (0.6 + 0.4 * papilla));
-    gCols[i * 3 + 2] = 0;
-  }
-  gumGeo.setAttribute('color', new THREE.BufferAttribute(gCols, 3));
-  shadeStagePlane(gumGeo, journey);
+  const gumGeo = previous?.gum ?? buildStageGum(cartridge, flat, journey, seams);
   const gumMat = createGingivaMaterial(cartridge.palette.gingivaHex);
   disposables.push(gumGeo, gumMat);
   // The walls' geometry can be swapped by `restyle`, so the one worn at the end is the one to free.
@@ -683,9 +716,19 @@ export function buildCartridgeStageGroup(
   if (journey) limitStageRows(gum);
   group.add(gum);
 
+  const key = journey ? terrainKey(cartridge, seams) : null;
   return {
     group,
     cartridge,
+    copyTerrain: key === null ? undefined : (next) => {
+      if (next !== cartridge || terrainKey(next) !== key) return;
+      const floor = crownGeo.clone();
+      const gum = gumGeo.clone();
+      // A camera pass can temporarily narrow either draw range.
+      floor.setDrawRange(0, Infinity);
+      gum.setDrawRange(0, Infinity);
+      return { cartridge, floor, gum };
+    },
     gingivaMaterials: [gumMat],
     restyle,
     dispose: () => {

@@ -48,6 +48,108 @@ function game(warm: (stand: THREE.Object3D) => Promise<boolean> = async () => tr
   return { scene, stage, shared: enamelMat.material };
 }
 
+describe('replaying a flat HYDRA-II city', () => {
+  it('copies only the static surfaces before disposal, with full draw ranges and fresh materials', () => {
+    const map = PLAYABLE_CARTRIDGES.world_7;
+    const oldPaint = new THREE.ShaderMaterial(), paint = new THREE.ShaderMaterial();
+    const first = buildCartridgeStageGroup(map, oldPaint, null, false, 'flat');
+    const original = meshes(first);
+    for (const i of [0, 2]) original[i].geometry.setDrawRange(6, 12);
+    const copy = first.copyTerrain!(map)!;
+    first.dispose();
+    const replay = buildCartridgeStageGroup(map, paint, teeth, true, 'flat', copy);
+    const release = vi.fn();
+    copy.floor.addEventListener('dispose', release);
+    copy.gum.addEventListener('dispose', release);
+    try {
+      const next = meshes(replay);
+      expect(next[0].geometry).toBe(copy.floor);
+      expect(next[2].geometry).toBe(copy.gum);
+      expect(next[0].material).toBe(paint);
+      expect(next[2].material).not.toBe(original[2].material);
+      expect(original[1].geometry.index).toBeNull();
+      expect(next[1].geometry.index).not.toBeNull();
+      for (const i of [0, 2]) {
+        const a = original[i].geometry, b = next[i].geometry;
+        expect(b.drawRange).toEqual({ start: 0, count: Infinity });
+        expect(b.index!.array.buffer).not.toBe(a.index!.array.buffer);
+        expect(next[i].onBeforeRender).not.toBe(original[i].onBeforeRender);
+        for (const name of ['position', 'normal', 'color', 'uv']) {
+          const left = a.getAttribute(name).array, right = b.getAttribute(name).array;
+          expect(right.buffer).not.toBe(left.buffer);
+          expect(Buffer.from(right.buffer).equals(Buffer.from(left.buffer))).toBe(true);
+        }
+      }
+    } finally {
+      replay.dispose();
+      oldPaint.dispose();
+      paint.dispose();
+    }
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects a different city and edits to the same cartridge, including changed tooth seams', () => {
+    const map = structuredClone(PLAYABLE_CARTRIDGES.world_8);
+    const paint = new THREE.ShaderMaterial();
+    const stage = buildCartridgeStageGroup(map, paint, null, false, 'flat');
+    try {
+      expect(stage.copyTerrain!(PLAYABLE_CARTRIDGES.world_6)).toBeUndefined();
+      const edge = map.districts[1].bounds.minX;
+      map.districts[1].bounds.minX += 1;
+      expect(stage.copyTerrain!(map)).toBeUndefined();
+      map.districts[1].bounds.minX = edge;
+      map.heightCuspHills[0].height += 0.5;
+      expect(stage.copyTerrain!(map)).toBeUndefined();
+    } finally {
+      stage.dispose();
+      paint.dispose();
+    }
+  });
+
+  it('hands the copy to the next mount before a failed warm-up and can restart again', () => {
+    const map = PLAYABLE_CARTRIDGES.world_6;
+    const paint = new THREE.ShaderMaterial();
+    const first = buildCartridgeStageGroup(map, paint, teeth, true, 'flat');
+    const order: string[] = [];
+    meshes(first)[0].geometry.addEventListener('dispose', () => order.push('dispose'));
+    const copy = first.copyTerrain!;
+    first.copyTerrain = (next) => {
+      order.push('copy');
+      return copy(next);
+    };
+    const manager = Object.assign(Object.create(SceneManager.prototype), {
+      scene: new THREE.Scene(), cartridgeStage: first,
+      buildCartridgeMesh(_city: typeof map, _session: WorldSession, replay: ReturnType<typeof copy>) {
+        expect(replay).toBeDefined();
+        this.cartridgeStage = buildCartridgeStageGroup(map, paint, teeth, true, 'flat', replay);
+      },
+      prewarmShaders: vi.fn().mockImplementationOnce(() => { throw new Error('warm'); }),
+    });
+    try {
+      expect(() => manager.mountCartridgeMesh(map, {})).toThrow('warm');
+      expect(order).toEqual(['copy', 'dispose']);
+      const failed = manager.cartridgeStage;
+      const release = vi.spyOn(failed, 'dispose');
+      manager.mountCartridgeMesh(map, {});
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(manager.cartridgeStage).not.toBe(failed);
+    } finally {
+      manager.cartridgeStage.dispose();
+      paint.dispose();
+    }
+  });
+
+  it('leaves campaign and Quest terrain on their normal build path', () => {
+    const paint = new THREE.ShaderMaterial();
+    for (const [id, view] of [['world_1', 'flat'], ['world_7', 'quest']] as const) {
+      const stage = buildCartridgeStageGroup(PLAYABLE_CARTRIDGES[id], paint, null, false, view);
+      expect(stage.copyTerrain).toBeUndefined();
+      stage.dispose();
+    }
+    paint.dispose();
+  });
+});
+
 describe('skyline material ownership between dives', () => {
   it.each(['success', 'build', 'warm'])('holds the old paint through the next draw and releases it on %s', (path) => {
     const paint = new THREE.MeshBasicMaterial();

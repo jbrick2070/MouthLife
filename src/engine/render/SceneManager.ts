@@ -38,6 +38,7 @@ import {
   COMPANION_UPPER_MIRROR_Y,
   type CartridgeStageBuild,
   type CompanionArchBuild,
+  type StageTerrain,
 } from './CartridgeMeshBuilder';
 import { EnamelBiophysicsMaterial } from './EnamelBiophysicsMaterial';
 import { EntityBatchRenderer, MAX_CONTACT_SHADOWS } from './EntityBatchRenderer';
@@ -914,6 +915,7 @@ export class SceneManager {
   }
 
   mountCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
+    const replay = this.cartridgeStage?.copyTerrain?.(cartridge);
     if (this.cartridgeStage) {
       this.scene.remove(this.cartridgeStage.group);
       this.cartridgeStage.dispose();
@@ -921,7 +923,7 @@ export class SceneManager {
     }
     this.removeCitySkyline();
     try {
-      this.buildCartridgeMesh(cartridge, session);
+      this.buildCartridgeMesh(cartridge, session, replay);
       this.prewarmShaders();
     } finally {
       this.previousSkylinePaint?.dispose();
@@ -929,7 +931,7 @@ export class SceneManager {
     }
   }
 
-  private buildCartridgeMesh(cartridge: WorldCartridge, session: WorldSession): void {
+  private buildCartridgeMesh(cartridge: WorldCartridge, session: WorldSession, replay?: StageTerrain): void {
     this.reefSpray?.dispose();
     this.reefSpray = null;
     this.slimeDomes?.geometry.dispose();
@@ -961,7 +963,9 @@ export class SceneManager {
     this.foamSamples = [];
     this.foamCursor = 0;
     setStageSky(cartridge.hostId, cartridge.palette.gingivaHex);
-    this.cartridgeStage = buildCartridgeStageGroup(cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface, 'flat');
+    this.cartridgeStage = buildCartridgeStageGroup(
+      cartridge, this.stageSurface ?? this.enamelMat.material, this.stageTeeth, !!this.stageSurface, 'flat', replay
+    );
     // The city stage's look from the app (Apple S2): solid pearl cleared enamel, the gold seal flaring four
     // times, and the gum behind the teeth in the city's own colours. Off by default in the shared
     // materials, so the VR edition, which builds the same stage, is unchanged.
