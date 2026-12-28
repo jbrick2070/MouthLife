@@ -77,7 +77,7 @@ import {
   STAGE_ZOOM_LEVELS,
   canalPanCatchUp,
   lockFollowZ,
-  sweepFollowZ,
+  fitHydraFrame,
   stageCamera,
   type BrushCameraTarget,
   type CameraPose,
@@ -1199,6 +1199,7 @@ export class SceneManager {
     rinseCelebration?: number;
     stageDeckTop?: number;
     stageKeysTop?: number;
+    stageHudBottom?: number;
   }): void {
     // A Zip prompt projected by the HUD before this frame already measured the canvas.
     const hudViewport = this.labelViewportFresh ? this.labelViewportRect : null;
@@ -1373,7 +1374,8 @@ export class SceneManager {
       params.activePacerQuadrant,
       pacer,
       params.stageDeckTop,
-      params.stageKeysTop
+      params.stageKeysTop,
+      params.stageHudBottom
     );
     this.applyHubViewShift(frameDt);
     this.applyCameraJuice(frameDt, nowSec);
@@ -1709,17 +1711,16 @@ export class SceneManager {
     });
   }
 
-  /** Keep the aiming ray and the visible brush together on the near bank.
-   * On a wide phone the brush can pass between the thumb controls. */
-  private fitSweep(pos: THREE.Vector3, look: THREE.Vector3, session: WorldSession, deckTop?: number, keysTop?: number): void {
+  /** On a wide phone the sweep fits between the thumb controls. */
+  private fitStage(session: WorldSession, deckTop?: number, keysTop?: number, hudBottom?: number): void {
     const aspect = this.camera.aspect;
     const limit = isPortrait(aspect) ? deckTop : keysTop;
-    const move = sweepFollowZ(
-      pos, look, session.probePos.z, this.entityBatch.sweepHullHeight, aspect,
-      this.stageViewHeight, limit === undefined ? undefined : limit - this.stageViewTop, session.overdriveActive
+    fitHydraFrame(
+      this.rigPos, this.currentLookAt, session.probePos.z, this.entityBatch.sweepHullHeight, aspect,
+      this.stageViewHeight, limit === undefined ? undefined : limit - this.stageViewTop,
+      session.overdriveActive, hudBottom === undefined ? 0 : hudBottom - this.stageViewTop,
+      this.entityBatch.foilHoverAllowance
     );
-    pos.z += move;
-    look.z += move;
   }
 
   private updateCameraRig(
@@ -1729,7 +1730,8 @@ export class SceneManager {
     activeQuadrant: number,
     pacer: PacerVisualState | null = null,
     deckTop?: number,
-    keysTop?: number
+    keysTop?: number,
+    hudBottom?: number
   ): void {
     // 1. Bounded Powers-of-Ten Dive Transition
     if (this.diveActive) {
@@ -1760,7 +1762,7 @@ export class SceneManager {
           // during the dive leaves the same view as the first playable frame.
           this.rigPos.copy(this.diveEndPos);
           this.currentLookAt.copy(this.diveEndLook);
-          if (this.currentMode === 'ARCADE') this.fitSweep(this.rigPos, this.currentLookAt, session, deckTop, keysTop);
+          if (this.currentMode === 'ARCADE') this.fitStage(session, deckTop, keysTop, hudBottom);
           const remaining = (1 - u) / (1 - DIVE_SWAP);
           const offset = SCRATCH_POS.subVectors(this.diveEndPos, this.diveEndLook);
           this.rigPos.addScaledVector(offset, JOURNEY_PULLBACK * remaining * remaining);
@@ -1934,7 +1936,7 @@ export class SceneManager {
       this.currentLookAt.z += move;
     }
     if (this.currentMode === 'ARCADE' && session.hydraII) {
-      this.fitSweep(this.rigPos, this.currentLookAt, session, deckTop, keysTop);
+      this.fitStage(session, deckTop, keysTop, hudBottom);
     }
     if (this.currentMode === 'ARCADE' && portraitView && session.cartridge?.hostId === 'lantern_canals') {
       const extra = canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt);

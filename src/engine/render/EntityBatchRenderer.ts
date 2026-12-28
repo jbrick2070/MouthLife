@@ -566,6 +566,9 @@ export class EntityBatchRenderer {
   private sweepHeight = 0;
   get sweepHullHeight(): number { return this.sweepHeight; }
 
+  private foilHover = 0;
+  get foilHoverAllowance(): number { return this.foilHover; }
+
   private inlays = hydraInlays();
   private foils?: ReturnType<typeof hydraIIMesh>;
   private jetWash?: ReturnType<typeof hydraIIMesh>;
@@ -1331,6 +1334,8 @@ export class EntityBatchRenderer {
       this.probeGroup.position.y = ground + 0.52;
     }
     this.sweepHeight = hull ? this.probeGroup.position.y : session.probeY + 0.52;
+    // The fallback can hover 0.18 higher and bank a wing up another 0.12.
+    this.foilHover = hull ? 0 : 0.30;
     // Hold the foils level through the low gates. The flat game still has
     // the jet wash and squeeze. Quest keeps its usual exterior pose.
     const level = !report && this.trinkets && session.hydraII && session.probeZip && isDepthZip(session.probeZip);

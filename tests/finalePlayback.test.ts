@@ -14,7 +14,7 @@ import { SoundEngine } from '../src/engine/audio/SoundEngine';
 import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
 import { SceneManager, cameraGlide01, diveProgress01 } from '../src/engine/render/SceneManager';
 import { groundUnder } from '../src/engine/physics/CollisionSystem';
-import { fovDeg, isPortrait, stageCamera, sweepFollowZ } from '../src/engine/render/brushCamera';
+import { fovDeg, isPortrait, stageCamera, fitHydraFrame } from '../src/engine/render/brushCamera';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
 import { CityFinaleOverlay, FinaleSoundtrack, finaleScore, holdModalFocus } from '../src/ui/CityFinaleOverlay';
 
@@ -395,7 +395,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
     updateCameraRig(this: unknown, dt: number, nowSec: number, session: unknown, quadrant: number,
       pacer?: null, deckTop?: number, keysTop?: number): void;
     syncStageVisibility(this: unknown): void;
-    fitSweep(this: unknown, pos: THREE.Vector3, look: THREE.Vector3, session: unknown): void;
+    fitStage(this: unknown, session: unknown): void;
     frameDiveEnd(this: unknown, x: number, z: number, width: number, depth: number): void;
   };
   const rig = SceneManager.prototype as unknown as Rig;
@@ -429,7 +429,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       stageViewHeight: height,
       stageViewTop: 0,
       entityBatch: { sweepHullHeight: groundUnder(getCartridgeById(id), x, z, PROBE_RADIUS) + 0.52 },
-      fitSweep: rig.fitSweep,
+      fitStage: rig.fitStage,
       frameDiveEnd: rig.frameDiveEnd,
       syncStageVisibility: rig.syncStageVisibility,
     };
@@ -508,9 +508,7 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       const aspect = width / height;
       const { scene, arrived } = sceneAboutToDive(false, aspect, zoom, x, z, id, height);
       const end = stageCamera(x, z, isPortrait(aspect), 64, 32, zoom, getCartridgeById(id).hostId, aspect, height);
-      const move = sweepFollowZ(end.pos, end.look, z, scene.entityBatch.sweepHullHeight, aspect, height);
-      end.look.z += move;
-      end.pos.z += move;
+      fitHydraFrame(end.pos, end.look, z, scene.entityBatch.sweepHullHeight, aspect, height);
       const look = new THREE.Vector3(end.look.x, end.look.y, end.look.z);
       const eye = new THREE.Vector3(end.pos.x, end.pos.y, end.pos.z);
       let previous = Infinity;

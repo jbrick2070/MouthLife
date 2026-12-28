@@ -23,7 +23,7 @@ import {
   brushOrbitDrag,
   canalPanCatchUp,
   lockFollowZ,
-  sweepFollowZ,
+  fitHydraFrame,
   easeBackOffset,
   flossArchIntro01,
   flossCloseYaw,
@@ -859,9 +859,7 @@ describe('the other screens', () => {
             const goal = at(z);
             rig.pos.z += (goal.pos.z - rig.pos.z) * glide;
             rig.look.z += (goal.look.z - rig.look.z) * glide;
-            const move = sweepFollowZ(rig.pos, rig.look, z, 0.77, aspect, h, bottom);
-            rig.pos.z += move;
-            rig.look.z += move;
+            fitHydraFrame(rig.pos, rig.look, z, 0.77, aspect, h, bottom);
             camera.position.set(rig.pos.x, rig.pos.y, rig.pos.z);
             camera.lookAt(rig.look.x, rig.look.y, rig.look.z);
             camera.updateMatrixWorld();
@@ -869,14 +867,49 @@ describe('the other screens', () => {
             lowest = Math.max(lowest, h * (1 - point.y) / 2);
           }
           expect(lowest).toBeLessThanOrEqual(bottom - 8 + 1e-6);
-          expect(sweepFollowZ(rig.pos, rig.look, 26.35, 0.77, aspect, h, bottom)).toBeCloseTo(0, 9);
+          const fitted = rig.pos.z;
+          fitHydraFrame(rig.pos, rig.look, 26.35, 0.77, aspect, h, bottom);
+          expect(rig.pos.z).toBeCloseTo(fitted, 9);
         }
       }
     }
-    const { pos, look } = stageCamera(38, 17.8, false, 64, 32, 2);
-    expect(sweepFollowZ(pos, look, 17.8, 0.77, 844 / 390, 390)).toBeCloseTo(0.1919892224, 9);
-    expect(sweepFollowZ(pos, look, 17.8, 0.77, 844 / 390, 390, 390, true)).toBeCloseTo(0.6294892224, 9);
-    expect(sweepFollowZ(pos, look, 17.8, 1.77, 844 / 390, 390)).toBe(0);
+    const shift = (y: number, overdrive = false) => {
+      const { pos, look } = stageCamera(38, 17.8, false, 64, 32, 2);
+      const start = pos.z;
+      fitHydraFrame(pos, look, 17.8, y, 844 / 390, 390, 390, overdrive);
+      return pos.z - start;
+    };
+    expect(shift(0.77)).toBeCloseTo(0.1919892224, 9);
+    expect(shift(0.77, true)).toBeCloseTo(0.6294892224, 9);
+    expect(shift(1.77)).toBe(0);
+  });
+
+  it('clears both the scoreboard and the full sweep on the steepest HYDRA-II hills', () => {
+    // See testFoilClearance in Swift. Simulate the lag on either side of a crest.
+    for (const [w, h, top, bottom] of [[844, 390, 81, 390], [568, 320, 81, 320],
+      [1280, 720, 193, 666], [390, 844, 81, 750]]) {
+      const aspect = w / h;
+      const camera = new PerspectiveCamera(fovDeg(aspect), aspect);
+      for (const host of ['geyser_reef', 'prism_vault', 'lantern_canals']) {
+        for (const zoom of [1, 1.5, 2]) for (const lag of [-1.2, 0, 1.2]) {
+          for (const overdrive of [false, true]) {
+            const { pos, look } = stageCamera(30, 22 + lag, isPortrait(aspect), 64, 32, zoom, host, aspect, h, bottom);
+            const pitch = (pos.y - look.y) / (pos.z - look.z);
+            fitHydraFrame(pos, look, 22, 2.87, aspect, h, bottom, overdrive, top);
+            expect((pos.y - look.y) / (pos.z - look.z)).toBeCloseTo(pitch, 10);
+            camera.position.set(pos.x, pos.y, pos.z);
+            camera.lookAt(look.x, look.y, look.z);
+            camera.updateMatrixWorld();
+            const row = (y: number, z: number) => h * (1 - new Vector3(30, y, z).project(camera).y) / 2;
+            expect(row(2.87 + 0.62, 22 - 1.73)).toBeGreaterThanOrEqual(top + 6 - 1e-6);
+            expect(row(2.87 - 0.38, 22 + (overdrive ? 2.1875 : 1.75))).toBeLessThanOrEqual(bottom - 8 + 1e-6);
+            const fitted = { ...pos };
+            fitHydraFrame(pos, look, 22, 2.87, aspect, h, bottom, overdrive, top);
+            closeVec(pos, fitted);
+          }
+        }
+      }
+    }
   });
 
   it('keeps the brush tip and foils on screen through each vertical zip at both zooms', () => {

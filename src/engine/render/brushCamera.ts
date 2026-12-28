@@ -552,22 +552,34 @@ export function lockFollowZ(zip: ProbeZipState, probeZ: number, lookZ: number, t
   return (targetZ - lookZ + room) * followFactor(95, dt) * Math.min(1, 5 * t);
 }
 
-/** Minimum southward translation of the flat HYDRA-II camera. Trace the
- * ray above the keys (or the screen edge) to the plane of the brush.
- * Reserve the forward reach even while idle so turning or holding Scrub
- * never steers the view. Move the eye and aim together to keep the pitch. */
-export function sweepFollowZ(
+/** Keep HYDRA-II between the score strip and the brush limit. Use the
+ * turning radius of the foil tips, so a change of heading cannot steer
+ * the camera. Move eye and aim equally, preserving pitch and zoom. */
+export function fitHydraFrame(
   pos: Vec3, look: Vec3, probeZ: number, hullY: number,
-  aspect: number, height: number, bottom = height, overdrive = false
-): number {
+  aspect: number, height: number, bottom = height, overdrive = false, top = 0, hover = 0
+): void {
   const up = pos.y - look.y;
   const back = pos.z - look.z;
-  // Keep at least four fifths of the view even if a tall panel wraps.
-  const row = clamp(2 * (bottom - 8) / Math.max(height, 1) - 1, 0.6, 1);
-  const slope = row * Math.tan(fovDeg(aspect) * Math.PI / 360);
-  const reach = (pos.y - hullY + 0.38) * (back - up * slope) / (up + back * slope);
+  const fov = Math.tan(fovDeg(aspect) * Math.PI / 360);
+  // Leave space for the game even if the controls wrap in a small window.
+  const upper = clamp(1 - 2 * (top + 6) / Math.max(height, 1), 0.4, 1) * fov;
+  const lower = clamp(2 * (bottom - 8) / Math.max(height, 1) - 1, 0.6, 1) * fov;
+  const slope = Math.max(0, (up - back * upper) / (back + up * upper));
+  const reach = (back - up * lower) / (up + back * lower);
   const radius = BRUSH_BASE_RADIUS * (overdrive ? BRUSH_OVERDRIVE_RADIUS_MULT : 1);
-  return Math.max(0, probeZ + radius + reach - pos.z);
+
+  // The highest foil is 0.611 above the hull origin and turns within 1.73.
+  // The upper ray needs lift for the far wing. The lower ray needs distance
+  // for the sweep. Solve their intersection once when both limits bind.
+  const farWing = 0.62 + hover + slope * 1.73;
+  const both = (farWing + slope * (radius + 0.38 * reach)) / (1 - slope * reach);
+  const lift = Math.max(0, hullY + Math.max(farWing + slope * (pos.z - probeZ), both) - pos.y);
+  const move = Math.max(0, probeZ + radius + (pos.y + lift - hullY + 0.38) * reach - pos.z);
+  pos.y += lift;
+  look.y += lift;
+  pos.z += move;
+  look.z += move;
 }
 
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */

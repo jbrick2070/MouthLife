@@ -601,19 +601,28 @@ public enum BrushCamera {
         return (targetZ - lookZ + room) * followFactor(rate: 95, dt: dt) * min(1, 5 * t)
     }
 
-    /// Translate eye and aim together just enough to see the near edge of the sweep.
-    /// The brush plane follows the terrain. Turning or holding Scrub never moves the camera.
-    public static func sweepFollowZ(
+    /// Apply this translation to eye and aim together. Reserve the turning radius
+    /// of both foils, so changing heading or pressing Scrub cannot move the camera.
+    public static func hydraFrameOffset(
         pos: SIMD3<Double>, look: SIMD3<Double>, probeZ: Double, hullY: Double,
-        aspect: Double, height: Double, bottom: Double? = nil, overdrive: Bool = false
-    ) -> Double {
+        aspect: Double, height: Double, bottom: Double? = nil, overdrive: Bool = false, top: Double = 0
+    ) -> SIMD3<Double> {
         let up = pos.y - look.y
         let back = pos.z - look.z
-        let row = clamp(2 * ((bottom ?? height) - 8) / max(height, 1) - 1, 0.6, 1)
-        let slope = row * tan(fovDeg(aspect: aspect) * .pi / 360)
-        let reach = (pos.y - hullY + 0.38) * (back - up * slope) / (up + back * slope)
+        let fov = tan(fovDeg(aspect: aspect) * .pi / 360)
+        let upper = clamp(1 - 2 * (top + 6) / max(height, 1), 0.4, 1) * fov
+        let lower = clamp(2 * ((bottom ?? height) - 8) / max(height, 1) - 1, 0.6, 1) * fov
+        let slope = max(0, (up - back * upper) / (back + up * upper))
+        let reach = (back - up * lower) / (up + back * lower)
         let radius = GameConfig.brushBaseRadius * (overdrive ? GameConfig.brushOverdriveRadiusMult : 1)
-        return max(0, probeZ + radius + reach - pos.z)
+
+        // The highest foil is 0.611 above the hull origin and turns within 1.73.
+        // Where both edges constrain us, solve the two rays together.
+        let farWing = 0.62 + slope * 1.73
+        let both = (farWing + slope * (radius + 0.38 * reach)) / (1 - slope * reach)
+        let lift = max(0, hullY + max(farWing + slope * (pos.z - probeZ), both) - pos.y)
+        let move = max(0, probeZ + radius + (pos.y + lift - hullY + 0.38) * reach - pos.z)
+        return SIMD3(0, lift, move)
     }
 
     public static func stageCamera(

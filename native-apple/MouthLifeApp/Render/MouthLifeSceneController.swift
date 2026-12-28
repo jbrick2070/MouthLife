@@ -2184,7 +2184,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         let targets = computeCameraTargets()
         camCurrentPos = targets.pos
         camCurrentLookAt = targets.look
-        fitSweep()
+        fitHydraFrame()
         cameraNode.simdPosition = camCurrentPos
         cameraNode.look(
             at: RenderBridge.scnVec3(camCurrentLookAt),
@@ -2194,19 +2194,19 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         applyHomeLens()
     }
 
-    /// Between the thumb controls in landscape, above them in portrait.
-    private func fitSweep() {
+    /// Allow 82 points for the top strip and goal or auto-scrub pill.
+    private func fitHydraFrame() {
         guard appMode == .arcade, let session = activeSession, session.hydraII, CitySkylineBuilder.testCameraAt == nil else { return }
         let ship = probeRig.rootNode.simdPosition
         let aspect = Double(viewportAspect)
-        let move = Float(BrushCamera.sweepFollowZ(
+        let move = SIMD3<Float>(BrushCamera.hydraFrameOffset(
             pos: SIMD3<Double>(camCurrentPos), look: SIMD3<Double>(camCurrentLookAt),
             probeZ: Double(ship.z), hullY: Double(ship.y), aspect: aspect, height: Double(viewportHeightPoints),
             bottom: BrushCamera.isPortrait(aspect: aspect) ? Double(stageDeckTop) : nil,
-            overdrive: session.overdriveActive
+            overdrive: session.overdriveActive, top: 82
         ))
-        camCurrentPos.z += move
-        camCurrentLookAt.z += move
+        camCurrentPos += move
+        camCurrentLookAt += move
     }
 
     private func seeHomeSky() {
@@ -2264,7 +2264,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 camCurrentPos.z += move
                 camCurrentLookAt.z += move
             }
-            fitSweep()
+            fitHydraFrame()
             if appMode == .arcade, BrushCamera.isPortrait(aspect: Double(viewportAspect)),
                activeSession?.cartridge.hostId == "lantern_canals" {
                 let extra = Float(BrushCamera.canalPanCatchUp(

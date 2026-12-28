@@ -2138,6 +2138,13 @@ textarea:focus-visible {
    below the objective so the Baltimore arrival clears the tips of both wings. */
 @media (orientation: landscape) and (min-width: 1180px) and (min-height: 650px),
        (orientation: landscape) and (min-width: 1000px) and (min-height: 521px) and (pointer: fine) and (hover: hover) {
+  /* The first reef crystal is straight ahead. Keep the route and the
+     wings clear by stacking the arrival tip under the clock. */
+  html:not([data-duo-axis]) .hud-toast.hud-arrival[data-arrival-host="geyser_reef"] {
+    align-self: flex-start;
+    /* The wings span more of the screen in a taller window. */
+    max-width: min(28%, 28rem, max(15rem, 48vw - 30vh));
+  }
   html:not([data-duo-axis]) .hud-toast.hud-arrival[data-arrival-host="lantern_canals"] {
     position: absolute;
     top: calc(var(--safe-top) + 108px);

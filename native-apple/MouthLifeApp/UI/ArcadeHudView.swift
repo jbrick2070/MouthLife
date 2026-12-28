@@ -540,10 +540,17 @@ public struct ArcadeHudView: View {
             VStack(spacing: 8) {
                 topStrip
                 if !goalInStrip { goalLine }
-                // Only with key or button legends (touch already scrubs while it moves), in the legend's class.
-                if showsKeyLegends && legendAutoScrubOn { autoScrubPill }
-                if scrubToggleOn { scrubTogglePill }
-                subPills
+                // On a landscape phone, stacking the armor and scrub labels
+                // puts them over HYDRA-II on a hill. Leave the Zip button in
+                // its usual place and let long translations use two rows.
+                if goalInStrip && snapshot.activeMode == .arcade && WorldRegistry.bonusWorldIds.contains(cartridge.id) && !showsZipPill {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { stageStatus }
+                        VStack(spacing: 8) { stageStatus }
+                    }
+                } else {
+                    stageStatus
+                }
                 if dockHint && goalInStrip {
                     toastPill
                         .frame(maxWidth: 190)
@@ -850,6 +857,14 @@ public struct ArcadeHudView: View {
             // VoiceOver reads the goal, not its target icon
             .accessibilityLabel(String(words.drop(while: { !$0.isLetter && !$0.isNumber })))
             .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private var stageStatus: some View {
+        // Only with key or button legends (touch already scrubs while it moves), in the legend's class.
+        if showsKeyLegends && legendAutoScrubOn { autoScrubPill }
+        if scrubToggleOn { scrubTogglePill }
+        subPills
     }
 
     /// "Auto-scrub on", beside the goal line while moving scrubs by itself (the legends then read

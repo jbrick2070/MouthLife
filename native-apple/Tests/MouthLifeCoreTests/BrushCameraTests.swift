@@ -832,28 +832,67 @@ final class BrushCameraTests: XCTestCase {
                             let goal = at(z)
                             rig.pos.z += (goal.pos.z - rig.pos.z) * glide
                             rig.look.z += (goal.look.z - rig.look.z) * glide
-                            let move = BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: z, hullY: 0.77,
-                                                               aspect: aspect, height: height, bottom: bottom)
-                            rig.pos.z += move
-                            rig.look.z += move
+                            let move = BrushCamera.hydraFrameOffset(pos: rig.pos, look: rig.look, probeZ: z, hullY: 0.77,
+                                                                   aspect: aspect, height: height, bottom: bottom)
+                            rig.pos += move
+                            rig.look += move
                             let point = SIMD3(38.0, 0.39, z + 1.75)
                             let row = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).down
                             lowest = max(lowest, height * row)
                         }
                         XCTAssertLessThanOrEqual(lowest, bottom - 8 + 1e-6)
-                        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 26.35, hullY: 0.77,
-                                                               aspect: aspect, height: height, bottom: bottom), 0, accuracy: 1e-9)
+                        XCTAssertEqual(BrushCamera.hydraFrameOffset(pos: rig.pos, look: rig.look, probeZ: 26.35, hullY: 0.77,
+                                                                   aspect: aspect, height: height, bottom: bottom).z, 0, accuracy: 1e-9)
                     }
                 }
             }
         }
         let rig = BrushCamera.stageCamera(probeX: 38, probeZ: 17.8, portrait: false, zoom: 2)
-        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 0.77,
-                                               aspect: 844.0 / 390, height: 390), 0.1919892224, accuracy: 1e-9)
-        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 0.77,
-                                               aspect: 844.0 / 390, height: 390, overdrive: true), 0.6294892224, accuracy: 1e-9)
-        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 1.77,
-                                               aspect: 844.0 / 390, height: 390), 0)
+        XCTAssertEqual(BrushCamera.hydraFrameOffset(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 0.77,
+                                                   aspect: 844.0 / 390, height: 390).z, 0.1919892224, accuracy: 1e-9)
+        XCTAssertEqual(BrushCamera.hydraFrameOffset(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 0.77,
+                                                   aspect: 844.0 / 390, height: 390, overdrive: true).z, 0.6294892224, accuracy: 1e-9)
+        XCTAssertEqual(BrushCamera.hydraFrameOffset(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 1.77,
+                                                   aspect: 844.0 / 390, height: 390).z, 0)
+    }
+
+    func testFoilClearance() {
+        // Twin of the web test. Include both directions of follow lag on the highest crest.
+        let views: [(Double, Double, Double, Double)] = [
+            (844, 390, 81, 390), (568, 320, 81, 320), (1280, 720, 193, 666), (390, 844, 81, 750)
+        ]
+        for (width, height, top, bottom) in views {
+            let aspect = width / height
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            for host in ["geyser_reef", "prism_vault", "lantern_canals"] {
+                for zoom in [1.0, 1.5, 2.0] {
+                    for lag in [-1.2, 0, 1.2] {
+                        for boost in [false, true] {
+                            var rig = BrushCamera.stageCamera(
+                                probeX: 30, probeZ: 22 + lag, portrait: BrushCamera.isPortrait(aspect: aspect),
+                                zoom: zoom, hostId: host, aspect: aspect, height: height, deckTop: bottom
+                            )
+                            func offset(_ pose: CameraPose) -> SIMD3<Double> {
+                                BrushCamera.hydraFrameOffset(
+                                    pos: pose.pos, look: pose.look, probeZ: 22, hullY: 2.87,
+                                    aspect: aspect, height: height, bottom: bottom, overdrive: boost, top: top
+                                )
+                            }
+                            let move = offset(rig)
+                            rig.pos += move
+                            rig.look += move
+                            let wing = SIMD3(30.0, 2.87 + 0.62, 22 - 1.73)
+                            let brush = SIMD3(30.0, 2.87 - 0.38, 22 + (boost ? 2.1875 : 1.75))
+                            let high = BrushCamera.picturePart(of: wing, pose: rig, verticalFovDeg: fov).down
+                            let low = BrushCamera.picturePart(of: brush, pose: rig, verticalFovDeg: fov).down
+                            XCTAssertGreaterThanOrEqual(high * height, top + 6 - 1e-6)
+                            XCTAssertLessThanOrEqual(low * height, bottom - 8 + 1e-6)
+                            XCTAssertLessThan(simd_length(offset(rig)), 1e-9)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func testVerticalZipFraming() {

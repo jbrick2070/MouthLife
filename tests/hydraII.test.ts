@@ -86,6 +86,20 @@ describe('HYDRA-II', () => {
     batch.dispose();
   });
 
+  it('keeps every foil inside the height and turning radius used by the camera', () => {
+    const wing = hydraIIMesh(false);
+    const points = wing.geometry.getAttribute('position');
+    let radius = 0, height = 0;
+    for (let i = 0; i < points.count; i++) {
+      radius = Math.max(radius, Math.hypot(points.getX(i), points.getZ(i)));
+      height = Math.max(height, points.getY(i));
+    }
+    expect(radius).toBeLessThanOrEqual(1.73);
+    expect(height).toBeLessThanOrEqual(0.62);
+    wing.geometry.dispose();
+    wing.material.dispose();
+  });
+
   it('keeps fallback hover out of the sweep camera even during a scrub', () => {
     const batch = new EntityBatchRenderer();
     batch.useAppStageLook(true);
@@ -95,6 +109,7 @@ describe('HYDRA-II', () => {
       batch.update({ dt: 1 / 60, nowSec, mode: 'ARCADE', session, scrubbingActive: true,
         companionSmoothness: 0, reducedMotion: false, companionVisible: false });
       expect(batch.sweepHullHeight).toBeCloseTo(session.probeY + 0.52);
+      expect(batch.foilHoverAllowance).toBe(0.3);
       return batch.hullHeight;
     });
     expect(new Set(heights).size).toBe(3);

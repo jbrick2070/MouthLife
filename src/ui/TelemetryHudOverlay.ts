@@ -347,7 +347,7 @@ export class TelemetryHudOverlay implements OverlayView {
    * frame writes any styles. Reading them later, after a write, made the browser lay the whole page
    * out again, several times a frame (a Pixel 8a, December 2026).
    */
-  private frameBounds = { w: 1, h: 1, hudBottom: 0, deckTop: 1, keysTop: 1 };
+  private frameBounds = { w: 1, h: 1, hudBottom: 0, stripBottom: 0, deckTop: 1, keysTop: 1 };
   /**
    * Each floating label's size, read again only when its text or look changes. The key holds the
    * label's text as shown, so a translation swapped in after the first read is measured again, and
@@ -360,6 +360,9 @@ export class TelemetryHudOverlay implements OverlayView {
 
   /** The shortcut row can span the lane between the thumb controls. */
   get stageKeysTop(): number { return this.frameBounds.keysTop; }
+
+  /** Exclude temporary toasts so a notification never moves the camera. */
+  get stageHudBottom(): number { return this.frameBounds.stripBottom; }
 
   private measureFrameBounds(): void {
     const b = this.frameBounds;
@@ -1042,6 +1045,7 @@ export class TelemetryHudOverlay implements OverlayView {
 
   private measureTopClearanceBottom(): number {
     let bottom = this.container?.querySelector('.hud-top')?.getBoundingClientRect().bottom ?? 0;
+    this.frameBounds.stripBottom = bottom;
     if (this.toastTimerSec > 0 && this.toastEl) {
       const tr = this.toastEl.getBoundingClientRect();
       if (tr.height > 0 && tr.bottom < window.innerHeight * 0.45) {
