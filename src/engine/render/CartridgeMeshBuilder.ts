@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ORAL_LIGHTING_GLSL, createSunUniforms } from './OralLighting';
 import { buildAlleyWalls, sampleTerrainHeight } from '../physics/CollisionSystem';
 import { distancePointToSegmentSq2D } from '../surface/OralSurfaceGrid';
+import { bonusCityIndex } from '../../config/hostsAndHistory';
+import { limitStageDraw, limitStageRows } from './stageDrawRange';
 import { computeToothSeamsX } from './toothSeams';
 import { CANAL_WALL_SCALE, STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type CrownPlace, type ToothModels } from './models/mouthTeeth';
 import type { AABB2D, WorldCartridge } from '../types';
@@ -448,6 +450,7 @@ export function buildCartridgeStageGroup(
 ): CartridgeStageBuild {
   // Frame the canal lanes only in the flat game. Quest has its own viewpoint.
   const canals = view === 'flat' && cartridge.hostId === 'lantern_canals';
+  const trim = view === 'flat' && bonusCityIndex(cartridge.id) >= 0;
   const wallScale = canals ? CANAL_WALL_SCALE : 1;
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
@@ -524,15 +527,26 @@ export function buildCartridgeStageGroup(
   crownGeo.computeVertexNormals();
   disposables.push(crownGeo);
   const floor = new THREE.Mesh(crownGeo, enamelMaterial);
+  if (trim) limitStageRows(floor);
   group.add(floor);
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
-  const sculpted = (models: ToothModels, withArch: boolean): THREE.BufferGeometry =>
-    buildModelCrowns(stageCrownPlaces(cartridge, canals).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG), models);
-  let wallGeo: THREE.BufferGeometry | null = null;
-  if (teeth) {
-    wallGeo = sculpted(teeth, arch);
-  } else if (allWalls.length > 0) {
+  const sculpted = (models: ToothModels, withArch: boolean) => {
+    const places = stageCrownPlaces(cartridge, canals).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG);
+    if (!trim) return { geometry: buildModelCrowns(places, models), parts: null };
+    const ordered = places.map((p, i) => ({ ...p, toothId: i + 1 })).sort((a, b) => a.x - b.x);
+    const geometry = buildModelCrowns(ordered, models);
+    const parts = ordered.map((p) => {
+      const half = new THREE.Vector3(p.halfW, p.halfH, p.halfD);
+      const bounds = new THREE.Box3(half.clone().negate(), half);
+      bounds.applyMatrix4(new THREE.Matrix4().makeRotationY(p.yaw).setPosition(p.x, p.y, p.z));
+      return { bounds, count: models.get(p.model)!.indices.length };
+    });
+    return { geometry, parts };
+  };
+  const initial = teeth && sculpted(teeth, arch);
+  let wallGeo = initial?.geometry ?? null;
+  if (!wallGeo && allWalls.length > 0) {
     const ridgeGeos = allWalls.map((w, idx) =>
       sculptContactRidge(w, sampleTerrainHeight(cartridge, (w.minX + w.maxX) * 0.5, (w.minZ + w.maxZ) * 0.5), idx * 1.7, wallScale)
     );
@@ -541,6 +555,7 @@ export function buildCartridgeStageGroup(
     for (const g of ridgeGeos) g.dispose();
   }
   let walls = wallGeo ? new THREE.Mesh(wallGeo, enamelMaterial) : null;
+  if (walls && initial?.parts) limitStageDraw(walls, initial.parts);
   if (walls) group.add(walls);
   /** What the walls are drawn from now: the teeth (null: drawn ridges) and whether the arch is among them. */
   let worn = { teeth, arch: !!teeth && arch };
@@ -549,7 +564,8 @@ export function buildCartridgeStageGroup(
     const next = models ? { teeth: models, arch: withArch } : worn;
     const newGeometry = next.teeth !== worn.teeth || next.arch !== worn.arch;
     if (!newGeometry && floor.material === material) return null;
-    const geometry = newGeometry && next.teeth ? sculpted(next.teeth, next.arch) : (walls?.geometry ?? null);
+    const replacement = newGeometry && next.teeth ? sculpted(next.teeth, next.arch) : null;
+    const geometry = replacement?.geometry ?? walls?.geometry ?? null;
     const stand = new THREE.Group();
     stand.add(new THREE.Mesh(crownGeo, material));
     if (geometry) stand.add(new THREE.Mesh(geometry, material));
@@ -562,6 +578,7 @@ export function buildCartridgeStageGroup(
           if (walls.geometry !== geometry) walls.geometry.dispose();
           walls.geometry = geometry;
           walls.material = material;
+          if (replacement?.parts) limitStageDraw(walls, replacement.parts);
         }
         worn = next;
       },
@@ -599,7 +616,9 @@ export function buildCartridgeStageGroup(
   disposables.push(gumGeo, gumMat);
   // The walls' geometry can be swapped by `restyle`, so the one worn at the end is the one to free.
   disposables.push({ dispose: () => walls?.geometry.dispose() });
-  group.add(new THREE.Mesh(gumGeo, gumMat));
+  const gum = new THREE.Mesh(gumGeo, gumMat);
+  if (trim) limitStageRows(gum);
+  group.add(gum);
 
   return {
     group,

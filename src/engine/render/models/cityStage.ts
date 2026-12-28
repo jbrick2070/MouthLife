@@ -12,6 +12,7 @@ import {
 } from '../../../config/citySkylineGeometry';
 import type { QualityTier, WorldCartridge } from '../../types';
 import { CitySkylineBackdrop, leavingPaint, type Leaving, type SkylineProgressSource } from '../CitySkylineBackdrop';
+import { limitStageDraw } from '../stageDrawRange';
 import { holdCityKit, loadCityKit, type CityKit } from './cityKits';
 import { createStageCityMaterial } from './cityLook';
 import {
@@ -111,6 +112,15 @@ function distantInstances(kit: CityKit, plan: SkylineModelPlan): ModelInstance[]
   return out;
 }
 
+// Each merged block follows the kit's index order. Moving boats have their own nodes.
+function limitStandingModels(buildings: THREE.Mesh, instances: readonly ModelInstance[]): void {
+  if (instances.length < 2) return;
+  limitStageDraw(buildings, instances.map(({ mesh, transform }) => ({
+    bounds: new THREE.Box3(new THREE.Vector3(...mesh.min), new THREE.Vector3(...mesh.max)).applyMatrix4(transform),
+    count: mesh.indices.length,
+  })));
+}
+
 const TOWARD_CAMERA = new THREE.Vector3(0, 0, 1);
 
 /** A city's models on a stage: one mesh for each district, and one for each model that moves. */
@@ -189,18 +199,23 @@ export function* stageCityModelsSteps(
       out.group.add(node);
       out.movers.push({ node, restX: x, motion });
     }
+    const trim = bonusCityIndex(cartridge.id) >= 0;
     for (let district = 0; district < standing.length; district++) {
       const geometry = yield* mergeModelsSteps(standing[district]);
       if (!geometry) continue;
       out.disposables.push(geometry);
-      out.group.add(new THREE.Mesh(geometry, lookOf(district)));
+      const buildings = new THREE.Mesh(geometry, lookOf(district));
+      if (trim) limitStandingModels(buildings, standing[district]);
+      out.group.add(buildings);
     }
-    const far = yield* mergeModelsSteps(distantInstances(kit, plan));
+    const distant = distantInstances(kit, plan);
+    const far = yield* mergeModelsSteps(distant);
     if (far) {
       const middle = windowSteps[Math.floor(windowSteps.length / 2)];
       const look = createStageCityMaterial(kit.picture, middle, { colour: STRIP_HAZE[cartridge.hostId] ?? cartridge.palette.skyHorizonHex, share: DISTANT.haze });
       out.disposables.push(far, look);
       const row = new THREE.Mesh(far, look);
+      if (trim) limitStandingModels(row, distant);
       row.name = 'DistantRow';
       out.group.add(row);
     }

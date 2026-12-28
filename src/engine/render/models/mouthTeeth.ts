@@ -17,6 +17,8 @@ export type ToothModels = ReadonlyMap<ToothModelName, ModelMesh>;
 /** Where one crown stands, in the arch's own space. */
 export interface CrownPlace {
   model: ToothModelName;
+  /** Keep the shader's original tooth number when the stage is packed west to east. */
+  toothId?: number;
   x: number;
   y: number;
   z: number;
@@ -169,7 +171,7 @@ export function buildModelCrowns(places: readonly CrownPlace[], models: ToothMod
       colors[v * 3] = Math.max(0.35, m.colors[i * 3] * neck * touch);
       colors[v * 3 + 1] = p.encodedQuad;
       colors[v * 3 + 2] = Math.max(0, Math.min(1, (h - 0.18) / 0.8));
-      ids[v] = tooth + 1;
+      ids[v] = p.toothId ?? tooth + 1;
     }
     for (let i = 0; i < m.indices.length; i++) indices[k++] = from + m.indices[i];
   });
