@@ -1240,7 +1240,8 @@ export class TelemetryHudOverlay implements OverlayView {
     const strip = card?.getBoundingClientRect();
     // A banking foil needs the gap below the meter. Read its CSS margin
     // once per layout, alongside the existing measurements before writes.
-    if (card && this.stripMargin === null && this.mode === 'ARCADE' && this.session.cartridge?.hostId === 'prism_vault') {
+    if (card && this.stripMargin === null && this.mode === 'ARCADE' &&
+        (this.session.cartridge?.hostId === 'geyser_reef' || this.session.cartridge?.hostId === 'prism_vault')) {
       this.stripMargin = parseFloat(getComputedStyle(card).marginBottom) || 0;
     }
     this.frameBounds.stripLeft = strip?.left ?? 0;

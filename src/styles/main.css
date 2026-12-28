@@ -4216,10 +4216,19 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
    in a shallow tablet window. As on phones, keep the segmented zone
    bar and omit the separate row of district percentages. */
 @media (min-width: 701px) and (max-width: 999px) and (min-height: 521px) and (max-height: 649px) and (orientation: landscape) and (pointer: coarse) {
+  /* Keep the camera steady while the acid advice appears. Use the
+     space between rows without reducing text or touch targets. */
+  html[data-text-size]:not([data-duo-axis]) #ui-root:has(> .reef-stage) {
+    padding-top: max(4px, var(--safe-top));
+  }
+  html[data-text-size]:not([data-duo-axis]) .reef-stage { --reef-advice: 14px; }
   html[data-text-size]:not([data-duo-axis]) .reef-stage .hud-top {
     grid-template-columns: auto minmax(0, 1fr) fit-content(52%);
-    gap: 2px 6px;
+    gap: 1px 6px;
+    padding-block: 2px;
+    margin-bottom: var(--reef-advice);
   }
+  html[data-text-size]:not([data-duo-axis]) .reef-stage .hud-top .pill-badge { padding-block: 1px; }
   /* Rescue uses this row for its countdown and has no zone bar. */
   html[data-text-size]:not([data-duo-axis]) .reef-stage .zone-bar + #hud-districts { display: none; }
   html[data-text-size]:not([data-duo-axis]) .reef-stage :is(.hud-world-title, .btn-home-label) { display: none; }
@@ -4234,8 +4243,12 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
   html[data-text-size]:not([data-duo-axis]) .reef-stage .hud-toast {
     align-self: center;
     max-width: 100%;
-    margin-top: 2px;
+    margin-top: calc(2px - var(--reef-advice));
     padding-block: 2px;
+  }
+  html[data-text-size]:not([data-duo-axis]) .reef-stage .hud-toast:not(.hud-arrival) {
+    line-height: 1.12;
+    padding-block: 1px;
   }
   html[data-text-size]:not([data-duo-axis]) .reef-stage .hud-arrival { grid-template-columns: auto auto minmax(0, 1fr); }
   html[data-text-size]:not([data-duo-axis]) .reef-stage .hud-arrival > :first-child { grid-row: 1; }

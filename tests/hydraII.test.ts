@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { type BufferGeometry, type Mesh, type MeshBasicMaterial, PerspectiveCamera } from 'three';
+import { type BufferGeometry, type Mesh, type MeshBasicMaterial, PerspectiveCamera, type RingGeometry } from 'three';
 import { findNearestZipMouth, zipHeading } from '../src/engine/physics/CollisionSystem';
 import { fovDeg, stageCamera, zipLandingOpacity } from '../src/engine/render/brushCamera';
 import { uiTranslator } from '../src/i18n/uiTranslator';
@@ -968,6 +968,55 @@ describe('HYDRA-II', () => {
     zip(0, 3, 1);
     expect(toasts.pop()).toBe('All gaps explored!');
     expect(callouts.pop()).toBe('💥 Dome hit!');
+  });
+
+  it('fits the Reef landing rim above the deck without moving the exit or changing other cities', () => {
+    const session = new WorldSession(new EventBus());
+    const batch = new EntityBatchRenderer();
+    const { zipLanding: ring } = batch as unknown as { zipLanding: Mesh<RingGeometry, MeshBasicMaterial> };
+    const view = { left: 0, top: 0, width: 960, height: 540 };
+    const aspect = view.width / view.height;
+    const camera = new PerspectiveCamera(fovDeg(aspect), aspect, 0.1, 100);
+    const update = () => batch.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session,
+      scrubbingActive: false, companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+    function approach(id: string, x: number) {
+      session.loadCartridge(getCartridgeById(id), createDefaultSave());
+      session.probePos = { x, z: 22 };
+      update();
+      expect(batch.hasZipLanding).toBe(true);
+      const pose = stageCamera(x, 22, false, 64, 32, 2, session.cartridge.hostId, aspect, view.height);
+      camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
+      camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
+      camera.updateMatrixWorld();
+    }
+    const bottom = () => {
+      const rim = ring.position.clone();
+      rim.z += ring.geometry.parameters.outerRadius * ring.scale.z;
+      return (1 - rim.project(camera).y) * view.height / 2;
+    };
+    for (const x of [39.7, 24.3]) {
+      approach('world_6', x);
+      const exit = ring.position.clone(), deck = bottom();
+      batch.fitZipLanding(camera, view, deck);
+      expect(batch.hasZipLanding).toBe(true);
+      expect(ring.material.opacity).toBeGreaterThan(0.25);
+      expect(ring.position.equals(exit)).toBe(true);
+      expect(ring.scale.x).toBeGreaterThanOrEqual(0.7);
+      expect(ring.scale.x).toBe(ring.scale.z);
+      expect(bottom()).toBeLessThan(deck - 4);
+      batch.fitZipLanding(camera, view, deck + 40);
+      expect(ring.scale.x).toBe(1);
+      batch.fitZipLanding(camera, view, deck);
+      update();
+      expect(ring.scale.x).toBe(1);
+      batch.fitZipLanding(camera, view, deck - 70);
+      expect(batch.hasZipLanding).toBe(false);
+    }
+    approach('world_8', 43.2);
+    expect(ring.scale.x).toBe(1);
+    batch.fitZipLanding(camera, view, bottom());
+    expect(batch.hasZipLanding).toBe(false);
+    batch.dispose();
   });
 
   it('keeps the first Baltimore landing and clears the controls at both vault zooms', () => {

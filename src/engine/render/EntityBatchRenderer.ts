@@ -585,13 +585,25 @@ export class EntityBatchRenderer {
   fitZipLanding(camera: THREE.PerspectiveCamera, vp: Readonly<CanvasViewport>, deckTop: number): void {
     if (!this.zipLanding.visible) return;
     camera.updateMatrixWorld();
-    const rim = this.landingRim.copy(this.zipLanding.position);
-    rim.z += this.zipLanding.geometry.parameters.outerRadius;
-    rim.project(camera);
-    const bottom = vp.top + (1 - rim.y) * 0.5 * vp.height;
-    const alpha = zipLandingOpacity(bottom, Math.min(deckTop, vp.top + vp.height));
+    const limit = Math.min(deckTop, vp.top + vp.height);
+    let scale = 1;
+    let alpha = this.landingOpacity(camera, vp, limit, scale);
+    // On the Reef the two banks line up with the thumb controls. Fit a
+    // smaller circle at the real exit before fading it behind the deck.
+    if (alpha < 1 && vp.width > vp.height && this.trackedCartridge?.hostId === 'geyser_reef') {
+      scale = 0.7 + 0.3 * alpha;
+      alpha = this.landingOpacity(camera, vp, limit, scale);
+    }
+    if (this.zipLanding.scale.x !== scale) this.zipLanding.scale.setScalar(scale);
     this.zipLanding.material.opacity = LANDING_OPACITY * alpha;
     this.zipLanding.visible = alpha > 0;
+  }
+
+  private landingOpacity(camera: THREE.PerspectiveCamera, vp: Readonly<CanvasViewport>, limit: number, scale: number): number {
+    const rim = this.landingRim.copy(this.zipLanding.position);
+    rim.z += this.zipLanding.geometry.parameters.outerRadius * scale;
+    rim.project(camera);
+    return zipLandingOpacity(vp.top + (1 - rim.y) * 0.5 * vp.height, limit);
   }
 
   /** The ship's built-up parts (hull, dome, brush tufts): hidden while the 3D model stands in for them. */
@@ -1444,6 +1456,7 @@ export class EntityBatchRenderer {
     // Projected aim / zip reticle when HYDRA-1 nears an interdental alley mouth
     const alleyHex = pickAlleyReticleTint(cart.palette);
     const hint = zipping || report ? null : findNearestZipMouth(session.probePos, cart.interdentalAlleys, cart.wallBoxes);
+    if (this.zipLanding.scale.x !== 1) this.zipLanding.scale.setScalar(1);
     this.zipLanding.visible = session.hydraII && !!hint?.inZipRange;
     if (hint) {
       if (this.zipLanding.visible) {

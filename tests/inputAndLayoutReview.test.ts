@@ -86,6 +86,10 @@ describe('Geyser Reef on a landscape touch tablet', () => {
     // Rescue uses the same element for its countdown and has no segments.
     expect(compact).toMatch(/\.zone-bar \+ #hud-districts\s*\{[^}]*display:\s*none/);
     expect(compact).not.toMatch(/\.reef-stage #hud-districts|#hud-clean-progress|#hud-timer/);
+    // Reserve a fixed camera margin even when the acid message is absent.
+    expect(compact).toContain('margin-bottom: var(--reef-advice)');
+    expect(compact).toContain('margin-top: calc(2px - var(--reef-advice))');
+    expect(compact).toContain('padding-top: max(4px, var(--safe-top))');
     expect(compact).toMatch(/\.reef-action\s*\{[^}]*display:\s*inline/);
     expect(compact).toContain('.hud-top:not(:has(.hud-auto-scrub-pill:not([hidden]))) .hud-objective');
     expect(compact).toMatch(/\.reef-stage \.hud-arrival\s*\{[^}]*grid-template-columns:\s*auto auto minmax\(0, 1fr\)/);
