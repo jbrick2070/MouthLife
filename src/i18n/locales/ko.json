@@ -10,6 +10,8 @@
  "Finish the previous stop first.": "먼저 이전 구간을 완료하세요.",
  "Geyser burst! Acid in the pools.": "간헐천이 솟았어요! 웅덩이가 산성이 됐어요.",
  "Fluoride brush for {0}s. Sweep the pools!": "불소 칫솔 {0}초! 웅덩이를 닦아 보세요.",
+ "Touch a spring or use Surge.": "샘터에 닿거나 파동을 쓰세요.",
+ "Touch a spring or use Surge [{0}].": "샘터에 닿거나 파동 [{0}]을 쓰세요.",
  "Acid! Touch a spring or use Surge.": "산성이에요! 샘터에 닿거나 파동을 쓰세요.",
  "Acid! Touch a spring or use Surge [{0}].": "산성이에요! 샘터에 닿거나 파동 [{0}]을 쓰세요.",
  "Armor {0}% • Brush {1}s": "보호막 {0}% • 칫솔 {1}초",

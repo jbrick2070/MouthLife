@@ -14,6 +14,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { getWorldDentalLesson } from '../src/config/dentalChart';
 import { getHistoryNoteById, getHostCityById, HISTORICAL_FIELD_NOTES } from '../src/config/hostsAndHistory';
 import { UPGRADE_CATALOG } from '../src/config/upgrades';
+import { controlDefaults } from '../src/engine/controls/controlBindings';
 import { EventBus } from '../src/engine/EventBus';
 import { SaveSystem } from '../src/engine/persistence/SaveSystem';
 import { WorldSession } from '../src/engine/sim/WorldSession';
@@ -134,7 +135,28 @@ function standInElement(): StandInElement {
     // Only the toast is handed out (to read its words back); every other part is "not on the page".
     querySelector(selector: string) {
       if (selector !== '#hud-toast') return null;
-      if (!kept.has(selector)) kept.set(selector, standInElement());
+      if (!kept.has(selector)) {
+        const toast = standInElement();
+        const classes = new Set<string>();
+        toast.classList = {
+          add: (key: string) => classes.add(key),
+          contains: (key: string) => classes.has(key),
+          remove: (...keys: string[]) => keys.forEach((key) => classes.delete(key)),
+          toggle: nothing,
+        };
+        toast.appendChild = (line: StandInElement) => {
+          toast.lastChild = line;
+          toast.firstChild = {
+            remove() {
+              toast.firstChild = line;
+              toast.textContent = line.textContent;
+            },
+          };
+          toast.textContent += line.textContent;
+          return line;
+        };
+        kept.set(selector, toast);
+      }
       return kept.get(selector) ?? null;
     },
   };
@@ -207,7 +229,10 @@ function reportHtml(over: Partial<MissionReportData>): string {
   return html;
 }
 
-function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE', clears: string[] = []) {
+function hudOffPage(
+  worldId: string, mode: 'ARCADE' | 'PULP_RESCUE', clears: string[] = [],
+  play?: (bus: EventBus, hud: TelemetryHudOverlay, toast: StandInElement) => void,
+) {
   const created = standInPage();
   const bus = new EventBus();
   const saveSys = memorySave();
@@ -217,7 +242,13 @@ function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE', clears: str
   const session = new WorldSession(bus);
   session.loadCartridge(getCartridgeById(worldId), saveSys.getSave(), mode);
   const nothing = (): void => undefined;
-  const input = { isCoarsePointer: () => false, hasSeenTouch: () => false, isPointerSteerEnabled: () => false, isScrubWhileMoving: () => false, isScrubWithLeftShift: () => false, setVirtualMove: nothing, setVirtualScrubHeld: nothing, setVirtualStick: nothing };
+  const input = {
+    getControlTable: () => controlDefaults('legacy', 'web'),
+    isGamepadConnected: () => false, hasSeenKeyboard: () => false, getSteerTarget: () => null,
+    isCoarsePointer: () => false, hasSeenTouch: () => false, isPointerSteerEnabled: () => false,
+    isScrubWhileMoving: () => false, isScrubWithLeftShift: () => false,
+    setVirtualMove: nothing, setVirtualScrubHeld: nothing, setVirtualStick: nothing,
+  };
   const scene = { isReducedMotion: () => false, getActiveQualityTier: () => 'medium' };
   const audio = {
     isMuted: () => false,
@@ -235,6 +266,7 @@ function hudOffPage(worldId: string, mode: 'ARCADE' | 'PULP_RESCUE', clears: str
   const hud = new TelemetryHudOverlay(mode, bus, session, input as unknown as HudParts[3], scene as unknown as HudParts[4], saveSys, nothing, audio);
   hud.mount(standInElement() as unknown as HTMLElement);
   const top = created[0];
+  play?.(bus, hud, top.querySelector('#hud-toast')!);
   const pause = created.find((el) => el.innerHTML.includes('pause-sheet-title'));
   const result = {
     topBar: top.innerHTML,
@@ -403,6 +435,39 @@ describe.each(['de', 'ja'] as const)('text joined from parts is shown in the pla
       expect(stage.topBar).not.toContain('hydra-ii');
       expect(stage.arrival).toBeUndefined();
     }
+  });
+
+  it('shares one translated reef warning with the move result and clears it at the spring', () => {
+    hudOffPage('world_6', 'ARCADE', [], (bus, hud, toast) => {
+      const scrub = () => bus.emit('actuator:scrub', { cleanRatio: 0, newlyCleaned: 0, surgeDelta: 0, acidWarn: true });
+      const wash = () => bus.emit('erosion:wash', { washIndex: 1, targetPh: 4.5 });
+      const hint = tr('Acid! Touch a spring or use Surge [{0}].').replace('{0}', 'Q');
+      const action = tr('Touch a spring or use Surge [{0}].').replace('{0}', 'Q');
+      const burst = tr('Geyser burst! Acid in the pools.');
+      const floating = vi.spyOn(hud, 'spawnCallout');
+      scrub();
+      expect(toast.textContent).toBe(hint);
+      wash();
+      for (let i = 0; i < 120; i++) scrub();
+      expect(toast.textContent).toBe(burst + ' ' + action);
+      expect(floating).not.toHaveBeenCalled();
+      hud.showToast('All gaps explored!', 0.05);
+      const reward = toast.textContent;
+      scrub();
+      wash();
+      hud.tickHud(0.04);
+      expect(toast.textContent).toBe(reward + ' ' + hint);
+      const line = toast.lastChild;
+      scrub();
+      hud.tickHud(0.02);
+      expect(toast.textContent.trim()).toBe(hint);
+      expect(toast.firstChild).toBe(line);
+      wash();
+      scrub();
+      expect(toast.textContent).toBe(burst + ' ' + action);
+      bus.emit('fluorapatite:infused', { pos: { x: 7, z: 16 }, cellsConverted: 3, durationSec: 9 });
+      expect(toast.textContent).toBe(tr('Fluoride brush for 9s. Sweep the pools!'));
+    });
   });
 
   it('lights the arrival inlays from saved discoveries, including a replay out of order', () => {

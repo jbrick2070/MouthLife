@@ -10,6 +10,8 @@
  "Finish the previous stop first.": "先完成上一站。",
  "Geyser burst! Acid in the pools.": "间歇泉喷发了！水池变酸了。",
  "Fluoride brush for {0}s. Sweep the pools!": "含氟牙刷能用{0}秒。快刷水池！",
+ "Touch a spring or use Surge.": "触碰泉水或使用爆发。",
+ "Touch a spring or use Surge [{0}].": "触碰泉水或使用爆发 [{0}]。",
  "Acid! Touch a spring or use Surge.": "有酸！触碰泉水或使用爆发。",
  "Acid! Touch a spring or use Surge [{0}].": "有酸！触碰泉水或使用爆发 [{0}]。",
  "Armor {0}% • Brush {1}s": "护甲 {0}% • 牙刷 {1}秒",

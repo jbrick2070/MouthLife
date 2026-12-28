@@ -69,6 +69,7 @@ import {
 import { connectionToastPending, isControlsCaptureActive, isControlsScreenOpen, openControlsScreen, takeConnectionToast } from './ControlsOverlay';
 import {
   acidPoolHint,
+  reefBurstAction,
   deskFlossText,
   deskScanText,
   deskSurgeText,
@@ -222,6 +223,9 @@ export class TelemetryHudOverlay implements OverlayView {
   private qualityBtnEl: HTMLButtonElement | null = null;
 
   private toastTimerSec = 0;
+  private reefNotice: 'burst' | 'advice' | null = null;
+  // Time left on a move result sharing the status with reef advice.
+  private reefResultSec = 0;
   private vaultNotice: 'hint' | 'impact' | 'reward' | null = null;
   private hudAccumSec = 0;
 
@@ -633,6 +637,7 @@ export class TelemetryHudOverlay implements OverlayView {
     this.container = document.createElement('div');
     const host = this.mode === 'ARCADE' ? this.session.cartridge?.hostId : undefined;
     this.container.className = 'hub-shell';
+    if (host === 'geyser_reef') this.container.className += ' reef-stage';
     if (host === 'lantern_canals') this.container.className += ' canal-stage';
     if (host === 'prism_vault') this.container.className += ' vault-stage';
     root.appendChild(this.container);
@@ -1420,8 +1425,10 @@ export class TelemetryHudOverlay implements OverlayView {
       this.bus.on('actuator:scrub', ({ acidWarn, newlyCleaned }) => {
         if (newlyCleaned > 0) this.coachSaw({ type: 'scrub', newlyCleaned });
         if (acidWarn && inReef()) {
-          this.maybeHint('acid_reef', this.isTouchUi() ? 'Acid! Touch a spring or use Surge.' : acidPoolHint(this.legend, true));
-        } else if (acidWarn) {
+          this.showReefAdvice();
+          return;
+        }
+        if (acidWarn) {
           this.maybeHint(
             this.session.hasErosionChallenge() ? 'acid_erosion' : 'acid',
             this.session.hasErosionChallenge()
@@ -1434,9 +1441,7 @@ export class TelemetryHudOverlay implements OverlayView {
         if (acidWarn && this.acidCalloutCooldown <= 0) {
           this.acidCalloutCooldown = 1.8;
           this.spawnCallout(
-            !inReef() && this.session.hasErosionChallenge()
-              ? '🌺 Acid! Touch Miswak Spring'
-              : 'Acid! Touch Saliva Spring',
+            this.session.hasErosionChallenge() ? '🌺 Acid! Touch Miswak Spring' : 'Acid! Touch Saliva Spring',
             this.session.probePos,
             'rose',
             1.35
@@ -1503,7 +1508,10 @@ export class TelemetryHudOverlay implements OverlayView {
       this.bus.on('erosion:wash', () => {
         if (inReef()) {
           // A timed eruption should never overwrite the result of a move.
-          if (this.toastTimerSec <= 0) this.showToast('Geyser burst! Acid in the pools.', 2.8);
+          if (this.toastTimerSec <= 0 || (this.reefNotice === 'advice' && this.reefResultSec <= 0)) {
+            this.showToast('Geyser burst! Acid in the pools.', 2.8);
+            this.reefNotice = 'burst';
+          }
           return;
         }
         this.showToast('🌺 Hibiscus splash! Open pools turned acid.', 2.8);
@@ -1601,6 +1609,41 @@ export class TelemetryHudOverlay implements OverlayView {
     );
   }
 
+  // The first pool starts just beyond a zip. Keep its result and the advice
+  // together, off the wings. A held scrub must not rewrite the live region.
+  private showReefAdvice(): void {
+    const toast = this.toastEl;
+    if (!toast) return;
+    const active = this.toastTimerSec > 0;
+    if (active && this.reefNotice === 'advice') {
+      this.toastTimerSec = Math.max(1.35, this.toastTimerSec);
+      return;
+    }
+    const touch = this.isTouchUi();
+    const action = active && this.reefNotice === 'burst'
+      ? reefBurstAction(this.legend, touch)
+      : touch ? uiTranslator.t('Acid! Touch a spring or use Surge.') : acidPoolHint(this.legend, true);
+    const first = !this.seenHints.has('acid_reef');
+    if (first) {
+      this.seenHints.add('acid_reef');
+      saveSeenHints(this.seenHints);
+    }
+    const seconds = first ? 4.2 : 1.8;
+    if (active && !toast.classList.contains('hud-arrival')) {
+      const line = document.createElement('span');
+      line.className = 'reef-action';
+      // The two phrases also need a word boundary in the inline tablet layout.
+      line.textContent = ' ' + action;
+      toast.appendChild(line);
+      this.reefResultSec = this.toastTimerSec;
+      this.toastTimerSec = Math.max(this.toastTimerSec, this.toastDuration(seconds));
+    } else {
+      this.showToast(action, seconds);
+    }
+    this.reefNotice = 'advice';
+    toast.classList.add('reef-acid');
+  }
+
   // Use one live status slot for the most recent impact. A hit retires the
   // first explanation too, but neither event takes over an unrelated reward.
   private showVaultImpact(event: 'hit' | 'blocked' | 'turn'): boolean {
@@ -1612,21 +1655,26 @@ export class TelemetryHudOverlay implements OverlayView {
     return true;
   }
 
+  private toastDuration(seconds: number): number {
+    return this.isCompactScreen() ? Math.min(seconds, 2.35) : seconds;
+  }
+
   showToast(msg: string, durationSec = 2.6, dockHint = false): void {
     this.vaultNotice = null;
+    this.reefNotice = null;
+    this.reefResultSec = 0;
     if (!this.toastEl) return;
     if (!msg || durationSec <= 0) {
       this.toastEl.style.opacity = '0';
       this.toastTimerSec = 0;
       return;
     }
-    this.toastEl.classList.remove('hud-arrival');
+    this.toastEl.classList.remove('hud-arrival', 'reef-acid');
     this.toastEl.classList.toggle('hud-dock-tip', dockHint);
-    const compact = this.isCompactScreen();
     // translated here (the toast is data-no-translate), its emoji kept from the screen reader
     setTextHidingEmoji(this.toastEl, compactToastText(uiTranslator.t(msg), this.isTouchUi()));
     this.toastEl.style.opacity = '1';
-    this.toastTimerSec = compact ? Math.min(durationSec, 2.35) : durationSec;
+    this.toastTimerSec = this.toastDuration(durationSec);
   }
 
   /**
@@ -1734,6 +1782,14 @@ export class TelemetryHudOverlay implements OverlayView {
       this.toastTimerSec -= frameDt;
       if (this.toastTimerSec <= 0 && this.toastEl) {
         this.toastEl.style.opacity = '0';
+      } else if (this.reefResultSec > 0) {
+        this.reefResultSec -= frameDt;
+        if (this.reefResultSec <= 0) {
+          // Retire the result on its original beat. Leave the last child
+          // (the advice) in place so it isn't announced a second time.
+          const toast = this.toastEl;
+          while (toast?.firstChild && toast.firstChild !== toast.lastChild) toast.firstChild.remove();
+        }
       }
     }
 

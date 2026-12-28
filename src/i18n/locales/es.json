@@ -10,6 +10,8 @@
  "Finish the previous stop first.": "Completa primero la parada anterior.",
  "Geyser burst! Acid in the pools.": "¡Estalló el géiser! Hay ácido en las pozas.",
  "Fluoride brush for {0}s. Sweep the pools!": "Flúor por {0} s. ¡Cepilla las pozas!",
+ "Touch a spring or use Surge.": "Toca una fuente o usa el Impulso.",
+ "Touch a spring or use Surge [{0}].": "Toca una fuente o usa el Impulso [{0}].",
  "Acid! Touch a spring or use Surge.": "¡Ácido! Toca una fuente o usa el Impulso.",
  "Acid! Touch a spring or use Surge [{0}].": "¡Ácido! Toca una fuente o usa el Impulso [{0}].",
  "Armor {0}% • Brush {1}s": "Armadura {0}% • Cepillo {1} s",

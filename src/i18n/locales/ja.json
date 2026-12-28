@@ -10,6 +10,8 @@
  "Finish the previous stop first.": "ひとつ前のステージをクリアしよう。",
  "Geyser burst! Acid in the pools.": "間欠泉が噴出！水たまりが酸性に。",
  "Fluoride brush for {0}s. Sweep the pools!": "フッ素ブラシは{0}秒間。水たまりを磨こう！",
+ "Touch a spring or use Surge.": "泉に触れるかサージを使おう。",
+ "Touch a spring or use Surge [{0}].": "泉に触れるかサージ [{0}] を使おう。",
  "Acid! Touch a spring or use Surge.": "酸だ！泉に触れるかサージを使おう。",
  "Acid! Touch a spring or use Surge [{0}].": "酸だ！泉に触れるかサージ [{0}] を使おう。",
  "Armor {0}% • Brush {1}s": "保護 {0}% • ブラシ {1}秒",

@@ -2140,7 +2140,7 @@ textarea:focus-visible {
        (orientation: landscape) and (min-width: 1000px) and (min-height: 521px) and (pointer: fine) and (hover: hover) {
   /* The first reef crystal is straight ahead. Keep the route and the
      wings clear by stacking the arrival tip under the clock. */
-  html:not([data-duo-axis]) .hud-toast.hud-arrival[data-arrival-host="geyser_reef"] {
+  html:not([data-duo-axis]) .reef-stage .hud-toast {
     align-self: flex-start;
     /* The wings span more of the screen in a taller window. */
     max-width: min(28%, 28rem, max(15rem, 48vw - 30vh));
@@ -2153,10 +2153,70 @@ textarea:focus-visible {
   }
 }
 
+/* The eruption and the action share one status. Keep both lines readable
+   when a translation wraps or the player chooses larger text. */
+.reef-stage .hud-toast:not(.hud-arrival) {
+  text-align: start;
+  line-height: 1.3;
+  border-radius: 12px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+}
+.reef-stage .hud-toast.reef-acid {
+  background: linear-gradient(110deg, #451931, #18172af5);
+  border-color: #ff8f99;
+  color: #fff2ef;
+  font-weight: 750;
+  padding-block: 6px;
+}
+.reef-action {
+  display: block;
+  margin-top: 2px;
+  color: #ffccad;
+}
+
+/* Looking back from the north ledge, the center crystal meets the
+   top strip. On a tall phone the open band is above the controls. */
+@media (orientation: portrait) and (max-aspect-ratio: 4/5) and (min-height: 550px) {
+  html:not([data-duo-axis]) .reef-stage .hud-toast:not(.hud-arrival) {
+    margin-block: auto 6px;
+  }
+}
+
+/* In a smaller desktop window, carry the advice down the side.
+   At the largest text size leave room for a translated second line. */
+@media (min-width: 701px) and (max-width: 999px) and (min-height: 521px) and (orientation: landscape) {
+  html:not([data-duo-axis]) .reef-stage .hud-toast {
+    align-self: flex-start;
+    max-width: clamp(146px, 48vw - 32vh, 29%);
+  }
+}
+@media (min-width: 701px) and (min-height: 521px) and (max-width: 1179px) {
+  html:not([data-duo-axis]) .reef-stage .hud-toast {
+    padding: 4px 8px;
+    font-size: min(0.8rem, 16px);
+  }
+}
+
+/* On a nearly square tablet, fit both phrases in the narrow band
+   between the objective and the wings. */
+@media (orientation: portrait) and (aspect-ratio > 4/5) and (min-height: 550px) {
+  html:not([data-duo-axis]) .reef-stage .hud-toast:not(.hud-arrival) {
+    margin-top: 2px;
+    padding-block: 3px;
+  }
+  .reef-action {
+    display: inline;
+    margin-inline-start: 0.7em;
+  }
+}
+
 /* The top strip leaves its right side free on a phone held sideways. A centered
    arrival would sit over the ship's wings at the first canal lock. */
 @media (orientation: landscape) and (min-width: 550px) and (max-height: 520px) {
   html:not([data-duo-axis]) .hud-toast.hud-arrival,
+  html:not([data-duo-axis]) .reef-stage .hud-toast,
   html:not([data-duo-axis]) .vault-stage .hud-toast.hud-dock-tip {
     position: absolute;
     top: max(6px, var(--safe-top));
@@ -3791,19 +3851,19 @@ textarea:focus-visible {
   html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { align-self: flex-start; max-width: min(29%, calc(48vw - 27vh)); }
 }
 /* Leave the lane open between the keyboard controls and keep the
-   short, localized direction above the ship during the flight into either city. */
+   short, localized direction above the ship during the flight into each city. */
 @media (min-width: 640px) and (max-width: 1179px) and (min-height: 521px) and (orientation: landscape) and (pointer: fine) and (hover: hover) {
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-toast.hud-arrival { padding: 4px 10px; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-arrival .journey-ship { width: 38px; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-arrival .arrival-hint { display: block; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-arrival .arrival-detail { display: none; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .hud-bottom {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-toast.hud-arrival { padding: 4px 10px; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-arrival .journey-ship { width: 38px; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-arrival .arrival-hint { display: block; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-arrival .arrival-detail { display: none; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-bottom {
     flex-direction: row-reverse;
     justify-content: space-between;
     align-items: flex-end;
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .thumb-deck { width: auto; margin: 0; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .thumb-deck { width: auto; margin: 0; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .desktop-hotkey-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-self: flex-end;
@@ -3820,7 +3880,7 @@ textarea:focus-visible {
     box-shadow: none;
     pointer-events: none;
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar .pill-badge {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .desktop-hotkey-bar .pill-badge {
     background: rgba(4, 16, 28, 0.85);
     white-space: normal;
   }
@@ -3850,14 +3910,14 @@ textarea:focus-visible {
       max-width: calc(24vw - 140px);
     }
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar button {
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .desktop-hotkey-bar button {
     pointer-events: auto;
     max-width: 100%;
     white-space: normal;
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-scan { grid-area: 3 / 1; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
+  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) #btn-desk-scan { grid-area: 3 / 1; }
 }
 /* On a wide, short desktop keep the arrival under the clock, clear of
    both the wing tips and the gem. */
@@ -3897,28 +3957,28 @@ textarea:focus-visible {
 /* Narrow windows and touch tablets need the district totals below the
    meter so the status strip doesn't wrap down over the dome. */
 @media (min-width: 701px) and (max-width: 999px) and (min-height: 521px) {
-  html:not([data-duo-axis]) .vault-stage .hud-top {
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-top {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) fit-content(38%);
     align-items: center;
     gap: 3px 8px;
     padding: 4px 8px;
   }
-  html:not([data-duo-axis]) .vault-stage .hud-top-row { display: contents; }
-  html:not([data-duo-axis]) .vault-stage .hud-nav { grid-area: 1 / 1; }
-  html:not([data-duo-axis]) .vault-stage .hud-progress-row { grid-area: 1 / 2; flex-wrap: wrap; gap: 3px; }
-  html:not([data-duo-axis]) .vault-stage .hud-action-pills { grid-area: 1 / 3; justify-content: flex-end; }
-  html:not([data-duo-axis]) .vault-stage .hud-telemetry-pills { grid-area: 2 / 1 / auto / -1; gap: 4px; }
-  html:not([data-duo-axis]) .vault-stage .hud-objective { grid-area: 3 / 1 / auto / 3; margin: 0; }
-  html:not([data-duo-axis]) .vault-stage .hud-auto-scrub-pill { grid-area: 3 / 3; justify-self: end; margin: 0; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-top-row { display: contents; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-nav { grid-area: 1 / 1; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-progress-row { grid-area: 1 / 2; flex-wrap: wrap; gap: 3px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-action-pills { grid-area: 1 / 3; justify-content: flex-end; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-telemetry-pills { grid-area: 2 / 1 / auto / -1; gap: 4px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-objective { grid-area: 3 / 1 / auto / 3; margin: 0; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-auto-scrub-pill { grid-area: 3 / 3; justify-self: end; margin: 0; }
   /* Keep the zone bar beside the percentage, above the three district totals. */
-  html:not([data-duo-axis]) .vault-stage #hud-clean-progress { flex-basis: 40px; }
-  html:not([data-duo-axis]) .vault-stage #hud-districts { flex-basis: 100%; gap: 3px; }
-  html:not([data-duo-axis]) .vault-stage #hud-districts .pill-badge { padding-inline: 4px; }
-  html:not([data-duo-axis]) .vault-stage .hud-top .pill-badge { padding-block: 2px; }
-  html:not([data-duo-axis]) .vault-stage .hud-arrival .journey-ship { width: 38px; }
-  html:not([data-duo-axis]) .vault-stage .hud-arrival .arrival-hint { display: block; }
-  html:not([data-duo-axis]) .vault-stage .hud-arrival .arrival-detail { display: none; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) #hud-clean-progress { flex-basis: 40px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) #hud-districts { flex-basis: 100%; gap: 3px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) #hud-districts .pill-badge { padding-inline: 4px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-top .pill-badge { padding-block: 2px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-arrival .journey-ship { width: 38px; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-arrival .arrival-hint { display: block; }
+  html:not([data-duo-axis]) :is(.vault-stage, .reef-stage) .hud-arrival .arrival-detail { display: none; }
 }
 @media (min-width: 540px) and (min-height: 521px) {
   html:not([data-duo-axis]) .vault-stage .hud-toast:is(.hud-arrival, .hud-dock-tip) {
