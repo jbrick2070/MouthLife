@@ -1192,6 +1192,7 @@ export class EntityBatchRenderer {
     });
   }
 
+  /** Returns only newly built flat-game effects for the renderer to compile. */
   update(params: {
     dt: number;
     nowSec: number;
@@ -1201,7 +1202,8 @@ export class EntityBatchRenderer {
     companionSmoothness: number;
     reducedMotion: boolean;
     companionVisible: boolean;
-  }): void {
+  }): THREE.Object3D[] | undefined {
+    let newEffects: THREE.Object3D[] | undefined;
     const { dt, nowSec, mode, session } = params;
     this.reducedMotion = params.reducedMotion;
     for (const m of this.timedMaterials) m.uniforms.uTime.value = params.reducedMotion ? 0 : nowSec;
@@ -1216,10 +1218,10 @@ export class EntityBatchRenderer {
         this.germRolls.clear();
         if (session.cartridge) this.sprites?.setStage(session.cartridge.hostId);
       }
-      this.syncArcadeEntities(dt, nowSec, session, params.scrubbingActive, params.reducedMotion);
+      newEffects = this.syncArcadeEntities(dt, nowSec, session, params.scrubbingActive, params.reducedMotion);
     } else if (mode === 'REPORT' && session.cartridge && this.trackedCartridge === session.cartridge) {
       // The score screen circles the stage just played: the ship and the colonies brought back stay on it.
-      this.syncArcadeEntities(dt, nowSec, session, false, params.reducedMotion, true);
+      newEffects = this.syncArcadeEntities(dt, nowSec, session, false, params.reducedMotion, true);
     }
 
     // Cool-Mint Smooth Bask sparkle breeze ribbons around the Companion Arch
@@ -1261,12 +1263,14 @@ export class EntityBatchRenderer {
 
     this.stepParticles(dt, showMotes);
     this.stepShards(dt);
+    return newEffects;
   }
 
   /** `report`: only HYDRA-1 and the restored colonies; everything else is left empty. */
   private syncArcadeEntities(
     dt: number, nowSec: number, session: WorldSession, scrubbingActive: boolean, reducedMotion: boolean, report = false
-  ): void {
+  ): THREE.Object3D[] | undefined {
+    let newEffects: THREE.Object3D[] | undefined;
     const cart = session.cartridge;
     const models = this.qualityTier === 'low' ? null : this.sprites;
     const hull = models ?? (session.hydraII && this.qualityTier === 'low' ? this.compactShip : null);
@@ -1316,6 +1320,7 @@ export class EntityBatchRenderer {
       this.foils = hydraIIMesh(false, this.inlays);
       this.jetWash = hydraIIMesh(true);
       this.probeGroup.add(this.foils, this.jetWash);
+      if (this.trinkets) newEffects = [this.foils, this.jetWash];
     }
     if (this.foils && this.jetWash) {
       this.foils.visible = session.hydraII;
@@ -1625,6 +1630,7 @@ export class EntityBatchRenderer {
     if (lightSugar && !this.sugarOrbits) {
       this.sugarOrbits = this.makeInst(buildOrbitRing(true), orbitMaterial(), 8);
       this.sugarOrbits.userData[NO_SUN_SHADOW] = true;
+      (newEffects ??= []).push(this.sugarOrbits);
     }
     const cluster = models?.sugars ?? (lightSugar && this.qualityTier === 'low' ? this.compact.sugar : null);
     const orbit = models?.sugarRings ?? this.sugarOrbits;
@@ -1740,6 +1746,7 @@ export class EntityBatchRenderer {
     this.commit(this.acidPoolInst, apCount);
 
     this.commit(this.shadowInst, shadowCount);
+    return newEffects;
   }
 
   /**

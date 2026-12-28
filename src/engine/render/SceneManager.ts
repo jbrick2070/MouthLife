@@ -1343,7 +1343,7 @@ export class SceneManager {
       this.enamelMat.setHighlightedTooth(params.activePacerQuadrant >= 0 ? this.pacerRig.activeCrownIndex : null, 0.78);
     }
 
-    this.entityBatch.update({
+    const newEffects = this.entityBatch.update({
       dt: frameDt,
       nowSec,
       mode: this.currentMode,
@@ -1355,6 +1355,9 @@ export class SceneManager {
       companionVisible: !this.rinseBackdrop.mesh.visible && pacer?.stage !== 'flossBonus' &&
         (this.companionArch.group.visible || this.companionArch.upperGroup.visible),
     });
+    // These meshes first exist after the stage check. Start their links during
+    // the dive, before the ship appears or the player first opens the throttle.
+    if (newEffects) this.glow.compileEffects(this.renderer, this.scene, this.camera, newEffects);
     this.updateCameraRig(
       frameDt,
       nowSec,

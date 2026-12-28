@@ -37,6 +37,42 @@ describe("the flat stage's gems", () => {
     expect(tones.size).toBeGreaterThanOrEqual(3);
   });
 
+  it('offers each new flat effect once, including the idle jets and a late Low orbit', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    const view = fx as unknown as {
+      foils: THREE.Mesh; jetWash: THREE.Mesh; sugarOrbits: THREE.InstancedMesh;
+    };
+    const frame = (renderer = fx) => renderer.update({
+      dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+      companionSmoothness: 0, reducedMotion: true, companionVisible: false,
+    });
+    const enter = (id: string) => session.loadCartridge(PLAYABLE_CARTRIDGES[id], createDefaultSave(), 'ARCADE');
+    fx.useAppStageLook();
+    fx.setSpriteModels(models());
+    fx.setQualityTier('ultra');
+    enter('world_1');
+    expect(frame()).toBeUndefined();
+    enter('world_6');
+    const ship = frame();
+    expect(ship).toStrictEqual([view.foils, view.jetWash]);
+    expect(view.jetWash.visible).toBe(false);
+    expect(frame()).toBeUndefined();
+    fx.setQualityTier('low');
+    expect(frame()).toStrictEqual([view.sugarOrbits]);
+    enter('world_8');
+    expect(frame()).toBeUndefined();
+    enter('world_1');
+    expect(frame()).toBeUndefined();
+    enter('world_7');
+    expect(frame()).toStrictEqual([view.foils, view.jetWash, view.sugarOrbits]);
+    expect(view.foils).not.toBe(ship![0]);
+    const quest = new EntityBatchRenderer();
+    expect(frame(quest)).toBeUndefined();
+    quest.dispose();
+    fx.dispose();
+  });
+
   it('retains cut stones and one orbit per sugar in the light journey without turning on model bridges', () => {
     const session = new WorldSession(new EventBus());
     const fx = new EntityBatchRenderer();

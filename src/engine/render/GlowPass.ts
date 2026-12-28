@@ -138,6 +138,24 @@ export class GlowPass {
     renderer.render(this.quadScene, this.quadCamera);
   }
 
+  /** Queue both output colour spaces without drawing or waiting for the GPU.
+   * The regular first draws and off-screen stage checks still validate each program. */
+  compileEffects(
+    renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, effects: readonly THREE.Object3D[]
+  ): void {
+    const previous = renderer.getRenderTarget();
+    try {
+      if (previous) renderer.setRenderTarget(null);
+      for (const effect of effects) renderer.compile(effect, camera, scene);
+      // Startup normally prepares this target even on Low. Never allocate one here.
+      if (!this.sceneTarget) return;
+      renderer.setRenderTarget(this.sceneTarget);
+      for (const effect of effects) renderer.compile(effect, camera, scene);
+    } finally {
+      renderer.setRenderTarget(previous);
+    }
+  }
+
   /** Call before the main render: draws the low-resolution glow buffer. */
   prepare(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
     this.prepared = false;
