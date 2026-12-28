@@ -91,6 +91,7 @@ import { FoldMonitor, readDuoFoldSeen } from './engine/foldMonitor';
 import { DuoScreenHost } from './ui/duo/DuoScreenHost';
 
 export const CAMPAIGN_WORLD_IDS = ['world_1', 'world_2', 'world_3', 'world_4', 'world_5'];
+const FINALE_MUSIC_WORLD_IDS = [...CAMPAIGN_WORLD_IDS, ...BONUS_WORLD_IDS];
 
 declare global {
   interface Window {
@@ -320,6 +321,8 @@ function bootstrapMouthLife(): void {
     // The award is already saved. Wear it in the victory flight and on the report's circling ship.
     const inlays = bonusWorldId ? hydraInlays(saveSys.getSave().worlds) : undefined;
     if (inlays) sceneMgr.entityBatch.setHydraInlays(inlays);
+    // Bonus flights borrow a campaign medal slot, but have their own soundtrack.
+    const trackIndex = bonusWorldId ? FINALE_MUSIC_WORLD_IDS.indexOf(bonusWorldId) : worldIndex;
     const overlay = new CityFinaleOverlay({
       inlays,
       compactHull: bonusWorldId ? () => sceneMgr.entityBatch.compactHull : undefined,
@@ -333,10 +336,11 @@ function bootstrapMouthLife(): void {
       onCovered: (covered) => {
         sceneHidden = covered;
       },
-      hasTrack: (part) => !bonusWorldId && sound.hasFinaleTrack(part === 'ending' ? -1 : worldIndex),
+      hasTrack: (part) => part === 'ending' ? sound.hasFinaleTrack(-1) : trackIndex >= 0 && sound.hasFinaleTrack(trackIndex),
       onTrack: (part, offsetSec) => {
         if (part === null) sound.stopFinaleTrack();
-        else if (!bonusWorldId) sound.playFinaleTrack(part === 'ending' ? -1 : worldIndex, offsetSec);
+        else if (part === 'ending') sound.playFinaleTrack(-1, offsetSec);
+        else if (trackIndex >= 0) sound.playFinaleTrack(trackIndex, offsetSec);
       },
       onDone: () => {
         diary.finaleOver();
@@ -941,9 +945,10 @@ function bootstrapMouthLife(): void {
     sound.setWorldContext(worldId);
     // Have this city's finale song (and, near the end of the campaign, the ending's) ready in time.
     const campaignIndex = CAMPAIGN_WORLD_IDS.indexOf(worldId);
-    if (campaignIndex >= 0) {
-      sound.preloadFinaleTrack(campaignIndex);
-      if (molarFinishes().filter((f) => f === 'empty').length <= 1) sound.preloadFinaleTrack(-1);
+    const trackIndex = FINALE_MUSIC_WORLD_IDS.indexOf(worldId);
+    if (mode === 'ARCADE' && trackIndex >= 0) {
+      sound.preloadFinaleTrack(trackIndex);
+      if (campaignIndex >= 0 && molarFinishes().filter((f) => f === 'empty').length <= 1) sound.preloadFinaleTrack(-1);
     }
     const cartridge = getCartridgeById(worldId);
     const launchSave = saveSys.getSave();

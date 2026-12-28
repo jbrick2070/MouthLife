@@ -3217,11 +3217,14 @@ function mountChoice(choice: (typeof CITIES)[number], variant: 'normal' | 'acidR
       }
     : undefined, session.overdriveActive, onReportReady);
   cabAudio.attach(city.bus, session, city.mode, city.cartridge.id);
-  // E1: Preload this city's finale recording (and the Grand Ending when at most one city remains).
-  const campaignIndex = QUEST_CAMPAIGN_WORLD_IDS.indexOf(city.cartridge.id);
-  if (campaignIndex >= 0) {
-    soundEngine.preloadFinaleTrack(campaignIndex);
-    if (questMolarFinishes(saves.getSave()).filter((f) => f === 'empty').length <= 1) {
+  // Recordings follow flight order, including the extra journeys. Only the campaign can trigger the Grand Ending.
+  const flightIndex = QUEST_FLIGHT_WORLD_IDS.indexOf(city.cartridge.id);
+  if (flightIndex >= 0) {
+    soundEngine.preloadFinaleTrack(flightIndex);
+    if (
+      flightIndex < QUEST_CAMPAIGN_WORLD_IDS.length &&
+      questMolarFinishes(saves.getSave()).filter((f) => f === 'empty').length <= 1
+    ) {
       soundEngine.preloadFinaleTrack(-1);
     }
   }

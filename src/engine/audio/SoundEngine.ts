@@ -795,7 +795,7 @@ export class SoundEngine {
     this.applyPlaybackState();
   }
 
-  /** True when a finale's song (a city's 0..4, the ending's -1) is loaded and ready to play this moment (not merely bundled). */
+  /** True when a finale's song (a city's 0..7, the ending's -1) is loaded and ready to play this moment (not merely bundled). */
   hasFinaleTrack(index: number): boolean {
     const file = resolveFinaleTrack(index, this.bundledFiles);
     return file !== null && this.finaleDecoded.has(file);
@@ -861,7 +861,7 @@ export class SoundEngine {
         : Promise.resolve(null);
       if (ctx) {
         this.finaleBuffers.set(file, pending);
-        // keep at most two decoded songs (the coming finale and the ending), not all six
+        // keep at most two decoded songs (the coming finale and the ending)
         while (this.finaleBuffers.size > 2) {
           const oldest = this.finaleBuffers.keys().next().value as string;
           this.finaleBuffers.delete(oldest);
@@ -931,6 +931,11 @@ export class SoundEngine {
     this.applyPlaybackState();
   }
 
+  /** A lingering world selection must never override the hub, rescue or ritual music. */
+  private get arcadeWorldId(): string | undefined {
+    return this.currentMode === 'ARCADE' ? this.worldId : undefined;
+  }
+
   /** Bus gains/filter + scheduler on/off for pause + hidden-tab ducking (no backlog on resume). */
   private applyPlaybackState(): void {
     if (!this.ctx || !this.musicBus || !this.musicFilter || !this.seq) return;
@@ -941,7 +946,7 @@ export class SoundEngine {
     const track =
       silent || !this.isRecordingsOnline()
         ? null
-        : (this.trackDeck?.resolve(themeId, this.brushMusicStage) ?? null);
+        : (this.trackDeck?.resolve(themeId, this.brushMusicStage, this.arcadeWorldId) ?? null);
     const base = silent ? 0 : this.prefs.musicVolume * MUSIC_SCALE * themeMix;
     const wetBase = silent ? 0 : (this.prefs.musicVolume / DEFAULT_AUDIO_PREFS.musicVolume) * themeMix;
     if (this.hidden) {
@@ -1032,7 +1037,7 @@ export class SoundEngine {
     this.openingPreloadTried = true;
     if (this.prefs.muted || this.prefs.musicVolume <= 0.001) return;
     const theme = selectTheme({ mode: this.currentMode, worldId: this.worldId, hubGlobe: this.hubGlobe, pulpZero: this.pulpZero });
-    const file = resolveMusicTrack(theme, this.bundledFiles);
+    const file = resolveMusicTrack(theme, this.bundledFiles, this.brushMusicStage, this.arcadeWorldId);
     if (file) this.openingTrack = preloadOpeningTrack(this.musicBase, file);
   }
 

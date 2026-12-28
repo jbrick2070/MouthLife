@@ -250,7 +250,7 @@ export class FinaleSession {
       const sound = this.deps.soundEngine;
       if (typeof sound.prepareFinaleTrack !== 'function') return Promise.resolve();
       const tasks: Promise<boolean>[] = [];
-      if (wantsCity && this.worldIndex >= 0 && this.worldIndex < CAMPAIGN_PIECES) {
+      if (wantsCity && this.worldIndex >= 0) {
         tasks.push(sound.prepareFinaleTrack(this.worldIndex, prepareWaitMs).catch(() => false));
       }
       if (wantsEnding) {
@@ -263,7 +263,7 @@ export class FinaleSession {
     if (opts.forceKind && this.plaques && (!wantsEnding || this.grand) && (!wantsCity || this.ride)) {
       const sound = this.deps.soundEngine;
       const bundled = Number(sound.getDebugInfo?.().bundledTracks ?? 0);
-      const cityNeedsPrep = wantsCity && this.worldIndex >= 0 && this.worldIndex < CAMPAIGN_PIECES && !sound.hasFinaleTrack?.(this.worldIndex);
+      const cityNeedsPrep = wantsCity && this.worldIndex >= 0 && !sound.hasFinaleTrack?.(this.worldIndex);
       const endingNeedsPrep = wantsEnding && !sound.hasFinaleTrack?.(-1);
       const needsAsyncTrack =
         prepareWaitMs > 0 && bundled > 0 && typeof sound.prepareFinaleTrack === 'function' && (cityNeedsPrep || endingNeedsPrep);
@@ -536,7 +536,7 @@ export class FinaleSession {
     this.handPinchSeenReleased = false;
     this.prevHandViewsPinch = false;
     this.prevWaiting = false;
-    const decided = this.song.decide(this.worldIndex < CAMPAIGN_PIECES ? this.worldIndex : -1, this.kind);
+    const decided = this.song.decide(this.worldIndex, this.kind);
     this.director?.useSongs(decided);
     this.deps.soundEngine.setFinaleDucked(true);
     this.stage = 'playing';

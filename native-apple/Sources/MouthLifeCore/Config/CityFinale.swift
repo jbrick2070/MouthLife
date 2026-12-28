@@ -178,7 +178,7 @@ public enum CityFinale {
         ["finale_tokyo", "finale_tokyo_chicago", "finale_world_3"],
         ["finale_accra", "finale_accra_colorado", "finale_world_4"],
         ["finale_aurora", "finale_orbit", "finale_world_5"],
-    ]
+    ] + CityRecordings.bonusFinales
     public static let endingTrackCandidates = ["finale_ending", "grand_finale", "ending"]
     /// Score voices that still play over a recorded song: the show's sound effects.
     public static let effectVoices: Set<FinaleVoice> = [.whistle, .boom, .sparkle, .whoosh]
@@ -190,7 +190,7 @@ public enum CityFinale {
         effectVoices.contains(note.voice) || note.t >= Ending.songEnd
     }
 
-    /// The candidate names for a city's finale (0...4) or the ending (-1).
+    /// The candidate names for a city's finale in route order (0...7) or the ending (-1).
     public static func trackCandidates(_ index: Int) -> [String] {
         index < 0 ? endingTrackCandidates : (index < finaleTrackCandidates.count ? finaleTrackCandidates[index] : [])
     }

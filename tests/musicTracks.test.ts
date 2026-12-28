@@ -1,9 +1,11 @@
 import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MUSIC_TRACK_CANDIDATES, resolveMusicTrack } from '../src/engine/audio/musicTracks';
-import { THEMES, type ThemeId } from '../src/engine/audio/musicTheory';
+import { THEMES, selectTheme, type ThemeId } from '../src/engine/audio/musicTheory';
+import { CAMPAIGN_PIECES, resolveFinaleTrack } from '../src/config/cityFinale';
+import { BONUS_WORLD_IDS, getCartridgeById } from '../src/worlds/worldRegistry';
 
-/** The ten recordings the native app ships today. */
+/** Original set, also a fixture for packs without the extra cities. */
 const SHIPPED = [
   'accra.m4a',
   'aurora.m4a',
@@ -37,6 +39,21 @@ describe('bundled soundtrack resolution (matches the native SunoStreamDeck)', ()
     expect(resolveMusicTrack('cosmic', SHIPPED)).toBe('cosmic.m4a');
     expect(resolveMusicTrack('pulp', SHIPPED)).toBe('pulp.m4a');
     expect(resolveMusicTrack('report', SHIPPED)).toBe('report.m4a');
+  });
+
+  it('ships a distinct dive and victory file for each extra city in flight order', () => {
+    const files = readdirSync('native-apple/MouthLifeApp/Music');
+    BONUS_WORLD_IDS.forEach((worldId, i) => {
+      const { hostId } = getCartridgeById(worldId);
+      const theme = selectTheme({ mode: 'ARCADE', worldId });
+      const flight = CAMPAIGN_PIECES + i;
+      expect(resolveMusicTrack(theme, files, null, worldId)).toBe(`${hostId}.m4a`);
+      expect(resolveFinaleTrack(flight, files)).toBe(`finale_${hostId}.m4a`);
+      // A missing song leaves the dive's original fallback and the flight's own synth intact.
+      expect(resolveMusicTrack(theme, SHIPPED, null, worldId)).toBe(resolveMusicTrack(theme, SHIPPED));
+      expect(resolveFinaleTrack(flight, files.filter(f => f !== `finale_${hostId}.m4a`))).toBeNull();
+      expect(resolveMusicTrack(theme, files)).toBe(resolveMusicTrack(theme, SHIPPED));
+    });
   });
 
   it('prefers canonical ids over friendly names and m4a over mp3', () => {

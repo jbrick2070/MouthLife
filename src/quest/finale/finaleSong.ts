@@ -40,7 +40,7 @@ export class FinaleSong {
 
   /**
    * Decides once, at the start of playback, which parts have a decoded recording ready.
-   * `index` is the campaign city index (`0..4`), or `-1` for an ending-only show.
+   * `index` is the city's position in `QUEST_FLIGHT_WORLD_IDS`, or `-1` for an ending-only show.
    */
   decide(index: number, kind?: FinaleKind): FinaleSongDecision {
     this.cityIndex = index;
@@ -58,7 +58,7 @@ export class FinaleSong {
    * Aligns recorded song playback with the director's current clock & pause/away state (zero allocations).
    */
   sync(state: Readonly<FinaleSongSyncInput>): void {
-    // The 30 s city recording starts at t = 0 after the opening landmark tour ([-12.5, 0)).
+    // The 30 s city recording starts at t = 0. Only campaign flights have an opening tour ([-12.5, 0)).
     const beforeCitySong = state.part === 'city' && state.partT < 0;
     const wantPart: 'city' | 'ending' | null =
       state.part === 'done' || state.waiting || state.paused || state.away || beforeCitySong ? null : state.part;

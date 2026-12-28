@@ -2518,7 +2518,7 @@ public final class NativeSoundEngine {
         return nil
     }
 
-    /// True when the Music folder has a song for a city's finale (0...4) or the ending (-1).
+    /// True when the Music folder has a song for a city's finale in route order (0...7) or the ending (-1).
     public func hasFinaleTrack(_ index: Int) -> Bool {
         finaleTrackURL(index) != nil
     }
@@ -2619,20 +2619,20 @@ public final class NativeSoundEngine {
         } else {
             effectiveSuno = baseSuno * sunoDuckScale
         }
-        let brushStageStems: [String]
+        let preferredStems: [String]
         if activeTheme.id == .brushAlong && pacerInRinse {
-            brushStageStems = SunoStreamDeck.rinseStageStems
+            preferredStems = SunoStreamDeck.rinseStageStems
         } else if activeTheme.id == .brushAlong && pacerInFlossBonus {
-            brushStageStems = SunoStreamDeck.flossStageStems
+            preferredStems = SunoStreamDeck.flossStageStems
         } else {
-            brushStageStems = []
+            preferredStems = CityRecordings.preferredDiveStems(mode: currentMode, worldId: currentWorldId)
         }
         sunoDeck.sync(
             themeId: activeTheme.id,
             targetVolume: effectiveSuno,
             muted: isMuted,
             interrupted: isInterrupted || appHidden,
-            preferredStems: brushStageStems
+            preferredStems: preferredStems
         )
     }
 

@@ -23,6 +23,14 @@ export const MUSIC_TRACK_CANDIDATES: Record<ThemeId, readonly string[]> = {
   report: ['report', 'victory'],
 };
 
+/** An arcade city can have its own recording while sharing a procedural score.
+ * Keep the shared recording as the next choice for older or partial packs. */
+const BONUS_DIVE_STEMS: ReadonlyMap<string, readonly string[]> = new Map([
+  ['world_6', ['geyser_reef', 'world_6']],
+  ['world_8', ['prism_vault', 'world_8']],
+  ['world_7', ['lantern_canals', 'world_7']],
+]);
+
 /** Brush-Along stages after the two minutes of brushing, which get music of their own. */
 export type BrushMusicStage = 'floss' | 'rinse';
 
@@ -52,7 +60,8 @@ function extensionRank(file: string): number {
 export function resolveMusicTrack(
   themeId: ThemeId,
   files: readonly string[],
-  brushStage: BrushMusicStage | null = null
+  brushStage: BrushMusicStage | null = null,
+  arcadeWorldId?: string
 ): string | null {
   if (files.length === 0) return null;
   const byStem = new Map<string, string>();
@@ -64,7 +73,8 @@ export function resolveMusicTrack(
     if (!prev || rank < extensionRank(prev)) byStem.set(stem, file);
   }
   const stageStems = themeId === 'brush_along' && brushStage ? BRUSH_STAGE_TRACK_CANDIDATES[brushStage] : [];
-  for (const stem of [...stageStems, ...(MUSIC_TRACK_CANDIDATES[themeId] ?? []), MUSIC_FALLBACK_STEM]) {
+  const cityStems = arcadeWorldId ? BONUS_DIVE_STEMS.get(arcadeWorldId) ?? [] : [];
+  for (const stem of [...cityStems, ...stageStems, ...(MUSIC_TRACK_CANDIDATES[themeId] ?? []), MUSIC_FALLBACK_STEM]) {
     const hit = byStem.get(stem);
     if (hit) return hit;
   }

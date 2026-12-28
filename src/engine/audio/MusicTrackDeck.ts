@@ -131,12 +131,13 @@ export class MusicTrackDeck {
   }
 
   /** The recording that should play for this theme, or null when the synth should. */
-  resolve(themeId: ThemeId, brushStage: BrushMusicStage | null = null): string | null {
+  resolve(themeId: ThemeId, brushStage: BrushMusicStage | null = null, arcadeWorldId?: string): string | null {
     if (!this.hasTracks()) return null;
     return resolveMusicTrack(
       themeId,
       this.files.filter((f) => !this.failed.has(f)),
-      brushStage
+      brushStage,
+      arcadeWorldId
     );
   }
 

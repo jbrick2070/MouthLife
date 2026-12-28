@@ -41,6 +41,44 @@ final class FinaleShowTimeTests: XCTestCase {
         XCTAssertEqual(FinaleShowTime(cityLength: 0, total: 72).dueTrack(at: 4, worldIndex: 0)?.part, -1)
     }
 
+    func testBonusRecordingsFollowTheRouteAndResumeInStep() throws {
+        for (world, host, slot, index) in [
+            ("world_6", "geyser_reef", 3, 5),
+            ("world_8", "prism_vault", 4, 6),
+            ("world_7", "lantern_canals", 1, 7)
+        ] {
+            XCTAssertEqual(CityRecordings.preferredDiveStems(mode: .arcade, worldId: world), [host, world])
+            XCTAssertEqual(CitySkylineArt.finaleSlot(forHost: host), slot)
+            let audio = try XCTUnwrap(CityRecordings.finaleIndex(slot: slot, bonusHostId: host))
+            XCTAssertEqual(audio, index)
+            XCTAssertEqual(CityFinale.trackCandidates(audio), ["finale_\(host)", "finale_\(world)"])
+            var show = FinaleShowTime(cityLength: CityFinale.end, total: CityFinale.end)
+            show.begin(at: t0)
+            XCTAssertEqual(show.dueTrack(at: 0, worldIndex: audio)?.part, index)
+            show.pause(at: t0 + 15)
+            show.resume(at: t0 + 42)
+            let due = try XCTUnwrap(show.dueTrack(at: show.time(at: t0 + 42), worldIndex: audio))
+            XCTAssertEqual(due.part, index)
+            XCTAssertEqual(due.offset, 15)
+            XCTAssertNil(show.dueTrack(at: 30, worldIndex: audio))
+        }
+    }
+
+    func testBonusRecordingsLeaveOtherModesAndCampaignAlone() {
+        for mode in AppMode.allCases where mode != .arcade {
+            for world in WorldRegistry.bonusWorldIds {
+                XCTAssertTrue(CityRecordings.preferredDiveStems(mode: mode, worldId: world).isEmpty)
+            }
+        }
+        for (index, world) in CityFinale.worldIds.enumerated() {
+            XCTAssertTrue(CityRecordings.preferredDiveStems(mode: .arcade, worldId: world).isEmpty)
+            XCTAssertEqual(CityRecordings.finaleIndex(slot: index, bonusHostId: nil), index)
+        }
+        XCTAssertNil(CityRecordings.finaleIndex(slot: 1, bonusHostId: "unknown"))
+        XCTAssertTrue(CityFinale.trackCandidates(8).isEmpty)
+        XCTAssertEqual(CityFinale.trackCandidates(-1).first, "finale_ending")
+    }
+
     func testAnOpeningFlightComesBeforeTimeZeroAndTheSongWaitsForIt() {
         var show = FinaleShowTime(cityLength: 30, total: 102)
         show.lead = 12.5

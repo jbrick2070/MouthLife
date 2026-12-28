@@ -124,12 +124,16 @@ export const FINALE_TRACK_CANDIDATES: readonly (readonly string[])[] = [
   ['finale_tokyo', 'finale_tokyo_chicago', 'finale_world_3'],
   ['finale_accra', 'finale_accra_colorado', 'finale_world_4'],
   ['finale_aurora', 'finale_orbit', 'finale_world_5'],
+  // Flight order follows BONUS_WORLD_IDS. The campaign still has exactly five pieces.
+  ['finale_geyser_reef', 'finale_world_6'],
+  ['finale_prism_vault', 'finale_world_8'],
+  ['finale_lantern_canals', 'finale_world_7'],
 ];
 export const ENDING_TRACK_CANDIDATES: readonly string[] = ['finale_ending', 'grand_finale', 'ending'];
 /** Score voices that still play over a recorded song: the show's sound effects. */
 export const FINALE_EFFECT_VOICES: readonly string[] = ['whistle', 'boom', 'sparkle', 'whoosh'];
 
-/** The bundled song for a city's finale (index 0..4) or the ending (index -1), or null. */
+/** The bundled song for a city's finale (flight index 0..7) or the ending (index -1), or null. */
 export function resolveFinaleTrack(index: number, files: readonly string[]): string | null {
   const stems = index < 0 ? ENDING_TRACK_CANDIDATES : FINALE_TRACK_CANDIDATES[index] ?? [];
   const order = ['m4a', 'mp3', 'aac', 'wav', 'ogg'];

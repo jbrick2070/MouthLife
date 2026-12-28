@@ -15,7 +15,7 @@ import { FinaleDirector, type FinaleHapticCue } from '../src/quest/finale/finale
 import { FinaleSession } from '../src/quest/finale/finaleSession';
 import { FinaleSong, type FinaleSongSound } from '../src/quest/finale/finaleSong';
 import { RIDE_END_SEC } from '../src/quest/finale/ridePath';
-import type { QuestMissionReport } from '../src/quest/run';
+import { QUEST_CAMPAIGN_WORLD_IDS, QUEST_FLIGHT_WORLD_IDS, type QuestMissionReport } from '../src/quest/run';
 import { memoryStorage } from '../src/quest/save';
 import {
   musicSource,
@@ -24,10 +24,18 @@ import {
   readStreamMusic,
 } from '../src/quest/streamMusic';
 
+const journeySongs = [
+  { worldId: 'world_6', index: 5, stem: 'geyser_reef' },
+  { worldId: 'world_8', index: 6, stem: 'prism_vault' },
+  { worldId: 'world_7', index: 7, stem: 'lantern_canals' },
+];
+
 const rideKitMock = vi.hoisted(() => ({ acquires: 0, releases: 0 }));
 
 vi.mock('../src/quest/finale/rideKit', () => ({
   GRAND_RIDE: 'grand',
+  loadCrystalFaces: async () => null,
+  loadArrival: async () => null,
   loadRideKit: () => Promise.resolve({ picture: { close: () => undefined }, models: new Map() }),
   acquireRideKit: (city: string) => {
     rideKitMock.acquires++;
@@ -39,10 +47,15 @@ vi.mock('../src/quest/finale/rideKit', () => ({
   markRideKitTexturesDirty: () => undefined,
 }));
 
+vi.mock('../src/quest/finale/hostPortraits', () => ({
+  loadHostPortraits: async () => ({ draw: () => false, dispose: () => undefined }),
+}));
+
 vi.mock('../src/quest/finale/RideWorld', () => ({
   RideWorld: class {
     readonly root = new THREE.Group();
     readonly pose = { x: 0, y: 3, z: 0, yaw: 0, speed: 9.5 };
+    forgetTouch(): void {}
     step(): void {}
     celebrate(): void {}
     hug(): void {}
@@ -285,6 +298,31 @@ describe('E1: readStreamMusic, musicSource, and SoundEngine recordings option', 
     expect(fetchCalls).toEqual(['../music/finale_new_orleans.m4a']);
   });
 
+  it.each(journeySongs)('streams the $worldId dive and its matching flight only when online', async ({ worldId, index, stem }) => {
+    const { audios, fetchCalls } = installAudioMocks();
+    const files = journeySongs.flatMap((city) => [`${city.stem}.m4a`, `finale_${city.stem}.m4a`]);
+    let online = false;
+    const engine = createQuestSoundEngine(memoryStorage(), { baseUrl: '../music/', files }, () => online);
+    const flightIndex = QUEST_FLIGHT_WORLD_IDS.indexOf(worldId);
+    expect(flightIndex).toBe(index);
+    engine.setWorldContext(worldId);
+    engine.setAmbientMode('ARCADE');
+    engine.preloadFinaleTrack(flightIndex);
+    engine.unlockOnGesture();
+    engine.setAppBackgrounded(false);
+    expect(await engine.prepareFinaleTrack(flightIndex, 500)).toBe(false);
+    expect(engine.getDebugInfo().recordedTrack).toBeNull();
+    expect(fetchCalls).toEqual([]);
+    expect(audios.flatMap((audio) => audio.srcHistory).filter((url) => !url.startsWith('data:'))).toEqual([]);
+
+    online = true;
+    engine.onConnectionChanged();
+    expect(engine.getDebugInfo().recordedTrack).toBe(`${stem}.m4a`);
+    engine.preloadFinaleTrack(flightIndex);
+    expect(await engine.prepareFinaleTrack(flightIndex, 500)).toBe(true);
+    expect(fetchCalls).toEqual([`../music/finale_${stem}.m4a`]);
+  });
+
   it('preloads opening track from recordings.baseUrl when online and stays synth-only when recordings is null', () => {
     const { audios } = installAudioMocks();
     const synthOnly = createQuestSoundEngine(memoryStorage(), null, () => true);
@@ -442,7 +480,8 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
     expect(played.length).toBe(2);
   });
 
-  it('FinaleSession prepares track during curtain, suppresses synth tune, pauses/resumes song, and restores ducking on exit', async () => {
+  const flights = [{ worldId: 'world_1', index: 0 }, ...journeySongs];
+  it.each(flights)('prepares, plays and resumes the $worldId song on its flight clock', async ({ worldId, index }) => {
     const savedDoc = globalThis.document;
     const savedWin = globalThis.window;
     const noopCtx = new Proxy(
@@ -474,13 +513,14 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       const stopped: number[] = [];
       const notesPlayed: FinaleNote[] = [];
 
+      let ready = true;
       const soundEngine = {
         setFinaleDucked: (b: boolean) => duckCalls.push(b),
         playFinaleNotes: (notes: readonly FinaleNote[]) => notesPlayed.push(...notes),
-        hasFinaleTrack: (idx: number) => idx === 0,
+        hasFinaleTrack: (idx: number) => ready && idx === index,
         prepareFinaleTrack: (idx: number) => {
           prepared.push(idx);
-          return Promise.resolve(idx === 0);
+          return Promise.resolve(ready && idx === index);
         },
         playFinaleTrack: (idx: number, off: number) => played.push({ idx, off }),
         stopFinaleTrack: (fade = 0.6) => stopped.push(fade),
@@ -521,7 +561,7 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
 
       const report: QuestMissionReport = {
         mode: 'ARCADE',
-        worldId: 'world_1',
+        worldId,
         won: true,
         unlockedHistoryNoteId: null,
         breakdown: {
@@ -545,8 +585,10 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
         unlockedUpgradeNames: [],
       };
 
-      session.begin({ report, finishes: ['pristine', 'empty', 'empty', 'empty', 'empty'] });
-      expect(prepared).toEqual([0]);
+      const tour = QUEST_CAMPAIGN_WORLD_IDS.includes(worldId);
+      const finishes = tour ? (['pristine', 'empty', 'empty', 'empty', 'empty'] as const) : allPristine;
+      session.begin({ report, finishes });
+      expect(prepared).toEqual([index]);
 
       // Let async rideKit + compileAsync + prepareFinaleTrack resolve, then finish curtain.
       await new Promise((r) => setTimeout(r, 20));
@@ -554,14 +596,14 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       expect(session.stage).toBe('playing');
       expect(duckCalls).toEqual([true]);
 
-      // Run through the 12.5 s opening tour + 3 seconds of city song -> tour notes play before t = 0,
-      // recorded city song starts once at t = 0, and zero non-effect melody notes reach playFinaleNotes for t >= 0.
-      for (let i = 0; i < 155; i++) {
+      // Bonus flights start the recording immediately. The campaign first plays its 12.5 s tour.
+      expect(played.length).toBe(tour ? 0 : 1);
+      for (let i = 0; i < (tour ? 155 : 30); i++) {
         session.step({ dt: 0.1, presenting: false, viewer: null, bHeld: false, xHeld: false, aHeld: false, ray: null });
       }
       expect(played.length).toBe(1);
-      expect(played[0].idx).toBe(0);
-      expect(notesPlayed.some((n) => n.t < 0)).toBe(true);
+      expect(played[0].idx).toBe(index);
+      expect(notesPlayed.some((n) => n.t < 0)).toBe(tour);
       expect(notesPlayed.filter((n) => n.t >= 0).every((n) => FINALE_EFFECT_VOICES.includes(n.voice))).toBe(true);
 
       // Pause immediately stops the song (even before the next frame, e.g. headset taken off).
@@ -573,13 +615,33 @@ describe('E1: FinaleDirector.useSongs, FinaleSong pause/resume sync, and FinaleS
       }
       expect(played.length).toBe(1);
 
-      // Resume restarts the song at the exact frozen clock (-12.5 + 0.1 curtain + 15.5 + 0.1 = 3.2 s).
+      // Resume at the same song time whether or not this flight began with a tour.
       session.setPaused(false);
       session.step({ dt: 0.1, presenting: false, viewer: null, bHeld: false, xHeld: false, aHeld: false, ray: null });
       expect(played.length).toBe(2);
+      expect(played[1].idx).toBe(index);
       expect(played[1].off).toBeCloseTo(3.2, 2);
 
-      // Exit stops the song and turns finale ducking back off, and releases the shared kit.
+      if (!tour) {
+        // Skip stops the recording. A replay with an evicted track retries it and can fall back to synth.
+        const frame = { dt: 0.1, presenting: false, viewer: null, bHeld: true, xHeld: false, aHeld: false, ray: null };
+        for (let i = 0; i < 5; i++) session.step(frame);
+        expect(session.stage).toBe('sanctuary');
+        expect(stopped.length).toBe(2);
+        expect(duckCalls.at(-1)).toBe(false);
+        ready = false;
+        notesPlayed.length = 0;
+        session.begin({ report, finishes, forceKind: 'city' });
+        expect(prepared).toEqual([index, index]);
+        await new Promise((r) => setTimeout(r, 0));
+        frame.bHeld = false;
+        for (let i = 0; i < 60; i++) session.step(frame);
+        expect(session.stage).toBe('playing');
+        expect(played.length).toBe(2);
+        expect(notesPlayed.some((n) => !FINALE_EFFECT_VOICES.includes(n.voice))).toBe(true);
+      }
+
+      // Exit leaves no song playing, turns ducking off, and releases the shared kit.
       session.exit();
       expect(stopped.length).toBe(2);
       expect(duckCalls[duckCalls.length - 1]).toBe(false);

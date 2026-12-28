@@ -14,6 +14,20 @@ Brush-Along's floss and fluoride-rinse stages switch tracks: drop in `floss.m4a`
 3. **Drives 120Hz 3-Band Audio-Reactive Shaders**: pre-analyzes a 95th-percentile normalized `60Hz` `(bass, mid, high, beatPulse)` envelope in ~15ms on a background queue (`0%` real-time CPU) so enamel crystal glints, Earth night-city lights, polar aurora curtains, and micro-flora groove to every Suno song.
 4. **Keeps Interactive SFX in Key**: puts the procedural synth music bus completely to sleep (`~0%` CPU) while keeping harmonic chord tracking active for glass-harp tooth notes, sonic-foam scrubs, and district chimes.
 
+## HYDRA-II recordings
+
+All six [city briefs](v3-alpha-suno-take-two.md) have recordings. The game uses one 48 kHz stereo AAC encode per cue at a target of 192 kbps, the same target as the original finales. Together they add 10.35 MiB. Keep the original WAVs and alternate takes outside the app. Remaster directly from the lossless files.
+
+| City | Dive in full | 30-second victory | Edit to the supplied victory |
+| --- | --- | --- | --- |
+| Geyser Reef | Two Ways Around the Reef · 2:06.52 | The Spiral Opens | Use the 28.40 s take. Repeat one bar near 21.68 s and fade the tail. Save the distinct 102.40 s performance as an alternate. |
+| Prism Vault | Light Around a Corner · 2:39.20 | The Diamond Turns | Repeat three bars near 18.30 s and trim the trailing silence. |
+| Baltimore | Lanterns on the Water · 1:01.84 | Everyone on the Pier | Join the opening through 20.33 s to the closing phrase near 50.40 s. Both copies of the dive were identical. |
+
+The edits use short crossfades with no pitch or speed changes. Each victory is 1,440,000 frames. The six tracks measure −16.4 to −16.0 LUFS integrated, with true peaks at or below −2.5 dBTP. Audition the cuts against the in-game effects and let the Baltimore dive loop twice.
+
+Arcade playback follows the route **6 → 8 → 7**. The three recordings use separate victory slots **5 → 6 → 7** even though the visuals reuse three campaign slots. When a dive file is unavailable, the earlier Accra, Aurora or New Orleans recording can still play. A missing victory falls back to the synthesized score. The website’s Quest edition streams from the shared music folder. Standalone Quest stays synth-only. The five campaign songs, radio, brushing and watch selections stay as they were.
+
 ## Quick Test (Single Song)
 To test **one** Suno song across the whole app right away, name it:
 - `background.m4a` (or `background.mp3`) — used automatically for any station/scene that doesn't have its own dedicated file below.
@@ -28,6 +42,9 @@ To test **one** Suno song across the whole app right away, name it:
 | `tokyo.m4a` | `tokyo_chicago.m4a`, `world_3.m4a` | **Tokyo FM** — World 3 (Stephan Neon) | **A Dorian** (`Am9` / `Fmaj7`) | `108 BPM` |
 | `accra.m4a` | `world_4.m4a` | **Accra FM** — World 4 (Coastal Highlife) | **G Major Pentatonic** | `118 BPM` |
 | `aurora.m4a` | `orbit.m4a`, `world_5.m4a` | **Aurora FM** — World 5 (408 km LEO) | **E Lydian** (`Emaj9`) | `80 BPM` |
+| `geyser_reef.m4a` | `world_6.m4a` | Geyser Reef | G major pentatonic | `118 BPM` |
+| `prism_vault.m4a` | `world_8.m4a` | Prism Vault | E Lydian | `80 BPM` |
+| `lantern_canals.m4a` | `world_7.m4a` | Baltimore · Lantern Canals | B♭ major blues | `104 BPM` |
 | `brush_along.m4a` | `brush.m4a` | **2-Min Brush** (when `Sanctuary` is selected) | **G Major** (`Gmaj7`) | `108 BPM` |
 | `cosmic.m4a` | `intro.m4a` | **Cosmic Intro** (Deep Time -> Living Arch) | **C Major Pentatonic** (`Cmaj9`) | `58 BPM` |
 | `pulp.m4a` | `pulp_rescue.m4a`, `boss.m4a` | **Pulp Rescue** (90s Endodontic Scramble) | **E Minor Pentatonic** (`Em7`) | `128 BPM` |
@@ -45,6 +62,9 @@ editions pick them up. Without a file, the built-in synth score plays (it follow
 | `finale_tokyo.m4a` | Tokyo & Chicago's finale | **30.0 s** | 15 bars |
 | `finale_accra.m4a` | Accra & Colorado's finale | **30.0 s** | 15 bars |
 | `finale_aurora.m4a` | Station Aurora's finale | **30.0 s** | 15 bars (or 7½ bars of half time at 60) |
+| `finale_geyser_reef.m4a` | Geyser Reef | **30.0 s** | 15 bars |
+| `finale_prism_vault.m4a` | Prism Vault | **30.0 s** | 15 bars |
+| `finale_lantern_canals.m4a` | Baltimore · Lantern Canals | **30.0 s** | 15 bars |
 | `finale_ending.m4a` (or `grand_finale.m4a`) | The grand finale, after the fifth city | **60.0 s** (the show runs 72 s: the last 12 s are the hug, under the game's own lullaby) | 30 bars |
 
 Every cue sits on a beat of a **120 BPM grid**: one 4/4 bar = 2.0 s, one beat = 0.5 s. Write at
@@ -76,7 +96,7 @@ jumps straight to the grand finale's song (or ends).
 | (14.1) | (26.0) | (The city that completes the set reaches the summit) | (Only matters for the grand finale's hand-over) |
 | **15.1 – 15.4** | **28.0 – 30.0** | **Lift off** | **Last chord on the downbeat of bar 15, and it must not resolve** (for example the V or a sus chord): there is more mountain to climb |
 
-Any city can be the last one, so every city song should hang at the end. The grand finale is
+Any campaign city can be the last one, so each campaign song should hang at the end. The grand finale is
 where the music finally comes home.
 
 **Grand finale, 30 bars of song, then 6 bars of hug:**
@@ -206,4 +226,6 @@ them; `--check` and the Kotlin `MusicAssetsTest` fail while a copy differs).
 
 ## Bundled Audio Rights
 
-All 16 bundled `.m4a` tracks in `MouthLifeApp/Music/` (and the 3 trimmed Apple Watch copies in `MouthLifeWatch/Music/`, also shipped in the Wear OS app from `android/wear/src/main/res/raw/`) were created by the project owner under a paid commercial-use plan (Suno Premier, confirmed 2026-11-13) and remain all rights reserved (not covered by the repository's MIT source-code license; see the root [`README.md`](../../README.md)). Worth keeping outside this public repository: a receipt for the plan and the date each track was generated (Suno's library shows it).
+The 16 original `.m4a` tracks in `MouthLifeApp/Music/` (and the 3 trimmed Apple Watch copies in `MouthLifeWatch/Music/`, also shipped in the Wear OS app from `android/wear/src/main/res/raw/`) were created by the project owner under a paid commercial-use plan (Suno Premier, confirmed 2026-11-13) and remain all rights reserved (not covered by the repository's MIT source-code license; see the root [`README.md`](../../README.md)). Worth keeping outside this public repository: a receipt for the plan and the date each track was generated (Suno's library shows it).
+
+The six additional HYDRA-II recordings came from the owner’s WAV exports and are also excluded from the MIT license. The November confirmation above covers the original set. Keep the generation records for the new takes with their masters.

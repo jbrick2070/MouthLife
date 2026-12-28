@@ -189,7 +189,9 @@ final class FinaleClock {
     let worldIndex: Int
     let bonusHostId: String?
     private let reducedMotion: Bool
-    /// Whose song is playing: the city's campaign index, -1 for the ending, nil for none.
+    /// Bonus cities borrow a visual slot, so their songs follow a separate index.
+    private let cityTrackIndex: Int?
+    /// Whose song is playing: the city's recording index, -1 for the ending, nil for none.
     private var trackPart: Int?
     /// The same clock for the 3D scene's render thread.
     let sceneClock = FinaleSceneClock()
@@ -208,7 +210,9 @@ final class FinaleClock {
         show = FinaleShowTime(cityLength: cityLength, total: total)
         // With a recorded song for a part, only the score's sound effects play over it (and, in the
         // ending, the lullaby that starts where the song ends).
-        let cityHasTrack = hasCity && bonusHostId == nil && NativeSoundEngine.shared.hasFinaleTrack(request.worldIndex)
+        let trackIndex = CityRecordings.finaleIndex(slot: request.worldIndex, bonusHostId: request.bonusHostId)
+        cityTrackIndex = trackIndex
+        let cityHasTrack = hasCity && (trackIndex.map { NativeSoundEngine.shared.hasFinaleTrack($0) } ?? false)
         let endingHasTrack = hasEnding && NativeSoundEngine.shared.hasFinaleTrack(-1)
         var all: [FinaleNote] = []
         if hasCity, let city = FinaleModels.city(request.worldIndex, bonusHostId: request.bonusHostId) {
@@ -276,7 +280,7 @@ final class FinaleClock {
     }
 
     private func startDueTrack(at t: Double) {
-        guard let due = show.dueTrack(at: t, worldIndex: worldIndex) else { return }
+        guard let cityTrackIndex, let due = show.dueTrack(at: t, worldIndex: cityTrackIndex) else { return }
         startTrack(due.part, offset: due.offset, at: t)
     }
 
@@ -302,13 +306,13 @@ final class FinaleClock {
             return
         }
         // after an opening flight `advance` starts the song, at time 0
-        if lead == 0 { startTrack(cityLength > 0 ? worldIndex : -1, offset: 0, at: 0) }
+        if lead == 0 { startDueTrack(at: 0) }
     }
 
     /// Starts a part's song. A song that could not start yet (muted, or the sound still interrupted
     /// after a call) is tried again from `advance` a second later, so a show never carries on silent.
     private func startTrack(_ part: Int, offset: Double, at t: Double) {
-        guard bonusHostId == nil, trackPart != part else { return }
+        guard trackPart != part else { return }
         lastTrackTryT = t
         if NativeSoundEngine.shared.playFinaleTrack(part, offset: offset) { trackPart = part }
     }
@@ -352,13 +356,13 @@ final class FinaleClock {
         // the last city's song hands over to the ending's
         // (the city's song is done: cleared first, so an ending song that cannot start yet falls to
         // the once-a-second retry below, not a new try every frame; Antigravity, 29 November)
-        if trackPart == worldIndex, cityLength > 0, total > cityLength, t >= cityLength {
+        if let cityTrackIndex, trackPart == cityTrackIndex, cityLength > 0, total > cityLength, t >= cityLength {
             trackPart = nil
             startTrack(-1, offset: t - cityLength, at: t)
         }
         // a song that would not start yet: try again once a second
-        if FinaleShowTime.shouldRetry(playingPart: trackPart, at: t, lastTryAt: lastTrackTryT),
-           let due = show.dueTrack(at: t, worldIndex: worldIndex),
+        if let cityTrackIndex, FinaleShowTime.shouldRetry(playingPart: trackPart, at: t, lastTryAt: lastTrackTryT),
+           let due = show.dueTrack(at: t, worldIndex: cityTrackIndex),
            NativeSoundEngine.shared.hasFinaleTrack(due.part) {
             startTrack(due.part, offset: due.offset, at: t)
         }

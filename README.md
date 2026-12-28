@@ -84,7 +84,7 @@ MouthLife/
 │   ├── MouthLifeWidgets/                 # iOS/iPadOS/macOS Home Screen & Lock Screen WidgetKit extension
 │   └── MouthLifeApp/                     # AppCoordinator, Metal shaders, SceneKit 120Hz loop, Audio/Gyro & SwiftUI
 │       ├── Audio/                        # NativeSoundEngine (AAC deck + 48-voice DSP + TTS), Haptics, MotionTiltMonitor
-│       ├── Music/                        # 16 mastered hardware-AAC (.m4a) tracks (10 stations + 6 finales)
+│       ├── Music/                        # 22 AAC (.m4a) tracks (10 original backgrounds, 3 extra dives, 9 finales)
 │       ├── Render/                       # EnamelShaders.swift, ProceduralMeshBuilder, MouthLifeSceneController
 │       └── UI/                           # Liquid-Glass SwiftUI views (Hub, BrushAlong + Gyro Bar, Arcade, 6 Sheets)
 ├── android/                              # 🤖 Capacitor Android project (API 24–36, offline WebView + on-device TTS)
