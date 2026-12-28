@@ -655,7 +655,7 @@ final class BrushCameraTests: XCTestCase {
                 XCTAssertGreaterThan(row(2.7, 20), 0.19)
                 XCTAssertLessThan(row(1.4, 20) + 0.12, row(1.5, 25.18))
                 XCTAssertLessThan(row(0.18, 25.45), 0.81)
-                for (x, z) in [(10.0, 14.0), (17.2, 10.0), (18.0, 25.18), (37.0, 13.25)] {
+                for (x, z) in [(10.0, 14.0), (17.2, 14.0), (18.0, 25.18), (32.0, 14.0)] {
                     let regular = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom)
                     let vault = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom,
                                                         hostId: "prism_vault", aspect: w / h, height: h)
@@ -769,31 +769,59 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
-    func testReefApproachFramesTheLandingAndBothWings() {
+    func testVaultFollowAndLevelDrop() {
+        for dt in [1.0 / 30, 1.0 / 60, 1.0 / 120] {
+            XCTAssertEqual(BrushCamera.vaultPanCatchUp(x: 10, z: 25.18, dt: dt), 0)
+            XCTAssertEqual(BrushCamera.vaultPanCatchUp(x: 38, z: 16, dt: dt), 0)
+            for (x, z) in [(17.2, 10.0), (20.8, 10.0), (43.2, 22.0), (46.8, 22.0)] {
+                XCTAssertEqual(BrushCamera.vaultPanCatchUp(x: x, z: z, dt: dt), BrushCamera.followFactor(rate: 18, dt: dt))
+            }
+        }
+        let layouts: [(Double, Double, Double)] = [
+            (844, 390, 18 + 1.5 * 40 / 110), (390, 844, 15), (320, 812, 15), (768, 1024, 16.265625), (320, 568, 16.5)
+        ]
+        for (w, h, distance) in layouts {
+            for zoom in [1.0, 1.5, 2.0] {
+                for z in [12.55, 14.2, 16.0, 17.8, 19.45] {
+                    let rig = BrushCamera.stageCamera(probeX: 38, probeZ: z, portrait: w < h, zoom: zoom,
+                                                      hostId: "prism_vault", aspect: w / h, height: h)
+                    XCTAssertEqual(rig.pos.x, 38)
+                    XCTAssertEqual(rig.look.x, 38)
+                    let offset = rig.pos - rig.look
+                    XCTAssertEqual(offset.y / offset.z, w < h ? 6.43 / 9.18 : 5.52 / 10.38, accuracy: 1e-9)
+                    XCTAssertEqual(hypot(offset.y, offset.z), distance - 1.8 * (zoom - 1), accuracy: 1e-9)
+                }
+            }
+        }
+    }
+
+    func testReefAndVaultApproachesFrameTheLandingAndBothWings() {
         for (w, h) in [(390.0, 844.0), (320.0, 812.0), (568.0, 320.0), (844.0, 390.0), (1280.0, 720.0)] {
             let fov = BrushCamera.fovDeg(aspect: w / h)
             let focal = h / (2 * tan(fov * .pi / 360))
             for zoom in [1.0, 1.5, 2.0] {
                 for dir in [-1.0, 1.0] {
-                    let center = 32 + dir * 10.7
                     for z in [10.0, 22.0] {
-                        let x = center - dir * 3.4
-                        let rig = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom,
-                                                         hostId: "geyser_reef", aspect: w / h, height: h)
-                        XCTAssertEqual(rig.pos.x, rig.look.x)
-                        XCTAssertGreaterThan(rig.pos.z, rig.look.z)
-                        func clearance(_ point: SIMD3<Double>) -> Double {
-                            let depth = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).depth
-                            return w / 2 - abs(point.x - rig.pos.x) * focal / depth
-                        }
-                        // The outside of the ring and the opposite wing at the limit of zip range.
-                        XCTAssertGreaterThan(clearance(SIMD3(center + dir * 2.34, 0.35, z)), 5)
-                        XCTAssertGreaterThan(clearance(SIMD3(x - dir * 1.55, 1.35, z + 0.1)), 5)
-                        if zoom == 2 && w == 390 && dir < 0 && z == 22 {
-                            assertVec(rig.pos, SIMD3(22.65, 13.129600, 30.788507))
-                        }
-                        if zoom == 2 && w == 568 && dir > 0 && z == 10 {
-                            assertVec(rig.pos, SIMD3(41, 4.859835, 16.885342))
+                        let gates = [("geyser_reef", 32 + dir * 10.7), ("prism_vault", z == 10 ? 19.0 : 45.0)]
+                        for (host, center) in gates {
+                            let x = center - dir * 3.4
+                            let rig = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom,
+                                                             hostId: host, aspect: w / h, height: h)
+                            XCTAssertEqual(rig.pos.x, rig.look.x)
+                            XCTAssertGreaterThan(rig.pos.z, rig.look.z)
+                            func clearance(_ point: SIMD3<Double>) -> Double {
+                                let depth = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).depth
+                                return w / 2 - abs(point.x - rig.pos.x) * focal / depth
+                            }
+                            // The outside of the ring and the opposite wing at the limit of zip range.
+                            XCTAssertGreaterThan(clearance(SIMD3(center + dir * 2.34, 0.35, z)), 5)
+                            XCTAssertGreaterThan(clearance(SIMD3(x - dir * 1.55, 1.35, z + 0.1)), 5)
+                            if host == "geyser_reef", zoom == 2 && w == 390 && dir < 0 && z == 22 {
+                                assertVec(rig.pos, SIMD3(22.65, 13.129600, 30.788507))
+                            }
+                            if host == "geyser_reef", zoom == 2 && w == 568 && dir > 0 && z == 10 {
+                                assertVec(rig.pos, SIMD3(41, 4.859835, 16.885342))
+                            }
                         }
                     }
                 }

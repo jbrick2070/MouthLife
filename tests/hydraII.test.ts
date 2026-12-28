@@ -132,7 +132,7 @@ describe('HYDRA-II', () => {
           const lock = flat && endpointA.x === endpointB.x;
           expect([probeGroup.rotation.x, probeGroup.rotation.z, probeGroup.scale.x])
             .toEqual(lock ? [0, 0, 1] : [0.25, -0.18, 1.25]);
-          // Keep flight time and world position intact. Only the flat reef
+          // Keep flight time and world position intact. Only a flat side zip
           // needs lift over the intervening lip while the hull is banked.
           const start = batch.hullHeight;
           const zip = session.probeZip!;
@@ -140,7 +140,7 @@ describe('HYDRA-II', () => {
             zip.elapsed = zip.duration * t;
             batch.update({ dt: 0, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
               companionSmoothness: 0, reducedMotion: true, companionVisible: false });
-            expect(batch.hullHeight - start).toBeCloseTo(flat && id === 'world_6' && t === 0.5 ? 0.5 : 0);
+            expect(batch.hullHeight - start).toBeCloseTo(flat && !lock && t === 0.5 ? 0.5 : 0);
           }
         });
       }
@@ -511,6 +511,59 @@ describe('HYDRA-II', () => {
     expect(leftEdge()).toBe(366);
   });
 
+  it('puts both rewards beside the vault drop and below the return button on short phones', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    session.probePos = { x: 38, z: 17.8 };
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const prompt = { active: true, cx: 119, cy: 134, halfW: 66, halfH: 20 };
+    const styles = [{ transform: '' }, { transform: '' }];
+    Object.assign(hud, {
+      session, mode: 'ARCADE', frameBounds: { w: 568, h: 320, hudBottom: 107, deckTop: 226 },
+      zipScreenBox: prompt, frameOccupiedBoxes: [prompt], labelSize: () => ({ w: 110, h: 20 }),
+      callouts: styles.map(style => ({ el: { style }, wx: 38, wy: 2, wz: 15, age: 0, life: 1.3, active: true })),
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 284, y: 110, visible: true }) },
+    });
+    hud.tickCallouts(1 / 60);
+    let bottom = prompt.cy + prompt.halfH;
+    for (const style of styles) {
+      const [x, y] = style.transform.split('(')[1].split(',').map(parseFloat);
+      expect(x + 55).toBeLessThan(200);
+      expect(y - 20).toBeGreaterThan(bottom);
+      expect(y).toBeLessThan(226);
+      bottom = y;
+    }
+  });
+
+  it('moves a vault zip reward to the landing side even before the ship crosses the gap', () => {
+    const bus = new EventBus();
+    const session = new WorldSession(bus);
+    const hud = Object.create(TelemetryHudOverlay.prototype);
+    const style = { transform: '' };
+    const label = { el: { style }, active: false };
+    Object.assign(hud, {
+      bus, session, mode: 'ARCADE', disposers: { add() {} }, coachSaw() {}, showToast() {},
+      frameBounds: { w: 844, h: 390, hudBottom: 107, deckTop: 296 },
+      frameOccupiedBoxes: [], labelSize: () => ({ w: 120, h: 20 }), callouts: [label],
+      isTouchUi: () => true, isCompactScreen: () => true,
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 422, y: 200, visible: true }) },
+    });
+    hud.bindBusEvents();
+    for (const index of [0, 2]) {
+      session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+      const { endpointA, endpointB } = session.cartridge.interdentalAlleys[index];
+      for (const [from, to] of [[endpointA, endpointB], [endpointB, endpointA]]) {
+        session.probePos = from;
+        session.probeZip = { from, to, elapsed: 0, duration: 0.22 };
+        bus.emit('floss:sliced', { from, to, targetsHit: 0, zipped: true, surgeDelta: 5, epsCellsCracked: 0 });
+        hud.tickCallouts(1 / 60);
+        const [x, y] = style.transform.split('(')[1].split(',').map(parseFloat);
+        expect(to.x > from.x ? x : 844 - x).toBeGreaterThan(690);
+        expect(y).toBeLessThan(140);
+      }
+    }
+  });
+
   it('separates exploration, dome hits and actual Surge gains on return trips', () => {
     const bus = new EventBus();
     const session = new WorldSession(bus);
@@ -563,15 +616,18 @@ describe('HYDRA-II', () => {
       batch.fitZipLanding(camera, { top, left: 0, width, height }, height - 94);
       return batch.hasZipLanding;
     }
-    expect(ring('world_8', 37, 13.25, 1)).toBe(false);
-    expect(ring('world_8', 37, 13.25, 2)).toBe(false);
     for (const zoom of [1, 2]) {
       // The wider opening now fits even with an 80px top inset. Still hide
       // the landing when its low rim would run under the controls.
       expect(ring('world_7', 9, 8.94, zoom)).toBe(true);
       expect(ring('world_7', 9, 8.94, zoom, 80)).toBe(true);
       expect(ring('world_7', 9, 8.94, zoom, 240)).toBe(false);
-      expect(ring('world_8', 17.2, 10, zoom)).toBe(true);
+      // Both banks of the drop now fit. Keep the fade for a covered deck.
+      for (const [x, z] of [[17.2, 10], [37, 13.25], [38, 19.4], [43.2, 22]]) {
+        expect(ring('world_8', x, z, zoom)).toBe(true);
+        expect(ring('world_8', x, z, zoom, 0, true)).toBe(true);
+      }
+      expect(ring('world_8', 37, 13.25, zoom, 240)).toBe(false);
       // Southbound landings are below the controls on a short landscape phone.
       expect(ring('world_7', 9, 8.94, zoom, 0, true)).toBe(false);
       expect(ring('world_7', 10, 15, zoom, 0, true)).toBe(true);

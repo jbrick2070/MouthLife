@@ -194,7 +194,7 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
     material.dispose();
   });
 
-  it('lowers only the flanking pairs at all five locks, including the fallback ridges', () => {
+  it('lowers only the flanking pairs at the Baltimore and Prism Vault gaps, including the fallback ridges', () => {
     const material = new THREE.ShaderMaterial();
     for (const city of [PLAYABLE_CARTRIDGES.world_7, PLAYABLE_CARTRIDGES.world_8]) {
       const gaps = city.interdentalAlleys;
@@ -211,7 +211,7 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
             const a = small[index], b = full[index];
             expect(a.min.toArray()).toEqual(b.min.toArray());
             expect([a.max.x, a.max.z]).toEqual([b.max.x, b.max.z]);
-            const scale = gap.endpointA.x === gap.endpointB.x ? 0.36 : 1;
+            const scale = gap.endpointA.x === gap.endpointB.x ? 0.36 : 0.32;
             expect(a.max.y - a.min.y).toBeCloseTo((b.max.y - b.min.y) * scale, 5);
           }
         });

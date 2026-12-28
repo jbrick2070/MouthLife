@@ -79,6 +79,7 @@ import {
   lockFollowZ,
   fitHydraFrame,
   stageCamera,
+  vaultPanCatchUp,
   type BrushCameraTarget,
   type CameraPose,
 } from './brushCamera';
@@ -1941,7 +1942,8 @@ export class SceneManager {
       // eye and aim together so this never steers the ship or yaws the view.
       const host = session.cartridge?.hostId;
       const extra = portraitView && host === 'lantern_canals' ? canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt)
-        : host === 'geyser_reef' ? followFactor(18, dt) : 0;
+        : host === 'geyser_reef' ? followFactor(18, dt)
+        : host === 'prism_vault' ? vaultPanCatchUp(session.probePos.x, session.probePos.z, dt) : 0;
       if (extra > 0) {
         this.rigPos.x += (desiredPos.x - this.rigPos.x) * extra;
         this.currentLookAt.x += (desiredLook.x - this.currentLookAt.x) * extra;

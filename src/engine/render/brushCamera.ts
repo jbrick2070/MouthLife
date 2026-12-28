@@ -583,20 +583,34 @@ export function fitHydraFrame(
 }
 
 /** How much room to leave for the thumb deck and zip hint on a short landscape phone. */
-export function reefDeckClearance(height: number): number {
+export function zipDeckClearance(height: number): number {
   return clamp((430 - height) / 110, 0, 1);
 }
 
-function reefCamera(
+// Blend the two vault approaches into the central drop. End the south
+// row before Star Dock and the north row before the last chamber.
+function vaultLane(x: number, z: number): number {
+  const south = z >= 16;
+  const row = 1 - smoothstep(1.6, 4, Math.abs(z - (south ? 22 : 10)));
+  return row * (south ? smoothstep(18, 28, x) : 1 - smoothstep(40, 45, x));
+}
+
+export function vaultPanCatchUp(x: number, z: number, dt: number): number {
+  return followFactor(18 * vaultLane(x, z), dt);
+}
+
+function horizontalZipCamera(
   look: Vec3, up: number, back: number, probeX: number, probeZ: number,
-  portrait: boolean, zoom: number, aspect: number, height: number
+  portrait: boolean, zoom: number, aspect: number, height: number, vaultRow?: number
 ): CameraPose {
-  // Give the entry and the landing room together. The four horizontal zips
-  // are symmetric about the centre of the stage. Stay on the same bearing.
-  const dx = probeX - (probeX < 32 ? 21.3 : 42.7);
+  // The reef has four crossings. The vault has only the upper left
+  // and lower right ones. Give both ends room on the same bearing.
   const south = probeZ >= 16;
+  const vault = vaultRow !== undefined;
+  const center = vault ? (south ? 45 : 19) : (probeX < 32 ? 21.3 : 42.7);
+  const dx = probeX - center;
   const dz = probeZ - (south ? 22 : 10);
-  const lane = 1 - smoothstep(1.8, 5.8, Math.abs(dz));
+  const lane = vaultRow ?? (1 - smoothstep(1.8, 5.8, Math.abs(dz)));
   const approach = (1 - smoothstep(4.7, 10.6, Math.abs(dx))) * lane;
   const close = clamp(zoom - 1, 0, 1);
   const slope = Math.max(0.21, aspect * Math.tan(fovDeg(aspect) * Math.PI / 360));
@@ -609,8 +623,8 @@ function reefCamera(
   if (portrait) {
     // Follow the crown of the hill and look down across both ends of the zip.
     const span = (4.75 - 0.48 * close) / slope;
-    // Keep room outside the lane for a turn over the acid pool.
-    const turnRoom = Math.max(1, ((2.45 - 0.2 * close) / slope + 0.65) / distance);
+    // Allow a turn on the adjacent hill as the view closes in.
+    const turnRoom = 1 + Math.max(0, ((2.45 - 0.2 * close) / slope + 0.65) / distance - 1) * (vaultRow ?? 1);
     const along = south ? -2.6 : 1;
     const sinPitch = 0.74, cosPitch = Math.sqrt(1 - sinPitch * sinPitch);
     const length = span - cosPitch * along + 0.35;
@@ -619,7 +633,7 @@ function reefCamera(
     back = mix(back * turnRoom, length * cosPitch, approach);
   } else {
     // A short phone needs extra space for the landing above the thumb deck.
-    const short = reefDeckClearance(height);
+    const short = zipDeckClearance(height);
     const fit = (4.95 - 0.45 * close) / slope + 1.7 + 1.4 * short;
     const gain = 1 + Math.max(0, fit / distance - 1) * approach;
     look.z += short * (1.5 - 0.75 * close) * approach;
@@ -755,7 +769,35 @@ export function stageCamera(
   const awayZ = (portrait ? STAGE_BACK_PORTRAIT : canals ? 6 : STAGE_BACK_LANDSCAPE) - ahead;
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   if (hostId === 'geyser_reef') {
-    return reefCamera(look, awayY / z1, awayZ / z1, probeX, probeZ, portrait, zoom, aspect, height);
+    return horizontalZipCamera(look, awayY / z1, awayZ / z1, probeX, probeZ, portrait, zoom, aspect, height);
+  }
+  if (hostId === 'prism_vault') {
+    const row = vaultLane(probeX, probeZ);
+    // Let the player see both banks before turning south. Finish the
+    // pullback by zip range, then follow the ship level through the drop.
+    // Leave room for the east turn into the last gate on the lower floor.
+    const turn = 1 - smoothstep(3.5, probeZ < 16 ? 9 : 7, Math.abs(probeZ - 16));
+    const drop = turn * (1 - smoothstep(1.7, 5, Math.abs(probeX - 38)));
+    if (row > 0 || drop > 0) {
+      const pose = horizontalZipCamera(look, awayY / z1, awayZ / z1, probeX, probeZ, portrait, zoom, aspect, height, row);
+      if (drop > 0) {
+        // Leave space for the controls on short screens. Portrait tablets
+        // need as much room because their vertical field of view is narrower.
+        const clearance = portrait
+          ? Math.max(clamp((680 - height) / 112, 0, 1), smoothstep(0.6, 0.8, aspect))
+          : zipDeckClearance(height);
+        const length = (portrait ? 15 : 18) - 1.8 * (zoom - 1) + 1.5 * clearance;
+        const scale = length / Math.hypot(awayY, awayZ);
+        const target = probeZ + 0.35 + clamp(16 - probeZ, -3, 3) * (portrait ? 0.35 : 0.7)
+          + clearance * (1 - smoothstep(13, 19, probeZ));
+        pose.look.x = mix(pose.look.x, x, drop);
+        pose.pos.x = pose.look.x;
+        pose.look.z = mix(pose.look.z, target, drop);
+        pose.pos.y = mix(pose.pos.y, look.y + awayY * scale, drop);
+        pose.pos.z = mix(pose.pos.z, target + awayZ * scale, drop);
+      }
+      return pose;
+    }
   }
   return {
     pos: vec3(look.x, look.y + awayY / z1 + rise, look.z + awayZ / z1 + rise * awayZ / awayY),

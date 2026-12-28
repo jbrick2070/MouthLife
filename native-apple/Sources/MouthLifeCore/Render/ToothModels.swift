@@ -57,23 +57,19 @@ public enum ToothModels {
 
     /// Change the crown height above its buried foot. Keep the collision footprint.
     public static func wallHeightScale(_ cartridge: WorldCartridge, wall: AABB2D) -> Double {
-        if cartridge.hostId == "geyser_reef" {
-            if wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ) { return 0.5 }
-            // Only the two flanking teeth at each crossing, never the divider.
-            for gap in cartridge.interdentalAlleys {
-                let a = gap.endpointA, b = gap.endpointB
-                guard wall.minX > min(a.x, b.x), wall.maxX < max(a.x, b.x) else { continue }
-                if wall.minZ == a.z + gap.width / 2 || wall.maxZ == a.z - gap.width / 2 { return 0.32 }
-            }
-            return 1
-        }
-        let canals = cartridge.hostId == "lantern_canals"
-        guard canals || cartridge.hostId == "prism_vault" else { return 1 }
-        // Match each lock by its inside face. The wings trail across the north landing.
+        let reef = cartridge.hostId == "geyser_reef", canals = cartridge.hostId == "lantern_canals"
+        guard reef || canals || cartridge.hostId == "prism_vault" else { return 1 }
+        if reef, wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ) { return 0.5 }
+        // Match the two flanking teeth by their inside faces, leaving the divider tall.
         for gap in cartridge.interdentalAlleys {
             let a = gap.endpointA, b = gap.endpointB
-            guard a.x == b.x, wall.minZ > min(a.z, b.z), wall.maxZ < max(a.z, b.z) else { continue }
-            if wall.maxX == a.x - gap.width / 2 || wall.minX == a.x + gap.width / 2 { return 0.36 }
+            if a.z == b.z {
+                guard wall.minX > min(a.x, b.x), wall.maxX < max(a.x, b.x) else { continue }
+                if wall.minZ == a.z + gap.width / 2 || wall.maxZ == a.z - gap.width / 2 { return 0.32 }
+            } else if a.x == b.x {
+                guard wall.minZ > min(a.z, b.z), wall.maxZ < max(a.z, b.z) else { continue }
+                if wall.maxX == a.x - gap.width / 2 || wall.minX == a.x + gap.width / 2 { return 0.36 }
+            }
         }
         return canals ? 0.65 : 1
     }

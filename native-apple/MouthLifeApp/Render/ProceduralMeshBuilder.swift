@@ -3032,8 +3032,8 @@ public enum ProceduralMeshBuilder {
                 var y = GumBed.height(inside: marginDist, papilla: papilla)
                 // Dip the seam between adjoining masks below the floss. Rise again
                 // under the tall divider, past the two low teeth at the crossing.
-                if cartridge.hostId == "geyser_reef", y > 0.1 {
-                    for gap in cartridge.interdentalAlleys {
+                if y > 0.1, cartridge.hostId == "geyser_reef" || cartridge.hostId == "prism_vault" {
+                    for gap in cartridge.interdentalAlleys where gap.endpointA.z == gap.endpointB.z {
                         let dz = abs(z - gap.endpointA.z)
                         if dz < 4.6, abs(x - (gap.endpointA.x + gap.endpointB.x) / 2) < 1 {
                             y = 0.1 + (y - 0.1) * simd_smoothstep(3.4, 4.6, dz)

@@ -654,10 +654,11 @@ export function buildCartridgeStageGroup(
     const outerFalloff = marginDist < -2.0 ? Math.max(-2.6, (marginDist + 2.0) * 0.28) : 0;
     const insideDip = marginDist > 0.6 ? -1.4 : 0;
     let crest = -0.15 + collarWave + outerFalloff + insideDip;
-    // The adjoining masks put a second gum crest across the reef bridges.
+    // Adjoining masks put a second gum crest across east–west bridges.
     // Dip the seam under the floss, leaving the outer collar alone.
-    if (flat && cartridge.hostId === 'geyser_reef' && crest > 0.1) {
+    if (flat && (cartridge.hostId === 'geyser_reef' || cartridge.hostId === 'prism_vault') && crest > 0.1) {
       for (const { endpointA: a, endpointB: b } of cartridge.interdentalAlleys) {
+        if (a.z !== b.z) continue;
         const dz = Math.abs(z - a.z);
         if (dz < 4.6 && Math.abs(x - (a.x + b.x) / 2) < 1) {
           // Rise again under the tall divider, past the two low teeth.

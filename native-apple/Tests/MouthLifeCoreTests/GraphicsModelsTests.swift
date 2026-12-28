@@ -17,18 +17,18 @@ final class GraphicsModelsTests: XCTestCase {
                 XCTAssertEqual(ToothModels.wallHeightScale(world, wall: wall), shelf ? 0.5 : scale)
             }
             let crowns = ToothModels.stagePlaces(world).filter { $0.quadCode != ToothModels.rimFlag }
-            var low = 0, shelfCrowns = 0, reefLips = 0
+            var low = 0, shelfCrowns = 0, horizontalLips = 0
             for p in crowns {
                 let lock = world.interdentalAlleys.contains { gap in
                     let a = gap.endpointA, b = gap.endpointB
                     return (world.id == "world_7" || world.id == "world_8") && a.x == b.x
                         && abs(Double(p.center.z) - (a.z + b.z) / 2) < 0.01 && abs(Double(p.center.x) - a.x) < 2
                 }
-                let reefLip = world.id == "world_6" && world.interdentalAlleys.contains { gap in
-                    abs(Double(p.center.x) - (gap.endpointA.x + gap.endpointB.x) / 2) < 0.01
+                let horizontalLip = (world.id == "world_6" || world.id == "world_8") && world.interdentalAlleys.contains { gap in
+                    gap.endpointA.z == gap.endpointB.z && abs(Double(p.center.x) - (gap.endpointA.x + gap.endpointB.x) / 2) < 0.01
                         && abs(Double(p.center.z) - gap.endpointA.z) < 2
                 }
-                if reefLip { reefLips += 1 }
+                if horizontalLip { horizontalLips += 1 }
                 if lock { low += 1 }
                 if world.id == "world_6" && p.center.z == 16 && p.yaw == 0 {
                     shelfCrowns += 1
@@ -37,10 +37,10 @@ final class GraphicsModelsTests: XCTestCase {
                     let floor = sampleTerrainHeight(cartridge: world, x: Double(p.center.x), z: 16)
                     XCTAssertGreaterThan(Double(p.center.y + p.half.y) - floor, 0.45)
                 } else {
-                    XCTAssertEqual(Double(p.half.y) * 2, 2.95 * (reefLip ? 0.32 : lock ? 0.36 : scale), accuracy: 1e-6)
+                    XCTAssertEqual(Double(p.half.y) * 2, 2.95 * (horizontalLip ? 0.32 : lock ? 0.36 : scale), accuracy: 1e-6)
                 }
             }
-            XCTAssertEqual(reefLips, world.id == "world_6" ? 8 : 0)
+            XCTAssertEqual(horizontalLips, world.id == "world_6" ? 8 : world.id == "world_8" ? 4 : 0)
             XCTAssertEqual(shelfCrowns, world.id == "world_6" ? 8 : 0)
             XCTAssertEqual(low, world.id == "world_7" ? 8 : world.id == "world_8" ? 2 : 0)
         }

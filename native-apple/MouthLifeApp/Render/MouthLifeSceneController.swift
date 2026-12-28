@@ -2270,6 +2270,11 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 let extra: Float
                 if host == "geyser_reef" {
                     extra = Float(BrushCamera.followFactor(rate: 18, dt: Double(dt)))
+                } else if host == "prism_vault" {
+                    let node = probeRig.rootNode
+                    let x = node.isHidden ? currProbePos.x : Double(node.simdPosition.x)
+                    let z = node.isHidden ? currProbePos.z : Double(node.simdPosition.z)
+                    extra = Float(BrushCamera.vaultPanCatchUp(x: x, z: z, dt: Double(dt)))
                 } else if host == "lantern_canals", BrushCamera.isPortrait(aspect: Double(viewportAspect)) {
                     extra = Float(BrushCamera.canalPanCatchUp(
                         lookZ: Double(targets.look.z), zoom: stageZoomShown, dt: Double(dt)

@@ -147,9 +147,10 @@ final class HydraIITests: XCTestCase {
         }
         for zoom in [1.0, 2.0] {
             XCTAssertEqual(try ring("world_8", 17.2, 10, zoom: zoom), 1)
+            XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: zoom), 1)
+            XCTAssertEqual(try ring("world_8", 38, 19.4, zoom: zoom), 1)
+            XCTAssertEqual(try ring("world_8", 43.2, 22, zoom: zoom), 1)
         }
-        XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: 1), 0)
-        XCTAssertEqual(try ring("world_8", 37, 13.25, zoom: 2), 0)
         XCTAssertEqual(try ring("world_7", 9, 8.94, zoom: 1), 1)
         XCTAssertEqual(BrushCamera.zipLandingOpacity(rimY: 738, deckTop: 750), 0.5)
         XCTAssertEqual(BrushCamera.zipLandingOpacity(rimY: 746, deckTop: 750), 0)

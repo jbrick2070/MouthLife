@@ -22,6 +22,7 @@ import {
   brushContactLocal,
   brushOrbitDrag,
   canalPanCatchUp,
+  vaultPanCatchUp,
   lockFollowZ,
   fitHydraFrame,
   easeBackOffset,
@@ -698,7 +699,7 @@ describe('the other screens', () => {
         expect(row(2.7, 20)).toBeGreaterThan(0.19);
         expect(row(1.4, 20) + 0.12).toBeLessThan(row(1.5, 25.18));
         expect(row(0.18, 25.45)).toBeLessThan(0.81);
-        for (const [x, z] of [[10, 14], [17.2, 10], [18, 25.18], [37, 13.25]]) {
+        for (const [x, z] of [[10, 14], [17.2, 14], [18, 25.18], [32, 14]]) {
           expect(stageCamera(x, z, upright, 64, 32, zoom, 'prism_vault', w / h, h))
             .toEqual(stageCamera(x, z, upright, 64, 32, zoom));
         }
@@ -809,23 +810,45 @@ describe('the other screens', () => {
     }
   });
 
-  it('frames the landing and both wings on the approach to each reef gap', () => {
+  it('frames the landing and both wings on both vault approaches and at each reef gap', () => {
     for (const [w, h] of [[390, 844], [320, 812], [568, 320], [844, 390], [1280, 720]]) {
       const camera = new PerspectiveCamera(fovDeg(w / h), w / h);
       const clearance = (point: Vector3) => (1 - Math.abs(point.project(camera).x)) * w / 2;
       for (const zoom of [1, 1.5, 2]) for (const dir of [-1, 1]) for (const z of [10, 22]) {
-        const center = 32 + dir * 10.7, x = center - dir * 3.4;
-        const { pos, look } = stageCamera(x, z, isPortrait(w / h), 64, 32, zoom, 'geyser_reef', w / h, h);
-        expect(pos.x).toBe(look.x);
-        expect(pos.z).toBeGreaterThan(look.z);
-        camera.position.set(pos.x, pos.y, pos.z);
-        camera.lookAt(look.x, look.y, look.z);
-        camera.updateMatrixWorld();
-        // The outer edge of the landing ring and the opposite wing just inside zip range.
-        expect(clearance(new Vector3(center + dir * 2.34, 0.35, z))).toBeGreaterThan(5);
-        expect(clearance(new Vector3(x - dir * 1.55, 1.35, z + 0.1))).toBeGreaterThan(5);
-        if (zoom === 2 && w === 390 && dir < 0 && z === 22) closeVec(pos, v(22.65, 13.129600, 30.788507));
-        if (zoom === 2 && w === 568 && dir > 0 && z === 10) closeVec(pos, v(41, 4.859835, 16.885342));
+        for (const [host, center] of [['geyser_reef', 32 + dir * 10.7], ['prism_vault', z === 10 ? 19 : 45]] as const) {
+          const x = center - dir * 3.4;
+          const { pos, look } = stageCamera(x, z, isPortrait(w / h), 64, 32, zoom, host, w / h, h);
+          expect(pos.x).toBe(look.x);
+          expect(pos.z).toBeGreaterThan(look.z);
+          camera.position.set(pos.x, pos.y, pos.z);
+          camera.lookAt(look.x, look.y, look.z);
+          camera.updateMatrixWorld();
+          // The outer edge of the landing ring and the opposite wing just inside zip range.
+          expect(clearance(new Vector3(center + dir * 2.34, 0.35, z))).toBeGreaterThan(5);
+          expect(clearance(new Vector3(x - dir * 1.55, 1.35, z + 0.1))).toBeGreaterThan(5);
+          if (host === 'geyser_reef' && zoom === 2 && w === 390 && dir < 0 && z === 22) closeVec(pos, v(22.65, 13.129600, 30.788507));
+          if (host === 'geyser_reef' && zoom === 2 && w === 568 && dir > 0 && z === 10) closeVec(pos, v(41, 4.859835, 16.885342));
+        }
+      }
+    }
+  });
+
+  it('follows the vault wings out of each gate and settles over the drop without steering', () => {
+    for (const dt of [1 / 30, 1 / 60, 1 / 120]) {
+      expect(vaultPanCatchUp(10, 25.18, dt)).toBe(0);
+      expect(vaultPanCatchUp(38, 16, dt)).toBe(0);
+      for (const [x, z] of [[17.2, 10], [20.8, 10], [43.2, 22], [46.8, 22]]) {
+        close(vaultPanCatchUp(x, z, dt), followFactor(18, dt));
+      }
+    }
+    for (const [w, h, distance] of [[844, 390, 18 + 1.5 * 40 / 110], [390, 844, 15],
+      [320, 812, 15], [768, 1024, 16.265625], [320, 568, 16.5]]) {
+      for (const zoom of [1, 1.5, 2]) for (const z of [12.55, 14.2, 16, 17.8, 19.45]) {
+        const { pos, look } = stageCamera(38, z, w < h, 64, 32, zoom, 'prism_vault', w / h, h);
+        close(pos.x, 38);
+        close(look.x, 38);
+        close((pos.y - look.y) / (pos.z - look.z), w < h ? 6.43 / 9.18 : 5.52 / 10.38);
+        close(Math.hypot(pos.y - look.y, pos.z - look.z), distance - 1.8 * (zoom - 1));
       }
     }
   });

@@ -625,16 +625,28 @@ public enum BrushCamera {
         return SIMD3(0, lift, move)
     }
 
-    /// Show both ends of a reef crossing on the same bearing. Keep in step with brushCamera.ts.
-    private static func reefCamera(
+    /// East–west approaches on the two vault floors. Leave Star Dock alone.
+    private static func vaultLane(x: Double, z: Double) -> Double {
+        let south = z >= 16
+        let row = 1 - smoothstep(1.6, 4, abs(z - (south ? 22 : 10)))
+        return row * (south ? smoothstep(18, 28, x) : 1 - smoothstep(40, 45, x))
+    }
+
+    public static func vaultPanCatchUp(x: Double, z: Double, dt: Double) -> Double {
+        followFactor(rate: 18 * vaultLane(x: x, z: z), dt: dt)
+    }
+
+    /// Show both ends of a crossing on the same bearing. Keep in step with brushCamera.ts.
+    private static func horizontalZipCamera(
         look base: SIMD3<Double>, offset: SIMD3<Double>, probeX: Double, probeZ: Double,
-        portrait: Bool, zoom: Double, aspect: Double, height: Double
+        portrait: Bool, zoom: Double, aspect: Double, height: Double, vaultRow: Double? = nil
     ) -> CameraPose {
         var look = base, up = offset.y, back = offset.z
-        let dx = probeX - (probeX < 32 ? 21.3 : 42.7)
         let south = probeZ >= 16
+        let center = vaultRow != nil ? (south ? 45.0 : 19.0) : (probeX < 32 ? 21.3 : 42.7)
+        let dx = probeX - center
         let dz = probeZ - (south ? 22 : 10)
-        let lane = 1 - smoothstep(1.8, 5.8, abs(dz))
+        let lane = vaultRow ?? (1 - smoothstep(1.8, 5.8, abs(dz)))
         let approach = (1 - smoothstep(4.7, 10.6, abs(dx))) * lane
         let close = clamp(zoom - 1, 0, 1)
         let slope = max(0.21, aspect * tan(fovDeg(aspect: aspect) * .pi / 360))
@@ -644,7 +656,7 @@ public enum BrushCamera {
         look.x -= clamp(dx / 3.25, -1, 1) * lead * (1 - smoothstep(3.45, 10.6, abs(dx))) * lane
         if portrait {
             let span = (4.75 - 0.48 * close) / slope
-            let turnRoom = max(1, ((2.45 - 0.2 * close) / slope + 0.65) / distance)
+            let turnRoom = 1 + max(0, ((2.45 - 0.2 * close) / slope + 0.65) / distance - 1) * (vaultRow ?? 1)
             let along = south ? -2.6 : 1.0
             let sinPitch = 0.74, cosPitch = sqrt(1 - sinPitch * sinPitch)
             let length = span - cosPitch * along + 0.35
@@ -774,8 +786,34 @@ public enum BrushCamera {
         }
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         if hostId == "geyser_reef" {
-            return reefCamera(look: look, offset: away / z1, probeX: probeX, probeZ: probeZ,
-                              portrait: portrait, zoom: zoom, aspect: aspect, height: height)
+            return horizontalZipCamera(look: look, offset: away / z1, probeX: probeX, probeZ: probeZ,
+                                       portrait: portrait, zoom: zoom, aspect: aspect, height: height)
+        }
+        if hostId == "prism_vault" {
+            let row = vaultLane(x: probeX, z: probeZ)
+            // Show both banks on approach. Leave room for the east turn into the last gate.
+            let turn = 1 - smoothstep(3.5, probeZ < 16 ? 9 : 7, abs(probeZ - 16))
+            let drop = turn * (1 - smoothstep(1.7, 5, abs(probeX - 38)))
+            if row > 0 || drop > 0 {
+                var pose = horizontalZipCamera(look: look, offset: away / z1, probeX: probeX, probeZ: probeZ,
+                                               portrait: portrait, zoom: zoom, aspect: aspect, height: height, vaultRow: row)
+                if drop > 0 {
+                    // Short screens and the narrower vertical FOV on portrait tablets need extra room.
+                    let clearance = portrait
+                        ? max(clamp((680 - height) / 112, 0, 1), smoothstep(0.6, 0.8, aspect))
+                        : clamp((430 - height) / 110, 0, 1)
+                    let length = (portrait ? 15.0 : 18.0) - 1.8 * (zoom - 1) + 1.5 * clearance
+                    let scale = length / hypot(away.y, away.z)
+                    let target = probeZ + 0.35 + clamp(16 - probeZ, -3, 3) * (portrait ? 0.35 : 0.7)
+                        + clearance * (1 - smoothstep(13, 19, probeZ))
+                    pose.look.x = mix(pose.look.x, x, drop)
+                    pose.pos.x = pose.look.x
+                    pose.look.z = mix(pose.look.z, target, drop)
+                    pose.pos.y = mix(pose.pos.y, look.y + away.y * scale, drop)
+                    pose.pos.z = mix(pose.pos.z, target + away.z * scale, drop)
+                }
+                return pose
+            }
         }
         var pos = look + away / z1
         pos.y += rise

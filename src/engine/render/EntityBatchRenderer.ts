@@ -1333,9 +1333,10 @@ export class EntityBatchRenderer {
       const ground = Math.max(session.probeY, groundUnder(cart, session.probePos.x, session.probePos.z, PROBE_RADIUS));
       this.probeGroup.position.y = ground + 0.52;
     }
-    // The banked wing dips under the reef lip halfway across. Let the
+    // The banked wing dips under the lip halfway across. Let the
     // craft skim the floss, coming back to its usual height at either end.
-    if (!report && this.trinkets && cart.hostId === 'geyser_reef' && session.probeZip) {
+    if (!report && this.trinkets && session.probeZip && !isDepthZip(session.probeZip) &&
+        (cart.hostId === 'geyser_reef' || cart.hostId === 'prism_vault')) {
       const { elapsed, duration } = session.probeZip;
       const t = duration > 0 ? elapsed / duration : 1;
       this.probeGroup.position.y += 2 * t * (1 - t);

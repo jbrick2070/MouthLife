@@ -23,7 +23,7 @@ import type { InputManager } from '../engine/InputManager';
 import type { PauseMenuGamepadCommand } from '../engine/pauseMenuGamepad';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import { readStageZoom } from '../engine/comfortPrefs';
-import { isDepthZip, nextStageZoom, reefDeckClearance } from '../engine/render/brushCamera';
+import { isDepthZip, nextStageZoom, zipDeckClearance } from '../engine/render/brushCamera';
 import type { SceneManager } from '../engine/render/SceneManager';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import type { OverlayView, QualityTier, Vec2 } from '../engine/types';
@@ -165,7 +165,7 @@ type CalloutTone = 'mint' | 'gold' | 'rose' | 'violet' | 'cyan';
 
 interface WorldCallout {
   el: HTMLElement;
-  placement?: 'dock' | 'lock';
+  placement?: 'dock' | 'lock' | 'east' | 'west';
   wx: number;
   wy: number;
   wz: number;
@@ -959,6 +959,11 @@ export class TelemetryHudOverlay implements OverlayView {
     const { w, hudBottom, deckTop } = this.frameBounds;
     const calloutBoxes: ScreenBox[] = [...this.frameOccupiedBoxes];
     let dock: ScreenBox | null | undefined;
+    // The drop lines up with the centre of the screen. On short displays
+    // a stack of Surge and combo rewards can hide the ship all the way down.
+    const { probePos, cartridge } = this.session;
+    const drop = w > this.frameBounds.h && cartridge?.hostId === 'prism_vault' &&
+      Math.abs(probePos.x - 38) < 3 && Math.abs(probePos.z - 16) < 5;
 
     for (const c of this.callouts) {
       if (!c.active) continue;
@@ -987,13 +992,30 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       let x = sp.x;
       let bottomY = sp.y;
-      if (c.placement === 'lock') {
+      if (c.placement === 'east' || c.placement === 'west') {
+        // The ship flies through the reward's world position. Keep it
+        // above the landing, on the far side from the return button.
+        const margin = pillW * 0.55 + 10;
+        x = c.placement === 'east' ? w - margin : margin;
+        bottomY = hudBottom + pillH + 8;
+      } else if (c.placement === 'lock') {
         // The reward belongs beside the landing, opposite the return
         // prompt. On a narrow phone give it a row above the cockpit.
         const gap = this.frameBounds.h * 0.35 + pillW * 0.55;
         if (x + gap + pillW / 2 + 8 <= w) x += gap;
         else if (x - gap - pillW / 2 - 8 >= 0) x -= gap;
         else bottomY = Math.min(bottomY, this.frameBounds.h * 0.3);
+      }
+      let top = hudBottom;
+      if (drop && c.placement !== 'lock') {
+        const beside = this.frameBounds.h * 0.27 + pillW * 0.55;
+        if (w / 2 - beside > pillW / 2 + 8 && Math.abs(x - w / 2) < beside) {
+          x = w / 2 - beside;
+          const prompt = this.zipScreenBox;
+          if (prompt.active && Math.abs(x - prompt.cx) < prompt.halfW + pillW * 0.5) {
+            top = Math.max(top, prompt.cy + prompt.halfH);
+          }
+        }
       }
       if (dock && w > this.frameBounds.h) {
         // On a sideways phone there is no free row between the dome and
@@ -1009,7 +1031,7 @@ export class TelemetryHudOverlay implements OverlayView {
         width: pillW,
         height: pillH,
         viewportW: w,
-        hudBottom,
+        hudBottom: top,
         deckTop,
         occupied: calloutBoxes,
       });
@@ -1132,11 +1154,13 @@ export class TelemetryHudOverlay implements OverlayView {
       const pier = cart.hostId === 'lantern_canals' && hint.alley.id === 'alley_pier' && hint.entry.z < hint.exit.z;
       const room = Math.max(0, sp.x - beside - halfW - 8);
       const reef = cart.hostId === 'geyser_reef';
-      const lift = this.frameBounds.h * (pier ? 0.1 : reef ? 0.13 : 0);
+      const acrossGap = reef || (cart.hostId === 'prism_vault' && hint.entry.z === hint.exit.z);
+      const drop = cart.hostId === 'prism_vault' && !acrossGap;
+      const lift = this.frameBounds.h * (pier ? 0.1 : drop ? 0.15 : acrossGap ? 0.13 : 0);
       // Keep the long keyboard hint and the short phone's prompt toward
       // the landing so they clear the foil on the way back out.
-      const across = reef && w > this.frameBounds.h
-        ? (touch ? reefDeckClearance(this.frameBounds.h) : 1) : 0;
+      const across = acrossGap && w > this.frameBounds.h
+        ? (touch && reef ? zipDeckClearance(this.frameBounds.h) : 1) : 0;
       const offset = sidewaysLock ? (leftFits ? -beside - Math.min(room, lift) : rightFits ? beside : 0)
         : Math.sign(hint.exit.x - hint.entry.x) * across * (halfW + 64);
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x + offset));
@@ -1573,8 +1597,10 @@ export class TelemetryHudOverlay implements OverlayView {
           }
           // A HYDRA-II return can still clean plaque, or give nothing on a clean path.
           if (this.session.hydraII && !surge && this.session.surgeMeter < SURGE_MAX) return;
-          const lock = this.session.hydraII && this.session.probeZip && isDepthZip(this.session.probeZip);
-          this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35, 1.6, lock ? 'lock' : undefined);
+          const zip = this.session.hydraII && this.session.probeZip;
+          const placement = !zip ? undefined : isDepthZip(zip) ? 'lock'
+            : inVault() ? (zip.to.x > zip.from.x ? 'east' : 'west') : undefined;
+          this.spawnCallout(surge > 0 ? `Zipped! +${surge} Surge` : 'Zipped! Surge Full', to, 'cyan', 1.35, 1.6, placement);
         } else if (epsCellsCracked > 0 && inVault()) {
           if (bridges > 0) {
             this.spawnCallout(`Severed ×${bridges}${surge > 0 ? ` +${surge} Surge` : ''}`, to, 'mint', 1.35);
