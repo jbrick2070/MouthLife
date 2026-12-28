@@ -48,8 +48,11 @@ function skipped(mesh: THREE.Mesh, camera: THREE.Camera): number {
 
 function expectMatchingSurfaces(city: WorldCartridge) {
   const stage = buildCartridgeStageGroup(city, material, teeth, true, 'flat');
-  // Quest samples every hill and fissure and uses Three's transforms and normals. Its walls differ.
-  const reference = buildCartridgeStageGroup(city, material, teeth, true, 'quest');
+  // Exercise Three's unbatched transforms and normals. The reef's flat gum dips beneath
+  // the floss, so keep that host and bypass the three-city optimization by ID.
+  const reference = city.hostId === 'geyser_reef'
+    ? buildCartridgeStageGroup({ ...city, id: 'reference' }, material, teeth, true, 'flat')
+    : buildCartridgeStageGroup(city, material, teeth, true, 'quest');
   const bytes = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
   try {
     for (const i of [0, 2]) {

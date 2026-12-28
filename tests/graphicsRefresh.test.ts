@@ -142,7 +142,7 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
     return boxes;
   };
 
-  it('keeps the three reef shelves solid and leaves the dividers, zips and Quest at full height', () => {
+  it('lowers the three reef shelves and eight zip lips while keeping the dividers and Quest tall', () => {
     const city = PLAYABLE_CARTRIDGES.world_6;
     const shelves = city.wallBoxes.filter(w => w.minZ === 14.59 && w.maxZ === 17.41);
     expect(shelves).toHaveLength(3);
@@ -152,23 +152,42 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
       const quest = buildCartridgeStageGroup(city, material, models, true, 'quest');
       const small = wallBounds(flat), full = wallBounds(quest);
       expect(small).toHaveLength(full.length);
-      let lowered = 0;
+      let lowered = 0, lips = 0;
       full.forEach((box, i) => {
         const center = box.getCenter(new THREE.Vector3());
         const shelf = shelves.some(w => center.x > w.minX && center.x < w.maxX && center.z > w.minZ && center.z < w.maxZ);
         const actual = small[i];
-        if (!shelf) {
+        const lip = city.interdentalAlleys.some(({ endpointA: a, endpointB: b }) =>
+          Math.abs(center.x - (a.x + b.x) / 2) < 0.01 && Math.abs(center.z - a.z) < 2);
+        if (!shelf && !lip) {
           expect(actual.equals(box)).toBe(true);
           return;
         }
-        lowered++;
+        if (lip) lips++;
+        else lowered++;
         expect(actual.min.toArray()).toEqual(box.min.toArray());
         expect([actual.max.x, actual.max.z]).toEqual([box.max.x, box.max.z]);
         expect(box.max.y).toBeGreaterThan(2);
-        expect(actual.max.y - actual.min.y).toBeCloseTo((box.max.y - box.min.y) * 0.5, 5);
-        expect(actual.max.y - sampleTerrainHeight(city, center.x, center.z)).toBeGreaterThan(0.45);
+        expect(actual.max.y - actual.min.y).toBeCloseTo((box.max.y - box.min.y) * (lip ? 0.32 : 0.5), 5);
+        expect(actual.max.y - sampleTerrainHeight(city, center.x, center.z)).toBeGreaterThan(lip ? 0.1 : 0.45);
       });
       expect(lowered).toBe(models ? 8 : 3);
+      expect(lips).toBe(8);
+      const collar = (stage: typeof flat) => (stage.group.children[2] as THREE.Mesh).geometry.getAttribute('position');
+      const gum = collar(flat), original = collar(quest);
+      const seams = new Set<string>();
+      for (let i = 0; i < gum.count; i++) {
+        if (gum.getY(i) === original.getY(i)) continue;
+        const gap = city.interdentalAlleys.find(({ endpointA: a, endpointB: b }) =>
+          Math.abs(gum.getX(i) - (a.x + b.x) / 2) < 1 && Math.abs(gum.getZ(i) - a.z) < 4.6);
+        expect(gap).toBeDefined();
+        expect(gum.getY(i)).toBeLessThan(original.getY(i));
+        if (Math.abs(gum.getZ(i) - gap!.endpointA.z) < 0.6) {
+          expect(gum.getY(i)).toBeCloseTo(0.1);
+          seams.add(gap!.id);
+        }
+      }
+      expect(seams.size).toBe(4);
       flat.dispose();
       quest.dispose();
     }

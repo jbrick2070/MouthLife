@@ -57,8 +57,16 @@ public enum ToothModels {
 
     /// Change the crown height above its buried foot. Keep the collision footprint.
     public static func wallHeightScale(_ cartridge: WorldCartridge, wall: AABB2D) -> Double {
-        // Only the three long reef shelves cross the path. Leave the dividers and zip walls tall.
-        if cartridge.hostId == "geyser_reef" && wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ) { return 0.5 }
+        if cartridge.hostId == "geyser_reef" {
+            if wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ) { return 0.5 }
+            // Only the two flanking teeth at each crossing, never the divider.
+            for gap in cartridge.interdentalAlleys {
+                let a = gap.endpointA, b = gap.endpointB
+                guard wall.minX > min(a.x, b.x), wall.maxX < max(a.x, b.x) else { continue }
+                if wall.minZ == a.z + gap.width / 2 || wall.maxZ == a.z - gap.width / 2 { return 0.32 }
+            }
+            return 1
+        }
         let canals = cartridge.hostId == "lantern_canals"
         guard canals || cartridge.hostId == "prism_vault" else { return 1 }
         // Match each lock by its inside face. The wings trail across the north landing.

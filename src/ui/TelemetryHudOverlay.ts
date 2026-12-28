@@ -23,7 +23,7 @@ import type { InputManager } from '../engine/InputManager';
 import type { PauseMenuGamepadCommand } from '../engine/pauseMenuGamepad';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
 import { readStageZoom } from '../engine/comfortPrefs';
-import { isDepthZip, nextStageZoom } from '../engine/render/brushCamera';
+import { isDepthZip, nextStageZoom, reefDeckClearance } from '../engine/render/brushCamera';
 import type { SceneManager } from '../engine/render/SceneManager';
 import type { WorldSession } from '../engine/sim/WorldSession';
 import type { OverlayView, QualityTier, Vec2 } from '../engine/types';
@@ -1131,8 +1131,14 @@ export class TelemetryHudOverlay implements OverlayView {
       // the prompt. Clear the wing without shifting a long translation off screen.
       const pier = cart.hostId === 'lantern_canals' && hint.alley.id === 'alley_pier' && hint.entry.z < hint.exit.z;
       const room = Math.max(0, sp.x - beside - halfW - 8);
-      const lift = pier ? this.frameBounds.h * 0.1 : 0;
-      const offset = sidewaysLock ? (leftFits ? -beside - Math.min(room, lift) : rightFits ? beside : 0) : 0;
+      const reef = cart.hostId === 'geyser_reef';
+      const lift = this.frameBounds.h * (pier ? 0.1 : reef ? 0.13 : 0);
+      // Keep the long keyboard hint and the short phone's prompt toward
+      // the landing so they clear the foil on the way back out.
+      const across = reef && w > this.frameBounds.h
+        ? (touch ? reefDeckClearance(this.frameBounds.h) : 1) : 0;
+      const offset = sidewaysLock ? (leftFits ? -beside - Math.min(room, lift) : rightFits ? beside : 0)
+        : Math.sign(hint.exit.x - hint.entry.x) * across * (halfW + 64);
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x + offset));
       const minBottomY = hudBottom + promptH + 8;
       const maxBottomY = Math.max(minBottomY, deckTop - 8);

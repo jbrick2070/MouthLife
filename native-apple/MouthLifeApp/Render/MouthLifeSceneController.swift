@@ -2265,11 +2265,18 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 camCurrentLookAt.z += move
             }
             fitHydraFrame()
-            if appMode == .arcade, BrushCamera.isPortrait(aspect: Double(viewportAspect)),
-               activeSession?.cartridge.hostId == "lantern_canals" {
-                let extra = Float(BrushCamera.canalPanCatchUp(
-                    lookZ: Double(targets.look.z), zoom: stageZoomShown, dt: Double(dt)
-                ))
+            if appMode == .arcade, activeSession?.hydraII == true, CitySkylineBuilder.testCameraAt == nil {
+                let host = activeSession?.cartridge.hostId
+                let extra: Float
+                if host == "geyser_reef" {
+                    extra = Float(BrushCamera.followFactor(rate: 18, dt: Double(dt)))
+                } else if host == "lantern_canals", BrushCamera.isPortrait(aspect: Double(viewportAspect)) {
+                    extra = Float(BrushCamera.canalPanCatchUp(
+                        lookZ: Double(targets.look.z), zoom: stageZoomShown, dt: Double(dt)
+                    ))
+                } else {
+                    extra = 0
+                }
                 camCurrentPos.x += (targets.pos.x - camCurrentPos.x) * extra
                 camCurrentLookAt.x += (targets.look.x - camCurrentLookAt.x) * extra
             }

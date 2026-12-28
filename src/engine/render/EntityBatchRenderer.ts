@@ -1333,6 +1333,13 @@ export class EntityBatchRenderer {
       const ground = Math.max(session.probeY, groundUnder(cart, session.probePos.x, session.probePos.z, PROBE_RADIUS));
       this.probeGroup.position.y = ground + 0.52;
     }
+    // The banked wing dips under the reef lip halfway across. Let the
+    // craft skim the floss, coming back to its usual height at either end.
+    if (!report && this.trinkets && cart.hostId === 'geyser_reef' && session.probeZip) {
+      const { elapsed, duration } = session.probeZip;
+      const t = duration > 0 ? elapsed / duration : 1;
+      this.probeGroup.position.y += 2 * t * (1 - t);
+    }
     this.sweepHeight = hull ? this.probeGroup.position.y : session.probeY + 0.52;
     // The fallback can hover 0.18 higher and bank a wing up another 0.12.
     this.foilHover = hull ? 0 : 0.30;

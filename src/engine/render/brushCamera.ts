@@ -582,6 +582,53 @@ export function fitHydraFrame(
   look.z += move;
 }
 
+/** How much room to leave for the thumb deck and zip hint on a short landscape phone. */
+export function reefDeckClearance(height: number): number {
+  return clamp((430 - height) / 110, 0, 1);
+}
+
+function reefCamera(
+  look: Vec3, up: number, back: number, probeX: number, probeZ: number,
+  portrait: boolean, zoom: number, aspect: number, height: number
+): CameraPose {
+  // Give the entry and the landing room together. The four horizontal zips
+  // are symmetric about the centre of the stage. Stay on the same bearing.
+  const dx = probeX - (probeX < 32 ? 21.3 : 42.7);
+  const south = probeZ >= 16;
+  const dz = probeZ - (south ? 22 : 10);
+  const lane = 1 - smoothstep(1.8, 5.8, Math.abs(dz));
+  const approach = (1 - smoothstep(4.7, 10.6, Math.abs(dx))) * lane;
+  const close = clamp(zoom - 1, 0, 1);
+  const slope = Math.max(0.21, aspect * Math.tan(fovDeg(aspect) * Math.PI / 360));
+  const distance = Math.hypot(up, back);
+  const half = slope * distance;
+  // Pan toward the middle by the time the zip is armed (1.8 from
+  // centre plus 1.65 reach). Ease out again over the next island.
+  const lead = portrait ? 2.05 : clamp(7.95 - half, 0, 1.7);
+  look.x -= clamp(dx / 3.25, -1, 1) * lead * (1 - smoothstep(3.45, 10.6, Math.abs(dx))) * lane;
+  if (portrait) {
+    // Follow the crown of the hill and look down across both ends of the zip.
+    const span = (4.75 - 0.48 * close) / slope;
+    // Keep room outside the lane for a turn over the acid pool.
+    const turnRoom = Math.max(1, ((2.45 - 0.2 * close) / slope + 0.65) / distance);
+    const along = south ? -2.6 : 1;
+    const sinPitch = 0.74, cosPitch = Math.sqrt(1 - sinPitch * sinPitch);
+    const length = span - cosPitch * along + 0.35;
+    look.z = mix(look.z, probeZ + along, approach);
+    up = mix(up * turnRoom, length * sinPitch, approach);
+    back = mix(back * turnRoom, length * cosPitch, approach);
+  } else {
+    // A short phone needs extra space for the landing above the thumb deck.
+    const short = reefDeckClearance(height);
+    const fit = (4.95 - 0.45 * close) / slope + 1.7 + 1.4 * short;
+    const gain = 1 + Math.max(0, fit / distance - 1) * approach;
+    look.z += short * (1.5 - 0.75 * close) * approach;
+    up *= gain;
+    back *= gain;
+  }
+  return { pos: vec3(look.x, look.y + up, look.z + back), look };
+}
+
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */
 export function stageCamera(
   probeX: number,
@@ -705,8 +752,11 @@ export function stageCamera(
     const lane = smoothstep(15, 17.5, probeX) * (1 - smoothstep(10, 18, probeZ));
     rise += lift * lane * (1 - 1 / z1) / (1 - 1 / full);
   }
-  const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayZ = (portrait ? STAGE_BACK_PORTRAIT : canals ? 6 : STAGE_BACK_LANDSCAPE) - ahead;
+  const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
+  if (hostId === 'geyser_reef') {
+    return reefCamera(look, awayY / z1, awayZ / z1, probeX, probeZ, portrait, zoom, aspect, height);
+  }
   return {
     pos: vec3(look.x, look.y + awayY / z1 + rise, look.z + awayZ / z1 + rise * awayZ / awayY),
     look,

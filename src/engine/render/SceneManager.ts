@@ -1937,11 +1937,15 @@ export class SceneManager {
     }
     if (this.currentMode === 'ARCADE' && session.hydraII) {
       this.fitStage(session, deckTop, keysTop, hudBottom);
-    }
-    if (this.currentMode === 'ARCADE' && portraitView && session.cartridge?.hostId === 'lantern_canals') {
-      const extra = canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt);
-      this.rigPos.x += (desiredPos.x - this.rigPos.x) * extra;
-      this.currentLookAt.x += (desiredLook.x - this.currentLookAt.x) * extra;
+      // Keep the turning wing in frame as we leave a crossing. Move the
+      // eye and aim together so this never steers the ship or yaws the view.
+      const host = session.cartridge?.hostId;
+      const extra = portraitView && host === 'lantern_canals' ? canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt)
+        : host === 'geyser_reef' ? followFactor(18, dt) : 0;
+      if (extra > 0) {
+        this.rigPos.x += (desiredPos.x - this.rigPos.x) * extra;
+        this.currentLookAt.x += (desiredLook.x - this.currentLookAt.x) * extra;
+      }
     }
     this.camera.position.copy(this.rigPos);
     this.camera.lookAt(this.currentLookAt);

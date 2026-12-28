@@ -653,7 +653,20 @@ export function buildCartridgeStageGroup(
     const collarWave = collar * (0.62 + 0.75 * papilla);
     const outerFalloff = marginDist < -2.0 ? Math.max(-2.6, (marginDist + 2.0) * 0.28) : 0;
     const insideDip = marginDist > 0.6 ? -1.4 : 0;
-    gPos.setY(i, -0.15 + collarWave + outerFalloff + insideDip);
+    let crest = -0.15 + collarWave + outerFalloff + insideDip;
+    // The adjoining masks put a second gum crest across the reef bridges.
+    // Dip the seam under the floss, leaving the outer collar alone.
+    if (flat && cartridge.hostId === 'geyser_reef' && crest > 0.1) {
+      for (const { endpointA: a, endpointB: b } of cartridge.interdentalAlleys) {
+        const dz = Math.abs(z - a.z);
+        if (dz < 4.6 && Math.abs(x - (a.x + b.x) / 2) < 1) {
+          // Rise again under the tall divider, past the two low teeth.
+          crest = 0.1 + (crest - 0.1) * smoothstep(3.4, 4.6, dz);
+          break;
+        }
+      }
+    }
+    gPos.setY(i, crest);
     // Shade deepens down the collar's inner slope, darkest in the crease where it meets the crown.
     gCols[i * 3] = 0.96 - 0.44 * smoothstep(-0.45, 0.6, marginDist);
     gCols[i * 3 + 1] = Math.min(1, collar * (0.6 + 0.4 * papilla));

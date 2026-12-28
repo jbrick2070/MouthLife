@@ -769,6 +769,38 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
+    func testReefApproachFramesTheLandingAndBothWings() {
+        for (w, h) in [(390.0, 844.0), (320.0, 812.0), (568.0, 320.0), (844.0, 390.0), (1280.0, 720.0)] {
+            let fov = BrushCamera.fovDeg(aspect: w / h)
+            let focal = h / (2 * tan(fov * .pi / 360))
+            for zoom in [1.0, 1.5, 2.0] {
+                for dir in [-1.0, 1.0] {
+                    let center = 32 + dir * 10.7
+                    for z in [10.0, 22.0] {
+                        let x = center - dir * 3.4
+                        let rig = BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: w < h, zoom: zoom,
+                                                         hostId: "geyser_reef", aspect: w / h, height: h)
+                        XCTAssertEqual(rig.pos.x, rig.look.x)
+                        XCTAssertGreaterThan(rig.pos.z, rig.look.z)
+                        func clearance(_ point: SIMD3<Double>) -> Double {
+                            let depth = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).depth
+                            return w / 2 - abs(point.x - rig.pos.x) * focal / depth
+                        }
+                        // The outside of the ring and the opposite wing at the limit of zip range.
+                        XCTAssertGreaterThan(clearance(SIMD3(center + dir * 2.34, 0.35, z)), 5)
+                        XCTAssertGreaterThan(clearance(SIMD3(x - dir * 1.55, 1.35, z + 0.1)), 5)
+                        if zoom == 2 && w == 390 && dir < 0 && z == 22 {
+                            assertVec(rig.pos, SIMD3(22.65, 13.129600, 30.788507))
+                        }
+                        if zoom == 2 && w == 568 && dir > 0 && z == 10 {
+                            assertVec(rig.pos, SIMD3(41, 4.859835, 16.885342))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func testMovingPastCollegeWharfAndBackKeepsTheShipInFrameAndTheLockAtTheGem() {
         for (w, h) in [(390.0, 844.0), (320.0, 812.0), (768.0, 1024.0)] {
             let fov = BrushCamera.fovDeg(aspect: w / h)

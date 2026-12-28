@@ -809,6 +809,27 @@ describe('the other screens', () => {
     }
   });
 
+  it('frames the landing and both wings on the approach to each reef gap', () => {
+    for (const [w, h] of [[390, 844], [320, 812], [568, 320], [844, 390], [1280, 720]]) {
+      const camera = new PerspectiveCamera(fovDeg(w / h), w / h);
+      const clearance = (point: Vector3) => (1 - Math.abs(point.project(camera).x)) * w / 2;
+      for (const zoom of [1, 1.5, 2]) for (const dir of [-1, 1]) for (const z of [10, 22]) {
+        const center = 32 + dir * 10.7, x = center - dir * 3.4;
+        const { pos, look } = stageCamera(x, z, isPortrait(w / h), 64, 32, zoom, 'geyser_reef', w / h, h);
+        expect(pos.x).toBe(look.x);
+        expect(pos.z).toBeGreaterThan(look.z);
+        camera.position.set(pos.x, pos.y, pos.z);
+        camera.lookAt(look.x, look.y, look.z);
+        camera.updateMatrixWorld();
+        // The outer edge of the landing ring and the opposite wing just inside zip range.
+        expect(clearance(new Vector3(center + dir * 2.34, 0.35, z))).toBeGreaterThan(5);
+        expect(clearance(new Vector3(x - dir * 1.55, 1.35, z + 0.1))).toBeGreaterThan(5);
+        if (zoom === 2 && w === 390 && dir < 0 && z === 22) closeVec(pos, v(22.65, 13.129600, 30.788507));
+        if (zoom === 2 && w === 568 && dir > 0 && z === 10) closeVec(pos, v(41, 4.859835, 16.885342));
+      }
+    }
+  });
+
   it('keeps the moving ship in frame past College Wharf and back without losing the lock', () => {
     for (const [w, h] of [[390, 844], [320, 812], [768, 1024]]) {
       const camera = new PerspectiveCamera(fovDeg(w / h), w / h);

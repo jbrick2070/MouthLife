@@ -132,6 +132,16 @@ describe('HYDRA-II', () => {
           const lock = flat && endpointA.x === endpointB.x;
           expect([probeGroup.rotation.x, probeGroup.rotation.z, probeGroup.scale.x])
             .toEqual(lock ? [0, 0, 1] : [0.25, -0.18, 1.25]);
+          // Keep flight time and world position intact. Only the flat reef
+          // needs lift over the intervening lip while the hull is banked.
+          const start = batch.hullHeight;
+          const zip = session.probeZip!;
+          for (const t of [0.5, 1]) {
+            zip.elapsed = zip.duration * t;
+            batch.update({ dt: 0, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+              companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+            expect(batch.hullHeight - start).toBeCloseTo(flat && id === 'world_6' && t === 0.5 ? 0.5 : 0);
+          }
         });
       }
       batch.dispose();
@@ -160,6 +170,28 @@ describe('HYDRA-II', () => {
     });
     return { hud, attrs, classes, prompt };
   }
+
+  it('places the reef zip above the ship or toward the landing on a short phone', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
+    const { hud } = zipHud(session);
+    hud.legend = hud.legendNow();
+    const { endpointA: a, endpointB: b } = session.cartridge.interdentalAlleys[0];
+    for (const [entry, exit] of [[a, b], [b, a]]) {
+      session.probePos = { ...entry };
+      hud.frameBounds = { w: 390, h: 844, hudBottom: 81, deckTop: 750 };
+      hud.tickZipPrompt();
+      expect(hud.zipScreenBox.cy + hud.zipScreenBox.halfH).toBeLessThan(200);
+      hud.frameBounds = { w: 844, h: 390, hudBottom: 81, deckTop: 296 };
+      hud.tickZipPrompt();
+      expect((hud.zipScreenBox.cx - 260) * Math.sign(exit.x - entry.x)).toBeGreaterThan(24);
+      hud.frameBounds = { w: 568, h: 320, hudBottom: 81, deckTop: 226 };
+      hud.tickZipPrompt();
+      const { cx, halfW } = hud.zipScreenBox;
+      expect((cx - 260) * Math.sign(exit.x - entry.x)).toBeGreaterThan(halfW);
+      expect(Math.min(cx, 568 - cx)).toBeGreaterThan(halfW);
+    }
+  });
 
   it('keeps the first Baltimore Zip prompt off both wings and on screen', () => {
     const session = new WorldSession(new EventBus());

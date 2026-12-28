@@ -625,6 +625,44 @@ public enum BrushCamera {
         return SIMD3(0, lift, move)
     }
 
+    /// Show both ends of a reef crossing on the same bearing. Keep in step with brushCamera.ts.
+    private static func reefCamera(
+        look base: SIMD3<Double>, offset: SIMD3<Double>, probeX: Double, probeZ: Double,
+        portrait: Bool, zoom: Double, aspect: Double, height: Double
+    ) -> CameraPose {
+        var look = base, up = offset.y, back = offset.z
+        let dx = probeX - (probeX < 32 ? 21.3 : 42.7)
+        let south = probeZ >= 16
+        let dz = probeZ - (south ? 22 : 10)
+        let lane = 1 - smoothstep(1.8, 5.8, abs(dz))
+        let approach = (1 - smoothstep(4.7, 10.6, abs(dx))) * lane
+        let close = clamp(zoom - 1, 0, 1)
+        let slope = max(0.21, aspect * tan(fovDeg(aspect: aspect) * .pi / 360))
+        let distance = hypot(up, back)
+        // The zip is armed 1.65 units from the entry, 3.45 from the middle.
+        let lead = portrait ? 2.05 : clamp(7.95 - slope * distance, 0, 1.7)
+        look.x -= clamp(dx / 3.25, -1, 1) * lead * (1 - smoothstep(3.45, 10.6, abs(dx))) * lane
+        if portrait {
+            let span = (4.75 - 0.48 * close) / slope
+            let turnRoom = max(1, ((2.45 - 0.2 * close) / slope + 0.65) / distance)
+            let along = south ? -2.6 : 1.0
+            let sinPitch = 0.74, cosPitch = sqrt(1 - sinPitch * sinPitch)
+            let length = span - cosPitch * along + 0.35
+            look.z = mix(look.z, probeZ + along, approach)
+            up = mix(up * turnRoom, length * sinPitch, approach)
+            back = mix(back * turnRoom, length * cosPitch, approach)
+        } else {
+            // Leave the landing visible above the thumb deck on short phones.
+            let short = clamp((430 - height) / 110, 0, 1)
+            let fit = (4.95 - 0.45 * close) / slope + 1.7 + 1.4 * short
+            let gain = 1 + max(0, fit / distance - 1) * approach
+            look.z += short * (1.5 - 0.75 * close) * approach
+            up *= gain
+            back *= gain
+        }
+        return CameraPose(pos: look + SIMD3(0, up, back), look: look)
+    }
+
     public static func stageCamera(
         probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0,
         zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720,
@@ -735,6 +773,10 @@ public enum BrushCamera {
             rise += lift * lane * (1 - 1 / z1) / (1 - 1 / full)
         }
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
+        if hostId == "geyser_reef" {
+            return reefCamera(look: look, offset: away / z1, probeX: probeX, probeZ: probeZ,
+                              portrait: portrait, zoom: zoom, aspect: aspect, height: height)
+        }
         var pos = look + away / z1
         pos.y += rise
         pos.z += rise * away.z / away.y

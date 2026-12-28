@@ -37,9 +37,15 @@ const WALL_TALL = 2.95;
 
 /** Change the crown height above its buried foot. Keep the collision footprint. */
 export function flatWallScale(c: WorldCartridge, wall: AABB2D): number {
-  // The three long reef shelves run across the path. Keep their crowns
-  // below the wings without shortening the dividers or the sides of a zip.
-  if (c.hostId === 'geyser_reef' && wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ)) return 0.5;
+  if (c.hostId === 'geyser_reef') {
+    if (wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ)) return 0.5;
+    for (const { endpointA: a, endpointB: b, width } of c.interdentalAlleys) {
+      // Only the two flanking teeth at each crossing, never the divider.
+      if (wall.minX <= Math.min(a.x, b.x) || wall.maxX >= Math.max(a.x, b.x)) continue;
+      if (wall.minZ === a.z + width / 2 || wall.maxZ === a.z - width / 2) return 0.32;
+    }
+    return 1;
+  }
   const canals = c.hostId === 'lantern_canals';
   if (!canals && c.hostId !== 'prism_vault') return 1;
   // Match each lock by its inside face. The wings trail across the north landing.
