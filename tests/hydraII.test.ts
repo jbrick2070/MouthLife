@@ -622,6 +622,44 @@ describe('HYDRA-II', () => {
     }
   });
 
+  it('keeps tablet rewards on the side opposite the room that earned them, even after a turn', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud } = zipHud(session);
+    const labels = Array.from({ length: 5 }, (_, i) => ({
+      el: { style: { transform: '' } }, active: true, age: 0, life: 1.3,
+      wx: 47, wy: 2, wz: 22, placement: i ? 'pilot' : 'east', pilotRight: true,
+    }));
+    Object.assign(hud, {
+      mode: 'ARCADE', stripMargin: 36, callouts: labels,
+      frameBounds: { w: 768, h: 1024, stripLeft: 12, hudBottom: 176, deckTop: 875 },
+      frameOccupiedBoxes: [], labelSize: () => ({ w: 146, h: 49 }),
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 540, y: 440, visible: true }) },
+    });
+    const positions = () => {
+      hud.tickCallouts(1 / 60);
+      return labels.map(c => c.el.style.transform.split('(')[1].split(',').map(parseFloat).slice(0, 2));
+    };
+    session.probePos = { x: 47, z: 22 };
+    const lowerRoom = positions();
+    expect(lowerRoom.some(([x]) => x < 200)).toBe(true);
+    for (const [i, [x, y]] of lowerRoom.entries()) {
+      expect(y - 49).toBeGreaterThan(176);
+      expect(y).toBeLessThan(410);
+      for (const [a, b] of lowerRoom.slice(0, i)) {
+        expect(Math.abs(x - a) > 146 || Math.abs(y - b) > 49).toBe(true);
+      }
+    }
+    session.probePos = { x: 38, z: 13 };
+    expect(positions()).toEqual(lowerRoom);
+    // The first crossing leaves the upper corner for the return button.
+    labels[0].wz = 10;
+    expect(positions()[0][1]).toBeGreaterThan(800);
+    // Standard text has no advice margin and keeps the normal corner.
+    hud.stripMargin = 0;
+    expect(positions()[0][1]).toBeLessThan(250);
+  });
+
   it('shares the portrait stack with long return rewards without losing either combo', () => {
     for (const [city, placement] of [['world_7', 'lock'], ['world_8', 'east'], ['world_8', 'west']]) {
       const session = new WorldSession(new EventBus());

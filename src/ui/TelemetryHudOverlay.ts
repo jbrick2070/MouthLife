@@ -977,6 +977,14 @@ export class TelemetryHudOverlay implements OverlayView {
     return this.mode === 'ARCADE' && (host === 'prism_vault' || host === 'lantern_canals');
   }
 
+  // In portrait only the enlarged Vault tablet layout reserves a row
+  // below the meter. Use the measured layout so rotation, standard text
+  // and split-screen play follow the same rules as the status card.
+  private get vaultTablet(): boolean {
+    return this.session.cartridge?.hostId === 'prism_vault' &&
+      this.frameBounds.w <= this.frameBounds.h && (this.stripMargin ?? 0) > 0;
+  }
+
   /** The return ring can sweep through the corner as the camera catches
    * up. Allow a little room around the rim for the next frame of travel. */
   private landingBox(exit: Vec2): ScreenBox {
@@ -993,12 +1001,19 @@ export class TelemetryHudOverlay implements OverlayView {
     const { stripLeft, hudBottom, deckTop, w } = this.frameBounds;
     const halfW = width * 0.55, halfH = height * 0.55; // include the pop
     const margin = Math.max(10, stripLeft, this.frameBounds.sideInset ?? 0);
-    const anchor = { cx: margin + halfW, cy: deckTop, halfW, halfH };
+    // Use the bank opposite the room where the reward was earned.
+    // Keeping the original side of the drop avoids jumping between
+    // the top and bottom corners as the ship turns.
+    const above = this.vaultTablet && c.wz >= 16;
+    const anchor = { cx: margin + halfW, cy: above ? hudBottom : deckTop, halfW, halfH };
     if (anchor.cx + halfW > w - margin) return null;
     if (c.pilotRight) anchor.cx = w - anchor.cx;
     const { stripRight, stripBottom, cornerBottom } = this.frameBounds;
+    // A zip, two combos and a germ can arrive together. Fill the
+    // opposite corner before the upper column reaches the wings.
+    const bottom = above ? hudBottom + (deckTop - hudBottom) / 3 : deckTop;
     const column = () => findWayfinderLabelY(anchor,
-      (anchor.cx - halfW > stripRight ? cornerBottom : hudBottom) + 4, deckTop - 4, occupied);
+      (anchor.cx - halfW > stripRight ? cornerBottom : hudBottom) + 4, bottom - 4, occupied);
     let cy = column();
     if (cy === null) {
       anchor.cx = w - anchor.cx;
@@ -1062,10 +1077,10 @@ export class TelemetryHudOverlay implements OverlayView {
       }
       let x = sp.x;
       let bottomY = sp.y;
-      // When a translated zip reward takes up more than half the phone,
-      // it cannot sit beside the return button. Share the combo stack.
+      // On a tablet the Vault's return button can swing through the
+      // upper corner. Share the combo stack as on a narrow phone.
       const reward = c.placement === 'east' || c.placement === 'west' || c.placement === 'lock';
-      const stackReward = reward && w < this.frameBounds.h && pillW * 2 + 20 > w;
+      const stackReward = reward && (this.vaultTablet || (w < this.frameBounds.h && pillW * 2 + 20 > w));
       const pilot = (c.placement === 'pilot' || stackReward) && this.usesPilotStack
         ? this.pilotSlot(c, pillW, pillH, calloutBoxes) : null;
       let top = hudBottom;
