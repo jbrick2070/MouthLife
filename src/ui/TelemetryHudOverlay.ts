@@ -972,6 +972,12 @@ export class TelemetryHudOverlay implements OverlayView {
     };
   }
 
+  // Keep the small landscape layout in sync with the Vault HUD in main.css.
+  private get compactVault(): boolean {
+    const { w, h } = this.frameBounds;
+    return this.session.cartridge?.hostId === 'prism_vault' && w > h && w >= 500 && w <= 700 && h <= 520;
+  }
+
   private get usesPilotStack(): boolean {
     const host = this.session.cartridge?.hostId;
     return this.mode === 'ARCADE' && (host === 'prism_vault' || host === 'lantern_canals');
@@ -1102,6 +1108,11 @@ export class TelemetryHudOverlay implements OverlayView {
         if (x + gap + pillW / 2 + 8 <= w) x += gap;
         else if (x - gap - pillW / 2 - 8 >= 0) x -= gap;
         else bottomY = Math.min(bottomY, this.frameBounds.h * 0.3);
+        // A narrow landing may put the reward's pop inside a cutout.
+        if (this.compactVault) {
+          const edge = (this.frameBounds.sideInset ?? 0) + pillW * 0.55;
+          x = Math.max(edge, Math.min(w - edge, x));
+        }
       }
       if (!pilot && drop && c.placement !== 'lock') {
         const beside = this.frameBounds.h * 0.27 + pillW * 0.55;
@@ -1277,8 +1288,11 @@ export class TelemetryHudOverlay implements OverlayView {
       // the landing so they clear the foil on the way back out.
       const across = acrossGap && w > this.frameBounds.h
         ? (touch && reef ? zipDeckClearance(this.frameBounds.h) : 1) : 0;
+      // At 2× the Vault wings sweep farther past a horizontal mouth as
+      // the screen gets taller. Keep the prompt on the landing side.
+      const wing = touch && this.compactVault ? Math.max(64, this.frameBounds.h * 0.22) : 64;
       const offset = sidewaysLock ? (leftFits ? -beside - Math.min(room, lift) : rightFits ? beside : 0)
-        : Math.sign(hint.exit.x - hint.entry.x) * across * (halfW + 64);
+        : Math.sign(hint.exit.x - hint.entry.x) * across * (halfW + wing);
       const edge = Math.max(8, this.frameBounds.sideInset ?? 0);
       const clampedX = Math.max(halfW + edge, Math.min(w - halfW - edge, sp.x + offset));
       const minBottomY = hudBottom + promptH + 8;

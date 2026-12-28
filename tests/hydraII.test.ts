@@ -457,6 +457,28 @@ describe('HYDRA-II', () => {
     expect(vaultGoal(session)).toBeUndefined();
   });
 
+  it('keeps both directions of the last Vault zip clear of the banking wing on a small phone', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud } = zipHud(session);
+    hud.legend = hud.legendNow();
+    hud.frameBounds = { w: 640, h: 360, hudBottom: 90, deckTop: 266, sideInset: 16 };
+    hud.sceneMgr.worldToScreen = () => ({ x: 320, y: 157, visible: true });
+    hud.labelSize = () => ({ w: 176, h: 41 });
+    // At 2× the wing reaches 72 px beyond the projected mouth during the return.
+    const { endpointA: a, endpointB: b } = session.cartridge.interdentalAlleys[2];
+    for (const [entry, exit] of [[a, b], [b, a]]) {
+      session.probePos = { ...entry };
+      hud.tickZipPrompt();
+      const { active, cx, cy, halfW, halfH } = hud.zipScreenBox;
+      expect(active).toBe(true);
+      expect((cx - 320) * Math.sign(exit.x - entry.x) - halfW).toBeGreaterThan(72);
+      expect(Math.min(cx, 640 - cx) - halfW).toBeGreaterThanOrEqual(16);
+      expect(cy - halfH).toBeGreaterThan(90);
+      expect(cy + halfH).toBeLessThan(266);
+    }
+  });
+
   it('leaves the drop open between the Prism Vault return button and the Surge reward', () => {
     const bus = new EventBus(), session = new WorldSession(bus);
     session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
@@ -480,6 +502,14 @@ describe('HYDRA-II', () => {
     hud.sceneMgr.worldToScreen = () => ({ x: 195, y: 450, visible: true });
     hud.tickCallouts(1 / 60);
     expect(Number(style.transform.split(', ')[1].split('px')[0])).toBeLessThan(300);
+    // At full size the reward grows another 8% during its entrance.
+    hud.frameBounds = { w: 500, h: 360, hudBottom: 90, deckTop: 266, sideInset: 24 };
+    hud.labelSize = () => ({ w: 95, h: 57 });
+    hud.sceneMgr.worldToScreen = () => ({ x: 250, y: 175, visible: true });
+    hud.tickCallouts(1 / 60);
+    const cx = parseFloat(style.transform.split('(')[1]);
+    expect(cx).toBeGreaterThan(370);
+    expect(cx + 95 * 0.54).toBeLessThanOrEqual(500 - 24);
   });
 
   it('keeps just the latest gain beside the exposed Star Dock gem, without swallowing other events', () => {

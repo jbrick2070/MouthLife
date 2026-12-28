@@ -3979,34 +3979,88 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
   border-radius: var(--radius-md);
 }
 
-/* Larger text on short phones. Let the button and reward wrap beside
-   the landing. Leave room for two combo steps at the chosen font size. */
-@media (orientation: landscape) and (min-width: 550px) and (max-width: 700px) and (max-height: 520px) {
-  /* Give Zoom a full target even beside a translated percentage. Two
-     lines of objective fit above the wing on a 320px-tall screen. */
+/* Small landscape screens need room for the whole Zoom button, the
+   percentage and a two-line goal. Keep the gap count beside the card
+   and leave both wings clear as the pilot banks out of the last gate. */
+@media (orientation: landscape) and (min-width: 500px) and (max-width: 700px) and (max-height: 520px) {
+  html:not([data-duo-axis]) .vault-stage {
+    --vault-strip: max(264px, 50vw - 34px - max(8px, var(--safe-left)));
+  }
   html[data-text-size]:not([data-duo-axis]) .vault-stage {
     --vault-strip: max(290px, 50vw - 34px - max(8px, var(--safe-left)));
+    --vault-zoom: 46px;
   }
-  html[data-text-size]:not([data-duo-axis]) .vault-stage .hud-top {
-    grid-template-columns: 40px 40px 46px 1fr;
+  html:not([data-duo-axis]) .vault-stage .hud-top {
+    max-width: var(--vault-strip);
+    grid-template-columns: 40px 40px var(--vault-zoom, 42px) 1fr;
     grid-template-rows: 20px 20px;
     column-gap: 3px;
     padding: 0 4px 8px;
-    margin-bottom: 2px; /* bank clearance at the last gate */
+    margin-bottom: 2px;
   }
-  html[data-text-size]:not([data-duo-axis]) .vault-stage #hud-clean-progress.zone-bar {
-    bottom: 1px;
+  html:not([data-duo-axis]) .vault-stage #hud-clean-progress.zone-bar { bottom: 1px; }
+  html:not([data-duo-axis]) .vault-stage #btn-hud-zoom { padding-inline: 0; }
+  html:not([data-duo-axis]) .vault-stage :is(#hud-timer, #hud-clean-pct) { grid-column: 4; }
+  html:not([data-duo-axis]) .vault-stage .hud-top .hud-objective { margin: 0; line-height: 16px; }
+  html:not([data-duo-axis]) .vault-stage .hud-toast:not(.hud-arrival) {
+    padding: 1px 6px;
+    line-height: 1.1;
+    text-wrap: balance;
   }
-  html[data-text-size]:not([data-duo-axis]) .vault-stage .hud-toast:not(.hud-arrival) {
-    padding-inline: 6px;
+  @media (width < 550px) {
+    html[data-text-size]:not([data-duo-axis]) .vault-stage {
+      --vault-strip: 280px;
+      --vault-zoom: 42px;
+    }
+    html:not([data-duo-axis]) .vault-stage .hud-toast {
+      position: absolute;
+      top: max(6px, var(--safe-top));
+      right: max(8px, var(--safe-right));
+      max-width: calc(100% - var(--vault-strip) - max(8px, var(--safe-left)) - max(8px, var(--safe-right)) - 8px);
+      margin: 0;
+    }
+    html:not([data-duo-axis]) .vault-stage .actuator-cluster { gap: 6px; }
+    html:not([data-duo-axis]) .vault-stage #btn-mob-scan { width: 56px; min-height: 56px; }
   }
-  html[data-text-size]:not([data-duo-axis]) .vault-stage #btn-hud-zoom { padding-inline: 0; }
-  html[data-text-size]:not([data-duo-axis]) .vault-stage :is(#hud-timer, #hud-clean-pct) { grid-column: 4; }
-  html[data-text-size]:not([data-duo-axis]) .vault-stage .hud-top .hud-objective {
-    margin: 0;
-    line-height: 16px;
+
+  /* Let the return prompt wrap beside the drop. The reward and two
+     combo steps can arrive together before the previous one fades. */
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer :where(.zip-prompt, .world-callout.tone-cyan, .world-callout.pilot-feedback) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+    border-radius: var(--radius-md);
+    text-wrap: balance;
+    /* On a taller screen the turn carries the wing closer to the edge. */
+    max-width: clamp(60px, 32vw - 26vh, 80px);
+    line-height: 1.06;
+    padding: 1px 3px;
   }
-  html[data-text-size]:not([data-duo-axis]) :is(.vault-stage, .canal-stage) ~ .callout-layer :where(.zip-prompt, .world-callout.tone-cyan) {
+  /* Allow for the cutout and the extra reach of a wing on taller screens. */
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer {
+    --vault-side: max(72px, 50vw - 51vh - max(var(--safe-left), var(--safe-right)));
+  }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer .world-callout.tone-cyan {
+    max-width: min(19vw, 102px);
+  }
+  html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer .pilot-feedback {
+    max-width: min(19vw, 102px, var(--vault-side));
+  }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer .world-callout.combo-feedback {
+    padding: 0 1px;
+    word-break: keep-all;
+  }
+  html[data-text-size]:not([data-duo-axis]) .vault-stage ~ .callout-layer .world-callout.combo-feedback {
+    max-width: min(clamp(78px, 15.5vw, 86px), var(--vault-side));
+    letter-spacing: normal;
+  }
+  html:not([data-duo-axis]) .vault-stage ~ .callout-layer .zip-prompt { max-width: min(30vw, 176px); }
+}
+
+/* Larger text on short phones. Let the button and reward wrap beside
+   the landing. Leave room for two combo steps at the chosen font size. */
+@media (orientation: landscape) and (min-width: 550px) and (max-width: 700px) and (max-height: 520px) {
+  html[data-text-size]:not([data-duo-axis]) .canal-stage ~ .callout-layer :where(.zip-prompt, .world-callout.tone-cyan) {
     white-space: normal;
     overflow-wrap: anywhere;
     text-align: center;
@@ -4014,12 +4068,12 @@ html:not([data-duo-axis]) :is(.vault-stage, .canal-stage) .hud-toast:not(.hud-ar
     max-width: 22vw;
     padding-inline: 5px;
   }
-  html[data-text-size]:not([data-duo-axis]) :is(.vault-stage, .canal-stage) ~ .callout-layer .zip-prompt {
+  html[data-text-size]:not([data-duo-axis]) .canal-stage ~ .callout-layer .zip-prompt {
     max-width: 30vw;
     line-height: 1.15;
     text-wrap: balance;
   }
-  html[data-text-size]:not([data-duo-axis]) :is(.vault-stage, .canal-stage) ~ .callout-layer .world-callout:is(.tone-cyan, .pilot-feedback) {
+  html[data-text-size]:not([data-duo-axis]) .canal-stage ~ .callout-layer .world-callout:is(.tone-cyan, .pilot-feedback) {
     padding-block: 1px;
     line-height: 1.12;
   }
