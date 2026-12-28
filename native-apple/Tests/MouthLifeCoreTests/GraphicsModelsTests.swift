@@ -8,15 +8,16 @@ final class GraphicsModelsTests: XCTestCase {
     }
     private var worlds: [WorldCartridge] { WorldRegistry.allWorlds }
 
-    func testLowCanalCrownsKeepTheirBuriedFeet() throws {
+    func testLoweredCrownsKeepTheirBuriedFeet() throws {
         let canal = try XCTUnwrap(worlds.first { $0.id == "world_7" })
         for world in worlds {
             let scale = world.id == canal.id ? 0.65 : 1.0
             for wall in world.wallBoxes {
-                XCTAssertEqual(ToothModels.wallHeightScale(world, wall: wall), scale)
+                let shelf = world.id == "world_6" && wall.minZ == 14.59 && wall.maxZ == 17.41
+                XCTAssertEqual(ToothModels.wallHeightScale(world, wall: wall), shelf ? 0.5 : scale)
             }
             let crowns = ToothModels.stagePlaces(world).filter { $0.quadCode != ToothModels.rimFlag }
-            var low = 0
+            var low = 0, shelfCrowns = 0
             for p in crowns {
                 let lock = world.interdentalAlleys.contains { gap in
                     let a = gap.endpointA, b = gap.endpointB
@@ -24,8 +25,17 @@ final class GraphicsModelsTests: XCTestCase {
                         && abs(Double(p.center.z) - (a.z + b.z) / 2) < 0.01 && abs(Double(p.center.x) - a.x) < 2
                 }
                 if lock { low += 1 }
-                XCTAssertEqual(Double(p.half.y) * 2, 2.95 * (lock ? 0.36 : scale), accuracy: 1e-6)
+                if world.id == "world_6" && p.center.z == 16 && p.yaw == 0 {
+                    shelfCrowns += 1
+                    XCTAssertEqual(Double(p.half.y) * 2, 2.95 * 0.5, accuracy: 1e-6)
+                    XCTAssertEqual(p.center.y - p.half.y, -0.5, accuracy: 1e-6)
+                    let floor = sampleTerrainHeight(cartridge: world, x: Double(p.center.x), z: 16)
+                    XCTAssertGreaterThan(Double(p.center.y + p.half.y) - floor, 0.45)
+                } else {
+                    XCTAssertEqual(Double(p.half.y) * 2, 2.95 * (lock ? 0.36 : scale), accuracy: 1e-6)
+                }
             }
+            XCTAssertEqual(shelfCrowns, world.id == "world_6" ? 8 : 0)
             XCTAssertEqual(low, world.id == "world_7" ? 8 : world.id == "world_8" ? 2 : 0)
         }
         let first = try XCTUnwrap(ToothModels.stagePlaces(canal).first)

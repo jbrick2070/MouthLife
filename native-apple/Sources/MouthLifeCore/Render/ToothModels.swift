@@ -55,11 +55,13 @@ public enum ToothModels {
     static let wallFoot = 0.75
     static let wallTall = 2.95
 
-    /// Match each wall by its inside face. The wings trail across the
-    /// lowered pair when landing at the north end of a lock.
+    /// Change the crown height above its buried foot. Keep the collision footprint.
     public static func wallHeightScale(_ cartridge: WorldCartridge, wall: AABB2D) -> Double {
+        // Only the three long reef shelves cross the path. Leave the dividers and zip walls tall.
+        if cartridge.hostId == "geyser_reef" && wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ) { return 0.5 }
         let canals = cartridge.hostId == "lantern_canals"
         guard canals || cartridge.hostId == "prism_vault" else { return 1 }
+        // Match each lock by its inside face. The wings trail across the north landing.
         for gap in cartridge.interdentalAlleys {
             let a = gap.endpointA, b = gap.endpointB
             guard a.x == b.x, wall.minZ > min(a.z, b.z), wall.maxZ < max(a.z, b.z) else { continue }

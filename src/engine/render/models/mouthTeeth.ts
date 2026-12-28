@@ -35,11 +35,14 @@ export interface CrownPlace {
 const WALL_FOOT = 0.75;
 const WALL_TALL = 2.95;
 
-/** Match the inside face of either flanking wall, as built by buildAlleyWalls.
- * Keep both below the foils, even when they trail over the north landing. */
+/** Change the crown height above its buried foot. Keep the collision footprint. */
 export function flatWallScale(c: WorldCartridge, wall: AABB2D): number {
+  // The three long reef shelves run across the path. Keep their crowns
+  // below the wings without shortening the dividers or the sides of a zip.
+  if (c.hostId === 'geyser_reef' && wall.maxX - wall.minX > 2 * (wall.maxZ - wall.minZ)) return 0.5;
   const canals = c.hostId === 'lantern_canals';
   if (!canals && c.hostId !== 'prism_vault') return 1;
+  // Match each lock by its inside face. The wings trail across the north landing.
   for (const { endpointA: a, endpointB: b, width } of c.interdentalAlleys) {
     if (a.x !== b.x || wall.minZ <= Math.min(a.z, b.z) || wall.maxZ >= Math.max(a.z, b.z)) continue;
     if (wall.maxX === a.x - width / 2 || wall.minX === a.x + width / 2) return 0.36;

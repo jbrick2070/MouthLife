@@ -7,7 +7,7 @@ import { SKYLINE_PROP_PLACE } from '../src/config/citySkylineGeometry';
 import { PROBE_RADIUS } from '../src/config/gameConfig';
 import { UPGRADE_CATALOG } from '../src/config/upgrades';
 import { decodeMesh } from '../src/engine/render/models/modelFile';
-import { buildAlleyWalls } from '../src/engine/physics/CollisionSystem';
+import { buildAlleyWalls, sampleTerrainHeight } from '../src/engine/physics/CollisionSystem';
 import { buildCartridgeStageGroup } from '../src/engine/render/CartridgeMeshBuilder';
 import { STAGE_RIM_FLAG, buildModelCrowns, stageCrownPlaces, type ToothModelName, type ToothModels } from '../src/engine/render/models/mouthTeeth';
 import { HOST_CITIES } from '../src/config/hostsAndHistory';
@@ -131,6 +131,50 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
     material.dispose();
   });
 
+  const wallBounds = (stage: ReturnType<typeof buildCartridgeStageGroup>) => {
+    const geo = (stage.group.children[1] as THREE.Mesh).geometry;
+    const pos = geo.getAttribute('position'), ids = geo.getAttribute('aToothId');
+    const boxes: THREE.Box3[] = [];
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; ++i) {
+      (boxes[ids.getX(i) - 1] ??= new THREE.Box3()).expandByPoint(v.fromBufferAttribute(pos, i));
+    }
+    return boxes;
+  };
+
+  it('keeps the three reef shelves solid and leaves the dividers, zips and Quest at full height', () => {
+    const city = PLAYABLE_CARTRIDGES.world_6;
+    const shelves = city.wallBoxes.filter(w => w.minZ === 14.59 && w.maxZ === 17.41);
+    expect(shelves).toHaveLength(3);
+    const material = new THREE.ShaderMaterial();
+    for (const models of [null, teeth('_stage')]) {
+      const flat = buildCartridgeStageGroup(city, material, models, true, 'flat');
+      const quest = buildCartridgeStageGroup(city, material, models, true, 'quest');
+      const small = wallBounds(flat), full = wallBounds(quest);
+      expect(small).toHaveLength(full.length);
+      let lowered = 0;
+      full.forEach((box, i) => {
+        const center = box.getCenter(new THREE.Vector3());
+        const shelf = shelves.some(w => center.x > w.minX && center.x < w.maxX && center.z > w.minZ && center.z < w.maxZ);
+        const actual = small[i];
+        if (!shelf) {
+          expect(actual.equals(box)).toBe(true);
+          return;
+        }
+        lowered++;
+        expect(actual.min.toArray()).toEqual(box.min.toArray());
+        expect([actual.max.x, actual.max.z]).toEqual([box.max.x, box.max.z]);
+        expect(box.max.y).toBeGreaterThan(2);
+        expect(actual.max.y - actual.min.y).toBeCloseTo((box.max.y - box.min.y) * 0.5, 5);
+        expect(actual.max.y - sampleTerrainHeight(city, center.x, center.z)).toBeGreaterThan(0.45);
+      });
+      expect(lowered).toBe(models ? 8 : 3);
+      flat.dispose();
+      quest.dispose();
+    }
+    material.dispose();
+  });
+
   it('lowers only the flanking pairs at all five locks, including the fallback ridges', () => {
     const material = new THREE.ShaderMaterial();
     for (const city of [PLAYABLE_CARTRIDGES.world_7, PLAYABLE_CARTRIDGES.world_8]) {
@@ -138,20 +182,10 @@ describe('the sculpted teeth (docs/graphics-refresh.md)', () => {
       for (const models of [null, teeth('_stage')]) {
         const flat = buildCartridgeStageGroup(city, material, models, true, 'flat');
         const table = buildCartridgeStageGroup(city, material, models, true, 'quest');
-        const bounds = (stage: typeof flat) => {
-          const geo = (stage.group.children[1] as THREE.Mesh).geometry;
-          const pos = geo.getAttribute('position'), ids = geo.getAttribute('aToothId');
-          const boxes: THREE.Box3[] = [];
-          const v = new THREE.Vector3();
-          for (let i = 0; i < pos.count; ++i) {
-            (boxes[ids.getX(i) - 1] ??= new THREE.Box3()).expandByPoint(v.fromBufferAttribute(pos, i));
-          }
-          return boxes;
-        };
         // Each flanking wall fills a single crown. The arch follows the last gap.
         const first = models ? stageCrownPlaces(city).findIndex(p => p.encodedQuad === STAGE_RIM_FLAG) - gaps.length * 2
           : city.wallBoxes.length;
-        const small = bounds(flat), full = bounds(table);
+        const small = wallBounds(flat), full = wallBounds(table);
         gaps.forEach((gap, n) => {
           for (const side of [0, 1]) {
             const index = first + 2 * n + side;
