@@ -730,6 +730,45 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
+    func testFirstLockStaysInViewAllTheWayToTheCollegeWharfHelper() {
+        func pier(_ w: Double, _ h: Double, _ x: Double, _ z: Double, _ zoom: Double) -> CameraPose {
+            BrushCamera.stageCamera(probeX: x, probeZ: z, portrait: BrushCamera.isPortrait(aspect: w / h),
+                                    zoom: zoom, hostId: "lantern_canals", aspect: w / h, height: h)
+        }
+        assertVec(pier(844, 390, 15, 7.5, 2).pos, SIMD3(12.543335, 9.777273, 15.506723))
+        assertVec(pier(390, 844, 15, 7.5, 2).pos, SIMD3(12.543335, 8.856551, 22.760995))
+        let sizes: [(Double, Double)] = [(844, 390), (568, 320), (390, 844), (320, 812),
+                                         (320, 568), (768, 1024), (800, 820), (1280, 720)]
+        for (w, h) in sizes {
+            let fov = BrushCamera.fovDeg(aspect: w / h)
+            let focal = h / (2 * tan(fov * .pi / 360))
+            var last = Double.infinity
+            for zoom in [1.0, 1.25, 1.5, 1.75, 2] {
+                let gem = pier(w, h, 15, 7.5, zoom)
+                XCTAssertLessThan(gem.pos.z, last)
+                last = gem.pos.z
+                var previous = pier(w, h, 9, 7.4, zoom).pos.x
+                for i in 1...36 {
+                    let x = 9 + Double(i) / 4
+                    let z = 7.4 + (x - 9) / 60
+                    let pose = pier(w, h, x, z, zoom)
+                    XCTAssertGreaterThanOrEqual(pose.pos.x - previous, -tol)
+                    XCTAssertLessThan(pose.pos.x - previous, 0.65)
+                    previous = pose.pos.x
+                    if x > 15 { continue }
+                    for end in [9.3, 10.7] {
+                        let bar = BrushCamera.picturePart(of: SIMD3(end, 0.18, 12.18), pose: pose, verticalFovDeg: fov)
+                        XCTAssertGreaterThan(w / 2 - abs(end - pose.pos.x) * focal / bar.depth, 8)
+                        XCTAssertGreaterThan((1 - bar.down) * h, 8)
+                    }
+                    let wing = BrushCamera.picturePart(of: SIMD3(x + 1.45, 2.4, z + 0.2), pose: pose, verticalFovDeg: fov)
+                    XCTAssertGreaterThan(w / 2 - (x + 1.45 - pose.pos.x) * focal / wing.depth, 5)
+                }
+                XCTAssertEqual(previous, 18, accuracy: tol)
+            }
+        }
+    }
+
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
         let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host, aspect: 844.0 / 390, height: 390)

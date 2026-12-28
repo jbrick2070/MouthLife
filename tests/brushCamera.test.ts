@@ -765,6 +765,45 @@ describe('the other screens', () => {
     }
   });
 
+  it('keeps the first lock in view all the way to the College Wharf helper', () => {
+    const pier = (w: number, h: number, x: number, z: number, zoom: number) =>
+      stageCamera(x, z, isPortrait(w / h), 64, 32, zoom, 'lantern_canals', w / h, h);
+    closeVec(pier(844, 390, 15, 7.5, 2).pos, v(12.543335, 9.777273, 15.506723));
+    closeVec(pier(390, 844, 15, 7.5, 2).pos, v(12.543335, 8.856551, 22.760995));
+    for (const [w, h] of [[844, 390], [568, 320], [390, 844], [320, 812], [320, 568], [768, 1024], [800, 820], [1280, 720]]) {
+      const camera = new PerspectiveCamera(fovDeg(w / h), w / h);
+      let last = Infinity;
+      for (const zoom of [1, 1.25, 1.5, 1.75, 2]) {
+        const gem = pier(w, h, 15, 7.5, zoom);
+        expect(gem.pos.z).toBeLessThan(last);
+        last = gem.pos.z;
+        let previous = pier(w, h, 9, 7.4, zoom).pos.x;
+        for (let i = 1; i <= 36; i++) {
+          const x = 9 + i / 4;
+          const z = 7.4 + (x - 9) / 60;
+          const { pos, look } = pier(w, h, x, z, zoom);
+          // Pan smoothly past the helper and resume normal follow in the next zone.
+          expect(pos.x - previous).toBeGreaterThanOrEqual(-TOL);
+          expect(pos.x - previous).toBeLessThan(0.65);
+          previous = pos.x;
+          if (x > 15) continue;
+          camera.position.set(pos.x, pos.y, pos.z);
+          camera.lookAt(look.x, look.y, look.z);
+          camera.updateMatrixWorld();
+          // Low near corners of the pulsing cord, then the opposite wing on the hill.
+          for (const end of [9.3, 10.7]) {
+            const bar = new Vector3(end, 0.18, 12.18).project(camera);
+            expect((1 - Math.abs(bar.x)) * w / 2).toBeGreaterThan(8);
+            expect((1 + bar.y) * h / 2).toBeGreaterThan(8);
+          }
+          const wing = new Vector3(x + 1.45, 2.4, z + 0.2).project(camera);
+          expect((1 - wing.x) * w / 2).toBeGreaterThan(5);
+        }
+        expect(previous).toBeCloseTo(18);
+      }
+    }
+  });
+
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
     const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals', 844 / 390, 390);
     closeVec(canal(7.4, 1).pos, v(9.80222, 9.2, 15.45));
