@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import { sideLayoutFraming } from '../../ui/hudHelpers';
+import { openVaultDome, sideLayoutFraming } from '../../ui/hudHelpers';
 import {
   HINGE_MOUTH_AWAY,
   HINGE_Y,
@@ -1600,7 +1600,13 @@ export class SceneManager {
       );
     };
     if (this.stageSurface) {
-      setHydraSight(this.stageSurface, arcade && this.currentMode === 'ARCADE' && session.hydraII,
+      const playing = arcade && this.currentMode === 'ARCADE' && session.hydraII;
+      const dome = playing ? openVaultDome(session) : undefined;
+      const rim = this.stageSurface.uniforms.uVaultRim.value as THREE.Vector3;
+      // Allow the linear filter to finish the last quarter-unit cells at the edge.
+      if (dome) rim.set(dome.cx, dome.cz, dome.radius + 0.4);
+      else rim.set(0, 0, 0);
+      setHydraSight(this.stageSurface, playing,
         session.probePos.x, this.entityBatch.hullHeight, session.probePos.z, session.probeFacingRad);
     }
     update(this.enamelMat.material);

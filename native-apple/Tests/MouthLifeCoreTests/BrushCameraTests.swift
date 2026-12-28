@@ -666,6 +666,34 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
+    func testStarDockRimFitsTallPhones() {
+        func dock(_ w: Double, _ h: Double, _ z: Double, _ zoom: Double) -> CameraPose {
+            BrushCamera.stageCamera(probeX: 10, probeZ: z, portrait: true, zoom: zoom,
+                                    hostId: "prism_vault", aspect: w / h, height: h)
+        }
+        assertVec(dock(390, 844, 20.58, 2).pos, SIMD3(10, 6.468052, 28.277679))
+        let sizes: [(Double, Double)] = [(390, 844), (360, 820), (360, 720), (320, 568)]
+        for (w, h) in sizes {
+            let fov = BrushCamera.fovDeg(aspect: w / h)
+            for zoom in [1.0, 1.25, 1.5, 1.75, 2] {
+                let camera = dock(w, h, 20.58, zoom)
+                for x in [7.375, 12.625] {
+                    let point = SIMD3(x, 1.45, 19.375)
+                    let depth = BrushCamera.picturePart(of: point, pose: camera, verticalFovDeg: fov).depth
+                    let offset = abs(x - camera.pos.x) * h / (2 * depth * tan(fov * .pi / 360))
+                    XCTAssertGreaterThan(w / 2 - offset, 10)
+                }
+                var previous = dock(w, h, 14, zoom).pos.z
+                for i in 1...100 {
+                    let next = dock(w, h, 14 + Double(i) / 10, zoom).pos.z
+                    XCTAssertGreaterThan(next - previous, 0)
+                    XCTAssertLessThan(next - previous, 0.21)
+                    previous = next
+                }
+            }
+        }
+    }
+
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
         let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host)

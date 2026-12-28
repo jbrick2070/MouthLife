@@ -634,11 +634,17 @@ public enum BrushCamera {
         // of the wider view before the first gate, as in brushCamera.ts.
         var rise = 0.0
         if hostId == "prism_vault" && probeZ > 14 && probeX < 18 {
-            let dock = smoothstep(14, 25, probeZ) * (1 - smoothstep(11, 18, probeX))
+            let lane = 1 - smoothstep(11, 18, probeX)
+            let dock = smoothstep(14, 25, probeZ) * lane
             let close = min(1, (1 - 1 / z1) / (1 - 1 / stageZoomNearness(2)))
             let short = clamp((680 - height) / 112, 0, 1)
-            rise = dock * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close)
-            z -= dock * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close)
+            // On tall phones at 2×, bring the view back to the ship before
+            // lowering it. End the lead at the south clamp so the camera cannot reverse.
+            let hold = portrait ? close * (1 - smoothstep(0.46, 0.57, aspect)) : 0
+            let lift = mix(dock, smoothstep(14, 20, probeZ) * lane, hold)
+            let lead = mix(dock, smoothstep(20, stageDepth - south, probeZ) * lane, hold)
+            rise = lift * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close)
+            z -= lead * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close)
         }
         let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         let away = SIMD3<Double>(

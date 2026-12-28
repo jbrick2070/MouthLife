@@ -33,6 +33,23 @@ describe('the city stage\'s cheaper surface shader', () => {
     expect(metal).toContain('!mouth && !rim && toothId >= 0.0');
   });
 
+  it('lights surviving Vault glass on both flat floors from the same unwarped cell sample', () => {
+    const pixel = stageSurfaceShader(shared.fragmentShader)!;
+    const metal = readFileSync('native-apple/MouthLifeApp/Render/EnamelShaders.swift', 'utf8');
+    const edge = (s: string) => s.match(/vaultEdge\([^}]+}/)?.[0].replace(/float3/g, 'vec3').replace(/\s+/g, ' ');
+    expect(edge(pixel)).toBeDefined();
+    expect(edge(pixel)).toBe(edge(metal));
+    for (const text of [pixel, metal]) {
+      expect(text).toContain('1.0 - smoothstep(4.0, 5.2, distance(');
+      expect(text).toContain('bVal = mix(bVal, surf.b, vaultFocus)');
+      expect(text).toContain('if (vaultFocus > 0.0 && surf.b > 0.0)');
+      expect(text).toContain('mix(baseColor, vaultEdge(baseColor, surf.b), vaultFocus)');
+    }
+    expect(pixel).toContain('uVaultRim.z > 0.0 && !rim && !crownSide');
+    expect(metal).toContain('vaultRim.z > 0.0 && stageFloor');
+    expect(shared.fragmentShader).not.toContain('vaultEdge');
+  });
+
   it('declares every value its edits bring before anything reads it', () => {
     const text = stageSurfaceShader(shared.fragmentShader) as string;
     const main = text.slice(text.indexOf('void main()')).replace(/\/\/.*$/gm, '');

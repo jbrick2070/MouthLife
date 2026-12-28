@@ -566,6 +566,7 @@ public enum EnamelShaders {
     float4 headlampVec;
     float4 flossCue;
     float4 hydraPose;
+    float3 vaultRim;
     float4 jawShade;
     float4 districtSealAges;
     float4x4 paletteMatrixA;
@@ -579,6 +580,17 @@ public enum EnamelShaders {
     float4x4 skyGlossMatrix;
 
     #pragma declaration
+    // The glass edge uses the original armour sample. GLSL twin in stageSurface.ts.
+    float3 vaultEdge(float3 ground, float armour) {
+        float3 ink = float3(0.018, 0.072, 0.20);
+        float3 gold = float3(1.47, 1.13, 0.44);
+        float3 ice = float3(0.13, 1.30, 1.55);
+        float3 edge = mix(ink, gold, smoothstep(0.32, 0.49, armour));
+        edge = mix(edge, ice, smoothstep(0.58, 0.77, armour));
+        float bevel = smoothstep(0.055, 0.23, armour) * (1.0 - smoothstep(0.85, 1.0, armour));
+        return mix(ground, edge, bevel);
+    }
+
     // Flat arcade stages only. GLSL twin in stageSurface.ts.
     // The wall stays opaque. Measure the distance from its view ray to a short
     // stroke of HYDRA-II in ship space. Only strokes behind this pixel can light it.
@@ -816,7 +828,12 @@ public enum EnamelShaders {
     float bVal = surf.b;
     // The acid and the slime dome come from yes-or-no cells a quarter unit wide, so their edges were staircases.
     // Four reads round a slowly wandering point make a soft liquid edge; which cells hurt is unchanged.
-    if (bChannelModeIdx >= 2 && !rim && stageRead) {
+    // As the open dome comes into Floss range, ease out the liquid distortion.
+    float vaultFocus = 0.0;
+    if (vaultRim.z > 0.0 && stageFloor && distance(worldPos.xz, vaultRim.xy) < vaultRim.z) {
+        vaultFocus = 1.0 - smoothstep(4.0, 5.2, distance(vaultRim.xy, probeFoamVec.xy));
+    }
+    if (vaultFocus < 1.0 && bChannelModeIdx >= 2 && !rim && stageRead) {
         float2 cell = float2(0.25) / worldSize;
         float2 wander = float2(enamelValueNoise(worldPos.xz * 1.3), enamelValueNoise(worldPos.xz * 1.3 + 17.0)) - 0.5;
         float2 at = uv + wander * 2.0 * cell;
@@ -825,6 +842,7 @@ public enum EnamelShaders {
             + surfaceMap.sample(surfSampler, at + float2(off.x, -off.y)).b
             + surfaceMap.sample(surfSampler, at - float2(off.x, -off.y)).b);
     }
+    if (vaultFocus > 0.0) { bVal = mix(bVal, surf.b, vaultFocus); }
     bVal *= collar;
 
     const float4 splats[6] = {
@@ -1212,6 +1230,10 @@ public enum EnamelShaders {
     float3 ivory = shadeLight * float3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, shadeLight)));
     shaded = mix(shaded, ivory, 0.85 * crown);
     baseColor = mix(enamelAttenuateOral(shaded, worldPos, camPos, depthCueVec.xy), shaded, mouth ? 0.55 : crown * (rim ? 0.6 : 0.35));
+
+    if (vaultFocus > 0.0 && surf.b > 0.0) {
+        baseColor = mix(baseColor, vaultEdge(baseColor, surf.b), vaultFocus);
+    }
 
     // Disclosing Dye Scan expanding ring (#ff2ea8 vivid magenta glow on R > 0.10 plaque + violet thick biofilm)
     if (discloseWave.w > 0.001) {
@@ -1844,6 +1866,7 @@ public enum EnamelShaders {
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "headlampVec")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "flossCue")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "hydraPose")
+        mat.setValue(NSValue(scnVector3: RenderBridge.scnVec3(.zero)), forKey: "vaultRim")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(zero4)), forKey: "jawShade")
         mat.setValue(NSValue(scnVector4: RenderBridge.scnVec4(-1, -1, -1, -1)), forKey: "districtSealAges")
         mat.setValue(NSValue(scnMatrix4: RenderBridge.scnMat4(zero4, zero4, zero4, zero4)), forKey: "waveMatrix")
@@ -2088,6 +2111,7 @@ public final class EnamelMaterialController {
     // Cached uniform shadows to avoid redundant SceneKit KVO/lock & NSValue boxing at 120Hz
     private var lastFlossCue = SIMD4<Float>.zero
     private var lastHydraPose = SIMD4<Float>.zero
+    private var lastVaultRim = SIMD3<Float>.zero
     private var lastHeadlampVec: SIMD4<Float>?
     private var lastWaveCols: simd_float4x4?
     private var lastWorldAndTime: SIMD4<Float>?
@@ -2126,6 +2150,7 @@ public final class EnamelMaterialController {
     ) {
         // A new stage can be mounted before its first interpolated frame.
         setHydraSight(active: false, height: 0, facing: 0)
+        setVaultRim(nil)
         worldWidth = Float(cartridge.worldWidth)
         worldDepth = Float(cartridge.worldDepth)
         arcadePalette = cartridge.palette
@@ -2225,6 +2250,15 @@ public final class EnamelMaterialController {
         guard cue != lastFlossCue else { return }
         lastFlossCue = cue
         material.setValue(NSValue(scnVector4: RenderBridge.scnVec4(cue)), forKey: "flossCue")
+    }
+
+    /// Only change the binding on entering or leaving an open dome. The filter needs
+    /// room for the last quarter-unit cells. The armour texture supplies the exact outline.
+    func setVaultRim(_ dome: EpsDomeDef?) {
+        let rim = dome.map { SIMD3<Float>(Float($0.cx), Float($0.cz), Float($0.radius + 0.4)) } ?? .zero
+        guard rim != lastVaultRim else { return }
+        lastVaultRim = rim
+        material.setValue(NSValue(scnVector3: RenderBridge.scnVec3(rim)), forKey: "vaultRim")
     }
 
     /// The interpolated XZ is already in waveMatrix. Only height, heading and visibility are new.

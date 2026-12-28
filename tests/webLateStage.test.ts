@@ -151,6 +151,44 @@ describe('a stage built before its surface and teeth were ready', () => {
     expect(seen).toHaveLength(2);
   });
 
+  it('focuses only the nearby open Vault dome without scanning its cells on each frame', () => {
+    const { scene, stage, shared } = game();
+    const surface = stageSurface.createStageSurface(shared)!;
+    const session = new WorldSession(new EventBus());
+    const view = Object.assign(scene, {
+      rigPos: new THREE.Vector3(0, 10, 14), currentLookAt: new THREE.Vector3(),
+      stageSurface: surface, entityBatch: { hullHeight: 1 }, companionArch: { gingivaMaterial: shared },
+      currentMode: 'ARCADE',
+    });
+    const rim = surface.uniforms.uVaultRim.value as THREE.Vector3;
+    const read = () => {
+      view.updateOralLighting(1, true, session);
+      return rim.toArray();
+    };
+    const vault = PLAYABLE_CARTRIDGES.world_8;
+    session.loadCartridge(vault, createDefaultSave(), 'ARCADE');
+    const scan = vi.spyOn(session.grid, 'hasEpsArmorIn');
+    for (const { cx, cz, radius } of vault.epsDomes!) {
+      session.probePos = { x: cx, z: cz };
+      expect(read()).toEqual([0, 0, 0]);
+      session.grid.applyFlossSegment(cx, cz, cx, cz, 0.16);
+      expect(read()).toEqual([cx, cz, radius + 0.4]);
+      session.probePos.z += 5.21;
+      expect(read()).toEqual([0, 0, 0]);
+      session.probePos.z -= 5.21;
+      expect(read()[2]).toBeGreaterThan(0);
+      view.currentMode = 'REPORT';
+      expect(read()).toEqual([0, 0, 0]);
+      view.currentMode = 'ARCADE';
+    }
+    expect(scan).not.toHaveBeenCalled();
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_5, createDefaultSave(), 'ARCADE');
+    expect(read()).toEqual([0, 0, 0]);
+    expect(shared.uniforms.uVaultRim).toBeUndefined();
+    stage.dispose();
+    surface.dispose();
+  });
+
   it('tracks the actual hull when the wall surface arrives, and clears the mark on reports and old cities', async () => {
     const { scene, stage, shared } = game();
     const batch = new EntityBatchRenderer();

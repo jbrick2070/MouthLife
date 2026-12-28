@@ -67,6 +67,21 @@ vec3 hydraSight(vec3 enamel, vec3 offset, vec3 eye, vec2 axis) {
 }
 `;
 
+// The last few cells can sit under the back of a pane, invisible from the fixed camera.
+// Keep the glass and its cut edge on the actual footprint, beneath Scan and Surge.
+const VAULT_EDGE = /* glsl */ `
+uniform vec3 uVaultRim;
+vec3 vaultEdge(vec3 ground, float armour) {
+    vec3 ink = vec3(0.018, 0.072, 0.20);
+    vec3 gold = vec3(1.47, 1.13, 0.44);
+    vec3 ice = vec3(0.13, 1.30, 1.55);
+    vec3 edge = mix(ink, gold, smoothstep(0.32, 0.49, armour));
+    edge = mix(edge, ice, smoothstep(0.58, 0.77, armour));
+    float bevel = smoothstep(0.055, 0.23, armour) * (1.0 - smoothstep(0.85, 1.0, armour));
+    return mix(ground, edge, bevel);
+}
+`;
+
 const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   [
     'gl_FragColor.rgb = mix(gl_FragColor.rgb, baseColor / (1.0 + baseColor * 0.34), stageSolid * plaqueMask);',
@@ -145,6 +160,13 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
     'vec3 shaded = baseColor * ao * sunLit;\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, mouth ? 0.55 : 0.0);',
     '// Under the rows nothing can be painted (the grid\'s alpha): there the floor is gum, not a bare grey plate.\n    if (!rim && vToothId < 0.5) baseColor = mix(uStageGum * (0.45 + 0.55 * wrapDiff), baseColor, smoothstep(0.35, 0.65, surf.a));\n    vec3 shaded = baseColor * ao * sunLit;\n    float strongest = max(baseColor.r, max(baseColor.g, baseColor.b));\n    float tinted = smoothstep(0.30, 0.50, (strongest - min(baseColor.r, min(baseColor.g, baseColor.b))) / max(strongest, 0.001));\n    if (uBChannelMode == 2) tinted = max(tinted, smoothstep(0.34, 0.40, bVal));\n    float crown = step(0.5, vToothId) * (1.0 - plaqueMask) * (1.0 - tinted);\n    float light = dot(shaded, vec3(0.2126, 0.7152, 0.0722));\n    shaded = mix(shaded, light * vec3(1.055, 0.995, 0.885) * (1.0 + 0.22 * (1.0 - smoothstep(0.25, 0.55, light))), 0.85 * crown);\n    baseColor = mix(attenuateOralLight(shaded, vWorldPos), shaded, crown * (rim ? 0.6 : 0.35));',
   ],
+  [
+    'if (uDiscloseStrength > 0.001) {',
+    `if (vaultFocus > 0.0 && surf.b > 0.0) {
+      baseColor = mix(baseColor, vaultEdge(baseColor, surf.b), vaultFocus);
+    }
+    if (uDiscloseStrength > 0.001) {`,
+  ],
   // The shimmer lines wander by the polish picture, and the glitter's noise is not worked out at all.
   ['valueNoise(vWorldPos.xz * 1.8) * 4.0);', 'polish.r * 5.0);'],
   ['float prism = valueNoise(vWorldPos.xz * 31.0 + vWorldPos.y * 17.0);', 'float prism = 0.0;'],
@@ -167,7 +189,29 @@ const LOOK_EDITS: ReadonlyArray<readonly [from: string, to: string]> = [
   // game's, and unchanged.
   [
     'float bVal = surf.b;',
-    'float bVal = surf.b;\n    if (uBChannelMode >= 2 && uDetail == 1 && !rim) {\n      // Medium: one read at a wandering point, eased between cell middles, so the edge is soft and keeps its place.\n      vec2 size = uWorldSize * 4.0;\n      vec2 wander = sin(vWorldPos.zx * vec2(2.9, 3.1) + 1.7 * sin(vWorldPos.xz * vec2(1.3, 1.1)));\n      vec2 cellAt = (uv + wander * 0.7 * vec2(0.25) / uWorldSize) * size - 0.5;\n      vec2 part = fract(cellAt);\n      bVal = texture2D(uSurfaceTex, (floor(cellAt) + part * part * (3.0 - 2.0 * part) + 0.5) / size).b;\n    } else if (uBChannelMode >= 2 && uDetail > 1 && !rim) {\n      vec2 cell = vec2(0.25) / uWorldSize;\n      vec2 at = uv + (vStageWander.xy - 0.5) * 2.0 * cell;\n      vec2 off = cell * 0.375;\n      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b\n        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);\n    }\n    bVal *= collar;',
+    `float bVal = surf.b;
+    // Between smart aim and Floss range, ease out the liquid distortion.
+    // At close range the existing linear read alone locates even a single cell.
+    float vaultFocus = 0.0;
+    if (uVaultRim.z > 0.0 && !rim && !crownSide && distance(vWorldPos.xz, uVaultRim.xy) < uVaultRim.z) {
+      vaultFocus = 1.0 - smoothstep(4.0, 5.2, distance(uVaultRim.xy, uHydraCenter.xz));
+    }
+    if (vaultFocus < 1.0 && uBChannelMode >= 2 && uDetail == 1 && !rim) {
+      // Medium: one read at a wandering point, eased between cell middles, so the edge is soft and keeps its place.
+      vec2 size = uWorldSize * 4.0;
+      vec2 wander = sin(vWorldPos.zx * vec2(2.9, 3.1) + 1.7 * sin(vWorldPos.xz * vec2(1.3, 1.1)));
+      vec2 cellAt = (uv + wander * 0.7 * vec2(0.25) / uWorldSize) * size - 0.5;
+      vec2 part = fract(cellAt);
+      bVal = texture2D(uSurfaceTex, (floor(cellAt) + part * part * (3.0 - 2.0 * part) + 0.5) / size).b;
+    } else if (vaultFocus < 1.0 && uBChannelMode >= 2 && uDetail > 1 && !rim) {
+      vec2 cell = vec2(0.25) / uWorldSize;
+      vec2 at = uv + (vStageWander.xy - 0.5) * 2.0 * cell;
+      vec2 off = cell * 0.375;
+      bVal = 0.25 * (texture2D(uSurfaceTex, at + off).b + texture2D(uSurfaceTex, at - off).b
+        + texture2D(uSurfaceTex, at + vec2(off.x, -off.y)).b + texture2D(uSurfaceTex, at - vec2(off.x, -off.y)).b);
+    }
+    if (vaultFocus > 0.0) bVal = mix(bVal, surf.b, vaultFocus);
+    bVal *= collar;`,
   ],
 ];
 
@@ -262,7 +306,7 @@ export function stageSurfaceShader(shared: string): string | null {
     if (at < 0 || text.indexOf(from, at + 1) >= 0) return null;
     text = text.slice(0, at) + to + text.slice(at + from.length);
   }
-  return HYDRA_SIGHT + text;
+  return HYDRA_SIGHT + VAULT_EDGE + text;
 }
 
 /**
@@ -288,6 +332,7 @@ export function createStageSurface(shared: THREE.ShaderMaterial): THREE.ShaderMa
       uStagePolishOn: { value: 0 },
       uStageFolds: STAGE_SKY.folds,
       uPearlRim: STAGE_SKY.rim,
+      uVaultRim: { value: new THREE.Vector3() },
     },
     vertexShader,
     fragmentShader,

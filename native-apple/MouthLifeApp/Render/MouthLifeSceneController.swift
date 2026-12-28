@@ -1643,6 +1643,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         probeRig.rootNode.simdEulerAngles = SIMD3<Float>(0, Float(-interpFacing), 0)
 
         let snap = cachedArcadeSnapshot ?? session.makeSnapshot()
+        if appMode == .arcade, snap.vaultGoal == .closer || snap.vaultGoal == .edges {
+            arcadeEnamelController.setVaultRim(cart.epsDomes?.first {
+                hypot(snap.probePos.x - $0.cx, snap.probePos.z - $0.cz) < 5.2
+            })
+        } else {
+            arcadeEnamelController.setVaultRim(nil)
+        }
         activeSkyline?.update(
             dt: dtFloat,
             nowSec: motionTime,

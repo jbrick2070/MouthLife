@@ -586,13 +586,19 @@ export function stageCamera(
   // gem and the brush fit at 2×. Ease back to normal before the first gate.
   let rise = 0;
   if (hostId === 'prism_vault' && probeZ > 14 && probeX < 18) {
-    const dock = smoothstep(14, 25, probeZ) * (1 - smoothstep(11, 18, probeX));
+    const lane = 1 - smoothstep(11, 18, probeX);
+    const dock = smoothstep(14, 25, probeZ) * lane;
     // Match the dolly's distance curve so the view never backs up mid-zoom.
     const close = Math.min(1, (1 - 1 / z1) / (1 - 1 / stageZoomNearness(2)));
     // The same thumb deck and two-line arrival need more room on a short phone.
     const short = clamp((680 - height) / 112, 0, 1);
-    rise = dock * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close);
-    z -= dock * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close);
+    // On tall phones at 2×, bring the view back to the ship before
+    // lowering it. End the lead at the south clamp so the camera cannot reverse.
+    const hold = portrait ? close * (1 - smoothstep(0.46, 0.57, aspect)) : 0;
+    const lift = mix(dock, smoothstep(14, 20, probeZ) * lane, hold);
+    const lead = mix(dock, smoothstep(20, stageDepth - south, probeZ) * lane, hold);
+    rise = lift * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close);
+    z -= lead * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close);
   }
   const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : canals ? 9.2 : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;

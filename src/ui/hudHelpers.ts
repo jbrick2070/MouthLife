@@ -294,22 +294,29 @@ export function shouldShowDiveIntroToast(
 
 type VaultGoal = 'closer' | 'edges' | 'ring' | 'restored';
 
-/** Each Vault dome covers one helper. A center hit opens a lane, not necessarily the rim.
- * Only check the nearby footprint, at HUD refresh rate, after the center is exposed.
- * Swift twin: vaultGoal(for:). */
-export function vaultGoal(session: WorldSession): VaultGoal | undefined {
-  const { cartridge, probePos, grid } = session;
-  if (cartridge.hostId !== 'prism_vault') return;
-  for (const { cx, cz, radius } of cartridge.epsDomes ?? []) {
-    const distance = Math.hypot(probePos.x - cx, probePos.z - cz);
-    if (distance >= 5.2) continue; // same reach as smart dome aim
-    if (grid.isEpsArmoredAt(cx, cz)) return;
-    // From the rim a forward cast reaches across the dome. At the limit
-    // of smart aim, the far side can still be out of reach.
-    if (grid.hasEpsArmorIn(cx, cz, radius)) return distance > radius ? 'closer' : 'edges';
-    const site = session.sites.find(s => s.pos.x === cx && s.pos.z === cz);
-    if (site) return site.restored || session.sealedDistricts[site.districtIdx] ? 'restored' : 'ring';
+/** Shared by the flat renderer and objective. Only the center read runs at frame rate. */
+export function openVaultDome({ cartridge, probePos, grid }: WorldSession) {
+  if (cartridge.hostId !== 'prism_vault' || !cartridge.epsDomes) return;
+  for (const dome of cartridge.epsDomes) {
+    const dx = probePos.x - dome.cx, dz = probePos.z - dome.cz;
+    if (dx * dx + dz * dz < 5.2 * 5.2) { // same reach as smart dome aim
+      return grid.isEpsArmoredAt(dome.cx, dome.cz) ? undefined : dome;
+    }
   }
+}
+
+/** Each Vault dome covers one helper. A center hit opens a lane, not necessarily the rim.
+ * Only check the nearby footprint at HUD refresh rate. Swift twin: vaultGoal(for:). */
+export function vaultGoal(session: WorldSession): VaultGoal | undefined {
+  const dome = openVaultDome(session);
+  if (!dome) return;
+  const { cx, cz, radius } = dome;
+  // At the limit of smart aim, the far side can still be out of reach.
+  if (session.grid.hasEpsArmorIn(cx, cz, radius)) {
+    return Math.hypot(session.probePos.x - cx, session.probePos.z - cz) > radius ? 'closer' : 'edges';
+  }
+  const site = session.sites.find(s => s.pos.x === cx && s.pos.z === cz);
+  if (site) return site.restored || session.sealedDistricts[site.districtIdx] ? 'restored' : 'ring';
 }
 
 export interface ObjectiveInput {

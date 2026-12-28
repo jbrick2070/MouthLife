@@ -701,6 +701,35 @@ describe('the other screens', () => {
     }
   });
 
+  it('keeps both last Star Dock fragments on tall phones while approaching at 2×', () => {
+    const dock = (w: number, h: number, z: number, zoom: number) =>
+      stageCamera(10, z, true, 64, 32, zoom, 'prism_vault', w / h, h);
+    closeVec(dock(390, 844, 20.58, 2).pos, v(10, 6.468052, 28.277679));
+    for (const [w, h] of [[390, 844], [360, 820], [360, 720], [320, 568]]) {
+      const fov = fovDeg(w / h);
+      for (const zoom of [1, 1.25, 1.5, 1.75, 2]) {
+        const { pos, look } = dock(w, h, 20.58, zoom);
+        const camera = new PerspectiveCamera(fov, w / h);
+        camera.position.set(pos.x, pos.y, pos.z);
+        camera.lookAt(look.x, look.y, look.z);
+        camera.updateMatrixWorld();
+        // Outer cell on each side, just above the height of the enamel.
+        for (const x of [7.375, 12.625]) {
+          const screen = new Vector3(x, 1.45, 19.375).project(camera);
+          expect((1 - Math.abs(screen.x)) * w / 2).toBeGreaterThan(10);
+        }
+        // No reversal or jump when the lane rejoins the normal camera.
+        let previous = dock(w, h, 14, zoom).pos.z;
+        for (let i = 1; i <= 100; i++) {
+          const next = dock(w, h, 14 + i / 10, zoom).pos.z;
+          expect(next - previous).toBeGreaterThan(0);
+          expect(next - previous).toBeLessThan(0.21);
+          previous = next;
+        }
+      }
+    }
+  });
+
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
     const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals');
     closeVec(canal(7.4, 1).pos, v(9.80222, 9.2, 15.45));
