@@ -977,7 +977,13 @@ export class EntityBatchRenderer {
    * (`uAsWritten`), a cut gem over a dark ring for each sleeping colony and for each beacon, and a light in each
    * spring. The lens of water and the fizzing acid come with `warmFineLook`.
    */
-  useAppStageLook(): void {
+  useAppStageLook(journey = false): void {
+    // The brush sweep is one flat ring. HYDRA-II can draw both faces in a single pass.
+    const sweep = this.bristleArcMesh.material as THREE.MeshBasicMaterial;
+    if (sweep.forceSinglePass !== journey) {
+      sweep.forceSinglePass = journey;
+      sweep.needsUpdate = true;
+    }
     if (this.siteRingInst) return;
     this.siteInst.geometry.dispose();
     this.beaconInst.geometry.dispose();

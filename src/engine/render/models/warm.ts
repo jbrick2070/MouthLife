@@ -102,6 +102,37 @@ function programsOf(renderer: THREE.WebGLRenderer, material: THREE.Material): Pr
   return [...(held.programs?.values() ?? [])];
 }
 
+/**
+ * At the first HYDRA-II reveal, let three check the linked screen programs together.
+ * Otherwise each first use can wait for every preceding draw. Keep the normal shader
+ * failure handler and leave hidden objects, other targets and unfinished links alone.
+ */
+export function checkArrivalPrograms(
+  renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera,
+  entities: THREE.Group, ready: () => boolean
+): void {
+  if (!ready() || renderer.getRenderTarget() || scene.overrideMaterial) return;
+  camera.updateMatrixWorld();
+  entities.updateWorldMatrix(true, true);
+  const frustum = new THREE.Frustum().setFromProjectionMatrix(
+    new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+  );
+  const lost = graphicsWatch(renderer);
+  entities.traverseVisible((node) => {
+    if (!ready() || !(node instanceof THREE.Mesh) || node.children.length || !node.layers.test(camera.layers)) return;
+    const m = node.material;
+    if (Array.isArray(m) || !m.visible || (m.transparent && m.side === THREE.DoubleSide && !m.forceSinglePass)) return;
+    if (node.frustumCulled && !frustum.intersectsObject(node)) return;
+    // Three still uses the program when a dynamic batch has zero instances.
+    // Select the variant for this exact mesh and camera, never the entire program cache.
+    const held = renderer.properties.get(m) as { programs?: Map<string, Program>; currentProgram?: Program };
+    if (!held.programs?.size || lost()) return;
+    renderer.compile(node, camera, scene);
+    const program = held.currentProgram;
+    if (ready() && !lost() && program?.isReady() && !lost()) program.getUniforms();
+  });
+}
+
 /** Rows of a picture sent to the GPU at a time. */
 export const PICTURE_BAND_ROWS = 128;
 

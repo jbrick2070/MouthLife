@@ -46,7 +46,7 @@ import type { ToothModels } from './models/mouthTeeth';
 import { loadToothModels } from './models/mouthTeethFiles';
 import { SpriteModels } from './models/spriteModels';
 import { COMPACT_SPRITES, type CompactSprite } from './models/spriteSizes';
-import { warmObject } from './models/warm';
+import { checkArrivalPrograms, warmObject } from './models/warm';
 import { createStageSurface, loadStageFilm, setHydraSight, setStageSky, shadowsInView } from './stageSurface';
 import { NO_SUN_SHADOW, SunShadowPass } from './SunShadowPass';
 import { ReefSpray } from './ReefSpray';
@@ -337,6 +337,7 @@ export class SceneManager {
   private diveActive = false;
   private diveElapsed = 0;
   private diveSwapped = false;
+  private arrivalChecksPending = false;
   private diveOnComplete: (() => void) | null = null;
   private diveStartPos = new THREE.Vector3();
   private diveStartLook = new THREE.Vector3();
@@ -943,7 +944,7 @@ export class SceneManager {
     session.grid.syncRgbaBuffer(session.chemistry, cartridge.bChannelMode);
     // The app's stage colours: the palette as written (the VR edition keeps its own look).
     this.enamelMat.paletteAsWritten = true;
-    this.entityBatch.useAppStageLook();
+    this.entityBatch.useAppStageLook(this.journeyStage);
     this.enamelMat.bindGridBuffer(
       session.grid.rgbaBuffer,
       session.grid.gridW,
@@ -1118,6 +1119,7 @@ export class SceneManager {
     this.diveActive = true;
     this.diveElapsed = 0;
     this.diveSwapped = false;
+    this.arrivalChecksPending = false;
     this.diveOnComplete = onComplete;
 
     // Start from orbital Earth vantage
@@ -1357,7 +1359,10 @@ export class SceneManager {
     });
     // These meshes first exist after the stage check. Start their links during
     // the dive, before the ship appears or the player first opens the throttle.
-    if (newEffects) this.glow.compileEffects(this.renderer, this.scene, this.camera, newEffects);
+    if (newEffects) {
+      this.glow.compileEffects(this.renderer, this.scene, this.camera, newEffects);
+      if (this.diveActive && !this.diveSwapped) this.arrivalChecksPending = true;
+    }
     this.updateCameraRig(
       frameDt,
       nowSec,
@@ -1393,6 +1398,15 @@ export class SceneManager {
         : 0
     );
     if (!this.rinseBackdrop.shouldDraw(params.rawFrameDt, !!this.touchFirstQuery?.matches)) return;
+    if (this.arrivalChecksPending && this.diveSwapped) {
+      this.arrivalChecksPending = false;
+      // Reduce Motion cuts straight to play, with no flight for the links to finish.
+      if (this.journeyStage && !this.reducedMotion) {
+        const ready = () => this.graphicsState === 'ready' && !this.lostWatchdog.lost;
+        checkArrivalPrograms(this.renderer, this.scene, this.camera, this.entityBatch.arcadeEntitiesGroup, ready);
+        if (!ready()) return;
+      }
+    }
     this.updateSunShadow(stageShown);
     this.glow.strength = SceneManager.glowFor(
       this.currentMode, this.hubFocus, this.activeTier, stageShown, !!this.touchFirstQuery?.matches);
