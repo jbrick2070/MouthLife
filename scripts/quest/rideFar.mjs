@@ -32,6 +32,9 @@ export const MIDDLE = {
   no_bridge: 0, no_townhouse: 0, no_townhouse_teal: 0, no_shotgun: 0, neworleans_riverboat: 0,
   tk_neon_a: 0, tk_pagoda: 0, tk_clock: 0,
   ac_gate: 0, ac_palm: 0, ac_lighthouse: 0, ac_miswak: 0,
+  gr_crown: 1900, gr_lodge: 1500, gr_skiff: 1050, gr_vents: 1000,
+  pv_gate: 1800, pv_lens: 1500, pv_spire: 1050, pv_ferry: 1100,
+  lc_college: 2300, lc_row: 1600, lc_bridge: 1900, lc_skipjack: 1300,
   au_wing: 0, au_module: 0, au_cupola: 0,
 };
 /**

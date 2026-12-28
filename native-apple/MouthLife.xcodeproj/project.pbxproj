@@ -555,6 +555,12 @@
 				"$(SRCROOT)/../src/quest/assets/ride/accra.webp",
 				"$(SRCROOT)/../src/quest/assets/ride/orbit_aurora.mlk",
 				"$(SRCROOT)/../src/quest/assets/ride/orbit_aurora.webp",
+				"$(SRCROOT)/../src/quest/assets/ride/geyser_reef.mlk",
+				"$(SRCROOT)/../src/quest/assets/ride/geyser_reef.webp",
+				"$(SRCROOT)/../src/quest/assets/ride/lantern_canals.mlk",
+				"$(SRCROOT)/../src/quest/assets/ride/lantern_canals.webp",
+				"$(SRCROOT)/../src/quest/assets/ride/prism_vault.mlk",
+				"$(SRCROOT)/../src/quest/assets/ride/prism_vault.webp",
 			);
 			name = "City models";
 			outputPaths = (
@@ -568,6 +574,12 @@
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/accra.webp",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/orbit_aurora.mlk",
 				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/orbit_aurora.webp",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/geyser_reef.mlk",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/geyser_reef.webp",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/lantern_canals.mlk",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/lantern_canals.webp",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/prism_vault.mlk",
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ride/prism_vault.webp",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;

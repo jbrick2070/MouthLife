@@ -8,7 +8,10 @@ import { decodeKit } from '../src/engine/render/models/modelFile';
  * to reach the other. The VR copies differ on purpose in two things only: the light copies (`_far`) have their own
  * light directions, and the portal's tooth has a shade in the lower half of the alpha, which the flat game never reads.
  */
-const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora'];
+const CITIES = [
+  'toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora',
+  'geyser_reef', 'prism_vault', 'lantern_canals',
+];
 const FLAT = 'src/assets/models/cities';
 const RIDE = 'src/quest/assets/ride';
 
@@ -29,8 +32,10 @@ function pixels(path: string): Buffer {
 describe("the flat game's copies of the city files", () => {
   it.each(CITIES)('%s: every model has the same full copy as in the VR and Apple apps', (city) => {
     const [flat, ride] = [entries(`${FLAT}/${city}.mlk`), entries(`${RIDE}/${city}.mlk`)];
-    const full = [...flat.keys()].filter((name) => !name.endsWith('_far'));
-    expect(full.length).toBeGreaterThan(4);
+    const isFull = (name: string) => !name.endsWith('_far');
+    const full = [...flat.keys()].filter(isFull).sort();
+    expect(full.length).toBeGreaterThan(0);
+    expect(full).toEqual([...ride.keys()].filter(isFull).sort());
     expect(full.filter((name) => !ride.get(name)?.equals(flat.get(name)!))).toEqual([]);
   });
 

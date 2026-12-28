@@ -20,6 +20,8 @@ final class CitySkylineModelsTests: XCTestCase {
     func testBonusBuildingsStayNorthOfThePlayField() throws {
         for world in WorldRegistry.bonusWorlds {
             let plan = try XCTUnwrap(CitySkylineModels.plan(forHost: world.hostId))
+            XCTAssertEqual(plan.kit, world.hostId)
+            XCTAssertFalse(plan.placements.isEmpty, world.hostId)
             let kit = try ModelFile.decodeKit(Data(contentsOf: ModelFileTests.assets.appendingPathComponent("ride/\(plan.kit).mlk")))
             for p in plan.placements {
                 let model = try XCTUnwrap(kit.models[p.model], p.model)

@@ -226,9 +226,16 @@ public enum CitySkylineModels {
     /// pushed-out drawings, also right after a city's own show (`.cityThenEnding`).
     public static let finaleHosts: Set<String> = ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"]
 
-    /// The plan to use in a city's ending, or nil when that city's ending keeps the pushed-out drawing.
+    /// The campaign plan used in a city's victory and in the grand ending's credits.
     public static func finalePlan(forHost hostId: String) -> SkylineModelPlan? {
         finaleHosts.contains(hostId) ? plan(forHost: hostId) : nil
+    }
+
+    /// The victory skyline comes from the host city, including expeditions that share a campaign slot.
+    public static func victoryPlan(forHost hostId: String) -> SkylineModelPlan? {
+        guard finaleHosts.contains(hostId) || WorldRegistry.bonusWorlds.contains(where: { $0.hostId == hostId })
+        else { return nil }
+        return plan(forHost: hostId)
     }
 
     /// The stage's sizes already follow the drawn pieces' heights (the bank towers, City Hall, the

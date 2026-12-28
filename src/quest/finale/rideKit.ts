@@ -3,7 +3,6 @@
 // Loaded only when an ending is coming, from the page's own origin.
 
 import * as THREE from 'three';
-import { sceneryFor } from '../stage/cityAssets';
 import { decodeProp, type PropMesh } from '../stage/propAssets';
 import torontoKitUrl from '../assets/ride/toronto.mlk?url';
 import torontoPictureUrl from '../assets/ride/toronto.webp?url';
@@ -15,6 +14,12 @@ import accraKitUrl from '../assets/ride/accra.mlk?url';
 import accraPictureUrl from '../assets/ride/accra.webp?url';
 import orbitAuroraKitUrl from '../assets/ride/orbit_aurora.mlk?url';
 import orbitAuroraPictureUrl from '../assets/ride/orbit_aurora.webp?url';
+import geyserReefKitUrl from '../assets/ride/geyser_reef.mlk?url';
+import geyserReefPictureUrl from '../assets/ride/geyser_reef.webp?url';
+import prismVaultKitUrl from '../assets/ride/prism_vault.mlk?url';
+import prismVaultPictureUrl from '../assets/ride/prism_vault.webp?url';
+import lanternCanalsKitUrl from '../assets/ride/lantern_canals.mlk?url';
+import lanternCanalsPictureUrl from '../assets/ride/lantern_canals.webp?url';
 import grandKitUrl from '../assets/ride/grand.mlk?url';
 import grandPictureUrl from '../assets/ride/grand.webp?url';
 import crystalFacesUrl from '../assets/ride/crystal_faces.webp?url';
@@ -32,6 +37,9 @@ export const RIDE_KIT_URLS: Readonly<Record<string, { kit: string; picture: stri
   tokyo: { kit: tokyoKitUrl, picture: tokyoPictureUrl },
   accra: { kit: accraKitUrl, picture: accraPictureUrl },
   orbit_aurora: { kit: orbitAuroraKitUrl, picture: orbitAuroraPictureUrl },
+  geyser_reef: { kit: geyserReefKitUrl, picture: geyserReefPictureUrl },
+  prism_vault: { kit: prismVaultKitUrl, picture: prismVaultPictureUrl },
+  lantern_canals: { kit: lanternCanalsKitUrl, picture: lanternCanalsPictureUrl },
   grand: { kit: grandKitUrl, picture: grandPictureUrl },
 };
 
@@ -205,7 +213,7 @@ export function rideKitRefCount(city: string): number {
 }
 
 export async function loadRideKit(city: string): Promise<RideKit> {
-  const urls = RIDE_KIT_URLS[sceneryFor(city)];
+  const urls = RIDE_KIT_URLS[city];
   if (!urls) throw new Error(`ride: no models for ${city}`);
   const get = async (url: string) => {
     const r = await fetch(url);

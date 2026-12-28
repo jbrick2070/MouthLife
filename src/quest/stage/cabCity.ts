@@ -19,7 +19,7 @@ import type { PropMesh } from './propAssets';
 export type CabCitySpot = readonly [model: string, x: number, z: number, size: number, turn?: number, district?: number];
 
 /**
- * Hand-placed city skylines for all five campaign hosts (Pulp Rescue shares Toronto and shifts x by
+ * Hand-placed city skylines for campaign and bonus hosts (Pulp Rescue shares Toronto and shifts x by
  * `(worldWidth - 64) / 2`). Every transformed vertex sits north of `z = -2.5`, feet stand at
  * `CAB_SKYLINE_PLACE.baseY` (-0.6), no two footprints overlap by more than a sliver, and Toronto's
  * CN Tower top sits within 20 degrees of north from (32, 16).
@@ -88,37 +88,35 @@ export const CAB_CITY: Readonly<Record<string, readonly CabCitySpot[]>> = {
     ['ac_miswak', 104, -12, 15],
   ],
   geyser_reef: [
-    ['ac_red_rocks', 10, -58, 41, 12],
-    ['ac_red_rocks', 58, -59, 43, -10],
-    ['ac_lighthouse', 34, -17, 29],
-    ['ac_palm', 17, -10, 15],
-    ['ac_palm', 47, -10, 14],
-    ['ac_lodge', -14, -14, 18, 8],
-    ['ac_lodge', 80, -15, 17, -14],
-    ['ac_red_rocks', -61, -43, 49],
-    ['ac_red_rocks', 122, -42, 46],
+    ['gr_vents', 6, -58, 43, 12],
+    ['gr_vents', 60, -59, 38, -10],
+    ['gr_crown', 34, -26, 47],
+    ['gr_lodge', 8, -17, 18, 17],
+    ['gr_lodge', 58, -17, 16, -13],
+    ['gr_skiff', -14, -13, 15, 8],
+    ['gr_skiff', 80, -14, 14, 169],
+    ['gr_vents', -61, -43, 49],
+    ['gr_vents', 122, -42, 46],
   ],
   lantern_canals: [
-    ['no_bridge', 32, -50, 76],
-    ['no_townhouse', 3, -17, 20],
-    ['no_townhouse_teal', 21, -16, 17],
-    ['no_oak', 34, -10, 12],
-    ['no_townhouse', 49, -16, 18],
-    ['no_townhouse_teal', 70, -18, 21],
-    ['no_shotgun', -19, -14, 16, 14],
-    ['no_shotgun', 93, -14, 16, -14],
-    ['no_oak', -38, -12, 17],
-    ['no_oak', 114, -12, 17],
+    ['lc_bridge', 32, -72, 80],
+    ['lc_college', 32, -28, 31],
+    ['lc_row', 2, -18, 20, 12],
+    ['lc_row', 64, -18, 21, -9],
+    ['lc_skipjack', -22, -14, 17, 14],
+    ['lc_skipjack', 90, -14, 18, 168],
+    ['lc_row', -46, -23, 22, 18],
+    ['lc_row', 114, -23, 21, -20],
   ],
   prism_vault: [
-    ['au_wing', -1, -60, 46, 32],
-    ['au_wing', 69, -60, 46, -32],
-    ['au_cupola', 34, -15, 22],
-    ['au_cupola', -4, -15, 20],
-    ['au_cupola', 73, -15, 20],
-    ['au_module', -58, -41, 46, 58],
-    ['au_module', 121, -42, 44, -58],
-    ['au_skylab', 32, -126, 62],
+    ['pv_spire', -1, -60, 46, 32],
+    ['pv_spire', 69, -60, 46, -32],
+    ['pv_gate', 32, -38, 46],
+    ['pv_lens', -6, -16, 21, 18],
+    ['pv_lens', 73, -16, 21, -18],
+    ['pv_spire', -58, -41, 46, 58],
+    ['pv_spire', 121, -42, 44, -58],
+    ['pv_lens', 32, -126, 62],
   ],
   orbit_aurora: [
     ['au_skylab', 34, -56, 62, 15],
@@ -537,7 +535,12 @@ export function buildCabCity(cartridge: WorldCartridge, kit: SharedRideKit, skyl
     const [model, , z, size, turn = 0, lift = 0, lean = 0] = spot;
     const shape = drawn(model, isBeside(spot, cartridge.worldDepth));
     triangles += shape.indices.length / 3;
-    posV.set(x, CAB_SKYLINE_PLACE.baseY + lift - shape.min[1] * size, z);
+    // A reduced mesh can lose its lowest vertex while retaining the original quantisation bounds.
+    // Stand it on its actual foot. Floating models rotate around their authored origin.
+    const geometry = geos.get(shape)!;
+    if (!geometry.boundingBox) geometry.computeBoundingBox();
+    const foot = lift > 0 ? shape.min[1] : geometry.boundingBox!.min.y;
+    posV.set(x, CAB_SKYLINE_PLACE.baseY + lift - foot * size, z);
     q.setFromAxisAngle(up, (turn * Math.PI) / 180).multiply(lean3.setFromAxisAngle(ahead, (lean * Math.PI) / 180));
     m4.compose(posV, q, sclV.set(size, size, size));
     const instId = mesh.addInstance(geoIds.get(shape)!);

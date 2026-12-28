@@ -113,7 +113,7 @@ final class ModelFileTests: XCTestCase {
     func testEveryCityKitDecodes() throws {
         let kits = try files("ride", "mlk")
         XCTAssertEqual(kits.map { $0.deletingPathExtension().lastPathComponent },
-                       ["accra", "grand", "new_orleans", "orbit_aurora", "tokyo", "toronto"])
+                       (CitySkylineArt.hostIds + ["grand"]).sorted())
         for url in kits {
             let kit = try ModelFile.decodeKit(Data(contentsOf: url))
             XCTAssertFalse(kit.names.isEmpty, url.lastPathComponent)
@@ -129,8 +129,7 @@ final class ModelFileTests: XCTestCase {
     }
 
     #if os(macOS)
-    /// The app's "City models" build phase, run here: the five cities, every model the app reads as it was, and
-    /// nothing that only the VR edition reads.
+    /// The app's "City models" build phase packages each stage's kit and strips the VR-only middle copies.
     func testTheAppCarriesTheCitiesWithoutWhatOnlyVRReads() throws {
         let app = Self.repo.appendingPathComponent("native-apple")
         let out = FileManager.default.temporaryDirectory.appendingPathComponent("ride-\(UUID().uuidString)")
@@ -142,7 +141,7 @@ final class ModelFileTests: XCTestCase {
         run.waitUntilExit()
         XCTAssertEqual(run.terminationStatus, 0)
 
-        let names = CityFinale.hostIds.flatMap { ["\($0).mlk", "\($0).webp"] }.sorted()
+        let names = CitySkylineArt.hostIds.flatMap { ["\($0).mlk", "\($0).webp"] }.sorted()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.path).sorted(), names)
         for name in names {
             let whole = try Data(contentsOf: Self.assets.appendingPathComponent("ride/\(name)"))

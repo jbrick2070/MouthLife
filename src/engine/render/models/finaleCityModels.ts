@@ -46,6 +46,8 @@ export interface FinaleModelSource {
   readonly tour?: TourPlan | null;
   /** The grand ending's credits: the city stands, reflection and all, for as long as it is on screen. */
   readonly credits?: boolean;
+  /** A bonus victory borrows the camera slot only. Keep the mountain clear. */
+  readonly bonus?: boolean;
 }
 
 /**
@@ -58,14 +60,20 @@ export function finaleModelSource(
   kitNow: (city: string) => CityKit | null = cityKitNow,
   earthNow: () => THREE.Texture | null = () => null,
   /** In the grand ending's credits: the city alone, without the flight round it. */
-  credits = false
+  credits = false,
+  hostId: string = FINALE_HOST_IDS[worldIndex]
 ): FinaleModelSource | null {
   if (tier === 'low') return null;
-  const plan = skylineModelPlan(FINALE_HOST_IDS[worldIndex] ?? '');
+  // Bonus hosts share a campaign slot for choreography. Resolve their own art independently.
+  const bonus = hostId !== FINALE_HOST_IDS[worldIndex];
+  if (bonus && (credits || FINALE_HOST_IDS.some((host) => host === hostId))) return null;
+  const plan = skylineModelPlan(hostId);
   const kit = plan ? kitNow(plan.kit) : null;
-  return plan && kit
-    ? { plan, kit, earth: plan.finaleEarthBox ? earthNow() : null, fullTrees: tier === 'ultra', tour: credits ? null : finaleTourPlan(worldIndex, kit), credits }
-    : null;
+  if (!plan || !kit || plan.placements.some((p) => !kit.models.has(p.model))) return null;
+  return {
+    plan, kit, bonus, credits, earth: plan.finaleEarthBox ? earthNow() : null,
+    fullTrees: tier === 'ultra', tour: credits || bonus ? null : finaleTourPlan(worldIndex, kit),
+  };
 }
 
 /** A city's opening flight; none when the kit lacks one of its landmarks. */
@@ -394,7 +402,7 @@ export class FinaleCityModels {
     const main = this.material(still);
     this.still = this.mesh(landGeo, main, this.root, 2);
     if (water.length) this.addWater(waterGeo, still, this.water);
-    if (!source.credits) this.addFoot(source);
+    if (!source.credits && !source.bonus) this.addFoot(source);
     if (source.earth) this.addEarth(source.earth);
     if (source.tour) this.addTour(source, source.tour);
     this.credits = !!source.credits;

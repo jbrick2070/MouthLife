@@ -187,11 +187,10 @@ public enum CitySkylineBuilder {
         models(forHost: cartridge.hostId, tier: tier)
     }
 
-    /// The same, for a host city: the stage's skyline and (with `ending`) a city's ending share one gate.
-    /// `ending`: only the cities whose ending stands the models (`CitySkylineModels.finaleHosts`).
-    static func models(forHost hostId: String, tier: QualityTier, ending: Bool = false) -> CityModelLibrary? {
+    /// The stage and victory skylines share the same quality and debug gates.
+    static func models(forHost hostId: String, tier: QualityTier, victory: Bool = false) -> CityModelLibrary? {
         guard !testForceFlat, tier != .low,
-              let plan = ending ? CitySkylineModels.finalePlan(forHost: hostId) : CitySkylineModels.plan(forHost: hostId)
+              let plan = victory ? CitySkylineModels.victoryPlan(forHost: hostId) : CitySkylineModels.plan(forHost: hostId)
         else { return nil }
         return CityModelLibrary.load(city: plan.kit)
     }

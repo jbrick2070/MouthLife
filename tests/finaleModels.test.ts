@@ -78,6 +78,21 @@ describe('whether a city ending stands its 3D models', () => {
     }
   });
 
+  it.each(['geyser_reef', 'prism_vault', 'lantern_canals'])('%s victory stands its own city without borrowing a tour or extending the credits', (host) => {
+    const source = finaleModelSource(1, 'medium', kitOf, undefined, false, host)!;
+    expect(source.kit.city).toBe(host);
+    expect(source.tour).toBeNull();
+    expect(source.bonus).toBe(true);
+    expect(finaleModelSource(1, 'low', kitOf, undefined, false, host)).toBeNull();
+    expect(finaleModelSource(1, 'medium', () => kitOf('accra'), undefined, false, host)).toBeNull();
+    expect(finaleModelSource(1, 'medium', kitOf, undefined, true, host)).toBeNull();
+    const models = new FinaleCityModels(source, cityArtForHost(host)!, uniforms());
+    expect(models.triangles.land).toBeGreaterThan(0);
+    expect(models.triangles.foot).toBe(0);
+    expect(models.triangles.tour).toBe(0);
+    models.dispose();
+  });
+
   it('asking for a kit as the ending starts loads nothing and lets nothing go', () => {
     const fetched = vi.spyOn(globalThis, 'fetch');
     expect(cityKitNow('toronto')).toBeNull();

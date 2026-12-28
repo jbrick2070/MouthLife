@@ -264,19 +264,22 @@ const ORBIT_AURORA: SkylineModelPlan = {
   finaleRoadside: { box: [-1.8, 0, 1.8, 3.1] },
 };
 
-// Cold-weather cabins, volcanic rocks and the observatory. Leave all three jets clear.
+// Shell houses and basalt chimneys frame the three jets. The skiff rides the western inlet.
 const GEYSER_REEF: SkylineModelPlan = {
-  kit: 'accra',
+  kit: 'geyser_reef',
   placements: [
-    { model: 'ac_lodge', x: -3.2, y: -0.55, z: 0, size: 3.3, turnDeg: 15 },
-    { model: 'ac_red_rocks', x: 4, y: -0.55, z: 0.2, size: 2.1, turnDeg: -20, hasWindows: false },
-    { model: 'ac_lodge', x: 14.1, y: -0.6, z: 0, size: 3.1, turnDeg: -8 },
-    { model: 'ac_red_rocks', x: 21.5, y: -0.5, z: 0.4, size: 2.8, turnDeg: 13, hasWindows: false },
-    { model: 'ac_red_rocks', x: 26.8, y: -0.4, z: 0.2, size: 2.2, turnDeg: 38, hasWindows: false },
-    { model: 'ac_red_rocks', x: 37.2, y: -0.4, z: 0.2, size: 2.2, turnDeg: -27, hasWindows: false },
-    { model: 'ac_lodge', x: 44, y: -0.7, z: -0.2, size: 3.4, turnDeg: 8 },
-    { model: 'ac_red_rocks', x: 53, y: -0.5, z: 0.4, size: 2.6, turnDeg: -14, hasWindows: false },
-    { model: 'ac_lodge', x: 65, y: -0.7, z: -0.25, size: 3.8, turnDeg: 12 },
+    { model: 'gr_lodge', x: -2.2, y: -0.59, z: 0, size: 3.8, turnDeg: 20 },
+    { model: 'gr_vents', x: 3.4, y: -0.45, z: 0, size: 2.9, turnDeg: 8, hasWindows: false },
+    { model: 'gr_skiff', x: 9.2, y: -0.42, z: 1.1, size: 3.2, turnDeg: -18, hasWindows: false },
+    { model: 'gr_lodge', x: 14.1, y: -0.55, z: 0.1, size: 3.15, turnDeg: -16 },
+    { model: 'gr_vents', x: 21.2, y: -0.51, z: 0.33, size: 2.9, turnDeg: 21, hasWindows: false },
+    { model: 'gr_vents', x: 26.7, y: -0.48, z: 0.1, size: 2.1, turnDeg: -32, hasWindows: false },
+    { model: 'gr_vents', x: 37.3, y: -0.45, z: 0, size: 2.75, turnDeg: 18, hasWindows: false },
+    { model: 'gr_crown', x: 43.6, y: -0.49, z: -0.21, size: 5.8, turnDeg: -12 },
+    { model: 'gr_lodge', x: 48.1, y: -0.6, z: 0.32, size: 3.1, turnDeg: -20 },
+    { model: 'gr_vents', x: 54.4, y: -0.49, z: 0.45, size: 2.6, turnDeg: 38, hasWindows: false },
+    { model: 'gr_skiff', x: 59, y: -0.45, z: 1.05, size: 3.5, turnDeg: 162, hasWindows: false },
+    { model: 'gr_lodge', x: 64.4, y: -0.58, z: 0, size: 3.5, turnDeg: 16 },
   ],
   replacedBoxes: [[19.79, 0, 22.9, 1.23], [25.9, 0, 28, 1.1], [36, 0, 38.2, 1.1]],
   replacedGroups: [],
@@ -284,45 +287,49 @@ const GEYSER_REEF: SkylineModelPlan = {
   leanDeg: 0,
 };
 
-// Brick quay, deciduous trees and the sailing sloop on the lower canal. Keep the central arch open.
+// A Chesapeake skipjack passes the dental college. Rows of stepped brick houses lead to the lantern bridge.
 const LANTERN_CANALS: SkylineModelPlan = {
-  kit: 'toronto',
+  kit: 'lantern_canals',
   placements: [
-    { model: 'brick_tower', x: -1.5, y: -0.65, z: 0.1, size: 3.5, turnDeg: 8 },
-    { model: 'maple_tree', x: 2.2, y: -0.5, z: 0.75, size: 2.1, turnDeg: -23, hasWindows: false },
-    { model: 'sailboat', x: 12, y: -0.45, z: 0.85, size: 3, turnDeg: 0, group: 4, hasWindows: false },
-    { model: 'brick_tower', x: 17.7, y: -0.6, z: 0.1, size: 4.1, turnDeg: 5 },
-    { model: 'maple_tree', x: 21, y: -0.45, z: 0.82, size: 2.35, turnDeg: 25, hasWindows: false },
-    { model: 'row_house', x: 24, y: -0.6, z: 0.63, size: 2.4, turnDeg: -8 },
-    { model: 'row_house', x: 40, y: -0.6, z: 0.62, size: 2.6, turnDeg: 10 },
-    { model: 'brick_tower', x: 46, y: -0.65, z: 0.1, size: 4, turnDeg: -9 },
-    { model: 'maple_tree', x: 51.1, y: -0.46, z: 0.7, size: 2.33, turnDeg: 30, hasWindows: false },
-    { model: 'row_house', x: 60.4, y: -0.53, z: 0.55, size: 2.6, turnDeg: 5 },
-    { model: 'row_house', x: 63.2, y: -0.55, z: 0.5, size: 2.5, turnDeg: -12 },
+    { model: 'lc_row', x: -1.8, y: -0.6, z: 0.1, size: 3.5, turnDeg: 15 },
+    { model: 'lc_row', x: 2.1, y: -0.55, z: 0.14, size: 3.25, turnDeg: 9 },
+    { model: 'lc_skipjack', x: 12, y: -0.45, z: 0.92, size: 2.85, turnDeg: 4, group: 4, hasWindows: false },
+    { model: 'lc_college', x: 8.8, y: -0.5, z: 0.04, size: 4.45, turnDeg: 4 },
+    { model: 'lc_row', x: 17.7, y: -0.55, z: 0.12, size: 3.5, turnDeg: -7 },
+    { model: 'lc_row', x: 22.8, y: -0.52, z: 0.27, size: 3.1, turnDeg: -14 },
+    { model: 'lc_bridge', x: 32, y: -0.45, z: 0.34, size: 9.2, turnDeg: 0 },
+    { model: 'lc_row', x: 40.3, y: -0.55, z: 0.22, size: 3.3, turnDeg: 12 },
+    { model: 'lc_row', x: 45.9, y: -0.57, z: 0.12, size: 4.25, turnDeg: -8 },
+    { model: 'lc_skipjack', x: 50.1, y: -0.42, z: 0.95, size: 2.6, turnDeg: 177, group: 5, hasWindows: false },
+    { model: 'lc_row', x: 59.8, y: -0.55, z: 0.46, size: 3.4, turnDeg: 7 },
+    { model: 'lc_row', x: 63.6, y: -0.57, z: 0.23, size: 3.25, turnDeg: -12 },
   ],
-  replacedBoxes: [[15.37, 2.37, 20.04, 4.91], [44.04, 2.35, 47.83, 5.2]],
-  replacedGroups: [4],
+  replacedBoxes: [[2.2, 1.9, 10.9, 7.7], [15.37, 2.37, 20.04, 4.91], [44.04, 2.35, 47.83, 5.2]],
+  replacedGroups: [4, 5],
   backdropShift: [0, -1.6, -5.4],
   leanDeg: 0,
 };
 
-// Orbital service modules between the jewel locks. No Earth or station hardware over the keys.
+// Crystal pylons flank the locks. Two light ferries run in opposite directions along the guideway.
 const PRISM_VAULT: SkylineModelPlan = {
-  kit: 'orbit_aurora',
+  kit: 'prism_vault',
   placements: [
-    { model: 'au_cupola', x: 3.8, y: -0.39, z: 0, size: 1.9, turnDeg: 8 },
-    { model: 'au_module', x: 17.9, y: -0.4, z: -0.3, size: 3.3, turnDeg: 0 },
-    { model: 'au_module', x: 22.6, y: -0.4, z: -0.5, size: 3.8, turnDeg: 180 },
-    { model: 'au_cupola', x: 26.7, y: -0.37, z: 0, size: 1.9, turnDeg: -15 },
-    { model: 'au_cupola', x: 37.3, y: -0.37, z: 0, size: 1.9, turnDeg: 15 },
-    { model: 'au_module', x: 41.4, y: -0.4, z: -0.5, size: 3.8, turnDeg: 0 },
-    { model: 'au_module', x: 46.1, y: -0.4, z: -0.3, size: 3.3, turnDeg: 180 },
-    { model: 'au_cupola', x: 59.3, y: -0.39, z: 0, size: 1.9, turnDeg: -9 },
+    { model: 'pv_spire', x: 3.4, y: -0.45, z: 0, size: 3.55, turnDeg: 20 },
+    { model: 'pv_gate', x: 17.85, y: -0.46, z: -0.4, size: 4.2, turnDeg: 9 },
+    { model: 'pv_lens', x: 22.5, y: -0.47, z: -0.42, size: 3.2, turnDeg: 16 },
+    { model: 'pv_spire', x: 26.8, y: -0.37, z: 0, size: 2.65, turnDeg: -13 },
+    { model: 'pv_ferry', x: 16.6, y: -0.35, z: 0.18, size: 2.85, turnDeg: 155, group: 3 },
+    { model: 'pv_ferry', x: 47, y: -0.35, z: 0.18, size: 2.8, turnDeg: -23, group: 4 },
+    { model: 'pv_spire', x: 37.2, y: -0.37, z: 0, size: 2.65, turnDeg: 13 },
+    { model: 'pv_lens', x: 41.5, y: -0.45, z: -0.45, size: 3.2, turnDeg: -18 },
+    { model: 'pv_gate', x: 46.15, y: -0.45, z: -0.42, size: 4.2, turnDeg: -9 },
+    { model: 'pv_spire', x: 59.7, y: -0.47, z: 0, size: 3.85, turnDeg: -25 },
   ],
   replacedBoxes: [[15.1, 1, 25.3, 2.86], [38.78, 1, 48.95, 2.86]],
-  replacedGroups: [],
+  replacedGroups: [3, 4],
   backdropShift: [0, -1.6, -5.4],
   leanDeg: 0,
+  floats: true,
 };
 
 export const CITY_SKYLINE_MODELS: Readonly<Record<string, SkylineModelPlan>> = {

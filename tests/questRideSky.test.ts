@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { decodeRideKit, type RideKit } from '../src/quest/finale/rideKit';
 import { NO_PICTURES } from '../src/quest/finale/ridePictures';
 import { paintedNight, type RideSky } from '../src/quest/finale/rideSky';
-import { sceneryFor } from '../src/quest/stage/cityAssets';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 
 // The flights under their city's own painted sky, the one that is up over its streets.
@@ -13,7 +12,7 @@ import { RideWorld } from '../src/quest/finale/RideWorld';
 const BONUS = ['geyser_reef', 'prism_vault', 'lantern_canals'];
 const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra'];
 const kitOf = (city: string): RideKit => {
-  const b = readFileSync(resolve(__dirname, '../src/quest/assets/ride', `${sceneryFor(city)}.mlk`));
+  const b = readFileSync(resolve(__dirname, '../src/quest/assets/ride', `${city}.mlk`));
   return { models: decodeRideKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer), picture: { width: 4, height: 4 } as unknown as ImageBitmap };
 };
 const skyOf = (id: string | null) => ({ id, cube: { value: new THREE.CubeTexture() as THREE.CubeTexture | null }, small: { value: new THREE.CubeTexture() as THREE.CubeTexture | null } });
@@ -90,7 +89,7 @@ describe('the painted sky over the flight', () => {
     expect(dome.uPaintedOn.value).toBe(1);
   });
 
-  it.each(BONUS)('%s uses its own sky during the flight, even when borrowing the mesh kit', (city) => {
+  it.each(BONUS)('%s uses its own sky and model kit throughout the flight', (city) => {
     const sky = skyOf(city);
     const { world, dome } = flight(city, sky);
     world.step(5, 5);

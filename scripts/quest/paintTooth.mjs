@@ -5,7 +5,7 @@
 //
 // The model's own picture is plain white, so the crowns looked like pebbles. All 144 teeth of the flights' portal
 // stand the same way in their rings, so their shade is worked out once, from the full model between two others
-// in its gum, and kept in the six cities' pictures: in the lower half of their alpha, on the crown's round piece
+// in its gum, and kept in the cities' pictures: in the lower half of their alpha, on the crown's round piece
 // (rideFar.mjs, CROWN). The upper half is the windows' light, which nothing in that place has.
 //
 // alpha 1/2 = no shade, 0 = full shade. A shader that reads only the colours sees no change. The pictures' colours
@@ -20,7 +20,7 @@ import { MeshoptSimplifier } from 'meshoptimizer';
 import { CROWN, crownOf, crownSpot, openKit, readMesh, thin, tileOf } from './rideFar.mjs';
 
 const DIR = join(import.meta.dirname, '../../src/quest/assets/ride');
-const CITIES = ['accra', 'grand', 'new_orleans', 'orbit_aurora', 'tokyo', 'toronto'];
+const CITIES = ['geyser_reef', 'prism_vault', 'lantern_canals', 'accra', 'grand', 'new_orleans', 'orbit_aurora', 'tokyo', 'toronto'];
 /** A tooth in its ring, as src/quest/finale/ridePortal.ts stands it there, in metres. */
 const RING = { teeth: 12, radius: 4, tooth: 1.75, lean: 0.24, back: 0.12 };
 const GUM = { edge: 3.18, rise: 0.34, outside: 4.34, deep: 0.58 };
@@ -219,9 +219,11 @@ if (process.argv[1]?.endsWith('paintTooth.mjs')) {
   const temp = mkdtempSync(join(tmpdir(), 'paint-tooth-'));
   try {
     let painted = null;
-    for (const city of CITIES) {
+    const selected = process.argv.slice(2);
+    for (const city of selected.length ? selected : CITIES) {
+      if (!CITIES.includes(city)) throw new Error('Unknown city ' + city);
       const full = readMesh(openKit(readFileSync(join(DIR, `${city}.mlk`))).find((f) => f.name === CROWN.model).data);
-      // The same tooth stands in all six.
+      // The same tooth stands in all cities.
       painted ??= await toothShade(full);
       const [tx, ty] = tileOf(full);
       const file = join(DIR, `${city}.webp`);

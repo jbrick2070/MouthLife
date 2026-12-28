@@ -4,7 +4,7 @@ blender --background --factory-startup --disable-autoexec --python scripts/quest
     --src <dirs with <name>/out/<name>.glb> --out <work dir> --city toronto
 
 The picture is 2048 square: one big tile (1024) for the hero, eleven middling
-(512) and four small (256). Its alpha is
+(512) and four small (256). Four-landmark cities use three big tiles and four middling ones. Its alpha is
 the window light, stored as 0.5 + 0.5 x glow so no pixel is ever fully see-through (WebP would drop its
 colour). Each model is written twice, <name>.glb and <name>_far.glb, its UVs already in its tile.
 scripts/quest/convertRide.mjs turns the result into the shipped files. --only <name> writes that one model's
@@ -21,6 +21,21 @@ import numpy as np
 # Each city lists its big-tile hero first, then up to eleven middling tiles, then up to four small ones.
 SHARED = [("tooth_citizen", "none", 300), ("tooth_hero", "none", 300)]
 CITIES = {
+    "geyser_reef": (
+        [("gr_crown", "warm", 1000), ("gr_lodge", "warm", 850), ("gr_skiff", "none", 620)],
+        [("gr_vents", "none", 620), ("gold_star", "none", 200), *SHARED],
+        [],
+    ),
+    "prism_vault": (
+        [("pv_gate", "neon", 1000), ("pv_lens", "cool", 820), ("pv_ferry", "neon", 640)],
+        [("pv_spire", "cool", 620), ("gold_star", "none", 200), *SHARED],
+        [],
+    ),
+    "lantern_canals": (
+        [("lc_college", "warm", 1250), ("lc_row", "warm", 880), ("lc_bridge", "warm", 1150)],
+        [("lc_skipjack", "none", 780), ("gold_star", "none", 200), *SHARED],
+        [],
+    ),
     "toronto": (
         [("city_hall", "cool", 1400)],
         [("cn_tower", "warm", 1000), ("stadium", "warm", 900), ("bank_tower", "cool", 700), ("brick_tower", "warm", 800),
@@ -125,12 +140,20 @@ atlas[..., 3] = 0.5
 swatch = None
 big, middle, small = CITIES[args.city]
 assert len(middle) <= len(MIDDLE_TILES) and len(small) <= len(SMALL_TILES)
-jobs = [*zip(big, BIG_TILES), *zip(middle, MIDDLE_TILES), *zip(small, SMALL_TILES)]
+if len(big) == 3:
+    # The shared portal tooth must still occupy a full 512 tile for its painted crown.
+    assert len(middle) == 4 and not small
+    jobs = [*zip(big, [(0, 0, 1024), (1024, 0, 1024), (0, 1024, 1024)]),
+            *zip(middle, [(x, y, 512) for y in (1024, 1536) for x in (1024, 1536)])]
+else:
+    assert len(big) <= 1
+    jobs = [*zip(big, BIG_TILES), *zip(middle, MIDDLE_TILES), *zip(small, SMALL_TILES)]
 for (name, kind, far), (tx, ty, side) in jobs:
     if args.only and name != args.only:
         continue
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(next(p for p in (d / name / "out" / f"{name}.glb" for d in args.src) if p.exists())))
+    sources = (p for d in args.src for p in (d / name / "out" / f"{name}.glb", d / f"{name}.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(next(p for p in sources if p.exists())))
     obj = next(o for o in bpy.context.scene.objects if o.type == "MESH" and not o.name.startswith("Icosphere"))
     image = next(n.image for n in obj.data.materials[0].node_tree.nodes if n.type == "TEX_IMAGE")
     w, h = image.size

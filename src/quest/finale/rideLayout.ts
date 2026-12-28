@@ -304,38 +304,45 @@ export const RIDE_PLACES: Readonly<Record<string, readonly RidePlace[]>> = {
   new_orleans: [...NEW_ORLEANS, ...openWater('new_orleans')],
   tokyo: [...TOKYO, ...openWater('tokyo')],
   accra: [...ACCRA, ...openWater('accra')],
-  // Twin beacons above the hot springs. Leave open water behind them for the crystal climb.
+  // Pass the low shell village, then climb between the two thermal beacons.
   geyser_reef: streets(
     [
-      { model: 'ac_lighthouse', x: -22, z: -44, size: 25, clearX: 9, clearZ: 9 },
-      { model: 'ac_lighthouse', x: 24, z: -77, size: 36, clearX: 10, clearZ: 10 },
-      { model: 'ac_balloon', x: -28, z: -90, y: 26, size: 15, idle: 'float' },
-      { model: 'ac_balloon', x: 31, z: -53, y: 28, size: 12, idle: 'float' },
-      ...boats('accra_canoe', 7),
+      { model: 'gr_crown', x: -22, z: -44, size: 29, clearX: 9, clearZ: 9 },
+      { model: 'gr_crown', x: 24, z: -77, size: 39, clearX: 11, clearZ: 11 },
+      { model: 'gr_skiff', x: -10, z: -12, y: -0.4, size: 8, turn: 50, idle: 'bob' },
+      { model: 'gr_skiff', x: 8, z: -23, y: -0.4, size: 6, turn: -57, idle: 'bob' },
+      { model: 'gr_skiff', x: -6, z: -62, y: -0.4, size: 7, turn: 103, idle: 'bob' },
     ],
-    [{ model: 'ac_palm', size: 12, wide: 0.75 }, { model: 'ac_miswak', size: 10, wide: 0.95 }],
-    [{ model: 'ac_red_rocks', size: 31, wide: 1 }, { model: 'ac_palm', size: 18, wide: 0.75 }],
+    [{ model: 'gr_lodge', size: 11, wide: 0.94 }, { model: 'gr_vents', size: 14, wide: 0.6 }],
+    [{ model: 'gr_vents', size: 23, wide: 0.61 }, { model: 'gr_lodge', size: 14, wide: 0.93 }],
     8100,
   ),
-  // Parallel banks of row houses, tied together by the bridge over the Inner Harbor.
+  // The arch frames the college on the far bank. Keep the masts clear of the low approach.
   lantern_canals: streets(
     [
-      { model: 'no_bridge', x: 1, z: -40, y: -1, size: 78, clearX: 45, clearZ: 8 },
-      { model: 'neworleans_riverboat', x: 16, z: -5, y: -0.6, size: 13, turn: -30, idle: 'bob' },
-      ...boats('tooth_boat', 5),
+      { model: 'lc_bridge', x: 1, z: -39, y: -0.5, size: 84, clearX: 43, clearZ: 16 },
+      { model: 'lc_college', x: -24, z: -77, size: 29, turn: 46, clearX: 16, clearZ: 17 },
+      { model: 'lc_skipjack', x: 13, z: -8, y: -0.55, size: 11, turn: -32, idle: 'bob' },
+      { model: 'lc_skipjack', x: -10, z: -16, y: -0.45, size: 8, turn: 47, idle: 'bob' },
+      { model: 'lc_skipjack', x: 7, z: -79, y: -0.6, size: 9, turn: -71, idle: 'bob' },
     ],
-    [{ model: 'no_townhouse_teal', size: 14, wide: 0.9 }, { model: 'no_townhouse', size: 14, wide: 0.92 }],
-    [{ model: 'no_oak', size: 18, wide: 1 }, { model: 'no_townhouse', size: 20, wide: 0.92 }],
+    [{ model: 'lc_row', size: 15, wide: 0.7 }],
+    [{ model: 'lc_row', size: 19, wide: 0.72 }, { model: 'lc_row', size: 16, wide: 0.72 }],
     8800,
   ),
-  // Split the orbital wings into mirrored chambers around the flight path.
+  // Each diamond surrounds a different point on CITY_RIDE. Tilt the last one to reveal the mountain.
   prism_vault: [
-    ...stationPlaces().filter((p) => Math.abs(p.x) > 32 || p.size <= 2),
-    ...[-24, -54, -84].flatMap((z, i) => [-1, 1].map((side): RidePlace => ({
-      model: i === 1 ? 'au_cupola' : 'au_wing', x: side * 21, y: i * 6, z,
-      size: 22, turn: side < 0 ? 0 : 180, lean: -52, idle: 'float',
+    { model: 'pv_gate', x: 1, y: -1, z: -37, size: 23 },
+    { model: 'pv_gate', x: 3, y: 7, z: -83, size: 23 },
+    { model: 'pv_gate', x: 0, y: 13, z: -124, size: 20, turn: 14 },
+    ...[-14, -55, -98, -143].flatMap((z, i) => [-1, 1].map((side): RidePlace => ({
+      model: 'pv_spire', x: side * (18 + i * 2), y: i * 4 - 9, z, size: 26 + i * 2,
+      lean: side * (i % 2 ? -12 : 11), idle: 'float',
     }))),
-    ...stationGates(),
+    ...[-25, -69, -110].flatMap((z, i) => [-1, 1].map((side): RidePlace => ({
+      model: side === (i % 2 ? 1 : -1) ? 'pv_lens' : 'pv_ferry', x: side * 21, y: i * 7 + 2, z,
+      size: 16, turn: -side * 39, lean: side * 9, idle: 'float',
+    }))),
   ],
   orbit_aurora: [...stationPlaces(), ...stationGates()],
   grand: [...GRAND, ...openWater('grand')],

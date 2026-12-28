@@ -6,10 +6,16 @@
 import type * as THREE from 'three';
 import accraKitUrl from '../../../assets/models/cities/accra.mlk?url&no-inline';
 import accraPictureUrl from '../../../assets/models/cities/accra.webp?url&no-inline';
+import geyserReefKitUrl from '../../../assets/models/cities/geyser_reef.mlk?url&no-inline';
+import geyserReefPictureUrl from '../../../assets/models/cities/geyser_reef.webp?url&no-inline';
+import lanternCanalsKitUrl from '../../../assets/models/cities/lantern_canals.mlk?url&no-inline';
+import lanternCanalsPictureUrl from '../../../assets/models/cities/lantern_canals.webp?url&no-inline';
 import newOrleansKitUrl from '../../../assets/models/cities/new_orleans.mlk?url&no-inline';
 import newOrleansPictureUrl from '../../../assets/models/cities/new_orleans.webp?url&no-inline';
 import orbitAuroraKitUrl from '../../../assets/models/cities/orbit_aurora.mlk?url&no-inline';
 import orbitAuroraPictureUrl from '../../../assets/models/cities/orbit_aurora.webp?url&no-inline';
+import prismVaultKitUrl from '../../../assets/models/cities/prism_vault.mlk?url&no-inline';
+import prismVaultPictureUrl from '../../../assets/models/cities/prism_vault.webp?url&no-inline';
 import tokyoKitUrl from '../../../assets/models/cities/tokyo.mlk?url&no-inline';
 import tokyoPictureUrl from '../../../assets/models/cities/tokyo.webp?url&no-inline';
 import torontoKitUrl from '../../../assets/models/cities/toronto.mlk?url&no-inline';
@@ -24,6 +30,9 @@ export const CITY_KIT_URLS: Readonly<Record<string, { kit: string; picture: stri
   tokyo: { kit: tokyoKitUrl, picture: tokyoPictureUrl },
   accra: { kit: accraKitUrl, picture: accraPictureUrl },
   orbit_aurora: { kit: orbitAuroraKitUrl, picture: orbitAuroraPictureUrl },
+  geyser_reef: { kit: geyserReefKitUrl, picture: geyserReefPictureUrl },
+  prism_vault: { kit: prismVaultKitUrl, picture: prismVaultPictureUrl },
+  lantern_canals: { kit: lanternCanalsKitUrl, picture: lanternCanalsPictureUrl },
 };
 
 export interface CityKit {

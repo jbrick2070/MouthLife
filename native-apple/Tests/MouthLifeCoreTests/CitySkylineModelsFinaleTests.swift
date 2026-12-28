@@ -17,8 +17,19 @@ final class CitySkylineModelsFinaleTests: XCTestCase {
         for host in Self.hosts {
             let finale = try XCTUnwrap(CitySkylineModels.finalePlan(forHost: host), host)
             XCTAssertEqual(finale, try XCTUnwrap(CitySkylineModels.plan(forHost: host)), "\(host): the ending stands the stage's own plan")
+            XCTAssertEqual(CitySkylineModels.victoryPlan(forHost: host), finale)
         }
         XCTAssertNil(CitySkylineModels.finalePlan(forHost: "nowhere"))
+    }
+
+    func testBonusVictoriesUseTheirHostPlansOutsideTheCampaignCredits() throws {
+        for world in WorldRegistry.bonusWorlds {
+            let host = world.hostId
+            let victory = try XCTUnwrap(CitySkylineModels.victoryPlan(forHost: host), host)
+            XCTAssertEqual(victory, CitySkylineModels.plan(forHost: host), host)
+            XCTAssertNil(CitySkylineModels.finalePlan(forHost: host), host)
+        }
+        XCTAssertNil(CitySkylineModels.victoryPlan(forHost: "nowhere"))
     }
 
     func testTheEndingLeavesOutTheBareShapesTheCameraComesCloseTo() throws {

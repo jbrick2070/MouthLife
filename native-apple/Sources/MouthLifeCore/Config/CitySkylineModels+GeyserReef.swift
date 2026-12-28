@@ -1,19 +1,22 @@
 import simd
 
 extension CitySkylineModels {
-    /// Cold-weather cabins, volcanic rocks and the observatory. Leave all three jets clear.
+    /// Shell houses and basalt chimneys frame the three jets. The skiff rides the western inlet.
     static let geyserReef = SkylineModelPlan(
-        kit: "accra",
+        kit: "geyser_reef",
         placements: [
-            SkylineModelPlacement("ac_lodge", x: -3.2, y: -0.55, z: 0, size: 3.3, turnDeg: 15),
-            SkylineModelPlacement("ac_red_rocks", x: 4, y: -0.55, z: 0.2, size: 2.1, turnDeg: -20, hasWindows: false),
-            SkylineModelPlacement("ac_lodge", x: 14.1, y: -0.6, z: 0, size: 3.1, turnDeg: -8),
-            SkylineModelPlacement("ac_red_rocks", x: 21.5, y: -0.5, z: 0.4, size: 2.8, turnDeg: 13, hasWindows: false),
-            SkylineModelPlacement("ac_red_rocks", x: 26.8, y: -0.4, z: 0.2, size: 2.2, turnDeg: 38, hasWindows: false),
-            SkylineModelPlacement("ac_red_rocks", x: 37.2, y: -0.4, z: 0.2, size: 2.2, turnDeg: -27, hasWindows: false),
-            SkylineModelPlacement("ac_lodge", x: 44, y: -0.7, z: -0.2, size: 3.4, turnDeg: 8),
-            SkylineModelPlacement("ac_red_rocks", x: 53, y: -0.5, z: 0.4, size: 2.6, turnDeg: -14, hasWindows: false),
-            SkylineModelPlacement("ac_lodge", x: 65, y: -0.7, z: -0.25, size: 3.8, turnDeg: 12),
+            SkylineModelPlacement("gr_lodge", x: -2.2, y: -0.59, z: 0, size: 3.8, turnDeg: 20),
+            SkylineModelPlacement("gr_vents", x: 3.4, y: -0.45, z: 0, size: 2.9, turnDeg: 8, hasWindows: false),
+            SkylineModelPlacement("gr_skiff", x: 9.2, y: -0.42, z: 1.1, size: 3.2, turnDeg: -18, hasWindows: false),
+            SkylineModelPlacement("gr_lodge", x: 14.1, y: -0.55, z: 0.1, size: 3.15, turnDeg: -16),
+            SkylineModelPlacement("gr_vents", x: 21.2, y: -0.51, z: 0.33, size: 2.9, turnDeg: 21, hasWindows: false),
+            SkylineModelPlacement("gr_vents", x: 26.7, y: -0.48, z: 0.1, size: 2.1, turnDeg: -32, hasWindows: false),
+            SkylineModelPlacement("gr_vents", x: 37.3, y: -0.45, z: 0, size: 2.75, turnDeg: 18, hasWindows: false),
+            SkylineModelPlacement("gr_crown", x: 43.6, y: -0.49, z: -0.21, size: 5.8, turnDeg: -12),
+            SkylineModelPlacement("gr_lodge", x: 48.1, y: -0.6, z: 0.32, size: 3.1, turnDeg: -20),
+            SkylineModelPlacement("gr_vents", x: 54.4, y: -0.49, z: 0.45, size: 2.6, turnDeg: 38, hasWindows: false),
+            SkylineModelPlacement("gr_skiff", x: 59, y: -0.45, z: 1.05, size: 3.5, turnDeg: 162, hasWindows: false),
+            SkylineModelPlacement("gr_lodge", x: 64.4, y: -0.58, z: 0, size: 3.5, turnDeg: 16),
         ],
         replacedBoxes: [
             SkylineDrawingBox(19.79, 0, 22.9, 1.23),

@@ -27,7 +27,7 @@ export const ALLOWED_QUEST_FILES = [
   // The playable mouth's 3D teeth and gums (src/quest/stage/mouthModels.ts).
   /^assets\/teeth-[A-Za-z0-9_-]{8}\.mlk$/,
   // The ending ride's city models and their pictures (src/quest/finale/rideKit.ts).
-  /^assets\/(toronto|new_orleans|tokyo|accra|orbit_aurora|grand)-[A-Za-z0-9_-]{8}\.(mlk|webp)$/,
+  /^assets\/(toronto|new_orleans|tokyo|accra|orbit_aurora|geyser_reef|prism_vault|lantern_canals|grand)-[A-Za-z0-9_-]{8}\.(mlk|webp)$/,
   // The city each flight arrives at (scripts/quest/paintArrivals.mjs).
   /^assets\/arrival_(new_orleans|tokyo|accra|orbit_aurora)-[A-Za-z0-9_-]{8}\.webp$/,
   // The faces of its crystal mountain (scripts/quest/paintCrystals.mjs).

@@ -9,14 +9,16 @@ import { RIDE_PLACES, type RidePlace } from '../src/quest/finale/rideLayout';
 import { RIDE_END_SEC, RING_FLIGHT, type RidePose } from '../src/quest/finale/ridePath';
 import { RideWorld } from '../src/quest/finale/RideWorld';
 import { vrTourPlaces } from '../src/quest/finale/vrTour';
-import { sceneryFor } from '../src/quest/stage/cityAssets';
+import { CAB_CITY } from '../src/quest/stage/cabCity';
+import { CAB_CITY_RING } from '../src/quest/stage/cabCityRing';
+import { CITY_SKYLINE_MODELS } from '../src/engine/render/models/citySkylineModels';
 import type { PropMesh } from '../src/quest/stage/propAssets';
 
 const BONUS = ['geyser_reef', 'prism_vault', 'lantern_canals'];
 const CITIES = ['toronto', 'new_orleans', 'tokyo', 'accra', 'orbit_aurora', 'grand'];
 const file = (name: string) => resolve(__dirname, '../src/quest/assets/ride', name);
 const kitOf = (city: string): RideKit => {
-  const b = readFileSync(file(`${sceneryFor(city)}.mlk`));
+  const b = readFileSync(file(`${city}.mlk`));
   return { models: decodeRideKit(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer), picture: { width: 4, height: 4 } as unknown as ImageBitmap };
 };
 /** Nothing solid comes nearer the pilot's eye than this (metres): the cockpit's own half width and a little more. */
@@ -124,8 +126,25 @@ describe('the VR ending ride: the city it arrives at', () => {
 
 describe('the VR ending ride: every city', () => {
   it('has a kit and a layout for all eight cities and the Grand Ending', () => {
-    expect(Object.keys(RIDE_KIT_URLS).sort()).toEqual([...CITIES].sort());
+    expect(Object.keys(RIDE_KIT_URLS).sort()).toEqual([...CITIES, ...BONUS].sort());
     expect(Object.keys(RIDE_PLACES).sort()).toEqual([...CITIES, ...BONUS].sort());
+  });
+
+  it.each(Object.entries({
+    geyser_reef: ['gr_crown', 'gr_vents', 'gr_lodge', 'gr_skiff'],
+    prism_vault: ['pv_gate', 'pv_lens', 'pv_spire', 'pv_ferry'],
+    lantern_canals: ['lc_college', 'lc_row', 'lc_bridge', 'lc_skipjack'],
+  }))('%s uses all four landmarks on the stage, around the cockpit and in the victory flight', (city, names) => {
+    const kit = kitOf(city);
+    const plan = CITY_SKYLINE_MODELS[city];
+    expect(plan.kit).toBe(city);
+    expect(plan.placements.map((p) => p.model)).toEqual(expect.arrayContaining(names));
+    expect([...CAB_CITY[city], ...CAB_CITY_RING[city]].map(([model]) => model)).toEqual(expect.arrayContaining(names));
+    expect(RIDE_PLACES[city].map((p) => p.model)).toEqual(expect.arrayContaining(names));
+    for (const name of [...names, 'tooth_hero', 'gold_star']) expect(kit.models.has(name), name).toBe(true);
+    expect(kit.models.get('tooth_hero')!.mid).toBeDefined();
+    expect(RIDE_KIT_URLS[city].kit).toContain(city);
+    expect(RIDE_KIT_URLS[city].picture).toContain(city);
   });
 
   it.each([...CITIES, ...BONUS])('%s: the kit holds every model its layout uses, each with a lighter far copy and one picture', (city) => {
@@ -137,10 +156,10 @@ describe('the VR ending ride: every city', () => {
       expect(model!.near.uvs, `${name} picture places`).not.toBeNull();
       expect(model!.far.indexCount, `${name} far copy`).toBeLessThan(model!.near.indexCount);
     }
-    const head = readFileSync(file(`${sceneryFor(city)}.webp`)).subarray(0, 12).toString('latin1');
+    const head = readFileSync(file(`${city}.webp`)).subarray(0, 12).toString('latin1');
     expect(head.slice(0, 4) + head.slice(8)).toBe('RIFFWEBP');
     // docs/vr-plan.md 5.3: at most 6 MB added per city.
-    expect(statSync(file(`${sceneryFor(city)}.mlk`)).size + statSync(file(`${sceneryFor(city)}.webp`)).size).toBeLessThan(6_000_000);
+    expect(statSync(file(`${city}.mlk`)).size + statSync(file(`${city}.webp`)).size).toBeLessThan(6_000_000);
   });
 
   it('tokyo: the pagoda ends in round stacked rings up to its full height, its light copies too', () => {
@@ -160,7 +179,7 @@ describe('the VR ending ride: every city', () => {
   });
 
   // Thinned copies that kept the full models' light directions looked like crumpled glass: up to 54% lit from the wrong side.
-  it.each(CITIES)('%s: the light copies take the light from the side they face', (city) => {
+  it.each([...CITIES, ...BONUS])('%s: the light copies take the light from the side they face', (city) => {
     for (const [name, { near, far, mid }] of kitOf(city).models) {
       expect(wrongLight(far), `${name} far copy`).toBeLessThan(0.08);
       if (!mid) continue;
@@ -179,7 +198,7 @@ describe('the VR ending ride: every city', () => {
   });
 
   // The flight's portal stands 144 of them in gums, which cover a tooth up to 0.40 of its height.
-  it.each(CITIES)('%s: the portal tooth is a crown whose cut edge the gum hides, for no more triangles than the far copy', (city) => {
+  it.each([...CITIES, ...BONUS])('%s: the portal tooth is a crown whose cut edge the gum hides, for no more triangles than the far copy', (city) => {
     const { near, far, mid } = kitOf(city).models.get('tooth_hero')!;
     expect(mid!.indexCount).toBeLessThanOrEqual(far.indexCount);
     const high = (mesh: PropMesh, v: number) => mesh.positions[v * 3 + 1];

@@ -31,6 +31,7 @@ export const RING_TURN_SPEED = 0.035;
  * clock face looks broken from the board: those take their middle copy.
  */
 export const RING_LIGHT_COPY: ReadonlySet<string> = new Set([
+  'gr_vents', 'gr_lodge', 'lc_skipjack', 'pv_spire', 'pv_ferry',
   'brick_tower', 'row_house', 'no_oak', 'no_shotgun', 'tk_neon_b', 'ac_lodge', 'ac_palm', 'ac_red_rocks', 'aurora_satellite',
 ]);
 
@@ -90,32 +91,32 @@ export const CAB_CITY_RING: Readonly<Record<string, readonly CabRingSpot[]>> = {
     ['ac_palm', -22, 10, 20, 90],
   ],
   geyser_reef: [
-    ['ac_palm', -22, 10, 20, 90],
-    ['ac_red_rocks', -52, 32, 37, 100],
-    ['ac_palm', -15, 58, 23, 150],
-    ['ac_red_rocks', 14, 92, 36, 190],
-    ['ac_lodge', 39, 53, 22, 180],
-    ['ac_palm', 66, 51, 17, -110],
-    ['ac_red_rocks', 109, 43, 44, -90],
-    ['ac_palm', 87, 8, 20, -90],
+    ['gr_vents', -22, 10, 20, 90],
+    ['gr_lodge', -55, 30, 31, 100],
+    ['gr_vents', -15, 58, 23, 150],
+    ['gr_vents', 14, 92, 36, 190],
+    ['gr_lodge', 39, 58, 22, 180],
+    ['gr_skiff', 66, 53, 17, -165],
+    ['gr_vents', 109, 43, 44, -90],
+    ['gr_vents', 87, 8, 20, -90],
   ],
   lantern_canals: [
-    ['no_oak', -31, 3, 20, 80],
-    ['no_townhouse_teal', -26, 34, 26, 90],
-    ['no_townhouse', 1, 58, 25, 155],
-    ['no_oak', 27, 49, 18, 180],
-    ['no_shotgun', 50, 54, 23, 180],
-    ['no_townhouse', 87, 58, 26, 210],
-    ['no_oak', 85, 27, 17, 240],
-    ['no_townhouse_teal', 94, 3, 24, 270],
+    ['lc_skipjack', -31, 3, 20, 80],
+    ['lc_row', -29, 34, 22, 90],
+    ['lc_row', 1, 63, 22, 155],
+    ['lc_skipjack', 28, 54, 18, 180],
+    ['lc_row', 54, 60, 22, 180],
+    ['lc_row', 87, 64, 24, 210],
+    ['lc_skipjack', 85, 27, 17, 240],
+    ['lc_row', 98, 3, 24, 270],
   ],
   prism_vault: [
-    ['au_cupola', -29, 12, 22, 80, 18, -32],
-    ['au_wing', -50, 66, 35, 60, 25, 27],
-    ['aurora_satellite', 6, 52, 17, 120, 16, -5],
-    ['aurora_satellite', 65, 55, 17, 220, 15, 25],
-    ['au_wing', 112, 65, 34, -30, 25, -27],
-    ['au_cupola', 94, 13, 21, 245, 18, 32],
+    ['pv_lens', -29, 12, 22, 80, 18, -32],
+    ['pv_spire', -50, 66, 35, 60, 25, 27],
+    ['pv_ferry', 6, 58, 20, 120, 16, -5],
+    ['pv_ferry', 65, 58, 19, 220, 15, 25],
+    ['pv_spire', 112, 65, 34, -30, 25, -27],
+    ['pv_lens', 94, 13, 21, 245, 18, 32],
   ],
   // Nothing stands in orbit: the station's other parts float round it, the cupolas' windows to the board.
   orbit_aurora: [

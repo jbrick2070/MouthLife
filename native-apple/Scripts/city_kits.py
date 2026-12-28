@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Puts the five cities' models into the app, without what only the VR edition reads.
+"""Puts the cities' models into the app, without what only the VR edition reads.
 
     city_kits.py <src/quest/assets/ride> <the app's ride folder>
 
@@ -13,7 +13,10 @@ import struct
 import sys
 from pathlib import Path
 
-CITIES = ["toronto", "new_orleans", "tokyo", "accra", "orbit_aurora"]
+CITIES = [
+    "toronto", "new_orleans", "tokyo", "accra", "orbit_aurora",
+    "geyser_reef", "lantern_canals", "prism_vault",
+]
 
 
 def padded(data):

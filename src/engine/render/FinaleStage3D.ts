@@ -2396,8 +2396,11 @@ export class FinaleStage3D {
     // built now too (the ending shows all five), and the materials swapped in later are compiled
     // on a hidden stand-in, so nothing is built or compiled mid-show (agy review BUG-19).
     if (this.renderer) {
-      if (this.quality !== 'low' && this.signIndex === worldIndex && stardust.parts.includes('city')) {
-        this.modelSource = finaleModelSource(worldIndex, this.quality, undefined, finaleEarthNow);
+      const cityShow = this.quality !== 'low' && stardust.parts.includes('city');
+      if (cityShow) {
+        this.modelSource = finaleModelSource(worldIndex, this.quality, undefined, finaleEarthNow, false, cities[worldIndex]?.hostId);
+      }
+      if (cityShow && this.signIndex === worldIndex) {
         this.drift = new FinaleDrift({
           tier: this.quality,
           inSpace: cities[worldIndex]?.plan.show === 'meteors',

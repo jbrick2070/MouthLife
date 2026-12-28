@@ -1429,9 +1429,11 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         arts = hosts.map { CitySkyline.art(forHost: $0) }
         // A city's own show stands its models; the grand ending's credits load theirs as they go (prepareCredits).
         modelLibrary = request.kind != .ending
-            ? CitySkylineBuilder.models(forHost: hosts[worldIndex], tier: request.qualityTier, ending: true)
+            ? CitySkylineBuilder.models(forHost: hosts[worldIndex], tier: request.qualityTier, victory: true)
             : nil
-        tour = modelLibrary.flatMap { FinaleCityModels.tourPlan(worldIndex: request.worldIndex, library: $0) }
+        tour = request.bonusHostId == nil
+            ? modelLibrary.flatMap { FinaleCityModels.tourPlan(worldIndex: request.worldIndex, library: $0) }
+            : nil
         glowContents = glowImage()
         coinGlow = SCNNode()
         prizeSchool = (request.kind == .ending ? nil : schoolKind(request.finishes.indices.contains(request.worldIndex) ? request.finishes[request.worldIndex] : .empty))
@@ -2186,7 +2188,12 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         let source = credits ?? modelLibrary
         var preparables: [Any] = []
         let modelPlan: SkylineModelPlan? = !models ? nil : source.flatMap { library in
-            CitySkylineModels.finalePlan(forHost: hostIds[index]).flatMap { $0.kit == library.city ? $0 : nil }
+            let host = hostIds[index]
+            let candidate = credits == nil ? CitySkylineModels.victoryPlan(forHost: host) : CitySkylineModels.finalePlan(forHost: host)
+            guard let candidate, candidate.kit == library.city, !candidate.placements.isEmpty,
+                  candidate.placements.allSatisfy({ library.kit.models[$0.model] != nil })
+            else { return nil }
+            return candidate
         }
         if models && modelPlan == nil { return nil }
         let earthImage = modelPlan?.finaleEarthBox == nil ? nil : FinaleEarth.image()
@@ -2386,9 +2393,10 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         }
         var modelMaterial: SCNMaterial?
         var modelShowing: FinaleCityModels.Showing?
+        let campaignVictory = credits == nil && request.bonusHostId == nil
         if let modelPlan, let library = source,
            let built = FinaleCityModels.build(plan: modelPlan, library: library, art: art, tier: request.qualityTier, haze: hazeVec,
-                                              footCount: credits == nil && request.qualityTier != .low ? 2 : 0, tour: credits == nil ? tour : nil, handsOver: credits == nil) {
+                                              footCount: campaignVictory && request.qualityTier != .low ? 2 : 0, tour: campaignVictory ? tour : nil, handsOver: credits == nil) {
             for node in built.footLandmarks {
                 root.addChildNode(node)
                 if let geometry = node.geometry { preparables.append(geometry) }
