@@ -12,9 +12,9 @@ The reef and vault are fictional settings. Baltimore’s canal course is an imag
 
 ## Current progress
 
-**HYDRA-II stays on screen through the Baltimore turn.** In `f2c44db1`, all 1,386 moving views kept the solid ship inside the frame, up from 1,285. All 18 first-lock runs landed across the canal. The second crystal fits on a 390 × 844 phone at 2× about 0.18 seconds sooner. The browser and iPhone simulator checks passed. Physical phones still need a hands-on pass.
+**Less waiting on the way back in.** In `c0dd2ef1`, the median wait for rendering to start on a return visit at 844 × 390 Low fell from 39.5 to 34.2 ms. With Reduce Motion the ship’s first movement on return went from 40.8 to 34.2 ms. The ordinary dive still lasts 1.35 seconds. We measured in Chrome on this Mac. Physical phone speeds are unverified.
 
-**Next playtest** — Measure the first dive against a return visit. In the last timing pass the first landscape Low render started about 70 ms after launch with Baltimore first. Rotate which of the three cities opens first at 844 × 390. Separate stage setup, model work and the first visible frame before changing anything. Compare repeated runs, matched opening frames and the time until the ship responds. Start with `reports/vr-gate/overnight-local/harborlight/live.cjs`.
+**Next playtest** — At 844 × 390 Low, find out why the shader checks took 13.4 ms on a return visit and 8.5 ms on the first. Compare restarting from Pause, returning through Home and switching cities. Count program links, forced draws and uploads by material before changing anything. Keep hidden shader checks and the recovery path. The local test is `reports/vr-gate/overnight-local/launch/enter.cjs`.
 
 ## What changed
 
@@ -599,20 +599,42 @@ On a portrait phone at 2×, holding east beyond the first blue gem put the bow o
 
 On this Mac, open `reports/vr-gate/overnight-local/bow/Baltimore.html` directly. It includes the turn, the crossing, the next crystal and the iPhone comparisons. All 480 images loaded at desktop and phone widths.
 
+### First dive and return visit
+
+In the first Low runs at 844 × 390, building the enamel and gum took 15.4–17.9 ms. Turning and centering the blank planes took 1.6–1.8 ms and calculating the normals for lighting took 4.3–4.6 ms. The three new cities now position the vertices in one pass and accumulate the normals directly into the mesh on flat screens. They keep the same triangles, colors and lighting. This adds no terrain cache. In six separate pairs with timers around just the two surfaces, their combined construction time fell from 15.85 to 11.8 ms on first entry and 9.7 to 5.2 ms on return.
+
+| View and quality | Pairs | Stage construction, first dive | Stage construction, return | Launch to first render, first dive | Launch to first render, return |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 844 × 390 Low | 18 | 30.9 → 27.6 ms | 21.9 → 15.1 ms | 67.8 → 67.5 ms | 39.5 → 34.2 ms |
+| 844 × 390 Ultra | 6 | 31.5 → 27.4 ms | 18.9 → 14.8 ms | 69.7 → 65.2 ms | 34.2 → 33.9 ms |
+| 390 × 844 Low | 6 | 31.5 → 26.5 ms | 21.6 → 14.2 ms | 70.2 → 64.8 ms | 39.0 → 32.1 ms |
+| 1280 × 720 Ultra | 6 | 31.9 → 28.2 ms | 16.5 → 11.1 ms | 68.2 → 65.8 ms | 26.2 → 21.0 ms |
+| 844 × 390 Low with Reduce Motion | 6 | 32.5 → 28.1 ms | 19.2 → 11.0 ms | 69.8 → 67.4 ms | 37.8 → 30.8 ms |
+
+The timing columns show medians. We alternated builds in 42 pairs of fresh Chrome sessions on Metal. Each opened one city, returned Home and opened it again. Baltimore ran first, then we rotated the starting city. The test requests a stage from an unlocked save. Timings begin at that request and exclude choosing the city.
+
+- **Setup** — Stage construction includes the teeth and skyline. It was quicker on 39 of 42 first dives and 41 of 42 returns. The first render started sooner on 30 first dives and 38 returns. At 844 × 390 Low the full setup went from 61.0 to 60.0 ms on first entry and 37.7 to 32.5 ms on return. The return shader check went from 11.6 to 13.4 ms.
+- **When the ship responds** — That first render normally shows the globe. At 844 × 390 Low the first city frame on return finished at 746.0 → 743.8 ms and the first motion at 1,374.7 → 1,372.3 ms. We applied the same stick input as soon as the dive handed back control. The normal flight showed no consistent gain in time to move. On desktop Ultra the first movement after a fresh launch came about 12 ms later in the median of six pairs. With Reduce Motion the city appears immediately. On return the first city frame finished at 38.3 → 31.6 ms and the first movement at 40.8 → 34.2 ms.
+- **Frame spacing and models** — At 844 × 390 Low the median 95th percentile interval was 18.2 → 18.3 ms on first entry and 18.2 → 18.2 ms on return. In all 24 Ultra visits per build the skyline models were present before the first city frame. The final geometry and texture counts matched in all 84 pairs of visits. The measurements cover 1.9 seconds after launch.
+- **Visual checks** — All 1,702 index and attribute buffers across 115 stage builds matched the preceding Alpha byte for byte, including all nine maps, fallback walls, sculpted teeth, both views and 60 extra cases with varied dimensions. Initially, 15 of 462 canvas captures differed during steering on desktop Ultra. A repeat showed a difference of two spray particles on a turn. We reset the particle pool and seeded the effects at each update in the test harness. With the same spray, all 462 canvas pairs matched exactly, including the 336 views of the new stops. In 10 of the 264 full-page pairs, up to 41 pixels differed in the top 81 rows around the HUD. At frame 44 in the first three cities the camera briefly shows just stars behind the controls in both builds. The new stops kept the globe or stage in view.
+- **Controls** — A separate touch test selected each city on the globe, tapped Dive, steered, paused and returned Home. All seven dives per build passed across regular and reduced motion. All six first-lock runs landed across the canal. All 32 desktop aiming checks passed. The 108 views of the opening, approach and stop at both zooms matched on position, ship clearance and shares of ground, gum, teeth and sky. At the first Baltimore gem, the playable share at 844 × 390 remained 54.22% at 1× and 58.85% at 2×.
+
+Open `reports/vr-gate/overnight-local/launch/Launch.html` on this Mac to compare the frames and timings. The gallery also includes Toronto, New Orleans and Tokyo for reference.
+
 ## Verification
 
 | Check | Result |
 | --- | --- |
-| TypeScript and web tests | TypeScript passed. All 6,987 tests in 329 files passed with the conditional translation check enabled. |
+| TypeScript and web tests | TypeScript passed. All 6,990 tests in 329 files passed with the conditional translation check enabled. |
 | Web and Quest builds | Both production builds succeeded. Vite warned about chunks above 600 kB in both. |
-| Swift core | All 941 core, 23 watch and two widget XCTest cases passed. The separate Swift Testing runner found no additional cases. |
-| Apple Release builds | Both unsigned iOS and macOS Release builds succeeded with the new camera. Xcode skipped metadata extraction where AppIntents is absent. |
+| Swift core | Reused the preceding run for the unchanged Apple code. All 941 core, 23 watch and two widget XCTest cases passed. The separate Swift Testing runner found no additional cases. |
+| Apple Release builds | The preceding unsigned iOS and macOS Release builds passed. Their inputs are unchanged. Xcode skipped metadata extraction where AppIntents is absent. |
 | Android phone and Wear OS | 43 phone and 299 Wear tests passed. Both isolated debug APKs built and their signatures verified. All 161 web files in the phone APK matched the production output byte for byte. Kotlin flagged deprecated APIs and test warnings in the unchanged Wear code. |
 | Windows | 62 of 62 tests passed using the locked dependencies and NSIS toolset in an isolated cache. Verified all 173 staging inputs and 160 web files against the build. Scratch packaging intentionally omits the web service worker. |
-| Headless WebXR | Rebuilt both Quest versions. All 178 production files and all 178 test files matched their previously tested SHA-256 hashes. Reused the 186 passing checks for files, cities, keyboard, IWER and flight and the 56 passing production checks. The full headset suite remains open. |
+| Headless WebXR | Rebuilt both Quest versions and reran the browser checks. All 186 selected checks for files, cities, keyboard, IWER and flight and all 56 production checks passed. The full headset suite remains open. |
 | Stage traversal | All three 64 × 32 maps report “everything can be reached (walk + floss)”. Tests also check the 3/61/5/27 play bounds, connected west-to-east districts, wall clearances and slime dome clearance at every mouth. |
 
-The appendix contains the latest full test results, including the moving camera tests and the three stage maps.
+The appendix includes the three new geometry comparisons, the three stage maps and the unchanged Apple suite’s output from the previous run.
 
 ### Simulated arcade runs
 
@@ -656,6 +678,7 @@ node scripts/quest/smoke.mjs --dist-test --jobs 1 --rounds 'files,cities,keyboar
 node scripts/quest/smoke.mjs --dist-test --jobs 1 --rounds 'files,cities,keyboard,iwer' --shots reports/vr-gate/overnight-local/citysound/quest
 node scripts/quest/smoke.mjs --dist-test --jobs 1 --rounds 'files,cities,keyboard,iwer,flight' --shots reports/vr-gate/overnight-local/newcities/quest
 node scripts/quest/smoke.mjs --dist-test --jobs 1 --rounds 'files,cities,keyboard,iwer,flight' --shots reports/vr-gate/overnight-local/harborlight/quest
+node scripts/quest/smoke.mjs --dist-test --jobs 1 --rounds 'files,cities,keyboard,iwer,flight' --shots reports/vr-gate/overnight-local/launch/quest
 node scripts/quest/smoke.mjs --dist
 ```
 
@@ -672,7 +695,7 @@ The command output below combines standard output and standard error. The headle
 ### `npx tsc --noEmit`
 
 <details>
-<summary>bow-type.log</summary>
+<summary>launch-type.log</summary>
 
 ```text
 ```
@@ -682,7 +705,7 @@ The command output below combines standard output and standard error. The headle
 ### `MOUTHLIFE_RELEASE=1 npm test`
 
 <details>
-<summary>bow-npm.log</summary>
+<summary>launch-npm.log</summary>
 
 ```text
 
@@ -731,61 +754,85 @@ pulp_rescue gentle won=true in 86.5s / 90s (clean 100.0%)
 pulp_rescue cruise won=true in 84.7s / 90s (clean 100.0%)
 pulp_rescue full   won=true in 60.9s / 90s (clean 100.0%)
 
- ✓ tests/questCardFit.test.ts (8 tests) 3602ms
- ✓ tests/toolChecks.test.ts (13 tests) 3934ms
-   ✓ capture scripts never picture another checkout > refuses when its own server dies on a taken port, although the port answers  665ms
-   ✓ capture scripts never picture another checkout > serves once its own server has announced itself and answers  315ms
-   ✓ a code review passes only over checks that passed > passes a clean run  589ms
-   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc failed; vitest 3 files, 40 passed, 0 failed"  310ms
-   ✓ a code review passes only over checks that passed > never passes "CHECKS RAN: tsc ok; vitest 3 files, 30 passed, 10 failed"  328ms
+ ✓ tests/toolChecks.test.ts (13 tests) 3787ms
+   ✓ capture scripts never picture another checkout > refuses when its own server dies on a taken port, although the port answers  682ms
+   ✓ capture scripts never picture another checkout > serves once its own server has announced itself and answers  319ms
+   ✓ a code review passes only over checks that passed > passes a clean run  635ms
+ ✓ tests/questCardFit.test.ts (8 tests) 3494ms
+ ✓ tests/multiCityCartridges.test.ts (54 tests) 4282ms
+   ✓ bonus city routes > Geyser Reef: the completion bot can seal every zone using real inputs  1019ms
+   ✓ bonus city routes > Prism Vault: the completion bot can seal every zone using real inputs  1221ms
+   ✓ bonus city routes > Lantern Canals: the completion bot can seal every zone using real inputs  1340ms
+ ✓ tests/questSparkShapes.test.ts (16 tests) 3937ms
+   ✓ sparks in the cab > never loom: one that drifts past the eye gets smaller, and all of them together cover little of the view  1221ms
+   ✓ foam round the brush > lies on the street in front of the brush and beside it, at most 12 clumps, and is pushed along  675ms
+   ✓ foam round the brush > lies on the street as it is drawn: in the grooves between teeth and on the gum folds  527ms
+   ✓ foam round the brush > is drawn on the street from its very first frame, whatever its slot last held  500ms
+ ✓ tests/questCrossingBot.test.ts (4 tests) 4342ms
+   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > reaches every walking area and visits every colony across all 8 cities by simply following the needle and pressing A on ready/glide  1476ms
+   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > F3: crosses every gap in all 8 cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs  2638ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_1 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_1: steps 1790, Surge fired 5 times
 
- ✓ tests/multiCityCartridges.test.ts (54 tests) 4865ms
-   ✓ bonus city routes > Geyser Reef: the completion bot can seal every zone using real inputs  1175ms
-   ✓ bonus city routes > Prism Vault: the completion bot can seal every zone using real inputs  1342ms
-   ✓ bonus city routes > Lantern Canals: the completion bot can seal every zone using real inputs  1563ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_2 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_2: steps 2351, Surge fired 6 times
 
- ✓ tests/questSparkShapes.test.ts (16 tests) 4395ms
-   ✓ sparks in the cab > never loom: one that drifts past the eye gets smaller, and all of them together cover little of the view  1384ms
-   ✓ foam round the brush > lies on the street in front of the brush and beside it, at most 12 clumps, and is pushed along  711ms
-   ✓ foam round the brush > lies on the street as it is drawn: in the grooves between teeth and on the gum folds  599ms
-   ✓ foam round the brush > is drawn on the street from its very first frame, whatever its slot last held  578ms
- ✓ tests/questCrossingBot.test.ts (4 tests) 4846ms
-   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > reaches every walking area and visits every colony across all 8 cities by simply following the needle and pressing A on ready/glide  1604ms
-   ✓ 8-City Inter-Section Crossing Bot (real unmodified WorldSession) > F3: crosses every gap in all 8 cities driven by FlossPull through QuestInput, with fireFlossRequested the only command field that differs  3048ms
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_3 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_3: steps 2047, Surge fired 6 times
 
 stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_4 near seal with an empty meter refills, auto-fires and seals
 A8 seal reachability web world_4: steps 4143, Surge fired 6 times
 
-stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals
-A8 seal reachability web world_5: steps 4794, Surge fired 8 times
-
- ✓ tests/controlSessions.test.ts (16 tests) 2982ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_1 near seal with an empty meter refills, auto-fires and seals  303ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_2 near seal with an empty meter refills, auto-fires and seals  492ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_3 near seal with an empty meter refills, auto-fires and seals  441ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_4 near seal with an empty meter refills, auto-fires and seals  783ms
-   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals  812ms
- ✓ tests/androidReleaseGuard.test.ts (10 tests) 3220ms
-   ✓ android-check-bundle.mjs and files Git does not know > keeps its existing pass and fail cases on a clean bundle  786ms
-   ✓ android-check-bundle.mjs and files Git does not know > reads --min-version-code as the highest PHONE code, and refuses any code in the watch band (wearos-plan §4)  919ms
-   ✓ android-check-bundle.mjs and files Git does not know > fails a bundle built with an untracked file in public/, naming the file  305ms
-   ✓ android-check-bundle.mjs and files Git does not know > still fails once the untracked file is deleted, because the bundle carries it and Git never did  339ms
-   ✓ android-check-bundle.mjs and files Git does not know > ignores .gitignored files such as .DS_Store, in the checkout and in the bundle  301ms
- ✓ tests/questRun.test.ts (18 tests) 1537ms
-   ✓ the Quest run and its save > a Pulp Rescue timeout: no ions, the companion lifted to the safe floor (never lowered); kept on reload  318ms
-   ✓ the Quest run and its save > A10: nextWorldId follows cityAfterWin until all 5 are done (then offers a bonus city), null on loss/Pulp Rescue, and start city picks first unfinished  387ms
- ✓ tests/questHomePrize.test.ts (7 tests) 1783ms
-   ✓ the prize tooth > shows the player, who looks up at it, all five cusps and two roots apart, however it sways  1171ms
-   ✓ its stars > are five-pointed, stand clear of the tooth however it sways, and all face the player  557ms
+ ✓ tests/questRun.test.ts (18 tests) 1397ms
+   ✓ the Quest run and its save > A10: nextWorldId follows cityAfterWin until all 5 are done (then offers a bonus city), null on loss/Pulp Rescue, and start city picks first unfinished  341ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web world_1: steps 7746 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
 
+ ✓ tests/questHomePrize.test.ts (7 tests) 1795ms
+   ✓ the prize tooth > shows the player, who looks up at it, all five cusps and two roots apart, however it sways  1196ms
+   ✓ its stars > are five-pointed, stand clear of the tooth however it sways, and all face the player  553ms
+ ✓ tests/androidReleaseGuard.test.ts (10 tests) 2984ms
+   ✓ android-check-bundle.mjs and files Git does not know > keeps its existing pass and fail cases on a clean bundle  706ms
+   ✓ android-check-bundle.mjs and files Git does not know > reads --min-version-code as the highest PHONE code, and refuses any code in the watch band (wearos-plan §4)  762ms
+   ✓ android-check-bundle.mjs and files Git does not know > still fails once the untracked file is deleted, because the bundle carries it and Git never did  300ms
+   ✓ android-check-bundle.mjs and files Git does not know > fails a bundle whose copy of a committed file differs from Git at its revision  304ms
+   ✓ android-check-bundle.mjs and files Git does not know > ignores .gitignored files such as .DS_Store, in the checkout and in the bundle  362ms
+ ✓ tests/i18nScripts.test.ts (7 tests) 3155ms
+   ✓ a translation run cannot empty a language > keeps every string when agy is signed out, and says so  456ms
+   ✓ a translation run cannot empty a language > keeps every string when agy is not answering with JSON, and says so  543ms
+   ✓ a translation run cannot empty a language > --redo replaces what arrives, keeps the rest and reports them  509ms
+   ✓ a translation run cannot empty a language > does not take an error object for a glossary  365ms
+   ✓ a translation run cannot empty a language > adapting another region does not take an error object for "no change"  503ms
+   ✓ a translation run cannot empty a language > adapting keeps the old text for a broken answer, and takes the other region’s where nothing changes  497ms
+stdout | tests/controlSessions.test.ts > A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals
+A8 seal reachability web world_5: steps 4794, Surge fired 8 times
+
+ ✓ tests/controlSessions.test.ts (16 tests) 2722ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_2 near seal with an empty meter refills, auto-fires and seals  457ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_3 near seal with an empty meter refills, auto-fires and seals  390ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_4 near seal with an empty meter refills, auto-fires and seals  686ms
+   ✓ A8: Surge auto-fire (session vectors) > seal reachability: world_5 near seal with an empty meter refills, auto-fires and seals  765ms
+stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
+A14-auto web world_2: steps 8469 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
+
+ ✓ tests/cityKitCopies.test.ts (17 tests) 1001ms
+ ✓ tests/questGermPop.test.ts (8 tests) 1035ms
+   ✓ a popped germ in the cab > throws its jelly out and away from the pilot, and it lands on the street  736ms
+ ✓ tests/questSpringLook.test.ts (13 tests) 1056ms
+   ✓ the spring models as shipped > stand with their foot in the street as it is drawn too, whose cracks lie lower than the game’s ground, in a soft shade that lies on it  372ms
+ ✓ tests/reviewFixes.test.ts (14 tests) 1435ms
+   ✓ a model on its way to the GPU when the phone takes the graphics away > is made ready for the screen and the glow, and says whether its shaders run  536ms
+   ✓ a model on its way to the GPU when the phone takes the graphics away > starts again once they are back, whether or not it noticed them go  320ms
+   ✓ a model on its way to the GPU when the phone takes the graphics away > is not given up when the browser calls its shaders failed just before it tells that the graphics are gone  525ms
+ ✓ tests/questCabParts.test.ts (16 tests) 1056ms
+   ✓ the livery atlas (G1.3) > leaves every face but the shelf and sill tops as they were (a white corner)  908ms
+stderr | unknown test
+models: orbit_aurora could not be loaded; the drawing is used Error: models: orbit_aurora is not an MLK1 file
+    at decodeKitSteps (/Users/jab/MouthLife/src/engine/render/models/modelFile.ts:102:62)
+    at decodeKitSteps.next (<anonymous>)
+    at runInSteps (/Users/jab/MouthLife/src/engine/render/models/inSteps.ts:51:24)
+    at readCityKit (/Users/jab/MouthLife/src/engine/render/models/cityKits.ts:83:20)
+
 stderr | tests/questHome.test.ts > Acid Rush launch from the painted Home card > checks the displayed city and completion on select (stick -1, still eligible false)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -891,6 +938,9 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
+stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
+A14-auto web world_3: steps 8487 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), gum irritation 0 (hold 0)
+
 stderr | tests/questHome.test.ts > Acid Rush launch from the painted Home card > checks the displayed city and completion on confirm (stick 0, still eligible false)
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -961,6 +1011,10 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
+ ✓ tests/cityStage.test.ts (64 tests) 8703ms
+   ✓ the painted evening behind the stage > a sky that gets no answer does not hold the city back  2016ms
+   ✓ the painted evening behind the stage > a sky that comes a little after a slow city still stands  2310ms
+   ✓ a request that never ends > does not hold on to a stage the player has left  2216ms
 stderr | tests/questHome.test.ts > H2: HomeWorld 10 mount/exit cycles dispose cleanly without leaking into CabPaint > leaves zero retained materials in CabPaint after 10 cycles
 painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1542,86 +1596,62 @@ home: room props did not load; continuing with minimal orbital room Error: HTTP 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:103:3)
     at /Users/jab/MouthLife/src/quest/places/HomeWorld.ts:142:43
 
- ✓ tests/i18nScripts.test.ts (7 tests) 3354ms
-   ✓ a translation run cannot empty a language > keeps every string when agy is signed out, and says so  570ms
-   ✓ a translation run cannot empty a language > keeps every string when agy is not answering with JSON, and says so  572ms
-   ✓ a translation run cannot empty a language > --redo replaces what arrives, keeps the rest and reports them  540ms
-   ✓ a translation run cannot empty a language > does not take an error object for a glossary  384ms
-   ✓ a translation run cannot empty a language > adapting another region does not take an error object for "no change"  504ms
-   ✓ a translation run cannot empty a language > adapting keeps the old text for a broken answer, and takes the other region’s where nothing changes  522ms
-stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
-A14-auto web world_2: steps 8469 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
-
- ✓ tests/questSurgeWave.test.ts (16 tests) 1327ms
-   ✓ the Surge wave in the cab > rolls away from the cab in step with the game’s wave, over the ground, and never comes near the seat  372ms
- ✓ tests/questPlaceSky.test.ts (15 tests) 1286ms
- ✓ tests/cityStage.test.ts (64 tests) 8780ms
-   ✓ the painted evening behind the stage > a sky that gets no answer does not hold the city back  2024ms
-   ✓ the painted evening behind the stage > a sky that comes a little after a slow city still stands  2313ms
-   ✓ a request that never ends > does not hold on to a stage the player has left  2215ms
- ✓ tests/questHome.test.ts (36 tests) 1274ms
-   ✓ Home: the markers > frees every marker, glow and material it made, ten times over  561ms
-stderr | tests/reviewFixes.test.ts
-models: orbit_aurora could not be loaded; the drawing is used Error: models: orbit_aurora is not an MLK1 file
-    at decodeKitSteps (/Users/jab/MouthLife/src/engine/render/models/modelFile.ts:102:62)
-    at decodeKitSteps.next (<anonymous>)
-    at runInSteps (/Users/jab/MouthLife/src/engine/render/models/inSteps.ts:51:24)
-    at readCityKit (/Users/jab/MouthLife/src/engine/render/models/cityKits.ts:83:20)
-
- ✓ tests/reviewFixes.test.ts (14 tests) 1424ms
-   ✓ a model on its way to the GPU when the phone takes the graphics away > is made ready for the screen and the glow, and says whether its shaders run  532ms
-   ✓ a model on its way to the GPU when the phone takes the graphics away > starts again once they are back, whether or not it noticed them go  305ms
-   ✓ a model on its way to the GPU when the phone takes the graphics away > is not given up when the browser calls its shaders failed just before it tells that the graphics are gone  527ms
-stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
-A14-auto web world_3: steps 8487 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), gum irritation 0 (hold 0)
-
- ✓ tests/androidWearBundle.test.ts (28 tests) 1190ms
-   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 naming each failure, for the wearqa debug manifest and for QA code in the dex  386ms
-   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 for a code Play has seen, and 2 for missing or phone-sized floors  580ms
- ✓ tests/questRideKits.test.ts (53 tests) 1197ms
- ✓ tests/questCabParts.test.ts (16 tests) 1334ms
-   ✓ the livery atlas (G1.3) > leaves every face but the shelf and sill tops as they were (a white corner)  1175ms
- ✓ tests/stardustSim.test.ts (20 tests) 1088ms
-   ✓ GPU stardust: the shared spec (the Swift twin pins the same numbers: StardustSimTests) > carries one table of shapes, the same in both editions (run npx vite-node scripts/stardust-shapes.ts --write)  552ms
- ✓ tests/questSpringLook.test.ts (13 tests) 1340ms
-   ✓ the spring models as shipped > stand with their foot in the street as it is drawn too, whose cracks lie lower than the game’s ground, in a soft shade that lies on it  465ms
- ✓ tests/questGermPop.test.ts (8 tests) 1410ms
-   ✓ a popped germ in the cab > throws its jelly out and away from the pilot, and it lands on the street  995ms
- ✓ tests/questProps.test.ts (23 tests) 1022ms
-   ✓ G3.2 the compact prop files > every shipped shape decodes within its cap (5,000 triangles for kit shapes, 20,000 for a landmark) and one material  464ms
+ ✓ tests/questPlaceSky.test.ts (15 tests) 1216ms
+ ✓ tests/questSurgeWave.test.ts (16 tests) 1336ms
+   ✓ the Surge wave in the cab > rolls away from the cab in step with the game’s wave, over the ground, and never comes near the seat  347ms
+ ✓ tests/qualityGovernor.test.ts (33 tests) 963ms
+ ✓ tests/questRideKits.test.ts (53 tests) 1037ms
+ ✓ tests/questHome.test.ts (36 tests) 1355ms
+   ✓ Home: the markers > frees every marker, glow and material it made, ten times over  579ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web world_4: steps 8780 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
 
- ✓ tests/questRescueClock.test.ts (3 tests) 1174ms
-   ✓ F6: VR clock for Pulp Rescue (flat unchanged at 90 s; VR 120 s and 1.15x par) > gives a vrCartridge Pulp Rescue run 120 s, par 103.5 s, 20 s warning starting at 100 s, and VR par scoring  921ms
- ✓ tests/cityKitCopies.test.ts (17 tests) 1385ms
- ✓ tests/questWayfinding.test.ts (6 tests) 973ms
-   ✓ CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and hysteresis across all 9 worlds > guarantees clear line-of-sight from probe to waypoint across 500 sampled positions per city  847ms
- ✓ tests/questCabCity.test.ts (39 tests) 1103ms
-   ✓ G1: Shared rideKit ref-counting, context restore, and QuestStage lifecycle > attachCity detaches drawn blocks, moves beams/glow behind rearZ, keeps fallback, and leaks nothing over 10 mounts  532ms
- ✓ tests/serviceWorker.test.ts (68 tests) 843ms
-(node:27363) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/qualityGovernor.test.ts (33 tests) 1219ms
-   ✓ quality governor: no flipping between a level that is too slow and one that is fast enough > the wait doubles from a minute to ten minutes and then stays there  329ms
- ✓ tests/questConvertRide.test.ts (1 test) 920ms
-   ✓ convertRide.mjs --only > replaces one textured model in a work folder that holds no city picture (the recipe in pagoda_top.py)  919ms
- ✓ tests/worldSessionBrushSpeed.test.ts (4 tests) 12902ms
-   ✓ F1: WorldSession.brushSpeed > gives identical completion-bot results across all 6 stages with brushSpeed: 0 as without the field  12840ms
+ ✓ tests/androidWearBundle.test.ts (28 tests) 1273ms
+   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 naming each failure, for the wearqa debug manifest and for QA code in the dex  472ms
+   ✓ android-check-wear-bundle.mjs on a hand-made bundle > exits 1 for a code Play has seen, and 2 for missing or phone-sized floors  539ms
+ ✓ tests/questCabCity.test.ts (39 tests) 1015ms
+   ✓ G1: Shared rideKit ref-counting, context restore, and QuestStage lifecycle > attachCity detaches drawn blocks, moves beams/glow behind rearZ, keeps fallback, and leaks nothing over 10 mounts  526ms
+ ✓ tests/questRescueClock.test.ts (3 tests) 1080ms
+   ✓ F6: VR clock for Pulp Rescue (flat unchanged at 90 s; VR 120 s and 1.15x par) > gives a vrCartridge Pulp Rescue run 120 s, par 103.5 s, 20 s warning starting at 100 s, and VR par scoring  853ms
+ ✓ tests/stardustSim.test.ts (20 tests) 1093ms
+   ✓ GPU stardust: the shared spec (the Swift twin pins the same numbers: StardustSimTests) > carries one table of shapes, the same in both editions (run npx vite-node scripts/stardust-shapes.ts --write)  525ms
+   ✓ GPU stardust: what the player sees, on the CPU reference > keeps every mote out of the tooth after every step of the whole ending, finite and within reach  301ms
+ ✓ tests/questProps.test.ts (23 tests) 976ms
+   ✓ G3.2 the compact prop files > every shipped shape decodes within its cap (5,000 triangles for kit shapes, 20,000 for a landmark) and one material  473ms
+ ✓ tests/questMuseumArch.test.ts (11 tests) 960ms
+   ✓ Museum Arch Round 2 (world_1 giant hinged typodont) > gives free flanks outward normals, keeps upper jaw x >= 62 in z=[4.5..27.5], keeps gallery hFrac <= 0.52 (>=85%), and maintains tight arch contacts  595ms
+ ✓ tests/questWayfinding.test.ts (6 tests) 982ms
+   ✓ CityWayfinder: walking areas, gates, stubs, LOS, multi-hop costs, and hysteresis across all 9 worlds > guarantees clear line-of-sight from probe to waypoint across 500 sampled positions per city  823ms
+ ✓ tests/worldSessionBrushSpeed.test.ts (4 tests) 11646ms
+   ✓ F1: WorldSession.brushSpeed > gives identical completion-bot results across all 6 stages with brushSpeed: 0 as without the field  11581ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web world_5: steps 9147 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), gum irritation 0 (hold 0)
 
- ✓ tests/questMuseumArch.test.ts (11 tests) 984ms
-   ✓ Museum Arch Round 2 (world_1 giant hinged typodont) > gives free flanks outward normals, keeps upper jaw x >= 62 in z=[4.5..27.5], keeps gallery hFrac <= 0.52 (>=85%), and maintains tight arch contacts  666ms
- ✓ tests/questGumRidge.test.ts (3 tests) 919ms
-   ✓ the gum between two districts > lies low where the seam is open, with no hole in the street, and HYDRA-1 no longer goes through a wall of it  586ms
-   ✓ the gum between two districts > keeps its full ridge under the rows of teeth and at the gum round the board, and never steps  329ms
- ✓ tests/questBrushPose.test.ts (22 tests) 861ms
- ✓ tests/hydraII.test.ts (19 tests) 758ms
+ ✓ tests/questConvertRide.test.ts (1 test) 880ms
+   ✓ convertRide.mjs --only > replaces one textured model in a work folder that holds no city picture (the recipe in pagoda_top.py)  879ms
+ ✓ tests/questGumRidge.test.ts (3 tests) 791ms
+   ✓ the gum between two districts > lies low where the seam is open, with no hole in the street, and HYDRA-1 no longer goes through a wall of it  550ms
 stdout | tests/completionBot.test.ts > completion bot, auto-scrub (A14-auto) > wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its auto pin
 A14-auto web pulp_rescue: steps 4435 (hold 4077), care warnings 6 (hold 6), care bonus 100 (hold 100), gum irritation 0 (hold 0)
 
- ✓ tests/finaleModels.test.ts (45 tests) 773ms
+(node:40155) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questBrushPose.test.ts (22 tests) 792ms
+ ✓ tests/finaleModels.test.ts (45 tests) 599ms
+ ✓ tests/serviceWorker.test.ts (68 tests) 938ms
+ ✓ tests/hydraII.test.ts (19 tests) 618ms
+ ✓ tests/questHomeDeck.test.ts (8 tests) 731ms
+stdout | tests/questDrive.test.ts > driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)
+zone 1 sealed after 70.6 s of sim time
+
+ ✓ tests/questDrive.test.ts (1 test) 610ms
+   ✓ driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)  607ms
+ ✓ tests/questCabBody.test.ts (13 tests) 612ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_1: steps 7172 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
+
+ ✓ tests/questD5WristAndHands.test.ts (8 tests) 620ms
+   ✓ D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, quick-pinch floss, toolRay) > unlocks QuestInput.holdUntilNeutral on open tracked hands and seals Toronto District 1 at cab Cruise speed  593ms
 stderr | tests/questOpeningShot.test.ts > the opening > starts dark and small with no atom in sight, and all of it is there five seconds later
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1648,7 +1678,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
 
- ✓ tests/questStage.test.ts (46 tests) 763ms
 stderr | tests/questOpeningShot.test.ts > the opening > is at its end before its first step under passthrough, and still after it
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1751,21 +1780,12 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
     at new Promise (<anonymous>)
 
- ✓ tests/questOpeningShot.test.ts (14 tests) 661ms
- ✓ tests/questHomeDeck.test.ts (8 tests) 788ms
- ✓ tests/questD5WristAndHands.test.ts (8 tests) 671ms
-   ✓ D5: InputRouter end-to-end hand-only play (drive, twist turn, scrub, quick-pinch floss, toolRay) > unlocks QuestInput.holdUntilNeutral on open tracked hands and seals Toronto District 1 at cab Cruise speed  645ms
- ✓ tests/questCabBody.test.ts (13 tests) 696ms
-stdout | tests/questDrive.test.ts > driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)
-zone 1 sealed after 70.6 s of sim time
-
- ✓ tests/questDrive.test.ts (1 test) 725ms
-   ✓ driving Toronto through the Quest loop and input > a scripted sweep with the trigger held seals the first zone (district:sealed)  724ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_1: steps 7172 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
-
- ✓ tests/cityFinale.test.ts (48 tests) 593ms
-   ✓ city finale drawings > generated Swift matches the drawings and finales (run npx vite-node scripts/skyline-native.ts --write)  424ms
+ ✓ tests/questOpeningShot.test.ts (14 tests) 628ms
+ ✓ tests/questCabSkyline.test.ts (49 tests) 523ms
+ ✓ tests/questRidePortal.test.ts (12 tests) 595ms
+   ✓ the portal of teeth > hides the cut edge of every crown in the gum, from the first moment a tooth shows until the ring stands open  352ms
+ ✓ tests/questVrText.test.ts (7 tests) 687ms
+   ✓ B5: VR translation layer, extraction, fillText guard, offline precache, and async redraw > passes both i18n-extract --check and --check --set vr, keeps the two string lists apart, and validates all 9 VR packs  463ms
 stderr | tests/questPrologue.test.ts > H3: PrologueWorld lifecycle, release guard, and Reduce Motion > completes 10 begin/exit cycles with zero CabPaint leaks and ignores held buttons on entry
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1896,9 +1916,7 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/citySkylines.test.ts (13 tests) 550ms
-   ✓ city skylines for every stage > drawings stay inside the frame and are light enough to draw  408ms
- ✓ tests/questCabSkyline.test.ts (49 tests) 615ms
+ ✓ tests/questRideSeas.test.ts (28 tests) 490ms
 stderr | tests/questPrologue.test.ts > the enamel crystal > turns on from where it was after being held, without a snap
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1919,8 +1937,6 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questRidePortal.test.ts (12 tests) 632ms
-   ✓ the portal of teeth > hides the cut edge of every crown in the gum, from the first moment a tooth shows until the ring stands open  379ms
 stderr | tests/questPrologue.test.ts > the enamel crystal > keeps atoms and their tracks off the story card and the crystal off the samples, at every reach
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -1952,23 +1968,21 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPrologue.test.ts (17 tests) 597ms
- ✓ tests/questVrText.test.ts (7 tests) 666ms
-   ✓ B5: VR translation layer, extraction, fillText guard, offline precache, and async redraw > passes both i18n-extract --check and --check --set vr, keeps the two string lists apart, and validates all 9 VR packs  420ms
- ✓ tests/questRideSeas.test.ts (28 tests) 606ms
-(node:27424) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questPrologue.test.ts (17 tests) 537ms
+ ✓ tests/cityFinale.test.ts (48 tests) 581ms
+   ✓ city finale drawings > generated Swift matches the drawings and finales (run npx vite-node scripts/skyline-native.ts --write)  422ms
+ ✓ tests/citySkylines.test.ts (13 tests) 458ms
+   ✓ city skylines for every stage > drawings stay inside the frame and are light enough to draw  344ms
+(node:40259) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/parentGate.test.ts (30 tests) 506ms
- ✓ tests/watchSettlement.test.ts (114 tests) 591ms
- ✓ tests/questPlacedSound.test.ts (5 tests) 415ms
- ✓ tests/stageWait.test.ts (52 tests) 471ms
+ ✓ tests/parentGate.test.ts (30 tests) 499ms
+   ✓ the grown-up question: the sum and its four answers > offers four different answers above zero, in rising order, the right one among them  309ms
+ ✓ tests/wearModule.test.ts (24 tests) 412ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web toggle world_2: steps 8377 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
 
- ✓ tests/wearModule.test.ts (24 tests) 481ms
- ✓ tests/questHomeBalloon.test.ts (9 tests) 556ms
- ✓ tests/questBrushHead.test.ts (13 tests) 346ms
- ✓ tests/stageDrawRange.test.ts (4 tests) 218ms
+ ✓ tests/questHomeBalloon.test.ts (9 tests) 569ms
+ ✓ tests/watchSettlement.test.ts (114 tests) 493ms
 stdout | tests/questCabSpeeds.test.ts > Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession
 Q3c.2 cab speeds (target >= 1.65 u/s):
 0.80 m/u gentle open forward  4.375 u/s (3.50 m/s)
@@ -2026,13 +2040,12 @@ Q3c.2 cab speeds (target >= 1.65 u/s):
 1.25 m/u full   acid sideways 3.091 u/s (3.86 m/s)
 1.25 m/u full   acid diag-fr  4.248 u/s (5.31 m/s)
 
- ✓ tests/questCabSpeeds.test.ts (5 tests) 481ms
-   ✓ Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession  438ms
- ✓ tests/questIsolation.test.ts (16 tests) 398ms
- ✓ tests/questCabRun.test.ts (3 tests) 250ms
- ✓ tests/questMouthModels.test.ts (42 tests) 446ms
- ✓ tests/webRenderLean.test.ts (15 tests) 434ms
- ✓ tests/questRideSkyline.test.ts (9 tests) 253ms
+ ✓ tests/questCabSpeeds.test.ts (5 tests) 428ms
+   ✓ Q3c.2 cab speed tiers and acid-clearing sideways floor > meets >= 1.1x sweep threshold (1.65 u/s) in acid across every tier, scale, and stick direction through real QuestInput + WorldSession  392ms
+ ✓ tests/stageWait.test.ts (52 tests) 456ms
+ ✓ tests/questMouthModels.test.ts (42 tests) 332ms
+ ✓ tests/questPlacedSound.test.ts (5 tests) 424ms
+ ✓ tests/questIsolation.test.ts (16 tests) 322ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in en
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2044,71 +2057,7 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
-stderr | tests/questHomeCards.test.ts > Home's side cards > face the player, in view, and cover neither the globe nor a marker (normal reach)
-painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:46:17
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
-stderr | tests/questHomeCards.test.ts > Home's side cards > face the player, in view, and cover neither the globe nor a marker (near reach)
-painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:46:17
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
-stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (normal reach, Acid Rush offered: false)
-painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
-stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (normal reach, Acid Rush offered: true)
-painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
-stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (near reach, Acid Rush offered: false)
-painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
+ ✓ tests/webRenderLean.test.ts (15 tests) 407ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in de
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2119,27 +2068,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at /Users/jab/MouthLife/tests/questStoryCard.test.ts:95:43
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
-
-stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (near reach, Acid Rush offered: true)
-painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
-stderr | tests/questCodeReviewFixes.test.ts > C7: Code review bug reproductions > Point 3: RideWorld.dispose closes its bitmap and loadRideKit closes decoded bitmap on decode failure
-finale: the ending could not be built; opening the report instead Error: ride: toronto has no model city_hall
-    at part (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:357:25)
-    at new RideWorld (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:369:21)
-    at build (/Users/jab/MouthLife/src/quest/finale/finaleSession.ts:333:24)
-    at async Promise.all (index 0)
-    at async Promise.all (index 0)
 
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in es
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
@@ -2152,19 +2080,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
-stderr | tests/questHomeCards.test.ts > the opening's five samples > stand on one line, clear of the story card and of the crystal at its lowest (normal reach)
-painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at PrologueWorld.begin (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:468:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:117:18
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in fr
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2176,23 +2091,7 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_3: steps 7422 (hold 7195), care warnings 4 (hold 4), care bonus 150 (hold 150), Surge fired 19 times
-
-stderr | tests/questHomeCards.test.ts > the opening's five samples > stand on one line, clear of the story card and of the crystal at its lowest (near reach)
-painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
-    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
-    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
-    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
-    at PrologueWorld.begin (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:468:16)
-    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:117:18
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
-    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
-    at new Promise (<anonymous>)
-
- ✓ tests/questHomeCards.test.ts (8 tests) 209ms
+ ✓ tests/streetProps.test.ts (10 tests) 314ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in ja
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2204,7 +2103,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/controlStrings.test.ts (1918 tests) 369ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in ko
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2216,7 +2114,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/openingArt.test.ts (4 tests) 339ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in pt
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2228,7 +2125,7 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at processTicksAndRejections (node:internal/process/task_queues:104:5)
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/questCodeReviewFixes.test.ts (12 tests) 235ms
+ ✓ tests/questGateLook.test.ts (8 tests) 373ms
 stderr | tests/questStoryCard.test.ts > the story card > fits every text on every page, whole and large, in zh
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2272,12 +2169,6 @@ painted sky: prologue did not load; the plain sky stays Error: this platform can
     at /Users/jab/MouthLife/tests/questStoryCard.test.ts:138:20
     at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:20
 
- ✓ tests/questStoryCard.test.ts (12 tests) 393ms
- ✓ tests/streetProps.test.ts (10 tests) 393ms
-   ✓ the street props > never come between the camera and a germ or a sugar crystal  364ms
- ✓ tests/graphicsRefresh.test.ts (19 tests) 229ms
- ✓ tests/questGloveFingers.test.ts (21 tests) 196ms
- ✓ tests/questRideArrival.test.ts (14 tests) 296ms
 stderr | tests/questPlaceHands.test.ts > a held crystal and the glove > comes to rest past the fingertips, or on an open palm, and stays there as the hand moves
 prologue: hardness sample props did not load; keeping procedural markers Error: HTTP 404 for /src/quest/assets/vr/vr_sample_gold.mlp
     at fetchSamplePair (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:102:23)
@@ -2285,6 +2176,7 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
+ ✓ tests/questStoryCard.test.ts (12 tests) 364ms
 stderr | tests/questPlaceHands.test.ts > a held crystal and the glove > stands as far from the glove on a controller as from a bare hand's
 prologue: hardness sample props did not load; keeping procedural markers TypeError: Cannot read properties of undefined (reading 'ok')
     at fetchSamplePair (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:102:13)
@@ -2313,8 +2205,6 @@ prologue: hardness sample props did not load; keeping procedural markers TypeErr
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questCab.test.ts (25 tests) 209ms
- ✓ tests/webLateStage.test.ts (11 tests) 360ms
 stderr | tests/questPlaceHands.test.ts > a held crystal and the glove > passes to a hand that closes where the crystal was seen, just after it was taken and once it is at rest
 prologue: hardness sample props did not load; keeping procedural markers TypeError: Cannot read properties of undefined (reading 'ok')
     at fetchSamplePair (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:102:13)
@@ -2322,13 +2212,145 @@ prologue: hardness sample props did not load; keeping procedural markers TypeErr
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPlaceHands.test.ts (11 tests) 370ms
- ✓ tests/questGestures.test.ts (28 tests) 206ms
- ✓ tests/finaleFraming.test.ts (40 tests) 337ms
-(node:27703) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questPlaceHands.test.ts (11 tests) 284ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_3: steps 7422 (hold 7195), care warnings 4 (hold 4), care bonus 150 (hold 150), Surge fired 19 times
+
+ ✓ tests/questBrushHead.test.ts (13 tests) 296ms
+ ✓ tests/controlStrings.test.ts (1918 tests) 416ms
+ ✓ tests/openingArt.test.ts (4 tests) 321ms
+ ✓ tests/finaleFraming.test.ts (40 tests) 275ms
+ ✓ tests/questCabShell.test.ts (13 tests) 283ms
+ ✓ tests/questRideArrival.test.ts (14 tests) 342ms
+ ✓ tests/questStage.test.ts (46 tests) 644ms
+ ✓ tests/questSweepArc.test.ts (7 tests) 238ms
+ ✓ tests/i18n.test.ts (31 tests) 289ms
+ ✓ tests/questCloseUp.test.ts (11 tests) 227ms
+ ✓ tests/questRideSkyline.test.ts (9 tests) 233ms
+(node:40494) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questCabShell.test.ts (13 tests) 310ms
- ✓ tests/i18n.test.ts (31 tests) 258ms
+ ✓ tests/questCabRun.test.ts (3 tests) 225ms
+ ✓ tests/pendingBrush.test.ts (67 tests) 236ms
+stderr | tests/questCodeReviewFixes.test.ts > C7: Code review bug reproductions > Point 3: RideWorld.dispose closes its bitmap and loadRideKit closes decoded bitmap on decode failure
+finale: the ending could not be built; opening the report instead Error: ride: toronto has no model city_hall
+    at part (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:357:25)
+    at new RideWorld (/Users/jab/MouthLife/src/quest/finale/RideWorld.ts:369:21)
+    at build (/Users/jab/MouthLife/src/quest/finale/finaleSession.ts:333:24)
+    at async Promise.all (index 0)
+    at async Promise.all (index 0)
+
+stderr | tests/questHomeCards.test.ts > Home's side cards > face the player, in view, and cover neither the globe nor a marker (normal reach)
+painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:46:17
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | tests/questHomeCards.test.ts > Home's side cards > face the player, in view, and cover neither the globe nor a marker (near reach)
+painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:46:17
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (normal reach, Acid Rush offered: false)
+painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+ ✓ tests/questDash.test.ts (13 tests) 172ms
+stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (normal reach, Acid Rush offered: true)
+painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (near reach, Acid Rush offered: false)
+painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | tests/questHomeCards.test.ts > Home's city card > has the whole Travel button just under the Earth (near reach, Acid Rush offered: true)
+painted sky: home did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at HomeWorld.begin (/Users/jab/MouthLife/src/quest/places/HomeWorld.ts:519:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:85:17
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:861:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+ ✓ tests/questCodeReviewFixes.test.ts (12 tests) 218ms
+stderr | tests/questHomeCards.test.ts > the opening's five samples > stand on one line, clear of the story card and of the crystal at its lowest (normal reach)
+painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at PrologueWorld.begin (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:468:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:117:18
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+stderr | tests/questHomeCards.test.ts > the opening's five samples > stand on one line, clear of the story card and of the crystal at its lowest (near reach)
+painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
+    at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
+    at Object.show (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:148:24)
+    at createPlaceSky (/Users/jab/MouthLife/src/quest/places/placeSky.ts:96:18)
+    at PrologueWorld.begin (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:468:16)
+    at /Users/jab/MouthLife/tests/questHomeCards.test.ts:117:18
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:863:59
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:155:11
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:752:26
+    at file:///Users/jab/MouthLife/node_modules/@vitest/runner/dist/chunk-hooks.js:1897:20
+    at new Promise (<anonymous>)
+
+ ✓ tests/questHomeCards.test.ts (8 tests) 246ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_4: steps 7324 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
+
+ ✓ tests/questCab.test.ts (25 tests) 168ms
+ ✓ tests/questGestures.test.ts (28 tests) 213ms
 stderr | tests/questPrologueHands.test.ts > taking the crystal with a pinch > takes it between the fingertips, well in front of the palm, and not by the palm alone
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2410,7 +2432,6 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questRideSky.test.ts (17 tests) 176ms
 stderr | tests/questPrologueHands.test.ts > the card while the crystal is held > does not press what the other hand only points at, when this hand takes or passes the crystal
 painted sky: prologue did not load; the plain sky stays Error: this platform cannot decode pictures
     at load (/Users/jab/MouthLife/src/quest/stage/paintedSky.ts:112:26)
@@ -2431,18 +2452,46 @@ prologue: hardness sample props did not load; keeping procedural markers Error: 
     at settleBatch (/Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:128:3)
     at /Users/jab/MouthLife/src/quest/places/PrologueWorld.ts:136:36
 
- ✓ tests/questPrologueHands.test.ts (8 tests) 202ms
- ✓ tests/pendingBrush.test.ts (67 tests) 231ms
- ✓ tests/questSkyLife.test.ts (22 tests) 199ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_4: steps 7324 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
+ ✓ tests/questPrologueHands.test.ts (8 tests) 160ms
+ ✓ tests/questSkyLife.test.ts (22 tests) 168ms
+ ✓ tests/clearedStorage.test.ts (116 tests) 222ms
+ ✓ tests/stageGems.test.ts (12 tests) 157ms
+ ✓ tests/finaleTour.test.ts (13 tests) 169ms
+ ✓ tests/questGloveFingers.test.ts (21 tests) 192ms
+ ✓ tests/questHandsHints.test.ts (19 tests) 173ms
+ ✓ tests/questStreamMusic.test.ts (12 tests) 162ms
+ ✓ tests/brushCamera.test.ts (37 tests) 321ms
+ ✓ tests/stageDrawRange.test.ts (7 tests) 301ms
+ ✓ tests/graphicsRefresh.test.ts (19 tests) 284ms
+ ✓ tests/questDashFace.test.ts (7 tests) 153ms
+ ✓ tests/questRideSky.test.ts (17 tests) 182ms
+ ✓ tests/musicAudio.test.ts (29 tests) 189ms
+stdout | tests/questAcidRush.test.ts > I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)
+I2 Acid Rush Gentle ledger:
+rush world_1: won=true t=357.3s/466s sugars=6/6 sips=13 clean=100.0%
+rush world_2: won=true t=375.7s/518s sugars=5/5 sips=17 clean=100.0%
+rush world_3: won=true t=292.8s/518s sugars=6/6 sips=4 clean=100.0%
+rush world_4: won=true t=426.5s/543s sugars=5/5 sips=20 clean=100.0%
+rush world_5: won=true t=531.9s/569s sugars=6/6 sips=28 clean=100.0%
 
- ✓ tests/finaleTour.test.ts (13 tests) 193ms
- ✓ tests/questCloseUp.test.ts (11 tests) 282ms
- ✓ tests/musicAudio.test.ts (29 tests) 175ms
- ✓ tests/questHandsHints.test.ts (19 tests) 189ms
- ✓ tests/questSweepArc.test.ts (7 tests) 266ms
- ✓ tests/questDash.test.ts (13 tests) 210ms
+ ✓ tests/questAcidRush.test.ts (4 tests) 17784ms
+   ✓ I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)  17766ms
+ ✓ tests/questSkylineBatch.test.ts (11 tests) 168ms
+ ✓ tests/oralSurfaceGrid.test.ts (18 tests) 127ms
+ ✓ tests/questMounds.test.ts (25 tests) 126ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle world_5: steps 7769 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
+
+(node:40554) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/webLateStage.test.ts (11 tests) 251ms
+ ✓ tests/questCulling.test.ts (2 tests) 140ms
+ ✓ tests/questPanel.test.ts (13 tests) 139ms
+ ✓ tests/lateBrush.test.ts (24 tests) 165ms
+ ✓ tests/controlsScreen.test.ts (43 tests) 188ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web toggle pulp_rescue: steps 4077 (hold 4077), care warnings 6 (hold 6), care bonus 100 (hold 100), Surge fired 10 times
+
 stderr | tests/questFinaleVictory.test.ts > A3: comfortOverlay scene parenting & flight draw order > warms the ride through a target with the headset colour space, so the programs are the shown ones (E2)
 finale: the picture crystal-faces did not load; the flight goes without Error: [vitest] No "loadCrystalFaces" export is defined on the "../src/quest/finale/rideKit" mock. Did you forget to return it from "vi.mock"?
 If you need to partially mock a module, you can use "importOriginal" helper inside:
@@ -2505,7 +2554,6 @@ finale: the hosts keep their drawn faces [TypeError: Failed to parse URL from /s
   }
 }
 
- ✓ tests/questDashFace.test.ts (7 tests) 179ms
 stderr | tests/questFinaleVictory.test.ts > A3: comfortOverlay scene parenting & flight draw order > watching the ending alone again clears an old touch on the city world, which that playback never flies
 finale: the picture crystal-faces did not load; the flight goes without Error: [vitest] No "loadCrystalFaces" export is defined on the "../src/quest/finale/rideKit" mock. Did you forget to return it from "vi.mock"?
 If you need to partially mock a module, you can use "importOriginal" helper inside:
@@ -2948,60 +2996,41 @@ finale: the hosts keep their drawn faces [TypeError: Failed to parse URL from /s
   }
 }
 
- ✓ tests/questFinaleVictory.test.ts (26 tests) 144ms
- ✓ tests/questGateLook.test.ts (8 tests) 410ms
- ✓ tests/questSkylineBatch.test.ts (11 tests) 172ms
- ✓ tests/questCulling.test.ts (2 tests) 162ms
- ✓ tests/stageGems.test.ts (12 tests) 195ms
- ✓ tests/questStreamMusic.test.ts (12 tests) 184ms
-(node:27741) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questFinaleVictory.test.ts (26 tests) 154ms
+ ✓ tests/pacerProps.test.ts (14 tests) 201ms
+ ✓ tests/questCabLamps.test.ts (14 tests) 108ms
+ ✓ tests/chineseLocales.test.ts (36 tests) 134ms
+ ✓ tests/msStoreListing.test.ts (5 tests) 113ms
+ ✓ tests/questUiKit.test.ts (13 tests) 123ms
+ ✓ tests/finale3d.test.ts (6 tests) 94ms
+ ✓ tests/questHaze.test.ts (13 tests) 109ms
+ ✓ tests/questRideCrystals.test.ts (4 tests) 118ms
+ ✓ tests/questRinse.test.ts (1 test) 117ms
+ ✓ tests/questZeroAlloc.test.ts (6 tests) 110ms
+(node:40587) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/oralSurfaceGrid.test.ts (18 tests) 163ms
- ✓ tests/lateBrush.test.ts (24 tests) 142ms
- ✓ tests/questUiKit.test.ts (13 tests) 117ms
- ✓ tests/questMounds.test.ts (25 tests) 162ms
- ✓ tests/questRinse.test.ts (1 test) 124ms
- ✓ tests/brushCamera.test.ts (37 tests) 336ms
- ✓ tests/questPanel.test.ts (13 tests) 161ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle world_5: steps 7769 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
-
-stdout | tests/questAcidRush.test.ts > I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)
-I2 Acid Rush Gentle ledger:
-rush world_1: won=true t=357.3s/466s sugars=6/6 sips=13 clean=100.0%
-rush world_2: won=true t=375.7s/518s sugars=5/5 sips=17 clean=100.0%
-rush world_3: won=true t=292.8s/518s sugars=6/6 sips=4 clean=100.0%
-rush world_4: won=true t=426.5s/543s sugars=5/5 sips=20 clean=100.0%
-rush world_5: won=true t=531.9s/569s sugars=6/6 sips=28 clean=100.0%
-
- ✓ tests/questAcidRush.test.ts (4 tests) 19813ms
-   ✓ I2: Acid Rush cartridge, isolation, bests, and Gentle completion > wins all 5 campaign cities in Acid Rush at Gentle within max(360 s, 1.5 * par)  19801ms
- ✓ tests/clearedStorage.test.ts (116 tests) 198ms
- ✓ tests/homeBalloonScene.test.ts (9 tests) 101ms
- ✓ tests/questHaze.test.ts (13 tests) 111ms
- ✓ tests/pacerProps.test.ts (14 tests) 147ms
- ✓ tests/questCabLamps.test.ts (14 tests) 136ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web toggle pulp_rescue: steps 4077 (hold 4077), care warnings 6 (hold 6), care bonus 100 (hold 100), Surge fired 10 times
-
- ✓ tests/questRideCrystals.test.ts (4 tests) 112ms
-(node:27766) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/homeBalloonScene.test.ts (9 tests) 90ms
+(node:40582) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questZeroAlloc.test.ts (6 tests) 118ms
- ✓ tests/questSoundEngineDefaults.test.ts (10 tests) 100ms
- ✓ tests/finale3d.test.ts (6 tests) 109ms
- ✓ tests/questEmblemStorm.test.ts (10 tests) 98ms
- ✓ tests/questGuide.test.ts (6 tests) 77ms
- ✓ tests/questGumSingle.test.ts (1 test) 74ms
- ✓ tests/questSealFlight.test.ts (16 tests) 87ms
- ✓ tests/joinedText.test.ts (19 tests) 92ms
- ✓ tests/questPause.test.ts (8 tests) 69ms
- ✓ tests/chineseLocales.test.ts (36 tests) 131ms
- ✓ tests/questScrubFeel.test.ts (13 tests) 79ms
- ✓ tests/questD4GrabStick.test.ts (9 tests) 100ms
- ✓ tests/questCabControls.test.ts (8 tests) 85ms
- ✓ tests/questD3Poke.test.ts (8 tests) 73ms
- ✓ tests/questPlaytestFixes.test.ts (11 tests) 56ms
+ ✓ tests/questSoundEngineDefaults.test.ts (10 tests) 92ms
+ ✓ tests/ritualReliability.test.ts (33 tests) 89ms
+ ✓ tests/questD4GrabStick.test.ts (9 tests) 83ms
+ ✓ tests/careWarningPace.test.ts (2 tests) 105ms
+ ✓ tests/questEmblemStorm.test.ts (10 tests) 112ms
+ ✓ tests/questSkyGlow.test.ts (9 tests) 99ms
+ ✓ tests/worldSession.test.ts (7 tests) 90ms
+(node:40599) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questCabBlink.test.ts (10 tests) 79ms
+ ✓ tests/inputLetGo.test.ts (76 tests) 82ms
+ ✓ tests/joinedText.test.ts (19 tests) 100ms
+ ✓ tests/questSealFlight.test.ts (16 tests) 65ms
+ ✓ tests/questRig.test.ts (87 tests) 79ms
+ ✓ tests/tokyoSky.test.ts (4 tests) 67ms
+ ✓ tests/questCabControls.test.ts (8 tests) 63ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web autoRepeatFire world_1: steps 8407 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
+
 stdout | tests/questShaderSmoothstep.test.ts > Quest shader smoothstep edges > lists every call it can’t decide from the text, and each is one already looked at
 smoothstep calls with edges that aren't both literals (35):
   src/quest/cockpit/CabShell.ts:91 smoothstep(uInnerTan, uOuterTan, …)
@@ -3040,89 +3069,15 @@ smoothstep calls with edges that aren't both literals (35):
   src/quest/stage/streetShader.ts:415 smoothstep(${QUEST_POOL.reach[2].toFixed(2)}, ${QUEST_POOL.reach[3].toFixed(2)}, …)
   src/quest/stage/streetShader.ts:529 smoothstep(${QUEST_SEAL_GOLD.whole.toFixed(1)}, ${QUEST_SEAL_GOLD.gone.toFixed(1)}, …)
 
- ✓ tests/questShaderSmoothstep.test.ts (5 tests) 84ms
- ✓ tests/msStoreListing.test.ts (5 tests) 118ms
- ✓ tests/noticeRemoved.test.ts (10 tests) 68ms
- ✓ tests/careWarningPace.test.ts (2 tests) 94ms
-(node:27808) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/controlsScreen.test.ts (43 tests) 149ms
- ✓ tests/inputLetGo.test.ts (76 tests) 88ms
-stdout | tests/questColonySectors.test.ts > G4.3 ColonySectorSampler: four world-aligned sectors, empty=clean, 4 Hz cadence, worst-city bound > samples at 4 Hz (0.25 s interval) and records worst-city cells per tick across every shipped city + FUTURE_CITY
-G4.3 colony sector cells/tick (worst=2080):
-world_1: 10 sites, 2080 cells/tick
-world_2: 10 sites, 2080 cells/tick
-world_3: 10 sites, 2080 cells/tick
-world_4: 10 sites, 2080 cells/tick
-world_5: 10 sites, 2074 cells/tick
-pulp_rescue: 3 sites, 624 cells/tick
-world_6: 9 sites, 1872 cells/tick
-world_8: 10 sites, 2080 cells/tick
-world_7: 10 sites, 2080 cells/tick
-future_city: 1 sites, 208 cells/tick
-
- ✓ tests/questSkyGlow.test.ts (9 tests) 91ms
- ✓ tests/questColonySectors.test.ts (3 tests) 63ms
- ✓ tests/eraseSave.test.ts (43 tests) 58ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web autoRepeatFire world_1: steps 8407 (hold 7224), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 21 times
-
- ✓ tests/profileErase.test.ts (28 tests) 48ms
-(node:27824) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questSettingsTabs.test.ts (4 tests) 60ms
- ✓ tests/questCockpitSound.test.ts (4 tests) 58ms
- ✓ tests/worldSession.test.ts (7 tests) 90ms
-(node:27820) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/guideTriggers.test.ts (82 tests) 27ms
- ✓ tests/ritualReliability.test.ts (33 tests) 100ms
-(node:27829) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/watchJournal.test.ts (26 tests) 52ms
- ✓ tests/questCabAudio.test.ts (9 tests) 53ms
- ✓ tests/questRig.test.ts (87 tests) 101ms
- ✓ tests/citySkylineModels.test.ts (37 tests) 69ms
- ✓ tests/questCabBlink.test.ts (10 tests) 88ms
-stdout | tests/questTightSpace.test.ts > Q3c.3 SpeedCapRamp and real WorldSession corridor speed check > audits narrow passages across all shipped cartridges + FUTURE_CITY and verifies Toronto north alley and Tokyo crossing gap approach-zip-release
-Q3c.3 city narrow passages:
-world_1: 3 narrow (0 walkable, 3 impassable alleys)
-world_2: 3 narrow (0 walkable, 3 impassable alleys)
-world_3: 3 narrow (0 walkable, 3 impassable alleys)
-world_4: 3 narrow (0 walkable, 3 impassable alleys)
-world_5: 2 narrow (0 walkable, 2 impassable alleys)
-pulp_rescue: 1 narrow (0 walkable, 1 impassable alleys)
-world_6: 4 narrow (0 walkable, 4 impassable alleys)
-world_8: 3 narrow (0 walkable, 3 impassable alleys)
-world_7: 4 narrow (0 walkable, 4 impassable alleys)
-future_city: 0 narrow (0 walkable, 0 impassable alleys)
-
- ✓ tests/questTightSpace.test.ts (8 tests) 58ms
- ✓ tests/questStartup.test.ts (12 tests) 33ms
- ✓ tests/spriteModels.test.ts (22 tests) 58ms
- ✓ tests/introCrystal.test.ts (5 tests) 44ms
- ✓ tests/modelFiles.test.ts (4 tests) 68ms
- ✓ tests/questMotes.test.ts (4 tests) 28ms
- ✓ tests/questCabPaint.test.ts (7 tests) 44ms
- ✓ tests/questDashFrames.test.ts (10 tests) 47ms
- ✓ tests/questFireworks.test.ts (3 tests) 37ms
- ✓ tests/gumAndTeeth.test.ts (2 tests) 49ms
- ✓ tests/testDiary.test.ts (18 tests) 65ms
- ✓ tests/autoScrubUi.test.ts (19 tests) 64ms
- ✓ tests/questD1Controls.test.ts (10 tests) 37ms
- ✓ tests/questReviewFixes.test.ts (27 tests) 43ms
- ✓ tests/questReticle.test.ts (11 tests) 49ms
- ✓ tests/saveIntegrity.test.ts (55 tests) 54ms
-stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin
-A14-modes web autoRepeatFire world_2: steps 7937 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
-
- ✓ tests/questBristles.test.ts (6 tests) 46ms
- ✓ tests/webReportAndSparks.test.ts (2 tests) 41ms
- ✓ tests/tokyoSky.test.ts (4 tests) 79ms
- ✓ tests/slimeDomes.test.ts (10 tests) 38ms
- ✓ tests/duoBrushFit.test.ts (2 tests) 61ms
- ✓ tests/controlScrubDefault.test.ts (69 tests) 25ms
- ✓ tests/androidPhase1.test.ts (14 tests) 36ms
+ ✓ tests/questShaderSmoothstep.test.ts (5 tests) 65ms
+ ✓ tests/questGuide.test.ts (6 tests) 83ms
+ ✓ tests/questScrubFeel.test.ts (13 tests) 74ms
+ ✓ tests/citySkylineModels.test.ts (37 tests) 79ms
+ ✓ tests/modelFiles.test.ts (4 tests) 77ms
+ ✓ tests/questD3Poke.test.ts (8 tests) 65ms
+ ✓ tests/questGumSingle.test.ts (1 test) 74ms
+ ✓ tests/questPause.test.ts (8 tests) 58ms
+ ✓ tests/testDiary.test.ts (18 tests) 69ms
 stderr | tests/questPlaceSession.test.ts > H1: bare-hand flight plaque targeting and launch-pinch guard > guards against the launch pinch skipping or toggling Views, then accepts fresh pinches
 finale: the picture crystal-faces did not load; the flight goes without Error: [vitest] No "loadCrystalFaces" export is defined on the "../src/quest/finale/rideKit" mock. Did you forget to return it from "vi.mock"?
 If you need to partially mock a module, you can use "importOriginal" helper inside:
@@ -3185,29 +3140,70 @@ finale: the hosts keep their drawn faces [TypeError: Failed to parse URL from /s
   }
 }
 
- ✓ tests/watchLocalFields.test.ts (28 tests) 36ms
- ✓ tests/questPlaceSession.test.ts (8 tests) 67ms
- ✓ tests/questInput.test.ts (28 tests) 32ms
- ✓ tests/questSky.test.ts (16 tests) 25ms
- ✓ tests/leftShiftUi.test.ts (7 tests) 17ms
- ✓ tests/controlsRemapWeb.test.ts (31 tests) 54ms
+ ✓ tests/duoBrushFit.test.ts (2 tests) 44ms
+ ✓ tests/noticeRemoved.test.ts (10 tests) 76ms
+ ✓ tests/questPlaceSession.test.ts (8 tests) 75ms
+stdout | tests/questColonySectors.test.ts > G4.3 ColonySectorSampler: four world-aligned sectors, empty=clean, 4 Hz cadence, worst-city bound > samples at 4 Hz (0.25 s interval) and records worst-city cells per tick across every shipped city + FUTURE_CITY
+G4.3 colony sector cells/tick (worst=2080):
+world_1: 10 sites, 2080 cells/tick
+world_2: 10 sites, 2080 cells/tick
+world_3: 10 sites, 2080 cells/tick
+world_4: 10 sites, 2080 cells/tick
+world_5: 10 sites, 2074 cells/tick
+pulp_rescue: 3 sites, 624 cells/tick
+world_6: 9 sites, 1872 cells/tick
+world_8: 10 sites, 2080 cells/tick
+world_7: 10 sites, 2080 cells/tick
+future_city: 1 sites, 208 cells/tick
+
+ ✓ tests/questColonySectors.test.ts (3 tests) 62ms
+(node:40694) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questCockpitSound.test.ts (4 tests) 58ms
+stdout | tests/questTightSpace.test.ts > Q3c.3 SpeedCapRamp and real WorldSession corridor speed check > audits narrow passages across all shipped cartridges + FUTURE_CITY and verifies Toronto north alley and Tokyo crossing gap approach-zip-release
+Q3c.3 city narrow passages:
+world_1: 3 narrow (0 walkable, 3 impassable alleys)
+world_2: 3 narrow (0 walkable, 3 impassable alleys)
+world_3: 3 narrow (0 walkable, 3 impassable alleys)
+world_4: 3 narrow (0 walkable, 3 impassable alleys)
+world_5: 2 narrow (0 walkable, 2 impassable alleys)
+pulp_rescue: 1 narrow (0 walkable, 1 impassable alleys)
+world_6: 4 narrow (0 walkable, 4 impassable alleys)
+world_8: 3 narrow (0 walkable, 3 impassable alleys)
+world_7: 4 narrow (0 walkable, 4 impassable alleys)
+future_city: 0 narrow (0 walkable, 0 impassable alleys)
+
+ ✓ tests/questTightSpace.test.ts (8 tests) 57ms
+ ✓ tests/autoScrubUi.test.ts (19 tests) 67ms
+ ✓ tests/questSettingsTabs.test.ts (4 tests) 66ms
+ ✓ tests/questPlaytestFixes.test.ts (11 tests) 53ms
+ ✓ tests/saveIntegrity.test.ts (55 tests) 61ms
+ ✓ tests/spriteModels.test.ts (22 tests) 58ms
+ ✓ tests/eraseSave.test.ts (43 tests) 80ms
+ ✓ tests/reefSpray.test.ts (2 tests) 41ms
+(node:40710) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/controlsRemapWeb.test.ts (31 tests) 50ms
+ ✓ tests/questCabAudio.test.ts (9 tests) 49ms
  ✓ tests/shipInPicture.test.ts (4 tests) 50ms
- ✓ tests/questJourney.test.ts (3 tests) 16ms
- ✓ tests/questEraseSave.test.ts (11 tests) 17ms
- ✓ tests/questCardText.test.ts (3 tests) 21ms
- ✓ tests/questGermLook.test.ts (8 tests) 8ms
- ✓ tests/questPrewarm.test.ts (7 tests) 49ms
-(node:27926) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questReticle.test.ts (11 tests) 50ms
+ ✓ tests/gumAndTeeth.test.ts (2 tests) 47ms
+(node:40713) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/stageSurface.test.ts (15 tests) 43ms
- ✓ tests/refusedNotice.test.ts (12 tests) 52ms
-(node:27939) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/watchJournal.test.ts (26 tests) 34ms
+stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin
+A14-modes web autoRepeatFire world_2: steps 7937 (hold 7359), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 19 times
+
+ ✓ tests/questPrewarm.test.ts (7 tests) 44ms
+ ✓ tests/refusedNotice.test.ts (12 tests) 60ms
+(node:40734) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questBatchCFixes.test.ts (10 tests) 15ms
-(node:27944) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questMonoMix.test.ts (3 tests) 37ms
+(node:40732) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/reefSpray.test.ts (2 tests) 52ms
- ✓ tests/questMonoMix.test.ts (3 tests) 47ms
+ ✓ tests/duoSplit.test.ts (19 tests) 44ms
+ ✓ tests/homeDeck.test.ts (8 tests) 40ms
+ ✓ tests/questCabPaint.test.ts (7 tests) 41ms
 stdout | tests/questCityRoutes.test.ts > Q3c.4 per-city timed mechanics and Gentle completion check > Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)
 Q3c.4 Gentle completion ledger (all 10 cities):
 world_1     mode=ARCADE      won=true t=254.8s (par 270s) zips=1 domes=0 inf=0 surges=25 clean=100.0% mechanics={"alleys":"3","springs":"3","sugar":"4","acidClock":"absent","erosion":"absent","epsDomes":"absent","rescue":"absent"}
@@ -3221,212 +3217,233 @@ world_8     mode=ARCADE      won=true t=191.5s (par 345s) zips=3 domes=15 inf=0 
 world_7     mode=ARCADE      won=true t=233.0s (par 320s) zips=3 domes=0 inf=0 surges=21 clean=100.0% mechanics={"alleys":"4","springs":"4","sugar":"4","acidClock":"absent","erosion":"absent","epsDomes":"absent","rescue":"absent"}
 future_city mode=ARCADE      won=true t=181.4s (par 90s) zips=0 domes=0 inf=0 surges=21 clean=100.0% mechanics={"alleys":"absent","springs":"absent","sugar":"absent","acidClock":"absent","erosion":"absent","epsDomes":"absent","rescue":"absent"}
 
- ✓ tests/questCityRoutes.test.ts (4 tests) 23277ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Tokyo (world_3) acid clock: witnesses a real sip and player-caused spring buffer + sugar crystal cutoff at Gentle, Cruise, and Full  950ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Pulp Rescue (pulp_rescue): achieves mission:complete.won === true within 90 sim seconds at Gentle, Cruise, and Full  1573ms
-   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)  20467ms
- ✓ tests/questPaintedSky.test.ts (11 tests) 27ms
- ✓ tests/fkaLine.test.ts (19 tests) 32ms
- ✓ tests/questSessionLife.test.ts (24 tests) 34ms
-(node:27952) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questCityRoutes.test.ts (4 tests) 20985ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Tokyo (world_3) acid clock: witnesses a real sip and player-caused spring buffer + sugar crystal cutoff at Gentle, Cruise, and Full  850ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Pulp Rescue (pulp_rescue): achieves mission:complete.won === true within 90 sim seconds at Gentle, Cruise, and Full  1418ms
+   ✓ Q3c.4 per-city timed mechanics and Gentle completion check > Gentle can finish every shipped city plus FUTURE_CITY (real winning routes through QuestInput + TightSpaceDetector)  18471ms
+ ✓ tests/profileErase.test.ts (28 tests) 90ms
+ ✓ tests/accessibilityComfort.test.ts (24 tests) 52ms
+ ✓ tests/questBristles.test.ts (6 tests) 64ms
+ ✓ tests/questDashFrames.test.ts (10 tests) 45ms
+ ✓ tests/webReportAndSparks.test.ts (2 tests) 35ms
+ ✓ tests/webLegends.test.ts (34 tests) 22ms
+ ✓ tests/introCrystal.test.ts (5 tests) 44ms
+ ✓ tests/watchLocalFields.test.ts (28 tests) 42ms
+ ✓ tests/questReviewFixes.test.ts (27 tests) 42ms
+ ✓ tests/androidPhase1.test.ts (14 tests) 30ms
+ ✓ tests/questFireworks.test.ts (3 tests) 33ms
+ ✓ tests/slimeDomes.test.ts (10 tests) 46ms
+ ✓ tests/questD1Controls.test.ts (10 tests) 34ms
+ ✓ tests/questSessionLife.test.ts (24 tests) 37ms
+ ✓ tests/questHomeEarth.test.ts (4 tests) 37ms
+ ✓ tests/questStreet.test.ts (21 tests) 35ms
+ ✓ tests/questInput.test.ts (28 tests) 39ms
+ ✓ tests/questStartup.test.ts (12 tests) 29ms
+ ✓ tests/fkaLine.test.ts (19 tests) 28ms
+ ✓ tests/brushResultCard.test.ts (12 tests) 25ms
+ ✓ tests/questTuning.test.ts (5 tests) 20ms
+ ✓ tests/controlsFollowUps212.test.ts (24 tests) 26ms
+ ✓ tests/questAgyFixes.test.ts (14 tests) 20ms
+ ✓ tests/questMotes.test.ts (4 tests) 21ms
+(node:40777) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/homeDeck.test.ts (8 tests) 46ms
- ✓ tests/duoSplit.test.ts (19 tests) 47ms
- ✓ tests/controlRuntime.test.ts (88 tests) 27ms
- ✓ tests/controlsFollowUps212.test.ts (24 tests) 28ms
- ✓ tests/accessibilityComfort.test.ts (24 tests) 48ms
- ✓ tests/questInputRouter.test.ts (14 tests) 23ms
- ✓ tests/controlModel.test.ts (102 tests) 26ms
- ✓ tests/questStreet.test.ts (21 tests) 34ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire world_3: steps 7301 (hold 7195), care warnings 5 (hold 4), care bonus 125 (hold 150), Surge fired 20 times
 
- ✓ tests/pauseMenuGamepad.test.ts (33 tests) 19ms
+ ✓ tests/controlRuntime.test.ts (88 tests) 27ms
+ ✓ tests/questPaintedSky.test.ts (11 tests) 18ms
+ ✓ tests/controlModel.test.ts (102 tests) 20ms
+ ✓ tests/walletConcurrency.test.ts (13 tests) 28ms
+ ✓ tests/finalePlayback.test.ts (46 tests) 44ms
+ ✓ tests/controlScrubDefault.test.ts (69 tests) 28ms
+ ✓ tests/questSky.test.ts (16 tests) 22ms
+ ✓ tests/questOverlayController.test.ts (12 tests) 22ms
  ✓ tests/privacyNotice.test.ts (13 tests) 24ms
- ✓ tests/questBatchBFixes.test.ts (4 tests) 15ms
- ✓ tests/questOverlayController.test.ts (12 tests) 25ms
+ ✓ tests/guideTriggers.test.ts (82 tests) 36ms
+ ✓ tests/webStageRouting.test.ts (20 tests) 17ms
+ ✓ tests/brushCoach.test.ts (42 tests) 19ms
+ ✓ tests/questInputRouter.test.ts (14 tests) 21ms
+ ✓ tests/stageSurface.test.ts (15 tests) 35ms
+(node:40811) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/agyFlatWebFixes.test.ts (10 tests) 26ms
  ✓ tests/questLoop.test.ts (10 tests) 19ms
- ✓ tests/saveAndHabit.test.ts (7 tests) 18ms
- ✓ tests/questHomeEarth.test.ts (4 tests) 34ms
- ✓ tests/questTuning.test.ts (5 tests) 28ms
- ✓ tests/controlsGuide.test.ts (55 tests) 13ms
- ✓ tests/questOfflineWorker.test.ts (20 tests) 19ms
- ✓ tests/questHostBadge.test.ts (5 tests) 19ms
- ✓ tests/brushCoach.test.ts (42 tests) 24ms
-(node:27989) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/agyFlatWebFixes.test.ts (10 tests) 23ms
- ✓ tests/questAgyFixes.test.ts (14 tests) 29ms
- ✓ tests/questCaptions.test.ts (6 tests) 14ms
- ✓ tests/questD2Hands.test.ts (8 tests) 21ms
- ✓ tests/questPrewarmSteps.test.ts (13 tests) 10ms
- ✓ tests/walletConcurrency.test.ts (13 tests) 27ms
- ✓ tests/webLegends.test.ts (34 tests) 40ms
- ✓ tests/brushResultCard.test.ts (12 tests) 29ms
-(node:27998) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
-(Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/syncResilience.test.ts (10 tests) 14ms
- ✓ tests/autoScrub.test.ts (9 tests) 16ms
- ✓ tests/finalePlayback.test.ts (46 tests) 46ms
- ✓ tests/questSave.test.ts (6 tests) 19ms
- ✓ tests/flowerWayfinder.test.ts (4 tests) 16ms
- ✓ tests/holdOptionsWeb.test.ts (20 tests) 15ms
- ✓ tests/webStageRouting.test.ts (20 tests) 25ms
- ✓ tests/webGlobalKeys.test.ts (15 tests) 13ms
- ✓ tests/renderInterpolation.test.ts (3 tests) 15ms
+ ✓ tests/questOfflineWorker.test.ts (20 tests) 23ms
+ ✓ tests/nativeParityRules.test.ts (12 tests) 18ms
+ ✓ tests/questCardText.test.ts (3 tests) 21ms
  ✓ tests/questRidePath.test.ts (12 tests) 21ms
- ✓ tests/nativeParityRules.test.ts (12 tests) 19ms
- ✓ tests/questAllCitiesThemes.test.ts (6 tests) 18ms
- ✓ tests/swapSticks.test.ts (12 tests) 16ms
-(node:28035) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questSave.test.ts (6 tests) 21ms
+ ✓ tests/questD2Hands.test.ts (8 tests) 23ms
+ ✓ tests/questHostBadge.test.ts (5 tests) 18ms
+(node:40838) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/tutorial.test.ts (31 tests) 18ms
- ✓ tests/controlHoldOptions.test.ts (25 tests) 12ms
- ✓ tests/finaleGamepad.test.ts (9 tests) 16ms
+ ✓ tests/pauseMenuGamepad.test.ts (33 tests) 24ms
+ ✓ tests/tutorial.test.ts (31 tests) 19ms
+ ✓ tests/saveAndHabit.test.ts (7 tests) 19ms
+ ✓ tests/signBadge.test.ts (13 tests) 16ms
+ ✓ tests/cartridgeNative.test.ts (12 tests) 16ms
+ ✓ tests/questEraseSave.test.ts (11 tests) 15ms
+ ✓ tests/questCoach.test.ts (11 tests) 19ms
+ ✓ tests/questAllCitiesThemes.test.ts (6 tests) 19ms
+ ✓ tests/flowerWayfinder.test.ts (4 tests) 18ms
+ ✓ tests/swapSticks.test.ts (12 tests) 11ms
+ ✓ tests/autoScrub.test.ts (9 tests) 8ms
+ ✓ tests/jaStyle.test.ts (18 tests) 12ms
+ ✓ tests/questJourney.test.ts (3 tests) 13ms
+ ✓ tests/finaleGamepad.test.ts (9 tests) 23ms
+ ✓ tests/leftShiftUi.test.ts (7 tests) 15ms
+ ✓ tests/renderInterpolation.test.ts (3 tests) 9ms
+ ✓ tests/zoomGuard.test.ts (17 tests) 16ms
+ ✓ tests/holdOptionsWeb.test.ts (20 tests) 21ms
+ ✓ tests/questCitySkyVeil.test.ts (7 tests) 20ms
  ✓ tests/firstCityCoach.test.ts (12 tests) 15ms
- ✓ tests/cityAfterWin.test.ts (8 tests) 14ms
- ✓ tests/questCitySkyVeil.test.ts (7 tests) 16ms
- ✓ tests/questComfortPrefs.test.ts (5 tests) 14ms
-(node:28053) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+ ✓ tests/questBatchBFixes.test.ts (4 tests) 13ms
+(node:40883) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
 (Use `node --trace-warnings ...` to show where the warning was created)
- ✓ tests/questCoach.test.ts (11 tests) 17ms
- ✓ tests/tutorialGamepad.test.ts (15 tests) 14ms
- ✓ tests/questGum.test.ts (11 tests) 13ms
- ✓ tests/cartridgeNative.test.ts (12 tests) 17ms
- ✓ tests/controlSettingsIsolation.test.ts (5 tests) 12ms
- ✓ tests/jaStyle.test.ts (18 tests) 16ms
- ✓ tests/clockHiddenGap.test.ts (3 tests) 12ms
- ✓ tests/questCabInput.test.ts (10 tests) 14ms
- ✓ tests/nativeGamepadWindowFocus.test.ts (6 tests) 5ms
-stderr | tests/questXrGraphics.test.ts > graphics settings at session start > a scale set after the session starts is too late for its layer (why the order matters)
-THREE.WebXRManager: Cannot change framebuffer scale while presenting.
-
- ✓ tests/questXrGraphics.test.ts (9 tests) 10ms
- ✓ tests/rinseBackdrop.test.ts (11 tests) 9ms
- ✓ tests/musicTrackDeck.test.ts (8 tests) 10ms
- ✓ tests/zoomGuard.test.ts (17 tests) 17ms
+ ✓ tests/questCabInput.test.ts (10 tests) 8ms
+ ✓ tests/tutorialGamepad.test.ts (15 tests) 15ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire world_4: steps 7525 (hold 7112), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
 
- ✓ tests/questMoments.test.ts (5 tests) 11ms
- ✓ tests/scanDomes.test.ts (1 test) 11ms
- ✓ tests/controlBindings.test.ts (5 tests) 7ms
- ✓ tests/menuNav.test.ts (24 tests) 3ms
- ✓ tests/controlSettings.test.ts (61 tests) 6ms
- ✓ tests/signBadge.test.ts (13 tests) 17ms
- ✓ tests/questHostPortraits.test.ts (6 tests) 8ms
- ✓ tests/questGestureIsolation.test.ts (3 tests) 13ms
- ✓ tests/oralChemistrySim.test.ts (4 tests) 11ms
- ✓ tests/questStartViews.test.ts (11 tests) 5ms
+(node:40881) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/questComfortPrefs.test.ts (5 tests) 16ms
+ ✓ tests/questBatchCFixes.test.ts (10 tests) 12ms
+ ✓ tests/questCaptions.test.ts (6 tests) 12ms
+ ✓ tests/syncResilience.test.ts (10 tests) 13ms
+ ✓ tests/cityAfterWin.test.ts (8 tests) 16ms
+ ✓ tests/controlsGuide.test.ts (55 tests) 13ms
+ ✓ tests/questFrameBurst.test.ts (8 tests) 9ms
+ ✓ tests/webGlobalKeys.test.ts (15 tests) 10ms
+ ✓ tests/clockHiddenGap.test.ts (3 tests) 20ms
+ ✓ tests/controlHoldOptions.test.ts (25 tests) 14ms
+ ✓ tests/questGestureIsolation.test.ts (3 tests) 10ms
+ ✓ tests/questGum.test.ts (11 tests) 17ms
+ ✓ tests/charityInfo.test.ts (6 tests) 17ms
+ ✓ tests/oralChemistrySim.test.ts (4 tests) 9ms
+ ✓ tests/storeUpdateNotice.test.ts (9 tests) 11ms
+ ✓ tests/musicTrackDeck.test.ts (8 tests) 5ms
+ ✓ tests/questPrewarmSteps.test.ts (13 tests) 11ms
+ ✓ tests/graphicsFailure.test.ts (14 tests) 6ms
+ ✓ tests/scanDomes.test.ts (1 test) 10ms
+stderr | tests/questXrGraphics.test.ts > graphics settings at session start > a scale set after the session starts is too late for its layer (why the order matters)
+THREE.WebXRManager: Cannot change framebuffer scale while presenting.
+
+ ✓ tests/landmarkContrast.test.ts (7 tests) 7ms
+ ✓ tests/questXrGraphics.test.ts (9 tests) 7ms
+ ✓ tests/controlSettingsIsolation.test.ts (5 tests) 13ms
+ ✓ tests/questMoments.test.ts (5 tests) 12ms
+ ✓ tests/vrLink.test.ts (4 tests) 5ms
+ ✓ tests/voiceCoach.test.ts (12 tests) 8ms
  ✓ tests/gamepadAndHitStop.test.ts (13 tests) 9ms
- ✓ tests/questPlayClock.test.ts (6 tests) 7ms
- ✓ tests/landmarkContrast.test.ts (7 tests) 10ms
- ✓ tests/rinseTilt.test.ts (9 tests) 9ms
- ✓ tests/questPointerRay.test.ts (5 tests) 9ms
- ✓ tests/nativeWatchJournal.test.ts (9 tests) 8ms
- ✓ tests/finaleWarm.test.ts (7 tests) 5ms
- ✓ tests/questSmokeSealWait.test.ts (2 tests) 7ms
- ✓ tests/storeUpdateNotice.test.ts (9 tests) 10ms
- ✓ tests/leftShift.test.ts (7 tests) 9ms
- ✓ tests/dentalChart.test.ts (10 tests) 9ms
- ✓ tests/reportGamepad.test.ts (7 tests) 9ms
- ✓ tests/finaleClimbPath.test.ts (2 tests) 7ms
- ✓ tests/graphicsCardKeys.test.ts (4 tests) 8ms
- ✓ tests/brushDays.test.ts (14 tests) 8ms
- ✓ tests/questBatchAFixes.test.ts (6 tests) 7ms
- ✓ tests/missionReport.test.ts (4 tests) 5ms
- ✓ tests/musicTracks.test.ts (7 tests) 5ms
- ✓ tests/questDashFacing.test.ts (4 tests) 8ms
- ✓ tests/objectiveBreadcrumb.test.ts (18 tests) 5ms
- ✓ tests/voiceCoach.test.ts (12 tests) 9ms
- ✓ tests/companionArch.test.ts (7 tests) 4ms
- ✓ tests/graphicsFailure.test.ts (14 tests) 10ms
- ✓ tests/chineseHongKong.test.ts (5 tests) 8ms
- ✓ tests/questHeadsetLink.test.ts (14 tests) 9ms
+ ✓ tests/rinseTilt.test.ts (9 tests) 8ms
+ ✓ tests/leftShift.test.ts (7 tests) 10ms
+ ✓ tests/questHeadsetLink.test.ts (14 tests) 8ms
+ ✓ tests/reportGamepad.test.ts (7 tests) 5ms
+ ✓ tests/cosmicGamepad.test.ts (4 tests) 4ms
+ ✓ tests/questPointerRay.test.ts (5 tests) 6ms
+ ✓ tests/rinseBackdrop.test.ts (11 tests) 16ms
+ ✓ tests/dentalChart.test.ts (10 tests) 8ms
+ ✓ tests/brushDays.test.ts (14 tests) 6ms
+ ✓ tests/chineseHongKong.test.ts (5 tests) 5ms
+ ✓ tests/questHostPortraits.test.ts (6 tests) 10ms
+ ✓ tests/questDashFacing.test.ts (4 tests) 4ms
+ ✓ tests/nativeWatchJournal.test.ts (9 tests) 7ms
+ ✓ tests/questGermLook.test.ts (8 tests) 10ms
  ✓ tests/questFrameTimer.test.ts (6 tests) 8ms
- ✓ tests/pointerOwner.test.ts (11 tests) 4ms
- ✓ tests/questFrameBurst.test.ts (8 tests) 13ms
- ✓ tests/charityInfo.test.ts (6 tests) 11ms
- ✓ tests/watchLink.test.ts (6 tests) 6ms
+ ✓ tests/questSmokeSealWait.test.ts (2 tests) 5ms
+ ✓ tests/finaleClimbPath.test.ts (2 tests) 11ms
+ ✓ tests/graphicsCardKeys.test.ts (4 tests) 10ms
+ ✓ tests/questBatchAFixes.test.ts (6 tests) 13ms
+ ✓ tests/controlBindings.test.ts (5 tests) 13ms
+ ✓ tests/controlsLinks.test.ts (11 tests) 11ms
+ ✓ tests/questPlayClock.test.ts (6 tests) 10ms
+ ✓ tests/controlSettings.test.ts (61 tests) 9ms
  ✓ tests/rightClickFallback.test.ts (5 tests) 6ms
- ✓ tests/sideLayoutFraming.test.ts (12 tests) 4ms
- ✓ tests/cosmicGamepad.test.ts (4 tests) 9ms
- ✓ tests/questHandPoses.test.ts (8 tests) 5ms
- ✓ tests/qaParity.test.ts (4 tests) 5ms
- ✓ tests/companionTouch.test.ts (5 tests) 4ms
- ✓ tests/questFlow.test.ts (5 tests) 4ms
- ✓ tests/controlsLinks.test.ts (11 tests) 7ms
- ✓ tests/brushCheckpoint.test.ts (4 tests) 2ms
- ✓ tests/warmPictures.test.ts (4 tests) 3ms
- ✓ tests/questXrSupport.test.ts (14 tests) 6ms
- ✓ tests/questShelf.test.ts (2 tests) 5ms
- ✓ tests/blockedStorageLabels.test.ts (1 test) 2ms
- ✓ tests/homeSky.test.ts (4 tests) 3ms
- ✓ tests/questPage.test.ts (4 tests) 2ms
+ ✓ tests/questXrSupport.test.ts (14 tests) 11ms
+ ✓ tests/missionReport.test.ts (4 tests) 5ms
+ ✓ tests/nativeGamepadWindowFocus.test.ts (6 tests) 6ms
  ✓ tests/homeBalloon.test.ts (4 tests) 5ms
- ✓ tests/rewardEconomy.test.ts (6 tests) 3ms
- ✓ tests/inputAndLayoutReview.test.ts (7 tests) 5ms
- ✓ tests/vrLink.test.ts (4 tests) 9ms
+ ✓ tests/inputAndLayoutReview.test.ts (7 tests) 6ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire world_5: steps 7989 (hold 7732), care warnings 0 (hold 0), care bonus 250 (hold 250), Surge fired 20 times
 
- ✓ tests/questSmokeSkyHold.test.ts (1 test) 1ms
- ✓ tests/collisionSystem.test.ts (7 tests) 3ms
- ✓ tests/appVersion.test.ts (1 test) 3ms
- ✓ tests/scrubGate.test.ts (3 tests) 2ms
+ ✓ tests/qaParity.test.ts (4 tests) 5ms
+ ✓ tests/objectiveBreadcrumb.test.ts (18 tests) 6ms
+ ✓ tests/watchLink.test.ts (6 tests) 6ms
+ ✓ tests/questShelf.test.ts (2 tests) 4ms
+ ✓ tests/questStartViews.test.ts (11 tests) 5ms
+ ✓ tests/finaleWarm.test.ts (7 tests) 3ms
+ ✓ tests/questHandPoses.test.ts (8 tests) 4ms
+ ✓ tests/musicTracks.test.ts (7 tests) 3ms
  ✓ tests/sunShadowPass.test.ts (3 tests) 5ms
- ✓ tests/questFlash.test.ts (3 tests) 2ms
  ✓ tests/pointerSteer.test.ts (6 tests) 4ms
- ✓ tests/controlMerge.test.ts (13 tests) 3ms
+ ✓ tests/companionTouch.test.ts (5 tests) 4ms
  ✓ tests/nativeCiWorkflow.test.ts (4 tests) 4ms
- ✓ tests/scoringEngine.test.ts (2 tests) 2ms
- ✓ tests/zoneBar.test.ts (7 tests) 3ms
- ✓ tests/finaleSky.test.ts (4 tests) 4ms
- ✓ tests/homeTopBarNarrow.test.ts (3 tests) 3ms
- ✓ tests/glowPass.test.ts (3 tests) 1ms
- ✓ tests/questHeadsetDoc.test.ts (1 test) 2ms
- ✓ tests/colonyCallout.test.ts (2 tests) 1ms
- ✓ tests/brushIntro.test.ts (3 tests) 1ms
- ✓ tests/cosmicFocus.test.ts (3 tests) 2ms
+ ✓ tests/companionArch.test.ts (7 tests) 4ms
+ ✓ tests/pointerOwner.test.ts (11 tests) 8ms
+ ✓ tests/sideLayoutFraming.test.ts (12 tests) 6ms
+ ✓ tests/questFlow.test.ts (5 tests) 3ms
 stdout | tests/completionBot.test.ts > completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin
 A14-modes web autoRepeatFire pulp_rescue: steps 4363 (hold 4077), care warnings 5 (hold 6), care bonus 125 (hold 100), Surge fired 9 times
 
- ✓ tests/completionBot.test.ts (28 tests) 27225ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_1 and matches its pin  978ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_2 and matches its pin  1166ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_3 and matches its pin  1290ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_4 and matches its pin  1295ms
-   ✓ completion bot, hold mode (A14-hold) > wins world_5 and matches its pin  1211ms
-   ✓ completion bot, hold mode (A14-hold) > wins pulp_rescue and matches its pin  320ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1016ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1113ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1268ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1734ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1590ms
-   ✓ completion bot, auto-scrub (A14-auto) > wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  386ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1127ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1419ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1338ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1451ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1417ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin  354ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1293ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1201ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1139ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1356ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1343ms
-   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin  414ms
- ✓ tests/homeGamepad.test.ts (3 tests) 3ms
- ✓ tests/questCabAssists.test.ts (10 tests) 29357ms
-   ✓ pushing at walls and gap mouths > never shakes the cab: a held stick reverses her at most twice, at every mouth and outer corner of every level  17395ms
-   ✓ pushing at walls and gap mouths > takes a diagonal push out of the notch and past the gap, where the raw stick stays stuck  2202ms
-   ✓ the Press-A prompt and the glide > zips whenever the dash says to press A, in every level, whichever way the stick is held and at every speed  3579ms
-   ✓ gaps need the floss > never lets her into another walking area without a zip, with the assists on and the stick held any way  6144ms
+ ✓ tests/completionBot.test.ts (28 tests) 25097ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_1 and matches its pin  892ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_2 and matches its pin  1084ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_3 and matches its pin  1152ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_4 and matches its pin  1147ms
+   ✓ completion bot, hold mode (A14-hold) > wins world_5 and matches its pin  1124ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  969ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1054ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1137ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1410ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  1549ms
+   ✓ completion bot, auto-scrub (A14-auto) > wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its auto pin  340ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1039ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1265ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1237ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1394ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1319ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > toggle: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin  335ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_1 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1350ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_2 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1150ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_3 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1063ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_4 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1242ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins world_5 within 1.25x the hold steps, under a cap of 2x, and matches its pin  1210ms
+   ✓ completion bot, toggle and auto + repeat + auto-fire (A14-modes, A8) > autoRepeatFire: wins pulp_rescue within 1.25x the hold steps, under a cap of 2x, and matches its pin  351ms
+ ✓ tests/collisionSystem.test.ts (7 tests) 4ms
+ ✓ tests/menuNav.test.ts (24 tests) 6ms
+ ✓ tests/warmPictures.test.ts (4 tests) 5ms
+ ✓ tests/homeSky.test.ts (4 tests) 6ms
+ ✓ tests/homeTopBarNarrow.test.ts (3 tests) 2ms
+ ✓ tests/controlMerge.test.ts (13 tests) 4ms
+ ✓ tests/finaleSky.test.ts (4 tests) 6ms
+ ✓ tests/appVersion.test.ts (1 test) 8ms
+ ✓ tests/zoneBar.test.ts (7 tests) 3ms
+ ✓ tests/rewardEconomy.test.ts (6 tests) 3ms
+ ✓ tests/scoringEngine.test.ts (2 tests) 1ms
+ ✓ tests/scrubGate.test.ts (3 tests) 1ms
+ ✓ tests/brushCheckpoint.test.ts (4 tests) 2ms
+ ✓ tests/questPage.test.ts (4 tests) 2ms
+ ✓ tests/cosmicFocus.test.ts (3 tests) 1ms
+ ✓ tests/questHeadsetDoc.test.ts (1 test) 2ms
+ ✓ tests/blockedStorageLabels.test.ts (1 test) 3ms
+ ✓ tests/homeGamepad.test.ts (3 tests) 4ms
+ ✓ tests/questFlash.test.ts (3 tests) 4ms
+ ✓ tests/questSmokeSkyHold.test.ts (1 test) 1ms
+ ✓ tests/glowPass.test.ts (3 tests) 2ms
+ ✓ tests/brushIntro.test.ts (3 tests) 2ms
+ ✓ tests/colonyCallout.test.ts (2 tests) 1ms
+ ✓ tests/questCabAssists.test.ts (10 tests) 27106ms
+   ✓ pushing at walls and gap mouths > never shakes the cab: a held stick reverses her at most twice, at every mouth and outer corner of every level  15652ms
+   ✓ pushing at walls and gap mouths > takes a diagonal push out of the notch and past the gap, where the raw stick stays stuck  1892ms
+   ✓ the Press-A prompt and the glide > zips whenever the dash says to press A, in every level, whichever way the stick is held and at every speed  3460ms
+   ✓ gaps need the floss > never lets her into another walking area without a zip, with the assists on and the stick held any way  6065ms
 
  Test Files  329 passed (329)
-      Tests  6987 passed (6987)
-   Start at  20:23:58
-   Duration  29.86s (transform 4.85s, setup 1.02s, collect 41.81s, tests 212.79s, environment 26ms, prepare 9.31s)
+      Tests  6990 passed (6990)
+   Start at  21:05:39
+   Duration  27.58s (transform 4.73s, setup 1.13s, collect 41.33s, tests 195.79s, environment 26ms, prepare 8.79s)
 
 ```
 
@@ -3435,7 +3452,7 @@ A14-modes web autoRepeatFire pulp_rescue: steps 4363 (hold 4077), care warnings 
 ### `npm run build`
 
 <details>
-<summary>bow-build.log</summary>
+<summary>launch-build.log</summary>
 
 ```text
 
@@ -3467,8 +3484,8 @@ dist/assets/t-sugar-09dEYaOv.jpg                   15.41 kB
 dist/assets/t-dome-BERmzsYM.jpg                    16.38 kB
 dist/assets/plaque_film-DK3eG_58.webp              17.00 kB
 dist/assets/enamel_polish-TEz0HOvs.webp            17.54 kB
-dist/assets/incisor-YjFl8tbv.mlp                   20.47 kB
 dist/assets/canine-5xKt0VUP.mlp                    20.47 kB
+dist/assets/incisor-YjFl8tbv.mlp                   20.47 kB
 dist/assets/tokyo-XjWP0cIJ.webp                    22.28 kB
 dist/assets/toronto-q3IRHJ3v.webp                  22.86 kB
 dist/assets/premolar-DUWN4vwA.mlp                  22.87 kB
@@ -3599,13 +3616,13 @@ dist/assets/fr-CGJJNSCg.js                        115.90 kB │ gzip:  45.93 kB
 dist/assets/ko-B4VhuDJ_.js                        120.49 kB │ gzip:  48.49 kB
 dist/assets/ja-8j_rvZoG.js                        127.92 kB │ gzip:  49.61 kB
 dist/assets/three-IJkCxCR6.js                     527.34 kB │ gzip: 132.69 kB
-dist/assets/index-DKfSGdvZ.js                   1,412.90 kB │ gzip: 455.23 kB
+dist/assets/index-n8-7H42I.js                   1,413.44 kB │ gzip: 455.51 kB
 
 (!) Some chunks are larger than 600 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 1.37s
+✓ built in 1.04s
 ```
 
 </details>
@@ -3613,7 +3630,7 @@ dist/assets/index-DKfSGdvZ.js                   1,412.90 kB │ gzip: 455.23 kB
 ### `npm run build:quest`
 
 <details>
-<summary>bow-quest.log</summary>
+<summary>launch-quest.log</summary>
 
 ```text
 
@@ -3796,15 +3813,15 @@ dist-quest/assets/es-BFhY1rQu.js                          115.13 kB │ gzip:  4
 dist-quest/assets/fr-CGJJNSCg.js                          115.90 kB │ gzip:  45.93 kB
 dist-quest/assets/ko-B4VhuDJ_.js                          120.49 kB │ gzip:  48.49 kB
 dist-quest/assets/ja-8j_rvZoG.js                          127.92 kB │ gzip:  49.61 kB
-dist-quest/assets/quest-BxRcUtUJ.js                       212.30 kB │ gzip:  71.97 kB
+dist-quest/assets/quest-C-tNkejw.js                       212.30 kB │ gzip:  71.97 kB
 dist-quest/assets/three-DGekDhtr.js                       535.07 kB │ gzip: 135.81 kB
-dist-quest/assets/main-BKbf9FlG.js                      1,201.21 kB │ gzip: 406.23 kB
+dist-quest/assets/main-CNR6O2zX.js                      1,201.74 kB │ gzip: 406.48 kB
 
 (!) Some chunks are larger than 600 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 1.11s
+✓ built in 1.20s
 ```
 
 </details>
@@ -6275,78 +6292,78 @@ everything can be reached (walk + floss)
 ### `npm test --prefix windows`
 
 <details>
-<summary>bow-windows.log</summary>
+<summary>launch-windows.log</summary>
 
 ```text
 
 > mouthlife-windows-qa@0.1.3 test
 > node --test assets.verify.cjs build.verify.cjs main.verify.cjs msix/identity.verify.cjs msix/stage.verify.cjs msix/package-check.verify.cjs
 
-✔ only local files are served and typical media requests support byte ranges (18.385042ms)
+✔ only local files are served and typical media requests support byte ranges (19.198084ms)
 Removed Electron leftovers: resources/default_app.asar, version
-ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-FpdX2L/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-FpdX2L/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
-ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-FpdX2L/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-FpdX2L/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
-✔ the NSIS build removes Electron's default app and version file before the installer is made (2.85125ms)
-✔ the NSIS build stops if the unpacked app still has Electron or installer leftovers (2.197208ms)
-✔ the NSIS build loads and names its commit from a git archive without Git (65.007208ms)
-✔ the NSIS build names the checkout commit when Git is available (42.012583ms)
-✔ every package the Windows scripts require is pinned in package.json and the lockfile (1.030125ms)
-✔ the NSIS QA installer keeps its product name and version (0.319041ms)
-✔ layout.cjs exports its helpers before it runs, so build.cjs gets them when layout.cjs loads it (43.80425ms)
-✔ on Windows the NSIS build finds the toolset electron-builder downloaded and its makensis.exe (1.258584ms)
-✔ the NSIS build leaves ELECTRON_BUILDER_NSIS_DIR alone off Windows or when it is already set (0.922208ms)
-✔ the NSIS build stops with a clear message when the toolset has no makensis.exe (1.877709ms)
-✔ the NSIS build sets ELECTRON_BUILDER_NSIS_DIR only while electron-builder runs (1.305208ms)
-✔ electron-builder 26.18 resolves the NSIS toolset through makensis.cmd from its own app-builder-lib (94.625042ms)
-✔ electron-builder's own Windows lookup gives build.cjs the toolset folder with Bin\makensis.exe (211.191833ms)
-✔ the game may copy, go full screen and keep the screen on, and nothing else (12.826667ms)
-✔ Ctrl + / Ctrl - / Ctrl 0 zoom the page without a menu bar, within limits (0.6345ms)
-✔ only the game page itself may load again (0.50325ms)
-✔ a renderer crash retries once and gives a native error if the renderer exits again (0.664416ms)
-✔ a repeated initial load failure shows the native error without a retry loop (0.635708ms)
-✔ verified MSIX uses its LocalState profile and suggests an external Downloads directory (0.676667ms)
-✔ MSIX uses the ordinary picker if Downloads is invalid or within the package family (4.167084ms)
-✔ NSIS retains its profile and its Downloads override (0.416583ms)
-✔ evidence failure does not affect startup, request replies, or Save As (1.223625ms)
-✔ an identity mismatch or unavailable assets still prevents startup (0.784417ms)
-✔ scratch and Store package families keep saves in LocalState and backups outside package data (3.08ms)
-✔ the NSIS QA build and a scratch package never ask about Store updates (2.02475ms)
-✔ a Store package asks the website once a day and names a newer version as Settings does (1.942917ms)
-✔ the Store check reaches the one website address in its own session, and the game still cannot (0.683042ms)
-✔ any failure is silent, keeps the last answer and still waits a day (6.465459ms)
-✔ the host answers only a GET at its Store address; other ~ paths are not files (0.566709ms)
-✔ the Store page opens only from the Store package, and only through the authored list (1.395541ms)
-✔ the Store page in outbound.json is the Store profile's product (0.498542ms)
-✔ publisher ID and package family name follow the Windows algorithm (0.50975ms)
-✔ every computed family satisfies the identity pattern main.cjs enforces (1.432334ms)
-✔ the checked-in scratch profile is complete and records its own family (0.135625ms)
-✔ the Store profile refuses placeholders and a family that differs from Partner Center (0.341416ms)
-✔ identity values are validated before any manifest is rendered (0.559542ms)
-✔ the template renders well-formed XML with every placeholder filled (1.126333ms)
-✔ template placeholders and rendered values are strict (0.245541ms)
-✔ the scratch and Store profiles never collide (0.37825ms)
-✔ the XML checker rejects malformed documents (0.140334ms)
-✔ the unpacked MSIX matches the verified layout and the staged inputs file by file (140.42075ms)
-✔ a package that differs from the layout or the staged identity is refused (151.876625ms)
-✔ scratch staging collects every package input with a content hash manifest (177.178916ms)
-✔ only a web build run by staging inherits the checkout revision (410.9975ms)
-✔ staging is reproducible and replaces stale output (310.183583ms)
-✔ tiles have the required MSIX sizes and come from the shipped icon (85.144625ms)
-✔ tiles stay under the certification kit image limit and decode to the resampled pixels (329.574125ms)
-✔ the tile deflate round-trips through zlib, including long runs and empty input (3.945458ms)
-✔ secret-looking files stop staging (438.667ms)
-✔ the Store profile cannot stage with placeholders and stages once filled (176.551916ms)
-✔ a test web build is never staged for the Store (97.75475ms)
-✔ the Store package is staged only from committed source (736.0085ms)
-✔ staging refuses unsafe output directories (1.882167ms)
-✔ staging leaves an unrecognized nonempty output directory intact (47.79975ms)
-✔ the assembled Windows layout is checked against the staged inputs (118.281834ms)
-✔ tracked Windows packaging files hold no signing material and ignore it locally (38.017166ms)
-✔ a source archive without Git lists the same packaging files and names its commit (22.869375ms)
-✔ the web build and staging read the archive revision that git archive writes (47.308375ms)
-✔ Electron files that electron-builder keeps for a custom archive are removed from the layout (0.769875ms)
-✔ the Windows-side script builds, packs and certifies without secrets on the command line (0.133625ms)
-✔ the Windows-side script runs in Windows PowerShell 5.1 and writes JSON without a BOM (0.21475ms)
+ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-zcpmAF/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-zcpmAF/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
+ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-zcpmAF/nsis@1.2.1/nsis-bundle-3.12-abcde/windows for this build, so electron-builder runs /tmp/mouthlife-nsis-cache-zcpmAF/nsis@1.2.1/nsis-bundle-3.12-abcde/windows/Bin/makensis.exe
+✔ the NSIS build removes Electron's default app and version file before the installer is made (3.01975ms)
+✔ the NSIS build stops if the unpacked app still has Electron or installer leftovers (2.266583ms)
+✔ the NSIS build loads and names its commit from a git archive without Git (66.031542ms)
+✔ the NSIS build names the checkout commit when Git is available (39.346042ms)
+✔ every package the Windows scripts require is pinned in package.json and the lockfile (1.319458ms)
+✔ the NSIS QA installer keeps its product name and version (0.292459ms)
+✔ layout.cjs exports its helpers before it runs, so build.cjs gets them when layout.cjs loads it (44.363333ms)
+✔ on Windows the NSIS build finds the toolset electron-builder downloaded and its makensis.exe (1.297583ms)
+✔ the NSIS build leaves ELECTRON_BUILDER_NSIS_DIR alone off Windows or when it is already set (1.015541ms)
+✔ the NSIS build stops with a clear message when the toolset has no makensis.exe (1.852959ms)
+✔ the NSIS build sets ELECTRON_BUILDER_NSIS_DIR only while electron-builder runs (1.158666ms)
+✔ electron-builder 26.18 resolves the NSIS toolset through makensis.cmd from its own app-builder-lib (93.086459ms)
+✔ electron-builder's own Windows lookup gives build.cjs the toolset folder with Bin\makensis.exe (216.635834ms)
+✔ the game may copy, go full screen and keep the screen on, and nothing else (12.829041ms)
+✔ Ctrl + / Ctrl - / Ctrl 0 zoom the page without a menu bar, within limits (0.789375ms)
+✔ only the game page itself may load again (0.520416ms)
+✔ a renderer crash retries once and gives a native error if the renderer exits again (0.685875ms)
+✔ a repeated initial load failure shows the native error without a retry loop (0.681042ms)
+✔ verified MSIX uses its LocalState profile and suggests an external Downloads directory (0.667375ms)
+✔ MSIX uses the ordinary picker if Downloads is invalid or within the package family (4.980833ms)
+✔ NSIS retains its profile and its Downloads override (0.550875ms)
+✔ evidence failure does not affect startup, request replies, or Save As (0.97725ms)
+✔ an identity mismatch or unavailable assets still prevents startup (0.708625ms)
+✔ scratch and Store package families keep saves in LocalState and backups outside package data (2.883666ms)
+✔ the NSIS QA build and a scratch package never ask about Store updates (2.123708ms)
+✔ a Store package asks the website once a day and names a newer version as Settings does (1.504041ms)
+✔ the Store check reaches the one website address in its own session, and the game still cannot (0.594292ms)
+✔ any failure is silent, keeps the last answer and still waits a day (6.650333ms)
+✔ the host answers only a GET at its Store address; other ~ paths are not files (0.630041ms)
+✔ the Store page opens only from the Store package, and only through the authored list (1.134292ms)
+✔ the Store page in outbound.json is the Store profile's product (0.476042ms)
+✔ publisher ID and package family name follow the Windows algorithm (0.634875ms)
+✔ every computed family satisfies the identity pattern main.cjs enforces (1.519166ms)
+✔ the checked-in scratch profile is complete and records its own family (0.188083ms)
+✔ the Store profile refuses placeholders and a family that differs from Partner Center (0.812958ms)
+✔ identity values are validated before any manifest is rendered (0.878667ms)
+✔ the template renders well-formed XML with every placeholder filled (0.912208ms)
+✔ template placeholders and rendered values are strict (0.186083ms)
+✔ the scratch and Store profiles never collide (0.272917ms)
+✔ the XML checker rejects malformed documents (0.177417ms)
+✔ the unpacked MSIX matches the verified layout and the staged inputs file by file (156.679458ms)
+✔ a package that differs from the layout or the staged identity is refused (145.445708ms)
+✔ scratch staging collects every package input with a content hash manifest (161.766083ms)
+✔ only a web build run by staging inherits the checkout revision (425.601667ms)
+✔ staging is reproducible and replaces stale output (331.6255ms)
+✔ tiles have the required MSIX sizes and come from the shipped icon (85.269917ms)
+✔ tiles stay under the certification kit image limit and decode to the resampled pixels (348.840917ms)
+✔ the tile deflate round-trips through zlib, including long runs and empty input (4.012917ms)
+✔ secret-looking files stop staging (443.525084ms)
+✔ the Store profile cannot stage with placeholders and stages once filled (172.736125ms)
+✔ a test web build is never staged for the Store (97.773458ms)
+✔ the Store package is staged only from committed source (806.111583ms)
+✔ staging refuses unsafe output directories (15.738166ms)
+✔ staging leaves an unrecognized nonempty output directory intact (56.851542ms)
+✔ the assembled Windows layout is checked against the staged inputs (125.895334ms)
+✔ tracked Windows packaging files hold no signing material and ignore it locally (40.766541ms)
+✔ a source archive without Git lists the same packaging files and names its commit (25.07025ms)
+✔ the web build and staging read the archive revision that git archive writes (51.192083ms)
+✔ Electron files that electron-builder keeps for a custom archive are removed from the layout (0.818958ms)
+✔ the Windows-side script builds, packs and certifies without secrets on the command line (0.13425ms)
+✔ the Windows-side script runs in Windows PowerShell 5.1 and writes JSON without a BOM (0.213875ms)
 ℹ tests 62
 ℹ suites 0
 ℹ pass 62
@@ -6354,7 +6371,7 @@ ELECTRON_BUILDER_NSIS_DIR=/tmp/mouthlife-nsis-cache-FpdX2L/nsis@1.2.1/nsis-bundl
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 3120.455084
+ℹ duration_ms 3265.402709
 ```
 
 </details>
