@@ -105,6 +105,11 @@ function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visib
     hover(x: number, y: number, hud = false): void {
       win.fire('pointermove', { ...pointer(1, x, y, 'mouse', 0), target: hud ? null : canvas });
     },
+    rightDown(x: number, y: number): void {
+      const e = { ...pointer(1, x, y, 'mouse', 2), button: 2 };
+      win.fire('pointerdown', e);
+      canvas.fire('pointerdown', e);
+    },
     downOnHud(id: number): void {
       win.fire('pointerdown', { ...pointer(id, 0, 0, 'touch', 1), target: null });
     },
@@ -630,6 +635,107 @@ describe('desktop browser shortcuts', () => {
     p.keyUp('KeyR');
     expect(p.keyDown('KeyR').defaultPrevented).toBe(true);
     expect(p.sample().fireDiscloseRequested).toBe(true);
+  });
+});
+
+describe('switching between mouse aim and touch steering', () => {
+  function hybrid(parkMouse = true) {
+    const p = page();
+    const camera = new THREE.PerspectiveCamera(58, 390 / 844);
+    camera.position.set(10, 10, 33);
+    camera.lookAt(10, 1, 21);
+    camera.updateMatrixWorld();
+    const sample = (canvasAimOnly = false) => p.input.sampleSessionCommand(camera, { x: 10, z: 21 }, 1, false, 1 / 60, {
+      zipActive: false, surgeAutoReady: false, canvasAimOnly,
+    });
+    if (parkMouse) {
+      p.hover(60, 422);
+      expect(sample().aimWorldPos?.x).toBeLessThan(10);
+    }
+    return { ...p, sample };
+  }
+
+  it.each([false, true])('keeps the last travel heading when the thumb rests or lifts (canvas-only %s)', (canvasOnly) => {
+    const p = hybrid();
+    p.downOnHud(2);
+    p.input.setVirtualStick(0, 0, true);
+    p.input.setVirtualStick(1, 0, true);
+    expect(p.sample(canvasOnly)).toMatchObject({ moveX: 1, scrubHeld: true, aimWorldPos: null });
+    p.input.setVirtualStick(0, 0, true);
+    expect(p.sample(canvasOnly)).toMatchObject({ moveX: 0, scrubHeld: true, aimWorldPos: null });
+    p.input.setVirtualStick(0, 0, false);
+    p.up(2);
+    expect(p.sample(canvasOnly)).toMatchObject({ moveX: 0, scrubHeld: false, aimWorldPos: null });
+    p.keyDown('KeyD');
+    expect(p.sample(canvasOnly)).toMatchObject({ moveX: 1, aimWorldPos: null });
+    p.hover(60, 422);
+    expect(p.sample(canvasOnly).aimWorldPos?.x).toBeLessThan(10);
+  });
+
+  it.each(['touch', 'pen'])('follows the active %s across the canvas and accepts a mouse press without a hover', (type) => {
+    const p = hybrid();
+    p.down(2, 110, 422, type);
+    p.move(2, 330, 422, type);
+    expect(p.sample().aimWorldPos?.x).toBeGreaterThan(10);
+    p.down(3, 60, 422);
+    expect(p.sample().aimWorldPos?.x).toBeGreaterThan(10);
+    p.up(3);
+    p.up(2, 330, 422, type);
+    expect(p.sample().aimWorldPos).toBeNull();
+    p.down(1, 60, 422, 'mouse');
+    expect(p.sample().aimWorldPos?.x).toBeLessThan(10);
+  });
+
+  it('returns aim to the active finger when a held mouse button lifts', () => {
+    const p = hybrid();
+    p.down(1, 60, 422, 'mouse');
+    p.down(2, 330, 422);
+    expect(p.sample().aimWorldPos?.x).toBeLessThan(10);
+    p.up(1, 60, 422, 'mouse');
+    expect(p.sample().aimWorldPos?.x).toBeGreaterThan(10);
+    p.up(2);
+    expect(p.sample().aimWorldPos).toBeNull();
+  });
+
+  it('aims on a first mouse click even without a preceding hover', () => {
+    const p = hybrid(false);
+    p.rightDown(330, 422);
+    const command = p.sample();
+    expect(command.fireFlossRequested).toBe(true);
+    expect(command.aimWorldPos?.x).toBeGreaterThan(10);
+  });
+
+  it('keeps a deliberate mouse aim while using the stick, without overriding a Floss drag or tap', () => {
+    const p = hybrid();
+    p.down(1, 60, 422, 'mouse');
+    p.downOnHud(2);
+    p.input.setVirtualStick(1, 0, true);
+    expect(p.sample().aimWorldPos?.x).toBeLessThan(10);
+    p.up(1, 60, 422, 'mouse');
+    expect(p.sample().aimWorldPos).toBeNull();
+    p.input.triggerVirtualFloss({ x: 1, z: 0 });
+    expect(p.sample().aimWorldPos).toEqual({ x: 14.5, z: 21 });
+    p.input.triggerVirtualFloss();
+    expect(p.sample().aimWorldPos).toBeNull();
+    p.hover(325, 422);
+    p.input.setVirtualStick(0, 0, true);
+    expect(p.sample().aimWorldPos?.x).toBeGreaterThan(10);
+  });
+
+  it('leaves keyboard and mouse aim alone on unrelated HUD taps and lets go of a canceled touch', () => {
+    const p = hybrid();
+    p.downOnHud(2);
+    p.up(2);
+    p.keyDown('KeyD');
+    expect(p.sample().aimWorldPos?.x).toBeLessThan(10);
+    p.keyUp('KeyD');
+    p.down(3, 330, 422);
+    p.cancel(3);
+    p.blur();
+    p.focus();
+    expect(p.sample()).toMatchObject({ scrubHeld: false, aimWorldPos: null });
+    p.hover(325, 422);
+    expect(p.sample().aimWorldPos?.x).toBeGreaterThan(10);
   });
 });
 

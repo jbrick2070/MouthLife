@@ -157,7 +157,8 @@ export class InputManager {
   /** Mouse button bitmask from the last mouse event (1 = left, 2 = right). */
   private mouseButtons = 0;
   private cursorNdc = new THREE.Vector2(0, 0);
-  private hasCursorMoved = false;
+  /** Only a fresh mouse move or canvas press restores aim after steering by touch. */
+  private mouseAimActive = false;
   private cursorOnCanvas = false;
 
   // Virtual mobile thumb controls
@@ -674,7 +675,6 @@ export class InputManager {
       if (e.pointerType === 'mouse') this.cursorOnCanvas = true;
       this.onUserGesture?.();
       const mode = this.currentModeGetter();
-      this.updateCursorNdc(e.clientX, e.clientY);
 
       if (mode === 'ARCADE' || mode === 'PULP_RESCUE') {
         const isMouse = e.pointerType === 'mouse';
@@ -700,6 +700,7 @@ export class InputManager {
         }
         const shouldSteer = resolvePointerSteerForType(this.steerPref, e.pointerType);
         if (isMouse) {
+          this.updateCursorNdc(e.clientX, e.clientY);
           const prev = this.mouseButtons;
           this.mouseButtons = e.buttons | (MOUSE_BUTTON_BIT[e.button] ?? 0);
           if (e.button === 0) {
@@ -713,7 +714,8 @@ export class InputManager {
         } else if (shouldSteer) {
           // One-thumb touch / pen: touch the tooth surface to sweep HYDRA-1 there while scrubbing
           this.steerOwner.take(e.pointerId, POINTER_EPOCH);
-          this.steerNdc.copy(this.cursorNdc);
+          this.mouseAimActive = false;
+          this.steerNdc.copy(this.toNdc(e.clientX, e.clientY));
           try {
             this.canvas.setPointerCapture(e.pointerId);
           } catch {
@@ -749,7 +751,6 @@ export class InputManager {
     window.addEventListener('pointermove', (e) => {
       if (e.pointerType === 'mouse') {
         this.updateCursorNdc(e.clientX, e.clientY);
-        this.hasCursorMoved = true;
         // A second mouse button pressed or released while another is held arrives as a
         // pointermove (not pointerdown/up), so chords are read from the button bitmask.
         const prev = this.mouseButtons;
@@ -869,6 +870,7 @@ export class InputManager {
   }
 
   private updateCursorNdc(clientX: number, clientY: number): void {
+    this.mouseAimActive = true;
     const vp = readCanvasViewport(this.canvas);
     const w = Math.max(1, vp.width);
     const h = Math.max(1, vp.height);
@@ -890,7 +892,10 @@ export class InputManager {
    */
   setVirtualStick(moveX: number, moveZ: number, held: boolean): void {
     // the press is the gesture; the moves after it need not set the whole sound mix again
-    if (held && !this.virtualScrubHeld) this.onUserGesture?.();
+    if (held && !this.virtualScrubHeld) {
+      if (this.lastGameplayInputKind === 'touch') this.mouseAimActive = false;
+      this.onUserGesture?.();
+    }
     this.virtualMoveX = moveX;
     this.virtualMoveZ = moveZ;
     this.virtualScrubHeld = held;
@@ -1269,6 +1274,9 @@ export class InputManager {
       this.steerSmooth = { moveX: 0, moveZ: 0 };
     }
 
+    // Touch steering retires a parked cursor. An already held mouse button
+    // still aims until it lifts, then the finger owns aim again.
+    const mouseAims = this.mouseAimActive || this.mouseButtons !== 0;
     let aimWorldPos: Vec2 | null = null;
     if (mb.aimX !== 0 || mb.aimZ !== 0) {
       // Right stick aims the floss from the probe outward.
@@ -1281,7 +1289,7 @@ export class InputManager {
         x: probePos.x + this.virtualFlossAim.x * FLOSS_AIM_LENGTH,
         z: probePos.z + this.virtualFlossAim.z * FLOSS_AIM_LENGTH,
       };
-    } else if (!this.virtualFlossSmartAim && this.hasCursorMoved && (!session?.canvasAimOnly || this.cursorOnCanvas)) {
+    } else if (!this.virtualFlossSmartAim && mouseAims && (!session?.canvasAimOnly || this.cursorOnCanvas)) {
       this.groundPlane.constant = -probeY;
       this.raycaster.setFromCamera(this.cursorNdc, camera);
       if (this.raycaster.ray.intersectPlane(this.groundPlane, this.hitVec3)) {
