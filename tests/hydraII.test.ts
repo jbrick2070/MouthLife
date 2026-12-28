@@ -205,6 +205,13 @@ describe('HYDRA-II', () => {
     hud.tickZipPrompt();
     expect(hud.zipScreenBox.active).toBe(true);
     expect(hud.zipScreenBox.cx + hud.zipScreenBox.halfW).toBeLessThan(321);
+    hud.mode = 'ARCADE';
+    hud.frameBounds.sideInset = 47;
+    hud.labelSize = () => ({ w: 218, h: 40 });
+    hud.sceneMgr.worldToScreen = () => ({ x: 385, y: 180, visible: true });
+    hud.tickZipPrompt();
+    expect(hud.zipScreenBox.cx - hud.zipScreenBox.halfW).toBeGreaterThanOrEqual(47);
+    expect(hud.zipScreenBox.cx + hud.zipScreenBox.halfW).toBeLessThan(330);
     hud.frameBounds = { w: 568, h: 320, hudBottom: 81, deckTop: 226 };
     hud.sceneMgr.worldToScreen = () => ({ x: 317, y: 168, visible: true });
     hud.labelSize = () => ({ w: 214, h: 40 });
@@ -613,6 +620,82 @@ describe('HYDRA-II', () => {
       expect(y).toBeLessThan(226);
       bottom = y;
     }
+  });
+
+  it('shares the portrait stack with long return rewards without losing either combo', () => {
+    for (const [city, placement] of [['world_7', 'lock'], ['world_8', 'east'], ['world_8', 'west']]) {
+      const session = new WorldSession(new EventBus());
+      session.loadCartridge(getCartridgeById(city), createDefaultSave());
+      const { hud } = zipHud(session);
+      const labels = Array.from({ length: 3 }, () => ({ active: false, el: { style: { transform: '', opacity: '' } } }));
+      session.probePos = { x: 21, z: 10 };
+      Object.assign(hud, {
+        mode: 'ARCADE', isCompactScreen: () => true, callouts: labels,
+        frameBounds: { w: 320, h: 568, stripLeft: 8, hudBottom: 130, deckTop: 474 },
+        frameOccupiedBoxes: [{ cx: 192, cy: 158, halfW: 119, halfH: 20 }],
+        labelSize: (el: unknown) => ({ w: el === labels[0].el ? 182 : 134, h: 26 }),
+        sceneMgr: { isReducedMotion: () => false, worldToScreen: () => ({ x: 160, y: 205, visible: true }) },
+      });
+      hud.spawnCallout('Zipped! +34 Surge', session.probePos, 'cyan', 1.35, 1.6, placement);
+      for (const text of ['1.25x Synergy!', '1.50x Synergy!']) {
+        hud.spawnCallout(text, session.probePos, 'gold', 1.3, 2.4, 'pilot');
+      }
+      hud.tickCallouts(0.12);
+      const [reward, first, second] = labels.map(({ el }) => {
+        expect(el.style.opacity).toBe('1');
+        const [x, y] = el.style.transform.split('(')[1].split(',').map(parseFloat);
+        expect(y).toBeGreaterThan(370);
+        expect(y).toBeLessThan(474);
+        return { x, y };
+      });
+      expect(placement === 'east' ? reward.x : 320 - reward.x).toBeGreaterThan(160);
+      expect(first.y).toBeLessThan(reward.y - 26);
+      expect(second.y).toBeLessThan(first.y - 26);
+    }
+  });
+
+  it('fits a wrapped Vault reward below the gap count beside the top strip', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud } = zipHud(session);
+    const style = { transform: '' };
+    Object.assign(hud, {
+      mode: 'ARCADE', isCompactScreen: () => true, callouts: [{ el: { style }, active: false }],
+      frameBounds: { w: 568, h: 320, stripRight: 298, hudBottom: 90, cornerBottom: 31, deckTop: 226 },
+      frameOccupiedBoxes: [], labelSize: () => ({ w: 125, h: 42 }),
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 320, y: 182, visible: true }) },
+    });
+    hud.spawnCallout('Zipped! +34 Surge', session.probePos, 'cyan', 1.35, 1.6, 'east');
+    hud.tickCallouts(1 / 60);
+    const [x, y] = style.transform.split('(')[1].split(',').map(parseFloat);
+    expect(x - 63).toBeGreaterThan(298);
+    expect(y - 42).toBeGreaterThan(31);
+    expect(y).toBeLessThan(90);
+  });
+
+  it('keeps a third translated combo off the ship when both sides of the gate are full', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud } = zipHud(session);
+    const el = { className: '', style: { transform: '' } };
+    Object.assign(hud, {
+      mode: 'ARCADE', isCompactScreen: () => true, callouts: [{ el, active: false }],
+      frameBounds: { w: 568, h: 320, stripLeft: 8, stripRight: 298, stripBottom: 90, hudBottom: 90, cornerBottom: 31, deckTop: 226 },
+      frameOccupiedBoxes: [
+        { cx: 100, cy: 160, halfW: 90, halfH: 55 },
+        { cx: 490, cy: 128, halfW: 62, halfH: 90 },
+      ],
+      labelSize: () => ({ w: 85, h: 42 }),
+      sceneMgr: { isReducedMotion: () => true, worldToScreen: () => ({ x: 284, y: 150, visible: true }) },
+    });
+    hud.spawnCallout('3.00x Synergy!', session.probePos, 'gold', 1.3, 2.4, 'combo');
+    hud.tickCallouts(1 / 60);
+    const [x, y] = el.style.transform.split('(')[1].split(',').map(parseFloat);
+    expect(el.className).toContain('combo-feedback');
+    expect(x - 43).toBeGreaterThan(298);
+    expect(x + 43).toBeLessThan(428);
+    expect(y - 42).toBeGreaterThan(31);
+    expect(y).toBeLessThan(90);
   });
 
   it('moves a vault zip reward to the landing side even before the ship crosses the gap', () => {
