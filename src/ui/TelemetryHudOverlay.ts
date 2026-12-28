@@ -1104,11 +1104,16 @@ export class TelemetryHudOverlay implements OverlayView {
       const beside = Math.min(this.frameBounds.h * 0.27, w * 0.18) + halfW;
       const leftFits = sp.x - beside >= halfW + 8;
       const rightFits = sp.x + beside <= w - halfW - 8;
-      const offset = sidewaysLock ? (leftFits ? -beside : rightFits ? beside : 0) : 0;
+      // On the first approach the pilot is left of the lock, just under
+      // the prompt. Clear the wing without shifting a long translation off screen.
+      const pier = cart.hostId === 'lantern_canals' && hint.alley.id === 'alley_pier' && hint.entry.z < hint.exit.z;
+      const room = Math.max(0, sp.x - beside - halfW - 8);
+      const lift = pier ? this.frameBounds.h * 0.1 : 0;
+      const offset = sidewaysLock ? (leftFits ? -beside - Math.min(room, lift) : rightFits ? beside : 0) : 0;
       const clampedX = Math.max(halfW + 8, Math.min(w - halfW - 8, sp.x + offset));
       const minBottomY = hudBottom + promptH + 8;
       const maxBottomY = Math.max(minBottomY, deckTop - 8);
-      const clampedY = Math.max(minBottomY, Math.min(maxBottomY, sp.y));
+      const clampedY = Math.max(minBottomY, Math.min(maxBottomY, sidewaysLock ? sp.y : sp.y - lift));
       this.zipPromptEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -100%)`;
       this.zipPromptEl.style.opacity = sp.visible ? '1' : '0';
       this.zipPromptEl.style.pointerEvents = sp.visible && hint.inZipRange ? 'auto' : 'none';

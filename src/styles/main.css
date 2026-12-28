@@ -3779,7 +3779,7 @@ textarea:focus-visible {
   html:not([data-duo-axis]) .canal-stage .hud-objective { grid-area: 3 / 1 / auto / 3; margin: 0; }
   html:not([data-duo-axis]) .canal-stage .hud-auto-scrub-pill { grid-area: 3 / 3; justify-self: end; margin: 0; }
   /* When larger text wraps, the arrival still fits to the left of the wings. */
-  html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { align-self: flex-start; max-width: 32%; }
+  html:not([data-duo-axis]) .canal-stage .hud-toast.hud-arrival { align-self: flex-start; max-width: min(29%, calc(48vw - 27vh)); }
 }
 /* Leave the lane open between the keyboard controls and keep the
    short, localized direction above the ship during the flight into either city. */
@@ -3815,6 +3815,24 @@ textarea:focus-visible {
     background: rgba(4, 16, 28, 0.85);
     white-space: normal;
   }
+  /* On a narrow desktop the movement hint used to cover the green lock.
+     Wrap the two hints on the stick side of the crossing. */
+  html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar .pill-badge {
+    margin-inline-start: -12px;
+    max-width: calc(33vw - 140px);
+    padding-inline: 6px;
+    border-radius: 10px;
+    text-align: center;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+  }
+  /* The smaller steering pad frees another 32px for longer translations. */
+  @media (max-width: 700px) {
+    html:not([data-duo-axis]) .canal-stage .desktop-hotkey-bar .pill-badge {
+      margin-inline-start: -44px;
+      max-width: calc(33vw - 108px);
+    }
+  }
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) .desktop-hotkey-bar button {
     pointer-events: auto;
     max-width: 100%;
@@ -3823,6 +3841,16 @@ textarea:focus-visible {
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage) #btn-desk-scan { grid-area: 3 / 1; }
+}
+/* On a wide, short desktop keep the arrival under the clock, clear of
+   both the wing tips and the gem. */
+@media (min-width: 1000px) and (min-height: 521px) and (max-height: 649px) and (pointer: fine) and (hover: hover) {
+  html:not([data-duo-axis]) .hud-toast.hud-arrival[data-arrival-host="lantern_canals"] {
+    position: static;
+    align-self: flex-start;
+    margin-top: 6px;
+    max-width: 30%;
+  }
 }
 /* Star Dock. The gem under the dome is dead ahead. Keep the arrival out
    of the flight path and the controls on their usual sides. */

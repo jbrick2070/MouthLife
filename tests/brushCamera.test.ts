@@ -730,8 +730,43 @@ describe('the other screens', () => {
     }
   });
 
+  it('holds the first Baltimore lock and gem between the controls through the zoom and releases without reversing', () => {
+    const pier = (w: number, h: number, z: number, zoom: number) =>
+      stageCamera(9, z, w < h, 64, 32, zoom, 'lantern_canals', w / h, h);
+    closeVec(pier(844, 390, 8.94, 1).pos, v(9.802222, 9.2, 15.45));
+    closeVec(pier(844, 390, 7.4, 2).pos, v(9.802222, 8.45, 15.044651));
+    closeVec(pier(390, 844, 7.4, 2).pos, v(11.4, 9.217203, 22.307873));
+    for (const [w, h] of [[844, 390], [568, 320], [390, 844], [360, 820], [320, 568], [768, 1024], [768, 600], [840, 820], [1280, 720]]) {
+      let last = Infinity;
+      for (const zoom of [1, 1.25, 1.5, 1.75, 2]) {
+        const { pos, look } = pier(w, h, 7.4, zoom);
+        expect(pos.z).toBeLessThan(last);
+        last = pos.z;
+        const camera = new PerspectiveCamera(fovDeg(w / h), w / h);
+        camera.position.set(pos.x, pos.y, pos.z);
+        camera.lookAt(look.x, look.y, look.z);
+        camera.updateMatrixWorld();
+        // Outside wing, east face of the gem, low edge of the crossing.
+        const wing = new Vector3(7.55, 1.7, 6.5).project(camera);
+        const gem = new Vector3(15.65, 2.5, 7.65).project(camera);
+        const bar = new Vector3(10, 0.4, 12.12).project(camera);
+        expect((1 + wing.x) * w / 2).toBeGreaterThan(8);
+        expect((1 - wing.y) * h / 2).toBeGreaterThan(81);
+        expect((1 - gem.x) * w / 2).toBeGreaterThan(8);
+        expect((1 + bar.y) * h / 2).toBeGreaterThan(h < 500 ? 14 : 54);
+        let previous = pos.z;
+        for (let i = 1; i <= 146; i++) {
+          const next = pier(w, h, 7.4 + i / 10, zoom).pos.z;
+          expect(next - previous).toBeGreaterThanOrEqual(-TOL);
+          expect(next - previous).toBeLessThanOrEqual(0.1 + TOL);
+          previous = next;
+        }
+      }
+    }
+  });
+
   it('looks over the canal banks at one fixed pitch through both zooms and both zip directions', () => {
-    const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals');
+    const canal = (z: number, zoom: number, upright = false) => stageCamera(9, z, upright, 64, 32, zoom, 'lantern_canals', 844 / 390, 390);
     closeVec(canal(7.4, 1).pos, v(9.80222, 9.2, 15.45));
     closeVec(canal(7.4, 1).look, v(9.80222, 0.6, 8.05));
     for (const zoom of [1, 1.5, 2]) {
@@ -740,7 +775,11 @@ describe('the other screens', () => {
         expect(pos.x).toBe(look.x);
         expect(pos.z).toBeGreaterThan(look.z);
         expect((pos.y - look.y) / (pos.z - look.z)).toBeCloseTo(8.6 / 7.4, 8);
-        if (z <= 21) expect(canal(z, zoom, true)).toEqual(stageCamera(9, z, true, 64, 32, zoom));
+        if (z <= 21) {
+          // Beyond College Wharf the regular portrait view is unchanged.
+          expect(stageCamera(18, z, true, 64, 32, zoom, 'lantern_canals', 390 / 844, 844))
+            .toEqual(stageCamera(18, z, true, 64, 32, zoom));
+        }
       }
     }
   });

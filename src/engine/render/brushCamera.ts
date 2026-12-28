@@ -579,7 +579,7 @@ export function stageCamera(
     const room = Math.max(0, 5 * (aspect - 0.35) - (z1 - 1));
     side -= Math.max(0, side - 3.65 - room) * entering;
   }
-  const x = canals ? canalFollowX(probeX, stageWidth, z1, aspect, height) : clamp(probeX, side, Math.max(side, stageWidth - side));
+  let x = canals ? canalFollowX(probeX, stageWidth, z1, aspect, height) : clamp(probeX, side, Math.max(side, stageWidth - side));
   const ahead = portrait ? STAGE_LOOK_AHEAD : canals ? -1.4 : STAGE_LOOK_AHEAD_LANDSCAPE;
   // At Star Dock the first dome is five units ahead. Pull back along the
   // same sight line and aim a little farther down the lane, so both the
@@ -600,8 +600,37 @@ export function stageCamera(
     rise = lift * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close);
     z -= lead * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close);
   }
-  const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayY = (portrait ? STAGE_HEIGHT_PORTRAIT : canals ? 9.2 : STAGE_HEIGHT_LANDSCAPE) - STAGE_LOOK_Y;
+  // College Wharf starts six units west of the gem and 4.6 north of the
+  // green crossing. Frame all three at launch without turning the camera.
+  if (hostId === 'lantern_canals' && probeX > 4 && probeX < 17.5 && probeZ < (portrait ? 22 : 16)) {
+    const close = Math.min(1, (1 - 1 / z1) / (1 - 1 / stageZoomNearness(2)));
+    const lane = smoothstep(4, 9, probeX) * (1 - smoothstep(11.4, 17.5, probeX));
+    // In portrait it is the horizontal field of view that limits the shot.
+    // A nearly square window needs room for the stacked keys and arrival.
+    const thin = portrait ? clamp((0.36 - aspect * Math.tan(fovDeg(aspect) * Math.PI / 360)) / 0.08, 0, 1) : 0;
+    const compact = 1 - smoothstep(1.1, 1.65, aspect);
+    const keys = smoothstep(440, 520, height);
+    const eye = portrait ? 9.0 + 1.35 * thin - close : 9.2 + 0.4 * keys + 2.4 * compact - 0.75 * close;
+    const aim = portrait ? 9.32 + 0.76 * thin : 8.05 + 0.24 * close + keys * (0.27 - 0.43 * compact);
+    // Use the same stop throughout a zoom. Sliding it with the normal
+    // north clamp would send the camera backwards mid-gesture.
+    const start = portrait ? STAGE_FOLLOW_NORTH_MARGIN : 9.45 - 0.7 * tight;
+    const hold = lane * (1 - smoothstep(start, portrait ? 22 : 16, probeZ));
+    const center = portrait
+      ? Math.min(x + 2.4, 11.4)
+      : Math.max(canalFollowX(probeX, stageWidth, 1, aspect, height), 9.2 + 1.6 * compact * compact);
+    // Recenter on the pilot before lowering the camera on the far side.
+    x += Math.max(0, center - x) * hold * (portrait ? 1 - smoothstep(7.9, 13.4, probeZ) : 1);
+    rise = hold * (eye - STAGE_LOOK_Y - awayY / z1);
+    z += hold * (aim + Math.max(0, probeZ - start) + Math.min(0, probeZ - 7.4) - ahead / z1 - z);
+    if (!portrait) {
+      // Follow the raised enamel under the helper so the HUD clears both wings.
+      const hill = smoothstep(10, 14, probeX) * (1 - smoothstep(15, 17.5, probeX));
+      z -= hill * (1 - smoothstep(7.5, 10.6, probeZ));
+    }
+  }
+  const look = vec3(x, STAGE_LOOK_Y, z + ahead / z1);
   const awayZ = (portrait ? STAGE_BACK_PORTRAIT : canals ? 6 : STAGE_BACK_LANDSCAPE) - ahead;
   return {
     pos: vec3(look.x, look.y + awayY / z1 + rise, look.z + awayZ / z1 + rise * awayZ / awayY),

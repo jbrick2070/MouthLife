@@ -626,7 +626,7 @@ public enum BrushCamera {
             let room = max(0, 5 * (aspect - 0.35) - (z1 - 1))
             side -= max(0, side - 3.65 - room) * entering
         }
-        let x = canals
+        var x = canals
             ? canalFollowX(probeX, width: stageWidth, near: z1, aspect: aspect, height: height)
             : clamp(probeX, side, max(side, stageWidth - side))
         let ahead = portrait ? stageLookAhead : canals ? -1.4 : stageLookAheadLandscape
@@ -646,12 +646,37 @@ public enum BrushCamera {
             rise = lift * (portrait ? 2.25 - 0.4 * close + 0.9 * short : 1.45 * close)
             z -= lead * (portrait ? 0.65 + 0.45 * (close - short) : 1.25 * close)
         }
-        let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         let away = SIMD3<Double>(
             0,
             (portrait ? stageHeightPortrait : canals ? 9.2 : stageHeightLandscape) - stageLookY,
             (portrait ? stageBackPortrait : canals ? 6 : stageBackLandscape) - ahead
         )
+        // See both the first gem and green lock at College Wharf. Keep the
+        // opening shot and its release in step with brushCamera.ts.
+        if hostId == "lantern_canals" && probeX > 4 && probeX < 17.5 && probeZ < (portrait ? 22 : 16) {
+            let close = min(1, (1 - 1 / z1) / (1 - 1 / stageZoomNearness(2)))
+            let lane = smoothstep(4, 9, probeX) * (1 - smoothstep(11.4, 17.5, probeX))
+            let thin = portrait ? clamp((0.36 - aspect * tan(fovDeg(aspect: aspect) * .pi / 360)) / 0.08, 0, 1) : 0
+            let compact = 1 - smoothstep(1.1, 1.65, aspect)
+            let keys = smoothstep(440, 520, height)
+            let eye = portrait ? 9.0 + 1.35 * thin - close : 9.2 + 0.4 * keys + 2.4 * compact - 0.75 * close
+            let aim = portrait ? 9.32 + 0.76 * thin : 8.05 + 0.24 * close + keys * (0.27 - 0.43 * compact)
+            // Hold the stop fixed through a zoom so the camera cannot reverse.
+            let start = portrait ? stageFollowNorthMargin : 9.45 - 0.7 * tight
+            let hold = lane * (1 - smoothstep(start, portrait ? 22 : 16, probeZ))
+            let center = portrait
+                ? min(x + 2.4, 11.4)
+                : max(canalFollowX(probeX, width: stageWidth, near: 1, aspect: aspect, height: height), 9.2 + 1.6 * compact * compact)
+            x += max(0, center - x) * hold * (portrait ? 1 - smoothstep(7.9, 13.4, probeZ) : 1)
+            rise = hold * (eye - stageLookY - away.y / z1)
+            z += hold * (aim + max(0, probeZ - start) + min(0, probeZ - 7.4) - ahead / z1 - z)
+            if !portrait {
+                // Follow the raised enamel under the helper.
+                let hill = smoothstep(10, 14, probeX) * (1 - smoothstep(15, 17.5, probeX))
+                z -= hill * (1 - smoothstep(7.5, 10.6, probeZ))
+            }
+        }
+        let look = SIMD3<Double>(x, stageLookY, z + ahead / z1)
         var pos = look + away / z1
         pos.y += rise
         pos.z += rise * away.z / away.y

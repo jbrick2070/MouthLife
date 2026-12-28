@@ -694,9 +694,45 @@ final class BrushCameraTests: XCTestCase {
         }
     }
 
+    func testCollegeWharfFramesBothTargetsThroughZoomAndRelease() {
+        func pier(_ w: Double, _ h: Double, _ z: Double, _ zoom: Double) -> CameraPose {
+            BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: w < h, zoom: zoom,
+                                    hostId: "lantern_canals", aspect: w / h, height: h)
+        }
+        assertVec(pier(844, 390, 8.94, 1).pos, SIMD3(9.802222, 9.2, 15.45))
+        assertVec(pier(844, 390, 7.4, 2).pos, SIMD3(9.802222, 8.45, 15.044651))
+        assertVec(pier(390, 844, 7.4, 2).pos, SIMD3(11.4, 9.217203, 22.307873))
+        let sizes: [(Double, Double)] = [(844, 390), (568, 320), (390, 844), (360, 820), (320, 568),
+                                         (768, 1024), (768, 600), (840, 820), (1280, 720)]
+        for (w, h) in sizes {
+            let fov = BrushCamera.fovDeg(aspect: w / h)
+            var last = Double.infinity
+            for zoom in [1.0, 1.25, 1.5, 1.75, 2] {
+                let pose = pier(w, h, 7.4, zoom)
+                XCTAssertLessThan(pose.pos.z, last)
+                last = pose.pos.z
+                let wing = BrushCamera.picturePart(of: SIMD3(7.55, 1.7, 6.5), pose: pose, verticalFovDeg: fov)
+                let gem = BrushCamera.picturePart(of: SIMD3(15.65, 2.5, 7.65), pose: pose, verticalFovDeg: fov)
+                let bar = BrushCamera.picturePart(of: SIMD3(10, 0.4, 12.12), pose: pose, verticalFovDeg: fov)
+                let focal = h / (2 * tan(fov * .pi / 360))
+                XCTAssertGreaterThan(w / 2 - (pose.pos.x - 7.55) * focal / wing.depth, 8)
+                XCTAssertGreaterThan(wing.down * h, 81)
+                XCTAssertGreaterThan(w / 2 - (15.65 - pose.pos.x) * focal / gem.depth, 8)
+                XCTAssertGreaterThan((1 - bar.down) * h, h < 500 ? 14 : 54)
+                var previous = pose.pos.z
+                for i in 1...146 {
+                    let next = pier(w, h, 7.4 + Double(i) / 10, zoom).pos.z
+                    XCTAssertGreaterThanOrEqual(next - previous, -tol)
+                    XCTAssertLessThanOrEqual(next - previous, 0.1 + tol)
+                    previous = next
+                }
+            }
+        }
+    }
+
     func testCanalBanksStayBelowTheLandscapeView() {
         let host = "lantern_canals"
-        let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host)
+        let start = BrushCamera.stageCamera(probeX: 9, probeZ: 7.4, portrait: false, hostId: host, aspect: 844.0 / 390, height: 390)
         assertVec(start.pos, SIMD3(9.80222, 9.2, 15.45))
         assertVec(start.look, SIMD3(9.80222, 0.6, 8.05))
         for zoom in [1.0, 1.5, 2.0] {
@@ -707,8 +743,10 @@ final class BrushCameraTests: XCTestCase {
                 XCTAssertGreaterThan(axis.z, 0)
                 XCTAssertEqual(axis.y / axis.z, 8.6 / 7.4, accuracy: 1e-8)
                 if z <= 21 {
-                    let upright = BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom)
-                    assertVec(BrushCamera.stageCamera(probeX: 9, probeZ: z, portrait: true, zoom: zoom, hostId: host).pos, upright.pos)
+                    let upright = BrushCamera.stageCamera(probeX: 18, probeZ: z, portrait: true, zoom: zoom)
+                    let market = BrushCamera.stageCamera(probeX: 18, probeZ: z, portrait: true, zoom: zoom,
+                                                         hostId: host, aspect: 390.0 / 844, height: 844)
+                    assertVec(market.pos, upright.pos)
                 }
             }
         }

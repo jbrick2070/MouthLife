@@ -60,9 +60,7 @@ describe('HYDRA-II', () => {
     }
   });
 
-  it('translates the complete touch prompt, turns on the return and clears the direction on pause', async () => {
-    const session = new WorldSession(new EventBus());
-    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+  function zipHud(session: WorldSession) {
     const attrs = new Map<string, string>();
     const classes = new Set<string>();
     const prompt = {
@@ -82,6 +80,37 @@ describe('HYDRA-II', () => {
       labelSize: () => ({ w: 140, h: 40 }),
       sceneMgr: { worldToScreen: () => ({ x: 260, y: 305, visible: true }) },
     });
+    return { hud, attrs, classes, prompt };
+  }
+
+  it('keeps the first Baltimore Zip prompt off both wings and on screen', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_7'), createDefaultSave());
+    const { hud } = zipHud(session);
+    hud.legend = hud.legendNow();
+    session.probePos = { x: 9, z: 8.94 };
+    // Measured entry projections at 2×, with a longer translated label.
+    hud.frameBounds = { w: 844, h: 390, hudBottom: 81, deckTop: 296 };
+    hud.sceneMgr.worldToScreen = () => ({ x: 433, y: 213, visible: true });
+    hud.tickZipPrompt();
+    expect(hud.zipScreenBox.active).toBe(true);
+    expect(hud.zipScreenBox.cx + hud.zipScreenBox.halfW).toBeLessThan(321);
+    hud.frameBounds = { w: 568, h: 320, hudBottom: 81, deckTop: 226 };
+    hud.sceneMgr.worldToScreen = () => ({ x: 317, y: 168, visible: true });
+    hud.labelSize = () => ({ w: 214, h: 40 });
+    hud.tickZipPrompt();
+    expect(hud.zipScreenBox.cx - hud.zipScreenBox.halfW).toBeGreaterThanOrEqual(8);
+    hud.frameBounds = { w: 390, h: 844, hudBottom: 127, deckTop: 750 };
+    hud.sceneMgr.worldToScreen = () => ({ x: 138, y: 357, visible: true });
+    hud.tickZipPrompt();
+    expect(hud.zipScreenBox.cy + hud.zipScreenBox.halfH).toBeLessThan(344);
+    expect(hud.zipScreenBox.cy - hud.zipScreenBox.halfH).toBeGreaterThan(127);
+  });
+
+  it('translates the complete touch prompt, turns on the return and clears the direction on pause', async () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_8'), createDefaultSave());
+    const { hud, attrs, classes, prompt } = zipHud(session);
     await uiTranslator.setLanguage('es');
     try {
       hud.legend = hud.legendNow();
@@ -401,9 +430,12 @@ describe('HYDRA-II', () => {
     }
     expect(ring('world_8', 37, 13.25, 1)).toBe(false);
     expect(ring('world_8', 37, 13.25, 2)).toBe(false);
-    expect(ring('world_7', 9, 8.94, 1)).toBe(true);
-    expect(ring('world_7', 9, 8.94, 1, 80)).toBe(false);
     for (const zoom of [1, 2]) {
+      // The wider opening now fits even with an 80px top inset. Still hide
+      // the landing when its low rim would run under the controls.
+      expect(ring('world_7', 9, 8.94, zoom)).toBe(true);
+      expect(ring('world_7', 9, 8.94, zoom, 80)).toBe(true);
+      expect(ring('world_7', 9, 8.94, zoom, 240)).toBe(false);
       expect(ring('world_8', 17.2, 10, zoom)).toBe(true);
       // Southbound landings are below the controls on a short landscape phone.
       expect(ring('world_7', 9, 8.94, zoom, 0, true)).toBe(false);
