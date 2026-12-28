@@ -439,6 +439,47 @@ function wallsByColumn(plane: THREE.PlaneGeometry, walls: readonly AABB2D[]) {
   });
 }
 
+/** Both planes are sculpted before their first upload. Turn XY into XZ and centre
+ * it in one pass. The heights and normals of the blank plane are overwritten. */
+function placeStagePlane(plane: THREE.PlaneGeometry, city: WorldCartridge, journey: boolean): void {
+  const cx = city.worldWidth * 0.5, cz = city.worldDepth * 0.5;
+  if (!journey) {
+    plane.rotateX(-Math.PI / 2);
+    plane.translate(cx, 0, cz);
+    return;
+  }
+  const p = plane.attributes.position.array;
+  for (let i = 0; i < p.length; i += 3) {
+    p[i] += cx;
+    p[i + 2] = cz - p[i + 1];
+  }
+}
+
+/** The floor and gum have packed Float32 attributes and indexed triangles.
+ * Accumulate area-weighted normals in index order, rounding into the shared
+ * vertices after each face just as Three does. Keep its final normalization. */
+function shadeStagePlane(plane: THREE.PlaneGeometry, journey: boolean): void {
+  if (!journey || !plane.index) {
+    plane.computeVertexNormals();
+    return;
+  }
+  const indices = plane.index.array;
+  const p = plane.attributes.position.array;
+  const n = plane.attributes.normal.array;
+  n.fill(0);
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = indices[i] * 3, b = indices[i + 1] * 3, c = indices[i + 2] * 3;
+    const ux = p[c] - p[b], uy = p[c + 1] - p[b + 1], uz = p[c + 2] - p[b + 2];
+    const vx = p[a] - p[b], vy = p[a + 1] - p[b + 1], vz = p[a + 2] - p[b + 2];
+    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+    n[a] += x; n[a + 1] += y; n[a + 2] += z;
+    n[b] += x; n[b + 1] += y; n[b + 2] += z;
+    n[c] += x; n[c + 1] += y; n[c + 2] += z;
+  }
+  plane.normalizeNormals();
+  plane.attributes.normal.needsUpdate = true;
+}
+
 export function buildCartridgeStageGroup(
   cartridge: WorldCartridge,
   enamelMaterial: THREE.ShaderMaterial,
@@ -450,7 +491,7 @@ export function buildCartridgeStageGroup(
 ): CartridgeStageBuild {
   // Frame the canal lanes only in the flat game. Quest has its own viewpoint.
   const canals = view === 'flat' && cartridge.hostId === 'lantern_canals';
-  const trim = view === 'flat' && bonusCityIndex(cartridge.id) >= 0;
+  const journey = view === 'flat' && bonusCityIndex(cartridge.id) >= 0;
   const wallScale = canals ? CANAL_WALL_SCALE : 1;
   const group = new THREE.Group();
   const disposables: Array<{ dispose(): void }> = [];
@@ -459,8 +500,7 @@ export function buildCartridgeStageGroup(
   const segZ = Math.min(96, Math.round(cartridge.worldDepth * 2));
 
   const crownGeo = new THREE.PlaneGeometry(cartridge.worldWidth, cartridge.worldDepth, segX, segZ);
-  crownGeo.rotateX(-Math.PI / 2);
-  crownGeo.translate(cartridge.worldWidth * 0.5, 0, cartridge.worldDepth * 0.5);
+  placeStagePlane(crownGeo, cartridge, journey);
 
   const pos = crownGeo.attributes.position;
   const vertCount = pos.count;
@@ -524,16 +564,16 @@ export function buildCartridgeStageGroup(
   }
 
   crownGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  crownGeo.computeVertexNormals();
+  shadeStagePlane(crownGeo, journey);
   disposables.push(crownGeo);
   const floor = new THREE.Mesh(crownGeo, enamelMaterial);
-  if (trim) limitStageRows(floor);
+  if (journey) limitStageRows(floor);
   group.add(floor);
 
   // Sculpted rounded enamel contact ridges merged into 1 draw call
   const sculpted = (models: ToothModels, withArch: boolean) => {
     const places = stageCrownPlaces(cartridge, canals).filter((p) => withArch || p.encodedQuad !== STAGE_RIM_FLAG);
-    if (!trim) return { geometry: buildModelCrowns(places, models), parts: null };
+    if (!journey) return { geometry: buildModelCrowns(places, models), parts: null };
     const ordered = places.map((p, i) => ({ ...p, toothId: i + 1 })).sort((a, b) => a.x - b.x);
     const geometry = buildModelCrowns(ordered, models);
     const parts = ordered.map((p) => {
@@ -590,8 +630,7 @@ export function buildCartridgeStageGroup(
 
   // Scalloped coral gingiva bed with interdental papillae at each tooth seam (1 draw call)
   const gumGeo = new THREE.PlaneGeometry(cartridge.worldWidth + 14, cartridge.worldDepth + 14, 96, 48);
-  gumGeo.rotateX(-Math.PI / 2);
-  gumGeo.translate(cartridge.worldWidth * 0.5, 0, cartridge.worldDepth * 0.5);
+  placeStagePlane(gumGeo, cartridge, journey);
   const gumSeams = seamProfile(gumGeo, seams, 1.35);
   const gPos = gumGeo.attributes.position;
   const gCols = new Float32Array(gPos.count * 3);
@@ -611,13 +650,13 @@ export function buildCartridgeStageGroup(
     gCols[i * 3 + 2] = 0;
   }
   gumGeo.setAttribute('color', new THREE.BufferAttribute(gCols, 3));
-  gumGeo.computeVertexNormals();
+  shadeStagePlane(gumGeo, journey);
   const gumMat = createGingivaMaterial(cartridge.palette.gingivaHex);
   disposables.push(gumGeo, gumMat);
   // The walls' geometry can be swapped by `restyle`, so the one worn at the end is the one to free.
   disposables.push({ dispose: () => walls?.geometry.dispose() });
   const gum = new THREE.Mesh(gumGeo, gumMat);
-  if (trim) limitStageRows(gum);
+  if (journey) limitStageRows(gum);
   group.add(gum);
 
   return {

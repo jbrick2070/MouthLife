@@ -47,6 +47,28 @@ function skipped(mesh: THREE.Mesh, camera: THREE.Camera): number {
 
 describe('one draw per merged surface in the three extra cities', () => {
   for (const id of ['world_7', 'world_6', 'world_8']) {
+    it(`${id} matches Three's original floor and gum buffers byte for byte`, () => {
+      const city = PLAYABLE_CARTRIDGES[id];
+      const stage = buildCartridgeStageGroup(city, material, teeth, true, 'flat');
+      // Quest still uses Three's rotate, translate and normal passes. Its walls differ.
+      const reference = buildCartridgeStageGroup(city, material, teeth, true, 'quest');
+      const bytes = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength);
+      try {
+        for (const i of [0, 2]) {
+          const actual = (stage.group.children[i] as THREE.Mesh).geometry;
+          const expected = (reference.group.children[i] as THREE.Mesh).geometry;
+          expect(bytes(actual.index!.array).equals(bytes(expected.index!.array))).toBe(true);
+          for (const key of ['position', 'normal', 'color', 'uv']) {
+            const a = actual.getAttribute(key).array, b = expected.getAttribute(key).array;
+            expect(bytes(a).equals(bytes(b)), `${i === 0 ? 'floor' : 'gum'} ${key}`).toBe(true);
+          }
+        }
+      } finally {
+        stage.dispose();
+        reference.dispose();
+      }
+    });
+
     it(`${id} keeps every visible face through a turn, a shadow pass and a late arch`, () => {
       const city = PLAYABLE_CARTRIDGES[id];
       const stage = buildCartridgeStageGroup(city, material, null, false, 'flat');
