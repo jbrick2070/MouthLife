@@ -21,7 +21,7 @@
  * renderers; this file only supplies the point the camera follows on them (`brushContactLocal`,
  * `flossContactLocal`) so both editions follow the same point.
  */
-import { CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS, EARTH_BACKDROP_RADIUS } from '../../config/gameConfig';
+import { BRUSH_BASE_RADIUS, BRUSH_OVERDRIVE_RADIUS_MULT, CAMERA_BASE_FOV_DEG, EARTH_BACKDROP_POS, EARTH_BACKDROP_RADIUS } from '../../config/gameConfig';
 import type { ProbeZipState } from '../types';
 import type { PacerStage } from '../../config/brushCoach';
 
@@ -550,6 +550,24 @@ export function lockFollowZ(zip: ProbeZipState, probeZ: number, lookZ: number, t
   const room = Math.abs(span) * t * (1 - t) * 0.9 * (span > 0 ? 1 - t : t);
   // Take up the remaining walking lag over the first fifth of the crossing.
   return (targetZ - lookZ + room) * followFactor(95, dt) * Math.min(1, 5 * t);
+}
+
+/** Minimum southward translation of the flat HYDRA-II camera. Trace the
+ * ray above the keys (or the screen edge) to the plane of the brush.
+ * Reserve the forward reach even while idle so turning or holding Scrub
+ * never steers the view. Move the eye and aim together to keep the pitch. */
+export function sweepFollowZ(
+  pos: Vec3, look: Vec3, probeZ: number, hullY: number,
+  aspect: number, height: number, bottom = height, overdrive = false
+): number {
+  const up = pos.y - look.y;
+  const back = pos.z - look.z;
+  // Keep at least four fifths of the view even if a tall panel wraps.
+  const row = clamp(2 * (bottom - 8) / Math.max(height, 1) - 1, 0.6, 1);
+  const slope = row * Math.tan(fovDeg(aspect) * Math.PI / 360);
+  const reach = (pos.y - hullY + 0.38) * (back - up * slope) / (up + back * slope);
+  const radius = BRUSH_BASE_RADIUS * (overdrive ? BRUSH_OVERDRIVE_RADIUS_MULT : 1);
+  return Math.max(0, probeZ + radius + reach - pos.z);
 }
 
 /** A city stage, upright or sideways: south of the ship, looking down and a little ahead of it. */

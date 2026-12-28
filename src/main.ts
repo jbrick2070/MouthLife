@@ -1339,6 +1339,7 @@ function bootstrapMouthLife(): void {
         frameDt,
         rawFrameDt,
         stageDeckTop: activeTelemetryHud?.stageDeckTop,
+        stageKeysTop: activeTelemetryHud?.stageKeysTop,
         nowSec,
         session,
         companion: saveSys.getSave().companion,

@@ -601,6 +601,21 @@ public enum BrushCamera {
         return (targetZ - lookZ + room) * followFactor(rate: 95, dt: dt) * min(1, 5 * t)
     }
 
+    /// Translate eye and aim together just enough to see the near edge of the sweep.
+    /// The brush plane follows the terrain. Turning or holding Scrub never moves the camera.
+    public static func sweepFollowZ(
+        pos: SIMD3<Double>, look: SIMD3<Double>, probeZ: Double, hullY: Double,
+        aspect: Double, height: Double, bottom: Double? = nil, overdrive: Bool = false
+    ) -> Double {
+        let up = pos.y - look.y
+        let back = pos.z - look.z
+        let row = clamp(2 * ((bottom ?? height) - 8) / max(height, 1) - 1, 0.6, 1)
+        let slope = row * tan(fovDeg(aspect: aspect) * .pi / 360)
+        let reach = (pos.y - hullY + 0.38) * (back - up * slope) / (up + back * slope)
+        let radius = GameConfig.brushBaseRadius * (overdrive ? GameConfig.brushOverdriveRadiusMult : 1)
+        return max(0, probeZ + radius + reach - pos.z)
+    }
+
     public static func stageCamera(
         probeX: Double, probeZ: Double, portrait: Bool, stageWidth: Double = 64.0, stageDepth: Double = 32.0,
         zoom: Double = 1, hostId: String? = nil, aspect: Double = 16.0 / 9.0, height: Double = 720,

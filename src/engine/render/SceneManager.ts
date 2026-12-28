@@ -77,6 +77,7 @@ import {
   STAGE_ZOOM_LEVELS,
   canalPanCatchUp,
   lockFollowZ,
+  sweepFollowZ,
   stageCamera,
   type BrushCameraTarget,
   type CameraPose,
@@ -832,7 +833,7 @@ export class SceneManager {
     this.stageViewTop = vp.top;
     // Rotating during the flight changes where we need to meet the stage camera.
     const city = this.cartridgeStage?.cartridge;
-    if (this.diveActive && (city?.hostId === 'lantern_canals' || city?.hostId === 'prism_vault')) {
+    if (this.diveActive && this.journeyStage && city) {
       this.frameDiveEnd(city.probeSpawn.x, city.probeSpawn.z, city.worldWidth, city.worldDepth);
     }
 
@@ -1197,6 +1198,7 @@ export class SceneManager {
     pacer?: PacerVisualState | null;
     rinseCelebration?: number;
     stageDeckTop?: number;
+    stageKeysTop?: number;
   }): void {
     // A Zip prompt projected by the HUD before this frame already measured the canvas.
     const hudViewport = this.labelViewportFresh ? this.labelViewportRect : null;
@@ -1370,7 +1372,8 @@ export class SceneManager {
       session,
       params.activePacerQuadrant,
       pacer,
-      params.stageDeckTop
+      params.stageDeckTop,
+      params.stageKeysTop
     );
     this.applyHubViewShift(frameDt);
     this.applyCameraJuice(frameDt, nowSec);
@@ -1706,13 +1709,27 @@ export class SceneManager {
     });
   }
 
+  /** Keep the aiming ray and the visible brush together on the near bank.
+   * On a wide phone the brush can pass between the thumb controls. */
+  private fitSweep(pos: THREE.Vector3, look: THREE.Vector3, session: WorldSession, deckTop?: number, keysTop?: number): void {
+    const aspect = this.camera.aspect;
+    const limit = isPortrait(aspect) ? deckTop : keysTop;
+    const move = sweepFollowZ(
+      pos, look, session.probePos.z, this.entityBatch.sweepHullHeight, aspect,
+      this.stageViewHeight, limit === undefined ? undefined : limit - this.stageViewTop, session.overdriveActive
+    );
+    pos.z += move;
+    look.z += move;
+  }
+
   private updateCameraRig(
     dt: number,
     nowSec: number,
     session: WorldSession,
     activeQuadrant: number,
     pacer: PacerVisualState | null = null,
-    deckTop?: number
+    deckTop?: number,
+    keysTop?: number
   ): void {
     // 1. Bounded Powers-of-Ten Dive Transition
     if (this.diveActive) {
@@ -1739,10 +1756,14 @@ export class SceneManager {
           this.currentLookAt.copy(this.diveStartLook);
           this.rigPos.subVectors(this.diveStartPos, this.diveStartLook).setLength(distance).add(this.currentLookAt);
         } else {
-          const remaining = (1 - u) / (1 - DIVE_SWAP);
+          // Fit a fresh copy so a keyboard row that wraps and then shrinks
+          // during the dive leaves the same view as the first playable frame.
+          this.rigPos.copy(this.diveEndPos);
           this.currentLookAt.copy(this.diveEndLook);
-          this.rigPos.subVectors(this.diveEndPos, this.diveEndLook)
-            .multiplyScalar(JOURNEY_PULLBACK * remaining * remaining).add(this.diveEndPos);
+          if (this.currentMode === 'ARCADE') this.fitSweep(this.rigPos, this.currentLookAt, session, deckTop, keysTop);
+          const remaining = (1 - u) / (1 - DIVE_SWAP);
+          const offset = SCRATCH_POS.subVectors(this.diveEndPos, this.diveEndLook);
+          this.rigPos.addScaledVector(offset, JOURNEY_PULLBACK * remaining * remaining);
         }
       } else {
         const ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
@@ -1911,6 +1932,9 @@ export class SceneManager {
       const move = lockFollowZ(session.probeZip, session.probePos.z, this.currentLookAt.z, desiredLook.z, dt);
       this.rigPos.z += move;
       this.currentLookAt.z += move;
+    }
+    if (this.currentMode === 'ARCADE' && session.hydraII) {
+      this.fitSweep(this.rigPos, this.currentLookAt, session, deckTop, keysTop);
     }
     if (this.currentMode === 'ARCADE' && portraitView && session.cartridge?.hostId === 'lantern_canals') {
       const extra = canalPanCatchUp(desiredLook.z, this.stageZoomShown, dt);

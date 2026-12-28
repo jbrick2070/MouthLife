@@ -86,6 +86,21 @@ describe('HYDRA-II', () => {
     batch.dispose();
   });
 
+  it('keeps fallback hover out of the sweep camera even during a scrub', () => {
+    const batch = new EntityBatchRenderer();
+    batch.useAppStageLook(true);
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_6'), createDefaultSave(), 'ARCADE');
+    const heights = [0, 0.2, 0.7].map(nowSec => {
+      batch.update({ dt: 1 / 60, nowSec, mode: 'ARCADE', session, scrubbingActive: true,
+        companionSmoothness: 0, reducedMotion: false, companionVisible: false });
+      expect(batch.sweepHullHeight).toBeCloseTo(session.probeY + 0.52);
+      return batch.hullHeight;
+    });
+    expect(new Set(heights).size).toBe(3);
+    batch.dispose();
+  });
+
   it('holds the wings level through flat locks and keeps the dive in Quest and east-west gaps', () => {
     const session = new WorldSession(new EventBus());
     for (const flat of [false, true]) {

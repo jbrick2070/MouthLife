@@ -562,6 +562,10 @@ export class EntityBatchRenderer {
   /** Includes hover on Low and clearance under the model on slopes. */
   get hullHeight(): number { return this.probeGroup.position.y; }
 
+  /** Keep the camera independent of the fallback ship’s animated hover. */
+  private sweepHeight = 0;
+  get sweepHullHeight(): number { return this.sweepHeight; }
+
   private inlays = hydraInlays();
   private foils?: ReturnType<typeof hydraIIMesh>;
   private jetWash?: ReturnType<typeof hydraIIMesh>;
@@ -1326,6 +1330,7 @@ export class EntityBatchRenderer {
       const ground = Math.max(session.probeY, groundUnder(cart, session.probePos.x, session.probePos.z, PROBE_RADIUS));
       this.probeGroup.position.y = ground + 0.52;
     }
+    this.sweepHeight = hull ? this.probeGroup.position.y : session.probeY + 0.52;
     // Hold the foils level through the low gates. The flat game still has
     // the jet wash and squeeze. Quest keeps its usual exterior pose.
     const level = !report && this.trinkets && session.hydraII && session.probeZip && isDepthZip(session.probeZip);

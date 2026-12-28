@@ -812,6 +812,50 @@ final class BrushCameraTests: XCTestCase {
         XCTAssertEqual(BrushCamera.canalPanCatchUp(lookZ: 16, zoom: 2, dt: 1.0 / 60), 0)
     }
 
+    func testSweepFitsWhileSteeringSouthAfterLanding() {
+        let screens: [(Double, Double, Double)] = [(844, 390, 390), (1280, 720, 666), (390, 844, 750)]
+        for (width, height, bottom) in screens {
+            let aspect = width / height
+            let fov = BrushCamera.fovDeg(aspect: aspect)
+            for host in ["lantern_canals", "prism_vault", "geyser_reef"] {
+                for zoom in [1.0, 2.0] {
+                    func at(_ z: Double) -> CameraPose {
+                        BrushCamera.stageCamera(probeX: 38, probeZ: z, portrait: BrushCamera.isPortrait(aspect: aspect),
+                                                zoom: zoom, hostId: host, aspect: aspect, height: height, deckTop: bottom)
+                    }
+                    for fps in [30, 60, 120] {
+                        var rig = at(17.8)
+                        let glide = BrushCamera.followFactor(rate: BrushCamera.followRateOther, dt: 1 / Double(fps))
+                        var lowest = 0.0
+                        for i in 0...fps {
+                            let z = min(26.35, 17.8 + Double(i) * 9.2 / Double(fps))
+                            let goal = at(z)
+                            rig.pos.z += (goal.pos.z - rig.pos.z) * glide
+                            rig.look.z += (goal.look.z - rig.look.z) * glide
+                            let move = BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: z, hullY: 0.77,
+                                                               aspect: aspect, height: height, bottom: bottom)
+                            rig.pos.z += move
+                            rig.look.z += move
+                            let point = SIMD3(38.0, 0.39, z + 1.75)
+                            let row = BrushCamera.picturePart(of: point, pose: rig, verticalFovDeg: fov).down
+                            lowest = max(lowest, height * row)
+                        }
+                        XCTAssertLessThanOrEqual(lowest, bottom - 8 + 1e-6)
+                        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 26.35, hullY: 0.77,
+                                                               aspect: aspect, height: height, bottom: bottom), 0, accuracy: 1e-9)
+                    }
+                }
+            }
+        }
+        let rig = BrushCamera.stageCamera(probeX: 38, probeZ: 17.8, portrait: false, zoom: 2)
+        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 0.77,
+                                               aspect: 844.0 / 390, height: 390), 0.1919892224, accuracy: 1e-9)
+        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 0.77,
+                                               aspect: 844.0 / 390, height: 390, overdrive: true), 0.6294892224, accuracy: 1e-9)
+        XCTAssertEqual(BrushCamera.sweepFollowZ(pos: rig.pos, look: rig.look, probeZ: 17.8, hullY: 1.77,
+                                               aspect: 844.0 / 390, height: 390), 0)
+    }
+
     func testVerticalZipFraming() {
         let aspect = 844.0 / 390
         let fov = BrushCamera.fovDeg(aspect: aspect)

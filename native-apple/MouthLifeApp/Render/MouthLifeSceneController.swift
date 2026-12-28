@@ -2184,6 +2184,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         let targets = computeCameraTargets()
         camCurrentPos = targets.pos
         camCurrentLookAt = targets.look
+        fitSweep()
         cameraNode.simdPosition = camCurrentPos
         cameraNode.look(
             at: RenderBridge.scnVec3(camCurrentLookAt),
@@ -2191,6 +2192,21 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
             localFront: RenderBridge.scnVec3(0, 0, -1)
         )
         applyHomeLens()
+    }
+
+    /// Between the thumb controls in landscape, above them in portrait.
+    private func fitSweep() {
+        guard appMode == .arcade, let session = activeSession, session.hydraII, CitySkylineBuilder.testCameraAt == nil else { return }
+        let ship = probeRig.rootNode.simdPosition
+        let aspect = Double(viewportAspect)
+        let move = Float(BrushCamera.sweepFollowZ(
+            pos: SIMD3<Double>(camCurrentPos), look: SIMD3<Double>(camCurrentLookAt),
+            probeZ: Double(ship.z), hullY: Double(ship.y), aspect: aspect, height: Double(viewportHeightPoints),
+            bottom: BrushCamera.isPortrait(aspect: aspect) ? Double(stageDeckTop) : nil,
+            overdrive: session.overdriveActive
+        ))
+        camCurrentPos.z += move
+        camCurrentLookAt.z += move
     }
 
     private func seeHomeSky() {
@@ -2248,6 +2264,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
                 camCurrentPos.z += move
                 camCurrentLookAt.z += move
             }
+            fitSweep()
             if appMode == .arcade, BrushCamera.isPortrait(aspect: Double(viewportAspect)),
                activeSession?.cartridge.hostId == "lantern_canals" {
                 let extra = Float(BrushCamera.canalPanCatchUp(

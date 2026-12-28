@@ -347,7 +347,7 @@ export class TelemetryHudOverlay implements OverlayView {
    * frame writes any styles. Reading them later, after a write, made the browser lay the whole page
    * out again, several times a frame (a Pixel 8a, December 2026).
    */
-  private frameBounds = { w: 1, h: 1, hudBottom: 0, deckTop: 1 };
+  private frameBounds = { w: 1, h: 1, hudBottom: 0, deckTop: 1, keysTop: 1 };
   /**
    * Each floating label's size, read again only when its text or look changes. The key holds the
    * label's text as shown, so a translation swapped in after the first read is measured again, and
@@ -357,6 +357,9 @@ export class TelemetryHudOverlay implements OverlayView {
 
   /** Already measured before drawing the HUD. The landing ring must leave this row clear. */
   get stageDeckTop(): number { return this.frameBounds.deckTop; }
+
+  /** The shortcut row can span the lane between the thumb controls. */
+  get stageKeysTop(): number { return this.frameBounds.keysTop; }
 
   private measureFrameBounds(): void {
     const b = this.frameBounds;
@@ -1051,12 +1054,14 @@ export class TelemetryHudOverlay implements OverlayView {
   private measureBottomDeckTop(): number {
     const h = Math.max(1, window.innerHeight);
     let deckTop = h;
+    this.frameBounds.keysTop = h;
     for (const sel of ['.thumb-deck', '.desktop-hotkey-bar']) {
       const el = this.container?.querySelector<HTMLElement>(sel);
       if (!el) continue;
       const r = el.getBoundingClientRect();
       if (r.height > 0 && r.top > h * 0.45) {
         deckTop = Math.min(deckTop, r.top);
+        if (sel === '.desktop-hotkey-bar') this.frameBounds.keysTop = r.top;
       }
     }
     return deckTop;

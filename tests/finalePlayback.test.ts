@@ -9,11 +9,12 @@ import {
   checksumFinishes,
   type FinaleNote,
 } from '../src/config/cityFinale';
-import { EARTH_BACKDROP_RADIUS, ZOOM_TRANSITION_SEC } from '../src/config/gameConfig';
+import { EARTH_BACKDROP_RADIUS, PROBE_RADIUS, ZOOM_TRANSITION_SEC } from '../src/config/gameConfig';
 import { SoundEngine } from '../src/engine/audio/SoundEngine';
 import { FinaleStage3D } from '../src/engine/render/FinaleStage3D';
 import { SceneManager, cameraGlide01, diveProgress01 } from '../src/engine/render/SceneManager';
-import { fovDeg, isPortrait, stageCamera } from '../src/engine/render/brushCamera';
+import { groundUnder } from '../src/engine/physics/CollisionSystem';
+import { fovDeg, isPortrait, stageCamera, sweepFollowZ } from '../src/engine/render/brushCamera';
 import { getCartridgeById } from '../src/worlds/worldRegistry';
 import { CityFinaleOverlay, FinaleSoundtrack, finaleScore, holdModalFocus } from '../src/ui/CityFinaleOverlay';
 
@@ -391,8 +392,10 @@ describe('M10: Reduce Motion follows the system, live', () => {
 
 describe('The camera cuts to a new screen (as in the app); the dive into a city flies, except under Reduce Motion', () => {
   type Rig = {
-    updateCameraRig(this: unknown, dt: number, nowSec: number, session: unknown, quadrant: number): void;
+    updateCameraRig(this: unknown, dt: number, nowSec: number, session: unknown, quadrant: number,
+      pacer?: null, deckTop?: number, keysTop?: number): void;
     syncStageVisibility(this: unknown): void;
+    fitSweep(this: unknown, pos: THREE.Vector3, look: THREE.Vector3, session: unknown): void;
     frameDiveEnd(this: unknown, x: number, z: number, width: number, depth: number): void;
   };
   const rig = SceneManager.prototype as unknown as Rig;
@@ -424,6 +427,9 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       cartridgeStage: { cartridge: getCartridgeById(id), group: { visible: true } },
       earthBackdrop: { placeInSpace: () => {}, rootGroup: { visible: false }, setCosmicIntroState: () => undefined },
       stageViewHeight: height,
+      stageViewTop: 0,
+      entityBatch: { sweepHullHeight: groundUnder(getCartridgeById(id), x, z, PROBE_RADIUS) + 0.52 },
+      fitSweep: rig.fitSweep,
       frameDiveEnd: rig.frameDiveEnd,
       syncStageVisibility: rig.syncStageVisibility,
     };
@@ -502,12 +508,15 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
       const aspect = width / height;
       const { scene, arrived } = sceneAboutToDive(false, aspect, zoom, x, z, id, height);
       const end = stageCamera(x, z, isPortrait(aspect), 64, 32, zoom, getCartridgeById(id).hostId, aspect, height);
+      const move = sweepFollowZ(end.pos, end.look, z, scene.entityBatch.sweepHullHeight, aspect, height);
+      end.look.z += move;
+      end.pos.z += move;
       const look = new THREE.Vector3(end.look.x, end.look.y, end.look.z);
       const eye = new THREE.Vector3(end.pos.x, end.pos.y, end.pos.z);
       let previous = Infinity;
       for (const u of [0, 0.3, 0.54, 0.55, 0.75, 0.99, 1]) {
         scene.diveElapsed = u * ZOOM_TRANSITION_SEC;
-        rig.updateCameraRig.call(scene, 0, 0, { hydraII: true }, -1);
+        rig.updateCameraRig.call(scene, 0, 0, { hydraII: true, probePos: { x, z } }, -1);
         scene.camera.updateMatrixWorld();
         expect(scene.earthBackdrop.rootGroup.visible).toBe(u < 0.55);
         expect(scene.cartridgeStage.group.visible).toBe(u >= 0.55);
@@ -536,14 +545,32 @@ describe('The camera cuts to a new screen (as in the app); the dive into a city 
     }
   });
 
+  it('tracks the current keyboard row when it wraps and shrinks again during a reef dive', () => {
+    const { x, z } = getCartridgeById('world_6').probeSpawn;
+    const { scene } = sceneAboutToDive(false, 1280 / 720, 2, x, z, 'world_6');
+    scene.stageViewTop = 24;
+    const session = { hydraII: true, probePos: { x, z } };
+    const target = scene.diveEndLook.clone();
+    const aim = (u: number, top: number) => {
+      scene.diveElapsed = u * ZOOM_TRANSITION_SEC;
+      rig.updateCameraRig.call(scene, 0, 0, session, -1, null, 590, top + scene.stageViewTop);
+      return scene.currentLookAt.z;
+    };
+    const start = aim(0.6, 666);
+    expect(start).toBeGreaterThan(target.z);
+    expect(aim(0.8, 605)).toBeGreaterThan(start);
+    expect(aim(1, 666)).toBeCloseTo(start, 10);
+    expect(scene.diveEndLook.equals(target)).toBe(true);
+  });
+
   it('cuts straight to HYDRA-II under Reduce Motion and discards an interrupted flight', () => {
     const { scene, arrived } = sceneAboutToDive(true);
-    rig.updateCameraRig.call(scene, 0, 0, { hydraII: true }, -1);
+    rig.updateCameraRig.call(scene, 0, 0, { hydraII: true, probePos: { x: 10, z: 12 } }, -1);
     expect(scene.camera.position.equals(scene.diveEndPos)).toBe(true);
     expect(scene.currentLookAt.equals(scene.diveEndLook)).toBe(true);
     expect(arrived).toHaveBeenCalledOnce();
     const interrupted = sceneAboutToDive(false);
-    rig.updateCameraRig.call(interrupted.scene, 0.8, 0, { hydraII: true }, -1);
+    rig.updateCameraRig.call(interrupted.scene, 0.8, 0, { hydraII: true, probePos: { x: 10, z: 12 } }, -1);
     SceneManager.prototype.setMode.call(interrupted.scene as unknown as SceneManager, 'HUB');
     expect(interrupted.scene.diveActive).toBe(false);
     expect(interrupted.scene.diveOnComplete).toBeNull();

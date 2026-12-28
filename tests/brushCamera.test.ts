@@ -23,6 +23,7 @@ import {
   brushOrbitDrag,
   canalPanCatchUp,
   lockFollowZ,
+  sweepFollowZ,
   easeBackOffset,
   flossArchIntro01,
   flossCloseYaw,
@@ -840,6 +841,42 @@ describe('the other screens', () => {
     }
     expect(canalPanCatchUp(7, 1, 1 / 60)).toBe(0);
     expect(canalPanCatchUp(16, 2, 1 / 60)).toBe(0);
+  });
+
+  it('keeps the normal sweep in view while steering south after landing', () => {
+    // Same rows in BrushCameraTests. Touch, keys and a portrait thumb deck.
+    for (const [w, h, bottom] of [[844, 390, 390], [1280, 720, 666], [390, 844, 750]]) {
+      const aspect = w / h;
+      const camera = new PerspectiveCamera(fovDeg(aspect), aspect);
+      for (const host of ['lantern_canals', 'prism_vault', 'geyser_reef']) {
+        for (const zoom of [1, 2]) for (const fps of [30, 60, 120]) {
+          const at = (z: number) => stageCamera(38, z, isPortrait(aspect), 64, 32, zoom, host, aspect, h, bottom);
+          const rig = at(17.8);
+          const glide = followFactor(followRate(false, false), 1 / fps);
+          let lowest = 0;
+          for (let i = 0; i <= fps; i++) {
+            const z = Math.min(26.35, 17.8 + i * 9.2 / fps);
+            const goal = at(z);
+            rig.pos.z += (goal.pos.z - rig.pos.z) * glide;
+            rig.look.z += (goal.look.z - rig.look.z) * glide;
+            const move = sweepFollowZ(rig.pos, rig.look, z, 0.77, aspect, h, bottom);
+            rig.pos.z += move;
+            rig.look.z += move;
+            camera.position.set(rig.pos.x, rig.pos.y, rig.pos.z);
+            camera.lookAt(rig.look.x, rig.look.y, rig.look.z);
+            camera.updateMatrixWorld();
+            const point = new Vector3(38, 0.39, z + 1.75).project(camera);
+            lowest = Math.max(lowest, h * (1 - point.y) / 2);
+          }
+          expect(lowest).toBeLessThanOrEqual(bottom - 8 + 1e-6);
+          expect(sweepFollowZ(rig.pos, rig.look, 26.35, 0.77, aspect, h, bottom)).toBeCloseTo(0, 9);
+        }
+      }
+    }
+    const { pos, look } = stageCamera(38, 17.8, false, 64, 32, 2);
+    expect(sweepFollowZ(pos, look, 17.8, 0.77, 844 / 390, 390)).toBeCloseTo(0.1919892224, 9);
+    expect(sweepFollowZ(pos, look, 17.8, 0.77, 844 / 390, 390, 390, true)).toBeCloseTo(0.6294892224, 9);
+    expect(sweepFollowZ(pos, look, 17.8, 1.77, 844 / 390, 390)).toBe(0);
   });
 
   it('keeps the brush tip and foils on screen through each vertical zip at both zooms', () => {
