@@ -12,9 +12,32 @@ The reef and vault are fictional settings. Baltimore’s canal course is an imag
 
 ## Current progress
 
-**Geyser Reef now shows the landing before all 140 tested taps.** At 2× the gold ring had disappeared above Floss on two French screens. It now fits above the controls. The acid warning cleared HYDRA-II on every tested frame, including German at 701 × 521 and French at 960 × 540. Open `reports/vr-gate/overnight-local/tip28/Reef-Landing.html` on this Mac and compare **At the gap** with **Release**.
+**Review baseline** — `6a63af60` is the Alpha commit tested in the Baltimore replay below and the snapshot for the independent Fable and Gemini Helium reviews on the 5080. The last gameplay change was `e24b1462`. Only this report has changed since the review snapshot. Neither review result was available for this checkpoint. This checkpoint involved no packaging, submissions or deployments.
 
-**Next playtest** — Profile the first dive and a restart in Baltimore at 844 × 390, starting on Low. The last replay benchmark saved time rebuilding the floor but shader preparation rose from 8.45 to 9.85 ms. Check whether that cost repeats on Metal before changing it. Compare matched first frames, the first lock and both zooms. Check available disk space before making new captures.
+**Platform checks** — The previous test and build results still apply to the same source. No failing local gate is known. These are the remaining verification gaps.
+
+| Platform | Evidence checked | Still open |
+| --- | --- | --- |
+| macOS | Unsigned Release build, Swift tests | Signed app launch and distribution checks |
+| iOS | Unsigned Release build. The shared Swift suite passed 946 core, 23 watch and 2 widget tests. | Physical iPhone performance and controls, signing and archive validation |
+| Android | 43 phone and 299 Wear tests, previous debug signatures | Release signing and device tests. Review the Kotlin, deprecated API and SDK XML warnings. |
+| Windows | 62 tests. The 160 web files still match the previous scratch receipt. | The receipt omits the source revision. Verify a traceable build, installation and certification on Windows. |
+
+**Baltimore at 844 × 390** — Chrome on this Mac used Metal with simulated touch. I alternated fresh sessions on the same commit. Each cell compares a full terrain rebuild with the existing terrain reuse path, in that order. Neither path can reuse terrain on the first dive. Values are medians in milliseconds. The first city frame includes the dive animation.
+
+| Route | Pairs | Stage geometry | Shader preparation | Setup | First city frame |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First dive | 12 | 21.75 → 21.05 | 9.45 → 9.20 | 40.60 → 41.40 | 754.90 → 754.20 |
+| Restart on Low | 12 | 8.45 → 5.35 | 6.35 → 6.60 | 20.05 → 17.65 | 748.05 → 747.75 |
+| Restart on Ultra | 12 | 10.15 → 4.60 | 6.55 → 6.35 | 22.30 → 16.85 | 748.30 → 747.70 |
+| All restarts | 24 | 9.30 → 5.30 | 6.45 → 6.35 | 21.50 → 17.30 | 748.30 → 747.75 |
+| Return via Hub | 8 | 10.15 → 5.55 | 8.45 → 9.25 | 21.85 → 20.35 | 740.55 → 748.95 |
+
+With the pause menu’s Restart button, geometry was faster on all 24 comparisons and total setup was faster on 17. The median paired setup saving was 3.50 ms. Shader preparation varied by a median of +0.05 ms per pair. The first city frame moved by less than a millisecond. Returning through the Hub was different. Shader preparation took longer in six of eight pairs, and the first city frame arrived a median 5.30 ms later by paired comparison. This small sample warrants a closer look before any change to the renderer. The animation and its cue times are unchanged.
+
+**First lock** — All 800 WebGL frames matched the prior Alpha reference across Low and Ultra at 1× and 2×, with terrain reuse enabled and disabled. The 84 checks of the ship, controls and scenery also matched. HYDRA-II landed at (10, 13.8) every time. Local timing logs are in `reports/vr-gate/overnight-local/dive28/`. The previous Reef comparison is in `tip28/Reef-Landing.html` beside that folder.
+
+**Next playtest** — Measure the offscreen glow pass on return through the Hub and compare it with a pause-menu restart in Baltimore. On restart, median time in that pass was 3.65 ms. Total shader preparation took a median 6.35 ms. Compare Low and Ultra separately and check the first lock at both zooms. Preserve the check for shader errors on the first draw. Keep the independent reviews separate from local development and leave packaging for a later request.
 
 ## What changed
 
