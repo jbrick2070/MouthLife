@@ -58,6 +58,22 @@ final class BetaFeedbackTests: XCTestCase {
         XCTAssertNotNil(settings.range(of: #"if AppDiagnostics\.isTestBuild \{\s+ShareLink\(\s+item: TestDiaryFile\("#, options: .regularExpression))
     }
 
+    func testReportSharingAndEraseUseTheReportWritersQueueBeforeReturning() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("MouthLifeApp")
+        let source = try String(contentsOf: app.appendingPathComponent("Sync/AppDiagnostics.swift"), encoding: .utf8)
+        for method in ["func eraseEverything() -> Bool", "func writeExportFile() throws -> URL"] {
+            let start = try XCTUnwrap(source.range(of: method))
+            let end = try XCTUnwrap(source.range(of: "\n    }", range: start.upperBound..<source.endIndex))
+            let body = source[start.upperBound..<end.lowerBound]
+            XCTAssertTrue(body.contains("watchQueue.sync"), method)
+            XCTAssertFalse(body.contains("watchQueue.async"), method)
+        }
+        let coordinator = try String(contentsOf: app.appendingPathComponent("AppCoordinator.swift"), encoding: .utf8)
+        XCTAssertNotNil(coordinator.range(of: #"AppDiagnostics\.shared\.eraseEverything\(\)\s*\}"#, options: .regularExpression))
+    }
+
     private func makeDiary(keep: Int = 250, max: Int = 400) -> (TestDiary, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mouthlife-diary-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -138,13 +154,24 @@ final class BetaFeedbackTests: XCTestCase {
     }
 
     func testClearEmptiesTheDiary() {
-        let (diary, _) = makeDiary()
+        let (diary, url) = makeDiary()
         diary.note("something")
-        diary.clear()
+        XCTAssertTrue(diary.clear())
+        XCTAssertEqual(try Data(contentsOf: url), Data(), "The file must be empty when erase returns")
         XCTAssertEqual(diary.text(), "")
         XCTAssertEqual(diary.lastNote, "")
         diary.note("after")
         XCTAssertEqual(diary.text().split(separator: "\n").count, 1)
+    }
+
+    func testDiaryClearReportsWriteFailureAndCanRetry() throws {
+        let (diary, url) = makeDiary()
+        let fm = FileManager.default
+        try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        XCTAssertFalse(diary.clear())
+        try fm.removeItem(at: url)
+        XCTAssertTrue(diary.clear())
+        XCTAssertTrue(TestDiary(fileURL: nil).clear())
     }
 
     // MARK: - MainThreadWatch

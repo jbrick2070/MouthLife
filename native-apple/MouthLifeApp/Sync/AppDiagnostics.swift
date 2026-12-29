@@ -331,44 +331,67 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
 
     /// Erase Save erases everything the app has kept: the diary, the system's reports and the
     /// mark of the last run. Main thread.
-    func eraseEverything() {
+    func eraseEverything() -> Bool {
         UserDefaults.standard.removeObject(forKey: Self.foregroundBuildKey)
         // Erased while the game is on screen: the mark of this run comes straight back.
         if Self.isTestBuild, watch.withLock({ $0.armed }) {
             UserDefaults.standard.set(Self.buildNumber, forKey: Self.foregroundBuildKey)
         }
-        diary.clear()
-        // A copy made for the share sheet may still lie in the temporary folder.
-        try? FileManager.default.removeItem(at: Self.exportFileURL)
-        guard let directory else {
-            removeLeftoverDiagnostics()
-            return
-        }
-        watchQueue.async {
-            for name in Self.reportNames(in: directory) {
-                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+        // Order erase with both report delivery and sharing. A share immediately
+        // after a successful reset must never pick up a report from the old save.
+        return watchQueue.sync {
+            let cleared = diary.clear()
+            let removedExport = Self.removeIfPresent(Self.exportFileURL)
+            guard let directory else {
+                guard let folder = Self.diagnosticsFolder else { return false }
+                return Self.removeIfPresent(folder) && removedExport && cleared
+            }
+            do {
+                var removedReports = true
+                for name in try Self.reportNames(in: directory) {
+                    if !Self.removeIfPresent(directory.appendingPathComponent(name)) { removedReports = false }
+                }
+                return cleared && removedExport && removedReports
+            } catch {
+                return false
             }
         }
+    }
+
+    private static func removeIfPresent(_ url: URL) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: url)
+            return true
+        } catch CocoaError.fileNoSuchFile {
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private static var diagnosticsFolder: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("MouthLifeDiagnostics", isDirectory: true)
     }
 
     /// The folder a test build writes its diary and reports to, removed whole in a build that keeps
     /// no diary (found without creating it).
     private func removeLeftoverDiagnostics() {
-        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let folder = base.appendingPathComponent("MouthLifeDiagnostics", isDirectory: true)
-        watchQueue.async {
-            guard FileManager.default.fileExists(atPath: folder.path) else { return }
-            try? FileManager.default.removeItem(at: folder)
-        }
+        guard let folder = Self.diagnosticsFolder else { return }
+        watchQueue.async { _ = Self.removeIfPresent(folder) }
     }
 
     // MARK: - Sharing
 
     /// The diary and the newest system reports as one text file, for the share sheet.
     func writeExportFile() throws -> URL {
+        try watchQueue.sync { try writeExportOnQueue() }
+    }
+
+    private func writeExportOnQueue() throws -> URL {
         var out = diary.text()
         if let directory {
-            for name in Self.reportNames(in: directory).reversed() {
+            for name in try Self.reportNames(in: directory).reversed() {
                 guard let data = try? Data(contentsOf: directory.appendingPathComponent(name)) else { continue }
                 out += "\n=== system report \(name) ===\n"
                 out += String(decoding: data.prefix(150_000), as: UTF8.self)
@@ -385,8 +408,8 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
     }
 
     /// The saved system reports' file names, oldest first (the name starts with its time).
-    private static func reportNames(in directory: URL) -> [String] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+    private static func reportNames(in directory: URL) throws -> [String] {
+        let names = try FileManager.default.contentsOfDirectory(atPath: directory.path)
         return names.filter { $0.hasPrefix(reportPrefix) && $0.hasSuffix(".json") }.sorted()
     }
 
@@ -394,7 +417,7 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         guard let directory else { return }
         let name = "\(Self.reportPrefix)\(Int(Date().timeIntervalSince1970))-\(UUID().uuidString.prefix(8)).json"
         try? json.write(to: directory.appendingPathComponent(name), options: .atomic)
-        let names = Self.reportNames(in: directory)
+        guard let names = try? Self.reportNames(in: directory) else { return }
         for old in names.dropLast(Self.reportsKept) {
             try? FileManager.default.removeItem(at: directory.appendingPathComponent(old))
         }

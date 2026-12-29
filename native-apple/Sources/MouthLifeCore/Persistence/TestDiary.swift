@@ -85,12 +85,18 @@ public final class TestDiary: @unchecked Sendable {
     }
 
     /// Empties the diary: Erase Save erases everything the app has kept.
-    public func clear() {
+    /// Wait for earlier notes before acknowledging the erase to the save journal.
+    public func clear() -> Bool {
         remember("")
-        queue.async { [self] in
-            guard let fileURL else { return }
-            try? Data().write(to: fileURL, options: .atomic)
-            lineCount = 0
+        return queue.sync {
+            guard let fileURL else { return true }
+            do {
+                try Data().write(to: fileURL, options: .atomic)
+                lineCount = 0
+                return true
+            } catch {
+                return false
+            }
         }
     }
 

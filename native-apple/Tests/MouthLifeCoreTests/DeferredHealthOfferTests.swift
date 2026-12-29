@@ -104,6 +104,27 @@ final class DeferredHealthOfferTests: XCTestCase {
         XCTAssertTrue(state.isDue, "Expiring candidate must not clear the unanswered offer flag")
     }
 
+    func testEraseRetriesFailedDiagnosticsWithoutRepeatingTheSaveReset() throws {
+        let defaults = FakeEraseDefaults()
+        let save = SaveSystem(bus: EventBus(), storage: FakeSaveStorage())
+        _ = save.load(nowEpochMs: 1_000)
+        func erase(_ date: Date, cleared: Bool) -> SaveEraseOutcome {
+            SaveEraseRunner.run(
+                saveSystem: save, defaults: defaults, intentKey: "intent", watchCutoffKey: "cutoff",
+                erasedKeys: [], now: date, nowEpochMs: Int64(date.timeIntervalSince1970 * 1000),
+                eraseDiagnostics: { cleared }
+            )
+        }
+        let first = erase(t0, cleared: false)
+        XCTAssertFalse(first.isComplete)
+        XCTAssertEqual(first.failedSteps, ["diagnostics"])
+        let revision = try XCTUnwrap(first.save).saveRevision
+        let retry = erase(t0.addingTimeInterval(30), cleared: true)
+        XCTAssertTrue(retry.isComplete)
+        XCTAssertEqual(retry.intent.cutoff, t0)
+        XCTAssertEqual(retry.save?.saveRevision, revision)
+    }
+
     func testEraseRunnerPersistsIntentReusesCutoffAndRetriesOnlyUnfinishedSteps() {
         let rawV1 = #"{"schemaVersion":1,"totalBrushStamps":12,"fluorideCrystals":300}"#
         let storage = FakeSaveStorage()

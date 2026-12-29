@@ -2937,7 +2937,6 @@ public final class AppCoordinator {
             eraseDiagnostics: {
                 // A test build's diary of what the app was doing goes too ("erase all saved data").
                 AppDiagnostics.shared.eraseEverything()
-                return true
             }
         )
 
