@@ -125,6 +125,38 @@ final class DeferredHealthOfferTests: XCTestCase {
         XCTAssertEqual(retry.save?.saveRevision, revision)
     }
 
+    func testRefusedIntentRemovalRetriesWithoutRewritingVerifiedSaveAfterRelaunch() throws {
+        let defaults = FakeEraseDefaults()
+        let storage = FakeSaveStorage()
+        var diagnosticCalls = 0
+        func erase(at now: Date) -> SaveEraseOutcome {
+            let save = SaveSystem(bus: EventBus(), storage: storage)
+            _ = save.load(nowEpochMs: 1_000)
+            return SaveEraseRunner.run(
+                saveSystem: save, defaults: defaults, intentKey: "intent", watchCutoffKey: "cutoff",
+                erasedKeys: ["tip"], now: now, nowEpochMs: Int64(now.timeIntervalSince1970 * 1000),
+                eraseDiagnostics: { diagnosticCalls += 1; return true }
+            )
+        }
+
+        defaults.blockedRemoveKeys = ["intent"]
+        let first = erase(at: t0)
+        XCTAssertFalse(first.isComplete)
+        XCTAssertEqual(first.failedSteps, ["intentClear"])
+        let revision = try XCTUnwrap(first.save).saveRevision
+        let verified = storage.values
+        defaults.set(true, forKey: "tip")
+        defaults.blockedRemoveKeys = []
+        let retry = erase(at: t0.addingTimeInterval(300))
+        XCTAssertTrue(retry.isComplete)
+        XCTAssertEqual(retry.intent.cutoff, t0)
+        XCTAssertEqual(retry.save?.saveRevision, revision)
+        XCTAssertTrue(storage.values == verified)
+        XCTAssertEqual(diagnosticCalls, 1)
+        XCTAssertNil(defaults.object(forKey: "tip"))
+        XCTAssertNil(defaults.object(forKey: "intent"))
+    }
+
     func testEraseRunnerPersistsIntentReusesCutoffAndRetriesOnlyUnfinishedSteps() {
         let rawV1 = #"{"schemaVersion":1,"totalBrushStamps":12,"fluorideCrystals":300}"#
         let storage = FakeSaveStorage()

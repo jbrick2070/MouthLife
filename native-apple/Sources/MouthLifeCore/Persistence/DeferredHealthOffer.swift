@@ -271,11 +271,11 @@ public enum SaveEraseRunner {
 
         if intent.isComplete && cutoffStillGood && !anyKeyLeft {
             defaults.removeObject(forKey: intentKey)
-            if defaults.object(forKey: intentKey) != nil {
-                failedSteps.append("intentClear")
-                return SaveEraseOutcome(intent: intent, save: freshSave, isComplete: false, failedSteps: failedSteps)
+            if defaults.object(forKey: intentKey) == nil {
+                return SaveEraseOutcome(intent: intent, save: freshSave, isComplete: true, failedSteps: [])
             }
-            return SaveEraseOutcome(intent: intent, save: freshSave, isComplete: true, failedSteps: [])
+            // Keep the verified steps below so a refused final removal does not reset the save again.
+            failedSteps.append("intentClear")
         }
 
         _ = persistIntent(intent, to: defaults, intentKey: intentKey)
