@@ -153,11 +153,21 @@ export class CosmicIntroOverlay implements OverlayView {
   ) {}
 
   private keyHandler = (e: KeyboardEvent): void => {
-    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || isGraphicsFailureCardOpen()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey || isGraphicsFailureCardOpen()) return;
     if (this.restoreSheet) {
-      if (e.key === 'Escape' && !e.isComposing) this.closeRestore();
+      if (e.key === 'Escape' && !e.repeat && !e.isComposing) this.closeRestore();
+      if (e.key === 'Tab') {
+        const first = this.restoreSheet.querySelector<HTMLButtonElement>('#btn-restore-close');
+        const last = this.restoreSheet.querySelector<HTMLButtonElement>('#btn-restore-apply');
+        const active = document.activeElement;
+        if (!this.restoreSheet.contains(active) || active === (e.shiftKey ? first : last)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        }
+      }
       return; // typing a code must not turn the pages
     }
+    if (e.repeat) return;
     if (e.key === 'ArrowRight') {
       if (this.beatIndex < COSMIC_BEATS.length - 1) {
         this.changeBeat(1);
@@ -289,9 +299,9 @@ export class CosmicIntroOverlay implements OverlayView {
     this.callbacks.onBeatChanged(0);
     this.renderMarkup();
     // Keyboard players start on the primary action instead of an unfocused page.
-    requestAnimationFrame(() =>
-      this.container?.querySelector<HTMLElement>('#btn-next-beat')?.focus({ preventScroll: true })
-    );
+    requestAnimationFrame(() => {
+      if (!this.restoreSheet) this.container?.querySelector<HTMLElement>('#btn-next-beat')?.focus({ preventScroll: true });
+    });
   }
 
   private render(): void {
@@ -508,26 +518,38 @@ export class CosmicIntroOverlay implements OverlayView {
     });
     const close = sheet.querySelector<HTMLButtonElement>('#btn-restore-close');
     close?.addEventListener('click', () => this.closeRestore());
-    sheet.querySelector('#btn-restore-paste')?.addEventListener('click', () => {
-      const clip = navigator.clipboard;
-      if (!clip?.readText) {
-        txt?.focus();
-        return;
+    // Edits and later requests supersede clipboard reads and writes waiting on another tab.
+    let revision = 0;
+    const current = (request: number) => sheet.isConnected && request === revision;
+    const edited = () => {
+      revision++;
+      status?.replaceChildren();
+    };
+    txt?.addEventListener('input', edited);
+    sheet.querySelector('#btn-restore-paste')?.addEventListener('click', async () => {
+      const request = ++revision;
+      let pasted = '';
+      try {
+        pasted = (await navigator.clipboard?.readText())?.trim() ?? '';
+      } catch {
+        // Manual paste remains available when the clipboard permission is denied.
       }
-      clip
-        .readText()
-        .then((v) => {
-          if (txt && v.trim()) txt.value = v.trim();
-          txt?.focus();
-        })
-        .catch(() => txt?.focus());
+      if (!current(request) || !txt) return;
+      if (pasted) {
+        txt.value = pasted;
+        edited();
+      }
+      txt.focus();
     });
-    sheet.querySelector('#btn-restore-apply')?.addEventListener('click', () => {
+    const apply = sheet.querySelector<HTMLButtonElement>('#btn-restore-apply');
+    apply?.addEventListener('click', () => {
       const code = txt?.value.trim() ?? '';
+      const request = ++revision;
       void withSaveWrite(() => {
-        if (!sheet.isConnected) return;
-        showResult(this.callbacks.restoreSyncCode?.(code) ?? null);
-      }, () => showResult('Could not save the imported progress on this device.'));
+        if (current(request)) showResult(this.callbacks.restoreSyncCode?.(code) ?? null);
+      }, () => {
+        if (current(request)) showResult('Could not save the imported progress on this device.');
+      });
     });
     const showResult = (problem: string | null) => {
       if (problem === null) return; // imported: the game has moved on to Home
@@ -540,6 +562,15 @@ export class CosmicIntroOverlay implements OverlayView {
         status.replaceChildren(what, ' ', kept);
       }
       txt?.focus();
+      // A translated error can push Apply below the fold. Keep the editor visible too.
+      const request = revision;
+      requestAnimationFrame(() => {
+        if (!current(request) || !txt || !apply || document.activeElement !== txt) return;
+        const panel = txt.closest('.modal-sheet');
+        if (panel && apply.getBoundingClientRect().bottom - txt.getBoundingClientRect().top <= panel.clientHeight) {
+          apply.scrollIntoView({ block: 'nearest' });
+        }
+      });
     };
     if (modality === 'controller' && close) this.focusFromController(close);
     else txt?.focus();
