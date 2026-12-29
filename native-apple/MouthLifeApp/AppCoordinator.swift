@@ -319,7 +319,7 @@ public final class AppCoordinator {
         if prev.isCompleted != next.isCompleted { return true }
         if prev.scrubActive != next.scrubActive { return true }
         if prev.sealedDistricts != next.sealedDistricts { return true }
-        if (prev.flossCooldown > 0) != (next.flossCooldown > 0) { return true }
+        if prev.flossReadyNextStep != next.flossReadyNextStep { return true }
         if (prev.discloseCooldown > 0) != (next.discloseCooldown > 0) { return true }
         if (prev.surgeMeter >= GameConfig.surgeMax) != (next.surgeMeter >= GameConfig.surgeMax) { return true }
         if (prev.probeZip != nil) != (next.probeZip != nil) { return true }

@@ -18,6 +18,7 @@ import { controlActionName } from './controlsScreen';
 import { DISTRICT_SEAL_CLEAN_RATIO, GUM_TENDER_THRESHOLD, PULP_RESCUE_WIN_CLEAN_RATIO, SURGE_MAX } from '../config/gameConfig';
 import { findNearestZipMouth, groundUnder, sampleTerrainHeight, zipHeading } from '../engine/physics/CollisionSystem';
 import * as diary from '../engine/diagnostics/testDiary';
+import { FIXED_DT } from '../engine/ClockController';
 import { DisposerBag, type EventBus } from '../engine/EventBus';
 import type { InputManager } from '../engine/InputManager';
 import type { PauseMenuGamepadCommand } from '../engine/pauseMenuGamepad';
@@ -412,8 +413,8 @@ export class TelemetryHudOverlay implements OverlayView {
   }
 
   /** A phone-sized screen or a touch screen: tips talk about buttons, never keys. */
-  private isTouchUi(): boolean {
-    return this.isCompactScreen() || this.input.isCoarsePointer() || this.input.hasSeenTouch();
+  private isTouchUi(preferCompact = true): boolean {
+    return (preferCompact && this.isCompactScreen()) || this.input.isCoarsePointer() || this.input.hasSeenTouch();
   }
 
   /**
@@ -846,7 +847,8 @@ export class TelemetryHudOverlay implements OverlayView {
     this.zipPromptEl.innerHTML = leadIconHtml(this.zipTextShown);
     this.zipPromptEl.style.opacity = '0';
     this.zipPromptEl.setAttribute('role', 'button');
-    if (this.session.hydraII) this.zipPromptEl.ariaHidden = 'true';
+    this.zipPromptEl.style.pointerEvents = 'none';
+    this.zipPromptEl.ariaHidden = 'true';
     this.zipPromptEl.setAttribute('aria-label', 'Zip floss through the gap between teeth');
     this.zipPromptEl.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -1306,8 +1308,11 @@ export class TelemetryHudOverlay implements OverlayView {
         this.reefExitDistance = hint.distToEntry;
       }
     }
-    const show = Boolean(hint?.blockedToWalking && (hint.inZipRange || !this.reefExit));
-    const direction = this.session.hydraII && hint?.inZipRange && show ? zipHeading(hint) : null;
+    // The next step subtracts dt before testing Floss. At the mouth, keep
+    // the route visible but offer neither a premature tap nor “Closer” while recharging.
+    const ready = Boolean(hint?.inZipRange && this.session.flossCooldown <= FIXED_DT);
+    const show = hint?.blockedToWalking && (hint.inZipRange ? ready : !this.reefExit);
+    const direction = this.session.hydraII && hint?.inZipRange && hint.blockedToWalking ? zipHeading(hint) : null;
     // The HUD ticks before the scene. Reserve the last visible rim for
     // one more frame when the pilot moves out of range.
     this.zipDestination = hint && (direction !== null || this.zipDirection !== null) ? hint.exit : null;
@@ -1331,7 +1336,9 @@ export class TelemetryHudOverlay implements OverlayView {
       }
     }
     if (hint && show) {
-      const touch = this.isTouchUi();
+      // Short mouse windows show desktop actions from 640 px. Keep the
+      // short approach line, then show the actual binding when ready.
+      const touch = this.isTouchUi(!ready || this.frameBounds.w < 640);
       const line = formatZipPromptText(hint.inZipRange, touch, zipReadyText(this.legend));
       // Measure the localised approach hint immediately. Waiting for the DOM
       // translator can leave a wrapped line over the meter for one frame.
@@ -1385,8 +1392,8 @@ export class TelemetryHudOverlay implements OverlayView {
       const clampedY = Math.max(minBottomY, Math.min(maxBottomY, bottomY));
       this.zipPromptEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -100%)`;
       this.zipPromptEl.style.opacity = sp.visible ? '1' : '0';
-      this.zipPromptEl.style.pointerEvents = sp.visible && hint.inZipRange ? 'auto' : 'none';
-      this.zipPromptEl.classList.toggle('ready', hint.inZipRange);
+      this.zipPromptEl.style.pointerEvents = sp.visible && ready ? 'auto' : 'none';
+      this.zipPromptEl.classList.toggle('ready', ready);
       this.zipScreenBox = {
         cx: clampedX,
         cy: clampedY - promptH * 0.5,
@@ -1404,11 +1411,8 @@ export class TelemetryHudOverlay implements OverlayView {
     // very frame. Don't let the old prompt fade across the new text.
     if (this.usesPilotStack || this.reefArcade) this.zipPromptEl.style.visibility = this.zipScreenBox.active ? '' : 'hidden';
     // Opacity alone leaves a hidden button in the accessibility tree.
-    if (this.session.hydraII) {
-      const hidden = this.zipPromptEl.style.pointerEvents === 'auto' ? 'false' : 'true';
-      if (this.zipPromptEl.ariaHidden !== hidden) this.zipPromptEl.ariaHidden = hidden;
-    }
-    const ready = Boolean(hint && hint.inZipRange);
+    const hidden = this.zipPromptEl.style.pointerEvents === 'auto' ? 'false' : 'true';
+    if (this.zipPromptEl.ariaHidden !== hidden) this.zipPromptEl.ariaHidden = hidden;
     this.flossRingEl?.classList.toggle('zip-ready', ready);
     this.flossDeskBtnEl?.classList.toggle('zip-ready', ready);
   }

@@ -134,6 +134,29 @@ final class HydraIITests: XCTestCase {
         }
     }
 
+    func testReturnZipPromptMatchesTheFirstAcceptedTap() throws {
+        for id in ["world_1"] + WorldRegistry.bonusWorldIds {
+            let session = WorldSession(cartridge: try XCTUnwrap(WorldRegistry.cartridge(forId: id)))
+            let gap = try XCTUnwrap(session.cartridge.interdentalAlleys.first)
+            let a = gap.endpointA, b = gap.endpointB
+            session.probePos = a
+            XCTAssertEqual(session.makeSnapshot().zipPrompt?.exit, b)
+            session.step(dt: 1 / 60, input: .init(aimWorldPos: b, fireFlossRequested: true))
+            XCTAssertNotNil(session.probeZip)
+            XCTAssertNil(session.makeSnapshot().zipPrompt)
+            for _ in 0..<30 where session.probeZip != nil { session.step(dt: 1 / 60) }
+            XCTAssertNil(session.probeZip)
+            for step in 1...6 {
+                let snap = session.makeSnapshot()
+                let ready = step == 6
+                XCTAssertEqual(snap.nearestZipMouth?.exit, a)
+                XCTAssertEqual(snap.zipPrompt?.exit, ready ? a : nil)
+                session.step(dt: 1 / 60, input: .init(aimWorldPos: a, fireFlossRequested: true))
+                XCTAssertEqual(session.probeZip != nil, ready)
+            }
+        }
+    }
+
     func testLandingClearsTheControlsAtBothVaultZoomsAndStaysAtThePier() throws {
         func ring(_ id: String, _ x: Double, _ z: Double, zoom: Double) throws -> Double {
             let cart = try XCTUnwrap(WorldRegistry.cartridge(forId: id))

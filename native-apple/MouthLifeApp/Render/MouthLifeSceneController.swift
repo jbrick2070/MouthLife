@@ -281,7 +281,7 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
     public private(set) var pointerEpoch: Int = 0
 
     // 60Hz Fixed-Step Accumulator + 120Hz Sub-Frame Interpolation State
-    private let fixedDt: Double = 1.0 / 60.0
+    private let fixedDt = GameConfig.stageStepSec
     private var accumulator: Double = 0.0
     private var lastRenderTime: TimeInterval?
     /// Seconds drawn since launch, added up as a Double: a Float sum loses the frames' small steps

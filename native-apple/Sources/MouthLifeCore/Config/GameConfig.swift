@@ -24,6 +24,9 @@ public enum MouthwashDurationStyle: String, Codable, CaseIterable, Equatable, Se
 }
 
 public enum GameConfig {
+    /// One stage simulation step, independent of display refresh rate.
+    public static let stageStepSec: Double = 1.0 / 60.0
+
     // Spatial & Surface Grid Constants
     public static let cellSize: Double = 0.25
     public static let cleanThreshold: Float = 0.10

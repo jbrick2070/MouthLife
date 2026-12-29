@@ -171,6 +171,60 @@ describe('HYDRA-II', () => {
     return { hud, attrs, classes, prompt };
   }
 
+  it('shows the live binding on a short desktop and keeps the touch prompt on a phone', () => {
+    const session = new WorldSession(new EventBus());
+    session.loadCartridge(getCartridgeById('world_7'), createDefaultSave());
+    const { hud, prompt } = zipHud(session);
+    hud.mode = 'ARCADE';
+    hud.legend = hud.legendNow();
+    delete hud.isTouchUi;
+    hud.isCompactScreen = () => true;
+    hud.input = { isCoarsePointer: () => false, hasSeenTouch: () => false };
+    Object.assign(hud.frameBounds, { w: 844, h: 390, deckTop: 310 });
+    cross(session);
+    for (let i = 0; i < 24; i++) session.step(1 / 60, idle);
+    hud.tickZipPrompt();
+    expect(prompt.innerHTML).toContain('to Zip!');
+    expect(prompt.innerHTML).not.toContain('Tap to Zip!');
+    hud.input.isCoarsePointer = () => true;
+    hud.tickZipPrompt();
+    expect(prompt.innerHTML).toContain('Tap to Zip!');
+  });
+
+  it('offers a return Zip on the first step that can accept the tap', () => {
+    for (const id of ['world_1', ...BONUS_WORLD_IDS]) {
+      const session = new WorldSession(new EventBus());
+      session.loadCartridge(getCartridgeById(id), createDefaultSave());
+      const { hud, classes, prompt } = zipHud(session);
+      hud.mode = 'ARCADE';
+      hud.legend = hud.legendNow();
+      const highlights = new Map<string, boolean>();
+      for (const key of ['flossRingEl', 'flossDeskBtnEl']) {
+        hud[key] = { classList: { toggle(name: string, on: boolean) {
+          if (name === 'zip-ready') highlights.set(key, on);
+        } } };
+      }
+      const { endpointA } = session.cartridge.interdentalAlleys[0];
+      cross(session);
+      hud.tickZipPrompt();
+      expect(hud.zipScreenBox.active).toBe(false);
+      for (let i = 0; session.probeZip && i < 30; i++) session.step(1 / 60, idle);
+      expect(session.probeZip).toBeNull();
+      for (let step = 1; step <= 6; step++) {
+        hud.tickZipPrompt();
+        const ready = step === 6;
+        expect(hud.zipScreenBox.active).toBe(ready);
+        expect(classes.has('ready')).toBe(ready);
+        expect(prompt.style).toMatchObject({ pointerEvents: ready ? 'auto' : 'none' });
+        expect(prompt.ariaHidden).toBe(String(!ready));
+        expect([...highlights.values()]).toEqual([ready, ready]);
+        if (session.hydraII) expect(hud.zipDestination).toEqual(endpointA);
+        session.step(1 / 60, { ...idle, fireFlossRequested: true, aimWorldPos: endpointA });
+        expect(Boolean(session.probeZip)).toBe(ready);
+      }
+    }
+  });
+
   it('places the reef zip above the ship or toward the landing on a short phone', () => {
     const session = new WorldSession(new EventBus());
     session.loadCartridge(getCartridgeById('world_6'), createDefaultSave());
@@ -214,6 +268,7 @@ describe('HYDRA-II', () => {
       expect(prompt.style).toMatchObject({ visibility: 'hidden', pointerEvents: 'none' });
       for (let i = 0; session.probeZip && i < 30; i++) session.step(1 / 60, idle);
       expect(session.probeZip).toBeNull();
+      for (let i = 0; i < 5; i++) session.step(1 / 60, idle);
       move(1.6);
       expect(classes.has('zip-crossed')).toBe(true);
       expect(prompt.ariaHidden).toBe('false');

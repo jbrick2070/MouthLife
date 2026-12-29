@@ -941,6 +941,18 @@ public func shouldShowVirtualThumbPad(
     return !pointerSteerEnabled
 }
 
+public extension SessionSnapshot {
+    /// The next step subtracts dt before testing a Floss request.
+    var flossReadyNextStep: Bool { flossCooldown <= GameConfig.stageStepSec }
+
+    /// Keep the route marker while recharging at the mouth, without offering a tap or saying “Closer”.
+    var zipPrompt: ZipMouthHint? {
+        guard probeZip == nil, let mouth = nearestZipMouth, mouth.blockedToWalking,
+              !mouth.inZipRange || flossReadyNextStep else { return nil }
+        return mouth
+    }
+}
+
 public func formatZipPromptText(
     inZipRange: Bool,
     compactViewport: Bool,

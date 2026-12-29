@@ -1110,7 +1110,7 @@ public struct ArcadeHudView: View {
 
             // Only for a gap too narrow to drive through, and not mid-zip: "closer" until the
             // floss can reach, then the button (web twin: `tickZipPrompt`).
-            if showsZipPill, let zipHint = snapshot.nearestZipMouth {
+            if let zipHint = snapshot.zipPrompt {
                 let ready = zipHint.inZipRange
                 let showHeading = ready && snapshot.activeMode == .arcade && WorldRegistry.bonusWorldIds.contains(cartridge.id)
                 let line = ready ? zipReadyLine : L10n.t("🦷 Closer to Zip")
@@ -1330,12 +1330,8 @@ public struct ArcadeHudView: View {
         .accessibilityAction { onFireFlossSmart() }
     }
 
-    /// The Zip pill: only for a gap too narrow to drive through, and not mid-zip. Three pills do
-    /// not fit a phone in German or Spanish, so the city's badge gives way while this one shows.
-    private var showsZipPill: Bool {
-        guard let mouth = snapshot.nearestZipMouth else { return false }
-        return mouth.blockedToWalking && snapshot.probeZip == nil
-    }
+    /// Three pills do not fit a phone in German or Spanish, so the city's badge gives way to Zip.
+    private var showsZipPill: Bool { snapshot.zipPrompt != nil }
 
     /// The goal line already says what the city's badge would (the acid clock, the slime dome, the
     /// helper germs still to wake): one of the two is enough.
