@@ -8,7 +8,7 @@
  *
  * `npm run build` and `npm run build:test` both write `dist/`, and the Android copy of it is not
  * kept in git, so nothing else would show which one went in. A test build carries the test diary's
- * share button (`data-share-test-diary`); a release build has no trace of it.
+ * share button (`data-share-test-diary`) and debug hook. A release build has neither.
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -16,17 +16,28 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(import.meta.url), '..', '..');
-const ASSETS = join(ROOT, 'dist', 'assets');
+const DIST = join(ROOT, 'dist');
 const wantTest = process.argv.includes('--test');
 
-if (!existsSync(ASSETS)) {
+if (!existsSync(join(DIST, 'assets')) || !existsSync(join(DIST, 'index.html'))) {
   console.error('dist/ has no build. Run `npm run build` (release) or `npm run build:test` first.');
   process.exit(1);
 }
 
-const isTestBuild = readdirSync(ASSETS)
-  .filter((name) => name.endsWith('.js'))
-  .some((name) => readFileSync(join(ASSETS, name), 'utf8').includes('data-share-test-diary'));
+// Match verifyReleaseWebAssets and android-check-bundle before Capacitor
+// replaces the current assets. Debug installs do not run the Gradle release guard.
+const markers = ['data-share-test-diary', '__MOUTHLIFE_DEBUG__'];
+const found = new Set();
+for (const file of readdirSync(DIST, { recursive: true, withFileTypes: true })) {
+  if (!file.isFile() || !/\.(js|html)$/.test(file.name)) continue;
+  const text = readFileSync(join(file.parentPath, file.name), 'utf8');
+  for (const marker of markers) if (text.includes(marker)) found.add(marker);
+}
+if (found.size > 0 && found.size !== markers.length) {
+  console.error('dist/ has only part of a test build. Rebuild with `npm run build` or `npm run build:test` before syncing.');
+  process.exit(1);
+}
+const isTestBuild = found.size === markers.length;
 
 if (isTestBuild && !wantTest) {
   console.error('dist/ holds a TEST build (it keeps a test diary). Run `npm run build` for a release,');

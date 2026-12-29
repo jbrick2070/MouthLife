@@ -37,6 +37,37 @@ describe('web-assets-guard.gradle', () => {
   });
 });
 
+describe('android-sync.mjs checks the build before replacing phone assets', () => {
+  const diary = 'data-share-test-diary';
+  const debug = '__MOUTHLIFE_DEBUG__';
+  it.each([
+    ['production', '', '', false, true],
+    ['missing index', '', null, false, false],
+    ['closed test', diary, debug, true, true],
+    ['release requested for a test build', diary, debug, false, false],
+    ['test requested for a release', '', '', true, false],
+    ['debug hook alone', debug, '', false, false],
+    ['diary alone', diary, '', true, false],
+    ['debug hook in the page', '', debug, false, false],
+  ] as const)('%s', (_, script, page, testBuild, allowed) => {
+    const root = mkdtempSync(join(tmpdir(), 'mouthlife-sync-'));
+    try {
+      const cli = join(root, 'node_modules', '@capacitor', 'cli', 'bin', 'capacitor');
+      const sync = join(root, 'scripts', 'android-sync.mjs');
+      for (const dir of [dirname(cli), dirname(sync), join(root, 'dist', 'assets')]) mkdirSync(dir, { recursive: true });
+      copyFileSync(join(ROOT, 'scripts', 'android-sync.mjs'), sync);
+      if (page !== null) writeFileSync(join(root, 'dist', 'index.html'), page);
+      writeFileSync(join(root, 'dist', 'assets', 'index.js'), script);
+      writeFileSync(cli, 'console.log("called capacitor", ...process.argv.slice(2))');
+      const result = spawnSync(process.execPath, [sync, ...(testBuild ? ['--test'] : [])], { cwd: root, encoding: 'utf8' });
+      expect(result.status).toBe(allowed ? 0 : 1);
+      expect(result.stdout.includes('called capacitor sync android')).toBe(allowed);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe.skipIf(!canRun)('android-check-bundle.mjs and files Git does not know', () => {
   const temps: string[] = [];
   afterEach(() => {
