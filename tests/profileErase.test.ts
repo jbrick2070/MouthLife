@@ -255,6 +255,25 @@ describe('Profile and Sync across tabs', () => {
     view.dispose();
   });
 
+  it.each([true, false])('keeps a newer import error and focus when Copy settles late (allowed=%s)', async allowed => {
+    const { hub, copy, out, paste, apply, status, view } = tabs('sync');
+    vi.stubGlobal('navigator', { clipboard: { writeText: async () => {
+      if (!allowed) throw new Error('denied');
+    } } });
+    copy.dispatchEvent(new Event('click'));
+    paste.value = 'bad code';
+    paste.dispatchEvent(new Event('input'));
+    apply.dispatchEvent(new Event('click'));
+    const error = status.textContent;
+    expect(error).toContain('Your current progress was not changed.');
+    await Promise.resolve();
+    expect(status.textContent).toBe(error);
+    expect(out.focus).not.toHaveBeenCalled();
+    expect(out.select).not.toHaveBeenCalled();
+    expect(hub.statusBanner).toBe('');
+    view.dispose();
+  });
+
   it('confirms a resolved clipboard write without trying the fallback', async () => {
     const { copy, out, status, view } = tabs('sync');
     vi.stubGlobal('navigator', { clipboard: { writeText: async () => undefined } });

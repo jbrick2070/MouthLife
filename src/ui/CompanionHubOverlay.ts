@@ -2946,12 +2946,18 @@ export class CompanionHubOverlay implements OverlayView {
       }
     };
 
+    // A newer edit, paste, file choice or Apply supersedes any pending read or queued import.
+    let importRevision = 0;
+    const importCurrent = (request: number) => request === importRevision && syncIsCurrent();
+
     let copying = false;
     this.container.querySelector('#btn-copy-sync')?.addEventListener('click', async (e) => {
       if (copying || !exportArea || !syncIsCurrent()) return;
       this.refreshSyncExport();
       this.clearCopyStatus();
       const code = exportArea.value;
+      // Copy must not cancel an import, or steal its focus or feedback when permission resolves.
+      const revisionAtCopy = importRevision;
       const btn = e.currentTarget as HTMLButtonElement;
       copying = true;
       let copied = false;
@@ -2963,7 +2969,7 @@ export class CompanionHubOverlay implements OverlayView {
       } finally {
         copying = false;
       }
-      if (!syncIsCurrent()) return;
+      if (!importCurrent(revisionAtCopy)) return;
       this.refreshSyncExport();
       if (exportArea.value !== code) return;
       if (!copied) {
@@ -2986,9 +2992,6 @@ export class CompanionHubOverlay implements OverlayView {
       }
     });
 
-    // A newer edit, paste, file choice or Apply supersedes any pending read or queued import.
-    let importRevision = 0;
-    const importCurrent = (request: number) => request === importRevision && syncIsCurrent();
     const txt = this.container.querySelector<HTMLTextAreaElement>('#txt-sync-import');
     txt?.addEventListener('input', () => {
       importRevision++;
