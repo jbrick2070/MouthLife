@@ -416,6 +416,14 @@ class WorkerInstance {
     return this.dispatch('message', { data });
   }
 
+  /** Wait for one tab's report independently while a different tab's request is held open. */
+  async reportFromTab(data: unknown): Promise<void> {
+    const tasks: unknown[] = [];
+    const event = { data, waitUntil: (task: unknown) => tasks.push(task) };
+    for (const handler of this.handlers.get('message') ?? []) handler(event);
+    await Promise.all(tasks);
+  }
+
   /** A request from the page. Fails the way a page would see it when there is no answer. */
   async fetch(request: PretendRequest): Promise<Response> {
     const reply: { answer?: Promise<Response | undefined> } = {};
@@ -924,6 +932,36 @@ describe('offline copy of the game: the page’s report', () => {
     await phone.store.game().put(site.base + path, new Response('maintenance', { headers: { 'content-type': 'text/html' } }));
     expect(await phone.open({ online: true })).toEqual(startsWith('V1'));
     expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
+  });
+
+  it.each([true, false])('a delayed refresh yields only to a complete newer page (complete: %s)', async (complete) => {
+    const phone = await phoneWithV1();
+    const { site } = phone;
+    const worker = phone.worker!;
+    const report = { type: 'precache', urls: [site.base + 'assets/index-V1.js'] };
+    site.deploy('V2');
+    // V2's bundles arrived, but its page is still in flight when a second tab reports.
+    for (const ext of ['js', 'css']) await worker.fetch(subresource(site.base + 'assets/index-V2.' + ext));
+    await settle(site);
+    const delayed = await site.fetch('./');
+    let release!: (res: Response) => void;
+    const waiting = new Promise<Response>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const requested = new Promise<void>((resolve) => { started = resolve; });
+    site.interruptions.set('', () => { started(); return waiting; });
+    const older = worker.reportFromTab(report);
+    await requested;
+    site.interruptions.clear();
+    site.deploy('V3', { without: complete ? [] : ['assets/index-V3.css'] });
+    await worker.reportFromTab(report);
+    const beforeRelease = phone.pageAt('./index.html');
+    release(delayed);
+    await older;
+    expect(beforeRelease).toBe(complete ? 'V3' : 'V1');
+    const expected = complete ? 'V3' : 'V2';
+    expect(phone.pageAt('./')).toBe(expected);
+    expect(phone.pageAt('./index.html')).toBe(expected);
+    expect(await phone.open({ online: false })).toEqual(startsWith(expected));
   });
 
   it('a newer build on the host by the time the page reports is fetched whole before its page is stored', async () => {

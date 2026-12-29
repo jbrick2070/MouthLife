@@ -147,9 +147,15 @@ async function pageForLaunch(req, res) {
   }
 }
 
+// Tabs can finish their page refreshes out of order. Compare request order only
+// after all bundles are ready, separately for the two offline launch addresses.
+// A failed update must never block an earlier complete copy.
+let pageRequest = 0;
+const readyPageRequests = new Map();
+
 // Stores one answer from the network. A page waits for its bundles (see above); everything else
 // (icons, the manifest) is stored as it comes.
-function storeShell(cache, key, res, fetchMissing) {
+function storeShell(cache, key, res, fetchMissing, requestId = 0) {
   // Read relative names against the address the page will open at.
   const page = new URL(typeof key === 'string' ? key : key.url, self.location.href);
   const type = (res.headers.get('content-type') || '').toLowerCase();
@@ -161,16 +167,23 @@ function storeShell(cache, key, res, fetchMissing) {
     .clone()
     .text()
     .then((html) => bundlesAreStored(cache, html, page.href, fetchMissing))
-    .then((ready) => (ready ? cache.put(key, res) : undefined));
+    .then((ready) => {
+      if (!ready) return;
+      if (isGamePage(page) && !page.search) {
+        if (requestId < (readyPageRequests.get(page.pathname) || 0)) return;
+        readyPageRequests.set(page.pathname, requestId);
+      }
+      return cache.put(key, res);
+    });
 }
 
 // Stores an answer while the player already has it. Nothing in here may get in the way of that
 // answer, so every failure ends here and the copy stored before stays as it was.
-function storeLater(event, key, copy) {
+function storeLater(event, key, copy, requestId) {
   try {
     const stored = caches
       .open(CACHE_NAME)
-      .then((cache) => storeShell(cache, key, copy))
+      .then((cache) => storeShell(cache, key, copy, false, requestId))
       .catch(() => undefined);
     // Ask the browser to keep this worker awake until the page has been read and stored.
     event.waitUntil(stored);
@@ -183,12 +196,14 @@ function storeLater(event, key, copy) {
 // both names it is opened by. Should the host hold a newer page by now, its bundles are downloaded
 // first, and if one of them cannot be had the page stored before stays.
 function storeStartedPage(cache) {
+  const requestId = ++pageRequest;
   // Keep this background request out of the HTTP cache. Otherwise a stalled refresh
   // can hold the cache entry open and block the next tab's navigation to the same URL.
   return fetch('./', { cache: 'no-store' }).then((res) => {
     if (!res || res.status !== 200) return undefined;
     const second = res.clone();
-    return storeShell(cache, './', res, true).then(() => storeShell(cache, './index.html', second));
+    return storeShell(cache, './', res, true, requestId)
+      .then(() => storeShell(cache, './index.html', second, false, requestId));
   });
 }
 
@@ -352,6 +367,7 @@ self.addEventListener('message', (event) => {
 // A connection can stall before the host sends even the page headers. Only abandon
 // that request when a saved game can take its place. A first visit still needs the host.
 async function fetchShell(event, req, gameNavigation) {
+  const requestId = gameNavigation ? ++pageRequest : 0;
   let res;
   if (gameNavigation) {
     const controller = new AbortController();
@@ -381,7 +397,7 @@ async function fetchShell(event, req, gameNavigation) {
   } else {
     res = await fetch(req);
   }
-  if (res && res.status === 200) storeLater(event, req, res.clone());
+  if (res && res.status === 200) storeLater(event, req, res.clone(), requestId);
   // Keep client errors and unrelated requests unchanged.
   if (gameNavigation && res && (res.status === 200 || res.status >= 500)) return pageForLaunch(req, res);
   return res;
