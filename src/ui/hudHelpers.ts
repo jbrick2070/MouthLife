@@ -773,6 +773,7 @@ export function bindBottomSheetSwipeClose(
 
   headerEl.addEventListener('pointerup', (e) => finish(e, false));
   headerEl.addEventListener('pointercancel', (e) => finish(e, true));
+  headerEl.addEventListener('lostpointercapture', (e) => finish(e, true));
 }
 
 /**

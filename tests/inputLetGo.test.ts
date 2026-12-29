@@ -9,7 +9,7 @@ import { getCartridgeById } from '../src/worlds/worldRegistry';
 import type { GamepadLike } from '../src/engine/GamepadInput';
 import { InputManager, type CanvasPointerPhase } from '../src/engine/InputManager';
 import type { AppMode } from '../src/engine/types';
-import { bindFlossRing } from '../src/ui/hudHelpers';
+import { bindBottomSheetSwipeClose, bindFlossRing } from '../src/ui/hudHelpers';
 
 // Input that stops counting (first outside beta test, November 2026). A page is not always told
 // that a finger lifted: it may be hidden with no "cancelled" and no loss of focus. Whatever was
@@ -35,6 +35,27 @@ function target() {
     },
   };
 }
+
+it('restores a dragged sheet on capture loss and ignores the stale lift until a fresh swipe', () => {
+  const header = { ...target(), setPointerCapture: vi.fn() };
+  const sheet = { style: { transform: '', transition: '' } };
+  const dismiss = vi.fn();
+  bindBottomSheetSwipeClose(header as unknown as HTMLElement, sheet as HTMLElement, dismiss);
+  const down = { pointerId: 1, clientY: 10 };
+  const pulled = { pointerId: 1, clientY: 80 };
+  header.fire('pointerdown', down);
+  header.fire('pointermove', pulled);
+  header.fire('lostpointercapture', { pointerId: 2 });
+  expect(sheet.style.transform).toContain('70.0px');
+  header.fire('lostpointercapture', pulled);
+  expect(sheet.style.transform).toBe('');
+  header.fire('pointerup', pulled);
+  expect(dismiss).not.toHaveBeenCalled();
+  header.fire('pointerdown', down);
+  header.fire('pointerup', pulled);
+  header.fire('lostpointercapture', pulled);
+  expect(dismiss).toHaveBeenCalledTimes(1);
+});
 
 /** A page with a canvas, just enough of one for the input to listen to, driven by hand. */
 function page(mode: AppMode = 'ARCADE', focused = true, visibilityState = 'visible', nativeFocusRequired = false) {
