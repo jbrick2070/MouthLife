@@ -718,6 +718,26 @@ describe('offline copy of the game: launches', () => {
     expect(phone.worker!.problems).toEqual([]);
   });
 
+  it('offers a script-independent retry into the saved game after an older worker delivered a broken launch', async () => {
+    const phone = await phoneWithV1();
+    const { site } = phone;
+    site.deploy('V2', { workerChanged: true });
+    site.interruptions.set('assets/index-V2.js', () => new Response('maintenance', { status: 503 }));
+
+    // The first page reached the browser before the new worker took control.
+    // Follow the link the player can use even when main.ts never executes.
+    const html = readFileSync(join(__dirname, '..', 'index.html'), 'utf8');
+    const retry = html.match(/<a id="launch-retry" href="([^"]+)"/)?.[1];
+    expect(retry).toBe('./');
+    const target = new URL(retry!, site.base + 'index.html?from=homescreen');
+    expect(target.href).toBe(site.base);
+    await phone.updateCheck();
+    expect(await phone.open({ online: true, at: target.href.slice(site.base.length) })).toEqual(startsWith('V1'));
+    expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
+    site.interruptions.clear();
+    expect(await phone.open({ online: true })).toEqual(startsWith('V2'));
+  });
+
   it('several updates with a cut-off launch after each still leave a game that starts', async () => {
     const phone = await phoneWithV1();
     for (const version of ['V2', 'V3', 'V4', 'V5']) {

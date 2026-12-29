@@ -123,6 +123,7 @@ declare global {
 }
 
 function bootstrapMouthLife(): void {
+  document.getElementById('launch-retry')?.remove();
   // `?zoomTest` on the development server leaves the page zoomable, so the way back out of a zoom
   // can be tried on a phone. A published build never does.
   const zoomGuard = installZoomGuard(window, {

@@ -33,8 +33,28 @@
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png" />
     <title>MouthLife: The Plaque Dimension</title>
+    <!-- An older worker can deliver this page without its new module. Keep retry
+         independent of both bundles. A slow start must never reload itself. -->
+    <style>
+      @keyframes wait-for-launch { from { visibility: hidden } to { visibility: visible } }
+      #launch-retry {
+        animation: wait-for-launch 0s 6s backwards;
+        position: fixed;
+        inset: 50% auto auto 50%;
+        transform: translate(-50%, -50%);
+        z-index: 11;
+        padding: 16px 24px;
+        border-radius: 16px;
+        background: #071f2e;
+        color: white;
+        font: 600 18px/1.4 system-ui, sans-serif;
+        text-align: center;
+        touch-action: manipulation;
+      }
+    </style>
   </head>
   <body>
+    <a id="launch-retry" href="./">Retry MouthLife</a>
     <div id="app">
       <canvas id="mouthlife-canvas" role="img" aria-label="3D view of the teeth"></canvas>
       <div id="ui-root"></div>
