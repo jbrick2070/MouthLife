@@ -680,29 +680,32 @@ export class OralSurfaceGrid {
   }
 
   getAreaCleanRatio(cx: number, cz: number, radius: number): number {
-    const minGx = Math.max(0, Math.floor((cx - radius) / CELL_SIZE));
-    const maxGx = Math.min(this.gridW - 1, Math.ceil((cx + radius) / CELL_SIZE));
-    const minGz = Math.max(0, Math.floor((cz - radius) / CELL_SIZE));
-    const maxGz = Math.min(this.gridH - 1, Math.ceil((cz + radius) / CELL_SIZE));
+    // Every active site runs this scan each tick. Resolve module bindings once per scan.
+    const cellSize = CELL_SIZE;
+    const paintable = CellFlag.PAINTABLE;
+    const threshold = CLEAN_THRESHOLD;
+    const minGx = Math.max(0, Math.floor((cx - radius) / cellSize));
+    const maxGx = Math.min(this.gridW - 1, Math.ceil((cx + radius) / cellSize));
+    const minGz = Math.max(0, Math.floor((cz - radius) / cellSize));
+    const maxGz = Math.min(this.gridH - 1, Math.ceil((cz + radius) / cellSize));
     const rSq = radius * radius;
 
     let total = 0;
     let clean = 0;
 
     for (let gz = minGz; gz <= maxGz; gz++) {
-      if (gz < 0 || gz >= this.gridH) continue;
-      const wz = (gz + 0.5) * CELL_SIZE;
+      const row = gz * this.gridW;
+      const wz = (gz + 0.5) * cellSize;
       const dz = wz - cz;
       for (let gx = minGx; gx <= maxGx; gx++) {
-        if (gx < 0 || gx >= this.gridW) continue;
-        const wx = (gx + 0.5) * CELL_SIZE;
+        const wx = (gx + 0.5) * cellSize;
         const dx = wx - cx;
         if (dx * dx + dz * dz > rSq) continue;
 
-        const idx = gz * this.gridW + gx;
-        if ((this.flags[idx] & CellFlag.PAINTABLE) === 0) continue;
+        const idx = row + gx;
+        if ((this.flags[idx] & paintable) === 0) continue;
         total++;
-        if (this.density[idx] <= CLEAN_THRESHOLD) clean++;
+        if (this.density[idx] <= threshold) clean++;
       }
     }
 

@@ -74,6 +74,19 @@ function createTestCartridge(): WorldCartridge {
 }
 
 describe('OralSurfaceGrid', () => {
+  it('counts only paintable cell centers inside or on a site radius, even at the grid edge', () => {
+    const grid = new OralSurfaceGrid(1, 1);
+    grid.flags.fill(0);
+    grid.density.fill(1);
+    grid.flags[0] = grid.flags[1] = grid.flags[grid.gridW] = CellFlag.PAINTABLE;
+    grid.density[0] = grid.density[grid.gridW] = 0;
+    const center = CELL_SIZE / 2;
+    expect(grid.getAreaCleanRatio(center, center, CELL_SIZE)).toBe(2 / 3);
+    expect(grid.getAreaCleanRatio(center, center, CELL_SIZE * 2)).toBe(2 / 3);
+    expect(grid.getAreaCleanRatio(center + CELL_SIZE, center, 0)).toBe(0);
+    expect(grid.getAreaCleanRatio(-1, -1, CELL_SIZE)).toBe(1);
+  });
+
   it.each(Object.values(PLAYABLE_CARTRIDGES))('matches direct point tests across every cell of $id', (cart) => {
     const grid = new OralSurfaceGrid(cart.worldWidth, cart.worldDepth);
     grid.bakeFromCartridge(cart);
