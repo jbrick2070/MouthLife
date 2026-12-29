@@ -691,6 +691,8 @@ describe('offline copy of the game: launches', () => {
     )],
     ['truncated page', '', '', () => new Response('<!DOCTYPE html><head>', { headers: { 'content-type': 'text/html' } })],
     ['non-page', 'index.html', 'index.html', () => new Response('temporary outage')],
+    ['host unavailable', '', '?from=homescreen', () => new Response('maintenance', { status: 503 })],
+    ['gateway timeout', 'index.html', 'index.html', () => new Response('timeout', { status: 504 })],
     ['503', 'assets/index-V2.js', '?from=homescreen', () => new Response('unavailable', { status: 503 })],
     ['interrupted body', 'assets/index-V2.js', 'index.html', () => new Response(
       new ReadableStream({ start(controller) { controller.error(new TypeError('stream interrupted')); } }),
@@ -974,6 +976,18 @@ describe('offline copy of the game: what is stored and what is not', () => {
     phone.site.online = false;
     expect(await (await worker.fetch(navigation(`${base}privacy.html`))).text()).toContain('privacy V2');
     expect(worker.problems).toEqual([]);
+  });
+
+  it('preserves a host outage without a saved game or outside the game page', async () => {
+    const phone = await phoneWithV1();
+    const worker = phone.worker!;
+    const fail = () => new Response('maintenance', { status: 503 });
+    phone.site.interruptions.set('privacy.html', fail);
+    phone.site.interruptions.set('', fail);
+    expect((await worker.fetch(navigation(phone.site.base + 'privacy.html'))).status).toBe(503);
+    expect((await worker.fetch(subresource(phone.site.base))).status).toBe(503);
+    phone.store.caches.clear();
+    expect((await worker.fetch(navigation(phone.site.base))).status).toBe(503);
   });
 
   it('an answer that is not OK is passed on and never stored', async () => {

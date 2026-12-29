@@ -113,6 +113,7 @@ async function pageForLaunch(req, res) {
     const prior = (await cache.match('./index.html', MATCH)) || (await cache.match('./', MATCH));
     if (!prior || prior.redirected) return res;
     fallback = prior;
+    if (res.status >= 500) return prior;
     if (!/^text\/html\b/i.test(res.headers.get('content-type'))) return prior;
     const probe = res.clone();
     let html;
@@ -378,9 +379,11 @@ self.addEventListener('fetch', (event) => {
       .then((res) => {
         if (res && res.status === 200) {
           storeLater(event, req, res.clone());
-          if (req.mode === 'navigate' && isGamePage(url)) {
-            return pageForLaunch(req, res);
-          }
+        }
+        // During a temporary server outage prefer the saved game. Keep client errors
+        // (including missing or restricted pages) and unrelated requests unchanged.
+        if (res && (res.status === 200 || res.status >= 500) && req.mode === 'navigate' && isGamePage(url)) {
+          return pageForLaunch(req, res);
         }
         return res;
       })
