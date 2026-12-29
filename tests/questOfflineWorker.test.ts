@@ -16,6 +16,7 @@ const filesOf = (build: string) => ['./index.html', './quest-icon.svg', './asset
 interface Stored {
   body: string;
   status: number;
+  type: string;
 }
 
 /** What the worker asks with: an address, or a request (the browser's, or the worker's copy of it). */
@@ -42,17 +43,20 @@ class Site {
     return new URL(typeof ask === 'string' ? ask : ask.url, BASE).href;
   }
 
-  fetch = async (ask: Ask, init?: { cache?: string }): Promise<Response> => {
+  fetch = async (ask: Ask, init?: { cache?: string; signal?: AbortSignal }): Promise<Response> => {
     const url = this.url(ask);
+    const type = url.endsWith('.js') ? 'text/javascript' : url.endsWith('.css') ? 'text/css'
+      : url.includes('/assets/') ? 'application/octet-stream' : 'text/html';
+    const headers = { 'Content-Type': type };
     const cacheMode = init?.cache ?? (typeof ask === 'string' ? undefined : ask.cache) ?? 'default';
     const kept = cacheMode === 'default' ? this.browserCache?.get(url) : undefined;
-    if (kept !== undefined) return new Response(kept, { status: 200 });
+    if (kept !== undefined) return new Response(kept, { status: 200, headers });
     this.asked.push(url);
     if (!this.online) throw new TypeError('Failed to fetch');
     const body = this.files.get(url);
     if (body === undefined) return new Response('not here', { status: 404 });
     this.browserCache?.set(url, body);
-    return new Response(body, { status: 200 });
+    return new Response(body, { status: 200, headers });
   };
 }
 
@@ -79,10 +83,10 @@ class Store {
   constructor(private readonly site: Site) {}
   async match(ask: Ask): Promise<Response | undefined> {
     const hit = this.files.get(this.site.url(ask));
-    return hit && new Response(hit.body, { status: hit.status });
+    return hit && new Response(hit.body, { status: hit.status, headers: { 'Content-Type': hit.type } });
   }
   async put(ask: string, answer: Response): Promise<void> {
-    this.files.set(this.site.url(ask), { body: await answer.text(), status: answer.status });
+    this.files.set(this.site.url(ask), { body: await answer.text(), status: answer.status, type: answer.headers.get('content-type') ?? '' });
   }
 }
 
@@ -219,6 +223,69 @@ describe("the VR edition's offline worker", () => {
     expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
     site.online = false;
     expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+  });
+
+  it.each(['broken body', 'plain text'])('keeps the previous VR launch after a 200 with %s', async (failure) => {
+    const site = new Site();
+    const fetch = site.fetch;
+    let interrupted = true;
+    site.fetch = (ask, init) => {
+      if (!interrupted || !site.url(ask).endsWith('quest-V2.js')) return fetch(ask, init);
+      if (failure === 'plain text') return Promise.resolve(new Response('temporarily unavailable'));
+      return Promise.resolve(new Response(new ReadableStream({
+        start(controller) { controller.error(new Error('connection dropped')); },
+      }), { headers: { 'Content-Type': 'application/javascript' } }));
+    };
+    const { worker, stores } = await visited('V1', site);
+    site.deploy('V2');
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V1'));
+    await expect(startWorker('V2', site, stores).install()).rejects.toThrow();
+    expect(await stores.keys()).toEqual(['mouthlife-vr-V1']);
+    interrupted = false;
+    expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    expect(await bodyOf(await worker.ask('./assets/quest-V2.js'))).toBe('./assets/quest-V2.js of the site');
+  });
+
+  it.each(['', 'assets/quest-V2.js'])('cancels a stalled VR update at ./%s and allows a retry', async (path) => {
+    const site = new Site();
+    const fetch = site.fetch;
+    let aborted = false;
+    site.fetch = (ask, init) => {
+      if (aborted || site.url(ask) !== BASE + path) return fetch(ask, init);
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          aborted = true;
+          reject(new Error('aborted'));
+        });
+      });
+    };
+    const { worker } = await visited('V1', site);
+    site.deploy('V2');
+    vi.useFakeTimers();
+    try {
+      const page = worker.ask('./', { mode: 'navigate' }).then(bodyOf);
+      const limit = new Promise<string>((resolve) => setTimeout(() => resolve('still waiting'), 3000));
+      const result = Promise.race([page, limit]);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await result).toBe(pageOf('V1'));
+      expect(aborted).toBe(true);
+      expect(await bodyOf(await worker.ask('./', { mode: 'navigate' }))).toBe(pageOf('V2'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not copy an older worker’s plain-text error into the next offline build', async () => {
+    const { site, stores, worker } = await visited('V1');
+    const script = './assets/three-AAA.js';
+    await (await stores.open('mouthlife-vr-V1')).put(script, new Response('server error'));
+    expect(await bodyOf(await worker.ask(script))).toBe(script + ' of the site');
+    site.deploy('V2');
+    const next = startWorker('V2', site, stores);
+    await next.install();
+    await next.activate();
+    site.online = false;
+    expect(await bodyOf(await next.ask(script))).toBe(script + ' of the site');
   });
 
   it('rejects a host’s HTML fallback for a missing script on both install and navigation', async () => {

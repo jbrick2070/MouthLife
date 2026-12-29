@@ -21,11 +21,21 @@ function bundlesNamedIn(html) {
   return [...html.matchAll(/(?:src|href)="(\.\/assets\/[^"]+\.(?:js|css))"/g)].map((m) => m[1]);
 }
 
-async function download(file, revalidate) {
-  const res = await fetch(file, revalidate ? { cache: 'no-cache' } : undefined);
+// A static host may serve an error document with a successful status. The browser
+// checks script and style MIME types even when a response comes from an old cache.
+function usableAsset(file, res) {
+  const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (file.endsWith('.js')) return /^(?:application|text)\/(?:x-)?(?:java|ecma)script$/.test(type);
+  if (file.endsWith('.css')) return type === 'text/css';
+  return type !== 'text/html';
+}
+
+async function download(file, revalidate, signal) {
+  const res = await fetch(file, revalidate ? { cache: 'no-cache', signal } : undefined);
   if (res.status !== 200 || res.redirected) throw new Error(`${file} answered ${res.status}`);
   // Some hosts serve their HTML fallback with status 200 when a bundle is absent.
   if (isHashed(file) && /^text\/html\b/i.test(res.headers.get('content-type'))) throw new Error(`${file} answered HTML`);
+  if (isHashed(file) && !usableAsset(file, res)) throw new Error(`${file} has the wrong content type`);
   return res;
 }
 
@@ -34,7 +44,7 @@ async function storeOne(store, earlier, file) {
     // The same name in an earlier build is the same file: no need to download it again.
     for (const old of earlier) {
       const kept = await old.match(file, MATCH);
-      if (kept) return store.put(file, kept);
+      if (kept && usableAsset(file, kept)) return store.put(file, kept);
     }
   }
   const res = await download(file, !isHashed(file));
@@ -64,13 +74,14 @@ async function storeBuild() {
 async function fromStore(request) {
   try {
     const hit = await (await caches.open(STORE)).match(request, MATCH);
-    if (hit) return hit;
     const reqPath = typeof request === 'string' ? request : new URL(request.url).pathname;
-    if (reqPath.includes('/assets/')) {
+    const asset = reqPath.includes('/assets/');
+    if (hit && (!asset || usableAsset(reqPath, hit))) return hit;
+    if (asset) {
       const names = (await caches.keys()).filter((n) => n.startsWith(STORE_PREFIX) && n !== STORE);
       for (const name of names) {
         const fallback = await (await caches.open(name)).match(request, MATCH);
-        if (fallback) return fallback;
+        if (fallback && usableAsset(reqPath, fallback)) return fallback;
       }
     }
     return undefined;
@@ -95,31 +106,52 @@ function pastBrowserCache(request) {
 
 /** A deploy can publish index.html before its entry script. Keep the working page until the new one can start. */
 async function navigate(request) {
-  const res = await fetch(pastBrowserCache(request));
-  if (!res || res.status !== 200 || res.redirected) return (await fromStore(PAGE)) ?? res;
   const fallback = await fromStore(PAGE);
-  if (!fallback) return res;
+  if (!fallback) return fetch(pastBrowserCache(request));
 
+  // Bound the launch check independently of the full offline installation. Cancel
+  // stalled requests so the next navigation can actually retry the same URLs.
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      stageUpdate(request, fallback, controller.signal),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          resolve(fallback);
+          controller.abort();
+        }, 2000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function stageUpdate(request, fallback, signal) {
+  const res = await fetch(pastBrowserCache(request), { signal });
+  if (!res || res.status !== 200 || res.redirected) return fallback;
   const bundles = bundlesNamedIn(await res.clone().text());
   if (!bundles.length) return fallback;
   const changed = [...new Set(bundles.filter((file) => !FILES.includes(file)))];
-  const downloads = [];
+  if (!changed.length) return res;
+  const store = await caches.open(STORE).catch(() => null);
   await Promise.all(changed.map(async (file) => {
     if (!new URL(file, self.registration.scope).href.startsWith(self.registration.scope + 'assets/')) {
       throw new Error('Bundle outside the VR build');
     }
     if (await fromStore(file)) return;
-    downloads.push([file, await download(file, true)]);
+    const asset = await download(file, true, signal);
+    // A dropped body and a full cache both reject put(). Only the latter can
+    // still launch online. Read the other copy on failure to tell them apart.
+    if (store) {
+      try {
+        await store.put(file, asset.clone());
+        return;
+      } catch { /* verify the download below */ }
+    }
+    await asset.arrayBuffer();
   }));
-
-  // Reuse the verified downloads for the browser's module requests. Only a complete worker install
-  // can replace the offline page. If storage fills up, the online page still works.
-  if (downloads.length) {
-    try {
-      const store = await caches.open(STORE);
-      await Promise.all(downloads.map(([file, asset]) => store.put(file, asset)));
-    } catch { /* the browser can still fetch these files */ }
-  }
   return res;
 }
 
