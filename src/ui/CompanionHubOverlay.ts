@@ -2986,9 +2986,18 @@ export class CompanionHubOverlay implements OverlayView {
       }
     });
 
+    // A newer edit, paste, file choice or Apply supersedes any pending read or queued import.
+    let importRevision = 0;
+    const importCurrent = (request: number) => request === importRevision && syncIsCurrent();
+    const txt = this.container.querySelector<HTMLTextAreaElement>('#txt-sync-import');
+    txt?.addEventListener('input', () => {
+      importRevision++;
+      if (this.syncRefusal !== null) showSyncInlineFeedback('');
+    });
+
     this.container.querySelector('#btn-paste-sync')?.addEventListener('click', async () => {
-      const txt = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-import');
       if (!txt || !syncIsCurrent()) return;
+      const request = ++importRevision;
       const initial = txt.value;
       let clip: string | null = null;
       try {
@@ -2996,7 +3005,7 @@ export class CompanionHubOverlay implements OverlayView {
       } catch {
         // Windows deliberately disables programmatic reads. Keyboard paste still works.
       }
-      if (!syncIsCurrent() || txt.value !== initial) return;
+      if (!importCurrent(request) || txt.value !== initial) return;
       if (clip) {
         txt.value = clip;
         showSyncInlineFeedback('✓ Code pasted. Tap Apply Sync Code to use it.');
@@ -3036,6 +3045,21 @@ export class CompanionHubOverlay implements OverlayView {
         }
       }
     };
+    const applyImport = (raw: string, request: number, fromFile: boolean) => {
+      void withSaveWrite(() => {
+        if (!importCurrent(request)) return;
+        try {
+          this.saveSys.importSyncCode(raw);
+          this.statusBanner = 'Code imported! Your save is updated.';
+          this.closeActiveModal();
+        } catch (err) {
+          showImportRefusal(err, fromFile);
+          if (!fromFile) txt?.focus();
+        }
+      }, () => {
+        if (importCurrent(request)) showImportRefusal(new Error('Could not save the imported progress on this device.'), fromFile);
+      });
+    };
     const backupInput = this.container.querySelector<HTMLInputElement>('#file-open-backup');
     this.container.querySelector('#btn-open-backup')?.addEventListener('click', () => {
       if (backupInput && syncIsCurrent()) {
@@ -3046,19 +3070,16 @@ export class CompanionHubOverlay implements OverlayView {
     backupInput?.addEventListener('change', () => {
       const file = backupInput.files?.[0];
       if (!file || !syncIsCurrent()) return;
+      const request = ++importRevision;
       if (file.size > 262144) {
         showImportRefusal(new Error('This code is damaged and can’t be read.'), true);
         return;
       }
-      file
-        .text()
-        .then((text) => withSaveWrite(() => {
-          if (!syncIsCurrent()) return;
-          this.saveSys.importSyncCode(text);
-          this.statusBanner = 'Code imported! Your save is updated.';
-          this.closeActiveModal();
-        }, () => showImportRefusal(new Error('Could not save the imported progress on this device.'), true)))
-        .catch(err => showImportRefusal(err, true));
+      file.text().then(text => {
+        if (importCurrent(request)) applyImport(text, request, true);
+      }, err => {
+        if (importCurrent(request)) showImportRefusal(err, true);
+      });
     });
 
     // Erasing is for grown-ups: the first tap asks the grown-up question, the right answer turns
@@ -3071,20 +3092,7 @@ export class CompanionHubOverlay implements OverlayView {
 
     this.container.querySelector('#btn-apply-sync')?.addEventListener('click', () => {
       if (!syncIsCurrent()) return;
-      const txt = this.container?.querySelector<HTMLTextAreaElement>('#txt-sync-import');
-      const raw = txt?.value.trim() ?? '';
-      void withSaveWrite(() => {
-        if (!syncIsCurrent()) return;
-        try {
-          this.saveSys.importSyncCode(raw);
-          this.statusBanner = 'Code imported! Your save is updated.';
-          this.closeActiveModal();
-        } catch (err) {
-          // Keep the sheet open with the pasted text for a correction or another attempt.
-          showImportRefusal(err);
-          txt?.focus();
-        }
-      }, () => showImportRefusal(new Error('Could not save the imported progress on this device.')));
+      applyImport(txt?.value.trim() ?? '', ++importRevision, false);
     });
   }
 

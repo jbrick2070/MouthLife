@@ -188,6 +188,35 @@ describe('Profile and Sync across tabs', () => {
     view.dispose();
   });
 
+  it('leaves a corrected code alone when an earlier Apply is waiting for storage', () => {
+    const { paste, apply, status, hub, view } = tabs('sync');
+    paste.value = 'bad';
+    apply.dispatchEvent(new Event('click'));
+    expect(status.textContent).not.toBe('');
+    let release!: () => void;
+    Object.assign(window, { navigator: { locks: { request: (_key: string, _opts: unknown, run: (lock: object) => void) => {
+      release = () => run({});
+      return Promise.resolve();
+    } } } });
+    apply.dispatchEvent(new Event('click'));
+    paste.value = 'new draft';
+    paste.dispatchEvent(new Event('input'));
+    release();
+    expect(status.textContent).toBe('');
+    expect(hub.activeModal).toBe('sync');
+    view.dispose();
+  });
+
+  it('ignores a delayed file after a later edit even if the draft ends up identical', async () => {
+    const { paste, file, current, hub, view } = tabs('sync');
+    file.files.push({ size: 100, text: async () => current.exportSyncCode() });
+    file.dispatchEvent(new Event('change'));
+    paste.dispatchEvent(new Event('input'));
+    await Promise.resolve();
+    expect(hub.activeModal).toBe('sync');
+    view.dispose();
+  });
+
   it('checks storage at Apply even when a cross-tab notification is queued', () => {
     const { hub, paste, current, other, stored, apply, view } = tabs('sync');
     current.getSave().totalBrushStamps = 6;
