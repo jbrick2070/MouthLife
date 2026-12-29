@@ -99,7 +99,7 @@ class Site {
   files = new Map<string, { body: string; type: string }>();
   online = true;
   /** A request can fail before the headers, in the body or with an error page. */
-  readonly interruptions = new Map<string, () => Response>();
+  readonly interruptions = new Map<string, (init?: RequestInit) => Response | Promise<Response>>();
   /** Every path the host was asked for, in order ('' is the page itself). */
   asked: string[] = [];
   workerRevision = 0;
@@ -161,14 +161,14 @@ class Site {
   }
 
   /** The network, for the page and for the worker alike. */
-  readonly fetch = (ask: Ask): Promise<Response> =>
+  readonly fetch = (ask: Ask, init?: RequestInit): Promise<Response> =>
     this.track(async () => {
       const url = this.address(ask);
       if (!this.online || !url.startsWith(this.base)) throw new TypeError('Failed to fetch');
       const path = url.slice(this.base.length).split('?')[0]; // a static host ignores ?queries
       this.asked.push(path);
       const interruption = this.interruptions.get(path);
-      if (interruption) return interruption();
+      if (interruption) return interruption(init);
       const file = this.files.get(path);
       if (!file) return new Response('<!DOCTYPE html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
       const headers = { 'content-type': file.type, 'cache-control': 'max-age=600', vary: 'Accept-Encoding' };
@@ -1264,6 +1264,56 @@ describe('offline copy of the game: storing never gets in the way of the answer'
     expect(worker.problems).toEqual([]);
     phone.site.pageCopyCannotBeRead = false;
     expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
+  });
+
+  it('keeps the background page refresh out of the browser HTTP cache used by the next tab', async () => {
+    const phone = await phoneWithV1();
+    const modes: (RequestCache | undefined)[] = [];
+    phone.site.interruptions.set('', (init) => {
+      modes.push(init?.cache);
+      return new Response('offline', { status: 503 });
+    });
+    await phone.worker!.message({ type: 'precache', urls: [phone.site.base + 'assets/index-V1.js'] });
+    expect(modes).toEqual(['no-store']);
+    expect(phone.pageAt('./')).toBe('V1');
+  });
+
+  it.each(['', 'index.html'])('opens the saved game if %s stalls before headers, then retries', async (path) => {
+    const phone = await phoneWithV1();
+    phone.site.deploy('V2');
+    let release!: (res: Response) => void;
+    phone.site.interruptions.set(path, () => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let answer: Response | undefined;
+      const pending = phone.worker!.fetch(navigation(phone.site.base + path + '?launch=1')).then((res) => { answer = res; });
+      await vi.advanceTimersByTimeAsync(2500);
+      const early = answer;
+      release(new Response('late', { status: 503 }));
+      await pending;
+      expect(early).toBeDefined();
+      expect(versionOf(await early!.text())).toBe('V1');
+    } finally {
+      vi.useRealTimers();
+    }
+    phone.site.interruptions.clear();
+    expect(await phone.open({ online: true })).toEqual(startsWith('V2'));
+  });
+
+  it('keeps waiting for slow headers without a saved game', async () => {
+    const phone = await phoneWithV1();
+    phone.store.caches.clear();
+    let release!: (res: Response) => void;
+    phone.site.interruptions.set('', () => new Promise<Response>((resolve) => { release = resolve; }));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = phone.worker!.fetch(navigation(phone.site.base));
+      await vi.advanceTimersByTimeAsync(2500);
+      release(new Response('slow reply'));
+      expect(await (await pending).text()).toBe('slow reply');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('a stalled store cannot block an online launch indefinitely', async () => {

@@ -105,6 +105,10 @@ function bundlesAreStored(cache, html, pageUrl, fetchMissing) {
   return Promise.all(urls.map((u) => bundleReady(cache, u, fetchMissing))).then((stored) => stored.every(Boolean));
 }
 
+async function savedPage(cache) {
+  return (await cache.match('./index.html', MATCH)) || cache.match('./', MATCH);
+}
+
 // Stage only the scripts and styles needed at startup, and only when there is a previous game.
 // The browser's module requests then find the staged files in the normal cache-first path.
 async function pageForLaunch(req, res) {
@@ -112,7 +116,7 @@ async function pageForLaunch(req, res) {
   let timer;
   async function check() {
     const cache = await caches.open(CACHE_NAME);
-    const prior = (await cache.match('./index.html', MATCH)) || (await cache.match('./', MATCH));
+    const prior = await savedPage(cache);
     if (!prior || prior.redirected) return res;
     fallback = prior;
     if (res.status >= 500) return prior;
@@ -179,7 +183,9 @@ function storeLater(event, key, copy) {
 // both names it is opened by. Should the host hold a newer page by now, its bundles are downloaded
 // first, and if one of them cannot be had the page stored before stays.
 function storeStartedPage(cache) {
-  return fetch('./').then((res) => {
+  // Keep this background request out of the HTTP cache. Otherwise a stalled refresh
+  // can hold the cache entry open and block the next tab's navigation to the same URL.
+  return fetch('./', { cache: 'no-store' }).then((res) => {
     if (!res || res.status !== 200) return undefined;
     const second = res.clone();
     return storeShell(cache, './', res, true).then(() => storeShell(cache, './index.html', second));
@@ -343,6 +349,44 @@ self.addEventListener('message', (event) => {
   );
 });
 
+// A connection can stall before the host sends even the page headers. Only abandon
+// that request when a saved game can take its place. A first visit still needs the host.
+async function fetchShell(event, req, gameNavigation) {
+  let res;
+  if (gameNavigation) {
+    const controller = new AbortController();
+    const network = fetch(req, { signal: controller.signal });
+    let timer;
+    try {
+      const saved = new Promise((resolve) => {
+        timer = setTimeout(async () => {
+          try {
+            const cache = await caches.open(CACHE_NAME);
+            const prior = await savedPage(cache);
+            if (prior && !prior.redirected) resolve({ prior });
+          } catch {
+            // A missing or unavailable store leaves the network request in charge.
+          }
+        }, UPDATE_WAIT_MS);
+      });
+      const result = await Promise.race([network.then((response) => ({ response })), saved]);
+      if (result.prior) {
+        controller.abort();
+        return result.prior;
+      }
+      res = result.response;
+    } finally {
+      clearTimeout(timer);
+    }
+  } else {
+    res = await fetch(req);
+  }
+  if (res && res.status === 200) storeLater(event, req, res.clone());
+  // Keep client errors and unrelated requests unchanged.
+  if (gameNavigation && res && (res.status === 200 || res.status >= 500)) return pageForLaunch(req, res);
+  return res;
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -382,18 +426,7 @@ self.addEventListener('fetch', (event) => {
 
   // HTML navigation & app shell: network-first so deployments never go stale, fallback to cache offline
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.status === 200) {
-          storeLater(event, req, res.clone());
-        }
-        // During a temporary server outage prefer the saved game. Keep client errors
-        // (including missing or restricted pages) and unrelated requests unchanged.
-        if (res && (res.status === 200 || res.status >= 500) && req.mode === 'navigate' && isGamePage(url)) {
-          return pageForLaunch(req, res);
-        }
-        return res;
-      })
+    fetchShell(event, req, req.mode === 'navigate' && isGamePage(url))
       .catch(() =>
         caches.match(req, MATCH).then((cached) => cached || (req.mode === 'navigate' ? caches.match('./index.html', MATCH) : Response.error()))
       )
