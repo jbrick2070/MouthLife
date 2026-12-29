@@ -130,6 +130,30 @@ describe('music deck: preloaded opener and the synth hand-over', () => {
     expect(deck.isAudible()).toBe(true);
   });
 
+  it('primes the packaged Windows decks with the same silent bytes through one local blob', async () => {
+    g.Audio = GatedAudio;
+    GatedAudio.all.length = 0;
+    GatedAudio.inGesture = true;
+    try {
+      vi.stubGlobal('location', { protocol: 'https:', host: 'mouthlife' });
+      new MusicTrackDeck(fakeCtx(), {} as AudioNode, '/music/', FILES).unlock();
+      const web = GatedAudio.all[0].src;
+      expect(web).toMatch(/^data:audio\/wav/);
+      vi.stubGlobal('location', { protocol: 'app:', host: 'mouthlife' });
+      new MusicTrackDeck(fakeCtx(), {} as AudioNode, '/music/', FILES).unlock();
+      const [a, b] = GatedAudio.all.slice(-2);
+      expect(a.src).toMatch(/^blob:/);
+      expect(b.src).toBe(a.src);
+      const clip = await fetch(a.src);
+      expect(clip.headers.get('content-type')).toBe('audio/wav');
+      expect(await clip.arrayBuffer()).toEqual(await (await fetch(web)).arrayBuffer());
+    } finally {
+      GatedAudio.inGesture = false;
+      GatedAudio.all.length = 0;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('M22: a refused first touch leaves both decks eligible, and the next tap unlocks them for hands-free play', async () => {
     g.Audio = GatedAudio;
     GatedAudio.all.length = 0;

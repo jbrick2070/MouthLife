@@ -14,6 +14,18 @@ export const TRACK_CROSSFADE_SEC = 0.85;
 const SILENT_WAV =
   'data:audio/wav;base64,UklGRkQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YSAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==';
 
+// The Windows host allows local blob media but rejects data URLs. Reuse one
+// silent clip for both decks and retries for the lifetime of this document.
+let windowsSilence: string | undefined;
+function silentClip(): string {
+  if (globalThis.location?.protocol !== 'app:' || globalThis.location.host !== 'mouthlife') return SILENT_WAV;
+  if (!windowsSilence) {
+    const bytes = Uint8Array.from(atob(SILENT_WAV.split(',')[1]), (char) => char.charCodeAt(0));
+    windowsSilence = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }));
+  }
+  return windowsSilence;
+}
+
 interface Deck {
   el: HTMLAudioElement;
   gain: GainNode;
@@ -167,7 +179,7 @@ export class MusicTrackDeck {
       // The preloaded opener starts inside this tap too (its gain is still 0, so it is silent), or
       // iOS may refuse to play it later; sync() keeps it going if it is the one wanted. An empty
       // deck plays a silent clip instead.
-      if (!opener) deck.el.src = SILENT_WAV;
+      if (!opener) deck.el.src = silentClip();
       const token = ++this.primeSeq;
       const p = deck.el.play();
       if (!p) {
