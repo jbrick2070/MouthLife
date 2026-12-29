@@ -112,6 +112,8 @@ public final class AppCoordinator {
     public private(set) var healthAsked = false
     public private(set) var healthPermissionInFlight = false
     public private(set) var erasePending = false
+    // Keep the first tap's cutoff even when storage initially refuses the erase intent.
+    @ObservationIgnored private var pendingEraseCutoff: Date?
     @ObservationIgnored private var healthRequestGeneration = 0
     private var healthPermissionPending: Bool {
         UserDefaults.standard.bool(forKey: Self.healthPermissionPendingDefaultsKey)
@@ -2654,7 +2656,7 @@ public final class AppCoordinator {
             #endif
             // Health access taken away in Settings meanwhile: show it as off (the heart comes back).
             if healthLogOn && !HealthBrushLog.isAllowed { healthLogOn = false }
-            if healthLogOn { HealthBrushLog.retryPendingWrites() }
+            if healthLogOn && !erasePending { HealthBrushLog.retryPendingWrites() }
             if HealthBrushLog.isDenied { HealthBrushLog.discardPendingWrites() }
             healthAskMayShow()
             // A brush card whose floss offer ran out while away goes now.
@@ -2922,7 +2924,6 @@ public final class AppCoordinator {
         healthPermissionInFlight = false
         healthPrompt = nil
         brushAfterHealthAnswer = false
-        HealthBrushLog.discardPendingWrites()
 
         let outcome = SaveEraseRunner.run(
             saveSystem: saveSystem,
@@ -2930,8 +2931,9 @@ public final class AppCoordinator {
             intentKey: Self.saveEraseIntentDefaultsKey,
             watchCutoffKey: Self.watchEraseCutoffDefaultsKey,
             erasedKeys: Self.erasedDefaultsKeys,
-            now: Date(),
+            now: pendingEraseCutoff ?? Date(),
             nowEpochMs: CompanionArchSim.currentEpochMs(),
+            discardPendingWrites: { HealthBrushLog.discardPendingWrites() },
             eraseDiagnostics: {
                 // A test build's diary of what the app was doing goes too ("erase all saved data").
                 AppDiagnostics.shared.eraseEverything()
@@ -2967,6 +2969,7 @@ public final class AppCoordinator {
             selectedWorldId = "world_1"
         }
 
+        pendingEraseCutoff = outcome.isComplete ? nil : outcome.intent.cutoff
         guard outcome.isComplete else {
             erasePending = true
             return

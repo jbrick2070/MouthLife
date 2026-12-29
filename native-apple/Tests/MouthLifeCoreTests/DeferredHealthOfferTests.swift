@@ -228,6 +228,80 @@ final class DeferredHealthOfferTests: XCTestCase {
         XCTAssertNil(SaveEraseRunner.loadIntent(from: defaults, intentKey: intentKey))
     }
 
+    func testRefusedEraseIntentLeavesWatchCutoffAndProgressUntouched() {
+        let storage = FakeSaveStorage()
+        let defaults = FakeEraseDefaults()
+        let earlier = t0.addingTimeInterval(-500)
+        defaults.values["cutoff"] = earlier
+        defaults.values["hints"] = ["existing"]
+        defaults.blockedWriteKeys = ["intent"]
+        let system = SaveSystem(bus: EventBus(), storage: storage)
+        var played = system.load(nowEpochMs: 1_000)
+        played.fluorideIons = 250
+        _ = system.save(played, nowEpochMs: 1_100)
+        let before = storage.values
+        var erasedDiary = false
+        let outcome = SaveEraseRunner.run(
+            saveSystem: system, defaults: defaults, intentKey: "intent", watchCutoffKey: "cutoff",
+            erasedKeys: ["hints"], now: t0, nowEpochMs: 2_000,
+            discardPendingWrites: { XCTFail("Pending writes must survive a refused intent") },
+            eraseDiagnostics: { erasedDiary = true; return true }
+        )
+        XCTAssertFalse(outcome.isComplete)
+        XCTAssertEqual(outcome.failedSteps, ["intent"])
+        XCTAssertNil(outcome.save)
+        XCTAssertFalse(erasedDiary)
+        XCTAssertEqual(defaults.date(forKey: "cutoff"), earlier)
+        XCTAssertEqual(defaults.object(forKey: "hints") as? [String], ["existing"])
+        XCTAssertEqual(storage.values, before)
+        let relaunched = SaveSystem(bus: EventBus(), storage: storage)
+        XCTAssertEqual(relaunched.load(nowEpochMs: 3_000).fluorideIons, 250)
+    }
+
+    func testWatchDeliveryAcrossRelaunchAndEraseRetryUsesOriginalCutoff() throws {
+        let storage = FakeSaveStorage()
+        let defaults = FakeEraseDefaults()
+        let watch = WatchReceiptStore(read: { defaults.data(forKey: $0) }, write: { defaults.set($1, forKey: $0) })
+        func launch() -> SaveSystem {
+            let system = SaveSystem(bus: EventBus(), storage: storage)
+            _ = system.load(nowEpochMs: 1_700_000_000_000)
+            return system
+        }
+        var discarded = 0
+        func erase(at time: Date) -> SaveEraseOutcome {
+            SaveEraseRunner.run(saveSystem: launch(), defaults: defaults, intentKey: "intent",
+                                watchCutoffKey: "cutoff", erasedKeys: [], now: time,
+                                nowEpochMs: Int64(time.timeIntervalSince1970 * 1_000),
+                                discardPendingWrites: { discarded += 1 })
+        }
+        defaults.blockedWriteKeys = ["cutoff"]
+        XCTAssertFalse(erase(at: t0).isComplete)
+        XCTAssertEqual(discarded, 0)
+        defaults.blockedWriteKeys = []
+        let retry = t0.addingTimeInterval(500)
+        XCTAssertTrue(erase(at: retry).isComplete)
+        XCTAssertEqual(discarded, 1)
+        let cutoff = try XCTUnwrap(defaults.date(forKey: "cutoff"))
+        XCTAssertEqual(cutoff, t0)
+        let initial = launch().getSave()
+        var old = WatchBrushRecord(sessionId: "old", brushedSec: 120, floss: .skipped, rinse: .timed,
+                                   rinseOffered: true, completedAt: retry)
+        old.brushingEndedAt = t0
+        let fresh = WatchBrushRecord(sessionId: "new", brushedSec: 120, floss: .skipped, rinse: .timed,
+                                     rinseOffered: true, completedAt: t0.addingTimeInterval(300))
+        for attempt in 0...1 {
+            let retired = try XCTUnwrap(watch.receive(old, to: launch(), erasedAt: cutoff, now: retry))
+            XCTAssertFalse(retired.notify)
+            XCTAssertEqual(retired.ack.ionsAwarded, 0)
+            let paid = try XCTUnwrap(watch.receive(fresh, to: launch(), erasedAt: cutoff, now: retry))
+            XCTAssertEqual(paid.notify, attempt == 0)
+            XCTAssertEqual(paid.ack.ionsAwarded, 75)
+        }
+        let final = launch().getSave()
+        XCTAssertEqual(final.totalBrushStamps, initial.totalBrushStamps + 1)
+        XCTAssertEqual(final.fluorideIons, initial.fluorideIons + 75)
+    }
+
     func testEraseRunnerRefusesProgressWhenCutoffWriteFails() {
         let storage = FakeSaveStorage()
         let defaults = FakeEraseDefaults()

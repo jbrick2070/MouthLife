@@ -186,26 +186,24 @@ public enum SaveEraseRunner {
         erasedKeys: [String],
         now: Date = Date(),
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs(),
+        discardPendingWrites: () -> Void = {},
         eraseDiagnostics: () -> Bool = { true }
     ) -> SaveEraseOutcome {
         var intent = loadIntent(from: defaults, intentKey: intentKey) ?? SaveEraseIntent(cutoff: now)
         var failedSteps: [String] = []
 
-        // 1. Write and verify the Watch erase cutoff and the erase intent before any destructive step.
+        // 1. A refused intent must not advance the Watch cutoff or erase anything.
+        // If only the cutoff fails, a relaunch can still retry with the original date.
+        guard persistIntent(intent, to: defaults, intentKey: intentKey) else {
+            return SaveEraseOutcome(intent: intent, save: nil, isComplete: false, failedSteps: ["intent"])
+        }
         if defaults.date(forKey: watchCutoffKey) != intent.cutoff {
             defaults.set(intent.cutoff, forKey: watchCutoffKey)
         }
-        let cutoffVerified = defaults.date(forKey: watchCutoffKey) == intent.cutoff
-        if !cutoffVerified {
-            failedSteps.append("cutoff")
+        guard defaults.date(forKey: watchCutoffKey) == intent.cutoff else {
+            return SaveEraseOutcome(intent: intent, save: nil, isComplete: false, failedSteps: ["cutoff"])
         }
-        let intentPersisted = persistIntent(intent, to: defaults, intentKey: intentKey)
-        if !intentPersisted {
-            failedSteps.append("intent")
-        }
-        if !cutoffVerified {
-            return SaveEraseOutcome(intent: intent, save: nil, isComplete: false, failedSteps: failedSteps)
-        }
+        discardPendingWrites()
 
         // 2. Remove device-local defaults keys and verify each one reads back nil. A retry looks again:
         // the app may have written one of them since (Home's tips, a brush setting, the Health offer).
