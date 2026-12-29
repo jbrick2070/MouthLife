@@ -3211,6 +3211,9 @@ textarea:focus-visible {
   pointer-events: none;
 }
 
+/* The desktop buttons sit directly over bright enamel and water. */
+.desktop-hotkey-bar .surge-meter-btn { background-color: #092439; }
+
 .surge-meter-btn.surge-ready {
   border-color: #5eead4 !important;
   box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.32), 0 0 14px rgba(45, 212, 191, 0.48);
@@ -3859,6 +3862,60 @@ textarea:focus-visible {
     margin: 0;
   }
 }
+/* A shallow mouse window also gets the compact HUD. Keep the stick and
+   hints on the left and stack the actions on the right. Only the buttons
+   take clicks, including while the two hints fade away. */
+@media (min-width: 640px) and (max-height: 520px) and (pointer: fine) and (hover: hover) {
+  html:not([data-duo-axis]) .hud-bottom {
+    display: grid;
+    align-items: end;
+  }
+  html:not([data-duo-axis]) .hud-bottom .thumb-deck {
+    grid-area: 1 / 1;
+    width: auto;
+    margin: 0;
+    justify-self: start;
+  }
+  html:not([data-duo-axis]) .hud-bottom .desktop-hotkey-bar {
+    grid-area: 1 / 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 32vw);
+    align-self: end;
+    width: 100%;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    pointer-events: none;
+  }
+  html:not([data-duo-axis]) .desktop-hotkey-bar .pill-badge {
+    grid-column: 1;
+    justify-self: start;
+    margin-inline-start: 96px;
+    max-width: min(220px, 35vw - 96px);
+    padding: 3px 6px;
+    background: rgba(4, 16, 28, 0.88);
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    text-align: center;
+  }
+  html:not([data-duo-axis]) #hud-move-hint { grid-row: 2; align-self: end; }
+  html:not([data-duo-axis]) #hud-fullscreen-hint { grid-row: 3; align-self: start; }
+  html:not([data-duo-axis]) .desktop-hotkey-bar button {
+    grid-column: 2;
+    justify-self: end;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-wrap: balance;
+    pointer-events: auto;
+  }
+}
 /* Between the phone layout and the wide desktop layout the city name, timer
    and comfort meter can wrap to four lines between the buttons. Give them a row. */
 @media (min-width: 701px) and (max-width: 999px) and (min-height: 521px) and (orientation: landscape) and (pointer: fine) and (hover: hover) {
@@ -3889,13 +3946,13 @@ textarea:focus-visible {
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-arrival .journey-ship { width: 38px; }
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-arrival .arrival-hint { display: block; }
   html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-arrival .arrival-detail { display: none; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .hud-bottom {
+  html:not([data-duo-axis]) .hub-shell .hud-bottom {
     flex-direction: row-reverse;
     justify-content: space-between;
     align-items: flex-end;
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .thumb-deck { width: auto; margin: 0; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .desktop-hotkey-bar {
+  html:not([data-duo-axis]) .hub-shell .thumb-deck { width: auto; margin: 0; }
+  html:not([data-duo-axis]) .hub-shell .desktop-hotkey-bar {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-self: flex-end;
@@ -3912,7 +3969,7 @@ textarea:focus-visible {
     box-shadow: none;
     pointer-events: none;
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .desktop-hotkey-bar .pill-badge {
+  html:not([data-duo-axis]) .hub-shell .desktop-hotkey-bar .pill-badge {
     background: rgba(4, 16, 28, 0.85);
     white-space: normal;
   }
@@ -3942,14 +3999,14 @@ textarea:focus-visible {
       max-width: calc(24vw - 140px);
     }
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) .desktop-hotkey-bar button {
+  html:not([data-duo-axis]) .hub-shell .desktop-hotkey-bar button {
     pointer-events: auto;
     max-width: 100%;
     white-space: normal;
   }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
-  html:not([data-duo-axis]) :is(.canal-stage, .vault-stage, .reef-stage) #btn-desk-scan { grid-area: 3 / 1; }
+  html:not([data-duo-axis]) .hub-shell #btn-desk-floss { grid-area: 1 / 2 / 3; justify-self: end; }
+  html:not([data-duo-axis]) .hub-shell #btn-desk-surge { grid-area: 3 / 2; justify-self: end; }
+  html:not([data-duo-axis]) .hub-shell #btn-desk-scan { grid-area: 3 / 1; }
 }
 /* On a wide, short desktop keep the arrival under the clock, clear of
    both the wing tips and the gem. */

@@ -49,6 +49,15 @@ describe('L05 Steer OFF shows the thumbstick on a desktop', () => {
     expect(desktop).toMatch(/\.thumb-deck \.actuator-cluster\s*\{[^}]*display:\s*none/);
   });
 
+  it('keeps the middle of a short desktop window clickable between the stick and the actions', () => {
+    const compact = mediaBlock(read('src/styles/main.css'),
+      '(min-width: 640px) and (max-height: 520px) and (pointer: fine) and (hover: hover)');
+    expect(compact).toMatch(/\.hud-bottom \.desktop-hotkey-bar\s*\{[^}]*background:\s*none[^}]*pointer-events:\s*none/);
+    expect(compact).toMatch(/\.desktop-hotkey-bar button\s*\{[^}]*grid-column:\s*2[^}]*pointer-events:\s*auto/);
+    expect(compact).toMatch(/\.desktop-hotkey-bar \.pill-badge\s*\{[^}]*grid-column:\s*1/);
+    expect(compact).not.toContain('.pad-hidden');
+  });
+
   it('still promises the pad that the stylesheet now shows', () => {
     expect(read('src/ui/TelemetryHudOverlay.ts')).toContain('Thumb Pad ON, steer with the bottom-left pad');
   });
