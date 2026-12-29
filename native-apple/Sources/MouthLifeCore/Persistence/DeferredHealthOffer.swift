@@ -7,6 +7,9 @@ import Foundation
 /// asks again once Home is clear. It clears only on an explicit answer, a Settings Health decision,
 /// or Erase Save. The catch-up candidate expires at `catchUpSec` (3,600 s) independently of `isDue`.
 public struct DeferredHealthOfferState: Codable, Equatable, Sendable {
+    /// Device-local retry queue for brushes that have not yet been saved to Health.
+    public static let pendingBrushesKey = "mouthlife.health.pendingBrushes"
+
     public struct Candidate: Codable, Equatable, Sendable {
         public var sec: Double
         public var endedAt: Date
@@ -183,7 +186,7 @@ public enum SaveEraseRunner {
         defaults: EraseDefaultsBackend,
         intentKey: String,
         watchCutoffKey: String,
-        erasedKeys: [String],
+        erasedKeys deviceKeys: [String],
         now: Date = Date(),
         nowEpochMs: Int64 = CompanionArchSim.currentEpochMs(),
         discardPendingWrites: () -> Void = {},
@@ -204,6 +207,9 @@ public enum SaveEraseRunner {
             return SaveEraseOutcome(intent: intent, save: nil, isComplete: false, failedSteps: ["cutoff"])
         }
         discardPendingWrites()
+        // Clearing the in-memory queue does not prove its persisted copy was removed.
+        // Include it in both readbacks so a failed removal keeps the original erase intent.
+        let erasedKeys = deviceKeys + [DeferredHealthOfferState.pendingBrushesKey]
 
         // 2. Remove device-local defaults keys and verify each one reads back nil. A retry looks again:
         // the app may have written one of them since (Home's tips, a brush setting, the Health offer).

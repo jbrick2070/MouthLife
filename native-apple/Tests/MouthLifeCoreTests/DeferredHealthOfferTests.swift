@@ -279,6 +279,37 @@ final class DeferredHealthOfferTests: XCTestCase {
         XCTAssertEqual(relaunched.load(nowEpochMs: 3_000).fluorideIons, 250)
     }
 
+    func testEraseChecksPersistedHealthQueueBeforeSuccessAndRetriesAfterRelaunch() {
+        let defaults = FakeEraseDefaults()
+        let storage = FakeSaveStorage()
+        let queue = "mouthlife.health.pendingBrushes"
+        let data = Data("queued brush".utf8)
+        defaults.set(data, forKey: queue)
+        defaults.blockedRemoveKeys = [queue]
+        func erase(at now: Date) -> SaveEraseOutcome {
+            let save = SaveSystem(bus: EventBus(), storage: storage)
+            _ = save.load(nowEpochMs: 1_000)
+            return SaveEraseRunner.run(
+                saveSystem: save, defaults: defaults, intentKey: "intent", watchCutoffKey: "cutoff",
+                erasedKeys: [], now: now, nowEpochMs: 2_000,
+                discardPendingWrites: { defaults.removeObject(forKey: queue) }
+            )
+        }
+
+        let failed = erase(at: t0)
+        XCTAssertFalse(failed.isComplete)
+        XCTAssertTrue(failed.failedSteps.contains("keys"))
+        XCTAssertEqual(defaults.data(forKey: queue), data)
+        XCTAssertEqual(SaveEraseRunner.loadIntent(from: defaults, intentKey: "intent")?.keysCleared, false)
+
+        defaults.blockedRemoveKeys = []
+        let retry = erase(at: t0.addingTimeInterval(600))
+        XCTAssertTrue(retry.isComplete)
+        XCTAssertEqual(retry.intent.cutoff, t0)
+        XCTAssertNil(defaults.object(forKey: queue))
+        XCTAssertNil(defaults.object(forKey: "intent"))
+    }
+
     func testWatchDeliveryAcrossRelaunchAndEraseRetryUsesOriginalCutoff() throws {
         let storage = FakeSaveStorage()
         let defaults = FakeEraseDefaults()

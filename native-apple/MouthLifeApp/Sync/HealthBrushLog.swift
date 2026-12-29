@@ -1,6 +1,7 @@
 import Foundation
 #if os(iOS) && canImport(HealthKit)
 import HealthKit
+import MouthLifeCore
 #endif
 
 /// Saves each brush to Apple Health as a Toothbrushing entry, once a grown-up turns it on (in
@@ -24,7 +25,7 @@ enum HealthBrushLog {
     #if os(iOS) && canImport(HealthKit)
     private static let store = HKHealthStore()
     private static var brushType: HKCategoryType { HKCategoryType(.toothbrushingEvent) }
-    private static let pendingKey = "mouthlife.health.pendingBrushes"
+    private static let pendingKey = DeferredHealthOfferState.pendingBrushesKey
     private static let pendingLimit = 32
     private struct PendingBrush: Codable, Equatable {
         let sessionId: String
