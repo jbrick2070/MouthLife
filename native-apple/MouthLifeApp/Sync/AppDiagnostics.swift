@@ -69,8 +69,12 @@ final class AppDiagnostics: NSObject, @unchecked Sendable {
         diary = TestDiary(fileURL: dir?.appendingPathComponent("diary.txt"))
         super.init()
         guard Self.isTestBuild else {
-            // The App Store build keeps nothing; a TestFlight build installed before it may have
-            // left its diary and reports behind: they go now (agy review BUG-21).
+            // A previous beta can leave a crash marker and a temporary share copy
+            // outside the diagnostics folder. Discard both on a non-test launch.
+            UserDefaults.standard.removeObject(forKey: Self.foregroundBuildKey)
+            watchQueue.async {
+                try? FileManager.default.removeItem(at: Self.exportFileURL)
+            }
             removeLeftoverDiagnostics()
             return
         }

@@ -41,6 +41,23 @@ final class BetaFeedbackTests: XCTestCase {
 
     // MARK: - TestDiary
 
+    // The application target is outside the Swift package. Pin the launch and sharing
+    // gates here alongside the tests of the underlying diary.
+    func testNonTestLaunchClearsThePreviousTestBuildsDiagnostics() throws {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("MouthLifeApp")
+        let source = try String(contentsOf: app.appendingPathComponent("Sync/AppDiagnostics.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "guard Self.isTestBuild else {"))
+        let end = try XCTUnwrap(source.range(of: "return", range: start.upperBound..<source.endIndex))
+        let cleanup = source[start.upperBound..<end.lowerBound]
+        XCTAssertTrue(cleanup.contains("UserDefaults.standard.removeObject(forKey: Self.foregroundBuildKey)"))
+        XCTAssertTrue(cleanup.contains("removeLeftoverDiagnostics()"))
+        XCTAssertTrue(cleanup.contains("removeItem(at: Self.exportFileURL)"))
+        let settings = try String(contentsOf: app.appendingPathComponent("UI/Sheets/ProfileAndSettingsSheet.swift"), encoding: .utf8)
+        XCTAssertNotNil(settings.range(of: #"if AppDiagnostics\.isTestBuild \{\s+ShareLink\(\s+item: TestDiaryFile\("#, options: .regularExpression))
+    }
+
     private func makeDiary(keep: Int = 250, max: Int = 400) -> (TestDiary, URL) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("mouthlife-diary-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
