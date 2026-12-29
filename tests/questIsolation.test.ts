@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, extname, join, relative, resolve } from 'node:path';
+import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import type { ConfigEnv, Plugin, UserConfig } from 'vite';
 import { describe, expect, it } from 'vitest';
 import viteConfig from '../vite.config';
@@ -91,7 +91,7 @@ function walk(entry: string, questDir = QUEST_DIR, strict = true, root = ROOT): 
     for (const spec of specifiers(source)) {
       if (!spec.startsWith('.') && !spec.startsWith('/')) continue; // packages and virtual modules
       const raw = specifierPath(file, spec, root);
-      if (raw === questDir || raw.startsWith(questDir + '/')) seen.add(raw);
+      if (raw === questDir || raw.startsWith(questDir + sep)) seen.add(raw);
       const target = resolveSpecifier(file, spec, root);
       if (!target) {
         // A picture or other asset named by new URL(...) may live elsewhere (a public folder);
@@ -105,7 +105,7 @@ function walk(entry: string, questDir = QUEST_DIR, strict = true, root = ROOT): 
     }
     for (const pattern of globPatterns(source)) {
       // A glob pointing into the Quest folder counts even if it matches nothing today.
-      if (resolve(dirname(file), pattern).startsWith(questDir + '/')) seen.add(resolve(dirname(file), pattern));
+      if (resolve(dirname(file), pattern).startsWith(questDir + sep)) seen.add(resolve(dirname(file), pattern));
       queue.push(...expandGlob(file, pattern));
     }
   }
@@ -113,7 +113,7 @@ function walk(entry: string, questDir = QUEST_DIR, strict = true, root = ROOT): 
 }
 
 const inQuest = (files: Set<string>, questDir = QUEST_DIR) =>
-  [...files].filter((f) => f === questDir || f.startsWith(questDir + '/'));
+  [...files].filter((f) => f === questDir || f.startsWith(questDir + sep));
 
 describe('the web entry never reaches the Quest code', () => {
   it('walks src/main.ts without touching src/quest/', () => {
@@ -176,7 +176,7 @@ describe('the web entry never reaches the Quest code', () => {
       for (const f of readdirSync(dir)) {
         const p = join(dir, f);
         if (statSync(p).isDirectory()) scan(p);
-        else if (CODE.test(p) && specifiers(readFileSync(p, 'utf8')).includes('iwer')) importers.push(relative(ROOT, p));
+        else if (CODE.test(p) && specifiers(readFileSync(p, 'utf8')).includes('iwer')) importers.push(relative(ROOT, p).split(sep).join('/'));
       }
     };
     scan(join(ROOT, 'src'));
@@ -325,7 +325,7 @@ it('the smoke script checks builds against the same shared allow-list', () => {
 });
 
 describe.skipIf(!existsSync(join(DIST_QUEST, 'index.html')))('dist-quest/ (skipped when absent: run npm run build:quest)', () => {
-  const files = existsSync(DIST_QUEST) ? listFiles(DIST_QUEST).map((p) => relative(DIST_QUEST, p)) : [];
+  const files = existsSync(DIST_QUEST) ? listFiles(DIST_QUEST).map((p) => relative(DIST_QUEST, p).split(sep).join('/')) : [];
 
   it('stores every file it holds for offline play, with its own worker and not the web game\'s', () => {
     const worker = readFileSync(join(DIST_QUEST, 'sw.js'), 'utf8');

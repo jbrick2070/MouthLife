@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { TUNING } from '../src/quest/tuning';
 import { HALO_CORE } from '../src/quest/cockpit/cabLamps';
@@ -114,7 +114,7 @@ function smoothstepCalls(): Call[] {
         const args = argsAt(body, m.index + m[0].length - 1);
         expect(args, `${relative(ROOT, path)}:${line}: a smoothstep call that doesn't parse`).not.toBeNull();
         expect(args!.length, `${relative(ROOT, path)}:${line}: smoothstep takes three arguments`).toBe(3);
-        calls.push({ file: relative(ROOT, path), line, edge0: args![0], edge1: args![1] });
+        calls.push({ file: relative(ROOT, path).split(sep).join('/'), line, edge0: args![0], edge1: args![1] });
       }
     }
   }
