@@ -42,6 +42,8 @@ const VR_PATH = new URL('./vr/', self.location.href).pathname;
 // The script and style files a page names, as full addresses. The build writes them into the page
 // as src="./assets/index-<hash>.js" and href="./assets/index-<hash>.css". Pictures do not count:
 // the game starts without them.
+const isBundle = (url) => /\.(?:m?js|css)$/i.test(url.pathname);
+
 function namedBundles(html, pageUrl) {
   const named = [];
   // src=… or href=…, written in double quotes, single quotes or none.
@@ -56,7 +58,7 @@ function namedBundles(html, pageUrl) {
       if (
         url.origin === self.location.origin &&
         url.pathname.includes('/assets/') &&
-        /\.(?:m?js|css)$/i.test(url.pathname) &&
+        isBundle(url) &&
         named.indexOf(url.href) < 0
       ) {
         named.push(url.href);
@@ -327,7 +329,9 @@ self.addEventListener('message', (event) => {
     caches.open(CACHE_NAME).then((cache) =>
       Promise.all(
         urls.slice(0, 40).map((u) =>
-          cache.match(u, MATCH).then((hit) => hit || cache.add(u).catch(() => undefined))
+          isBundle(new URL(u))
+            ? bundleReady(cache, u, true).catch(() => false)
+            : cache.match(u, MATCH).then((hit) => hit || cache.add(u).catch(() => undefined))
         )
       )
         // The bundles are in, so the page that named them can be stored too.
@@ -359,11 +363,14 @@ self.addEventListener('fetch', (event) => {
       Promise.resolve(lookup)
         .catch(() => undefined)
         .then((cached) => {
-          if (cached) return cached;
+          // A first visit may have cached an HTML outage under a script or style
+          // URL before any page was saved. Repair that entry on the next request.
+          const bundle = isBundle(url);
+          if (cached && (!bundle || usableBundle(url.href, cached))) return cached;
           const shared = inFlightAssets.get(url.href);
           if (shared) return shared.then((res) => (res ? res.clone() : fetch(req))).catch(() => fetch(req));
           return fetch(req).then((res) => {
-            if (res && res.status === 200) {
+            if (res && res.status === 200 && (!bundle || usableBundle(url.href, res))) {
               storeLater(event, req, res.clone());
             }
             return res;

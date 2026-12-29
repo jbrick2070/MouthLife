@@ -899,6 +899,33 @@ describe('offline copy of the game: worker updates', () => {
 });
 
 describe('offline copy of the game: the page’s report', () => {
+  it.each(['assets/index-V1.js', 'assets/index-V1.css'])('never stores an HTML outage as %s on a first visit', async (path) => {
+    const phone = new Phone(new Site());
+    const { site } = phone;
+    site.deploy('V1');
+    await phone.updateCheck();
+    site.interruptions.set(path, () => new Response('<html>maintenance</html>', { headers: { 'content-type': 'text/html' } }));
+    await phone.worker!.message({ type: 'precache', urls: [site.base + path] });
+    expect(phone.has(path)).toBe(false);
+    expect(phone.pageAt('./')).toBe('none');
+    await phone.worker!.fetch(subresource(site.base + path));
+    await settle(site);
+    expect(phone.has(path)).toBe(false);
+    site.interruptions.clear();
+    expect(await phone.open({ online: true })).toEqual(startsWith('V1'));
+    expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
+  });
+
+  it.each(['assets/index-V1.js', 'assets/index-V1.css'])('repairs an older worker’s bad %s even without a saved page', async (path) => {
+    const phone = new Phone(new Site());
+    const { site } = phone;
+    site.deploy('V1');
+    await phone.updateCheck();
+    await phone.store.game().put(site.base + path, new Response('maintenance', { headers: { 'content-type': 'text/html' } }));
+    expect(await phone.open({ online: true })).toEqual(startsWith('V1'));
+    expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
+  });
+
   it('a newer build on the host by the time the page reports is fetched whole before its page is stored', async () => {
     const phone = await phoneWithV1();
     const worker = phone.worker!;
