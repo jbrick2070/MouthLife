@@ -29,6 +29,13 @@ describe('Moving progress between five- and eight-city builds', () => {
     }
   });
 
+  it('clears Apple feedback when the draft changes but keeps the successful import confirmation', () => {
+    const native = read('native-apple/MouthLifeApp/UI/Sheets/SyncSaveSheet.swift');
+    const [sync, restore] = native.split('public struct SyncRestoreSheet');
+    expect(sync).toMatch(/\.onChange\(of: importInput\)\s*\{ _, draft in\s*if statusIsError \|\| !draft\.isEmpty \{ statusMessage = nil \}/);
+    expect(restore).toMatch(/\.onChange\(of: importInput\)\s*\{ errorMessage = nil \}/);
+  });
+
   it.each(locales)('%s names all three bonus cities in the warning', file => {
     const locale = JSON.parse(read('src/i18n/locales/' + file));
     const warning = locale[SYNC_GUIDANCE];

@@ -73,6 +73,10 @@ public struct SyncSaveSheet: View {
 
                         TextField(L10n.t("Paste ML2:... sync code here"), text: $importInput, axis: .vertical)
                             .syncCodeEntry()
+                            // A successful import clears the field itself. Keep its confirmation until the next edit.
+                            .onChange(of: importInput) { _, draft in
+                                if statusIsError || !draft.isEmpty { statusMessage = nil }
+                            }
                             .lineLimit(3...6)
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(MLTheme.textPrimary)
@@ -219,6 +223,7 @@ public struct SyncRestoreSheet: View {
 
                     TextField(L10n.t("Paste ML2:... sync code here"), text: $importInput, axis: .vertical)
                         .syncCodeEntry()
+                        .onChange(of: importInput) { errorMessage = nil }
                         .lineLimit(3...6)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(MLTheme.textPrimary)
