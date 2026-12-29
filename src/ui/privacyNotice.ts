@@ -28,6 +28,10 @@ export const PRIVACY_NOTICE_SECTIONS: readonly (readonly [heading: string, body:
     'Progress, Habit Stamps and settings are saved only on this device. A Sync Code or backup file is made on the device, and only you can copy it to your other devices. A paired Apple Watch or Wear OS watch sends brushes only to MouthLife on your phone, through Apple\'s or Google\'s own watch connection. All saved data can be erased at any time with Erase Save. On iPhone and iPad, you can choose to save each brush to Apple Health; MouthLife never reads health data.',
   ],
   [
+    'Desktop updates and Windows logs',
+    'The Mac app checks the App Store for updates. On Windows, only the Microsoft Store edition checks a file on GitHub Pages. These checks normally run at most once a day. Apple or GitHub receives standard request details including your IP address. No game data is sent. You can play offline. All Windows editions keep a technical log on your PC and never send it.',
+  ],
+  [
     'Not medical advice',
     'MouthLife is an educational game and a 2-minute brushing timer. It is not a substitute for advice, diagnosis or treatment from a dentist. Ask a dentist or dental hygienist about your oral health.',
   ],
