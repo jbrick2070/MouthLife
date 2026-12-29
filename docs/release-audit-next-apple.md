@@ -1,4 +1,6 @@
-# Release audit and next Apple sprint
+# Historical Apple release audit for MouthLife 1.0.2
+
+This document records the original draft and its test plan. The branch, build and release instructions below apply only to that draft. The two follow-up rows reflect Alpha source at `7399f2d2`. Physical device verification remains open.
 
 Status: source audit and web regression suite completed for this draft. Device and Apple Release build checks are pending.
 
@@ -11,7 +13,8 @@ Local checks passed: 987 web tests, the production web build, and Capacitor Andr
 | Three previously parked fixes | Stage mounting and input lock `ff5c540`, web/Android erase and localization `bfa6501`, offline web updates `bca11b1`. Retirement of the parked patches is recorded in `e91c9e6`. | Retest these paths in the installed builds. Check for Mac-local stashes separately. |
 | Later language and bug fixes | `db5e4b5` records the build 12 wording review across eight languages, the native chart/lab/history localization, the widget Health flow and VoiceOver fixes, and the Android OpenGL declaration. `6fd3338` records Android closed-test build 4 with those fixes. | Verify the actual Apple archive, web deployment and Play closed-test build, including the translated screens. |
 | Apple Health offer disappears after an interrupted setup | The old flow saved the one-time flag when it displayed the question. The draft saves it when the user answers, so quitting before an answer leaves the question due on the next launch. | Reproduce on the test iPhone. The cause on the owner's phone is still unconfirmed. |
-| Two open Apple review findings | T2 and T3 in [the checked pre-release review](reviews/pre-release-2026-11-30-checked.md) are still visible in source: a delayed Watch brush can arrive after Erase Save, and failed Health writes are silently dropped. | Reproduce and track both separately from the first-brush permission fix. |
+| Watch receipt after Erase Save | [AppCoordinator](../native-apple/MouthLifeApp/AppCoordinator.swift) defers imports while erase is pending. [WatchReceiptStore](../native-apple/Sources/MouthLifeCore/Watch/WatchReceiptStore.swift) returns a prior acknowledgement for a known session. A new receipt dated at or before the erase cutoff earns zero ions and no stamp. | On a paired test device, delay a receipt across erase and resend it. Check acknowledgement, rewards and notifications. |
+| Failed Health writes | [HealthBrushLog](../native-apple/MouthLifeApp/Sync/HealthBrushLog.swift) persists up to 32 eligible brushes by session ID. Failed writes remain queued for retry when permission allows. The oldest entry drops when the queue exceeds its limit. | On a test iPhone, interrupt a write and verify that a retry saves the brush once. Test permission interruption separately. |
 
 ## Starting point and build identity
 

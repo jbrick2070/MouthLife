@@ -1,10 +1,12 @@
-MouthLife 1.0.2 release handoff
+Historical record of the MouthLife 1.0.2 Mac handoff
 
-Continue from jbrick2070/MouthLife, draft PR #2, branch fix/rinse-default-1.0.2:
+The steps below applied only to the 1.0.2 draft. This record grants no current authority to push, sign, submit or publish a build. Check current instructions and release status before any release work.
+
+Original draft PR #2 in jbrick2070/MouthLife used branch fix/rinse-default-1.0.2.
 https://github.com/jbrick2070/MouthLife/pull/2
 https://github.com/jbrick2070/MouthLife/blob/fix/rinse-default-1.0.2/docs/release-audit-next-apple.md
 
-I authorize you to continue the review, make and push verified fixes, then publish the reviewed release to the appropriate live or existing test channels. Preserve the review order below. Use an isolated clean checkout from the current remote PR head and read AGENTS.md and CLAUDE.md. Preserve all work on the Mac. Inventory stashes and dirty worktrees read-only and never reset them. Confirm that the PR includes the latest master and the Windows QA fixes. The 1.0.2 build 15 baseline commit is aa39ad29a7cf5f66acf7a5a47eb5700c8c6001bf. Fetch the newest PR head rather than basing new work on that hash alone.
+The original request covered review, verified fixes and publication of that draft. Preserve the review order below. Use an isolated clean checkout from the current remote PR head and read AGENTS.md and CLAUDE.md. Preserve all work on the Mac. Inventory stashes and dirty worktrees read-only and never reset them. Confirm that the PR includes the latest master and the Windows QA fixes. The 1.0.2 build 15 baseline commit is aa39ad29a7cf5f66acf7a5a47eb5700c8c6001bf. Fetch the newest PR head rather than basing new work on that hash alone.
 
 1. Run a full repository review using the real signed-in Antigravity CLI first. Run agy models to confirm availability and pin Gemini 4 Carbon High (gemini-4-carbon-high) or Gemini 4 Neon XHigh (gemini-4-neon-xhigh). Ask it for concrete bugs, file/line evidence, reproduction and tests across the whole app. Start with a read-only review, verify each finding, fix material issues in the PR, and run QA. Do not give the reviewer signing keys, secrets, private logs or device data. This Windows Codex session could not reach Antigravity's saved sign-in.
 2. After the first pass and fixes, have GPT-6.1 Terra independently review the updated whole repository. Verify and fix its findings, rerun QA, and record the final reviewed commit. If a named reviewer cannot run, report it and ask me before substituting or skipping it.

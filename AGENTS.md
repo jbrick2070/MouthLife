@@ -5,7 +5,8 @@ Welcome! This repository contains **MouthLife**, with active development focused
 ## 1. Which Directory Should You Edit?
 
 - **`native-apple/` (Primary Active Target — iOS / iPadOS / macOS):**
-  - Pure Swift 6 + Metal + SceneKit + `AVAudioEngine` + `AVSpeechSynthesizer` + `CoreMotion` + `CoreHaptics` + `SwiftUI`.
+  - Native Swift only. Use the Swift 6 toolchain. The Xcode targets currently compile in Swift 5 language mode (`SWIFT_VERSION = 5.0`).
+  - Metal + SceneKit + `AVAudioEngine` + `AVSpeechSynthesizer` + `CoreMotion` + `CoreHaptics` + `SwiftUI`.
   - **Strict Rule:** Keep `native-apple/` **100% native** — never introduce `WKWebView`, Capacitor, or JS bridges into the Apple app.
 - **`src/` & `tests/` (Web / Offline PWA Edition, which ships: the website, Android and Windows):**
   - TypeScript + Vite 6 + Three.js `r174`. Shares identical biophysics constants and byte-compatible `ML2:` Base64URL Sync Codes with `native-apple/`.
