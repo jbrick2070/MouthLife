@@ -1,9 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultSave, createDefaultWorldRecord, decodeSaveFromSyncCode, encodeSaveToSyncCode } from '../src/engine/persistence/SaveSystem';
+import { EventBus } from '../src/engine/EventBus';
+import type { MouthLifeSaveV2 } from '../src/engine/types';
+import {
+  createDefaultSave, createDefaultWorldRecord, decodeSaveFromSyncCode, encodeSaveToSyncCode,
+  SAVE_STORAGE_KEY, SaveSystem,
+} from '../src/engine/persistence/SaveSystem';
 import { BONUS_CITIES, getHistoryNoteById, HOST_CITIES } from '../src/config/hostsAndHistory';
 import { getWorldDentalLesson } from '../src/config/dentalChart';
 import { BONUS_WORLD_IDS, getCartridgeById } from '../src/worlds/worldRegistry';
 import { cityAfterWin, isCampaignWorldUnlocked, reportNextCity } from '../src/ui/hudHelpers';
+import transfers from './fixtures/cityTransfers.json';
 
 const cleaned = (...ids: string[]) => Object.fromEntries(ids.map((id) => [id, { completed: true }]));
 
@@ -77,4 +83,88 @@ describe('the optional journeys after the five-city victory', () => {
     expect(reload.worlds).toEqual(restored.worlds);
     expect(reload.unlockedHistoryNotes).toEqual(restored.unlockedHistoryNotes);
   });
+});
+
+// Real exports from synthetic profiles. c493f136 made the five-city legacy codes and relayed
+// the other edition's eight-city original from 08de8db5. The relay has already lost three records.
+describe('five-city transfers and eight-city recovery', () => {
+  const now = 1_798_466_410_000;
+  const campaign = HOST_CITIES.map((c) => c.worldId);
+  const route = [...campaign, ...BONUS_WORLD_IDS];
+  // A web backup has the ML2 payload as plain JSON. Unwrap independently of the game decoder.
+  const json = (code: string) => Buffer.from(code.slice(4), 'base64url').toString('utf8');
+  const web = transfers.ts;
+  const backups = { legacy: json(web.legacy), original: json(web.original), relay: json(web.relay) };
+  const reference: MouthLifeSaveV2 = JSON.parse(backups.original);
+
+  function device(initial?: string) {
+    const data = new Map<string, string>();
+    if (initial) data.set(SAVE_STORAGE_KEY, initial);
+    return function reopen() {
+      const system = new SaveSystem(new EventBus(), {
+        getItem: (key) => data.get(key) ?? null,
+        setItem: (key, value) => data.set(key, value),
+      });
+      system.load(now);
+      expect(system.isPersistenceSuspended()).toBe(false);
+      return system;
+    };
+  }
+
+  function check(saved: MouthLifeSaveV2, cities: 5 | 8, quality = 'low', spent = false) {
+    // Compare every record, including score, grade, clear count, best clean and sites restored.
+    expect(saved.worlds).toEqual(Object.fromEntries(route.slice(0, cities).map((id) => [id, reference.worlds[id]])));
+    expect([...saved.unlockedHistoryNotes].sort()).toEqual(reference.unlockedHistoryNotes.slice(0, cities + 1).sort());
+    expect(saved.dailySlotsByDate).toEqual(reference.dailySlotsByDate);
+    expect(saved.totalBrushStamps).toBe(17);
+    expect(saved.pendingSupplyBeacons).toBe(spent ? 2 : 3);
+    expect(saved.fluorideIons).toBe(spent ? 143 : 168);
+    expect(saved.remineralizedOverdriveRuns).toBe(spent ? 1 : 2);
+    expect(saved.qualityPreference).toBe(quality);
+    const open = BONUS_WORLD_IDS.filter((id) => isCampaignWorldUnlocked(id, saved.worlds));
+    expect(open).toEqual(cities === 5 ? ['world_6'] : ['world_6', 'world_8', 'world_7']);
+    expect(reportNextCity(route[cities - 1], saved.worlds, campaign, BONUS_WORLD_IDS)).toBe(cities === 5 ? 'world_6' : null);
+  }
+
+  it('opens the legacy save in place with Reef next', () => {
+    expect(Object.keys(reference.worlds)).toHaveLength(8);
+    expect(reference.unlockedHistoryNotes).toHaveLength(9);
+    const reopen = device(backups.legacy);
+    check(reopen().getSave(), 5, 'ultra');
+  });
+
+  for (const [source, copy] of Object.entries({ 'Swift ML2': transfers.swift, 'web ML2': web, 'web JSON': backups })) {
+    it(`imports five original clears from ${source}`, () => {
+      const reopen = device();
+      const fresh = reopen();
+      fresh.setQualityPreference('low', now);
+      fresh.importSyncCode(copy.legacy, now, true);
+      check(reopen().getSave(), 5);
+    });
+
+    it.each([false, true])(`retains all eight from ${source} (relay first = %s) without refilling on replay`, (recover) => {
+      const reopen = device();
+      const target = reopen();
+      target.setQualityPreference('low', now);
+      if (recover) {
+        target.importSyncCode(copy.relay, now, true);
+        check(reopen().getSave(), 5);
+      }
+      target.importSyncCode(copy.original, now, !recover);
+      const complete = reopen();
+      check(complete.getSave(), 8);
+      complete.importSyncCode(copy.relay, now);
+      check(reopen().getSave(), 8);
+
+      complete.consumeSingleSupplyBeacon(now);
+      const spent = complete.getSave();
+      spent.fluorideIons -= 25;
+      spent.remineralizedOverdriveRuns -= 1;
+      complete.save(spent, now);
+      for (const stale of [copy.original, copy.original, copy.relay]) {
+        reopen().importSyncCode(stale, now);
+        check(reopen().getSave(), 8, 'low', true);
+      }
+    });
+  }
 });

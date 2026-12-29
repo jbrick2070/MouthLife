@@ -6,6 +6,7 @@ import type { OverlayView } from '../engine/types';
 import { isEditableEventTarget } from './hudHelpers';
 import { currentLegendContext, muteButtonLabel } from './controlLabels';
 import { SOUND_OFF_ICON_SVG, SOUND_ON_ICON_SVG } from './homeIcon';
+import { SYNC_GUIDANCE } from './syncGuidance';
 import { isGraphicsFailureCardOpen } from './graphicsFailureCard';
 
 const PRIMARY_ACTION = '#btn-next-beat, #btn-finish-cosmic';
@@ -490,7 +491,8 @@ export class CosmicIntroOverlay implements OverlayView {
           <button type="button" id="btn-restore-close" class="btn btn-sm" aria-label="Close Dialog">✕ Close</button>
         </div>
         <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 8px 0;">Paste the Sync Code from your other phone or computer to bring your progress here.</p>
-        <textarea id="txt-restore-code" placeholder="Paste ML2:... code here" rows="3" aria-label="Import ML2 Sync Code"
+        <p id="restore-guidance" style="font-size:0.82rem;line-height:1.45;color:#cbd5e1;margin:0 0 8px;">${SYNC_GUIDANCE}</p>
+        <textarea id="txt-restore-code" aria-describedby="restore-guidance" placeholder="Paste ML2:... code here" rows="3" aria-label="Import ML2 Sync Code"
           style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#fff;font-size:1rem;padding:8px;"></textarea>
         <div id="restore-status" role="alert" style="min-height:1.1em;margin-top:6px;font-size:0.76rem;color:#fca5a5;"></div>
         <div class="row-wrap" style="justify-content:flex-end;gap:6px;margin-top:8px;">

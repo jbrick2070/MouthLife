@@ -7,6 +7,15 @@ import UIKit
 import AppKit
 #endif
 
+private struct SyncGuidance: View {
+    var body: some View {
+        Text(L10n.t("Update MouthLife on both devices. Keep the original Sync Code or backup and import it directly. Copies made by older versions can leave out Geyser Reef, Prism Vault and Baltimore."))
+            .font(.system(.footnote, design: .rounded))
+            .foregroundStyle(MLTheme.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 public struct SyncSaveSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -35,9 +44,7 @@ public struct SyncSaveSheet: View {
                             .font(.system(.caption, design: .rounded, weight: .bold))
                             .foregroundStyle(MLTheme.cyanAccent)
 
-                        Text(L10n.t("Works on iPhone, iPad, Mac and the MouthLife web game. No account needed."))
-                            .font(.system(.footnote, design: .rounded))
-                            .foregroundStyle(MLTheme.textSecondary)
+                        SyncGuidance()
 
                         Text(verbatim: exportedCode)
                             .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -201,46 +208,49 @@ public struct SyncRestoreSheet: View {
 
     public var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.t("Paste the Sync Code from your other phone or computer to bring your progress here."))
-                    .font(.system(.subheadline, design: .rounded))
-                    .foregroundStyle(MLTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(L10n.t("Paste the Sync Code from your other phone or computer to bring your progress here."))
+                        .font(.system(.subheadline, design: .rounded))
+                        .foregroundStyle(MLTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                TextField(L10n.t("Paste ML2:... sync code here"), text: $importInput, axis: .vertical)
-                    .syncCodeEntry()
-                    .lineLimit(3...6)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(MLTheme.textPrimary)
-                    .padding(10)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
+                    SyncGuidance()
 
-                HStack(spacing: 10) {
-                    Button(L10n.t("Paste")) {
-                        if let str = readClipboard() { importInput = str }
-                    }
-                    .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.cyanAccent))
+                    TextField(L10n.t("Paste ML2:... sync code here"), text: $importInput, axis: .vertical)
+                        .syncCodeEntry()
+                        .lineLimit(3...6)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(MLTheme.textPrimary)
+                        .padding(10)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.06)))
 
-                    Button {
-                        if case .failure(let err) = onImportCode(importInput) {
-                            errorMessage = L10n.t(err.localizedDescription) + " " + L10n.t("Your current progress was not changed.")
+                    HStack(spacing: 10) {
+                        Button(L10n.t("Paste")) {
+                            if let str = readClipboard() { importInput = str }
                         }
-                    } label: {
-                        Label(L10n.t("Apply Sync Code"), systemImage: "arrow.down.doc.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
-                    .disabled(importInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
+                        .buttonStyle(MLGlassPillButtonStyle(tint: MLTheme.cyanAccent))
 
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(.caption, design: .rounded, weight: .semibold))
-                        .foregroundStyle(MLTheme.coralGum)
+                        Button {
+                            if case .failure(let err) = onImportCode(importInput) {
+                                errorMessage = L10n.t(err.localizedDescription) + " " + L10n.t("Your current progress was not changed.")
+                            }
+                        } label: {
+                            Label(L10n.t("Apply Sync Code"), systemImage: "arrow.down.doc.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(MLPrimaryButtonStyle(accent: MLTheme.mintClean, darkText: true))
+                        .disabled(importInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.system(.caption, design: .rounded, weight: .semibold))
+                            .foregroundStyle(MLTheme.coralGum)
+                    }
                 }
-                Spacer(minLength: 0)
+                .padding(16)
             }
-            .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(MLTheme.deepOcean.ignoresSafeArea())
             .navigationTitle(L10n.t("Have a Sync Code?"))

@@ -89,6 +89,7 @@ import { tutorialSchemeForInput } from './controlsScreen';
 import { openControlsScreen, webGuideEnv } from './ControlsOverlay';
 import { TutorialOverlay } from './TutorialOverlay';
 import { askGrownUp, closeParentGate } from './parentGate';
+import { SYNC_GUIDANCE } from './syncGuidance';
 import { privacyNoticeButtonHtml } from './privacyNotice';
 import { AUTO_SCRUB_ROW_LABEL, autoScrubToggleLabel, leftShiftToggleLabel, leftShiftWarningHtml, runsOnMac } from './controlsUi';
 import { hasSeenTouch } from './touchSeen';
@@ -2135,27 +2136,23 @@ export class CompanionHubOverlay implements OverlayView {
             <h3 id="hub-modal-title" style="margin:0;font-size:1rem;">☁️ Move Your Save (No Sign-Up)</h3>
             <button type="button" id="btn-close-modal" class="btn btn-sm">Done</button>
           </div>
-          <p style="font-size:0.78rem;color:var(--text-muted);margin-top:0;">
-            ${isNativeApp()
-              ? 'Copy your portable <code>ML2:</code> Sync Code, or open a backup file, to carry Habit Stamps & Upgrades between devices.'
-              : 'Copy your portable <code>ML2:</code> Sync Code or download a <code>.mouthlife.json</code> snapshot to carry Habit Stamps & Upgrades between phone and desktop.'}
-          </p>
+          <p id="sync-guidance" style="font-size:0.82rem;line-height:1.45;color:#cbd5e1;margin-top:0;">${SYNC_GUIDANCE}</p>
           <textarea
-            id="txt-sync-export"
+            id="txt-sync-export" aria-describedby="sync-guidance"
             aria-label="Exported ML2 Sync Code"
             readonly
             rows="3"
             style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#99f6e4;font-size:1rem;padding:8px;"
           >${escapeHtml(syncCode)}</textarea>
           <div class="row-wrap" style="margin:8px 0 12px 0;">
-            <button type="button" id="btn-copy-sync" class="btn btn-primary btn-sm">Copy Current ML2: Code</button>
-            ${isNativeApp() ? '' : '<button type="button" id="btn-download-json" class="btn btn-sm">💾 Download .mouthlife.json</button>'}
-            <button type="button" id="btn-open-backup" class="btn btn-sm">📂 Open Backup File</button>
+            <button type="button" id="btn-copy-sync" aria-describedby="sync-guidance" class="btn btn-primary btn-sm">Copy Current ML2: Code</button>
+            ${isNativeApp() ? '' : '<button type="button" id="btn-download-json" aria-describedby="sync-guidance" class="btn btn-sm">💾 Download .mouthlife.json</button>'}
+            <button type="button" id="btn-open-backup" aria-describedby="sync-guidance" class="btn btn-sm">📂 Open Backup File</button>
             <input type="file" id="file-open-backup" ${isNativeApp() ? '' : 'accept=".json,application/json"'} hidden />
           </div>
           <label for="txt-sync-import" style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:4px;">Import ML2 Sync Code</label>
           <textarea
-            id="txt-sync-import"
+            id="txt-sync-import" aria-describedby="sync-guidance"
             placeholder="Paste ML2:... code here"
             rows="2"
             style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#fff;font-size:1rem;padding:8px;"
