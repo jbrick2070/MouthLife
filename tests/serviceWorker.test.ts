@@ -964,6 +964,29 @@ describe('offline copy of the game: the page’s report', () => {
     expect(await phone.open({ online: false })).toEqual(startsWith(expected));
   });
 
+  it('an old home-screen query cannot pin a previous game after an update', async () => {
+    const phone = await phoneWithV1();
+    const at = '?from=homescreen';
+    await phone.store.game().put(phone.site.base + at, await phone.site.fetch('./'));
+    phone.site.deploy('V2');
+    expect(await phone.open({ online: true })).toEqual(startsWith('V2'));
+    expect(await phone.open({ online: false, at })).toEqual(startsWith('V2'));
+  });
+
+  it('stores a game launch under the shared path without its query, retaining legacy recovery', async () => {
+    const phone = await phoneWithV1();
+    const at = 'index.html?from=homescreen';
+    const { stored } = phone.store.game();
+    stored.delete(phone.site.base);
+    stored.delete(phone.site.base + 'index.html');
+    await phone.store.game().put(phone.site.base + at, await phone.site.fetch('./'));
+    expect(await phone.open({ online: false, at })).toEqual(startsWith('V1'));
+    stored.delete(phone.site.base + at);
+    expect(await phone.open({ online: true, at })).toEqual(startsWith('V1'));
+    expect(phone.has(at)).toBe(false);
+    expect(await phone.open({ online: false, at })).toEqual(startsWith('V1'));
+  });
+
   it('a newer build on the host by the time the page reports is fetched whole before its page is stored', async () => {
     const phone = await phoneWithV1();
     const worker = phone.worker!;

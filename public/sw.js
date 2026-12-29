@@ -366,7 +366,7 @@ self.addEventListener('message', (event) => {
 
 // A connection can stall before the host sends even the page headers. Only abandon
 // that request when a saved game can take its place. A first visit still needs the host.
-async function fetchShell(event, req, gameNavigation) {
+async function fetchShell(event, req, gameNavigation, key) {
   const requestId = gameNavigation ? ++pageRequest : 0;
   let res;
   if (gameNavigation) {
@@ -397,7 +397,7 @@ async function fetchShell(event, req, gameNavigation) {
   } else {
     res = await fetch(req);
   }
-  if (res && res.status === 200) storeLater(event, req, res.clone(), requestId);
+  if (res && res.status === 200) storeLater(event, key, res.clone(), requestId);
   // Keep client errors and unrelated requests unchanged.
   if (gameNavigation && res && (res.status === 200 || res.status >= 500)) return pageForLaunch(req, res);
   return res;
@@ -440,11 +440,19 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // HTML navigation & app shell: network-first so deployments never go stale, fallback to cache offline
+  // Keep launch parameters on the network request, but don't let a home-screen
+  // shortcut keep a separate, permanently stale copy of the game. An older
+  // worker's query-specific entry is still useful if it's the only one left.
+  const gameNavigation = req.mode === 'navigate' && isGamePage(url);
+  const key = gameNavigation && url.search ? url.origin + url.pathname : req;
   event.respondWith(
-    fetchShell(event, req, req.mode === 'navigate' && isGamePage(url))
-      .catch(() =>
-        caches.match(req, MATCH).then((cached) => cached || (req.mode === 'navigate' ? caches.match('./index.html', MATCH) : Response.error()))
-      )
+    fetchShell(event, req, gameNavigation, key).catch(async () => {
+      const cached = await caches.match(key, MATCH);
+      if (cached) return cached;
+      if (req.mode !== 'navigate') return Response.error();
+      const index = await caches.match('./index.html', MATCH);
+      if (index || key === req) return index;
+      return (await caches.match('./', MATCH)) || caches.match(req, MATCH);
+    })
   );
 });
