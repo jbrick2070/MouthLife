@@ -30,7 +30,7 @@ function tabs(sheet: 'profile' | 'sync', control = '') {
   const copy = node();
   const apply = node();
   const read = node();
-  const status = node();
+  const status = Object.assign(node(), { scrollIntoView: vi.fn() });
   const file = Object.assign(node(), { files: [] as { size: number; text(): Promise<string> }[] });
   const name = Object.assign(new EventTarget(), { value: 'Original', defaultValue: 'Original' });
   const button = Object.assign(node(), { setAttribute: vi.fn(), classList: { toggle: vi.fn() } });
@@ -151,6 +151,22 @@ describe('Profile and Sync across tabs', () => {
     expect(updated).toHaveBeenCalledOnce();
     expect(changed).toHaveBeenCalledOnce();
     expect(hub.activeModal).toBe('profile');
+    view.dispose();
+  });
+
+  it.each([12, 262145])('reveals a rejected backup (%i bytes) without losing progress or a draft', async size => {
+    const { file, status, paste, stored, hub, apply, view } = tabs('sync');
+    paste.value = 'unfinished code';
+    file.files.push({ size, text: async () => '{"truncated"' });
+    file.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(status.textContent).not.toBe(''));
+    expect(status.style).toMatchObject({ order: '-1' });
+    expect(status.scrollIntoView).toHaveBeenCalledWith({ block: 'end' });
+    expect(hub.activeModal).toBe('sync');
+    expect(paste.value).toBe('unfinished code');
+    apply.dispatchEvent(new Event('click'));
+    expect(status.style).toMatchObject({ order: '' });
+    expect(stored().playerProfile.displayName).toBe('Original');
     view.dispose();
   });
 

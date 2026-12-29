@@ -2150,14 +2150,16 @@ export class CompanionHubOverlay implements OverlayView {
             <button type="button" id="btn-open-backup" aria-describedby="sync-guidance" class="btn btn-sm">📂 Open Backup File</button>
             <input type="file" id="file-open-backup" ${isNativeApp() ? '' : 'accept=".json,application/json"'} hidden />
           </div>
-          <label for="txt-sync-import" style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:4px;">Import ML2 Sync Code</label>
-          <textarea
-            id="txt-sync-import" aria-describedby="sync-guidance"
-            placeholder="Paste ML2:... code here"
-            rows="2"
-            style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#fff;font-size:1rem;padding:8px;"
-          ></textarea>
-          <div id="sync-import-status" role="alert" style="min-height:1.1em;margin-top:6px;font-size:0.76rem;color:#fca5a5;"></div>
+          <div style="display:flex;flex-direction:column;">
+            <label for="txt-sync-import" style="font-size:0.78rem;color:var(--text-muted);display:block;margin-bottom:4px;">Import ML2 Sync Code</label>
+            <textarea
+              id="txt-sync-import" aria-describedby="sync-guidance"
+              placeholder="Paste ML2:... code here"
+              rows="2"
+              style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#fff;font-size:1rem;padding:8px;"
+            ></textarea>
+            <div id="sync-import-status" role="alert" style="min-height:1.1em;margin-top:6px;font-size:0.76rem;color:#fca5a5;"></div>
+          </div>
           <div class="row-between" style="margin-top:10px;flex-wrap:wrap;gap:8px;border-top:1px solid rgba(94,234,212,0.16);padding-top:10px;">
             <div class="row-wrap" style="gap:6px;">
               ${privacyNoticeButtonHtml()}
@@ -2938,6 +2940,7 @@ export class CompanionHubOverlay implements OverlayView {
       if (status) {
         if (copy) status.dataset.copy = '1';
         else delete status.dataset.copy;
+        status.style.order = '';
         status.style.color = ok ? '#86efac' : '#fca5a5';
         status.textContent = msg;
       }
@@ -3020,10 +3023,18 @@ export class CompanionHubOverlay implements OverlayView {
     });
 
     // The downloaded backup goes back in through the same checks and merge as a Sync Code (H08).
-    const showImportRefusal = (err: unknown) => {
+    const showImportRefusal = (err: unknown, fromFile = false) => {
       if (!syncIsCurrent()) return;
       showSyncInlineFeedback(importRefusedText(err), false);
       this.syncRefusal = err;
+      if (fromFile) {
+        // Keep the file error beside Open Backup so the sticky header doesn't cover the retry button.
+        const alert = this.container?.querySelector<HTMLElement>('#sync-import-status');
+        if (alert) {
+          alert.style.order = '-1';
+          alert.scrollIntoView({ block: 'end' });
+        }
+      }
     };
     const backupInput = this.container.querySelector<HTMLInputElement>('#file-open-backup');
     this.container.querySelector('#btn-open-backup')?.addEventListener('click', () => {
@@ -3036,7 +3047,7 @@ export class CompanionHubOverlay implements OverlayView {
       const file = backupInput.files?.[0];
       if (!file || !syncIsCurrent()) return;
       if (file.size > 262144) {
-        showImportRefusal(new Error('This code is damaged and can’t be read.'));
+        showImportRefusal(new Error('This code is damaged and can’t be read.'), true);
         return;
       }
       file
@@ -3046,8 +3057,8 @@ export class CompanionHubOverlay implements OverlayView {
           this.saveSys.importSyncCode(text);
           this.statusBanner = 'Code imported! Your save is updated.';
           this.closeActiveModal();
-        }, () => showImportRefusal(new Error('Could not save the imported progress on this device.'))))
-        .catch(showImportRefusal);
+        }, () => showImportRefusal(new Error('Could not save the imported progress on this device.'), true)))
+        .catch(err => showImportRefusal(err, true));
     });
 
     // Erasing is for grown-ups: the first tap asks the grown-up question, the right answer turns
