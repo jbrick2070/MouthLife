@@ -1555,7 +1555,7 @@ public final class AppCoordinator {
                       let host = HostsAndHistory.host(forWorldId: worldId),
                       let slot = CitySkylineArt.finaleSlot(forHost: host.id) {
                 // A standalone medal on a plain enamel display, never a campaign award.
-                var display = Array(repeating: MolarFinish.clean, count: CityFinale.campaignPieces)
+                var display = molarFinishes.map { $0 == .empty ? MolarFinish.empty : .clean }
                 display[slot] = CityFinale.finish(for: save.worlds[worldId]?.bestGrade, completed: true)
                 playFinale(.city, worldIndex: slot, thenReport: true, finishes: display, bonusHostId: host.id)
             } else {
@@ -1590,7 +1590,7 @@ public final class AppCoordinator {
         withAnimation(.easeOut(duration: 0.2)) {
             finale = CityFinaleRequest(
                 kind: kind, worldIndex: worldIndex, finishes: finishes ?? molarFinishes, reducedMotion: reducedMotion,
-                qualityTier: pictureQuality, bonusHostId: bonusHostId, inlays: inlays
+                qualityTier: pictureQuality, bonusHostId: bonusHostId, inlays: inlays, campaign: molarFinishes
             )
         }
         // A show lasts 30 to 90 s and needs no touch: the screen must not dim and lock over it.

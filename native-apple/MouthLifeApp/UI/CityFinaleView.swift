@@ -16,7 +16,8 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     public let worldIndex: Int
     public let bonusHostId: String?
     public let inlays: HydraInlays
-    /// Each campaign piece's finish once this clear is counted.
+    /// Display medals can include a bonus in a borrowed slot. Only campaign clears count toward the summit.
+    public let campaign: [MolarFinish]
     public let finishes: [MolarFinish]
     public let reducedMotion: Bool
     /// The picture quality when the show starts: the low tier keeps the pushed-out drawing, the others
@@ -24,12 +25,13 @@ public struct CityFinaleRequest: Equatable, Identifiable, Sendable {
     public let qualityTier: QualityTier
 
     public init(kind: Kind, worldIndex: Int, finishes: [MolarFinish], reducedMotion: Bool, qualityTier: QualityTier = .ultra, bonusHostId: String? = nil,
-                inlays: HydraInlays = HydraInlays()) {
+                inlays: HydraInlays = HydraInlays(), campaign: [MolarFinish]? = nil) {
         self.kind = kind
         self.worldIndex = worldIndex
         self.bonusHostId = bonusHostId
         self.inlays = inlays
         self.finishes = finishes
+        self.campaign = campaign ?? finishes
         self.reducedMotion = reducedMotion
         self.qualityTier = qualityTier
     }
@@ -216,7 +218,7 @@ final class FinaleClock {
         let endingHasTrack = hasEnding && NativeSoundEngine.shared.hasFinaleTrack(-1)
         var all: [FinaleNote] = []
         if hasCity, let city = FinaleModels.city(request.worldIndex, bonusHostId: request.bonusHostId) {
-            all += CityFinale.notes(city.plan, finishes: request.finishes, slotIndex: request.worldIndex, reducedMotion: request.reducedMotion)
+            all += CityFinale.notes(city.plan, finishes: request.finishes, slotIndex: request.worldIndex, reducedMotion: request.reducedMotion, campaign: request.campaign)
                 .filter { !cityHasTrack || CityFinale.effectVoices.contains($0.voice) }
         }
         if hasEnding {
@@ -764,7 +766,7 @@ public struct CityFinaleView: View {
             }
             .overlay(alignment: .bottom) {
             if inCity {
-                let status = CityFinale.climbStatus(request.finishes)
+                let status = CityFinale.climbStatus(request.campaign)
                 let line = status.left == 0
                     ? L10n.t("You made it to the top!")
                     : (status.left == 1 ? L10n.t("One more to the top!") : L10n.t("\(status.left) more to the top"))
@@ -861,7 +863,7 @@ struct FinalePainter {
     /// Gold in every city: every piece Pristine (the surprise, and the Pristine body).
     var allGold: Bool { request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine } }
     /// Every city is clean once this one is: the probe climbs to the top.
-    var atTop: Bool { CityFinale.climbStatus(request.finishes).left == 0 }
+    var atTop: Bool { CityFinale.climbStatus(request.campaign).left == 0 }
     var hostOnLeft: Bool { city?.plan.hostOnLeft ?? true }
 
     func finish(_ i: Int) -> MolarFinish {

@@ -1231,11 +1231,11 @@ public enum CityFinale {
         notes.enumerated().sorted { a, b in a.element.t == b.element.t ? a.offset < b.offset : a.element.t < b.element.t }.map(\.element)
     }
 
-    public static func notes(_ plan: CityFinalePlan, finishes: [MolarFinish], slotIndex: Int, reducedMotion: Bool) -> [FinaleNote] {
+    public static func notes(_ plan: CityFinalePlan, finishes: [MolarFinish], slotIndex: Int, reducedMotion: Bool, campaign: [MolarFinish]? = nil) -> [FinaleNote] {
         let tonic = plan.tonic
         let v = FinaleVoice(plan.voice)
         let finish: MolarFinish = slotIndex >= 0 && slotIndex < finishes.count ? finishes[slotIndex] : .clean
-        let atTop = climbStatus(finishes).left == 0
+        let atTop = climbStatus(campaign ?? finishes).left == 0
         var notes: [FinaleNote] = []
         func add(_ t: Double, _ voice: FinaleVoice, _ midi: Int, _ dur: Double, _ vel: Double, _ pan: Double = 0) {
             notes.append(FinaleNote(t: t, voice: voice, midi: midi, dur: dur, vel: vel, pan: pan))

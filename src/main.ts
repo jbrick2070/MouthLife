@@ -328,6 +328,7 @@ function bootstrapMouthLife(): void {
       compactHull: bonusWorldId ? () => sceneMgr.entityBatch.compactHull : undefined,
       kind,
       bonusWorldId,
+      campaign: bonusWorldId ? molarFinishes() : finishes,
       worldIndex,
       finishes,
       reducedMotion: sceneMgr.isReducedMotion(),
@@ -918,7 +919,9 @@ function bootstrapMouthLife(): void {
         // Side trips present their own medal on plain enamel. The five campaign
         // finishes remain unchanged, and only the campaign can trigger the credits.
         const finishes: MolarFinish[] = bonus
-          ? CAMPAIGN_WORLD_IDS.map((_, i) => i === worldIndex ? molarFinishForGrade(after.worlds[worldId]?.bestGrade, true) : 'clean')
+          ? CAMPAIGN_WORLD_IDS.map((id, i) => i === worldIndex
+            ? molarFinishForGrade(after.worlds[worldId]?.bestGrade, true)
+            : after.worlds[id]?.completed ? 'clean' : 'empty')
           : molarFinishes();
         playFinale(justMastered ? 'city+ending' : 'city', worldIndex, finishes, () => {
           stageFinaleGuardToken = null;

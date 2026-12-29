@@ -1244,6 +1244,23 @@ final class MouthLifeCoreTests: XCTestCase {
         XCTAssertGreaterThan(Finale3D.mountainColumns().count, 300)
     }
 
+    func testBonusMedalCannotSupplyTheMissingCampaignClear() throws {
+        let plan = try XCTUnwrap(CitySkyline.art(forHost: "geyser_reef")?.finale)
+        let slot = try XCTUnwrap(CitySkylineArt.finaleSlot(forHost: "geyser_reef"))
+        for count in [0, 4, 5] {
+            var campaign = Array(repeating: MolarFinish.clean, count: 5)
+            if count == 0 { campaign = Array(repeating: .empty, count: 5) }
+            if count == 4 { campaign[slot] = .empty }
+            var medals = campaign
+            medals[slot] = .polished
+            XCTAssertEqual(CityFinale.climbStatus(campaign).left, 5 - count)
+            for reduced in [true, false] {
+                let notes = CityFinale.notes(plan, finishes: medals, slotIndex: slot, reducedMotion: reduced, campaign: campaign)
+                XCTAssertEqual(notes.contains { $0.t == CityFinale.summitHop && $0.voice == .boom }, count == 5)
+            }
+        }
+    }
+
     func testCityFinaleMatchesTheWebNumberForNumber() {
         // CitySkylineArt carries the web edition's checksum over every position, brightness and note
         // of each city's finale. Matching it means both editions put on the same show.

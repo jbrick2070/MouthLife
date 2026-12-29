@@ -161,6 +161,7 @@ export interface FinaleCity3D {
 
 /** How the show is drawn: the game's quality tier (default Ultra), and whether the ending plays. */
 export interface FinaleLookOptions {
+  campaign?: readonly MolarFinish[];
   inlays?: HydraInlays;
   /** Read once, when a bonus flight starts. No request or mid-flight replacement. */
   compactHull?: () => import('./models/spriteModels').ShipModel | null;
@@ -1545,6 +1546,7 @@ function buildCoin(emblem: THREE.BufferGeometry, finish: MolarFinish, env: THREE
 const PROBE_GLOW = 0.45;
 
 export class FinaleStage3D {
+  private readonly climb: ReturnType<typeof finaleClimbStatus>;
   private renderer: THREE.WebGLRenderer | null = null;
 
   /** Set when a shader fails on its first draw (three reports it then, not on compile). */
@@ -1757,6 +1759,7 @@ export class FinaleStage3D {
     stardust: FinaleStardustOptions = { tier: null, parts: [] },
     look: FinaleLookOptions = {}
   ) {
+    this.climb = finaleClimbStatus(look.campaign ?? finishes);
     const sign = SKYLINE_HOST_IDS.indexOf(cities[worldIndex]?.hostId ?? '');
     this.signIndex = sign < 0 ? worldIndex : sign;
     this.quality = look.quality ?? 'ultra';
@@ -2405,7 +2408,7 @@ export class FinaleStage3D {
           tier: this.quality,
           inSpace: cities[worldIndex]?.plan.show === 'meteors',
           sheet: driftSheetNow(worldIndex),
-          nextSheet: driftSheetNow(finaleClimbStatus(finishes).next),
+          nextSheet: driftSheetNow(this.climb.next),
         });
         this.scene.add(this.drift.root);
       }
@@ -2859,7 +2862,7 @@ export class FinaleStage3D {
   }
 
   private placeProbe(t: number, mountainDy: number): void {
-    const p = finaleProbe(t, this.reducedMotion, this.worldIndex, finaleClimbStatus(this.finishes).left === 0);
+    const p = finaleProbe(t, this.reducedMotion, this.worldIndex, this.climb.left === 0);
     if (p.space === 'hidden' || p.alpha <= 0.01) {
       this.probe.visible = false;
       return;
@@ -2879,7 +2882,7 @@ export class FinaleStage3D {
     this.probe.scale.setScalar(p.space === 'city' ? 1.5 : 0.62);
     // Face the way it is flying: nose along +x going right, -x going left, toward the viewer
     // while it hovers; lean into the turn a little.
-    const atTop = finaleClimbStatus(this.finishes).left === 0;
+    const atTop = this.climb.left === 0;
     const before = finaleProbe(t - 0.15, this.reducedMotion, this.worldIndex, atTop);
     let s = 0;
     if (before.space === p.space && !this.reducedMotion) {
@@ -2980,7 +2983,7 @@ export class FinaleStage3D {
     this.mountain.scale.setScalar(STAGE.unit);
     this.mountainMat.opacity = m.alpha;
     this.mountainMat.transparent = m.alpha < 0.999;
-    const atTop = finaleClimbStatus(this.finishes).left === 0;
+    const atTop = this.climb.left === 0;
     const summitBlaze = atTop && t >= T.summitHop ? Math.min(1, 0.55 + Math.exp(-(t - T.summitHop) / 0.55)) : 0;
     this.mountainFx.value.set(t, this.reducedMotion ? 1 : 0, summitBlaze, 0);
     const probeNow = finaleProbe(t, this.reducedMotion, this.worldIndex, atTop);
@@ -3160,7 +3163,7 @@ export class FinaleStage3D {
     // hideStage already reset both counts. The portal only opens in the final seconds.
     if (t < T.portalOpen) return;
     const teeth = wormholeTeeth(t, this.reducedMotion);
-    const next = finaleClimbStatus(this.finishes).next;
+    const next = this.climb.next;
     const tint = this.colB.setHex(WORMHOLE_TINTS[next] ?? WORMHOLE_TINT_ENDING);
     const m = this.tmpM;
     const col = this.mixed;
@@ -3346,7 +3349,7 @@ export class FinaleStage3D {
     // the probe's trail
     if (this.probe.visible && !this.reducedMotion && !(tour && tourShare(t, false) > 0)) {
       for (let k = 1; k <= 7; k++) {
-        const past = finaleProbe(t - k * 0.04, false, this.worldIndex, finaleClimbStatus(this.finishes).left === 0);
+        const past = finaleProbe(t - k * 0.04, false, this.worldIndex, this.climb.left === 0);
         if (past.space === 'hidden') continue;
         let w: Vec3;
         if (past.space === 'city') {

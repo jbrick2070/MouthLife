@@ -1318,13 +1318,14 @@ export function finaleNotes(
   plan: CityFinalePlan,
   finishes: readonly MolarFinish[],
   slotIndex: number,
-  reducedMotion: boolean
+  reducedMotion: boolean,
+  campaign: readonly MolarFinish[] = finishes
 ): FinaleNote[] {
   const T = FINALE_TIMES;
   const tonic = plan.tonic;
   const v = plan.voice;
   const finish = finishes[slotIndex] ?? 'clean';
-  const atTop = finaleClimbStatus(finishes).left === 0;
+  const atTop = finaleClimbStatus(campaign).left === 0;
   const notes: FinaleNote[] = [];
   const add = (t: number, voice: FinaleVoice, midi: number, dur: number, vel: number, pan = 0): void => {
     notes.push({ t, voice, midi, dur, vel, pan });

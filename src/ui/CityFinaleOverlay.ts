@@ -125,6 +125,8 @@ export interface CityFinaleOptions extends Pick<FinaleLookOptions, 'inlays' | 'c
   worldIndex: number;
   /** Standalone victory using the crew’s camera slot, with its own art and badge. */
   bonusWorldId?: string;
+  /** A bonus medal can occupy an uncleared campaign slot on the display. */
+  campaign?: readonly MolarFinish[];
   /** Each campaign piece's finish once this clear is counted. */
   finishes: readonly MolarFinish[];
   reducedMotion: boolean;
@@ -280,11 +282,12 @@ export function finaleScore(
   ending: { plans: readonly CityFinalePlan[]; allGold: boolean } | null,
   finishes: readonly MolarFinish[],
   reducedMotion: boolean,
-  songReady: Readonly<Record<FinalePart, boolean>>
+  songReady: Readonly<Record<FinalePart, boolean>>,
+  campaign: readonly MolarFinish[] = finishes
 ): FinaleNote[] {
   const notes: FinaleNote[] = [];
   if (city) {
-    const cityNotes = finaleNotes(city.plan, finishes, city.worldIndex, reducedMotion);
+    const cityNotes = finaleNotes(city.plan, finishes, city.worldIndex, reducedMotion, campaign);
     notes.push(...cityNotes.filter((n) => !songReady.city || FINALE_EFFECT_VOICES.includes(n.voice)));
   }
   const offset = city ? FINALE_TIMES.end : 0;
@@ -404,6 +407,7 @@ export class CityFinaleOverlay implements OverlayView {
   private readonly cityLength: number;
   private readonly total: number;
   private readonly city: CityInfo | null;
+  private readonly campaignCities = FINALE_WORLD_IDS.map((id) => cityInfo(id));
   private readonly cities: (CityInfo | null)[];
   private readonly notes: FinaleNote[];
   private noteIdx = 0;
@@ -620,7 +624,7 @@ export class CityFinaleOverlay implements OverlayView {
   };
 
   constructor(private readonly opts: CityFinaleOptions) {
-    this.cities = FINALE_WORLD_IDS.map((id) => cityInfo(id));
+    this.cities = this.campaignCities.slice();
     if (opts.bonusWorldId && opts.kind === 'city') this.cities[opts.worldIndex] = cityInfo(opts.bonusWorldId);
     const hasCity = opts.kind !== 'ending';
     this.city = hasCity ? this.cities[Math.max(0, Math.min(CAMPAIGN_PIECES - 1, opts.worldIndex))] : null;
@@ -642,7 +646,8 @@ export class CityFinaleOverlay implements OverlayView {
       hasEnding ? { plans, allGold: this.allGold } : null,
       opts.finishes,
       opts.reducedMotion,
-      songReady
+      songReady,
+      opts.campaign
     );
     const complete = opts.finishes.length === CAMPAIGN_PIECES && opts.finishes.every((f) => f !== 'empty');
     const toothKind = this.allGold ? STARDUST.tooth : STARDUST.toothMixed;
@@ -652,7 +657,7 @@ export class CityFinaleOverlay implements OverlayView {
       this.citySeats.push(hasCity && i === opts.worldIndex ? FINALE_TIMES.slot : null);
       this.endingSeats.push(ENDING_TIMES.firstPiece + i * ENDING_TIMES.pieceGap + ENDING_TIMES.pieceFlight);
     }
-    const status = finaleClimbStatus(opts.finishes);
+    const status = finaleClimbStatus(opts.campaign ?? opts.finishes);
     this.atTop = status.left === 0;
     this.climbLeft = status.left;
     this.nextCity = status.next;
@@ -674,7 +679,7 @@ export class CityFinaleOverlay implements OverlayView {
     const finish = this.city ? this.opts.finishes[this.opts.worldIndex] ?? 'clean' : 'clean';
     const pieces = this.opts.finishes.filter((f) => f !== 'empty').length;
     const city = this.city;
-    const nextName = !this.atTop && this.nextCity >= 0 ? this.cities[this.nextCity]?.cityName ?? '' : '';
+    const nextName = !this.atTop && this.nextCity >= 0 ? this.campaignCities[this.nextCity]?.cityName ?? '' : '';
     shell.innerHTML = `
       <canvas class="finale-canvas finale-canvas3d" aria-hidden="true"></canvas>
       <canvas class="finale-canvas finale-canvas2d" aria-hidden="true"></canvas>
@@ -752,6 +757,7 @@ export class CityFinaleOverlay implements OverlayView {
           this.opts.reducedMotion,
           { tier: stardustDebug.forceClosedForm ? null : tier, parts },
           {
+            campaign: this.opts.campaign,
             quality: this.opts.quality, withEnding: parts.includes('ending'),
             inlays: this.opts.inlays, compactHull: this.opts.compactHull,
           }
@@ -1690,7 +1696,7 @@ export class CityFinaleOverlay implements OverlayView {
   ): void {
     if (r < 1.5 || alpha <= 0.01) return;
     const d = this.dpr;
-    const city = cityIndex >= 0 ? this.cities[cityIndex] : null;
+    const city = cityIndex >= 0 ? this.campaignCities[cityIndex] : null;
     ctx.save();
     ctx.setTransform(d, 0, 0, d, 0, 0);
     ctx.globalAlpha = alpha;

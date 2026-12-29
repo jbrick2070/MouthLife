@@ -1421,7 +1421,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
         reducedMotion = request.reducedMotion
         // gold in every city: every piece Pristine, which earns the surprise and the Pristine body
         allGold = request.finishes.count == CityFinale.campaignPieces && request.finishes.allSatisfy { $0 == .pristine }
-        atTop = CityFinale.climbStatus(request.finishes).left == 0
+        atTop = CityFinale.climbStatus(request.campaign).left == 0
         worldIndex = max(0, min(CityFinale.campaignPieces - 1, request.worldIndex))
         var hosts = CityFinale.hostIds
         if let bonus = request.bonusHostId { hosts[worldIndex] = bonus }
@@ -1564,7 +1564,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
             let up = Finale3D.Vec3(axis.y * across.z - axis.z * across.y, axis.z * across.x - axis.x * across.z, axis.x * across.y - axis.y * across.x)
             let center = Finale3D.wormholeCenter()
             drift = request.bonusHostId == nil ? FinaleDrift(
-                cityIndex: worldIndex, nextIndex: CityFinale.climbStatus(request.finishes).next,
+                cityIndex: worldIndex, nextIndex: CityFinale.climbStatus(request.campaign).next,
                 tier: request.qualityTier, reducedMotion: reducedMotion,
                 mountainFoot: f(foot), mistTint: SIMD3<Float>(1.0, 0.52, 0.28),
                 ring: FinaleDrift.Ring(center: f(center), axis: f(axis), across: f(across), up: f(up),
@@ -1947,7 +1947,7 @@ final class FinaleScene3D: NSObject, SCNSceneRendererDelegate, @unchecked Sendab
     /// A faint light of their own keeps them readable in the dark tunnel.
     private func buildWormhole() {
         guard request.kind != .ending, let base = meshGeometry(Finale3D.wormholeToothMesh()) else { return }
-        let next = (0..<CityFinale.campaignPieces).first { finish($0) == .empty } ?? -1
+        let next = CityFinale.climbStatus(request.campaign).next
         let tint: UInt32 = next >= 0 && next < Self.wormholeTints.count ? Self.wormholeTints[next] : CityFinale.Look.starlight
         func mix(_ a: UInt32, _ b: UInt32, _ k: Double) -> UInt32 {
             func ch(_ v: UInt32, _ s: UInt32) -> Double { Double((v >> s) & 255) }
@@ -3725,7 +3725,7 @@ extension FinalePainter {
         // the window at the end of the wormhole: the next city, with little wormholes in its sky
         if let win = Finale3D.wormholeWindow(t, reducedMotion: rm) {
             let cover = hypot(w, h)
-            let next = CityFinale.climbStatus(request.finishes).next
+            let next = CityFinale.climbStatus(request.campaign).next
             if let s = lens.project(win.center), s.depth > 0.08 {
                 paintWormholeWindow(&ctx, x: s.x, y: s.y, r: min(lens.pixels(win.radius, depth: s.depth), cover * 4), cityIndex: next, depth: 2, t: t, alpha: win.alpha, withProbe: true)
             } else {

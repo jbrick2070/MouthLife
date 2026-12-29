@@ -408,6 +408,21 @@ describe('the climb', () => {
     expect(finaleClimbStatus(['pristine', 'pristine', 'pristine', 'pristine', 'pristine'])).toEqual({ left: 0, next: -1 });
   });
 
+  it('keeps the bonus medal separate from a missing campaign clear', () => {
+    const slot = skylineFinaleSlot('geyser_reef');
+    for (const count of [0, 4, 5]) {
+      const campaign = Array<MolarFinish>(5).fill(count ? 'clean' : 'empty');
+      if (count === 4) campaign[slot] = 'empty';
+      const medals = campaign.slice();
+      medals[slot] = 'polished';
+      expect(finaleClimbStatus(campaign).left).toBe(5 - count);
+      for (const reduced of [true, false]) {
+        const notes = finaleNotes(plans[slot], medals, slot, reduced, campaign);
+        expect(notes.some(n => n.t === FINALE_TIMES.summitHop && n.voice === 'boom')).toBe(count === 5);
+      }
+    }
+  });
+
   it('ends on the home chord only at the top; until then the music hangs', () => {
     const lastChord = (finishes: MolarFinish[], slot: number) =>
       finaleNotes(plans[slot], finishes, slot, false).filter((n) => Math.abs(n.t - FINALE_TIMES.climbEnd) < 1e-9 && n.voice === plans[slot].voice);
