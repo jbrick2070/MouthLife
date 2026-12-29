@@ -506,8 +506,8 @@ export class CosmicIntroOverlay implements OverlayView {
           style="width:100%;border-radius:10px;border:1px solid var(--glass-border);background:#041320;color:#fff;font-size:1rem;padding:8px;"></textarea>
         <div id="restore-status" role="alert" style="min-height:1.1em;margin-top:6px;font-size:0.76rem;color:#fca5a5;"></div>
         <div class="row-wrap" style="justify-content:flex-end;gap:6px;margin-top:8px;">
-          <button type="button" id="btn-restore-paste" class="btn btn-sm">📋 Paste</button>
-          <button type="button" id="btn-restore-apply" class="btn btn-gold btn-sm">Apply Sync Code</button>
+          <button type="button" id="btn-restore-paste" aria-describedby="restore-guidance" class="btn btn-sm">📋 Paste</button>
+          <button type="button" id="btn-restore-apply" aria-describedby="restore-guidance" class="btn btn-gold btn-sm">Apply Sync Code</button>
         </div>
       </div>`;
     this.container.appendChild(sheet);

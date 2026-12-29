@@ -2159,8 +2159,8 @@ export class CompanionHubOverlay implements OverlayView {
               ${diary.shareButtonHtml()}
             </div>
             <div class="row-wrap" style="gap:6px;">
-              <button type="button" id="btn-paste-sync" class="btn btn-sm">📋 Paste</button>
-              <button type="button" id="btn-apply-sync" class="btn btn-gold btn-sm">Apply Sync Code</button>
+              <button type="button" id="btn-paste-sync" aria-describedby="sync-guidance" class="btn btn-sm">📋 Paste</button>
+              <button type="button" id="btn-apply-sync" aria-describedby="sync-guidance" class="btn btn-gold btn-sm">Apply Sync Code</button>
             </div>
           </div>
         </div>

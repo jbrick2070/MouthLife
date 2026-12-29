@@ -14,8 +14,8 @@ describe('Moving progress between five- and eight-city builds', () => {
     expect(native).toContain(SYNC_GUIDANCE);
     expect(native.match(/SyncGuidance\(\)/g)).toHaveLength(2);
     for (const [file, id, controls] of [
-      ['CompanionHubOverlay', 'sync-guidance', ['txt-sync-export', 'btn-copy-sync', 'btn-open-backup', 'btn-download-json', 'txt-sync-import']],
-      ['CosmicIntroOverlay', 'restore-guidance', ['txt-restore-code']],
+      ['CompanionHubOverlay', 'sync-guidance', ['txt-sync-export', 'btn-copy-sync', 'btn-open-backup', 'btn-download-json', 'txt-sync-import', 'btn-paste-sync', 'btn-apply-sync']],
+      ['CosmicIntroOverlay', 'restore-guidance', ['txt-restore-code', 'btn-restore-paste', 'btn-restore-apply']],
     ] as const) {
       const html = read('src/ui/' + file + '.ts');
       const start = html.indexOf('id="' + id + '"');
