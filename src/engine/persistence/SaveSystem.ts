@@ -1136,7 +1136,7 @@ export class SaveSystem {
     const erase = identity ?? eraseIdentityFor(this.currentSave, null, nowEpochMs);
     const notesCleared = clearBrushNotes();
     // A test build's diary goes too (native `AppDiagnostics.eraseEverything`); nothing in a release.
-    clearDiary();
+    const diaryCleared = clearDiary();
     this.persistenceSuspended = false;
     const previous = this.generation;
     this.generation = newGenerationId();
@@ -1148,7 +1148,7 @@ export class SaveSystem {
     this.currentSave.lastSavedEpochMs = nowEpochMs;
     const primaryStored = this.writeSave(this.currentSave, 'durable');
     const marker = this.readKey(SAVE_GENERATION_KEY) ?? '';
-    this.freshStored = primaryStored && notesCleared && marker === this.generation;
+    this.freshStored = primaryStored && notesCleared && diaryCleared && marker === this.generation;
     // A dropped marker must not lock out every later brush (whether or not the primary
     // write succeeded, since a recovered flush writes only the primary). As on reload, the
     // verified primary carries the erase id. Never adopt a racing tab's new marker.

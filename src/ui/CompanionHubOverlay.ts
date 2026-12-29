@@ -45,15 +45,11 @@ import { isModalDialogOpen } from '../engine/InputManager';
 import { readMenuGamepad } from '../engine/pauseMenuGamepad';
 import { isNativeAndroid, isNativeApp, openExternalUrl, readAndroidAppVersion, shareNativeText } from '../engine/nativePlatform';
 import {
-  clearHasSeenBrushIntro,
-  clearIncludeRinse,
+  resetPacerPreferences,
   readIncludeRinse,
   readReminders,
   writeIncludeRinse,
   writeReminders,
-  DEFAULT_REMINDERS,
-  FLOSS_STYLE_KEY,
-  MOUTHWASH_STYLE_KEY,
 } from '../engine/persistence/pacerPrefs';
 import { readReminderBrushTimes } from '../engine/persistence/pendingBrush';
 import {
@@ -82,6 +78,7 @@ import {
   splitDecorativeEmoji,
   pickRecommendedDiveWorld,
   campaignStageNumber,
+  HINTS_STORAGE_KEY,
   saveSeenHints,
   shortCityName,
 } from './hudHelpers';
@@ -240,25 +237,21 @@ export function eraseBackToFirstLaunch(
   identity?: EraseIdentity
 ): boolean {
   // What the game remembers, outside the save, about having been played before.
-  clearHasSeenBrushIntro(); // the "Time Your Real Brush" card shows again
-  saveSeenHints(new Set()); // the one-time hints and the first city's coach come back
-  tutorialGate?.reset(); // How to Play is offered again, and opens before the first Dive
-  // Restore the rinse, reminders, floss tool and rinse length to their first-launch values.
-  writeReminders({ ...DEFAULT_REMINDERS, on: false });
+  saveSeenHints(new Set());
+  let hintsCleared = false;
   try {
-    window.localStorage.removeItem(FLOSS_STYLE_KEY);
-    window.localStorage.removeItem(MOUTHWASH_STYLE_KEY);
+    hintsCleared = window.localStorage.getItem(HINTS_STORAGE_KEY) === '[]';
   } catch {
-    // storage blocked: nothing was kept to begin with
+    // A failed read cannot confirm that the old hints are gone.
   }
-  // Clear rinse last so its existing notifyPacerPrefsChanged publishes the complete reset once.
-  clearIncludeRinse();
+  const guideCleared = tutorialGate?.reset() ?? true;
+  const prefsCleared = resetPacerPreferences();
   // The save itself, with the copies kept of an unreadable or version-1 save, an unfinished
   // brush's note, the list of paid brushes and a test build's diary. The fresh save carries the
   // erase identity (`identity`, from the watch journal when one took part; made here otherwise).
   saveSys.eraseSaveAndKeptCopies(Date.now(), identity);
   // Whether the fresh save reached storage: the watch settlement erases again until it has.
-  return saveSys.freshSaveStored?.() ?? true;
+  return (saveSys.freshSaveStored?.() ?? true) && hintsCleared && guideCleared && prefsCleared;
 }
 
 const ERASE_UNCONFIRMED = 'Could not confirm erase. Some data may remain.';

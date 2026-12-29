@@ -365,14 +365,15 @@ export function loadTutorialProgress(storage?: MiniStorage | null): TutorialProg
   }
 }
 
-export function saveTutorialProgress(p: TutorialProgress, storage?: MiniStorage | null): void {
+export function saveTutorialProgress(p: TutorialProgress, storage?: MiniStorage | null): boolean {
   try {
-    (storage ?? defaultStorage())?.setItem(
-      TUTORIAL_STORAGE_KEY,
-      JSON.stringify({ offers: p.offers, opened: p.opened, edition: TUTORIAL_EDITION })
-    );
+    const store = storage ?? defaultStorage();
+    if (!store) return false;
+    const value = JSON.stringify({ offers: p.offers, opened: p.opened, edition: TUTORIAL_EDITION });
+    store.setItem(TUTORIAL_STORAGE_KEY, value);
+    return store.getItem(TUTORIAL_STORAGE_KEY) === value;
   } catch {
-    /* storage unavailable: the offer simply shows again next time */
+    return false;
   }
 }
 
@@ -425,10 +426,10 @@ export class TutorialGate {
    * this object holds in memory, so the next time Home appears the guide is offered again and
    * the first Dive opens it, without a reload.
    */
-  reset(): void {
+  reset(): boolean {
     this.progress = { ...TUTORIAL_PROGRESS_START };
     this.countedThisLaunch = false;
     this.offerVisible = false;
-    saveTutorialProgress(this.progress, this.storage);
+    return saveTutorialProgress(this.progress, this.storage);
   }
 }

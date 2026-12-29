@@ -6,6 +6,8 @@ import { TutorialGate, loadTutorialProgress } from '../src/config/tutorial';
 import { AUDIO_PREFS_KEY } from '../src/engine/audio/musicTheory';
 import { EventBus } from '../src/engine/EventBus';
 import { DIARY_KEY, FOREGROUND_KEY } from '../src/engine/diagnostics/testDiary';
+import { WatchSettlement } from '../src/engine/persistence/watchImport';
+import { ROOT_ERASE_ID } from '../src/engine/persistence/watchLocal';
 import { HabitBank } from '../src/engine/persistence/HabitBank';
 import { FULL_BRUSH_TIMES_KEY, PAID_BRUSH_SESSIONS_KEY, PENDING_BRUSH_KEY } from '../src/engine/persistence/pendingBrush';
 import {
@@ -772,6 +774,73 @@ describe('Erase Save: the button in Profile & Settings', () => {
     expect(gate.isOfferVisible()).toBe(true);
     expect(readIncludeRinse()).toBe(true);
     expect(readReminders().on).toBe(false);
+  });
+
+  it.each([
+    'mouthlife.pacer.hasSeenIntro', 'mouthlife.hintsSeen', 'mouthlife.tutorial',
+    'mouthlife.pacer.includeRinse', 'mouthlife.reminders.on', 'mouthlife.reminders.morning',
+    'mouthlife.reminders.evening', 'mouthlife.pacer.flossToolStyle', 'mouthlife.pacer.mouthwashDurationStyle',
+    DIARY_KEY, FOREGROUND_KEY,
+  ])('warns when storage silently retains %s despite a successful primary erase', (key) => {
+    const { hub } = hubWithSettingsOpen();
+    const { setItem, removeItem } = storage;
+    storage.setItem = (k, v) => { if (k !== key) setItem(k, v); };
+    storage.removeItem = (k) => { if (k !== key) removeItem(k); };
+    hub.eraseSteps.tap();
+    answerRight();
+    vi.advanceTimersByTime(ERASE_SETTLE_MS);
+    hub.eraseSteps.tap();
+    expect(storedSave(storage).totalBrushStamps).toBe(0);
+    expect(hub.statusBanner).toContain('Some data may remain');
+    expect(readReminders().on).toBe(false);
+  });
+
+  it('reports a partial Android erase without repeating a successful watch boundary on restart', async () => {
+    const { saveSys, gate } = playedDevice(storage);
+    const { setItem } = storage;
+    storage.setItem = (k, v) => { if (k !== 'mouthlife.reminders.on') setItem(k, v); };
+    let eraseId = ROOT_ERASE_ID;
+    let cutoffMs = 0;
+    const journal = {
+      snapshot: async () => ({ eraseId, cutoffMs, seenEraseIds: [ROOT_ERASE_ID, eraseId], lastN: 0, entries: [] }),
+      erased: vi.fn(async (args: { id: string; cutoffMs: number }) => {
+        eraseId = args.id;
+        cutoffMs = args.cutoffMs;
+        return 'applied' as const;
+      }),
+      answered: async () => ({ ok: false }),
+      bindCapture: async () => eraseId,
+    };
+    const settlement = new WatchSettlement({
+      journal, saveSys, bus: new EventBus(),
+      eraseBack: (identity) => eraseBackToFirstLaunch(saveSys, gate, identity),
+    });
+    expect(await settlement.erase()).toEqual({ journal: true, save: false });
+    expect(eraseId).not.toBe(ROOT_ERASE_ID);
+    expect(storedSave(storage).localEraseId).toBe(eraseId);
+    expect(readReminders().on).toBe(false);
+    storage.setItem = setItem;
+    const bus = new EventBus();
+    const next = new SaveSystem(bus);
+    next.load(T0 + 1);
+    await new WatchSettlement({ journal, saveSys: next, bus }).start();
+    expect(journal.erased).toHaveBeenCalledTimes(1);
+    expect(next.getSave().totalBrushStamps).toBe(0);
+    expect(next.getSave().localEraseId).toBe(eraseId);
+  });
+
+  it('still clears independent preferences and the diary marker after individual removal errors', () => {
+    const { saveSys, gate } = playedDevice(storage);
+    const { removeItem } = storage;
+    storage.removeItem = (key) => {
+      if (key === 'mouthlife.pacer.flossToolStyle' || key === DIARY_KEY) throw new Error('blocked');
+      removeItem(key);
+    };
+    expect(eraseBackToFirstLaunch(saveSys, gate)).toBe(false);
+    expect(storage.getItem('mouthlife.pacer.mouthwashDurationStyle')).toBeNull();
+    expect(storage.getItem(FOREGROUND_KEY)).toBeNull();
+    storage.removeItem = removeItem;
+    expect(eraseBackToFirstLaunch(saveSys, gate)).toBe(true);
   });
 
   it.each(['refused write', 'silent write', 'generation', 'readback', 'kept copy', 'brush note'])(

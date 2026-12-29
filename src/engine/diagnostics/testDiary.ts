@@ -127,8 +127,10 @@ const DIAGNOSTICS_KEY_PREFIX = 'mouthlife.diag.';
  * test build of the game may still hold one, and "erase all saved data" must take it too. It only
  * removes keys, so the release build still keeps nothing.
  */
-export function clearDiary(): void {
+export function clearDiary(): boolean {
   lastText = '';
+  if (typeof window === 'undefined') return true;
+  let cleared = true;
   try {
     const storage = window.localStorage;
     const doomed: string[] = [];
@@ -136,12 +138,20 @@ export function clearDiary(): void {
       const key = storage.key(i);
       if (key && key.startsWith(DIAGNOSTICS_KEY_PREFIX)) doomed.push(key);
     }
-    for (const key of doomed) storage.removeItem(key);
+    for (const key of doomed) {
+      try {
+        storage.removeItem(key);
+        if (storage.getItem(key) !== null) cleared = false;
+      } catch {
+        cleared = false;
+      }
+    }
   } catch {
-    // Storage blocked: there is nothing it could have kept.
+    cleared = false;
   }
   // Erased while the game is on screen: the mark of this run comes straight back (test builds only).
   if (TEST_BUILD && started && pageIsVisible()) markOnScreen();
+  return cleared;
 }
 
 // --------------------------------------------------------------- moments (the app's crumbs)

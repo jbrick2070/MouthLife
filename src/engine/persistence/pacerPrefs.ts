@@ -66,12 +66,15 @@ export function writeIncludeRinse(on: boolean): boolean {
 }
 
 /** Restore the first-launch preference, including when storage is read-only. */
-export function clearIncludeRinse(): void {
+export function clearIncludeRinse(): boolean {
   try {
     window.localStorage.removeItem(INCLUDE_RINSE_KEY);
-    unsavedThisVisit = null;
+    const cleared = window.localStorage.getItem(INCLUDE_RINSE_KEY) === null;
+    unsavedThisVisit = cleared ? null : true;
+    return cleared;
   } catch {
     unsavedThisVisit = true;
+    return false;
   } finally {
     notifyPacerPrefsChanged();
   }
@@ -103,12 +106,13 @@ export function markHasSeenBrushIntro(): void {
   }
 }
 
-export function clearHasSeenBrushIntro(): void {
+export function clearHasSeenBrushIntro(): boolean {
   brushIntroSeenThisVisit = false;
   try {
     window.localStorage.removeItem(HAS_SEEN_BRUSH_INTRO_KEY);
+    return window.localStorage.getItem(HAS_SEEN_BRUSH_INTRO_KEY) === null;
   } catch {
-    // Nothing stored to clear.
+    return false;
   }
 }
 
@@ -150,14 +154,37 @@ export function readReminders(): ReminderPrefs {
   }
 }
 
-export function writeReminders(prefs: ReminderPrefs): void {
-  try {
-    window.localStorage.setItem(REMINDERS_ON_KEY, prefs.on ? '1' : '0');
-    window.localStorage.setItem(REMINDER_MORNING_KEY, String(prefs.morning));
-    window.localStorage.setItem(REMINDER_EVENING_KEY, String(prefs.evening));
-    remindersThisVisit = null;
-  } catch {
-    // Storage blocked: the choice lasts for this visit only.
-    remindersThisVisit = { ...prefs };
+export function writeReminders(prefs: ReminderPrefs): boolean {
+  let stored = true;
+  for (const [key, value] of [
+    [REMINDERS_ON_KEY, prefs.on ? '1' : '0'],
+    [REMINDER_MORNING_KEY, String(prefs.morning)],
+    [REMINDER_EVENING_KEY, String(prefs.evening)],
+  ] as const) {
+    try {
+      window.localStorage.setItem(key, value);
+      if (window.localStorage.getItem(key) !== value) stored = false;
+    } catch {
+      stored = false;
+    }
   }
+  // A refused or silently dropped choice still applies for the rest of this visit.
+  remindersThisVisit = stored ? null : { ...prefs };
+  return stored;
+}
+
+/** Attempt every reset even if one key is blocked. Notify the watch only after all changes. */
+export function resetPacerPreferences(): boolean {
+  let cleared = clearHasSeenBrushIntro();
+  const remindersStored = writeReminders(DEFAULT_REMINDERS);
+  for (const key of [FLOSS_STYLE_KEY, MOUTHWASH_STYLE_KEY]) {
+    try {
+      window.localStorage.removeItem(key);
+      if (window.localStorage.getItem(key) !== null) cleared = false;
+    } catch {
+      cleared = false;
+    }
+  }
+  const rinseCleared = clearIncludeRinse();
+  return cleared && remindersStored && rinseCleared;
 }
