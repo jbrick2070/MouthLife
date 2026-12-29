@@ -455,6 +455,10 @@ struct ControlsScreen: View {
                     .background(Capsule().strokeBorder(MLTheme.cyanAccent, lineWidth: 1.5))
             }
             heading(t("How to play"))
+            if input == .pad {
+                Text(t("Controller play is available only in Toronto in Arcade mode."))
+                    .modifier(HelpText())
+            }
             if input == .touch { touchPicture }
             Button(t("Play the tutorial again")) { tutorialOpen = true }
                 .buttonStyle(MLGlassPillButtonStyle())

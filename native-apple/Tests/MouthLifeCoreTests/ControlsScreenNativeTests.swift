@@ -149,6 +149,15 @@ final class ControlsScreenNativeTests: XCTestCase {
         XCTAssertTrue(hud[pause.upperBound..<end.lowerBound].contains(".accessibilityLabel(L10n.t(\"Pause\"))"), "the pause button reads Pause")
     }
 
+    func testControllerGuideExplainsThePlayableStage() throws {
+        let screen = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
+        let root = try source("native-apple/MouthLifeApp/UI/RootContentView.swift")
+        XCTAssertTrue(root.contains(#"coordinator.mode == .arcade, coordinator.activeCartridge.id == "world_1""#))
+        let pad = try XCTUnwrap(screen.range(of: "if input == .pad {"))
+        let end = try XCTUnwrap(screen[pad.upperBound...].firstIndex(of: "}"))
+        XCTAssertTrue(screen[pad.upperBound..<end].contains(#"Text(t("Controller play is available only in Toronto in Arcade mode."))"#))
+    }
+
     func testTheScreenIsBuiltFromTheGuideModelAndStandardControls() throws {
         let src = try source("native-apple/MouthLifeApp/UI/Sheets/ControlsScreen.swift")
         for needle in [
