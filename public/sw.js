@@ -22,6 +22,10 @@ const SHELL_URLS = [
 // names carry their content hash, so the header cannot change what they hold.
 const MATCH = { ignoreVary: true, ignoreSearch: false };
 
+const UPDATE_WAIT_MS = 2000;
+const GAME_PATH = new URL('./', self.location.href).pathname;
+const isGamePage = (url) => url.pathname === GAME_PATH || url.pathname === GAME_PATH + 'index.html';
+
 // The VR edition is published next to the game, at vr/, and has its own worker and its own store.
 // Its requests pass straight through here: this worker would answer an offline one with the flat
 // game's page, whose files are not under vr/, and the screen would stay blank.
@@ -32,8 +36,8 @@ const VR_PATH = new URL('./vr/', self.location.href).pathname;
 // used to store that page without them, on top of the older page that still worked: a blank screen
 // at every launch without a connection. So a page is stored only once every script and style file
 // it names is stored. Until then the page from before stays, with its own files, and the game
-// still starts. This only decides what is kept for later: what the player is sent right now does
-// not change, and no stored file is ever deleted.
+// still starts. During an update, also check the new bundles before giving the browser the page.
+// That protects the launch in progress as well as the next offline one.
 
 // The script and style files a page names, as full addresses. The build writes them into the page
 // as src="./assets/index-<hash>.js" and href="./assets/index-<hash>.css". Pictures do not count:
@@ -65,34 +69,91 @@ function namedBundles(html, pageUrl) {
   return named;
 }
 
-// True when every script and style file the page names is stored. `fetchMissing` is used only once
-// a page has started: a file that is not stored yet is then downloaded first, and if that download
-// fails the promise fails, so the caller stores nothing.
+// Hosts can return their HTML error page with a 200. A module or stylesheet must actually load.
+function usableBundle(url, res) {
+  if (!res || res.status !== 200 || res.redirected) return false;
+  const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  return /\.css$/i.test(new URL(url).pathname)
+    ? type === 'text/css'
+    : /^(?:application|text)\/(?:x-)?(?:java|ecma)script$/.test(type);
+}
+
+async function bundleReady(cache, url, fetchMissing) {
+  if (usableBundle(url, await cache.match(url, MATCH))) return true;
+  if (!fetchMissing) return false;
+  const res = await fetch(url, { cache: 'no-cache' }).catch(() => undefined);
+  if (!usableBundle(url, res)) return false;
+  // Wait for the entire response body. A dropped connection can follow successful headers.
+  try {
+    await cache.put(url, res.clone());
+  } catch (error) {
+    // A full store should still allow online play. Distinguish it from a broken download.
+    try { await res.arrayBuffer(); } catch { return false; }
+    throw error;
+  }
+  return true;
+}
+
 function bundlesAreStored(cache, html, pageUrl, fetchMissing) {
-  return Promise.all(
-    namedBundles(html, pageUrl).map((u) =>
-      cache.match(u, MATCH).then((hit) => {
-        if (hit) return true;
-        return fetchMissing ? cache.add(u).then(() => true) : false;
-      })
-    )
-  ).then((stored) => stored.every(Boolean));
+  const urls = namedBundles(html, pageUrl);
+  // A truncated index or a host's error page may be HTML with status 200 but no game.
+  if (isGamePage(new URL(pageUrl)) && !urls.some((u) => /\.m?js$/i.test(new URL(u).pathname))) {
+    return Promise.resolve(false);
+  }
+  return Promise.all(urls.map((u) => bundleReady(cache, u, fetchMissing))).then((stored) => stored.every(Boolean));
+}
+
+// Stage only the scripts and styles needed at startup, and only when there is a previous game.
+// The browser's module requests then find the staged files in the normal cache-first path.
+async function pageForLaunch(req, res) {
+  let fallback = res;
+  let timer;
+  async function check() {
+    const cache = await caches.open(CACHE_NAME);
+    const prior = (await cache.match('./index.html', MATCH)) || (await cache.match('./', MATCH));
+    if (!prior || prior.redirected) return res;
+    fallback = prior;
+    if (!/^text\/html\b/i.test(res.headers.get('content-type'))) return prior;
+    const probe = res.clone();
+    let html;
+    try {
+      html = await probe.text();
+    } catch {
+      // If the stream failed after reading began, the navigation shares
+      // that broken stream. If we could not even start the copy, leave
+      // the browser its original network response.
+      return probe.bodyUsed ? prior : res;
+    }
+    if (html === (await prior.clone().text())) return res;
+    return (await bundlesAreStored(cache, html, req.url, true)) ? res : prior;
+  }
+  // Bound a stalled store or download. The running page's usual report can finish a slow update.
+  try {
+    const deadline = new Promise((resolve) => {
+      timer = setTimeout(() => resolve(fallback), UPDATE_WAIT_MS);
+    });
+    return await Promise.race([check(), deadline]);
+  } catch {
+    return res; // Storage unavailable. Let the browser load directly from the host.
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // Stores one answer from the network. A page waits for its bundles (see above); everything else
 // (icons, the manifest) is stored as it comes.
 function storeShell(cache, key, res, fetchMissing) {
+  // Read relative names against the address the page will open at.
+  const page = new URL(typeof key === 'string' ? key : key.url, self.location.href);
   const type = (res.headers.get('content-type') || '').toLowerCase();
-  if (!type.includes('text/html')) return cache.put(key, res);
+  if (!type.includes('text/html')) return isGamePage(page) ? Promise.resolve() : cache.put(key, res);
   // A page that reached us by way of a redirect cannot open the game later (browsers refuse to
   // start from one), so it must not take the place of a stored page that can.
   if (res.redirected) return Promise.resolve();
-  // The address the page will be opened at, which is what its "./assets/…" names are read against.
-  const pageUrl = new URL(typeof key === 'string' ? key : key.url, self.location.href).href;
   return res
     .clone()
     .text()
-    .then((html) => bundlesAreStored(cache, html, pageUrl, fetchMissing))
+    .then((html) => bundlesAreStored(cache, html, page.href, fetchMissing))
     .then((ready) => (ready ? cache.put(key, res) : undefined));
 }
 
@@ -316,8 +377,10 @@ self.addEventListener('fetch', (event) => {
     fetch(req)
       .then((res) => {
         if (res && res.status === 200) {
-          const copy = res.clone();
-          storeLater(event, req, copy);
+          storeLater(event, req, res.clone());
+          if (req.mode === 'navigate' && isGamePage(url)) {
+            return pageForLaunch(req, res);
+          }
         }
         return res;
       })

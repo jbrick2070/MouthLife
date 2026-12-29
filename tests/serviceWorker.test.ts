@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 // The browser runs public/sw.js by itself, outside the page, so it cannot be imported like the rest
 // of the game. These tests read the real file and run its text inside a pretend phone: a host that
@@ -98,6 +98,8 @@ class Site {
   readonly workerUrl: string;
   files = new Map<string, { body: string; type: string }>();
   online = true;
+  /** A request can fail before the headers, in the body or with an error page. */
+  readonly interruptions = new Map<string, () => Response>();
   /** Every path the host was asked for, in order ('' is the page itself). */
   asked: string[] = [];
   workerRevision = 0;
@@ -165,6 +167,8 @@ class Site {
       if (!this.online || !url.startsWith(this.base)) throw new TypeError('Failed to fetch');
       const path = url.slice(this.base.length).split('?')[0]; // a static host ignores ?queries
       this.asked.push(path);
+      const interruption = this.interruptions.get(path);
+      if (interruption) return interruption();
       const file = this.files.get(path);
       if (!file) return new Response('<!DOCTYPE html><title>Not found</title>', { status: 404, headers: { 'content-type': 'text/html; charset=utf-8' } });
       const headers = { 'content-type': file.type, 'cache-control': 'max-age=600', vary: 'Accept-Encoding' };
@@ -647,8 +651,9 @@ describe('offline copy of the game: launches', () => {
     const launch = await phone.open({
       online: true,
       whenPageArrived: async () => {
-        // The player is already looking at V2, but its bundles are not stored yet: keep V1.
-        expect(phone.has('assets/index-V2.js')).toBe(false);
+        // Have V2’s files ready before handing its page to the browser. Keep V1 until the page reports.
+        expect(phone.has('assets/index-V2.js')).toBe(true);
+        expect(phone.has('assets/index-V2.css')).toBe(true);
         expect(phone.pageAt('./')).toBe('V1');
         expect(phone.pageAt('./index.html')).toBe('V1');
       },
@@ -666,7 +671,7 @@ describe('offline copy of the game: launches', () => {
     const phone = await phoneWithV1();
     phone.site.deploy('V2'); // sw.js itself is unchanged
     const cut = await phone.open({ online: true, cutAfterPage: true });
-    expect(cut).toMatchObject({ page: 'V2', started: false }); // this launch is lost either way
+    expect(cut).toEqual(startsWith('V2')); // every startup file was ready at handoff
     expect(phone.pageAt('./')).toBe('V1');
     expect(phone.pageAt('./index.html')).toBe('V1');
     // In the bathroom, no connection: the old page and the old script, not a blank screen.
@@ -678,11 +683,44 @@ describe('offline copy of the game: launches', () => {
     expect(phone.worker!.problems).toEqual([]);
   });
 
+  it.each([
+    ['connection closed', 'assets/index-V2.js', '', () => { throw new TypeError('connection lost'); }],
+    ['page interrupted after headers', '', '', () => new Response(
+      new ReadableStream({ start(controller) { controller.error(new TypeError('HTML stream interrupted')); } }),
+      { headers: { 'content-type': 'text/html' } }
+    )],
+    ['truncated page', '', '', () => new Response('<!DOCTYPE html><head>', { headers: { 'content-type': 'text/html' } })],
+    ['non-page', 'index.html', 'index.html', () => new Response('temporary outage')],
+    ['503', 'assets/index-V2.js', '?from=homescreen', () => new Response('unavailable', { status: 503 })],
+    ['interrupted body', 'assets/index-V2.js', 'index.html', () => new Response(
+      new ReadableStream({ start(controller) { controller.error(new TypeError('stream interrupted')); } }),
+      { headers: { 'content-type': 'text/javascript' } }
+    )],
+    ['HTML instead of JS', 'assets/three-BBB.js', '', () => new Response('<!DOCTYPE html>', { headers: { 'content-type': 'text/html' } })],
+    ['missing style', 'assets/index-V2.css', 'index.html', () => new Response('not found', { status: 404 })],
+  ] as const)('starts the previous game immediately during an incomplete update (%s)', async (_why, path, at, fail) => {
+    const phone = await phoneWithV1();
+    phone.site.deploy('V2', { three: 'BBB' });
+    phone.site.asked = [];
+    phone.site.interruptions.set(path, fail);
+    if (path === 'index.html') phone.site.interruptions.set('', fail); // the page also reports at ./
+    expect(await phone.open({ online: true, at })).toEqual(startsWith('V1'));
+    expect(phone.site.timesAsked(path)).toBeGreaterThan(0);
+    if (path.startsWith('assets/')) expect(phone.has(path)).toBe(false);
+    expect(phone.pageAt('./')).toBe('V1');
+    expect(phone.pageAt('./index.html')).toBe('V1');
+    expect(await phone.open({ online: false, at })).toEqual(startsWith('V1'));
+    phone.site.interruptions.clear();
+    expect(await phone.open({ online: true, at })).toEqual(startsWith('V2'));
+    expect(await phone.open({ online: false })).toEqual(startsWith('V2'));
+    expect(phone.worker!.problems).toEqual([]);
+  });
+
   it('several updates with a cut-off launch after each still leave a game that starts', async () => {
     const phone = await phoneWithV1();
     for (const version of ['V2', 'V3', 'V4', 'V5']) {
       phone.site.deploy(version, { three: version === 'V4' ? 'BBB' : 'AAA' });
-      await phone.open({ online: true, cutAfterPage: true });
+      expect(await phone.open({ online: true, cutAfterPage: true })).toEqual(startsWith(version));
       expect(await phone.open({ online: false }), `after the cut-off launch at ${version}`).toEqual(startsWith('V1'));
     }
     expect(await phone.open({ online: true })).toEqual(startsWith('V5'));
@@ -958,7 +996,8 @@ describe('offline copy of the game: what is stored and what is not', () => {
       page: (version) => pageWith(version, `${builtHead(version)}\n    <link rel="modulepreload" crossorigin href="./${gone}">`),
       skippedByBrowsers: [gone], // a hint: the page starts without it while there is a connection
     });
-    expect(await phone.open({ online: true })).toEqual(startsWith('V2'));
+    // An unavailable modulepreload could be a required import. Use the working game now too.
+    expect(await phone.open({ online: true })).toEqual(startsWith('V1'));
     expect(phone.site.timesAsked(gone)).toBeGreaterThan(0); // the worker did try
     expect(phone.has(gone)).toBe(false);
     expect(phone.pageAt('./')).toBe('V1');
@@ -1050,8 +1089,8 @@ describe('offline copy of the game: how a page may name its bundles', () => {
     // The page names this one script and nothing else, so the way it is written decides the outcome.
     const page = (version: string): string => pageWith(version, `    ${entry(version, site)}`);
     site.deploy('V2', { page });
-    // Cut off after the page: its bundle, however it is named, is not stored, so neither is the page.
-    await phone.open({ online: true, cutAfterPage: true });
+    // The worker staged the right file before handing off the page. The launch report cannot arrive.
+    expect(await phone.open({ online: true, cutAfterPage: true })).toEqual(startsWith('V2'));
     expect(phone.pageAt('./')).toBe('V1');
     expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
     // A full launch: the page is stored once the bundle is, and starts with no connection.
@@ -1166,12 +1205,39 @@ describe('offline copy of the game: storing never gets in the way of the answer'
     expect(await phone.open({ online: false })).toEqual(startsWith('V1'));
   });
 
-  it('the player is never kept waiting for the store', async () => {
+  it('a stalled store cannot block an online launch indefinitely', async () => {
     const phone = await phoneWithV1();
     phone.site.deploy('V2');
     phone.store.failure = { step: 'open', how: 'hangs' }; // the store never answers
-    const answer = await phone.worker!.fetch(navigation(phone.site.base));
-    expect(versionOf(await answer.text())).toBe('V2');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = phone.worker!.fetch(navigation(phone.site.base));
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(versionOf(await (await pending).text())).toBe('V2');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts the saved game if an update stalls after the script headers', async () => {
+    const phone = await phoneWithV1();
+    phone.site.deploy('V2');
+    let finish!: () => void;
+    phone.site.interruptions.set('assets/index-V2.js', () => new Response(
+      new ReadableStream({ start(controller) { finish = () => controller.close(); } }),
+      { headers: { 'content-type': 'text/javascript' } }
+    ));
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const pending = phone.worker!.fetch(navigation(phone.site.base));
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(versionOf(await (await pending).text())).toBe('V1');
+    } finally {
+      vi.useRealTimers();
+      finish();
+    }
+    await settle(phone.site);
+    expect(phone.pageAt('./')).toBe('V1');
   });
 
   it('the browser is asked to keep the worker awake until the page has been checked and stored', async () => {
