@@ -11,7 +11,7 @@
  * In a browser each timer holds a session lock and writes its own note. Recovery tries each
  * lock without waiting, skipping live timers. Older single-slot notes retain their original
  * lock. Single-Activity hosts recover synchronously from the one slot; a brush that finds it taken
- * by one whose payment the store refused writes beside it, so neither is lost. A separate short
+ * by one whose payment the store refused writes beside it, so neither is lost while there is room. A separate short
  * write lock serializes actual payments with purchases and mission rewards.
  */
 import { addingBrushTime, reminderTimeMs } from '../../config/brushDays';
@@ -75,11 +75,13 @@ function readKey(key: string): string | null {
   }
 }
 
-function writeKey(key: string, value: string): void {
+/** False when storage is blocked or full: nothing outlives this visit. */
+function writeKey(key: string, value: string): boolean {
   try {
     window.localStorage.setItem(key, value);
+    return true;
   } catch {
-    // Storage blocked: nothing outlives this visit.
+    return false;
   }
 }
 
@@ -154,7 +156,11 @@ function parseNote(raw: string | null): PendingBrush | null {
 }
 
 export function writePendingBrush(note: PendingBrush): void {
-  writeKey(noteKey(note.sessionId), JSON.stringify(note));
+  const key = noteKey(note.sessionId);
+  const text = JSON.stringify(note);
+  if (writeKey(key, text) || key === PENDING_BRUSH_KEY || webLocks()) return;
+  // A full store has no room for a second note: a full brush takes the place of a good try, which is worth less.
+  if (note.fullBrush && readPendingBrush()?.fullBrush === false) writeKey(PENDING_BRUSH_KEY, text);
 }
 
 /** Clears the note; with `sessionId`, only if it is that brush's (another tab's stays). */

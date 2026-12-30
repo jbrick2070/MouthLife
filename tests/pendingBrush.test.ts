@@ -15,6 +15,7 @@ import {
   type PendingBrush,
   recoverPendingBrush,
   settleBrush,
+  writePendingBrush,
 } from '../src/engine/persistence/pendingBrush';
 import {
   SAVE_GENERATION_KEY,
@@ -794,6 +795,25 @@ describe('the next start pays what the last visit left', () => {
       expect(d.saveSys.getSave().totalBrushStamps).toBe(2);
       expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
     }
+  });
+
+  it('with no room for a second note, a full brush takes the place of a good try, and never the other way', async () => {
+    const d = device();
+    Object.assign(window.localStorage, { key: (i: number) => [...d.stored.keys()][i] ?? null });
+    Object.defineProperty(window.localStorage, 'length', { get: () => d.stored.size });
+    const set = window.localStorage.setItem.bind(window.localStorage);
+    window.localStorage.setItem = (key: string, value: string) => {
+      if (!d.stored.has(key)) throw new Error('quota');
+      set(key, value);
+    };
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('try', { fullBrush: false, brushedSec: 45 })));
+    writePendingBrush(note('running', { fullBrush: false, brushedSec: 90 }));
+    expect(d.note()?.sessionId).toBe('try');
+    writePendingBrush(note('running', { fullBrush: true, brushedSec: 120 }));
+    expect(d.note()).toMatchObject({ sessionId: 'running', fullBrush: true });
+    writePendingBrush(note('later', { fullBrush: true, brushedSec: 120 }));
+    expect(d.note()?.sessionId).toBe('running');
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ slotType: 'full' });
   });
 
   it('keeps the full-brush capped summary after a successful save', () => {
