@@ -407,6 +407,10 @@ public struct CityFinaleView: View {
     @State private var clock: FinaleClock
     /// The show in 3D (SceneKit), built as the finale opens; the 2D layer draws over it.
     @State private var stage: FinaleScene3D?
+    /// The stopped dive under the show has gone dark (from the moment the finale is asked for).
+    @State private var dimmed = false
+    /// When the finale was asked for, for the diary: how long the player waits before it moves.
+    @State private var askedAt: TimeInterval = 0
     /// The show is paused (see `FinaleClock.onHeld`), so nothing on the overlay moves.
     @State private var held = false
     /// A finger is down on the show, and whether it landed on the GPU stardust (then it drives it).
@@ -434,6 +438,12 @@ public struct CityFinaleView: View {
                 GeometryReader { geo in
                     let painter = FinalePainter(request: request, size: geo.size, clock: clock)
                     ZStack {
+                        // The dive stands still under the show while SceneKit prepares it, up to 1.7 s: a
+                        // stopped picture looked like a stall (owner, 29 December 2026). It dims to night
+                        // instead, and the show fades in from there.
+                        Color(red: 0.012, green: 0.02, blue: 0.055)
+                            .opacity(dimmed ? 1 : 0)
+                            .allowsHitTesting(false)
                         if let stage {
                             FinaleSceneView(stage: stage, onReady: { beginWhenReady() })
                                 .opacity(painter.coverAlpha(t))
@@ -491,6 +501,8 @@ public struct CityFinaleView: View {
             clock.onDone = onDone
             clock.onHeld = { held = $0 }
             NativeSoundEngine.shared.setFinaleDucked(true)
+            withAnimation(.easeInOut(duration: 0.6)) { dimmed = true }
+            askedAt = ProcessInfo.processInfo.systemUptime
             // Build the 3D scene first, then start the clock and the song together with the picture.
             if stage == nil {
                 let request = request
@@ -592,6 +604,7 @@ public struct CityFinaleView: View {
     private func beginWhenReady() {
         // Not while the app is away or a call has the sound: it starts when that is over.
         guard !clock.started, !clock.closed, stage != nil, !clock.appAway, !clock.interrupted else { return }
+        crumb("the show begins \(Int(((ProcessInfo.processInfo.systemUptime - askedAt) * 1000).rounded())) ms after the finale was asked for")
         clock.begin()
     }
 
