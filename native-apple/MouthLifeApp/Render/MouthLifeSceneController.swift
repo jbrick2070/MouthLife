@@ -758,6 +758,13 @@ public final class MouthLifeSceneController: NSObject, SCNSceneRendererDelegate 
         // would otherwise open on where the last stage's ship stood and pan across the tooth.
         probeRig.rootNode.simdPosition = SIMD3<Float>(Float(snap.probePos.x), Float(snap.probeY + 0.52), Float(snap.probePos.z))
         probeRig.rootNode.simdEulerAngles = SIMD3<Float>(0, Float(-snap.probeFacingRad), 0)
+
+        // Hand the finished stage to SceneKit before `stageLock` lets a frame draw it. Changes made here
+        // wait in this thread's transaction until its run loop turns, and a slow first screen can hold that
+        // up for several frames. A morpher whose targets are still waiting crashes the render thread when
+        // it sets a weight (`warmUpEffects`; seen on an iPhone, 1.3.0 build 27, 2026-12-29).
+        // Safe under the lock: the render thread only ever tries it.
+        SCNTransaction.flush()
     }
 
     // MARK: - Queued Actuator Actions From SwiftUI HUD
