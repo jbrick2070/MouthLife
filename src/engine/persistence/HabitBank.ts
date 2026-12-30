@@ -94,6 +94,9 @@ export class HabitBank {
   ): {
     ionsAwarded: number;
     stampAwarded: boolean;
+    /** What really went into the supplies: none when they were already full. */
+    beaconsAdded: number;
+    overdriveRunsAdded: number;
     slotType: 'full' | 'tip' | 'capped';
     fullBrush: boolean;
   } {
@@ -104,6 +107,8 @@ export class HabitBank {
 
     let ionsAwarded = 0;
     let stampAwarded = false;
+    let beaconsAdded = 0;
+    let overdriveRunsAdded = 0;
     let slotType: 'full' | 'tip' | 'capped' = 'capped';
 
     if (fullBrush && slot.fullRewards < DAILY_FULL_REWARD_CAP) {
@@ -112,14 +117,12 @@ export class HabitBank {
       stampAwarded = true;
       save.totalBrushStamps += 1;
       ionsAwarded = brushAlongIons(options.withFlossBonus, brushAlongRinseCredit(options));
-      save.pendingSupplyBeacons = Math.min(
-        MAX_SUPPLY_BEACONS,
-        Math.max(0, save.pendingSupplyBeacons) + 1
-      );
-      save.remineralizedOverdriveRuns = Math.min(
-        MAX_OVERDRIVE_RUNS,
-        Math.max(0, save.remineralizedOverdriveRuns) + 1
-      );
+      const beacons = Math.max(0, save.pendingSupplyBeacons);
+      save.pendingSupplyBeacons = Math.min(MAX_SUPPLY_BEACONS, beacons + 1);
+      beaconsAdded = Math.max(0, save.pendingSupplyBeacons - beacons);
+      const runs = Math.max(0, save.remineralizedOverdriveRuns);
+      save.remineralizedOverdriveRuns = Math.min(MAX_OVERDRIVE_RUNS, runs + 1);
+      overdriveRunsAdded = Math.max(0, save.remineralizedOverdriveRuns - runs);
     } else if (slot.tips < DAILY_COURTESY_TIP_CAP) {
       slot.tips += 1;
       slotType = 'tip';
@@ -131,7 +134,7 @@ export class HabitBank {
     CompanionArchSim.restoreFullSmoothBask(save.companion, now.getTime());
 
     HabitBank.pruneOldDailyLogs(save, now);
-    return { ionsAwarded, stampAwarded, slotType, fullBrush };
+    return { ionsAwarded, stampAwarded, beaconsAdded, overdriveRunsAdded, slotType, fullBrush };
   }
 
   static pruneOldDailyLogs(save: MouthLifeSaveV2, refDate = new Date()): void {

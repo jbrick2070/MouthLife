@@ -50,6 +50,7 @@ import {
   newBrushSessionId,
   noteEraseId,
   settleBrush,
+  type BrushSettlement,
   writePendingBrush,
 } from '../engine/persistence/pendingBrush';
 import type { SaveSystem } from '../engine/persistence/SaveSystem';
@@ -232,13 +233,7 @@ export class BrushAlongOverlay implements OverlayView {
   /** Which way round this browser signs its motion numbers (see deviceMotionSign); set when tilt starts. */
   private motionSign: 1 | -1 = -1;
 
-  private rewardResult: {
-    ionsAwarded: number;
-    stampAwarded: boolean;
-    slotType: 'full' | 'tip' | 'capped';
-    fullBrush: boolean;
-    multiplier: number;
-  } | null = null;
+  private rewardResult: (BrushSettlement & { multiplier: number }) | null = null;
 
   private readonly keyHandler = (e: KeyboardEvent): void => {
     // The graphics-failure card is on top: the brush runs on behind it and no key ends it.
@@ -1643,7 +1638,8 @@ export class BrushAlongOverlay implements OverlayView {
           ${r && (!goodTry || r.ionsAwarded > 0) ? `<span class="pill-badge">✦ +${r.ionsAwarded} Fluoride Ions</span>` : ''}
           ${r?.slotType === 'full' && (r?.multiplier ?? 1) > 1 ? `<span class="pill-badge">×${r.multiplier} ${uiTranslator.t(r.multiplier >= 2 ? (rinse ? 'Floss + Rinse' : 'Floss Bonus') : 'Bonus Step')}</span>` : ''}
           ${r?.stampAwarded ? '<span class="pill-badge">🦷 +1 Permanent Habit Stamp</span>' : ''}
-          ${r?.slotType === 'full' ? '<span class="pill-badge">📡 +1 Supply Beacon</span><span class="pill-badge">⚡ +1 Overdrive Run</span>' : ''}
+          ${r?.beaconsAdded ? '<span class="pill-badge">📡 +1 Supply Beacon</span>' : ''}
+          ${r?.overdriveRunsAdded ? '<span class="pill-badge">⚡ +1 Overdrive Run</span>' : ''}
           ${r?.slotType === 'capped' && !goodTry ? '<span class="pill-badge">Daily rewards already collected</span>' : ''}
         </div>
         <button type="button" id="btn-done-pacer" class="btn btn-home" style="width:100%;justify-content:center;" aria-label="Exit to Hub">

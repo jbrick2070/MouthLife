@@ -756,6 +756,21 @@ describe('the next start pays what the last visit left', () => {
     }
   });
 
+  it('names on the summary only the supplies a full brush really added', () => {
+    const d = device();
+    const live = d.saveSys.getSave();
+    live.pendingSupplyBeacons = 4;
+    live.remineralizedOverdriveRuns = 3;
+    d.saveSys.save(live);
+    d.startBrush();
+    d.frames(121);
+    d.press('skipStageWait');
+    expect(d.saveSys.getSave()).toMatchObject({ pendingSupplyBeacons: 4, remineralizedOverdriveRuns: 4 });
+    expect(d.html()).toContain('+1 Permanent Habit Stamp');
+    expect(d.html()).toContain('+1 Overdrive Run');
+    expect(d.html()).not.toContain('+1 Supply Beacon');
+  });
+
   it('keeps a brush the full store refused when the next one runs, in the Android app and in a browser without Web Locks', async () => {
     const native = vi.spyOn(Capacitor, 'isNativePlatform');
     for (const app of [true, false]) {
