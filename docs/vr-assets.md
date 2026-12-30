@@ -53,6 +53,9 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 6. Toronto's City Hall came from its model with blank walls and ragged window strips, so
    `scripts/quest/paint_city_hall.py` paints its panels and windows into `toronto.webp` (2026-12-25), here and in the
    flat game's copy (`src/assets/models/cities`). Run it on both again after the city's picture is made anew.
+7. Toronto's stadium and CN Tower came in one pale grey, so `scripts/quest/paint_toronto_landmarks.py` paints them in the
+   same two pictures (2026-12-29): a blue ribbed roof, brick and maple red on the stadium; warm concrete, a red light line
+   and a blue and red pod on the tower. It needs Blender and reads nothing of the old paint, so it can run again.
 
 ## Shipped files
 
@@ -82,7 +85,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/tokyo.mlk` | 2,244,584 | `4c2755d395e61d926297f86d8e5b485db83544582897ec3efe32e47db65ea5ea` |
 | `ride/tokyo.webp` | 1,094,070 | `8e0a2c24e66adcc360efc990859bed85551c0e9a627c1aa6a49d3d2d16397592` |
 | `ride/toronto.mlk` | 2,230,072 | `a1c987d33accfeea8a93e3cdd00b6ec300432692332d70a48da117aefd44f8d8` |
-| `ride/toronto.webp` | 1,038,558 | `488dc0c9c3f4c2a164aa361d63adb135b3eecfeb416069429005078b25f8dac3` |
+| `ride/toronto.webp` | 1,145,834 | `00a18237f7253232969cc55e256e5de38b979bb566f093781d807b1b83cb859a` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |
 | `street/plaque_film.webp` | 16,996 | `fe37490c8aea2ba80ac2ce2fb5cc288ee4f76ee7e24e8cd1f942c596d2bc4f8a` |
 | `street/spark_shapes.webp` | 38,294 | `fdc170c989f815f3e0a0fb6974de5f55b5d67c163702a09ad86b2399e80818ae` |
