@@ -252,6 +252,18 @@ test('only the game page itself may load again', async () => {
   for (const url of ['https://example.com/', 'app://mouthlife/other.html', 'app://other/index.html', 'file:///C:/x.html']) {
     assert.equal(host.navigate(url), false, url);
   }
+  assert.deepEqual(host.loaded, [assets.startURL]);
+});
+
+test('the Retry link of a page that did not start loads the game again', async () => {
+  const html = readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const retry = new URL(html.match(/<a id="launch-retry" href="([^"]+)"/)[1], assets.startURL).href;
+  const host = await launch();
+  assert.equal(host.navigate(retry, false), false);
+  assert.deepEqual(host.loaded, [assets.startURL]);
+  assert.equal(host.navigate(retry), false);
+  assert.deepEqual(host.loaded, [assets.startURL, assets.startURL]);
+  assert.deepEqual(host.dialogs, []);
 });
 
 test('a renderer crash retries once and gives a native error if the renderer exits again', async () => {

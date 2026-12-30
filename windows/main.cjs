@@ -4,6 +4,7 @@ const { appendFileSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync,
 const path = require('node:path');
 
 const { localAddress, serveAsset, startURL } = require('./assets.cjs');
+const folderURL = startURL.slice(0, startURL.lastIndexOf('/') + 1);
 const outbound = new Set(require('./outbound.json'));
 const metadata = require('./package.json');
 
@@ -336,9 +337,12 @@ function createWindow() {
       app.quit();
     });
   }
-  // Only the game's own page may load again (Reload on the graphics-failure card).
+  // Only the game's own page may load again (Reload on the graphics-failure card). The page's Retry
+  // link asks for its folder, as it must on the website: here that is the same page.
   contents.on('will-frame-navigate', (event) => {
-    if (!event.isMainFrame || event.url !== startURL) event.preventDefault();
+    if (event.isMainFrame && event.url === startURL) return;
+    event.preventDefault();
+    if (event.isMainFrame && event.url === folderURL) void loadGame();
   });
   contents.on('before-input-event', (event, input) => {
     const zoom = zoomKey(input);
