@@ -96,6 +96,19 @@ describe('Whole-repo agy VR fixes', () => {
     expect(stopFinaleTrack.mock.calls[0]?.[1] ?? false).toBe(false);
   });
 
+  it('FinaleSong: the ride flies on after the city song; an ending without a song then gives the game music back, once', () => {
+    const stopFinaleTrack = vi.fn();
+    const song = new FinaleSong({ hasFinaleTrack: (i) => i >= 0, playFinaleTrack: vi.fn(), stopFinaleTrack });
+    song.decide(0, 'city+ending');
+    song.sync({ part: 'city', partT: 1, waiting: false, paused: false, away: false });
+    song.sync({ part: 'city', partT: FINALE_TIMES.end + 1, waiting: false, paused: false, away: false });
+    expect(stopFinaleTrack.mock.calls).toEqual([[0.25, true]]); // the rings fly in silence, on purpose
+    song.sync({ part: 'ending', partT: 0, waiting: false, paused: false, away: false });
+    song.sync({ part: 'ending', partT: 0.1, waiting: false, paused: false, away: false });
+    expect(stopFinaleTrack).toHaveBeenCalledTimes(2);
+    expect(stopFinaleTrack.mock.calls[1]?.[1] ?? false).toBe(false);
+  });
+
   it('#9: PinchGesture seeds prev on first finite handPos and rotates displacement by -calibYaw', () => {
     const pinch = new PinchGesture();
     const src = {};

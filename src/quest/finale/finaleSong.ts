@@ -31,7 +31,7 @@ export class FinaleSong {
   private cityIndex = -1;
   private songReady: FinaleSongDecision = { city: false, ending: false };
   private playingPart: 'city' | 'ending' | null = null;
-  /** The game's music is silent for the city's song, which has not begun yet (the opening tour). */
+  /** The game's music is silent for the city's song: in the opening tour, under the song and in the ride after it. */
   private silentForCity = false;
 
   constructor(private readonly sound: FinaleSongSound) {}
@@ -69,7 +69,8 @@ export class FinaleSong {
       if (this.playingPart !== null) {
         this.stop(state.part === 'done' ? 0.35 : 0.15);
       } else if (wantPart === 'ending' && this.silentForCity) {
-        // Skip in the opening tour to an ending without a song: the game's music comes back under it.
+        // No song is playing and the ending has none (a skip in the opening tour, or the ride past the city
+        // song's end): the game's music comes back under it.
         this.silentForCity = false;
         this.sound.stopFinaleTrack?.(0.15);
       }
@@ -85,7 +86,7 @@ export class FinaleSong {
     if (this.playingPart === wantPart) return;
     const trackIdx = wantPart === 'ending' ? -1 : this.cityIndex;
     this.playingPart = wantPart;
-    this.silentForCity = false;
+    this.silentForCity = wantPart === 'city';
     this.sound.playFinaleTrack?.(trackIdx, Math.max(0, state.partT));
   }
 
@@ -94,6 +95,7 @@ export class FinaleSong {
     const wasPlaying = this.playingPart !== null;
     this.playingPart = null;
     if (wasPlaying) {
+      if (!keepSilence) this.silentForCity = false;
       this.sound.stopFinaleTrack?.(fadeSec, keepSilence);
     }
   }
