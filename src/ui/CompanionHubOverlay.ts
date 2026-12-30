@@ -2699,7 +2699,7 @@ export class CompanionHubOverlay implements OverlayView {
     if (versionLabel) {
       const showVersion = (version: string, build?: string) => {
         if (!versionLabel.isConnected || !version) return;
-        const parts = ['MouthLife v3 Alpha ·', version];
+        const parts = ['MouthLife', version];
         if (build) parts.push('(' + build + ')');
         versionLabel.textContent = parts.join(' ');
         versionLabel.hidden = false;
