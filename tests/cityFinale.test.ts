@@ -67,6 +67,17 @@ const ROOT = join(__dirname, '..');
 const plans = FINALE_HOST_IDS.map((h) => cityArtForHost(h)!.finale!);
 
 describe('city finale drawings', () => {
+  // A web view from before 2021 has no Object.hasOwn: winning a bonus city there showed no ending and no score.
+  it('finds a bonus city’s show without Object.hasOwn', () => {
+    const had = Object.getOwnPropertyDescriptor(Object, 'hasOwn')!;
+    Reflect.deleteProperty(Object, 'hasOwn');
+    try {
+      expect(['geyser_reef', 'lantern_canals', 'prism_vault', 'toronto', 'toString'].map(skylineFinaleSlot)).toEqual([3, 1, 4, 0, -1]);
+    } finally {
+      Object.defineProperty(Object, 'hasOwn', had);
+    }
+  });
+
   it('lists the campaign host cities in campaign order', () => {
     FINALE_HOST_IDS.forEach((host, i) => expect(getCartridgeById(`world_${i + 1}`).hostId).toBe(host));
   });

@@ -19,7 +19,8 @@ const BONUS_SLOTS = { geyser_reef: 3, lantern_canals: 1, prism_vault: 4 } as con
 export const SKYLINE_HOST_IDS: readonly string[] = [...FINALE_HOST_IDS, ...Object.keys(BONUS_SLOTS)];
 
 export function skylineFinaleSlot(hostId: string): number {
-  return Object.hasOwn(BONUS_SLOTS, hostId)
+  // not Object.hasOwn: a browser or web view from before 2021 has none, and showed no ending
+  return Object.prototype.hasOwnProperty.call(BONUS_SLOTS, hostId)
     ? BONUS_SLOTS[hostId as keyof typeof BONUS_SLOTS]
     : (FINALE_HOST_IDS as readonly string[]).indexOf(hostId);
 }
