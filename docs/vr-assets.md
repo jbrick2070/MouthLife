@@ -53,9 +53,10 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 6. Toronto's City Hall came from its model with blank walls and ragged window strips, so
    `scripts/quest/paint_city_hall.py` paints its panels and windows into `toronto.webp` (2026-12-25), here and in the
    flat game's copy (`src/assets/models/cities`). Run it on both again after the city's picture is made anew.
-7. Toronto's stadium and CN Tower came in one pale grey, so `scripts/quest/paint_toronto_landmarks.py` paints them in the
-   same two pictures (2026-12-29): a blue ribbed roof, brick and maple red on the stadium; warm concrete, a red light line
-   and a blue and red pod on the tower. It needs Blender and reads nothing of the old paint, so it can run again.
+7. Some landmarks came in one pale or flat colour, which shows where the endings fly close by. `scripts/quest/paint_landmarks.py`
+   (needs Blender) paints them in the same pictures, here and in the flat game's copies (2026-12-29): Toronto's stadium and
+   CN Tower, New Orleans' trumpet and Superdome, Accra's memorial and Tokyo's round tower. Run it for a city again after its
+   picture is made anew; Tokyo's keeps part of the old paint, so only on a picture it has not painted yet.
 
 ## Shipped files
 
@@ -69,7 +70,7 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/lantern_canals.mlk` | 1,118,664 | `302936c74108e79966e39123eaced8be79c309faa6cc14b6384e4978fcde6002` |
 | `ride/lantern_canals.webp` | 1,328,494 | `2d5ae847f68b87113e3b4912c514b91d0034850f50a0b519c43a9fa96fd54bc6` |
 | `ride/accra.mlk` | 1,479,612 | `dd4501ed893bfd5f56c2ac79c4e6e130a4ea0686c32f5533b1f85ce95e3e30db` |
-| `ride/accra.webp` | 651,070 | `3f00b1110ba92bb6489ba4d517062cbbaa6537d5f7dfed5d870c06ad3c920083` |
+| `ride/accra.webp` | 714,910 | `130cd63cd4410516b170b1365deba71003ba0faa8762c5b1d45b197c56f47982` |
 | `ride/arrival_accra.webp` | 102,992 | `a83e120f2f3a4dcb6fab9db504dbd7d850c6f3f27bd018caf6e1c2b606e499e7` |
 | `ride/arrival_new_orleans.webp` | 108,960 | `dcb85068f545f40624bf0d0acf244aa71bcd53beae97040374cc6653cd7bf4e7` |
 | `ride/arrival_orbit_aurora.webp` | 133,784 | `f9a9d6c9b1d4575e9c7f650b0576357a0c49254f7806724bf1a47eb65d5e45b1` |
@@ -79,11 +80,11 @@ so the raw originals are archived offline (on iDream `C:\tmp\mouthlife-3d\`) and
 | `ride/grand.webp` | 966,404 | `6f85e4f5b187e9aa4c0c31877782d4f4fea4f7dc9cfc199c1042b7635a9e0e16` |
 | `ride/host_portraits.webp` | 94,010 | `9e12f5127be06024d832f7f4448edb7446c260afcd1f1a42003fcb67bc64a4e9` |
 | `ride/new_orleans.mlk` | 2,241,912 | `df370e1183b2f9779bc0d7141fff638b23c3146676ec47f1e48cd95b661d406c` |
-| `ride/new_orleans.webp` | 666,592 | `9374945f05deb302aceb181c68bea8e9e8c3e0b96d5c1be041fb9e3e5073ead1` |
+| `ride/new_orleans.webp` | 780,970 | `6693fe2b2d04619b1211ab4bb69c83db2ea61a0bcc31187967d816d37bd986d5` |
 | `ride/orbit_aurora.mlk` | 1,187,984 | `d25c55ee8f71b45e25aa7011ea843db33e2bf7fc5fd21daf23584d78d17c27c8` |
 | `ride/orbit_aurora.webp` | 497,854 | `c47f6b33aa7dfab3f83ed1d8dad5c75d63a40ec4fc0d739b72607ceca86ad2c1` |
 | `ride/tokyo.mlk` | 2,244,584 | `4c2755d395e61d926297f86d8e5b485db83544582897ec3efe32e47db65ea5ea` |
-| `ride/tokyo.webp` | 1,094,070 | `8e0a2c24e66adcc360efc990859bed85551c0e9a627c1aa6a49d3d2d16397592` |
+| `ride/tokyo.webp` | 1,164,682 | `4af29801c62aea43a267876b24ab9a679911a1be6dbad6f2d3a2a3dc039762e1` |
 | `ride/toronto.mlk` | 2,230,072 | `a1c987d33accfeea8a93e3cdd00b6ec300432692332d70a48da117aefd44f8d8` |
 | `ride/toronto.webp` | 1,145,834 | `00a18237f7253232969cc55e256e5de38b979bb566f093781d807b1b83cb859a` |
 | `street/cab_relief.webp` | 36,950 | `a66455718b1454b69cec1291e2efd13b5434a064a94689d08c04cfbbcf340b8e` |

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Paints Toronto's stadium and CN Tower into the city's picture: both came from their models in one pale grey.
+"""Paints the landmarks that came from their models in one pale or flat colour, where the endings fly close by them.
 
 As in paint_city_hall.py, the model's picture coordinates say which pixels are which part, so every colour is chosen
 from where that spot stands on the building. The soft shade in the corners (under ledges, beside ribs) is worked out
 from the shape itself, by Blender's Cycles. The alpha is the window light (0.5 + 0.5 x glow), as ride_atlas.py stores it;
-a vivid colour with light shines in its own colour, as signs do. Nothing is read from the old paint, so it can run again.
+a vivid colour with light shines in its own colour, as signs do. Only Tokyo's round tower keeps some of its old paint
+(its signs and windows), so run that one on a picture that has not been repainted; the others can run again.
 
-    blender -b --factory-startup -P scripts/quest/paint_toronto_landmarks.py -- src/quest/assets/ride
-    blender -b --factory-startup -P scripts/quest/paint_toronto_landmarks.py -- src/assets/models/cities
+    blender -b --factory-startup -P scripts/quest/paint_landmarks.py -- toronto src/quest/assets/ride
+    blender -b --factory-startup -P scripts/quest/paint_landmarks.py -- toronto src/assets/models/cities
+
+Cities: toronto, new_orleans, accra, tokyo.
 """
 import json
 import os
@@ -19,10 +22,9 @@ import tempfile
 import bpy
 import numpy as np
 
-folder = sys.argv[sys.argv.index('--') + 1]
+city, folder = sys.argv[sys.argv.index('--') + 1:][:2]
 N = 2048
-# where the two models' tiles start in the atlas, and their size; nothing outside them changes
-TILES = {'cn_tower': (1024, 0), 'stadium': (1536, 0)}
+# each of these models has a square tile of the atlas to itself; nothing outside it changes
 TILE = 512
 FINE = 4            # painted this many times finer, then averaged, so thin lines stay smooth
 T = TILE * FINE
@@ -45,11 +47,11 @@ def kit_model(path, name):
     return p, normals, uv, np.frombuffer(m, '<u2', count, body + body % 2).reshape(-1, 3)
 
 
-def spots(name, p, normals, uv, triangles):
+def spots(corner, p, normals, uv, triangles):
     """For every fine pixel of the tile that the model uses: where it stands and which way it faces."""
     pos = np.zeros((T, T, 3)); nor = np.zeros((T, T, 3)); have = np.zeros((T, T), bool)
     for tri in triangles:
-        a, b, c = (uv[tri] * N - TILES[name]) * FINE
+        a, b, c = (uv[tri] * N - corner) * FINE
         d = (b[1]-c[1])*(a[0]-c[0]) + (c[0]-b[0])*(a[1]-c[1])
         if abs(d) < 1e-9: continue
         x0, y0 = np.floor(np.minimum(np.minimum(a, b), c)).astype(int); x1, y1 = np.ceil(np.maximum(np.maximum(a, b), c)).astype(int)
@@ -118,7 +120,7 @@ def shaded(tone, rgb):
     return tone[..., None] * np.asarray(rgb, float)
 
 
-def paint_stadium(pos, nor, have):
+def paint_stadium(pos, nor, have, old):
     x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
     r = np.hypot(x, z); deg = np.degrees(np.arctan2(x, z)); up = nor[..., 1]
     out = Paint(have)
@@ -177,7 +179,7 @@ def paint_stadium(pos, nor, have):
     return out
 
 
-def paint_tower(pos, nor, have):
+def paint_tower(pos, nor, have, old):
     x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
     up = nor[..., 1]; r = np.hypot(x, z); deg = np.degrees(np.arctan2(x, z))
     sz = z - 0.020  # the shaft stands a little forward of the model's middle
@@ -222,15 +224,172 @@ def paint_tower(pos, nor, have):
     return out
 
 
-kit = os.path.join(folder, 'toronto.mlk')
-webp = os.path.join(folder, 'toronto.webp')
+def ramp(v, stops):
+    """A colour for each value of `v`, straight between the (value, colour) stops."""
+    at = [s[0] for s in stops]
+    return np.stack([np.interp(v, at, [s[1][k] for s in stops]) for k in range(3)], -1)
+
+
+def paint_trumpet(pos, nor, have, old):
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    up = nor[..., 1]
+    out = Paint(have)
+    # polished brass: the sky, a bright low sun and the dark ground, as a round pipe mirrors them
+    lean = up + 0.16*nor[..., 2] - 0.10*nor[..., 0]
+    brass = [(-1.0, (120, 62, 16)), (-0.55, (168, 98, 26)), (-0.18, (96, 48, 12)), (0.02, (128, 70, 18)), (0.22, (226, 164, 54)),
+             (0.42, (255, 226, 132)), (0.60, (240, 180, 66)), (0.85, (206, 140, 40)), (1.0, (222, 160, 56))]
+    out.fill(have, ramp(lean, brass))
+    # inside the bell: deep and warm
+    inside = (x < -0.36) & (nor[..., 0] < -0.10)
+    deep = np.clip((-0.36 - x)/0.14, 0, 1)
+    out.fill(inside, ramp(deep, [(0, (66, 30, 8)), (0.6, (148, 84, 22)), (1, (214, 150, 50))]))
+    out.fill((x < -0.486), [250, 214, 118])
+    # rings where the pipes join, and round the three valves
+    for at in (-0.300, -0.150, 0.235, 0.330):
+        out.fill((np.abs(x - at) < 0.006) & (y > 0.20), [255, 232, 160])
+        out.fill((np.abs(x - at - 0.010) < 0.004) & (y > 0.20), [96, 50, 14])
+    valve = (x > -0.055) & (x < 0.160) & (z > -0.075) & (z < 0.005)
+    for at in (0.030, 0.300, 0.335):
+        out.fill(valve & (np.abs(y - at) < 0.006) & (np.abs(up) < 0.6), [255, 236, 170])
+        out.fill(valve & (np.abs(y - at + 0.011) < 0.004) & (np.abs(up) < 0.6), [92, 48, 14])
+    # silver stems with pearl buttons, and a silver mouthpiece
+    silver = [(-1.0, (70, 78, 96)), (-0.1, (104, 112, 132)), (0.35, (226, 232, 240)), (0.7, (168, 178, 196)), (1.0, (190, 198, 212))]
+    out.fill(valve & (y > 0.343), ramp(lean, silver))
+    out.fill(valve & (y > 0.374) & (up > 0.6), [232, 226, 236])
+    out.fill(x > 0.415, ramp(lean, silver))
+    return out
+
+
+def paint_superdome(pos, nor, have, old):
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    r = np.hypot(x, z); deg = np.degrees(np.arctan2(x, z)); up = nor[..., 1]
+    out = Paint(have)
+    grain = 0.96 + 0.08*noise(np.floor(x*160), np.floor(z*160), np.floor(y*160))
+    slab, sx = cell(deg, 6.0)
+    # the terrace: warm stone slabs, and steps with a pale edge
+    out.fill(have, shaded(grain * (0.92 + 0.16*noise(slab, np.floor(r*24))), [134, 112, 96]))
+    out.fill((up > 0.6) & (y < 0.062) & (sx < 0.05), [98, 82, 74])
+    out.fill((y > 0.030) & (y < 0.062) & (r > 0.440) & (up < 0.5), shaded(grain, [172, 148, 122]))
+    # the ground floor: warm light between the columns, under a cream ledge
+    pane, px = cell(deg, 5.0); lit = noise(pane, 4.0)
+    out.fill((y >= 0.056) & (y < 0.106), shaded(grain, [182, 156, 122]))
+    out.fill((y > 0.052) & (y < 0.074) & (np.abs(up) < 0.6) & (r < 0.432) & (px > 0.16) & (px < 0.84), np.stack([252 - 12*lit, 208 - 22*lit, 128 - 30*lit], -1), 0.55 + 0.4*lit)
+    # the leaning wall: bronze panels, with the light lines the dome wears for Mardi Gras between them
+    panel, ax = cell(deg, 9.0)
+    wall = (y >= 0.106) & (y < 0.236) & (r > 0.335)
+    rise = np.clip((y - 0.106)/0.13, 0, 1)
+    bronze = np.array([112, 70, 48]) * (1 - rise[..., None]) + np.array([170, 116, 72]) * rise[..., None]
+    out.fill(wall, bronze * (0.90 + 0.20*noise(panel, 7.0))[..., None])
+    out.fill(wall & (np.abs(ax - 0.5) < 0.035), bronze * 0.62)
+    line = wall & ((ax < 0.10) | (ax > 0.90)) & (y > 0.114) & (y < 0.226) & (np.abs(up) < 0.75)
+    which = np.mod(np.floor(deg/9.0 + 0.5), 3)
+    colours = np.select([which[..., None] == 0, which[..., None] == 1], [np.array([150, 62, 240]), np.array([250, 184, 36])], np.array([36, 186, 104]))
+    out.fill(wall & ((ax < 0.16) | (ax > 0.84)), [58, 38, 40])
+    out.fill(line, colours, 0.85)
+    # the rim and the roof: sixteen sails of champagne gold round a pale crown
+    out.fill((y >= 0.228) & (r > 0.318), shaded(grain, [204, 178, 134]))
+    roof = (y >= 0.236) & (r <= 0.334)
+    sail = np.floor(deg / 22.5); ring, ry = cell(r, 0.058)
+    pale = np.clip(1.1 - r/0.33, 0, 1)[..., None]
+    light = np.array([188, 150, 98]) * (1 - pale) + np.array([214, 186, 138]) * pale
+    deep = np.array([148, 104, 66]) * (1 - pale) + np.array([184, 144, 96]) * pale
+    sails = np.where(np.mod(sail, 2)[..., None] == 0, light, deep) * (0.95 + 0.10*noise(ring, sail))[..., None]
+    out.fill(roof, sails)
+    out.fill(roof & ((ry < 0.07) | (np.abs(turn(deg, 0, 22.5))*np.pi/180*r < 0.0035)), sails * 0.70)
+    out.fill((y > 0.30) & (r < 0.086), shaded(grain, [92, 56, 128]))
+    out.fill((y > 0.30) & (r < 0.070), shaded(grain, [214, 190, 146]))
+    out.fill((up < -0.85) & (y < 0.02), [44, 38, 40])
+    return out
+
+
+def paint_memorial(pos, nor, have, old):
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    r = np.hypot(x, z); deg = np.degrees(np.arctan2(x, z)); up = nor[..., 1]
+    out = Paint(have)
+    # marble: long soft veins that wander with the height
+    wave = np.sin(x*31 + 4.0*np.sin(y*17 + z*9)) * np.sin(z*27 + 3.0*np.sin(y*23 + x*11))
+    vein = np.clip(1 - np.abs(np.sin(y*19 + x*13 + z*15 + 2.2*wave))*7, 0, 1)
+    block, by = cell(y, 0.072)
+    marble = np.array([206, 184, 150]) * (0.95 + 0.07*wave)[..., None] * (1 - 0.20*vein)[..., None] * (0.95 + 0.08*noise(block, 3.0))[..., None]
+    out.fill(have, marble)
+    out.fill((y > 0.12) & (by < 0.045) & (np.abs(up) < 0.7), marble * 0.72)
+    # the outer face of each of the wings: a bronze channel, as its carved border already frames
+    wings = 6
+    first = 0.0
+    side = np.abs(np.sin(np.radians(turn(deg, first, 360/wings)))) * r
+    outward = (nor[..., 0]*x + nor[..., 2]*z) > 0.35*np.maximum(1e-6, r)
+    bronze = ramp(up + 0.3*nor[..., 2], [(-0.6, (104, 60, 24)), (0.0, (146, 90, 34)), (0.35, (212, 154, 66)), (0.8, (178, 118, 46))])
+    out.fill((y > 0.185) & (y < 0.700) & outward & (side < 0.030), bronze)
+    # under the arches the bronze shows warm
+    inward = (nor[..., 0]*x + nor[..., 2]*z) < -0.35*np.maximum(1e-6, r)
+    out.fill((y > 0.12) & (y < 0.60) & (inward | (up < -0.45)), shaded(0.96 + 0.08*wave, [164, 106, 54]))
+    out.fill(y > 0.706, bronze)
+    # the round steps: dark granite with pale treads, and a line of light under each edge
+    step = (y < 0.108)
+    out.fill(step, shaded(0.94 + 0.12*noise(np.floor(x*150), np.floor(z*150)), [92, 72, 66]))
+    out.fill(step & (up > 0.6), marble * 0.84)
+    for foot in (0.034, 0.066, 0.098):
+        out.fill(step & (np.abs(up) < 0.5) & (np.abs(y - foot) < 0.0042) & (r > 0.38), [255, 200, 112], 0.8)
+    # the floor: rings of red, gold and green stone round the wings, with a dark star of paving between
+    floor = (y > 0.088) & (y < 0.135) & (up > 0.7)
+    out.fill(floor, marble * 0.90)
+    tile, tx = cell(deg, 7.5)
+    for at, tone in ((0.398, (150, 42, 36)), (0.383, (206, 152, 50)), (0.368, (38, 104, 66))):
+        out.fill(floor & (np.abs(r - at) < 0.0062), tone)
+    out.fill(floor & (r < 0.355) & (tx < 0.05), marble * 0.70)
+    out.fill(floor & (r < 0.150), shaded(0.95 + 0.05*wave, [58, 96, 104]))
+    out.fill((up < -0.85) & (y < 0.02), [44, 40, 40])
+    return out
+
+
+def paint_round_tower(pos, nor, have, old):
+    x, y, z = pos[..., 0], pos[..., 1], pos[..., 2]
+    back = z + 0.033  # the porch in front puts the drum behind the model's middle
+    r = np.hypot(x, back); deg = np.degrees(np.arctan2(x, back)); up = nor[..., 1]
+    out = Paint(have)
+    # the signs, their frames and the windows keep their paint and their light
+    out.rgb[...] = old[..., :3]; out.glow[...] = np.clip(old[..., 3]/255*2 - 1, 0, 1)
+    vivid = old[..., :3].max(-1) - old[..., :3].min(-1)
+    bare = (vivid < 34) & (old[..., :3].min(-1) > 128)
+    rise = np.clip(y, 0, 1)[..., None]
+    plum = np.array([68, 64, 106]) * (1 - rise) + np.array([106, 110, 158]) * rise
+    bay, bx = cell(deg, 5.0); row, by = cell(y, 0.034)
+    out.fill(bare, plum * (0.94 + 0.12*noise(bay, row))[..., None])
+    out.fill(bare & (np.abs(up) < 0.6) & (r > 0.29) & ((bx < 0.05) | (by < 0.06)), plum * 0.74)
+    # some of the blue panes are lit rooms
+    glass = (vivid >= 34) & (old[..., 2] > old[..., 0] + 24) & (old[..., 1] > old[..., 0]) & (y > 0.2)
+    room = noise(np.floor((deg + 22.5)/45), np.floor((y - 0.235)/0.150), 2.0)
+    out.fill(glass & (room > 0.45), [255, 206, 124], 0.72)
+    # neon rings: rose under the big ledge, cyan along the roof's edge
+    ledge = bare & (np.abs(up) < 0.55)
+    out.fill(ledge & (r > 0.358) & (y > 0.150) & (y < 0.208), [66, 48, 104])
+    out.fill(ledge & (r > 0.358) & (np.abs(y - 0.179) < 0.0085), [255, 64, 158], 0.85)
+    out.fill(ledge & (r > 0.330) & (y > 0.820) & (y < 0.900), [60, 56, 112])
+    out.fill(ledge & (r > 0.330) & (np.abs(y - 0.862) < 0.0085), [54, 214, 240], 0.85)
+    # the roof: dark tiles, pale machines
+    top = (y > 0.80) & (r < 0.315)
+    out.fill(bare & top & (up > 0.6), [96, 96, 132])
+    out.fill((y > 0.90) & bare & (r < 0.31), shaded(0.95 + 0.1*noise(np.floor(deg/20), np.floor(y*40)), [132, 134, 164]))
+    return out
+
+
+PAINTERS = {
+    'toronto': (('stadium', paint_stadium, 0.12), ('cn_tower', paint_tower, 0.07)),
+    'new_orleans': (('no_trumpet', paint_trumpet, 0.05), ('no_superdome', paint_superdome, 0.10)),
+    'accra': (('ac_memorial', paint_memorial, 0.16),),
+    'tokyo': (('tk_neon_b', paint_round_tower, 0.10),),
+}
+kit = os.path.join(folder, city + '.mlk')
+webp = os.path.join(folder, city + '.webp')
 raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', webp, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'], check=True, capture_output=True).stdout
 img = np.frombuffer(raw, np.uint8).reshape(N, N, 4).astype(np.float32)
-for name, painter, reach in (('stadium', paint_stadium, 0.12), ('cn_tower', paint_tower, 0.07)):
+for name, painter, reach in PAINTERS[city]:
     model = kit_model(kit, name)
-    pos, nor, have = spots(name, *model)
-    out = painter(pos, nor, have)
-    x0, y0 = TILES[name]
+    x0, y0 = (int(v) for v in np.floor(model[2].min(0) * N / TILE) * TILE)
+    assert (model[2].max(0) * N <= (x0 + TILE, y0 + TILE)).all(), name + ' does not keep to one tile'
+    pos, nor, have = spots((x0, y0), *model)
+    old = np.repeat(np.repeat(img[y0:y0 + TILE, x0:x0 + TILE], FINE, 0), FINE, 1)
+    out = painter(pos, nor, have, old)
     open_sky = corner_shade(name, *model, reach)[y0:y0 + TILE, x0:x0 + TILE]
     shade = np.repeat(np.repeat(0.42 + 0.58*open_sky, FINE, 0), FINE, 1)
     # lamps and windows keep their light; everything else takes the corners' shade
@@ -250,7 +409,7 @@ for name, painter, reach in (('stadium', paint_stadium, 0.12), ('cn_tower', pain
     print('painted', name, int(have.sum()))
 # rounded, not cut off: a wall's alpha of 127.5 must be stored as 128, since less than one half means shade
 with tempfile.TemporaryDirectory() as tmp:
-    png = os.path.join(tmp, 'toronto.png')
+    png = os.path.join(tmp, 'city.png')
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', f'{N}x{N}', '-i', '-', png], input=np.rint(img.clip(0, 255)).astype(np.uint8).tobytes(), check=True)
     # no -sharp_yuv: on a picture that was a WebP already it moves every other model's colours three times as far
     subprocess.run(['cwebp', '-quiet', '-q', '90', '-m', '6', '-exact', '-metadata', 'none', png, '-o', webp], check=True)
