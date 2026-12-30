@@ -10,8 +10,9 @@
  *
  * In a browser each timer holds a session lock and writes its own note. Recovery tries each
  * lock without waiting, skipping live timers. Older single-slot notes retain their original
- * lock. Single-Activity hosts recover synchronously. A separate short write lock serializes
- * actual payments with purchases and mission rewards.
+ * lock. Single-Activity hosts recover synchronously from the one slot; a brush that finds it taken
+ * by one whose payment the store refused writes beside it, so neither is lost. A separate short
+ * write lock serializes actual payments with purchases and mission rewards.
  */
 import { addingBrushTime, reminderTimeMs } from '../../config/brushDays';
 import * as diary from '../diagnostics/testDiary';
@@ -94,8 +95,10 @@ const SESSION_PREFIX = PENDING_BRUSH_KEY + '.';
 
 function noteKey(sessionId?: string): string {
   try {
-    if (sessionId && webLocks() && typeof window.localStorage.key === 'function') {
-      return SESSION_PREFIX + sessionId;
+    if (sessionId && typeof window.localStorage.key === 'function') {
+      if (webLocks()) return SESSION_PREFIX + sessionId;
+      const unpaid = readPendingBrush();
+      if (unpaid && unpaid.sessionId !== sessionId) return SESSION_PREFIX + sessionId;
     }
   } catch { /* Blocked storage cannot keep a checkpoint. */ }
   return PENDING_BRUSH_KEY;

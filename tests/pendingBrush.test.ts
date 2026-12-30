@@ -756,6 +756,31 @@ describe('the next start pays what the last visit left', () => {
     }
   });
 
+  it('keeps a brush the full store refused when the next one runs, in the Android app and in a browser without Web Locks', async () => {
+    const native = vi.spyOn(Capacitor, 'isNativePlatform');
+    for (const app of [true, false]) {
+      native.mockReturnValue(app);
+      const d = device();
+      Object.assign(window.localStorage, { key: (i: number) => [...d.stored.keys()][i] ?? null });
+      Object.defineProperty(window.localStorage, 'length', { get: () => d.stored.size });
+      const failure = rejectStorageWrites(SAVE_STORAGE_KEY);
+      d.startBrush();
+      d.frames(121);
+      d.press('skipStageWait');
+      expect(d.paid).toHaveLength(0);
+      failure.mockRestore();
+
+      d.startBrush();
+      d.frames(121);
+      d.press('skipStageWait');
+      expect(d.paid).toHaveLength(1);
+      expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ slotType: 'full' });
+      expect(d.paid).toHaveLength(2);
+      expect(d.saveSys.getSave().totalBrushStamps).toBe(2);
+      expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
+    }
+  });
+
   it('keeps the full-brush capped summary after a successful save', () => {
     const d = device();
     const live = d.saveSys.getSave();
