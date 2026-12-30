@@ -604,7 +604,7 @@ public struct CityFinaleView: View {
     private func beginWhenReady() {
         // Not while the app is away or a call has the sound: it starts when that is over.
         guard !clock.started, !clock.closed, stage != nil, !clock.appAway, !clock.interrupted else { return }
-        crumb("the show begins \(Int(((ProcessInfo.processInfo.systemUptime - askedAt) * 1000).rounded())) ms after the finale was asked for")
+        crumb(#"the show begins \#(Int(((ProcessInfo.processInfo.systemUptime - askedAt) * 1000).rounded())) ms after the finale was asked for"#)
         clock.begin()
     }
 
