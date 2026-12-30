@@ -321,6 +321,35 @@ describe('the 3D ship and germs', () => {
     expect(scene.compactLoads).toEqual({ ship: null, sugar: null, germ: null, colony: null });
   });
 
+  it('keeps the small ones on a stage raised from Low until the full pack is in', async () => {
+    const { scene, set } = game(true);
+    scene.activeTier = 'low';
+    scene.journeyStage = true;
+    const batch = () => new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 1);
+    vi.spyOn(SpriteModels, 'loadCompactShip').mockResolvedValue(null);
+    vi.spyOn(SpriteModels, 'loadCompact').mockImplementation(async () => batch());
+    const dropped = () => scene.entityBatch.setCompact.mock.calls.filter(([, mesh]) => mesh === null).length;
+    scene.loadSpriteModels();
+    await Promise.all(Object.values(scene.compactLoads));
+
+    // the full pack does not come through: the small ones stay
+    const load = vi.spyOn(SpriteModels, 'load').mockResolvedValueOnce(null);
+    scene.activeTier = 'medium';
+    scene.loadSpriteModels();
+    await scene.spriteModels;
+    expect(dropped()).toBe(0);
+
+    let arrive!: (pack: SpriteModels) => void;
+    load.mockReturnValueOnce(new Promise((resolve) => { arrive = resolve; }));
+    scene.loadSpriteModels();
+    expect(dropped()).toBe(0);
+    arrive(models());
+    await scene.spriteModels;
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(dropped()).toBe(3);
+    expect(scene.compactLoads).toEqual({ ship: null, sugar: null, germ: null, colony: null });
+  });
+
   it('are asked for again at the next stage when a file did not come through', async () => {
     const load = vi.spyOn(SpriteModels, 'load').mockResolvedValueOnce(null).mockResolvedValue(models());
     const { scene, set } = game(true);

@@ -1306,7 +1306,7 @@ export class EntityBatchRenderer {
     let newEffects: THREE.Object3D[] | undefined;
     const cart = session.cartridge;
     const models = this.qualityTier === 'low' ? null : this.sprites;
-    const hull = models ?? (session.hydraII && this.qualityTier === 'low' ? this.compactShip : null);
+    const hull = models ?? (session.hydraII ? this.compactShip : null);
     // Quest controls its own exterior visibility from the seat. Only flat games install replacements.
     if (this.sprites || this.compactShip) {
       if (this.compactShip) this.compactShip.visible = hull === this.compactShip;
@@ -1531,7 +1531,7 @@ export class EntityBatchRenderer {
     this.commit(this.bridgeInst, bCount);
 
     // 3. S. mutans streptococcal chains: bouncy squash & stretch + acid aura rings
-    const wheels = models?.germs ?? (session.hydraII && this.qualityTier === 'low' ? this.compact.germ : null);
+    const wheels = models?.germs ?? (session.hydraII ? this.compact.germ : null);
     let mCount = 0;
     for (const m of report ? NONE : session.mutans) {
       if (mCount >= 16) break;
@@ -1584,7 +1584,7 @@ export class EntityBatchRenderer {
     let sCount = 0;
     let gemCount = 0;
     let hCount = 0;
-    const flowers = models?.colonies ?? (session.hydraII && this.qualityTier === 'low' ? this.compact.colony : null);
+    const flowers = models?.colonies ?? (session.hydraII ? this.compact.colony : null);
     let flowerCount = 0;
     let ringCount = 0;
     for (const site of session.sites) {
@@ -1682,7 +1682,7 @@ export class EntityBatchRenderer {
       this.sugarOrbits.userData[NO_SUN_SHADOW] = true;
       (newEffects ??= []).push(this.sugarOrbits);
     }
-    const cluster = models?.sugars ?? (lightSugar && this.qualityTier === 'low' ? this.compact.sugar : null);
+    const cluster = models?.sugars ?? (lightSugar ? this.compact.sugar : null);
     const orbit = models?.sugarRings ?? this.sugarOrbits;
     let cCount = 0;
     for (const c of report ? NONE : session.sucroseCrystals) {

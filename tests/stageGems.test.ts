@@ -179,6 +179,38 @@ describe("the flat stage's gems", () => {
     fx.dispose();
   });
 
+  it('keeps the light models on a bonus stage raised from Low while the full pack is still on its way', () => {
+    const session = new WorldSession(new EventBus());
+    const fx = new EntityBatchRenderer();
+    fx.useAppStageLook();
+    const hull = new CompactShip({
+      geometry: new THREE.BoxGeometry(),
+      material: new THREE.ShaderMaterial({ uniforms: {
+        uColour: { value: new THREE.Texture() }, uDetail: { value: new THREE.Texture() },
+      } }),
+    });
+    const light = { sugar: batch(), germ: batch(), colony: batch() };
+    session.loadCartridge(PLAYABLE_CARTRIDGES.world_6, createDefaultSave());
+    session.sites[0].restored = true;
+    session.mutans.push({ id: 702, pos: { ...session.probePos }, vel: { x: 1, z: 0 }, hopPhase: 1, hp: 2,
+      stunRemaining: 0, acidDropCooldown: 4.5, parentSucroseId: session.sucroseCrystals[0].id });
+    const drawn = () => {
+      fx.update({ dt: 1 / 60, nowSec: 1, mode: 'ARCADE', session, scrubbingActive: false,
+        companionSmoothness: 0, reducedMotion: true, companionVisible: false });
+      return [hull.visible, light.sugar.count, light.germ.count, light.colony.count];
+    };
+    fx.setQualityTier('low');
+    fx.setCompactShip(hull);
+    for (const kind of ['sugar', 'germ', 'colony'] as const) fx.setCompact(kind, light[kind]);
+    const all = [true, session.sucroseCrystals.length, 1, 1];
+    expect(drawn()).toEqual(all);
+    fx.setQualityTier('medium');
+    expect(drawn()).toEqual(all);
+    fx.setSpriteModels(models());
+    expect(drawn()).toEqual([false, 0, 0, 0]);
+    fx.dispose();
+  });
+
   it('draws each light crystal once, with the full cluster’s footing and damage, and retires its orbit on shatter', () => {
     const session = new WorldSession(new EventBus());
     const fx = new EntityBatchRenderer();

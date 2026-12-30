@@ -230,6 +230,7 @@ export class SceneManager {
   readonly entityBatch = new EntityBatchRenderer('packed');
   /** The 3D ship, germs, sugar crystals and colonies on their way in (`loadSpriteModels`). */
   private spriteModels: Promise<void> | null = null;
+  private spriteModelsIn = false;
   private journeyStage = false;
   // Both flower batches hold this one colour, including a batch that finishes loading after a city switch.
   private readonly flowerAccent = new THREE.Vector4(0, 0, 0, 0);
@@ -710,15 +711,19 @@ export class SceneManager {
       }
       return;
     }
-    this.releaseCompactSprites();
+    // A bonus stage raised from Low keeps its small models until the full pack can take their place.
+    if (this.spriteModelsIn) this.releaseCompactSprites();
     if (this.spriteModels) return;
     this.spriteModels = SpriteModels.load(this.flowerAccent).then(async (models) => {
       if (!models) {
         this.spriteModels = null;
         return;
       }
-      if ((await this.warmed(models.group)) && this.graphicsState === 'ready') this.entityBatch.setSpriteModels(models);
-      else models.dispose();
+      if ((await this.warmed(models.group)) && this.graphicsState === 'ready') {
+        this.entityBatch.setSpriteModels(models);
+        this.spriteModelsIn = true;
+        if (this.activeTier !== 'low') this.releaseCompactSprites();
+      } else models.dispose();
     });
   }
 
