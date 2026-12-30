@@ -61,6 +61,16 @@ public enum HabitBank {
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
+    /// Whether the day a brush is paid for still has a full reward left, for the Ion amounts on Done and Skip.
+    /// `stageEndedAt`: on a Start card, when the last stage ended (its day is the one paid, also after midnight); nil
+    /// while a stage runs.
+    public static func fullRewardLeft(
+        in days: [String: DailySlotLog], stageEndedAt: Date?, now: Date = Date(), calendar: Calendar = .current
+    ) -> Bool {
+        let day = stageEndedAt.map { BrushEndTime.rewardDay(endedAt: $0, now: now) } ?? now
+        return (days[localDateKey(for: day, calendar: calendar)]?.fullRewards ?? 0) < GameConfig.dailyFullRewardCap
+    }
+
     /// Pure evaluation of a 2-Minute Sink Brush-Along session reward.
     /// Daily cap: 2 full rewards (`50 + 25 floss + 25 fluoride rinse = 100 F⁻`) + 3 courtesy tips (`5`),
     /// +1 monotonic stamp, +1 Supply Beacon (capped at 4), +1 Overdrive Run (capped at 4).

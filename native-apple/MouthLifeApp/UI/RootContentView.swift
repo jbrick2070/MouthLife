@@ -387,7 +387,7 @@ public struct RootContentView: View {
                     didCompleteFloss: coordinator.pacerCompletedFlossStage,
                     includeRinse: coordinator.includeRinse,
                     fullBrush: coordinator.pacerBrushedFullTime,
-                    fullRewardLeftToday: (coordinator.save.dailySlotsByDate[HabitBank.localDateKey()]?.fullRewards ?? 0) < GameConfig.dailyFullRewardCap,
+                    fullRewardLeftToday: HabitBank.fullRewardLeft(in: coordinator.save.dailySlotsByDate, stageEndedAt: coordinator.pacerStartCardEndedAt),
                     reducedMotion: coordinator.reducedMotion,
                     flossToolStyle: coordinator.flossToolStyle,
                     mouthwashDurationStyle: coordinator.mouthwashDurationStyle,

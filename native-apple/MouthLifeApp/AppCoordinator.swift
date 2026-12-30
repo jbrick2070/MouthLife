@@ -161,6 +161,8 @@ public final class AppCoordinator {
     public private(set) var pacerAwaitingStage: PacerStage?
     /// When the last stage that ran ended: a brush finished from a Start card ended then.
     @ObservationIgnored private var pacerStageEndedAt: Date?
+    /// The same while a Start card is up, else nil: the brush is paid for that day (`BrushEndTime.rewardDay`).
+    public var pacerStartCardEndedAt: Date? { pacerAwaitingStage != nil ? pacerStageEndedAt : nil }
     /// When the Start card came up, for `GameConfig.brushAlongStageWaitSec`.
     @ObservationIgnored private var pacerAwaitingSince: Date?
     /// A brush whose brushing is done, kept on the device from the first Start card until the

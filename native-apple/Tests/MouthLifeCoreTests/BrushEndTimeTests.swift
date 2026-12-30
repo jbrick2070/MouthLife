@@ -140,4 +140,16 @@ final class BrushEndTimeTests: XCTestCase {
             XCTAssertEqual(Set(watch.getSave().dailySlotsByDate.keys), [outcome.dateKey], "\(ago) s ago")
         }
     }
+    // Two full brushes in one day, then a third whose Start card stays up past midnight: it is paid for the day it
+    // ended, which has no full reward left, so its Done and Skip must not name Ions.
+    func testAStartCardKeepsItsDayAfterMidnight() {
+        let ended = at(2026, 12, 30, 23, 55)
+        let days = [HabitBank.localDateKey(for: ended): DailySlotLog(fullRewards: 2, tips: 0)]
+        XCTAssertFalse(HabitBank.fullRewardLeft(in: days, stageEndedAt: ended, now: ended.addingTimeInterval(60)))
+        XCTAssertFalse(HabitBank.fullRewardLeft(in: days, stageEndedAt: ended, now: at(2026, 12, 31, 0, 3)))
+        // a stage that is still running is paid when it ends: today
+        XCTAssertFalse(HabitBank.fullRewardLeft(in: days, stageEndedAt: nil, now: ended))
+        XCTAssertTrue(HabitBank.fullRewardLeft(in: days, stageEndedAt: nil, now: at(2026, 12, 31, 0, 3)))
+        XCTAssertTrue(HabitBank.fullRewardLeft(in: [:], stageEndedAt: ended, now: at(2026, 12, 31, 0, 3)))
+    }
 }
