@@ -1151,6 +1151,34 @@ describe('the next start pays what the last visit left', () => {
     expect(d.note()).toBeNull();
   });
 
+  it('on Android, a recovery that comes late leaves the brush on screen alone', async () => {
+    // The watch journal could not be read at the start, so the start's work runs at a later return to the app.
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const d = device();
+    d.startBrush();
+    d.frames(45);
+    expect(d.note()).toMatchObject({ fullBrush: false });
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toBeNull();
+    expect(d.paid).toEqual([]);
+    expect(d.note()).not.toBeNull();
+
+    d.frames(76); // the full 2 minutes, then Skip on the floss card
+    d.press('skipStageWait');
+    expect(d.paid).toHaveLength(1);
+    expect(d.paid[0]).toMatchObject({ ionsAwarded: 50, stampAwarded: true });
+
+    // A brush the last visit left is still paid by a late recovery, also while another one runs.
+    Object.defineProperties(window.localStorage, {
+      length: { get: () => d.stored.size },
+      key: { value: (i: number) => [...d.stored.keys()][i] ?? null },
+    });
+    d.stored.set(PENDING_BRUSH_KEY, JSON.stringify(note('left-behind', { brushedSec: 120, fullBrush: true })));
+    d.startBrush();
+    d.frames(25);
+    expect(await recoverPendingBrush(d.saveSys, d.bus)).toMatchObject({ stampAwarded: true });
+    expect(d.paid).toHaveLength(2);
+  });
+
   it('main.ts pays it before Home is put up (source text)', () => {
     const main = read('src/main.ts');
     // The watch settlement's start pays the note (after the erase reconciliation), before Home.

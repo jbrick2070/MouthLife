@@ -380,6 +380,12 @@ function brushLocks(): LockManagerLike | null {
 }
 
 /**
+ * The brushes on this screen, on Android, which has no brush lock: a recovery that comes late (the watch journal could
+ * not be read at the start) must not pay one that is still running, as a good try, and leave its real end unpaid.
+ */
+const runningHere = new Set<string>();
+
+/**
  * Brushing starts at once, but only the lock holder can use the shared note. If a previous
  * holder crashed or couldn't save, keep its note for the next recovery. A tab that finishes
  * while queued must not start writing when the lock eventually arrives.
@@ -388,8 +394,12 @@ export function holdBrushLock(onReady: () => void = () => {}, sessionId?: string
   const key = noteKey(sessionId);
   const locks = brushLocks();
   if (!locks) {
+    const running = isNativeApp() ? sessionId : undefined;
+    if (running) runningHere.add(running);
     onReady();
-    return () => {};
+    return () => {
+      if (running) runningHere.delete(running);
+    };
   }
   let ready: (() => void) | null = onReady;
   let release: () => void = () => {};
@@ -421,6 +431,7 @@ function payNote(saveSys: SaveSystem, bus: EventBus, key: string, nowMs = Date.n
     if (readKey(key) === raw) removeKey(key);
     return null;
   }
+  if (runningHere.has(note.sessionId)) return null;
   // A note from another erase lineage (an Erase Save came between) is dropped unpaid.
   const lineage = note.eraseId ?? ROOT_ERASE_ID;
   if (saveSys.currentEraseId(nowMs) !== lineage) {
