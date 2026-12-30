@@ -214,13 +214,18 @@ describe('FinaleDirector timeline, audio cursor, haptics, pause, and B-hold skip
       const released = { bHeld: false, xHeld: false, aHeld: false };
       const notes: FinaleNote[] = [];
       const haptics: FinaleHapticCue[] = [];
+      const felt: FinaleHapticCue[] = [];
       let frames = 0;
       while (!dir.isDone && frames < 31 * 72) {
         dir.step(1 / 72, released, notes, haptics);
+        felt.push(...haptics);
         frames++;
       }
       expect(frames / 72).toBeCloseTo(30, 1);
       expect(dir.isDone).toBe(true);
+      expect(felt).toContain('meet');
+      // it ends before the ring lap: no chimes, so no buzz
+      expect(felt).not.toContain('ring');
     }
   });
 

@@ -7,7 +7,7 @@
 
 import { DISTRICT_SEAL_CLEAN_RATIO, FLOSS_COOLDOWN_SEC, STEPHAN_RECOVERY_SEC, SURGE_MAX } from '../../config/gameConfig';
 import type { WorldSession } from '../../engine/sim/WorldSession';
-import { computeObjectiveBreadcrumb, zoneBarModel, zoneIndexAt, type ObjectiveInput, type ZoneBarSegment } from '../../ui/hudHelpers';
+import { computeObjectiveBreadcrumb, vaultGoal, zoneBarModel, zoneIndexAt, type ObjectiveInput, type ZoneBarSegment } from '../../ui/hudHelpers';
 
 export interface PanelSegment extends ZoneBarSegment {
   /** Share of the bar's width: as wide as its zone (AGENTS.md §10). */
@@ -39,6 +39,7 @@ export function objectiveInput(session: WorldSession, mode: 'ARCADE' | 'PULP_RES
     sealed: districts.map((_d, i) => Boolean(sealed[i])),
     sitesLeftOpen: session.sites.filter((s) => !s.restored && !sealed[s.districtIdx]).length,
     domesRemaining: session.hasEpsDomes() && session.grid.getEpsArmorRemainingRatio() > 0,
+    vaultGoal: vaultGoal(session),
     surgeReady: session.surgeMeter >= SURGE_MAX,
     acidLockSec: session.hasStephanClock() ? session.chemistry.getStephanTimerSec() : 0,
     rescueRemainingSec: mode === 'PULP_RESCUE' ? session.getRemainingRescueSec() : undefined,

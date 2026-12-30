@@ -510,6 +510,8 @@ export class FinaleDirector {
       while (this.cityHapticIdx < CITY_HAPTIC_BEATS.length && CITY_HAPTIC_BEATS[this.cityHapticIdx].t <= t) {
         const beat = CITY_HAPTIC_BEATS[this.cityHapticIdx++];
         if (beat.cue === 'summitHop' && !this.atTop) continue;
+        // a bonus flight ends before the ring lap: its rings have no chimes, so no buzz either
+        if (beat.cue === 'ring' && this.cityStart >= 0) continue;
         if (t - beat.t <= 0.25) hapticsOut.push(beat.cue);
       }
     } else if (this.part === 'ending') {

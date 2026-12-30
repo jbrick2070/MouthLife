@@ -58,6 +58,24 @@ describe('the panel model', () => {
     stage.dispose();
   });
 
+  it('Prism Vault: past an open dome the line names its rim, then its helper, as the flat game does', () => {
+    const stage = new QuestStage();
+    const city = stage.mount(PLAYABLE_CARTRIDGES.world_8, createDefaultSave());
+    const { session } = city;
+    const goal = () => panelModel(session, city.mode, (s) => s).goalEnglish;
+    const dome = session.cartridge.epsDomes![0];
+    session.probePos = { x: dome.cx, z: dome.cz };
+    expect(goal()).toContain('Crack the dome');
+    session.grid.applyFlossSegment(dome.cx, dome.cz, dome.cx, dome.cz, 0.16);
+    expect(goal()).toBe('Floss around the edges!');
+    session.sites.find((s) => s.pos.x === dome.cx && s.pos.z === dome.cz)!.restored = true;
+    expect(goal()).toBe('Floss around the edges!');
+    session.surgeMeter = 100;
+    session.step(1 / 60, { fireRinseRequested: true } as never);
+    expect(goal()).toMatch(/^Restore \d+ colonies/);
+    stage.dispose();
+  });
+
   it('Pulp Rescue: the countdown line', () => {
     const stage = new QuestStage();
     const city = stage.mount(PLAYABLE_CARTRIDGES.pulp_rescue, createDefaultSave());
