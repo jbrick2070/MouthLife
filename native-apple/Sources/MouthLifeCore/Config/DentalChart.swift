@@ -849,6 +849,12 @@ public enum DentalChart {
         return makePrompt(for: target, styleIndex: style, localize: localize)
     }
 
+    /// Whether a tap on a tooth answers the quiz question: once it is answered right, not until Next asks another
+    /// (each tap on the right tooth added to the streak).
+    public static func takesSpotAnswer(after feedback: DentalSpotAnswerGrade?) -> Bool {
+        feedback?.correct != true
+    }
+
     public static func gradeSpotAnswer(
         targetUniversal: Int,
         tappedUniversal: Int,

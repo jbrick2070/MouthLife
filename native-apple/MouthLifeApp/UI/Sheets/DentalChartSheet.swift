@@ -158,7 +158,7 @@ public struct DentalChartSheet: View {
                     onPlayChimeForCrown?(tappedUniversal % 14)
                 }
 
-                if quizActive {
+                if quizActive, DentalChart.takesSpotAnswer(after: quizFeedback) {
                     let grade = DentalChart.gradeSpotAnswer(
                         question: currentQuestion,
                         tappedUniversal: tappedUniversal,

@@ -42,4 +42,11 @@ final class DentalChartQuizL10nTests: XCTestCase {
         let q = DentalChart.buildSpotQuizQuestion(rand: upperRightFirstMolar(style: 1))
         XCTAssertEqual(q.prompt, "Find the Upper Right 1st Molar!")
     }
+    func testAQuestionIsAnsweredOnce() {
+        XCTAssertTrue(DentalChart.takesSpotAnswer(after: nil))
+        let miss = DentalChart.gradeSpotAnswer(targetUniversal: 3, tappedUniversal: 14, currentStreak: 4)
+        XCTAssertTrue(DentalChart.takesSpotAnswer(after: miss), "a miss may be tried again")
+        let right = DentalChart.gradeSpotAnswer(targetUniversal: 3, tappedUniversal: 3, currentStreak: 4)
+        XCTAssertFalse(DentalChart.takesSpotAnswer(after: right), "the right tooth again must not add to the streak")
+    }
 }
