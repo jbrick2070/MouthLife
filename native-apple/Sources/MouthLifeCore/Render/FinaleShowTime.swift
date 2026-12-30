@@ -35,6 +35,15 @@ public struct FinaleShowTime: Equatable, Sendable {
         return (pausedAt ?? date).timeIntervalSince(start)
     }
 
+    /// The last moment that is drawn, a hair before `total`: its screen takes a moment to fade away, and a city's show
+    /// drawn past its end is the first frame of the grand ending (a dark sky, and another city's models loaded for it).
+    public var lastDrawnTime: Double { total - 0.001 }
+
+    /// The time to draw at `date`: the show's time, held on its last moment once it is over.
+    public func drawnTime(at date: Date) -> Double {
+        min(time(at: date), lastDrawnTime)
+    }
+
     public mutating func begin(at date: Date) {
         start = date.addingTimeInterval(lead)
         pausedAt = nil

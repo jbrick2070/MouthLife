@@ -40,6 +40,11 @@ final class FinaleSceneClock: @unchecked Sendable {
     /// The show's time while it is paused (the app went away), or nil while it runs.
     private var frozen: Double?
 
+    /// The last moment that is drawn (`FinaleShowTime.lastDrawnTime`).
+    private var last = Double.infinity
+
+    /// The show is drawn no later than `t`.
+    func setLast(_ t: Double) { lock.withLock { last = t } }
     /// Until the show begins it holds at time `t`, where its opening flight starts.
     func wait(at t: Double) { lock.withLock { waiting = t } }
     /// The show runs from `date` (clears a pause).
@@ -53,7 +58,7 @@ final class FinaleSceneClock: @unchecked Sendable {
     func now() -> (t: Double, size: CGSize, scatter: Double, running: Bool) {
         lock.withLock {
             guard let start else { return (waiting, size, scatter, false) }
-            return (frozen ?? Date().timeIntervalSince(start), size, scatter, frozen == nil)
+            return (min(frozen ?? Date().timeIntervalSince(start), last), size, scatter, frozen == nil)
         }
     }
 }

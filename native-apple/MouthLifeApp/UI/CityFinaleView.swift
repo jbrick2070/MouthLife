@@ -210,6 +210,7 @@ final class FinaleClock {
         cityLength = hasCity ? CityFinale.end : 0
         total = cityLength + (hasEnding ? CityFinale.Ending.end : 0)
         show = FinaleShowTime(cityLength: cityLength, total: total)
+        sceneClock.setLast(show.lastDrawnTime)
         // With a recorded song for a part, only the score's sound effects play over it (and, in the
         // ending, the lullaby that starts where the song ends).
         let trackIndex = CityRecordings.finaleIndex(slot: request.worldIndex, bonusHostId: request.bonusHostId)
@@ -258,6 +259,11 @@ final class FinaleClock {
 
     func time(at date: Date) -> Double {
         show.time(at: date)
+    }
+
+    /// The time to draw, held on the last moment once the show is over.
+    func drawnTime(at date: Date) -> Double {
+        show.drawnTime(at: date)
     }
 
     /// The app went away (to the background, or a call or Siri took the sound): the show, its song
@@ -434,7 +440,7 @@ public struct CityFinaleView: View {
             let insets = outer.safeAreaInsets
             // no faster than the 3D scene under it (60), and still while the show is held
             TimelineView(.animation(minimumInterval: 1.0 / 60, paused: held)) { context in
-                let t = clock.time(at: context.date)
+                let t = clock.drawnTime(at: context.date)
                 GeometryReader { geo in
                     let painter = FinalePainter(request: request, size: geo.size, clock: clock)
                     ZStack {

@@ -20,6 +20,22 @@ final class FinaleShowTimeTests: XCTestCase {
         XCTAssertEqual(show.time(at: t0 + 31), 6, accuracy: 1e-9)
     }
 
+    func testAShowIsNeverDrawnPastItsEnd() {
+        // a city alone: its last picture is still the city's, however long its screen takes to fade out
+        var city = FinaleShowTime(cityLength: 30, total: 30)
+        city.begin(at: t0)
+        XCTAssertEqual(city.drawnTime(at: t0 + 12), 12, accuracy: 1e-9)
+        XCTAssertLessThan(city.drawnTime(at: t0 + 30), city.cityLength)
+        XCTAssertLessThan(city.drawnTime(at: t0 + 30.35), city.cityLength)
+        XCTAssertGreaterThan(city.drawnTime(at: t0 + 30.35), 29.9)
+        XCTAssertGreaterThanOrEqual(city.time(at: t0 + 30), city.total, "the show itself still ends on time")
+        // with the grand ending after it, the hand-over is as before
+        var both = FinaleShowTime(cityLength: 30, total: 102)
+        both.begin(at: t0)
+        XCTAssertEqual(both.drawnTime(at: t0 + 30.2), 30.2, accuracy: 1e-6)
+        XCTAssertLessThan(both.drawnTime(at: t0 + 200), 102)
+    }
+
     func testRepeatedPausesAddUp() {
         var show = FinaleShowTime(cityLength: 30, total: 30)
         show.begin(at: t0)
