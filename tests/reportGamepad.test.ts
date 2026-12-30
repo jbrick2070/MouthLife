@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { GAMEPAD_IDLE, type GamepadSnapshot } from '../src/engine/GamepadInput';
 import { MissionReportOverlay, type MissionReportData } from '../src/ui/MissionReportOverlay';
@@ -18,6 +19,8 @@ function fixture(overrides: Partial<MissionReportData> = {}) {
     ...overrides,
   };
   let lesson = false;
+  let shown = false;
+  const folded = { open: true, querySelector: () => null };
   let modal = false;
   const doc = {
     activeElement: null as unknown,
@@ -59,11 +62,14 @@ function fixture(overrides: Partial<MissionReportData> = {}) {
   const container = {
     ...visible,
     querySelectorAll: () => buttons,
-    querySelector: () => lesson ? {} : null,
+    // `shown`: a lesson the report itself put up open, which carries `data-shown`
+    querySelector: (selector: string) => lesson || (shown && !selector.includes(':not([data-shown])')) ? folded : null,
   };
-  const overlay = new MissionReportOverlay(report, { onReturnToHub() {}, onReplay() {}, onNextDive() {} });
+  const hub = vi.fn();
+  const overlay = new MissionReportOverlay(report, { onReturnToHub: hub, onReplay() {}, onNextDive() {} });
   Object.assign(overlay, { container });
-  return { next, replay, home, doc,
+  return { next, replay, home, doc, overlay, hub, folded,
+    setShown: (open: boolean) => { shown = open; },
     setLesson: (open: boolean) => { lesson = open; },
     setModal: (open: boolean) => { modal = open; },
     sample: (delta: Partial<GamepadSnapshot> = {}, covered = false) =>
@@ -158,6 +164,29 @@ describe('Report controller destination selection', () => {
     sample(a);
     expect(next.owned()).toBe(true);
     expect(next.click).not.toHaveBeenCalled();
+  });
+
+  it('works under a field note or lesson the report itself shows open, and Back goes straight Home', () => {
+    const { sample, next, overlay, hub, folded, setLesson, setShown } = fixture();
+    setShown(true);
+    sample();
+    sample(a);
+    expect(next.owned()).toBe(true);
+    sample();
+    sample(a);
+    expect(next.click).toHaveBeenCalledOnce();
+    overlay.handleBackPress();
+    expect(hub).toHaveBeenCalledOnce();
+    // one the player opened still folds first
+    setLesson(true);
+    overlay.handleBackPress();
+    expect(folded.open).toBe(false);
+    expect(hub).toHaveBeenCalledOnce();
+    // and every card the report renders open says that it did
+    const source = readFileSync('src/ui/MissionReportOverlay.ts', 'utf8');
+    const opened = source.match(/class="report-lesson"[^>]*\bopen\b[^>]*>/g) ?? [];
+    expect(opened).toHaveLength(2);
+    for (const tag of opened) expect(tag).toContain('open data-shown');
   });
 
   it('defaults to Replay on a loss and to Home on a win with no next destination', () => {

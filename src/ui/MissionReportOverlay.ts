@@ -109,6 +109,9 @@ export function sampleScoreReveal(target: number, progress01: number, reducedMot
   return Math.round(target * eased);
 }
 
+/** A lesson the player opened. One the report shows open (`data-shown`) takes no controller, Back or Escape press. */
+const OPENED_LESSON = 'details.report-lesson[open]:not([data-shown])';
+
 export class MissionReportOverlay implements OverlayView {
   private disposers = new DisposerBag();
   private container: HTMLElement | null = null;
@@ -134,7 +137,7 @@ export class MissionReportOverlay implements OverlayView {
 
   private getControllerSurface(covered: boolean): HTMLElement | null {
     const container = this.container;
-    if (!container || covered || !isVisible(container) || container.querySelector('details.report-lesson[open]')) return null;
+    if (!container || covered || !isVisible(container) || container.querySelector(OPENED_LESSON)) return null;
     const doc = container.ownerDocument;
     const focused = doc.activeElement;
     if (focused?.matches('input') || isEditableEventTarget(focused)) return null;
@@ -192,7 +195,7 @@ export class MissionReportOverlay implements OverlayView {
   /** Android Back button: closes an expanded lesson card first, otherwise returns to Hub. */
   handleBackPress(): boolean {
     if (!this.container) return false;
-    const openLesson = this.container.querySelector<HTMLDetailsElement>('details.report-lesson[open]');
+    const openLesson = this.container.querySelector<HTMLDetailsElement>(OPENED_LESSON);
     if (openLesson) {
       openLesson.open = false;
       openLesson.querySelector<HTMLElement>('summary')?.focus();
@@ -206,7 +209,7 @@ export class MissionReportOverlay implements OverlayView {
     if (!this.container || isGraphicsFailureCardOpen()) return;
     this.releaseControllerOnOtherInput(e);
     if (e.key === 'Escape') {
-      const openLesson = this.container.querySelector<HTMLDetailsElement>('details.report-lesson[open]');
+      const openLesson = this.container.querySelector<HTMLDetailsElement>(OPENED_LESSON);
       e.preventDefault();
       if (openLesson) {
         openLesson.open = false;
@@ -329,14 +332,14 @@ export class MissionReportOverlay implements OverlayView {
           </div>`
         : '';
     const discovery = note
-              ? `<details id="report-field-note" class="report-lesson" open>
+              ? `<details id="report-field-note" class="report-lesson" open data-shown>
                   <summary>📜 Field note unlocked: ${esc(note.title)}</summary>
                   <div class="report-lesson-body">
                     <div style="font-size:0.7rem;color:#38bdf8;font-weight:700;">${stop >= 0 ? '' : `<span>${esc(note.yearLabel)}</span> • `}<span>${esc(dentalLesson.focusTeethBadge)}</span></div>
                     <div style="font-size:0.76rem;color:#cbd5e1;margin-top:3px;">${esc(note.summary)}</div>
                   </div>
                 </details>`
-              : `<details id="report-dental-lesson" class="report-lesson"${journey ? ' open' : ''}>
+              : `<details id="report-dental-lesson" class="report-lesson"${journey ? ' open data-shown' : ''}>
                   <summary>🦷 Dental pearl: ${esc(dentalLesson.headline)}</summary>
                   <div class="report-lesson-body">
                     <div style="font-size:0.7rem;color:#5eead4;font-weight:700;">${esc(dentalLesson.focusTeethBadge)}</div>
@@ -464,6 +467,12 @@ export class MissionReportOverlay implements OverlayView {
       </div>
     `;
 
+    // Folded by the player: opened again, it is theirs.
+    this.container.querySelectorAll<HTMLDetailsElement>('details.report-lesson').forEach((lesson) =>
+      lesson.addEventListener('toggle', () => {
+        if (!lesson.open) lesson.removeAttribute('data-shown');
+      })
+    );
     this.container.querySelector('#btn-report-mute')?.addEventListener('click', () => {
       this.callbacks.onToggleMute?.();
       this.syncMuteUi();
