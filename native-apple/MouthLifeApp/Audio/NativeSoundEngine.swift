@@ -2452,6 +2452,8 @@ public final class NativeSoundEngine {
     }
 
     private var finaleDucked = false
+    /// The show on screen has a recorded song: the game's music is silent for all of it.
+    private var finaleHasOwnSong = false
 
     /// Lock-free / O(1) 120Hz query returning real-time 3-band `(bass, mid, high, beatPulse)` energy
     /// across both hardware-decoded Suno songs and procedural synth + live interactive SFX.
@@ -2484,10 +2486,13 @@ public final class NativeSoundEngine {
         60.0 / (activeTheme.bpm * currentTempoScale()) / 4.0
     }
 
-    /// Sink the music while a city finale (or the ending) plays its own.
-    public func setFinaleDucked(_ ducked: Bool) {
+    /// Sink the music while a city finale (or the ending) plays its own. `ownSong`: the show has a recorded
+    /// song, so the game's music stops at once. The song itself waits for the end of the opening flight, and
+    /// the dive's music ran on under those 12 seconds (owner, 29 December 2026).
+    public func setFinaleDucked(_ ducked: Bool, ownSong: Bool = false) {
         guard ducked != finaleDucked else { return }
         finaleDucked = ducked
+        finaleHasOwnSong = ducked && ownSong
         if ducked { stopScrub() }
         pushMixStateToKernel()
     }
@@ -2583,7 +2588,7 @@ public final class NativeSoundEngine {
     private func pushMixStateToKernel() {
         let ducking = isVoiceDucking
         // A finale with its own song silences the game's music; one played by the synth only sinks it.
-        let finaleScale: Float = finaleDucked ? (finalePlayer != nil ? 0.0 : 0.12) : 1.0
+        let finaleScale: Float = finaleDucked ? (finaleHasOwnSong || finalePlayer != nil ? 0.0 : 0.12) : 1.0
         finalePlayer?.volume = finaleTrackVolume
         let duckScale: Float = (ducking ? 0.36 : 1.0) * finaleScale
         let hubRadioAtten: Float = (currentMode == .hub && earthRadioActive && !pulpZeroActive) ? 0.86 : 1.0

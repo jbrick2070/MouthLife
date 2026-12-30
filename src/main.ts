@@ -318,12 +318,14 @@ function bootstrapMouthLife(): void {
     clock.setShowAwake(true);
     if (currentMode === 'ARCADE' && kind !== 'ending') input.resetGamepadForScreenChange();
     sound.stopScrub();
-    sound.setFinaleDucked(true);
+    // Bonus flights borrow a campaign medal slot, but have their own soundtrack.
+    const trackIndex = bonusWorldId ? FINALE_MUSIC_WORLD_IDS.indexOf(bonusWorldId) : worldIndex;
+    const hasTrack = (part: 'city' | 'ending'): boolean =>
+      part === 'ending' ? sound.hasFinaleTrack(-1) : trackIndex >= 0 && sound.hasFinaleTrack(trackIndex);
+    sound.setFinaleDucked(true, hasTrack(kind === 'ending' ? 'ending' : 'city'));
     // The award is already saved. Wear it in the victory flight and on the report's circling ship.
     const inlays = bonusWorldId ? hydraInlays(saveSys.getSave().worlds) : undefined;
     if (inlays) sceneMgr.entityBatch.setHydraInlays(inlays);
-    // Bonus flights borrow a campaign medal slot, but have their own soundtrack.
-    const trackIndex = bonusWorldId ? FINALE_MUSIC_WORLD_IDS.indexOf(bonusWorldId) : worldIndex;
     const overlay = new CityFinaleOverlay({
       inlays,
       compactHull: bonusWorldId ? () => sceneMgr.entityBatch.compactHull : undefined,
@@ -338,7 +340,7 @@ function bootstrapMouthLife(): void {
       onCovered: (covered) => {
         sceneHidden = covered;
       },
-      hasTrack: (part) => part === 'ending' ? sound.hasFinaleTrack(-1) : trackIndex >= 0 && sound.hasFinaleTrack(trackIndex),
+      hasTrack,
       onTrack: (part, offsetSec) => {
         if (part === null) sound.stopFinaleTrack();
         else if (part === 'ending') sound.playFinaleTrack(-1, offsetSec);

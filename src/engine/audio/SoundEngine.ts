@@ -181,6 +181,7 @@ export class SoundEngine {
   private finaleBus: GainNode | null = null;
   private finaleVoice: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
   private finaleTrackSilenced = false;
+  private finaleHasOwnSong = false;
   private readonly finaleBuffers = new Map<string, Promise<AudioBuffer | null>>();
   /** Songs whose audio is decoded and ready to start this moment. */
   private readonly finaleDecoded = new Set<string>();
@@ -786,10 +787,15 @@ export class SoundEngine {
     this.applyPlaybackState();
   }
 
-  /** Sink the music while a city finale (or the ending) plays its own. */
-  setFinaleDucked(ducked: boolean): void {
+  /**
+   * Sink the music while a city finale (or the ending) plays its own. `ownSong`: the show has a recorded song,
+   * so the game's music stops at once. The song itself waits for the end of the opening flight, and the dive's
+   * music ran on under those 12 seconds (owner, 29 December 2026).
+   */
+  setFinaleDucked(ducked: boolean, ownSong = false): void {
     if (ducked === this.finaleDucked) return;
     this.finaleDucked = ducked;
+    this.finaleHasOwnSong = ducked && ownSong;
     if (!ducked) this.finaleTrackSilenced = false;
     if (ducked) this.stopScrub();
     this.applyPlaybackState();
@@ -962,7 +968,7 @@ export class SoundEngine {
       return;
     }
     // A finale with its own song silences the game's music; one played by the synth only sinks it.
-    const finaleDuck = this.finaleDucked ? (this.finaleVoice || this.finaleTrackSilenced ? FLOOR : FINALE_DUCK_GAIN) : 1;
+    const finaleDuck = this.finaleDucked ? (this.finaleHasOwnSong || this.finaleVoice || this.finaleTrackSilenced ? FLOOR : FINALE_DUCK_GAIN) : 1;
     const voiceDuck = (this.voiceDucked ? VOICE_DUCK_GAIN : 1) * finaleDuck;
     this.finaleBus?.gain.setTargetAtTime(
       this.prefs.muted ? FLOOR : Math.max(FLOOR, this.prefs.musicVolume * TRACK_SCALE),

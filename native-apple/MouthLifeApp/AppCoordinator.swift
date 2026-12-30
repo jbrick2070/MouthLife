@@ -1584,7 +1584,8 @@ public final class AppCoordinator {
         // The finale takes the pause card's place: its music must not play dulled as if paused.
         setStagePause(false, by: #"a finale"#)
         sceneController.resetStageInput()
-        NativeSoundEngine.shared.setFinaleDucked(true)
+        let songIndex = kind == .ending ? -1 : CityRecordings.finaleIndex(slot: worldIndex, bonusHostId: bonusHostId)
+        NativeSoundEngine.shared.setFinaleDucked(true, ownSong: songIndex.map { NativeSoundEngine.shared.hasFinaleTrack($0) } ?? false)
         reportAfterFinale = thenReport
         let inlays = bonusHostId == nil ? HydraInlays() : HydraInlays(worlds: save.worlds)
         if bonusHostId != nil { sceneController.setHydraInlays(inlays) }
